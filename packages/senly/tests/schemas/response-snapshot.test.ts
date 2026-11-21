@@ -146,7 +146,7 @@ describe("findBreakingChanges", () => {
 				required: ["id", "email"],
 			},
 		});
-		const nullableEmail = (format: string) => ({
+		const nullableEmail = (format: string): JsonValue => ({
 			anyOf: [{ type: "string", format }, { type: "null" }],
 		});
 		const id = { type: "string", pattern: "^cus_" };

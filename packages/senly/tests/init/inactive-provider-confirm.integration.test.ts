@@ -1,6 +1,6 @@
 import { ApiError, EndpointError } from "@senly/errors";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
 import { QueueEvents } from "bullmq";
 import { Redis } from "ioredis";
 import {
@@ -25,6 +25,7 @@ import { closeRunningSenly } from "@/core/runtime/instance";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -45,8 +46,6 @@ const rateLimiters = {
 	update: passthrough,
 	delete: passthrough,
 } as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 
 describe.skipIf(skip !== null)(
 	"confirm with M-PESA inactive (real PostgreSQL)",
@@ -133,7 +132,7 @@ describe.skipIf(skip !== null)(
 			});
 			const created = await kit.internalAdapter.createPaymentIntent({
 				amount: 100_000,
-				currency: "KES",
+				currency: Currency.KES,
 				phone_number: "+254712345678",
 				customer_id: customer.id,
 				provider: PaymentProviders.DARAJA,
@@ -190,7 +189,7 @@ describe.skipIf(skip !== null)(
 			});
 			const created = await kit.internalAdapter.createPaymentIntent({
 				amount: 100_000,
-				currency: "KES",
+				currency: Currency.KES,
 				phone_number: "+254712345679",
 				customer_id: customer.id,
 				provider: PaymentProviders.DARAJA,

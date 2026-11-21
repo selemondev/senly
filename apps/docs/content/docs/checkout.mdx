@@ -72,6 +72,7 @@ const session = await billing.checkout.sessions.create(
 - The first pay call starts the subscription with the paying phone as its payment method and finalizes its first invoice, taking any customer balance. The M-PESA prompt asks for that invoice's `amount_due`, and the payment pays the invoice.
 - The subscription stays `INCOMPLETE` until that payment succeeds; a later pay call charges the same open invoice.
 - The subscription carries the session's discount and `trial_period_days`. A promotion code applied after the subscription starts returns `409 CHECKOUT_SESSION_CHANGED`.
+- Without the session's `trial_period_days`, the trial lasts as long as the longest `trial_period_days` among the session's prices, whatever their order. A session with a trial asks for KES 0 at checkout and starts the subscription in `TRIALING` without a prompt.
 - A price, meter or limit that stops the subscription from starting returns `409 CHECKOUT_SUBSCRIPTION_NOT_STARTABLE` before any prompt.
 - Every price in the session needs the same billing interval; a mix returns `400 PRICE_BILLING_INTERVAL_MISMATCH`.
 - `trial_period_days` on a `PAYMENT` session returns `400 CHECKOUT_SESSION_TRIAL_NOT_ALLOWED`.

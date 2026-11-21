@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { DarajaProviderError } from "@/core/providers/daraja/client";
+import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -64,18 +65,22 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			app = await createTestClockApp();
-			const product = await app.context.internalAdapter.createProduct({
-				name: "Pro",
-				type: Product.SERVICE,
-			});
-			const price = await app.context.internalAdapter.createPrice({
-				product_id: product.id,
-				unit_amount: PRO,
-				currency: Currency.KES,
-				type: Price.RECURRING,
-				billing_interval: "MONTH",
-				billing_interval_count: 1,
-			});
+			const product = await app.context.internalAdapter.createProduct(
+				productCreateRequestSchema.parse({
+					name: "Pro",
+					type: Product.SERVICE,
+				}),
+			);
+			const price = await app.context.internalAdapter.createPrice(
+				priceCreateSchema.parse({
+					product_id: product.id,
+					unit_amount: PRO,
+					currency: Currency.KES,
+					type: Price.RECURRING,
+					billing_interval: "MONTH",
+					billing_interval_count: 1,
+				}),
+			);
 			priceId = price.id;
 		}, 120_000);
 

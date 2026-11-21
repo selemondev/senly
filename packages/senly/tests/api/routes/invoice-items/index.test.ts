@@ -25,6 +25,7 @@ const result = {
 	object: "invoice_item" as const,
 	invoice_id: "in_01923f3a-7c2e-7000-8000-000000000001",
 	price_id: "price_01923f3a-7c2e-7000-8000-000000000002",
+	discount_id: null,
 	description: "Seats",
 	quantity: 1,
 	unit_amount: 10,

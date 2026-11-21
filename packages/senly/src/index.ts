@@ -8,6 +8,7 @@ export const schema = schemaModule;
 export const shared = sharedModule;
 export const webhooks = webhooksModule;
 
+export { SENLY_SCHEMA_VERSION } from "./db/schema";
 export { redactMaskedPayerPhone } from "./payments/receipt-payer-phone";
 export { describeProviders } from "./providers/catalog";
 export { inspectProviders } from "./providers/load";

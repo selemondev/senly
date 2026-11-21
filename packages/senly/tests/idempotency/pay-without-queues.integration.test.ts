@@ -31,6 +31,7 @@ import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
@@ -56,8 +57,6 @@ const rateLimiters = {
 	update: passthrough,
 	delete: passthrough,
 } as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 
 interface Outcome {
 	status: number;

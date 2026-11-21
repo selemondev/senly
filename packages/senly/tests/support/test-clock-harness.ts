@@ -98,12 +98,17 @@ const toUnix = (at: Date) => Math.floor(at.getTime() / 1000);
 
 export const createTestClockApp = async ({
 	binding = "adapter",
-}: { binding?: "adapter" | "pool" } = {}): Promise<TestClockApp> => {
+	mpesa = "active",
+}: {
+	binding?: "adapter" | "pool";
+	mpesa?: "active" | "inactive";
+} = {}): Promise<TestClockApp> => {
 	const savedEnv: Record<string, string | undefined> = {};
 	for (const [key, value] of Object.entries(ENV_OVERRIDES)) {
 		savedEnv[key] = process.env[key];
-		if (value === undefined) delete process.env[key];
-		else process.env[key] = value;
+		if (value === undefined || (mpesa === "inactive" && key !== "NODE_ENV")) {
+			delete process.env[key];
+		} else process.env[key] = value;
 	}
 	const realPostWebhook = webhookRequest.postWebhook;
 	const webhookHits: WebhookHit[] = [];

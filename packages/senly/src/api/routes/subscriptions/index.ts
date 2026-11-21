@@ -112,6 +112,7 @@ import type {
 	DiscountResponse,
 	EventResponse,
 	InvoiceResponse,
+	PaymentIntentResponse,
 	RefundResponse,
 	SubscriptionCancelRequest,
 	SubscriptionCreateRequest,
@@ -154,7 +155,7 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { getAuditIpAddress } from "@/core/utils/request-ip";
-import { longestTrialPeriodDays } from "@/core/utils/trial";
+import { subscriptionTrialDays } from "@/core/utils/trial";
 
 import { createPaymentEndpoint } from "../..";
 import { scheduleSubscriptionPhases } from "../subscription-schedules";
@@ -429,6 +430,31 @@ const recoverSubscriptionPaymentIntentInitiationFailure = (
 		{ requireTransaction: true },
 	);
 
+const recordProrationChargeRefusal = (
+	ctx: SubscriptionRouteContext,
+	paymentIntent: PaymentIntentResponse,
+) =>
+	runWithTransaction(
+		ctx.context.adapter,
+		async () => {
+			await ctx.context.internalAdapter.lockPaymentIntent(paymentIntent.id);
+			await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				paymentIntent.id,
+				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+				{
+					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+					last_error: paymentErrorFor(
+						"payment_method_inactive",
+						realClock.now(),
+						null,
+						paymentIntent.provider,
+					),
+				},
+			);
+		},
+		{ requireTransaction: true },
+	);
+
 const pendingProrationInvoices = async (
 	ctx: SubscriptionRouteContext,
 	subscriptionId: string,
@@ -516,7 +542,16 @@ const chargeProrationInvoice = async (
 	) {
 		return;
 	}
-	ctx.context.paymentRegistry.assertActive(paymentIntent.provider, "operator");
+	try {
+		ctx.context.paymentRegistry.assertActive(
+			paymentIntent.provider,
+			"operator",
+			paymentIntent.test_clock_id,
+		);
+	} catch (error) {
+		await recordProrationChargeRefusal(ctx, paymentIntent);
+		throw error;
+	}
 
 	const delayMs = paymentIntent.test_clock_id
 		? 0
@@ -1075,7 +1110,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 						}
 						const startsTrial =
 							trial_end !== undefined ||
-							(trial_period_days ?? longestTrialPeriodDays(prices) ?? 0) > 0;
+							subscriptionTrialDays(trial_period_days, prices) > 0;
 
 						if (
 							collection_method === "CHARGE_AUTOMATICALLY" &&

@@ -48,6 +48,13 @@ describe("pattern-with-witness", () => {
 		expect(value.startsWith("+254")).toBe(false);
 	});
 
+	it("solves an anchored class run with a punctuation witness", () => {
+		const plan = checkFor("matches", "^[A-Z]{3}$");
+		const direct = plan.sequences.find((s) => s.id.endsWith("/direct"));
+		const attack = direct?.attack as { values: Record<string, unknown> };
+		expect(attack.values.name).toBe("!");
+	});
+
 	it("REFUSES a leading-wildcard LIKE — no portable witness exists, so it stays unattackable", () => {
 		const plan = checkFor("like", "%A%");
 		expect(plan.sequences.some((s) => s.target.object === "c")).toBe(false);

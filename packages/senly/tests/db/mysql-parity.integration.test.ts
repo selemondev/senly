@@ -34,6 +34,7 @@ import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
+import { toPaymentReceiptResponse } from "@/core/payments/credit-payment-receipt";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
 import { webhookDeliveryJobData } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
@@ -59,11 +60,13 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
 import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -137,6 +140,7 @@ const bind = (runtime: DatabaseRuntime, queues: InternalQueues): Backend => {
 		plugins: [],
 		pluginEvents: {},
 		logger: silent,
+		paymentRegistry: createTestPaymentRegistry(),
 	} as unknown as PaymentContext;
 	return { adapter, internal, context };
 };
@@ -400,7 +404,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			);
 			const event = await internal.createEvent({
 				type: EventsEnum.INVOICE_PAID,
-				data: {},
+				data: INVOICE_PAID_DATA,
 				object_type: "invoice",
 				object_id: `in_${seq}`,
 				api_version: DEFAULT_VERSION,
@@ -504,7 +508,12 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			const announcedId = addPrefix("payment_receipts", announced.id);
 			await internal.createEvent({
 				type: EventsEnum.PAYMENT_RECEIPT_UNMATCHED,
-				data: {},
+				data: {
+					payment_receipt: toPaymentReceiptResponse(announced, {
+						fundsBalance: false,
+						customerId: null,
+					}),
+				},
 				object_type: "payment_receipt",
 				object_id: announcedId,
 				api_version: DEFAULT_VERSION,

@@ -1,11 +1,14 @@
 import { isIPv4, isIPv6 } from "node:net";
 
-import { isDevelopment } from "@senly/std-env";
-
+import { replayedCallbackSourceIp } from "@/core/providers/daraja/callback-replay";
 import {
 	isSimulatorRequest,
 	SIMULATOR_SOURCE_IP,
 } from "@/core/providers/daraja/simulator/deliver";
+import {
+	isDevelopmentEnvironment,
+	providerEnvironment,
+} from "@/core/providers/load";
 import type { SenlyOptions } from "@/core/types/init";
 
 type TrustedIpOptions = Pick<
@@ -20,7 +23,7 @@ export const resolveTrustedIpHeaders = (
 	options?: TrustedIpOptions,
 ): readonly string[] =>
 	options?.trustedIpHeaders ??
-	(isDevelopment() &&
+	(isDevelopmentEnvironment(providerEnvironment()) &&
 	(options?.plugins ?? []).some((plugin) => plugin.id === "tunnel")
 		? TUNNEL_TRUSTED_IP_HEADERS
 		: NO_TRUSTED_IP_HEADERS);
@@ -120,6 +123,7 @@ export const getCallbackSourceIp = (
 	if (!request) return null;
 	if (isSimulatorRequest(request)) return SIMULATOR_SOURCE_IP;
 	return (
+		replayedCallbackSourceIp(request) ??
 		getTrustedRequestIp(request.headers, options) ??
 		getTrustedSocketAddress(request, options)
 	);

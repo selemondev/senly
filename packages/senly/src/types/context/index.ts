@@ -2,6 +2,7 @@ import type { TestClockOutcomeName } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import type { PublicLogger } from "@senly/logger";
 import type {
+	PaymentAttemptStatus,
 	IdempotencyRecordStatus as WrittenIdempotencyRecordStatus,
 	ProviderEventRecordStatus as WrittenProviderEventRecordStatus,
 } from "@senly/machines";
@@ -48,6 +49,7 @@ import type { ConnectionOptions } from "bullmq";
 
 import type { CheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import type { Clock } from "@/core/context/clock";
+import type { ServingState } from "@/core/context/serving-gate";
 import type {
 	CustomerBalanceEffectsInput,
 	CustomerBalanceWriter,
@@ -371,14 +373,7 @@ export type PaymentAttemptFlow =
 	| "PAYER_TRANSFER"
 	| "UNSOLICITED";
 
-export type PaymentAttemptStatus =
-	| "STARTED"
-	| "PENDING"
-	| "OUTCOME_UNKNOWN"
-	| "SUCCEEDED"
-	| "SUCCEEDED_LATE"
-	| "FAILED"
-	| "SUPERSEDED";
+export type { PaymentAttemptStatus };
 
 export interface PaymentAttemptRecord {
 	id: string;
@@ -442,6 +437,67 @@ export type PaymentAttemptInsert = Pick<
 		Omit<
 			PaymentAttemptRecord,
 			PaymentAttemptRequiredField | "id" | "created_at" | "updated_at"
+		>
+	>;
+
+export interface PaymentAttemptMatchKeyRecord {
+	id: string;
+	attempt_id: string;
+	provider: string;
+	network: string;
+	match_key: string;
+	group_id: string | null;
+	offset: bigint | null;
+	active: boolean;
+	reserved: boolean;
+	released_at: Date | null;
+	quarantine_until: Date | null;
+	created_at: Date;
+	updated_at: Date;
+}
+
+export type PaymentAttemptMatchKeyInsert = Pick<
+	PaymentAttemptMatchKeyRecord,
+	"attempt_id" | "provider" | "network" | "match_key"
+> &
+	({ group_id?: null; offset?: null } | { group_id: string; offset: bigint });
+
+export interface PaymentReservationGroupKey {
+	provider: string;
+	network: string;
+	account: string;
+	asset_id: string;
+	step_amount: bigint;
+}
+
+export interface PaymentReservationGroupRecord extends PaymentReservationGroupKey {
+	id: string;
+	created_at: Date;
+}
+
+export interface PaymentIntentProgressRecord {
+	payment_intent_id: string;
+	latest_attempt_id: string | null;
+	amount_received: number;
+	updated_at: Date;
+}
+
+export type PaymentIntentProgressChange =
+	| { latest_attempt_id: string; amount_received_delta?: number }
+	| { latest_attempt_id?: string; amount_received_delta: number };
+
+export type PaymentAttemptStatusChange = Pick<PaymentAttemptRecord, "status"> &
+	Partial<
+		Pick<
+			PaymentAttemptRecord,
+			| "provider_reference"
+			| "next_action"
+			| "last_error"
+			| "raw"
+			| "sent_at"
+			| "checked_at"
+			| "reconciliation_required_at"
+			| "next_check_at"
 		>
 	>;
 
@@ -580,6 +636,7 @@ export interface CheckoutSessionLineAmount {
 	tax_amount: number;
 	tax_rate: number;
 	product_id: string;
+	trial_period_days: number | null;
 }
 
 export type LedgerFindingInput = {
@@ -2214,6 +2271,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<PaymentReceiptRecord | null>;
 	createPaymentAttempt(
 		data: PaymentAttemptInsert,
+		options?: { firstForIntent?: boolean },
 	): Promise<PaymentAttemptRecord>;
 	findPaymentAttempt(attempt_id: string): Promise<PaymentAttemptRecord | null>;
 	findPaymentAttemptByProviderReference(
@@ -2223,6 +2281,47 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	listPaymentAttemptsForIntent(
 		payment_intent_id: string,
 	): Promise<PaymentAttemptRecord[]>;
+	lockPaymentAttemptsForIntent(
+		payment_intent_id: string,
+	): Promise<PaymentAttemptRecord[]>;
+	findLatestPaymentAttempts(
+		payment_intent_ids: string[],
+	): Promise<Map<string, PaymentAttemptRecord>>;
+	createPaymentAttemptMatchKey(
+		data: PaymentAttemptMatchKeyInsert,
+	): Promise<PaymentAttemptMatchKeyRecord>;
+	findHeldPaymentAttemptMatchKey(
+		provider: string,
+		network: string,
+		match_key: string,
+	): Promise<PaymentAttemptMatchKeyRecord | null>;
+	listPaymentAttemptMatchKeysForAttempt(
+		attempt_id: string,
+	): Promise<PaymentAttemptMatchKeyRecord[]>;
+	listReservedPaymentAttemptMatchKeysForGroup(
+		group_id: string,
+	): Promise<PaymentAttemptMatchKeyRecord[]>;
+	releasePaymentAttemptMatchKeys(
+		attempt_id: string,
+		release: { released_at: Date; quarantine_until: Date },
+	): Promise<number>;
+	freePaymentAttemptMatchKeys(group_id: string, now: Date): Promise<number>;
+	lockPaymentReservationGroup(
+		group: PaymentReservationGroupKey,
+	): Promise<PaymentReservationGroupRecord>;
+	findPaymentIntentProgress(
+		payment_intent_id: string,
+	): Promise<PaymentIntentProgressRecord | null>;
+	upsertPaymentIntentProgress(
+		payment_intent_id: string,
+		change: PaymentIntentProgressChange,
+		options?: { insertFirst?: boolean },
+	): Promise<PaymentIntentProgressRecord>;
+	updatePaymentAttemptStatusIfCurrent(
+		attempt_id: string,
+		current_statuses: PaymentAttemptStatus[],
+		data: PaymentAttemptStatusChange,
+	): Promise<PaymentAttemptRecord | null>;
 	updatePaymentReceipt(
 		receipt_id: string,
 		data: {
@@ -2770,6 +2869,7 @@ export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 		queueConnection?: ConnectionOptions;
 		close?: () => Promise<void>;
 		tracing?: Tracing;
+		serving?: ServingState;
 	};
 
 /** `requestId` is present once `requestIdMiddleware` has run for the request. */

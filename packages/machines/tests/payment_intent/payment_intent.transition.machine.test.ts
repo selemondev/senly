@@ -19,47 +19,6 @@ const errorOf = (run: () => unknown) => {
 };
 
 describe("transitionPaymentIntent", () => {
-	it("returns the new status for a valid transition", () => {
-		expect(
-			transitionPaymentIntent(PaymentIntentStatus.REQUIRES_CONFIRMATION, {
-				type: "CONFIRM",
-			}),
-		).toBe(PaymentIntentStatus.PROCESSING);
-	});
-
-	it("allows a self-transition (UPDATE in REQUIRES_CONFIRMATION) without throwing", () => {
-		expect(
-			transitionPaymentIntent(PaymentIntentStatus.REQUIRES_CONFIRMATION, {
-				type: "UPDATE",
-			}),
-		).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
-	});
-
-	it("allows UPDATE self-transition in REQUIRES_ACTION and FAILED", () => {
-		expect(
-			transitionPaymentIntent(PaymentIntentStatus.REQUIRES_ACTION, {
-				type: "UPDATE",
-			}),
-		).toBe(PaymentIntentStatus.REQUIRES_ACTION);
-		expect(
-			transitionPaymentIntent(PaymentIntentStatus.FAILED, { type: "UPDATE" }),
-		).toBe(PaymentIntentStatus.FAILED);
-	});
-
-	it("records a provider success from every status but SUCCEEDED", () => {
-		for (const status of [
-			PaymentIntentStatus.REQUIRES_CONFIRMATION,
-			PaymentIntentStatus.PROCESSING,
-			PaymentIntentStatus.REQUIRES_ACTION,
-			PaymentIntentStatus.FAILED,
-			PaymentIntentStatus.CANCELED,
-		]) {
-			expect(
-				transitionPaymentIntent(status, { type: "PAYMENT_SUCCEEDED" }),
-			).toBe(PaymentIntentStatus.SUCCEEDED);
-		}
-	});
-
 	it("records a provider failure from REQUIRES_CONFIRMATION, PROCESSING and REQUIRES_ACTION", () => {
 		expect(paymentIntentLifecycle.sources({ type: "PAYMENT_FAILED" })).toEqual([
 			PaymentIntentStatus.REQUIRES_CONFIRMATION,
@@ -68,12 +27,7 @@ describe("transitionPaymentIntent", () => {
 		]);
 	});
 
-	it("returns a PROCESSING intent whose prompt was never sent to REQUIRES_CONFIRMATION", () => {
-		expect(
-			transitionPaymentIntent(PaymentIntentStatus.PROCESSING, {
-				type: "INITIATION_UNSENT",
-			}),
-		).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
+	it("returns an unsent prompt to REQUIRES_CONFIRMATION only from PROCESSING", () => {
 		expect(
 			paymentIntentLifecycle.sources({ type: "INITIATION_UNSENT" }),
 		).toEqual([PaymentIntentStatus.PROCESSING]);
@@ -141,28 +95,7 @@ describe("transitionPaymentIntent", () => {
 	});
 });
 
-describe("canTransitionPaymentIntent", () => {
-	it("returns true for valid transitions and self-loops", () => {
-		expect(
-			canTransitionPaymentIntent(PaymentIntentStatus.REQUIRES_CONFIRMATION, {
-				type: "CONFIRM",
-			}),
-		).toBe(true);
-		expect(
-			canTransitionPaymentIntent(PaymentIntentStatus.REQUIRES_CONFIRMATION, {
-				type: "UPDATE",
-			}),
-		).toBe(true);
-	});
-
-	it("returns false for invalid transitions", () => {
-		expect(
-			canTransitionPaymentIntent(PaymentIntentStatus.SUCCEEDED, {
-				type: "CONFIRM",
-			}),
-		).toBe(false);
-	});
-
+describe("paymentIntentLifecycle", () => {
 	it("leaves SUCCEEDED as the only final status", () => {
 		expect(
 			paymentIntentLifecycle
@@ -170,5 +103,84 @@ describe("canTransitionPaymentIntent", () => {
 				.states.filter((state) => state.final)
 				.map((state) => state.status),
 		).toEqual([PaymentIntentStatus.SUCCEEDED]);
+	});
+});
+
+describe("every payment intent (status, event) pair", () => {
+	const S = PaymentIntentStatus;
+	const events = [
+		"CONFIRM",
+		"CANCEL",
+		"UPDATE",
+		"PAYMENT_SUCCEEDED",
+		"PAYMENT_FAILED",
+		"INITIATION_UNSENT",
+		"TRANSFER_INSTRUCTIONS_ISSUED",
+		"TRANSFER_DROPPED",
+		"TRANSFER_FAILED",
+	] as const;
+	const moves: Record<
+		PaymentIntentStatus,
+		Partial<Record<(typeof events)[number], PaymentIntentStatus>>
+	> = {
+		[S.REQUIRES_CONFIRMATION]: {
+			CONFIRM: S.PROCESSING,
+			CANCEL: S.CANCELED,
+			UPDATE: S.REQUIRES_CONFIRMATION,
+			PAYMENT_SUCCEEDED: S.SUCCEEDED,
+			PAYMENT_FAILED: S.FAILED,
+			TRANSFER_INSTRUCTIONS_ISSUED: S.REQUIRES_ACTION,
+		},
+		[S.PROCESSING]: {
+			CANCEL: S.CANCELED,
+			PAYMENT_SUCCEEDED: S.SUCCEEDED,
+			PAYMENT_FAILED: S.FAILED,
+			INITIATION_UNSENT: S.REQUIRES_CONFIRMATION,
+			TRANSFER_DROPPED: S.REQUIRES_ACTION,
+		},
+		[S.REQUIRES_ACTION]: {
+			CONFIRM: S.PROCESSING,
+			CANCEL: S.CANCELED,
+			UPDATE: S.REQUIRES_ACTION,
+			PAYMENT_SUCCEEDED: S.SUCCEEDED,
+			PAYMENT_FAILED: S.FAILED,
+			TRANSFER_FAILED: S.REQUIRES_CONFIRMATION,
+		},
+		[S.SUCCEEDED]: {},
+		[S.FAILED]: {
+			CONFIRM: S.PROCESSING,
+			CANCEL: S.CANCELED,
+			UPDATE: S.FAILED,
+			PAYMENT_SUCCEEDED: S.SUCCEEDED,
+		},
+		[S.CANCELED]: { PAYMENT_SUCCEEDED: S.SUCCEEDED },
+	};
+	const pairs = Object.values(S).flatMap((status) =>
+		events.map((type) => [status, type, moves[status][type] ?? null] as const),
+	);
+
+	it("has exactly the moves in the table", () => {
+		expect(
+			Object.fromEntries(
+				paymentIntentLifecycle
+					.graph()
+					.states.map((state) => [
+						state.status,
+						Object.fromEntries(
+							state.on.map((edge) => [edge.event, edge.target]),
+						),
+					]),
+			),
+		).toEqual(moves);
+	});
+
+	it.each(pairs)("%s on %s gives %s", (status, type, expected) => {
+		if (expected === null) {
+			expect(canTransitionPaymentIntent(status, { type })).toBe(false);
+			expect(() => transitionPaymentIntent(status, { type })).toThrow(ApiError);
+		} else {
+			expect(canTransitionPaymentIntent(status, { type })).toBe(true);
+			expect(transitionPaymentIntent(status, { type })).toBe(expected);
+		}
 	});
 });

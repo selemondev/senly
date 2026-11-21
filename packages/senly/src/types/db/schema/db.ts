@@ -114,6 +114,15 @@ export type DbInvoiceNumberSequence = InferSelectModel<
 export type DbPaymentAttempt = InferSelectModel<
 	typeof schema.paymentAttemptSchema
 >;
+export type DbPaymentAttemptMatchKey = InferSelectModel<
+	typeof schema.paymentAttemptMatchKeySchema
+>;
+export type DbPaymentReservationGroup = InferSelectModel<
+	typeof schema.paymentReservationGroupSchema
+>;
+export type DbPaymentIntentProgress = InferSelectModel<
+	typeof schema.paymentIntentProgressSchema
+>;
 export type DbPaymentIntent = InferSelectModel<
 	typeof schema.paymentIntentSchema
 >;
@@ -366,6 +375,15 @@ export type DbInvoiceNumberSequenceInsert = InferInsertModel<
 >;
 export type DbPaymentAttemptInsert = InferInsertModel<
 	typeof schema.paymentAttemptSchema
+>;
+export type DbPaymentAttemptMatchKeyInsert = InferInsertModel<
+	typeof schema.paymentAttemptMatchKeySchema
+>;
+export type DbPaymentReservationGroupInsert = InferInsertModel<
+	typeof schema.paymentReservationGroupSchema
+>;
+export type DbPaymentIntentProgressInsert = InferInsertModel<
+	typeof schema.paymentIntentProgressSchema
 >;
 export type DbPaymentIntentInsert = InferInsertModel<
 	typeof schema.paymentIntentSchema

@@ -19,14 +19,22 @@ afterEach(() => {
 	fetchMock.mockReset();
 });
 
-const query = async (error: Record<string, unknown>) => {
+const query = async (error: Record<string, unknown>): Promise<ApiError> => {
 	fetchMock.mockResolvedValue({ data: null, error });
 	return createDarajaClient({
 		baseURL: "https://merchant.example.com/api/billing",
 		fetch,
 	})
 		.stkQuery({ checkout_request_id: "ws_CO_141120261021133708374149" })
-		.catch((cause: unknown) => cause as ApiError);
+		.then(
+			(response) => {
+				throw new Error(`stkQuery resolved: ${JSON.stringify(response)}`);
+			},
+			(cause: unknown) => {
+				if (cause instanceof ApiError) return cause;
+				throw cause;
+			},
+		);
 };
 
 describe("Daraja edge blocks", () => {

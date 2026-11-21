@@ -139,17 +139,26 @@ const refused: Case[] = [
 	{
 		field: "invoiceReminders.offsetsDays",
 		label: "no offsets",
-		input: { invoiceReminders: { offsetsDays: [] } },
+		input: {
+			invoiceReminders: { offsetsDays: [], uncollectibleAfterDays: 90 },
+		},
 	},
 	{
 		field: "invoiceReminders.offsetsDays",
 		label: "11 offsets",
-		input: { invoiceReminders: { offsetsDays: range(11, -3) } },
+		input: {
+			invoiceReminders: {
+				offsetsDays: range(11, -3),
+				uncollectibleAfterDays: 90,
+			},
+		},
 	},
 	{
 		field: "invoiceReminders.offsetsDays",
 		label: "an offset of -31",
-		input: { invoiceReminders: { offsetsDays: [-31, 0] } },
+		input: {
+			invoiceReminders: { offsetsDays: [-31, 0], uncollectibleAfterDays: 90 },
+		},
 	},
 	{
 		field: "invoiceReminders.offsetsDays",
@@ -161,17 +170,23 @@ const refused: Case[] = [
 	{
 		field: "invoiceReminders.offsetsDays",
 		label: "a repeated offset",
-		input: { invoiceReminders: { offsetsDays: [0, 0] } },
+		input: {
+			invoiceReminders: { offsetsDays: [0, 0], uncollectibleAfterDays: 90 },
+		},
 	},
 	{
 		field: "invoiceReminders.offsetsDays",
 		label: "descending offsets",
-		input: { invoiceReminders: { offsetsDays: [3, 0] } },
+		input: {
+			invoiceReminders: { offsetsDays: [3, 0], uncollectibleAfterDays: 90 },
+		},
 	},
 	{
 		field: "invoiceReminders.offsetsDays",
 		label: "a fractional offset",
-		input: { invoiceReminders: { offsetsDays: [0.5] } },
+		input: {
+			invoiceReminders: { offsetsDays: [0.5], uncollectibleAfterDays: 90 },
+		},
 	},
 	{
 		field: "invoiceReminders.uncollectibleAfterDays",
@@ -190,12 +205,19 @@ const refused: Case[] = [
 	{
 		field: "invoiceReminders.uncollectibleAfterDays",
 		label: "91 days",
-		input: { invoiceReminders: { uncollectibleAfterDays: 91 } },
+		input: {
+			invoiceReminders: { offsetsDays: [-3, 0, 3], uncollectibleAfterDays: 91 },
+		},
 	},
 	{
 		field: "invoiceReminders.uncollectibleAfterDays",
 		label: "a fractional value",
-		input: { invoiceReminders: { uncollectibleAfterDays: 7.5 } },
+		input: {
+			invoiceReminders: {
+				offsetsDays: [-3, 0, 3],
+				uncollectibleAfterDays: 7.5,
+			},
+		},
 	},
 ];
 
@@ -271,7 +293,9 @@ const accepted: { label: string; input: DunningInput }[] = [
 	},
 	{
 		label: "uncollectibleAfterDays 90",
-		input: { invoiceReminders: { uncollectibleAfterDays: 90 } },
+		input: {
+			invoiceReminders: { offsetsDays: [-3, 0, 3], uncollectibleAfterDays: 90 },
+		},
 	},
 ];
 

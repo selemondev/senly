@@ -1,4 +1,4 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, SenlyError } from "@senly/errors";
 
 import { realClock } from "@/core/context/clock";
 import { MS_PER_DAY } from "@/core/db/adapters/internal/adapter-constants";
@@ -24,6 +24,23 @@ export const createTimestampPair = () => {
 		created_at: stamp,
 		updated_at: stamp,
 	};
+};
+
+const INTEGER_STRING = /^-?\d+$/;
+
+export const integerDecimal = (
+	table: string,
+	column: string,
+	value: unknown,
+): bigint => {
+	if (typeof value === "string" && INTEGER_STRING.test(value)) {
+		return BigInt(value);
+	}
+	const received =
+		typeof value === "string" ? "a non-integer string" : typeof value;
+	throw new SenlyError(
+		`${table}.${column} arrived as ${received}; decimal(38, 0) columns must reach Senly as integer strings. Remove any custom pg NUMERIC type parser and the mysql2 \`decimalNumbers\` option.`,
+	);
 };
 
 export const invoiceIssuedAt = (invoice: DbInvoice): Date | null =>

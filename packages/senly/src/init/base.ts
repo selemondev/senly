@@ -9,13 +9,20 @@ import { buildSchema } from "@senly/schema/engine";
 import { env, isDevelopment, isProductionEnv } from "@senly/std-env";
 import { findWebhookSecretProblem } from "@senly/webhooks";
 
-import { SENLY_SCHEMA_VERSION } from "@/core/db/schema";
+import { SENLY_TABLES_VERSION } from "@/core/db/schema";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
 
 import { getEndpoints, router, toCallError } from "../api";
 import { REQUEST_ID_HEADER, requestIdFor } from "../api/middlewares/request-id";
 import { runWithAdapter } from "../context";
 import { realClock } from "../context/clock";
+import { SCHEMA_CHECK_INTERVAL_MS } from "../context/schema-guard";
+import {
+	answerNotReady,
+	answerUnlessServing,
+	notServingError,
+	startOnceSchemaServes,
+} from "../context/serving-gate";
 import { validateDiscountStacking } from "../discounts/stack";
 import type { ApiErrorEnvelope } from "../errors";
 import { resolveStkPromptLimits } from "../payments/stk-prompt-limit";
@@ -24,11 +31,15 @@ import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
 import type { SenlyWrappedEndpoint } from "../plugins/types";
 import { resolveDarajaCallbackSourceIps } from "../providers/daraja/callback-source";
 import { isSimulatorRequest } from "../providers/daraja/simulator/deliver";
-import { readProviderEnvironment } from "../providers/load";
+import {
+	isDevelopmentEnvironment,
+	readProviderEnvironment,
+} from "../providers/load";
 import type { EnvSnapshot } from "../providers/types";
 import { createRateLimiters } from "../redis/rate-limit";
 import { resolveRetentionOptions } from "../retention";
 import { logStartupWarning } from "../runtime/instance";
+import { answerIntakeRequest } from "../runtime/intake";
 import { createServiceAppLogger, initRuntimeLogging } from "../runtime/logging";
 import { devApiAccess } from "../security/instance-key";
 import { resolveFinalizationGraceMs } from "../subscriptions/finalization-grace";
@@ -48,7 +59,7 @@ import {
 	clientIpSourceProblem,
 	rememberSocketAddress,
 } from "../utils/request-ip";
-import { getBaseURL, getOrigin } from "../utils/url";
+import { baseURLFromEnvironment, getBaseURL, getOrigin } from "../utils/url";
 import { assessPerimeterExposure } from "./perimeter";
 
 // STRUCTURAL: `getEndpoints` erases per-route types, so no single payload or result type exists here.
@@ -152,13 +163,13 @@ const getNestedValue = (input: unknown, path: string[]) => {
 };
 
 const createPluginNamespaceProxy = <Options extends SenlyOptions>(
-	ctx: Promise<PaymentContext<Options>>,
+	ctx: () => Promise<PaymentContext<Options>>,
 	namespace: string,
 	path: string[] = [],
 ): SenlyWrappedEndpoint => {
 	// STRUCTURAL: the route is resolved by name from the plugin's namespace tree at call time.
 	const callable = async (data?: unknown) => {
-		const paymentContext = await ctx;
+		const paymentContext = await ctx();
 		const namespaceTree = paymentContext.pluginApiNamespaces[namespace];
 		const route = getNestedValue(namespaceTree, path);
 
@@ -219,12 +230,12 @@ const createAdvanceAndWait =
 const isSchemaIntrospectionRun = (): boolean =>
 	process.env.SENLY_INTROSPECT === "1";
 
-const mayDeriveBaseURLFromRequest = (): boolean =>
-	isDevelopment() || env.NODE_ENV === "test";
+const mayDeriveBaseURLFromRequest = (environment: EnvSnapshot): boolean =>
+	isDevelopmentEnvironment(environment) || environment.NODE_ENV === "test";
 
-const baseURLRequiredError = () =>
+const baseURLRequiredError = (environment: EnvSnapshot) =>
 	new SenlyError(
-		`Set baseURL in createSenly options or the SENLY_URL environment variable. Only NODE_ENV=development or NODE_ENV=test derives it from the request (NODE_ENV is "${env.NODE_ENV ?? "unset"}").`,
+		`Set baseURL in createSenly options or the SENLY_URL environment variable. Only NODE_ENV=development or NODE_ENV=test derives it from the request (NODE_ENV is "${environment.NODE_ENV ?? "unset"}").`,
 	);
 
 const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
@@ -338,13 +349,19 @@ export const initSenly = <Options extends SenlyOptions>(
 		);
 	}
 
+	const providerEnvironment = readProviderEnvironment();
 	const isStudioRun = process.env.SENLY_STUDIO === "1";
 	if (!isSchemaIntrospectionRun() && !(isStudioRun && !isProductionEnv())) {
 		if (
-			!mayDeriveBaseURLFromRequest() &&
-			!getBaseURL(options.baseURL, options.basePath)
+			!mayDeriveBaseURLFromRequest(providerEnvironment) &&
+			!getBaseURL(
+				options.baseURL || baseURLFromEnvironment(providerEnvironment),
+				options.basePath,
+				undefined,
+				false,
+			)
 		) {
-			throw baseURLRequiredError();
+			throw baseURLRequiredError(providerEnvironment);
 		}
 
 		const clientIpProblem = isProductionEnv()
@@ -369,19 +386,57 @@ export const initSenly = <Options extends SenlyOptions>(
 	}
 
 	const $schema = buildSchema({
-		schemaVersion: options.version ?? SENLY_SCHEMA_VERSION,
-		tables: resolveSenlyTablesAtVersion(options.version ?? SENLY_SCHEMA_VERSION)
+		schemaVersion: options.version ?? SENLY_TABLES_VERSION,
+		tables: resolveSenlyTablesAtVersion(options.version ?? SENLY_TABLES_VERSION)
 			.tables,
 		plugins: pluginSchemasToSchemaPlugins(options.plugins ?? []),
 	});
 
-	const providerEnvironment = readProviderEnvironment();
-	const senlyContext = isSchemaIntrospectionRun()
-		? (new Promise<never>(() => {}) as Promise<PaymentContext<Options>>)
-		: loggingConfigured.then(() => initFn(options, providerEnvironment));
+	const started = isSchemaIntrospectionRun()
+		? null
+		: startOnceSchemaServes(
+				() =>
+					loggingConfigured.then(() => initFn(options, providerEnvironment)),
+				SCHEMA_CHECK_INTERVAL_MS,
+				{
+					held: (refusal) =>
+						logger.error(refusal, {
+							domain: "runtime",
+							action: "schema.start_refused",
+							outcome: "failed",
+						}),
+					recheckFailed: (error) =>
+						logger.error(error, {
+							domain: "runtime",
+							action: "schema.recheck_failed",
+							outcome: "failed",
+						}),
+					released: () =>
+						logger.info(
+							"The stored schema version matches this build; Senly finished starting.",
+							{
+								domain: "runtime",
+								action: "schema.start_released",
+								outcome: "success",
+							},
+						),
+				},
+			);
+	const senlyContext =
+		started?.context ??
+		(new Promise<never>(() => {}) as Promise<PaymentContext<Options>>);
+	// Marking a failed start handled keeps the process up to answer STARTUP_FAILED instead of exiting on an unhandled rejection.
+	senlyContext.catch(() => undefined);
+	const loadContext = started
+		? async () => {
+				const ready = await started.contextUnlessRefused();
+				if (typeof ready === "string") throw notServingError(ready);
+				return ready;
+			}
+		: () => senlyContext;
 
 	const rateLimiters = createRateLimiters(options);
-	const { api } = getEndpoints<Options>(senlyContext, rateLimiters);
+	const { api } = getEndpoints<Options>(loadContext, rateLimiters);
 	const wrappedApi = wrapEndpoints(api);
 	// SAFETY: `createEndpointTree` always registers the `testClocks` namespace with an `advance` route.
 	const testClocksApi = wrappedApi.testClocks as WrappedEndpointTree;
@@ -397,10 +452,7 @@ export const initSenly = <Options extends SenlyOptions>(
 			.filter((plugin) => typeof plugin.endpoints === "function")
 			.map((plugin) => [
 				pluginIdToNamespace(plugin.id),
-				createPluginNamespaceProxy(
-					senlyContext,
-					pluginIdToNamespace(plugin.id),
-				),
+				createPluginNamespaceProxy(loadContext, pluginIdToNamespace(plugin.id)),
 			]),
 	);
 
@@ -410,7 +462,17 @@ export const initSenly = <Options extends SenlyOptions>(
 		handler: async (request: Request, connection?: unknown) => {
 			let ctx: Awaited<typeof senlyContext>;
 			try {
-				ctx = await senlyContext;
+				const ready = started
+					? await started.contextUnlessRefused()
+					: await senlyContext;
+				if (typeof ready === "string") {
+					return answerNotReady(
+						request,
+						options.basePath || "/api/billing",
+						ready,
+					);
+				}
+				ctx = ready;
 			} catch (error) {
 				logger.error(
 					error instanceof Error ? error : new Error(String(error)),
@@ -439,8 +501,10 @@ export const initSenly = <Options extends SenlyOptions>(
 			}
 			const basePath = ctx.options.basePath || "/api/billing";
 			if (!ctx.options.baseURL) {
-				if (!mayDeriveBaseURLFromRequest()) throw baseURLRequiredError();
-				const baseURL = getBaseURL(undefined, basePath, request, undefined);
+				if (!mayDeriveBaseURLFromRequest(providerEnvironment)) {
+					throw baseURLRequiredError(providerEnvironment);
+				}
+				const baseURL = getBaseURL(undefined, basePath, request, false);
 				if (baseURL) {
 					ctx.baseURL = baseURL;
 					ctx.options.baseURL = getOrigin(ctx.baseURL) || undefined;
@@ -469,6 +533,15 @@ export const initSenly = <Options extends SenlyOptions>(
 				);
 			}
 			rememberSocketAddress(request, boundedRequest, connection);
+			const notServing = await answerUnlessServing(
+				boundedRequest,
+				basePath,
+				ctx.serving ?? { status: "ready" },
+				// SAFETY: Options only narrows the caller's option types, which intake never reads.
+				() =>
+					answerIntakeRequest(ctx as unknown as PaymentContext, boundedRequest),
+			);
+			if (notServing) return notServing;
 			const routeServerOnly = isDevelopment()
 				? devApiAccess(
 						boundedRequest.headers.get("authorization"),
@@ -489,12 +562,15 @@ export const initSenly = <Options extends SenlyOptions>(
 		options,
 		$context: senlyContext,
 		$ERROR_CODES: SENLY_BASE_ERROR_CODES,
-		$queues: senlyContext.then((ctx) => ctx.internalQueues),
+		get $queues() {
+			return loadContext().then((ctx) => ctx.internalQueues);
+		},
 		$schema,
 		$api: api,
 		logger,
 		close: async () => {
 			if (isSchemaIntrospectionRun()) return;
+			started?.stop();
 			const ctx = await senlyContext.catch(() => undefined);
 			await ctx?.close?.();
 		},

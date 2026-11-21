@@ -2,6 +2,7 @@ import { EventsEnum } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
+import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
@@ -44,7 +45,7 @@ describe.skipIf(skip !== null)(
 		const emitInvoicePaid = (objectId: string | undefined) =>
 			app.context.internalAdapter.createEvent({
 				type: EventsEnum.INVOICE_PAID,
-				data: { amount_paid: 1000 },
+				data: INVOICE_PAID_DATA,
 				object_type: objectId ? "invoice" : undefined,
 				object_id: objectId,
 				api_version: "2026-08-27",
@@ -52,7 +53,7 @@ describe.skipIf(skip !== null)(
 
 		const payloadsOf = async (endpointId: string) => {
 			const { rows } = await app.database.pool.query<{
-				payload: { data?: { amount_paid: number } };
+				payload: { data?: typeof INVOICE_PAID_DATA };
 			}>(
 				"select payload from webhook_deliveries where endpoint_id = $1 order by created_at",
 				[stripPrefix(endpointId)],
@@ -84,7 +85,7 @@ describe.skipIf(skip !== null)(
 			await emitInvoicePaid(`in_${crypto.randomUUID()}`);
 
 			const [payload] = await payloadsOf(endpoint.id);
-			expect(payload).toMatchObject({ data: { amount_paid: 1000 } });
+			expect(payload).toMatchObject({ data: INVOICE_PAID_DATA });
 		}, 60_000);
 
 		test("switching an endpoint between snapshot and thin changes the next delivery only", async () => {
@@ -123,7 +124,7 @@ describe.skipIf(skip !== null)(
 			await emitInvoicePaid(undefined);
 
 			const [payload] = await payloadsOf(endpoint.id);
-			expect(payload).toMatchObject({ data: { amount_paid: 1000 } });
+			expect(payload).toMatchObject({ data: INVOICE_PAID_DATA });
 		}, 60_000);
 
 		test("deleting an endpoint sends webhook_endpoint.deleted with the endpoint marked deleted", async () => {

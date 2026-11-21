@@ -1,6 +1,6 @@
 import { ApiError, SenlyError } from "@senly/errors";
 import { EventsEnum } from "@senly/shared";
-import { env, isDevelopment } from "@senly/std-env";
+import { env } from "@senly/std-env";
 import defu from "defu";
 
 import {
@@ -19,6 +19,10 @@ import {
 
 import { RATE_LIMIT_CATEGORIES } from "../api/middlewares/rate-limit";
 import { ProviderRegistry } from "../payments/provider-registry";
+import {
+	isDevelopmentEnvironment,
+	providerEnvironment,
+} from "../providers/load";
 import { createRuntimeEvents } from "../runtime/events";
 import { logStartupWarning } from "../runtime/instance";
 import { createServiceAppLogger } from "../runtime/logging";
@@ -28,7 +32,7 @@ import type { PaymentContext } from "../types/context";
 import type { DBAdapter } from "../types/db/adapter";
 import type { RateLimitOptions, SenlyOptions } from "../types/init";
 import { clientIpSourceProblem } from "../utils/request-ip";
-import { getBaseURL } from "../utils/url";
+import { baseURLFromEnvironment, getBaseURL } from "../utils/url";
 import { DEFAULT_VERSION } from "../utils/version";
 import { assertWebhookEventTypes } from "../utils/webhook-event-types";
 import { getSenlyVersion } from "./global";
@@ -99,7 +103,9 @@ const validatePluginHookTimeout = (timeoutMs?: number) => {
 };
 
 const validateTrustedOrigin = (origin: string) => {
-	const allowDevelopmentOrigin = isDevelopment();
+	const allowDevelopmentOrigin = isDevelopmentEnvironment(
+		providerEnvironment(),
+	);
 
 	if (origin.includes("://")) {
 		const protocolSeparatorIndex = origin.indexOf("://");
@@ -199,7 +205,12 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 	if (!options.database) {
 		options = defu(options) as Options;
 	}
-	const baseURL = getBaseURL(options.baseURL, options.basePath);
+	const baseURL = getBaseURL(
+		options.baseURL || baseURLFromEnvironment(providerEnvironment()),
+		options.basePath,
+		undefined,
+		false,
+	);
 
 	options = {
 		...options,
@@ -263,6 +274,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			calculateLineTax: lineTaxCalculator(options),
 			licenseKeySecret: options.secret,
 			discountStacking: resolveDiscountStacking(options),
+			stk: options.daraja,
 		},
 	);
 

@@ -93,12 +93,18 @@ import type {
 	DbMeterUsageRollupInsert,
 	DbPaymentAttempt,
 	DbPaymentAttemptInsert,
+	DbPaymentAttemptMatchKey,
+	DbPaymentAttemptMatchKeyInsert,
 	DbPaymentIntent,
 	DbPaymentIntentInsert,
+	DbPaymentIntentProgress,
+	DbPaymentIntentProgressInsert,
 	DbPaymentMethod,
 	DbPaymentMethodInsert,
 	DbPaymentReceipt,
 	DbPaymentReceiptInsert,
+	DbPaymentReservationGroup,
+	DbPaymentReservationGroupInsert,
 	DbPayout,
 	DbPayoutInsert,
 	DbPrice,
@@ -357,6 +363,21 @@ export type ModelMap = {
 		select: DbPaymentAttempt;
 		insert: DbPaymentAttemptInsert;
 		update: DefaultUpdate<DbPaymentAttemptInsert>;
+	};
+	payment_attempt_match_keys: {
+		select: DbPaymentAttemptMatchKey;
+		insert: DbPaymentAttemptMatchKeyInsert;
+		update: DefaultUpdate<DbPaymentAttemptMatchKeyInsert>;
+	};
+	payment_reservation_groups: {
+		select: DbPaymentReservationGroup;
+		insert: DbPaymentReservationGroupInsert;
+		update: DefaultUpdate<DbPaymentReservationGroupInsert>;
+	};
+	payment_intent_progress: {
+		select: DbPaymentIntentProgress;
+		insert: DbPaymentIntentProgressInsert;
+		update: DefaultUpdate<DbPaymentIntentProgressInsert>;
 	};
 	refunds: {
 		select: DbRefund;

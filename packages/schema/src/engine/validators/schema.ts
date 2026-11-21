@@ -14,7 +14,7 @@ import type {
 	SchemaIssue,
 	TableIR,
 } from "../ir.js";
-import { isPortableSqlText, parsePortableRegexPattern } from "../patterns.js";
+import { isPortableRegexPattern, isPortableSqlText } from "../patterns.js";
 import { validateDerivedNames } from "./derived-names.js";
 import {
 	tableExpressionRoots,
@@ -941,11 +941,11 @@ const validateExpressionFamilies = (
 						);
 					} else if (
 						expression.kind === "matches" &&
-						!parsePortableRegexPattern(expression.pattern)
+						!isPortableRegexPattern(expression.pattern)
 					) {
 						report(
 							"unportable_regex_pattern",
-							"uses a regular expression outside the portable literal-substring subset. PostgreSQL and MySQL use different regex engines; use a literal pattern or enforce the richer format in application code.",
+							`uses the regular expression ${JSON.stringify(expression.pattern)}, outside the portable subset: a literal substring with an optional start anchor, or a fully anchored run of ASCII letter/digit classes with fixed repeats such as "^[A-Z]{3}$". PostgreSQL and MySQL use different regex engines; rewrite the pattern in that subset or enforce it in application code.`,
 						);
 					}
 					if (

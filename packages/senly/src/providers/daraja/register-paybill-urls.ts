@@ -2,8 +2,8 @@ import { ApiError } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
 
 import { ProviderRegistry } from "@/core/payments/provider-registry";
-import { inspectProviders } from "@/core/providers/load";
-import { getBaseURL } from "@/core/utils/url";
+import { inspectProviders, providerEnvironment } from "@/core/providers/load";
+import { baseURLFromEnvironment, getBaseURL } from "@/core/utils/url";
 
 import { createDarajaClient } from "./client";
 import type { C2BRegisterUrlsResponse } from "./types";
@@ -46,8 +46,10 @@ const DEFAULT_BASE_PATH = "/api/billing";
 
 const publicHttpsBase = (options: PaybillAddressOptions) => {
 	const base = getBaseURL(
-		options.baseURL,
+		options.baseURL || baseURLFromEnvironment(providerEnvironment()),
 		options.basePath || DEFAULT_BASE_PATH,
+		undefined,
+		false,
 	);
 	if (!base) {
 		throw new PaybillUrlError(

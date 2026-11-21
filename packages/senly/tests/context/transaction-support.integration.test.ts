@@ -154,6 +154,36 @@ describe.skipIf(skip !== null)(
 				).rejects.toMatchObject(refusal);
 				expect(await kit.adapter.count({ model: "ledger_entries" })).toBe(0);
 			});
+
+			test("refuses a payment attempt and writes no attempt", async () => {
+				const customer = await seedCustomer(kit.internalAdapter, 1);
+				const intentId = "019a0000-0000-7000-8000-000000000001";
+				await kit.pool.query(
+					"insert into payment_intents (id, customer_id, amount, phone_number) values ($1, $2, 150000, '254708374149')",
+					[intentId, customer.id.replace(/^cus_/, "")],
+				);
+
+				await expect(
+					noTransactionsInternal.createPaymentAttempt({
+						payment_intent_id: `pi_${intentId}`,
+						provider: "DARAJA",
+						network: "mpesa",
+						account: "174379",
+						flow: "PUSH_PROMPT",
+						amount: 150_000,
+						currency: "KES",
+						asset_id: "KES",
+						asset_symbol: "KES",
+						asset_decimals: 2,
+						asset_unit: "KES",
+						asset_amount: 150_000n,
+					}),
+				).rejects.toMatchObject(refusal);
+				expect(await kit.adapter.count({ model: "payment_attempts" })).toBe(0);
+				expect(
+					await kit.adapter.count({ model: "payment_intent_progress" }),
+				).toBe(0);
+			});
 		});
 
 		describe("a Drizzle client without transaction support", () => {

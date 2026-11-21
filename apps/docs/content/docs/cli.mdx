@@ -299,6 +299,10 @@ On PostgreSQL, new enum values are committed first and everything else runs in o
 
 Every migration ends by recording the tables your billing file declares, and who declares them, in a `senly_tables` table, shown as one change: `Record Senly's tables in senly_tables`. A database migrated before Senly kept that record gets it on its next `migrate`.
 
+Some upgrades also move existing rows. `migrate` runs these migration steps after the table changes and records each one by id in a `senly_migrations` table, with the time it ran. A recorded step never runs again. A step stopped part-way keeps the rows it wrote, and the next `migrate` finishes it. `migrate --dry-run` lists the steps still to run under `Pending steps`. With `--json`, `migration.steps` holds the ids of the steps that ran, or of the pending steps on a dry run.
+
+The step `2026-11-20-01-payment-attempts-backfill` records the M-PESA prompts of existing payment intents as payment attempts, and adds one progress row per payment intent. It only inserts rows: no payment intent changes, paid ones included. Each attempt records the M-PESA account the payment went to: the till number when `daraja.transactionType` is `"till"`, otherwise `DARAJA_BUSINESS_SHORT_CODE`. Attempts from before a shortcode change record the shortcode set when `migrate` runs. With neither set, `migrate` stops with `mpesa_account_missing` before it changes anything.
+
 `migrate` refuses, with exit code `3`, when a change would lose data or can't be made safely:
 
 - **Data loss.** Dropping a column your billing file no longer has, converting a column to a type that can lose values, or making an optional column required. `migrate` names the columns; rerun with `--accept-data-loss` once you're sure.
@@ -329,6 +333,89 @@ yarn dlx @senly/cli migrate --yes --json
 ```bash tab="bun"
 bunx @senly/cli migrate --yes --json
 ```
+
+### Migrate while M-PESA callbacks arrive
+
+A release whose `migrate` runs migration steps or drops a column ships in three steps. M-PESA callbacks that arrive during the migration are stored and then applied by the new build.
+
+1. Restart every process of the app on the running build with `SENLY_INTAKE=1`.
+2. Run `migrate`.
+3. Start the new build without `SENLY_INTAKE`.
+
+Restart on the running build with `SENLY_INTAKE=1`, using the app's own start script:
+
+```bash tab="npm" tab-group="senly-pm"
+SENLY_INTAKE=1 npm run start
+```
+
+```bash tab="pnpm"
+SENLY_INTAKE=1 pnpm run start
+```
+
+```bash tab="yarn"
+SENLY_INTAKE=1 yarn run start
+```
+
+```bash tab="bun"
+SENLY_INTAKE=1 bun run start
+```
+
+A process in intake mode starts no worker and no scheduler and reads no table. Jobs already waiting stay in Redis for the new build. The process answers these requests:
+
+| Request                                                                                 | Answer                                                                |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `POST /payment_intents/callback` or `/providers/daraja/c2b/confirmation` from Safaricom | `200` with the body each route sends for an accepted callback; stored |
+| `POST /providers/daraja/c2b/validation` from Safaricom                                  | `200` with `ResultCode` `"0"` for every payment; stored               |
+| `POST /providers/daraja/c2b/validation` naming another `BusinessShortCode`              | `200` with `ResultCode` `"C2B00015"`; not stored                      |
+| A callback from an address outside Safaricom's list and `daraja.callbackSourceIps`      | `403` `DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN`; not stored               |
+| A callback while 50,000 callbacks are waiting                                           | `503` `SERVICE_UNAVAILABLE` with `Retry-After`; not stored            |
+| A callback with a body over 65,536 bytes                                                | `413` `REQUEST_BODY_TOO_LARGE`; not stored                            |
+| `GET /ready`                                                                            | `200` with `{ "status": "intake" }`                                   |
+| Every other route                                                                       | `503` `SERVICE_UNAVAILABLE` with `Retry-After`                        |
+
+Each stored callback is a `callback-intake` job in Redis that holds one sealed envelope and the body size. The envelope holds the method, the path with its `t` parameter, the `content-type`, `content-length` and `user-agent` headers, the body, the source IP and the arrival time, sealed with a key derived from the instance secret. Nothing else is stored in clear.
+
+Redis needs memory for the waiting jobs. A typical callback of about 1.5 KB takes about 3 KB, so 50,000 jobs take about 150 MB. At the limits, 50,000 jobs with 65,536-byte bodies take up to about 5 GB.
+
+Then run `migrate`:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli migrate
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli migrate
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli migrate
+```
+
+```bash tab="bun"
+bunx @senly/cli migrate
+```
+
+Then start the new build without `SENLY_INTAKE`:
+
+```bash tab="npm" tab-group="senly-pm"
+npm run start
+```
+
+```bash tab="pnpm"
+pnpm run start
+```
+
+```bash tab="yarn"
+yarn run start
+```
+
+```bash tab="bun"
+bun run start
+```
+
+The new build replays each `callback-intake` job through its callback routes with the source IP and arrival time from the envelope, and its other workers start their normal work at the same time. It runs with the same `SENLY_WEBHOOK_SECRET`, or the same `secret` option, as the intake process; a job stored under another secret, or changed in Redis, fails at once and stays in the failed jobs. A replay answered with a `4xx` fails at once. A replay answered with a `5xx` runs up to 5 times. C2B validation jobs complete without a replay, since intake already answered them. A C2B payment that matches no invoice or customer becomes an unmatched receipt. A callback lost with Redis is recovered by the M-PESA status query.
+
+Releases that only add tables and columns need no intake step.
 
 ### Duplicate ledger postings
 
@@ -558,6 +645,24 @@ senly/migrations/20261006091500_add_invoices.sql
 Without `--name`, the name comes from what changes: `create_<table>` or `update_<table>` for one table, `create_tables` or `update_schema` for several. Run the file top to bottom on one connection.
 
 Until you apply it, running `generate` again would produce the same SQL. Instead of writing a duplicate, it reports the file you already have: `Already generated: senly/migrations/20261006091500_add_invoices.sql`, with `"existing": true` in `--json`. `generate` shows the file before writing it, refuses data loss and hand-made changes the same way `migrate` does, and prints Better Auth's own command, such as `npx auth@latest generate`, when you use that plugin.
+
+Generated SQL leaves out migration steps, such as the payment attempts backfill. `generate` lists each pending step id as a warning, with the ids in `migration.steps` in `--json`. `migrate` runs them:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli migrate
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli migrate
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli migrate
+```
+
+```bash tab="bun"
+bunx @senly/cli migrate
+```
 
 ## doctor
 
