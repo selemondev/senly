@@ -45,6 +45,7 @@ const line = (
 	tax_amount: 0,
 	tax_rate: taxRate,
 	product_id: "prod_01923f3a-7c2e-7000-8000-000000000020",
+	trial_period_days: null,
 	...extra,
 });
 

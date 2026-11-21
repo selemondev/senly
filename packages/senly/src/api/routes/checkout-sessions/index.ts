@@ -120,6 +120,7 @@ import type {
 	PaymentContext,
 } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { subscriptionTrialDays } from "@/core/utils/trial";
 
 import { createPaymentEndpoint } from "../..";
 import {
@@ -320,26 +321,15 @@ const closedSessionRefusal = (
 	);
 };
 
-const linesChargedAtCheckout = async (
-	internalAdapter: InternalAdapter,
-	session: {
-		mode: string;
-		trial_period_days: number | null;
-		line_items: readonly { price_id: string }[];
-	},
+const linesChargedAtCheckout = (
+	session: { mode: string; trial_period_days: number | null },
 	lines: readonly CheckoutSessionLineAmount[],
-): Promise<CheckoutSessionLineAmount[]> => {
-	const subscriptionMode = session.mode === CheckoutSessionMode.SUBSCRIPTION;
-	const firstPrice = subscriptionMode
-		? await internalAdapter.findPriceById(
-				session.line_items[0]?.price_id ?? "",
-				{ includeArchived: true },
-			)
-		: null;
-	const trialDays =
-		session.trial_period_days ?? firstPrice?.trial_period_days ?? 0;
+): CheckoutSessionLineAmount[] => {
+	const startsTrial =
+		session.mode === CheckoutSessionMode.SUBSCRIPTION &&
+		subscriptionTrialDays(session.trial_period_days, lines) > 0;
 	return lines.map((line) =>
-		(subscriptionMode && trialDays > 0) || line.type === Price.METERED
+		startsTrial || line.type === Price.METERED
 			? { ...line, price_amount: 0, amount: 0, tax_amount: 0 }
 			: line,
 	);
@@ -353,11 +343,9 @@ const priceSession = async (
 		customer_id: string;
 		discounts: CheckoutSessionResponse["discounts"];
 		trial_period_days: number | null;
-		line_items: readonly { price_id: string }[];
 	},
 ) => {
-	const lines = await linesChargedAtCheckout(
-		context.internalAdapter,
+	const lines = linesChargedAtCheckout(
 		session,
 		await context.internalAdapter.priceCheckoutSessionLineItems(session.id),
 	);
@@ -1360,11 +1348,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							400,
 						);
 					}
-					const lines = await linesChargedAtCheckout(
-						internalAdapter,
-						session,
-						pricedLines,
-					);
+					const lines = linesChargedAtCheckout(session, pricedLines);
 					const sessionDiscounts = await findSessionDiscounts(
 						internalAdapter,
 						session,

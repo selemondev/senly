@@ -52,7 +52,7 @@ import type {
 } from "@/core/types/db/schema/db";
 import { productTaxPercent } from "@/core/utils/basis-points";
 import { type Metadata } from "@/core/utils/metadata";
-import { longestTrialPeriodDays } from "@/core/utils/trial";
+import { subscriptionTrialDays } from "@/core/utils/trial";
 
 type SubscriptionsMethodKeys =
 	| "createSubscription"
@@ -238,11 +238,10 @@ export const createSubscriptionsMethods = (
 					);
 				}
 
-				const trialDays =
-					subscription.trial_period_days ??
-					longestTrialPeriodDays(
-						subscription.items.map((item) => priceMap.get(item.price_id)!),
-					);
+				const trialDays = subscriptionTrialDays(
+					subscription.trial_period_days,
+					subscription.items.map((item) => priceMap.get(item.price_id)!),
+				);
 
 				const zone = resolveBillingTimeZone({
 					customerTimeZone: customer.time_zone,

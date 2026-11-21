@@ -580,6 +580,7 @@ export interface CheckoutSessionLineAmount {
 	tax_amount: number;
 	tax_rate: number;
 	product_id: string;
+	trial_period_days: number | null;
 }
 
 export type LedgerFindingInput = {
