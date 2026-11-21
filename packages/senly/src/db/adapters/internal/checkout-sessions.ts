@@ -366,6 +366,7 @@ export const createCheckoutSessionsMethods = (
 					tax_amount: line.taxAmount,
 					tax_rate: productTaxPercent(product),
 					product_id: product.id,
+					trial_period_days: price.trial_period_days ?? null,
 				});
 			}
 			return lines;
