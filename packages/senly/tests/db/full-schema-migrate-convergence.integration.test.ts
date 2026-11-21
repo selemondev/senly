@@ -35,12 +35,8 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				createTestDatabase(),
 				createMySQLHarness(),
 			]);
-			await pg.pool.query("create database senly_empty");
 			emptyPg = new Pool({
-				connectionString: pg.connectionString.replace(
-					/\/[^/]+$/,
-					"/senly_empty",
-				),
+				connectionString: await pg.createSiblingDatabase("senly_empty"),
 			});
 			queries.postgres = async (sql, params) => {
 				const result = await emptyPg.query(sql, params as unknown[]);

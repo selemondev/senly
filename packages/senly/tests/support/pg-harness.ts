@@ -43,6 +43,7 @@ export interface TestDatabase {
 		sql: string,
 		params?: readonly unknown[],
 	) => Promise<QueryResult<Row>>;
+	createSiblingDatabase: (name: string) => Promise<string>;
 	teardown: () => Promise<void>;
 }
 
@@ -365,11 +366,28 @@ export const createTestDatabase = async ({
 			? checkAtEveryCaseEnd((testName) => assertAttemptParity(pool, testName))
 			: () => {};
 
+		const siblings: string[] = [];
+		const createSiblingDatabase = async (name: string) => {
+			const database = sharedServerUrl
+				? `${name}_${process.pid}_${randomBytes(4).toString("hex")}`
+				: name;
+			await pool.query(`create database "${database}"`);
+			siblings.push(database);
+			return databaseUrl(connectionString, database);
+		};
+
 		const teardown = async () => {
 			stopCaseInvariants();
 			await Promise.all(
 				stockPools.map((created) => created.end().catch(() => {})),
 			);
+			if (sharedServerUrl) {
+				for (const database of siblings) {
+					await pool
+						.query(`drop database if exists "${database}" with (force)`)
+						.catch(() => {});
+				}
+			}
 			await pool.end().catch(() => {});
 			await release();
 		};
@@ -382,6 +400,7 @@ export const createTestDatabase = async ({
 			internalAdapter,
 			reset,
 			unguardedQuery,
+			createSiblingDatabase,
 			teardown,
 		};
 	} catch (error) {
