@@ -1,13 +1,19 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
-import type { MigrationPlan } from "@senly/schema/engine";
+import {
+	type MigrationPlan,
+	type SchemaInput,
+	toSchemaIR,
+} from "@senly/schema/engine";
 
 import { confirmDestructive } from "../core/confirm";
 import { nextStep } from "../core/errors";
 import { cli } from "../core/runner";
 import { defineCommand, type Warning } from "../framework/command";
 import { t } from "../framework/schema";
+import { pendingSteps } from "../migrations/run-steps";
+import { MIGRATION_STEPS } from "../migrations/steps";
 import type { SqlDialect } from "./database";
 import { damageHeadline, renderDamage, withMigrationPlan } from "./migration";
 
@@ -103,6 +109,10 @@ export default defineCommand({
 		migration: t.object({
 			path: t.nullable(t.string("Migration file path")),
 			statements: t.array(t.any(), "Planned SQL statements"),
+			steps: t.array(
+				t.string(),
+				"Ids of the migration steps left out of the file; migrate runs them",
+			),
 		}),
 		outcome: t.enum(["created", "unchanged"]),
 	}),
@@ -121,18 +131,39 @@ export default defineCommand({
 				rename: options.rename,
 			},
 			passthrough,
-			async ({ database, plan, damage, rerun, warnings }) => {
+			async ({ database, loaded, query, plan, damage, rerun, warnings }) => {
 				if (plan.upToDate) {
 					output.success("Database is up to date");
 					return {
 						json: {
-							migration: { path: null, statements: [] },
+							migration: { path: null, statements: [], steps: [] },
 							outcome: "unchanged",
 						},
 						warnings,
 					};
 				}
-				const notices: Warning[] = [...warnings];
+				const steps = (
+					await pendingSteps({
+						query,
+						dialect: database.dialect,
+						steps: MIGRATION_STEPS,
+						settings: { mpesaAccount: null },
+						rerun: rerun(),
+						// SAFETY: withMigrationPlan already diffed this $schema as a SchemaInput.
+						schemaTables: new Set(
+							toSchemaIR(loaded.instance.$schema as SchemaInput).tables.map(
+								(table) => table.name,
+							),
+						),
+					})
+				).map((step) => step.id);
+				const notices: Warning[] = [
+					...warnings,
+					...steps.map((id) => ({
+						reason: "migration_step_pending",
+						message: `Migration step ${id} isn't in the SQL file. It runs only through ${cli("migrate")}.`,
+					})),
+				];
 				if (damage.length > 0) {
 					if (output.json) {
 						notices.push({
@@ -165,7 +196,11 @@ export default defineCommand({
 					output.rows([["Already written", existing]], "ok");
 					return {
 						json: {
-							migration: { path: existing, statements: plan.statements },
+							migration: {
+								path: existing,
+								statements: plan.statements,
+								steps,
+							},
 							outcome: "unchanged",
 						},
 						text: existing,
@@ -191,7 +226,7 @@ export default defineCommand({
 				output.receipt("Created", file);
 				return {
 					json: {
-						migration: { path: file, statements: plan.statements },
+						migration: { path: file, statements: plan.statements, steps },
 						outcome: "created",
 					},
 					text: file,

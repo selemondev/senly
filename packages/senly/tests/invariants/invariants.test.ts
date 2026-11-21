@@ -141,6 +141,7 @@ describe("invariant spec", () => {
 	it("exposes exactly the expected invariant ids", () => {
 		expect(ALL_INVARIANTS.map((i) => i.id).sort()).toEqual([
 			"I10_TAX_LIABILITY",
+			"I11_ATTEMPT_INTENT_PARITY",
 			"I1_CONSERVATION",
 			"I2_ONE_TO_ONE_SETTLEMENT",
 			"I3_TERMINAL_MONOTONICITY",

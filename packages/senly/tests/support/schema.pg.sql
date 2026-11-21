@@ -2405,3 +2405,62 @@ create unique index "payment_attempt_succeeded_idx" on "payment_attempts" ("paym
 alter table "payment_attempts" add constraint "payment_attempts_payment_intent_id_payment_intents_id_fk_0" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
 
 alter table "payment_attempts" add constraint "payment_attempts_receipt_id_payment_receipts_id_fk_1" foreign key ("receipt_id") references "payment_receipts" ("id") on delete restrict;
+
+create table "payment_reservation_groups" (
+  "id" uuid not null unique,
+  "provider" varchar(64) collate pg_catalog.ucs_basic not null,
+  "network" varchar(64) collate pg_catalog.ucs_basic not null,
+  "account" varchar(128) collate pg_catalog.ucs_basic not null,
+  "asset_id" varchar(128) collate pg_catalog.ucs_basic not null,
+  "step_amount" decimal(38, 0) not null,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  primary key ("provider", "network", "account", "asset_id", "step_amount"),
+  constraint "senly_domain_8e08af3d" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create table "payment_attempt_match_keys" (
+  "id" uuid not null primary key,
+  "attempt_id" uuid not null,
+  "provider" varchar(64) collate pg_catalog.ucs_basic not null,
+  "network" varchar(64) collate pg_catalog.ucs_basic not null,
+  "match_key" varchar(255) collate pg_catalog.ucs_basic not null,
+  "group_id" uuid,
+  "offset" decimal(38, 0),
+  "active" boolean not null default true,
+  "reserved" boolean not null default true,
+  "released_at" timestamp(6) with time zone,
+  "quarantine_until" timestamp(6) with time zone,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "payment_attempt_match_key_active_check" check (("active" = false) OR ("reserved" = true)),
+  constraint "payment_attempt_match_key_group_offset_check" check ((("group_id" is null) AND ("offset" is null)) OR (("group_id" is not null) AND ("offset" is not null))),
+  constraint "senly_domain_f991585d" check ("released_at" is null or (isfinite("released_at") and "released_at" >= '1000-01-01 00:00:00.000000+00' and "released_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_1fb0e117" check ("quarantine_until" is null or (isfinite("quarantine_until") and "quarantine_until" >= '1000-01-01 00:00:00.000000+00' and "quarantine_until" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_00fffc48" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_7c2be171" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "payment_attempt_match_key_attempt_idx" on "payment_attempt_match_keys" ("attempt_id");
+
+create index "payment_attempt_match_key_group_idx" on "payment_attempt_match_keys" ("group_id", "reserved");
+
+create unique index "payment_attempt_match_key_reserved_idx" on "payment_attempt_match_keys" ("provider", "network", "match_key") where "reserved" = true;
+
+alter table "payment_attempt_match_keys" add constraint "payment_attempt_match_keys_attempt_fk" foreign key ("attempt_id") references "payment_attempts" ("id") on delete restrict;
+
+alter table "payment_attempt_match_keys" add constraint "payment_attempt_match_keys_group_fk" foreign key ("group_id") references "payment_reservation_groups" ("id") on delete restrict;
+
+create table "payment_intent_progress" (
+  "payment_intent_id" uuid not null primary key,
+  "latest_attempt_id" uuid,
+  "amount_received" bigint not null default 0,
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "payment_intent_progress_amount_received_check" check ("amount_received" >= 0),
+  constraint "senly_domain_88592da1" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "payment_intent_progress_latest_attempt_idx" on "payment_intent_progress" ("latest_attempt_id");
+
+alter table "payment_intent_progress" add constraint "payment_intent_progress_payment_intent_fk" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
+
+alter table "payment_intent_progress" add constraint "payment_intent_progress_latest_attempt_fk" foreign key ("latest_attempt_id") references "payment_attempts" ("id") on delete restrict;

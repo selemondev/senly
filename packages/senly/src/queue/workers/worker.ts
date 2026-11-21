@@ -103,7 +103,10 @@ import {
 } from "@/core/customer-balance";
 import { completePaymentMethodConfirmation } from "@/core/customer-portal/payment-method-confirmation";
 import { stripPrefix } from "@/core/db/utils";
-import { isUniqueConstraintViolation } from "@/core/idempotency";
+import {
+	isUniqueConstraintViolation,
+	violatesConstraint,
+} from "@/core/idempotency";
 import { enqueueInvoiceFinalizedEmail } from "@/core/invoices/finalized-email";
 import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
 import type { InvoicePaymentOutcome } from "@/core/invoices/settle-invoice";
@@ -2002,7 +2005,9 @@ const settlePaymentCallback = async (
 					},
 				});
 			} catch (error) {
-				if (isUniqueConstraintViolation(error)) {
+				if (
+					violatesConstraint(error, "provider_event_records_provider_event_idx")
+				) {
 					return {
 						result: {
 							paymentIntent: null,
@@ -2735,7 +2740,9 @@ const settlePaymentCallback = async (
 					},
 				});
 			} catch (error) {
-				if (isUniqueConstraintViolation(error)) {
+				if (
+					violatesConstraint(error, "provider_event_records_provider_event_idx")
+				) {
 					return {
 						result: {
 							paymentIntent: null,

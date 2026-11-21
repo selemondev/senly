@@ -67,6 +67,10 @@ import {
 	violatesConstraint,
 } from "@/core/idempotency";
 import { SETTLEABLE_INVOICE_STATUSES } from "@/core/invoices/settle-invoice";
+import {
+	servePaymentIntent,
+	servePaymentIntents,
+} from "@/core/payments/attempts/served-intent";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
@@ -1025,7 +1029,10 @@ export const retrievePaymentIntent = (rateLimiter: RateLimiters) =>
 					}),
 				});
 
-				return ctx.json(paymentIntent, { status: 200 });
+				return ctx.json(
+					await servePaymentIntent(ctx.context.internalAdapter, paymentIntent),
+					{ status: 200 },
+				);
 			} catch (error) {
 				emitPaymentIntentFailure(ctx, {
 					type: "payment_intent.retrieve_failed",
@@ -1377,10 +1384,19 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 					},
 				});
 
-				return ctx.json(result, { status: 200 });
+				return ctx.json(
+					await servePaymentIntent(ctx.context.internalAdapter, result),
+					{ status: 200 },
+				);
 			} catch (error) {
 				if (error instanceof UnchangedPaymentIntent) {
-					return ctx.json(error.paymentIntent, { status: 200 });
+					return ctx.json(
+						await servePaymentIntent(
+							ctx.context.internalAdapter,
+							error.paymentIntent,
+						),
+						{ status: 200 },
+					);
 				}
 				emitPaymentIntentFailure(ctx, {
 					type: "payment_intent.update_failed",
@@ -1547,7 +1563,16 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 					}),
 				});
 
-				return ctx.json(result, { status: 200 });
+				return ctx.json(
+					{
+						...result,
+						data: await servePaymentIntents(
+							ctx.context.internalAdapter,
+							result.data,
+						),
+					},
+					{ status: 200 },
+				);
 			} catch (error) {
 				emitPaymentIntentFailure(ctx, {
 					type: "payment_intent.list_failed",
@@ -1937,7 +1962,10 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 					},
 				});
 
-				return ctx.json(result, { status: 200 });
+				return ctx.json(
+					await servePaymentIntent(ctx.context.internalAdapter, result),
+					{ status: 200 },
+				);
 			} catch (error) {
 				const refusal = acquiredIdempotencyRecordId
 					? await settleIdempotencyFailure(ctx.context, {
@@ -2193,7 +2221,10 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 					},
 				});
 
-				return ctx.json(result, { status: 200 });
+				return ctx.json(
+					await servePaymentIntent(ctx.context.internalAdapter, result),
+					{ status: 200 },
+				);
 			} catch (error) {
 				emitPaymentIntentFailure(ctx, {
 					type: "payment_intent.cancel_failed",

@@ -11,10 +11,18 @@ import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { senlySchema } from "@/core/db/schema";
 import * as schema from "@/core/generated/drizzle/pg/schema";
+import { attemptIntentParity, checkInvariants } from "@/core/invariants";
+import type { PaymentIntentAttemptsRow } from "@/core/invariants";
+import type {
+	ParityAttemptSource,
+	ParityIntentSource,
+} from "@/core/payments/attempts/parity-snapshot";
+import { paymentIntentAttemptsRow } from "@/core/payments/attempts/parity-snapshot";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 
+import { checkAtEveryCaseEnd } from "./case-invariants";
 import { isDockerAvailable, startTestContainer } from "./docker-container";
 
 const POSTGRES_IMAGE = "postgres:16-alpine";
@@ -67,7 +75,61 @@ const waitForReady = async (connectionString: string): Promise<void> => {
 export const integrationUnavailableReason = (): string | null =>
 	isDockerAvailable() ? null : "Docker is not available";
 
-export const createTestDatabase = async (): Promise<TestDatabase> => {
+const ATTEMPT_PARITY_SQL = `
+select i.id, i.status, i.payment_provider, i.phone_number,
+       i.provider_transaction_id, i.provider_metadata, i.last_error,
+       i.dunning_attempt, i.status_checked_at, i.reconciliation_required_at,
+       p.latest_attempt_id,
+       json_agg(json_build_object(
+         'id', a.id, 'status', a.status, 'provider', a.provider,
+         'provider_reference', a.provider_reference,
+         'payer_identifier', a.payer_identifier, 'last_error', a.last_error,
+         'dunning_attempt', a.dunning_attempt, 'checked_at', a.checked_at,
+         'reconciliation_required_at', a.reconciliation_required_at,
+         'raw', a.raw
+       ) order by a.id) as attempts
+  from payment_attempts a
+  join payment_intents i on i.id = a.payment_intent_id
+  left join payment_intent_progress p on p.payment_intent_id = i.id
+ group by i.id, p.latest_attempt_id
+ order by i.id`;
+
+type AttemptParityQueryRow = ParityIntentSource & {
+	latest_attempt_id: string | null;
+	attempts: ParityAttemptSource[];
+};
+
+export const assertAttemptParityAfterCase = (
+	testName: string,
+	paymentIntentAttempts: readonly PaymentIntentAttemptsRow[],
+): void => {
+	const findings = checkInvariants({ paymentIntentAttempts }, [
+		attemptIntentParity,
+	]);
+	if (findings.length === 0) return;
+	throw new Error(
+		`Payment attempt parity failed after "${testName}":\n${findings
+			.map(
+				(finding) =>
+					`  - ${finding.detail} ${JSON.stringify(finding.evidence)}`,
+			)
+			.join("\n")}`,
+	);
+};
+
+const assertAttemptParity = async (pool: Pool, testName: string) => {
+	const { rows } = await pool.query<AttemptParityQueryRow>(ATTEMPT_PARITY_SQL);
+	assertAttemptParityAfterCase(
+		testName,
+		rows.map((row) =>
+			paymentIntentAttemptsRow(row, row.latest_attempt_id, row.attempts),
+		),
+	);
+};
+
+export const createTestDatabase = async ({
+	caseInvariants = true,
+}: { caseInvariants?: boolean } = {}): Promise<TestDatabase> => {
 	if (!isDockerAvailable()) {
 		throw new Error("Docker is not available; cannot start a test database.");
 	}
@@ -197,7 +259,12 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 			return created;
 		};
 
+		const stopCaseInvariants = caseInvariants
+			? checkAtEveryCaseEnd((testName) => assertAttemptParity(pool, testName))
+			: () => {};
+
 		const teardown = async () => {
+			stopCaseInvariants();
 			await Promise.all(
 				stockPools.map((created) => created.end().catch(() => {})),
 			);

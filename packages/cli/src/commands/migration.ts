@@ -36,6 +36,14 @@ export interface MigrationInput {
 	dataLoss: "hold" | "include";
 	rename?: string | undefined;
 	effectsDigest?: string | undefined;
+	beforeDiff?: (context: BeforeDiff) => Promise<void>;
+}
+
+export interface BeforeDiff {
+	query: QueryFn;
+	dialect: SqlDialect;
+	loaded: LoadedConfig;
+	rerun: string;
 }
 
 export interface TableRename {
@@ -363,6 +371,12 @@ export const withMigrationPlan = async <T>(
 	}
 
 	const plan = async (query: QueryFn): Promise<T> => {
+		await input.beforeDiff?.({
+			query,
+			dialect: database.dialect,
+			loaded,
+			rerun: rerun(),
+		});
 		const reading = output.spinner();
 		reading.start("Reading the database…");
 		const live = await introspect({
