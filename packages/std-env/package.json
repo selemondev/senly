@@ -25,6 +25,7 @@
     "dist",
     "src/index.ts",
     "src/env.ts",
+    "src/errors.ts",
     "src/color-depth.ts",
     "src/logger.ts",
     "LICENSE"

@@ -1,5 +1,5 @@
 import { SenlyError } from "@senly/errors";
-import { env } from "@senly/std-env";
+import { getEnvVar } from "@senly/std-env";
 
 const checkHasPath = (url: string): boolean => {
 	try {
@@ -124,7 +124,11 @@ export const getBaseURL = (
 	}
 
 	if (loadEnv !== false) {
-		const fromEnv = baseURLFromEnvironment(env);
+		const fromEnv = baseURLFromEnvironment(
+			Object.fromEntries(
+				BASE_URL_VARIABLES.map((name) => [name, getEnvVar(name)]),
+			),
+		);
 		if (fromEnv) {
 			return withPath(fromEnv, path);
 		}

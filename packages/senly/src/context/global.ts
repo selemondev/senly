@@ -1,3 +1,5 @@
+import { getEnvVar } from "@senly/std-env";
+
 import type { SenlyGlobal } from "../types/context";
 
 const symbol = Symbol.for("senly:global");
@@ -8,7 +10,7 @@ const importMetaEnv = (
 	import.meta as unknown as { env?: Record<string, string | undefined> }
 ).env;
 const __senlyVersion: string =
-	importMetaEnv?.SENLY_VERSION ?? process.env.SENLY_VERSION ?? "0.0.0";
+	importMetaEnv?.SENLY_VERSION ?? getEnvVar("SENLY_VERSION", "0.0.0");
 
 export const __getSenlyGlobal = (): SenlyGlobal => {
 	const globalBind = globalThis as Record<symbol, unknown>;

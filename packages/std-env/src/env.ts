@@ -1,6 +1,8 @@
 // Environment proxy adapted from unjs/std-env (MIT):
 // https://github.com/unjs/std-env
 
+import { SenlyEnvEncryptedError } from "./errors.js";
+
 const _envShim: EnvObject = Object.create(null);
 
 export type EnvObject = Record<string, string | undefined>;
@@ -55,7 +57,7 @@ const toBoolean = (val: boolean | string | undefined) => {
 	return val ? val !== "false" : false;
 };
 
-const currentNodeEnv = () => env.NODE_ENV ?? "";
+const currentNodeEnv = () => getEnvVar("NODE_ENV") ?? "";
 
 /** `NODE_ENV` as read at module load. */
 export const nodeENV = currentNodeEnv();
@@ -74,9 +76,10 @@ export const isDevelopment = () => {
 	return nodeEnv === "dev" || nodeEnv === "development";
 };
 
-export const isStudioRun = (): boolean => process.env.SENLY_STUDIO === "1";
+export const isStudioRun = (): boolean => getEnvVar("SENLY_STUDIO") === "1";
 
-export const isTest = () => currentNodeEnv() === "test" || toBoolean(env.TEST);
+export const isTest = () =>
+	currentNodeEnv() === "test" || toBoolean(getEnvVar("TEST"));
 
 export function getEnvVar(key: string): string | undefined;
 export function getEnvVar(key: string, fallback: string): string;
@@ -85,7 +88,25 @@ export function getEnvVar(
 	fallback: string | undefined,
 ): string | undefined;
 export function getEnvVar(key: string, fallback?: string): string | undefined {
-	return env[key] ?? fallback;
+	if (key.startsWith("DOTENV_PRIVATE_KEY")) {
+		throw new SenlyEnvEncryptedError(key, "private_key");
+	}
+	const value = env[key];
+	if (value === undefined) return fallback;
+	if (value.startsWith("encrypted:")) {
+		throw new SenlyEnvEncryptedError(key, "encrypted");
+	}
+	if (value.startsWith("op://")) {
+		throw new SenlyEnvEncryptedError(key, "secret_reference", {
+			scheme: "op://",
+		});
+	}
+	if (value.startsWith("bw://")) {
+		throw new SenlyEnvEncryptedError(key, "secret_reference", {
+			scheme: "bw://",
+		});
+	}
+	return value;
 }
 
 export const getBooleanEnvVar = (key: string, fallback = true): boolean => {

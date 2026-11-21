@@ -1,4 +1,4 @@
-import { isDevelopment, isStudioRun } from "@senly/std-env";
+import { getEnvVar, isDevelopment, isStudioRun } from "@senly/std-env";
 import {
 	type CoreBootProperties,
 	createTelemetry,
@@ -148,7 +148,7 @@ export const recordCoreBoot = async (
 	if (
 		globalThis.__senlyCoreBootSent ||
 		!isDevelopment() ||
-		process.env.SENLY_INTROSPECT === "1" ||
+		getEnvVar("SENLY_INTROSPECT") === "1" ||
 		isStudioRun()
 	)
 		return;
