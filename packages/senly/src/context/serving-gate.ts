@@ -4,6 +4,8 @@ import {
 	SchemaVersionMismatchError,
 	SenlyError,
 } from "@senly/errors";
+import type { PublicLogger } from "@senly/logger";
+import { createLogger } from "@senly/std-env";
 
 import { errorResponse } from "@/core/api/error-response";
 import {
@@ -143,6 +145,40 @@ export interface SchemaAwareStart<T> {
 	contextUnlessRefused(): Promise<T | NotReadyReason>;
 	stop(): void;
 }
+
+const terminal = createLogger({ level: "info" });
+
+const RELEASED_MESSAGE =
+	"The stored schema version matches this build; Senly finished starting.";
+
+export const schemaHoldReport = (
+	logger: Pick<PublicLogger, "logWarning" | "error" | "info">,
+) => ({
+	held: (refusal: Error) =>
+		logger.logWarning(refusal.message, {
+			domain: "runtime",
+			action: "schema.start_refused",
+			outcome: "degraded",
+		}),
+	recheckFailed: (error: Error) => {
+		logger.error(error, {
+			domain: "runtime",
+			action: "schema.recheck_failed",
+			outcome: "failed",
+		});
+		terminal.error(
+			`Senly could not recheck the stored schema version: ${error.message}`,
+		);
+	},
+	released: () => {
+		logger.info(RELEASED_MESSAGE, {
+			domain: "runtime",
+			action: "schema.start_released",
+			outcome: "success",
+		});
+		terminal.info(RELEASED_MESSAGE);
+	},
+});
 
 const HOLD_LOG_INTERVAL_MS = 5 * 60_000;
 
