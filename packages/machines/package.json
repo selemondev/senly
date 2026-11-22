@@ -9,6 +9,11 @@
     "xstate"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/machines"
+  },
   "files": [
     "dist",
     "src",

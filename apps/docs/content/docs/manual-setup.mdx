@@ -32,6 +32,8 @@ bun add @senly/core @senly/redis pg ioredis better-auth
 bun add -d @senly/schema @senly/studio
 ```
 
+No `@senly/*` package defines a `preinstall`, `install` or `postinstall` script. The npm and pnpm commands above work with `--ignore-scripts` added, the Yarn commands work with `--mode=skip-build` added, and Bun never runs dependency scripts it has not been told to trust.
+
 Add these to your `.env`. Generate the webhook secret with `openssl rand -hex 32`, and add your payment provider credentials alongside them.
 
 ```bash title=".env"
