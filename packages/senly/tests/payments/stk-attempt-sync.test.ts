@@ -491,4 +491,39 @@ describe("planning payment attempt rows from the STK send state", () => {
 			},
 		});
 	});
+
+	test("a success on an earlier prompt with no rows creates one prompt row with that prompt's phone", () => {
+		const steps = planStkAttemptSync(
+			intent({
+				status: "SUCCEEDED",
+				phone_number: "254722000111",
+				provider_transaction_id: "ws_CO_1",
+				provider_metadata: {
+					initiation_attempt: "a2",
+					checkout_request_id: "ws_CO_2",
+					earlier_checkout_request_ids: ["ws_CO_1"],
+					prompt_phone_numbers: {
+						ws_CO_1: "254712345678",
+						ws_CO_2: "254722000111",
+					},
+				},
+			}),
+			[],
+			"174379",
+		);
+		expect(
+			steps.flatMap((step) =>
+				step.kind === "create"
+					? [
+							[
+								step.insert.flow,
+								step.insert.provider_reference,
+								step.insert.payer_identifier,
+								step.to,
+							],
+						]
+					: [],
+			),
+		).toEqual([["PUSH_PROMPT", "ws_CO_1", "254712345678", "SUCCEEDED"]]);
+	});
 });

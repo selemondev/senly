@@ -224,17 +224,16 @@ const isStkSettlement = (
 	>[],
 ) => {
 	const reference = nonEmptyText(intent.provider_transaction_id);
+	if (reference === null) return false;
+	const metadata = stkMetadataSchema.parse(intent.provider_metadata);
 	return (
-		reference !== null &&
-		(reference ===
-			nonEmptyText(
-				stkMetadataSchema.parse(intent.provider_metadata).checkout_request_id,
-			) ||
-			attempts.some(
-				(attempt) =>
-					attempt.flow === "PUSH_PROMPT" &&
-					attempt.provider_reference === reference,
-			))
+		reference === nonEmptyText(metadata.checkout_request_id) ||
+		(metadata.earlier_checkout_request_ids ?? []).includes(reference) ||
+		attempts.some(
+			(attempt) =>
+				attempt.flow === "PUSH_PROMPT" &&
+				attempt.provider_reference === reference,
+		)
 	);
 };
 
@@ -335,6 +334,12 @@ export const planStkAttemptSync = (
 		);
 		if (owner) {
 			move(owner, owner.status, { provider_reference: reference });
+			continue;
+		}
+		if (
+			intent.status === PaymentIntentStatus.SUCCEEDED &&
+			reference === nonEmptyText(intent.provider_transaction_id)
+		) {
 			continue;
 		}
 		steps.push({
