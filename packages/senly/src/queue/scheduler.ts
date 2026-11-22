@@ -1,3 +1,4 @@
+import { PULL_RECOVERY_SWEEP_EVERY_MS } from "../payments/pull-sweeper";
 import { isDarajaPullConfigured } from "../providers/daraja/utils";
 import type { InternalQueues } from "../types/queues.interface";
 import { enqueueWebhookReconciliation } from "./queues/jobs";
@@ -205,7 +206,7 @@ export const registerScheduledJobs = async (
 		await queues.payment.upsertJobScheduler(
 			"pull-recovery-sweep",
 			{
-				every: 10 * 60_000,
+				every: PULL_RECOVERY_SWEEP_EVERY_MS,
 			},
 			{
 				name: "sweep-pulled-transactions",

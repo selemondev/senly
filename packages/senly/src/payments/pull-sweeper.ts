@@ -18,6 +18,8 @@ export type PulledRecoveryOutcome = "recovered" | "duplicate" | "unmatched";
 
 export const PULL_MAX_PAGES = 1000;
 
+export const PULL_RECOVERY_SWEEP_EVERY_MS = 10 * 60_000;
+
 export interface PulledTransactionsSummary {
 	pages: number;
 	truncated: boolean;

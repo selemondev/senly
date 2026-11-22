@@ -134,6 +134,14 @@ export interface StkReceiptVerificationJobData {
 	attempt: number;
 }
 
+export interface StkPromptChargeCheckJobData {
+	payment_intent_id: string;
+	checkout_request_id: string;
+	provider_account_id: string;
+	attempt: number;
+	provider_confirmed_paid?: boolean;
+}
+
 export type PaymentJobData =
 	| { type: "payment_initiation"; data: PaymentInitiationJobData }
 	| { type: "callback"; data: PaymentCallbackJobData }
@@ -168,6 +176,10 @@ export type PaymentJobData =
 	| {
 			type: "stk_receipt_verification";
 			data: StkReceiptVerificationJobData;
+	  }
+	| {
+			type: "stk_prompt_charge_check";
+			data: StkPromptChargeCheckJobData;
 	  };
 
 export interface InvoiceFinalizeJobData {

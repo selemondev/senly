@@ -66,6 +66,7 @@ import {
 } from "@/core/payments/payment-receipt-state";
 import { c2bPaymentMetadata } from "@/core/payments/provider-metadata";
 import type { PulledRecoveryOutcome } from "@/core/payments/pull-sweeper";
+import { scheduleStkPromptChargeChecks } from "@/core/payments/stk-prompt-charge-check";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
 import {
 	assertDarajaCallbackSourceNotBlocked,
@@ -963,6 +964,21 @@ const settleMatchedDarajaC2BPayment = async (
 				ctx.context,
 				ctx.context.internalAdapter,
 				confirmation.paymentIntent.id,
+				DARAJA_PROVIDER_ACCOUNT_ID,
+			);
+		}
+		if (
+			ctx.context.internalQueues &&
+			confirmation.paymentIntent?.provider_transaction_id ===
+				result.callback.transaction_id
+		) {
+			await scheduleStkPromptChargeChecks(
+				{
+					adapter: ctx.context.adapter,
+					internalAdapter: ctx.context.internalAdapter,
+					internalQueues: ctx.context.internalQueues,
+				},
+				confirmation.paymentIntent,
 				DARAJA_PROVIDER_ACCOUNT_ID,
 			);
 		}
