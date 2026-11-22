@@ -3,8 +3,28 @@ import {
 	createAppLogger,
 	createRequestLog,
 	initRuntimeLogger,
+	registerSecretValues,
 } from "@senly/logger";
 import { getEnvVar, isTest } from "@senly/std-env";
+
+import type { Catalog, EnvSnapshot } from "../providers/types";
+
+const CONNECTION_URL_VARIABLES = ["DATABASE_URL", "REDIS_URL"] as const;
+
+export const registerInstanceSecrets = (
+	webhookSecret: string,
+	environment: EnvSnapshot,
+	catalog: Catalog,
+): void =>
+	registerSecretValues([
+		webhookSecret,
+		...catalog.flatMap((entry) =>
+			entry.variables
+				.filter((variable) => variable.secret)
+				.map((variable) => environment[variable.name]),
+		),
+		...CONNECTION_URL_VARIABLES.map((name) => getEnvVar(name)),
+	]);
 
 export const initRuntimeLogging = async (
 	service: string,

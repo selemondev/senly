@@ -103,15 +103,64 @@ const withDefaults = (config: RedactionConfig): RedactionConfig =>
 
 const maskTail = (value: string, keep: number) => `****${value.slice(-keep)}`;
 
+const MIN_SECRET_LENGTH = 8;
+const REDACTED = "[redacted]";
+
+let secretReplacements: ReadonlyArray<readonly [string, string]> = [];
+
+const urlOrigin = (value: string): string | null => {
+	if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return null;
+	try {
+		const url = new URL(value);
+		return url.host ? `${url.protocol}//${url.host}` : null;
+	} catch {
+		return null;
+	}
+};
+
+const urlPassword = (value: string): string => {
+	try {
+		return decodeURIComponent(new URL(value).password);
+	} catch {
+		return "";
+	}
+};
+
+export const registerSecretValues = (
+	values: Iterable<string | null | undefined>,
+): void => {
+	const next = new Map(secretReplacements);
+	for (const value of values) {
+		if (!value || value.length < MIN_SECRET_LENGTH) continue;
+		const origin = urlOrigin(value);
+		if (origin === null) {
+			next.set(value, REDACTED);
+			continue;
+		}
+		if (value !== origin) next.set(value, origin);
+		const password = urlPassword(value);
+		if (password.length >= MIN_SECRET_LENGTH) next.set(password, REDACTED);
+	}
+	secretReplacements = [...next].sort(([a], [b]) => b.length - a.length);
+};
+
+const replaceSecretValues = (value: string): string => {
+	let result = value;
+	for (const [secret, replacement] of secretReplacements) {
+		if (result.includes(secret))
+			result = result.split(secret).join(replacement);
+	}
+	return result;
+};
+
 export const redactStringValue = (
 	value: string,
 	settings: RedactionConfig = {},
 ): string => {
 	const config = withDefaults(settings);
-	if (config.enabled === false || config.redactValuePatterns === false) {
-		return value;
-	}
-	let result = value;
+	if (config.enabled === false) return value;
+	let result = replaceSecretValues(value);
+	if (config.redactValuePatterns === false) return result;
 
 	if (BEARER_GUARD.test(result)) {
 		result = result.replace(BEARER_PATTERN, "Bearer ***");
