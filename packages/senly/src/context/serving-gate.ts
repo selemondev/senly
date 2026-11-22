@@ -13,7 +13,7 @@ import {
 	withRequestIdHeader,
 } from "@/core/api/middlewares/request-id";
 import { realClock } from "@/core/context/clock";
-import { SchemaTableMissingError } from "@/core/context/schema-guard";
+import { SchemaIncompleteError } from "@/core/context/schema-guard";
 
 export type NotReadyReason = "schema_version_mismatch" | "migrating";
 
@@ -32,7 +32,7 @@ export const servingStateOfStartFailure = (
 	}
 	if (
 		error instanceof SchemaVersionMismatchError ||
-		error instanceof SchemaTableMissingError
+		error instanceof SchemaIncompleteError
 	) {
 		return { status: "not_ready", reason: "schema_version_mismatch" };
 	}

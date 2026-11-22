@@ -60,9 +60,8 @@ import { initFetch } from "../utils/fetch";
 import type { ApiVersion } from "../utils/version";
 import { createPaymentContext } from "./create-payment-context";
 import {
-	hasTable,
 	refuseUnservableSchema,
-	SchemaTableMissingError,
+	SchemaIncompleteError,
 	watchSchemaVersion,
 } from "./schema-guard";
 
@@ -151,7 +150,8 @@ const startSenly = async <Options extends SenlyOptions>(
 		await refuseUnservableSchema(reader).catch((error: unknown) => {
 			if (
 				error instanceof SchemaMigratingError ||
-				error instanceof SchemaVersionMismatchError
+				error instanceof SchemaVersionMismatchError ||
+				error instanceof SchemaIncompleteError
 			) {
 				throw error;
 			}
@@ -174,9 +174,6 @@ const startSenly = async <Options extends SenlyOptions>(
 		try {
 			storedMode = await readStoredMode(ctx.internalAdapter);
 		} catch (error) {
-			if (reader && !(await hasTable(reader, "payment_instance_state"))) {
-				throw new SchemaTableMissingError("payment_instance_state");
-			}
 			const unreadable = new SenlyError(
 				"Senly could not read the stored payment mode from the payment_instance_state table. Run `senly migrate`, check the database connection, then restart the server.",
 				{ cause: error },
