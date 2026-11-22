@@ -24,27 +24,34 @@ const install = async (...names: string[]): Promise<void> => {
 };
 
 describe("unofficialPackages", () => {
-	it("names lookalike scopes, unknown @senly names and senly-prefixed packages", () => {
+	it("splits senly-named imitations from names one edit away", () => {
 		expect(
 			unofficialPackages([
 				"@senly/core",
 				"@senly/cor",
 				"@sennly/core",
-				"@senyl/react",
 				"@senly-js/core",
+				"@sendly/node",
 				"senly-core",
 				"senly",
 				"seniy",
+				"sendy",
+				"selly",
+				"sensy",
+				"sunly",
 			]),
-		).toEqual([
-			"@senly-js/core",
-			"@senly/cor",
-			"@sennly/core",
-			"@senyl/react",
-			"seniy",
-			"senly",
-			"senly-core",
-		]);
+		).toEqual({
+			imitations: ["@senly-js/core", "@senly/cor", "senly", "senly-core"],
+			lookalikes: [
+				"@sendly/node",
+				"@sennly/core",
+				"selly",
+				"sendy",
+				"seniy",
+				"sensy",
+				"sunly",
+			],
+		});
 	});
 
 	it("leaves official packages and unrelated names alone", () => {
@@ -55,11 +62,12 @@ describe("unofficialPackages", () => {
 				"@sentry/node",
 				"send",
 				"sendgrid",
+				"sonner",
 				"semver",
 				"@stripe/stripe-js",
 				"zod",
 			]),
-		).toEqual([]);
+		).toEqual({ imitations: [], lookalikes: [] });
 	});
 });
 
@@ -76,8 +84,8 @@ describe("checkPackages", () => {
 		});
 	});
 
-	it("warns about lookalikes found in package.json or node_modules", async () => {
-		await install("@senly/core", "@sennly/core");
+	it("tells the project to remove senly-named packages found in package.json or node_modules", async () => {
+		await install("@senly/core", "@senly/cor");
 
 		expect(
 			await checkPackages(dir, {
@@ -87,8 +95,33 @@ describe("checkPackages", () => {
 		).toEqual({
 			id: "packages",
 			status: "warn",
-			message: "Not official Senly packages: @sennly/core, senly-core",
-			fix: "remove them, then install the packages listed at https://senly.dev/docs/manual-setup#install",
+			message: "Not official Senly packages: @senly/cor, senly-core",
+			fix: "remove @senly/cor, senly-core, then install the packages listed at https://senly.dev/docs/manual-setup#install",
+		});
+	});
+
+	it("asks to confirm a package one edit away without telling the project to remove it", async () => {
+		await install("@senly/core", "@sendly/node");
+
+		expect(
+			await checkPackages(dir, { "@senly/core": "^1.0.0", sendy: "^6.0.0" }),
+		).toEqual({
+			id: "packages",
+			status: "warn",
+			message: "Close to a Senly package name: @sendly/node, sendy",
+			fix: "check @sendly/node, sendy are the packages intended",
+		});
+	});
+
+	it("lists both tiers when both are present", async () => {
+		expect(
+			await checkPackages(dir, { "senly-core": "^1.0.0", sunly: "^1.0.0" }),
+		).toEqual({
+			id: "packages",
+			status: "warn",
+			message:
+				"Not official Senly packages: senly-core. Close to a Senly package name: sunly",
+			fix: "remove senly-core, then install the packages listed at https://senly.dev/docs/manual-setup#install; check sunly is the package intended",
 		});
 	});
 

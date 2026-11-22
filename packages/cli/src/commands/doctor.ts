@@ -243,8 +243,8 @@ export const checkPackages = async (
 	dependencies: Record<string, string>,
 ): Promise<Check> => {
 	const names = [...Object.keys(dependencies), ...(await listInstalled(cwd))];
-	const unofficial = unofficialPackages(names);
-	if (unofficial.length === 0) {
+	const { imitations, lookalikes } = unofficialPackages(names);
+	if (imitations.length === 0 && lookalikes.length === 0) {
 		const official = new Set(names.filter((name) => name.startsWith("@senly/")))
 			.size;
 		return pass(
@@ -257,8 +257,26 @@ export const checkPackages = async (
 	return {
 		id: "packages",
 		status: "warn",
-		message: `Not official Senly packages: ${unofficial.join(", ")}`,
-		fix: `remove ${unofficial.length === 1 ? "it" : "them"}, then install the packages listed at ${PACKAGES_URL}`,
+		message: [
+			imitations.length > 0
+				? `Not official Senly packages: ${imitations.join(", ")}`
+				: "",
+			lookalikes.length > 0
+				? `Close to a Senly package name: ${lookalikes.join(", ")}`
+				: "",
+		]
+			.filter(Boolean)
+			.join(". "),
+		fix: [
+			imitations.length > 0
+				? `remove ${imitations.join(", ")}, then install the packages listed at ${PACKAGES_URL}`
+				: "",
+			lookalikes.length > 0
+				? `check ${lookalikes.join(", ")} ${lookalikes.length === 1 ? "is the package" : "are the packages"} intended`
+				: "",
+		]
+			.filter(Boolean)
+			.join("; "),
 	};
 };
 

@@ -42,15 +42,30 @@ const distance = (a: string, b: string): number => {
 	return rows[a.length]?.[b.length] ?? 0;
 };
 
-export const looksLikeSenly = (name: string): boolean => {
-	if (name.startsWith("@senly/")) return true;
-	const head = name.startsWith("@")
+const head = (name: string): string =>
+	name.startsWith("@")
 		? (name.slice(1).split("/")[0] ?? "")
 		: (name.split(/[-_./]/)[0] ?? "");
-	return head.startsWith("senly") || distance(head, "senly") <= 1;
-};
 
-export const unofficialPackages = (names: Iterable<string>): string[] =>
-	[...new Set(names)]
+const imitates = (name: string): boolean =>
+	name.startsWith("@senly/") || head(name).startsWith("senly");
+
+export const looksLikeSenly = (name: string): boolean =>
+	imitates(name) || distance(head(name), "senly") <= 1;
+
+export interface UnofficialPackages {
+	imitations: string[];
+	lookalikes: string[];
+}
+
+export const unofficialPackages = (
+	names: Iterable<string>,
+): UnofficialPackages => {
+	const unofficial = [...new Set(names)]
 		.filter((name) => looksLikeSenly(name) && !OFFICIAL_PACKAGES.includes(name))
 		.sort();
+	return {
+		imitations: unofficial.filter(imitates),
+		lookalikes: unofficial.filter((name) => !imitates(name)),
+	};
+};
