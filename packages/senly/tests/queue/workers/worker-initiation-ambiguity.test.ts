@@ -23,6 +23,7 @@ import {
 	createTestDarajaAdapter,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const workerContext = {
@@ -192,8 +193,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 				{ ResponseCode: "0", MerchantRequestID: "mr_1" },
 			],
 		])("%s stores no ids and schedules no status check", async (_, data) => {
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-			vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
+			stubDarajaCollectEnv("174379");
 			const adapter = makeAdapter();
 			const queueAccess: PropertyKey[] = [];
 			const queues = new Proxy(

@@ -56,9 +56,11 @@ import type {
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
 	createPassThroughBreakers,
+	createTestDarajaAdapter,
 	stubDarajaReversal,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -100,7 +102,7 @@ describe.skipIf(skip !== null)(
 				lazyConnect: true,
 			});
 			await raw.connect();
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			queues = createQueues({
@@ -288,7 +290,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				kit.adapter,
 				DEFAULT_VERSION,
-				{ queues, breakers, mpesaFor: stkQueryClient },
+				{ queues, breakers, darajaAdapterFor: stkQueryClient },
 			);
 
 		const pendingCallbacks = async () => {
@@ -829,21 +831,21 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				"update payment_intents set updated_at = now() - interval '1 hour'",
 			);
-			// SAFETY: the poll reads only id and gaps.unreceiptedQuery from the M-PESA adapter.
-			vi.spyOn(paymentRegistry, "adapter").mockReturnValue({
-				id: DARAJA_PROVIDER_ID,
-				gaps: {
-					unreceiptedQuery: async (reference: string) => {
-						const ok = reference === paidStk.checkoutRequestId;
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue(
+				createTestDarajaAdapter({
+					stkQuery: async ({ checkout_request_id }) => {
+						const ok = checkout_request_id === paidStk.checkoutRequestId;
 						return {
 							ResponseCode: "0",
-							CheckoutRequestID: reference,
+							ResponseDescription: "Accepted",
+							MerchantRequestID: `mr_${checkout_request_id}`,
+							CheckoutRequestID: checkout_request_id,
 							ResultCode: ok ? "0" : "1032",
 							ResultDesc: ok ? "Success" : "Request cancelled by user",
 						};
 					},
-				},
-			} as never);
+				}),
+			);
 
 			const summary = await handlePaymentStatusPoll(
 				kit.internalAdapter,

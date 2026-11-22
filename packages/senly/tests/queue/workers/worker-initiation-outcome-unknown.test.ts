@@ -17,6 +17,7 @@ import {
 	shutdownBreakers,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const workerContext = {
@@ -266,8 +267,7 @@ describe("STK callback for a CheckoutRequestID Senly never stored", () => {
 
 describe("STK push answered by a gateway 5xx", () => {
 	beforeEach(() => {
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-		vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
+		stubDarajaCollectEnv("174379");
 	});
 	afterEach(() => {
 		vi.unstubAllEnvs();

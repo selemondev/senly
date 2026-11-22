@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { NO_CANCEL } from "@/test-support/daraja";
+
 const CALL_BUDGET_MS = 30_000;
 const TOKEN_BUDGET_MS = 28_000;
 const LEASE_WAIT_MS = 10_000;
@@ -115,7 +117,7 @@ describe("a Daraja call's token budget", () => {
 		const failure = settle(
 			client
 				.createDarajaClient({ baseURL: "https://acme.test/api/billing" })
-				.stkPush(stkRequest),
+				.stkPush(stkRequest, NO_CANCEL),
 		);
 		await vi.advanceTimersByTimeAsync(31_000);
 		const cause = await failure;
@@ -143,7 +145,7 @@ describe("a Daraja call's token budget", () => {
 
 		const push = client
 			.createDarajaClient({ baseURL: "https://acme.test/api/billing" })
-			.stkPush(stkRequest);
+			.stkPush(stkRequest, NO_CANCEL);
 		await vi.advanceTimersByTimeAsync(20_000);
 		await push;
 
@@ -178,7 +180,7 @@ describe("a Daraja call's token budget", () => {
 		const cause = await settle(
 			client
 				.createDarajaClient({ baseURL: "https://acme.test/api/billing" })
-				.stkPush(stkRequest),
+				.stkPush(stkRequest, NO_CANCEL),
 		);
 
 		expect(cause).toMatchObject({ errorCode: "[TOKEN_FETCH_FAILURE]" });
@@ -307,7 +309,7 @@ describe("a Daraja call whose token budget is spent when the 401 arrives", () =>
 		const failure = settle(
 			client
 				.createDarajaClient({ baseURL: "https://acme.test/api/billing" })
-				.stkPush(stkRequest),
+				.stkPush(stkRequest, NO_CANCEL),
 		).then((cause) => {
 			settledAt = Date.now();
 			return cause;

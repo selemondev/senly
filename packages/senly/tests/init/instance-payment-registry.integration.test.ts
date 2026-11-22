@@ -134,13 +134,13 @@ describeRedis("payment provider registry per Senly instance", () => {
 
 		await requireDarajaAdapter(
 			first.paymentRegistry.adapter(DARAJA_PROVIDER_ID),
-		).client.reversalRequest(
+		).directClient.reversalRequest(
 			{ transaction_id: "QKA1234567", amount: 10000 },
 			NO_CANCEL,
 		);
 		await requireDarajaAdapter(
 			second.paymentRegistry.adapter(DARAJA_PROVIDER_ID),
-		).client.reversalRequest(
+		).directClient.reversalRequest(
 			{ transaction_id: "QKA7654321", amount: 10000 },
 			NO_CANCEL,
 		);

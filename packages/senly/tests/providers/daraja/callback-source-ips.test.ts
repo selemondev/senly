@@ -2,9 +2,15 @@ import { ApiError } from "@senly/errors";
 import type { PublicLogger } from "@senly/logger";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { mpesaOptions, PROVIDER_CATALOG } from "@/core/providers/catalog";
+import {
+	darajaCallbackSourceIps,
+	PROVIDER_CATALOG,
+} from "@/core/providers/catalog";
 import { assertAllowedDarajaCallbackSource } from "@/core/providers/daraja/callback-source";
-import { installDarajaSettings } from "@/core/providers/daraja/settings";
+import {
+	installDarajaSettings,
+	parseDarajaSettings,
+} from "@/core/providers/daraja/settings";
 import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
 
 const BUILT_IN = "196.201.214.200";
@@ -25,9 +31,15 @@ const logger: PublicLogger = {
 let uninstall = () => {};
 
 const installCallbackSourceIps = (addresses: string) => {
-	uninstall = installDarajaSettings(
-		mpesaOptions({ DARAJA_CALLBACK_SOURCE_IPS: addresses }),
-	);
+	const env = {
+		NODE_ENV: "test",
+		DARAJA_CONSUMER_KEY: "ck_acme_7f3a",
+		DARAJA_CONSUMER_SECRET: "cs_acme_91bd",
+		DARAJA_BUSINESS_SHORT_CODE: "600123",
+		DARAJA_PASS_KEY: "pk_acme_c42e",
+		DARAJA_CALLBACK_SOURCE_IPS: addresses,
+	};
+	uninstall = installDarajaSettings(env, parseDarajaSettings(env));
 };
 
 const callbackSourceIssues = (addresses: string) =>
@@ -106,9 +118,9 @@ describe("assertAllowedDarajaCallbackSource", () => {
 
 describe("DARAJA_CALLBACK_SOURCE_IPS", () => {
 	it("returns the listed addresses and an empty list when nothing is set", () => {
-		expect(mpesaOptions({}).callbackSourceIps).toEqual([]);
+		expect(darajaCallbackSourceIps({})).toEqual([]);
 		expect(
-			mpesaOptions({ DARAJA_CALLBACK_SOURCE_IPS: ADDED }).callbackSourceIps,
+			darajaCallbackSourceIps({ DARAJA_CALLBACK_SOURCE_IPS: ADDED }),
 		).toEqual([ADDED]);
 		expect(callbackSourceIssues(ADDED)).toEqual([]);
 	});

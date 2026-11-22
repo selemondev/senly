@@ -26,10 +26,11 @@ import { stripPrefix } from "@/core/db/utils";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
 import { processTransactionStatusResult } from "@/core/providers/daraja/process";
 import {
-	darajaSettings,
 	installDarajaSettings,
+	requireDarajaSettings,
 } from "@/core/providers/daraja/settings";
 import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
+import { readProviderEnvironment } from "@/core/providers/load";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
@@ -45,6 +46,7 @@ import {
 	stubDarajaReversal,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -100,7 +102,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			});
 			await raw.connect();
 			vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "");
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			// SAFETY: the callback route and payment worker read only these context fields.
@@ -222,7 +224,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					{
 						queues,
 						breakers,
-						mpesaFor: darajaClientFor(checkout, merchant),
+						darajaAdapterFor: darajaClientFor(checkout, merchant),
 					},
 				);
 			}
@@ -553,11 +555,16 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		])(
 			"in till mode a Transaction Status Result crediting $party is confirmed: $matched",
 			async ({ party, matched }) => {
-				const restoreSettings = installDarajaSettings({
-					...darajaSettings(),
-					transactionType: "till",
-					tillNumber: "5123456",
-				});
+				const restoreSettings = installDarajaSettings(
+					readProviderEnvironment(),
+					{
+						ok: true,
+						settings: {
+							...requireDarajaSettings(),
+							stkTarget: { transactionType: "till", tillNumber: "5123456" },
+						},
+					},
+				);
 				try {
 					const { intentId, checkout, merchant } =
 						await onTimeSuccessCallback("TKTILLMODE");

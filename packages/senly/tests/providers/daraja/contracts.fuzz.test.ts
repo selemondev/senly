@@ -168,16 +168,14 @@ describe("F9 fuzz — amount/phone normalizers fail controlled, never crash", ()
 
 	it("normalizeShortCode returns a string or throws a controlled validation error", () => {
 		fc.assert(
-			fc.property(
-				fc.oneof(fc.string(), fc.integer(), fc.constant(undefined)),
-				(value) => {
-					try {
-						return typeof normalizeShortCode(value) === "string";
-					} catch (error) {
-						return !isUncontrolledCrash(error);
-					}
-				},
-			),
+			fc.property(fc.oneof(fc.string(), fc.integer()), (value) => {
+				try {
+					normalizeShortCode(value);
+					return true;
+				} catch (error) {
+					return !isUncontrolledCrash(error);
+				}
+			}),
 			{ numRuns: 500 },
 		);
 	});

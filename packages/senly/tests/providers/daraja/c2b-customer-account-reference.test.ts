@@ -8,6 +8,7 @@ import {
 	processC2BConfirmation,
 	processC2BValidation,
 } from "@/core/providers/daraja/process";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 
 const REFERENCE = "ACC-7KQ4M2XD";
 const customer = { id: "cus_1", deleted: false };
@@ -68,7 +69,7 @@ const contextWith = (receipt: Receipt | null = null) =>
 	}) as never;
 
 beforeEach(() => {
-	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+	stubDarajaCollectEnv();
 });
 
 afterEach(() => {

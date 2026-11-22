@@ -53,6 +53,7 @@ import {
 	createPassThroughBreakers,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -76,7 +77,7 @@ describe.skipIf(skip !== null)(
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			redis = await createTestRedis();
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 			queues = createQueues({
 				connection: redis.connection,
 				prefix: `test-pay-recovery-${Math.trunc(process.hrtime()[1]).toString(36)}`,
@@ -388,7 +389,7 @@ describe.skipIf(skip !== null)(
 						kit.internalAdapter,
 						kit.adapter,
 						DEFAULT_VERSION,
-						{ queues, breakers, mpesaFor: daraja },
+						{ queues, breakers, darajaAdapterFor: daraja },
 					);
 				}
 			};

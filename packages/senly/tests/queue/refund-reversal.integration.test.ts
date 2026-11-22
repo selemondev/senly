@@ -57,6 +57,7 @@ import {
 	stubDarajaReversal,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
@@ -148,6 +149,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 	let loseEnqueueReply = false;
 
 	beforeAll(async () => {
+		stubDarajaCollectEnv();
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 		kit = await createTestDatabase();

@@ -37,6 +37,7 @@ import {
 	stubDarajaReversal,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -77,6 +78,7 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 	const enqueuedJobs: Array<{ name: string; data: unknown }> = [];
 
 	beforeAll(async () => {
+		stubDarajaCollectEnv();
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 		kit = await createTestDatabase();

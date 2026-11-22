@@ -28,6 +28,7 @@ import {
 } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -171,6 +172,7 @@ describe.skipIf(skip !== null)(
 			credential: string,
 			password: string,
 		) => {
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", name);
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", credential);
 			vi.stubEnv("DARAJA_INITIATOR_PASSWORD", password);

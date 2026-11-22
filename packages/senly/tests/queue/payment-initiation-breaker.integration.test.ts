@@ -61,9 +61,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let workers: WorkerInstances;
 		const stkPush = vi.fn();
 		const reversalRequest = vi.fn();
-		const mpesa = createTestDarajaAdapter({ stkPush, reversalRequest });
-		const breakers = createDarajaBreakers(mpesa);
-		const darajaBreaker = darajaBreaker(breakers);
+		const darajaAdapter = createTestDarajaAdapter({ stkPush, reversalRequest });
+		const breakers = createDarajaBreakers(darajaAdapter);
+		const breaker = darajaBreaker(breakers);
 		const emitted: string[] = [];
 		const loggedError = vi.fn();
 
@@ -104,7 +104,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			redis = await createTestRedis();
 			const prefix = `test-breaker-${Math.trunc(process.hrtime()[1]).toString(36)}`;
 			queues = createQueues({ connection: redis.connection, prefix });
-			darajaBreaker.open();
+			breaker.open();
 			const paymentRegistry = breakers.providers;
 			// SAFETY: the STK and reversal jobs read only these context fields.
 			workers = createWorkers({
@@ -137,7 +137,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				prefix,
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				mpesa,
+				darajaAdapter,
 				breakers,
 				queues,
 				apiVersion: DEFAULT_VERSION,
@@ -227,7 +227,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		});
 
 		test("an STK job is delayed for the breaker reset time with no attempt used, no last_error and no prompt events, then sends one prompt_requested", async () => {
-			darajaBreaker.open();
+			breaker.open();
 			emitted.length = 0;
 			const { intent } = await createProcessingIntent();
 			const before = Date.now();
@@ -253,7 +253,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(emitted).not.toContain(PaymentProgress.PROMPT_REJECTED);
 			expect(emitted).not.toContain(PaymentProgress.PROMPT_REQUESTED);
 
-			darajaBreaker.close();
+			breaker.close();
 			stkPush.mockResolvedValueOnce({
 				MerchantRequestID: "mr_breaker",
 				CheckoutRequestID: "ws_CO_breaker",
@@ -276,7 +276,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		});
 
 		test("an STK job older than its breaker wait cap uses an attempt and fails with provider_unavailable", async () => {
-			darajaBreaker.open();
+			breaker.open();
 			stkPush.mockClear();
 			const { intent } = await createProcessingIntent();
 			const job = await failedWithHookSettled(() =>
@@ -295,7 +295,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		});
 
 		test("a refund reversal is delayed for the breaker reset time with no attempt used, then reverses once when the breaker closes", async () => {
-			darajaBreaker.open();
+			breaker.open();
 			const created = await createProcessingRefund();
 			const before = Date.now();
 			const job = await enqueueRefundInitiation(
@@ -318,7 +318,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(refund?.status).toBe(RefundStatus.PROCESSING);
 			expect(refund?.last_error ?? null).toBeNull();
 
-			darajaBreaker.close();
+			breaker.close();
 			reversalRequest.mockResolvedValueOnce({
 				OriginatorConversationID: "occ_breaker",
 				ConversationID: "AG_breaker",
@@ -339,7 +339,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		});
 
 		test("a refund reversal older than its breaker wait cap uses an attempt and fails the refund with provider_unavailable", async () => {
-			darajaBreaker.open();
+			breaker.open();
 			reversalRequest.mockClear();
 			const created = await createProcessingRefund();
 			const job = await failedWithHookSettled(() =>
@@ -358,7 +358,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		});
 
 		test("a refused STK push for an attempt a newer confirm replaced leaves the new attempt PROCESSING", async () => {
-			darajaBreaker.close();
+			breaker.close();
 			stkPush.mockReset();
 			const { intent } = await createProcessingIntent();
 			const newAttempt = randomUUID();

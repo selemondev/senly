@@ -8,6 +8,7 @@ import {
 	createDarajaBreakers,
 	DARAJA_BREAKER_RESET_MS,
 	shutdownBreakers,
+	TEST_DARAJA_SETTINGS,
 } from "@/test-support/daraja";
 
 const fetchMock = vi.fn();
@@ -17,15 +18,19 @@ const fetch = fetchMock as unknown as typeof $fetch;
 let breakers = createDarajaBreakers();
 
 const push = (customer: number) =>
-	callDarajaThroughBreaker(breakers, null, "collect.send", () =>
+	callDarajaThroughBreaker(breakers, null, "collect.send", (signal) =>
 		createDarajaClient({
 			baseURL: "https://acme.test/api/billing",
 			fetch,
-		}).stkPush({
-			phone_number: `2547220000${String(customer).padStart(2, "0")}`,
-			amount: 10_000,
-			account_reference: `pi_${customer}`,
-		}),
+			settings: () => TEST_DARAJA_SETTINGS,
+		}).stkPush(
+			{
+				phone_number: `2547220000${String(customer).padStart(2, "0")}`,
+				amount: 10_000,
+				account_reference: `pi_${customer}`,
+			},
+			{ signal },
+		),
 	);
 
 const refuse = (status: number, body: Record<string, string>) => ({
@@ -60,13 +65,10 @@ const failFive = async () => {
 
 beforeEach(() => {
 	breakers = createDarajaBreakers();
-	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
 });
 
 afterEach(() => {
 	vi.useRealTimers();
-	vi.unstubAllEnvs();
 	fetchMock.mockReset();
 	shutdownBreakers(breakers);
 });

@@ -7,6 +7,7 @@ import {
 	DARAJA_INVALID_RESPONSE_CODE,
 } from "@/core/providers/daraja/initiation-outcome";
 import type { $fetch } from "@/core/utils/fetch";
+import { NO_CANCEL } from "@/test-support/daraja";
 
 const fetchMock = vi.fn();
 // SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
@@ -16,11 +17,14 @@ const client = () =>
 	createDarajaClient({ baseURL: "https://acme.test/api/billing", fetch });
 
 const stkPush = () =>
-	client().stkPush({
-		amount: 100,
-		phone_number: "0712345678",
-		account_reference: "INV-1",
-	});
+	client().stkPush(
+		{
+			amount: 100,
+			phone_number: "0712345678",
+			account_reference: "INV-1",
+		},
+		NO_CANCEL,
+	);
 
 const rejection = async (call: () => Promise<unknown>) => {
 	const error = await call().then(
@@ -34,6 +38,8 @@ const rejection = async (call: () => Promise<unknown>) => {
 };
 
 beforeEach(() => {
+	vi.stubEnv("DARAJA_CONSUMER_KEY", "consumer-key");
+	vi.stubEnv("DARAJA_CONSUMER_SECRET", "consumer-secret");
 	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
 	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
 	vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
@@ -115,7 +121,10 @@ describe("Daraja acknowledgements for other calls", () => {
 		});
 
 		const error = await rejection(() =>
-			client().reversalRequest({ transaction_id: "OEI2AK4Q16", amount: 10000 }),
+			client().reversalRequest(
+				{ transaction_id: "OEI2AK4Q16", amount: 10000 },
+				NO_CANCEL,
+			),
 		);
 
 		expect(error.errorCode).toBe(DARAJA_INVALID_RESPONSE_CODE);
@@ -125,7 +134,7 @@ describe("Daraja acknowledgements for other calls", () => {
 		fetchMock.mockResolvedValue({ data: "<html></html>", error: null });
 
 		const error = await rejection(() =>
-			client().stkQuery({ checkout_request_id: "ws_CO_1" }),
+			client().stkQuery({ checkout_request_id: "ws_CO_1" }, NO_CANCEL),
 		);
 
 		expect(error.errorCode).toBe(DARAJA_INVALID_RESPONSE_CODE);
@@ -138,7 +147,7 @@ describe("Daraja acknowledgements for other calls", () => {
 		});
 
 		const error = await rejection(() =>
-			client().stkQuery({ checkout_request_id: "ws_CO_1" }),
+			client().stkQuery({ checkout_request_id: "ws_CO_1" }, NO_CANCEL),
 		);
 
 		expect(error.errorCode).toBe(DARAJA_INVALID_RESPONSE_CODE);
@@ -151,7 +160,10 @@ describe("Daraja acknowledgements for other calls", () => {
 		});
 
 		const error = await rejection(() =>
-			client().transactionStatusQuery({ transaction_id: "OEI2AK4Q16" }),
+			client().transactionStatusQuery(
+				{ transaction_id: "OEI2AK4Q16" },
+				NO_CANCEL,
+			),
 		);
 
 		expect(error.errorCode).not.toBe(DARAJA_INVALID_RESPONSE_CODE);
@@ -217,7 +229,10 @@ describe("Daraja error bodies", () => {
 
 			const stkError = await rejection(stkPush);
 			const reversalError = await rejection(() =>
-				client().reversalRequest({ transaction_id: "OEI2AK4Q16", amount: 100 }),
+				client().reversalRequest(
+					{ transaction_id: "OEI2AK4Q16", amount: 100 },
+					NO_CANCEL,
+				),
 			);
 
 			for (const error of [stkError, reversalError]) {

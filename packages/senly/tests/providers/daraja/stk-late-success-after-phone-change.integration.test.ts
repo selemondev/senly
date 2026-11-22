@@ -224,7 +224,7 @@ describe.skipIf(skip !== null)(
 					kit.internalAdapter,
 					kit.adapter,
 					DEFAULT_VERSION,
-					{ queues, breakers, mpesaFor },
+					{ queues, breakers, darajaAdapterFor },
 				);
 			}
 
@@ -304,7 +304,7 @@ describe.skipIf(skip !== null)(
 					kit.internalAdapter,
 					kit.adapter,
 					DEFAULT_VERSION,
-					{ queues, breakers, mpesaFor },
+					{ queues, breakers, darajaAdapterFor },
 				);
 			}
 
@@ -440,7 +440,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				kit.adapter,
 				DEFAULT_VERSION,
-				{ queues, breakers, darajaClientFor: daraja },
+				{ queues, breakers, darajaAdapterFor },
 			);
 
 			const after = await kit.internalAdapter.findPaymentIntentById(intent.id);
@@ -501,7 +501,7 @@ describe.skipIf(skip !== null)(
 					kit.internalAdapter,
 					kit.adapter,
 					DEFAULT_VERSION,
-					{ queues, breakers, darajaClientFor: daraja },
+					{ queues, breakers, darajaAdapterFor },
 				);
 				await job!.remove();
 			}

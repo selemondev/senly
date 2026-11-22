@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 
 import { errorResponse } from "@/core/api/error-response";
 import type {
-	InboundPort,
+	InboundRoute,
 	PaymentProviderAdapter,
 	ProviderNetwork,
 } from "@/core/payments/contract";
@@ -25,13 +25,12 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 import {
 	createDarajaBreakers,
 	createDarajaRegistry,
-	createInactiveDarajaAdapter,
 	createTestDarajaAdapter,
+	createTestInactiveDarajaAdapter,
 	darajaBreaker,
+	NO_CANCEL,
 	shutdownBreakers,
 } from "@/test-support/daraja";
-
-type InboundRoute = InboundPort["routes"][number];
 
 type ServedNetwork = Pick<ProviderNetwork, "id" | "flow">;
 
@@ -52,14 +51,20 @@ const fakeAdapter = (
 			...(ports.send ? { send: async () => ({}) } : {}),
 			...(ports.query ? { query: async () => ({}) } : {}),
 		},
-		...(ports.routes ? { inbound: { routes: ports.routes } } : {}),
+		inbound: ports.routes
+			? {
+					routes: Object.fromEntries(
+						ports.routes.map((route) => [route.path, route]),
+					),
+				}
+			: undefined,
 		...(ports.observe ? { observe: {} } : {}),
 	}) as unknown as PaymentProviderAdapter;
 
 const callback = (path: string): InboundRoute => ({
-	name: path,
 	method: "POST",
 	path,
+	handle: async () => ({ kind: "ignored", reason: "duplicate" }),
 });
 
 const registrationCode = (register: () => unknown): string | null => {
@@ -304,7 +309,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 		const error = refusalOf(new ProviderRegistry(darajaReport(env)), "buyer");
 		const body = JSON.stringify(errorResponse(error, "req_buyer").body);
 
-		expect(error.context).toEqual({ provider: "mpesa" });
+		expect(error.context).toEqual({ provider: "daraja" });
 		expect(error.guidance).toBeUndefined();
 		expect(JSON.parse(body).error).toMatchObject({
 			code: "PAYMENT_METHOD_INACTIVE",
@@ -330,7 +335,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 		expect(error.errorCode).toBe("PAYMENT_METHOD_INACTIVE");
 		expect(error.statusCode).toBe(400);
 		expect(error.context).toEqual({
-			provider: "mpesa",
+			provider: "daraja",
 			networks: [
 				{
 					id: "mpesa",
@@ -429,42 +434,63 @@ describe("refuseDarajaRequests", () => {
 		);
 		const sends = [
 			() =>
-				client.stkPush({
-					phone_number: "+254700000000",
-					amount: 1000,
-					account_reference: "INV-1",
-					transaction_desc: "Invoice",
-				}),
-			() => client.stkQuery({ checkout_request_id: "ws_CO_1" }),
-			() => client.reversalRequest({ transaction_id: "QKA1", amount: 1000 }),
+				client.stkPush(
+					{
+						phone_number: "+254700000000",
+						amount: 1000,
+						account_reference: "INV-1",
+						transaction_desc: "Invoice",
+					},
+					NO_CANCEL,
+				),
+			() => client.stkQuery({ checkout_request_id: "ws_CO_1" }, NO_CANCEL),
 			() =>
-				client.b2cPayment({
-					originator_conversation_id: "oc_1",
-					phone_number: "+254700000000",
-					amount: 1000,
-					command_id: "BusinessPayment",
-					remarks: "Refund",
-				}),
-			() => client.accountBalance({}),
-			() => client.transactionStatusQuery({ transaction_id: "QKA1" }),
+				client.reversalRequest(
+					{ transaction_id: "QKA1", amount: 1000 },
+					NO_CANCEL,
+				),
 			() =>
-				client.registerC2BUrls({
-					response_type: "Completed",
-					confirmation_url: "https://shop.example.co.ke/c",
-					validation_url: "https://shop.example.co.ke/v",
-				}),
-			() => client.pullTransactions({ start_date: "", end_date: "" }),
+				client.b2cPayment(
+					{
+						originator_conversation_id: "oc_1",
+						phone_number: "+254700000000",
+						amount: 1000,
+						command_id: "BusinessPayment",
+						remarks: "Refund",
+					},
+					NO_CANCEL,
+				),
+			() => client.accountBalance({}, NO_CANCEL),
 			() =>
-				client.simulateC2B({
-					command_id: "CustomerPayBillOnline",
-					amount: 1000,
-					msisdn: "254700000000",
-				}),
+				client.transactionStatusQuery({ transaction_id: "QKA1" }, NO_CANCEL),
 			() =>
-				client.registerPullUrls({
-					nominated_number: "254700000000",
-					callback_url: "https://shop.example.co.ke/pull",
-				}),
+				client.registerC2BUrls(
+					{
+						response_type: "Completed",
+						confirmation_url: "https://shop.example.co.ke/c",
+						validation_url: "https://shop.example.co.ke/v",
+					},
+					NO_CANCEL,
+				),
+			() =>
+				client.pullTransactions({ start_date: "", end_date: "" }, NO_CANCEL),
+			() =>
+				client.simulateC2B(
+					{
+						command_id: "CustomerPayBillOnline",
+						amount: 1000,
+						msisdn: "254700000000",
+					},
+					NO_CANCEL,
+				),
+			() =>
+				client.registerPullUrls(
+					{
+						nominated_number: "254700000000",
+						callback_url: "https://shop.example.co.ke/pull",
+					},
+					NO_CANCEL,
+				),
 		] as const;
 
 		for (const send of sends) {
@@ -486,7 +512,7 @@ describe("refuseDarajaRequests", () => {
 	});
 
 	test("ten refused calls through the provider:daraja:mpesa breaker leave it closed", async () => {
-		const adapter = createInactiveDarajaAdapter(
+		const adapter = createTestInactiveDarajaAdapter(
 			createDarajaClient(),
 			new ProviderRegistry(darajaReport({})),
 		);
@@ -494,8 +520,11 @@ describe("refuseDarajaRequests", () => {
 
 		for (let call = 0; call < 10; call += 1) {
 			await expect(
-				callDarajaThroughBreaker(breakers, null, "collect.query", () =>
-					adapter.client.stkQuery({ checkout_request_id: "ws_CO_1" }),
+				callDarajaThroughBreaker(breakers, null, "collect.query", (signal) =>
+					adapter.directClient.stkQuery(
+						{ checkout_request_id: "ws_CO_1" },
+						{ signal },
+					),
 				),
 			).rejects.toMatchObject({ errorCode: "PAYMENT_METHOD_INACTIVE" });
 		}

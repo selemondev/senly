@@ -140,7 +140,7 @@ describe.skipIf(unavailable !== null)(
 			queues,
 			apiVersion: DEFAULT_VERSION,
 			breakers: createProviderCircuitBreakers(),
-			mpesa: createTestDarajaAdapter(
+			darajaAdapter: createTestDarajaAdapter(
 				createDarajaClient({ getBaseURL: () => BASE_URL }),
 			),
 		});

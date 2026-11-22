@@ -16,15 +16,13 @@ import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
-import {
-	DARAJA_PROVIDER_ID,
-	type MpesaGapUnreceiptedQuery,
-} from "@/core/providers/daraja";
+import type { STKQueryResponse } from "@/core/providers/daraja/types";
 import { handlePaymentStatusPoll } from "@/core/queue/workers/worker";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -34,11 +32,20 @@ import {
 
 const paymentRegistry = createTestPaymentRegistry();
 
-const pending = (reference: string): Partial<MpesaGapUnreceiptedQuery> => ({
+const queryAnswer = (
+	reference: string,
+	resultCode: string,
+): STKQueryResponse => ({
 	ResponseCode: "0",
+	ResponseDescription: "The service request has been accepted successfully",
+	MerchantRequestID: `mr_${reference}`,
 	CheckoutRequestID: reference,
-	ResultCode: "4999",
+	ResultCode: resultCode,
+	ResultDesc: "",
 });
+
+const pending = (reference: string): STKQueryResponse =>
+	queryAnswer(reference, "4999");
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"status poll bookkeeping (real Postgres)",
@@ -129,19 +136,17 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			).rows[0]!;
 
 		const stubProvider = (
-			answer: (reference: string) => Promise<Partial<MpesaGapUnreceiptedQuery>>,
+			answer: (reference: string) => Promise<STKQueryResponse>,
 		) => {
 			const queried: string[] = [];
-			// SAFETY: the poll reads only id and gaps.unreceiptedQuery from the M-PESA adapter.
-			vi.spyOn(paymentRegistry, "adapter").mockReturnValue({
-				id: DARAJA_PROVIDER_ID,
-				gaps: {
-					unreceiptedQuery: async (reference: string) => {
-						queried.push(reference);
-						return answer(reference);
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue(
+				createTestDarajaAdapter({
+					stkQuery: async ({ checkout_request_id }) => {
+						queried.push(checkout_request_id);
+						return answer(checkout_request_id);
 					},
-				},
-			} as never);
+				}),
+			);
 			return queried;
 		};
 
@@ -263,11 +268,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				canceledMinutesAgo: 30,
 				cancellationReason: "payment_superseded",
 			});
-			stubProvider(async (reference) => ({
-				ResponseCode: "0",
-				CheckoutRequestID: reference,
-				ResultCode: "1032",
-			}));
+			stubProvider(async (reference) => queryAnswer(reference, "1032"));
 
 			const outcome = await poll();
 

@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import type { $fetch } from "@/core/utils/fetch";
-import { createTestDarajaAdapter } from "@/test-support/daraja";
+import {
+	createTestDarajaAdapter,
+	NO_CANCEL,
+	TEST_DARAJA_SETTINGS,
+} from "@/test-support/daraja";
 
 const fetchMock = vi.fn();
 // SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
@@ -12,9 +16,6 @@ describe("Daraja provider reversal ResultURL", () => {
 	beforeEach(() => {
 		vi.stubEnv("NODE_ENV", "production");
 		vi.stubEnv("SENLY_URL", "");
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600638");
-		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 		fetchMock.mockResolvedValue({
 			data: {
 				ResponseCode: "0",
@@ -31,13 +32,17 @@ describe("Daraja provider reversal ResultURL", () => {
 
 	it("sends Safaricom the instance callback route, not SENLY_URL", async () => {
 		const adapter = createTestDarajaAdapter(
-			createDarajaClient({ baseURL: "https://acme.test/api/billing", fetch }),
+			createDarajaClient({
+				baseURL: "https://acme.test/api/billing",
+				fetch,
+				settings: () => TEST_DARAJA_SETTINGS,
+			}),
 		);
 
-		await adapter.gaps.reversalWithSecondaryReferences({
-			transaction_id: "QKA1234567",
-			amount: 10000,
-		});
+		await adapter.directClient.reversalRequest(
+			{ transaction_id: "QKA1234567", amount: 10000 },
+			NO_CANCEL,
+		);
 
 		const [path, init] = fetchMock.mock.calls[0]!;
 		expect(path).toBe("/mpesa/reversal/v1/request");

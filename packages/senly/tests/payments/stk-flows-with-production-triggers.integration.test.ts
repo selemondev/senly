@@ -56,6 +56,7 @@ import {
 	stubDarajaReversal,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -95,7 +96,7 @@ describe.skipIf(skip !== null)(
 				),
 			);
 			redis = await createTestRedis();
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 			queues = createQueues({
 				connection: redis.connection,
 				prefix: `test-stk-guards-${Math.trunc(process.hrtime()[1]).toString(36)}`,
@@ -245,7 +246,7 @@ describe.skipIf(skip !== null)(
 						{
 							queues,
 							breakers,
-							mpesaFor: statusQueryClient(checkoutRequestId),
+							darajaAdapterFor: statusQueryClient(checkoutRequestId),
 						},
 					);
 				}

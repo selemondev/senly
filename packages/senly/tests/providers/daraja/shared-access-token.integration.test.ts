@@ -116,6 +116,8 @@ describe.skipIf(skip !== null)(
 			stkAuthorizations = [];
 			vi.stubEnv("DARAJA_CONSUMER_KEY", "shared-key");
 			vi.stubEnv("DARAJA_CONSUMER_SECRET", "shared-secret");
+			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
+			vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
 			stubDaraja();
 		});
 

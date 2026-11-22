@@ -7,6 +7,7 @@ import {
 	REFUND_BALANCE_MAX_AGE_MS,
 	recordB2CAccountFunds,
 } from "@/core/providers/daraja/last-account-balance";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 
 const NOW = new Date("2030-01-01T12:00:00.000Z");
 
@@ -38,7 +39,7 @@ const seed = (
 beforeEach(() => {
 	vi.useFakeTimers();
 	vi.setSystemTime(NOW);
-	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
+	stubDarajaCollectEnv("174379");
 });
 
 afterEach(() => {
@@ -211,6 +212,8 @@ describe("findPayoutBalanceShortfall", () => {
 
 	test("does not fall back to the primary app's reading when B2C has its own short code", async () => {
 		vi.stubEnv("DARAJA_B2C_SHORT_CODE", "600998");
+		vi.stubEnv("DARAJA_INITIATOR_NAME", "senly-initiator");
+		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 		const { redis, store } = redisStub();
 		seed(store, "primary", NOW.getTime(), funding(500));
 

@@ -4,7 +4,11 @@ import { describe, expect, test, vi } from "vitest";
 
 import { PaymentProgress } from "@/core/payments/progress-events";
 import { processStkCallback } from "@/core/providers/daraja/process";
-import type { STKPushResponse } from "@/core/providers/daraja/types";
+import type {
+	DarajaClient,
+	STKPushResponse,
+	STKQueryRequest,
+} from "@/core/providers/daraja/types";
 import {
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
@@ -16,6 +20,7 @@ import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
 	createPassThroughBreakers,
 	fakeDarajaBreaker,
+	NO_CANCEL,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
 import { withInitiationClaim } from "@/test-support/initiation-claim";
@@ -382,11 +387,18 @@ describe("status check left over from an earlier confirm attempt", () => {
 			},
 		});
 		const { added, queues } = recordingQueues();
-		const queried: unknown[] = [];
-		const client = {
-			stkQuery: async (input: unknown) => {
+		const queried: STKQueryRequest[] = [];
+		const client: Partial<DarajaClient> = {
+			stkQuery: async (input) => {
 				queried.push(input);
-				return {};
+				return {
+					ResponseCode: "0",
+					ResponseDescription: "",
+					MerchantRequestID: "mr_A",
+					CheckoutRequestID: "ws_CO_A",
+					ResultCode: "4999",
+					ResultDesc: "",
+				};
 			},
 		};
 
@@ -434,7 +446,7 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 
 	const run = (
 		adapter: InternalAdapter,
-		client: unknown,
+		client: Partial<DarajaClient>,
 		breaker: unknown = passThroughBreaker,
 	) =>
 		handlePaymentInitiation(
@@ -526,7 +538,7 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 		const { added, queues } = recordingQueues();
 		const late = Promise.withResolvers<STKPushResponse>();
 		const timingOutBreaker = fakeDarajaBreaker(async (run) => {
-			void run();
+			void run(NO_CANCEL.signal);
 			throw new TypeError("socket hang up");
 		});
 

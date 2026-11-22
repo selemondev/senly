@@ -26,7 +26,11 @@ import type {
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
-import { createTestDarajaAdapter, darajaBreaker } from "./daraja";
+import {
+	createFakeDarajaClient,
+	createTestDarajaAdapter,
+	darajaBreaker,
+} from "./daraja";
 import type { TestDatabase } from "./pg-harness";
 import { createTestDatabase } from "./pg-harness";
 
@@ -84,19 +88,15 @@ export interface PayoutHarness {
 	kit: TestDatabase;
 	context: PaymentContext;
 	breakers: ProviderCircuitBreakers;
-	mpesa: MpesaAdapter;
-	mpesaFor: MpesaFor;
+	darajaAdapter: DarajaAdapter;
+	darajaAdapterFor: DarajaAdapterResolver;
 	queues: InternalQueues;
 	jobs: QueuedJob[];
 	redisStore: Map<string, unknown>;
 	logged: { warn: unknown[]; error: unknown[] };
 	client: {
-		b2cPayment: Mock<
-			(request: B2CPaymentRequest) => Promise<B2CPaymentResponse>
-		>;
-		transactionStatusQuery: Mock<
-			(request: { original_conversation_id?: string }) => Promise<unknown>
-		>;
+		b2cPayment: Mock<DarajaClient["b2cPayment"]>;
+		transactionStatusQuery: Mock<DarajaClient["transactionStatusQuery"]>;
 	};
 	darajaClientFor: (testClockId: string | null) => DarajaClient;
 	setFee: (fee: ((amount: number) => number) | undefined) => void;
@@ -187,17 +187,15 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 	} as unknown as PaymentContext;
 
 	const client = {
-		b2cPayment: vi.fn<(r: B2CPaymentRequest) => Promise<B2CPaymentResponse>>(),
-		transactionStatusQuery:
-			vi.fn<(r: { original_conversation_id?: string }) => Promise<unknown>>(),
+		b2cPayment: vi.fn<DarajaClient["b2cPayment"]>(),
+		transactionStatusQuery: vi.fn<DarajaClient["transactionStatusQuery"]>(),
 	};
-
-	// SAFETY: the payout paths under test call only b2cPayment and transactionStatusQuery, which the mock implements.
-	const mpesa = createTestDarajaAdapter(client as unknown as DarajaClient);
+	const fakeClient = createFakeDarajaClient(client);
+	const darajaAdapter = createTestDarajaAdapter(fakeClient);
 	const breakers = createProviderCircuitBreakers(
 		new ProviderRegistry(null, {
 			settings: { breaker: { volumeThreshold: Number.MAX_SAFE_INTEGER } },
-		}).register(mpesa),
+		}).register(darajaAdapter),
 	);
 
 	const resetState = async () => {
@@ -348,14 +346,14 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		kit,
 		context,
 		breakers,
-		mpesa,
-		mpesaFor: () => mpesa,
+		darajaAdapter,
+		darajaAdapterFor: () => darajaAdapter,
 		queues,
 		jobs,
 		redisStore,
 		logged,
 		client,
-		darajaClientFor: () => client as unknown as DarajaClient,
+		darajaClientFor: () => fakeClient,
 		setFee: (fee) => {
 			if (fee) options.payouts = { fee };
 			else delete options.payouts;

@@ -22,6 +22,7 @@ import { signCallbackToken } from "@/core/providers/daraja/callback-token";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -152,7 +153,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		beforeEach(async () => {
 			await kit.reset();
 			vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "");
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 		}, 120_000);
 
 		afterEach(() => {

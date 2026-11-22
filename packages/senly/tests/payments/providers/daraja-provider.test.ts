@@ -1,12 +1,16 @@
 import { TransactionStatus } from "@senly/shared";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { sweepIntent } from "@/core/payments/status-sweeper";
 import { mapStkQueryResult } from "@/core/providers/daraja";
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import type { STKQueryResponse } from "@/core/providers/daraja/types";
 import type { $fetch } from "@/core/utils/fetch";
-import { createTestDarajaAdapter } from "@/test-support/daraja";
+import {
+	createTestDarajaAdapter,
+	NO_CANCEL,
+	TEST_DARAJA_SETTINGS,
+} from "@/test-support/daraja";
 
 const response = (overrides: Partial<STKQueryResponse>): STKQueryResponse => ({
 	ResponseCode: "0",
@@ -74,7 +78,10 @@ describe("status sweep over a Daraja query", () => {
 			{ id: "pi_1", provider_transaction_id: "ws_CO_1" },
 			{
 				queryStatus: async (providerReference) => {
-					const raw = await adapter.gaps.unreceiptedQuery(providerReference);
+					const raw = await adapter.directClient.stkQuery(
+						{ checkout_request_id: providerReference },
+						NO_CANCEL,
+					);
 					return {
 						status: mapStkQueryResult(raw),
 						providerReference,
@@ -94,13 +101,7 @@ describe("status sweep over a Daraja query", () => {
 });
 
 describe("M-PESA adapter unreceipted query", () => {
-	afterEach(() => {
-		vi.unstubAllEnvs();
-	});
-
 	test("an HTTP 500.001.1001 query answer rejects instead of settling the intent", async () => {
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-		vi.stubEnv("DARAJA_PASS_KEY", "passkey");
 		const fetch = vi.fn().mockResolvedValue({
 			data: null,
 			error: {
@@ -110,10 +111,15 @@ describe("M-PESA adapter unreceipted query", () => {
 				errorMessage: "The transaction does not Exist",
 			},
 		}) as unknown as typeof $fetch;
-		const adapter = createTestDarajaAdapter(createDarajaClient({ fetch }));
+		const adapter = createTestDarajaAdapter(
+			createDarajaClient({ fetch, settings: () => TEST_DARAJA_SETTINGS }),
+		);
 
 		await expect(
-			adapter.gaps.unreceiptedQuery("ws_CO_281020261854402708374149"),
+			adapter.directClient.stkQuery(
+				{ checkout_request_id: "ws_CO_281020261854402708374149" },
+				NO_CANCEL,
+			),
 		).rejects.toThrow("The transaction does not Exist");
 	});
 });

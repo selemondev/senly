@@ -17,7 +17,9 @@ import {
 	issuedRequestKey,
 } from "@/core/providers/daraja/issued-requests";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
+import type { B2CPaymentRequest } from "@/core/providers/daraja/types";
 import type { $fetch } from "@/core/utils/fetch";
+import { NO_CANCEL } from "@/test-support/daraja";
 
 const fetchMock = vi.fn();
 // SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
@@ -96,6 +98,8 @@ const documentedResult = (overrides?: {
 });
 
 beforeEach(() => {
+	vi.stubEnv("DARAJA_CONSUMER_KEY", "consumer-key");
+	vi.stubEnv("DARAJA_CONSUMER_SECRET", "consumer-secret");
 	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
 	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
 	vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
@@ -110,7 +114,7 @@ afterEach(() => {
 
 describe("B2C v3 payment request", () => {
 	test("posts to /mpesa/b2c/v3/paymentrequest", async () => {
-		await client().b2cPayment(request);
+		await client().b2cPayment(request, NO_CANCEL);
 
 		expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(
 			"/mpesa/b2c/v3/paymentrequest",
@@ -118,7 +122,10 @@ describe("B2C v3 payment request", () => {
 	});
 
 	test("sends the documented v3 fields with the caller's OriginatorConversationID", async () => {
-		await client().b2cPayment({ ...request, occasion: "Refund of balance" });
+		await client().b2cPayment(
+			{ ...request, occasion: "Refund of balance" },
+			NO_CANCEL,
+		);
 
 		expect(sentBody()).toEqual({
 			OriginatorConversationID: "oc-payout-1",
@@ -136,17 +143,20 @@ describe("B2C v3 payment request", () => {
 	});
 
 	test("leaves Occasion out when the caller sends none", async () => {
-		await client().b2cPayment(request);
+		await client().b2cPayment(request, NO_CANCEL);
 
 		expect(sentBody()).not.toHaveProperty("Occasion");
 	});
 
 	test("sends explicit result and timeout URLs unchanged", async () => {
-		await client().b2cPayment({
-			...request,
-			result_url: "https://acme.test/b2c/result",
-			timeout_url: "https://acme.test/b2c/timeout",
-		});
+		await client().b2cPayment(
+			{
+				...request,
+				result_url: "https://acme.test/b2c/result",
+				timeout_url: "https://acme.test/b2c/timeout",
+			},
+			NO_CANCEL,
+		);
 
 		expect(sentBody()).toMatchObject({
 			ResultURL: "https://acme.test/b2c/result",
@@ -157,24 +167,29 @@ describe("B2C v3 payment request", () => {
 	test.each(["SalaryPayment", "BusinessPayment", "PromotionPayment"] as const)(
 		"accepts the %s command",
 		async (command_id) => {
-			await client().b2cPayment({ ...request, command_id });
+			await client().b2cPayment({ ...request, command_id }, NO_CANCEL);
 
 			expect(sentBody().CommandID).toBe(command_id);
 		},
 	);
 
 	test("returns the acknowledgement ids", async () => {
-		await expect(client().b2cPayment(request)).resolves.toMatchObject({
+		await expect(
+			client().b2cPayment(request, NO_CANCEL),
+		).resolves.toMatchObject({
 			ConversationID: "AG_20191219_00005797af5d7d75f652",
 			OriginatorConversationID: "oc-payout-1",
 		});
 	});
 
 	test("never replaces the caller's OriginatorConversationID", async () => {
-		await client().b2cPayment({
-			...request,
-			originator_conversation_id: "merchant-chosen-id",
-		});
+		await client().b2cPayment(
+			{
+				...request,
+				originator_conversation_id: "merchant-chosen-id",
+			},
+			NO_CANCEL,
+		);
 
 		expect(sentBody().OriginatorConversationID).toBe("merchant-chosen-id");
 	});
@@ -190,7 +205,10 @@ describe("B2C v3 payment request", () => {
 		["a phone number that is not an M-PESA mobile", { phone_number: "12345" }],
 	])("refuses %s before anything is sent", async (_, patch) => {
 		const error = await rejection(() =>
-			client().b2cPayment({ ...request, ...patch } as never),
+			client().b2cPayment(
+				Object.assign<B2CPaymentRequest, object>({ ...request }, patch),
+				NO_CANCEL,
+			),
 		);
 
 		expect(fetchMock).not.toHaveBeenCalled();
@@ -202,7 +220,9 @@ describe("B2C v3 payment request", () => {
 	test("refuses a request without an initiator before anything is sent", async () => {
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "");
 
-		const error = await rejection(() => client().b2cPayment(request));
+		const error = await rejection(() =>
+			client().b2cPayment(request, NO_CANCEL),
+		);
 
 		expect(error.message).toMatch(/initiator/i);
 		expect(fetchMock).not.toHaveBeenCalled();
@@ -217,7 +237,7 @@ describe("the second Daraja app for B2C", () => {
 	});
 
 	test("uses the B2C short code, initiator and credential", async () => {
-		await client().b2cPayment(request);
+		await client().b2cPayment(request, NO_CANCEL);
 
 		expect(sentBody()).toMatchObject({
 			PartyA: "600998",
@@ -231,7 +251,7 @@ describe("the second Daraja app for B2C", () => {
 		vi.stubEnv("DARAJA_B2C_INITIATOR_NAME", "");
 		vi.stubEnv("DARAJA_B2C_SECURITY_CREDENTIAL", "");
 
-		await client().b2cPayment(request);
+		await client().b2cPayment(request, NO_CANCEL);
 
 		expect(sentBody()).toMatchObject({
 			PartyA: "174379",
@@ -243,7 +263,9 @@ describe("the second Daraja app for B2C", () => {
 	test("does not take the primary credential when the B2C initiator is set without its own", async () => {
 		vi.stubEnv("DARAJA_B2C_SECURITY_CREDENTIAL", "");
 
-		const error = await rejection(() => client().b2cPayment(request));
+		const error = await rejection(() =>
+			client().b2cPayment(request, NO_CANCEL),
+		);
 
 		expect(error.message).toMatch(/security credential/i);
 		expect(fetchMock).not.toHaveBeenCalled();
@@ -257,7 +279,9 @@ describe("B2C rejections", () => {
 			error: null,
 		});
 
-		const error = await rejection(() => client().b2cPayment(request));
+		const error = await rejection(() =>
+			client().b2cPayment(request, NO_CANCEL),
+		);
 
 		expect(error.errorCode).toBe("payout_initiator_rejected");
 		expect(error.context?.provider_code).toBe("2001");
@@ -276,7 +300,9 @@ describe("B2C rejections", () => {
 			},
 		});
 
-		const error = await rejection(() => client().b2cPayment(request));
+		const error = await rejection(() =>
+			client().b2cPayment(request, NO_CANCEL),
+		);
 
 		expect(error.errorCode).toBe("duplicate_transaction");
 		expect(error.context?.provider_code).toBe("500.002.1001");
@@ -294,7 +320,9 @@ describe("B2C rejections", () => {
 				error: { status: 500, errorCode, errorMessage: "Internal error" },
 			});
 
-			const error = await rejection(() => client().b2cPayment(request));
+			const error = await rejection(() =>
+				client().b2cPayment(request, NO_CANCEL),
+			);
 
 			expect(classifyProviderInitiationFailure(error)).toEqual({
 				kind: "ambiguous_transport_failure",
@@ -308,7 +336,9 @@ describe("B2C rejections", () => {
 			error: null,
 		});
 
-		const error = await rejection(() => client().b2cPayment(request));
+		const error = await rejection(() =>
+			client().b2cPayment(request, NO_CANCEL),
+		);
 
 		expect(classifyProviderInitiationFailure(error)).toEqual({
 			kind: "ambiguous_transport_failure",
@@ -502,7 +532,7 @@ describe("issuing a B2C payment", () => {
 			return ack;
 		});
 
-		await issueB2CPayment({ b2cPayment }, redis, request);
+		await issueB2CPayment({ b2cPayment }, redis, request, NO_CANCEL);
 
 		expect(order).toEqual([
 			`set:${issuedRequestKey("oc-payout-1")}`,
@@ -524,7 +554,7 @@ describe("issuing a B2C payment", () => {
 		};
 
 		await expect(
-			issueB2CPayment({ b2cPayment }, redis, request),
+			issueB2CPayment({ b2cPayment }, redis, request, NO_CANCEL),
 		).rejects.toThrow("redis down");
 		expect(b2cPayment).not.toHaveBeenCalled();
 	});
@@ -536,7 +566,7 @@ describe("issuing a B2C payment", () => {
 		});
 
 		await expect(
-			issueB2CPayment({ b2cPayment }, redis, request),
+			issueB2CPayment({ b2cPayment }, redis, request, NO_CANCEL),
 		).rejects.toThrow("socket hang up");
 		await expect(findIssuedRequest(redis, "oc-payout-1")).resolves.toEqual({
 			kind: "b2c",

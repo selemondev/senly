@@ -73,7 +73,7 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 			h.kit.adapter,
 			API_VERSION,
 			h.breakers,
-			h.mpesaFor,
+			h.darajaAdapterFor,
 		);
 
 	const settle = (payout: PayoutRecord, overrides = {}) =>
@@ -95,13 +95,16 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 			await initiate(payout.id);
 
 			expect(h.client.b2cPayment).toHaveBeenCalledTimes(1);
-			expect(h.client.b2cPayment).toHaveBeenCalledWith({
-				originator_conversation_id: payout.originator_conversation_id,
-				phone_number: PAYOUT_PHONE,
-				amount: PAYOUT_AMOUNT,
-				command_id: "BusinessPayment",
-				remarks: "Payout",
-			});
+			expect(h.client.b2cPayment).toHaveBeenCalledWith(
+				{
+					originator_conversation_id: payout.originator_conversation_id,
+					phone_number: PAYOUT_PHONE,
+					amount: PAYOUT_AMOUNT,
+					command_id: "BusinessPayment",
+					remarks: "Payout",
+				},
+				{ signal: expect.any(AbortSignal) },
+			);
 		});
 
 		test("sends the payout description as the B2C remarks", async () => {
@@ -111,6 +114,7 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 
 			expect(h.client.b2cPayment).toHaveBeenCalledWith(
 				expect.objectContaining({ remarks: "March salary" }),
+				{ signal: expect.any(AbortSignal) },
 			);
 		});
 

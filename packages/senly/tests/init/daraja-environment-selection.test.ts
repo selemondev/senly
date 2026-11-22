@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { initSenly } from "@/core/init/base";
-import { resolveDarajaEnvironment } from "@/core/providers/daraja/certificates";
+import { resolveDarajaEnvironment } from "@/core/providers/daraja/settings";
 import { inspectProviders } from "@/core/providers/load";
 import type { SenlyOptions } from "@/core/types/init";
 

@@ -18,10 +18,13 @@ import { createSenly } from "@/core/init";
 import { describeProviders } from "@/core/providers/catalog";
 import { darajaConsumerCredentials } from "@/core/providers/daraja/apps";
 import { getCallbackTokenSecret } from "@/core/providers/daraja/callback-token";
-import { resolveDarajaEnvironment } from "@/core/providers/daraja/certificates";
 import {
+	requireDarajaSettings,
+	resolveDarajaEnvironment,
+} from "@/core/providers/daraja/settings";
+import {
+	configuredDarajaShortCode,
 	generatePassword,
-	normalizeShortCode,
 } from "@/core/providers/daraja/utils";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import type { SenlyOptions } from "@/core/types/init";
@@ -162,10 +165,11 @@ describeRedis("provider activation at startup", () => {
 			process.env.DARAJA_ENVIRONMENT = "production";
 		});
 
-		expect(generatePassword("20261119120000")).toBe(
+		const settings = requireDarajaSettings();
+		expect(generatePassword(settings.collect, "20261119120000")).toBe(
 			Buffer.from("600123pk_acme_c42e20261119120000").toString("base64"),
 		);
-		expect(darajaConsumerCredentials("primary")).toEqual({
+		expect(darajaConsumerCredentials(settings, "primary")).toEqual({
 			key: "ck_acme_7f3a",
 			secret: "cs_acme_91bd",
 		});

@@ -32,8 +32,10 @@ import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
 	createDarajaBreakers,
+	NO_CANCEL,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type {
 	DirectEndpoint,
 	DirectEndpointInput,
@@ -123,7 +125,7 @@ export const startStkHarness = async (
 		schemaWithout([]),
 	);
 	const redis: TestRedis = await createTestRedis();
-	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", SHORT_CODE);
+	stubDarajaCollectEnv(SHORT_CODE);
 	const queues: InternalQueues = createQueues({
 		connection: redis.connection,
 		prefix: `${label}-${engine.replace(/\W/g, "")}-${Math.trunc(process.hrtime()[1]).toString(36)}`,
@@ -170,7 +172,6 @@ export const startStkHarness = async (
 
 	const pushPlans: StkPushPlan[] = [];
 	const queryResults = new Map<string, string>();
-	// SAFETY: the initiation, status-check and callback workers call only stkPush and stkQuery.
 	const daraja = testDarajaAdapterFor({
 		stkPush: async () => {
 			const plan = pushPlans.shift();
@@ -198,19 +199,19 @@ export const startStkHarness = async (
 						: "Request cancelled by user",
 			};
 		},
-	} as never);
+	});
 	const breakers = createDarajaBreakers();
 	vi.spyOn(
 		breakers.providers.calls(DARAJA_PROVIDER_ID),
-		"guardUntyped",
+		"callThroughBreaker",
 	).mockImplementation(async (_network, _method, run) => {
 		const timesOut = pushPlans[0]?.kind === "time_out";
-		const call = run();
+		const call = run(NO_CANCEL.signal);
 		if (!timesOut) return call;
 		call.catch(() => {});
 		throw new Error("socket hang up");
 	});
-	const verifier = { queues, breakers, mpesaFor: daraja };
+	const verifier = { queues, breakers, darajaAdapterFor: daraja };
 
 	const callRoute = (endpoint: unknown, input: DirectEndpointInput) =>
 		// SAFETY: every payment-intent route builder returns a better-call endpoint callable with its input.

@@ -1,20 +1,15 @@
 import { ApiError } from "@senly/errors";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import type { $fetch } from "@/core/utils/fetch";
+import { NO_CANCEL, TEST_DARAJA_SETTINGS } from "@/test-support/daraja";
 
 const fetchMock = vi.fn();
 // SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
 const fetch = fetchMock as unknown as typeof $fetch;
 
-beforeEach(() => {
-	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
-	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
-});
-
 afterEach(() => {
-	vi.unstubAllEnvs();
 	fetchMock.mockReset();
 });
 
@@ -33,8 +28,9 @@ describe("C2B URL registration refused by Daraja", () => {
 		const error = await createDarajaClient({
 			baseURL: "https://merchant.example.com/api/billing",
 			fetch,
+			settings: () => TEST_DARAJA_SETTINGS,
 		})
-			.registerC2BUrls({ response_type: "Completed" })
+			.registerC2BUrls({ response_type: "Completed" }, NO_CANCEL)
 			.catch((cause: unknown) => cause);
 
 		expect(error).toBeInstanceOf(ApiError);

@@ -1,23 +1,16 @@
 import { ApiError } from "@senly/errors";
-import { beforeEach, afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import { classifyProviderInitiationFailure } from "@/core/providers/daraja/initiation-outcome";
 import type { $fetch } from "@/core/utils/fetch";
+import { NO_CANCEL, TEST_DARAJA_SETTINGS } from "@/test-support/daraja";
 
 const fetchMock = vi.fn();
 // SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
 const fetch = fetchMock as unknown as typeof $fetch;
 
-beforeEach(() => {
-	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
-	vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-	vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "precomputed-credential");
-});
-
 afterEach(() => {
-	vi.unstubAllEnvs();
 	fetchMock.mockReset();
 });
 
@@ -39,8 +32,12 @@ describe("500.002.1001 with a service-unavailable message", () => {
 		const error = await createDarajaClient({
 			baseURL: "https://merchant.example.com/api/billing",
 			fetch,
+			settings: () => TEST_DARAJA_SETTINGS,
 		})
-			.stkQuery({ checkout_request_id: "ws_CO_141120261021133708374149" })
+			.stkQuery(
+				{ checkout_request_id: "ws_CO_141120261021133708374149" },
+				NO_CANCEL,
+			)
 			.catch((cause: unknown) => cause);
 
 		expect(error).toBeInstanceOf(ApiError);
@@ -57,16 +54,20 @@ describe("500.002.1001 with a service-unavailable message", () => {
 		const error = await createDarajaClient({
 			baseURL: "https://merchant.example.com/api/billing",
 			fetch,
+			settings: () => TEST_DARAJA_SETTINGS,
 		})
-			.b2cPayment({
-				originator_conversation_id: "a".repeat(36),
-				amount: 1000,
-				phone_number: "254708374149",
-				command_id: "BusinessPayment",
-				remarks: "test",
-				result_url: "https://merchant.example.com/r",
-				timeout_url: "https://merchant.example.com/t",
-			})
+			.b2cPayment(
+				{
+					originator_conversation_id: "a".repeat(36),
+					amount: 1000,
+					phone_number: "254708374149",
+					command_id: "BusinessPayment",
+					remarks: "test",
+					result_url: "https://merchant.example.com/r",
+					timeout_url: "https://merchant.example.com/t",
+				},
+				NO_CANCEL,
+			)
 			.catch((cause: unknown) => cause);
 
 		expect((error as ApiError).errorCode).toBe("provider_unavailable");

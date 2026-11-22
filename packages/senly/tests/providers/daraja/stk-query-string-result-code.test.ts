@@ -117,7 +117,7 @@ describe("STK status check with a non-numeric final ResultCode", () => {
 			{
 				queues: { payment: { add } } as never,
 				breakers: createProviderCircuitBreakers(),
-				mpesaFor: testDarajaAdapterFor({
+				darajaAdapterFor: testDarajaAdapterFor({
 					stkQuery: async () => ({
 						ResponseCode: "0",
 						ResponseDescription: "Accepted",

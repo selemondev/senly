@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { DarajaProviderError } from "@/core/providers/daraja/client";
+import type { DarajaClient } from "@/core/providers/daraja/types";
 import { handlePaymentStatusCheck } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
@@ -105,7 +106,7 @@ describe("STK status check", () => {
 	});
 });
 
-const runFinalStatusCheck = async (stkQuery: () => Promise<unknown>) => {
+const runFinalStatusCheck = async (stkQuery: DarajaClient["stkQuery"]) => {
 	const updatePaymentIntent = vi.fn(async (_id: string, _patch: unknown) => {});
 	const add = vi.fn(async () => ({}));
 

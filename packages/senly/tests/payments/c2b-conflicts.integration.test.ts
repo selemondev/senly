@@ -29,6 +29,8 @@ import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { NO_CANCEL } from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -89,7 +91,7 @@ describe.skipIf(skip !== null)(
 				lazyConnect: true,
 			});
 			await raw.connect();
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_PULL_NOMINATED_NUMBER", "");
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "senly-initiator");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "encrypted-credential");
@@ -352,6 +354,7 @@ describe.skipIf(skip !== null)(
 				context.options.redis,
 				{ transaction_id: "QKCONFLICT3" },
 				{
+					...NO_CANCEL,
 					c2bConfirmation: (await queuedJob("QKCONFLICT3"))!.data.data
 						.confirmation,
 				},
@@ -386,7 +389,7 @@ describe.skipIf(skip !== null)(
 				},
 				context.options.redis,
 				{ transaction_id: "QKPAIDFIRST" },
-				{ c2bConfirmation: job.data.data.confirmation },
+				{ ...NO_CANCEL, c2bConfirmation: job.data.data.confirmation },
 			);
 			await callRoute(
 				context,

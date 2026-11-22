@@ -7,6 +7,7 @@ import {
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
@@ -42,6 +43,7 @@ describe.skipIf(skip !== null)(
 		let figures: Period;
 
 		beforeAll(async () => {
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			app = await createTestClockApp();

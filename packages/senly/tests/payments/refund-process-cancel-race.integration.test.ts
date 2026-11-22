@@ -36,6 +36,7 @@ import {
 	createPassThroughBreakers,
 	createTestDarajaAdapter,
 } from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -90,6 +91,7 @@ describe.skipIf(skip !== null)(
 		const reversalRequests: ReversalRequest[] = [];
 
 		beforeAll(async () => {
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();

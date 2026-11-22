@@ -25,6 +25,11 @@ import {
 	signCallbackToken,
 } from "@/core/providers/daraja/callback-token";
 import { processStkCallback } from "@/core/providers/daraja/process";
+import {
+	installDarajaSettings,
+	parseDarajaSettings,
+} from "@/core/providers/daraja/settings";
+import { readProviderEnvironment } from "@/core/providers/load";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -610,6 +615,11 @@ describe.skipIf(skip !== null)(
 
 		test("with the callback token on, a success for an unrecorded prompt reaches the intent its token names", async () => {
 			vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "token-secret");
+			const env = readProviderEnvironment();
+			const restoreSettings = installDarajaSettings(
+				env,
+				parseDarajaSettings(env),
+			);
 			const intentId = await unrecordedPrompt("1 minute");
 			const context = {
 				options: {
@@ -668,6 +678,7 @@ describe.skipIf(skip !== null)(
 			const genuine = await deliver(
 				signCallbackToken(intentId, "token-secret", new Date()),
 			);
+			restoreSettings();
 			vi.unstubAllEnvs();
 
 			expect({

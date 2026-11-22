@@ -175,7 +175,7 @@ export const startWorkers = async (options: {
 		adapter: options.database.adapter,
 		internalAdapter:
 			options.internalAdapter ?? options.database.internalAdapter,
-		mpesa: createTestDarajaAdapter({}),
+		darajaAdapter: createTestDarajaAdapter({}),
 		breakers: createProviderCircuitBreakers(),
 		queues: options.queues,
 		apiVersion: DEFAULT_VERSION,

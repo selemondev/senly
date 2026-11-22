@@ -44,6 +44,7 @@ import {
 	stubDarajaReversal,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -79,7 +80,7 @@ describe.skipIf(skip !== null)(
 				lazyConnect: true,
 			});
 			await raw.connect();
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 			queues = createQueues({
 				connection: redis.connection,
 				prefix: `test-stk-claim-phone-${Math.trunc(process.hrtime()[1]).toString(36)}`,
@@ -203,7 +204,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				testDarajaAdapterFor({ stkQuery } as never),
+				testDarajaAdapterFor({ stkQuery }),
 			);
 			for (const job of await queues.payment.getJobs([
 				"waiting",
@@ -221,7 +222,7 @@ describe.skipIf(skip !== null)(
 					{
 						queues,
 						breakers,
-						mpesaFor: testDarajaAdapterFor({ stkQuery } as never),
+						darajaAdapterFor: testDarajaAdapterFor({ stkQuery }),
 					},
 				);
 			}

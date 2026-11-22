@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { activate } from "@/core/providers/activation";
-import { mpesaOptions, PROVIDER_CATALOG } from "@/core/providers/catalog";
+import {
+	darajaCallbackSourceIps,
+	PROVIDER_CATALOG,
+} from "@/core/providers/catalog";
 import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
 import type { EnvSnapshot } from "@/core/providers/types";
 
@@ -36,7 +39,7 @@ describe("DARAJA_CALLBACK_SOURCE_IPS", () => {
 		};
 
 		expect(darajaNetwork(env)?.state).toBe("active");
-		expect(mpesaOptions(env).callbackSourceIps).toEqual([
+		expect(darajaCallbackSourceIps(env)).toEqual([
 			"203.0.113.7",
 			"198.51.100.20",
 		]);
@@ -57,12 +60,9 @@ describe("DARAJA_CALLBACK_SOURCE_IPS", () => {
 					code: "DARAJA_CALLBACK_SOURCE_IPS_INVALID",
 				}),
 			);
-			expect(mpesaOptions(env).callbackSourceIps).toEqual([]);
+			expect(darajaCallbackSourceIps(env)).toEqual([]);
 			expect(
-				isAllowedDarajaCallbackIp(
-					"203.0.113.7",
-					mpesaOptions(env).callbackSourceIps,
-				),
+				isAllowedDarajaCallbackIp("203.0.113.7", darajaCallbackSourceIps(env)),
 			).toBe(false);
 		},
 	);

@@ -27,6 +27,7 @@ import type {
 	InternalQueues,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import { createTestDatabase } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
@@ -115,7 +116,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 				prefix,
 				adapter: kit.adapter,
 				internalAdapter: {} as InternalAdapter,
-				mpesa: {} as never,
+				darajaAdapter: createTestDarajaAdapter({}),
 				breakers: {} as ProviderCircuitBreakers,
 				queues,
 				apiVersion: DEFAULT_VERSION,

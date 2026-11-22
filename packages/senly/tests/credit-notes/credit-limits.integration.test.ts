@@ -19,6 +19,7 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
@@ -71,6 +72,7 @@ describe.skipIf(skip !== null)(
 		let seq = 0;
 
 		beforeAll(async () => {
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			app = await createTestClockApp();

@@ -17,6 +17,7 @@ import { resetRedis } from "@/core/redis";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -43,6 +44,7 @@ describeIntegration("instance in-process api surface", () => {
 	beforeAll(async () => {
 		process.env.SENLY_STUDIO = "1";
 		process.env.NODE_ENV = "development";
+		stubDarajaCollectEnv();
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 

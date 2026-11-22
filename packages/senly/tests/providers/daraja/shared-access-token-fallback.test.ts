@@ -30,6 +30,8 @@ const unreachableRedis = {
 beforeEach(() => {
 	vi.stubEnv("DARAJA_CONSUMER_KEY", CONSUMER_KEY);
 	vi.stubEnv("DARAJA_CONSUMER_SECRET", "fallback-secret");
+	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
+	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async () =>

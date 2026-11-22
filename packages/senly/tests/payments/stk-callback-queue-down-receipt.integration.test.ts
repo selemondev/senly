@@ -46,6 +46,7 @@ import {
 	stubDarajaReversal,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -119,6 +120,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				lazyConnect: true,
 			});
 			await raw.connect();
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "");
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
@@ -306,7 +308,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					{
 						queues,
 						breakers,
-						mpesaFor: darajaClientFor(checkout, merchant),
+						darajaAdapterFor: darajaClientFor(checkout, merchant),
 					},
 				);
 			}
@@ -445,7 +447,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					{
 						queues,
 						breakers: createDarajaBreakers(),
-						mpesaFor: darajaClientFor(checkout, merchant),
+						darajaAdapterFor: darajaClientFor(checkout, merchant),
 					},
 				);
 			}
@@ -730,7 +732,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				{
 					queues,
 					breakers,
-					mpesaFor: darajaClientFor(checkout, merchant),
+					darajaAdapterFor: darajaClientFor(checkout, merchant),
 				},
 			);
 			await deliverStatusResult(

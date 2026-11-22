@@ -11,6 +11,7 @@ import {
 
 import { stripPrefix } from "@/core/db/utils";
 import { processC2BValidation } from "@/core/providers/daraja/process";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -26,7 +27,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 		}, 120_000);
 
 		afterAll(async () => {

@@ -170,7 +170,16 @@ describe("a token stall under the real Daraja breaker", () => {
 		const darajaAdapter = daraja.createTestDarajaAdapter(
 			client.createDarajaClient({
 				baseURL: "https://acme.test/api/billing",
-				initiator: { name: "testapi", credential: "pre-computed-credential" },
+				settings: () => ({
+					...daraja.TEST_DARAJA_SETTINGS,
+					refund: {
+						initiator: {
+							name: "testapi",
+							securityCredential: "pre-computed-credential",
+							password: undefined,
+						},
+					},
+				}),
 			}),
 		);
 		const paymentRegistry = daraja.createDarajaRegistry(darajaAdapter);
