@@ -27,6 +27,7 @@ import type {
 	PayoutStatusCheckJobData,
 	RefundResultJobData,
 	RefundReversalStatusCheckJobData,
+	StkPromptChargeCheckJobData,
 	StkReceiptVerificationJobData,
 	SubscriptionCancelJobData,
 	SubscriptionDunningJobData,
@@ -341,6 +342,18 @@ export const enqueueStkReceiptVerification = async (
 	const jobData: PaymentJobData = { type: "stk_receipt_verification", data };
 	return queues.payment.add("payment:stk_receipt_verify:DARAJA", jobData, {
 		jobId: `stk-receipt-verify-${data.callback.payment_intent_id}-${data.callback.provider_receipt_number}-${data.attempt}`,
+		...opts,
+	});
+};
+
+export const enqueueStkPromptChargeCheck = async (
+	queues: InternalQueues,
+	data: StkPromptChargeCheckJobData,
+	opts?: JobsOptions,
+) => {
+	const jobData: PaymentJobData = { type: "stk_prompt_charge_check", data };
+	return queues.payment.add("payment:stk_prompt_charge_check:DARAJA", jobData, {
+		jobId: `stk-prompt-charge-check-${stripPrefix(data.payment_intent_id)}-${data.checkout_request_id}-${data.attempt}`,
 		...opts,
 	});
 };
