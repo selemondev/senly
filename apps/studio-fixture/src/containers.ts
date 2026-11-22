@@ -114,7 +114,7 @@ export const startContainers = async (): Promise<void> => {
 export const stopContainers = (): void => {
 	assertDockerAvailable();
 	for (const name of [POSTGRES_CONTAINER, REDIS_CONTAINER]) {
-		spawnSync("docker", ["rm", "-f", name], { stdio: "ignore" });
+		spawnSync("docker", ["rm", "-f", "-v", name], { stdio: "ignore" });
 	}
 };
 

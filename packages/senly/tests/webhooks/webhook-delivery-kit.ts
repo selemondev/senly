@@ -328,7 +328,7 @@ export const startOwnedRedis = async (): Promise<OwnedRedis> => {
 	try {
 		await waitForRedis(host, port);
 	} catch (error) {
-		docker("rm", "-f", name);
+		docker("rm", "-f", "-v", name);
 		throw error;
 	}
 	return {
@@ -344,7 +344,7 @@ export const startOwnedRedis = async (): Promise<OwnedRedis> => {
 		},
 		teardown: () => {
 			try {
-				docker("rm", "-f", name);
+				docker("rm", "-f", "-v", name);
 			} catch {}
 		},
 	};
