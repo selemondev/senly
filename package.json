@@ -32,6 +32,7 @@
     "release:check": "bun tools/release/check-breaking-changes.ts",
     "test:packed": "bun run build && bun test --config=tools/test/bunfig.packed.toml --timeout=300000 ./packages/senly/tests/packaging/packed-packages.test.ts",
     "test:watch": "bun test --isolate --watch",
+    "test:lint-rules": "node --test \"tools/oxlint/**/*.test.ts\"",
     "test:e2e": "turbo run test:e2e",
     "check": "turbo run check-types",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --project tsconfig.test.json",
