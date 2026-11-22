@@ -98,6 +98,12 @@ describe("money module", () => {
 		expect(applyRatio(money(-5, "KES"), 1, 2, "floor").amount).toBe(-3);
 		expect(applyRatio(money(-5, "KES"), 1, 2, "ceil").amount).toBe(-2);
 		expect(applyRatio(money(-5, "KES"), 1, 2, "half_up").amount).toBe(-2);
+		expect(
+			applyRatio(money(-5, "KES"), 1, 2, "half_away_from_zero").amount,
+		).toBe(-3);
+		expect(
+			applyRatio(money(5, "KES"), 1, 2, "half_away_from_zero").amount,
+		).toBe(3);
 		expect(applyRatio(amount, 2, 1, "floor")).toEqual({
 			amount: 2_000,
 			currency: "KES",

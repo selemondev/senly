@@ -91,8 +91,12 @@ export const totalsByCurrency = <C extends string>(
 	return totals;
 };
 
-/** Rounding for applyRatio: floor and ceil go toward minus and plus infinity; half_up rounds a half toward plus infinity. */
-export type RatioRounding = "floor" | "ceil" | "half_up";
+/** Rounding for applyRatio: floor and ceil go toward minus and plus infinity; half_up rounds a half toward plus infinity; half_away_from_zero rounds a half away from zero. */
+export type RatioRounding =
+	| "floor"
+	| "ceil"
+	| "half_up"
+	| "half_away_from_zero";
 
 const roundedQuotient = (
 	dividend: bigint,
@@ -102,6 +106,13 @@ const roundedQuotient = (
 	const quotient = dividend / divisor;
 	const remainder = dividend % divisor;
 	if (remainder === 0n) return quotient;
+	if (rounding === "half_away_from_zero") {
+		const negative = dividend < 0n;
+		const magnitude = negative ? -dividend : dividend;
+		const whole = magnitude / divisor;
+		const rounded = 2n * (magnitude % divisor) >= divisor ? whole + 1n : whole;
+		return negative ? -rounded : rounded;
+	}
 	const floor = dividend < 0n ? quotient - 1n : quotient;
 	if (rounding === "floor") return floor;
 	if (rounding === "ceil") return floor + 1n;
