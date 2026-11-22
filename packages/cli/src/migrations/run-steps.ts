@@ -191,6 +191,51 @@ const allTablesExist = async (
 	return true;
 };
 
+const anyTableExists = async (
+	{ query, dialect }: StepRun,
+	tables: readonly string[],
+): Promise<boolean> => {
+	for (const table of tables) {
+		if (await tableExists(query, dialect, table)) return true;
+	}
+	return false;
+};
+
+const recordStep = async (run: StepRun, id: string): Promise<void> => {
+	run.onWrite?.();
+	await run.query(CREATE_MIGRATIONS_TABLE[run.dialect]);
+	await run.query(
+		`insert into ${MIGRATIONS_TABLE} (id) select '${id}' from (select 1 as one) as pending where not exists (select 1 from ${MIGRATIONS_TABLE} where id = '${id}')`,
+	);
+};
+
+export const stepsWithoutTables = async (
+	run: StepRun,
+	position: StepPosition,
+): Promise<MigrationStep[]> => {
+	const absent: MigrationStep[] = [];
+	for (const step of await pendingSteps(run)) {
+		if (step.position !== position) continue;
+		if (await anyTableExists(run, step.tables)) continue;
+		absent.push(step);
+	}
+	return absent;
+};
+
+export const recordCreatedSteps = async (
+	run: StepRun,
+	steps: readonly MigrationStep[],
+): Promise<string[]> => {
+	const recorded: string[] = [];
+	for (const step of steps) {
+		if (!(await allTablesExist(run, step.tables))) continue;
+		transitionMigrationStep("pending", { type: "ALREADY_APPLIED" });
+		await recordStep(run, step.id);
+		recorded.push(step.id);
+	}
+	return recorded;
+};
+
 export const runPendingSteps = async (
 	run: StepRun,
 	position: StepPosition,
@@ -233,11 +278,7 @@ export const runPendingSteps = async (
 			}
 			transitionMigrationStep(running, { type: "FINISH" });
 		}
-		run.onWrite?.();
-		await query(CREATE_MIGRATIONS_TABLE[dialect]);
-		await query(
-			`insert into ${MIGRATIONS_TABLE} (id) select '${step.id}' from (select 1 as one) as pending where not exists (select 1 from ${MIGRATIONS_TABLE} where id = '${step.id}')`,
-		);
+		await recordStep(run, step.id);
 		applied.push(step.id);
 	}
 	return applied;

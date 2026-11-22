@@ -13,10 +13,13 @@ import { defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
 import {
 	pendingSteps,
+	recordCreatedSteps,
 	refusePendingSteps,
 	runPendingSteps,
 	type StepRun,
+	stepsWithoutTables,
 } from "../migrations/run-steps";
+import type { MigrationStep } from "../migrations/step";
 import { MIGRATION_STEPS } from "../migrations/steps";
 import type { SqlDialect } from "./database";
 import {
@@ -211,6 +214,7 @@ export default defineCommand({
 	run: async ({ options, cwd, output, prompts }) => {
 		const dryRun = options["dry-run"];
 		const ran: string[] = [];
+		const created: MigrationStep[] = [];
 		let changed = false;
 		const markChanged = (): void => {
 			changed = true;
@@ -236,7 +240,9 @@ export default defineCommand({
 						onWrite: markChanged,
 					};
 					await refusePendingSteps(run);
-					if (!dryRun) ran.push(...(await runPendingSteps(run, "before_diff")));
+					if (dryRun) return;
+					created.push(...(await stepsWithoutTables(run, "before_diff")));
+					ran.push(...(await runPendingSteps(run, "before_diff")));
 				},
 			},
 			[],
@@ -272,6 +278,7 @@ export default defineCommand({
 					nextStep("Run the Better Auth migration", command),
 				);
 				const runAfterDiff = async () => {
+					ran.push(...(await recordCreatedSteps(run, created)));
 					ran.push(...(await runPendingSteps(run, "after_diff")));
 					for (const id of ran) output.receipt("Ran step", id);
 				};
