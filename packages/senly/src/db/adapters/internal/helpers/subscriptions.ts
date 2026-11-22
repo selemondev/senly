@@ -22,6 +22,7 @@ import type {
 export const createSubscriptionsHelpers = (ctx: BaseHelpers) => {
 	const {
 		INVOICE_LINE_BATCH,
+		findAll,
 		findMany,
 		findOne,
 		options,
@@ -56,42 +57,60 @@ export const createSubscriptionsHelpers = (ctx: BaseHelpers) => {
 		);
 	};
 
+	const subscriptionsDunning = async (
+		subscriptions: ReadonlyArray<DbSubscription>,
+	): Promise<Map<string, DunningOverride | null>> => {
+		const dunningOf = new Map<string, DunningOverride | null>();
+		const inheriting: string[] = [];
+		for (const subscription of subscriptions) {
+			if (subscription.dunning) {
+				dunningOf.set(subscription.id, storedDunning(subscription.dunning));
+			} else {
+				dunningOf.set(subscription.id, null);
+				inheriting.push(subscription.id);
+			}
+		}
+		if (inheriting.length === 0) return dunningOf;
+		const items = (
+			await findAll("subscription_items", [
+				{ field: "subscription_id", value: inheriting, operator: "in" },
+			])
+		).sort((a, b) => a.created_at.getTime() - b.created_at.getTime());
+		if (items.length === 0) return dunningOf;
+		const prices = await pricesById(items.map((item) => item.price_id));
+		const productIds = [
+			...new Set([...prices.values()].map((price) => price.product_id)),
+		];
+		if (productIds.length === 0) return dunningOf;
+		const products = new Map(
+			(
+				await findMany(
+					"products",
+					[{ field: "id", value: productIds, operator: "in" }],
+					{ limit: productIds.length },
+				)
+			).map((product) => [product.id, product]),
+		);
+		const resolved = new Set<string>();
+		for (const item of items) {
+			if (resolved.has(item.subscription_id)) continue;
+			const productId = prices.get(item.price_id)?.product_id;
+			const product = productId ? products.get(productId) : undefined;
+			if (product?.dunning) {
+				dunningOf.set(item.subscription_id, storedDunning(product.dunning));
+				resolved.add(item.subscription_id);
+			}
+		}
+		return dunningOf;
+	};
+
 	const subscriptionDunning = async (
 		subscriptionId: string,
-		ownDunning: unknown,
-	): Promise<DunningOverride | null> => {
-		if (ownDunning) return storedDunning(ownDunning);
-		const items = await findMany(
-			"subscription_items",
-			[{ field: "subscription_id", value: subscriptionId }],
-			{ sortBy: { field: "created_at", direction: "asc" } },
-		);
-		if (items.length === 0) return null;
-		const prices = await findMany("prices", [
-			{
-				field: "id",
-				value: items.map((item) => item.price_id),
-				operator: "in",
-			},
-		]);
-		const products = await findMany("products", [
-			{
-				field: "id",
-				value: prices.map((price) => price.product_id),
-				operator: "in",
-			},
-		]);
-		const productOf = new Map(
-			prices.map((price) => [price.id, price.product_id]),
-		);
-		for (const item of items) {
-			const product = products.find(
-				(candidate) => candidate.id === productOf.get(item.price_id),
-			);
-			if (product?.dunning) return storedDunning(product.dunning);
-		}
-		return null;
-	};
+		ownDunning: DbSubscription["dunning"],
+	): Promise<DunningOverride | null> =>
+		(
+			await subscriptionsDunning([{ id: subscriptionId, dunning: ownDunning }])
+		).get(subscriptionId) ?? null;
 
 	const anyDunningOverride = async (): Promise<boolean> =>
 		(
@@ -574,6 +593,7 @@ export const createSubscriptionsHelpers = (ctx: BaseHelpers) => {
 		refuseSharedMeterItem,
 		refuseSharedMeterSubscription,
 		subscriptionDunning,
+		subscriptionsDunning,
 		withoutPausedSubscriptions,
 	};
 };
