@@ -181,7 +181,7 @@ export {
 	type PaymentErrorCode,
 	type PaymentErrorDefinition,
 	type PaymentErrorWording,
-	type ProviderErrorMaps,
+	type ProviderErrorContext,
 	type ProviderErrors,
 	renderPaymentErrorDefinition,
 } from "./payment-error-definitions";

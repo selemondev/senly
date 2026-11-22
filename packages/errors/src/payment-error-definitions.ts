@@ -24,20 +24,18 @@ export type PaymentErrorWording = {
 	message?: string;
 	action?: string;
 	customerMessage?: string;
-	instruction?: string;
+	agentInstruction?: string;
 };
 
-/** Provider result codes mapped to Senly payment error codes, one map per provider operation. */
-export type ProviderErrorMaps<C extends string = string> = {
-	collect: ReadonlyMap<string, C>;
-	reversal?: ReadonlyMap<string, C>;
-	payout?: ReadonlyMap<string, C>;
-	accountBalance?: ReadonlyMap<string, C>;
-};
+/** The provider operation a result code came from. */
+export type ProviderErrorContext = "collect" | "refund" | "payout" | "balance";
 
-/** What a payment provider adds to the core payment errors: its code maps, its own codes and its wording. */
-export type ProviderErrors<C extends string = never> = {
-	map: ProviderErrorMaps<PaymentErrorCode | C>;
+/** What a payment provider adds to the core payment errors: its result code maps, its fallback code, its own codes and its wording. */
+export type ProviderErrors<C extends string = string> = {
+	codes: Readonly<
+		Record<ProviderErrorContext, ReadonlyMap<string, PaymentErrorCode | C>>
+	>;
+	fallback: PaymentErrorCode | C;
 	definitions?: { readonly [K in C]: PaymentErrorDefinition<K> };
 	wording?: Partial<Record<PaymentErrorCode, PaymentErrorWording>>;
 };
@@ -237,7 +235,7 @@ export const PAYMENT_ERROR_DEFINITIONS = {
 		message:
 			"The amount is outside the range {network} accepts for one payment.",
 		action:
-			"Check the amount against the {network} limits for this till or paybill, then create a new payment.",
+			"Check the amount against the {network} limits, then create a new payment.",
 		agent: {
 			retry: "new_payment",
 			needs_customer: false,
@@ -459,20 +457,22 @@ export type PaymentErrorCode = keyof typeof PAYMENT_ERROR_DEFINITIONS;
 /** A core payment error's definition with the provider's wording applied and `{network}` filled in. */
 export const renderPaymentErrorDefinition = (
 	code: PaymentErrorCode,
-	network: string,
-	wording?: ProviderErrors<string>["wording"],
+	networkName: string,
+	wording?: ProviderErrors["wording"],
 ): PaymentErrorDefinition<PaymentErrorCode> => {
 	const definition: PaymentErrorDefinition<PaymentErrorCode> =
 		PAYMENT_ERROR_DEFINITIONS[code];
 	const override = wording?.[code];
-	const fill = (text: string) => text.replaceAll("{network}", network);
+	const fill = (text: string) => text.replaceAll("{network}", networkName);
 	return {
 		...definition,
 		message: fill(override?.message ?? definition.message),
 		action: fill(override?.action ?? definition.action),
 		agent: {
 			...definition.agent,
-			instruction: fill(override?.instruction ?? definition.agent.instruction),
+			instruction: fill(
+				override?.agentInstruction ?? definition.agent.instruction,
+			),
 		},
 		customerMessage: fill(
 			override?.customerMessage ?? definition.customerMessage,

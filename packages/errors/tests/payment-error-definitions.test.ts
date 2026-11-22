@@ -119,7 +119,7 @@ describe("payment error definitions", () => {
 
 	it("names a network in core wording only through {network}", () => {
 		const text = JSON.stringify(PAYMENT_ERROR_DEFINITIONS);
-		expect(text).not.toMatch(/M-PESA|Safaricom|Daraja|DARAJA/);
+		expect(text).not.toMatch(/M-PESA|Safaricom|Daraja|DARAJA|\btill\b|paybill/);
 	});
 
 	it("gives every definition an action, agent guidance and a customer message", () => {

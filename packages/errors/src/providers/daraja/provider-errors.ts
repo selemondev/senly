@@ -70,14 +70,15 @@ export const MPESA_ERROR_DEFINITIONS = Object.fromEntries(
 const FIX_DARAJA_KEYS_INSTRUCTION =
 	"Do not retry; correct DARAJA_CONSUMER_KEY and DARAJA_CONSUMER_SECRET for this environment, then confirm the payment intent again with POST /payment_intents/:id/confirm.";
 
-/** M-PESA's result code maps, its own error definitions and the wording it puts on core errors. */
+/** M-PESA's result code maps, its fallback code, its own error definitions and the wording it puts on core errors. */
 export const MPESA_PROVIDER_ERRORS = {
-	map: {
+	codes: {
 		collect: DARAJA_ERROR_CODES,
-		reversal: DARAJA_REVERSAL_ERROR_CODES,
+		refund: DARAJA_REVERSAL_ERROR_CODES,
 		payout: DARAJA_B2C_ERROR_CODES,
-		accountBalance: DARAJA_ACCOUNT_BALANCE_ERROR_CODES,
+		balance: DARAJA_ACCOUNT_BALANCE_ERROR_CODES,
 	},
+	fallback: "unknown_error",
 	definitions: MPESA_ERROR_DEFINITIONS,
 	wording: {
 		customer_pin_locked: {
@@ -89,25 +90,29 @@ export const MPESA_PROVIDER_ERRORS = {
 				"The payment would take the Pay Bill or Till Number over its M-PESA balance limit.",
 			action:
 				"Ask Safaricom to raise the balance limit of the Pay Bill or Till Number, or settle funds out of it, then create a new payment.",
-			instruction:
+			agentInstruction:
 				"Do not retry until the Pay Bill or Till Number is under its balance limit; then create a new payment intent with POST /payment_intents.",
 		},
 		invalid_phone_number: {
 			action:
 				"Show the customer message and collect a Safaricom number in the format 2547XXXXXXXX or 2541XXXXXXXX.",
-			instruction:
+			agentInstruction:
 				"Do not resend this phone number; create a new payment intent with POST /payment_intents once the buyer gives a Safaricom number in the format 2547XXXXXXXX or 2541XXXXXXXX.",
+		},
+		invalid_amount: {
+			action:
+				"Check the amount against the M-PESA limits for this till or paybill, then create a new payment.",
 		},
 		invalid_access_token: {
 			action:
 				"Check the Daraja consumer key and secret for this environment, then try again.",
-			instruction: FIX_DARAJA_KEYS_INSTRUCTION,
+			agentInstruction: FIX_DARAJA_KEYS_INSTRUCTION,
 		},
 		invalid_credentials: {
 			message: "M-PESA rejected the Daraja credentials.",
 			action:
 				"Check the consumer key, consumer secret, shortcode and passkey for this environment.",
-			instruction: FIX_DARAJA_KEYS_INSTRUCTION,
+			agentInstruction: FIX_DARAJA_KEYS_INSTRUCTION,
 		},
 		unknown_error: {
 			action:

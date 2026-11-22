@@ -1,4 +1,4 @@
-import type { ErrorDefinition } from "@senly/errors/types";
+import type { ProviderErrorContext, ProviderErrors } from "@senly/errors";
 
 import type {
 	ProviderFact,
@@ -278,16 +278,7 @@ export interface BalancePort {
 	) => Promise<BalanceRequestResult>;
 }
 
-export type ProviderErrorContext = "collect" | "refund" | "payout" | "balance";
-
-export interface ProviderErrors {
-	codes: Readonly<Record<ProviderErrorContext, ReadonlyMap<string, string>>>;
-	fallback: string;
-	definitions?: Record<string, ErrorDefinition>;
-	wording?: Readonly<
-		Record<string, { action?: string; agentInstruction?: string }>
-	>;
-}
+export type { ProviderErrorContext, ProviderErrors };
 
 export interface DoctorResult {
 	id: string;
