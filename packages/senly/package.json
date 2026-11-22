@@ -104,12 +104,12 @@
     },
     "./daraja": {
       "dev-source": {
-        "types": "./src/providers/mpesa/register-paybill-urls.ts",
-        "default": "./dist/providers/mpesa/register-paybill-urls.js"
+        "types": "./src/providers/daraja/register-paybill-urls.ts",
+        "default": "./dist/providers/daraja/register-paybill-urls.js"
       },
-      "types": "./dist/providers/mpesa/register-paybill-urls.d.ts",
-      "import": "./dist/providers/mpesa/register-paybill-urls.js",
-      "default": "./dist/providers/mpesa/register-paybill-urls.js"
+      "types": "./dist/providers/daraja/register-paybill-urls.d.ts",
+      "import": "./dist/providers/daraja/register-paybill-urls.js",
+      "default": "./dist/providers/daraja/register-paybill-urls.js"
     },
     "./security": {
       "dev-source": {
@@ -132,7 +132,7 @@
     "check:mpesa-certificates": "bun scripts/check-mpesa-certificates.ts",
     "schemas:snapshot": "bun scripts/snapshot-response-schemas.ts",
     "build:js": "bun run build:js:node && bun run build:js:browser",
-    "build:js:node": "bun build ./src/index.ts ./src/plugins/builtin.ts ./src/redis/index.ts ./src/storage/index.ts ./src/api/openapi/generate.ts ./src/errors/index.ts ./src/logger/index.ts ./src/security/index.ts ./src/providers/mpesa/register-paybill-urls.ts --outdir ./dist --root ./src --target node --format esm --splitting --sourcemap=linked --packages external",
+    "build:js:node": "bun build ./src/index.ts ./src/plugins/builtin.ts ./src/redis/index.ts ./src/storage/index.ts ./src/api/openapi/generate.ts ./src/errors/index.ts ./src/logger/index.ts ./src/security/index.ts ./src/providers/daraja/register-paybill-urls.ts --outdir ./dist --root ./src --target node --format esm --splitting --sourcemap=linked --packages external",
     "build:js:browser": "bun build ./src/schemas/index.ts --outdir ./dist --root ./src --target browser --format esm --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",

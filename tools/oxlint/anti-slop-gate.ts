@@ -119,7 +119,17 @@ const lint = (cwd: string, files: readonly string[]): OxlintReport => {
 		cwd,
 	);
 	const start = result.stdout.indexOf("{");
-	if (start === -1) return { diagnostics: [] };
+	if (start === -1) {
+		if (
+			result.status === 0 &&
+			`${result.stdout}${result.stderr}`.includes("No files found")
+		) {
+			return { diagnostics: [] };
+		}
+		throw new Error(
+			`oxlint printed no report (exit ${result.status}): ${result.stderr.trim()}`,
+		);
+	}
 	// SAFETY: `oxlint -f json` prints one report object with a `diagnostics` array.
 	return JSON.parse(result.stdout.slice(start)) as OxlintReport;
 };
