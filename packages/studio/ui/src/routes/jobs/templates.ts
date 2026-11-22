@@ -204,6 +204,20 @@ export const PAYMENT_TEMPLATES = [
 		},
 	},
 	{
+		id: "stk_prompt_charge_check",
+		label: "Check a lost STK prompt",
+		name: `payment:stk_prompt_charge_check:${DARAJA}`,
+		data: {
+			type: "stk_prompt_charge_check",
+			data: {
+				payment_intent_id: INTENT,
+				checkout_request_id: CHECKOUT_REQUEST,
+				provider_account_id: PROVIDER_ACCOUNT,
+				attempt: 0,
+			},
+		},
+	},
+	{
 		id: "status_poll",
 		label: "Poll stuck payments",
 		name: "poll-stuck-payments",
