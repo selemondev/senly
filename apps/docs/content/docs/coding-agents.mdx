@@ -1,0 +1,59 @@
+---
+title: Coding agents
+description: The AGENTS.md secrets section, Claude Code deny rules, the Cursor ignore file and the agent check.
+---
+
+`senly init` writes rules that keep coding agents out of env files.
+
+## Agents file
+
+`senly init` adds a `## Secrets (Senly)` section to `AGENTS.md`. The section tells agents to:
+
+- never read, print, copy or edit `.env`, `.env.*` or `.env.keys` files, except `.env.example`;
+- add each new variable name to `.env.example` with no value;
+- never write a secret value into code, tests, logs, commits or chat;
+- run commands that need `encrypted:` values through `dotenvx run --`.
+
+## Claude Code
+
+`senly init --agent claude` adds deny entries to `.claude/settings.json`:
+
+```json
+["Read(./.env)", "Read(./.env.*)", "Read(./**/.env)", "Read(./**/.env.*)"]
+```
+
+## Cursor
+
+`senly init --agent cursor` adds two lines to `.cursorignore`:
+
+```text
+.env*
+!.env.example
+```
+
+## Agent check
+
+`senly doctor` reports `agent_deny_rules_missing` (warn) when it finds Claude Code or Cursor in the project without these rules. The next step reruns `senly init` with the matching `--agent` flag.
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli init --agent claude
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli init --agent claude
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli init --agent claude
+```
+
+```bash tab="bun"
+bunx @senly/cli init --agent claude
+```
+
+`senly init` asks before it changes a hand-written file. Non-interactive runs need `--yes`.
+
+## Related pages
+
+- [Secrets](/docs/secrets)
+- [Env file checks](/docs/env-checks)
