@@ -118,9 +118,20 @@ const urlOrigin = (value: string): string | null => {
 	}
 };
 
+const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
 const urlPassword = (value: string): string => {
 	try {
-		return decodeURIComponent(new URL(value).password);
+		const url = new URL(value);
+		const password = decodeURIComponent(url.password);
+		if (LOOPBACK_HOSTS.includes(url.hostname)) return "";
+		const visible = [
+			url.protocol,
+			decodeURIComponent(url.username),
+			url.host,
+			decodeURIComponent(url.pathname),
+		];
+		return visible.some((part) => part.includes(password)) ? "" : password;
 	} catch {
 		return "";
 	}
@@ -130,7 +141,8 @@ export const registerSecretValues = (
 	values: Iterable<string | null | undefined>,
 ): void => {
 	const next = new Map(secretReplacements);
-	for (const value of values) {
+	for (const raw of values) {
+		const value = raw?.trim();
 		if (!value || value.length < MIN_SECRET_LENGTH) continue;
 		const origin = urlOrigin(value);
 		if (origin === null) {

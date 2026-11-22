@@ -72,4 +72,20 @@ describe("registerSecretValues", () => {
 			}),
 		).toBe("secret [redacted]");
 	});
+
+	it("redacts a value registered with a trailing newline", () => {
+		registerSecretValues(["NewlinePassKey5521\n"]);
+
+		expect(redactStringValue("key NewlinePassKey5521 sent")).toBe(
+			"key [redacted] sent",
+		);
+	});
+
+	it("keeps words that equal a loopback URL password unchanged", () => {
+		registerSecretValues(["postgres://postgres:postgres@localhost:5432/senly"]);
+
+		expect(redactStringValue('dialect: "postgresql"')).toBe(
+			'dialect: "postgresql"',
+		);
+	});
 });

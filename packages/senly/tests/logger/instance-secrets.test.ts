@@ -23,3 +23,21 @@ describe("registerInstanceSecrets", () => {
 		).toBe("[redacted] [redacted] [redacted] 17439201");
 	});
 });
+
+describe("registerInstanceSecrets with secret references", () => {
+	test("registers nothing for an op:// DATABASE_URL and does not throw", () => {
+		const previous = process.env.DATABASE_URL;
+		process.env.DATABASE_URL = "op://vault/senly/database-url";
+		try {
+			expect(() =>
+				registerInstanceSecrets("instance-webhook-secret-8812", {}, []),
+			).not.toThrow();
+			expect(redactStringValue("op://vault/senly/database-url")).toBe(
+				"op://vault/senly/database-url",
+			);
+		} finally {
+			if (previous === undefined) delete process.env.DATABASE_URL;
+			else process.env.DATABASE_URL = previous;
+		}
+	});
+});
