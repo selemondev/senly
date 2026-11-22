@@ -1,6 +1,6 @@
 import { CopyButton } from "@senly/ui/copy-button";
 import { toast } from "@senly/ui/toast";
-import type { RawHotkey } from "@tanstack/react-hotkeys";
+import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Pencil, Power, PowerOff } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -67,7 +67,7 @@ const TABLE = "discounts";
 
 export const COUNT = new Intl.NumberFormat();
 
-const EDIT_HOTKEY: RawHotkey = { key: "E" };
+const EDIT_HOTKEY: RawHotkeyChord = { key: "E" };
 
 export const DISCOUNT_STATES: Record<
 	DiscountState,

@@ -1,4 +1,4 @@
-import type { RawHotkey } from "@tanstack/react-hotkeys";
+import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Pencil, Plus } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -65,7 +65,7 @@ const route = getRouteApi("/meters/$id");
 
 const TABLE = "meters";
 
-const EDIT_HOTKEY: RawHotkey = { key: "E" };
+const EDIT_HOTKEY: RawHotkeyChord = { key: "E" };
 
 const COUNT = new Intl.NumberFormat();
 
