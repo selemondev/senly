@@ -79,7 +79,13 @@ describe("attemptIntentParity", () => {
 	});
 
 	it.each([
-		["phone_number", { phoneNumber: "254799999999" }],
+		[
+			"phone_number",
+			{
+				phoneNumber: "254799999999",
+				promptPhoneNumbers: { ws_CO_0: "254711000111" },
+			},
+		],
 		["payment_provider", { paymentProvider: "OTHER" }],
 		["provider_transaction_id", { providerTransactionId: "ws_CO_9" }],
 		["last_error", { lastError: { code: "1032" } }],
@@ -99,6 +105,12 @@ describe("attemptIntentParity", () => {
 			expect(columns({ ...livePending, ...drift })).toEqual([["pi_b", column]]);
 		},
 	);
+
+	it("holds a sent live attempt to its prompt's phone, not the intent's edited phone", () => {
+		expect(findings({ ...livePending, phoneNumber: "254799999999" })).toEqual(
+			[],
+		);
+	});
 
 	it("serves the intent's own columns once its latest attempt is no longer live", () => {
 		expect(
@@ -199,7 +211,12 @@ describe("attemptIntentParity", () => {
 		expect(
 			columns(
 				{ ...drifted, id: "pi_c" },
-				{ ...livePending, id: "pi_a", phoneNumber: "254799999999" },
+				{
+					...livePending,
+					id: "pi_a",
+					phoneNumber: "254799999999",
+					promptPhoneNumbers: { ws_CO_0: "254711000111" },
+				},
 				drifted,
 			),
 		).toEqual([
