@@ -1,7 +1,12 @@
 import { setup } from "xstate";
 
+interface PaymentInstanceModeTypes {
+	events: PaymentInstanceModeEvent;
+}
+
 export const paymentInstanceModeMachine = setup({
-	types: {} as { events: PaymentInstanceModeEvent },
+	// SAFETY: xstate reads `types` only at the type level and never reads this value.
+	types: {} as PaymentInstanceModeTypes,
 }).createMachine({
 	id: "payment_instance_mode",
 	initial: "unset",

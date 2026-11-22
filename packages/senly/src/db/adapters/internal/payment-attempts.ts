@@ -100,15 +100,17 @@ export const createPaymentAttemptsMethods = (
 			const { asset_amount, asset_offset, asset_amount_received, ...rest } =
 				data;
 			const stamps = createTimestampPair();
+			const window = options?.window
+				? attemptWindowAt(stamps.created_at, options.window)
+				: null;
 			return runWithTransaction(
 				adapter,
 				async () => {
 					const attempt = paymentAttemptRecord(
 						await create("payment_attempts", {
 							...rest,
-							...(options?.window
-								? attemptWindowAt(stamps.created_at, options.window)
-								: {}),
+							expires_at: window?.expires_at ?? rest.expires_at,
+							watch_until: window?.watch_until ?? rest.watch_until,
 							asset_amount: asset_amount.toString(),
 							asset_offset: asset_offset?.toString(),
 							asset_amount_received: asset_amount_received?.toString(),
