@@ -303,5 +303,45 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			});
 			expect((await storedRows()).map((row) => row.mode)).toEqual(["test"]);
 		});
+
+		it("refuses a live instance's attempt status change and receipt claim on a test database and leaves both rows unchanged", async () => {
+			const live = instanceIn("live");
+			const intentId = await createIntent(null);
+			const attempt = await saveAttempt(db.internal, intentId);
+			const receipt = await db.internal.createPaymentReceipt({
+				provider: "DARAJA",
+				provider_transaction_id: "SKL4A1B2C7",
+				payment_reference: "INV-2042",
+				amount: 150_000,
+				provider_transaction_time: "20261122094500",
+				provider_recorded_at: 1_795_340_700,
+				receiver_account_id: "600123",
+				payer_phone_number: "254708374149",
+				payer_phone_number_is_masked: false,
+				raw_payload: {},
+			});
+
+			await expect(
+				live.updatePaymentAttemptStatusIfCurrent(attempt.id, ["STARTED"], {
+					status: "PENDING",
+				}),
+			).rejects.toMatchObject({ errorCode: "INSTANCE_MODE_CHANGED" });
+			await expect(
+				live.claimPaymentReceipt(receipt.id, `pi_${intentId}`),
+			).rejects.toMatchObject({ errorCode: "INSTANCE_MODE_CHANGED" });
+
+			expect(
+				(
+					await db.select("payment_attempts", { payment_intent_id: intentId })
+				).map((row) => row.status),
+			).toEqual(["STARTED"]);
+			expect(
+				(
+					await db.select("payment_receipts", {
+						provider_transaction_id: "SKL4A1B2C7",
+					})
+				).map((row) => row.payment_intent_id),
+			).toEqual([null]);
+		});
 	},
 );

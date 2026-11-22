@@ -87,6 +87,7 @@ export const createPaymentAttemptsMethods = (
 ): Pick<InternalAdapter, PaymentAttemptsMethodKeys> => {
 	const {
 		adapter,
+		checkPaymentInstanceMode,
 		create,
 		findAll,
 		findMany,
@@ -189,6 +190,14 @@ export const createPaymentAttemptsMethods = (
 			currentStatuses,
 			data,
 		) => {
+			await checkPaymentInstanceMode(
+				async () =>
+					(
+						await findOne("payment_attempts", [
+							{ field: "id", value: attemptId },
+						])
+					)?.payment_intent_id,
+			);
 			const row = await update(
 				"payment_attempts",
 				[

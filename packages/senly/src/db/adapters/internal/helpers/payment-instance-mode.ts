@@ -10,6 +10,9 @@ export interface PaymentInstanceModeHelpers {
 	guardPaymentInstanceMode(
 		paymentIntentId: string | null | undefined,
 	): Promise<void>;
+	checkPaymentInstanceMode(
+		resolvePaymentIntentId: () => Promise<string | null | undefined>,
+	): Promise<void>;
 }
 
 export const createPaymentInstanceModeHelpers = (
@@ -18,16 +21,24 @@ export const createPaymentInstanceModeHelpers = (
 	const { findOne, internalAdapter, options } = ctx;
 	let committedMode: InstanceMode | null = null;
 
+	const onTestClock = async (paymentIntentId: string | null | undefined) => {
+		if (paymentIntentId == null) return false;
+		const intent = await findOne("payment_intents", [
+			{ field: "id", value: paymentIntentId },
+		]);
+		return (intent?.test_clock_id ?? null) !== null;
+	};
+
+	const rememberCommitted = (mode: InstanceMode) =>
+		queueAfterTransactionHook(async () => {
+			committedMode = mode;
+		});
+
 	return {
 		guardPaymentInstanceMode: async (paymentIntentId) => {
 			const running = options.runningPaymentMode?.() ?? "none";
 			if (running === "none" || committedMode === running) return;
-			if (paymentIntentId != null) {
-				const intent = await findOne("payment_intents", [
-					{ field: "id", value: paymentIntentId },
-				]);
-				if ((intent?.test_clock_id ?? null) !== null) return;
-			}
+			if (await onTestClock(paymentIntentId)) return;
 			if (committedMode !== null) {
 				throw new PaymentInstanceModeChangedError({
 					stored: committedMode,
@@ -40,9 +51,25 @@ export const createPaymentInstanceModeHelpers = (
 				committedMode = stored;
 				throw new PaymentInstanceModeChangedError({ stored, running });
 			}
-			await queueAfterTransactionHook(async () => {
-				committedMode = stored;
-			});
+			await rememberCommitted(stored);
+		},
+
+		checkPaymentInstanceMode: async (resolvePaymentIntentId) => {
+			const running = options.runningPaymentMode?.() ?? "none";
+			if (running === "none" || committedMode === running) return;
+			let stored = committedMode;
+			if (stored === null) {
+				const state = await internalAdapter.findPaymentInstanceState();
+				if (state === null) return;
+				if (state.mode === running) {
+					await rememberCommitted(state.mode);
+					return;
+				}
+				stored = state.mode;
+			}
+			if (await onTestClock(await resolvePaymentIntentId())) return;
+			committedMode = stored;
+			throw new PaymentInstanceModeChangedError({ stored, running });
 		},
 	};
 };

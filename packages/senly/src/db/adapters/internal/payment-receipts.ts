@@ -23,6 +23,7 @@ export const createPaymentReceiptsMethods = (
 ): Pick<InternalAdapter, PaymentReceiptsMethodKeys> => {
 	const {
 		adapter,
+		checkPaymentInstanceMode,
 		create,
 		findMany,
 		findOne,
@@ -74,6 +75,15 @@ export const createPaymentReceiptsMethods = (
 		},
 
 		updatePaymentReceipt: async (receiptId: string, data) => {
+			await checkPaymentInstanceMode(
+				async () =>
+					data.payment_intent_id ??
+					(
+						await findOne("payment_receipts", [
+							{ field: "id", value: receiptId },
+						])
+					)?.payment_intent_id,
+			);
 			const result = await update(
 				"payment_receipts",
 				[{ field: "id", value: receiptId }],
@@ -108,6 +118,7 @@ export const createPaymentReceiptsMethods = (
 					{ limit: 1, lock: "update" },
 				);
 				if (!row) return null;
+				await checkPaymentInstanceMode(async () => row.payment_intent_id);
 				const data = change(paymentReceiptResponse(row));
 				if (!data) return null;
 				const updated = await update(
@@ -175,6 +186,7 @@ export const createPaymentReceiptsMethods = (
 		},
 
 		claimPaymentReceipt: async (receiptId, paymentIntentId) => {
+			await checkPaymentInstanceMode(async () => paymentIntentId);
 			const result = await update(
 				"payment_receipts",
 				[
