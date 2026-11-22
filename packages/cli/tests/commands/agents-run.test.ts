@@ -538,6 +538,10 @@ describe("agents run", () => {
 		expect(result.stdout).toBe("");
 		expect(result.stderr).toContain("done");
 		expect(result.stderr).toContain("Checks fail after Claude Code finished.");
+		const database = result.stderr
+			.split("\n")
+			.find((line) => /database\s+Skipped/.test(line));
+		expect(database).toMatch(/^\s+database\s/);
 	});
 
 	it("starts the agent without the values decrypted from .env", async () => {
