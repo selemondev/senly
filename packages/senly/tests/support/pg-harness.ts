@@ -76,7 +76,9 @@ const schemaStatements = (): string[] => [
 	readFileSync(SCHEMA_SQL_PATH, "utf8"),
 	generateTriggers({ dialect: "postgres", schema: senlySchema }).sql.join("\n"),
 	"create table senly_migrations (id varchar(64) primary key, applied_at timestamp(6) with time zone not null default now())",
-	`insert into senly_migrations (id) values ('${SENLY_SCHEMA_VERSION}')`,
+	...(SENLY_SCHEMA_VERSION === null
+		? []
+		: [`insert into senly_migrations (id) values ('${SENLY_SCHEMA_VERSION}')`]),
 ];
 
 const applySchema = async (

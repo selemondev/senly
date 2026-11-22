@@ -5,8 +5,12 @@ import {
 
 export const SENLY_TABLES_VERSION = "2026-08-27";
 
-/** The id of the last `senly migrate` step this build needs; Senly refuses to start on a database at another version. */
-export const SENLY_SCHEMA_VERSION = "2026-11-20-01-payment-attempts-backfill";
+/** The id of the last `senly migrate` step this build needs, or `null` when it needs none; Senly refuses to start on a database at a version it does not serve. */
+export const SENLY_SCHEMA_VERSION: string | null = null;
+
+export const SENLY_RETIRED_SCHEMA_VERSIONS: readonly string[] = [
+	"2026-11-20-01-payment-attempts-backfill",
+];
 
 const resolvedTables = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION);
 

@@ -15,7 +15,7 @@ import {
 	withMigratingRow,
 } from "../../src/migrations/state";
 
-const TARGET = "2026-11-20-01-payment-attempts-backfill";
+const TARGET = "2099-01-01-01-later-step";
 const RERUN = "npx @senly/cli migrate";
 
 let db: PGlite;

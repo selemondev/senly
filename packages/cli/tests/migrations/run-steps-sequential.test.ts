@@ -2,7 +2,7 @@ import type { QueryFn } from "@senly/schema/engine";
 import { describe, expect, it } from "vitest";
 
 import { runPendingSteps } from "../../src/migrations/run-steps";
-import { paymentAttemptsBackfill } from "../../src/migrations/steps/2026-11-20-01-payment-attempts-backfill";
+import { LOWERCASE_EMAILS_STEP } from "../support/migration-steps";
 
 describe("runPendingSteps", () => {
 	it("sends one query at a time on the migrate connection", async () => {
@@ -18,22 +18,21 @@ describe("runPendingSteps", () => {
 					rows: [{ total: sql.includes("'senly_migrations'") ? 0 : 1 }],
 				};
 			}
-			return { rows: [{ total: 0 }] };
+			return { rows: [{ total: 1 }] };
 		};
 
 		const applied = await runPendingSteps(
 			{
 				query,
 				dialect: "postgres",
-				steps: [paymentAttemptsBackfill],
-				schemaTables: new Set(paymentAttemptsBackfill.tables),
-				settings: { mpesaAccount: "174379" },
+				steps: [LOWERCASE_EMAILS_STEP],
+				schemaTables: new Set(LOWERCASE_EMAILS_STEP.tables),
 				rerun: "senly migrate",
 			},
 			"after_diff",
 		);
 
-		expect(applied).toEqual(["2026-11-20-01-payment-attempts-backfill"]);
+		expect(applied).toEqual(["2099-01-01-01-lowercase-customer-emails"]);
 		expect(mostInFlight).toBe(1);
 	});
 });

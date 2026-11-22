@@ -304,8 +304,6 @@ Every migration ends by recording the tables your billing file declares, and who
 
 Some upgrades also move existing rows. `migrate` runs these migration steps after the table changes and records each one by id in a `senly_migrations` table, with the time it ran. A recorded step never runs again. A step stopped part-way keeps the rows it wrote, and the next `migrate` finishes it. `migrate --dry-run` lists the steps still to run under `Pending steps`. With `--json`, `migration.steps` holds the ids of the steps that ran, or of the pending steps on a dry run.
 
-The step `2026-11-20-01-payment-attempts-backfill` records the M-PESA prompts of existing payment intents as payment attempts, and adds one progress row per payment intent. It only inserts rows: no payment intent changes, paid ones included. Each attempt records the M-PESA account the payment went to: `DARAJA_TILL_NUMBER` when `DARAJA_TRANSACTION_TYPE` is `till`, otherwise `DARAJA_BUSINESS_SHORT_CODE`. Attempts from before a shortcode change record the shortcode set when `migrate` runs. With neither set, `migrate` stops with `mpesa_account_missing` before it changes anything.
-
 `migrate` refuses, with exit code `3`, when a change would lose data or can't be made safely:
 
 - **Data loss.** Dropping a column your billing file no longer has, converting a column to a type that can lose values, or making an optional column required. `migrate` names the columns; rerun with `--accept-data-loss` once you're sure.

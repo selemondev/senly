@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { refuseUnservableSchema } from "@/core/context/schema-guard";
 import { schemaWithout } from "@/test-support/migrated-database";
@@ -14,10 +14,15 @@ import {
 } from "@/test-support/pg-harness";
 
 import { type CliRun, runMain } from "../support/cli";
+import {
+	LOWERCASE_EMAILS_STEP,
+	useMigrationSteps,
+	useShippedMigrationSteps,
+} from "../support/migration-steps";
 
-const STEP_ID = "2026-11-20-01-payment-attempts-backfill";
+const STEP_ID = LOWERCASE_EMAILS_STEP.id;
+const RETIRED_STEP = "2026-11-20-01-payment-attempts-backfill";
 const CUSTOMER = "01937a00-0000-7000-8000-000000000001";
-const INTENT = "01937a00-0000-7000-8000-000000000101";
 const BILLING = fileURLToPath(
 	new URL("../fixtures/init-steps-app/billing.ts", import.meta.url),
 );
@@ -30,22 +35,17 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let cwd: string;
 		let last: CliRun;
 
-		const init = async (account: string | undefined): Promise<number> => {
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", account);
-			try {
-				last = await runMain([
-					"init",
-					"--cwd",
-					cwd,
-					"--yes",
-					"--no-install",
-					"--json",
-					"--config",
-					BILLING,
-				]);
-			} finally {
-				vi.unstubAllEnvs();
-			}
+		const init = async (): Promise<number> => {
+			last = await runMain([
+				"init",
+				"--cwd",
+				cwd,
+				"--yes",
+				"--no-install",
+				"--json",
+				"--config",
+				BILLING,
+			]);
 			return last.code;
 		};
 		const ids = async (sql: string) =>
@@ -87,42 +87,68 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		}, 300_000);
 
 		afterAll(async () => {
+			useShippedMigrationSteps();
 			Reflect.deleteProperty(globalThis, "__senlyInitStepsDatabase");
 			await pool?.end();
 			await server?.teardown();
 			if (cwd) await rm(cwd, { recursive: true, force: true });
 		}, 60_000);
 
-		it("records every migration step on an empty database, so the app starts", async () => {
-			expect(await init(undefined)).toBe(0);
+		it("leaves an empty database ready for the app when no step exists", async () => {
+			useMigrationSteps([]);
+			expect(await init()).toBe(0);
+			expect(JSON.parse(last.stdout).migration).toMatchObject({
+				ran: true,
+				upToDate: false,
+			});
+			await expect(refuseUnservableSchema(reader)).resolves.toBeUndefined();
+		}, 180_000);
+
+		it("serves a database that recorded a retired step", async () => {
+			useMigrationSteps([]);
+			await pool.query(
+				"create table if not exists senly_migrations (id varchar(64) primary key, applied_at timestamp(6) with time zone not null default now())",
+			);
+			await pool.query("insert into senly_migrations (id) values ($1)", [
+				RETIRED_STEP,
+			]);
+
+			expect(await init()).toBe(0);
+			expect(await ids("select id from senly_migrations")).toEqual([
+				RETIRED_STEP,
+			]);
+			await expect(refuseUnservableSchema(reader)).resolves.toBeUndefined();
+		}, 180_000);
+
+		it("runs a pending step on a database that already has the tables", async () => {
+			useMigrationSteps([LOWERCASE_EMAILS_STEP]);
+			await pool.query(
+				"insert into customers (id, first_name, email) values ($1, 'Amina', 'Amina@Example.com')",
+				[CUSTOMER],
+			);
+			await pool.query("delete from senly_migrations");
+
+			expect(await init()).toBe(0);
+			expect(JSON.parse(last.stdout).migration).toMatchObject({
+				upToDate: true,
+			});
+			expect(await ids("select id from senly_migrations")).toEqual([STEP_ID]);
+			expect(await ids("select email as id from customers")).toEqual([
+				"amina@example.com",
+			]);
+		}, 180_000);
+
+		it("records every migration step on an empty database", async () => {
+			useMigrationSteps([LOWERCASE_EMAILS_STEP]);
+			await pool.query("drop schema public cascade");
+			await pool.query("create schema public");
+
+			expect(await init()).toBe(0);
 			expect(JSON.parse(last.stdout).migration).toMatchObject({
 				ran: true,
 				upToDate: false,
 			});
 			expect(await ids("select id from senly_migrations")).toEqual([STEP_ID]);
-			await expect(refuseUnservableSchema(reader)).resolves.toBeUndefined();
-		}, 180_000);
-
-		it("runs a pending step on a database that already has the tables", async () => {
-			await pool.query(
-				"insert into customers (id, first_name, email) values ($1, 'Amina', 'amina@example.com')",
-				[CUSTOMER],
-			);
-			await pool.query(
-				`insert into payment_intents (id, customer_id, amount, phone_number, payment_provider, status, provider_metadata) values ($1, $2, 150000, '254708374149', 'DARAJA', 'PROCESSING', '{"initiation_attempt":"att-1"}')`,
-				[INTENT, CUSTOMER],
-			);
-			await pool.query("delete from senly_migrations");
-
-			expect(await init("174379")).toBe(0);
-			expect(JSON.parse(last.stdout).migration).toMatchObject({
-				upToDate: true,
-			});
-			expect(await ids("select id from senly_migrations")).toEqual([STEP_ID]);
-			expect(
-				await ids("select payment_intent_id as id from payment_attempts"),
-			).toEqual([INTENT]);
-			await expect(refuseUnservableSchema(reader)).resolves.toBeUndefined();
 		}, 180_000);
 	},
 );

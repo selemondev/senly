@@ -139,7 +139,6 @@ export const REASON_CLASS = {
 	paybill_url_invalid: "config",
 	database_unsupported: "config",
 	database_missing: "config",
-	mpesa_account_missing: "config",
 	checks_failed: "checks",
 	internal_error: "bug",
 	canceled: "canceled",

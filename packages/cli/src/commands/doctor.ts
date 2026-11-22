@@ -797,7 +797,6 @@ const checkMigration = async (
 						dialect: database.dialect,
 						steps: MIGRATION_STEPS,
 						schemaTables: declaredTables(config),
-						settings: { mpesaAccount: null },
 						rerun: fix,
 					})
 				).map((step) => step.id),
