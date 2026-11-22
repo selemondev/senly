@@ -31,7 +31,7 @@ const isAlive = (pid: number): boolean => {
 
 const removeContainers = (names: readonly string[]): void => {
 	if (names.length === 0) return;
-	spawnSync("docker", ["rm", "-f", ...names], { stdio: "ignore" });
+	spawnSync("docker", ["rm", "-f", "-v", ...names], { stdio: "ignore" });
 };
 
 const removeContainersOfDeadOwners = (): void => {
@@ -79,7 +79,7 @@ export const startTestContainer = (options: {
 	const name = `${options.prefix}-${process.pid}-${randomBytes(4).toString("hex")}`;
 	const remove = () => {
 		ownedContainers.delete(name);
-		spawnSync("docker", ["rm", "-f", name], { stdio: "ignore" });
+		spawnSync("docker", ["rm", "-f", "-v", name], { stdio: "ignore" });
 	};
 
 	registerCleanup();
