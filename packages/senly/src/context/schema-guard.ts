@@ -5,7 +5,7 @@ import {
 } from "@senly/errors";
 
 import type { SqlReader } from "@/core/db/adapters/get-adapter";
-import { SENLY_SCHEMA_VERSION } from "@/core/db/schema";
+import { SENLY_SCHEMA_VERSION, senlySchema } from "@/core/db/schema";
 
 export const SCHEMA_CHECK_INTERVAL_MS = 20_000;
 
@@ -17,30 +17,39 @@ const CURRENT_SCHEMA: Record<SqlReader["dialect"], string> = {
 	mysql: "database()",
 };
 
-export class SchemaTableMissingError extends ApiError {
-	readonly table: string;
+export class SchemaIncompleteError extends ApiError {
+	readonly missing: readonly string[];
 
-	constructor(table: string) {
+	constructor(missing: readonly string[]) {
 		super(
-			`The database has no ${table} table, which this build needs. Run senly migrate with this build; Senly finishes starting once the table exists.`,
+			`The database is missing ${missing.join(", ")}, which this build needs. Run senly migrate with this build; Senly finishes starting once the database has them.`,
 			"SCHEMA_VERSION_MISMATCH",
 			503,
-			{ table },
+			{ missing },
 		);
-		this.name = "SchemaTableMissingError";
-		this.table = table;
+		this.name = "SchemaIncompleteError";
+		this.missing = missing;
 	}
 }
 
-export const hasTable = async (
-	reader: SqlReader,
-	table: string,
-): Promise<boolean> =>
-	(
-		await reader.rows(
-			`select table_name as name from information_schema.tables where table_schema = ${CURRENT_SCHEMA[reader.dialect]} and table_name = '${table}'`,
-		)
-	).length > 0;
+const missingFromSchema = async (reader: SqlReader): Promise<string[]> => {
+	const names = senlySchema.tables.map((table) => `'${table.name}'`).join(", ");
+	const present = new Set(
+		(
+			await reader.rows(
+				`select table_name as t, column_name as c from information_schema.columns where table_schema = ${CURRENT_SCHEMA[reader.dialect]} and table_name in (${names})`,
+			)
+		).flatMap((row) => [String(row.t), `${String(row.t)}.${String(row.c)}`]),
+	);
+	return senlySchema.tables.flatMap((table) =>
+		present.has(table.name)
+			? Object.values(table.columns)
+					.map((column) => `${table.name}.${column.name}`)
+					.filter((column) => !present.has(column))
+					.map((column) => `column ${column}`)
+			: [`table ${table.name}`],
+	);
+};
 
 const MIGRATING_SINCE: Record<SqlReader["dialect"], string> = {
 	postgres: `to_char(migrating_since at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
@@ -89,6 +98,8 @@ export const refuseUnservableSchema = async (
 			expected: SENLY_SCHEMA_VERSION,
 		});
 	}
+	const missing = await missingFromSchema(reader);
+	if (missing.length > 0) throw new SchemaIncompleteError(missing);
 };
 
 export const watchSchemaVersion = (

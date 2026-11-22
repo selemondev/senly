@@ -418,6 +418,46 @@ describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 			}
 		});
 
+		it("holds a start while a column the build needs is missing, names senly migrate, and starts once the column exists", async () => {
+			vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+			await db.query(
+				"alter table payment_receipts rename column raw_payload to raw_payload_held",
+			);
+			try {
+				const senly = start();
+				const warnings = vi.spyOn(senly.logger, "logWarning");
+
+				const refused = await senly.handler(new Request(`${BASE}/ready`));
+				expect(refused.status).toBe(503);
+				expect(await refused.json()).toEqual({
+					status: "not_ready",
+					reasons: ["schema_version_mismatch"],
+				});
+				expect(warnings).toHaveBeenCalledWith(
+					"The database is missing column payment_receipts.raw_payload, which this build needs. Run senly migrate with this build; Senly finishes starting once the database has them.",
+					expect.objectContaining({ action: "schema.start_refused" }),
+				);
+
+				await db.query(
+					"alter table payment_receipts rename column raw_payload_held to raw_payload",
+				);
+				await vi.advanceTimersByTimeAsync(SCHEMA_CHECK_INTERVAL_MS);
+				await vi.waitFor(
+					async () => {
+						const probe = await senly.handler(new Request(`${BASE}/ready`));
+						expect(probe.status).toBe(200);
+					},
+					{ timeout: 30_000, interval: 100 },
+				);
+			} finally {
+				await db
+					.query(
+						"alter table payment_receipts rename column raw_payload_held to raw_payload",
+					)
+					.catch(() => undefined);
+			}
+		});
+
 		it("answers 503 on every route within two ticks after a later step id is recorded", async () => {
 			vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
 			const senly = start();
