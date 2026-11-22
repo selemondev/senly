@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { failing, runtimeClosure } from "./audit-runtime.ts";
 import { contentProblems, pathProblems } from "./check-pack.ts";
 import {
 	filesProblems,
 	installScriptProblems,
+	officialListProblems,
 	repositoryProblems,
 } from "./check-package-manifests.ts";
 import { senlyDependencies } from "./check-published-deps.ts";
@@ -206,5 +208,80 @@ describe("published @senly dependencies", () => {
 				peerDependenciesMeta: { "@senly/vue": { optional: true } },
 			}),
 		).toEqual(["@senly/errors@0.1.0", "@senly/react@^0.1.0"]);
+	});
+});
+
+describe("shipped dependency closure", () => {
+	const lock = {
+		workspaces: {
+			"packages/senly": {
+				name: "@senly/core",
+				dependencies: { "@senly/errors": "workspace:*", zod: "^4.0.0" },
+				peerDependencies: { pg: "^8.0.0", react: "^19.0.0" },
+				optionalPeers: ["pg"],
+			},
+			"packages/errors": {
+				name: "@senly/errors",
+				dependencies: { "better-call": "1.4.5" },
+			},
+			"packages/docs": {
+				name: "@senly/docs",
+				dependencies: { miniflare: "^4.0.0" },
+			},
+		},
+		packages: {
+			"@senly/core": ["@senly/core@workspace:packages/senly"],
+			"@senly/errors": ["@senly/errors@workspace:packages/errors"],
+			zod: ["zod@4.6.7", "", {}, "sha512-a"],
+			"better-call": [
+				"better-call@1.4.5",
+				"",
+				{ dependencies: { zod: "^3.0.0", "@scope/util": "1.0.0" } },
+				"sha512-b",
+			],
+			"better-call/zod": ["zod@3.25.0", "", {}, "sha512-c"],
+			"@scope/util": ["@scope/util@1.0.0", "", {}, "sha512-d"],
+			react: ["react@19.3.1", "", {}, "sha512-e"],
+			pg: ["pg@8.23.1", "", {}, "sha512-f"],
+			miniflare: ["miniflare@4.0.0", "", {}, "sha512-g"],
+		},
+	} satisfies Parameters<typeof runtimeClosure>[0];
+
+	it("follows workspace and nested dependencies and required peers, skipping optional peers", () => {
+		expect(runtimeClosure(lock, ["@senly/core"])).toEqual([
+			{ name: "@scope/util", version: "1.0.0" },
+			{ name: "better-call", version: "1.4.5" },
+			{ name: "react", version: "19.3.1" },
+			{ name: "zod", version: "3.25.0" },
+			{ name: "zod", version: "4.6.7" },
+		]);
+	});
+
+	it("fails high, critical and unrated advisories", () => {
+		const advisory = {
+			source: "OSV" as const,
+			id: "X",
+			title: "t",
+			pkg: "p@1",
+		};
+		expect(
+			["LOW", "moderate", "MEDIUM", "high", "CRITICAL", "unknown"].map(
+				(severity) => failing({ ...advisory, severity }),
+			),
+		).toEqual([false, false, false, true, true, true]);
+	});
+});
+
+describe("official package list", () => {
+	it("names public packages missing from the list and list entries with no package", () => {
+		expect(
+			officialListProblems(
+				["@senly/core", "@senly/new"],
+				["@senly/core", "@senly/old"],
+			),
+		).toEqual([
+			"@senly/new is public but missing from packages/cli/src/core/official-packages.ts",
+			"@senly/old is in packages/cli/src/core/official-packages.ts but no public package has that name",
+		]);
 	});
 });
