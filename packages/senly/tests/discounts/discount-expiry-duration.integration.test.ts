@@ -334,6 +334,16 @@ describeLive(
 
 		describe("a limit-1 code after its invoice is refunded or credited", () => {
 			const refundInFull = async (intentId: string) => {
+				await clocks().waitFor(
+					async () =>
+						(
+							await app.request<{
+								provider_metadata: { provider_receipt_number?: string } | null;
+							}>("GET", `/payment_intents/${intentId}`)
+						).json,
+					(intent) =>
+						Boolean(intent.provider_metadata?.provider_receipt_number),
+				);
 				const pending = await created<{ id: string }>("/refunds", {
 					payment_intent_id: intentId,
 				});
