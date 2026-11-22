@@ -13,7 +13,7 @@ const guidance = (
 		case "encrypted":
 			return `${variable} holds an encrypted dotenvx value. Start the process with \`dotenvx run -- <command>\`, or call \`config()\` from @dotenvx/dotenvx before Senly loads, with the DOTENV_PRIVATE_KEY for that env file available to dotenvx.`;
 		case "secret_reference":
-			return `${variable} holds an unresolved ${scheme ?? "secret"} reference. Start the process with the secret manager's runner, such as \`op run -- <command>\` for op:// references, so ${variable} holds the resolved value.`;
+			return `${variable} holds an unresolved ${scheme ?? "secret"} reference. Start the process with the secret manager's runner, ${scheme === "bw://" ? "\`bws run -- <command>\` for Bitwarden" : "\`op run -- <command>\` for 1Password"}, so ${variable} holds the resolved value.`;
 		case "private_key":
 			return `${variable} is a dotenvx decryption key and Senly never reads it. Remove the code that reads ${variable}.`;
 	}
