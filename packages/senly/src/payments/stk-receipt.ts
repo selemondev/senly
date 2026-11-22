@@ -24,6 +24,7 @@ import {
 import { quantizeToShillingMinorUnits } from "./money-scale";
 import { isClaimableReceipt } from "./payment-receipt-state";
 import { adoptReceiptAsTransactionReference } from "./payment-transaction";
+import { wakeRefundsAwaitingReceipt } from "./refund-reversal-claim";
 
 const RECEIPT_WINDOW_BEFORE_SECONDS = 60;
 const RECEIPT_WINDOW_AFTER_SECONDS = 10 * 60;
@@ -167,7 +168,7 @@ const claimPulledReceipt = async (
 	const [match] = candidates;
 	if (!match || candidates.length > 1) return null;
 
-	return runWithTransaction(
+	const receipt = await runWithTransaction(
 		adapter,
 		async () => {
 			const claimed = await internalAdapter.claimPaymentReceipt(
@@ -191,6 +192,8 @@ const claimPulledReceipt = async (
 		},
 		{ requireTransaction: true },
 	);
+	if (receipt) await wakeRefundsAwaitingReceipt(context, intent.id);
+	return receipt;
 };
 
 export const findStkPromptReceipts = async (

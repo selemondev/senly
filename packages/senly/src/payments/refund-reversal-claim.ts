@@ -23,7 +23,10 @@ import {
 	reversalSendStateFields,
 } from "@/core/providers/daraja/reversal-requests";
 import { hashProviderPayload } from "@/core/providers/provider-events";
-import { enqueueRefundResult } from "@/core/queue/queues/jobs";
+import {
+	enqueueRefundResult,
+	wakeRefundReceiptLookup,
+} from "@/core/queue/queues/jobs";
 import { REFUND_CONSUMING_STATUSES, type RefundResponse } from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
@@ -310,6 +313,28 @@ export const refundReceiptLookupAttempt = (refund: {
 }) =>
 	receiptLookupSchema.safeParse(refund.provider_metadata ?? {}).data
 		?.receipt_lookup_attempts ?? 1;
+
+export const wakeRefundsAwaitingReceipt = async (
+	context: Pick<PaymentContext, "internalAdapter" | "internalQueues">,
+	paymentIntentId: string,
+) => {
+	const queues = context.internalQueues;
+	if (!queues) return;
+	for (const refund of await context.internalAdapter.findRefundsByPaymentIntent(
+		paymentIntentId,
+	)) {
+		if (!isAwaitingReceipt(refund)) continue;
+		await wakeRefundReceiptLookup(
+			queues,
+			{
+				refund_id: refund.id,
+				provider: refund.provider,
+				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+			},
+			refundReceiptLookupAttempt(refund),
+		);
+	}
+};
 
 export const nextProcessingAttempt = (refund: RefundResponse) => {
 	const stored = sendState(refund).processing_attempt;
