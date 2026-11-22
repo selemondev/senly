@@ -221,9 +221,16 @@ export type InvoiceSeller = {
 	phone?: string | undefined;
 };
 
+export type PromotionCodeFailureLimits = {
+	perClient?: number | undefined;
+	perPaymentLink?: number | undefined;
+};
+
 export type RateLimitOptions = {
 	enabled?: boolean | undefined;
 	limits?: Partial<Record<RateLimitCategory, RateLimitConfig>> | undefined;
+	/** Failed promotion-code attempts allowed in any 10 minutes per client IP (default 15) and per payment link (default 50). */
+	promotionCodeFailures?: PromotionCodeFailureLimits | undefined;
 };
 
 export interface RuntimePostgresPool {

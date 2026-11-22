@@ -45,14 +45,18 @@ export const consumePromotionCodeAttempt = async (input: {
 		if (clientId) {
 			failureBuckets.push({
 				key: `{promotion-code}:ip:${clientId}`,
-				maxRequests: PROMOTION_CODE_FAILURE_LIMITS.perClient,
+				maxRequests:
+					input.options.rateLimit?.promotionCodeFailures?.perClient ??
+					PROMOTION_CODE_FAILURE_LIMITS.perClient,
 				windowSeconds,
 			});
 		}
 		if (input.paymentLinkId) {
 			failureBuckets.push({
 				key: `{promotion-code}:link:${input.paymentLinkId}`,
-				maxRequests: PROMOTION_CODE_FAILURE_LIMITS.perPaymentLink,
+				maxRequests:
+					input.options.rateLimit?.promotionCodeFailures?.perPaymentLink ??
+					PROMOTION_CODE_FAILURE_LIMITS.perPaymentLink,
 				windowSeconds,
 			});
 		}

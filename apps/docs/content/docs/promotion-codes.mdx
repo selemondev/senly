@@ -79,3 +79,13 @@ An unknown code and a code that fails a limit return the same `422` response, so
 - 10 attempts per session, successful or not.
 - 15 failed attempts per client IP address, across all sessions.
 - 50 failed attempts per payment link, across all sessions opened from the link.
+
+`rateLimit.promotionCodeFailures` changes the per-IP and per-payment-link limits:
+
+```ts title="src/billing.ts"
+export const billing = createSenly({
+	rateLimit: {
+		promotionCodeFailures: { perClient: 30, perPaymentLink: 200 },
+	},
+});
+```

@@ -14,6 +14,7 @@ import {
 	RATE_LIMIT_REDIS_RETRY_MS,
 	RATE_LIMIT_REDIS_TIMEOUT_MS,
 } from "@/core/redis/store";
+import type { RateLimitOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
 
 const redis = { answers: false, calls: 0, count: 0 };
@@ -121,6 +122,7 @@ describe("promotion code attempts across sessions", () => {
 			paymentLinkId: string | null;
 			request: Request | undefined;
 		},
+		rateLimit?: RateLimitOptions,
 	) => {
 		const outcomes: string[] = [];
 		const logged: string[] = [];
@@ -133,7 +135,7 @@ describe("promotion code attempts across sessions", () => {
 			outcomes.push(
 				await consumePromotionCodeAttempt({
 					...input(n),
-					options: { trustedIpHeaders: ["cf-connecting-ip"] },
+					options: { trustedIpHeaders: ["cf-connecting-ip"], rateLimit },
 					requestId: "req_promo",
 					logger,
 				}).then(
@@ -153,6 +155,40 @@ describe("promotion code attempts across sessions", () => {
 
 	const counted = (count: number) =>
 		Array.from({ length: count }, () => "counted");
+
+	it("lets rateLimit.promotionCodeFailures raise the payment link limit to 200 failed codes", async () => {
+		countingRedis();
+
+		const { outcomes } = await attemptMany(
+			201,
+			"wrong",
+			(n) => ({
+				sessionId: `cs_busy_link_${n}`,
+				paymentLinkId: "plink_busy",
+				request: undefined,
+			}),
+			{ promotionCodeFailures: { perPaymentLink: 200 } },
+		);
+
+		expect(outcomes).toEqual([...counted(200), "RATE_LIMIT_EXCEEDED"]);
+	});
+
+	it("lets rateLimit.promotionCodeFailures set the per-IP limit to 3 failed codes", async () => {
+		countingRedis();
+
+		const { outcomes } = await attemptMany(
+			4,
+			"wrong",
+			(n) => ({
+				sessionId: `cs_shared_ip_${n}`,
+				paymentLinkId: null,
+				request: from("203.0.113.42"),
+			}),
+			{ promotionCodeFailures: { perClient: 3 } },
+		);
+
+		expect(outcomes).toEqual([...counted(3), "RATE_LIMIT_EXCEEDED"]);
+	});
 
 	it("limits a payment link to 50 failed codes when the route runs without a Request", async () => {
 		countingRedis();
