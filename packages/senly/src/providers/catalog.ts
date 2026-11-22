@@ -298,6 +298,23 @@ export const darajaCatalogEntry: CatalogEntry = {
 	networks: [DARAJA_CATALOG_NETWORK],
 };
 
+export const RESERVED_PROVIDER_SLUGS: readonly string[] = [
+	"URL",
+	"TUNNEL",
+	"TELEMETRY",
+	"STUDIO",
+	"RUNTIME",
+	"RELAY",
+	"VERSION",
+	"INTROSPECT",
+	"WEBHOOK",
+	"INTAKE",
+	"X402",
+	"STABLECOIN",
+	"WALLETCONNECT",
+	"FX",
+];
+
 export const PROVIDER_CATALOG: Catalog = [darajaCatalogEntry];
 
 /** Lists every payment provider Senly can activate: its networks, environment variable names with their secret marks, and optional packages. */
