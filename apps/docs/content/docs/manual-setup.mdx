@@ -242,6 +242,8 @@ M-PESA is active when the environment holds all four collect variables with vali
 | `DARAJA_TRANSACTION_TYPE`, `DARAJA_TILL_NUMBER`                                                                                                                                  | Where STK prompts pay: `paybill`, the default, pays `DARAJA_BUSINESS_SHORT_CODE`; `till` pays the 5 to 10 digit Buy Goods till in `DARAJA_TILL_NUMBER`.                 |
 | `DARAJA_CALLBACK_SOURCE_IPS`                                                                                                                                                     | Up to 50 comma-separated IPv4 addresses, beyond Safaricom's built-in list, that may send M-PESA callbacks.                                                              |
 
+Provider network variables use the network slug in upper case, as in `SENLY_<SLUG>_ASSETS`. No network slug is `URL`, `TUNNEL`, `TELEMETRY`, `STUDIO`, `RUNTIME`, `RELAY`, `VERSION`, `INTROSPECT`, `WEBHOOK`, `INTAKE`, `X402`, `STABLECOIN`, `WALLETCONNECT` or `FX`. Other `SENLY_` variables already use or reserve these names.
+
 With `NODE_ENV=production`, the callback base URL must be `https://`: the `baseURL` option when it is set, otherwise `SENLY_URL`.
 
 | Code                                        | Variable                     | Fix                                                                                                               |
