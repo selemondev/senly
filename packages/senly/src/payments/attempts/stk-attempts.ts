@@ -324,6 +324,12 @@ export const planStkAttemptSync = (
 			if (isLivePaymentAttempt(holder)) move(holder, "SUPERSEDED");
 			continue;
 		}
+		if (
+			intent.status === PaymentIntentStatus.SUCCEEDED &&
+			reference === nonEmptyText(intent.provider_transaction_id)
+		) {
+			continue;
+		}
 		const owner = attempts.findLast(
 			(attempt) =>
 				attempt.provider_reference === null &&
@@ -334,12 +340,6 @@ export const planStkAttemptSync = (
 		);
 		if (owner) {
 			move(owner, owner.status, { provider_reference: reference });
-			continue;
-		}
-		if (
-			intent.status === PaymentIntentStatus.SUCCEEDED &&
-			reference === nonEmptyText(intent.provider_transaction_id)
-		) {
 			continue;
 		}
 		steps.push({
@@ -467,12 +467,18 @@ export const planStkAttemptSync = (
 				!settled.has(attempt.id) &&
 				(currentKey === null || stkInitiationKey(attempt) === currentKey),
 		);
-		const subject = byReference(reference) ?? live ?? unnamedClosed;
+		const liveReference = live
+			? (live.provider_reference ?? heldReference(live) ?? null)
+			: null;
+		const liveSubject =
+			liveReference === null || liveReference === reference ? live : undefined;
+		const subject = byReference(reference) ?? liveSubject ?? unnamedClosed;
 		const wanted: StkAttemptFields = { raw: withResult(subject) };
 		if (subject?.provider_reference === null) {
 			wanted.provider_reference = reference;
 		}
 		if (!subject) {
+			closeLive("SUPERSEDED");
 			steps.push({
 				kind: "create",
 				insert: insert("SUCCEEDED", {

@@ -526,4 +526,62 @@ describe("planning payment attempt rows from the STK send state", () => {
 			),
 		).toEqual([["PUSH_PROMPT", "ws_CO_1", "254712345678", "SUCCEEDED"]]);
 	});
+
+	const successOnEarlierPrompt = intent({
+		status: "SUCCEEDED",
+		phone_number: "254722000111",
+		provider_transaction_id: "ws_CO_1",
+		provider_metadata: {
+			initiation_attempt: "a2",
+			checkout_request_id: "ws_CO_2",
+			earlier_checkout_request_ids: ["ws_CO_1"],
+			prompt_phone_numbers: {
+				ws_CO_1: "254712345678",
+				ws_CO_2: "254722000111",
+			},
+		},
+	});
+
+	const referencedSteps = (steps: StkAttemptStep[]) =>
+		steps.map((step) =>
+			step.kind === "create"
+				? ["new", step.insert.provider_reference, step.to]
+				: [
+						step.attempt.id,
+						step.change.provider_reference ?? step.attempt.provider_reference,
+						step.to,
+					],
+		);
+
+	test("a success on an earlier prompt leaves an older unnamed row unnamed and creates one row for the prompt", () => {
+		const steps = planStkAttemptSync(
+			successOnEarlierPrompt,
+			[
+				attempt("pat_0", {
+					status: "FAILED",
+					raw: { initiation_attempt: "a0" },
+				}),
+			],
+			"174379",
+		);
+		expect(referencedSteps(steps)).toEqual([["new", "ws_CO_1", "SUCCEEDED"]]);
+	});
+
+	test("a success on an earlier prompt supersedes the live row of the current prompt", () => {
+		const steps = planStkAttemptSync(
+			successOnEarlierPrompt,
+			[
+				attempt("pat_2", {
+					status: "PENDING",
+					provider_reference: "ws_CO_2",
+					raw: { initiation_attempt: "a2" },
+				}),
+			],
+			"174379",
+		);
+		expect(referencedSteps(steps)).toEqual([
+			["pat_2", "ws_CO_2", "SUPERSEDED"],
+			["new", "ws_CO_1", "SUCCEEDED"],
+		]);
+	});
 });
