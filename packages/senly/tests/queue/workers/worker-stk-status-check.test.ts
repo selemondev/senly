@@ -7,6 +7,7 @@ import { handlePaymentStatusCheck } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
 import { testDarajaAdapterFor } from "@/test-support/daraja";
+import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
@@ -109,6 +110,17 @@ describe("STK status check", () => {
 const runFinalStatusCheck = async (stkQuery: DarajaClient["stkQuery"]) => {
 	const updatePaymentIntent = vi.fn(async (_id: string, _patch: unknown) => {});
 	const add = vi.fn(async () => ({}));
+	const intentStore = withInitiationClaim({
+		findPaymentIntentById: async () => ({
+			id: "pi_1",
+			amount: 100,
+			status: "PROCESSING",
+			provider_metadata: {},
+			provider_transaction_id: "ws_CO_1",
+			test_clock_id: null,
+		}),
+		updatePaymentIntent,
+	});
 
 	await handlePaymentStatusCheck(
 		{
@@ -120,17 +132,8 @@ const runFinalStatusCheck = async (stkQuery: DarajaClient["stkQuery"]) => {
 			max_attempts: 3,
 		} as never,
 		workerContext,
-		{
-			findPaymentIntentById: async () => ({
-				id: "pi_1",
-				amount: 100,
-				status: "PROCESSING",
-				provider_metadata: {},
-				provider_transaction_id: "ws_CO_1",
-				test_clock_id: null,
-			}),
-			updatePaymentIntent,
-		} as unknown as InternalAdapter,
+		// SAFETY: a final status check reads the intent and writes it under lock, both of which the fake provides.
+		intentStore as never,
 		{ payment: { add } } as never,
 		createProviderCircuitBreakers(),
 		testDarajaAdapterFor({ stkQuery }),

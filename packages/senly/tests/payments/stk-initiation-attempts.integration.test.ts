@@ -435,6 +435,9 @@ describe.skipIf(skip !== null)(
 			runtimeEvents: { emit: <T>(value: T) => value },
 			options: {},
 			logger: { debug() {}, info() {}, warn() {}, error() {} },
+			get adapter() {
+				return kit.adapter;
+			},
 		} as never;
 
 		const corruptedInitiation = async (field: string, value: unknown) => {

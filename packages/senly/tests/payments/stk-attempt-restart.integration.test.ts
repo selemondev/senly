@@ -5,6 +5,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { servePaymentIntent } from "@/core/payments/attempts/served-intent";
 import {
+	failStkAttempt,
+	markStkAttemptOutcomeUnknown,
+	releaseStkAttempt,
+	settleStkAttempt,
+} from "@/core/payments/attempts/stk-attempts";
+import {
 	changeStkAttempt,
 	initiationAttempt,
 	providerMetadataRecord,
@@ -28,6 +34,8 @@ const UNKNOWN = paymentErrorFor(
 	PaymentProviders.DARAJA,
 );
 
+const SENT = ["sent_without_prompt", "outcome_unknown"] as const;
+
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 	"a Daraja send after an unknown outcome on %s",
 	(engine) => {
@@ -40,6 +48,11 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		afterAll(async () => {
 			await db?.teardown();
 		}, 60_000);
+
+		const stores = () => ({
+			adapter: db.adapter,
+			internalAdapter: db.internal,
+		});
 
 		const confirmedIntent = async () => {
 			const customerId = uuidv7();
@@ -68,13 +81,14 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			await db.internal.claimPaymentInitiationAttempt(id, key);
 			return await db.internal.updatePaymentIntentUnderLock(
 				id,
-				changeStkAttempt(key, { type: "OUTCOME_UNKNOWN" }, (current) => ({
+				changeStkAttempt(key, SENT, (current) => ({
 					provider_metadata: {
 						...providerMetadataRecord(current),
 						...outcomeUnknownMetadata,
 					},
 					last_error: UNKNOWN,
 				})),
+				(updated) => markStkAttemptOutcomeUnknown(stores(), updated, key),
 			);
 		};
 
@@ -89,7 +103,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 			const released = await db.internal.updatePaymentIntentUnderLock(
 				id,
-				changeStkAttempt(key, { type: "RELEASE" }, (current) => ({
+				changeStkAttempt(key, SENT, (current) => ({
 					last_error: refusal,
 					provider_metadata: Object.fromEntries(
 						Object.entries(providerMetadataRecord(current)).filter(
@@ -99,6 +113,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 						),
 					),
 				})),
+				(updated) => releaseStkAttempt(stores(), updated, key),
 			);
 
 			expect(released?.status).toBe(PaymentIntentStatus.PROCESSING);
@@ -107,10 +122,11 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					row.status,
 					row.last_error,
 					row.raw,
+					row.sent_at,
 				]),
 			).toEqual([
-				["FAILED", UNKNOWN, { initiation_attempt: key }],
-				["STARTED", refusal, { initiation_attempt: key }],
+				["FAILED", UNKNOWN, { initiation_attempt: key }, expect.any(Date)],
+				["STARTED", refusal, { initiation_attempt: key }, null],
 			]);
 			const stored = await db.internal.findPaymentIntentById(id);
 			expect(await servePaymentIntent(db.internal, stored!)).toEqual(stored);
@@ -119,11 +135,12 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		it("settles the failed attempt late when a success arrives for a prompt it never recorded", async () => {
 			const { id, key } = await confirmedIntent();
 			await sendWithUnknownOutcome(id, key);
-			await db.internal.updatePaymentIntentStatusIfCurrent(
+			const failed = await db.internal.updatePaymentIntentStatusIfCurrent(
 				id,
 				[PaymentIntentStatus.PROCESSING],
 				{ status: PaymentIntentStatus.FAILED, last_error: UNKNOWN },
 			);
+			await failStkAttempt(stores(), failed!, "");
 
 			const settled = await db.internal.updatePaymentIntentStatusIfCurrent(
 				id,
@@ -143,6 +160,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					completed_at: AT,
 				},
 			);
+			await settleStkAttempt(stores(), settled!, "ws_CO_late");
 
 			expect(settled?.status).toBe(PaymentIntentStatus.SUCCEEDED);
 			expect(

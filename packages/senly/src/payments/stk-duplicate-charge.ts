@@ -31,6 +31,7 @@ import type {
 import type { DBAdapter } from "@/core/types/db/adapter";
 
 import { movePaymentAttempt } from "./attempts/status";
+import { settleUnsolicitedAttempt } from "./attempts/stk-attempts";
 import { postRefundableCapture } from "./capture";
 import { BALANCE_FUNDING_SUCCEEDABLE_STATUSES } from "./credit-payment-receipt";
 import {
@@ -178,6 +179,11 @@ export const bookStkDuplicateCharge = async (
 			`Duplicate-charge payment intent ${created.id} left REQUIRES_CONFIRMATION before it succeeded`,
 		);
 	}
+	await settleUnsolicitedAttempt(
+		{ adapter, internalAdapter },
+		paymentIntent,
+		charge.receiptNumber,
+	);
 
 	const { transaction, event: transactionEvent } =
 		await createStkPaymentTransaction(

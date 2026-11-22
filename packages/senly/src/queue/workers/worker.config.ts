@@ -52,6 +52,7 @@ import { purgeExpiredIdempotencyRecords } from "@/core/idempotency";
 import { recognizeDueRevenue } from "@/core/ledger/accrual";
 import { recordLedgerFindings } from "@/core/ledger/ledger-findings";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
+import { closeLiveStkAttempts } from "@/core/payments/attempts/stk-attempts";
 import {
 	recordC2BStatusVerificationOutcome,
 	verifyC2BWithTransactionStatus,
@@ -1840,6 +1841,14 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 									last_error: paymentError,
 								},
 							);
+						if (paymentIntent) {
+							await closeLiveStkAttempts(
+								{ adapter, internalAdapter },
+								paymentIntentId,
+								"FAIL",
+								{ last_error: paymentError },
+							);
+						}
 						const invoiceFailure = paymentIntent
 							? await recordInvoicePaymentFailure(
 									internalAdapter,

@@ -71,6 +71,7 @@ import {
 	servePaymentIntent,
 	servePaymentIntents,
 } from "@/core/payments/attempts/served-intent";
+import { closeLiveStkAttempts } from "@/core/payments/attempts/stk-attempts";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
@@ -436,6 +437,11 @@ const revertUnsentConfirmation = (
 						),
 					},
 				);
+			if (reverted) {
+				await closeLiveStkAttempts(ctx.context, reverted.id, "FAIL", {
+					last_error: reverted.last_error,
+				});
+			}
 			return reverted;
 		},
 		event: (reverted) =>
@@ -2161,6 +2167,7 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 								);
 							}
 
+							await closeLiveStkAttempts(ctx.context, id, "SUPERSEDE");
 							return canceled;
 						},
 						event: (paymentIntent) => ({

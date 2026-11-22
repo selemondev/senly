@@ -49,6 +49,10 @@ import {
 	resumeAutomaticRefund,
 	runInvoicePaymentEffects,
 } from "@/core/invoices/settle-invoice";
+import {
+	closeLiveStkAttempts,
+	settleUnsolicitedAttempt,
+} from "@/core/payments/attempts/stk-attempts";
 import { C2B_STATUS_QUERY_AT_MS } from "@/core/payments/c2b-status-verification";
 import { postPaymentCapture } from "@/core/payments/capture";
 import {
@@ -640,6 +644,11 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 				const events: CoreEventInput[] = [];
 
 				if (ensureResult.canceledPaymentIntent) {
+					await closeLiveStkAttempts(
+						ctx.context,
+						ensureResult.canceledPaymentIntent.id,
+						"SUPERSEDE",
+					);
 					events.push({
 						type: EventsEnum.PAYMENT_INTENT_CANCELED,
 						data: { payment_intent: ensureResult.canceledPaymentIntent },
@@ -740,6 +749,11 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 						}
 						paymentIntent = current;
 					} else {
+						await settleUnsolicitedAttempt(
+							ctx.context,
+							transitioned,
+							result.callback.transaction_id,
+						);
 						paymentIntent = transitioned;
 						paymentIntentSucceeded = true;
 					}

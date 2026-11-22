@@ -29,7 +29,6 @@ import {
 	calculateLineTax,
 	type LineTaxCalculator,
 } from "@/core/ledger/tax-allocation";
-import type { DarajaOptions } from "@/core/providers/daraja/settings";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import type { InternalAdapter, SweepPage } from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
@@ -48,7 +47,6 @@ export type InternalAdapterOptions = {
 	calculateLineTax?: LineTaxCalculator | undefined;
 	licenseKeySecret?: string | undefined;
 	discountStacking?: DiscountStackingConfig | undefined;
-	stk?: DarajaOptions | undefined;
 	runningPaymentMode?: () => "live" | "test" | "none";
 };
 

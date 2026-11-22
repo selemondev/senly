@@ -79,6 +79,7 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+import { seedStkPrompt } from "@/test-support/stk-prompt-attempts";
 
 const paymentRegistry = createTestPaymentRegistry();
 
@@ -258,6 +259,7 @@ describe.skipIf(skip !== null)(
 					checkout_request_id: checkoutRequestId,
 				},
 			});
+			await seedStkPrompt(kit, id, checkoutRequestId);
 			await kit.pool.query(
 				"update invoices set payment_intent_id = $2 where id = $1",
 				[invoiceId, id],
@@ -1016,6 +1018,7 @@ describe.skipIf(skip !== null)(
 					},
 				},
 			});
+			await seedStkPrompt(kit, stk.id, earlier, { superseded: true });
 
 			await deliverStk(stkBody(stk.checkoutRequestId, 0, 20_000, "QKSTK00021"));
 			expect((await intentRow(stk.id)).status).toBe("SUCCEEDED");
@@ -1122,6 +1125,7 @@ describe.skipIf(skip !== null)(
 					},
 				},
 			});
+			await seedStkPrompt(kit, stk.id, earlier, { superseded: true });
 
 			await deliverStk(stkBody(earlier, 0, 20_000, "QKSTK00031"));
 			expect(await intentRow(stk.id)).toMatchObject({
@@ -1189,6 +1193,7 @@ describe.skipIf(skip !== null)(
 						},
 					},
 				});
+				await seedStkPrompt(kit, stk.id, earlier, { superseded: true });
 				const billRef = stkAccountReference({ id: stk.id });
 
 				const capturedBefore = await capturedMinor();
@@ -1288,6 +1293,7 @@ describe.skipIf(skip !== null)(
 					},
 				},
 			});
+			await seedStkPrompt(kit, stk.id, earlier, { superseded: true });
 			return { stk, earlier, phone, billRef: stkAccountReference(stk) };
 		};
 
@@ -1513,6 +1519,7 @@ describe.skipIf(skip !== null)(
 					},
 				},
 			});
+			await seedStkPrompt(kit, stk.id, earlier, { superseded: true });
 			const billRef = stkAccountReference({ id: stk.id });
 
 			await deliverStk(stkBody(stk.checkoutRequestId, 0, 20_000, "QKSTK00051"));
@@ -1588,6 +1595,7 @@ describe.skipIf(skip !== null)(
 					},
 				},
 			});
+			await seedStkPrompt(kit, stk.id, earlier, { superseded: true });
 			return {
 				invoice,
 				stk,

@@ -25,9 +25,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		let db: MigratedDatabase;
 
 		beforeAll(async () => {
-			db = await startMigratedDatabase(engine, schemaWithout([]), {
-				caseInvariants: false,
-			});
+			db = await startMigratedDatabase(engine, schemaWithout([]));
 		}, 300_000);
 
 		afterAll(async () => {
