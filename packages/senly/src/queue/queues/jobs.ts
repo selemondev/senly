@@ -205,6 +205,25 @@ export const requeueRefundReceiptLookup = async (
 	return enqueueRefundInitiation(queues, data, { jobId });
 };
 
+export const wakeRefundReceiptLookup = async (
+	queues: InternalQueues,
+	data: RefundInitiationJobData,
+	lookupAttempt: number,
+) => {
+	const parked = await queues.payment.getJob(
+		refundReceiptLookupJobId(data.refund_id, lookupAttempt),
+	);
+	if (parked && (await parked.isDelayed())) {
+		try {
+			await parked.promote();
+		} catch (error) {
+			if (await parked.isDelayed()) throw error;
+		}
+		return;
+	}
+	await requeueRefundReceiptLookup(queues, data, lookupAttempt);
+};
+
 export const refundStatusResultJobId = (
 	providerEventId: string,
 	queryOriginatorConversationId: string,

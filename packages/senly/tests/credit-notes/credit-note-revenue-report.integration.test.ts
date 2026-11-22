@@ -102,6 +102,15 @@ describe.skipIf(skip !== null)(
 				total: PRO_TOTAL,
 				amount_paid: PRO_TOTAL,
 			});
+			await app.waitFor(
+				async () =>
+					(
+						await app.request<{
+							provider_metadata: { provider_receipt_number?: string } | null;
+						}>("GET", `/payment_intents/${paid.payment_intent_id}`)
+					).json,
+				(intent) => Boolean(intent.provider_metadata?.provider_receipt_number),
+			);
 
 			const note = await app.request<{ refund_id: string | null }>(
 				"POST",

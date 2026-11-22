@@ -2250,6 +2250,42 @@ describe.skipIf(skip !== null)(
 			expect(sent.provider_metadata?.awaiting_receipt).toBeUndefined();
 		});
 
+		test("a receipt stored by Transaction Status starts the parked refund at once, and the refund reverses once when its retry also runs", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 4_200);
+			const stk = await seedStkIntent(customer, invoice.id, 4_200);
+			await settleByStatusQuery(stk);
+			const refundId = await startRefund(stk.id, customer.id, 4_200);
+			const reverse = stubReverse();
+			await initiateRefund(refundId);
+			const lookupJob = `refund-init-${refundId}-receipt-1`;
+			expect(await queues.payment.getJobState(lookupJob)).toBe("delayed");
+
+			await deliverStk(stkBody(stk.checkoutRequestId, 0, 4_200, "QKWAKE0001"));
+			expect(await queues.payment.getJobState(lookupJob)).toBe("delayed");
+			await confirmReceiptByTransactionStatus(
+				"QKWAKE0001",
+				4_200,
+				customer.phone_number!.replace("+", ""),
+			);
+
+			expect(await queues.payment.getJobState(lookupJob)).toBe("waiting");
+			const woken = await queues.payment.getJob(lookupJob);
+			expect(woken?.data).toMatchObject({
+				type: "refund_initiation",
+				data: { refund_id: refundId },
+			});
+			await initiateRefund(refundId);
+			await initiateRefund(refundId);
+
+			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
+				["QKWAKE0001"],
+			);
+			expect((await refundRow(refundId)).provider_reference).toBe(
+				"oc_QKWAKE0001",
+			);
+		});
+
 		test("a refund whose receipt never appears within 48 hours fails with a clear reason", async () => {
 			const customer = await seedCustomer();
 			const invoice = await seedOpenInvoice(customer.id, 1_000);
