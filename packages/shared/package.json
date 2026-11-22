@@ -26,6 +26,9 @@
     "src/constants.ts",
     "src/customer-state.ts",
     "src/phone.ts",
+    "src/currency.ts",
+    "src/money.ts",
+    "src/money-format.ts",
     "LICENSE"
   ],
   "type": "module",
