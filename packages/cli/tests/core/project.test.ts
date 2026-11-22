@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
 	detectPackageManager,
 	detectProject,
-	readEnvFiles,
+	readProjectEnv,
 	runCommand,
 } from "../../src/core/project";
 
@@ -164,7 +164,7 @@ describe("runCommand", () => {
 	});
 });
 
-describe("readEnvFiles", () => {
+describe("readProjectEnv", () => {
 	it("lets each later file override the earlier ones in the documented order", async () => {
 		const cwd = await fixture({
 			".env": "A=env\nB=env\nC=env\nD=env\nONLY_ENV=1",
@@ -172,7 +172,7 @@ describe("readEnvFiles", () => {
 			".env.development": "C=development\nD=development",
 			".env.development.local": "D=development-local\nONLY_DEV_LOCAL=1",
 		});
-		expect(await readEnvFiles(cwd)).toEqual({
+		expect((await readProjectEnv(cwd)).values).toEqual({
 			A: "env",
 			B: "local",
 			C: "development",
@@ -187,6 +187,18 @@ describe("readEnvFiles", () => {
 			".env.development.local": "KEY=dev-local",
 			".env.production": "KEY=production",
 		});
-		expect(await readEnvFiles(cwd)).toEqual({ KEY: "dev-local" });
+		expect((await readProjectEnv(cwd)).values).toEqual({ KEY: "dev-local" });
+	});
+
+	it("keeps ciphertext out of the values and names it instead", async () => {
+		const cwd = await fixture({
+			".env": "PLAIN=1\nSEALED_PROJECT_ENV_NAME=encrypted:BDb7t",
+		});
+		expect(await readProjectEnv(cwd)).toEqual({
+			values: { PLAIN: "1" },
+			encrypted: ["SEALED_PROJECT_ENV_NAME"],
+			files: [".env"],
+			decryption: "none",
+		});
 	});
 });

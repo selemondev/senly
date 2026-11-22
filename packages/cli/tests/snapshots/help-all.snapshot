@@ -123,6 +123,17 @@
           "summary": "Set the dialect of the database the billing file connects to"
         },
         {
+          "name": "dry-run",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Show the planned file changes without writing them"
+        },
+        {
           "name": "framework",
           "short": null,
           "type": "string",
@@ -215,7 +226,8 @@
       "examples": [
         "npx @senly/cli init",
         "npx @senly/cli init --framework next --yes",
-        "npx @senly/cli init --dialect mysql --redis upstash --no-install --yes"
+        "npx @senly/cli init --dialect mysql --redis upstash --no-install --yes",
+        "npx @senly/cli init --agent claude --dry-run"
       ],
       "notes": [
         "Frameworks: next, nuxt, sveltekit, astro, react-router, remix, solid-start, tanstack-start, waku, express, hono, elysia, nitro, node, bun.",
@@ -278,6 +290,32 @@
               "type": "string"
             },
             "description": "Files created or updated"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "File path, relative to the app"
+                },
+                "status": {
+                  "enum": [
+                    "create",
+                    "update",
+                    "unchanged",
+                    "manual"
+                  ]
+                }
+              },
+              "required": [
+                "path",
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Every file init plans, with its status"
           },
           "manual": {
             "type": "array",
@@ -375,7 +413,8 @@
           "outcome": {
             "enum": [
               "created",
-              "unchanged"
+              "unchanged",
+              "planned"
             ]
           }
         },
@@ -386,6 +425,7 @@
           "billing",
           "scaffolded",
           "files",
+          "changes",
           "manual",
           "env",
           "install",
@@ -427,23 +467,162 @@
       "result": {
         "type": "object",
         "properties": {
+          "context": {
+            "type": "object",
+            "properties": {
+              "envFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Env files the CLI read"
+              },
+              "decryption": {
+                "enum": [
+                  "none",
+                  "process environment",
+                  "dotenvx (project)"
+                ]
+              }
+            },
+            "required": [
+              "envFiles",
+              "decryption"
+            ],
+            "additionalProperties": false
+          },
           "checks": {
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
-                "name": {
-                  "type": "string",
-                  "description": "Check name"
+                "id": {
+                  "enum": [
+                    "runtime",
+                    "envFiles",
+                    "config",
+                    "secret",
+                    "database",
+                    "redis",
+                    "schema",
+                    "migration",
+                    "endpointSecrets",
+                    "sharedEndpoints",
+                    "instanceMode",
+                    "providerReport",
+                    "tunnel",
+                    "route"
+                  ]
                 },
                 "status": {
                   "enum": [
                     "pass",
                     "warn",
-                    "fail"
+                    "fail",
+                    "skip"
                   ]
                 },
                 "message": {
+                  "type": "string"
+                },
+                "findings": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "description": "Stable finding code"
+                      },
+                      "status": {
+                        "enum": [
+                          "fail",
+                          "warn"
+                        ]
+                      },
+                      "file": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "line": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "variables": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "Variable names, never values"
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "next": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "command": {
+                              "type": "string",
+                              "description": "Command as one line"
+                            },
+                            "argv": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Command as an argument list"
+                            }
+                          },
+                          "required": [
+                            "command",
+                            "argv"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "docs": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "userActionRequired": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "status",
+                      "file",
+                      "line",
+                      "variables",
+                      "message",
+                      "next",
+                      "docs",
+                      "userActionRequired"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "detail": {
                   "type": "string"
                 },
                 "fix": {
@@ -452,9 +631,10 @@
                 }
               },
               "required": [
-                "name",
+                "id",
                 "status",
-                "message"
+                "message",
+                "findings"
               ],
               "additionalProperties": false
             }
@@ -462,11 +642,13 @@
           "outcome": {
             "enum": [
               "passed",
-              "warnings"
+              "warnings",
+              "failed"
             ]
           }
         },
         "required": [
+          "context",
           "checks",
           "outcome"
         ],

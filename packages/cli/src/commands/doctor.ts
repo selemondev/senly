@@ -4,6 +4,13 @@ import { join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
+import {
+	checkProviderNetworks,
+	foldNetworkChecks,
+	type InstanceMode,
+	type NetworkCheckRow,
+	type ProvidersReport,
+} from "@senly/core";
 import { checkTunnelPermission } from "@senly/core/plugins";
 import {
 	checkWebhookEndpointSecrets,
@@ -33,16 +40,18 @@ import {
 	resolveDevApp,
 	TUNNEL_KEYS,
 } from "../core/dev-app";
+import { auditEnvFiles, type Finding } from "../core/env-files";
 import { CliError, toCliError } from "../core/errors";
 import { looksLikeSenly, unofficialPackages } from "../core/official-packages";
 import type { Output } from "../core/output";
 import {
 	detectFramework,
 	detectPackageManager,
-	readEnvFiles,
+	type ProjectEnv,
+	readProjectEnv,
 } from "../core/project";
 import { plain } from "../core/redact";
-import { cli } from "../core/runner";
+import { cli, invokingRunner } from "../core/runner";
 import type { ResolvedRuntime } from "../core/runtime";
 import { noteRun } from "../core/telemetry";
 import { defineCommand } from "../framework/command";
@@ -56,27 +65,33 @@ import { readDependencies } from "./init/plan";
 import { REDIS_LABELS, type RedisId } from "./init/stack";
 import { countChanges } from "./migration";
 
-export type CheckStatus = "pass" | "warn" | "fail";
+export type CheckStatus = "pass" | "warn" | "fail" | "skip";
 
-export type CheckId =
-	| "runtime"
-	| "config"
-	| "secret"
-	| "packages"
-	| "database"
-	| "redis"
-	| "schema"
-	| "migration"
-	| "endpointSecrets"
-	| "sharedEndpoints"
-	| "providers"
-	| "tunnel"
-	| "route";
+export const CHECK_IDS = [
+	"runtime",
+	"envFiles",
+	"config",
+	"secret",
+	"packages",
+	"database",
+	"redis",
+	"schema",
+	"migration",
+	"endpointSecrets",
+	"sharedEndpoints",
+	"instanceMode",
+	"providerReport",
+	"tunnel",
+	"route",
+] as const;
+
+export type CheckId = (typeof CHECK_IDS)[number];
 
 export interface Check {
 	id: CheckId;
 	status: CheckStatus;
 	message: string;
+	findings?: Finding[];
 	detail?: string;
 	alert?: string;
 	fix?: string;
@@ -104,6 +119,7 @@ const withTarget = (check: Check, target: DatabaseTarget): Check => {
 export interface DoctorDeps {
 	openDatabase?: typeof openDatabase;
 	checkTunnelPermission?: typeof checkTunnelPermission;
+	checkProviderNetworks?: typeof checkProviderNetworks;
 	pingRedis?: (input: RedisPingInput) => Promise<void>;
 	fetch?: Fetcher;
 }
@@ -112,22 +128,11 @@ const ROUTE_PROBE = "/reference";
 const ROUTE_TIMEOUT_MS = 2000;
 const DATABASE_TIMEOUT_MS = 5000;
 const REDIS_TIMEOUT_MS = 5000;
-const DARAJA_TIMEOUT_MS = 5000;
-const DARAJA_HOSTS = {
-	sandbox: "https://sandbox.safaricom.co.ke",
-	production: "https://api.safaricom.co.ke",
-} as const;
+const NETWORK_CHECK_TIMEOUT_MS = 5000;
 const MIN_NODE_MAJOR = 24;
 const rerun = (): string => cli("doctor");
 
 const PACKAGES_URL = "https://senly.dev/docs/manual-setup#install";
-
-const PROVIDER_KEYS = [
-	"DARAJA_CONSUMER_KEY",
-	"DARAJA_CONSUMER_SECRET",
-	"DARAJA_BUSINESS_SHORT_CODE",
-	"DARAJA_PASS_KEY",
-];
 
 const REDIS_KEYS = {
 	upstash: ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "REDIS_URL"],
@@ -136,6 +141,7 @@ const REDIS_KEYS = {
 
 const TITLES = {
 	runtime: "Runtime",
+	envFiles: "Env files",
 	config: "Config",
 	secret: "Webhook secret",
 	packages: "Packages",
@@ -145,7 +151,8 @@ const TITLES = {
 	migration: "Migration",
 	endpointSecrets: "Endpoint secrets",
 	sharedEndpoints: "Shared endpoint secrets",
-	providers: "Provider keys",
+	instanceMode: "Instance mode",
+	providerReport: "Providers",
 	tunnel: "Tunnel",
 	route: "Routes",
 } satisfies Record<CheckId, string>;
@@ -160,7 +167,7 @@ const pass = (id: CheckId, message: string): Check => ({
 
 const skipped = (id: CheckId, reason: string, fix: string): Check => ({
 	id,
-	status: "warn",
+	status: "skip",
 	message: `Skipped: ${reason}`,
 	fix,
 });
@@ -452,132 +459,219 @@ const checkSharedEndpoints = async (database: Database): Promise<Check> => {
 	};
 };
 
-const checkProviderKeys = (env: Env): Check => {
-	const absent = PROVIDER_KEYS.filter((key) => !env[key]?.trim());
-	if (absent.length > 0) {
-		return {
-			id: "providers",
-			status: "fail",
-			message: `Missing ${absent.join(", ")}`,
-			fix: `add ${absent.join(", ")} to .env with the sandbox keys`,
-		};
-	}
-	const initiator = Boolean(env.DARAJA_INITIATOR_NAME?.trim());
-	const credential =
-		Boolean(env.DARAJA_SECURITY_CREDENTIAL?.trim()) ||
-		Boolean(env.DARAJA_INITIATOR_PASSWORD?.trim());
-	if (initiator !== credential) {
-		return {
-			id: "providers",
-			status: "fail",
-			message: initiator
-				? "DARAJA_INITIATOR_NAME is set without a security credential"
-				: "A security credential is set without DARAJA_INITIATOR_NAME",
-			fix: initiator
-				? "add DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD to .env"
-				: "add DARAJA_INITIATOR_NAME to .env",
-		};
-	}
-	return pass("providers", "Provider keys are set");
+const FINDING_RANK = { pass: 0, skip: 0, warn: 1, fail: 2 } as const;
+
+const worst = (findings: readonly Finding[]): CheckStatus =>
+	findings.reduce<CheckStatus>(
+		(status, item) =>
+			FINDING_RANK[item.status] > FINDING_RANK[status] ? item.status : status,
+		"pass",
+	);
+
+const tally = (findings: readonly Finding[]): string => {
+	const problems = findings.filter((item) => item.status === "fail").length;
+	const warnings = findings.length - problems;
+	return [
+		problems > 0 ? `${problems} problem${problems === 1 ? "" : "s"}` : "",
+		warnings > 0 ? `${warnings} warning${warnings === 1 ? "" : "s"}` : "",
+	]
+		.filter(Boolean)
+		.join(", ");
 };
 
-type DarajaEnvironment = keyof typeof DARAJA_HOSTS;
+const NEEDS_DECRYPTION = [
+	"no_key_source",
+	"decryption_failed",
+	"ciphertext_in_process_env",
+];
 
-const darajaEnvironments = (env: Env): DarajaEnvironment[] => {
-	const configured = env.DARAJA_ENVIRONMENT?.trim();
-	if (configured === "sandbox" || configured === "production") {
-		return [configured];
+const checkEnvFiles = (findings: Finding[], projectEnv: ProjectEnv): Check => ({
+	id: "envFiles",
+	status: worst(findings),
+	message:
+		findings.length > 0
+			? tally(findings)
+			: projectEnv.files.length > 0
+				? `Read ${projectEnv.files.join(", ")}`
+				: "No env files",
+	findings,
+});
+
+const providerFinding = (
+	fields: Pick<Finding, "code" | "status" | "message"> & Partial<Finding>,
+): Finding => ({
+	file: null,
+	line: null,
+	variables: [],
+	next: [],
+	docs: null,
+	userActionRequired: true,
+	...fields,
+});
+
+type NetworkReport = ProvidersReport["providers"][number]["networks"][number];
+
+type NetworkReason = NetworkReport["reasons"][number];
+
+const reasonText = (reason: NetworkReason): string => {
+	switch (reason.kind) {
+		case "missing_variable":
+			return `${[reason.variable, ...(reason.alternatives ?? [])].join(" or ")} is missing`;
+		case "invalid_variable":
+			return `${reason.variable} is invalid (${reason.code}). ${reason.fix}`;
+		case "missing_package":
+			return `${reason.package} is not installed`;
+		case "package_load_failed":
+			return `${reason.package} failed to load (${reason.errorClass})`;
+		case "test_network_on_live_instance":
+			return "a test network can't run on a live instance";
+		case "instance_mode_changed":
+			return `the database is in ${reason.stored} mode`;
+		case "receiving_account_changed":
+			return "the receiving account changed";
 	}
-	const nodeEnv = env.NODE_ENV?.trim();
-	return nodeEnv === "development" || nodeEnv === "dev" || nodeEnv === "test"
-		? ["sandbox"]
-		: ["production"];
 };
 
-type TokenProbe =
-	| { kind: "accepted" }
-	| { kind: "rejected"; status: number }
-	| { kind: "unreachable"; reason: string };
+const reasonVariables = (reasons: readonly NetworkReason[]): string[] =>
+	reasons.flatMap((reason) =>
+		reason.kind === "missing_variable"
+			? [reason.variable, ...(reason.alternatives ?? [])]
+			: reason.kind === "invalid_variable"
+				? [reason.variable]
+				: [],
+	);
 
-const probeDarajaToken = async (
-	host: string,
-	credentials: string,
-	doFetch: Fetcher,
-): Promise<TokenProbe> => {
-	let response: Response;
-	try {
-		response = await doFetch(
-			`${host}/oauth/v1/generate?grant_type=client_credentials`,
-			{
-				headers: { Authorization: `Basic ${credentials}` },
-				signal: AbortSignal.timeout(DARAJA_TIMEOUT_MS),
-			},
+const networkLabel = (row: NetworkCheckRow): string =>
+	row.providerName === row.networkName
+		? row.providerName
+		: `${row.providerName} ${row.networkName}`;
+
+export const checkProviderReport = (
+	report: ProvidersReport,
+	networks: readonly NetworkCheckRow[],
+): Check => {
+	const findings: Finding[] = [];
+	const active = report.providers.filter(
+		(provider) => provider.status === "active",
+	);
+	if (active.length === 0) {
+		findings.push(
+			providerFinding({
+				code: "no_provider_active",
+				status: "fail",
+				message:
+					"No payment provider is active. Fill in the variables of one provider in .env.",
+			}),
 		);
-	} catch (error) {
-		const timedOut = error instanceof Error && error.name === "TimeoutError";
-		return {
-			kind: "unreachable",
-			reason: timedOut
-				? `no answer within ${DARAJA_TIMEOUT_MS / 1000}s`
-				: describeError(error),
-		};
 	}
-	let body: { access_token?: unknown } | null = null;
-	try {
-		if (response.ok) body = await response.json();
-		else await response.body?.cancel();
-	} catch {
-		body = null;
+	for (const provider of report.providers) {
+		for (const network of provider.networks) {
+			const label =
+				provider.networks.length === 1
+					? provider.name
+					: `${provider.name} ${network.name}`;
+			if (network.state !== "active" && network.state !== "unset") {
+				const install = network.reasons.flatMap((reason) =>
+					reason.kind === "missing_package"
+						? [reason.install[invokingRunner() ?? "npm"]]
+						: [],
+				);
+				findings.push(
+					providerFinding({
+						code: "network_inactive",
+						status: "fail",
+						variables: reasonVariables(network.reasons),
+						message: `${label} is inactive: ${network.reasons.map(reasonText).join("; ")}.`,
+						next: install.map((command) => ({
+							command,
+							argv: command.split(" "),
+						})),
+						userActionRequired: install.length === 0,
+					}),
+				);
+			}
+			if (network.state === "active" && network.warnings.length > 0) {
+				findings.push(
+					providerFinding({
+						code: "network_warning",
+						status: "warn",
+						variables: reasonVariables(network.warnings),
+						message: `${label}: ${network.warnings.map(reasonText).join("; ")}.`,
+					}),
+				);
+			}
+		}
 	}
-	if (response.status === 400 || response.status === 401)
-		return { kind: "rejected", status: response.status };
-	if (
-		response.ok &&
-		typeof body?.access_token === "string" &&
-		body.access_token !== ""
-	)
-		return { kind: "accepted" };
+	const fold = foldNetworkChecks(networks);
+	for (const row of fold.failed) {
+		findings.push(
+			providerFinding({
+				code: "network_check_failed",
+				status: "fail",
+				message: `${networkLabel(row)} failed its check (${row.code ?? "no code"}).`,
+			}),
+		);
+	}
+	for (const row of fold.inconclusive) {
+		findings.push(
+			providerFinding({
+				code: "network_check_inconclusive",
+				status: "warn",
+				message: `${networkLabel(row)} gave no answer to its check (${row.code ?? "no code"}). Run the doctor again when the provider is reachable.`,
+				next: [{ command: rerun(), argv: rerun().split(" ") }],
+				userActionRequired: false,
+			}),
+		);
+	}
+	const counts = `${fold.passed.length} passed, ${fold.failed.length} failed, ${fold.inconclusive.length} inconclusive`;
 	return {
-		kind: "unreachable",
-		reason: response.ok
-			? "the answer held no access token"
-			: `status ${response.status}`,
+		id: "providerReport",
+		status: worst(findings),
+		message:
+			active.length === 0
+				? "No provider is active"
+				: `${active.map((provider) => provider.name).join(", ")} active. Network checks: ${counts}`,
+		findings,
 	};
 };
 
-const checkProviders = async (env: Env, deps: DoctorDeps): Promise<Check> => {
-	const keys = checkProviderKeys(env);
-	if (keys.status === "fail") return keys;
-	const credentials = Buffer.from(
-		`${env.DARAJA_CONSUMER_KEY?.trim()}:${env.DARAJA_CONSUMER_SECRET?.trim()}`,
-	).toString("base64");
-	const doFetch = deps.fetch ?? fetch;
-	const environments = darajaEnvironments(env);
-	const rejections: string[] = [];
-	let unreachable: string | null = null;
-	for (const environment of environments) {
-		const host = DARAJA_HOSTS[environment];
-		const probe = await probeDarajaToken(host, credentials, doFetch);
-		if (probe.kind === "accepted")
-			return pass("providers", `Daraja ${environment} issued an access token`);
-		if (probe.kind === "rejected")
-			rejections.push(`${new URL(host).host} answered ${probe.status}`);
-		else unreachable = `${new URL(host).host}: ${probe.reason}`;
+export const checkInstanceMode = (
+	storedMode: InstanceMode | null,
+	report: ProvidersReport,
+): Check => {
+	if (storedMode === null) {
+		return pass(
+			"instanceMode",
+			report.mode === "none"
+				? "No mode stored yet"
+				: `No mode stored yet. The environment selects ${report.mode} mode`,
+		);
 	}
-	if (rejections.length === environments.length) {
-		return {
-			id: "providers",
-			status: "fail",
-			message: `Daraja rejected the consumer key and secret (${rejections.join(", ")})`,
-			fix: `copy DARAJA_CONSUMER_KEY and DARAJA_CONSUMER_SECRET from the Daraja app into .env, then rerun ${rerun()}`,
-		};
+	if (report.mode === "none" || report.mode === storedMode) {
+		return pass("instanceMode", `The database is in ${storedMode} mode`);
 	}
 	return {
-		id: "providers",
-		status: "warn",
-		message: `Provider keys are set, but Daraja wasn't asked for a token (${unreachable ?? rejections.join(", ")})`,
-		fix: `rerun ${rerun()} when Daraja is reachable`,
+		id: "instanceMode",
+		status: "fail",
+		message: `The database is in ${storedMode} mode and the environment selects ${report.mode} mode`,
+		findings: [
+			providerFinding({
+				code: "instance_mode_changed",
+				status: "fail",
+				message: `A database used in ${storedMode} mode is never used in ${report.mode} mode. Point DATABASE_URL at a database for ${report.mode} mode.`,
+			}),
+		],
 	};
+};
+
+const readInstanceMode = async (
+	database: Database,
+): Promise<InstanceMode | null> => {
+	const { rows } = await database.query(
+		"select mode from payment_instance_state",
+	);
+	const mode = rows[0]?.mode;
+	return mode === "live" || mode === "test" ? mode : null;
 };
 
 const TUNNEL_TIMEOUT_MS = 2000;
@@ -914,12 +1008,17 @@ const checkMigration = async (
 	}
 };
 
+interface DatabaseChecks {
+	checks: [Check, Check, Check, Check, Check];
+	storedMode: InstanceMode | null | undefined;
+}
+
 const checkDatabase = async (
 	config: LoadedConfig,
 	shown: string,
 	secret: string | null,
 	deps: DoctorDeps,
-): Promise<[Check, Check, Check, Check, Check]> => {
+): Promise<DatabaseChecks> => {
 	const notConnected = `fix the database check, then rerun ${rerun()}`;
 	let database: Database;
 	try {
@@ -928,21 +1027,32 @@ const checkDatabase = async (
 			shown,
 		);
 	} catch (error) {
-		return [
-			{
-				id: "database",
-				status: "fail",
-				message: describeError(error),
-				fix:
-					error instanceof CliError
-						? fixText(error)
-						: `edit the database option in ${shown}, then rerun ${rerun()}`,
-			},
-			skipped("schema", "the database isn't connected", notConnected),
-			skipped("migration", "the database isn't connected", notConnected),
-			skipped("endpointSecrets", "the database isn't connected", notConnected),
-			skipped("sharedEndpoints", "the database isn't connected", notConnected),
-		];
+		return {
+			storedMode: undefined,
+			checks: [
+				{
+					id: "database",
+					status: "fail",
+					message: describeError(error),
+					fix:
+						error instanceof CliError
+							? fixText(error)
+							: `edit the database option in ${shown}, then rerun ${rerun()}`,
+				},
+				skipped("schema", "the database isn't connected", notConnected),
+				skipped("migration", "the database isn't connected", notConnected),
+				skipped(
+					"endpointSecrets",
+					"the database isn't connected",
+					notConnected,
+				),
+				skipped(
+					"sharedEndpoints",
+					"the database isn't connected",
+					notConnected,
+				),
+			],
+		};
 	}
 	noteRun({ database: database.dialect });
 	const target = describeTarget(
@@ -962,21 +1072,32 @@ const checkDatabase = async (
 		);
 	} catch (error) {
 		database.close().catch(() => {});
-		return [
-			withTarget(
-				{
-					id: "database",
-					status: "fail",
-					message: `Couldn't reach the database: ${describeError(error)}`,
-					fix: `start the database or fix its connection settings, then rerun ${rerun()}`,
-				},
-				target,
-			),
-			skipped("schema", "the database isn't connected", notConnected),
-			skipped("migration", "the database isn't connected", notConnected),
-			skipped("endpointSecrets", "the database isn't connected", notConnected),
-			skipped("sharedEndpoints", "the database isn't connected", notConnected),
-		];
+		return {
+			storedMode: undefined,
+			checks: [
+				withTarget(
+					{
+						id: "database",
+						status: "fail",
+						message: `Couldn't reach the database: ${describeError(error)}`,
+						fix: `start the database or fix its connection settings, then rerun ${rerun()}`,
+					},
+					target,
+				),
+				skipped("schema", "the database isn't connected", notConnected),
+				skipped("migration", "the database isn't connected", notConnected),
+				skipped(
+					"endpointSecrets",
+					"the database isn't connected",
+					notConnected,
+				),
+				skipped(
+					"sharedEndpoints",
+					"the database isn't connected",
+					notConnected,
+				),
+			],
+		};
 	}
 
 	const reached = withTarget(
@@ -984,6 +1105,7 @@ const checkDatabase = async (
 		target,
 	);
 	const migration = await checkMigration(database, config);
+	const storedMode = await readInstanceMode(database).catch(() => undefined);
 	const schemaFix = `fix the schema check, then rerun ${rerun()}`;
 	const schemaBehind: [Check, Check] = [
 		skipped("endpointSecrets", "the schema isn't up to date", schemaFix),
@@ -996,19 +1118,22 @@ const checkDatabase = async (
 			dialect: database.dialect,
 		});
 		if (plan.upToDate) {
-			return [
-				reached,
-				pass("schema", "Schema is up to date"),
-				migration,
-				secret === null
-					? skipped(
-							"endpointSecrets",
-							"SENLY_WEBHOOK_SECRET isn't set",
-							`fix the webhook secret check, then rerun ${rerun()}`,
-						)
-					: await checkEndpointSecrets(database, secret),
-				await checkSharedEndpoints(database),
-			];
+			return {
+				storedMode,
+				checks: [
+					reached,
+					pass("schema", "Schema is up to date"),
+					migration,
+					secret === null
+						? skipped(
+								"endpointSecrets",
+								"SENLY_WEBHOOK_SECRET isn't set",
+								`fix the webhook secret check, then rerun ${rerun()}`,
+							)
+						: await checkEndpointSecrets(database, secret),
+					await checkSharedEndpoints(database),
+				],
+			};
 		}
 		const pending = countChanges(plan);
 		const held = plan.refusals.length;
@@ -1018,29 +1143,35 @@ const checkDatabase = async (
 				? `${held} change${held === 1 ? "" : "s"} need${held === 1 ? "s" : ""} review`
 				: "",
 		].filter(Boolean);
-		return [
-			reached,
-			{
-				id: "schema",
-				status: "fail",
-				message: `Schema is behind: ${parts.join(", ")}`,
-				fix: cli("migrate"),
-			},
-			migration,
-			...schemaBehind,
-		];
+		return {
+			storedMode,
+			checks: [
+				reached,
+				{
+					id: "schema",
+					status: "fail",
+					message: `Schema is behind: ${parts.join(", ")}`,
+					fix: cli("migrate"),
+				},
+				migration,
+				...schemaBehind,
+			],
+		};
 	} catch (error) {
-		return [
-			reached,
-			{
-				id: "schema",
-				status: "fail",
-				message: `Couldn't compare the schema: ${describeError(error)}`,
-				fix: cli("migrate", "--dry-run"),
-			},
-			migration,
-			...schemaBehind,
-		];
+		return {
+			storedMode,
+			checks: [
+				reached,
+				{
+					id: "schema",
+					status: "fail",
+					message: `Couldn't compare the schema: ${describeError(error)}`,
+					fix: cli("migrate", "--dry-run"),
+				},
+				migration,
+				...schemaBehind,
+			],
+		};
 	} finally {
 		await database.close().catch(() => {});
 	}
@@ -1100,10 +1231,28 @@ export const runChecks = async (opts: {
 	config?: string;
 	deps?: DoctorDeps;
 	runtime?: ResolvedRuntime | null;
+	projectEnv?: ProjectEnv;
 }): Promise<Check[]> => {
+	const deps = opts.deps ?? {};
+	const projectEnv = opts.projectEnv ?? (await readProjectEnv(opts.cwd));
+	const envFindings = await auditEnvFiles({ cwd: opts.cwd, projectEnv });
 	const checks: Check[] = [
 		checkRuntime(process.versions, opts.runtime ?? null),
+		checkEnvFiles(envFindings, projectEnv),
 	];
+
+	const blocking = envFindings.find((finding) =>
+		NEEDS_DECRYPTION.includes(finding.code),
+	);
+	if (blocking !== undefined) {
+		const fix =
+			blocking.next[0]?.command ??
+			`fix the envFiles check, then rerun ${rerun()}`;
+		for (const id of CHECK_IDS.slice(2)) {
+			checks.push(skipped(id, "needs decrypted env values", fix));
+		}
+		return checks;
+	}
 
 	let config: LoadedConfig | null = null;
 	try {
@@ -1123,7 +1272,7 @@ export const runChecks = async (opts: {
 		});
 	}
 
-	const env = { ...(await readEnvFiles(opts.cwd)), ...process.env };
+	const env = { ...projectEnv.values, ...process.env };
 	checks.push(checkSecret(env, config));
 	const dependencies = await readDependencies(opts.cwd);
 	checks.push(await checkPackages(opts.cwd, dependencies));
@@ -1137,8 +1286,19 @@ export const runChecks = async (opts: {
 		env,
 		detectedRedis ?? "ioredis",
 		opts.cwd,
-		opts.deps ?? {},
+		deps,
 	);
+
+	const providers = async (storedMode: InstanceMode | null) => {
+		const { report, networks } = await (
+			deps.checkProviderNetworks ?? checkProviderNetworks
+		)({
+			storedMode,
+			baseURL: config?.baseURL ?? null,
+			timeoutMs: NETWORK_CHECK_TIMEOUT_MS,
+		});
+		return { report, check: checkProviderReport(report, networks) };
+	};
 
 	if (config === null) {
 		const fix = `fix the config check, then rerun ${rerun()}`;
@@ -1149,7 +1309,8 @@ export const runChecks = async (opts: {
 			skipped("migration", "the config didn't load", fix),
 			skipped("endpointSecrets", "the config didn't load", fix),
 			skipped("sharedEndpoints", "the config didn't load", fix),
-			await checkProviders(env, opts.deps ?? {}),
+			skipped("instanceMode", "the config didn't load", fix),
+			(await providers(null)).check,
 			skipped("tunnel", "the config didn't load", fix),
 			skipped("route", "the config didn't load", fix),
 		);
@@ -1157,13 +1318,11 @@ export const runChecks = async (opts: {
 	}
 
 	const shown = relative(opts.cwd, config.path) || config.path;
-	const [database, schema, migration, endpointSecrets, sharedEndpoints] =
-		await checkDatabase(
-			config,
-			shown,
-			instanceSecret(env, config),
-			opts.deps ?? {},
-		);
+	const {
+		checks: [database, schema, migration, endpointSecrets, sharedEndpoints],
+		storedMode,
+	} = await checkDatabase(config, shown, instanceSecret(env, config), deps);
+	const { report, check: providerReport } = await providers(storedMode ?? null);
 	checks.push(
 		database,
 		redis,
@@ -1171,14 +1330,26 @@ export const runChecks = async (opts: {
 		migration,
 		endpointSecrets,
 		sharedEndpoints,
-		await checkProviders(env, opts.deps ?? {}),
-		await checkTunnel(env, config, opts.deps ?? {}),
+		storedMode === undefined
+			? skipped(
+					"instanceMode",
+					"the stored mode couldn't be read",
+					`fix the database and schema checks, then rerun ${rerun()}`,
+				)
+			: checkInstanceMode(storedMode, report),
+		providerReport,
+		await checkTunnel(env, config, deps),
 		await checkRoute(config),
 	);
 	return checks;
 };
 
-const TONES = { pass: "ok", warn: "warn", fail: "error" } as const;
+const TONES = {
+	pass: "ok",
+	warn: "warn",
+	fail: "error",
+	skip: undefined,
+} as const;
 
 export const renderChecks = (checks: Check[], output: Output): void => {
 	for (const check of checks) {
@@ -1186,25 +1357,58 @@ export const renderChecks = (checks: Check[], output: Output): void => {
 		if (check.detail !== undefined) output.rows([["", check.detail]]);
 		if (check.alert !== undefined) output.warn(check.alert);
 		if (check.fix !== undefined) output.rows([["", `Fix: ${check.fix}`]]);
+		for (const finding of check.findings ?? []) {
+			const where =
+				finding.file === null
+					? ""
+					: `${finding.file}${finding.line === null ? "" : `:${finding.line}`} `;
+			if (finding.status === "fail") output.error(`${where}${finding.message}`);
+			else output.warn(`${where}${finding.message}`);
+			for (const step of finding.next) output.command(step.command);
+			if (finding.docs !== null) output.rows([["", `Docs: ${finding.docs}`]]);
+		}
 	}
 };
 
-export const checkDocument = (
+export type DoctorOutcome = "passed" | "warnings" | "failed";
+
+export type DoctorDocument = {
+	context: { envFiles: string[]; decryption: ProjectEnv["decryption"] };
+	checks: {
+		id: CheckId;
+		status: CheckStatus;
+		message: string;
+		findings: Finding[];
+		detail?: string;
+		fix?: string;
+	}[];
+	outcome: DoctorOutcome;
+};
+
+export const doctorDocument = (
 	checks: Check[],
-): {
-	name: CheckId;
-	status: CheckStatus;
-	message: string;
-	detail?: string;
-	fix?: string;
-}[] =>
-	checks.map(({ id, status, message, detail, fix }) => ({
-		name: id,
+	projectEnv: ProjectEnv,
+): DoctorDocument => ({
+	context: { envFiles: projectEnv.files, decryption: projectEnv.decryption },
+	checks: checks.map(({ id, status, message, findings, detail, fix }) => ({
+		id,
 		status,
 		message,
+		findings: findings ?? [],
 		...(detail === undefined ? {} : { detail }),
 		...(fix === undefined ? {} : { fix }),
-	}));
+	})),
+	outcome: checks.some((check) => check.status === "fail")
+		? "failed"
+		: checks.some((check) => check.status === "warn")
+			? "warnings"
+			: "passed",
+});
+
+const NEXT_SCHEMA = t.object({
+	command: t.string("Command as one line"),
+	argv: t.array(t.string(), "Command as an argument list"),
+});
 
 export default defineCommand({
 	name: "doctor",
@@ -1214,41 +1418,71 @@ export default defineCommand({
 	context: ["billing-file", "database", "project"],
 	runtimeRow: false,
 	result: t.object({
+		context: t.object({
+			envFiles: t.array(t.string(), "Env files the CLI read"),
+			decryption: t.enum(["none", "process environment", "dotenvx (project)"]),
+		}),
 		checks: t.array(
 			t.object({
-				name: t.string("Check name"),
-				status: t.enum(["pass", "warn", "fail"]),
+				id: t.enum(CHECK_IDS),
+				status: t.enum(["pass", "warn", "fail", "skip"]),
 				message: t.string(),
+				findings: t.array(
+					t.object({
+						code: t.string("Stable finding code"),
+						status: t.enum(["fail", "warn"]),
+						file: t.nullable(t.string()),
+						line: t.nullable(t.integer()),
+						variables: t.array(t.string(), "Variable names, never values"),
+						message: t.string(),
+						next: t.array(NEXT_SCHEMA),
+						docs: t.nullable(t.string()),
+						userActionRequired: t.boolean(),
+					}),
+				),
+				detail: t.optional(t.string()),
 				fix: t.optional(t.string("Command or step that fixes the check")),
 			}),
 		),
-		outcome: t.enum(["passed", "warnings"]),
+		outcome: t.enum(["passed", "warnings", "failed"]),
 	}),
 	run: async ({ options, cwd, output, runtime }) => {
 		output.progress("Checking the setup…");
-		const checks = await runChecks({ cwd, config: options.config, runtime });
+		const projectEnv = await readProjectEnv(cwd);
+		const checks = await runChecks({
+			cwd,
+			config: options.config,
+			runtime,
+			projectEnv,
+		});
+		const document = doctorDocument(checks, projectEnv);
 		const failed = checks.filter((check) => check.status === "fail").length;
 		const warned = checks.filter((check) => check.status === "warn").length;
-		if (!output.json) renderChecks(checks, output);
+		const skippedCount = checks.filter(
+			(check) => check.status === "skip",
+		).length;
+		if (!output.json) {
+			output.rows([
+				["Env files", projectEnv.files.join(", ") || "none"],
+				["Decryption", projectEnv.decryption],
+			]);
+			renderChecks(checks, output);
+		}
 		if (failed > 0) {
 			noteRun({ outcome: "failure" });
+			if (output.json) output.document(document);
 			throw new CliError({
 				reason: "checks_failed",
-				message: `${failed} of ${checks.length} checks failed.`,
+				message: `${failed} of ${checks.length} checks failed.${skippedCount > 0 ? ` ${skippedCount} ${skippedCount === 1 ? "check was" : "checks were"} skipped.` : ""}`,
 				fix: {
 					text: "Fix the failed checks, then run:",
 					command: rerun(),
 				},
-				data: { checks: checkDocument(checks), outcome: "failed" },
+				data: { outcome: "failed" },
 			});
 		}
 		if (warned === 0) output.success("All checks passed");
 		else output.warn(`${warned} ${warned === 1 ? "warning" : "warnings"}`);
-		return {
-			json: {
-				checks: checkDocument(checks),
-				outcome: warned === 0 ? "passed" : "warnings",
-			},
-		};
+		return { json: document };
 	},
 });

@@ -1,5 +1,8 @@
 import { readFile, stat } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
+
+import type * as Dotenvx from "@dotenvx/dotenvx";
 
 export type PackageManager = "npm" | "pnpm" | "yarn" | "bun";
 
@@ -27,6 +30,7 @@ export interface Project {
 	typescript: boolean;
 	srcDir: boolean;
 	env: Record<string, string>;
+	encryptedEnv: string[];
 }
 
 const LOCKFILES: [string, PackageManager][] = [
@@ -165,14 +169,22 @@ const unquote = (raw: string): string => {
 	return (comment === -1 ? value : value.slice(0, comment)).trim();
 };
 
-export const parseEnv = (text: string): Record<string, string> => {
-	const env: Record<string, string> = {};
-	for (const line of text.split(/\r?\n/)) {
+export interface EnvLine {
+	key: string;
+	value: string;
+	line: number;
+}
+
+export const parseEnvLines = (text: string): EnvLine[] =>
+	text.split(/\r?\n/).flatMap((line, index) => {
 		const match = /^\s*(?:export\s+)?([\w.-]+)\s*=(.*)$/.exec(line);
-		if (match?.[1] !== undefined) env[match[1]] = unquote(match[2] ?? "");
-	}
-	return env;
-};
+		return match?.[1] === undefined
+			? []
+			: [{ key: match[1], value: unquote(match[2] ?? ""), line: index + 1 }];
+	});
+
+export const parseEnv = (text: string): Record<string, string> =>
+	Object.fromEntries(parseEnvLines(text).map(({ key, value }) => [key, value]));
 
 export interface EnvEntry {
 	value: string;
@@ -193,15 +205,128 @@ export const readEnvEntries = async (
 	return entries;
 };
 
-export const readEnvFiles = async (
+export const isEncrypted = (value: string | undefined): boolean =>
+	value?.startsWith("encrypted:") === true;
+
+const isDecrypted = (value: string | undefined): value is string =>
+	value !== undefined && !isEncrypted(value);
+
+const DECRYPT_ERRORS = [
+	"MISSING_ENV_FILE",
+	"MISSING_PRIVATE_KEY",
+	"INVALID_PRIVATE_KEY",
+	"WRONG_PRIVATE_KEY",
+	"MISPAIRED_PRIVATE_KEY",
+	"DECRYPTION_FAILED",
+	"MALFORMED_ENCRYPTED_DATA",
+];
+
+const projectDotenvx = (cwd: string): typeof Dotenvx | undefined => {
+	const requireFromApp = createRequire(join(cwd, "package.json"));
+	try {
+		requireFromApp.resolve("@dotenvx/dotenvx");
+	} catch {
+		return undefined;
+	}
+	return requireFromApp("@dotenvx/dotenvx");
+};
+
+export const hasProjectDotenvx = (cwd: string): boolean =>
+	projectDotenvx(cwd) !== undefined;
+
+const decryptWithDotenvx = (cwd: string, files: string[]) => {
+	const dotenvx = projectDotenvx(cwd);
+	if (dotenvx === undefined) return {};
+	const processEnv: Record<string, string> = {};
+	for (const [key, value] of Object.entries(process.env)) {
+		if (key.startsWith("DOTENV_PRIVATE_KEY") && value !== undefined) {
+			processEnv[key] = value;
+		}
+	}
+	try {
+		dotenvx.config({
+			path: files.map((file) => join(cwd, file)),
+			processEnv,
+			overload: true,
+			quiet: true,
+			ignore: DECRYPT_ERRORS,
+		});
+	} catch {
+		return {};
+	}
+	return processEnv;
+};
+
+export type Decryption = "none" | "process environment" | "dotenvx (project)";
+
+export interface DecryptedEnv {
+	resolved: Record<string, string>;
+	missing: [string, EnvEntry][];
+	decryption: Decryption;
+}
+
+export const decryptEnvEntries = (
 	cwd: string,
-): Promise<Record<string, string>> =>
-	Object.fromEntries(
-		Object.entries(await readEnvEntries(cwd)).map(([key, entry]) => [
-			key,
-			entry.value,
-		]),
+	entries: Record<string, EnvEntry>,
+): DecryptedEnv => {
+	const encrypted = Object.entries(entries).filter(([, entry]) =>
+		isEncrypted(entry.value),
 	);
+	const resolved: Record<string, string> = {};
+	const pending: [string, EnvEntry][] = [];
+	for (const [key, entry] of encrypted) {
+		const current = process.env[key];
+		if (isDecrypted(current)) resolved[key] = current;
+		else pending.push([key, entry]);
+	}
+	if (pending.length === 0) {
+		return {
+			resolved,
+			missing: [],
+			decryption: encrypted.length === 0 ? "none" : "process environment",
+		};
+	}
+	const present = new Set(Object.values(entries).map((entry) => entry.file));
+	const decrypted = decryptWithDotenvx(
+		cwd,
+		ENV_FILES.filter((file) => present.has(file)),
+	);
+	const missing: [string, EnvEntry][] = [];
+	for (const [key, entry] of pending) {
+		const value = decrypted[key];
+		if (isDecrypted(value)) resolved[key] = value;
+		else missing.push([key, entry]);
+	}
+	return {
+		resolved,
+		missing,
+		decryption: missing.length < pending.length ? "dotenvx (project)" : "none",
+	};
+};
+
+export interface ProjectEnv {
+	values: Record<string, string>;
+	encrypted: string[];
+	files: string[];
+	decryption: Decryption;
+}
+
+export const readProjectEnv = async (cwd: string): Promise<ProjectEnv> => {
+	const entries = await readEnvEntries(cwd);
+	const { resolved, missing, decryption } = decryptEnvEntries(cwd, entries);
+	const values: Record<string, string> = {};
+	for (const [key, entry] of Object.entries(entries)) {
+		const value = isEncrypted(entry.value) ? resolved[key] : entry.value;
+		if (value !== undefined) values[key] = value;
+	}
+	const present = new Set(Object.values(entries).map((entry) => entry.file));
+	return {
+		values,
+		encrypted: missing.map(([key]) => key),
+		files: ENV_FILES.filter((file) => present.has(file)),
+		decryption,
+	};
+};
 
 export const detectProject = async (cwd: string): Promise<Project> => {
 	const root = resolve(cwd);
@@ -210,12 +335,20 @@ export const detectProject = async (cwd: string): Promise<Project> => {
 		managerOf(root, pkg).then((manager) => manager ?? "npm"),
 		exists(join(root, "tsconfig.json"), "file"),
 		exists(join(root, "src"), "dir"),
-		readEnvFiles(root),
+		readProjectEnv(root),
 	]);
 	const deps = { ...pkg.devDependencies, ...pkg.dependencies };
 	const framework = detectFramework(deps);
 	const typescript = hasTsconfig || "typescript" in deps;
-	return { cwd: root, packageManager, framework, typescript, srcDir, env };
+	return {
+		cwd: root,
+		packageManager,
+		framework,
+		typescript,
+		srcDir,
+		env: env.values,
+		encryptedEnv: env.encrypted,
+	};
 };
 
 export const runCommand = (

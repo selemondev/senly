@@ -685,19 +685,21 @@ yarn dlx @senly/cli doctor
 bunx @senly/cli doctor
 ```
 
-| Check            | What it looks at                                                                                                                                                                                |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Runtime          | Node 24 or later, or Bun.                                                                                                                                                                       |
-| Config           | Your billing file is found and loads.                                                                                                                                                           |
-| Webhook secret   | `SENLY_WEBHOOK_SECRET` is set, or the `secret` option, but not both, and it decodes to 24 to 64 bytes.                                                                                          |
-| Packages         | Every installed or declared package named like Senly, such as `@senly/*`, `senly-*` or `@sennly/*`, is on the [official package list](/docs/manual-setup#install). Any other name is a warning. |
-| Database         | The database in your billing file answers.                                                                                                                                                      |
-| Redis            | The keys your Redis client needs are in `.env`: `REDIS_URL` for ioredis, or `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` and `REDIS_URL` for Upstash.                                   |
-| Schema           | Your tables match the billing file. If not, run `migrate`.                                                                                                                                      |
-| Endpoint secrets | Every stored endpoint secret opens with `SENLY_WEBHOOK_SECRET`. A current secret that doesn't is a failure: run `rotate_secret` on the endpoint. A previous secret that doesn't is a warning.   |
-| Provider keys    | Your payment provider keys are in `.env`.                                                                                                                                                       |
-| Tunnel           | The tunnel keys are set, when the tunnel is enabled.                                                                                                                                            |
-| Routes           | Your running app answers at `/api/billing`. Needs `baseURL` in the billing file or `SENLY_URL`.                                                                                                 |
+| Check            | What it looks at                                                                                                                                                                                                            |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime          | Node 24 or later, or Bun.                                                                                                                                                                                                   |
+| Env files        | Every `.env*` file in the project root, by name only: plaintext secrets in git, `.env.keys` exposure, encrypted values without a key source, and coding agents without deny rules. See [Env file checks](/docs/env-checks). |
+| Config           | Your billing file is found and loads.                                                                                                                                                                                       |
+| Webhook secret   | `SENLY_WEBHOOK_SECRET` is set, or the `secret` option, but not both, and it decodes to 24 to 64 bytes.                                                                                                                      |
+| Packages         | Every installed or declared package named like Senly, such as `@senly/*`, `senly-*` or `@sennly/*`, is on the [official package list](/docs/manual-setup#install). Any other name is a warning.                             |
+| Database         | The database in your billing file answers.                                                                                                                                                                                  |
+| Redis            | The keys your Redis client needs are in `.env`: `REDIS_URL` for ioredis, or `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` and `REDIS_URL` for Upstash.                                                               |
+| Schema           | Your tables match the billing file. If not, run `migrate`.                                                                                                                                                                  |
+| Endpoint secrets | Every stored endpoint secret opens with `SENLY_WEBHOOK_SECRET`. A current secret that doesn't is a failure: run `rotate_secret` on the endpoint. A previous secret that doesn't is a warning.                               |
+| Instance mode    | The mode stored in the database matches the mode the environment selects. A database used in test mode never takes live payments.                                                                                           |
+| Providers        | Each payment provider is active or names its missing variables, and each active network answers its check. A network that gives no answer is reported as inconclusive, apart from passes and failures.                      |
+| Tunnel           | The tunnel keys are set, when the tunnel is enabled.                                                                                                                                                                        |
+| Routes           | Your running app answers at `/api/billing`. Needs `baseURL` in the billing file or `SENLY_URL`.                                                                                                                             |
 
 ```txt
 ■  Schema: Schema is behind: 3 changes pending
@@ -709,7 +711,7 @@ bunx @senly/cli doctor
 └  1 failed, 1 warning
 ```
 
-`doctor` exits with `1` when any check fails. Warnings, such as a dev server that isn't running, still exit with `0`. With `--json`, `data` holds a `checks` array of `{ id, status, message, fix }`, where `status` is `pass`, `warn` or `fail`.
+`doctor` exits with `1` when any check fails. Warnings, such as a dev server that isn't running, still exit with `0`. A check that can't run because an earlier one failed has the status `skip`. When an env value is still encrypted, every check after `Env files` is skipped. With `--json`, stdout holds `{ context, checks, outcome }`: `context` names the env files read and the decryption source, each check is `{ id, status, message, findings }`, and `outcome` is `passed`, `warnings` or `failed`. A finding has `code`, `status`, `file`, `line`, `variables`, `message`, `next`, `docs` and `userActionRequired`. No output holds a variable's value.
 
 ## listen
 

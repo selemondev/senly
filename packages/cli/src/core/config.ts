@@ -4,9 +4,9 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { BILLING_FILE_CANDIDATES } from "@senly/shared";
 import { createJiti } from "jiti";
 
-import { isEncrypted, resolveEncryptedEnv } from "./encrypted-env";
+import { resolveEncryptedEnv } from "./encrypted-env";
 import { CliError } from "./errors";
-import { exists, readEnvEntries } from "./project";
+import { exists, isEncrypted, readEnvEntries } from "./project";
 import { cli } from "./runner";
 
 export interface LoadedConfig {
