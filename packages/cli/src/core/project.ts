@@ -67,7 +67,7 @@ const FRAMEWORK_DEPS: [FrameworkId, string[]][] = [
 	["nitro", ["nitropack", "nitro"]],
 ];
 
-const ENV_FILES = [
+export const ENV_FILES = [
 	".env",
 	".env.local",
 	".env.development",

@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { BILLING_FILE_CANDIDATES } from "@senly/shared";
 import { createJiti } from "jiti";
 
+import { isEncrypted, resolveEncryptedEnv } from "./encrypted-env";
 import { CliError } from "./errors";
 import { exists, readEnvEntries } from "./project";
 import { cli } from "./runner";
@@ -72,10 +73,15 @@ export const discoverConfig = async (opts: {
 	const path = await findConfig(cwd, opts.config);
 	const shown = relative(cwd, path) || path;
 
+	const entries = await readEnvEntries(cwd);
+	const decrypted = resolveEncryptedEnv(cwd, entries);
 	const envOrigins: Record<string, string> = {};
-	for (const [key, entry] of Object.entries(await readEnvEntries(cwd))) {
-		if (process.env[key] !== undefined) continue;
-		process.env[key] = entry.value;
+	for (const [key, entry] of Object.entries(entries)) {
+		const current = process.env[key];
+		if (current !== undefined && !isEncrypted(current)) continue;
+		const value = isEncrypted(entry.value) ? decrypted[key] : entry.value;
+		if (value === undefined) continue;
+		process.env[key] = value;
 		envOrigins[key] = entry.file;
 	}
 

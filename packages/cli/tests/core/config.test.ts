@@ -1,7 +1,9 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
+import { set } from "@dotenvx/dotenvx";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { discoverConfig } from "../../src/core/config";
@@ -108,6 +110,58 @@ describe("discoverConfig", () => {
 		} finally {
 			delete process.env.SENLY_CLI_TEST_BASE_PATH;
 		}
+	});
+
+	describe("encrypted .env values", () => {
+		const NAME = "SENLY_CLI_TEST_ENCRYPTED";
+		const readsSecret = `const value = process.env.${NAME};\n${instance("{ basePath: value }")}`;
+
+		afterEach(() => {
+			delete process.env[NAME];
+		});
+
+		it("refuses with env_not_decrypted before loading the billing file when no key source exists", async () => {
+			const cwd = await fixture({
+				".env": `${NAME}="encrypted:BPUpU/Nq+9LWtMnE/0Z7cT8WlrTHLn4DADt/CYdKqY1Zmm0ICkgk"\n`,
+				"billing.ts": `throw new Error("billing file loaded");\n`,
+			});
+			const error = await captureError(discoverConfig({ cwd }));
+			expect(error.reason).toBe("env_not_decrypted");
+			expect(error.exit).toBe(1);
+			expect(error.data).toEqual({ names: [NAME], files: [".env"] });
+			expect(error.why).toContain("dotenvx run --");
+			expect(process.env[NAME]).toBeUndefined();
+		});
+
+		it("uses a decrypted value already in process.env", async () => {
+			process.env[NAME] = "/already-decrypted";
+			const cwd = await fixture({
+				".env": `${NAME}="encrypted:BPUpU/Nq+9LWtMnE/0Z7cT8WlrTHLn4DADt/CYdKqY1Zmm0ICkgk"\n`,
+				"billing.ts": readsSecret,
+			});
+			expect((await discoverConfig({ cwd })).basePath).toBe(
+				"/already-decrypted",
+			);
+		});
+
+		it("decrypts with the project's own @dotenvx/dotenvx and its .env.keys", async () => {
+			const cwd = await fixture({ "billing.ts": readsSecret });
+			await set(NAME, "/decrypted", {
+				path: join(cwd, ".env"),
+				envKeysFile: join(cwd, ".env.keys"),
+				noArmor: true,
+				noNative: true,
+			});
+			const dotenvx = dirname(
+				createRequire(import.meta.url).resolve("@dotenvx/dotenvx/package.json"),
+			);
+			await mkdir(join(cwd, "node_modules/@dotenvx"), { recursive: true });
+			await symlink(dotenvx, join(cwd, "node_modules/@dotenvx/dotenvx"));
+
+			const loaded = await discoverConfig({ cwd });
+			expect(loaded.basePath).toBe("/decrypted");
+			expect(loaded.envOrigins[NAME]).toBe(".env");
+		});
 	});
 
 	it("throws config_not_found with the init command as the fix", async () => {

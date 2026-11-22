@@ -135,6 +135,7 @@ export const REASON_CLASS = {
 	timeout: "unknown",
 	unknown_outcome: "unknown",
 	invalid_config: "config",
+	env_not_decrypted: "config",
 	paybill_url_invalid: "config",
 	database_unsupported: "config",
 	database_missing: "config",
