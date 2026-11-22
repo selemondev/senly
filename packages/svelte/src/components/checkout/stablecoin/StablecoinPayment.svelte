@@ -522,7 +522,7 @@
 			{asset}
 			{assetLogo}
 			fiat={fill(C.fiatAmount, {
-				currency: clientSnapshot.current?.currency ?? "USD",
+				currency: "USD",
 				amount: fiatAmount(amount),
 			})}
 			countdown={reservedTime}

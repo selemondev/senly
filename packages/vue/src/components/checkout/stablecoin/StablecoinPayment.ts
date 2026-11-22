@@ -560,7 +560,7 @@ export default defineComponent({
 						asset,
 						assetLogo: stablecoinAssetLogo(asset),
 						fiat: fill(C.fiatAmount, {
-							currency: clientSnapshot.value.currency ?? "USD",
+							currency: "USD",
 							amount: fiatAmount(amount),
 						}),
 						countdown,
