@@ -1,6 +1,6 @@
 import { ApiError } from "@senly/errors";
 import type { PaymentAttemptEvent } from "@senly/machines/payment_attempt/payment_attempt.machine";
-import { PaymentProviders } from "@senly/shared";
+import { PaymentIntentStatus, PaymentProviders } from "@senly/shared";
 import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
@@ -29,6 +29,7 @@ export type AttemptStores = {
 
 export type StkAttemptIntent = {
 	id: string;
+	status: string;
 	amount: number;
 	currency: string;
 	phone_number: string;
@@ -306,7 +307,10 @@ export const recordStkAttemptPrompt = (
 				...keyRaw(key ?? null),
 				merchant_request_id: prompt.merchantRequestId,
 			});
-		if (prompt.superseded) {
+		const ended =
+			intent.status !== PaymentIntentStatus.PROCESSING &&
+			!(current && isLivePaymentAttempt(current));
+		if (prompt.superseded || ended) {
 			if (
 				current &&
 				CLOSED_STATUSES[current.status] &&
@@ -357,13 +361,18 @@ export const markStkAttemptOutcomeUnknown = (
 	key: string | undefined,
 ) =>
 	inTransaction(stores, async () => {
-		const current = await liveForKey(
-			stores,
-			intent,
-			await lockAttempts(stores, intent.id),
-			key ?? null,
-		);
+		const attempts = await lockAttempts(stores, intent.id);
 		const change = { last_error: intent.last_error ?? null };
+		const closed = forKey(attempts, key ?? null);
+		if (
+			intent.status !== PaymentIntentStatus.PROCESSING &&
+			closed &&
+			!isLivePaymentAttempt(closed)
+		) {
+			await keep(stores, closed, change);
+			return;
+		}
+		const current = await liveForKey(stores, intent, attempts, key ?? null);
 		if (current.status === "STARTED") {
 			await movePaymentAttempt(stores, current, SEND_UNKNOWN, change);
 		} else {

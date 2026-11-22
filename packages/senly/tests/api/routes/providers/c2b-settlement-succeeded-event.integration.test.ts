@@ -167,6 +167,46 @@ describe.skipIf(skip !== null)(
 			);
 		};
 
+		const succeededIntentAttempts = async () => {
+			const { rows } = await kit.pool.query<{
+				flow: string;
+				status: string;
+				provider_reference: string | null;
+			}>(
+				`select flow, status, provider_reference from payment_attempts
+				  where payment_intent_id in (select id from payment_intents where status = 'SUCCEEDED')`,
+			);
+			return rows;
+		};
+
+		test("a paybill payment that settles an invoice records one settled unsolicited attempt named by its receipt", async () => {
+			const invoice = await seedOpenInvoice(10_000);
+			const body = paybill("QKATTEMPT1", invoice.number);
+
+			// SAFETY: settleC2BConfirmationBody reads only context and body from the route context.
+			await settleC2BConfirmationBody({ context, body } as never, body);
+
+			expect(await succeededIntentAttempts()).toEqual([
+				{
+					flow: "UNSOLICITED",
+					status: "SUCCEEDED",
+					provider_reference: "QKATTEMPT1",
+				},
+			]);
+		});
+
+		test("a paybill payment credited to the customer balance records one settled unsolicited attempt named by its receipt", async () => {
+			await creditToBalance();
+
+			expect(await succeededIntentAttempts()).toEqual([
+				{
+					flow: "UNSOLICITED",
+					status: "SUCCEEDED",
+					provider_reference: "QKBAL00001",
+				},
+			]);
+		});
+
 		test("a paybill payment that settles an invoice writes a payment_intent.succeeded event for its payment intent", async () => {
 			const invoice = await seedOpenInvoice(10_000);
 			const body = paybill("QKSUCC0001", invoice.number);

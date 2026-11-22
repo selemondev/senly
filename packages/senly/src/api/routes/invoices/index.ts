@@ -1714,7 +1714,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 											}
 											const canceled =
 												await cancelUnsentPaymentIntentInTransaction(
-													internalAdapter,
+													ctx.context,
 													intent,
 													writer,
 													"payment_superseded",

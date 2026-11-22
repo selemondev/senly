@@ -5554,7 +5554,7 @@ const autoChargeInvoice = async (
 							continue;
 						}
 						const canceled = await cancelUnsentPaymentIntentInTransaction(
-							internalAdapter,
+							{ adapter, internalAdapter },
 							intent,
 							{
 								apiVersion: context.version,
@@ -5736,7 +5736,7 @@ const autoChargeInvoice = async (
 							? "invoice_amount_reduced"
 							: "invoice_collection_stopped";
 					stoppedPaymentIntent = await cancelUnsentPaymentIntentInTransaction(
-						internalAdapter,
+						{ adapter, internalAdapter },
 						paymentIntent,
 						{
 							apiVersion: context.version,
@@ -5903,7 +5903,7 @@ const settleExhaustedAutoCharge = async (
 			if (linked) {
 				if (!isUnsentPaymentIntent(linked)) return null;
 				const canceled = await cancelUnsentPaymentIntentInTransaction(
-					internalAdapter,
+					{ adapter, internalAdapter },
 					linked,
 					{
 						apiVersion: context.version,

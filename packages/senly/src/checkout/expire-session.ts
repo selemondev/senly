@@ -186,7 +186,7 @@ export const expireOpenCheckoutSession = async (
 						throw paymentInProgress;
 					}
 					const canceled = await cancelUnsentPaymentIntentInTransaction(
-						internalAdapter,
+						context,
 						intent,
 						writer,
 						"checkout_session_expired",

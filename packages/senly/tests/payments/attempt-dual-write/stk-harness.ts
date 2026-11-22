@@ -6,6 +6,7 @@ import { vi } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
+	cancelPaymentIntent,
 	confirmPaymentIntent,
 	retrievePaymentIntent,
 	updatePaymentIntent,
@@ -73,8 +74,12 @@ type Deferred = PromiseWithResolvers<{
 }>;
 
 export type StkPushPlan =
-	| { kind: "accept"; checkoutRequestId: string }
-	| { kind: "hang_up" }
+	| {
+			kind: "accept";
+			checkoutRequestId: string;
+			beforeAnswer?: () => Promise<void>;
+	  }
+	| { kind: "hang_up"; beforeAnswer?: () => Promise<void> }
 	| { kind: "time_out"; late: Deferred };
 
 export const acceptedPush = (checkoutRequestId: string) => ({
@@ -176,8 +181,14 @@ export const startStkHarness = async (
 		stkPush: async () => {
 			const plan = pushPlans.shift();
 			if (!plan) throw new Error("no STK push was expected");
-			if (plan.kind === "accept") return acceptedPush(plan.checkoutRequestId);
-			if (plan.kind === "hang_up") throw new Error("socket hang up");
+			if (plan.kind === "accept") {
+				await plan.beforeAnswer?.();
+				return acceptedPush(plan.checkoutRequestId);
+			}
+			if (plan.kind === "hang_up") {
+				await plan.beforeAnswer?.();
+				throw new Error("socket hang up");
+			}
 			return plan.late.promise;
 		},
 		stkQuery: async ({
@@ -300,6 +311,14 @@ export const startStkHarness = async (
 			headers: { "idempotency-key": randomUUID() },
 		});
 
+	const cancel = (id: string) =>
+		callRoute(cancelPaymentIntent(rateLimiters), {
+			method: "POST",
+			params: { id },
+			body: {},
+			headers: { "idempotency-key": randomUUID() },
+		});
+
 	const retrieve = (id: string) =>
 		callRoute(retrievePaymentIntent(rateLimiters), {
 			method: "GET",
@@ -378,6 +397,7 @@ export const startStkHarness = async (
 		createCustomer,
 		createIntent,
 		confirm,
+		cancel,
 		retrieve,
 		patch,
 		deliverStkCallback,
