@@ -105,6 +105,7 @@ export default defineConfig({
 			files: ["packages/senly/src/**/*.ts"],
 			rules: {
 				"senly/no-direct-time-read": "error",
+				"senly/provider-import-boundary": "error",
 			},
 		},
 		{
@@ -132,6 +133,12 @@ export default defineConfig({
 						],
 					},
 				],
+			},
+		},
+		{
+			files: ["tools/oxlint/**/*.test.ts"],
+			rules: {
+				"eslint/no-restricted-imports": "off",
 			},
 		},
 		{
