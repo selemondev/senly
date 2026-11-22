@@ -179,7 +179,7 @@ export interface ProviderCalls {
 		network: string,
 		method: ProviderCallMethod,
 		run: (signal: AbortSignal) => Promise<T>,
-		isRefusal: (error: unknown) => boolean,
+		isRefusal: (error: Error) => boolean,
 	): Promise<T>;
 	shutdown(): void;
 }
@@ -618,12 +618,9 @@ export const createProviderCalls = (
 			network: string,
 			method: ProviderCallMethod,
 			run: (signal: AbortSignal) => Promise<T>,
-			isRefusal: (error: unknown) => boolean,
+			isRefusal: (error: Error) => boolean,
 		): Promise<T> => {
-			const refusal: { held: boolean; error: unknown } = {
-				held: false,
-				error: undefined,
-			};
+			let heldRefusal: Error | null = null;
 			const timeoutMs = settings.timeoutMs[method];
 			// SAFETY: the breaker action resolves with its task's value, which is T unless a refusal was held.
 			const value = (await breakerFor(network).fire(async () => {
@@ -643,15 +640,14 @@ export const createProviderCalls = (
 				try {
 					return await Promise.race([run(signal), timedOut.promise]);
 				} catch (error) {
-					if (!isRefusal(error)) throw error;
-					refusal.held = true;
-					refusal.error = error;
+					if (!(error instanceof Error) || !isRefusal(error)) throw error;
+					heldRefusal = error;
 					return undefined;
 				} finally {
 					clearTimeout(timer);
 				}
 			})) as T;
-			if (refusal.held) throw refusal.error;
+			if (heldRefusal !== null) throw heldRefusal;
 			return value;
 		},
 		shutdown: () => {

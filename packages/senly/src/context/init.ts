@@ -28,6 +28,7 @@ import {
 import {
 	installDarajaSettings,
 	parseDarajaSettings,
+	requireDarajaSettings,
 	resolveDarajaEnvironment,
 } from "../providers/daraja/settings";
 import { deliverToSenly } from "../providers/daraja/simulator";
@@ -260,6 +261,8 @@ const startSenly = async <Options extends SenlyOptions>(
 	const liveDarajaClient = createDarajaClient({
 		getBaseURL: () => ctx.baseURL,
 		getTunnelURL: () => ctx.tunnelURL,
+		settings: () =>
+			darajaSettings.ok ? darajaSettings.settings : requireDarajaSettings(),
 		tracing,
 	});
 	const darajaAdapter =

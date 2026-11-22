@@ -1,13 +1,24 @@
 import { SenlyError } from "@senly/errors";
 
-import type { ProviderAsset } from "./network";
+import type {
+	ProviderAsset,
+	ProviderDescription,
+	RefundsWithoutPort,
+} from "./network";
 import type {
 	AdapterWith,
 	InboundPort,
 	InboundRoute,
 	PaymentProviderAdapter,
 	ProviderPortName,
+	RefundPort,
 } from "./ports";
+
+export const refundSupport = (
+	port: RefundPort | undefined,
+	withoutPort: RefundsWithoutPort,
+): ProviderDescription["refunds"] =>
+	port === undefined ? withoutPort : "provider";
 
 export const hasPort = <P extends ProviderPortName>(
 	adapter: PaymentProviderAdapter,

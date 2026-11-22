@@ -10,6 +10,7 @@ import {
 	SenlyError,
 } from "@senly/errors";
 import { TransactionStatus } from "@senly/shared";
+import * as z from "zod";
 
 import {
 	type BalancePort,
@@ -29,9 +30,11 @@ import {
 	type ProviderErrors,
 	type ProviderResult,
 	type RefundPort,
+	type RefundsWithoutPort,
 	type RefundStartResult,
 	type StartResult,
 	type StoredFacts,
+	refundSupport,
 	toSafeMinorUnits,
 } from "@/core/payments/contract";
 
@@ -47,11 +50,16 @@ import { refuseDarajaRequests } from "./inactive-client";
 import {
 	classifyProviderInitiationFailure,
 	isFinalProviderRefusal,
+	isRequestNotSent,
 	isSubscriberBusyRefusal,
 } from "./initiation-outcome";
 import { type DarajaSettings, resolveDarajaEnvironment } from "./settings";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "./stk-result-codes";
-import type { DarajaClient, STKQueryResponse } from "./types";
+import type {
+	C2BValidationResponseBody,
+	DarajaClient,
+	STKQueryResponse,
+} from "./types";
 import { isAllowedDarajaCallbackIp, tryNormalizePhoneNumber } from "./utils";
 
 export { createDarajaClient } from "./client";
@@ -89,7 +97,6 @@ export type DarajaDirectClient = Pick<
 	| "transactionStatusQuery"
 	| "b2cPayment"
 	| "accountBalance"
-	| "registerPullUrls"
 	| "pullTransactions"
 	| "parsePullTransactions"
 >;
@@ -116,7 +123,7 @@ export const requireDarajaAdapter = (
 	return adapter;
 };
 
-export const isDarajaRefusal = (error: unknown): boolean =>
+export const isDarajaRefusal = (error: Error): boolean =>
 	isFinalProviderRefusal(error) ||
 	isSubscriberBusyRefusal(error) ||
 	(error instanceof ApiError && error.errorCode === "PAYMENT_METHOD_INACTIVE");
@@ -125,6 +132,8 @@ export interface DarajaAdapterConfig {
 	client: DarajaClient;
 	settings: DarajaSettings;
 }
+
+const DARAJA_REFUNDS_WITHOUT_PORT: RefundsWithoutPort = "none";
 
 const DARAJA_ERRORS: ProviderErrors = {
 	codes: {
@@ -136,15 +145,19 @@ const DARAJA_ERRORS: ProviderErrors = {
 	fallback: "unknown_error",
 };
 
-const providerCodeOf = (error: ApiError): string => {
-	const code = error.context?.provider_code;
-	return typeof code === "string" && code !== "" ? code : error.errorCode;
-};
+const providerCodeSchema = z.string().min(1);
 
-const unavailable = (error: unknown): never => {
+const providerCodeOf = (error: ApiError): string =>
+	providerCodeSchema.safeParse(error.context?.provider_code).data ??
+	error.errorCode;
+
+const unavailable = (error: Error): never => {
 	if (error instanceof ProviderUnavailableError) throw error;
 	throw new ProviderUnavailableError();
 };
+
+const isLocalDefect = (error: Error): boolean =>
+	error instanceof SenlyError || error instanceof z.ZodError;
 
 const startResultFrom = async <T, Started extends { kind: "started" }>(
 	run: () => Promise<T>,
@@ -153,34 +166,38 @@ const startResultFrom = async <T, Started extends { kind: "started" }>(
 	try {
 		return started(await run());
 	} catch (error) {
+		if (!(error instanceof Error)) throw error;
+		if (isRequestNotSent(error)) {
+			return { kind: "not_sent", reason: "request_not_sent" };
+		}
 		if (isFinalProviderRefusal(error)) {
 			return { kind: "refused", providerCode: providerCodeOf(error) };
 		}
 		if (error instanceof ApiError) return { kind: "outcome_unknown" };
+		if (isLocalDefect(error)) throw error;
 		return unavailable(error);
 	}
 };
 
-const scalarFacts = (value: Record<string, unknown>): Facts => {
-	const facts: Facts = {};
-	for (const [key, field] of Object.entries(value)) {
-		if (
-			typeof field === "string" ||
-			typeof field === "number" ||
-			typeof field === "boolean" ||
-			field === null
-		) {
-			facts[key] = field;
-		}
-	}
-	return facts;
+const readFailure = (error: Error): never => {
+	if (isLocalDefect(error)) throw error;
+	return unavailable(error);
 };
+
+const scalarFacts = (
+	value: Readonly<Record<string, string | number | boolean | null>>,
+): Facts => ({ ...value });
+
+const settledFactsSchema = z.object({
+	receipt: z.string(),
+	amount: z.number(),
+});
 
 const settledFromEvents = (
 	events: readonly StoredFacts[],
 ): ProviderResult | null => {
 	for (const event of [...events].reverse()) {
-		const { result_code: resultCode, receipt, amount } = event.facts;
+		const resultCode = event.facts.result_code;
 		if (resultCode === undefined || resultCode === null) continue;
 		if (String(resultCode) !== "0") {
 			return {
@@ -189,11 +206,12 @@ const settledFromEvents = (
 				raw: event.facts,
 			};
 		}
-		if (typeof receipt === "string" && typeof amount === "number") {
+		const settled = settledFactsSchema.safeParse(event.facts);
+		if (settled.success) {
 			return {
 				status: "succeeded",
-				amount: fromMinorUnits(amount, KES),
-				receipt,
+				amount: fromMinorUnits(settled.data.amount, KES),
+				receipt: settled.data.receipt,
 				payer: null,
 				raw: event.facts,
 			};
@@ -201,10 +219,6 @@ const settledFromEvents = (
 	}
 	return null;
 };
-
-type DecodedBody =
-	| { readable: true; body: unknown }
-	| { readable: false; result: InboundResult };
 
 const unreadable = (
 	request: InboundRequest,
@@ -223,51 +237,46 @@ const unreadable = (
 	return result;
 };
 
-const decodeBody = (
+const readCallback = <T>(
 	request: InboundRequest,
-	response?: InboundResponse,
-): DecodedBody => {
-	try {
-		return {
-			readable: true,
-			body: JSON.parse(new TextDecoder().decode(request.body)),
-		};
-	} catch (error) {
-		return {
-			readable: false,
-			result: unreadable(
-				request,
-				"BODY_NOT_JSON",
-				error instanceof Error ? error.message : "not JSON",
-				response,
-			),
-		};
-	}
-};
-
-const parseWith = <T>(
-	request: InboundRequest,
-	parse: (body: unknown) => T,
+	decode: (text: string) => T,
 	handle: (parsed: T) => InboundResult,
 	response?: InboundResponse,
 ): InboundResult => {
-	const decoded = decodeBody(request, response);
-	if (!decoded.readable) return decoded.result;
 	let parsed: T;
 	try {
-		parsed = parse(decoded.body);
+		parsed = decode(new TextDecoder().decode(request.body));
 	} catch (error) {
-		return unreadable(
-			request,
-			"BODY_SCHEMA_MISMATCH",
-			error instanceof Error ? error.message : "schema mismatch",
-			response,
-		);
+		if (error instanceof SyntaxError) {
+			return unreadable(
+				request,
+				"BODY_NOT_JSON",
+				"The body is not valid JSON.",
+				response,
+			);
+		}
+		if (error instanceof z.ZodError) {
+			return unreadable(
+				request,
+				"BODY_SCHEMA_MISMATCH",
+				error.issues
+					.map((issue) => `${issue.path.join(".") || "body"}: ${issue.code}`)
+					.join("; "),
+				response,
+			);
+		}
+		throw error;
 	}
 	return handle(parsed);
 };
 
-const jsonResponse = (body: unknown): InboundResponse => ({
+const decodeStkCallback = (text: string) =>
+	parseStkCallbackBody(JSON.parse(text));
+
+const decodeC2BCallback = (text: string) =>
+	parseC2BCallbackBody(JSON.parse(text));
+
+const jsonResponse = (body: C2BValidationResponseBody): InboundResponse => ({
 	status: 200,
 	headers: { "content-type": "application/json" },
 	body: JSON.stringify(body),
@@ -360,13 +369,14 @@ export const createDarajaAdapter = (
 				nextAction: { type: "approve_on_phone" },
 			};
 		},
-		send: (send, signal) =>
-			startResultFrom(
+		send: (send, signal) => {
+			const amount = toSafeMinorUnits(send.amount, KES);
+			return startResultFrom(
 				() =>
 					client.stkPush(
 						{
 							phone_number: send.payer,
-							amount: toSafeMinorUnits(send.amount, KES),
+							amount,
 							account_reference: send.reference,
 						},
 						{ signal },
@@ -375,7 +385,8 @@ export const createDarajaAdapter = (
 					kind: "started",
 					providerReference: ack.CheckoutRequestID,
 				}),
-			),
+			);
+		},
 		query: async (query, signal) => {
 			const stored = settledFromEvents(query.events);
 			if (stored) return stored;
@@ -392,7 +403,8 @@ export const createDarajaAdapter = (
 				if (error instanceof ApiError) {
 					return { status: "pending", raw: { code: providerCodeOf(error) } };
 				}
-				return unavailable(error);
+				if (!(error instanceof Error)) throw error;
+				return readFailure(error);
 			}
 			if (
 				response.ResponseCode === "0" &&
@@ -441,7 +453,8 @@ export const createDarajaAdapter = (
 				);
 			} catch (error) {
 				if (error instanceof ApiError) return { status: "not_found" };
-				return unavailable(error);
+				if (!(error instanceof Error)) throw error;
+				return readFailure(error);
 			}
 			return { status: "pending", transfers: [] };
 		},
@@ -454,7 +467,7 @@ export const createDarajaAdapter = (
 				method: "POST",
 				path: DARAJA_INBOUND_PATHS.stkCallback,
 				handle: async (request) =>
-					parseWith(request, parseStkCallbackBody, (callback) => ({
+					readCallback(request, decodeStkCallback, (callback) => ({
 						kind: "accepted",
 						eventId: buildDarajaStkEventFingerprint(callback),
 						providerCode: String(callback.result_code),
@@ -479,9 +492,9 @@ export const createDarajaAdapter = (
 				method: "POST",
 				path: DARAJA_INBOUND_PATHS.c2bValidation,
 				handle: async (request) =>
-					parseWith(
+					readCallback(
 						request,
-						parseC2BCallbackBody,
+						decodeC2BCallback,
 						(callback): InboundResult =>
 							callback.business_short_code === shortCode
 								? {
@@ -504,7 +517,7 @@ export const createDarajaAdapter = (
 				method: "POST",
 				path: DARAJA_INBOUND_PATHS.c2bConfirmation,
 				handle: async (request) =>
-					parseWith(request, parseC2BCallbackBody, (callback): InboundResult =>
+					readCallback(request, decodeC2BCallback, (callback): InboundResult =>
 						callback.business_short_code === shortCode
 							? {
 									kind: "accepted",
@@ -556,20 +569,19 @@ export const createDarajaAdapter = (
 			if (error instanceof ApiError) {
 				return { status: "pending", raw: { code: providerCodeOf(error) } };
 			}
-			return unavailable(error);
+			if (!(error instanceof Error)) throw error;
+			return readFailure(error);
 		}
 		return { status: "pending", raw: null };
 	};
 
 	const refund: RefundPort = {
-		start: (start, signal) =>
-			startResultFrom(
+		start: (start, signal) => {
+			const amount = toSafeMinorUnits(start.amount, KES);
+			return startResultFrom(
 				() =>
 					client.reversalRequest(
-						{
-							transaction_id: start.receipt,
-							amount: toSafeMinorUnits(start.amount, KES),
-						},
+						{ transaction_id: start.receipt, amount },
 						{ signal },
 					),
 				(ack): RefundStartResult =>
@@ -579,20 +591,22 @@ export const createDarajaAdapter = (
 								providerRefundReference: ack.OriginatorConversationID,
 							}
 						: { kind: "refused", providerCode: ack.ResponseCode },
-			),
+			);
+		},
 		query: (query, signal) =>
 			statusQuery(query.providerRefundReference, query.events, signal),
 	};
 
 	const payout: PayoutPort = {
-		start: (start, signal) =>
-			startResultFrom(
+		start: (start, signal) => {
+			const amount = toSafeMinorUnits(start.amount, KES);
+			return startResultFrom(
 				() =>
 					client.b2cPayment(
 						{
 							originator_conversation_id: start.reference,
 							phone_number: start.recipient,
-							amount: toSafeMinorUnits(start.amount, KES),
+							amount,
 							command_id: "BusinessPayment",
 							remarks: "Payout",
 						},
@@ -602,7 +616,8 @@ export const createDarajaAdapter = (
 					kind: "started",
 					providerPayoutReference: ack.OriginatorConversationID,
 				}),
-			),
+			);
+		},
 		query: (query, signal) =>
 			statusQuery(query.providerPayoutReference, query.events, signal),
 	};
@@ -634,7 +649,7 @@ export const createDarajaAdapter = (
 			describeDaraja({
 				account: shortCode,
 				testnet: settings.environment === "sandbox",
-				refunds: settings.refund === undefined ? "none" : "provider",
+				refunds: refundSupport(adapter.refund, DARAJA_REFUNDS_WITHOUT_PORT),
 			}),
 		collect,
 		inbound,
@@ -655,7 +670,8 @@ export const createDarajaAdapter = (
 						latestTime: null,
 					};
 				}
-				return unavailable(error);
+				if (!(error instanceof Error)) throw error;
+				return readFailure(error);
 			}
 			return { outcome: "passed", code: null, results: [], latestTime: null };
 		},
@@ -680,7 +696,7 @@ export const createInactiveDarajaAdapter = (
 			describeDaraja({
 				account: null,
 				testnet: resolveDarajaEnvironment() === "sandbox",
-				refunds: "none",
+				refunds: refundSupport(undefined, DARAJA_REFUNDS_WITHOUT_PORT),
 			}),
 		collect: {
 			normalizePayer: (_network, value) => tryNormalizePhoneNumber(value),

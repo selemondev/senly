@@ -217,6 +217,8 @@ export interface DarajaCallOptions {
 	signal: AbortSignal;
 }
 
+type DarajaPayload = Readonly<Record<string, string | number | undefined>>;
+
 const untilAborted = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => {
 	if (signal.aborted) return Promise.reject(signal.reason);
 	const { promise, resolve, reject } = Promise.withResolvers<T>();
@@ -252,7 +254,7 @@ export const createDarajaClient = (config?: {
 	};
 	const post = <Schema extends z.ZodType>(
 		path: string,
-		payload: unknown,
+		payload: DarajaPayload,
 		schema: Schema,
 		signal: AbortSignal,
 		app: DarajaApp = "primary",
@@ -260,7 +262,7 @@ export const createDarajaClient = (config?: {
 		untilAborted(send(path, payload, schema, signal, app), signal);
 	const send = <Schema extends z.ZodType>(
 		path: string,
-		payload: unknown,
+		payload: DarajaPayload,
 		schema: Schema,
 		signal: AbortSignal,
 		app: DarajaApp,

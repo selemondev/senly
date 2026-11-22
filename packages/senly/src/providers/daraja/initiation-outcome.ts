@@ -45,6 +45,9 @@ const failedBeforeSend = (cause: unknown): boolean => {
 	return isBreakerRefusal(cause);
 };
 
+export const isRequestNotSent = (cause: Error): boolean =>
+	failedBeforeSend(cause);
+
 export const classifyProviderInitiationFailure = (
 	cause: unknown,
 ): ProviderInitiationFailure => {
