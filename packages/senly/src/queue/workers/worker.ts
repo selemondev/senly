@@ -213,6 +213,10 @@ import {
 } from "@/core/payments/send-state";
 import { sweepIntent } from "@/core/payments/status-sweeper";
 import {
+	bookStkDuplicateCharge,
+	runStkDuplicateChargeEffects,
+} from "@/core/payments/stk-duplicate-charge";
+import {
 	resolveReversalTransactionId,
 	stkAccountReference,
 	stkReceiptNumber,
@@ -1632,8 +1636,12 @@ const confirmStkCallbackWithDaraja = async (
 	verifier: StkCallbackVerifier,
 ): Promise<boolean> => {
 	const success = data.result_code === 0;
+	const secondPromptSuccess =
+		success &&
+		paymentIntent.provider_transaction_id !== data.provider_transaction_id;
 	if (
-		paymentIntent.status === PaymentIntentStatus.SUCCEEDED ||
+		(paymentIntent.status === PaymentIntentStatus.SUCCEEDED &&
+			!secondPromptSuccess) ||
 		(!success &&
 			(paymentIntent.status === PaymentIntentStatus.FAILED ||
 				paymentIntent.status === PaymentIntentStatus.CANCELED))
@@ -1892,6 +1900,7 @@ const settlePaymentCallback = async (
 								receiptHolder,
 								balanceApplication,
 								reconciliation,
+								duplicateCharge: null,
 							};
 						}
 
@@ -1899,6 +1908,8 @@ const settlePaymentCallback = async (
 							(await internalAdapter.findPaymentIntentById(
 								data.payment_intent_id,
 							)) ?? paymentIntent;
+						const promptHistory = stkPromptHistory(latestIntent);
+						const replacedPrompt = latestIntent.provider_transaction_id;
 						const transitioned =
 							await internalAdapter.updatePaymentIntentStatusIfCurrent(
 								data.payment_intent_id,
@@ -1907,7 +1918,17 @@ const settlePaymentCallback = async (
 									status: PaymentIntentStatus.SUCCEEDED,
 									provider_transaction_id: data.provider_transaction_id,
 									provider_metadata: {
-										...stkPromptHistory(latestIntent),
+										...promptHistory,
+										...(replacedPrompt &&
+											replacedPrompt !== data.provider_transaction_id && {
+												earlier_checkout_request_ids: [
+													...new Set([
+														...(promptHistory.earlier_checkout_request_ids ??
+															[]),
+														replacedPrompt,
+													]),
+												],
+											}),
 										...stkResultMetadata(data, merchantRequestId),
 									},
 									completed_at: now(),
@@ -1916,13 +1937,47 @@ const settlePaymentCallback = async (
 
 						let invoicePayment: InvoicePaymentOutcome = null;
 						if (!transitioned) {
+							const duplicateCharge =
+								data.provider_receipt_number && data.amount !== undefined
+									? await bookStkDuplicateCharge(
+											{
+												adapter,
+												internalAdapter,
+												internalQueues: context.internalQueues,
+											},
+											{
+												paymentIntentId: data.payment_intent_id,
+												checkoutRequestId: data.provider_transaction_id,
+												receiptNumber: data.provider_receipt_number,
+												amount: data.amount,
+												receipt: paybillReceipt,
+											},
+											{
+												apiVersion,
+												requestId: `cb:${data.provider_transaction_id}`,
+											},
+										)
+									: null;
 							await internalAdapter.updateProviderEventRecord(
 								providerEvent.id,
 								{
-									status: ProviderEventRecordStatus.IGNORED,
+									status: duplicateCharge
+										? ProviderEventRecordStatus.PROCESSED
+										: ProviderEventRecordStatus.IGNORED,
 									processed_at: realClock.now(),
 								},
 							);
+							if (duplicateCharge) {
+								return {
+									paymentIntent: null,
+									providerEvent,
+									invoicePayment: null,
+									receiptHolder: null,
+									balanceApplication: null,
+									reconciliation: null,
+									duplicateCharge,
+								};
+							}
 						} else {
 							await recordStkPaymentTransaction(
 								internalAdapter,
@@ -1955,6 +2010,7 @@ const settlePaymentCallback = async (
 							receiptHolder: null,
 							balanceApplication: null,
 							reconciliation: null,
+							duplicateCharge: null,
 						};
 					},
 					event: (result) =>
@@ -2024,6 +2080,7 @@ const settlePaymentCallback = async (
 							receiptHolder: null,
 							balanceApplication: null,
 							reconciliation: null,
+							duplicateCharge: null,
 						},
 						event: null,
 					};
@@ -2032,8 +2089,12 @@ const settlePaymentCallback = async (
 			}
 		})();
 
-		const { receiptHolder, balanceApplication, reconciliation } =
-			paymentIntentSucceeded.result;
+		const {
+			receiptHolder,
+			balanceApplication,
+			reconciliation,
+			duplicateCharge,
+		} = paymentIntentSucceeded.result;
 		if (receiptHolder) {
 			context.logger.error(
 				new Error(
@@ -2113,7 +2174,22 @@ const settlePaymentCallback = async (
 				{ requireTransaction: true },
 			);
 		}
-		if (!newlySucceededPaymentIntent) {
+		if (duplicateCharge) {
+			await recordCallbackOutcome(context, data.provider_callback_id, {
+				outcome: ProviderCallbackOutcome.PROCESSED,
+				outcome_code: "duplicate_charge_refunded",
+				payment_intent_id: duplicateCharge.paymentIntent.id,
+				provider_event_record_id:
+					paymentIntentSucceeded.result.providerEvent?.id,
+				receipt_number: data.provider_receipt_number,
+				amount: data.amount,
+			});
+			await runStkDuplicateChargeEffects(
+				context,
+				duplicateCharge,
+				data.provider_account_id,
+			);
+		} else if (!newlySucceededPaymentIntent) {
 			await recordCallbackOutcome(context, data.provider_callback_id, {
 				outcome: ProviderCallbackOutcome.DUPLICATE,
 				payment_intent_id: data.payment_intent_id,
