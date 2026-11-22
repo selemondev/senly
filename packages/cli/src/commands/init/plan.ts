@@ -14,7 +14,25 @@ import {
 	type FileChange,
 	planAgentFiles,
 } from "../agents/targets";
-import { appendEnv, type EnvAnswers, envKeys } from "./env";
+import {
+	appendEnv,
+	type EnvAnswers,
+	envKeys,
+	namesOnly,
+	providerBlocks,
+} from "./env";
+import {
+	AGENTS_FILE,
+	appendLines,
+	CLAUDE_DENY,
+	CLAUDE_SETTINGS,
+	CURSORIGNORE,
+	CURSORIGNORE_LINES,
+	ENV_EXAMPLE,
+	GITIGNORE_ENV_LINES,
+	mergeClaudeSettings,
+	upsertSecretsSection,
+} from "./secrets";
 import type { DatabaseId, RedisId } from "./stack";
 import { DEV_PORTS, TEMPLATES } from "./templates";
 import { addTunnelPlugin } from "./templates/shared";
@@ -193,7 +211,7 @@ const planFile = (
 	return planned(file.patch?.(before) ?? null);
 };
 
-const planAgentFile = (change: FileChange): PlannedFile => ({
+const planChange = (change: FileChange): PlannedFile => ({
 	path: change.path,
 	before: change.before,
 	after: change.after,
@@ -206,27 +224,6 @@ const planAgentFile = (change: FileChange): PlannedFile => ({
 	manual: "",
 });
 
-const ignores = (line: string, name: string): boolean => {
-	const pattern = line
-		.trim()
-		.replace(/^\//, "")
-		.replace(/^(\*\*\/)+/, "");
-	if (pattern === "" || pattern.startsWith("#") || pattern.startsWith("!"))
-		return false;
-	if (pattern.endsWith("/") || pattern.includes("/")) return false;
-	const source = pattern
-		.split("")
-		.map((char) =>
-			char === "*"
-				? "[^/]*"
-				: char === "?"
-					? "[^/]"
-					: char.replace(/[.+^${}()|[\]\\]/g, "\\$&"),
-		)
-		.join("");
-	return new RegExp(`^${source}$`).test(name);
-};
-
 const STUDIO_DIR = ".senly";
 
 const ignoresDirectory = (line: string, name: string): boolean => {
@@ -238,31 +235,42 @@ const ignoresDirectory = (line: string, name: string): boolean => {
 	return pattern === name;
 };
 
-const planGitignore = (before: string | null, envPath: string): PlannedFile => {
-	const lines = before?.split("\n") ?? [];
-	const missing = [
-		...(lines.some((line) => ignores(line, envPath)) ? [] : [envPath]),
-		...(lines.some((line) => ignoresDirectory(line, STUDIO_DIR))
-			? []
-			: [`${STUDIO_DIR}/`]),
-	];
-	const after =
-		before === null
-			? `node_modules\n${missing.join("\n")}\n`
-			: missing.length === 0
-				? before
-				: `${before}${before === "" || before.endsWith("\n") ? "" : "\n"}${missing.join("\n")}\n`;
-	return {
+const planGitignore = (before: string | null): PlannedFile => {
+	const studioIgnored = (before ?? "")
+		.split("\n")
+		.some((line) => ignoresDirectory(line, STUDIO_DIR));
+	return planChange({
 		path: ".gitignore",
 		before,
-		after,
-		status:
-			before === null
-				? "create"
-				: missing.length === 0
-					? "unchanged"
-					: "update",
-		manual: "",
+		after: appendLines(before ?? "node_modules\n", [
+			...GITIGNORE_ENV_LINES,
+			...(studioIgnored ? [] : [`${STUDIO_DIR}/`]),
+		]),
+	});
+};
+
+const planAgentsSecrets = (
+	agentFiles: PlannedFile[],
+	before: string | null,
+): PlannedFile => {
+	const planned = agentFiles.find((file) => file.path === AGENTS_FILE);
+	return planChange({
+		path: AGENTS_FILE,
+		before,
+		after: upsertSecretsSection(planned?.after ?? before),
+	});
+};
+
+const planClaudeSettings = (before: string | null): PlannedFile => {
+	const after = mergeClaudeSettings(before);
+	if (after !== null)
+		return planChange({ path: CLAUDE_SETTINGS, before, after });
+	return {
+		path: CLAUDE_SETTINGS,
+		before,
+		after: before ?? "",
+		status: "manual",
+		manual: `Add these entries to permissions.deny:\n${CLAUDE_DENY.map((rule) => `  "${rule}"`).join(",\n")}`,
 	};
 };
 
@@ -304,7 +312,7 @@ export const planInit = async (input: {
 	const hasEnv = await exists(join(cwd, ".env"), "file");
 	const hasEnvLocal = await exists(join(cwd, ".env.local"), "file");
 	const envPath = !hasEnv && hasEnvLocal ? ".env.local" : ".env";
-	files.push(planGitignore(await readText(join(cwd, ".gitignore")), envPath));
+	files.push(planGitignore(await readText(join(cwd, ".gitignore"))));
 
 	const agentFiles =
 		input.agents.length === 0
@@ -316,22 +324,49 @@ export const planInit = async (input: {
 						project.packageManager,
 						billing || undefined,
 					)
-				).map(planAgentFile);
-	files.push(...agentFiles);
+				).map(planChange);
+	files.push(
+		...agentFiles.filter((file) => file.path !== AGENTS_FILE),
+		planAgentsSecrets(agentFiles, await readText(join(cwd, AGENTS_FILE))),
+	);
+	if (input.agents.includes("claude")) {
+		files.push(planClaudeSettings(await readText(join(cwd, CLAUDE_SETTINGS))));
+	}
+	if (input.agents.includes("cursor")) {
+		const before = await readText(join(cwd, CURSORIGNORE));
+		files.push(
+			planChange({
+				path: CURSORIGNORE,
+				before,
+				after: appendLines(before, CURSORIGNORE_LINES),
+			}),
+		);
+	}
 
+	const keys = envKeys({
+		answers: input.answers,
+		tunnel: input.tunnel,
+		database: input.database,
+		redis: input.redis,
+		appUrl: URL_ENV.some((key) => Object.hasOwn(project.env, key))
+			? null
+			: `http://localhost:${DEV_PORTS[framework]}`,
+	});
+	const blocks = providerBlocks();
 	const envBefore = await readText(join(cwd, envPath));
-	const env = appendEnv(
-		envBefore,
-		envKeys({
-			answers: input.answers,
-			tunnel: input.tunnel,
-			database: input.database,
-			redis: input.redis,
-			appUrl: URL_ENV.some((key) => Object.hasOwn(project.env, key))
-				? null
-				: `http://localhost:${DEV_PORTS[framework]}`,
+	const env = appendEnv(envBefore, keys, project.env, blocks);
+	const exampleBefore = await readText(join(cwd, ENV_EXAMPLE));
+	files.push(
+		planChange({
+			path: ENV_EXAMPLE,
+			before: exampleBefore,
+			after: appendEnv(
+				exampleBefore,
+				namesOnly(keys),
+				{},
+				blocks.map((block) => ({ ...block, keys: namesOnly(block.keys) })),
+			).content,
 		}),
-		project.env,
 	);
 
 	const pkg = await readManifest(join(cwd, "package.json"));

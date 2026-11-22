@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 
@@ -6,6 +6,7 @@ import { CANDIDATES } from "../../core/config";
 import { CliError } from "../../core/errors";
 import { exists, type PackageManager } from "../../core/project";
 import { plain } from "../../core/redact";
+import { AGENTS_FILE, isSecretsOnly } from "../init/secrets";
 import {
 	hasBlock,
 	removeBlock,
@@ -128,10 +129,14 @@ const SIGNS: Record<AgentId, string[]> = {
 	windsurf: [".windsurf", ".windsurfrules"],
 };
 
+const signals = (cwd: string, path: string): boolean => {
+	const full = join(cwd, path);
+	if (!existsSync(full)) return false;
+	return path !== AGENTS_FILE || !isSecretsOnly(readFileSync(full, "utf8"));
+};
+
 export const detectAgents = (cwd: string): AgentId[] =>
-	AGENT_IDS.filter((agent) =>
-		SIGNS[agent].some((path) => existsSync(join(cwd, path))),
-	);
+	AGENT_IDS.filter((agent) => SIGNS[agent].some((path) => signals(cwd, path)));
 
 export const parseAgentList = (
 	value: string,

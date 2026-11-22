@@ -74,8 +74,6 @@ const FRAMEWORK_OPTIONS = Object.entries(FRAMEWORK_LABELS).flatMap(
 
 const DEFAULT_APP_NAME = "my-app";
 
-const SKIPPED = "skipped";
-
 const count = (n: number, one: string, many = `${one}s`): string =>
 	`${n} ${n === 1 ? one : many}`;
 
@@ -166,6 +164,10 @@ const options = {
 		short: "y",
 		summary: "Confirm writing files without asking",
 	},
+	"dry-run": {
+		type: "boolean",
+		summary: "Show the planned file changes without writing them",
+	},
 } as const;
 
 const SCAFFOLDED_SCHEMA = t.object({
@@ -183,6 +185,7 @@ export default defineCommand({
 		"npx @senly/cli init",
 		"npx @senly/cli init --framework next --yes",
 		"npx @senly/cli init --dialect mysql --redis upstash --no-install --yes",
+		"npx @senly/cli init --agent claude --dry-run",
 	],
 	notes: [
 		`Frameworks: ${Object.keys(TEMPLATES).join(", ")}.`,
@@ -198,6 +201,13 @@ export default defineCommand({
 		billing: t.string("Billing file path, relative to the app"),
 		scaffolded: t.nullable(SCAFFOLDED_SCHEMA),
 		files: t.array(t.string(), "Files created or updated"),
+		changes: t.array(
+			t.object({
+				path: t.string("File path, relative to the app"),
+				status: t.enum(["create", "update", "unchanged", "manual"]),
+			}),
+			"Every file init plans, with its status",
+		),
 		manual: t.array(t.string(), "Files that need a hand edit"),
 		env: t.object({
 			added: t.array(t.string(), "Keys added to the env file"),
@@ -217,7 +227,7 @@ export default defineCommand({
 				upToDate: t.boolean("Whether the database already matched"),
 			}),
 		),
-		outcome: t.enum(["created", "unchanged"]),
+		outcome: t.enum(["created", "unchanged", "planned"]),
 	}),
 	run: async ({ options: opts, cwd: base, output, mode, prompts }) => {
 		const ask = mode.interactive && !opts.yes;
@@ -402,6 +412,16 @@ export default defineCommand({
 			);
 
 		if (await needsScaffold(base)) {
+			if (opts["dry-run"]) {
+				throw new CliError({
+					reason: "invalid_arguments",
+					message:
+						"Can't plan a new app with --dry-run. The folder has no package.json.",
+					rows: [["Folder", base]],
+					fix: { text: "Run init without --dry-run to create the app first." },
+					data: { option: "--dry-run" },
+				});
+			}
 			let framework: ScaffoldFramework;
 			if (chosen.framework === "remix") {
 				throw new CliError({
@@ -689,36 +709,15 @@ export default defineCommand({
 		});
 		let tunnel =
 			opts.tunnel || (existing?.source.includes("cloudflare(") ?? false);
-		if (ask) {
-			if (!("DARAJA_CONSUMER_KEY" in project.env)) {
-				const key = await track(
-					prompts.text({
-						option: "DARAJA_CONSUMER_KEY",
-						message:
-							"Payment provider sandbox consumer key (leave empty to skip)",
-						defaultValue: SKIPPED,
-					}),
-				);
-				answers.consumerKey = key === SKIPPED ? "" : key;
-			}
-			if (answers.consumerKey && !("DARAJA_CONSUMER_SECRET" in project.env)) {
-				answers.consumerSecret = await track(
-					prompts.password({
-						option: "DARAJA_CONSUMER_SECRET",
-						message: "Sandbox consumer secret (leave empty to skip)",
-					}),
-				);
-			}
-			if (!tunnel) {
-				tunnel = await track(
-					prompts.confirm({
-						option: "--tunnel",
-						message:
-							"Add the dev tunnel? It gives payment callbacks a public URL to this machine.",
-						initialValue: false,
-					}),
-				);
-			}
+		if (ask && !tunnel) {
+			tunnel = await track(
+				prompts.confirm({
+					option: "--tunnel",
+					message:
+						"Add the dev tunnel? It gives payment callbacks a public URL to this machine.",
+					initialValue: false,
+				}),
+			);
 		}
 		chosen.tunnel = tunnel;
 
@@ -766,7 +765,30 @@ export default defineCommand({
 			(file) => file.status === "create" || file.status === "update",
 		);
 		const manual = plan.files.filter((file) => file.status === "manual");
-		const envChanged = plan.env.added.length > 0;
+		const envChanged = plan.env.after !== plan.env.before;
+		const envStatus: FileStatus = !envChanged
+			? "unchanged"
+			: plan.env.before === null
+				? "create"
+				: "update";
+		const changes = [
+			...plan.files.map(({ path, status }) => ({ path, status })),
+			{ path: plan.env.path, status: envStatus },
+		];
+		const showPlan = (): void => {
+			output.note(
+				renderTree(
+					changes.map(({ path, status }) => ({
+						path,
+						label:
+							path === plan.env.path && plan.env.added.length > 0
+								? `${STATUS_LABELS[status]}: ${plan.env.added.length} keys`
+								: STATUS_LABELS[status],
+					})),
+				),
+				"Plan",
+			);
+		};
 		const install = opts.install ? plan.install.packages : [];
 		const command = plan.install.command;
 		const installReport =
@@ -941,7 +963,7 @@ export default defineCommand({
 				: []),
 		];
 		const document = (
-			outcome: "created" | "unchanged",
+			outcome: "created" | "unchanged" | "planned",
 			written: string[],
 			migrated: Migrated,
 			envAdded: string[],
@@ -952,6 +974,7 @@ export default defineCommand({
 			billing: plan.billing,
 			scaffolded,
 			files: written,
+			changes,
 			manual: manual.map((file) => file.path),
 			env: { added: envAdded, empty: plan.env.empty },
 			install: installReport,
@@ -959,11 +982,13 @@ export default defineCommand({
 			migration: migrated.report,
 			outcome,
 		});
+		const notMigrated: Migrated = { report: null, next: [] };
 
 		if (writes.length === 0 && !envChanged && install.length === 0) {
+			showPlan();
 			showManual();
 			remind();
-			const migrated = await migrate();
+			const migrated = opts["dry-run"] ? notMigrated : await migrate();
 			output.success(
 				manual.length === 0 ? "Already set up" : "Nothing else to change",
 			);
@@ -975,23 +1000,7 @@ export default defineCommand({
 			};
 		}
 
-		output.note(
-			renderTree([
-				...plan.files.map((file) => ({
-					path: file.path,
-					label: STATUS_LABELS[file.status],
-				})),
-				...(envChanged
-					? [
-							{
-								path: plan.env.path,
-								label: `${plan.env.before === null ? "new" : "edit"}: ${plan.env.added.length} keys`,
-							},
-						]
-					: []),
-			]),
-			"Plan",
-		);
+		showPlan();
 		for (const file of writes) output.diff(file.path, file.before, file.after);
 		if (envChanged) {
 			output.diff(
@@ -999,6 +1008,16 @@ export default defineCommand({
 				plan.env.before === null ? null : maskEnv(plan.env.before),
 				maskEnv(plan.env.after),
 			);
+		}
+
+		if (opts["dry-run"]) {
+			showManual();
+			output.info("Dry run. Nothing was written.");
+			return {
+				json: document("planned", [], notMigrated, plan.env.added),
+				text: plan.billing === "" ? undefined : plan.billing,
+				warnings,
+			};
 		}
 
 		if (!opts.yes) {
@@ -1063,7 +1082,9 @@ export default defineCommand({
 			written.push(plan.env.path);
 			output.receipt(
 				plan.env.before === null ? "Created" : "Updated",
-				`${plan.env.path} (${plan.env.added.join(", ")})`,
+				plan.env.added.length === 0
+					? plan.env.path
+					: `${plan.env.path} (${plan.env.added.join(", ")})`,
 			);
 		}
 		showManual();

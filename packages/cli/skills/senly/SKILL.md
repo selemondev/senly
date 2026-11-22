@@ -63,8 +63,8 @@ document, and `--help --json`, which prints its arguments, options and result.
 
 <!-- commands:start -->
 
-- `npx @senly/cli init`: Set up Senly in an app. Options: `--agent <AGENT>`, `--dialect <DIALECT>`, `--framework <FRAMEWORK>`, `--install`, `--migrate`, `--name <NAME>`, `--package-manager <NAME>`, `--redis <REDIS>`, `--tunnel`, `-y, --yes`.
-  Examples: `npx @senly/cli init --framework next --yes`, `npx @senly/cli init --dialect mysql --redis upstash --no-install --yes`.
+- `npx @senly/cli init`: Set up Senly in an app. Options: `--agent <AGENT>`, `--dialect <DIALECT>`, `--dry-run`, `--framework <FRAMEWORK>`, `--install`, `--migrate`, `--name <NAME>`, `--package-manager <NAME>`, `--redis <REDIS>`, `--tunnel`, `-y, --yes`.
+  Examples: `npx @senly/cli init --framework next --yes`, `npx @senly/cli init --dialect mysql --redis upstash --no-install --yes`, `npx @senly/cli init --agent claude --dry-run`.
 - `npx @senly/cli doctor`: Check the Senly setup.
   Examples: `npx @senly/cli doctor --json`.
 - `npx @senly/cli upgrade`: Rewrite app code for the changes between two Senly versions. Options: `--dry-run`, `--from <VERSION>`, `--to <VERSION>`, `-y, --yes`.

@@ -29,10 +29,6 @@ describe("envKeys", () => {
 			"DATABASE_URL",
 			"REDIS_URL",
 			"SENLY_WEBHOOK_SECRET",
-			"DARAJA_CONSUMER_KEY",
-			"DARAJA_CONSUMER_SECRET",
-			"DARAJA_BUSINESS_SHORT_CODE",
-			"DARAJA_PASS_KEY",
 		]);
 	});
 
@@ -82,5 +78,37 @@ describe("appendEnv with Upstash keys", () => {
 		expect(result.added).not.toContain("UPSTASH_REDIS_REST_URL");
 		expect(result.added).not.toContain("UPSTASH_REDIS_REST_TOKEN");
 		expect(result.empty).not.toContain("REDIS_URL");
+	});
+});
+
+describe("appendEnv with provider blocks", () => {
+	const blocks = [
+		{
+			title: "M-PESA",
+			keys: [
+				{ key: "DARAJA_CONSUMER_KEY", value: "" },
+				{ key: "DARAJA_BUSINESS_SHORT_CODE", value: "174379" },
+			],
+		},
+	];
+
+	it("appends each provider block commented out, once", () => {
+		const first = appendEnv("A=1\n", [], {}, blocks);
+		expect(first.content).toBe(
+			"A=1\n\n# M-PESA\n# DARAJA_CONSUMER_KEY=\n# DARAJA_BUSINESS_SHORT_CODE=174379\n",
+		);
+		expect(first.added).toEqual([]);
+		expect(appendEnv(first.content, [], {}, blocks).content).toBe(
+			first.content,
+		);
+	});
+
+	it("skips a block whose variable is already set or uncommented", () => {
+		const uncommented = "DARAJA_CONSUMER_KEY=ck\n";
+		expect(appendEnv(uncommented, [], {}, blocks).content).toBe(uncommented);
+		expect(
+			appendEnv("", [], { DARAJA_BUSINESS_SHORT_CODE: "600000" }, blocks)
+				.content,
+		).toBe("");
 	});
 });
