@@ -95,7 +95,7 @@ export const createTestClocksMethods = (
 		findOne,
 		liveTestClock,
 		scanDueRenewals,
-		subscriptionDunning,
+		subscriptionsDunning,
 		update,
 		updateMany,
 		withoutPausedSubscriptions,
@@ -330,515 +330,605 @@ export const createTestClocksMethods = (
 
 			const unskipped = (due: DueRenewal[]) =>
 				due.filter(({ id, at }) => !isSkipped("renewal", id, at));
-			const renewal = earliestDue(
-				unskipped(
-					await scanDueRenewals([onClock], notAfter, (due, lastPeriodEnd) => {
-						const best = earliestDue(unskipped(due), notAfter);
-						return best !== null && lastPeriodEnd > best.at;
-					}),
-				),
-				notAfter,
-			);
-			if (renewal) {
-				candidates.push({
-					type: "renewal",
-					at: renewal.at,
-					subscription_id: addPrefix("subscriptions", renewal.id),
-					period_end: new Date(
-						Math.floor(renewal.periodEnd.getTime() / 1000) * 1000,
-					).toISOString(),
-				});
-			}
-			const trial = await firstDue(
-				"trial_end",
-				"subscriptions",
-				SubscriptionStatus.TRIALING,
-				"trial_end",
-			);
-			if (trial) {
-				candidates.push({
-					type: "trial_end",
-					at: trial.trial_end,
-					subscription_id: addPrefix("subscriptions", trial.id),
-				});
-			}
-			const resume = await firstDue(
-				"resume",
-				"subscriptions",
-				SubscriptionStatus.PAUSED,
-				"resumes_at",
-			);
-			if (resume) {
-				candidates.push({
-					type: "resume",
-					at: resume.resumes_at,
-					subscription_id: addPrefix("subscriptions", resume.id),
-				});
-			}
-			const incomplete = (
-				await findMany(
-					"subscriptions",
-					[
-						onClock,
-						{ field: "status", value: SubscriptionStatus.INCOMPLETE },
-						{
-							field: "current_period_start",
-							value: new Date(
-								notAfter.getTime() - INCOMPLETE_SUBSCRIPTION_EXPIRY_MS,
+			await Promise.all([
+				(async () => {
+					const renewal = earliestDue(
+						unskipped(
+							await scanDueRenewals(
+								[onClock],
+								notAfter,
+								(due, lastPeriodEnd) => {
+									const best = earliestDue(unskipped(due), notAfter);
+									return best !== null && lastPeriodEnd > best.at;
+								},
 							),
-							operator: "lte",
-						},
-					],
-					{
-						sortBy: { field: "current_period_start", direction: "asc" },
-						limit: limitFor("incomplete_expiry"),
-					},
-				)
-			)
-				.map((row) => ({
-					id: row.id,
-					at: new Date(
-						row.current_period_start.getTime() +
-							INCOMPLETE_SUBSCRIPTION_EXPIRY_MS,
-					),
-				}))
-				.find(({ id, at }) => !isSkipped("incomplete_expiry", id, at));
-			if (incomplete) {
-				candidates.push({
-					type: "incomplete_expiry",
-					at: incomplete.at,
-					subscription_id: addPrefix("subscriptions", incomplete.id),
-				});
-			}
-			const subscriptionReminder = earliestDue(
-				(
-					await findClockReminders(
-						{ findMany, findOne },
-						leads,
-						testClockId,
+						),
 						notAfter,
-						() => limitFor("reminder"),
-					)
-				)
-					.filter(({ id, at }) => !isSkipped("reminder", id, at))
-					.map((due) => ({ row: due, id: due.id, at: due.at })),
-				notAfter,
-			);
-			if (subscriptionReminder) {
-				candidates.push({
-					type: "reminder",
-					at: subscriptionReminder.at,
-					subscription_id: addPrefix("subscriptions", subscriptionReminder.id),
-					kind: subscriptionReminder.row.kind,
-					period_end: subscriptionReminder.row.period_end.toISOString(),
-				});
-			}
-
-			const pastDue = await findMany("subscriptions", [
-				onClock,
-				{ field: "status", value: SubscriptionStatus.PAST_DUE },
-			]);
-			if (pastDue.length) {
-				const retry = (
-					await findMany(
-						"invoices",
-						[
-							{
-								field: "subscription_id",
-								value: pastDue.map((subscription) => subscription.id),
-								operator: "in",
-							},
-							{ field: "status", value: InvoiceStatus.OPEN },
-							{
-								field: "collection_method",
-								value: CollectionMethod.CHARGE_AUTOMATICALLY,
-							},
-							{ field: "amount_due", value: 0, operator: "gt" },
-							{
-								field: "next_payment_attempt",
-								value: notAfter,
-								operator: "lte",
-							},
-						],
-						{
-							sortBy: { field: "next_payment_attempt", direction: "asc" },
-							limit: limitFor("dunning"),
-						},
-					)
-				).find(
-					(row) => !isSkipped("dunning", row.id, row.next_payment_attempt),
-				);
-				if (retry) {
-					candidates.push({
-						type: "dunning",
-						at: retry.next_payment_attempt,
-						subscription_id: addPrefix("subscriptions", retry.subscription_id),
-						invoice_id: addPrefix("invoices", retry.id),
-						attempt: retry.attempt_count + 1,
-					});
-				}
-				const pastDueConfigs = new Map(
-					await Promise.all(
-						pastDue.map(
-							async (subscription) =>
-								[
-									subscription.id,
-									applyDunningOverride(
-										dunning,
-										await subscriptionDunning(
-											subscription.id,
-											subscription.dunning,
-										),
-									),
-								] as const,
-						),
-					),
-				);
-				const configOf = (subscriptionId: string | null) =>
-					(subscriptionId ? pastDueConfigs.get(subscriptionId) : undefined) ??
-					dunning;
-				const reminder = earliestDue(
-					(
-						await findMany("invoices", [
-							{
-								field: "subscription_id",
-								value: pastDue.map((subscription) => subscription.id),
-								operator: "in",
-							},
-							{ field: "status", value: InvoiceStatus.OPEN },
-							{
-								field: "collection_method",
-								value: CollectionMethod.CHARGE_AUTOMATICALLY,
-							},
-							{ field: "amount_due", value: 0, operator: "gt" },
-							{ field: "next_payment_attempt", value: null, operator: "ne" },
-						])
-					)
-						.filter(
-							(row) =>
-								row.attempt_count <
-									maxDunningAttempts(configOf(row.subscription_id)) &&
-								row.dunning_reminded_attempt !== row.attempt_count + 1,
-						)
-						.map((row) => ({
-							row,
-							id: row.id,
-							at: row.next_payment_attempt
-								? new Date(
-										row.next_payment_attempt.getTime() -
-											dunningReminderLeadMs(configOf(row.subscription_id)),
-									)
-								: null,
-						}))
-						.filter(({ id, at }) => !isSkipped("dunning_reminder", id, at)),
-					notAfter,
-				);
-				if (reminder?.row.subscription_id) {
-					candidates.push({
-						type: "dunning_reminder",
-						at: reminder.at,
-						subscription_id: addPrefix(
+					);
+					if (renewal) {
+						candidates.push({
+							type: "renewal",
+							at: renewal.at,
+							subscription_id: addPrefix("subscriptions", renewal.id),
+							period_end: new Date(
+								Math.floor(renewal.periodEnd.getTime() / 1000) * 1000,
+							).toISOString(),
+						});
+					}
+				})(),
+				(async () => {
+					const trial = await firstDue(
+						"trial_end",
+						"subscriptions",
+						SubscriptionStatus.TRIALING,
+						"trial_end",
+					);
+					if (trial) {
+						candidates.push({
+							type: "trial_end",
+							at: trial.trial_end,
+							subscription_id: addPrefix("subscriptions", trial.id),
+						});
+					}
+				})(),
+				(async () => {
+					const resume = await firstDue(
+						"resume",
+						"subscriptions",
+						SubscriptionStatus.PAUSED,
+						"resumes_at",
+					);
+					if (resume) {
+						candidates.push({
+							type: "resume",
+							at: resume.resumes_at,
+							subscription_id: addPrefix("subscriptions", resume.id),
+						});
+					}
+				})(),
+				(async () => {
+					const incomplete = (
+						await findMany(
 							"subscriptions",
-							reminder.row.subscription_id,
-						),
-						invoice_id: addPrefix("invoices", reminder.row.id),
-						attempt: reminder.row.attempt_count + 1,
-					});
-				}
-			}
-
-			const drafts = await withoutPausedSubscriptions(
-				await findMany("invoices", [
-					onClock,
-					{ field: "status", value: InvoiceStatus.DRAFT },
-					{ field: "auto_advance", value: true },
-				]),
-			);
-			const finalize = earliestDue(
-				drafts
-					.map((row) => {
-						const times = [row.next_payment_attempt, row.period_end].filter(
-							(time): time is Date => time !== null,
-						);
-						return {
-							row,
-							id: row.id,
-							at: times.length
-								? new Date(Math.min(...times.map((time) => time.getTime())))
-								: null,
-						};
-					})
-					.filter(({ id, at }) => !isSkipped("invoice_finalize", id, at)),
-				notAfter,
-			);
-			if (finalize) {
-				candidates.push({
-					type: "invoice_finalize",
-					at: finalize.at,
-					invoice_id: addPrefix("invoices", finalize.row.id),
-				});
-			}
-
-			const sendInvoices = await withoutPausedSubscriptions(
-				await findMany("invoices", [
-					onClock,
-					{ field: "status", value: InvoiceStatus.OPEN },
-					{ field: "collection_method", value: CollectionMethod.SEND_INVOICE },
-				]),
-			);
-			const firstReminderAt = async (row: DbInvoice, dueDate: Date) => {
-				const subscription = row.subscription_id
-					? await findOne("subscriptions", [
-							{ field: "id", value: row.subscription_id },
-						])
-					: null;
-				const customer = subscription
-					? null
-					: await findOne("customers", [
-							{ field: "id", value: row.customer_id },
-						]);
-				const zone = resolveBillingTimeZone({
-					customerTimeZone:
-						subscription?.billing_time_zone ?? customer?.time_zone,
-					defaultTimeZone: defaultBillingTimeZone,
-				});
-				const config = applyDunningOverride(
-					dunning,
-					subscription
-						? await subscriptionDunning(subscription.id, subscription.dunning)
-						: null,
-				);
-				const at = nextReminderCheckAt({
-					dueDate: Math.floor(dueDate.getTime() / 1000),
-					attemptCount: 0,
-					offsetsDays: config.invoiceReminders.offsetsDays,
-					uncollectibleAfterDays:
-						config.invoiceReminders.uncollectibleAfterDays,
-					snapStage: (stageAt) =>
-						Math.floor(
-							snapToWindow(new Date(stageAt * 1000), {
-								zone,
-								invoiceId: row.id,
-								config,
-							}).getTime() / 1000,
-						),
-				});
-				return new Date(at * 1000);
-			};
-			const reminder = earliestDue(
-				(
-					await Promise.all(
-						sendInvoices.map(async (row) => ({
-							row,
-							id: row.id,
-							at: !row.due_date
-								? null
-								: row.attempt_count > 0 && row.next_payment_attempt
-									? row.next_payment_attempt
-									: await firstReminderAt(row, row.due_date),
-						})),
-					)
-				).filter(({ id, at }) => !isSkipped("invoice_reminder", id, at)),
-				notAfter,
-			);
-			if (reminder) {
-				candidates.push({
-					type: "invoice_reminder",
-					at: reminder.at,
-					invoice_id: addPrefix("invoices", reminder.row.id),
-				});
-			}
-
-			const checkout = await firstDue(
-				"checkout_expiry",
-				"checkout_sessions",
-				CheckoutSessionStatus.OPEN,
-				"expires_at",
-			);
-			if (checkout) {
-				candidates.push({
-					type: "checkout_expiry",
-					at: checkout.expires_at,
-					checkout_session_id: addPrefix("checkout_sessions", checkout.id),
-				});
-			}
-
-			const creditExpiry = (
-				await findMany(
-					"customer_meter_credit_remainders",
-					[
-						onClock,
-						{ field: "expiry_due_at", value: notAfter, operator: "lte" },
-					],
-					{
-						sortBy: { field: "expiry_due_at", direction: "asc" },
-						limit: limitFor("meter_credit_expiry"),
-					},
-				)
-			).find(
-				(row) =>
-					!isSkipped(
-						"meter_credit_expiry",
-						row.customer_meter_credit_id,
-						row.expiry_due_at,
-					),
-			);
-			if (creditExpiry?.expiry_due_at) {
-				candidates.push({
-					type: "meter_credit_expiry",
-					at: creditExpiry.expiry_due_at,
-					credit_id: addPrefix(
-						"customer_meter_credits",
-						creditExpiry.customer_meter_credit_id,
-					),
-				});
-			}
-
-			const clock = await findOne("test_clocks", [
-				{ field: "id", value: testClockId },
-			]);
-			const simulated = simulatedResultsOf(clock);
-			const checkAt = (providerTransactionId: string | null) => {
-				const pushedAt = providerTransactionId
-					? simulated[providerTransactionId]?.pushed_at
-					: undefined;
-				return pushedAt === undefined
-					? null
-					: new Date(pushedAt * 1000 + PAYMENT_STATUS_CHECK_DELAY_MS);
-			};
-			const pushed = Object.keys(simulated).filter((providerTransactionId) => {
-				const at = checkAt(providerTransactionId);
-				return at !== null && at.getTime() <= notAfter.getTime();
-			});
-			if (pushed.length) {
-				const intents = await findMany("payment_intents", [
-					onClock,
-					{
-						field: "status",
-						value: NON_TERMINAL_PAYMENT_INTENT_STATUSES,
-						operator: "in",
-					},
-					{ field: "provider_transaction_id", value: pushed, operator: "in" },
-				]);
-				const statusCheck = earliestDue(
-					intents
-						.map((row) => ({
-							row,
-							id: row.id,
-							at: checkAt(row.provider_transaction_id),
-						}))
-						.filter(({ id, at }) => !isSkipped("payment_status_check", id, at)),
-					notAfter,
-				);
-				if (statusCheck) {
-					candidates.push({
-						type: "payment_status_check",
-						at: statusCheck.at,
-						payment_intent_id: addPrefix("payment_intents", statusCheck.row.id),
-					});
-				}
-			}
-
-			const processingRefunds = (
-				await findMany("refunds", [
-					onClock,
-					{ field: "status", value: RefundStatus.PROCESSING },
-				])
-			).map(refundResponse);
-			const refundCheck = earliestDue(
-				processingRefunds.flatMap((refund) => {
-					const pushedAt =
-						isRefundStatusCheckDue(refund) && refund.provider_reference
-							? simulated[refund.provider_reference]?.pushed_at
-							: undefined;
-					if (pushedAt === undefined) return [];
-					const id = stripPrefix(refund.id);
-					const at = new Date(pushedAt * 1000 + REFUND_STATUS_STALE_AFTER_MS);
-					return isSkipped("refund_status_check", id, at)
-						? []
-						: [{ row: refund, id, at }];
-				}),
-				notAfter,
-			);
-			if (refundCheck) {
-				candidates.push({
-					type: "refund_status_check",
-					at: refundCheck.at,
-					refund_id: refundCheck.row.id,
-				});
-			}
-
-			const flaggedRefunds = processingRefunds.flatMap((refund) => {
-				const claimantId = conflictingRefundId(refund);
-				return claimantId ? [{ refund, claimantId }] : [];
-			});
-			if (flaggedRefunds.length) {
-				const claimants = new Map(
-					(
-						await findMany("refunds", [
+							[
+								onClock,
+								{ field: "status", value: SubscriptionStatus.INCOMPLETE },
+								{
+									field: "current_period_start",
+									value: new Date(
+										notAfter.getTime() - INCOMPLETE_SUBSCRIPTION_EXPIRY_MS,
+									),
+									operator: "lte",
+								},
+							],
 							{
-								field: "id",
-								value: flaggedRefunds.map(({ claimantId }) =>
-									stripPrefix(claimantId),
+								sortBy: { field: "current_period_start", direction: "asc" },
+								limit: limitFor("incomplete_expiry"),
+							},
+						)
+					)
+						.map((row) => ({
+							id: row.id,
+							at: new Date(
+								row.current_period_start.getTime() +
+									INCOMPLETE_SUBSCRIPTION_EXPIRY_MS,
+							),
+						}))
+						.find(({ id, at }) => !isSkipped("incomplete_expiry", id, at));
+					if (incomplete) {
+						candidates.push({
+							type: "incomplete_expiry",
+							at: incomplete.at,
+							subscription_id: addPrefix("subscriptions", incomplete.id),
+						});
+					}
+				})(),
+				(async () => {
+					const subscriptionReminder = earliestDue(
+						(
+							await findClockReminders(
+								{ findMany, findOne },
+								leads,
+								testClockId,
+								notAfter,
+								() => limitFor("reminder"),
+							)
+						)
+							.filter(({ id, at }) => !isSkipped("reminder", id, at))
+							.map((due) => ({ row: due, id: due.id, at: due.at })),
+						notAfter,
+					);
+					if (subscriptionReminder) {
+						candidates.push({
+							type: "reminder",
+							at: subscriptionReminder.at,
+							subscription_id: addPrefix(
+								"subscriptions",
+								subscriptionReminder.id,
+							),
+							kind: subscriptionReminder.row.kind,
+							period_end: subscriptionReminder.row.period_end.toISOString(),
+						});
+					}
+				})(),
+				(async () => {
+					const pastDue = await findMany("subscriptions", [
+						onClock,
+						{ field: "status", value: SubscriptionStatus.PAST_DUE },
+					]);
+					if (pastDue.length) {
+						const retry = (
+							await findMany(
+								"invoices",
+								[
+									{
+										field: "subscription_id",
+										value: pastDue.map((subscription) => subscription.id),
+										operator: "in",
+									},
+									{ field: "status", value: InvoiceStatus.OPEN },
+									{
+										field: "collection_method",
+										value: CollectionMethod.CHARGE_AUTOMATICALLY,
+									},
+									{ field: "amount_due", value: 0, operator: "gt" },
+									{
+										field: "next_payment_attempt",
+										value: notAfter,
+										operator: "lte",
+									},
+								],
+								{
+									sortBy: { field: "next_payment_attempt", direction: "asc" },
+									limit: limitFor("dunning"),
+								},
+							)
+						).find(
+							(row) => !isSkipped("dunning", row.id, row.next_payment_attempt),
+						);
+						if (retry) {
+							candidates.push({
+								type: "dunning",
+								at: retry.next_payment_attempt,
+								subscription_id: addPrefix(
+									"subscriptions",
+									retry.subscription_id,
 								),
+								invoice_id: addPrefix("invoices", retry.id),
+								attempt: retry.attempt_count + 1,
+							});
+						}
+						const pastDueDunning = await subscriptionsDunning(pastDue);
+						const pastDueConfigs = new Map(
+							pastDue.map((subscription) => [
+								subscription.id,
+								applyDunningOverride(
+									dunning,
+									pastDueDunning.get(subscription.id) ?? null,
+								),
+							]),
+						);
+						const configOf = (subscriptionId: string | null) =>
+							(subscriptionId
+								? pastDueConfigs.get(subscriptionId)
+								: undefined) ?? dunning;
+						const reminder = earliestDue(
+							(
+								await findMany("invoices", [
+									{
+										field: "subscription_id",
+										value: pastDue.map((subscription) => subscription.id),
+										operator: "in",
+									},
+									{ field: "status", value: InvoiceStatus.OPEN },
+									{
+										field: "collection_method",
+										value: CollectionMethod.CHARGE_AUTOMATICALLY,
+									},
+									{ field: "amount_due", value: 0, operator: "gt" },
+									{
+										field: "next_payment_attempt",
+										value: null,
+										operator: "ne",
+									},
+								])
+							)
+								.filter(
+									(row) =>
+										row.attempt_count <
+											maxDunningAttempts(configOf(row.subscription_id)) &&
+										row.dunning_reminded_attempt !== row.attempt_count + 1,
+								)
+								.map((row) => ({
+									row,
+									id: row.id,
+									at: row.next_payment_attempt
+										? new Date(
+												row.next_payment_attempt.getTime() -
+													dunningReminderLeadMs(configOf(row.subscription_id)),
+											)
+										: null,
+								}))
+								.filter(({ id, at }) => !isSkipped("dunning_reminder", id, at)),
+							notAfter,
+						);
+						if (reminder?.row.subscription_id) {
+							candidates.push({
+								type: "dunning_reminder",
+								at: reminder.at,
+								subscription_id: addPrefix(
+									"subscriptions",
+									reminder.row.subscription_id,
+								),
+								invoice_id: addPrefix("invoices", reminder.row.id),
+								attempt: reminder.row.attempt_count + 1,
+							});
+						}
+					}
+				})(),
+				(async () => {
+					const drafts = await withoutPausedSubscriptions(
+						await findMany("invoices", [
+							onClock,
+							{ field: "status", value: InvoiceStatus.DRAFT },
+							{ field: "auto_advance", value: true },
+						]),
+					);
+					const finalize = earliestDue(
+						drafts
+							.map((row) => {
+								const times = [row.next_payment_attempt, row.period_end].filter(
+									(time): time is Date => time !== null,
+								);
+								return {
+									row,
+									id: row.id,
+									at: times.length
+										? new Date(Math.min(...times.map((time) => time.getTime())))
+										: null,
+								};
+							})
+							.filter(({ id, at }) => !isSkipped("invoice_finalize", id, at)),
+						notAfter,
+					);
+					if (finalize) {
+						candidates.push({
+							type: "invoice_finalize",
+							at: finalize.at,
+							invoice_id: addPrefix("invoices", finalize.row.id),
+						});
+					}
+				})(),
+				(async () => {
+					const sendInvoices = await withoutPausedSubscriptions(
+						await findMany("invoices", [
+							onClock,
+							{ field: "status", value: InvoiceStatus.OPEN },
+							{
+								field: "collection_method",
+								value: CollectionMethod.SEND_INVOICE,
+							},
+						]),
+					);
+					const needsFirstReminder = sendInvoices.filter(
+						(row) =>
+							row.due_date &&
+							!(row.attempt_count > 0 && row.next_payment_attempt),
+					);
+					const reminderSubscriptionIds = [
+						...new Set(
+							needsFirstReminder.flatMap((row) =>
+								row.subscription_id ? [row.subscription_id] : [],
+							),
+						),
+					];
+					const reminderSubscriptions = new Map(
+						(reminderSubscriptionIds.length
+							? await findMany(
+									"subscriptions",
+									[
+										{
+											field: "id",
+											value: reminderSubscriptionIds,
+											operator: "in",
+										},
+									],
+									{ limit: reminderSubscriptionIds.length },
+								)
+							: []
+						).map((subscription) => [subscription.id, subscription]),
+					);
+					const reminderCustomerIds = [
+						...new Set(
+							needsFirstReminder
+								.filter(
+									(row) =>
+										!row.subscription_id ||
+										!reminderSubscriptions.has(row.subscription_id),
+								)
+								.map((row) => row.customer_id),
+						),
+					];
+					const reminderCustomers = new Map(
+						(reminderCustomerIds.length
+							? await findMany(
+									"customers",
+									[{ field: "id", value: reminderCustomerIds, operator: "in" }],
+									{ limit: reminderCustomerIds.length },
+								)
+							: []
+						).map((customer) => [customer.id, customer]),
+					);
+					const reminderDunning = await subscriptionsDunning([
+						...reminderSubscriptions.values(),
+					]);
+					const firstReminderAt = (row: DbInvoice, dueDate: Date) => {
+						const subscription = row.subscription_id
+							? reminderSubscriptions.get(row.subscription_id)
+							: undefined;
+						const customer = subscription
+							? undefined
+							: reminderCustomers.get(row.customer_id);
+						const zone = resolveBillingTimeZone({
+							customerTimeZone:
+								subscription?.billing_time_zone ?? customer?.time_zone,
+							defaultTimeZone: defaultBillingTimeZone,
+						});
+						const config = applyDunningOverride(
+							dunning,
+							subscription
+								? (reminderDunning.get(subscription.id) ?? null)
+								: null,
+						);
+						const at = nextReminderCheckAt({
+							dueDate: Math.floor(dueDate.getTime() / 1000),
+							attemptCount: 0,
+							offsetsDays: config.invoiceReminders.offsetsDays,
+							uncollectibleAfterDays:
+								config.invoiceReminders.uncollectibleAfterDays,
+							snapStage: (stageAt) =>
+								Math.floor(
+									snapToWindow(new Date(stageAt * 1000), {
+										zone,
+										invoiceId: row.id,
+										config,
+									}).getTime() / 1000,
+								),
+						});
+						return new Date(at * 1000);
+					};
+					const reminder = earliestDue(
+						sendInvoices
+							.map((row) => ({
+								row,
+								id: row.id,
+								at: !row.due_date
+									? null
+									: row.attempt_count > 0 && row.next_payment_attempt
+										? row.next_payment_attempt
+										: firstReminderAt(row, row.due_date),
+							}))
+							.filter(({ id, at }) => !isSkipped("invoice_reminder", id, at)),
+						notAfter,
+					);
+					if (reminder) {
+						candidates.push({
+							type: "invoice_reminder",
+							at: reminder.at,
+							invoice_id: addPrefix("invoices", reminder.row.id),
+						});
+					}
+				})(),
+				(async () => {
+					const checkout = await firstDue(
+						"checkout_expiry",
+						"checkout_sessions",
+						CheckoutSessionStatus.OPEN,
+						"expires_at",
+					);
+					if (checkout) {
+						candidates.push({
+							type: "checkout_expiry",
+							at: checkout.expires_at,
+							checkout_session_id: addPrefix("checkout_sessions", checkout.id),
+						});
+					}
+				})(),
+				(async () => {
+					const creditExpiry = (
+						await findMany(
+							"customer_meter_credit_remainders",
+							[
+								onClock,
+								{ field: "expiry_due_at", value: notAfter, operator: "lte" },
+							],
+							{
+								sortBy: { field: "expiry_due_at", direction: "asc" },
+								limit: limitFor("meter_credit_expiry"),
+							},
+						)
+					).find(
+						(row) =>
+							!isSkipped(
+								"meter_credit_expiry",
+								row.customer_meter_credit_id,
+								row.expiry_due_at,
+							),
+					);
+					if (creditExpiry?.expiry_due_at) {
+						candidates.push({
+							type: "meter_credit_expiry",
+							at: creditExpiry.expiry_due_at,
+							credit_id: addPrefix(
+								"customer_meter_credits",
+								creditExpiry.customer_meter_credit_id,
+							),
+						});
+					}
+				})(),
+				(async () => {
+					const clock = await findOne("test_clocks", [
+						{ field: "id", value: testClockId },
+					]);
+					const simulated = simulatedResultsOf(clock);
+					const checkAt = (providerTransactionId: string | null) => {
+						const pushedAt = providerTransactionId
+							? simulated[providerTransactionId]?.pushed_at
+							: undefined;
+						return pushedAt === undefined
+							? null
+							: new Date(pushedAt * 1000 + PAYMENT_STATUS_CHECK_DELAY_MS);
+					};
+					const pushed = Object.keys(simulated).filter(
+						(providerTransactionId) => {
+							const at = checkAt(providerTransactionId);
+							return at !== null && at.getTime() <= notAfter.getTime();
+						},
+					);
+					if (pushed.length) {
+						const intents = await findMany("payment_intents", [
+							onClock,
+							{
+								field: "status",
+								value: NON_TERMINAL_PAYMENT_INTENT_STATUSES,
 								operator: "in",
 							},
-						])
-					).map((row) => [addPrefix("refunds", row.id), row]),
-				);
-				const recheck = earliestDue(
-					flaggedRefunds.flatMap(({ refund, claimantId }) => {
-						const claimant = claimants.get(claimantId);
-						if (
-							!claimant ||
-							!isReversalRecheckDue(refund, refundResponse(claimant))
-						) {
-							return [];
+							{
+								field: "provider_transaction_id",
+								value: pushed,
+								operator: "in",
+							},
+						]);
+						const statusCheck = earliestDue(
+							intents
+								.map((row) => ({
+									row,
+									id: row.id,
+									at: checkAt(row.provider_transaction_id),
+								}))
+								.filter(
+									({ id, at }) => !isSkipped("payment_status_check", id, at),
+								),
+							notAfter,
+						);
+						if (statusCheck) {
+							candidates.push({
+								type: "payment_status_check",
+								at: statusCheck.at,
+								payment_intent_id: addPrefix(
+									"payment_intents",
+									statusCheck.row.id,
+								),
+							});
 						}
-						const id = stripPrefix(refund.id);
-						const at = claimant.canceled_at ?? claimant.failed_at;
-						return isSkipped("refund_recheck", id, at)
-							? []
-							: [{ row: refund, id, at }];
-					}),
-					notAfter,
-				);
-				if (recheck) {
-					candidates.push({
-						type: "refund_recheck",
-						at: recheck.at,
-						refund_id: recheck.row.id,
-					});
-				}
-			}
+					}
 
-			const processingPayouts = (
-				await findMany("payouts", [
-					onClock,
-					{ field: "status", value: PayoutStatus.PROCESSING },
-				])
-			).map(payoutResponse);
-			const payoutCheck = earliestDue(
-				processingPayouts.flatMap((payout) => {
-					const pushedAt = isPayoutStatusCheckDue(payout)
-						? simulated[payout.originator_conversation_id]?.pushed_at
-						: undefined;
-					if (pushedAt === undefined) return [];
-					const id = stripPrefix(payout.id);
-					const at = new Date(pushedAt * 1000 + PAYOUT_STATUS_STALE_AFTER_MS);
-					return isSkipped("payout_status_check", id, at)
-						? []
-						: [{ row: payout, id, at }];
-				}),
-				notAfter,
-			);
-			if (payoutCheck) {
-				candidates.push({
-					type: "payout_status_check",
-					at: payoutCheck.at,
-					payout_id: payoutCheck.row.id,
-				});
-			}
+					const processingRefunds = (
+						await findMany("refunds", [
+							onClock,
+							{ field: "status", value: RefundStatus.PROCESSING },
+						])
+					).map(refundResponse);
+					const refundCheck = earliestDue(
+						processingRefunds.flatMap((refund) => {
+							const pushedAt =
+								isRefundStatusCheckDue(refund) && refund.provider_reference
+									? simulated[refund.provider_reference]?.pushed_at
+									: undefined;
+							if (pushedAt === undefined) return [];
+							const id = stripPrefix(refund.id);
+							const at = new Date(
+								pushedAt * 1000 + REFUND_STATUS_STALE_AFTER_MS,
+							);
+							return isSkipped("refund_status_check", id, at)
+								? []
+								: [{ row: refund, id, at }];
+						}),
+						notAfter,
+					);
+					if (refundCheck) {
+						candidates.push({
+							type: "refund_status_check",
+							at: refundCheck.at,
+							refund_id: refundCheck.row.id,
+						});
+					}
+
+					const flaggedRefunds = processingRefunds.flatMap((refund) => {
+						const claimantId = conflictingRefundId(refund);
+						return claimantId ? [{ refund, claimantId }] : [];
+					});
+					if (flaggedRefunds.length) {
+						const claimants = new Map(
+							(
+								await findMany("refunds", [
+									{
+										field: "id",
+										value: flaggedRefunds.map(({ claimantId }) =>
+											stripPrefix(claimantId),
+										),
+										operator: "in",
+									},
+								])
+							).map((row) => [addPrefix("refunds", row.id), row]),
+						);
+						const recheck = earliestDue(
+							flaggedRefunds.flatMap(({ refund, claimantId }) => {
+								const claimant = claimants.get(claimantId);
+								if (
+									!claimant ||
+									!isReversalRecheckDue(refund, refundResponse(claimant))
+								) {
+									return [];
+								}
+								const id = stripPrefix(refund.id);
+								const at = claimant.canceled_at ?? claimant.failed_at;
+								return isSkipped("refund_recheck", id, at)
+									? []
+									: [{ row: refund, id, at }];
+							}),
+							notAfter,
+						);
+						if (recheck) {
+							candidates.push({
+								type: "refund_recheck",
+								at: recheck.at,
+								refund_id: recheck.row.id,
+							});
+						}
+					}
+
+					const processingPayouts = (
+						await findMany("payouts", [
+							onClock,
+							{ field: "status", value: PayoutStatus.PROCESSING },
+						])
+					).map(payoutResponse);
+					const payoutCheck = earliestDue(
+						processingPayouts.flatMap((payout) => {
+							const pushedAt = isPayoutStatusCheckDue(payout)
+								? simulated[payout.originator_conversation_id]?.pushed_at
+								: undefined;
+							if (pushedAt === undefined) return [];
+							const id = stripPrefix(payout.id);
+							const at = new Date(
+								pushedAt * 1000 + PAYOUT_STATUS_STALE_AFTER_MS,
+							);
+							return isSkipped("payout_status_check", id, at)
+								? []
+								: [{ row: payout, id, at }];
+						}),
+						notAfter,
+					);
+					if (payoutCheck) {
+						candidates.push({
+							type: "payout_status_check",
+							at: payoutCheck.at,
+							payout_id: payoutCheck.row.id,
+						});
+					}
+				})(),
+			]);
 
 			candidates.sort(
 				(a, b) =>
