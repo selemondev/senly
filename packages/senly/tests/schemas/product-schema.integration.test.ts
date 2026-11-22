@@ -67,7 +67,7 @@ describe(`real product schema — ${PRODUCT_VERSION} (76 tables)`, () => {
 		let kit: TestDatabase;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase({ caseInvariants: false });
+			kit = await createTestDatabase();
 		}, 120_000);
 
 		afterAll(async () => {

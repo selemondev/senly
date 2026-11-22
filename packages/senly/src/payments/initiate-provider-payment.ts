@@ -14,6 +14,7 @@ import type {
 	InternalQueues,
 	PaymentInitiationJobData,
 } from "../types/queues.interface";
+import { closeLiveStkAttempts } from "./attempts/stk-attempts";
 import { hasInitiationClaim, initiationAttempt } from "./initiation-attempt";
 import type { ProviderRegistry } from "./provider-registry";
 import { stkAccountReference } from "./stk-receipt";
@@ -83,11 +84,18 @@ export const initiateProviderPaymentOrFail = async (
 					paymentIntent.id,
 				);
 				if (!live || hasInitiationClaim(live)) return null;
-				return context.internalAdapter.updatePaymentIntentStatusIfCurrent(
-					paymentIntent.id,
-					UNSENT_INITIATION_FAILURE_SOURCES,
-					{ status: PaymentIntentStatus.FAILED, last_error: paymentError },
-				);
+				const failed =
+					await context.internalAdapter.updatePaymentIntentStatusIfCurrent(
+						paymentIntent.id,
+						UNSENT_INITIATION_FAILURE_SOURCES,
+						{ status: PaymentIntentStatus.FAILED, last_error: paymentError },
+					);
+				if (failed) {
+					await closeLiveStkAttempts(context, failed.id, "FAIL", {
+						last_error: paymentError,
+					});
+				}
+				return failed;
 			},
 			event: (failed) =>
 				failed

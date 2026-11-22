@@ -40,8 +40,6 @@ export * from "./refund_reversal/refund_reversal.transition.machine";
 export * from "./registry";
 export * from "./seat/seat.machine";
 export * from "./seat/seat.transition.machine";
-export * from "./stk_initiation_attempt/stk_initiation_attempt.machine";
-export * from "./stk_initiation_attempt/stk_initiation_attempt.transition.machine";
 export * from "./subscription/subscription.machine";
 export * from "./subscription/subscription.transition.machine";
 export * from "./subscription_schedule/subscription_schedule.machine";

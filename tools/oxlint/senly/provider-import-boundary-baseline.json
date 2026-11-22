@@ -41,13 +41,8 @@
   "api/routes/subscriptions/index.ts": ["providers/daraja/idempotency"],
   "api/routes/test-clocks/index.ts": ["providers/daraja/simulator"],
   "checkout/promotion-code-attempts.ts": ["providers/daraja/simulator/deliver"],
-  "context/create-payment-context.ts": ["providers/daraja/settings"],
-  "db/adapters/internal/helpers/base.ts": ["type:providers/daraja/settings"],
   "init/base.ts": ["providers/daraja/simulator/deliver"],
-  "payments/attempts/stk-attempts.ts": [
-    "providers/daraja/settings",
-    "type:providers/daraja/settings"
-  ],
+  "payments/attempts/stk-attempts.ts": ["providers/daraja/settings"],
   "payments/c2b-status-verification.ts": [
     "providers/daraja/callback-log",
     "type:providers/daraja/callback-log",

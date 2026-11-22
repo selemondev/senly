@@ -19,7 +19,6 @@
   "include": [
     "tools/test/**/*.ts",
     "packages/senly/tests/support/load-bullmq.ts",
-    "packages/senly/tests/support/case-invariants-hook.ts",
     "packages/ui/src/styles.d.ts",
     "apps/**/*.test.ts",
     "apps/**/*.test.tsx",

@@ -91,9 +91,7 @@ describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 
 		beforeAll(async () => {
 			[db, redis] = await Promise.all([
-				startMigratedDatabase(engine, schemaWithout([]), {
-					caseInvariants: false,
-				}),
+				startMigratedDatabase(engine, schemaWithout([])),
 				createTestRedis(),
 			]);
 			client = new Redis({

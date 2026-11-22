@@ -91,6 +91,7 @@ import {
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
+import { closeLiveStkAttempts } from "@/core/payments/attempts/stk-attempts";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
 	hasInitiationClaim,
@@ -415,17 +416,23 @@ const recoverSubscriptionPaymentIntentInitiationFailure = (
 					paymentIntentId,
 				);
 			if (!live || hasInitiationClaim(live)) return;
-			await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
-				paymentIntentId,
-				INITIATION_UNSENT_SOURCES,
-				{
-					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-					last_error: paymentErrorFor(
-						"payment_initiation_failed",
-						realClock.now(),
-					),
-				},
-			);
+			const requeued =
+				await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
+					paymentIntentId,
+					INITIATION_UNSENT_SOURCES,
+					{
+						status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+						last_error: paymentErrorFor(
+							"payment_initiation_failed",
+							realClock.now(),
+						),
+					},
+				);
+			if (requeued) {
+				await closeLiveStkAttempts(ctx.context, paymentIntentId, "FAIL", {
+					last_error: requeued.last_error,
+				});
+			}
 		},
 		{ requireTransaction: true },
 	);

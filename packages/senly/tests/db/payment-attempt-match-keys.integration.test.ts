@@ -42,9 +42,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		let upgradedTables: Set<string>;
 
 		beforeAll(async () => {
-			db = await startMigratedDatabase(engine, schemaWithout(NEW_TABLES), {
-				caseInvariants: false,
-			});
+			db = await startMigratedDatabase(engine, schemaWithout(NEW_TABLES));
 			const upgrade = await db.plan();
 			upgradedTables = new Set(
 				upgrade.statements

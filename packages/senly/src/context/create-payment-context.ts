@@ -19,7 +19,6 @@ import {
 
 import { RATE_LIMIT_CATEGORIES } from "../api/middlewares/rate-limit";
 import { ProviderRegistry } from "../payments/provider-registry";
-import { darajaOptions } from "../providers/daraja/settings";
 import {
 	isDevelopmentEnvironment,
 	providerEnvironment,
@@ -290,7 +289,6 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			calculateLineTax: lineTaxCalculator(options),
 			licenseKeySecret: options.secret,
 			discountStacking: resolveDiscountStacking(options),
-			stk: darajaOptions(),
 			runningPaymentMode: () => ctx.paymentRegistry.activation?.mode ?? "none",
 		},
 	);

@@ -13,15 +13,13 @@ import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { SENLY_TABLES_VERSION, senlySchema } from "@/core/db/schema";
-import { readAttemptIntentParity } from "@/core/payments/attempts/parity-snapshot";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 
-import { checkAtEveryCaseEnd } from "./case-invariants";
 import { createMySQLHarness } from "./mysql-harness";
-import { assertAttemptParityAfterCase, createTestDatabase } from "./pg-harness";
+import { createTestDatabase } from "./pg-harness";
 
 export const MIGRATED_ENGINES = [
 	"postgres:16",
@@ -157,7 +155,7 @@ const migrateWith = (dialect: "postgres" | "mysql", query: QueryFn) => {
 };
 
 const startPostgres = async (before: SchemaIR): Promise<MigratedDatabase> => {
-	const database = await createTestDatabase({ caseInvariants: false });
+	const database = await createTestDatabase();
 	const pool = new Pool({
 		connectionString: await database.createSiblingDatabase("senly_migrated"),
 		max: 10,
@@ -307,24 +305,7 @@ const startMySql = async (
 export const startMigratedDatabase = async (
 	engine: MigratedEngine,
 	before: SchemaIR,
-	{ caseInvariants = true }: { caseInvariants?: boolean } = {},
-): Promise<MigratedDatabase> => {
-	const database =
-		engine === "postgres:16"
-			? await startPostgres(before)
-			: await startMySql(engine, before);
-	if (!caseInvariants) return database;
-	const stopCaseInvariants = checkAtEveryCaseEnd(async (testName) =>
-		assertAttemptParityAfterCase(
-			testName,
-			await readAttemptIntentParity(database),
-		),
-	);
-	return {
-		...database,
-		teardown: async () => {
-			stopCaseInvariants();
-			await database.teardown();
-		},
-	};
-};
+): Promise<MigratedDatabase> =>
+	engine === "postgres:16"
+		? await startPostgres(before)
+		: await startMySql(engine, before);

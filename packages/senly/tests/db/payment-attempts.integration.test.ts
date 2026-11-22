@@ -253,7 +253,7 @@ describe.skipIf(pgUnavailableReason() !== null)(
 		let internal: InternalAdapter;
 
 		beforeAll(async () => {
-			db = await createTestDatabase({ caseInvariants: false });
+			db = await createTestDatabase();
 			stores = storesFor(
 				await createPostgresRuntime(db.pool, { portableSchema: senlySchema }),
 			);
@@ -681,9 +681,7 @@ describe.skipIf(mysqlUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		let upgradeSql: string[];
 
 		beforeAll(async () => {
-			db = await startMigratedDatabase(engine, schemaWithoutFormatChecks(), {
-				caseInvariants: false,
-			});
+			db = await startMigratedDatabase(engine, schemaWithoutFormatChecks());
 			const upgrade = await db.plan();
 			upgradeSql = upgrade.statements
 				.filter((entry) => entry.kind !== "registry")

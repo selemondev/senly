@@ -24,6 +24,7 @@ import {
 } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
+import { settleUnsolicitedAttempt } from "@/core/payments/attempts/stk-attempts";
 import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
 import { isUnverifiedPaymentReceipt } from "@/core/payments/payment-receipt-state";
 import {
@@ -787,6 +788,12 @@ export const creditPaymentReceipt = async (
 					`Balance-funding payment intent ${created.id} left REQUIRES_CONFIRMATION before it succeeded`,
 				);
 			}
+			await settleUnsolicitedAttempt(
+				{ adapter, internalAdapter },
+				paymentIntent,
+				receiptNumber,
+				publicReceiptId,
+			);
 
 			const transaction = await internalAdapter.createTransaction({
 				customer_id: customerId,

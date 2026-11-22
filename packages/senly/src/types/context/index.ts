@@ -1415,6 +1415,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			provider_transaction_id?: string;
 			last_error?: PaymentError | null;
 		} | null,
+		written?: (updated: PaymentIntentResponse) => Promise<void>,
 	): Promise<PaymentIntentResponse | null>;
 	claimPaymentInitiationAttempt(
 		payment_intent_id: string,

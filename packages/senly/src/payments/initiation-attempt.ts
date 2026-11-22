@@ -1,10 +1,5 @@
 import { randomUUID } from "node:crypto";
 
-import type {
-	StkInitiationAttemptEvent,
-	StkInitiationAttemptState,
-} from "@senly/machines/stk_initiation_attempt/stk_initiation_attempt.machine";
-import { stkInitiationAttemptLifecycle } from "@senly/machines/stk_initiation_attempt/stk_initiation_attempt.transition.machine";
 import * as z from "zod";
 
 import { isInitiationOutcomeUnknown } from "@/core/providers/daraja/initiation-outcome";
@@ -149,13 +144,20 @@ export const hasInitiationClaim = (
 		() => stkAttemptState(intent, initiationAttempt(intent)) !== "not_sent",
 	);
 
+export type StkAttemptPhase =
+	| "not_sent"
+	| "sent_without_prompt"
+	| "outcome_unknown"
+	| "prompt_stored"
+	| "superseded";
+
 export const stkAttemptPhase = (
 	intent: Pick<
 		PaymentIntentResponse,
 		"provider_metadata" | "provider_transaction_id"
 	>,
 	attempt: string | undefined,
-): StkInitiationAttemptState => {
+): StkAttemptPhase => {
 	if (initiationAttempt(intent) !== attempt) return "superseded";
 	const state = stkAttemptState(intent, attempt);
 	return state === "sent_without_prompt" &&
@@ -167,20 +169,16 @@ export const stkAttemptPhase = (
 export const changeStkAttempt =
 	<TChange>(
 		attempt: string | undefined,
-		event: StkInitiationAttemptEvent,
+		from: readonly StkAttemptPhase[],
 		change: (
 			current: PaymentIntentResponse,
-			next: StkInitiationAttemptState,
+			phase: StkAttemptPhase,
 		) => TChange | null,
 	) =>
 	(current: PaymentIntentResponse): TChange | null => {
 		const phase = stkAttemptPhase(current, attempt);
-		return stkInitiationAttemptLifecycle.can(phase, event)
-			? change(current, stkInitiationAttemptLifecycle.transition(phase, event))
-			: null;
+		return from.includes(phase) ? change(current, phase) : null;
 	};
-
-const CLAIM: StkInitiationAttemptEvent = { type: "CLAIM" };
 
 export const claimedInitiationMetadata = (
 	intent: Pick<
@@ -191,7 +189,7 @@ export const claimedInitiationMetadata = (
 	sentAt: Date,
 ) =>
 	intent.status === "PROCESSING" &&
-	stkInitiationAttemptLifecycle.can(stkAttemptPhase(intent, attempt), CLAIM)
+	stkAttemptPhase(intent, attempt) === "not_sent"
 		? {
 				...providerMetadataRecord(intent),
 				initiation_sent_attempt: attempt ?? null,

@@ -74,43 +74,6 @@ export interface BenefitGrantIssue {
 	readonly status: string;
 }
 
-export type StkSendPhase =
-	| "not_sent"
-	| "sent_without_prompt"
-	| "outcome_unknown"
-	| "prompt_stored"
-	| "superseded";
-
-export interface PaymentAttemptParityRow {
-	readonly id: string;
-	readonly status: string;
-	readonly provider: string;
-	readonly providerReference: string | null;
-	readonly heldProviderReference: string | null;
-	readonly payerIdentifier: string | null;
-	readonly lastError: unknown;
-	readonly dunningAttempt: number | null;
-	readonly checkedAt: number | null;
-	readonly reconciliationRequiredAt: number | null;
-}
-
-export interface PaymentIntentAttemptsRow {
-	readonly id: string;
-	readonly status: string;
-	readonly paymentProvider: string;
-	readonly phoneNumber: string;
-	readonly providerTransactionId: string | null;
-	readonly lastError: unknown;
-	readonly dunningAttempt: number | null;
-	readonly statusCheckedAt: number | null;
-	readonly reconciliationRequiredAt: number | null;
-	readonly sendPhase: StkSendPhase | null;
-	readonly earlierCheckoutRequestIds: readonly string[];
-	readonly promptPhoneNumbers: Readonly<Record<string, string>>;
-	readonly latestAttemptId: string | null;
-	readonly attempts: readonly PaymentAttemptParityRow[];
-}
-
 export interface Snapshot {
 	readonly ledgerLegs?: readonly LedgerLeg[];
 	readonly invoices?: readonly InvoiceRow[];
@@ -119,7 +82,6 @@ export interface Snapshot {
 	readonly idempotency?: readonly IdempotencyRow[];
 	readonly transitions?: readonly StatusTransition[];
 	readonly benefitGrants?: readonly BenefitGrantIssue[];
-	readonly paymentIntentAttempts?: readonly PaymentIntentAttemptsRow[];
 }
 
 export interface Invariant {
