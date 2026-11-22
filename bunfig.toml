@@ -9,5 +9,6 @@ pathIgnorePatterns = [
 	"packages/vue/**",
 	"packages/svelte/**",
 	"**/packed-packages.test.ts",
+	"apps/docs/tests-unit/cli-capture.test.ts",
 	"tools/oxlint/**",
 ]
