@@ -290,12 +290,17 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		it("saves a test instance's attempt and receipt on a test database", async () => {
 			const test = instanceIn("test");
 			const intentId = await createIntent(null);
+			const laterIntentId = await createIntent(null);
 
 			await saveAttempt(test, intentId);
 			await saveReceipt(test, intentId, "SKL4A1B2C6");
-			await saveAttempt(test, intentId);
+			await saveAttempt(test, laterIntentId);
 
-			expect(await savedRows(intentId)).toEqual({ attempts: 2, receipts: 1 });
+			expect(await savedRows(intentId)).toEqual({ attempts: 1, receipts: 1 });
+			expect(await savedRows(laterIntentId)).toEqual({
+				attempts: 1,
+				receipts: 0,
+			});
 			expect((await storedRows()).map((row) => row.mode)).toEqual(["test"]);
 		});
 	},
