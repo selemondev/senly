@@ -1,6 +1,6 @@
 import { ApiError } from "@senly/errors";
 import { UnrecoverableError } from "bullmq";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 
 import { PaymentProgress } from "@/core/payments/progress-events";
 import { processStkCallback } from "@/core/providers/daraja/process";
@@ -537,8 +537,9 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 		const { intent, adapter, reconfirm } = reconfirmDuringPush();
 		const { added, queues } = recordingQueues();
 		const late = Promise.withResolvers<STKPushResponse>();
+		const pushes: Array<Promise<unknown>> = [];
 		const timingOutBreaker = fakeDarajaBreaker(async (run) => {
-			void run(NO_CANCEL.signal);
+			pushes.push(run(NO_CANCEL.signal));
 			throw new TypeError("socket hang up");
 		});
 
@@ -552,20 +553,40 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 		);
 		reconfirm();
 		late.resolve(ack(1));
-		await vi.waitFor(() =>
-			expect(intent.provider_metadata.earlier_checkout_request_ids).toEqual([
-				"ws_CO_1",
-			]),
+		await Promise.all(pushes);
+
+		const settlement = recordingQueues();
+		// SAFETY: STK callback processing reads only payment.add from the queues and version from the options.
+		const callback = await processStkCallback(
+			{
+				internalAdapter: adapter,
+				internalQueues: settlement.queues as never,
+				options: { version: DEFAULT_VERSION } as SenlyOptions,
+			},
+			stkSuccessCallback(1),
+			{ attestedIntentId: "pi_1" },
 		);
-		const drained = Promise.withResolvers<void>();
-		setImmediate(drained.resolve);
-		await drained.promise;
 
 		expect({
+			pushes: pushes.length,
 			stored: intent.provider_transaction_id,
+			earlier: intent.provider_metadata.earlier_checkout_request_ids,
 			claimed: intent.provider_metadata.initiation_sent_attempt,
 			queued: added,
-		}).toEqual({ stored: null, claimed: "attempt_2", queued: [] });
+			matched: callback.matched,
+			settles: settlement.added.map((job) => [
+				job.type,
+				job.data.payment_intent_id,
+			]),
+		}).toEqual({
+			pushes: 1,
+			stored: null,
+			earlier: undefined,
+			claimed: "attempt_2",
+			queued: [],
+			matched: true,
+			settles: [["callback", "pi_1"]],
+		});
 	});
 
 	test.each([

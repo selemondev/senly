@@ -25,10 +25,7 @@ import {
 	signCallbackToken,
 } from "@/core/providers/daraja/callback-token";
 import { processStkCallback } from "@/core/providers/daraja/process";
-import {
-	installDarajaSettings,
-	parseDarajaSettings,
-} from "@/core/providers/daraja/settings";
+import { installDarajaSettings } from "@/core/providers/daraja/settings";
 import { readProviderEnvironment } from "@/core/providers/load";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
@@ -42,6 +39,7 @@ import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
 	createDarajaRegistry,
 	createPassThroughBreakers,
+	TEST_DARAJA_SETTINGS,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -614,12 +612,13 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("with the callback token on, a success for an unrecorded prompt reaches the intent its token names", async () => {
-			vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "token-secret");
-			const env = readProviderEnvironment();
-			const restoreSettings = installDarajaSettings(
-				env,
-				parseDarajaSettings(env),
-			);
+			const restoreSettings = installDarajaSettings(readProviderEnvironment(), {
+				ok: true,
+				settings: {
+					...TEST_DARAJA_SETTINGS,
+					callbackTokenSecret: "token-secret",
+				},
+			});
 			const intentId = await unrecordedPrompt("1 minute");
 			const context = {
 				options: {
@@ -679,7 +678,6 @@ describe.skipIf(skip !== null)(
 				signCallbackToken(intentId, "token-secret", new Date()),
 			);
 			restoreSettings();
-			vi.unstubAllEnvs();
 
 			expect({
 				forged,

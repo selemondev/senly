@@ -12,9 +12,9 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
 import { handlePaymentStatusPoll } from "@/core/queue/workers/worker";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -75,16 +75,21 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			}
 
 			const queried = new Set<string>();
-			// SAFETY: the poll reads only id and gaps.unreceiptedQuery from the M-PESA adapter.
-			vi.spyOn(paymentRegistry, "adapter").mockReturnValue({
-				id: DARAJA_PROVIDER_ID,
-				gaps: {
-					unreceiptedQuery: async (reference: string) => {
-						queried.add(reference);
-						return { ResponseCode: "0", ResultCode: "4999" };
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue(
+				createTestDarajaAdapter({
+					stkQuery: async ({ checkout_request_id }) => {
+						queried.add(checkout_request_id);
+						return {
+							ResponseCode: "0",
+							ResponseDescription: "Accepted",
+							MerchantRequestID: `mr_${checkout_request_id}`,
+							CheckoutRequestID: checkout_request_id,
+							ResultCode: "4999",
+							ResultDesc: "The transaction is still under processing",
+						};
 					},
-				},
-			} as never);
+				}),
+			);
 
 			const poll = () =>
 				handlePaymentStatusPoll(

@@ -22,7 +22,6 @@ import {
 import { startInvoiceTokenPayment } from "@/core/api/routes/pay/index";
 import { requirePaymentPhoneNumber } from "@/core/api/routes/pay/link-payment";
 import { stripPrefix } from "@/core/db/utils";
-import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusPoll,
@@ -33,6 +32,7 @@ import type {
 	PaymentCallbackJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -335,17 +335,18 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				[intentId],
 			);
 			jobs.length = 0;
-			// SAFETY: the poll reads only id and gaps.unreceiptedQuery from the M-PESA adapter.
-			vi.spyOn(paymentRegistry, "adapter").mockReturnValue({
-				id: DARAJA_PROVIDER_ID,
-				gaps: {
-					unreceiptedQuery: async () => ({
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue(
+				createTestDarajaAdapter({
+					stkQuery: async ({ checkout_request_id }) => ({
 						ResponseCode: "0",
-						CheckoutRequestID: CHECKOUT,
+						ResponseDescription: "Accepted",
+						MerchantRequestID: "mr_ENDED_CHECKS",
+						CheckoutRequestID: checkout_request_id,
 						ResultCode: "0",
+						ResultDesc: "The service request is processed successfully.",
 					}),
-				},
-			} as never);
+				}),
+			);
 
 			await handlePaymentStatusPoll(kit.internalAdapter, queues, {
 				paymentRegistry,
