@@ -516,7 +516,7 @@ function composeAi(doctor: Transcript, appUrl: string): Transcript {
 			const [, status, title = "", detail = ""] = match;
 			if (status === "✓") return [success(`${title}: ${detail}`)];
 			const message =
-				title === "Provider keys"
+				title === "Providers"
 					? "Provider keys are set"
 					: title === "Routes"
 						? `Mounted at ${appUrl}/api/billing`
