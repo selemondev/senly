@@ -549,7 +549,14 @@ export const resolveDunningConfig = (
 	};
 };
 
-export type DunningOverride = NonNullable<SenlyOptions["dunning"]>;
+type DunningOptions = NonNullable<SenlyOptions["dunning"]>;
+
+export type DunningOverride = Omit<DunningOptions, "invoiceReminders"> & {
+	invoiceReminders?: {
+		offsetsDays: number[];
+		uncollectibleAfterDays: number;
+	};
+};
 
 const mergeDunningOverride = (
 	base: ResolvedDunningConfig,
@@ -570,16 +577,15 @@ const mergeDunningOverride = (
 				override.emails?.retryUpcoming ?? base.emails.retryUpcoming,
 			unpaid: override.emails?.unpaid ?? base.emails.unpaid,
 		},
-		invoiceReminders: override.invoiceReminders
-			? {
-					offsetsDays: [...override.invoiceReminders.offsetsDays],
-					uncollectibleAfterDays:
-						override.invoiceReminders.uncollectibleAfterDays,
-				}
-			: {
-					offsetsDays: [...base.invoiceReminders.offsetsDays],
-					uncollectibleAfterDays: base.invoiceReminders.uncollectibleAfterDays,
-				},
+		invoiceReminders: {
+			offsetsDays: [
+				...(override.invoiceReminders?.offsetsDays ??
+					base.invoiceReminders.offsetsDays),
+			],
+			uncollectibleAfterDays:
+				override.invoiceReminders?.uncollectibleAfterDays ??
+				base.invoiceReminders.uncollectibleAfterDays,
+		},
 		endAction: override.endAction ?? base.endAction,
 	});
 

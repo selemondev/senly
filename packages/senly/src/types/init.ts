@@ -197,8 +197,8 @@ export type SenlyOptions = {
 				};
 				/** Reminder days around the invoice due date and the uncollectible cutoff; defaults to [-3, 0, 3] and 7. */
 				invoiceReminders?: {
-					offsetsDays: number[];
-					uncollectibleAfterDays: number;
+					offsetsDays?: number[];
+					uncollectibleAfterDays?: number;
 				};
 				/** What happens after the last retry fails: `UNPAID` marks the subscription UNPAID, `CANCEL` cancels it and marks its open invoice uncollectible, `PAST_DUE` leaves it PAST_DUE with no further retries; defaults to `UNPAID`. */
 				endAction?: "UNPAID" | "CANCEL" | "PAST_DUE";
