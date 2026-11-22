@@ -9,6 +9,9 @@ export interface Manifest {
 	scripts?: Record<string, string>;
 	repository?: { type?: string; url?: string; directory?: string };
 	workspaces?: string[];
+	dependencies?: Record<string, string>;
+	peerDependencies?: Record<string, string>;
+	peerDependenciesMeta?: Record<string, { optional?: boolean }>;
 }
 
 export interface WorkspacePackage {

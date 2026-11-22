@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { contentProblems, pathProblems } from "./check-pack.ts";
 import {
+	filesProblems,
 	installScriptProblems,
 	repositoryProblems,
 } from "./check-package-manifests.ts";
+import { senlyDependencies } from "./check-published-deps.ts";
 import type { WorkspacePackage } from "./packages.ts";
 import { releaseTarget } from "./release-target.ts";
 
@@ -142,6 +144,23 @@ describe("package manifests", () => {
 			'"repository.directory" is "packages/ui"; expected "packages/errors"',
 		]);
 	});
+
+	it("requires a files list on a published package", () => {
+		expect(
+			filesProblems({
+				dir: "packages/errors",
+				manifest: { name: "@senly/errors", files: ["dist"] },
+			}),
+		).toEqual([]);
+		expect(
+			filesProblems({
+				dir: "packages/errors",
+				manifest: { name: "@senly/errors" },
+			}),
+		).toEqual([
+			'needs a "files" list so the tarball holds only the files named there',
+		]);
+	});
 });
 
 describe("release tags", () => {
@@ -174,5 +193,18 @@ describe("release tags", () => {
 		expect(() => releaseTarget("@senly/studio-demo@1.2.0", [errors])).toThrow(
 			"@senly/studio-demo is not a public @senly package in this repository",
 		);
+	});
+});
+
+describe("published @senly dependencies", () => {
+	it("checks runtime and required peer @senly dependencies only", () => {
+		expect(
+			senlyDependencies({
+				name: "@senly/core",
+				dependencies: { "@senly/errors": "0.1.0", zod: "^4.0.0" },
+				peerDependencies: { "@senly/react": "^0.1.0", "@senly/vue": "^0.1.0" },
+				peerDependenciesMeta: { "@senly/vue": { optional: true } },
+			}),
+		).toEqual(["@senly/errors@0.1.0", "@senly/react@^0.1.0"]);
 	});
 });

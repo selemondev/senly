@@ -37,6 +37,11 @@ export const repositoryProblems = ({
 	return [];
 };
 
+export const filesProblems = ({ manifest }: WorkspacePackage): string[] =>
+	manifest.files !== undefined && manifest.files.length > 0
+		? []
+		: [`needs a "files" list so the tarball holds only the files named there`];
+
 const main = (): void => {
 	const publishable = new Set(
 		publishablePackages(REPO_ROOT).map((pkg) => pkg.dir),
@@ -45,7 +50,9 @@ const main = (): void => {
 	for (const pkg of workspacePackages(REPO_ROOT).filter(isSenlyPackage)) {
 		const problems = [
 			...installScriptProblems(pkg),
-			...(publishable.has(pkg.dir) ? repositoryProblems(pkg) : []),
+			...(publishable.has(pkg.dir)
+				? [...repositoryProblems(pkg), ...filesProblems(pkg)]
+				: []),
 		];
 		const label = `${pkg.manifest.name} (${pkg.dir})`;
 		if (problems.length === 0) {
