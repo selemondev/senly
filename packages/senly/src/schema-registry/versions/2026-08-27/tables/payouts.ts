@@ -30,10 +30,7 @@ export const payoutSchema = defineTable(
 			.default("PENDING")
 			.notNull(),
 		paymentProvider: column
-			.enum("payment_provider", ["DARAJA"] as const, {
-				enumName: "provider_type",
-			})
-			.default("DARAJA")
+			.string("payment_provider", { length: 50 })
 			.notNull(),
 		phoneNumber: column.string("phone_number", { length: 20 }).notNull(),
 		receiverPartyPublicName: column.string("receiver_party_public_name", {

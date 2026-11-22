@@ -10,12 +10,7 @@ export const providerCallbackSchema = defineTable(
 	"provider_callbacks",
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-		provider: column
-			.enum("provider", ["DARAJA"] as const, {
-				enumName: "provider_type",
-			})
-			.default("DARAJA")
-			.notNull(),
+		provider: column.string("provider", { length: 50 }).notNull(),
 		route: column.string("route", { length: 255 }).notNull(),
 		kind: column
 			.enum(

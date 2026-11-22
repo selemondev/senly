@@ -19,7 +19,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { currencyType, payoutStatus, providerType } from "../enums";
+import { currencyType, payoutStatus } from "../enums";
 import { customerSchema } from "./customers";
 import { testClockSchema } from "./test-clocks";
 
@@ -35,9 +35,7 @@ export const payoutSchema: any = pgTable(
 		fromBalance: boolean("from_balance").notNull().default(false),
 		currency: currencyType("currency").notNull().default("KES"),
 		status: payoutStatus("status").notNull().default("PENDING"),
-		paymentProvider: providerType("payment_provider")
-			.notNull()
-			.default("DARAJA"),
+		paymentProvider: varchar("payment_provider", { length: 50 }).notNull(),
 		phoneNumber: varchar("phone_number", { length: 20 }).notNull(),
 		receiverPartyPublicName: varchar("receiver_party_public_name", {
 			length: 255,

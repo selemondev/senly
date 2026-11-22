@@ -134,8 +134,8 @@ describe.skipIf(skip !== null)(
 			for (const [index, id] of PAYOUT.entries()) {
 				await kit.pool.query(
 					`insert into payouts
-					 (id, customer_id, amount, status, phone_number, originator_conversation_id, created_at, updated_at)
-					 values ($1, $2, $3, 'PENDING', '254700000001', $4, $5, $5)`,
+					 (id, customer_id, amount, status, phone_number, payment_provider, originator_conversation_id, created_at, updated_at)
+					 values ($1, $2, $3, 'PENDING', '254700000001', 'DARAJA', $4, $5, $5)`,
 					[
 						id,
 						owner,
@@ -238,8 +238,8 @@ describe.skipIf(skip !== null)(
 			for (let index = 0; index < 6; index += 1) {
 				await kit.pool.query(
 					`insert into payouts
-					 (id, customer_id, amount, status, phone_number, originator_conversation_id, created_at, updated_at)
-					 values ($1, $2, 500, 'PENDING', '254700000001', $3, $4, $4)`,
+					 (id, customer_id, amount, status, phone_number, payment_provider, originator_conversation_id, created_at, updated_at)
+					 values ($1, $2, 500, 'PENDING', '254700000001', 'DARAJA', $3, $4, $4)`,
 					[uuid(`74${index}`), owner, `orig-extra-${index}`, at(10 * HOUR)],
 				);
 			}

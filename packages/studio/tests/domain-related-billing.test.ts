@@ -428,9 +428,9 @@ describe.skipIf(skip !== null)(
 			] as const) {
 				await q(
 					`insert into refunds
-					 (id, payment_intent_id, customer_id, amount, status, succeeded_at,
+					 (id, payment_intent_id, customer_id, amount, payment_provider, status, succeeded_at,
 					  created_at, updated_at)
-					 values ($1, $2, $3, $4, $5, $6, $7, $7)`,
+					 values ($1, $2, $3, $4, 'DARAJA', $5, $6, $7, $7)`,
 					[
 						id,
 						intent,

@@ -303,7 +303,8 @@ export const providerCallbackResponse = (
 ): ProviderCallbackResponse => ({
 	id: addPrefix("provider_callbacks", result.id),
 	object: "provider_callback" as const,
-	provider: result.provider,
+	// SAFETY: writes refuse provider ids outside the provider catalogue.
+	provider: result.provider as ProviderCallbackResponse["provider"],
 	route: result.route,
 	kind: result.kind as ProviderCallbackKind,
 	source_ip: result.source_ip,

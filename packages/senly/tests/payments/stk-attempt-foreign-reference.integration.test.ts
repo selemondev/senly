@@ -45,6 +45,7 @@ describe
 				customer_id: customerId,
 				amount: 150_000,
 				phone_number: "254708374149",
+				payment_provider: "DARAJA",
 			});
 			return `pi_${intentId}`;
 		};

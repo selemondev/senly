@@ -268,9 +268,9 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 		const at = args.status === PayoutStatus.SUCCEEDED ? new Date() : null;
 		await kit.pool.query(
 			`insert into payouts
-				   (id, customer_id, amount, status, phone_number, originator_conversation_id,
+				   (id, customer_id, amount, status, phone_number, payment_provider, originator_conversation_id,
 				    succeeded_at, failed_at, canceled_at, created_at, updated_at)
-				 values ($1, $2, $3, $4, '254700000001', $5, $6, $7, $8, $9, $9)`,
+				 values ($1, $2, $3, $4, '254700000001', 'DARAJA', $5, $6, $7, $8, $9, $9)`,
 			[
 				id,
 				stripPrefix(args.customerId),

@@ -63,8 +63,6 @@ export const usageAggregationType = pgEnum("usage_aggregation_type", [
 	"AVG",
 ]);
 
-export const providerType = pgEnum("provider_type", ["DARAJA"]);
-
 export const discountType = pgEnum("discount_type", [
 	"PERCENTAGE",
 	"FIXED_AMOUNT",

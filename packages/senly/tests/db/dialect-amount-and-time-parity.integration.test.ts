@@ -553,6 +553,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					payment_intent_id: stripPrefix(intent.id),
 					customer_id: stripPrefix(customer.id),
 					amount: 1_500,
+					payment_provider: "DARAJA",
 					created_at: at,
 					updated_at: at,
 				},
