@@ -12,7 +12,11 @@ import { toPaymentEndpoints } from "../api/payment-endpoints";
 import { enqueueWebhookDeliveriesForEvent } from "../api/utils/dispatch-webhooks";
 import { emitEvent } from "../api/utils/emit-events";
 import { setInvoiceExternalReference } from "../invoices/external-references";
-import { bullmq, isUnrecoverableError } from "../queue/bullmq";
+import {
+	bullmq,
+	isUnrecoverableError,
+	unrecoverableError,
+} from "../queue/bullmq";
 import { enqueueEmail } from "../queue/queues/jobs";
 import { failFastConnection } from "../queue/queues/queue.config";
 import { RateLimitStore } from "../redis/store";
@@ -571,10 +575,9 @@ export const linkPlugins = <Options extends SenlyOptions>(
 							const definition = entry.jobDefinitions[job.name];
 
 							if (!definition) {
-								pluginContext.logger.warn(
-									`Received job '${job.name}' with no matching declaration; skipping.`,
+								throw unrecoverableError(
+									`Plugin job '${job.name}' has no matching declaration.`,
 								);
-								return;
 							}
 
 							await definition.handler(job.data as never, pluginContext);

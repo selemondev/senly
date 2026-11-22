@@ -19,7 +19,6 @@ import {
 } from "@senly/shared";
 import { webhookDeliveryHeaders } from "@senly/webhooks";
 import type { ConnectionOptions, Job, Worker } from "bullmq";
-import { UnrecoverableError } from "bullmq";
 
 import { sweepExpiredAgentOrders } from "@/core/agents/order-expiry";
 import {
@@ -53,7 +52,6 @@ import { purgeExpiredIdempotencyRecords } from "@/core/idempotency";
 import { recognizeDueRevenue } from "@/core/ledger/accrual";
 import { recordLedgerFindings } from "@/core/ledger/ledger-findings";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import type { PublicLogger } from "@/core/logger";
 import {
 	recordC2BStatusVerificationOutcome,
 	verifyC2BWithTransactionStatus,
@@ -439,24 +437,41 @@ export const workerOpts = (connection: ConnectionOptions, key: string) => {
 	};
 };
 
-export const failUnknownJob = (
-	logger: Pick<PublicLogger, "error">,
-	job: Pick<Job, "queueName" | "id" | "name">,
+export const UNKNOWN_JOB_DELAY_MS = 60_000;
+
+export const UNKNOWN_JOB_MAX_DELAYS = 10;
+
+export const failUnknownJob = async (
+	job: Pick<
+		Job,
+		"queueName" | "id" | "name" | "attemptsStarted" | "moveToDelayed"
+	>,
+	token: string | undefined,
 	data: never,
-): never => {
+): Promise<never> => {
 	const { type }: { type: unknown } = data;
-	const error = new UnrecoverableError(
-		`Unknown ${job.queueName} job type: ${String(type)}`,
-	);
-	logger.error(error, {
-		details: {
-			queue: job.queueName,
+	const message = `Unknown ${job.queueName} job type: ${String(type)}`;
+	if (job.attemptsStarted > UNKNOWN_JOB_MAX_DELAYS)
+		throw unrecoverableError(message);
+	createWorkerLog({
+		queue: {
+			queueName: job.queueName,
 			jobId: job.id ?? null,
-			jobName: job.name,
-			jobType: String(type),
+			workerName: `${job.queueName}-worker`,
+		},
+		outcome: "degraded",
+	}).warn(`${message}; job delayed`, {
+		details: {
+			job_type: String(type),
+			job_name: job.name,
+			attempts_started: job.attemptsStarted,
 		},
 	});
-	throw error;
+	await job.moveToDelayed(
+		realClock.now().getTime() + UNKNOWN_JOB_DELAY_MS,
+		token,
+	);
+	throw delayedError();
 };
 
 export const STK_BREAKER_WAIT_CAP_MS = 10 * 60_000;
@@ -1069,7 +1084,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							apiVersion,
 						);
 					default:
-						return failUnknownJob(deps.context.logger, job, job.data);
+						return failUnknownJob(job, token, job.data);
 				}
 			},
 		),
@@ -1128,7 +1143,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							apiVersion,
 						);
 					default:
-						return failUnknownJob(deps.context.logger, job, job.data);
+						return failUnknownJob(job, token, job.data);
 				}
 			},
 		),
@@ -1678,7 +1693,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						return outcome;
 					}
 					default:
-						return failUnknownJob(deps.context.logger, job, job.data);
+						return failUnknownJob(job, token, job.data);
 				}
 			},
 		),
@@ -1974,6 +1989,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							error instanceof Error ? error.message : String(error);
 						const permanent =
 							error instanceof EmailWriterOutputError ||
+							isUnrecoverableError(error) ||
 							(error instanceof EmailDeliveryError && !error.retryable);
 						if (permanent) {
 							await recordFailure(message);
@@ -2530,11 +2546,9 @@ export const buildEmailContent = (
 				text: `${line}${stop}`,
 			};
 		}
-		default:
-			return {
-				subject: "Notification",
-				html: `<p>You have a new notification.</p>`,
-				text: "You have a new notification.",
-			};
+		default: {
+			const unknown: never = type;
+			throw unrecoverableError(`Unknown email type: ${String(unknown)}`);
+		}
 	}
 };
