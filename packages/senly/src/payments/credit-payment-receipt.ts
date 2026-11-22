@@ -10,7 +10,6 @@ import {
 	TransactionStatus,
 	toKenyanPhoneNumber,
 } from "@senly/shared";
-import * as z from "zod";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runWithTransaction } from "@/core/context";
@@ -32,13 +31,10 @@ import {
 	receiptPayerPhoneDisplay,
 } from "@/core/payments/receipt-payer-phone";
 import {
+	ownStkCallbackReceipts,
 	stkAccountReference,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
-import {
-	parseStkCallbackBody,
-	stkCallbackSchema,
-} from "@/core/providers/daraja/contracts";
 import { isConflictingC2BReceipt } from "@/core/providers/daraja/status-query";
 import type {
 	EventResponse,
@@ -101,50 +97,6 @@ const STK_RECEIPT_STATUSES = [
 	PaymentIntentStatus.PROCESSING,
 	PaymentIntentStatus.REQUIRES_ACTION,
 ];
-
-const stkCallbackSummarySchema = z.object({
-	checkout_request_id: z.string(),
-	provider_receipt_number: z.string().min(1),
-});
-
-const stkCallbackReceipt = (rawPayload: string) => {
-	const payload: unknown = JSON.parse(rawPayload);
-	const summary = stkCallbackSummarySchema.safeParse(payload);
-	if (summary.success) return summary.data;
-	if (!stkCallbackSchema.safeParse(payload).success) return null;
-	const callback = parseStkCallbackBody(payload);
-	return callback.provider_receipt_number
-		? {
-				checkout_request_id: callback.checkout_request_id,
-				provider_receipt_number: callback.provider_receipt_number,
-			}
-		: null;
-};
-
-const ownStkCallbackReceipts = async (
-	adapter: DBAdapter,
-	intent: { id: string; checkoutRequestId: string },
-) => {
-	const records = await getAdapterOperations(adapter).findMany(
-		"provider_event_records",
-		[
-			{ field: "event_type", value: "stk.callback" },
-			{ field: "payment_intent_id", value: stripPrefix(intent.id) },
-			{
-				field: "raw_payload",
-				value: intent.checkoutRequestId,
-				operator: "contains",
-			},
-		],
-		{ limit: 20 },
-	);
-	return records.flatMap((record) => {
-		const reported = stkCallbackReceipt(String(record.raw_payload));
-		return reported?.checkout_request_id === intent.checkoutRequestId
-			? [reported.provider_receipt_number]
-			: [];
-	});
-};
 
 export const findStkPaymentIntentForReceipt = async (
 	adapter: DBAdapter,
