@@ -129,22 +129,25 @@ const blockedFindings = (
 	report: OxlintReport,
 	lines: ReadonlyMap<string, ReadonlySet<number>>,
 ): Blocked[] => {
-	const blocked: Blocked[] = [];
+	const blocked = new Map<string, Blocked>();
 	for (const diagnostic of report.diagnostics) {
 		if (!diagnostic.code.startsWith("anti-slop(")) continue;
 		const changed = lines.get(diagnostic.filename);
 		for (const { span } of diagnostic.labels) {
 			if (!changed?.has(span.line)) continue;
-			blocked.push({
-				file: diagnostic.filename,
-				line: span.line,
-				column: span.column,
-				rule: diagnostic.code,
-				message: diagnostic.message,
-			});
+			blocked.set(
+				`${diagnostic.filename}:${span.line}:${span.column}:${diagnostic.code}`,
+				{
+					file: diagnostic.filename,
+					line: span.line,
+					column: span.column,
+					rule: diagnostic.code,
+					message: diagnostic.message,
+				},
+			);
 		}
 	}
-	return blocked;
+	return [...blocked.values()];
 };
 
 const parseMode = (args: readonly string[]): GateMode | null => {
