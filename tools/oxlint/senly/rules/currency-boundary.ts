@@ -73,6 +73,19 @@ export const isCurrencyLiteral = (node: CurrencyLiteralNode): boolean => {
 	);
 };
 
+type CurrencyMemberNode = {
+	computed: boolean;
+	object: { type: string; name?: string };
+	property: { type: string; name?: string };
+};
+
+export const isCurrencyMember = (node: CurrencyMemberNode): boolean =>
+	!node.computed &&
+	node.object.type === "Identifier" &&
+	node.object.name === "Currency" &&
+	node.property.type === "Identifier" &&
+	CURRENCY_CODES.has(node.property.name);
+
 type FunctionNode =
 	| ESTree.Function
 	| ESTree.ArrowFunctionExpression
@@ -189,6 +202,9 @@ export const createCurrencyBoundaryRule = (baseline: CurrencyLiteralBaseline) =>
 				},
 				TemplateLiteral(node) {
 					if (isCurrencyLiteral(node)) literals.push(node);
+				},
+				MemberExpression(node) {
+					if (isCurrencyMember(node)) literals.push(node);
 				},
 				TSPropertySignature(node) {
 					checkAssetAmount(node, node.key, node.typeAnnotation);

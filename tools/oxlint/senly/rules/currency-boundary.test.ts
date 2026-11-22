@@ -30,7 +30,7 @@ tester.run("senly/currency-boundary", rule, {
 		{ filename: "packages/senly/src/legacy/kes.ts", code: 'const c = "KES";' },
 		{
 			filename: "packages/senly/src/providers/daraja/index.ts",
-			code: 'const KES = { unit: "KES" }; const other = "USD";',
+			code: 'const KES = { unit: "KES" }; const other = Currency.KES;',
 		},
 		{
 			filename: "packages/shared/src/currency.ts",
@@ -92,10 +92,15 @@ tester.run("senly/currency-boundary", rule, {
 		{ filename: core, code: 'const c = "KES";', errors: [currencyLiteral] },
 		{
 			filename: core,
-			code: "type Pair = { currency: 'USD' };",
+			code: "type Pair = { currency: 'KES' };",
 			errors: [currencyLiteral],
 		},
 		{ filename: core, code: "const c = `KES`;", errors: [currencyLiteral] },
+		{
+			filename: core,
+			code: "const c = Currency.KES;",
+			errors: [currencyLiteral],
+		},
 		{
 			filename: "packages/senly/src/legacy/kes.ts",
 			code: 'const a = "KES"; const b = "KES";',

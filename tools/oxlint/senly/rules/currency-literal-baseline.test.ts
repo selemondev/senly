@@ -8,6 +8,7 @@ import { parseSync, Visitor } from "oxc-parser";
 
 import {
 	isCurrencyLiteral,
+	isCurrencyMember,
 	literalAllowlisted,
 	loadCurrencyLiteralBaseline,
 } from "./currency-boundary.ts";
@@ -42,6 +43,9 @@ const currentCounts = (): Map<string, number> => {
 				},
 				TemplateLiteral(node) {
 					if (isCurrencyLiteral(node)) count += 1;
+				},
+				MemberExpression(node) {
+					if (isCurrencyMember(node)) count += 1;
 				},
 			}).visit(program);
 			if (count > 0) counts.set(file, count);
