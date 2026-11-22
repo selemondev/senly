@@ -1,3 +1,5 @@
+import { CliError } from "../../core/errors";
+
 export const ENV_EXAMPLE = ".env.example";
 
 export const AGENTS_FILE = "AGENTS.md";
@@ -63,6 +65,16 @@ export const upsertSecretsSection = (before: string | null): string => {
 	const section = SECRETS_LINES.join(eol);
 	const start = text.indexOf(SECRETS_START);
 	const end = start === -1 ? -1 : text.indexOf(SECRETS_END, start);
+	if (start !== -1 && end === -1) {
+		throw new CliError({
+			reason: "broken_markers",
+			message: `Can't update ${AGENTS_FILE}. It has a Senly secrets start marker without an end marker.`,
+			why: `The Senly secrets section is everything between ${SECRETS_START} and ${SECRETS_END}.`,
+			fix: {
+				text: `Add ${SECRETS_END} after the secrets section in ${AGENTS_FILE}, or delete the ${SECRETS_START} line.`,
+			},
+		});
+	}
 	if (end === -1) {
 		const lead =
 			text === "" || text.endsWith(`${eol}${eol}`)

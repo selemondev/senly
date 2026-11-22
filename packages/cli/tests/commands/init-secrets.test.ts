@@ -23,6 +23,16 @@ describe("upsertSecretsSection", () => {
 		).toBe(true);
 		expect(upsertSecretsSection(after)).toBe(after);
 	});
+
+	it("refuses a secrets start marker that has no end marker", () => {
+		expect(() =>
+			upsertSecretsSection(
+				"# Notes\n\n<!-- senly:secrets:start -->\n## Secrets (Senly)\n\n### mine\n\nKeep this.\n",
+			),
+		).toThrow(
+			"Can't update AGENTS.md. It has a Senly secrets start marker without an end marker.",
+		);
+	});
 });
 
 describe("mergeClaudeSettings", () => {
