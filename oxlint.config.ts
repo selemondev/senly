@@ -108,6 +108,69 @@ export default defineConfig({
 			},
 		},
 		{
+			files: ["packages/senly/src/**/*.ts"],
+			rules: {
+				"eslint/no-restricted-properties": [
+					"error",
+					{
+						object: "process",
+						property: "env",
+						message:
+							"Read environment variables through getEnvVar from @senly/std-env.",
+					},
+					{
+						object: "globalThis",
+						property: "process",
+						message:
+							"Read environment variables through getEnvVar from @senly/std-env.",
+					},
+				],
+				"eslint/no-restricted-imports": [
+					"error",
+					{
+						paths: [
+							{
+								name: "node:process",
+								importNames: ["env"],
+								message:
+									"Read environment variables through getEnvVar from @senly/std-env.",
+							},
+							{
+								name: "process",
+								importNames: ["env"],
+								message:
+									"Read environment variables through getEnvVar from @senly/std-env.",
+							},
+						],
+						patterns: [
+							{
+								group: ["@dotenvx/*"],
+								message:
+									"The launcher decrypts dotenvx files; Senly source never imports @dotenvx.",
+							},
+						],
+					},
+				],
+			},
+		},
+		{
+			files: ["packages/std-env/src/**/*.ts"],
+			rules: {
+				"eslint/no-restricted-imports": [
+					"error",
+					{
+						patterns: [
+							{
+								group: ["@dotenvx/*"],
+								message:
+									"The launcher decrypts dotenvx files; std-env never imports @dotenvx.",
+							},
+						],
+					},
+				],
+			},
+		},
+		{
 			files: [
 				"**/*.test.ts",
 				"**/*.test.tsx",
