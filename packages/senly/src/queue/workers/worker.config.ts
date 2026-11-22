@@ -19,6 +19,7 @@ import {
 } from "@senly/shared";
 import { webhookDeliveryHeaders } from "@senly/webhooks";
 import type { ConnectionOptions, Job, Worker } from "bullmq";
+import { UnrecoverableError } from "bullmq";
 
 import { sweepExpiredAgentOrders } from "@/core/agents/order-expiry";
 import {
@@ -52,6 +53,7 @@ import { purgeExpiredIdempotencyRecords } from "@/core/idempotency";
 import { recognizeDueRevenue } from "@/core/ledger/accrual";
 import { recordLedgerFindings } from "@/core/ledger/ledger-findings";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
+import type { PublicLogger } from "@/core/logger";
 import {
 	recordC2BStatusVerificationOutcome,
 	verifyC2BWithTransactionStatus,
@@ -435,6 +437,26 @@ export const workerOpts = (connection: ConnectionOptions, key: string) => {
 		concurrency: mechanics.concurrency,
 		limiter: mechanics.limiter,
 	};
+};
+
+export const failUnknownJob = (
+	logger: Pick<PublicLogger, "error">,
+	job: Pick<Job, "queueName" | "id" | "name">,
+	data: never,
+): never => {
+	const { type }: { type: unknown } = data;
+	const error = new UnrecoverableError(
+		`Unknown ${job.queueName} job type: ${String(type)}`,
+	);
+	logger.error(error, {
+		details: {
+			queue: job.queueName,
+			jobId: job.id ?? null,
+			jobName: job.name,
+			jobType: String(type),
+		},
+	});
+	throw error;
 };
 
 export const STK_BREAKER_WAIT_CAP_MS = 10 * 60_000;
@@ -1046,6 +1068,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							adapter,
 							apiVersion,
 						);
+					default:
+						return failUnknownJob(deps.context.logger, job, job.data);
 				}
 			},
 		),
@@ -1103,6 +1127,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							adapter,
 							apiVersion,
 						);
+					default:
+						return failUnknownJob(deps.context.logger, job, job.data);
 				}
 			},
 		),
@@ -1651,6 +1677,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						);
 						return outcome;
 					}
+					default:
+						return failUnknownJob(deps.context.logger, job, job.data);
 				}
 			},
 		),
