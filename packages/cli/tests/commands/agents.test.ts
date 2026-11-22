@@ -416,7 +416,9 @@ describe("upsertBlock", () => {
 		expect(upsertBlock("a\n\n", "one", "X")).toBe(`a\n\n${region}`);
 		expect(upsertBlock("a\n\n\n", "one", "X")).toBe(`a\n\n\n${region}`);
 		expect(upsertBlock("a  \t", "one", "X")).toBe(`a  \t\n\n${region}`);
-		expect(upsertBlock("a\r\n", "one", "X")).toBe(`a\r\n\r\n${region}`);
+		expect(upsertBlock("a\r\n", "one", "X")).toBe(
+			`a\r\n\r\n${SENLY_START}\r\none\r\n${SENLY_END}\r\n`,
+		);
 	});
 
 	it("refuses a start marker without an end marker", () => {

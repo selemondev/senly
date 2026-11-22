@@ -6,15 +6,21 @@ import {
 } from "../../src/commands/init/secrets";
 
 describe("upsertSecretsSection", () => {
-	it("replaces a stale section and keeps the sections after it", () => {
+	it("replaces only its marked section and keeps the headings around it", () => {
 		const after = upsertSecretsSection(
-			"# Notes\n\n## Secrets (Senly)\n\n- old rule\n\n## Testing\n\nRun bun test.\n",
+			"# Notes\n\n<!-- senly:secrets:start -->\n## Secrets (Senly)\n\n- old rule\n<!-- senly:secrets:end -->\n\n### Testing\n\nRun bun test.\n",
 		);
 		expect(after).not.toContain("old rule");
 		expect(
-			after.startsWith("# Notes\n\n## Secrets (Senly)\n\n- Never read"),
+			after.startsWith(
+				"# Notes\n\n<!-- senly:secrets:start -->\n## Secrets (Senly)\n\n- Never read",
+			),
 		).toBe(true);
-		expect(after.endsWith("\n\n## Testing\n\nRun bun test.\n")).toBe(true);
+		expect(
+			after.endsWith(
+				"<!-- senly:secrets:end -->\n\n### Testing\n\nRun bun test.\n",
+			),
+		).toBe(true);
 		expect(upsertSecretsSection(after)).toBe(after);
 	});
 });

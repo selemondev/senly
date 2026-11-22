@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import {
 	mkdir,
 	mkdtemp,
@@ -1277,6 +1278,71 @@ describe("init", () => {
 			} finally {
 				await rm(home, { recursive: true, force: true });
 			}
+		});
+
+		it("keeps the Senly block and the user's subsections when an agent is added later", async () => {
+			await nextApp();
+			await put("AGENTS.md", "# Rules\n");
+
+			expect(
+				(await run("--agent", "claude", "--yes", "--no-install")).code,
+			).toBe(0);
+			await put(
+				"AGENTS.md",
+				`${await read("AGENTS.md")}\n### Our style\n\nUse tabs.\n`,
+			);
+			expect(
+				(await run("--agent", "codex", "--yes", "--no-install")).code,
+			).toBe(0);
+			const again = await run(
+				"--agent",
+				"codex",
+				"--yes",
+				"--no-install",
+				"--json",
+			);
+
+			expect(again.code).toBe(0);
+			expect(document(again).outcome).toBe("unchanged");
+			const agents = await read("AGENTS.md");
+			expect(agents).toContain("### Our style\n\nUse tabs.\n");
+			expect(agents.match(/<!-- senly:start -->/g)).toHaveLength(1);
+			expect(agents.match(/<!-- senly:end -->/g)).toHaveLength(1);
+			expect(agents.match(/^## Secrets \(Senly\)$/gm)).toHaveLength(1);
+		});
+
+		it("keeps .env.example tracked under a SvelteKit-style .gitignore", async () => {
+			await nextApp();
+			await put(".gitignore", ".env\n.env.*\n!.env.example\n");
+
+			expect((await run("--yes", "--no-install")).code).toBe(0);
+
+			expect(await read(".gitignore")).toBe(
+				".env\n.env.*\n!.env.example\n.env*\n!.env.example\n.env.keys*\n.senly/\n",
+			);
+			spawnSync("git", ["init", "-q"], { cwd: dir });
+			const check = (path: string) =>
+				spawnSync("git", ["check-ignore", "-q", path], { cwd: dir }).status;
+			expect(check(".env.example")).toBe(1);
+			expect(check(".env.local")).toBe(0);
+		});
+
+		it("reruns unchanged on an AGENTS.md checked out with CRLF line endings", async () => {
+			await nextApp();
+			await put("AGENTS.md", "# Rules\n");
+			expect((await run("--yes", "--no-install")).code).toBe(0);
+			await put(
+				"AGENTS.md",
+				(await read("AGENTS.md")).replace(/\r?\n/g, "\r\n"),
+			);
+
+			const again = await run("--yes", "--no-install", "--json");
+
+			expect(again.code).toBe(0);
+			expect(document(again).outcome).toBe("unchanged");
+			expect(
+				(await read("AGENTS.md")).match(/^## Secrets \(Senly\)\r$/gm),
+			).toHaveLength(1);
 		});
 
 		it("shows the plan with --dry-run and writes nothing", async () => {

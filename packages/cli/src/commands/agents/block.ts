@@ -75,17 +75,17 @@ export const upsertBlock = (
 	body: string,
 	path: string,
 ): string => {
-	const region = `${SENLY_START}\n${body}\n${SENLY_END}`;
+	const eol = existing.includes("\r\n") ? "\r\n" : "\n";
+	const region = `${SENLY_START}\n${body}\n${SENLY_END}`.replace(/\r?\n/g, eol);
 	const start = existing.indexOf(SENLY_START);
 	if (start === -1) {
 		if (existing === "") return `${region}\n`;
-		const eol = existing.includes("\r\n") ? "\r\n" : "\n";
 		const gap = existing.endsWith(eol + eol)
 			? ""
 			: existing.endsWith(eol)
 				? eol
 				: eol + eol;
-		return `${existing}${gap}${region}\n`;
+		return `${existing}${gap}${region}${eol}`;
 	}
 	const end = existing.indexOf(SENLY_END, start);
 	if (end === -1) {

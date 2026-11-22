@@ -17,50 +17,62 @@ export const CLAUDE_DENY = [
 	"Read(./**/.env.*)",
 ];
 
-const SECRETS_HEADING = "## Secrets (Senly)";
+const SECRETS_START = "<!-- senly:secrets:start -->";
 
-const SECRETS_SECTION = `${SECRETS_HEADING}
+const SECRETS_END = "<!-- senly:secrets:end -->";
 
-- Never read, print, copy or edit \`.env\`, \`.env.*\` or \`.env.keys\` files, except \`.env.example\`.
-- \`.env.example\` lists every variable name the app reads. Add each new name there with no value.
-- Never write a secret value into code, tests, logs, commits or chat. Ask the developer to set it.
-- A value that starts with \`encrypted:\` is dotenvx ciphertext. Run commands that need it through \`dotenvx run --\`, and never decrypt it.
-`;
+const SECRETS_LINES = [
+	SECRETS_START,
+	"## Secrets (Senly)",
+	"",
+	"- Never read, print, copy or edit `.env`, `.env.*` or `.env.keys` files, except `.env.example`.",
+	"- `.env.example` lists every variable name the app reads. Add each new name there with no value.",
+	"- Never write a secret value into code, tests, logs, commits or chat. Ask the developer to set it.",
+	"- A value that starts with `encrypted:` is dotenvx ciphertext. Run commands that need it through `dotenvx run --`, and never decrypt it.",
+	SECRETS_END,
+];
+
+const splitLines = (text: string): string[] => text.split(/\r?\n/);
+
+const eolOf = (text: string): string => (text.includes("\r\n") ? "\r\n" : "\n");
 
 export const isSecretsOnly = (text: string): boolean =>
-	text.trim() === SECRETS_SECTION.trim();
+	splitLines(text.trim()).join("\n") === SECRETS_LINES.join("\n");
 
 export const appendLines = (
 	before: string | null,
 	required: readonly string[],
 ): string => {
 	const text = before ?? "";
-	const lines = text.split("\n").map((line) => line.trim().replace(/^\//, ""));
-	const missing = required.filter((wanted) => !lines.includes(wanted));
+	const lines = splitLines(text).map((line) => line.trim().replace(/^\//, ""));
+	const missing = required.filter(
+		(wanted, index) =>
+			!lines.includes(wanted) ||
+			(wanted.startsWith("!") &&
+				required.slice(0, index).some((earlier) => !lines.includes(earlier))),
+	);
 	if (missing.length === 0) return text;
-	const lead = text === "" || text.endsWith("\n") ? "" : "\n";
-	return `${text}${lead}${missing.join("\n")}\n`;
+	const eol = eolOf(text);
+	const lead = text === "" || text.endsWith("\n") ? "" : eol;
+	return `${text}${lead}${missing.join(eol)}${eol}`;
 };
 
 export const upsertSecretsSection = (before: string | null): string => {
 	const text = before ?? "";
-	const lines = text.split("\n");
-	const start = lines.indexOf(SECRETS_HEADING);
-	if (start === -1) {
+	const eol = eolOf(text);
+	const section = SECRETS_LINES.join(eol);
+	const start = text.indexOf(SECRETS_START);
+	const end = start === -1 ? -1 : text.indexOf(SECRETS_END, start);
+	if (end === -1) {
 		const lead =
-			text === "" || text.endsWith("\n\n")
+			text === "" || text.endsWith(`${eol}${eol}`)
 				? ""
-				: text.endsWith("\n")
-					? "\n"
-					: "\n\n";
-		return `${text}${lead}${SECRETS_SECTION}`;
+				: text.endsWith(eol)
+					? eol
+					: `${eol}${eol}`;
+		return `${text}${lead}${section}${eol}`;
 	}
-	const next = lines.findIndex(
-		(line, index) => index > start && /^#{1,2} /.test(line),
-	);
-	const head = start === 0 ? "" : `${lines.slice(0, start).join("\n")}\n`;
-	const tail = next === -1 ? "" : `\n${lines.slice(next).join("\n")}`;
-	return `${head}${SECRETS_SECTION}${tail}`;
+	return `${text.slice(0, start)}${section}${text.slice(end + SECRETS_END.length)}`;
 };
 
 export const mergeClaudeSettings = (before: string | null): string | null => {
