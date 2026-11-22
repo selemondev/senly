@@ -17,9 +17,11 @@ const IDENTITY_FIELDS = [
 ] as const;
 
 export const ledgerFindingKey = (violation: Violation): string => {
-	const identity = IDENTITY_FIELDS.map((field) =>
-		String(violation.evidence[field] ?? ""),
-	);
+	const { currency } = violation.evidence;
+	const identity = [
+		...IDENTITY_FIELDS.map((field) => String(violation.evidence[field] ?? "")),
+		...(currency === undefined ? [] : [String(currency)]),
+	];
 	const digest = createHash("sha256")
 		.update(JSON.stringify([violation.invariant, violation.detail, identity]))
 		.digest("hex");

@@ -196,6 +196,7 @@ describe.skipIf(skip !== null)(
 				"I9_REFUNDS_POSTED",
 			]);
 			expect(violations[0]!.evidence).toEqual({
+				currency: "KES",
 				refundedOperational: 0,
 				refundedPosted: 1000,
 			});
@@ -288,7 +289,7 @@ describe.skipIf(skip !== null)(
 				...kit.adapter,
 				sumBy: async (query) => {
 					const sums = await kit.adapter.sumBy(query);
-					if (query.model === "refunds" && query.groupBy === "status") {
+					if (query.model === "refunds" && query.groupBy === "currency") {
 						await (
 							await pendingRefund(payment, 100)
 						)();
@@ -361,6 +362,57 @@ describe.skipIf(skip !== null)(
 						captured: 1_000,
 					},
 				}),
+			]);
+		});
+
+		const allowUsd = () =>
+			kit.pool.query("alter type currency_type add value if not exists 'USD'");
+
+		test("compares refunds with refund postings per currency", async () => {
+			await allowUsd();
+			const payment = await succeededPayment(1_000);
+			await postCapture(payment.intentId, 1_000);
+			await pendingRefund(payment, 1_000);
+			await kit.pool.query(
+				"update refunds set status = $1, succeeded_at = now()",
+				[RefundStatus.SUCCEEDED],
+			);
+			await kit.pool.query(
+				`insert into ledger_entries
+         (id, entry_group_id, account, direction, amount, currency, source_type, source_id)
+       values
+         (gen_random_uuid(), '00000000-0000-4000-8000-000000000010', 'REVENUE',        'DEBIT',  1000, 'USD', 'refund', 're_usd'),
+         (gen_random_uuid(), '00000000-0000-4000-8000-000000000010', 'MPESA_CLEARING', 'CREDIT', 1000, 'USD', 'refund', 're_usd')`,
+			);
+
+			const refundViolations = (
+				await checkLedgerConservation(kit.adapter)
+			).filter((violation) => violation.invariant === "I9_REFUNDS_POSTED");
+
+			expect(refundViolations.map((violation) => violation.evidence)).toEqual([
+				{ currency: "KES", refundedOperational: 1_000, refundedPosted: 0 },
+				{ currency: "USD", refundedOperational: 0, refundedPosted: 1_000 },
+			]);
+		});
+
+		test("reports a negative VAT balance in one currency that another currency's VAT would hide", async () => {
+			await allowUsd();
+			await kit.pool.query(
+				`insert into ledger_entries
+         (id, entry_group_id, account, direction, amount, currency, source_type, source_id)
+       values
+         (gen_random_uuid(), '00000000-0000-4000-8000-000000000011', 'MPESA_CLEARING', 'DEBIT',  1000, 'USD', 'manual', 'vat_usd'),
+         (gen_random_uuid(), '00000000-0000-4000-8000-000000000011', 'VAT_PAYABLE',    'CREDIT', 1000, 'USD', 'manual', 'vat_usd'),
+         (gen_random_uuid(), '00000000-0000-4000-8000-000000000012', 'VAT_PAYABLE',    'DEBIT',   500, 'KES', 'vat_remittance', 'vat_kes'),
+         (gen_random_uuid(), '00000000-0000-4000-8000-000000000012', 'MPESA_CLEARING', 'CREDIT',  500, 'KES', 'vat_remittance', 'vat_kes')`,
+			);
+
+			const taxViolations = (await checkLedgerConservation(kit.adapter)).filter(
+				(violation) => violation.invariant === "I10_TAX_LIABILITY",
+			);
+
+			expect(taxViolations.map((violation) => violation.evidence)).toEqual([
+				{ currency: "KES", credited: 0, debited: 500, balance: -500 },
 			]);
 		});
 	},

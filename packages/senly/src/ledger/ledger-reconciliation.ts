@@ -88,51 +88,81 @@ const readGroupLegs = async (
 const readVatTotalsBySource = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<LedgerLeg[]> => {
-	const { sumBy } = getAdapterOperations(adapter);
+	const { countBy, sumBy } = getAdapterOperations(adapter);
 	const totals: LedgerLeg[] = [];
-	for (const direction of [LedgerDirection.CREDIT, LedgerDirection.DEBIT]) {
-		const bySource = await sumBy("ledger_entries", "sourceType", "amount", [
-			{ field: "account", value: LedgerAccount.VAT_PAYABLE },
-			{ field: "direction", value: direction },
-		]);
-		for (const { key, sum } of bySource) {
-			totals.push({
-				entryGroupId: `${LedgerAccount.VAT_PAYABLE}:${direction}:${key}`,
-				account: LedgerAccount.VAT_PAYABLE,
-				direction,
-				amount: sum,
-				currency: "KES",
-				sourceType: String(key),
-				sourceId: "",
-			});
+	const currencies = await countBy("ledger_entries", "currency", [
+		{ field: "account", value: LedgerAccount.VAT_PAYABLE },
+	]);
+	for (const { key: currency } of currencies) {
+		for (const direction of [LedgerDirection.CREDIT, LedgerDirection.DEBIT]) {
+			const bySource = await sumBy("ledger_entries", "sourceType", "amount", [
+				{ field: "account", value: LedgerAccount.VAT_PAYABLE },
+				{ field: "currency", value: currency },
+				{ field: "direction", value: direction },
+			]);
+			for (const { key, sum } of bySource) {
+				totals.push({
+					entryGroupId: `${LedgerAccount.VAT_PAYABLE}:${currency}:${direction}:${key}`,
+					account: LedgerAccount.VAT_PAYABLE,
+					direction,
+					amount: sum,
+					currency: String(currency),
+					sourceType: String(key),
+					sourceId: "",
+				});
+			}
 		}
 	}
 	return totals;
 };
 
+type CurrencyTotals = ReadonlyMap<string, number>;
+
+const toCurrencyTotals = (
+	groups: Array<{ key: string | number; sum: number }>,
+): CurrencyTotals =>
+	new Map(groups.map(({ key, sum }) => [String(key), Number(sum)]));
+
+const sameCurrencyTotals = (first: CurrencyTotals, second: CurrencyTotals) =>
+	mismatchedCurrencies(first, second).length === 0;
+
+const mismatchedCurrencies = (
+	operational: CurrencyTotals,
+	posted: CurrencyTotals,
+) =>
+	[...new Set([...operational.keys(), ...posted.keys()])]
+		.sort()
+		.map((currency) => ({
+			currency,
+			operational: operational.get(currency) ?? 0,
+			posted: posted.get(currency) ?? 0,
+		}))
+		.filter(({ operational, posted }) => operational !== posted);
+
 const sumLedger = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 	where: { field: string; value: string | string[]; operator?: "in" }[],
-) => {
-	const groups = await getAdapterOperations(adapter).sumBy(
-		"ledger_entries",
-		"currency",
-		"amount",
-		where,
+): Promise<CurrencyTotals> =>
+	toCurrencyTotals(
+		await getAdapterOperations(adapter).sumBy(
+			"ledger_entries",
+			"currency",
+			"amount",
+			where,
+		),
 	);
-	return groups.reduce((total, group) => total + Number(group.sum), 0);
-};
 
 const STABLE_READ_ATTEMPTS = 3;
 
-const readBetweenEqualReads = async <T>(
-	readOperational: () => Promise<number>,
+const readBetweenEqualReads = async <O, T>(
+	readOperational: () => Promise<O>,
 	readPosted: () => Promise<T>,
-): Promise<{ operational: number; posted: T } | null> => {
+	same: (first: O, second: O) => boolean = Object.is,
+): Promise<{ operational: O; posted: T } | null> => {
 	for (let attempt = 0; attempt < STABLE_READ_ATTEMPTS; attempt += 1) {
 		const operational = await readOperational();
 		const posted = await readPosted();
-		if ((await readOperational()) === operational) {
+		if (same(await readOperational(), operational)) {
 			return { operational, posted };
 		}
 	}
@@ -171,12 +201,12 @@ const checkSourcePostings = async (
 	}
 
 	const refunds = await readBetweenEqualReads(
-		async () => {
-			const [succeeded] = await sumBy("refunds", "status", "amount", [
-				{ field: "status", value: RefundStatus.SUCCEEDED },
-			]);
-			return Number(succeeded?.sum ?? 0);
-		},
+		async () =>
+			toCurrencyTotals(
+				await sumBy("refunds", "currency", "amount", [
+					{ field: "status", value: RefundStatus.SUCCEEDED },
+				]),
+			),
 		() =>
 			sumLedger(adapter, [
 				{ field: "sourceType", value: "refund" },
@@ -193,20 +223,27 @@ const checkSourcePostings = async (
 					operator: "in",
 				},
 			]),
+		sameCurrencyTotals,
 	);
 	if (!refunds) {
 		violations.push(unstableReads("I9_REFUNDS_POSTED"));
-	} else if (refunds.operational !== refunds.posted) {
-		violations.push({
-			invariant: "I9_REFUNDS_POSTED",
-			severity: "CRITICAL",
-			detail:
-				"succeeded refunds and refund postings disagree: a refund is posted twice, posted without succeeding, or succeeded without a posting",
-			evidence: {
-				refundedOperational: refunds.operational,
-				refundedPosted: refunds.posted,
-			},
-		});
+	} else {
+		for (const mismatch of mismatchedCurrencies(
+			refunds.operational,
+			refunds.posted,
+		)) {
+			violations.push({
+				invariant: "I9_REFUNDS_POSTED",
+				severity: "CRITICAL",
+				detail:
+					"succeeded refunds and refund postings disagree: a refund is posted twice, posted without succeeding, or succeeded without a posting",
+				evidence: {
+					currency: mismatch.currency,
+					refundedOperational: mismatch.operational,
+					refundedPosted: mismatch.posted,
+				},
+			});
+		}
 	}
 	return violations;
 };
@@ -445,21 +482,16 @@ const checkDeferredRevenue = async (
 const sumPaidPayouts = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 	field: "amount" | "fee",
-) => {
-	const groups = await getAdapterOperations(adapter).sumBy(
-		"payouts",
-		"currency",
-		field,
-		[
+): Promise<CurrencyTotals> =>
+	toCurrencyTotals(
+		await getAdapterOperations(adapter).sumBy("payouts", "currency", field, [
 			{
 				field: field === "fee" ? "fee" : "succeeded_at",
 				value: null,
 				operator: "ne",
 			},
-		],
+		]),
 	);
-	return groups.reduce((total, group) => total + Number(group.sum), 0);
-};
 
 const checkPayoutPostings = async (
 	adapter: DBAdapter | DBTransactionAdapter,
@@ -480,20 +512,27 @@ const checkPayoutPostings = async (
 					operator: "in",
 				},
 			]),
+		sameCurrencyTotals,
 	);
 	if (!payouts) {
 		violations.push(unstableReads("I15_PAYOUTS_POSTED"));
-	} else if (payouts.operational !== payouts.posted) {
-		violations.push({
-			invariant: "I15_PAYOUTS_POSTED",
-			severity: "CRITICAL",
-			detail:
-				"paid payouts and payout postings disagree: a payout is posted twice, posted without being paid, or paid without a posting",
-			evidence: {
-				paidOperational: payouts.operational,
-				paidPosted: payouts.posted,
-			},
-		});
+	} else {
+		for (const mismatch of mismatchedCurrencies(
+			payouts.operational,
+			payouts.posted,
+		)) {
+			violations.push({
+				invariant: "I15_PAYOUTS_POSTED",
+				severity: "CRITICAL",
+				detail:
+					"paid payouts and payout postings disagree: a payout is posted twice, posted without being paid, or paid without a posting",
+				evidence: {
+					currency: mismatch.currency,
+					paidOperational: mismatch.operational,
+					paidPosted: mismatch.posted,
+				},
+			});
+		}
 	}
 
 	const fees = await readBetweenEqualReads(
@@ -504,20 +543,27 @@ const checkPayoutPostings = async (
 				{ field: "direction", value: LedgerDirection.DEBIT },
 				{ field: "account", value: LedgerAccount.MPESA_FEES },
 			]),
+		sameCurrencyTotals,
 	);
 	if (!fees) {
 		violations.push(unstableReads("I16_PAYOUT_FEES_POSTED"));
-	} else if (fees.operational !== fees.posted) {
-		violations.push({
-			invariant: "I16_PAYOUT_FEES_POSTED",
-			severity: "CRITICAL",
-			detail:
-				"payout fees and fee postings disagree: a fee is posted twice, posted without a payout, or recorded without a posting",
-			evidence: {
-				feesOperational: fees.operational,
-				feesPosted: fees.posted,
-			},
-		});
+	} else {
+		for (const mismatch of mismatchedCurrencies(
+			fees.operational,
+			fees.posted,
+		)) {
+			violations.push({
+				invariant: "I16_PAYOUT_FEES_POSTED",
+				severity: "CRITICAL",
+				detail:
+					"payout fees and fee postings disagree: a fee is posted twice, posted without a payout, or recorded without a posting",
+				evidence: {
+					currency: mismatch.currency,
+					feesOperational: mismatch.operational,
+					feesPosted: mismatch.posted,
+				},
+			});
+		}
 	}
 	return violations;
 };

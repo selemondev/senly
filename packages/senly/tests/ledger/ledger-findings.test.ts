@@ -104,6 +104,22 @@ describe("ledger finding keys", () => {
 		);
 	});
 
+	it("differs per currency and keeps the key of a finding with no currency", () => {
+		const refundsPosted = (currency: string): Violation => ({
+			invariant: "I9_REFUNDS_POSTED",
+			severity: "CRITICAL",
+			detail: "succeeded refunds and refund postings disagree",
+			evidence: { currency, refundedOperational: 1_000, refundedPosted: 0 },
+		});
+
+		expect(ledgerFindingKey(refundsPosted("KES"))).not.toBe(
+			ledgerFindingKey(refundsPosted("USD")),
+		);
+		expect(ledgerFindingKey(clearing)).toBe(
+			"I8_CLEARING_NON_NEGATIVE:c2ce89b8400ee741d5c92840204ec6a1",
+		);
+	});
+
 	it("fits the finding_key column", () => {
 		expect(ledgerFindingKey(overRefund(PAYMENT_A)).length).toBeLessThanOrEqual(
 			128,
