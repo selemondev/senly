@@ -34,7 +34,9 @@ export const createPaymentReceiptsMethods = (
 	return {
 		createPaymentReceipt: async (receipt) =>
 			runWithTransaction(adapter, async () => {
-				await guardPaymentInstanceMode(receipt.payment_intent_id);
+				if (!receipt.simulated) {
+					await guardPaymentInstanceMode(receipt.payment_intent_id);
+				}
 				const timestamps = createTimestampPair();
 				const result = await create("payment_receipts", {
 					payment_provider: receipt.provider,
@@ -57,6 +59,7 @@ export const createPaymentReceiptsMethods = (
 					payment_intent_id: receipt.payment_intent_id,
 					transaction_record_id: receipt.transaction_record_id,
 					raw_payload: receipt.raw_payload,
+					simulated: receipt.simulated ?? false,
 					...timestamps,
 				});
 				return paymentReceiptResponse(result);

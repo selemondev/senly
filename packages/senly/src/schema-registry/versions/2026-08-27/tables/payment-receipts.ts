@@ -54,6 +54,7 @@ export const paymentReceiptSchema = defineTable(
 		paymentIntentId: column.uuid("payment_intent_id"),
 		transactionRecordId: column.uuid("transaction_record_id"),
 		rawPayload: column.json("raw_payload").notNull(),
+		simulated: column.boolean("simulated").default(false).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")

@@ -436,6 +436,14 @@ describe.skipIf(unavailable !== null)(
 				matched: true,
 				invoice_id: invoice.id,
 			});
+			expect(
+				(
+					await database.pool.query(
+						"select simulated from payment_receipts where provider_transaction_id = $1",
+						[paid.json.trans_id],
+					)
+				).rows,
+			).toEqual([{ simulated: true }]);
 
 			const unknown = await request(
 				"POST",

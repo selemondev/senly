@@ -1105,6 +1105,7 @@ create table "payment_receipts" (
   "payment_intent_id" uuid,
   "transaction_record_id" uuid,
   "raw_payload" jsonb not null,
+  "simulated" boolean not null default false,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "payment_receipts_amount_check" check ("amount" > 0),

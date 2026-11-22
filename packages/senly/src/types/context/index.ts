@@ -2270,6 +2270,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		payment_intent_id?: string;
 		transaction_record_id?: string;
 		raw_payload: Record<string, unknown>;
+		simulated?: boolean;
 	}): Promise<PaymentReceiptRecord>;
 	findPaymentReceiptByProviderTransactionId(
 		provider: Providers,
