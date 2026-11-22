@@ -16,7 +16,7 @@ export const paymentInstanceModeMachine = setup({
 				STAMP_TEST: {
 					target: "test",
 					description:
-						"the first payment attempt or receipt off a test clock is saved, or a database that already holds payments first starts, with test credentials",
+						"the first payment attempt or receipt off a test clock is saved with test credentials, a payment attempt on a test clock first settles, or a database that already holds payments first starts with test credentials",
 				},
 				STAMP_LIVE: {
 					target: "live",

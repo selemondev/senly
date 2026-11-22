@@ -1,3 +1,4 @@
+import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
@@ -22,6 +23,13 @@ const TEST_ENV: EnvSnapshot = Object.freeze({
 	DARAJA_CONSUMER_SECRET: "cs_acme_91bd",
 	DARAJA_BUSINESS_SHORT_CODE: "600123",
 	DARAJA_PASS_KEY: "pk_acme_c42e",
+});
+
+const LIVE_ENV: EnvSnapshot = Object.freeze({
+	...TEST_ENV,
+	NODE_ENV: "production",
+	DARAJA_ENVIRONMENT: "production",
+	SENLY_URL: "https://billing.acme.co.ke",
 });
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
@@ -60,6 +68,53 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		const instanceIn = (mode: "live" | "test") =>
 			createInternalAdapter(db.adapter, { runningPaymentMode: () => mode });
 
+		const createIntent = async (testClockId: string | null) => {
+			const customerId = uuidv7();
+			const intentId = uuidv7();
+			await db.insert("customers", {
+				id: customerId,
+				first_name: "Amina",
+				email: `${customerId}@example.com`,
+			});
+			await db.insert("payment_intents", {
+				id: intentId,
+				customer_id: customerId,
+				amount: 150_000,
+				phone_number: "254708374149",
+				payment_provider: "DARAJA",
+				test_clock_id: testClockId,
+			});
+			return intentId;
+		};
+
+		const createClockIntent = async () => {
+			const testClockId = uuidv7();
+			await db.insert("test_clocks", {
+				id: testClockId,
+				name: "Renewal rehearsal",
+				frozen_time: new Date("2026-11-21T09:00:00.000Z"),
+				outcome_queue: "[]",
+				simulated_results: "{}",
+			});
+			return createIntent(testClockId);
+		};
+
+		const saveAttempt = (internal: InternalAdapter, intentId: string) =>
+			internal.createPaymentAttempt({
+				payment_intent_id: `pi_${intentId}`,
+				provider: "DARAJA",
+				network: "mpesa",
+				account: "600123",
+				flow: "PUSH_PROMPT",
+				amount: 150_000,
+				currency: "KES",
+				asset_id: "KES",
+				asset_symbol: "KES",
+				asset_decimals: 2,
+				asset_unit: "KES",
+				asset_amount: 150_000n,
+			});
+
 		const saveUnmatchedPaybillReceipt = (
 			internal: InternalAdapter,
 			transactionId: string,
@@ -92,6 +147,40 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			await saveUnmatchedPaybillReceipt(db.internal, "SKM1R3A001", false);
 
 			expect(await db.internal.holdsPaymentsOffTestClock()).toBe(true);
+		});
+
+		it("stores test when a test-clock attempt first settles, then refuses a live configuration", async () => {
+			const twinIntentId = await createClockIntent();
+			const attempt = await saveAttempt(db.internal, twinIntentId);
+			expect(await storedModes()).toEqual([]);
+
+			await db.internal.updatePaymentAttemptStatusIfCurrent(
+				attempt.id,
+				["STARTED"],
+				{ status: "SUCCEEDED" },
+			);
+			expect(await storedModes()).toEqual(["test"]);
+
+			const report = await fullStart(LIVE_ENV);
+			expect(report.storedMode).toBe("test");
+			for (const network of report.providers.flatMap(
+				(provider) => provider.networks,
+			)) {
+				expect(network).toMatchObject({
+					state: "mode_blocked",
+					reasons: [{ kind: "instance_mode_changed", stored: "test" }],
+				});
+			}
+			expect(await db.internal.stampPaymentInstanceMode("live")).toMatchObject({
+				mode: "test",
+			});
+			await expect(
+				saveAttempt(instanceIn("live"), await createIntent(null)),
+			).rejects.toMatchObject({
+				errorCode: "INSTANCE_MODE_CHANGED",
+				context: { stored_mode: "test", running_mode: "live" },
+			});
+			expect(await storedModes()).toEqual(["test"]);
 		});
 	},
 );

@@ -27,6 +27,11 @@ const byCreation = (a: PaymentAttemptRecord, b: PaymentAttemptRecord) =>
 	a.created_at.getTime() - b.created_at.getTime() ||
 	(a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+const SETTLED: Partial<Record<PaymentAttemptStatus, true>> = {
+	SUCCEEDED: true,
+	SUCCEEDED_LATE: true,
+};
+
 type AssetAmountColumn =
 	| "asset_amount"
 	| "asset_offset"
@@ -95,6 +100,7 @@ export const createPaymentAttemptsMethods = (
 		guardPaymentInstanceMode,
 		internalAdapter,
 		update,
+		stampTestOnTwinSettle,
 	} = ctx;
 
 	return {
@@ -125,6 +131,9 @@ export const createPaymentAttemptsMethods = (
 						{ latest_attempt_id: attempt.id },
 						{ insertFirst: options?.firstForIntent === true },
 					);
+					if (SETTLED[attempt.status]) {
+						await stampTestOnTwinSettle(attempt.payment_intent_id);
+					}
 					return attempt;
 				},
 				{ requireTransaction: true },
@@ -206,7 +215,12 @@ export const createPaymentAttemptsMethods = (
 				],
 				data,
 			);
-			return row ? paymentAttemptRecord(row) : null;
+			if (!row) return null;
+			const attempt = paymentAttemptRecord(row);
+			if (SETTLED[attempt.status]) {
+				await stampTestOnTwinSettle(attempt.payment_intent_id);
+			}
+			return attempt;
 		},
 	};
 };

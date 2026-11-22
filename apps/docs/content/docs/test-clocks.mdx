@@ -489,5 +489,6 @@ Pay with `+254708000003`, then advance the clock five minutes past the payment: 
 - **One advance at a time.** A clock can't be advanced or deleted while it is `ADVANCING`.
 - **Deleting** a clock also deletes its customers, cancels their subscriptions, voids their draft and open invoices, cancels their unsent payment intents and pending refunds, and expires their open checkout sessions. A refund whose simulated reversal got no response, and whose status check found no answer, turns `FAILED` with `reversal_no_response`.
 - **M-PESA only.** The simulator covers M-PESA through Daraja.
+- **Test mode only.** The first payment that succeeds on a clock records the database as a test database. A test database refuses live payments: a start with production M-PESA credentials leaves every network `instance_mode_changed`. A simulated paybill payment that matches no invoice records no mode.
 - **No emails.** Customers on a clock receive no invoice, payment, subscription or benefit emails.
 - **Real time stays real** for record timestamps (`created_at`, `updated_at`), logs, metrics and webhook delivery.
