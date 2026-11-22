@@ -458,12 +458,18 @@ const intentParityMismatches = (
 			intent.paymentProvider,
 			latest.provider,
 		);
-		differ(
-			"phone_number",
-			latest.id,
-			intent.phoneNumber,
-			latest.payerIdentifier,
-		);
+		const latestReference = attemptReference(latest);
+		if (
+			latestReference === null ||
+			intent.promptPhoneNumbers[latestReference] === undefined
+		) {
+			differ(
+				"phone_number",
+				latest.id,
+				intent.phoneNumber,
+				latest.payerIdentifier,
+			);
+		}
 		if (latest.status === "PENDING" || latest.providerReference !== null) {
 			differ(
 				"provider_transaction_id",

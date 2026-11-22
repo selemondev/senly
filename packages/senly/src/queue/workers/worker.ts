@@ -149,6 +149,7 @@ import {
 	promptPhoneNumbers,
 	providerMetadataRecord,
 	stkAttemptState,
+	stkPromptHistory,
 } from "@/core/payments/initiation-attempt";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
 import {
@@ -1894,6 +1895,10 @@ const settlePaymentCallback = async (
 							};
 						}
 
+						const latestIntent =
+							(await internalAdapter.findPaymentIntentById(
+								data.payment_intent_id,
+							)) ?? paymentIntent;
 						const transitioned =
 							await internalAdapter.updatePaymentIntentStatusIfCurrent(
 								data.payment_intent_id,
@@ -1901,7 +1906,10 @@ const settlePaymentCallback = async (
 								{
 									status: PaymentIntentStatus.SUCCEEDED,
 									provider_transaction_id: data.provider_transaction_id,
-									provider_metadata: stkResultMetadata(data, merchantRequestId),
+									provider_metadata: {
+										...stkPromptHistory(latestIntent),
+										...stkResultMetadata(data, merchantRequestId),
+									},
 									completed_at: now(),
 								},
 							);
@@ -2623,6 +2631,7 @@ const settlePaymentCallback = async (
 			Object.entries(providerMetadataRecord(paymentIntent)).filter(
 				([key]) =>
 					key === "prompt_phone_numbers" ||
+					key === "earlier_checkout_request_ids" ||
 					(awaitsUnrecordedPrompt &&
 						UNRECORDED_ATTEMPT_METADATA_KEYS.includes(key)),
 			),

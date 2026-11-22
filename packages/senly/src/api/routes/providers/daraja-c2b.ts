@@ -57,6 +57,7 @@ import {
 	type PaymentReceiptCredit,
 	toPaymentReceiptResponse,
 } from "@/core/payments/credit-payment-receipt";
+import { stkPromptHistory } from "@/core/payments/initiation-attempt";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
 import {
 	isClaimableReceipt,
@@ -700,7 +701,10 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 							{
 								status: PaymentIntentStatus.SUCCEEDED,
 								provider_transaction_id: result.callback.transaction_id,
-								provider_metadata: c2bPaymentMetadata(result.callback),
+								provider_metadata: {
+									...stkPromptHistory(paymentIntent),
+									...c2bPaymentMetadata(result.callback),
+								},
 								completed_at: new Date(result.callback.transaction_at * 1000),
 							},
 						);

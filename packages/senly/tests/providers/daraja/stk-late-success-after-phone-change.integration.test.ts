@@ -73,7 +73,7 @@ describe.skipIf(skip !== null)(
 					debug: () => {},
 					info: () => {},
 					warn: (message: string) => warnings.push(message),
-					error: () => {},
+					error: (message: Error | string) => warnings.push(String(message)),
 				},
 			} as unknown as PaymentContext;
 		}, 120_000);
@@ -145,8 +145,11 @@ describe.skipIf(skip !== null)(
 					ResponseDescription: "accepted",
 					MerchantRequestID: "mr_late",
 					CheckoutRequestID: checkout_request_id,
-					ResultCode: "0",
-					ResultDesc: "The service request is processed successfully.",
+					ResultCode: checkout_request_id === "ws_CO_cur" ? "1032" : "0",
+					ResultDesc:
+						checkout_request_id === "ws_CO_cur"
+							? "Request cancelled by user."
+							: "The service request is processed successfully.",
 				}),
 			}) as never;
 
@@ -373,6 +376,188 @@ describe.skipIf(skip !== null)(
 			expect(after && promptPhoneNumbers(after)).toEqual({
 				ws_CO_pushed: PROMPTED_PHONE,
 			});
+		});
+
+		test("a late success on an earlier prompt keeps that prompt's phone on its attempt row", async () => {
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `earlier-prompt-${Date.now()}@example.com`,
+				first_name: "Wanjiru",
+				phone_number: NEW_PHONE,
+			});
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 1000,
+				currency: Currency.KES,
+				phone_number: NEW_PHONE,
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			await kit.pool.query(
+				`update payment_intents
+				   set status = 'FAILED', provider_transaction_id = 'ws_CO_new',
+				       provider_metadata = $2::jsonb
+				 where id = $1`,
+				[
+					stripPrefix(intent.id),
+					JSON.stringify({
+						merchant_request_id: "mr_new",
+						checkout_request_id: "ws_CO_new",
+						prompt_sent_at: new Date().toISOString(),
+						earlier_checkout_request_ids: ["ws_CO_old"],
+						prompt_phone_numbers: {
+							ws_CO_old: PROMPTED_PHONE,
+							ws_CO_new: NEW_PHONE,
+						},
+					}),
+				],
+			);
+
+			await processStkCallback(context, {
+				Body: {
+					stkCallback: {
+						MerchantRequestID: "mr_old",
+						CheckoutRequestID: "ws_CO_old",
+						ResultCode: 0,
+						ResultDesc: "The service request is processed successfully.",
+						CallbackMetadata: {
+							Item: [
+								{ Name: "Amount", Value: 10 },
+								{ Name: "MpesaReceiptNumber", Value: "TK1EARLY01" },
+								{ Name: "TransactionDate", Value: 20261109120000 },
+								{ Name: "PhoneNumber", Value: 254712345678 },
+							],
+						},
+					},
+				},
+			});
+			const jobs = (
+				await queues.payment.getJobs(["waiting", "delayed", "prioritized"])
+			).filter(
+				(job) =>
+					job?.data.type === "callback" &&
+					job.data.data.provider_transaction_id === "ws_CO_old",
+			);
+			expect(jobs).toHaveLength(1);
+			await handlePaymentCallbackDurable(
+				jobs[0]!.data.data,
+				context,
+				kit.internalAdapter,
+				kit.adapter,
+				DEFAULT_VERSION,
+				{ queues, breakers, darajaClientFor: daraja },
+			);
+
+			const after = await kit.internalAdapter.findPaymentIntentById(intent.id);
+			expect(after?.status, warnings.join(" | ")).toBe(
+				PaymentIntentStatus.SUCCEEDED,
+			);
+			const rows = await kit.internalAdapter.listPaymentAttemptsForIntent(
+				stripPrefix(intent.id),
+			);
+			expect(
+				rows
+					.filter((row) => row.provider_reference === "ws_CO_old")
+					.map((row) => [row.status, row.payer_identifier]),
+			).toEqual([["SUCCEEDED", PROMPTED_PHONE]]);
+		});
+
+		interface StkCallbackFixture {
+			MerchantRequestID: string;
+			CheckoutRequestID: string;
+			ResultCode: number;
+			ResultDesc: string;
+			CallbackMetadata?: { Item: { Name: string; Value: number | string }[] };
+		}
+
+		const runCallback = async (
+			checkoutRequestId: string,
+			merchantRequestId: string,
+			resultCode: number,
+		) => {
+			const stkCallback: StkCallbackFixture = {
+				MerchantRequestID: merchantRequestId,
+				CheckoutRequestID: checkoutRequestId,
+				ResultCode: resultCode,
+				ResultDesc: resultCode === 0 ? "Processed." : "Cancelled.",
+			};
+			if (resultCode === 0) {
+				stkCallback.CallbackMetadata = {
+					Item: [
+						{ Name: "Amount", Value: 10 },
+						{ Name: "MpesaReceiptNumber", Value: "TK1FAILED1" },
+						{ Name: "TransactionDate", Value: 20261109120000 },
+						{ Name: "PhoneNumber", Value: 254712345678 },
+					],
+				};
+			}
+			await processStkCallback(context, { Body: { stkCallback } });
+			const jobs = (
+				await queues.payment.getJobs(["waiting", "delayed", "prioritized"])
+			).filter(
+				(job) =>
+					job?.data.type === "callback" &&
+					job.data.data.provider_transaction_id === checkoutRequestId,
+			);
+			for (const job of jobs) {
+				await handlePaymentCallbackDurable(
+					job!.data.data,
+					context,
+					kit.internalAdapter,
+					kit.adapter,
+					DEFAULT_VERSION,
+					{ queues, breakers, darajaClientFor: daraja },
+				);
+				await job!.remove();
+			}
+			return jobs.length;
+		};
+
+		test("a failed prompt keeps the earlier prompts so a late success on one still settles the payment", async () => {
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `failed-then-earlier-${Date.now()}@example.com`,
+				first_name: "Wanjiru",
+				phone_number: PROMPTED_PHONE,
+			});
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 1000,
+				currency: Currency.KES,
+				phone_number: PROMPTED_PHONE,
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			await kit.pool.query(
+				`update payment_intents
+				   set status = 'PROCESSING', provider_transaction_id = 'ws_CO_cur',
+				       provider_metadata = $2::jsonb
+				 where id = $1`,
+				[
+					stripPrefix(intent.id),
+					JSON.stringify({
+						merchant_request_id: "mr_cur",
+						checkout_request_id: "ws_CO_cur",
+						prompt_sent_at: new Date().toISOString(),
+						earlier_checkout_request_ids: ["ws_CO_prev"],
+						prompt_phone_numbers: {
+							ws_CO_prev: PROMPTED_PHONE,
+							ws_CO_cur: PROMPTED_PHONE,
+						},
+					}),
+				],
+			);
+
+			expect(await runCallback("ws_CO_cur", "mr_cur", 1032)).toBe(1);
+			const failed = await kit.internalAdapter.findPaymentIntentById(intent.id);
+			expect(failed?.status, warnings.join(" | ")).toBe(
+				PaymentIntentStatus.FAILED,
+			);
+			expect(failed?.provider_metadata).toMatchObject({
+				earlier_checkout_request_ids: ["ws_CO_prev"],
+			});
+
+			expect(await runCallback("ws_CO_prev", "mr_prev", 0)).toBe(1);
+			const after = await kit.internalAdapter.findPaymentIntentById(intent.id);
+			expect(after?.status, warnings.join(" | ")).toBe(
+				PaymentIntentStatus.SUCCEEDED,
+			);
 		});
 	},
 );
