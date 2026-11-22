@@ -927,7 +927,6 @@ const pushStk = async (
 		: undefined;
 
 	let stkResult: STKPushResponse;
-	let pushCall: Promise<STKPushResponse> | undefined;
 	try {
 		stkResult = await callDarajaThroughBreaker(
 			breakers,
@@ -942,7 +941,7 @@ const pushStk = async (
 						phone: maskPhoneNumber(paymentIntent.phone_number),
 					},
 				);
-				pushCall = darajaAdapter.directClient.stkPush(
+				return darajaAdapter.directClient.stkPush(
 					{
 						phone_number: paymentIntent.phone_number,
 						amount: data.amount,
@@ -952,7 +951,6 @@ const pushStk = async (
 					},
 					{ signal },
 				);
-				return pushCall;
 			},
 		);
 	} catch (err) {
@@ -977,16 +975,6 @@ const pushStk = async (
 				data,
 				paymentIntent,
 			);
-			if (pushCall) {
-				void recordLateStkPrompt(
-					context,
-					internalAdapter,
-					queues,
-					data,
-					pushCall,
-					paymentIntent.phone_number,
-				);
-			}
 			return;
 		}
 
@@ -1168,65 +1156,6 @@ const recordStkPrompt = async (
 		}),
 	);
 	return written ? recorded : null;
-};
-
-const recordLateStkPrompt = async (
-	context: PaymentContext,
-	internalAdapter: InternalAdapter,
-	queues: InternalQueues,
-	data: PaymentInitiationJobData,
-	pushCall: Promise<STKPushResponse>,
-	phoneNumber: string,
-) => {
-	let late: STKPushResponse;
-	try {
-		late = await pushCall;
-	} catch {
-		return;
-	}
-	const prompt = {
-		checkoutRequestId: late.CheckoutRequestID,
-		merchantRequestId: late.MerchantRequestID,
-	};
-	try {
-		const current = await internalAdapter.findPaymentIntentById(
-			data.payment_intent_id,
-		);
-		if (
-			!current ||
-			current.status === PaymentIntentStatus.SUCCEEDED ||
-			current.status === PaymentIntentStatus.CANCELED ||
-			stkAttemptState(current, data.initiation_attempt) === "prompt_stored"
-		) {
-			return;
-		}
-		const recorded = await recordStkPrompt(
-			internalAdapter,
-			data.payment_intent_id,
-			data.initiation_attempt,
-			prompt,
-			phoneNumber,
-		);
-		if (recorded === "prompt_stored") {
-			await scheduleFirstStkStatusCheck(queues, data, prompt, phoneNumber);
-		}
-	} catch (error) {
-		context.logger.warn(
-			"Could not store an STK prompt reference that arrived after the push timed out",
-			{
-				payment: { paymentIntentId: data.payment_intent_id },
-				provider: {
-					provider: data.provider,
-					providerTransactionId: prompt.checkoutRequestId,
-				},
-				details: {
-					error: {
-						message: error instanceof Error ? error.message : String(error),
-					},
-				},
-			},
-		);
-	}
 };
 
 const mergeStkAttemptMetadata = (
@@ -1751,7 +1680,7 @@ const confirmStkCallbackWithDaraja = async (
 		result_code: darajaSucceeded ? 0 : providerResultCode(resultCode),
 		result_description: queryResult.ResultDesc,
 		amount: quantizeToShillingMinorUnits(paymentIntent.amount),
-		provider_payload: queryResult as unknown as Record<string, unknown>,
+		provider_payload: { ...queryResult },
 	});
 	return false;
 };
