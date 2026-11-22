@@ -1,5 +1,9 @@
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
+import {
+	createCurrencyBoundaryRule,
+	loadCurrencyLiteralBaseline,
+} from "./rules/currency-boundary.ts";
 import { noDirectTerminalDetectionRule } from "./rules/no-direct-terminal-detection.ts";
 import { noDirectTimeReadRule } from "./rules/no-direct-time-read.ts";
 import {
@@ -10,6 +14,9 @@ import {
 const senlyPlugin = eslintCompatPlugin({
 	meta: { name: "senly" },
 	rules: {
+		"currency-boundary": createCurrencyBoundaryRule(
+			loadCurrencyLiteralBaseline(),
+		),
 		"no-direct-terminal-detection": noDirectTerminalDetectionRule,
 		"no-direct-time-read": noDirectTimeReadRule,
 		"provider-import-boundary":

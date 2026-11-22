@@ -109,6 +109,16 @@ export default defineConfig({
 			},
 		},
 		{
+			files: [
+				"packages/senly/src/**/*.ts",
+				"packages/shared/src/**/*.ts",
+				"packages/errors/src/**/*.ts",
+			],
+			rules: {
+				"senly/currency-boundary": "error",
+			},
+		},
+		{
 			files: ["packages/senly/src/**/*.ts"],
 			rules: {
 				"eslint/no-restricted-properties": [
