@@ -576,6 +576,50 @@ describe("tunnel events stream", () => {
 		]);
 	});
 
+	it.each([
+		["before any event", false],
+		["after earlier events", true],
+	])(
+		"replays the events a client never read from the id it opened with, %s",
+		async (_when, earlier) => {
+			const { app, context } = makeApp();
+			const setup = bodyReader(await openStream(app));
+			if (earlier) {
+				emitPaymentProgress(context, PaymentProgress.VERIFIED, intent, {
+					outcome: "pending",
+				});
+				await readUntil(setup, "event: payment.verified");
+			}
+			await setup.cancel();
+
+			const first = bodyReader(await openStream(app));
+			const opening = await readUntil(first, "\n\n");
+			await first.cancel();
+			const cursor = /^id: (.+)$/m.exec(opening)?.[1];
+			expect(cursor).toBeDefined();
+			emitPaymentProgress(context, PaymentProgress.PROMPT_REQUESTED, intent, {
+				phone: maskPhoneNumber("254712343813"),
+			});
+			emitPaymentProgress(context, PaymentProgress.PROMPT_ACCEPTED, intent, {
+				checkout_request_id: CHECKOUT_REQUEST_ID,
+			});
+
+			const second = bodyReader(
+				await openStream(app, {
+					authorization: `Bearer ${tunnelEventsToken(SECRET)}`,
+					"last-event-id": cursor ?? "",
+				}),
+			);
+			const text = await readUntil(second, "event: payment.prompt_accepted");
+			await second.cancel();
+
+			expect(frameTypes(text)).toEqual([
+				"payment.prompt_requested",
+				"payment.prompt_accepted",
+			]);
+		},
+	);
+
 	it("rejects a request without the instance secret", async () => {
 		const { app, subscribers } = makeApp();
 

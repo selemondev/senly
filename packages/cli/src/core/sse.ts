@@ -6,6 +6,7 @@ export interface SseMessage {
 
 export interface SseParser {
 	push(chunk: string): SseMessage[];
+	readonly lastEventId: string | undefined;
 }
 
 export const createSseParser = (): SseParser => {
@@ -14,14 +15,16 @@ export const createSseParser = (): SseParser => {
 	let event = "";
 	let data: string[] = [];
 	let id: string | undefined;
+	let lastEventId: string | undefined;
 
 	const dispatch = (messages: SseMessage[]): void => {
+		lastEventId = id;
 		if (data.length > 0) {
 			const message: SseMessage = {
 				event: event || "message",
 				data: data.join("\n"),
 			};
-			if (id !== undefined) message.id = id;
+			if (lastEventId !== undefined) message.id = lastEventId;
 			messages.push(message);
 		}
 		event = "";
@@ -29,6 +32,9 @@ export const createSseParser = (): SseParser => {
 	};
 
 	return {
+		get lastEventId() {
+			return lastEventId;
+		},
 		push: (chunk) => {
 			buffer += chunk;
 			if (!started && buffer.length > 0) {
