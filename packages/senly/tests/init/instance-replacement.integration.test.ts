@@ -107,9 +107,9 @@ describeRedis("a Senly instance created again in the same process", () => {
 		return senly;
 	};
 
-	const recordingDrain = (events: Record<string, unknown>[]) => ({
+	const recordingDrain = (events: WideEvent[]) => ({
 		drains: [
-			(event: Record<string, unknown>) => {
+			(event: WideEvent) => {
 				events.push(event);
 			},
 		],
@@ -227,7 +227,7 @@ describeRedis("a Senly instance created again in the same process", () => {
 	});
 
 	it("logs the missing email adapter warning once per process", async () => {
-		const events: Record<string, unknown>[] = [];
+		const events: WideEvent[] = [];
 		const first = await freshModules();
 		const firstSenly = await boot(first.createSenly, recordingDrain(events));
 		await firstSenly.logger.flush();
@@ -279,20 +279,19 @@ describeRedis("a Senly instance created again in the same process", () => {
 		const bucketTimers = new Set<unknown>();
 		const setTimer = globalThis.setInterval;
 		const clearTimer = globalThis.clearInterval;
-		vi.spyOn(globalThis, "setInterval").mockImplementation(((
-			handler: () => void,
-			ms?: number,
-		) => {
-			const timer = setTimer(handler, ms);
-			if (ms === 10_000 || ms === 30_000) bucketTimers.add(timer);
-			return timer;
-		}) as typeof setInterval);
-		vi.spyOn(globalThis, "clearInterval").mockImplementation(((
-			timer: Parameters<typeof clearInterval>[0],
-		) => {
-			bucketTimers.delete(timer);
-			clearTimer(timer);
-		}) as typeof clearInterval);
+		vi.spyOn(globalThis, "setInterval").mockImplementation(
+			(handler: () => void, ms?: number) => {
+				const timer = setTimer(handler, ms);
+				if (ms === 10_000 || ms === 30_000) bucketTimers.add(timer);
+				return timer;
+			},
+		);
+		vi.spyOn(globalThis, "clearInterval").mockImplementation(
+			(timer: Parameters<typeof clearInterval>[0]) => {
+				bucketTimers.delete(timer);
+				clearTimer(timer);
+			},
+		);
 
 		try {
 			const timersPerInstance: number[] = [];

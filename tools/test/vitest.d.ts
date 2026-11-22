@@ -13,9 +13,7 @@ declare module "vitest" {
 			? (...args: A) => R
 			: never;
 
-	export type MockInstance<T = (...args: never[]) => unknown> = Mock<
-		Procedure<T>
-	>;
+	export type MockInstance<T = (...args: never[]) => void> = Mock<Procedure<T>>;
 
 	type ReplacedKeys =
 		| "spyOn"
@@ -48,7 +46,7 @@ declare module "vitest" {
 		restoreAllMocks(): VitestCompat;
 		stubEnv(name: string, value: string | undefined): VitestCompat;
 		unstubAllEnvs(): VitestCompat;
-		stubGlobal(name: PropertyKey, value: unknown): VitestCompat;
+		stubGlobal<V>(name: PropertyKey, value: V): VitestCompat;
 		unstubAllGlobals(): VitestCompat;
 		setConfig(config: { testTimeout?: number; hookTimeout?: number }): void;
 		waitFor<T>(
@@ -58,8 +56,8 @@ declare module "vitest" {
 		hoisted<T>(factory: () => T): T;
 		mocked<T>(
 			item: T,
-		): T extends (...args: never[]) => unknown ? T & Mock<T> : T;
-		doMock(id: string, factory: () => unknown): void;
+		): T extends (...args: never[]) => infer _Result ? T & Mock<T> : T;
+		doMock<M>(id: string, factory: () => M): void;
 		doUnmock(id: string): void;
 		resetModules(): VitestCompat;
 		useFakeTimers(config?: Config): VitestCompat;
@@ -81,11 +79,11 @@ declare module "vitest" {
 
 declare module "bun:test" {
 	interface Matchers<T = unknown> {
-		toBe(expected: unknown): void;
-		toEqual(expected: unknown): void;
-		toStrictEqual(expected: unknown): void;
-		toContain(expected: unknown): void;
-		toContainEqual(expected: unknown): void;
+		toBe<E>(expected: E): void;
+		toEqual<E>(expected: E): void;
+		toStrictEqual<E>(expected: E): void;
+		toContain<E>(expected: E): void;
+		toContainEqual<E>(expected: E): void;
 		toBeOneOf(expected: Iterable<unknown>): void;
 		toHaveBeenCalledExactlyOnceWith(...expected: unknown[]): void;
 		toMatchFileSnapshot(file: string): Promise<void>;
@@ -98,7 +96,7 @@ declare module "bun:test" {
 		): {
 			[K in keyof Matchers<Awaited<T>>]: Matchers<Awaited<T>>[K] extends (
 				...args: infer A
-			) => unknown
+			) => void
 				? (...args: A) => Promise<void>
 				: never;
 		};
@@ -117,7 +115,7 @@ declare module "bun:test" {
 			fn: (
 				item: Case,
 				context: { onTestFinished: typeof onTestFinished },
-			) => void | Promise<unknown>,
+			) => void,
 			options?: number | TestOptions,
 		) => void;
 	}

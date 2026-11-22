@@ -21,6 +21,7 @@ import {
 	vi,
 	setDefaultTimeout,
 } from "vitest";
+import * as z from "zod";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
@@ -28,28 +29,37 @@ import {
 	createRefund,
 	processRefund,
 } from "@/core/api/routes/refunds/index";
+import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
+import type { RefundResponse } from "@/core/db/adapters/internal/adapter-types";
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
+import type {
+	NormalizedReversalAck,
+	PaymentProvider,
+} from "@/core/payments/provider-registry";
 import { markReversalResultNotReceived } from "@/core/payments/refund-reversal-claim";
 import { DarajaProviderError } from "@/core/providers/daraja/client";
 import { DARAJA_TOKEN_FETCH_FAILURE_CODE } from "@/core/providers/daraja/initiation-outcome";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
 import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
+import type { DarajaClient } from "@/core/providers/daraja/types";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
 	markRefundInitiationExhausted,
 } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
-import type { RateLimiters } from "@/core/types/redis";
-import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import type { RateLimiters, RedisClient } from "@/core/types/redis";
+import type { ApiVersion } from "@/core/utils/version";
 import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
 } from "@/test-support/inactive-payment-registry";
+import { partialFake } from "@/test-support/partial-fake";
+import type { Fake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -60,7 +70,11 @@ import {
 const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
-const VERSION = "2026-08-27";
+const VERSION = "2026-08-27" satisfies ApiVersion;
+const providerMetadata = z.looseObject({
+	reconciliation: z.unknown(),
+	reversal_requested_at_ms: z.unknown(),
+});
 const passthrough = createPaymentMiddleware(async () => ({}));
 const rateLimiters = {
 	read: passthrough,
@@ -134,10 +148,10 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 		kit = await createTestDatabase();
-		context = {
+		context = partialFake<PaymentContext & { requestId: string }>({
 			options: {
 				version: VERSION,
-				redis: { get: async () => null, set: async () => "OK" },
+				redis: { get: async () => null, set: async () => {} },
 			},
 			version: VERSION,
 			appName: "test",
@@ -147,7 +161,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 			internalAdapter: kit.internalAdapter,
 			internalQueues: {
 				payment: {
-					add: async (name: string, data: never, opts?: { jobId?: string }) => {
+					add: async (name, data, opts) => {
 						if (failEnqueue) throw new Error("Redis connection lost");
 						jobs.push({ name, data, jobId: opts?.jobId });
 						if (loseEnqueueReply) throw new Error("Redis reply lost");
@@ -160,13 +174,12 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 			plugins: [],
 			pluginEvents: {},
 			logger: {
-				debug: () => {},
 				info: () => {},
 				warn: () => {},
 				error: () => {},
 			},
 			paymentRegistry,
-		} as unknown as PaymentContext;
+		});
 	}, 180_000);
 
 	afterAll(async () => {
@@ -185,46 +198,46 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		vi.restoreAllMocks();
 	});
 
-	const create = (body: Record<string, unknown>, key = randomUUID()) =>
-		settle(
-			async () =>
-				(await (createRefund(rateLimiters) as DirectEndpoint)({
-					body,
-					context,
-					request: new Request("https://merchant.example.com", {
-						method: "POST",
-						headers: { "idempotency-key": key },
-					}),
-					asResponse: true,
-				})) as Response,
+	const create = (
+		body: { payment_intent_id: string; amount: number },
+		key = randomUUID(),
+	) =>
+		settle(() =>
+			createRefund(rateLimiters)({
+				body,
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+					headers: { "idempotency-key": key },
+				}),
+				asResponse: true,
+			}),
 		);
 
 	const process = (refundId: string) =>
-		settle(
-			async () =>
-				(await (processRefund(rateLimiters) as DirectEndpoint)({
-					body: {},
-					params: { id: refundId },
-					context,
-					request: new Request("https://merchant.example.com", {
-						method: "POST",
-					}),
-					asResponse: true,
-				})) as Response,
+		settle(() =>
+			processRefund(rateLimiters)({
+				body: {},
+				params: { id: refundId },
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+				}),
+				asResponse: true,
+			}),
 		);
 
 	const cancel = (refundId: string) =>
-		settle(
-			async () =>
-				(await (cancelRefund(rateLimiters) as DirectEndpoint)({
-					body: {},
-					params: { id: refundId },
-					context,
-					request: new Request("https://merchant.example.com", {
-						method: "POST",
-					}),
-					asResponse: true,
-				})) as Response,
+		settle(() =>
+			cancelRefund(rateLimiters)({
+				body: {},
+				params: { id: refundId },
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+				}),
+				asResponse: true,
+			}),
 		);
 
 	let seededCustomers = 0;
@@ -260,12 +273,12 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 	};
 
 	const stubReverse = (
-		impl: (input: { amount: number }) => Promise<unknown>,
+		impl: (input: { amount: number }) => Promise<Fake<NormalizedReversalAck>>,
 	) => {
 		const reverse = vi.fn(impl);
-		vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-			reverse,
-		} as never);
+		vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue(
+			partialFake<PaymentProvider>({ reverse }),
+		);
 		return reverse;
 	};
 
@@ -286,11 +299,11 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 			runContext,
 			kit.internalAdapter,
 			kit.adapter,
-			VERSION as never,
-			{
-				darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-			} as never,
-			{} as never,
+			VERSION,
+			partialFake<ProviderCircuitBreakers>({
+				darajaFn: { fire: async (fn) => fn() },
+			}),
+			() => partialFake<DarajaClient>({}),
 		);
 
 	const runResultJobs = async () => {
@@ -340,7 +353,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 
 	const deliverResult = async (originator: string, code: number | string) => {
 		const outcome = await processDarajaCallback(
-			context as never,
+			context,
 			reversalResult({
 				originator,
 				conversation: `AG_${originator}`,
@@ -359,15 +372,15 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 				...context,
 				options: {
 					...context.options,
-					redis: {
+					redis: partialFake<RedisClient>({
 						get: async (key: string) =>
 							key === issuedTransactionStatusQueryKey(query)
 								? { original_conversation_id: originator }
 								: null,
-						set: async () => "OK",
-					},
+						set: async () => {},
+					}),
 				},
-			} as never,
+			},
 			{
 				Result: {
 					ResultType: 0,
@@ -407,9 +420,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 			expect(await refundLedgerRows(refundId)).toBe(ledgerRows);
 			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
 			if (status === RefundStatus.FAILED) {
-				expect((refund?.last_error as { code?: string } | null)?.code).toBe(
-					"reversal_missing_transaction",
-				);
+				expect(refund?.last_error?.code).toBe("reversal_missing_transaction");
 			}
 		},
 	);
@@ -429,9 +440,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 			RefundStatus.SUCCEEDED,
 		);
 		expect(refund?.status).toBe(RefundStatus.FAILED);
-		expect((refund?.last_error as { code?: string } | null)?.code).toBe(
-			"refund_exceeds_refundable",
-		);
+		expect(refund?.last_error?.code).toBe("refund_exceeds_refundable");
 		expect(await refundLedgerRows(secondId)).toBe(0);
 		expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
 	});
@@ -496,7 +505,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 			context,
 			kit.internalAdapter,
 			kit.adapter,
-			VERSION as never,
+			VERSION,
 			refundId,
 			cause,
 		);
@@ -523,9 +532,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		expect(rethrows).toBe(0);
 		expect(reverse).toHaveBeenCalledTimes(1);
 		expect(refund?.status).toBe(RefundStatus.PROCESSING);
-		expect((refund?.last_error as { code?: string } | null)?.code).toBe(
-			"reversal_outcome_unknown",
-		);
+		expect(refund?.last_error?.code).toBe("reversal_outcome_unknown");
 		expect(second.status).not.toBe(201);
 	});
 
@@ -533,12 +540,13 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		refundId: string,
 		runContext = context,
 	) => {
-		let cause: unknown = null;
+		const causes: unknown[] = [];
 		for (let attempt = 1; attempt <= 3; attempt += 1) {
-			await initiate(refundId, runContext).catch((error: unknown) => {
-				cause = error;
-			});
+			await initiate(refundId, runContext).catch((cause: unknown) =>
+				causes.push(cause),
+			);
 		}
+		const cause = causes.at(-1) ?? null;
 		await exhaust(refundId, cause);
 		return cause;
 	};
@@ -570,7 +578,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		jobs.length = 0;
 
 		const refusal = await inactiveRefusal(() =>
-			(processRefund(rateLimiters) as DirectEndpoint)({
+			processRefund(rateLimiters)({
 				body: {},
 				params: { id: created.body!.id },
 				context: {
@@ -685,7 +693,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		const failed = await kit.internalAdapter.findRefundById(refundId);
 
 		const lateSuccess = await processDarajaCallback(
-			context as never,
+			context,
 			reversalResult({
 				originator,
 				conversation: `AG_${originator}`,
@@ -759,16 +767,16 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 			const originator = `oc_${randomUUID()}`;
 			const query = `oc_query_${randomUUID()}`;
 			const { refundId } = await sentRefund(1_000, originator);
-			const redis = {
+			const redis = partialFake<RedisClient>({
 				get: async (key: string) =>
 					key === issuedTransactionStatusQueryKey(query)
 						? { original_conversation_id: originator }
 						: null,
-				set: async () => "OK",
-			};
+				set: async () => {},
+			});
 
 			const outcome = await processDarajaCallback(
-				{ ...context, options: { ...context.options, redis } } as never,
+				{ ...context, options: { ...context.options, redis } },
 				{
 					Result: {
 						ResultType: 0,
@@ -1042,7 +1050,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 
 		expect({
 			reference: refund?.provider_reference,
-			reconciliation: (refund?.provider_metadata as Record<string, unknown>)
+			reconciliation: providerMetadata.parse(refund?.provider_metadata)
 				.reconciliation,
 		}).toEqual({
 			reference: "oc_flight",
@@ -1095,7 +1103,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 
 		expect({
 			status: refund?.status,
-			requested: (refund?.provider_metadata as Record<string, unknown>)
+			requested: providerMetadata.parse(refund?.provider_metadata)
 				.reversal_requested_at_ms,
 		}).toEqual({
 			status: RefundStatus.PROCESSING,
@@ -1192,8 +1200,8 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		return pair;
 	};
 
-	const errorCode = (refund: { last_error: unknown } | null | undefined) =>
-		(refund?.last_error as { code?: string } | null)?.code;
+	const errorCode = (refund: RefundResponse | null | undefined) =>
+		refund?.last_error?.code;
 
 	const statusOf = async (refundId: string) =>
 		(await kit.internalAdapter.findRefundById(refundId))?.status;
@@ -1236,7 +1244,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 				[b, "R000001"],
 			] as const) {
 				await processDarajaCallback(
-					context as never,
+					context,
 					reversalResult({
 						originator,
 						conversation: `AG_${originator}`,
@@ -1256,7 +1264,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 						context,
 						kit.internalAdapter,
 						kit.adapter,
-						VERSION as never,
+						VERSION,
 					),
 				),
 			);
@@ -1396,7 +1404,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 					context,
 					kit.internalAdapter,
 					kit.adapter,
-					VERSION as never,
+					VERSION,
 				),
 				markReversalResultNotReceived(
 					kit.adapter,

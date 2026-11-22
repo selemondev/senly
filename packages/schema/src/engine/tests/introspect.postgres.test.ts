@@ -1019,10 +1019,11 @@ describe("introspect + diffSchema against PostgreSQL", () => {
 			const renamed = renamedTo("customers_email_unique");
 			const reject = async (from: string, to: string, reason: string) => {
 				const error = await plan(false, renamed, [{ from, to }]).catch(
-					(failure: unknown) => failure,
+					(cause: unknown) => cause,
 				);
 				expect(error).toBeInstanceOf(RenameError);
-				expect((error as RenameError).message).toBe(
+				expect(error).toHaveProperty(
+					"message",
 					`The rename of "${from}" to "${to}" matches no table this migration refuses to rename: ${reason}.`,
 				);
 			};

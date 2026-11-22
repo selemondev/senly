@@ -18,17 +18,23 @@ import {
 	vi,
 	setDefaultTimeout,
 } from "vitest";
+import * as z from "zod";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
+import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
+import type { PaymentProvider } from "@/core/payments/provider-registry";
+import type { DarajaClient } from "@/core/providers/daraja/types";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
 } from "@/core/queue/workers/worker";
+import { refundResponseSchema } from "@/core/schemas/versions/2026-08-27/api/refund.schema";
+import type { refundCreateRequestSchema } from "@/core/schemas/versions/2026-08-27/api/refund.schema";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
-import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -47,7 +53,8 @@ const rateLimiters = {
 	delete: passthrough,
 } as unknown as RateLimiters;
 
-type RefundBody = { id: string; amount: number; status: string };
+type RefundBody = z.output<typeof refundResponseSchema>;
+const providerMetadata = z.looseObject({ review: z.unknown() });
 
 const expectApiError = async (operation: () => Promise<unknown>) => {
 	try {
@@ -70,10 +77,10 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 		kit = await createTestDatabase();
-		context = {
+		context = partialFake<PaymentContext & { requestId: string }>({
 			options: {
 				version: "2026-08-27",
-				redis: { get: async () => null, set: async () => "OK" },
+				redis: { get: async () => null, set: async () => {} },
 			},
 			version: "2026-08-27",
 			appName: "test",
@@ -83,7 +90,7 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 			internalAdapter: kit.internalAdapter,
 			internalQueues: {
 				payment: {
-					add: async (name: string, data: unknown) => {
+					add: async (name, data) => {
 						enqueuedJobs.push({ name, data });
 						return { id: name };
 					},
@@ -94,13 +101,12 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 			plugins: [],
 			pluginEvents: {},
 			logger: {
-				debug: () => {},
 				info: () => {},
 				warn: () => {},
 				error: () => {},
 			},
 			paymentRegistry,
-		} as unknown as PaymentContext;
+		});
 	}, 120_000);
 
 	afterAll(async () => {
@@ -121,10 +127,10 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 	});
 
 	const create = async (
-		body: Record<string, unknown>,
+		body: z.output<typeof refundCreateRequestSchema>,
 		key = randomUUID(),
 	): Promise<{ status: number; body: RefundBody }> => {
-		const response = (await (createRefund(rateLimiters) as DirectEndpoint)({
+		const response = await createRefund(rateLimiters)({
 			body,
 			context,
 			request: new Request("https://merchant.example.com", {
@@ -132,15 +138,15 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 				headers: { "idempotency-key": key },
 			}),
 			asResponse: true,
-		})) as Response;
+		});
 		return {
 			status: response.status,
-			body: (await response.json()) as RefundBody,
+			body: refundResponseSchema.parse(await response.json()),
 		};
 	};
 
 	const process = async (refundId: string): Promise<RefundBody> => {
-		const response = (await (processRefund(rateLimiters) as DirectEndpoint)({
+		const response = await processRefund(rateLimiters)({
 			body: {},
 			params: { id: refundId },
 			context,
@@ -148,8 +154,8 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 				method: "POST",
 			}),
 			asResponse: true,
-		})) as Response;
-		return (await response.json()) as RefundBody;
+		});
+		return refundResponseSchema.parse(await response.json());
 	};
 
 	const seedSucceededIntent = async (amount: number) => {
@@ -241,9 +247,9 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 			conversationId: `c_${randomUUID()}`,
 			raw: {},
 		}));
-		vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-			reverse,
-		} as never);
+		vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue(
+			partialFake<PaymentProvider>({ reverse }),
+		);
 		return reverse;
 	};
 
@@ -257,11 +263,11 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 			context,
 			kit.internalAdapter,
 			kit.adapter,
-			"2026-08-27" as never,
-			{
-				darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-			} as never,
-			{} as never,
+			"2026-08-27",
+			partialFake<ProviderCircuitBreakers>({
+				darajaFn: { fire: async (fn) => fn() },
+			}),
+			() => partialFake<DarajaClient>({}),
 		);
 
 	test("retrying a FAILED refund after a replacement refund succeeded is refused", async () => {
@@ -355,7 +361,7 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 			context,
 			kit.internalAdapter,
 			kit.adapter,
-			"2026-08-27" as never,
+			"2026-08-27",
 		);
 
 	const reviewEvents = async (refundId: string) => {
@@ -387,7 +393,7 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 		const events = await reviewEvents(first.body.id);
 		expect({
 			status: settled?.status,
-			review: (settled?.provider_metadata as { review?: unknown }).review,
+			review: providerMetadata.parse(settled?.provider_metadata).review,
 			events: events.map((event) => event.type),
 		}).toEqual({
 			status: RefundStatus.SUCCEEDED,
@@ -423,7 +429,7 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 		const settled = await kit.internalAdapter.findRefundById(first.body.id);
 		expect({
 			status: settled?.status,
-			review: (settled?.provider_metadata as { review?: unknown }).review,
+			review: providerMetadata.parse(settled?.provider_metadata).review,
 			events: await reviewEvents(first.body.id),
 		}).toEqual({
 			status: RefundStatus.SUCCEEDED,

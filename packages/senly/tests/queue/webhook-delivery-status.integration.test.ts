@@ -19,6 +19,7 @@ import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
 import type { WebhookJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -85,7 +86,7 @@ describe.skipIf(skip !== null)("webhook delivery statuses (Postgres)", () => {
 		)?.status;
 
 	const failedJob = (deliveryId: string, attemptsMade: number) =>
-		({
+		partialFake<Job<WebhookJobData>>({
 			attemptsMade,
 			data: {
 				type: "delivery",
@@ -94,7 +95,7 @@ describe.skipIf(skip !== null)("webhook delivery statuses (Postgres)", () => {
 					endpoint_id: "unused",
 				},
 			},
-		}) as unknown as Job<WebhookJobData>;
+		});
 
 	test("a failed job with attempts left leaves the delivery RETRYING with its next attempt time", async () => {
 		const delivery = await seedDelivery();

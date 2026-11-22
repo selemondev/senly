@@ -12,7 +12,6 @@ import {
 	test,
 	vi,
 } from "bun:test";
-import type { Mock } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
@@ -104,16 +103,26 @@ const ownerOf = (
 	return undefined;
 };
 
+interface WaitTimers {
+	timeout?: Timer;
+	interval?: Timer;
+}
+
+const isThenable = <T>(value: T | PromiseLike<T>): value is PromiseLike<T> =>
+	value instanceof Object && "then" in value && value.then instanceof Function;
+
+const isText = (value: unknown): value is string => String(value) === value;
+
 const waitFor = <T>(
 	callback: () => T | PromiseLike<T>,
 	options: number | { timeout?: number; interval?: number } = {},
 ): Promise<T> => {
 	const { timeout = 1_000, interval = 50 } =
-		typeof options === "number" ? { timeout: options } : options;
+		options instanceof Object ? options : { timeout: options };
 	const { promise, resolve: settle, reject } = Promise.withResolvers<T>();
 	let lastError: unknown;
 	let pending = false;
-	const timers: { timeout?: Timer; interval?: Timer } = {};
+	const timers: WaitTimers = {};
 	const finish = (result: T) => {
 		realTimers.clearTimeout(timers.timeout);
 		realTimers.clearInterval(timers.interval);
@@ -124,26 +133,21 @@ const waitFor = <T>(
 		if (pending) return false;
 		try {
 			const result = callback();
-			if (
-				result !== null &&
-				typeof result === "object" &&
-				"then" in result &&
-				typeof result.then === "function"
-			) {
+			if (isThenable(result)) {
 				pending = true;
-				(result as PromiseLike<T>).then(
+				result.then(
 					(value) => {
 						pending = false;
 						finish(value);
 					},
-					(error: unknown) => {
+					(error) => {
 						pending = false;
 						lastError = error;
 					},
 				);
 				return false;
 			}
-			finish(result as T);
+			finish(result);
 			return true;
 		} catch (error) {
 			lastError = error;
@@ -163,19 +167,19 @@ const bunSpyOn = vi.spyOn;
 const bunRestoreAllMocks = vi.restoreAllMocks;
 
 const compat = {
-	// oxlint-disable-next-line anti-slop/no-object-parameters -- vi.spyOn accepts any owner object, as Vitest does.
-	spyOn(object: object, key: PropertyKey, access?: "get" | "set") {
-		if (access === undefined) return bunSpyOn(object as never, key as never);
+	spyOn<T extends object, K extends keyof T>(
+		object: T,
+		key: K,
+		access?: "get" | "set",
+	) {
+		if (access === undefined) return bunSpyOn(object, key);
 		const descriptor = ownerOf(object, key);
 		const original = descriptor?.[access];
 		if (!descriptor || !original) {
 			throw new TypeError(`${String(key)} has no ${access}ter to spy on`);
 		}
 		const own = Object.getOwnPropertyDescriptor(object, key) !== undefined;
-		const spy: Mock<(...args: unknown[]) => unknown> = vi.fn(function (
-			this: unknown,
-			...args: unknown[]
-		) {
+		const spy = vi.fn(function (this: T, ...args: [value?: T[K]]) {
 			// oxlint-disable-next-line anti-slop/no-reflect-apply -- forwards the spied accessor call with its own receiver.
 			return Reflect.apply(original, this, args);
 		});
@@ -212,7 +216,7 @@ const compat = {
 		stubbedEnv.clear();
 		return vi;
 	},
-	stubGlobal(name: PropertyKey, value: unknown) {
+	stubGlobal<V>(name: PropertyKey, value: V) {
 		if (!stubbedGlobals.has(name)) {
 			stubbedGlobals.set(
 				name,
@@ -250,7 +254,7 @@ const compat = {
 	mocked<T>(item: T): T {
 		return item;
 	},
-	doMock(id: string, factory: () => unknown) {
+	doMock<M>(id: string, factory: () => M) {
 		const path = Bun.resolveSync(id, testDirectory);
 		if (!mockedModules.has(path)) mockedModules.set(path, require(path));
 		delete require.cache[path];
@@ -363,23 +367,21 @@ const forEachCase =
 		fn: (
 			item: Case,
 			context: { onTestFinished: typeof onTestFinished },
-		) => unknown,
+		) => void,
 		options?: number | { timeout?: number },
 	) =>
-		test.each(
-			cases.map((item) => (Array.isArray(item) ? [item] : item)) as never[],
-		)(
+		test.each(cases.map((item): [Case] => [item]))(
 			name,
-			((item: Case) => fn(item, { onTestFinished })) as never,
-			options as never,
+			(item: Case) => fn(item, { onTestFinished }),
+			options,
 		);
 
 Object.assign(test, { for: forEachCase, runIf: test.if, fails: test.failing });
 Object.assign(describe, { runIf: describe.if });
 
 Object.assign(expect, {
-	poll: (
-		read: () => unknown,
+	poll: <T>(
+		read: () => T | PromiseLike<T>,
 		options: number | { timeout?: number; interval?: number } = {},
 	) =>
 		new Proxy(
@@ -392,7 +394,7 @@ Object.assign(expect, {
 							const matchers = expect(await read());
 							// oxlint-disable-next-line anti-slop/no-reflect-get -- expect.poll names its matcher at runtime, as Vitest's does.
 							const check: unknown = Reflect.get(matchers, matcher);
-							if (typeof check !== "function") {
+							if (!(check instanceof Function)) {
 								throw new TypeError(
 									`expect.poll has no matcher ${String(matcher)}`,
 								);
@@ -405,21 +407,20 @@ Object.assign(expect, {
 });
 
 expect.extend({
-	toSatisfy(received: unknown, predicate: (value: unknown) => boolean) {
+	toSatisfy(received, predicate: (value: typeof received) => boolean) {
 		return {
 			pass: predicate(received),
 			message: () =>
 				`expected ${this.utils.printReceived(received)} to satisfy ${predicate.name || "the predicate"}`,
 		};
 	},
-	toHaveBeenCalledExactlyOnceWith(received: unknown, ...expected: unknown[]) {
+	toHaveBeenCalledExactlyOnceWith(received, ...expected: unknown[]) {
 		const mockState =
-			typeof received === "function" && "mock" in received
+			received instanceof Function && "mock" in received
 				? received.mock
 				: undefined;
 		const calls =
-			typeof mockState === "object" &&
-			mockState !== null &&
+			mockState instanceof Object &&
 			"calls" in mockState &&
 			Array.isArray(mockState.calls)
 				? mockState.calls
@@ -434,8 +435,8 @@ expect.extend({
 				`expected the mock to be called exactly once with ${this.utils.printExpected(expected)}, received calls ${this.utils.printReceived(calls)}`,
 		};
 	},
-	toMatchFileSnapshot(received: unknown, file: string) {
-		if (typeof received !== "string") {
+	toMatchFileSnapshot(received, file: string) {
+		if (!isText(received)) {
 			return {
 				pass: false,
 				message: () => "toMatchFileSnapshot takes a string",

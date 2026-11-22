@@ -1,3 +1,4 @@
+import { PaymentIntentStatus, RefundStatus } from "@senly/shared";
 import {
 	afterEach,
 	beforeEach,
@@ -8,6 +9,20 @@ import {
 	setDefaultTimeout,
 } from "vitest";
 import * as z from "zod";
+
+import type {
+	PaymentIntentResponse,
+	RefundResponse,
+} from "@/core/db/adapters/internal/adapter-types";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
+import type {
+	InternalQueues,
+	PaymentInitiationJobData,
+	RefundInitiationJobData,
+} from "@/core/types/queues.interface";
+import { partialFake } from "@/test-support/partial-fake";
+import type { Fake } from "@/test-support/partial-fake";
 
 const recordedUpdate = z.looseObject({
 	provider_metadata: z
@@ -92,39 +107,38 @@ describe("a token stall under the real Daraja breaker", () => {
 		const updates: Array<z.infer<typeof recordedUpdate>> = [];
 		const intent = {
 			id: "pi_1",
-			status: "PROCESSING",
+			status: PaymentIntentStatus.PROCESSING,
 			phone_number: "254712345678",
 			provider_metadata: {},
 			provider_transaction_id: null,
-		};
+		} satisfies Fake<PaymentIntentResponse>;
 		const adapter = claim.withInitiationClaim({
 			updates,
 			findPaymentIntentById: async () => structuredClone(intent),
-			updatePaymentIntent: async (
-				_id: string,
-				data: Record<string, unknown>,
-			) => {
+			updatePaymentIntent: async (_id, data) => {
 				updates.push(recordedUpdate.parse(data));
 				Object.assign(intent, data);
+				return structuredClone(intent);
 			},
 		});
 
+		const job = {
+			payment_intent_id: "pi_1",
+			amount: 100,
+			currency: "KES",
+			provider: "DARAJA",
+			provider_account_id: "600000",
+		} satisfies PaymentInitiationJobData;
 		const outcome = worker
 			.handlePaymentInitiation(
-				{
-					payment_intent_id: "pi_1",
-					phone_number: "254712345678",
-					amount: 100,
-					provider: "DARAJA",
-					provider_account_id: "600000",
-				} as never,
-				{
+				job,
+				partialFake<PaymentContext>({
 					runtimeEvents: events.createRuntimeEvents(),
 					options: {},
 					logger: console,
-				} as never,
-				adapter as never,
-				{} as never,
+				}),
+				partialFake<InternalAdapter>(adapter),
+				partialFake<InternalQueues>({}),
 				breakers,
 				() => darajaClient,
 			)
@@ -165,14 +179,14 @@ describe("a token stall under the real Daraja breaker", () => {
 		const refundUpdates: Array<z.infer<typeof recordedUpdate>> = [];
 		const refund = {
 			id: "ref_1",
-			status: "PROCESSING",
+			status: RefundStatus.PROCESSING,
 			provider: "DARAJA",
 			payment_intent_id: "pi_1",
 			amount: 100,
 			description: null,
 			provider_metadata: {},
-		};
-		const adapter = {
+		} satisfies Fake<RefundResponse>;
+		const adapter = partialFake<InternalAdapter>({
 			findRefundById: async () => structuredClone(refund),
 			lockRefund: async () => structuredClone(refund),
 			findPaymentIntentById: async () => ({
@@ -182,26 +196,31 @@ describe("a token stall under the real Daraja breaker", () => {
 			}),
 			findRefundsByPaymentIntent: async () => [],
 			sumReversedShillingsByPaymentIntent: async () => 0,
-			updateRefund: async (_id: string, data: Record<string, unknown>) => {
+			updateRefund: async (_id, data) => {
 				refundUpdates.push(recordedUpdate.parse(data));
 				Object.assign(refund, data);
 				return structuredClone(refund);
 			},
 			updateRefundStatusIfCurrent: async () => null,
-		};
-		const db = {
-			transaction: async (fn: (trx: unknown) => unknown) => fn({}),
-		};
+		});
+		const db = partialFake<DBAdapter>({
+			transaction: async (fn) => fn(partialFake<DBAdapter>({})),
+		});
+		const job = {
+			refund_id: "ref_1",
+			provider: "DARAJA",
+			provider_account_id: "600000",
+		} satisfies RefundInitiationJobData;
 
 		const outcome = worker
 			.handleRefundInitiation(
-				{ refund_id: "ref_1" } as never,
-				{ paymentRegistry } as never,
-				adapter as never,
-				db as never,
-				"2026-08-27" as never,
+				job,
+				partialFake<PaymentContext>({ paymentRegistry }),
+				adapter,
+				db,
+				"2026-08-27",
 				breakers,
-				(() => darajaClient) as never,
+				() => darajaClient,
 			)
 			.then(
 				() => null,

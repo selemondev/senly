@@ -223,7 +223,7 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 	});
 
 	describe("an unknown outcome", () => {
-		const causes: Array<[string, () => unknown]> = [
+		const causes: Array<[string, () => Error]> = [
 			[
 				"an HTTP 503 answer",
 				() => new ApiError("Daraja answered 503", "DARAJA_HTTP_ERROR", 503),
@@ -376,7 +376,7 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 			expect(meta(released).initiation_outcome).toBeUndefined();
 			expect(statusChecks()).toHaveLength(0);
 
-			h.breakers.darajaFn.fire = async (fn: () => Promise<unknown>) => fn();
+			h.breakers.darajaFn.fire = async (fn) => fn();
 			await initiate(payout.id);
 			expect(h.client.b2cPayment).toHaveBeenCalledTimes(1);
 			expect((await h.reload(payout.id)).conversation_id).not.toBeNull();
@@ -554,7 +554,7 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 			);
 			const breakers = createProviderCircuitBreakers();
 
-			let cause: unknown = null;
+			const causes: unknown[] = [];
 			for (let attempt = 1; attempt <= 6; attempt += 1) {
 				await handlePayoutInitiation(
 					{
@@ -568,10 +568,9 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 					API_VERSION,
 					breakers,
 					() => refusing,
-				).catch((error: unknown) => {
-					cause = error;
-				});
+				).catch((cause: unknown) => causes.push(cause));
 			}
+			const cause = causes.at(-1) ?? null;
 			const { opened, closed } = breakers.darajaFn;
 			breakers.darajaFn.shutdown();
 			breakers.webhook.shutdown();

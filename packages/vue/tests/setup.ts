@@ -1,5 +1,4 @@
 import { plugin } from "bun";
-import ts from "typescript";
 import {
 	compileScript,
 	compileTemplate,
@@ -11,8 +10,8 @@ import { useHappyDom } from "../../../tools/test/vitest-compat";
 
 const ssr = !useHappyDom(true);
 const renderName = ssr ? "ssrRender" : "render";
-// Trade-off: the package pins TypeScript 6 while compiler-sfc's types name the hoisted TypeScript 7, so the loader is cast.
-registerTS(() => ts as unknown as ReturnType<Parameters<typeof registerTS>[0]>);
+// Trade-off: the package pins TypeScript 6 while compiler-sfc's types name the hoisted TypeScript 7, so the loader hands over the untyped module.
+registerTS(() => require("typescript"));
 
 plugin({
 	name: "vue",

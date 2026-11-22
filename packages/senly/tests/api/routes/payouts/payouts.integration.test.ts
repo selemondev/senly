@@ -13,6 +13,7 @@ import {
 	vi,
 	setDefaultTimeout,
 } from "vitest";
+import type * as z from "zod";
 
 import { toCallError } from "@/core/api";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -26,14 +27,24 @@ import {
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import type { LastAccountBalance } from "@/core/providers/daraja/last-account-balance";
 import { recordLastAccountBalance } from "@/core/providers/daraja/last-account-balance";
-import type { PaymentContext } from "@/core/types/context";
+import {
+	payoutListResponseSchema,
+	payoutResponseSchema,
+} from "@/core/schemas/versions/2026-08-27/api/payout.schema";
+import type {
+	payoutCreateRequestSchema,
+	payoutListRequestSchema,
+} from "@/core/schemas/versions/2026-08-27/api/payout.schema";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
+import type { PaymentJobData } from "@/core/types/queues.interface";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
 } from "@/test-support/inactive-payment-registry";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -50,29 +61,8 @@ const rateLimiters = {
 	delete: passthrough,
 } as unknown as RateLimiters;
 
-type PayoutBody = {
-	id: string;
-	object: string;
-	customer_id: string;
-	amount: number;
-	currency: string;
-	status: string;
-	provider: string;
-	phone_number: string;
-	originator_conversation_id: string;
-	description: string | null;
-	idempotency_key: string | null;
-	test_clock_id: string | null;
-	provider_metadata: Record<string, unknown> | null;
-	canceled_at: number | null;
-	succeeded_at: number | null;
-};
-
-type PayoutListBody = {
-	object: string;
-	data: PayoutBody[];
-	has_more: boolean;
-};
+type PayoutBody = z.output<typeof payoutResponseSchema>;
+type PayoutCreateBody = z.output<typeof payoutCreateRequestSchema>;
 
 type PayoutOptions = NonNullable<SenlyOptions["payouts"]>;
 
@@ -111,21 +101,21 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 	let redis: RedisClient;
 	const enqueuedJobs: Array<{
 		name: string;
-		data: { type: string; data: Record<string, unknown> };
+		data: PaymentJobData;
 		opts?: { jobId?: string };
 	}> = [];
 
 	const configure = (payouts?: PayoutOptions) => {
-		context.options = {
+		context.options = partialFake<PaymentContext["options"]>({
 			version: "2026-08-27",
 			redis,
 			payouts,
-		} as unknown as PaymentContext["options"];
+		});
 	};
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
-		context = {
+		context = partialFake<PaymentContext & { requestId: string }>({
 			options: { version: "2026-08-27" },
 			version: "2026-08-27",
 			appName: "test",
@@ -136,11 +126,7 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			paymentRegistry: createTestPaymentRegistry(),
 			internalQueues: {
 				payment: {
-					add: async (
-						name: string,
-						data: { type: string; data: Record<string, unknown> },
-						opts?: { jobId?: string },
-					) => {
+					add: async (name, data, opts) => {
 						enqueuedJobs.push({ name, data, opts });
 						return { id: name };
 					},
@@ -151,12 +137,11 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			plugins: [],
 			pluginEvents: {},
 			logger: {
-				debug: () => {},
 				info: () => {},
 				warn: () => {},
 				error: () => {},
 			},
-		} as unknown as PaymentContext;
+		});
 	}, 120_000);
 
 	afterAll(async () => {
@@ -185,10 +170,10 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 	});
 
 	const create = async (
-		body: Record<string, unknown>,
+		body: PayoutCreateBody,
 		key: string | null = randomUUID(),
 	): Promise<{ status: number; body: PayoutBody }> => {
-		const response = (await (createPayout(rateLimiters) as DirectEndpoint)({
+		const response = await createPayout(rateLimiters)({
 			body,
 			context,
 			request: new Request("https://merchant.example.com", {
@@ -196,15 +181,15 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 				headers: key === null ? {} : { "idempotency-key": key },
 			}),
 			asResponse: true,
-		})) as Response;
+		});
 		return {
 			status: response.status,
-			body: (await response.json()) as PayoutBody,
+			body: payoutResponseSchema.parse(await response.json()),
 		};
 	};
 
 	const process = async (payoutId: string): Promise<PayoutBody> => {
-		const response = (await (processPayout(rateLimiters) as DirectEndpoint)({
+		const response = await processPayout(rateLimiters)({
 			body: {},
 			params: { id: payoutId },
 			context,
@@ -212,15 +197,15 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 				method: "POST",
 			}),
 			asResponse: true,
-		})) as Response;
-		return (await response.json()) as PayoutBody;
+		});
+		return payoutResponseSchema.parse(await response.json());
 	};
 
 	const cancel = async (
 		payoutId: string,
-		body: Record<string, unknown> = {},
+		body: { cancellation_reason?: string } = {},
 	): Promise<PayoutBody> => {
-		const response = (await (cancelPayout(rateLimiters) as DirectEndpoint)({
+		const response = await cancelPayout(rateLimiters)({
 			body,
 			params: { id: payoutId },
 			context,
@@ -228,30 +213,30 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 				method: "POST",
 			}),
 			asResponse: true,
-		})) as Response;
-		return (await response.json()) as PayoutBody;
+		});
+		return payoutResponseSchema.parse(await response.json());
 	};
 
 	const retrieve = async (payoutId: string): Promise<PayoutBody> => {
-		const response = (await (retrievePayout(rateLimiters) as DirectEndpoint)({
+		const response = await retrievePayout(rateLimiters)({
 			params: { id: payoutId },
 			context,
 			request: new Request("https://merchant.example.com"),
 			asResponse: true,
-		})) as Response;
-		return (await response.json()) as PayoutBody;
+		});
+		return payoutResponseSchema.parse(await response.json());
 	};
 
 	const list = async (
-		query: Record<string, unknown> = {},
-	): Promise<PayoutListBody> => {
-		const response = (await (listPayouts(rateLimiters) as DirectEndpoint)({
-			query,
+		query: Partial<z.output<typeof payoutListRequestSchema>> = {},
+	) => {
+		const response = await listPayouts(rateLimiters)({
+			query: { limit: 10, ...query },
 			context,
 			request: new Request("https://merchant.example.com"),
 			asResponse: true,
-		})) as Response;
-		return (await response.json()) as PayoutListBody;
+		});
+		return payoutListResponseSchema.parse(await response.json());
 	};
 
 	let customerSeq = 0;
@@ -263,12 +248,13 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			options.phone === undefined
 				? `0711${String(customerSeq).padStart(6, "0")}`
 				: options.phone;
-		return kit.internalAdapter.createCustomer({
+		const customer: Parameters<InternalAdapter["createCustomer"]>[0] = {
 			email: `payout-${customerSeq}-${randomUUID()}@example.com`,
 			first_name: "Akinyi",
-			...(phone === null ? {} : { phone_number: phone }),
-			...(options.testClockId ? { test_clock_id: options.testClockId } : {}),
-		});
+		};
+		if (phone !== null) customer.phone_number = phone;
+		if (options.testClockId) customer.test_clock_id = options.testClockId;
+		return kit.internalAdapter.createCustomer(customer);
 	};
 
 	const insertPayout = async (args: {
@@ -339,7 +325,9 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 		(await kit.internalAdapter.findPayoutById(payoutId))?.status;
 
 	const initiationJobs = () =>
-		enqueuedJobs.filter((job) => job.data.type === "payout_initiation");
+		enqueuedJobs.flatMap((job) =>
+			job.data.type === "payout_initiation" ? [{ ...job, data: job.data }] : [],
+		);
 
 	const recordFloat = (available: number) =>
 		recordLastAccountBalance(redis, "b2c", {
@@ -516,7 +504,16 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 				create({ customer_id: "not-a-customer", amount: 10_000 }),
 			);
 			const noAmount = await expectApiError(() =>
-				create({ customer_id: customer.id }),
+				// SAFETY: createPayout validates its body; this call leaves out amount on purpose.
+				(createPayout(rateLimiters) as DirectEndpoint)({
+					body: { customer_id: customer.id },
+					context,
+					request: new Request("https://merchant.example.com", {
+						method: "POST",
+						headers: { "idempotency-key": randomUUID() },
+					}),
+					asResponse: true,
+				}),
 			);
 
 			expect(badCustomer.errorCode).toBe("VALIDATION_ERROR");
@@ -686,7 +683,7 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			const { payout } = await pending();
 
 			const refusal = await inactiveRefusal(() =>
-				(processPayout(rateLimiters) as DirectEndpoint)({
+				processPayout(rateLimiters)({
 					body: {},
 					params: { id: payout.id },
 					context: {
@@ -741,10 +738,10 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			);
 			expect(fulfilled).toHaveLength(1);
 			expect(rejected).toHaveLength(1);
-			expect((rejected[0] as ApiError).errorCode).toBe(
-				"PAYOUT_ALREADY_PROCESSING",
-			);
-			expect(Number((rejected[0] as ApiError).statusCode)).toBe(409);
+			const [failure] = rejected;
+			if (!(failure instanceof ApiError)) throw new Error("Expected ApiError");
+			expect(failure.errorCode).toBe("PAYOUT_ALREADY_PROCESSING");
+			expect(Number(failure.statusCode)).toBe(409);
 			expect(initiationJobs()).toHaveLength(1);
 			expect(await eventTypes("payout.processing")).toHaveLength(1);
 		});
@@ -1149,8 +1146,8 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 		test("filters by status", async () => {
 			await seedFive();
 
-			const pending = await list({ status: "PENDING" });
-			const failed = await list({ status: "FAILED" });
+			const pending = await list({ status: PayoutStatus.PENDING });
+			const failed = await list({ status: PayoutStatus.FAILED });
 
 			expect(pending.data.map((payout) => payout.id)).toEqual([
 				ids[4],
@@ -1181,7 +1178,7 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 
 			const result = await list({
 				customer_id: customer.id,
-				status: "PENDING",
+				status: PayoutStatus.PENDING,
 			});
 
 			expect(result.data.map((payout) => payout.id)).toEqual([ids[4], ids[0]]);
@@ -1212,7 +1209,15 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			const both = await expectApiError(() =>
 				list({ starting_after: ids[0], ending_before: ids[1] }),
 			);
-			const badStatus = await expectApiError(() => list({ status: "PAID" }));
+			const badStatus = await expectApiError(() =>
+				// SAFETY: listPayouts validates its query; this call sends an unknown status on purpose.
+				(listPayouts(rateLimiters) as DirectEndpoint)({
+					query: { status: "PAID" },
+					context,
+					request: new Request("https://merchant.example.com"),
+					asResponse: true,
+				}),
+			);
 
 			expect(both.errorCode).toBe("VALIDATION_ERROR");
 			expect(badStatus.errorCode).toBe("VALIDATION_ERROR");
