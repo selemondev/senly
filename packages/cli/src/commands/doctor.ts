@@ -11,6 +11,7 @@ import {
 	type NetworkCheckRow,
 	type ProvidersReport,
 } from "@senly/core";
+import { SenlyEnvEncryptedError } from "@senly/core/errors";
 import { checkTunnelPermission } from "@senly/core/plugins";
 import {
 	checkWebhookEndpointSecrets,
@@ -1235,7 +1236,11 @@ export const runChecks = async (opts: {
 }): Promise<Check[]> => {
 	const deps = opts.deps ?? {};
 	const projectEnv = opts.projectEnv ?? (await readProjectEnv(opts.cwd));
-	const envFindings = await auditEnvFiles({ cwd: opts.cwd, projectEnv });
+	const envFindings = await auditEnvFiles({
+		cwd: opts.cwd,
+		projectEnv,
+		env: { ...projectEnv.values, ...process.env },
+	});
 	const checks: Check[] = [
 		checkRuntime(process.versions, opts.runtime ?? null),
 		checkEnvFiles(envFindings, projectEnv),
@@ -1290,14 +1295,25 @@ export const runChecks = async (opts: {
 	);
 
 	const providers = async (storedMode: InstanceMode | null) => {
-		const { report, networks } = await (
-			deps.checkProviderNetworks ?? checkProviderNetworks
-		)({
-			storedMode,
-			baseURL: config?.baseURL ?? null,
-			timeoutMs: NETWORK_CHECK_TIMEOUT_MS,
-		});
-		return { report, check: checkProviderReport(report, networks) };
+		try {
+			const { report, networks } = await (
+				deps.checkProviderNetworks ?? checkProviderNetworks
+			)({
+				storedMode,
+				baseURL: config?.baseURL ?? null,
+				timeoutMs: NETWORK_CHECK_TIMEOUT_MS,
+			});
+			return { report, check: checkProviderReport(report, networks) };
+		} catch (error) {
+			if (!(error instanceof SenlyEnvEncryptedError)) throw error;
+			const check: Check = {
+				id: "providerReport",
+				status: "fail",
+				message: error.message,
+				fix: `resolve the provider env values, then rerun ${rerun()}`,
+			};
+			return { report: null, check };
+		}
 	};
 
 	if (config === null) {
@@ -1310,7 +1326,7 @@ export const runChecks = async (opts: {
 			skipped("endpointSecrets", "the config didn't load", fix),
 			skipped("sharedEndpoints", "the config didn't load", fix),
 			skipped("instanceMode", "the config didn't load", fix),
-			(await providers(null)).check,
+			skipped("providerReport", "the config didn't load", fix),
 			skipped("tunnel", "the config didn't load", fix),
 			skipped("route", "the config didn't load", fix),
 		);
@@ -1330,11 +1346,15 @@ export const runChecks = async (opts: {
 		migration,
 		endpointSecrets,
 		sharedEndpoints,
-		storedMode === undefined
+		storedMode === undefined || report === null
 			? skipped(
 					"instanceMode",
-					"the stored mode couldn't be read",
-					`fix the database and schema checks, then rerun ${rerun()}`,
+					report === null
+						? "the provider env values couldn't be read"
+						: "the stored mode couldn't be read",
+					report === null
+						? `fix the providerReport check, then rerun ${rerun()}`
+						: `fix the database and schema checks, then rerun ${rerun()}`,
 				)
 			: checkInstanceMode(storedMode, report),
 		providerReport,
@@ -1344,7 +1364,7 @@ export const runChecks = async (opts: {
 	return checks;
 };
 
-const TONES = {
+export const TONES = {
 	pass: "ok",
 	warn: "warn",
 	fail: "error",

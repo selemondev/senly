@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 import { inspectProviders, type NetworkCheckRow } from "@senly/core";
+import { SenlyEnvEncryptedError } from "@senly/core/errors";
 import type { QueryFn } from "@senly/schema/engine";
 import type { CliCommandProperties } from "@senly/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -291,6 +292,55 @@ describe("doctor", () => {
 		expect(failure.message).toMatch(/^\d+ of 15 checks failed\./);
 	});
 
+	it("fails on an op:// reference in an env file without printing it", async () => {
+		await put(".env", "DARAJA_CONSUMER_SECRET=op://vault/daraja/secret\n");
+		await billing(`{ baseURL: "${await closedPort()}" }`);
+
+		const code = await run("--json");
+
+		expect(code).toBe(1);
+		const document = JSON.parse(stdout.join(""));
+		expect(Object.keys(document).sort()).toEqual([
+			"checks",
+			"context",
+			"outcome",
+		]);
+		expect(
+			document.checks.find((check: Check) => check.id === "envFiles").findings,
+		).toEqual([
+			expect.objectContaining({
+				code: "ciphertext_in_process_env",
+				variables: ["DARAJA_CONSUMER_SECRET"],
+			}),
+		]);
+		const failure = JSON.parse(stderr.join("").trim().split("\n").at(-1) ?? "");
+		expect(failure.reason).toBe("checks_failed");
+		expect(stdout.join("") + stderr.join("")).not.toContain("vault/daraja");
+	});
+
+	it("fails the provider report when a provider value is still a reference", async () => {
+		await billing("{}");
+		const checks = await runChecks({
+			cwd: dir,
+			deps: {
+				...reachable(),
+				openDatabase: async () => emptyPostgres(),
+				checkProviderNetworks: async () => {
+					throw new SenlyEnvEncryptedError(
+						"DARAJA_PASS_KEY",
+						"secret_reference",
+						{
+							scheme: "op://",
+						},
+					);
+				},
+			},
+		});
+
+		expect(byId(checks, "providerReport").status).toBe("fail");
+		expect(byId(checks, "instanceMode").status).toBe("skip");
+	});
+
 	it("rejects an unknown option with exit 2 and an empty stdout", async () => {
 		const code = await run("--jsno");
 
@@ -426,7 +476,13 @@ describe("doctor", () => {
 			status: "fail",
 			fix: "npx @senly/cli init",
 		});
-		for (const id of ["database", "schema", "tunnel", "route"] as const) {
+		for (const id of [
+			"database",
+			"schema",
+			"providerReport",
+			"tunnel",
+			"route",
+		] as const) {
 			expect(byId(checks, id).status).toBe("skip");
 		}
 		expect(checks.map((check) => check.id)).toEqual(IDS);
