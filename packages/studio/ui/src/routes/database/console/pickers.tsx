@@ -4,7 +4,7 @@ import { Input } from "@senly/ui/input";
 import { Label } from "@senly/ui/label";
 import { toast } from "@senly/ui/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
-import type { RawHotkey } from "@tanstack/react-hotkeys";
+import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import type { UseMutationResult } from "@tanstack/react-query";
 import {
 	useCallback,
@@ -37,10 +37,10 @@ import type { SavedQuery, SaveRefusal } from "./saved";
 
 import "./pickers.css";
 
-const HISTORY_HOTKEY: RawHotkey = { key: "H", mod: true, shift: true };
-const SAVED_HOTKEY: RawHotkey = { key: "O", mod: true, shift: true };
-const SAVE_HOTKEY: RawHotkey = { key: "S", mod: true };
-const REMOVE_HOTKEY: RawHotkey = { key: "Backspace", mod: true };
+const HISTORY_HOTKEY: RawHotkeyChord = { key: "H", mod: true, shift: true };
+const SAVED_HOTKEY: RawHotkeyChord = { key: "O", mod: true, shift: true };
+const SAVE_HOTKEY: RawHotkeyChord = { key: "S", mod: true };
+const REMOVE_HOTKEY: RawHotkeyChord = { key: "Backspace", mod: true };
 
 const REFUSAL_NOTES: Record<SaveRefusal, string> = {
 	unnamed: "Give the query a name.",

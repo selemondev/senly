@@ -1,4 +1,4 @@
-import type { RawHotkey } from "@tanstack/react-hotkeys";
+import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { CopyPlus, Pencil } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -82,7 +82,7 @@ const TABLE = "prices";
 
 const COUNT = new Intl.NumberFormat("en-US");
 
-const EDIT_HOTKEY: RawHotkey = { key: "E" };
+const EDIT_HOTKEY: RawHotkeyChord = { key: "E" };
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 6 },

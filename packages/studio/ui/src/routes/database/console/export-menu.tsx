@@ -9,7 +9,7 @@ import {
 	DropdownMenuTrigger,
 } from "@senly/ui/dropdown-menu";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import type { RawHotkey } from "@tanstack/react-hotkeys";
+import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { Copy, Download, FileCode2 } from "lucide-react";
 import { useState } from "react";
 import type { ReactElement } from "react";
@@ -26,7 +26,7 @@ import {
 
 import "./export-menu.css";
 
-const EXPORT_HOTKEY: RawHotkey = { key: "E", mod: true };
+const EXPORT_HOTKEY: RawHotkeyChord = { key: "E", mod: true };
 
 const FORMATS: { format: ExportFormat; label: string; note: string }[] = [
 	{

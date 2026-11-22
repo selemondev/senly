@@ -5,11 +5,10 @@ import {
 	matchesKeyboardEvent,
 	normalizeHotkey,
 	normalizeKeyName,
-	normalizeRegisterableHotkey,
 	parseHotkey,
 	useHotkey,
 } from "@tanstack/react-hotkeys";
-import type { HotkeySequence, RawHotkey } from "@tanstack/react-hotkeys";
+import type { HotkeySequence, RawHotkeyChord } from "@tanstack/react-hotkeys";
 import {
 	createContext,
 	useContext,
@@ -24,7 +23,7 @@ export type StudioAction = {
 	id: string;
 	label: string;
 	group: string;
-	hotkey?: RawHotkey;
+	hotkey?: RawHotkeyChord;
 	sequence?: HotkeySequence;
 	keywords?: string[];
 	run: () => void;
@@ -114,7 +113,7 @@ type Platform = "mac" | "windows" | "linux";
 const bindingKeys = (action: StudioAction, platform: Platform): string[] => {
 	const keys: string[] = [];
 	if (action.hotkey !== undefined) {
-		keys.push(`key:${normalizeRegisterableHotkey(action.hotkey, platform)}`);
+		keys.push(`key:${normalizeHotkey(action.hotkey, platform)}`);
 	}
 	if (action.sequence !== undefined) {
 		const steps = action.sequence.map((step) =>
@@ -225,7 +224,7 @@ const belongsToOverlay = (event: KeyboardEvent): boolean =>
 	(event.target instanceof Element &&
 		event.target.closest(OVERLAY_SELECTOR) !== null);
 
-type KeyBinding = StudioAction & { hotkey: RawHotkey };
+type KeyBinding = StudioAction & { hotkey: RawHotkeyChord };
 type SequenceBinding = StudioAction & { sequence: HotkeySequence };
 
 const ActionHotkey = ({

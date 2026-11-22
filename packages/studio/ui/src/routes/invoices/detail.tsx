@@ -1,7 +1,7 @@
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { Skeleton } from "@senly/ui/skeleton";
-import type { RawHotkey } from "@tanstack/react-hotkeys";
+import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Download, Pencil, Plus, Trash2 } from "lucide-react";
 import { Fragment, useMemo, useRef, useState } from "react";
@@ -93,8 +93,8 @@ import { COLLECTION_METHOD_LABELS } from "./write-form";
 
 const route = getRouteApi("/invoices/$id");
 
-const EDIT_HOTKEY: RawHotkey = { key: "E" };
-const ADD_LINE_HOTKEY: RawHotkey = { key: "A" };
+const EDIT_HOTKEY: RawHotkeyChord = { key: "E" };
+const ADD_LINE_HOTKEY: RawHotkeyChord = { key: "A" };
 
 const COUNT = new Intl.NumberFormat();
 

@@ -29,7 +29,7 @@ import {
 } from "@senly/ui/sidebar";
 import { toast, Toaster } from "@senly/ui/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
-import type { RawHotkey } from "@tanstack/react-hotkeys";
+import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import {
 	Link,
 	Outlet,
@@ -99,8 +99,8 @@ import { useConnection } from "./use-connection";
 import { shownCheck, useConnectionCheck } from "./use-connection-check";
 import type { ConnectionCheck } from "./use-connection-check";
 
-const PALETTE_HOTKEY: RawHotkey = { key: "K", mod: true };
-const THEME_HOTKEY: RawHotkey = { key: "L", mod: true, shift: true };
+const PALETTE_HOTKEY: RawHotkeyChord = { key: "K", mod: true };
+const THEME_HOTKEY: RawHotkeyChord = { key: "L", mod: true, shift: true };
 
 const COMPACT_QUERY = "(max-width: 47.99rem)";
 

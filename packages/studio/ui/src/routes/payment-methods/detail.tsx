@@ -1,6 +1,6 @@
 import { Card } from "@senly/ui/card";
 import { toast } from "@senly/ui/toast";
-import type { RawHotkey } from "@tanstack/react-hotkeys";
+import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Pencil, Star } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -62,7 +62,7 @@ const SECTION = "Payment methods";
 
 const TABLE = "payment_methods";
 
-const EDIT_HOTKEY: RawHotkey = { key: "E" };
+const EDIT_HOTKEY: RawHotkeyChord = { key: "E" };
 
 const SUBSCRIPTION_FILTER_LABELS = {
 	status: SUBSCRIPTION_STATUS_LABELS,

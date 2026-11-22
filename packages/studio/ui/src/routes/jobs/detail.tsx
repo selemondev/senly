@@ -16,7 +16,7 @@ import { Progress } from "@senly/ui/progress";
 import { Skeleton } from "@senly/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { toast } from "@senly/ui/toast";
-import type { RawHotkey } from "@tanstack/react-hotkeys";
+import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import {
@@ -90,10 +90,10 @@ import "./detail.css";
 
 const route = getRouteApi("/jobs/runs/$queue/$id");
 
-const RETRY_HOTKEY: RawHotkey = { key: "R" };
-const PROMOTE_HOTKEY: RawHotkey = { key: "P" };
-const CLONE_HOTKEY: RawHotkey = { key: "C" };
-const EXPORT_HOTKEY: RawHotkey = { key: "E" };
+const RETRY_HOTKEY: RawHotkeyChord = { key: "R" };
+const PROMOTE_HOTKEY: RawHotkeyChord = { key: "P" };
+const CLONE_HOTKEY: RawHotkeyChord = { key: "C" };
+const EXPORT_HOTKEY: RawHotkeyChord = { key: "E" };
 
 const COUNT = new Intl.NumberFormat("en-US");
 

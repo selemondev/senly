@@ -10,7 +10,7 @@ import {
 	SheetTitle,
 } from "@senly/ui/sheet";
 import { toast } from "@senly/ui/toast";
-import type { RawHotkey } from "@tanstack/react-hotkeys";
+import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useLocation } from "@tanstack/react-router";
 import { Archive, CopyPlus, Pencil, Plus, Unlink } from "lucide-react";
@@ -99,8 +99,8 @@ const TABLE = "products";
 
 const COUNT = new Intl.NumberFormat("en-US");
 
-const EDIT_HOTKEY: RawHotkey = { key: "E" };
-const CREATE_PRICE_HOTKEY: RawHotkey = { key: "P" };
+const EDIT_HOTKEY: RawHotkeyChord = { key: "E" };
+const CREATE_PRICE_HOTKEY: RawHotkeyChord = { key: "P" };
 
 export const PRICING_MODEL_LABELS: Record<PricingModel, string> = {
 	FLAT: "Standard",

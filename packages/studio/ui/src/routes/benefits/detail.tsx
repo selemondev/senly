@@ -1,6 +1,6 @@
 import { Button } from "@senly/ui/button";
 import { toast } from "@senly/ui/toast";
-import type { RawHotkey } from "@tanstack/react-hotkeys";
+import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Pencil, Power, PowerOff, Unlink } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -78,7 +78,7 @@ const SECTION = "Benefits";
 
 const TABLE = "benefits";
 
-const EDIT_HOTKEY: RawHotkey = { key: "E" };
+const EDIT_HOTKEY: RawHotkeyChord = { key: "E" };
 
 const HELD_WHILE_ACTIVE = "customers still hold this benefit";
 

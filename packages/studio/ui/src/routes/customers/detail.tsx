@@ -1,4 +1,4 @@
-import type { RawHotkey } from "@tanstack/react-hotkeys";
+import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Pencil, Plus, Scale } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -77,7 +77,7 @@ import { CustomerDeleteDialog, CustomerEditDialog } from "./write";
 
 const route = getRouteApi("/customers/$id");
 
-const EDIT_HOTKEY: RawHotkey = { key: "E" };
+const EDIT_HOTKEY: RawHotkeyChord = { key: "E" };
 
 const SUBSCRIPTION_FILTER_LABELS = {
 	status: SUBSCRIPTION_STATUS_LABELS,
