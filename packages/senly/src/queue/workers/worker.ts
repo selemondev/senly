@@ -221,6 +221,7 @@ import {
 import {
 	bookStkPromptCharge,
 	findUnreportedStkPrompt,
+	isPaidReceiptKnown,
 	scheduleStkPromptChargeChecks,
 	stkPromptWindow,
 } from "@/core/payments/stk-prompt-charge-check";
@@ -1486,7 +1487,6 @@ type StkPromptChargeCheckOutcome =
 	| "settled"
 	| "unpaid"
 	| "rechecking"
-	| "ambiguous"
 	| "unresolved"
 	| "booked";
 
@@ -1519,21 +1519,22 @@ const checkStkPromptCharge = async (
 		},
 		details: { operation: "stk_prompt_charge_check", attempt: data.attempt },
 	};
-	const unresolved = (
-		reason: string,
-		outcome: "unresolved" | "ambiguous" = "unresolved",
-	): StkPromptChargeCheckOutcome => {
+	const unresolved = (reason: string): StkPromptChargeCheckOutcome => {
 		context.logger.error(
 			new Error(
 				`M-PESA prompt ${data.checkout_request_id} on paid payment intent ${paid.id} is unresolved: ${reason}`,
 			),
 			fields,
 		);
-		return outcome;
+		return "unresolved";
 	};
 	const checkAgain = async (
 		reason: string,
-		next: Pick<StkPromptChargeCheckJobData, "provider_confirmed_paid"> = {},
+		next: Pick<
+			StkPromptChargeCheckJobData,
+			"provider_confirmed_paid" | "stk_query_retries"
+		> = {},
+		delay: number = PULL_RECOVERY_SWEEP_EVERY_MS,
 	): Promise<StkPromptChargeCheckOutcome> => {
 		if (!window || now().getTime() >= window.watch_until.getTime()) {
 			return unresolved(reason);
@@ -1541,9 +1542,16 @@ const checkStkPromptCharge = async (
 		await enqueueStkPromptChargeCheck(
 			verifier.queues,
 			{ ...data, ...next, attempt: data.attempt + 1 },
-			{ delay: PULL_RECOVERY_SWEEP_EVERY_MS },
+			{ delay },
 		);
 		return "rechecking";
+	};
+	const queryAgain = (reason: string) => {
+		const retries = data.stk_query_retries ?? 0;
+		const delay = STK_CALLBACK_VERIFY_DELAYS_MS[retries];
+		return delay === undefined
+			? unresolved(reason)
+			: checkAgain(reason, { stk_query_retries: retries + 1 }, delay);
 	};
 
 	if (!data.provider_confirmed_paid) {
@@ -1564,13 +1572,13 @@ const checkStkPromptCharge = async (
 			);
 		}
 		if (query.ResponseCode !== "0") {
-			return checkAgain(
+			return queryAgain(
 				`Daraja refused the STK query (${query.ResponseCode}): ${query.ResponseDescription}`,
 			);
 		}
 		if (query.ResultCode !== "0") {
 			if (!DARAJA_STK_FINAL_FAILURE_CODES.has(query.ResultCode)) {
-				return checkAgain(
+				return queryAgain(
 					`the STK query result is not final (${query.ResultCode}): ${query.ResultDesc}`,
 				);
 			}
@@ -1592,37 +1600,45 @@ const checkStkPromptCharge = async (
 	}
 
 	if (!window) return unresolved("its prompt has no expiry window");
+	const paidAgain = { provider_confirmed_paid: true };
+	if (!isDarajaPullConfigured()) {
+		return unresolved(
+			"Daraja reports it paid, but Pull is not configured, so its M-PESA receipt cannot be found and the charge is not refunded",
+		);
+	}
+	if (!(await isPaidReceiptKnown(stores, paid))) {
+		return checkAgain(
+			`Daraja reports it paid, but the M-PESA receipt of the payment that settled ${paid.id} was not identified by ${window.watch_until.toISOString()}; the charge is not refunded`,
+			paidAgain,
+		);
+	}
 	const receipts = await findStkPromptReceipts(stores, paid, {
+		amount: prompt.amount,
 		payerPhone: prompt.payer_identifier ?? paid.phone_number,
 		sentFrom: prompt.created_at,
 		expiresAt: window.expires_at,
 	});
-	if (receipts.length > 1) {
-		return unresolved(
-			`Daraja reports it paid and ${receipts.length} unmatched M-PESA receipts fit it (${receipts.map((receipt) => receipt.provider_transaction_id).join(", ")}); none is refunded automatically`,
-			"ambiguous",
-		);
-	}
-	const [receipt] = receipts;
-	if (!receipt) {
-		if (!isDarajaPullConfigured()) {
-			return unresolved(
-				"Daraja reports it paid, but Pull is not configured, so its M-PESA receipt cannot be found and the charge is not refunded",
-			);
-		}
+	if (receipts.length !== 1) {
 		return checkAgain(
-			`Daraja reports it paid, but no M-PESA receipt matched it by ${window.watch_until.toISOString()}; the charge is not refunded`,
-			{ provider_confirmed_paid: true },
+			receipts.length === 0
+				? `Daraja reports it paid, but no M-PESA receipt matched it by ${window.watch_until.toISOString()}; the charge is not refunded`
+				: `Daraja reports it paid and ${receipts.length} unmatched M-PESA receipts fit it (${receipts.map((receipt) => receipt.provider_transaction_id).join(", ")}); none is refunded automatically`,
+			paidAgain,
 		);
 	}
 	const charge = await bookStkPromptCharge(
 		stores,
 		paid,
 		prompt,
-		receipt.provider_transaction_id,
+		receipts[0]!.provider_transaction_id,
 		{ apiVersion, requestId: `stk-prompt-check:${data.checkout_request_id}` },
 	);
-	if (!charge) return "settled";
+	if (!charge) {
+		return checkAgain(
+			`Daraja reports it paid, but every M-PESA receipt that fit it was claimed elsewhere by ${window.watch_until.toISOString()}; the charge is not refunded`,
+			paidAgain,
+		);
+	}
 	await runStkDuplicateChargeEffects(context, charge, data.provider_account_id);
 	return "booked";
 };

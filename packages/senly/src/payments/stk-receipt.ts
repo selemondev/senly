@@ -197,9 +197,14 @@ export const findStkPromptReceipts = async (
 	stores: { adapter: DBAdapter; internalAdapter: InternalAdapter },
 	paid: Pick<
 		PaymentIntentResponse,
-		"id" | "amount" | "invoice_id" | "subscription_id" | "provider_metadata"
+		"id" | "invoice_id" | "subscription_id" | "provider_metadata"
 	>,
-	prompt: { payerPhone: string; sentFrom: Date; expiresAt: Date },
+	prompt: {
+		amount: number;
+		payerPhone: string;
+		sentFrom: Date;
+		expiresAt: Date;
+	},
 ): Promise<PaymentReceiptRecord[]> => {
 	const { adapter, internalAdapter } = stores;
 	const paidReceipt = stkReceiptNumber(paid);
@@ -208,7 +213,7 @@ export const findStkPromptReceipts = async (
 			await internalAdapter.findUnclaimedPaymentReceipts({
 				provider: PaymentProviders.DARAJA,
 				payment_reference: paymentReference,
-				amount: quantizeToShillingMinorUnits(paid.amount),
+				amount: quantizeToShillingMinorUnits(prompt.amount),
 				recorded_from:
 					Math.floor(prompt.sentFrom.getTime() / 1000) -
 					RECEIPT_WINDOW_BEFORE_SECONDS,

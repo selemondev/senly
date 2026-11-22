@@ -140,6 +140,7 @@ export interface StkPromptChargeCheckJobData {
 	provider_account_id: string;
 	attempt: number;
 	provider_confirmed_paid?: boolean;
+	stk_query_retries?: number;
 }
 
 export type PaymentJobData =

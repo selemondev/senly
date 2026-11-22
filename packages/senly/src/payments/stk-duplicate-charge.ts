@@ -108,8 +108,9 @@ export const bookStkDuplicateCharge = async (
 			attempt.provider_reference === charge.checkoutRequestId,
 	);
 	if (
-		!prompt &&
-		!earlierCheckoutRequestIds(paid).includes(charge.checkoutRequestId)
+		prompt?.status === "SUCCEEDED_LATE" ||
+		(!prompt &&
+			!earlierCheckoutRequestIds(paid).includes(charge.checkoutRequestId))
 	) {
 		return null;
 	}

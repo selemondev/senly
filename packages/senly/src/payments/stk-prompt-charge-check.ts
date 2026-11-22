@@ -22,7 +22,11 @@ import {
 } from "./attempts/windows";
 import { isClaimableReceipt } from "./payment-receipt-state";
 import { bookStkDuplicateCharge } from "./stk-duplicate-charge";
-import { hasStkCallbackReport } from "./stk-receipt";
+import {
+	hasStkCallbackReport,
+	ownStkCallbackReceipts,
+	stkReceiptNumber,
+} from "./stk-receipt";
 
 type PromptStores = Pick<PaymentContext, "internalQueues"> & {
 	adapter: DBAdapter;
@@ -119,6 +123,30 @@ export const findUnreportedStkPrompt = async (
 	}))
 		? null
 		: attempt;
+};
+
+export const isPaidReceiptKnown = async (
+	stores: Pick<PromptStores, "adapter" | "internalAdapter">,
+	paid: Pick<
+		PaymentIntentResponse,
+		"id" | "provider_transaction_id" | "provider_metadata"
+	>,
+) => {
+	if (stkReceiptNumber(paid) || !paid.provider_transaction_id) return true;
+	const settledBy =
+		await stores.internalAdapter.findPaymentReceiptByProviderTransactionId(
+			PaymentProviders.DARAJA,
+			paid.provider_transaction_id,
+		);
+	if (settledBy) return true;
+	return (
+		(
+			await ownStkCallbackReceipts(stores.adapter, {
+				id: paid.id,
+				checkoutRequestId: paid.provider_transaction_id,
+			})
+		).length > 0
+	);
 };
 
 export const bookStkPromptCharge = (
