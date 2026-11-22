@@ -507,15 +507,14 @@ export const refundPaymentForSupersededCheckoutSession = async (
 	);
 };
 
-export const resumeAutomaticRefund = async (
+const resumeRefundByIdempotencyKey = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
-	paymentIntentId: string,
+	idempotencyKey: string,
 	providerAccountId: string,
 ) => {
-	const refund = await internalAdapter.findRefundByIdempotencyKey(
-		automaticRefundIdempotencyKey(paymentIntentId),
-	);
+	const refund =
+		await internalAdapter.findRefundByIdempotencyKey(idempotencyKey);
 	if (refund?.status !== RefundStatus.PROCESSING || refund.provider_reference) {
 		return;
 	}
@@ -530,3 +529,29 @@ export const resumeAutomaticRefund = async (
 	}
 	await queueAutomaticRefund(context, refund, providerAccountId);
 };
+
+export const resumeAutomaticRefund = (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	paymentIntentId: string,
+	providerAccountId: string,
+) =>
+	resumeRefundByIdempotencyKey(
+		context,
+		internalAdapter,
+		automaticRefundIdempotencyKey(paymentIntentId),
+		providerAccountId,
+	);
+
+export const resumeReceiptRefund = (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	receiptNumber: string,
+	providerAccountId: string,
+) =>
+	resumeRefundByIdempotencyKey(
+		context,
+		internalAdapter,
+		receiptRefundIdempotencyKey(receiptNumber),
+		providerAccountId,
+	);
