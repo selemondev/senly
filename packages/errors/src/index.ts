@@ -782,6 +782,11 @@ export class ProviderUnavailableError extends SenlyError {
 	}
 }
 
+export {
+	SenlyEnvEncryptedError,
+	type SenlyEnvEncryptedReason,
+} from "@senly/std-env";
+
 export class WebhookVerificationError extends Error {
 	constructor(
 		message: string,

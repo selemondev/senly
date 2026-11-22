@@ -78,5 +78,6 @@ export default defineTableVersionManifest({
 		"payment_reservation_groups",
 		"payment_attempt_match_keys",
 		"payment_intent_progress",
+		"payment_instance_state",
 	],
 });

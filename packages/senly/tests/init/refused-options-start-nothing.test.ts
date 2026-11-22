@@ -1,4 +1,7 @@
-import { InvalidInstanceWebhookSecretError } from "@senly/errors";
+import {
+	InvalidInstanceWebhookSecretError,
+	SenlyEnvEncryptedError,
+} from "@senly/errors";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { initSenly } from "@/core/init/base";
@@ -94,6 +97,36 @@ describe("createSenly refused at startup", () => {
 
 		expect(initFn).not.toHaveBeenCalled();
 	});
+
+	test.each([
+		["SENLY_WEBHOOK_SECRET", {}],
+		["DARAJA_CONSUMER_SECRET", { secret: VALID_SECRET }],
+	])(
+		"a createSenly call with an encrypted %s never starts the runtime",
+		async (variable, extra) => {
+			const ciphertext = "encrypted:BFk2xQd9TQ1u3c2b7Qm0oZy8fGx4wHnR";
+			vi.stubEnv(variable, ciphertext);
+			const { initFn, start } = createSenlyWith({
+				database: {},
+				redis: {},
+				baseURL: "http://localhost:3000",
+				...extra,
+			});
+
+			let refusal: unknown;
+			try {
+				start();
+			} catch (error) {
+				refusal = error;
+			}
+			await settle();
+
+			expect(refusal).toBeInstanceOf(SenlyEnvEncryptedError);
+			expect(refusal).toMatchObject({ variable, reason: "encrypted" });
+			expect(String(refusal)).not.toContain(ciphertext);
+			expect(initFn).not.toHaveBeenCalled();
+		},
+	);
 
 	describe("in production", () => {
 		beforeEach(() => {

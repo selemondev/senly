@@ -365,3 +365,8 @@ export const paymentAttemptStatus = pgEnum("payment_attempt_status", [
 	"FAILED",
 	"SUPERSEDED",
 ]);
+
+export const paymentInstanceMode = pgEnum("payment_instance_mode", [
+	"live",
+	"test",
+]);

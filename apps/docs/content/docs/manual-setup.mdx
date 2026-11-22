@@ -255,6 +255,34 @@ With `NODE_ENV=production`, the callback base URL must be `https://`: the `baseU
 | `DARAJA_TILL_NUMBER_INVALID`                | `DARAJA_TILL_NUMBER`         | Set the 5 to 10 digit Buy Goods till number, or set `DARAJA_TRANSACTION_TYPE=paybill`.                            |
 | `DARAJA_CALLBACK_SOURCE_IPS_INVALID`        | `DARAJA_CALLBACK_SOURCE_IPS` | List at most 50 IPv4 addresses, separated by commas, such as `196.201.214.210`.                                   |
 
+## Encrypted values
+
+`createSenly` stops at startup with `SenlyEnvEncryptedError` (code `SENLY_ENV_ENCRYPTED`) when a variable it reads still holds dotenvx ciphertext or an unresolved secret reference. The message names the variable and never prints the value.
+
+| Value or name | `reason`           | Fix                                                                                                                               |
+| ------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `encrypted:…` | `encrypted`        | Start the server under `dotenvx run`, or call `config()` from `@dotenvx/dotenvx` before Senly loads, with the file's private key. |
+| `op://…`      | `secret_reference` | Start the server under 1Password's `op run`.                                                                                      |
+| `bw://…`      | `secret_reference` | Resolve the reference with the Bitwarden CLI before the server starts.                                                            |
+
+Senly never reads a `DOTENV_PRIVATE_KEY*` variable. Code that asks `getEnvVar` for one gets the same error with reason `private_key`.
+
+```bash tab="npm" tab-group="senly-pm"
+npx @dotenvx/dotenvx run -- npx tsx src/server.ts
+```
+
+```bash tab="pnpm"
+pnpm dlx @dotenvx/dotenvx run -- pnpm dlx tsx src/server.ts
+```
+
+```bash tab="yarn"
+yarn dlx @dotenvx/dotenvx run -- yarn dlx tsx src/server.ts
+```
+
+```bash tab="bun"
+bunx @dotenvx/dotenvx run -- bun src/server.ts
+```
+
 ## Paybill payments
 
 A paybill payment names its invoice in the account reference. With C2B validation on, M-PESA refuses a payment that does not match an open invoice's exact amount due.

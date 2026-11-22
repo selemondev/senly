@@ -95,6 +95,8 @@ import type {
 	DbPaymentAttemptInsert,
 	DbPaymentAttemptMatchKey,
 	DbPaymentAttemptMatchKeyInsert,
+	DbPaymentInstanceState,
+	DbPaymentInstanceStateInsert,
 	DbPaymentIntent,
 	DbPaymentIntentInsert,
 	DbPaymentIntentProgress,
@@ -378,6 +380,11 @@ export type ModelMap = {
 		select: DbPaymentIntentProgress;
 		insert: DbPaymentIntentProgressInsert;
 		update: DefaultUpdate<DbPaymentIntentProgressInsert>;
+	};
+	payment_instance_state: {
+		select: DbPaymentInstanceState;
+		insert: DbPaymentInstanceStateInsert;
+		update: DefaultUpdate<DbPaymentInstanceStateInsert>;
 	};
 	refunds: {
 		select: DbRefund;

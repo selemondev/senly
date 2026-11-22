@@ -31,9 +31,14 @@ import {
 	resolveDarajaEnvironment,
 } from "../providers/daraja/settings";
 import { deliverToSenly } from "../providers/daraja/simulator";
-import { installProviderEnvironment, loadProviders } from "../providers/load";
+import {
+	installProviderEnvironment,
+	loadProviders,
+	readStoredMode,
+	stampModeOnFirstFullStart,
+} from "../providers/load";
 import { logProvidersStartupLine } from "../providers/startup-line";
-import type { EnvSnapshot } from "../providers/types";
+import type { EnvSnapshot, InstanceMode } from "../providers/types";
 import { loadBullmq } from "../queue/bullmq";
 import { createQueues } from "../queue/queues/queue.config";
 import { registerScheduledJobs } from "../queue/scheduler";
@@ -54,7 +59,12 @@ import type { SenlyOptions } from "../types/init";
 import { initFetch } from "../utils/fetch";
 import type { ApiVersion } from "../utils/version";
 import { createPaymentContext } from "./create-payment-context";
-import { refuseUnservableSchema, watchSchemaVersion } from "./schema-guard";
+import {
+	hasTable,
+	refuseUnservableSchema,
+	SchemaTableMissingError,
+	watchSchemaVersion,
+} from "./schema-guard";
 
 const wrapPluginRoutes = (
 	routes: NonNullable<PaymentContext["plugins"][number]["rpcEndpoints"]>,
@@ -159,11 +169,54 @@ const startSenly = async <Options extends SenlyOptions>(
 	}
 	const runtimeCtx = ctx as unknown as PaymentContext;
 
-	const providers = await loadProviders({
+	let storedMode: InstanceMode | null = null;
+	if (!intake) {
+		try {
+			storedMode = await readStoredMode(ctx.internalAdapter);
+		} catch (error) {
+			if (reader && !(await hasTable(reader, "payment_instance_state"))) {
+				throw new SchemaTableMissingError("payment_instance_state");
+			}
+			const unreadable = new SenlyError(
+				"Senly could not read the stored payment mode from the payment_instance_state table. Run `senly migrate`, check the database connection, then restart the server.",
+				{ cause: error },
+			);
+			ctx.logger.error(unreadable, {
+				domain: "runtime",
+				action: "providers.stored_mode_unreadable",
+				outcome: "failed",
+			});
+			if (reader) throw unreadable;
+		}
+	}
+	const providerInput = {
 		env: providerEnvironment,
 		baseURL: options.baseURL ?? null,
-		storedMode: null,
-	});
+		storedMode,
+	};
+	const activated = await loadProviders(providerInput);
+	let providers = activated;
+	if (!intake && !isStudioRun()) {
+		try {
+			providers = await stampModeOnFirstFullStart(
+				ctx.internalAdapter,
+				providerInput,
+				activated,
+			);
+		} catch (error) {
+			ctx.logger.error(
+				new SenlyError(
+					"Senly could not store the payment mode of a database that already holds payments in the payment_instance_state table. Check the database connection and that the database user can insert into payment_instance_state, then restart the server.",
+					{ cause: error },
+				),
+				{
+					domain: "runtime",
+					action: "providers.stored_mode_unwritable",
+					outcome: "failed",
+				},
+			);
+		}
+	}
 	ctx.paymentRegistry = new ProviderRegistry(providers);
 	logProvidersStartupLine(ctx.logger, providers, {
 		production: isProductionEnv(),

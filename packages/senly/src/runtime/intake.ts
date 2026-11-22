@@ -1,5 +1,6 @@
 import { ApiError } from "@senly/errors";
 import type { PublicLogger } from "@senly/logger";
+import { getEnvVar } from "@senly/std-env";
 import * as z from "zod";
 
 import { errorResponse } from "@/core/api/error-response";
@@ -34,7 +35,7 @@ export const MAX_WAITING_INTAKE_JOBS = 50_000;
 
 const INTAKE_RETRY_AFTER_SECONDS = 30;
 
-export const isIntakeRun = (): boolean => process.env.SENLY_INTAKE === "1";
+export const isIntakeRun = (): boolean => getEnvVar("SENLY_INTAKE") === "1";
 
 export const logIntakeStart = (logger: PublicLogger): void => {
 	logger.logWarning(

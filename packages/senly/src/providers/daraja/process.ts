@@ -442,6 +442,21 @@ const findIntentForUnrecordedStkPrompt = async (
 			? attested
 			: null;
 	}
+	const recordedPrompt =
+		await context.internalAdapter.findPaymentAttemptByProviderReference(
+			PaymentProviders.DARAJA,
+			callback.checkout_request_id,
+		);
+	if (recordedPrompt) {
+		const owner = await context.internalAdapter.findPaymentIntentById(
+			stripPrefix(recordedPrompt.payment_intent_id),
+		);
+		return owner &&
+			mayOwnUnrecordedStkPrompt(owner, callback.checkout_request_id) &&
+			isCallbackAmountAcceptable(owner.amount, callback.amount)
+			? owner
+			: null;
+	}
 	const candidates =
 		await context.internalAdapter.findPaymentIntentsAwaitingStkResult(
 			new Date(realClock.now().getTime() - UNRECORDED_STK_PROMPT_WINDOW_MS),

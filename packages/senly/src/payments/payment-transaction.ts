@@ -22,6 +22,38 @@ export const findPaymentTransactionId = async (
 	return payment ? stripPrefix(payment.id) : undefined;
 };
 
+export const createStkPaymentTransaction = async (
+	internalAdapter: InternalAdapter,
+	paymentIntent: Pick<PaymentIntentResponse, "id" | "amount" | "customer_id">,
+	references: { checkoutRequestId: string; providerReference: string },
+	writer: { apiVersion: string; requestId?: string | null },
+) => {
+	const transaction = await internalAdapter.createTransaction({
+		customer_id: paymentIntent.customer_id,
+		payment_intent_id: paymentIntent.id,
+		amount: paymentIntent.amount,
+		type: Transaction.PAYMENT,
+		status: TransactionStatus.COMPLETED,
+		payment_provider: PaymentProviders.DARAJA,
+		provider_reference: references.providerReference,
+		provider_metadata: { checkout_request_id: references.checkoutRequestId },
+		description: `Daraja STK payment ${paymentIntent.id}`,
+	});
+	const event = await internalAdapter.createEvent({
+		type: EventsEnum.TRANSACTION_CREATED,
+		data: { transaction },
+		object_type: "transaction",
+		object_id: transaction.id,
+		api_version: writer.apiVersion,
+		request_id: writer.requestId ?? undefined,
+		idempotency_key: generateEventIdempotencyKey(
+			EventsEnum.TRANSACTION_CREATED,
+			`${PaymentProviders.DARAJA}:${references.checkoutRequestId}`,
+		),
+	});
+	return { transaction, event };
+};
+
 export const recordStkPaymentTransaction = async (
 	internalAdapter: InternalAdapter,
 	paymentIntent: Pick<PaymentIntentResponse, "id" | "amount" | "customer_id">,
@@ -31,29 +63,12 @@ export const recordStkPaymentTransaction = async (
 	if (await findPaymentTransactionId(internalAdapter, paymentIntent.id)) {
 		return;
 	}
-	const transaction = await internalAdapter.createTransaction({
-		customer_id: paymentIntent.customer_id,
-		payment_intent_id: paymentIntent.id,
-		amount: paymentIntent.amount,
-		type: Transaction.PAYMENT,
-		status: TransactionStatus.COMPLETED,
-		payment_provider: PaymentProviders.DARAJA,
-		provider_reference: checkoutRequestId,
-		provider_metadata: { checkout_request_id: checkoutRequestId },
-		description: `Daraja STK payment ${paymentIntent.id}`,
-	});
-	await internalAdapter.createEvent({
-		type: EventsEnum.TRANSACTION_CREATED,
-		data: { transaction },
-		object_type: "transaction",
-		object_id: transaction.id,
-		api_version: writer.apiVersion,
-		request_id: writer.requestId ?? undefined,
-		idempotency_key: generateEventIdempotencyKey(
-			EventsEnum.TRANSACTION_CREATED,
-			`${PaymentProviders.DARAJA}:${checkoutRequestId}`,
-		),
-	});
+	await createStkPaymentTransaction(
+		internalAdapter,
+		paymentIntent,
+		{ checkoutRequestId, providerReference: checkoutRequestId },
+		writer,
+	);
 };
 
 export const adoptReceiptAsTransactionReference = async (

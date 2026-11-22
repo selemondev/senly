@@ -31,6 +31,7 @@ import {
 	receiptPayerPhoneDisplay,
 } from "@/core/payments/receipt-payer-phone";
 import {
+	ownStkCallbackReceipts,
 	stkAccountReference,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
@@ -168,7 +169,14 @@ export const findStkPaymentIntentForReceipt = async (
 						receipt,
 						candidate.phone_number,
 						phoneMatch,
-					);
+					) &&
+					(!candidate.provider_transaction_id ||
+						(
+							await ownStkCallbackReceipts(adapter, {
+								id: String(candidate.id),
+								checkoutRequestId: String(candidate.provider_transaction_id),
+							})
+						).every((own) => own === receipt.provider_transaction_id));
 			if (matched) matches.push(String(candidate.id));
 			if (matches.length > 1) return null;
 		}

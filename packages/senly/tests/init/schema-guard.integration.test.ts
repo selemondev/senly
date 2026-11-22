@@ -377,6 +377,47 @@ describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 			);
 		});
 
+		it("holds a start while payment_instance_state is missing, and starts once the table exists", async () => {
+			vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+			await db.query(
+				"alter table payment_instance_state rename to payment_instance_state_held",
+			);
+			try {
+				const senly = start();
+
+				const refused = await senly.handler(new Request(`${BASE}/ready`));
+				expect(refused.status).toBe(503);
+				expect(await refused.json()).toEqual({
+					status: "not_ready",
+					reasons: ["schema_version_mismatch"],
+				});
+				const route = await senly.handler(new Request(`${BASE}/customers`));
+				expect(route.status).toBe(503);
+				expect((await route.json()).error.code).toBe("SCHEMA_VERSION_MISMATCH");
+
+				await db.query(
+					"alter table payment_instance_state_held rename to payment_instance_state",
+				);
+				await vi.advanceTimersByTimeAsync(SCHEMA_CHECK_INTERVAL_MS);
+				await vi.waitFor(
+					async () => {
+						const probe = await senly.handler(new Request(`${BASE}/ready`));
+						expect(probe.status).toBe(200);
+					},
+					{ timeout: 30_000, interval: 100 },
+				);
+				const before = await customerCount();
+				await createCustomer(senly);
+				expect(await customerCount()).toBe(before + 1);
+			} finally {
+				await db
+					.query(
+						"alter table payment_instance_state_held rename to payment_instance_state",
+					)
+					.catch(() => undefined);
+			}
+		});
+
 		it("answers 503 on every route within two ticks after a later step id is recorded", async () => {
 			vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
 			const senly = start();

@@ -183,6 +183,7 @@ describe("STK callback for a CheckoutRequestID Senly never stored", () => {
 		const { added, queues } = recordingQueues();
 		const internalAdapter = {
 			findPaymentIntentByProviderTransactionId: async () => null,
+			findPaymentAttemptByProviderReference: async () => null,
 			findPaymentIntentsAwaitingStkResult: async () => candidates,
 		};
 		return {
