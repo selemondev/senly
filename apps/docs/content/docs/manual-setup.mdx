@@ -34,6 +34,29 @@ bun add -d @senly/schema @senly/studio
 
 No `@senly/*` package defines a `preinstall`, `install` or `postinstall` script. The npm and pnpm commands above work with `--ignore-scripts` added, the Yarn commands work with `--mode=skip-build` added, and Bun never runs dependency scripts it has not been told to trust.
 
+Senly publishes these 18 packages, all under the `@senly` scope on npm. Any other name, such as `senly-core` or `@sennly/core`, is not Senly. The CLI's [`doctor`](/docs/cli#doctor) command warns about installed names that look like Senly but are not on this list.
+
+| Package               | Contents                                                       |
+| --------------------- | -------------------------------------------------------------- |
+| `@senly/core`         | Billing server, API routes, schema tools and webhooks          |
+| `@senly/cli`          | Setup, migrations, checks and debugging from the terminal      |
+| `@senly/studio`       | Local Studio dashboard and its connector                       |
+| `@senly/react`        | React billing components                                       |
+| `@senly/vue`          | Vue billing components                                         |
+| `@senly/svelte`       | Svelte 5 billing components                                    |
+| `@senly/ui`           | React UI components used by `@senly/react`                     |
+| `@senly/billing-core` | Labels, formatting and styles shared by the billing components |
+| `@senly/redis`        | Redis contracts and the ioredis and Upstash adapters           |
+| `@senly/schema`       | Database schemas and DDL for PostgreSQL and MySQL              |
+| `@senly/email`        | Email contracts and provider adapters                          |
+| `@senly/webhooks`     | Webhook signing, verification and delivery headers             |
+| `@senly/errors`       | Error classes, error codes and the provider error registry     |
+| `@senly/logger`       | Structured logging with redaction and sampling                 |
+| `@senly/machines`     | Payment, subscription and invoice state machines               |
+| `@senly/telemetry`    | Anonymous usage telemetry with opt-out                         |
+| `@senly/std-env`      | Environment, configuration and terminal helpers                |
+| `@senly/shared`       | Types and utilities shared by the other packages               |
+
 Add these to your `.env`. Generate the webhook secret with `openssl rand -hex 32`, and add your payment provider credentials alongside them.
 
 ```bash title=".env"

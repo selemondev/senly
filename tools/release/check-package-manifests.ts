@@ -1,3 +1,4 @@
+import { OFFICIAL_PACKAGES } from "../../packages/cli/src/core/official-packages.ts";
 import {
 	isSenlyPackage,
 	publishablePackages,
@@ -42,6 +43,24 @@ export const filesProblems = ({ manifest }: WorkspacePackage): string[] =>
 		? []
 		: [`needs a "files" list so the tarball holds only the files named there`];
 
+const OFFICIAL_LIST = "packages/cli/src/core/official-packages.ts";
+
+export const officialListProblems = (
+	publishable: string[],
+	official: string[],
+): string[] => [
+	...publishable.flatMap((name) =>
+		official.includes(name)
+			? []
+			: [`${name} is public but missing from ${OFFICIAL_LIST}`],
+	),
+	...official.flatMap((name) =>
+		publishable.includes(name)
+			? []
+			: [`${name} is in ${OFFICIAL_LIST} but no public package has that name`],
+	),
+];
+
 const main = (): void => {
 	const publishable = new Set(
 		publishablePackages(REPO_ROOT).map((pkg) => pkg.dir),
@@ -63,8 +82,17 @@ const main = (): void => {
 		console.log(`FAIL  ${label}`);
 		for (const problem of problems) console.log(`      ${problem}`);
 	}
-	if (failed > 0) {
-		console.error(`\n${failed} package manifests failed.`);
+	const listProblems = officialListProblems(
+		publishablePackages(REPO_ROOT).flatMap(
+			({ manifest }) => manifest.name ?? [],
+		),
+		OFFICIAL_PACKAGES,
+	);
+	for (const problem of listProblems) console.log(`FAIL  ${problem}`);
+	if (failed > 0 || listProblems.length > 0) {
+		console.error(
+			`\n${failed} package manifests and ${listProblems.length} official list entries failed.`,
+		);
 		process.exit(1);
 	}
 };
