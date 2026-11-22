@@ -11,12 +11,16 @@ const BUILT_IN = "196.201.214.200";
 const ADDED = "196.201.214.210";
 
 const warnings: string[] = [];
-// SAFETY: the check calls only logWarning on the logger.
-const logger = {
-	logWarning: (message: string) => {
+const logger: PublicLogger = {
+	set: () => {},
+	info: () => {},
+	warn: () => {},
+	logWarning: (message) => {
 		warnings.push(message);
 	},
-} as unknown as PublicLogger;
+	error: () => {},
+	flush: async () => {},
+};
 
 let uninstall = () => {};
 

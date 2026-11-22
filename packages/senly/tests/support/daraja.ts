@@ -117,15 +117,15 @@ export const shutdownBreakers = (breakers: ProviderCircuitBreakers): void => {
 };
 
 export const fakeDarajaBreaker = (
-	guard: (run: (signal: AbortSignal) => Promise<unknown>) => Promise<unknown>,
+	guard: <T>(run: (signal: AbortSignal) => Promise<T>) => Promise<T>,
 ) => ({
 	providers: {
 		has: () => true,
 		calls: () => ({
-			callThroughBreaker: (
+			callThroughBreaker: <T>(
 				_network: string,
 				_method: string,
-				run: (signal: AbortSignal) => Promise<unknown>,
+				run: (signal: AbortSignal) => Promise<T>,
 			) => guard(run),
 		}),
 	},
