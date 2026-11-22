@@ -21,6 +21,7 @@ import {
 	answerNotReady,
 	answerUnlessServing,
 	notServingError,
+	schemaHoldReport,
 	startOnceSchemaServes,
 } from "../context/serving-gate";
 import { validateDiscountStacking } from "../discounts/stack";
@@ -401,29 +402,7 @@ export const initSenly = <Options extends SenlyOptions>(
 				() =>
 					loggingConfigured.then(() => initFn(options, providerEnvironment)),
 				SCHEMA_CHECK_INTERVAL_MS,
-				{
-					held: (refusal) =>
-						logger.error(refusal, {
-							domain: "runtime",
-							action: "schema.start_refused",
-							outcome: "failed",
-						}),
-					recheckFailed: (error) =>
-						logger.error(error, {
-							domain: "runtime",
-							action: "schema.recheck_failed",
-							outcome: "failed",
-						}),
-					released: () =>
-						logger.info(
-							"The stored schema version matches this build; Senly finished starting.",
-							{
-								domain: "runtime",
-								action: "schema.start_released",
-								outcome: "success",
-							},
-						),
-				},
+				schemaHoldReport(logger),
 			);
 	const senlyContext =
 		started?.context ??
