@@ -412,11 +412,17 @@ const claimStkC2BReceipt = async (
 	ctx: GenericEndpointContext,
 	receipt: PaymentReceiptRecord,
 ): Promise<PaymentReceiptRecord | null> => {
-	const paymentIntentId = await findStkPaymentIntentForReceipt(
-		ctx.context.adapter,
-		receipt,
-		[PaymentIntentStatus.SUCCEEDED],
-	);
+	const recordedBy =
+		await ctx.context.internalAdapter.findPaymentIntentByProviderTransactionId(
+			receipt.provider_transaction_id,
+		);
+	const paymentIntentId =
+		recordedBy?.status === PaymentIntentStatus.SUCCEEDED &&
+		recordedBy.provider === PaymentProviders.DARAJA
+			? recordedBy.id
+			: await findStkPaymentIntentForReceipt(ctx.context.adapter, receipt, [
+					PaymentIntentStatus.SUCCEEDED,
+				]);
 	if (!paymentIntentId) return null;
 	const claimed = await ctx.context.internalAdapter.claimPaymentReceipt(
 		receipt.id,

@@ -119,6 +119,7 @@ import {
 	refundPaymentForExpiredCheckoutSession,
 	refundPaymentForSupersededCheckoutSession,
 	resumeAutomaticRefund,
+	resumeReceiptRefund,
 	runInvoicePaymentEffects,
 } from "@/core/invoices/settle-invoice";
 import type {
@@ -218,6 +219,7 @@ import {
 } from "@/core/payments/status-sweeper";
 import {
 	bookStkDuplicateCharge,
+	findBookedStkDuplicateCharge,
 	isBookedStkDuplicateCharge,
 	runStkDuplicateChargeEffects,
 } from "@/core/payments/stk-duplicate-charge";
@@ -2324,10 +2326,21 @@ const settlePaymentCallback = async (
 		}
 		const newlySucceededPaymentIntent =
 			paymentIntentSucceeded.result.paymentIntent;
+		const callbackReceipt = data.provider_receipt_number;
+		const bookedDuplicate =
+			!duplicateCharge &&
+			!newlySucceededPaymentIntent &&
+			!receiptHolder &&
+			callbackReceipt
+				? await findBookedStkDuplicateCharge(internalAdapter, {
+						paymentIntentId: data.payment_intent_id,
+						receiptNumber: callbackReceipt,
+					})
+				: null;
 		if (
 			data.provider_receipt_number &&
 			!receiptHolder &&
-			data.receipt_verified
+			(data.receipt_verified || bookedDuplicate)
 		) {
 			const receiptNumber = data.provider_receipt_number;
 			await runWithTransaction(
@@ -2345,33 +2358,38 @@ const settlePaymentCallback = async (
 					) {
 						return;
 					}
-					const succeeded = await internalAdapter.findPaymentIntentById(
-						data.payment_intent_id,
-					);
-					if (
-						succeeded?.status === PaymentIntentStatus.SUCCEEDED &&
-						succeeded.provider_transaction_id === data.provider_transaction_id
-					) {
-						const linked = await internalAdapter.claimPaymentReceipt(
-							receipt.id,
-							data.payment_intent_id,
-						);
-						if (linked) {
-							await adoptReceiptAsTransactionReference(
-								internalAdapter,
+					const succeeded = bookedDuplicate
+						? null
+						: await internalAdapter.findPaymentIntentById(
 								data.payment_intent_id,
-								receiptNumber,
 							);
-							await announceLinkedPaymentReceipt(
-								{ internalAdapter, internalQueues: context.internalQueues },
-								linked,
-								{
-									apiVersion,
-									requestId: `cb:${data.provider_transaction_id}`,
-								},
-							);
-						}
+					const ownerId =
+						bookedDuplicate?.id ??
+						(succeeded?.status === PaymentIntentStatus.SUCCEEDED &&
+						succeeded.provider_transaction_id === data.provider_transaction_id
+							? data.payment_intent_id
+							: null);
+					if (!ownerId) return;
+					const linked = await internalAdapter.claimPaymentReceipt(
+						receipt.id,
+						ownerId,
+					);
+					if (!linked) return;
+					if (!bookedDuplicate) {
+						await adoptReceiptAsTransactionReference(
+							internalAdapter,
+							data.payment_intent_id,
+							receiptNumber,
+						);
 					}
+					await announceLinkedPaymentReceipt(
+						{ internalAdapter, internalQueues: context.internalQueues },
+						linked,
+						{
+							apiVersion,
+							requestId: `cb:${data.provider_transaction_id}`,
+						},
+					);
 				},
 				{ requireTransaction: true },
 			);
@@ -2389,6 +2407,26 @@ const settlePaymentCallback = async (
 			await runStkDuplicateChargeEffects(
 				context,
 				duplicateCharge,
+				data.provider_account_id,
+			);
+		} else if (bookedDuplicate && callbackReceipt) {
+			const providerEvent = await internalAdapter.findProviderEventRecord(
+				data.provider,
+				data.provider_account_id,
+				data.provider_event_id,
+			);
+			await recordCallbackOutcome(context, data.provider_callback_id, {
+				outcome: ProviderCallbackOutcome.PROCESSED,
+				outcome_code: "duplicate_charge_refunded",
+				payment_intent_id: bookedDuplicate.id,
+				provider_event_record_id: providerEvent?.id,
+				receipt_number: data.provider_receipt_number,
+				amount: data.amount,
+			});
+			await resumeReceiptRefund(
+				context,
+				internalAdapter,
+				callbackReceipt,
 				data.provider_account_id,
 			);
 		} else if (!newlySucceededPaymentIntent) {

@@ -6,6 +6,7 @@ import {
 	InvoiceStatus,
 	PaymentIntentStatus,
 	PaymentProviders,
+	ProviderCallbackKind,
 	RefundStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
@@ -1268,6 +1269,231 @@ describe.skipIf(skip !== null)(
 				expect((await capturedMinor()) - capturedBefore).toBe(40_000);
 			},
 		);
+
+		const seedPaidIntentWithEarlierPrompt = async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 20_000);
+			const stk = await seedStkIntent(customer, invoice.id, 20_000);
+			const earlier = `${stk.checkoutRequestId}_earlier`;
+			const phone = stkPhone.get(stk.checkoutRequestId) ?? "";
+			stkPhone.set(earlier, phone);
+			await kit.internalAdapter.updatePaymentIntent(stk.id, {
+				provider_metadata: {
+					merchant_request_id: `mr_${stk.checkoutRequestId}`,
+					checkout_request_id: stk.checkoutRequestId,
+					earlier_checkout_request_ids: [earlier],
+					prompt_phone_numbers: {
+						[earlier]: `+${phone}`,
+						[stk.checkoutRequestId]: `+${phone}`,
+					},
+				},
+			});
+			return { stk, earlier, phone, billRef: stkAccountReference(stk) };
+		};
+
+		const duplicateChargeOf = async (intentId: string) => {
+			const { rows } = await kit.pool.query<{ id: string }>(
+				"select id from payment_intents where metadata->>'duplicate_of' in ($1, 'pi_' || $1)",
+				[intentId],
+			);
+			expect(rows).toHaveLength(1);
+			return rows[0]!.id;
+		};
+
+		const refundAmounts = async (intentId: string) => {
+			const { rows } = await kit.pool.query<{
+				amount: number;
+				status: string;
+				reason: string | null;
+			}>(
+				"select amount::int, status, reason from refunds where payment_intent_id = $1",
+				[intentId],
+			);
+			return rows;
+		};
+
+		const receiptEventTypes = async (transId: string) => {
+			const { rows } = await kit.pool.query<{ type: string }>(
+				`select e.type from events e
+				   join payment_receipts r on e.object_id in (r.id::text, 'rcpt_' || r.id::text)
+				  where r.provider_transaction_id = $1
+				  order by e.created_at`,
+				[transId],
+			);
+			return rows.map((row) => row.type);
+		};
+
+		test.each([
+			{
+				order: "pulled before the duplicate callback",
+				pullFirst: true,
+				paidReceiptStored: true,
+				pulledAgoMs: 0,
+				pullOutcome: "unmatched",
+				events: ["payment_receipt.unmatched", "payment_receipt.linked"],
+			},
+			{
+				order:
+					"pulled after the duplicate callback, before the paid intent stores its receipt",
+				pullFirst: false,
+				paidReceiptStored: false,
+				pulledAgoMs: 0,
+				pullOutcome: "recovered",
+				events: [],
+			},
+			{
+				order:
+					"pulled after a duplicate callback booked 5 minutes after the payment",
+				pullFirst: false,
+				paidReceiptStored: true,
+				pulledAgoMs: 5 * 60_000,
+				pullOutcome: "recovered",
+				events: [],
+			},
+		])(
+			"a duplicate charge's receipt $order is linked to the duplicate charge",
+			async ({
+				pullFirst,
+				paidReceiptStored,
+				pulledAgoMs,
+				pullOutcome,
+				events,
+			}) => {
+				const { stk, earlier, phone, billRef } =
+					await seedPaidIntentWithEarlierPrompt();
+				const paidCallback = stkBody(
+					stk.checkoutRequestId,
+					0,
+					20_000,
+					"QKSTK00051",
+				);
+				if (paidReceiptStored) {
+					await deliverStkWithConfirmedReceipt(paidCallback);
+				} else {
+					await deliverStk(paidCallback);
+				}
+				expect(
+					stkReceiptNumber(
+						(await kit.internalAdapter.findPaymentIntentById(stk.id))!,
+					),
+				).toBe(paidReceiptStored ? "QKSTK00051" : null);
+				const capturedBefore = await capturedMinor();
+				const pull = () =>
+					recordPulled({
+						transId: "QKSTK00052",
+						billRef,
+						amountMinor: 20_000,
+						msisdn: phone,
+						atMs: Date.now() - pulledAgoMs,
+					});
+
+				let outcome: string | null = null;
+				if (pullFirst) outcome = await pull();
+				await deliverStk(stkBody(earlier, 0, 20_000, "QKSTK00052"));
+				if (!pullFirst) outcome = await pull();
+				expect(outcome).toBe(pullOutcome);
+				expect(await pull()).toBe("duplicate");
+
+				const duplicateId = await duplicateChargeOf(stk.id);
+				expect(await receiptHolder("QKSTK00052")).toBe(duplicateId);
+				expect(await receiptEventTypes("QKSTK00052")).toEqual(events);
+				expect(await refundAmounts(duplicateId)).toEqual([
+					{
+						amount: 20_000,
+						status: RefundStatus.PROCESSING,
+						reason: "DUPLICATE",
+					},
+				]);
+				expect(await refundsFor(stk.id)).toEqual([]);
+				expect((await capturedMinor()) - capturedBefore).toBe(20_000);
+			},
+		);
+
+		test("a duplicate-charge callback retried after its transaction committed queues the duplicate's refund once", async () => {
+			const { stk, earlier } = await seedPaidIntentWithEarlierPrompt();
+			await deliverStk(stkBody(stk.checkoutRequestId, 0, 20_000, "QKSTK00061"));
+			const capturedBefore = await capturedMinor();
+
+			darajaStkOutcome.set(earlier, "0");
+			await processStkCallback(
+				context,
+				stkBody(earlier, 0, 20_000, "QKSTK00062"),
+			);
+			const [pending] = await pendingCallbacks();
+			await pending!.job.remove();
+			const { id: providerCallbackId } =
+				await kit.internalAdapter.createProviderCallback({
+					route: "/providers/daraja/callback",
+					kind: ProviderCallbackKind.STK,
+					source_ip: "196.201.214.200",
+					headers: {},
+					token_present: true,
+					body: stkBody(earlier, 0, 20_000, "QKSTK00062"),
+					body_bytes: 256,
+					body_sha256: null,
+					body_truncated: false,
+					payment_intent_id: stk.id,
+				});
+			const job = {
+				...pending!.data,
+				provider_callback_id: providerCallbackId,
+			};
+			vi.spyOn(kit.internalAdapter, "updateProviderCallback").mockRejectedValue(
+				new Error("connection terminated"),
+			);
+			vi.spyOn(queues.payment, "add").mockRejectedValue(
+				new Error("Redis is unavailable"),
+			);
+			await expect(runCallbackJob(job)).rejects.toThrow("Redis is unavailable");
+			vi.restoreAllMocks();
+			const duplicateId = await duplicateChargeOf(stk.id);
+			const callbackOutcome = async () => {
+				const { rows } = await kit.pool.query<{
+					outcome: string;
+					outcome_code: string | null;
+					payment_intent_id: string | null;
+				}>(
+					"select outcome, outcome_code, payment_intent_id from provider_callbacks where id = $1",
+					[stripPrefix(providerCallbackId)],
+				);
+				return rows;
+			};
+			expect((await callbackOutcome()).map((row) => row.outcome)).toEqual([
+				"received",
+			]);
+
+			await runCallbackJob(job);
+			await runCallbackJob(job);
+
+			expect(await callbackOutcome()).toEqual([
+				{
+					outcome: "processed",
+					outcome_code: "duplicate_charge_refunded",
+					payment_intent_id: duplicateId,
+				},
+			]);
+			const { rows: refunds } = await kit.pool.query<{
+				id: string;
+				amount: number;
+				status: string;
+			}>(
+				"select id, amount::int, status from refunds where payment_intent_id = $1",
+				[duplicateId],
+			);
+			expect(refunds.map(({ id: _id, ...refund }) => refund)).toEqual([
+				{ amount: 20_000, status: RefundStatus.PROCESSING },
+			]);
+			const queuedRefunds = (
+				await queues.payment.getJobs(["waiting", "delayed", "prioritized"])
+			).flatMap((job) =>
+				job?.data.type === "refund_initiation"
+					? [stripPrefix(job.data.data.refund_id)]
+					: [],
+			);
+			expect(queuedRefunds).toEqual([refunds[0]!.id]);
+			expect(await refundsFor(stk.id)).toEqual([]);
+			expect((await capturedMinor()) - capturedBefore).toBe(20_000);
+		});
 
 		test("a refund of the paid intent never reverses a second prompt's pulled receipt; it waits for its own", async () => {
 			const customer = await seedCustomer();

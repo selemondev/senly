@@ -59,18 +59,38 @@ const duplicateChargeMetadataSchema = z
 	.nullable()
 	.catch(null);
 
+const isDuplicateChargeFor = (
+	holder: Pick<PaymentIntentResponse, "metadata" | "provider_transaction_id">,
+	charge: { paymentIntentId: string; receiptNumber: string },
+) => {
+	const booking = duplicateChargeMetadataSchema.parse(holder.metadata);
+	return (
+		booking !== null &&
+		holder.provider_transaction_id === charge.receiptNumber &&
+		stripPrefix(booking.duplicate_of) === stripPrefix(charge.paymentIntentId)
+	);
+};
+
 export const isBookedStkDuplicateCharge = async (
 	internalAdapter: Pick<InternalAdapter, "findPaymentIntentById">,
 	holderId: string,
 	charge: { paymentIntentId: string; receiptNumber: string },
 ) => {
 	const holder = await internalAdapter.findPaymentIntentById(holderId);
-	const booking = duplicateChargeMetadataSchema.parse(holder?.metadata);
-	return (
-		booking !== null &&
-		holder?.provider_transaction_id === charge.receiptNumber &&
-		stripPrefix(booking.duplicate_of) === stripPrefix(charge.paymentIntentId)
+	return holder ? isDuplicateChargeFor(holder, charge) : false;
+};
+
+export const findBookedStkDuplicateCharge = async (
+	internalAdapter: Pick<
+		InternalAdapter,
+		"findPaymentIntentByProviderTransactionId"
+	>,
+	charge: { paymentIntentId: string; receiptNumber: string },
+) => {
+	const holder = await internalAdapter.findPaymentIntentByProviderTransactionId(
+		charge.receiptNumber,
 	);
+	return holder && isDuplicateChargeFor(holder, charge) ? holder : null;
 };
 
 export const bookStkDuplicateCharge = async (
