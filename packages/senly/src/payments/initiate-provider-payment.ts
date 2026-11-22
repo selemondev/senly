@@ -4,12 +4,16 @@ import { EventsEnum, PaymentIntentStatus } from "@senly/shared";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
+import { isDarajaAdapter } from "@/core/providers/daraja";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
 
 import type { PaymentIntentResponse } from "../schemas";
 import type { PaymentRequestContext } from "../types/context";
-import type { InternalQueues } from "../types/queues.interface";
+import type {
+	InternalQueues,
+	PaymentInitiationJobData,
+} from "../types/queues.interface";
 import { hasInitiationClaim, initiationAttempt } from "./initiation-attempt";
 import type { ProviderRegistry } from "./provider-registry";
 import { stkAccountReference } from "./stk-receipt";
@@ -29,18 +33,26 @@ export const initiateProviderPayment = async (
 		"collect.send",
 		paymentIntent.test_clock_id,
 	);
+	const adapter = paymentRegistry.adapter(
+		paymentIntent.provider,
+		paymentIntent.test_clock_id,
+	);
+	const data: PaymentInitiationJobData = {
+		payment_intent_id: paymentIntent.id,
+		provider: paymentIntent.provider,
+		provider_account_id: adapter.id,
+		amount: paymentIntent.amount,
+		currency: paymentIntent.currency,
+		description: paymentIntent.description ?? undefined,
+		initiation_attempt: initiationAttempt(paymentIntent),
+	};
+	if (isDarajaAdapter(adapter)) {
+		data.provider_account_id = DARAJA_PROVIDER_ACCOUNT_ID;
+		data.account_reference = stkAccountReference(paymentIntent);
+	}
 	await enqueuePaymentInitiation(
 		queues,
-		{
-			payment_intent_id: paymentIntent.id,
-			provider: paymentIntent.provider,
-			provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-			amount: paymentIntent.amount,
-			currency: paymentIntent.currency,
-			description: paymentIntent.description ?? undefined,
-			account_reference: stkAccountReference(paymentIntent),
-			initiation_attempt: initiationAttempt(paymentIntent),
-		},
+		data,
 		options.delayMs ? { delay: options.delayMs } : undefined,
 	);
 };
