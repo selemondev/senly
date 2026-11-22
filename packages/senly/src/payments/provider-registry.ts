@@ -10,6 +10,7 @@ import {
 	type ProviderCallOptions,
 	type ProviderCalls,
 } from "@/core/circuit-breaker/provider-call-policy";
+import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import type {
 	ProviderReport,
 	ProvidersReport,
@@ -151,6 +152,19 @@ const paymentMethodInactiveError = (
 	);
 	error.guidance = paymentMethodInactiveGuidance(provider.name, reasons);
 	return error;
+};
+
+const CATALOG_PROVIDER_IDS: ReadonlySet<string> = new Set(
+	PROVIDER_CATALOG.map(({ adapterId }) => adapterId),
+);
+
+export const assertCatalogProvider = (id: string): void => {
+	if (CATALOG_PROVIDER_IDS.has(id)) return;
+	throw new ApiError(
+		`Provider ${id} is not supported`,
+		"PAYMENT_PROVIDER_NOT_SUPPORTED",
+		400,
+	);
 };
 
 export class ProviderRegistry {

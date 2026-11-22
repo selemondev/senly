@@ -55,6 +55,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 							invoice_id: invoiceId,
 							amount: 50_000,
 							phone_number: "+254712000111",
+							payment_provider: "DARAJA",
 							status,
 						},
 					});

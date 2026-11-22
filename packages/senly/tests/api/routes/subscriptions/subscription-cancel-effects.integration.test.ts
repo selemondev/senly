@@ -171,7 +171,7 @@ describe.skipIf(skip !== null)(
 			const customer = await seedCustomer();
 			const methodId = randomUUID();
 			await kit.pool.query(
-				"insert into payment_methods (id, customer_id, phone_number, is_default, updated_at) values ($1, $2, '+254700000009', true, now())",
+				"insert into payment_methods (id, customer_id, payment_provider, phone_number, is_default, updated_at) values ($1, $2, 'DARAJA', '+254700000009', true, now())",
 				[methodId, stripPrefix(customer.id)],
 			);
 			const price = await seedPlan(30_000);
@@ -263,8 +263,8 @@ describe.skipIf(skip !== null)(
 				const canceledEarlier = new Date(Date.now() - DAY_MS);
 				const settledId = randomUUID();
 				await kit.pool.query(
-					`insert into payment_intents (id, customer_id, amount, phone_number, status, subscription_id, invoice_id, canceled_at, updated_at)
-					 values ($1, $2, 30000, '+254700000009', 'CANCELED', $3, $4, $5, now())`,
+					`insert into payment_intents (id, customer_id, amount, phone_number, payment_provider, status, subscription_id, invoice_id, canceled_at, updated_at)
+					 values ($1, $2, 30000, '+254700000009', 'DARAJA', 'CANCELED', $3, $4, $5, now())`,
 					[
 						settledId,
 						stripPrefix(subscription.customer_id),

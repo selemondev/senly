@@ -108,7 +108,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				[CUSTOMER],
 			);
 			await pool.query(
-				`insert into payment_intents (id, customer_id, amount, phone_number, status, provider_metadata) values ($1, $2, 150000, '254708374149', 'PROCESSING', '{"initiation_attempt":"att-1"}')`,
+				`insert into payment_intents (id, customer_id, amount, phone_number, payment_provider, status, provider_metadata) values ($1, $2, 150000, '254708374149', 'DARAJA', 'PROCESSING', '{"initiation_attempt":"att-1"}')`,
 				[INTENT, CUSTOMER],
 			);
 			await pool.query("delete from senly_migrations");
