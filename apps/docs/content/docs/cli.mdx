@@ -134,20 +134,24 @@ bunx @senly/cli init
 | Flag               | Description                                                                                        |
 | ------------------ | -------------------------------------------------------------------------------------------------- |
 | `--framework <id>` | Framework to set up, when `init` can't tell or picks the wrong one. See the ids below.             |
-| `--database <id>`  | Database to use: `postgres` or `mysql`.                                                            |
+| `--dialect <id>`   | Database to use: `postgres` or `mysql`.                                                            |
 | `--redis <id>`     | Redis client to use: `ioredis` or `upstash`.                                                       |
 | `--tunnel`         | Add the dev tunnel, which gives payment callbacks a public URL to your machine.                    |
-| `--agents <ids>`   | Coding agents to set up, comma-separated, such as `claude,codex`. Same ids as [`agents`](#agents). |
+| `--agent <ids>`    | Coding agents to set up, comma-separated, such as `claude,codex`. Same ids as [`agents`](#agents). |
 | `--name <name>`    | Name of the new app, when you run `init` in a folder with no `package.json`. Default `my-app`.     |
 | `--no-install`     | Write the files but skip installing packages. `init` prints the install command instead.           |
 | `--no-migrate`     | Skip the database migration. `init` prints the `migrate` command to run later.                     |
+| `--dry-run`        | Print the plan and the file changes without writing anything.                                      |
 
 `init` writes:
 
 - **A billing file** that creates your Senly instance with the database and Redis client you picked, reading `DATABASE_URL` and your Redis keys.
 - **A route** that mounts every billing endpoint at `/api/billing`. For server frameworks, `init` adds the mount to your existing app entry when it can.
-- **`.env` keys** for your database, Redis, a freshly generated webhook secret, your payment provider and `SENLY_URL`, the address of your framework's dev server (for example `http://localhost:5173` for SvelteKit), with sandbox defaults filled in where they exist. Keys you already set are never touched. The preview shows each value as `•••`, so secrets stay out of your terminal and CI logs.
-- **Agent rules** for the coding agents you picked, the same files [`agents`](#agents) writes. Your choice is saved to `senly.json`.
+- **`.env` keys** for the database, Redis, a freshly generated webhook secret and `SENLY_URL`, the address of the framework's dev server (for example `http://localhost:5173` for SvelteKit). Each payment provider gets a commented-out block of its keys, with sandbox defaults where they exist. Keys already set are never touched. The preview shows each value as `•••`.
+- **`.env.example`** with the same key names and no values.
+- **`.gitignore` lines** `.env*`, `!.env.example` and `.env.keys*`, plus `.senly/`.
+- **A `## Secrets (Senly)` section in `AGENTS.md`** that tells coding agents to leave env files and secret values alone.
+- **Agent rules** for the coding agents picked, the same files [`agents`](#agents) writes. The choice is saved to `senly.json`. With `claude`, `init` adds deny rules for env files to `.claude/settings.json`. With `cursor`, it adds `.env*` and `!.env.example` to `.cursorignore`.
 - **Packages**: `@senly/core`, `@senly/schema` and whatever the billing file imports, installed with your package manager.
 
 The Redis keys depend on the client:
@@ -197,12 +201,11 @@ Express, Node.js and Bun have no official create command, so `init` writes a min
 In a terminal, `init` starts by listing what it detected: framework, package manager, TypeScript or JavaScript, database, Redis client and agent files. It then asks only what it couldn't detect, in this order:
 
 1. **Framework**, when your `package.json` doesn't name one. Or pass `--framework`.
-2. **Database**: PostgreSQL or MySQL. Detected from the database driver you have installed or the scheme of `DATABASE_URL`. Or pass `--database postgres` or `--database mysql`.
+2. **Database**: PostgreSQL or MySQL. Detected from the database driver you have installed or the scheme of `DATABASE_URL`. Or pass `--dialect postgres` or `--dialect mysql`.
 3. **`DATABASE_URL`**, when it isn't set. What you type is hidden.
 4. **Redis client**: ioredis or Upstash. Detected from the Redis package you have installed. Or pass `--redis ioredis` or `--redis upstash`.
-5. **Payment provider sandbox keys**, when they aren't set.
-6. **Dev tunnel**: yes or no. Or pass `--tunnel`.
-7. **Coding agents** to set up: Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot and Windsurf. Agents whose files are already in your project start ticked. Or pass `--agents claude,codex`.
+5. **Dev tunnel**: yes or no. Or pass `--tunnel`.
+6. **Coding agents** to set up: Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot and Windsurf. Agents whose files are already in your project start ticked. Or pass `--agent claude,codex`.
 
 Then `init` shows the preview and asks **Apply these changes?** Once the files are written, it installs the packages, unless you pass `--no-install`. When `DATABASE_URL` is set, it shows a one-line summary of the migration, such as `4 changes across 3 tables`, then asks **Run the database migration now?** and runs the same migration as [`migrate`](#migrate), with the same refusals for data loss. To see the full SQL first, run `migrate --dry-run`. Pass `--no-migrate` to skip it. With `--no-install`, when the packages aren't installed yet, `init` skips the migration question and prints the `migrate` command instead. The same happens if the billing file can't load for another reason.
 
@@ -215,24 +218,24 @@ With `--yes`, `init` asks nothing. It takes what it detected and uses the defaul
 To set up a project from a script, pass a flag for each answer and skip the prompts:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli init --framework hono --database mysql --redis upstash --agents claude --tunnel --yes
+npx @senly/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli init --framework hono --database mysql --redis upstash --agents claude --tunnel --yes
+pnpm dlx @senly/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli init --framework hono --database mysql --redis upstash --agents claude --tunnel --yes
+yarn dlx @senly/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
 ```
 
 ```bash tab="bun"
-bunx @senly/cli init --framework hono --database mysql --redis upstash --agents claude --tunnel --yes
+bunx @senly/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
 ```
 
-With `--json`, `data` also reports the `database` and `redis` it set up, `agents` with the agent files it wrote, and `migrate`: `{ ran, statements, upToDate }` when it ran the migration, or `null` when it didn't.
+With `--json`, `data` also reports the `database` and `redis` it set up, `agents` with the agent files it wrote, `changes` with every planned file and its status (`create`, `update`, `unchanged` or `manual`), and `migrate`: `{ ran, statements, upToDate }` when it ran the migration, or `null` when it didn't. With `--dry-run`, `outcome` is `planned`.
 
-Without `--yes` and with no terminal to ask in, `init` refuses with exit code `3` and writes nothing. If it can't tell your framework and can't ask, it exits with `2` and suggests `--framework`.
+Without `--yes` and with no terminal to ask in, `init` refuses with exit code `2` and writes nothing. If it can't tell your framework and can't ask, it also exits with `2` and suggests `--framework`. A second run reports every file as unchanged.
 
 ## migrate
 

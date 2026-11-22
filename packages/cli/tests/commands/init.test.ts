@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import {
 	mkdir,
 	mkdtemp,
@@ -139,8 +140,9 @@ describe("init", () => {
 		expect(env).toMatch(/^SENLY_WEBHOOK_SECRET=[0-9a-f]{64}$/m);
 		expect(env).toMatch(/^DATABASE_URL=$/m);
 		expect(env).toMatch(/^REDIS_URL=redis:\/\/localhost:6379$/m);
-		expect(env).toMatch(/^DARAJA_CONSUMER_KEY=$/m);
-		expect(env).toMatch(/^DARAJA_BUSINESS_SHORT_CODE=174379$/m);
+		expect(env).toMatch(/^# DARAJA_CONSUMER_KEY=$/m);
+		expect(env).toMatch(/^# DARAJA_BUSINESS_SHORT_CODE=174379$/m);
+		expect(env).not.toMatch(/^DARAJA_/m);
 		expect(printed(result)).toContain("Fill in DATABASE_URL");
 	});
 
@@ -409,6 +411,8 @@ describe("init", () => {
 			"src/billing.ts",
 			"src/index.ts",
 			".gitignore",
+			"AGENTS.md",
+			".env.example",
 			".env",
 		]);
 		expect(body.install).toEqual({
@@ -485,11 +489,12 @@ describe("init", () => {
 		const body = document(result);
 		expect(body.outcome).toBe("unchanged");
 		expect(body.files).toEqual([]);
-		expect(body.env.empty).toEqual([
-			"DATABASE_URL",
-			"DARAJA_CONSUMER_KEY",
-			"DARAJA_CONSUMER_SECRET",
-		]);
+		expect(body.env.empty).toEqual(["DATABASE_URL"]);
+		expect(
+			body.changes.filter(
+				(change: { status: string }) => change.status !== "unchanged",
+			),
+		).toEqual([]);
 	});
 
 	it("writes and prints commands with the project's package runner", async () => {
@@ -842,13 +847,12 @@ describe("init", () => {
 		});
 
 		it("doesn't offer the migration when --no-install left its packages out", async () => {
-			const { prompts, asked } = fakePrompts(["skipped", false, true]);
+			const { prompts, asked } = fakePrompts([false, true]);
 
 			const result = await runWith({ terminal: true, prompts }, ...FLAGS);
 
 			expect(result.code).toBe(0);
 			expect(asked.map((question) => question.message)).toEqual([
-				"Payment provider sandbox consumer key (leave empty to skip)",
 				"Add the dev tunnel? It gives payment callbacks a public URL to this machine.",
 				expect.stringMatching(/^Write \d+ files\?$/),
 			]);
@@ -866,7 +870,7 @@ describe("init", () => {
 					sent.push(properties);
 				},
 			};
-			const { prompts } = fakePrompts(["skipped", false, false]);
+			const { prompts } = fakePrompts([false, false]);
 
 			const result = await runWith(
 				{ terminal: true, prompts, telemetry },
@@ -904,7 +908,7 @@ describe("init", () => {
 			const { prompts } = fakePrompts();
 			const canceling: Prompts = {
 				...prompts,
-				text: async () => {
+				confirm: async () => {
 					throw canceled("Nothing was written.");
 				},
 			};
@@ -921,47 +925,9 @@ describe("init", () => {
 			await expect(read("src/billing.ts")).rejects.toThrow();
 		});
 
-		it("masks the consumer secret and never echoes typed secrets in the rerun command", async () => {
-			const kinds: string[] = [];
-			const { prompts } = fakePrompts([
-				"ck-value-1234",
-				"consumer-secret-value",
-				false,
-				true,
-			]);
-			const recording: Prompts = {
-				...prompts,
-				text: async (input) => {
-					kinds.push(`text ${input.option}`);
-					return prompts.text(input);
-				},
-				password: async (input) => {
-					kinds.push(`password ${input.option}`);
-					return prompts.password(input);
-				},
-			};
-
-			const result = await runWith(
-				{ terminal: true, prompts: recording },
-				...FLAGS,
-			);
-
-			expect(result.code).toBe(0);
-			expect(kinds).toEqual([
-				"text DARAJA_CONSUMER_KEY",
-				"password DARAJA_CONSUMER_SECRET",
-			]);
-			expect(await read(".env")).toContain(
-				"DARAJA_CONSUMER_SECRET=consumer-secret-value",
-			);
-			const text = printed(result);
-			expect(text).not.toContain("consumer-secret-value");
-			expect(text).not.toContain("ck-value-1234");
-			expect(text).toContain("Run this again without prompts:");
-		});
-
 		it("ends a flow of three questions with the full command without prompts", async () => {
-			const { prompts } = fakePrompts(["skipped", false, true]);
+			await rm(join(dir, ".env"));
+			const { prompts } = fakePrompts(["", false, true]);
 
 			const result = await runWith({ terminal: true, prompts }, ...FLAGS);
 
@@ -995,7 +961,6 @@ describe("init", () => {
 				"postgres",
 				"",
 				"ioredis",
-				"skipped",
 				false,
 				[],
 				true,
@@ -1027,7 +992,6 @@ describe("init", () => {
 				"--dialect",
 				"DATABASE_URL",
 				"--redis",
-				"DARAJA_CONSUMER_KEY",
 				"--tunnel",
 				"--agent",
 				"--yes",
@@ -1213,60 +1177,195 @@ describe("init", () => {
 	});
 
 	describe(".gitignore", () => {
-		it("appends .senly/ to one that ignores .env but not the Studio folder", async () => {
-			await nextApp();
-			await put(".gitignore", "node_modules\n.env\n");
-
-			expect((await run("--yes", "--no-install")).code).toBe(0);
-
-			expect(await read(".gitignore")).toBe("node_modules\n.env\n.senly/\n");
-		});
-
-		it("leaves one alone that already ignores .env and .senly", async () => {
-			await nextApp();
-			await put(".gitignore", "node_modules\n.env\n/.senly\n");
-
-			const result = await run("--yes", "--no-install", "--json");
-
-			expect(result.code).toBe(0);
-			expect(await read(".gitignore")).toBe("node_modules\n.env\n/.senly\n");
-			expect(document(result).files).not.toContain(".gitignore");
-		});
-
-		it("creates one that ignores node_modules and .env", async () => {
+		it("creates one that ignores node_modules, env files except .env.example, and .senly", async () => {
 			await nextApp();
 
 			expect((await run("--yes", "--no-install")).code).toBe(0);
 
-			expect(await read(".gitignore")).toBe("node_modules\n.env\n.senly/\n");
-		});
-
-		it("appends .env to one that doesn't ignore it, once", async () => {
-			await nextApp();
-			await put(".gitignore", "node_modules\ndist");
-
-			expect((await run("--yes", "--no-install")).code).toBe(0);
 			expect(await read(".gitignore")).toBe(
-				"node_modules\ndist\n.env\n.senly/\n",
+				"node_modules\n.env*\n!.env.example\n.env.keys*\n.senly/\n",
 			);
+		});
+
+		it("appends only the missing lines, once", async () => {
+			await nextApp();
+			await put(".gitignore", "node_modules\n.env*\n/.senly");
+
+			expect((await run("--yes", "--no-install")).code).toBe(0);
+			const expected =
+				"node_modules\n.env*\n/.senly\n!.env.example\n.env.keys*\n";
+			expect(await read(".gitignore")).toBe(expected);
 
 			const again = await run("--yes", "--no-install");
 			expect(again.code).toBe(0);
-			expect(await read(".gitignore")).toBe(
-				"node_modules\ndist\n.env\n.senly/\n",
-			);
+			expect(await read(".gitignore")).toBe(expected);
 			expect(printed(again)).toContain("Already set up");
 		});
 
-		it("leaves one alone when a pattern already covers .env", async () => {
+		it("leaves one alone that already has every line", async () => {
 			await nextApp();
-			await put(".gitignore", "node_modules\n.env*\n.senly/\n");
+			const before = "dist\n/.env*\n!.env.example\n.env.keys*\n.senly/\n";
+			await put(".gitignore", before);
 
 			const result = await run("--yes", "--no-install", "--json");
 
 			expect(result.code).toBe(0);
-			expect(await read(".gitignore")).toBe("node_modules\n.env*\n.senly/\n");
+			expect(await read(".gitignore")).toBe(before);
 			expect(document(result).files).not.toContain(".gitignore");
+		});
+	});
+
+	describe("secret guidance", () => {
+		const SETTINGS = `${JSON.stringify({ model: "opus", permissions: { allow: ["Bash(ls)"] } }, null, 2)}\n`;
+
+		it("refuses to change an existing settings file without --yes in non-interactive mode", async () => {
+			await nextApp();
+			await put(".claude/settings.json", SETTINGS);
+			const before = await snapshot();
+
+			const result = await run("--agent", "claude", "--no-install", "--json");
+
+			expect(result.code).toBe(2);
+			expect(failure(result).reason).toBe("confirmation_required");
+			expect(await snapshot()).toEqual(before);
+		});
+
+		it("writes the agent guards and names-only .env.example, then reports every file unchanged without touching HOME", async () => {
+			await nextApp();
+			await put(".claude/settings.json", SETTINGS);
+			await put("AGENTS.md", "# Team notes\n\nUse tabs.\n");
+			const home = await mkdtemp(join(tmpdir(), "senly-init-home-"));
+			const inHome = { env: { HOME: home } };
+			try {
+				const args = ["--agent", "claude,cursor", "--no-install", "--yes"];
+				expect((await runWith(inHome, ...args)).code).toBe(0);
+
+				expect(JSON.parse(await read(".claude/settings.json"))).toEqual({
+					model: "opus",
+					permissions: {
+						allow: ["Bash(ls)"],
+						deny: [
+							"Read(./.env)",
+							"Read(./.env.*)",
+							"Read(./**/.env)",
+							"Read(./**/.env.*)",
+						],
+					},
+				});
+				expect(await read(".cursorignore")).toBe(".env*\n!.env.example\n");
+				const agents = await read("AGENTS.md");
+				expect(agents.startsWith("# Team notes\n\nUse tabs.\n")).toBe(true);
+				expect(agents.match(/^## Secrets \(Senly\)$/gm)).toHaveLength(1);
+				const example = await read(".env.example");
+				expect(example).toMatch(/^SENLY_WEBHOOK_SECRET=$/m);
+				expect(example).toMatch(/^# DARAJA_CONSUMER_KEY=$/m);
+				expect(example).not.toMatch(/=\S/);
+				const first = await snapshot();
+
+				const again = await runWith(inHome, ...args, "--json");
+
+				expect(again.code).toBe(0);
+				const body = document(again);
+				expect(body.outcome).toBe("unchanged");
+				expect(body.changes.length).toBeGreaterThan(5);
+				expect(
+					body.changes.every(
+						(change: { status: string }) => change.status === "unchanged",
+					),
+				).toBe(true);
+				expect(await snapshot()).toEqual(first);
+				expect(await readdir(home)).toEqual([]);
+			} finally {
+				await rm(home, { recursive: true, force: true });
+			}
+		});
+
+		it("keeps the Senly block and the user's subsections when an agent is added later", async () => {
+			await nextApp();
+			await put("AGENTS.md", "# Rules\n");
+
+			expect(
+				(await run("--agent", "claude", "--yes", "--no-install")).code,
+			).toBe(0);
+			await put(
+				"AGENTS.md",
+				`${await read("AGENTS.md")}\n### Our style\n\nUse tabs.\n`,
+			);
+			expect(
+				(await run("--agent", "codex", "--yes", "--no-install")).code,
+			).toBe(0);
+			const again = await run(
+				"--agent",
+				"codex",
+				"--yes",
+				"--no-install",
+				"--json",
+			);
+
+			expect(again.code).toBe(0);
+			expect(document(again).outcome).toBe("unchanged");
+			const agents = await read("AGENTS.md");
+			expect(agents).toContain("### Our style\n\nUse tabs.\n");
+			expect(agents.match(/<!-- senly:start -->/g)).toHaveLength(1);
+			expect(agents.match(/<!-- senly:end -->/g)).toHaveLength(1);
+			expect(agents.match(/^## Secrets \(Senly\)$/gm)).toHaveLength(1);
+		});
+
+		it("keeps .env.example tracked under a SvelteKit-style .gitignore", async () => {
+			await nextApp();
+			await put(".gitignore", ".env\n.env.*\n!.env.example\n");
+
+			expect((await run("--yes", "--no-install")).code).toBe(0);
+
+			expect(await read(".gitignore")).toBe(
+				".env\n.env.*\n!.env.example\n.env*\n!.env.example\n.env.keys*\n.senly/\n",
+			);
+			spawnSync("git", ["init", "-q"], { cwd: dir });
+			const check = (path: string) =>
+				spawnSync("git", ["check-ignore", "-q", path], { cwd: dir }).status;
+			expect(check(".env.example")).toBe(1);
+			expect(check(".env.local")).toBe(0);
+		});
+
+		it("reruns unchanged on an AGENTS.md checked out with CRLF line endings", async () => {
+			await nextApp();
+			await put("AGENTS.md", "# Rules\n");
+			expect((await run("--yes", "--no-install")).code).toBe(0);
+			await put(
+				"AGENTS.md",
+				(await read("AGENTS.md")).replace(/\r?\n/g, "\r\n"),
+			);
+
+			const again = await run("--yes", "--no-install", "--json");
+
+			expect(again.code).toBe(0);
+			expect(document(again).outcome).toBe("unchanged");
+			expect(
+				(await read("AGENTS.md")).match(/^## Secrets \(Senly\)\r$/gm),
+			).toHaveLength(1);
+		});
+
+		it("shows the plan with --dry-run and writes nothing", async () => {
+			await nextApp();
+			const before = await snapshot();
+
+			const result = await run(
+				"--agent",
+				"claude",
+				"--no-install",
+				"--dry-run",
+				"--json",
+			);
+
+			expect(result.code).toBe(0);
+			const body = document(result);
+			expect(body.outcome).toBe("planned");
+			expect(body.files).toEqual([]);
+			expect(body.changes).toContainEqual({
+				path: ".claude/settings.json",
+				status: "create",
+			});
+			expect(await snapshot()).toEqual(before);
 		});
 	});
 

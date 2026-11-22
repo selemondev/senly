@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 
+import { describeProviders } from "@senly/core";
+
 import { parseEnv } from "../../core/project";
 import type { DatabaseId, RedisId } from "./stack";
 
@@ -8,15 +10,23 @@ export interface EnvKey {
 	value: string;
 }
 
-export interface EnvAnswers {
-	databaseUrl?: string;
-	consumerKey?: string;
-	consumerSecret?: string;
+export interface EnvBlock {
+	title: string;
+	keys: EnvKey[];
 }
 
-const SANDBOX_SHORT_CODE = "174379";
-const SANDBOX_PASS_KEY =
-	"bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919";
+export interface EnvAnswers {
+	databaseUrl?: string;
+}
+
+const SANDBOX_VALUES = new Map([
+	["DARAJA_ENVIRONMENT", "sandbox"],
+	["DARAJA_BUSINESS_SHORT_CODE", "174379"],
+	[
+		"DARAJA_PASS_KEY",
+		"bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919",
+	],
+]);
 
 export const TUNNEL_KEYS = [
 	"SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID",
@@ -49,12 +59,22 @@ export const envKeys = (input: {
 	...redisKeys(input.redis),
 	{ key: "SENLY_WEBHOOK_SECRET", value: randomBytes(32).toString("hex") },
 	...(input.appUrl === null ? [] : [{ key: "SENLY_URL", value: input.appUrl }]),
-	{ key: "DARAJA_CONSUMER_KEY", value: input.answers.consumerKey ?? "" },
-	{ key: "DARAJA_CONSUMER_SECRET", value: input.answers.consumerSecret ?? "" },
-	{ key: "DARAJA_BUSINESS_SHORT_CODE", value: SANDBOX_SHORT_CODE },
-	{ key: "DARAJA_PASS_KEY", value: SANDBOX_PASS_KEY },
 	...(input.tunnel ? TUNNEL_KEYS.map((key) => ({ key, value: "" })) : []),
 ];
+
+export const providerBlocks = (): EnvBlock[] =>
+	describeProviders().map((provider) => ({
+		title: provider.name,
+		keys: provider.variables
+			.filter(({ name }) => !name.startsWith("SENLY_"))
+			.map(({ name }) => ({
+				key: name,
+				value: SANDBOX_VALUES.get(name) ?? "",
+			})),
+	}));
+
+export const namesOnly = (keys: readonly EnvKey[]): EnvKey[] =>
+	keys.map(({ key }) => ({ key, value: "" }));
 
 const format = ({ key, value }: EnvKey): string => {
 	if (!/[\s#"'`]/.test(value)) return `${key}=${value}`;
@@ -69,10 +89,16 @@ export interface EnvAppend {
 
 const HEADER = "# Senly";
 
+const mentions = (content: string, name: string): boolean =>
+	new RegExp(`^[ \\t]*#?[ \\t]*(?:export[ \\t]+)?${name}[ \\t]*=`, "m").test(
+		content,
+	);
+
 export const appendEnv = (
 	before: string | null,
 	keys: EnvKey[],
 	existing: Record<string, string>,
+	blocks: readonly EnvBlock[] = [],
 ): EnvAppend => {
 	const content = before ?? "";
 	const values = { ...parseEnv(content), ...existing };
@@ -80,20 +106,31 @@ export const appendEnv = (
 	const empty = keys.flatMap(({ key, value }) =>
 		(values[key] ?? value) === "" ? [key] : [],
 	);
-	if (missing.length === 0) return { content, added: [], empty };
+	const unwritten = blocks.filter(
+		(block) =>
+			block.keys.length > 0 &&
+			block.keys.every(
+				({ key }) => !Object.hasOwn(values, key) && !mentions(content, key),
+			),
+	);
 
-	const header = content.split(/\r?\n/).includes(HEADER) ? "" : `${HEADER}\n`;
-	const lead =
-		content === "" || (header === "" && content.endsWith("\n"))
-			? ""
-			: content.endsWith("\n") || header === ""
-				? "\n"
-				: "\n\n";
-	return {
-		content: `${content}${lead}${header}${missing.map(format).join("\n")}\n`,
-		added: missing.map(({ key }) => key),
-		empty,
-	};
+	let after = content;
+	if (missing.length > 0) {
+		const header = content.split(/\r?\n/).includes(HEADER) ? "" : `${HEADER}\n`;
+		const lead =
+			content === "" || (header === "" && content.endsWith("\n"))
+				? ""
+				: content.endsWith("\n") || header === ""
+					? "\n"
+					: "\n\n";
+		after = `${content}${lead}${header}${missing.map(format).join("\n")}\n`;
+	}
+	for (const block of unwritten) {
+		const lines = block.keys.map((key) => `# ${format(key)}`).join("\n");
+		const lead = after === "" ? "" : after.endsWith("\n") ? "\n" : "\n\n";
+		after = `${after}${lead}# ${block.title}\n${lines}\n`;
+	}
+	return { content: after, added: missing.map(({ key }) => key), empty };
 };
 
 export const maskEnv = (text: string): string =>
