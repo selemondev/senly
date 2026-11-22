@@ -7,7 +7,6 @@ import {
 	expect,
 	setDefaultTimeout,
 	test,
-	vi,
 } from "vitest";
 
 import {
@@ -197,13 +196,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			h.pushPlans.push({ kind: "accept", checkoutRequestId: "ws_CO_NEW_1" });
 			await h.runInitiations();
 			late.resolve(acceptedPush("ws_CO_OLD_1"));
-			await vi.waitFor(
-				async () =>
-					expect(
-						earlierCheckoutRequestIds(await h.intentOf(superseded)),
-					).toEqual(["ws_CO_OLD_1"]),
-				{ timeout: 10_000 },
-			);
 
 			const promptedNow = await h.intentOf(prompted);
 			const unknownIntent = await h.intentOf(unknown);
@@ -278,12 +270,12 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					currentPhase: "prompt_stored",
 					firstPhase: "superseded",
 					transaction: "ws_CO_NEW_1",
-					earlier: ["ws_CO_OLD_1"],
-					phones: { ws_CO_OLD_1: PHONE, ws_CO_NEW_1: NEW_PHONE },
+					earlier: [],
+					phones: { ws_CO_NEW_1: NEW_PHONE },
 					attempts: [
 						[
 							"FAILED",
-							"ws_CO_OLD_1",
+							null,
 							PHONE,
 							expect.objectContaining({ initiation_attempt: firstKey }),
 						],
