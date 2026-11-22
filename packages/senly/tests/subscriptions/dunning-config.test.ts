@@ -2,6 +2,7 @@ import { InvalidDunningConfigError } from "@senly/errors";
 import { describe, expect, test } from "vitest";
 
 import { initSenly } from "@/core/init/base";
+import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { SenlyOptions } from "@/core/types/init";
 
 type DunningInput = NonNullable<SenlyOptions["dunning"]>;
@@ -353,5 +354,21 @@ describe("dunning settings on their boundary start the server", () => {
 
 	test("no dunning settings pass dunning validation", () => {
 		expect(() => startWith()).toThrow("Database is required");
+	});
+});
+
+describe("invoice reminder settings fill a missing field with its default", () => {
+	test("reminder days alone keep the 7-day uncollectible cutoff", () => {
+		expect(
+			resolveDunningConfig({ invoiceReminders: { offsetsDays: [-1, 0] } })
+				.invoiceReminders,
+		).toEqual({ offsetsDays: [-1, 0], uncollectibleAfterDays: 7 });
+	});
+
+	test("a cutoff alone keeps the default reminder days", () => {
+		expect(
+			resolveDunningConfig({ invoiceReminders: { uncollectibleAfterDays: 10 } })
+				.invoiceReminders,
+		).toEqual({ offsetsDays: [-3, 0, 3], uncollectibleAfterDays: 10 });
 	});
 });
