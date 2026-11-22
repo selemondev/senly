@@ -225,17 +225,16 @@ const isStkSettlement = (
 	>[],
 ) => {
 	const reference = nonEmptyText(intent.provider_transaction_id);
+	if (reference === null) return false;
+	const metadata = stkMetadataSchema.parse(intent.provider_metadata);
 	return (
-		reference !== null &&
-		(reference ===
-			nonEmptyText(
-				stkMetadataSchema.parse(intent.provider_metadata).checkout_request_id,
-			) ||
-			attempts.some(
-				(attempt) =>
-					attempt.flow === "PUSH_PROMPT" &&
-					attempt.provider_reference === reference,
-			))
+		reference === nonEmptyText(metadata.checkout_request_id) ||
+		(metadata.earlier_checkout_request_ids ?? []).includes(reference) ||
+		attempts.some(
+			(attempt) =>
+				attempt.flow === "PUSH_PROMPT" &&
+				attempt.provider_reference === reference,
+		)
 	);
 };
 
@@ -315,9 +314,18 @@ export const planStkAttemptSync = (
 	const earlier = metadata.earlier_checkout_request_ids ?? [];
 	const earlierSet = new Set(earlier);
 	const promptPhones = metadata.prompt_phone_numbers ?? {};
+	const promptPhone = (reference: string | null) =>
+		(reference === null ? undefined : promptPhones[reference]) ??
+		intent.phone_number;
 	const currentKey = metadata.initiation_attempt ?? null;
 	const latestAttempt = attempts.at(-1);
 	for (const reference of earlier) {
+		if (
+			intent.status === PaymentIntentStatus.SUCCEEDED &&
+			reference === nonEmptyText(intent.provider_transaction_id)
+		) {
+			continue;
+		}
 		const holder = byReference(reference);
 		if (holder) {
 			if (isLivePaymentAttempt(holder)) move(holder, "SUPERSEDED");
@@ -339,7 +347,7 @@ export const planStkAttemptSync = (
 			kind: "create",
 			insert: insert("SUPERSEDED", {
 				provider_reference: reference,
-				payer_identifier: promptPhones[reference] ?? intent.phone_number,
+				payer_identifier: promptPhone(reference),
 			}),
 			to: "SUPERSEDED",
 			change: {},
@@ -411,7 +419,10 @@ export const planStkAttemptSync = (
 		}
 		steps.push({
 			kind: "create",
-			insert: insert("STARTED", wanted),
+			insert: insert("STARTED", {
+				...wanted,
+				payer_identifier: promptPhone(reference),
+			}),
 			to,
 			change: {},
 			latest: true,
@@ -457,19 +468,27 @@ export const planStkAttemptSync = (
 				!settled.has(attempt.id) &&
 				(currentKey === null || stkInitiationKey(attempt) === currentKey),
 		);
-		const subject = byReference(reference) ?? live ?? unnamedClosed;
+		const liveReference = live
+			? (live.provider_reference ?? heldReference(live) ?? null)
+			: null;
+		const liveSubject =
+			liveReference === null || liveReference === reference ? live : undefined;
+		const subject =
+			byReference(reference) ??
+			(reference !== null && earlierSet.has(reference)
+				? undefined
+				: (liveSubject ?? unnamedClosed));
 		const wanted: StkAttemptFields = { raw: withResult(subject) };
 		if (subject?.provider_reference === null) {
 			wanted.provider_reference = reference;
 		}
 		if (!subject) {
+			closeLive("SUPERSEDED");
 			steps.push({
 				kind: "create",
 				insert: insert("SUCCEEDED", {
 					provider_reference: reference,
-					payer_identifier:
-						(reference === null ? undefined : promptPhones[reference]) ??
-						intent.phone_number,
+					payer_identifier: promptPhone(reference),
 					raw: withResult(undefined),
 				}),
 				to: "SUCCEEDED",

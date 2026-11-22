@@ -131,23 +131,16 @@ describe.skipIf(skip !== null)(
 			const endedAt = new Date(
 				rows[0]!.frozen_time.getTime() - minutesAgo * MINUTE,
 			);
-			await app.database.pool.query(
-				`update payment_intents
-				    set last_error = $2::jsonb,
-				        provider_metadata = coalesce($3::jsonb, provider_metadata)
-				  where id = $1`,
-				[
-					intentId,
-					JSON.stringify({
-						type: "provider_error",
-						code: "payment_status_unknown",
-						message: "M-PESA has not reported a final result.",
-						provider_code: null,
-						timestamp: endedAt.toISOString(),
-					}),
-					providerMetadata ? JSON.stringify(providerMetadata) : null,
-				],
-			);
+			await app.context.internalAdapter.updatePaymentIntent(intentId, {
+				last_error: {
+					type: "provider_error",
+					code: "payment_status_unknown",
+					message: "M-PESA has not reported a final result.",
+					provider_code: null,
+					timestamp: endedAt.toISOString(),
+				},
+				...(providerMetadata && { provider_metadata: providerMetadata }),
+			});
 		};
 
 		it("keeps answering pending, and refuses a promotion code, until the status checks have been over for an hour", async () => {
