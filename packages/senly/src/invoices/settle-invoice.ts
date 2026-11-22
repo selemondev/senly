@@ -74,6 +74,9 @@ export type InvoicePaymentOutcome =
 const automaticRefundIdempotencyKey = (paymentIntentId: string) =>
 	`auto_refund_${stripPrefix(paymentIntentId)}`;
 
+export const receiptRefundIdempotencyKey = (receiptNumber: string) =>
+	`auto_refund_${receiptNumber}`;
+
 const reversibleExcess = (paymentAmount: number, unapplied: number) => {
 	const reversible =
 		quantizeToShillingMinorUnits(paymentAmount) - (paymentAmount - unapplied);
@@ -231,6 +234,7 @@ export const createAutomaticRefund = async (
 		reason: RefundReason;
 		description: string;
 		metadata: Record<string, string>;
+		idempotencyKey?: string;
 	},
 ): Promise<{ refund: RefundResponse; event: EventResponse }> => {
 	const created = await internalAdapter.createRefund({
@@ -242,7 +246,8 @@ export const createAutomaticRefund = async (
 		// SAFETY: the intent's provider is a registered provider; the refunds route narrows it the same way.
 		provider: paymentIntent.provider as Providers,
 		description: options.description,
-		idempotency_key: automaticRefundIdempotencyKey(paymentIntent.id),
+		idempotency_key:
+			options.idempotencyKey ?? automaticRefundIdempotencyKey(paymentIntent.id),
 		metadata: { automatic_refund: true, ...options.metadata },
 	});
 	const refund = await internalAdapter.updateRefundStatusIfCurrent(
@@ -367,7 +372,7 @@ export const runInvoicePaymentEffects = async (
 	});
 };
 
-const runAutomaticRefundEffects = async (
+export const runAutomaticRefundEffects = async (
 	context: PaymentContext,
 	created: { refund: RefundResponse; event: EventResponse },
 	providerAccountId: string,

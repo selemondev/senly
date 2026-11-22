@@ -133,3 +133,19 @@ export const postPaymentCapture = async (
 		}),
 	);
 };
+
+export const postRefundableCapture = (
+	adapter: DBAdapter,
+	capture: { paymentIntentId: string; amount: number; transactionId: string },
+) =>
+	postLedgerGroup(
+		adapter,
+		paymentCapturedPosting({
+			amount: capture.amount,
+			applied: 0,
+			settlementExcess:
+				quantizeToShillingMinorUnits(capture.amount) - capture.amount,
+			sourceId: stripPrefix(capture.paymentIntentId),
+			transactionId: stripPrefix(capture.transactionId),
+		}),
+	);
