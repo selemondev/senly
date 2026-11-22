@@ -248,7 +248,7 @@ console.log("OUTCOMES " + JSON.stringify(outcomes));
 
 	test("refuses money work and other work before opening a transaction", async () => {
 		const { stdout } = await run(
-			process.execPath,
+			"node",
 			["--import", registerLoader, "--input-type=module", "-e", script],
 			{ timeout: 30_000 },
 		);

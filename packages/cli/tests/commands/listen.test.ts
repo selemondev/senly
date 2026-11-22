@@ -90,7 +90,9 @@ const stream = (
 	const done = runCli(main, ["listen", "--cwd", project.dir, ...args], {
 		telemetry,
 		mode: {
-			env: { SENLY_RUNTIME: process.versions.bun === undefined ? "node" : "bun" },
+			env: {
+				SENLY_RUNTIME: process.versions.bun === undefined ? "node" : "bun",
+			},
 			stdin: terminal,
 			stdout: terminal,
 			stderr: terminal,

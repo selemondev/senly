@@ -77,7 +77,9 @@ const start = (argv: string[]): Running => {
 	const done = runCli(main, [...argv, "--cwd", project.dir, "--json"], {
 		telemetry: silentTelemetry,
 		mode: {
-			env: { SENLY_RUNTIME: process.versions.bun === undefined ? "node" : "bun" },
+			env: {
+				SENLY_RUNTIME: process.versions.bun === undefined ? "node" : "bun",
+			},
 			stdin: terminal,
 			stdout: terminal,
 			stderr: terminal,

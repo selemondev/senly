@@ -164,6 +164,9 @@ describe("Daraja callback routes over HTTP", () => {
 
 	beforeEach(() => {
 		process.env.SENLY_STUDIO = "1";
+		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
+		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
+		vi.stubEnv("DARAJA_PASS_KEY", "pass");
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", SHORT_CODE);
 	});
 

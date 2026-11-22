@@ -56,8 +56,13 @@ const importTables = async (
 	writeFileSync(file, source);
 	const module: Record<string, unknown> = await import(file);
 	const tables: Record<string, TableBuilder> = {};
-	for (const [key, value] of Object.entries(module)) {
-		if (isTable(value)) tables[key] = value;
+	const declared = Object.keys(module).sort(
+		(a, b) =>
+			source.indexOf(`export const ${a} `) -
+			source.indexOf(`export const ${b} `),
+	);
+	for (const key of declared) {
+		if (isTable(module[key])) tables[key] = module[key];
 	}
 	return tables;
 };
