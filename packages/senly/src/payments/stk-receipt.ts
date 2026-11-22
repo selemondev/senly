@@ -3,7 +3,13 @@ import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
 import { nowUnix } from "@/core/context/clock";
+import { getAdapterOperations } from "@/core/db/hooks";
+import { stripPrefix } from "@/core/db/utils";
 import { receiptPayerFitsIntentPhone } from "@/core/payments/receipt-payer-phone";
+import {
+	parseStkCallbackBody,
+	stkCallbackSchema,
+} from "@/core/providers/daraja/contracts";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
@@ -35,6 +41,50 @@ export const stkReceiptNumber = (
 	stkProviderMetadataSchema.parse(intent.provider_metadata)
 		.provider_receipt_number ?? null;
 
+const stkCallbackSummarySchema = z.object({
+	checkout_request_id: z.string(),
+	provider_receipt_number: z.string().min(1),
+});
+
+const stkCallbackReceipt = (rawPayload: string) => {
+	const payload: unknown = JSON.parse(rawPayload);
+	const summary = stkCallbackSummarySchema.safeParse(payload);
+	if (summary.success) return summary.data;
+	if (!stkCallbackSchema.safeParse(payload).success) return null;
+	const callback = parseStkCallbackBody(payload);
+	return callback.provider_receipt_number
+		? {
+				checkout_request_id: callback.checkout_request_id,
+				provider_receipt_number: callback.provider_receipt_number,
+			}
+		: null;
+};
+
+export const ownStkCallbackReceipts = async (
+	adapter: DBAdapter,
+	intent: { id: string; checkoutRequestId: string },
+) => {
+	const records = await getAdapterOperations(adapter).findMany(
+		"provider_event_records",
+		[
+			{ field: "event_type", value: "stk.callback" },
+			{ field: "payment_intent_id", value: stripPrefix(intent.id) },
+			{
+				field: "raw_payload",
+				value: intent.checkoutRequestId,
+				operator: "contains",
+			},
+		],
+		{ limit: 20 },
+	);
+	return records.flatMap((record) => {
+		const reported = stkCallbackReceipt(String(record.raw_payload));
+		return reported?.checkout_request_id === intent.checkoutRequestId
+			? [reported.provider_receipt_number]
+			: [];
+	});
+};
+
 type ReversibleIntent = Pick<
 	PaymentIntentResponse,
 	| "id"
@@ -62,8 +112,8 @@ const claimPulledReceipt = async (
 					.filter((receipt) => receipt !== null)
 			: [],
 	);
-	const candidatesFor = async (paymentReference: string) =>
-		(
+	const candidatesFor = async (paymentReference: string) => {
+		const fitting = (
 			await internalAdapter.findUnclaimedPaymentReceipts({
 				provider: PaymentProviders.DARAJA,
 				payment_reference: paymentReference,
@@ -78,6 +128,15 @@ const claimPulledReceipt = async (
 				!siblingReceipts.has(receipt.provider_transaction_id) &&
 				receiptPayerFitsIntentPhone(receipt, intent.phone_number),
 		);
+		if (fitting.length === 0 || !intent.provider_transaction_id) return fitting;
+		const ownReceipts = await ownStkCallbackReceipts(adapter, {
+			id: intent.id,
+			checkoutRequestId: intent.provider_transaction_id,
+		});
+		return fitting.filter((receipt) =>
+			ownReceipts.every((own) => own === receipt.provider_transaction_id),
+		);
+	};
 	const current = await candidatesFor(stkAccountReference(intent));
 	const candidates = current.length
 		? current

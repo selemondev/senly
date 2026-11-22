@@ -1163,6 +1163,185 @@ describe.skipIf(skip !== null)(
 			expect((await capturedMinor()) - capturedBefore).toBe(20_000);
 		});
 
+		test.each([
+			"before the paid prompt's callback",
+			"after the paid prompt's callback",
+		])(
+			"a second prompt's receipt pulled %s is refunded as a duplicate; the paid intent keeps its own receipt",
+			async (pullAt) => {
+				const customer = await seedCustomer();
+				const invoice = await seedOpenInvoice(customer.id, 20_000);
+				const stk = await seedStkIntent(customer, invoice.id, 20_000);
+				const earlier = `${stk.checkoutRequestId}_earlier`;
+				const phone = stkPhone.get(stk.checkoutRequestId) ?? "";
+				stkPhone.set(earlier, phone);
+				await kit.internalAdapter.updatePaymentIntent(stk.id, {
+					provider_metadata: {
+						merchant_request_id: `mr_${stk.checkoutRequestId}`,
+						checkout_request_id: stk.checkoutRequestId,
+						earlier_checkout_request_ids: [earlier],
+						prompt_phone_numbers: {
+							[earlier]: `+${phone}`,
+							[stk.checkoutRequestId]: `+${phone}`,
+						},
+					},
+				});
+				const billRef = stkAccountReference({ id: stk.id });
+
+				const capturedBefore = await capturedMinor();
+				const pullSecondReceipt = () =>
+					recordPulled({
+						transId: "QKSTK00042",
+						billRef,
+						amountMinor: 20_000,
+						msisdn: phone,
+					});
+
+				if (pullAt === "before the paid prompt's callback") {
+					await pullSecondReceipt();
+				}
+				await deliverStk(
+					stkBody(stk.checkoutRequestId, 0, 20_000, "QKSTK00041"),
+				);
+				if (pullAt === "after the paid prompt's callback") {
+					await pullSecondReceipt();
+				}
+				expect(await receiptHolder("QKSTK00042")).toBeNull();
+
+				await deliverStk(stkBody(earlier, 0, 20_000, "QKSTK00042"));
+				await deliverStk(stkBody(earlier, 0, 20_000, "QKSTK00042"));
+				await recordPulled({
+					transId: "QKSTK00042",
+					billRef,
+					amountMinor: 20_000,
+					msisdn: phone,
+				});
+				await recordPulled({
+					transId: "QKSTK00041",
+					billRef,
+					amountMinor: 20_000,
+					msisdn: phone,
+				});
+
+				const { rows: duplicates } = await kit.pool.query<{
+					id: string;
+					status: string;
+					amount: number;
+					provider_transaction_id: string | null;
+				}>(
+					`select id, status, amount::int, provider_transaction_id from payment_intents
+				  where metadata->>'duplicate_of' in ($1, 'pi_' || $1)`,
+					[stk.id],
+				);
+				expect(
+					duplicates.map(({ id: _id, ...duplicate }) => duplicate),
+				).toEqual([
+					{
+						status: "SUCCEEDED",
+						amount: 20_000,
+						provider_transaction_id: "QKSTK00042",
+					},
+				]);
+				const duplicateId = duplicates[0]!.id;
+				const { rows: refunds } = await kit.pool.query<{
+					amount: number;
+					reason: string | null;
+				}>(
+					"select amount::int, reason from refunds where payment_intent_id = $1",
+					[duplicateId],
+				);
+				expect(refunds).toEqual([{ amount: 20_000, reason: "DUPLICATE" }]);
+				expect(await refundsFor(stk.id)).toEqual([]);
+				expect(await receiptHolder("QKSTK00042")).toBe(duplicateId);
+				expect(await receiptHolder("QKSTK00041")).toBe(stk.id);
+				expect(
+					stkReceiptNumber(
+						(await kit.internalAdapter.findPaymentIntentById(stk.id))!,
+					),
+				).toBe("QKSTK00041");
+				expect(await invoiceRow(invoice.id)).toMatchObject({
+					status: InvoiceStatus.PAID,
+					amount_paid: 20_000,
+				});
+				expect((await capturedMinor()) - capturedBefore).toBe(40_000);
+			},
+		);
+
+		test("a refund of the paid intent never reverses a second prompt's pulled receipt; it waits for its own", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 20_000);
+			const stk = await seedStkIntent(customer, invoice.id, 20_000);
+			const earlier = `${stk.checkoutRequestId}_earlier`;
+			const phone = stkPhone.get(stk.checkoutRequestId) ?? "";
+			stkPhone.set(earlier, phone);
+			await kit.internalAdapter.updatePaymentIntent(stk.id, {
+				provider_metadata: {
+					merchant_request_id: `mr_${stk.checkoutRequestId}`,
+					checkout_request_id: stk.checkoutRequestId,
+					earlier_checkout_request_ids: [earlier],
+					prompt_phone_numbers: {
+						[earlier]: `+${phone}`,
+						[stk.checkoutRequestId]: `+${phone}`,
+					},
+				},
+			});
+			const billRef = stkAccountReference({ id: stk.id });
+
+			await deliverStk(stkBody(stk.checkoutRequestId, 0, 20_000, "QKSTK00051"));
+			await recordPulled({
+				transId: "QKSTK00052",
+				billRef,
+				amountMinor: 20_000,
+				msisdn: phone,
+			});
+			const refundId = await startRefund(stk.id, customer.id, 20_000);
+			const reverse = stubReverse();
+			await initiateRefund(refundId);
+
+			expect(reverse).not.toHaveBeenCalled();
+			expect(await receiptHolder("QKSTK00052")).toBeNull();
+			expect(
+				(await refundRow(refundId)).provider_metadata?.awaiting_receipt,
+			).toBe(true);
+
+			await deliverStk(stkBody(earlier, 0, 20_000, "QKSTK00052"));
+			const { rows: duplicates } = await kit.pool.query<{ id: string }>(
+				"select id from payment_intents where metadata->>'duplicate_of' in ($1, 'pi_' || $1)",
+				[stk.id],
+			);
+			expect(duplicates).toHaveLength(1);
+			const duplicateId = duplicates[0]!.id;
+			expect(await receiptHolder("QKSTK00052")).toBe(duplicateId);
+			const { rows: duplicateRefunds } = await kit.pool.query<{
+				id: string;
+				amount: number;
+				reason: string | null;
+			}>(
+				"select id, amount::int, reason from refunds where payment_intent_id = $1",
+				[duplicateId],
+			);
+			expect(duplicateRefunds.map(({ id: _id, ...refund }) => refund)).toEqual([
+				{ amount: 20_000, reason: "DUPLICATE" },
+			]);
+			await initiateRefund(duplicateRefunds[0]!.id);
+
+			await recordPulled({
+				transId: "QKSTK00051",
+				billRef,
+				amountMinor: 20_000,
+				msisdn: phone,
+			});
+			await initiateRefund(refundId);
+
+			expect(
+				reverse.mock.calls.map(([input]) => input.providerTransactionId),
+			).toEqual(["QKSTK00052", "QKSTK00051"]);
+			expect(await receiptHolder("QKSTK00051")).toBe(stk.id);
+			expect((await refundRow(refundId)).provider_reference).toBe(
+				"oc_QKSTK00051",
+			);
+		});
+
 		test("a paybill payment from another phone while an STK prompt is open is still recorded", async () => {
 			const customer = await seedCustomer();
 			const invoice = await seedOpenInvoice(customer.id, 15_000);
