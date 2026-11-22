@@ -186,6 +186,7 @@ describe("tunnel plugin", () => {
 				workerName: "senly-my-app-senly-myapp-dev",
 			}),
 			basePath: "/api/senly",
+			extraAllowedIps: [],
 		});
 		expect(events).toContainEqual(
 			expect.objectContaining({

@@ -19,6 +19,7 @@ import {
 } from "vitest";
 
 import type { createSenly as CreateSenlyFn } from "@/core/init";
+import { DARAJA_NETWORK_ID, DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import type { TestRedis } from "@/test-support/redis-harness";
@@ -298,7 +299,9 @@ describeRedis("a Senly instance created again in the same process", () => {
 			for (let reload = 0; reload < 3; reload += 1) {
 				const modules = await freshModules();
 				closeRunning = modules.closeRunningSenly;
-				await boot(modules.createSenly, recordingDrain([]));
+				const senly = await boot(modules.createSenly, recordingDrain([]));
+				const { paymentRegistry } = await senly.$context;
+				paymentRegistry.calls(DARAJA_PROVIDER_ID).breaker(DARAJA_NETWORK_ID);
 				timersPerInstance.push(bucketTimers.size);
 			}
 

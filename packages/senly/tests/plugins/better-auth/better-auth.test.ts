@@ -208,7 +208,7 @@ describe("betterAuth webhook signature middleware", () => {
 	const now = () => Math.floor(Date.now() / 1000);
 
 	it("accepts a fresh correctly signed request", async () => {
-		await expect(run(await signed(now()))).resolves.not.toThrow();
+		await expect(run(await signed(now()))).resolves.toBeUndefined();
 	});
 
 	it("rejects the old static x-senly-auth-signature header", async () => {
