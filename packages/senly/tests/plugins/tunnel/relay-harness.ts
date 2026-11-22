@@ -77,8 +77,8 @@ export const startWorker = async (
 			return fetch(new URL(path, url), { ...init, headers });
 		},
 		requestAs: async (hostname, path, { ip = "203.0.113.9" } = {}) => {
-			const response = await mf.dispatchFetch(`http://${hostname}${path}`, {
-				headers: { "cf-connecting-ip": ip },
+			const response = await fetch(new URL(path, url), {
+				headers: { host: hostname, "cf-connecting-ip": ip },
 			});
 			return { status: response.status, text: await response.text() };
 		},
