@@ -170,5 +170,223 @@ describe.skipIf(skip !== null)(
 			).toEqual([]);
 			expect(app.safaricomCalls()).toEqual([]);
 		}, 90_000);
+
+		const created = async <T>(
+			path: string,
+			body: Record<
+				string,
+				string | number | { price_id: string; quantity: number }[]
+			>,
+		): Promise<T> => {
+			const result = await app.request<T>("POST", path, body);
+			expect([200, 201], `${path}: ${JSON.stringify(result.json)}`).toContain(
+				result.status,
+			);
+			return result.json;
+		};
+
+		const refusedInactive = (result: {
+			status: number;
+			json: { error?: { code: string } } | null;
+		}) =>
+			expect([result.status, result.json?.error?.code]).toEqual([
+				400,
+				"PAYMENT_METHOD_INACTIVE",
+			]);
+
+		const customerOn = (clockId: string | null, phone: string) =>
+			created<{ id: string }>("/customers", {
+				email: `inactive-${crypto.randomUUID().slice(0, 8)}@example.com`,
+				first_name: "Wanjiru",
+				phone_number: `+${phone}`,
+				...(clockId && { test_clock_id: clockId }),
+			});
+
+		const payLink = async (invoiceId: string, phone: string) =>
+			app.request<{ error?: { code: string } }>(
+				"POST",
+				`/pay/${await app.database.internalAdapter.ensureInvoicePaymentToken(stripPrefix(invoiceId))}`,
+				{ phone_number: phone },
+			);
+
+		const approvedOrder = async (customerId: string, phone: string) => {
+			const product = await created<{ id: string }>("/products", {
+				name: `Inactive pack ${crypto.randomUUID().slice(0, 8)}`,
+				type: Product.SERVICE,
+			});
+			const price = await created<{ id: string }>("/prices", {
+				product_id: product.id,
+				unit_amount: 10_000,
+				currency: Currency.KES,
+				type: Price.ONE_TIME,
+			});
+			const method = await created<{ id: string }>("/payment_methods", {
+				customer_id: customerId,
+				phone_number: `+${phone}`,
+			});
+			const identity = await created<{ id: string }>("/agents/identities", {
+				name: `Inactive agent ${crypto.randomUUID().slice(0, 8)}`,
+			});
+			const policy = await created<{ id: string }>("/agents/policies", {
+				agent_identity_id: identity.id,
+				name: "Inactive policy",
+				max_amount: 1_000_000,
+			});
+			const quote = await created<{ id: string }>("/agents/quotes", {
+				agent_identity_id: identity.id,
+				customer_id: customerId,
+				authorization_policy_id: policy.id,
+				line_items: [{ price_id: price.id, quantity: 1 }],
+			});
+			const order = await created<{ id: string }>("/agents/orders", {
+				quote_id: quote.id,
+			});
+			await created(`/agents/orders/${order.id}/approve`, {
+				approved_by_type: "human",
+				approved_by_id: "operator-1",
+			});
+			return { orderId: order.id, methodId: method.id };
+		};
+
+		const orderCheckout = (orderId: string, methodId: string) =>
+			app.request<{
+				order: { payment_intent_id: string | null };
+				error?: { code: string };
+			}>("POST", `/agents/orders/${orderId}/checkout_session`, {
+				payment_method_id: methodId,
+				success_url: "/success",
+				cancel_url: "/cancel",
+			});
+
+		test("a pay-link payment for an invoice on a test clock succeeds through the simulator without a Safaricom call", async () => {
+			const clock = await app.clock("inactive pay link");
+			const { invoiceId } = await seedOpenInvoice(clock.id, "+254708000111");
+
+			const paid = await payLink(invoiceId, "+254708000111");
+			expect(paid.status, JSON.stringify(paid.json)).toBe(202);
+
+			const invoice = await app.waitFor(
+				() => app.database.internalAdapter.findInvoiceById(invoiceId),
+				(row) => row?.status === InvoiceStatus.PAID,
+			);
+			expect(invoice?.amount_paid).toBe(10000);
+			expect(app.safaricomCalls()).toEqual([]);
+		}, 90_000);
+
+		test("a pay-link payment off a test clock is refused with PAYMENT_METHOD_INACTIVE", async () => {
+			const { invoiceId } = await seedOpenInvoice(null, "+254708000112");
+
+			refusedInactive(await payLink(invoiceId, "+254708000112"));
+			expect(app.safaricomCalls()).toEqual([]);
+		}, 90_000);
+
+		test("a portal phone confirmation on a test clock runs through the simulator; off a test clock it is refused", async () => {
+			const clock = await app.clock("inactive portal");
+			const clocked = await customerOn(clock.id, "254708000113");
+			const unclocked = await customerOn(null, "254708000114");
+			const confirm = async (customerId: string, phone: string) => {
+				const portal = await created<{ token: string }>(
+					"/customer_portal/sessions",
+					{ customer_id: customerId, expires_in: 3600 },
+				);
+				return app.request<{
+					payment_intent_id: string;
+					error?: { code: string };
+				}>("POST", `/customer_portal/${portal.token}/payment_methods`, {
+					phone_number: phone,
+				});
+			};
+
+			const started = await confirm(clocked.id, "+254708000115");
+			expect(started.status, JSON.stringify(started.json)).toBe(202);
+			expect(
+				await app.waitFor(
+					() =>
+						app.database.internalAdapter.findPaymentIntentById(
+							started.json.payment_intent_id,
+						),
+					(row) => row?.status === PaymentIntentStatus.SUCCEEDED,
+				),
+			).toMatchObject({ test_clock_id: clock.id });
+
+			refusedInactive(await confirm(unclocked.id, "+254708000116"));
+			expect(app.safaricomCalls()).toEqual([]);
+		}, 90_000);
+
+		test("an agent order and its refund on a test clock run through the simulator; an agent order off a test clock is refused", async () => {
+			const clock = await app.clock("inactive agent order");
+			const clocked = await customerOn(clock.id, "254708000117");
+			const order = await approvedOrder(clocked.id, "254708000117");
+
+			const checkout = await orderCheckout(order.orderId, order.methodId);
+			expect([200, 201], JSON.stringify(checkout.json)).toContain(
+				checkout.status,
+			);
+			const intentId = checkout.json.order.payment_intent_id ?? "";
+			await created(`/payment_intents/${intentId}/confirm`, {});
+			await app.waitFor(
+				() => app.database.internalAdapter.findPaymentIntentById(intentId),
+				(row) => row?.status === PaymentIntentStatus.SUCCEEDED,
+			);
+
+			const refund = await created<{ id: string }>("/refunds", {
+				payment_intent_id: intentId,
+			});
+			await created(`/refunds/${refund.id}/process`, {});
+			expect(
+				await app.waitFor(
+					async () =>
+						(
+							await app.request<{ status: string }>(
+								"GET",
+								`/refunds/${refund.id}`,
+							)
+						).json,
+					(row) => row.status === "SUCCEEDED" || row.status === "FAILED",
+				),
+			).toMatchObject({ status: "SUCCEEDED", amount: 10_000 });
+
+			const unclocked = await customerOn(null, "254708000118");
+			const refused = await approvedOrder(unclocked.id, "254708000118");
+			refusedInactive(await orderCheckout(refused.orderId, refused.methodId));
+			expect(app.safaricomCalls()).toEqual([]);
+		}, 120_000);
+
+		test("a payout on a test clock processes through the simulator; off a test clock it is refused", async () => {
+			const clock = await app.clock("inactive payout");
+			const clocked = await customerOn(clock.id, "254708000119");
+			const unclocked = await customerOn(null, "254708000120");
+			const payout = (customerId: string) =>
+				created<{ id: string }>("/payouts", {
+					customer_id: customerId,
+					amount: 25_000,
+				});
+
+			const sent = await payout(clocked.id);
+			const processed = await app.request<{ status: string }>(
+				"POST",
+				`/payouts/${sent.id}/process`,
+				{},
+			);
+			expect(processed.status, JSON.stringify(processed.json)).toBe(200);
+			expect(
+				await app.waitFor(
+					async () =>
+						(
+							await app.request<{ status: string }>(
+								"GET",
+								`/payouts/${sent.id}`,
+							)
+						).json,
+					(row) => row.status === "SUCCEEDED" || row.status === "FAILED",
+				),
+			).toMatchObject({ status: "SUCCEEDED" });
+
+			const held = await payout(unclocked.id);
+			refusedInactive(
+				await app.request("POST", `/payouts/${held.id}/process`, {}),
+			);
+			expect(app.safaricomCalls()).toEqual([]);
+		}, 120_000);
 	},
 );

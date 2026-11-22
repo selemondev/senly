@@ -473,7 +473,11 @@ export const startInvoiceTokenPayment = async (
 	if (invoice.amount_due <= 0) {
 		throw payLinkRefusal("nothing_due", "INVOICE_NOT_PAYABLE", 400);
 	}
-	ctx.context.paymentRegistry.assertActive(PaymentProviders.DARAJA);
+	ctx.context.paymentRegistry.assertActive(
+		PaymentProviders.DARAJA,
+		"buyer",
+		invoice.test_clock_id,
+	);
 
 	const promptPending = {
 		noun: "invoice",

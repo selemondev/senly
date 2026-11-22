@@ -658,6 +658,7 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 			ctx.context.paymentRegistry.assertActive(
 				existing.provider as Providers,
 				"operator",
+				existing.test_clock_id,
 			);
 			const queues = requirePayoutQueues(ctx);
 
