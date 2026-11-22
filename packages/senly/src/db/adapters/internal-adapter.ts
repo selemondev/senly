@@ -21,6 +21,7 @@ import {
 import { createDiscountsHelpers } from "@/core/db/adapters/internal/helpers/discounts";
 import { createInvoicesHelpers } from "@/core/db/adapters/internal/helpers/invoices";
 import { createMeterCreditsHelpers } from "@/core/db/adapters/internal/helpers/meter-credits";
+import { createPaymentInstanceModeHelpers } from "@/core/db/adapters/internal/helpers/payment-instance-mode";
 import { createProrationHelpers } from "@/core/db/adapters/internal/helpers/proration";
 import { createSubscriptionsHelpers } from "@/core/db/adapters/internal/helpers/subscriptions";
 import { createTestClocksHelpers } from "@/core/db/adapters/internal/helpers/test-clocks";
@@ -89,6 +90,7 @@ export const createInternalAdapter = (
 		...subscriptions,
 		...meterCredits,
 	});
+	const paymentInstanceMode = createPaymentInstanceModeHelpers({ ...base });
 	const ctx: AdapterContext = {
 		...base,
 		...testClocks,
@@ -98,6 +100,7 @@ export const createInternalAdapter = (
 		...subscriptions,
 		...invoices,
 		...proration,
+		...paymentInstanceMode,
 	};
 	const {
 		count,

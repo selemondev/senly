@@ -87,10 +87,12 @@ export const createPaymentAttemptsMethods = (
 ): Pick<InternalAdapter, PaymentAttemptsMethodKeys> => {
 	const {
 		adapter,
+		checkPaymentInstanceMode,
 		create,
 		findAll,
 		findMany,
 		findOne,
+		guardPaymentInstanceMode,
 		internalAdapter,
 		update,
 	} = ctx;
@@ -106,6 +108,7 @@ export const createPaymentAttemptsMethods = (
 			return runWithTransaction(
 				adapter,
 				async () => {
+					await guardPaymentInstanceMode(rest.payment_intent_id);
 					const attempt = paymentAttemptRecord(
 						await create("payment_attempts", {
 							...rest,
@@ -187,6 +190,14 @@ export const createPaymentAttemptsMethods = (
 			currentStatuses,
 			data,
 		) => {
+			await checkPaymentInstanceMode(
+				async () =>
+					(
+						await findOne("payment_attempts", [
+							{ field: "id", value: attemptId },
+						])
+					)?.payment_intent_id,
+			);
 			const row = await update(
 				"payment_attempts",
 				[

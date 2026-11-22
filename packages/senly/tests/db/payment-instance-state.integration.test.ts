@@ -1,12 +1,14 @@
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import {
 	loadProviders,
 	readStoredMode,
 	stampModeOnFirstFullStart,
 } from "@/core/providers/load";
 import type { EnvSnapshot } from "@/core/providers/types";
+import type { InternalAdapter } from "@/core/types/context";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
 	MIGRATED_ENGINES,
@@ -74,7 +76,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			);
 		};
 
-		const createAttempt = async (testClockId: string | null) => {
+		const createIntent = async (testClockId: string | null) => {
 			const customerId = uuidv7();
 			const intentId = uuidv7();
 			await db.insert("customers", {
@@ -90,7 +92,11 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				payment_provider: "DARAJA",
 				test_clock_id: testClockId,
 			});
-			await db.internal.createPaymentAttempt({
+			return intentId;
+		};
+
+		const saveAttempt = (internal: InternalAdapter, intentId: string) =>
+			internal.createPaymentAttempt({
 				payment_intent_id: `pi_${intentId}`,
 				provider: "DARAJA",
 				network: "mpesa",
@@ -104,7 +110,41 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				asset_unit: "KES",
 				asset_amount: 150_000n,
 			});
+
+		const saveReceipt = (
+			internal: InternalAdapter,
+			intentId: string,
+			transactionId: string,
+		) =>
+			internal.createPaymentReceipt({
+				provider: "DARAJA",
+				provider_transaction_id: transactionId,
+				payment_reference: "INV-2041",
+				amount: 150_000,
+				provider_transaction_time: "20261122093000",
+				provider_recorded_at: 1_795_339_800,
+				receiver_account_id: "600123",
+				payer_phone_number: "254708374149",
+				payer_phone_number_is_masked: false,
+				payment_intent_id: `pi_${intentId}`,
+				raw_payload: {},
+			});
+
+		const createAttempt = async (testClockId: string | null) => {
+			await saveAttempt(db.internal, await createIntent(testClockId));
 		};
+
+		const instanceIn = (mode: "live" | "test") =>
+			createInternalAdapter(db.adapter, { runningPaymentMode: () => mode });
+
+		const savedRows = async (intentId: string) => ({
+			attempts: (
+				await db.select("payment_attempts", { payment_intent_id: intentId })
+			).length,
+			receipts: (
+				await db.select("payment_receipts", { payment_intent_id: intentId })
+			).length,
+		});
 
 		it("adds only payment_instance_state, and a second migrate run plans nothing", async () => {
 			expect(upgradedTables).toEqual(new Set(NEW_TABLES));
@@ -205,6 +245,103 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				text: expect.stringContaining("payment_instance_state"),
 			});
 			expect((await storedRows()).map((row) => row.mode)).toEqual(["test"]);
+		});
+
+		it("refuses a live instance's attempt and receipt saves on a test database and writes neither", async () => {
+			const live = instanceIn("live");
+			const intentId = await createIntent(null);
+
+			const refusals = await Promise.allSettled([
+				saveAttempt(live, intentId),
+				saveReceipt(live, intentId, "SKL4A1B2C3"),
+				saveAttempt(live, intentId),
+				saveReceipt(live, intentId, "SKL4A1B2C4"),
+			]);
+
+			expect(
+				refusals.map((result) =>
+					result.status === "rejected" ? result.reason : result.value,
+				),
+			).toEqual(
+				Array.from({ length: 4 }, () =>
+					expect.objectContaining({
+						errorCode: "INSTANCE_MODE_CHANGED",
+						context: { stored_mode: "test", running_mode: "live" },
+					}),
+				),
+			);
+			expect(await savedRows(intentId)).toEqual({ attempts: 0, receipts: 0 });
+			expect((await storedRows()).map((row) => row.mode)).toEqual(["test"]);
+		});
+
+		it("refuses a live instance's later saves after its first refusal", async () => {
+			const live = instanceIn("live");
+			const intentId = await createIntent(null);
+			await expect(saveAttempt(live, intentId)).rejects.toMatchObject({
+				errorCode: "INSTANCE_MODE_CHANGED",
+			});
+
+			await expect(
+				saveReceipt(live, intentId, "SKL4A1B2C5"),
+			).rejects.toMatchObject({ errorCode: "INSTANCE_MODE_CHANGED" });
+			expect(await savedRows(intentId)).toEqual({ attempts: 0, receipts: 0 });
+		});
+
+		it("saves a test instance's attempt and receipt on a test database", async () => {
+			const test = instanceIn("test");
+			const intentId = await createIntent(null);
+			const laterIntentId = await createIntent(null);
+
+			await saveAttempt(test, intentId);
+			await saveReceipt(test, intentId, "SKL4A1B2C6");
+			await saveAttempt(test, laterIntentId);
+
+			expect(await savedRows(intentId)).toEqual({ attempts: 1, receipts: 1 });
+			expect(await savedRows(laterIntentId)).toEqual({
+				attempts: 1,
+				receipts: 0,
+			});
+			expect((await storedRows()).map((row) => row.mode)).toEqual(["test"]);
+		});
+
+		it("refuses a live instance's attempt status change and receipt claim on a test database and leaves both rows unchanged", async () => {
+			const live = instanceIn("live");
+			const intentId = await createIntent(null);
+			const attempt = await saveAttempt(db.internal, intentId);
+			const receipt = await db.internal.createPaymentReceipt({
+				provider: "DARAJA",
+				provider_transaction_id: "SKL4A1B2C7",
+				payment_reference: "INV-2042",
+				amount: 150_000,
+				provider_transaction_time: "20261122094500",
+				provider_recorded_at: 1_795_340_700,
+				receiver_account_id: "600123",
+				payer_phone_number: "254708374149",
+				payer_phone_number_is_masked: false,
+				raw_payload: {},
+			});
+
+			await expect(
+				live.updatePaymentAttemptStatusIfCurrent(attempt.id, ["STARTED"], {
+					status: "PENDING",
+				}),
+			).rejects.toMatchObject({ errorCode: "INSTANCE_MODE_CHANGED" });
+			await expect(
+				live.claimPaymentReceipt(receipt.id, `pi_${intentId}`),
+			).rejects.toMatchObject({ errorCode: "INSTANCE_MODE_CHANGED" });
+
+			expect(
+				(
+					await db.select("payment_attempts", { payment_intent_id: intentId })
+				).map((row) => row.status),
+			).toEqual(["STARTED"]);
+			expect(
+				(
+					await db.select("payment_receipts", {
+						provider_transaction_id: "SKL4A1B2C7",
+					})
+				).map((row) => row.payment_intent_id),
+			).toEqual([null]);
 		});
 	},
 );
