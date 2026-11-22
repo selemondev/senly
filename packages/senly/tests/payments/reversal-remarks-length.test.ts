@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import type { $fetch } from "@/core/utils/fetch";
+import {
+	createTestDarajaAdapter,
+	NO_CANCEL,
+	TEST_DARAJA_SETTINGS,
+} from "@/test-support/daraja";
 
 const fetchMock = vi.fn();
 // SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
@@ -12,9 +16,6 @@ describe("Daraja reversal Remarks", () => {
 	beforeEach(() => {
 		vi.stubEnv("NODE_ENV", "production");
 		vi.stubEnv("SENLY_URL", "");
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600638");
-		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 		fetchMock.mockResolvedValue({
 			data: {
 				ResponseCode: "0",
@@ -30,15 +31,22 @@ describe("Daraja reversal Remarks", () => {
 	});
 
 	it("sends Remarks of at least 2 characters when the refund description is one character", async () => {
-		const provider = createDarajaProvider(
-			createDarajaClient({ baseURL: "https://acme.test/api/billing", fetch }),
+		const adapter = createTestDarajaAdapter(
+			createDarajaClient({
+				baseURL: "https://acme.test/api/billing",
+				fetch,
+				settings: () => TEST_DARAJA_SETTINGS,
+			}),
 		);
 
-		await provider.reverse!({
-			providerTransactionId: "QKA1234567",
-			amount: 10000,
-			remarks: "x",
-		});
+		await adapter.directClient.reversalRequest(
+			{
+				transaction_id: "QKA1234567",
+				amount: 10000,
+				remarks: "x",
+			},
+			NO_CANCEL,
+		);
 
 		const [, init] = fetchMock.mock.calls[0]!;
 		const body = JSON.parse(init.body) as { Remarks: string };
@@ -58,12 +66,16 @@ describe("Daraja reversal Remarks", () => {
 		await createDarajaClient({
 			baseURL: "https://acme.test/api/billing",
 			fetch,
-		}).reversalRequest({
-			transaction_id: "QKA1234567",
-			amount: 10000,
-			remarks: description,
-			occasion: description,
-		});
+			settings: () => TEST_DARAJA_SETTINGS,
+		}).reversalRequest(
+			{
+				transaction_id: "QKA1234567",
+				amount: 10000,
+				remarks: description,
+				occasion: description,
+			},
+			NO_CANCEL,
+		);
 
 		const [, init] = fetchMock.mock.calls[0]!;
 		const body = JSON.parse(init.body) as {

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -24,6 +25,7 @@ describe.skipIf(unavailable !== null)(
 		let app: TestClockApp;
 
 		beforeAll(async () => {
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			app = await createTestClockApp();

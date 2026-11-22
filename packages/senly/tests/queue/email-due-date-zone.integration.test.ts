@@ -12,7 +12,6 @@ import {
 } from "vitest";
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
-import type { DarajaClient } from "@/core/providers/daraja/types";
 import { enqueueEmail } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
@@ -26,6 +25,7 @@ import type {
 	InternalQueues,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -99,7 +99,7 @@ describe.skipIf(unavailable !== null)(
 				prefix,
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				darajaClient: {} as DarajaClient,
+				darajaAdapter: createTestDarajaAdapter({}),
 				breakers: {} as ProviderCircuitBreakers,
 				queues,
 				apiVersion: DEFAULT_VERSION,

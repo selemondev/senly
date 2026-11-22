@@ -9,7 +9,11 @@ import {
 	C2B_VALIDATION_PATH,
 	PAYMENT_INTENT_CALLBACK_PATH,
 } from "@/core/providers/daraja/callback-paths";
-import { darajaSettings } from "@/core/providers/daraja/settings";
+import {
+	type DarajaCollectSettings,
+	darajaSettings,
+	requireDarajaSettings,
+} from "@/core/providers/daraja/settings";
 import {
 	isDevelopmentEnvironment,
 	providerEnvironment,
@@ -30,12 +34,13 @@ export const DARAJA_CALLBACK_IPS: ReadonlySet<string> = new Set([
 	"196.201.212.69",
 ]);
 
-export const generatePassword = (timestamp: string): string => {
-	const { businessShortCode, passKey } = darajaSettings();
-	return Buffer.from(
-		`${businessShortCode ?? ""}${passKey ?? ""}${timestamp}`,
+export const generatePassword = (
+	collect: Pick<DarajaCollectSettings, "businessShortCode" | "passKey">,
+	timestamp: string,
+): string =>
+	Buffer.from(
+		`${collect.businessShortCode}${collect.passKey}${timestamp}`,
 	).toString("base64");
-};
 
 const NOT_A_MOBILE_NUMBER_MESSAGE =
 	"The phone number is not a Kenyan M-PESA mobile number.";
@@ -215,10 +220,8 @@ export const resolveReversalUrls = (
 	};
 };
 
-export const normalizeShortCode = (value?: string | number) => {
-	const shortCode = String(
-		value ?? darajaSettings().businessShortCode ?? "",
-	).trim();
+export const normalizeShortCode = (value: string | number) => {
+	const shortCode = String(value).trim();
 
 	if (!/^\d{5,9}$/.test(shortCode)) {
 		throw new Error(
@@ -229,17 +232,14 @@ export const normalizeShortCode = (value?: string | number) => {
 	return shortCode;
 };
 
-export const isDarajaPullConfigured = (): boolean =>
-	darajaSettings().pullNominatedNumber !== undefined;
+export const configuredDarajaShortCode = (): string =>
+	normalizeShortCode(requireDarajaSettings().collect.businessShortCode);
 
-export const isDarajaTransactionStatusConfigured = (): boolean => {
-	const settings = darajaSettings();
-	return (
-		settings.initiatorName !== undefined &&
-		(settings.securityCredential !== undefined ||
-			settings.initiatorPassword !== undefined)
-	);
-};
+export const isDarajaPullConfigured = (): boolean =>
+	darajaSettings()?.pull !== undefined;
+
+export const isDarajaTransactionStatusConfigured = (): boolean =>
+	darajaSettings()?.refund !== undefined;
 
 const MAPPED_DOTTED = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i;
 const MAPPED_HEX = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i;

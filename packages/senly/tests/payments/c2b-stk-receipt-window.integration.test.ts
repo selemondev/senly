@@ -15,6 +15,7 @@ import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
 import { stkAccountReference } from "@/core/payments/stk-receipt";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -33,7 +34,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 			// SAFETY: the C2B settle and receipt paths read only these PaymentContext fields.
 			context = {
 				options: { version: DEFAULT_VERSION },

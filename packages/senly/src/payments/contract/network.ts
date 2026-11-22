@@ -60,9 +60,11 @@ export interface ProviderTiming {
 	>;
 }
 
+export type RefundsWithoutPort = "recorded" | "none";
+
 export interface ProviderDescription {
 	networks: readonly ProviderNetwork[];
-	refunds: "provider" | "recorded" | "none";
+	refunds: "provider" | RefundsWithoutPort;
 	partialRefunds: boolean;
 	timing: ProviderTiming;
 }

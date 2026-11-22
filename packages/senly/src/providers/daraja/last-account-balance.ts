@@ -1,10 +1,10 @@
 import * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
-import type { DarajaOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
 
 import { DARAJA_APPS, type DarajaApp, darajaAppShortCode } from "./apps";
+import { type DarajaOptions, darajaSettings } from "./settings";
 import type { ParsedAccountBalanceResult, ParsedB2CResult } from "./types";
 
 const LAST_BALANCE_TTL_MS = 24 * 60 * 60_000;
@@ -146,8 +146,11 @@ export const findPayoutBalanceShortfall = async (
 	redis: Pick<RedisClient, "get">,
 	input: { amount: number },
 ): Promise<BalanceShortfall | null> => {
+	const settings = darajaSettings();
 	const separateShortCode =
-		darajaAppShortCode("b2c") !== darajaAppShortCode("primary");
+		settings !== null &&
+		darajaAppShortCode(settings, "b2c") !==
+			darajaAppShortCode(settings, "primary");
 	const last =
 		(await findLastAccountBalance(redis, "b2c")) ??
 		(separateShortCode ? null : await findLastAccountBalance(redis, "primary"));

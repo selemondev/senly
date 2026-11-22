@@ -12,7 +12,6 @@ import {
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
-import type { DarajaClient } from "@/core/providers/daraja/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	registerScheduledJobs,
@@ -25,6 +24,7 @@ import type {
 import { createWorkers } from "@/core/queue/workers/worker.config";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -60,7 +60,7 @@ describe.skipIf(skip !== null)(
 				prefix,
 				adapter: database.adapter,
 				internalAdapter: database.internalAdapter,
-				darajaClient: {} as DarajaClient,
+				darajaAdapter: createTestDarajaAdapter({}),
 				breakers: {} as ProviderCircuitBreakers,
 				queues,
 				apiVersion: DEFAULT_VERSION,

@@ -1,38 +1,40 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
-import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import { classifyProviderInitiationFailure } from "@/core/providers/daraja/initiation-outcome";
+import { callDarajaThroughBreaker } from "@/core/queue/workers/worker";
 import type { $fetch } from "@/core/utils/fetch";
+import {
+	createDarajaBreakers,
+	shutdownBreakers,
+	TEST_DARAJA_SETTINGS,
+} from "@/test-support/daraja";
 
 const fetchMock = vi.fn();
 // SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
 const fetch = fetchMock as unknown as typeof $fetch;
 
-const breakers = createProviderCircuitBreakers();
+const breakers = createDarajaBreakers();
 
 const push = (phone_number: string) =>
-	breakers.darajaFn.fire(() =>
+	callDarajaThroughBreaker(breakers, null, "collect.send", (signal) =>
 		createDarajaClient({
 			baseURL: "https://acme.test/api/billing",
 			fetch,
-		}).stkPush({
-			phone_number,
-			amount: 10_000,
-			account_reference: "pi_1",
-		}),
+			settings: () => TEST_DARAJA_SETTINGS,
+		}).stkPush(
+			{
+				phone_number,
+				amount: 10_000,
+				account_reference: "pi_1",
+			},
+			{ signal },
+		),
 	);
 
-beforeEach(() => {
-	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
-});
-
 afterEach(() => {
-	vi.unstubAllEnvs();
 	fetchMock.mockReset();
-	breakers.darajaFn.shutdown();
-	breakers.webhook.shutdown();
+	shutdownBreakers(breakers);
 });
 
 test("five customers' invalid phone rejections do not stop the next customer's STK push", async () => {

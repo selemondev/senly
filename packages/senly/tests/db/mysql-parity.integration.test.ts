@@ -60,6 +60,7 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
 import {
@@ -153,6 +154,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 	const backends = {} as Record<DialectName, Backend>;
 
 	beforeAll(async () => {
+		stubDarajaCollectEnv();
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 		[pg, mysql, redis] = await Promise.all([

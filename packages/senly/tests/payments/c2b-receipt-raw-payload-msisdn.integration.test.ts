@@ -8,6 +8,7 @@ import { stripPrefix } from "@/core/db/utils";
 import type { C2BCallbackBody } from "@/core/providers/daraja/types";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -36,7 +37,7 @@ describe.skipIf(skip !== null)(
 				lazyConnect: true,
 			});
 			await raw.connect();
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 			// SAFETY: the C2B settle path reads only these PaymentContext fields; ioRedisAdapter takes an ioredis client.
 			context = {
 				options: {

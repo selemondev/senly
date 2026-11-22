@@ -112,14 +112,21 @@ describe("the refund balance check", () => {
 
 	test("names the Utility Account as the account of a paybill refund", () => {
 		expect(refundFundingAccount(undefined)).toBe("Utility Account");
-		expect(refundFundingAccount({ transactionType: "paybill" })).toBe(
-			"Utility Account",
-		);
+		expect(
+			refundFundingAccount({
+				transactionType: "paybill",
+				callbackSourceIps: [],
+			}),
+		).toBe("Utility Account");
 	});
 
 	test("names the Working Account as the account of a till refund", () => {
 		expect(
-			refundFundingAccount({ transactionType: "till", tillNumber: "123456" }),
+			refundFundingAccount({
+				transactionType: "till",
+				tillNumber: "123456",
+				callbackSourceIps: [],
+			}),
 		).toBe("Working Account");
 	});
 
@@ -219,7 +226,11 @@ describe("the refund balance check", () => {
 		await expect(
 			findRefundBalanceShortfall(redis, {
 				amount: 100_000,
-				options: { transactionType: "till", tillNumber: "123456" },
+				options: {
+					transactionType: "till",
+					tillNumber: "123456",
+					callbackSourceIps: [],
+				},
 			}),
 		).resolves.toMatchObject({ account: "Working Account", available: 10 });
 	});

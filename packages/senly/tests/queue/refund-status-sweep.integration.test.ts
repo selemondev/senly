@@ -22,13 +22,17 @@ import {
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
 import { DarajaProviderError } from "@/core/providers/daraja/client";
-import type { DarajaClient } from "@/core/providers/daraja/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleRefundInitiation } from "@/core/queue/workers/worker";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
 import { createWorkers } from "@/core/queue/workers/worker.config";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createPassThroughBreakers,
+	createTestDarajaAdapter,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -73,7 +77,7 @@ describe.skipIf(skip !== null)(
 				prefix,
 				adapter: database.adapter,
 				internalAdapter: database.internalAdapter,
-				darajaClient: {} as DarajaClient,
+				darajaAdapter: createTestDarajaAdapter({}),
 				breakers: {} as ProviderCircuitBreakers,
 				queues,
 				apiVersion: DEFAULT_VERSION,
@@ -360,10 +364,8 @@ describe.skipIf(skip !== null)(
 					database.internalAdapter,
 					database.adapter,
 					DEFAULT_VERSION,
-					{
-						darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-					} as never,
-					() => ({}) as DarajaClient,
+					createPassThroughBreakers(),
+					testDarajaAdapterFor({}),
 				);
 
 			await initiate();
@@ -373,10 +375,12 @@ describe.skipIf(skip !== null)(
 					provider_receipt_number: "RCPT_SWEEP",
 				},
 			});
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse: async () =>
-					DarajaProviderError("500.003.1001", 503, "Daraja error"),
-			} as never);
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue(
+				createTestDarajaAdapter({
+					reversalRequest: async () =>
+						DarajaProviderError("500.003.1001", 503, "Daraja error"),
+				}),
+			);
 			await initiate();
 			await database.pool.query(
 				`update refunds

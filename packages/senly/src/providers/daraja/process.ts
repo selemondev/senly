@@ -33,7 +33,7 @@ import {
 import {
 	isWholeShillingAmount,
 	KES_MINOR_UNITS_PER_SHILLING,
-	MPESA_MAX_TRANSACTION_MINOR_UNITS,
+	DARAJA_MAX_TRANSACTION_MINOR_UNITS,
 	minorUnitsToShillingText,
 	quantizeToShillingMinorUnits,
 } from "@/core/payments/money-scale";
@@ -43,6 +43,10 @@ import {
 	transactionStatusResultFields,
 } from "@/core/payments/provider-metadata";
 import { publishAccountBalanceUpdated } from "@/core/payouts/account-balance-event";
+import {
+	darajaOptions,
+	type DarajaOptions,
+} from "@/core/providers/daraja/settings";
 import {
 	enqueuePaymentCallback,
 	enqueuePayoutResult,
@@ -63,7 +67,6 @@ import {
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
-import type { DarajaOptions } from "@/core/types/init";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 
 import {
@@ -122,6 +125,7 @@ import type {
 } from "./types";
 import {
 	comparePhones,
+	configuredDarajaShortCode,
 	hashedMsisdnMatches,
 	maskedPhoneMatches,
 	normalizePhoneNumber,
@@ -298,7 +302,7 @@ const isPayableC2BAmount = (
 const isPayableTopUpAmount = (amount: number) =>
 	isWholeShillingAmount(amount) &&
 	amount >= KES_MINOR_UNITS_PER_SHILLING &&
-	amount <= MPESA_MAX_TRANSACTION_MINOR_UNITS;
+	amount <= DARAJA_MAX_TRANSACTION_MINOR_UNITS;
 
 const findTopUpCustomer = async (
 	context: DarajaProcessingContext,
@@ -315,7 +319,7 @@ const evaluateC2BValidation = async (
 	callback: ParsedC2BCallback,
 ) => {
 	// Accepts at most the open invoice's amount due, so reconciliation never sorts out ambiguous money later.
-	const expectedShortCode = normalizeShortCode();
+	const expectedShortCode = configuredDarajaShortCode();
 	if (callback.business_short_code !== expectedShortCode) {
 		return {
 			validation_enabled: true,
@@ -745,7 +749,7 @@ const judgeStkReceipt = (
 		if (!/^\d{5,10}$/.test(receiver)) return "unchecked";
 		const tillNumber =
 			daraja?.transactionType === "till" ? daraja.tillNumber.trim() : null;
-		if (receiver !== normalizeShortCode() && receiver !== tillNumber) {
+		if (receiver !== configuredDarajaShortCode() && receiver !== tillNumber) {
 			return "contradicted";
 		}
 	}
@@ -962,7 +966,7 @@ export const processTransactionStatusResult = async (
 		const verdict =
 			intent?.status === PaymentIntentStatus.SUCCEEDED &&
 			intent.provider_transaction_id === callback.provider_transaction_id
-				? judgeStkReceipt(callback, intent, result, context.options.daraja)
+				? judgeStkReceipt(callback, intent, result, darajaOptions())
 				: "unchecked";
 		if (verdict === "contradicted" && callback.provider_receipt_number) {
 			await recordStkReceiptContradiction(
@@ -1511,7 +1515,7 @@ export const processC2BConfirmation = async (
 ) => {
 	const callback = parseC2BCallbackBody(body);
 
-	if (callback.business_short_code !== normalizeShortCode()) {
+	if (callback.business_short_code !== configuredDarajaShortCode()) {
 		return {
 			received: true as const,
 			callback,
@@ -2011,7 +2015,9 @@ export const buildC2BConfirmationFromPull = (
 		pull.transaction_at ?? options?.nowMs ?? realClock.now().getTime(),
 	),
 	TransAmount: minorUnitsToShillingText(pull.amount),
-	BusinessShortCode: normalizeShortCode(options?.shortCode),
+	BusinessShortCode: normalizeShortCode(
+		options?.shortCode ?? configuredDarajaShortCode(),
+	),
 	BillRefNumber: pull.bill_ref_number,
 	InvoiceNumber: "",
 	OrgAccountBalance: "",

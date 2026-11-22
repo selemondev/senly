@@ -22,7 +22,6 @@ import {
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
-import type { DarajaClient } from "@/core/providers/daraja/types";
 import {
 	enqueueInvoiceAutoCharge,
 	enqueueSubscriptionRenewal,
@@ -46,6 +45,7 @@ import type {
 	InvoiceJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -113,7 +113,7 @@ describe.skipIf(skip !== null)(
 				prefix,
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				darajaClient: {} as DarajaClient,
+				darajaAdapter: createTestDarajaAdapter({}),
 				breakers: {} as ProviderCircuitBreakers,
 				queues,
 				apiVersion: DEFAULT_VERSION,

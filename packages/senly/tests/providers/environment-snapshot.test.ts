@@ -12,6 +12,7 @@ import { installProviderEnvironment } from "@/core/providers/load";
 import type { EnvSnapshot } from "@/core/providers/types";
 import type { SenlyOptions } from "@/core/types/init";
 import { getTrustedRequestIp } from "@/core/utils/request-ip";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 
 const STARTUP: EnvSnapshot = Object.freeze({
 	NODE_ENV: "production",
@@ -24,7 +25,7 @@ beforeEach(() => {
 	uninstall = installProviderEnvironment(STARTUP);
 	vi.stubEnv("NODE_ENV", "development");
 	vi.stubEnv("SENLY_URL", "https://moved.acme.test/api/billing");
-	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+	stubDarajaCollectEnv();
 	vi.stubEnv("DARAJA_PULL_NOMINATED_NUMBER", undefined);
 });
 

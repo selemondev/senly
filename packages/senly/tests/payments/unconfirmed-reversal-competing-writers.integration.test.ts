@@ -29,12 +29,18 @@ import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
 import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
+import type { DarajaClient } from "@/core/providers/daraja/types";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
 } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import {
+	createPassThroughBreakers,
+	stubDarajaReversal,
+} from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -92,6 +98,7 @@ describe.skipIf(skip !== null)(
 		const jobs: Array<{ data: { type: string; data: never } }> = [];
 
 		beforeAll(async () => {
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
@@ -202,19 +209,20 @@ describe.skipIf(skip !== null)(
 			return intent;
 		};
 
-		const reverse = vi.fn();
+		const reverse = vi.fn<DarajaClient["reversalRequest"]>();
 		const acceptReversals = () =>
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse: reverse.mockImplementation(async () => {
+			stubDarajaReversal(
+				paymentRegistry,
+				reverse.mockImplementation(async () => {
 					const originator = `oc_${randomUUID()}`;
 					return {
-						accepted: true,
-						originatorConversationId: originator,
-						conversationId: `AG_${originator}`,
-						raw: { ResponseCode: "0" },
+						OriginatorConversationID: originator,
+						ConversationID: `AG_${originator}`,
+						ResponseCode: "0",
+						ResponseDescription: "Accept the service request successfully.",
 					};
 				}),
-			} as never);
+			);
 
 		const initiate = (refundId: string) =>
 			handleRefundInitiation(
@@ -227,9 +235,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				kit.adapter,
 				VERSION as never,
-				{
-					darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-				} as never,
+				createPassThroughBreakers(),
 				{} as never,
 			);
 

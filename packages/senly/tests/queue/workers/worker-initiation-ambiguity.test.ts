@@ -17,6 +17,13 @@ import {
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
 import type { $fetch } from "@/core/utils/fetch";
+import {
+	createDarajaRegistry,
+	createPassThroughBreakers,
+	createTestDarajaAdapter,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const workerContext = {
@@ -79,9 +86,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 		provider_account_id: "600000",
 	};
 
-	const passThroughBreaker = {
-		darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-	};
+	const passThroughBreaker = createPassThroughBreakers();
 
 	test("ambiguous transport failure records unknown and does not rethrow", async () => {
 		const adapter = makeAdapter();
@@ -96,8 +101,8 @@ describe("handlePaymentInitiation ambiguity", () => {
 			workerContext,
 			adapter as unknown as InternalAdapter,
 			{} as never,
-			passThroughBreaker as never,
-			() => darajaClient as never,
+			passThroughBreaker,
+			testDarajaAdapterFor(darajaClient as never),
 		);
 
 		expect(adapter.updates).toHaveLength(2);
@@ -137,8 +142,8 @@ describe("handlePaymentInitiation ambiguity", () => {
 				workerContext,
 				adapter as unknown as InternalAdapter,
 				{} as never,
-				passThroughBreaker as never,
-				() => darajaClient as never,
+				passThroughBreaker,
+				testDarajaAdapterFor(darajaClient as never),
 			),
 		).rejects.toBeInstanceOf(UnrecoverableError);
 	});
@@ -160,8 +165,8 @@ describe("handlePaymentInitiation ambiguity", () => {
 				workerContext,
 				adapter as unknown as InternalAdapter,
 				{} as never,
-				passThroughBreaker as never,
-				() => darajaClient as never,
+				passThroughBreaker,
+				testDarajaAdapterFor(darajaClient as never),
 			),
 		).rejects.toBeInstanceOf(UnrecoverableError);
 
@@ -188,8 +193,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 				{ ResponseCode: "0", MerchantRequestID: "mr_1" },
 			],
 		])("%s stores no ids and schedules no status check", async (_, data) => {
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-			vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
+			stubDarajaCollectEnv("174379");
 			const adapter = makeAdapter();
 			const queueAccess: PropertyKey[] = [];
 			const queues = new Proxy(
@@ -216,8 +220,8 @@ describe("handlePaymentInitiation ambiguity", () => {
 				workerContext,
 				adapter as unknown as InternalAdapter,
 				queues as never,
-				passThroughBreaker as never,
-				() => darajaClient,
+				passThroughBreaker,
+				testDarajaAdapterFor(darajaClient),
 			);
 
 			expect(queueAccess).toEqual([]);
@@ -273,22 +277,22 @@ describe("handleRefundInitiation ambiguity", () => {
 
 	test("ambiguous transport failure records unknown and does not rethrow", async () => {
 		const adapter = makeAdapter();
-		const throwingBreaker = {
-			darajaFn: {
-				fire: async () => {
+		const paymentRegistry = createDarajaRegistry(
+			createTestDarajaAdapter({
+				reversalRequest: async () => {
 					throw new TypeError("socket hang up");
 				},
-			},
-		};
+			}),
+		);
 
 		await handleRefundInitiation(
 			{ refund_id: "ref_1" } as never,
-			{} as never,
+			{ paymentRegistry } as never,
 			adapter as unknown as InternalAdapter,
 			db as never,
 			"2026-08-27" as never,
-			throwingBreaker as never,
-			{} as never,
+			createPassThroughBreakers(),
+			testDarajaAdapterFor({}),
 		);
 
 		const [claim, outcome] = adapter.refundUpdates;

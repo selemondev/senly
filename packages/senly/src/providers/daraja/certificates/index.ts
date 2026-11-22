@@ -1,4 +1,6 @@
-import { darajaSettings } from "../settings";
+import { type DarajaEnvironment, resolveDarajaEnvironment } from "../settings";
+
+export type { DarajaEnvironment };
 
 export const SANDBOX_CERTIFICATE = `-----BEGIN CERTIFICATE-----
 MIIGgDCCBWigAwIBAgIKMvrulAAAAARG5DANBgkqhkiG9w0BAQsFADBbMRMwEQYK
@@ -77,12 +79,7 @@ gYoPHrJ92ToadnFCCpOlLKWc0xVxANofy6fqreOVboPO0qTAYpoXakmgeRNLUiar
 0ah6M/q/KA==
 -----END CERTIFICATE-----`;
 
-export type MpesaEnvironment = "sandbox" | "production";
-
-export const resolveMpesaEnvironment = (): MpesaEnvironment =>
-	darajaSettings().environment;
-
-export const getMpesaCertificate = (environment?: MpesaEnvironment): string =>
-	(environment ?? resolveMpesaEnvironment()) === "sandbox"
+export const getDarajaCertificate = (environment?: DarajaEnvironment): string =>
+	(environment ?? resolveDarajaEnvironment()) === "sandbox"
 		? SANDBOX_CERTIFICATE
 		: PRODUCTION_CERTIFICATE;

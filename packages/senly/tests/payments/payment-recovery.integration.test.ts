@@ -49,6 +49,11 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createPassThroughBreakers,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -72,7 +77,7 @@ describe.skipIf(skip !== null)(
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			redis = await createTestRedis();
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 			queues = createQueues({
 				connection: redis.connection,
 				prefix: `test-pay-recovery-${Math.trunc(process.hrtime()[1]).toString(36)}`,
@@ -345,35 +350,32 @@ describe.skipIf(skip !== null)(
 			});
 			const secondConfirm = await confirm("confirm-2");
 
-			const breakers = {
-				darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-			} as never;
+			const breakers = createPassThroughBreakers();
 			const pushed: number[] = [];
-			const daraja = () =>
-				({
-					stkPush: async ({ amount }: { amount: number }) => {
-						pushed.push(amount);
-						return {
-							MerchantRequestID: `mr_${pushed.length}`,
-							CheckoutRequestID: `ws_CO_${pushed.length}`,
-							ResponseCode: "0",
-							ResponseDescription: "Accepted",
-							CustomerMessage: "Accepted",
-						};
-					},
-					stkQuery: async ({
-						checkout_request_id,
-					}: {
-						checkout_request_id: string;
-					}) => ({
+			const daraja = testDarajaAdapterFor({
+				stkPush: async ({ amount }: { amount: number }) => {
+					pushed.push(amount);
+					return {
+						MerchantRequestID: `mr_${pushed.length}`,
+						CheckoutRequestID: `ws_CO_${pushed.length}`,
 						ResponseCode: "0",
-						ResponseDescription: "accepted",
-						MerchantRequestID: checkout_request_id.replace("ws_CO_", "mr_"),
-						CheckoutRequestID: checkout_request_id,
-						ResultCode: "0",
-						ResultDesc: "The service request is processed successfully.",
-					}),
-				}) as never;
+						ResponseDescription: "Accepted",
+						CustomerMessage: "Accepted",
+					};
+				},
+				stkQuery: async ({
+					checkout_request_id,
+				}: {
+					checkout_request_id: string;
+				}) => ({
+					ResponseCode: "0",
+					ResponseDescription: "accepted",
+					MerchantRequestID: checkout_request_id.replace("ws_CO_", "mr_"),
+					CheckoutRequestID: checkout_request_id,
+					ResultCode: "0",
+					ResultDesc: "The service request is processed successfully.",
+				}),
+			} as never);
 			const jobs = async (type: string) =>
 				(await queues.payment.getJobs(["waiting", "delayed", "prioritized"]))
 					.filter((job) => job?.data.type === type)
@@ -387,7 +389,7 @@ describe.skipIf(skip !== null)(
 						kit.internalAdapter,
 						kit.adapter,
 						DEFAULT_VERSION,
-						{ queues, breakers, darajaClientFor: daraja },
+						{ queues, breakers, darajaAdapterFor: daraja },
 					);
 				}
 			};

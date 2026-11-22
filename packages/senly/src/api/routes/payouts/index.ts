@@ -52,7 +52,8 @@ import {
 import { authorizePayoutAction } from "@/core/payouts/actor";
 import { isDarajaInitiatorConfigured } from "@/core/payouts/initiator";
 import { returnPayoutBalance } from "@/core/payouts/payout-balance";
-import { createDarajaClient } from "@/core/providers/daraja/client";
+import { requireDarajaAdapter } from "@/core/providers/daraja";
+import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { issueAccountBalanceQuery } from "@/core/providers/daraja/issued-requests";
 import {
@@ -1249,13 +1250,12 @@ export const requestAccountBalance = (rateLimiter: RateLimiters) =>
 			}
 
 			const ack = await issueAccountBalanceQuery(
-				createDarajaClient({
-					getBaseURL: () => ctx.context.baseURL,
-					getTunnelURL: () => ctx.context.tunnelURL,
-					stk: ctx.context.options.daraja,
-				}),
+				requireDarajaAdapter(
+					ctx.context.paymentRegistry.adapter(PaymentProviders.DARAJA),
+				).directClient,
 				ctx.context.options.redis,
 				{ app },
+				{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
 			);
 
 			return ctx.json(

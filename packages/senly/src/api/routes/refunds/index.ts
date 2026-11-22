@@ -84,6 +84,7 @@ import {
 	currentReversalRequest,
 	recordRetiredReversalRequest,
 } from "@/core/providers/daraja/reversal-requests";
+import { darajaOptions } from "@/core/providers/daraja/settings";
 import { isDarajaTransactionStatusConfigured } from "@/core/providers/daraja/utils";
 import {
 	enqueueRefundInitiation,
@@ -579,7 +580,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											ctx.context.options.redis,
 											{
 												amount: requestedAmount,
-												options: ctx.context.options.daraja,
+												options: darajaOptions(),
 											},
 										);
 										if (shortfall) {

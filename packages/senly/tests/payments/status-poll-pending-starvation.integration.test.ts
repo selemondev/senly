@@ -14,6 +14,7 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { handlePaymentStatusPoll } from "@/core/queue/workers/worker";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -74,22 +75,21 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			}
 
 			const queried = new Set<string>();
-			// SAFETY: the poll reads only queryStatus from the resolved provider.
-			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
-				queryStatus: async ({
-					providerTransactionId,
-				}: {
-					providerTransactionId: string;
-				}) => {
-					queried.add(providerTransactionId);
-					return {
-						status: null,
-						providerReference: providerTransactionId,
-						amount: null,
-						raw: { ResponseCode: "0", ResultCode: "4999" },
-					};
-				},
-			} as never);
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue(
+				createTestDarajaAdapter({
+					stkQuery: async ({ checkout_request_id }) => {
+						queried.add(checkout_request_id);
+						return {
+							ResponseCode: "0",
+							ResponseDescription: "Accepted",
+							MerchantRequestID: `mr_${checkout_request_id}`,
+							CheckoutRequestID: checkout_request_id,
+							ResultCode: "4999",
+							ResultDesc: "The transaction is still under processing",
+						};
+					},
+				}),
+			);
 
 			const poll = () =>
 				handlePaymentStatusPoll(

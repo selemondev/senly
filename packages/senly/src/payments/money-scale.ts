@@ -21,16 +21,16 @@ export const minorUnitsToShillingText = (minorUnits: number): string =>
 export const quantizeToShillingMinorUnits = (minorUnits: number): number =>
 	shillingsToMinorUnits(minorUnitsToShillings(minorUnits));
 
-export const MPESA_MAX_TRANSACTION_MINOR_UNITS =
+export const DARAJA_MAX_TRANSACTION_MINOR_UNITS =
 	250_000 * KES_MINOR_UNITS_PER_SHILLING;
 
-export const refuseAmountAboveMpesaLimit = (minorUnits: number): void => {
-	if (minorUnits > MPESA_MAX_TRANSACTION_MINOR_UNITS) {
+export const refuseAmountAboveDarajaLimit = (minorUnits: number): void => {
+	if (minorUnits > DARAJA_MAX_TRANSACTION_MINOR_UNITS) {
 		throw new ApiError(
-			`Amount ${minorUnits} is above the M-PESA limit of ${MPESA_MAX_TRANSACTION_MINOR_UNITS} (KES 250,000) per payment`,
+			`Amount ${minorUnits} is above the M-PESA limit of ${DARAJA_MAX_TRANSACTION_MINOR_UNITS} (KES 250,000) per payment`,
 			"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 			400,
-			{ amount: minorUnits, limit: MPESA_MAX_TRANSACTION_MINOR_UNITS },
+			{ amount: minorUnits, limit: DARAJA_MAX_TRANSACTION_MINOR_UNITS },
 		);
 	}
 };
@@ -50,7 +50,7 @@ export const refuseAmountNotWholeShillings = (
 };
 
 export const refuseUnchargeableAmount = (minorUnits: number): void => {
-	refuseAmountAboveMpesaLimit(minorUnits);
+	refuseAmountAboveDarajaLimit(minorUnits);
 	refuseAmountNotWholeShillings(minorUnits);
 };
 

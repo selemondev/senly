@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as z from "zod";
 
+import { shutdownBreakers } from "@/test-support/daraja";
+
 const recordedUpdate = z.looseObject({
 	provider_metadata: z
 		.looseObject({ initiation_outcome: z.string().optional() })
@@ -28,11 +30,11 @@ const load = async () => {
 	const token = await import("@/core/providers/daraja/constant");
 	const client = await import("@/core/providers/daraja/client");
 	const http = await import("@/core/utils/fetch");
-	const circuit = await import("@/core/circuit-breaker");
+	const daraja = await import("@/test-support/daraja");
 	const worker = await import("@/core/queue/workers/worker");
 	const events = await import("@/core/runtime/events");
 	const claim = await import("@/test-support/initiation-claim");
-	return { token, client, http, circuit, worker, events, claim };
+	return { token, client, http, daraja, worker, events, claim };
 };
 
 let oauthRequests = 0;
@@ -72,17 +74,18 @@ afterEach(() => {
 
 describe("STK jobs queued behind a refused OAuth token request", () => {
 	const setup = async () => {
-		const { token, client, http, circuit, worker, events, claim } =
-			await load();
+		const { token, client, http, daraja, worker, events, claim } = await load();
 		http.initFetch({
 			baseURL: "https://sandbox.safaricom.test",
 			getToken: token.getToken,
 			invalidateToken: token.invalidateToken,
 		});
-		const breakers = circuit.createProviderCircuitBreakers();
-		const darajaClient = client.createDarajaClient({
-			baseURL: "https://acme.test/api/billing",
-		});
+		const darajaAdapter = daraja.createTestDarajaAdapter(
+			client.createDarajaClient({
+				baseURL: "https://acme.test/api/billing",
+			}),
+		);
+		const breakers = daraja.createDarajaBreakers(darajaAdapter);
 		const updates = new Map<string, Array<z.infer<typeof recordedUpdate>>>();
 		const intents = new Map<string, Record<string, unknown>>();
 		const adapter = claim.withInitiationClaim({
@@ -128,7 +131,7 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 						},
 					} as never,
 					breakers,
-					() => darajaClient,
+					() => darajaAdapter,
 				)
 				.then(
 					() => null,
@@ -147,8 +150,7 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 		for (const id of ["pi_1", "pi_2", "pi_3", "pi_4"]) {
 			causes.push(await initiate(id));
 		}
-		breakers.darajaFn.shutdown();
-		breakers.webhook.shutdown();
+		shutdownBreakers(breakers);
 
 		expect(oauthRequests).toBe(1);
 		expect(stkRequests).toBe(0);
@@ -176,8 +178,7 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 		await vi.advanceTimersByTimeAsync(COOLDOWN_MS);
 		const retried = await initiate("pi_3");
 		const second = await initiate("pi_4");
-		breakers.darajaFn.shutdown();
-		breakers.webhook.shutdown();
+		shutdownBreakers(breakers);
 
 		expect({ retried, second }).toEqual({ retried: null, second: null });
 		expect(oauthRequests).toBe(2);

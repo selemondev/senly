@@ -12,6 +12,7 @@ import type {
 	ProvidersReport,
 	Reason,
 	Requirement,
+	VariableGroup,
 	VariableIssue,
 } from "./types";
 
@@ -72,6 +73,29 @@ const evaluate = (
 		}
 	}
 	return { touched, missing };
+};
+
+export const groupMissing = (
+	env: EnvSnapshot,
+	group: VariableGroup,
+): readonly MissingVariable[] => evaluate(env, group.requirements).missing;
+
+export const prefersFallback = (
+	env: EnvSnapshot,
+	group: VariableGroup,
+	preferredVariable: string,
+): boolean => {
+	const requirement = group.requirements.find(
+		(candidate) =>
+			candidate.kind === "fallback" &&
+			candidate.prefer.some((preferred) =>
+				requirementVariables(preferred).includes(preferredVariable),
+			),
+	);
+	return (
+		requirement?.kind === "fallback" &&
+		evaluate(env, requirement.prefer).touched
+	);
 };
 
 const assetsVariable = (network: CatalogNetwork): string | null =>

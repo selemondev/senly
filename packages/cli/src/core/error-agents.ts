@@ -128,7 +128,7 @@ export const CLI_ERROR_AGENT = {
 		"Create the tables of the steps named in rows, or restore them from a backup, then run migrate again.",
 	),
 	mpesa_account_missing: none(
-		'Set DARAJA_BUSINESS_SHORT_CODE in .env to the shortcode the existing payments went to, or set daraja.tillNumber with daraja.transactionType "till" in createSenly, then run migrate again.',
+		"Set DARAJA_BUSINESS_SHORT_CODE in .env to the shortcode the existing payments went to, or set DARAJA_TRANSACTION_TYPE to till and DARAJA_TILL_NUMBER to the till number, then run migrate again.",
 	),
 	invalid_rename: none(
 		"Run the command again with each --rename written as old=new, naming the old table and the new table.",

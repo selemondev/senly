@@ -1,8 +1,13 @@
+import type { ProviderPortName } from "@/core/payments/contract";
+
 export type EnvSnapshot = Readonly<Record<string, string>>;
 
 export type InstanceMode = "live" | "test";
 
-export type ProviderPort = "collect" | "refund" | "payout";
+export type ProviderPort = Extract<
+	ProviderPortName,
+	"collect" | "refund" | "payout"
+>;
 
 export interface CatalogVariable {
 	name: string;
@@ -75,15 +80,18 @@ export interface CatalogEntry {
 export type Catalog = readonly CatalogEntry[];
 
 export type InvalidVariableCode =
-	| "MPESA_ENVIRONMENT_UNKNOWN"
-	| "MPESA_PRODUCTION_HOST_OUTSIDE_PRODUCTION"
-	| "MPESA_SANDBOX_SHORT_CODE_IN_PRODUCTION"
-	| "MPESA_SANDBOX_PASS_KEY_IN_PRODUCTION"
+	| "DARAJA_ENVIRONMENT_UNKNOWN"
+	| "DARAJA_PRODUCTION_HOST_OUTSIDE_PRODUCTION"
+	| "DARAJA_SANDBOX_SHORT_CODE_IN_PRODUCTION"
+	| "DARAJA_SANDBOX_PASS_KEY_IN_PRODUCTION"
 	| "CALLBACK_URL_NOT_HTTPS"
 	| "ASSETS_EMPTY"
 	| "ASSETS_ENTRY_EMPTY"
 	| "ASSETS_DUPLICATE"
-	| "ASSETS_UNKNOWN";
+	| "ASSETS_UNKNOWN"
+	| "DARAJA_TRANSACTION_TYPE_UNKNOWN"
+	| "DARAJA_TILL_NUMBER_INVALID"
+	| "DARAJA_CALLBACK_SOURCE_IPS_INVALID";
 
 export type Reason =
 	| {

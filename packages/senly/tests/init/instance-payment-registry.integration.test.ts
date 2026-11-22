@@ -1,5 +1,4 @@
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { PaymentProviders } from "@senly/shared";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -14,9 +13,14 @@ import {
 } from "vitest";
 
 import { createSenly } from "@/core/init";
+import {
+	DARAJA_PROVIDER_ID,
+	requireDarajaAdapter,
+} from "@/core/providers/daraja";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
+import { NO_CANCEL } from "@/test-support/daraja";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
@@ -128,14 +132,18 @@ describeRedis("payment provider registry per Senly instance", () => {
 
 		expect(first.paymentRegistry).not.toBe(second.paymentRegistry);
 
-		await first.paymentRegistry.resolve(PaymentProviders.DARAJA).reverse!({
-			providerTransactionId: "QKA1234567",
-			amount: 10000,
-		});
-		await second.paymentRegistry.resolve(PaymentProviders.DARAJA).reverse!({
-			providerTransactionId: "QKA7654321",
-			amount: 10000,
-		});
+		await requireDarajaAdapter(
+			first.paymentRegistry.adapter(DARAJA_PROVIDER_ID),
+		).directClient.reversalRequest(
+			{ transaction_id: "QKA1234567", amount: 10000 },
+			NO_CANCEL,
+		);
+		await requireDarajaAdapter(
+			second.paymentRegistry.adapter(DARAJA_PROVIDER_ID),
+		).directClient.reversalRequest(
+			{ transaction_id: "QKA7654321", amount: 10000 },
+			NO_CANCEL,
+		);
 
 		expect(reversalBodies.map((body) => body.ResultURL)).toEqual([
 			"https://first.test/api/billing/payment_intents/callback",

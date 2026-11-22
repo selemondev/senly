@@ -25,6 +25,10 @@ import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createPassThroughBreakers,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -131,27 +135,20 @@ describe.skipIf(skip !== null)(
 				(error: unknown) => ({ ok: false as const, error }),
 			);
 
-		const breakers = {
-			darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-		} as never;
-		const daraja = () =>
-			({
-				stkQuery: async ({
-					checkout_request_id,
-				}: {
-					checkout_request_id: string;
-				}) => ({
-					ResponseCode: "0",
-					ResponseDescription: "accepted",
-					MerchantRequestID: "mr_late",
-					CheckoutRequestID: checkout_request_id,
-					ResultCode: checkout_request_id === "ws_CO_cur" ? "1032" : "0",
-					ResultDesc:
-						checkout_request_id === "ws_CO_cur"
-							? "Request cancelled by user."
-							: "The service request is processed successfully.",
-				}),
-			}) as never;
+		const breakers = createPassThroughBreakers();
+		const darajaAdapterFor = testDarajaAdapterFor({
+			stkQuery: async ({ checkout_request_id }) => ({
+				ResponseCode: "0",
+				ResponseDescription: "accepted",
+				MerchantRequestID: "mr_late",
+				CheckoutRequestID: checkout_request_id,
+				ResultCode: checkout_request_id === "ws_CO_cur" ? "1032" : "0",
+				ResultDesc:
+					checkout_request_id === "ws_CO_cur"
+						? "Request cancelled by user."
+						: "The service request is processed successfully.",
+			}),
+		});
 
 		test("a late success from the phone the prompt went to settles the payment after the merchant changed the intent's phone", async () => {
 			const customer = await kit.internalAdapter.createCustomer({
@@ -227,7 +224,7 @@ describe.skipIf(skip !== null)(
 					kit.internalAdapter,
 					kit.adapter,
 					DEFAULT_VERSION,
-					{ queues, breakers, darajaClientFor: daraja },
+					{ queues, breakers, darajaAdapterFor },
 				);
 			}
 
@@ -307,7 +304,7 @@ describe.skipIf(skip !== null)(
 					kit.internalAdapter,
 					kit.adapter,
 					DEFAULT_VERSION,
-					{ queues, breakers, darajaClientFor: daraja },
+					{ queues, breakers, darajaAdapterFor },
 				);
 			}
 
@@ -443,7 +440,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				kit.adapter,
 				DEFAULT_VERSION,
-				{ queues, breakers, darajaClientFor: daraja },
+				{ queues, breakers, darajaAdapterFor },
 			);
 
 			const after = await kit.internalAdapter.findPaymentIntentById(intent.id);
@@ -504,7 +501,7 @@ describe.skipIf(skip !== null)(
 					kit.internalAdapter,
 					kit.adapter,
 					DEFAULT_VERSION,
-					{ queues, breakers, darajaClientFor: daraja },
+					{ queues, breakers, darajaAdapterFor },
 				);
 				await job!.remove();
 			}

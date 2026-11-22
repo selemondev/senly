@@ -1,26 +1,63 @@
-import { ApiError, SenlyError } from "@senly/errors";
+import { ApiError } from "@senly/errors";
 import type { PublicLogger } from "@senly/logger";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
-	assertAllowedDarajaCallbackSource,
-	resolveDarajaCallbackSourceIps,
-} from "@/core/providers/daraja/callback-source";
+	darajaCallbackSourceIps,
+	PROVIDER_CATALOG,
+} from "@/core/providers/catalog";
+import { assertAllowedDarajaCallbackSource } from "@/core/providers/daraja/callback-source";
+import {
+	installDarajaSettings,
+	parseDarajaSettings,
+} from "@/core/providers/daraja/settings";
 import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
 
 const BUILT_IN = "196.201.214.200";
 const ADDED = "196.201.214.210";
 
 const warnings: string[] = [];
-// SAFETY: the check calls only logWarning on the logger.
-const logger = {
-	logWarning: (message: string) => {
+const logger: PublicLogger = {
+	set: () => {},
+	info: () => {},
+	warn: () => {},
+	logWarning: (message) => {
 		warnings.push(message);
 	},
-} as unknown as PublicLogger;
+	error: () => {},
+	flush: async () => {},
+};
+
+let uninstall = () => {};
+
+const installCallbackSourceIps = (addresses: string) => {
+	const env = {
+		NODE_ENV: "test",
+		DARAJA_CONSUMER_KEY: "ck_acme_7f3a",
+		DARAJA_CONSUMER_SECRET: "cs_acme_91bd",
+		DARAJA_BUSINESS_SHORT_CODE: "600123",
+		DARAJA_PASS_KEY: "pk_acme_c42e",
+		DARAJA_CALLBACK_SOURCE_IPS: addresses,
+	};
+	uninstall = installDarajaSettings(env, parseDarajaSettings(env));
+};
+
+const callbackSourceIssues = (addresses: string) =>
+	PROVIDER_CATALOG.flatMap((entry) => entry.networks)
+		.flatMap((network) =>
+			network.validate(
+				{ NODE_ENV: "test", DARAJA_CALLBACK_SOURCE_IPS: addresses },
+				{ baseURL: null },
+			),
+		)
+		.filter((issue) => issue.variable === "DARAJA_CALLBACK_SOURCE_IPS");
 
 beforeEach(() => {
 	warnings.length = 0;
+});
+
+afterEach(() => {
+	uninstall();
 });
 
 describe("daraja.callbackSourceIps", () => {
@@ -45,10 +82,8 @@ describe("daraja.callbackSourceIps", () => {
 
 describe("assertAllowedDarajaCallbackSource", () => {
 	it("accepts an added address and a built-in address without logging", () => {
-		const context = {
-			options: { daraja: { callbackSourceIps: [ADDED] } },
-			logger,
-		};
+		installCallbackSourceIps(ADDED);
+		const context = { logger };
 
 		expect(() =>
 			assertAllowedDarajaCallbackSource(context, ADDED),
@@ -60,7 +95,8 @@ describe("assertAllowedDarajaCallbackSource", () => {
 	});
 
 	it("refuses an unknown address with a 403 and a log line that names it", () => {
-		const context = { options: {}, logger };
+		installCallbackSourceIps("");
+		const context = { logger };
 
 		let refusal: unknown;
 		try {
@@ -76,16 +112,17 @@ describe("assertAllowedDarajaCallbackSource", () => {
 		});
 		expect(warnings).toHaveLength(1);
 		expect(warnings[0]).toContain("203.0.113.7");
-		expect(warnings[0]).toContain("daraja.callbackSourceIps");
+		expect(warnings[0]).toContain("DARAJA_CALLBACK_SOURCE_IPS");
 	});
 });
 
-describe("resolveDarajaCallbackSourceIps", () => {
+describe("DARAJA_CALLBACK_SOURCE_IPS", () => {
 	it("returns the listed addresses and an empty list when nothing is set", () => {
-		expect(resolveDarajaCallbackSourceIps(undefined)).toEqual([]);
+		expect(darajaCallbackSourceIps({})).toEqual([]);
 		expect(
-			resolveDarajaCallbackSourceIps({ callbackSourceIps: [ADDED] }),
+			darajaCallbackSourceIps({ DARAJA_CALLBACK_SOURCE_IPS: ADDED }),
 		).toEqual([ADDED]);
+		expect(callbackSourceIssues(ADDED)).toEqual([]);
 	});
 
 	it.each([
@@ -95,24 +132,24 @@ describe("resolveDarajaCallbackSourceIps", () => {
 		["a leading zero", "196.201.214.010"],
 		["a CIDR range", "196.201.214.0/24"],
 		["an IPv6 address", "2001:db8::1"],
-		["spaces", " 196.201.214.210"],
-	])("refuses %s at startup and names it", (_name, address) => {
-		expect(() =>
-			resolveDarajaCallbackSourceIps({ callbackSourceIps: [address] }),
-		).toThrow(SenlyError);
-		expect(() =>
-			resolveDarajaCallbackSourceIps({ callbackSourceIps: [address] }),
-		).toThrow(`"${address}"`);
+	])("refuses %s at startup and names the variable", (_name, address) => {
+		expect(callbackSourceIssues(address)).toMatchObject([
+			{
+				kind: "invalid_variable",
+				variable: "DARAJA_CALLBACK_SOURCE_IPS",
+				code: "DARAJA_CALLBACK_SOURCE_IPS_INVALID",
+			},
+		]);
 	});
 
 	it("refuses more than 50 addresses", () => {
 		const addresses = Array.from(
 			{ length: 51 },
 			(_, index) => `10.0.0.${index}`,
-		);
+		).join(",");
 
-		expect(() =>
-			resolveDarajaCallbackSourceIps({ callbackSourceIps: addresses }),
-		).toThrow("lists 51 addresses");
+		expect(callbackSourceIssues(addresses)).toMatchObject([
+			{ code: "DARAJA_CALLBACK_SOURCE_IPS_INVALID" },
+		]);
 	});
 });

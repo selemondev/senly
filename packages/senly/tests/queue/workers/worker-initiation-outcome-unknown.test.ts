@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { CircuitBreaker } from "@/core/circuit-breaker";
-import { sweepIntent } from "@/core/payments/status-sweeper";
+import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import { processStkCallback } from "@/core/providers/daraja/process";
 import { handlePaymentInitiation } from "@/core/queue/workers/worker";
@@ -10,6 +10,13 @@ import type { InternalAdapter } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { $fetch } from "@/core/utils/fetch";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createPassThroughBreakers,
+	createTestDarajaAdapter,
+	shutdownBreakers,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const workerContext = {
@@ -88,10 +95,6 @@ const recordingQueues = () => {
 
 describe("STK push that outlives the circuit-breaker timeout", () => {
 	test("the prompt Daraja accepted can still be settled", async () => {
-		const breaker = new CircuitBreaker(
-			async <T>(fn: () => Promise<T>) => fn(),
-			{ timeout: 20 },
-		);
 		const intent = {
 			...unconfirmedIntent("pi_1"),
 			provider_metadata: { initiation_attempt: "attempt_1" },
@@ -106,65 +109,70 @@ describe("STK push that outlives the circuit-breaker timeout", () => {
 			},
 			findPaymentIntentByProviderTransactionId: async (id: string) =>
 				intent.provider_transaction_id === id ? structuredClone(intent) : null,
+			findPaymentAttemptByProviderReference: async () => null,
+			findPaymentIntentsAwaitingStkResult: async () => [
+				structuredClone(intent),
+			],
 		};
 		const gate = Promise.withResolvers<void>();
+		const answers: Array<Promise<unknown>> = [];
 		const client = {
-			stkPush: async () => {
-				await gate.promise;
-				return ack(1);
+			stkPush: () => {
+				const answer = gate.promise.then(() => ack(1));
+				answers.push(answer);
+				return answer;
 			},
 		};
 		const { added, queues } = recordingQueues();
+		const breakers = createProviderCircuitBreakers(
+			new ProviderRegistry(null, {
+				settings: { timeoutMs: { "collect.send": 20 } },
+			}).register(createTestDarajaAdapter(client)),
+		);
 
 		await handlePaymentInitiation(
 			jobData as never,
 			workerContext,
 			withInitiationClaim(adapter) as unknown as InternalAdapter,
 			queues as never,
-			{ darajaFn: breaker } as never,
-			() => client as never,
+			breakers,
+			testDarajaAdapterFor(client),
 		);
 		expect(intent.provider_metadata).toMatchObject({
 			initiation_outcome: "unknown",
 		});
 
 		gate.resolve();
-		await vi.waitFor(() =>
-			expect(intent.provider_transaction_id).toBe("ws_CO_1"),
-		);
-		breaker.shutdown();
+		await Promise.all(answers);
+		shutdownBreakers(breakers);
 
+		const settlement = recordingQueues();
+		// SAFETY: STK callback processing reads only payment.add from the queues and version from the options.
 		const callback = await processStkCallback(
 			{
 				internalAdapter: adapter as unknown as InternalAdapter,
-				internalQueues: recordingQueues().queues as never,
+				internalQueues: settlement.queues as never,
 				options: { version: DEFAULT_VERSION } as SenlyOptions,
 			},
 			stkSuccessCallback(1),
 		);
-		const sweep = await sweepIntent(intent, {
-			provider: {
-				queryStatus: async () => ({
-					status: null,
-					providerReference: null,
-					amount: null,
-					raw: {},
-				}),
-			} as never,
-			onConfirmed: async () => {},
-			onFailed: async () => {},
-		});
 
 		expect({
+			pushes: answers.length,
+			recordedReference: intent.provider_transaction_id,
+			initiationJobs: added.map((job) => job.type),
 			callbackMatched: callback.matched,
-			sweepPolled: sweep.polled,
-			statusCheckFor: added
-				.filter((job) => job.type === "status_check")
-				.map((job) => job.data.provider_transaction_id),
+			settles: settlement.added.map((job) => [
+				job.type,
+				job.data.payment_intent_id,
+				job.data.provider_transaction_id,
+			]),
 		}).toEqual({
+			pushes: 1,
+			recordedReference: null,
+			initiationJobs: [],
 			callbackMatched: true,
-			sweepPolled: true,
-			statusCheckFor: ["ws_CO_1"],
+			settles: [["callback", "pi_1", "ws_CO_1"]],
 		});
 	});
 });
@@ -261,8 +269,7 @@ describe("STK callback for a CheckoutRequestID Senly never stored", () => {
 
 describe("STK push answered by a gateway 5xx", () => {
 	beforeEach(() => {
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-		vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
+		stubDarajaCollectEnv("174379");
 	});
 	afterEach(() => {
 		vi.unstubAllEnvs();
@@ -299,10 +306,8 @@ describe("STK push answered by a gateway 5xx", () => {
 					workerContext,
 					withInitiationClaim(adapter) as unknown as InternalAdapter,
 					{} as never,
-					{
-						darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-					} as never,
-					() => client,
+					createPassThroughBreakers(),
+					testDarajaAdapterFor(client),
 				);
 				break;
 			} catch {}

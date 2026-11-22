@@ -19,15 +19,14 @@ import {
 	initiationAttempt,
 	stkAttemptState,
 } from "@/core/payments/initiation-attempt";
-import { ProviderRegistry } from "@/core/payments/provider-registry";
-import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import { SendStateUnreadableError } from "@/core/payments/send-state";
 import {
 	CALLBACK_TOKEN_TTL_SECONDS,
 	signCallbackToken,
 } from "@/core/providers/daraja/callback-token";
-import { createDarajaClient } from "@/core/providers/daraja/client";
 import { processStkCallback } from "@/core/providers/daraja/process";
+import { installDarajaSettings } from "@/core/providers/daraja/settings";
+import { readProviderEnvironment } from "@/core/providers/load";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -37,6 +36,12 @@ import {
 import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createDarajaRegistry,
+	createPassThroughBreakers,
+	TEST_DARAJA_SETTINGS,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -45,9 +50,7 @@ import {
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
 
-const paymentRegistry = new ProviderRegistry().register(
-	createDarajaProvider(createDarajaClient()),
-);
+const paymentRegistry = createDarajaRegistry();
 
 const skip = integrationUnavailableReason();
 
@@ -267,10 +270,8 @@ describe.skipIf(skip !== null)(
 						context,
 						kit.internalAdapter,
 						queues,
-						{
-							darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-						} as never,
-						() => client as never,
+						createPassThroughBreakers(),
+						testDarajaAdapterFor(client as never),
 					).finally(() => {
 						finished += 1;
 						releaseWhenOthersSettle();
@@ -334,10 +335,8 @@ describe.skipIf(skip !== null)(
 				} as never,
 				kit.internalAdapter,
 				queues,
-				{
-					darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-				} as never,
-				() => client as never,
+				createPassThroughBreakers(),
+				testDarajaAdapterFor(client as never),
 			);
 			await callbackCommit;
 
@@ -477,10 +476,8 @@ describe.skipIf(skip !== null)(
 						holdContext,
 						kit.internalAdapter,
 						queues,
-						{
-							darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-						} as never,
-						() => client as never,
+						createPassThroughBreakers(),
+						testDarajaAdapterFor(client as never),
 					);
 
 				await run();
@@ -615,7 +612,13 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("with the callback token on, a success for an unrecorded prompt reaches the intent its token names", async () => {
-			vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "token-secret");
+			const restoreSettings = installDarajaSettings(readProviderEnvironment(), {
+				ok: true,
+				settings: {
+					...TEST_DARAJA_SETTINGS,
+					callbackTokenSecret: "token-secret",
+				},
+			});
 			const intentId = await unrecordedPrompt("1 minute");
 			const context = {
 				options: {
@@ -674,7 +677,7 @@ describe.skipIf(skip !== null)(
 			const genuine = await deliver(
 				signCallbackToken(intentId, "token-secret", new Date()),
 			);
-			vi.unstubAllEnvs();
+			restoreSettings();
 
 			expect({
 				forged,

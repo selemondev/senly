@@ -21,6 +21,7 @@ import type {
 	PaymentInitiationJobData,
 	RefundInitiationJobData,
 } from "@/core/types/queues.interface";
+import { shutdownBreakers } from "@/test-support/daraja";
 import { partialFake } from "@/test-support/partial-fake";
 import type { Fake } from "@/test-support/partial-fake";
 
@@ -47,20 +48,18 @@ const loadWorker = async () => {
 	const client = await import("@/core/providers/daraja/client");
 	const http = await import("@/core/utils/fetch");
 	const circuit = await import("@/core/circuit-breaker");
+	const daraja = await import("@/test-support/daraja");
 	const worker = await import("@/core/queue/workers/worker");
 	const events = await import("@/core/runtime/events");
-	const provider = await import("@/core/payments/providers/daraja-provider");
-	const registry = await import("@/core/payments/registry");
 	const claim = await import("@/test-support/initiation-claim");
 	return {
 		token,
 		client,
 		http,
 		circuit,
+		daraja,
 		worker,
 		events,
-		provider,
-		registry,
 		claim,
 	};
 };
@@ -91,7 +90,7 @@ afterEach(() => {
 describe("a token stall under the real Daraja breaker", () => {
 	setDefaultTimeout(30_000);
 	test("a payment initiation is released as a definitive failure, not recorded as an unknown outcome", async () => {
-		const { token, client, http, circuit, worker, events, claim } =
+		const { token, client, http, daraja, worker, events, claim } =
 			await loadWorker();
 		const oauthRequests: string[] = [];
 		vi.stubGlobal("fetch", stalledOAuthFetch(oauthRequests));
@@ -100,10 +99,12 @@ describe("a token stall under the real Daraja breaker", () => {
 			getToken: token.getToken,
 			invalidateToken: token.invalidateToken,
 		});
-		const breakers = circuit.createProviderCircuitBreakers();
-		const darajaClient = client.createDarajaClient({
-			baseURL: "https://acme.test/api/billing",
-		});
+		const darajaAdapter = daraja.createTestDarajaAdapter(
+			client.createDarajaClient({
+				baseURL: "https://acme.test/api/billing",
+			}),
+		);
+		const breakers = daraja.createDarajaBreakers(darajaAdapter);
 		const updates: Array<z.infer<typeof recordedUpdate>> = [];
 		const intent = {
 			id: "pi_1",
@@ -140,7 +141,7 @@ describe("a token stall under the real Daraja breaker", () => {
 				partialFake<InternalAdapter>(adapter),
 				partialFake<InternalQueues>({}),
 				breakers,
-				() => darajaClient,
+				() => darajaAdapter,
 			)
 			.then(
 				() => null,
@@ -148,8 +149,7 @@ describe("a token stall under the real Daraja breaker", () => {
 			);
 		await vi.advanceTimersByTimeAsync(60_000);
 		const cause = await outcome;
-		breakers.darajaFn.shutdown();
-		breakers.webhook.shutdown();
+		shutdownBreakers(breakers);
 
 		expect(oauthRequests.length).toBeGreaterThan(0);
 		expect(cause).toMatchObject({ errorCode: "[TOKEN_FETCH_FAILURE]" });
@@ -160,22 +160,30 @@ describe("a token stall under the real Daraja breaker", () => {
 	});
 
 	test("a refund reversal is released as a definitive failure, not recorded as reversal_outcome_unknown", async () => {
-		const { token, client, http, circuit, worker, provider, registry } =
-			await loadWorker();
+		const { token, client, http, circuit, daraja, worker } = await loadWorker();
 		vi.stubGlobal("fetch", stalledOAuthFetch([]));
 		http.initFetch({
 			baseURL: "https://sandbox.safaricom.test",
 			getToken: token.getToken,
 			invalidateToken: token.invalidateToken,
 		});
-		const breakers = circuit.createProviderCircuitBreakers();
-		const darajaClient = client.createDarajaClient({
-			baseURL: "https://acme.test/api/billing",
-			initiator: { name: "testapi", credential: "pre-computed-credential" },
-		});
-		const paymentRegistry = new registry.ProviderRegistry().register(
-			provider.createDarajaProvider(darajaClient),
+		const darajaAdapter = daraja.createTestDarajaAdapter(
+			client.createDarajaClient({
+				baseURL: "https://acme.test/api/billing",
+				settings: () => ({
+					...daraja.TEST_DARAJA_SETTINGS,
+					refund: {
+						initiator: {
+							name: "testapi",
+							securityCredential: "pre-computed-credential",
+							password: undefined,
+						},
+					},
+				}),
+			}),
 		);
+		const paymentRegistry = daraja.createDarajaRegistry(darajaAdapter);
+		const breakers = circuit.createProviderCircuitBreakers(paymentRegistry);
 		const refundUpdates: Array<z.infer<typeof recordedUpdate>> = [];
 		const refund = {
 			id: "ref_1",
@@ -220,7 +228,7 @@ describe("a token stall under the real Daraja breaker", () => {
 				db,
 				"2026-08-27",
 				breakers,
-				() => darajaClient,
+				() => darajaAdapter,
 			)
 			.then(
 				() => null,
@@ -228,8 +236,7 @@ describe("a token stall under the real Daraja breaker", () => {
 			);
 		await vi.advanceTimersByTimeAsync(60_000);
 		const cause = await outcome;
-		breakers.darajaFn.shutdown();
-		breakers.webhook.shutdown();
+		shutdownBreakers(breakers);
 
 		expect(cause).toMatchObject({ errorCode: "[TOKEN_FETCH_FAILURE]" });
 		for (const update of refundUpdates) {

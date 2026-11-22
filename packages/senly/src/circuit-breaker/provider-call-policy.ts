@@ -2,31 +2,34 @@ import { ProviderUnavailableError, SenlyError } from "@senly/errors";
 import { createLogContext } from "@senly/logger";
 import CircuitBreaker from "opossum";
 
-import type {
-	BalanceRequestInput,
-	BalanceRequestResult,
-	InboundHandled,
-	InboundRequest,
-	LookupInput,
-	LookupResult,
-	NetworkCheck,
-	PaymentProviderAdapter,
-	PayoutQueryInput,
-	PayoutStartInput,
-	PayoutStartResult,
-	PrepareInput,
-	PrepareResult,
-	ProviderDescription,
-	ProviderResult,
-	QueryInput,
-	RefundQueryInput,
-	RefundStartInput,
-	RefundStartResult,
-	ScanInput,
-	ScanResult,
-	SendInput,
-	SendResult,
-	StreamHead,
+import {
+	type AdapterWith,
+	type BalanceRequestInput,
+	type BalanceRequestResult,
+	hasPort,
+	type InboundRequest,
+	type InboundResult,
+	type LookupInput,
+	type LookupResult,
+	type NetworkCheck,
+	type PaymentProviderAdapter,
+	type PayoutQueryInput,
+	type PayoutStartInput,
+	type PayoutStartResult,
+	type PrepareInput,
+	type PrepareResult,
+	type ProviderDescription,
+	type ProviderPortName,
+	type ProviderResult,
+	type QueryInput,
+	type RefundQueryInput,
+	type RefundStartInput,
+	type RefundStartResult,
+	type ScanInput,
+	type ScanResult,
+	type SendInput,
+	type SendResult,
+	type StreamHead,
 } from "@/core/payments/contract";
 
 export type ProviderCallMethod =
@@ -126,7 +129,7 @@ export interface ProviderCalls {
 	handle(
 		request: InboundRequest,
 		signal?: AbortSignal,
-	): Promise<TimedOutcome<InboundHandled>>;
+	): Promise<TimedOutcome<InboundResult>>;
 	check(
 		input: { network: string },
 		signal?: AbortSignal,
@@ -172,6 +175,12 @@ export interface ProviderCalls {
 		input: ScanInput,
 		signal?: AbortSignal,
 	): Promise<ReadOutcome<ScanResult>>;
+	callThroughBreaker<T>(
+		network: string,
+		method: ProviderCallMethod,
+		run: (signal: AbortSignal) => Promise<T>,
+		isRefusal: (error: Error) => boolean,
+	): Promise<T>;
 	shutdown(): void;
 }
 
@@ -464,12 +473,18 @@ export const createProviderCalls = (
 		}
 	};
 
-	const collect = () => requirePort(id, "collect", adapter.collect);
-	const inbound = () => requirePort(id, "inbound", adapter.inbound);
-	const observe = () => requirePort(id, "observe", adapter.observe);
-	const refund = () => requirePort(id, "refund", adapter.refund);
-	const payout = () => requirePort(id, "payout", adapter.payout);
-	const balance = () => requirePort(id, "balance", adapter.balance);
+	const port = <P extends ProviderPortName>(name: P): AdapterWith<P>[P] => {
+		if (!hasPort(adapter, name)) {
+			throw new SenlyError(`Provider ${id} has no ${name} port.`);
+		}
+		return adapter[name];
+	};
+	const collect = () => port("collect");
+	const inbound = () => port("inbound");
+	const observe = () => port("observe");
+	const refund = () => port("refund");
+	const payout = () => port("payout");
+	const balance = () => port("balance");
 	const streamNetwork = (stream: string): string => {
 		const row = observe()
 			.streams()
@@ -491,8 +506,13 @@ export const createProviderCalls = (
 			return timed("inbound.verify", (s) => port.verify(request, s), signal);
 		},
 		handle: (request, signal) => {
-			const port = inbound();
-			return timed("inbound.handle", (s) => port.handle(request, s), signal);
+			const route = inbound().routes[request.route];
+			if (route === undefined) {
+				throw new SenlyError(
+					`Provider ${id} has no inbound route ${request.route}.`,
+				);
+			}
+			return timed("inbound.handle", (s) => route.handle(request, s), signal);
 		},
 		check: async (input, signal) => {
 			const result = await timed(
@@ -510,14 +530,8 @@ export const createProviderCalls = (
 			return result;
 		},
 		send: (input, signal) => {
-			const port = collect();
-			const send = requirePort(id, "collect.send", port.send);
-			return once(
-				input.network,
-				"collect.send",
-				(s) => send.call(port, input, s),
-				signal,
-			);
+			const send = requirePort(id, "collect.send", collect().send);
+			return once(input.network, "collect.send", (s) => send(input, s), signal);
 		},
 		refundStart: (input, signal) => {
 			const port = refund();
@@ -547,12 +561,11 @@ export const createProviderCalls = (
 			);
 		},
 		query: (input, signal) => {
-			const port = collect();
-			const query = requirePort(id, "collect.query", port.query);
+			const query = requirePort(id, "collect.query", collect().query);
 			return read(
 				input.network,
 				"collect.query",
-				(s) => query.call(port, input, s),
+				(s) => query(input, s),
 				signal,
 			);
 		},
@@ -600,6 +613,42 @@ export const createProviderCalls = (
 				(s) => port.scan(input, s),
 				signal,
 			);
+		},
+		callThroughBreaker: async <T>(
+			network: string,
+			method: ProviderCallMethod,
+			run: (signal: AbortSignal) => Promise<T>,
+			isRefusal: (error: Error) => boolean,
+		): Promise<T> => {
+			let heldRefusal: Error | null = null;
+			const timeoutMs = settings.timeoutMs[method];
+			// SAFETY: the breaker action resolves with its task's value, which is T unless a refusal was held.
+			const value = (await breakerFor(network).fire(async () => {
+				const deadline = new AbortController();
+				const timedOut = Promise.withResolvers<never>();
+				const timer = setTimeout(() => {
+					const error = Object.assign(
+						new Error(`Timed out after ${timeoutMs}ms`),
+						{ code: "ETIMEDOUT" },
+					);
+					deadline.abort(error);
+					timedOut.reject(error);
+				}, timeoutMs);
+				const signal = options.shutdown
+					? AbortSignal.any([deadline.signal, options.shutdown])
+					: deadline.signal;
+				try {
+					return await Promise.race([run(signal), timedOut.promise]);
+				} catch (error) {
+					if (!(error instanceof Error) || !isRefusal(error)) throw error;
+					heldRefusal = error;
+					return undefined;
+				} finally {
+					clearTimeout(timer);
+				}
+			})) as T;
+			if (heldRefusal !== null) throw heldRefusal;
+			return value;
 		},
 		shutdown: () => {
 			for (const breaker of breakers.values()) breaker.shutdown();

@@ -39,6 +39,7 @@ import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { PaymentJobData } from "@/core/types/queues.interface";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
 	createInactivePaymentRegistry,
@@ -153,7 +154,7 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 		enqueuedJobs.length = 0;
 		redis = memoryRedis();
 		configure();
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+		stubDarajaCollectEnv();
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "senly-initiator");
 		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "encrypted-credential");
 		vi.stubEnv("DARAJA_INITIATOR_PASSWORD", "");

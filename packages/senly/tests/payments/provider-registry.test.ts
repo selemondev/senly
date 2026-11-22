@@ -3,53 +3,36 @@ import { PaymentProviders } from "@senly/shared";
 import { describe, expect, test, vi } from "vitest";
 
 import { errorResponse } from "@/core/api/error-response";
-import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
-import type { PaymentProviderAdapter } from "@/core/payments/contract";
-import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import type {
 	InboundRoute,
-	PaymentProvider,
-	ServedNetwork,
-} from "@/core/payments/provider-registry";
+	PaymentProviderAdapter,
+	ProviderNetwork,
+} from "@/core/payments/contract";
+import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
-	ProviderCapability,
 	ProviderRegistrationError,
 	ProviderRegistry,
 } from "@/core/payments/provider-registry";
-import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import { activate } from "@/core/providers/activation";
 import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import { refuseDarajaRequests } from "@/core/providers/daraja/inactive-client";
 import { classifyProviderInitiationFailure } from "@/core/providers/daraja/initiation-outcome";
 import type { EnvSnapshot } from "@/core/providers/types";
+import { callDarajaThroughBreaker } from "@/core/queue/workers/worker";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import {
+	createDarajaBreakers,
+	createDarajaRegistry,
+	createTestDarajaAdapter,
+	createTestInactiveDarajaAdapter,
+	darajaBreaker,
+	NO_CANCEL,
+	shutdownBreakers,
+} from "@/test-support/daraja";
 
-const PUSH_CAPABILITIES = [
-	ProviderCapability.INITIATE_PUSH,
-	ProviderCapability.QUERY_STATUS,
-	ProviderCapability.REGISTER_CALLBACKS,
-];
-
-const fakeProvider = (
-	id: string,
-	capabilities: ProviderCapability[],
-	served: {
-		networks?: readonly ServedNetwork[];
-		routes?: readonly InboundRoute[];
-	} = {},
-): PaymentProvider => {
-	const set = new Set(capabilities);
-	return {
-		id: id as PaymentProvider["id"],
-		networks: served.networks ?? [],
-		routes: served.routes ?? [],
-		capabilities: () => capabilities,
-		supports: (capability) => set.has(capability),
-		initiate: async () => {},
-	};
-};
+type ServedNetwork = Pick<ProviderNetwork, "id" | "flow">;
 
 const fakeAdapter = (
 	id: string,
@@ -68,14 +51,20 @@ const fakeAdapter = (
 			...(ports.send ? { send: async () => ({}) } : {}),
 			...(ports.query ? { query: async () => ({}) } : {}),
 		},
-		...(ports.routes ? { inbound: { routes: ports.routes } } : {}),
+		inbound: ports.routes
+			? {
+					routes: Object.fromEntries(
+						ports.routes.map((route) => [route.path, route]),
+					),
+				}
+			: undefined,
 		...(ports.observe ? { observe: {} } : {}),
 	}) as unknown as PaymentProviderAdapter;
 
 const callback = (path: string): InboundRoute => ({
-	name: path,
 	method: "POST",
 	path,
+	handle: async () => ({ kind: "ignored", reason: "duplicate" }),
 });
 
 const registrationCode = (register: () => unknown): string | null => {
@@ -88,7 +77,7 @@ const registrationCode = (register: () => unknown): string | null => {
 	}
 };
 
-const mpesaReport = (env: Record<string, string>) =>
+const darajaReport = (env: Record<string, string>) =>
 	activate({
 		catalog: PROVIDER_CATALOG,
 		env: { NODE_ENV: "test", ...env } as EnvSnapshot,
@@ -135,50 +124,38 @@ const intent = (
 
 describe("ProviderRegistry", () => {
 	test("registers and resolves a provider", () => {
-		const daraja = fakeProvider(PaymentProviders.DARAJA, [
-			ProviderCapability.INITIATE_PUSH,
-		]);
+		const daraja = fakeAdapter(PaymentProviders.DARAJA, [], { send: true });
 		const registry = new ProviderRegistry().register(daraja);
 
 		expect(registry.has(PaymentProviders.DARAJA)).toBe(true);
-		expect(registry.resolve(PaymentProviders.DARAJA)).toBe(daraja);
-		expect(registry.list()).toEqual([daraja]);
+		expect(registry.adapter(PaymentProviders.DARAJA)).toBe(daraja);
+		expect(registry.ids()).toEqual([PaymentProviders.DARAJA]);
 	});
 
-	test("resolve throws PAYMENT_PROVIDER_NOT_SUPPORTED for an unknown provider", () => {
+	test("adapter throws PAYMENT_PROVIDER_NOT_SUPPORTED for an unknown provider", () => {
 		const registry = new ProviderRegistry();
 
-		expect(() => registry.resolve("STRIPE" as PaymentProvider["id"])).toThrow(
+		expect(() => registry.adapter("STRIPE")).toThrow(
 			expect.objectContaining({ errorCode: "PAYMENT_PROVIDER_NOT_SUPPORTED" }),
 		);
 	});
 
-	test("assertSupports gates on capability", () => {
-		const daraja = fakeProvider(PaymentProviders.DARAJA, [
-			ProviderCapability.INITIATE_PUSH,
-		]);
+	test("assertSupports gates on port", () => {
+		const daraja = fakeAdapter(PaymentProviders.DARAJA, [], { send: true });
 		const registry = new ProviderRegistry().register(daraja);
 
 		expect(
-			registry.assertSupports(
-				PaymentProviders.DARAJA,
-				ProviderCapability.INITIATE_PUSH,
-			),
+			registry.assertSupports(PaymentProviders.DARAJA, "collect.send"),
 		).toBe(daraja);
 		expect(() =>
-			registry.assertSupports(
-				PaymentProviders.DARAJA,
-				ProviderCapability.REVERSE,
-			),
+			registry.assertSupports(PaymentProviders.DARAJA, "observe"),
 		).toThrow(
 			expect.objectContaining({ errorCode: "PAYMENT_CAPABILITY_UNSUPPORTED" }),
 		);
 	});
 
-	test("registers today's Daraja provider", () => {
-		const registry = new ProviderRegistry().register(
-			createDarajaProvider(createDarajaClient()),
-		);
+	test("registers today's M-PESA adapter", () => {
+		const registry = new ProviderRegistry().register(createTestDarajaAdapter());
 
 		expect(registry.has(PaymentProviders.DARAJA)).toBe(true);
 	});
@@ -213,24 +190,24 @@ describe("ProviderRegistry registration asserts", () => {
 		],
 	])("refuses %s", (_name, adapter) => {
 		expect(
-			registrationCode(() => new ProviderRegistry().registerAdapter(adapter)),
+			registrationCode(() => new ProviderRegistry().register(adapter)),
 		).toBe("FLOW_PORT_MISSING");
 	});
 
-	test("refuses a legacy provider whose capabilities miss a port its flow needs", () => {
-		const provider = fakeProvider(
+	test("refuses an M-PESA adapter whose ports miss one its flow needs", () => {
+		const adapter = fakeAdapter(
 			PaymentProviders.DARAJA,
-			[ProviderCapability.INITIATE_PUSH, ProviderCapability.REGISTER_CALLBACKS],
-			{ networks: [{ id: "mpesa", flow: "PUSH_PROMPT" }] },
+			[{ id: "mpesa", flow: "PUSH_PROMPT" }],
+			{ send: true, routes: [callback("/payment_intents/callback")] },
 		);
 
 		expect(
-			registrationCode(() => new ProviderRegistry().register(provider)),
+			registrationCode(() => new ProviderRegistry().register(adapter)),
 		).toBe("FLOW_PORT_MISSING");
 	});
 
 	test("refuses a second adapter that declares the same network id", () => {
-		const registry = new ProviderRegistry().registerAdapter(
+		const registry = new ProviderRegistry().register(
 			fakeAdapter("EVM", [{ id: "base", flow: "PAYER_TRANSFER" }], {
 				observe: true,
 			}),
@@ -238,7 +215,7 @@ describe("ProviderRegistry registration asserts", () => {
 
 		expect(
 			registrationCode(() =>
-				registry.registerAdapter(
+				registry.register(
 					fakeAdapter("TRON", [{ id: "base", flow: "PAYER_TRANSFER" }], {
 						observe: true,
 					}),
@@ -248,13 +225,11 @@ describe("ProviderRegistry registration asserts", () => {
 	});
 
 	test("refuses an inbound route whose method and path another provider serves", () => {
-		const registry = new ProviderRegistry().register(
-			createDarajaProvider(createDarajaClient()),
-		);
+		const registry = new ProviderRegistry().register(createTestDarajaAdapter());
 
 		expect(
 			registrationCode(() =>
-				registry.registerAdapter(
+				registry.register(
 					fakeAdapter("ACME", [{ id: "acme", flow: "PUSH_PROMPT" }], {
 						send: true,
 						query: true,
@@ -267,20 +242,20 @@ describe("ProviderRegistry registration asserts", () => {
 
 	test("refuses a provider id that is already registered", () => {
 		const registry = new ProviderRegistry().register(
-			fakeProvider(PaymentProviders.DARAJA, []),
+			fakeAdapter(PaymentProviders.DARAJA, [], {}),
 		);
 
 		expect(
 			registrationCode(() =>
-				registry.register(fakeProvider(PaymentProviders.DARAJA, [])),
+				registry.register(fakeAdapter(PaymentProviders.DARAJA, [], {})),
 			),
 		).toBe("PROVIDER_ID_DUPLICATE");
 	});
 
 	test("registers two adapters with distinct networks and routes", () => {
 		const registry = new ProviderRegistry()
-			.register(createDarajaProvider(createDarajaClient()))
-			.registerAdapter(
+			.register(createTestDarajaAdapter())
+			.register(
 				fakeAdapter("ACME", [{ id: "acme", flow: "PUSH_PROMPT" }], {
 					send: true,
 					query: true,
@@ -292,21 +267,24 @@ describe("ProviderRegistry registration asserts", () => {
 	});
 
 	test("refuses Daraja when the activation report marks M-PESA inactive", () => {
-		const registry = new ProviderRegistry(mpesaReport({}));
+		const registry = new ProviderRegistry(darajaReport({}));
 
 		expect(
-			registrationCode(() =>
-				registry.register(createDarajaProvider(createDarajaClient())),
-			),
+			registrationCode(() => registry.register(createTestDarajaAdapter())),
 		).toBe("PROVIDER_NOT_ACTIVE");
 	});
 
 	test("registers Daraja when the activation report marks M-PESA active", () => {
-		const registry = new ProviderRegistry(mpesaReport(MPESA_COLLECT)).register(
-			fakeProvider(PaymentProviders.DARAJA, PUSH_CAPABILITIES, {
-				networks: [{ id: "mpesa", flow: "PUSH_PROMPT" }],
-				routes: [callback("/payment_intents/callback")],
-			}),
+		const registry = new ProviderRegistry(darajaReport(MPESA_COLLECT)).register(
+			fakeAdapter(
+				PaymentProviders.DARAJA,
+				[{ id: "mpesa", flow: "PUSH_PROMPT" }],
+				{
+					send: true,
+					query: true,
+					routes: [callback("/payment_intents/callback")],
+				},
+			),
 		);
 
 		expect(() => registry.assertActive(PaymentProviders.DARAJA)).not.toThrow();
@@ -328,10 +306,10 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 
 	test("a buyer refusal carries the buyer message and no configuration detail", () => {
 		const env = { ...MPESA_COLLECT, DARAJA_ENVIRONMENT: "staging-7f3a" };
-		const error = refusalOf(new ProviderRegistry(mpesaReport(env)), "buyer");
+		const error = refusalOf(new ProviderRegistry(darajaReport(env)), "buyer");
 		const body = JSON.stringify(errorResponse(error, "req_buyer").body);
 
-		expect(error.context).toEqual({ provider: "mpesa" });
+		expect(error.context).toEqual({ provider: "daraja" });
 		expect(error.guidance).toBeUndefined();
 		expect(JSON.parse(body).error).toMatchObject({
 			code: "PAYMENT_METHOD_INACTIVE",
@@ -344,7 +322,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 			"SENLY_URL",
 			"missing_variable",
 			"invalid_variable",
-			"MPESA_ENVIRONMENT_UNKNOWN",
+			"DARAJA_ENVIRONMENT_UNKNOWN",
 			"staging-7f3a",
 		]) {
 			expect(body).not.toContain(detail);
@@ -352,12 +330,12 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 	});
 
 	test("an operator refusal names each missing variable of an unset network", () => {
-		const error = refusalOf(new ProviderRegistry(mpesaReport({})), "operator");
+		const error = refusalOf(new ProviderRegistry(darajaReport({})), "operator");
 
 		expect(error.errorCode).toBe("PAYMENT_METHOD_INACTIVE");
 		expect(error.statusCode).toBe(400);
 		expect(error.context).toEqual({
-			provider: "mpesa",
+			provider: "daraja",
 			networks: [
 				{
 					id: "mpesa",
@@ -385,7 +363,10 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 
 	test("an operator refusal names the reason code, variable and fix and never a value", () => {
 		const env = { ...MPESA_COLLECT, DARAJA_ENVIRONMENT: "staging-7f3a" };
-		const error = refusalOf(new ProviderRegistry(mpesaReport(env)), "operator");
+		const error = refusalOf(
+			new ProviderRegistry(darajaReport(env)),
+			"operator",
+		);
 		const serialized = JSON.stringify({
 			message: error.message,
 			context: error.context,
@@ -393,7 +374,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 		});
 
 		expect(error.guidance?.action).toContain(
-			"invalid_variable DARAJA_ENVIRONMENT (MPESA_ENVIRONMENT_UNKNOWN): Set DARAJA_ENVIRONMENT to sandbox or production, or remove it to follow NODE_ENV",
+			"invalid_variable DARAJA_ENVIRONMENT (DARAJA_ENVIRONMENT_UNKNOWN): Set DARAJA_ENVIRONMENT to sandbox or production, or remove it to follow NODE_ENV",
 		);
 		for (const value of Object.values(env)) {
 			expect(serialized).not.toContain(value);
@@ -405,7 +386,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 
 		await expect(
 			initiateProviderPayment(
-				new ProviderRegistry(mpesaReport({})),
+				new ProviderRegistry(darajaReport({})),
 				queues,
 				intent(),
 			),
@@ -413,10 +394,10 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 		expect(added).toHaveLength(0);
 	});
 
-	test("a test-clock provider serves only rows on a test clock while M-PESA is inactive", () => {
-		const provider = createDarajaProvider(createDarajaClient());
-		const registry = new ProviderRegistry(mpesaReport({})).registerTestClock(
-			provider,
+	test("a test-clock adapter serves only rows on a test clock while M-PESA is inactive", () => {
+		const adapter = createTestDarajaAdapter();
+		const registry = new ProviderRegistry(darajaReport({})).registerTwin(
+			adapter,
 		);
 
 		expect(registry.has(PaymentProviders.DARAJA)).toBe(false);
@@ -424,19 +405,15 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 		expect(
 			registry.assertSupports(
 				PaymentProviders.DARAJA,
-				ProviderCapability.INITIATE_PUSH,
+				"collect.send",
 				"clock_1",
 			),
-		).toBe(provider);
-		expect(() => registry.resolve(PaymentProviders.DARAJA)).toThrow(
+		).toBe(adapter);
+		expect(() => registry.adapter(PaymentProviders.DARAJA)).toThrow(
 			expect.objectContaining({ errorCode: "PAYMENT_METHOD_INACTIVE" }),
 		);
 		expect(() =>
-			registry.assertSupports(
-				PaymentProviders.DARAJA,
-				ProviderCapability.INITIATE_PUSH,
-				"",
-			),
+			registry.assertSupports(PaymentProviders.DARAJA, "collect.send", ""),
 		).toThrow(
 			expect.objectContaining({ errorCode: "PAYMENT_METHOD_INACTIVE" }),
 		);
@@ -446,7 +423,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 describe("refuseDarajaRequests", () => {
 	test("an inactive network refuses every send and makes no HTTP call", async () => {
 		const fetch = vi.fn();
-		const registry = new ProviderRegistry(mpesaReport({}));
+		const registry = new ProviderRegistry(darajaReport({}));
 		const client = refuseDarajaRequests(
 			createDarajaClient({
 				fetch: fetch as unknown as NonNullable<
@@ -457,42 +434,63 @@ describe("refuseDarajaRequests", () => {
 		);
 		const sends = [
 			() =>
-				client.stkPush({
-					phone_number: "+254700000000",
-					amount: 1000,
-					account_reference: "INV-1",
-					transaction_desc: "Invoice",
-				}),
-			() => client.stkQuery({ checkout_request_id: "ws_CO_1" }),
-			() => client.reversalRequest({ transaction_id: "QKA1", amount: 1000 }),
+				client.stkPush(
+					{
+						phone_number: "+254700000000",
+						amount: 1000,
+						account_reference: "INV-1",
+						transaction_desc: "Invoice",
+					},
+					NO_CANCEL,
+				),
+			() => client.stkQuery({ checkout_request_id: "ws_CO_1" }, NO_CANCEL),
 			() =>
-				client.b2cPayment({
-					originator_conversation_id: "oc_1",
-					phone_number: "+254700000000",
-					amount: 1000,
-					command_id: "BusinessPayment",
-					remarks: "Refund",
-				}),
-			() => client.accountBalance({}),
-			() => client.transactionStatusQuery({ transaction_id: "QKA1" }),
+				client.reversalRequest(
+					{ transaction_id: "QKA1", amount: 1000 },
+					NO_CANCEL,
+				),
 			() =>
-				client.registerC2BUrls({
-					response_type: "Completed",
-					confirmation_url: "https://shop.example.co.ke/c",
-					validation_url: "https://shop.example.co.ke/v",
-				}),
-			() => client.pullTransactions({ start_date: "", end_date: "" }),
+				client.b2cPayment(
+					{
+						originator_conversation_id: "oc_1",
+						phone_number: "+254700000000",
+						amount: 1000,
+						command_id: "BusinessPayment",
+						remarks: "Refund",
+					},
+					NO_CANCEL,
+				),
+			() => client.accountBalance({}, NO_CANCEL),
 			() =>
-				client.simulateC2B({
-					command_id: "CustomerPayBillOnline",
-					amount: 1000,
-					msisdn: "254700000000",
-				}),
+				client.transactionStatusQuery({ transaction_id: "QKA1" }, NO_CANCEL),
 			() =>
-				client.registerPullUrls({
-					nominated_number: "254700000000",
-					callback_url: "https://shop.example.co.ke/pull",
-				}),
+				client.registerC2BUrls(
+					{
+						response_type: "Completed",
+						confirmation_url: "https://shop.example.co.ke/c",
+						validation_url: "https://shop.example.co.ke/v",
+					},
+					NO_CANCEL,
+				),
+			() =>
+				client.pullTransactions({ start_date: "", end_date: "" }, NO_CANCEL),
+			() =>
+				client.simulateC2B(
+					{
+						command_id: "CustomerPayBillOnline",
+						amount: 1000,
+						msisdn: "254700000000",
+					},
+					NO_CANCEL,
+				),
+			() =>
+				client.registerPullUrls(
+					{
+						nominated_number: "254700000000",
+						callback_url: "https://shop.example.co.ke/pull",
+					},
+					NO_CANCEL,
+				),
 		] as const;
 
 		for (const send of sends) {
@@ -513,34 +511,35 @@ describe("refuseDarajaRequests", () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
-	test("ten refused calls through the provider:daraja breaker leave it closed", async () => {
-		const registry = new ProviderRegistry(mpesaReport({}));
-		const client = refuseDarajaRequests(createDarajaClient(), () =>
-			registry.refusal(PaymentProviders.DARAJA, "operator"),
+	test("ten refused calls through the provider:daraja:mpesa breaker leave it closed", async () => {
+		const adapter = createTestInactiveDarajaAdapter(
+			createDarajaClient(),
+			new ProviderRegistry(darajaReport({})),
 		);
-		const breakers = createProviderCircuitBreakers();
+		const breakers = createDarajaBreakers(adapter);
 
 		for (let call = 0; call < 10; call += 1) {
 			await expect(
-				breakers.darajaFn.fire(() =>
-					client.stkQuery({ checkout_request_id: "ws_CO_1" }),
+				callDarajaThroughBreaker(breakers, null, "collect.query", (signal) =>
+					adapter.directClient.stkQuery(
+						{ checkout_request_id: "ws_CO_1" },
+						{ signal },
+					),
 				),
 			).rejects.toMatchObject({ errorCode: "PAYMENT_METHOD_INACTIVE" });
 		}
-		const { opened, closed } = breakers.darajaFn;
-		breakers.darajaFn.shutdown();
-		breakers.webhook.shutdown();
+		const { opened, closed } = darajaBreaker(breakers);
+		shutdownBreakers(breakers);
 
 		expect({ opened, closed }).toEqual({ opened: false, closed: true });
 	});
 });
 
-describe("DarajaProvider.initiate", () => {
+describe("initiateProviderPayment job", () => {
 	test("enqueues a payment-initiation job with the intent's fields", async () => {
-		const daraja = createDarajaProvider(createDarajaClient());
 		const { queues, added } = captureQueues();
 
-		await daraja.initiate({ queues }, intent());
+		await initiateProviderPayment(createDarajaRegistry(), queues, intent());
 
 		expect(added).toHaveLength(1);
 		expect(added[0]!.name).toBe(`payment:initiate:${PaymentProviders.DARAJA}`);
@@ -553,9 +552,7 @@ describe("DarajaProvider.initiate", () => {
 });
 
 describe("initiateProviderPayment", () => {
-	const registry = new ProviderRegistry().register(
-		createDarajaProvider(createDarajaClient()),
-	);
+	const registry = createDarajaRegistry();
 
 	test("routes a Daraja intent through the registry and enqueues it", async () => {
 		const { queues, added } = captureQueues();

@@ -440,10 +440,10 @@ export const paymentAttemptsBackfill: MigrationStep = {
 				["Payments", `${needed} payment intents need an attempt row`],
 				[
 					"Missing",
-					'DARAJA_BUSINESS_SHORT_CODE, or daraja.tillNumber with daraja.transactionType "till"',
+					"DARAJA_BUSINESS_SHORT_CODE, or DARAJA_TILL_NUMBER with DARAJA_TRANSACTION_TYPE=till",
 				],
 			],
-			fix: "Set DARAJA_BUSINESS_SHORT_CODE in .env to the shortcode payments were made to, then run:",
+			fix: "Set DARAJA_BUSINESS_SHORT_CODE in .env to the shortcode payments were made to, or set DARAJA_TRANSACTION_TYPE=till and DARAJA_TILL_NUMBER to the till number, then run:",
 		};
 	},
 };

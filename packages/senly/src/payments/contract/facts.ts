@@ -78,4 +78,5 @@ export type ProviderResult =
 export type StartResult<Started> =
 	| Started
 	| { kind: "refused"; providerCode: string }
+	| { kind: "not_sent"; reason: "request_not_sent" }
 	| { kind: "outcome_unknown" };

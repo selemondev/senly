@@ -11,8 +11,8 @@ import {
 import type {
 	BalanceRequestInput,
 	BalanceRequestResult,
-	InboundHandled,
 	InboundRequest,
+	InboundResult,
 	LookupInput,
 	LookupResult,
 	NetworkCheck,
@@ -69,6 +69,7 @@ const description: ProviderDescription = {
 
 const sendInput: SendInput = {
 	reference: "pat_1",
+	idempotencyKey: "pat_1",
 	network: "mpesa",
 	assetId: "KES",
 	payer: "254708000001",
@@ -145,7 +146,8 @@ const fakeAdapter = () => {
 			async (
 				_request: InboundRequest,
 				_signal: AbortSignal,
-			): Promise<InboundHandled> => ({
+			): Promise<InboundResult> => ({
+				kind: "accepted",
 				eventId: null,
 				providerCode: null,
 				facts: [],
@@ -229,7 +231,12 @@ const fakeAdapter = () => {
 			query: ports.query,
 			lookup: ports.lookup,
 		},
-		inbound: { routes: [], verify: ports.verify, handle: ports.handle },
+		inbound: {
+			routes: {
+				stk: { method: "POST", path: "/stk", handle: ports.handle },
+			},
+			verify: ports.verify,
+		},
 		observe: {
 			streams: () => [
 				{
@@ -246,7 +253,15 @@ const fakeAdapter = () => {
 		refund: { start: ports.refundStart, query: ports.refundQuery },
 		payout: { start: ports.payoutStart, query: ports.payoutQuery },
 		balance: { accounts: () => [], request: ports.balanceRequest },
-		errors: { map: (code) => code },
+		errors: {
+			codes: {
+				collect: new Map(),
+				refund: new Map(),
+				payout: new Map(),
+				balance: new Map(),
+			},
+			fallback: "provider_error",
+		},
 		check: ports.check,
 	};
 	return { adapter, ports };
@@ -617,6 +632,7 @@ describe("send, refund.start, payout.start and balance.request", () => {
 		await expect(
 			calls.refundStart({
 				reference: "re_1",
+				idempotencyKey: "re_1",
 				network: "mpesa",
 				receipt: "SKJ1",
 				assetId: "KES",
@@ -630,6 +646,7 @@ describe("send, refund.start, payout.start and balance.request", () => {
 		await expect(
 			calls.payoutStart({
 				reference: "po_1",
+				idempotencyKey: "po_1",
 				network: "mpesa",
 				assetId: "KES",
 				amount: 100n,

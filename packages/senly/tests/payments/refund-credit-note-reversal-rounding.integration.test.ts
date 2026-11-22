@@ -26,9 +26,15 @@ import { createCreditNote } from "@/core/credit-notes/credit-notes";
 import { stripPrefix } from "@/core/db/utils";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
+import type { ReversalRequest } from "@/core/providers/daraja/types";
 import { handleRefundInitiation } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import {
+	createPassThroughBreakers,
+	stubDarajaReversal,
+} from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -73,6 +79,7 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
@@ -194,15 +201,13 @@ describe.skipIf(skip !== null)(
 					asResponse: true,
 				}),
 			);
-			const reverse = vi.fn(async () => ({
-				accepted: true,
-				originatorConversationId: "oc_rounding",
-				conversationId: "AG_rounding",
-				raw: { ResponseCode: "0" },
+			const reverse = vi.fn(async (_input: ReversalRequest) => ({
+				OriginatorConversationID: "oc_rounding",
+				ConversationID: "AG_rounding",
+				ResponseCode: "0",
+				ResponseDescription: "Accept the service request successfully.",
 			}));
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
-			} as never);
+			stubDarajaReversal(paymentRegistry, reverse);
 			await handleRefundInitiation(
 				{
 					refund_id: refund.body.id,
@@ -213,14 +218,10 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				kit.adapter,
 				VERSION as never,
-				{
-					darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-				} as never,
+				createPassThroughBreakers(),
 				{} as never,
 			);
-			const reversedMinorUnits = (
-				reverse.mock.calls[0] as unknown as [{ amount: number }]
-			)[0].amount;
+			const reversedMinorUnits = reverse.mock.calls[0]![0].amount;
 			const balance = Number(
 				(await kit.internalAdapter.findCustomerById(customer.id))?.balance,
 			);

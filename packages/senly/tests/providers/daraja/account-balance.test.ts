@@ -16,7 +16,9 @@ import {
 import { processDarajaCallback } from "@/core/providers/daraja/process";
 import { drainDeliveries } from "@/core/providers/daraja/simulator";
 import { createSimulatorFetch } from "@/core/providers/daraja/simulator/fetch";
+import type { AccountBalanceRequest } from "@/core/providers/daraja/types";
 import type { $fetch } from "@/core/utils/fetch";
+import { NO_CANCEL } from "@/test-support/daraja";
 
 const fetchMock = vi.fn();
 // SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
@@ -89,6 +91,8 @@ const documentedResult = (overrides?: {
 };
 
 beforeEach(() => {
+	vi.stubEnv("DARAJA_CONSUMER_KEY", "consumer-key");
+	vi.stubEnv("DARAJA_CONSUMER_SECRET", "consumer-secret");
 	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
 	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
 	vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
@@ -103,7 +107,7 @@ afterEach(() => {
 
 describe("Account Balance request", () => {
 	test("posts to /mpesa/accountbalance/v1/query", async () => {
-		await client().accountBalance();
+		await client().accountBalance({}, NO_CANCEL);
 
 		expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(
 			"/mpesa/accountbalance/v1/query",
@@ -111,7 +115,7 @@ describe("Account Balance request", () => {
 	});
 
 	test("sends the documented fields for the primary shortcode", async () => {
-		await client().accountBalance();
+		await client().accountBalance({}, NO_CANCEL);
 
 		expect(sentBody()).toEqual({
 			Initiator: "testapi",
@@ -126,16 +130,19 @@ describe("Account Balance request", () => {
 	});
 
 	test("sends caller Remarks", async () => {
-		await client().accountBalance({ remarks: "Float check" });
+		await client().accountBalance({ remarks: "Float check" }, NO_CANCEL);
 
 		expect(sentBody().Remarks).toBe("Float check");
 	});
 
 	test("sends explicit result and timeout URLs unchanged", async () => {
-		await client().accountBalance({
-			result_url: "https://acme.test/balance/result",
-			timeout_url: "https://acme.test/balance/timeout",
-		});
+		await client().accountBalance(
+			{
+				result_url: "https://acme.test/balance/result",
+				timeout_url: "https://acme.test/balance/timeout",
+			},
+			NO_CANCEL,
+		);
 
 		expect(sentBody()).toMatchObject({
 			ResultURL: "https://acme.test/balance/result",
@@ -144,14 +151,16 @@ describe("Account Balance request", () => {
 	});
 
 	test("returns the acknowledgement ids", async () => {
-		await expect(client().accountBalance()).resolves.toMatchObject({
-			OriginatorConversationID: "515-5258085-1",
-			ConversationID: "AG_20220221_201035c8b2d9e2f2d4a9",
-		});
+		await expect(client().accountBalance({}, NO_CANCEL)).resolves.toMatchObject(
+			{
+				OriginatorConversationID: "515-5258085-1",
+				ConversationID: "AG_20220221_201035c8b2d9e2f2d4a9",
+			},
+		);
 	});
 
 	test("sends no OriginatorConversationID of its own", async () => {
-		await client().accountBalance();
+		await client().accountBalance({}, NO_CANCEL);
 
 		expect(sentBody()).not.toHaveProperty("OriginatorConversationID");
 	});
@@ -162,7 +171,10 @@ describe("Account Balance request", () => {
 		["an unknown app", { app: "third" }],
 	])("refuses %s before anything is sent", async (_, patch) => {
 		const error = await rejection(() =>
-			client().accountBalance(patch as never),
+			client().accountBalance(
+				Object.assign<AccountBalanceRequest, object>({}, patch),
+				NO_CANCEL,
+			),
 		);
 
 		expect(fetchMock).not.toHaveBeenCalled();
@@ -174,7 +186,7 @@ describe("Account Balance request", () => {
 	test("refuses a request without an initiator before anything is sent", async () => {
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "");
 
-		const error = await rejection(() => client().accountBalance());
+		const error = await rejection(() => client().accountBalance({}, NO_CANCEL));
 
 		expect(error.message).toMatch(/initiator/i);
 		expect(fetchMock).not.toHaveBeenCalled();
@@ -183,7 +195,7 @@ describe("Account Balance request", () => {
 	test("refuses a request without a security credential before anything is sent", async () => {
 		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "");
 
-		const error = await rejection(() => client().accountBalance());
+		const error = await rejection(() => client().accountBalance({}, NO_CANCEL));
 
 		expect(error.message).toMatch(/security credential/i);
 		expect(fetchMock).not.toHaveBeenCalled();
@@ -198,7 +210,7 @@ describe("Account Balance for the second Daraja app", () => {
 	});
 
 	test("the b2c app queries the B2C short code with the B2C initiator", async () => {
-		await client().accountBalance({ app: "b2c" });
+		await client().accountBalance({ app: "b2c" }, NO_CANCEL);
 
 		expect(sentBody()).toMatchObject({
 			PartyA: "600998",
@@ -208,7 +220,7 @@ describe("Account Balance for the second Daraja app", () => {
 	});
 
 	test("the primary app keeps the primary short code and initiator", async () => {
-		await client().accountBalance({ app: "primary" });
+		await client().accountBalance({ app: "primary" }, NO_CANCEL);
 
 		expect(sentBody()).toMatchObject({
 			PartyA: "174379",
@@ -221,7 +233,7 @@ describe("Account Balance for the second Daraja app", () => {
 		vi.stubEnv("DARAJA_B2C_SECURITY_CREDENTIAL", "");
 
 		const error = await rejection(() =>
-			client().accountBalance({ app: "b2c" }),
+			client().accountBalance({ app: "b2c" }, NO_CANCEL),
 		);
 
 		expect(error.message).toMatch(/security credential/i);
@@ -240,7 +252,7 @@ describe("Account Balance rejections", () => {
 			error: null,
 		});
 
-		const error = await rejection(() => client().accountBalance());
+		const error = await rejection(() => client().accountBalance({}, NO_CANCEL));
 
 		expect(error.errorCode).toBe(expected);
 		expect(error.context?.provider_code).toBe(ResponseCode);
@@ -252,7 +264,7 @@ describe("Account Balance rejections", () => {
 	test("an unreadable acknowledgement is an ambiguous outcome", async () => {
 		fetchMock.mockResolvedValue({ data: { ResponseCode: "0" }, error: null });
 
-		const error = await rejection(() => client().accountBalance());
+		const error = await rejection(() => client().accountBalance({}, NO_CANCEL));
 
 		expect(classifyProviderInitiationFailure(error)).toEqual({
 			kind: "ambiguous_transport_failure",
@@ -475,7 +487,7 @@ describe("issuing an Account Balance query", () => {
 		const { redis, store } = redisStub();
 		const accountBalance = vi.fn(async () => ack);
 
-		await issueAccountBalanceQuery({ accountBalance }, redis);
+		await issueAccountBalanceQuery({ accountBalance }, redis, {}, NO_CANCEL);
 
 		expect(store.get(issuedRequestKey("515-5258085-1"))).toEqual({
 			kind: "account_balance",
@@ -488,7 +500,12 @@ describe("issuing an Account Balance query", () => {
 		const { redis } = redisStub();
 		const accountBalance = vi.fn(async () => ack);
 
-		await issueAccountBalanceQuery({ accountBalance }, redis, { app: "b2c" });
+		await issueAccountBalanceQuery(
+			{ accountBalance },
+			redis,
+			{ app: "b2c" },
+			NO_CANCEL,
+		);
 
 		await expect(findIssuedRequest(redis, "515-5258085-1")).resolves.toEqual({
 			kind: "account_balance",
@@ -504,7 +521,7 @@ describe("issuing an Account Balance query", () => {
 		});
 
 		await expect(
-			issueAccountBalanceQuery({ accountBalance }, redis),
+			issueAccountBalanceQuery({ accountBalance }, redis, {}, NO_CANCEL),
 		).rejects.toThrow("socket hang up");
 		expect(store.size).toBe(0);
 	});
@@ -747,7 +764,12 @@ describe("the test-clock simulator", () => {
 			baseURL: "https://acme.test/api/billing",
 			fetch: createSimulatorFetch(deps),
 		});
-		const response = await issueAccountBalanceQuery(simulated, redis);
+		const response = await issueAccountBalanceQuery(
+			simulated,
+			redis,
+			{},
+			NO_CANCEL,
+		);
 		await drainDeliveries("tc_balance");
 		return { response, deliveries, store };
 	};

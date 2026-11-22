@@ -1,5 +1,6 @@
 import type { PublicLogger } from "@senly/logger";
 
+import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
 import {
 	isStkReceiptContradicted,
 	issueTransactionStatusQuery,
@@ -77,7 +78,10 @@ export const verifyStkReceipt = async (
 			deps.client,
 			deps.redis,
 			{ transaction_id: receipt },
-			{ stkReceipt: { callback: job.callback } },
+			{
+				signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
+				stkReceipt: { callback: job.callback },
+			},
 		);
 	} catch (error) {
 		deps.logger.warn(

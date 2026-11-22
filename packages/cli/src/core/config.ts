@@ -18,7 +18,6 @@ export interface LoadedConfig {
 			billingTimeZone?: string;
 			database?: unknown;
 			plugins?: { id: string }[];
-			daraja?: { transactionType?: string; tillNumber?: string };
 		};
 	};
 	basePath: string;

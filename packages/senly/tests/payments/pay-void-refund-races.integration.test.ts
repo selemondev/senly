@@ -29,9 +29,13 @@ import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { createRefund } from "@/core/api/routes/refunds/index";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import type { PaymentContext } from "@/core/types/context";
-import type { InternalQueues } from "@/core/types/queues.interface";
+import type {
+	InternalQueues,
+	PaymentJobData,
+} from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -59,12 +63,28 @@ describe.skipIf(skip !== null)(
 		let kit: TestDatabase;
 		let context: PaymentContext;
 		let pushes: string[];
+		const queuedJobIds = new Set<string>();
 
 		beforeAll(async () => {
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
 			const queue = { add: async () => ({ id: randomUUID() }) };
+			const paymentQueue = {
+				add: async (
+					_name: string,
+					job: PaymentJobData,
+					opts: { jobId?: string } = {},
+				) => {
+					const id = opts.jobId ?? randomUUID();
+					if (job.type === "payment_initiation" && !queuedJobIds.has(id)) {
+						pushes.push(stripPrefix(job.data.payment_intent_id));
+					}
+					queuedJobIds.add(id);
+					return { id };
+				},
+			};
 			context = {
 				options: {
 					version: DEFAULT_VERSION,
@@ -87,7 +107,7 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: {
-					payment: queue,
+					payment: paymentQueue,
 					invoice: queue,
 					subscription: queue,
 					email: queue,
@@ -105,11 +125,6 @@ describe.skipIf(skip !== null)(
 				},
 				paymentRegistry,
 			} as unknown as PaymentContext;
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				initiate: async (_deps: unknown, intent: { id: string }) => {
-					pushes.push(stripPrefix(intent.id));
-				},
-			} as never);
 		}, 120_000);
 
 		afterAll(async () => {
@@ -121,6 +136,7 @@ describe.skipIf(skip !== null)(
 		beforeEach(async () => {
 			await kit.reset();
 			pushes = [];
+			queuedJobIds.clear();
 		});
 
 		const call = async (

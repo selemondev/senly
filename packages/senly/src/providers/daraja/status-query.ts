@@ -81,12 +81,15 @@ export const issueTransactionStatusQuery = async (
 	client: Pick<DarajaClient, "transactionStatusQuery">,
 	redis: Pick<RedisClient, "set">,
 	request: TransactionStatusQueryRequest,
-	options?: {
+	options: {
+		signal: AbortSignal;
 		c2bConfirmation?: ProtectedC2BConfirmation;
 		stkReceipt?: { callback: PaymentCallbackJobData };
 	},
 ): Promise<TransactionStatusQueryResponse> => {
-	const ack = await client.transactionStatusQuery(request);
+	const ack = await client.transactionStatusQuery(request, {
+		signal: options.signal,
+	});
 	if (!ack.OriginatorConversationID) {
 		throw new Error(
 			"Daraja transaction status acknowledgement has no OriginatorConversationID.",

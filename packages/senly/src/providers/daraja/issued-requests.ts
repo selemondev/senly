@@ -3,6 +3,7 @@ import * as z from "zod";
 import type { RedisClient } from "@/core/types/redis";
 
 import { DARAJA_APPS } from "./apps";
+import type { DarajaCallOptions } from "./client";
 import type {
 	AccountBalanceRequest,
 	AccountBalanceResponse,
@@ -39,13 +40,14 @@ export const issueB2CPayment = async (
 	client: Pick<DarajaClient, "b2cPayment">,
 	redis: Pick<RedisClient, "set">,
 	request: B2CPaymentRequest,
+	call: DarajaCallOptions,
 ): Promise<B2CPaymentResponse> => {
 	await redis.set<IssuedRequest>(
 		issuedRequestKey(request.originator_conversation_id),
 		{ kind: "b2c" },
 		ISSUED_REQUEST_TTL_MS,
 	);
-	const ack = await client.b2cPayment(request);
+	const ack = await client.b2cPayment(request, call);
 	await redis.set<IssuedRequest>(
 		issuedRequestKey(request.originator_conversation_id),
 		{ kind: "b2c", conversation_id: ack.ConversationID },
@@ -57,9 +59,10 @@ export const issueB2CPayment = async (
 export const issueAccountBalanceQuery = async (
 	client: Pick<DarajaClient, "accountBalance">,
 	redis: Pick<RedisClient, "set">,
-	request: AccountBalanceRequest = {},
+	request: AccountBalanceRequest,
+	call: DarajaCallOptions,
 ): Promise<AccountBalanceResponse> => {
-	const ack = await client.accountBalance(request);
+	const ack = await client.accountBalance(request, call);
 	await redis.set<IssuedRequest>(
 		issuedRequestKey(ack.OriginatorConversationID),
 		{

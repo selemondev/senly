@@ -1,4 +1,4 @@
-import { Currency, PaymentProviders, TransactionStatus } from "@senly/shared";
+import { Currency, PaymentProviders } from "@senly/shared";
 import {
 	afterAll,
 	afterEach,
@@ -16,12 +16,13 @@ import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
-import type { NormalizedTransactionState } from "@/core/payments/provider-registry";
+import type { STKQueryResponse } from "@/core/providers/daraja/types";
 import { handlePaymentStatusPoll } from "@/core/queue/workers/worker";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -31,12 +32,20 @@ import {
 
 const paymentRegistry = createTestPaymentRegistry();
 
-const pending = (reference: string): NormalizedTransactionState => ({
-	status: null,
-	providerReference: reference,
-	amount: null,
-	raw: { ResponseCode: "0", ResultCode: "4999" },
+const queryAnswer = (
+	reference: string,
+	resultCode: string,
+): STKQueryResponse => ({
+	ResponseCode: "0",
+	ResponseDescription: "The service request has been accepted successfully",
+	MerchantRequestID: `mr_${reference}`,
+	CheckoutRequestID: reference,
+	ResultCode: resultCode,
+	ResultDesc: "",
 });
+
+const pending = (reference: string): STKQueryResponse =>
+	queryAnswer(reference, "4999");
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"status poll bookkeeping (real Postgres)",
@@ -127,20 +136,17 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			).rows[0]!;
 
 		const stubProvider = (
-			answer: (reference: string) => Promise<NormalizedTransactionState>,
+			answer: (reference: string) => Promise<STKQueryResponse>,
 		) => {
 			const queried: string[] = [];
-			// SAFETY: the poll reads only queryStatus from the resolved provider.
-			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
-				queryStatus: async ({
-					providerTransactionId,
-				}: {
-					providerTransactionId: string;
-				}) => {
-					queried.push(providerTransactionId);
-					return answer(providerTransactionId);
-				},
-			} as never);
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue(
+				createTestDarajaAdapter({
+					stkQuery: async ({ checkout_request_id }) => {
+						queried.push(checkout_request_id);
+						return answer(checkout_request_id);
+					},
+				}),
+			);
 			return queried;
 		};
 
@@ -262,12 +268,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				canceledMinutesAgo: 30,
 				cancellationReason: "payment_superseded",
 			});
-			stubProvider(async (reference) => ({
-				status: TransactionStatus.FAILED,
-				providerReference: reference,
-				amount: null,
-				raw: { ResponseCode: "0", ResultCode: "1032" },
-			}));
+			stubProvider(async (reference) => queryAnswer(reference, "1032"));
 
 			const outcome = await poll();
 

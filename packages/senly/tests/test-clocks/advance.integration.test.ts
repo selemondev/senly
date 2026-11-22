@@ -44,6 +44,7 @@ import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION, type ApiVersion } from "@/core/utils/version";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -139,7 +140,9 @@ describe.skipIf(unavailable !== null)(
 			queues,
 			apiVersion: DEFAULT_VERSION,
 			breakers: createProviderCircuitBreakers(),
-			darajaClient: createDarajaClient({ getBaseURL: () => BASE_URL }),
+			darajaAdapter: createTestDarajaAdapter(
+				createDarajaClient({ getBaseURL: () => BASE_URL }),
+			),
 		});
 
 		let seq = 0;

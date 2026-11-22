@@ -1,10 +1,14 @@
 import { ApiError } from "@senly/errors";
 import { UnrecoverableError } from "bullmq";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 
 import { PaymentProgress } from "@/core/payments/progress-events";
 import { processStkCallback } from "@/core/providers/daraja/process";
-import type { STKPushResponse } from "@/core/providers/daraja/types";
+import type {
+	DarajaClient,
+	STKPushResponse,
+	STKQueryRequest,
+} from "@/core/providers/daraja/types";
 import {
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
@@ -13,6 +17,12 @@ import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createPassThroughBreakers,
+	fakeDarajaBreaker,
+	NO_CANCEL,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const workerContext = {
@@ -29,9 +39,7 @@ const jobData = {
 	provider_account_id: "default",
 };
 
-const passThroughBreaker = {
-	darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-};
+const passThroughBreaker = createPassThroughBreakers();
 
 const ack = (n: number) => ({
 	MerchantRequestID: `mr_${n}`,
@@ -151,7 +159,7 @@ describe("payment initiation job re-run", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testDarajaAdapterFor(client),
 		);
 
 		expect({
@@ -181,7 +189,7 @@ describe("payment initiation job re-run", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testDarajaAdapterFor(client),
 		);
 
 		expect(pushes).toHaveLength(0);
@@ -209,7 +217,7 @@ describe("payment initiation job re-run", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testDarajaAdapterFor(client),
 		);
 		expect(intent.provider_transaction_id).toBeNull();
 		const [statusCheck] = added;
@@ -224,7 +232,7 @@ describe("payment initiation job re-run", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testDarajaAdapterFor(client),
 		);
 		const callback = await processStkCallback(
 			{
@@ -266,7 +274,7 @@ describe("payment initiation after a definitive STK rejection", () => {
 				adapter,
 				queues as never,
 				passThroughBreaker as never,
-				() => client as never,
+				testDarajaAdapterFor(client),
 			);
 
 		await expect(run()).rejects.toBeInstanceOf(UnrecoverableError);
@@ -333,7 +341,7 @@ describe("status check left over from an earlier confirm attempt", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testDarajaAdapterFor(client),
 		);
 
 		expect({ queried, queued: added }).toEqual({ queried: [], queued: [] });
@@ -359,7 +367,7 @@ describe("status check left over from an earlier confirm attempt", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testDarajaAdapterFor(client),
 		);
 
 		expect({
@@ -379,11 +387,18 @@ describe("status check left over from an earlier confirm attempt", () => {
 			},
 		});
 		const { added, queues } = recordingQueues();
-		const queried: unknown[] = [];
-		const client = {
-			stkQuery: async (input: unknown) => {
+		const queried: STKQueryRequest[] = [];
+		const client: Partial<DarajaClient> = {
+			stkQuery: async (input) => {
 				queried.push(input);
-				return {};
+				return {
+					ResponseCode: "0",
+					ResponseDescription: "",
+					MerchantRequestID: "mr_A",
+					CheckoutRequestID: "ws_CO_A",
+					ResultCode: "4999",
+					ResultDesc: "",
+				};
 			},
 		};
 
@@ -402,7 +417,7 @@ describe("status check left over from an earlier confirm attempt", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testDarajaAdapterFor(client),
 		);
 
 		expect({
@@ -431,7 +446,7 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 
 	const run = (
 		adapter: InternalAdapter,
-		client: unknown,
+		client: Partial<DarajaClient>,
 		breaker: unknown = passThroughBreaker,
 	) =>
 		handlePaymentInitiation(
@@ -440,7 +455,7 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 			adapter,
 			recordingQueues().queues as never,
 			breaker as never,
-			() => client as never,
+			testDarajaAdapterFor(client),
 		);
 
 	test("a definitive rejection leaves the new attempt's claim and error alone", async () => {
@@ -465,16 +480,12 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 
 	test("an open breaker leaves the new attempt's claim alone", async () => {
 		const { intent, adapter, reconfirm } = reconfirmDuringPush();
-		const openBreaker = {
-			darajaFn: {
-				fire: async () => {
-					reconfirm();
-					throw Object.assign(new Error("Breaker is open"), {
-						code: "EOPENBREAKER",
-					});
-				},
-			},
-		};
+		const openBreaker = fakeDarajaBreaker(async () => {
+			reconfirm();
+			throw Object.assign(new Error("Breaker is open"), {
+				code: "EOPENBREAKER",
+			});
+		});
 
 		await expect(run(adapter, {}, openBreaker)).rejects.toMatchObject({
 			code: "EOPENBREAKER",
@@ -526,14 +537,11 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 		const { intent, adapter, reconfirm } = reconfirmDuringPush();
 		const { added, queues } = recordingQueues();
 		const late = Promise.withResolvers<STKPushResponse>();
-		const timingOutBreaker = {
-			darajaFn: {
-				fire: async (fn: () => Promise<unknown>) => {
-					void fn();
-					throw new TypeError("socket hang up");
-				},
-			},
-		};
+		const pushes: Array<Promise<unknown>> = [];
+		const timingOutBreaker = fakeDarajaBreaker(async (run) => {
+			pushes.push(run(NO_CANCEL.signal));
+			throw new TypeError("socket hang up");
+		});
 
 		await handlePaymentInitiation(
 			{ ...jobData, initiation_attempt: "attempt_1" } as never,
@@ -541,24 +549,44 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 			adapter,
 			queues as never,
 			timingOutBreaker as never,
-			() => ({ stkPush: () => late.promise }) as never,
+			testDarajaAdapterFor({ stkPush: () => late.promise }),
 		);
 		reconfirm();
 		late.resolve(ack(1));
-		await vi.waitFor(() =>
-			expect(intent.provider_metadata.earlier_checkout_request_ids).toEqual([
-				"ws_CO_1",
-			]),
+		await Promise.all(pushes);
+
+		const settlement = recordingQueues();
+		// SAFETY: STK callback processing reads only payment.add from the queues and version from the options.
+		const callback = await processStkCallback(
+			{
+				internalAdapter: adapter,
+				internalQueues: settlement.queues as never,
+				options: { version: DEFAULT_VERSION } as SenlyOptions,
+			},
+			stkSuccessCallback(1),
+			{ attestedIntentId: "pi_1" },
 		);
-		const drained = Promise.withResolvers<void>();
-		setImmediate(drained.resolve);
-		await drained.promise;
 
 		expect({
+			pushes: pushes.length,
 			stored: intent.provider_transaction_id,
+			earlier: intent.provider_metadata.earlier_checkout_request_ids,
 			claimed: intent.provider_metadata.initiation_sent_attempt,
 			queued: added,
-		}).toEqual({ stored: null, claimed: "attempt_2", queued: [] });
+			matched: callback.matched,
+			settles: settlement.added.map((job) => [
+				job.type,
+				job.data.payment_intent_id,
+			]),
+		}).toEqual({
+			pushes: 1,
+			stored: null,
+			earlier: undefined,
+			claimed: "attempt_2",
+			queued: [],
+			matched: true,
+			settles: [["callback", "pi_1"]],
+		});
 	});
 
 	test.each([
@@ -596,7 +624,7 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 			adapter,
 			recordingQueues().queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testDarajaAdapterFor(client),
 		).catch(() => {});
 
 		expect(
@@ -630,7 +658,7 @@ describe("status-check scheduling fails after the prompt was stored", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => ({ stkPush: async () => ack(1) }) as never,
+			testDarajaAdapterFor({ stkPush: async () => ack(1) }),
 		);
 
 		const callback = await processStkCallback(

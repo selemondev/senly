@@ -25,6 +25,7 @@ import {
 	resolveReversalTransactionId,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
+import type { ReversalRequest } from "@/core/providers/daraja/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -38,6 +39,12 @@ import type {
 	PaymentCallbackJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createPassThroughBreakers,
+	stubDarajaReversal,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -51,9 +58,7 @@ const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
 
-const breakers = {
-	darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-} as never;
+const breakers = createPassThroughBreakers();
 
 const OTHER_PAYER = "254799999990";
 
@@ -75,7 +80,7 @@ describe.skipIf(skip !== null)(
 				lazyConnect: true,
 			});
 			await raw.connect();
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 			queues = createQueues({
 				connection: redis.connection,
 				prefix: `test-stk-claim-phone-${Math.trunc(process.hrtime()[1]).toString(36)}`,
@@ -199,7 +204,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				() => ({ stkQuery }) as never,
+				testDarajaAdapterFor({ stkQuery }),
 			);
 			for (const job of await queues.payment.getJobs([
 				"waiting",
@@ -214,7 +219,11 @@ describe.skipIf(skip !== null)(
 					kit.internalAdapter,
 					kit.adapter,
 					DEFAULT_VERSION,
-					{ queues, breakers, darajaClientFor: () => ({ stkQuery }) as never },
+					{
+						queues,
+						breakers,
+						darajaAdapterFor: testDarajaAdapterFor({ stkQuery }),
+					},
 				);
 			}
 
@@ -276,17 +285,13 @@ describe.skipIf(skip !== null)(
 				[RefundStatus.PENDING],
 				{ status: RefundStatus.PROCESSING },
 			);
-			const reverse = vi.fn(
-				async (input: { providerTransactionId: string }) => ({
-					accepted: true,
-					originatorConversationId: `oc_${input.providerTransactionId}`,
-					conversationId: "c_1",
-					raw: {},
-				}),
-			);
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
-			} as never);
+			const reverse = vi.fn(async (input: ReversalRequest) => ({
+				OriginatorConversationID: `oc_${input.transaction_id}`,
+				ConversationID: "c_1",
+				ResponseCode: "0",
+				ResponseDescription: "Accept the service request successfully.",
+			}));
+			stubDarajaReversal(paymentRegistry, reverse);
 			await handleRefundInitiation(
 				{
 					refund_id: refund.id,
@@ -300,7 +305,7 @@ describe.skipIf(skip !== null)(
 				breakers,
 				{} as never,
 			);
-			return reverse.mock.calls.map(([input]) => input.providerTransactionId);
+			return reverse.mock.calls.map(([input]) => input.transaction_id);
 		};
 
 		test("a receipt from another payer phone carrying an STK payment's AccountReference and amount is not claimed as that payment's receipt", async () => {

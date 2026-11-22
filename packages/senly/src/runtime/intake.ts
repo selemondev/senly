@@ -22,7 +22,7 @@ import {
 import { sealCallbackIntake } from "@/core/providers/daraja/callback-replay";
 import { assertDarajaCallbackIp } from "@/core/providers/daraja/callback-source";
 import { buildC2BValidationResponse } from "@/core/providers/daraja/contracts";
-import { normalizeShortCode } from "@/core/providers/daraja/utils";
+import { configuredDarajaShortCode } from "@/core/providers/daraja/utils";
 import type { PaymentContext } from "@/core/types/context";
 import type { CallbackIntakeJobData } from "@/core/types/queues.interface";
 import { getCallbackSourceIp } from "@/core/utils/request-ip";
@@ -105,7 +105,7 @@ const isForeignShortCode = (body: string): boolean => {
 	if (!callback.success) return false;
 	let configured: string;
 	try {
-		configured = normalizeShortCode();
+		configured = configuredDarajaShortCode();
 	} catch {
 		return false;
 	}

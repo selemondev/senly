@@ -15,8 +15,8 @@ import {
 
 import { startInvoiceTokenPayment } from "@/core/api/routes/pay/index";
 import { requirePaymentPhoneNumber } from "@/core/api/routes/pay/link-payment";
-import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
+import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
 import {
 	handlePaymentStatusCheck,
 	handlePaymentStatusPoll,
@@ -24,6 +24,10 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createDarajaBreakers,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -195,19 +199,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					context,
 					kit.internalAdapter,
 					queues,
-					createProviderCircuitBreakers(),
-					() => ({ stkQuery: async () => pending }) as never,
+					createDarajaBreakers(),
+					testDarajaAdapterFor({ stkQuery: async () => pending } as never),
 				);
 			}
 
-			// SAFETY: the poll reads only queryStatus from the resolved provider.
-			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
-				queryStatus: async () => ({
-					status: null,
-					providerReference: CHECKOUT,
-					amount: null,
-					raw: pending,
-				}),
+			// SAFETY: the poll reads only id and gaps.unreceiptedQuery from the M-PESA adapter.
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue({
+				id: DARAJA_PROVIDER_ID,
+				gaps: { unreceiptedQuery: async () => pending },
 			} as never);
 			let polls = 0;
 			for (

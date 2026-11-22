@@ -18,10 +18,13 @@ import { createSenly } from "@/core/init";
 import { describeProviders } from "@/core/providers/catalog";
 import { darajaConsumerCredentials } from "@/core/providers/daraja/apps";
 import { getCallbackTokenSecret } from "@/core/providers/daraja/callback-token";
-import { resolveMpesaEnvironment } from "@/core/providers/daraja/certificates";
 import {
+	requireDarajaSettings,
+	resolveDarajaEnvironment,
+} from "@/core/providers/daraja/settings";
+import {
+	configuredDarajaShortCode,
 	generatePassword,
-	normalizeShortCode,
 } from "@/core/providers/daraja/utils";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import type { SenlyOptions } from "@/core/types/init";
@@ -162,16 +165,17 @@ describeRedis("provider activation at startup", () => {
 			process.env.DARAJA_ENVIRONMENT = "production";
 		});
 
-		expect(generatePassword("20261119120000")).toBe(
+		const settings = requireDarajaSettings();
+		expect(generatePassword(settings.collect, "20261119120000")).toBe(
 			Buffer.from("600123pk_acme_c42e20261119120000").toString("base64"),
 		);
-		expect(darajaConsumerCredentials("primary")).toEqual({
+		expect(darajaConsumerCredentials(settings, "primary")).toEqual({
 			key: "ck_acme_7f3a",
 			secret: "cs_acme_91bd",
 		});
 		expect(getCallbackTokenSecret()).toBe("cbt_acme_5d");
-		expect(normalizeShortCode()).toBe("600123");
-		expect(resolveMpesaEnvironment()).toBe("sandbox");
+		expect(configuredDarajaShortCode()).toBe("600123");
+		expect(resolveDarajaEnvironment()).toBe("sandbox");
 		const message =
 			"Payment providers: M-PESA active (ports collect; warnings: missing_variable DARAJA_INITIATOR_NAME | missing_variable DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD).";
 		expect(lines).toEqual([{ level: "warn", message }]);

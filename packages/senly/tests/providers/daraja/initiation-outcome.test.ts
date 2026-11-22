@@ -14,6 +14,7 @@ import {
 } from "@/core/providers/daraja/initiation-outcome";
 import { initFetch } from "@/core/utils/fetch";
 import type { $fetch } from "@/core/utils/fetch";
+import { NO_CANCEL } from "@/test-support/daraja";
 
 const UNKNOWN = { kind: "ambiguous_transport_failure" };
 const REJECTED = { kind: "definitive_rejection" };
@@ -44,22 +45,30 @@ const failureOf = (call: () => Promise<unknown>) =>
 
 const stkPushFailure = (error: DarajaHttpError) =>
 	failureOf(() =>
-		answeredWith({ data: null, error }).stkPush({
-			phone_number: "254712345678",
-			amount: 10_000,
-			account_reference: "pi_1",
-		}),
+		answeredWith({ data: null, error }).stkPush(
+			{
+				phone_number: "254712345678",
+				amount: 10_000,
+				account_reference: "pi_1",
+			},
+			NO_CANCEL,
+		),
 	);
 
 const reversalFailure = (error: DarajaHttpError) =>
 	failureOf(() =>
-		answeredWith({ data: null, error }).reversalRequest({
-			transaction_id: "OEI2AK4Q16",
-			amount: 10_000,
-		}),
+		answeredWith({ data: null, error }).reversalRequest(
+			{
+				transaction_id: "OEI2AK4Q16",
+				amount: 10_000,
+			},
+			NO_CANCEL,
+		),
 	);
 
 beforeEach(() => {
+	vi.stubEnv("DARAJA_CONSUMER_KEY", "consumer-key");
+	vi.stubEnv("DARAJA_CONSUMER_SECRET", "consumer-secret");
 	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
 	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
 	vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
@@ -165,11 +174,14 @@ describe("an STK push answered by an HTTP error", () => {
 			answeredWith({
 				data: { ResponseCode: "21", ResponseDescription: "Rejected" },
 				error: null,
-			}).stkPush({
-				phone_number: "254712345678",
-				amount: 10_000,
-				account_reference: "pi_1",
-			}),
+			}).stkPush(
+				{
+					phone_number: "254712345678",
+					amount: 10_000,
+					account_reference: "pi_1",
+				},
+				NO_CANCEL,
+			),
 		);
 		expect(error).toBeInstanceOf(ApiError);
 		expect(classifyProviderInitiationFailure(error)).toEqual(REJECTED);
@@ -272,11 +284,14 @@ describe("a failure raised before the request is sent", () => {
 	test("an STK push whose OAuth token fetch fails is a definitive rejection", async () => {
 		const requested = tokenRejected();
 		const error = await failureOf(() =>
-			createDarajaClient({ baseURL: "https://acme.test/api/billing" }).stkPush({
-				phone_number: "254712345678",
-				amount: 10_000,
-				account_reference: "pi_1",
-			}),
+			createDarajaClient({ baseURL: "https://acme.test/api/billing" }).stkPush(
+				{
+					phone_number: "254712345678",
+					amount: 10_000,
+					account_reference: "pi_1",
+				},
+				NO_CANCEL,
+			),
 		);
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({
@@ -293,7 +308,10 @@ describe("a failure raised before the request is sent", () => {
 		const error = await failureOf(() =>
 			createDarajaClient({
 				baseURL: "https://acme.test/api/billing",
-			}).reversalRequest({ transaction_id: "OEI2AK4Q16", amount: 10_000 }),
+			}).reversalRequest(
+				{ transaction_id: "OEI2AK4Q16", amount: 10_000 },
+				NO_CANCEL,
+			),
 		);
 		expect(error).toMatchObject({
 			errorCode: DARAJA_TOKEN_FETCH_FAILURE_CODE,
@@ -315,11 +333,14 @@ describe("a failure raised before the request is sent", () => {
 	test("an STK push request that fails validation is a definitive rejection", async () => {
 		const { fetch, client } = unsentClient();
 		const error = await failureOf(() =>
-			client.stkPush({
-				phone_number: "254712345678",
-				amount: -1,
-				account_reference: "pi_1",
-			}),
+			client.stkPush(
+				{
+					phone_number: "254712345678",
+					amount: -1,
+					account_reference: "pi_1",
+				},
+				NO_CANCEL,
+			),
 		);
 		expect(error).toBeInstanceOf(ZodError);
 		expect(fetch).not.toHaveBeenCalled();
@@ -333,11 +354,14 @@ describe("a failure raised before the request is sent", () => {
 			createDarajaClient({
 				// SAFETY: the stub is never called; the test asserts that.
 				fetch: fetch as unknown as typeof $fetch,
-			}).stkPush({
-				phone_number: "254712345678",
-				amount: 10_000,
-				account_reference: "pi_1",
-			}),
+			}).stkPush(
+				{
+					phone_number: "254712345678",
+					amount: 10_000,
+					account_reference: "pi_1",
+				},
+				NO_CANCEL,
+			),
 		);
 		expect(error).toBeInstanceOf(Error);
 		expect(fetch).not.toHaveBeenCalled();
@@ -349,7 +373,10 @@ describe("a failure raised before the request is sent", () => {
 		vi.stubEnv("DARAJA_INITIATOR_PASSWORD", "");
 		const { fetch, client } = unsentClient();
 		const error = await failureOf(() =>
-			client.reversalRequest({ transaction_id: "OEI2AK4Q16", amount: 10_000 }),
+			client.reversalRequest(
+				{ transaction_id: "OEI2AK4Q16", amount: 10_000 },
+				NO_CANCEL,
+			),
 		);
 		expect(error).toBeInstanceOf(Error);
 		expect(fetch).not.toHaveBeenCalled();

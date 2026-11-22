@@ -4,6 +4,7 @@ import { PaymentProviders } from "@senly/shared";
 import * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
+import { darajaOptions } from "@/core/providers/daraja/settings";
 import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
 import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
 import type { SenlyOptions } from "@/core/types/init";
@@ -17,7 +18,7 @@ export const DARAJA_CALLBACK_FAILURE_LIMIT = {
 export const DARAJA_CALLBACK_RATE_LIMITED = "DARAJA_CALLBACK_RATE_LIMITED";
 
 type FailureLimitContext = {
-	options: Pick<SenlyOptions, "redis" | "rateLimit" | "daraja">;
+	options: Pick<SenlyOptions, "redis" | "rateLimit">;
 	requestId?: string | null;
 };
 
@@ -29,12 +30,7 @@ const resolveSource = (
 	if (!request || isSimulatorRequest(request)) return null;
 	if (context.options.rateLimit?.enabled === false) return null;
 	if (!clientIp) return "unknown";
-	if (
-		isAllowedDarajaCallbackIp(
-			clientIp,
-			context.options.daraja?.callbackSourceIps,
-		)
-	) {
+	if (isAllowedDarajaCallbackIp(clientIp, darajaOptions().callbackSourceIps)) {
 		return null;
 	}
 	return toRateLimitClientId(clientIp) ?? "unknown";

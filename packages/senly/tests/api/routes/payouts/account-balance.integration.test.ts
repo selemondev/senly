@@ -23,6 +23,7 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
 import { initFetch } from "@/core/utils/fetch";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
 	createInactivePaymentRegistry,
@@ -118,7 +119,8 @@ describe("account balance routes", () => {
 				error: () => {},
 			},
 		} as unknown as PaymentContext;
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+		stubDarajaCollectEnv();
+		vi.stubEnv("SENLY_URL", "https://merchant.example.com");
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "senly-initiator");
 		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "primary-credential");
 		vi.stubEnv("DARAJA_INITIATOR_PASSWORD", "");

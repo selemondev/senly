@@ -1,29 +1,24 @@
+import type { RequestContext } from "@better-fetch/fetch";
 import {
 	ApiError,
 	createAccountBalanceError,
 	createPayoutError,
 	createProviderError,
-	SenlyError,
 } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
 import type { Status } from "better-call";
 import * as z from "zod";
 
-import { DARAJA_CALL_TIMEOUT_MS } from "@/core/circuit-breaker";
 import { realClock } from "@/core/context/clock";
 import { minorUnitsToWholeShillings } from "@/core/payments/money-scale";
 import { noopTracing, SPAN_KIND, type Tracing } from "@/core/tracing";
-import type { DarajaOptions } from "@/core/types/init";
 import {
 	$b2cFetch as defaultB2CFetch,
 	$fetch as defaultFetch,
 } from "@/core/utils/fetch";
 
-import {
-	type DarajaApp,
-	darajaAppShortCode,
-	darajaInitiatorName,
-} from "./apps";
+import { type DarajaApp, darajaAppShortCode, darajaInitiator } from "./apps";
+import { DARAJA_CALL_TIMEOUT_MS } from "./constant";
 import {
 	accountBalanceRequestSchema,
 	b2cPaymentRequestSchema,
@@ -54,7 +49,11 @@ import {
 	markRequestNotSent,
 } from "./initiation-outcome";
 import { resolveSecurityCredential } from "./security-credential";
-import { darajaSettings } from "./settings";
+import {
+	type DarajaSettings,
+	type DarajaStkTarget,
+	requireDarajaSettings,
+} from "./settings";
 import { formatDarajaTimestamp } from "./time";
 import type {
 	AccountBalanceRequest,
@@ -207,42 +206,81 @@ const beforeSend = <T>(build: () => T): T => {
 	}
 };
 
-const TILL_NUMBER = /^\d{5,10}$/;
+const stkTarget = (target: DarajaStkTarget) =>
+	target.transactionType === "till"
+		? {
+				transactionType: "CustomerBuyGoodsOnline",
+				tillNumber: target.tillNumber,
+			}
+		: { transactionType: "CustomerPayBillOnline", tillNumber: null };
 
-const stkTarget = (options: DarajaOptions | undefined) => {
-	if (options?.transactionType !== "till") {
-		return { transactionType: "CustomerPayBillOnline", tillNumber: null };
-	}
-	if (!TILL_NUMBER.test(options.tillNumber)) {
-		throw new SenlyError(
-			`daraja.tillNumber "${options.tillNumber}" is invalid: use the 5 to 10 digit till number of the M-PESA Buy Goods account.`,
-		);
-	}
-	return {
-		transactionType: "CustomerBuyGoodsOnline",
-		tillNumber: options.tillNumber,
-	};
+export interface DarajaCallOptions {
+	signal: AbortSignal;
+}
+
+type DarajaPayload = Readonly<Record<string, string | number | undefined>>;
+
+const untilAborted = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => {
+	if (signal.aborted) return Promise.reject(signal.reason);
+	const { promise, resolve, reject } = Promise.withResolvers<T>();
+	const onAbort = () => reject(signal.reason);
+	signal.addEventListener("abort", onAbort, { once: true });
+	work.then(resolve, reject);
+	return promise.finally(() => signal.removeEventListener("abort", onAbort));
 };
+
+export type DarajaFetchResponse = {
+	data: unknown;
+	error: { status: number } | null;
+};
+
+export type DarajaFetch = (
+	path: string,
+	init: {
+		method: "POST";
+		body: string;
+		onRequest: (context: RequestContext) => RequestContext;
+	},
+) => Promise<DarajaFetchResponse>;
 
 export const createDarajaClient = (config?: {
 	baseURL?: string;
 	getBaseURL?: () => string | undefined;
 	getTunnelURL?: () => string | undefined;
-	fetch?: typeof defaultFetch;
-	initiator?: { name: string; credential: string };
+	fetch?: DarajaFetch;
+	settings?: () => DarajaSettings;
 	tracing?: Tracing;
-	stk?: DarajaOptions;
 }) => {
-	const fetchFor = (app: DarajaApp) =>
+	const fetchFor = (app: DarajaApp): DarajaFetch =>
 		config?.fetch ?? (app === B2C_APP ? defaultB2CFetch : defaultFetch);
 	const tracing = config?.tracing ?? noopTracing;
-	const target = stkTarget(config?.stk);
+	const settingsOf = config?.settings ?? requireDarajaSettings;
 	const baseURL = () => config?.getBaseURL?.() ?? config?.baseURL;
+	const initiatorFor = (settings: DarajaSettings, app: DarajaApp) => {
+		const initiator = darajaInitiator(settings, app);
+		return {
+			name: initiator?.name,
+			credential: resolveSecurityCredential(
+				undefined,
+				initiator,
+				settings.environment,
+			),
+		};
+	};
 	const post = <Schema extends z.ZodType>(
 		path: string,
-		payload: unknown,
+		payload: DarajaPayload,
 		schema: Schema,
+		signal: AbortSignal,
 		app: DarajaApp = "primary",
+	): Promise<z.output<Schema>> =>
+		untilAborted(send(path, payload, schema, signal, app), signal);
+	const send = <Schema extends z.ZodType>(
+		path: string,
+		payload: DarajaPayload,
+		schema: Schema,
+		signal: AbortSignal,
+		app: DarajaApp,
 	): Promise<z.output<Schema>> =>
 		tracing.run(
 			`Daraja POST ${path}`,
@@ -258,7 +296,10 @@ export const createDarajaClient = (config?: {
 					body: JSON.stringify(payload),
 					onRequest: (context) => ({
 						...context,
-						signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
+						signal: AbortSignal.any([
+							signal,
+							AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
+						]),
 						callDeadline,
 					}),
 				});
@@ -310,11 +351,15 @@ export const createDarajaClient = (config?: {
 			},
 		);
 
-	const stkPush = async (request: STKPushRequest): Promise<STKPushResponse> => {
+	const stkPush = async (
+		request: STKPushRequest,
+		{ signal }: DarajaCallOptions,
+	): Promise<STKPushResponse> => {
 		const payload = beforeSend(() => {
+			const settings = settingsOf();
 			const input = stkPushRequestSchema.parse(request);
 			const timestamp = formatDarajaTimestamp(realClock.now().getTime());
-			const password = generatePassword(timestamp);
+			const password = generatePassword(settings.collect, timestamp);
 			const phoneNumber = normalizePhoneNumber(input.phone_number);
 			const baseCallbackUrl = resolveCallbackUrl(
 				baseURL(),
@@ -323,15 +368,16 @@ export const createDarajaClient = (config?: {
 			const callbackUrl = input.callback_token
 				? `${baseCallbackUrl}?t=${encodeURIComponent(input.callback_token)}`
 				: baseCallbackUrl;
+			const target = stkTarget(settings.stkTarget);
 
 			return {
-				BusinessShortCode: darajaSettings().businessShortCode,
+				BusinessShortCode: settings.collect.businessShortCode,
 				Password: password,
 				Timestamp: timestamp,
 				TransactionType: target.transactionType,
 				Amount: minorUnitsToWholeShillings(request.amount),
 				PartyA: phoneNumber,
-				PartyB: target.tillNumber ?? darajaSettings().businessShortCode,
+				PartyB: target.tillNumber ?? settings.collect.businessShortCode,
 				PhoneNumber: phoneNumber,
 				CallBackURL: callbackUrl,
 				AccountReference: clipToCodePoints(input.account_reference, 12),
@@ -346,6 +392,7 @@ export const createDarajaClient = (config?: {
 			"/mpesa/stkpush/v1/processrequest",
 			payload,
 			stkPushResponseSchema,
+			signal,
 		);
 		if (ack.ResponseCode !== "0") {
 			DarajaProviderError(ack.ResponseCode);
@@ -355,13 +402,15 @@ export const createDarajaClient = (config?: {
 
 	const stkQuery = async (
 		request: STKQueryRequest,
+		{ signal }: DarajaCallOptions,
 	): Promise<STKQueryResponse> => {
+		const settings = settingsOf();
 		const input = stkQueryRequestSchema.parse(request);
 		const timestamp = formatDarajaTimestamp(realClock.now().getTime());
-		const password = generatePassword(timestamp);
+		const password = generatePassword(settings.collect, timestamp);
 
 		const payload = {
-			BusinessShortCode: darajaSettings().businessShortCode,
+			BusinessShortCode: settings.collect.businessShortCode,
 			Password: password,
 			Timestamp: timestamp,
 			CheckoutRequestID: input.checkout_request_id,
@@ -371,11 +420,13 @@ export const createDarajaClient = (config?: {
 			"/mpesa/stkpushquery/v1/query",
 			payload,
 			stkQueryResponseSchema,
+			signal,
 		);
 	};
 
 	const registerC2BUrls = async (
 		request: C2BRegisterUrlsRequest,
+		{ signal }: DarajaCallOptions,
 	): Promise<C2BRegisterUrlsResponse> => {
 		const input = c2bRegisterUrlsRequestSchema.parse(request);
 		const urls = resolveC2BUrls(
@@ -383,36 +434,56 @@ export const createDarajaClient = (config?: {
 			input,
 		);
 		const payload = {
-			ShortCode: normalizeShortCode(input.short_code),
+			ShortCode: normalizeShortCode(
+				input.short_code ?? settingsOf().collect.businessShortCode,
+			),
 			ResponseType: input.response_type,
 			ConfirmationURL: urls.confirmation_url,
 			ValidationURL: urls.validation_url,
 		};
 
-		return post("/mpesa/c2b/v2/registerurl", payload, c2bAckResponseSchema);
+		return post(
+			"/mpesa/c2b/v2/registerurl",
+			payload,
+			c2bAckResponseSchema,
+			signal,
+		);
 	};
 
 	const simulateC2B = async (
 		request: C2BSimulateRequest,
+		{ signal }: DarajaCallOptions,
 	): Promise<C2BSimulateResponse> => {
 		const input = c2bSimulateRequestSchema.parse(request);
 		const payload = {
-			ShortCode: Number(normalizeShortCode(input.short_code)),
+			ShortCode: Number(
+				normalizeShortCode(
+					input.short_code ?? settingsOf().collect.businessShortCode,
+				),
+			),
 			CommandID: input.command_id,
 			Amount: minorUnitsToWholeShillings(input.amount),
 			Msisdn: Number(normalizePhoneNumber(input.msisdn)),
 			BillRefNumber: input.bill_ref_number ?? "",
 		};
 
-		return post("/mpesa/c2b/v2/simulate", payload, c2bAckResponseSchema);
+		return post(
+			"/mpesa/c2b/v2/simulate",
+			payload,
+			c2bAckResponseSchema,
+			signal,
+		);
 	};
 
 	const registerPullUrls = async (
 		request: PullRegisterUrlsRequest,
+		{ signal }: DarajaCallOptions,
 	): Promise<PullRegisterUrlsResponse> => {
 		const input = pullRegisterUrlsRequestSchema.parse(request);
 		const payload = {
-			ShortCode: normalizeShortCode(input.short_code),
+			ShortCode: normalizeShortCode(
+				input.short_code ?? settingsOf().collect.businessShortCode,
+			),
 			RequestType: "Pull",
 			NominatedNumber: input.nominated_number,
 			CallBackURL: input.callback_url,
@@ -422,15 +493,19 @@ export const createDarajaClient = (config?: {
 			"/pulltransactions/v1/register",
 			payload,
 			pullRegisterUrlsResponseSchema,
+			signal,
 		);
 	};
 
 	const pullTransactions = async (
 		request: PullTransactionsRequest,
+		{ signal }: DarajaCallOptions,
 	): Promise<PullTransactionsResponse> => {
 		const input = pullTransactionsRequestSchema.parse(request);
 		const payload = {
-			ShortCode: normalizeShortCode(input.short_code),
+			ShortCode: normalizeShortCode(
+				input.short_code ?? settingsOf().collect.businessShortCode,
+			),
 			StartDate: input.start_date,
 			EndDate: input.end_date,
 			OffSetValue: String(input.offset ?? 0),
@@ -440,29 +515,29 @@ export const createDarajaClient = (config?: {
 			"/pulltransactions/v1/query",
 			payload,
 			pullTransactionsResponseSchema,
+			signal,
 		);
 	};
 
 	const transactionStatusQuery = async (
 		request: TransactionStatusQueryRequest,
+		{ signal }: DarajaCallOptions,
 	): Promise<TransactionStatusQueryResponse> => {
+		const settings = settingsOf();
 		const input = transactionStatusQueryRequestSchema.parse(request);
 		const urls = resolveTransactionStatusUrls(
 			resolvePublicBaseUrl(baseURL(), config?.getTunnelURL?.()),
 			input,
 		);
+		const initiator = initiatorFor(settings, "primary");
 		const payload = {
-			Initiator:
-				input.initiator ??
-				config?.initiator?.name ??
-				darajaSettings().initiatorName,
-			SecurityCredential: resolveSecurityCredential(
-				input.security_credential ?? config?.initiator?.credential,
-			),
+			Initiator: input.initiator ?? initiator.name,
+			SecurityCredential: input.security_credential ?? initiator.credential,
 			CommandID: "TransactionStatusQuery",
 			TransactionID: input.transaction_id ?? "",
 			OriginalConversationID: input.original_conversation_id ?? "",
-			PartyA: input.party_a ?? normalizeShortCode(),
+			PartyA:
+				input.party_a ?? normalizeShortCode(settings.collect.businessShortCode),
 			IdentifierType: input.identifier_type ?? "4",
 			ResultURL: urls.result_url,
 			QueueTimeOutURL: urls.timeout_url,
@@ -486,13 +561,16 @@ export const createDarajaClient = (config?: {
 			"/mpesa/transactionstatus/v1/query",
 			payload,
 			conversationAckResponseSchema,
+			signal,
 		);
 	};
 
 	const reversalRequest = async (
 		request: ReversalRequest,
+		{ signal }: DarajaCallOptions,
 	): Promise<ReversalResponse> => {
 		const payload = beforeSend(() => {
+			const settings = settingsOf();
 			const input = reversalRequestSchema.parse(request);
 			const urls = resolveReversalUrls(
 				resolvePublicBaseUrl(baseURL(), config?.getTunnelURL?.()),
@@ -501,13 +579,14 @@ export const createDarajaClient = (config?: {
 					timeout_url: input.timeout_url,
 				},
 			);
-			const receiverParty = normalizeShortCode(input.receiver_party);
+			const receiverParty = normalizeShortCode(
+				input.receiver_party ?? settings.collect.businessShortCode,
+			);
+			const initiator = initiatorFor(settings, "primary");
 
 			const built = {
-				Initiator: config?.initiator?.name ?? darajaSettings().initiatorName,
-				SecurityCredential: resolveSecurityCredential(
-					config?.initiator?.credential,
-				),
+				Initiator: initiator.name,
+				SecurityCredential: initiator.credential,
 				CommandID: "TransactionReversal",
 				TransactionID: input.transaction_id,
 				Amount: minorUnitsToWholeShillings(input.amount),
@@ -531,28 +610,29 @@ export const createDarajaClient = (config?: {
 			"/mpesa/reversal/v1/request",
 			payload,
 			conversationAckResponseSchema,
+			signal,
 		);
 	};
 
 	const b2cPayment = async (
 		request: B2CPaymentRequest,
+		{ signal }: DarajaCallOptions,
 	): Promise<B2CPaymentResponse> => {
 		const payload = beforeSend(() => {
+			const settings = settingsOf();
 			const input = b2cPaymentRequestSchema.parse(request);
 			const urls = resolveReversalUrls(
 				resolvePublicBaseUrl(baseURL(), config?.getTunnelURL?.()),
 				{ result_url: input.result_url, timeout_url: input.timeout_url },
 			);
+			const initiator = initiatorFor(settings, B2C_APP);
 			const built = {
 				OriginatorConversationID: input.originator_conversation_id,
-				InitiatorName: config?.initiator?.name ?? darajaInitiatorName(B2C_APP),
-				SecurityCredential: resolveSecurityCredential(
-					config?.initiator?.credential,
-					B2C_APP,
-				),
+				InitiatorName: initiator.name,
+				SecurityCredential: initiator.credential,
 				CommandID: input.command_id,
 				Amount: minorUnitsToWholeShillings(input.amount),
-				PartyA: normalizeShortCode(darajaAppShortCode(B2C_APP)),
+				PartyA: normalizeShortCode(darajaAppShortCode(settings, B2C_APP)),
 				PartyB: normalizePhoneNumber(input.phone_number),
 				Remarks: input.remarks,
 				QueueTimeOutURL: urls.timeout_url,
@@ -572,6 +652,7 @@ export const createDarajaClient = (config?: {
 			"/mpesa/b2c/v3/paymentrequest",
 			payload,
 			conversationAckResponseSchema,
+			signal,
 			B2C_APP,
 		);
 		if (ack.ResponseCode !== "0") refuseB2CPayment(ack.ResponseCode);
@@ -579,23 +660,23 @@ export const createDarajaClient = (config?: {
 	};
 
 	const accountBalance = async (
-		request: AccountBalanceRequest = {},
+		request: AccountBalanceRequest,
+		{ signal }: DarajaCallOptions,
 	): Promise<AccountBalanceResponse> => {
 		const { app, payload } = beforeSend(() => {
+			const settings = settingsOf();
 			const input = accountBalanceRequestSchema.parse(request);
 			const app = input.app ?? "primary";
 			const urls = resolveReversalUrls(
 				resolvePublicBaseUrl(baseURL(), config?.getTunnelURL?.()),
 				{ result_url: input.result_url, timeout_url: input.timeout_url },
 			);
+			const initiator = initiatorFor(settings, app);
 			const built = {
-				Initiator: config?.initiator?.name ?? darajaInitiatorName(app),
-				SecurityCredential: resolveSecurityCredential(
-					config?.initiator?.credential,
-					app,
-				),
+				Initiator: initiator.name,
+				SecurityCredential: initiator.credential,
 				CommandID: "AccountBalance",
-				PartyA: normalizeShortCode(darajaAppShortCode(app)),
+				PartyA: normalizeShortCode(darajaAppShortCode(settings, app)),
 				IdentifierType: "4",
 				Remarks: input.remarks ?? "Account balance",
 				QueueTimeOutURL: urls.timeout_url,
@@ -614,6 +695,7 @@ export const createDarajaClient = (config?: {
 			"/mpesa/accountbalance/v1/query",
 			payload,
 			conversationAckResponseSchema,
+			signal,
 			app,
 		);
 		if (ack.ResponseCode !== "0") refuseAccountBalanceQuery(ack.ResponseCode);

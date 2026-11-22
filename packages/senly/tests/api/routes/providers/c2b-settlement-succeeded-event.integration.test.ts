@@ -22,6 +22,7 @@ import type { ResolvedSenlyPlugin } from "@/core/plugins/link";
 import type { C2BCallbackBody } from "@/core/providers/daraja/types";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -50,7 +51,7 @@ describe.skipIf(skip !== null)(
 				lazyConnect: true,
 			});
 			await raw.connect();
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 			context = {
 				options: {
 					version: DEFAULT_VERSION,

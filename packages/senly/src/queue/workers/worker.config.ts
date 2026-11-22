@@ -31,10 +31,10 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { expireDueBenefitGrants } from "@/core/benefits/grant-service";
 import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
 import {
-	DARAJA_BREAKER_RESET_MS,
 	isBreakerRefusal,
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
+import { PROVIDER_CALL_SETTINGS } from "@/core/circuit-breaker/provider-call-policy";
 import { now, realClock } from "@/core/context/clock";
 import { CREDIT_NOTE_REASON_LABEL } from "@/core/credit-notes/labels";
 import { getAdapterOperations } from "@/core/db/hooks";
@@ -95,10 +95,12 @@ import {
 	handlePayoutStatusCheck,
 	sweepStalePayouts,
 } from "@/core/payouts/status";
+import type { DarajaAdapter } from "@/core/providers/daraja";
 import {
 	recordCallbackOutcome,
 	recordPulledTransaction,
 } from "@/core/providers/daraja/callback-log";
+import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { darajaSettings } from "@/core/providers/daraja/settings";
 import {
@@ -107,7 +109,6 @@ import {
 	issueTransactionStatusQuery,
 	restoreC2BConfirmation,
 } from "@/core/providers/daraja/status-query";
-import type { DarajaClient } from "@/core/providers/daraja/types";
 import { isDarajaPullConfigured } from "@/core/providers/daraja/utils";
 import { resolveRetentionOptions, runRetentionPurge } from "@/core/retention";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
@@ -203,6 +204,7 @@ import {
 	webhookFailureMessage,
 	webhookThrottleMessage,
 } from "./webhook-request";
+import type { DarajaAdapterResolver } from "./worker";
 import {
 	enqueueDueIncompleteExpiries,
 	enqueueDueSubscriptionDunning,
@@ -247,8 +249,8 @@ export interface WorkerDependencies {
 	prefix?: string;
 	adapter: DBAdapter;
 	internalAdapter: InternalAdapter;
-	darajaClient: DarajaClient;
-	darajaClientFor?: (testClockId: string | null) => DarajaClient;
+	darajaAdapter: DarajaAdapter;
+	darajaAdapterFor?: DarajaAdapterResolver;
 	breakers: ProviderCircuitBreakers;
 	queues: InternalQueues;
 	apiVersion: ApiVersion;
@@ -455,7 +457,7 @@ const delayWhileBreakerOpen =
 			details: { job_type: job.data.type, waiting_since_ms: job.timestamp },
 		});
 		await job.moveToDelayed(
-			realClock.now().getTime() + DARAJA_BREAKER_RESET_MS,
+			realClock.now().getTime() + PROVIDER_CALL_SETTINGS.breaker.resetTimeout,
 			token,
 		);
 		throw delayedError();
@@ -468,7 +470,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		prefix,
 		adapter,
 		internalAdapter,
-		darajaClient,
+		darajaAdapter,
 		breakers,
 		queues,
 		apiVersion,
@@ -476,7 +478,10 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		emailAdapter,
 	} = deps;
 	const tracing = deps.tracing ?? noopTracing;
-	const darajaClientFor = deps.darajaClientFor ?? (() => darajaClient);
+	const darajaAdapterFor = deps.darajaAdapterFor ?? (() => darajaAdapter);
+	const darajaClientFor = (testClockId: string | null) =>
+		darajaAdapterFor(testClockId).directClient;
+	const darajaClient = darajaAdapter.directClient;
 	const webhookAutoDisable = resolveWebhookAutoDisable(
 		deps.context.options.webhooks?.autoDisable,
 	);
@@ -1171,7 +1176,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							internalAdapter,
 							queues,
 							breakers,
-							darajaClientFor,
+							darajaAdapterFor,
 						).catch(delayWhileBreakerOpen(job, token, STK_BREAKER_WAIT_CAP_MS));
 					case "callback":
 						return handlePaymentCallback(
@@ -1180,7 +1185,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							internalAdapter,
 							adapter,
 							apiVersion,
-							{ queues, breakers, darajaClientFor },
+							{ queues, breakers, darajaAdapterFor },
 						);
 					case "refund_initiation":
 						return handleRefundInitiation(
@@ -1190,7 +1195,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							adapter,
 							apiVersion,
 							breakers,
-							darajaClientFor,
+							darajaAdapterFor,
 						).catch(
 							delayWhileBreakerOpen(job, token, REVERSAL_BREAKER_WAIT_CAP_MS),
 						);
@@ -1216,7 +1221,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							adapter,
 							apiVersion,
 							breakers,
-							darajaClientFor,
+							darajaAdapterFor,
 						).catch(
 							delayWhileBreakerOpen(job, token, REVERSAL_BREAKER_WAIT_CAP_MS),
 						);
@@ -1266,7 +1271,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							internalAdapter,
 							queues,
 							breakers,
-							darajaClientFor,
+							darajaAdapterFor,
 						);
 					case "status_poll": {
 						const pollStaleBefore = new Date(
@@ -1468,6 +1473,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 												darajaClientFor(refund.test_clock_id),
 												deps.context.options.redis,
 												{ original_conversation_id: refund.provider_reference },
+												{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
 											);
 										},
 										markReconciliationPending: async (statusQueried) => {
@@ -1526,7 +1532,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 						const lookbackHours = Math.min(
 							48,
-							Math.max(1, Number(darajaSettings().pullLookbackHours) || 2),
+							Math.max(1, darajaSettings()?.pull?.lookbackHours ?? 2),
 						);
 						const endAt = realClock.now().getTime();
 						const startAt = endAt - lookbackHours * 60 * 60_000;
@@ -1538,11 +1544,14 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							logger: deps.context.logger,
 							pullPage: (offset) =>
 								darajaClient
-									.pullTransactions({
-										start_date: formatPullWindowDate(startAt),
-										end_date: formatPullWindowDate(endAt),
-										offset,
-									})
+									.pullTransactions(
+										{
+											start_date: formatPullWindowDate(startAt),
+											end_date: formatPullWindowDate(endAt),
+											offset,
+										},
+										{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
+									)
 									.then(darajaClient.parsePullTransactions),
 							recover: (tx) => recoverPulledC2BTransaction(recoveryCtx, tx),
 							record: (tx, outcome) =>
@@ -1559,11 +1568,14 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							logger: deps.context.logger,
 							pullPage: (window, offset) =>
 								darajaClient
-									.pullTransactions({
-										short_code: verification.business_short_code,
-										...window,
-										offset,
-									})
+									.pullTransactions(
+										{
+											short_code: verification.business_short_code,
+											...window,
+											offset,
+										},
+										{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
+									)
 									.then(darajaClient.parsePullTransactions),
 							recover: (tx) => recoverPulledC2BTransaction(recoveryCtx, tx),
 							reschedule: (data, delay) =>
@@ -1582,7 +1594,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							deps.context,
 							internalAdapter,
 							queues,
-							darajaClientFor,
+							darajaAdapterFor,
 						);
 					case "stk_prompt_charge_check":
 						return handleStkPromptChargeCheck(
@@ -1591,7 +1603,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							internalAdapter,
 							adapter,
 							apiVersion,
-							{ queues, breakers, darajaClientFor },
+							{ queues, breakers, darajaAdapterFor },
 						);
 					case "c2b_transaction_status_verification": {
 						const verification = job.data.data;
@@ -1612,7 +1624,10 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 									darajaClient,
 									deps.context.options.redis,
 									{ transaction_id: data.transaction_id },
-									{ c2bConfirmation: data.confirmation },
+									{
+										signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
+										c2bConfirmation: data.confirmation,
+									},
 								),
 							reschedule: (data, delay) =>
 								enqueueC2BTransactionStatusVerification(queues, data, {

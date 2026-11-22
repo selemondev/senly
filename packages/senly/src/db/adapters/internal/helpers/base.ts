@@ -29,6 +29,7 @@ import {
 	calculateLineTax,
 	type LineTaxCalculator,
 } from "@/core/ledger/tax-allocation";
+import type { DarajaOptions } from "@/core/providers/daraja/settings";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import type { InternalAdapter, SweepPage } from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
@@ -37,7 +38,7 @@ import type {
 	DbInvoiceLineItem,
 	DbPrice,
 } from "@/core/types/db/schema/db";
-import type { DarajaOptions, SenlyOptions } from "@/core/types/init";
+import type { SenlyOptions } from "@/core/types/init";
 
 export type InternalAdapterOptions = {
 	invoiceNumberPrefix?: string;

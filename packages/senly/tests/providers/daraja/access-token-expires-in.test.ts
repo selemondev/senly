@@ -7,6 +7,8 @@ beforeEach(() => {
 	issued = 0;
 	vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
 	vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
+	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
+	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async () => {

@@ -13,6 +13,7 @@ import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-
 import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -29,7 +30,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 			context = {
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,

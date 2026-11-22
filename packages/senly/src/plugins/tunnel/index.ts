@@ -6,6 +6,7 @@ import {
 	defineSenlyPlugin,
 	type SenlyPluginContext,
 } from "@/core/plugins/types";
+import { darajaOptions } from "@/core/providers/daraja/settings";
 
 import { startRelay } from "./client";
 import { runningRelays } from "./connectors";
@@ -65,7 +66,7 @@ export const createTunnelPlugin = ({ provision }: TunnelPluginDependencies) => {
 		const provisioned = await provision({
 			config,
 			basePath,
-			extraAllowedIps: ctx.options.daraja?.callbackSourceIps,
+			extraAllowedIps: darajaOptions().callbackSourceIps,
 		});
 		if (provisioned.uploaded) {
 			ctx.logger.info(

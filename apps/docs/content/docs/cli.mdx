@@ -301,7 +301,7 @@ Every migration ends by recording the tables your billing file declares, and who
 
 Some upgrades also move existing rows. `migrate` runs these migration steps after the table changes and records each one by id in a `senly_migrations` table, with the time it ran. A recorded step never runs again. A step stopped part-way keeps the rows it wrote, and the next `migrate` finishes it. `migrate --dry-run` lists the steps still to run under `Pending steps`. With `--json`, `migration.steps` holds the ids of the steps that ran, or of the pending steps on a dry run.
 
-The step `2026-11-20-01-payment-attempts-backfill` records the M-PESA prompts of existing payment intents as payment attempts, and adds one progress row per payment intent. It only inserts rows: no payment intent changes, paid ones included. Each attempt records the M-PESA account the payment went to: the till number when `daraja.transactionType` is `"till"`, otherwise `DARAJA_BUSINESS_SHORT_CODE`. Attempts from before a shortcode change record the shortcode set when `migrate` runs. With neither set, `migrate` stops with `mpesa_account_missing` before it changes anything.
+The step `2026-11-20-01-payment-attempts-backfill` records the M-PESA prompts of existing payment intents as payment attempts, and adds one progress row per payment intent. It only inserts rows: no payment intent changes, paid ones included. Each attempt records the M-PESA account the payment went to: `DARAJA_TILL_NUMBER` when `DARAJA_TRANSACTION_TYPE` is `till`, otherwise `DARAJA_BUSINESS_SHORT_CODE`. Attempts from before a shortcode change record the shortcode set when `migrate` runs. With neither set, `migrate` stops with `mpesa_account_missing` before it changes anything.
 
 `migrate` refuses, with exit code `3`, when a change would lose data or can't be made safely:
 
@@ -367,7 +367,7 @@ A process in intake mode starts no worker and no scheduler and reads no table. J
 | `POST /payment_intents/callback` or `/providers/daraja/c2b/confirmation` from Safaricom | `200` with the body each route sends for an accepted callback; stored |
 | `POST /providers/daraja/c2b/validation` from Safaricom                                  | `200` with `ResultCode` `"0"` for every payment; stored               |
 | `POST /providers/daraja/c2b/validation` naming another `BusinessShortCode`              | `200` with `ResultCode` `"C2B00015"`; not stored                      |
-| A callback from an address outside Safaricom's list and `daraja.callbackSourceIps`      | `403` `DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN`; not stored               |
+| A callback from an address outside Safaricom's list and `DARAJA_CALLBACK_SOURCE_IPS`    | `403` `DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN`; not stored               |
 | A callback while 50,000 callbacks are waiting                                           | `503` `SERVICE_UNAVAILABLE` with `Retry-After`; not stored            |
 | A callback with a body over 65,536 bytes                                                | `413` `REQUEST_BODY_TOO_LARGE`; not stored                            |
 | `GET /ready`                                                                            | `200` with `{ "status": "intake" }`                                   |

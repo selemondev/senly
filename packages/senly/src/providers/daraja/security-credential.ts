@@ -1,12 +1,12 @@
 import { Buffer } from "node:buffer";
 import { constants, publicEncrypt } from "node:crypto";
 
-import { type DarajaApp, darajaCredentialSources } from "./apps";
-import type { MpesaEnvironment } from "./certificates";
-import { getMpesaCertificate } from "./certificates";
+import type { DarajaEnvironment } from "./certificates";
+import { getDarajaCertificate } from "./certificates";
+import type { DarajaInitiator } from "./settings";
 
 export interface GenerateSecurityCredentialOptions {
-	environment?: MpesaEnvironment;
+	environment?: DarajaEnvironment;
 	certificate?: string;
 }
 
@@ -22,7 +22,7 @@ export const generateSecurityCredential = (
 	}
 
 	const certificate =
-		options?.certificate ?? getMpesaCertificate(options?.environment);
+		options?.certificate ?? getDarajaCertificate(options?.environment);
 
 	const encrypted = publicEncrypt(
 		{ key: certificate, padding: constants.RSA_PKCS1_PADDING },
@@ -33,14 +33,16 @@ export const generateSecurityCredential = (
 };
 
 export const resolveSecurityCredential = (
-	explicit?: string,
-	app: DarajaApp = "primary",
+	explicit: string | undefined,
+	initiator: DarajaInitiator | undefined,
+	environment: DarajaEnvironment,
 ): string | undefined => {
-	const sources = darajaCredentialSources(app);
-	const preComputed = explicit?.trim() || sources.securityCredential;
+	const preComputed = explicit?.trim() || initiator?.securityCredential;
 	if (preComputed) return preComputed;
 
-	if (sources.password) return generateSecurityCredential(sources.password);
+	if (initiator?.password) {
+		return generateSecurityCredential(initiator.password, { environment });
+	}
 
 	return undefined;
 };

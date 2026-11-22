@@ -2,10 +2,12 @@ import { RefundStatus, TransactionStatus } from "@senly/shared";
 
 import type { PaymentIntentResponse } from "@/core/schemas";
 
-import type {
-	NormalizedTransactionState,
-	PaymentProvider,
-} from "./provider-registry";
+export interface NormalizedTransactionState {
+	status: TransactionStatus | null;
+	providerReference: string | null;
+	amount: number | null;
+	raw: unknown;
+}
 
 export type RecoveryDecision =
 	| { action: "none" }
@@ -28,7 +30,9 @@ export const classifyRecovery = (
 };
 
 export interface SweepIntentDeps {
-	provider: PaymentProvider;
+	queryStatus?: (
+		providerReference: string,
+	) => Promise<NormalizedTransactionState>;
 	onConfirmed: (args: {
 		intent: Pick<PaymentIntentResponse, "id">;
 		state: NormalizedTransactionState;
@@ -47,16 +51,14 @@ export const sweepIntent = async (
 	intent: Pick<PaymentIntentResponse, "id" | "provider_transaction_id">,
 	deps: SweepIntentDeps,
 ): Promise<SweepOutcome> => {
-	if (!deps.provider.queryStatus) {
+	if (!deps.queryStatus) {
 		return { polled: false, reason: "unsupported" };
 	}
 	if (!intent.provider_transaction_id) {
 		return { polled: false, reason: "no_reference" };
 	}
 
-	const state = await deps.provider.queryStatus({
-		providerTransactionId: intent.provider_transaction_id,
-	});
+	const state = await deps.queryStatus(intent.provider_transaction_id);
 	const decision = classifyRecovery(state);
 
 	if (decision.action === "recover_success") {

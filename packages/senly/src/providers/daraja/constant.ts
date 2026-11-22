@@ -5,7 +5,6 @@ import { ApiError } from "@senly/errors";
 import { createProviderLog } from "@senly/logger";
 import { PaymentProviders } from "@senly/shared";
 
-import { DARAJA_CALL_TIMEOUT_MS } from "@/core/circuit-breaker";
 import { realClock } from "@/core/context/clock";
 import type { RedisClient } from "@/core/types/redis";
 import { $tokenFetch } from "@/core/utils/fetch";
@@ -17,7 +16,10 @@ import {
 	darajaTokenApp,
 } from "./apps";
 import { DARAJA_TOKEN_FETCH_FAILURE_CODE } from "./initiation-outcome";
+import { requireDarajaSettings } from "./settings";
 import type { TokenConfig, TokenData } from "./types";
+export const DARAJA_CALL_TIMEOUT_MS = 30_000;
+
 export const BASE_URLS = {
 	sandbox: "https://sandbox.safaricom.co.ke",
 	production: "https://api.safaricom.co.ke",
@@ -140,7 +142,7 @@ const fetchToken = async (
 	app: DarajaApp,
 	deadline: number,
 ): Promise<{ accessToken: string; lifetimeMs: number }> => {
-	const consumer = darajaConsumerCredentials(app);
+	const consumer = darajaConsumerCredentials(requireDarajaSettings(), app);
 	const credentials = Buffer.from(
 		`${consumer.key}:${consumer.secret}`,
 	).toString("base64");
@@ -199,7 +201,7 @@ type SharedKeys = {
 
 const sharedKeys = (app: DarajaApp): SharedKeys => {
 	const scope = createHash("sha256")
-		.update(darajaConsumerCredentials(app).key ?? "")
+		.update(darajaConsumerCredentials(requireDarajaSettings(), app).key)
 		.digest("hex")
 		.slice(0, 32);
 	return {
@@ -355,7 +357,7 @@ export const invalidateToken = async (rejected: string): Promise<void> => {
 };
 
 export const getToken = async (requested: DarajaApp = "primary") => {
-	const app = darajaTokenApp(requested);
+	const app = darajaTokenApp(requireDarajaSettings(), requested);
 	const state = states[app];
 	if (state.token && !isStale(state.token)) {
 		return state.token.access_token;

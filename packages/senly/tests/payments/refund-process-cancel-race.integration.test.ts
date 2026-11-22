@@ -27,12 +27,16 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
-import { ProviderRegistry } from "@/core/payments/provider-registry";
-import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import { handleRefundInitiation } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import {
+	createDarajaRegistry,
+	createPassThroughBreakers,
+	createTestDarajaAdapter,
+} from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -87,6 +91,7 @@ describe.skipIf(skip !== null)(
 		const reversalRequests: ReversalRequest[] = [];
 
 		beforeAll(async () => {
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
@@ -133,8 +138,8 @@ describe.skipIf(skip !== null)(
 					warn: () => {},
 					error: () => {},
 				},
-				paymentRegistry: new ProviderRegistry().register(
-					createDarajaProvider(fakeDaraja),
+				paymentRegistry: createDarajaRegistry(
+					createTestDarajaAdapter(fakeDaraja),
 				),
 			} as unknown as PaymentContext;
 		}, 180_000);
@@ -249,9 +254,7 @@ describe.skipIf(skip !== null)(
 					kit.internalAdapter,
 					kit.adapter,
 					VERSION as never,
-					{
-						darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-					} as never,
+					createPassThroughBreakers(),
 					{} as never,
 				);
 			}

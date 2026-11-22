@@ -5,7 +5,6 @@ import {
 	InvoiceStatus,
 	PaymentIntentStatus,
 	PaymentProviders,
-	TransactionStatus,
 } from "@senly/shared";
 import { Redis } from "ioredis";
 import {
@@ -33,6 +32,7 @@ import type {
 	PaymentCallbackJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -335,14 +335,18 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				[intentId],
 			);
 			jobs.length = 0;
-			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
-				queryStatus: async () => ({
-					status: TransactionStatus.COMPLETED,
-					providerReference: CHECKOUT,
-					amount: 1_000,
-					raw: { ResponseCode: "0", ResultCode: "0" },
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue(
+				createTestDarajaAdapter({
+					stkQuery: async ({ checkout_request_id }) => ({
+						ResponseCode: "0",
+						ResponseDescription: "Accepted",
+						MerchantRequestID: "mr_ENDED_CHECKS",
+						CheckoutRequestID: checkout_request_id,
+						ResultCode: "0",
+						ResultDesc: "The service request is processed successfully.",
+					}),
 				}),
-			} as never);
+			);
 
 			await handlePaymentStatusPoll(kit.internalAdapter, queues, {
 				paymentRegistry,

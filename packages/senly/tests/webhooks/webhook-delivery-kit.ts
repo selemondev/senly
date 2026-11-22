@@ -30,6 +30,7 @@ import type {
 	PaymentCallbackJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { isDockerAvailable } from "@/test-support/docker-container";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -174,7 +175,7 @@ export const startWorkers = async (options: {
 		adapter: options.database.adapter,
 		internalAdapter:
 			options.internalAdapter ?? options.database.internalAdapter,
-		darajaClient: {} as never,
+		darajaAdapter: createTestDarajaAdapter({}),
 		breakers: createProviderCircuitBreakers(),
 		queues: options.queues,
 		apiVersion: DEFAULT_VERSION,

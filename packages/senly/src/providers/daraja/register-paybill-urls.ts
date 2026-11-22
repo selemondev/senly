@@ -5,9 +5,10 @@ import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { inspectProviders, providerEnvironment } from "@/core/providers/load";
 import { baseURLFromEnvironment, getBaseURL } from "@/core/utils/url";
 
-import { createDarajaClient } from "./client";
+import { createDarajaClient, type DarajaCallOptions } from "./client";
+import { DARAJA_CALL_TIMEOUT_MS } from "./constant";
 import type { C2BRegisterUrlsResponse } from "./types";
-import { normalizeShortCode, resolveC2BUrls } from "./utils";
+import { configuredDarajaShortCode, resolveC2BUrls } from "./utils";
 
 /** Thrown when the app has no public https address to register. */
 export class PaybillUrlError extends Error {
@@ -35,11 +36,14 @@ export type PaybillRegistration = {
 };
 
 type RegisterClient = {
-	registerC2BUrls(request: {
-		response_type: PaybillResponseType;
-		confirmation_url: string;
-		validation_url: string;
-	}): Promise<C2BRegisterUrlsResponse>;
+	registerC2BUrls: (
+		request: {
+			response_type: PaybillResponseType;
+			confirmation_url: string;
+			validation_url: string;
+		},
+		options: DarajaCallOptions,
+	) => Promise<C2BRegisterUrlsResponse>;
 };
 
 const DEFAULT_BASE_PATH = "/api/billing";
@@ -93,17 +97,20 @@ export const registerPaybillUrls = async (input: {
 	}
 	const client = input.client ?? createDarajaClient();
 	const registration = {
-		short_code: normalizeShortCode(),
+		short_code: configuredDarajaShortCode(),
 		response_type: input.responseType,
 		confirmation_url: urls.confirmation_url,
 		validation_url: urls.validation_url,
 	};
 	try {
-		const answer = await client.registerC2BUrls({
-			response_type: input.responseType,
-			confirmation_url: urls.confirmation_url,
-			validation_url: urls.validation_url,
-		});
+		const answer = await client.registerC2BUrls(
+			{
+				response_type: input.responseType,
+				confirmation_url: urls.confirmation_url,
+				validation_url: urls.validation_url,
+			},
+			{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
+		);
 		return {
 			status: "registered",
 			...registration,

@@ -221,7 +221,7 @@ describe("M-PESA activation", () => {
 				{
 					kind: "invalid_variable",
 					variable: "DARAJA_ENVIRONMENT",
-					code: "MPESA_PRODUCTION_HOST_OUTSIDE_PRODUCTION",
+					code: "DARAJA_PRODUCTION_HOST_OUTSIDE_PRODUCTION",
 					fix: "Set NODE_ENV to production to use the production Daraja host, or set DARAJA_ENVIRONMENT to sandbox.",
 				},
 			]);
@@ -233,7 +233,7 @@ describe("M-PESA activation", () => {
 			{
 				kind: "invalid_variable",
 				variable: "DARAJA_ENVIRONMENT",
-				code: "MPESA_ENVIRONMENT_UNKNOWN",
+				code: "DARAJA_ENVIRONMENT_UNKNOWN",
 				fix: "Set DARAJA_ENVIRONMENT to sandbox or production, or remove it to follow NODE_ENV.",
 			},
 		]);

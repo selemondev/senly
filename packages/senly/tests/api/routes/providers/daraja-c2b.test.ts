@@ -31,6 +31,7 @@ import {
 } from "@/core/providers/daraja/status-query";
 import type { ParsedPullTransaction } from "@/core/providers/daraja/types";
 import type { RedisClient } from "@/core/types/redis";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 
 const callback = {
 	transaction_type: "Pay Bill",
@@ -515,7 +516,7 @@ describe("Daraja C2B confirmation under concurrency", () => {
 
 describe("Pull Transactions recovery convergence", () => {
 	beforeEach(() => {
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "123456");
+		stubDarajaCollectEnv("123456");
 	});
 
 	afterEach(() => {
@@ -571,7 +572,7 @@ describe("Daraja C2B confirmation trust", () => {
 	};
 
 	beforeEach(() => {
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "123456");
+		stubDarajaCollectEnv("123456");
 	});
 
 	afterEach(() => {
@@ -681,7 +682,7 @@ const conflictingReceipt = (
 
 describe("Daraja C2B conflicting confirmations", () => {
 	beforeEach(() => {
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "123456");
+		stubDarajaCollectEnv("123456");
 	});
 
 	afterEach(() => {
@@ -963,7 +964,7 @@ describe("Daraja C2B confirmation bindings", () => {
 	const SECRET = "binding-instance-secret";
 
 	beforeEach(() => {
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "123456");
+		stubDarajaCollectEnv("123456");
 	});
 
 	afterEach(() => {

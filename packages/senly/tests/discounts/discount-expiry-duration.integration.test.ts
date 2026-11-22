@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import type { SubscriptionCreateRequest } from "@/core/schemas";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 
 import {
 	billingAppUnavailable,
@@ -42,6 +43,7 @@ describeLive(
 		let seq = 0;
 
 		beforeAll(async () => {
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			app = await startBillingApp("pg");

@@ -32,6 +32,7 @@ import {
 	stkAccountReference,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
+import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
 import {
 	buildC2BConfirmationFromPull,
 	processC2BConfirmation,
@@ -39,10 +40,12 @@ import {
 	processTransactionStatusResult,
 } from "@/core/providers/daraja/process";
 import {
-	darajaSettings,
 	installDarajaSettings,
+	requireDarajaSettings,
 } from "@/core/providers/daraja/settings";
 import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
+import type { ReversalRequest } from "@/core/providers/daraja/types";
+import { readProviderEnvironment } from "@/core/providers/load";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -60,6 +63,13 @@ import type {
 	StkPromptChargeCheckJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createPassThroughBreakers,
+	createTestDarajaAdapter,
+	stubDarajaReversal,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -81,9 +91,7 @@ const mulberry32 = (seed: number) => () => {
 	return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
-const breakers = {
-	darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-} as never;
+const breakers = createPassThroughBreakers();
 
 describe.skipIf(skip !== null)(
 	"Daraja rail under duplicates, reordering and concurrency (real PostgreSQL + Redis)",
@@ -103,7 +111,7 @@ describe.skipIf(skip !== null)(
 				lazyConnect: true,
 			});
 			await raw.connect();
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			queues = createQueues({
@@ -167,32 +175,29 @@ describe.skipIf(skip !== null)(
 		const darajaStkOutcome = new Map<string, string>();
 		const transactionStatusQueries: string[] = [];
 		const stkPhone = new Map<string, string>();
-		const stkQueryClient = () =>
-			({
-				stkQuery: async ({
-					checkout_request_id,
-				}: {
-					checkout_request_id: string;
-				}) => ({
+		const stkQueryClient = testDarajaAdapterFor({
+			stkQuery: async ({
+				checkout_request_id,
+			}: {
+				checkout_request_id: string;
+			}) => ({
+				ResponseCode: "0",
+				ResponseDescription: "accepted",
+				MerchantRequestID: `mr_${checkout_request_id}`,
+				CheckoutRequestID: checkout_request_id,
+				ResultCode: darajaStkOutcome.get(checkout_request_id) ?? "4999",
+				ResultDesc: "STK query result",
+			}),
+			transactionStatusQuery: async (request: { transaction_id?: string }) => {
+				transactionStatusQueries.push(request.transaction_id ?? "");
+				return {
+					OriginatorConversationID: `oc_status_${request.transaction_id}`,
+					ConversationID: `AG_status_${request.transaction_id}`,
 					ResponseCode: "0",
-					ResponseDescription: "accepted",
-					MerchantRequestID: `mr_${checkout_request_id}`,
-					CheckoutRequestID: checkout_request_id,
-					ResultCode: darajaStkOutcome.get(checkout_request_id) ?? "4999",
-					ResultDesc: "STK query result",
-				}),
-				transactionStatusQuery: async (request: {
-					transaction_id?: string;
-				}) => {
-					transactionStatusQueries.push(request.transaction_id ?? "");
-					return {
-						OriginatorConversationID: `oc_status_${request.transaction_id}`,
-						ConversationID: `AG_status_${request.transaction_id}`,
-						ResponseCode: "0",
-						ResponseDescription: "Accept the service request successfully.",
-					};
-				},
-			}) as never;
+					ResponseDescription: "Accept the service request successfully.",
+				};
+			},
+		} as never);
 
 		let seq = 0;
 		const seedCustomer = async () => {
@@ -294,7 +299,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				kit.adapter,
 				DEFAULT_VERSION,
-				{ queues, breakers, darajaClientFor: stkQueryClient },
+				{ queues, breakers, darajaAdapterFor: stkQueryClient },
 			);
 
 		const pendingCallbacks = async () => {
@@ -454,17 +459,16 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				() =>
-					({
-						stkQuery: async () => ({
-							ResponseCode: "0",
-							ResponseDescription: "accepted",
-							MerchantRequestID: "mr",
-							CheckoutRequestID: stk.checkoutRequestId,
-							ResultCode: "0",
-							ResultDesc: "The service request is processed successfully.",
-						}),
-					}) as never,
+				testDarajaAdapterFor({
+					stkQuery: async () => ({
+						ResponseCode: "0",
+						ResponseDescription: "accepted",
+						MerchantRequestID: "mr",
+						CheckoutRequestID: stk.checkoutRequestId,
+						ResultCode: "0",
+						ResultDesc: "The service request is processed successfully.",
+					}),
+				} as never),
 			);
 			await drainCallbacks();
 			const intent = await kit.internalAdapter.findPaymentIntentById(stk.id);
@@ -510,17 +514,13 @@ describe.skipIf(skip !== null)(
 		};
 
 		const stubReverse = () => {
-			const reverse = vi.fn(
-				async (input: { providerTransactionId: string }) => ({
-					accepted: true,
-					originatorConversationId: `oc_${input.providerTransactionId}`,
-					conversationId: "c_1",
-					raw: {},
-				}),
-			);
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
-			} as never);
+			const reverse = vi.fn(async (input: ReversalRequest) => ({
+				OriginatorConversationID: `oc_${input.transaction_id}`,
+				ConversationID: "c_1",
+				ResponseCode: "0",
+				ResponseDescription: "Accept the service request successfully.",
+			}));
+			stubDarajaReversal(paymentRegistry, reverse);
 			return reverse;
 		};
 
@@ -810,17 +810,16 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				() =>
-					({
-						stkQuery: async () => ({
-							ResponseCode: "0",
-							ResponseDescription: "The service request has been accepted",
-							MerchantRequestID: "mr",
-							CheckoutRequestID: stk.checkoutRequestId,
-							ResultCode: "0",
-							ResultDesc: "The service request is processed successfully.",
-						}),
-					}) as never,
+				testDarajaAdapterFor({
+					stkQuery: async () => ({
+						ResponseCode: "0",
+						ResponseDescription: "The service request has been accepted",
+						MerchantRequestID: "mr",
+						CheckoutRequestID: stk.checkoutRequestId,
+						ResultCode: "0",
+						ResultDesc: "The service request is processed successfully.",
+					}),
+				} as never),
 			);
 			expect(await drainCallbacks()).toBe(1);
 
@@ -841,26 +840,21 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				"update payment_intents set updated_at = now() - interval '1 hour'",
 			);
-			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
-				queryStatus: async ({
-					providerTransactionId,
-				}: {
-					providerTransactionId: string;
-				}) => {
-					const ok = providerTransactionId === paidStk.checkoutRequestId;
-					return {
-						status: ok ? "COMPLETED" : "FAILED",
-						providerReference: providerTransactionId,
-						amount: null,
-						raw: {
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue(
+				createTestDarajaAdapter({
+					stkQuery: async ({ checkout_request_id }) => {
+						const ok = checkout_request_id === paidStk.checkoutRequestId;
+						return {
 							ResponseCode: "0",
-							CheckoutRequestID: providerTransactionId,
+							ResponseDescription: "Accepted",
+							MerchantRequestID: `mr_${checkout_request_id}`,
+							CheckoutRequestID: checkout_request_id,
 							ResultCode: ok ? "0" : "1032",
 							ResultDesc: ok ? "Success" : "Request cancelled by user",
-						},
-					};
-				},
-			} as never);
+						};
+					},
+				}),
+			);
 
 			const summary = await handlePaymentStatusPoll(
 				kit.internalAdapter,
@@ -1341,9 +1335,9 @@ describe.skipIf(skip !== null)(
 			});
 			await initiateRefund(refundId);
 
-			expect(
-				reverse.mock.calls.map(([input]) => input.providerTransactionId),
-			).toEqual(["QKSTK00052", "QKSTK00051"]);
+			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
+				["QKSTK00052", "QKSTK00051"],
+			);
 			expect(await receiptHolder("QKSTK00051")).toBe(stk.id);
 			expect((await refundRow(refundId)).provider_reference).toBe(
 				"oc_QKSTK00051",
@@ -1401,7 +1395,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				kit.adapter,
 				DEFAULT_VERSION,
-				{ queues, breakers, darajaClientFor: stkQueryClient },
+				{ queues, breakers, darajaAdapterFor: stkQueryClient },
 			);
 
 		const runQueuedCheck = async () => {
@@ -1413,9 +1407,13 @@ describe.skipIf(skip !== null)(
 		};
 
 		const withPull = async <T>(run: () => Promise<T>) => {
-			const uninstall = installDarajaSettings({
-				...darajaSettings(),
-				pullNominatedNumber: "254708374149",
+			const env = readProviderEnvironment();
+			const uninstall = installDarajaSettings(env, {
+				ok: true,
+				settings: {
+					...requireDarajaSettings(),
+					pull: { nominatedNumber: "254708374149", lookbackHours: 2 },
+				},
 			});
 			try {
 				return await run();
@@ -1788,17 +1786,13 @@ describe.skipIf(skip !== null)(
 				[RefundStatus.PENDING],
 				{ status: RefundStatus.PROCESSING },
 			);
-			const reverse = vi.fn(
-				async (_input: { providerTransactionId: string }) => ({
-					accepted: true,
-					originatorConversationId: "oc_1",
-					conversationId: "c_1",
-					raw: {},
-				}),
-			);
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
-			} as never);
+			const reverse = vi.fn(async (_input: ReversalRequest) => ({
+				OriginatorConversationID: "oc_1",
+				ConversationID: "c_1",
+				ResponseCode: "0",
+				ResponseDescription: "Accept the service request successfully.",
+			}));
+			stubDarajaReversal(paymentRegistry, reverse);
 
 			await handleRefundInitiation(
 				{
@@ -1815,9 +1809,7 @@ describe.skipIf(skip !== null)(
 			);
 
 			expect(reverse).toHaveBeenCalledTimes(1);
-			expect(reverse.mock.calls[0]![0].providerTransactionId).toBe(
-				"QKSTK00009",
-			);
+			expect(reverse.mock.calls[0]![0].transaction_id).toBe("QKSTK00009");
 		});
 
 		test("randomized STK, cancel, sweeper and duplicate interleavings record every captured shilling exactly once", async () => {
@@ -1880,17 +1872,16 @@ describe.skipIf(skip !== null)(
 								kit.internalAdapter,
 								queues,
 								breakers,
-								() =>
-									({
-										stkQuery: async () => ({
-											ResponseCode: "0",
-											ResponseDescription: "accepted",
-											MerchantRequestID: "mr",
-											CheckoutRequestID: intent.checkoutRequestId,
-											ResultCode: intent.paid ? "0" : "1032",
-											ResultDesc: intent.paid ? "Success" : "Cancelled",
-										}),
-									}) as never,
+								testDarajaAdapterFor({
+									stkQuery: async () => ({
+										ResponseCode: "0",
+										ResponseDescription: "accepted",
+										MerchantRequestID: "mr",
+										CheckoutRequestID: intent.checkoutRequestId,
+										ResultCode: intent.paid ? "0" : "1032",
+										ResultDesc: intent.paid ? "Success" : "Cancelled",
+									}),
+								} as never),
 							),
 						);
 					}
@@ -2178,9 +2169,9 @@ describe.skipIf(skip !== null)(
 			const reverse = stubReverse();
 			await initiateRefund(refundId);
 
-			expect(
-				reverse.mock.calls.map(([input]) => input.providerTransactionId),
-			).toEqual(["QKPULLED01"]);
+			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
+				["QKPULLED01"],
+			);
 			expect(
 				stkReceiptNumber(
 					(await kit.internalAdapter.findPaymentIntentById(stk.id))!,
@@ -2209,9 +2200,9 @@ describe.skipIf(skip !== null)(
 			const reverse = stubReverse();
 			await initiateRefund(refundId);
 
-			expect(
-				reverse.mock.calls.map(([input]) => input.providerTransactionId),
-			).toEqual(["QKLEGACY01"]);
+			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
+				["QKLEGACY01"],
+			);
 			expect(await receiptHolder("QKLEGACY01")).toBe(stk.id);
 		});
 
@@ -2251,9 +2242,9 @@ describe.skipIf(skip !== null)(
 			expect(confirmed.matched).toBe(true);
 			await initiateRefund(refundId);
 
-			expect(
-				reverse.mock.calls.map(([input]) => input.providerTransactionId),
-			).toEqual(["QKLATECB01"]);
+			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
+				["QKLATECB01"],
+			);
 			const sent = await refundRow(refundId);
 			expect(sent.provider_reference).toBe("oc_QKLATECB01");
 			expect(sent.provider_metadata?.awaiting_receipt).toBeUndefined();
@@ -2304,9 +2295,9 @@ describe.skipIf(skip !== null)(
 
 			await initiateRefund(refundId);
 
-			expect(
-				reverse.mock.calls.map(([input]) => input.providerTransactionId),
-			).toEqual(["QKTWIN0001"]);
+			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
+				["QKTWIN0001"],
+			);
 			expect(
 				(await refundRow(refundId)).provider_metadata?.awaiting_receipt,
 			).toBeUndefined();
@@ -2350,7 +2341,7 @@ describe.skipIf(skip !== null)(
 				await initiateRefund(refundId);
 
 				expect(
-					reverse.mock.calls.map(([input]) => input.providerTransactionId),
+					reverse.mock.calls.map(([input]) => input.transaction_id),
 				).toEqual(["QKSECOND01"]);
 				expect(await receiptHolder("QKFIRST001")).toBeNull();
 				expect(await receiptHolder("QKSECOND01")).toBe(second.id);
@@ -2382,9 +2373,7 @@ describe.skipIf(skip !== null)(
 
 			await Promise.all(refundIds.map((refundId) => initiateRefund(refundId)));
 
-			const sent = reverse.mock.calls.map(
-				([input]) => input.providerTransactionId,
-			);
+			const sent = reverse.mock.calls.map(([input]) => input.transaction_id);
 			expect(sent.toSorted()).toEqual(paid.map((p) => p.receipt).toSorted());
 			for (const p of paid) {
 				expect(await receiptHolder(p.receipt)).toBe(p.intentId);

@@ -36,6 +36,7 @@ import {
 	stkAccountReference,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
+import type { ReversalRequest } from "@/core/providers/daraja/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -50,6 +51,12 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createPassThroughBreakers,
+	stubDarajaReversal,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -63,9 +70,7 @@ import { createTestRedis } from "@/test-support/redis-harness";
 const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
-const breakers = {
-	darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-} as never;
+const breakers = createPassThroughBreakers();
 const passthrough = createPaymentMiddleware(async () => ({}));
 const rateLimiters = {
 	read: passthrough,
@@ -91,7 +96,7 @@ describe.skipIf(skip !== null)(
 				),
 			);
 			redis = await createTestRedis();
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			stubDarajaCollectEnv();
 			queues = createQueues({
 				connection: redis.connection,
 				prefix: `test-stk-guards-${Math.trunc(process.hrtime()[1]).toString(36)}`,
@@ -212,8 +217,8 @@ describe.skipIf(skip !== null)(
 			return { id, checkoutRequestId };
 		};
 
-		const statusQueryClient = (checkoutRequestId: string) => () =>
-			({
+		const statusQueryClient = (checkoutRequestId: string) =>
+			testDarajaAdapterFor({
 				stkQuery: async () => ({
 					ResponseCode: "0",
 					ResponseDescription: "accepted",
@@ -222,7 +227,7 @@ describe.skipIf(skip !== null)(
 					ResultCode: "0",
 					ResultDesc: "The service request is processed successfully.",
 				}),
-			}) as never;
+			} as never);
 
 		const drainCallbacks = async (checkoutRequestId: string) => {
 			for (;;) {
@@ -241,7 +246,7 @@ describe.skipIf(skip !== null)(
 						{
 							queues,
 							breakers,
-							darajaClientFor: statusQueryClient(checkoutRequestId),
+							darajaAdapterFor: statusQueryClient(checkoutRequestId),
 						},
 					);
 				}
@@ -544,17 +549,13 @@ describe.skipIf(skip !== null)(
 				[RefundStatus.PENDING],
 				{ status: RefundStatus.PROCESSING },
 			);
-			const reverse = vi.fn(
-				async (input: { providerTransactionId: string }) => ({
-					accepted: true,
-					originatorConversationId: `oc_${input.providerTransactionId}`,
-					conversationId: "c_1",
-					raw: {},
-				}),
-			);
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
-			} as never);
+			const reverse = vi.fn(async (input: ReversalRequest) => ({
+				OriginatorConversationID: `oc_${input.transaction_id}`,
+				ConversationID: "c_1",
+				ResponseCode: "0",
+				ResponseDescription: "Accept the service request successfully.",
+			}));
+			stubDarajaReversal(paymentRegistry, reverse);
 
 			const outcome = await outcomeOf(
 				handleRefundInitiation(
@@ -574,9 +575,7 @@ describe.skipIf(skip !== null)(
 
 			expect({
 				outcome,
-				reversed: reverse.mock.calls.map(
-					([input]) => input.providerTransactionId,
-				),
+				reversed: reverse.mock.calls.map(([input]) => input.transaction_id),
 			}).toEqual({ outcome: "ok", reversed: ["QKGUARD002"] });
 		});
 
@@ -622,7 +621,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				() => client as never,
+				testDarajaAdapterFor(client as never),
 			);
 
 			const stored = await kit.internalAdapter.findPaymentIntentById(intent.id);

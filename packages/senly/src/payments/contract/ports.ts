@@ -58,6 +58,7 @@ export type PrepareResult =
 
 export interface SendInput {
 	reference: string;
+	idempotencyKey: string;
 	network: string;
 	assetId: string;
 	payer: string;
@@ -97,11 +98,11 @@ export type LookupResult =
 	| { status: "not_found" };
 
 export interface CollectPort {
-	normalizePayer(network: string, value: string): string | null;
-	prepare(input: PrepareInput): PrepareResult;
-	send?(input: SendInput, signal: AbortSignal): Promise<SendResult>;
-	query?(input: QueryInput, signal: AbortSignal): Promise<ProviderResult>;
-	lookup(input: LookupInput, signal: AbortSignal): Promise<LookupResult>;
+	normalizePayer: (network: string, value: string) => string | null;
+	prepare: (input: PrepareInput) => PrepareResult;
+	send?: (input: SendInput, signal: AbortSignal) => Promise<SendResult>;
+	query?: (input: QueryInput, signal: AbortSignal) => Promise<ProviderResult>;
+	lookup: (input: LookupInput, signal: AbortSignal) => Promise<LookupResult>;
 }
 
 export interface InboundRequest {
@@ -119,21 +120,44 @@ export interface InboundResponse {
 	body: string;
 }
 
-export interface InboundHandled {
-	eventId: string | null;
-	providerCode: string | null;
-	facts: readonly ProviderFact[];
-	redactedBody: unknown;
-	response?: InboundResponse;
+export type InboundResult =
+	| {
+			kind: "accepted";
+			eventId: string | null;
+			providerCode: string | null;
+			facts: readonly ProviderFact[];
+			redactedBody: unknown;
+			response?: InboundResponse;
+	  }
+	| {
+			kind: "ignored";
+			reason: "not_for_this_account" | "duplicate";
+			response?: InboundResponse;
+	  }
+	| {
+			kind: "unreadable";
+			code: "BODY_NOT_JSON" | "BODY_SCHEMA_MISMATCH";
+			detail: string;
+			bodyBytes: number;
+			bodySha256: string;
+			response?: InboundResponse;
+	  };
+
+export interface InboundRoute {
+	method: "GET" | "POST";
+	path: string;
+	handle: (
+		request: InboundRequest,
+		signal: AbortSignal,
+	) => Promise<InboundResult>;
 }
 
 export interface InboundPort {
-	routes: readonly { name: string; method: "GET" | "POST"; path: string }[];
-	verify(
+	readonly routes: Readonly<Record<string, InboundRoute>>;
+	verify: (
 		request: InboundRequest,
 		signal: AbortSignal,
-	): Promise<"trusted" | "untrusted">;
-	handle(request: InboundRequest, signal: AbortSignal): Promise<InboundHandled>;
+	) => Promise<"trusted" | "untrusted">;
 }
 
 export interface ObserveStream {
@@ -166,13 +190,14 @@ export interface ScanResult {
 }
 
 export interface ObservePort {
-	streams(): readonly ObserveStream[];
-	head(stream: string, now: Date, signal: AbortSignal): Promise<StreamHead>;
-	scan(input: ScanInput, signal: AbortSignal): Promise<ScanResult>;
+	streams: () => readonly ObserveStream[];
+	head: (stream: string, now: Date, signal: AbortSignal) => Promise<StreamHead>;
+	scan: (input: ScanInput, signal: AbortSignal) => Promise<ScanResult>;
 }
 
 export interface RefundStartInput {
 	reference: string;
+	idempotencyKey: string;
 	network: string;
 	receipt: string;
 	assetId: string;
@@ -193,15 +218,19 @@ export interface RefundQueryInput {
 }
 
 export interface RefundPort {
-	start(
+	start: (
 		input: RefundStartInput,
 		signal: AbortSignal,
-	): Promise<RefundStartResult>;
-	query(input: RefundQueryInput, signal: AbortSignal): Promise<ProviderResult>;
+	) => Promise<RefundStartResult>;
+	query: (
+		input: RefundQueryInput,
+		signal: AbortSignal,
+	) => Promise<ProviderResult>;
 }
 
 export interface PayoutStartInput {
 	reference: string;
+	idempotencyKey: string;
 	network: string;
 	assetId: string;
 	amount: bigint;
@@ -221,11 +250,14 @@ export interface PayoutQueryInput {
 }
 
 export interface PayoutPort {
-	start(
+	start: (
 		input: PayoutStartInput,
 		signal: AbortSignal,
-	): Promise<PayoutStartResult>;
-	query(input: PayoutQueryInput, signal: AbortSignal): Promise<ProviderResult>;
+	) => Promise<PayoutStartResult>;
+	query: (
+		input: PayoutQueryInput,
+		signal: AbortSignal,
+	) => Promise<ProviderResult>;
 }
 
 export interface BalanceRequestInput {
@@ -237,20 +269,20 @@ export interface BalanceRequestInput {
 export type BalanceRequestResult = StartResult<{ kind: "started" }>;
 
 export interface BalancePort {
-	accounts(
+	accounts: (
 		network: string,
-	): readonly { account: string; purpose: "collect" | "payout" }[];
-	request(
+	) => readonly { account: string; purpose: "collect" | "payout" }[];
+	request: (
 		input: BalanceRequestInput,
 		signal: AbortSignal,
-	): Promise<BalanceRequestResult>;
+	) => Promise<BalanceRequestResult>;
 }
 
+export type ProviderErrorContext = "collect" | "refund" | "payout" | "balance";
+
 export interface ProviderErrors {
-	map(
-		providerCode: string,
-		context: "collect" | "refund" | "payout" | "balance",
-	): string;
+	codes: Readonly<Record<ProviderErrorContext, ReadonlyMap<string, string>>>;
+	fallback: string;
 	definitions?: Record<string, ErrorDefinition>;
 	wording?: Readonly<
 		Record<string, { action?: string; agentInstruction?: string }>
@@ -270,15 +302,29 @@ export interface NetworkCheck {
 	latestTime: Date | null;
 }
 
-export interface PaymentProviderAdapter<Id extends string = string> {
-	id: Id;
-	describe(): ProviderDescription;
-	collect?: CollectPort;
-	inbound?: InboundPort;
-	observe?: ObservePort;
-	refund?: RefundPort;
-	payout?: PayoutPort;
-	balance?: BalancePort;
-	errors: ProviderErrors;
-	check(input: { network: string }, signal: AbortSignal): Promise<NetworkCheck>;
+export interface ProviderPorts {
+	collect: CollectPort;
+	inbound: InboundPort;
+	observe: ObservePort;
+	refund: RefundPort;
+	payout: PayoutPort;
+	balance: BalancePort;
 }
+
+export type ProviderPortName = keyof ProviderPorts;
+
+export interface PaymentProviderAdapter<
+	Id extends string = string,
+> extends Partial<ProviderPorts> {
+	readonly id: Id;
+	describe: () => ProviderDescription;
+	errors: ProviderErrors;
+	check: (
+		input: { network: string },
+		signal: AbortSignal,
+	) => Promise<NetworkCheck>;
+}
+
+export type AdapterWith<P extends ProviderPortName> = PaymentProviderAdapter & {
+	readonly [K in P]-?: ProviderPorts[K];
+};

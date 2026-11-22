@@ -2,11 +2,12 @@ import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
 import { subscribeToLogs } from "@senly/logger/stream";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import {
 	createWebhookCircuitBreakers,
 	WEBHOOK_BREAKER_IDLE_MS,
 } from "@/core/circuit-breaker/webhook-circuit-breaker";
+
+import { createDarajaBreakers } from "./support/daraja";
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -59,20 +60,20 @@ test("a webhook breaker logs open, half-open and closed for its endpoint", async
 });
 
 test("shutting down one instance's webhook breakers leaves another instance's breakers working", async () => {
-	const replaced = createProviderCircuitBreakers();
-	const current = createProviderCircuitBreakers();
+	const replaced = createDarajaBreakers();
+	const current = createDarajaBreakers();
 	const currentBreaker = current.webhook.get("we_shared");
 	replaced.webhook.get("we_shared");
 
 	replaced.webhook.shutdown();
-	replaced.darajaFn.shutdown();
+	replaced.providers.shutdown();
 
 	expect(current.webhook.get("we_shared")).toBe(currentBreaker);
 	await expect(currentBreaker.fire(async () => "delivered")).resolves.toBe(
 		"delivered",
 	);
 	current.webhook.shutdown();
-	current.darajaFn.shutdown();
+	current.providers.shutdown();
 });
 
 test("the webhook breaker map never holds more than its limit and shuts down the least recently used breaker", async () => {

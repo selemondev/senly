@@ -29,23 +29,21 @@ import {
 	createRefund,
 	processRefund,
 } from "@/core/api/routes/refunds/index";
-import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import type { RefundResponse } from "@/core/db/adapters/internal/adapter-types";
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
-import type {
-	NormalizedReversalAck,
-	PaymentProvider,
-} from "@/core/payments/provider-registry";
 import { markReversalResultNotReceived } from "@/core/payments/refund-reversal-claim";
 import { DarajaProviderError } from "@/core/providers/daraja/client";
 import { DARAJA_TOKEN_FETCH_FAILURE_CODE } from "@/core/providers/daraja/initiation-outcome";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
 import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
-import type { DarajaClient } from "@/core/providers/daraja/types";
+import type {
+	DarajaClient,
+	ReversalResponse,
+} from "@/core/providers/daraja/types";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
@@ -54,6 +52,12 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
 import type { ApiVersion } from "@/core/utils/version";
+import {
+	createPassThroughBreakers,
+	stubDarajaReversal,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
@@ -145,6 +149,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 	let loseEnqueueReply = false;
 
 	beforeAll(async () => {
+		stubDarajaCollectEnv();
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 		kit = await createTestDatabase();
@@ -272,22 +277,20 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		return intent;
 	};
 
-	const stubReverse = (
-		impl: (input: { amount: number }) => Promise<Fake<NormalizedReversalAck>>,
-	) => {
+	const stubReverse = (impl: DarajaClient["reversalRequest"]) => {
 		const reverse = vi.fn(impl);
-		vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue(
-			partialFake<PaymentProvider>({ reverse }),
-		);
+		stubDarajaReversal(paymentRegistry, reverse);
 		return reverse;
 	};
 
-	const accepted = (originator: string, conversation: string) => async () => ({
-		accepted: true,
-		originatorConversationId: originator,
-		conversationId: conversation,
-		raw: { ResponseCode: "0" },
-	});
+	const accepted =
+		(originator: string, conversation: string) =>
+		async (): Promise<ReversalResponse> => ({
+			OriginatorConversationID: originator,
+			ConversationID: conversation,
+			ResponseCode: "0",
+			ResponseDescription: "Accept the service request successfully.",
+		});
 
 	const initiate = (refundId: string, runContext = context) =>
 		handleRefundInitiation(
@@ -300,10 +303,8 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 			kit.internalAdapter,
 			kit.adapter,
 			VERSION,
-			partialFake<ProviderCircuitBreakers>({
-				darajaFn: { fire: async (fn) => fn() },
-			}),
-			() => partialFake<DarajaClient>({}),
+			createPassThroughBreakers(),
+			testDarajaAdapterFor({}),
 		);
 
 	const runResultJobs = async () => {
@@ -881,8 +882,10 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 			},
 		});
 		stubReverse(async () => ({
-			accepted: false,
-			raw: { ResponseCode: "1" },
+			OriginatorConversationID: "",
+			ConversationID: "",
+			ResponseCode: "1",
+			ResponseDescription: "Rejected",
 		}));
 		await initiate(refundId);
 		const refused = await kit.internalAdapter.findRefundById(refundId);
@@ -1455,10 +1458,10 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 	test("a reversal request M-PESA answers with a refusal code fails the refund and clears the request marker", async () => {
 		const { refundId } = await processedRefund(1_000);
 		stubReverse(async () => ({
-			accepted: false,
-			originatorConversationId: null,
-			conversationId: null,
-			raw: { ResponseCode: "1", ResponseDescription: "Rejected" },
+			OriginatorConversationID: "",
+			ConversationID: "",
+			ResponseCode: "1",
+			ResponseDescription: "Rejected",
 		}));
 
 		await initiate(refundId);

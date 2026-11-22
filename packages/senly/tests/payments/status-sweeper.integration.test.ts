@@ -13,6 +13,7 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { handlePaymentStatusPoll } from "@/core/queue/workers/worker";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -123,21 +124,21 @@ describe.skipIf(skip !== null)(
 			);
 
 			const queried: string[] = [];
-			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
-				queryStatus: async ({
-					providerTransactionId,
-				}: {
-					providerTransactionId: string;
-				}) => {
-					queried.push(providerTransactionId);
-					return {
-						status: null,
-						providerReference: providerTransactionId,
-						amount: null,
-						raw: {},
-					};
-				},
-			} as never);
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue(
+				createTestDarajaAdapter({
+					stkQuery: async ({ checkout_request_id }) => {
+						queried.push(checkout_request_id);
+						return {
+							ResponseCode: "0",
+							ResponseDescription: "Accepted",
+							MerchantRequestID: `mr_${checkout_request_id}`,
+							CheckoutRequestID: checkout_request_id,
+							ResultCode: "4999",
+							ResultDesc: "The transaction is still under processing",
+						};
+					},
+				}),
+			);
 
 			const summary = await handlePaymentStatusPoll(
 				kit.internalAdapter,

@@ -4,13 +4,19 @@ import { EventsEnum, PaymentIntentStatus } from "@senly/shared";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
+import { isDarajaAdapter } from "@/core/providers/daraja";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
 
 import type { PaymentIntentResponse } from "../schemas";
 import type { PaymentRequestContext } from "../types/context";
-import type { InternalQueues } from "../types/queues.interface";
-import { hasInitiationClaim } from "./initiation-attempt";
+import type {
+	InternalQueues,
+	PaymentInitiationJobData,
+} from "../types/queues.interface";
+import { hasInitiationClaim, initiationAttempt } from "./initiation-attempt";
 import type { ProviderRegistry } from "./provider-registry";
-import { ProviderCapability } from "./registry";
+import { stkAccountReference } from "./stk-receipt";
 
 export const UNSENT_INITIATION_FAILURE_SOURCES = [
 	PaymentIntentStatus.PROCESSING,
@@ -22,12 +28,33 @@ export const initiateProviderPayment = async (
 	paymentIntent: PaymentIntentResponse,
 	options: { delayMs?: number } = {},
 ) => {
-	const provider = paymentRegistry.assertSupports(
+	paymentRegistry.assertSupports(
 		paymentIntent.provider,
-		ProviderCapability.INITIATE_PUSH,
+		"collect.send",
 		paymentIntent.test_clock_id,
 	);
-	await provider.initiate({ queues, delayMs: options.delayMs }, paymentIntent);
+	const adapter = paymentRegistry.adapter(
+		paymentIntent.provider,
+		paymentIntent.test_clock_id,
+	);
+	const data: PaymentInitiationJobData = {
+		payment_intent_id: paymentIntent.id,
+		provider: paymentIntent.provider,
+		provider_account_id: adapter.id,
+		amount: paymentIntent.amount,
+		currency: paymentIntent.currency,
+		description: paymentIntent.description ?? undefined,
+		initiation_attempt: initiationAttempt(paymentIntent),
+	};
+	if (isDarajaAdapter(adapter)) {
+		data.provider_account_id = DARAJA_PROVIDER_ACCOUNT_ID;
+		data.account_reference = stkAccountReference(paymentIntent);
+	}
+	await enqueuePaymentInitiation(
+		queues,
+		data,
+		options.delayMs ? { delay: options.delayMs } : undefined,
+	);
 };
 
 export const initiateProviderPaymentOrFail = async (

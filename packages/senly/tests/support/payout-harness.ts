@@ -5,14 +5,20 @@ import { Currency, PaymentProviders } from "@senly/shared";
 import type { Mock } from "vitest";
 import { vi } from "vitest";
 
-import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
+import {
+	createProviderCircuitBreakers,
+	type ProviderCircuitBreakers,
+} from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
+import type { DarajaAdapter } from "@/core/providers/daraja";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import type {
 	B2CPaymentRequest,
 	B2CPaymentResponse,
 	DarajaClient,
 } from "@/core/providers/daraja/types";
+import type { DarajaAdapterResolver } from "@/core/queue/workers/worker";
 import type { PaymentContext, PayoutRecord } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -20,6 +26,11 @@ import type {
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
+import {
+	createFakeDarajaClient,
+	createTestDarajaAdapter,
+	darajaBreaker,
+} from "./daraja";
 import type { TestDatabase } from "./pg-harness";
 import { createTestDatabase } from "./pg-harness";
 
@@ -77,17 +88,15 @@ export interface PayoutHarness {
 	kit: TestDatabase;
 	context: PaymentContext;
 	breakers: ProviderCircuitBreakers;
+	darajaAdapter: DarajaAdapter;
+	darajaAdapterFor: DarajaAdapterResolver;
 	queues: InternalQueues;
 	jobs: QueuedJob[];
 	redisStore: Map<string, unknown>;
 	logged: { warn: unknown[]; error: unknown[] };
 	client: {
-		b2cPayment: Mock<
-			(request: B2CPaymentRequest) => Promise<B2CPaymentResponse>
-		>;
-		transactionStatusQuery: Mock<
-			(request: { original_conversation_id?: string }) => Promise<unknown>
-		>;
+		b2cPayment: Mock<DarajaClient["b2cPayment"]>;
+		transactionStatusQuery: Mock<DarajaClient["transactionStatusQuery"]>;
 	};
 	darajaClientFor: (testClockId: string | null) => DarajaClient;
 	setFee: (fee: ((amount: number) => number) | undefined) => void;
@@ -178,15 +187,16 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 	} as unknown as PaymentContext;
 
 	const client = {
-		b2cPayment: vi.fn<(r: B2CPaymentRequest) => Promise<B2CPaymentResponse>>(),
-		transactionStatusQuery:
-			vi.fn<(r: { original_conversation_id?: string }) => Promise<unknown>>(),
+		b2cPayment: vi.fn<DarajaClient["b2cPayment"]>(),
+		transactionStatusQuery: vi.fn<DarajaClient["transactionStatusQuery"]>(),
 	};
-
-	const passThrough = async (fn: () => Promise<unknown>) => fn();
-	const breakers = {
-		darajaFn: { fire: passThrough },
-	} as unknown as ProviderCircuitBreakers;
+	const fakeClient = createFakeDarajaClient(client);
+	const darajaAdapter = createTestDarajaAdapter(fakeClient);
+	const breakers = createProviderCircuitBreakers(
+		new ProviderRegistry(null, {
+			settings: { breaker: { volumeThreshold: Number.MAX_SAFE_INTEGER } },
+		}).register(darajaAdapter),
+	);
 
 	const resetState = async () => {
 		await kit.reset();
@@ -195,7 +205,7 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		logged.warn.length = 0;
 		logged.error.length = 0;
 		failAdd = null;
-		breakers.darajaFn.fire = passThrough;
+		darajaBreaker(breakers).close();
 		delete options.payouts;
 		client.b2cPayment.mockReset();
 		client.b2cPayment.mockImplementation(async (request) => ack(request));
@@ -336,12 +346,14 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		kit,
 		context,
 		breakers,
+		darajaAdapter,
+		darajaAdapterFor: () => darajaAdapter,
 		queues,
 		jobs,
 		redisStore,
 		logged,
 		client,
-		darajaClientFor: () => client as unknown as DarajaClient,
+		darajaClientFor: () => fakeClient,
 		setFee: (fee) => {
 			if (fee) options.payouts = { fee };
 			else delete options.payouts;
@@ -357,7 +369,11 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		reviewEvents,
 		ledgerRows,
 		providerEventStatuses,
-		teardown: () => kit.teardown(),
+		teardown: () => {
+			breakers.providers.shutdown();
+			breakers.webhook.shutdown();
+			return kit.teardown();
+		},
 	};
 };
 

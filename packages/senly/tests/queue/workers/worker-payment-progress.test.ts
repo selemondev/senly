@@ -10,6 +10,10 @@ import {
 import type { SenlyRuntimeEvent } from "@/core/runtime/events";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
+import {
+	createPassThroughBreakers,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const PHONE = "254712343813";
@@ -63,9 +67,7 @@ const initiationJob = {
 	provider_account_id: "600000",
 };
 
-const passThroughBreaker = {
-	darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-};
+const passThroughBreaker = createPassThroughBreakers();
 
 const runInitiation = async (stkPush: () => Promise<unknown>) => {
 	const { context, events } = makeContext();
@@ -77,7 +79,7 @@ const runInitiation = async (stkPush: () => Promise<unknown>) => {
 		adapter as unknown as InternalAdapter,
 		{ payment: { add } } as never,
 		passThroughBreaker as never,
-		() => ({ stkPush }) as never,
+		testDarajaAdapterFor({ stkPush } as never),
 	).catch((error: unknown) => error);
 	return { events, adapter, outcome };
 };
@@ -98,7 +100,7 @@ const runStatusCheck = async (stkQuery: () => Promise<unknown>) => {
 		makeAdapter() as unknown as InternalAdapter,
 		{ payment: { add } } as never,
 		createProviderCircuitBreakers(),
-		() => ({ stkQuery }) as never,
+		testDarajaAdapterFor({ stkQuery } as never),
 	);
 	return events;
 };

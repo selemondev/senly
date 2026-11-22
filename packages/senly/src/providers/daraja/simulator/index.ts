@@ -1,4 +1,5 @@
 import { createDarajaClient } from "../client";
+import { SIMULATOR_DARAJA_SETTINGS } from "../settings";
 import type { DarajaClient } from "../types";
 import { createSimulatorFetch, type SimulatorDeps } from "./fetch";
 
@@ -27,5 +28,5 @@ export const createSimulatedDarajaClient = (
 		fetch: createSimulatorFetch(deps),
 		getBaseURL: deps.getBaseURL,
 		getTunnelURL: () => SIMULATOR_TUNNEL_URL,
-		initiator: { name: "senly-test-clock", credential: "simulated" },
+		settings: () => SIMULATOR_DARAJA_SETTINGS,
 	});

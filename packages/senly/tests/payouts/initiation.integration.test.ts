@@ -12,7 +12,6 @@ import {
 	setDefaultTimeout,
 } from "vitest";
 
-import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
 import {
@@ -21,17 +20,20 @@ import {
 } from "@/core/payouts/initiation";
 import { handlePayoutResult } from "@/core/payouts/result";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import { refuseDarajaRequests } from "@/core/providers/daraja/inactive-client";
 import { markRequestNotSent } from "@/core/providers/daraja/initiation-outcome";
 import { issuedRequestKey } from "@/core/providers/daraja/issued-requests";
 import type { PayoutRecord } from "@/core/types/context";
-import { createInactivePaymentRegistry } from "@/test-support/inactive-payment-registry";
+import {
+	createDarajaBreakers,
+	createTestInactiveDarajaAdapter,
+	darajaBreaker,
+	shutdownBreakers,
+} from "@/test-support/daraja";
 import type { PayoutHarness } from "@/test-support/payout-harness";
 import {
 	ack,
 	API_VERSION,
 	b2cRefusal,
-	breakerRefusal,
 	createPayoutHarness,
 	PAYOUT_AMOUNT,
 	PAYOUT_PHONE,
@@ -71,7 +73,7 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 			h.kit.adapter,
 			API_VERSION,
 			h.breakers,
-			h.darajaClientFor,
+			h.darajaAdapterFor,
 		);
 
 	const settle = (payout: PayoutRecord, overrides = {}) =>
@@ -93,13 +95,16 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 			await initiate(payout.id);
 
 			expect(h.client.b2cPayment).toHaveBeenCalledTimes(1);
-			expect(h.client.b2cPayment).toHaveBeenCalledWith({
-				originator_conversation_id: payout.originator_conversation_id,
-				phone_number: PAYOUT_PHONE,
-				amount: PAYOUT_AMOUNT,
-				command_id: "BusinessPayment",
-				remarks: "Payout",
-			});
+			expect(h.client.b2cPayment).toHaveBeenCalledWith(
+				{
+					originator_conversation_id: payout.originator_conversation_id,
+					phone_number: PAYOUT_PHONE,
+					amount: PAYOUT_AMOUNT,
+					command_id: "BusinessPayment",
+					remarks: "Payout",
+				},
+				{ signal: expect.any(AbortSignal) },
+			);
 		});
 
 		test("sends the payout description as the B2C remarks", async () => {
@@ -109,6 +114,7 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 
 			expect(h.client.b2cPayment).toHaveBeenCalledWith(
 				expect.objectContaining({ remarks: "March salary" }),
+				{ signal: expect.any(AbortSignal) },
 			);
 		});
 
@@ -360,12 +366,11 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 
 		test("releases the claim and rethrows when the circuit breaker refuses the call", async () => {
 			const payout = await h.seedPayout();
-			const refusal = breakerRefusal();
-			h.breakers.darajaFn.fire = async () => {
-				throw refusal;
-			};
+			darajaBreaker(h.breakers).open();
 
-			await expect(initiate(payout.id)).rejects.toBe(refusal);
+			await expect(initiate(payout.id)).rejects.toMatchObject({
+				code: "EOPENBREAKER",
+			});
 
 			const released = await h.reload(payout.id);
 			expect(h.client.b2cPayment).not.toHaveBeenCalled();
@@ -376,7 +381,7 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 			expect(meta(released).initiation_outcome).toBeUndefined();
 			expect(statusChecks()).toHaveLength(0);
 
-			h.breakers.darajaFn.fire = async (fn) => fn();
+			darajaBreaker(h.breakers).close();
 			await initiate(payout.id);
 			expect(h.client.b2cPayment).toHaveBeenCalledTimes(1);
 			expect((await h.reload(payout.id)).conversation_id).not.toBeNull();
@@ -547,12 +552,10 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 
 		test("fails a payout queued while M-PESA is inactive with payment_method_inactive, sends nothing and leaves the breaker closed", async () => {
 			const payout = await h.seedPayout();
-			const inactive = createInactivePaymentRegistry();
-			// SAFETY: the harness client mocks only the methods the payout path calls, and the wrapper replaces b2cPayment before any call.
-			const refusing = refuseDarajaRequests(h.client as never, () =>
-				inactive.refusal(PaymentProviders.DARAJA, "operator"),
-			);
-			const breakers = createProviderCircuitBreakers();
+			const refusing = createTestInactiveDarajaAdapter({
+				b2cPayment: h.client.b2cPayment,
+			});
+			const breakers = createDarajaBreakers(refusing);
 
 			const causes: unknown[] = [];
 			for (let attempt = 1; attempt <= 6; attempt += 1) {
@@ -571,9 +574,8 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 				).catch((cause: unknown) => causes.push(cause));
 			}
 			const cause = causes.at(-1) ?? null;
-			const { opened, closed } = breakers.darajaFn;
-			breakers.darajaFn.shutdown();
-			breakers.webhook.shutdown();
+			const { opened, closed } = darajaBreaker(breakers);
+			shutdownBreakers(breakers);
 			await exhaust(payout.id, cause);
 
 			const failed = await h.reload(payout.id);

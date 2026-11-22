@@ -92,7 +92,7 @@ describe("providers startup line level", () => {
 					{
 						kind: "invalid_variable",
 						variable: "DARAJA_ENVIRONMENT",
-						code: "MPESA_ENVIRONMENT_UNKNOWN",
+						code: "DARAJA_ENVIRONMENT_UNKNOWN",
 						fix: "Set DARAJA_ENVIRONMENT to sandbox or production, or remove it to follow NODE_ENV.",
 					},
 					{
@@ -106,7 +106,7 @@ describe("providers startup line level", () => {
 		);
 
 		expect(message).toBe(
-			"Payment providers: Provider 0 inactive: invalid_variable DARAJA_ENVIRONMENT (MPESA_ENVIRONMENT_UNKNOWN): Set DARAJA_ENVIRONMENT to sandbox or production, or remove it to follow NODE_ENV. | missing_variable DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD.",
+			"Payment providers: Provider 0 inactive: invalid_variable DARAJA_ENVIRONMENT (DARAJA_ENVIRONMENT_UNKNOWN): Set DARAJA_ENVIRONMENT to sandbox or production, or remove it to follow NODE_ENV. | missing_variable DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD.",
 		);
 	});
 });

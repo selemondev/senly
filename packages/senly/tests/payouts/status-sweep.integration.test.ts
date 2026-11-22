@@ -106,9 +106,12 @@ describe.skipIf(skip !== null)("payout status sweep (real PostgreSQL)", () => {
 			});
 			expect(errors).toEqual([]);
 			expect(h.client.transactionStatusQuery).toHaveBeenCalledTimes(1);
-			expect(h.client.transactionStatusQuery).toHaveBeenCalledWith({
-				original_conversation_id: payout.originator_conversation_id,
-			});
+			expect(h.client.transactionStatusQuery).toHaveBeenCalledWith(
+				{
+					original_conversation_id: payout.originator_conversation_id,
+				},
+				{ signal: expect.any(AbortSignal) },
+			);
 			expect(
 				h.redisStore.get(issuedTransactionStatusQueryKey("q_fixed")),
 			).toEqual({
@@ -140,9 +143,12 @@ describe.skipIf(skip !== null)("payout status sweep (real PostgreSQL)", () => {
 			const { summary } = await sweep();
 
 			expect(summary.queried).toBe(1);
-			expect(h.client.transactionStatusQuery).toHaveBeenCalledWith({
-				original_conversation_id: payout.originator_conversation_id,
-			});
+			expect(h.client.transactionStatusQuery).toHaveBeenCalledWith(
+				{
+					original_conversation_id: payout.originator_conversation_id,
+				},
+				{ signal: expect.any(AbortSignal) },
+			);
 			expect(meta(await h.reload(payout.id)).reconciliation).toMatchObject({
 				pending: true,
 				reason: "payout_result_unapplied",
@@ -195,9 +201,12 @@ describe.skipIf(skip !== null)("payout status sweep (real PostgreSQL)", () => {
 			const { summary } = await sweep();
 
 			expect(summary).toMatchObject({ queried: 1, reenqueued: 0 });
-			expect(h.client.transactionStatusQuery).toHaveBeenCalledWith({
-				original_conversation_id: payout.originator_conversation_id,
-			});
+			expect(h.client.transactionStatusQuery).toHaveBeenCalledWith(
+				{
+					original_conversation_id: payout.originator_conversation_id,
+				},
+				{ signal: expect.any(AbortSignal) },
+			);
 			expect(h.jobs).toEqual([]);
 			const flagged = await h.reload(payout.id);
 			expect(flagged.status).toBe(PayoutStatus.PROCESSING);
@@ -300,8 +309,14 @@ describe.skipIf(skip !== null)("payout status sweep (real PostgreSQL)", () => {
 
 			expect(summary).toMatchObject({ candidates: 2, queried: 2 });
 			expect(h.client.transactionStatusQuery.mock.calls).toEqual([
-				[{ original_conversation_id: oldest.originator_conversation_id }],
-				[{ original_conversation_id: middle.originator_conversation_id }],
+				[
+					{ original_conversation_id: oldest.originator_conversation_id },
+					{ signal: expect.any(AbortSignal) },
+				],
+				[
+					{ original_conversation_id: middle.originator_conversation_id },
+					{ signal: expect.any(AbortSignal) },
+				],
 			]);
 			expect(meta(await h.reload(newest.id)).reconciliation).toBeUndefined();
 		});
@@ -479,9 +494,12 @@ describe.skipIf(skip !== null)("payout status sweep (real PostgreSQL)", () => {
 			expect(errors).toHaveLength(1);
 			expect(errors[0]?.payoutId).toBe(unsent.id);
 			expect(errors[0]?.error.message).toMatch(/queue refused/);
-			expect(h.client.transactionStatusQuery).toHaveBeenCalledWith({
-				original_conversation_id: sent.originator_conversation_id,
-			});
+			expect(h.client.transactionStatusQuery).toHaveBeenCalledWith(
+				{
+					original_conversation_id: sent.originator_conversation_id,
+				},
+				{ signal: expect.any(AbortSignal) },
+			);
 			expect(await isFresh(unsent.id)).toBe(true);
 		});
 	});
@@ -495,9 +513,12 @@ describe.skipIf(skip !== null)("payout status sweep (real PostgreSQL)", () => {
 
 			await statusCheck(payout.id);
 
-			expect(h.client.transactionStatusQuery).toHaveBeenCalledWith({
-				original_conversation_id: payout.originator_conversation_id,
-			});
+			expect(h.client.transactionStatusQuery).toHaveBeenCalledWith(
+				{
+					original_conversation_id: payout.originator_conversation_id,
+				},
+				{ signal: expect.any(AbortSignal) },
+			);
 			expect(meta(await h.reload(payout.id)).reconciliation).toMatchObject({
 				pending: true,
 				status_query_initiated: true,

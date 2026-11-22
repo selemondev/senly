@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 
 import { processDarajaCallback } from "@/core/providers/daraja/process";
 import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
+import { NO_CANCEL } from "@/test-support/daraja";
 
 const REFUND = {
 	id: "re_1",
@@ -144,6 +145,7 @@ describe("Daraja Result correlation", () => {
 			},
 			redis,
 			{ transaction_id: TRANSACTION.provider_reference },
+			NO_CANCEL,
 		);
 
 		const outcome = await processDarajaCallback(
@@ -186,6 +188,7 @@ describe("Daraja Result correlation", () => {
 			},
 			redis,
 			{ original_conversation_id: REFUND.provider_reference },
+			NO_CANCEL,
 		);
 
 		const outcome = await processDarajaCallback(

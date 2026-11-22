@@ -2,6 +2,7 @@ import { InvoiceStatus } from "@senly/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { processC2BValidation } from "@/core/providers/daraja/process";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 
 const invoice = {
 	id: "inv_cents",
@@ -47,7 +48,7 @@ const context = {
 
 describe("Daraja C2B validation amounts", () => {
 	beforeEach(() => {
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+		stubDarajaCollectEnv();
 	});
 
 	afterEach(() => {

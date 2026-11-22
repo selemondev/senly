@@ -30,10 +30,11 @@ import {
 
 const ADD_ENUM_LABEL = /^alter\s+type\b.*\badd\s+value\b/is;
 
-const mpesaAccount = (loaded: LoadedConfig): string | null => {
-	const daraja = loaded.instance.options.daraja;
+const mpesaAccount = (): string | null => {
 	const till =
-		daraja?.transactionType === "till" ? daraja.tillNumber?.trim() : undefined;
+		process.env.DARAJA_TRANSACTION_TYPE?.trim() === "till"
+			? process.env.DARAJA_TILL_NUMBER?.trim()
+			: undefined;
 	return till || process.env.DARAJA_BUSINESS_SHORT_CODE?.trim() || null;
 };
 
@@ -52,7 +53,7 @@ export const stepRunFor = (
 			(table) => table.name,
 		),
 	),
-	settings: { mpesaAccount: mpesaAccount(loaded) },
+	settings: { mpesaAccount: mpesaAccount() },
 	rerun,
 });
 

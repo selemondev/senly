@@ -84,6 +84,8 @@ beforeEach(() => {
 	requests = [];
 	process.env.DARAJA_CONSUMER_KEY = "key";
 	process.env.DARAJA_CONSUMER_SECRET = "secret";
+	process.env.DARAJA_BUSINESS_SHORT_CODE = "174379";
+	process.env.DARAJA_PASS_KEY = "pass-key";
 	stubFetch();
 });
 
@@ -165,11 +167,14 @@ describe("Daraja access token", () => {
 			vi.useFakeTimers();
 			oauthFallback = 503;
 
-			const failed = expect(getToken()).rejects.toThrow(
-				/ACCESS TOKEN FETCH REQUEST FAILURE/,
+			const failed = getToken().then(
+				() => null,
+				(cause: unknown) => cause,
 			);
 			await vi.runAllTimersAsync();
-			await failed;
+			expect(await failed).toMatchObject({
+				message: expect.stringMatching(/ACCESS TOKEN FETCH REQUEST FAILURE/),
+			});
 			expect(oauthRequests()).toHaveLength(4);
 
 			oauthFallback = "token";
@@ -189,11 +194,14 @@ describe("Daraja access token", () => {
 			vi.useFakeTimers();
 			oauthFallback = 503;
 
-			const failed = expect(getToken()).rejects.toThrow(
-				/ACCESS TOKEN FETCH REQUEST FAILURE/,
+			const failed = getToken().then(
+				() => null,
+				(cause: unknown) => cause,
 			);
 			await vi.runAllTimersAsync();
-			await failed;
+			expect(await failed).toMatchObject({
+				message: expect.stringMatching(/ACCESS TOKEN FETCH REQUEST FAILURE/),
+			});
 
 			oauthFallback = "token";
 			await vi.advanceTimersByTimeAsync(29_999);
@@ -274,8 +282,9 @@ describe("Daraja access token", () => {
 			vi.useFakeTimers();
 			oauthFallback = 503;
 
-			const failed = expect(getToken()).rejects.toThrow(
-				/ACCESS TOKEN FETCH REQUEST FAILURE/,
+			const failed = getToken().then(
+				() => null,
+				(cause: unknown) => cause,
 			);
 			await vi.advanceTimersByTimeAsync(0);
 			expect(oauthRequests()).toHaveLength(1);
@@ -289,7 +298,9 @@ describe("Daraja access token", () => {
 				await vi.advanceTimersByTimeAsync(1);
 				expect(oauthRequests()).toHaveLength(requestCount);
 			}
-			await failed;
+			expect(await failed).toMatchObject({
+				message: expect.stringMatching(/ACCESS TOKEN FETCH REQUEST FAILURE/),
+			});
 			await vi.runAllTimersAsync();
 			expect(oauthRequests()).toHaveLength(4);
 		},

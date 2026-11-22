@@ -25,11 +25,11 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
-import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
 import { processTransactionStatusResult } from "@/core/providers/daraja/process";
 import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
+import type { ReversalRequest } from "@/core/providers/daraja/types";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
@@ -40,6 +40,13 @@ import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createDarajaBreakers,
+	createPassThroughBreakers,
+	stubDarajaReversal,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -113,6 +120,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				lazyConnect: true,
 			});
 			await raw.connect();
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "");
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
@@ -248,10 +256,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		};
 
 		const issuedQueries: string[] = [];
-		const breakers = createProviderCircuitBreakers();
+		const breakers = createDarajaBreakers();
 
-		const darajaClientFor = (checkout: string, merchant: string) => () =>
-			({
+		const darajaClientFor = (checkout: string, merchant: string) =>
+			testDarajaAdapterFor({
 				stkQuery: async () => {
 					if (failStkQuery) throw new Error("STK Query is unavailable.");
 					if (refuseStkQuery) {
@@ -286,7 +294,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 						ResponseDescription: "Accept the service request successfully.",
 					};
 				},
-			}) as never;
+			} as never);
 
 		const runQueued = async (checkout: string, merchant: string) => {
 			for (const job of jobs.splice(0)) {
@@ -300,7 +308,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					{
 						queues,
 						breakers,
-						darajaClientFor: darajaClientFor(checkout, merchant),
+						darajaAdapterFor: darajaClientFor(checkout, merchant),
 					},
 				);
 			}
@@ -438,8 +446,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					DEFAULT_VERSION,
 					{
 						queues,
-						breakers: createProviderCircuitBreakers(),
-						darajaClientFor: darajaClientFor(checkout, merchant),
+						breakers: createDarajaBreakers(),
+						darajaAdapterFor: darajaClientFor(checkout, merchant),
 					},
 				);
 			}
@@ -724,7 +732,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				{
 					queues,
 					breakers,
-					darajaClientFor: darajaClientFor(checkout, merchant),
+					darajaAdapterFor: darajaClientFor(checkout, merchant),
 				},
 			);
 			await deliverStatusResult(
@@ -808,21 +816,16 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				 update payment_intents set completed_at = now() - interval '49 hours' where id = '${intentId}';
 				 alter table payment_intents enable always trigger senly_guard_payment_intents_update;`,
 			);
-			const reverse = vi.fn(
-				async (_request: { providerTransactionId: string }) => {
-					const originator = `oc_${randomUUID()}`;
-					return {
-						accepted: true,
-						originatorConversationId: originator,
-						conversationId: `AG_${originator}`,
-						raw: { ResponseCode: "0" },
-					};
-				},
-			);
-			// SAFETY: the refund worker reads only reverse from the resolved provider.
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
-			} as never);
+			const reverse = vi.fn(async (_request: ReversalRequest) => {
+				const originator = `oc_${randomUUID()}`;
+				return {
+					OriginatorConversationID: originator,
+					ConversationID: `AG_${originator}`,
+					ResponseCode: "0",
+					ResponseDescription: "Accept the service request successfully.",
+				};
+			});
+			stubDarajaReversal(paymentRegistry, reverse);
 
 			const created = (await (createRefund(rateLimiters) as DirectEndpoint)({
 				body: { payment_intent_id: `pi_${intentId}`, amount: 1_000 },
@@ -854,9 +857,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				kit.internalAdapter,
 				kit.adapter,
 				DEFAULT_VERSION,
-				{
-					darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-				} as never,
+				createPassThroughBreakers(),
 				{} as never,
 			);
 			const refund = await kit.internalAdapter.findRefundById(refundId);
@@ -865,7 +866,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				status: refund?.status,
 				error: refund?.last_error?.code ?? null,
 				reversedReceipts: reverse.mock.calls.map(
-					([request]) => request.providerTransactionId,
+					([request]) => request.transaction_id,
 				),
 			}).toEqual({
 				status: RefundStatus.PROCESSING,

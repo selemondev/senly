@@ -39,6 +39,7 @@ import type {
 	DarajaCallbackEnvelope,
 	ProcessDarajaCallbackResult,
 } from "./process";
+import { darajaOptions } from "./settings";
 import type {
 	C2BValidationResponseBody,
 	ParsedC2BCallback,
@@ -52,7 +53,6 @@ export type CallbackLogContext = {
 		"createProviderCallback" | "updateProviderCallback"
 	>;
 	logger?: Pick<PaymentContext["logger"], "warn">;
-	options?: Pick<SenlyOptions, "daraja">;
 };
 
 type ReceiptLookupContext = {
@@ -310,7 +310,7 @@ export const openCallbackLog = async (
 			input.sourceIp !== null &&
 			isAllowedDarajaCallbackIp(
 				input.sourceIp,
-				context.options?.daraja?.callbackSourceIps,
+				darajaOptions().callbackSourceIps,
 			);
 		const id = await insertCallbackRow(context, {
 			route: (url?.pathname ?? input.route).slice(0, 255),

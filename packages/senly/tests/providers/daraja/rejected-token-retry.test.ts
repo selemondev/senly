@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+
+import { NO_CANCEL, TEST_DARAJA_SETTINGS } from "@/test-support/daraja";
 
 const stkRequest = {
 	phone_number: "254712345678",
@@ -69,16 +71,10 @@ const initHttp = (
 const authorizationOf = (sent: Sent) =>
 	new Headers(sent.init.headers).get("authorization");
 
-beforeEach(() => {
-	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
-});
-
 afterEach(() => {
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
-	vi.unstubAllEnvs();
 });
 
 describe("a Daraja call retried after Daraja rejects its token", () => {
@@ -101,8 +97,11 @@ describe("a Daraja call retried after Daraja rejects its token", () => {
 			const invalidated = initHttp(http, ["stale-token", "fresh-token"]);
 
 			const ack = await client
-				.createDarajaClient({ baseURL: "https://acme.test/api/billing" })
-				.stkPush(stkRequest);
+				.createDarajaClient({
+					baseURL: "https://acme.test/api/billing",
+					settings: () => TEST_DARAJA_SETTINGS,
+				})
+				.stkPush(stkRequest, NO_CANCEL);
 
 			expect(ack.CheckoutRequestID).toBe("ws_CO_191220191020363925");
 			expect(invalidated).toEqual(["stale-token"]);
@@ -156,8 +155,11 @@ describe("a Daraja call retried after Daraja rejects its token", () => {
 		initHttp(http, ["stale-token", "fresh-token"]);
 
 		const outcome = client
-			.createDarajaClient({ baseURL: "https://acme.test/api/billing" })
-			.stkPush(stkRequest)
+			.createDarajaClient({
+				baseURL: "https://acme.test/api/billing",
+				settings: () => TEST_DARAJA_SETTINGS,
+			})
+			.stkPush(stkRequest, NO_CANCEL)
 			.then(
 				() => null,
 				(cause: unknown) => cause,
@@ -186,8 +188,11 @@ describe("a Daraja call retried after Daraja rejects its token", () => {
 		const invalidated = initHttp(http, ["stale-token", "also-stale"]);
 
 		const cause = await client
-			.createDarajaClient({ baseURL: "https://acme.test/api/billing" })
-			.stkPush(stkRequest)
+			.createDarajaClient({
+				baseURL: "https://acme.test/api/billing",
+				settings: () => TEST_DARAJA_SETTINGS,
+			})
+			.stkPush(stkRequest, NO_CANCEL)
 			.then(
 				() => null,
 				(error: unknown) => error,

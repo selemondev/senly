@@ -8,6 +8,7 @@ import {
 } from "@/core/providers/daraja/status-query";
 import type { PaymentContext } from "@/core/types/context";
 import type { C2BTransactionStatusVerificationJobData } from "@/core/types/queues.interface";
+import { NO_CANCEL } from "@/test-support/daraja";
 
 const memoryRedis = () => {
 	const store = new Map<string, unknown>();
@@ -80,7 +81,7 @@ const run = async (resultCode: number | string, resultDesc: string) => {
 				},
 				redis,
 				{ transaction_id: data.transaction_id },
-				{ c2bConfirmation: data.confirmation },
+				{ ...NO_CANCEL, c2bConfirmation: data.confirmation },
 			),
 		reschedule: async (
 			data: C2BTransactionStatusVerificationJobData,

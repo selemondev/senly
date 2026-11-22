@@ -92,6 +92,10 @@ import {
 	isBreakerRefusal,
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
+import {
+	PROVIDER_CALL_SETTINGS,
+	type ProviderCallMethod,
+} from "@/core/circuit-breaker/provider-call-policy";
 import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
 import {
@@ -154,7 +158,7 @@ import {
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
 import {
 	isWholeShillingAmount,
-	MPESA_MAX_TRANSACTION_MINOR_UNITS,
+	DARAJA_MAX_TRANSACTION_MINOR_UNITS,
 	minorUnitsToShillingText,
 	quantizeToShillingMinorUnits,
 	shillingsToMinorUnits,
@@ -175,11 +179,7 @@ import {
 	reversalResultFields,
 	stkResultMetadata,
 } from "@/core/payments/provider-metadata";
-import type {
-	NormalizedReversalAck,
-	NormalizedTransactionState,
-} from "@/core/payments/provider-registry";
-import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
+import type { ProviderRegistry } from "@/core/payments/provider-registry";
 import { PULL_RECOVERY_SWEEP_EVERY_MS } from "@/core/payments/pull-sweeper";
 import {
 	heldRefundBalance,
@@ -206,13 +206,14 @@ import {
 	reversalSendState,
 	sumRefundAmountHeld,
 } from "@/core/payments/refund-reversal-claim";
-import { ProviderCapability } from "@/core/payments/registry";
-import type { ProviderRegistry } from "@/core/payments/registry";
 import {
 	isSendStateUnreadable,
 	whenSendStateUnreadable,
 } from "@/core/payments/send-state";
-import { sweepIntent } from "@/core/payments/status-sweeper";
+import {
+	type NormalizedTransactionState,
+	sweepIntent,
+} from "@/core/payments/status-sweeper";
 import {
 	bookStkDuplicateCharge,
 	isBookedStkDuplicateCharge,
@@ -234,11 +235,20 @@ import {
 import { verifyStkReceipt } from "@/core/payments/stk-receipt-verification";
 import { flagStkReconciliation } from "@/core/payments/stk-reconciliation";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
+import {
+	DARAJA_NETWORK_ID,
+	DARAJA_PROVIDER_ID,
+	type DarajaAdapter,
+	isDarajaAdapter,
+	isDarajaRefusal,
+	mapStkQueryResult,
+} from "@/core/providers/daraja";
 import { recordCallbackOutcome } from "@/core/providers/daraja/callback-log";
 import {
 	getCallbackTokenSecret,
 	signCallbackToken,
 } from "@/core/providers/daraja/callback-token";
+import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	classifyProviderInitiationFailure,
@@ -249,7 +259,7 @@ import { mapDarajaTransactionStatus } from "@/core/providers/daraja/process";
 import { REVERSAL_REQUESTED_AT } from "@/core/providers/daraja/reversal-requests";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
 import type {
-	DarajaClient,
+	ReversalResponse,
 	STKPushResponse,
 	STKQueryResponse,
 } from "@/core/providers/daraja/types";
@@ -766,12 +776,16 @@ export const runOnRowClock = async <T>(
 ): Promise<T> =>
 	runWithClock(await resolveRowClock(internalAdapter, testClockId), fn);
 
-export const resolveRowDarajaClient = (
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+export type DarajaAdapterResolver = (
 	testClockId: string | null,
-): DarajaClient => {
+) => DarajaAdapter;
+
+export const resolveRowDarajaAdapter = (
+	darajaAdapterFor: DarajaAdapterResolver,
+	testClockId: string | null,
+): DarajaAdapter => {
 	try {
-		return darajaClientFor(testClockId);
+		return darajaAdapterFor(testClockId);
 	} catch (error) {
 		if (!(error instanceof TestClocksDisabledError)) throw error;
 		throw Object.assign(unrecoverableError(error.message), {
@@ -780,13 +794,17 @@ export const resolveRowDarajaClient = (
 	}
 };
 
-export const fireDaraja = <T>(
+export const callDarajaThroughBreaker = <T>(
 	breakers: ProviderCircuitBreakers,
 	testClockId: string | null,
-	call: () => Promise<T>,
+	method: ProviderCallMethod,
+	call: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> =>
-	// SAFETY: the breaker's action returns `call()` unchanged, so `fire` resolves to its T.
-	testClockId ? call() : (breakers.darajaFn.fire(call) as Promise<T>);
+	testClockId || !breakers.providers.has(DARAJA_PROVIDER_ID)
+		? call(AbortSignal.timeout(PROVIDER_CALL_SETTINGS.timeoutMs[method]))
+		: breakers.providers
+				.calls(DARAJA_PROVIDER_ID)
+				.callThroughBreaker(DARAJA_NETWORK_ID, method, call, isDarajaRefusal);
 
 export const holdOnUnreadableSendState = async (
 	run: () => Promise<unknown>,
@@ -838,7 +856,7 @@ export const handlePaymentInitiation = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	darajaAdapterFor: DarajaAdapterResolver,
 ) => {
 	const paymentIntent = await internalAdapter.findPaymentIntentById(
 		data.payment_intent_id,
@@ -846,8 +864,8 @@ export const handlePaymentInitiation = async (
 	if (!paymentIntent) {
 		throw new Error(`Payment intent ${data.payment_intent_id} not found`);
 	}
-	const darajaClient = resolveRowDarajaClient(
-		darajaClientFor,
+	const darajaAdapter = resolveRowDarajaAdapter(
+		darajaAdapterFor,
 		paymentIntent.test_clock_id,
 	);
 	return holdOnUnreadableSendState(
@@ -859,7 +877,7 @@ export const handlePaymentInitiation = async (
 					internalAdapter,
 					queues,
 					breakers,
-					darajaClient,
+					darajaAdapter,
 					paymentIntent,
 				),
 			),
@@ -878,7 +896,7 @@ const pushStk = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
-	darajaClient: DarajaClient,
+	darajaAdapter: DarajaAdapter,
 	paymentIntent: PaymentIntentResponse,
 ) => {
 	if (
@@ -926,26 +944,32 @@ const pushStk = async (
 		: undefined;
 
 	let stkResult: STKPushResponse;
-	let pushCall: Promise<STKPushResponse> | undefined;
 	try {
-		stkResult = await fireDaraja(breakers, paymentIntent.test_clock_id, () => {
-			emitPaymentProgress(
-				context,
-				PaymentProgress.PROMPT_REQUESTED,
-				paymentIntent,
-				{
-					phone: maskPhoneNumber(paymentIntent.phone_number),
-				},
-			);
-			pushCall = darajaClient.stkPush({
-				phone_number: paymentIntent.phone_number,
-				amount: data.amount,
-				account_reference: stkAccountReference(paymentIntent),
-				transaction_desc: data.description,
-				callback_token: callbackToken,
-			});
-			return pushCall;
-		});
+		stkResult = await callDarajaThroughBreaker(
+			breakers,
+			paymentIntent.test_clock_id,
+			"collect.send",
+			(signal) => {
+				emitPaymentProgress(
+					context,
+					PaymentProgress.PROMPT_REQUESTED,
+					paymentIntent,
+					{
+						phone: maskPhoneNumber(paymentIntent.phone_number),
+					},
+				);
+				return darajaAdapter.directClient.stkPush(
+					{
+						phone_number: paymentIntent.phone_number,
+						amount: data.amount,
+						account_reference: stkAccountReference(paymentIntent),
+						transaction_desc: data.description,
+						callback_token: callbackToken,
+					},
+					{ signal },
+				);
+			},
+		);
 	} catch (err) {
 		if (isBreakerRefusal(err)) {
 			await mergeStkAttemptMetadata(
@@ -968,16 +992,6 @@ const pushStk = async (
 				data,
 				paymentIntent,
 			);
-			if (pushCall) {
-				void recordLateStkPrompt(
-					context,
-					internalAdapter,
-					queues,
-					data,
-					pushCall,
-					paymentIntent.phone_number,
-				);
-			}
 			return;
 		}
 
@@ -1161,65 +1175,6 @@ const recordStkPrompt = async (
 	return written ? recorded : null;
 };
 
-const recordLateStkPrompt = async (
-	context: PaymentContext,
-	internalAdapter: InternalAdapter,
-	queues: InternalQueues,
-	data: PaymentInitiationJobData,
-	pushCall: Promise<STKPushResponse>,
-	phoneNumber: string,
-) => {
-	let late: STKPushResponse;
-	try {
-		late = await pushCall;
-	} catch {
-		return;
-	}
-	const prompt = {
-		checkoutRequestId: late.CheckoutRequestID,
-		merchantRequestId: late.MerchantRequestID,
-	};
-	try {
-		const current = await internalAdapter.findPaymentIntentById(
-			data.payment_intent_id,
-		);
-		if (
-			!current ||
-			current.status === PaymentIntentStatus.SUCCEEDED ||
-			current.status === PaymentIntentStatus.CANCELED ||
-			stkAttemptState(current, data.initiation_attempt) === "prompt_stored"
-		) {
-			return;
-		}
-		const recorded = await recordStkPrompt(
-			internalAdapter,
-			data.payment_intent_id,
-			data.initiation_attempt,
-			prompt,
-			phoneNumber,
-		);
-		if (recorded === "prompt_stored") {
-			await scheduleFirstStkStatusCheck(queues, data, prompt, phoneNumber);
-		}
-	} catch (error) {
-		context.logger.warn(
-			"Could not store an STK prompt reference that arrived after the push timed out",
-			{
-				payment: { paymentIntentId: data.payment_intent_id },
-				provider: {
-					provider: data.provider,
-					providerTransactionId: prompt.checkoutRequestId,
-				},
-				details: {
-					error: {
-						message: error instanceof Error ? error.message : String(error),
-					},
-				},
-			},
-		);
-	}
-};
-
 const mergeStkAttemptMetadata = (
 	internalAdapter: InternalAdapter,
 	data: PaymentInitiationJobData,
@@ -1270,7 +1225,7 @@ const recordUnknownInitiationOutcome = async (
 export type StkCallbackVerifier = {
 	queues: InternalQueues;
 	breakers: ProviderCircuitBreakers;
-	darajaClientFor: (testClockId: string | null) => DarajaClient;
+	darajaAdapterFor: DarajaAdapterResolver;
 };
 
 const STK_RECEIPT_HOLDER_WINDOW_MS = 6 * 60 * 60_000;
@@ -1440,10 +1395,10 @@ const startStkReceiptVerification = async (
 				internalAdapter,
 				queues: verifier.queues,
 				redis: context.options.redis,
-				client: resolveRowDarajaClient(
-					verifier.darajaClientFor,
+				client: resolveRowDarajaAdapter(
+					verifier.darajaAdapterFor,
 					current.test_clock_id,
-				),
+				).directClient,
 				logger: context.logger,
 			},
 			{ callback: { ...data, provider_receipt_number: candidate }, attempt: 0 },
@@ -1463,7 +1418,7 @@ export const handleStkReceiptVerification = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	darajaAdapterFor: DarajaAdapterResolver,
 ) => {
 	const intent = await internalAdapter.findPaymentIntentById(
 		data.callback.payment_intent_id,
@@ -1473,10 +1428,10 @@ export const handleStkReceiptVerification = async (
 			internalAdapter,
 			queues,
 			redis: context.options.redis,
-			client: resolveRowDarajaClient(
-				darajaClientFor,
+			client: resolveRowDarajaAdapter(
+				darajaAdapterFor,
 				intent?.test_clock_id ?? null,
-			),
+			).directClient,
 			logger: context.logger,
 		},
 		data,
@@ -1555,16 +1510,21 @@ const checkStkPromptCharge = async (
 	};
 
 	if (!data.provider_confirmed_paid) {
-		const darajaClient = resolveRowDarajaClient(
-			verifier.darajaClientFor,
+		const darajaAdapter = resolveRowDarajaAdapter(
+			verifier.darajaAdapterFor,
 			paid.test_clock_id,
 		);
 		let query: STKQueryResponse;
 		try {
-			query = await fireDaraja(verifier.breakers, paid.test_clock_id, () =>
-				darajaClient.stkQuery({
-					checkout_request_id: data.checkout_request_id,
-				}),
+			query = await callDarajaThroughBreaker(
+				verifier.breakers,
+				paid.test_clock_id,
+				"collect.query",
+				(signal) =>
+					darajaAdapter.directClient.stkQuery(
+						{ checkout_request_id: data.checkout_request_id },
+						{ signal },
+					),
 			);
 		} catch (error) {
 			return checkAgain(
@@ -1847,19 +1807,21 @@ const confirmStkCallbackWithDaraja = async (
 		return true;
 	}
 
-	const darajaClient = resolveRowDarajaClient(
-		verifier.darajaClientFor,
+	const darajaAdapter = resolveRowDarajaAdapter(
+		verifier.darajaAdapterFor,
 		paymentIntent.test_clock_id,
 	);
 	let queryResult: STKQueryResponse;
 	try {
-		queryResult = await fireDaraja(
+		queryResult = await callDarajaThroughBreaker(
 			verifier.breakers,
 			paymentIntent.test_clock_id,
-			() =>
-				darajaClient.stkQuery({
-					checkout_request_id: data.provider_transaction_id,
-				}),
+			"collect.query",
+			(signal) =>
+				darajaAdapter.directClient.stkQuery(
+					{ checkout_request_id: data.provider_transaction_id },
+					{ signal },
+				),
 		);
 	} catch (error) {
 		await rescheduleStkCallbackVerification(
@@ -1929,7 +1891,7 @@ const confirmStkCallbackWithDaraja = async (
 		result_code: darajaSucceeded ? 0 : providerResultCode(resultCode),
 		result_description: queryResult.ResultDesc,
 		amount: quantizeToShillingMinorUnits(paymentIntent.amount),
-		provider_payload: queryResult as unknown as Record<string, unknown>,
+		provider_payload: { ...queryResult },
 	});
 	return false;
 };
@@ -3160,14 +3122,14 @@ const handlePaymentStatusCheckDurable = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	darajaAdapterFor: DarajaAdapterResolver,
 ) => {
 	const paymentIntent = await internalAdapter.findPaymentIntentById(
 		data.payment_intent_id,
 	);
 	if (!paymentIntent) return;
-	const darajaClient = resolveRowDarajaClient(
-		darajaClientFor,
+	const darajaAdapter = resolveRowDarajaAdapter(
+		darajaAdapterFor,
 		paymentIntent.test_clock_id,
 	);
 	return holdOnUnreadableSendState(
@@ -3179,7 +3141,7 @@ const handlePaymentStatusCheckDurable = async (
 					internalAdapter,
 					queues,
 					breakers,
-					darajaClient,
+					darajaAdapter,
 					paymentIntent,
 				),
 			),
@@ -3198,7 +3160,7 @@ const checkPaymentStatus = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
-	darajaClient: DarajaClient,
+	darajaAdapter: DarajaAdapter,
 	paymentIntent: PaymentIntentResponse,
 ) => {
 	if (["SUCCEEDED", "CANCELED", "FAILED"].includes(paymentIntent.status)) {
@@ -3236,15 +3198,16 @@ const checkPaymentStatus = async (
 		});
 
 	try {
-		const result = await fireDaraja(breakers, paymentIntent.test_clock_id, () =>
-			darajaClient.stkQuery({
-				checkout_request_id: data.provider_transaction_id,
-			}),
+		const queryResult = await callDarajaThroughBreaker(
+			breakers,
+			paymentIntent.test_clock_id,
+			"collect.query",
+			(signal) =>
+				darajaAdapter.directClient.stkQuery(
+					{ checkout_request_id: data.provider_transaction_id },
+					{ signal },
+				),
 		);
-
-		const queryResult = result as Awaited<
-			ReturnType<typeof darajaClient.stkQuery>
-		>;
 		const responseCode = queryResult.ResponseCode;
 		const resultCode = queryResult.ResultCode;
 
@@ -3347,7 +3310,7 @@ export const handlePaymentStatusCheck = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	darajaAdapterFor: DarajaAdapterResolver,
 ) =>
 	withDuplicateWorkGuard(
 		{
@@ -3383,7 +3346,7 @@ export const handlePaymentStatusCheck = async (
 				internalAdapter,
 				queues,
 				breakers,
-				darajaClientFor,
+				darajaAdapterFor,
 			),
 	);
 
@@ -3463,8 +3426,25 @@ export const handlePaymentStatusPoll = async (
 				provider_payload: state.raw as Record<string, unknown>,
 			});
 		try {
+			const adapter = options.paymentRegistry.adapter(intent.provider);
 			const outcome = await sweepIntent(intent, {
-				provider: options.paymentRegistry.resolve(intent.provider),
+				...(isDarajaAdapter(adapter)
+					? {
+							queryStatus: async (providerReference: string) => {
+								const response = await adapter.directClient.stkQuery(
+									{ checkout_request_id: providerReference },
+									{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
+								);
+								return {
+									status: mapStkQueryResult(response),
+									providerReference:
+										response.CheckoutRequestID ?? providerReference,
+									amount: null,
+									raw: response,
+								};
+							},
+						}
+					: {}),
 				onConfirmed: ({ state }) =>
 					enqueueResult(
 						state,
@@ -3662,7 +3642,7 @@ export const handleRefundInitiation = async (
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 	breakers: ProviderCircuitBreakers,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	darajaAdapterFor: DarajaAdapterResolver,
 ) => {
 	const refund = await internalAdapter.findRefundById(data.refund_id);
 	if (!refund) {
@@ -3678,7 +3658,7 @@ export const handleRefundInitiation = async (
 					adapter,
 					apiVersion,
 					breakers,
-					darajaClientFor,
+					darajaAdapterFor,
 					refund,
 				),
 			),
@@ -3693,7 +3673,7 @@ const reverseRefund = async (
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 	breakers: ProviderCircuitBreakers,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	darajaAdapterFor: DarajaAdapterResolver,
 	refund: RefundResponse & TestClockRef,
 ) => {
 	if (refund.status !== RefundStatus.PROCESSING) {
@@ -3802,9 +3782,9 @@ const reverseRefund = async (
 		return;
 	}
 
-	const clockedClient =
+	const clockedDaraja =
 		refund.test_clock_id && refund.provider === PaymentProviders.DARAJA
-			? resolveRowDarajaClient(darajaClientFor, refund.test_clock_id)
+			? resolveRowDarajaAdapter(darajaAdapterFor, refund.test_clock_id)
 			: null;
 	const claimed = await claimReversalRequest(
 		adapter,
@@ -3838,22 +3818,35 @@ const reverseRefund = async (
 			claimedAttempt,
 		);
 
-	let ack: NormalizedReversalAck;
+	let ack: ReversalResponse;
 	try {
-		const provider = clockedClient
-			? createDarajaProvider(clockedClient)
-			: context.paymentRegistry.assertSupports(
-					refund.provider,
-					ProviderCapability.REVERSE,
-				);
+		const live = clockedDaraja
+			? null
+			: context.paymentRegistry.adapter(refund.provider);
+		const darajaAdapter =
+			clockedDaraja ?? (live && isDarajaAdapter(live) ? live : null);
+		if (!darajaAdapter) {
+			throw new ApiError(
+				`Provider ${refund.provider} does not support refund.start`,
+				"PAYMENT_CAPABILITY_UNSUPPORTED",
+				400,
+			);
+		}
 
-		ack = (await fireDaraja(breakers, refund.test_clock_id, () =>
-			provider.reverse!({
-				providerTransactionId,
-				amount: shillingsToMinorUnits(reversalShillings),
-				remarks: refund.description ?? undefined,
-			}),
-		)) as NormalizedReversalAck;
+		ack = await callDarajaThroughBreaker(
+			breakers,
+			refund.test_clock_id,
+			"refund.start",
+			(signal) =>
+				darajaAdapter.directClient.reversalRequest(
+					{
+						transaction_id: providerTransactionId,
+						amount: shillingsToMinorUnits(reversalShillings),
+						remarks: refund.description ?? undefined,
+					},
+					{ signal },
+				),
+		);
 	} catch (err) {
 		if (isBreakerRefusal(err)) {
 			await mergeClaimed(
@@ -3896,7 +3889,7 @@ const reverseRefund = async (
 		throw err;
 	}
 
-	if (!ack.accepted) {
+	if (ack.ResponseCode !== "0") {
 		await markRefundInitiationFailed(
 			context,
 			internalAdapter,
@@ -3906,12 +3899,11 @@ const reverseRefund = async (
 			paymentErrorFor(
 				"reversal_not_accepted",
 				realClock.now(),
-				z.object({ ResponseCode: z.string() }).safeParse(ack.raw).data
-					?.ResponseCode ?? null,
+				ack.ResponseCode,
 			),
 			{ type: "REJECT" },
 			{
-				reversal_ack: reversalAckFields(ack.raw),
+				reversal_ack: reversalAckFields(ack),
 				[REVERSAL_REQUESTED_AT]: undefined,
 			},
 		);
@@ -3921,14 +3913,14 @@ const reverseRefund = async (
 	await mergeClaimed(
 		{ type: "ACK" },
 		{
-			...(ack.originatorConversationId
-				? { provider_reference: ack.originatorConversationId }
+			...(ack.OriginatorConversationID
+				? { provider_reference: ack.OriginatorConversationID }
 				: {}),
 			provider_metadata: {
 				awaiting_receipt: undefined,
-				originator_conversation_id: ack.originatorConversationId,
-				conversation_id: ack.conversationId,
-				reversal_ack: reversalAckFields(ack.raw),
+				originator_conversation_id: ack.OriginatorConversationID ?? null,
+				conversation_id: ack.ConversationID ?? null,
+				reversal_ack: reversalAckFields(ack),
 				reversal_amount: shillingsToMinorUnits(reversalShillings),
 			},
 		},
@@ -5198,14 +5190,14 @@ const autoChargeInvoice = async (
 	) {
 		return;
 	}
-	if (invoice.amount_due > MPESA_MAX_TRANSACTION_MINOR_UNITS) {
+	if (invoice.amount_due > DARAJA_MAX_TRANSACTION_MINOR_UNITS) {
 		context.logger.warn(
 			"Auto-charge refused: invoice is above the M-PESA limit",
 			{
 				code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 				invoice_id: invoice.id,
 				amount_due: invoice.amount_due,
-				limit: MPESA_MAX_TRANSACTION_MINOR_UNITS,
+				limit: DARAJA_MAX_TRANSACTION_MINOR_UNITS,
 			},
 		);
 		const refusal = await runWithTransaction(
@@ -5216,7 +5208,7 @@ const autoChargeInvoice = async (
 					requestId: `job:${job.id}`,
 					error: {
 						code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-						message: `Amount ${invoice.amount_due} is above the M-PESA limit of ${MPESA_MAX_TRANSACTION_MINOR_UNITS} (KES 250,000) per payment`,
+						message: `Amount ${invoice.amount_due} is above the M-PESA limit of ${DARAJA_MAX_TRANSACTION_MINOR_UNITS} (KES 250,000) per payment`,
 					},
 					dunning: dunningPolicyOf(context),
 				}),

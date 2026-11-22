@@ -2,9 +2,11 @@ import { describe, expect, test, vi } from "vitest";
 
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { DarajaProviderError } from "@/core/providers/daraja/client";
+import type { DarajaClient } from "@/core/providers/daraja/types";
 import { handlePaymentStatusCheck } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
+import { testDarajaAdapterFor } from "@/test-support/daraja";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
@@ -56,18 +58,17 @@ const runStatusCheck = async (resultCode: string) => {
 		intentAdapter as unknown as InternalAdapter,
 		{ payment: { add } } as never,
 		createProviderCircuitBreakers(),
-		() =>
-			({
-				stkQuery: async () => ({
-					ResponseCode: "0",
-					ResponseDescription:
-						"The service request has been accepted successfully",
-					MerchantRequestID: "mr_1",
-					CheckoutRequestID: "ws_CO_1",
-					ResultCode: resultCode,
-					ResultDesc: `Result ${resultCode}`,
-				}),
-			}) as never,
+		testDarajaAdapterFor({
+			stkQuery: async () => ({
+				ResponseCode: "0",
+				ResponseDescription:
+					"The service request has been accepted successfully",
+				MerchantRequestID: "mr_1",
+				CheckoutRequestID: "ws_CO_1",
+				ResultCode: resultCode,
+				ResultDesc: `Result ${resultCode}`,
+			}),
+		}),
 	);
 
 	return add.mock.calls.map(
@@ -105,7 +106,7 @@ describe("STK status check", () => {
 	});
 });
 
-const runFinalStatusCheck = async (stkQuery: () => Promise<unknown>) => {
+const runFinalStatusCheck = async (stkQuery: DarajaClient["stkQuery"]) => {
 	const updatePaymentIntent = vi.fn(async (_id: string, _patch: unknown) => {});
 	const add = vi.fn(async () => ({}));
 
@@ -132,7 +133,7 @@ const runFinalStatusCheck = async (stkQuery: () => Promise<unknown>) => {
 		} as unknown as InternalAdapter,
 		{ payment: { add } } as never,
 		createProviderCircuitBreakers(),
-		() => ({ stkQuery }) as never,
+		testDarajaAdapterFor({ stkQuery }),
 	);
 
 	expect(add).not.toHaveBeenCalled();

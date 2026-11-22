@@ -34,6 +34,14 @@ import {
 } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { ApiVersion } from "@/core/utils/version";
+import {
+	createPassThroughBreakers,
+	NO_CANCEL,
+	stubDarajaReversal,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -44,7 +52,7 @@ import {
 
 const paymentRegistry = createTestPaymentRegistry();
 
-const VERSION = "2026-08-27";
+const VERSION: ApiVersion = "2026-08-27";
 const passthrough = createPaymentMiddleware(async () => ({}));
 // SAFETY: the routes only call the rate limiter middleware slots.
 const rateLimiters = {
@@ -70,6 +78,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		};
 
 		beforeAll(async () => {
+			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
@@ -160,17 +169,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					sourceId: stripPrefix(intent.id),
 				}),
 			);
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse: async () => {
-					const originator = `oc_${randomUUID()}`;
-					return {
-						accepted: true,
-						originatorConversationId: originator,
-						conversationId: `AG_${originator}`,
-						raw: { ResponseCode: "0" },
-					};
-				},
-			} as never);
+			stubDarajaReversal(paymentRegistry, async () => {
+				const originator = `oc_${randomUUID()}`;
+				return {
+					OriginatorConversationID: originator,
+					ConversationID: `AG_${originator}`,
+					ResponseCode: "0",
+					ResponseDescription: "Accept the service request successfully.",
+				};
+			});
 
 			const created = (await (createRefund(rateLimiters) as DirectEndpoint)({
 				body: { payment_intent_id: intent.id, amount: 300 },
@@ -201,11 +208,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				context,
 				kit.internalAdapter,
 				kit.adapter,
-				VERSION as never,
-				{
-					darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-				} as never,
-				{} as never,
+				VERSION,
+				createPassThroughBreakers(),
+				testDarajaAdapterFor({}),
 			);
 			const inFlight = await kit.internalAdapter.findRefundById(refundId);
 
@@ -221,6 +226,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				},
 				redis,
 				{ original_conversation_id: `oc_superseded_${randomUUID()}` },
+				NO_CANCEL,
 			);
 			await processDarajaCallback(context, {
 				Result: {
@@ -258,7 +264,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					context,
 					kit.internalAdapter,
 					kit.adapter,
-					VERSION as never,
+					VERSION,
 				);
 			}
 

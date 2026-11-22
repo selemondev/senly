@@ -22,10 +22,8 @@ import * as z from "zod";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
-import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
-import type { PaymentProvider } from "@/core/payments/provider-registry";
-import type { DarajaClient } from "@/core/providers/daraja/types";
+import type { ReversalRequest } from "@/core/providers/daraja/types";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
@@ -34,6 +32,12 @@ import { refundResponseSchema } from "@/core/schemas/versions/2026-08-27/api/ref
 import type { refundCreateRequestSchema } from "@/core/schemas/versions/2026-08-27/api/refund.schema";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import {
+	createPassThroughBreakers,
+	stubDarajaReversal,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -74,6 +78,7 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 	const enqueuedJobs: Array<{ name: string; data: unknown }> = [];
 
 	beforeAll(async () => {
+		stubDarajaCollectEnv();
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 		kit = await createTestDatabase();
@@ -241,15 +246,13 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 	};
 
 	const stubReverse = () => {
-		const reverse = vi.fn(async (_input: { amount: number }) => ({
-			accepted: true,
-			originatorConversationId: `oc_${randomUUID()}`,
-			conversationId: `c_${randomUUID()}`,
-			raw: {},
+		const reverse = vi.fn(async (_input: ReversalRequest) => ({
+			OriginatorConversationID: `oc_${randomUUID()}`,
+			ConversationID: `c_${randomUUID()}`,
+			ResponseCode: "0",
+			ResponseDescription: "Accept the service request successfully.",
 		}));
-		vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue(
-			partialFake<PaymentProvider>({ reverse }),
-		);
+		stubDarajaReversal(paymentRegistry, reverse);
 		return reverse;
 	};
 
@@ -264,10 +267,8 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 			kit.internalAdapter,
 			kit.adapter,
 			"2026-08-27",
-			partialFake<ProviderCircuitBreakers>({
-				darajaFn: { fire: async (fn) => fn() },
-			}),
-			() => partialFake<DarajaClient>({}),
+			createPassThroughBreakers(),
+			testDarajaAdapterFor({}),
 		);
 
 	test("retrying a FAILED refund after a replacement refund succeeded is refused", async () => {

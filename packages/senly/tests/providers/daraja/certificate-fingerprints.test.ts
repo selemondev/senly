@@ -9,7 +9,7 @@ import {
 	SANDBOX_CERTIFICATE,
 } from "@/core/providers/daraja/certificates";
 
-import { checkMpesaCertificates } from "../../../scripts/check-mpesa-certificates";
+import { checkDarajaCertificates } from "../../../scripts/check-mpesa-certificates";
 
 const SANDBOX_FINGERPRINT =
 	"A5:42:C3:C6:7B:59:8A:33:7A:1C:C7:41:E5:43:4C:70:DE:56:50:81:E5:C8:53:E0:5A:51:C8:43:76:47:66:F0";
@@ -64,7 +64,7 @@ describe("the certificate drift check", () => {
 	};
 
 	it("reports both files unchanged when Safaricom serves the bundled bytes", async () => {
-		const checks = await checkMpesaCertificates(serve(published));
+		const checks = await checkDarajaCertificates(serve(published));
 
 		expect(checks.map(({ name, status }) => ({ name, status }))).toEqual([
 			{ name: "SandboxCertificate.cer", status: "unchanged" },
@@ -73,7 +73,7 @@ describe("the certificate drift check", () => {
 	});
 
 	it("reports a changed file with both fingerprints when the files swap", async () => {
-		const checks = await checkMpesaCertificates(
+		const checks = await checkDarajaCertificates(
 			serve({
 				"SandboxCertificate.cer": published["ProductionCertificate.cer"],
 				"ProductionCertificate.cer": published["ProductionCertificate.cer"],
@@ -90,7 +90,7 @@ describe("the certificate drift check", () => {
 	});
 
 	it("reports a file that answers with an error status as unreadable", async () => {
-		const checks = await checkMpesaCertificates(
+		const checks = await checkDarajaCertificates(
 			serve({ ...published, "ProductionCertificate.cer": 404 }),
 		);
 
@@ -101,7 +101,7 @@ describe("the certificate drift check", () => {
 	});
 
 	it("reports a body that is not a certificate as unreadable", async () => {
-		const checks = await checkMpesaCertificates(
+		const checks = await checkDarajaCertificates(
 			serve({ ...published, "SandboxCertificate.cer": Buffer.from("<html>") }),
 		);
 
@@ -109,7 +109,7 @@ describe("the certificate drift check", () => {
 	});
 
 	it("reports a network failure as unreadable", async () => {
-		const checks = await checkMpesaCertificates(async () => {
+		const checks = await checkDarajaCertificates(async () => {
 			throw new Error("getaddrinfo ENOTFOUND");
 		});
 

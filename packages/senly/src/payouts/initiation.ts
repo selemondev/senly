@@ -19,15 +19,13 @@ import {
 	outcomeUnknownMetadata,
 } from "@/core/providers/daraja/initiation-outcome";
 import { issueB2CPayment } from "@/core/providers/daraja/issued-requests";
-import type {
-	B2CPaymentResponse,
-	DarajaClient,
-} from "@/core/providers/daraja/types";
+import type { B2CPaymentResponse } from "@/core/providers/daraja/types";
 import { enqueuePayoutStatusCheck } from "@/core/queue/queues/jobs";
 import {
-	fireDaraja,
+	callDarajaThroughBreaker,
 	holdOnUnreadableSendState,
-	resolveRowDarajaClient,
+	type DarajaAdapterResolver,
+	resolveRowDarajaAdapter,
 	runOnRowClock,
 	runWorkerPostCommitEffects,
 } from "@/core/queue/workers/worker";
@@ -184,7 +182,7 @@ const sendPayout = async (
 	adapter: DBAdapter,
 	apiVersion: string,
 	breakers: ProviderCircuitBreakers,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	darajaAdapterFor: DarajaAdapterResolver,
 	payout: PayoutRecord,
 ) => {
 	if (
@@ -193,7 +191,10 @@ const sendPayout = async (
 	) {
 		return;
 	}
-	const client = resolveRowDarajaClient(darajaClientFor, payout.test_clock_id);
+	const { directClient } = resolveRowDarajaAdapter(
+		darajaAdapterFor,
+		payout.test_clock_id,
+	);
 	const claimed = await claimPayoutRequest(adapter, internalAdapter, payout.id);
 	if (!claimed) return;
 
@@ -214,14 +215,23 @@ const sendPayout = async (
 
 	let ack: B2CPaymentResponse;
 	try {
-		ack = await fireDaraja(breakers, payout.test_clock_id, () =>
-			issueB2CPayment(client, context.options.redis, {
-				originator_conversation_id: payout.originator_conversation_id,
-				phone_number: payout.phone_number,
-				amount: payout.amount,
-				command_id: "BusinessPayment",
-				remarks: payout.description ?? DEFAULT_REMARKS,
-			}),
+		ack = await callDarajaThroughBreaker(
+			breakers,
+			payout.test_clock_id,
+			"payout.start",
+			(signal) =>
+				issueB2CPayment(
+					directClient,
+					context.options.redis,
+					{
+						originator_conversation_id: payout.originator_conversation_id,
+						phone_number: payout.phone_number,
+						amount: payout.amount,
+						command_id: "BusinessPayment",
+						remarks: payout.description ?? DEFAULT_REMARKS,
+					},
+					{ signal },
+				),
 		);
 	} catch (cause) {
 		const outcome = classifyPayoutInitiation(cause);
@@ -313,7 +323,7 @@ export const handlePayoutInitiation = async (
 	adapter: DBAdapter,
 	apiVersion: string,
 	breakers: ProviderCircuitBreakers,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	darajaAdapterFor: DarajaAdapterResolver,
 ) => {
 	const payout = await internalAdapter.findPayoutById(data.payout_id);
 	if (!payout) {
@@ -328,7 +338,7 @@ export const handlePayoutInitiation = async (
 					adapter,
 					apiVersion,
 					breakers,
-					darajaClientFor,
+					darajaAdapterFor,
 					payout,
 				),
 			),

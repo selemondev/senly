@@ -45,7 +45,7 @@ export const verifyCallbackToken = (
 
 // Off by default: only a live callback proves Daraja preserves the `?t=` query param.
 export const getCallbackTokenSecret = (): string =>
-	darajaSettings().callbackTokenSecret ?? "";
+	darajaSettings()?.callbackTokenSecret ?? "";
 
 // STRUCTURAL: this peek decides whether the raw posted body is STK-shaped, so it runs before decoding.
 const stkCallbackNode = (body: unknown): Record<string, unknown> | null => {

@@ -1,10 +1,11 @@
 import { ApiError } from "@senly/errors";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
 	PaybillUrlError,
 	registerPaybillUrls,
 } from "@/core/providers/daraja/register-paybill-urls";
+import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 
 const BASE = {
 	baseURL: "https://shop.example.co.ke",
@@ -28,16 +29,12 @@ const clientThatAnswers = (calls: Call[]) => ({
 	},
 });
 
-const savedShortCode = process.env.DARAJA_BUSINESS_SHORT_CODE;
-
 beforeEach(() => {
-	process.env.DARAJA_BUSINESS_SHORT_CODE = "600000";
+	stubDarajaCollectEnv();
 });
 
 afterEach(() => {
-	if (savedShortCode === undefined)
-		delete process.env.DARAJA_BUSINESS_SHORT_CODE;
-	else process.env.DARAJA_BUSINESS_SHORT_CODE = savedShortCode;
+	vi.unstubAllEnvs();
 });
 
 describe("registerPaybillUrls", () => {

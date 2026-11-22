@@ -35,7 +35,6 @@ import { resolveStkPromptLimits } from "../payments/stk-prompt-limit";
 import { pluginIdToNamespace } from "../plugins/runtime";
 import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
 import type { SenlyWrappedEndpoint } from "../plugins/types";
-import { resolveDarajaCallbackSourceIps } from "../providers/daraja/callback-source";
 import { isSimulatorRequest } from "../providers/daraja/simulator/deliver";
 import {
 	isDevelopmentEnvironment,
@@ -311,7 +310,11 @@ export const initSenly = <Options extends SenlyOptions>(
 	validateReminderLeadDays(options.subscriptions);
 	resolveDunningConfig(options.dunning);
 	resolveStkPromptLimits(options.promptLimits);
-	resolveDarajaCallbackSourceIps(options.daraja);
+	if (Object.hasOwn(options, "daraja")) {
+		throw new SenlyError(
+			"The daraja option was removed. Remove it from createSenly and set DARAJA_TRANSACTION_TYPE, DARAJA_TILL_NUMBER and DARAJA_CALLBACK_SOURCE_IPS in the environment instead.",
+		);
+	}
 	resolveFinalizationGraceMs(options.metering);
 	resolveRetentionOptions(options.retention);
 

@@ -1,21 +1,16 @@
 import { ApiError } from "@senly/errors";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import { isFinalProviderRefusal } from "@/core/providers/daraja/initiation-outcome";
 import type { $fetch } from "@/core/utils/fetch";
+import { NO_CANCEL, TEST_DARAJA_SETTINGS } from "@/test-support/daraja";
 
 const fetchMock = vi.fn();
 // SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
 const fetch = fetchMock as unknown as typeof $fetch;
 
-beforeEach(() => {
-	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
-});
-
 afterEach(() => {
-	vi.unstubAllEnvs();
 	fetchMock.mockReset();
 });
 
@@ -24,8 +19,12 @@ const query = async (error: Record<string, unknown>): Promise<ApiError> => {
 	return createDarajaClient({
 		baseURL: "https://merchant.example.com/api/billing",
 		fetch,
+		settings: () => TEST_DARAJA_SETTINGS,
 	})
-		.stkQuery({ checkout_request_id: "ws_CO_141120261021133708374149" })
+		.stkQuery(
+			{ checkout_request_id: "ws_CO_141120261021133708374149" },
+			NO_CANCEL,
+		)
 		.then(
 			(response) => {
 				throw new Error(`stkQuery resolved: ${JSON.stringify(response)}`);

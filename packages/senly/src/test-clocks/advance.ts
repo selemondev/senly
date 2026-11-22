@@ -18,6 +18,7 @@ import {
 import { reconcileStaleRefund } from "@/core/payments/status-sweeper";
 import { isPayoutStatusCheckDue } from "@/core/payouts/send-state";
 import { handlePayoutStatusCheck } from "@/core/payouts/status";
+import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import { handleSubscriptionReminder } from "@/core/queue/workers/subscription-reminders";
@@ -60,8 +61,8 @@ export type TestClockAdvanceDeps = Pick<
 	| "queues"
 	| "apiVersion"
 	| "breakers"
-	| "darajaClient"
-	| "darajaClientFor"
+	| "darajaAdapter"
+	| "darajaAdapterFor"
 >;
 
 const STATUS_CHECK_MAX_ATTEMPTS = 3;
@@ -282,7 +283,7 @@ const runDueEvent = async (
 				internalAdapter,
 				queues,
 				deps.breakers,
-				deps.darajaClientFor ?? (() => deps.darajaClient),
+				deps.darajaAdapterFor ?? (() => deps.darajaAdapter),
 			);
 			return;
 		}
@@ -308,15 +309,17 @@ const runDueEvent = async (
 			const refund = await internalAdapter.findRefundById(event.refund_id);
 			const reference = refund?.provider_reference;
 			if (!refund || !reference || !isRefundStatusCheckDue(refund)) return;
-			const darajaClientFor = deps.darajaClientFor ?? (() => deps.darajaClient);
+			const darajaAdapterFor =
+				deps.darajaAdapterFor ?? (() => deps.darajaAdapter);
 			await reconcileStaleRefund(
 				{ id: refund.id },
 				{
 					queryReversalStatus: () =>
 						issueTransactionStatusQuery(
-							darajaClientFor(refund.test_clock_id),
+							darajaAdapterFor(refund.test_clock_id).directClient,
 							context.options.redis,
 							{ original_conversation_id: reference },
+							{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
 						),
 					markReconciliationPending: (statusQueried) =>
 						markReversalResultNotReceived(
@@ -338,7 +341,9 @@ const runDueEvent = async (
 				context,
 				internalAdapter,
 				adapter,
-				deps.darajaClientFor ?? (() => deps.darajaClient),
+				(testClockId) =>
+					(deps.darajaAdapterFor?.(testClockId) ?? deps.darajaAdapter)
+						.directClient,
 			);
 			return;
 		}

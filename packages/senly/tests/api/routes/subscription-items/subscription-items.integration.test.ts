@@ -550,12 +550,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 		] as const)(
 			"%s with ALWAYS_INVOICE charges the proration invoice on a CHARGE_AUTOMATICALLY subscription (%s)",
 			async (action, _label) => {
-				const pushes: string[] = [];
-				vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-					initiate: async (_deps: unknown, intent: { id: string }) => {
-						pushes.push(intent.id);
-					},
-				} as never);
+				const add = vi.spyOn(context.internalQueues!.payment, "add");
 				try {
 					const { subscription, item } = await seedChargedSubscription();
 					if (action === "update") {
@@ -580,7 +575,13 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 					expect(await prorationIntentStatus(subscription.id)).toEqual([
 						PaymentIntentStatus.PROCESSING,
 					]);
-					expect(pushes).toHaveLength(1);
+					expect(
+						add.mock.calls.flatMap(([, job]) =>
+							job.type === "payment_initiation"
+								? [job.data.payment_intent_id]
+								: [],
+						),
+					).toHaveLength(1);
 				} finally {
 					vi.restoreAllMocks();
 				}
