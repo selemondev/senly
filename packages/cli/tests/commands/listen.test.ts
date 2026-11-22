@@ -89,7 +89,12 @@ const stream = (
 	const terminal = { isTTY: false, columns: 80 };
 	const done = runCli(main, ["listen", "--cwd", project.dir, ...args], {
 		telemetry,
-		mode: { env: {}, stdin: terminal, stdout: terminal, stderr: terminal },
+		mode: {
+			env: { SENLY_RUNTIME: process.versions.bun === undefined ? "node" : "bun" },
+			stdin: terminal,
+			stdout: terminal,
+			stderr: terminal,
+		},
 	}).then(
 		() => -1,
 		(error: unknown) => {

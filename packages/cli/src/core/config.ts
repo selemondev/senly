@@ -1,5 +1,5 @@
-import { join, relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 import { BILLING_FILE_CANDIDATES } from "@senly/shared";
 import { createJiti } from "jiti";
@@ -82,7 +82,16 @@ export const discoverConfig = async (opts: {
 	const tsconfig = join(cwd, "tsconfig.json");
 	const load = async (file: string): Promise<Record<string, unknown>> => {
 		if (process.versions.bun !== undefined) {
-			return import(`${pathToFileURL(file).href}?senly=${performance.now()}`);
+			const { cache } = createRequire(import.meta.url);
+			const roots = [cwd, dirname(file)].map((root) => `${root}${sep}`);
+			for (const loaded of Object.keys(cache)) {
+				if (
+					roots.some((root) => loaded.startsWith(root)) &&
+					!loaded.includes(`${sep}node_modules${sep}`)
+				)
+					delete cache[loaded];
+			}
+			return import(file);
 		}
 		const jiti = createJiti(import.meta.url, {
 			interopDefault: true,
