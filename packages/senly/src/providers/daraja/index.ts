@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 
 import {
@@ -34,8 +35,9 @@ import {
 	toSafeMinorUnits,
 } from "@/core/payments/contract";
 
+import { darajaConsumerCredentials } from "./apps";
 import { createDarajaClient } from "./client";
-import { getToken } from "./constant";
+import { BASE_URLS } from "./constant";
 import {
 	buildC2BValidationResponse,
 	parseC2BCallbackBody,
@@ -44,7 +46,6 @@ import {
 import { buildDarajaStkEventFingerprint } from "./idempotency";
 import { refuseDarajaRequests } from "./inactive-client";
 import {
-	classifyProviderInitiationFailure,
 	isFinalProviderRefusal,
 	isRequestNotSent,
 	isSubscriberBusyRefusal,
@@ -124,10 +125,63 @@ export const isDarajaRefusal = (error: Error): boolean =>
 	isSubscriberBusyRefusal(error) ||
 	(error instanceof ApiError && error.errorCode === "PAYMENT_METHOD_INACTIVE");
 
+export type DarajaProbeFetch = (
+	url: string,
+	init: RequestInit,
+) => Promise<Response>;
+
 export interface DarajaAdapterConfig {
 	client: DarajaClient;
 	settings: DarajaSettings;
+	fetch?: DarajaProbeFetch;
 }
+
+export const DARAJA_CREDENTIALS_REJECTED = "DARAJA_CREDENTIALS_REJECTED";
+
+const probeToken = async (
+	settings: DarajaSettings,
+	doFetch: DarajaProbeFetch,
+	signal: AbortSignal,
+): Promise<NetworkCheck> => {
+	const consumer = darajaConsumerCredentials(settings, "primary");
+	const credentials = Buffer.from(
+		`${consumer.key}:${consumer.secret}`,
+	).toString("base64");
+	let response: Response;
+	try {
+		response = await doFetch(
+			`${BASE_URLS[settings.environment]}/oauth/v1/generate?grant_type=client_credentials`,
+			{ headers: { Authorization: `Basic ${credentials}` }, signal },
+		);
+	} catch (error) {
+		if (signal.aborted) throw error;
+		throw new ProviderUnavailableError();
+	}
+	if (response.status === 400 || response.status === 401) {
+		await response.body?.cancel();
+		return {
+			outcome: "failed",
+			code: DARAJA_CREDENTIALS_REJECTED,
+			results: [
+				{ id: "token", status: "fail", code: DARAJA_CREDENTIALS_REJECTED },
+			],
+			latestTime: null,
+		};
+	}
+	const body: unknown = response.ok
+		? await response.json().catch(() => null)
+		: await response.body?.cancel();
+	const token = z.object({ access_token: z.string().min(1) }).safeParse(body);
+	if (!token.success) {
+		throw new ProviderUnavailableError({ source: response.status });
+	}
+	return {
+		outcome: "passed",
+		code: null,
+		results: [{ id: "token", status: "pass", code: null }],
+		latestTime: null,
+	};
+};
 
 const DARAJA_REFUNDS_WITHOUT_PORT: RefundsWithoutPort = "none";
 
@@ -640,27 +694,8 @@ export const createDarajaAdapter = (
 		collect,
 		inbound,
 		errors: MPESA_PROVIDER_ERRORS,
-		check: async (): Promise<NetworkCheck> => {
-			try {
-				await getToken();
-			} catch (error) {
-				if (
-					error instanceof ApiError &&
-					classifyProviderInitiationFailure(error).kind ===
-						"definitive_rejection"
-				) {
-					return {
-						outcome: "failed",
-						code: providerCodeOf(error),
-						results: [],
-						latestTime: null,
-					};
-				}
-				if (!(error instanceof Error)) throw error;
-				return readFailure(error);
-			}
-			return { outcome: "passed", code: null, results: [], latestTime: null };
-		},
+		check: (_input, signal) =>
+			probeToken(settings, config.fetch ?? fetch, signal),
 	};
 	if (settings.refund !== undefined) adapter.refund = refund;
 	if (settings.payout !== undefined) adapter.payout = payout;

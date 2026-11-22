@@ -18,6 +18,7 @@ import { startPluginHookReplay } from "../plugins/lifecycle";
 import { resolveSenlyPlugins } from "../plugins/runtime";
 import { trackTunnelURL } from "../plugins/tunnel/tunnel-url";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
+import { type NetworkCheckRow, runNetworkChecks } from "../providers/check";
 import {
 	BASE_URLS,
 	getToken,
@@ -34,11 +35,16 @@ import { deliverToSenly } from "../providers/daraja/simulator";
 import {
 	installProviderEnvironment,
 	loadProviders,
+	readProviderEnvironment,
 	readStoredMode,
 	stampModeOnFirstFullStart,
 } from "../providers/load";
 import { logProvidersStartupLine } from "../providers/startup-line";
-import type { EnvSnapshot, InstanceMode } from "../providers/types";
+import type {
+	EnvSnapshot,
+	InstanceMode,
+	ProvidersReport,
+} from "../providers/types";
 import { loadBullmq } from "../queue/bullmq";
 import { createQueues } from "../queue/queues/queue.config";
 import { registerScheduledJobs } from "../queue/scheduler";
@@ -432,4 +438,37 @@ export const init = async <Options extends SenlyOptions>(
 		await running.close();
 		throw error;
 	}
+};
+
+export const checkProviderNetworks = async (
+	options: {
+		storedMode?: InstanceMode | null;
+		baseURL?: string | null;
+		timeoutMs?: number;
+		signal?: AbortSignal;
+	} = {},
+): Promise<{ report: ProvidersReport; networks: NetworkCheckRow[] }> => {
+	const env = readProviderEnvironment();
+	const baseURL = options.baseURL ?? null;
+	const report = await loadProviders({
+		env,
+		baseURL,
+		storedMode: options.storedMode ?? null,
+	});
+	const networks = await runNetworkChecks({
+		report,
+		timeoutMs: options.timeoutMs ?? 5000,
+		signal: options.signal,
+		adapterFor: async (adapterId) => {
+			const daraja = await import("../providers/daraja");
+			if (adapterId !== daraja.DARAJA_PROVIDER_ID) return null;
+			const parsed = parseDarajaSettings(env, { baseURL });
+			if (!parsed.ok) return null;
+			return daraja.createDarajaAdapter({
+				client: daraja.createDarajaClient({ settings: () => parsed.settings }),
+				settings: parsed.settings,
+			});
+		},
+	});
+	return { report, networks };
 };

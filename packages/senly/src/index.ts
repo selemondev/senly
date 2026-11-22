@@ -11,8 +11,14 @@ export const webhooks = webhooksModule;
 export { SENLY_SCHEMA_VERSION } from "./db/schema";
 export { redactMaskedPayerPhone } from "./payments/receipt-payer-phone";
 export { describeProviders } from "./providers/catalog";
+export {
+	foldNetworkChecks,
+	type NetworkCheckFold,
+	type NetworkCheckRow,
+} from "./providers/check";
 export { inspectProviders } from "./providers/load";
-export type { ProvidersReport } from "./providers/types";
+export type { InstanceMode, ProvidersReport } from "./providers/types";
+export { checkProviderNetworks } from "./context/init";
 export { createSenly, createSenlyEndpoint } from "./init";
 export { DEFAULT_VERSION } from "./utils/version";
 export type { EmailContent } from "./emails/brand";
