@@ -57,7 +57,7 @@ describe("createSenly option guard", () => {
 		expect(error.context).toEqual({
 			path: "apiKey",
 			reason: "secret_name",
-			env: "API_KEY",
+			env: null,
 		});
 		expect(error.message).not.toContain("x");
 		expect(JSON.stringify(error.context)).not.toContain("x");
@@ -67,17 +67,17 @@ describe("createSenly option guard", () => {
 		[
 			{ invoices: { seller: { name: "Acme", apiToken: "t" } } },
 			"invoices.seller.apiToken",
-			"INVOICES_SELLER_API_TOKEN",
+			null,
 		],
 		[
 			{ telemetry: { "Signing_Pass-Phrase": "p" } },
 			"telemetry.Signing_Pass-Phrase",
-			"TELEMETRY_SIGNING_PASS_PHRASE",
+			null,
 		],
 		[
 			{ logger: { enrichers: [{ facilitatorUrl: "u" }] } },
 			"logger.enrichers[0].facilitatorUrl",
-			"LOGGER_ENRICHERS_FACILITATOR_URL",
+			null,
 		],
 	])("a nested secret-named key is refused at %#", (options, path, env) => {
 		expect(refusalOf(options).context).toEqual({
@@ -95,7 +95,7 @@ describe("createSenly option guard", () => {
 		expect(error.context).toEqual({
 			path: "trustedOrigins[0]",
 			reason: "url_userinfo",
-			env: "TRUSTED_ORIGINS",
+			env: null,
 		});
 		expect(error.message).not.toContain("hunter2");
 		expect(error.message).not.toContain("admin");
@@ -113,8 +113,25 @@ describe("createSenly option guard", () => {
 		expect(refusalOf({ daraja: {} }).context).toEqual({
 			path: "daraja",
 			reason: "unknown_option",
-			env: "DARAJA_TRANSACTION_TYPE, DARAJA_TILL_NUMBER and DARAJA_CALLBACK_SOURCE_IPS",
+			env: [
+				"DARAJA_TRANSACTION_TYPE",
+				"DARAJA_TILL_NUMBER",
+				"DARAJA_CALLBACK_SOURCE_IPS",
+			],
 		});
+	});
+
+	test("a consumerKey option names DARAJA_CONSUMER_KEY", () => {
+		const error = refusalOf({ consumerKey: "ck" });
+
+		expect(error.context).toEqual({
+			path: "consumerKey",
+			reason: "secret_name",
+			env: "DARAJA_CONSUMER_KEY",
+		});
+		expect(error.message).toBe(
+			"The createSenly option consumerKey holds a secret. Set DARAJA_CONSUMER_KEY in the environment and remove consumerKey from createSenly, then restart the server.",
+		);
 	});
 
 	test("merchant-built objects and class instances are not inspected", () => {

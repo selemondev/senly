@@ -458,7 +458,7 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not retry; report the webhook secret named in details.source to the app's engineers.",
 	),
 	SECRET_IN_OPTIONS: refusal(
-		"Remove the option named in details.path from createSenly, set the variable named in details.env in the environment when it is not null, then restart the server.",
+		"Remove the option named in details.path from createSenly, set each variable named in details.env (one name or a list) in the environment when it is not null, then restart the server.",
 		"Do not retry; report the option in details.path to the app's engineers.",
 	),
 	WEBHOOK_ENDPOINT_SECRET_UNREADABLE: refusal(

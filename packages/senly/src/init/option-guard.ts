@@ -73,12 +73,20 @@ const hasUserinfo = (value: string) => {
 	return url.username !== "" || url.password !== "";
 };
 
+const ENV_FOR_SECRET_NAME = new Map([
+	["consumerkey", "DARAJA_CONSUMER_KEY"],
+	["consumersecret", "DARAJA_CONSUMER_SECRET"],
+	["passkey", "DARAJA_PASS_KEY"],
+	["callbacktokensecret", "DARAJA_CALLBACK_TOKEN_SECRET"],
+	["securitycredential", "DARAJA_B2C_SECURITY_CREDENTIAL"],
+	["initiatorpassword", "DARAJA_B2C_INITIATOR_PASSWORD"],
+	["webhooksecret", "SENLY_WEBHOOK_SECRET"],
+]);
+
 const envNameFor = (names: readonly string[]) =>
-	names
-		.join("_")
-		.replaceAll(/([a-z0-9])([A-Z])/g, "$1_$2")
-		.replaceAll(/[^A-Za-z0-9]+/g, "_")
-		.toUpperCase();
+	ENV_FOR_SECRET_NAME.get(
+		(names.at(-1) ?? "").toLowerCase().replaceAll(/[_-]/g, ""),
+	) ?? null;
 
 type OptionPath = { display: string; names: string[] };
 
@@ -101,7 +109,7 @@ const inspectValue = (
 			throw new SecretInOptionsError({
 				path: path.display,
 				reason: "url_userinfo",
-				env: envNameFor(path.names),
+				env: null,
 			});
 		}
 		return;
@@ -137,7 +145,11 @@ export const guardSenlyOptions = (options: SenlyOptions) => {
 			throw new SecretInOptionsError({
 				path: key,
 				reason: "unknown_option",
-				env: "DARAJA_TRANSACTION_TYPE, DARAJA_TILL_NUMBER and DARAJA_CALLBACK_SOURCE_IPS",
+				env: [
+					"DARAJA_TRANSACTION_TYPE",
+					"DARAJA_TILL_NUMBER",
+					"DARAJA_CALLBACK_SOURCE_IPS",
+				],
 			});
 		}
 		if (!Object.hasOwn(KNOWN_OPTIONS, key)) {
