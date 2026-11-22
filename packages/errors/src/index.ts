@@ -475,7 +475,7 @@ export class SecretInOptionsError extends ApiError {
 	constructor(input: {
 		path: string;
 		reason: SecretInOptionsReason;
-		env: string | null;
+		env: string | readonly string[] | null;
 	}) {
 		const problem =
 			input.reason === "unknown_option"
@@ -483,10 +483,15 @@ export class SecretInOptionsError extends ApiError {
 				: input.reason === "secret_name"
 					? `The createSenly option ${input.path} holds a secret`
 					: `The createSenly option ${input.path} holds a URL with a user name or password`;
+		const names = input.env === null ? [] : [input.env].flat();
+		const variables =
+			names.length > 1
+				? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+				: names[0];
 		const fix =
-			input.env === null
+			variables === undefined
 				? `Remove ${input.path} from createSenly`
-				: `Set ${input.env} in the environment and remove ${input.path} from createSenly`;
+				: `Set ${variables} in the environment and remove ${input.path} from createSenly`;
 		// SAFETY: 500 is a literal HTTP status that better-call's Status union lists.
 		super(
 			`${problem}. ${fix}, then restart the server.`,
