@@ -315,23 +315,42 @@ export const refundReceiptLookupAttempt = (refund: {
 		?.receipt_lookup_attempts ?? 1;
 
 export const wakeRefundsAwaitingReceipt = async (
-	context: Pick<PaymentContext, "internalAdapter" | "internalQueues">,
+	context: Pick<
+		PaymentContext,
+		"internalAdapter" | "internalQueues" | "logger"
+	>,
 	paymentIntentId: string,
 ) => {
 	const queues = context.internalQueues;
 	if (!queues) return;
-	for (const refund of await context.internalAdapter.findRefundsByPaymentIntent(
-		paymentIntentId,
-	)) {
-		if (!isAwaitingReceipt(refund)) continue;
-		await wakeRefundReceiptLookup(
-			queues,
+	try {
+		const refunds =
+			await context.internalAdapter.findRefundsByPaymentIntent(paymentIntentId);
+		const outcomes = await Promise.allSettled(
+			refunds.filter(isAwaitingReceipt).map((refund) =>
+				wakeRefundReceiptLookup(
+					queues,
+					{
+						refund_id: refund.id,
+						provider: refund.provider,
+						provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+					},
+					refundReceiptLookupAttempt(refund),
+				),
+			),
+		);
+		for (const outcome of outcomes) {
+			if (outcome.status === "rejected") throw outcome.reason;
+		}
+	} catch (error) {
+		context.logger.warn(
+			"Could not start a refund that was waiting for this receipt. Its 15-minute retry still runs",
 			{
-				refund_id: refund.id,
-				provider: refund.provider,
-				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+				payment: { paymentIntentId },
+				error: {
+					message: error instanceof Error ? error.message : String(error),
+				},
 			},
-			refundReceiptLookupAttempt(refund),
 		);
 	}
 };

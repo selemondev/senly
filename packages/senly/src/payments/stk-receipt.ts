@@ -13,6 +13,7 @@ import {
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
+	PaymentContext,
 	PaymentReceiptRecord,
 } from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
@@ -121,7 +122,7 @@ type ReversibleIntent = Pick<
 >;
 
 const claimPulledReceipt = async (
-	context: LinkedReceiptContext,
+	context: LinkedReceiptContext & Pick<PaymentContext, "logger">,
 	adapter: DBAdapter,
 	intent: ReversibleIntent,
 	writer: { apiVersion: string; requestId?: string | null },
@@ -263,7 +264,7 @@ export const findStkPromptReceipts = async (
 };
 
 export const resolveReversalTransactionId = async (
-	context: LinkedReceiptContext,
+	context: LinkedReceiptContext & Pick<PaymentContext, "logger">,
 	adapter: DBAdapter,
 	intent: ReversibleIntent,
 	writer: { apiVersion: string; requestId?: string | null },

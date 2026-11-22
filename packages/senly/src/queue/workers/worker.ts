@@ -1338,12 +1338,7 @@ const storeVerifiedStkReceipt = async (
 			});
 		},
 	);
-	await runWorkerPostCommitEffects(
-		context,
-		null,
-		"refund.receipt_stored_wake",
-		() => wakeRefundsAwaitingReceipt(context, paymentIntent.id),
-	);
+	await wakeRefundsAwaitingReceipt(context, paymentIntent.id);
 };
 
 const queueDownReceiptCandidate = async (
@@ -3770,7 +3765,11 @@ const reverseRefund = async (
 	}
 
 	const providerTransactionId = await resolveReversalTransactionId(
-		{ internalAdapter, internalQueues: context.internalQueues },
+		{
+			internalAdapter,
+			internalQueues: context.internalQueues,
+			logger: context.logger,
+		},
 		adapter,
 		paymentIntent,
 		{ apiVersion },
