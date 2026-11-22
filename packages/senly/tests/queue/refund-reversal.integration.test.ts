@@ -72,8 +72,8 @@ const paymentRegistry = createTestPaymentRegistry();
 const skip = integrationUnavailableReason();
 const VERSION = "2026-08-27" satisfies ApiVersion;
 const providerMetadata = z.looseObject({
-	reconciliation: z.unknown(),
-	reversal_requested_at_ms: z.unknown(),
+	reconciliation: z.unknown().optional(),
+	reversal_requested_at_ms: z.unknown().optional(),
 });
 const passthrough = createPaymentMiddleware(async () => ({}));
 const rateLimiters = {

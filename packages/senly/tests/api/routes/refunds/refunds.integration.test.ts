@@ -54,7 +54,7 @@ const rateLimiters = {
 } as unknown as RateLimiters;
 
 type RefundBody = z.output<typeof refundResponseSchema>;
-const providerMetadata = z.looseObject({ review: z.unknown() });
+const providerMetadata = z.looseObject({ review: z.unknown().optional() });
 
 const expectApiError = async (operation: () => Promise<unknown>) => {
 	try {
