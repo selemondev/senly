@@ -44,6 +44,9 @@ export const CLI_ERROR_AGENT = {
 	invalid_config: none(
 		"Correct the error named in why in the billing file, then run the command again.",
 	),
+	env_not_decrypted: none(
+		"Run the command again behind dotenvx run --, or install @dotenvx/dotenvx in the app with the DOTENV_PRIVATE_KEY for each env file named in message available to it.",
+	),
 	missing_url: none(
 		"Run the command again with --url set to the app's address, or set SENLY_URL in .env.",
 	),

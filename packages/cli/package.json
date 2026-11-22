@@ -53,9 +53,18 @@
     "jiti": "^2.7.0"
   },
   "devDependencies": {
+    "@dotenvx/dotenvx": "^2.38.0",
     "@electric-sql/pglite": "^0.5.15",
     "@types/bun": "^1.4.4",
     "typescript": "7.0.2"
+  },
+  "peerDependencies": {
+    "@dotenvx/dotenvx": "^2.38.0"
+  },
+  "peerDependenciesMeta": {
+    "@dotenvx/dotenvx": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=24"

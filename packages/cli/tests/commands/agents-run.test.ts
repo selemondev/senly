@@ -1,7 +1,16 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+	chmod,
+	mkdir,
+	mkdtemp,
+	rm,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
+import { set } from "@dotenvx/dotenvx";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -529,6 +538,43 @@ describe("agents run", () => {
 		expect(result.stdout).toBe("");
 		expect(result.stderr).toContain("done");
 		expect(result.stderr).toContain("Checks fail after Claude Code finished.");
+	});
+
+	it("starts the agent without the values decrypted from .env", async () => {
+		const name = "SENLY_CLI_TEST_AGENT_SECRET";
+		await withAgent(`echo "secret=$${name}" >&2`);
+		const cwd = await tempDir();
+		await writeFile(
+			join(cwd, "billing.ts"),
+			"export const billing = { $schema: { tables: [] }, options: {} };\n",
+		);
+		await set(name, "plaintext-secret", {
+			path: join(cwd, ".env"),
+			envKeysFile: join(cwd, ".env.keys"),
+			noArmor: true,
+			noNative: true,
+		});
+		const dotenvx = dirname(
+			createRequire(import.meta.url).resolve("@dotenvx/dotenvx/package.json"),
+		);
+		await mkdir(join(cwd, "node_modules/@dotenvx"), { recursive: true });
+		await symlink(dotenvx, join(cwd, "node_modules/@dotenvx/dotenvx"));
+		try {
+			const result = await runMain([
+				"agents",
+				"run",
+				"add a plan",
+				"--agent",
+				"claude",
+				"--cwd",
+				cwd,
+			]);
+			expect(process.env[name]).toBe("plaintext-secret");
+			expect(result.stderr).toContain("secret=\n");
+			expect(result.stderr).not.toContain("plaintext-secret");
+		} finally {
+			delete process.env[name];
+		}
 	});
 
 	it("names the missing agent binary as agent_not_installed", async () => {

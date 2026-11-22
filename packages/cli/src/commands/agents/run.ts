@@ -344,12 +344,18 @@ const isGitRepo = async (cwd: string): Promise<boolean> => {
 const forwarded = (
 	cmd: string,
 	args: string[],
-	opts: { cwd: string; shell?: boolean; input?: string; stdin: boolean },
+	opts: {
+		cwd: string;
+		env: NodeJS.ProcessEnv;
+		shell?: boolean;
+		input?: string;
+		stdin: boolean;
+	},
 ): Promise<RunResult> => {
 	const { promise, resolve, reject } = Promise.withResolvers<RunResult>();
 	const child = spawn(cmd, args, {
 		cwd: opts.cwd,
-		env: process.env,
+		env: opts.env,
 		stdio: [
 			opts.input !== undefined ? "pipe" : opts.stdin ? "inherit" : "ignore",
 			"pipe",
@@ -481,6 +487,7 @@ export default defineCommand({
 		const installed = await ensureInstalled(picked, process.env, task);
 		const { agent } = installed;
 
+		const agentEnv = { ...process.env };
 		let loaded: LoadedConfig | CliError;
 		try {
 			loaded = await discoverConfig({ cwd, config: options.config });
@@ -507,6 +514,7 @@ export default defineCommand({
 		output.progress(`${AGENT_LABELS[agent]} is working…`);
 		const agentRun = await forwarded(launch.cmd, launch.args, {
 			cwd,
+			env: agentEnv,
 			stdin: mode.stdin.tty,
 			shell: launch.shell,
 			input: launch.input,
@@ -534,6 +542,7 @@ export default defineCommand({
 			output.progress("Running the type check…");
 			const result = await forwarded(typeCheck.cmd, typeCheck.args, {
 				cwd,
+				env: agentEnv,
 				stdin: false,
 			});
 			typesOk = result.code === 0;
