@@ -248,8 +248,8 @@ describe.skipIf(unavailable !== null)(
 			const refundId = randomUUID();
 			await database.pool.query(
 				`insert into refunds
-				   (id, payment_intent_id, customer_id, amount, status, test_clock_id, updated_at)
-				 values ($1, $2, $3, 10000, 'PROCESSING', $4, now())`,
+				   (id, payment_intent_id, customer_id, amount, payment_provider, status, test_clock_id, updated_at)
+				 values ($1, $2, $3, 10000, 'DARAJA', 'PROCESSING', $4, now())`,
 				[
 					refundId,
 					stripPrefix(intent.id),

@@ -1,4 +1,5 @@
 import { getCurrentAdapter } from "@/core/context";
+import { assertCatalogProvider } from "@/core/payments/provider-registry";
 import type {
 	DBAdapter,
 	DBTransactionAdapter,
@@ -13,6 +14,18 @@ export type { ModelMap, ModelName } from "./model-map";
 import { stripDataIds, stripWhereIds } from "../utils";
 
 const FIND_ALL_PAGE_SIZE = 500;
+
+const PROVIDER_FIELDS: Partial<Record<ModelName, string>> = {
+	agent_orders: "provider",
+	agent_quotes: "provider",
+	provider_callbacks: "provider",
+	payment_intents: "payment_provider",
+	payment_methods: "payment_provider",
+	payment_receipts: "payment_provider",
+	payouts: "payment_provider",
+	refunds: "payment_provider",
+	transactions: "payment_provider",
+};
 
 export type AdapterOperations = ReturnType<typeof getAdapterOperations>;
 
@@ -48,6 +61,10 @@ export const getAdapterOperations = (
 			const normalizedCode = normalizeUpperText(row.code);
 			if (normalizedCode !== undefined) row.normalized_code = normalizedCode;
 		}
+		const providerField = PROVIDER_FIELDS[model];
+		const provider =
+			providerField === undefined ? undefined : row[providerField];
+		if (provider !== undefined) assertCatalogProvider(String(provider));
 		return stripDataIds(model, row) as D;
 	};
 

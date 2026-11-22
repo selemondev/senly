@@ -197,8 +197,8 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 		const id = randomUUID();
 		await kit.pool.query(
 			`insert into refunds
-			   (id, payment_intent_id, customer_id, amount, status, succeeded_at, failed_at, updated_at)
-			 values ($1, $2, $3, $4, $5, $6, $7, now())`,
+			   (id, payment_intent_id, customer_id, amount, payment_provider, status, succeeded_at, failed_at, updated_at)
+			 values ($1, $2, $3, $4, 'DARAJA', $5, $6, $7, now())`,
 			[
 				id,
 				stripPrefix(args.intentId),

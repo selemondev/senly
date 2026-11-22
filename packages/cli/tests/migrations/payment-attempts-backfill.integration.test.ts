@@ -241,6 +241,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			});
 			await db.insert("payment_receipts", {
 				id: RECEIPT,
+				payment_provider: "DARAJA",
 				provider_transaction_id: "TKB5C6D7E8",
 				payment_reference: "INV-0001",
 				amount: 150_000,
@@ -258,6 +259,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					customer_id: CUSTOMER,
 					amount: 150_000,
 					phone_number: PHONE,
+					payment_provider: "DARAJA",
 					created_at: CREATED,
 					updated_at: UPDATED,
 					provider_metadata:

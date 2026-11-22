@@ -11,7 +11,6 @@ import {
 	requiredWhen,
 	unique,
 } from "@senly/schema";
-import { PaymentProviders } from "@senly/shared";
 
 export const agentOrderSchema = defineTable(
 	"agent_orders",
@@ -31,14 +30,7 @@ export const agentOrderSchema = defineTable(
 			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
 			.default("KES")
 			.notNull(),
-		provider: column
-			.enum(
-				"provider",
-				Object.values(PaymentProviders) as [string, ...string[]],
-				{ enumName: "provider_type" },
-			)
-			.default(PaymentProviders.DARAJA)
-			.notNull(),
+		provider: column.string("provider", { length: 50 }).notNull(),
 		status: column
 			.enum(
 				"status",

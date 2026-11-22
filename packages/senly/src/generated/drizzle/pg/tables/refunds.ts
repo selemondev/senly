@@ -19,12 +19,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import {
-	currencyType,
-	providerType,
-	refundReason,
-	refundStatus,
-} from "../enums";
+import { currencyType, refundReason, refundStatus } from "../enums";
 import { customerSchema } from "./customers";
 import { paymentIntentSchema } from "./invoices__payment-intents";
 import { testClockSchema } from "./test-clocks";
@@ -45,9 +40,7 @@ export const refundSchema: any = pgTable(
 		currency: currencyType("currency").notNull().default("KES"),
 		reason: refundReason("reason").notNull().default("OTHER"),
 		status: refundStatus("status").notNull().default("PENDING"),
-		paymentProvider: providerType("payment_provider")
-			.notNull()
-			.default("DARAJA"),
+		paymentProvider: varchar("payment_provider", { length: 50 }).notNull(),
 		providerReference: varchar("provider_reference", { length: 255 }),
 		providerMetadata: jsonb("provider_metadata"),
 		idempotencyKey: varchar("idempotency_key", { length: 255 }),

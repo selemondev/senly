@@ -63,6 +63,7 @@ const pendingIntentRows = (
 			customer_id: customerId,
 			amount: 150_000,
 			phone_number: PHONE,
+			payment_provider: "DARAJA",
 			status: "PROCESSING",
 			provider_transaction_id: checkoutRequestId,
 			provider_metadata: JSON.stringify(metadata(checkoutRequestId)),
