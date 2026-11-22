@@ -1105,6 +1105,21 @@ describe.skipIf(skip !== null)(
 			]);
 			expect((await capturedMinor()) - capturedBefore).toBe(20_000);
 			expect(await earlierAttempt()).toEqual(["SUCCEEDED_LATE"]);
+			const { rows: duplicateAttempts } = await kit.pool.query<{
+				flow: string;
+				status: string;
+				provider_reference: string | null;
+			}>(
+				"select flow, status, provider_reference from payment_attempts where payment_intent_id = $1",
+				[duplicateId],
+			);
+			expect(duplicateAttempts).toEqual([
+				{
+					flow: "UNSOLICITED",
+					status: "SUCCEEDED",
+					provider_reference: "QKSTK00022",
+				},
+			]);
 		});
 
 		test("a paid earlier prompt followed by the latest prompt's success records the second charge and refunds it", async () => {

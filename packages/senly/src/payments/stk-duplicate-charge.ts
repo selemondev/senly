@@ -31,13 +31,12 @@ import type {
 import type { DBAdapter } from "@/core/types/db/adapter";
 
 import { movePaymentAttempt } from "./attempts/status";
-import { settleUnsolicitedAttempt } from "./attempts/stk-attempts";
+import {
+	settleUnsolicitedAttempt,
+	stkAttemptReference,
+} from "./attempts/stk-attempts";
 import { postRefundableCapture } from "./capture";
 import { BALANCE_FUNDING_SUCCEEDABLE_STATUSES } from "./credit-payment-receipt";
-import {
-	earlierCheckoutRequestIds,
-	promptPhoneNumbers,
-} from "./initiation-attempt";
 import { announceLinkedPaymentReceipt } from "./linked-payment-receipt";
 import { isClaimableReceipt } from "./payment-receipt-state";
 import { createStkPaymentTransaction } from "./payment-transaction";
@@ -126,13 +125,9 @@ export const bookStkDuplicateCharge = async (
 	).find(
 		(attempt) =>
 			attempt.flow === "PUSH_PROMPT" &&
-			attempt.provider_reference === charge.checkoutRequestId,
+			stkAttemptReference(attempt) === charge.checkoutRequestId,
 	);
-	if (
-		prompt?.status === "SUCCEEDED_LATE" ||
-		(!prompt &&
-			!earlierCheckoutRequestIds(paid).includes(charge.checkoutRequestId))
-	) {
+	if (!prompt || prompt.status === "SUCCEEDED_LATE") {
 		return null;
 	}
 	if (
@@ -150,8 +145,7 @@ export const bookStkDuplicateCharge = async (
 		{
 			amount: charge.amount,
 			currency: Currency.KES,
-			phone_number:
-				promptPhoneNumbers(paid)[charge.checkoutRequestId] ?? paid.phone_number,
+			phone_number: prompt.payer_identifier ?? paid.phone_number,
 			customer_id: paid.customer_id,
 			provider: PaymentProviders.DARAJA,
 			description: `Duplicate M-PESA payment ${charge.receiptNumber} for payment intent ${paid.id}`,
@@ -209,7 +203,7 @@ export const bookStkDuplicateCharge = async (
 		if (linked) await announceLinkedPaymentReceipt(stores, linked, writer);
 	}
 
-	if (prompt?.status === "FAILED" || prompt?.status === "SUPERSEDED") {
+	if (prompt.status === "FAILED" || prompt.status === "SUPERSEDED") {
 		await movePaymentAttempt({ adapter, internalAdapter }, prompt, {
 			type: "SETTLE_LATE",
 		});

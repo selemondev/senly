@@ -451,7 +451,7 @@ export const deleteTestClockInTransaction = async (
 			}
 			if (!CANCELABLE_PAYMENT_INTENT_STATUSES.includes(live.status)) return;
 			const canceled = await cancelUnsentPaymentIntentInTransaction(
-				internalAdapter,
+				{ adapter: context.adapter, internalAdapter },
 				live,
 				writer,
 				CANCELLATION_REASON,

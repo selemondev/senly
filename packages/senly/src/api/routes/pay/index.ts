@@ -550,7 +550,7 @@ export const startInvoiceTokenPayment = async (
 				const superseded: CanceledInvoicePaymentIntent[] = [];
 				for (const intent of open) {
 					const canceled = await cancelUnsentPaymentIntentInTransaction(
-						internalAdapter,
+						ctx.context,
 						intent,
 						{
 							apiVersion: ctx.context.version,

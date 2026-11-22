@@ -14,6 +14,8 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { now } from "@/core/context/clock";
 import { runCustomerBalanceEffects } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
+import { closeLiveStkAttempts } from "@/core/payments/attempts/stk-attempts";
+import type { AttemptStores } from "@/core/payments/attempts/stk-attempts";
 import type {
 	EventResponse,
 	InvoiceResponse,
@@ -77,7 +79,7 @@ export type InvoicePaymentCancellationReason =
 	| "test_clock_deleted"
 	| "invoice_amount_reduced";
 
-export const cancelUnsentPaymentIntentInTransaction = async (
+const cancelPaymentIntentRow = async (
 	internalAdapter: InternalAdapter,
 	live: PaymentIntentResponse,
 	writer: VoidInvoiceWriter,
@@ -127,6 +129,24 @@ export const cancelUnsentPaymentIntentInTransaction = async (
 		...writer.audit,
 	});
 	return { paymentIntent, previousStatus, event };
+};
+
+export const cancelUnsentPaymentIntentInTransaction = async (
+	stores: AttemptStores,
+	live: PaymentIntentResponse,
+	writer: VoidInvoiceWriter,
+	cancellationReason: InvoicePaymentCancellationReason,
+): Promise<CanceledInvoicePaymentIntent | null> => {
+	const canceled = await cancelPaymentIntentRow(
+		stores.internalAdapter,
+		live,
+		writer,
+		cancellationReason,
+	);
+	if (canceled) {
+		await closeLiveStkAttempts(stores, canceled.paymentIntent.id, "SUPERSEDE");
+	}
+	return canceled;
 };
 
 const closeInvoiceInTransaction = async (
@@ -183,7 +203,7 @@ const closeInvoiceInTransaction = async (
 	for (const live of linked) {
 		if (!CANCELABLE_PAYMENT_INTENT_STATUSES.includes(live.status)) continue;
 
-		const canceled = await cancelUnsentPaymentIntentInTransaction(
+		const canceled = await cancelPaymentIntentRow(
 			internalAdapter,
 			live,
 			writer,

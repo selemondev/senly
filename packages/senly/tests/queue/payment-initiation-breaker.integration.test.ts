@@ -275,7 +275,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(emitted).not.toContain(PaymentProgress.PROMPT_REJECTED);
 		});
 
-		test("an STK job older than its breaker wait cap uses an attempt and fails with provider_unavailable", async () => {
+		test("an STK job older than its breaker wait cap uses an attempt and fails the payment and its released attempt with provider_unavailable", async () => {
 			breaker.open();
 			stkPush.mockClear();
 			const { intent } = await createProcessingIntent();
@@ -292,6 +292,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(stkPush).not.toHaveBeenCalled();
 			expect(stored?.status).toBe(PaymentIntentStatus.FAILED);
 			expect(stored?.last_error?.code).toBe("provider_unavailable");
+			expect(
+				await kit.internalAdapter.listPaymentAttemptsForIntent(intent.id),
+			).toMatchObject([
+				{
+					status: "FAILED",
+					sent_at: null,
+					last_error: { code: "provider_unavailable" },
+				},
+			]);
 		});
 
 		test("a refund reversal is delayed for the breaker reset time with no attempt used, then reverses once when the breaker closes", async () => {

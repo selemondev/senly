@@ -99,7 +99,7 @@ export const supersedeEndedPrompt = async (
 					return null;
 				}
 				return cancelUnsentPaymentIntentInTransaction(
-					internalAdapter,
+					ctx.context,
 					live,
 					{
 						apiVersion: version,
