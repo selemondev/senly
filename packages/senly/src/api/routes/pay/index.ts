@@ -499,7 +499,11 @@ export const startInvoiceTokenPayment = async (
 	const checkedAt = now().getTime();
 	if (
 		existingPaymentIntent &&
-		isPromptInFlight(existingPaymentIntent, checkedAt)
+		(await isPromptInFlight(
+			ctx.context.internalAdapter,
+			existingPaymentIntent,
+			checkedAt,
+		))
 	) {
 		refusePromptOnOtherPhone(existingPaymentIntent, phoneNumber, promptPending);
 		return pendingResponse();
@@ -540,9 +544,13 @@ export const startInvoiceTokenPayment = async (
 				const open = (
 					await internalAdapter.findPaymentIntentsByInvoice(invoice.id)
 				).filter((intent) => OPEN_PAYMENT_INTENT_STATUSES.has(intent.status));
-				const inFlight = open.find((intent) =>
-					isPromptInFlight(intent, checkedAt),
-				);
+				let inFlight: (typeof open)[number] | undefined;
+				for (const intent of open) {
+					if (await isPromptInFlight(internalAdapter, intent, checkedAt)) {
+						inFlight = intent;
+						break;
+					}
+				}
 				if (inFlight) {
 					return { kind: "pending" as const, intent: inFlight };
 				}

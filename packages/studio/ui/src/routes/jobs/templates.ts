@@ -13,7 +13,7 @@ const PROVIDER_ACCOUNT = "default";
 const CUSTOMER = "cus_01a13337-e721-7650-a69e-0d37f2a74de4";
 const INTENT = "pi_01a13103-957e-7893-923f-0824128b2f33";
 const INITIATION_ATTEMPT =
-	"provider_metadata.initiation_attempt of the payment intent";
+	"id of the first push attempt of the payment's current confirm";
 const INVOICE = "in_01a13161-78c0-70ee-9531-985d5d9dc9f8";
 const SUBSCRIPTION = "sub_01a134af-ebf7-7160-8999-50d836f675cc";
 const REFUND = "ref_01a13418-ccba-73d8-91e2-0b8f6b0d549b";

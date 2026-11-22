@@ -12,15 +12,15 @@ import {
 	UPDATABLE_PAYMENT_INTENT_STATUSES,
 } from "@/core/db/adapters/internal/adapter-statuses";
 import { paymentIntentResponse } from "@/core/db/adapters/internal/responses/billing";
+import { addPrefix } from "@/core/db/utils";
 import {
+	claimStkSend,
 	noteLiveStkAttempt,
-	startStkAttempt,
+	openStkRound,
+	readStkRound,
+	stkNotBefore,
+	stkSendPhase,
 } from "@/core/payments/attempts/stk-attempts";
-import {
-	claimedInitiationMetadata,
-	initiationNotBefore,
-	withNewInitiationAttempt,
-} from "@/core/payments/initiation-attempt";
 import { refuseUnchargeableAmount } from "@/core/payments/money-scale";
 import type {
 	PaymentIntentConfirmRequest,
@@ -232,56 +232,72 @@ export const createPaymentIntentsMethods = (
 		confirmPaymentIntent: async (
 			paymentIntentId: string,
 			_data?: PaymentIntentConfirmRequest,
-			options?: { require_auto_advance?: boolean; dunning_attempt?: number },
-		) => {
-			const intent = await findOne("payment_intents", [
-				{ field: "id", value: paymentIntentId },
-			]);
-			if (!intent) return null;
-			if (intent.invoice_id) {
-				const payable = await update(
-					"invoices",
-					[
-						{ field: "id", value: intent.invoice_id },
-						...(options?.require_auto_advance
-							? [
-									{ field: "status", value: InvoiceStatus.OPEN },
-									{ field: "auto_advance", value: true },
-								]
-							: [
-									{
-										field: "status",
-										value: [InvoiceStatus.OPEN, InvoiceStatus.UNCOLLECTIBLE],
-										operator: "in" as const,
-									},
-								]),
-					],
-					{ updated_at: realClock.now() },
-				);
-				if (!payable || intent.amount > Number(payable.amount_due)) {
-					return null;
-				}
-			}
-			const result = await update(
-				"payment_intents",
-				[
-					{ field: "id", value: paymentIntentId },
-					{
-						field: "status",
-						value: CONFIRMABLE_PAYMENT_INTENT_STATUSES,
-						operator: "in",
-					},
-				],
-				{
-					status: PaymentIntentStatus.PROCESSING,
-					dunning_attempt: options?.dunning_attempt ?? null,
-					provider_metadata: withNewInitiationAttempt({
-						provider_metadata: intent.provider_metadata,
-					}),
+			options?: {
+				require_auto_advance?: boolean;
+				dunning_attempt?: number;
+				not_before?: Date;
+			},
+		) =>
+			runWithTransaction(
+				adapter,
+				async () => {
+					const intent = await findOne("payment_intents", [
+						{ field: "id", value: paymentIntentId },
+					]);
+					if (!intent) return null;
+					if (intent.invoice_id) {
+						const payable = await update(
+							"invoices",
+							[
+								{ field: "id", value: intent.invoice_id },
+								...(options?.require_auto_advance
+									? [
+											{ field: "status", value: InvoiceStatus.OPEN },
+											{ field: "auto_advance", value: true },
+										]
+									: [
+											{
+												field: "status",
+												value: [
+													InvoiceStatus.OPEN,
+													InvoiceStatus.UNCOLLECTIBLE,
+												],
+												operator: "in" as const,
+											},
+										]),
+							],
+							{ updated_at: realClock.now() },
+						);
+						if (!payable || intent.amount > Number(payable.amount_due)) {
+							return null;
+						}
+					}
+					const result = await update(
+						"payment_intents",
+						[
+							{ field: "id", value: paymentIntentId },
+							{
+								field: "status",
+								value: CONFIRMABLE_PAYMENT_INTENT_STATUSES,
+								operator: "in",
+							},
+						],
+						{
+							status: PaymentIntentStatus.PROCESSING,
+							dunning_attempt: options?.dunning_attempt ?? null,
+						},
+					);
+					if (!result) return null;
+					const confirmed = paymentIntentResponse(result);
+					await openStkRound(
+						{ adapter, internalAdapter },
+						confirmed,
+						options?.not_before,
+					);
+					return confirmed;
 				},
-			);
-			return result ? paymentIntentResponse(result) : null;
-		},
+				{ requireTransaction: true },
+			),
 
 		findPaymentIntentsByCustomer: async (customerId, status) => {
 			const filters: Where[] = [{ field: "customer_id", value: customerId }];
@@ -468,10 +484,18 @@ export const createPaymentIntentsMethods = (
 					],
 					{ limit, offset, sortBy: { field: "updated_at", direction: "asc" } },
 				);
+				const latest = await internalAdapter.findLatestPaymentAttempts(
+					page.map((row) => addPrefix("payment_intents", row.id)),
+				);
 				for (const row of page) {
-					const intent = paymentIntentResponse(row);
-					const notBefore = initiationNotBefore(intent);
-					if (!notBefore || notBefore <= before) due.push(intent);
+					const attempt = latest.get(addPrefix("payment_intents", row.id));
+					const notBefore = stkNotBefore(attempt);
+					if (
+						(!notBefore || notBefore <= before) &&
+						(!attempt?.sent_at || attempt.sent_at <= before)
+					) {
+						due.push(paymentIntentResponse(row));
+					}
 				}
 				if (page.length < limit) break;
 			}
@@ -542,29 +566,33 @@ export const createPaymentIntentsMethods = (
 					[{ field: "id", value: paymentIntentId }],
 					{ limit: 1, lock: "update" },
 				);
-				if (!row) return { claimed: false as const, paymentIntent: null };
+				if (!row) {
+					return {
+						claimed: false as const,
+						paymentIntent: null,
+						phase: "superseded" as const,
+					};
+				}
 				const paymentIntent = paymentIntentResponse(row);
-				const sentAt = realClock.now();
-				const metadata = claimedInitiationMetadata(
-					paymentIntent,
-					attempt,
-					sentAt,
-				);
-				if (!metadata) return { claimed: false as const, paymentIntent };
-				const claimed = paymentIntentResponse(
-					(await update(
-						"payment_intents",
-						[{ field: "id", value: paymentIntentId }],
-						{ provider_metadata: metadata },
-					))!,
-				);
-				await startStkAttempt(
+				if (paymentIntent.status !== PaymentIntentStatus.PROCESSING) {
+					return {
+						claimed: false as const,
+						paymentIntent,
+						phase: stkSendPhase(
+							await readStkRound(internalAdapter, paymentIntentId),
+							attempt,
+						),
+					};
+				}
+				const claim = await claimStkSend(
 					{ adapter, internalAdapter },
-					claimed,
+					paymentIntentId,
 					attempt,
-					sentAt,
+					realClock.now(),
 				);
-				return { claimed: true as const, paymentIntent: claimed };
+				return claim.claimed
+					? { claimed: true as const, paymentIntent }
+					: { claimed: false as const, paymentIntent, phase: claim.phase };
 			}),
 	};
 };

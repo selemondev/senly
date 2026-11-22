@@ -58,18 +58,18 @@ const requestPhoneConfirmation = async (
 	const { internalAdapter } = ctx.context;
 	const customerId = portal.customer.id;
 
-	const inFlight = (
-		await internalAdapter.findPaymentIntentsByCustomer(
-			customerId,
-			PaymentIntentStatus.PROCESSING,
-		)
-	).find(
-		(intent) =>
+	for (const intent of await internalAdapter.findPaymentIntentsByCustomer(
+		customerId,
+		PaymentIntentStatus.PROCESSING,
+	)) {
+		if (
 			intent.metadata?.kind === PAYMENT_METHOD_CONFIRMATION_KIND &&
 			intent.phone_number === phoneNumber &&
-			isPaymentAttemptOpen(intent, now().getTime()),
-	);
-	if (inFlight) return confirmationBody(inFlight.id, phoneNumber);
+			(await isPaymentAttemptOpen(internalAdapter, intent, now().getTime()))
+		) {
+			return confirmationBody(intent.id, phoneNumber);
+		}
+	}
 
 	const requestId = ctx.context.requestId;
 	const { result } = await atomicStateChange(

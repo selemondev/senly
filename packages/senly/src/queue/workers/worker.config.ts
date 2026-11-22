@@ -52,12 +52,15 @@ import { purgeExpiredIdempotencyRecords } from "@/core/idempotency";
 import { recognizeDueRevenue } from "@/core/ledger/accrual";
 import { recordLedgerFindings } from "@/core/ledger/ledger-findings";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { closeLiveStkAttempts } from "@/core/payments/attempts/stk-attempts";
+import {
+	closeLiveStkAttempts,
+	currentStkRound,
+	readStkRound,
+} from "@/core/payments/attempts/stk-attempts";
 import {
 	recordC2BStatusVerificationOutcome,
 	verifyC2BWithTransactionStatus,
 } from "@/core/payments/c2b-status-verification";
-import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import {
 	formatPullWindowDate,
@@ -1829,7 +1832,14 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						await internalAdapter.lockPaymentIntent(paymentIntentId);
 						const locked =
 							await internalAdapter.findPaymentIntentById(paymentIntentId);
-						if (!locked || initiationAttempt(locked) !== jobAttempt) {
+						if (
+							!locked ||
+							currentStkRound(
+								await readStkRound(internalAdapter, paymentIntentId, {
+									lock: true,
+								}),
+							) !== jobAttempt
+						) {
 							return { paymentIntent: null, invoiceFailure: null };
 						}
 						const paymentIntent =

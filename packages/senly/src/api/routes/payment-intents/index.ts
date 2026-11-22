@@ -71,15 +71,12 @@ import {
 	servePaymentIntent,
 	servePaymentIntents,
 } from "@/core/payments/attempts/served-intent";
-import { closeLiveStkAttempts } from "@/core/payments/attempts/stk-attempts";
+import {
+	closeLiveStkAttempts,
+	hasStkSendClaim,
+} from "@/core/payments/attempts/stk-attempts";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
-import {
-	earlierCheckoutRequestIds,
-	hasInitiationClaim,
-	promptPhoneNumbers,
-	providerMetadataRecord,
-} from "@/core/payments/initiation-attempt";
 import {
 	refuseAmountNotWholeShillings,
 	refuseUnchargeableAmount,
@@ -119,6 +116,7 @@ import {
 } from "@/core/providers/daraja/callback-token";
 import {
 	darajaCallbackEnvelope,
+	findStkPromptOwner,
 	mayOwnUnrecordedStkPrompt,
 	processDarajaCallback,
 } from "@/core/providers/daraja/process";
@@ -180,7 +178,7 @@ const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			type: "object",
 			nullable: true,
 			description:
-				"M-PESA references: merchant_request_id, checkout_request_id, provider_receipt_number, result_code, result_desc and provider_callback_id, plus STK prompt state such as initiation_attempt and prompt_sent_at. Holds no payer name, phone number or raw callback body; GET /provider_callbacks/{id} returns the redacted body.",
+				"M-PESA references: merchant_request_id, checkout_request_id, provider_receipt_number, result_code, result_desc and provider_callback_id. Holds no payer name, phone number or raw callback body; GET /provider_callbacks/{id} returns the redacted body.",
 		},
 		idempotency_key: { type: "string", nullable: true },
 		description: { type: "string", nullable: true },
@@ -424,7 +422,12 @@ const revertUnsentConfirmation = (
 			const live = await ctx.context.internalAdapter.findPaymentIntentById(
 				paymentIntent.id,
 			);
-			if (!live || hasInitiationClaim(live)) return null;
+			if (
+				!live ||
+				(await hasStkSendClaim(ctx.context.internalAdapter, live.id))
+			) {
+				return null;
+			}
 			const reverted =
 				await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 					paymentIntent.id,
@@ -1278,40 +1281,10 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 									amount,
 								});
 							}
-							const promptPhones = locked ? promptPhoneNumbers(locked) : {};
-							const unphonedPrompts =
-								locked?.phone_number &&
-								phone_number !== undefined &&
-								phone_number !== locked.phone_number
-									? [
-											locked.provider_transaction_id,
-											...earlierCheckoutRequestIds(locked),
-										].filter(
-											(checkoutRequestId): checkoutRequestId is string =>
-												!!checkoutRequestId &&
-												promptPhones[checkoutRequestId] === undefined,
-										)
-									: [];
 							const updated =
 								await ctx.context.internalAdapter.updatePaymentIntentIfUpdatable(
 									id,
-									locked && unphonedPrompts.length > 0
-										? {
-												...updateData,
-												provider_metadata: {
-													...providerMetadataRecord(locked),
-													prompt_phone_numbers: {
-														...promptPhones,
-														...Object.fromEntries(
-															unphonedPrompts.map((checkoutRequestId) => [
-																checkoutRequestId,
-																locked.phone_number,
-															]),
-														),
-													},
-												},
-											}
-										: updateData,
+									updateData,
 								);
 
 							if (!updated) {
@@ -1918,7 +1891,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 					});
 					acquiredIdempotencyLockToken = lockToken;
 					await initiateProviderPayment(
-						ctx.context.paymentRegistry,
+						ctx.context,
 						requirePaymentQueues(ctx),
 						result,
 					);
@@ -2682,9 +2655,12 @@ export const receiveDarajaCallback = () =>
 						: null;
 					const checkoutRequestId = extractStkCheckoutRequestId(ctx.body);
 					const boundIntent = checkoutRequestId
-						? await ctx.context.internalAdapter.findPaymentIntentByProviderTransactionId(
-								checkoutRequestId,
-							)
+						? ((
+								await findStkPromptOwner(
+									ctx.context.internalAdapter,
+									checkoutRequestId,
+								)
+							)?.intent ?? null)
 						: null;
 					const tokenIntentId = verifyCallbackToken(
 						callbackToken,
@@ -2700,8 +2676,10 @@ export const receiveDarajaCallback = () =>
 					const expectedIntent =
 						boundIntent ??
 						(attestedIntent &&
-						checkoutRequestId &&
-						mayOwnUnrecordedStkPrompt(attestedIntent, checkoutRequestId)
+						(await mayOwnUnrecordedStkPrompt(
+							ctx.context.internalAdapter,
+							attestedIntent,
+						))
 							? attestedIntent
 							: null);
 					if (
@@ -2824,16 +2802,15 @@ export const receiveDarajaCallback = () =>
 					result.matched &&
 					result.payment_intent_id
 				) {
-					const promptSentAt = result.prompt_sent_at
-						? Date.parse(result.prompt_sent_at)
-						: Number.NaN;
 					emitPaymentProgress(
 						ctx.context,
 						PaymentProgress.CALLBACK_RECEIVED,
 						{ id: result.payment_intent_id },
-						Number.isNaN(promptSentAt)
-							? {}
-							: { latency_ms: Math.max(0, startedAt - promptSentAt) },
+						result.sent_at
+							? {
+									latency_ms: Math.max(0, startedAt - result.sent_at.getTime()),
+								}
+							: {},
 					);
 				}
 				if (result.kind === "transaction_status" && result.c2b_settlement) {

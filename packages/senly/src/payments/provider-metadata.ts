@@ -4,10 +4,17 @@ import type {
 	ParsedC2BCallback,
 	ParsedTransactionStatusResult,
 } from "@/core/providers/daraja/types";
+import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
 	PaymentCallbackJobData,
 	RefundResultJobData,
 } from "@/core/types/queues.interface";
+
+const providerMetadataSchema = z.record(z.string(), z.unknown()).catch({});
+
+export const providerMetadataRecord = (
+	intent: Pick<PaymentIntentResponse, "provider_metadata">,
+) => providerMetadataSchema.parse(intent.provider_metadata ?? {});
 
 export const providerCallbackIdField = (
 	providerCallbackId: string | undefined,

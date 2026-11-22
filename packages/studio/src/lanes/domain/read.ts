@@ -1322,9 +1322,10 @@ export type DomainContext = {
 		findTransactionById(
 			transactionId: string,
 		): Promise<SdkTransactionFull | null>;
-		findPaymentIntentByProviderTransactionId(
-			providerTransactionId: string,
-		): Promise<SdkPaymentIntentFull | null>;
+		findPaymentAttemptByProviderReference(
+			provider: "DARAJA",
+			providerReference: string,
+		): Promise<{ payment_intent_id: string } | null>;
 		findTransactionByProviderReference(
 			reference: string,
 		): Promise<SdkTransactionFull | null>;
@@ -3740,9 +3741,16 @@ export const readCorrelationSearch = async (
 		payouts,
 	] = await Promise.all([
 		Promise.all(
-			cases.map((value) =>
-				ctx.internalAdapter.findPaymentIntentByProviderTransactionId(value),
-			),
+			cases.map(async (value) => {
+				const attempt =
+					await ctx.internalAdapter.findPaymentAttemptByProviderReference(
+						"DARAJA",
+						value,
+					);
+				return attempt
+					? ctx.internalAdapter.findPaymentIntentById(attempt.payment_intent_id)
+					: null;
+			}),
 		),
 		Promise.all(
 			cases.map((value) =>

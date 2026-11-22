@@ -134,12 +134,18 @@ import {
 } from "@/core/invoices/void-invoice";
 import {
 	closeLiveStkAttempts,
+	currentStkRound,
 	failStkAttempt,
+	hasStkSendClaim,
+	isUnsentPaymentIntent,
 	markStkAttemptOutcomeUnknown,
 	noteLiveStkAttempt,
+	readStkRound,
 	recordStkAttemptPrompt,
 	releaseStkAttempt,
 	settleStkAttempt,
+	stkSendPhase,
+	type StkSendPhase,
 } from "@/core/payments/attempts/stk-attempts";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import { postPaymentCapture } from "@/core/payments/capture";
@@ -149,19 +155,6 @@ import {
 } from "@/core/payments/dunning-cadence";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
-import {
-	awaitsUnrecordedStkPrompt,
-	changeStkAttempt,
-	earlierCheckoutRequestIds,
-	hasInitiationClaim,
-	initiationAttempt,
-	isUnsentPaymentIntent,
-	promptPhoneNumbers,
-	providerMetadataRecord,
-	stkAttemptState,
-	type StkAttemptPhase,
-	stkPromptHistory,
-} from "@/core/payments/initiation-attempt";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
 import {
 	isWholeShillingAmount,
@@ -183,6 +176,7 @@ import {
 	PaymentProgress,
 } from "@/core/payments/progress-events";
 import {
+	providerMetadataRecord,
 	reversalAckFields,
 	reversalResultFields,
 	stkResultMetadata,
@@ -215,10 +209,7 @@ import {
 	sumRefundAmountHeld,
 	wakeRefundsAwaitingReceipt,
 } from "@/core/payments/refund-reversal-claim";
-import {
-	isSendStateUnreadable,
-	whenSendStateUnreadable,
-} from "@/core/payments/send-state";
+import { isSendStateUnreadable } from "@/core/payments/send-state";
 import {
 	type NormalizedTransactionState,
 	sweepIntent,
@@ -414,11 +405,6 @@ const PAYMENT_SUCCEEDED_SOURCES = paymentIntentLifecycle.sources({
 const PAYMENT_FAILED_SOURCES = paymentIntentLifecycle.sources({
 	type: "PAYMENT_FAILED",
 });
-const UNRECORDED_ATTEMPT_METADATA_KEYS: readonly string[] = [
-	"initiation_attempt",
-	"initiation_sent_attempt",
-	"initiation_sent_at",
-];
 
 const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 
@@ -552,7 +538,7 @@ const recoverWorkerPaymentIntentInitiationFailure = async (
 		async () => {
 			await internalAdapter.lockPaymentIntent(paymentIntentId);
 			const live = await internalAdapter.findPaymentIntentById(paymentIntentId);
-			if (!live || hasInitiationClaim(live)) return;
+			if (!live || (await hasStkSendClaim(internalAdapter, live.id))) return;
 			const requeued = await internalAdapter.updatePaymentIntentStatusIfCurrent(
 				paymentIntentId,
 				INITIATION_UNSENT_SOURCES,
@@ -837,45 +823,6 @@ export const holdOnUnreadableSendState = async (
 	}
 };
 
-const holdPaymentIntentSendState = async (
-	context: Pick<PaymentContext, "logger" | "adapter">,
-	internalAdapter: InternalAdapter,
-	paymentIntentId: string,
-) => {
-	const current = await internalAdapter.findPaymentIntentById(paymentIntentId);
-	if (!current || current.status !== PaymentIntentStatus.PROCESSING) {
-		return;
-	}
-	const alreadyHeld = current.last_error?.code === "send_state_unreadable";
-	const held = await internalAdapter.updatePaymentIntentStatusIfCurrent(
-		paymentIntentId,
-		[PaymentIntentStatus.PROCESSING],
-		{
-			status: PaymentIntentStatus.PROCESSING,
-			updated_at: realClock.now(),
-			last_error: paymentErrorFor(
-				"send_state_unreadable",
-				realClock.now(),
-				null,
-				current.provider,
-			),
-		},
-	);
-	if (held) {
-		await noteLiveStkAttempt(
-			{ adapter: context.adapter, internalAdapter },
-			paymentIntentId,
-			{ last_error: held.last_error },
-		);
-	}
-	if (held && !alreadyHeld) {
-		context.logger.error(
-			"The STK send state in provider_metadata is unreadable. Senly held the payment and sent no prompt",
-			{ payment: { paymentIntentId } },
-		);
-	}
-};
-
 export const handlePaymentInitiation = async (
 	data: PaymentInitiationJobData,
 	context: PaymentContext,
@@ -894,25 +841,16 @@ export const handlePaymentInitiation = async (
 		darajaAdapterFor,
 		paymentIntent.test_clock_id,
 	);
-	return holdOnUnreadableSendState(
-		() =>
-			runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
-				pushStk(
-					data,
-					context,
-					internalAdapter,
-					queues,
-					breakers,
-					darajaAdapter,
-					paymentIntent,
-				),
-			),
-		() =>
-			holdPaymentIntentSendState(
-				context,
-				internalAdapter,
-				data.payment_intent_id,
-			),
+	return runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
+		pushStk(
+			data,
+			context,
+			internalAdapter,
+			queues,
+			breakers,
+			darajaAdapter,
+			paymentIntent,
+		),
 	);
 };
 
@@ -925,12 +863,7 @@ const pushStk = async (
 	darajaAdapter: DarajaAdapter,
 	paymentIntent: PaymentIntentResponse,
 ) => {
-	if (
-		paymentIntent.status !== PaymentIntentStatus.PROCESSING ||
-		data.initiation_attempt !== initiationAttempt(paymentIntent)
-	) {
-		return;
-	}
+	if (paymentIntent.status !== PaymentIntentStatus.PROCESSING) return;
 
 	const claim = await internalAdapter.claimPaymentInitiationAttempt(
 		data.payment_intent_id,
@@ -938,14 +871,10 @@ const pushStk = async (
 	);
 	if (!claim.claimed) {
 		const current = claim.paymentIntent;
-		if (
-			!current ||
-			current.status !== PaymentIntentStatus.PROCESSING ||
-			initiationAttempt(current) !== data.initiation_attempt
-		) {
+		if (!current || current.status !== PaymentIntentStatus.PROCESSING) {
 			return;
 		}
-		const attemptState = stkAttemptState(current, data.initiation_attempt);
+		const attemptState = claim.phase;
 		if (attemptState === "prompt_stored" && current.provider_transaction_id) {
 			await scheduleFirstStkStatusCheck(
 				queues,
@@ -953,7 +882,7 @@ const pushStk = async (
 				{ checkoutRequestId: current.provider_transaction_id },
 				current.phone_number,
 			);
-		} else if (attemptState === "sent_without_prompt") {
+		} else if (SENT_PHASES.includes(attemptState)) {
 			await recordUnknownInitiationOutcome(
 				context,
 				internalAdapter,
@@ -1040,7 +969,7 @@ const pushStk = async (
 		checkoutRequestId: stkResult.CheckoutRequestID,
 		merchantRequestId: stkResult.MerchantRequestID,
 	};
-	let recorded: StkAttemptPhase | null;
+	let recorded: StkSendPhase | null;
 	try {
 		recorded = await recordStkPrompt(
 			context,
@@ -1129,107 +1058,110 @@ const scheduleFirstStkStatusCheck = (
 		getPaymentStatusRetryDelay(1),
 	);
 
-const SENT_PHASES: readonly StkAttemptPhase[] = [
+const SENT_PHASES: readonly StkSendPhase[] = [
 	"sent_without_prompt",
 	"outcome_unknown",
 ];
 
-const PROMPT_PHASES: readonly StkAttemptPhase[] = [
+const PROMPT_PHASES: readonly StkSendPhase[] = [
 	...SENT_PHASES,
 	"prompt_stored",
 	"superseded",
 ];
 
-const recordStkPrompt = async (
+const inStkSendPhase = async <T>(
+	context: Pick<PaymentContext, "adapter">,
+	internalAdapter: InternalAdapter,
+	paymentIntentId: string,
+	attempt: string | undefined,
+	phases: readonly StkSendPhase[],
+	run: (current: PaymentIntentResponse, phase: StkSendPhase) => Promise<T>,
+): Promise<T | null> =>
+	await runWithTransaction(
+		context.adapter,
+		async () => {
+			await internalAdapter.lockPaymentIntent(paymentIntentId);
+			const current =
+				await internalAdapter.findPaymentIntentById(paymentIntentId);
+			if (!current) return null;
+			const phase = stkSendPhase(
+				await readStkRound(internalAdapter, paymentIntentId, { lock: true }),
+				attempt,
+			);
+			return phases.includes(phase) ? run(current, phase) : null;
+		},
+		{ requireTransaction: true },
+	);
+
+const recordStkPrompt = (
 	context: Pick<PaymentContext, "adapter">,
 	internalAdapter: InternalAdapter,
 	paymentIntentId: string,
 	attempt: string | undefined,
 	prompt: Required<StkPrompt>,
 	phoneNumber: string,
-): Promise<StkAttemptPhase | null> => {
-	let recorded: StkAttemptPhase | null = null;
-	const written = await internalAdapter.updatePaymentIntentUnderLock(
+): Promise<StkSendPhase | null> =>
+	inStkSendPhase(
+		context,
+		internalAdapter,
 		paymentIntentId,
-		changeStkAttempt(attempt, PROMPT_PHASES, (current, phase) => {
-			const next = phase === "superseded" ? "superseded" : "prompt_stored";
-			recorded = next;
-			const earlier = earlierCheckoutRequestIds(current);
-			const replaced = current.provider_transaction_id;
-			const promptPhones = {
-				...promptPhoneNumbers(current),
-				[prompt.checkoutRequestId]: phoneNumber,
-			};
-			if (next === "superseded") {
-				return replaced === prompt.checkoutRequestId ||
-					earlier.includes(prompt.checkoutRequestId)
-					? null
-					: {
-							provider_metadata: {
-								...providerMetadataRecord(current),
-								earlier_checkout_request_ids: [
-									...earlier,
-									prompt.checkoutRequestId,
-								],
-								prompt_phone_numbers: promptPhones,
-							},
-						};
+		attempt,
+		PROMPT_PHASES,
+		async (current, phase) => {
+			const stores = { adapter: context.adapter, internalAdapter };
+			if (phase === "superseded") {
+				await recordStkAttemptPrompt(stores, current, attempt, {
+					...prompt,
+					phoneNumber,
+					superseded: true,
+				});
+				return "superseded";
 			}
-			const {
-				initiation_outcome: _outcome,
-				resolution: _resolution,
-				...metadata
-			} = providerMetadataRecord(current);
-			return {
+			const change: Parameters<InternalAdapter["updatePaymentIntent"]>[1] = {
 				provider_transaction_id: prompt.checkoutRequestId,
-				...(current.last_error?.code === "provider_outcome_unknown"
-					? { last_error: null }
-					: {}),
 				provider_metadata: {
-					...metadata,
+					...providerMetadataRecord(current),
 					merchant_request_id: prompt.merchantRequestId,
 					checkout_request_id: prompt.checkoutRequestId,
-					prompt_attempt: attempt ?? null,
-					prompt_sent_at: realClock.now().toISOString(),
-					earlier_checkout_request_ids:
-						replaced && replaced !== prompt.checkoutRequestId
-							? [...earlier, replaced]
-							: earlier,
-					prompt_phone_numbers: promptPhones,
 				},
 			};
-		}),
-		(updated) =>
-			recordStkAttemptPrompt(
-				{ adapter: context.adapter, internalAdapter },
-				updated,
-				attempt,
-				{ ...prompt, phoneNumber, superseded: recorded === "superseded" },
-			),
+			if (current.last_error?.code === "provider_outcome_unknown") {
+				change.last_error = null;
+			}
+			const updated = await internalAdapter.updatePaymentIntent(
+				paymentIntentId,
+				change,
+			);
+			await recordStkAttemptPrompt(stores, updated, attempt, {
+				...prompt,
+				phoneNumber,
+				superseded: false,
+			});
+			return "prompt_stored";
+		},
 	);
-	return written ? recorded : null;
-};
 
-const mergeStkAttemptMetadata = (
+const writeSentStkAttempt = (
+	context: Pick<PaymentContext, "adapter">,
 	internalAdapter: InternalAdapter,
 	data: PaymentInitiationJobData,
-	metadata: Record<string, unknown>,
 	fields: { last_error?: PaymentError },
-	remove: readonly string[],
-	written: (updated: PaymentIntentResponse) => Promise<void>,
+	write: (current: PaymentIntentResponse) => Promise<void>,
 ) =>
-	internalAdapter.updatePaymentIntentUnderLock(
+	inStkSendPhase(
+		context,
+		internalAdapter,
 		data.payment_intent_id,
-		changeStkAttempt(data.initiation_attempt, SENT_PHASES, (current) => ({
-			...fields,
-			provider_metadata: Object.fromEntries(
-				Object.entries({
-					...providerMetadataRecord(current),
-					...metadata,
-				}).filter(([key]) => !remove.includes(key)),
-			),
-		})),
-		written,
+		data.initiation_attempt,
+		SENT_PHASES,
+		async (current) => {
+			const updated =
+				fields.last_error === undefined
+					? current
+					: await internalAdapter.updatePaymentIntent(current.id, fields);
+			await write(updated);
+			return true;
+		},
 	);
 
 const releaseStkSend = (
@@ -1238,18 +1170,12 @@ const releaseStkSend = (
 	data: PaymentInitiationJobData,
 	fields: { last_error?: PaymentError } = {},
 ) =>
-	mergeStkAttemptMetadata(
-		internalAdapter,
-		data,
-		{},
-		fields,
-		["initiation_sent_attempt", "initiation_sent_at"],
-		(updated) =>
-			releaseStkAttempt(
-				{ adapter: context.adapter, internalAdapter },
-				updated,
-				data.initiation_attempt,
-			),
+	writeSentStkAttempt(context, internalAdapter, data, fields, (updated) =>
+		releaseStkAttempt(
+			{ adapter: context.adapter, internalAdapter },
+			updated,
+			data.initiation_attempt,
+		),
 	);
 
 const recordUnknownInitiationOutcome = async (
@@ -1264,12 +1190,11 @@ const recordUnknownInitiationOutcome = async (
 		null,
 		data.provider,
 	);
-	const marked = await mergeStkAttemptMetadata(
+	const marked = await writeSentStkAttempt(
+		context,
 		internalAdapter,
 		data,
-		outcomeUnknownMetadata,
 		{ last_error: lastError },
-		[],
 		(updated) =>
 			markStkAttemptOutcomeUnknown(
 				{ adapter: context.adapter, internalAdapter },
@@ -2136,12 +2061,6 @@ const settlePaymentCallback = async (
 							};
 						}
 
-						const latestIntent =
-							(await internalAdapter.findPaymentIntentById(
-								data.payment_intent_id,
-							)) ?? paymentIntent;
-						const promptHistory = stkPromptHistory(latestIntent);
-						const replacedPrompt = latestIntent.provider_transaction_id;
 						const transitioned =
 							await internalAdapter.updatePaymentIntentStatusIfCurrent(
 								data.payment_intent_id,
@@ -2149,20 +2068,7 @@ const settlePaymentCallback = async (
 								{
 									status: PaymentIntentStatus.SUCCEEDED,
 									provider_transaction_id: data.provider_transaction_id,
-									provider_metadata: {
-										...promptHistory,
-										...(replacedPrompt &&
-											replacedPrompt !== data.provider_transaction_id && {
-												earlier_checkout_request_ids: [
-													...new Set([
-														...(promptHistory.earlier_checkout_request_ids ??
-															[]),
-														replacedPrompt,
-													]),
-												],
-											}),
-										...stkResultMetadata(data, merchantRequestId),
-									},
+									provider_metadata: stkResultMetadata(data, merchantRequestId),
 									completed_at: now(),
 								},
 							);
@@ -2990,17 +2896,6 @@ const settlePaymentCallback = async (
 			data.result_code,
 			realClock.now(),
 		);
-		const awaitsUnrecordedPrompt = awaitsUnrecordedStkPrompt(paymentIntent);
-		const keptPromptMetadata = Object.fromEntries(
-			Object.entries(providerMetadataRecord(paymentIntent)).filter(
-				([key]) =>
-					key === "prompt_phone_numbers" ||
-					key === "earlier_checkout_request_ids" ||
-					(awaitsUnrecordedPrompt &&
-						UNRECORDED_ATTEMPT_METADATA_KEYS.includes(key)),
-			),
-		);
-
 		const paymentIntentFailed = await (async () => {
 			try {
 				return await atomicStateChange(adapter, internalAdapter, {
@@ -3028,10 +2923,7 @@ const settlePaymentCallback = async (
 								PAYMENT_FAILED_SOURCES,
 								{
 									status: PaymentIntentStatus.FAILED,
-									provider_metadata: {
-										...keptPromptMetadata,
-										...stkResultMetadata(data, merchantRequestId),
-									},
+									provider_metadata: stkResultMetadata(data, merchantRequestId),
 									last_error: paymentError,
 								},
 							);
@@ -3242,25 +3134,16 @@ const handlePaymentStatusCheckDurable = async (
 		darajaAdapterFor,
 		paymentIntent.test_clock_id,
 	);
-	return holdOnUnreadableSendState(
-		() =>
-			runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
-				checkPaymentStatus(
-					data,
-					context,
-					internalAdapter,
-					queues,
-					breakers,
-					darajaAdapter,
-					paymentIntent,
-				),
-			),
-		() =>
-			holdPaymentIntentSendState(
-				context,
-				internalAdapter,
-				data.payment_intent_id,
-			),
+	return runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
+		checkPaymentStatus(
+			data,
+			context,
+			internalAdapter,
+			queues,
+			breakers,
+			darajaAdapter,
+			paymentIntent,
+		),
 	);
 };
 
@@ -3276,9 +3159,10 @@ const checkPaymentStatus = async (
 	if (["SUCCEEDED", "CANCELED", "FAILED"].includes(paymentIntent.status)) {
 		return;
 	}
+	const round = await readStkRound(internalAdapter, data.payment_intent_id);
 	const recorded =
 		data.merchant_request_id &&
-		stkAttemptState(paymentIntent, data.initiation_attempt) !== "prompt_stored"
+		stkSendPhase(round, data.initiation_attempt) !== "prompt_stored"
 			? await recordStkPrompt(
 					context,
 					internalAdapter,
@@ -3293,7 +3177,7 @@ const checkPaymentStatus = async (
 			: null;
 	if (
 		recorded === "superseded" ||
-		data.initiation_attempt !== initiationAttempt(paymentIntent)
+		data.initiation_attempt !== currentStkRound(round)
 	) {
 		return;
 	}
@@ -3472,7 +3356,7 @@ export const handlePaymentStatusCheck = async (
 	);
 
 export const resolveUnconfirmedPaymentInitiations = async (
-	context: Pick<PaymentContext, "logger" | "adapter">,
+	_context: Pick<PaymentContext, "logger" | "adapter">,
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	options: { before: Date; limit: number },
@@ -3483,13 +3367,7 @@ export const resolveUnconfirmedPaymentInitiations = async (
 	);
 	let resolved = 0;
 	for (const intent of intents) {
-		const attempt = whenSendStateUnreadable(undefined, () => ({
-			current: initiationAttempt(intent) ?? null,
-		}));
-		if (!attempt) {
-			await holdPaymentIntentSendState(context, internalAdapter, intent.id);
-			continue;
-		}
+		const round = await readStkRound(internalAdapter, intent.id);
 		resolved++;
 		await enqueueProviderPaymentResult(queues, {
 			provider: intent.provider,
@@ -3502,7 +3380,7 @@ export const resolveUnconfirmedPaymentInitiations = async (
 			amount: quantizeToShillingMinorUnits(intent.amount),
 			provider_payload: {
 				payment_intent_id: intent.id,
-				initiation_attempt: attempt.current,
+				initiation_attempt: currentStkRound(round) ?? null,
 			},
 		});
 	}
@@ -5540,7 +5418,13 @@ const autoChargeInvoice = async (
 					),
 				);
 				const superseded: CanceledInvoicePaymentIntent[] = [];
-				let adopted = open.find((intent) => !isUnsentPaymentIntent(intent));
+				let adopted: (typeof open)[number] | undefined;
+				for (const intent of open) {
+					if (!(await isUnsentPaymentIntent(internalAdapter, intent))) {
+						adopted = intent;
+						break;
+					}
+				}
 				if (!adopted) {
 					for (const intent of open) {
 						if (
@@ -5685,7 +5569,9 @@ const autoChargeInvoice = async (
 			},
 		);
 
-		if (!isUnsentPaymentIntent(createdPaymentIntent)) return;
+		if (!(await isUnsentPaymentIntent(internalAdapter, createdPaymentIntent))) {
+			return;
+		}
 		paymentIntent = createdPaymentIntent;
 	}
 
@@ -5831,7 +5717,7 @@ const autoChargeInvoice = async (
 
 	try {
 		await initiateProviderPayment(
-			context.paymentRegistry,
+			{ paymentRegistry: context.paymentRegistry, internalAdapter },
 			queues,
 			confirmedPaymentIntent,
 		);
@@ -5901,7 +5787,9 @@ const settleExhaustedAutoCharge = async (
 					stripPrefix(invoice.payment_intent_id ?? ""),
 			);
 			if (linked) {
-				if (!isUnsentPaymentIntent(linked)) return null;
+				if (!(await isUnsentPaymentIntent(internalAdapter, linked))) {
+					return null;
+				}
 				const canceled = await cancelUnsentPaymentIntentInTransaction(
 					{ adapter, internalAdapter },
 					linked,

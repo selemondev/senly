@@ -67,6 +67,7 @@ import type { LimitUsageMethods } from "@/core/db/adapters/internal/limit-usage"
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import type { MeterRollupRebuild } from "@/core/metering/rollups";
+import type { StkSendPhase } from "@/core/payments/attempts/stk-attempts";
 import type { AttemptWindowMs } from "@/core/payments/attempts/windows";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/runtime";
 import type {
@@ -1318,7 +1319,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	confirmPaymentIntent(
 		intent_id: string,
 		data?: PaymentIntentConfirmRequest,
-		options?: { require_auto_advance?: boolean; dunning_attempt?: number },
+		options?: {
+			require_auto_advance?: boolean;
+			dunning_attempt?: number;
+			not_before?: Date;
+		},
 	): Promise<PaymentIntentResponse | null>;
 	listPaymentIntents(
 		limit?: number,
@@ -1422,7 +1427,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		attempt: string | undefined,
 	): Promise<
 		| { claimed: true; paymentIntent: PaymentIntentResponse }
-		| { claimed: false; paymentIntent: PaymentIntentResponse | null }
+		| {
+				claimed: false;
+				paymentIntent: PaymentIntentResponse | null;
+				phase: StkSendPhase;
+		  }
 	>;
 	lockRefund(refund_id: string): Promise<RefundResponse | null>;
 	findStaleProcessingRefunds(
