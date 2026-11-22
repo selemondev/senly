@@ -1,3 +1,5 @@
+import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
+
 export type InvariantSeverity = "CRITICAL" | "HIGH" | "WARNING";
 
 export interface Violation {
@@ -130,7 +132,12 @@ export const TERMINAL_STATES: Readonly<
 	Record<MonotonicObjectType, ReadonlySet<string>>
 > = {
 	payment_intent: new Set(["SUCCEEDED"]),
-	invoice: new Set(["PAID", "VOID", "UNCOLLECTIBLE"]),
+	invoice: new Set(
+		invoiceLifecycle
+			.graph()
+			.states.filter((state) => state.final)
+			.map((state) => state.status),
+	),
 	refund: new Set(["SUCCEEDED", "CANCELED"]),
 	payout: new Set(["SUCCEEDED", "CANCELED"]),
 	checkout_session: new Set(["COMPLETE", "EXPIRED"]),

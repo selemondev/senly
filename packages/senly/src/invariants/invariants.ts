@@ -285,7 +285,7 @@ export const invoiceArithmetic: Invariant = {
 };
 
 export const benefitNonDoubleIssue: Invariant = {
-	id: "I9_BENEFIT_NON_DOUBLE_ISSUE",
+	id: "I7_BENEFIT_NON_DOUBLE_ISSUE",
 	severity: "HIGH",
 	check: (snapshot) => {
 		const grants = snapshot.benefitGrants;
@@ -301,7 +301,7 @@ export const benefitNonDoubleIssue: Invariant = {
 		for (const [key, count] of grantedPerTuple) {
 			if (count > 1) {
 				violations.push({
-					invariant: "I9_BENEFIT_NON_DOUBLE_ISSUE",
+					invariant: "I7_BENEFIT_NON_DOUBLE_ISSUE",
 					severity: "HIGH",
 					detail:
 						"benefit granted more than once for the same (customer, benefit, source)",
