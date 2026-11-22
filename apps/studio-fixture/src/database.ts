@@ -26,6 +26,7 @@ export interface Queryable {
 }
 
 const recordSchemaVersion = async (client: Queryable): Promise<void> => {
+	if (SENLY_SCHEMA_VERSION === null) return;
 	await client.query(
 		"create table if not exists senly_migrations (id varchar(64) primary key, applied_at timestamp(6) with time zone not null default now())",
 	);

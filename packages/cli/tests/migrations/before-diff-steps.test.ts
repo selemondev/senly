@@ -59,7 +59,6 @@ const migrate = async (): Promise<string[]> => {
 		dialect: "postgres" as const,
 		steps: [lowercaseNames],
 		schemaTables: new Set(["widgets"]),
-		settings: { mpesaAccount: null },
 		rerun: "senly migrate",
 	};
 	const created = await stepsWithoutTables(run, "before_diff");

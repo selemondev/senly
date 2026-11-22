@@ -5,7 +5,11 @@ import {
 } from "@senly/errors";
 
 import type { SqlReader } from "@/core/db/adapters/get-adapter";
-import { SENLY_SCHEMA_VERSION, senlySchema } from "@/core/db/schema";
+import {
+	SENLY_RETIRED_SCHEMA_VERSIONS,
+	SENLY_SCHEMA_VERSION,
+	senlySchema,
+} from "@/core/db/schema";
 
 export const SCHEMA_CHECK_INTERVAL_MS = 20_000;
 
@@ -56,7 +60,20 @@ const MIGRATING_SINCE: Record<SqlReader["dialect"], string> = {
 	mysql: `concat(date_format(migrating_since, '%Y-%m-%dT%H:%i:%s.'), left(date_format(migrating_since, '%f'), 3), 'Z')`,
 };
 
-const readStoredVersion = async (reader: SqlReader): Promise<string | null> => {
+const presentTables = async (reader: SqlReader): Promise<Set<string>> =>
+	new Set(
+		(
+			await reader.rows(
+				`select table_name as name from information_schema.tables where table_schema = ${CURRENT_SCHEMA[reader.dialect]} and table_name in ('${MIGRATIONS_TABLE}', '${MIGRATION_STATE_TABLE}')`,
+			)
+		).map((row) => String(row.name)),
+	);
+
+const readStoredVersion = async (
+	reader: SqlReader,
+	tables: ReadonlySet<string>,
+): Promise<string | null> => {
+	if (!tables.has(MIGRATIONS_TABLE)) return null;
 	const [row] = await reader.rows(
 		`select max(id) as version from ${MIGRATIONS_TABLE}`,
 	);
@@ -65,16 +82,16 @@ const readStoredVersion = async (reader: SqlReader): Promise<string | null> => {
 		: String(row.version);
 };
 
+const servesVersion = (stored: string | null): boolean =>
+	stored === SENLY_SCHEMA_VERSION ||
+	(SENLY_SCHEMA_VERSION === null &&
+		stored !== null &&
+		SENLY_RETIRED_SCHEMA_VERSIONS.includes(stored));
+
 export const refuseUnservableSchema = async (
 	reader: SqlReader,
 ): Promise<void> => {
-	const tables = new Set(
-		(
-			await reader.rows(
-				`select table_name as name from information_schema.tables where table_schema = ${CURRENT_SCHEMA[reader.dialect]} and table_name in ('${MIGRATIONS_TABLE}', '${MIGRATION_STATE_TABLE}')`,
-			)
-		).map((row) => String(row.name)),
-	);
+	const tables = await presentTables(reader);
 	if (tables.has(MIGRATION_STATE_TABLE)) {
 		const [row] = await reader.rows(
 			`select ${MIGRATING_SINCE[reader.dialect]} as since, target from ${MIGRATION_STATE_TABLE}`,
@@ -89,10 +106,8 @@ export const refuseUnservableSchema = async (
 			});
 		}
 	}
-	const stored = tables.has(MIGRATIONS_TABLE)
-		? await readStoredVersion(reader)
-		: null;
-	if (stored !== SENLY_SCHEMA_VERSION) {
+	const stored = await readStoredVersion(reader, tables);
+	if (!servesVersion(stored)) {
 		throw new SchemaVersionMismatchError({
 			stored,
 			expected: SENLY_SCHEMA_VERSION,
@@ -110,10 +125,11 @@ export const watchSchemaVersion = (
 	const timer = setInterval(() => {
 		if (reading) return;
 		reading = true;
-		readStoredVersion(reader)
+		presentTables(reader)
+			.then((tables) => readStoredVersion(reader, tables))
 			.then(
 				(stored) => {
-					if (stored === SENLY_SCHEMA_VERSION) return;
+					if (servesVersion(stored)) return;
 					clearInterval(timer);
 					onMismatch(
 						new SchemaVersionMismatchError({

@@ -520,11 +520,13 @@ export class SecretInOptionsError extends ApiError {
 
 /** Thrown at start, and logged by a running process, when the stored schema version is not the one the build needs. */
 export class SchemaVersionMismatchError extends ApiError {
-	constructor(input: { stored: string | null; expected: string }) {
+	constructor(input: { stored: string | null; expected: string | null }) {
 		super(
-			input.stored === null
-				? `The database has no schema version (senly_migrations is missing or empty) and this build needs ${input.expected}. Run senly migrate with this build, then start it again.`
-				: `The database is at schema version ${input.stored} and this build needs ${input.expected}. Run senly migrate with this build, or deploy the build that needs ${input.stored}.`,
+			input.expected === null
+				? `The database is at schema version ${input.stored}, which this build does not serve. Deploy the build that needs ${input.stored}.`
+				: input.stored === null
+					? `The database has no schema version (senly_migrations is missing or empty) and this build needs ${input.expected}. Run senly migrate with this build, then start it again.`
+					: `The database is at schema version ${input.stored} and this build needs ${input.expected}. Run senly migrate with this build, or deploy the build that needs ${input.stored}.`,
 			"SCHEMA_VERSION_MISMATCH",
 			503 as Status,
 			{ stored_version: input.stored, expected_version: input.expected },

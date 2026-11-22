@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { schemaWithout } from "@/test-support/migrated-database";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -13,12 +13,16 @@ import {
 
 import { useNpxRunner } from "../npx-runner";
 import { type CliRun, runMain } from "../support/cli";
+import {
+	LOWERCASE_EMAILS_STEP,
+	useMigrationSteps,
+	useShippedMigrationSteps,
+} from "../support/migration-steps";
 
 useNpxRunner();
 
-const STEP_ID = "2026-11-20-01-payment-attempts-backfill";
+const STEP_ID = LOWERCASE_EMAILS_STEP.id;
 const CUSTOMER = "01937a00-0000-7000-8000-000000000001";
-const INTENT = "01937a00-0000-7000-8000-000000000101";
 const DATABASE_KEY = "__senlyMigrateStepsDatabase";
 
 const BILLING = `const database = globalThis.${DATABASE_KEY};
@@ -33,21 +37,11 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let cwd: string;
 		let last: CliRun;
 
-		const run = async (
-			args: string[],
-			account: string | undefined,
-		): Promise<number> => {
-			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", account);
-			try {
-				last = await runMain([...args, "--cwd", cwd, "--config", "billing.ts"]);
-			} finally {
-				vi.unstubAllEnvs();
-			}
+		const run = async (args: string[]): Promise<number> => {
+			last = await runMain([...args, "--cwd", cwd, "--config", "billing.ts"]);
 			return last.code;
 		};
 		const document = () => JSON.parse(last.stdout);
-		const failure = () =>
-			JSON.parse(last.stderr.trim().split("\n").at(-1) ?? "");
 		const ids = async (sql: string) =>
 			(await pool.query(sql)).rows.map((row) => String(row.id));
 
@@ -74,9 +68,11 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			});
 			cwd = await mkdtemp(join(tmpdir(), "senly-migrate-steps-"));
 			await writeFile(join(cwd, "billing.ts"), BILLING);
+			useMigrationSteps([LOWERCASE_EMAILS_STEP]);
 		}, 300_000);
 
 		afterAll(async () => {
+			useShippedMigrationSteps();
 			Reflect.deleteProperty(globalThis, DATABASE_KEY);
 			await pool?.end();
 			await server?.teardown();
@@ -84,7 +80,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		}, 60_000);
 
 		it("generate warns that the SQL file leaves out the pending step", async () => {
-			expect(await run(["generate", "--yes", "--json"], undefined)).toBe(0);
+			expect(await run(["generate", "--yes", "--json"])).toBe(0);
 			expect(document().migration.steps).toEqual([STEP_ID]);
 			expect(document().warnings).toContainEqual({
 				reason: "migration_step_pending",
@@ -99,34 +95,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			).toEqual([]);
 		}, 120_000);
 
-		it("refuses with mpesa_account_missing and changes nothing", async () => {
-			expect(await run(["migrate", "--yes", "--json"], undefined)).toBe(0);
+		it("lists pending steps on --dry-run and changes nothing", async () => {
+			expect(await run(["migrate", "--yes", "--json"])).toBe(0);
 			await pool.query(
-				"insert into customers (id, first_name, email) values ($1, 'Amina', 'amina@example.com')",
+				"insert into customers (id, first_name, email) values ($1, 'Amina', 'Amina@Example.com')",
 				[CUSTOMER],
 			);
-			await pool.query(
-				`insert into payment_intents (id, customer_id, amount, phone_number, payment_provider, status, provider_metadata) values ($1, $2, 150000, '254708374149', 'DARAJA', 'PROCESSING', '{"initiation_attempt":"att-1"}')`,
-				[INTENT, CUSTOMER],
-			);
 			await pool.query("delete from senly_migrations");
-			await pool.query(
-				"insert into senly_migration_state (id, migrating_since, target) values (1, '2026-11-20 08:00:00+00', 'left-by-a-failed-run')",
-			);
 
-			expect(await run(["migrate", "--yes", "--json"], undefined)).not.toBe(0);
-			expect(failure().reason).toBe("mpesa_account_missing");
-			expect(await ids("select id from senly_migrations")).toEqual([]);
-			expect(await ids("select id from payment_attempts")).toEqual([]);
-			expect(
-				await ids(
-					"select to_char(migrating_since at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS') as id from senly_migration_state",
-				),
-			).toEqual(["2026-11-20 08:00:00"]);
-		}, 120_000);
-
-		it("lists pending steps on --dry-run and changes nothing", async () => {
-			expect(await run(["migrate", "--dry-run", "--json"], "174379")).toBe(0);
+			expect(await run(["migrate", "--dry-run", "--json"])).toBe(0);
 			expect(document().outcome).toBe("planned");
 			expect(document().migration).toMatchObject({
 				upToDate: true,
@@ -134,11 +111,13 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				steps: [STEP_ID],
 			});
 			expect(await ids("select id from senly_migrations")).toEqual([]);
-			expect(await ids("select id from payment_attempts")).toEqual([]);
+			expect(await ids("select email as id from customers")).toEqual([
+				"Amina@Example.com",
+			]);
 		}, 120_000);
 
 		it("runs the step when the schema is already up to date", async () => {
-			expect(await run(["migrate", "--yes", "--json"], "174379")).toBe(0);
+			expect(await run(["migrate", "--yes", "--json"])).toBe(0);
 			expect(document().outcome).toBe("applied");
 			expect(document().migration).toMatchObject({
 				upToDate: true,
@@ -146,9 +125,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				steps: [STEP_ID],
 			});
 			expect(await ids("select id from senly_migrations")).toEqual([STEP_ID]);
-			expect(
-				await ids("select payment_intent_id as id from payment_attempts"),
-			).toEqual([INTENT]);
+			expect(await ids("select email as id from customers")).toEqual([
+				"amina@example.com",
+			]);
 			expect(
 				await ids("select target as id from senly_migration_state"),
 			).toEqual([]);

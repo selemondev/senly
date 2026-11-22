@@ -147,7 +147,6 @@ export default defineCommand({
 						query,
 						dialect: database.dialect,
 						steps: MIGRATION_STEPS,
-						settings: { mpesaAccount: null },
 						rerun: rerun(),
 						// SAFETY: withMigrationPlan already diffed this $schema as a SchemaInput.
 						schemaTables: new Set(

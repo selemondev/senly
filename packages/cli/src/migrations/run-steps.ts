@@ -7,12 +7,7 @@ import type { QueryFn } from "@senly/schema/engine";
 import type { SqlDialect } from "../commands/database";
 import { CliError } from "../core/errors";
 import { plain } from "../core/redact";
-import type {
-	MigrationStep,
-	StepPosition,
-	StepSettings,
-	StepWindow,
-} from "./step";
+import type { MigrationStep, StepPosition, StepWindow } from "./step";
 import { tableExists } from "./tables";
 
 export const MIGRATIONS_TABLE = "senly_migrations";
@@ -36,7 +31,6 @@ export interface StepRun {
 	dialect: SqlDialect;
 	steps: readonly MigrationStep[];
 	schemaTables: ReadonlySet<string>;
-	settings: StepSettings;
 	rerun: string;
 	onWrite?: () => void;
 }
@@ -76,20 +70,6 @@ export const pendingSteps = async (run: StepRun): Promise<MigrationStep[]> => {
 		pending.push(step);
 	}
 	return pending;
-};
-
-export const refusePendingSteps = async (run: StepRun): Promise<void> => {
-	for (const step of await pendingSteps(run)) {
-		const refusal = await step.refusal?.(run.query, run.dialect, run.settings);
-		if (!refusal) continue;
-		throw new CliError({
-			reason: refusal.reason,
-			message: refusal.message,
-			rows: [...refusal.rows, ["State", "Nothing was changed."]],
-			fix: { text: refusal.fix, command: run.rerun },
-			data: { step: step.id },
-		});
-	}
 };
 
 const windowEnd = async (
@@ -152,11 +132,7 @@ const runStatements = async (
 	step: MigrationStep,
 ): Promise<void> => {
 	for await (const window of windowsOf(run, step)) {
-		for (const statement of step.statements(
-			run.dialect,
-			run.settings,
-			window,
-		)) {
+		for (const statement of step.statements(run.dialect, window)) {
 			try {
 				await run.query(statement.sql, statement.params ?? []);
 			} catch (error) {

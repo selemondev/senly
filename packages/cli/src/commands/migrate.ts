@@ -14,7 +14,6 @@ import { t } from "../framework/schema";
 import {
 	pendingSteps,
 	recordCreatedSteps,
-	refusePendingSteps,
 	runPendingSteps,
 	type StepRun,
 	stepsWithoutTables,
@@ -34,14 +33,6 @@ import {
 
 const ADD_ENUM_LABEL = /^alter\s+type\b.*\badd\s+value\b/is;
 
-const mpesaAccount = (): string | null => {
-	const till =
-		process.env.DARAJA_TRANSACTION_TYPE?.trim() === "till"
-			? process.env.DARAJA_TILL_NUMBER?.trim()
-			: undefined;
-	return till || process.env.DARAJA_BUSINESS_SHORT_CODE?.trim() || null;
-};
-
 const stepRunFor = (
 	query: QueryFn,
 	dialect: SqlDialect,
@@ -57,7 +48,6 @@ const stepRunFor = (
 			(table) => table.name,
 		),
 	),
-	settings: { mpesaAccount: mpesaAccount() },
 	rerun,
 });
 
@@ -89,7 +79,6 @@ export const migrationSteps = () => {
 			rerun,
 		}: BeforeDiff): Promise<void> => {
 			const run = stepRun(query, dialect, loaded, rerun);
-			await refusePendingSteps(run);
 			created.push(...(await stepsWithoutTables(run, "before_diff")));
 			ran.push(...(await runPendingSteps(run, "before_diff")));
 		},
@@ -265,10 +254,7 @@ export default defineCommand({
 				rename: options.rename,
 				effectsDigest: options["effects-digest"],
 				migrating: dryRun ? undefined : steps.migrating,
-				beforeDiff: dryRun
-					? ({ query, dialect, loaded, rerun }) =>
-							refusePendingSteps(stepRunFor(query, dialect, loaded, rerun))
-					: steps.beforeDiff,
+				beforeDiff: dryRun ? undefined : steps.beforeDiff,
 			},
 			[],
 			async ({
