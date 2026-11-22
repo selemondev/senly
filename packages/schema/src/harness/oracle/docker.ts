@@ -32,6 +32,43 @@ export interface Container {
 const docker = (args: string[]): string =>
 	execFileSync("docker", args, { encoding: "utf8" }).trim();
 
+const OWNER_LABEL = "senly.test.owner";
+
+const isAlive = (pid: number): boolean => {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return error instanceof Error && "code" in error && error.code === "EPERM";
+	}
+};
+
+let orphansRemoved = false;
+
+const removeContainersOfDeadOwners = (): void => {
+	if (orphansRemoved) return;
+	orphansRemoved = true;
+	const listed = spawnSync(
+		"docker",
+		[
+			"ps",
+			"--filter",
+			`label=${OWNER_LABEL}`,
+			"--format",
+			`{{.ID}} {{.Label "${OWNER_LABEL}"}}`,
+		],
+		{ encoding: "utf8" },
+	);
+	if (listed.status !== 0) return;
+	const orphans = listed.stdout.split("\n").flatMap((line) => {
+		const [id, owner] = line.trim().split(" ");
+		return id && owner && !isAlive(Number(owner)) ? [id] : [];
+	});
+	if (orphans.length > 0) {
+		spawnSync("docker", ["kill", ...orphans], { stdio: "ignore" });
+	}
+};
+
 export const startContainer = async (options: {
 	image: string;
 	containerPort: number;
@@ -41,10 +78,13 @@ export const startContainer = async (options: {
 	/** Extra arguments after the image name. */
 	command?: string[];
 }): Promise<Container> => {
+	removeContainersOfDeadOwners();
 	const args = [
 		"run",
 		"--rm",
 		"-d",
+		"--label",
+		`${OWNER_LABEL}=${process.pid}`,
 		"-p",
 		`127.0.0.1::${options.containerPort}`,
 	];
