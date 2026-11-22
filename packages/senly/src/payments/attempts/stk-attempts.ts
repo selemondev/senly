@@ -314,6 +314,9 @@ export const planStkAttemptSync = (
 	const earlier = metadata.earlier_checkout_request_ids ?? [];
 	const earlierSet = new Set(earlier);
 	const promptPhones = metadata.prompt_phone_numbers ?? {};
+	const promptPhone = (reference: string | null) =>
+		(reference === null ? undefined : promptPhones[reference]) ??
+		intent.phone_number;
 	const currentKey = metadata.initiation_attempt ?? null;
 	const latestAttempt = attempts.at(-1);
 	for (const reference of earlier) {
@@ -338,7 +341,7 @@ export const planStkAttemptSync = (
 			kind: "create",
 			insert: insert("SUPERSEDED", {
 				provider_reference: reference,
-				payer_identifier: promptPhones[reference] ?? intent.phone_number,
+				payer_identifier: promptPhone(reference),
 			}),
 			to: "SUPERSEDED",
 			change: {},
@@ -410,7 +413,10 @@ export const planStkAttemptSync = (
 		}
 		steps.push({
 			kind: "create",
-			insert: insert("STARTED", wanted),
+			insert: insert("STARTED", {
+				...wanted,
+				payer_identifier: promptPhone(reference),
+			}),
 			to,
 			change: {},
 			latest: true,
@@ -466,9 +472,7 @@ export const planStkAttemptSync = (
 				kind: "create",
 				insert: insert("SUCCEEDED", {
 					provider_reference: reference,
-					payer_identifier:
-						(reference === null ? undefined : promptPhones[reference]) ??
-						intent.phone_number,
+					payer_identifier: promptPhone(reference),
 					raw: withResult(undefined),
 				}),
 				to: "SUCCEEDED",
