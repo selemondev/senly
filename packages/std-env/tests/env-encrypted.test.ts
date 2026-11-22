@@ -38,7 +38,11 @@ describe("getEnvVar refusal", () => {
 			"op://acme-billing/senly/webhook-secret",
 			"op run -- <command>",
 		],
-		["secret_reference", "bw://acme-billing/senly-webhook-secret", "bw://"],
+		[
+			"secret_reference",
+			"bw://acme-billing/senly-webhook-secret",
+			"bws run -- <command>",
+		],
 	])(
 		"refuses a %s value and names the variable without the value",
 		(reason, value, fix) => {

@@ -263,7 +263,7 @@ With `NODE_ENV=production`, the callback base URL must be `https://`: the `baseU
 | ------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
 | `encrypted:…` | `encrypted`        | Start the server under `dotenvx run`, or call `config()` from `@dotenvx/dotenvx` before Senly loads, with the file's private key. |
 | `op://…`      | `secret_reference` | Start the server under 1Password's `op run`.                                                                                      |
-| `bw://…`      | `secret_reference` | Resolve the reference with the Bitwarden CLI before the server starts.                                                            |
+| `bw://…`      | `secret_reference` | Start the server under Bitwarden Secrets Manager's `bws run`.                                                                     |
 
 Senly never reads a `DOTENV_PRIVATE_KEY*` variable. Code that asks `getEnvVar` for one gets the same error with reason `private_key`.
 
