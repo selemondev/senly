@@ -165,6 +165,7 @@ import {
 	shillingsToMinorUnits,
 } from "@/core/payments/money-scale";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
+import { isClaimableReceipt } from "@/core/payments/payment-receipt-state";
 import {
 	adoptReceiptAsTransactionReference,
 	recordStkPaymentTransaction,
@@ -2354,7 +2355,8 @@ const settlePaymentCallback = async (
 					if (
 						!receipt ||
 						receipt.payment_intent_id ||
-						receipt.matched_invoice_id
+						receipt.matched_invoice_id ||
+						(bookedDuplicate && !isClaimableReceipt(receipt))
 					) {
 						return;
 					}

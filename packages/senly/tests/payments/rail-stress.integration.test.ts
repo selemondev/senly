@@ -1495,6 +1495,42 @@ describe.skipIf(skip !== null)(
 			expect((await capturedMinor()) - capturedBefore).toBe(20_000);
 		});
 
+		test("a duplicate-charge callback retried after its transaction committed leaves an unconfirmed receipt unlinked", async () => {
+			const { stk, earlier } = await seedPaidIntentWithEarlierPrompt();
+			await deliverStk(stkBody(stk.checkoutRequestId, 0, 20_000, "QKSTK00071"));
+			darajaStkOutcome.set(earlier, "0");
+			await processStkCallback(
+				context,
+				stkBody(earlier, 0, 20_000, "QKSTK00072"),
+			);
+			const [pending] = await pendingCallbacks();
+			await pending!.job.remove();
+			vi.spyOn(queues.payment, "add").mockRejectedValue(
+				new Error("Redis is unavailable"),
+			);
+			await expect(runCallbackJob(pending!.data)).rejects.toThrow(
+				"Redis is unavailable",
+			);
+			vi.restoreAllMocks();
+			expect(await duplicateChargeOf(stk.id)).toBeTruthy();
+			await kit.internalAdapter.createPaymentReceipt({
+				provider: PaymentProviders.DARAJA,
+				provider_transaction_id: "QKSTK00072",
+				payment_reference: stkAccountReference({ id: stk.id }),
+				amount: 20_000,
+				provider_transaction_time: "20261120090000",
+				provider_recorded_at: Math.floor(Date.now() / 1000),
+				receiver_account_id: "174379",
+				payer_phone_number: "254708374149",
+				payer_phone_number_is_masked: false,
+				raw_payload: { verification: { reason: "pending" } },
+			});
+
+			await runCallbackJob(pending!.data);
+
+			expect(await receiptHolder("QKSTK00072")).toBeNull();
+		});
+
 		test("a refund of the paid intent never reverses a second prompt's pulled receipt; it waits for its own", async () => {
 			const customer = await seedCustomer();
 			const invoice = await seedOpenInvoice(customer.id, 20_000);
