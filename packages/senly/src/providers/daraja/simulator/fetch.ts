@@ -7,7 +7,7 @@ import type { InternalAdapter } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RedisClient } from "@/core/types/redis";
 
-import type { DarajaFetch } from "../client";
+import type { DarajaFetchResponse } from "../client";
 import { c2bValidationResponseSchema } from "../contracts";
 import { findIssuedRequest } from "../issued-requests";
 import { buildC2BConfirmationFromPull } from "../process";
@@ -497,9 +497,14 @@ const accountBalance = async (
 };
 
 export const createSimulatorFetch =
-	(deps: SimulatorDeps): DarajaFetch =>
+	(
+		deps: SimulatorDeps,
+	): ((
+		path: string,
+		init?: { body?: string },
+	) => Promise<DarajaFetchResponse>) =>
 	async (path, init) => {
-		const body: unknown = JSON.parse(init.body);
+		const body: unknown = JSON.parse(init?.body ?? "{}");
 		switch (path) {
 			case "/mpesa/stkpush/v1/processrequest":
 				return stkPush(deps, stkPushSchema.parse(body));

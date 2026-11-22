@@ -229,6 +229,11 @@ const untilAborted = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => {
 	return promise.finally(() => signal.removeEventListener("abort", onAbort));
 };
 
+export type DarajaFetchResponse = {
+	data: unknown;
+	error: { status: number } | null;
+};
+
 export type DarajaFetch = (
 	path: string,
 	init: {
@@ -236,7 +241,7 @@ export type DarajaFetch = (
 		body: string;
 		onRequest: (context: RequestContext) => RequestContext;
 	},
-) => Promise<{ data: unknown; error: { status: number } | null }>;
+) => Promise<DarajaFetchResponse>;
 
 export const createDarajaClient = (config?: {
 	baseURL?: string;
