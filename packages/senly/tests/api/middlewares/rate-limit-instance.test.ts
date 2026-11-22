@@ -763,4 +763,34 @@ describe("rate limit startup checks", () => {
 			).rejects.toThrow(`Unknown rateLimit.limits category '${category}'`);
 		},
 	);
+
+	it.each([0, 1.5])(
+		"rejects rateLimit.promotionCodeFailures.perPaymentLink %s",
+		async (perPaymentLink) => {
+			// SAFETY: createPaymentContext rejects the options before it reads the database.
+			await expect(
+				createPaymentContext(
+					{} as never,
+					baseOptions({
+						rateLimit: { promotionCodeFailures: { perPaymentLink } },
+					}),
+				),
+			).rejects.toThrow("rateLimit.promotionCodeFailures.perPaymentLink");
+		},
+	);
+
+	it("rejects an unknown rateLimit.promotionCodeFailures field instead of ignoring it", async () => {
+		// SAFETY: createPaymentContext rejects the options before it reads the database, and the
+		// unknown field is the input under test.
+		await expect(
+			createPaymentContext(
+				{} as never,
+				baseOptions({
+					rateLimit: { promotionCodeFailures: { perLink: 100 } } as never,
+				}),
+			),
+		).rejects.toThrow(
+			"Unknown rateLimit.promotionCodeFailures field 'perLink'",
+		);
+	});
 });

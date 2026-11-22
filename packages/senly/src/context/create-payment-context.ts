@@ -92,6 +92,21 @@ const validateRateLimitOptions = (rateLimit?: RateLimitOptions) => {
 			}
 		}
 	}
+
+	for (const [field, value] of Object.entries(
+		rateLimit?.promotionCodeFailures ?? {},
+	)) {
+		if (field !== "perClient" && field !== "perPaymentLink") {
+			throw new SenlyError(
+				`Unknown rateLimit.promotionCodeFailures field '${field}'. Expected perClient or perPaymentLink.`,
+			);
+		}
+		if (value !== undefined && !(Number.isInteger(value) && value > 0)) {
+			throw new SenlyError(
+				`Invalid rateLimit.promotionCodeFailures.${field} value: '${value}'. Expected a positive integer.`,
+			);
+		}
+	}
 };
 
 const validatePluginHookTimeout = (timeoutMs?: number) => {
@@ -255,7 +270,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 	if (options.rateLimit?.enabled !== false && !options.redis.release) {
 		logStartupWarning(
 			appLogger,
-			"The Redis client has no release(key, member) method: a promotion code that applies still counts toward the failed-attempt limits of 15 per client IP and 50 per payment link. Add release to the client, or use ioRedisAdapter or upstashAdapter from @senly/redis.",
+			"The Redis client has no release(key, member) method: a promotion code that applies still counts toward the failed-attempt limits per client IP and per payment link. Add release to the client, or use ioRedisAdapter or upstashAdapter from @senly/redis.",
 			{
 				domain: "runtime",
 				action: "rate_limit.release_missing",
