@@ -175,6 +175,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Webhook secret must be whsec_ plus base64 of 24 to 64 random bytes",
 	INVALID_INSTANCE_WEBHOOK_SECRET:
 		"The instance webhook secret must be base64 or base64url of 24 to 64 random bytes, with or without the whsec_ prefix",
+	SECRET_IN_OPTIONS:
+		"createSenly options hold an unknown option, a secret or a URL with a user name or password; secrets belong in the environment",
 	WEBHOOK_ENDPOINT_SECRET_UNREADABLE:
 		"Webhook endpoint secret does not open with the current instance secret; rotate the secret to replace it",
 	WEBHOOK_ENDPOINT_DISABLED:

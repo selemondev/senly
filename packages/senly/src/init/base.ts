@@ -65,6 +65,7 @@ import {
 	rememberSocketAddress,
 } from "../utils/request-ip";
 import { baseURLFromEnvironment, getBaseURL, getOrigin } from "../utils/url";
+import { guardSenlyOptions } from "./option-guard";
 import { assessPerimeterExposure } from "./perimeter";
 
 // STRUCTURAL: `getEndpoints` erases per-route types, so no single payload or result type exists here.
@@ -290,6 +291,7 @@ export const initSenly = <Options extends SenlyOptions>(
 		providerEnvironment: EnvSnapshot,
 	) => Promise<PaymentContext<Options>>,
 ): Payment<Options> => {
+	const { secretOption } = guardSenlyOptions(options);
 	if (options.testClocks && !isDevelopment()) {
 		throw new TestClocksNotAllowedInProductionError(
 			getEnvVar("NODE_ENV") ?? "unset",
@@ -310,11 +312,6 @@ export const initSenly = <Options extends SenlyOptions>(
 	validateReminderLeadDays(options.subscriptions);
 	resolveDunningConfig(options.dunning);
 	resolveStkPromptLimits(options.promptLimits);
-	if (Object.hasOwn(options, "daraja")) {
-		throw new SenlyError(
-			"The daraja option was removed. Remove it from createSenly and set DARAJA_TRANSACTION_TYPE, DARAJA_TILL_NUMBER and DARAJA_CALLBACK_SOURCE_IPS in the environment instead.",
-		);
-	}
 	resolveFinalizationGraceMs(options.metering);
 	resolveRetentionOptions(options.retention);
 
@@ -353,6 +350,13 @@ export const initSenly = <Options extends SenlyOptions>(
 			source: options.secret === undefined ? "SENLY_WEBHOOK_SECRET" : "secret",
 			problem: secretProblem,
 		});
+	}
+	if (secretOption) {
+		logStartupWarning(
+			logger,
+			"The secret option in createSenly is deprecated. Set SENLY_WEBHOOK_SECRET in the environment and remove secret from createSenly.",
+			{ action: "security.options.secret_in_code", outcome: "degraded" },
+		);
 	}
 
 	if (options.tax?.vatBasis === "accrual") {

@@ -452,6 +452,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Set the secret named in details.source to base64 or base64url of 24 to 64 random bytes, such as the output of openssl rand -hex 32, then restart the server; endpoints with their own secret then need rotate_secret.",
 		"Do not retry; report the webhook secret named in details.source to the app's engineers.",
 	),
+	SECRET_IN_OPTIONS: refusal(
+		"Remove the option named in details.path from createSenly, set the variable named in details.env in the environment when it is not null, then restart the server.",
+		"Do not retry; report the option in details.path to the app's engineers.",
+	),
 	WEBHOOK_ENDPOINT_SECRET_UNREADABLE: refusal(
 		"Replace the secret with POST /webhook-endpoints/:id/rotate_secret, or send shared: true to sign with SENLY_WEBHOOK_SECRET; the stored secret was sealed under an earlier SENLY_WEBHOOK_SECRET.",
 		"Do not retry; rotate the secret with POST /webhook-endpoints/:id/rotate_secret, then read the new secret with GET /webhook-endpoints/:id/secret.",
