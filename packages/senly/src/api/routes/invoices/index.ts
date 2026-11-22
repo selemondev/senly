@@ -71,7 +71,7 @@ import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider
 import { isUnsentPaymentIntent } from "@/core/payments/initiation-attempt";
 import { PaymentPromptEnqueueError } from "@/core/payments/prompt-enqueue-error";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import type {
 	InvoiceCreateRequest,

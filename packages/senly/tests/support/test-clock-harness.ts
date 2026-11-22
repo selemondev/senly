@@ -5,7 +5,7 @@ import { expect, vi } from "vitest";
 import { createSenly } from "@/core/init";
 import type { Violation } from "@/core/invariants";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { drainDeliveries } from "@/core/providers/mpesa/simulator";
+import { drainDeliveries } from "@/core/providers/daraja/simulator";
 import * as webhookRequest from "@/core/queue/workers/webhook-request";
 import { resetRedis } from "@/core/redis";
 import { tunnelEventsToken } from "@/core/security";

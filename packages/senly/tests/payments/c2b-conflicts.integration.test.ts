@@ -22,7 +22,7 @@ import {
 } from "@/core/api/routes/providers/daraja-c2b";
 import { stripPrefix } from "@/core/db/utils";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
-import { issueTransactionStatusQuery } from "@/core/providers/mpesa/status-query";
+import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";

@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { drainDeliveries } from "@/core/providers/mpesa/simulator";
+import { drainDeliveries } from "@/core/providers/daraja/simulator";
 import {
 	pendingDeliveryCount,
 	scheduleDelivery,
-} from "@/core/providers/mpesa/simulator/deliver";
+} from "@/core/providers/daraja/simulator/deliver";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { TestRedis } from "@/test-support/redis-harness";

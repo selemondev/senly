@@ -52,14 +52,15 @@ import {
 import { authorizePayoutAction } from "@/core/payouts/actor";
 import { isDarajaInitiatorConfigured } from "@/core/payouts/initiator";
 import { returnPayoutBalance } from "@/core/payouts/payout-balance";
-import { asMpesaAdapter } from "@/core/providers/mpesa";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
-import { issueAccountBalanceQuery } from "@/core/providers/mpesa/issued-requests";
+import { requireDarajaAdapter } from "@/core/providers/daraja";
+import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { issueAccountBalanceQuery } from "@/core/providers/daraja/issued-requests";
 import {
 	findLastAccountBalance,
 	findPayoutBalanceShortfall,
-} from "@/core/providers/mpesa/last-account-balance";
-import { normalizePhoneNumber } from "@/core/providers/mpesa/utils";
+} from "@/core/providers/daraja/last-account-balance";
+import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
 import { enqueuePayoutInitiation } from "@/core/queue/queues/jobs";
 import type {
 	AccountBalanceRequestBody,
@@ -1249,11 +1250,12 @@ export const requestAccountBalance = (rateLimiter: RateLimiters) =>
 			}
 
 			const ack = await issueAccountBalanceQuery(
-				asMpesaAdapter(
+				requireDarajaAdapter(
 					ctx.context.paymentRegistry.adapter(PaymentProviders.DARAJA),
-				).client,
+				).directClient,
 				ctx.context.options.redis,
 				{ app },
+				{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
 			);
 
 			return ctx.json(

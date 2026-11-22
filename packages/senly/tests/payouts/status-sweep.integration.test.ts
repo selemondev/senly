@@ -13,8 +13,8 @@ import {
 	handlePayoutStatusCheck,
 	sweepStalePayouts,
 } from "@/core/payouts/status";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
-import { issuedTransactionStatusQueryKey } from "@/core/providers/mpesa/status-query";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
 import type { PayoutRecord } from "@/core/types/context";
 import type { PayoutHarness } from "@/test-support/payout-harness";
 import { createPayoutHarness } from "@/test-support/payout-harness";

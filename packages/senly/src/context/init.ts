@@ -18,22 +18,20 @@ import { startPluginHookReplay } from "../plugins/lifecycle";
 import { resolveSenlyPlugins } from "../plugins/runtime";
 import { trackTunnelURL } from "../plugins/tunnel/tunnel-url";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
-import {
-	loadMpesaProvider,
-	loadMpesaTwin,
-	mpesaOptions,
-} from "../providers/catalog";
-import { installProviderEnvironment, loadProviders } from "../providers/load";
-import { resolveMpesaEnvironment } from "../providers/mpesa/certificates";
+import { loadDarajaProvider, loadDarajaTwin } from "../providers/catalog";
 import {
 	BASE_URLS,
 	getToken,
 	invalidateToken,
 	shareDarajaTokenThrough,
-} from "../providers/mpesa/constant";
-import { refuseDarajaRequests } from "../providers/mpesa/inactive-client";
-import { installDarajaSettings } from "../providers/mpesa/settings";
-import { deliverToSenly } from "../providers/mpesa/simulator";
+} from "../providers/daraja/constant";
+import {
+	installDarajaSettings,
+	parseDarajaSettings,
+	resolveDarajaEnvironment,
+} from "../providers/daraja/settings";
+import { deliverToSenly } from "../providers/daraja/simulator";
+import { installProviderEnvironment, loadProviders } from "../providers/load";
 import { logProvidersStartupLine } from "../providers/startup-line";
 import type { EnvSnapshot } from "../providers/types";
 import { loadBullmq } from "../queue/bullmq";
@@ -109,8 +107,12 @@ const startSenly = async <Options extends SenlyOptions>(
 	running: RunningSenly,
 ): Promise<PaymentContext<Options>> => {
 	running.own(flushRuntimeLogs);
+	const darajaSettings = parseDarajaSettings(providerEnvironment, {
+		baseURL: options.baseURL ?? null,
+	});
 	const uninstallDarajaSettings = installDarajaSettings(
-		Object.freeze(mpesaOptions(providerEnvironment)),
+		providerEnvironment,
+		darajaSettings,
 	);
 	running.own(async () => uninstallDarajaSettings());
 	const uninstallProviderEnvironment =
@@ -186,7 +188,7 @@ const startSenly = async <Options extends SenlyOptions>(
 
 	shareDarajaTokenThrough(redisConnection);
 	initFetch({
-		baseURL: BASE_URLS[resolveMpesaEnvironment()],
+		baseURL: BASE_URLS[resolveDarajaEnvironment()],
 		getToken,
 		invalidateToken,
 	});
@@ -245,48 +247,49 @@ const startSenly = async <Options extends SenlyOptions>(
 		]),
 	);
 
-	const { createDarajaClient, createMpesaAdapter, MPESA_ADAPTER_ID } =
-		await loadMpesaProvider();
-	const mpesaReport = providers.providers.find(
-		(provider) => provider.adapterId === MPESA_ADAPTER_ID,
-	);
-	const mpesaActive = mpesaReport?.status === "active";
-	const mpesaSettings = mpesaOptions(providerEnvironment);
+	const {
+		createDarajaAdapter,
+		createDarajaClient,
+		createInactiveDarajaAdapter,
+		DARAJA_PROVIDER_ID,
+	} = await loadDarajaProvider();
+	const darajaActive =
+		providers.providers.find(
+			(provider) => provider.adapterId === DARAJA_PROVIDER_ID,
+		)?.status === "active";
 	const liveDarajaClient = createDarajaClient({
 		getBaseURL: () => ctx.baseURL,
 		getTunnelURL: () => ctx.tunnelURL,
 		tracing,
 	});
-	const mpesa = createMpesaAdapter({
-		client: mpesaActive
-			? liveDarajaClient
-			: refuseDarajaRequests(liveDarajaClient, () =>
-					ctx.paymentRegistry.refusal(MPESA_ADAPTER_ID, "operator"),
-				),
-		settings: mpesaSettings,
-		ports:
-			mpesaReport?.networks.find((network) => network.state === "active")
-				?.ports ?? [],
-	});
-	if (mpesaActive) {
-		ctx.paymentRegistry.register(mpesa);
+	const darajaAdapter =
+		darajaActive && darajaSettings.ok
+			? createDarajaAdapter({
+					client: liveDarajaClient,
+					settings: darajaSettings.settings,
+				})
+			: createInactiveDarajaAdapter(
+					() => ctx.paymentRegistry.refusal(DARAJA_PROVIDER_ID, "operator"),
+					liveDarajaClient,
+				);
+	if (darajaActive && darajaSettings.ok) {
+		ctx.paymentRegistry.register(darajaAdapter);
 	} else if (options.testClocks === true) {
-		ctx.paymentRegistry.registerTwin(mpesa);
+		ctx.paymentRegistry.registerTwin(darajaAdapter);
 	}
 	running.own(async () => ctx.paymentRegistry.shutdown());
 	const deliverSimulated = deliverToSenly(runtimeCtx);
-	const twins = options.testClocks === true ? await loadMpesaTwin() : null;
-	const mpesaFor = (testClockId: string | null) => {
-		if (!testClockId) return mpesa;
+	const twins = options.testClocks === true ? await loadDarajaTwin() : null;
+	const darajaAdapterFor = (testClockId: string | null) => {
+		if (!testClockId) return darajaAdapter;
 		if (!twins) throw new TestClocksDisabledError();
-		return twins.createMpesaTwin({
+		return twins.createDarajaTwin({
 			testClockId,
 			internalAdapter: ctx.internalAdapter,
 			deliver: deliverSimulated,
 			queues: internalQueues,
 			redis: options.redis,
 			getBaseURL: () => ctx.baseURL,
-			settings: mpesaSettings,
 		});
 	};
 	if (!isStudioRun() && !intake) {
@@ -301,8 +304,8 @@ const startSenly = async <Options extends SenlyOptions>(
 			adapter: runtimeCtx.adapter,
 			internalAdapter: ctx.internalAdapter,
 			apiVersion: ctx.version as ApiVersion,
-			mpesa,
-			mpesaFor,
+			darajaAdapter,
+			darajaAdapterFor,
 			breakers,
 			queues: internalQueues,
 			webhookSecret: ctx.secret,

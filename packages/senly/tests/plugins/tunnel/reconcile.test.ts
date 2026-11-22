@@ -11,7 +11,7 @@ import {
 	relayCallbackPaths,
 	relayHash,
 } from "@/core/plugins/tunnel/reconcile";
-import { DARAJA_CALLBACK_IPS } from "@/core/providers/mpesa/utils";
+import { DARAJA_CALLBACK_IPS } from "@/core/providers/daraja/utils";
 
 const config = {
 	accountId: "acct1",

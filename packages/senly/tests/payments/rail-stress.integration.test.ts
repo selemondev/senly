@@ -31,15 +31,15 @@ import {
 	stkAccountReference,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
-import { MPESA_ADAPTER_ID } from "@/core/providers/mpesa";
+import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
 import {
 	buildC2BConfirmationFromPull,
 	processC2BConfirmation,
 	processStkCallback,
 	processTransactionStatusResult,
-} from "@/core/providers/mpesa/process";
-import { formatDarajaTimestamp } from "@/core/providers/mpesa/time";
-import type { ReversalRequest } from "@/core/providers/mpesa/types";
+} from "@/core/providers/daraja/process";
+import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
+import type { ReversalRequest } from "@/core/providers/daraja/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -56,9 +56,9 @@ import type {
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
 	createPassThroughBreakers,
-	stubMpesaReversal,
-	testMpesaFor,
-} from "@/test-support/mpesa";
+	stubDarajaReversal,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -164,7 +164,7 @@ describe.skipIf(skip !== null)(
 		const darajaStkOutcome = new Map<string, string>();
 		const transactionStatusQueries: string[] = [];
 		const stkPhone = new Map<string, string>();
-		const stkQueryClient = testMpesaFor({
+		const stkQueryClient = testDarajaAdapterFor({
 			stkQuery: async ({
 				checkout_request_id,
 			}: {
@@ -448,7 +448,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				testMpesaFor({
+				testDarajaAdapterFor({
 					stkQuery: async () => ({
 						ResponseCode: "0",
 						ResponseDescription: "accepted",
@@ -509,7 +509,7 @@ describe.skipIf(skip !== null)(
 				ResponseCode: "0",
 				ResponseDescription: "Accept the service request successfully.",
 			}));
-			stubMpesaReversal(paymentRegistry, reverse);
+			stubDarajaReversal(paymentRegistry, reverse);
 			return reverse;
 		};
 
@@ -799,7 +799,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				testMpesaFor({
+				testDarajaAdapterFor({
 					stkQuery: async () => ({
 						ResponseCode: "0",
 						ResponseDescription: "The service request has been accepted",
@@ -831,7 +831,7 @@ describe.skipIf(skip !== null)(
 			);
 			// SAFETY: the poll reads only id and gaps.unreceiptedQuery from the M-PESA adapter.
 			vi.spyOn(paymentRegistry, "adapter").mockReturnValue({
-				id: MPESA_ADAPTER_ID,
+				id: DARAJA_PROVIDER_ID,
 				gaps: {
 					unreceiptedQuery: async (reference: string) => {
 						const ok = reference === paidStk.checkoutRequestId;
@@ -1039,7 +1039,7 @@ describe.skipIf(skip !== null)(
 				ResponseCode: "0",
 				ResponseDescription: "Accept the service request successfully.",
 			}));
-			stubMpesaReversal(paymentRegistry, reverse);
+			stubDarajaReversal(paymentRegistry, reverse);
 
 			await handleRefundInitiation(
 				{
@@ -1119,7 +1119,7 @@ describe.skipIf(skip !== null)(
 								kit.internalAdapter,
 								queues,
 								breakers,
-								testMpesaFor({
+								testDarajaAdapterFor({
 									stkQuery: async () => ({
 										ResponseCode: "0",
 										ResponseDescription: "accepted",

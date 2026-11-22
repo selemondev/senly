@@ -9,7 +9,7 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import { processStkCallback } from "@/core/providers/mpesa/process";
+import { processStkCallback } from "@/core/providers/daraja/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,

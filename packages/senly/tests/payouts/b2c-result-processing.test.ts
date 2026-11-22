@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { issuedRequestKey } from "@/core/providers/mpesa/issued-requests";
-import { findLastAccountBalance } from "@/core/providers/mpesa/last-account-balance";
-import { processDarajaCallback } from "@/core/providers/mpesa/process";
-import { issuedTransactionStatusQueryKey } from "@/core/providers/mpesa/status-query";
+import { issuedRequestKey } from "@/core/providers/daraja/issued-requests";
+import { findLastAccountBalance } from "@/core/providers/daraja/last-account-balance";
+import { processDarajaCallback } from "@/core/providers/daraja/process";
+import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
 
 const NOW = new Date("2030-01-01T12:00:00.000Z");
 const PAYOUT = { id: "po_1" };

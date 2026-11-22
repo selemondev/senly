@@ -18,8 +18,9 @@ import {
 import { reconcileStaleRefund } from "@/core/payments/status-sweeper";
 import { isPayoutStatusCheckDue } from "@/core/payouts/send-state";
 import { handlePayoutStatusCheck } from "@/core/payouts/status";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
-import { issueTransactionStatusQuery } from "@/core/providers/mpesa/status-query";
+import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import { handleSubscriptionReminder } from "@/core/queue/workers/subscription-reminders";
 import {
 	handleInvoiceFinalize,
@@ -60,8 +61,8 @@ export type TestClockAdvanceDeps = Pick<
 	| "queues"
 	| "apiVersion"
 	| "breakers"
-	| "mpesa"
-	| "mpesaFor"
+	| "darajaAdapter"
+	| "darajaAdapterFor"
 >;
 
 const STATUS_CHECK_MAX_ATTEMPTS = 3;
@@ -282,7 +283,7 @@ const runDueEvent = async (
 				internalAdapter,
 				queues,
 				deps.breakers,
-				deps.mpesaFor ?? (() => deps.mpesa),
+				deps.darajaAdapterFor ?? (() => deps.darajaAdapter),
 			);
 			return;
 		}
@@ -308,15 +309,17 @@ const runDueEvent = async (
 			const refund = await internalAdapter.findRefundById(event.refund_id);
 			const reference = refund?.provider_reference;
 			if (!refund || !reference || !isRefundStatusCheckDue(refund)) return;
-			const mpesaFor = deps.mpesaFor ?? (() => deps.mpesa);
+			const darajaAdapterFor =
+				deps.darajaAdapterFor ?? (() => deps.darajaAdapter);
 			await reconcileStaleRefund(
 				{ id: refund.id },
 				{
 					queryReversalStatus: () =>
 						issueTransactionStatusQuery(
-							mpesaFor(refund.test_clock_id).client,
+							darajaAdapterFor(refund.test_clock_id).directClient,
 							context.options.redis,
 							{ original_conversation_id: reference },
+							{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
 						),
 					markReconciliationPending: (statusQueried) =>
 						markReversalResultNotReceived(
@@ -338,7 +341,9 @@ const runDueEvent = async (
 				context,
 				internalAdapter,
 				adapter,
-				(testClockId) => (deps.mpesaFor?.(testClockId) ?? deps.mpesa).client,
+				(testClockId) =>
+					(deps.darajaAdapterFor?.(testClockId) ?? deps.darajaAdapter)
+						.directClient,
 			);
 			return;
 		}

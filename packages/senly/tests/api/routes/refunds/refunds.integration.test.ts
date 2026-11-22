@@ -21,18 +21,18 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { stripPrefix } from "@/core/db/utils";
-import type { ReversalRequest } from "@/core/providers/mpesa/types";
+import type { ReversalRequest } from "@/core/providers/daraja/types";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
 } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
-import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
 	createPassThroughBreakers,
-	stubMpesaReversal,
-} from "@/test-support/mpesa";
+	stubDarajaReversal,
+} from "@/test-support/daraja";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -247,7 +247,7 @@ describe.skipIf(skip !== null)(
 				ResponseCode: "0",
 				ResponseDescription: "Accept the service request successfully.",
 			}));
-			stubMpesaReversal(paymentRegistry, reverse);
+			stubDarajaReversal(paymentRegistry, reverse);
 			return reverse;
 		};
 

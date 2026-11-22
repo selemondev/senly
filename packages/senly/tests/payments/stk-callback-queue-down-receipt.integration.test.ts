@@ -26,9 +26,9 @@ import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { stripPrefix } from "@/core/db/utils";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
-import { processTransactionStatusResult } from "@/core/providers/mpesa/process";
-import { formatDarajaTimestamp } from "@/core/providers/mpesa/time";
-import type { ReversalRequest } from "@/core/providers/mpesa/types";
+import { processTransactionStatusResult } from "@/core/providers/daraja/process";
+import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
+import type { ReversalRequest } from "@/core/providers/daraja/types";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
@@ -39,13 +39,13 @@ import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
-	createMpesaBreakers,
+	createDarajaBreakers,
 	createPassThroughBreakers,
-	stubMpesaReversal,
-	testMpesaFor,
-} from "@/test-support/mpesa";
+	stubDarajaReversal,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -253,10 +253,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		};
 
 		const issuedQueries: string[] = [];
-		const breakers = createMpesaBreakers();
+		const breakers = createDarajaBreakers();
 
 		const darajaClientFor = (checkout: string, merchant: string) =>
-			testMpesaFor({
+			testDarajaAdapterFor({
 				stkQuery: async () => {
 					if (failStkQuery) throw new Error("STK Query is unavailable.");
 					if (refuseStkQuery) {
@@ -443,7 +443,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					DEFAULT_VERSION,
 					{
 						queues,
-						breakers: createMpesaBreakers(),
+						breakers: createDarajaBreakers(),
 						mpesaFor: darajaClientFor(checkout, merchant),
 					},
 				);
@@ -822,7 +822,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					ResponseDescription: "Accept the service request successfully.",
 				};
 			});
-			stubMpesaReversal(paymentRegistry, reverse);
+			stubDarajaReversal(paymentRegistry, reverse);
 
 			const created = (await (createRefund(rateLimiters) as DirectEndpoint)({
 				body: { payment_intent_id: `pi_${intentId}`, amount: 1_000 },

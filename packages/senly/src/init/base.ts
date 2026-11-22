@@ -30,11 +30,11 @@ import { resolveStkPromptLimits } from "../payments/stk-prompt-limit";
 import { pluginIdToNamespace } from "../plugins/runtime";
 import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
 import type { SenlyWrappedEndpoint } from "../plugins/types";
+import { isSimulatorRequest } from "../providers/daraja/simulator/deliver";
 import {
 	isDevelopmentEnvironment,
 	readProviderEnvironment,
 } from "../providers/load";
-import { isSimulatorRequest } from "../providers/mpesa/simulator/deliver";
 import type { EnvSnapshot } from "../providers/types";
 import { createRateLimiters } from "../redis/rate-limit";
 import { resolveRetentionOptions } from "../retention";

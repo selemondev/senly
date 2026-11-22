@@ -9,8 +9,8 @@ import * as z from "zod";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { stkAttemptPhase } from "@/core/payments/initiation-attempt";
 import { whenSendStateUnreadable } from "@/core/payments/send-state";
-import { darajaSettings } from "@/core/providers/mpesa/settings";
-import type { DarajaOptions } from "@/core/providers/mpesa/settings";
+import { darajaSettings } from "@/core/providers/daraja/settings";
+import type { DarajaOptions } from "@/core/providers/daraja/settings";
 import type {
 	InternalAdapter,
 	PaymentAttemptInsert,
@@ -654,7 +654,7 @@ const applyStep = async (
 export const stkAttemptAccount = (stk: DarajaOptions | undefined) =>
 	stk?.transactionType === "till"
 		? stk.tillNumber.trim()
-		: (darajaSettings().businessShortCode ?? "");
+		: (darajaSettings()?.collect.businessShortCode ?? "");
 
 const assignedReference = (step: StkAttemptStep) =>
 	step.kind === "create"

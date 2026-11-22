@@ -7,7 +7,7 @@ import {
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import * as simulatorFetch from "@/core/providers/mpesa/simulator/fetch";
+import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
 import {
 	createTestClockApp,
 	testClockUnavailable,

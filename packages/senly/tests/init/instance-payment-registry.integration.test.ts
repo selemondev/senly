@@ -12,7 +12,10 @@ import {
 } from "vitest";
 
 import { createSenly } from "@/core/init";
-import { asMpesaAdapter, MPESA_ADAPTER_ID } from "@/core/providers/mpesa";
+import {
+	requireDarajaAdapter,
+	DARAJA_PROVIDER_ID,
+} from "@/core/providers/daraja";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
@@ -129,14 +132,14 @@ describeRedis(
 
 			expect(first.paymentRegistry).not.toBe(second.paymentRegistry);
 
-			await asMpesaAdapter(
-				first.paymentRegistry.adapter(MPESA_ADAPTER_ID),
+			await requireDarajaAdapter(
+				first.paymentRegistry.adapter(DARAJA_PROVIDER_ID),
 			).client.reversalRequest({
 				transaction_id: "QKA1234567",
 				amount: 10000,
 			});
-			await asMpesaAdapter(
-				second.paymentRegistry.adapter(MPESA_ADAPTER_ID),
+			await requireDarajaAdapter(
+				second.paymentRegistry.adapter(DARAJA_PROVIDER_ID),
 			).client.reversalRequest({
 				transaction_id: "QKA7654321",
 				amount: 10000,

@@ -1,7 +1,7 @@
 import type { CreditNoteReason, PaymentProvider } from "@senly/shared";
 import type { ConnectionOptions, Queue } from "bullmq";
 
-import type { ProtectedC2BConfirmation } from "../providers/mpesa/status-query";
+import type { ProtectedC2BConfirmation } from "../providers/daraja/status-query";
 import type { RetryClass } from "../subscriptions/retry-policy";
 
 export interface WebhookDeliveryJobData {

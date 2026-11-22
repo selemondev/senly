@@ -29,12 +29,12 @@ import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
-	createMpesaBreakers,
-	createTestMpesaAdapter,
-	MPESA_BREAKER_RESET_MS,
-	mpesaBreaker,
+	createDarajaBreakers,
+	createTestDarajaAdapter,
+	DARAJA_BREAKER_RESET_MS,
+	darajaBreaker,
 	shutdownBreakers,
-} from "@/test-support/mpesa";
+} from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -53,9 +53,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let workers: WorkerInstances;
 		const stkPush = vi.fn();
 		const reversalRequest = vi.fn();
-		const mpesa = createTestMpesaAdapter({ stkPush, reversalRequest });
-		const breakers = createMpesaBreakers(mpesa);
-		const darajaBreaker = mpesaBreaker(breakers);
+		const mpesa = createTestDarajaAdapter({ stkPush, reversalRequest });
+		const breakers = createDarajaBreakers(mpesa);
+		const darajaBreaker = darajaBreaker(breakers);
 		const emitted: string[] = [];
 		const loggedError = vi.fn();
 
@@ -234,7 +234,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const stored = await kit.internalAdapter.findPaymentIntentById(intent.id);
 			expect(delayed?.attemptsMade).toBe(0);
 			expect(delayed!.timestamp + delayed!.delay).toBeGreaterThanOrEqual(
-				before + MPESA_BREAKER_RESET_MS,
+				before + DARAJA_BREAKER_RESET_MS,
 			);
 			expect(stkPush).not.toHaveBeenCalled();
 			expect(stored?.last_error ?? null).toBeNull();
@@ -304,7 +304,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const refund = await kit.internalAdapter.findRefundById(created.id);
 			expect(delayed?.attemptsMade).toBe(0);
 			expect(delayed!.timestamp + delayed!.delay).toBeGreaterThanOrEqual(
-				before + MPESA_BREAKER_RESET_MS,
+				before + DARAJA_BREAKER_RESET_MS,
 			);
 			expect(reversalRequest).not.toHaveBeenCalled();
 			expect(refund?.status).toBe(RefundStatus.PROCESSING);

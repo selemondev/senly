@@ -1,6 +1,6 @@
 import type { ProviderRegistry } from "@/core/payments/provider-registry";
 
-import { createMpesaRegistry } from "./mpesa";
+import { createDarajaRegistry } from "./daraja";
 
 export const createTestPaymentRegistry = (): ProviderRegistry =>
-	createMpesaRegistry();
+	createDarajaRegistry();

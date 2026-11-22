@@ -1,14 +1,14 @@
 import { isIPv4, isIPv6 } from "node:net";
 
+import { replayedCallbackSourceIp } from "@/core/providers/daraja/callback-replay";
+import {
+	isSimulatorRequest,
+	SIMULATOR_SOURCE_IP,
+} from "@/core/providers/daraja/simulator/deliver";
 import {
 	isDevelopmentEnvironment,
 	providerEnvironment,
 } from "@/core/providers/load";
-import { replayedCallbackSourceIp } from "@/core/providers/mpesa/callback-replay";
-import {
-	isSimulatorRequest,
-	SIMULATOR_SOURCE_IP,
-} from "@/core/providers/mpesa/simulator/deliver";
 import type { SenlyOptions } from "@/core/types/init";
 
 type TrustedIpOptions = Pick<

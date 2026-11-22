@@ -11,14 +11,14 @@ import {
 } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
-import type { MpesaAdapter } from "@/core/providers/mpesa";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
+import type { DarajaAdapter } from "@/core/providers/daraja";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import type {
 	B2CPaymentRequest,
 	B2CPaymentResponse,
 	DarajaClient,
-} from "@/core/providers/mpesa/types";
-import type { MpesaFor } from "@/core/queue/workers/worker";
+} from "@/core/providers/daraja/types";
+import type { DarajaAdapterResolver } from "@/core/queue/workers/worker";
 import type { PaymentContext, PayoutRecord } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -26,7 +26,7 @@ import type {
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
-import { createTestMpesaAdapter, mpesaBreaker } from "./mpesa";
+import { createTestDarajaAdapter, darajaBreaker } from "./daraja";
 import type { TestDatabase } from "./pg-harness";
 import { createTestDatabase } from "./pg-harness";
 
@@ -193,7 +193,7 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 	};
 
 	// SAFETY: the payout paths under test call only b2cPayment and transactionStatusQuery, which the mock implements.
-	const mpesa = createTestMpesaAdapter(client as unknown as DarajaClient);
+	const mpesa = createTestDarajaAdapter(client as unknown as DarajaClient);
 	const breakers = createProviderCircuitBreakers(
 		new ProviderRegistry(null, {
 			settings: { breaker: { volumeThreshold: Number.MAX_SAFE_INTEGER } },
@@ -207,7 +207,7 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		logged.warn.length = 0;
 		logged.error.length = 0;
 		failAdd = null;
-		mpesaBreaker(breakers).close();
+		darajaBreaker(breakers).close();
 		delete options.payouts;
 		client.b2cPayment.mockReset();
 		client.b2cPayment.mockImplementation(async (request) => ack(request));

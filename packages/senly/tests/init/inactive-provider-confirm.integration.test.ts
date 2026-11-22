@@ -19,7 +19,7 @@ import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { createSenly } from "@/core/init";
 import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import { describeProviders } from "@/core/providers/catalog";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import type { SenlyOptions } from "@/core/types/init";

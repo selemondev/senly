@@ -33,14 +33,14 @@ import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { markReversalResultNotReceived } from "@/core/payments/refund-reversal-claim";
-import { DarajaProviderError } from "@/core/providers/mpesa/client";
-import { DARAJA_TOKEN_FETCH_FAILURE_CODE } from "@/core/providers/mpesa/initiation-outcome";
-import { processDarajaCallback } from "@/core/providers/mpesa/process";
-import { issuedTransactionStatusQueryKey } from "@/core/providers/mpesa/status-query";
+import { DarajaProviderError } from "@/core/providers/daraja/client";
+import { DARAJA_TOKEN_FETCH_FAILURE_CODE } from "@/core/providers/daraja/initiation-outcome";
+import { processDarajaCallback } from "@/core/providers/daraja/process";
+import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
 import type {
 	DarajaClient,
 	ReversalResponse,
-} from "@/core/providers/mpesa/types";
+} from "@/core/providers/daraja/types";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
@@ -48,15 +48,15 @@ import {
 } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import {
+	createPassThroughBreakers,
+	stubDarajaReversal,
+} from "@/test-support/daraja";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
 } from "@/test-support/inactive-payment-registry";
-import {
-	createPassThroughBreakers,
-	stubMpesaReversal,
-} from "@/test-support/mpesa";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -274,7 +274,7 @@ describe.skipIf(skip !== null)(
 
 		const stubReverse = (impl: DarajaClient["reversalRequest"]) => {
 			const reverse = vi.fn(impl);
-			stubMpesaReversal(paymentRegistry, reverse);
+			stubDarajaReversal(paymentRegistry, reverse);
 			return reverse;
 		};
 

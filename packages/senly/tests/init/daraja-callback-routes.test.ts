@@ -2,13 +2,13 @@ import { InvoiceStatus } from "@senly/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { initSenly } from "@/core/init/base";
-import { issuedTransactionStatusQueryKey } from "@/core/providers/mpesa/status-query";
+import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
 import {
 	resolveC2BUrls,
 	resolveCallbackUrl,
 	resolveReversalUrls,
 	resolveTransactionStatusUrls,
-} from "@/core/providers/mpesa/utils";
+} from "@/core/providers/daraja/utils";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";

@@ -1,10 +1,11 @@
 import type { PublicLogger } from "@senly/logger";
 
+import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
 import {
 	isStkReceiptContradicted,
 	issueTransactionStatusQuery,
-} from "@/core/providers/mpesa/status-query";
-import type { DarajaClient } from "@/core/providers/mpesa/types";
+} from "@/core/providers/daraja/status-query";
+import type { DarajaClient } from "@/core/providers/daraja/types";
 import { enqueueStkReceiptVerification } from "@/core/queue/queues/jobs";
 import type { InternalAdapter } from "@/core/types/context";
 import type {
@@ -77,7 +78,10 @@ export const verifyStkReceipt = async (
 			deps.client,
 			deps.redis,
 			{ transaction_id: receipt },
-			{ stkReceipt: { callback: job.callback } },
+			{
+				signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
+				stkReceipt: { callback: job.callback },
+			},
 		);
 	} catch (error) {
 		deps.logger.warn(

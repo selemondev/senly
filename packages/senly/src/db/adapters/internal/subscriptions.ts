@@ -30,7 +30,7 @@ import {
 	additionalDiscountIdsColumn,
 	requestedDiscountIds,
 } from "@/core/discounts/stored-stack";
-import { refuseAmountAboveMpesaLimit } from "@/core/payments/money-scale";
+import { refuseAmountAboveDarajaLimit } from "@/core/payments/money-scale";
 import { priceAvailability } from "@/core/prices/availability";
 import type {
 	SubscriptionCreateRequest,
@@ -457,7 +457,7 @@ export const createSubscriptionsMethods = (
 							{ field: "id", value: effectivePaymentMethodId! },
 						]);
 
-						refuseAmountAboveMpesaLimit(chargeable);
+						refuseAmountAboveDarajaLimit(chargeable);
 						const paymentIntentTimestamps = createTimestampPair();
 						await create("payment_intents", {
 							customer_id: subscription.customer_id,

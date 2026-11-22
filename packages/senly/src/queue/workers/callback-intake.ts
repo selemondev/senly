@@ -1,12 +1,12 @@
 import type { Job } from "bullmq";
 import * as z from "zod";
 
-import { C2B_VALIDATION_PATH } from "@/core/providers/mpesa/callback-paths";
+import { C2B_VALIDATION_PATH } from "@/core/providers/daraja/callback-paths";
 import {
 	type CallbackIntakeEnvelope,
 	markReplayedCallback,
 	openCallbackIntake,
-} from "@/core/providers/mpesa/callback-replay";
+} from "@/core/providers/daraja/callback-replay";
 import { unrecoverableError } from "@/core/queue/bullmq";
 import type { PaymentContext } from "@/core/types/context";
 import type { CallbackIntakeJobData } from "@/core/types/queues.interface";

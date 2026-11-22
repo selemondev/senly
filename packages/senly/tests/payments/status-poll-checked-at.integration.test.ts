@@ -16,9 +16,9 @@ import { createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
 import {
-	MPESA_ADAPTER_ID,
+	DARAJA_PROVIDER_ID,
 	type MpesaGapUnreceiptedQuery,
-} from "@/core/providers/mpesa";
+} from "@/core/providers/daraja";
 import { handlePaymentStatusPoll } from "@/core/queue/workers/worker";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
@@ -133,7 +133,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const queried: string[] = [];
 			// SAFETY: the poll reads only id and gaps.unreceiptedQuery from the M-PESA adapter.
 			vi.spyOn(paymentRegistry, "adapter").mockReturnValue({
-				id: MPESA_ADAPTER_ID,
+				id: DARAJA_PROVIDER_ID,
 				gaps: {
 					unreceiptedQuery: async (reference: string) => {
 						queried.push(reference);

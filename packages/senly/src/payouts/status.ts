@@ -2,10 +2,11 @@ import { paymentErrorFor } from "@senly/errors";
 import { PayoutStatus } from "@senly/shared";
 
 import { realClock } from "@/core/context/clock";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
-import { outcomeUnknownMetadata } from "@/core/providers/mpesa/initiation-outcome";
-import { issueTransactionStatusQuery } from "@/core/providers/mpesa/status-query";
-import type { DarajaClient } from "@/core/providers/mpesa/types";
+import type { DarajaDirectClient } from "@/core/providers/daraja";
+import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { outcomeUnknownMetadata } from "@/core/providers/daraja/initiation-outcome";
+import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import { requeuePayoutInitiation } from "@/core/queue/queues/jobs";
 import type {
 	InternalAdapter,
@@ -29,13 +30,14 @@ import {
 
 const queryPayoutStatus = async (
 	context: Pick<PaymentContext, "options">,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	darajaClientFor: (testClockId: string | null) => DarajaDirectClient,
 	payout: PayoutRecord,
 ) => {
 	await issueTransactionStatusQuery(
 		darajaClientFor(payout.test_clock_id),
 		context.options.redis,
 		{ original_conversation_id: payout.originator_conversation_id },
+		{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
 	);
 };
 
@@ -47,7 +49,7 @@ export const handlePayoutStatusCheck = async (
 	context: Pick<PaymentContext, "options" | "logger">,
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	darajaClientFor: (testClockId: string | null) => DarajaDirectClient,
 ) => {
 	const payout = await internalAdapter.findPayoutById(data.payout_id);
 	if (
@@ -97,7 +99,7 @@ export const sweepStalePayouts = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	queues: InternalQueues,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	darajaClientFor: (testClockId: string | null) => DarajaDirectClient,
 	options: {
 		limit: number;
 		onError: (payoutId: string, error: Error) => void;

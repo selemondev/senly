@@ -23,8 +23,8 @@ import {
 	retrievePayout,
 } from "@/core/api/routes/payouts/index";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import type { LastAccountBalance } from "@/core/providers/mpesa/last-account-balance";
-import { recordLastAccountBalance } from "@/core/providers/mpesa/last-account-balance";
+import type { LastAccountBalance } from "@/core/providers/daraja/last-account-balance";
+import { recordLastAccountBalance } from "@/core/providers/daraja/last-account-balance";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";

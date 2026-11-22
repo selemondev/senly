@@ -23,8 +23,8 @@ import {
 } from "vitest";
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import { markSimulatorRequest } from "@/core/providers/mpesa/simulator";
-import * as simulatorFetch from "@/core/providers/mpesa/simulator/fetch";
+import { markSimulatorRequest } from "@/core/providers/daraja/simulator";
+import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { $fetch } from "@/core/utils/fetch";
 import {

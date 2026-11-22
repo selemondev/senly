@@ -6,7 +6,7 @@ import {
 	computeRateLimitRetryAfter,
 	formatRateLimitMessage,
 } from "@/core/api/middlewares/rate-limit";
-import { isSimulatorRequest } from "@/core/providers/mpesa/simulator/deliver";
+import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
 import { RateLimitStore } from "@/core/redis/store";
 import type { SenlyOptions } from "@/core/types/init";
 import { getRateLimitClientId } from "@/core/utils/request-ip";

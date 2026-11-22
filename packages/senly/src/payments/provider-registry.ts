@@ -17,7 +17,7 @@ import type {
 } from "@/core/providers/types";
 
 import type {
-	InboundPort,
+	InboundRoute,
 	PaymentProviderAdapter,
 	ProviderNetwork,
 } from "./contract";
@@ -54,8 +54,6 @@ export class ProviderRegistrationError extends SenlyError {
 	}
 }
 
-type InboundRoute = InboundPort["routes"][number];
-
 interface ServedNetwork {
 	id: string;
 	flow: ProviderNetwork["flow"];
@@ -77,7 +75,7 @@ const served = (adapter: PaymentProviderAdapter): Served => {
 	return {
 		id: adapter.id,
 		networks: adapter.describe().networks.map(({ id, flow }) => ({ id, flow })),
-		routes: adapter.inbound?.routes ?? [],
+		routes: Object.values(adapter.inbound?.routes ?? {}),
 		ports,
 	};
 };

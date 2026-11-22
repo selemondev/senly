@@ -1,16 +1,16 @@
 import { ProviderCallbackOutcome } from "@senly/shared";
 
-import type { CallbackLogContext } from "@/core/providers/mpesa/callback-log";
+import type { CallbackLogContext } from "@/core/providers/daraja/callback-log";
 import {
 	c2bReceiptLinks,
 	PULLED_RECOVERY_OUTCOMES,
 	recordCallbackOutcome,
-} from "@/core/providers/mpesa/callback-log";
-import { parseDarajaTimestamp } from "@/core/providers/mpesa/time";
+} from "@/core/providers/daraja/callback-log";
+import { parseDarajaTimestamp } from "@/core/providers/daraja/time";
 import type {
 	ParsedPullTransaction,
 	ParsedPullTransactions,
-} from "@/core/providers/mpesa/types";
+} from "@/core/providers/daraja/types";
 import type { InternalAdapter } from "@/core/types/context";
 import type { C2BConfirmationVerificationJobData } from "@/core/types/queues.interface";
 

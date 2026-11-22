@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { c2bConfirmationVerification } from "@/core/api/routes/providers/daraja-c2b";
 import { createPaymentContext } from "@/core/context/create-payment-context";
 import { cloudflare } from "@/core/plugins/tunnel";
-import { installProviderEnvironment } from "@/core/providers/load";
-import { registerPaybillUrls } from "@/core/providers/mpesa/register-paybill-urls";
+import { registerPaybillUrls } from "@/core/providers/daraja/register-paybill-urls";
 import {
 	resolveC2BUrls,
 	resolveCallbackUrl,
-} from "@/core/providers/mpesa/utils";
+} from "@/core/providers/daraja/utils";
+import { installProviderEnvironment } from "@/core/providers/load";
 import type { EnvSnapshot } from "@/core/providers/types";
 import type { SenlyOptions } from "@/core/types/init";
 import { getTrustedRequestIp } from "@/core/utils/request-ip";

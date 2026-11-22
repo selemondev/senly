@@ -416,7 +416,7 @@ export const creditsGrantedPosting = ({
 		"Customer balance granted",
 	);
 
-export const mpesaCreditedToBalancePosting = ({
+export const darajaCreditedToBalancePosting = ({
 	amount,
 	sourceId,
 }: GrantPostingInput): LedgerGroup => {

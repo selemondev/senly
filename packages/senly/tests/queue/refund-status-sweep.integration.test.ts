@@ -20,7 +20,7 @@ import {
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
-import { DarajaProviderError } from "@/core/providers/mpesa/client";
+import { DarajaProviderError } from "@/core/providers/daraja/client";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleRefundInitiation } from "@/core/queue/workers/worker";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
@@ -29,9 +29,9 @@ import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
 	createPassThroughBreakers,
-	createTestMpesaAdapter,
-	testMpesaFor,
-} from "@/test-support/mpesa";
+	createTestDarajaAdapter,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -364,7 +364,7 @@ describe.skipIf(skip !== null)(
 					database.adapter,
 					DEFAULT_VERSION,
 					createPassThroughBreakers(),
-					testMpesaFor({}),
+					testDarajaAdapterFor({}),
 				);
 
 			await initiate();
@@ -375,7 +375,7 @@ describe.skipIf(skip !== null)(
 				},
 			});
 			vi.spyOn(paymentRegistry, "adapter").mockReturnValue(
-				createTestMpesaAdapter({
+				createTestDarajaAdapter({
 					reversalRequest: async () =>
 						DarajaProviderError("500.003.1001", 503, "Daraja error"),
 				}),

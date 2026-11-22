@@ -3,7 +3,7 @@ import { X509Certificate } from "node:crypto";
 import {
 	PRODUCTION_CERTIFICATE,
 	SANDBOX_CERTIFICATE,
-} from "../src/providers/mpesa/certificates";
+} from "../src/providers/daraja/certificates";
 
 const BASE_URL = "https://developer.safaricom.co.ke/certificates";
 
@@ -20,7 +20,7 @@ export type CertificateCheck = {
 	detail?: string;
 };
 
-export const checkMpesaCertificates = async (
+export const checkDarajaCertificates = async (
 	fetchFile: (url: string) => Promise<Response> = fetch,
 ): Promise<CertificateCheck[]> =>
 	Promise.all(
@@ -57,7 +57,7 @@ export const checkMpesaCertificates = async (
 	);
 
 if (import.meta.main) {
-	const checks = await checkMpesaCertificates();
+	const checks = await checkDarajaCertificates();
 	for (const check of checks) {
 		const suffix =
 			check.status === "changed"

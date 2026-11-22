@@ -20,7 +20,7 @@ export {
 export {
 	balanceAppliedPosting,
 	balanceFundedPosting,
-	mpesaCreditedToBalancePosting,
+	darajaCreditedToBalancePosting,
 	balanceReturnedPosting,
 	creditNoteCreditedPosting,
 	creditNoteVoidedPosting,

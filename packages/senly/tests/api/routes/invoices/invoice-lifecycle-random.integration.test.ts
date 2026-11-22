@@ -48,19 +48,19 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
-	createMpesaRegistry,
+	createDarajaRegistry,
 	createPassThroughBreakers,
-	createTestMpesaAdapter,
+	createTestDarajaAdapter,
 	shutdownBreakers,
-	testMpesaFor,
-} from "@/test-support/mpesa";
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
 
-const mpesa = createTestMpesaAdapter({
+const mpesa = createTestDarajaAdapter({
 	reversalRequest: async () => ({
 		OriginatorConversationID: `oc_${randomUUID()}`,
 		ConversationID: `c_${randomUUID()}`,
@@ -68,7 +68,7 @@ const mpesa = createTestMpesaAdapter({
 		ResponseDescription: "Accept the service request successfully.",
 	}),
 });
-const paymentRegistry = createMpesaRegistry(mpesa);
+const paymentRegistry = createDarajaRegistry(mpesa);
 const breakers = createPassThroughBreakers();
 
 const skip = integrationUnavailableReason();
@@ -406,7 +406,7 @@ describe.skipIf(skip !== null)(
 					kit.adapter,
 					DEFAULT_VERSION,
 					breakers,
-					testMpesaFor(mpesa),
+					testDarajaAdapterFor(mpesa),
 				);
 				const success = random() < 0.7;
 				const eventId = `REV_${refundId}_${success ? "ok" : randomUUID()}`;

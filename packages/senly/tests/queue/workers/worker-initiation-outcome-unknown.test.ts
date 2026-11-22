@@ -3,21 +3,21 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { sweepIntent } from "@/core/payments/status-sweeper";
-import { createDarajaClient } from "@/core/providers/mpesa/client";
-import { processStkCallback } from "@/core/providers/mpesa/process";
+import { createDarajaClient } from "@/core/providers/daraja/client";
+import { processStkCallback } from "@/core/providers/daraja/process";
 import { handlePaymentInitiation } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { $fetch } from "@/core/utils/fetch";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { withInitiationClaim } from "@/test-support/initiation-claim";
 import {
 	createPassThroughBreakers,
-	createTestMpesaAdapter,
+	createTestDarajaAdapter,
 	shutdownBreakers,
-	testMpesaFor,
-} from "@/test-support/mpesa";
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
+import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
@@ -121,7 +121,7 @@ describe("STK push that outlives the circuit-breaker timeout", () => {
 		const breakers = createProviderCircuitBreakers(
 			new ProviderRegistry(null, {
 				settings: { timeoutMs: { "collect.send": 20 } },
-			}).register(createTestMpesaAdapter(client as never)),
+			}).register(createTestDarajaAdapter(client as never)),
 		);
 
 		await handlePaymentInitiation(
@@ -130,7 +130,7 @@ describe("STK push that outlives the circuit-breaker timeout", () => {
 			withInitiationClaim(adapter) as unknown as InternalAdapter,
 			queues as never,
 			breakers,
-			testMpesaFor(client as never),
+			testDarajaAdapterFor(client as never),
 		);
 		expect(intent.provider_metadata).toMatchObject({
 			initiation_outcome: "unknown",
@@ -305,7 +305,7 @@ describe("STK push answered by a gateway 5xx", () => {
 					withInitiationClaim(adapter) as unknown as InternalAdapter,
 					{} as never,
 					createPassThroughBreakers(),
-					testMpesaFor(client),
+					testDarajaAdapterFor(client),
 				);
 				break;
 			} catch {}

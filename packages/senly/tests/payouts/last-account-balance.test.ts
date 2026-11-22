@@ -6,7 +6,7 @@ import {
 	PAYOUT_FUNDING_ACCOUNT,
 	REFUND_BALANCE_MAX_AGE_MS,
 	recordB2CAccountFunds,
-} from "@/core/providers/mpesa/last-account-balance";
+} from "@/core/providers/daraja/last-account-balance";
 
 const NOW = new Date("2030-01-01T12:00:00.000Z");
 

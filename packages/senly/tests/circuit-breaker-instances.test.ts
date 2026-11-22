@@ -7,7 +7,7 @@ import {
 	WEBHOOK_BREAKER_IDLE_MS,
 } from "@/core/circuit-breaker/webhook-circuit-breaker";
 
-import { createMpesaBreakers } from "./support/mpesa";
+import { createDarajaBreakers } from "./support/daraja";
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -60,8 +60,8 @@ test("a webhook breaker logs open, half-open and closed for its endpoint", async
 });
 
 test("shutting down one instance's webhook breakers leaves another instance's breakers working", async () => {
-	const replaced = createMpesaBreakers();
-	const current = createMpesaBreakers();
+	const replaced = createDarajaBreakers();
+	const current = createDarajaBreakers();
 	const currentBreaker = current.webhook.get("we_shared");
 	replaced.webhook.get("we_shared");
 

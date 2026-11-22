@@ -10,8 +10,11 @@ import {
 import type { SenlyRuntimeEvent } from "@/core/runtime/events";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
+import {
+	createPassThroughBreakers,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import { withInitiationClaim } from "@/test-support/initiation-claim";
-import { createPassThroughBreakers, testMpesaFor } from "@/test-support/mpesa";
 
 const PHONE = "254712343813";
 const CHECKOUT_REQUEST_ID = "ws_CO_31102026162045123456789";
@@ -76,7 +79,7 @@ const runInitiation = async (stkPush: () => Promise<unknown>) => {
 		adapter as unknown as InternalAdapter,
 		{ payment: { add } } as never,
 		passThroughBreaker as never,
-		testMpesaFor({ stkPush } as never),
+		testDarajaAdapterFor({ stkPush } as never),
 	).catch((error: unknown) => error);
 	return { events, adapter, outcome };
 };
@@ -97,7 +100,7 @@ const runStatusCheck = async (stkQuery: () => Promise<unknown>) => {
 		makeAdapter() as unknown as InternalAdapter,
 		{ payment: { add } } as never,
 		createProviderCircuitBreakers(),
-		testMpesaFor({ stkQuery } as never),
+		testDarajaAdapterFor({ stkQuery } as never),
 	);
 	return events;
 };

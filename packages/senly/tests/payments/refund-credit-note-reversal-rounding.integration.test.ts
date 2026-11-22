@@ -25,15 +25,15 @@ import { createCreditNote } from "@/core/credit-notes/credit-notes";
 import { stripPrefix } from "@/core/db/utils";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
-import type { ReversalRequest } from "@/core/providers/mpesa/types";
+import type { ReversalRequest } from "@/core/providers/daraja/types";
 import { handleRefundInitiation } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
-import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
 	createPassThroughBreakers,
-	stubMpesaReversal,
-} from "@/test-support/mpesa";
+	stubDarajaReversal,
+} from "@/test-support/daraja";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -204,7 +204,7 @@ describe.skipIf(skip !== null)(
 				ResponseCode: "0",
 				ResponseDescription: "Accept the service request successfully.",
 			}));
-			stubMpesaReversal(paymentRegistry, reverse);
+			stubDarajaReversal(paymentRegistry, reverse);
 			await handleRefundInitiation(
 				{
 					refund_id: refund.body.id,

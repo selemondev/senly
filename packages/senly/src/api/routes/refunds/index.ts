@@ -78,14 +78,14 @@ import {
 	previousAttemptMetadata,
 	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
-import { findRefundBalanceShortfall } from "@/core/providers/mpesa/last-account-balance";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { findRefundBalanceShortfall } from "@/core/providers/daraja/last-account-balance";
 import {
 	currentReversalRequest,
 	recordRetiredReversalRequest,
-} from "@/core/providers/mpesa/reversal-requests";
-import { darajaOptions } from "@/core/providers/mpesa/settings";
-import { isDarajaTransactionStatusConfigured } from "@/core/providers/mpesa/utils";
+} from "@/core/providers/daraja/reversal-requests";
+import { darajaOptions } from "@/core/providers/daraja/settings";
+import { isDarajaTransactionStatusConfigured } from "@/core/providers/daraja/utils";
 import {
 	enqueueRefundInitiation,
 	enqueueRefundReversalStatusCheck,

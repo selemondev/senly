@@ -2,8 +2,8 @@ import { createHash, hkdfSync } from "node:crypto";
 
 import { ENV, isDevelopment } from "@senly/std-env";
 
-import { DARAJA_CALLBACK_PATHS } from "@/core/providers/mpesa/callback-paths";
-import { DARAJA_CALLBACK_IPS } from "@/core/providers/mpesa/utils";
+import { DARAJA_CALLBACK_PATHS } from "@/core/providers/daraja/callback-paths";
+import { DARAJA_CALLBACK_IPS } from "@/core/providers/daraja/utils";
 
 import type {
 	CloudflareClient,

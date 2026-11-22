@@ -25,19 +25,19 @@ import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
-import { processDarajaCallback } from "@/core/providers/mpesa/process";
-import { issueTransactionStatusQuery } from "@/core/providers/mpesa/status-query";
+import { processDarajaCallback } from "@/core/providers/daraja/process";
+import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
 } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
-import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
 	createPassThroughBreakers,
-	stubMpesaReversal,
-} from "@/test-support/mpesa";
+	stubDarajaReversal,
+} from "@/test-support/daraja";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -163,7 +163,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					sourceId: stripPrefix(intent.id),
 				}),
 			);
-			stubMpesaReversal(paymentRegistry, async () => {
+			stubDarajaReversal(paymentRegistry, async () => {
 				const originator = `oc_${randomUUID()}`;
 				return {
 					OriginatorConversationID: originator,

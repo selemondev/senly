@@ -14,7 +14,7 @@ import {
 	sumRefundAmountHeld,
 } from "@/core/payments/refund-reversal-claim";
 import { SendStateUnreadableError } from "@/core/payments/send-state";
-import { currentReversalRequest } from "@/core/providers/mpesa/reversal-requests";
+import { currentReversalRequest } from "@/core/providers/daraja/reversal-requests";
 import type { RefundResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";

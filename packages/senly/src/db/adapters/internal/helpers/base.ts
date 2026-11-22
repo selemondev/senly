@@ -29,7 +29,7 @@ import {
 	calculateLineTax,
 	type LineTaxCalculator,
 } from "@/core/ledger/tax-allocation";
-import type { DarajaOptions } from "@/core/providers/mpesa/settings";
+import type { DarajaOptions } from "@/core/providers/daraja/settings";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import type { InternalAdapter, SweepPage } from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";

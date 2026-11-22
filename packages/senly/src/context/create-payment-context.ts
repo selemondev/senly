@@ -19,11 +19,11 @@ import {
 
 import { RATE_LIMIT_CATEGORIES } from "../api/middlewares/rate-limit";
 import { ProviderRegistry } from "../payments/provider-registry";
+import { darajaOptions } from "../providers/daraja/settings";
 import {
 	isDevelopmentEnvironment,
 	providerEnvironment,
 } from "../providers/load";
-import { darajaOptions } from "../providers/mpesa/settings";
 import { createRuntimeEvents } from "../runtime/events";
 import { logStartupWarning } from "../runtime/instance";
 import { createServiceAppLogger } from "../runtime/logging";

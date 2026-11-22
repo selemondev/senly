@@ -25,7 +25,7 @@ import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
-import { createDarajaClient } from "@/core/providers/mpesa/client";
+import { createDarajaClient } from "@/core/providers/daraja/client";
 import { enqueueTestClockAdvance } from "@/core/queue/queues/jobs";
 import { resetRedis } from "@/core/redis";
 import {

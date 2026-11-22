@@ -4,7 +4,7 @@ import { EventsEnum, PaymentIntentStatus } from "@senly/shared";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
 
 import type { PaymentIntentResponse } from "../schemas";

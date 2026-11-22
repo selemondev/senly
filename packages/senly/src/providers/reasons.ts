@@ -1,13 +1,13 @@
 import type { InvalidVariableCode, VariableIssue } from "./types";
 
 const FIXES: Record<InvalidVariableCode, (variable: string) => string> = {
-	MPESA_ENVIRONMENT_UNKNOWN: (variable) =>
+	DARAJA_ENVIRONMENT_UNKNOWN: (variable) =>
 		`Set ${variable} to sandbox or production, or remove it to follow NODE_ENV.`,
-	MPESA_PRODUCTION_HOST_OUTSIDE_PRODUCTION: (variable) =>
+	DARAJA_PRODUCTION_HOST_OUTSIDE_PRODUCTION: (variable) =>
 		`Set NODE_ENV to production to use the production Daraja host, or set ${variable} to sandbox.`,
-	MPESA_SANDBOX_SHORT_CODE_IN_PRODUCTION: (variable) =>
+	DARAJA_SANDBOX_SHORT_CODE_IN_PRODUCTION: (variable) =>
 		`Set ${variable} to the paybill or till number issued for the app, or set DARAJA_ENVIRONMENT to sandbox (or NODE_ENV to development) to use the sandbox.`,
-	MPESA_SANDBOX_PASS_KEY_IN_PRODUCTION: (variable) =>
+	DARAJA_SANDBOX_PASS_KEY_IN_PRODUCTION: (variable) =>
 		`Set ${variable} to the passkey issued for the app, or set DARAJA_ENVIRONMENT to sandbox (or NODE_ENV to development) to use the sandbox.`,
 	CALLBACK_URL_NOT_HTTPS: (variable) =>
 		`Set ${variable} to an https:// URL. NODE_ENV production accepts only https callback URLs.`,
@@ -17,11 +17,11 @@ const FIXES: Record<InvalidVariableCode, (variable: string) => string> = {
 	ASSETS_DUPLICATE: (variable) => `List each symbol in ${variable} once.`,
 	ASSETS_UNKNOWN: (variable) =>
 		`List in ${variable} only symbols the network issues.`,
-	MPESA_TRANSACTION_TYPE_UNKNOWN: (variable) =>
+	DARAJA_TRANSACTION_TYPE_UNKNOWN: (variable) =>
 		`Set ${variable} to paybill or till, or remove it to send prompts to the business short code.`,
-	MPESA_TILL_NUMBER_INVALID: (variable) =>
+	DARAJA_TILL_NUMBER_INVALID: (variable) =>
 		`Set ${variable} to the 5 to 10 digit till number of the M-PESA Buy Goods account, or set DARAJA_TRANSACTION_TYPE to paybill.`,
-	MPESA_CALLBACK_SOURCE_IPS_INVALID: (variable) =>
+	DARAJA_CALLBACK_SOURCE_IPS_INVALID: (variable) =>
 		`Set ${variable} to at most 50 comma-separated IPv4 addresses, each four numbers from 0 to 255 separated by dots, such as 196.201.214.210.`,
 };
 

@@ -69,7 +69,7 @@ export const flagStkReconciliation = async (
 				{
 					customerId: intent.customer_id,
 					type: "ADJUSTMENT",
-					fundedByMpesa: true,
+					fundedByDaraja: true,
 					amount: quantizeToShillingMinorUnits(intent.amount),
 					paymentIntentId: intent.id,
 					idempotencyKey: `stk_reconciliation:${stripPrefix(intent.id)}`,

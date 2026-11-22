@@ -2,11 +2,11 @@ import { TransactionStatus } from "@senly/shared";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { sweepIntent } from "@/core/payments/status-sweeper";
-import { mapStkQueryResult } from "@/core/providers/mpesa";
-import { createDarajaClient } from "@/core/providers/mpesa/client";
-import type { STKQueryResponse } from "@/core/providers/mpesa/types";
+import { mapStkQueryResult } from "@/core/providers/daraja";
+import { createDarajaClient } from "@/core/providers/daraja/client";
+import type { STKQueryResponse } from "@/core/providers/daraja/types";
 import type { $fetch } from "@/core/utils/fetch";
-import { createTestMpesaAdapter } from "@/test-support/mpesa";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 
 const response = (overrides: Partial<STKQueryResponse>): STKQueryResponse => ({
 	ResponseCode: "0",
@@ -64,7 +64,7 @@ describe("mapStkQueryResult", () => {
 
 describe("status sweep over a Daraja query", () => {
 	test("ResultCode 17 fails the intent", async () => {
-		const adapter = createTestMpesaAdapter({
+		const adapter = createTestDarajaAdapter({
 			stkQuery: async () => response({ ResultCode: "17" }),
 		});
 		const onFailed = vi.fn(async () => {});
@@ -110,7 +110,7 @@ describe("M-PESA adapter unreceipted query", () => {
 				errorMessage: "The transaction does not Exist",
 			},
 		}) as unknown as typeof $fetch;
-		const adapter = createTestMpesaAdapter(createDarajaClient({ fetch }));
+		const adapter = createTestDarajaAdapter(createDarajaClient({ fetch }));
 
 		await expect(
 			adapter.gaps.unreceiptedQuery("ws_CO_281020261854402708374149"),

@@ -10,12 +10,12 @@ import {
 } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
-import { withInitiationClaim } from "@/test-support/initiation-claim";
 import {
-	createMpesaBreakers,
-	mpesaBreaker,
-	testMpesaFor,
-} from "@/test-support/mpesa";
+	createDarajaBreakers,
+	darajaBreaker,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
+import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
@@ -26,8 +26,8 @@ const workerContext = {
 const CLOCK_ID = "clock_01923f3a-7c2e-7000-8000-0000000000c1";
 
 const openBreakers = () => {
-	const breakers = createMpesaBreakers();
-	mpesaBreaker(breakers).open();
+	const breakers = createDarajaBreakers();
+	darajaBreaker(breakers).open();
 	return breakers;
 };
 
@@ -125,7 +125,7 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 			makeIntentAdapter(CLOCK_ID) as unknown as InternalAdapter,
 			{} as never,
 			openBreakers(),
-			testMpesaFor({ stkPush } as never),
+			testDarajaAdapterFor({ stkPush } as never),
 		);
 
 		expect(stkPush).toHaveBeenCalledTimes(1);
@@ -141,7 +141,7 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 				makeIntentAdapter(null) as unknown as InternalAdapter,
 				{} as never,
 				openBreakers(),
-				testMpesaFor({ stkPush } as never),
+				testDarajaAdapterFor({ stkPush } as never),
 			),
 		).rejects.toMatchObject({ code: "EOPENBREAKER" });
 
@@ -149,8 +149,8 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 	});
 
 	test("a clocked STK failure is not counted by the breaker", async () => {
-		const breakers = createMpesaBreakers();
-		const fire = vi.spyOn(mpesaBreaker(breakers), "fire");
+		const breakers = createDarajaBreakers();
+		const fire = vi.spyOn(darajaBreaker(breakers), "fire");
 
 		await expect(
 			handlePaymentInitiation(
@@ -159,7 +159,7 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 				makeIntentAdapter(CLOCK_ID) as unknown as InternalAdapter,
 				{} as never,
 				breakers,
-				testMpesaFor({
+				testDarajaAdapterFor({
 					stkPush: async () => {
 						throw new ApiError(
 							"Insufficient funds.",
@@ -171,7 +171,7 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 			),
 		).rejects.toBeInstanceOf(UnrecoverableError);
 		expect(fire).not.toHaveBeenCalled();
-		expect(mpesaBreaker(breakers).stats.failures).toBe(0);
+		expect(darajaBreaker(breakers).stats.failures).toBe(0);
 	});
 
 	test("a clocked STK query runs while the breaker is open", async () => {
@@ -195,7 +195,7 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 			makeIntentAdapter(CLOCK_ID) as unknown as InternalAdapter,
 			{ payment: { add } } as never,
 			openBreakers(),
-			testMpesaFor({ stkQuery } as never),
+			testDarajaAdapterFor({ stkQuery } as never),
 		);
 
 		expect(stkQuery).toHaveBeenCalledTimes(1);
@@ -217,7 +217,7 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 			db as never,
 			"2026-08-27" as never,
 			openBreakers(),
-			testMpesaFor({ reversalRequest } as never),
+			testDarajaAdapterFor({ reversalRequest } as never),
 		);
 
 		expect(reversalRequest).toHaveBeenCalledTimes(1);

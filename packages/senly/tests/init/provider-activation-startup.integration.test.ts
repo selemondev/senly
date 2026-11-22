@@ -15,13 +15,13 @@ import {
 
 import { createSenly } from "@/core/init";
 import { describeProviders } from "@/core/providers/catalog";
-import { darajaConsumerCredentials } from "@/core/providers/mpesa/apps";
-import { getCallbackTokenSecret } from "@/core/providers/mpesa/callback-token";
-import { resolveMpesaEnvironment } from "@/core/providers/mpesa/certificates";
+import { darajaConsumerCredentials } from "@/core/providers/daraja/apps";
+import { getCallbackTokenSecret } from "@/core/providers/daraja/callback-token";
+import { resolveDarajaEnvironment } from "@/core/providers/daraja/certificates";
 import {
 	generatePassword,
 	normalizeShortCode,
-} from "@/core/providers/mpesa/utils";
+} from "@/core/providers/daraja/utils";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
@@ -168,8 +168,8 @@ describeRedis("provider activation at startup", { timeout: 30_000 }, () => {
 			secret: "cs_acme_91bd",
 		});
 		expect(getCallbackTokenSecret()).toBe("cbt_acme_5d");
-		expect(normalizeShortCode()).toBe("600123");
-		expect(resolveMpesaEnvironment()).toBe("sandbox");
+		expect(configuredDarajaShortCode()).toBe("600123");
+		expect(resolveDarajaEnvironment()).toBe("sandbox");
 		const message =
 			"Payment providers: M-PESA active (ports collect; warnings: missing_variable DARAJA_INITIATOR_NAME | missing_variable DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD).";
 		expect(lines).toEqual([{ level: "warn", message }]);

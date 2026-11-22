@@ -21,7 +21,7 @@ import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
-import type { C2BCallbackBody } from "@/core/providers/mpesa/types";
+import type { C2BCallbackBody } from "@/core/providers/daraja/types";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestDatabase } from "@/test-support/pg-harness";

@@ -169,6 +169,12 @@ export {
 	paymentPromptLimitGuidance,
 	rateLimitGuidance,
 } from "./api-error-agent";
+export {
+	DARAJA_ACCOUNT_BALANCE_ERROR_CODES,
+	DARAJA_B2C_ERROR_CODES,
+	DARAJA_ERROR_CODES as DARAJA_COLLECT_ERROR_CODES,
+	DARAJA_REVERSAL_ERROR_CODES,
+} from "./providers/daraja/error-codes";
 export { DARAJA_ERROR_CODES } from "./providers/daraja/registry";
 
 export class ApiError extends Error {

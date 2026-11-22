@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { initSenly } from "@/core/init/base";
+import { resolveDarajaEnvironment } from "@/core/providers/daraja/certificates";
 import { inspectProviders } from "@/core/providers/load";
-import { resolveMpesaEnvironment } from "@/core/providers/mpesa/certificates";
 import type { SenlyOptions } from "@/core/types/init";
 
 const RUNTIME = Symbol.for("senly.runtime");
@@ -64,7 +64,7 @@ describe("Daraja environment selection at startup", () => {
 			vi.stubEnv("NODE_ENV", nodeEnv);
 			vi.stubEnv("SENLY_URL", "http://billing.acme.test");
 
-			expect(resolveMpesaEnvironment()).toBe("production");
+			expect(resolveDarajaEnvironment()).toBe("production");
 			expect(() => initSenly(options, neverInit)).not.toThrow();
 			const [mpesa] = (await inspectProviders()).providers;
 			expect(mpesa?.networks[0]?.reasons).toEqual([
@@ -83,7 +83,7 @@ describe("Daraja environment selection at startup", () => {
 			vi.stubEnv("NODE_ENV", nodeEnv);
 			vi.stubEnv("SENLY_URL", "http://billing.acme.test");
 
-			expect(resolveMpesaEnvironment()).toBe("sandbox");
+			expect(resolveDarajaEnvironment()).toBe("sandbox");
 			expect(() => initSenly(options, neverInit)).not.toThrow();
 			expect(perimeterWarned()).toBe(false);
 		},
@@ -130,13 +130,13 @@ describe("Daraja environment selection at startup", () => {
 		vi.stubEnv("DARAJA_ENVIRONMENT", "production");
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
 
-		expect(resolveMpesaEnvironment()).toBe("production");
+		expect(resolveDarajaEnvironment()).toBe("production");
 		const [mpesa] = (await inspectProviders()).providers;
 		expect(mpesa?.networks[0]?.reasons).toEqual([
 			expect.objectContaining({
 				kind: "invalid_variable",
 				variable: "DARAJA_BUSINESS_SHORT_CODE",
-				code: "MPESA_SANDBOX_SHORT_CODE_IN_PRODUCTION",
+				code: "DARAJA_SANDBOX_SHORT_CODE_IN_PRODUCTION",
 			}),
 		]);
 	});
@@ -153,7 +153,7 @@ describe("Daraja environment selection at startup", () => {
 				expect.objectContaining({
 					kind: "invalid_variable",
 					variable: "DARAJA_ENVIRONMENT",
-					code: "MPESA_PRODUCTION_HOST_OUTSIDE_PRODUCTION",
+					code: "DARAJA_PRODUCTION_HOST_OUTSIDE_PRODUCTION",
 					fix: expect.stringContaining("NODE_ENV to production"),
 				}),
 			]);
@@ -166,7 +166,7 @@ describe("Daraja environment selection at startup", () => {
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
 		vi.stubEnv("SENLY_URL", "https://billing.acme.test");
 
-		expect(resolveMpesaEnvironment()).toBe("sandbox");
+		expect(resolveDarajaEnvironment()).toBe("sandbox");
 		const report = await inspectProviders();
 		expect(report.mode).toBe("test");
 		expect(report.providers[0]?.status).toBe("active");
@@ -181,7 +181,7 @@ describe("Daraja environment selection at startup", () => {
 			expect.objectContaining({
 				kind: "invalid_variable",
 				variable: "DARAJA_ENVIRONMENT",
-				code: "MPESA_ENVIRONMENT_UNKNOWN",
+				code: "DARAJA_ENVIRONMENT_UNKNOWN",
 				fix: expect.stringContaining("sandbox or production"),
 			}),
 		]);

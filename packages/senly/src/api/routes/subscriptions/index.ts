@@ -101,7 +101,7 @@ import {
 	priceAvailability,
 	refuseUnsellablePrice,
 } from "@/core/prices/availability";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	enqueueInvoiceAutoCharge,
 	enqueueRefundInitiation,

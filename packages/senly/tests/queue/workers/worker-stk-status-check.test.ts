@@ -1,11 +1,11 @@
 import { describe, expect, test, vi } from "vitest";
 
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
-import { DarajaProviderError } from "@/core/providers/mpesa/client";
+import { DarajaProviderError } from "@/core/providers/daraja/client";
 import { handlePaymentStatusCheck } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
-import { testMpesaFor } from "@/test-support/mpesa";
+import { testDarajaAdapterFor } from "@/test-support/daraja";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
@@ -57,7 +57,7 @@ const runStatusCheck = async (resultCode: string) => {
 		intentAdapter as unknown as InternalAdapter,
 		{ payment: { add } } as never,
 		createProviderCircuitBreakers(),
-		testMpesaFor({
+		testDarajaAdapterFor({
 			stkQuery: async () => ({
 				ResponseCode: "0",
 				ResponseDescription:
@@ -132,7 +132,7 @@ const runFinalStatusCheck = async (stkQuery: () => Promise<unknown>) => {
 		} as unknown as InternalAdapter,
 		{ payment: { add } } as never,
 		createProviderCircuitBreakers(),
-		testMpesaFor({ stkQuery }),
+		testDarajaAdapterFor({ stkQuery }),
 	);
 
 	expect(add).not.toHaveBeenCalled();

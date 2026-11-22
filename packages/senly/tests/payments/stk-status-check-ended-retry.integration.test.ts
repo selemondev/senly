@@ -21,7 +21,7 @@ import {
 import { startInvoiceTokenPayment } from "@/core/api/routes/pay/index";
 import { requirePaymentPhoneNumber } from "@/core/api/routes/pay/link-payment";
 import { stripPrefix } from "@/core/db/utils";
-import { MPESA_ADAPTER_ID } from "@/core/providers/mpesa";
+import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusPoll,
@@ -336,7 +336,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			jobs.length = 0;
 			// SAFETY: the poll reads only id and gaps.unreceiptedQuery from the M-PESA adapter.
 			vi.spyOn(paymentRegistry, "adapter").mockReturnValue({
-				id: MPESA_ADAPTER_ID,
+				id: DARAJA_PROVIDER_ID,
 				gaps: {
 					unreceiptedQuery: async () => ({
 						ResponseCode: "0",

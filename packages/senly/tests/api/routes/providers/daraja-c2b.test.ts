@@ -20,7 +20,7 @@ import {
 	parseC2BCallback,
 	processC2BConfirmation,
 	processC2BValidation,
-} from "@/core/providers/mpesa/process";
+} from "@/core/providers/daraja/process";
 import {
 	c2bVerificationMarker,
 	isC2BConflictRecorded,
@@ -28,8 +28,8 @@ import {
 	markC2BReceiptConflicting,
 	recordC2BConfirmationBinding,
 	recordC2BValidationBinding,
-} from "@/core/providers/mpesa/status-query";
-import type { ParsedPullTransaction } from "@/core/providers/mpesa/types";
+} from "@/core/providers/daraja/status-query";
+import type { ParsedPullTransaction } from "@/core/providers/daraja/types";
 import type { RedisClient } from "@/core/types/redis";
 
 const callback = {

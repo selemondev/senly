@@ -3,7 +3,7 @@ import * as z from "zod";
 import type {
 	ParsedC2BCallback,
 	ParsedTransactionStatusResult,
-} from "@/core/providers/mpesa/types";
+} from "@/core/providers/daraja/types";
 import type {
 	PaymentCallbackJobData,
 	RefundResultJobData,

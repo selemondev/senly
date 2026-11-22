@@ -2,7 +2,7 @@ import { createFetch } from "@better-fetch/fetch";
 import * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
-import type { DarajaApp } from "@/core/providers/mpesa/apps";
+import type { DarajaApp } from "@/core/providers/daraja/apps";
 
 type FetchClient = ReturnType<typeof createFetch>;
 

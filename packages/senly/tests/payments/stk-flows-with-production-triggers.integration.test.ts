@@ -35,7 +35,7 @@ import {
 	stkAccountReference,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
-import type { ReversalRequest } from "@/core/providers/mpesa/types";
+import type { ReversalRequest } from "@/core/providers/daraja/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -50,12 +50,12 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
 	createPassThroughBreakers,
-	stubMpesaReversal,
-	testMpesaFor,
-} from "@/test-support/mpesa";
+	stubDarajaReversal,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -216,7 +216,7 @@ describe.skipIf(skip !== null)(
 		};
 
 		const statusQueryClient = (checkoutRequestId: string) =>
-			testMpesaFor({
+			testDarajaAdapterFor({
 				stkQuery: async () => ({
 					ResponseCode: "0",
 					ResponseDescription: "accepted",
@@ -553,7 +553,7 @@ describe.skipIf(skip !== null)(
 				ResponseCode: "0",
 				ResponseDescription: "Accept the service request successfully.",
 			}));
-			stubMpesaReversal(paymentRegistry, reverse);
+			stubDarajaReversal(paymentRegistry, reverse);
 
 			const outcome = await outcomeOf(
 				handleRefundInitiation(
@@ -619,7 +619,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				testMpesaFor(client as never),
+				testDarajaAdapterFor(client as never),
 			);
 
 			const stored = await kit.internalAdapter.findPaymentIntentById(intent.id);

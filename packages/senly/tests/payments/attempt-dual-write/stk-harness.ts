@@ -11,8 +11,8 @@ import {
 	updatePaymentIntent,
 } from "@/core/api/routes/payment-intents/index";
 import { stripPrefix } from "@/core/db/utils";
-import { MPESA_ADAPTER_ID } from "@/core/providers/mpesa";
-import { processStkCallback } from "@/core/providers/mpesa/process";
+import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
+import { processStkCallback } from "@/core/providers/daraja/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -30,6 +30,10 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createDarajaBreakers,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import type {
 	DirectEndpoint,
 	DirectEndpointInput,
@@ -42,7 +46,6 @@ import {
 	schemaWithout,
 	startMigratedDatabase,
 } from "@/test-support/migrated-database";
-import { createMpesaBreakers, testMpesaFor } from "@/test-support/mpesa";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
@@ -168,7 +171,7 @@ export const startStkHarness = async (
 	const pushPlans: StkPushPlan[] = [];
 	const queryResults = new Map<string, string>();
 	// SAFETY: the initiation, status-check and callback workers call only stkPush and stkQuery.
-	const daraja = testMpesaFor({
+	const daraja = testDarajaAdapterFor({
 		stkPush: async () => {
 			const plan = pushPlans.shift();
 			if (!plan) throw new Error("no STK push was expected");
@@ -196,9 +199,9 @@ export const startStkHarness = async (
 			};
 		},
 	} as never);
-	const breakers = createMpesaBreakers();
+	const breakers = createDarajaBreakers();
 	vi.spyOn(
-		breakers.providers.calls(MPESA_ADAPTER_ID),
+		breakers.providers.calls(DARAJA_PROVIDER_ID),
 		"guardUntyped",
 	).mockImplementation(async (_network, _method, run) => {
 		const timesOut = pushPlans[0]?.kind === "time_out";

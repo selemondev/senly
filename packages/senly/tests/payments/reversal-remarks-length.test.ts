@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createDarajaClient } from "@/core/providers/mpesa/client";
+import { createDarajaClient } from "@/core/providers/daraja/client";
 import type { $fetch } from "@/core/utils/fetch";
-import { createTestMpesaAdapter } from "@/test-support/mpesa";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 
 const fetchMock = vi.fn();
 // SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
@@ -30,7 +30,7 @@ describe("Daraja reversal Remarks", () => {
 	});
 
 	it("sends Remarks of at least 2 characters when the refund description is one character", async () => {
-		const adapter = createTestMpesaAdapter(
+		const adapter = createTestDarajaAdapter(
 			createDarajaClient({ baseURL: "https://acme.test/api/billing", fetch }),
 		);
 

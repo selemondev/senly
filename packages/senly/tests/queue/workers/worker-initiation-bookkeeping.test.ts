@@ -3,8 +3,8 @@ import { UnrecoverableError } from "bullmq";
 import { describe, expect, test, vi } from "vitest";
 
 import { PaymentProgress } from "@/core/payments/progress-events";
-import { processStkCallback } from "@/core/providers/mpesa/process";
-import type { STKPushResponse } from "@/core/providers/mpesa/types";
+import { processStkCallback } from "@/core/providers/daraja/process";
+import type { STKPushResponse } from "@/core/providers/daraja/types";
 import {
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
@@ -13,12 +13,12 @@ import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { withInitiationClaim } from "@/test-support/initiation-claim";
 import {
 	createPassThroughBreakers,
-	fakeMpesaBreaker,
-	testMpesaFor,
-} from "@/test-support/mpesa";
+	fakeDarajaBreaker,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
+import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
@@ -154,7 +154,7 @@ describe("payment initiation job re-run", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			testMpesaFor(client),
+			testDarajaAdapterFor(client),
 		);
 
 		expect({
@@ -184,7 +184,7 @@ describe("payment initiation job re-run", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			testMpesaFor(client),
+			testDarajaAdapterFor(client),
 		);
 
 		expect(pushes).toHaveLength(0);
@@ -212,7 +212,7 @@ describe("payment initiation job re-run", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			testMpesaFor(client),
+			testDarajaAdapterFor(client),
 		);
 		expect(intent.provider_transaction_id).toBeNull();
 		const [statusCheck] = added;
@@ -227,7 +227,7 @@ describe("payment initiation job re-run", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			testMpesaFor(client),
+			testDarajaAdapterFor(client),
 		);
 		const callback = await processStkCallback(
 			{
@@ -269,7 +269,7 @@ describe("payment initiation after a definitive STK rejection", () => {
 				adapter,
 				queues as never,
 				passThroughBreaker as never,
-				testMpesaFor(client),
+				testDarajaAdapterFor(client),
 			);
 
 		await expect(run()).rejects.toBeInstanceOf(UnrecoverableError);
@@ -336,7 +336,7 @@ describe("status check left over from an earlier confirm attempt", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			testMpesaFor(client),
+			testDarajaAdapterFor(client),
 		);
 
 		expect({ queried, queued: added }).toEqual({ queried: [], queued: [] });
@@ -362,7 +362,7 @@ describe("status check left over from an earlier confirm attempt", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			testMpesaFor(client),
+			testDarajaAdapterFor(client),
 		);
 
 		expect({
@@ -405,7 +405,7 @@ describe("status check left over from an earlier confirm attempt", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			testMpesaFor(client),
+			testDarajaAdapterFor(client),
 		);
 
 		expect({
@@ -443,7 +443,7 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 			adapter,
 			recordingQueues().queues as never,
 			breaker as never,
-			testMpesaFor(client),
+			testDarajaAdapterFor(client),
 		);
 
 	test("a definitive rejection leaves the new attempt's claim and error alone", async () => {
@@ -468,7 +468,7 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 
 	test("an open breaker leaves the new attempt's claim alone", async () => {
 		const { intent, adapter, reconfirm } = reconfirmDuringPush();
-		const openBreaker = fakeMpesaBreaker(async () => {
+		const openBreaker = fakeDarajaBreaker(async () => {
 			reconfirm();
 			throw Object.assign(new Error("Breaker is open"), {
 				code: "EOPENBREAKER",
@@ -525,7 +525,7 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 		const { intent, adapter, reconfirm } = reconfirmDuringPush();
 		const { added, queues } = recordingQueues();
 		const late = Promise.withResolvers<STKPushResponse>();
-		const timingOutBreaker = fakeMpesaBreaker(async (run) => {
+		const timingOutBreaker = fakeDarajaBreaker(async (run) => {
 			void run();
 			throw new TypeError("socket hang up");
 		});
@@ -536,7 +536,7 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 			adapter,
 			queues as never,
 			timingOutBreaker as never,
-			testMpesaFor({ stkPush: () => late.promise }),
+			testDarajaAdapterFor({ stkPush: () => late.promise }),
 		);
 		reconfirm();
 		late.resolve(ack(1));
@@ -591,7 +591,7 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 			adapter,
 			recordingQueues().queues as never,
 			passThroughBreaker as never,
-			testMpesaFor(client),
+			testDarajaAdapterFor(client),
 		).catch(() => {});
 
 		expect(
@@ -625,7 +625,7 @@ describe("status-check scheduling fails after the prompt was stored", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			testMpesaFor({ stkPush: async () => ack(1) }),
+			testDarajaAdapterFor({ stkPush: async () => ack(1) }),
 		);
 
 		const callback = await processStkCallback(

@@ -18,16 +18,16 @@ import {
 	markPayoutInitiationExhausted,
 } from "@/core/payouts/initiation";
 import { handlePayoutResult } from "@/core/payouts/result";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
-import { markRequestNotSent } from "@/core/providers/mpesa/initiation-outcome";
-import { issuedRequestKey } from "@/core/providers/mpesa/issued-requests";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { markRequestNotSent } from "@/core/providers/daraja/initiation-outcome";
+import { issuedRequestKey } from "@/core/providers/daraja/issued-requests";
 import type { PayoutRecord } from "@/core/types/context";
 import {
-	createMpesaBreakers,
-	createRefusingMpesaAdapter,
-	mpesaBreaker,
+	createDarajaBreakers,
+	createInactiveDarajaAdapter,
+	darajaBreaker,
 	shutdownBreakers,
-} from "@/test-support/mpesa";
+} from "@/test-support/daraja";
 import type { PayoutHarness } from "@/test-support/payout-harness";
 import {
 	ack,
@@ -366,7 +366,7 @@ describe.skipIf(skip !== null)(
 
 			test("releases the claim and rethrows when the circuit breaker refuses the call", async () => {
 				const payout = await h.seedPayout();
-				mpesaBreaker(h.breakers).open();
+				darajaBreaker(h.breakers).open();
 
 				await expect(initiate(payout.id)).rejects.toMatchObject({
 					code: "EOPENBREAKER",
@@ -381,7 +381,7 @@ describe.skipIf(skip !== null)(
 				expect(meta(released).initiation_outcome).toBeUndefined();
 				expect(statusChecks()).toHaveLength(0);
 
-				mpesaBreaker(h.breakers).close();
+				darajaBreaker(h.breakers).close();
 				await initiate(payout.id);
 				expect(h.client.b2cPayment).toHaveBeenCalledTimes(1);
 				expect((await h.reload(payout.id)).conversation_id).not.toBeNull();
@@ -560,8 +560,8 @@ describe.skipIf(skip !== null)(
 			test("fails a payout queued while M-PESA is inactive with payment_method_inactive, sends nothing and leaves the breaker closed", async () => {
 				const payout = await h.seedPayout();
 				// SAFETY: the harness client mocks only the methods the payout path calls, and the wrapper replaces b2cPayment before any call.
-				const refusing = createRefusingMpesaAdapter(h.client as never);
-				const breakers = createMpesaBreakers(refusing);
+				const refusing = createInactiveDarajaAdapter(h.client as never);
+				const breakers = createDarajaBreakers(refusing);
 
 				let cause: unknown = null;
 				for (let attempt = 1; attempt <= 6; attempt += 1) {
@@ -581,7 +581,7 @@ describe.skipIf(skip !== null)(
 						cause = error;
 					});
 				}
-				const { opened, closed } = mpesaBreaker(breakers);
+				const { opened, closed } = darajaBreaker(breakers);
 				shutdownBreakers(breakers);
 				await exhaust(payout.id, cause);
 

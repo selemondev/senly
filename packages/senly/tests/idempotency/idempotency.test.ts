@@ -14,7 +14,7 @@ import {
 	hashIdempotencyRequest,
 	settleIdempotencyFailure,
 } from "@/core/idempotency";
-import { buildDarajaStkEventFingerprint } from "@/core/providers/mpesa/idempotency";
+import { buildDarajaStkEventFingerprint } from "@/core/providers/daraja/idempotency";
 import type {
 	IdempotencyRecord,
 	IdempotencyRecordStatus,

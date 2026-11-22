@@ -22,8 +22,8 @@ import { SendStateUnreadableError } from "@/core/payments/send-state";
 import {
 	CALLBACK_TOKEN_TTL_SECONDS,
 	signCallbackToken,
-} from "@/core/providers/mpesa/callback-token";
-import { processStkCallback } from "@/core/providers/mpesa/process";
+} from "@/core/providers/daraja/callback-token";
+import { processStkCallback } from "@/core/providers/daraja/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -34,10 +34,10 @@ import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
-	createMpesaRegistry,
+	createDarajaRegistry,
 	createPassThroughBreakers,
-	testMpesaFor,
-} from "@/test-support/mpesa";
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -46,7 +46,7 @@ import {
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
 
-const paymentRegistry = createMpesaRegistry();
+const paymentRegistry = createDarajaRegistry();
 
 const skip = integrationUnavailableReason();
 
@@ -267,7 +267,7 @@ describe.skipIf(skip !== null)(
 						kit.internalAdapter,
 						queues,
 						createPassThroughBreakers(),
-						testMpesaFor(client as never),
+						testDarajaAdapterFor(client as never),
 					).finally(() => {
 						finished += 1;
 						releaseWhenOthersSettle();
@@ -332,7 +332,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				createPassThroughBreakers(),
-				testMpesaFor(client as never),
+				testDarajaAdapterFor(client as never),
 			);
 			await callbackCommit;
 
@@ -473,7 +473,7 @@ describe.skipIf(skip !== null)(
 						kit.internalAdapter,
 						queues,
 						createPassThroughBreakers(),
-						testMpesaFor(client as never),
+						testDarajaAdapterFor(client as never),
 					);
 
 				await run();

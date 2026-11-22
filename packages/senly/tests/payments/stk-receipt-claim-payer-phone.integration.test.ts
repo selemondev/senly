@@ -25,7 +25,7 @@ import {
 	resolveReversalTransactionId,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
-import type { ReversalRequest } from "@/core/providers/mpesa/types";
+import type { ReversalRequest } from "@/core/providers/daraja/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -41,9 +41,9 @@ import type {
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
 	createPassThroughBreakers,
-	stubMpesaReversal,
-	testMpesaFor,
-} from "@/test-support/mpesa";
+	stubDarajaReversal,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -203,7 +203,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				testMpesaFor({ stkQuery } as never),
+				testDarajaAdapterFor({ stkQuery } as never),
 			);
 			for (const job of await queues.payment.getJobs([
 				"waiting",
@@ -218,7 +218,11 @@ describe.skipIf(skip !== null)(
 					kit.internalAdapter,
 					kit.adapter,
 					DEFAULT_VERSION,
-					{ queues, breakers, mpesaFor: testMpesaFor({ stkQuery } as never) },
+					{
+						queues,
+						breakers,
+						mpesaFor: testDarajaAdapterFor({ stkQuery } as never),
+					},
 				);
 			}
 
@@ -286,7 +290,7 @@ describe.skipIf(skip !== null)(
 				ResponseCode: "0",
 				ResponseDescription: "Accept the service request successfully.",
 			}));
-			stubMpesaReversal(paymentRegistry, reverse);
+			stubDarajaReversal(paymentRegistry, reverse);
 			await handleRefundInitiation(
 				{
 					refund_id: refund.id,

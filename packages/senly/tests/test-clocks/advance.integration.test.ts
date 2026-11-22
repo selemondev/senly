@@ -25,7 +25,7 @@ import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
-import { createDarajaClient } from "@/core/providers/mpesa/client";
+import { createDarajaClient } from "@/core/providers/daraja/client";
 import { enqueueTestClockAdvance } from "@/core/queue/queues/jobs";
 import { resetRedis } from "@/core/redis";
 import {
@@ -44,7 +44,7 @@ import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION, type ApiVersion } from "@/core/utils/version";
-import { createTestMpesaAdapter } from "@/test-support/mpesa";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -140,7 +140,7 @@ describe.skipIf(unavailable !== null)(
 			queues,
 			apiVersion: DEFAULT_VERSION,
 			breakers: createProviderCircuitBreakers(),
-			mpesa: createTestMpesaAdapter(
+			mpesa: createTestDarajaAdapter(
 				createDarajaClient({ getBaseURL: () => BASE_URL }),
 			),
 		});

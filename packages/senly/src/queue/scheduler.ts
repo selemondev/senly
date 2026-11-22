@@ -1,4 +1,4 @@
-import { isDarajaPullConfigured } from "../providers/mpesa/utils";
+import { isDarajaPullConfigured } from "../providers/daraja/utils";
 import type { InternalQueues } from "../types/queues.interface";
 import { enqueueWebhookReconciliation } from "./queues/jobs";
 export const registerScheduledJobs = async (

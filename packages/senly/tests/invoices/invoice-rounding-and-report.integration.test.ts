@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { formatInvoiceNumber } from "@/core/invoices/invoice-number";
-import * as simulatorFetch from "@/core/providers/mpesa/simulator/fetch";
+import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
 
 import {
 	billingAppUnavailable,

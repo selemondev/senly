@@ -1,13 +1,7 @@
-import {
-	type DarajaApp,
-	darajaCredentialSources,
-	darajaInitiatorName,
-} from "@/core/providers/mpesa/apps";
+import { type DarajaApp, darajaInitiator } from "@/core/providers/daraja/apps";
+import { darajaSettings } from "@/core/providers/daraja/settings";
 
 export const isDarajaInitiatorConfigured = (app: DarajaApp): boolean => {
-	const sources = darajaCredentialSources(app);
-	return Boolean(
-		darajaInitiatorName(app) &&
-		(sources.securityCredential || sources.password),
-	);
+	const settings = darajaSettings();
+	return settings !== null && darajaInitiator(settings, app) !== undefined;
 };

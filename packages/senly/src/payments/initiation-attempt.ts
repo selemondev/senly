@@ -7,7 +7,7 @@ import type {
 import { stkInitiationAttemptLifecycle } from "@senly/machines/stk_initiation_attempt/stk_initiation_attempt.transition.machine";
 import * as z from "zod";
 
-import { isInitiationOutcomeUnknown } from "@/core/providers/mpesa/initiation-outcome";
+import { isInitiationOutcomeUnknown } from "@/core/providers/daraja/initiation-outcome";
 import type { PaymentIntentResponse } from "@/core/schemas";
 
 import { readSendState, whenSendStateUnreadable } from "./send-state";

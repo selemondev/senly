@@ -27,7 +27,7 @@ import {
 	isC2BContradicted,
 	issueTransactionStatusQuery,
 	restoreC2BConfirmation,
-} from "@/core/providers/mpesa/status-query";
+} from "@/core/providers/daraja/status-query";
 import { enqueueC2BTransactionStatusVerification } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";

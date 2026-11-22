@@ -37,11 +37,11 @@ import { meterCreateSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
 	createPassThroughBreakers,
-	stubMpesaReversal,
-} from "@/test-support/mpesa";
+	stubDarajaReversal,
+} from "@/test-support/daraja";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -120,7 +120,7 @@ describe.skipIf(skip !== null)(
 		beforeEach(async () => {
 			await kit.reset();
 			reversals.clear();
-			stubMpesaReversal(paymentRegistry, async (input) => {
+			stubDarajaReversal(paymentRegistry, async (input) => {
 				const sent = reversals.get(input.transaction_id) ?? [];
 				sent.push(input.amount);
 				reversals.set(input.transaction_id, sent);

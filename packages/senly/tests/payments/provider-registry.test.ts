@@ -15,21 +15,21 @@ import {
 } from "@/core/payments/provider-registry";
 import { activate } from "@/core/providers/activation";
 import { PROVIDER_CATALOG } from "@/core/providers/catalog";
-import { createDarajaClient } from "@/core/providers/mpesa/client";
-import { refuseDarajaRequests } from "@/core/providers/mpesa/inactive-client";
-import { classifyProviderInitiationFailure } from "@/core/providers/mpesa/initiation-outcome";
+import { createDarajaClient } from "@/core/providers/daraja/client";
+import { refuseDarajaRequests } from "@/core/providers/daraja/inactive-client";
+import { classifyProviderInitiationFailure } from "@/core/providers/daraja/initiation-outcome";
 import type { EnvSnapshot } from "@/core/providers/types";
-import { fireDaraja } from "@/core/queue/workers/worker";
+import { callDarajaThroughBreaker } from "@/core/queue/workers/worker";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import {
-	createMpesaBreakers,
-	createMpesaRegistry,
-	createRefusingMpesaAdapter,
-	createTestMpesaAdapter,
-	mpesaBreaker,
+	createDarajaBreakers,
+	createDarajaRegistry,
+	createInactiveDarajaAdapter,
+	createTestDarajaAdapter,
+	darajaBreaker,
 	shutdownBreakers,
-} from "@/test-support/mpesa";
+} from "@/test-support/daraja";
 
 type InboundRoute = InboundPort["routes"][number];
 
@@ -72,7 +72,7 @@ const registrationCode = (register: () => unknown): string | null => {
 	}
 };
 
-const mpesaReport = (env: Record<string, string>) =>
+const darajaReport = (env: Record<string, string>) =>
 	activate({
 		catalog: PROVIDER_CATALOG,
 		env: { NODE_ENV: "test", ...env } as EnvSnapshot,
@@ -150,7 +150,7 @@ describe("ProviderRegistry", () => {
 	});
 
 	test("registers today's M-PESA adapter", () => {
-		const registry = new ProviderRegistry().register(createTestMpesaAdapter());
+		const registry = new ProviderRegistry().register(createTestDarajaAdapter());
 
 		expect(registry.has(PaymentProviders.DARAJA)).toBe(true);
 	});
@@ -220,7 +220,7 @@ describe("ProviderRegistry registration asserts", () => {
 	});
 
 	test("refuses an inbound route whose method and path another provider serves", () => {
-		const registry = new ProviderRegistry().register(createTestMpesaAdapter());
+		const registry = new ProviderRegistry().register(createTestDarajaAdapter());
 
 		expect(
 			registrationCode(() =>
@@ -249,7 +249,7 @@ describe("ProviderRegistry registration asserts", () => {
 
 	test("registers two adapters with distinct networks and routes", () => {
 		const registry = new ProviderRegistry()
-			.register(createTestMpesaAdapter())
+			.register(createTestDarajaAdapter())
 			.register(
 				fakeAdapter("ACME", [{ id: "acme", flow: "PUSH_PROMPT" }], {
 					send: true,
@@ -262,15 +262,15 @@ describe("ProviderRegistry registration asserts", () => {
 	});
 
 	test("refuses Daraja when the activation report marks M-PESA inactive", () => {
-		const registry = new ProviderRegistry(mpesaReport({}));
+		const registry = new ProviderRegistry(darajaReport({}));
 
 		expect(
-			registrationCode(() => registry.register(createTestMpesaAdapter())),
+			registrationCode(() => registry.register(createTestDarajaAdapter())),
 		).toBe("PROVIDER_NOT_ACTIVE");
 	});
 
 	test("registers Daraja when the activation report marks M-PESA active", () => {
-		const registry = new ProviderRegistry(mpesaReport(MPESA_COLLECT)).register(
+		const registry = new ProviderRegistry(darajaReport(MPESA_COLLECT)).register(
 			fakeAdapter(
 				PaymentProviders.DARAJA,
 				[{ id: "mpesa", flow: "PUSH_PROMPT" }],
@@ -301,7 +301,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 
 	test("a buyer refusal carries the buyer message and no configuration detail", () => {
 		const env = { ...MPESA_COLLECT, DARAJA_ENVIRONMENT: "staging-7f3a" };
-		const error = refusalOf(new ProviderRegistry(mpesaReport(env)), "buyer");
+		const error = refusalOf(new ProviderRegistry(darajaReport(env)), "buyer");
 		const body = JSON.stringify(errorResponse(error, "req_buyer").body);
 
 		expect(error.context).toEqual({ provider: "mpesa" });
@@ -317,7 +317,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 			"SENLY_URL",
 			"missing_variable",
 			"invalid_variable",
-			"MPESA_ENVIRONMENT_UNKNOWN",
+			"DARAJA_ENVIRONMENT_UNKNOWN",
 			"staging-7f3a",
 		]) {
 			expect(body).not.toContain(detail);
@@ -325,7 +325,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 	});
 
 	test("an operator refusal names each missing variable of an unset network", () => {
-		const error = refusalOf(new ProviderRegistry(mpesaReport({})), "operator");
+		const error = refusalOf(new ProviderRegistry(darajaReport({})), "operator");
 
 		expect(error.errorCode).toBe("PAYMENT_METHOD_INACTIVE");
 		expect(error.statusCode).toBe(400);
@@ -358,7 +358,10 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 
 	test("an operator refusal names the reason code, variable and fix and never a value", () => {
 		const env = { ...MPESA_COLLECT, DARAJA_ENVIRONMENT: "staging-7f3a" };
-		const error = refusalOf(new ProviderRegistry(mpesaReport(env)), "operator");
+		const error = refusalOf(
+			new ProviderRegistry(darajaReport(env)),
+			"operator",
+		);
 		const serialized = JSON.stringify({
 			message: error.message,
 			context: error.context,
@@ -366,7 +369,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 		});
 
 		expect(error.guidance?.action).toContain(
-			"invalid_variable DARAJA_ENVIRONMENT (MPESA_ENVIRONMENT_UNKNOWN): Set DARAJA_ENVIRONMENT to sandbox or production, or remove it to follow NODE_ENV",
+			"invalid_variable DARAJA_ENVIRONMENT (DARAJA_ENVIRONMENT_UNKNOWN): Set DARAJA_ENVIRONMENT to sandbox or production, or remove it to follow NODE_ENV",
 		);
 		for (const value of Object.values(env)) {
 			expect(serialized).not.toContain(value);
@@ -378,7 +381,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 
 		await expect(
 			initiateProviderPayment(
-				new ProviderRegistry(mpesaReport({})),
+				new ProviderRegistry(darajaReport({})),
 				queues,
 				intent(),
 			),
@@ -387,8 +390,8 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 	});
 
 	test("a test-clock adapter serves only rows on a test clock while M-PESA is inactive", () => {
-		const adapter = createTestMpesaAdapter();
-		const registry = new ProviderRegistry(mpesaReport({})).registerTwin(
+		const adapter = createTestDarajaAdapter();
+		const registry = new ProviderRegistry(darajaReport({})).registerTwin(
 			adapter,
 		);
 
@@ -415,7 +418,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 describe("refuseDarajaRequests", () => {
 	test("an inactive network refuses every send and makes no HTTP call", async () => {
 		const fetch = vi.fn();
-		const registry = new ProviderRegistry(mpesaReport({}));
+		const registry = new ProviderRegistry(darajaReport({}));
 		const client = refuseDarajaRequests(
 			createDarajaClient({
 				fetch: fetch as unknown as NonNullable<
@@ -483,20 +486,20 @@ describe("refuseDarajaRequests", () => {
 	});
 
 	test("ten refused calls through the provider:daraja:mpesa breaker leave it closed", async () => {
-		const adapter = createRefusingMpesaAdapter(
+		const adapter = createInactiveDarajaAdapter(
 			createDarajaClient(),
-			new ProviderRegistry(mpesaReport({})),
+			new ProviderRegistry(darajaReport({})),
 		);
-		const breakers = createMpesaBreakers(adapter);
+		const breakers = createDarajaBreakers(adapter);
 
 		for (let call = 0; call < 10; call += 1) {
 			await expect(
-				fireDaraja(breakers, null, "collect.query", () =>
+				callDarajaThroughBreaker(breakers, null, "collect.query", () =>
 					adapter.client.stkQuery({ checkout_request_id: "ws_CO_1" }),
 				),
 			).rejects.toMatchObject({ errorCode: "PAYMENT_METHOD_INACTIVE" });
 		}
-		const { opened, closed } = mpesaBreaker(breakers);
+		const { opened, closed } = darajaBreaker(breakers);
 		shutdownBreakers(breakers);
 
 		expect({ opened, closed }).toEqual({ opened: false, closed: true });
@@ -507,7 +510,7 @@ describe("initiateProviderPayment job", () => {
 	test("enqueues a payment-initiation job with the intent's fields", async () => {
 		const { queues, added } = captureQueues();
 
-		await initiateProviderPayment(createMpesaRegistry(), queues, intent());
+		await initiateProviderPayment(createDarajaRegistry(), queues, intent());
 
 		expect(added).toHaveLength(1);
 		expect(added[0]!.name).toBe(`payment:initiate:${PaymentProviders.DARAJA}`);
@@ -520,7 +523,7 @@ describe("initiateProviderPayment job", () => {
 });
 
 describe("initiateProviderPayment", () => {
-	const registry = createMpesaRegistry();
+	const registry = createDarajaRegistry();
 
 	test("routes a Daraja intent through the registry and enqueues it", async () => {
 		const { queues, added } = captureQueues();

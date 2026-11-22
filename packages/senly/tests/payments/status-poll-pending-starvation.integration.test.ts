@@ -11,7 +11,7 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import { MPESA_ADAPTER_ID } from "@/core/providers/mpesa";
+import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
 import { handlePaymentStatusPoll } from "@/core/queue/workers/worker";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
@@ -76,7 +76,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const queried = new Set<string>();
 			// SAFETY: the poll reads only id and gaps.unreceiptedQuery from the M-PESA adapter.
 			vi.spyOn(paymentRegistry, "adapter").mockReturnValue({
-				id: MPESA_ADAPTER_ID,
+				id: DARAJA_PROVIDER_ID,
 				gaps: {
 					unreceiptedQuery: async (reference: string) => {
 						queried.add(reference);

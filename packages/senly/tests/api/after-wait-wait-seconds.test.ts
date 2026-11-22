@@ -2,7 +2,7 @@ import { ApiError } from "@senly/errors";
 import { describe, expect, test } from "vitest";
 
 import { errorResponse } from "@/core/api/error-response";
-import { assertDarajaCallbackSourceNotBlocked } from "@/core/providers/mpesa/callback-failure-limit";
+import { assertDarajaCallbackSourceNotBlocked } from "@/core/providers/daraja/callback-failure-limit";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
 

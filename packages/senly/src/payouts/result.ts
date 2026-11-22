@@ -13,7 +13,7 @@ import { runWithTransaction } from "@/core/context";
 import { now, realClock } from "@/core/context/clock";
 import { runCustomerBalanceEffects } from "@/core/customer-balance";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
-import { recordCallbackOutcome } from "@/core/providers/mpesa/callback-log";
+import { recordCallbackOutcome } from "@/core/providers/daraja/callback-log";
 import {
 	runOnRowClock,
 	storedProviderPayload,

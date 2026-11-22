@@ -15,7 +15,7 @@ import {
 import { startInvoiceTokenPayment } from "@/core/api/routes/pay/index";
 import { requirePaymentPhoneNumber } from "@/core/api/routes/pay/link-payment";
 import { stripPrefix } from "@/core/db/utils";
-import { MPESA_ADAPTER_ID } from "@/core/providers/mpesa";
+import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
 import {
 	handlePaymentStatusCheck,
 	handlePaymentStatusPoll,
@@ -23,7 +23,10 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createMpesaBreakers, testMpesaFor } from "@/test-support/mpesa";
+import {
+	createDarajaBreakers,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -195,14 +198,14 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					context,
 					kit.internalAdapter,
 					queues,
-					createMpesaBreakers(),
-					testMpesaFor({ stkQuery: async () => pending } as never),
+					createDarajaBreakers(),
+					testDarajaAdapterFor({ stkQuery: async () => pending } as never),
 				);
 			}
 
 			// SAFETY: the poll reads only id and gaps.unreceiptedQuery from the M-PESA adapter.
 			vi.spyOn(paymentRegistry, "adapter").mockReturnValue({
-				id: MPESA_ADAPTER_ID,
+				id: DARAJA_PROVIDER_ID,
 				gaps: { unreceiptedQuery: async () => pending },
 			} as never);
 			let polls = 0;

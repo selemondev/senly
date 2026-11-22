@@ -29,7 +29,7 @@ import {
 	updatePaymentIntent,
 } from "@/core/api/routes/payment-intents/index";
 import { stripPrefix } from "@/core/db/utils";
-import { processStkCallback } from "@/core/providers/mpesa/process";
+import { processStkCallback } from "@/core/providers/daraja/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -48,7 +48,10 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createPassThroughBreakers, testMpesaFor } from "@/test-support/mpesa";
+import {
+	createPassThroughBreakers,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -347,7 +350,7 @@ describe.skipIf(skip !== null)(
 
 			const breakers = createPassThroughBreakers();
 			const pushed: number[] = [];
-			const daraja = testMpesaFor({
+			const daraja = testDarajaAdapterFor({
 				stkPush: async ({ amount }: { amount: number }) => {
 					pushed.push(amount);
 					return {

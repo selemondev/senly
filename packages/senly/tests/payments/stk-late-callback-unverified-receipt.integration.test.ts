@@ -23,12 +23,12 @@ import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { stripPrefix } from "@/core/db/utils";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
-import { processTransactionStatusResult } from "@/core/providers/mpesa/process";
+import { processTransactionStatusResult } from "@/core/providers/daraja/process";
 import {
 	darajaSettings,
 	installDarajaSettings,
-} from "@/core/providers/mpesa/settings";
-import { formatDarajaTimestamp } from "@/core/providers/mpesa/time";
+} from "@/core/providers/daraja/settings";
+import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
@@ -39,11 +39,11 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
-	createMpesaBreakers,
+	createDarajaBreakers,
 	createPassThroughBreakers,
-	stubMpesaReversal,
-	testMpesaFor,
-} from "@/test-support/mpesa";
+	stubDarajaReversal,
+	testDarajaAdapterFor,
+} from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -184,7 +184,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		};
 
 		const darajaClientFor = (checkout: string, merchant: string) =>
-			testMpesaFor({
+			testDarajaAdapterFor({
 				stkQuery: async () => ({
 					ResponseCode: "0",
 					ResponseDescription:
@@ -207,7 +207,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				},
 			} as never);
 
-		const breakers = createMpesaBreakers();
+		const breakers = createDarajaBreakers();
 
 		const runQueued = async (checkout: string, merchant: string) => {
 			for (const job of jobs.splice(0)) {
@@ -755,7 +755,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				ResponseCode: "0",
 				ResponseDescription: "Accept the service request successfully.",
 			}));
-			stubMpesaReversal(paymentRegistry, reverse);
+			stubDarajaReversal(paymentRegistry, reverse);
 
 			const created = (await (
 				createRefund(rateLimiters) as unknown as DirectEndpoint
