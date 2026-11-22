@@ -54,6 +54,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				customer_id: customerId,
 				amount: 150_000,
 				phone_number: "254708374149",
+				payment_provider: "DARAJA",
 			});
 			const id = `pi_${intentId}`;
 			const confirmed = await db.internal.confirmPaymentIntent(id);

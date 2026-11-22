@@ -130,8 +130,8 @@ describe.skipIf(skip !== null)(
 		}): Promise<string[]> => {
 			const { rows } = await kit.pool.query<{ id: string }>(
 				`insert into payment_intents
-				   (id, customer_id, amount, phone_number, status, invoice_id, completed_at, canceled_at, updated_at)
-				 select gen_random_uuid(), $1, $2, '+254700000001', $3::payment_intent_status, $4,
+				   (id, customer_id, amount, phone_number, payment_provider, status, invoice_id, completed_at, canceled_at, updated_at)
+				 select gen_random_uuid(), $1, $2, '+254700000001', 'DARAJA', $3::payment_intent_status, $4,
 				        case when $3 = 'SUCCEEDED' then now() end,
 				        case when $3 = 'CANCELED' then now() end, now()
 				 from generate_series(1, $5)
@@ -154,8 +154,8 @@ describe.skipIf(skip !== null)(
 			perIntent: number;
 		}) =>
 			kit.pool.query(
-				`insert into refunds (id, payment_intent_id, customer_id, amount, status, succeeded_at, updated_at)
-				 select gen_random_uuid(), intent_id, $1, $2, 'SUCCEEDED', now(), now()
+				`insert into refunds (id, payment_intent_id, customer_id, amount, payment_provider, status, succeeded_at, updated_at)
+				 select gen_random_uuid(), intent_id, $1, $2, 'DARAJA', 'SUCCEEDED', now(), now()
 				 from unnest($3::uuid[]) as intent_id, generate_series(1, $4)`,
 				[
 					stripPrefix(input.customerId),
@@ -454,9 +454,9 @@ describe.skipIf(skip !== null)(
 			});
 			await kit.pool.query(
 				`insert into payment_receipts
-				   (id, provider_transaction_id, payment_reference, amount, provider_transaction_time,
+				   (id, payment_provider, provider_transaction_id, payment_reference, amount, provider_transaction_time,
 				    provider_recorded_at, receiver_account_id, payer_phone_number, payment_intent_id, raw_payload)
-				 select gen_random_uuid(), 'TX' || row_number() over (), 'REF', 100, '20260101000000',
+				 select gen_random_uuid(), 'DARAJA', 'TX' || row_number() over (), 'REF', 100, '20260101000000',
 				        now(), '600000', '+254700000001', intent_id, '{}'::jsonb
 				 from unnest($1::uuid[]) as intent_id`,
 				[intentIds],

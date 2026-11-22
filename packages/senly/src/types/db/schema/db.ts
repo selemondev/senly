@@ -145,7 +145,7 @@ export type DbPaymentReceipt = InferSelectModel<
 >;
 export type DbProviderCallback = {
 	id: string;
-	provider: "DARAJA";
+	provider: string;
 	route: string;
 	kind:
 		| "stk"
@@ -415,7 +415,6 @@ export type DbPaymentReceiptInsert = InferInsertModel<
 export type DbProviderCallbackInsert = Omit<
 	DbProviderCallback,
 	| "id"
-	| "provider"
 	| "kind"
 	| "source_ip"
 	| "body"
@@ -444,7 +443,6 @@ export type DbProviderCallbackInsert = Omit<
 		Pick<
 			DbProviderCallback,
 			| "id"
-			| "provider"
 			| "kind"
 			| "source_ip"
 			| "body"

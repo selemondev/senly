@@ -22,10 +22,7 @@ export const paymentIntentSchema = defineTable(
 			.notNull(),
 		phoneNumber: column.string("phone_number", { length: 20 }).notNull(),
 		paymentProvider: column
-			.enum("payment_provider", ["DARAJA"] as const, {
-				enumName: "provider_type",
-			})
-			.default("DARAJA")
+			.string("payment_provider", { length: 50 })
 			.notNull(),
 		status: column
 			.enum(

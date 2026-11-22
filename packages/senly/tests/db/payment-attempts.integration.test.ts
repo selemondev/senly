@@ -238,7 +238,7 @@ describe("payment attempt row mapper", () => {
 		["asset_amount_received", 10n],
 		["asset_amount", null],
 		["asset_amount", "1.5"],
-	])("throws when %s arrives as %o", (column, value) => {
+	])("throws when %s arrives as %p", (column, value) => {
 		expect(() => paymentAttemptRecord({ ...row, [column]: value })).toThrow(
 			`payment_attempts.${column} arrived as`,
 		);
@@ -272,7 +272,7 @@ describe.skipIf(pgUnavailableReason() !== null)(
 				[customerId, `${customerId}@example.com`],
 			);
 			await db.pool.query(
-				"insert into payment_intents (id, customer_id, amount, phone_number) values ($1, $2, 150000, '254708374149')",
+				"insert into payment_intents (id, customer_id, amount, phone_number, payment_provider) values ($1, $2, 150000, '254708374149', 'DARAJA')",
 				[intentId, customerId],
 			);
 			return intentId;
@@ -471,7 +471,7 @@ describe
 				[customerId, `${customerId}@example.com`],
 			);
 			await mysql.pool.query(
-				"insert into `payment_intents` (id, customer_id, amount, phone_number) values (?, ?, 150000, '254708374149')",
+				"insert into `payment_intents` (id, customer_id, amount, phone_number, payment_provider) values (?, ?, 150000, '254708374149', 'DARAJA')",
 				[intentId, customerId],
 			);
 			return intentId;
@@ -708,6 +708,7 @@ describe.skipIf(mysqlUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				customer_id: customerId,
 				amount: 150_000,
 				phone_number: "254708374149",
+				payment_provider: "DARAJA",
 			});
 			await db.insert(
 				"payment_attempts",

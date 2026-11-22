@@ -7,10 +7,12 @@ import {
 	PaymentProviders,
 	RefundReason,
 } from "@senly/shared";
+import * as z from "zod";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { now } from "@/core/context/clock";
+import { stripPrefix } from "@/core/db/utils";
 import {
 	createAutomaticRefund,
 	receiptRefundIdempotencyKey,
@@ -49,6 +51,28 @@ export type StkDuplicateCharge = {
 	refund: { refund: RefundResponse; event: EventResponse };
 };
 
+const duplicateChargeMetadataSchema = z
+	.object({
+		kind: z.literal(STK_DUPLICATE_CHARGE_KIND),
+		duplicate_of: z.string().min(1),
+	})
+	.nullable()
+	.catch(null);
+
+export const isBookedStkDuplicateCharge = async (
+	internalAdapter: Pick<InternalAdapter, "findPaymentIntentById">,
+	holderId: string,
+	charge: { paymentIntentId: string; receiptNumber: string },
+) => {
+	const holder = await internalAdapter.findPaymentIntentById(holderId);
+	const booking = duplicateChargeMetadataSchema.parse(holder?.metadata);
+	return (
+		booking !== null &&
+		holder?.provider_transaction_id === charge.receiptNumber &&
+		stripPrefix(booking.duplicate_of) === stripPrefix(charge.paymentIntentId)
+	);
+};
+
 export const bookStkDuplicateCharge = async (
 	stores: Pick<PaymentContext, "internalQueues"> & {
 		adapter: DBAdapter;
@@ -84,8 +108,9 @@ export const bookStkDuplicateCharge = async (
 			attempt.provider_reference === charge.checkoutRequestId,
 	);
 	if (
-		!prompt &&
-		!earlierCheckoutRequestIds(paid).includes(charge.checkoutRequestId)
+		prompt?.status === "SUCCEEDED_LATE" ||
+		(!prompt &&
+			!earlierCheckoutRequestIds(paid).includes(charge.checkoutRequestId))
 	) {
 		return null;
 	}

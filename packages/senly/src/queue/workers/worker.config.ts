@@ -218,6 +218,7 @@ import {
 	handlePaymentCallback,
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
+	handleStkPromptChargeCheck,
 	handleStkReceiptVerification,
 	handlePaymentStatusPoll,
 	resolveUnconfirmedPaymentInitiations,
@@ -1594,6 +1595,15 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							internalAdapter,
 							queues,
 							darajaAdapterFor,
+						);
+					case "stk_prompt_charge_check":
+						return handleStkPromptChargeCheck(
+							job.data.data,
+							deps.context,
+							internalAdapter,
+							adapter,
+							apiVersion,
+							{ queues, breakers, darajaAdapterFor },
 						);
 					case "c2b_transaction_status_verification": {
 						const verification = job.data.data;

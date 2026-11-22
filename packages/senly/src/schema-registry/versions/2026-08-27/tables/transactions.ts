@@ -31,10 +31,7 @@ export const transactionSchema = defineTable(
 			.default("PENDING")
 			.notNull(),
 		paymentProvider: column
-			.enum("payment_provider", ["DARAJA"] as const, {
-				enumName: "provider_type",
-			})
-			.default("DARAJA")
+			.string("payment_provider", { length: 50 })
 			.notNull(),
 		providerReference: column
 			.string("provider_reference", { length: 255 })
