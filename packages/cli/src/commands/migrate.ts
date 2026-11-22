@@ -23,6 +23,7 @@ import type { MigrationStep } from "../migrations/step";
 import { MIGRATION_STEPS } from "../migrations/steps";
 import type { SqlDialect } from "./database";
 import {
+	type BeforeDiff,
 	changeCount,
 	confirmDamage,
 	countChanges,
@@ -41,7 +42,7 @@ const mpesaAccount = (): string | null => {
 	return till || process.env.DARAJA_BUSINESS_SHORT_CODE?.trim() || null;
 };
 
-export const stepRunFor = (
+const stepRunFor = (
 	query: QueryFn,
 	dialect: SqlDialect,
 	loaded: LoadedConfig,
@@ -59,6 +60,45 @@ export const stepRunFor = (
 	settings: { mpesaAccount: mpesaAccount() },
 	rerun,
 });
+
+export const migrationSteps = () => {
+	const ran: string[] = [];
+	const created: MigrationStep[] = [];
+	let changed = false;
+	const onWrite = (): void => {
+		changed = true;
+	};
+	const stepRun = (
+		query: QueryFn,
+		dialect: SqlDialect,
+		loaded: LoadedConfig,
+		rerun: string,
+	): StepRun => ({ ...stepRunFor(query, dialect, loaded, rerun), onWrite });
+	return {
+		ran,
+		onWrite,
+		stepRun,
+		migrating: {
+			target: MIGRATION_STEPS.at(-1)?.id ?? null,
+			changed: () => changed,
+		},
+		beforeDiff: async ({
+			query,
+			dialect,
+			loaded,
+			rerun,
+		}: BeforeDiff): Promise<void> => {
+			const run = stepRun(query, dialect, loaded, rerun);
+			await refusePendingSteps(run);
+			created.push(...(await stepsWithoutTables(run, "before_diff")));
+			ran.push(...(await runPendingSteps(run, "before_diff")));
+		},
+		afterDiff: async (run: StepRun): Promise<void> => {
+			ran.push(...(await recordCreatedSteps(run, created)));
+			ran.push(...(await runPendingSteps(run, "after_diff")));
+		},
+	};
+};
 
 export const applyPlan = async (
 	dialect: SqlDialect,
@@ -213,12 +253,8 @@ export default defineCommand({
 	}),
 	run: async ({ options, cwd, output, prompts }) => {
 		const dryRun = options["dry-run"];
-		const ran: string[] = [];
-		const created: MigrationStep[] = [];
-		let changed = false;
-		const markChanged = (): void => {
-			changed = true;
-		};
+		const steps = migrationSteps();
+		const { ran } = steps;
 		return withMigrationPlan(
 			"migrate",
 			{
@@ -228,22 +264,11 @@ export default defineCommand({
 				dataLoss: "include",
 				rename: options.rename,
 				effectsDigest: options["effects-digest"],
-				migrating: dryRun
-					? undefined
-					: {
-							target: MIGRATION_STEPS.at(-1)?.id ?? null,
-							changed: () => changed,
-						},
-				beforeDiff: async ({ query, dialect, loaded, rerun }) => {
-					const run = {
-						...stepRunFor(query, dialect, loaded, rerun),
-						onWrite: markChanged,
-					};
-					await refusePendingSteps(run);
-					if (dryRun) return;
-					created.push(...(await stepsWithoutTables(run, "before_diff")));
-					ran.push(...(await runPendingSteps(run, "before_diff")));
-				},
+				migrating: dryRun ? undefined : steps.migrating,
+				beforeDiff: dryRun
+					? ({ query, dialect, loaded, rerun }) =>
+							refusePendingSteps(stepRunFor(query, dialect, loaded, rerun))
+					: steps.beforeDiff,
 			},
 			[],
 			async ({
@@ -258,10 +283,7 @@ export default defineCommand({
 				rerun,
 				warnings,
 			}) => {
-				const run = {
-					...stepRunFor(query, database.dialect, loaded, rerun()),
-					onWrite: markChanged,
-				};
+				const run = steps.stepRun(query, database.dialect, loaded, rerun());
 				const pending = dryRun
 					? (await pendingSteps(run)).map((step) => step.id)
 					: [];
@@ -274,12 +296,11 @@ export default defineCommand({
 					effectsDigest: digest,
 					steps: dryRun ? pending : ran,
 				});
-				const steps = next.map((command) =>
+				const betterAuth = next.map((command) =>
 					nextStep("Run the Better Auth migration", command),
 				);
 				const runAfterDiff = async () => {
-					ran.push(...(await recordCreatedSteps(run, created)));
-					ran.push(...(await runPendingSteps(run, "after_diff")));
+					await steps.afterDiff(run);
 					for (const id of ran) output.receipt("Ran step", id);
 				};
 				if (plan.upToDate && !(dryRun && pending.length > 0)) {
@@ -290,7 +311,7 @@ export default defineCommand({
 							migration: document(0),
 							outcome: ran.length === 0 ? "unchanged" : "applied",
 						},
-						next: steps,
+						next: betterAuth,
 						warnings,
 					};
 				}
@@ -306,7 +327,7 @@ export default defineCommand({
 					output.progress("Dry run. Nothing was changed.");
 					return {
 						json: { migration: document(0), outcome: "planned" },
-						next: steps,
+						next: betterAuth,
 						warnings,
 					};
 				}
@@ -326,7 +347,7 @@ export default defineCommand({
 					plan.session,
 					plan.statements,
 					rerun(),
-					markChanged,
+					steps.onWrite,
 				).catch((error: unknown) => {
 					applying.error("Migration stopped");
 					throw error;
@@ -339,7 +360,7 @@ export default defineCommand({
 						migration: document(countChanges(plan)),
 						outcome: "applied",
 					},
-					next: steps,
+					next: betterAuth,
 					warnings,
 				};
 			},

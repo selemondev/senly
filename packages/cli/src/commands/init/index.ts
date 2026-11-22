@@ -28,7 +28,7 @@ import {
 	detectAgents,
 	parseAgentList,
 } from "../agents/targets";
-import { applyPlan } from "../migrate";
+import { applyPlan, migrationSteps } from "../migrate";
 import { countChanges, summarizePlan, withMigrationPlan } from "../migration";
 import { detectDatabase, detectRedis } from "./detect-stack";
 import { databaseUrlPlaceholder, type EnvAnswers, maskEnv } from "./env";
@@ -843,22 +843,43 @@ export default defineCommand({
 				);
 				if (!ok) return skipped;
 			}
+			const steps = migrationSteps();
 			try {
 				return await withMigrationPlan(
 					"migrate",
-					{ cwd, config: migrateConfig, output, dataLoss: "hold" },
+					{
+						cwd,
+						config: migrateConfig,
+						output,
+						dataLoss: "hold",
+						migrating: steps.migrating,
+						beforeDiff: steps.beforeDiff,
+					},
 					[],
 					async (context) => {
 						const {
 							database: db,
+							loaded,
 							query: locked,
 							plan: migration,
 							rerun: again,
 						} = context;
+						const runSteps = async (): Promise<void> => {
+							await steps.afterDiff(
+								steps.stepRun(locked, db.dialect, loaded, again()),
+							);
+							for (const id of steps.ran) output.receipt("Ran step", id);
+						};
 						if (migration.upToDate) {
-							output.info("The database is up to date.");
+							await runSteps();
+							if (steps.ran.length === 0)
+								output.info("The database is up to date.");
 							return {
-								report: { ran: false, statements: 0, upToDate: true },
+								report: {
+									ran: steps.ran.length > 0,
+									statements: 0,
+									upToDate: true,
+								},
 								next: context.next,
 							};
 						}
@@ -872,11 +893,13 @@ export default defineCommand({
 							migration.session,
 							migration.statements,
 							again(),
+							steps.onWrite,
 						).catch((error: unknown) => {
 							applying.clear();
 							throw error;
 						});
 						applying.stop(`Applied ${changes}`);
+						await runSteps();
 						return {
 							report: {
 								ran: true,
