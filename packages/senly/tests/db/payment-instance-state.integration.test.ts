@@ -1,0 +1,208 @@
+import { uuidv7 } from "uuidv7";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+	loadProviders,
+	readStoredMode,
+	stampModeOnFirstFullStart,
+} from "@/core/providers/load";
+import type { EnvSnapshot } from "@/core/providers/types";
+import type { MigratedDatabase } from "@/test-support/migrated-database";
+import {
+	MIGRATED_ENGINES,
+	refusalOf,
+	schemaWithout,
+	startMigratedDatabase,
+} from "@/test-support/migrated-database";
+import { integrationUnavailableReason } from "@/test-support/mysql-harness";
+
+const NEW_TABLES = ["payment_instance_state"];
+
+const TEST_ENV: EnvSnapshot = Object.freeze({
+	NODE_ENV: "test",
+	DARAJA_CONSUMER_KEY: "ck_acme_7f3a",
+	DARAJA_CONSUMER_SECRET: "cs_acme_91bd",
+	DARAJA_BUSINESS_SHORT_CODE: "600123",
+	DARAJA_PASS_KEY: "pk_acme_c42e",
+});
+
+const LIVE_ENV: EnvSnapshot = Object.freeze({
+	...TEST_ENV,
+	NODE_ENV: "production",
+	DARAJA_ENVIRONMENT: "production",
+	SENLY_URL: "https://billing.acme.co.ke",
+});
+
+const startInput = (env: EnvSnapshot, storedMode: "live" | "test" | null) => ({
+	env,
+	baseURL: null,
+	storedMode,
+});
+
+describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
+	"payment_instance_state on %s",
+	(engine) => {
+		let db: MigratedDatabase;
+		let upgradedTables: Set<string>;
+
+		beforeAll(async () => {
+			db = await startMigratedDatabase(engine, schemaWithout(NEW_TABLES), {
+				caseInvariants: false,
+			});
+			const upgrade = await db.plan();
+			upgradedTables = new Set(
+				upgrade.statements
+					.filter((entry) => entry.kind !== "registry")
+					.map((entry) => entry.table),
+			);
+			await db.apply(upgrade);
+		}, 300_000);
+
+		afterAll(async () => {
+			await db?.teardown();
+		}, 60_000);
+
+		const storedRows = () =>
+			db.select("payment_instance_state", { singleton: true });
+
+		const fullStart = async (env: EnvSnapshot) => {
+			const input = startInput(env, await readStoredMode(db.internal));
+			return stampModeOnFirstFullStart(
+				db.internal,
+				input,
+				await loadProviders(input),
+			);
+		};
+
+		const createAttempt = async (testClockId: string | null) => {
+			const customerId = uuidv7();
+			const intentId = uuidv7();
+			await db.insert("customers", {
+				id: customerId,
+				first_name: "Amina",
+				email: `${customerId}@example.com`,
+			});
+			await db.insert("payment_intents", {
+				id: intentId,
+				customer_id: customerId,
+				amount: 150_000,
+				phone_number: "254708374149",
+				test_clock_id: testClockId,
+			});
+			await db.internal.createPaymentAttempt({
+				payment_intent_id: `pi_${intentId}`,
+				provider: "DARAJA",
+				network: "mpesa",
+				account: "600123",
+				flow: "PUSH_PROMPT",
+				amount: 150_000,
+				currency: "KES",
+				asset_id: "KES",
+				asset_symbol: "KES",
+				asset_decimals: 2,
+				asset_unit: "KES",
+				asset_amount: 150_000n,
+			});
+		};
+
+		it("adds only payment_instance_state, and a second migrate run plans nothing", async () => {
+			expect(upgradedTables).toEqual(new Set(NEW_TABLES));
+			const second = await db.plan();
+			expect(second.refusals).toEqual([]);
+			expect(second.statements.map((entry) => entry.sql)).toEqual([]);
+		});
+
+		it("stores no mode at a start while every attempt is on a test clock, with the attempt on the 101st test-clock intent", async () => {
+			const testClockId = uuidv7();
+			await db.insert("test_clocks", {
+				id: testClockId,
+				name: "Renewal rehearsal",
+				frozen_time: new Date("2026-11-21T09:00:00.000Z"),
+				outcome_queue: "[]",
+				simulated_results: "{}",
+			});
+			const customerId = uuidv7();
+			await db.insert("customers", {
+				id: customerId,
+				first_name: "Amina",
+				email: `${customerId}@example.com`,
+			});
+			for (let intent = 1; intent <= 100; intent++) {
+				await db.insert("payment_intents", {
+					id: uuidv7(),
+					customer_id: customerId,
+					amount: 150_000,
+					phone_number: "254708374149",
+					test_clock_id: testClockId,
+				});
+			}
+			await createAttempt(testClockId);
+
+			const report = await fullStart(TEST_ENV);
+
+			expect(report.storedMode).toBeNull();
+			expect(report.providers[0]?.networks[0]?.state).toBe("active");
+			expect(await storedRows()).toEqual([]);
+		});
+
+		it("stores the environment mode once when five processes first start on a database that holds an attempt", async () => {
+			await createAttempt(null);
+
+			const reports = await Promise.all(
+				[1, 2, 3, 4, 5].map(() => fullStart(TEST_ENV)),
+			);
+
+			expect(reports.map((report) => report.storedMode)).toEqual([
+				"test",
+				"test",
+				"test",
+				"test",
+				"test",
+			]);
+			expect(
+				reports.map((report) => report.providers[0]?.networks[0]?.state),
+			).toEqual(["active", "active", "active", "active", "active"]);
+			const rows = await storedRows();
+			expect(rows.map((row) => row.mode)).toEqual(["test"]);
+		});
+
+		it("blocks every network with instance_mode_changed on a production start of a test-mode database and leaves the row unchanged", async () => {
+			const [before] = await storedRows();
+			const stored = await db.internal.findPaymentInstanceState();
+
+			const report = await fullStart(LIVE_ENV);
+
+			expect(report.mode).toBe("live");
+			expect(report.storedMode).toBe("test");
+			for (const network of report.providers.flatMap(
+				(provider) => provider.networks,
+			)) {
+				expect(network).toMatchObject({
+					state: "mode_blocked",
+					reasons: [{ kind: "instance_mode_changed", stored: "test" }],
+				});
+			}
+			expect(await db.internal.stampPaymentInstanceMode("live")).toEqual({
+				mode: "test",
+				set_at: stored?.set_at,
+			});
+			expect(await storedRows()).toEqual([before]);
+		});
+
+		it("refuses an update of the stored mode", async () => {
+			expect(
+				await refusalOf(
+					db.update(
+						"payment_instance_state",
+						{ mode: "live" },
+						{ singleton: true },
+					),
+				),
+			).toEqual({
+				kind: "guard",
+				text: expect.stringContaining("payment_instance_state"),
+			});
+			expect((await storedRows()).map((row) => row.mode)).toEqual(["test"]);
+		});
+	},
+);

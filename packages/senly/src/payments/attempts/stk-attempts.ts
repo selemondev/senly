@@ -21,6 +21,7 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type { DarajaOptions } from "@/core/types/init";
 
 import { movePaymentAttempt } from "./status";
+import { promptWindowMs, stkPromptTiming } from "./windows";
 
 export type StkAttemptIntent = {
 	id: string;
@@ -629,9 +630,13 @@ const applyStep = async (
 		: await stores.internalAdapter.findPaymentIntentProgress(
 				step.insert.payment_intent_id,
 			);
+	const window =
+		step.insert.flow === "PUSH_PROMPT"
+			? promptWindowMs(stkPromptTiming())
+			: null;
 	const created = await stores.internalAdapter.createPaymentAttempt(
 		step.insert,
-		{ firstForIntent },
+		window ? { firstForIntent, window } : { firstForIntent },
 	);
 	if (latest?.latest_attempt_id) {
 		await stores.internalAdapter.upsertPaymentIntentProgress(

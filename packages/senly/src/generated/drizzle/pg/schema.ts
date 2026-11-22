@@ -49,6 +49,7 @@ export * from "./tables/meters";
 export * from "./tables/meter-usage-rollups";
 export * from "./tables/payment-attempts";
 export * from "./tables/payment-attempt-match-keys";
+export * from "./tables/payment-instance-state";
 export * from "./tables/payment-intent-progress";
 export * from "./tables/payment-methods";
 export * from "./tables/payment-receipts";

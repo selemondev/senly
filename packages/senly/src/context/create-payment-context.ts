@@ -1,6 +1,6 @@
 import { ApiError, SenlyError } from "@senly/errors";
 import { EventsEnum } from "@senly/shared";
-import { env } from "@senly/std-env";
+import { getEnvVar } from "@senly/std-env";
 import defu from "defu";
 
 import {
@@ -215,7 +215,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 	options = {
 		...options,
 		version: options.version ?? DEFAULT_VERSION,
-		secret: options.secret ?? env.SENLY_WEBHOOK_SECRET,
+		secret: options.secret ?? getEnvVar("SENLY_WEBHOOK_SECRET"),
 		baseURL: baseURL ? new URL(baseURL).origin : "",
 		basePath: options.basePath || "/api/billing",
 		trustedIpHeaders: normalizeTrustedIpHeaders(options.trustedIpHeaders),

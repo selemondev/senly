@@ -6,7 +6,12 @@ import {
 } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import { buildSchema } from "@senly/schema/engine";
-import { env, isDevelopment, isProductionEnv } from "@senly/std-env";
+import {
+	getEnvVar,
+	isDevelopment,
+	isProductionEnv,
+	isStudioRun,
+} from "@senly/std-env";
 import { findWebhookSecretProblem } from "@senly/webhooks";
 
 import { SENLY_TABLES_VERSION } from "@/core/db/schema";
@@ -229,7 +234,7 @@ const createAdvanceAndWait =
 	};
 
 const isSchemaIntrospectionRun = (): boolean =>
-	process.env.SENLY_INTROSPECT === "1";
+	getEnvVar("SENLY_INTROSPECT") === "1";
 
 const mayDeriveBaseURLFromRequest = (environment: EnvSnapshot): boolean =>
 	isDevelopmentEnvironment(environment) || environment.NODE_ENV === "test";
@@ -287,7 +292,9 @@ export const initSenly = <Options extends SenlyOptions>(
 	) => Promise<PaymentContext<Options>>,
 ): Payment<Options> => {
 	if (options.testClocks && !isDevelopment()) {
-		throw new TestClocksNotAllowedInProductionError(env.NODE_ENV ?? "unset");
+		throw new TestClocksNotAllowedInProductionError(
+			getEnvVar("NODE_ENV") ?? "unset",
+		);
 	}
 	if (
 		options.billingTimeZone !== undefined &&
@@ -322,20 +329,21 @@ export const initSenly = <Options extends SenlyOptions>(
 		throw new SenlyError("Redis is required. Please provide a Redis client!");
 	}
 
-	if (!env.SENLY_WEBHOOK_SECRET && !options.secret) {
+	const environmentSecret = getEnvVar("SENLY_WEBHOOK_SECRET");
+	if (!environmentSecret && !options.secret) {
 		throw new SenlyError(
 			"Webhook Secret is required. Provide a secret for signing webhook secrets",
 		);
 	}
 
-	if (env.SENLY_WEBHOOK_SECRET && options.secret) {
+	if (environmentSecret && options.secret) {
 		throw new SenlyError(
 			"Both 'SENLY_WEBHOOK_SECRET' env variable and 'secret' option are set. Please use only one to avoid conflicts.",
 		);
 	}
 
 	const secretProblem = findWebhookSecretProblem(
-		options.secret ?? env.SENLY_WEBHOOK_SECRET ?? "",
+		options.secret ?? environmentSecret ?? "",
 	);
 	if (secretProblem !== undefined) {
 		throw new InvalidInstanceWebhookSecretError({
@@ -351,8 +359,7 @@ export const initSenly = <Options extends SenlyOptions>(
 	}
 
 	const providerEnvironment = readProviderEnvironment();
-	const isStudioRun = process.env.SENLY_STUDIO === "1";
-	if (!isSchemaIntrospectionRun() && !(isStudioRun && !isProductionEnv())) {
+	if (!isSchemaIntrospectionRun() && !(isStudioRun() && !isProductionEnv())) {
 		if (
 			!mayDeriveBaseURLFromRequest(providerEnvironment) &&
 			!getBaseURL(

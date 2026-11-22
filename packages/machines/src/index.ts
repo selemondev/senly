@@ -23,6 +23,8 @@ export * from "./migration_step/migration_step.machine";
 export * from "./migration_step/migration_step.transition.machine";
 export * from "./payment_attempt/payment_attempt.machine";
 export * from "./payment_attempt/payment_attempt.transition.machine";
+export * from "./payment_instance_mode/payment_instance_mode.machine";
+export * from "./payment_instance_mode/payment_instance_mode.transition.machine";
 export * from "./payment_intent/payment_intent.machine";
 export * from "./payment_intent/payment_intent.transition.machine";
 export * from "./payment_match_key/payment_match_key.machine";

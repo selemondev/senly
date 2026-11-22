@@ -67,6 +67,7 @@ import type { LimitUsageMethods } from "@/core/db/adapters/internal/limit-usage"
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import type { MeterRollupRebuild } from "@/core/metering/rollups";
+import type { AttemptWindowMs } from "@/core/payments/attempts/windows";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/runtime";
 import type {
 	SenlyEndpointRegistry,
@@ -485,6 +486,11 @@ export interface PaymentIntentProgressRecord {
 export type PaymentIntentProgressChange =
 	| { latest_attempt_id: string; amount_received_delta?: number }
 	| { latest_attempt_id?: string; amount_received_delta: number };
+
+export interface PaymentInstanceStateRecord {
+	mode: "live" | "test";
+	set_at: Date;
+}
 
 export type PaymentAttemptStatusChange = Pick<PaymentAttemptRecord, "status"> &
 	Partial<
@@ -2271,7 +2277,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<PaymentReceiptRecord | null>;
 	createPaymentAttempt(
 		data: PaymentAttemptInsert,
-		options?: { firstForIntent?: boolean },
+		options?: { firstForIntent?: boolean; window?: AttemptWindowMs },
 	): Promise<PaymentAttemptRecord>;
 	findPaymentAttempt(attempt_id: string): Promise<PaymentAttemptRecord | null>;
 	findPaymentAttemptByProviderReference(
@@ -2317,6 +2323,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		change: PaymentIntentProgressChange,
 		options?: { insertFirst?: boolean },
 	): Promise<PaymentIntentProgressRecord>;
+	findPaymentInstanceState(): Promise<PaymentInstanceStateRecord | null>;
+	stampPaymentInstanceMode(
+		mode: PaymentInstanceStateRecord["mode"],
+	): Promise<PaymentInstanceStateRecord>;
+	holdsPaymentsOffTestClock(): Promise<boolean>;
 	updatePaymentAttemptStatusIfCurrent(
 		attempt_id: string,
 		current_statuses: PaymentAttemptStatus[],
