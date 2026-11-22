@@ -13,10 +13,13 @@ import { defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
 import {
 	pendingSteps,
+	recordCreatedSteps,
 	refusePendingSteps,
 	runPendingSteps,
 	type StepRun,
+	stepsWithoutTables,
 } from "../migrations/run-steps";
+import type { MigrationStep } from "../migrations/step";
 import { MIGRATION_STEPS } from "../migrations/steps";
 import type { SqlDialect } from "./database";
 import {
@@ -104,7 +107,11 @@ export const applyPlan = async (
 			await query(sql);
 		} catch (error) {
 			if (inTransaction) {
-				await query("rollback").catch(() => undefined);
+				const rolledBack = await query("rollback").then(
+					() => true,
+					() => false,
+				);
+				if (sql === "commit" && !rolledBack) onCommit();
 			}
 			const cause = plain(
 				error instanceof Error ? error.message : String(error),
@@ -142,8 +149,8 @@ export const applyPlan = async (
 	await run("begin", "", false);
 	for (const statement of transaction)
 		await run(statement.sql, statement.table, true);
-	onCommit();
 	await run("commit", "", true);
+	onCommit();
 	committed.push(...transaction.map((statement) => statement.sql));
 	reportState(false);
 };
@@ -207,6 +214,7 @@ export default defineCommand({
 	run: async ({ options, cwd, output, prompts }) => {
 		const dryRun = options["dry-run"];
 		const ran: string[] = [];
+		const created: MigrationStep[] = [];
 		let changed = false;
 		const markChanged = (): void => {
 			changed = true;
@@ -232,7 +240,9 @@ export default defineCommand({
 						onWrite: markChanged,
 					};
 					await refusePendingSteps(run);
-					if (!dryRun) ran.push(...(await runPendingSteps(run, "before_diff")));
+					if (dryRun) return;
+					created.push(...(await stepsWithoutTables(run, "before_diff")));
+					ran.push(...(await runPendingSteps(run, "before_diff")));
 				},
 			},
 			[],
@@ -268,6 +278,7 @@ export default defineCommand({
 					nextStep("Run the Better Auth migration", command),
 				);
 				const runAfterDiff = async () => {
+					ran.push(...(await recordCreatedSteps(run, created)));
 					ran.push(...(await runPendingSteps(run, "after_diff")));
 					for (const id of ran) output.receipt("Ran step", id);
 				};
