@@ -1,7 +1,8 @@
+import type { Currency } from "./constants";
+
 export const CURRENCY_EXPONENTS = {
 	KES: 2,
-	USD: 2,
-} as const;
+} as const satisfies Record<`${Currency}`, number>;
 
 export type CurrencyCode = keyof typeof CURRENCY_EXPONENTS;
 
