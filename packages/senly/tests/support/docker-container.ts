@@ -104,18 +104,69 @@ export const startTestContainer = (options: {
 
 	try {
 		docker(args);
-		const [binding = ""] = docker([
-			"port",
+		return {
 			name,
-			`${options.containerPort}/tcp`,
-		]).split("\n");
-		const port = Number(binding.slice(binding.lastIndexOf(":") + 1));
-		if (!Number.isInteger(port) || port <= 0) {
-			throw new Error(`Unexpected port binding for ${name}: ${binding}`);
-		}
-		return { name, host: HOST, port, remove };
+			host: HOST,
+			port: publishedPort(name, options.containerPort),
+			remove,
+		};
 	} catch (error) {
 		remove();
 		throw error;
 	}
+};
+
+const publishedPort = (name: string, containerPort: number): number => {
+	const [binding = ""] = docker(["port", name, `${containerPort}/tcp`]).split(
+		"\n",
+	);
+	const port = Number(binding.slice(binding.lastIndexOf(":") + 1));
+	if (!Number.isInteger(port) || port <= 0) {
+		throw new Error(`Unexpected port binding for ${name}: ${binding}`);
+	}
+	return port;
+};
+
+const SHARED_SERVER_LABEL = "senly.test.shared";
+
+export const ensureSharedServer = (options: {
+	image: string;
+	containerPort: number;
+	dataDir: string;
+	env: Record<string, string>;
+	command?: string[];
+}) => {
+	const name = `senly-test-shared-${options.image.replace(/\W/g, "-")}`;
+	const running = () =>
+		spawnSync("docker", ["inspect", "-f", "{{.State.Running}}", name], {
+			encoding: "utf8",
+		}).stdout.trim() === "true";
+	if (!running()) {
+		const args = [
+			"run",
+			"-d",
+			"--rm",
+			"--name",
+			name,
+			"--label",
+			SHARED_SERVER_LABEL,
+			"--tmpfs",
+			options.dataDir,
+			"-p",
+			`${HOST}::${options.containerPort}`,
+		];
+		for (const [key, value] of Object.entries(options.env)) {
+			args.push("-e", `${key}=${value}`);
+		}
+		args.push(options.image, ...(options.command ?? []));
+		const started = spawnSync("docker", args, { encoding: "utf8" });
+		const deadline = Date.now() + 30_000;
+		while (started.status !== 0 && !running()) {
+			if (Date.now() > deadline) {
+				throw new Error(`Could not start ${name}: ${started.stderr.trim()}`);
+			}
+			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+		}
+	}
+	return { host: HOST, port: publishedPort(name, options.containerPort) };
 };

@@ -24,7 +24,7 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 
 import { checkAtEveryCaseEnd } from "./case-invariants";
-import { isDockerAvailable, startTestContainer } from "./docker-container";
+import { ensureSharedServer, isDockerAvailable } from "./docker-container";
 
 const POSTGRES_IMAGE = "postgres:16-alpine";
 const SHARED_SERVER_ENV = "SENLY_TEST_POSTGRES_URL";
@@ -151,35 +151,33 @@ const applySchema = async (
 	}
 };
 
-const startContainerDatabase = async (): Promise<ProvisionedDatabase> => {
-	if (!isDockerAvailable()) {
-		throw new Error("Docker is not available; cannot start a test database.");
-	}
-
-	const password = "senly";
-	const database = "senly_test";
-	const container = startTestContainer({
-		prefix: "senly-test-pg",
-		image: POSTGRES_IMAGE,
-		containerPort: 5432,
-		env: { POSTGRES_PASSWORD: password, POSTGRES_DB: database },
-	});
-	const connectionString = `postgres://postgres:${password}@${container.host}:${container.port}/${database}`;
-
-	try {
-		await waitForReady(connectionString);
-		await applySchema(connectionString, schemaStatements());
-	} catch (error) {
-		container.remove();
-		throw error;
-	}
-	return { connectionString, release: async () => container.remove() };
-};
-
 const databaseUrl = (serverUrl: string, database: string): string => {
 	const url = new URL(serverUrl);
 	url.pathname = `/${database}`;
 	return url.toString();
+};
+
+const localSharedServerUrl = (): string => {
+	if (!isDockerAvailable()) {
+		throw new Error("Docker is not available; cannot start a test database.");
+	}
+	const { host, port } = ensureSharedServer({
+		image: POSTGRES_IMAGE,
+		containerPort: 5432,
+		dataDir: "/var/lib/postgresql/data",
+		env: { POSTGRES_PASSWORD: "senly" },
+		command: [
+			"-c",
+			"fsync=off",
+			"-c",
+			"synchronous_commit=off",
+			"-c",
+			"full_page_writes=off",
+			"-c",
+			"max_connections=1000",
+		],
+	});
+	return `postgres://postgres:senly@${host}:${port}/postgres`;
 };
 
 const ensureSchemaTemplate = async (
@@ -226,6 +224,7 @@ const ensureSchemaTemplate = async (
 const createSharedServerDatabase = async (
 	serverUrl: string,
 ): Promise<ProvisionedDatabase> => {
+	await waitForReady(serverUrl);
 	const admin = new Pool({ connectionString: serverUrl, max: 2 });
 	try {
 		const template = await ensureSchemaTemplate(admin, serverUrl);
@@ -254,10 +253,10 @@ export const integrationUnavailableReason = (): string | null =>
 export const createTestDatabase = async ({
 	caseInvariants = true,
 }: { caseInvariants?: boolean } = {}): Promise<TestDatabase> => {
-	const sharedServerUrl = process.env[SHARED_SERVER_ENV];
-	const { connectionString, release } = sharedServerUrl
-		? await createSharedServerDatabase(sharedServerUrl)
-		: await startContainerDatabase();
+	const sharedServerUrl =
+		process.env[SHARED_SERVER_ENV] ?? localSharedServerUrl();
+	const { connectionString, release } =
+		await createSharedServerDatabase(sharedServerUrl);
 
 	try {
 		const pool = new Pool({
@@ -368,9 +367,7 @@ export const createTestDatabase = async ({
 
 		const siblings: string[] = [];
 		const createSiblingDatabase = async (name: string) => {
-			const database = sharedServerUrl
-				? `${name}_${process.pid}_${randomBytes(4).toString("hex")}`
-				: name;
+			const database = `${name}_${process.pid}_${randomBytes(4).toString("hex")}`;
 			await pool.query(`create database "${database}"`);
 			siblings.push(database);
 			return databaseUrl(connectionString, database);
@@ -381,12 +378,10 @@ export const createTestDatabase = async ({
 			await Promise.all(
 				stockPools.map((created) => created.end().catch(() => {})),
 			);
-			if (sharedServerUrl) {
-				for (const database of siblings) {
-					await pool
-						.query(`drop database if exists "${database}" with (force)`)
-						.catch(() => {});
-				}
+			for (const database of siblings) {
+				await pool
+					.query(`drop database if exists "${database}" with (force)`)
+					.catch(() => {});
 			}
 			await pool.end().catch(() => {});
 			await release();

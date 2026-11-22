@@ -53,17 +53,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		beforeAll(async () => {
 			server = await createTestDatabase();
-			await server.pool.query("create database senly_steps");
+			const stepsDatabaseUrl =
+				await server.createSiblingDatabase("senly_steps");
 			// SAFETY: the harness pool is a pg Pool; this package has no direct pg dependency.
 			const Pool = server.pool.constructor as new (config: {
 				connectionString: string;
 				max: number;
 			}) => TestDatabase["pool"];
 			pool = new Pool({
-				connectionString: server.connectionString.replace(
-					/\/senly_test$/,
-					"/senly_steps",
-				),
+				connectionString: stepsDatabaseUrl,
 				max: 5,
 			});
 			const shared = {

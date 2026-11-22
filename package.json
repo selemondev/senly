@@ -37,7 +37,8 @@
     "check": "turbo run check-types",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --project tsconfig.test.json",
     "check:dist": "tsc --project tsconfig.dist-check.json",
-    "prepare": "husky"
+    "prepare": "husky",
+    "test:db:down": "docker ps -aq --filter label=senly.test.shared | xargs -r docker rm -f -v"
   },
   "devDependencies": {
     "@ai-sdk/openai": "^4.0.109",

@@ -8,7 +8,7 @@ import type {
 } from "mysql2/promise";
 import { createConnection, createPool } from "mysql2/promise";
 
-import { isDockerAvailable, startTestContainer } from "./docker-container";
+import { ensureSharedServer, isDockerAvailable } from "./docker-container";
 
 export const MYSQL_IMAGE = "mysql:9.7";
 
@@ -33,26 +33,41 @@ const sharedServerUrl = (image: string): string | undefined => {
 	return process.env[`SENLY_TEST_MYSQL_URL_${tag.replace(/\W/g, "_")}`];
 };
 
-const startContainerMySQL = (image: string): ProvisionedMySQL => {
+const localSharedServerUrl = (image: string): string => {
 	if (!isDockerAvailable()) {
 		throw new Error("Docker is not available; cannot start a test database.");
 	}
-	const password = "senly";
-	const database = "senly_test";
-	const container = startTestContainer({
-		prefix: "senly-test-mysql",
+	const { host, port } = ensureSharedServer({
 		image,
 		containerPort: 3306,
-		env: { MYSQL_ROOT_PASSWORD: password, MYSQL_DATABASE: database },
+		dataDir: "/var/lib/mysql",
+		env: { MYSQL_ROOT_PASSWORD: "senly" },
+		command: ["--max-connections=2000"],
 	});
-	return {
-		host: container.host,
-		port: container.port,
-		user: "root",
-		password,
-		database,
-		release: async () => container.remove(),
-	};
+	return `mysql://root:senly@${host}:${port}`;
+};
+
+const connectWhenReady = async (
+	options: ConnectionOptions,
+): Promise<Connection> => {
+	const deadline = Date.now() + READY_TIMEOUT_MS;
+	let lastError: unknown;
+	while (Date.now() < deadline) {
+		try {
+			const connection = await createConnection({
+				...options,
+				connectTimeout: 5_000,
+			});
+			await connection.query("select 1");
+			return connection;
+		} catch (error) {
+			lastError = error;
+			await sleep(READY_POLL_MS);
+		}
+	}
+	throw new Error(
+		`MySQL did not become ready within ${READY_TIMEOUT_MS}ms: ${String(lastError)}`,
+	);
 };
 
 const createSharedServerMySQL = async (
@@ -66,7 +81,7 @@ const createSharedServerMySQL = async (
 		password: decodeURIComponent(url.password),
 	};
 	const database = `senly_test_${process.pid}_${randomBytes(4).toString("hex")}`;
-	const admin = await createConnection(server);
+	const admin = await connectWhenReady(server);
 	try {
 		await admin.query(`create database \`${database}\``);
 	} finally {
@@ -114,46 +129,20 @@ export interface MySQLHarness {
 export const createMySQLHarness = async (
 	image: string = MYSQL_IMAGE,
 ): Promise<MySQLHarness> => {
-	const serverUrl = sharedServerUrl(image);
-	const { host, port, user, password, database, release } = serverUrl
-		? await createSharedServerMySQL(serverUrl)
-		: startContainerMySQL(image);
+	const { host, port, user, password, database, release } =
+		await createSharedServerMySQL(
+			sharedServerUrl(image) ?? localSharedServerUrl(image),
+		);
 
-	const connect = () =>
-		createConnection({
+	try {
+		const readyConnection = await connectWhenReady({
 			host,
 			port,
 			user,
 			password,
 			database,
 			multipleStatements: false,
-			connectTimeout: 5_000,
 		});
-
-	try {
-		const deadline = Date.now() + READY_TIMEOUT_MS;
-		let lastError: unknown;
-		let connection: Connection | undefined;
-		while (Date.now() < deadline) {
-			let probe: Connection | undefined;
-			try {
-				probe = await connect();
-				await probe.query("select 1");
-				await probe.end();
-				connection = await connect();
-				break;
-			} catch (error) {
-				lastError = error;
-				await probe?.end().catch(() => {});
-				await sleep(READY_POLL_MS);
-			}
-		}
-		if (!connection) {
-			throw new Error(
-				`MySQL container did not become ready within ${READY_TIMEOUT_MS}ms: ${String(lastError)}`,
-			);
-		}
-		const readyConnection = connection;
 
 		await readyConnection.query("set foreign_key_checks = 0");
 		const [rows] = await readyConnection.query<
