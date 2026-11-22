@@ -10,7 +10,7 @@
     "start": "fumapress start",
     "check-types": "tsc --noEmit && tsc --noEmit -p tsconfig.snippets.json",
     "capture:studio": "bun scripts/capture-studio.ts",
-    "test": "bun --cwd=../.. test --parallel ./apps/docs/tests-unit",
+    "test": "bun --cwd=../.. test --parallel ./apps/docs/tests-unit && bun --cwd=../.. run test:cli-capture",
     "test:e2e": "e2e run"
   },
   "dependencies": {
