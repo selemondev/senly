@@ -104,7 +104,11 @@ export const applyPlan = async (
 			await query(sql);
 		} catch (error) {
 			if (inTransaction) {
-				await query("rollback").catch(() => undefined);
+				const rolledBack = await query("rollback").then(
+					() => true,
+					() => false,
+				);
+				if (sql === "commit" && !rolledBack) onCommit();
 			}
 			const cause = plain(
 				error instanceof Error ? error.message : String(error),
@@ -142,8 +146,8 @@ export const applyPlan = async (
 	await run("begin", "", false);
 	for (const statement of transaction)
 		await run(statement.sql, statement.table, true);
-	onCommit();
 	await run("commit", "", true);
+	onCommit();
 	committed.push(...transaction.map((statement) => statement.sql));
 	reportState(false);
 };

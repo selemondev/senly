@@ -9,6 +9,7 @@ import {
 	setDefaultTimeout,
 } from "vitest";
 
+import { applyPlan } from "../../src/commands/migrate";
 import {
 	readMigrationState,
 	withMigratingRow,
@@ -93,5 +94,66 @@ describe("withMigratingRow", () => {
 
 		expect(seen?.target).toBe(TARGET);
 		expect((await readMigrationState(query, "postgres")).migrating).toBe(null);
+	});
+});
+
+describe("withMigratingRow around applyPlan", () => {
+	setDefaultTimeout(60_000);
+	const statements = [
+		{
+			sql: "create table widgets (id int, constraint widgets_id_unique unique (id) deferrable initially deferred)",
+			table: "widgets",
+			kind: "create" as const,
+		},
+		{
+			sql: "insert into widgets values (1), (1)",
+			table: "widgets",
+			kind: "create" as const,
+		},
+	];
+
+	const migrate = (through: QueryFn) => {
+		let changed = false;
+		return withMigratingRow(
+			"postgres",
+			query,
+			{ target: TARGET, changed: () => changed },
+			RERUN,
+			() =>
+				applyPlan("postgres", through, [], statements, RERUN, () => {
+					changed = true;
+				}),
+		);
+	};
+
+	const widgetsExists = async () =>
+		(await query("select to_regclass('widgets') as name")).rows[0]?.name !==
+		null;
+
+	it("clears the row when the final commit fails and rolls back", async () => {
+		await expect(migrate(query)).rejects.toThrow("Failed to update");
+
+		expect(await widgetsExists()).toBe(false);
+		expect((await readMigrationState(query, "postgres")).migrating).toBe(null);
+	});
+
+	it("keeps the row when the commit may have landed and the rollback fails", async () => {
+		const dropsAfterCommit: QueryFn = async (sql, params) => {
+			if (sql === "insert into widgets values (1), (1)")
+				return query("insert into widgets values (1)");
+			if (sql === "commit") {
+				await query(sql);
+				throw new Error("connection lost");
+			}
+			if (sql === "rollback") throw new Error("connection lost");
+			return query(sql, params);
+		};
+
+		await expect(migrate(dropsAfterCommit)).rejects.toThrow("Failed to update");
+
+		expect(await widgetsExists()).toBe(true);
+		expect(
+			(await readMigrationState(query, "postgres")).migrating?.target,
+		).toBe(TARGET);
 	});
 });
