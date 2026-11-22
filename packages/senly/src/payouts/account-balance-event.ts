@@ -1,7 +1,7 @@
 import { EventsEnum } from "@senly/shared";
 
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
-import type { LastAccountBalance } from "@/core/providers/daraja/last-account-balance";
+import type { LastAccountBalance } from "@/core/providers/mpesa/last-account-balance";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 

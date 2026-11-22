@@ -11,7 +11,6 @@ import {
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
-import type { DarajaClient } from "@/core/providers/daraja/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	registerScheduledJobs,
@@ -59,7 +58,7 @@ describe.skipIf(skip !== null)(
 				prefix,
 				adapter: database.adapter,
 				internalAdapter: database.internalAdapter,
-				darajaClient: {} as DarajaClient,
+				mpesa: {} as never,
 				breakers: {} as ProviderCircuitBreakers,
 				queues,
 				apiVersion: DEFAULT_VERSION,

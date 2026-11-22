@@ -14,14 +14,14 @@ import { runWithTransaction } from "@/core/context";
 import { now, realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { whenSendStateUnreadable } from "@/core/payments/send-state";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import { isInitiationOutcomeUnknown } from "@/core/providers/daraja/initiation-outcome";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
+import { isInitiationOutcomeUnknown } from "@/core/providers/mpesa/initiation-outcome";
 import {
 	currentReversalRequest,
 	REVERSAL_REQUESTED_AT,
 	retiredReversalRequests,
 	reversalSendStateFields,
-} from "@/core/providers/daraja/reversal-requests";
+} from "@/core/providers/mpesa/reversal-requests";
 import { hashProviderPayload } from "@/core/providers/provider-events";
 import { enqueueRefundResult } from "@/core/queue/queues/jobs";
 import { REFUND_CONSUMING_STATUSES, type RefundResponse } from "@/core/schemas";

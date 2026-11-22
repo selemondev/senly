@@ -122,8 +122,8 @@ export const coreBootProperties = (
 	redis: redisKind(options.redis.getRawClient()),
 	apiVersion: context.version,
 	providers: context.paymentRegistry
-		.list()
-		.map((provider) => String(provider.id).toLowerCase())
+		.ids()
+		.map((id) => id.toLowerCase())
 		.filter((id) => SLUG.test(id)),
 	plugins: (options.plugins ?? []).map((plugin) =>
 		BUILTIN_PLUGINS.has(plugin.id) ? plugin.id : "custom",

@@ -15,11 +15,11 @@ import {
 	requestAccountBalance,
 	retrieveLatestAccountBalance,
 } from "@/core/api/routes/payouts/index";
-import { findIssuedRequest } from "@/core/providers/daraja/issued-requests";
+import { findIssuedRequest } from "@/core/providers/mpesa/issued-requests";
 import {
 	findLastAccountBalance,
 	recordLastAccountBalance,
-} from "@/core/providers/daraja/last-account-balance";
+} from "@/core/providers/mpesa/last-account-balance";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
 import { initFetch } from "@/core/utils/fetch";

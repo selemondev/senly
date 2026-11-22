@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
-import { createDarajaClient } from "@/core/providers/daraja/client";
+import { createDarajaClient } from "@/core/providers/mpesa/client";
 import type { $fetch } from "@/core/utils/fetch";
+import { createTestMpesaAdapter } from "@/test-support/mpesa";
 
 const fetchMock = vi.fn();
 // SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
@@ -30,12 +30,12 @@ describe("Daraja provider reversal ResultURL", () => {
 	});
 
 	it("sends Safaricom the instance callback route, not SENLY_URL", async () => {
-		const provider = createDarajaProvider(
+		const adapter = createTestMpesaAdapter(
 			createDarajaClient({ baseURL: "https://acme.test/api/billing", fetch }),
 		);
 
-		await provider.reverse!({
-			providerTransactionId: "QKA1234567",
+		await adapter.gaps.reversalWithSecondaryReferences({
+			transaction_id: "QKA1234567",
 			amount: 10000,
 		});
 

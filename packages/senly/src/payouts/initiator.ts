@@ -2,7 +2,7 @@ import {
 	type DarajaApp,
 	darajaCredentialSources,
 	darajaInitiatorName,
-} from "@/core/providers/daraja/apps";
+} from "@/core/providers/mpesa/apps";
 
 export const isDarajaInitiatorConfigured = (app: DarajaApp): boolean => {
 	const sources = darajaCredentialSources(app);

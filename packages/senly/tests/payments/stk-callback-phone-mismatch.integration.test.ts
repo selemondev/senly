@@ -9,7 +9,7 @@ import {
 	vi,
 } from "vitest";
 
-import { processDarajaCallback } from "@/core/providers/daraja/process";
+import { processDarajaCallback } from "@/core/providers/mpesa/process";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";

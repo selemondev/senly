@@ -93,11 +93,11 @@ import {
 	assertDarajaCallbackSourceNotBlocked,
 	isRejectedDarajaCallback,
 	recordDarajaCallbackFailure,
-} from "@/core/providers/daraja/callback-failure-limit";
+} from "@/core/providers/mpesa/callback-failure-limit";
 import type {
 	CallbackLog,
 	CallbackLogClose,
-} from "@/core/providers/daraja/callback-log";
+} from "@/core/providers/mpesa/callback-log";
 import {
 	c2bReceiptLinks,
 	callbackErrorClose,
@@ -106,21 +106,21 @@ import {
 	darajaCallbackOutcome,
 	openCallbackLog,
 	PULLED_RECOVERY_OUTCOMES,
-} from "@/core/providers/daraja/callback-log";
-import { callbackReceivedAt } from "@/core/providers/daraja/callback-replay";
-import { assertAllowedDarajaCallbackSource } from "@/core/providers/daraja/callback-source";
+} from "@/core/providers/mpesa/callback-log";
+import { callbackReceivedAt } from "@/core/providers/mpesa/callback-replay";
+import { assertAllowedDarajaCallbackSource } from "@/core/providers/mpesa/callback-source";
 import {
 	checkStkCallbackToken,
 	extractStkCheckoutRequestId,
 	getCallbackTokenSecret,
 	isStkCallbackBody,
 	verifyCallbackToken,
-} from "@/core/providers/daraja/callback-token";
+} from "@/core/providers/mpesa/callback-token";
 import {
 	darajaCallbackEnvelope,
 	mayOwnUnrecordedStkPrompt,
 	processDarajaCallback,
-} from "@/core/providers/daraja/process";
+} from "@/core/providers/mpesa/process";
 import type {
 	ExternalReversalCreateRequest,
 	PaymentIntentCancelRequest,

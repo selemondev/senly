@@ -3,8 +3,8 @@ import type { PublicLogger } from "@senly/logger";
 import {
 	isStkReceiptContradicted,
 	issueTransactionStatusQuery,
-} from "@/core/providers/daraja/status-query";
-import type { DarajaClient } from "@/core/providers/daraja/types";
+} from "@/core/providers/mpesa/status-query";
+import type { DarajaClient } from "@/core/providers/mpesa/types";
 import { enqueueStkReceiptVerification } from "@/core/queue/queues/jobs";
 import type { InternalAdapter } from "@/core/types/context";
 import type {

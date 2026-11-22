@@ -10,7 +10,7 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import { processC2BValidation } from "@/core/providers/daraja/process";
+import { processC2BValidation } from "@/core/providers/mpesa/process";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,

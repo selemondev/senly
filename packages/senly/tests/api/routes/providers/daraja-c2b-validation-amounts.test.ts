@@ -1,7 +1,7 @@
 import { InvoiceStatus } from "@senly/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { processC2BValidation } from "@/core/providers/daraja/process";
+import { processC2BValidation } from "@/core/providers/mpesa/process";
 
 const invoice = {
 	id: "inv_cents",

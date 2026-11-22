@@ -33,10 +33,10 @@ import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { markReversalResultNotReceived } from "@/core/payments/refund-reversal-claim";
-import { DarajaProviderError } from "@/core/providers/daraja/client";
-import { DARAJA_TOKEN_FETCH_FAILURE_CODE } from "@/core/providers/daraja/initiation-outcome";
-import { processDarajaCallback } from "@/core/providers/daraja/process";
-import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
+import { DarajaProviderError } from "@/core/providers/mpesa/client";
+import { DARAJA_TOKEN_FETCH_FAILURE_CODE } from "@/core/providers/mpesa/initiation-outcome";
+import { processDarajaCallback } from "@/core/providers/mpesa/process";
+import { issuedTransactionStatusQueryKey } from "@/core/providers/mpesa/status-query";
 import {
 	handleRefundInitiation,
 	handleRefundResult,

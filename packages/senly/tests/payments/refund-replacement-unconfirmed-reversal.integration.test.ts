@@ -23,8 +23,8 @@ import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { stripPrefix } from "@/core/db/utils";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
-import { processDarajaCallback } from "@/core/providers/daraja/process";
-import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
+import { processDarajaCallback } from "@/core/providers/mpesa/process";
+import { issuedTransactionStatusQueryKey } from "@/core/providers/mpesa/status-query";
 import {
 	handleRefundInitiation,
 	handleRefundResult,

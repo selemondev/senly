@@ -17,11 +17,11 @@ import { verifyC2BConfirmation } from "@/core/payments/pull-sweeper";
 import {
 	buildC2BConfirmationFromPull,
 	processC2BConfirmation,
-} from "@/core/providers/daraja/process";
+} from "@/core/providers/mpesa/process";
 import type {
 	ParsedPullTransaction,
 	ParsedPullTransactions,
-} from "@/core/providers/daraja/types";
+} from "@/core/providers/mpesa/types";
 import { enqueueC2BConfirmationVerification } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";

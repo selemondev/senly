@@ -3,8 +3,8 @@ import { UnrecoverableError } from "bullmq";
 import { describe, expect, test, vi } from "vitest";
 
 import { PaymentProgress } from "@/core/payments/progress-events";
-import { processStkCallback } from "@/core/providers/daraja/process";
-import type { STKPushResponse } from "@/core/providers/daraja/types";
+import { processStkCallback } from "@/core/providers/mpesa/process";
+import type { STKPushResponse } from "@/core/providers/mpesa/types";
 import {
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,

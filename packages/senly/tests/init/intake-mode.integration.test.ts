@@ -18,11 +18,11 @@ import { createSenly } from "@/core/init";
 import {
 	openCallbackIntake,
 	sealCallbackIntake,
-} from "@/core/providers/daraja/callback-replay";
+} from "@/core/providers/mpesa/callback-replay";
 import {
 	CALLBACK_TOKEN_TTL_SECONDS,
 	signCallbackToken,
-} from "@/core/providers/daraja/callback-token";
+} from "@/core/providers/mpesa/callback-token";
 import { isUnrecoverableError } from "@/core/queue/bullmq";
 import { QUEUE_IDS } from "@/core/queue/constant";
 import { replayCallbackIntake } from "@/core/queue/workers/callback-intake";

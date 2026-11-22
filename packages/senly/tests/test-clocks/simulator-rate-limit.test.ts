@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createPaymentEndpoint } from "@/core/api";
 import { initSenly } from "@/core/init/base";
-import { markSimulatorRequest } from "@/core/providers/daraja/simulator";
+import { markSimulatorRequest } from "@/core/providers/mpesa/simulator";
 import { initializeRedis, resetRedis } from "@/core/redis";
 import { createRateLimiters } from "@/core/redis/rate-limit";
 import type { PaymentContext } from "@/core/types/context";

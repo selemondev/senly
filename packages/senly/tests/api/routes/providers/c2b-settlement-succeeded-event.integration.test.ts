@@ -18,7 +18,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
 import { queuePluginLifecycleHookForEvent } from "@/core/plugins/lifecycle";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/link";
-import type { C2BCallbackBody } from "@/core/providers/daraja/types";
+import type { C2BCallbackBody } from "@/core/providers/mpesa/types";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestDatabase } from "@/test-support/pg-harness";

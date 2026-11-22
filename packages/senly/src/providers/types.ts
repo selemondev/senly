@@ -69,6 +69,8 @@ export interface CatalogEntry {
 	browserTransports: readonly "walletconnect"[];
 	variables: readonly CatalogVariable[];
 	peers: readonly CatalogPeer[];
+	create: () => Promise<unknown>;
+	twin: () => Promise<unknown>;
 	networks: readonly CatalogNetwork[];
 }
 
@@ -83,7 +85,10 @@ export type InvalidVariableCode =
 	| "ASSETS_EMPTY"
 	| "ASSETS_ENTRY_EMPTY"
 	| "ASSETS_DUPLICATE"
-	| "ASSETS_UNKNOWN";
+	| "ASSETS_UNKNOWN"
+	| "MPESA_TRANSACTION_TYPE_UNKNOWN"
+	| "MPESA_TILL_NUMBER_INVALID"
+	| "MPESA_CALLBACK_SOURCE_IPS_INVALID";
 
 export type Reason =
 	| {

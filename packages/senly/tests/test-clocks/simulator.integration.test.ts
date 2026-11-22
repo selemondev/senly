@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
-import { drainDeliveries } from "@/core/providers/daraja/simulator";
+import { drainDeliveries } from "@/core/providers/mpesa/simulator";
 import { resetRedis } from "@/core/redis";
 import { paymentMethodCreateRequestSchema } from "@/core/schemas";
 import { tunnelEventsToken } from "@/core/security";

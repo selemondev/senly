@@ -22,9 +22,8 @@ import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
-import { processDarajaCallback } from "@/core/providers/daraja/process";
-import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
-import type { DarajaClient } from "@/core/providers/daraja/types";
+import { processDarajaCallback } from "@/core/providers/mpesa/process";
+import { issuedTransactionStatusQueryKey } from "@/core/providers/mpesa/status-query";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
 import { createWorkers } from "@/core/queue/workers/worker.config";
@@ -101,7 +100,7 @@ describe.skipIf(skip !== null)(
 				prefix,
 				adapter: database.adapter,
 				internalAdapter: database.internalAdapter,
-				darajaClient: {} as DarajaClient,
+				mpesa: {} as never,
 				breakers: {} as ProviderCircuitBreakers,
 				queues,
 				apiVersion: DEFAULT_VERSION,

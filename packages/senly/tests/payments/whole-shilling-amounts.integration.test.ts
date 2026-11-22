@@ -9,7 +9,7 @@ import {
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
+import * as simulatorFetch from "@/core/providers/mpesa/simulator/fetch";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,

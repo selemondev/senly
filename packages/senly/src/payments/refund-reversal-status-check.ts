@@ -1,5 +1,5 @@
-import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
-import type { DarajaClient } from "@/core/providers/daraja/types";
+import { issueTransactionStatusQuery } from "@/core/providers/mpesa/status-query";
+import type { DarajaClient } from "@/core/providers/mpesa/types";
 import type { PaymentContext } from "@/core/types/context";
 import type { RefundReversalStatusCheckJobData } from "@/core/types/queues.interface";
 

@@ -4,84 +4,23 @@ import {
 	SenlyError,
 } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
-import type {
-	PaymentProvider as ProviderId,
-	TransactionStatus,
-} from "@senly/shared";
 
+import {
+	createProviderCalls,
+	type ProviderCallOptions,
+	type ProviderCalls,
+} from "@/core/circuit-breaker/provider-call-policy";
 import type {
 	ProviderReport,
 	ProvidersReport,
 	Reason,
 } from "@/core/providers/types";
-import type { PaymentIntentResponse } from "@/core/schemas";
-import type { InternalQueues } from "@/core/types/queues.interface";
 
 import type {
 	InboundPort,
 	PaymentProviderAdapter,
 	ProviderNetwork,
 } from "./contract";
-
-export enum ProviderCapability {
-	INITIATE_PUSH = "INITIATE_PUSH",
-	COLLECT_C2B = "COLLECT_C2B",
-	QUERY_STATUS = "QUERY_STATUS",
-	REVERSE = "REVERSE",
-	PULL_TRANSACTIONS = "PULL_TRANSACTIONS",
-	REGISTER_CALLBACKS = "REGISTER_CALLBACKS",
-}
-
-export interface ProviderInitiationContext {
-	queues: InternalQueues;
-	delayMs?: number;
-}
-
-export interface ProviderStatusQuery {
-	providerTransactionId: string;
-}
-
-export interface ProviderReversalRequest {
-	providerTransactionId: string;
-	amount: number;
-	remarks?: string;
-	occasion?: string;
-}
-
-export interface NormalizedReversalAck {
-	accepted: boolean;
-	originatorConversationId: string | null;
-	conversationId: string | null;
-	raw: unknown;
-}
-
-export interface NormalizedTransactionState {
-	status: TransactionStatus | null;
-	providerReference: string | null;
-	amount: number | null;
-	raw: unknown;
-}
-
-export interface ServedNetwork {
-	id: string;
-	flow: ProviderNetwork["flow"];
-}
-
-export type InboundRoute = InboundPort["routes"][number];
-
-export interface PaymentProvider {
-	readonly id: ProviderId;
-	readonly networks: readonly ServedNetwork[];
-	readonly routes: readonly InboundRoute[];
-	capabilities(): readonly ProviderCapability[];
-	supports(capability: ProviderCapability): boolean;
-	initiate(
-		context: ProviderInitiationContext,
-		intent: PaymentIntentResponse,
-	): Promise<void>;
-	queryStatus?(query: ProviderStatusQuery): Promise<NormalizedTransactionState>;
-	reverse?(request: ProviderReversalRequest): Promise<NormalizedReversalAck>;
-}
 
 export type FlowPort = "collect.send" | "collect.query" | "inbound" | "observe";
 
@@ -90,15 +29,6 @@ export const FLOW_PORTS: Readonly<
 > = {
 	PUSH_PROMPT: ["collect.send", "collect.query", "inbound"],
 	PAYER_TRANSFER: ["observe"],
-};
-
-const CAPABILITY_PORTS: Readonly<
-	Partial<Record<ProviderCapability, FlowPort>>
-> = {
-	[ProviderCapability.INITIATE_PUSH]: "collect.send",
-	[ProviderCapability.QUERY_STATUS]: "collect.query",
-	[ProviderCapability.REGISTER_CALLBACKS]: "inbound",
-	[ProviderCapability.PULL_TRANSACTIONS]: "observe",
 };
 
 export type ProviderRegistrationCode =
@@ -124,6 +54,13 @@ export class ProviderRegistrationError extends SenlyError {
 	}
 }
 
+type InboundRoute = InboundPort["routes"][number];
+
+interface ServedNetwork {
+	id: string;
+	flow: ProviderNetwork["flow"];
+}
+
 interface Served {
 	id: string;
 	networks: readonly ServedNetwork[];
@@ -131,18 +68,7 @@ interface Served {
 	routes: readonly InboundRoute[];
 }
 
-const servedByProvider = (provider: PaymentProvider): Served => ({
-	id: provider.id,
-	networks: provider.networks,
-	routes: provider.routes,
-	ports: new Set(
-		provider
-			.capabilities()
-			.flatMap((capability) => CAPABILITY_PORTS[capability] ?? []),
-	),
-});
-
-const servedByAdapter = (adapter: PaymentProviderAdapter): Served => {
+const served = (adapter: PaymentProviderAdapter): Served => {
 	const ports = new Set<FlowPort>();
 	if (adapter.collect?.send) ports.add("collect.send");
 	if (adapter.collect?.query) ports.add("collect.query");
@@ -230,85 +156,89 @@ const paymentMethodInactiveError = (
 };
 
 export class ProviderRegistry {
-	private readonly providers = new Map<ProviderId, PaymentProvider>();
-	private readonly testClockProviders = new Map<ProviderId, PaymentProvider>();
 	private readonly adapters = new Map<string, PaymentProviderAdapter>();
+	private readonly twins = new Map<string, PaymentProviderAdapter>();
+	private readonly providerCalls = new Map<string, ProviderCalls>();
 	private readonly served: Served[] = [];
 
-	constructor(readonly activation: ProvidersReport | null = null) {}
+	constructor(
+		readonly activation: ProvidersReport | null = null,
+		private readonly callOptions: ProviderCallOptions = {},
+	) {}
 
-	register(provider: PaymentProvider): this {
-		this.admit(servedByProvider(provider));
-		this.providers.set(provider.id, provider);
-		return this;
-	}
-
-	registerTestClock(provider: PaymentProvider): this {
-		this.testClockProviders.set(provider.id, provider);
-		return this;
-	}
-
-	registerAdapter(adapter: PaymentProviderAdapter): this {
-		this.admit(servedByAdapter(adapter));
+	register(adapter: PaymentProviderAdapter): this {
+		this.admit(served(adapter));
 		this.adapters.set(adapter.id, adapter);
+		this.providerCalls.set(
+			adapter.id,
+			createProviderCalls(adapter, this.callOptions),
+		);
 		return this;
 	}
 
-	has(id: ProviderId, testClockId: string | null = null): boolean {
+	registerTwin(twin: PaymentProviderAdapter): this {
+		this.assertFlowPorts(served(twin));
+		this.twins.set(twin.id, twin);
+		return this;
+	}
+
+	has(id: string, testClockId: string | null = null): boolean {
 		return this.find(id, testClockId) !== undefined;
 	}
 
-	list(): readonly PaymentProvider[] {
-		return [...this.providers.values()];
+	ids(): readonly string[] {
+		return [...this.adapters.keys()];
 	}
 
-	adapter(id: string): PaymentProviderAdapter {
-		const adapter = this.adapters.get(id);
+	adapter(
+		id: string,
+		testClockId: string | null = null,
+	): PaymentProviderAdapter {
+		const adapter = this.find(id, testClockId);
 		if (!adapter) throw this.refusal(id, "operator");
 		return adapter;
 	}
 
-	resolve(id: ProviderId, testClockId: string | null = null): PaymentProvider {
-		const provider = this.find(id, testClockId);
-		if (!provider) throw this.refusal(id, "operator");
-		return provider;
+	calls(id: string): ProviderCalls {
+		const calls = this.providerCalls.get(id);
+		if (!calls) throw this.refusal(id, "operator");
+		return calls;
 	}
 
 	assertActive(
-		id: ProviderId,
+		id: string,
 		audience: RefusalAudience = "buyer",
 		testClockId: string | null = null,
 	): void {
 		if (!this.has(id, testClockId)) throw this.refusal(id, audience);
 	}
 
-	capabilities(id: ProviderId): readonly ProviderCapability[] {
-		return this.resolve(id).capabilities();
-	}
-
 	assertSupports(
-		id: ProviderId,
-		capability: ProviderCapability,
+		id: string,
+		port: FlowPort,
 		testClockId: string | null = null,
-	): PaymentProvider {
-		const provider = this.resolve(id, testClockId);
-		if (!provider.supports(capability)) {
+	): PaymentProviderAdapter {
+		const adapter = this.adapter(id, testClockId);
+		if (!served(adapter).ports.has(port)) {
 			throw new ApiError(
-				`Provider ${id} does not support ${capability}`,
+				`Provider ${id} does not support ${port}`,
 				"PAYMENT_CAPABILITY_UNSUPPORTED",
 				400,
 			);
 		}
-		return provider;
+		return adapter;
+	}
+
+	shutdown(): void {
+		for (const calls of this.providerCalls.values()) calls.shutdown();
 	}
 
 	private find(
-		id: ProviderId,
+		id: string,
 		testClockId: string | null,
-	): PaymentProvider | undefined {
+	): PaymentProviderAdapter | undefined {
 		return (
-			this.providers.get(id) ??
-			(testClockId ? this.testClockProviders.get(id) : undefined)
+			this.adapters.get(id) ?? (testClockId ? this.twins.get(id) : undefined)
 		);
 	}
 
@@ -358,16 +288,7 @@ export class ProviderRegistry {
 			);
 		}
 
-		for (const network of served.networks) {
-			for (const port of FLOW_PORTS[network.flow]) {
-				if (!served.ports.has(port)) {
-					throw refuse(
-						"FLOW_PORT_MISSING",
-						`network ${network.id} uses flow ${network.flow}, which needs the ${port} port.`,
-					);
-				}
-			}
-		}
+		this.assertFlowPorts(served);
 
 		const networkIds = new Set(
 			this.served.flatMap(({ networks }) => networks.map(({ id }) => id)),
@@ -397,5 +318,19 @@ export class ProviderRegistry {
 		}
 
 		this.served.push(served);
+	}
+
+	private assertFlowPorts(served: Served): void {
+		for (const network of served.networks) {
+			for (const port of FLOW_PORTS[network.flow]) {
+				if (!served.ports.has(port)) {
+					throw new ProviderRegistrationError(
+						"FLOW_PORT_MISSING",
+						served.id,
+						`network ${network.id} uses flow ${network.flow}, which needs the ${port} port.`,
+					);
+				}
+			}
+		}
 	}
 }

@@ -153,9 +153,6 @@ export type SenlyOptions = {
 		  }
 		| undefined;
 
-	/** How STK push prompts collect payment. @default { transactionType: "paybill" } */
-	daraja?: DarajaOptions | undefined;
-
 	/** Enables test clocks and the M-PESA simulator; not allowed when NODE_ENV is production. */
 	testClocks?: boolean | undefined;
 
@@ -223,12 +220,6 @@ export type InvoiceSeller = {
 	email?: string | undefined;
 	phone?: string | undefined;
 };
-
-/** `paybill` sends CustomerPayBillOnline to the business short code; `till` sends CustomerBuyGoodsOnline to `tillNumber`. `callbackSourceIps` adds IPv4 addresses, beyond the built-in Safaricom gateways, that may send callbacks; up to 50. */
-export type DarajaOptions = (
-	| { transactionType?: "paybill" | undefined }
-	| { transactionType: "till"; tillNumber: string }
-) & { callbackSourceIps?: readonly string[] | undefined };
 
 export type RateLimitOptions = {
 	enabled?: boolean | undefined;

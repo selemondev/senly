@@ -25,8 +25,8 @@ import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
-import { processDarajaCallback } from "@/core/providers/daraja/process";
-import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
+import { processDarajaCallback } from "@/core/providers/mpesa/process";
+import { issueTransactionStatusQuery } from "@/core/providers/mpesa/status-query";
 import {
 	handleRefundInitiation,
 	handleRefundResult,

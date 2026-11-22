@@ -20,7 +20,7 @@ import {
 	listPaymentReceipts,
 } from "@/core/payments/credit-payment-receipt";
 import { MASK } from "@/core/payments/progress-events";
-import type { C2BCallbackBody } from "@/core/providers/daraja/types";
+import type { C2BCallbackBody } from "@/core/providers/mpesa/types";
 import { paymentReceiptListRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";

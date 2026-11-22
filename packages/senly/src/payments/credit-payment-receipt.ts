@@ -34,7 +34,7 @@ import {
 	stkAccountReference,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
-import { isConflictingC2BReceipt } from "@/core/providers/daraja/status-query";
+import { isConflictingC2BReceipt } from "@/core/providers/mpesa/status-query";
 import type {
 	EventResponse,
 	PaymentIntentResponse,

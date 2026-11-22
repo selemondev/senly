@@ -26,13 +26,16 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
-import { ProviderRegistry } from "@/core/payments/provider-registry";
-import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
-import type { DarajaClient } from "@/core/providers/daraja/types";
+import type { DarajaClient } from "@/core/providers/mpesa/types";
 import { handleRefundInitiation } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import {
+	createMpesaRegistry,
+	createPassThroughBreakers,
+	createTestMpesaAdapter,
+} from "@/test-support/mpesa";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -132,8 +135,8 @@ describe.skipIf(skip !== null)(
 					warn: () => {},
 					error: () => {},
 				},
-				paymentRegistry: new ProviderRegistry().register(
-					createDarajaProvider(fakeDaraja),
+				paymentRegistry: createMpesaRegistry(
+					createTestMpesaAdapter(fakeDaraja),
 				),
 			} as unknown as PaymentContext;
 		}, 180_000);
@@ -248,9 +251,7 @@ describe.skipIf(skip !== null)(
 					kit.internalAdapter,
 					kit.adapter,
 					VERSION as never,
-					{
-						darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-					} as never,
+					createPassThroughBreakers(),
 					{} as never,
 				);
 			}

@@ -92,6 +92,7 @@ import {
 	isBreakerRefusal,
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
+import type { ProviderCallMethod } from "@/core/circuit-breaker/provider-call-policy";
 import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
 import {
@@ -174,11 +175,7 @@ import {
 	reversalResultFields,
 	stkResultMetadata,
 } from "@/core/payments/provider-metadata";
-import type {
-	NormalizedReversalAck,
-	NormalizedTransactionState,
-} from "@/core/payments/provider-registry";
-import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
+import type { ProviderRegistry } from "@/core/payments/provider-registry";
 import {
 	heldRefundBalance,
 	reclaimRefundBalance,
@@ -204,13 +201,14 @@ import {
 	reversalSendState,
 	sumRefundAmountHeld,
 } from "@/core/payments/refund-reversal-claim";
-import { ProviderCapability } from "@/core/payments/registry";
-import type { ProviderRegistry } from "@/core/payments/registry";
 import {
 	isSendStateUnreadable,
 	whenSendStateUnreadable,
 } from "@/core/payments/send-state";
-import { sweepIntent } from "@/core/payments/status-sweeper";
+import {
+	type NormalizedTransactionState,
+	sweepIntent,
+} from "@/core/payments/status-sweeper";
 import {
 	resolveReversalTransactionId,
 	stkAccountReference,
@@ -219,29 +217,37 @@ import {
 import { verifyStkReceipt } from "@/core/payments/stk-receipt-verification";
 import { flagStkReconciliation } from "@/core/payments/stk-reconciliation";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
-import { recordCallbackOutcome } from "@/core/providers/daraja/callback-log";
+import {
+	isDarajaAnswer,
+	isMpesaAdapter,
+	MPESA_ADAPTER_ID,
+	MPESA_NETWORK,
+	type MpesaAdapter,
+	type MpesaGapSecondaryReferences,
+	mapStkQueryResult,
+} from "@/core/providers/mpesa";
+import { recordCallbackOutcome } from "@/core/providers/mpesa/callback-log";
 import {
 	getCallbackTokenSecret,
 	signCallbackToken,
-} from "@/core/providers/daraja/callback-token";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+} from "@/core/providers/mpesa/callback-token";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
 import {
 	classifyProviderInitiationFailure,
 	isFinalProviderRefusal,
 	outcomeUnknownMetadata,
-} from "@/core/providers/daraja/initiation-outcome";
-import { mapDarajaTransactionStatus } from "@/core/providers/daraja/process";
-import { REVERSAL_REQUESTED_AT } from "@/core/providers/daraja/reversal-requests";
-import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
+} from "@/core/providers/mpesa/initiation-outcome";
+import { mapDarajaTransactionStatus } from "@/core/providers/mpesa/process";
+import { REVERSAL_REQUESTED_AT } from "@/core/providers/mpesa/reversal-requests";
+import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/mpesa/stk-result-codes";
 import type {
-	DarajaClient,
 	STKPushResponse,
 	STKQueryResponse,
-} from "@/core/providers/daraja/types";
+} from "@/core/providers/mpesa/types";
 import {
 	isDarajaTransactionStatusConfigured,
 	normalizePhoneNumber,
-} from "@/core/providers/daraja/utils";
+} from "@/core/providers/mpesa/utils";
 import {
 	hashProviderPayload,
 	serializeProviderPayload,
@@ -748,12 +754,14 @@ export const runOnRowClock = async <T>(
 ): Promise<T> =>
 	runWithClock(await resolveRowClock(internalAdapter, testClockId), fn);
 
-export const resolveRowDarajaClient = (
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+export type MpesaFor = (testClockId: string | null) => MpesaAdapter;
+
+export const resolveRowMpesa = (
+	mpesaFor: MpesaFor,
 	testClockId: string | null,
-): DarajaClient => {
+): MpesaAdapter => {
 	try {
-		return darajaClientFor(testClockId);
+		return mpesaFor(testClockId);
 	} catch (error) {
 		if (!(error instanceof TestClocksDisabledError)) throw error;
 		throw Object.assign(unrecoverableError(error.message), {
@@ -765,10 +773,14 @@ export const resolveRowDarajaClient = (
 export const fireDaraja = <T>(
 	breakers: ProviderCircuitBreakers,
 	testClockId: string | null,
+	method: ProviderCallMethod,
 	call: () => Promise<T>,
 ): Promise<T> =>
-	// SAFETY: the breaker's action returns `call()` unchanged, so `fire` resolves to its T.
-	testClockId ? call() : (breakers.darajaFn.fire(call) as Promise<T>);
+	testClockId || !breakers.providers.has(MPESA_ADAPTER_ID)
+		? call()
+		: breakers.providers
+				.calls(MPESA_ADAPTER_ID)
+				.guardUntyped(MPESA_NETWORK, method, call, isDarajaAnswer);
 
 export const holdOnUnreadableSendState = async (
 	run: () => Promise<unknown>,
@@ -820,7 +832,7 @@ export const handlePaymentInitiation = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	mpesaFor: MpesaFor,
 ) => {
 	const paymentIntent = await internalAdapter.findPaymentIntentById(
 		data.payment_intent_id,
@@ -828,10 +840,7 @@ export const handlePaymentInitiation = async (
 	if (!paymentIntent) {
 		throw new Error(`Payment intent ${data.payment_intent_id} not found`);
 	}
-	const darajaClient = resolveRowDarajaClient(
-		darajaClientFor,
-		paymentIntent.test_clock_id,
-	);
+	const mpesa = resolveRowMpesa(mpesaFor, paymentIntent.test_clock_id);
 	return holdOnUnreadableSendState(
 		() =>
 			runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
@@ -841,7 +850,7 @@ export const handlePaymentInitiation = async (
 					internalAdapter,
 					queues,
 					breakers,
-					darajaClient,
+					mpesa,
 					paymentIntent,
 				),
 			),
@@ -860,7 +869,7 @@ const pushStk = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
-	darajaClient: DarajaClient,
+	mpesa: MpesaAdapter,
 	paymentIntent: PaymentIntentResponse,
 ) => {
 	if (
@@ -910,24 +919,29 @@ const pushStk = async (
 	let stkResult: STKPushResponse;
 	let pushCall: Promise<STKPushResponse> | undefined;
 	try {
-		stkResult = await fireDaraja(breakers, paymentIntent.test_clock_id, () => {
-			emitPaymentProgress(
-				context,
-				PaymentProgress.PROMPT_REQUESTED,
-				paymentIntent,
-				{
-					phone: maskPhoneNumber(paymentIntent.phone_number),
-				},
-			);
-			pushCall = darajaClient.stkPush({
-				phone_number: paymentIntent.phone_number,
-				amount: data.amount,
-				account_reference: stkAccountReference(paymentIntent),
-				transaction_desc: data.description,
-				callback_token: callbackToken,
-			});
-			return pushCall;
-		});
+		stkResult = await fireDaraja(
+			breakers,
+			paymentIntent.test_clock_id,
+			"collect.send",
+			() => {
+				emitPaymentProgress(
+					context,
+					PaymentProgress.PROMPT_REQUESTED,
+					paymentIntent,
+					{
+						phone: maskPhoneNumber(paymentIntent.phone_number),
+					},
+				);
+				pushCall = mpesa.gaps.resendableSend({
+					phone_number: paymentIntent.phone_number,
+					amount: data.amount,
+					account_reference: stkAccountReference(paymentIntent),
+					transaction_desc: data.description,
+					callback_token: callbackToken,
+				});
+				return pushCall;
+			},
+		);
 	} catch (err) {
 		if (isBreakerRefusal(err)) {
 			await mergeStkAttemptMetadata(
@@ -1252,7 +1266,7 @@ const recordUnknownInitiationOutcome = async (
 export type StkCallbackVerifier = {
 	queues: InternalQueues;
 	breakers: ProviderCircuitBreakers;
-	darajaClientFor: (testClockId: string | null) => DarajaClient;
+	mpesaFor: MpesaFor;
 };
 
 const STK_RECEIPT_HOLDER_WINDOW_MS = 6 * 60 * 60_000;
@@ -1422,10 +1436,8 @@ const startStkReceiptVerification = async (
 				internalAdapter,
 				queues: verifier.queues,
 				redis: context.options.redis,
-				client: resolveRowDarajaClient(
-					verifier.darajaClientFor,
-					current.test_clock_id,
-				),
+				client: resolveRowMpesa(verifier.mpesaFor, current.test_clock_id)
+					.client,
 				logger: context.logger,
 			},
 			{ callback: { ...data, provider_receipt_number: candidate }, attempt: 0 },
@@ -1445,7 +1457,7 @@ export const handleStkReceiptVerification = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	mpesaFor: MpesaFor,
 ) => {
 	const intent = await internalAdapter.findPaymentIntentById(
 		data.callback.payment_intent_id,
@@ -1455,10 +1467,7 @@ export const handleStkReceiptVerification = async (
 			internalAdapter,
 			queues,
 			redis: context.options.redis,
-			client: resolveRowDarajaClient(
-				darajaClientFor,
-				intent?.test_clock_id ?? null,
-			),
+			client: resolveRowMpesa(mpesaFor, intent?.test_clock_id ?? null).client,
 			logger: context.logger,
 		},
 		data,
@@ -1640,19 +1649,14 @@ const confirmStkCallbackWithDaraja = async (
 		return true;
 	}
 
-	const darajaClient = resolveRowDarajaClient(
-		verifier.darajaClientFor,
-		paymentIntent.test_clock_id,
-	);
+	const mpesa = resolveRowMpesa(verifier.mpesaFor, paymentIntent.test_clock_id);
 	let queryResult: STKQueryResponse;
 	try {
 		queryResult = await fireDaraja(
 			verifier.breakers,
 			paymentIntent.test_clock_id,
-			() =>
-				darajaClient.stkQuery({
-					checkout_request_id: data.provider_transaction_id,
-				}),
+			"collect.query",
+			() => mpesa.gaps.unreceiptedQuery(data.provider_transaction_id),
 		);
 	} catch (error) {
 		await rescheduleStkCallbackVerification(
@@ -2854,16 +2858,13 @@ const handlePaymentStatusCheckDurable = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	mpesaFor: MpesaFor,
 ) => {
 	const paymentIntent = await internalAdapter.findPaymentIntentById(
 		data.payment_intent_id,
 	);
 	if (!paymentIntent) return;
-	const darajaClient = resolveRowDarajaClient(
-		darajaClientFor,
-		paymentIntent.test_clock_id,
-	);
+	const mpesa = resolveRowMpesa(mpesaFor, paymentIntent.test_clock_id);
 	return holdOnUnreadableSendState(
 		() =>
 			runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
@@ -2873,7 +2874,7 @@ const handlePaymentStatusCheckDurable = async (
 					internalAdapter,
 					queues,
 					breakers,
-					darajaClient,
+					mpesa,
 					paymentIntent,
 				),
 			),
@@ -2892,7 +2893,7 @@ const checkPaymentStatus = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
-	darajaClient: DarajaClient,
+	mpesa: MpesaAdapter,
 	paymentIntent: PaymentIntentResponse,
 ) => {
 	if (["SUCCEEDED", "CANCELED", "FAILED"].includes(paymentIntent.status)) {
@@ -2930,15 +2931,12 @@ const checkPaymentStatus = async (
 		});
 
 	try {
-		const result = await fireDaraja(breakers, paymentIntent.test_clock_id, () =>
-			darajaClient.stkQuery({
-				checkout_request_id: data.provider_transaction_id,
-			}),
+		const queryResult = await fireDaraja(
+			breakers,
+			paymentIntent.test_clock_id,
+			"collect.query",
+			() => mpesa.gaps.unreceiptedQuery(data.provider_transaction_id),
 		);
-
-		const queryResult = result as Awaited<
-			ReturnType<typeof darajaClient.stkQuery>
-		>;
 		const responseCode = queryResult.ResponseCode;
 		const resultCode = queryResult.ResultCode;
 
@@ -3041,7 +3039,7 @@ export const handlePaymentStatusCheck = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	mpesaFor: MpesaFor,
 ) =>
 	withDuplicateWorkGuard(
 		{
@@ -3077,7 +3075,7 @@ export const handlePaymentStatusCheck = async (
 				internalAdapter,
 				queues,
 				breakers,
-				darajaClientFor,
+				mpesaFor,
 			),
 	);
 
@@ -3157,8 +3155,23 @@ export const handlePaymentStatusPoll = async (
 				provider_payload: state.raw as Record<string, unknown>,
 			});
 		try {
+			const adapter = options.paymentRegistry.adapter(intent.provider);
 			const outcome = await sweepIntent(intent, {
-				provider: options.paymentRegistry.resolve(intent.provider),
+				...(isMpesaAdapter(adapter)
+					? {
+							queryStatus: async (providerReference: string) => {
+								const response =
+									await adapter.gaps.unreceiptedQuery(providerReference);
+								return {
+									status: mapStkQueryResult(response),
+									providerReference:
+										response.CheckoutRequestID ?? providerReference,
+									amount: null,
+									raw: response,
+								};
+							},
+						}
+					: {}),
 				onConfirmed: ({ state }) =>
 					enqueueResult(
 						state,
@@ -3356,7 +3369,7 @@ export const handleRefundInitiation = async (
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 	breakers: ProviderCircuitBreakers,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	mpesaFor: MpesaFor,
 ) => {
 	const refund = await internalAdapter.findRefundById(data.refund_id);
 	if (!refund) {
@@ -3372,7 +3385,7 @@ export const handleRefundInitiation = async (
 					adapter,
 					apiVersion,
 					breakers,
-					darajaClientFor,
+					mpesaFor,
 					refund,
 				),
 			),
@@ -3387,7 +3400,7 @@ const reverseRefund = async (
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 	breakers: ProviderCircuitBreakers,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	mpesaFor: MpesaFor,
 	refund: RefundResponse & TestClockRef,
 ) => {
 	if (refund.status !== RefundStatus.PROCESSING) {
@@ -3496,9 +3509,9 @@ const reverseRefund = async (
 		return;
 	}
 
-	const clockedClient =
+	const clockedMpesa =
 		refund.test_clock_id && refund.provider === PaymentProviders.DARAJA
-			? resolveRowDarajaClient(darajaClientFor, refund.test_clock_id)
+			? resolveRowMpesa(mpesaFor, refund.test_clock_id)
 			: null;
 	const claimed = await claimReversalRequest(
 		adapter,
@@ -3532,22 +3545,27 @@ const reverseRefund = async (
 			claimedAttempt,
 		);
 
-	let ack: NormalizedReversalAck;
+	let ack: MpesaGapSecondaryReferences;
 	try {
-		const provider = clockedClient
-			? createDarajaProvider(clockedClient)
-			: context.paymentRegistry.assertSupports(
-					refund.provider,
-					ProviderCapability.REVERSE,
-				);
+		const live = clockedMpesa
+			? null
+			: context.paymentRegistry.adapter(refund.provider);
+		const mpesa = clockedMpesa ?? (live && isMpesaAdapter(live) ? live : null);
+		if (!mpesa) {
+			throw new ApiError(
+				`Provider ${refund.provider} does not support refund.start`,
+				"PAYMENT_CAPABILITY_UNSUPPORTED",
+				400,
+			);
+		}
 
-		ack = (await fireDaraja(breakers, refund.test_clock_id, () =>
-			provider.reverse!({
-				providerTransactionId,
+		ack = await fireDaraja(breakers, refund.test_clock_id, "refund.start", () =>
+			mpesa.gaps.reversalWithSecondaryReferences({
+				transaction_id: providerTransactionId,
 				amount: shillingsToMinorUnits(reversalShillings),
 				remarks: refund.description ?? undefined,
 			}),
-		)) as NormalizedReversalAck;
+		);
 	} catch (err) {
 		if (isBreakerRefusal(err)) {
 			await mergeClaimed(
@@ -3590,7 +3608,7 @@ const reverseRefund = async (
 		throw err;
 	}
 
-	if (!ack.accepted) {
+	if (ack.ResponseCode !== "0") {
 		await markRefundInitiationFailed(
 			context,
 			internalAdapter,
@@ -3600,12 +3618,11 @@ const reverseRefund = async (
 			paymentErrorFor(
 				"reversal_not_accepted",
 				realClock.now(),
-				z.object({ ResponseCode: z.string() }).safeParse(ack.raw).data
-					?.ResponseCode ?? null,
+				ack.ResponseCode,
 			),
 			{ type: "REJECT" },
 			{
-				reversal_ack: reversalAckFields(ack.raw),
+				reversal_ack: reversalAckFields(ack),
 				[REVERSAL_REQUESTED_AT]: undefined,
 			},
 		);
@@ -3615,14 +3632,14 @@ const reverseRefund = async (
 	await mergeClaimed(
 		{ type: "ACK" },
 		{
-			...(ack.originatorConversationId
-				? { provider_reference: ack.originatorConversationId }
+			...(ack.OriginatorConversationID
+				? { provider_reference: ack.OriginatorConversationID }
 				: {}),
 			provider_metadata: {
 				awaiting_receipt: undefined,
-				originator_conversation_id: ack.originatorConversationId,
-				conversation_id: ack.conversationId,
-				reversal_ack: reversalAckFields(ack.raw),
+				originator_conversation_id: ack.OriginatorConversationID ?? null,
+				conversation_id: ack.ConversationID ?? null,
+				reversal_ack: reversalAckFields(ack),
 				reversal_amount: shillingsToMinorUnits(reversalShillings),
 			},
 		},

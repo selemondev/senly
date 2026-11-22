@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { initSenly } from "@/core/init/base";
-import { resolveMpesaEnvironment } from "@/core/providers/daraja/certificates";
 import { inspectProviders } from "@/core/providers/load";
+import { resolveMpesaEnvironment } from "@/core/providers/mpesa/certificates";
 import type { SenlyOptions } from "@/core/types/init";
 
 const RUNTIME = Symbol.for("senly.runtime");

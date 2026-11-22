@@ -13,15 +13,15 @@ import {
 	assertDarajaCallbackSourceNotBlocked,
 	isRejectedDarajaCallback,
 	recordDarajaCallbackFailure,
-} from "@/core/providers/daraja/callback-failure-limit";
+} from "@/core/providers/mpesa/callback-failure-limit";
 import {
 	C2B_VALIDATION_PATH,
 	DARAJA_CALLBACK_PATHS,
-} from "@/core/providers/daraja/callback-paths";
-import { sealCallbackIntake } from "@/core/providers/daraja/callback-replay";
-import { assertDarajaCallbackIp } from "@/core/providers/daraja/callback-source";
-import { buildC2BValidationResponse } from "@/core/providers/daraja/contracts";
-import { normalizeShortCode } from "@/core/providers/daraja/utils";
+} from "@/core/providers/mpesa/callback-paths";
+import { sealCallbackIntake } from "@/core/providers/mpesa/callback-replay";
+import { assertDarajaCallbackIp } from "@/core/providers/mpesa/callback-source";
+import { buildC2BValidationResponse } from "@/core/providers/mpesa/contracts";
+import { normalizeShortCode } from "@/core/providers/mpesa/utils";
 import type { PaymentContext } from "@/core/types/context";
 import type { CallbackIntakeJobData } from "@/core/types/queues.interface";
 import { getCallbackSourceIp } from "@/core/utils/request-ip";

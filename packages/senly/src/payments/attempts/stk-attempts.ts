@@ -9,7 +9,8 @@ import * as z from "zod";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { stkAttemptPhase } from "@/core/payments/initiation-attempt";
 import { whenSendStateUnreadable } from "@/core/payments/send-state";
-import { darajaSettings } from "@/core/providers/daraja/settings";
+import { darajaSettings } from "@/core/providers/mpesa/settings";
+import type { DarajaOptions } from "@/core/providers/mpesa/settings";
 import type {
 	InternalAdapter,
 	PaymentAttemptInsert,
@@ -18,7 +19,6 @@ import type {
 	PaymentAttemptStatusChange,
 } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
-import type { DarajaOptions } from "@/core/types/init";
 
 import { movePaymentAttempt } from "./status";
 

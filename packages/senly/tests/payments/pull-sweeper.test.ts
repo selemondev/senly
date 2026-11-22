@@ -8,7 +8,7 @@ import {
 import type {
 	ParsedPullTransaction,
 	ParsedPullTransactions,
-} from "@/core/providers/daraja/types";
+} from "@/core/providers/mpesa/types";
 
 const tx = (id: string): ParsedPullTransaction => ({
 	transaction_id: id,

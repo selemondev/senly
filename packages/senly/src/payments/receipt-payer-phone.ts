@@ -1,5 +1,5 @@
 import { MASK, maskPhoneNumber } from "@/core/payments/progress-events";
-import { tryNormalizePhoneNumber } from "@/core/providers/daraja/utils";
+import { tryNormalizePhoneNumber } from "@/core/providers/mpesa/utils";
 
 type ReceiptPayerPhone = {
 	normalized_payer_phone_number: string | null;

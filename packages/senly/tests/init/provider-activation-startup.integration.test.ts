@@ -15,13 +15,13 @@ import {
 
 import { createSenly } from "@/core/init";
 import { describeProviders } from "@/core/providers/catalog";
-import { darajaConsumerCredentials } from "@/core/providers/daraja/apps";
-import { getCallbackTokenSecret } from "@/core/providers/daraja/callback-token";
-import { resolveMpesaEnvironment } from "@/core/providers/daraja/certificates";
+import { darajaConsumerCredentials } from "@/core/providers/mpesa/apps";
+import { getCallbackTokenSecret } from "@/core/providers/mpesa/callback-token";
+import { resolveMpesaEnvironment } from "@/core/providers/mpesa/certificates";
 import {
 	generatePassword,
 	normalizeShortCode,
-} from "@/core/providers/daraja/utils";
+} from "@/core/providers/mpesa/utils";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";

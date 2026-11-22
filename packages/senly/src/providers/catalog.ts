@@ -1,4 +1,4 @@
-import type { DarajaSettings } from "@/core/providers/daraja/settings";
+import type { DarajaSettings } from "@/core/providers/mpesa/settings";
 
 import { networkVariables } from "./activation";
 import { invalidVariable } from "./reasons";
@@ -74,11 +74,78 @@ const callbackBaseIssue = (
 		: invalidVariable("SENLY_URL", "CALLBACK_URL_NOT_HTTPS");
 };
 
+const isCanonicalIpv4 = (value: string): boolean => {
+	const octets = value.split(".");
+	return (
+		octets.length === 4 &&
+		octets.every(
+			(octet) =>
+				/^\d{1,3}$/.test(octet) &&
+				String(Number(octet)) === octet &&
+				Number(octet) <= 255,
+		)
+	);
+};
+
+const TILL_NUMBER = /^\d{5,10}$/;
+
+const MAX_CALLBACK_SOURCE_IPS = 50;
+
+const DARAJA_TRANSACTION_TYPES = ["paybill", "till"] as const;
+
+const listedCallbackSourceIps = (env: EnvSnapshot): readonly string[] =>
+	(text(env, "DARAJA_CALLBACK_SOURCE_IPS") ?? "")
+		.split(",")
+		.map((address) => address.trim())
+		.filter((address) => address !== "");
+
+const isValidCallbackSourceIpList = (addresses: readonly string[]) =>
+	addresses.length <= MAX_CALLBACK_SOURCE_IPS &&
+	addresses.every(isCanonicalIpv4);
+
+const callbackSourceIps = (env: EnvSnapshot): readonly string[] => {
+	const addresses = listedCallbackSourceIps(env);
+	return isValidCallbackSourceIpList(addresses) ? addresses : [];
+};
+
+const stkSettingIssues = (env: EnvSnapshot): VariableIssue[] => {
+	const issues: VariableIssue[] = [];
+	const transactionType = text(env, "DARAJA_TRANSACTION_TYPE");
+	if (
+		transactionType !== undefined &&
+		!DARAJA_TRANSACTION_TYPES.some((type) => type === transactionType)
+	) {
+		issues.push(
+			invalidVariable(
+				"DARAJA_TRANSACTION_TYPE",
+				"MPESA_TRANSACTION_TYPE_UNKNOWN",
+			),
+		);
+	}
+	if (
+		transactionType === "till" &&
+		!TILL_NUMBER.test(text(env, "DARAJA_TILL_NUMBER") ?? "")
+	) {
+		issues.push(
+			invalidVariable("DARAJA_TILL_NUMBER", "MPESA_TILL_NUMBER_INVALID"),
+		);
+	}
+	if (!isValidCallbackSourceIpList(listedCallbackSourceIps(env))) {
+		issues.push(
+			invalidVariable(
+				"DARAJA_CALLBACK_SOURCE_IPS",
+				"MPESA_CALLBACK_SOURCE_IPS_INVALID",
+			),
+		);
+	}
+	return issues;
+};
+
 const validateMpesa = (
 	env: EnvSnapshot,
 	context: ValidationContext,
 ): VariableIssue[] => {
-	const issues: VariableIssue[] = [];
+	const issues: VariableIssue[] = stkSettingIssues(env);
 	const environment = configuredEnvironment(env);
 	if (text(env, "DARAJA_ENVIRONMENT") !== undefined && !environment) {
 		issues.push(
@@ -137,8 +204,15 @@ const PUBLIC_VARIABLES = [
 	"DARAJA_B2C_SHORT_CODE",
 	"DARAJA_PULL_LOOKBACK_HOURS",
 	"DARAJA_ENVIRONMENT",
+	"DARAJA_TRANSACTION_TYPE",
+	"DARAJA_TILL_NUMBER",
+	"DARAJA_CALLBACK_SOURCE_IPS",
 	"SENLY_URL",
 ] as const;
+
+export const loadMpesaProvider = () => import("./mpesa");
+
+export const loadMpesaTwin = () => import("./mpesa/twin");
 
 const mpesaCatalogEntry: CatalogEntry = {
 	key: "mpesa",
@@ -150,6 +224,8 @@ const mpesaCatalogEntry: CatalogEntry = {
 		...PUBLIC_VARIABLES.map((name) => ({ name, secret: false })),
 	],
 	peers: [],
+	create: loadMpesaProvider,
+	twin: loadMpesaTwin,
 	networks: [
 		{
 			id: "mpesa",
@@ -262,4 +338,8 @@ export const mpesaOptions = (env: EnvSnapshot): DarajaSettings => ({
 	pullNominatedNumber: text(env, "DARAJA_PULL_NOMINATED_NUMBER"),
 	pullLookbackHours: text(env, "DARAJA_PULL_LOOKBACK_HOURS"),
 	callbackTokenSecret: text(env, "DARAJA_CALLBACK_TOKEN_SECRET"),
+	transactionType:
+		text(env, "DARAJA_TRANSACTION_TYPE") === "till" ? "till" : "paybill",
+	tillNumber: text(env, "DARAJA_TILL_NUMBER"),
+	callbackSourceIps: callbackSourceIps(env),
 });

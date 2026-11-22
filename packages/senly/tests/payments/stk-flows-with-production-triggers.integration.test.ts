@@ -50,6 +50,7 @@ import type {
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { createPassThroughBreakers, testMpesaFor } from "@/test-support/mpesa";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -62,9 +63,7 @@ import { createTestRedis } from "@/test-support/redis-harness";
 const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
-const breakers = {
-	darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-} as never;
+const breakers = createPassThroughBreakers();
 const passthrough = createPaymentMiddleware(async () => ({}));
 const rateLimiters = {
 	read: passthrough,
@@ -211,8 +210,8 @@ describe.skipIf(skip !== null)(
 			return { id, checkoutRequestId };
 		};
 
-		const statusQueryClient = (checkoutRequestId: string) => () =>
-			({
+		const statusQueryClient = (checkoutRequestId: string) =>
+			testMpesaFor({
 				stkQuery: async () => ({
 					ResponseCode: "0",
 					ResponseDescription: "accepted",
@@ -221,7 +220,7 @@ describe.skipIf(skip !== null)(
 					ResultCode: "0",
 					ResultDesc: "The service request is processed successfully.",
 				}),
-			}) as never;
+			} as never);
 
 		const drainCallbacks = async (checkoutRequestId: string) => {
 			for (;;) {
@@ -240,7 +239,7 @@ describe.skipIf(skip !== null)(
 						{
 							queues,
 							breakers,
-							darajaClientFor: statusQueryClient(checkoutRequestId),
+							mpesaFor: statusQueryClient(checkoutRequestId),
 						},
 					);
 				}
@@ -621,7 +620,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				() => client as never,
+				testMpesaFor(client as never),
 			);
 
 			const stored = await kit.internalAdapter.findPaymentIntentById(intent.id);

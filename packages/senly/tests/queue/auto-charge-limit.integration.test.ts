@@ -15,7 +15,6 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
-import type { DarajaClient } from "@/core/providers/daraja/types";
 import {
 	enqueueInvoiceAutoCharge,
 	enqueueSubscriptionRenewal,
@@ -106,7 +105,7 @@ describe.skipIf(skip !== null)(
 				prefix,
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				darajaClient: {} as DarajaClient,
+				mpesa: {} as never,
 				breakers: {} as ProviderCircuitBreakers,
 				queues,
 				apiVersion: DEFAULT_VERSION,

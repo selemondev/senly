@@ -18,8 +18,8 @@ import {
 import { reconcileStaleRefund } from "@/core/payments/status-sweeper";
 import { isPayoutStatusCheckDue } from "@/core/payouts/send-state";
 import { handlePayoutStatusCheck } from "@/core/payouts/status";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
+import { issueTransactionStatusQuery } from "@/core/providers/mpesa/status-query";
 import { handleSubscriptionReminder } from "@/core/queue/workers/subscription-reminders";
 import {
 	handleInvoiceFinalize,
@@ -60,8 +60,8 @@ export type TestClockAdvanceDeps = Pick<
 	| "queues"
 	| "apiVersion"
 	| "breakers"
-	| "darajaClient"
-	| "darajaClientFor"
+	| "mpesa"
+	| "mpesaFor"
 >;
 
 const STATUS_CHECK_MAX_ATTEMPTS = 3;
@@ -282,7 +282,7 @@ const runDueEvent = async (
 				internalAdapter,
 				queues,
 				deps.breakers,
-				deps.darajaClientFor ?? (() => deps.darajaClient),
+				deps.mpesaFor ?? (() => deps.mpesa),
 			);
 			return;
 		}
@@ -308,13 +308,13 @@ const runDueEvent = async (
 			const refund = await internalAdapter.findRefundById(event.refund_id);
 			const reference = refund?.provider_reference;
 			if (!refund || !reference || !isRefundStatusCheckDue(refund)) return;
-			const darajaClientFor = deps.darajaClientFor ?? (() => deps.darajaClient);
+			const mpesaFor = deps.mpesaFor ?? (() => deps.mpesa);
 			await reconcileStaleRefund(
 				{ id: refund.id },
 				{
 					queryReversalStatus: () =>
 						issueTransactionStatusQuery(
-							darajaClientFor(refund.test_clock_id),
+							mpesaFor(refund.test_clock_id).client,
 							context.options.redis,
 							{ original_conversation_id: reference },
 						),
@@ -338,7 +338,7 @@ const runDueEvent = async (
 				context,
 				internalAdapter,
 				adapter,
-				deps.darajaClientFor ?? (() => deps.darajaClient),
+				(testClockId) => (deps.mpesaFor?.(testClockId) ?? deps.mpesa).client,
 			);
 			return;
 		}

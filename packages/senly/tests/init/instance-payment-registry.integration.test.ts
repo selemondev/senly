@@ -1,5 +1,4 @@
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { PaymentProviders } from "@senly/shared";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -13,6 +12,7 @@ import {
 } from "vitest";
 
 import { createSenly } from "@/core/init";
+import { asMpesaAdapter, MPESA_ADAPTER_ID } from "@/core/providers/mpesa";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
@@ -129,12 +129,16 @@ describeRedis(
 
 			expect(first.paymentRegistry).not.toBe(second.paymentRegistry);
 
-			await first.paymentRegistry.resolve(PaymentProviders.DARAJA).reverse!({
-				providerTransactionId: "QKA1234567",
+			await asMpesaAdapter(
+				first.paymentRegistry.adapter(MPESA_ADAPTER_ID),
+			).client.reversalRequest({
+				transaction_id: "QKA1234567",
 				amount: 10000,
 			});
-			await second.paymentRegistry.resolve(PaymentProviders.DARAJA).reverse!({
-				providerTransactionId: "QKA7654321",
+			await asMpesaAdapter(
+				second.paymentRegistry.adapter(MPESA_ADAPTER_ID),
+			).client.reversalRequest({
+				transaction_id: "QKA7654321",
 				amount: 10000,
 			});
 

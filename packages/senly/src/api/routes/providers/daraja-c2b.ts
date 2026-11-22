@@ -67,15 +67,19 @@ import { c2bPaymentMetadata } from "@/core/payments/provider-metadata";
 import type { PulledRecoveryOutcome } from "@/core/payments/pull-sweeper";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
 import {
+	isDevelopmentEnvironment,
+	providerEnvironment,
+} from "@/core/providers/load";
+import {
 	assertDarajaCallbackSourceNotBlocked,
 	isRejectedDarajaCallback,
 	recordDarajaCallbackFailure,
-} from "@/core/providers/daraja/callback-failure-limit";
+} from "@/core/providers/mpesa/callback-failure-limit";
 import type {
 	CallbackLog,
 	CallbackLogClose,
 	CallbackLogOutcome,
-} from "@/core/providers/daraja/callback-log";
+} from "@/core/providers/mpesa/callback-log";
 import {
 	c2bReceiptLinks,
 	c2bValidationOutcome,
@@ -84,18 +88,18 @@ import {
 	openCallbackLog,
 	recordRepeatedDelivery,
 	redactCallbackBody,
-} from "@/core/providers/daraja/callback-log";
-import { assertDarajaCallbackIp } from "@/core/providers/daraja/callback-source";
-import { c2bCallbackSchema } from "@/core/providers/daraja/contracts";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+} from "@/core/providers/mpesa/callback-log";
+import { assertDarajaCallbackIp } from "@/core/providers/mpesa/callback-source";
+import { c2bCallbackSchema } from "@/core/providers/mpesa/contracts";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
 import {
 	buildC2BConfirmationFromPull,
 	fundsBalanceFromC2BConfirmation,
 	processC2BConfirmation,
 	processC2BValidation,
 	settlesC2BConfirmation,
-} from "@/core/providers/daraja/process";
-import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
+} from "@/core/providers/mpesa/process";
+import { isSimulatorRequest } from "@/core/providers/mpesa/simulator/deliver";
 import {
 	type C2BConflictEvidence,
 	c2bConflictEvidence,
@@ -111,20 +115,16 @@ import {
 	storedC2BBinding,
 	shouldWriteC2BConflictMarker,
 	type UnverifiedC2BReason,
-} from "@/core/providers/daraja/status-query";
+} from "@/core/providers/mpesa/status-query";
 import type {
 	C2BCallbackBody,
 	ParsedC2BCallback,
 	ParsedPullTransaction,
-} from "@/core/providers/daraja/types";
+} from "@/core/providers/mpesa/types";
 import {
 	isDarajaPullConfigured,
 	isDarajaTransactionStatusConfigured,
-} from "@/core/providers/daraja/utils";
-import {
-	isDevelopmentEnvironment,
-	providerEnvironment,
-} from "@/core/providers/load";
+} from "@/core/providers/mpesa/utils";
 import {
 	enqueueC2BConfirmationVerification,
 	enqueueC2BTransactionStatusVerification,

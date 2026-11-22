@@ -1,4 +1,4 @@
-import { Currency, PaymentProviders, TransactionStatus } from "@senly/shared";
+import { Currency, PaymentProviders } from "@senly/shared";
 import {
 	afterAll,
 	afterEach,
@@ -15,7 +15,10 @@ import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
-import type { NormalizedTransactionState } from "@/core/payments/provider-registry";
+import {
+	MPESA_ADAPTER_ID,
+	type MpesaGapUnreceiptedQuery,
+} from "@/core/providers/mpesa";
 import { handlePaymentStatusPoll } from "@/core/queue/workers/worker";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
@@ -30,11 +33,10 @@ import {
 
 const paymentRegistry = createTestPaymentRegistry();
 
-const pending = (reference: string): NormalizedTransactionState => ({
-	status: null,
-	providerReference: reference,
-	amount: null,
-	raw: { ResponseCode: "0", ResultCode: "4999" },
+const pending = (reference: string): Partial<MpesaGapUnreceiptedQuery> => ({
+	ResponseCode: "0",
+	CheckoutRequestID: reference,
+	ResultCode: "4999",
 });
 
 describe.skipIf(integrationUnavailableReason() !== null)(
@@ -126,18 +128,17 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			).rows[0]!;
 
 		const stubProvider = (
-			answer: (reference: string) => Promise<NormalizedTransactionState>,
+			answer: (reference: string) => Promise<Partial<MpesaGapUnreceiptedQuery>>,
 		) => {
 			const queried: string[] = [];
-			// SAFETY: the poll reads only queryStatus from the resolved provider.
-			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
-				queryStatus: async ({
-					providerTransactionId,
-				}: {
-					providerTransactionId: string;
-				}) => {
-					queried.push(providerTransactionId);
-					return answer(providerTransactionId);
+			// SAFETY: the poll reads only id and gaps.unreceiptedQuery from the M-PESA adapter.
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue({
+				id: MPESA_ADAPTER_ID,
+				gaps: {
+					unreceiptedQuery: async (reference: string) => {
+						queried.push(reference);
+						return answer(reference);
+					},
 				},
 			} as never);
 			return queried;
@@ -262,10 +263,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				cancellationReason: "payment_superseded",
 			});
 			stubProvider(async (reference) => ({
-				status: TransactionStatus.FAILED,
-				providerReference: reference,
-				amount: null,
-				raw: { ResponseCode: "0", ResultCode: "1032" },
+				ResponseCode: "0",
+				CheckoutRequestID: reference,
+				ResultCode: "1032",
 			}));
 
 			const outcome = await poll();

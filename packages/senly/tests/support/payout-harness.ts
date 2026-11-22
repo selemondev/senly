@@ -5,14 +5,20 @@ import { Currency, PaymentProviders } from "@senly/shared";
 import type { Mock } from "vitest";
 import { vi } from "vitest";
 
-import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
+import {
+	createProviderCircuitBreakers,
+	type ProviderCircuitBreakers,
+} from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
+import type { MpesaAdapter } from "@/core/providers/mpesa";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
 import type {
 	B2CPaymentRequest,
 	B2CPaymentResponse,
 	DarajaClient,
-} from "@/core/providers/daraja/types";
+} from "@/core/providers/mpesa/types";
+import type { MpesaFor } from "@/core/queue/workers/worker";
 import type { PaymentContext, PayoutRecord } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -20,6 +26,7 @@ import type {
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
+import { createTestMpesaAdapter, mpesaBreaker } from "./mpesa";
 import type { TestDatabase } from "./pg-harness";
 import { createTestDatabase } from "./pg-harness";
 
@@ -77,6 +84,8 @@ export interface PayoutHarness {
 	kit: TestDatabase;
 	context: PaymentContext;
 	breakers: ProviderCircuitBreakers;
+	mpesa: MpesaAdapter;
+	mpesaFor: MpesaFor;
 	queues: InternalQueues;
 	jobs: QueuedJob[];
 	redisStore: Map<string, unknown>;
@@ -183,10 +192,13 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 			vi.fn<(r: { original_conversation_id?: string }) => Promise<unknown>>(),
 	};
 
-	const passThrough = async (fn: () => Promise<unknown>) => fn();
-	const breakers = {
-		darajaFn: { fire: passThrough },
-	} as unknown as ProviderCircuitBreakers;
+	// SAFETY: the payout paths under test call only b2cPayment and transactionStatusQuery, which the mock implements.
+	const mpesa = createTestMpesaAdapter(client as unknown as DarajaClient);
+	const breakers = createProviderCircuitBreakers(
+		new ProviderRegistry(null, {
+			settings: { breaker: { volumeThreshold: Number.MAX_SAFE_INTEGER } },
+		}).register(mpesa),
+	);
 
 	const resetState = async () => {
 		await kit.reset();
@@ -195,7 +207,7 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		logged.warn.length = 0;
 		logged.error.length = 0;
 		failAdd = null;
-		breakers.darajaFn.fire = passThrough;
+		mpesaBreaker(breakers).close();
 		delete options.payouts;
 		client.b2cPayment.mockReset();
 		client.b2cPayment.mockImplementation(async (request) => ack(request));
@@ -336,6 +348,8 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		kit,
 		context,
 		breakers,
+		mpesa,
+		mpesaFor: () => mpesa,
 		queues,
 		jobs,
 		redisStore,
@@ -357,7 +371,11 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		reviewEvents,
 		ledgerRows,
 		providerEventStatuses,
-		teardown: () => kit.teardown(),
+		teardown: () => {
+			breakers.providers.shutdown();
+			breakers.webhook.shutdown();
+			return kit.teardown();
+		},
 	};
 };
 

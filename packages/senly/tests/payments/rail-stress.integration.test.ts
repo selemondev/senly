@@ -31,13 +31,14 @@ import {
 	stkAccountReference,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
+import { MPESA_ADAPTER_ID } from "@/core/providers/mpesa";
 import {
 	buildC2BConfirmationFromPull,
 	processC2BConfirmation,
 	processStkCallback,
 	processTransactionStatusResult,
-} from "@/core/providers/daraja/process";
-import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
+} from "@/core/providers/mpesa/process";
+import { formatDarajaTimestamp } from "@/core/providers/mpesa/time";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -52,6 +53,7 @@ import type {
 	PaymentCallbackJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createPassThroughBreakers, testMpesaFor } from "@/test-support/mpesa";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -73,9 +75,7 @@ const mulberry32 = (seed: number) => () => {
 	return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
-const breakers = {
-	darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-} as never;
+const breakers = createPassThroughBreakers();
 
 describe.skipIf(skip !== null)(
 	"Daraja rail under duplicates, reordering and concurrency (real PostgreSQL + Redis)",
@@ -159,32 +159,29 @@ describe.skipIf(skip !== null)(
 		const darajaStkOutcome = new Map<string, string>();
 		const transactionStatusQueries: string[] = [];
 		const stkPhone = new Map<string, string>();
-		const stkQueryClient = () =>
-			({
-				stkQuery: async ({
-					checkout_request_id,
-				}: {
-					checkout_request_id: string;
-				}) => ({
+		const stkQueryClient = testMpesaFor({
+			stkQuery: async ({
+				checkout_request_id,
+			}: {
+				checkout_request_id: string;
+			}) => ({
+				ResponseCode: "0",
+				ResponseDescription: "accepted",
+				MerchantRequestID: `mr_${checkout_request_id}`,
+				CheckoutRequestID: checkout_request_id,
+				ResultCode: darajaStkOutcome.get(checkout_request_id) ?? "4999",
+				ResultDesc: "STK query result",
+			}),
+			transactionStatusQuery: async (request: { transaction_id?: string }) => {
+				transactionStatusQueries.push(request.transaction_id ?? "");
+				return {
+					OriginatorConversationID: `oc_status_${request.transaction_id}`,
+					ConversationID: `AG_status_${request.transaction_id}`,
 					ResponseCode: "0",
-					ResponseDescription: "accepted",
-					MerchantRequestID: `mr_${checkout_request_id}`,
-					CheckoutRequestID: checkout_request_id,
-					ResultCode: darajaStkOutcome.get(checkout_request_id) ?? "4999",
-					ResultDesc: "STK query result",
-				}),
-				transactionStatusQuery: async (request: {
-					transaction_id?: string;
-				}) => {
-					transactionStatusQueries.push(request.transaction_id ?? "");
-					return {
-						OriginatorConversationID: `oc_status_${request.transaction_id}`,
-						ConversationID: `AG_status_${request.transaction_id}`,
-						ResponseCode: "0",
-						ResponseDescription: "Accept the service request successfully.",
-					};
-				},
-			}) as never;
+					ResponseDescription: "Accept the service request successfully.",
+				};
+			},
+		} as never);
 
 		let seq = 0;
 		const seedCustomer = async () => {
@@ -286,7 +283,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				kit.adapter,
 				DEFAULT_VERSION,
-				{ queues, breakers, darajaClientFor: stkQueryClient },
+				{ queues, breakers, mpesaFor: stkQueryClient },
 			);
 
 		const pendingCallbacks = async () => {
@@ -446,17 +443,16 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				() =>
-					({
-						stkQuery: async () => ({
-							ResponseCode: "0",
-							ResponseDescription: "accepted",
-							MerchantRequestID: "mr",
-							CheckoutRequestID: stk.checkoutRequestId,
-							ResultCode: "0",
-							ResultDesc: "The service request is processed successfully.",
-						}),
-					}) as never,
+				testMpesaFor({
+					stkQuery: async () => ({
+						ResponseCode: "0",
+						ResponseDescription: "accepted",
+						MerchantRequestID: "mr",
+						CheckoutRequestID: stk.checkoutRequestId,
+						ResultCode: "0",
+						ResultDesc: "The service request is processed successfully.",
+					}),
+				} as never),
 			);
 			await drainCallbacks();
 			const intent = await kit.internalAdapter.findPaymentIntentById(stk.id);
@@ -802,17 +798,16 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				() =>
-					({
-						stkQuery: async () => ({
-							ResponseCode: "0",
-							ResponseDescription: "The service request has been accepted",
-							MerchantRequestID: "mr",
-							CheckoutRequestID: stk.checkoutRequestId,
-							ResultCode: "0",
-							ResultDesc: "The service request is processed successfully.",
-						}),
-					}) as never,
+				testMpesaFor({
+					stkQuery: async () => ({
+						ResponseCode: "0",
+						ResponseDescription: "The service request has been accepted",
+						MerchantRequestID: "mr",
+						CheckoutRequestID: stk.checkoutRequestId,
+						ResultCode: "0",
+						ResultDesc: "The service request is processed successfully.",
+					}),
+				} as never),
 			);
 			expect(await drainCallbacks()).toBe(1);
 
@@ -833,24 +828,19 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				"update payment_intents set updated_at = now() - interval '1 hour'",
 			);
-			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
-				queryStatus: async ({
-					providerTransactionId,
-				}: {
-					providerTransactionId: string;
-				}) => {
-					const ok = providerTransactionId === paidStk.checkoutRequestId;
-					return {
-						status: ok ? "COMPLETED" : "FAILED",
-						providerReference: providerTransactionId,
-						amount: null,
-						raw: {
+			// SAFETY: the poll reads only id and gaps.unreceiptedQuery from the M-PESA adapter.
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue({
+				id: MPESA_ADAPTER_ID,
+				gaps: {
+					unreceiptedQuery: async (reference: string) => {
+						const ok = reference === paidStk.checkoutRequestId;
+						return {
 							ResponseCode: "0",
-							CheckoutRequestID: providerTransactionId,
+							CheckoutRequestID: reference,
 							ResultCode: ok ? "0" : "1032",
 							ResultDesc: ok ? "Success" : "Request cancelled by user",
-						},
-					};
+						};
+					},
 				},
 			} as never);
 
@@ -1134,17 +1124,16 @@ describe.skipIf(skip !== null)(
 								kit.internalAdapter,
 								queues,
 								breakers,
-								() =>
-									({
-										stkQuery: async () => ({
-											ResponseCode: "0",
-											ResponseDescription: "accepted",
-											MerchantRequestID: "mr",
-											CheckoutRequestID: intent.checkoutRequestId,
-											ResultCode: intent.paid ? "0" : "1032",
-											ResultDesc: intent.paid ? "Success" : "Cancelled",
-										}),
-									}) as never,
+								testMpesaFor({
+									stkQuery: async () => ({
+										ResponseCode: "0",
+										ResponseDescription: "accepted",
+										MerchantRequestID: "mr",
+										CheckoutRequestID: intent.checkoutRequestId,
+										ResultCode: intent.paid ? "0" : "1032",
+										ResultDesc: intent.paid ? "Success" : "Cancelled",
+									}),
+								} as never),
 							),
 						);
 					}

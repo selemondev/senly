@@ -11,7 +11,6 @@ import {
 	test,
 } from "vitest";
 
-import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
 import {
@@ -19,18 +18,21 @@ import {
 	markPayoutInitiationExhausted,
 } from "@/core/payouts/initiation";
 import { handlePayoutResult } from "@/core/payouts/result";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import { refuseDarajaRequests } from "@/core/providers/daraja/inactive-client";
-import { markRequestNotSent } from "@/core/providers/daraja/initiation-outcome";
-import { issuedRequestKey } from "@/core/providers/daraja/issued-requests";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
+import { markRequestNotSent } from "@/core/providers/mpesa/initiation-outcome";
+import { issuedRequestKey } from "@/core/providers/mpesa/issued-requests";
 import type { PayoutRecord } from "@/core/types/context";
-import { createInactivePaymentRegistry } from "@/test-support/inactive-payment-registry";
+import {
+	createMpesaBreakers,
+	createRefusingMpesaAdapter,
+	mpesaBreaker,
+	shutdownBreakers,
+} from "@/test-support/mpesa";
 import type { PayoutHarness } from "@/test-support/payout-harness";
 import {
 	ack,
 	API_VERSION,
 	b2cRefusal,
-	breakerRefusal,
 	createPayoutHarness,
 	PAYOUT_AMOUNT,
 	PAYOUT_PHONE,
@@ -72,7 +74,7 @@ describe.skipIf(skip !== null)(
 				h.kit.adapter,
 				API_VERSION,
 				h.breakers,
-				h.darajaClientFor,
+				h.mpesaFor,
 			);
 
 		const settle = (payout: PayoutRecord, overrides = {}) =>
@@ -364,12 +366,11 @@ describe.skipIf(skip !== null)(
 
 			test("releases the claim and rethrows when the circuit breaker refuses the call", async () => {
 				const payout = await h.seedPayout();
-				const refusal = breakerRefusal();
-				h.breakers.darajaFn.fire = async () => {
-					throw refusal;
-				};
+				mpesaBreaker(h.breakers).open();
 
-				await expect(initiate(payout.id)).rejects.toBe(refusal);
+				await expect(initiate(payout.id)).rejects.toMatchObject({
+					code: "EOPENBREAKER",
+				});
 
 				const released = await h.reload(payout.id);
 				expect(h.client.b2cPayment).not.toHaveBeenCalled();
@@ -380,7 +381,7 @@ describe.skipIf(skip !== null)(
 				expect(meta(released).initiation_outcome).toBeUndefined();
 				expect(statusChecks()).toHaveLength(0);
 
-				h.breakers.darajaFn.fire = async (fn: () => Promise<unknown>) => fn();
+				mpesaBreaker(h.breakers).close();
 				await initiate(payout.id);
 				expect(h.client.b2cPayment).toHaveBeenCalledTimes(1);
 				expect((await h.reload(payout.id)).conversation_id).not.toBeNull();
@@ -558,12 +559,9 @@ describe.skipIf(skip !== null)(
 
 			test("fails a payout queued while M-PESA is inactive with payment_method_inactive, sends nothing and leaves the breaker closed", async () => {
 				const payout = await h.seedPayout();
-				const inactive = createInactivePaymentRegistry();
 				// SAFETY: the harness client mocks only the methods the payout path calls, and the wrapper replaces b2cPayment before any call.
-				const refusing = refuseDarajaRequests(h.client as never, () =>
-					inactive.refusal(PaymentProviders.DARAJA, "operator"),
-				);
-				const breakers = createProviderCircuitBreakers();
+				const refusing = createRefusingMpesaAdapter(h.client as never);
+				const breakers = createMpesaBreakers(refusing);
 
 				let cause: unknown = null;
 				for (let attempt = 1; attempt <= 6; attempt += 1) {
@@ -583,9 +581,8 @@ describe.skipIf(skip !== null)(
 						cause = error;
 					});
 				}
-				const { opened, closed } = breakers.darajaFn;
-				breakers.darajaFn.shutdown();
-				breakers.webhook.shutdown();
+				const { opened, closed } = mpesaBreaker(breakers);
+				shutdownBreakers(breakers);
 				await exhaust(payout.id, cause);
 
 				const failed = await h.reload(payout.id);

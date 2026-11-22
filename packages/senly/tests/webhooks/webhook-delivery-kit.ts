@@ -32,6 +32,7 @@ import type {
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { isDockerAvailable } from "@/test-support/docker-container";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
+import { createTestMpesaAdapter } from "@/test-support/mpesa";
 import type { TestDatabase } from "@/test-support/pg-harness";
 
 export interface ReceivedRequest {
@@ -174,7 +175,7 @@ export const startWorkers = async (options: {
 		adapter: options.database.adapter,
 		internalAdapter:
 			options.internalAdapter ?? options.database.internalAdapter,
-		darajaClient: {} as never,
+		mpesa: createTestMpesaAdapter({}),
 		breakers: createProviderCircuitBreakers(),
 		queues: options.queues,
 		apiVersion: DEFAULT_VERSION,

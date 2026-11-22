@@ -9,16 +9,9 @@ import {
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
-import {
-	createProviderCircuitBreakers,
-	DARAJA_BREAKER_RESET_MS,
-} from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
 import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import { PaymentProgress } from "@/core/payments/progress-events";
-import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
-import { ProviderRegistry } from "@/core/payments/registry";
-import type { DarajaClient } from "@/core/providers/daraja/types";
 import {
 	enqueuePaymentInitiation,
 	enqueueRefundInitiation,
@@ -35,6 +28,13 @@ import type { PaymentIntentResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createMpesaBreakers,
+	createTestMpesaAdapter,
+	MPESA_BREAKER_RESET_MS,
+	mpesaBreaker,
+	shutdownBreakers,
+} from "@/test-support/mpesa";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -51,10 +51,11 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let redis: TestRedis;
 		let queues: InternalQueues;
 		let workers: WorkerInstances;
-		const breakers = createProviderCircuitBreakers();
 		const stkPush = vi.fn();
 		const reversalRequest = vi.fn();
-		const darajaClient = { stkPush, reversalRequest } as never as DarajaClient;
+		const mpesa = createTestMpesaAdapter({ stkPush, reversalRequest });
+		const breakers = createMpesaBreakers(mpesa);
+		const darajaBreaker = mpesaBreaker(breakers);
 		const emitted: string[] = [];
 		const loggedError = vi.fn();
 
@@ -95,10 +96,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			redis = await createTestRedis();
 			const prefix = `test-breaker-${Math.trunc(process.hrtime()[1]).toString(36)}`;
 			queues = createQueues({ connection: redis.connection, prefix });
-			breakers.darajaFn.open();
-			const paymentRegistry = new ProviderRegistry().register(
-				createDarajaProvider(darajaClient),
-			);
+			darajaBreaker.open();
+			const paymentRegistry = breakers.providers;
 			// SAFETY: the STK and reversal jobs read only these context fields.
 			workers = createWorkers({
 				context: {
@@ -130,7 +129,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				prefix,
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				darajaClient,
+				mpesa,
 				breakers,
 				queues,
 				apiVersion: DEFAULT_VERSION,
@@ -141,8 +140,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		afterAll(async () => {
 			if (workers) await shutdownWorkers(workers);
-			breakers.darajaFn.shutdown();
-			breakers.webhook.shutdown();
+			shutdownBreakers(breakers);
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);
@@ -221,7 +219,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		});
 
 		test("an STK job is delayed for the breaker reset time with no attempt used, no last_error and no prompt events, then sends one prompt_requested", async () => {
-			breakers.darajaFn.open();
+			darajaBreaker.open();
 			emitted.length = 0;
 			const { intent } = await createProcessingIntent();
 			const before = Date.now();
@@ -236,7 +234,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const stored = await kit.internalAdapter.findPaymentIntentById(intent.id);
 			expect(delayed?.attemptsMade).toBe(0);
 			expect(delayed!.timestamp + delayed!.delay).toBeGreaterThanOrEqual(
-				before + DARAJA_BREAKER_RESET_MS,
+				before + MPESA_BREAKER_RESET_MS,
 			);
 			expect(stkPush).not.toHaveBeenCalled();
 			expect(stored?.last_error ?? null).toBeNull();
@@ -247,7 +245,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(emitted).not.toContain(PaymentProgress.PROMPT_REJECTED);
 			expect(emitted).not.toContain(PaymentProgress.PROMPT_REQUESTED);
 
-			breakers.darajaFn.close();
+			darajaBreaker.close();
 			stkPush.mockResolvedValueOnce({
 				MerchantRequestID: "mr_breaker",
 				CheckoutRequestID: "ws_CO_breaker",
@@ -270,7 +268,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		});
 
 		test("an STK job older than its breaker wait cap uses an attempt and fails with provider_unavailable", async () => {
-			breakers.darajaFn.open();
+			darajaBreaker.open();
 			stkPush.mockClear();
 			const { intent } = await createProcessingIntent();
 			const job = await failedWithHookSettled(() =>
@@ -289,7 +287,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		});
 
 		test("a refund reversal is delayed for the breaker reset time with no attempt used, then reverses once when the breaker closes", async () => {
-			breakers.darajaFn.open();
+			darajaBreaker.open();
 			const created = await createProcessingRefund();
 			const before = Date.now();
 			const job = await enqueueRefundInitiation(
@@ -306,13 +304,13 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const refund = await kit.internalAdapter.findRefundById(created.id);
 			expect(delayed?.attemptsMade).toBe(0);
 			expect(delayed!.timestamp + delayed!.delay).toBeGreaterThanOrEqual(
-				before + DARAJA_BREAKER_RESET_MS,
+				before + MPESA_BREAKER_RESET_MS,
 			);
 			expect(reversalRequest).not.toHaveBeenCalled();
 			expect(refund?.status).toBe(RefundStatus.PROCESSING);
 			expect(refund?.last_error ?? null).toBeNull();
 
-			breakers.darajaFn.close();
+			darajaBreaker.close();
 			reversalRequest.mockResolvedValueOnce({
 				OriginatorConversationID: "occ_breaker",
 				ConversationID: "AG_breaker",
@@ -333,7 +331,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		});
 
 		test("a refund reversal older than its breaker wait cap uses an attempt and fails the refund with provider_unavailable", async () => {
-			breakers.darajaFn.open();
+			darajaBreaker.open();
 			reversalRequest.mockClear();
 			const created = await createProcessingRefund();
 			const job = await failedWithHookSettled(() =>
@@ -352,7 +350,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		});
 
 		test("a refused STK push for an attempt a newer confirm replaced leaves the new attempt PROCESSING", async () => {
-			breakers.darajaFn.close();
+			darajaBreaker.close();
 			stkPush.mockReset();
 			const { intent } = await createProcessingIntent();
 			const newAttempt = randomUUID();

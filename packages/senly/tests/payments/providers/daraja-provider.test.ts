@@ -1,18 +1,12 @@
 import { TransactionStatus } from "@senly/shared";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import {
-	createDarajaProvider,
-	mapReversalResultCode,
-	mapStkQueryResult,
-} from "@/core/payments/providers/daraja-provider";
 import { sweepIntent } from "@/core/payments/status-sweeper";
-import { createDarajaClient } from "@/core/providers/daraja/client";
-import type {
-	DarajaClient,
-	STKQueryResponse,
-} from "@/core/providers/daraja/types";
+import { mapStkQueryResult } from "@/core/providers/mpesa";
+import { createDarajaClient } from "@/core/providers/mpesa/client";
+import type { STKQueryResponse } from "@/core/providers/mpesa/types";
 import type { $fetch } from "@/core/utils/fetch";
+import { createTestMpesaAdapter } from "@/test-support/mpesa";
 
 const response = (overrides: Partial<STKQueryResponse>): STKQueryResponse => ({
 	ResponseCode: "0",
@@ -70,15 +64,27 @@ describe("mapStkQueryResult", () => {
 
 describe("status sweep over a Daraja query", () => {
 	test("ResultCode 17 fails the intent", async () => {
-		const client = {
+		const adapter = createTestMpesaAdapter({
 			stkQuery: async () => response({ ResultCode: "17" }),
-		} as unknown as DarajaClient;
+		});
 		const onFailed = vi.fn(async () => {});
 		const onConfirmed = vi.fn(async () => {});
 
 		const outcome = await sweepIntent(
 			{ id: "pi_1", provider_transaction_id: "ws_CO_1" },
-			{ provider: createDarajaProvider(client), onConfirmed, onFailed },
+			{
+				queryStatus: async (providerReference) => {
+					const raw = await adapter.gaps.unreceiptedQuery(providerReference);
+					return {
+						status: mapStkQueryResult(raw),
+						providerReference,
+						amount: null,
+						raw,
+					};
+				},
+				onConfirmed,
+				onFailed,
+			},
 		);
 
 		expect(outcome).toEqual({ polled: true, action: "mark_failed" });
@@ -87,7 +93,7 @@ describe("status sweep over a Daraja query", () => {
 	});
 });
 
-describe("Daraja provider queryStatus", () => {
+describe("M-PESA adapter unreceipted query", () => {
 	afterEach(() => {
 		vi.unstubAllEnvs();
 	});
@@ -104,24 +110,10 @@ describe("Daraja provider queryStatus", () => {
 				errorMessage: "The transaction does not Exist",
 			},
 		}) as unknown as typeof $fetch;
-		const provider = createDarajaProvider(createDarajaClient({ fetch }));
+		const adapter = createTestMpesaAdapter(createDarajaClient({ fetch }));
 
 		await expect(
-			provider.queryStatus!({
-				providerTransactionId: "ws_CO_281020261854402708374149",
-			}),
+			adapter.gaps.unreceiptedQuery("ws_CO_281020261854402708374149"),
 		).rejects.toThrow("The transaction does not Exist");
-	});
-});
-
-describe("mapReversalResultCode", () => {
-	test("ResultCode 0 → SUCCEEDED", () => {
-		expect(mapReversalResultCode(0)).toBe("SUCCEEDED");
-	});
-
-	test("any nonzero ResultCode → FAILED", () => {
-		for (const code of [1, 21, 2001, -1]) {
-			expect(mapReversalResultCode(code)).toBe("FAILED");
-		}
 	});
 });

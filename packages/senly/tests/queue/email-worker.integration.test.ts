@@ -13,7 +13,6 @@ import {
 } from "vitest";
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
-import type { DarajaClient } from "@/core/providers/daraja/types";
 import { enqueueEmail } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
@@ -115,7 +114,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 				prefix,
 				adapter: kit.adapter,
 				internalAdapter: {} as InternalAdapter,
-				darajaClient: {} as DarajaClient,
+				mpesa: {} as never,
 				breakers: {} as ProviderCircuitBreakers,
 				queues,
 				apiVersion: DEFAULT_VERSION,

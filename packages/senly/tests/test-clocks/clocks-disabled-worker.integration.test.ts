@@ -15,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
 import { initiationAttempt } from "@/core/payments/initiation-attempt";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
 import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
 import { resetRedis } from "@/core/redis";
 import { paymentMethodCreateRequestSchema } from "@/core/schemas";

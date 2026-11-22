@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
-import { DarajaProviderError } from "@/core/providers/daraja/client";
+import { DarajaProviderError } from "@/core/providers/mpesa/client";
 import { handlePaymentStatusCheck } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";

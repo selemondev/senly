@@ -17,17 +17,15 @@ import {
 	classifyProviderInitiationFailure,
 	isFinalProviderRefusal,
 	outcomeUnknownMetadata,
-} from "@/core/providers/daraja/initiation-outcome";
-import { issueB2CPayment } from "@/core/providers/daraja/issued-requests";
-import type {
-	B2CPaymentResponse,
-	DarajaClient,
-} from "@/core/providers/daraja/types";
+} from "@/core/providers/mpesa/initiation-outcome";
+import { issueB2CPayment } from "@/core/providers/mpesa/issued-requests";
+import type { B2CPaymentResponse } from "@/core/providers/mpesa/types";
 import { enqueuePayoutStatusCheck } from "@/core/queue/queues/jobs";
 import {
 	fireDaraja,
 	holdOnUnreadableSendState,
-	resolveRowDarajaClient,
+	type MpesaFor,
+	resolveRowMpesa,
 	runOnRowClock,
 	runWorkerPostCommitEffects,
 } from "@/core/queue/workers/worker";
@@ -184,7 +182,7 @@ const sendPayout = async (
 	adapter: DBAdapter,
 	apiVersion: string,
 	breakers: ProviderCircuitBreakers,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	mpesaFor: MpesaFor,
 	payout: PayoutRecord,
 ) => {
 	if (
@@ -193,7 +191,7 @@ const sendPayout = async (
 	) {
 		return;
 	}
-	const client = resolveRowDarajaClient(darajaClientFor, payout.test_clock_id);
+	const { client } = resolveRowMpesa(mpesaFor, payout.test_clock_id);
 	const claimed = await claimPayoutRequest(adapter, internalAdapter, payout.id);
 	if (!claimed) return;
 
@@ -214,7 +212,7 @@ const sendPayout = async (
 
 	let ack: B2CPaymentResponse;
 	try {
-		ack = await fireDaraja(breakers, payout.test_clock_id, () =>
+		ack = await fireDaraja(breakers, payout.test_clock_id, "payout.start", () =>
 			issueB2CPayment(client, context.options.redis, {
 				originator_conversation_id: payout.originator_conversation_id,
 				phone_number: payout.phone_number,
@@ -313,7 +311,7 @@ export const handlePayoutInitiation = async (
 	adapter: DBAdapter,
 	apiVersion: string,
 	breakers: ProviderCircuitBreakers,
-	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	mpesaFor: MpesaFor,
 ) => {
 	const payout = await internalAdapter.findPayoutById(data.payout_id);
 	if (!payout) {
@@ -328,7 +326,7 @@ export const handlePayoutInitiation = async (
 					adapter,
 					apiVersion,
 					breakers,
-					darajaClientFor,
+					mpesaFor,
 					payout,
 				),
 			),

@@ -38,6 +38,7 @@ import type {
 	PaymentCallbackJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createPassThroughBreakers, testMpesaFor } from "@/test-support/mpesa";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -51,9 +52,7 @@ const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
 
-const breakers = {
-	darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-} as never;
+const breakers = createPassThroughBreakers();
 
 const OTHER_PAYER = "254799999990";
 
@@ -199,7 +198,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				() => ({ stkQuery }) as never,
+				testMpesaFor({ stkQuery } as never),
 			);
 			for (const job of await queues.payment.getJobs([
 				"waiting",
@@ -214,7 +213,7 @@ describe.skipIf(skip !== null)(
 					kit.internalAdapter,
 					kit.adapter,
 					DEFAULT_VERSION,
-					{ queues, breakers, darajaClientFor: () => ({ stkQuery }) as never },
+					{ queues, breakers, mpesaFor: testMpesaFor({ stkQuery } as never) },
 				);
 			}
 

@@ -14,7 +14,7 @@ import {
 	readSendState,
 	whenSendStateUnreadable,
 } from "@/core/payments/send-state";
-import { isInitiationOutcomeUnknown } from "@/core/providers/daraja/initiation-outcome";
+import { isInitiationOutcomeUnknown } from "@/core/providers/mpesa/initiation-outcome";
 import type {
 	InternalAdapter,
 	PaymentContext,

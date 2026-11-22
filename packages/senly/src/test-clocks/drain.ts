@@ -7,7 +7,7 @@ import { stripPrefix } from "@/core/db/utils";
 import {
 	drainDeliveries,
 	pendingDeliveryCount,
-} from "@/core/providers/daraja/simulator";
+} from "@/core/providers/mpesa/simulator";
 import type { InternalAdapter } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 

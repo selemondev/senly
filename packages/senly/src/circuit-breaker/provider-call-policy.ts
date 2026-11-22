@@ -172,6 +172,12 @@ export interface ProviderCalls {
 		input: ScanInput,
 		signal?: AbortSignal,
 	): Promise<ReadOutcome<ScanResult>>;
+	guardUntyped<T>(
+		network: string,
+		method: ProviderCallMethod,
+		run: () => Promise<T>,
+		isAnswer: (error: unknown) => boolean,
+	): Promise<T>;
 	shutdown(): void;
 }
 
@@ -600,6 +606,43 @@ export const createProviderCalls = (
 				(s) => port.scan(input, s),
 				signal,
 			);
+		},
+		guardUntyped: async <T>(
+			network: string,
+			method: ProviderCallMethod,
+			run: () => Promise<T>,
+			isAnswer: (error: unknown) => boolean,
+		): Promise<T> => {
+			const answer: { held: boolean; error: unknown } = {
+				held: false,
+				error: undefined,
+			};
+			const timeoutMs = settings.timeoutMs[method];
+			// SAFETY: the breaker action resolves with its task's value, which is T unless an answer was held.
+			const value = (await breakerFor(network).fire(async () => {
+				const deadline = Promise.withResolvers<never>();
+				const timer = setTimeout(
+					() =>
+						deadline.reject(
+							Object.assign(new Error(`Timed out after ${timeoutMs}ms`), {
+								code: "ETIMEDOUT",
+							}),
+						),
+					timeoutMs,
+				);
+				try {
+					return await Promise.race([run(), deadline.promise]);
+				} catch (error) {
+					if (!isAnswer(error)) throw error;
+					answer.held = true;
+					answer.error = error;
+					return undefined;
+				} finally {
+					clearTimeout(timer);
+				}
+			})) as T;
+			if (answer.held) throw answer.error;
+			return value;
 		},
 		shutdown: () => {
 			for (const breaker of breakers.values()) breaker.shutdown();

@@ -1,0 +1,137 @@
+import { createPaymentError } from "@senly/errors";
+import { PaymentProviders } from "@senly/shared";
+import { describe, expect, test, vi } from "vitest";
+
+import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
+import {
+	handlePaymentCallbackDurable,
+	handlePaymentStatusCheck,
+} from "@/core/queue/workers/worker";
+import { createRuntimeEvents } from "@/core/runtime/events";
+import type { InternalAdapter } from "@/core/types/context";
+import { testMpesaFor } from "@/test-support/mpesa";
+
+const AT = new Date("2030-01-01T00:00:00.000Z");
+
+describe("STK status check with a non-numeric final ResultCode", () => {
+	test("a query ResultCode SFC_IC0003 fails the payment with provider_code SFC_IC0003", async () => {
+		const add = vi.fn(
+			async (
+				_name: string,
+				_job: { data: { result_code: number | string } },
+			) => ({}),
+		);
+		const intentAdapter = {
+			findPaymentIntentById: async () => ({
+				id: "pi_1",
+				amount: 100,
+				status: "PROCESSING",
+				provider_metadata: {},
+				provider_transaction_id: "ws_CO_1",
+				test_clock_id: null,
+			}),
+			updatePaymentIntent: vi.fn(async () => {}),
+		};
+
+		await handlePaymentStatusCheck(
+			{
+				payment_intent_id: "pi_1",
+				provider: PaymentProviders.DARAJA,
+				provider_account_id: "600000",
+				provider_transaction_id: "ws_CO_1",
+				attempt: 1,
+				max_attempts: 3,
+			} as never,
+			{
+				runtimeEvents: createRuntimeEvents(),
+				options: {},
+				logger: console,
+			} as never,
+			intentAdapter as unknown as InternalAdapter,
+			{ payment: { add } } as never,
+			createProviderCircuitBreakers(),
+			() =>
+				({
+					stkQuery: async () => ({
+						ResponseCode: "0",
+						ResponseDescription: "Accepted",
+						MerchantRequestID: "mr_1",
+						CheckoutRequestID: "ws_CO_1",
+						ResultCode: "SFC_IC0003",
+						ResultDesc: "The operator does not exist.",
+					}),
+				}) as never,
+		);
+
+		const callback = add.mock.calls.find(([, job]) => job !== undefined)?.[1];
+		expect(callback).toBeDefined();
+		expect(
+			createPaymentError(
+				PaymentProviders.DARAJA,
+				callback!.data.result_code,
+				AT,
+			).provider_code,
+		).toBe("SFC_IC0003");
+	});
+
+	test("a success callback that Daraja's query answers with ResultCode SFC_IC0003 queues the failure with that code", async () => {
+		const add = vi.fn(
+			async (
+				_name: string,
+				_job: { data: { result_code: number | string } },
+			) => ({}),
+		);
+		const intentAdapter = {
+			findPaymentIntentById: async () => ({
+				id: "pi_1",
+				provider: PaymentProviders.DARAJA,
+				amount: 100,
+				status: "PROCESSING",
+				provider_metadata: {},
+				provider_transaction_id: "ws_CO_1",
+				test_clock_id: null,
+			}),
+		};
+
+		await handlePaymentCallbackDurable(
+			{
+				provider: PaymentProviders.DARAJA,
+				provider_account_id: "600000",
+				payment_intent_id: "pi_1",
+				provider_transaction_id: "ws_CO_1",
+				provider_event_id: "evt_1",
+				provider_event_payload_hash: "hash_1",
+				amount: 100,
+				phone_mismatch: false,
+				result_code: 0,
+				result_description: "ok",
+				verify_with_provider: true,
+			},
+			{
+				runtimeEvents: createRuntimeEvents(),
+				options: {},
+				logger: console,
+			} as never,
+			intentAdapter as unknown as InternalAdapter,
+			{} as never,
+			"2026-08-27" as never,
+			{
+				queues: { payment: { add } } as never,
+				breakers: createProviderCircuitBreakers(),
+				mpesaFor: testMpesaFor({
+					stkQuery: async () => ({
+						ResponseCode: "0",
+						ResponseDescription: "Accepted",
+						MerchantRequestID: "mr_1",
+						CheckoutRequestID: "ws_CO_1",
+						ResultCode: "SFC_IC0003",
+						ResultDesc: "The operator does not exist.",
+					}),
+				}),
+			},
+		);
+
+		const callback = add.mock.calls.find(([, job]) => job !== undefined)?.[1];
+		expect(callback?.data.result_code).toBe("SFC_IC0003");
+	});
+});

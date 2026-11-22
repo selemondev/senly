@@ -31,10 +31,10 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { expireDueBenefitGrants } from "@/core/benefits/grant-service";
 import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
 import {
-	DARAJA_BREAKER_RESET_MS,
 	isBreakerRefusal,
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
+import { PROVIDER_CALL_SETTINGS } from "@/core/circuit-breaker/provider-call-policy";
 import { now, realClock } from "@/core/context/clock";
 import { CREDIT_NOTE_REASON_LABEL } from "@/core/credit-notes/labels";
 import { getAdapterOperations } from "@/core/db/hooks";
@@ -95,20 +95,20 @@ import {
 	handlePayoutStatusCheck,
 	sweepStalePayouts,
 } from "@/core/payouts/status";
+import type { MpesaAdapter } from "@/core/providers/mpesa";
 import {
 	recordCallbackOutcome,
 	recordPulledTransaction,
-} from "@/core/providers/daraja/callback-log";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import { darajaSettings } from "@/core/providers/daraja/settings";
+} from "@/core/providers/mpesa/callback-log";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
+import { darajaSettings } from "@/core/providers/mpesa/settings";
 import {
 	isC2BConfirmationConflicting,
 	isC2BContradicted,
 	issueTransactionStatusQuery,
 	restoreC2BConfirmation,
-} from "@/core/providers/daraja/status-query";
-import type { DarajaClient } from "@/core/providers/daraja/types";
-import { isDarajaPullConfigured } from "@/core/providers/daraja/utils";
+} from "@/core/providers/mpesa/status-query";
+import { isDarajaPullConfigured } from "@/core/providers/mpesa/utils";
 import { resolveRetentionOptions, runRetentionPurge } from "@/core/retention";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
 import {
@@ -203,6 +203,7 @@ import {
 	webhookFailureMessage,
 	webhookThrottleMessage,
 } from "./webhook-request";
+import type { MpesaFor } from "./worker";
 import {
 	enqueueDueIncompleteExpiries,
 	enqueueDueSubscriptionDunning,
@@ -246,8 +247,8 @@ export interface WorkerDependencies {
 	prefix?: string;
 	adapter: DBAdapter;
 	internalAdapter: InternalAdapter;
-	darajaClient: DarajaClient;
-	darajaClientFor?: (testClockId: string | null) => DarajaClient;
+	mpesa: MpesaAdapter;
+	mpesaFor?: MpesaFor;
 	breakers: ProviderCircuitBreakers;
 	queues: InternalQueues;
 	apiVersion: ApiVersion;
@@ -454,7 +455,7 @@ const delayWhileBreakerOpen =
 			details: { job_type: job.data.type, waiting_since_ms: job.timestamp },
 		});
 		await job.moveToDelayed(
-			realClock.now().getTime() + DARAJA_BREAKER_RESET_MS,
+			realClock.now().getTime() + PROVIDER_CALL_SETTINGS.breaker.resetTimeout,
 			token,
 		);
 		throw delayedError();
@@ -467,7 +468,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		prefix,
 		adapter,
 		internalAdapter,
-		darajaClient,
+		mpesa,
 		breakers,
 		queues,
 		apiVersion,
@@ -475,7 +476,10 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		emailAdapter,
 	} = deps;
 	const tracing = deps.tracing ?? noopTracing;
-	const darajaClientFor = deps.darajaClientFor ?? (() => darajaClient);
+	const mpesaFor = deps.mpesaFor ?? (() => mpesa);
+	const darajaClientFor = (testClockId: string | null) =>
+		mpesaFor(testClockId).client;
+	const darajaClient = mpesa.client;
 	const webhookAutoDisable = resolveWebhookAutoDisable(
 		deps.context.options.webhooks?.autoDisable,
 	);
@@ -1170,7 +1174,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							internalAdapter,
 							queues,
 							breakers,
-							darajaClientFor,
+							mpesaFor,
 						).catch(delayWhileBreakerOpen(job, token, STK_BREAKER_WAIT_CAP_MS));
 					case "callback":
 						return handlePaymentCallback(
@@ -1179,7 +1183,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							internalAdapter,
 							adapter,
 							apiVersion,
-							{ queues, breakers, darajaClientFor },
+							{ queues, breakers, mpesaFor },
 						);
 					case "refund_initiation":
 						return handleRefundInitiation(
@@ -1189,7 +1193,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							adapter,
 							apiVersion,
 							breakers,
-							darajaClientFor,
+							mpesaFor,
 						).catch(
 							delayWhileBreakerOpen(job, token, REVERSAL_BREAKER_WAIT_CAP_MS),
 						);
@@ -1215,7 +1219,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							adapter,
 							apiVersion,
 							breakers,
-							darajaClientFor,
+							mpesaFor,
 						).catch(
 							delayWhileBreakerOpen(job, token, REVERSAL_BREAKER_WAIT_CAP_MS),
 						);
@@ -1265,7 +1269,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							internalAdapter,
 							queues,
 							breakers,
-							darajaClientFor,
+							mpesaFor,
 						);
 					case "status_poll": {
 						const pollStaleBefore = new Date(
@@ -1581,7 +1585,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							deps.context,
 							internalAdapter,
 							queues,
-							darajaClientFor,
+							mpesaFor,
 						);
 					case "c2b_transaction_status_verification": {
 						const verification = job.data.data;

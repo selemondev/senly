@@ -18,15 +18,12 @@ import {
 	initiationAttempt,
 	stkAttemptState,
 } from "@/core/payments/initiation-attempt";
-import { ProviderRegistry } from "@/core/payments/provider-registry";
-import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import { SendStateUnreadableError } from "@/core/payments/send-state";
 import {
 	CALLBACK_TOKEN_TTL_SECONDS,
 	signCallbackToken,
-} from "@/core/providers/daraja/callback-token";
-import { createDarajaClient } from "@/core/providers/daraja/client";
-import { processStkCallback } from "@/core/providers/daraja/process";
+} from "@/core/providers/mpesa/callback-token";
+import { processStkCallback } from "@/core/providers/mpesa/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -36,6 +33,11 @@ import {
 import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createMpesaRegistry,
+	createPassThroughBreakers,
+	testMpesaFor,
+} from "@/test-support/mpesa";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -44,9 +46,7 @@ import {
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
 
-const paymentRegistry = new ProviderRegistry().register(
-	createDarajaProvider(createDarajaClient()),
-);
+const paymentRegistry = createMpesaRegistry();
 
 const skip = integrationUnavailableReason();
 
@@ -266,10 +266,8 @@ describe.skipIf(skip !== null)(
 						context,
 						kit.internalAdapter,
 						queues,
-						{
-							darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-						} as never,
-						() => client as never,
+						createPassThroughBreakers(),
+						testMpesaFor(client as never),
 					).finally(() => {
 						finished += 1;
 						releaseWhenOthersSettle();
@@ -333,10 +331,8 @@ describe.skipIf(skip !== null)(
 				} as never,
 				kit.internalAdapter,
 				queues,
-				{
-					darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-				} as never,
-				() => client as never,
+				createPassThroughBreakers(),
+				testMpesaFor(client as never),
 			);
 			await callbackCommit;
 
@@ -476,10 +472,8 @@ describe.skipIf(skip !== null)(
 						holdContext,
 						kit.internalAdapter,
 						queues,
-						{
-							darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-						} as never,
-						() => client as never,
+						createPassThroughBreakers(),
+						testMpesaFor(client as never),
 					);
 
 				await run();

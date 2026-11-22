@@ -3,9 +3,8 @@ import { describe, expect, test } from "vitest";
 
 import type {
 	NormalizedTransactionState,
-	PaymentProvider,
-} from "@/core/payments/provider-registry";
-import type { StaleRefundCandidate } from "@/core/payments/status-sweeper";
+	StaleRefundCandidate,
+} from "@/core/payments/status-sweeper";
 import {
 	classifyRecovery,
 	reconcileStaleRefund,
@@ -15,22 +14,14 @@ import {
 
 const NOW = 1_000_000_000_000;
 
-const providerWithStatus = (
-	status: TransactionStatus | null,
-): PaymentProvider => ({
-	id: "DARAJA" as PaymentProvider["id"],
-	networks: [],
-	routes: [],
-	capabilities: () => [],
-	supports: () => true,
-	initiate: async () => {},
-	queryStatus: async (): Promise<NormalizedTransactionState> => ({
+const queryWithStatus =
+	(status: TransactionStatus | null) =>
+	async (): Promise<NormalizedTransactionState> => ({
 		status,
 		providerReference: "ws_CO_1",
 		amount: null,
 		raw: {},
-	}),
-});
+	});
 
 describe("selectStaleRefunds", () => {
 	const refund = (
@@ -112,7 +103,7 @@ describe("sweepIntent", () => {
 	test("delegates a confirmed payment to onConfirmed", async () => {
 		const { calls, ...hooks } = track();
 		const outcome = await sweepIntent(intent, {
-			provider: providerWithStatus(TransactionStatus.COMPLETED),
+			queryStatus: queryWithStatus(TransactionStatus.COMPLETED),
 			...hooks,
 		});
 
@@ -123,7 +114,7 @@ describe("sweepIntent", () => {
 	test("delegates a failed payment to onFailed instead of writing state itself", async () => {
 		const { calls, ...hooks } = track();
 		const outcome = await sweepIntent(intent, {
-			provider: providerWithStatus(TransactionStatus.FAILED),
+			queryStatus: queryWithStatus(TransactionStatus.FAILED),
 			...hooks,
 		});
 
@@ -134,7 +125,7 @@ describe("sweepIntent", () => {
 	test("does nothing for an indeterminate state", async () => {
 		const { calls, ...hooks } = track();
 		const outcome = await sweepIntent(intent, {
-			provider: providerWithStatus(null),
+			queryStatus: queryWithStatus(null),
 			...hooks,
 		});
 		expect(outcome).toEqual({ polled: true, action: "none" });
@@ -142,9 +133,7 @@ describe("sweepIntent", () => {
 	});
 
 	test("skips when the provider cannot query status", async () => {
-		const provider = providerWithStatus(TransactionStatus.COMPLETED);
-		provider.queryStatus = undefined;
-		const outcome = await sweepIntent(intent, { provider, ...track() });
+		const outcome = await sweepIntent(intent, { ...track() });
 		expect(outcome).toEqual({ polled: false, reason: "unsupported" });
 	});
 
@@ -152,7 +141,7 @@ describe("sweepIntent", () => {
 		const outcome = await sweepIntent(
 			{ id: "pi_1", provider_transaction_id: null },
 			{
-				provider: providerWithStatus(TransactionStatus.COMPLETED),
+				queryStatus: queryWithStatus(TransactionStatus.COMPLETED),
 				...track(),
 			},
 		);

@@ -12,7 +12,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import { DarajaProviderError } from "@/core/providers/daraja/client";
+import { DarajaProviderError } from "@/core/providers/mpesa/client";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import {
 	createTestClockApp,

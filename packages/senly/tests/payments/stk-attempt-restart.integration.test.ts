@@ -10,7 +10,7 @@ import {
 	providerMetadataRecord,
 } from "@/core/payments/initiation-attempt";
 import { stkResultMetadata } from "@/core/payments/provider-metadata";
-import { outcomeUnknownMetadata } from "@/core/providers/daraja/initiation-outcome";
+import { outcomeUnknownMetadata } from "@/core/providers/mpesa/initiation-outcome";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
 	MIGRATED_ENGINES,

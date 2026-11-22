@@ -19,7 +19,7 @@ import {
 } from "vitest";
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
+import * as simulatorFetch from "@/core/providers/mpesa/simulator/fetch";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { $fetch } from "@/core/utils/fetch";
 import {

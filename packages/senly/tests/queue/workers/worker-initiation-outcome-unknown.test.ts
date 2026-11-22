@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { CircuitBreaker } from "@/core/circuit-breaker";
+import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { sweepIntent } from "@/core/payments/status-sweeper";
-import { createDarajaClient } from "@/core/providers/daraja/client";
-import { processStkCallback } from "@/core/providers/daraja/process";
+import { createDarajaClient } from "@/core/providers/mpesa/client";
+import { processStkCallback } from "@/core/providers/mpesa/process";
 import { handlePaymentInitiation } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
@@ -11,6 +12,12 @@ import type { SenlyOptions } from "@/core/types/init";
 import type { $fetch } from "@/core/utils/fetch";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { withInitiationClaim } from "@/test-support/initiation-claim";
+import {
+	createPassThroughBreakers,
+	createTestMpesaAdapter,
+	shutdownBreakers,
+	testMpesaFor,
+} from "@/test-support/mpesa";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
@@ -88,10 +95,6 @@ const recordingQueues = () => {
 
 describe("STK push that outlives the circuit-breaker timeout", () => {
 	test("the prompt Daraja accepted can still be settled", async () => {
-		const breaker = new CircuitBreaker(
-			async <T>(fn: () => Promise<T>) => fn(),
-			{ timeout: 20 },
-		);
 		const intent = {
 			...unconfirmedIntent("pi_1"),
 			provider_metadata: { initiation_attempt: "attempt_1" },
@@ -115,14 +118,19 @@ describe("STK push that outlives the circuit-breaker timeout", () => {
 			},
 		};
 		const { added, queues } = recordingQueues();
+		const breakers = createProviderCircuitBreakers(
+			new ProviderRegistry(null, {
+				settings: { timeoutMs: { "collect.send": 20 } },
+			}).register(createTestMpesaAdapter(client as never)),
+		);
 
 		await handlePaymentInitiation(
 			jobData as never,
 			workerContext,
 			withInitiationClaim(adapter) as unknown as InternalAdapter,
 			queues as never,
-			{ darajaFn: breaker } as never,
-			() => client as never,
+			breakers,
+			testMpesaFor(client as never),
 		);
 		expect(intent.provider_metadata).toMatchObject({
 			initiation_outcome: "unknown",
@@ -132,7 +140,7 @@ describe("STK push that outlives the circuit-breaker timeout", () => {
 		await vi.waitFor(() =>
 			expect(intent.provider_transaction_id).toBe("ws_CO_1"),
 		);
-		breaker.shutdown();
+		shutdownBreakers(breakers);
 
 		const callback = await processStkCallback(
 			{
@@ -143,14 +151,12 @@ describe("STK push that outlives the circuit-breaker timeout", () => {
 			stkSuccessCallback(1),
 		);
 		const sweep = await sweepIntent(intent, {
-			provider: {
-				queryStatus: async () => ({
-					status: null,
-					providerReference: null,
-					amount: null,
-					raw: {},
-				}),
-			} as never,
+			queryStatus: async () => ({
+				status: null,
+				providerReference: null,
+				amount: null,
+				raw: {},
+			}),
 			onConfirmed: async () => {},
 			onFailed: async () => {},
 		});
@@ -298,10 +304,8 @@ describe("STK push answered by a gateway 5xx", () => {
 					workerContext,
 					withInitiationClaim(adapter) as unknown as InternalAdapter,
 					{} as never,
-					{
-						darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-					} as never,
-					() => client,
+					createPassThroughBreakers(),
+					testMpesaFor(client),
 				);
 				break;
 			} catch {}

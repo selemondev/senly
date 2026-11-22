@@ -1,0 +1,63 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import { createDarajaClient } from "@/core/providers/mpesa/client";
+import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/mpesa/constant";
+import { classifyProviderInitiationFailure } from "@/core/providers/mpesa/initiation-outcome";
+import { initFetch } from "@/core/utils/fetch";
+
+const released: string[] = [];
+
+const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+
+beforeEach(() => {
+	vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(5));
+	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
+	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
+	vi.stubGlobal(
+		"fetch",
+		vi.fn((input: string | URL | Request, init?: RequestInit) => {
+			const hung = Promise.withResolvers<Response>();
+			init?.signal?.addEventListener("abort", () => {
+				released.push(String(input));
+				hung.reject(init.signal?.reason);
+			});
+			return hung.promise;
+		}),
+	);
+	initFetch({
+		baseURL: "https://sandbox.safaricom.test",
+		getToken: async () => "tok",
+		invalidateToken: async () => {},
+	});
+});
+
+afterEach(() => {
+	released.length = 0;
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+	vi.unstubAllEnvs();
+});
+
+test("an STK push whose request never answers is aborted after the breaker timeout as an unknown outcome", async () => {
+	const outcome = createDarajaClient({
+		baseURL: "https://acme.test/api/billing",
+	})
+		.stkPush({
+			phone_number: "254712345678",
+			amount: 10_000,
+			account_reference: "pi_1",
+		})
+		.then(
+			() => null,
+			(cause: unknown) => cause,
+		);
+
+	const cause = await outcome;
+	expect(AbortSignal.timeout).toHaveBeenCalledWith(DARAJA_CALL_TIMEOUT_MS);
+	expect(released).toHaveLength(1);
+	expect(released[0]).toContain("/mpesa/stkpush/v1/processrequest");
+	expect(cause).toMatchObject({ name: "TimeoutError" });
+	expect(classifyProviderInitiationFailure(cause)).toEqual({
+		kind: "ambiguous_transport_failure",
+	});
+});

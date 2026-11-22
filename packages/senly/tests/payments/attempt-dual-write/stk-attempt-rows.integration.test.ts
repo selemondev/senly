@@ -17,7 +17,7 @@ import {
 	providerMetadataRecord,
 	stkAttemptPhase,
 } from "@/core/payments/initiation-attempt";
-import { isInitiationOutcomeUnknown } from "@/core/providers/daraja/initiation-outcome";
+import { isInitiationOutcomeUnknown } from "@/core/providers/mpesa/initiation-outcome";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import { MIGRATED_ENGINES } from "@/test-support/migrated-database";
 import { integrationUnavailableReason } from "@/test-support/mysql-harness";

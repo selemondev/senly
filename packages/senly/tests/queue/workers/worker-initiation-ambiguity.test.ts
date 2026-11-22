@@ -5,11 +5,11 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import {
 	createDarajaClient,
 	DarajaProviderError,
-} from "@/core/providers/daraja/client";
+} from "@/core/providers/mpesa/client";
 import {
 	classifyProviderInitiationFailure,
 	outcomeUnknownResolution,
-} from "@/core/providers/daraja/initiation-outcome";
+} from "@/core/providers/mpesa/initiation-outcome";
 import {
 	handlePaymentInitiation,
 	handleRefundInitiation,
@@ -18,6 +18,12 @@ import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
 import type { $fetch } from "@/core/utils/fetch";
 import { withInitiationClaim } from "@/test-support/initiation-claim";
+import {
+	createMpesaRegistry,
+	createPassThroughBreakers,
+	createTestMpesaAdapter,
+	testMpesaFor,
+} from "@/test-support/mpesa";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
@@ -79,9 +85,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 		provider_account_id: "600000",
 	};
 
-	const passThroughBreaker = {
-		darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-	};
+	const passThroughBreaker = createPassThroughBreakers();
 
 	test("ambiguous transport failure records unknown and does not rethrow", async () => {
 		const adapter = makeAdapter();
@@ -96,8 +100,8 @@ describe("handlePaymentInitiation ambiguity", () => {
 			workerContext,
 			adapter as unknown as InternalAdapter,
 			{} as never,
-			passThroughBreaker as never,
-			() => darajaClient as never,
+			passThroughBreaker,
+			testMpesaFor(darajaClient as never),
 		);
 
 		expect(adapter.updates).toHaveLength(2);
@@ -137,8 +141,8 @@ describe("handlePaymentInitiation ambiguity", () => {
 				workerContext,
 				adapter as unknown as InternalAdapter,
 				{} as never,
-				passThroughBreaker as never,
-				() => darajaClient as never,
+				passThroughBreaker,
+				testMpesaFor(darajaClient as never),
 			),
 		).rejects.toBeInstanceOf(UnrecoverableError);
 	});
@@ -160,8 +164,8 @@ describe("handlePaymentInitiation ambiguity", () => {
 				workerContext,
 				adapter as unknown as InternalAdapter,
 				{} as never,
-				passThroughBreaker as never,
-				() => darajaClient as never,
+				passThroughBreaker,
+				testMpesaFor(darajaClient as never),
 			),
 		).rejects.toBeInstanceOf(UnrecoverableError);
 
@@ -216,8 +220,8 @@ describe("handlePaymentInitiation ambiguity", () => {
 				workerContext,
 				adapter as unknown as InternalAdapter,
 				queues as never,
-				passThroughBreaker as never,
-				() => darajaClient,
+				passThroughBreaker,
+				testMpesaFor(darajaClient),
 			);
 
 			expect(queueAccess).toEqual([]);
@@ -273,22 +277,22 @@ describe("handleRefundInitiation ambiguity", () => {
 
 	test("ambiguous transport failure records unknown and does not rethrow", async () => {
 		const adapter = makeAdapter();
-		const throwingBreaker = {
-			darajaFn: {
-				fire: async () => {
+		const paymentRegistry = createMpesaRegistry(
+			createTestMpesaAdapter({
+				reversalRequest: async () => {
 					throw new TypeError("socket hang up");
 				},
-			},
-		};
+			}),
+		);
 
 		await handleRefundInitiation(
 			{ refund_id: "ref_1" } as never,
-			{} as never,
+			{ paymentRegistry } as never,
 			adapter as unknown as InternalAdapter,
 			db as never,
 			"2026-08-27" as never,
-			throwingBreaker as never,
-			{} as never,
+			createPassThroughBreakers(),
+			testMpesaFor({}),
 		);
 
 		const [claim, outcome] = adapter.refundUpdates;

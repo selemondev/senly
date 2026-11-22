@@ -23,6 +23,7 @@ import {
 	isDevelopmentEnvironment,
 	providerEnvironment,
 } from "../providers/load";
+import { darajaOptions } from "../providers/mpesa/settings";
 import { createRuntimeEvents } from "../runtime/events";
 import { logStartupWarning } from "../runtime/instance";
 import { createServiceAppLogger } from "../runtime/logging";
@@ -274,7 +275,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			calculateLineTax: lineTaxCalculator(options),
 			licenseKeySecret: options.secret,
 			discountStacking: resolveDiscountStacking(options),
-			stk: options.daraja,
+			stk: darajaOptions(),
 		},
 	);
 

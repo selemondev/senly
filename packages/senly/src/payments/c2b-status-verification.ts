@@ -1,11 +1,11 @@
 import { ProviderCallbackOutcome } from "@senly/shared";
 
-import type { CallbackLogContext } from "@/core/providers/daraja/callback-log";
+import type { CallbackLogContext } from "@/core/providers/mpesa/callback-log";
 import {
 	c2bReceiptLinks,
 	recordCallbackOutcome,
-} from "@/core/providers/daraja/callback-log";
-import type { UnverifiedC2BReason } from "@/core/providers/daraja/status-query";
+} from "@/core/providers/mpesa/callback-log";
+import type { UnverifiedC2BReason } from "@/core/providers/mpesa/status-query";
 import type { InternalAdapter } from "@/core/types/context";
 import type { C2BTransactionStatusVerificationJobData } from "@/core/types/queues.interface";
 

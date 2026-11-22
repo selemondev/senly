@@ -17,6 +17,12 @@ const FIXES: Record<InvalidVariableCode, (variable: string) => string> = {
 	ASSETS_DUPLICATE: (variable) => `List each symbol in ${variable} once.`,
 	ASSETS_UNKNOWN: (variable) =>
 		`List in ${variable} only symbols the network issues.`,
+	MPESA_TRANSACTION_TYPE_UNKNOWN: (variable) =>
+		`Set ${variable} to paybill or till, or remove it to send prompts to the business short code.`,
+	MPESA_TILL_NUMBER_INVALID: (variable) =>
+		`Set ${variable} to the 5 to 10 digit till number of the M-PESA Buy Goods account, or set DARAJA_TRANSACTION_TYPE to paybill.`,
+	MPESA_CALLBACK_SOURCE_IPS_INVALID: (variable) =>
+		`Set ${variable} to at most 50 comma-separated IPv4 addresses, each four numbers from 0 to 255 separated by dots, such as 196.201.214.210.`,
 };
 
 export const invalidVariable = (

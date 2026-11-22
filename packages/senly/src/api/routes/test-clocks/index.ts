@@ -47,7 +47,7 @@ import { addPrefix } from "@/core/db/utils";
 import {
 	deliverToSenly,
 	simulatePaybill,
-} from "@/core/providers/daraja/simulator";
+} from "@/core/providers/mpesa/simulator";
 import { enqueueTestClockAdvance } from "@/core/queue/queues/jobs";
 import type {
 	EventResponse,

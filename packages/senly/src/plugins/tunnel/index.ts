@@ -6,6 +6,7 @@ import {
 	defineSenlyPlugin,
 	type SenlyPluginContext,
 } from "@/core/plugins/types";
+import { darajaSettings } from "@/core/providers/mpesa/settings";
 
 import { startRelay } from "./client";
 import { runningRelays } from "./connectors";
@@ -65,7 +66,7 @@ export const createTunnelPlugin = ({ provision }: TunnelPluginDependencies) => {
 		const provisioned = await provision({
 			config,
 			basePath,
-			extraAllowedIps: ctx.options.daraja?.callbackSourceIps,
+			extraAllowedIps: darajaSettings().callbackSourceIps,
 		});
 		if (provisioned.uploaded) {
 			ctx.logger.info(

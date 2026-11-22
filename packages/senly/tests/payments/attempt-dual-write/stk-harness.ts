@@ -11,7 +11,8 @@ import {
 	updatePaymentIntent,
 } from "@/core/api/routes/payment-intents/index";
 import { stripPrefix } from "@/core/db/utils";
-import { processStkCallback } from "@/core/providers/daraja/process";
+import { MPESA_ADAPTER_ID } from "@/core/providers/mpesa";
+import { processStkCallback } from "@/core/providers/mpesa/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -41,6 +42,7 @@ import {
 	schemaWithout,
 	startMigratedDatabase,
 } from "@/test-support/migrated-database";
+import { createMpesaBreakers, testMpesaFor } from "@/test-support/mpesa";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
@@ -166,48 +168,46 @@ export const startStkHarness = async (
 	const pushPlans: StkPushPlan[] = [];
 	const queryResults = new Map<string, string>();
 	// SAFETY: the initiation, status-check and callback workers call only stkPush and stkQuery.
-	const daraja = () =>
-		({
-			stkPush: async () => {
-				const plan = pushPlans.shift();
-				if (!plan) throw new Error("no STK push was expected");
-				if (plan.kind === "accept") return acceptedPush(plan.checkoutRequestId);
-				if (plan.kind === "hang_up") throw new Error("socket hang up");
-				return plan.late.promise;
-			},
-			stkQuery: async ({
-				checkout_request_id,
-			}: {
-				checkout_request_id: string;
-			}) => {
-				const resultCode = queryResults.get(checkout_request_id) ?? "0";
-				return {
-					ResponseCode: "0",
-					ResponseDescription:
-						"The service request has been accepted successsfully",
-					MerchantRequestID: `mr_${checkout_request_id}`,
-					CheckoutRequestID: checkout_request_id,
-					ResultCode: resultCode,
-					ResultDesc:
-						resultCode === "0"
-							? "The service request is processed successfully."
-							: "Request cancelled by user",
-				};
-			},
-		}) as never;
-	// SAFETY: the workers call only darajaFn.fire on the breakers.
-	const breakers = {
-		darajaFn: {
-			fire: async (fn: () => Promise<unknown>) => {
-				const timesOut = pushPlans[0]?.kind === "time_out";
-				const call = fn();
-				if (!timesOut) return call;
-				call.catch(() => {});
-				throw new Error("socket hang up");
-			},
+	const daraja = testMpesaFor({
+		stkPush: async () => {
+			const plan = pushPlans.shift();
+			if (!plan) throw new Error("no STK push was expected");
+			if (plan.kind === "accept") return acceptedPush(plan.checkoutRequestId);
+			if (plan.kind === "hang_up") throw new Error("socket hang up");
+			return plan.late.promise;
 		},
-	} as never;
-	const verifier = { queues, breakers, darajaClientFor: daraja };
+		stkQuery: async ({
+			checkout_request_id,
+		}: {
+			checkout_request_id: string;
+		}) => {
+			const resultCode = queryResults.get(checkout_request_id) ?? "0";
+			return {
+				ResponseCode: "0",
+				ResponseDescription:
+					"The service request has been accepted successsfully",
+				MerchantRequestID: `mr_${checkout_request_id}`,
+				CheckoutRequestID: checkout_request_id,
+				ResultCode: resultCode,
+				ResultDesc:
+					resultCode === "0"
+						? "The service request is processed successfully."
+						: "Request cancelled by user",
+			};
+		},
+	} as never);
+	const breakers = createMpesaBreakers();
+	vi.spyOn(
+		breakers.providers.calls(MPESA_ADAPTER_ID),
+		"guardUntyped",
+	).mockImplementation(async (_network, _method, run) => {
+		const timesOut = pushPlans[0]?.kind === "time_out";
+		const call = run();
+		if (!timesOut) return call;
+		call.catch(() => {});
+		throw new Error("socket hang up");
+	});
+	const verifier = { queues, breakers, mpesaFor: daraja };
 
 	const callRoute = (endpoint: unknown, input: DirectEndpointInput) =>
 		// SAFETY: every payment-intent route builder returns a better-call endpoint callable with its input.

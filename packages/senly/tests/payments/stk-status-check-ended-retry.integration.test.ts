@@ -5,7 +5,6 @@ import {
 	InvoiceStatus,
 	PaymentIntentStatus,
 	PaymentProviders,
-	TransactionStatus,
 } from "@senly/shared";
 import { Redis } from "ioredis";
 import {
@@ -22,6 +21,7 @@ import {
 import { startInvoiceTokenPayment } from "@/core/api/routes/pay/index";
 import { requirePaymentPhoneNumber } from "@/core/api/routes/pay/link-payment";
 import { stripPrefix } from "@/core/db/utils";
+import { MPESA_ADAPTER_ID } from "@/core/providers/mpesa";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusPoll,
@@ -334,13 +334,16 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				[intentId],
 			);
 			jobs.length = 0;
-			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
-				queryStatus: async () => ({
-					status: TransactionStatus.COMPLETED,
-					providerReference: CHECKOUT,
-					amount: 1_000,
-					raw: { ResponseCode: "0", ResultCode: "0" },
-				}),
+			// SAFETY: the poll reads only id and gaps.unreceiptedQuery from the M-PESA adapter.
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue({
+				id: MPESA_ADAPTER_ID,
+				gaps: {
+					unreceiptedQuery: async () => ({
+						ResponseCode: "0",
+						CheckoutRequestID: CHECKOUT,
+						ResultCode: "0",
+					}),
+				},
 			} as never);
 
 			await handlePaymentStatusPoll(kit.internalAdapter, queues, {

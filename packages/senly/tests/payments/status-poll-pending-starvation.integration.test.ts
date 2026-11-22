@@ -11,6 +11,7 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
+import { MPESA_ADAPTER_ID } from "@/core/providers/mpesa";
 import { handlePaymentStatusPoll } from "@/core/queue/workers/worker";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
@@ -73,20 +74,14 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			}
 
 			const queried = new Set<string>();
-			// SAFETY: the poll reads only queryStatus from the resolved provider.
-			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
-				queryStatus: async ({
-					providerTransactionId,
-				}: {
-					providerTransactionId: string;
-				}) => {
-					queried.add(providerTransactionId);
-					return {
-						status: null,
-						providerReference: providerTransactionId,
-						amount: null,
-						raw: { ResponseCode: "0", ResultCode: "4999" },
-					};
+			// SAFETY: the poll reads only id and gaps.unreceiptedQuery from the M-PESA adapter.
+			vi.spyOn(paymentRegistry, "adapter").mockReturnValue({
+				id: MPESA_ADAPTER_ID,
+				gaps: {
+					unreceiptedQuery: async (reference: string) => {
+						queried.add(reference);
+						return { ResponseCode: "0", ResultCode: "4999" };
+					},
 				},
 			} as never);
 

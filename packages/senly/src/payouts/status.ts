@@ -2,10 +2,10 @@ import { paymentErrorFor } from "@senly/errors";
 import { PayoutStatus } from "@senly/shared";
 
 import { realClock } from "@/core/context/clock";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import { outcomeUnknownMetadata } from "@/core/providers/daraja/initiation-outcome";
-import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
-import type { DarajaClient } from "@/core/providers/daraja/types";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/mpesa/idempotency";
+import { outcomeUnknownMetadata } from "@/core/providers/mpesa/initiation-outcome";
+import { issueTransactionStatusQuery } from "@/core/providers/mpesa/status-query";
+import type { DarajaClient } from "@/core/providers/mpesa/types";
 import { requeuePayoutInitiation } from "@/core/queue/queues/jobs";
 import type {
 	InternalAdapter,

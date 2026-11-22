@@ -57,6 +57,8 @@ const coinEntry = (peers: CatalogEntry["peers"] = []): CatalogEntry => ({
 	browserTransports: [],
 	variables: [{ name: "SENLY_COIN_ADDRESS", secret: false }],
 	peers,
+	create: async () => ({}),
+	twin: async () => ({}),
 	networks: [
 		{
 			id: "coin:1",

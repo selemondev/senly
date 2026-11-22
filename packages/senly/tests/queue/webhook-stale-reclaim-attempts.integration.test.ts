@@ -69,7 +69,7 @@ describe.skipIf(skip !== null)(
 				prefix,
 				adapter: database.adapter,
 				internalAdapter: database.internalAdapter,
-				darajaClient: {} as never,
+				mpesa: {} as never,
 				breakers: createProviderCircuitBreakers(),
 				queues,
 				apiVersion: DEFAULT_VERSION,

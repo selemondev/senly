@@ -9,7 +9,7 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import { processStkCallback } from "@/core/providers/daraja/process";
+import { processStkCallback } from "@/core/providers/mpesa/process";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestDatabase } from "@/test-support/pg-harness";
