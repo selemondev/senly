@@ -554,7 +554,7 @@ export function StablecoinPayment({
 			asset={asset}
 			assetLogo={assetLogo}
 			fiat={fill(C.fiatAmount, {
-				currency: clientSnapshot.currency ?? "USD",
+				currency: "USD",
 				amount: fiatAmount(amount),
 			})}
 			countdown={reservedTime}
