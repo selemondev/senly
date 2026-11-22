@@ -1,6 +1,13 @@
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
 import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	test,
+	setDefaultTimeout,
+} from "vitest";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
@@ -21,8 +28,8 @@ const skip = integrationUnavailableReason();
 
 describe.skipIf(skip !== null)(
 	"payment intent late success under the MySQL terminal-freeze trigger",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let mysql: MySQLHarness;
 		let internal: InternalAdapter;
 

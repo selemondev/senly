@@ -38,6 +38,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let lane: DatabaseLane;
 		let readOnlyLane: DatabaseLane;
 		let run = 0;
+		let schema = "";
 
 		const query = (
 			sql: string,
@@ -51,6 +52,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		beforeAll(async () => {
 			kit = await createMySQLHarness();
+			schema = String(kit.connectionOptions.database);
 			await kit.pool.query(
 				"create table customers (id varchar(36) primary key, email varchar(120) not null unique)",
 			);
@@ -97,7 +99,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const snapshot = await lane.schema();
 			expect(snapshot.dialect).toBe("mysql");
 			const notes = snapshot.tables.find((table) => table.name === "notes");
-			expect(notes?.schema).toBe("senly_test");
+			expect(notes?.schema).toBe(schema);
 			expect(notes?.primaryKey).toEqual(["id"]);
 			expect(notes?.columns.map((column) => column.name)).toEqual([
 				"id",
@@ -138,7 +140,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		it("pages rows with a sort and counts them under filters", async () => {
 			const page = await lane.rows({
 				table: "notes",
-				schema: "senly_test",
+				schema,
 				limit: 2,
 				offset: 1,
 				sort: { column: "title", direction: "desc" },
@@ -150,7 +152,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			const filtered = {
 				table: "notes",
-				schema: "senly_test",
+				schema,
 				filters: [
 					{ column: "body", operator: "contains", value: "50%" },
 				] as const,
@@ -162,7 +164,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(count.count).toBe(1);
 			const all = await lane.count({
 				table: "notes",
-				schema: "senly_test",
+				schema,
 				filters: [],
 			});
 			expect(all.count).toBe(NOTES.length);

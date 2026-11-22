@@ -19,6 +19,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -70,8 +71,8 @@ const mulberry32 = (seed: number) => {
 
 describe.skipIf(skip !== null)(
 	"one-time purchases under stress (real PostgreSQL)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 		const reversals = new Map<string, number[]>();

@@ -127,7 +127,7 @@ export default defineConfig({
 							{
 								name: "node:test",
 								message:
-									"CI runs vitest, which registers zero tests from node:test files. Import describe/it/beforeAll/afterAll from vitest.",
+									"bun test registers zero tests from node:test files. Import describe/it/beforeAll/afterAll from vitest or bun:test.",
 							},
 						],
 					},

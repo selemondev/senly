@@ -7,6 +7,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 import * as z from "zod";
 
@@ -62,8 +63,8 @@ const BASE = Date.UTC(2026, 0, 1, 0, 0, 0);
 
 describe.skipIf(skip !== null)(
 	"ledger entry list and CSV export (real PostgreSQL)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 

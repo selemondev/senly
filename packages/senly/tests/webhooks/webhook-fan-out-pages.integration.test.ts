@@ -8,6 +8,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webhooks";
@@ -30,8 +31,8 @@ const skip = integrationUnavailableReason();
 
 describe.skipIf(skip !== null)(
 	"webhook fan-out and reconcile across several pages of 100 (real BullMQ + Postgres)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let database: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

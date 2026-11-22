@@ -11,6 +11,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { settleC2BConfirmationBody } from "@/core/api/routes/providers/daraja-c2b";
@@ -33,8 +34,8 @@ const skip = integrationUnavailableReason();
 
 describe.skipIf(skip !== null)(
 	"payment_intent.succeeded for paybill payments (real PostgreSQL + Redis)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let raw: Redis;

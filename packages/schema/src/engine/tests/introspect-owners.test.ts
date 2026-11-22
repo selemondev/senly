@@ -1,5 +1,13 @@
 import { PGlite } from "@electric-sql/pglite";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	setDefaultTimeout,
+} from "vitest";
 
 import { column } from "@/builder/column";
 import { definePlugin } from "@/builder/plugin";
@@ -136,8 +144,8 @@ const skip = oracleUnavailableReason();
 
 describe.skipIf(skip !== undefined)(
 	"introspect reads the table registry on MySQL",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let mysql: MysqlOracle;
 
 		beforeAll(async () => {

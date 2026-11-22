@@ -11,6 +11,7 @@ import {
 	test,
 	type MockInstance,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { enqueueInvoiceFinalize } from "@/core/queue/queues/jobs";
@@ -25,8 +26,8 @@ import {
 
 describe.skipIf(redisUnavailableReason() !== null)(
 	"queue connection against a TLS Redis (real Redis 7 with a self-signed certificate)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let redis: TestTlsRedis;
 		let tlsConnect: MockInstance<typeof tls.connect>;
 		const clients: Redis[] = [];

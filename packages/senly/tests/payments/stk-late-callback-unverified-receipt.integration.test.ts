@@ -16,6 +16,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -63,8 +64,8 @@ type Job = { type: string; data: never };
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"a success callback for an STK payment a status query already settled (real PostgreSQL + Redis)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let raw: Redis;

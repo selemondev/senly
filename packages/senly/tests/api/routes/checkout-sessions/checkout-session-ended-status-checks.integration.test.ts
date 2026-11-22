@@ -1,3 +1,4 @@
+import { paymentErrorFor } from "@senly/errors";
 import { PaymentIntentStatus, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -132,13 +133,7 @@ describe.skipIf(skip !== null)(
 				rows[0]!.frozen_time.getTime() - minutesAgo * MINUTE,
 			);
 			await app.context.internalAdapter.updatePaymentIntent(intentId, {
-				last_error: {
-					type: "provider_error",
-					code: "payment_status_unknown",
-					message: "M-PESA has not reported a final result.",
-					provider_code: null,
-					timestamp: endedAt.toISOString(),
-				},
+				last_error: paymentErrorFor("payment_status_unknown", endedAt),
 				...(providerMetadata && { provider_metadata: providerMetadata }),
 			});
 		};

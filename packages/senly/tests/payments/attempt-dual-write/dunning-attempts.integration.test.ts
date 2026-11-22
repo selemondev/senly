@@ -14,6 +14,7 @@ import {
 	beforeEach,
 	describe,
 	expect,
+	setDefaultTimeout,
 	test,
 } from "vitest";
 
@@ -38,8 +39,8 @@ const PHONE = "+254722333444";
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 	"dunning retries on Daraja write one payment attempt per new intent on %s",
-	{ timeout: 60_000 },
 	(engine) => {
+		setDefaultTimeout(60_000);
 		let h: StkHarness;
 
 		beforeAll(async () => {

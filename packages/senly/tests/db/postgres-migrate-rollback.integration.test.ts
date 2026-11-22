@@ -45,12 +45,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		beforeAll(async () => {
 			pg = await createTestDatabase();
-			await pg.pool.query("create database senly_rollback");
 			client = new Client({
-				connectionString: pg.connectionString.replace(
-					/\/senly_test$/,
-					"/senly_rollback",
-				),
+				connectionString: await pg.createSiblingDatabase("senly_rollback"),
 			});
 			await client.connect();
 			query = async (sql, params) => {

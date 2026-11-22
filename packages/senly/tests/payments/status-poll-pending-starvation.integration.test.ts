@@ -8,6 +8,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -24,8 +25,8 @@ const paymentRegistry = createTestPaymentRegistry();
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"status poll with intents Daraja keeps reporting as pending (real Postgres)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 
 		beforeAll(async () => {

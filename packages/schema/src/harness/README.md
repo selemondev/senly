@@ -40,14 +40,14 @@ bun run test
 Run only harness tests:
 
 ```bash
-bunx vitest run packages/schema/src/harness/tests
+bun test packages/schema/src/harness/tests
 ```
 
 Run lint and schema type checking:
 
 ```bash
-bun run lint
-bunx tsc --noEmit -p packages/schema/tsconfig.json
+bun lint
+bun --filter @senly/schema check-types
 ```
 
 ## Configuration

@@ -1,1 +1,13 @@
-bun run lint && bun run typecheck
+git fetch --quiet origin dev
+base=$(git merge-base HEAD origin/dev)
+changed=$(git diff --name-only --diff-filter=ACMR "$base"...HEAD)
+[ -z "$changed" ] && exit 0
+
+lintable=$(printf '%s\n' "$changed" | grep -E '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|vue|svelte)$' || true)
+if [ -n "$lintable" ]; then
+	printf '%s\n' "$lintable" | xargs bunx oxlint || exit 1
+fi
+
+root=""
+printf '%s\n' "$changed" | grep -qE '(^|/)tests?/|^tsconfig' && root="--filter=//"
+bunx turbo run check-types --filter="...[$base]" $root

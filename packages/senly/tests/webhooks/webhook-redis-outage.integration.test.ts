@@ -13,6 +13,7 @@ import {
 	expect,
 	it,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createSenly } from "@/core/init";
@@ -67,8 +68,8 @@ const ENV_OVERRIDES: Record<string, string> = {
 
 describe.skipIf(skip !== null)(
 	"webhook delivery and rate-limited requests while Redis is down (real PostgreSQL + Redis)",
-	{ timeout: 300_000 },
 	() => {
+		setDefaultTimeout(300_000);
 		let database: TestDatabase;
 		let redis: OwnedRedis;
 		let receiver: Receiver;

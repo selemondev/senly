@@ -8,6 +8,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -28,8 +29,8 @@ const retention = resolveRetentionOptions(undefined);
 
 describe.skipIf(skip !== null)(
 	"webhook retention purge (real PostgreSQL)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let database: TestDatabase;
 
 		beforeAll(async () => {

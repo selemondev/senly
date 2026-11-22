@@ -7,7 +7,15 @@ import {
 	Product,
 	RefundStatus,
 } from "@senly/shared";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	setDefaultTimeout,
+} from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { exportLedgerEntries } from "@/core/api/routes/ledger/index";
@@ -61,8 +69,8 @@ const END = utc("2025-04-15T00:00:00Z");
 
 describe.skipIf(skip !== null)(
 	"revenue report against the ledger export (real PostgreSQL)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 

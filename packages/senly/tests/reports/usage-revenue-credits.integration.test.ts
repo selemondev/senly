@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	setDefaultTimeout,
+} from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { buildUsageRevenueReport } from "@/core/reports/build";
@@ -15,8 +23,8 @@ const utc = (iso: string) => Date.parse(iso) / 1000;
 
 describe.skipIf(skip !== null)(
 	"usage revenue report after meter credits (real PostgreSQL)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let seeds: ReturnType<typeof createMeteringKit>;
 

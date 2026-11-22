@@ -11,6 +11,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
@@ -50,8 +51,8 @@ const SAFARICOM_IP = "196.201.214.200";
 
 describe.skipIf(skip !== null)(
 	"C2B confirmations without Pull settle only after a Daraja status Result (real PostgreSQL + Redis)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let raw: Redis;

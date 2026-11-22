@@ -5,6 +5,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
@@ -20,8 +21,8 @@ const skip = integrationUnavailableReason();
 
 describe.skipIf(skip !== null)(
 	"ledger conservation past 100 legs (real PostgreSQL)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 
 		beforeAll(async () => {

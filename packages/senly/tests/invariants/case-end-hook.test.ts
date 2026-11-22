@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { checkAtEveryCaseEnd } from "@/test-support/case-invariants";
 
-describe("the end-of-case hook in vitest.config.ts", () => {
+describe("the end-of-case hook in bunfig.toml", () => {
 	const ended: string[] = [];
 	let stop = () => {};
 
@@ -22,7 +22,7 @@ describe("the end-of-case hook in vitest.config.ts", () => {
 
 	it("has run them once, with the name of the case before", () => {
 		expect(ended).toEqual([
-			"the end-of-case hook in vitest.config.ts > runs the registered checks after this case",
+			"the end-of-case hook in bunfig.toml > runs the registered checks after this case",
 		]);
 	});
 });

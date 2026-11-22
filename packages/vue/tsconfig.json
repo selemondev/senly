@@ -3,7 +3,7 @@
   "include": ["./src", "./tests", "./scripts", "./*.ts"],
   "compilerOptions": {
     "composite": false,
-    "rootDir": "..",
+    "rootDir": "../..",
     "jsx": "preserve",
     "paths": {
       "@senly/billing-core/test-support": [

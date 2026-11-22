@@ -19,6 +19,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -73,8 +74,8 @@ const statusOf = (error: unknown) => {
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"an STK success callback that arrives while the payment queue is down (real PostgreSQL + Redis)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let raw: Redis;

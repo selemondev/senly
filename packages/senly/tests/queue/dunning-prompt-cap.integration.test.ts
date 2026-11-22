@@ -17,6 +17,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -78,8 +79,8 @@ const perDay = (instants: Date[]) => {
 
 describe.skipIf(skip !== null)(
 	"provider-class dunning retries over a full episode (real PostgreSQL + Redis)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

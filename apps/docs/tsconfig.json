@@ -20,5 +20,5 @@
       "@snippets/*": ["./snippets/*"]
     }
   },
-  "exclude": ["node_modules", "dist", "snippets", "public"]
+  "exclude": ["node_modules", "dist", "snippets", "public", "tests-unit"]
 }
