@@ -3,6 +3,11 @@
   "version": "0.0.0",
   "description": "Senly Studio local connector: boots the Senly SDK in studio mode and serves the developer dashboard API.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/studio"
+  },
   "bin": {
     "studio": "./dist/cli.js"
   },
