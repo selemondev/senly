@@ -35,6 +35,7 @@ import { resolveStkPromptLimits } from "../payments/stk-prompt-limit";
 import { pluginIdToNamespace } from "../plugins/runtime";
 import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
 import type { SenlyWrappedEndpoint } from "../plugins/types";
+import { PROVIDER_CATALOG } from "../providers/catalog";
 import { isSimulatorRequest } from "../providers/daraja/simulator/deliver";
 import {
 	isDevelopmentEnvironment,
@@ -45,7 +46,11 @@ import { createRateLimiters } from "../redis/rate-limit";
 import { resolveRetentionOptions } from "../retention";
 import { logStartupWarning } from "../runtime/instance";
 import { answerIntakeRequest } from "../runtime/intake";
-import { createServiceAppLogger, initRuntimeLogging } from "../runtime/logging";
+import {
+	createServiceAppLogger,
+	initRuntimeLogging,
+	registerInstanceSecrets,
+} from "../runtime/logging";
 import { devApiAccess } from "../security/instance-key";
 import { resolveFinalizationGraceMs } from "../subscriptions/finalization-grace";
 import { validateReminderLeadDays } from "../subscriptions/reminders";
@@ -366,6 +371,11 @@ export const initSenly = <Options extends SenlyOptions>(
 	}
 
 	const providerEnvironment = readProviderEnvironment();
+	registerInstanceSecrets(
+		options.secret ?? environmentSecret ?? "",
+		providerEnvironment,
+		PROVIDER_CATALOG,
+	);
 	if (!isSchemaIntrospectionRun() && !(isStudioRun() && !isProductionEnv())) {
 		if (
 			!mayDeriveBaseURLFromRequest(providerEnvironment) &&

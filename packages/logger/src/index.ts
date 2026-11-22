@@ -44,6 +44,7 @@ export {
 	ensureGlobalRegExp,
 	redactLogValue,
 	redactStringValue,
+	registerSecretValues,
 } from "./redact.js";
 export type { SamplingConfig } from "./sampling.js";
 export { shouldKeepLog } from "./sampling.js";
