@@ -584,4 +584,31 @@ describe("planning payment attempt rows from the STK send state", () => {
 			["new", "ws_CO_1", "SUCCEEDED"],
 		]);
 	});
+
+	test("a success on an earlier prompt supersedes an unnamed live row of the current send", () => {
+		const steps = planStkAttemptSync(
+			successOnEarlierPrompt,
+			[attempt("pat_2", { raw: { initiation_attempt: "a2" } })],
+			"174379",
+		);
+		expect(referencedSteps(steps)).toEqual([
+			["pat_2", null, "SUPERSEDED"],
+			["new", "ws_CO_1", "SUCCEEDED"],
+		]);
+	});
+
+	test("a success on an earlier prompt settles the live row that holds it once", () => {
+		const steps = planStkAttemptSync(
+			successOnEarlierPrompt,
+			[
+				attempt("pat_1", {
+					status: "PENDING",
+					provider_reference: "ws_CO_1",
+					raw: { initiation_attempt: "a1" },
+				}),
+			],
+			"174379",
+		);
+		expect(referencedSteps(steps)).toEqual([["pat_1", "ws_CO_1", "SUCCEEDED"]]);
+	});
 });

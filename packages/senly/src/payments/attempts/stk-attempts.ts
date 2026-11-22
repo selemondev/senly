@@ -319,15 +319,15 @@ export const planStkAttemptSync = (
 	const currentKey = metadata.initiation_attempt ?? null;
 	const latestAttempt = attempts.at(-1);
 	for (const reference of earlier) {
-		const holder = byReference(reference);
-		if (holder) {
-			if (isLivePaymentAttempt(holder)) move(holder, "SUPERSEDED");
-			continue;
-		}
 		if (
 			intent.status === PaymentIntentStatus.SUCCEEDED &&
 			reference === nonEmptyText(intent.provider_transaction_id)
 		) {
+			continue;
+		}
+		const holder = byReference(reference);
+		if (holder) {
+			if (isLivePaymentAttempt(holder)) move(holder, "SUPERSEDED");
 			continue;
 		}
 		const owner = attempts.findLast(
@@ -472,7 +472,11 @@ export const planStkAttemptSync = (
 			: null;
 		const liveSubject =
 			liveReference === null || liveReference === reference ? live : undefined;
-		const subject = byReference(reference) ?? liveSubject ?? unnamedClosed;
+		const subject =
+			byReference(reference) ??
+			(reference !== null && earlierSet.has(reference)
+				? undefined
+				: (liveSubject ?? unnamedClosed));
 		const wanted: StkAttemptFields = { raw: withResult(subject) };
 		if (subject?.provider_reference === null) {
 			wanted.provider_reference = reference;
