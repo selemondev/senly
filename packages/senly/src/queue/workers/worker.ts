@@ -180,6 +180,7 @@ import type {
 	NormalizedTransactionState,
 } from "@/core/payments/provider-registry";
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
+import { PULL_RECOVERY_SWEEP_EVERY_MS } from "@/core/payments/pull-sweeper";
 import {
 	heldRefundBalance,
 	reclaimRefundBalance,
@@ -214,9 +215,18 @@ import {
 import { sweepIntent } from "@/core/payments/status-sweeper";
 import {
 	bookStkDuplicateCharge,
+	isBookedStkDuplicateCharge,
 	runStkDuplicateChargeEffects,
 } from "@/core/payments/stk-duplicate-charge";
 import {
+	bookStkPromptCharge,
+	findUnreportedStkPrompt,
+	isPaidReceiptKnown,
+	scheduleStkPromptChargeChecks,
+	stkPromptWindow,
+} from "@/core/payments/stk-prompt-charge-check";
+import {
+	findStkPromptReceipts,
 	resolveReversalTransactionId,
 	stkAccountReference,
 	stkReceiptNumber,
@@ -244,6 +254,7 @@ import type {
 	STKQueryResponse,
 } from "@/core/providers/daraja/types";
 import {
+	isDarajaPullConfigured,
 	isDarajaTransactionStatusConfigured,
 	normalizePhoneNumber,
 } from "@/core/providers/daraja/utils";
@@ -333,6 +344,7 @@ import type {
 	InternalQueues,
 	InvoiceJobData,
 	PaymentCallbackJobData,
+	StkPromptChargeCheckJobData,
 	StkReceiptVerificationJobData,
 	PaymentInitiationJobData,
 	PaymentStatusCheckJobData,
@@ -352,6 +364,7 @@ import {
 	enqueueInvoiceDunningCharge,
 	enqueueInvoiceFinalize,
 	enqueuePaymentCallback,
+	enqueueStkPromptChargeCheck,
 	enqueueRefundInitiation,
 	enqueueRefundReversalStatusCheck,
 	refundReceiptLookupJobId,
@@ -1470,6 +1483,191 @@ export const handleStkReceiptVerification = async (
 	);
 };
 
+type StkPromptChargeCheckOutcome =
+	| "settled"
+	| "unpaid"
+	| "rechecking"
+	| "unresolved"
+	| "booked";
+
+const checkStkPromptCharge = async (
+	data: StkPromptChargeCheckJobData,
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	verifier: StkCallbackVerifier,
+	paid: PaymentIntentResponse,
+): Promise<StkPromptChargeCheckOutcome> => {
+	const stores = {
+		adapter,
+		internalAdapter,
+		internalQueues: context.internalQueues,
+	};
+	const prompt = await findUnreportedStkPrompt(
+		stores,
+		paid,
+		data.checkout_request_id,
+	);
+	if (!prompt) return "settled";
+	const window = stkPromptWindow(prompt);
+	const fields = {
+		payment: { paymentIntentId: paid.id },
+		provider: {
+			provider: PaymentProviders.DARAJA,
+			providerTransactionId: data.checkout_request_id,
+		},
+		details: { operation: "stk_prompt_charge_check", attempt: data.attempt },
+	};
+	const unresolved = (reason: string): StkPromptChargeCheckOutcome => {
+		context.logger.error(
+			new Error(
+				`M-PESA prompt ${data.checkout_request_id} on paid payment intent ${paid.id} is unresolved: ${reason}`,
+			),
+			fields,
+		);
+		return "unresolved";
+	};
+	const checkAgain = async (
+		reason: string,
+		next: Pick<
+			StkPromptChargeCheckJobData,
+			"provider_confirmed_paid" | "stk_query_retries"
+		> = {},
+		delay: number = PULL_RECOVERY_SWEEP_EVERY_MS,
+	): Promise<StkPromptChargeCheckOutcome> => {
+		if (!window || now().getTime() >= window.watch_until.getTime()) {
+			return unresolved(reason);
+		}
+		await enqueueStkPromptChargeCheck(
+			verifier.queues,
+			{ ...data, ...next, attempt: data.attempt + 1 },
+			{ delay },
+		);
+		return "rechecking";
+	};
+	const queryAgain = (reason: string) => {
+		const retries = data.stk_query_retries ?? 0;
+		const delay = STK_CALLBACK_VERIFY_DELAYS_MS[retries];
+		return delay === undefined
+			? unresolved(reason)
+			: checkAgain(reason, { stk_query_retries: retries + 1 }, delay);
+	};
+
+	if (!data.provider_confirmed_paid) {
+		const darajaClient = resolveRowDarajaClient(
+			verifier.darajaClientFor,
+			paid.test_clock_id,
+		);
+		let query: STKQueryResponse;
+		try {
+			query = await fireDaraja(verifier.breakers, paid.test_clock_id, () =>
+				darajaClient.stkQuery({
+					checkout_request_id: data.checkout_request_id,
+				}),
+			);
+		} catch (error) {
+			return checkAgain(
+				`Daraja did not answer the STK query: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+		if (query.ResponseCode !== "0") {
+			return queryAgain(
+				`Daraja refused the STK query (${query.ResponseCode}): ${query.ResponseDescription}`,
+			);
+		}
+		if (query.ResultCode !== "0") {
+			if (!DARAJA_STK_FINAL_FAILURE_CODES.has(query.ResultCode)) {
+				return queryAgain(
+					`the STK query result is not final (${query.ResultCode}): ${query.ResultDesc}`,
+				);
+			}
+			await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+				prompt.id,
+				[prompt.status],
+				{
+					status: prompt.status,
+					last_error: createPaymentError(
+						PaymentProviders.DARAJA,
+						providerResultCode(query.ResultCode),
+						now(),
+					),
+					checked_at: now(),
+				},
+			);
+			return "unpaid";
+		}
+	}
+
+	if (!window) return unresolved("its prompt has no expiry window");
+	const paidAgain = { provider_confirmed_paid: true };
+	if (!isDarajaPullConfigured()) {
+		return unresolved(
+			"Daraja reports it paid, but Pull is not configured, so its M-PESA receipt cannot be found and the charge is not refunded",
+		);
+	}
+	if (!(await isPaidReceiptKnown(stores, paid))) {
+		return checkAgain(
+			`Daraja reports it paid, but the M-PESA receipt of the payment that settled ${paid.id} was not identified by ${window.watch_until.toISOString()}; the charge is not refunded`,
+			paidAgain,
+		);
+	}
+	const receipts = await findStkPromptReceipts(stores, paid, {
+		amount: prompt.amount,
+		payerPhone: prompt.payer_identifier ?? paid.phone_number,
+		sentFrom: prompt.created_at,
+		expiresAt: window.expires_at,
+	});
+	if (receipts.length !== 1) {
+		return checkAgain(
+			receipts.length === 0
+				? `Daraja reports it paid, but no M-PESA receipt matched it by ${window.watch_until.toISOString()}; the charge is not refunded`
+				: `Daraja reports it paid and ${receipts.length} unmatched M-PESA receipts fit it (${receipts.map((receipt) => receipt.provider_transaction_id).join(", ")}); none is refunded automatically`,
+			paidAgain,
+		);
+	}
+	const charge = await bookStkPromptCharge(
+		stores,
+		paid,
+		prompt,
+		receipts[0]!.provider_transaction_id,
+		{ apiVersion, requestId: `stk-prompt-check:${data.checkout_request_id}` },
+	);
+	if (!charge) {
+		return checkAgain(
+			`Daraja reports it paid, but every M-PESA receipt that fit it was claimed elsewhere by ${window.watch_until.toISOString()}; the charge is not refunded`,
+			paidAgain,
+		);
+	}
+	await runStkDuplicateChargeEffects(context, charge, data.provider_account_id);
+	return "booked";
+};
+
+export const handleStkPromptChargeCheck = async (
+	data: StkPromptChargeCheckJobData,
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	verifier: StkCallbackVerifier,
+): Promise<StkPromptChargeCheckOutcome> => {
+	const paid = await internalAdapter.findPaymentIntentById(
+		data.payment_intent_id,
+	);
+	if (!paid) return "settled";
+	return runOnRowClock(internalAdapter, paid.test_clock_id, () =>
+		checkStkPromptCharge(
+			data,
+			context,
+			internalAdapter,
+			adapter,
+			apiVersion,
+			verifier,
+			paid,
+		),
+	);
+};
+
 export const handlePaymentCallbackDurable = async (
 	data: PaymentCallbackJobData,
 	context: PaymentContext,
@@ -1854,7 +2052,16 @@ const settlePaymentCallback = async (
 						if (
 							paybillReceipt &&
 							receiptHolder &&
-							stripPrefix(receiptHolder) !== stripPrefix(data.payment_intent_id)
+							stripPrefix(receiptHolder) !==
+								stripPrefix(data.payment_intent_id) &&
+							!(await isBookedStkDuplicateCharge(
+								internalAdapter,
+								receiptHolder,
+								{
+									paymentIntentId: data.payment_intent_id,
+									receiptNumber: paybillReceipt.provider_transaction_id,
+								},
+							))
 						) {
 							await internalAdapter.updateProviderEventRecord(
 								providerEvent.id,
@@ -2274,6 +2481,20 @@ const settlePaymentCallback = async (
 			);
 		}
 		await startStkReceiptVerification(context, internalAdapter, verifier, data);
+		const settled = await internalAdapter.findPaymentIntentById(
+			data.payment_intent_id,
+		);
+		const promptQueues = verifier?.queues ?? context.internalQueues;
+		if (
+			promptQueues &&
+			settled?.provider_transaction_id === data.provider_transaction_id
+		) {
+			await scheduleStkPromptChargeChecks(
+				{ adapter, internalAdapter, internalQueues: promptQueues },
+				settled,
+				data.provider_account_id,
+			);
+		}
 		await completePaymentMethodConfirmation(
 			{ context },
 			data.payment_intent_id,

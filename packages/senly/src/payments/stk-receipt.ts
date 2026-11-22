@@ -11,7 +11,11 @@ import {
 	stkCallbackSchema,
 } from "@/core/providers/daraja/contracts";
 import type { PaymentIntentResponse } from "@/core/schemas";
-import type { DBAdapter } from "@/core/types/db/adapter";
+import type {
+	InternalAdapter,
+	PaymentReceiptRecord,
+} from "@/core/types/context";
+import type { DBAdapter, Where } from "@/core/types/db/adapter";
 
 import {
 	announceLinkedPaymentReceipt,
@@ -43,47 +47,64 @@ export const stkReceiptNumber = (
 
 const stkCallbackSummarySchema = z.object({
 	checkout_request_id: z.string(),
-	provider_receipt_number: z.string().min(1),
+	provider_receipt_number: z.string().min(1).optional(),
 });
 
-const stkCallbackReceipt = (rawPayload: string) => {
+type StkCallbackReport = z.output<typeof stkCallbackSummarySchema>;
+
+const stkCallbackReport = (rawPayload: string): StkCallbackReport | null => {
 	const payload: unknown = JSON.parse(rawPayload);
 	const summary = stkCallbackSummarySchema.safeParse(payload);
 	if (summary.success) return summary.data;
 	if (!stkCallbackSchema.safeParse(payload).success) return null;
 	const callback = parseStkCallbackBody(payload);
-	return callback.provider_receipt_number
-		? {
-				checkout_request_id: callback.checkout_request_id,
-				provider_receipt_number: callback.provider_receipt_number,
-			}
-		: null;
+	return {
+		checkout_request_id: callback.checkout_request_id,
+		provider_receipt_number: callback.provider_receipt_number,
+	};
 };
 
-export const ownStkCallbackReceipts = async (
+const stkCallbackReports = async (adapter: DBAdapter, where: Where[]) =>
+	(
+		await getAdapterOperations(adapter).findMany(
+			"provider_event_records",
+			[{ field: "event_type", value: "stk.callback" }, ...where],
+			{ limit: 20 },
+		)
+	).flatMap((record) => {
+		const reported = stkCallbackReport(String(record.raw_payload));
+		return reported ? [reported] : [];
+	});
+
+const promptCallbackReports = async (
 	adapter: DBAdapter,
 	intent: { id: string; checkoutRequestId: string },
-) => {
-	const records = await getAdapterOperations(adapter).findMany(
-		"provider_event_records",
-		[
-			{ field: "event_type", value: "stk.callback" },
+) =>
+	(
+		await stkCallbackReports(adapter, [
 			{ field: "payment_intent_id", value: stripPrefix(intent.id) },
 			{
 				field: "raw_payload",
 				value: intent.checkoutRequestId,
 				operator: "contains",
 			},
-		],
-		{ limit: 20 },
+		])
+	).filter(
+		(reported) => reported.checkout_request_id === intent.checkoutRequestId,
 	);
-	return records.flatMap((record) => {
-		const reported = stkCallbackReceipt(String(record.raw_payload));
-		return reported?.checkout_request_id === intent.checkoutRequestId
-			? [reported.provider_receipt_number]
-			: [];
-	});
-};
+
+export const ownStkCallbackReceipts = async (
+	adapter: DBAdapter,
+	intent: { id: string; checkoutRequestId: string },
+) =>
+	(await promptCallbackReports(adapter, intent)).flatMap((reported) =>
+		reported.provider_receipt_number ? [reported.provider_receipt_number] : [],
+	);
+
+export const hasStkCallbackReport = async (
+	adapter: DBAdapter,
+	intent: { id: string; checkoutRequestId: string },
+) => (await promptCallbackReports(adapter, intent)).length > 0;
 
 type ReversibleIntent = Pick<
 	PaymentIntentResponse,
@@ -170,6 +191,72 @@ const claimPulledReceipt = async (
 		},
 		{ requireTransaction: true },
 	);
+};
+
+export const findStkPromptReceipts = async (
+	stores: { adapter: DBAdapter; internalAdapter: InternalAdapter },
+	paid: Pick<
+		PaymentIntentResponse,
+		"id" | "invoice_id" | "subscription_id" | "provider_metadata"
+	>,
+	prompt: {
+		amount: number;
+		payerPhone: string;
+		sentFrom: Date;
+		expiresAt: Date;
+	},
+): Promise<PaymentReceiptRecord[]> => {
+	const { adapter, internalAdapter } = stores;
+	const paidReceipt = stkReceiptNumber(paid);
+	const candidatesFor = async (paymentReference: string) => {
+		const fitting = (
+			await internalAdapter.findUnclaimedPaymentReceipts({
+				provider: PaymentProviders.DARAJA,
+				payment_reference: paymentReference,
+				amount: quantizeToShillingMinorUnits(prompt.amount),
+				recorded_from:
+					Math.floor(prompt.sentFrom.getTime() / 1000) -
+					RECEIPT_WINDOW_BEFORE_SECONDS,
+				recorded_to: Math.ceil(prompt.expiresAt.getTime() / 1000),
+			})
+		).filter(
+			(receipt) =>
+				isClaimableReceipt(receipt) &&
+				receipt.provider_transaction_id !== paidReceipt &&
+				receiptPayerFitsIntentPhone(receipt, prompt.payerPhone),
+		);
+		const unowned: PaymentReceiptRecord[] = [];
+		for (const receipt of fitting) {
+			const receiptNumber = receipt.provider_transaction_id;
+			if (
+				(await internalAdapter.findPaymentIntentByProviderTransactionId(
+					receiptNumber,
+				)) ||
+				(await internalAdapter.findTransactionByProviderReference(
+					receiptNumber,
+				)) ||
+				(
+					await stkCallbackReports(adapter, [
+						{
+							field: "raw_payload",
+							value: receiptNumber,
+							operator: "contains",
+						},
+					])
+				).some((reported) => reported.provider_receipt_number === receiptNumber)
+			) {
+				continue;
+			}
+			unowned.push(receipt);
+		}
+		return unowned;
+	};
+	const current = await candidatesFor(stkAccountReference(paid));
+	return current.length
+		? current
+		: candidatesFor(
+				(paid.invoice_id ?? paid.subscription_id ?? paid.id).slice(0, 12),
+			);
 };
 
 export const resolveReversalTransactionId = async (

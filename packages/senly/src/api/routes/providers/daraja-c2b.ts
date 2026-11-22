@@ -66,6 +66,7 @@ import {
 } from "@/core/payments/payment-receipt-state";
 import { c2bPaymentMetadata } from "@/core/payments/provider-metadata";
 import type { PulledRecoveryOutcome } from "@/core/payments/pull-sweeper";
+import { scheduleStkPromptChargeChecks } from "@/core/payments/stk-prompt-charge-check";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
 import {
 	assertDarajaCallbackSourceNotBlocked,
@@ -901,6 +902,28 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 	return change.result;
 };
 
+const schedulePaybillPromptChecks = async (
+	ctx: GenericEndpointContext,
+	paymentIntent: PaymentIntentResponse | null,
+	transactionId: string,
+) => {
+	if (
+		!ctx.context.internalQueues ||
+		paymentIntent?.provider_transaction_id !== transactionId
+	) {
+		return;
+	}
+	await scheduleStkPromptChargeChecks(
+		{
+			adapter: ctx.context.adapter,
+			internalAdapter: ctx.context.internalAdapter,
+			internalQueues: ctx.context.internalQueues,
+		},
+		paymentIntent,
+		DARAJA_PROVIDER_ACCOUNT_ID,
+	);
+};
+
 const settleMatchedDarajaC2BPayment = async (
 	ctx: GenericEndpointContext,
 	result: C2BProcessResult,
@@ -966,6 +989,11 @@ const settleMatchedDarajaC2BPayment = async (
 				DARAJA_PROVIDER_ACCOUNT_ID,
 			);
 		}
+		await schedulePaybillPromptChecks(
+			ctx,
+			confirmation.paymentIntent,
+			result.callback.transaction_id,
+		);
 		return confirmation;
 	};
 
@@ -1218,6 +1246,20 @@ export const settleC2BConfirmationBody = async (
 				await claimStkC2BReceipt(ctx, stored);
 			}
 		}
+		const settledReceipt =
+			await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
+				PaymentProviders.DARAJA,
+				result.callback.transaction_id,
+			);
+		await schedulePaybillPromptChecks(
+			ctx,
+			settledReceipt?.payment_intent_id
+				? await ctx.context.internalAdapter.findPaymentIntentById(
+						settledReceipt.payment_intent_id,
+					)
+				: null,
+			result.callback.transaction_id,
+		);
 		return "duplicate";
 	}
 

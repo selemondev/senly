@@ -8,6 +8,7 @@ import {
 	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
+import type { Job } from "bullmq";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -37,6 +38,10 @@ import {
 	processStkCallback,
 	processTransactionStatusResult,
 } from "@/core/providers/daraja/process";
+import {
+	darajaSettings,
+	installDarajaSettings,
+} from "@/core/providers/daraja/settings";
 import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
@@ -44,12 +49,15 @@ import {
 	handlePaymentStatusCheck,
 	handlePaymentStatusPoll,
 	handleRefundInitiation,
+	handleStkPromptChargeCheck,
 } from "@/core/queue/workers/worker";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
 	PaymentCallbackJobData,
+	PaymentJobData,
+	StkPromptChargeCheckJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
@@ -1340,6 +1348,397 @@ describe.skipIf(skip !== null)(
 			expect((await refundRow(refundId)).provider_reference).toBe(
 				"oc_QKSTK00051",
 			);
+		});
+
+		const seedTwoPromptIntent = async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 20_000);
+			const stk = await seedStkIntent(customer, invoice.id, 20_000);
+			const earlier = `${stk.checkoutRequestId}_earlier`;
+			const phone = stkPhone.get(stk.checkoutRequestId) ?? "";
+			stkPhone.set(earlier, phone);
+			await kit.internalAdapter.updatePaymentIntent(stk.id, {
+				provider_metadata: {
+					merchant_request_id: `mr_${stk.checkoutRequestId}`,
+					checkout_request_id: stk.checkoutRequestId,
+					earlier_checkout_request_ids: [earlier],
+					prompt_phone_numbers: {
+						[earlier]: `+${phone}`,
+						[stk.checkoutRequestId]: `+${phone}`,
+					},
+				},
+			});
+			return {
+				invoice,
+				stk,
+				earlier,
+				phone,
+				billRef: stkAccountReference({ id: stk.id }),
+			};
+		};
+
+		const promptChecks = async () => {
+			const checks: {
+				job: Job<PaymentJobData>;
+				data: StkPromptChargeCheckJobData;
+			}[] = [];
+			for (const job of await queues.payment.getJobs([
+				"waiting",
+				"delayed",
+				"prioritized",
+			])) {
+				if (job?.data.type === "stk_prompt_charge_check") {
+					checks.push({ job, data: job.data.data });
+				}
+			}
+			return checks;
+		};
+
+		const runCheck = (data: StkPromptChargeCheckJobData) =>
+			handleStkPromptChargeCheck(
+				data,
+				context,
+				kit.internalAdapter,
+				kit.adapter,
+				DEFAULT_VERSION,
+				{ queues, breakers, darajaClientFor: stkQueryClient },
+			);
+
+		const runQueuedCheck = async () => {
+			const checks = await promptChecks();
+			expect(checks).toHaveLength(1);
+			const { job, data } = checks[0]!;
+			await job.remove();
+			return { outcome: await runCheck(data), data };
+		};
+
+		const withPull = async <T>(run: () => Promise<T>) => {
+			const uninstall = installDarajaSettings({
+				...darajaSettings(),
+				pullNominatedNumber: "254708374149",
+			});
+			try {
+				return await run();
+			} finally {
+				uninstall();
+			}
+		};
+
+		const duplicateCharges = async (intentId: string) => {
+			const { rows } = await kit.pool.query<{
+				id: string;
+				status: string;
+				amount: number;
+				provider_transaction_id: string | null;
+			}>(
+				`select id, status, amount::int, provider_transaction_id from payment_intents
+				  where metadata->>'duplicate_of' in ($1, 'pi_' || $1)`,
+				[intentId],
+			);
+			return rows;
+		};
+
+		const refundReasons = async (intentId: string) => {
+			const { rows } = await kit.pool.query<{
+				amount: number;
+				reason: string | null;
+			}>(
+				"select amount::int, reason from refunds where payment_intent_id = $1",
+				[intentId],
+			);
+			return rows;
+		};
+
+		const promptAttempt = async (intentId: string, reference: string) => {
+			const { rows } = await kit.pool.query<{
+				status: string;
+				last_error: { provider_code: string | null } | null;
+				checked_at: Date | null;
+				expires_at: Date;
+			}>(
+				`select status, last_error, checked_at, expires_at from payment_attempts
+				  where payment_intent_id = $1 and provider_reference = $2`,
+				[intentId, reference],
+			);
+			return rows[0]!;
+		};
+
+		test.each(["before the first check", "after the first check"])(
+			"a second approved prompt whose callback never arrives is booked from its receipt pulled %s and refunded in full",
+			async (pullAt) => {
+				const { invoice, stk, earlier, phone, billRef } =
+					await seedTwoPromptIntent();
+				await deliverStk(
+					stkBody(stk.checkoutRequestId, 0, 20_000, "QKSTK00061"),
+				);
+				const capturedBefore = await capturedMinor();
+
+				const [scheduled] = await promptChecks();
+				expect(scheduled?.data).toMatchObject({
+					payment_intent_id: expect.stringContaining(stk.id),
+					checkout_request_id: earlier,
+					attempt: 0,
+				});
+				const runsAt =
+					(scheduled?.job.timestamp ?? 0) + (scheduled?.job.opts.delay ?? 0);
+				expect(
+					Math.abs(
+						runsAt -
+							(await promptAttempt(stk.id, earlier)).expires_at.getTime(),
+					),
+				).toBeLessThan(5_000);
+
+				darajaStkOutcome.set(earlier, "0");
+				const pullSecondReceipt = () =>
+					recordPulled({
+						transId: "QKSTK00062",
+						billRef,
+						amountMinor: 20_000,
+						msisdn: phone,
+					});
+				await withPull(async () => {
+					if (pullAt === "before the first check") {
+						await pullSecondReceipt();
+					} else {
+						expect((await runQueuedCheck()).outcome).toBe("rechecking");
+						await pullSecondReceipt();
+					}
+					expect((await runQueuedCheck()).outcome).toBe("booked");
+				});
+
+				const duplicates = await duplicateCharges(stk.id);
+				expect(
+					duplicates.map(({ id: _id, ...duplicate }) => duplicate),
+				).toEqual([
+					{
+						status: "SUCCEEDED",
+						amount: 20_000,
+						provider_transaction_id: "QKSTK00062",
+					},
+				]);
+				const duplicateId = duplicates[0]!.id;
+				expect(await refundReasons(duplicateId)).toEqual([
+					{ amount: 20_000, reason: "DUPLICATE" },
+				]);
+				expect(await refundsFor(stk.id)).toEqual([]);
+				expect(await receiptHolder("QKSTK00062")).toBe(duplicateId);
+				expect((await promptAttempt(stk.id, earlier)).status).toBe(
+					"SUCCEEDED_LATE",
+				);
+				expect(await invoiceRow(invoice.id)).toMatchObject({
+					status: InvoiceStatus.PAID,
+					amount_paid: 20_000,
+				});
+				expect((await capturedMinor()) - capturedBefore).toBe(20_000);
+				expect(await promptChecks()).toEqual([]);
+			},
+		);
+
+		test("a second prompt Daraja reports as cancelled books nothing, even with a fitting pulled receipt", async () => {
+			const { stk, earlier, phone, billRef } = await seedTwoPromptIntent();
+			await deliverStk(stkBody(stk.checkoutRequestId, 0, 20_000, "QKSTK00071"));
+			darajaStkOutcome.set(earlier, "1032");
+			await recordPulled({
+				transId: "QKSTK00072",
+				billRef,
+				amountMinor: 20_000,
+				msisdn: phone,
+			});
+			const capturedBefore = await capturedMinor();
+
+			expect((await withPull(runQueuedCheck)).outcome).toBe("unpaid");
+
+			expect(await duplicateCharges(stk.id)).toEqual([]);
+			expect(await receiptHolder("QKSTK00072")).toBeNull();
+			const prompt = await promptAttempt(stk.id, earlier);
+			expect(prompt.status).toBe("SUPERSEDED");
+			expect(prompt.last_error?.provider_code).toBe("1032");
+			expect(prompt.checked_at).not.toBeNull();
+			expect(await promptChecks()).toEqual([]);
+			expect(await capturedMinor()).toBe(capturedBefore);
+		});
+
+		test("a second paid prompt with two fitting pulled receipts books neither and checks again after the next pull", async () => {
+			const { stk, earlier, phone, billRef } = await seedTwoPromptIntent();
+			await deliverStk(stkBody(stk.checkoutRequestId, 0, 20_000, "QKSTK00081"));
+			darajaStkOutcome.set(earlier, "0");
+			for (const transId of ["QKSTK00082", "QKSTK00083"]) {
+				await recordPulled({
+					transId,
+					billRef,
+					amountMinor: 20_000,
+					msisdn: phone,
+				});
+			}
+			const capturedBefore = await capturedMinor();
+
+			expect((await withPull(runQueuedCheck)).outcome).toBe("rechecking");
+
+			expect(await duplicateCharges(stk.id)).toEqual([]);
+			expect(await receiptHolder("QKSTK00082")).toBeNull();
+			expect(await receiptHolder("QKSTK00083")).toBeNull();
+			expect((await promptAttempt(stk.id, earlier)).status).toBe("SUPERSEDED");
+			const recheck = await promptChecks();
+			expect(recheck.map(({ data }) => data)).toEqual([
+				expect.objectContaining({
+					checkout_request_id: earlier,
+					attempt: 1,
+					provider_confirmed_paid: true,
+				}),
+			]);
+			expect(await capturedMinor()).toBe(capturedBefore);
+		});
+
+		test("with the winner settled by status query, a late callback with the other receipt books the second charge once", async () => {
+			const { stk, earlier, phone, billRef } = await seedTwoPromptIntent();
+			await recordPulled({
+				transId: "QKSTK00102",
+				billRef,
+				amountMinor: 20_000,
+				msisdn: phone,
+			});
+			await settleByStatusQuery(stk);
+			darajaStkOutcome.set(earlier, "0");
+
+			expect((await withPull(runQueuedCheck)).outcome).toBe("rechecking");
+			expect(await duplicateCharges(stk.id)).toEqual([]);
+
+			await deliverStk(stkBody(earlier, 0, 20_000, "QKSTK00101"));
+			expect((await withPull(runQueuedCheck)).outcome).toBe("settled");
+
+			const duplicates = await duplicateCharges(stk.id);
+			expect(duplicates.map(({ id: _id, ...duplicate }) => duplicate)).toEqual([
+				{
+					status: "SUCCEEDED",
+					amount: 20_000,
+					provider_transaction_id: "QKSTK00101",
+				},
+			]);
+			expect(await refundReasons(duplicates[0]!.id)).toEqual([
+				{ amount: 20_000, reason: "DUPLICATE" },
+			]);
+			expect(await receiptHolder("QKSTK00102")).not.toBe(duplicates[0]!.id);
+			expect(await refundsFor(stk.id)).toEqual([]);
+			expect(await promptChecks()).toEqual([]);
+		});
+
+		test("with both callbacks lost and both receipts stored before the status query settles, the second charge is refunded after the next pull", async () => {
+			const { invoice, stk, earlier, phone, billRef } =
+				await seedTwoPromptIntent();
+			const pull = (transId: string) =>
+				recordPulled({ transId, billRef, amountMinor: 20_000, msisdn: phone });
+			await pull("QKSTK00111");
+			await pull("QKSTK00112");
+			await settleByStatusQuery(stk);
+			darajaStkOutcome.set(earlier, "0");
+			const capturedBefore = await capturedMinor();
+
+			await withPull(async () => {
+				expect((await runQueuedCheck()).outcome).toBe("rechecking");
+				await pull("QKSTK00112");
+				await pull("QKSTK00111");
+				expect((await runQueuedCheck()).outcome).toBe("booked");
+			});
+
+			const duplicates = await duplicateCharges(stk.id);
+			expect(duplicates).toHaveLength(1);
+			const duplicateId = duplicates[0]!.id;
+			expect(
+				[
+					await receiptHolder("QKSTK00111"),
+					await receiptHolder("QKSTK00112"),
+				].sort(),
+			).toEqual([stk.id, duplicateId].sort());
+			expect(await refundReasons(duplicateId)).toEqual([
+				{ amount: 20_000, reason: "DUPLICATE" },
+			]);
+			expect(await refundsFor(stk.id)).toEqual([]);
+			expect(await invoiceRow(invoice.id)).toMatchObject({
+				status: InvoiceStatus.PAID,
+				amount_paid: 20_000,
+			});
+			expect((await capturedMinor()) - capturedBefore).toBe(20_000);
+			expect(await promptChecks()).toEqual([]);
+		});
+
+		test("a check that loses its receipt to another claim checks again instead of stopping", async () => {
+			const { stk, earlier, phone, billRef } = await seedTwoPromptIntent();
+			await deliverStk(stkBody(stk.checkoutRequestId, 0, 20_000, "QKSTK00121"));
+			darajaStkOutcome.set(earlier, "0");
+			await recordPulled({
+				transId: "QKSTK00122",
+				billRef,
+				amountMinor: 20_000,
+				msisdn: phone,
+			});
+			const lockReceipt =
+				kit.internalAdapter.lockPaymentReceiptByProviderTransactionId.bind(
+					kit.internalAdapter,
+				);
+			vi.spyOn(
+				kit.internalAdapter,
+				"lockPaymentReceiptByProviderTransactionId",
+			).mockImplementationOnce(async (provider, transactionId) => {
+				const receipt =
+					await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+						provider,
+						transactionId,
+					);
+				await kit.internalAdapter.claimPaymentReceipt(receipt!.id, stk.id);
+				return lockReceipt(provider, transactionId);
+			});
+
+			expect((await withPull(runQueuedCheck)).outcome).toBe("rechecking");
+
+			expect(await duplicateCharges(stk.id)).toEqual([]);
+			expect((await promptChecks()).map(({ data }) => data)).toEqual([
+				expect.objectContaining({
+					checkout_request_id: earlier,
+					attempt: 1,
+					provider_confirmed_paid: true,
+				}),
+			]);
+		});
+
+		test("a second prompt's callback that arrives after its pulled receipt was booked books nothing more", async () => {
+			const { invoice, stk, earlier, phone, billRef } =
+				await seedTwoPromptIntent();
+			await deliverStk(stkBody(stk.checkoutRequestId, 0, 20_000, "QKSTK00091"));
+			darajaStkOutcome.set(earlier, "0");
+			await recordPulled({
+				transId: "QKSTK00092",
+				billRef,
+				amountMinor: 20_000,
+				msisdn: phone,
+			});
+			const { outcome, data } = await withPull(runQueuedCheck);
+			expect(outcome).toBe("booked");
+			const capturedAfterBooking = await capturedMinor();
+
+			await deliverStk(stkBody(earlier, 0, 20_000, "QKSTK00092"));
+			await deliverStk(stkBody(earlier, 0, 20_000, "QKSTK00092"));
+			expect(await withPull(() => runCheck(data))).toBe("settled");
+
+			const duplicates = await duplicateCharges(stk.id);
+			expect(duplicates).toHaveLength(1);
+			expect(await refundReasons(duplicates[0]!.id)).toEqual([
+				{ amount: 20_000, reason: "DUPLICATE" },
+			]);
+			expect(await receiptHolder("QKSTK00092")).toBe(duplicates[0]!.id);
+			expect(await capturedMinor()).toBe(capturedAfterBooking);
+			const { rows } = await kit.pool.query<{
+				reconciliation_required_at: Date | null;
+			}>(
+				"select reconciliation_required_at from payment_intents where id = $1",
+				[stk.id],
+			);
+			expect(rows[0]?.reconciliation_required_at).toBeNull();
+			expect(await refundsFor(stk.id)).toEqual([]);
+			expect(await invoiceRow(invoice.id)).toMatchObject({
+				status: InvoiceStatus.PAID,
+				amount_paid: 20_000,
+			});
+			expect(await promptChecks()).toEqual([]);
 		});
 
 		test("a paybill payment from another phone while an STK prompt is open is still recorded", async () => {
