@@ -28,6 +28,20 @@ describe("registerSecretValues", () => {
 		expect(JSON.stringify(redacted)).not.toContain("DarajaPassKey9031");
 	});
 
+	it("prints a registered secret in an error cause and details as [redacted]", () => {
+		registerSecretValues(["ProviderCredential4410"]);
+		const error = Object.assign(
+			new Error("charge failed", {
+				cause: new Error("token ProviderCredential4410 expired"),
+			}),
+			{ details: { request: "sent ProviderCredential4410" } },
+		);
+
+		expect(JSON.stringify(redactLogValue(error))).not.toContain(
+			"ProviderCredential4410",
+		);
+	});
+
 	it("leaves values under 8 characters untouched", () => {
 		registerSecretValues(["short77", undefined, null]);
 
