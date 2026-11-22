@@ -255,6 +255,9 @@ describe("studio connector domain dispatch", () => {
 				controller.enqueue(new TextEncoder().encode('{"email":"ada@exa'));
 				finish = () => controller.close();
 			},
+			cancel() {
+				finish = undefined;
+			},
 		});
 
 		const response = await fetch(`${url}${DOMAIN_LANE_BASE}/customers`, {

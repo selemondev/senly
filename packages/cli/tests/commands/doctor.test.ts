@@ -53,6 +53,7 @@ const ENV_KEYS = [
 	"UPSTASH_REDIS_REST_URL",
 	"UPSTASH_REDIS_REST_TOKEN",
 	"DATABASE_URL",
+	"SENLY_RUNTIME",
 ];
 
 const PROVIDER_ENV = {
@@ -74,6 +75,8 @@ beforeEach(async () => {
 	stderr = [];
 	savedEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
 	for (const key of ENV_KEYS) delete process.env[key];
+	process.env.SENLY_RUNTIME =
+		process.versions.bun === undefined ? "node" : "bun";
 	vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
 		stdout.push(String(chunk));
 		return true;

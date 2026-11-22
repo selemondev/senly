@@ -7,6 +7,7 @@ import {
 import type { DatabaseDriverError } from "@senly/errors/types";
 import type { Status } from "better-call";
 import { APIError } from "better-call";
+import * as z from "zod";
 
 import { realClock } from "../context/clock";
 import type { ApiErrorEnvelope } from "../errors";
@@ -94,6 +95,11 @@ const extractDatabaseDriverError = (cause: unknown): DriverError | null => {
 	return null;
 };
 
+const driverColumnName = z.string();
+
+const driverColumn = (databaseError: DatabaseDriverError): string | undefined =>
+	driverColumnName.safeParse(databaseError.column).data;
+
 const extractConstraintField = (
 	databaseError: DatabaseDriverError,
 ): string | undefined => {
@@ -103,7 +109,7 @@ const extractConstraintField = (
 		return detailMatch[1];
 	}
 
-	return databaseError.column;
+	return driverColumn(databaseError);
 };
 
 const normalizeRequestFieldName = (
@@ -222,7 +228,7 @@ export const createPersistenceApiError = (cause: unknown): ApiError | null => {
 
 	if (violation === "not_null") {
 		const missingField =
-			databaseError.column ??
+			driverColumn(databaseError) ??
 			databaseError.sqlMessage?.match(/^Column '([^']+)' cannot be null/)?.[1];
 
 		return withDriverCause(
@@ -379,7 +385,7 @@ export const logPersistenceRefusal = (
 					sql_state: driver.code,
 					table: driver.table,
 					constraint: driver.constraint,
-					column: driver.column,
+					column: driverColumn(driver),
 					key: extractConstraintField(driver),
 				},
 			},

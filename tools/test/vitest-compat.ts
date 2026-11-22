@@ -87,6 +87,23 @@ const uninstall = (): void => {
 	fakingDate = false;
 };
 
+const keepNodeTimersReal = (installed: Clock): void => {
+	const saved = [
+		[require("node:timers"), installed.timersModuleMethods],
+		[require("node:timers/promises"), installed.timersPromisesModuleMethods],
+	] as const;
+	for (const [module, methods = []] of saved) {
+		Object.assign(
+			module,
+			Object.fromEntries(
+				methods.map(({ methodName, original }) => [methodName, original]),
+			),
+		);
+	}
+	installed.timersModuleMethods = [];
+	installed.timersPromisesModuleMethods = [];
+};
+
 const ownerOf = (
 	// oxlint-disable-next-line anti-slop/no-object-parameters -- vi.spyOn accepts any owner object, as Vitest does.
 	object: object,
@@ -292,6 +309,7 @@ const compat = {
 				),
 			ignoreMissingTimers: true,
 		});
+		keepNodeTimersReal(clock);
 		return vi;
 	},
 	useRealTimers() {
