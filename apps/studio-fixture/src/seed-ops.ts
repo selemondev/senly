@@ -1017,7 +1017,7 @@ const seedLedgerFindings = async (invoices: InvoiceRow[]) => {
 			resolvedAt: null,
 		},
 		{
-			invariant: "I9_BENEFIT_NON_DOUBLE_ISSUE",
+			invariant: "I7_BENEFIT_NON_DOUBLE_ISSUE",
 			severity: "HIGH",
 			detail:
 				"benefit granted more than once for the same (customer, benefit, source)",

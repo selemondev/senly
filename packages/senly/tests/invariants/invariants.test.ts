@@ -148,7 +148,7 @@ describe("invariant spec", () => {
 			"I4_IDEMPOTENCY",
 			"I5_INTEGER_MONEY",
 			"I6_INVOICE_ARITHMETIC",
-			"I9_BENEFIT_NON_DOUBLE_ISSUE",
+			"I7_BENEFIT_NON_DOUBLE_ISSUE",
 		]);
 	});
 
@@ -256,6 +256,27 @@ describe("invariant spec", () => {
 			expect(v.some((x) => x.invariant === "I3_TERMINAL_MONOTONICITY")).toBe(
 				true,
 			);
+		});
+		it("allows paying an invoice after marking it uncollectible", () => {
+			const v = checkInvariants({
+				transitions: [
+					{
+						objectType: "invoice",
+						objectId: "in_u",
+						from: "OPEN",
+						to: "UNCOLLECTIBLE",
+						seq: 1,
+					},
+					{
+						objectType: "invoice",
+						objectId: "in_u",
+						from: "UNCOLLECTIBLE",
+						to: "PAID",
+						seq: 2,
+					},
+				],
+			});
+			expect(v).toEqual([]);
 		});
 		it("catches any transition after reaching terminal, even to another terminal", () => {
 			const v = checkInvariants({
@@ -421,7 +442,7 @@ describe("invariant spec", () => {
 					},
 				],
 			});
-			expect(v.some((x) => x.invariant === "I9_BENEFIT_NON_DOUBLE_ISSUE")).toBe(
+			expect(v.some((x) => x.invariant === "I7_BENEFIT_NON_DOUBLE_ISSUE")).toBe(
 				true,
 			);
 		});
