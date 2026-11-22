@@ -744,6 +744,50 @@ describe("listen", () => {
 		},
 	);
 
+	it("prints every event the app sent just before it broke the stream", async () => {
+		fastReconnect();
+		const sent = [
+			{ id: "evt_20", frame: succeededSequence[0] },
+			{ id: "evt_21", frame: succeededSequence[1] },
+		];
+		let streams = 0;
+		const broken = Promise.withResolvers<void>();
+		app = await startDevApp((request, response) => {
+			if (request.path === "/api/billing/tunnel/status")
+				return json(response, 200, CONNECTED);
+			streams += 1;
+			response.writeHead(200, { "content-type": "text/event-stream" });
+			if (streams === 1) {
+				response.write("id: start\n\n");
+				void broken.promise.then(() =>
+					response.write(sent.map((event) => event.frame).join(""), () =>
+						response.destroy(),
+					),
+				);
+				return;
+			}
+			const after = request.headers["last-event-id"];
+			const replay =
+				after === undefined
+					? []
+					: sent.slice(sent.findIndex((event) => event.id === after) + 1);
+			response.write(
+				replay.map((event) => event.frame).join("") + succeededSequence[4],
+			);
+		});
+
+		const running = stream(["--url", app.url]);
+		await vi.waitFor(() =>
+			expect(running.err()).toContain("Listening for payments"),
+		);
+		broken.resolve();
+		await vi.waitFor(() => expect(running.err()).toContain("TJ51ABCDEF"));
+
+		expect(await interrupt(running)).toBe(130);
+		expect(running.err().split("Prompt requested")).toHaveLength(2);
+		expect(running.err().split("Prompt accepted")).toHaveLength(2);
+	});
+
 	it("keeps reconnecting while each reconnect delivers events", async () => {
 		fastReconnect();
 		let count = 0;

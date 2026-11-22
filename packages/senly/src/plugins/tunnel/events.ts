@@ -327,11 +327,14 @@ const tunnelEventHub = (
 	return hub;
 };
 
+const STREAM_START_ID = "start";
+
 const eventsAfter = (
 	recent: TunnelEvent[],
 	lastEventId: string | null | undefined,
 ): TunnelEvent[] => {
 	if (!lastEventId) return [];
+	if (lastEventId === STREAM_START_ID) return recent;
 	const index = recent.findIndex((event) => event.data.id === lastEventId);
 	return index === -1 ? recent : recent.slice(index + 1);
 };
@@ -379,6 +382,11 @@ export const createTunnelEventsEndpoint = (
 
 			return createSseResponse(
 				(connection) => {
+					if (!lastEventId) {
+						connection.send(
+							`id: ${hub.recent.at(-1)?.data.id ?? STREAM_START_ID}\n\n`,
+						);
+					}
 					const url = connectedUrl();
 					if (url && !lastEventId) {
 						const greeting = {

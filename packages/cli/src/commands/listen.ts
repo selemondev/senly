@@ -519,7 +519,6 @@ export default defineCommand({
 							for (const message of parser.push(
 								decoder.decode(value, { stream: true }),
 							)) {
-								if (message.id !== undefined) lastEventId = message.id;
 								const fields = parseFields(message.data);
 								if (output.json)
 									output.print(
@@ -527,6 +526,7 @@ export default defineCommand({
 									);
 								else output.info(plain(formatEvent(message.event, fields)));
 							}
+							lastEventId = parser.lastEventId ?? lastEventId;
 						}
 					} catch {
 						// A broken stream is handled like a closed one: reconnect below.

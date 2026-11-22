@@ -45,4 +45,14 @@ describe("createSseParser", () => {
 			{ event: "three", data: "3" },
 		]);
 	});
+
+	it("moves the last event id at the end of each frame, including a frame without data", () => {
+		const parser = createSseParser();
+		parser.push("id: start\n\n");
+		expect(parser.lastEventId).toBe("start");
+		parser.push("id: evt_1\nevent: payment.failed\n");
+		expect(parser.lastEventId).toBe("start");
+		parser.push("data: {}\n\n");
+		expect(parser.lastEventId).toBe("evt_1");
+	});
 });
