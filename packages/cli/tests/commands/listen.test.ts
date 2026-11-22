@@ -697,6 +697,7 @@ describe("listen", () => {
 		async (how) => {
 			fastReconnect();
 			let streams = 0;
+			const accepted = Promise.withResolvers<void>();
 			app = await startDevApp((request, response) => {
 				if (request.path === "/api/billing/tunnel/status")
 					return json(response, 200, CONNECTED);
@@ -715,16 +716,18 @@ describe("listen", () => {
 					);
 					return;
 				}
-				response.write(
-					succeededSequence[0] + (succeededSequence[1] ?? ""),
-					() => {
-						if (how === "ends") response.end();
-						else response.destroy();
-					},
-				);
+				response.write(succeededSequence[0] + (succeededSequence[1] ?? ""));
+				void accepted.promise.then(() => {
+					if (how === "ends") response.end();
+					else response.destroy();
+				});
 			});
 
 			const running = stream(["--url", app.url]);
+			await vi.waitFor(() =>
+				expect(running.err()).toContain("Prompt accepted"),
+			);
+			accepted.resolve();
 			await vi.waitFor(() => expect(running.err()).toContain("TJ51ABCDEF"));
 
 			expect(await interrupt(running)).toBe(130);
