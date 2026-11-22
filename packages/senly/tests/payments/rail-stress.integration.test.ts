@@ -2548,6 +2548,71 @@ describe.skipIf(skip !== null)(
 			);
 		});
 
+		test("a paybill receipt matched to the paid intent starts the parked refund at once, and the refund reverses once", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 4_300);
+			const stk = await seedStkIntent(customer, invoice.id, 4_300);
+			await settleByStatusQuery(stk);
+			const refundId = await startRefund(stk.id, customer.id, 4_300);
+			const reverse = stubReverse();
+			await initiateRefund(refundId);
+			const lookupJob = `refund-init-${refundId}-receipt-1`;
+			expect(await queues.payment.getJobState(lookupJob)).toBe("delayed");
+
+			await recordPulled({
+				transId: "QKWAKE0002",
+				billRef: stkAccountReference({ id: stk.id }),
+				amountMinor: 4_300,
+				msisdn: stkPhone.get(stk.checkoutRequestId) ?? "",
+			});
+
+			expect(await receiptHolder("QKWAKE0002")).toBe(stk.id);
+			expect(await queues.payment.getJobState(lookupJob)).toBe("waiting");
+			await initiateRefund(refundId);
+			await initiateRefund(refundId);
+
+			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
+				["QKWAKE0002"],
+			);
+		});
+
+		test("a receipt stored while the refund looks for it starts the refund's retry at once", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 4_400);
+			const stk = await seedStkIntent(customer, invoice.id, 4_400);
+			await settleByStatusQuery(stk);
+			const refundId = await startRefund(stk.id, customer.id, 4_400);
+			const reverse = stubReverse();
+			const lookup = kit.internalAdapter.findUnclaimedPaymentReceipts.bind(
+				kit.internalAdapter,
+			);
+			const spy = vi
+				.spyOn(kit.internalAdapter, "findUnclaimedPaymentReceipts")
+				.mockImplementationOnce(async (query) => {
+					await kit.internalAdapter.updatePaymentIntent(stk.id, {
+						provider_metadata: {
+							merchant_request_id: `mr_${stk.checkoutRequestId}`,
+							checkout_request_id: stk.checkoutRequestId,
+							provider_receipt_number: "QKWAKE0003",
+						},
+					});
+					return lookup(query);
+				});
+			try {
+				await initiateRefund(refundId);
+			} finally {
+				spy.mockRestore();
+			}
+
+			const lookupJob = `refund-init-${refundId}-receipt-1`;
+			expect(await queues.payment.getJobState(lookupJob)).toBe("waiting");
+			await initiateRefund(refundId);
+
+			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
+				["QKWAKE0003"],
+			);
+		});
+
 		test("a refund whose receipt never appears within 48 hours fails with a clear reason", async () => {
 			const customer = await seedCustomer();
 			const invoice = await seedOpenInvoice(customer.id, 1_000);

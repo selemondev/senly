@@ -66,6 +66,7 @@ import {
 } from "@/core/payments/payment-receipt-state";
 import { c2bPaymentMetadata } from "@/core/payments/provider-metadata";
 import type { PulledRecoveryOutcome } from "@/core/payments/pull-sweeper";
+import { wakeRefundsAwaitingReceipt } from "@/core/payments/refund-reversal-claim";
 import { scheduleStkPromptChargeChecks } from "@/core/payments/stk-prompt-charge-check";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
 import {
@@ -1094,7 +1095,13 @@ const storeUnmatchedC2BReceipt = async (
 			event: change.event,
 			scope: EventsEnum.PAYMENT_RECEIPT_UNMATCHED,
 		});
-		if (change.result.payment_intent_id) return change.result;
+		if (change.result.payment_intent_id) {
+			await wakeRefundsAwaitingReceipt(
+				ctx.context,
+				change.result.payment_intent_id,
+			);
+			return change.result;
+		}
 		const stored = change.result;
 		const reclaimed = await runWithTransaction(
 			ctx.context.adapter,
@@ -1110,6 +1117,12 @@ const storeUnmatchedC2BReceipt = async (
 			},
 			{ requireTransaction: true },
 		);
+		if (reclaimed?.payment_intent_id) {
+			await wakeRefundsAwaitingReceipt(
+				ctx.context,
+				reclaimed.payment_intent_id,
+			);
+		}
 		return reclaimed ?? stored;
 	} catch (error) {
 		if (!isUniqueConstraintViolation(error)) {
@@ -1265,6 +1278,12 @@ export const settleC2BConfirmationBody = async (
 				PaymentProviders.DARAJA,
 				result.callback.transaction_id,
 			);
+		if (settledReceipt?.payment_intent_id) {
+			await wakeRefundsAwaitingReceipt(
+				ctx.context,
+				settledReceipt.payment_intent_id,
+			);
+		}
 		await schedulePaybillPromptChecks(
 			ctx,
 			settledReceipt?.payment_intent_id

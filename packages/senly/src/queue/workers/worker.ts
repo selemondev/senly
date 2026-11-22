@@ -199,16 +199,15 @@ import {
 	exhaustedResultEventIds,
 	holdRefundSendState,
 	holdsReversalClaim,
-	isAwaitingReceipt,
 	isReversalClaimedByAnotherRefund,
 	isReversalFailureUnconfirmed,
 	REVERSAL_CLAIMED_BY_ANOTHER_REFUND,
 	REVERSAL_FAILURE_CONFIRMED_AT,
 	refundProcessingAttempt,
-	refundReceiptLookupAttempt,
 	requeueStoredReversalResult,
 	reversalSendState,
 	sumRefundAmountHeld,
+	wakeRefundsAwaitingReceipt,
 } from "@/core/payments/refund-reversal-claim";
 import {
 	isSendStateUnreadable,
@@ -1340,36 +1339,7 @@ const storeVerifiedStkReceipt = async (
 			});
 		},
 	);
-	await runWorkerPostCommitEffects(
-		context,
-		null,
-		"refund.receipt_stored_wake",
-		() =>
-			wakeRefundsAwaitingReceipt(context, internalAdapter, paymentIntent.id),
-	);
-};
-
-const wakeRefundsAwaitingReceipt = async (
-	context: PaymentContext,
-	internalAdapter: InternalAdapter,
-	paymentIntentId: string,
-) => {
-	const queues = context.internalQueues;
-	if (!queues) return;
-	for (const refund of await internalAdapter.findRefundsByPaymentIntent(
-		paymentIntentId,
-	)) {
-		if (!isAwaitingReceipt(refund)) continue;
-		await wakeRefundReceiptLookup(
-			queues,
-			{
-				refund_id: refund.id,
-				provider: refund.provider,
-				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-			},
-			refundReceiptLookupAttempt(refund),
-		);
-	}
+	await wakeRefundsAwaitingReceipt(context, paymentIntent.id);
 };
 
 const queueDownReceiptCandidate = async (
@@ -3797,7 +3767,11 @@ const reverseRefund = async (
 	}
 
 	const providerTransactionId = await resolveReversalTransactionId(
-		{ internalAdapter, internalQueues: context.internalQueues },
+		{
+			internalAdapter,
+			internalQueues: context.internalQueues,
+			logger: context.logger,
+		},
 		adapter,
 		paymentIntent,
 		{ apiVersion },
@@ -3852,6 +3826,16 @@ const reverseRefund = async (
 			delay: STK_RECEIPT_RETRY_DELAY_MS,
 			jobId: refundReceiptLookupJobId(refund.id, lookupAttempt),
 		});
+		const reread = await internalAdapter.findPaymentIntentById(
+			paymentIntent.id,
+		);
+		if (reread && stkReceiptNumber(reread)) {
+			await wakeRefundReceiptLookup(
+				context.internalQueues,
+				data,
+				lookupAttempt,
+			);
+		}
 		return;
 	}
 
