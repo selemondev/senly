@@ -258,6 +258,19 @@ const compile = (code: string): Compiled => {
 
 const SYNTAX_POSITION = / \(\d+:\d+\)$/;
 const EVAL_FRAME = /(?:<anonymous>|> Function|Function):(\d+):(\d+)/;
+const JSC_EVAL_FRAME = /at anonymous \(.*:(\d+):\d+\)$/;
+
+const evalFrame = (
+	stack: string,
+): { line: number; column?: number } | undefined => {
+	for (const frame of stack.split("\n")) {
+		const v8 = EVAL_FRAME.exec(frame);
+		if (v8) return { line: Number(v8[1]), column: Number(v8[2]) };
+		const jsc = JSC_EVAL_FRAME.exec(frame);
+		if (jsc) return { line: Number(jsc[1]) };
+	}
+	return undefined;
+};
 
 let functionHeaderLines: number | undefined;
 
@@ -266,9 +279,10 @@ const headerLines = (): number => {
 		try {
 			new Function("throw new Error();")();
 		} catch (error) {
-			const stack = error instanceof Error ? error.stack : undefined;
-			const line = EVAL_FRAME.exec(stack ?? "")?.[1];
-			functionHeaderLines = line === undefined ? 0 : Number(line) - 1;
+			const line = evalFrame(
+				error instanceof Error ? (error.stack ?? "") : "",
+			)?.line;
+			functionHeaderLines = line === undefined ? 0 : line - 1;
 		}
 	}
 	return functionHeaderLines ?? 0;
@@ -278,12 +292,13 @@ const sourcePosition = (
 	source: string,
 	compiled: Compiled,
 	line: number,
-	column: number,
+	column: number | undefined,
 ): Pick<EngineError, "line" | "column"> => {
 	const sourceLine = source.split("\n")[line - 1];
 	if (sourceLine === undefined) return {};
 	const codeLine = compiled.code.split("\n")[line - 1] ?? "";
-	return !compiled.shifted.has(line) &&
+	return column !== undefined &&
+		!compiled.shifted.has(line) &&
 		sourceLine.slice(0, column) === codeLine.slice(0, column)
 		? { line, column }
 		: { line };
@@ -295,14 +310,13 @@ const evalPosition = (
 	compiled: Compiled,
 ): Pick<EngineError, "line" | "column"> => {
 	if (!(error instanceof Error) || typeof error.stack !== "string") return {};
-	const frame = error.stack.split("\n").find((line) => EVAL_FRAME.test(line));
-	const match = frame === undefined ? null : EVAL_FRAME.exec(frame);
-	if (!match) return {};
+	const frame = evalFrame(error.stack);
+	if (!frame) return {};
 	return sourcePosition(
 		source,
 		compiled,
-		Number(match[1]) - headerLines(),
-		Number(match[2]),
+		frame.line - headerLines(),
+		frame.column,
 	);
 };
 
