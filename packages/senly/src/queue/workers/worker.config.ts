@@ -2552,7 +2552,7 @@ export const buildEmailContent = (
 		}
 		default: {
 			const unknown: never = type;
-			throw unrecoverableError(`Unknown email type: ${String(unknown)}`);
+			throw new Error(`Unknown email type: ${String(unknown)}`);
 		}
 	}
 };

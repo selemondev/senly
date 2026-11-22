@@ -2,6 +2,7 @@ import { EmailDeliveryError } from "@senly/email";
 import type { EmailAdapter, SendParams } from "@senly/email";
 import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
 import type { LogDrainRecord } from "@senly/logger";
+import { EmailDeliveryStatus } from "@senly/shared";
 import type { Job } from "bullmq";
 import {
 	afterAll,
@@ -11,6 +12,7 @@ import {
 	expect,
 	test,
 	setDefaultTimeout,
+	vi,
 } from "vitest";
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
@@ -58,6 +60,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 		let workers: WorkerInstances;
 		let send: (params: Readonly<SendParams>) => Promise<void>;
 		const sent: Readonly<SendParams>[] = [];
+		const createEmailDelivery = vi.fn().mockResolvedValue({});
 		const logged: LogDrainRecord[] = [];
 
 		const emailAdapter: EmailAdapter = {
@@ -115,7 +118,9 @@ describe.skipIf(redisUnavailableReason() !== null)(
 				connection: redis.connection,
 				prefix,
 				adapter: kit.adapter,
-				internalAdapter: {} as InternalAdapter,
+				internalAdapter: Object.assign({} as InternalAdapter, {
+					createEmailDelivery,
+				}),
 				darajaAdapter: createTestDarajaAdapter({}),
 				breakers: {} as ProviderCircuitBreakers,
 				queues,
@@ -138,6 +143,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 		beforeEach(() => {
 			sent.length = 0;
 			logged.length = 0;
+			createEmailDelivery.mockClear();
 			send = async () => undefined;
 		});
 
@@ -202,6 +208,37 @@ describe.skipIf(redisUnavailableReason() !== null)(
 
 			expect(state).toBe("delayed");
 			expect(sent).toHaveLength(1);
+		});
+
+		test("retries an unknown email type and records one failed delivery once retries run out", async () => {
+			const job = await queues.email?.add(
+				"email",
+				Object.assign({ ...INVOICE_PAID }, { type: "invoice.newer_type" }),
+				{ attempts: 2, backoff: { type: "fixed", delay: 50 } },
+			);
+
+			expect(await settle(job ?? null)).toBe("delayed");
+			expect(createEmailDelivery).not.toHaveBeenCalled();
+			await vi.waitFor(
+				async () => {
+					expect(await job?.getState()).toBe("failed");
+				},
+				{ timeout: 15_000, interval: 50 },
+			);
+
+			expect(sent).toHaveLength(0);
+			expect(createEmailDelivery).toHaveBeenCalledExactlyOnceWith({
+				customer_id: "01a1c1d5-0000-7000-8000-000000000001",
+				type: "invoice.newer_type",
+				recipient: "wanjiku@example.com",
+				provider: null,
+				provider_message_id: null,
+				status: EmailDeliveryStatus.FAILED,
+				error: "Unknown email type: invoice.newer_type",
+				test_clock_id: null,
+				data: null,
+				clock_time: null,
+			});
 		});
 	},
 );
