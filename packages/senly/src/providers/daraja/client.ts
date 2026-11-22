@@ -1,3 +1,4 @@
+import type { RequestContext } from "@better-fetch/fetch";
 import {
 	ApiError,
 	createAccountBalanceError,
@@ -228,15 +229,24 @@ const untilAborted = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => {
 	return promise.finally(() => signal.removeEventListener("abort", onAbort));
 };
 
+export type DarajaFetch = (
+	path: string,
+	init: {
+		method: "POST";
+		body: string;
+		onRequest: (context: RequestContext) => RequestContext;
+	},
+) => Promise<{ data: unknown; error: { status: number } | null }>;
+
 export const createDarajaClient = (config?: {
 	baseURL?: string;
 	getBaseURL?: () => string | undefined;
 	getTunnelURL?: () => string | undefined;
-	fetch?: typeof defaultFetch;
+	fetch?: DarajaFetch;
 	settings?: () => DarajaSettings;
 	tracing?: Tracing;
 }) => {
-	const fetchFor = (app: DarajaApp) =>
+	const fetchFor = (app: DarajaApp): DarajaFetch =>
 		config?.fetch ?? (app === B2C_APP ? defaultB2CFetch : defaultFetch);
 	const tracing = config?.tracing ?? noopTracing;
 	const settingsOf = config?.settings ?? requireDarajaSettings;

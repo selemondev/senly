@@ -1,12 +1,13 @@
 import type { TestClockOutcomeName } from "@senly/errors";
+import * as z from "zod";
 
 import { now } from "@/core/context/clock";
 import { minorUnitsToShillings } from "@/core/payments/money-scale";
 import type { InternalAdapter } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RedisClient } from "@/core/types/redis";
-import type { $fetch as defaultFetch } from "@/core/utils/fetch";
 
+import type { DarajaFetch } from "../client";
 import { c2bValidationResponseSchema } from "../contracts";
 import { findIssuedRequest } from "../issued-requests";
 import { buildC2BConfirmationFromPull } from "../process";
@@ -36,6 +37,25 @@ import {
 
 const CALLBACK_DELAY_MS = 5_000;
 
+const stkPushSchema = z.object({
+	PhoneNumber: z.string(),
+	Amount: z.number(),
+	CallBackURL: z.string(),
+});
+const stkQuerySchema = z.object({ CheckoutRequestID: z.string() });
+const resultUrlSchema = z.object({ ResultURL: z.string() });
+const transactionStatusSchema = z.object({
+	TransactionID: z.string(),
+	OriginalConversationID: z.string(),
+	ResultURL: z.string(),
+});
+const b2cPaymentSchema = z.object({
+	OriginatorConversationID: z.string(),
+	PartyB: z.string(),
+	Amount: z.number(),
+	ResultURL: z.string(),
+});
+
 type SimulatorResult<T> =
 	| { data: T; error: null }
 	| { data: null; error: { status: number; statusText: string } };
@@ -55,11 +75,7 @@ export type SimulatorDeps = {
 
 const stkPush = async (
 	deps: SimulatorDeps,
-	payload: {
-		PhoneNumber: string;
-		Amount: number;
-		CallBackURL: string;
-	},
+	payload: z.output<typeof stkPushSchema>,
 ): Promise<SimulatorResult<STKPushResponse>> => {
 	const { testClockId, internalAdapter } = deps;
 	const phone = String(payload.PhoneNumber);
@@ -128,7 +144,7 @@ const stkPush = async (
 
 const stkQuery = async (
 	deps: SimulatorDeps,
-	payload: { CheckoutRequestID: string },
+	payload: z.output<typeof stkQuerySchema>,
 ): Promise<SimulatorResult<STKQueryResponse>> => {
 	const outcome = await deps.internalAdapter.findSimulatedResult(
 		deps.testClockId,
@@ -177,7 +193,7 @@ const resultBody = (input: {
 
 const reversal = async (
 	deps: SimulatorDeps,
-	payload: { ResultURL: string },
+	payload: z.output<typeof resultUrlSchema>,
 ): Promise<SimulatorResult<ReversalResponse>> => {
 	const { testClockId, internalAdapter } = deps;
 	const outcome =
@@ -253,11 +269,7 @@ const stkReceiptResultBody = (input: {
 
 const transactionStatus = async (
 	deps: SimulatorDeps,
-	payload: {
-		TransactionID: string;
-		OriginalConversationID: string;
-		ResultURL: string;
-	},
+	payload: z.output<typeof transactionStatusSchema>,
 ): Promise<SimulatorResult<TransactionStatusQueryResponse>> => {
 	const reference = payload.OriginalConversationID || payload.TransactionID;
 	const outcome = await deps.internalAdapter.findSimulatedResult(
@@ -390,12 +402,7 @@ const b2cResultBody = (input: {
 
 const b2cPayment = async (
 	deps: SimulatorDeps,
-	payload: {
-		OriginatorConversationID: string;
-		PartyB: string;
-		Amount: number;
-		ResultURL: string;
-	},
+	payload: z.output<typeof b2cPaymentSchema>,
 ): Promise<SimulatorResult<B2CPaymentResponse>> => {
 	const { testClockId, internalAdapter } = deps;
 	const outcome =
@@ -447,7 +454,7 @@ const SIMULATED_ACCOUNT_BALANCE = [
 
 const accountBalance = async (
 	deps: SimulatorDeps,
-	payload: { ResultURL: string },
+	payload: z.output<typeof resultUrlSchema>,
 ): Promise<SimulatorResult<AccountBalanceResponse>> => {
 	const originatorConversationId = crypto.randomUUID();
 	const conversationId = `AG_${crypto.randomUUID()}`;
@@ -489,28 +496,23 @@ const accountBalance = async (
 	});
 };
 
-export const createSimulatorFetch = (
-	deps: SimulatorDeps,
-): typeof defaultFetch => {
-	const simulatorFetch = async (
-		path: string,
-		init?: { body?: string },
-	): Promise<SimulatorResult<unknown>> => {
-		// SAFETY: the Daraja client always sends a JSON string body built from its own payload.
-		const payload = JSON.parse(init?.body ?? "{}") as never;
+export const createSimulatorFetch =
+	(deps: SimulatorDeps): DarajaFetch =>
+	async (path, init) => {
+		const body: unknown = JSON.parse(init.body);
 		switch (path) {
 			case "/mpesa/stkpush/v1/processrequest":
-				return stkPush(deps, payload);
+				return stkPush(deps, stkPushSchema.parse(body));
 			case "/mpesa/stkpushquery/v1/query":
-				return stkQuery(deps, payload);
+				return stkQuery(deps, stkQuerySchema.parse(body));
 			case "/mpesa/reversal/v1/request":
-				return reversal(deps, payload);
+				return reversal(deps, resultUrlSchema.parse(body));
 			case "/mpesa/b2c/v3/paymentrequest":
-				return b2cPayment(deps, payload);
+				return b2cPayment(deps, b2cPaymentSchema.parse(body));
 			case "/mpesa/accountbalance/v1/query":
-				return accountBalance(deps, payload);
+				return accountBalance(deps, resultUrlSchema.parse(body));
 			case "/mpesa/transactionstatus/v1/query":
-				return transactionStatus(deps, payload);
+				return transactionStatus(deps, transactionStatusSchema.parse(body));
 			default:
 				return {
 					data: null,
@@ -518,9 +520,6 @@ export const createSimulatorFetch = (
 				};
 		}
 	};
-	// SAFETY: the client only reads `data` and `error.status`, which this shape provides.
-	return simulatorFetch as unknown as typeof defaultFetch;
-};
 
 export const simulatePaybill = async (input: {
 	deliver: SimulatorDeliver;
