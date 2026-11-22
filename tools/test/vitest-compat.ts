@@ -68,7 +68,6 @@ const stubbedGlobals = new Map<PropertyKey, PropertyDescriptor | undefined>();
 const accessorSpies = new Set<() => void>();
 const mockedModules = new Map<string, unknown>();
 
-const fakeTimers = withGlobal(globalThis);
 let clock: Clock | undefined;
 let fakingDate = false;
 
@@ -211,7 +210,7 @@ const compat = {
 			else Reflect.deleteProperty(object, key);
 		};
 		accessorSpies.add(restore);
-		spy.mockRestore = restore;
+		Object.defineProperty(spy, "mockRestore", { value: restore });
 		return spy;
 	},
 	restoreAllMocks() {
@@ -295,6 +294,8 @@ const compat = {
 	useFakeTimers(config: Config = {}) {
 		const now = config.now ?? Date.now();
 		uninstall();
+		// Trade-off: binding at install time costs one withGlobal per call but sees the happy-dom globals a setup file registers after this preload.
+		const fakeTimers = withGlobal(globalThis);
 		// SAFETY: the keys of fake-timers' own timer table are the methods it can fake.
 		const available = Object.keys(fakeTimers.timers) as FakeMethod[];
 		clock = fakeTimers.install({
@@ -325,7 +326,7 @@ const compat = {
 			clock.setSystemTime(date);
 		} else {
 			fakingDate = true;
-			clock = fakeTimers.install({
+			clock = withGlobal(globalThis).install({
 				now: date,
 				toFake: ["Date"],
 				ignoreMissingTimers: true,
