@@ -16,7 +16,6 @@ import {
 	PaymentIntentStatus,
 	PaymentProviders,
 	Price,
-	Providers,
 	SubscriptionScheduleStatus,
 	SubscriptionStatus,
 	Transaction,
@@ -299,11 +298,6 @@ const getLegacyTables = (): SenlyDBSchema => {
 					type: "string",
 					required: true,
 					fieldName: "provider",
-					defaultValue: PaymentProviders.DARAJA,
-					validator: {
-						input: z.enum(Providers).optional(),
-						output: z.enum(Providers),
-					},
 				},
 				status: {
 					type: "string",
@@ -481,11 +475,6 @@ const getLegacyTables = (): SenlyDBSchema => {
 					type: "string",
 					required: true,
 					fieldName: "provider",
-					defaultValue: PaymentProviders.DARAJA,
-					validator: {
-						input: z.enum(Providers).optional(),
-						output: z.enum(Providers),
-					},
 				},
 				status: {
 					type: "string",
@@ -918,11 +907,6 @@ const getLegacyTables = (): SenlyDBSchema => {
 					fieldName: "payment_provider",
 					required: true,
 					sortable: true,
-					defaultValue: PaymentProviders.DARAJA,
-					validator: {
-						input: z.enum(Providers).optional(),
-						output: z.enum(Providers),
-					},
 				},
 
 				phoneNumber: {
@@ -4884,12 +4868,7 @@ const getLegacyTables = (): SenlyDBSchema => {
 					type: "string",
 					fieldName: "payment_provider",
 					required: true,
-					defaultValue: PaymentProviders.DARAJA,
 					sortable: true,
-					validator: {
-						input: z.enum(Providers).optional(),
-						output: z.enum(Providers),
-					},
 				},
 
 				status: {
@@ -5163,12 +5142,7 @@ const getLegacyTables = (): SenlyDBSchema => {
 					type: "string",
 					fieldName: "payment_provider",
 					required: true,
-					defaultValue: PaymentProviders.DARAJA,
 					sortable: true,
-					validator: {
-						input: z.enum(Providers).optional(),
-						output: z.enum(Providers),
-					},
 				},
 
 				providerReference: {
@@ -5306,12 +5280,7 @@ const getLegacyTables = (): SenlyDBSchema => {
 					type: "string",
 					fieldName: "payment_provider",
 					required: true,
-					defaultValue: PaymentProviders.DARAJA,
 					sortable: true,
-					validator: {
-						input: z.enum(Providers).optional(),
-						output: z.enum(Providers),
-					},
 				},
 
 				providerTransactionId: {

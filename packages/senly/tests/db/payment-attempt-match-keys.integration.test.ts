@@ -28,7 +28,7 @@ const waitUntil = async (condition: () => Promise<boolean>) => {
 };
 
 const groupKey = (): PaymentReservationGroupKey => ({
-	provider: "BINANCE",
+	provider: "DARAJA",
 	network: "eip155:1",
 	account: `0x${uuidv7().replaceAll("-", "")}`,
 	asset_id: "eip155:1/erc20:0xdac17f958d2ee523a2206206994597c13d831ec7",
@@ -77,7 +77,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			await db.insert("payment_attempts", {
 				id: attemptId,
 				payment_intent_id: intentId,
-				provider: "BINANCE",
+				provider: "DARAJA",
 				network: "eip155:1",
 				account: "0x00000000000000000000000000000000000000aa",
 				flow: "PAYER_TRANSFER",
@@ -98,7 +98,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		): Record<string, unknown> => ({
 			id: uuidv7(),
 			attempt_id: attemptId,
-			provider: "BINANCE",
+			provider: "DARAJA",
 			network: "eip155:1",
 			match_key: `amount:${uuidv7()}`,
 			...fields,
@@ -262,7 +262,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			);
 			const held = await db.internal.createPaymentAttemptMatchKey({
 				attempt_id: attemptId,
-				provider: "BINANCE",
+				provider: "DARAJA",
 				network: "eip155:1",
 				match_key: matchKey,
 				group_id: group.id,
@@ -279,7 +279,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			expect(
 				(
 					await db.internal.findHeldPaymentAttemptMatchKey(
-						"BINANCE",
+						"DARAJA",
 						"eip155:1",
 						matchKey,
 					)
@@ -296,7 +296,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			).toBe(1);
 			expect(
 				await db.internal.findHeldPaymentAttemptMatchKey(
-					"BINANCE",
+					"DARAJA",
 					"eip155:1",
 					matchKey,
 				),
@@ -335,7 +335,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 			const next = await db.internal.createPaymentAttemptMatchKey({
 				attempt_id: await createAttempt(),
-				provider: "BINANCE",
+				provider: "DARAJA",
 				network: "eip155:1",
 				match_key: matchKey,
 			});
@@ -356,7 +356,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				const group = await lockGroup();
 				await db.internal.createPaymentAttemptMatchKey({
 					attempt_id: attemptId,
-					provider: "BINANCE",
+					provider: "DARAJA",
 					network: "eip155:1",
 					match_key: `amount:${uuidv7()}`,
 					group_id: group.id,
