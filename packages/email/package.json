@@ -149,7 +149,7 @@
     "inboundemail": "^0.20.0",
     "mailersend": "^3.7.0",
     "nodemailer": "^9.0.6 || ^10.0.0",
-    "postmark": "^5.1.1",
+    "postmark": "^5.1.0",
     "resend": "^6.32.1"
   },
   "peerDependenciesMeta": {
