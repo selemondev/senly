@@ -1,13 +1,14 @@
 import { PaymentIntentStatus } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
-import { wasStkPromptSent } from "@/core/payments/initiation-attempt";
+import { wasStkPromptSent } from "@/core/payments/attempts/stk-attempts";
 import {
 	DEFAULT_DUNNING_CONFIG,
 	MAX_DUNNING_PROMPTS_PER_DAY,
 	planNextRetry,
 	snapToWindow,
 } from "@/core/subscriptions/retry-policy";
+import type { PaymentAttemptRecord } from "@/core/types/context";
 
 const ZONE = "Africa/Nairobi";
 const INVOICE_ID = "6f1c1e0a-6b0e-4f0a-9d44-0a8d6c7e1b11";
@@ -125,36 +126,54 @@ describe("per-day prompt cap in planNextRetry", () => {
 });
 
 describe("wasStkPromptSent", () => {
-	const intent = (
+	const PROMPT_FLOW: PaymentAttemptRecord["flow"] = "PUSH_PROMPT";
+	const sent = (
 		status: PaymentIntentStatus,
-		providerTransactionId: string | null,
-	): Parameters<typeof wasStkPromptSent>[0] => ({
-		status,
-		provider_transaction_id: providerTransactionId,
-		provider_metadata: null,
+		attempts: Array<{
+			provider_reference: string | null;
+			sent_at: Date | null;
+		}>,
+	) =>
+		wasStkPromptSent(
+			{
+				listPaymentAttemptsForIntent: async () =>
+					attempts.map((attempt) => ({
+						...attempt,
+						flow: PROMPT_FLOW,
+						raw: {},
+					})),
+			},
+			{ id: "pi_1", status },
+		);
+	const SENT_AT = new Date("2030-03-02T05:00:00.000Z");
+
+	test("counts an intent whose prompt reached the provider", async () => {
+		expect({
+			failed: await sent(PaymentIntentStatus.FAILED, [
+				{ provider_reference: "ws_CO_1", sent_at: SENT_AT },
+			]),
+			canceledWithoutReference: await sent(PaymentIntentStatus.CANCELED, [
+				{ provider_reference: null, sent_at: SENT_AT },
+			]),
+			processing: await sent(PaymentIntentStatus.PROCESSING, []),
+			succeeded: await sent(PaymentIntentStatus.SUCCEEDED, []),
+		}).toEqual({
+			failed: true,
+			canceledWithoutReference: true,
+			processing: true,
+			succeeded: true,
+		});
 	});
 
-	test("counts an intent that reached the provider", () => {
-		expect(
-			wasStkPromptSent(intent(PaymentIntentStatus.FAILED, "ws_CO_1")),
-		).toBe(true);
-		expect(wasStkPromptSent(intent(PaymentIntentStatus.PROCESSING, null))).toBe(
-			true,
-		);
-		expect(
-			wasStkPromptSent(intent(PaymentIntentStatus.SUCCEEDED, "ws_CO_2")),
-		).toBe(true);
-	});
-
-	test("ignores an intent that failed or was canceled before any prompt", () => {
-		expect(wasStkPromptSent(intent(PaymentIntentStatus.FAILED, null))).toBe(
-			false,
-		);
-		expect(wasStkPromptSent(intent(PaymentIntentStatus.CANCELED, null))).toBe(
-			false,
-		);
-		expect(
-			wasStkPromptSent(intent(PaymentIntentStatus.REQUIRES_CONFIRMATION, null)),
-		).toBe(false);
+	test("ignores an intent that failed, was canceled or went back before any prompt", async () => {
+		expect({
+			released: await sent(PaymentIntentStatus.FAILED, [
+				{ provider_reference: null, sent_at: null },
+			]),
+			canceled: await sent(PaymentIntentStatus.CANCELED, []),
+			requeued: await sent(PaymentIntentStatus.REQUIRES_CONFIRMATION, [
+				{ provider_reference: null, sent_at: null },
+			]),
+		}).toEqual({ released: false, canceled: false, requeued: false });
 	});
 });

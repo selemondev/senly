@@ -17,7 +17,7 @@ import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { now } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
-import { wasStkPromptSent } from "@/core/payments/initiation-attempt";
+import { wasStkPromptSent } from "@/core/payments/attempts/stk-attempts";
 import {
 	enqueueEmail,
 	enqueueInvoiceAutoCharge,
@@ -82,10 +82,17 @@ const toUnixSeconds = (at: Date): number => Math.floor(at.getTime() / 1000);
 export const findSentPromptTimes = async (
 	internalAdapter: InternalAdapter,
 	invoiceId: string,
-): Promise<Date[]> =>
-	(await internalAdapter.findPaymentIntentsByInvoice(invoiceId))
-		.filter(wasStkPromptSent)
-		.map((intent) => new Date(intent.created_at * 1000));
+): Promise<Date[]> => {
+	const sent: Date[] = [];
+	for (const intent of await internalAdapter.findPaymentIntentsByInvoice(
+		invoiceId,
+	)) {
+		if (await wasStkPromptSent(internalAdapter, intent)) {
+			sent.push(new Date(intent.created_at * 1000));
+		}
+	}
+	return sent;
+};
 
 export const resolveInvoiceDunningState = async (
 	internalAdapter: InternalAdapter,
