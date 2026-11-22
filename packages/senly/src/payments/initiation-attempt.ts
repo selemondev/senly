@@ -50,6 +50,22 @@ const providerMetadataSchema = z.record(z.string(), z.unknown()).catch({});
 export const providerMetadataRecord = (intent: IntentMetadata) =>
 	providerMetadataSchema.parse(intent.provider_metadata ?? {});
 
+export interface StkPromptHistory {
+	earlier_checkout_request_ids?: string[];
+	prompt_phone_numbers?: Record<string, string>;
+}
+
+export const stkPromptHistory = (intent: IntentMetadata): StkPromptHistory => {
+	const { earlier_checkout_request_ids, prompt_phone_numbers } =
+		initiationMetadataSchema.parse(intent.provider_metadata);
+	const history: StkPromptHistory = {};
+	if (earlier_checkout_request_ids) {
+		history.earlier_checkout_request_ids = earlier_checkout_request_ids;
+	}
+	if (prompt_phone_numbers) history.prompt_phone_numbers = prompt_phone_numbers;
+	return history;
+};
+
 export const initiationAttempt = (intent: IntentMetadata) =>
 	stkSendState(intent).initiation_attempt;
 
