@@ -1,4 +1,11 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import {
+	mkdir,
+	mkdtemp,
+	readFile,
+	rm,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -161,6 +168,32 @@ describe("discoverConfig", () => {
 			const loaded = await discoverConfig({ cwd });
 			expect(loaded.basePath).toBe("/decrypted");
 			expect(loaded.envOrigins[NAME]).toBe(".env");
+		});
+
+		it("decrypts with DOTENV_PRIVATE_KEY from the environment and no .env.keys", async () => {
+			const cwd = await fixture({ "billing.ts": readsSecret });
+			const keys = join(cwd, ".env.keys");
+			await set(NAME, "/from-env-key", {
+				path: join(cwd, ".env"),
+				envKeysFile: keys,
+				noArmor: true,
+				noNative: true,
+			});
+			const key = (await readFile(keys, "utf8")).match(
+				/DOTENV_PRIVATE_KEY="?([0-9a-f]+)/,
+			)?.[1];
+			await rm(keys);
+			const dotenvx = dirname(
+				createRequire(import.meta.url).resolve("@dotenvx/dotenvx/package.json"),
+			);
+			await mkdir(join(cwd, "node_modules/@dotenvx"), { recursive: true });
+			await symlink(dotenvx, join(cwd, "node_modules/@dotenvx/dotenvx"));
+			process.env.DOTENV_PRIVATE_KEY = key;
+			try {
+				expect((await discoverConfig({ cwd })).basePath).toBe("/from-env-key");
+			} finally {
+				delete process.env.DOTENV_PRIVATE_KEY;
+			}
 		});
 	});
 

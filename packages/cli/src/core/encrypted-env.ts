@@ -37,6 +37,11 @@ const decryptWithDotenvx = (cwd: string, files: string[]) => {
 	const dotenvx = projectDotenvx(cwd);
 	if (dotenvx === undefined) return {};
 	const processEnv: Record<string, string> = {};
+	for (const [key, value] of Object.entries(process.env)) {
+		if (key.startsWith("DOTENV_PRIVATE_KEY") && value !== undefined) {
+			processEnv[key] = value;
+		}
+	}
 	try {
 		dotenvx.config({
 			path: files.map((file) => join(cwd, file)),
