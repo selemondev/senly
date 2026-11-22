@@ -651,6 +651,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					SAFARICOM_IP,
 				),
 			);
+			const warn = vi.spyOn(ctx.logger, "warn");
 			const foreignValidation = await answer(
 				await postCallback(
 					senly,
@@ -659,6 +660,13 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					SAFARICOM_IP,
 				),
 			);
+			const refusalLines = warn.mock.calls.map((call) => JSON.stringify(call));
+			warn.mockRestore();
+			expect(refusalLines).toHaveLength(1);
+			expect(refusalLines[0]).toContain("short code 999999");
+			expect(refusalLines[0]).toMatch(/"received_at":"\d{4}-\d{2}-\d{2}T/);
+			expect(refusalLines[0]).not.toContain("254708374149");
+			expect(refusalLines[0]).not.toContain("1500");
 			const stkRequest = () =>
 				new Request(CALLBACK_URL, {
 					method: "POST",

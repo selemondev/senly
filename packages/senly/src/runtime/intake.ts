@@ -94,22 +94,23 @@ const validationShortCode = z.object({
 	BusinessShortCode: z.union([z.string(), z.number()]),
 });
 
-const isForeignShortCode = (body: string): boolean => {
+const foreignShortCode = (body: string): string | null => {
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(body);
 	} catch {
-		return false;
+		return null;
 	}
 	const callback = validationShortCode.safeParse(parsed);
-	if (!callback.success) return false;
+	if (!callback.success) return null;
 	let configured: string;
 	try {
 		configured = configuredDarajaShortCode();
 	} catch {
-		return false;
+		return null;
 	}
-	return String(callback.data.BusinessShortCode).trim() !== configured;
+	const shortCode = String(callback.data.BusinessShortCode).trim();
+	return shortCode === configured ? null : shortCode;
 };
 
 export const answerIntakeRequest = async (
@@ -152,7 +153,22 @@ export const answerIntakeRequest = async (
 			throw error;
 		}
 		const body = await readBoundedBody(request, requestId);
-		if (path === C2B_VALIDATION_PATH && isForeignShortCode(body)) {
+		const refusedShortCode =
+			path === C2B_VALIDATION_PATH ? foreignShortCode(body) : null;
+		if (refusedShortCode !== null) {
+			ctx.logger.warn(
+				`Refused a paybill payment for short code ${refusedShortCode}: this server does not serve it`,
+				{
+					domain: "runtime",
+					request: { requestId },
+					action: "intake.c2b_refused",
+					outcome: "failed",
+					details: {
+						short_code: refusedShortCode,
+						received_at: receivedAt.toISOString(),
+					},
+				},
+			);
 			return respond(
 				buildC2BValidationResponse({
 					accepted: false,
