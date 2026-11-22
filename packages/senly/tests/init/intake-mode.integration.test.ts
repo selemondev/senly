@@ -660,13 +660,28 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					SAFARICOM_IP,
 				),
 			);
-			const refusalLines = warn.mock.calls.map((call) => JSON.stringify(call));
+			const textValidation = await answer(
+				await postCallback(
+					senly,
+					`${BASE_URL}/api/billing/providers/daraja/c2b/validation`,
+					c2b("<script>x</script>", "TKV1NTAKE9"),
+					SAFARICOM_IP,
+				),
+			);
+			const refusals = warn.mock.calls;
 			warn.mockRestore();
-			expect(refusalLines).toHaveLength(1);
-			expect(refusalLines[0]).toContain("short code 999999");
-			expect(refusalLines[0]).toMatch(/"received_at":"\d{4}-\d{2}-\d{2}T/);
-			expect(refusalLines[0]).not.toContain("254708374149");
-			expect(refusalLines[0]).not.toContain("1500");
+			expect(textValidation.body).toEqual(foreignValidation.body);
+			expect(refusals).toHaveLength(2);
+			expect(refusals[0]?.[0]).toContain("short code 999999");
+			expect(refusals[0]?.[1]?.details).toEqual({
+				short_code: "999999",
+				received_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+			});
+			expect(refusals[1]?.[0]).not.toContain("script");
+			expect(refusals[1]?.[1]?.details).toEqual({
+				short_code: null,
+				received_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+			});
 			const stkRequest = () =>
 				new Request(CALLBACK_URL, {
 					method: "POST",

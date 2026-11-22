@@ -156,15 +156,20 @@ export const answerIntakeRequest = async (
 		const refusedShortCode =
 			path === C2B_VALIDATION_PATH ? foreignShortCode(body) : null;
 		if (refusedShortCode !== null) {
+			const loggedShortCode = /^\d{1,10}$/.test(refusedShortCode)
+				? refusedShortCode
+				: null;
 			ctx.logger.warn(
-				`Refused a paybill payment for short code ${refusedShortCode}: this server does not serve it`,
+				loggedShortCode === null
+					? "Refused a paybill payment for a short code this server does not serve"
+					: `Refused a paybill payment for short code ${loggedShortCode}: this server does not serve it`,
 				{
 					domain: "runtime",
 					request: { requestId },
 					action: "intake.c2b_refused",
 					outcome: "failed",
 					details: {
-						short_code: refusedShortCode,
+						short_code: loggedShortCode,
 						received_at: receivedAt.toISOString(),
 					},
 				},
