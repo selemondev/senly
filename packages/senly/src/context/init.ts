@@ -18,7 +18,6 @@ import { startPluginHookReplay } from "../plugins/lifecycle";
 import { resolveSenlyPlugins } from "../plugins/runtime";
 import { trackTunnelURL } from "../plugins/tunnel/tunnel-url";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
-import { loadDarajaProvider, loadDarajaTwin } from "../providers/catalog";
 import {
 	BASE_URLS,
 	getToken,
@@ -253,7 +252,7 @@ const startSenly = async <Options extends SenlyOptions>(
 		createDarajaClient,
 		createInactiveDarajaAdapter,
 		DARAJA_PROVIDER_ID,
-	} = await loadDarajaProvider();
+	} = await import("../providers/daraja");
 	const darajaActive =
 		providers.providers.find(
 			(provider) => provider.adapterId === DARAJA_PROVIDER_ID,
@@ -282,7 +281,10 @@ const startSenly = async <Options extends SenlyOptions>(
 	}
 	running.own(async () => ctx.paymentRegistry.shutdown());
 	const deliverSimulated = deliverToSenly(runtimeCtx);
-	const twins = options.testClocks === true ? await loadDarajaTwin() : null;
+	const twins =
+		options.testClocks === true
+			? await import("../providers/daraja/twin")
+			: null;
 	const darajaAdapterFor = (testClockId: string | null) => {
 		if (!testClockId) return darajaAdapter;
 		if (!twins) throw new TestClocksDisabledError();

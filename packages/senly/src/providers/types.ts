@@ -74,8 +74,6 @@ export interface CatalogEntry {
 	browserTransports: readonly "walletconnect"[];
 	variables: readonly CatalogVariable[];
 	peers: readonly CatalogPeer[];
-	create: () => Promise<unknown>;
-	twin: () => Promise<unknown>;
 	networks: readonly CatalogNetwork[];
 }
 

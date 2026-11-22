@@ -216,10 +216,6 @@ const PUBLIC_VARIABLES = [
 	"SENLY_URL",
 ] as const;
 
-export const loadDarajaProvider = () => import("./daraja");
-
-export const loadDarajaTwin = () => import("./daraja/twin");
-
 export const DARAJA_COLLECT_GROUP: VariableGroup = {
 	name: "collect",
 	port: "collect",
@@ -299,8 +295,6 @@ export const darajaCatalogEntry: CatalogEntry = {
 		...PUBLIC_VARIABLES.map((name) => ({ name, secret: false })),
 	],
 	peers: [],
-	create: loadDarajaProvider,
-	twin: loadDarajaTwin,
 	networks: [DARAJA_CATALOG_NETWORK],
 };
 
