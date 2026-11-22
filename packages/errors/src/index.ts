@@ -465,6 +465,39 @@ export class InvalidInstanceWebhookSecretError extends ApiError {
 	}
 }
 
+export type SecretInOptionsReason =
+	| "unknown_option"
+	| "secret_name"
+	| "url_userinfo";
+
+/** Thrown at startup when createSenly options hold an unknown option, a secret-named key or a URL with credentials. */
+export class SecretInOptionsError extends ApiError {
+	constructor(input: {
+		path: string;
+		reason: SecretInOptionsReason;
+		env: string | null;
+	}) {
+		const problem =
+			input.reason === "unknown_option"
+				? `${input.path} is not a createSenly option`
+				: input.reason === "secret_name"
+					? `The createSenly option ${input.path} holds a secret`
+					: `The createSenly option ${input.path} holds a URL with a user name or password`;
+		const fix =
+			input.env === null
+				? `Remove ${input.path} from createSenly`
+				: `Set ${input.env} in the environment and remove ${input.path} from createSenly`;
+		// SAFETY: 500 is a literal HTTP status that better-call's Status union lists.
+		super(
+			`${problem}. ${fix}, then restart the server.`,
+			"SECRET_IN_OPTIONS",
+			500 as Status,
+			{ path: input.path, reason: input.reason, env: input.env },
+		);
+		initializeError(this, "SecretInOptionsError");
+	}
+}
+
 /** Thrown at start, and logged by a running process, when the stored schema version is not the one the build needs. */
 export class SchemaVersionMismatchError extends ApiError {
 	constructor(input: { stored: string | null; expected: string }) {
