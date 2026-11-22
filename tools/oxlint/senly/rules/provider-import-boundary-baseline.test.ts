@@ -1,6 +1,7 @@
-import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { test } from "node:test";
 
 import { parseSync, Visitor } from "oxc-parser";
 
@@ -50,5 +51,5 @@ test("the provider import baseline lists only imports that still exist", () => {
 			current.has(`${file} -> ${module}`) ? [] : [`${file} -> ${module}`],
 		),
 	);
-	expect(stale).toEqual([]);
+	assert.deepStrictEqual(stale, []);
 });

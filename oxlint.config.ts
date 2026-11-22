@@ -136,6 +136,12 @@ export default defineConfig({
 			},
 		},
 		{
+			files: ["tools/oxlint/**/*.test.ts"],
+			rules: {
+				"eslint/no-restricted-imports": "off",
+			},
+		},
+		{
 			files: [
 				"packages/shared/src/constants.ts",
 				"packages/shared/tests/constants.test.ts",
