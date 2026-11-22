@@ -1,3 +1,4 @@
+import { readdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -33,6 +34,7 @@ import {
 	TUNNEL_KEYS,
 } from "../core/dev-app";
 import { CliError, toCliError } from "../core/errors";
+import { looksLikeSenly, unofficialPackages } from "../core/official-packages";
 import type { Output } from "../core/output";
 import {
 	detectFramework,
@@ -60,6 +62,7 @@ export type CheckId =
 	| "runtime"
 	| "config"
 	| "secret"
+	| "packages"
 	| "database"
 	| "redis"
 	| "schema"
@@ -117,6 +120,8 @@ const DARAJA_HOSTS = {
 const MIN_NODE_MAJOR = 24;
 const rerun = (): string => cli("doctor");
 
+const PACKAGES_URL = "https://senly.dev/docs/manual-setup#install";
+
 const PROVIDER_KEYS = [
 	"DARAJA_CONSUMER_KEY",
 	"DARAJA_CONSUMER_SECRET",
@@ -133,6 +138,7 @@ const TITLES = {
 	runtime: "Runtime",
 	config: "Config",
 	secret: "Webhook secret",
+	packages: "Packages",
 	database: "Database",
 	redis: "Redis",
 	schema: "Schema",
@@ -212,6 +218,47 @@ export const checkRuntime = (
 		status: "fail",
 		message: `Node ${versions.node} is too old`,
 		fix: `install Node ${MIN_NODE_MAJOR} or later, then rerun ${rerun()}`,
+	};
+};
+
+const listInstalled = async (cwd: string): Promise<string[]> => {
+	const modules = join(cwd, "node_modules");
+	const entries = await readdir(modules).catch(() => []);
+	const names: string[] = [];
+	for (const entry of entries) {
+		if (!entry.startsWith("@")) {
+			names.push(entry);
+			continue;
+		}
+		if (!looksLikeSenly(`${entry}/x`)) continue;
+		for (const child of await readdir(join(modules, entry)).catch(() => [])) {
+			names.push(`${entry}/${child}`);
+		}
+	}
+	return names;
+};
+
+export const checkPackages = async (
+	cwd: string,
+	dependencies: Record<string, string>,
+): Promise<Check> => {
+	const names = [...Object.keys(dependencies), ...(await listInstalled(cwd))];
+	const unofficial = unofficialPackages(names);
+	if (unofficial.length === 0) {
+		const official = new Set(names.filter((name) => name.startsWith("@senly/")))
+			.size;
+		return pass(
+			"packages",
+			official === 0
+				? "No @senly packages found"
+				: `${official} official @senly ${official === 1 ? "package" : "packages"}`,
+		);
+	}
+	return {
+		id: "packages",
+		status: "warn",
+		message: `Not official Senly packages: ${unofficial.join(", ")}`,
+		fix: `remove ${unofficial.length === 1 ? "it" : "them"}, then install the packages listed at ${PACKAGES_URL}`,
 	};
 };
 
@@ -1062,6 +1109,7 @@ export const runChecks = async (opts: {
 	const env = { ...(await readEnvFiles(opts.cwd)), ...process.env };
 	checks.push(checkSecret(env, config));
 	const dependencies = await readDependencies(opts.cwd);
+	checks.push(await checkPackages(opts.cwd, dependencies));
 	const framework = detectFramework(dependencies);
 	if (framework !== null) noteRun({ framework });
 	const packageManager = await detectPackageManager(opts.cwd);

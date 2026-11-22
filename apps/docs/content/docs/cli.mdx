@@ -684,18 +684,19 @@ yarn dlx @senly/cli doctor
 bunx @senly/cli doctor
 ```
 
-| Check            | What it looks at                                                                                                                                                                              |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Runtime          | Node 24 or later, or Bun.                                                                                                                                                                     |
-| Config           | Your billing file is found and loads.                                                                                                                                                         |
-| Webhook secret   | `SENLY_WEBHOOK_SECRET` is set, or the `secret` option, but not both, and it decodes to 24 to 64 bytes.                                                                                        |
-| Database         | The database in your billing file answers.                                                                                                                                                    |
-| Redis            | The keys your Redis client needs are in `.env`: `REDIS_URL` for ioredis, or `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` and `REDIS_URL` for Upstash.                                 |
-| Schema           | Your tables match the billing file. If not, run `migrate`.                                                                                                                                    |
-| Endpoint secrets | Every stored endpoint secret opens with `SENLY_WEBHOOK_SECRET`. A current secret that doesn't is a failure: run `rotate_secret` on the endpoint. A previous secret that doesn't is a warning. |
-| Provider keys    | Your payment provider keys are in `.env`.                                                                                                                                                     |
-| Tunnel           | The tunnel keys are set, when the tunnel is enabled.                                                                                                                                          |
-| Routes           | Your running app answers at `/api/billing`. Needs `baseURL` in the billing file or `SENLY_URL`.                                                                                               |
+| Check            | What it looks at                                                                                                                                                                                |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime          | Node 24 or later, or Bun.                                                                                                                                                                       |
+| Config           | Your billing file is found and loads.                                                                                                                                                           |
+| Webhook secret   | `SENLY_WEBHOOK_SECRET` is set, or the `secret` option, but not both, and it decodes to 24 to 64 bytes.                                                                                          |
+| Packages         | Every installed or declared package named like Senly, such as `@senly/*`, `senly-*` or `@sennly/*`, is on the [official package list](/docs/manual-setup#install). Any other name is a warning. |
+| Database         | The database in your billing file answers.                                                                                                                                                      |
+| Redis            | The keys your Redis client needs are in `.env`: `REDIS_URL` for ioredis, or `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` and `REDIS_URL` for Upstash.                                   |
+| Schema           | Your tables match the billing file. If not, run `migrate`.                                                                                                                                      |
+| Endpoint secrets | Every stored endpoint secret opens with `SENLY_WEBHOOK_SECRET`. A current secret that doesn't is a failure: run `rotate_secret` on the endpoint. A previous secret that doesn't is a warning.   |
+| Provider keys    | Your payment provider keys are in `.env`.                                                                                                                                                       |
+| Tunnel           | The tunnel keys are set, when the tunnel is enabled.                                                                                                                                            |
+| Routes           | Your running app answers at `/api/billing`. Needs `baseURL` in the billing file or `SENLY_URL`.                                                                                                 |
 
 ```txt
 ■  Schema: Schema is behind: 3 changes pending
