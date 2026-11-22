@@ -851,6 +851,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 			ctx.context.paymentRegistry.assertActive(
 				existing.provider as Providers,
 				"operator",
+				existing.test_clock_id,
 			);
 			if (isReversalFailureUnconfirmed(existing)) {
 				await refuseUnconfirmedReversal(ctx.context, existing);

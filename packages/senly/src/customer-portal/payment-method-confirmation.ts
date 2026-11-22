@@ -49,7 +49,11 @@ const requestPhoneConfirmation = async (
 	portal: PortalSession,
 	phoneNumber: string,
 ): Promise<CustomerPortalPaymentMethodConfirmation> => {
-	ctx.context.paymentRegistry.assertActive(PaymentProviders.DARAJA);
+	ctx.context.paymentRegistry.assertActive(
+		PaymentProviders.DARAJA,
+		"buyer",
+		portal.customer.test_clock_id,
+	);
 	const queues = requirePayQueues(ctx);
 	const { internalAdapter } = ctx.context;
 	const customerId = portal.customer.id;

@@ -3346,7 +3346,11 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 							400,
 						);
 					}
-					ctx.context.paymentRegistry.assertActive(order.provider as Providers);
+					ctx.context.paymentRegistry.assertActive(
+						order.provider,
+						"buyer",
+						customer.test_clock_id,
+					);
 
 					const customerId = stripPrefix(order.customer_id);
 
