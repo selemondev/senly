@@ -406,7 +406,31 @@ Object.assign(expect, {
 		),
 });
 
+// oxlint-disable-next-line anti-slop/no-unknown-parameters, anti-slop/no-unknown-returns -- toMatchObject receives whatever value a test passes as its expected shape.
+const asSubsetMatcher = (expected: unknown): unknown => {
+	if (Array.isArray(expected)) return expected.map(asSubsetMatcher);
+	if (!(expected instanceof Object)) return expected;
+	const prototype: unknown = Object.getPrototypeOf(expected);
+	if (prototype !== Object.prototype && prototype !== null) return expected;
+	return expect.objectContaining(
+		Object.fromEntries(
+			Object.entries(expected).map(([key, entry]) => [
+				key,
+				asSubsetMatcher(entry),
+			]),
+		),
+	);
+};
+
 expect.extend({
+	toMatchObject(received, ...[expected]) {
+		const pass = this.equals(received, asSubsetMatcher(expected));
+		return {
+			pass,
+			message: () =>
+				`expected ${this.utils.printReceived(received)} ${pass ? "not " : ""}to match ${this.utils.printExpected(expected)}`,
+		};
+	},
 	toSatisfy(received, predicate: (value: typeof received) => boolean) {
 		return {
 			pass: predicate(received),

@@ -164,7 +164,7 @@ describe.skipIf(skip !== null)(
 				errorCode: "PAYMENT_METHOD_INACTIVE",
 				statusCode: 400,
 				context: {
-					provider: "mpesa",
+					provider: "daraja",
 					networks: [expect.objectContaining({ id: "mpesa", state: "unset" })],
 				},
 			});

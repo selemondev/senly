@@ -22,6 +22,7 @@ type InvoiceTotalsRow = {
 	discount: number;
 	total: number;
 	amount_paid: number;
+	amount_credited: number;
 	amount_due: number;
 	line_count: number;
 	line_amount: number;
@@ -62,7 +63,7 @@ describe.skipIf(skip !== null)("studio fixture invoice lines", () => {
 	it("adds every invoice's lines up to its stored totals", async () => {
 		const { rows } = await kit.pool.query<InvoiceTotalsRow>(
 			`select i.number, i.subtotal::int, i.tax::int, i.discount::int, i.total::int,
-			        i.amount_paid::int, i.amount_due::int,
+			        i.amount_paid::int, i.amount_credited::int, i.amount_due::int,
 			        count(l.id)::int as line_count,
 			        coalesce(sum(l.amount), 0)::int as line_amount,
 			        coalesce(sum(l.tax_amount), 0)::int as line_tax,
@@ -97,7 +98,8 @@ describe.skipIf(skip !== null)("studio fixture invoice lines", () => {
 			});
 			expect({ number, amountDue: invoice.amount_due }).toEqual({
 				number,
-				amountDue: invoice.total - invoice.amount_paid,
+				amountDue:
+					invoice.total - invoice.amount_paid - invoice.amount_credited,
 			});
 		}
 	});
