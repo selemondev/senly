@@ -37,7 +37,7 @@ Add these lines to `.gitignore`, then commit:
 
 ## Encrypted files
 
-For `encrypted_env_tracked` or `env_keys_exposed`, the old private key decrypts every committed version. Rotate every secret in the file, then create new dotenvx keys with `dotenvx rotate`.
+For `encrypted_env_tracked` or `env_keys_exposed`, the old private key decrypts every committed version. Rotate every secret in the file. Then decrypt the file with `dotenvx decrypt`, delete its `DOTENV_PUBLIC_KEY` line and its old key in `.env.keys`, and run `dotenvx encrypt`, which creates a new key pair.
 
 ## Check the project
 
