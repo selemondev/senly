@@ -125,6 +125,30 @@ export default defineConfig({
 						message:
 							"Read environment variables through getEnvVar from @senly/std-env.",
 					},
+					{
+						object: "global",
+						property: "process",
+						message:
+							"Read environment variables through getEnvVar from @senly/std-env.",
+					},
+					{
+						object: "self",
+						property: "process",
+						message:
+							"Read environment variables through getEnvVar from @senly/std-env.",
+					},
+					{
+						object: "Bun",
+						property: "env",
+						message:
+							"Read environment variables through getEnvVar from @senly/std-env.",
+					},
+					{
+						object: "Deno",
+						property: "env",
+						message:
+							"Read environment variables through getEnvVar from @senly/std-env.",
+					},
 				],
 				"eslint/no-restricted-imports": [
 					"error",
@@ -132,12 +156,18 @@ export default defineConfig({
 						paths: [
 							{
 								name: "node:process",
-								importNames: ["env"],
+								importNames: ["env", "default"],
 								message:
 									"Read environment variables through getEnvVar from @senly/std-env.",
 							},
 							{
 								name: "process",
+								importNames: ["env", "default"],
+								message:
+									"Read environment variables through getEnvVar from @senly/std-env.",
+							},
+							{
+								name: "@senly/std-env",
 								importNames: ["env"],
 								message:
 									"Read environment variables through getEnvVar from @senly/std-env.",
@@ -145,7 +175,7 @@ export default defineConfig({
 						],
 						patterns: [
 							{
-								group: ["@dotenvx/*"],
+								group: ["@dotenvx/**"],
 								message:
 									"The launcher decrypts dotenvx files; Senly source never imports @dotenvx.",
 							},
@@ -162,7 +192,7 @@ export default defineConfig({
 					{
 						patterns: [
 							{
-								group: ["@dotenvx/*"],
+								group: ["@dotenvx/**"],
 								message:
 									"The launcher decrypts dotenvx files; std-env never imports @dotenvx.",
 							},
