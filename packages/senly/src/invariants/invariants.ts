@@ -327,14 +327,18 @@ export const taxLiability: Invariant = {
 		const legs = snapshot.ledgerLegs;
 		if (!legs) return [];
 		const violations: Violation[] = [];
-		let credited = 0;
-		let debited = 0;
+		const byCurrency = new Map<string, { credited: number; debited: number }>();
 		for (const leg of legs) {
 			if (leg.account !== VAT_PAYABLE_ACCOUNT) continue;
+			const totals = byCurrency.get(leg.currency) ?? {
+				credited: 0,
+				debited: 0,
+			};
+			byCurrency.set(leg.currency, totals);
 			if (leg.direction === "CREDIT") {
-				credited += leg.amount;
+				totals.credited += leg.amount;
 			} else {
-				debited += leg.amount;
+				totals.debited += leg.amount;
 				if (!ALLOWED_VAT_DEBIT_SOURCE_TYPES.has(leg.sourceType)) {
 					violations.push({
 						invariant: "I10_TAX_LIABILITY",
@@ -350,13 +354,14 @@ export const taxLiability: Invariant = {
 				}
 			}
 		}
-		if (credited - debited < 0) {
+		for (const [currency, { credited, debited }] of byCurrency) {
+			if (credited - debited >= 0) continue;
 			violations.push({
 				invariant: "I10_TAX_LIABILITY",
 				severity: "CRITICAL",
 				detail:
 					"VAT_PAYABLE balance is negative (more tax un-booked than was collected)",
-				evidence: { credited, debited, balance: credited - debited },
+				evidence: { currency, credited, debited, balance: credited - debited },
 			});
 		}
 		return violations;
