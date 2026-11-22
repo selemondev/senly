@@ -1156,11 +1156,15 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			tracing,
 			"webhook",
 			async (job: Job<WebhookJobData>, token?: string) => {
-				if (job.data.type === "reconcile_pending") {
-					await reconcileWebhookDeliveries(internalAdapter, queues);
-					return;
+				switch (job.data.type) {
+					case "reconcile_pending":
+						await reconcileWebhookDeliveries(internalAdapter, queues);
+						return;
+					case "delivery":
+						return deliverWebhook(job, job.data.data, token);
+					default:
+						return failUnknownJob(job, token, job.data);
 				}
-				return deliverWebhook(job, job.data.data, token);
 			},
 		),
 		{
