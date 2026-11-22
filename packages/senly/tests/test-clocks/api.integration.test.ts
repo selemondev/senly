@@ -420,6 +420,29 @@ describe.skipIf(unavailable !== null)(
 					customer_id: realTime.id,
 				},
 			);
+			const outsideReference = realTime.account_reference ?? "";
+			expectApiError(
+				await request("POST", `/test_clocks/${clock.id}/paybill`, {
+					account: outsideReference,
+					amount: 10_000,
+					phone: "254708000001",
+				}),
+				400,
+				"TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK",
+				{
+					test_clock_id: clock.id,
+					account: outsideReference,
+					customer_id: realTime.id,
+				},
+			);
+			expect(
+				(
+					await database.pool.query(
+						"select id from payment_receipts where payment_reference = $1",
+						[outsideReference],
+					)
+				).rows,
+			).toEqual([]);
 
 			const clocked = await seedCustomer(clock.id);
 			const invoice = await seedOpenInvoice(clocked.id, "INVCLOCK001", 10_000);

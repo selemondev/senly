@@ -933,11 +933,23 @@ export const simulateTestClockPaybill = (r: RateLimiters) =>
 			const { account, amount, phone } = ctx.body;
 
 			const invoice = await internalAdapter.findInvoiceByNumber(account);
-			if (invoice && invoice.test_clock_id !== clock.id) {
+			const owner = invoice
+				? { clockId: invoice.test_clock_id, customerId: invoice.customer_id }
+				: await internalAdapter
+						.findCustomerByAccountReference(account)
+						.then((customer) =>
+							customer
+								? {
+										clockId: customer.test_clock_id,
+										customerId: customer.id,
+									}
+								: null,
+						);
+			if (owner && owner.clockId !== clock.id) {
 				throw new TestClockAccountNotOnClockError({
 					testClockId: clock.id,
 					account,
-					customerId: invoice.customer_id,
+					customerId: owner.customerId,
 				});
 			}
 
