@@ -221,12 +221,38 @@ const ensureSchemaTemplate = async (
 	return template;
 };
 
+const isAlive = (pid: number): boolean => {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return error instanceof Error && "code" in error && error.code === "EPERM";
+	}
+};
+
+let orphansDropped = false;
+
+const dropDatabasesOfDeadProcesses = async (admin: Pool): Promise<void> => {
+	if (orphansDropped) return;
+	orphansDropped = true;
+	const { rows } = await admin.query<{ datname: string; pid: string }>(
+		"select datname, substring(datname from '_(\\d+)_[0-9a-f]{8}$') as pid from pg_database where datname ~ '_\\d+_[0-9a-f]{8}$'",
+	);
+	for (const { datname, pid } of rows) {
+		if (isAlive(Number(pid))) continue;
+		await admin
+			.query(`drop database if exists "${datname}" with (force)`)
+			.catch(() => {});
+	}
+};
+
 const createSharedServerDatabase = async (
 	serverUrl: string,
 ): Promise<ProvisionedDatabase> => {
 	await waitForReady(serverUrl);
 	const admin = new Pool({ connectionString: serverUrl, max: 2 });
 	try {
+		await dropDatabasesOfDeadProcesses(admin);
 		const template = await ensureSchemaTemplate(admin, serverUrl);
 		const database = `senly_test_${process.pid}_${randomBytes(4).toString("hex")}`;
 		await admin.query(`create database "${database}" template "${template}"`);
@@ -234,7 +260,7 @@ const createSharedServerDatabase = async (
 			connectionString: databaseUrl(serverUrl, database),
 			release: async () => {
 				await admin
-					.query(`drop database if exists "${database}" with (force)`)
+					.query(`drop database if exists "${database}"`)
 					.catch(() => {});
 				await admin.end().catch(() => {});
 			},
@@ -380,7 +406,7 @@ export const createTestDatabase = async ({
 			);
 			for (const database of siblings) {
 				await pool
-					.query(`drop database if exists "${database}" with (force)`)
+					.query(`drop database if exists "${database}"`)
 					.catch(() => {});
 			}
 			await pool.end().catch(() => {});
