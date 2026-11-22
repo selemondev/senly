@@ -62,6 +62,7 @@ const CREDIT_NOTE_LEDGER = 164;
 const RECONCILED_BALANCE_TRANSACTION = 165;
 const RECONCILED_LEDGER_GROUP = 166;
 const RECONCILED_LEDGER = 167;
+const DELETED_CUSTOMER_INTENT = 168;
 
 let ctx: ExtraSeedContext;
 
@@ -1507,7 +1508,25 @@ const seedReconciledIntents = async () => {
 		{ intent: pick(candidates, 2, "unpaid intent"), credited: false },
 		{ intent: pick(candidates, 3, "unpaid intent"), credited: false },
 	];
-	targets[3].intent.customer_id = deletedCustomer.id;
+	const borrowed = targets[3].intent;
+	const deletedCustomerIntentId = ctx.mintId(
+		DELETED_CUSTOMER_INTENT,
+		0,
+		toMs(borrowed.created_at),
+	);
+	await ctx.pool.query(
+		`insert into payment_intents
+		select (jsonb_populate_record(null::payment_intents, to_jsonb(pi) || jsonb_build_object(
+			'id', $2::text, 'customer_id', $3::text, 'idempotency_key', null, 'provider_transaction_id', null
+		))).*
+		from payment_intents pi where pi.id = $1`,
+		[borrowed.id, deletedCustomerIntentId, deletedCustomer.id],
+	);
+	targets[3].intent = {
+		...borrowed,
+		id: deletedCustomerIntentId,
+		customer_id: deletedCustomer.id,
+	};
 	const posts: LedgerPost[] = [];
 	for (let n = 0; n < targets.length; n += 1) {
 		const { intent, credited } = targets[n];
