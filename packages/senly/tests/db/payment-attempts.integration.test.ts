@@ -238,7 +238,7 @@ describe("payment attempt row mapper", () => {
 		["asset_amount_received", 10n],
 		["asset_amount", null],
 		["asset_amount", "1.5"],
-	])("throws when %s arrives as %o", (column, value) => {
+	])("throws when %s arrives as %p", (column, value) => {
 		expect(() => paymentAttemptRecord({ ...row, [column]: value })).toThrow(
 			`payment_attempts.${column} arrived as`,
 		);
