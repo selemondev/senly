@@ -67,6 +67,7 @@ export const paymentReceiptSchema: any = pgTable(
 		paymentIntentId: uuid("payment_intent_id"),
 		transactionRecordId: uuid("transaction_record_id"),
 		rawPayload: jsonb("raw_payload").notNull(),
+		simulated: boolean("simulated").notNull().default(false),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,

@@ -13,6 +13,7 @@ export interface PaymentInstanceModeHelpers {
 	checkPaymentInstanceMode(
 		resolvePaymentIntentId: () => Promise<string | null | undefined>,
 	): Promise<void>;
+	stampTestOnTwinSettle(paymentIntentId: string): Promise<void>;
 }
 
 export const createPaymentInstanceModeHelpers = (
@@ -70,6 +71,15 @@ export const createPaymentInstanceModeHelpers = (
 			if (await onTestClock(await resolvePaymentIntentId())) return;
 			committedMode = stored;
 			throw new PaymentInstanceModeChangedError({ stored, running });
+		},
+
+		stampTestOnTwinSettle: async (paymentIntentId) => {
+			if (committedMode !== null) return;
+			if (!(await onTestClock(paymentIntentId))) return;
+			const state =
+				(await internalAdapter.findPaymentInstanceState()) ??
+				(await internalAdapter.stampPaymentInstanceMode("test"));
+			await rememberCommitted(state.mode);
 		},
 	};
 };

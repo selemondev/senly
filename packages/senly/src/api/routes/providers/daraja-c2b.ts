@@ -383,6 +383,9 @@ const unlinkedC2BReceiptInput = (
 	transaction_record_id: undefined,
 });
 
+const fromSimulator = (ctx: GenericEndpointContext) =>
+	Boolean(ctx.request && isSimulatorRequest(ctx.request));
+
 const storeVerifiedC2BReceipt = (
 	ctx: GenericEndpointContext,
 	result: C2BProcessResult,
@@ -394,7 +397,10 @@ const storeVerifiedC2BReceipt = (
 		ctx.body,
 	);
 	return !existingReceipt
-		? ctx.context.internalAdapter.createPaymentReceipt(verified)
+		? ctx.context.internalAdapter.createPaymentReceipt({
+				...verified,
+				simulated: fromSimulator(ctx),
+			})
 		: isUnverifiedPaymentReceipt(existingReceipt)
 			? ctx.context.internalAdapter.updatePaymentReceipt(existingReceipt.id, {
 					...confirmedPayerFields(verified),
@@ -683,12 +689,13 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 
 				const duplicate = Boolean(receipt);
 				if (!receipt) {
-					receipt = await ctx.context.internalAdapter.createPaymentReceipt(
-						buildC2BReceiptInput(ctx.context.secret, result, ctx.body, {
+					receipt = await ctx.context.internalAdapter.createPaymentReceipt({
+						...buildC2BReceiptInput(ctx.context.secret, result, ctx.body, {
 							invoiceId: invoice.id,
 							paymentIntentId: paymentIntent.id,
 						}),
-					);
+						simulated: fromSimulator(ctx),
+					});
 				}
 
 				const previousPaymentIntentStatus = paymentIntent.status;
@@ -1065,9 +1072,10 @@ const storeUnmatchedC2BReceipt = async (
 			{
 				execute: async () => {
 					const receipt =
-						await ctx.context.internalAdapter.createPaymentReceipt(
-							buildC2BReceiptInput(ctx.context.secret, result, body),
-						);
+						await ctx.context.internalAdapter.createPaymentReceipt({
+							...buildC2BReceiptInput(ctx.context.secret, result, body),
+							simulated: fromSimulator(ctx),
+						});
 					return (await claimStkC2BReceipt(ctx, receipt)) ?? receipt;
 				},
 				event: (receipt) =>
@@ -1720,9 +1728,7 @@ export const receiveDarajaC2BConfirmation = () =>
 					}),
 				});
 
-				const verification = c2bConfirmationVerification(
-					Boolean(ctx.request && isSimulatorRequest(ctx.request)),
-				);
+				const verification = c2bConfirmationVerification(fromSimulator(ctx));
 				const verifyWithPull = verification === "pull";
 				const result = await processC2BConfirmation(ctx.context, ctx.body, {
 					holdForVerification: verification !== "none",

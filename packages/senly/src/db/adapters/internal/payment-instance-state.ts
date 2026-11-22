@@ -82,12 +82,14 @@ export const createPaymentInstanceStateMethods = (
 								operator: "not_in",
 							},
 						];
+			const realReceipt: Where = { field: "simulated", value: false };
 			return (
 				(await hasRow("payment_attempts", offTestClock)) ||
 				(await hasRow("payment_receipts", [
+					realReceipt,
 					{ field: "payment_intent_id", value: null },
 				])) ||
-				(await hasRow("payment_receipts", offTestClock))
+				(await hasRow("payment_receipts", [realReceipt, ...offTestClock]))
 			);
 		},
 	};
