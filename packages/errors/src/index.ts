@@ -526,6 +526,20 @@ export class SchemaMigratingError extends ApiError {
 	}
 }
 
+/** Thrown by a transaction that saves a payment attempt or receipt when the database stores the other payment mode. */
+export class PaymentInstanceModeChangedError extends ApiError {
+	constructor(input: { stored: "live" | "test"; running: "live" | "test" }) {
+		super(
+			`The database takes ${input.stored} payments and this server runs with ${input.running} payment credentials, so Senly saved nothing. Start the server with ${input.stored} credentials, or point it at a database created for ${input.running} payments.`,
+			"INSTANCE_MODE_CHANGED",
+			// SAFETY: 503 is a literal HTTP status in better-call's Status union.
+			503 as Status,
+			{ stored_mode: input.stored, running_mode: input.running },
+		);
+		initializeError(this, "PaymentInstanceModeChangedError");
+	}
+}
+
 export class TestClockTimeBackwardsError extends ApiError {
 	constructor(input: {
 		testClockId: string;

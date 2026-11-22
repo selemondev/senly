@@ -49,6 +49,7 @@ export type InternalAdapterOptions = {
 	licenseKeySecret?: string | undefined;
 	discountStacking?: DiscountStackingConfig | undefined;
 	stk?: DarajaOptions | undefined;
+	runningPaymentMode?: () => "live" | "test" | "none";
 };
 
 export const createBaseHelpers = (

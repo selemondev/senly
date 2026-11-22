@@ -21,36 +21,45 @@ const referenceCases = (reference: string) => [
 export const createPaymentReceiptsMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, PaymentReceiptsMethodKeys> => {
-	const { adapter, create, findMany, findOne, update } = ctx;
+	const {
+		adapter,
+		create,
+		findMany,
+		findOne,
+		guardPaymentInstanceMode,
+		update,
+	} = ctx;
 
 	return {
-		createPaymentReceipt: async (receipt) => {
-			const timestamps = createTimestampPair();
-			const result = await create("payment_receipts", {
-				payment_provider: receipt.provider,
-				provider_transaction_id: receipt.provider_transaction_id,
-				payment_reference: receipt.payment_reference,
-				amount: receipt.amount,
-				provider_transaction_time: receipt.provider_transaction_time,
-				provider_recorded_at: new Date(receipt.provider_recorded_at * 1000),
-				receiver_account_id: receipt.receiver_account_id,
-				receiver_reference: receipt.receiver_reference,
-				account_balance_snapshot: receipt.account_balance_snapshot,
-				external_reference: receipt.external_reference,
-				payer_phone_number: receipt.payer_phone_number,
-				normalized_payer_phone_number: receipt.normalized_payer_phone_number,
-				payer_phone_number_is_masked: receipt.payer_phone_number_is_masked,
-				payer_first_name: receipt.payer_first_name,
-				payer_middle_name: receipt.payer_middle_name,
-				payer_last_name: receipt.payer_last_name,
-				matched_invoice_id: receipt.matched_invoice_id,
-				payment_intent_id: receipt.payment_intent_id,
-				transaction_record_id: receipt.transaction_record_id,
-				raw_payload: receipt.raw_payload,
-				...timestamps,
-			});
-			return paymentReceiptResponse(result);
-		},
+		createPaymentReceipt: async (receipt) =>
+			runWithTransaction(adapter, async () => {
+				await guardPaymentInstanceMode(receipt.payment_intent_id);
+				const timestamps = createTimestampPair();
+				const result = await create("payment_receipts", {
+					payment_provider: receipt.provider,
+					provider_transaction_id: receipt.provider_transaction_id,
+					payment_reference: receipt.payment_reference,
+					amount: receipt.amount,
+					provider_transaction_time: receipt.provider_transaction_time,
+					provider_recorded_at: new Date(receipt.provider_recorded_at * 1000),
+					receiver_account_id: receipt.receiver_account_id,
+					receiver_reference: receipt.receiver_reference,
+					account_balance_snapshot: receipt.account_balance_snapshot,
+					external_reference: receipt.external_reference,
+					payer_phone_number: receipt.payer_phone_number,
+					normalized_payer_phone_number: receipt.normalized_payer_phone_number,
+					payer_phone_number_is_masked: receipt.payer_phone_number_is_masked,
+					payer_first_name: receipt.payer_first_name,
+					payer_middle_name: receipt.payer_middle_name,
+					payer_last_name: receipt.payer_last_name,
+					matched_invoice_id: receipt.matched_invoice_id,
+					payment_intent_id: receipt.payment_intent_id,
+					transaction_record_id: receipt.transaction_record_id,
+					raw_payload: receipt.raw_payload,
+					...timestamps,
+				});
+				return paymentReceiptResponse(result);
+			}),
 
 		findPaymentReceiptByProviderTransactionId: async (
 			provider,

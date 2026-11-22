@@ -276,6 +276,11 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		30,
 		"send the same request again with the same Idempotency-Key.",
 	),
+	INSTANCE_MODE_CHANGED: waitThen(
+		"Start the server with the payment credentials of the mode named in context.stored_mode, or point it at a database created for context.running_mode, then send the request again.",
+		60,
+		"send the same request again with the same Idempotency-Key.",
+	),
 	INTERNAL_SERVER_ERROR: refusal(
 		"Find the request_id in the server log and fix the error recorded there.",
 		"Do not repeat the request; report its request_id to the app's engineers.",

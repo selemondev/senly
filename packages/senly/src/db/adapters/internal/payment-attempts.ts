@@ -91,6 +91,7 @@ export const createPaymentAttemptsMethods = (
 		findAll,
 		findMany,
 		findOne,
+		guardPaymentInstanceMode,
 		internalAdapter,
 		update,
 	} = ctx;
@@ -106,6 +107,7 @@ export const createPaymentAttemptsMethods = (
 			return runWithTransaction(
 				adapter,
 				async () => {
+					await guardPaymentInstanceMode(rest.payment_intent_id);
 					const attempt = paymentAttemptRecord(
 						await create("payment_attempts", {
 							...rest,

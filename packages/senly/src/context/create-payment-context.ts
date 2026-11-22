@@ -276,6 +276,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			licenseKeySecret: options.secret,
 			discountStacking: resolveDiscountStacking(options),
 			stk: darajaOptions(),
+			runningPaymentMode: () => ctx.paymentRegistry.activation?.mode ?? "none",
 		},
 	);
 
