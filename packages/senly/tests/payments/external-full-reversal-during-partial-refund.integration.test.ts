@@ -34,6 +34,10 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import {
+	createPassThroughBreakers,
+	stubMpesaReversal,
+} from "@/test-support/mpesa";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -159,17 +163,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					sourceId: stripPrefix(intent.id),
 				}),
 			);
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse: async () => {
-					const originator = `oc_${randomUUID()}`;
-					return {
-						accepted: true,
-						originatorConversationId: originator,
-						conversationId: `AG_${originator}`,
-						raw: { ResponseCode: "0" },
-					};
-				},
-			} as never);
+			stubMpesaReversal(paymentRegistry, async () => {
+				const originator = `oc_${randomUUID()}`;
+				return {
+					OriginatorConversationID: originator,
+					ConversationID: `AG_${originator}`,
+					ResponseCode: "0",
+					ResponseDescription: "Accept the service request successfully.",
+				};
+			});
 
 			const created = (await (createRefund(rateLimiters) as DirectEndpoint)({
 				body: { payment_intent_id: intent.id, amount: 300 },
@@ -201,9 +203,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				kit.internalAdapter,
 				kit.adapter,
 				VERSION as never,
-				{
-					darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-				} as never,
+				createPassThroughBreakers(),
 				{} as never,
 			);
 			const inFlight = await kit.internalAdapter.findRefundById(refundId);

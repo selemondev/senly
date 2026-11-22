@@ -38,6 +38,10 @@ import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import {
+	createPassThroughBreakers,
+	stubMpesaReversal,
+} from "@/test-support/mpesa";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -116,22 +120,17 @@ describe.skipIf(skip !== null)(
 		beforeEach(async () => {
 			await kit.reset();
 			reversals.clear();
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse: async (input: {
-					providerTransactionId: string;
-					amount: number;
-				}) => {
-					const sent = reversals.get(input.providerTransactionId) ?? [];
-					sent.push(input.amount);
-					reversals.set(input.providerTransactionId, sent);
-					return {
-						accepted: true,
-						originatorConversationId: `oc_${randomUUID()}`,
-						conversationId: `c_${randomUUID()}`,
-						raw: {},
-					};
-				},
-			} as never);
+			stubMpesaReversal(paymentRegistry, async (input) => {
+				const sent = reversals.get(input.transaction_id) ?? [];
+				sent.push(input.amount);
+				reversals.set(input.transaction_id, sent);
+				return {
+					OriginatorConversationID: `oc_${randomUUID()}`,
+					ConversationID: `c_${randomUUID()}`,
+					ResponseCode: "0",
+					ResponseDescription: "Accept the service request successfully.",
+				};
+			});
 		});
 
 		afterEach(() => {
@@ -289,9 +288,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				kit.adapter,
 				DEFAULT_VERSION,
-				{
-					darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-				} as never,
+				createPassThroughBreakers(),
 				{} as never,
 			);
 

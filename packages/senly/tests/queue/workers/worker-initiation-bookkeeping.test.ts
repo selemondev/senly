@@ -14,6 +14,11 @@ import type { InternalAdapter } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { withInitiationClaim } from "@/test-support/initiation-claim";
+import {
+	createPassThroughBreakers,
+	fakeMpesaBreaker,
+	testMpesaFor,
+} from "@/test-support/mpesa";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
@@ -29,9 +34,7 @@ const jobData = {
 	provider_account_id: "default",
 };
 
-const passThroughBreaker = {
-	darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-};
+const passThroughBreaker = createPassThroughBreakers();
 
 const ack = (n: number) => ({
 	MerchantRequestID: `mr_${n}`,
@@ -151,7 +154,7 @@ describe("payment initiation job re-run", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testMpesaFor(client),
 		);
 
 		expect({
@@ -181,7 +184,7 @@ describe("payment initiation job re-run", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testMpesaFor(client),
 		);
 
 		expect(pushes).toHaveLength(0);
@@ -209,7 +212,7 @@ describe("payment initiation job re-run", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testMpesaFor(client),
 		);
 		expect(intent.provider_transaction_id).toBeNull();
 		const [statusCheck] = added;
@@ -224,7 +227,7 @@ describe("payment initiation job re-run", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testMpesaFor(client),
 		);
 		const callback = await processStkCallback(
 			{
@@ -266,7 +269,7 @@ describe("payment initiation after a definitive STK rejection", () => {
 				adapter,
 				queues as never,
 				passThroughBreaker as never,
-				() => client as never,
+				testMpesaFor(client),
 			);
 
 		await expect(run()).rejects.toBeInstanceOf(UnrecoverableError);
@@ -333,7 +336,7 @@ describe("status check left over from an earlier confirm attempt", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testMpesaFor(client),
 		);
 
 		expect({ queried, queued: added }).toEqual({ queried: [], queued: [] });
@@ -359,7 +362,7 @@ describe("status check left over from an earlier confirm attempt", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testMpesaFor(client),
 		);
 
 		expect({
@@ -402,7 +405,7 @@ describe("status check left over from an earlier confirm attempt", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testMpesaFor(client),
 		);
 
 		expect({
@@ -440,7 +443,7 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 			adapter,
 			recordingQueues().queues as never,
 			breaker as never,
-			() => client as never,
+			testMpesaFor(client),
 		);
 
 	test("a definitive rejection leaves the new attempt's claim and error alone", async () => {
@@ -465,16 +468,12 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 
 	test("an open breaker leaves the new attempt's claim alone", async () => {
 		const { intent, adapter, reconfirm } = reconfirmDuringPush();
-		const openBreaker = {
-			darajaFn: {
-				fire: async () => {
-					reconfirm();
-					throw Object.assign(new Error("Breaker is open"), {
-						code: "EOPENBREAKER",
-					});
-				},
-			},
-		};
+		const openBreaker = fakeMpesaBreaker(async () => {
+			reconfirm();
+			throw Object.assign(new Error("Breaker is open"), {
+				code: "EOPENBREAKER",
+			});
+		});
 
 		await expect(run(adapter, {}, openBreaker)).rejects.toMatchObject({
 			code: "EOPENBREAKER",
@@ -526,14 +525,10 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 		const { intent, adapter, reconfirm } = reconfirmDuringPush();
 		const { added, queues } = recordingQueues();
 		const late = Promise.withResolvers<STKPushResponse>();
-		const timingOutBreaker = {
-			darajaFn: {
-				fire: async (fn: () => Promise<unknown>) => {
-					void fn();
-					throw new TypeError("socket hang up");
-				},
-			},
-		};
+		const timingOutBreaker = fakeMpesaBreaker(async (run) => {
+			void run();
+			throw new TypeError("socket hang up");
+		});
 
 		await handlePaymentInitiation(
 			{ ...jobData, initiation_attempt: "attempt_1" } as never,
@@ -541,7 +536,7 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 			adapter,
 			queues as never,
 			timingOutBreaker as never,
-			() => ({ stkPush: () => late.promise }) as never,
+			testMpesaFor({ stkPush: () => late.promise }),
 		);
 		reconfirm();
 		late.resolve(ack(1));
@@ -596,7 +591,7 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 			adapter,
 			recordingQueues().queues as never,
 			passThroughBreaker as never,
-			() => client as never,
+			testMpesaFor(client),
 		).catch(() => {});
 
 		expect(
@@ -630,7 +625,7 @@ describe("status-check scheduling fails after the prompt was stored", () => {
 			adapter,
 			queues as never,
 			passThroughBreaker as never,
-			() => ({ stkPush: async () => ack(1) }) as never,
+			testMpesaFor({ stkPush: async () => ack(1) }),
 		);
 
 		const callback = await processStkCallback(

@@ -39,6 +39,7 @@ import {
 	processTransactionStatusResult,
 } from "@/core/providers/mpesa/process";
 import { formatDarajaTimestamp } from "@/core/providers/mpesa/time";
+import type { ReversalRequest } from "@/core/providers/mpesa/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -53,7 +54,11 @@ import type {
 	PaymentCallbackJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createPassThroughBreakers, testMpesaFor } from "@/test-support/mpesa";
+import {
+	createPassThroughBreakers,
+	stubMpesaReversal,
+	testMpesaFor,
+} from "@/test-support/mpesa";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -498,17 +503,13 @@ describe.skipIf(skip !== null)(
 		};
 
 		const stubReverse = () => {
-			const reverse = vi.fn(
-				async (input: { providerTransactionId: string }) => ({
-					accepted: true,
-					originatorConversationId: `oc_${input.providerTransactionId}`,
-					conversationId: "c_1",
-					raw: {},
-				}),
-			);
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
-			} as never);
+			const reverse = vi.fn(async (input: ReversalRequest) => ({
+				OriginatorConversationID: `oc_${input.transaction_id}`,
+				ConversationID: "c_1",
+				ResponseCode: "0",
+				ResponseDescription: "Accept the service request successfully.",
+			}));
+			stubMpesaReversal(paymentRegistry, reverse);
 			return reverse;
 		};
 
@@ -1032,17 +1033,13 @@ describe.skipIf(skip !== null)(
 				[RefundStatus.PENDING],
 				{ status: RefundStatus.PROCESSING },
 			);
-			const reverse = vi.fn(
-				async (_input: { providerTransactionId: string }) => ({
-					accepted: true,
-					originatorConversationId: "oc_1",
-					conversationId: "c_1",
-					raw: {},
-				}),
-			);
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
-			} as never);
+			const reverse = vi.fn(async (_input: ReversalRequest) => ({
+				OriginatorConversationID: "oc_1",
+				ConversationID: "c_1",
+				ResponseCode: "0",
+				ResponseDescription: "Accept the service request successfully.",
+			}));
+			stubMpesaReversal(paymentRegistry, reverse);
 
 			await handleRefundInitiation(
 				{
@@ -1059,9 +1056,7 @@ describe.skipIf(skip !== null)(
 			);
 
 			expect(reverse).toHaveBeenCalledTimes(1);
-			expect(reverse.mock.calls[0]![0].providerTransactionId).toBe(
-				"QKSTK00009",
-			);
+			expect(reverse.mock.calls[0]![0].transaction_id).toBe("QKSTK00009");
 		});
 
 		test("randomized STK, cancel, sweeper and duplicate interleavings record every captured shilling exactly once", async () => {
@@ -1421,9 +1416,9 @@ describe.skipIf(skip !== null)(
 			const reverse = stubReverse();
 			await initiateRefund(refundId);
 
-			expect(
-				reverse.mock.calls.map(([input]) => input.providerTransactionId),
-			).toEqual(["QKPULLED01"]);
+			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
+				["QKPULLED01"],
+			);
 			expect(
 				stkReceiptNumber(
 					(await kit.internalAdapter.findPaymentIntentById(stk.id))!,
@@ -1452,9 +1447,9 @@ describe.skipIf(skip !== null)(
 			const reverse = stubReverse();
 			await initiateRefund(refundId);
 
-			expect(
-				reverse.mock.calls.map(([input]) => input.providerTransactionId),
-			).toEqual(["QKLEGACY01"]);
+			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
+				["QKLEGACY01"],
+			);
 			expect(await receiptHolder("QKLEGACY01")).toBe(stk.id);
 		});
 
@@ -1494,9 +1489,9 @@ describe.skipIf(skip !== null)(
 			expect(confirmed.matched).toBe(true);
 			await initiateRefund(refundId);
 
-			expect(
-				reverse.mock.calls.map(([input]) => input.providerTransactionId),
-			).toEqual(["QKLATECB01"]);
+			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
+				["QKLATECB01"],
+			);
 			const sent = await refundRow(refundId);
 			expect(sent.provider_reference).toBe("oc_QKLATECB01");
 			expect(sent.provider_metadata?.awaiting_receipt).toBeUndefined();
@@ -1547,9 +1542,9 @@ describe.skipIf(skip !== null)(
 
 			await initiateRefund(refundId);
 
-			expect(
-				reverse.mock.calls.map(([input]) => input.providerTransactionId),
-			).toEqual(["QKTWIN0001"]);
+			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
+				["QKTWIN0001"],
+			);
 			expect(
 				(await refundRow(refundId)).provider_metadata?.awaiting_receipt,
 			).toBeUndefined();
@@ -1593,7 +1588,7 @@ describe.skipIf(skip !== null)(
 				await initiateRefund(refundId);
 
 				expect(
-					reverse.mock.calls.map(([input]) => input.providerTransactionId),
+					reverse.mock.calls.map(([input]) => input.transaction_id),
 				).toEqual(["QKSECOND01"]);
 				expect(await receiptHolder("QKFIRST001")).toBeNull();
 				expect(await receiptHolder("QKSECOND01")).toBe(second.id);
@@ -1625,9 +1620,7 @@ describe.skipIf(skip !== null)(
 
 			await Promise.all(refundIds.map((refundId) => initiateRefund(refundId)));
 
-			const sent = reverse.mock.calls.map(
-				([input]) => input.providerTransactionId,
-			);
+			const sent = reverse.mock.calls.map(([input]) => input.transaction_id);
 			expect(sent.toSorted()).toEqual(paid.map((p) => p.receipt).toSorted());
 			for (const p of paid) {
 				expect(await receiptHolder(p.receipt)).toBe(p.intentId);

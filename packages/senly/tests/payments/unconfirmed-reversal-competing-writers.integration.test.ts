@@ -28,6 +28,7 @@ import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { processDarajaCallback } from "@/core/providers/mpesa/process";
 import { issuedTransactionStatusQueryKey } from "@/core/providers/mpesa/status-query";
+import type { DarajaClient } from "@/core/providers/mpesa/types";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
@@ -35,6 +36,10 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import {
+	createPassThroughBreakers,
+	stubMpesaReversal,
+} from "@/test-support/mpesa";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -201,19 +206,20 @@ describe.skipIf(skip !== null)(
 			return intent;
 		};
 
-		const reverse = vi.fn();
+		const reverse = vi.fn<DarajaClient["reversalRequest"]>();
 		const acceptReversals = () =>
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse: reverse.mockImplementation(async () => {
+			stubMpesaReversal(
+				paymentRegistry,
+				reverse.mockImplementation(async () => {
 					const originator = `oc_${randomUUID()}`;
 					return {
-						accepted: true,
-						originatorConversationId: originator,
-						conversationId: `AG_${originator}`,
-						raw: { ResponseCode: "0" },
+						OriginatorConversationID: originator,
+						ConversationID: `AG_${originator}`,
+						ResponseCode: "0",
+						ResponseDescription: "Accept the service request successfully.",
 					};
 				}),
-			} as never);
+			);
 
 		const initiate = (refundId: string) =>
 			handleRefundInitiation(
@@ -226,9 +232,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				kit.adapter,
 				VERSION as never,
-				{
-					darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-				} as never,
+				createPassThroughBreakers(),
 				{} as never,
 			);
 

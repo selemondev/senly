@@ -1,4 +1,5 @@
 import type CircuitBreaker from "opossum";
+import { vi } from "vitest";
 
 import {
 	createProviderCircuitBreakers,
@@ -55,6 +56,20 @@ export const createMpesaRegistry = (
 	adapter: MpesaAdapter = createTestMpesaAdapter(),
 ): ProviderRegistry => new ProviderRegistry().register(adapter);
 
+export const stubMpesaReversal = (
+	registry: ProviderRegistry,
+	reversalRequest: DarajaClient["reversalRequest"],
+) => {
+	const mpesa = createTestMpesaAdapter({ reversalRequest });
+	return vi
+		.spyOn(registry, "adapter")
+		.mockImplementation((id, testClockId) =>
+			id === MPESA_ADAPTER_ID
+				? mpesa
+				: ProviderRegistry.prototype.adapter.call(registry, id, testClockId),
+		);
+};
+
 export const createMpesaBreakers = (
 	adapter: MpesaAdapter = createTestMpesaAdapter(),
 ): ProviderCircuitBreakers =>
@@ -72,3 +87,18 @@ export const shutdownBreakers = (breakers: ProviderCircuitBreakers): void => {
 	breakers.providers.shutdown();
 	breakers.webhook.shutdown();
 };
+
+export const fakeMpesaBreaker = (
+	guard: (run: () => Promise<unknown>) => Promise<unknown>,
+) => ({
+	providers: {
+		has: () => true,
+		calls: () => ({
+			guardUntyped: (
+				_network: string,
+				_method: string,
+				run: () => Promise<unknown>,
+			) => guard(run),
+		}),
+	},
+});

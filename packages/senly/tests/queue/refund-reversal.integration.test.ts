@@ -37,6 +37,10 @@ import { DarajaProviderError } from "@/core/providers/mpesa/client";
 import { DARAJA_TOKEN_FETCH_FAILURE_CODE } from "@/core/providers/mpesa/initiation-outcome";
 import { processDarajaCallback } from "@/core/providers/mpesa/process";
 import { issuedTransactionStatusQueryKey } from "@/core/providers/mpesa/status-query";
+import type {
+	DarajaClient,
+	ReversalResponse,
+} from "@/core/providers/mpesa/types";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
@@ -49,6 +53,10 @@ import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
 } from "@/test-support/inactive-payment-registry";
+import {
+	createPassThroughBreakers,
+	stubMpesaReversal,
+} from "@/test-support/mpesa";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -264,22 +272,19 @@ describe.skipIf(skip !== null)(
 			return intent;
 		};
 
-		const stubReverse = (
-			impl: (input: { amount: number }) => Promise<unknown>,
-		) => {
+		const stubReverse = (impl: DarajaClient["reversalRequest"]) => {
 			const reverse = vi.fn(impl);
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
-			} as never);
+			stubMpesaReversal(paymentRegistry, reverse);
 			return reverse;
 		};
 
 		const accepted =
-			(originator: string, conversation: string) => async () => ({
-				accepted: true,
-				originatorConversationId: originator,
-				conversationId: conversation,
-				raw: { ResponseCode: "0" },
+			(originator: string, conversation: string) =>
+			async (): Promise<ReversalResponse> => ({
+				OriginatorConversationID: originator,
+				ConversationID: conversation,
+				ResponseCode: "0",
+				ResponseDescription: "Accept the service request successfully.",
 			});
 
 		const initiate = (refundId: string, runContext = context) =>
@@ -293,9 +298,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				kit.adapter,
 				VERSION as never,
-				{
-					darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-				} as never,
+				createPassThroughBreakers(),
 				{} as never,
 			);
 
@@ -884,8 +887,10 @@ describe.skipIf(skip !== null)(
 				},
 			});
 			stubReverse(async () => ({
-				accepted: false,
-				raw: { ResponseCode: "1" },
+				OriginatorConversationID: "",
+				ConversationID: "",
+				ResponseCode: "1",
+				ResponseDescription: "Rejected",
 			}));
 			await initiate(refundId);
 			const refused = await kit.internalAdapter.findRefundById(refundId);
@@ -1458,10 +1463,10 @@ describe.skipIf(skip !== null)(
 		test("a reversal request M-PESA answers with a refusal code fails the refund and clears the request marker", async () => {
 			const { refundId } = await processedRefund(1_000);
 			stubReverse(async () => ({
-				accepted: false,
-				originatorConversationId: null,
-				conversationId: null,
-				raw: { ResponseCode: "1", ResponseDescription: "Rejected" },
+				OriginatorConversationID: "",
+				ConversationID: "",
+				ResponseCode: "1",
+				ResponseDescription: "Rejected",
 			}));
 
 			await initiate(refundId);

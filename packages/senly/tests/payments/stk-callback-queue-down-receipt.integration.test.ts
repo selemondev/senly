@@ -28,6 +28,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
 import { processTransactionStatusResult } from "@/core/providers/mpesa/process";
 import { formatDarajaTimestamp } from "@/core/providers/mpesa/time";
+import type { ReversalRequest } from "@/core/providers/mpesa/types";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
@@ -42,6 +43,7 @@ import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
 	createMpesaBreakers,
 	createPassThroughBreakers,
+	stubMpesaReversal,
 	testMpesaFor,
 } from "@/test-support/mpesa";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
@@ -811,21 +813,16 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				 update payment_intents set completed_at = now() - interval '49 hours' where id = '${intentId}';
 				 alter table payment_intents enable always trigger senly_guard_payment_intents_update;`,
 			);
-			const reverse = vi.fn(
-				async (_request: { providerTransactionId: string }) => {
-					const originator = `oc_${randomUUID()}`;
-					return {
-						accepted: true,
-						originatorConversationId: originator,
-						conversationId: `AG_${originator}`,
-						raw: { ResponseCode: "0" },
-					};
-				},
-			);
-			// SAFETY: the refund worker reads only reverse from the resolved provider.
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
-			} as never);
+			const reverse = vi.fn(async (_request: ReversalRequest) => {
+				const originator = `oc_${randomUUID()}`;
+				return {
+					OriginatorConversationID: originator,
+					ConversationID: `AG_${originator}`,
+					ResponseCode: "0",
+					ResponseDescription: "Accept the service request successfully.",
+				};
+			});
+			stubMpesaReversal(paymentRegistry, reverse);
 
 			const created = (await (createRefund(rateLimiters) as DirectEndpoint)({
 				body: { payment_intent_id: `pi_${intentId}`, amount: 1_000 },
@@ -866,7 +863,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				status: refund?.status,
 				error: refund?.last_error?.code ?? null,
 				reversedReceipts: reverse.mock.calls.map(
-					([request]) => request.providerTransactionId,
+					([request]) => request.transaction_id,
 				),
 			}).toEqual({
 				status: RefundStatus.PROCESSING,

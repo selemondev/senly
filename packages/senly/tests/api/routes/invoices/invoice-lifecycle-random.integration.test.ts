@@ -47,14 +47,29 @@ import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
+import {
+	createMpesaRegistry,
+	createPassThroughBreakers,
+	createTestMpesaAdapter,
+	shutdownBreakers,
+	testMpesaFor,
+} from "@/test-support/mpesa";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
 
-const paymentRegistry = createTestPaymentRegistry();
+const mpesa = createTestMpesaAdapter({
+	reversalRequest: async () => ({
+		OriginatorConversationID: `oc_${randomUUID()}`,
+		ConversationID: `c_${randomUUID()}`,
+		ResponseCode: "0",
+		ResponseDescription: "Accept the service request successfully.",
+	}),
+});
+const paymentRegistry = createMpesaRegistry(mpesa);
+const breakers = createPassThroughBreakers();
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -143,20 +158,12 @@ describe.skipIf(skip !== null)(
 				},
 				paymentRegistry,
 			} as unknown as PaymentContext;
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				initiate: async () => {},
-				reverse: async () => ({
-					accepted: true,
-					originatorConversationId: `oc_${randomUUID()}`,
-					conversationId: `c_${randomUUID()}`,
-					raw: {},
-				}),
-			} as never);
 		}, 120_000);
 
 		afterAll(async () => {
 			vi.restoreAllMocks();
 			vi.unstubAllEnvs();
+			shutdownBreakers(breakers);
 			await kit?.teardown();
 		});
 
@@ -397,11 +404,9 @@ describe.skipIf(skip !== null)(
 					context,
 					kit.internalAdapter,
 					kit.adapter,
-					DEFAULT_VERSION as never,
-					{
-						darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-					} as never,
-					{} as never,
+					DEFAULT_VERSION,
+					breakers,
+					testMpesaFor(mpesa),
 				);
 				const success = random() < 0.7;
 				const eventId = `REV_${refundId}_${success ? "ok" : randomUUID()}`;

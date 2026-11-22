@@ -29,7 +29,10 @@ import {
 import { getCurrentDBAdapterAsyncLocalStorage } from "@/core/context/transaction";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import type { PaymentContext } from "@/core/types/context";
-import type { InternalQueues } from "@/core/types/queues.interface";
+import type {
+	InternalQueues,
+	PaymentJobData,
+} from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
@@ -63,6 +66,14 @@ describe.skipIf(skip !== null)(
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			const queue = { add: async () => ({ id: randomUUID() }) };
+			const paymentQueue = {
+				add: async (_name: string, job: PaymentJobData) => {
+					if (job.type === "payment_initiation") {
+						pushes.push(stripPrefix(job.data.payment_intent_id));
+					}
+					return { id: randomUUID() };
+				},
+			};
 			context = {
 				options: {
 					version: DEFAULT_VERSION,
@@ -79,7 +90,7 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: {
-					payment: queue,
+					payment: paymentQueue,
 					invoice: queue,
 					subscription: queue,
 					email: queue,
@@ -96,11 +107,6 @@ describe.skipIf(skip !== null)(
 				},
 				paymentRegistry,
 			} as unknown as PaymentContext;
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				initiate: async (_deps: unknown, intent: { id: string }) => {
-					pushes.push(stripPrefix(intent.id));
-				},
-			} as never);
 		}, 120_000);
 
 		afterAll(async () => {

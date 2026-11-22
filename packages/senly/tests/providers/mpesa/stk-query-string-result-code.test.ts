@@ -50,17 +50,16 @@ describe("STK status check with a non-numeric final ResultCode", () => {
 			intentAdapter as unknown as InternalAdapter,
 			{ payment: { add } } as never,
 			createProviderCircuitBreakers(),
-			() =>
-				({
-					stkQuery: async () => ({
-						ResponseCode: "0",
-						ResponseDescription: "Accepted",
-						MerchantRequestID: "mr_1",
-						CheckoutRequestID: "ws_CO_1",
-						ResultCode: "SFC_IC0003",
-						ResultDesc: "The operator does not exist.",
-					}),
-				}) as never,
+			testMpesaFor({
+				stkQuery: async () => ({
+					ResponseCode: "0",
+					ResponseDescription: "Accepted",
+					MerchantRequestID: "mr_1",
+					CheckoutRequestID: "ws_CO_1",
+					ResultCode: "SFC_IC0003",
+					ResultDesc: "The operator does not exist.",
+				}),
+			}),
 		);
 
 		const callback = add.mock.calls.find(([, job]) => job !== undefined)?.[1];

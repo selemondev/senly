@@ -41,6 +41,7 @@ import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
 	createMpesaBreakers,
 	createPassThroughBreakers,
+	stubMpesaReversal,
 	testMpesaFor,
 } from "@/test-support/mpesa";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
@@ -749,15 +750,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				 alter table payment_intents enable always trigger senly_guard_payment_intents_update;`,
 			);
 			const reverse = vi.fn(async () => ({
-				accepted: true,
-				originatorConversationId: "oc_reverse",
-				conversationId: "AG_oc_reverse",
-				raw: { ResponseCode: "0" },
+				OriginatorConversationID: "oc_reverse",
+				ConversationID: "AG_oc_reverse",
+				ResponseCode: "0",
+				ResponseDescription: "Accept the service request successfully.",
 			}));
-			// SAFETY: the refund worker reads only reverse from the resolved provider.
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
-			} as never);
+			stubMpesaReversal(paymentRegistry, reverse);
 
 			const created = (await (
 				createRefund(rateLimiters) as unknown as DirectEndpoint

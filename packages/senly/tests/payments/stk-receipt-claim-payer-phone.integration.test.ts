@@ -25,6 +25,7 @@ import {
 	resolveReversalTransactionId,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
+import type { ReversalRequest } from "@/core/providers/mpesa/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -38,7 +39,11 @@ import type {
 	PaymentCallbackJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createPassThroughBreakers, testMpesaFor } from "@/test-support/mpesa";
+import {
+	createPassThroughBreakers,
+	stubMpesaReversal,
+	testMpesaFor,
+} from "@/test-support/mpesa";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -275,17 +280,13 @@ describe.skipIf(skip !== null)(
 				[RefundStatus.PENDING],
 				{ status: RefundStatus.PROCESSING },
 			);
-			const reverse = vi.fn(
-				async (input: { providerTransactionId: string }) => ({
-					accepted: true,
-					originatorConversationId: `oc_${input.providerTransactionId}`,
-					conversationId: "c_1",
-					raw: {},
-				}),
-			);
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
-			} as never);
+			const reverse = vi.fn(async (input: ReversalRequest) => ({
+				OriginatorConversationID: `oc_${input.transaction_id}`,
+				ConversationID: "c_1",
+				ResponseCode: "0",
+				ResponseDescription: "Accept the service request successfully.",
+			}));
+			stubMpesaReversal(paymentRegistry, reverse);
 			await handleRefundInitiation(
 				{
 					refund_id: refund.id,
@@ -299,7 +300,7 @@ describe.skipIf(skip !== null)(
 				breakers,
 				{} as never,
 			);
-			return reverse.mock.calls.map(([input]) => input.providerTransactionId);
+			return reverse.mock.calls.map(([input]) => input.transaction_id);
 		};
 
 		test("a receipt from another payer phone carrying an STK payment's AccountReference and amount is not claimed as that payment's receipt", async () => {

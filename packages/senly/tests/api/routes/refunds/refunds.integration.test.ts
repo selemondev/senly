@@ -21,6 +21,7 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { stripPrefix } from "@/core/db/utils";
+import type { ReversalRequest } from "@/core/providers/mpesa/types";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
@@ -28,6 +29,10 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import {
+	createPassThroughBreakers,
+	stubMpesaReversal,
+} from "@/test-support/mpesa";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -236,15 +241,13 @@ describe.skipIf(skip !== null)(
 		};
 
 		const stubReverse = () => {
-			const reverse = vi.fn(async (_input: { amount: number }) => ({
-				accepted: true,
-				originatorConversationId: `oc_${randomUUID()}`,
-				conversationId: `c_${randomUUID()}`,
-				raw: {},
+			const reverse = vi.fn(async (_input: ReversalRequest) => ({
+				OriginatorConversationID: `oc_${randomUUID()}`,
+				ConversationID: `c_${randomUUID()}`,
+				ResponseCode: "0",
+				ResponseDescription: "Accept the service request successfully.",
 			}));
-			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
-			} as never);
+			stubMpesaReversal(paymentRegistry, reverse);
 			return reverse;
 		};
 
@@ -259,9 +262,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				kit.adapter,
 				"2026-08-27" as never,
-				{
-					darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
-				} as never,
+				createPassThroughBreakers(),
 				{} as never,
 			);
 
