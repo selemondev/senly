@@ -176,6 +176,21 @@ export {
 	DARAJA_REVERSAL_ERROR_CODES,
 } from "./providers/daraja/error-codes";
 export { DARAJA_ERROR_CODES } from "./providers/daraja/registry";
+export {
+	PAYMENT_ERROR_DEFINITIONS,
+	type PaymentErrorCode,
+	type PaymentErrorDefinition,
+	type PaymentErrorWording,
+	type ProviderErrorContext,
+	type ProviderErrors,
+	renderPaymentErrorDefinition,
+} from "./payment-error-definitions";
+export {
+	MPESA_ERROR_DEFINITIONS,
+	MPESA_NETWORK,
+	MPESA_PROVIDER_ERRORS,
+	type MpesaErrorCode,
+} from "./providers/daraja/provider-errors";
 
 export class ApiError extends Error {
 	errorCode: string;

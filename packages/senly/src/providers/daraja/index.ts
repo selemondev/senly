@@ -2,10 +2,7 @@ import { createHash } from "node:crypto";
 
 import {
 	ApiError,
-	DARAJA_ACCOUNT_BALANCE_ERROR_CODES,
-	DARAJA_B2C_ERROR_CODES,
-	DARAJA_COLLECT_ERROR_CODES,
-	DARAJA_REVERSAL_ERROR_CODES,
+	MPESA_PROVIDER_ERRORS,
 	ProviderUnavailableError,
 	SenlyError,
 } from "@senly/errors";
@@ -27,7 +24,6 @@ import {
 	type PayoutPort,
 	type ProviderAsset,
 	type ProviderDescription,
-	type ProviderErrors,
 	type ProviderResult,
 	type RefundPort,
 	type RefundsWithoutPort,
@@ -134,16 +130,6 @@ export interface DarajaAdapterConfig {
 }
 
 const DARAJA_REFUNDS_WITHOUT_PORT: RefundsWithoutPort = "none";
-
-const DARAJA_ERRORS: ProviderErrors = {
-	codes: {
-		collect: DARAJA_COLLECT_ERROR_CODES,
-		refund: DARAJA_REVERSAL_ERROR_CODES,
-		payout: DARAJA_B2C_ERROR_CODES,
-		balance: DARAJA_ACCOUNT_BALANCE_ERROR_CODES,
-	},
-	fallback: "unknown_error",
-};
 
 const providerCodeSchema = z.string().min(1);
 
@@ -653,7 +639,7 @@ export const createDarajaAdapter = (
 			}),
 		collect,
 		inbound,
-		errors: DARAJA_ERRORS,
+		errors: MPESA_PROVIDER_ERRORS,
 		check: async (): Promise<NetworkCheck> => {
 			try {
 				await getToken();
@@ -709,7 +695,7 @@ export const createInactiveDarajaAdapter = (
 			verify: verifyCallbackSource([]),
 			routes: {},
 		}),
-		errors: DARAJA_ERRORS,
+		errors: MPESA_PROVIDER_ERRORS,
 		check: refuse,
 	};
 };
