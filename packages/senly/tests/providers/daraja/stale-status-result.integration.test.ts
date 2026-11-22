@@ -15,6 +15,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -32,8 +33,8 @@ const skip = integrationUnavailableReason();
 
 describe.skipIf(skip !== null)(
 	"Daraja status Result for a completed or reversed payment (real PostgreSQL)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 		const store = new Map<string, unknown>();

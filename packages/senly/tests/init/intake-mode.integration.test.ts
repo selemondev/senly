@@ -9,6 +9,7 @@ import {
 	beforeEach,
 	describe,
 	expect,
+	setDefaultTimeout,
 	test,
 	vi,
 } from "vitest";
@@ -73,8 +74,8 @@ const countingPool = <T extends object>(pool: T, calls: string[]): T =>
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 	"SENLY_INTAKE=1 stores Daraja callbacks and the next build replays them on %s",
-	{ timeout: 90_000 },
 	(engine) => {
+		setDefaultTimeout(90_000);
 		let h: StkHarness;
 		let host: string;
 		let port: number;

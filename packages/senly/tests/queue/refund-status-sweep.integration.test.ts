@@ -16,6 +16,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
@@ -53,8 +54,8 @@ const paymentRegistry = createTestPaymentRegistry();
 
 describe.skipIf(skip !== null)(
 	"refund status sweep (real BullMQ + Postgres)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let database: TestDatabase;
 		let redis: TestRedis;
 		let queues: ReturnType<typeof createQueues>;

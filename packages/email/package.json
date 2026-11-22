@@ -123,9 +123,9 @@
     "build:js": "bun build ./src/index.ts ./src/aws-ses-adapter/index.ts ./src/inbound-adapter/index.ts ./src/mailersend-adapter/index.ts ./src/nodemailer-adapter/index.ts ./src/postmark-adapter/index.ts ./src/resend-adapter/index.ts ./src/sendgrid-adapter/index.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
-    "typecheck": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
-    "test": "vitest run --config ../../vitest.config.ts tests",
-    "check": "bun run lint && bun run typecheck && bun run test",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "test": "bun --cwd=../.. test --parallel ./packages/email/tests",
+    "check": "bun run lint && bun run check-types && bun run test",
     "pack:dry-run": "bun pm pack --dry-run",
     "publish:dry-run": "bun publish --dry-run",
     "prepublishOnly": "bun run check",
@@ -141,8 +141,7 @@
     "nodemailer": "^10.3.1",
     "postmark": "^5.1.0",
     "resend": "^6.37.0",
-    "typescript": "7.0.2",
-    "vitest": "^5.1.0"
+    "typescript": "7.0.2"
   },
   "peerDependencies": {
     "@aws-sdk/client-sesv2": "^3.1147.0",

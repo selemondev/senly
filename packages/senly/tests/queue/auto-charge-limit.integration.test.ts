@@ -11,7 +11,14 @@ import {
 	SubscriptionStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	test,
+	setDefaultTimeout,
+} from "vitest";
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
@@ -59,8 +66,8 @@ const MAX_ATTEMPTS = 4;
 
 describe.skipIf(skip !== null)(
 	"auto-charge above the M-PESA limit (real PostgreSQL + BullMQ)",
-	{ timeout: 90_000 },
 	() => {
+		setDefaultTimeout(90_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

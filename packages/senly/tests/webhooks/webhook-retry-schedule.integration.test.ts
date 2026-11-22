@@ -12,6 +12,7 @@ import {
 	expect,
 	it,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createQueues } from "@/core/queue/queues/queue.config";
@@ -58,8 +59,8 @@ const DELAYED_SCORE_UNITS = 0x1000;
 
 describe.skipIf(skip !== null)(
 	"webhook retry schedule against an endpoint that always answers 500 (real BullMQ + PostgreSQL)",
-	{ timeout: 180_000 },
 	() => {
+		setDefaultTimeout(180_000);
 		let database: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

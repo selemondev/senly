@@ -10,6 +10,7 @@ import {
 	describe,
 	expect,
 	it,
+	setDefaultTimeout,
 	vi,
 } from "vitest";
 
@@ -57,7 +58,8 @@ const emptyAdapterFactory = () => ({
 	},
 });
 
-describeRedis("provider activation at startup", { timeout: 30_000 }, () => {
+describeRedis("provider activation at startup", () => {
+	setDefaultTimeout(30_000);
 	let redis: TestRedis;
 	const clients: Redis[] = [];
 

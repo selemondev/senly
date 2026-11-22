@@ -56,11 +56,11 @@ original instruction.
 
 ## Tests
 
-The vendored `*.test.ts` files run under the repo's vitest:
+The vendored `*.test.ts` files run under the repo's `bun test`:
 
 ```bash
-bunx vitest run tools/oxlint/anti-slop/rules/no-unknown-parameters.test.ts
-bunx vitest run tools/oxlint/anti-slop/rules/no-unknown-returns.test.ts
+bun test tools/oxlint/anti-slop/rules/no-unknown-parameters.test.ts
+bun test tools/oxlint/anti-slop/rules/no-unknown-returns.test.ts
 ```
 
 Each patch added valid cases for the shape it exempts and invalid cases pinning

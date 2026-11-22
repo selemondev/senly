@@ -17,6 +17,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -111,8 +112,8 @@ const CONSUMING_REFUND_STATUSES: readonly string[] = [
 
 describe.skipIf(skip !== null)(
 	"randomized invoice, payment and refund sequences (real PostgreSQL)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 

@@ -12,6 +12,7 @@ import {
 	describe,
 	expect,
 	it,
+	setDefaultTimeout,
 	vi,
 } from "vitest";
 
@@ -73,7 +74,8 @@ const invoiceEmail = (to: string) => ({
 	data: { invoice_id: "inv_1", invoice_number: "INV-1", amount_due: 100 },
 });
 
-describeRedis("Senly close() with jobs running", { timeout: 60_000 }, () => {
+describeRedis("Senly close() with jobs running", () => {
+	setDefaultTimeout(60_000);
 	let redis: TestRedis;
 	const clients: Redis[] = [];
 	let closeRunning: (() => Promise<void>) | undefined;

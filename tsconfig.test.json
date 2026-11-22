@@ -14,10 +14,12 @@
       ],
       "@/*": ["./packages/schema/src/*"]
     },
-    "types": ["node", "bun", "vitest/globals"]
+    "types": ["node", "bun"]
   },
   "include": [
-    "vitest.config.ts",
+    "tools/test/**/*.ts",
+    "packages/senly/tests/support/load-bullmq.ts",
+    "packages/senly/tests/support/case-invariants-hook.ts",
     "packages/ui/src/styles.d.ts",
     "apps/**/*.test.ts",
     "apps/**/*.test.tsx",

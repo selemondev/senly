@@ -8,6 +8,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -43,8 +44,8 @@ const NEW_PHONE = "+254722000111";
 
 describe.skipIf(skip !== null)(
 	"late STK success after the payment intent's phone changes (real PostgreSQL + Redis)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

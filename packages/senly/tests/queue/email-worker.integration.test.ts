@@ -10,6 +10,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
@@ -48,8 +49,8 @@ const INVOICE_PAID: EmailJobData = {
 
 describe.skipIf(redisUnavailableReason() !== null)(
 	"email worker (real BullMQ)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let redis: TestRedis;
 		let kit: TestDatabase;
 		let queues: InternalQueues;

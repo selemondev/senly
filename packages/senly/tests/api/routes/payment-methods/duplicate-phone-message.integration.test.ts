@@ -5,6 +5,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -22,8 +23,8 @@ const skip = integrationUnavailableReason();
 
 describe.skipIf(skip !== null)(
 	"payment method phone conflicts (real PostgreSQL)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 

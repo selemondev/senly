@@ -8,6 +8,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
@@ -108,8 +109,8 @@ describe("reading the STK send state", () => {
 
 describe.skipIf(skip !== null)(
 	"STK initiation attempts (real PostgreSQL + Redis)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

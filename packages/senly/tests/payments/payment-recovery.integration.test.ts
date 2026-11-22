@@ -19,6 +19,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -65,8 +66,8 @@ const skip = integrationUnavailableReason();
 
 describe.skipIf(skip !== null)(
 	"payment recovery on the pay routes (real PostgreSQL + Redis)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

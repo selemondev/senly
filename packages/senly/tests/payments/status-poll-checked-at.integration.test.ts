@@ -8,6 +8,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
@@ -41,8 +42,8 @@ const pending = (reference: string): Partial<MpesaGapUnreceiptedQuery> => ({
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"status poll bookkeeping (real Postgres)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let customerId: string;
 

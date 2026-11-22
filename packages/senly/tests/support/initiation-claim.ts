@@ -19,12 +19,12 @@ export const withInitiationClaim = <A extends IntentStore>(adapter: A) => ({
 		const intent = (await adapter.findPaymentIntentById(
 			id,
 		)) as PaymentIntentResponse | null;
-		if (!intent) return { claimed: false, paymentIntent: null };
+		if (!intent) return { claimed: false as const, paymentIntent: null };
 		const metadata = claimedInitiationMetadata(intent, attempt, new Date());
-		if (!metadata) return { claimed: false, paymentIntent: intent };
+		if (!metadata) return { claimed: false as const, paymentIntent: intent };
 		await adapter.updatePaymentIntent(id, { provider_metadata: metadata });
 		return {
-			claimed: true,
+			claimed: true as const,
 			paymentIntent: { ...intent, provider_metadata: metadata },
 		};
 	},

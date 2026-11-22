@@ -8,6 +8,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
@@ -40,8 +41,8 @@ const DUE_DATE = Date.parse("2027-03-31T21:30:00Z") / 1000;
 
 describe.skipIf(unavailable !== null)(
 	"invoice email due date in the billing zone (real BullMQ + PostgreSQL)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let redis: TestRedis;
 		let kit: TestDatabase;
 		let queues: InternalQueues;

@@ -8,7 +8,14 @@ import {
 	Price,
 	Product,
 } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	test,
+	setDefaultTimeout,
+} from "vitest";
 import * as z from "zod";
 
 import { buildAgentQuoteSnapshot } from "@/core/agents/commerce";
@@ -91,8 +98,8 @@ const mulberry32 = (seed: number) => {
 
 describe.skipIf(skip !== null)(
 	"agent one-time order tax (real PostgreSQL)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 		let phoneSeq = 0;

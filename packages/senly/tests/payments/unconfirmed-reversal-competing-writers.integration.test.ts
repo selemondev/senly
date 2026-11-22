@@ -17,6 +17,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -89,8 +90,8 @@ const settle = async (operation: () => Promise<Response>): Promise<Outcome> => {
 
 describe.skipIf(skip !== null)(
 	"competing writers while a reversal failure is unconfirmed (real PostgreSQL)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 		const jobs: Array<{ data: { type: string; data: never } }> = [];

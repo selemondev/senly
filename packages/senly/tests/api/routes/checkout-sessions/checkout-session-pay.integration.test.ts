@@ -684,7 +684,7 @@ describe.skipIf(skip !== null)(
 							count: string;
 						}>(
 							`select count(*) from pg_stat_activity
-							  where wait_event_type = 'Lock' and query ilike 'update%checkout_sessions%'`,
+							  where wait_event_type = 'Lock' and datname = current_database() and query ilike 'update%checkout_sessions%'`,
 						);
 						return Number(rows[0]?.count ?? 0);
 					},

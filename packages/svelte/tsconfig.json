@@ -1,15 +1,15 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["./src", "./tests", "./scripts", "./vitest.config.ts"],
+  "include": ["./src", "./tests", "./scripts"],
   "compilerOptions": {
     "composite": false,
     "incremental": false,
     "declaration": false,
     "emitDeclarationOnly": false,
     "noEmit": true,
-    "rootDir": "..",
+    "rootDir": "../..",
     "jsx": "react-jsx",
-    "types": ["node", "bun", "vitest/globals"],
+    "types": ["node", "bun"],
     "paths": {
       "@senly/billing-core/test-support": [
         "../billing-core/tests/support/wallet-simulation.ts"

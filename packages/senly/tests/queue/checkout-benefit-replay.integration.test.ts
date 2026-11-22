@@ -15,6 +15,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { readCheckoutEntitledBenefits } from "@/core/checkout/entitled-benefits";
@@ -47,8 +48,8 @@ const silentLogger = {
 
 describe.skipIf(skip !== null)(
 	"benefits granted when a checkout payment callback is replayed (real PostgreSQL + Redis)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

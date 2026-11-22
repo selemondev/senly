@@ -16,6 +16,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { startInvoiceTokenPayment } from "@/core/api/routes/pay/index";
@@ -49,8 +50,8 @@ const MINUTE = 60_000;
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"an invoice whose STK status checks have ended (real PostgreSQL + Redis)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let raw: Redis;

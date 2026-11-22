@@ -16,6 +16,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -56,8 +57,8 @@ type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 
 describe.skipIf(skip !== null)(
 	"invoice pay, void and refund requests that arrive together (real PostgreSQL)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 		let pushes: string[];

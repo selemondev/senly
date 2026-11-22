@@ -5,6 +5,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -31,8 +32,8 @@ const B2C_UTILITY_ONCE_ONLY_INDEX = "ledger_entries_source_b2c_utility_idx";
 
 describe.skipIf(skip !== null)(
 	"payout ledger postings (real PostgreSQL)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let h: PayoutHarness;
 
 		beforeAll(async () => {

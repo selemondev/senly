@@ -43,12 +43,8 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				createTestDatabase(),
 				createMySQLHarness(),
 			]);
-			await pg.pool.query("create database senly_duplicates");
 			pgClient = new Client({
-				connectionString: pg.connectionString.replace(
-					/\/senly_test$/,
-					"/senly_duplicates",
-				),
+				connectionString: await pg.createSiblingDatabase("senly_duplicates"),
 			});
 			await pgClient.connect();
 			queries.postgres = async (sql, params) => {

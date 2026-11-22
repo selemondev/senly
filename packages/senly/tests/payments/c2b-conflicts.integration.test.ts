@@ -11,6 +11,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
@@ -42,8 +43,8 @@ const PAYER = "254700000001";
 
 describe.skipIf(skip !== null)(
 	"conflicting paybill confirmations (real PostgreSQL + Redis)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let raw: Redis;

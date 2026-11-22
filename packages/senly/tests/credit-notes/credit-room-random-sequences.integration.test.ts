@@ -9,7 +9,15 @@ import {
 	PaymentProviders,
 } from "@senly/shared";
 import fc from "fast-check";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	test,
+	vi,
+	setDefaultTimeout,
+} from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createCreditNote } from "@/core/api/routes/credit-notes/index";
@@ -84,8 +92,8 @@ const operationArbitrary: fc.Arbitrary<Operation> = fc.oneof(
 
 describe.skipIf(skip !== null)(
 	"credit room under random sequences of payments, credits, refunds and voids (real PostgreSQL)",
-	{ timeout: 1_800_000 },
 	() => {
+		setDefaultTimeout(1_800_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 		let seq = 0;
