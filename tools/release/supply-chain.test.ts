@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { failing, runtimeClosure } from "./audit-runtime.ts";
+import {
+	failing,
+	isMalware,
+	lockfilePackages,
+	runtimeClosure,
+} from "./audit-runtime.ts";
 import { contentProblems, pathProblems } from "./check-pack.ts";
 import {
 	filesProblems,
@@ -218,7 +223,6 @@ describe("shipped dependency closure", () => {
 				name: "@senly/core",
 				dependencies: { "@senly/errors": "workspace:*", zod: "^4.0.0" },
 				peerDependencies: { pg: "^8.0.0", react: "^19.0.0" },
-				optionalPeers: ["pg"],
 			},
 			"packages/errors": {
 				name: "@senly/errors",
@@ -247,13 +251,36 @@ describe("shipped dependency closure", () => {
 		},
 	} satisfies Parameters<typeof runtimeClosure>[0];
 
-	it("follows workspace and nested dependencies and required peers, skipping optional peers", () => {
+	it("follows workspace and nested dependencies and every peer, optional peers included", () => {
 		expect(runtimeClosure(lock, ["@senly/core"])).toEqual([
 			{ name: "@scope/util", version: "1.0.0" },
 			{ name: "better-call", version: "1.4.5" },
+			{ name: "pg", version: "8.23.1" },
 			{ name: "react", version: "19.3.1" },
 			{ name: "zod", version: "3.25.0" },
 			{ name: "zod", version: "4.6.7" },
+		]);
+	});
+
+	it("lists every registry package in the lockfile once, skipping workspaces", () => {
+		expect(
+			lockfilePackages(lock).map(({ name, version }) => `${name}@${version}`),
+		).toEqual([
+			"zod@4.6.7",
+			"better-call@1.4.5",
+			"zod@3.25.0",
+			"@scope/util@1.0.0",
+			"react@19.3.1",
+			"pg@8.23.1",
+			"miniflare@4.0.0",
+		]);
+	});
+
+	it("treats only MAL- ids as malware", () => {
+		expect(["MAL-2025-1", "GHSA-xxxx", "CVE-2024-1"].map(isMalware)).toEqual([
+			true,
+			false,
+			false,
 		]);
 	});
 

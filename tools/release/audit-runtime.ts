@@ -6,7 +6,6 @@ interface DependencyFields {
 	dependencies?: Record<string, string>;
 	optionalDependencies?: Record<string, string>;
 	peerDependencies?: Record<string, string>;
-	optionalPeers?: string[];
 }
 
 interface Lockfile {
@@ -30,9 +29,7 @@ export interface Advisory {
 const installedNames = (fields: DependencyFields = {}): string[] => [
 	...Object.keys(fields.dependencies ?? {}),
 	...Object.keys(fields.optionalDependencies ?? {}),
-	...Object.keys(fields.peerDependencies ?? {}).filter(
-		(name) => !(fields.optionalPeers ?? []).includes(name),
-	),
+	...Object.keys(fields.peerDependencies ?? {}),
 ];
 
 const parentKey = (key: string): string | null => {
@@ -138,10 +135,24 @@ export const npmAdvisories = async (
 	);
 };
 
-export const osvAdvisories = async (
+export const lockfilePackages = (lock: Lockfile): Installed[] => [
+	...new Map(
+		Object.values(lock.packages).flatMap(([spec = ""]) => {
+			const at = spec.lastIndexOf("@");
+			const version = spec.slice(at + 1);
+			return at <= 0 || version.includes(":")
+				? []
+				: [[spec, { name: spec.slice(0, at), version }] as const];
+		}),
+	).values(),
+];
+
+export const isMalware = (id: string): boolean => id.startsWith("MAL-");
+
+const osvMatches = async (
 	installed: Installed[],
-): Promise<Advisory[]> => {
-	const advisories: Advisory[] = [];
+): Promise<{ id: string; pkg: string }[]> => {
+	const matches: { id: string; pkg: string }[] = [];
 	for (let start = 0; start < installed.length; start += 1000) {
 		const batch = installed.slice(start, start + 1000);
 		const response = await fetch("https://api.osv.dev/v1/querybatch", {
@@ -160,26 +171,37 @@ export const osvAdvisories = async (
 			results: { vulns?: { id: string }[] }[];
 		};
 		for (const [index, result] of results.entries()) {
+			const pkg = batch[index];
 			for (const { id } of result.vulns ?? []) {
-				const detail = await fetch(`https://api.osv.dev/v1/vulns/${id}`);
-				// SAFETY: the vulns endpoint returns one OSV record.
-				const record = (await detail.json()) as {
-					summary?: string;
-					database_specific?: { severity?: string };
-				};
-				const pkg = batch[index];
-				advisories.push({
-					source: "OSV",
-					id,
-					severity: record.database_specific?.severity ?? "unknown",
-					title: record.summary ?? id,
-					pkg: pkg ? `${pkg.name}@${pkg.version}` : "",
-				});
+				matches.push({ id, pkg: pkg ? `${pkg.name}@${pkg.version}` : "" });
 			}
 		}
 	}
-	return advisories;
+	return matches;
 };
+
+export const osvAdvisories = async (
+	installed: Installed[],
+): Promise<Advisory[]> =>
+	Promise.all(
+		(await osvMatches(installed)).map(async ({ id, pkg }) => {
+			const detail = await fetch(`https://api.osv.dev/v1/vulns/${id}`);
+			// SAFETY: the vulns endpoint returns one OSV record.
+			const record = (await detail.json()) as {
+				summary?: string;
+				database_specific?: { severity?: string };
+			};
+			return {
+				source: "OSV" as const,
+				id,
+				severity: isMalware(id)
+					? "malware"
+					: (record.database_specific?.severity ?? "unknown"),
+				title: record.summary ?? id,
+				pkg,
+			};
+		}),
+	);
 
 const main = async (): Promise<void> => {
 	// SAFETY: bun writes bun.lock as JSONC with these top-level fields.
@@ -203,13 +225,25 @@ const main = async (): Promise<void> => {
 		);
 	}
 	const failures = advisories.filter(failing).length;
-	if (failures > 0) {
+	const everything = lockfilePackages(lock);
+	const malware = (await osvMatches(everything)).filter(({ id }) =>
+		isMalware(id),
+	);
+	console.log(
+		`${everything.length} packages in bun.lock checked against OSV malware reports.`,
+	);
+	for (const { id, pkg } of malware) {
+		console.log(`FAIL  OSV malware  ${pkg}  ${id}`);
+	}
+	if (failures > 0 || malware.length > 0) {
 		console.error(
-			`\n${failures} high, critical or unrated advisories affect what merchants install.`,
+			`\n${failures} high, critical or unrated advisories affect what merchants install; ${malware.length} malware reports match bun.lock.`,
 		);
 		process.exit(1);
 	}
-	console.log("No high or critical advisories in the npm or OSV databases.");
+	console.log(
+		"No high or critical advisories for shipped packages and no malware in bun.lock.",
+	);
 };
 
 if (import.meta.main) await main();
