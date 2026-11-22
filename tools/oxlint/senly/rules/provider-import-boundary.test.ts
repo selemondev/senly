@@ -8,10 +8,12 @@ const tester = new RuleTester({
 const rule = createProviderImportBoundaryRule(
 	new Map([
 		["payments/legacy.ts", new Set(["providers/daraja/settings"])],
+		["payments/typed.ts", new Set(["type:providers/daraja/types"])],
 		["providers/daraja/legacy.ts", new Set(["db/utils"])],
 	]),
 );
 const core = "packages/senly/src/payments/charge.ts";
+const typed = "packages/senly/src/payments/typed.ts";
 const daraja = "packages/senly/src/providers/daraja/client.ts";
 
 tester.run("senly/provider-import-boundary", rule, {
@@ -29,10 +31,6 @@ tester.run("senly/provider-import-boundary", rule, {
 			code: 'export { darajaOptions } from "./providers/daraja/settings";',
 		},
 		{
-			filename: "packages/senly/src/providers/load.ts",
-			code: 'import { createDarajaAdapter } from "./daraja";',
-		},
-		{
 			filename: core,
 			code: 'import { describeProviders } from "@/core/providers/catalog";',
 		},
@@ -41,8 +39,40 @@ tester.run("senly/provider-import-boundary", rule, {
 			code: 'import type { ProvidersReport } from "../providers/types";',
 		},
 		{
+			filename: core,
+			code: 'import { inspectProviders } from "@senly/core";',
+		},
+		{
+			filename: core,
+			code: "const catalog = await import(`../providers/catalog`);",
+		},
+		{
+			filename: core,
+			code: "const daraja = await import(`../providers/${name}/index`);",
+		},
+		{
+			filename: core,
+			code: 'import catalog = require("../providers/catalog");',
+		},
+		{
 			filename: "packages/senly/src/payments/legacy.ts",
 			code: 'import { darajaSettings } from "@/core/providers/daraja/settings";',
+		},
+		{
+			filename: "packages/senly/src/payments/legacy.ts",
+			code: 'import type { DarajaOptions } from "@/core/providers/daraja/settings";',
+		},
+		{
+			filename: typed,
+			code: 'import type { DarajaClient } from "@/core/providers/daraja/types";',
+		},
+		{
+			filename: typed,
+			code: 'export type { DarajaClient } from "../providers/daraja/types.ts";',
+		},
+		{
+			filename: typed,
+			code: 'type Client = import("@/core/providers/daraja/types").DarajaClient;',
 		},
 		{
 			filename: daraja,
@@ -89,13 +119,48 @@ tester.run("senly/provider-import-boundary", rule, {
 		},
 		{
 			filename: core,
+			code: "const { twin } = await import(`@/core/providers/daraja/twin`);",
+			errors: [{ messageId: "providerImport" }],
+		},
+		{
+			filename: core,
+			code: 'import settings = require("@/core/providers/daraja/settings");',
+			errors: [{ messageId: "providerImport" }],
+		},
+		{
+			filename: core,
+			code: 'import { registerPaybillUrls } from "@senly/core/daraja";',
+			errors: [{ messageId: "providerImport" }],
+		},
+		{
+			filename: core,
 			code: 'type Client = import("@/core/providers/daraja/types").DarajaClient;',
+			errors: [{ messageId: "providerImport" }],
+		},
+		{
+			filename: "packages/senly/src/providers/catalog.ts",
+			code: 'import type { DarajaOptions } from "./daraja/settings";',
+			errors: [{ messageId: "providerImport" }],
+		},
+		{
+			filename: "packages/senly/src/providers/load.ts",
+			code: 'import { createDarajaAdapter } from "./daraja";',
 			errors: [{ messageId: "providerImport" }],
 		},
 		{
 			filename: "packages/senly/src/payments/legacy.ts",
 			code: 'import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";',
 			errors: [{ messageId: "providerImport" }],
+		},
+		{
+			filename: typed,
+			code: 'import { DarajaClient } from "@/core/providers/daraja/types";',
+			errors: [{ messageId: "runtimeImport" }],
+		},
+		{
+			filename: typed,
+			code: 'export { DarajaClient } from "../providers/daraja/types";',
+			errors: [{ messageId: "runtimeImport" }],
 		},
 		{
 			filename: daraja,

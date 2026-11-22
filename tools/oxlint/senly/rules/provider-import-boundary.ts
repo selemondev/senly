@@ -8,14 +8,19 @@ import { defineRule } from "@oxlint/plugins";
 export const SOURCE_ROOT = fileURLToPath(
 	new URL("../../../../packages/senly/src/", import.meta.url),
 );
+const PACKAGE_FILE = fileURLToPath(
+	new URL("../../../../packages/senly/package.json", import.meta.url),
+);
 const BASELINE_FILE = fileURLToPath(
 	new URL("../provider-import-boundary-baseline.json", import.meta.url),
 );
 
+const PACKAGE_NAME = "@senly/core";
+const TYPE_ONLY = "type:";
 const COMPOSITION_ROOTS = new Set(["context/init.ts", "index.ts"]);
 const PROVIDER_OFF_LIMITS = new Set(["db", "queue", "ledger"]);
 const SOURCE_FILE = /(?:^|\/)packages\/senly\/src\/(.+)$/;
-const MODULE_SUFFIX = /(?:\.[cm]?[jt]sx?)?(?:\/index)?\/?$/;
+const MODULE_SUFFIX = /(?:\/index)?(?:\.[cm]?[jt]sx?)?\/?$/;
 
 export interface Violation {
 	messageId: "providerImport" | "crossProvider" | "providerInfrastructure";
@@ -24,12 +29,41 @@ export interface Violation {
 	provider: string;
 }
 
+export interface ModuleRequest {
+	node: ESTree.Node;
+	specifier: string;
+	typeOnly: boolean;
+}
+
 export type Baseline = ReadonlyMap<string, ReadonlySet<string>>;
+
+interface PackageManifest {
+	exports: Readonly<Record<string, { "dev-source"?: { types?: string } }>>;
+}
 
 const sourceFile = (filename: string): string | null =>
 	SOURCE_FILE.exec(filename.replaceAll("\\", "/"))?.[1] ?? null;
 
-const sourceModule = (importer: string, specifier: string): string | null => {
+const packageEntries = (): ReadonlyMap<string, string> => {
+	// SAFETY: packages/senly/package.json is checked in and maps each export to a dev-source entry.
+	const manifest = JSON.parse(
+		readFileSync(PACKAGE_FILE, "utf8"),
+	) as PackageManifest;
+	return new Map(
+		Object.entries(manifest.exports).flatMap(([subpath, entry]) => {
+			const types = entry["dev-source"]?.types;
+			return types?.startsWith("./src/")
+				? [[posix.join(PACKAGE_NAME, subpath), types.slice("./src/".length)]]
+				: [];
+		}),
+	);
+};
+
+const sourceModule = (
+	importer: string,
+	specifier: string,
+	entries: ReadonlyMap<string, string>,
+): string | null => {
 	const resolved = specifier.startsWith("@/core/")
 		? specifier.slice("@/core/".length)
 		: specifier.startsWith("@/test-support/")
@@ -38,7 +72,7 @@ const sourceModule = (importer: string, specifier: string): string | null => {
 				? specifier.slice("@/".length)
 				: specifier.startsWith(".")
 					? posix.join(posix.dirname(importer), specifier)
-					: null;
+					: (entries.get(specifier) ?? null);
 	if (resolved === null || resolved.startsWith("..")) return null;
 	return resolved.replace(MODULE_SUFFIX, "");
 };
@@ -52,30 +86,31 @@ const providerOf = (
 	return rest.length > 0 || providers.has(name) ? name : null;
 };
 
-export const providerNames = (): ReadonlySet<string> =>
-	new Set(
+export interface Layout {
+	providers: ReadonlySet<string>;
+	entries: ReadonlyMap<string, string>;
+}
+
+export const readLayout = (): Layout => ({
+	providers: new Set(
 		readdirSync(join(SOURCE_ROOT, "providers"), {
 			withFileTypes: true,
 		}).flatMap((entry) => (entry.isDirectory() ? [entry.name] : [])),
-	);
+	),
+	entries: packageEntries(),
+});
 
 export const boundaryViolation = (
 	importer: string,
 	specifier: string,
-	providers: ReadonlySet<string>,
+	layout: Layout,
 ): Violation | null => {
-	const module = sourceModule(importer, specifier);
+	const module = sourceModule(importer, specifier, layout.entries);
 	if (module === null) return null;
-	const provider = providerOf(module, providers);
-	const owner = providerOf(importer, providers);
+	const provider = providerOf(module, layout.providers);
+	const owner = providerOf(importer, layout.providers);
 	if (owner === null) {
-		if (
-			provider === null ||
-			importer.startsWith("providers/") ||
-			COMPOSITION_ROOTS.has(importer)
-		) {
-			return null;
-		}
+		if (provider === null || COMPOSITION_ROOTS.has(importer)) return null;
 		return { messageId: "providerImport", module, owner: importer, provider };
 	}
 	if (provider !== null && provider !== owner) {
@@ -93,6 +128,9 @@ export const boundaryViolation = (
 	return null;
 };
 
+export const baselineEntry = (module: string, typeOnly: boolean): string =>
+	typeOnly ? `${TYPE_ONLY}${module}` : module;
+
 export const loadBaseline = (): Baseline => {
 	// SAFETY: the baseline file is checked in and maps importer files to imported modules.
 	const pairs = JSON.parse(readFileSync(BASELINE_FILE, "utf8")) as Readonly<
@@ -103,7 +141,61 @@ export const loadBaseline = (): Baseline => {
 	);
 };
 
-type LiteralNode = Extract<ESTree.Expression, { type: "Literal" }>;
+const literalSpecifier = (node: ESTree.Expression): string | null => {
+	if (node.type === "Literal") return String(node.value);
+	if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
+		return node.quasis[0]?.value.cooked ?? null;
+	}
+	return null;
+};
+
+export const moduleRequestVisitor = (
+	onRequest: (request: ModuleRequest) => void,
+) => ({
+	ImportDeclaration(node: ESTree.ImportDeclaration) {
+		onRequest({
+			node: node.source,
+			specifier: node.source.value,
+			typeOnly: node.importKind === "type",
+		});
+	},
+	ExportNamedDeclaration(node: ESTree.ExportNamedDeclaration) {
+		if (node.source === null) return;
+		onRequest({
+			node: node.source,
+			specifier: node.source.value,
+			typeOnly: node.exportKind === "type",
+		});
+	},
+	ExportAllDeclaration(node: ESTree.ExportAllDeclaration) {
+		onRequest({
+			node: node.source,
+			specifier: node.source.value,
+			typeOnly: node.exportKind === "type",
+		});
+	},
+	ImportExpression(node: ESTree.ImportExpression) {
+		const specifier = literalSpecifier(node.source);
+		if (specifier === null) return;
+		onRequest({ node: node.source, specifier, typeOnly: false });
+	},
+	TSImportType(node: ESTree.TSImportType) {
+		onRequest({
+			node: node.source,
+			specifier: node.source.value,
+			typeOnly: true,
+		});
+	},
+	TSImportEqualsDeclaration(node: ESTree.TSImportEqualsDeclaration) {
+		if (node.moduleReference.type !== "TSExternalModuleReference") return;
+		const source = node.moduleReference.expression;
+		onRequest({
+			node: source,
+			specifier: source.value,
+			typeOnly: node.importKind === "type",
+		});
+	},
+});
 
 export const createProviderImportBoundaryRule = (baseline: Baseline) =>
 	defineRule({
@@ -120,52 +212,39 @@ export const createProviderImportBoundaryRule = (baseline: Baseline) =>
 					"The {{owner}} provider imports `{{module}}` from the {{provider}} provider. Providers never import each other.",
 				providerInfrastructure:
 					"The {{owner}} provider imports `{{module}}` from the {{provider}} layer. Providers never import the database layer, the queue or the ledger.",
+				runtimeImport:
+					"`{{owner}}` imports `{{module}}` at runtime. The provider import baseline allows only a type import here.",
 			},
 		},
 		createOnce(context) {
 			let importer: string | null = null;
-			let providers: ReadonlySet<string> | null = null;
-			const check = (source: LiteralNode) => {
-				if (importer === null || providers === null) return;
-				const violation = boundaryViolation(
-					importer,
-					String(source.value),
-					providers,
-				);
+			let layout: Layout | null = null;
+			const visitor = moduleRequestVisitor(({ node, specifier, typeOnly }) => {
+				if (importer === null || layout === null) return;
+				const violation = boundaryViolation(importer, specifier, layout);
 				if (violation === null) return;
-				if (baseline.get(importer)?.has(violation.module)) return;
+				const allowed = baseline.get(importer);
+				if (allowed?.has(violation.module)) return;
+				const typeAllowed = allowed?.has(baselineEntry(violation.module, true));
+				if (typeOnly && typeAllowed) return;
 				context.report({
-					node: source,
-					messageId: violation.messageId,
+					node,
+					messageId: typeAllowed ? "runtimeImport" : violation.messageId,
 					data: {
 						module: violation.module,
 						owner: violation.owner,
 						provider: violation.provider,
 					},
 				});
-			};
+			});
 			return {
 				before() {
 					importer = sourceFile(context.filename);
 					if (importer === null) return false;
-					providers ??= providerNames();
+					layout ??= readLayout();
 					return true;
 				},
-				ImportDeclaration(node) {
-					check(node.source);
-				},
-				ExportNamedDeclaration(node) {
-					if (node.source !== null) check(node.source);
-				},
-				ExportAllDeclaration(node) {
-					check(node.source);
-				},
-				ImportExpression(node) {
-					if (node.source.type === "Literal") check(node.source);
-				},
-				TSImportType(node) {
-					check(node.source);
-				},
+				...visitor,
 			};
 		},
 	});
