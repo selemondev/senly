@@ -158,12 +158,8 @@ const migrateWith = (dialect: "postgres" | "mysql", query: QueryFn) => {
 
 const startPostgres = async (before: SchemaIR): Promise<MigratedDatabase> => {
 	const database = await createTestDatabase({ caseInvariants: false });
-	await database.pool.query("create database senly_migrated");
 	const pool = new Pool({
-		connectionString: database.connectionString.replace(
-			/\/senly_test$/,
-			"/senly_migrated",
-		),
+		connectionString: await database.createSiblingDatabase("senly_migrated"),
 		max: 10,
 	});
 	const query: QueryFn = async (sql, params) => ({

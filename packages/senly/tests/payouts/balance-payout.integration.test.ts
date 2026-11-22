@@ -9,6 +9,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { toCallError } from "@/core/api";
@@ -49,8 +50,8 @@ type PayoutBody = {
 
 describe.skipIf(skip !== null)(
 	"payouts from the customer balance (real PostgreSQL)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let h: PayoutHarness;
 
 		beforeAll(async () => {

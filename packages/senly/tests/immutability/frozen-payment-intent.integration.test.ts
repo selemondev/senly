@@ -9,7 +9,15 @@ import {
 	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	test,
+	vi,
+	setDefaultTimeout,
+} from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
@@ -42,8 +50,8 @@ type RefundBody = { id: string; status: string };
 
 describe.skipIf(skip !== null)(
 	"a succeeded payment intent under the freeze trigger (real PostgreSQL)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 		const enqueuedJobs: string[] = [];

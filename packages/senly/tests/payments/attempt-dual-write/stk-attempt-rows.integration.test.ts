@@ -5,6 +5,7 @@ import {
 	beforeEach,
 	describe,
 	expect,
+	setDefaultTimeout,
 	test,
 	vi,
 } from "vitest";
@@ -43,8 +44,8 @@ const withoutWritable = (row: Record<string, unknown>) =>
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 	"Daraja payments write payment attempt rows beside the intent's provider_metadata on %s",
-	{ timeout: 60_000 },
 	(engine) => {
+		setDefaultTimeout(60_000);
 		let h: StkHarness;
 
 		beforeAll(async () => {

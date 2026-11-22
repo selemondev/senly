@@ -287,7 +287,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				return rows[0]?.n ?? 0;
 			}
 			const [rows] = await mysql.pool.query(
-				"select count(*) as n from performance_schema.data_lock_waits",
+				"select count(*) as n from performance_schema.data_lock_waits w join performance_schema.data_locks l on l.engine_lock_id = w.requesting_engine_lock_id where l.object_schema = database()",
 			);
 			return Number((rows as Array<{ n: number | string }>)[0]?.n ?? 0);
 		};

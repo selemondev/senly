@@ -8,6 +8,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -41,8 +42,8 @@ const rateLimiters = {
 
 describe.skipIf(skip !== null)(
 	"money reads on objects with more than 100 child rows (real PostgreSQL)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 		let seq = 0;

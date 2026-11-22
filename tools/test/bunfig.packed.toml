@@ -1,0 +1,5 @@
+[test]
+preload = [
+	"./tools/test/vitest-compat.ts",
+	"./packages/senly/tests/support/load-bullmq.ts",
+]

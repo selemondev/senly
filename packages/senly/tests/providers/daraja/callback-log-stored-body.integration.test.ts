@@ -12,6 +12,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
@@ -104,8 +105,8 @@ const statusOf = (error: unknown) => {
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"provider_callbacks rows written from real Daraja bodies (real PostgreSQL)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 

@@ -11,7 +11,14 @@ import {
 	SubscriptionStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	test,
+	setDefaultTimeout,
+} from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { isUnrecoverableError } from "@/core/queue/bullmq";
@@ -51,8 +58,8 @@ let phoneSeq = 0;
 
 describe.skipIf(skip !== null)(
 	"auto-charge of an invoice that is not whole shillings (real PostgreSQL + BullMQ)",
-	{ timeout: 90_000 },
 	() => {
+		setDefaultTimeout(90_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

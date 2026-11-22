@@ -1,5 +1,5 @@
 import type { OptionalPackageMissingError } from "@senly/errors";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, setDefaultTimeout, vi } from "vitest";
 
 import type { StorageAdapter } from "@/core/types/storage";
 
@@ -16,7 +16,8 @@ afterEach(() => {
 	vi.resetModules();
 });
 
-describe("init without optional packages", { timeout: 60_000 }, () => {
+describe("init without optional packages", () => {
+	setDefaultTimeout(60_000);
 	it("rejects with OptionalPackageMissingError naming all four install commands", async () => {
 		vi.resetModules();
 		// oxlint-disable-next-line anti-slop/no-module-mocking -- bullmq must look absent, and the package is installed here.

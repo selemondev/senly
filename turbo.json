@@ -28,6 +28,10 @@
     "check-types": {
       "dependsOn": ["^check-types"]
     },
+    "//#check-types": {
+      "dependsOn": ["@senly/core#build"],
+      "cache": false
+    },
     "@senly/studio-fixture#check-types": {
       "dependsOn": ["^build"]
     },

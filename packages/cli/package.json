@@ -37,7 +37,7 @@
     "build": "bun run clean && bun build ./src/cli.ts --outdir ./dist --target node --format esm --splitting --packages external",
     "lint": "oxlint .",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --noEmit --project tsconfig.tests.json",
-    "test": "vitest run --config ../../vitest.config.ts tests",
+    "test": "bun --cwd=../.. test --parallel ./packages/cli/tests",
     "generate:skill": "bun scripts/generate-skill.ts",
     "pack:dry-run": "bun pm pack --dry-run",
     "prepack": "bun run build"
@@ -55,8 +55,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.15",
     "@types/bun": "^1.4.4",
-    "typescript": "7.0.2",
-    "vitest": "^5.1.0"
+    "typescript": "7.0.2"
   },
   "engines": {
     "node": ">=24"

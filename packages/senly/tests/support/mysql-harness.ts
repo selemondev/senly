@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import type {
 	Connection,
 	ConnectionOptions,
@@ -16,8 +18,77 @@ const READY_POLL_MS = 750;
 const sleep = (ms: number): Promise<void> =>
 	new Promise((resolve) => setTimeout(resolve, ms));
 
+interface ProvisionedMySQL {
+	host: string;
+	port: number;
+	user: string;
+	password: string;
+	database: string;
+	release: () => Promise<void>;
+}
+
+const sharedServerUrl = (image: string): string | undefined => {
+	const [repository, tag] = image.split(":");
+	if (repository !== "mysql" || !tag) return undefined;
+	return process.env[`SENLY_TEST_MYSQL_URL_${tag.replace(/\W/g, "_")}`];
+};
+
+const startContainerMySQL = (image: string): ProvisionedMySQL => {
+	if (!isDockerAvailable()) {
+		throw new Error("Docker is not available; cannot start a test database.");
+	}
+	const password = "senly";
+	const database = "senly_test";
+	const container = startTestContainer({
+		prefix: "senly-test-mysql",
+		image,
+		containerPort: 3306,
+		env: { MYSQL_ROOT_PASSWORD: password, MYSQL_DATABASE: database },
+	});
+	return {
+		host: container.host,
+		port: container.port,
+		user: "root",
+		password,
+		database,
+		release: async () => container.remove(),
+	};
+};
+
+const createSharedServerMySQL = async (
+	serverUrl: string,
+): Promise<ProvisionedMySQL> => {
+	const url = new URL(serverUrl);
+	const server = {
+		host: url.hostname,
+		port: Number(url.port || 3306),
+		user: decodeURIComponent(url.username),
+		password: decodeURIComponent(url.password),
+	};
+	const database = `senly_test_${process.pid}_${randomBytes(4).toString("hex")}`;
+	const admin = await createConnection(server);
+	try {
+		await admin.query(`create database \`${database}\``);
+	} finally {
+		await admin.end().catch(() => {});
+	}
+	return {
+		...server,
+		database,
+		release: async () => {
+			const dropper = await createConnection(server).catch(() => undefined);
+			await dropper
+				?.query(`drop database if exists \`${database}\``)
+				.catch(() => {});
+			await dropper?.end().catch(() => {});
+		},
+	};
+};
+
 export const integrationUnavailableReason = (): string | null =>
-	isDockerAvailable() ? null : "Docker is not available";
+	sharedServerUrl(MYSQL_IMAGE) || isDockerAvailable()
+		? null
+		: "Docker is not available";
 
 export const expandMysqlStatements = (
 	statements: readonly string[],
@@ -43,28 +114,16 @@ export interface MySQLHarness {
 export const createMySQLHarness = async (
 	image: string = MYSQL_IMAGE,
 ): Promise<MySQLHarness> => {
-	if (!isDockerAvailable()) {
-		throw new Error("Docker is not available; cannot start a test database.");
-	}
-
-	const password = "senly";
-	const database = "senly_test";
-	const {
-		host,
-		port,
-		remove: removeContainer,
-	} = startTestContainer({
-		prefix: "senly-test-mysql",
-		image,
-		containerPort: 3306,
-		env: { MYSQL_ROOT_PASSWORD: password, MYSQL_DATABASE: database },
-	});
+	const serverUrl = sharedServerUrl(image);
+	const { host, port, user, password, database, release } = serverUrl
+		? await createSharedServerMySQL(serverUrl)
+		: startContainerMySQL(image);
 
 	const connect = () =>
 		createConnection({
 			host,
 			port,
-			user: "root",
+			user,
 			password,
 			database,
 			multipleStatements: false,
@@ -118,7 +177,7 @@ export const createMySQLHarness = async (
 		const connectionOptions: ConnectionOptions = {
 			host,
 			port,
-			user: "root",
+			user,
 			password,
 			database,
 		};
@@ -132,11 +191,11 @@ export const createMySQLHarness = async (
 			teardown: async () => {
 				await pool.end().catch(() => {});
 				await readyConnection.end().catch(() => {});
-				removeContainer();
+				await release();
 			},
 		};
 	} catch (error) {
-		removeContainer();
+		await release();
 		throw error;
 	}
 };

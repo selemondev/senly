@@ -16,6 +16,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -51,8 +52,8 @@ const OVER_LIMIT = 25_000_001;
 
 describe.skipIf(skip !== null)(
 	"dunning end states (real PostgreSQL + Redis)",
-	{ timeout: 90_000 },
 	() => {
+		setDefaultTimeout(90_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

@@ -1,6 +1,13 @@
 import { PGlite } from "@electric-sql/pglite";
 import type { QueryFn } from "@senly/schema/engine";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	setDefaultTimeout,
+} from "vitest";
 
 import {
 	readMigrationState,
@@ -33,7 +40,8 @@ const failingRun = (changed: boolean) =>
 		},
 	);
 
-describe("withMigratingRow", { timeout: 60_000 }, () => {
+describe("withMigratingRow", () => {
+	setDefaultTimeout(60_000);
 	it("leaves the row set with its time and target when the run changed the database and then failed", async () => {
 		const before = Date.now();
 		await expect(failingRun(true)).rejects.toThrow("the run stopped");

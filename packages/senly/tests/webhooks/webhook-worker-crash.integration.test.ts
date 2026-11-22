@@ -11,6 +11,7 @@ import {
 	expect,
 	it,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -59,8 +60,8 @@ const setDeliveryAge = (
 
 describe.skipIf(skip !== null)(
 	"webhook delivery with two workers and a worker that stops mid-delivery (real BullMQ + PostgreSQL)",
-	{ timeout: 300_000 },
 	() => {
+		setDefaultTimeout(300_000);
 		let database: TestDatabase;
 		let redis: TestRedis;
 		let receiver: Receiver;

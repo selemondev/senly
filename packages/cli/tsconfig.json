@@ -4,7 +4,8 @@
   "compilerOptions": {
     "types": ["node", "bun"],
     "paths": {
-      "@/core/*": ["../senly/src/*"]
+      "@/core/*": ["../senly/src/*"],
+      "@/test-support/*": ["../senly/tests/support/*"]
     }
   }
 }

@@ -6,6 +6,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -28,8 +29,8 @@ import { createTestRedis } from "@/test-support/redis-harness";
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"late STK success after the unconfirmed-initiation sweep (real PostgreSQL + Redis)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

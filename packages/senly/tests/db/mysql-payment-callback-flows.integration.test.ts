@@ -8,7 +8,14 @@ import {
 	PaymentIntentStatus,
 	PaymentProviders,
 } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	test,
+	setDefaultTimeout,
+} from "vitest";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
@@ -49,8 +56,8 @@ const silent = {
 
 describe.skipIf(unavailable !== null)(
 	"STK callbacks settle payment intents on MySQL",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let mysql: MySQLHarness;
 		let redis: TestRedis;
 		let queues: InternalQueues;

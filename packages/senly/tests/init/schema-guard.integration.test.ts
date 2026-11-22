@@ -14,6 +14,7 @@ import {
 	describe,
 	expect,
 	it,
+	setDefaultTimeout,
 	vi,
 } from "vitest";
 
@@ -80,8 +81,8 @@ const EVERY_ROUTE = [
 
 describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 	"the schema guard on %s",
-	{ timeout: 120_000 },
 	(engine: MigratedEngine) => {
+		setDefaultTimeout(120_000);
 		const dialect = engine.startsWith("postgres") ? "postgres" : "mysql";
 		let db: MigratedDatabase;
 		let redis: TestRedis;

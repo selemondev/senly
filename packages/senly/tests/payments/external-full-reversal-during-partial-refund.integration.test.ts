@@ -17,6 +17,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -55,8 +56,8 @@ const rateLimiters = {
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"a full reversal made outside Senly while a partial refund is in flight (real PostgreSQL)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 		const jobs: Array<{ type: string; data: never }> = [];

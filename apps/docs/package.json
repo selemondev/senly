@@ -10,7 +10,7 @@
     "start": "fumapress start",
     "check-types": "tsc --noEmit && tsc --noEmit -p tsconfig.snippets.json",
     "capture:studio": "bun scripts/capture-studio.ts",
-    "test": "vitest run --config ../../vitest.config.ts tests-unit",
+    "test": "bun --cwd=../.. test --parallel ./apps/docs/tests-unit",
     "test:e2e": "e2e run"
   },
   "dependencies": {
@@ -63,7 +63,6 @@
     "tailwindcss": "^4.3.3",
     "typescript": "7.0.2",
     "vite": "^8.3.4",
-    "vitest": "^5.0.5",
     "wrangler": "^4.151.1"
   }
 }

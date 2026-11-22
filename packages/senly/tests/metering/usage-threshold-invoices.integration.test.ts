@@ -496,7 +496,6 @@ describe.skipIf(unavailable !== null)(
 
 		it.for(["subscription", "price"] as const)(
 			"a %s created with a KES 500 threshold stores and returns it, and 120 calls make one threshold invoice of KES 600",
-			{ timeout: 240_000 },
 			async (thresholdAt) => {
 				const scenario = await setup({ threshold: 500, thresholdAt });
 				const [table, id, returned] =
@@ -527,6 +526,7 @@ describe.skipIf(unavailable !== null)(
 				const early = await thresholdInvoices(scenario);
 				expect(early.map((invoice) => invoice.total)).toEqual([600]);
 			},
+			{ timeout: 240_000 },
 		);
 
 		it("a PAST_DUE subscription that crosses the threshold gets one threshold invoice of KES 50,000 and one prompt, an UNPAID one gets one DRAFT invoice and no prompt", async () => {
@@ -636,7 +636,6 @@ describe.skipIf(unavailable !== null)(
 
 			it.for(["VOLUME", "MIN"] as const)(
 				"POST /prices with a KES 500 threshold on a %s metered price is refused with 400 BILLING_THRESHOLDS_NOT_SUPPORTED and stores no price",
-				{ timeout: 120_000 },
 				async (refusal) => {
 					const { product, body } = await refusedMeteredPrice(refusal);
 
@@ -656,11 +655,11 @@ describe.skipIf(unavailable !== null)(
 						),
 					).toBe(0);
 				},
+				{ timeout: 120_000 },
 			);
 
 			it.for(["VOLUME", "MIN"] as const)(
 				"POST /subscriptions with a KES 500 threshold on a %s metered price is refused with 400 BILLING_THRESHOLDS_NOT_SUPPORTED and stores no subscription",
-				{ timeout: 120_000 },
 				async (refusal) => {
 					const { body } = await refusedMeteredPrice(refusal);
 					const price = await created<{ id: string }>("/prices", body);
@@ -709,6 +708,7 @@ describe.skipIf(unavailable !== null)(
 						),
 					).toBe(0);
 				},
+				{ timeout: 120_000 },
 			);
 		});
 	},

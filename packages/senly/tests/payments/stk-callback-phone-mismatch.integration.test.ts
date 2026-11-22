@@ -7,6 +7,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { processDarajaCallback } from "@/core/providers/daraja/process";
@@ -104,8 +105,8 @@ describe("the phone_mismatch flag on a queued STK callback", () => {
 
 describe.skipIf(skip !== null)(
 	"STK callbacks from another phone (real PostgreSQL)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let database: TestDatabase;
 		const warnings: string[] = [];
 		const context = {

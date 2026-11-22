@@ -579,15 +579,15 @@ Run these commands from the repository root:
 
 ```bash
 bun install
-bun run lint
-bunx tsc --noEmit -p packages/schema/tsconfig.json
+bun lint
+bun --filter @senly/schema check-types
 bun run test
 ```
 
 Format the repository:
 
 ```bash
-bun run format
+bun fmt
 ```
 
 The full test command uses Docker when it is available. Set `SENLY_SCHEMA_ORACLE=0` to skip live PostgreSQL and MySQL tests.

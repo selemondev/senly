@@ -520,15 +520,18 @@ describe("the client's confirm round trip", () => {
 describe("the client's cancelled round trip", () => {
 	it("keeps the statements the death carried on the rejection", async () => {
 		const original = globalThis.fetch;
-		globalThis.fetch = (async () =>
-			new Response(
-				JSON.stringify({
-					code: "cancelled",
-					message: "cancelled before statement 3 of 3",
-					statements: PARTIALS,
-				}),
-				{ status: 499, headers: { "content-type": "application/json" } },
-			)) as typeof fetch;
+		globalThis.fetch = Object.assign(
+			async () =>
+				new Response(
+					JSON.stringify({
+						code: "cancelled",
+						message: "cancelled before statement 3 of 3",
+						statements: PARTIALS,
+					}),
+					{ status: 499, headers: { "content-type": "application/json" } },
+				),
+			{ preconnect: original.preconnect },
+		);
 		try {
 			await createDatabaseClient(
 				{

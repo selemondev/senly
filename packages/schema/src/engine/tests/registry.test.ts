@@ -7,6 +7,7 @@ import {
 	describe,
 	expect,
 	it,
+	setDefaultTimeout,
 } from "vitest";
 
 import { column } from "@/builder/column";
@@ -142,51 +143,48 @@ describe("registry on PostgreSQL", () => {
 
 const skip = oracleUnavailableReason();
 
-describe.skipIf(skip !== undefined)(
-	"registry on MySQL",
-	{ timeout: 60_000 },
-	() => {
-		let mysql: MysqlOracle;
+describe.skipIf(skip !== undefined)("registry on MySQL", () => {
+	setDefaultTimeout(60_000);
+	let mysql: MysqlOracle;
 
-		beforeAll(async () => {
-			mysql = await startMysql();
-		}, 300_000);
+	beforeAll(async () => {
+		mysql = await startMysql();
+	}, 300_000);
 
-		beforeEach(async () => {
-			await mysql.reset();
-		});
+	beforeEach(async () => {
+		await mysql.reset();
+	});
 
-		afterAll(async () => {
-			await mysql?.teardown();
-		});
+	afterAll(async () => {
+		await mysql?.teardown();
+	});
 
-		const run = async (statements: readonly string[]) => {
-			for (const sql of statements) await mysql.connection.query(sql);
-		};
+	const run = async (statements: readonly string[]) => {
+		for (const sql of statements) await mysql.connection.query(sql);
+	};
 
-		const rows = async () =>
-			(
-				await mysql.connection.query(
-					`select table_name, owner from ${REGISTRY_TABLE} order by table_name`,
-				)
-			)[0];
+	const rows = async () =>
+		(
+			await mysql.connection.query(
+				`select table_name, owner from ${REGISTRY_TABLE} order by table_name`,
+			)
+		)[0];
 
-		it("records every declared table and a second run changes nothing", async () => {
-			await run(generateSQL({ dialect: "mysql", schema }).sql);
-			expect(await rows()).toEqual(declaredRows);
+	it("records every declared table and a second run changes nothing", async () => {
+		await run(generateSQL({ dialect: "mysql", schema }).sql);
+		expect(await rows()).toEqual(declaredRows);
 
-			await run(registrySQL("mysql", schema.tables));
-			expect(await rows()).toEqual(declaredRows);
-		});
+		await run(registrySQL("mysql", schema.tables));
+		expect(await rows()).toEqual(declaredRows);
+	});
 
-		it("backfills a database without a registry and updates a changed owner", async () => {
-			await run(
-				registrySQL("mysql", [
-					withOwner(schema.tables[0]!, { kind: "plugin", name: "crm" }),
-				]),
-			);
-			await run(registrySQL("mysql", schema.tables));
-			expect(await rows()).toEqual(declaredRows);
-		});
-	},
-);
+	it("backfills a database without a registry and updates a changed owner", async () => {
+		await run(
+			registrySQL("mysql", [
+				withOwner(schema.tables[0]!, { kind: "plugin", name: "crm" }),
+			]),
+		);
+		await run(registrySQL("mysql", schema.tables));
+		expect(await rows()).toEqual(declaredRows);
+	});
+});

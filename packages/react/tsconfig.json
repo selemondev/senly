@@ -3,6 +3,11 @@
   "include": ["./src"],
   "compilerOptions": {
     "jsx": "react-jsx",
-    "resolvePackageJsonImports": true
+    "resolvePackageJsonImports": true,
+    "paths": {
+      "@senly/billing-core/test-support": [
+        "../billing-core/tests/support/wallet-simulation.ts"
+      ]
+    }
   }
 }

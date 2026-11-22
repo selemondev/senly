@@ -1,4 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import * as z from "zod";
+
+const recordedUpdate = z.looseObject({
+	provider_metadata: z
+		.looseObject({ initiation_outcome: z.string().optional() })
+		.optional(),
+});
 
 const COOLDOWN_MS = 30_000;
 
@@ -76,7 +83,7 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 		const darajaClient = client.createDarajaClient({
 			baseURL: "https://acme.test/api/billing",
 		});
-		const updates = new Map<string, Array<Record<string, unknown>>>();
+		const updates = new Map<string, Array<z.infer<typeof recordedUpdate>>>();
 		const intents = new Map<string, Record<string, unknown>>();
 		const adapter = claim.withInitiationClaim({
 			findPaymentIntentById: async (id: string) =>
@@ -85,7 +92,7 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 				id: string,
 				data: Record<string, unknown>,
 			) => {
-				updates.get(id)?.push(data);
+				updates.get(id)?.push(recordedUpdate.parse(data));
 				Object.assign(intents.get(id)!, data);
 			},
 			findPaymentIntentByProviderTransactionId: async () => null,
@@ -152,9 +159,9 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 		);
 		for (const list of updates.values()) {
 			for (const update of list) {
-				expect(update.provider_metadata).not.toMatchObject({
-					initiation_outcome: "unknown",
-				});
+				expect(update.provider_metadata?.initiation_outcome).not.toBe(
+					"unknown",
+				);
 			}
 		}
 	});
