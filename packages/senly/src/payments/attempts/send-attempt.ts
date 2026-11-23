@@ -4,6 +4,7 @@ import { EventsEnum, PaymentIntentStatus } from "@senly/shared";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
+import { routeErrorSource } from "@/core/payments/provider-errors";
 import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { PaymentRequestContext } from "@/core/types/context";
@@ -64,6 +65,7 @@ export const enqueueAttemptSendOrFail = async (
 		const paymentError = paymentErrorFor(
 			"payment_initiation_failed",
 			realClock.now(),
+			routeErrorSource(route),
 		);
 		await atomicStateChange(context.adapter, context.internalAdapter, {
 			requireTransaction: true,

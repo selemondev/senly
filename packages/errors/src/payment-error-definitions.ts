@@ -40,6 +40,12 @@ export type ProviderErrors<C extends string = string> = {
 	wording?: Partial<Record<PaymentErrorCode, PaymentErrorWording>>;
 };
 
+/** The payment network whose wording a payment error takes: its display name and its provider's errors. */
+export type PaymentErrorSource = {
+	networkName: string;
+	errors: ProviderErrors;
+};
+
 const FIX_PROVIDER_CREDENTIALS_INSTRUCTION =
 	"Do not retry; correct the provider credentials for this environment, then confirm the payment intent again with POST /payment_intents/:id/confirm.";
 

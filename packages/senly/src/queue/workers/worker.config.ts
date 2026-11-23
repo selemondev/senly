@@ -1486,6 +1486,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								if (!refund.provider_reference) {
 									if (
 										await flagUnconfirmedReversal(
+											deps.context.paymentRegistry,
 											adapter,
 											internalAdapter,
 											refund,
@@ -1771,6 +1772,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 		if (job.data.type === "refund_result") {
 			await markRefundResultExhausted(
+				deps.context.paymentRegistry,
 				internalAdapter,
 				adapter,
 				job.data.data.refund_id,
@@ -1790,6 +1792,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 		if (job.data.type === "payout_result") {
 			await markPayoutResultExhausted(
+				deps.context.paymentRegistry,
 				internalAdapter,
 				adapter,
 				job.data.data.payout_id,
@@ -1839,7 +1842,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			live?.test_clock_id ?? null,
 			async () => {
 				const paymentError = paymentErrorFromCause(
-					provider,
+					deps.context,
+					{ provider },
 					err,
 					now(),
 					"payment_initiation_failed",

@@ -6,8 +6,9 @@ Typed errors, stable error codes, and provider error normalization for Senly pac
 
 - Error classes for API, validation, delivery, schema, and persistence operations.
 - Stable error codes with default messages.
-- Provider error normalization through canonical registries.
-- Shared TypeScript contracts for error responses and adapters.
+- Senly's payment error definitions, worded for the payment network a payment used.
+- Provider error maps that turn a provider's result codes into Senly payment error codes.
+- Shared TypeScript contracts for stored payment errors and agent guidance.
 
 ## Install
 
@@ -29,38 +30,72 @@ throw new ApiError("Customer not found", "CUSTOMER_NOT_FOUND", 404, {
 
 `ApiError` stores the error code, status code, optional context, request ID, and timestamp.
 
-## Normalize a provider error
-
-```ts
-import { createProviderError } from "@senly/errors";
-import { PaymentProviders } from "@senly/shared";
-
-const response = createProviderError(PaymentProviders.DARAJA, "1");
-
-console.log(response.error.code);
-console.log(response.error.statusCode);
-```
-
-Unknown provider result codes map to the canonical `unknown_error` definition.
-
 ## Build a payment error
 
 ```ts
-import { createPaymentError, customerPaymentMessage } from "@senly/errors";
-import { PaymentProviders } from "@senly/shared";
+import { MPESA_ERROR_SOURCE, paymentErrorFor } from "@senly/errors";
 
-const lastError = createPaymentError(
-	PaymentProviders.DARAJA,
-	"1037",
+const lastError = paymentErrorFor(
+	"insufficient_funds",
 	new Date(),
+	MPESA_ERROR_SOURCE,
 );
 
 console.log(lastError.code);
-console.log(lastError.action);
-console.log(customerPaymentMessage(lastError.code));
+console.log(lastError.message);
 ```
 
-`createPaymentError` returns the structure stored on a payment intent's `last_error`: `type`, `code`, `message`, `action`, `url`, `provider_code` and `timestamp`. `provider_code` keeps the raw Daraja code. `customerPaymentMessage` returns the sentence shown to the buyer, and a generic sentence for any unmapped code.
+`paymentErrorFor` takes a Senly payment error code, the time of the failure and a `PaymentErrorSource`. The source carries the network's display name, which fills the `{network}` placeholder in each message, and the provider's `ProviderErrors`, which add the provider's own codes and wording. `paymentErrorFor` returns the structure stored on a payment intent's `last_error`: `type`, `code`, `message`, `action`, `agent`, `url`, `provider_code` and `timestamp`. A code the source does not know takes the `unknown_error` definition.
+
+## Map a provider result code
+
+```ts
+import { MPESA_ERROR_SOURCE, providerPaymentError } from "@senly/errors";
+
+const { error, unmapped } = providerPaymentError(
+	"collect",
+	"1",
+	new Date(),
+	MPESA_ERROR_SOURCE,
+);
+
+console.log(error.code);
+console.log(error.provider_code);
+console.log(unmapped);
+```
+
+`providerPaymentError` looks up a raw result code in the map for one operation: `collect`, `refund`, `payout` or `balance`. A code the map does not list takes the provider's fallback code, and `unmapped` is `true`. `provider_code` keeps the raw provider code.
+
+## Word an error for the buyer
+
+```ts
+import { customerPaymentMessage, MPESA_ERROR_SOURCE } from "@senly/errors";
+
+console.log(customerPaymentMessage("insufficient_funds", MPESA_ERROR_SOURCE));
+```
+
+`customerPaymentMessage` returns the sentence shown to the buyer, and a generic sentence for a `null` or unmapped code. `guidanceForErrorCode` returns the `action` and `agent` block for a payment error code or an API error code.
+
+## Payment error exports
+
+| Export                                                                                                                              | Purpose                                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `PAYMENT_ERROR_DEFINITIONS`                                                                                                         | Every core payment error definition, keyed by code.                    |
+| `SERVED_PAYMENT_ERROR_CODES`                                                                                                        | Every payment error code Senly can store on a record.                  |
+| `paymentErrorFor`                                                                                                                   | Builds a stored payment error from a Senly code and a source.          |
+| `providerPaymentError`                                                                                                              | Builds a stored payment error from a raw provider result code.         |
+| `paymentErrorDefinitionFor`                                                                                                         | Returns the worded definition for a code and a source.                 |
+| `renderPaymentErrorDefinition`                                                                                                      | Fills one core definition with a network name and provider wording.    |
+| `customerPaymentMessage`                                                                                                            | Returns the buyer sentence for a code.                                 |
+| `guidanceForErrorCode`                                                                                                              | Returns the action and agent guidance for a code.                      |
+| `MPESA_PROVIDER_ERRORS`                                                                                                             | M-PESA's result code maps, fallback code, own definitions and wording. |
+| `MPESA_ERROR_SOURCE`                                                                                                                | The M-PESA network name with `MPESA_PROVIDER_ERRORS`.                  |
+| `MPESA_ERROR_DEFINITIONS`                                                                                                           | Error definitions only M-PESA serves.                                  |
+| `DARAJA_COLLECT_ERROR_CODES`                                                                                                        | Daraja collection result codes mapped to Senly codes.                  |
+| `DARAJA_REVERSAL_ERROR_CODES`                                                                                                       | Daraja reversal result codes mapped to Senly codes.                    |
+| `DARAJA_B2C_ERROR_CODES`                                                                                                            | Daraja payout result codes mapped to Senly codes.                      |
+| `DARAJA_ACCOUNT_BALANCE_ERROR_CODES`                                                                                                | Daraja account balance result codes mapped to Senly codes.             |
+| `PaymentErrorSource`, `ProviderErrors`, `PaymentErrorDefinition`, `PaymentErrorWording`, `ProviderErrorContext`, `PaymentErrorCode` | The types behind the functions above.                                  |
 
 ## Use the base error codes
 
@@ -77,7 +112,7 @@ console.log(error.message);
 
 | Export                           | Purpose                                                |
 | -------------------------------- | ------------------------------------------------------ |
-| `@senly/errors`                  | Error classes and provider error normalization.        |
+| `@senly/errors`                  | Error classes and payment error wording.               |
 | `@senly/errors/types`            | Public error contracts and code types.                 |
 | `@senly/errors/shared`           | Error definitions that providers share.                |
 | `@senly/errors/utils`            | Error initialization and code normalization utilities. |
@@ -93,6 +128,23 @@ bun run pack:dry-run
 
 `check` runs the linter and TypeScript compiler. `build` creates JavaScript and declaration files in `dist`.
 
-## Current provider support
+## Removed and renamed exports
 
-The provider registry currently normalizes Daraja error codes.
+These exports are gone. Use the replacement in the right column.
+
+| Removed export                                | Replacement                                                                    |
+| --------------------------------------------- | ------------------------------------------------------------------------------ |
+| `ERROR_REGISTRY`                              | `MPESA_PROVIDER_ERRORS`, or the `ProviderErrors` of the payment's provider.    |
+| `createProviderError`                         | `providerPaymentError` with the operation and a `PaymentErrorSource`.          |
+| `createPaymentError`                          | `paymentErrorFor`, or `providerPaymentError` with the `collect` operation.     |
+| `createRefundError`                           | `providerPaymentError` with the `refund` operation.                            |
+| `createPayoutError`                           | `providerPaymentError` with the `payout` operation.                            |
+| `createAccountBalanceError`                   | `providerPaymentError` with the `balance` operation.                           |
+| `TEST_CLOCK_OUTCOMES`, `TestClockOutcomeName` | Moved into Senly core, which owns test clocks. They are no longer public.      |
+| `DARAJA_ERROR_CODES`                          | `DARAJA_COLLECT_ERROR_CODES`.                                                  |
+| `CanonicalDarajaErrorCode`                    | `MpesaErrorCode` for M-PESA's own codes, or `PaymentErrorCode` for core codes. |
+| `ProviderId`                                  | None. A provider is named by its adapter id string.                            |
+| `ProviderAdapter`                             | `ProviderErrors`.                                                              |
+| `ErrorDefinition`, `ErrorDefinitionResponse`  | `PaymentErrorDefinition`.                                                      |
+| `ErrorResponse`                               | `PaymentError` from `@senly/errors/types`.                                     |
+| `ErrorMap`, `IndexableRegistry`               | The `codes` maps of `ProviderErrors`.                                          |

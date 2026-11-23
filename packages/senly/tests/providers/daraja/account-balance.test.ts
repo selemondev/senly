@@ -1,4 +1,8 @@
-import { type ApiError, createAccountBalanceError } from "@senly/errors";
+import {
+	type ApiError,
+	MPESA_ERROR_SOURCE,
+	providerPaymentError,
+} from "@senly/errors";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { darajaCallbackOutcome } from "@/core/providers/daraja/callback-log";
@@ -284,18 +288,26 @@ describe("Account Balance error map", () => {
 		["8006", "account_balance_credential_locked"],
 		["SFC_IC0003", "account_balance_initiator_rejected"],
 	])("code %s maps to %s", (code, expected) => {
-		expect(createAccountBalanceError("DARAJA", code, AT).code).toBe(expected);
+		expect(
+			providerPaymentError("balance", code, AT, MPESA_ERROR_SOURCE).error.code,
+		).toBe(expected);
 	});
 
 	it("an unlisted code becomes unknown_error", () => {
-		expect(createAccountBalanceError("DARAJA", "99999", AT).code).toBe(
-			"unknown_error",
-		);
+		expect(
+			providerPaymentError("balance", "99999", AT, MPESA_ERROR_SOURCE).error
+				.code,
+		).toBe("unknown_error");
 	});
 
 	it("every Account Balance error has a message, action and docs URL that name no refund or payout", () => {
 		for (const code of ["2001", "8006", "11"]) {
-			const error = createAccountBalanceError("DARAJA", code, AT);
+			const error = providerPaymentError(
+				"balance",
+				code,
+				AT,
+				MPESA_ERROR_SOURCE,
+			).error;
 			for (const field of [error.message, error.action, error.url]) {
 				expect(field.trim()).not.toBe("");
 			}

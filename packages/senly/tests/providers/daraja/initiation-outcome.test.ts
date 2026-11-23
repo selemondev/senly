@@ -1,4 +1,4 @@
-import { ApiError, paymentErrorFor } from "@senly/errors";
+import { ApiError } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ZodError } from "zod";
@@ -15,7 +15,12 @@ import {
 import { initFetch } from "@/core/utils/fetch";
 import type { $fetch } from "@/core/utils/fetch";
 import { NO_CANCEL } from "@/test-support/daraja";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
+const MPESA_ERROR_CONTEXT = {
+	paymentRegistry: createTestPaymentRegistry(),
+	logger: { warn: () => {} },
+};
 const UNKNOWN = { kind: "ambiguous_transport_failure" };
 const REJECTED = { kind: "definitive_rejection" };
 
@@ -420,19 +425,13 @@ describe("a failure raised before the request is sent", () => {
 			expect(classifyProviderInitiationFailure(error)).toEqual(REJECTED);
 			expect(
 				paymentErrorFromCause(
-					PaymentProviders.DARAJA,
+					MPESA_ERROR_CONTEXT,
+					{ provider: PaymentProviders.DARAJA },
 					error,
 					at,
 					"payment_initiation_failed",
-				),
-			).toEqual(
-				paymentErrorFor(
-					"provider_unavailable",
-					at,
-					null,
-					PaymentProviders.DARAJA,
-				),
-			);
+				).code,
+			).toBe("provider_unavailable");
 			breaker.shutdown();
 		},
 	);

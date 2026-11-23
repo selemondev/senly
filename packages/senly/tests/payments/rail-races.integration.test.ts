@@ -1,4 +1,4 @@
-import { createPaymentError } from "@senly/errors";
+import { MPESA_ERROR_SOURCE, providerPaymentError } from "@senly/errors";
 import {
 	CollectionMethod,
 	Currency,
@@ -415,11 +415,12 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 				SETTLE_FROM,
 				{
 					status: PaymentIntentStatus.FAILED,
-					last_error: createPaymentError(
-						PaymentProviders.DARAJA,
+					last_error: providerPaymentError(
+						"collect",
 						"1032",
 						new Date(),
-					),
+						MPESA_ERROR_SOURCE,
+					).error,
 				},
 			);
 		expect(failedTransition, "late FAILED CAS must be a no-op").toBeNull();

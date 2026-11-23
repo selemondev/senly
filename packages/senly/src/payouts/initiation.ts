@@ -1,4 +1,4 @@
-import { ApiError, createPayoutError, paymentErrorFor } from "@senly/errors";
+import { ApiError } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import type { PayoutSendEvent } from "@senly/machines/payout_send/payout_send.machine";
 import { payoutSendLifecycle } from "@senly/machines/payout_send/payout_send.transition.machine";
@@ -13,6 +13,11 @@ import {
 import { now, realClock } from "@/core/context/clock";
 import { runCustomerBalanceEffects } from "@/core/customer-balance";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
+import {
+	type PaymentErrorContext,
+	paymentErrorForOwner,
+	providerResultError,
+} from "@/core/payments/provider-errors";
 import {
 	classifyProviderInitiationFailure,
 	isFinalProviderRefusal,
@@ -77,6 +82,7 @@ const classifyPayoutInitiation = (cause: unknown): InitiationOutcome => {
 };
 
 const payoutErrorFromCause = (
+	context: PaymentErrorContext,
 	provider: PayoutRecord["provider"],
 	cause: unknown,
 	at: Date,
@@ -87,10 +93,22 @@ const payoutErrorFromCause = (
 			typeof providerCode === "string" &&
 			cause.errorCode.startsWith("payout_")
 		) {
-			return createPayoutError(provider, providerCode, at);
+			return providerResultError(
+				context,
+				{ provider },
+				"payout",
+				providerCode,
+				at,
+			);
 		}
 	}
-	return paymentErrorFromCause(provider, cause, at, "payout_initiation_failed");
+	return paymentErrorFromCause(
+		context,
+		{ provider },
+		cause,
+		at,
+		"payout_initiation_failed",
+	);
 };
 
 export const markPayoutInitiationFailed = async (
@@ -242,11 +260,11 @@ const sendPayout = async (
 				payout.id,
 				{ type: "OUTCOME_UNKNOWN" },
 				(current) => ({
-					last_error: paymentErrorFor(
+					last_error: paymentErrorForOwner(
+						context.paymentRegistry,
+						{ provider: payout.provider },
 						"payout_outcome_unknown",
 						realClock.now(),
-						null,
-						payout.provider,
 					),
 					provider_metadata: {
 						...(current.provider_metadata as Record<string, unknown>),
@@ -272,7 +290,7 @@ const sendPayout = async (
 				adapter,
 				apiVersion,
 				payout,
-				payoutErrorFromCause(payout.provider, cause, realClock.now()),
+				payoutErrorFromCause(context, payout.provider, cause, realClock.now()),
 				{ type: "REJECT" },
 			);
 			return;
@@ -280,7 +298,12 @@ const sendPayout = async (
 		await release(
 			isBreakerRefusal(cause)
 				? undefined
-				: payoutErrorFromCause(payout.provider, cause, realClock.now()),
+				: payoutErrorFromCause(
+						context,
+						payout.provider,
+						cause,
+						realClock.now(),
+					),
 		);
 		throw cause;
 	}
@@ -360,11 +383,11 @@ export const markPayoutInitiationExhausted = async (
 		payoutId,
 		{ type: "OUTCOME_UNKNOWN" },
 		(current) => ({
-			last_error: paymentErrorFor(
+			last_error: paymentErrorForOwner(
+				context.paymentRegistry,
+				{ provider: current.provider },
 				"payout_outcome_unknown",
 				realClock.now(),
-				null,
-				current.provider,
 			),
 			provider_metadata: {
 				...(current.provider_metadata as Record<string, unknown>),
@@ -381,7 +404,7 @@ export const markPayoutInitiationExhausted = async (
 		adapter,
 		apiVersion,
 		payout,
-		payoutErrorFromCause(payout.provider, cause, realClock.now()),
+		payoutErrorFromCause(context, payout.provider, cause, realClock.now()),
 		{ type: "FAIL_UNSENT" },
 	);
 };

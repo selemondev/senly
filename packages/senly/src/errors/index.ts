@@ -4,6 +4,12 @@ import type { ApiErrorType } from "../api/utils/error-type";
 import type { ValidationErrorItem } from "../api/utils/validation-errors";
 
 export * from "@senly/errors";
+export {
+	type PaymentErrorAdapter,
+	type PaymentErrorOwner,
+	type PaymentErrorRegistry,
+	paymentErrorSource,
+} from "../payments/provider-errors";
 export { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 export type { AgentGuidance, ApiErrorType, ValidationErrorItem };
 

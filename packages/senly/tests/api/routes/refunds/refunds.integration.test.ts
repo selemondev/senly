@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { ApiError, createRefundError, EndpointError } from "@senly/errors";
+import {
+	ApiError,
+	EndpointError,
+	MPESA_ERROR_SOURCE,
+	providerPaymentError,
+} from "@senly/errors";
 import {
 	Currency,
 	PaymentIntentStatus,
@@ -235,11 +240,12 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 				: {
 						status,
 						failed_at: new Date(),
-						last_error: createRefundError(
-							PaymentProviders.DARAJA,
+						last_error: providerPaymentError(
+							"refund",
 							1,
 							new Date(),
-						),
+							MPESA_ERROR_SOURCE,
+						).error,
 					},
 		);
 		expect(moved?.status).toBe(status);

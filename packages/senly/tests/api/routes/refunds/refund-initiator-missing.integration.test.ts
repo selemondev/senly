@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { ApiError, createRefundError, EndpointError } from "@senly/errors";
+import { ApiError, EndpointError } from "@senly/errors";
 import {
 	Currency,
 	PaymentIntentStatus,

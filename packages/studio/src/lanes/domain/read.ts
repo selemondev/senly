@@ -7,7 +7,12 @@ import {
 	resolveBillingTimeZone,
 } from "@senly/core";
 import type { ResolvedDunningConfig } from "@senly/core";
-import { customerPaymentMessage } from "@senly/core/errors";
+import {
+	customerPaymentMessage,
+	type PaymentErrorRegistry,
+	type PaymentErrorSource,
+	paymentErrorSource,
+} from "@senly/core/errors";
 import * as z from "zod";
 
 import {
@@ -398,6 +403,7 @@ export type SdkTransactionFull = {
 export type SdkRefund = {
 	id: string;
 	payment_intent_id: string;
+	provider: string;
 	amount: number;
 	currency: string;
 	reason: string;
@@ -689,6 +695,7 @@ export type LedgerEntryRow = {
 export type PayoutRow = {
 	id: string;
 	customer_id: string;
+	payment_provider: string;
 	amount: number;
 	from_balance: boolean;
 	currency: string;
@@ -739,6 +746,7 @@ export type PaymentReceiptRow = {
 };
 
 export type RefundRow = {
+	payment_provider: string;
 	id: string;
 	payment_intent_id: string;
 	transaction_id: string | null;
@@ -1029,6 +1037,7 @@ type SubscriptionItemRow = {
 };
 
 export type DomainContext = {
+	paymentRegistry: PaymentErrorRegistry;
 	adapter: {
 		count(data: {
 			model: CountableModel;
@@ -1556,7 +1565,10 @@ const storedPaymentErrorSchema = z.object({
 	agent: storedAgentSchema.nullable().catch(null),
 });
 
-export const paymentErrorOf = (lastError: unknown): PaymentError | null => {
+export const paymentErrorOf = (
+	lastError: unknown,
+	source: () => PaymentErrorSource,
+): PaymentError | null => {
 	const parsed = storedPaymentErrorSchema.safeParse(lastError);
 	if (!parsed.success) return null;
 	const { code, message, action, provider_code, url, agent } = parsed.data;
@@ -1565,7 +1577,8 @@ export const paymentErrorOf = (lastError: unknown): PaymentError | null => {
 		code,
 		message,
 		action,
-		customerMessage: code === null ? null : customerPaymentMessage(code),
+		customerMessage:
+			code === null ? null : customerPaymentMessage(code, source()),
 		providerCode: provider_code,
 		url,
 		agent,
@@ -1706,14 +1719,19 @@ const refundReviewOf = (metadata: unknown) =>
 	z.object({ review: refundReviewSchema }).safeParse(metadata).data?.review ??
 	null;
 
-export const toRefundSummary = (refund: SdkRefund): RefundSummary => ({
+export const toRefundSummary = (
+	refund: SdkRefund,
+	registry: PaymentErrorRegistry,
+): RefundSummary => ({
 	id: refund.id,
 	paymentIntentId: refund.payment_intent_id,
 	status: refund.status,
 	amount: refund.amount,
 	currency: refund.currency,
 	reason: refund.reason,
-	error: paymentErrorOf(refund.last_error),
+	error: paymentErrorOf(refund.last_error, () =>
+		paymentErrorSource(registry, { provider: refund.provider }),
+	),
 	review: refundReviewOf(refund.provider_metadata),
 	createdAt: isoFromUnix(refund.created_at),
 });
@@ -2737,7 +2755,9 @@ export const readPaymentIntentDetail = async (
 			providerMetadata: intent.provider_metadata,
 			idempotencyKey: intent.idempotency_key,
 			lastError: intent.last_error,
-			error: paymentErrorOf(intent.last_error),
+			error: paymentErrorOf(intent.last_error, () =>
+				paymentErrorSource(ctx.paymentRegistry, { provider: intent.provider }),
+			),
 			metadata: intent.metadata,
 			completedAt:
 				intent.completed_at === null ? null : isoFromUnix(intent.completed_at),
@@ -2750,7 +2770,7 @@ export const readPaymentIntentDetail = async (
 		refunds: [...refunds]
 			.sort((a, b) => b.created_at - a.created_at)
 			.slice(0, DETAIL_RELATED_LIMIT)
-			.map(toRefundSummary),
+			.map((refund) => toRefundSummary(refund, ctx.paymentRegistry)),
 		paybillReceiptId,
 		callbacks: (callbackRows as ProviderCallbackRow[]).map(
 			toProviderCallbackSummary,
@@ -2811,7 +2831,11 @@ export const readRefundDetail = async (
 			amount: Number(row.amount),
 			currency: row.currency,
 			reason: row.reason,
-			error: paymentErrorOf(row.last_error),
+			error: paymentErrorOf(row.last_error, () =>
+				paymentErrorSource(ctx.paymentRegistry, {
+					provider: row.payment_provider,
+				}),
+			),
 			review: refundReviewOf(row.provider_metadata),
 			createdAt: isoFromUnix(unixFromDate(row.created_at)),
 			customerId,
@@ -7819,7 +7843,9 @@ export const readPayoutDetail = async (
 		row,
 		callbacks.get(row.originator_conversation_id),
 	);
-	const failure = paymentErrorOf(row.last_error);
+	const failure = paymentErrorOf(row.last_error, () =>
+		paymentErrorSource(ctx.paymentRegistry, { provider: row.payment_provider }),
+	);
 	return {
 		payout: {
 			...toPayoutSummary(row, names.get(customerId) ?? null, callback),

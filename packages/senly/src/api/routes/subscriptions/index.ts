@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { ApiError, CodedError, paymentErrorFor } from "@senly/errors";
+import { ApiError, CodedError } from "@senly/errors";
 import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { transitionSubscription } from "@senly/machines/subscription/subscription.transition.machine";
 import {
@@ -100,6 +100,7 @@ import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import type { PaymentRoute } from "@/core/payments/payment-method-router";
+import { paymentErrorForOwner } from "@/core/payments/provider-errors";
 import {
 	priceAvailability,
 	refuseUnsellablePrice,
@@ -429,7 +430,9 @@ const recoverSubscriptionPaymentIntentInitiationFailure = (
 					INITIATION_UNSENT_SOURCES,
 					{
 						status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-						last_error: paymentErrorFor(
+						last_error: paymentErrorForOwner(
+							ctx.context.paymentRegistry,
+							{ provider: live.provider },
 							"payment_initiation_failed",
 							realClock.now(),
 						),
@@ -459,7 +462,8 @@ const recordProrationChargeRefusal = (
 				{
 					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 					last_error: paymentErrorFromCause(
-						paymentIntent.provider,
+						ctx.context,
+						{ provider: paymentIntent.provider },
 						cause,
 						realClock.now(),
 						"payment_method_inactive",

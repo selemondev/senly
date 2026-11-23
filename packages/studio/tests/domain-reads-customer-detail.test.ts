@@ -8,6 +8,7 @@ import {
 
 import type { DomainContext } from "../src/lanes/domain";
 import { readCustomerDetail, readPayouts } from "../src/lanes/domain/read";
+import { MPESA_REGISTRY } from "./support/payment-registry";
 
 const skip = integrationUnavailableReason();
 
@@ -39,7 +40,11 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			ctx = { adapter: kit.adapter, internalAdapter: kit.internalAdapter };
+			ctx = {
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				paymentRegistry: MPESA_REGISTRY,
+			};
 
 			ownerId = (
 				await kit.internalAdapter.createCustomer({

@@ -1,10 +1,8 @@
-import type { PaymentProvider } from "@senly/shared";
+import type { ServedPaymentErrorCode } from "../served-payment-error-codes";
 
-import type { CanonicalDarajaErrorCode } from "../providers/daraja/registry";
-
-export type { CanonicalDarajaErrorCode };
 export type ProviderErrorCode = string | number;
-export type ProviderId = PaymentProvider;
+
+export type { ServedPaymentErrorCode };
 export const ERROR_TYPE = {
 	INVALID_REQUEST: "INVALID_REQUEST_ERROR",
 	PAYMENT: "PAYMENT_ERROR",
@@ -79,15 +77,6 @@ export type ValidationErrorCode =
 
 export type ErrorType = (typeof ERROR_TYPE)[keyof typeof ERROR_TYPE];
 
-export type ProviderAdapter = {
-	id: ProviderId;
-	mapErrorCode: (code: ProviderErrorCode) => CanonicalDarajaErrorCode;
-	mapReversalErrorCode: (code: ProviderErrorCode) => CanonicalDarajaErrorCode;
-	mapPayoutErrorCode: (code: ProviderErrorCode) => CanonicalDarajaErrorCode;
-	mapAccountBalanceErrorCode: (
-		code: ProviderErrorCode,
-	) => CanonicalDarajaErrorCode;
-};
 export type AgentRetry = "same_request" | "new_payment" | "after_wait" | "none";
 
 /** What an automated client does next: whether to retry, how long to wait, and whether the buyer must act first. */
@@ -104,52 +93,16 @@ export type ErrorGuidance = {
 	agent: AgentGuidance;
 };
 
-export interface ErrorDefinition {
-	statusCode: number;
-	code: CanonicalDarajaErrorCode;
-	type: ErrorType;
-	message: string;
-	action: string;
-	agent: AgentGuidance;
-	customerMessage: string;
-	url: string;
-}
-
-export interface ErrorDefinitionResponse {
-	provider: ProviderId;
-	statusCode: number;
-	code: CanonicalDarajaErrorCode;
-	type: ErrorType;
-	message: string;
-	action: string;
-	agent: AgentGuidance;
-	url: string;
-	provider_code: string;
-}
-
 /** Senly's stored and published error for a payment, such as a payment intent's `last_error`. */
 export type PaymentError = {
 	type: EnvelopeErrorType;
-	code: CanonicalDarajaErrorCode;
+	code: ServedPaymentErrorCode;
 	message: string;
 	action: string;
 	agent: AgentGuidance;
 	url: string;
 	provider_code: string | null;
 	timestamp: string;
-};
-
-export interface ErrorMap {
-	errorCode: string | number;
-	errorType: string;
-}
-
-export type ErrorResponse = {
-	error: ErrorDefinitionResponse;
-};
-
-export type IndexableRegistry = Record<string, ErrorDefinition> & {
-	unknown_error: ErrorDefinition;
 };
 
 export type PersistenceErrorRequestContext = {

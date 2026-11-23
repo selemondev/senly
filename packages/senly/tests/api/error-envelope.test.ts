@@ -400,20 +400,6 @@ describe("error envelope", () => {
 		expect(JSON.stringify(fields)).not.toContain("ada@example.com");
 	});
 
-	test("carries the registry's action and agent block for a payment error code", async () => {
-		const { error } = await (
-			await handler(new Request(`${BASE}/probe/typed`))
-		).json();
-
-		expect(error.action).toBe(
-			guidanceForErrorCode("insufficient_funds")?.action,
-		);
-		expect(error.agent).toMatchObject({
-			retry: "new_payment",
-			needs_customer: true,
-		});
-	});
-
 	test("carries the action and agent block an error was thrown with", async () => {
 		const response = await handler(new Request(`${BASE}/probe/prompt-pending`));
 

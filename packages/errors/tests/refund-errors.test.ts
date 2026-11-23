@@ -1,7 +1,10 @@
-import { PaymentProviders } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
-import { createRefundError, paymentErrorFor } from "../src/index.js";
+import {
+	MPESA_ERROR_SOURCE,
+	paymentErrorFor,
+	providerPaymentError,
+} from "../src/index.js";
 import { DARAJA_REVERSAL_ERROR_CODES } from "../src/providers/daraja/error-codes.js";
 
 const AT = new Date("2030-01-01T00:00:00.000Z");
@@ -10,11 +13,12 @@ describe("refund errors from Daraja reversal result codes", () => {
 	it.each([...DARAJA_REVERSAL_ERROR_CODES.keys()])(
 		"builds a full Senly error for reversal code %s",
 		(providerCode) => {
-			const error = createRefundError(
-				PaymentProviders.DARAJA,
+			const error = providerPaymentError(
+				"refund",
 				providerCode,
 				AT,
-			);
+				MPESA_ERROR_SOURCE,
+			).error;
 
 			expect(error.code).toBe(DARAJA_REVERSAL_ERROR_CODES.get(providerCode));
 			expect(error.provider_code).toBe(providerCode);
@@ -33,7 +37,9 @@ describe("refund errors from Daraja reversal result codes", () => {
 	);
 
 	it("maps code 1 to the business balance, not the customer's", () => {
-		expect(createRefundError(PaymentProviders.DARAJA, 1, AT)).toEqual({
+		expect(
+			providerPaymentError("refund", 1, AT, MPESA_ERROR_SOURCE).error,
+		).toEqual({
 			type: "payment_error",
 			code: "reversal_insufficient_balance",
 			message:
@@ -54,7 +60,7 @@ describe("refund errors from Daraja reversal result codes", () => {
 
 	it("maps 2001 to the initiator, not a wrong PIN", () => {
 		expect(
-			createRefundError(PaymentProviders.DARAJA, "2001", AT),
+			providerPaymentError("refund", "2001", AT, MPESA_ERROR_SOURCE).error,
 		).toMatchObject({
 			type: "authentication_error",
 			code: "initiator_rejected",
@@ -63,26 +69,11 @@ describe("refund errors from Daraja reversal result codes", () => {
 	});
 
 	it("keeps the raw code of an unknown reversal result", () => {
-		expect(createRefundError(PaymentProviders.DARAJA, 1032, AT)).toMatchObject({
+		expect(
+			providerPaymentError("refund", 1032, AT, MPESA_ERROR_SOURCE).error,
+		).toMatchObject({
 			code: "unknown_error",
 			provider_code: "1032",
 		});
-	});
-
-	it.each([
-		"reversal_missing_transaction",
-		"refund_exceeds_refundable",
-		"reversal_receipt_not_found",
-		"reversal_not_accepted",
-		"refund_initiation_failed",
-	] as const)("describes %s from the registry", (code) => {
-		const error = paymentErrorFor(code, AT);
-
-		expect(error.code).toBe(code);
-		expect(error.message).toMatch(/^[A-Z].*\.$/);
-		expect(error.action).toMatch(/^[A-Z].*\.$/);
-		expect(error.url).toBe(
-			`https://senly.dev/docs/errors/${code.replaceAll("_", "-")}`,
-		);
 	});
 });

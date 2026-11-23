@@ -1,4 +1,4 @@
-import { customerPaymentMessage } from "@senly/core/errors";
+import { MPESA_ERROR_SOURCE } from "@senly/core/errors";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -15,6 +15,7 @@ import type {
 	SdkRefund,
 	SdkTransactionFull,
 } from "../src/lanes/domain/read";
+import { MPESA_REGISTRY } from "./support/payment-registry";
 
 const storedError = {
 	type: "payment_error",
@@ -89,13 +90,16 @@ describe("failureMessageOf", () => {
 	});
 });
 
+const mpesaSource = () => MPESA_ERROR_SOURCE;
+
 describe("paymentErrorOf", () => {
 	it("reads every field of a stored payment error", () => {
-		expect(paymentErrorOf(storedError)).toEqual({
+		expect(paymentErrorOf(storedError, mpesaSource)).toEqual({
 			code: "insufficient_funds",
 			message: storedError.message,
 			action: storedError.action,
-			customerMessage: customerPaymentMessage("insufficient_funds"),
+			customerMessage:
+				"The M-PESA balance is too low for this payment. Top up M-PESA, then try again.",
 			providerCode: "1",
 			url: "https://senly.dev/docs/errors/insufficient-funds",
 			agent: {
@@ -109,24 +113,34 @@ describe("paymentErrorOf", () => {
 
 	it("carries the wait of an after_wait agent block", () => {
 		expect(
-			paymentErrorOf({
-				...storedError,
-				agent: { ...storedError.agent, retry: "after_wait", wait_seconds: 60 },
-			})?.agent,
+			paymentErrorOf(
+				{
+					...storedError,
+					agent: {
+						...storedError.agent,
+						retry: "after_wait",
+						wait_seconds: 60,
+					},
+				},
+				mpesaSource,
+			)?.agent,
 		).toMatchObject({ retry: "after_wait", waitSeconds: 60 });
 	});
 
 	it("reads an older error that stored only a code and a message", () => {
 		expect(
-			paymentErrorOf({
-				code: "provider_declined",
-				message: "The subscriber has insufficient funds.",
-			}),
+			paymentErrorOf(
+				{
+					code: "provider_declined",
+					message: "The subscriber has insufficient funds.",
+				},
+				mpesaSource,
+			),
 		).toEqual({
 			code: "provider_declined",
 			message: "The subscriber has insufficient funds.",
 			action: null,
-			customerMessage: customerPaymentMessage("provider_declined"),
+			customerMessage: "The payment did not go through. Try again.",
 			providerCode: null,
 			url: null,
 			agent: null,
@@ -134,22 +148,25 @@ describe("paymentErrorOf", () => {
 	});
 
 	it("drops a docs link that is not https and an agent block it cannot read", () => {
-		const parsed = paymentErrorOf({
-			...storedError,
-			url: "javascript:alert(1)",
-			agent: { retry: "later", needs_customer: "no" },
-		});
+		const parsed = paymentErrorOf(
+			{
+				...storedError,
+				url: "javascript:alert(1)",
+				agent: { retry: "later", needs_customer: "no" },
+			},
+			mpesaSource,
+		);
 		expect(parsed?.url).toBeNull();
 		expect(parsed?.agent).toBeNull();
 		expect(
-			paymentErrorOf({ ...storedError, url: "/errors/x" })?.url,
+			paymentErrorOf({ ...storedError, url: "/errors/x" }, mpesaSource)?.url,
 		).toBeNull();
 	});
 
 	it("answers null when nothing readable is stored", () => {
-		expect(paymentErrorOf(null)).toBeNull();
-		expect(paymentErrorOf({})).toBeNull();
-		expect(paymentErrorOf("timeout")).toBeNull();
+		expect(paymentErrorOf(null, mpesaSource)).toBeNull();
+		expect(paymentErrorOf({}, mpesaSource)).toBeNull();
+		expect(paymentErrorOf("timeout", mpesaSource)).toBeNull();
 	});
 });
 
@@ -191,6 +208,7 @@ describe("toRefundSummary", () => {
 		const refund: SdkRefund = {
 			id: "ref_40080000-0001-4000-8000-000004c4b401",
 			payment_intent_id: intent.id,
+			provider: "DARAJA",
 			amount: 250_000,
 			currency: "KES",
 			reason: "REQUESTED_BY_CUSTOMER",
@@ -199,17 +217,20 @@ describe("toRefundSummary", () => {
 			provider_metadata: null,
 			created_at: 1_767_600_120,
 		};
-		expect(toRefundSummary(refund).error).toMatchObject({
+		expect(toRefundSummary(refund, MPESA_REGISTRY).error).toMatchObject({
 			code: "reversal_not_accepted",
 			message: "Declined.",
 		});
-		expect(toRefundSummary({ ...refund, last_error: null }).error).toBeNull();
+		expect(
+			toRefundSummary({ ...refund, last_error: null }, MPESA_REGISTRY).error,
+		).toBeNull();
 	});
 
 	it("carries the review reason of a flagged refund", () => {
 		const refund: SdkRefund = {
 			id: "ref_40080000-0001-4000-8000-000004c4b402",
 			payment_intent_id: intent.id,
+			provider: "DARAJA",
 			amount: 250_000,
 			currency: "KES",
 			reason: "REQUESTED_BY_CUSTOMER",
@@ -220,14 +241,18 @@ describe("toRefundSummary", () => {
 			},
 			created_at: 1_767_600_120,
 		};
-		expect(toRefundSummary(refund).review).toEqual({
+		expect(toRefundSummary(refund, MPESA_REGISTRY).review).toEqual({
 			reason: "late_success_exceeds_refundable",
 		});
 		expect(
-			toRefundSummary({ ...refund, provider_metadata: { review: 7 } }).review,
+			toRefundSummary(
+				{ ...refund, provider_metadata: { review: 7 } },
+				MPESA_REGISTRY,
+			).review,
 		).toBeNull();
 		expect(
-			toRefundSummary({ ...refund, provider_metadata: null }).review,
+			toRefundSummary({ ...refund, provider_metadata: null }, MPESA_REGISTRY)
+				.review,
 		).toBeNull();
 	});
 });

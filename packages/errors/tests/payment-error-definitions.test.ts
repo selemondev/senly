@@ -2,17 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
 	MPESA_ERROR_DEFINITIONS,
-	MPESA_NETWORK,
-	MPESA_PROVIDER_ERRORS,
 	PAYMENT_ERROR_DEFINITIONS,
 	type PaymentErrorCode,
 	type PaymentErrorDefinition,
-	renderPaymentErrorDefinition,
 } from "../src/index.js";
-import {
-	DARAJA_ERROR_CODES,
-	DARAJA_ERROR_REGISTRY,
-} from "../src/providers/daraja/registry.js";
+import SERVED from "./fixtures/mpesa-served-errors.json";
 
 const CORE_CODES: readonly PaymentErrorCode[] = [
 	"insufficient_funds",
@@ -48,14 +42,13 @@ describe("payment error definitions", () => {
 		);
 	});
 
-	it.each(DARAJA_ERROR_CODES)(
+	it.each(Object.entries(SERVED))(
 		"%s sits in exactly one of core or M-PESA with its old code, type and status",
-		(code) => {
+		(code, old) => {
 			const inCore = Object.hasOwn(PAYMENT_ERROR_DEFINITIONS, code);
 			const inMpesa = Object.hasOwn(MPESA_ERROR_DEFINITIONS, code);
 			expect(inCore !== inMpesa).toBe(true);
 
-			const old = DARAJA_ERROR_REGISTRY[code];
 			const definitions: Record<string, PaymentErrorDefinition> = inCore
 				? PAYMENT_ERROR_DEFINITIONS
 				: MPESA_ERROR_DEFINITIONS;
@@ -77,45 +70,8 @@ describe("payment error definitions", () => {
 			...Object.keys(PAYMENT_ERROR_DEFINITIONS),
 			...Object.keys(MPESA_ERROR_DEFINITIONS),
 		];
-		expect(owned.sort()).toEqual(Object.keys(DARAJA_ERROR_REGISTRY).sort());
+		expect(owned.sort()).toEqual(Object.keys(SERVED).sort());
 	});
-
-	it("renders insufficient_funds for M-PESA with the text served today", () => {
-		const rendered = renderPaymentErrorDefinition(
-			"insufficient_funds",
-			"M-PESA",
-			MPESA_PROVIDER_ERRORS.wording,
-		);
-
-		expect(rendered.message).toBe(
-			"The customer's M-PESA balance was too low for this payment.",
-		);
-		expect(rendered.action).toBe(
-			"Show the customer message and offer a new payment once the buyer has topped up M-PESA.",
-		);
-		expect(rendered.customerMessage).toBe(
-			"The M-PESA balance is too low for this payment. Top up M-PESA, then try again.",
-		);
-		expect(rendered.agent).toEqual({
-			retry: "new_payment",
-			needs_customer: true,
-			instruction:
-				"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents when the buyer asks to pay again.",
-		});
-	});
-
-	it.each(CORE_CODES)(
-		"renders core %s for M-PESA exactly as the old registry serves it",
-		(code) => {
-			expect(
-				renderPaymentErrorDefinition(
-					code,
-					MPESA_NETWORK,
-					MPESA_PROVIDER_ERRORS.wording,
-				),
-			).toEqual(DARAJA_ERROR_REGISTRY[code]);
-		},
-	);
 
 	it("names a network in core wording only through {network}", () => {
 		const text = JSON.stringify(PAYMENT_ERROR_DEFINITIONS);

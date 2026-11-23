@@ -18,6 +18,7 @@ import { currentReversalRequest } from "@/core/providers/daraja/reversal-request
 import type { RefundResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const refund = (overrides: Partial<RefundResponse>) =>
 	({
@@ -241,7 +242,10 @@ describe("unreadable reversal send state", () => {
 
 	test("a refund with an unreadable send state is held with a visible error, once", async () => {
 		const writes: Array<Record<string, unknown>> = [];
-		let stored = refund({ provider_metadata: { awaiting_receipt: "true" } });
+		let stored = refund({
+			provider: "DARAJA",
+			provider_metadata: { awaiting_receipt: "true" },
+		});
 		const internalAdapter = {
 			lockRefund: async () => stored,
 			updateRefund: async (_id: string, data: Record<string, unknown>) => {
@@ -256,6 +260,7 @@ describe("unreadable reversal send state", () => {
 		const errors: string[] = [];
 		const context = {
 			logger: { error: (message: string) => errors.push(message) },
+			paymentRegistry: createTestPaymentRegistry(),
 		} as never;
 
 		const first = await holdRefundSendState(

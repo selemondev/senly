@@ -5,7 +5,6 @@ import {
 	IdempotencyKeyRequiredError,
 	IdempotencyKeyReuseError,
 	IdempotencyOwnershipLostError,
-	paymentErrorFor,
 } from "@senly/errors";
 import {
 	paymentIntentLifecycle,
@@ -84,6 +83,7 @@ import {
 	PaymentProgress,
 } from "@/core/payments/progress-events";
 import { PaymentPromptEnqueueError } from "@/core/payments/prompt-enqueue-error";
+import { paymentErrorForOwner } from "@/core/payments/provider-errors";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import {
 	assertDarajaCallbackSourceNotBlocked,
@@ -432,7 +432,9 @@ const revertUnsentConfirmation = (
 					INITIATION_UNSENT_SOURCES,
 					{
 						status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-						last_error: paymentErrorFor(
+						last_error: paymentErrorForOwner(
+							ctx.context.paymentRegistry,
+							{ provider: live.provider },
 							"payment_initiation_failed",
 							realClock.now(),
 						),

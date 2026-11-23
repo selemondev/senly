@@ -1,4 +1,4 @@
-import { DARAJA_ERROR_CODES } from "@senly/errors";
+import { SERVED_PAYMENT_ERROR_CODES } from "@senly/errors";
 import { ENVELOPE_ERROR_TYPES } from "@senly/errors/types";
 import { EventsEnum } from "@senly/shared";
 import * as z from "zod";
@@ -31,7 +31,7 @@ import { deletedSchema, previousAttributesSchema } from "./shared";
 
 const paymentErrorSchema = z.object({
 	type: z.enum(ENVELOPE_ERROR_TYPES),
-	code: z.enum(DARAJA_ERROR_CODES),
+	code: z.enum(SERVED_PAYMENT_ERROR_CODES),
 	message: z.string(),
 	action: z.string(),
 	agent: agentGuidanceSchema,

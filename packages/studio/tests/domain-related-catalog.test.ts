@@ -10,6 +10,7 @@ import type { DomainContext } from "../src/lanes/domain";
 import type { RelatedKey } from "../src/lanes/domain/related/contract";
 import { decodeRelatedQuery } from "../src/lanes/domain/related/contract";
 import { readRelated } from "../src/lanes/domain/related/read";
+import { MPESA_REGISTRY } from "./support/payment-registry";
 
 const skip = integrationUnavailableReason();
 
@@ -453,7 +454,11 @@ describe.skipIf(skip !== null)(
 				);
 			}
 
-			ctx = { adapter: kit.adapter, internalAdapter: kit.internalAdapter };
+			ctx = {
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				paymentRegistry: MPESA_REGISTRY,
+			};
 		}, 180_000);
 
 		afterAll(async () => {

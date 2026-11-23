@@ -1,12 +1,15 @@
-import { ApiError, createPaymentError, paymentErrorFor } from "@senly/errors";
-import type {
-	CanonicalDarajaErrorCode,
-	PaymentError,
-	ProviderId,
-} from "@senly/errors/types";
+import { ApiError, paymentErrorFor } from "@senly/errors";
+import type { PaymentError } from "@senly/errors/types";
 import * as z from "zod";
 
 import { isBreakerRefusal } from "@/core/circuit-breaker";
+
+import {
+	type PaymentErrorContext,
+	type PaymentErrorOwner,
+	paymentErrorSource,
+	providerResultError,
+} from "./provider-errors";
 
 const failureCauseSchema = z
 	.object({
@@ -14,12 +17,27 @@ const failureCauseSchema = z
 	})
 	.catch({});
 
-/** The registry error for a failed provider call; `fallback` covers a failure without a provider result. */
+const causeErrorCode = (cause: unknown, fallback: string): string => {
+	const { errorCode } = failureCauseSchema.parse(cause);
+	if (errorCode === "TEST_CLOCKS_DISABLED") return "test_clocks_disabled";
+	if (errorCode === "PAYMENT_METHOD_INACTIVE") return "payment_method_inactive";
+	if (
+		errorCode === "PAYMENT_AMOUNT_EXCEEDS_LIMIT" ||
+		errorCode === "INVALID_AMOUNT"
+	) {
+		return "invalid_amount";
+	}
+	if (isBreakerRefusal(cause)) return "provider_unavailable";
+	return fallback;
+};
+
+/** The payment error for a failed provider call; `fallback` covers a failure without a provider result. */
 export const paymentErrorFromCause = (
-	provider: ProviderId,
+	context: PaymentErrorContext,
+	owner: PaymentErrorOwner,
 	cause: unknown,
 	at: Date,
-	fallback: CanonicalDarajaErrorCode,
+	fallback: string,
 ): PaymentError => {
 	const providerFailure =
 		!(cause instanceof ApiError) &&
@@ -35,23 +53,17 @@ export const paymentErrorFromCause = (
 				: null,
 		);
 	if (providerCode.success) {
-		return createPaymentError(provider, providerCode.data, at);
+		return providerResultError(
+			context,
+			owner,
+			"collect",
+			providerCode.data,
+			at,
+		);
 	}
-	const { errorCode } = failureCauseSchema.parse(cause);
-	if (errorCode === "TEST_CLOCKS_DISABLED") {
-		return paymentErrorFor("test_clocks_disabled", at, null, provider);
-	}
-	if (errorCode === "PAYMENT_METHOD_INACTIVE") {
-		return paymentErrorFor("payment_method_inactive", at, null, provider);
-	}
-	if (
-		errorCode === "PAYMENT_AMOUNT_EXCEEDS_LIMIT" ||
-		errorCode === "INVALID_AMOUNT"
-	) {
-		return paymentErrorFor("invalid_amount", at, null, provider);
-	}
-	if (isBreakerRefusal(cause)) {
-		return paymentErrorFor("provider_unavailable", at, null, provider);
-	}
-	return paymentErrorFor(fallback, at, null, provider);
+	return paymentErrorFor(
+		causeErrorCode(cause, fallback),
+		at,
+		paymentErrorSource(context.paymentRegistry, owner),
+	);
 };

@@ -1,4 +1,8 @@
-import { createPaymentError, paymentErrorFor } from "@senly/errors";
+import {
+	MPESA_ERROR_SOURCE,
+	paymentErrorFor,
+	providerPaymentError,
+} from "@senly/errors";
 import { PaymentIntentStatus, PaymentProviders } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -27,8 +31,7 @@ const AT = new Date("2026-11-20T09:00:00.000Z");
 const UNKNOWN = paymentErrorFor(
 	"provider_outcome_unknown",
 	AT,
-	null,
-	PaymentProviders.DARAJA,
+	MPESA_ERROR_SOURCE,
 );
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
@@ -90,11 +93,12 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const { id, key } = await confirmedIntent();
 			await sendWithUnknownOutcome(id, key);
 			const unknownPhase = await phaseOf(id, key);
-			const refusal = createPaymentError(
-				PaymentProviders.DARAJA,
+			const refusal = providerPaymentError(
+				"collect",
 				"400.002.02",
 				AT,
-			);
+				MPESA_ERROR_SOURCE,
+			).error;
 
 			const released = await db.internal.updatePaymentIntent(id, {
 				last_error: refusal,

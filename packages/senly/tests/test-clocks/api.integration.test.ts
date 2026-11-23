@@ -1,7 +1,4 @@
-import {
-	TEST_CLOCK_OUTCOMES,
-	TestClockAdvanceFailedError,
-} from "@senly/errors";
+import { TestClockAdvanceFailedError } from "@senly/errors";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import {
 	CollectionMethod,
@@ -20,6 +17,7 @@ import { resetRedis } from "@/core/redis";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { tunnelEventsToken } from "@/core/security";
 import { latestAllowedAdvance } from "@/core/test-clocks";
+import { TEST_CLOCK_OUTCOMES } from "@/core/test-clocks/outcomes";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";

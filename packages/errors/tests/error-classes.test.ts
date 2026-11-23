@@ -16,7 +16,6 @@ import {
 	OptionalPackageMissingError,
 	SchemaValidationError,
 	SenlyError,
-	TEST_CLOCK_OUTCOMES,
 	TestClockAccountNotOnClockError,
 	TestClockAdvanceFailedError,
 	TestClockAdvanceTooFarError,
@@ -246,7 +245,13 @@ describe("test clock errors", () => {
 			() =>
 				new InvalidTestClockOutcomeError({
 					outcome: "lost_phone",
-					allowed: TEST_CLOCK_OUTCOMES,
+					allowed: [
+						"success",
+						"insufficient_funds",
+						"no_response",
+						"cancelled",
+						"wrong_pin",
+					],
 				}),
 			"INVALID_TEST_CLOCK_OUTCOME",
 			400,

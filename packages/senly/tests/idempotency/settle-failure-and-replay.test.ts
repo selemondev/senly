@@ -1,9 +1,11 @@
 import {
 	ApiError,
+	guidanceForErrorCode,
 	IdempotencyInProgressError,
 	IdempotencyKeyReuseError,
 	IdempotencyOwnershipLostError,
 	IdempotencyRecordExpiredError,
+	MPESA_ERROR_SOURCE,
 } from "@senly/errors";
 import { describe, expect, test, vi } from "vitest";
 
@@ -296,7 +298,15 @@ describe("settleIdempotencyFailure when the store itself fails", () => {
 		],
 		[
 			"a same_request refusal",
-			new ApiError("Not sent.", "payment_initiation_failed", 503),
+			Object.assign(
+				new ApiError("Not sent.", "payment_initiation_failed", 503),
+				{
+					guidance: guidanceForErrorCode(
+						"payment_initiation_failed",
+						MPESA_ERROR_SOURCE,
+					),
+				},
+			),
 			{ retry: "same_request" },
 		],
 	])(

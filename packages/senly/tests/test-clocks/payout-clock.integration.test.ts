@@ -1,4 +1,3 @@
-import type { TestClockOutcomeName } from "@senly/errors";
 import {
 	Currency,
 	EventsEnum,
@@ -10,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { PAYOUT_STATUS_STALE_AFTER_MS } from "@/core/payouts/send-state";
+import type { TestClockOutcomeName } from "@/core/test-clocks/outcomes";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,

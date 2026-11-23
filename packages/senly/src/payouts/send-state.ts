@@ -1,4 +1,3 @@
-import { paymentErrorFor } from "@senly/errors";
 import { payoutLifecycle } from "@senly/machines/payout/payout.transition.machine";
 import type {
 	PayoutSendEvent,
@@ -10,6 +9,7 @@ import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
+import { paymentErrorForOwner } from "@/core/payments/provider-errors";
 import {
 	readSendState,
 	whenSendStateUnreadable,
@@ -166,7 +166,7 @@ export const hasUnreadablePayoutState = (payout: {
 	});
 
 export const holdPayoutSendState = async (
-	context: Pick<PaymentContext, "logger">,
+	context: Pick<PaymentContext, "logger" | "paymentRegistry">,
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	payoutId: string,
@@ -183,11 +183,11 @@ export const holdPayoutSendState = async (
 				return null;
 			}
 			return internalAdapter.updatePayout(payoutId, {
-				last_error: paymentErrorFor(
+				last_error: paymentErrorForOwner(
+					context.paymentRegistry,
+					{ provider: payout.provider },
 					"send_state_unreadable",
 					realClock.now(),
-					null,
-					payout.provider,
 				),
 			});
 		},

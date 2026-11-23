@@ -3,9 +3,13 @@ import { ApiError } from "@senly/errors";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { activate } from "@/core/providers/activation";
 import { PROVIDER_CATALOG } from "@/core/providers/catalog";
+import {
+	createInactiveDarajaAdapter,
+	DARAJA_PROVIDER_ID,
+} from "@/core/providers/daraja";
 
-export const createInactivePaymentRegistry = (): ProviderRegistry =>
-	new ProviderRegistry(
+export const createInactivePaymentRegistry = (): ProviderRegistry => {
+	const registry = new ProviderRegistry(
 		activate({
 			catalog: PROVIDER_CATALOG,
 			env: { NODE_ENV: "test" },
@@ -15,6 +19,12 @@ export const createInactivePaymentRegistry = (): ProviderRegistry =>
 			pins: {},
 		}),
 	);
+	return registry.registerWording(
+		createInactiveDarajaAdapter(() =>
+			registry.refusal(DARAJA_PROVIDER_ID, "operator"),
+		),
+	);
+};
 
 export const inactiveRefusal = async (
 	run: () => Promise<unknown>,
