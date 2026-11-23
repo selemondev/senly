@@ -605,7 +605,7 @@ export const drizzleAdapter = (
 						await db.execute(
 							runtime.dialect === "postgres"
 								? sql`select extract(epoch from clock_timestamp()) * 1000 as ms`
-								: sql`select unix_timestamp(now(6)) * 1000 as ms`,
+								: sql`select timestampdiff(microsecond, '1970-01-01', utc_timestamp(6)) / 1000 as ms`,
 						),
 					);
 				},
