@@ -12,6 +12,7 @@ import {
 } from "vitest";
 
 import { runWithTransaction } from "@/core/context";
+import { stripPrefix } from "@/core/db/utils";
 import { cancelUnsentPaymentIntentInTransaction } from "@/core/invoices/void-invoice";
 import {
 	currentStkRound,
@@ -269,6 +270,46 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			}).toEqual({
 				status: PaymentIntentStatus.SUCCEEDED,
 				attempts: [prompt("SUCCEEDED_LATE", "ws_CO_LATEPAY_1")],
+			});
+		});
+
+		test("a success callback for a prompt whose send outcome was unknown when the payment was canceled settles it once", async () => {
+			const phone = "+254722000333";
+			const id = await h.createIntent(phone);
+			await h.confirm(id);
+			h.pushPlans.push({
+				kind: "hang_up",
+				beforeAnswer: async () => {
+					await h.cancel(id);
+				},
+			});
+			await h.runInitiations();
+			const ledger = async () =>
+				(
+					await h.db.select("ledger_entries", {
+						source_type: "payment_intent",
+						source_id: stripPrefix(id),
+					})
+				).length;
+
+			await h.deliverStkCallback(
+				stkCallbackBody("ws_CO_UNKNOWN_CANCEL_1", 0, phone, "TKUNKCAN01"),
+			);
+			const booked = await ledger();
+			await h.deliverStkCallback(
+				stkCallbackBody("ws_CO_UNKNOWN_CANCEL_1", 0, phone, "TKUNKCAN01"),
+			);
+
+			expect({
+				status: (await h.intentOf(id)).status,
+				attempts: (await h.attemptsOf(id)).map(rowOf),
+				booked,
+				afterRepeat: await ledger(),
+			}).toEqual({
+				status: PaymentIntentStatus.SUCCEEDED,
+				attempts: [prompt("SUCCEEDED_LATE", "ws_CO_UNKNOWN_CANCEL_1", phone)],
+				booked: 2,
+				afterRepeat: 2,
 			});
 		});
 

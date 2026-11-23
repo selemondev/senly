@@ -148,7 +148,7 @@ describe.skipIf(skip !== null)(
 			};
 		};
 
-		test("lists a PROCESSING payment of any age and a FAILED payment created within the last 24 hours", async () => {
+		test("lists a PROCESSING payment of any age and FAILED or CANCELED payments created within the last 24 hours", async () => {
 			const processingOld = await seedIntent({
 				status: PaymentIntentStatus.PROCESSING,
 				createdHoursAgo: 72,
@@ -165,9 +165,13 @@ describe.skipIf(skip !== null)(
 				status: PaymentIntentStatus.SUCCEEDED,
 				createdHoursAgo: 1,
 			});
-			await seedIntent({
+			const canceledRecent = await seedIntent({
 				status: PaymentIntentStatus.CANCELED,
 				createdHoursAgo: 1,
+			});
+			await seedIntent({
+				status: PaymentIntentStatus.CANCELED,
+				createdHoursAgo: 25,
 			});
 
 			const found =
@@ -177,7 +181,7 @@ describe.skipIf(skip !== null)(
 				);
 
 			expect(found.map((intent) => intent.id).sort()).toEqual(
-				[processingOld, failedRecent].sort(),
+				[processingOld, failedRecent, canceledRecent].sort(),
 			);
 		});
 

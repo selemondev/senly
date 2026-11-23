@@ -433,17 +433,21 @@ export const createPaymentIntentsMethods = (
 				[{ field: "status", value: PaymentIntentStatus.PROCESSING }],
 				{ limit },
 			);
-			const failed = await findMany(
+			const ended = await findMany(
 				"payment_intents",
 				[
-					{ field: "status", value: PaymentIntentStatus.FAILED },
+					{
+						field: "status",
+						value: [PaymentIntentStatus.FAILED, PaymentIntentStatus.CANCELED],
+						operator: "in",
+					},
 					{ field: "created_at", value: since, operator: "gte" },
 				],
 				{ limit, sortBy: { field: "created_at", direction: "desc" } },
 			);
 			return [
 				...new Map(
-					[...processing, ...failed].map((intent) => [intent.id, intent]),
+					[...processing, ...ended].map((intent) => [intent.id, intent]),
 				).values(),
 			].map(paymentIntentResponse);
 		},
