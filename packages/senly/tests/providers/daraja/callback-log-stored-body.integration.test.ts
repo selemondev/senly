@@ -24,6 +24,7 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -127,6 +128,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
+				paymentRegistry: createTestPaymentRegistry(),
 				internalQueues: {
 					payment: {
 						add: async (name: string) => ({ id: name }),

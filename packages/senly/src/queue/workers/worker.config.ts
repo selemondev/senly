@@ -12,6 +12,7 @@ import type { RefundStatus } from "@senly/shared";
 import {
 	EventsEnum,
 	PaymentIntentStatus,
+	PaymentProviders,
 	ProviderCallbackOutcome,
 	WebHookStatus,
 	WebHookTrigger,
@@ -25,6 +26,7 @@ import {
 	isC2BReceiptSettled,
 	recordUnverifiedC2BConfirmation,
 	recoverPulledC2BTransaction,
+	settleHeldC2BConfirmation,
 } from "@/core/api/routes/providers/daraja-c2b";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -178,6 +180,7 @@ import {
 import {
 	enqueueC2BConfirmationVerification,
 	enqueueC2BTransactionStatusVerification,
+	HELD_C2B_RECHECK_MS,
 	requeueRefundInitiation,
 	requeueRefundReceiptLookup,
 	enqueueInvoiceFinalize,
@@ -1637,6 +1640,21 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						);
 						return outcome;
 					}
+					case "c2b_held_confirmation": {
+						if (!deps.context.paymentRegistry.has(PaymentProviders.DARAJA)) {
+							await job.moveToDelayed(
+								realClock.now().getTime() + HELD_C2B_RECHECK_MS,
+								token,
+							);
+							throw delayedError();
+						}
+						// SAFETY: settleHeldC2BConfirmation and the C2B settle path read only ctx.context.
+						return settleHeldC2BConfirmation(
+							{ context: deps.context } as GenericEndpointContext,
+							queues,
+							job.data.data,
+						);
+					}
 					case "stk_receipt_verification":
 						return handleStkReceiptVerification(
 							job.data.data,
@@ -1717,7 +1735,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			job.data.type !== "payout_result" &&
 			job.data.type !== "callback" &&
 			job.data.type !== "c2b_confirmation_verification" &&
-			job.data.type !== "c2b_transaction_status_verification"
+			job.data.type !== "c2b_transaction_status_verification" &&
+			job.data.type !== "c2b_held_confirmation"
 		) {
 			return;
 		}
@@ -1732,7 +1751,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		if (
 			job.data.type === "callback" ||
 			job.data.type === "c2b_confirmation_verification" ||
-			job.data.type === "c2b_transaction_status_verification"
+			job.data.type === "c2b_transaction_status_verification" ||
+			job.data.type === "c2b_held_confirmation"
 		) {
 			await recordCallbackOutcome(
 				deps.context,
@@ -1740,7 +1760,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				{
 					outcome: ProviderCallbackOutcome.FAILED,
 					outcome_code:
-						job.data.type === "callback"
+						job.data.type === "callback" ||
+						job.data.type === "c2b_held_confirmation"
 							? "internal_error"
 							: "verification_failed",
 				},

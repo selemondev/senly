@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { ApiError, createProviderError } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
 
+import { envText } from "@/core/providers/catalog";
 import {
 	C2B_CONFIRMATION_PATH,
 	C2B_VALIDATION_PATH,
@@ -234,6 +235,16 @@ export const normalizeShortCode = (value: string | number) => {
 
 export const configuredDarajaShortCode = (): string =>
 	normalizeShortCode(requireDarajaSettings().collect.businessShortCode);
+
+export const darajaPaybillShortCode = (): string | null => {
+	const shortCode = envText(
+		providerEnvironment(),
+		"DARAJA_BUSINESS_SHORT_CODE",
+	);
+	return shortCode !== undefined && /^\d{5,9}$/.test(shortCode)
+		? shortCode
+		: null;
+};
 
 export const isDarajaPullConfigured = (): boolean =>
 	darajaSettings()?.pull !== undefined;

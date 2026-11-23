@@ -399,5 +399,87 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				});
 			},
 		);
+
+		test("a paybill notice that arrives while the pass key is missing is acknowledged with its log row and receipt stored, a repeated notice stores nothing more, and a restart with the pass key credits it once", async () => {
+			vi.stubEnv("NODE_ENV", "development");
+			await promptedIntent("ws_CO_HELD_1");
+			const customer = await h.createCustomer();
+			const customerId = stripPrefix(customer.id);
+			const notice = {
+				...c2bConfirmation("RKTHELD001"),
+				BillRefNumber: customer.account_reference!,
+			};
+			const heldJob = (context: PaymentContext) =>
+				context.internalQueues!.payment.getJob("c2b-held-RKTHELD001");
+			const stored = async () => ({
+				receipts: (
+					await h.db.select("payment_receipts", {
+						provider_transaction_id: "RKTHELD001",
+					})
+				).map((receipt) => ({
+					amount: receipt.amount,
+					credited: receipt.payment_intent_id !== null,
+				})),
+				logged: (
+					await h.db.select("provider_callbacks", {
+						receipt_number: "RKTHELD001",
+					})
+				)
+					.map((row) => row.outcome)
+					.sort(),
+				balance: Number(
+					(await h.db.select("customers", { id: customerId }))[0]!.balance,
+				),
+				credits: (
+					await h.db.select("customer_balance_transactions", {
+						customer_id: customerId,
+					})
+				).length,
+			});
+
+			const inactive = await boot(false);
+			const statuses = [
+				(await post(inactive.senly, C2B_URL, notice)).status,
+				(await post(inactive.senly, C2B_URL, notice)).status,
+			];
+			expect({ statuses, ...(await stored()) }).toEqual({
+				statuses: [200, 200],
+				receipts: [{ amount: 1000, credited: false }],
+				logged: ["duplicate", "received"],
+				balance: 0,
+				credits: 0,
+			});
+			await vi.waitFor(
+				async () => {
+					expect(await (await heldJob(inactive.context))?.getState()).toBe(
+						"delayed",
+					);
+				},
+				{ timeout: 30_000, interval: 100 },
+			);
+
+			await closeRunningSenly();
+			const active = await boot(true);
+			await (await heldJob(active.context))!.promote();
+			await vi.waitFor(
+				async () => {
+					expect(await (await heldJob(active.context))?.getState()).toBe(
+						"completed",
+					);
+				},
+				{ timeout: 30_000, interval: 100 },
+			);
+			const settled = (await heldJob(active.context))?.returnvalue;
+			const redelivered = (await post(active.senly, C2B_URL, notice)).status;
+
+			expect({ settled, redelivered, ...(await stored()) }).toEqual({
+				settled: "recovered",
+				redelivered: 200,
+				receipts: [{ amount: 1000, credited: true }],
+				logged: ["duplicate", "duplicate", "processed"],
+				balance: 1000,
+				credits: 1,
+			});
+		});
 	},
 );

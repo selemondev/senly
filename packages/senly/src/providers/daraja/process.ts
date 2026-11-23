@@ -130,6 +130,7 @@ import type {
 import {
 	comparePhones,
 	configuredDarajaShortCode,
+	darajaPaybillShortCode,
 	hashedMsisdnMatches,
 	maskedPhoneMatches,
 	normalizePhoneNumber,
@@ -1540,7 +1541,7 @@ export const processC2BConfirmation = async (
 ) => {
 	const callback = parseC2BCallbackBody(body);
 
-	if (callback.business_short_code !== configuredDarajaShortCode()) {
+	if (callback.business_short_code !== darajaPaybillShortCode()) {
 		return {
 			received: true as const,
 			callback,
