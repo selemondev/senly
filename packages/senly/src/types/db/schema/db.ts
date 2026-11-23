@@ -186,6 +186,9 @@ export type DbEvent = InferSelectModel<typeof schema.eventSchema>;
 export type DbIdempotencyRecord = InferSelectModel<
 	typeof schema.idempotencyRecordSchema
 >;
+export type DbProviderWatchCursor = InferSelectModel<
+	typeof schema.providerWatchCursorSchema
+>;
 export type DbProviderEventRecord = InferSelectModel<
 	typeof schema.providerEventRecordSchema
 >;
@@ -462,6 +465,9 @@ export type DbDiscountRedemptionInsert = InferInsertModel<
 export type DbEventInsert = InferInsertModel<typeof schema.eventSchema>;
 export type DbIdempotencyRecordInsert = InferInsertModel<
 	typeof schema.idempotencyRecordSchema
+>;
+export type DbProviderWatchCursorInsert = InferInsertModel<
+	typeof schema.providerWatchCursorSchema
 >;
 export type DbProviderEventRecordInsert = InferInsertModel<
 	typeof schema.providerEventRecordSchema

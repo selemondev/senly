@@ -355,3 +355,8 @@ export const paymentInstanceMode = pgEnum("payment_instance_mode", [
 	"live",
 	"test",
 ]);
+
+export const providerWatchCursorStatus = pgEnum(
+	"provider_watch_cursor_status",
+	["ACTIVE", "PAUSED", "FAILING"],
+);
