@@ -50,6 +50,7 @@ import {
 
 const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 const DATABASE_KEY = "__senlySchemaGuardDatabase";
+const LOSSY_DATABASE_KEY = "__senlySchemaGuardLossyDatabase";
 const BASE = "http://127.0.0.1:3000/api/billing";
 const LATER_STEP = "2099-01-01-01-later-step";
 const SERVED_STEP =
@@ -122,6 +123,10 @@ describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 			});
 			cwd = await mkdtemp(join(tmpdir(), "senly-schema-guard-"));
 			await writeFile(join(cwd, "billing.ts"), BILLING);
+			await writeFile(
+				join(cwd, "lossy-billing.ts"),
+				BILLING.replaceAll(DATABASE_KEY, LOSSY_DATABASE_KEY),
+			);
 		}, 300_000);
 
 		afterAll(async () => {
@@ -152,11 +157,11 @@ describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 			await db.query(`delete from senly_migrations where id = '${LATER_STEP}'`);
 		});
 
-		const start = () =>
+		const start = (database = db.pool) =>
 			createSenly({
 				appName: "schema-guard",
 				baseURL: "http://127.0.0.1:3000",
-				database: db.pool,
+				database,
 				redis: ioRedisAdapter({ client: client as never }),
 				telemetry: { enabled: false },
 			} as never) as Payment<SenlyOptions>;
@@ -268,6 +273,47 @@ describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 				}
 			},
 		);
+
+		it("refuses to start and fails the senly doctor decimals check when the pool reads decimals as numbers", async () => {
+			const doctor = (config: string) =>
+				runChecks({
+					cwd,
+					config,
+					deps: {
+						pingRedis: async () => {},
+						fetch: async () => new Response(null, { status: 404 }),
+					},
+				});
+			expect(
+				(await doctor("billing.ts")).find((check) => check.id === "decimals"),
+			).toMatchObject({
+				status: "pass",
+				message: "A 38-digit decimal reads back unchanged",
+			});
+
+			const lossy = db.openNumericDecimalPool();
+			Object.assign(globalThis, {
+				[LOSSY_DATABASE_KEY]: { schema: schemaWithout([]), pool: lossy.pool },
+			});
+			try {
+				await expect(start(lossy.pool).$context).rejects.toMatchObject({
+					name: "LossyDecimalError",
+					readBack: "the number 1.2345678901234568e+37",
+				});
+
+				const decimals = (await doctor("lossy-billing.ts")).find(
+					(check) => check.id === "decimals",
+				);
+				expect(decimals?.status).toBe("fail");
+				expect(decimals?.message).toContain(
+					"read the 38-digit value 12345678901234567890123456789012345678 back as the number 1.2345678901234568e+37",
+				);
+				expect(decimals?.fix).toContain("decimalNumbers");
+			} finally {
+				Reflect.deleteProperty(globalThis, LOSSY_DATABASE_KEY);
+				await lossy.close();
+			}
+		});
 
 		it("keeps holding through a failed version read, then starts once the row clears", async () => {
 			vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
