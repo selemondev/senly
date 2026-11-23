@@ -161,7 +161,7 @@ export default defineCommand({
 				if (held.length > 0) {
 					output.rows([["Pending steps", held.join(", ")]]);
 					output.note(
-						`${held.join(", ")} changes the tables before the other changes are planned. Run ${cli("migrate")} to apply it, then ${cli("generate")} to write what remains.`,
+						`${held.join(", ")} changes the tables before the other changes are planned. ${cli("migrate")} applies it together with every other change; ${cli("generate")} writes SQL again once it has run.`,
 						"Pending steps",
 					);
 					return {
