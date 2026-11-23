@@ -58,7 +58,10 @@ export const STATUS_FILTER_LABEL = "Filter by status";
 export const ALL_STATUSES_LABEL = "All statuses";
 
 export const LEDGER_ACCOUNT_LABELS: Record<string, string> = {
-	MPESA_CLEARING: "M-Pesa clearing",
+	PROVIDER_CLEARING: "Provider clearing",
+	PROVIDER_PAYOUT_FLOAT: "Provider payout float",
+	PROVIDER_FEES: "Provider fees",
+	PAYOUTS_PAYABLE: "Payouts payable",
 	CUSTOMER_RECEIVABLE: "Customer receivable",
 	REVENUE: "Revenue",
 	DEFERRED_REVENUE: "Deferred revenue",

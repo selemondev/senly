@@ -223,7 +223,7 @@ export const payoutStatus = pgEnum("payout_status", [
 ]);
 
 export const ledgerAccount = pgEnum("ledger_account", [
-	"MPESA_CLEARING",
+	"PROVIDER_CLEARING",
 	"CUSTOMER_RECEIVABLE",
 	"REVENUE",
 	"DEFERRED_REVENUE",
@@ -231,9 +231,9 @@ export const ledgerAccount = pgEnum("ledger_account", [
 	"CREDITS_LIABILITY",
 	"VAT_PAYABLE",
 	"CUSTOMER_BALANCE",
-	"MPESA_B2C_UTILITY",
+	"PROVIDER_PAYOUT_FLOAT",
 	"PAYOUTS_PAYABLE",
-	"MPESA_FEES",
+	"PROVIDER_FEES",
 ]);
 
 export const ledgerDirection = pgEnum("ledger_direction", ["DEBIT", "CREDIT"]);

@@ -192,6 +192,8 @@ export const bookStkDuplicateCharge = async (
 	await postRefundableCapture(adapter, {
 		paymentIntentId: paymentIntent.id,
 		amount: paymentIntent.amount,
+		currency: paymentIntent.currency,
+		provider: paymentIntent.provider,
 		transactionId: transaction.id,
 	});
 

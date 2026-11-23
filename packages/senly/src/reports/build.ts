@@ -16,12 +16,13 @@ import {
 	type ModelMap,
 } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import type {
-	ChurnReportResponse,
-	MrrReportResponse,
-	ReportRequest,
-	RevenueReportResponse,
-	UsageRevenueReportResponse,
+import {
+	type ChurnReportResponse,
+	type MrrReportResponse,
+	PUBLISHED_CURRENCY,
+	type ReportRequest,
+	type RevenueReportResponse,
+	type UsageRevenueReportResponse,
 } from "@/core/schemas";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { Where } from "@/core/types/db/adapter";
@@ -633,7 +634,7 @@ export const buildMrrReport = async (
 	);
 	return {
 		object: "mrr_report",
-		currency: "KES",
+		currency: PUBLISHED_CURRENCY,
 		interval: range.interval,
 		start: range.start,
 		end: range.end,
@@ -668,7 +669,7 @@ export const buildChurnReport = async (
 	);
 	return {
 		object: "churn_report",
-		currency: "KES",
+		currency: PUBLISHED_CURRENCY,
 		interval: range.interval,
 		start: range.start,
 		end: range.end,
@@ -742,11 +743,8 @@ const sumsByPeriod = async (
 	return sums;
 };
 
-const total = (sums: Map<string, number> | undefined): number => {
-	let result = 0;
-	for (const sum of sums?.values() ?? []) result += sum;
-	return result;
-};
+const inReportCurrency = (sums: Map<string, number> | undefined): number =>
+	sums?.get(PUBLISHED_CURRENCY) ?? 0;
 
 export const buildRevenueReport = async (
 	adapter: DBAdapter,
@@ -761,7 +759,10 @@ export const buildRevenueReport = async (
 			groupBy: "account",
 			field: "amount",
 			at: "created_at",
-			where: [{ field: "direction", value: direction }],
+			where: [
+				{ field: "direction", value: direction },
+				{ field: "currency", value: PUBLISHED_CURRENCY },
+			],
 		});
 	const debits = await ledger(LedgerDirection.DEBIT);
 	const credits = await ledger(LedgerDirection.CREDIT);
@@ -814,29 +815,31 @@ export const buildRevenueReport = async (
 			const credit = (account: LedgerAccount) =>
 				credits[index]?.get(account) ?? 0;
 			const net = (account: LedgerAccount) => credit(account) - debit(account);
-			const periodInvoiced = total(invoiced[index]);
+			const periodInvoiced = inReportCurrency(invoiced[index]);
 			const periodVoided =
-				total(voidedTotals[index]) - total(voidedCredited[index]);
+				inReportCurrency(voidedTotals[index]) -
+				inReportCurrency(voidedCredited[index]);
 			const creditNotes =
-				total(creditNotesIssued[index]) - total(creditNotesVoided[index]);
+				inReportCurrency(creditNotesIssued[index]) -
+				inReportCurrency(creditNotesVoided[index]);
 			return {
 				period_start: period.start,
 				period_end: period.end,
-				payments_collected: debit(LedgerAccount.MPESA_CLEARING),
-				refunded: credit(LedgerAccount.MPESA_CLEARING),
+				payments_collected: debit(LedgerAccount.PROVIDER_CLEARING),
+				refunded: credit(LedgerAccount.PROVIDER_CLEARING),
 				net_revenue: net(LedgerAccount.REVENUE),
 				vat_collected: net(LedgerAccount.VAT_PAYABLE),
 				invoiced: periodInvoiced,
 				voided: periodVoided,
 				credit_notes: creditNotes,
 				net_invoiced: periodInvoiced - periodVoided - creditNotes,
-				uncollectible: total(uncollectible[index]),
+				uncollectible: inReportCurrency(uncollectible[index]),
 			};
 		},
 	);
 	return {
 		object: "revenue_report",
-		currency: "KES",
+		currency: PUBLISHED_CURRENCY,
 		interval: range.interval,
 		start: range.start,
 		end: range.end,
@@ -918,7 +921,7 @@ export const buildUsageRevenueReport = async (
 	}
 	return {
 		object: "usage_revenue_report",
-		currency: "KES",
+		currency: PUBLISHED_CURRENCY,
 		interval: range.interval,
 		start: range.start,
 		end: range.end,

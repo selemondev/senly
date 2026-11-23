@@ -1,7 +1,9 @@
-import { LedgerAccount, LedgerDirection } from "@senly/shared";
+import { LedgerDirection } from "@senly/shared";
 import * as z from "zod";
 
 import { publicIdSchema } from "@/core/utils/public-id";
+
+import { PUBLISHED_LEDGER_ACCOUNTS } from "./ledger-account-names";
 
 const LedgerEntryIdSchema = publicIdSchema("le");
 const TransactionIdSchema = publicIdSchema("txn");
@@ -16,7 +18,7 @@ const sourceIdNeedsType = {
 
 export const ledgerEntryListRequestSchema = z
 	.object({
-		account: z.enum(LedgerAccount).optional(),
+		account: z.enum(PUBLISHED_LEDGER_ACCOUNTS).optional(),
 		created_gte: TimestampSchema.optional(),
 		created_lt: TimestampSchema.optional(),
 		source_type: SourceTypeSchema.optional(),
@@ -32,7 +34,7 @@ export const ledgerEntryListRequestSchema = z
 
 export const ledgerEntryExportRequestSchema = z
 	.object({
-		account: z.enum(LedgerAccount).optional(),
+		account: z.enum(PUBLISHED_LEDGER_ACCOUNTS).optional(),
 		created_gte: TimestampSchema.optional(),
 		created_lt: TimestampSchema.optional(),
 		source_type: SourceTypeSchema.optional(),
@@ -44,7 +46,7 @@ export const ledgerEntryResponseSchema = z.object({
 	id: LedgerEntryIdSchema,
 	object: z.literal("ledger_entry"),
 	entry_group_id: z.string(),
-	account: z.enum(LedgerAccount),
+	account: z.enum(PUBLISHED_LEDGER_ACCOUNTS),
 	direction: z.enum(LedgerDirection),
 	amount: z.number().int().positive(),
 	currency: z.literal("KES"),

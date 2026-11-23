@@ -1,5 +1,6 @@
-import { LedgerAccount } from "@senly/shared";
 import * as z from "zod";
+
+import { PUBLISHED_LEDGER_ACCOUNTS } from "./ledger-account-names";
 
 const TimestampSchema = z.coerce.number().int().nonnegative();
 
@@ -21,7 +22,7 @@ export const ledgerBalanceRequestSchema = z
 	);
 
 export const ledgerAccountBalanceSchema = z.object({
-	account: z.enum(LedgerAccount),
+	account: z.enum(PUBLISHED_LEDGER_ACCOUNTS),
 	debit: z.number().int().nonnegative(),
 	credit: z.number().int().nonnegative(),
 	net: z.number().int(),

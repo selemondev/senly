@@ -1,12 +1,20 @@
 import {
+	check,
 	column,
 	defineTable,
 	foreignKey,
 	immutable,
 	index,
+	or,
 	positive,
 	unique,
 } from "@senly/schema";
+
+const PROVIDER_ACCOUNTS = [
+	"PROVIDER_CLEARING",
+	"PROVIDER_PAYOUT_FLOAT",
+	"PROVIDER_FEES",
+] as const;
 
 export const ledgerEntrySchema = defineTable(
 	"ledger_entries",
@@ -17,7 +25,7 @@ export const ledgerEntrySchema = defineTable(
 			.enum(
 				"account",
 				[
-					"MPESA_CLEARING",
+					"PROVIDER_CLEARING",
 					"CUSTOMER_RECEIVABLE",
 					"REVENUE",
 					"DEFERRED_REVENUE",
@@ -25,9 +33,9 @@ export const ledgerEntrySchema = defineTable(
 					"CREDITS_LIABILITY",
 					"VAT_PAYABLE",
 					"CUSTOMER_BALANCE",
-					"MPESA_B2C_UTILITY",
+					"PROVIDER_PAYOUT_FLOAT",
 					"PAYOUTS_PAYABLE",
-					"MPESA_FEES",
+					"PROVIDER_FEES",
 				] as const,
 				{ enumName: "ledger_account" },
 			)
@@ -47,6 +55,7 @@ export const ledgerEntrySchema = defineTable(
 		transactionId: column.uuid("transaction_id"),
 		description: column.text("description"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+		provider: column.string("provider", { length: 50 }),
 	},
 	(table) => ({
 		ledgerEntriesEntryGroupIdxIndex: index("ledger_entries_entry_group_idx").on(
@@ -64,15 +73,19 @@ export const ledgerEntrySchema = defineTable(
 			"ledger_entries_source_clearing_idx",
 		)
 			.on(table.sourceType, table.sourceId)
-			.when(table.account.eq("MPESA_CLEARING")),
+			.when(table.account.eq("PROVIDER_CLEARING")),
 		ledgerEntriesSourceB2cUtilityIdxUnique: unique(
 			"ledger_entries_source_b2c_utility_idx",
 		)
 			.on(table.sourceType, table.sourceId)
-			.when(table.account.eq("MPESA_B2C_UTILITY")),
+			.when(table.account.eq("PROVIDER_PAYOUT_FLOAT")),
 		ledgerEntriesAmountCheck: positive(
 			"ledger_entries_amount_check",
 			table.amount,
+		),
+		ledgerEntriesProviderCheck: check(
+			"ledger_entries_provider_check",
+			or(table.account.notIn(PROVIDER_ACCOUNTS), table.provider.isNotNull()),
 		),
 		ledgerEntriesTransactionIdTransactionsIdFk0ForeignKey: foreignKey(
 			"ledger_entries_transaction_id_transactions_id_fk_0",

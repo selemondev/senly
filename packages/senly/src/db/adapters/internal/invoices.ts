@@ -397,7 +397,11 @@ export const createInvoicesMethods = (
 					}
 					await postInvoiceFinalized(
 						adapter,
-						{ id: result.id, subscription_id: result.subscription_id ?? null },
+						{
+							id: result.id,
+							currency: result.currency,
+							subscription_id: result.subscription_id ?? null,
+						},
 						finalizedAt,
 					);
 					if (result.amount_due > 0) {
@@ -499,7 +503,10 @@ export const createInvoicesMethods = (
 						},
 					);
 					if (!result) return null;
-					await postInvoiceVoided(adapter, result.id);
+					await postInvoiceVoided(adapter, {
+						id: result.id,
+						currency: result.currency,
+					});
 					const voidedLines = await findAll("invoice_line_items", [
 						{ field: "invoice_id", value: result.id },
 					]);

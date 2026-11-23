@@ -1,5 +1,9 @@
-import type { LedgerAccount } from "@senly/shared";
-import { Currency, LedgerDirection } from "@senly/shared";
+import type {
+	CurrencyCode,
+	LedgerAccount,
+	ProviderLedgerAccount,
+} from "@senly/shared";
+import { LedgerDirection } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 
 import { runWithTransaction } from "@/core/context";
@@ -12,12 +16,18 @@ import {
 	LedgerGroupUnbalancedError,
 } from "./ledger-error";
 
-export interface LedgerLeg {
-	account: LedgerAccount;
+interface LegAmount {
 	direction: LedgerDirection;
 	amount: number;
-	currency?: Currency;
+	currency: CurrencyCode;
 }
+
+export type LedgerLeg =
+	| (LegAmount & {
+			account: Exclude<LedgerAccount, ProviderLedgerAccount>;
+			provider?: never;
+	  })
+	| (LegAmount & { account: ProviderLedgerAccount; provider: string });
 
 export interface LedgerGroup {
 	entryGroupId?: string;
@@ -44,7 +54,7 @@ export const postLedgerGroup = async (
 		);
 	}
 
-	const firstCurrency = legs[0]!.currency ?? Currency.KES;
+	const firstCurrency = legs[0]!.currency;
 	let debitTotal = 0;
 	let creditTotal = 0;
 
@@ -61,15 +71,14 @@ export const postLedgerGroup = async (
 			);
 		}
 
-		const legCurrency = leg.currency ?? Currency.KES;
-		if (legCurrency !== firstCurrency) {
+		if (leg.currency !== firstCurrency) {
 			throw new LedgerGroupInvalidError(
 				"All legs in a ledger group must share the same currency.",
 				{
 					sourceType: group.sourceType,
 					sourceId: group.sourceId,
 					expectedCurrency: firstCurrency,
-					foundCurrency: legCurrency,
+					foundCurrency: leg.currency,
 				},
 			);
 		}
@@ -105,11 +114,12 @@ export const postLedgerGroup = async (
 					account: leg.account,
 					direction: leg.direction,
 					amount: leg.amount,
-					currency: leg.currency ?? firstCurrency,
+					currency: leg.currency,
 					source_type: group.sourceType,
 					source_id: group.sourceId,
 					transaction_id: group.transactionId ?? null,
 					description: group.description ?? null,
+					provider: leg.provider ?? null,
 				}),
 			);
 		}

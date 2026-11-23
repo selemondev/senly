@@ -11,7 +11,7 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 
 type PayoutBalanceRow = Pick<
 	PayoutRecord,
-	"id" | "amount" | "customer_id" | "from_balance"
+	"id" | "amount" | "customer_id" | "provider" | "from_balance"
 >;
 
 const findMovement = (
@@ -71,6 +71,7 @@ export const reclaimPayoutBalance = async (
 		{
 			customerId: payout.customer_id,
 			payoutId: payout.id,
+			provider: payout.provider,
 			amount: returned.amount,
 		},
 		writer,

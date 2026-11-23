@@ -43,6 +43,7 @@ export const ledgerEntrySchema: any = pgTable(
 		})
 			.notNull()
 			.defaultNow(),
+		provider: varchar("provider", { length: 50 }),
 	},
 	(table) => [
 		foreignKey({
@@ -55,10 +56,16 @@ export const ledgerEntrySchema: any = pgTable(
 		index("ledger_entries_source_idx").on(table.sourceType, table.sourceId),
 		uniqueIndex("ledger_entries_source_clearing_idx")
 			.on(table.sourceType, table.sourceId)
-			.where(sql.raw("\"account\" = 'MPESA_CLEARING'")),
+			.where(sql.raw("\"account\" = 'PROVIDER_CLEARING'")),
 		uniqueIndex("ledger_entries_source_b2c_utility_idx")
 			.on(table.sourceType, table.sourceId)
-			.where(sql.raw("\"account\" = 'MPESA_B2C_UTILITY'")),
+			.where(sql.raw("\"account\" = 'PROVIDER_PAYOUT_FLOAT'")),
 		check("ledger_entries_amount_check", sql.raw('"amount" > 0')),
+		check(
+			"ledger_entries_provider_check",
+			sql.raw(
+				"(\"account\" NOT IN ('PROVIDER_CLEARING', 'PROVIDER_PAYOUT_FLOAT', 'PROVIDER_FEES')) OR (\"provider\" IS NOT NULL)",
+			),
+		),
 	],
 );

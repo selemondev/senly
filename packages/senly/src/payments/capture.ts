@@ -1,3 +1,5 @@
+import type { CurrencyCode } from "@senly/shared";
+
 import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { stripPrefix } from "@/core/db/utils";
 import { invoicePaymentTax } from "@/core/invoices/invoice-vat";
@@ -11,6 +13,7 @@ import {
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
+import { ledgerNetwork } from "./ledger-network";
 import { quantizeToShillingMinorUnits } from "./money-scale";
 import { findPaymentTransactionId } from "./payment-transaction";
 
@@ -93,7 +96,13 @@ export const postPaymentCapture = async (
 	adapter: DBAdapter,
 	internalAdapter: InternalAdapter,
 	context: Pick<PaymentContext, "options" | "logger">,
-	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
+	paymentIntent: {
+		id: string;
+		amount: number;
+		currency: CurrencyCode;
+		provider: string;
+		invoice_id?: string | null;
+	},
 	sourceId: string,
 ) => {
 	let applied: number | undefined;
@@ -120,6 +129,8 @@ export const postPaymentCapture = async (
 		adapter,
 		paymentCapturedPosting({
 			amount: paymentIntent.amount,
+			currency: paymentIntent.currency,
+			network: ledgerNetwork(paymentIntent.provider),
 			tax,
 			applied,
 			settlementExcess:
@@ -136,12 +147,20 @@ export const postPaymentCapture = async (
 
 export const postRefundableCapture = (
 	adapter: DBAdapter,
-	capture: { paymentIntentId: string; amount: number; transactionId: string },
+	capture: {
+		paymentIntentId: string;
+		amount: number;
+		currency: CurrencyCode;
+		provider: string;
+		transactionId: string;
+	},
 ) =>
 	postLedgerGroup(
 		adapter,
 		paymentCapturedPosting({
 			amount: capture.amount,
+			currency: capture.currency,
+			network: ledgerNetwork(capture.provider),
 			applied: 0,
 			settlementExcess:
 				quantizeToShillingMinorUnits(capture.amount) - capture.amount,

@@ -9,7 +9,12 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 
 type RefundBalanceRow = Pick<
 	RefundResponse,
-	"id" | "amount" | "customer_id" | "payment_intent_id" | "from_balance"
+	| "id"
+	| "amount"
+	| "customer_id"
+	| "payment_intent_id"
+	| "provider"
+	| "from_balance"
 >;
 
 export const returnRefundBalance = async (
@@ -78,6 +83,7 @@ export const reclaimRefundBalance = async (
 			customerId: refund.customer_id,
 			refundId: refund.id,
 			paymentIntentId: refund.payment_intent_id,
+			provider: refund.provider,
 			amount: returned.amount,
 		},
 		writer,

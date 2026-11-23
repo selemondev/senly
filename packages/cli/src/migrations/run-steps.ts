@@ -134,6 +134,7 @@ const runStatements = async (
 	for await (const window of windowsOf(run, step)) {
 		for (const statement of step.statements(run.dialect, window)) {
 			try {
+				if (await statement.done?.(run.query)) continue;
 				await run.query(statement.sql, statement.params ?? []);
 			} catch (error) {
 				throw new CliError({

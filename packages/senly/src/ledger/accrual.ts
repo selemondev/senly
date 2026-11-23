@@ -1,10 +1,15 @@
+import type { CurrencyCode } from "@senly/shared";
 import { LedgerAccount, LedgerDirection } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
 import { getAdapterOperations } from "@/core/db/hooks";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 
-import { type LedgerGroup, postLedgerGroup } from "./ledger-writer";
+import {
+	type LedgerGroup,
+	type LedgerLeg,
+	postLedgerGroup,
+} from "./ledger-writer";
 import {
 	creditNoteReducedPosting,
 	creditNoteReductionVoidedPosting,
@@ -130,7 +135,11 @@ export const planInvoiceRecognition = (
 
 export const postInvoiceFinalized = async (
 	adapter: LedgerAdapter,
-	invoice: { id: string; subscription_id: string | null },
+	invoice: {
+		id: string;
+		currency: CurrencyCode;
+		subscription_id: string | null;
+	},
 	finalizedAt: Date,
 ): Promise<void> => {
 	const ops = getAdapterOperations(adapter);
@@ -162,6 +171,7 @@ export const postInvoiceFinalized = async (
 			receivable: plan.receivable,
 			revenue: plan.revenue,
 			deferred: plan.deferred,
+			currency: invoice.currency,
 			sourceId: invoice.id,
 		}),
 	);
@@ -226,11 +236,12 @@ export const withDeferredFirst = async (
 	if (taken === 0) return group;
 	const legs = group.legs.flatMap((leg) => {
 		if (leg !== revenueLeg) return [leg];
-		const split = [
+		const split: LedgerLeg[] = [
 			{
 				account: LedgerAccount.DEFERRED_REVENUE,
 				direction: LedgerDirection.DEBIT,
 				amount: taken,
+				currency: revenueLeg.currency,
 			},
 		];
 		if (revenueLeg.amount > taken) {
@@ -257,6 +268,21 @@ export const recognizeDueRevenue = async (
 		{ limit, sortBy: { field: "recognize_at", direction: "asc" } },
 	);
 	let recognized = 0;
+	const currencies = new Map<string, CurrencyCode>();
+	const invoiceCurrency = async (invoiceId: string): Promise<CurrencyCode> => {
+		const known = currencies.get(invoiceId);
+		if (known) return known;
+		const invoice = await ops.findOne("invoices", [
+			{ field: "id", value: invoiceId },
+		]);
+		if (!invoice) {
+			throw new Error(
+				`Revenue recognition slice names invoice ${invoiceId}, which does not exist.`,
+			);
+		}
+		currencies.set(invoiceId, invoice.currency);
+		return invoice.currency;
+	};
 	for (const slice of due) {
 		const done = await runWithTransaction(
 			adapter,
@@ -275,6 +301,7 @@ export const recognizeDueRevenue = async (
 					adapter,
 					revenueRecognizedPosting({
 						amount: Number(slice.amount),
+						currency: await invoiceCurrency(slice.invoice_id),
 						sourceId: slice.id,
 					}),
 				);
@@ -337,29 +364,39 @@ export const invoiceReceivable = async (
 
 export const postInvoiceVoided = async (
 	adapter: LedgerAdapter,
-	invoiceId: string,
+	invoice: { id: string; currency: CurrencyCode },
 ): Promise<void> => {
 	const ops = getAdapterOperations(adapter);
 	const finalized = await ops.count("ledger_entries", [
 		{ field: "source_type", value: "invoice" },
-		{ field: "source_id", value: invoiceId },
+		{ field: "source_id", value: invoice.id },
 	]);
 	if (finalized === 0) return;
-	const remaining = await invoiceReceivable(adapter, invoiceId);
+	const remaining = await invoiceReceivable(adapter, invoice.id);
 	if (remaining <= 0) return;
 	await postLedgerGroup(
 		adapter,
 		await withDeferredFirst(
 			adapter,
-			{ invoiceId },
-			invoiceVoidedPosting({ amount: remaining, sourceId: invoiceId }),
+			{ invoiceId: invoice.id },
+			invoiceVoidedPosting({
+				amount: remaining,
+				currency: invoice.currency,
+				sourceId: invoice.id,
+			}),
 		),
 	);
 };
 
 export const postCreditNoteReduction = async (
 	adapter: LedgerAdapter,
-	creditNote: { id: string; invoice_id: string; amount: number; tax: number },
+	creditNote: {
+		id: string;
+		invoice_id: string;
+		amount: number;
+		tax: number;
+		currency: CurrencyCode;
+	},
 ): Promise<void> => {
 	const net = creditNote.amount - creditNote.tax;
 	if (net <= 0) return;
@@ -368,14 +405,23 @@ export const postCreditNoteReduction = async (
 		await withDeferredFirst(
 			adapter,
 			{ invoiceId: creditNote.invoice_id },
-			creditNoteReducedPosting({ amount: net, sourceId: creditNote.id }),
+			creditNoteReducedPosting({
+				amount: net,
+				currency: creditNote.currency,
+				sourceId: creditNote.id,
+			}),
 		),
 	);
 };
 
 export const postCreditNoteReductionVoided = async (
 	adapter: LedgerAdapter,
-	creditNote: { id: string; amount: number; tax: number },
+	creditNote: {
+		id: string;
+		amount: number;
+		tax: number;
+		currency: CurrencyCode;
+	},
 ): Promise<void> => {
 	const net = creditNote.amount - creditNote.tax;
 	if (net <= 0) return;
@@ -383,6 +429,7 @@ export const postCreditNoteReductionVoided = async (
 		adapter,
 		creditNoteReductionVoidedPosting({
 			amount: net,
+			currency: creditNote.currency,
 			sourceId: `${creditNote.id}:void`,
 		}),
 	);

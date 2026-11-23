@@ -1,17 +1,18 @@
-import type { LedgerAccount } from "@senly/shared";
-
 import { createCursorPager } from "@/core/db/adapters/internal/pagination";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import type {
-	LedgerEntryListResponse,
-	LedgerEntryResponse,
+import {
+	type LedgerEntryListResponse,
+	type LedgerEntryResponse,
+	ledgerAccountFromPublished,
+	type PublishedLedgerAccount,
+	publishedLedgerAccount,
 } from "@/core/schemas";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
 import type { DbLedgerEntry } from "@/core/types/db/schema/db";
 
 export type LedgerEntryFilter = {
-	account?: LedgerAccount | undefined;
+	account?: PublishedLedgerAccount | undefined;
 	created_gte?: number | undefined;
 	created_lt?: number | undefined;
 	source_type?: string | undefined;
@@ -20,7 +21,12 @@ export type LedgerEntryFilter = {
 
 const filterWhere = (filter: LedgerEntryFilter): Where[] => {
 	const where: Where[] = [];
-	if (filter.account) where.push({ field: "account", value: filter.account });
+	if (filter.account) {
+		where.push({
+			field: "account",
+			value: ledgerAccountFromPublished(filter.account),
+		});
+	}
 	if (filter.created_gte !== undefined) {
 		where.push({
 			field: "created_at",
@@ -50,7 +56,7 @@ export const ledgerEntryResponse = (
 	id: addPrefix("ledger_entries", row.id),
 	object: "ledger_entry",
 	entry_group_id: row.entry_group_id,
-	account: row.account,
+	account: publishedLedgerAccount(row.account),
 	direction: row.direction,
 	amount: row.amount,
 	currency: row.currency,
