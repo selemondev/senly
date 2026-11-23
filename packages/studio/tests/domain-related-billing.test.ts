@@ -328,7 +328,7 @@ describe.skipIf(skip !== null)(
 				await q(
 					`insert into transactions
 					 (id, customer_id, payment_intent_id, amount, currency, type, status,
-					  payment_provider, provider_reference, description, created_at, updated_at)
+					  provider, provider_reference, description, created_at, updated_at)
 					 values ($1, $2, $3, $4, 'KES', $5, $6, 'DARAJA', $7, null, $8, $8)`,
 					[id, ada, intent, amount, type, status, reference, at(minute)],
 				);
@@ -341,7 +341,7 @@ describe.skipIf(skip !== null)(
 			] as const) {
 				await q(
 					`insert into payment_receipts
-					 (id, payment_provider, provider_transaction_id, payment_reference, amount,
+					 (id, provider, provider_transaction_id, payment_reference, amount,
 					  currency, provider_transaction_time, provider_recorded_at, receiver_account_id,
 					  payer_phone_number, normalized_payer_phone_number, payer_first_name,
 					  payer_last_name, matched_invoice_id, raw_payload, created_at, updated_at)
@@ -429,7 +429,7 @@ describe.skipIf(skip !== null)(
 			] as const) {
 				await q(
 					`insert into refunds
-					 (id, payment_intent_id, customer_id, amount, payment_provider, status, succeeded_at,
+					 (id, payment_intent_id, customer_id, amount, provider, status, succeeded_at,
 					  created_at, updated_at)
 					 values ($1, $2, $3, $4, 'DARAJA', $5, $6, $7, $7)`,
 					[
@@ -446,7 +446,7 @@ describe.skipIf(skip !== null)(
 
 			await q(
 				`insert into payouts
-				 (id, customer_id, amount, currency, status, payment_provider, phone_number,
+				 (id, customer_id, amount, currency, status, provider, phone_number,
 				  originator_conversation_id, created_at, updated_at)
 				 values ($1, $2, 1500, 'KES', 'PENDING', 'DARAJA', '254700000001',
 				         'orig-conv-0001', now(), now())`,
@@ -613,7 +613,7 @@ describe.skipIf(skip !== null)(
 			] as const) {
 				await q(
 					`insert into provider_callbacks
-					 (id, provider, route, kind, headers, outcome, outcome_code, result_code,
+					 (id, provider, route, kind, headers, outcome, outcome_code, provider_code,
 					  provider_reference, receipt_number, payment_intent_id, refund_id,
 					  created_at, updated_at)
 					 values ($1, 'DARAJA', '/callbacks/daraja', $2, '{}'::jsonb, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,

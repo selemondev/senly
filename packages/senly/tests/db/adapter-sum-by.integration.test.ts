@@ -70,7 +70,7 @@ describeIntegration("adapter sumBy", () => {
 		for (const [index, [customer, amount, status]] of payments.entries()) {
 			await database.pool.query(
 				`insert into transactions
-				   (id, customer_id, payment_intent_id, amount, status, payment_provider, provider_reference)
+				   (id, customer_id, payment_intent_id, amount, status, provider, provider_reference)
 				 values (gen_random_uuid(), $1, $2, $3, $4, 'DARAJA', $5)`,
 				[customer, INTENT, amount, status, `ref-${index}`],
 			);

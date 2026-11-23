@@ -160,7 +160,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				amount: 1_000,
 				type: Transaction.PAYMENT,
 				status: TransactionStatus.COMPLETED,
-				payment_provider: PaymentProviders.DARAJA,
+				provider: PaymentProviders.DARAJA,
 				provider_reference: receipt,
 			});
 			await postLedgerGroup(

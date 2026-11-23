@@ -34,7 +34,7 @@ export const createStkPaymentTransaction = async (
 		amount: paymentIntent.amount,
 		type: Transaction.PAYMENT,
 		status: TransactionStatus.COMPLETED,
-		payment_provider: PaymentProviders.DARAJA,
+		provider: PaymentProviders.DARAJA,
 		provider_reference: references.providerReference,
 		provider_metadata: { checkout_request_id: references.checkoutRequestId },
 		description: `Daraja STK payment ${paymentIntent.id}`,

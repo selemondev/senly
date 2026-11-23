@@ -695,7 +695,7 @@ export type LedgerEntryRow = {
 export type PayoutRow = {
 	id: string;
 	customer_id: string;
-	payment_provider: string;
+	provider: string;
 	amount: number;
 	from_balance: boolean;
 	currency: string;
@@ -720,7 +720,7 @@ export type PayoutRow = {
 
 export type PaymentReceiptRow = {
 	id: string;
-	payment_provider: string;
+	provider: string;
 	provider_transaction_id: string;
 	payment_reference: string;
 	amount: number;
@@ -746,7 +746,7 @@ export type PaymentReceiptRow = {
 };
 
 export type RefundRow = {
-	payment_provider: string;
+	provider: string;
 	id: string;
 	payment_intent_id: string;
 	transaction_id: string | null;
@@ -786,7 +786,7 @@ export type ProviderCallbackRow = {
 	response_body: unknown;
 	outcome: ProviderCallbackOutcome;
 	outcome_code: string | null;
-	result_code: string | null;
+	provider_code: string | null;
 	provider_reference: string | null;
 	receipt_number: string | null;
 	amount: number | null;
@@ -2833,7 +2833,7 @@ export const readRefundDetail = async (
 			reason: row.reason,
 			error: paymentErrorOf(row.last_error, () =>
 				paymentErrorSource(ctx.paymentRegistry, {
-					provider: row.payment_provider,
+					provider: row.provider,
 				}),
 			),
 			review: refundReviewOf(row.provider_metadata),
@@ -3206,7 +3206,7 @@ const toReceiptSummary = (
 	...links,
 	id: row.id,
 	match: receiptMatchOf(row, fundingIntentIds),
-	provider: row.payment_provider,
+	provider: row.provider,
 	receiptNumber: row.provider_transaction_id,
 	accountReference: row.payment_reference,
 	amount: row.amount,
@@ -3392,7 +3392,7 @@ const toProviderCallbackSummary = (
 	kind: row.kind,
 	outcome: row.outcome,
 	outcomeCode: row.outcome_code,
-	resultCode: row.result_code,
+	resultCode: row.provider_code,
 	amount: row.amount,
 	currency: DARAJA_CURRENCY,
 	providerReference: row.provider_reference,
@@ -7844,7 +7844,7 @@ export const readPayoutDetail = async (
 		callbacks.get(row.originator_conversation_id),
 	);
 	const failure = paymentErrorOf(row.last_error, () =>
-		paymentErrorSource(ctx.paymentRegistry, { provider: row.payment_provider }),
+		paymentErrorSource(ctx.paymentRegistry, { provider: row.provider }),
 	);
 	return {
 		payout: {

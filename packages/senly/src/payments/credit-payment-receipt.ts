@@ -190,7 +190,7 @@ export const findStkPaymentIntentForReceipt = async (
 		"provider_callbacks",
 		[
 			{ field: "kind", value: ProviderCallbackKind.STK },
-			{ field: "result_code", value: "0" },
+			{ field: "provider_code", value: "0" },
 			{ field: "receipt_number", value: receipt.provider_transaction_id },
 		],
 		{ limit: 20 },
@@ -802,7 +802,7 @@ export const creditPaymentReceipt = async (
 				amount: row.amount,
 				type: Transaction.PAYMENT,
 				status: TransactionStatus.COMPLETED,
-				payment_provider: PaymentProviders.DARAJA,
+				provider: PaymentProviders.DARAJA,
 				provider_reference: receiptNumber,
 				provider_metadata: { payment_receipt_id: publicReceiptId },
 				description: `Daraja paybill payment ${receiptNumber} kept as customer balance`,

@@ -25,10 +25,10 @@ const PROVIDER_FIELDS: Partial<Record<ModelName, string>> = {
 	payment_reservation_groups: "provider",
 	payment_intents: "payment_provider",
 	payment_methods: "payment_provider",
-	payment_receipts: "payment_provider",
-	payouts: "payment_provider",
-	refunds: "payment_provider",
-	transactions: "payment_provider",
+	payment_receipts: "provider",
+	payouts: "provider",
+	refunds: "provider",
+	transactions: "provider",
 };
 
 export type AdapterOperations = ReturnType<typeof getAdapterOperations>;

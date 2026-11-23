@@ -508,7 +508,7 @@ export type ProviderCallbackInsert = {
 	body_sha256: string | null;
 	body_truncated: boolean;
 	provider_reference?: string | null;
-	result_code?: string | null;
+	provider_code?: string | null;
 	amount?: number | null;
 	payment_intent_id?: string | null;
 };
@@ -522,7 +522,7 @@ export type ProviderCallbackPatch = Partial<{
 	response_body: unknown;
 	outcome: ProviderCallbackOutcome;
 	outcome_code: string | null;
-	result_code: string | null;
+	provider_code: string | null;
 	provider_reference: string | null;
 	receipt_number: string | null;
 	amount: number | null;
@@ -2205,7 +2205,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		amount: number;
 		type: Transaction;
 		status: TransactionStatus;
-		payment_provider: Providers;
+		provider: Providers;
 		provider_reference: string;
 		provider_metadata?: Record<string, unknown>;
 		description?: string;

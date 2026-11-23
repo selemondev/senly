@@ -144,17 +144,7 @@ export type DbProviderCallback = {
 	id: string;
 	provider: string;
 	route: string;
-	kind:
-		| "stk"
-		| "transaction_status"
-		| "transaction_status_timeout"
-		| "reversal"
-		| "b2c_result"
-		| "account_balance_result"
-		| "c2b_validation"
-		| "c2b_confirmation"
-		| "pull"
-		| "unknown";
+	kind: string;
 	source_ip: string | null;
 	headers: unknown;
 	token_present: boolean;
@@ -174,7 +164,7 @@ export type DbProviderCallback = {
 		| "failed"
 		| "interim_result";
 	outcome_code: string | null;
-	result_code: string | null;
+	provider_code: string | null;
 	provider_reference: string | null;
 	receipt_number: string | null;
 	amount: number | null;
@@ -420,7 +410,7 @@ export type DbProviderCallbackInsert = Omit<
 	| "response_body"
 	| "outcome"
 	| "outcome_code"
-	| "result_code"
+	| "provider_code"
 	| "provider_reference"
 	| "receipt_number"
 	| "amount"
@@ -448,7 +438,7 @@ export type DbProviderCallbackInsert = Omit<
 			| "response_body"
 			| "outcome"
 			| "outcome_code"
-			| "result_code"
+			| "provider_code"
 			| "provider_reference"
 			| "receipt_number"
 			| "amount"

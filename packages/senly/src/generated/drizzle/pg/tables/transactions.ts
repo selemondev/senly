@@ -35,7 +35,7 @@ export const transactionSchema: any = pgTable(
 		currency: currencyType("currency").notNull().default("KES"),
 		type: transactionType("type").notNull().default("PAYMENT"),
 		status: transactionStatus("status").notNull().default("PENDING"),
-		paymentProvider: varchar("payment_provider", { length: 50 }).notNull(),
+		provider: varchar("provider", { length: 50 }).notNull(),
 		providerReference: varchar("provider_reference", { length: 255 }).notNull(),
 		providerMetadata: jsonb("provider_metadata"),
 		description: text("description"),

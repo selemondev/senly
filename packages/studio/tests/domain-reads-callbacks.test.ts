@@ -34,7 +34,7 @@ const callbackRow = (
 	response_body: null,
 	outcome: "processed",
 	outcome_code: null,
-	result_code: null,
+	provider_code: null,
 	provider_reference: null,
 	receipt_number: null,
 	amount: null,
@@ -51,7 +51,7 @@ const callbackRow = (
 
 const payoutRow = (tail: number, patch: Partial<PayoutRow>): PayoutRow => ({
 	id: uuid(tail),
-	payment_provider: "DARAJA",
+	provider: "DARAJA",
 	customer_id: uuid(900),
 	amount: 150_000,
 	currency: "KES",
@@ -148,7 +148,7 @@ describe("studio callback list rows", () => {
 			callbacks: [
 				callbackRow(1, {
 					body: stkBody,
-					result_code: "1032",
+					provider_code: "1032",
 					provider_reference: "ws_CO_0001",
 					payment_intent_id: uuid(50),
 				}),
@@ -187,7 +187,7 @@ describe("studio callback list rows", () => {
 				callbackRow(3, {
 					kind: "b2c_result",
 					provider_reference: "orig-77",
-					result_code: "0",
+					provider_code: "0",
 				}),
 			],
 			payouts: [payoutRow(77, { originator_conversation_id: "orig-77" })],

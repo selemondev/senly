@@ -3099,7 +3099,7 @@ const MIDDLE_NAMES = [
 
 const PAYMENT_RECEIPT_COLUMNS = [
 	"id",
-	"payment_provider",
+	"provider",
 	"provider_transaction_id",
 	"payment_reference",
 	"amount",
@@ -3529,7 +3529,7 @@ const seedCustomerBalance = async (core: Core) => {
 			"currency",
 			"type",
 			"status",
-			"payment_provider",
+			"provider",
 			"provider_reference",
 			"provider_metadata",
 			"description",
@@ -3624,7 +3624,7 @@ const seedCustomerBalance = async (core: Core) => {
 			"currency",
 			"reason",
 			"status",
-			"payment_provider",
+			"provider",
 			"provider_reference",
 			"provider_metadata",
 			"idempotency_key",

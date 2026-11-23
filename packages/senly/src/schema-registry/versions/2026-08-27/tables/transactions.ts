@@ -30,9 +30,7 @@ export const transactionSchema = defineTable(
 			})
 			.default("PENDING")
 			.notNull(),
-		paymentProvider: column
-			.string("payment_provider", { length: 50 })
-			.notNull(),
+		provider: column.string("provider", { length: 50 }).notNull(),
 		providerReference: column
 			.string("provider_reference", { length: 255 })
 			.notNull(),

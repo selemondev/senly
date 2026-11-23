@@ -242,7 +242,7 @@ describe.skipIf(skip !== null)(
 				await kit.pool.query(
 					`insert into transactions
 					 (id, customer_id, payment_intent_id, amount, currency, type, status,
-					  payment_provider, provider_reference, description, created_at, updated_at)
+					  provider, provider_reference, description, created_at, updated_at)
 					 values ($1, $2, $3, 250000, 'KES', 'PAYMENT', 'COMPLETED', 'DARAJA', $4, null, $5, $5)`,
 					[
 						transaction.id,
@@ -257,7 +257,7 @@ describe.skipIf(skip !== null)(
 			for (const [index, receipt] of RECEIPTS.entries()) {
 				await kit.pool.query(
 					`insert into payment_receipts
-					 (id, payment_provider, provider_transaction_id, payment_reference, amount, currency,
+					 (id, provider, provider_transaction_id, payment_reference, amount, currency,
 					  provider_transaction_time, provider_recorded_at, receiver_account_id,
 					  receiver_reference, account_balance_snapshot, external_reference,
 					  payer_phone_number, normalized_payer_phone_number, payer_phone_number_is_masked,

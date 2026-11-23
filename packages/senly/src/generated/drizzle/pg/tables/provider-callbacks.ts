@@ -16,7 +16,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { providerCallbackKind, providerCallbackOutcome } from "../enums";
+import { providerCallbackOutcome } from "../enums";
 import { paymentIntentSchema } from "./invoices__payment-intents";
 import { paymentReceiptSchema } from "./payment-receipts";
 import { providerEventRecordSchema } from "./provider-event-records";
@@ -31,7 +31,7 @@ export const providerCallbackSchema: any = pgTable(
 			.$defaultFn(() => uuidv7()),
 		provider: varchar("provider", { length: 50 }).notNull(),
 		route: varchar("route", { length: 255 }).notNull(),
-		kind: providerCallbackKind("kind").notNull().default("unknown"),
+		kind: varchar("kind", { length: 50 }).notNull().default("unknown"),
 		sourceIp: varchar("source_ip", { length: 64 }),
 		headers: jsonb("headers").notNull(),
 		tokenPresent: boolean("token_present").notNull().default(false),
@@ -43,7 +43,7 @@ export const providerCallbackSchema: any = pgTable(
 		responseBody: jsonb("response_body"),
 		outcome: providerCallbackOutcome("outcome").notNull().default("received"),
 		outcomeCode: varchar("outcome_code", { length: 100 }),
-		resultCode: varchar("result_code", { length: 20 }),
+		providerCode: varchar("provider_code", { length: 20 }),
 		providerReference: varchar("provider_reference", { length: 255 }),
 		receiptNumber: varchar("receipt_number", { length: 64 }),
 		amount: integer("amount"),

@@ -632,7 +632,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 					currency: intent.currency,
 					reason: "OTHER",
 					status: RefundStatus.PROCESSING,
-					payment_provider: intent.payment_provider,
+					provider: intent.payment_provider,
 					description: `Unused time on canceled subscription ${addPrefix("subscriptions", subscription.id)}`,
 					idempotency_key: `subscription_cancel:${subscription.id}:${intent.id}`,
 					test_clock_id: intent.test_clock_id,

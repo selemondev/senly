@@ -45,7 +45,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					payment_intent_id: uuidv7(),
 					customer_id: uuidv7(),
 					amount: 100,
-					payment_provider: "DARAJA",
+					provider: "DARAJA",
 					...fields,
 				};
 				await connection.query("insert into `refunds` set ?", [row]);

@@ -16,7 +16,7 @@ const CUSTOMER_ID = `cus_${CUSTOMER_UUID}`;
 const row = (tail: number, patch: Partial<PayoutRow> = {}): PayoutRow => ({
 	id: uuid(tail),
 	customer_id: CUSTOMER_UUID,
-	payment_provider: "DARAJA",
+	provider: "DARAJA",
 	amount: 150_000,
 	currency: "KES",
 	status: "PENDING",
@@ -327,7 +327,7 @@ describe("readPayoutDetail", () => {
 			kind: "b2c_result",
 			outcome: "processed",
 			outcome_code: null,
-			result_code: "0",
+			provider_code: "0",
 			provider: "DARAJA",
 			amount: 150_000,
 			provider_reference: "orig-5",

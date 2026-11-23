@@ -35,7 +35,7 @@ export const payoutSchema: any = pgTable(
 		fromBalance: boolean("from_balance").notNull().default(false),
 		currency: currencyType("currency").notNull().default("KES"),
 		status: payoutStatus("status").notNull().default("PENDING"),
-		paymentProvider: varchar("payment_provider", { length: 50 }).notNull(),
+		provider: varchar("provider", { length: 50 }).notNull(),
 		phoneNumber: varchar("phone_number", { length: 20 }).notNull(),
 		receiverPartyPublicName: varchar("receiver_party_public_name", {
 			length: 255,

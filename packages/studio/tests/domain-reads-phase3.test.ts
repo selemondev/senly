@@ -131,7 +131,7 @@ describe.skipIf(skip !== null)(
 				await kit.pool.query(
 					`insert into transactions
 					 (id, customer_id, payment_intent_id, amount, currency, type, status,
-					  payment_provider, provider_reference, description, created_at, updated_at)
+					  provider, provider_reference, description, created_at, updated_at)
 					 values ($1, $2, $3, $4, 'KES', $5, $6, 'DARAJA', $7, $8, $9, $9)`,
 					[
 						id,

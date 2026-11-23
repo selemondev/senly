@@ -318,7 +318,7 @@ export const providerCallbackResponse = (
 	response_body: result.response_body,
 	outcome: result.outcome as ProviderCallbackOutcome,
 	outcome_code: result.outcome_code,
-	result_code: result.result_code,
+	result_code: result.provider_code,
 	provider_reference: result.provider_reference,
 	receipt_number: result.receipt_number,
 	amount: result.amount,

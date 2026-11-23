@@ -813,7 +813,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 						amount: result.callback.transaction_amount,
 						type: Transaction.PAYMENT,
 						status: TransactionStatus.COMPLETED,
-						payment_provider: PaymentProviders.DARAJA,
+						provider: PaymentProviders.DARAJA,
 						provider_reference: result.callback.transaction_id,
 						provider_metadata: c2bPaymentMetadata(result.callback),
 						description: `Daraja payment for invoice ${invoice.number}`,

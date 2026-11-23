@@ -269,7 +269,7 @@ describe.skipIf(skip !== null)(
 				await kit.pool.query(
 					`insert into transactions
 					 (id, customer_id, payment_intent_id, amount, currency, type, status,
-					  payment_provider, provider_reference, created_at, updated_at)
+					  provider, provider_reference, created_at, updated_at)
 					 values (gen_random_uuid(), $1, $2, $3, 'KES', $4, $5, 'DARAJA', 'SEED-' || gen_random_uuid(), now(), now())`,
 					[rowId(ada), rowId(intents[0] ?? ""), amount, type, status],
 				);
@@ -293,7 +293,7 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				`insert into transactions
 				 (id, customer_id, payment_intent_id, amount, currency, type, status,
-				  payment_provider, provider_reference, created_at, updated_at)
+				  provider, provider_reference, created_at, updated_at)
 				 select gen_random_uuid(), $1, $2, n, 'KES', 'PAYMENT', 'COMPLETED',
 				  'DARAJA', 'MANY-' || n, now(), now()
 				 from generate_series(1, $3::int) as n`,
