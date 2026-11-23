@@ -119,6 +119,8 @@ import type {
 	DbProviderCallbackInsert,
 	DbProviderEventRecord,
 	DbProviderEventRecordInsert,
+	DbProviderWatchCursor,
+	DbProviderWatchCursorInsert,
 	DbRefund,
 	DbRefundInsert,
 	DbRevenueRecognitionSlice,
@@ -328,6 +330,11 @@ export type ModelMap = {
 		select: DbProviderEventRecord;
 		insert: DbProviderEventRecordInsert;
 		update: DefaultUpdate<DbProviderEventRecordInsert>;
+	};
+	provider_watch_cursors: {
+		select: DbProviderWatchCursor;
+		insert: DbProviderWatchCursorInsert;
+		update: DefaultUpdate<DbProviderWatchCursorInsert>;
 	};
 	webhook_endpoints: {
 		select: DbWebhookEndpoint;

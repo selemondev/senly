@@ -63,6 +63,7 @@ import type { CustomerPortalSessionMethods } from "@/core/db/adapters/internal/c
 import type { DiscountCodeMethods } from "@/core/db/adapters/internal/discount-codes";
 import type { GuestCustomerMethods } from "@/core/db/adapters/internal/guest-customers";
 import type { LimitUsageMethods } from "@/core/db/adapters/internal/limit-usage";
+import type { ProviderWatchCursorMethods } from "@/core/db/adapters/internal/provider-watch-cursors";
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import type { MeterRollupRebuild } from "@/core/metering/rollups";
@@ -682,7 +683,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		BenefitPortalSessionMethods,
 		DiscountCodeMethods,
 		GuestCustomerMethods,
-		LimitUsageMethods {
+		LimitUsageMethods,
+		ProviderWatchCursorMethods {
 	createAgentIdentity(
 		identity: AgentIdentityCreateRequest,
 	): Promise<AgentIdentityRecord>;

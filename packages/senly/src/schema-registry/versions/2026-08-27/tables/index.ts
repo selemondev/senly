@@ -59,6 +59,7 @@ import { productBenefitSchema } from "./product-benefits";
 import { productSchema } from "./products";
 import { providerCallbackSchema } from "./provider-callbacks";
 import { providerEventRecordSchema } from "./provider-event-records";
+import { providerWatchCursorSchema } from "./provider-watch-cursors";
 import { refundSchema } from "./refunds";
 import { revenueRecognitionSliceSchema } from "./revenue-recognition-slices";
 import { sessionEventSchema } from "./session-events";
@@ -134,6 +135,7 @@ export { productBenefitSchema } from "./product-benefits";
 export { productSchema } from "./products";
 export { providerCallbackSchema } from "./provider-callbacks";
 export { providerEventRecordSchema } from "./provider-event-records";
+export { providerWatchCursorSchema } from "./provider-watch-cursors";
 export { refundSchema } from "./refunds";
 export { revenueRecognitionSliceSchema } from "./revenue-recognition-slices";
 export { sessionEventSchema } from "./session-events";
@@ -185,6 +187,7 @@ export const tables_2026_08_27 = {
 	paymentReservationGroupSchema: paymentReservationGroupSchema,
 	paymentAttemptMatchKeySchema: paymentAttemptMatchKeySchema,
 	paymentInstanceStateSchema: paymentInstanceStateSchema,
+	providerWatchCursorSchema: providerWatchCursorSchema,
 	transactionSchema: transactionSchema,
 	paymentReceiptSchema: paymentReceiptSchema,
 	providerEventRecordSchema: providerEventRecordSchema,

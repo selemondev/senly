@@ -111,6 +111,8 @@ create type "payment_attempt_status" as enum ('STARTED', 'PENDING', 'OUTCOME_UNK
 
 create type "payment_instance_mode" as enum ('live', 'test');
 
+create type "provider_watch_cursor_status" as enum ('ACTIVE', 'PAUSED', 'FAILING');
+
 create table "customers" (
   "id" uuid not null primary key,
   "payment_method_id" text collate pg_catalog.ucs_basic,
@@ -2465,3 +2467,20 @@ create table "payment_instance_state" (
   constraint "payment_instance_state_singleton_check" check ("singleton" = true),
   constraint "senly_domain_b00ce14b" check ("set_at" is null or (isfinite("set_at") and "set_at" >= '1000-01-01 00:00:00.000000+00' and "set_at" <= '9999-12-31 23:59:59.499999+00'))
 );
+
+create table "provider_watch_cursors" (
+  "id" uuid not null primary key,
+  "provider" varchar(50) collate pg_catalog.ucs_basic not null,
+  "network" varchar(64) collate pg_catalog.ucs_basic not null,
+  "account" varchar(128) collate pg_catalog.ucs_basic not null,
+  "stream" varchar(64) collate pg_catalog.ucs_basic not null,
+  "status" "provider_watch_cursor_status" not null default 'ACTIVE',
+  "position_order" decimal(38, 0) not null,
+  "position_token" text collate pg_catalog.ucs_basic not null,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "senly_domain_b783f4f2" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_58bef88b" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create unique index "provider_watch_cursor_stream_idx" on "provider_watch_cursors" ("provider", "network", "account", "stream");

@@ -20,6 +20,7 @@ const PROVIDER_FIELDS: Partial<Record<ModelName, string>> = {
 	agent_quotes: "provider",
 	provider_callbacks: "provider",
 	provider_event_records: "provider",
+	provider_watch_cursors: "provider",
 	payment_attempts: "provider",
 	payment_attempt_match_keys: "provider",
 	payment_reservation_groups: "provider",

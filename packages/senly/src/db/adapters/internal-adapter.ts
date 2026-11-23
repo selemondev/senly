@@ -46,6 +46,7 @@ import { createPaymentReceiptsMethods } from "@/core/db/adapters/internal/paymen
 import { createPayoutMethods } from "@/core/db/adapters/internal/payouts";
 import { createProductsMethods } from "@/core/db/adapters/internal/products";
 import { createProviderRecordsMethods } from "@/core/db/adapters/internal/provider-records";
+import { createProviderWatchCursorMethods } from "@/core/db/adapters/internal/provider-watch-cursors";
 import { createRefundsMethods } from "@/core/db/adapters/internal/refunds";
 import {
 	buildInvoiceResponseWithLines,
@@ -142,6 +143,7 @@ export const createInternalAdapter = (
 		...createPaymentReceiptsMethods(ctx),
 		...createProductsMethods(ctx),
 		...createProviderRecordsMethods(ctx),
+		...createProviderWatchCursorMethods(ctx),
 		...createRefundsMethods(ctx),
 		...createSubscriptionBillingMethods(ctx),
 		...createSubscriptionItemsMethods(ctx),

@@ -60,6 +60,7 @@ export * from "./tables/prices__products";
 export * from "./tables/product-benefits";
 export * from "./tables/provider-callbacks";
 export * from "./tables/provider-event-records";
+export * from "./tables/provider-watch-cursors";
 export * from "./tables/refunds";
 export * from "./tables/revenue-recognition-slices";
 export * from "./tables/session-events";
