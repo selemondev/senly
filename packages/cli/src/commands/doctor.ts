@@ -9,7 +9,11 @@ import {
 	foldNetworkChecks,
 	type InstanceMode,
 	type NetworkCheckRow,
+	LossyDecimalError,
+	openPoolReader,
 	type ProvidersReport,
+	refuseLossyDecimals,
+	type SenlyOptions,
 } from "@senly/core";
 import { SenlyEnvEncryptedError } from "@senly/core/errors";
 import { checkTunnelPermission } from "@senly/core/plugins";
@@ -75,6 +79,7 @@ export const CHECK_IDS = [
 	"secret",
 	"packages",
 	"database",
+	"decimals",
 	"redis",
 	"schema",
 	"migration",
@@ -147,6 +152,7 @@ const TITLES = {
 	secret: "Webhook secret",
 	packages: "Packages",
 	database: "Database",
+	decimals: "Decimals",
 	redis: "Redis",
 	schema: "Schema",
 	migration: "Migration",
@@ -426,6 +432,39 @@ const checkEndpointSecrets = async (
 			? "No endpoint has its own secret"
 			: `Secrets of ${opened} endpoint${opened === 1 ? "" : "s"} open with the instance secret`,
 	);
+};
+
+const checkDecimals = async (
+	database: Database,
+	configured: SenlyOptions["database"],
+): Promise<Check> => {
+	try {
+		const reader = (await openPoolReader(configured)) ?? {
+			dialect: database.dialect,
+			rows: async (statement: string) => (await database.query(statement)).rows,
+		};
+		await within(
+			refuseLossyDecimals(reader),
+			DATABASE_TIMEOUT_MS,
+			`No answer within ${DATABASE_TIMEOUT_MS / 1000}s`,
+		);
+	} catch (error) {
+		if (error instanceof LossyDecimalError) {
+			return {
+				id: "decimals",
+				status: "fail",
+				message: describeError(error),
+				fix: `remove the custom pg NUMERIC (type 1700) parser or the mysql2 decimalNumbers option, then rerun ${rerun()}`,
+			};
+		}
+		return {
+			id: "decimals",
+			status: "fail",
+			message: `Couldn't read a decimal value back: ${describeError(error)}`,
+			fix: `check the database connection, then rerun ${rerun()}`,
+		};
+	}
+	return pass("decimals", "A 38-digit decimal reads back unchanged");
 };
 
 const checkSharedEndpoints = async (database: Database): Promise<Check> => {
@@ -1010,7 +1049,7 @@ const checkMigration = async (
 };
 
 interface DatabaseChecks {
-	checks: [Check, Check, Check, Check, Check];
+	checks: [Check, Check, Check, Check, Check, Check];
 	storedMode: InstanceMode | null | undefined;
 }
 
@@ -1040,6 +1079,7 @@ const checkDatabase = async (
 							? fixText(error)
 							: `edit the database option in ${shown}, then rerun ${rerun()}`,
 				},
+				skipped("decimals", "the database isn't connected", notConnected),
 				skipped("schema", "the database isn't connected", notConnected),
 				skipped("migration", "the database isn't connected", notConnected),
 				skipped(
@@ -1093,6 +1133,7 @@ const checkDatabase = async (
 					},
 					target,
 				),
+				skipped("decimals", "the database isn't connected", notConnected),
 				skipped("schema", "the database isn't connected", notConnected),
 				skipped("migration", "the database isn't connected", notConnected),
 				skipped(
@@ -1113,6 +1154,11 @@ const checkDatabase = async (
 		pass("database", `Connected (${database.dialect})`),
 		target,
 	);
+	const decimals = await checkDecimals(
+		database,
+		// SAFETY: openDatabase accepted this value as a pg Pool, a mysql2 pool or a Kysely config, each a shape the database option allows.
+		config.instance.options.database as SenlyOptions["database"],
+	);
 	const migration = await checkMigration(database, config);
 	const storedMode = await readInstanceMode(database).catch(() => undefined);
 	const schemaFix = `fix the schema check, then rerun ${rerun()}`;
@@ -1132,6 +1178,7 @@ const checkDatabase = async (
 				storedMode,
 				checks: [
 					reached,
+					decimals,
 					pass("schema", "Schema is up to date"),
 					migration,
 					secret === null
@@ -1157,6 +1204,7 @@ const checkDatabase = async (
 			storedMode,
 			checks: [
 				reached,
+				decimals,
 				{
 					id: "schema",
 					status: "fail",
@@ -1172,6 +1220,7 @@ const checkDatabase = async (
 			storedMode,
 			checks: [
 				reached,
+				decimals,
 				{
 					id: "schema",
 					status: "fail",
@@ -1329,6 +1378,7 @@ export const runChecks = async (opts: {
 		const fix = `fix the config check, then rerun ${rerun()}`;
 		checks.push(
 			skipped("database", "the config didn't load", fix),
+			skipped("decimals", "the config didn't load", fix),
 			redis,
 			skipped("schema", "the config didn't load", fix),
 			skipped("migration", "the config didn't load", fix),
@@ -1344,12 +1394,20 @@ export const runChecks = async (opts: {
 
 	const shown = relative(opts.cwd, config.path) || config.path;
 	const {
-		checks: [database, schema, migration, endpointSecrets, sharedEndpoints],
+		checks: [
+			database,
+			decimals,
+			schema,
+			migration,
+			endpointSecrets,
+			sharedEndpoints,
+		],
 		storedMode,
 	} = await checkDatabase(config, shown, instanceSecret(env, config), deps);
 	const { report, check: providerReport } = await providers(storedMode ?? null);
 	checks.push(
 		database,
+		decimals,
 		redis,
 		schema,
 		migration,

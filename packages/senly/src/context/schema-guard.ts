@@ -2,9 +2,12 @@ import {
 	ApiError,
 	SchemaMigratingError,
 	SchemaVersionMismatchError,
+	SenlyError,
 } from "@senly/errors";
+import * as z from "zod";
 
 import type { SqlReader } from "@/core/db/adapters/get-adapter";
+import { DECIMAL_GUIDANCE } from "@/core/db/runtime/decimal";
 import {
 	SENLY_RETIRED_SCHEMA_VERSIONS,
 	SENLY_SCHEMA_VERSION,
@@ -115,6 +118,42 @@ export const refuseUnservableSchema = async (
 	}
 	const missing = await missingFromSchema(reader);
 	if (missing.length > 0) throw new SchemaIncompleteError(missing);
+};
+
+export const DECIMAL_PROBE = "12345678901234567890123456789012345678";
+
+const DECIMAL_PROBE_SQL: Record<SqlReader["dialect"], string> = {
+	postgres: `select cast(${DECIMAL_PROBE} as numeric(38, 0)) as value`,
+	mysql: `select cast(${DECIMAL_PROBE} as decimal(38,0)) as value`,
+};
+
+const readBackSchema = z.union([
+	z.string().transform((value) => `the string "${value}"`),
+	z.bigint().transform((value) => `the bigint ${value}`),
+	z.number().transform((value) => `the number ${value}`),
+	z.null().transform(() => "null"),
+	z.undefined().transform(() => "no value"),
+]);
+
+export class LossyDecimalError extends SenlyError {
+	readonly readBack: string;
+
+	constructor(readBack: string) {
+		super(
+			`The database pool read the 38-digit value ${DECIMAL_PROBE} back as ${readBack}; ${DECIMAL_GUIDANCE}`,
+		);
+		this.name = "LossyDecimalError";
+		this.readBack = readBack;
+	}
+}
+
+export const refuseLossyDecimals = async (reader: SqlReader): Promise<void> => {
+	const [row] = await reader.rows(DECIMAL_PROBE_SQL[reader.dialect]);
+	if (row?.value === DECIMAL_PROBE) return;
+	const readBack = readBackSchema.safeParse(row?.value);
+	throw new LossyDecimalError(
+		readBack.success ? readBack.data : "a value of another type",
+	);
 };
 
 export const watchSchemaVersion = (

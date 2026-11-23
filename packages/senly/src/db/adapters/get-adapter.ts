@@ -3,7 +3,7 @@ import { sql as drizzleSql } from "drizzle-orm";
 import { type Kysely, sql as kyselySql } from "kysely";
 import type { Pool } from "pg";
 
-import type { MySqlPool } from "@/core/db/runtime";
+import type { MySqlPool, RuntimeClient } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
@@ -32,6 +32,32 @@ const rowsOf = (result: unknown): SqlRow[] => {
 			: undefined;
 	// SAFETY: pg and Kysely resolve to { rows } and mysql2 to [rows, fields]; each row is a plain column-to-value object.
 	return Array.isArray(rows) ? (rows as SqlRow[]) : [];
+};
+
+const drizzleReader = (
+	dialect: SqlReader["dialect"],
+	client: Pick<RuntimeClient, "execute">,
+): SqlReader => ({
+	dialect,
+	rows: async (statement) =>
+		rowsOf(await client.execute(drizzleSql.raw(statement))),
+});
+
+export const openPoolReader = async (
+	database: SenlyOptions["database"],
+): Promise<SqlReader | null> => {
+	if ("db" in database || "dialect" in database) return null;
+	if ("connect" in database) {
+		const { drizzle } = await import("drizzle-orm/node-postgres");
+		// SAFETY: a database option with connect and no Kysely keys is the pg Pool getAdapter hands to the Postgres runtime.
+		return drizzleReader("postgres", drizzle(database as never));
+	}
+	if ("getConnection" in database) {
+		const { drizzle } = await import("drizzle-orm/mysql2");
+		// SAFETY: a database option with getConnection is the mysql2 pool getAdapter hands to the MySQL runtime, which passes it to drizzle the same way.
+		return drizzleReader("mysql", drizzle({ client: database as never }));
+	}
+	return null;
 };
 
 export const getAdapter = async (
@@ -70,11 +96,7 @@ export const getAdapter = async (
 			const runtime = await createPostgresRuntime(db as unknown as Pool, {
 				portableSchema: senlySchema,
 			});
-			reader = {
-				dialect: "postgres",
-				rows: async (statement) =>
-					rowsOf(await runtime.client.execute(drizzleSql.raw(statement))),
-			};
+			reader = drizzleReader("postgres", runtime.client);
 			return drizzleAdapter(runtime)(opts);
 		}
 
@@ -83,11 +105,7 @@ export const getAdapter = async (
 			const runtime = await createMySqlRuntime(db as unknown as MySqlPool, {
 				portableSchema: senlySchema,
 			});
-			reader = {
-				dialect: "mysql",
-				rows: async (statement) =>
-					rowsOf(await runtime.client.execute(drizzleSql.raw(statement))),
-			};
+			reader = drizzleReader("mysql", runtime.client);
 			return drizzleAdapter(runtime)(opts);
 		}
 

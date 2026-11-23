@@ -13,7 +13,10 @@ import {
 	withRequestIdHeader,
 } from "@/core/api/middlewares/request-id";
 import { realClock } from "@/core/context/clock";
-import { SchemaIncompleteError } from "@/core/context/schema-guard";
+import {
+	LossyDecimalError,
+	SchemaIncompleteError,
+} from "@/core/context/schema-guard";
 
 export type NotReadyReason = "schema_version_mismatch" | "migrating";
 
@@ -236,7 +239,7 @@ export const startOnceSchemaServes = <
 						loggedAt = now;
 						report.held(error);
 					}
-				} else if (refused !== null) {
+				} else if (refused !== null && !(error instanceof LossyDecimalError)) {
 					report.recheckFailed(
 						error instanceof Error ? error : new Error(String(error)),
 					);

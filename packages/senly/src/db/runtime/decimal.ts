@@ -5,7 +5,7 @@ import * as pg from "drizzle-orm/pg-core";
 
 type DecimalConfig = { precision: number; scale: number };
 
-const DECIMAL_GUIDANCE =
+export const DECIMAL_GUIDANCE =
 	"decimal columns must reach Senly as strings. Remove any custom pg NUMERIC (type 1700) parser and the mysql2 `decimalNumbers` option.";
 
 export const decimalDataType = (

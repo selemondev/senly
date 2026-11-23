@@ -169,7 +169,11 @@ const byId = (checks: Check[], id: CheckId): Check => {
 
 const emptyPostgres = (): Database => {
 	const query: QueryFn = async (sql) => ({
-		rows: sql.includes("current_schema() as name") ? [{ name: "public" }] : [],
+		rows: sql.includes("current_schema() as name")
+			? [{ name: "public" }]
+			: sql.includes("numeric(38, 0)")
+				? [{ value: "12345678901234567890123456789012345678" }]
+				: [],
 	});
 	return {
 		dialect: "postgres",
@@ -186,6 +190,7 @@ const IDS: CheckId[] = [
 	"secret",
 	"packages",
 	"database",
+	"decimals",
 	"redis",
 	"schema",
 	"migration",
@@ -256,7 +261,7 @@ describe("doctor", () => {
 		expect(text).toContain("Fix: add SENLY_WEBHOOK_SECRET to .env");
 		expect(text).toMatch(/[✓+] Runtime\s+/);
 		expect(text).toMatch(/! Routes\s+/);
-		expect(text).toMatch(/\d+ of 15 checks failed\./);
+		expect(text).toMatch(/\d+ of 16 checks failed\./);
 	});
 
 	it("writes the check document on stdout and the failure on stderr", async () => {
@@ -289,7 +294,7 @@ describe("doctor", () => {
 			reason: "checks_failed",
 			data: { outcome: "failed" },
 		});
-		expect(failure.message).toMatch(/^\d+ of 15 checks failed\./);
+		expect(failure.message).toMatch(/^\d+ of 16 checks failed\./);
 	});
 
 	it("fails on an op:// reference in an env file without printing it", async () => {
@@ -506,6 +511,33 @@ describe("doctor", () => {
 		expect(byId(checks, "database")).toMatchObject({ status: "fail" });
 		expect(byId(checks, "database").message).toContain("ECONNREFUSED");
 		expect(byId(checks, "schema").status).toBe("skip");
+	});
+
+	it("fails the decimals check when the pool reads the 38-digit literal back as a number", async () => {
+		await billing(`{ database: {} }`);
+		const healthy = emptyPostgres();
+
+		const checks = await runChecks({
+			cwd: dir,
+			deps: {
+				openDatabase: async () => ({
+					...healthy,
+					query: async (sql, params) =>
+						sql.includes("numeric(38, 0)")
+							? { rows: [{ value: 1.2345678901234568e37 }] }
+							: healthy.query(sql, params),
+				}),
+			},
+		});
+
+		expect(byId(checks, "decimals")).toEqual({
+			id: "decimals",
+			status: "fail",
+			message:
+				"The database pool read the 38-digit value 12345678901234567890123456789012345678 back as the number 1.2345678901234568e+37; decimal columns must reach Senly as strings. Remove any custom pg NUMERIC (type 1700) parser and the mysql2 `decimalNumbers` option.",
+			fix: "remove the custom pg NUMERIC (type 1700) parser or the mysql2 decimalNumbers option, then rerun npx @senly/cli doctor",
+		});
+		expect(byId(checks, "database").status).toBe("pass");
 	});
 
 	it("says what failed and why when the connection throws a CliError", async () => {

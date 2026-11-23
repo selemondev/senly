@@ -468,6 +468,7 @@ describe("senly doctor with env file problems", () => {
 				"secret",
 				"packages",
 				"database",
+				"decimals",
 				"redis",
 				"schema",
 				"migration",

@@ -5,8 +5,8 @@ import type {
 	SchemaIR,
 } from "@senly/schema/engine";
 import { buildSchema, diffSchema, introspect } from "@senly/schema/engine";
-import type { Connection } from "mysql2/promise";
-import { Pool } from "pg";
+import { type Connection, createPool } from "mysql2/promise";
+import { Pool, types } from "pg";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
@@ -35,6 +35,11 @@ export type Refusal = {
 	text: string;
 };
 
+export interface NumericDecimalPool {
+	pool: Pool | MySqlPool;
+	close(): Promise<void>;
+}
+
 export interface MigratedDatabase {
 	adapter: DBAdapter<SenlyOptions>;
 	internal: InternalAdapter;
@@ -55,6 +60,7 @@ export interface MigratedDatabase {
 		where: Record<string, unknown>,
 	): Promise<Record<string, unknown>[]>;
 	lockWaits(): Promise<number>;
+	openNumericDecimalPool(): NumericDecimalPool;
 	teardown(): Promise<void>;
 }
 
@@ -161,10 +167,9 @@ const migrateWith = (dialect: "postgres" | "mysql", query: QueryFn) => {
 
 const startPostgres = async (before: SchemaIR): Promise<MigratedDatabase> => {
 	const database = await createTestDatabase();
-	const pool = new Pool({
-		connectionString: await database.createSiblingDatabase("senly_migrated"),
-		max: 10,
-	});
+	const connectionString =
+		await database.createSiblingDatabase("senly_migrated");
+	const pool = new Pool({ connectionString, max: 10 });
 	const query: QueryFn = async (sql, params) => ({
 		// SAFETY: QueryFn params are positional values pg accepts as an array.
 		rows: (await pool.query(sql, params as unknown[])).rows ?? [],
@@ -230,6 +235,18 @@ const startPostgres = async (before: SchemaIR): Promise<MigratedDatabase> => {
 					)
 				).rows[0]?.waits ?? 0,
 			),
+		openNumericDecimalPool: () => {
+			const stock = types.getTypeParser(types.builtins.NUMERIC, "text");
+			types.setTypeParser(types.builtins.NUMERIC, Number);
+			const pool = new Pool({ connectionString, max: 2 });
+			return {
+				pool,
+				close: async () => {
+					types.setTypeParser(types.builtins.NUMERIC, stock);
+					await pool.end().catch(() => undefined);
+				},
+			};
+		},
 		teardown: async () => {
 			await pool.end().catch(() => {});
 			await database.teardown();
@@ -302,6 +319,19 @@ const startMySql = async (
 			);
 			// SAFETY: a count select resolves to one row object.
 			return Number((rows as { waits: number }[])[0]?.waits ?? 0);
+		},
+		openNumericDecimalPool: () => {
+			const pool: MySqlPool = createPool({
+				...harness.connectionOptions,
+				connectionLimit: 2,
+				decimalNumbers: true,
+			});
+			return {
+				pool,
+				close: async () => {
+					await Promise.resolve(pool.end()).catch(() => undefined);
+				},
+			};
 		},
 		teardown: harness.teardown,
 	};
