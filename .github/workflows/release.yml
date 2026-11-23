@@ -76,7 +76,7 @@ jobs:
           node-version: "24"
           package-manager-cache: false
 
-      - name: Require every @senly dependency to be on npm
+      - name: Require every Senly dependency to be on npm
         run: |
           tar -xOzf "$RUNNER_TEMP"/pack/*.tgz package/package.json > "$RUNNER_TEMP/manifest.json"
           bun tools/release/check-published-deps.ts "$RUNNER_TEMP/manifest.json"

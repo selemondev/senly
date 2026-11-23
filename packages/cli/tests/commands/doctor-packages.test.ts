@@ -80,7 +80,7 @@ describe("checkPackages", () => {
 		).toEqual({
 			id: "packages",
 			status: "pass",
-			message: "2 official @senly packages",
+			message: "2 official Senly packages",
 		});
 	});
 
@@ -128,7 +128,7 @@ describe("checkPackages", () => {
 	it("passes a project without node_modules or Senly packages", async () => {
 		expect(await checkPackages(dir, {})).toMatchObject({
 			status: "pass",
-			message: "No @senly packages found",
+			message: "No Senly packages found",
 		});
 	});
 });

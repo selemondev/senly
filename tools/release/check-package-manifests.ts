@@ -16,7 +16,7 @@ export const installScriptProblems = (pkg: WorkspacePackage): string[] =>
 		pkg.manifest.scripts?.[script] === undefined
 			? []
 			: [
-					`defines the "${script}" script; @senly packages never run code at install time`,
+					`defines the "${script}" script; Senly packages never run code at install time`,
 				],
 	);
 

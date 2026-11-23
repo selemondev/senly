@@ -258,8 +258,8 @@ export const checkPackages = async (
 		return pass(
 			"packages",
 			official === 0
-				? "No @senly packages found"
-				: `${official} official @senly ${official === 1 ? "package" : "packages"}`,
+				? "No Senly packages found"
+				: `${official} official Senly ${official === 1 ? "package" : "packages"}`,
 		);
 	}
 	return {

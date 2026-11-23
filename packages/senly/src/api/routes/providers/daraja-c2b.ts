@@ -1957,7 +1957,7 @@ export const receiveDarajaC2BConfirmation = () =>
 							payment_intent_id: locked.payment_intent_id ?? undefined,
 						};
 						providerLog.error(
-							"Daraja C2B confirmation arrived while M-PESA is inactive and names a different account, amount or payer than an earlier confirmation with the same TransID; settling neither and marking the unmatched receipt conflicting_confirmations",
+							"Daraja C2B confirmation arrived while the provider is inactive and names a different account, amount or payer than an earlier confirmation with the same TransID; settling neither and marking the unmatched receipt conflicting_confirmations",
 							{
 								details: {
 									code: "DARAJA_C2B_CONFIRMATION_CONFLICT",
@@ -1989,8 +1989,8 @@ export const receiveDarajaC2BConfirmation = () =>
 						};
 						providerLog.warn(
 							queues
-								? "Daraja C2B confirmation arrived while M-PESA is inactive; its receipt is stored unmatched and settles once M-PESA is active"
-								: "Daraja C2B confirmation arrived while M-PESA is inactive and no queue is configured; its receipt stays unmatched",
+								? "Daraja C2B confirmation arrived while the provider is inactive; its receipt is stored unmatched and settles once the provider is active"
+								: "Daraja C2B confirmation arrived while the provider is inactive and no queue is configured; its receipt stays unmatched",
 							{ details: { code: "DARAJA_C2B_PROVIDER_INACTIVE" } },
 						);
 					}
