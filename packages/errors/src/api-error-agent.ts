@@ -705,16 +705,16 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		PAYMENT_METHOD_INACTIVE_INSTRUCTION,
 	),
 	PAYMENT_PAYER_INVALID: customerRefusal(
-		"Ask the customer for the payer detail the payment method names in the message.",
-		"Do not retry unchanged; ask the customer for a valid phone number or wallet address for this payment method.",
+		"Show the customer message and collect the payer detail that the message names for this payment method.",
+		"Do not retry unchanged; create a new payment intent with POST /payment_intents once the buyer gives a valid phone number or wallet address for this payment method.",
 	),
 	PAYMENT_METHOD_NOT_SUPPORTED_FOR_INVOICE: customerRefusal(
 		"Choose a payment method whose currency equals the payment's currency.",
-		"Do not retry unchanged; ask the customer to choose a payment method in the payment's currency.",
+		"Do not retry unchanged; confirm the payment again with a payment method in the payment's currency.",
 	),
 	PAYMENT_NETWORK_UNAVAILABLE: customerRefusal(
 		"Choose another payment method, or retry once the network is reachable again.",
-		"Ask the customer to choose another payment method.",
+		"Do not retry on this network; confirm the payment again with another payment method once the buyer picks one.",
 	),
 	PAYMENT_PROMPT_FAILED: refusal(
 		"Check GET /payment_intents/:id for the outcome before starting a new payment.",
