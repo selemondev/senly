@@ -176,7 +176,7 @@ describe("Daraja callback routes over HTTP", () => {
 		else process.env.SENLY_STUDIO = savedStudio;
 	});
 
-	test("accepts an STK result from Safaricom and looks up its intent", async () => {
+	test("accepts an STK result from Safaricom and looks up its prompt", async () => {
 		const calls: AdapterCall[] = [];
 		const senly = startSenly(calls);
 
@@ -188,9 +188,9 @@ describe("Daraja callback routes over HTTP", () => {
 
 		expect(response.status).toBe(200);
 		expect(await response.json()).toMatchObject({ ResultCode: 0 });
-		expect(lookedUp(calls, "findPaymentIntentByProviderTransactionId")).toEqual(
-			[["ws_CO_191220191020363925"]],
-		);
+		expect(lookedUp(calls, "findPaymentAttemptByProviderReference")).toEqual([
+			["DARAJA", "ws_CO_191220191020363925"],
+		]);
 	});
 
 	test("accepts a C2B payment that pays an open invoice in full", async () => {
@@ -431,9 +431,9 @@ describe("Daraja callback routes over HTTP", () => {
 		});
 
 		expect(result).toMatchObject({ ResultCode: 0 });
-		expect(lookedUp(calls, "findPaymentIntentByProviderTransactionId")).toEqual(
-			[["ws_CO_191220191020363925"]],
-		);
+		expect(lookedUp(calls, "findPaymentAttemptByProviderReference")).toEqual([
+			["DARAJA", "ws_CO_191220191020363925"],
+		]);
 		expect(typeof senly.providers.daraja.c2b.validation).toBe("function");
 		expect(typeof senly.providers.daraja.c2b.confirmation).toBe("function");
 	});
@@ -467,12 +467,12 @@ describe("Daraja callback routes over HTTP", () => {
 			STK_CALLBACK,
 		);
 		expect(genuine.status).toBe(200);
-		expect(lookedUp(calls, "findPaymentIntentByProviderTransactionId")).toEqual(
-			[["ws_CO_191220191020363925"]],
-		);
+		expect(lookedUp(calls, "findPaymentAttemptByProviderReference")).toEqual([
+			["DARAJA", "ws_CO_191220191020363925"],
+		]);
 	});
 
-	test("never throttles a Safaricom IP, even for STK callbacks that match no intent", async () => {
+	test("never throttles a Safaricom IP, even for STK callbacks that match no prompt", async () => {
 		const calls: AdapterCall[] = [];
 		const senly = startSenly(calls, {}, { redis: createMemoryRedis() });
 		const url = resolveCallbackUrl(BASE_URL);
@@ -483,7 +483,7 @@ describe("Daraja callback routes over HTTP", () => {
 			expect(await response.json()).toMatchObject({ ResultCode: 0 });
 		}
 		expect(
-			lookedUp(calls, "findPaymentIntentByProviderTransactionId"),
+			lookedUp(calls, "findPaymentAttemptByProviderReference"),
 		).toHaveLength(15);
 	});
 });
