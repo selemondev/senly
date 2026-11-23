@@ -90,9 +90,11 @@ describe("failureMessageOf", () => {
 	});
 });
 
+const mpesaSource = () => MPESA_ERROR_SOURCE;
+
 describe("paymentErrorOf", () => {
 	it("reads every field of a stored payment error", () => {
-		expect(paymentErrorOf(storedError, MPESA_ERROR_SOURCE)).toEqual({
+		expect(paymentErrorOf(storedError, mpesaSource)).toEqual({
 			code: "insufficient_funds",
 			message: storedError.message,
 			action: storedError.action,
@@ -120,7 +122,7 @@ describe("paymentErrorOf", () => {
 						wait_seconds: 60,
 					},
 				},
-				MPESA_ERROR_SOURCE,
+				mpesaSource,
 			)?.agent,
 		).toMatchObject({ retry: "after_wait", waitSeconds: 60 });
 	});
@@ -132,7 +134,7 @@ describe("paymentErrorOf", () => {
 					code: "provider_declined",
 					message: "The subscriber has insufficient funds.",
 				},
-				MPESA_ERROR_SOURCE,
+				mpesaSource,
 			),
 		).toEqual({
 			code: "provider_declined",
@@ -152,20 +154,19 @@ describe("paymentErrorOf", () => {
 				url: "javascript:alert(1)",
 				agent: { retry: "later", needs_customer: "no" },
 			},
-			MPESA_ERROR_SOURCE,
+			mpesaSource,
 		);
 		expect(parsed?.url).toBeNull();
 		expect(parsed?.agent).toBeNull();
 		expect(
-			paymentErrorOf({ ...storedError, url: "/errors/x" }, MPESA_ERROR_SOURCE)
-				?.url,
+			paymentErrorOf({ ...storedError, url: "/errors/x" }, mpesaSource)?.url,
 		).toBeNull();
 	});
 
 	it("answers null when nothing readable is stored", () => {
-		expect(paymentErrorOf(null, MPESA_ERROR_SOURCE)).toBeNull();
-		expect(paymentErrorOf({}, MPESA_ERROR_SOURCE)).toBeNull();
-		expect(paymentErrorOf("timeout", MPESA_ERROR_SOURCE)).toBeNull();
+		expect(paymentErrorOf(null, mpesaSource)).toBeNull();
+		expect(paymentErrorOf({}, mpesaSource)).toBeNull();
+		expect(paymentErrorOf("timeout", mpesaSource)).toBeNull();
 	});
 });
 

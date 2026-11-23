@@ -1567,7 +1567,7 @@ const storedPaymentErrorSchema = z.object({
 
 export const paymentErrorOf = (
 	lastError: unknown,
-	source: PaymentErrorSource,
+	source: () => PaymentErrorSource,
 ): PaymentError | null => {
 	const parsed = storedPaymentErrorSchema.safeParse(lastError);
 	if (!parsed.success) return null;
@@ -1578,7 +1578,7 @@ export const paymentErrorOf = (
 		message,
 		action,
 		customerMessage:
-			code === null ? null : customerPaymentMessage(code, source),
+			code === null ? null : customerPaymentMessage(code, source()),
 		providerCode: provider_code,
 		url,
 		agent,
@@ -1729,8 +1729,7 @@ export const toRefundSummary = (
 	amount: refund.amount,
 	currency: refund.currency,
 	reason: refund.reason,
-	error: paymentErrorOf(
-		refund.last_error,
+	error: paymentErrorOf(refund.last_error, () =>
 		paymentErrorSource(registry, { provider: refund.provider }),
 	),
 	review: refundReviewOf(refund.provider_metadata),
@@ -2756,8 +2755,7 @@ export const readPaymentIntentDetail = async (
 			providerMetadata: intent.provider_metadata,
 			idempotencyKey: intent.idempotency_key,
 			lastError: intent.last_error,
-			error: paymentErrorOf(
-				intent.last_error,
+			error: paymentErrorOf(intent.last_error, () =>
 				paymentErrorSource(ctx.paymentRegistry, { provider: intent.provider }),
 			),
 			metadata: intent.metadata,
@@ -2833,8 +2831,7 @@ export const readRefundDetail = async (
 			amount: Number(row.amount),
 			currency: row.currency,
 			reason: row.reason,
-			error: paymentErrorOf(
-				row.last_error,
+			error: paymentErrorOf(row.last_error, () =>
 				paymentErrorSource(ctx.paymentRegistry, {
 					provider: row.payment_provider,
 				}),
@@ -7846,8 +7843,7 @@ export const readPayoutDetail = async (
 		row,
 		callbacks.get(row.originator_conversation_id),
 	);
-	const failure = paymentErrorOf(
-		row.last_error,
+	const failure = paymentErrorOf(row.last_error, () =>
 		paymentErrorSource(ctx.paymentRegistry, { provider: row.payment_provider }),
 	);
 	return {

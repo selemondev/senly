@@ -8,6 +8,7 @@ import {
 	customerPaymentMessage,
 	IdempotencyKeyRequiredError,
 } from "@senly/errors";
+import { GENERIC_CUSTOMER_PAYMENT_MESSAGE } from "@senly/errors/shared";
 import {
 	AuditAction,
 	AuditActor,
@@ -479,10 +480,13 @@ const findPublicPayment = async (
 	return {
 		status: intent.status,
 		failure_code: failureCode,
-		failure_message: customerPaymentMessage(
-			failureCode,
-			paymentErrorSource(paymentRegistry, { provider: intent.provider }),
-		),
+		failure_message:
+			failureCode === null
+				? GENERIC_CUSTOMER_PAYMENT_MESSAGE
+				: customerPaymentMessage(
+						failureCode,
+						paymentErrorSource(paymentRegistry, { provider: intent.provider }),
+					),
 	};
 };
 
