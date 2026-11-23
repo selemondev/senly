@@ -33,6 +33,8 @@ export * from "./provider_callback_outcome/provider_callback_outcome.machine";
 export * from "./provider_callback_outcome/provider_callback_outcome.transition.machine";
 export * from "./provider_event_record/provider_event_record.machine";
 export * from "./provider_event_record/provider_event_record.transition.machine";
+export * from "./provider_watch_cursor/provider_watch_cursor.machine";
+export * from "./provider_watch_cursor/provider_watch_cursor.transition.machine";
 export * from "./refund/refund.machine";
 export * from "./refund/refund.transition.machine";
 export * from "./refund_reversal/refund_reversal.machine";

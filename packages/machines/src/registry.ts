@@ -14,6 +14,7 @@ import { paymentIntentLifecycle } from "./payment_intent/payment_intent.transiti
 import { paymentMatchKeyLifecycle } from "./payment_match_key/payment_match_key.transition.machine";
 import { payoutLifecycle } from "./payout/payout.transition.machine";
 import { providerCallbackOutcomeLifecycle } from "./provider_callback_outcome/provider_callback_outcome.transition.machine";
+import { providerWatchCursorLifecycle } from "./provider_watch_cursor/provider_watch_cursor.transition.machine";
 import { refundLifecycle } from "./refund/refund.transition.machine";
 import { seatLifecycle } from "./seat/seat.transition.machine";
 import { subscriptionLifecycle } from "./subscription/subscription.transition.machine";
@@ -51,4 +52,5 @@ export const internalLifecycles = {
 	payment_match_key: paymentMatchKeyLifecycle,
 	migration_step: migrationStepLifecycle,
 	payment_instance_mode: paymentInstanceModeLifecycle,
+	provider_watch_cursor: providerWatchCursorLifecycle,
 } as const;
