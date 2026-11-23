@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { router } from "@/core/api";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { listProductBenefits } from "@/core/api/routes/benefits/index";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -40,6 +41,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				runtimeEvents: { emit: <T>(value: T) => value },
 				logger: { debug: noop, info: noop, warn: noop, error: noop },
 				pluginNamespaces: {},
+				paymentRegistry: new ProviderRegistry(),
 				plugins: [],
 				pluginEvents: {},
 				options: {

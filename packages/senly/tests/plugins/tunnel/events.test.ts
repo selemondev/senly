@@ -9,6 +9,7 @@ import {
 	maskPhoneNumber,
 	PaymentProgress,
 } from "@/core/payments/progress-events";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { cloudflare } from "@/core/plugins/tunnel";
 import { createTunnelEventsEndpoint } from "@/core/plugins/tunnel/events";
 import type { SenlyRuntimeEvents } from "@/core/runtime/events";
@@ -65,6 +66,7 @@ const makeApp = (
 				options.lookup ?? findCheckoutSession,
 		},
 		pluginNamespaces: { tunnel: tunnelEndpoints },
+		paymentRegistry: new ProviderRegistry(),
 		options: {
 			appName: "Acme",
 			baseURL: "http://localhost:3000",

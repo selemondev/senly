@@ -11,18 +11,20 @@ import {
 	readVersionedSchema,
 } from "@/core/api/openapi/generate";
 import { apiErrorType } from "@/core/api/utils/error-type";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import type { PaymentContext } from "@/core/types/context";
 import { getSchema, getSchemaNameForComponent } from "@/core/utils/schemas";
 
 const VERSION = "2026-08-27";
 
-// SAFETY: buildOpenApiDocument reads only options, appName, baseURL and pluginNamespaces, so no database or Redis is needed.
+// SAFETY: buildOpenApiDocument and the router read only options, appName, baseURL, pluginNamespaces and paymentRegistry, so no database or Redis is needed.
 const testContext = {
 	appName: "Acme",
 	baseURL: "https://api.acme.test/api/billing",
 	tunnelURL: "",
 	version: "0.0.0-test",
 	pluginNamespaces: {},
+	paymentRegistry: new ProviderRegistry(),
 	options: {
 		appName: "Acme",
 		baseURL: "https://api.acme.test",

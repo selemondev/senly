@@ -9,6 +9,7 @@ import {
 	getCallbackSourceIp,
 	getTrustedRequestIp,
 } from "@/core/utils/request-ip";
+import { createDarajaRegistry } from "@/test-support/daraja";
 
 const BASE_URL = "https://acme.test/api/billing";
 const SAFARICOM_IP = "196.201.214.200";
@@ -38,6 +39,7 @@ const startSenly = () => {
 		options: { ...options, baseURL: "https://acme.test" },
 		baseURL: BASE_URL,
 		pluginNamespaces: {},
+		paymentRegistry: createDarajaRegistry(),
 		adapter: {},
 		internalAdapter,
 		runtimeEvents: { emit: <T>(event: T) => event },

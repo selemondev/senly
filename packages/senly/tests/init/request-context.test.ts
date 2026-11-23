@@ -4,6 +4,7 @@ import { createPaymentEndpoint } from "@/core/api";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { initSenly } from "@/core/init/base";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 
@@ -46,6 +47,7 @@ describe("instance request handler", () => {
 			options: { ...options, baseURL: "http://localhost" },
 			baseURL: "http://localhost/api/billing",
 			pluginNamespaces: { probe: { probe } },
+			paymentRegistry: new ProviderRegistry(),
 			adapter: {},
 		} as unknown as PaymentContext;
 		const senly = initSenly(options, async () => context);
