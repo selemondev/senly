@@ -45,6 +45,10 @@ const PURPOSES = {
 		salt: INSTANCE_KEY_SALT,
 		info: "senly:callback-intake:aes-256-gcm",
 	},
+	"payer-identifier": {
+		salt: INSTANCE_KEY_SALT,
+		info: "senly:payer-identifier",
+	},
 } as const satisfies Record<string, { salt: string; info: string }>;
 
 export type InstanceKeyPurpose = keyof typeof PURPOSES;
