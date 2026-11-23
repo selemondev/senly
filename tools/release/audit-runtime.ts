@@ -213,7 +213,7 @@ const main = async (): Promise<void> => {
 	);
 	const installed = runtimeClosure(lock, roots);
 	console.log(
-		`${installed.length} third-party packages install with the ${roots.length} public @senly packages.`,
+		`${installed.length} third-party packages install with the ${roots.length} public Senly packages.`,
 	);
 	const advisories = [
 		...(await npmAdvisories(installed)),

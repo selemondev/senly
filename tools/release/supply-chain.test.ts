@@ -198,13 +198,13 @@ describe("release tags", () => {
 			"packages/errors/package.json has version 1.2.0; the tag says 1.3.0",
 		);
 		expect(() => releaseTarget("@senly/studio-demo@1.2.0", [errors])).toThrow(
-			"@senly/studio-demo is not a public @senly package in this repository",
+			"@senly/studio-demo is not a public Senly package in this repository",
 		);
 	});
 });
 
-describe("published @senly dependencies", () => {
-	it("checks runtime and required peer @senly dependencies only", () => {
+describe("published Senly dependencies", () => {
+	it("checks runtime and required peer Senly dependencies only", () => {
 		expect(
 			senlyDependencies({
 				name: "@senly/core",

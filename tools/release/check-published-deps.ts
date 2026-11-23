@@ -30,7 +30,7 @@ const main = async (manifestPath: string): Promise<void> => {
 		}
 		process.exit(1);
 	}
-	console.log(`All @senly dependencies of ${manifest.name} are on npm.`);
+	console.log(`All Senly dependencies of ${manifest.name} are on npm.`);
 };
 
 if (import.meta.main) await main(process.argv[2] ?? "");

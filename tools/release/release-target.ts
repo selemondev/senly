@@ -27,9 +27,7 @@ export const releaseTarget = (
 	const [, name = "", version = ""] = match;
 	const pkg = packages.find(({ manifest }) => manifest.name === name);
 	if (!pkg) {
-		throw new Error(
-			`${name} is not a public @senly package in this repository`,
-		);
+		throw new Error(`${name} is not a public Senly package in this repository`);
 	}
 	if (pkg.manifest.version !== version) {
 		throw new Error(
