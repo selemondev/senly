@@ -4,6 +4,7 @@ import type { DomainContext } from "../src/lanes/domain";
 import { readPayoutDetail, readPayouts } from "../src/lanes/domain/read";
 import type { PayoutRow } from "../src/lanes/domain/read";
 import { payoutNoticesOf } from "../src/lanes/domain/read";
+import { MPESA_REGISTRY } from "./support/payment-registry";
 import { rejection } from "./support/rejection";
 
 const uuid = (tail: number): string =>
@@ -15,6 +16,7 @@ const CUSTOMER_ID = `cus_${CUSTOMER_UUID}`;
 const row = (tail: number, patch: Partial<PayoutRow> = {}): PayoutRow => ({
 	id: uuid(tail),
 	customer_id: CUSTOMER_UUID,
+	payment_provider: "DARAJA",
 	amount: 150_000,
 	currency: "KES",
 	status: "PENDING",
@@ -53,6 +55,7 @@ const contextOver = (
 	const calls: unknown[] = [];
 	const customerReads: string[][] = [];
 	const ctx = {
+		paymentRegistry: MPESA_REGISTRY,
 		adapter: {
 			findMany: async (data: unknown) => {
 				if ((data as { model: string }).model === "provider_callbacks") {

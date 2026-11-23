@@ -245,19 +245,23 @@ export const BILLING_RELATIONS = {
 		columns: AMOUNT_COLUMNS,
 		search: [],
 		filters: {},
-		rows: async (_ctx, raw) =>
+		rows: async (ctx, raw) =>
 			(raw as RefundRow[]).map((row) =>
-				toRefundSummary({
-					id: `ref_${row.id}`,
-					payment_intent_id: `pi_${row.payment_intent_id}`,
-					amount: Number(row.amount),
-					currency: row.currency,
-					reason: row.reason,
-					status: row.status,
-					last_error: row.last_error,
-					provider_metadata: row.provider_metadata,
-					created_at: Math.floor(row.created_at.getTime() / 1000),
-				}),
+				toRefundSummary(
+					{
+						id: `ref_${row.id}`,
+						payment_intent_id: `pi_${row.payment_intent_id}`,
+						provider: row.payment_provider,
+						amount: Number(row.amount),
+						currency: row.currency,
+						reason: row.reason,
+						status: row.status,
+						last_error: row.last_error,
+						provider_metadata: row.provider_metadata,
+						created_at: Math.floor(row.created_at.getTime() / 1000),
+					},
+					ctx.paymentRegistry,
+				),
 			),
 	},
 	"payment-intents.events": eventsOf("payment_intent"),
