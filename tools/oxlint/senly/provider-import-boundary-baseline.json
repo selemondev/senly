@@ -49,7 +49,6 @@
     "type:providers/daraja/status-query"
   ],
   "payments/credit-payment-receipt.ts": ["providers/daraja/status-query"],
-  "payments/initiation-attempt.ts": ["providers/daraja/initiation-outcome"],
   "payments/provider-metadata.ts": ["type:providers/daraja/types"],
   "payments/pull-sweeper.ts": [
     "providers/daraja/callback-log",

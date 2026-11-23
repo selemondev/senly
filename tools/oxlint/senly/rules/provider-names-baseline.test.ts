@@ -31,12 +31,16 @@ export const currentTerms = (): Map<string, Set<string>> => {
 	return terms;
 };
 
-test("the provider names baseline lists only terms still in the sources", () => {
-	const current = currentTerms();
-	const stale = [...loadProviderNamesBaseline()].flatMap(([file, terms]) =>
-		[...terms].flatMap((term) =>
-			current.get(file)?.has(term) ? [] : [`${file} -> ${term}`],
-		),
+const sorted = (terms: ReadonlyMap<string, ReadonlySet<string>>) =>
+	Object.fromEntries(
+		[...terms]
+			.sort(([a], [b]) => a.localeCompare(b))
+			.map(([file, words]) => [file, [...words].sort()]),
 	);
-	assert.deepStrictEqual(stale, []);
+
+test("the provider names baseline matches the terms in the sources", () => {
+	assert.deepStrictEqual(
+		sorted(currentTerms()),
+		sorted(loadProviderNamesBaseline()),
+	);
 });

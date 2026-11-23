@@ -9,20 +9,6 @@
   ],
   "packages/errors/src/constants/index.ts": ["daraja"],
   "packages/errors/src/index.ts": ["b2c", "daraja", "mpesa", "resultcode"],
-  "packages/errors/src/providers/daraja/error-codes.ts": ["b2c", "daraja"],
-  "packages/errors/src/providers/daraja/provider-errors.ts": [
-    "b2c",
-    "daraja",
-    "mpesa",
-    "shortcode"
-  ],
-  "packages/errors/src/providers/daraja/registry.ts": [
-    "b2c",
-    "daraja",
-    "mpesa",
-    "shortcode",
-    "stk"
-  ],
   "packages/errors/src/providers/utils/index.ts": ["daraja"],
   "packages/errors/src/shared/index.ts": ["daraja", "mpesa", "shortcode"],
   "packages/errors/src/types/index.ts": ["daraja"],

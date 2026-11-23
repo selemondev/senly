@@ -22,7 +22,7 @@ tester.run("senly/provider-names", rule, {
 		},
 		{
 			filename: core,
-			code: 'const stock = "STOCK"; const electron = "tronic"; const resultCodes = 1;',
+			code: 'const stock = "STOCK"; const electron = "tronic";',
 		},
 		{
 			filename: "packages/senly/src/providers/daraja/client.ts",
@@ -81,6 +81,27 @@ tester.run("senly/provider-names", rule, {
 			errors: [
 				named("BusinessShortCode", "daraja", "shortcode"),
 				named("ResultCode", "daraja", "resultcode"),
+			],
+		},
+		{
+			filename: core,
+			code: "const resultCodes = 1;",
+			errors: [named("resultCodes", "daraja", "resultcode")],
+		},
+		{
+			filename: core,
+			code: "const stkpush = 1; const STKs = 2;",
+			errors: [
+				named("stkpush", "daraja", "stk"),
+				named("STKs", "daraja", "stk"),
+			],
+		},
+		{
+			filename: core,
+			code: "const darajaclient = 1; const mpesaexpress = 2;",
+			errors: [
+				named("darajaclient", "daraja", "daraja"),
+				named("mpesaexpress", "daraja", "mpesa"),
 			],
 		},
 		{

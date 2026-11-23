@@ -68,6 +68,7 @@ const LOCKED_PATHS = [
 const LIST_HOMES: Readonly<Record<TermList, readonly string[]>> = {
 	daraja: [
 		"packages/senly/src/providers/daraja/",
+		"packages/errors/src/providers/daraja/",
 		"packages/senly/src/providers/catalog.ts",
 	],
 	chain: [
@@ -88,6 +89,15 @@ const TERMS = new Map<string, { list: TermList; term: string }>(
 
 const LONGEST_TERM = Math.max(...[...TERMS.keys()].map((key) => key.length));
 
+const PREFIX_TERMS = ["stk", "daraja", "mpesa"];
+
+const termFor = (joined: string) => {
+	const exact = TERMS.get(joined === "resultcodes" ? "resultcode" : joined);
+	if (exact !== undefined) return exact;
+	const prefix = PREFIX_TERMS.find((term) => joined.startsWith(term));
+	return prefix === undefined ? undefined : TERMS.get(prefix);
+};
+
 const WORD = /[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*/g;
 const PIECE = /[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+/g;
 
@@ -104,12 +114,12 @@ export const providerTermsIn = (text: string): TermHit[] => {
 			let joined = "";
 			for (let end = start; end < pieces.length; end += 1) {
 				joined += pieces[end];
-				if (joined.length > LONGEST_TERM) break;
-				const entry = TERMS.get(joined);
+				const entry = termFor(joined);
 				if (entry !== undefined && !found.has(entry.term)) {
 					found.add(entry.term);
 					hits.push({ ...entry, word, index: match.index });
 				}
+				if (joined.length > LONGEST_TERM) break;
 			}
 		}
 	}
