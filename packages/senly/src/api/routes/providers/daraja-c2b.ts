@@ -68,7 +68,10 @@ import {
 	isUnverifiedPaymentReceipt,
 } from "@/core/payments/payment-receipt-state";
 import { c2bPaymentMetadata } from "@/core/payments/provider-metadata";
-import type { PulledRecoveryOutcome } from "@/core/payments/pull-sweeper";
+import {
+	isBeyondPullLookback,
+	type PulledRecoveryOutcome,
+} from "@/core/payments/pull-sweeper";
 import { wakeRefundsAwaitingReceipt } from "@/core/payments/refund-reversal-claim";
 import { scheduleStkPromptChargeChecks } from "@/core/payments/stk-prompt-charge-check";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
@@ -130,6 +133,7 @@ import type {
 	ParsedPullTransaction,
 } from "@/core/providers/daraja/types";
 import {
+	darajaPaybillShortCode,
 	isDarajaPullConfigured,
 	isDarajaTransactionStatusConfigured,
 } from "@/core/providers/daraja/utils";
@@ -1430,9 +1434,35 @@ export const settleHeldC2BConfirmation = async (
 	const providerCallbackField = held.provider_callback_id
 		? { provider_callback_id: held.provider_callback_id }
 		: {};
-	const verification = c2bConfirmationVerification(false);
+	const callback = parseC2BCallbackBody(body);
+	if (callback.business_short_code !== darajaPaybillShortCode()) {
+		await recordCallbackOutcome(ctx.context, held.provider_callback_id, {
+			...(await c2bReceiptLinks(ctx.context, held.transaction_id)),
+			outcome: ProviderCallbackOutcome.REFUSED,
+			outcome_code: "short_code_mismatch",
+		});
+		return "unmatched";
+	}
+	const receipt =
+		await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
+			PaymentProviders.DARAJA,
+			held.transaction_id,
+		);
+	if (receipt && isConflictingC2BReceipt(receipt)) {
+		await recordCallbackOutcome(ctx.context, held.provider_callback_id, {
+			...(await c2bReceiptLinks(ctx.context, held.transaction_id)),
+			outcome: ProviderCallbackOutcome.REFUSED,
+			outcome_code: "conflicting_confirmations",
+		});
+		return "duplicate";
+	}
+	const configured = c2bConfirmationVerification(false);
+	const verification =
+		configured === "pull" &&
+		isBeyondPullLookback(callback.transaction_time, now().getTime())
+			? "transaction_status"
+			: configured;
 	if (verification === "pull") {
-		const callback = parseC2BCallbackBody(body);
 		await enqueueC2BConfirmationVerification(queues, {
 			transaction_id: callback.transaction_id,
 			transaction_time: callback.transaction_time,
@@ -1904,34 +1934,64 @@ export const receiveDarajaC2BConfirmation = () =>
 							PaymentProviders.DARAJA,
 							result.callback.transaction_id,
 						);
+					const first =
+						stored === "duplicate" && receipt
+							? receiptC2BConfirmationBinding(receipt, ctx.context.secret)
+							: null;
+					const current = storedC2BBinding(result.callback, ctx.context.secret);
 					const queues = ctx.context.internalQueues;
-					if (queues && receipt && !isReceiptSettled(receipt)) {
-						await enqueueHeldC2BConfirmation(queues, {
-							transaction_id: result.callback.transaction_id,
-							confirmation: protectC2BConfirmation(
-								confirmation,
-								ctx.context.secret,
-							),
-							...providerCallbackField,
-						});
+					if (receipt && first && !sameC2BConfirmationBinding(first, current)) {
+						const locked =
+							(await markC2BReceiptConflicting(
+								ctx.context.internalAdapter,
+								receipt.id,
+								[c2bConflictEvidence(first), c2bConflictEvidence(current)],
+							)) ?? receipt;
+						callbackOutcome = {
+							...confirmationFields,
+							outcome: ProviderCallbackOutcome.REFUSED,
+							outcome_code: "conflicting_confirmations",
+							payment_receipt_id: locked.id,
+							payment_intent_id: locked.payment_intent_id ?? undefined,
+						};
+						providerLog.error(
+							"Daraja C2B confirmation arrived while M-PESA is inactive and names a different account, amount or payer than an earlier confirmation with the same TransID; settling neither and marking the unmatched receipt conflicting_confirmations",
+							{
+								details: {
+									code: "DARAJA_C2B_CONFIRMATION_CONFLICT",
+									bill_ref_number: result.callback.bill_ref_number,
+								},
+							},
+						);
+					} else {
+						if (queues && receipt && !isReceiptSettled(receipt)) {
+							await enqueueHeldC2BConfirmation(queues, {
+								transaction_id: result.callback.transaction_id,
+								confirmation: protectC2BConfirmation(
+									confirmation,
+									ctx.context.secret,
+								),
+								...providerCallbackField,
+							});
+						}
+						callbackOutcome = {
+							...confirmationFields,
+							...(stored === "duplicate"
+								? { outcome: ProviderCallbackOutcome.DUPLICATE }
+								: {
+										outcome: ProviderCallbackOutcome.RECEIVED,
+										outcome_code: "provider_inactive",
+									}),
+							payment_receipt_id: receipt?.id,
+							payment_intent_id: receipt?.payment_intent_id ?? undefined,
+						};
+						providerLog.warn(
+							queues
+								? "Daraja C2B confirmation arrived while M-PESA is inactive; its receipt is stored unmatched and settles once M-PESA is active"
+								: "Daraja C2B confirmation arrived while M-PESA is inactive and no queue is configured; its receipt stays unmatched",
+							{ details: { code: "DARAJA_C2B_PROVIDER_INACTIVE" } },
+						);
 					}
-					callbackOutcome = {
-						...confirmationFields,
-						...(stored === "duplicate"
-							? { outcome: ProviderCallbackOutcome.DUPLICATE }
-							: {
-									outcome: ProviderCallbackOutcome.RECEIVED,
-									outcome_code: "provider_inactive",
-								}),
-						payment_receipt_id: receipt?.id,
-						payment_intent_id: receipt?.payment_intent_id ?? undefined,
-					};
-					providerLog.warn(
-						queues
-							? "Daraja C2B confirmation arrived while M-PESA is inactive; its receipt is stored unmatched and settles once M-PESA is active"
-							: "Daraja C2B confirmation arrived while M-PESA is inactive and no queue is configured; its receipt stays unmatched",
-						{ details: { code: "DARAJA_C2B_PROVIDER_INACTIVE" } },
-					);
 				} else if (result.pending_verification) {
 					if (verifyWithPull && !ctx.context.internalQueues) {
 						providerLog.warn(
