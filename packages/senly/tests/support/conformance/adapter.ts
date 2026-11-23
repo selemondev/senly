@@ -679,6 +679,7 @@ const exactlyOnceCase = (context: CaseContext) => async () => {
 			const effects = () =>
 				operation.effect === null ? 0 : provider.effects(operation.effect);
 			const effectsBefore = effects();
+			const requestsBefore = provider.requests();
 			provider.fault(fault);
 			const outcome = await operation.run(
 				session.calls,
@@ -697,6 +698,9 @@ const exactlyOnceCase = (context: CaseContext) => async () => {
 				label,
 			).toEqual([1, 1]);
 			expect(effects() - effectsBefore, label).toBeLessThanOrEqual(1);
+			expect(provider.requests() - requestsBefore, label).toBeLessThanOrEqual(
+				1,
+			);
 			expect(outcome.kind, label).toBe(
 				fault === "none" ? "started" : "outcome_unknown",
 			);

@@ -7,6 +7,7 @@ import type {
 import {
 	type AdapterConformanceHarness,
 	adapterConformanceCases,
+	type ProviderFault,
 } from "@/test-support/conformance/adapter";
 import { darajaConformanceHarness } from "@/test-support/mpesa/conformance";
 
@@ -24,6 +25,41 @@ const withCollect = (
 			collect: { ...collect, ...patch(collect) },
 		};
 		return { adapter: patched, provider };
+	},
+});
+
+const resendingUnder = (
+	resendFault: ProviderFault,
+): AdapterConformanceHarness => ({
+	...darajaConformanceHarness,
+	create: () => {
+		const { adapter, provider } = darajaConformanceHarness.create();
+		const collect = adapter.collect;
+		const send = collect?.send;
+		if (collect === undefined || send === undefined)
+			throw new Error("The harness has no send.");
+		let current: ProviderFault = "none";
+		const patched: PaymentProviderAdapter = {
+			...adapter,
+			collect: {
+				...collect,
+				send: async (input, signal) => {
+					if (current !== resendFault) return send(input, signal);
+					await send(input, signal).catch(() => undefined);
+					return send(input, signal);
+				},
+			},
+		};
+		return {
+			adapter: patched,
+			provider: {
+				...provider,
+				fault: (fault) => {
+					current = fault;
+					provider.fault(fault);
+				},
+			},
+		};
 	},
 });
 
@@ -62,20 +98,14 @@ describe("adapter conformance kit", () => {
 	});
 
 	test("fails an adapter that sends a payment prompt a second time after a lost response", async () => {
-		const resending = withCollect((collect) => ({
-			send: async (input, signal) => {
-				const send = collect.send;
-				if (send === undefined) throw new Error("The harness has no send.");
-				try {
-					return await send(input, signal);
-				} catch {
-					return send(input, signal);
-				}
-			},
-		}));
+		await expect(
+			runCase(resendingUnder("lost_response"), "call policy: send"),
+		).rejects.toThrow("collect.send under lost_response");
+	});
 
-		await expect(runCase(resending, "call policy: send")).rejects.toThrow(
-			"collect.send under lost_response",
-		);
+	test("fails an adapter that resends a payment prompt after a 5xx answer", async () => {
+		await expect(
+			runCase(resendingUnder("server_error"), "call policy: send"),
+		).rejects.toThrow("collect.send under server_error");
 	});
 });
