@@ -116,6 +116,7 @@ export default defineConfig({
 			],
 			rules: {
 				"senly/currency-boundary": "error",
+				"senly/provider-names": "error",
 			},
 		},
 		{
