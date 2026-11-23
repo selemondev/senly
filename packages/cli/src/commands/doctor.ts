@@ -10,8 +10,10 @@ import {
 	type InstanceMode,
 	type NetworkCheckRow,
 	LossyDecimalError,
+	openPoolReader,
 	type ProvidersReport,
 	refuseLossyDecimals,
+	type SenlyOptions,
 } from "@senly/core";
 import { SenlyEnvEncryptedError } from "@senly/core/errors";
 import { checkTunnelPermission } from "@senly/core/plugins";
@@ -432,13 +434,17 @@ const checkEndpointSecrets = async (
 	);
 };
 
-const checkDecimals = async (database: Database): Promise<Check> => {
+const checkDecimals = async (
+	database: Database,
+	configured: SenlyOptions["database"],
+): Promise<Check> => {
 	try {
+		const reader = (await openPoolReader(configured)) ?? {
+			dialect: database.dialect,
+			rows: async (statement: string) => (await database.query(statement)).rows,
+		};
 		await within(
-			refuseLossyDecimals({
-				dialect: database.dialect,
-				rows: async (statement) => (await database.query(statement)).rows,
-			}),
+			refuseLossyDecimals(reader),
 			DATABASE_TIMEOUT_MS,
 			`No answer within ${DATABASE_TIMEOUT_MS / 1000}s`,
 		);
@@ -1148,7 +1154,11 @@ const checkDatabase = async (
 		pass("database", `Connected (${database.dialect})`),
 		target,
 	);
-	const decimals = await checkDecimals(database);
+	const decimals = await checkDecimals(
+		database,
+		// SAFETY: openDatabase accepted this value as a pg Pool, a mysql2 pool or a Kysely config, each a shape the database option allows.
+		config.instance.options.database as SenlyOptions["database"],
+	);
 	const migration = await checkMigration(database, config);
 	const storedMode = await readInstanceMode(database).catch(() => undefined);
 	const schemaFix = `fix the schema check, then rerun ${rerun()}`;

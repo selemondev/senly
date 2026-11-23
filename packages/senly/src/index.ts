@@ -20,6 +20,7 @@ export { inspectProviders } from "./providers/load";
 export type { InstanceMode, ProvidersReport } from "./providers/types";
 export { checkProviderNetworks } from "./context/init";
 export { LossyDecimalError, refuseLossyDecimals } from "./context/schema-guard";
+export { openPoolReader } from "./db/adapters/get-adapter";
 export { createSenly, createSenlyEndpoint } from "./init";
 export { DEFAULT_VERSION } from "./utils/version";
 export type { EmailContent } from "./emails/brand";
