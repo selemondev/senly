@@ -61,9 +61,18 @@ describe("the phone_mismatch flag on a queued STK callback", () => {
 			// SAFETY: the STK path reads only these context members.
 			{
 				internalAdapter: {
-					findPaymentIntentByProviderTransactionId: async () => ({
+					findPaymentAttemptByProviderReference: async () => ({
+						id: "pat_1",
+						payment_intent_id: "pi_1",
+						provider_reference: "ws_CO_phone",
+						payer_identifier: intentPhone,
+					}),
+					findPaymentIntentById: async () => ({
 						id: "pi_1",
+						amount: 1_000,
+						status: PaymentIntentStatus.PROCESSING,
 						phone_number: intentPhone,
+						provider_transaction_id: "ws_CO_phone",
 						provider_metadata: { merchant_request_id: "mr_phone" },
 					}),
 				},

@@ -10,6 +10,7 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
+import { markStkAttemptOutcomeUnknown } from "@/core/payments/attempts/stk-attempts";
 import { processStkCallback } from "@/core/providers/daraja/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
@@ -26,6 +27,7 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+import { seedStkRound } from "@/test-support/stk-prompt-attempts";
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"late STK success after the unconfirmed-initiation sweep (real PostgreSQL + Redis)",
@@ -79,20 +81,27 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const intentId = stripPrefix(intent.id);
 			await kit.pool.query(
 				`update payment_intents
-				    set status = 'PROCESSING', provider_metadata = $2::jsonb,
+				    set status = 'PROCESSING',
 				        updated_at = now() - interval '10 minutes'
 				  where id = $1`,
-				[
-					intentId,
-					JSON.stringify({
-						initiation_attempt: "a1",
-						initiation_sent_attempt: "a1",
-						initiation_sent_at: new Date(
-							Date.now() - 10 * 60_000,
-						).toISOString(),
-						initiation_outcome: "unknown",
-					}),
-				],
+				[intentId],
+			);
+			const stores = {
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+			};
+			const round = await seedStkRound(stores, intentId);
+			await kit.internalAdapter.claimPaymentInitiationAttempt(intentId, round);
+			await markStkAttemptOutcomeUnknown(
+				stores,
+				(await kit.internalAdapter.findPaymentIntentById(intentId))!,
+				round,
+			);
+			await kit.pool.query(
+				`update payment_attempts
+				    set sent_at = now() - interval '10 minutes'
+				  where payment_intent_id = $1`,
+				[intentId],
 			);
 
 			await resolveUnconfirmedPaymentInitiations(

@@ -5,18 +5,15 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { servePaymentIntent } from "@/core/payments/attempts/served-intent";
 import {
+	currentStkRound,
 	failStkAttempt,
 	markStkAttemptOutcomeUnknown,
+	readStkRound,
 	releaseStkAttempt,
 	settleStkAttempt,
+	stkSendPhase,
 } from "@/core/payments/attempts/stk-attempts";
-import {
-	changeStkAttempt,
-	initiationAttempt,
-	providerMetadataRecord,
-} from "@/core/payments/initiation-attempt";
 import { stkResultMetadata } from "@/core/payments/provider-metadata";
-import { outcomeUnknownMetadata } from "@/core/providers/daraja/initiation-outcome";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
 	MIGRATED_ENGINES,
@@ -33,8 +30,6 @@ const UNKNOWN = paymentErrorFor(
 	null,
 	PaymentProviders.DARAJA,
 );
-
-const SENT = ["sent_without_prompt", "outcome_unknown"] as const;
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 	"a Daraja send after an unknown outcome on %s",
@@ -54,6 +49,9 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			internalAdapter: db.internal,
 		});
 
+		const phaseOf = async (id: string, key: string | undefined) =>
+			stkSendPhase(await readStkRound(db.internal, id), key);
+
 		const confirmedIntent = async () => {
 			const customerId = uuidv7();
 			const intentId = uuidv7();
@@ -70,8 +68,11 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				payment_provider: "DARAJA",
 			});
 			const id = `pi_${intentId}`;
-			const confirmed = await db.internal.confirmPaymentIntent(id);
-			return { id, key: initiationAttempt(confirmed!) };
+			await db.internal.confirmPaymentIntent(id);
+			return {
+				id,
+				key: currentStkRound(await readStkRound(db.internal, id)),
+			};
 		};
 
 		const sendWithUnknownOutcome = async (
@@ -79,55 +80,45 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			key: string | undefined,
 		) => {
 			await db.internal.claimPaymentInitiationAttempt(id, key);
-			return await db.internal.updatePaymentIntentUnderLock(
-				id,
-				changeStkAttempt(key, SENT, (current) => ({
-					provider_metadata: {
-						...providerMetadataRecord(current),
-						...outcomeUnknownMetadata,
-					},
-					last_error: UNKNOWN,
-				})),
-				(updated) => markStkAttemptOutcomeUnknown(stores(), updated, key),
-			);
+			const updated = await db.internal.updatePaymentIntent(id, {
+				last_error: UNKNOWN,
+			});
+			await markStkAttemptOutcomeUnknown(stores(), updated, key);
 		};
 
-		it("commits a definitive refusal by failing the unknown attempt and starting a new one", async () => {
+		it("commits a definitive refusal by failing the unknown attempt and starting a new one in the same round", async () => {
 			const { id, key } = await confirmedIntent();
 			await sendWithUnknownOutcome(id, key);
+			const unknownPhase = await phaseOf(id, key);
 			const refusal = createPaymentError(
 				PaymentProviders.DARAJA,
 				"400.002.02",
 				AT,
 			);
 
-			const released = await db.internal.updatePaymentIntentUnderLock(
-				id,
-				changeStkAttempt(key, SENT, (current) => ({
-					last_error: refusal,
-					provider_metadata: Object.fromEntries(
-						Object.entries(providerMetadataRecord(current)).filter(
-							([field]) =>
-								field !== "initiation_sent_attempt" &&
-								field !== "initiation_sent_at",
-						),
-					),
-				})),
-				(updated) => releaseStkAttempt(stores(), updated, key),
-			);
+			const released = await db.internal.updatePaymentIntent(id, {
+				last_error: refusal,
+			});
+			await releaseStkAttempt(stores(), released, key);
 
-			expect(released?.status).toBe(PaymentIntentStatus.PROCESSING);
-			expect(
-				(await db.internal.listPaymentAttemptsForIntent(id)).map((row) => [
-					row.status,
-					row.last_error,
-					row.raw,
-					row.sent_at,
-				]),
-			).toEqual([
-				["FAILED", UNKNOWN, { initiation_attempt: key }, expect.any(Date)],
-				["STARTED", refusal, { initiation_attempt: key }, null],
-			]);
+			expect(released.status).toBe(PaymentIntentStatus.PROCESSING);
+			expect({
+				unknownPhase,
+				releasedPhase: await phaseOf(id, key),
+				attempts: (await db.internal.listPaymentAttemptsForIntent(id)).map(
+					(row) => [row.status, row.last_error, row.raw, row.sent_at],
+				),
+			}).toEqual({
+				unknownPhase: "outcome_unknown",
+				releasedPhase: "not_sent",
+				attempts: [
+					["FAILED", UNKNOWN, {}, expect.any(Date)],
+					["STARTED", refusal, { initiation_attempt: key }, null],
+				],
+			});
+			expect(await db.internal.claimPaymentInitiationAttempt(id, key)).toEqual(
+				expect.objectContaining({ claimed: true }),
+			);
 			const stored = await db.internal.findPaymentIntentById(id);
 			expect(await servePaymentIntent(db.internal, stored!)).toEqual(stored);
 		});
@@ -174,7 +165,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					"SUCCEEDED_LATE",
 					"ws_CO_late",
 					{
-						initiation_attempt: key,
 						merchant_request_id: "m_ws_CO_late",
 						result_code: 0,
 						result_desc: "Processed",
@@ -182,6 +172,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					},
 				],
 			]);
+			expect(await phaseOf(id, key)).toBe("prompt_stored");
 		});
 	},
 );

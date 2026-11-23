@@ -10,6 +10,11 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
+import {
+	claimStkSend,
+	closeLiveStkAttempts,
+	markStkAttemptOutcomeUnknown,
+} from "@/core/payments/attempts/stk-attempts";
 import { processStkCallback } from "@/core/providers/daraja/process";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -18,17 +23,12 @@ import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import { seedStkRound } from "@/test-support/stk-prompt-attempts";
 
 const skip = integrationUnavailableReason();
 
 const HOUR = 60 * 60_000;
 const PHONE = "+254712345678";
-
-const UNRECORDED_PROMPT = JSON.stringify({
-	initiation_attempt: "attempt_1",
-	initiation_sent_attempt: "attempt_1",
-	initiation_outcome: "unknown",
-});
 
 const stkSuccess = (checkoutRequestId: string, phone = 254712345678) => ({
 	Body: {
@@ -89,23 +89,31 @@ describe.skipIf(skip !== null)(
 				customer_id: customerId,
 				provider: PaymentProviders.DARAJA,
 			});
+			const stores = {
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+			};
+			const round = await seedStkRound(stores, intent.id);
+			await claimStkSend(stores, intent.id, round, new Date());
+			await markStkAttemptOutcomeUnknown(stores, intent, round);
 			await kit.pool.query(
 				`update payment_intents
 				    set status = $2,
-				        provider_metadata = $3::jsonb,
-				        created_at = now() - make_interval(secs => $4),
-				        updated_at = now() - make_interval(secs => $4),
-				        completed_at = case when $5::text = 'SUCCEEDED' then now() end,
-				        canceled_at = case when $5::text = 'CANCELED' then now() end
+				        created_at = now() - make_interval(secs => $3),
+				        updated_at = now() - make_interval(secs => $3),
+				        completed_at = case when $4::text = 'SUCCEEDED' then now() end,
+				        canceled_at = case when $4::text = 'CANCELED' then now() end
 				  where id = $1`,
 				[
 					stripPrefix(intent.id),
 					options.status,
-					UNRECORDED_PROMPT,
 					(options.createdHoursAgo * HOUR) / 1000,
 					options.status,
 				],
 			);
+			if (options.status !== PaymentIntentStatus.PROCESSING) {
+				await closeLiveStkAttempts(stores, intent.id, "FAIL");
+			}
 			return intent.id;
 		};
 

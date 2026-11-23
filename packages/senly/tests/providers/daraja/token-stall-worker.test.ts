@@ -1,4 +1,4 @@
-import { PaymentIntentStatus, RefundStatus } from "@senly/shared";
+import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
 import {
 	afterEach,
 	beforeEach,
@@ -109,7 +109,10 @@ describe("a token stall under the real Daraja breaker", () => {
 		const intent = {
 			id: "pi_1",
 			status: PaymentIntentStatus.PROCESSING,
+			amount: 100,
+			currency: Currency.KES,
 			phone_number: "254712345678",
+			last_error: null,
 			provider_metadata: {},
 			provider_transaction_id: null,
 		} satisfies Fake<PaymentIntentResponse>;
@@ -129,6 +132,7 @@ describe("a token stall under the real Daraja breaker", () => {
 			currency: "KES",
 			provider: "DARAJA",
 			provider_account_id: "600000",
+			initiation_attempt: await adapter.openStkRound("pi_1"),
 		} satisfies PaymentInitiationJobData;
 		const outcome = worker
 			.handlePaymentInitiation(
@@ -137,6 +141,7 @@ describe("a token stall under the real Daraja breaker", () => {
 					runtimeEvents: events.createRuntimeEvents(),
 					options: {},
 					logger: console,
+					adapter: claim.fakeTransactionAdapter,
 				}),
 				partialFake<InternalAdapter>(adapter),
 				partialFake<InternalQueues>({}),
@@ -153,8 +158,13 @@ describe("a token stall under the real Daraja breaker", () => {
 
 		expect(oauthRequests.length).toBeGreaterThan(0);
 		expect(cause).toMatchObject({ errorCode: "[TOKEN_FETCH_FAILURE]" });
+		expect(
+			adapter.paymentAttempts.map((attempt) => [
+				attempt.status,
+				attempt.sent_at,
+			]),
+		).toEqual([["STARTED", null]]);
 		for (const update of updates) {
-			expect(update.provider_metadata?.initiation_outcome).not.toBe("unknown");
 			expect(update.last_error?.code).not.toBe("provider_outcome_unknown");
 		}
 	});

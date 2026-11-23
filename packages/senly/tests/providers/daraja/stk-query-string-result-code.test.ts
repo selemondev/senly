@@ -10,6 +10,10 @@ import {
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
 import { testDarajaAdapterFor } from "@/test-support/daraja";
+import {
+	fakeTransactionAdapter,
+	withInitiationClaim,
+} from "@/test-support/initiation-claim";
 
 const AT = new Date("2030-01-01T00:00:00.000Z");
 
@@ -21,17 +25,26 @@ describe("STK status check with a non-numeric final ResultCode", () => {
 				_job: { data: { result_code: number | string } },
 			) => ({}),
 		);
-		const intentAdapter = {
+		const intentAdapter = withInitiationClaim({
 			findPaymentIntentById: async () => ({
 				id: "pi_1",
 				amount: 100,
+				currency: "KES",
 				status: "PROCESSING",
+				phone_number: "254712345678",
+				last_error: null,
 				provider_metadata: {},
 				provider_transaction_id: "ws_CO_1",
 				test_clock_id: null,
 			}),
-			updatePaymentIntent: vi.fn(async () => {}),
-		};
+			updatePaymentIntent: vi.fn(async () => ({})),
+		});
+		const round = await intentAdapter.openStkRound("pi_1");
+		await intentAdapter.updatePaymentAttemptStatusIfCurrent(
+			round,
+			["STARTED"],
+			{ status: "PENDING", provider_reference: "ws_CO_1", sent_at: AT },
+		);
 
 		await handlePaymentStatusCheck(
 			{
@@ -39,6 +52,7 @@ describe("STK status check with a non-numeric final ResultCode", () => {
 				provider: PaymentProviders.DARAJA,
 				provider_account_id: "600000",
 				provider_transaction_id: "ws_CO_1",
+				initiation_attempt: round,
 				attempt: 1,
 				max_attempts: 3,
 			} as never,
@@ -46,6 +60,7 @@ describe("STK status check with a non-numeric final ResultCode", () => {
 				runtimeEvents: createRuntimeEvents(),
 				options: {},
 				logger: console,
+				adapter: fakeTransactionAdapter,
 			} as never,
 			intentAdapter as unknown as InternalAdapter,
 			{ payment: { add } } as never,

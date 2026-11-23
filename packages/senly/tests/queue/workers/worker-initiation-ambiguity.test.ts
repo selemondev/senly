@@ -24,12 +24,16 @@ import {
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
-import { withInitiationClaim } from "@/test-support/initiation-claim";
+import {
+	fakeTransactionAdapter,
+	withInitiationClaim,
+} from "@/test-support/initiation-claim";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
 	options: {},
 	logger: console,
+	adapter: fakeTransactionAdapter,
 } as never;
 
 describe("classifyProviderInitiationFailure", () => {
@@ -61,9 +65,12 @@ describe("handlePaymentInitiation ambiguity", () => {
 		const intent = {
 			id: "pi_1",
 			status: "PROCESSING",
+			amount: 100,
+			currency: "KES",
 			phone_number: "254712345678",
 			provider_metadata: {},
 			provider_transaction_id: null,
+			last_error: null,
 		};
 		return withInitiationClaim({
 			updates,
@@ -74,11 +81,12 @@ describe("handlePaymentInitiation ambiguity", () => {
 			) => {
 				updates.push(data);
 				Object.assign(intent, data);
+				return structuredClone(intent);
 			},
 		});
 	};
 
-	const jobData = {
+	const baseJobData = {
 		payment_intent_id: "pi_1",
 		phone_number: "254712345678",
 		amount: 100,
@@ -86,10 +94,18 @@ describe("handlePaymentInitiation ambiguity", () => {
 		provider_account_id: "600000",
 	};
 
+	const openRound = async (adapter: {
+		openStkRound: (id: string) => Promise<string>;
+	}) => ({
+		...baseJobData,
+		initiation_attempt: await adapter.openStkRound("pi_1"),
+	});
+
 	const passThroughBreaker = createPassThroughBreakers();
 
 	test("ambiguous transport failure records unknown and does not rethrow", async () => {
 		const adapter = makeAdapter();
+		const jobData = await openRound(adapter);
 		const darajaClient = {
 			stkPush: async () => {
 				throw new TypeError("socket hang up");
@@ -105,7 +121,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 			testDarajaAdapterFor(darajaClient as never),
 		);
 
-		expect(adapter.updates).toHaveLength(2);
+		expect(adapter.updates).toHaveLength(1);
 		expect(adapter.updates.at(-1)!.last_error).toEqual({
 			type: "provider_error",
 			code: "provider_outcome_unknown",
@@ -123,13 +139,14 @@ describe("handlePaymentInitiation ambiguity", () => {
 			provider_code: null,
 			timestamp: expect.any(String),
 		});
-		expect(adapter.updates.at(-1)!.provider_metadata).toMatchObject({
-			initiation_outcome: "unknown",
-		});
+		expect(
+			adapter.paymentAttempts.map((attempt) => [attempt.id, attempt.status]),
+		).toEqual([["pat_1", "OUTCOME_UNKNOWN"]]);
 	});
 
 	test("definitive provider rejection still rethrows", async () => {
 		const adapter = makeAdapter();
+		const jobData = await openRound(adapter);
 		const darajaClient = {
 			stkPush: async () => {
 				throw new ApiError("Insufficient funds.", "insufficient_funds", 402);
@@ -150,6 +167,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 
 	test("a Daraja rejection stores the registry error with the raw Daraja code", async () => {
 		const adapter = makeAdapter();
+		const jobData = await openRound(adapter);
 		const darajaClient = {
 			stkPush: async () =>
 				DarajaProviderError(
@@ -195,6 +213,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 		])("%s stores no ids and schedules no status check", async (_, data) => {
 			stubDarajaCollectEnv("174379");
 			const adapter = makeAdapter();
+			const jobData = await openRound(adapter);
 			const queueAccess: PropertyKey[] = [];
 			const queues = new Proxy(
 				{},
@@ -225,7 +244,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 			);
 
 			expect(queueAccess).toEqual([]);
-			expect(adapter.updates).toHaveLength(2);
+			expect(adapter.updates).toHaveLength(1);
 			expect(adapter.updates.at(-1)).not.toHaveProperty(
 				"provider_transaction_id",
 			);
@@ -235,9 +254,12 @@ describe("handlePaymentInitiation ambiguity", () => {
 			expect(adapter.updates.at(-1)!.last_error).toMatchObject({
 				code: "provider_outcome_unknown",
 			});
-			expect(adapter.updates.at(-1)!.provider_metadata).toMatchObject({
-				initiation_outcome: "unknown",
-			});
+			expect(
+				adapter.paymentAttempts.map((attempt) => [
+					attempt.status,
+					attempt.provider_reference,
+				]),
+			).toEqual([["OUTCOME_UNKNOWN", null]]);
 		});
 	});
 });

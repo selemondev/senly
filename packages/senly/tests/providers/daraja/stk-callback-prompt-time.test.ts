@@ -2,17 +2,22 @@ import { describe, expect, test, vi } from "vitest";
 
 import { processDarajaCallback } from "@/core/providers/daraja/process";
 
-const PROMPT_SENT_AT = "2026-10-31T16:20:31.000Z";
+const PROMPT_SENT_AT = new Date("2026-10-31T16:20:31.000Z");
 
 describe("STK callback processing", () => {
 	test("returns when the matched payment's prompt went out", async () => {
 		const internalAdapter = {
-			findPaymentIntentByProviderTransactionId: vi.fn(async () => ({
+			findPaymentAttemptByProviderReference: vi.fn(async () => ({
+				id: "pat_1",
+				payment_intent_id: "pi_1",
+				provider_reference: "ws_CO_1",
+				payer_identifier: null,
+				sent_at: PROMPT_SENT_AT,
+			})),
+			findPaymentIntentById: vi.fn(async () => ({
 				id: "pi_1",
-				provider_metadata: {
-					merchant_request_id: "mr_1",
-					prompt_sent_at: PROMPT_SENT_AT,
-				},
+				provider_transaction_id: "ws_CO_1",
+				provider_metadata: { merchant_request_id: "mr_1" },
 			})),
 		};
 		const add = vi.fn(async () => ({ id: "job_1" }));
@@ -39,7 +44,7 @@ describe("STK callback processing", () => {
 			kind: "stk",
 			matched: true,
 			payment_intent_id: "pi_1",
-			prompt_sent_at: PROMPT_SENT_AT,
+			sent_at: PROMPT_SENT_AT,
 		});
 	});
 });

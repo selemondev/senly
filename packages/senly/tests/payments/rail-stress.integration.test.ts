@@ -79,7 +79,10 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
-import { seedStkPrompt } from "@/test-support/stk-prompt-attempts";
+import {
+	seedStkPrompt,
+	seedStkRound,
+} from "@/test-support/stk-prompt-attempts";
 
 const paymentRegistry = createTestPaymentRegistry();
 
@@ -259,13 +262,14 @@ describe.skipIf(skip !== null)(
 					checkout_request_id: checkoutRequestId,
 				},
 			});
-			await seedStkPrompt(kit, id, checkoutRequestId);
+			const round = await seedStkRound(kit, id);
+			await seedStkPrompt(kit, id, checkoutRequestId, { key: round });
 			await kit.pool.query(
 				"update invoices set payment_intent_id = $2 where id = $1",
 				[invoiceId, id],
 			);
 			stkPhone.set(checkoutRequestId, intent.phone_number.replace("+", ""));
-			return { id, checkoutRequestId };
+			return { id, checkoutRequestId, round };
 		};
 
 		const stkBody = (
@@ -448,6 +452,7 @@ describe.skipIf(skip !== null)(
 		const settleByStatusQuery = async (stk: {
 			id: string;
 			checkoutRequestId: string;
+			round: string;
 		}) => {
 			await handlePaymentStatusCheck(
 				{
@@ -455,6 +460,7 @@ describe.skipIf(skip !== null)(
 					provider: PaymentProviders.DARAJA,
 					provider_account_id: "600000",
 					provider_transaction_id: stk.checkoutRequestId,
+					initiation_attempt: stk.round,
 					attempt: 1,
 					max_attempts: 3,
 				},
@@ -806,6 +812,7 @@ describe.skipIf(skip !== null)(
 					provider: PaymentProviders.DARAJA,
 					provider_account_id: "600000",
 					provider_transaction_id: stk.checkoutRequestId,
+					initiation_attempt: stk.round,
 					attempt: 1,
 					max_attempts: 3,
 				},
@@ -1007,17 +1014,6 @@ describe.skipIf(skip !== null)(
 			const earlier = `${stk.checkoutRequestId}_earlier`;
 			const phone = stkPhone.get(stk.checkoutRequestId) ?? "";
 			stkPhone.set(earlier, phone);
-			await kit.internalAdapter.updatePaymentIntent(stk.id, {
-				provider_metadata: {
-					merchant_request_id: `mr_${stk.checkoutRequestId}`,
-					checkout_request_id: stk.checkoutRequestId,
-					earlier_checkout_request_ids: [earlier],
-					prompt_phone_numbers: {
-						[earlier]: `+${phone}`,
-						[stk.checkoutRequestId]: `+${phone}`,
-					},
-				},
-			});
 			await seedStkPrompt(kit, stk.id, earlier, { superseded: true });
 
 			await deliverStk(stkBody(stk.checkoutRequestId, 0, 20_000, "QKSTK00021"));
@@ -1129,17 +1125,6 @@ describe.skipIf(skip !== null)(
 			const earlier = `${stk.checkoutRequestId}_earlier`;
 			const phone = stkPhone.get(stk.checkoutRequestId) ?? "";
 			stkPhone.set(earlier, phone);
-			await kit.internalAdapter.updatePaymentIntent(stk.id, {
-				provider_metadata: {
-					merchant_request_id: `mr_${stk.checkoutRequestId}`,
-					checkout_request_id: stk.checkoutRequestId,
-					earlier_checkout_request_ids: [earlier],
-					prompt_phone_numbers: {
-						[earlier]: `+${phone}`,
-						[stk.checkoutRequestId]: `+${phone}`,
-					},
-				},
-			});
 			await seedStkPrompt(kit, stk.id, earlier, { superseded: true });
 
 			await deliverStk(stkBody(earlier, 0, 20_000, "QKSTK00031"));
@@ -1197,17 +1182,6 @@ describe.skipIf(skip !== null)(
 				const earlier = `${stk.checkoutRequestId}_earlier`;
 				const phone = stkPhone.get(stk.checkoutRequestId) ?? "";
 				stkPhone.set(earlier, phone);
-				await kit.internalAdapter.updatePaymentIntent(stk.id, {
-					provider_metadata: {
-						merchant_request_id: `mr_${stk.checkoutRequestId}`,
-						checkout_request_id: stk.checkoutRequestId,
-						earlier_checkout_request_ids: [earlier],
-						prompt_phone_numbers: {
-							[earlier]: `+${phone}`,
-							[stk.checkoutRequestId]: `+${phone}`,
-						},
-					},
-				});
 				await seedStkPrompt(kit, stk.id, earlier, { superseded: true });
 				const billRef = stkAccountReference({ id: stk.id });
 
@@ -1297,17 +1271,6 @@ describe.skipIf(skip !== null)(
 			const earlier = `${stk.checkoutRequestId}_earlier`;
 			const phone = stkPhone.get(stk.checkoutRequestId) ?? "";
 			stkPhone.set(earlier, phone);
-			await kit.internalAdapter.updatePaymentIntent(stk.id, {
-				provider_metadata: {
-					merchant_request_id: `mr_${stk.checkoutRequestId}`,
-					checkout_request_id: stk.checkoutRequestId,
-					earlier_checkout_request_ids: [earlier],
-					prompt_phone_numbers: {
-						[earlier]: `+${phone}`,
-						[stk.checkoutRequestId]: `+${phone}`,
-					},
-				},
-			});
 			await seedStkPrompt(kit, stk.id, earlier, { superseded: true });
 			return { stk, earlier, phone, billRef: stkAccountReference(stk) };
 		};
@@ -1559,17 +1522,6 @@ describe.skipIf(skip !== null)(
 			const earlier = `${stk.checkoutRequestId}_earlier`;
 			const phone = stkPhone.get(stk.checkoutRequestId) ?? "";
 			stkPhone.set(earlier, phone);
-			await kit.internalAdapter.updatePaymentIntent(stk.id, {
-				provider_metadata: {
-					merchant_request_id: `mr_${stk.checkoutRequestId}`,
-					checkout_request_id: stk.checkoutRequestId,
-					earlier_checkout_request_ids: [earlier],
-					prompt_phone_numbers: {
-						[earlier]: `+${phone}`,
-						[stk.checkoutRequestId]: `+${phone}`,
-					},
-				},
-			});
 			await seedStkPrompt(kit, stk.id, earlier, { superseded: true });
 			const billRef = stkAccountReference({ id: stk.id });
 
@@ -1635,17 +1587,6 @@ describe.skipIf(skip !== null)(
 			const earlier = `${stk.checkoutRequestId}_earlier`;
 			const phone = stkPhone.get(stk.checkoutRequestId) ?? "";
 			stkPhone.set(earlier, phone);
-			await kit.internalAdapter.updatePaymentIntent(stk.id, {
-				provider_metadata: {
-					merchant_request_id: `mr_${stk.checkoutRequestId}`,
-					checkout_request_id: stk.checkoutRequestId,
-					earlier_checkout_request_ids: [earlier],
-					prompt_phone_numbers: {
-						[earlier]: `+${phone}`,
-						[stk.checkoutRequestId]: `+${phone}`,
-					},
-				},
-			});
 			await seedStkPrompt(kit, stk.id, earlier, { superseded: true });
 			return {
 				invoice,
@@ -2103,6 +2044,7 @@ describe.skipIf(skip !== null)(
 				id: string;
 				invoiceId: string;
 				checkoutRequestId: string;
+				round: string;
 				amount: number;
 				paid: boolean;
 			}[] = [];
@@ -2115,6 +2057,7 @@ describe.skipIf(skip !== null)(
 					id: stk.id,
 					invoiceId: invoice.id,
 					checkoutRequestId: stk.checkoutRequestId,
+					round: stk.round,
 					amount,
 					paid: random() < 0.6,
 				});
@@ -2150,6 +2093,7 @@ describe.skipIf(skip !== null)(
 									provider: PaymentProviders.DARAJA,
 									provider_account_id: "600000",
 									provider_transaction_id: intent.checkoutRequestId,
+									initiation_attempt: intent.round,
 									attempt: 3,
 									max_attempts: 3,
 								},

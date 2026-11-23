@@ -20,6 +20,7 @@ import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
 } from "@/test-support/inactive-payment-registry";
+import { withInitiationClaim } from "@/test-support/initiation-claim";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 type Row = Record<string, unknown>;
@@ -105,6 +106,14 @@ class FakeInternalAdapter {
 		return intent;
 	}
 
+	async updatePaymentIntent(id: string, data: Row) {
+		const intent = this.paymentIntents.get(id);
+		if (!intent) return null;
+		const updated = { ...intent, ...data };
+		this.paymentIntents.set(id, updated);
+		return updated;
+	}
+
 	async confirmPaymentIntent(id: string) {
 		const intent = this.paymentIntents.get(id);
 		if (!intent) return null;
@@ -165,6 +174,13 @@ class FakeInternalAdapter {
 	async createAuditLog() {}
 }
 
+const withAttemptStore = (fake: FakeInternalAdapter) => {
+	for (const [key, value] of Object.entries(withInitiationClaim(fake))) {
+		if (!(key in fake)) Object.defineProperty(fake, key, { value });
+	}
+	return fake;
+};
+
 const initiated: InitiationJob["data"][] = [];
 const paymentQueue = {
 	async add(_name: string, job: InitiationJob) {
@@ -203,7 +219,7 @@ beforeEach(() => {
 			appName: "test",
 			baseURL: "https://merchant.example.com",
 			adapter: { transaction: async (fn: (trx: unknown) => unknown) => fn({}) },
-			internalAdapter,
+			internalAdapter: withAttemptStore(internalAdapter),
 			paymentRegistry: createTestPaymentRegistry(),
 			internalQueues: { payment: paymentQueue },
 			runtimeEvents: { emit: (value: unknown) => value },

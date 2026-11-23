@@ -21,6 +21,7 @@ import { classifyProviderInitiationFailure } from "@/core/providers/daraja/initi
 import type { EnvSnapshot } from "@/core/providers/types";
 import { callDarajaThroughBreaker } from "@/core/queue/workers/worker";
 import type { PaymentIntentResponse } from "@/core/schemas";
+import type { PaymentAttemptRecord } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import {
 	createDarajaBreakers,
@@ -121,6 +122,29 @@ const intent = (
 		subscription_id: null,
 		...overrides,
 	}) as PaymentIntentResponse;
+
+// SAFETY: the round lookup reads only id, flow and raw from an attempt.
+const confirmedAttempt = {
+	id: "pat_first",
+	flow: "PUSH_PROMPT",
+	raw: {},
+} as PaymentAttemptRecord;
+
+const attemptReader = {
+	listPaymentAttemptsForIntent: async () => [confirmedAttempt],
+	lockPaymentAttemptsForIntent: async () => [confirmedAttempt],
+	findPaymentIntentProgress: async () => ({
+		payment_intent_id: "pi_1",
+		latest_attempt_id: confirmedAttempt.id,
+		amount_received: 0,
+		updated_at: new Date(),
+	}),
+};
+
+const sending = (paymentRegistry: ProviderRegistry) => ({
+	paymentRegistry,
+	internalAdapter: attemptReader,
+});
 
 describe("ProviderRegistry", () => {
 	test("registers and resolves a provider", () => {
@@ -386,7 +410,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 
 		await expect(
 			initiateProviderPayment(
-				new ProviderRegistry(darajaReport({})),
+				sending(new ProviderRegistry(darajaReport({}))),
 				queues,
 				intent(),
 			),
@@ -536,10 +560,14 @@ describe("refuseDarajaRequests", () => {
 });
 
 describe("initiateProviderPayment job", () => {
-	test("enqueues a payment-initiation job with the intent's fields", async () => {
+	test("enqueues a payment-initiation job keyed by the confirm's first push attempt", async () => {
 		const { queues, added } = captureQueues();
 
-		await initiateProviderPayment(createDarajaRegistry(), queues, intent());
+		await initiateProviderPayment(
+			sending(createDarajaRegistry()),
+			queues,
+			intent(),
+		);
 
 		expect(added).toHaveLength(1);
 		expect(added[0]!.name).toBe(`payment:initiate:${PaymentProviders.DARAJA}`);
@@ -548,6 +576,7 @@ describe("initiateProviderPayment job", () => {
 		expect(data.provider).toBe(PaymentProviders.DARAJA);
 		expect(data).not.toHaveProperty("phone_number");
 		expect(data.amount).toBe(1000);
+		expect(data.initiation_attempt).toBe("pat_first");
 	});
 });
 
@@ -556,7 +585,7 @@ describe("initiateProviderPayment", () => {
 
 	test("routes a Daraja intent through the registry and enqueues it", async () => {
 		const { queues, added } = captureQueues();
-		await initiateProviderPayment(registry, queues, intent());
+		await initiateProviderPayment(sending(registry), queues, intent());
 		expect(added).toHaveLength(1);
 		expect(added[0]!.name).toBe(`payment:initiate:${PaymentProviders.DARAJA}`);
 	});
@@ -565,7 +594,7 @@ describe("initiateProviderPayment", () => {
 		const { queues } = captureQueues();
 		await expect(
 			initiateProviderPayment(
-				registry,
+				sending(registry),
 				queues,
 				intent({ provider: "STRIPE" as PaymentIntentResponse["provider"] }),
 			),

@@ -67,17 +67,27 @@ const queues = () => ({
 	},
 });
 
+const stkAdapter = () => ({
+	findPaymentAttemptByProviderReference: vi.fn(async () => ({
+		id: "pat_1",
+		payment_intent_id: "pi_1",
+		provider_reference: "ws_CO_04112017184930742",
+		payer_identifier: "+254706506361",
+		sent_at: null,
+	})),
+	findPaymentIntentById: vi.fn(async () => ({
+		id: "pi_1",
+		phone_number: "+254706506361",
+		provider_transaction_id: "ws_CO_04112017184930742",
+		provider_metadata: { merchant_request_id: "21605-295434-4" },
+	})),
+});
+
 describe("Safaricom callback samples", () => {
 	test("a successful STK callback carrying a Balance item without a Value is matched with its amount and receipt", async () => {
 		const internalQueues = queues();
 		const context = {
-			internalAdapter: {
-				findPaymentIntentByProviderTransactionId: vi.fn(async () => ({
-					id: "pi_1",
-					phone_number: "+254706506361",
-					provider_metadata: { merchant_request_id: "21605-295434-4" },
-				})),
-			},
+			internalAdapter: stkAdapter(),
 			internalQueues,
 			options: {},
 		};
@@ -135,31 +145,21 @@ describe("Safaricom callback samples", () => {
 
 	const stkContext = () => {
 		const internalQueues = queues();
-		const findPaymentIntentByProviderTransactionId = vi.fn(async () => ({
-			id: "pi_1",
-			phone_number: "+254706506361",
-			provider_metadata: { merchant_request_id: "21605-295434-4" },
-		}));
+		const internalAdapter = stkAdapter();
 		return {
-			findPaymentIntentByProviderTransactionId,
+			findPaymentAttemptByProviderReference:
+				internalAdapter.findPaymentAttemptByProviderReference,
 			internalQueues,
 			// SAFETY: the STK path reads only these context members.
-			context: {
-				internalAdapter: { findPaymentIntentByProviderTransactionId },
-				internalQueues,
-				options: {},
-			} as never,
+			context: { internalAdapter, internalQueues, options: {} } as never,
 		};
 	};
 
 	test.each(["Amount", "MpesaReceiptNumber"])(
 		"a successful STK callback whose %s item has no Value is rejected before it reaches the payment queue",
 		async (name) => {
-			const {
-				context,
-				findPaymentIntentByProviderTransactionId,
-				internalQueues,
-			} = stkContext();
+			const { context, findPaymentAttemptByProviderReference, internalQueues } =
+				stkContext();
 			const body = stkBodyWith(
 				stkSuccessWithBalanceItem.Body.stkCallback.CallbackMetadata.Item.map(
 					(item) => (item.Name === name ? { Name: name } : item),
@@ -167,7 +167,7 @@ describe("Safaricom callback samples", () => {
 			);
 
 			await expect(processDarajaCallback(context, body)).rejects.toThrow();
-			expect(findPaymentIntentByProviderTransactionId).not.toHaveBeenCalled();
+			expect(findPaymentAttemptByProviderReference).not.toHaveBeenCalled();
 			expect(internalQueues.payment.add).not.toHaveBeenCalled();
 		},
 	);

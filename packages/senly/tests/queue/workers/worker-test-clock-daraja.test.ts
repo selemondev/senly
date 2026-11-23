@@ -10,17 +10,23 @@ import {
 } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
+import type { PaymentInitiationJobData } from "@/core/types/queues.interface";
 import {
 	createDarajaBreakers,
 	darajaBreaker,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
-import { withInitiationClaim } from "@/test-support/initiation-claim";
+import {
+	asInternalAdapter,
+	fakeTransactionAdapter,
+	withInitiationClaim,
+} from "@/test-support/initiation-claim";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
 	options: {},
 	logger: console,
+	adapter: fakeTransactionAdapter,
 } as never;
 
 const CLOCK_ID = "clock_01923f3a-7c2e-7000-8000-0000000000c1";
@@ -36,8 +42,10 @@ const makeIntentAdapter = (testClockId: string | null) => {
 	const intent = {
 		id: "pi_1",
 		amount: 100,
+		currency: "KES",
 		status: "PROCESSING",
 		phone_number: "254712345678",
+		last_error: null,
 		provider_metadata: {},
 		provider_transaction_id: null,
 		test_clock_id: testClockId,
@@ -52,6 +60,7 @@ const makeIntentAdapter = (testClockId: string | null) => {
 		updatePaymentIntent: async (_id: string, data: Record<string, unknown>) => {
 			updates.push(data);
 			Object.assign(intent, data);
+			return structuredClone(intent);
 		},
 	});
 };
@@ -94,12 +103,21 @@ const makeRefundAdapter = (testClockId: string | null) => {
 
 const db = { transaction: async (fn: (trx: unknown) => unknown) => fn({}) };
 
-const initiationJob = {
+const initiationJob: PaymentInitiationJobData = {
 	payment_intent_id: "pi_1",
-	phone_number: "254712345678",
 	amount: 100,
+	currency: "KES",
 	provider: "DARAJA",
 	provider_account_id: "600000",
+};
+
+const openInitiation = async (testClockId: string | null) => {
+	const adapter = makeIntentAdapter(testClockId);
+	const job = {
+		...initiationJob,
+		initiation_attempt: await adapter.openStkRound("pi_1"),
+	};
+	return { adapter, job };
 };
 
 const stkAccepted = {
@@ -118,11 +136,12 @@ const refusingClientFor = (testClockId: string | null) => {
 describe("clocked rows and the shared Daraja circuit breaker", () => {
 	test("a clocked STK push runs while the breaker is open", async () => {
 		const stkPush = vi.fn(async () => stkAccepted);
+		const { adapter, job } = await openInitiation(CLOCK_ID);
 
 		await handlePaymentInitiation(
-			initiationJob as never,
+			job,
 			workerContext,
-			makeIntentAdapter(CLOCK_ID) as unknown as InternalAdapter,
+			asInternalAdapter(adapter),
 			{} as never,
 			openBreakers(),
 			testDarajaAdapterFor({ stkPush } as never),
@@ -133,12 +152,13 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 
 	test("a real-time STK push is still held back by an open breaker", async () => {
 		const stkPush = vi.fn(async () => stkAccepted);
+		const { adapter, job } = await openInitiation(null);
 
 		await expect(
 			handlePaymentInitiation(
-				initiationJob as never,
+				job,
 				workerContext,
-				makeIntentAdapter(null) as unknown as InternalAdapter,
+				asInternalAdapter(adapter),
 				{} as never,
 				openBreakers(),
 				testDarajaAdapterFor({ stkPush } as never),
@@ -151,12 +171,13 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 	test("a clocked STK failure is not counted by the breaker", async () => {
 		const breakers = createDarajaBreakers();
 		const fire = vi.spyOn(darajaBreaker(breakers), "fire");
+		const { adapter, job } = await openInitiation(CLOCK_ID);
 
 		await expect(
 			handlePaymentInitiation(
-				initiationJob as never,
+				job,
 				workerContext,
-				makeIntentAdapter(CLOCK_ID) as unknown as InternalAdapter,
+				asInternalAdapter(adapter),
 				{} as never,
 				breakers,
 				testDarajaAdapterFor({

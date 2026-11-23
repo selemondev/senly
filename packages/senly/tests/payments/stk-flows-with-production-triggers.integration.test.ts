@@ -27,10 +27,13 @@ import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
 import {
+	currentStkRound,
+	readStkRound,
+} from "@/core/payments/attempts/stk-attempts";
+import {
 	creditPaymentReceipt,
 	findStkPaymentIntentForReceipt,
 } from "@/core/payments/credit-payment-receipt";
-import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import {
 	resolveReversalTransactionId,
 	stkAccountReference,
@@ -66,6 +69,8 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+
+import { seedStkPrompt, seedStkRound } from "../support/stk-prompt-attempts";
 
 const paymentRegistry = createTestPaymentRegistry();
 
@@ -210,11 +215,13 @@ describe.skipIf(skip !== null)(
 					}),
 				],
 			);
+			const round = await seedStkRound(kit, id);
+			await seedStkPrompt(kit, id, checkoutRequestId, { key: round });
 			await kit.pool.query(
 				"update invoices set payment_intent_id = $2 where id = $1",
 				[invoiceId, id],
 			);
-			return { id, checkoutRequestId };
+			return { id, checkoutRequestId, round };
 		};
 
 		const statusQueryClient = (checkoutRequestId: string) =>
@@ -256,6 +263,7 @@ describe.skipIf(skip !== null)(
 		const settleByStatusQuery = async (stk: {
 			id: string;
 			checkoutRequestId: string;
+			round: string;
 		}) => {
 			await handlePaymentStatusCheck(
 				{
@@ -263,6 +271,7 @@ describe.skipIf(skip !== null)(
 					provider: PaymentProviders.DARAJA,
 					provider_account_id: "600000",
 					provider_transaction_id: stk.checkoutRequestId,
+					initiation_attempt: stk.round,
 					attempt: 1,
 					max_attempts: 3,
 				},
@@ -615,7 +624,9 @@ describe.skipIf(skip !== null)(
 					phone_number: customer.phone_number!.replace("+", ""),
 					amount: 1_000,
 					currency: Currency.KES,
-					initiation_attempt: initiationAttempt(confirmed!),
+					initiation_attempt: currentStkRound(
+						await readStkRound(kit.internalAdapter, confirmed!.id),
+					),
 				} as never,
 				context,
 				kit.internalAdapter,

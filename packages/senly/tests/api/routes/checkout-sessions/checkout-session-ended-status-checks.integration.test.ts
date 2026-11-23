@@ -9,6 +9,8 @@ import {
 	testClockUnavailable,
 } from "@/test-support/test-clock-harness";
 
+import { seedStkRound } from "../../../support/stk-prompt-attempts";
+
 const skip = testClockUnavailable();
 const START = new Date("2030-01-01T00:00:00Z");
 const NO_RESPONSE_PHONE = "254708000003";
@@ -123,19 +125,24 @@ describe.skipIf(skip !== null)(
 			clockId: string,
 			intentId: string,
 			minutesAgo: number,
-			providerMetadata?: Record<string, unknown>,
+			options: { confirmedAgain?: boolean } = {},
 		) => {
 			const { rows } = await app.database.pool.query<{ frozen_time: Date }>(
 				"select frozen_time from test_clocks where id = $1",
 				[stripPrefix(clockId)],
 			);
-			const endedAt = new Date(
-				rows[0]!.frozen_time.getTime() - minutesAgo * MINUTE,
-			);
+			const now = rows[0]!.frozen_time;
+			const endedAt = new Date(now.getTime() - minutesAgo * MINUTE);
 			await app.context.internalAdapter.updatePaymentIntent(intentId, {
 				last_error: paymentErrorFor("payment_status_unknown", endedAt),
-				...(providerMetadata && { provider_metadata: providerMetadata }),
 			});
+			if (options.confirmedAgain) {
+				const round = await seedStkRound(app.context, intentId);
+				await app.database.pool.query(
+					"update payment_attempts set sent_at = $2 where id = $1",
+					[stripPrefix(round), now],
+				);
+			}
 		};
 
 		it("keeps answering pending, and refuses a promotion code, until the status checks have been over for an hour", async () => {
@@ -160,12 +167,7 @@ describe.skipIf(skip !== null)(
 		it("keeps a prompt in flight when its error is over an hour old but the intent was confirmed again after it", async () => {
 			const { clock, session, code, intentId } =
 				await openSessionWithPendingPrompt();
-			await endStatusChecks(clock.id, intentId, 180, {
-				prompt_attempt: "a1",
-				prompt_sent_at: "2029-12-31T20:00:00.000Z",
-				initiation_attempt: "a2",
-				initiation_sent_attempt: "a2",
-			});
+			await endStatusChecks(clock.id, intentId, 180, { confirmedAgain: true });
 
 			const repeat = await pay(session.public_token);
 			const discount = await applyCode<ErrorBody>(session.public_token, code);
