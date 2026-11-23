@@ -387,6 +387,7 @@ export {
 	type PublishedLedgerAccount,
 	publishedLedgerAccount,
 } from "./ledger-account-names";
+export { publishedErrorCode } from "./error-code-names";
 export { PUBLISHED_CURRENCY } from "./published-currency";
 export {
 	type LedgerEntryExportRequest,

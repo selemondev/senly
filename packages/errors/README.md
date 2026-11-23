@@ -148,3 +148,10 @@ These exports are gone. Use the replacement in the right column.
 | `ErrorDefinition`, `ErrorDefinitionResponse`  | `PaymentErrorDefinition`.                                                      |
 | `ErrorResponse`                               | `PaymentError` from `@senly/errors/types`.                                     |
 | `ErrorMap`, `IndexableRegistry`               | The `codes` maps of `ProviderErrors`.                                          |
+
+These HTTP API error codes are renamed. API version 2026-08-27 still serves the old code.
+
+| Old code                            | New code                               |
+| ----------------------------------- | -------------------------------------- |
+| `STK_PUSH_FAILED`                   | `PAYMENT_PROMPT_FAILED`                |
+| `REFUND_MPESA_BALANCE_INSUFFICIENT` | `REFUND_PROVIDER_BALANCE_INSUFFICIENT` |

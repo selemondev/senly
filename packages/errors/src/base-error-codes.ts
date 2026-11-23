@@ -157,7 +157,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	REFUND_PROVIDER_REFERENCE_IN_USE:
 		"Another refund already holds this provider reference",
 	PAYMENT_METHOD_NOT_FOUND: "Payment method not found",
-	STK_PUSH_FAILED: "STK push initiation failed",
+	PAYMENT_PROMPT_FAILED: "STK push initiation failed",
 	PAYMENT_FAILED: "Payment processing failed",
 	USAGE_RECORD_NOT_FOUND: "Usage record not found",
 	USAGE_RECORD_ON_METERED_PRICE:
@@ -367,7 +367,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Payment intent is not SUCCEEDED and cannot be refunded",
 	REFUND_INITIATOR_NOT_CONFIGURED:
 		"Refunds of M-PESA payments need DARAJA_INITIATOR_NAME and a security credential (DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD); neither is configured",
-	REFUND_MPESA_BALANCE_INSUFFICIENT:
+	REFUND_PROVIDER_BALANCE_INSUFFICIENT:
 		"The M-PESA account that the refund debits held less than the refund amount at the last Account Balance read",
 	REFUND_AMOUNT_EXCEEDS_PAYMENT:
 		"Refund amount exceeds the refundable balance of the payment intent",
