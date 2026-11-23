@@ -440,14 +440,24 @@ export const findStkPromptOwner = async (
 	return prompt && intent ? { prompt, intent } : null;
 };
 
+const ENDED_UNRECORDED_PROMPT_STATUSES = new Set<string>([
+	PaymentIntentStatus.FAILED,
+	PaymentIntentStatus.CANCELED,
+]);
+
+const mayHoldUnrecordedStkPrompt = (
+	intent: Pick<PaymentIntentResponse, "status" | "created_at">,
+) =>
+	intent.status === PaymentIntentStatus.PROCESSING ||
+	(ENDED_UNRECORDED_PROMPT_STATUSES.has(intent.status) &&
+		intent.created_at * 1000 >=
+			realClock.now().getTime() - UNRECORDED_STK_PROMPT_WINDOW_MS);
+
 export const mayOwnUnrecordedStkPrompt = async (
 	reader: StkRoundReader,
 	intent: Pick<PaymentIntentResponse, "id" | "status" | "created_at">,
 ) =>
-	(intent.status === PaymentIntentStatus.PROCESSING ||
-		(intent.status === PaymentIntentStatus.FAILED &&
-			intent.created_at * 1000 >=
-				realClock.now().getTime() - UNRECORDED_STK_PROMPT_WINDOW_MS)) &&
+	mayHoldUnrecordedStkPrompt(intent) &&
 	awaitsUnrecordedStkPrompt(await readStkRound(reader, intent.id));
 
 const findIntentForUnrecordedStkPrompt = async (
@@ -482,8 +492,7 @@ const findIntentForUnrecordedStkPrompt = async (
 		)
 	).filter(
 		(intent) =>
-			(intent.status === PaymentIntentStatus.PROCESSING ||
-				intent.status === PaymentIntentStatus.FAILED) &&
+			mayHoldUnrecordedStkPrompt(intent) &&
 			comparablePhone(intent.phone_number) === phone &&
 			isCallbackAmountAcceptable(intent.amount, callback.amount),
 	);
@@ -497,7 +506,10 @@ const findIntentForUnrecordedStkPrompt = async (
 			matches.push(intent);
 		}
 	}
-	const [match, ...others] = matches;
+	const preferred = matches.filter(
+		(intent) => intent.status !== PaymentIntentStatus.CANCELED,
+	);
+	const [match, ...others] = preferred.length > 0 ? preferred : matches;
 	return match && others.length === 0 ? match : null;
 };
 

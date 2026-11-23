@@ -12,10 +12,12 @@ import {
 } from "vitest";
 
 import { runWithTransaction } from "@/core/context";
+import { stripPrefix } from "@/core/db/utils";
 import { cancelUnsentPaymentIntentInTransaction } from "@/core/invoices/void-invoice";
 import {
 	currentStkRound,
 	readStkRound,
+	wasStkPromptSent,
 } from "@/core/payments/attempts/stk-attempts";
 import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import type { PaymentAttemptRecord } from "@/core/types/context";
@@ -269,6 +271,114 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			}).toEqual({
 				status: PaymentIntentStatus.SUCCEEDED,
 				attempts: [prompt("SUCCEEDED_LATE", "ws_CO_LATEPAY_1")],
+			});
+		});
+
+		test("a success callback for a prompt whose send outcome was unknown when the payment was canceled settles it once", async () => {
+			const phone = "+254722000333";
+			const id = await h.createIntent(phone);
+			await h.confirm(id);
+			h.pushPlans.push({
+				kind: "hang_up",
+				beforeAnswer: async () => {
+					await h.cancel(id);
+				},
+			});
+			await h.runInitiations();
+			const ledger = async () =>
+				(
+					await h.db.select("ledger_entries", {
+						source_type: "payment_intent",
+						source_id: stripPrefix(id),
+					})
+				).length;
+
+			await h.deliverStkCallback(
+				stkCallbackBody("ws_CO_UNKNOWN_CANCEL_1", 0, phone, "TKUNKCAN01"),
+			);
+			const booked = await ledger();
+			await h.deliverStkCallback(
+				stkCallbackBody("ws_CO_UNKNOWN_CANCEL_1", 0, phone, "TKUNKCAN01"),
+			);
+
+			expect({
+				status: (await h.intentOf(id)).status,
+				attempts: (await h.attemptsOf(id)).map(rowOf),
+				booked,
+				afterRepeat: await ledger(),
+			}).toEqual({
+				status: PaymentIntentStatus.SUCCEEDED,
+				attempts: [prompt("SUCCEEDED_LATE", "ws_CO_UNKNOWN_CANCEL_1", phone)],
+				booked: 2,
+				afterRepeat: 2,
+			});
+		});
+
+		test("a success callback for an unrecorded prompt settles the processing payment once when a canceled payment shares its phone and amount", async () => {
+			const phone = "+254722000444";
+			const canceled = await h.createIntent(phone);
+			await h.confirm(canceled);
+			h.pushPlans.push({
+				kind: "hang_up",
+				beforeAnswer: async () => {
+					await h.cancel(canceled);
+				},
+			});
+			await h.runInitiations();
+			const processing = await h.createIntent(phone);
+			await h.confirm(processing);
+			h.pushPlans.push({ kind: "hang_up" });
+			await h.runInitiations();
+			const ledger = async (id: string) =>
+				(
+					await h.db.select("ledger_entries", {
+						source_type: "payment_intent",
+						source_id: stripPrefix(id),
+					})
+				).length;
+
+			await h.deliverStkCallback(
+				stkCallbackBody("ws_CO_TIERED_1", 0, phone, "TKTIERED01"),
+			);
+			await h.deliverStkCallback(
+				stkCallbackBody("ws_CO_TIERED_1", 0, phone, "TKTIERED01"),
+			);
+
+			expect({
+				processing: (await h.intentOf(processing)).status,
+				processingBooked: await ledger(processing),
+				canceled: (await h.intentOf(canceled)).status,
+				canceledAttempts: (await h.attemptsOf(canceled)).map(rowOf),
+				canceledBooked: await ledger(canceled),
+			}).toEqual({
+				processing: PaymentIntentStatus.SUCCEEDED,
+				processingBooked: 2,
+				canceled: PaymentIntentStatus.CANCELED,
+				canceledAttempts: [prompt("SUPERSEDED", null, phone)],
+				canceledBooked: 0,
+			});
+		});
+
+		test("a send M-PESA refused after the payment was canceled counts as no prompt sent", async () => {
+			const id = await h.createIntent(PHONE);
+			await h.confirm(id);
+			h.pushPlans.push({
+				kind: "refuse",
+				beforeAnswer: async () => {
+					await h.cancel(id);
+				},
+			});
+			await h.runInitiations().catch(() => {});
+
+			const intent = await h.intentOf(id);
+			expect({
+				status: intent.status,
+				sentAt: (await h.attemptsOf(id)).map((attempt) => attempt.sent_at),
+				promptSent: await wasStkPromptSent(h.db.internal, intent),
+			}).toEqual({
+				status: PaymentIntentStatus.CANCELED,
+				sentAt: [null],
+				promptSent: false,
 			});
 		});
 

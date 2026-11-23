@@ -519,7 +519,13 @@ export const releaseStkAttempt = (
 	inTransaction(stores, async () => {
 		const attempts = await lockAttempts(stores, intent.id);
 		const current = forKey(attempts, key);
-		if (!current || !isLivePaymentAttempt(current)) return;
+		if (!current) return;
+		if (!isLivePaymentAttempt(current)) {
+			if (current.sent_at && stkAttemptReference(current) === null) {
+				await keep(stores, current, { sent_at: null });
+			}
+			return;
+		}
 		if (current.status === "STARTED") {
 			await keep(stores, current, {
 				sent_at: null,
