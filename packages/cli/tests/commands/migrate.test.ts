@@ -13,6 +13,10 @@ import { CliError } from "../../src/core/errors";
 import { schema } from "../fixtures/migrate-app/schema";
 import { useNpxRunner } from "../npx-runner";
 import { type CliRun, fakePrompts, runMain } from "../support/cli";
+import {
+	useMigrationSteps,
+	useShippedMigrationSteps,
+} from "../support/migration-steps";
 
 useNpxRunner();
 
@@ -29,10 +33,12 @@ beforeEach(async () => {
 	data = await mkdtemp(join(tmpdir(), "senly-migrate-db-"));
 	vi.stubEnv("SENLY_FIXTURE_DATA_DIR", data);
 	vi.stubEnv("SENLY_FIXTURE_BETTER_AUTH", "");
+	useMigrationSteps([]);
 });
 
 afterEach(async () => {
 	vi.unstubAllEnvs();
+	useShippedMigrationSteps();
 	delete process.env.DATABASE_URL;
 	await rm(cwd, { recursive: true, force: true });
 	await rm(data, { recursive: true, force: true });
