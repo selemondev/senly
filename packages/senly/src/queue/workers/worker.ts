@@ -1084,10 +1084,15 @@ const inStkSendPhase = async <T>(
 			const current =
 				await internalAdapter.findPaymentIntentById(paymentIntentId);
 			if (!current) return null;
-			const phase = stkSendPhase(
-				await readStkRound(internalAdapter, paymentIntentId, { lock: true }),
-				attempt,
-			);
+			const phase =
+				current.status === PaymentIntentStatus.SUCCEEDED
+					? "superseded"
+					: stkSendPhase(
+							await readStkRound(internalAdapter, paymentIntentId, {
+								lock: true,
+							}),
+							attempt,
+						);
 			return phases.includes(phase) ? run(current, phase) : null;
 		},
 		{ requireTransaction: true },
