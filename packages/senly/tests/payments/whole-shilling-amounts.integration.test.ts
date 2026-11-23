@@ -356,6 +356,17 @@ describe.skipIf(skip !== null)(
 			expect(stkRequests.slice(before)).toEqual([
 				expect.objectContaining({ Amount: 30 }),
 			]);
+			const invoice = await app.waitFor(
+				async () =>
+					(
+						await app.request<{ amount_due: number; amount_paid: number }>(
+							"GET",
+							`/invoices/${draft.json.id}`,
+						)
+					).json,
+				(row) => row.amount_paid === 3_000,
+			);
+			expect(invoice.amount_due).toBe(7_000);
 		}, 120_000);
 
 		test("refuses checkout pay when the session total with VAT is not whole shillings", async () => {
