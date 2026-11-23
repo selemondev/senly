@@ -126,6 +126,8 @@ export const createPaymentAttemptsMethods = (
 				adapter,
 				async () => {
 					await guardPaymentInstanceMode(rest.payment_intent_id);
+					// Locking the intent first costs a row lock, but MySQL would otherwise deadlock two attempts upgrading the insert's shared parent lock.
+					await internalAdapter.lockPaymentIntent(rest.payment_intent_id);
 					const window = options?.window
 						? attemptWindowAt(
 								await windowStart(rest.payment_intent_id),
@@ -143,10 +145,9 @@ export const createPaymentAttemptsMethods = (
 							...stamps,
 						}),
 					);
-					await internalAdapter.upsertPaymentIntentProgress(
+					await internalAdapter.setPaymentIntentLatestAttempt(
 						attempt.payment_intent_id,
-						{ latest_attempt_id: attempt.id },
-						{ insertFirst: options?.firstForIntent === true },
+						attempt.id,
 					);
 					if (SETTLED[attempt.status]) {
 						await stampTestOnTwinSettle(attempt.payment_intent_id);
@@ -194,10 +195,10 @@ export const createPaymentAttemptsMethods = (
 		findLatestPaymentAttempts: async (paymentIntentIds) => {
 			const latest = new Map<string, PaymentAttemptRecord>();
 			if (paymentIntentIds.length === 0) return latest;
-			const progress = await findMany("payment_intent_progress", [
-				{ field: "payment_intent_id", value: paymentIntentIds, operator: "in" },
+			const intents = await findMany("payment_intents", [
+				{ field: "id", value: paymentIntentIds, operator: "in" },
 			]);
-			const attemptIds = progress.flatMap((row) =>
+			const attemptIds = intents.flatMap((row) =>
 				row.latest_attempt_id === null ? [] : [row.latest_attempt_id],
 			);
 			if (attemptIds.length === 0) return latest;

@@ -30,6 +30,7 @@ import {
 	paymentIntentStatus,
 } from "../enums";
 import { customerSchema } from "./customers";
+import { paymentAttemptSchema } from "./payment-attempts";
 import { paymentMethodSchema } from "./payment-methods";
 import { subscriptionSchema } from "./subscriptions";
 import { testClockSchema } from "./test-clocks";
@@ -263,12 +264,10 @@ export const paymentIntentSchema: any = pgTable(
 			mode: "date",
 		}),
 		testClockId: uuid("test_clock_id"),
-		dunningAttempt: integer("dunning_attempt"),
-		statusCheckedAt: timestamp("status_checked_at", {
-			precision: 6,
-			withTimezone: true,
-			mode: "date",
-		}),
+		latestAttemptId: uuid("latest_attempt_id"),
+		amountReceived: bigint("amount_received", { mode: "number" })
+			.notNull()
+			.default(0),
 		reconciliationRequiredAt: timestamp("reconciliation_required_at", {
 			precision: 6,
 			withTimezone: true,
@@ -333,8 +332,8 @@ export const paymentIntentSchema: any = pgTable(
 			),
 		check("payment_intent_amount_check", sql.raw('"amount" > 0')),
 		check(
-			"payment_intent_dunning_attempt_check",
-			sql.raw('"dunning_attempt" > 0'),
+			"payment_intent_amount_received_check",
+			sql.raw('"amount_received" >= 0'),
 		),
 		check(
 			"payment_intent_completed_at_check",
@@ -349,5 +348,11 @@ export const paymentIntentSchema: any = pgTable(
 			),
 		),
 		index("payment_intents_test_clock_idx").on(table.testClockId),
+		index("payment_intent_latest_attempt_idx").on(table.latestAttemptId),
+		foreignKey({
+			columns: [table.latestAttemptId],
+			foreignColumns: [paymentAttemptSchema.id],
+			name: "payment_intent_latest_attempt_fk",
+		}).onDelete("restrict"),
 	],
 );

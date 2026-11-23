@@ -1,3 +1,4 @@
+import { SenlyError } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import type { Currency, Providers } from "@senly/shared";
 import { InvoiceStatus, PaymentIntentStatus } from "@senly/shared";
@@ -12,10 +13,9 @@ import {
 	UPDATABLE_PAYMENT_INTENT_STATUSES,
 } from "@/core/db/adapters/internal/adapter-statuses";
 import { paymentIntentResponse } from "@/core/db/adapters/internal/responses/billing";
-import { addPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	claimStkSend,
-	noteLiveStkAttempt,
 	openStkRound,
 	readAttemptRound,
 	stkNotBefore,
@@ -40,6 +40,9 @@ type PaymentIntentsMethodKeys =
 	| "updatePaymentIntentIfUpdatable"
 	| "listPaymentIntents"
 	| "findPaymentIntentDunningAttempt"
+	| "findPaymentIntentLatestAttemptId"
+	| "setPaymentIntentLatestAttempt"
+	| "addPaymentIntentAmountReceived"
 	| "confirmPaymentIntent"
 	| "findPaymentIntentsByCustomer"
 	| "findSucceededPaymentIntentsCompletedBetween"
@@ -64,9 +67,9 @@ export const createPaymentIntentsMethods = (
 		findAll,
 		findMany,
 		findOne,
+		increment,
 		internalAdapter,
 		update,
-		updateMany,
 	} = ctx;
 	return {
 		createPaymentIntent: async (
@@ -223,10 +226,50 @@ export const createPaymentIntentsMethods = (
 		},
 
 		findPaymentIntentDunningAttempt: async (paymentIntentId: string) => {
+			const latestId =
+				await internalAdapter.findPaymentIntentLatestAttemptId(paymentIntentId);
+			if (latestId === null) return null;
+			return (
+				(await internalAdapter.findPaymentAttempt(latestId))?.dunning_attempt ??
+				null
+			);
+		},
+
+		findPaymentIntentLatestAttemptId: async (paymentIntentId) => {
 			const intent = await findOne("payment_intents", [
 				{ field: "id", value: paymentIntentId },
 			]);
-			return intent?.dunning_attempt ?? null;
+			return intent?.latest_attempt_id
+				? addPrefix("payment_attempts", intent.latest_attempt_id)
+				: null;
+		},
+
+		setPaymentIntentLatestAttempt: async (paymentIntentId, attemptId) => {
+			const updated = await update(
+				"payment_intents",
+				[{ field: "id", value: paymentIntentId }],
+				{ latest_attempt_id: stripPrefix(attemptId) },
+			);
+			if (!updated) {
+				throw new SenlyError(
+					`Payment intent ${paymentIntentId} does not exist, so attempt ${attemptId} can't become its latest attempt.`,
+				);
+			}
+		},
+
+		addPaymentIntentAmountReceived: async (paymentIntentId, delta) => {
+			const received = await increment(
+				"payment_intents",
+				[{ field: "id", value: paymentIntentId }],
+				"amount_received",
+				delta,
+			);
+			if (received === null) {
+				throw new SenlyError(
+					`Payment intent ${paymentIntentId} does not exist, so its received amount can't change.`,
+				);
+			}
+			return received;
 		},
 
 		confirmPaymentIntent: async (
@@ -282,18 +325,14 @@ export const createPaymentIntentsMethods = (
 								operator: "in",
 							},
 						],
-						{
-							status: PaymentIntentStatus.PROCESSING,
-							dunning_attempt: options?.dunning_attempt ?? null,
-						},
+						{ status: PaymentIntentStatus.PROCESSING },
 					);
 					if (!result) return null;
 					const confirmed = paymentIntentResponse(result);
-					await openStkRound(
-						{ adapter, internalAdapter },
-						confirmed,
-						options?.not_before,
-					);
+					await openStkRound({ adapter, internalAdapter }, confirmed, {
+						notBefore: options?.not_before,
+						dunningAttempt: options?.dunning_attempt ?? null,
+					});
 					return confirmed;
 				},
 				{ requireTransaction: true },
@@ -347,82 +386,55 @@ export const createPaymentIntentsMethods = (
 					],
 				},
 			];
-			const phases: Array<{
-				where: Where;
-				sortBy: { field: string; direction: "asc" };
-			}> = [
-				{
-					where: { field: "status_checked_at", value: null },
-					sortBy: { field: "updated_at", direction: "asc" },
-				},
-				{
-					where: { field: "status_checked_at", value: before, operator: "lte" },
-					sortBy: { field: "status_checked_at", direction: "asc" },
-				},
-			];
-			const due: DbPaymentIntent[] = [];
-			for (const phase of phases) {
-				for (const source of sources) {
-					for (let offset = 0; due.length < limit; offset += limit) {
-						const page = await findMany(
-							"payment_intents",
-							[...source.where, phase.where],
-							{ limit, offset, sortBy: phase.sortBy },
-						);
-						for (const row of page) {
-							if (due.length >= limit) break;
-							if (
-								!source.supersededOnly ||
-								row.metadata?.cancellation_reason === "payment_superseded"
-							) {
-								due.push(row);
-							}
-						}
-						if (page.length < limit) break;
+			if (limit <= 0) return [];
+			const unchecked: DbPaymentIntent[] = [];
+			const checked: Array<{ row: DbPaymentIntent; at: number }> = [];
+			for (const source of sources) {
+				for (let offset = 0; ; offset += limit) {
+					const page = await findMany("payment_intents", source.where, {
+						limit,
+						offset,
+						sortBy: { field: "updated_at", direction: "asc" },
+					});
+					const rows = page.filter(
+						(row) =>
+							!source.supersededOnly ||
+							row.metadata?.cancellation_reason === "payment_superseded",
+					);
+					const latest = await internalAdapter.findLatestPaymentAttempts(
+						rows.map((row) => row.id),
+					);
+					for (const row of rows) {
+						const at = latest
+							.get(addPrefix("payment_intents", row.id))
+							?.checked_at?.getTime();
+						if (at === undefined) unchecked.push(row);
+						else if (at <= before.getTime()) checked.push({ row, at });
 					}
+					if (page.length < limit) break;
 				}
 			}
-			return due.map(paymentIntentResponse);
+			return [
+				...unchecked,
+				...checked.sort((a, b) => a.at - b.at).map(({ row }) => row),
+			]
+				.slice(0, limit)
+				.map(paymentIntentResponse);
 		},
 
 		markPaymentIntentsStatusChecked: async (paymentIntentIds) => {
 			if (paymentIntentIds.length === 0) return 0;
 			const checkedAt = realClock.now();
-			const rows = await findMany("payment_intents", [
-				{ field: "id", value: paymentIntentIds, operator: "in" },
-			]);
+			const latest =
+				await internalAdapter.findLatestPaymentAttempts(paymentIntentIds);
 			let marked = 0;
-			for (const row of rows) {
-				marked += await runWithTransaction(adapter, async () => {
-					// Writing updated_at back keeps the row's own time: the column stamps itself on every update.
-					const changed = await updateMany(
-						"payment_intents",
-						[
-							{ field: "id", value: row.id },
-							{
-								field: "status",
-								value: [
-									PaymentIntentStatus.PROCESSING,
-									PaymentIntentStatus.REQUIRES_ACTION,
-									PaymentIntentStatus.CANCELED,
-								],
-								operator: "in",
-							},
-							{
-								field: "updated_at",
-								value: new Date(row.updated_at.getTime() + 1),
-								operator: "lte",
-							},
-						],
-						{ status_checked_at: checkedAt, updated_at: row.updated_at },
-					);
-					if (changed > 0) {
-						await noteLiveStkAttempt({ adapter, internalAdapter }, row.id, {
-							checked_at: checkedAt,
-						});
-					}
-					return changed;
-				});
+			for (const attempt of latest.values()) {
+				const stamped = await update(
+					"payment_attempts",
+					[{ field: "id", value: attempt.id }],
+					{ checked_at: checkedAt },
+				);
+				if (stamped) marked += 1;
 			}
 			return marked;
 		},

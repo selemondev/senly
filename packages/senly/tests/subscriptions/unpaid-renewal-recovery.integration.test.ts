@@ -314,10 +314,9 @@ describe.skipIf(skip !== null)(
 				await app.database.pool.query<{
 					status: string;
 					amount: number;
-					dunning_attempt: number | null;
 					provider_transaction_id: string | null;
 				}>(
-					`select status, amount::int, dunning_attempt, provider_transaction_id
+					`select status, amount::int, provider_transaction_id
 					   from payment_intents where invoice_id = $1 order by created_at, id`,
 					[invoiceId],
 				)

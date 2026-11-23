@@ -20,11 +20,10 @@ export const seedStkRound = async (
 	notBefore?: Date,
 ) =>
 	(
-		await openStkRound(
-			stores,
-			await intentOf(stores, paymentIntentId),
+		await openStkRound(stores, await intentOf(stores, paymentIntentId), {
 			notBefore,
-		)
+			dunningAttempt: null,
+		})
 	).id;
 
 export const seedStkPrompt = async (

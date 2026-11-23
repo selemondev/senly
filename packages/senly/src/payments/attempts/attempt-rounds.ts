@@ -111,7 +111,7 @@ export type AttemptRoundReader = Pick<
 	InternalAdapter,
 	| "listPaymentAttemptsForIntent"
 	| "lockPaymentAttemptsForIntent"
-	| "findPaymentIntentProgress"
+	| "findPaymentIntentLatestAttemptId"
 >;
 
 export type StkSendPhase =
@@ -145,10 +145,7 @@ export const readAttemptRound = async (
 	const attempts = options.lock
 		? await reader.lockPaymentAttemptsForIntent(id)
 		: await reader.listPaymentAttemptsForIntent(id);
-	return roundOf(
-		attempts,
-		(await reader.findPaymentIntentProgress(id))?.latest_attempt_id,
-	);
+	return roundOf(attempts, await reader.findPaymentIntentLatestAttemptId(id));
 };
 
 export const currentPromptRound = (round: AttemptRound) =>
@@ -325,7 +322,7 @@ const create = async (
 	const flow = fields.flow ?? "PUSH_PROMPT";
 	const previous = latest
 		? null
-		: await stores.internalAdapter.findPaymentIntentProgress(intentId);
+		: await stores.internalAdapter.findPaymentIntentLatestAttemptId(intentId);
 	const window =
 		flow === "PUSH_PROMPT" ? promptWindowMs(stkPromptTiming()) : null;
 	const created = await stores.internalAdapter.createPaymentAttempt(
@@ -345,18 +342,16 @@ const create = async (
 			asset_decimals: 2,
 			asset_unit: intent.currency,
 			asset_amount: BigInt(intent.amount),
-			dunning_attempt:
-				await stores.internalAdapter.findPaymentIntentDunningAttempt(intentId),
+			dunning_attempt: attempts.at(-1)?.dunning_attempt ?? null,
 			...fields,
 		},
-		window
-			? { firstForIntent: attempts.length === 0, window }
-			: { firstForIntent: attempts.length === 0 },
+		window ? { window } : {},
 	);
-	if (previous?.latest_attempt_id) {
-		await stores.internalAdapter.upsertPaymentIntentProgress(intentId, {
-			latest_attempt_id: previous.latest_attempt_id,
-		});
+	if (previous) {
+		await stores.internalAdapter.setPaymentIntentLatestAttempt(
+			intentId,
+			previous,
+		);
 	}
 	return created;
 };
@@ -380,15 +375,18 @@ const liveForKey = async (
 export const openStkRound = (
 	stores: AttemptStores,
 	intent: StkAttemptIntent,
-	notBefore?: Date,
+	round: { notBefore?: Date | undefined; dunningAttempt: number | null },
 ) =>
 	inTransaction(stores, async () => {
 		const attempts = await lockAttempts(stores, intent.id);
 		await closeLive(stores, attempts, SUPERSEDE);
 		return create(stores, intent, attempts, {
 			status: "STARTED",
-			raw: notBefore ? { initiation_not_before: notBefore.toISOString() } : {},
+			raw: round.notBefore
+				? { initiation_not_before: round.notBefore.toISOString() }
+				: {},
 			last_error: intent.last_error ?? null,
+			dunning_attempt: round.dunningAttempt,
 		});
 	});
 

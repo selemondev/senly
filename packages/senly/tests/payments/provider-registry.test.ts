@@ -134,12 +134,7 @@ const confirmedAttempt = {
 const attemptReader = {
 	listPaymentAttemptsForIntent: async () => [confirmedAttempt],
 	lockPaymentAttemptsForIntent: async () => [confirmedAttempt],
-	findPaymentIntentProgress: async () => ({
-		payment_intent_id: "pi_1",
-		latest_attempt_id: confirmedAttempt.id,
-		amount_received: 0,
-		updated_at: new Date(),
-	}),
+	findPaymentIntentLatestAttemptId: async () => confirmedAttempt.id,
 };
 
 const sending = (paymentRegistry: ProviderRegistry) => ({

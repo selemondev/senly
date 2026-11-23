@@ -477,17 +477,6 @@ export interface PaymentReservationGroupRecord extends PaymentReservationGroupKe
 	created_at: Date;
 }
 
-export interface PaymentIntentProgressRecord {
-	payment_intent_id: string;
-	latest_attempt_id: string | null;
-	amount_received: number;
-	updated_at: Date;
-}
-
-export type PaymentIntentProgressChange =
-	| { latest_attempt_id: string; amount_received_delta?: number }
-	| { latest_attempt_id?: string; amount_received_delta: number };
-
 export interface PaymentInstanceStateRecord {
 	mode: "live" | "test";
 	set_at: Date;
@@ -2288,7 +2277,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<PaymentReceiptRecord | null>;
 	createPaymentAttempt(
 		data: PaymentAttemptInsert,
-		options?: { firstForIntent?: boolean; window?: AttemptWindowMs },
+		options?: { window?: AttemptWindowMs },
 	): Promise<PaymentAttemptRecord>;
 	findPaymentAttempt(attempt_id: string): Promise<PaymentAttemptRecord | null>;
 	findPaymentAttemptByProviderReference(
@@ -2326,14 +2315,17 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	lockPaymentReservationGroup(
 		group: PaymentReservationGroupKey,
 	): Promise<PaymentReservationGroupRecord>;
-	findPaymentIntentProgress(
+	findPaymentIntentLatestAttemptId(
 		payment_intent_id: string,
-	): Promise<PaymentIntentProgressRecord | null>;
-	upsertPaymentIntentProgress(
+	): Promise<string | null>;
+	setPaymentIntentLatestAttempt(
 		payment_intent_id: string,
-		change: PaymentIntentProgressChange,
-		options?: { insertFirst?: boolean },
-	): Promise<PaymentIntentProgressRecord>;
+		attempt_id: string,
+	): Promise<void>;
+	addPaymentIntentAmountReceived(
+		payment_intent_id: string,
+		delta: number,
+	): Promise<number>;
 	findPaymentInstanceState(): Promise<PaymentInstanceStateRecord | null>;
 	stampPaymentInstanceMode(
 		mode: PaymentInstanceStateRecord["mode"],

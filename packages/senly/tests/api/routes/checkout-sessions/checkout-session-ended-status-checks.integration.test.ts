@@ -3,6 +3,7 @@ import { PaymentIntentStatus, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
+import { noteLiveStkAttempt } from "@/core/payments/attempts/attempt-rounds";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
@@ -133,8 +134,12 @@ describe.skipIf(skip !== null)(
 			);
 			const now = rows[0]!.frozen_time;
 			const endedAt = new Date(now.getTime() - minutesAgo * MINUTE);
+			const lastError = paymentErrorFor("payment_status_unknown", endedAt);
 			await app.context.internalAdapter.updatePaymentIntent(intentId, {
-				last_error: paymentErrorFor("payment_status_unknown", endedAt),
+				last_error: lastError,
+			});
+			await noteLiveStkAttempt(app.context, intentId, {
+				last_error: lastError,
 			});
 			if (options.confirmedAgain) {
 				const round = await seedStkRound(app.context, intentId);

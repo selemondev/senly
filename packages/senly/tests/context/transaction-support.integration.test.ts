@@ -186,8 +186,13 @@ describe.skipIf(skip !== null)(
 				).rejects.toMatchObject(refusal);
 				expect(await kit.adapter.count({ model: "payment_attempts" })).toBe(0);
 				expect(
-					await kit.adapter.count({ model: "payment_intent_progress" }),
-				).toBe(0);
+					(
+						await kit.pool.query(
+							"select latest_attempt_id from payment_intents where id = $1",
+							[intentId],
+						)
+					).rows,
+				).toEqual([{ latest_attempt_id: null }]);
 			});
 		});
 

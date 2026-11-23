@@ -99,8 +99,6 @@ import type {
 	DbPaymentInstanceStateInsert,
 	DbPaymentIntent,
 	DbPaymentIntentInsert,
-	DbPaymentIntentProgress,
-	DbPaymentIntentProgressInsert,
 	DbPaymentMethod,
 	DbPaymentMethodInsert,
 	DbPaymentReceipt,
@@ -375,11 +373,6 @@ export type ModelMap = {
 		select: DbPaymentReservationGroup;
 		insert: DbPaymentReservationGroupInsert;
 		update: DefaultUpdate<DbPaymentReservationGroupInsert>;
-	};
-	payment_intent_progress: {
-		select: DbPaymentIntentProgress;
-		insert: DbPaymentIntentProgressInsert;
-		update: DefaultUpdate<DbPaymentIntentProgressInsert>;
 	};
 	payment_instance_state: {
 		select: DbPaymentInstanceState;

@@ -5,6 +5,7 @@ import {
 	foreignKey,
 	freezeWhen,
 	index,
+	nonNegative,
 	positive,
 	requiredWhen,
 	unique,
@@ -52,8 +53,8 @@ export const paymentIntentSchema = defineTable(
 		completedAt: column.timestamptz("completed_at"),
 		canceledAt: column.timestamptz("canceled_at"),
 		testClockId: column.uuid("test_clock_id"),
-		dunningAttempt: column.integer("dunning_attempt"),
-		statusCheckedAt: column.timestamptz("status_checked_at"),
+		latestAttemptId: column.uuid("latest_attempt_id"),
+		amountReceived: column.bigint("amount_received").default(0n).notNull(),
 		reconciliationRequiredAt: column.timestamptz("reconciliation_required_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
@@ -105,9 +106,9 @@ export const paymentIntentSchema = defineTable(
 			"payment_intent_amount_check",
 			table.amount,
 		),
-		paymentIntentDunningAttemptCheck: positive(
-			"payment_intent_dunning_attempt_check",
-			table.dunningAttempt,
+		paymentIntentAmountReceivedCheck: nonNegative(
+			"payment_intent_amount_received_check",
+			table.amountReceived,
 		),
 		paymentIntentCompletedAtCheck: requiredWhen(
 			"payment_intent_completed_at_check",
@@ -136,7 +137,13 @@ export const paymentIntentSchema = defineTable(
 			.references((schema) => schema.invoiceSchema!.id!)
 			.onDelete("set_null"),
 		paymentIntentTerminalFreeze: freezeWhen(table.status, ["SUCCEEDED"], {
-			writable: [table.providerMetadata, table.lastError, table.updatedAt],
+			writable: [
+				table.providerMetadata,
+				table.lastError,
+				table.latestAttemptId,
+				table.amountReceived,
+				table.updatedAt,
+			],
 		}),
 		paymentIntentsTestClockIdxIndex: index("payment_intents_test_clock_idx").on(
 			table.testClockId,
@@ -146,6 +153,13 @@ export const paymentIntentSchema = defineTable(
 		)
 			.columns(table.testClockId)
 			.references((schema) => schema.testClockSchema!.id!)
+			.onDelete("restrict"),
+		paymentIntentLatestAttemptIdx: index(
+			"payment_intent_latest_attempt_idx",
+		).on(table.latestAttemptId),
+		paymentIntentLatestAttemptFk: foreignKey("payment_intent_latest_attempt_fk")
+			.columns(table.latestAttemptId)
+			.references((schema) => schema.paymentAttemptSchema!.id!)
 			.onDelete("restrict"),
 	}),
 );

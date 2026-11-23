@@ -3,6 +3,7 @@
   "addDiscountCustomers",
   "addDiscountPrices",
   "addDiscountProducts",
+  "addPaymentIntentAmountReceived",
   "advanceSubscriptionPeriod",
   "applyDueSubscriptionSchedule",
   "applyLimitUsageChange",
@@ -215,7 +216,7 @@
   "findPaymentIntentByIdempotencyKey",
   "findPaymentIntentByProviderTransactionId",
   "findPaymentIntentDunningAttempt",
-  "findPaymentIntentProgress",
+  "findPaymentIntentLatestAttemptId",
   "findPaymentIntentsAwaitingStkResult",
   "findPaymentIntentsByCustomer",
   "findPaymentIntentsByInvoice",
@@ -405,6 +406,7 @@
   "rotateWebhookEndpointSecret",
   "sealLegacyLicenseKeys",
   "setInvoiceExternalReference",
+  "setPaymentIntentLatestAttempt",
   "setTestClockTime",
   "settlePluginHookDelivery",
   "shareLockLiveBenefit",
@@ -469,6 +471,5 @@
   "updateWebhookDeliveryStatusIfCurrent",
   "updateWebhookEndpoint",
   "upsertBenefitOauthLink",
-  "upsertPaymentIntentProgress",
   "voidInvoice"
 ]
