@@ -93,7 +93,7 @@ const mysqlStatements = (): StepStatement[] => [
 		done: (query) => exists(query, column("mysql", "provider")),
 	},
 	{
-		sql: "alter table `ledger_entries` alter column `provider` drop default",
+		sql: "alter table `ledger_entries` alter column `provider` set default null",
 		done: async (query) => !(await exists(query, providerDefault("mysql"))),
 	},
 ];
