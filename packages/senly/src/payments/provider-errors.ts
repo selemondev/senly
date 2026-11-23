@@ -108,11 +108,11 @@ export const paymentErrorForOwner = (
 
 type ServedPaymentError = z.infer<typeof lastErrorSchema>;
 
-const servedPaymentError = (
+const servedPaymentError = <Stored>(
 	registry: PaymentErrorRegistry,
 	owner: PaymentErrorOwner,
-	lastError: ServedPaymentError | null,
-): ServedPaymentError | null => {
+	lastError: Stored,
+): Stored | ServedPaymentError => {
 	const stored = lastErrorSchema.safeParse(lastError);
 	if (!stored.success) return lastError;
 	const { code, timestamp } = stored.data;
@@ -139,7 +139,7 @@ const servedPaymentError = (
 };
 
 export const withServedPaymentError = <
-	T extends { provider: string; last_error: ServedPaymentError | null },
+	T extends { provider: string; last_error: unknown },
 >(
 	registry: PaymentErrorRegistry,
 	record: T,
