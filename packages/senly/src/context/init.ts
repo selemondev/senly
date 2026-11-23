@@ -67,6 +67,8 @@ import { initFetch } from "../utils/fetch";
 import type { ApiVersion } from "../utils/version";
 import { createPaymentContext } from "./create-payment-context";
 import {
+	LossyDecimalError,
+	refuseLossyDecimals,
 	refuseUnservableSchema,
 	SchemaIncompleteError,
 	watchSchemaVersion,
@@ -173,6 +175,23 @@ const startSenly = async <Options extends SenlyOptions>(
 			});
 			throw unreadable;
 		});
+		try {
+			await refuseLossyDecimals(reader);
+		} catch (error) {
+			const refused =
+				error instanceof LossyDecimalError
+					? error
+					: new SenlyError(
+							`Senly could not read a decimal value back from the database: ${error instanceof Error ? error.message : String(error)}. Check the database connection, then restart the server.`,
+							{ cause: error },
+						);
+			ctx.logger.error(refused, {
+				domain: "runtime",
+				action: "decimals.start_refused",
+				outcome: "failed",
+			});
+			throw refused;
+		}
 	}
 	const runtimeCtx = ctx as unknown as PaymentContext;
 
