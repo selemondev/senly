@@ -14,7 +14,7 @@ import { cli, quote } from "../../core/runner";
 import { noteRun } from "../../core/telemetry";
 import { defineCommand } from "../../framework/command";
 import { t } from "../../framework/schema";
-import { runChecks } from "../doctor";
+import { runChecks, TONES } from "../doctor";
 import { senlyBlock, senlySkill } from "./block";
 import {
 	AGENT_LABELS,
@@ -525,14 +525,7 @@ export default defineCommand({
 		output.progress("Running the checks…");
 		const checks = await runChecks({ cwd, config: options.config });
 		for (const check of checks) {
-			output.rows(
-				[[check.id, plain(check.message)]],
-				check.status === "pass"
-					? "ok"
-					: check.status === "warn"
-						? "warn"
-						: "error",
-			);
+			output.rows([[check.id, plain(check.message)]], TONES[check.status]);
 		}
 		const doctorOk = !checks.some((check) => check.status === "fail");
 

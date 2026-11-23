@@ -1,0 +1,33 @@
+---
+title: Environments
+description: Env files the CLI reads, their order, value parsing and the env file checks in senly doctor.
+---
+
+The [CLI](/docs/cli) reads environment variables from the process and from env files in the project root.
+
+## Env file order
+
+The CLI reads these files in order. A later file overrides an earlier one, and the process environment overrides every file.
+
+| Order | File                     |
+| ----- | ------------------------ |
+| 1     | `.env`                   |
+| 2     | `.env.local`             |
+| 3     | `.env.development`       |
+| 4     | `.env.development.local` |
+
+`.env.example` holds variable names only. `senly init` writes it and git tracks it.
+
+## Values as written
+
+The CLI reads each value as written. It never expands `${NAME}` and never runs `$(command)`. `senly doctor` reports such values with the code `unexpanded_reference`.
+
+## Encrypted values
+
+A value that starts with `encrypted:` is dotenvx ciphertext. [Encrypted env files](/docs/encrypted-env) lists how the CLI decrypts it.
+
+## Related pages
+
+- [Secrets](/docs/secrets)
+- [Deploy secrets](/docs/deploy-secrets)
+- [Env file checks](/docs/env-checks)

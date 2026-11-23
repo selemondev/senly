@@ -662,7 +662,11 @@ export default defineCommand({
 		}
 		chosen.database = database;
 		noteRun({ database });
-		if (ask && !("DATABASE_URL" in project.env)) {
+		if (
+			ask &&
+			!("DATABASE_URL" in project.env) &&
+			!project.encryptedEnv.includes("DATABASE_URL")
+		) {
 			answers.databaseUrl = await track(
 				prompts.password({
 					option: "DATABASE_URL",

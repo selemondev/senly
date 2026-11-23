@@ -343,18 +343,24 @@ export const planInit = async (input: {
 		);
 	}
 
+	const present = {
+		...project.env,
+		...Object.fromEntries(
+			project.encryptedEnv.map((name) => [name, "encrypted:"]),
+		),
+	};
 	const keys = envKeys({
 		answers: input.answers,
 		tunnel: input.tunnel,
 		database: input.database,
 		redis: input.redis,
-		appUrl: URL_ENV.some((key) => Object.hasOwn(project.env, key))
+		appUrl: URL_ENV.some((key) => Object.hasOwn(present, key))
 			? null
 			: `http://localhost:${DEV_PORTS[framework]}`,
 	});
 	const blocks = providerBlocks();
 	const envBefore = await readText(join(cwd, envPath));
-	const env = appendEnv(envBefore, keys, project.env, blocks);
+	const env = appendEnv(envBefore, keys, present, blocks);
 	const exampleBefore = await readText(join(cwd, ENV_EXAMPLE));
 	files.push(
 		planChange({

@@ -41,8 +41,8 @@ const doctor = run(["doctor", "--json"]);
 const document = JSON.parse(
 	(doctor.stdout.trim() || doctor.stderr.trim()).split("\n").at(-1) ?? "{}",
 );
-const checks = document.checks ?? document.data?.checks ?? [];
-const runtime = checks.find((entry) => entry.name === "runtime");
+const checks = document.checks ?? [];
+const runtime = checks.find((entry) => entry.id === "runtime");
 check(
 	"doctor --json reports the Bun runtime",
 	runtime?.status === "pass" &&

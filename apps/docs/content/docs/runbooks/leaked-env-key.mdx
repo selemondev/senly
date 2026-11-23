@@ -1,0 +1,58 @@
+---
+title: Leaked env key
+description: Steps after a secret or .env.keys file reaches git, from untracking the file to rotating Daraja keys and the webhook secret.
+---
+
+These steps apply when `senly doctor` reports `plaintext_secret_tracked`, `env_keys_exposed` or `encrypted_env_tracked`. A secret in git history counts as leaked, even after a later commit removes it.
+
+## Untrack the file
+
+```bash
+git rm --cached .env
+```
+
+Repeat for each file the finding names, such as `.env.keys`.
+
+## Ignore env files
+
+Add these lines to `.gitignore`, then commit:
+
+```text
+.env*
+!.env.example
+.env.keys*
+```
+
+## Rotate Daraja keys
+
+1. Open the app on the [Safaricom Daraja portal](https://developer.safaricom.co.ke/).
+2. Create a new consumer key, consumer secret and passkey.
+3. Set the new values in the env file and on the deployment platform.
+4. Revoke the old credentials.
+
+## Rotate the webhook secret
+
+1. Set a new `SENLY_WEBHOOK_SECRET`.
+2. Call `POST /webhook-endpoints/:id/rotate_secret` for each webhook endpoint. See [Webhooks](/docs/webhooks#secret-rotation).
+
+## Encrypted files
+
+For `encrypted_env_tracked` or `env_keys_exposed`, the old private key decrypts every committed version. Rotate every secret in the file. Then decrypt the file with `dotenvx decrypt`, delete its `DOTENV_PUBLIC_KEY` line and its old key in `.env.keys`, and run `dotenvx encrypt`, which creates a new key pair.
+
+## Check the project
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli doctor
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli doctor
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli doctor
+```
+
+```bash tab="bun"
+bunx @senly/cli doctor
+```

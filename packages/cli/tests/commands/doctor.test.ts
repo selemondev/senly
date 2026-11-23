@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
+import { inspectProviders, type NetworkCheckRow } from "@senly/core";
+import { SenlyEnvEncryptedError } from "@senly/core/errors";
 import type { QueryFn } from "@senly/schema/engine";
 import type { CliCommandProperties } from "@senly/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -61,6 +63,8 @@ const PROVIDER_ENV = {
 	DARAJA_CONSUMER_SECRET: "secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "pass",
+	DARAJA_INITIATOR_NAME: "initiator",
+	DARAJA_SECURITY_CREDENTIAL: "credential",
 };
 
 let dir: string;
@@ -177,6 +181,7 @@ const emptyPostgres = (): Database => {
 
 const IDS: CheckId[] = [
 	"runtime",
+	"envFiles",
 	"config",
 	"secret",
 	"packages",
@@ -186,14 +191,38 @@ const IDS: CheckId[] = [
 	"migration",
 	"endpointSecrets",
 	"sharedEndpoints",
-	"providers",
+	"instanceMode",
+	"providerReport",
 	"tunnel",
 	"route",
 ];
 
-const reachable = (): Pick<DoctorDeps, "pingRedis" | "fetch"> => ({
+const MPESA_CHECK = (
+	outcome: NetworkCheckRow["outcome"],
+	code: string | null = null,
+): NetworkCheckRow => ({
+	provider: "mpesa",
+	providerName: "M-PESA",
+	network: "mpesa",
+	networkName: "M-PESA",
+	outcome,
+	code,
+});
+
+const networkChecks =
+	(rows: NetworkCheckRow[]): DoctorDeps["checkProviderNetworks"] =>
+	async (options) => ({
+		report: await inspectProviders(options),
+		networks: rows,
+	});
+
+const reachable = (): Pick<
+	DoctorDeps,
+	"pingRedis" | "fetch" | "checkProviderNetworks"
+> => ({
 	pingRedis: async () => {},
-	fetch: async () => Response.json({ access_token: "tok", expires_in: "3599" }),
+	fetch: async () => Response.json({}),
+	checkProviderNetworks: networkChecks([MPESA_CHECK("passed")]),
 });
 describe("checkRuntime", () => {
 	it.each(["20.12.0", "21.7.3", "22.3.1", "23.11.0"])(
@@ -227,42 +256,89 @@ describe("doctor", () => {
 		expect(text).toContain("Fix: add SENLY_WEBHOOK_SECRET to .env");
 		expect(text).toMatch(/[✓+] Runtime\s+/);
 		expect(text).toMatch(/! Routes\s+/);
-		expect(text).toMatch(/\d+ of 13 checks failed\./);
+		expect(text).toMatch(/\d+ of 15 checks failed\./);
 	});
 
-	it("reports failed checks as one JSON document on stderr, nothing on stdout", async () => {
+	it("writes the check document on stdout and the failure on stderr", async () => {
 		await billing(`{ baseURL: "${await closedPort()}" }`);
 
 		const code = await run("--json");
 
 		expect(code).toBe(1);
-		expect(stdout).toEqual([]);
-		const doc = JSON.parse(stderr.join("").trim().split("\n").at(-1) ?? "");
-		expect(doc).toMatchObject({
+		const document = JSON.parse(stdout.join(""));
+		expect(document.context).toEqual({ envFiles: [], decryption: "none" });
+		expect(document.outcome).toBe("failed");
+		const checks: {
+			id: string;
+			status: string;
+			message: string;
+			findings: unknown[];
+		}[] = document.checks;
+		expect(checks.map((check) => check.id)).toEqual(IDS);
+		for (const check of checks) {
+			expect(["pass", "warn", "fail", "skip"]).toContain(check.status);
+			expect(check.message).toEqual(expect.any(String));
+			expect(check.findings).toEqual(expect.any(Array));
+		}
+		expect(checks.find((check) => check.id === "secret")).toMatchObject({
+			status: "fail",
+		});
+		const failure = JSON.parse(stderr.join("").trim().split("\n").at(-1) ?? "");
+		expect(failure).toMatchObject({
 			status: "error",
 			reason: "checks_failed",
 			data: { outcome: "failed" },
 		});
-		expect(doc.message).toMatch(/^\d+ of 13 checks failed\.$/);
-		const checks: {
-			name: string;
-			status: string;
-			message: string;
-			fix?: string;
-		}[] = doc.data.checks;
-		expect(checks.map((check) => check.name)).toEqual(IDS);
-		for (const check of checks) {
-			expect(["pass", "warn", "fail"]).toContain(check.status);
-			expect(check.message).toEqual(expect.any(String));
-			expect(Object.keys(check).sort()).toEqual(
-				check.status === "pass"
-					? ["message", "name", "status"]
-					: ["fix", "message", "name", "status"],
-			);
-		}
-		expect(checks.find((check) => check.name === "secret")).toMatchObject({
-			status: "fail",
+		expect(failure.message).toMatch(/^\d+ of 15 checks failed\./);
+	});
+
+	it("fails on an op:// reference in an env file without printing it", async () => {
+		await put(".env", "DARAJA_CONSUMER_SECRET=op://vault/daraja/secret\n");
+		await billing(`{ baseURL: "${await closedPort()}" }`);
+
+		const code = await run("--json");
+
+		expect(code).toBe(1);
+		const document = JSON.parse(stdout.join(""));
+		expect(Object.keys(document).sort()).toEqual([
+			"checks",
+			"context",
+			"outcome",
+		]);
+		expect(
+			document.checks.find((check: Check) => check.id === "envFiles").findings,
+		).toEqual([
+			expect.objectContaining({
+				code: "ciphertext_in_process_env",
+				variables: ["DARAJA_CONSUMER_SECRET"],
+			}),
+		]);
+		const failure = JSON.parse(stderr.join("").trim().split("\n").at(-1) ?? "");
+		expect(failure.reason).toBe("checks_failed");
+		expect(stdout.join("") + stderr.join("")).not.toContain("vault/daraja");
+	});
+
+	it("fails the provider report when a provider value is still a reference", async () => {
+		await billing("{}");
+		const checks = await runChecks({
+			cwd: dir,
+			deps: {
+				...reachable(),
+				openDatabase: async () => emptyPostgres(),
+				checkProviderNetworks: async () => {
+					throw new SenlyEnvEncryptedError(
+						"DARAJA_PASS_KEY",
+						"secret_reference",
+						{
+							scheme: "op://",
+						},
+					);
+				},
+			},
 		});
+
+		expect(byId(checks, "providerReport").status).toBe("fail");
+		expect(byId(checks, "instanceMode").status).toBe("skip");
 	});
 
 	it("rejects an unknown option with exit 2 and an empty stdout", async () => {
@@ -400,8 +476,14 @@ describe("doctor", () => {
 			status: "fail",
 			fix: "npx @senly/cli init",
 		});
-		for (const id of ["database", "schema", "tunnel", "route"] as const) {
-			expect(byId(checks, id).status).toBe("warn");
+		for (const id of [
+			"database",
+			"schema",
+			"providerReport",
+			"tunnel",
+			"route",
+		] as const) {
+			expect(byId(checks, id).status).toBe("skip");
 		}
 		expect(checks.map((check) => check.id)).toEqual(IDS);
 	});
@@ -423,7 +505,7 @@ describe("doctor", () => {
 
 		expect(byId(checks, "database")).toMatchObject({ status: "fail" });
 		expect(byId(checks, "database").message).toContain("ECONNREFUSED");
-		expect(byId(checks, "schema").status).toBe("warn");
+		expect(byId(checks, "schema").status).toBe("skip");
 	});
 
 	it("says what failed and why when the connection throws a CliError", async () => {
@@ -501,15 +583,18 @@ describe("doctor", () => {
 		});
 	});
 
-	it("names each missing provider key", async () => {
+	it("names each missing provider variable", async () => {
 		process.env.DARAJA_CONSUMER_KEY = "key";
 		await billing(`{}`);
 
-		const check = byId(await runChecks({ cwd: dir }), "providers");
+		const check = byId(await runChecks({ cwd: dir }), "providerReport");
 
 		expect(check.status).toBe("fail");
-		expect(check.message).toContain("DARAJA_PASS_KEY");
-		expect(check.message).not.toContain("DARAJA_CONSUMER_KEY");
+		const inactive = check.findings?.find(
+			(finding) => finding.code === "network_inactive",
+		);
+		expect(inactive?.variables).toContain("DARAJA_PASS_KEY");
+		expect(inactive?.variables).not.toContain("DARAJA_CONSUMER_KEY");
 	});
 
 	it("passes the redis check for ioredis when REDIS_URL is set", async () => {
@@ -618,183 +703,97 @@ describe("doctor", () => {
 			expect(bad.message).not.toContain("upstashtoken123");
 		});
 
-		const darajaEnv = () =>
-			Object.assign(process.env, PROVIDER_ENV, {
-				DARAJA_CONSUMER_SECRET: "revoked-secret-value",
-			});
-
-		it("passes the provider check when Daraja issues a token", async () => {
-			darajaEnv();
-			await billing(`{}`);
-			const requests: { url: string; authorization: string | null }[] = [];
-
-			const check = byId(
-				await runChecks({
-					cwd: dir,
-					deps: {
-						fetch: async (input, init) => {
-							requests.push({
-								url: String(input),
-								authorization: new Headers(init?.headers).get("authorization"),
-							});
-							return Response.json({ access_token: "tok", expires_in: "3599" });
-						},
-					},
-				}),
-				"providers",
-			);
-
-			expect(check.status).toBe("pass");
-			expect(requests).toEqual([
-				{
-					url: "https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials",
-					authorization: `Basic ${Buffer.from("key:revoked-secret-value").toString("base64")}`,
-				},
-			]);
-		});
-
-		it("fails the provider check when Daraja rejects the keys", async () => {
-			darajaEnv();
-			await billing(`{}`);
-
-			const check = byId(
-				await runChecks({
-					cwd: dir,
-					deps: { fetch: async () => new Response("denied", { status: 400 }) },
-				}),
-				"providers",
-			);
-
-			expect(check.status).toBe("fail");
-			expect(check.message).toContain("rejected");
-			expect(`${check.message} ${check.fix}`).not.toContain(
-				"revoked-secret-value",
-			);
-		});
-
-		it("warns when the Daraja sandbox can't be reached", async () => {
-			darajaEnv();
+		it("reports an inconclusive network check apart from a pass or a failure", async () => {
+			Object.assign(process.env, PROVIDER_ENV);
 			await billing(`{}`);
 
 			const check = byId(
 				await runChecks({
 					cwd: dir,
 					deps: {
-						fetch: async () => {
-							throw new TypeError("fetch failed");
-						},
+						checkProviderNetworks: networkChecks([
+							MPESA_CHECK("inconclusive", "timeout"),
+						]),
 					},
 				}),
-				"providers",
+				"providerReport",
 			);
 
 			expect(check.status).toBe("warn");
-			expect(check.message).toContain("sandbox.safaricom.co.ke");
-		});
-
-		it("uses the production host when NODE_ENV is production", async () => {
-			darajaEnv();
-			process.env.NODE_ENV = "production";
-			await billing(`{}`);
-			const urls: string[] = [];
-
-			try {
-				await runChecks({
-					cwd: dir,
-					deps: {
-						fetch: async (input) => {
-							urls.push(String(input));
-							return Response.json({ access_token: "tok" });
-						},
-					},
-				});
-			} finally {
-				process.env.NODE_ENV = "test";
-			}
-
-			expect(urls).toEqual([
-				"https://api.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials",
+			expect(check.message).toBe(
+				"M-PESA active. Network checks: 0 passed, 0 failed, 1 inconclusive",
+			);
+			expect(check.findings).toEqual([
+				expect.objectContaining({
+					code: "network_check_inconclusive",
+					status: "warn",
+				}),
 			]);
 		});
 
-		it("uses only the production host when NODE_ENV is unset", async () => {
-			darajaEnv();
-			delete process.env.NODE_ENV;
+		it("fails the provider report when a network check fails, without the secret", async () => {
+			Object.assign(process.env, PROVIDER_ENV, {
+				DARAJA_CONSUMER_SECRET: "revoked-secret-value",
+			});
 			await billing(`{}`);
-			const urls: string[] = [];
-
-			try {
-				await runChecks({
-					cwd: dir,
-					deps: {
-						fetch: async (input) => {
-							urls.push(String(input));
-							return new Response("denied", { status: 400 });
-						},
-					},
-				});
-			} finally {
-				process.env.NODE_ENV = "test";
-			}
-
-			expect(urls).toEqual([
-				"https://api.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials",
-			]);
-		});
-
-		it.each([
-			["sandbox", "production", "https://sandbox.safaricom.co.ke"],
-			["production", "staging", "https://api.safaricom.co.ke"],
-		])(
-			"uses the host DARAJA_ENVIRONMENT=%s selects over NODE_ENV=%s",
-			async (darajaEnvironment, nodeEnv, host) => {
-				darajaEnv();
-				process.env.NODE_ENV = nodeEnv;
-				process.env.DARAJA_ENVIRONMENT = darajaEnvironment;
-				await billing(`{}`);
-				const urls: string[] = [];
-
-				try {
-					await runChecks({
-						cwd: dir,
-						deps: {
-							fetch: async (input) => {
-								urls.push(String(input));
-								return Response.json({ access_token: "tok" });
-							},
-						},
-					});
-				} finally {
-					process.env.NODE_ENV = "test";
-					delete process.env.DARAJA_ENVIRONMENT;
-				}
-
-				expect(urls).toEqual([
-					`${host}/oauth/v1/generate?grant_type=client_credentials`,
-				]);
-			},
-		);
-
-		it("makes no network call for a missing provider key", async () => {
-			process.env.DARAJA_CONSUMER_KEY = "key";
-			await billing(`{}`);
-			let called = false;
 
 			const check = byId(
 				await runChecks({
 					cwd: dir,
 					deps: {
-						fetch: async () => {
-							called = true;
-							return Response.json({});
-						},
+						checkProviderNetworks: networkChecks([
+							MPESA_CHECK("failed", "DARAJA_CREDENTIALS_REJECTED"),
+						]),
 					},
 				}),
-				"providers",
+				"providerReport",
 			);
 
 			expect(check.status).toBe("fail");
-			expect(called).toBe(false);
+			expect(check.message).toContain("0 passed, 1 failed, 0 inconclusive");
+			expect(check.findings).toEqual([
+				expect.objectContaining({
+					code: "network_check_failed",
+					status: "fail",
+				}),
+			]);
+			expect(JSON.stringify(check)).not.toContain("revoked-secret-value");
+		});
+
+		it("fails the instance mode when the database holds the other mode", async () => {
+			Object.assign(process.env, PROVIDER_ENV);
+			await billing(`{ database: {} }`);
+			const query: QueryFn = async (sql) => ({
+				rows: sql.includes("payment_instance_state")
+					? [{ mode: "live" }]
+					: sql.includes("current_schema() as name")
+						? [{ name: "public" }]
+						: [],
+			});
+
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						...reachable(),
+						openDatabase: async () => ({
+							...emptyPostgres(),
+							query,
+							withConnection: (fn) => fn(query),
+						}),
+					},
+				}),
+				"instanceMode",
+			);
+
+			expect(check).toMatchObject({
+				status: "fail",
+				message:
+					"The database is in live mode and the environment selects test mode",
+			});
+			expect(check.findings).toEqual([
+				expect.objectContaining({ code: "instance_mode_changed" }),
+			]);
 		});
 	});
 
@@ -1132,7 +1131,7 @@ describe("doctor", () => {
 		}
 
 		expect(code).toBe(1);
-		expect(stdout).toEqual([]);
+		expect(JSON.parse(stdout.join(""))).toMatchObject({ outcome: "failed" });
 		expect(sent).toEqual([
 			expect.objectContaining({
 				command: "doctor",
