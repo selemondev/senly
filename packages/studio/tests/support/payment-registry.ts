@@ -4,7 +4,7 @@ import {
 } from "@senly/core/errors";
 
 export const MPESA_REGISTRY: PaymentErrorRegistry = {
-	registeredAdapter: () => ({
+	errorWording: () => ({
 		describe: () => ({ networks: [{ id: "mpesa", name: "M-PESA" }] }),
 		errors: MPESA_PROVIDER_ERRORS,
 	}),

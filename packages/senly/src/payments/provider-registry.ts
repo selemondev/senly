@@ -26,6 +26,7 @@ import {
 	createPaymentMethodRouter,
 	type PaymentMethodRouter,
 } from "./payment-method-router";
+import type { PaymentErrorAdapter } from "./provider-errors";
 
 export type FlowPort = "collect.send" | "collect.query" | "inbound" | "observe";
 
@@ -176,6 +177,7 @@ export class ProviderRegistry {
 	private readonly adapters = new Map<string, PaymentProviderAdapter>();
 	private readonly twins = new Map<string, PaymentProviderAdapter>();
 	private readonly retired = new Map<string, PaymentProviderAdapter>();
+	private readonly wording = new Map<string, PaymentErrorAdapter>();
 	private readonly providerCalls = new Map<string, ProviderCalls>();
 	private readonly served: Served[] = [];
 	private sealed: PaymentMethodRouter | null = null;
@@ -189,6 +191,7 @@ export class ProviderRegistry {
 		this.assertOpen(adapter.id);
 		this.admit(served(adapter));
 		this.adapters.set(adapter.id, adapter);
+		this.registerWording(adapter);
 		this.providerCalls.set(
 			adapter.id,
 			createProviderCalls(adapter, this.callOptions),
@@ -200,12 +203,19 @@ export class ProviderRegistry {
 		this.assertOpen(twin.id);
 		this.assertFlowPorts(served(twin));
 		this.twins.set(twin.id, twin);
+		this.registerWording(twin);
 		return this;
 	}
 
 	registerRetired(adapter: PaymentProviderAdapter): this {
 		this.assertOpen(adapter.id);
 		this.retired.set(adapter.id, adapter);
+		this.registerWording(adapter);
+		return this;
+	}
+
+	registerWording(adapter: PaymentErrorAdapter & { id: string }): this {
+		if (!this.wording.has(adapter.id)) this.wording.set(adapter.id, adapter);
 		return this;
 	}
 
@@ -213,8 +223,8 @@ export class ProviderRegistry {
 		return this.find(id, testClockId) !== undefined;
 	}
 
-	registeredAdapter(id: string): PaymentProviderAdapter | undefined {
-		return this.adapters.get(id) ?? this.twins.get(id) ?? this.retired.get(id);
+	errorWording(id: string): PaymentErrorAdapter | undefined {
+		return this.wording.get(id);
 	}
 
 	ids(): readonly string[] {

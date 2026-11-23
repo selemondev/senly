@@ -331,6 +331,7 @@ const startSenly = async <Options extends SenlyOptions>(
 					() => ctx.paymentRegistry.refusal(DARAJA_PROVIDER_ID, "operator"),
 					liveDarajaClient,
 				);
+	ctx.paymentRegistry.registerWording(darajaAdapter);
 	if (darajaActive && darajaSettings.ok) {
 		ctx.paymentRegistry.register(darajaAdapter);
 	} else {

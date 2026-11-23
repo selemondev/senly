@@ -8,8 +8,8 @@ import {
 	DARAJA_PROVIDER_ID,
 } from "@/core/providers/daraja";
 
-export const createInactivePaymentRegistry = (): ProviderRegistry =>
-	new ProviderRegistry(
+export const createInactivePaymentRegistry = (): ProviderRegistry => {
+	const registry = new ProviderRegistry(
 		activate({
 			catalog: PROVIDER_CATALOG,
 			env: { NODE_ENV: "test" },
@@ -19,10 +19,7 @@ export const createInactivePaymentRegistry = (): ProviderRegistry =>
 			pins: {},
 		}),
 	);
-
-export const createRetiredDarajaRegistry = (): ProviderRegistry => {
-	const registry = createInactivePaymentRegistry();
-	return registry.registerRetired(
+	return registry.registerWording(
 		createInactiveDarajaAdapter(() =>
 			registry.refusal(DARAJA_PROVIDER_ID, "operator"),
 		),

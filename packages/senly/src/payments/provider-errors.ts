@@ -1,13 +1,13 @@
 import {
+	type PaymentErrorCode,
 	type PaymentErrorSource,
 	type ProviderErrorContext,
 	type ProviderErrors,
 	paymentErrorFor,
 	providerPaymentError,
-	SenlyError,
 } from "@senly/errors";
 import type { PaymentError, ProviderErrorCode } from "@senly/errors/types";
-import type { PublicLogger } from "@senly/logger";
+import { createPaymentLog, type PublicLogger } from "@senly/logger";
 
 import type { PaymentRoute } from "./payment-method-router";
 
@@ -17,7 +17,7 @@ export type PaymentErrorAdapter = {
 };
 
 export type PaymentErrorRegistry = {
-	registeredAdapter: (id: string) => PaymentErrorAdapter | undefined;
+	errorWording: (id: string) => PaymentErrorAdapter | undefined;
 };
 
 export type PaymentErrorOwner = {
@@ -25,29 +25,64 @@ export type PaymentErrorOwner = {
 	network?: string | null;
 };
 
-/** The wording source for a payment's errors: its provider's errors and its network's display name. */
+const NO_PROVIDER_CODES: ReadonlyMap<string, PaymentErrorCode> = new Map<
+	string,
+	PaymentErrorCode
+>();
+
+const NEUTRAL_ERROR_SOURCE: PaymentErrorSource = {
+	networkName: "Payment network",
+	errors: {
+		codes: {
+			collect: NO_PROVIDER_CODES,
+			refund: NO_PROVIDER_CODES,
+			payout: NO_PROVIDER_CODES,
+			balance: NO_PROVIDER_CODES,
+		},
+		fallback: "unknown_error",
+	},
+};
+
+const neutralErrorSource = (
+	owner: PaymentErrorOwner,
+	reason: string,
+): PaymentErrorSource => {
+	createPaymentLog({
+		action: "payment_error.neutral_wording",
+		provider: { provider: owner.provider },
+		details: { network: owner.network ?? null },
+	}).warn(
+		`${reason} Senly worded the payment error with core wording and no network name.`,
+	);
+	return NEUTRAL_ERROR_SOURCE;
+};
+
+/** The wording source for a payment's errors: its provider's errors and its network's display name, or core wording when the provider or network is unknown. */
 export const paymentErrorSource = (
 	registry: PaymentErrorRegistry,
 	owner: PaymentErrorOwner,
 ): PaymentErrorSource => {
-	const adapter = registry.registeredAdapter(owner.provider);
+	const adapter = registry.errorWording(owner.provider);
 	if (adapter === undefined) {
-		throw new SenlyError(
-			`Payment provider ${owner.provider} is not registered on this server, so Senly cannot word its payment errors. Start the server with the provider's settings.`,
+		return neutralErrorSource(
+			owner,
+			`Payment provider ${owner.provider} is not in this server's provider catalogue.`,
 		);
 	}
 	const networks = adapter.describe().networks;
+	const storedNetwork = owner.network ?? null;
 	const network =
-		owner.network === undefined || owner.network === null
+		storedNetwork === null
 			? networks.length === 1
 				? networks[0]
 				: undefined
-			: networks.find(({ id }) => id === owner.network);
+			: networks.find(({ id }) => id === storedNetwork);
 	if (network === undefined) {
-		throw new SenlyError(
-			owner.network === undefined || owner.network === null
-				? `Payment provider ${owner.provider} serves ${networks.length} networks, so a payment error needs the payment's network.`
-				: `Payment provider ${owner.provider} does not serve network ${owner.network}.`,
+		return neutralErrorSource(
+			owner,
+			storedNetwork === null
+				? `Payment provider ${owner.provider} serves ${networks.length} networks and the record stores none.`
+				: `Payment provider ${owner.provider} does not serve network ${storedNetwork}.`,
 		);
 	}
 	return { networkName: network.name, errors: adapter.errors };
