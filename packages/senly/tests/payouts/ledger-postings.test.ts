@@ -1,4 +1,4 @@
-import { LedgerAccount, LedgerDirection } from "@senly/shared";
+import { Currency, LedgerAccount, LedgerDirection } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
 import { LedgerGroupInvalidError } from "@/core/ledger/ledger-error";
@@ -8,6 +8,7 @@ import {
 	payoutFeePosting,
 	payoutSettledPosting,
 } from "@/core/ledger/postings";
+import { KES_MPESA } from "@/test-support/ledger-network";
 
 const total = (
 	group: ReturnType<typeof payoutSettledPosting>,
@@ -19,8 +20,12 @@ const total = (
 	);
 
 describe("payoutSettledPosting", () => {
-	it("debits PAYOUTS_PAYABLE and credits MPESA_B2C_UTILITY for the payout amount", () => {
-		const group = payoutSettledPosting({ amount: 250_000, sourceId: "po_1" });
+	it("debits PAYOUTS_PAYABLE and credits PROVIDER_PAYOUT_FLOAT for the payout amount", () => {
+		const group = payoutSettledPosting({
+			...KES_MPESA,
+			amount: 250_000,
+			sourceId: "po_1",
+		});
 
 		expect(group.sourceType).toBe("payout");
 		expect(group.sourceType).toBe(PAYOUT_SOURCE);
@@ -30,17 +35,24 @@ describe("payoutSettledPosting", () => {
 				account: LedgerAccount.PAYOUTS_PAYABLE,
 				direction: LedgerDirection.DEBIT,
 				amount: 250_000,
+				currency: Currency.KES,
 			},
 			{
-				account: LedgerAccount.MPESA_B2C_UTILITY,
+				account: LedgerAccount.PROVIDER_PAYOUT_FLOAT,
 				direction: LedgerDirection.CREDIT,
 				amount: 250_000,
+				currency: Currency.KES,
+				provider: "DARAJA",
 			},
 		]);
 	});
 
 	it("balances its legs", () => {
-		const group = payoutSettledPosting({ amount: 12_300, sourceId: "po_2" });
+		const group = payoutSettledPosting({
+			...KES_MPESA,
+			amount: 12_300,
+			sourceId: "po_2",
+		});
 		expect(total(group, LedgerDirection.DEBIT)).toBe(
 			total(group, LedgerDirection.CREDIT),
 		);
@@ -49,14 +61,15 @@ describe("payoutSettledPosting", () => {
 	it.each([0, -100, 100.5, Number.NaN, Number.POSITIVE_INFINITY])(
 		"rejects the amount %s",
 		(amount) => {
-			expect(() => payoutSettledPosting({ amount, sourceId: "po_3" })).toThrow(
-				LedgerGroupInvalidError,
-			);
+			expect(() =>
+				payoutSettledPosting({ ...KES_MPESA, amount, sourceId: "po_3" }),
+			).toThrow(LedgerGroupInvalidError);
 		},
 	);
 
 	it("debits CUSTOMER_BALANCE for the portion paid from the balance", () => {
 		const group = payoutSettledPosting({
+			...KES_MPESA,
 			amount: 100_000,
 			fromBalance: 100_000,
 			sourceId: "po_4",
@@ -67,17 +80,21 @@ describe("payoutSettledPosting", () => {
 				account: LedgerAccount.CUSTOMER_BALANCE,
 				direction: LedgerDirection.DEBIT,
 				amount: 100_000,
+				currency: Currency.KES,
 			},
 			{
-				account: LedgerAccount.MPESA_B2C_UTILITY,
+				account: LedgerAccount.PROVIDER_PAYOUT_FLOAT,
 				direction: LedgerDirection.CREDIT,
 				amount: 100_000,
+				currency: Currency.KES,
+				provider: "DARAJA",
 			},
 		]);
 	});
 
 	it("splits the debit between CUSTOMER_BALANCE and PAYOUTS_PAYABLE when the balance covered only part", () => {
 		const group = payoutSettledPosting({
+			...KES_MPESA,
 			amount: 100_000,
 			fromBalance: 40_000,
 			sourceId: "po_5",
@@ -88,16 +105,20 @@ describe("payoutSettledPosting", () => {
 				account: LedgerAccount.CUSTOMER_BALANCE,
 				direction: LedgerDirection.DEBIT,
 				amount: 40_000,
+				currency: Currency.KES,
 			},
 			{
 				account: LedgerAccount.PAYOUTS_PAYABLE,
 				direction: LedgerDirection.DEBIT,
 				amount: 60_000,
+				currency: Currency.KES,
 			},
 			{
-				account: LedgerAccount.MPESA_B2C_UTILITY,
+				account: LedgerAccount.PROVIDER_PAYOUT_FLOAT,
 				direction: LedgerDirection.CREDIT,
 				amount: 100_000,
+				currency: Currency.KES,
+				provider: "DARAJA",
 			},
 		]);
 		expect(total(group, LedgerDirection.DEBIT)).toBe(
@@ -110,6 +131,7 @@ describe("payoutSettledPosting", () => {
 		(fromBalance) => {
 			expect(() =>
 				payoutSettledPosting({
+					...KES_MPESA,
 					amount: 100_000,
 					fromBalance,
 					sourceId: "po_6",
@@ -120,22 +142,30 @@ describe("payoutSettledPosting", () => {
 });
 
 describe("payoutFeePosting", () => {
-	it("debits MPESA_FEES and credits MPESA_B2C_UTILITY under the payout_fee source", () => {
-		const group = payoutFeePosting({ amount: 3_300, sourceId: "po_1" });
+	it("debits PROVIDER_FEES and credits PROVIDER_PAYOUT_FLOAT under the payout_fee source", () => {
+		const group = payoutFeePosting({
+			...KES_MPESA,
+			amount: 3_300,
+			sourceId: "po_1",
+		});
 
 		expect(group.sourceType).toBe("payout_fee");
 		expect(group.sourceType).toBe(PAYOUT_FEE_SOURCE);
 		expect(group.sourceId).toBe("po_1");
 		expect(group.legs).toEqual([
 			{
-				account: LedgerAccount.MPESA_FEES,
+				account: LedgerAccount.PROVIDER_FEES,
 				direction: LedgerDirection.DEBIT,
 				amount: 3_300,
+				currency: Currency.KES,
+				provider: "DARAJA",
 			},
 			{
-				account: LedgerAccount.MPESA_B2C_UTILITY,
+				account: LedgerAccount.PROVIDER_PAYOUT_FLOAT,
 				direction: LedgerDirection.CREDIT,
 				amount: 3_300,
+				currency: Currency.KES,
+				provider: "DARAJA",
 			},
 		]);
 		expect(total(group, LedgerDirection.DEBIT)).toBe(
@@ -144,9 +174,9 @@ describe("payoutFeePosting", () => {
 	});
 
 	it.each([0, -1, 0.5, Number.NaN])("rejects the fee %s", (amount) => {
-		expect(() => payoutFeePosting({ amount, sourceId: "po_4" })).toThrow(
-			LedgerGroupInvalidError,
-		);
+		expect(() =>
+			payoutFeePosting({ ...KES_MPESA, amount, sourceId: "po_4" }),
+		).toThrow(LedgerGroupInvalidError);
 	});
 
 	it("uses a different source type than the settled posting so both keep their own B2C credit", () => {

@@ -1,3 +1,4 @@
+import type { CurrencyCode } from "@senly/shared";
 import {
 	CustomerBalanceTransactionType,
 	LedgerAccount,
@@ -24,7 +25,13 @@ import { findPaymentTransactionId } from "@/core/payments/payment-transaction";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
-type LedgerRefund = { id: string; amount: number; payment_intent_id: string };
+type LedgerRefund = {
+	id: string;
+	amount: number;
+	currency: CurrencyCode;
+	provider: string;
+	payment_intent_id: string;
+};
 
 const sumForAccount = (
 	sums: ReadonlyArray<{ key: string | number; sum: number }>,
@@ -216,6 +223,8 @@ export const postSettledRefund = async (
 	);
 	const posting = refundSettledPosting({
 		amount: refund.amount,
+		currency: refund.currency,
+		provider: refund.provider,
 		tax,
 		settlementExcess,
 		fromBalance,

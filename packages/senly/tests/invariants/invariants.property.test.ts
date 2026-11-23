@@ -94,7 +94,7 @@ describe("property: invariant preservation under legal operation sequences", () 
 			.map(({ id, amount }): LedgerLeg[] => [
 				{
 					entryGroupId: `grp_${id}`,
-					account: "MPESA_CLEARING",
+					account: "PROVIDER_CLEARING",
 					direction: "DEBIT",
 					amount,
 					currency: "KES",
@@ -137,7 +137,7 @@ describe("property: invariant soundness (injected violations are caught)", () =>
 					const ledgerLegs: LedgerLeg[] = [
 						{
 							entryGroupId: "g",
-							account: "MPESA_CLEARING",
+							account: "PROVIDER_CLEARING",
 							direction: "DEBIT",
 							amount: debit,
 							currency: "KES",

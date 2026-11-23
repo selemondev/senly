@@ -25,6 +25,7 @@ import { createWorkers } from "@/core/queue/workers/worker.config";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createTestDarajaAdapter } from "@/test-support/daraja";
+import { KES_MPESA } from "@/test-support/ledger-network";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -111,11 +112,19 @@ describe.skipIf(skip !== null)(
 		test("returns zero violations for a writer-built, balanced ledger", async () => {
 			await postLedgerGroup(
 				database.adapter,
-				paymentCapturedPosting({ amount: 1500, sourceId: "pi_a" }),
+				paymentCapturedPosting({
+					...KES_MPESA,
+					amount: 1500,
+					sourceId: "pi_a",
+				}),
 			);
 			await postLedgerGroup(
 				database.adapter,
-				paymentCapturedPosting({ amount: 4200, sourceId: "pi_b" }),
+				paymentCapturedPosting({
+					...KES_MPESA,
+					amount: 4200,
+					sourceId: "pi_b",
+				}),
 			);
 
 			const result = await runConservationJob();
@@ -125,14 +134,18 @@ describe.skipIf(skip !== null)(
 		test("detects an unbalanced group injected past the writer's guard", async () => {
 			await postLedgerGroup(
 				database.adapter,
-				paymentCapturedPosting({ amount: 1500, sourceId: "pi_ok" }),
+				paymentCapturedPosting({
+					...KES_MPESA,
+					amount: 1500,
+					sourceId: "pi_ok",
+				}),
 			);
 			await database.pool.query(
 				`insert into ledger_entries
-         (id, entry_group_id, account, direction, amount, currency, source_type, source_id)
+         (id, entry_group_id, account, direction, amount, currency, source_type, source_id, provider)
        values
-         (gen_random_uuid(), '00000000-0000-4000-8000-0000000000aa', 'REVENUE',        'DEBIT',  1000, 'KES', 'manual', 'tamper'),
-         (gen_random_uuid(), '00000000-0000-4000-8000-0000000000aa', 'MPESA_CLEARING', 'CREDIT',  500, 'KES', 'manual', 'tamper')`,
+         (gen_random_uuid(), '00000000-0000-4000-8000-0000000000aa', 'REVENUE',        'DEBIT',  1000, 'KES', 'manual', 'tamper', null),
+         (gen_random_uuid(), '00000000-0000-4000-8000-0000000000aa', 'PROVIDER_CLEARING', 'CREDIT',  500, 'KES', 'manual', 'tamper', 'DARAJA')`,
 			);
 
 			const result = await runConservationJob();

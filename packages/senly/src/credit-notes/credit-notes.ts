@@ -557,6 +557,7 @@ export const createCreditNote = async (
 					invoice_id: invoiceId,
 					amount: amounts.amount,
 					tax: amounts.tax,
+					currency: row.currency,
 				});
 			} else if (request.outcome === CreditNoteOutcome.CUSTOMER_BALANCE) {
 				const movement = await creditBalance(
@@ -750,6 +751,7 @@ export const voidCreditNote = async (
 					id: existing.id,
 					amount: existing.amount,
 					tax: existing.tax,
+					currency: existing.currency,
 				});
 			} else {
 				const movement = await debitBalance(

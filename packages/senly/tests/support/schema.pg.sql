@@ -71,7 +71,7 @@ create type "refund_status" as enum ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAIL
 
 create type "payout_status" as enum ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED', 'CANCELED');
 
-create type "ledger_account" as enum ('MPESA_CLEARING', 'CUSTOMER_RECEIVABLE', 'REVENUE', 'DEFERRED_REVENUE', 'REFUNDS_PAYABLE', 'CREDITS_LIABILITY', 'VAT_PAYABLE', 'CUSTOMER_BALANCE', 'MPESA_B2C_UTILITY', 'PAYOUTS_PAYABLE', 'MPESA_FEES');
+create type "ledger_account" as enum ('PROVIDER_CLEARING', 'CUSTOMER_RECEIVABLE', 'REVENUE', 'DEFERRED_REVENUE', 'REFUNDS_PAYABLE', 'CREDITS_LIABILITY', 'VAT_PAYABLE', 'CUSTOMER_BALANCE', 'PROVIDER_PAYOUT_FLOAT', 'PAYOUTS_PAYABLE', 'PROVIDER_FEES');
 
 create type "ledger_direction" as enum ('DEBIT', 'CREDIT');
 
@@ -1417,7 +1417,9 @@ create table "ledger_entries" (
   "transaction_id" uuid,
   "description" text collate pg_catalog.ucs_basic,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "provider" varchar(50) collate pg_catalog.ucs_basic,
   constraint "ledger_entries_amount_check" check ("amount" > 0),
+  constraint "ledger_entries_provider_check" check (("account" not in ('PROVIDER_CLEARING', 'PROVIDER_PAYOUT_FLOAT', 'PROVIDER_FEES')) OR ("provider" is not null)),
   constraint "senly_domain_20c046e3" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
 );
 
@@ -1427,9 +1429,9 @@ create index "ledger_entries_account_idx" on "ledger_entries" ("account", "creat
 
 create index "ledger_entries_source_idx" on "ledger_entries" ("source_type", "source_id");
 
-create unique index "ledger_entries_source_clearing_idx" on "ledger_entries" ("source_type", "source_id") where "account" = 'MPESA_CLEARING';
+create unique index "ledger_entries_source_clearing_idx" on "ledger_entries" ("source_type", "source_id") where "account" = 'PROVIDER_CLEARING';
 
-create unique index "ledger_entries_source_b2c_utility_idx" on "ledger_entries" ("source_type", "source_id") where "account" = 'MPESA_B2C_UTILITY';
+create unique index "ledger_entries_source_b2c_utility_idx" on "ledger_entries" ("source_type", "source_id") where "account" = 'PROVIDER_PAYOUT_FLOAT';
 
 create table "ledger_findings" (
   "id" uuid not null primary key,

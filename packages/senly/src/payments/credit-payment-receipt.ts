@@ -25,6 +25,7 @@ import {
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import { settleUnsolicitedAttempt } from "@/core/payments/attempts/stk-attempts";
+import { ledgerNetwork } from "@/core/payments/ledger-network";
 import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
 import { isUnverifiedPaymentReceipt } from "@/core/payments/payment-receipt-state";
 import {
@@ -821,6 +822,7 @@ export const creditPaymentReceipt = async (
 					paymentReceiptId: publicReceiptId,
 					paymentIntentId: paymentIntent.id,
 					transactionId: transaction.id,
+					fundedByProvider: ledgerNetwork(paymentIntent.provider),
 					description: `Paybill payment ${receiptNumber}`,
 				},
 				writer,

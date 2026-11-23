@@ -6,6 +6,7 @@ import {
 	paymentCapturedPosting,
 	refundSettledPosting,
 } from "@/core/ledger/postings";
+import { KES_MPESA, KES_DARAJA } from "@/test-support/ledger-network";
 
 const legFor = (
 	group: ReturnType<typeof paymentCapturedPosting>,
@@ -13,14 +14,15 @@ const legFor = (
 ) => group.legs.find((leg) => leg.account === account);
 
 describe("paymentCapturedPosting", () => {
-	it("splits gross into MPESA_CLEARING debit, REVENUE net, VAT_PAYABLE tax", () => {
+	it("splits gross into PROVIDER_CLEARING debit, REVENUE net, VAT_PAYABLE tax", () => {
 		const group = paymentCapturedPosting({
+			...KES_MPESA,
 			amount: 11700,
 			tax: 1608,
 			sourceId: "pi_1",
 		});
 		expect(group.legs).toHaveLength(3);
-		expect(legFor(group, LedgerAccount.MPESA_CLEARING)).toMatchObject({
+		expect(legFor(group, LedgerAccount.PROVIDER_CLEARING)).toMatchObject({
 			direction: LedgerDirection.DEBIT,
 			amount: 11700,
 		});
@@ -43,8 +45,13 @@ describe("paymentCapturedPosting", () => {
 
 	it("is the classic two-leg capture when tax is zero or omitted", () => {
 		for (const group of [
-			paymentCapturedPosting({ amount: 5000, sourceId: "pi_2" }),
-			paymentCapturedPosting({ amount: 5000, tax: 0, sourceId: "pi_2" }),
+			paymentCapturedPosting({ ...KES_MPESA, amount: 5000, sourceId: "pi_2" }),
+			paymentCapturedPosting({
+				...KES_MPESA,
+				amount: 5000,
+				tax: 0,
+				sourceId: "pi_2",
+			}),
 		]) {
 			expect(group.legs).toHaveLength(2);
 			expect(legFor(group, LedgerAccount.VAT_PAYABLE)).toBeUndefined();
@@ -54,6 +61,7 @@ describe("paymentCapturedPosting", () => {
 
 	it("emits a two-leg MPESA/VAT group when the whole amount is tax (net = 0)", () => {
 		const group = paymentCapturedPosting({
+			...KES_MPESA,
 			amount: 1600,
 			tax: 1600,
 			sourceId: "pi_3",
@@ -65,24 +73,40 @@ describe("paymentCapturedPosting", () => {
 
 	it("rejects tax that is negative, non-integer, or exceeds the gross", () => {
 		expect(() =>
-			paymentCapturedPosting({ amount: 1000, tax: -1, sourceId: "pi" }),
+			paymentCapturedPosting({
+				...KES_MPESA,
+				amount: 1000,
+				tax: -1,
+				sourceId: "pi",
+			}),
 		).toThrow(LedgerGroupInvalidError);
 		expect(() =>
-			paymentCapturedPosting({ amount: 1000, tax: 10.5, sourceId: "pi" }),
+			paymentCapturedPosting({
+				...KES_MPESA,
+				amount: 1000,
+				tax: 10.5,
+				sourceId: "pi",
+			}),
 		).toThrow(LedgerGroupInvalidError);
 		expect(() =>
-			paymentCapturedPosting({ amount: 1000, tax: 1001, sourceId: "pi" }),
+			paymentCapturedPosting({
+				...KES_MPESA,
+				amount: 1000,
+				tax: 1001,
+				sourceId: "pi",
+			}),
 		).toThrow(LedgerGroupInvalidError);
 	});
 
 	it("books a whole-shilling over-collection as a customer credit (settlement difference)", () => {
 		const group = paymentCapturedPosting({
+			...KES_MPESA,
 			amount: 1050,
 			tax: 0,
 			settlementExcess: 50,
 			sourceId: "pi_excess",
 		});
-		expect(legFor(group, LedgerAccount.MPESA_CLEARING)).toMatchObject({
+		expect(legFor(group, LedgerAccount.PROVIDER_CLEARING)).toMatchObject({
 			direction: LedgerDirection.DEBIT,
 			amount: 1100,
 		});
@@ -102,6 +126,7 @@ describe("paymentCapturedPosting", () => {
 
 	it("keeps the classic capture when the over-collection is zero", () => {
 		const group = paymentCapturedPosting({
+			...KES_MPESA,
 			amount: 5000,
 			settlementExcess: 0,
 			sourceId: "pi_whole",
@@ -113,6 +138,7 @@ describe("paymentCapturedPosting", () => {
 	it("rejects a negative or non-integer settlement excess", () => {
 		expect(() =>
 			paymentCapturedPosting({
+				...KES_MPESA,
 				amount: 1000,
 				settlementExcess: -1,
 				sourceId: "pi",
@@ -120,6 +146,7 @@ describe("paymentCapturedPosting", () => {
 		).toThrow(LedgerGroupInvalidError);
 		expect(() =>
 			paymentCapturedPosting({
+				...KES_MPESA,
 				amount: 1000,
 				settlementExcess: 12.5,
 				sourceId: "pi",
@@ -129,8 +156,9 @@ describe("paymentCapturedPosting", () => {
 });
 
 describe("refundSettledPosting", () => {
-	it("mirrors the split: REVENUE net + VAT_PAYABLE tax debited, MPESA_CLEARING credited", () => {
+	it("mirrors the split: REVENUE net + VAT_PAYABLE tax debited, PROVIDER_CLEARING credited", () => {
 		const group = refundSettledPosting({
+			...KES_DARAJA,
 			amount: 11700,
 			tax: 1608,
 			sourceId: "re_1",
@@ -151,13 +179,17 @@ describe("refundSettledPosting", () => {
 			)?.amount,
 		).toBe(10092);
 		expect(
-			group.legs.find((l) => l.account === LedgerAccount.MPESA_CLEARING)
+			group.legs.find((l) => l.account === LedgerAccount.PROVIDER_CLEARING)
 				?.direction,
 		).toBe(LedgerDirection.CREDIT);
 	});
 
 	it("is the classic two-leg refund when tax is zero", () => {
-		const group = refundSettledPosting({ amount: 5000, sourceId: "re_2" });
+		const group = refundSettledPosting({
+			...KES_DARAJA,
+			amount: 5000,
+			sourceId: "re_2",
+		});
 		expect(group.legs).toHaveLength(2);
 		expect(
 			group.legs.some((l) => l.account === LedgerAccount.VAT_PAYABLE),
@@ -168,13 +200,23 @@ describe("refundSettledPosting", () => {
 describe("assertTaxWithinGross — gross amount integrity (regression)", () => {
 	it("rejects a fractional gross amount (integer-money invariant)", () => {
 		expect(() =>
-			paymentCapturedPosting({ amount: 100.5, tax: 0, sourceId: "pi_frac" }),
+			paymentCapturedPosting({
+				...KES_MPESA,
+				amount: 100.5,
+				tax: 0,
+				sourceId: "pi_frac",
+			}),
 		).toThrow();
 	});
 
 	it("rejects a negative gross amount", () => {
 		expect(() =>
-			paymentCapturedPosting({ amount: -100, tax: 0, sourceId: "pi_neg" }),
+			paymentCapturedPosting({
+				...KES_MPESA,
+				amount: -100,
+				tax: 0,
+				sourceId: "pi_neg",
+			}),
 		).toThrow();
 	});
 });

@@ -32,6 +32,7 @@ import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createTestDarajaAdapter } from "@/test-support/daraja";
+import { KES_MPESA } from "@/test-support/ledger-network";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -151,6 +152,7 @@ describe.skipIf(skip !== null)(
 			await postLedgerGroup(
 				database.adapter,
 				paymentCapturedPosting({
+					...KES_MPESA,
 					amount: AMOUNT,
 					sourceId: stripPrefix(intent.id),
 				}),

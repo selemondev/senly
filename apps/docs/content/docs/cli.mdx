@@ -425,11 +425,11 @@ The unique index `ledger_entries_source_clearing_idx` allows one ledger posting 
 ```sql
 select source_type, source_id, entry_group_id, created_at
 from ledger_entries
-where account = 'MPESA_CLEARING'
+where account = 'PROVIDER_CLEARING'
   and (source_type, source_id) in (
     select source_type, source_id
     from ledger_entries
-    where account = 'MPESA_CLEARING'
+    where account = 'PROVIDER_CLEARING'
     group by source_type, source_id
     having count(*) > 1
   )
@@ -647,7 +647,7 @@ Without `--name`, the name comes from what changes: `create_<table>` or `update_
 
 Until you apply it, running `generate` again would produce the same SQL. Instead of writing a duplicate, it reports the file you already have: `Already generated: senly/migrations/20261006091500_add_invoices.sql`, with `"existing": true` in `--json`. `generate` shows the file before writing it, refuses data loss and hand-made changes the same way `migrate` does, and prints Better Auth's own command, such as `npx auth@latest generate`, when you use that plugin.
 
-Generated SQL leaves out migration steps. `generate` lists each pending step id as a warning, with the ids in `migration.steps` in `--json`. `migrate` runs them:
+Generated SQL leaves out migration steps. `generate` lists each pending step id as a warning, with the ids in `migration.steps` in `--json`. When a pending step must change the tables before the rest can be planned, `generate` writes no file and reports the outcome `pending` with the step ids. `migrate` runs them:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli migrate

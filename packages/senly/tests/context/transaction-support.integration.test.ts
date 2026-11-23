@@ -55,6 +55,7 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { KES_MPESA } from "@/test-support/ledger-network";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -149,7 +150,11 @@ describe.skipIf(skip !== null)(
 				await expect(
 					postLedgerGroup(
 						noTransactions,
-						paymentCapturedPosting({ amount: 1_000, sourceId: "pi_r11" }),
+						paymentCapturedPosting({
+							...KES_MPESA,
+							amount: 1_000,
+							sourceId: "pi_r11",
+						}),
 					),
 				).rejects.toMatchObject(refusal);
 				expect(await kit.adapter.count({ model: "ledger_entries" })).toBe(0);

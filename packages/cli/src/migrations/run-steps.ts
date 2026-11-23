@@ -134,6 +134,7 @@ const runStatements = async (
 	for await (const window of windowsOf(run, step)) {
 		for (const statement of step.statements(run.dialect, window)) {
 			try {
+				if (await statement.done?.(run.query)) continue;
 				await run.query(statement.sql, statement.params ?? []);
 			} catch (error) {
 				throw new CliError({
@@ -210,6 +211,17 @@ export const recordCreatedSteps = async (
 		recorded.push(step.id);
 	}
 	return recorded;
+};
+
+export const stepsBeforeDiff = async (run: StepRun): Promise<string[]> => {
+	const held: string[] = [];
+	for (const step of await pendingSteps(run)) {
+		if (step.position !== "before_diff") continue;
+		if (!(await allTablesExist(run, step.tables))) continue;
+		if (await step.isApplied(run.query, run.dialect)) continue;
+		held.push(step.id);
+	}
+	return held;
 };
 
 export const runPendingSteps = async (

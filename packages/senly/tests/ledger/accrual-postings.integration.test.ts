@@ -28,6 +28,7 @@ import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postPaymentCapture } from "@/core/payments/capture";
 import { postSettledRefund } from "@/core/payments/refund-ledger";
 import type { PaymentContext } from "@/core/types/context";
+import { KES_DARAJA } from "@/test-support/ledger-network";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -159,7 +160,12 @@ describe.skipIf(skip !== null)("accrual postings (real PostgreSQL)", () => {
 					[RefundStatus.PROCESSING],
 					{ status: RefundStatus.SUCCEEDED, succeeded_at: new Date() },
 				);
-				await postSettledRefund(kit.adapter, kit.internalAdapter, created, 0);
+				await postSettledRefund(
+					kit.adapter,
+					kit.internalAdapter,
+					{ ...created, ...KES_DARAJA },
+					0,
+				);
 			},
 			{ requireTransaction: true },
 		);
@@ -204,7 +210,7 @@ describe.skipIf(skip !== null)("accrual postings (real PostgreSQL)", () => {
 			deferred: byAccount.get("DEFERRED_REVENUE") ?? 0,
 			refundsPayable: byAccount.get("REFUNDS_PAYABLE") ?? 0,
 			vat: byAccount.get("VAT_PAYABLE") ?? 0,
-			clearing: 0 - (byAccount.get("MPESA_CLEARING") ?? 0),
+			clearing: 0 - (byAccount.get("PROVIDER_CLEARING") ?? 0),
 		};
 	};
 

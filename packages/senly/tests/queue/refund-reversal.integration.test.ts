@@ -62,6 +62,7 @@ import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
 } from "@/test-support/inactive-payment-registry";
+import { KES_MPESA } from "@/test-support/ledger-network";
 import { partialFake } from "@/test-support/partial-fake";
 import type { Fake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
@@ -272,7 +273,11 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		);
 		await postLedgerGroup(
 			kit.adapter,
-			paymentCapturedPosting({ amount, sourceId: stripPrefix(intent.id) }),
+			paymentCapturedPosting({
+				...KES_MPESA,
+				amount,
+				sourceId: stripPrefix(intent.id),
+			}),
 		);
 		return intent;
 	};

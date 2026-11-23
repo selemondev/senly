@@ -22,6 +22,7 @@ import { resolveRefundTaxPortion } from "@/core/payments/refund-ledger";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { KES_DARAJA } from "@/test-support/ledger-network";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -427,6 +428,7 @@ describe.skipIf(skip !== null)(
 
 			const tax = await resolveRefundTaxPortion(
 				{
+					...KES_DARAJA,
 					id: randomUUID(),
 					amount: 10_000 - ROWS * 50,
 					payment_intent_id: intentId,

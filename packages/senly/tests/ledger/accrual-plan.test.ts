@@ -1,4 +1,4 @@
-import { LedgerAccount, LedgerDirection } from "@senly/shared";
+import { Currency, LedgerAccount, LedgerDirection } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -12,6 +12,7 @@ import {
 	paymentCapturedPosting,
 	refundSettledPosting,
 } from "@/core/ledger/postings";
+import { KES_MPESA, KES_DARAJA } from "@/test-support/ledger-network";
 
 const at = (iso: string) => new Date(iso);
 
@@ -170,6 +171,7 @@ describe("planInvoiceRecognition", () => {
 describe("accrual postings", () => {
 	it("debits the receivable and credits revenue and deferred revenue", () => {
 		const group = invoiceFinalizedPosting({
+			currency: Currency.KES,
 			receivable: 12_000_000,
 			revenue: 1_000_000,
 			deferred: 11_000_000,
@@ -182,16 +184,19 @@ describe("accrual postings", () => {
 				account: LedgerAccount.CUSTOMER_RECEIVABLE,
 				direction: LedgerDirection.DEBIT,
 				amount: 12_000_000,
+				currency: Currency.KES,
 			},
 			{
 				account: LedgerAccount.REVENUE,
 				direction: LedgerDirection.CREDIT,
 				amount: 1_000_000,
+				currency: Currency.KES,
 			},
 			{
 				account: LedgerAccount.DEFERRED_REVENUE,
 				direction: LedgerDirection.CREDIT,
 				amount: 11_000_000,
+				currency: Currency.KES,
 			},
 		]);
 	});
@@ -199,6 +204,7 @@ describe("accrual postings", () => {
 	it("refuses a finalized invoice whose parts do not add up", () => {
 		expect(() =>
 			invoiceFinalizedPosting({
+				currency: Currency.KES,
 				receivable: 100,
 				revenue: 40,
 				deferred: 40,
@@ -209,6 +215,7 @@ describe("accrual postings", () => {
 
 	it("credits the receivable for the part of a payment an invoice takes and refunds payable for the rest", () => {
 		const group = paymentCapturedPosting({
+			...KES_MPESA,
 			amount: 1_500_000,
 			applied: 1_000_000,
 			tax: 100_000,
@@ -217,45 +224,60 @@ describe("accrual postings", () => {
 
 		expect(group.legs).toEqual([
 			{
-				account: LedgerAccount.MPESA_CLEARING,
+				account: LedgerAccount.PROVIDER_CLEARING,
 				direction: LedgerDirection.DEBIT,
 				amount: 1_500_000,
+				currency: Currency.KES,
+				provider: "DARAJA",
 			},
 			{
 				account: LedgerAccount.CUSTOMER_RECEIVABLE,
 				direction: LedgerDirection.CREDIT,
 				amount: 900_000,
+				currency: Currency.KES,
 			},
 			{
 				account: LedgerAccount.REFUNDS_PAYABLE,
 				direction: LedgerDirection.CREDIT,
 				amount: 500_000,
+				currency: Currency.KES,
 			},
 			{
 				account: LedgerAccount.VAT_PAYABLE,
 				direction: LedgerDirection.CREDIT,
 				amount: 100_000,
+				currency: Currency.KES,
 			},
 		]);
 	});
 
 	it("credits revenue for a payment with no invoice", () => {
-		const group = paymentCapturedPosting({ amount: 1_000, sourceId: "pi" });
+		const group = paymentCapturedPosting({
+			...KES_MPESA,
+			amount: 1_000,
+			sourceId: "pi",
+		});
 
 		expect(group.legs.map((leg) => leg.account)).toEqual([
-			LedgerAccount.MPESA_CLEARING,
+			LedgerAccount.PROVIDER_CLEARING,
 			LedgerAccount.REVENUE,
 		]);
 	});
 
 	it("refuses an applied amount above the payment", () => {
 		expect(() =>
-			paymentCapturedPosting({ amount: 100, applied: 200, sourceId: "pi" }),
+			paymentCapturedPosting({
+				...KES_MPESA,
+				amount: 100,
+				applied: 200,
+				sourceId: "pi",
+			}),
 		).toThrow(LedgerGroupInvalidError);
 	});
 
 	it("debits refunds payable for the unapplied part of a refund", () => {
 		const group = refundSettledPosting({
+			...KES_DARAJA,
 			amount: 1_500_000,
 			fromUnapplied: 500_000,
 			tax: 100_000,
@@ -267,21 +289,26 @@ describe("accrual postings", () => {
 				account: LedgerAccount.REFUNDS_PAYABLE,
 				direction: LedgerDirection.DEBIT,
 				amount: 500_000,
+				currency: Currency.KES,
 			},
 			{
 				account: LedgerAccount.REVENUE,
 				direction: LedgerDirection.DEBIT,
 				amount: 900_000,
+				currency: Currency.KES,
 			},
 			{
 				account: LedgerAccount.VAT_PAYABLE,
 				direction: LedgerDirection.DEBIT,
 				amount: 100_000,
+				currency: Currency.KES,
 			},
 			{
-				account: LedgerAccount.MPESA_CLEARING,
+				account: LedgerAccount.PROVIDER_CLEARING,
 				direction: LedgerDirection.CREDIT,
 				amount: 1_500_000,
+				currency: Currency.KES,
+				provider: "DARAJA",
 			},
 		]);
 	});
@@ -289,6 +316,7 @@ describe("accrual postings", () => {
 	it("refuses an unapplied part above the refund", () => {
 		expect(() =>
 			refundSettledPosting({
+				...KES_DARAJA,
 				amount: 100,
 				fromUnapplied: 200,
 				sourceId: "ref",

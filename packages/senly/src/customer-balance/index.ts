@@ -1,5 +1,6 @@
 import { ApiError } from "@senly/errors";
 import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
+import type { CurrencyCode } from "@senly/shared";
 import {
 	EventsEnum,
 	InvoiceStatus,
@@ -21,18 +22,20 @@ import { invoicePaymentTax } from "@/core/invoices/invoice-vat";
 import {
 	balanceAppliedPosting,
 	balanceFundedPosting,
-	darajaCreditedToBalancePosting,
 	balanceReturnedPosting,
 	creditNoteCreditedPosting,
 	creditNoteVoidedPosting,
 	creditsDebitedPosting,
 	creditsGrantedPosting,
 	type LedgerGroup,
+	type LedgerNetwork,
 	postLedgerGroup,
+	providerCreditedToBalancePosting,
 	prorationCreditedPosting,
 	refundReclaimedPosting,
 	withDeferredFirst,
 } from "@/core/ledger";
+import { ledgerNetwork } from "@/core/payments/ledger-network";
 import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
 import type {
 	CustomerBalanceTransactionListResponse,
@@ -100,7 +103,7 @@ export interface CreditBalanceInput {
 	idempotencyKey?: string;
 	description?: string;
 	metadata?: Metadata;
-	fundedByDaraja?: boolean;
+	fundedByProvider?: LedgerNetwork;
 }
 
 export interface DebitBalanceInput {
@@ -449,12 +452,17 @@ const insertMovement = async (
 	}
 };
 
+type MovementPosting = (row: {
+	id: string;
+	currency: CurrencyCode;
+}) => LedgerGroup | Promise<LedgerGroup>;
+
 const recordMovement = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	customer: DbCustomer,
 	movement: MovementInsert,
-	posting: ((sourceId: string) => LedgerGroup | Promise<LedgerGroup>) | null,
+	posting: MovementPosting | null,
 	writer: CustomerBalanceWriter,
 ): Promise<CustomerBalanceMovement & { balance: number }> => {
 	const ops = getAdapterOperations(adapter);
@@ -479,7 +487,12 @@ const recordMovement = async (
 			`Customer ${customer.id} balance moved outside its row lock: expected ${balance + movement.amount}, read ${updated}.`,
 		);
 	}
-	if (posting) await postLedgerGroup(adapter, await posting(row.id));
+	if (posting) {
+		await postLedgerGroup(
+			adapter,
+			await posting({ id: row.id, currency: row.currency }),
+		);
+	}
 	return {
 		transaction,
 		event: await internalAdapter.createEvent({
@@ -502,10 +515,10 @@ const recordMovement = async (
 const creditPosting = (
 	adapter: DBAdapter,
 	input: CreditBalanceInput,
-): ((sourceId: string) => LedgerGroup | Promise<LedgerGroup>) | null => {
+): MovementPosting | null => {
 	switch (input.type) {
 		case "PRORATION_CREDIT":
-			return (sourceId) =>
+			return ({ id, currency }) =>
 				withDeferredFirst(
 					adapter,
 					input.subscriptionId
@@ -513,8 +526,9 @@ const creditPosting = (
 						: null,
 					prorationCreditedPosting({
 						amount: input.amount,
+						currency,
 						tax: input.tax ?? 0,
-						sourceId,
+						sourceId: id,
 					}),
 				);
 		case "PAYMENT_RECEIPT": {
@@ -523,9 +537,17 @@ const creditPosting = (
 				"paymentIntentId",
 				input.type,
 			);
-			return () =>
+			const network = input.fundedByProvider;
+			if (!network) {
+				throw new Error(
+					`A ${input.type} balance movement requires fundedByProvider.`,
+				);
+			}
+			return ({ currency }) =>
 				balanceFundedPosting({
 					amount: input.amount,
+					currency,
+					network,
 					settlementExcess:
 						quantizeToShillingMinorUnits(input.amount) - input.amount,
 					sourceId: paymentIntentId,
@@ -534,22 +556,32 @@ const creditPosting = (
 				});
 		}
 		case "ADJUSTMENT":
-			return (sourceId) =>
-				input.fundedByDaraja
-					? darajaCreditedToBalancePosting({ amount: input.amount, sourceId })
-					: creditsGrantedPosting({ amount: input.amount, sourceId });
+			return ({ id, currency }) =>
+				input.fundedByProvider
+					? providerCreditedToBalancePosting({
+							amount: input.amount,
+							currency,
+							network: input.fundedByProvider,
+							sourceId: id,
+						})
+					: creditsGrantedPosting({
+							amount: input.amount,
+							currency,
+							sourceId: id,
+						});
 		case "REFUND_RETURNED":
 		case "PAYOUT_RETURNED":
 			return null;
 		case "CREDIT_NOTE":
-			return (sourceId) =>
+			return ({ id, currency }) =>
 				withDeferredFirst(
 					adapter,
 					input.invoiceId ? { invoiceId: stripPrefix(input.invoiceId) } : null,
 					creditNoteCreditedPosting({
 						amount: input.amount,
+						currency,
 						tax: input.tax ?? 0,
-						sourceId,
+						sourceId: id,
 					}),
 				);
 	}
@@ -697,14 +729,19 @@ export const debitBalance = async (
 				customer,
 				movement,
 				input.type === "ADJUSTMENT"
-					? (sourceId) =>
-							creditsDebitedPosting({ amount: input.amount, sourceId })
+					? ({ id, currency }) =>
+							creditsDebitedPosting({
+								amount: input.amount,
+								currency,
+								sourceId: id,
+							})
 					: input.type === "CREDIT_NOTE_VOID"
-						? (sourceId) =>
+						? ({ id, currency }) =>
 								creditNoteVoidedPosting({
 									amount: input.amount,
+									currency,
 									tax: input.tax ?? 0,
-									sourceId,
+									sourceId: id,
 								})
 						: null,
 				writer,
@@ -721,6 +758,7 @@ export const reclaimReturnedRefundBalance = async (
 		customerId: string;
 		refundId: string;
 		paymentIntentId: string;
+		provider: string;
 		amount: number;
 	},
 	writer: CustomerBalanceWriter,
@@ -730,12 +768,13 @@ export const reclaimReturnedRefundBalance = async (
 		async () => {
 			const ops = getAdapterOperations(adapter);
 			const customer = await lockCustomer(adapter, input.customerId);
+			const network = ledgerNetwork(input.provider);
 			const movement: MovementInsert = {
 				type: "REFUND_RECLAIMED",
 				amount: 0,
 				refundId: stripPrefix(input.refundId),
 				paymentIntentId: stripPrefix(input.paymentIntentId),
-				description: `Reclaimed: refund ${addPrefix("refunds", stripPrefix(input.refundId))} paid by M-PESA after it was canceled`,
+				description: `Reclaimed: refund ${addPrefix("refunds", stripPrefix(input.refundId))} paid by ${network.name} after it was canceled`,
 			};
 			const existing = await findExistingMovement(ops, customer.id, movement);
 			if (existing) return { reclaimed: -existing.amount, event: null };
@@ -747,7 +786,13 @@ export const reclaimReturnedRefundBalance = async (
 				adapter,
 				customer,
 				{ ...movement, amount: -reclaimed },
-				(sourceId) => refundReclaimedPosting({ amount: reclaimed, sourceId }),
+				({ id, currency }) =>
+					refundReclaimedPosting({
+						amount: reclaimed,
+						currency,
+						network,
+						sourceId: id,
+					}),
 				writer,
 			);
 			return { reclaimed, event };
@@ -758,7 +803,12 @@ export const reclaimReturnedRefundBalance = async (
 export const reclaimReturnedPayoutBalance = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
-	input: { customerId: string; payoutId: string; amount: number },
+	input: {
+		customerId: string;
+		payoutId: string;
+		provider: string;
+		amount: number;
+	},
 	writer: CustomerBalanceWriter,
 ): Promise<{ reclaimed: number; event: EventResponse | null }> =>
 	runWithTransaction(
@@ -770,7 +820,7 @@ export const reclaimReturnedPayoutBalance = async (
 				type: "PAYOUT_RECLAIMED",
 				amount: 0,
 				payoutId: stripPrefix(input.payoutId),
-				description: `Reclaimed: payout ${addPrefix("payouts", stripPrefix(input.payoutId))} paid by M-PESA after its amount returned to the balance`,
+				description: `Reclaimed: payout ${addPrefix("payouts", stripPrefix(input.payoutId))} paid by ${ledgerNetwork(input.provider).name} after its amount returned to the balance`,
 			};
 			const existing = await findExistingMovement(ops, customer.id, movement);
 			if (existing) return { reclaimed: -existing.amount, event: null };
@@ -931,7 +981,8 @@ const applyToLockedInvoice = async (
 		adapter,
 		customer,
 		movement,
-		(sourceId) => balanceAppliedPosting({ amount: applied, tax, sourceId }),
+		({ id, currency }) =>
+			balanceAppliedPosting({ amount: applied, currency, tax, sourceId: id }),
 		writer,
 	);
 	if (!recorded.created) {
@@ -1398,11 +1449,16 @@ export const returnAppliedBalance = async (
 							description,
 							metadata,
 						},
-						(sourceId) =>
+						({ id, currency }) =>
 							withDeferredFirst(
 								adapter,
 								{ invoiceId: invoice.id },
-								balanceReturnedPosting({ amount, tax, sourceId }),
+								balanceReturnedPosting({
+									amount,
+									currency,
+									tax,
+									sourceId: id,
+								}),
 							),
 						writer,
 					);

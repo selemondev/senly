@@ -431,7 +431,7 @@ describe.skipIf(skip !== null)(
 		const capturedMinor = async () => {
 			const { rows } = await kit.pool.query<{ total: string | null }>(
 				`select sum(amount)::text as total from ledger_entries
-				  where source_type = 'payment_intent' and account = 'MPESA_CLEARING' and direction = 'DEBIT'`,
+				  where source_type = 'payment_intent' and account = 'PROVIDER_CLEARING' and direction = 'DEBIT'`,
 			);
 			return Number(rows[0]?.total ?? 0);
 		};

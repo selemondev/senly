@@ -585,8 +585,8 @@ describe.skipIf(skip !== null)(
 				rows.push({
 					period_start: period.start,
 					period_end: period.end,
-					payments_collected: debits.MPESA_CLEARING ?? 0,
-					refunded: credits.MPESA_CLEARING ?? 0,
+					payments_collected: debits.PROVIDER_CLEARING ?? 0,
+					refunded: credits.PROVIDER_CLEARING ?? 0,
 					net_revenue: (credits.REVENUE ?? 0) - (debits.REVENUE ?? 0),
 					vat_collected: (credits.VAT_PAYABLE ?? 0) - (debits.VAT_PAYABLE ?? 0),
 					invoiced,

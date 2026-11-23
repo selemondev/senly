@@ -7,6 +7,7 @@ import {
 	creditBalance,
 } from "@/core/customer-balance";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { ledgerNetwork } from "@/core/payments/ledger-network";
 import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
@@ -50,7 +51,7 @@ export const flagStkReconciliation = async (
 	adapter: DBAdapter,
 	intent: Pick<
 		PaymentIntentResponse,
-		"id" | "customer_id" | "amount" | "provider_metadata"
+		"id" | "customer_id" | "amount" | "provider" | "provider_metadata"
 	>,
 	receipt: {
 		receiptNumber: string;
@@ -69,7 +70,7 @@ export const flagStkReconciliation = async (
 				{
 					customerId: intent.customer_id,
 					type: "ADJUSTMENT",
-					fundedByDaraja: true,
+					fundedByProvider: ledgerNetwork(intent.provider),
 					amount: quantizeToShillingMinorUnits(intent.amount),
 					paymentIntentId: intent.id,
 					idempotencyKey: `stk_reconciliation:${stripPrefix(intent.id)}`,

@@ -397,7 +397,7 @@ describe.skipIf(skip !== null)(
 			expect(
 				legs.map((leg) => [leg.account, leg.direction, Number(leg.amount)]),
 			).toEqual([
-				["MPESA_CLEARING", "DEBIT", 116_000],
+				["PROVIDER_CLEARING", "DEBIT", 116_000],
 				["REVENUE", "CREDIT", UNIT_AMOUNT * 2],
 				["VAT_PAYABLE", "CREDIT", 16_000],
 			]);
@@ -518,7 +518,7 @@ describe.skipIf(skip !== null)(
 			expect(
 				legs.map((leg) => [leg.account, leg.direction, Number(leg.amount)]),
 			).toEqual([
-				["MPESA_CLEARING", "DEBIT", 116_000],
+				["PROVIDER_CLEARING", "DEBIT", 116_000],
 				["REVENUE", "CREDIT", 100_000],
 				["VAT_PAYABLE", "CREDIT", 16_000],
 			]);

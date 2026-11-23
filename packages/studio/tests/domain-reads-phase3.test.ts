@@ -150,7 +150,7 @@ describe.skipIf(skip !== null)(
 				{
 					id: uuid("3100"),
 					group: GROUP[0],
-					account: "MPESA_CLEARING",
+					account: "PROVIDER_CLEARING",
 					direction: "DEBIT",
 					amount: TXN_AMOUNT[0],
 					sourceType: "payment_intent",
@@ -183,7 +183,7 @@ describe.skipIf(skip !== null)(
 				{
 					id: uuid("3111"),
 					group: GROUP[1],
-					account: "MPESA_CLEARING",
+					account: "PROVIDER_CLEARING",
 					direction: "CREDIT",
 					amount: TXN_AMOUNT[3],
 					sourceType: "refund",
@@ -196,9 +196,9 @@ describe.skipIf(skip !== null)(
 				await kit.pool.query(
 					`insert into ledger_entries
 					 (id, entry_group_id, account, direction, amount, currency,
-					  source_type, source_id, transaction_id, created_at)
+					  source_type, source_id, transaction_id, created_at, provider)
 					 values ($1, $2, $3::ledger_account, $4::ledger_direction, $5, 'KES',
-					         $6, $7, $8, $9)`,
+					         $6, $7, $8, $9, $10)`,
 					[
 						leg.id,
 						leg.group,
@@ -209,6 +209,7 @@ describe.skipIf(skip !== null)(
 						leg.sourceId,
 						leg.txn,
 						leg.at,
+						leg.account === "PROVIDER_CLEARING" ? "DARAJA" : null,
 					],
 				);
 			}
@@ -588,7 +589,7 @@ describe.skipIf(skip !== null)(
 				a.account.localeCompare(b.account),
 			);
 			expect(byAccount.map((leg) => leg.account)).toEqual([
-				"MPESA_CLEARING",
+				"PROVIDER_CLEARING",
 				"REVENUE",
 			]);
 			expect(byAccount.map((leg) => leg.direction)).toEqual([

@@ -15,6 +15,7 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
 	exportLedgerEntries,
 	listLedgerEntries,
+	retrieveLedgerBalances,
 } from "@/core/api/routes/ledger/index";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -49,6 +50,18 @@ const ListBodySchema = z.object({
 	has_more: z.boolean(),
 });
 type ListBody = z.infer<typeof ListBodySchema>;
+
+const BalancesBodySchema = z.object({
+	currency: z.string(),
+	data: z.array(
+		z.object({
+			account: z.string(),
+			debit: z.number(),
+			credit: z.number(),
+			net: z.number(),
+		}),
+	),
+});
 
 type ListQuery = {
 	limit?: number;
@@ -110,8 +123,9 @@ describe.skipIf(skip !== null)(
 				const part = seeds.slice(start, start + chunk);
 				await kit.pool.query(
 					`insert into ledger_entries
-						(id, entry_group_id, account, direction, amount, source_type, source_id, description, created_at)
-					select u.id, u.id, u.account::ledger_account, 'DEBIT', 100, 'test', u.id::text, u.description, u.created_at
+						(id, entry_group_id, account, direction, amount, source_type, source_id, description, created_at, provider)
+					select u.id, u.id, u.account::ledger_account, 'DEBIT', 100, 'test', u.id::text, u.description, u.created_at,
+						case when u.account like 'PROVIDER_%' then 'DARAJA' end
 					from unnest($1::uuid[], $2::text[], $3::text[], $4::timestamptz[])
 						as u(id, account, description, created_at)`,
 					[
@@ -129,6 +143,10 @@ describe.skipIf(skip !== null)(
 		const listRoute = listLedgerEntries(rateLimiters) as DirectEndpoint;
 		// SAFETY: createPaymentEndpoint returns a callable endpoint with this signature.
 		const exportRoute = exportLedgerEntries(rateLimiters) as DirectEndpoint;
+		// SAFETY: createPaymentEndpoint returns a callable endpoint with this signature.
+		const balancesRoute = retrieveLedgerBalances(
+			rateLimiters,
+		) as DirectEndpoint;
 
 		const callRoute = async (
 			route: DirectEndpoint,
@@ -166,7 +184,7 @@ describe.skipIf(skip !== null)(
 				id: uuidv7(),
 				account:
 					index % 2 === 0
-						? LedgerAccount.MPESA_CLEARING
+						? LedgerAccount.PROVIDER_CLEARING
 						: LedgerAccount.REVENUE,
 				createdAt: new Date(BASE + Math.floor(index / 5) * 86_400_000),
 				description: null,
@@ -261,18 +279,16 @@ describe.skipIf(skip !== null)(
 			const seeded = await entries25();
 			const clearing = idsWhere(
 				seeded,
-				(entry) => entry.account === LedgerAccount.MPESA_CLEARING,
+				(entry) => entry.account === LedgerAccount.PROVIDER_CLEARING,
 			);
 
 			const byAccount = await list({
 				limit: 100,
-				account: LedgerAccount.MPESA_CLEARING,
+				account: "MPESA_CLEARING",
 			});
 			expect(byAccount.data.map((entry) => entry.id)).toEqual(clearing);
 			expect(
-				byAccount.data.every(
-					(entry) => entry.account === LedgerAccount.MPESA_CLEARING,
-				),
+				byAccount.data.every((entry) => entry.account === "MPESA_CLEARING"),
 			).toBe(true);
 
 			const dayTwo = (BASE + 86_400_000) / 1000;
@@ -333,7 +349,7 @@ describe.skipIf(skip !== null)(
 			)!;
 			await expect(
 				list({
-					account: LedgerAccount.MPESA_CLEARING,
+					account: "MPESA_CLEARING",
 					starting_after: publicId(revenueCursor.id),
 				}),
 			).rejects.toMatchObject({ cause: { statusCode: 400 } });
@@ -397,6 +413,33 @@ describe.skipIf(skip !== null)(
 		test("an export of an empty ledger is the header alone", async () => {
 			const csv = await exportCsv();
 			expect(csv.split("\r\n")).toHaveLength(2);
+		});
+
+		test("ledger balances on 2026-08-27 publish provider clearing as MPESA_CLEARING", async () => {
+			await entries25();
+			const body = BalancesBodySchema.parse(
+				await (await callRoute(balancesRoute, {})).json(),
+			);
+			expect(body.currency).toBe("KES");
+			expect(body.data.map((entry) => entry.account)).toEqual([
+				"MPESA_CLEARING",
+				"CUSTOMER_RECEIVABLE",
+				"REVENUE",
+				"DEFERRED_REVENUE",
+				"REFUNDS_PAYABLE",
+				"CREDITS_LIABILITY",
+				"VAT_PAYABLE",
+				"CUSTOMER_BALANCE",
+				"MPESA_B2C_UTILITY",
+				"PAYOUTS_PAYABLE",
+				"MPESA_FEES",
+			]);
+			expect(body.data[0]).toEqual({
+				account: "MPESA_CLEARING",
+				debit: 1_300,
+				credit: 0,
+				net: -1_300,
+			});
 		});
 	},
 );

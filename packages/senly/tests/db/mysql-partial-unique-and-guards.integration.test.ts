@@ -113,10 +113,11 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			});
 		});
 
-		it("one MPESA_CLEARING leg per source, any number of other legs", async () => {
+		it("one PROVIDER_CLEARING leg per source, any number of other legs", async () => {
 			const sourceId = `pi_${uuidv7()}`;
 			const clearing = {
-				account: "MPESA_CLEARING",
+				account: "PROVIDER_CLEARING",
+				provider: "DARAJA",
 				source_type: "payment_intent",
 				source_id: sourceId,
 			};

@@ -136,7 +136,7 @@ export type SenlyOptions = {
 	/** M-PESA B2C payouts: the charge Senly books per payout, size limits and an authorization check. */
 	payouts?:
 		| {
-				/** M-PESA's charge in minor units for a payout of `amount`, booked to the MPESA_FEES ledger account when the payout succeeds; a whole number of 0 or more. @default no fee is booked */
+				/** M-PESA's charge in minor units for a payout of `amount`, booked to the PROVIDER_FEES ledger account when the payout succeeds; a whole number of 0 or more. @default no fee is booked */
 				fee?: (amount: number) => number;
 				/** Largest single payout in minor units; a larger request fails with PAYOUT_AMOUNT_ABOVE_LIMIT. @default no limit */
 				maxAmount?: number;

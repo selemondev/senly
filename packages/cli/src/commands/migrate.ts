@@ -9,6 +9,7 @@ import { reportCancel } from "../core/abort";
 import type { LoadedConfig } from "../core/config";
 import { CliError, nextStep } from "../core/errors";
 import { plain } from "../core/redact";
+import { cli } from "../core/runner";
 import { defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
 import {
@@ -16,6 +17,7 @@ import {
 	recordCreatedSteps,
 	runPendingSteps,
 	type StepRun,
+	stepsBeforeDiff,
 	stepsWithoutTables,
 } from "../migrations/run-steps";
 import type { MigrationStep } from "../migrations/step";
@@ -255,6 +257,10 @@ export default defineCommand({
 				effectsDigest: options["effects-digest"],
 				migrating: dryRun ? undefined : steps.migrating,
 				beforeDiff: dryRun ? undefined : steps.beforeDiff,
+				stepsBeforeDiff: dryRun
+					? ({ query, dialect, loaded, rerun }) =>
+							stepsBeforeDiff(stepRunFor(query, dialect, loaded, rerun))
+					: undefined,
 			},
 			[],
 			async ({
@@ -268,6 +274,7 @@ export default defineCommand({
 				next,
 				rerun,
 				warnings,
+				held,
 			}) => {
 				const run = steps.stepRun(query, database.dialect, loaded, rerun());
 				const pending = dryRun
@@ -302,7 +309,7 @@ export default defineCommand({
 					};
 				}
 
-				if (!plan.upToDate) {
+				if (!plan.upToDate && held.length === 0) {
 					renderPlan(output, plan);
 					renderDamage(output, damage);
 					output.rows([["Effects digest", digest]]);
@@ -310,6 +317,11 @@ export default defineCommand({
 				if (dryRun) {
 					if (pending.length > 0)
 						output.rows([["Pending steps", pending.join(", ")]]);
+					if (held.length > 0)
+						output.note(
+							`${held.join(", ")} changes the tables before the other changes are planned. Run ${cli("migrate")} to apply it, then ${cli("migrate", "--dry-run")} to see what remains.`,
+							"Pending steps",
+						);
 					output.progress("Dry run. Nothing was changed.");
 					return {
 						json: { migration: document(0), outcome: "planned" },

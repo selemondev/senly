@@ -1,10 +1,18 @@
+import type { CurrencyCode } from "@senly/shared";
 import { LedgerAccount, LedgerDirection } from "@senly/shared";
 
 import { LedgerGroupInvalidError } from "./ledger-error";
 import type { LedgerGroup } from "./ledger-writer";
 
+export interface LedgerNetwork {
+	provider: string;
+	name: string;
+}
+
 interface CapturedPostingInput {
 	amount: number;
+	currency: CurrencyCode;
+	network: LedgerNetwork;
 	tax?: number;
 	settlementExcess?: number;
 	applied?: number;
@@ -14,6 +22,8 @@ interface CapturedPostingInput {
 
 interface RefundPostingInput {
 	amount: number;
+	currency: CurrencyCode;
+	provider: string;
 	tax?: number;
 	settlementExcess?: number;
 	fromBalance?: number;
@@ -24,6 +34,8 @@ interface RefundPostingInput {
 
 interface BalanceFundedPostingInput {
 	amount: number;
+	currency: CurrencyCode;
+	network: LedgerNetwork;
 	settlementExcess?: number;
 	sourceId: string;
 	transactionId?: string;
@@ -31,11 +43,17 @@ interface BalanceFundedPostingInput {
 
 interface GrantPostingInput {
 	amount: number;
+	currency: CurrencyCode;
 	sourceId: string;
+}
+
+interface NetworkPostingInput extends GrantPostingInput {
+	network: LedgerNetwork;
 }
 
 interface TaxedBalancePostingInput {
 	amount: number;
+	currency: CurrencyCode;
 	tax: number;
 	sourceId: string;
 }
@@ -79,6 +97,8 @@ const assertSettlementExcess = (
 
 export const paymentCapturedPosting = ({
 	amount,
+	currency,
+	network,
 	tax = 0,
 	settlementExcess = 0,
 	applied,
@@ -100,9 +120,11 @@ export const paymentCapturedPosting = ({
 	const grossReceived = amount + settlementExcess;
 	const legs: LedgerGroup["legs"] = [
 		{
-			account: LedgerAccount.MPESA_CLEARING,
+			account: LedgerAccount.PROVIDER_CLEARING,
 			direction: LedgerDirection.DEBIT,
 			amount: grossReceived,
+			currency,
+			provider: network.provider,
 		},
 	];
 	if (net > 0) {
@@ -113,6 +135,7 @@ export const paymentCapturedPosting = ({
 					: LedgerAccount.CUSTOMER_RECEIVABLE,
 			direction: LedgerDirection.CREDIT,
 			amount: net,
+			currency,
 		});
 	}
 	if (unapplied > 0) {
@@ -120,6 +143,7 @@ export const paymentCapturedPosting = ({
 			account: LedgerAccount.REFUNDS_PAYABLE,
 			direction: LedgerDirection.CREDIT,
 			amount: unapplied,
+			currency,
 		});
 	}
 	if (tax > 0) {
@@ -127,6 +151,7 @@ export const paymentCapturedPosting = ({
 			account: LedgerAccount.VAT_PAYABLE,
 			direction: LedgerDirection.CREDIT,
 			amount: tax,
+			currency,
 		});
 	}
 	if (settlementExcess > 0) {
@@ -134,13 +159,14 @@ export const paymentCapturedPosting = ({
 			account: LedgerAccount.CREDITS_LIABILITY,
 			direction: LedgerDirection.CREDIT,
 			amount: settlementExcess,
+			currency,
 		});
 	}
 	return {
 		sourceType: "payment_intent",
 		sourceId,
 		transactionId,
-		description: "M-PESA payment captured",
+		description: `${network.name} payment captured`,
 		legs,
 	};
 };
@@ -159,6 +185,8 @@ const assertPositiveAmount = (
 
 export const refundSettledPosting = ({
 	amount,
+	currency,
+	provider,
 	tax = 0,
 	settlementExcess = 0,
 	fromBalance = 0,
@@ -196,6 +224,7 @@ export const refundSettledPosting = ({
 			account: LedgerAccount.CUSTOMER_BALANCE,
 			direction: LedgerDirection.DEBIT,
 			amount: fromBalance,
+			currency,
 		});
 	}
 	if (fromUnapplied > 0) {
@@ -203,6 +232,7 @@ export const refundSettledPosting = ({
 			account: LedgerAccount.REFUNDS_PAYABLE,
 			direction: LedgerDirection.DEBIT,
 			amount: fromUnapplied,
+			currency,
 		});
 	}
 	if (net > 0) {
@@ -210,6 +240,7 @@ export const refundSettledPosting = ({
 			account: LedgerAccount.REVENUE,
 			direction: LedgerDirection.DEBIT,
 			amount: net,
+			currency,
 		});
 	}
 	if (tax > 0) {
@@ -217,6 +248,7 @@ export const refundSettledPosting = ({
 			account: LedgerAccount.VAT_PAYABLE,
 			direction: LedgerDirection.DEBIT,
 			amount: tax,
+			currency,
 		});
 	}
 	if (settlementExcess > 0) {
@@ -224,12 +256,15 @@ export const refundSettledPosting = ({
 			account: LedgerAccount.CREDITS_LIABILITY,
 			direction: LedgerDirection.DEBIT,
 			amount: settlementExcess,
+			currency,
 		});
 	}
 	legs.push({
-		account: LedgerAccount.MPESA_CLEARING,
+		account: LedgerAccount.PROVIDER_CLEARING,
 		direction: LedgerDirection.CREDIT,
 		amount: amount + settlementExcess,
+		currency,
+		provider,
 	});
 	return {
 		sourceType: "refund",
@@ -242,6 +277,8 @@ export const refundSettledPosting = ({
 
 export const balanceFundedPosting = ({
 	amount,
+	currency,
+	network,
 	settlementExcess = 0,
 	sourceId,
 	transactionId,
@@ -251,14 +288,17 @@ export const balanceFundedPosting = ({
 	assertSettlementExcess(settlementExcess, context);
 	const legs: LedgerGroup["legs"] = [
 		{
-			account: LedgerAccount.MPESA_CLEARING,
+			account: LedgerAccount.PROVIDER_CLEARING,
 			direction: LedgerDirection.DEBIT,
 			amount: amount + settlementExcess,
+			currency,
+			provider: network.provider,
 		},
 		{
 			account: LedgerAccount.CUSTOMER_BALANCE,
 			direction: LedgerDirection.CREDIT,
 			amount,
+			currency,
 		},
 	];
 	if (settlementExcess > 0) {
@@ -266,13 +306,14 @@ export const balanceFundedPosting = ({
 			account: LedgerAccount.CREDITS_LIABILITY,
 			direction: LedgerDirection.CREDIT,
 			amount: settlementExcess,
+			currency,
 		});
 	}
 	return {
 		sourceType: "payment_intent",
 		sourceId,
 		transactionId,
-		description: "M-PESA payment credited to customer balance",
+		description: `${network.name} payment credited to customer balance`,
 		legs,
 	};
 };
@@ -280,8 +321,9 @@ export const balanceFundedPosting = ({
 const revenueAndTaxLegs = (
 	amount: number,
 	tax: number,
+	currency: CurrencyCode,
 	direction: LedgerDirection,
-	netAccount: LedgerAccount,
+	netAccount: LedgerAccount.REVENUE | LedgerAccount.CUSTOMER_RECEIVABLE,
 ): LedgerGroup["legs"] => {
 	const legs: LedgerGroup["legs"] = [];
 	if (amount - tax > 0) {
@@ -289,31 +331,41 @@ const revenueAndTaxLegs = (
 			account: netAccount,
 			direction,
 			amount: amount - tax,
+			currency,
 		});
 	}
 	if (tax > 0) {
-		legs.push({ account: LedgerAccount.VAT_PAYABLE, direction, amount: tax });
+		legs.push({
+			account: LedgerAccount.VAT_PAYABLE,
+			direction,
+			amount: tax,
+			currency,
+		});
 	}
 	return legs;
 };
 
 const taxedBalancePosting = (
-	{ amount, tax, sourceId }: TaxedBalancePostingInput,
+	{ amount, currency, tax, sourceId }: TaxedBalancePostingInput,
 	balanceDirection: LedgerDirection,
 	description: string,
-	netAccount: LedgerAccount = LedgerAccount.REVENUE,
+	netAccount:
+		| LedgerAccount.REVENUE
+		| LedgerAccount.CUSTOMER_RECEIVABLE = LedgerAccount.REVENUE,
 ): LedgerGroup => {
 	const context = { sourceType: CUSTOMER_BALANCE_SOURCE, sourceId };
 	assertPositiveAmount(amount, context);
 	assertTaxWithinGross(amount, tax, context);
-	const balanceLeg = {
+	const balanceLeg: LedgerGroup["legs"][number] = {
 		account: LedgerAccount.CUSTOMER_BALANCE,
 		direction: balanceDirection,
 		amount,
+		currency,
 	};
 	const otherLegs = revenueAndTaxLegs(
 		amount,
 		tax,
+		currency,
 		balanceDirection === LedgerDirection.CREDIT
 			? LedgerDirection.DEBIT
 			: LedgerDirection.CREDIT,
@@ -332,6 +384,7 @@ const taxedBalancePosting = (
 
 export const prorationCreditedPosting = ({
 	amount,
+	currency,
 	tax,
 	sourceId,
 }: TaxedBalancePostingInput): LedgerGroup => {
@@ -353,6 +406,7 @@ export const prorationCreditedPosting = ({
 				account,
 				direction: signed > 0 ? LedgerDirection.DEBIT : LedgerDirection.CREDIT,
 				amount: Math.abs(signed),
+				currency,
 			});
 		}
 	}
@@ -360,6 +414,7 @@ export const prorationCreditedPosting = ({
 		account: LedgerAccount.CUSTOMER_BALANCE,
 		direction: LedgerDirection.CREDIT,
 		amount,
+		currency,
 	});
 	return {
 		sourceType: CUSTOMER_BALANCE_SOURCE,
@@ -408,18 +463,21 @@ export const creditNoteVoidedPosting = (
 
 export const creditsGrantedPosting = ({
 	amount,
+	currency,
 	sourceId,
 }: GrantPostingInput): LedgerGroup =>
 	taxedBalancePosting(
-		{ amount, tax: 0, sourceId },
+		{ amount, currency, tax: 0, sourceId },
 		LedgerDirection.CREDIT,
 		"Customer balance granted",
 	);
 
-export const darajaCreditedToBalancePosting = ({
+export const providerCreditedToBalancePosting = ({
 	amount,
+	currency,
+	network,
 	sourceId,
-}: GrantPostingInput): LedgerGroup => {
+}: NetworkPostingInput): LedgerGroup => {
 	assertPositiveAmount(amount, {
 		sourceType: CUSTOMER_BALANCE_SOURCE,
 		sourceId,
@@ -427,17 +485,20 @@ export const darajaCreditedToBalancePosting = ({
 	return {
 		sourceType: CUSTOMER_BALANCE_SOURCE,
 		sourceId,
-		description: "M-PESA prompt payment credited to customer balance",
+		description: `${network.name} prompt payment credited to customer balance`,
 		legs: [
 			{
-				account: LedgerAccount.MPESA_CLEARING,
+				account: LedgerAccount.PROVIDER_CLEARING,
 				direction: LedgerDirection.DEBIT,
 				amount,
+				currency,
+				provider: network.provider,
 			},
 			{
 				account: LedgerAccount.CUSTOMER_BALANCE,
 				direction: LedgerDirection.CREDIT,
 				amount,
+				currency,
 			},
 		],
 	};
@@ -445,18 +506,21 @@ export const darajaCreditedToBalancePosting = ({
 
 export const creditsDebitedPosting = ({
 	amount,
+	currency,
 	sourceId,
 }: GrantPostingInput): LedgerGroup =>
 	taxedBalancePosting(
-		{ amount, tax: 0, sourceId },
+		{ amount, currency, tax: 0, sourceId },
 		LedgerDirection.DEBIT,
 		"Customer balance debited",
 	);
 
 export const refundReclaimedPosting = ({
 	amount,
+	currency,
+	network,
 	sourceId,
-}: GrantPostingInput): LedgerGroup => {
+}: NetworkPostingInput): LedgerGroup => {
 	assertPositiveAmount(amount, {
 		sourceType: CUSTOMER_BALANCE_SOURCE,
 		sourceId,
@@ -464,18 +528,20 @@ export const refundReclaimedPosting = ({
 	return {
 		sourceType: CUSTOMER_BALANCE_SOURCE,
 		sourceId,
-		description:
-			"Returned refund balance reclaimed after M-PESA paid the refund",
+		description: `Returned refund balance reclaimed after ${network.name} paid the refund`,
 		legs: [
 			{
 				account: LedgerAccount.CUSTOMER_BALANCE,
 				direction: LedgerDirection.DEBIT,
 				amount,
+				currency,
 			},
 			{
-				account: LedgerAccount.MPESA_CLEARING,
+				account: LedgerAccount.PROVIDER_CLEARING,
 				direction: LedgerDirection.CREDIT,
 				amount,
+				currency,
+				provider: network.provider,
 			},
 		],
 	};
@@ -485,11 +551,13 @@ interface InvoiceFinalizedPostingInput {
 	receivable: number;
 	revenue: number;
 	deferred: number;
+	currency: CurrencyCode;
 	sourceId: string;
 }
 
 interface InvoiceAmountPostingInput {
 	amount: number;
+	currency: CurrencyCode;
 	sourceId: string;
 }
 
@@ -497,6 +565,7 @@ export const invoiceFinalizedPosting = ({
 	receivable,
 	revenue,
 	deferred,
+	currency,
 	sourceId,
 }: InvoiceFinalizedPostingInput): LedgerGroup => {
 	const context = { sourceType: INVOICE_SOURCE, sourceId };
@@ -518,6 +587,7 @@ export const invoiceFinalizedPosting = ({
 			account: LedgerAccount.CUSTOMER_RECEIVABLE,
 			direction: LedgerDirection.DEBIT,
 			amount: receivable,
+			currency,
 		},
 	];
 	if (revenue > 0) {
@@ -525,6 +595,7 @@ export const invoiceFinalizedPosting = ({
 			account: LedgerAccount.REVENUE,
 			direction: LedgerDirection.CREDIT,
 			amount: revenue,
+			currency,
 		});
 	}
 	if (deferred > 0) {
@@ -532,6 +603,7 @@ export const invoiceFinalizedPosting = ({
 			account: LedgerAccount.DEFERRED_REVENUE,
 			direction: LedgerDirection.CREDIT,
 			amount: deferred,
+			currency,
 		});
 	}
 	return {
@@ -544,6 +616,7 @@ export const invoiceFinalizedPosting = ({
 
 export const revenueRecognizedPosting = ({
 	amount,
+	currency,
 	sourceId,
 }: InvoiceAmountPostingInput): LedgerGroup => {
 	assertPositiveAmount(amount, {
@@ -559,18 +632,20 @@ export const revenueRecognizedPosting = ({
 				account: LedgerAccount.DEFERRED_REVENUE,
 				direction: LedgerDirection.DEBIT,
 				amount,
+				currency,
 			},
 			{
 				account: LedgerAccount.REVENUE,
 				direction: LedgerDirection.CREDIT,
 				amount,
+				currency,
 			},
 		],
 	};
 };
 
 const receivableAgainstRevenuePosting = (
-	{ amount, sourceId }: InvoiceAmountPostingInput,
+	{ amount, currency, sourceId }: InvoiceAmountPostingInput,
 	sourceType: string,
 	description: string,
 	receivableDirection: LedgerDirection,
@@ -589,11 +664,13 @@ const receivableAgainstRevenuePosting = (
 				account: LedgerAccount.REVENUE,
 				direction: revenueDirection,
 				amount,
+				currency,
 			},
 			{
 				account: LedgerAccount.CUSTOMER_RECEIVABLE,
 				direction: receivableDirection,
 				amount,
+				currency,
 			},
 		],
 	};
@@ -635,9 +712,11 @@ export const PAYOUT_FEE_SOURCE = "payout_fee";
 
 export const payoutSettledPosting = ({
 	amount,
+	currency,
+	network,
 	fromBalance = 0,
 	sourceId,
-}: GrantPostingInput & { fromBalance?: number }): LedgerGroup => {
+}: NetworkPostingInput & { fromBalance?: number }): LedgerGroup => {
 	assertPositiveAmount(amount, { sourceType: PAYOUT_SOURCE, sourceId });
 	if (
 		!Number.isInteger(fromBalance) ||
@@ -655,6 +734,7 @@ export const payoutSettledPosting = ({
 			account: LedgerAccount.CUSTOMER_BALANCE,
 			direction: LedgerDirection.DEBIT,
 			amount: fromBalance,
+			currency,
 		});
 	}
 	if (amount - fromBalance > 0) {
@@ -662,40 +742,49 @@ export const payoutSettledPosting = ({
 			account: LedgerAccount.PAYOUTS_PAYABLE,
 			direction: LedgerDirection.DEBIT,
 			amount: amount - fromBalance,
+			currency,
 		});
 	}
 	legs.push({
-		account: LedgerAccount.MPESA_B2C_UTILITY,
+		account: LedgerAccount.PROVIDER_PAYOUT_FLOAT,
 		direction: LedgerDirection.CREDIT,
 		amount,
+		currency,
+		provider: network.provider,
 	});
 	return {
 		sourceType: PAYOUT_SOURCE,
 		sourceId,
-		description: "M-PESA B2C payout sent to the customer",
+		description: `${network.name} payout sent to the customer`,
 		legs,
 	};
 };
 
 export const payoutFeePosting = ({
 	amount,
+	currency,
+	network,
 	sourceId,
-}: GrantPostingInput): LedgerGroup => {
+}: NetworkPostingInput): LedgerGroup => {
 	assertPositiveAmount(amount, { sourceType: PAYOUT_FEE_SOURCE, sourceId });
 	return {
 		sourceType: PAYOUT_FEE_SOURCE,
 		sourceId,
-		description: "M-PESA B2C charge for a payout",
+		description: `${network.name} charge for a payout`,
 		legs: [
 			{
-				account: LedgerAccount.MPESA_FEES,
+				account: LedgerAccount.PROVIDER_FEES,
 				direction: LedgerDirection.DEBIT,
 				amount,
+				currency,
+				provider: network.provider,
 			},
 			{
-				account: LedgerAccount.MPESA_B2C_UTILITY,
+				account: LedgerAccount.PROVIDER_PAYOUT_FLOAT,
 				direction: LedgerDirection.CREDIT,
 				amount,
+				currency,
+				provider: network.provider,
 			},
 		],
 	};

@@ -15,6 +15,7 @@ import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { payoutFeePosting } from "@/core/ledger/postings";
 import { postSettledPayout } from "@/core/payouts/payout-ledger";
 import type { PayoutRecord } from "@/core/types/context";
+import { KES_DARAJA, KES_MPESA } from "@/test-support/ledger-network";
 import type { PayoutHarness } from "@/test-support/payout-harness";
 import {
 	createPayoutHarness,
@@ -67,6 +68,7 @@ describe.skipIf(skip !== null)(
 
 		const post = (payout: PayoutRecord, fee: number | null = null) =>
 			postSettledPayout(h.kit.adapter, {
+				...KES_DARAJA,
 				id: payout.id,
 				amount: payout.amount,
 				fee,
@@ -78,7 +80,7 @@ describe.skipIf(skip !== null)(
 			);
 
 		describe("postSettledPayout", () => {
-			test("debits PAYOUTS_PAYABLE and credits MPESA_B2C_UTILITY for the payout amount", async () => {
+			test("debits PAYOUTS_PAYABLE and credits PROVIDER_PAYOUT_FLOAT for the payout amount", async () => {
 				const payout = await h.seedPayout();
 
 				await post(payout);
@@ -88,7 +90,7 @@ describe.skipIf(skip !== null)(
 				);
 			});
 
-			test("books the fee as a second group that debits MPESA_FEES and credits MPESA_B2C_UTILITY", async () => {
+			test("books the fee as a second group that debits PROVIDER_FEES and credits PROVIDER_PAYOUT_FLOAT", async () => {
 				const payout = await h.seedPayout();
 
 				await post(payout, FEE);
@@ -148,12 +150,12 @@ describe.skipIf(skip !== null)(
 				const payout = await h.seedPayout();
 				await postLedgerGroup(
 					h.kit.adapter,
-					payoutFeePosting({ amount: FEE, sourceId: payout.id }),
+					payoutFeePosting({ ...KES_MPESA, amount: FEE, sourceId: payout.id }),
 				);
 
 				const error = await postLedgerGroup(
 					h.kit.adapter,
-					payoutFeePosting({ amount: FEE, sourceId: payout.id }),
+					payoutFeePosting({ ...KES_MPESA, amount: FEE, sourceId: payout.id }),
 				).then(
 					() => null,
 					(cause: unknown) => cause,
@@ -170,6 +172,7 @@ describe.skipIf(skip !== null)(
 
 				await expect(
 					postSettledPayout(h.kit.adapter, {
+						...KES_DARAJA,
 						id: payout.id,
 						amount: 0,
 						fee: null,
@@ -261,6 +264,7 @@ describe.skipIf(skip !== null)(
 				const payout = await h.seedPayout();
 				await markPaid(payout, { fee: null });
 				await postSettledPayout(h.kit.adapter, {
+					...KES_DARAJA,
 					id: payout.id,
 					amount: 40_000,
 					fee: null,

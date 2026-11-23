@@ -1,12 +1,20 @@
 import { LedgerAccount, LedgerDirection } from "@senly/shared";
 
 import { getAdapterOperations } from "@/core/db/hooks";
-import type {
-	LedgerAccountBalance,
-	LedgerBalanceReportResponse,
-	LedgerBalanceRequest,
+import {
+	type LedgerBalanceReportResponse,
+	type LedgerBalanceRequest,
+	PUBLISHED_CURRENCY,
+	publishedLedgerAccount,
 } from "@/core/schemas";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
+
+interface LedgerBalance {
+	account: LedgerAccount;
+	currency: string;
+	debit: number;
+	credit: number;
+}
 
 const rangeWhere = (query: LedgerBalanceRequest): Where[] => {
 	const where: Where[] = [];
@@ -27,34 +35,61 @@ const rangeWhere = (query: LedgerBalanceRequest): Where[] => {
 	return where;
 };
 
+const readLedgerBalances = async (
+	adapter: DBAdapter,
+	query: LedgerBalanceRequest,
+): Promise<LedgerBalance[]> => {
+	const { countBy, sumBy } = getAdapterOperations(adapter);
+	const range = rangeWhere(query);
+	const balances: LedgerBalance[] = [];
+	for (const { key } of await countBy("ledger_entries", "currency", range)) {
+		const currency = String(key);
+		const totals = async (direction: LedgerDirection) =>
+			new Map(
+				(
+					await sumBy("ledger_entries", "account", "amount", [
+						{ field: "currency", value: currency },
+						{ field: "direction", value: direction },
+						...range,
+					])
+				).map(({ key: account, sum }) => [String(account), Number(sum)]),
+			);
+		const debits = await totals(LedgerDirection.DEBIT);
+		const credits = await totals(LedgerDirection.CREDIT);
+		for (const account of Object.values(LedgerAccount)) {
+			balances.push({
+				account,
+				currency,
+				debit: debits.get(account) ?? 0,
+				credit: credits.get(account) ?? 0,
+			});
+		}
+	}
+	return balances;
+};
+
 export const buildLedgerBalances = async (
 	adapter: DBAdapter,
 	query: LedgerBalanceRequest,
 ): Promise<LedgerBalanceReportResponse> => {
-	const { sumBy } = getAdapterOperations(adapter);
-	const totals = async (direction: LedgerDirection) =>
-		new Map(
-			(
-				await sumBy("ledger_entries", "account", "amount", [
-					{ field: "direction", value: direction },
-					...rangeWhere(query),
-				])
-			).map(({ key, sum }) => [String(key), Number(sum)]),
-		);
-	const debits = await totals(LedgerDirection.DEBIT);
-	const credits = await totals(LedgerDirection.CREDIT);
-	const data: LedgerAccountBalance[] = Object.values(LedgerAccount).map(
-		(account) => {
-			const debit = debits.get(account) ?? 0;
-			const credit = credits.get(account) ?? 0;
-			return { account, debit, credit, net: credit - debit };
-		},
+	const published = (await readLedgerBalances(adapter, query)).filter(
+		(balance) => balance.currency === PUBLISHED_CURRENCY,
 	);
 	return {
 		object: "ledger_balance_report",
-		currency: "KES",
+		currency: PUBLISHED_CURRENCY,
 		created_gte: query.created_gte ?? null,
 		created_lt: query.created_lt ?? null,
-		data,
+		data: Object.values(LedgerAccount).map((account) => {
+			const balance = published.find((row) => row.account === account);
+			const debit = balance?.debit ?? 0;
+			const credit = balance?.credit ?? 0;
+			return {
+				account: publishedLedgerAccount(account),
+				debit,
+				credit,
+				net: credit - debit,
+			};
+		}),
 	};
 };

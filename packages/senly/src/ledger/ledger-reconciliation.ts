@@ -181,23 +181,24 @@ const checkSourcePostings = async (
 ): Promise<Violation[]> => {
 	const { sumBy } = getAdapterOperations(adapter);
 	const violations: Violation[] = [];
-	const clearing = new Map(
-		(
-			await sumBy("ledger_entries", "direction", "amount", [
-				{ field: "account", value: LedgerAccount.MPESA_CLEARING },
-			])
-		).map(({ key, sum }) => [String(key), Number(sum)]),
-	);
-	const clearingBalance =
-		(clearing.get(LedgerDirection.DEBIT) ?? 0) -
-		(clearing.get(LedgerDirection.CREDIT) ?? 0);
-	if (clearingBalance < 0) {
-		violations.push({
-			invariant: "I8_CLEARING_NON_NEGATIVE",
-			severity: "CRITICAL",
-			detail: "more money left M-PESA clearing than was captured into it",
-			evidence: { clearingBalance },
-		});
+	const clearing = (direction: LedgerDirection) =>
+		sumLedger(adapter, [
+			{ field: "account", value: LedgerAccount.PROVIDER_CLEARING },
+			{ field: "direction", value: direction },
+		]);
+	const captured = await clearing(LedgerDirection.DEBIT);
+	const released = await clearing(LedgerDirection.CREDIT);
+	for (const currency of new Set([...captured.keys(), ...released.keys()])) {
+		const clearingBalance =
+			(captured.get(currency) ?? 0) - (released.get(currency) ?? 0);
+		if (clearingBalance < 0) {
+			violations.push({
+				invariant: "I8_CLEARING_NON_NEGATIVE",
+				severity: "CRITICAL",
+				detail: "more money left provider clearing than was captured into it",
+				evidence: { currency, clearingBalance },
+			});
+		}
 	}
 
 	const refunds = await readBetweenEqualReads(
@@ -332,7 +333,7 @@ const checkPaymentPostings = async (
 			]),
 		() =>
 			count("ledger_entries", [
-				{ field: "account", value: LedgerAccount.MPESA_CLEARING },
+				{ field: "account", value: LedgerAccount.PROVIDER_CLEARING },
 				{ field: "source_type", value: "payment_intent" },
 			]),
 	);
@@ -351,7 +352,7 @@ const checkPaymentPostings = async (
 	}
 
 	const captured = await sumBy("ledger_entries", "source_id", "amount", [
-		{ field: "account", value: LedgerAccount.MPESA_CLEARING },
+		{ field: "account", value: LedgerAccount.PROVIDER_CLEARING },
 		{ field: "source_type", value: "payment_intent" },
 	]);
 	const capturedIds = captured
@@ -541,7 +542,7 @@ const checkPayoutPostings = async (
 			sumLedger(adapter, [
 				{ field: "sourceType", value: PAYOUT_FEE_SOURCE },
 				{ field: "direction", value: LedgerDirection.DEBIT },
-				{ field: "account", value: LedgerAccount.MPESA_FEES },
+				{ field: "account", value: LedgerAccount.PROVIDER_FEES },
 			]),
 		sameCurrencyTotals,
 	);

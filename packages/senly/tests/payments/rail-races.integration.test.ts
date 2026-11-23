@@ -30,6 +30,7 @@ import {
 	refundSettledPosting,
 } from "@/core/ledger/postings";
 import { resolveRefundTaxPortion } from "@/core/payments/refund-ledger";
+import { KES_MPESA, KES_DARAJA } from "@/test-support/ledger-network";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -169,7 +170,11 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 
 				await postLedgerGroup(
 					kit.adapter,
-					paymentCapturedPosting({ amount: AMOUNT, sourceId: args.intentId }),
+					paymentCapturedPosting({
+						...KES_MPESA,
+						amount: AMOUNT,
+						sourceId: args.intentId,
+					}),
 				);
 				await kit.internalAdapter.payInvoiceIfCurrent(
 					args.invoiceId,
@@ -468,6 +473,7 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 			await postLedgerGroup(
 				kit.adapter,
 				paymentCapturedPosting({
+					...KES_MPESA,
 					amount: CAPTURE_GROSS,
 					tax: CAPTURE_TAX,
 					sourceId: intent.id,
@@ -557,7 +563,12 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 				);
 				await postLedgerGroup(
 					kit.adapter,
-					refundSettledPosting({ amount, tax, sourceId: created.id }),
+					refundSettledPosting({
+						...KES_DARAJA,
+						amount,
+						tax,
+						sourceId: created.id,
+					}),
 				);
 				const mid = await readVatBalance();
 				expect(

@@ -1,5 +1,3 @@
-import { LedgerAccount } from "@senly/shared";
-
 import {
 	commonHeaders,
 	endingBeforeDescription,
@@ -23,6 +21,7 @@ import type {
 } from "@/core/schemas";
 import {
 	ledgerBalanceRequestSchema,
+	PUBLISHED_LEDGER_ACCOUNTS,
 	ledgerEntryExportRequestSchema,
 	ledgerEntryListRequestSchema,
 	ledgerFindingListRequestSchema,
@@ -38,7 +37,7 @@ const filterParameters = [
 		required: false,
 		schema: {
 			type: "string",
-			enum: Object.values(LedgerAccount),
+			enum: [...PUBLISHED_LEDGER_ACCOUNTS],
 		},
 		description: "Only entries posted to this ledger account.",
 	},

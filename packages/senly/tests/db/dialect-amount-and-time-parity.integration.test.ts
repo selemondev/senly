@@ -564,7 +564,8 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				model: "ledger_entries",
 				data: {
 					entry_group_id: group,
-					account: LedgerAccount.MPESA_CLEARING,
+					account: LedgerAccount.PROVIDER_CLEARING,
+					provider: "DARAJA",
 					direction: LedgerDirection.DEBIT,
 					amount: 1_500,
 					source_type: "time-parity",
@@ -618,7 +619,8 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				model: "ledger_entries",
 				data: {
 					entry_group_id: group,
-					account: LedgerAccount.MPESA_CLEARING,
+					account: LedgerAccount.PROVIDER_CLEARING,
+					provider: "DARAJA",
 					direction: LedgerDirection.DEBIT,
 					amount: 1_500,
 					source_type: "time-storage",
@@ -642,16 +644,16 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			const before = Date.now();
 			if (dialect === "pg") {
 				await pg.pool.query(
-					`insert into ledger_entries (id, entry_group_id, account, direction, amount, source_type, source_id)
-					 values ($1, $2, 'MPESA_CLEARING', 'DEBIT', 1500, 'default-stamp', $3)`,
+					`insert into ledger_entries (id, entry_group_id, account, direction, amount, source_type, source_id, provider)
+					 values ($1, $2, 'PROVIDER_CLEARING', 'DEBIT', 1500, 'default-stamp', $3, 'DARAJA')`,
 					[uuidv7(), group, group],
 				);
 			} else {
 				const connection = await newYorkPool.getConnection();
 				try {
 					await connection.query(
-						`insert into ledger_entries (id, entry_group_id, account, direction, amount, source_type, source_id)
-						 values (?, ?, 'MPESA_CLEARING', 'DEBIT', 1500, 'default-stamp', ?)`,
+						`insert into ledger_entries (id, entry_group_id, account, direction, amount, source_type, source_id, provider)
+						 values (?, ?, 'PROVIDER_CLEARING', 'DEBIT', 1500, 'default-stamp', ?, 'DARAJA')`,
 						[uuidv7(), group, group],
 					);
 				} finally {
@@ -690,7 +692,8 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 						model: "ledger_entries",
 						data: {
 							entry_group_id: uuidv7(),
-							account: LedgerAccount.MPESA_CLEARING,
+							account: LedgerAccount.PROVIDER_CLEARING,
+							provider: "DARAJA",
 							direction: LedgerDirection.DEBIT,
 							amount: 1_500,
 							source_type: "revenue-day",

@@ -3757,6 +3757,7 @@ const seedCustomerBalance = async (core: Core) => {
 				sourceId,
 				transactionId,
 				iso(at),
+				account.startsWith("PROVIDER_") ? "DARAJA" : null,
 			]);
 		}
 	};
@@ -3790,7 +3791,7 @@ const seedCustomerBalance = async (core: Core) => {
 				"payment_intent",
 				entry.intentId,
 				paymentId,
-				"MPESA_CLEARING",
+				"PROVIDER_CLEARING",
 				"CUSTOMER_BALANCE",
 			);
 		} else if (entry.amount > 0) {
@@ -3822,7 +3823,7 @@ const seedCustomerBalance = async (core: Core) => {
 		reversalRefundId,
 		reversalTransactionId,
 		"REFUNDS_PAYABLE",
-		"MPESA_CLEARING",
+		"PROVIDER_CLEARING",
 	);
 
 	await ctx.insertRows(
@@ -3859,6 +3860,7 @@ const seedCustomerBalance = async (core: Core) => {
 			"source_id",
 			"transaction_id",
 			"created_at",
+			"provider",
 		],
 		ledgerRows,
 	);

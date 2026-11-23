@@ -23,6 +23,7 @@ import {
 	refundSettledPosting,
 } from "@/core/ledger/postings";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import { KES_MPESA, KES_DARAJA } from "@/test-support/ledger-network";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -53,15 +54,23 @@ describe.skipIf(skip !== null)(
 		test("reads back exactly what the writer posted, balanced", async () => {
 			await postLedgerGroup(
 				kit.adapter,
-				paymentCapturedPosting({ amount: 1500, sourceId: "pi_a" }),
+				paymentCapturedPosting({
+					...KES_MPESA,
+					amount: 1500,
+					sourceId: "pi_a",
+				}),
 			);
 			await postLedgerGroup(
 				kit.adapter,
-				paymentCapturedPosting({ amount: 2500, sourceId: "pi_b" }),
+				paymentCapturedPosting({
+					...KES_MPESA,
+					amount: 2500,
+					sourceId: "pi_b",
+				}),
 			);
 			await postLedgerGroup(
 				kit.adapter,
-				paymentCapturedPosting({ amount: 999, sourceId: "pi_c" }),
+				paymentCapturedPosting({ ...KES_MPESA, amount: 999, sourceId: "pi_c" }),
 			);
 
 			const { rows: legs } = await kit.pool.query<{ amount: string }>(
@@ -84,16 +93,20 @@ describe.skipIf(skip !== null)(
 		test("CATCHES an unbalanced group injected past the writer's guard", async () => {
 			await postLedgerGroup(
 				kit.adapter,
-				paymentCapturedPosting({ amount: 1500, sourceId: "pi_ok" }),
+				paymentCapturedPosting({
+					...KES_MPESA,
+					amount: 1500,
+					sourceId: "pi_ok",
+				}),
 			);
 
 			const badGroup = "00000000-0000-4000-8000-000000000001";
 			await kit.pool.query(
 				`insert into ledger_entries
-         (id, entry_group_id, account, direction, amount, currency, source_type, source_id)
+         (id, entry_group_id, account, direction, amount, currency, source_type, source_id, provider)
        values
-         (gen_random_uuid(), $1, 'REVENUE',        'DEBIT',  1000, 'KES', 'manual', 'tamper'),
-         (gen_random_uuid(), $1, 'MPESA_CLEARING', 'CREDIT',  500, 'KES', 'manual', 'tamper')`,
+         (gen_random_uuid(), $1, 'REVENUE',        'DEBIT',  1000, 'KES', 'manual', 'tamper', null),
+         (gen_random_uuid(), $1, 'PROVIDER_CLEARING', 'CREDIT',  500, 'KES', 'manual', 'tamper', 'DARAJA')`,
 				[badGroup],
 			);
 
@@ -124,8 +137,8 @@ describe.skipIf(skip !== null)(
 		test("CATCHES a lone (single-leg) group injected past the writer", async () => {
 			await kit.pool.query(
 				`insert into ledger_entries
-         (id, entry_group_id, account, direction, amount, currency, source_type, source_id)
-       values (gen_random_uuid(), '00000000-0000-4000-8000-000000000002', 'REVENUE', 'DEBIT', 700, 'KES', 'manual', 'lone')`,
+         (id, entry_group_id, account, direction, amount, currency, source_type, source_id, provider)
+       values (gen_random_uuid(), '00000000-0000-4000-8000-000000000002', 'REVENUE', 'DEBIT', 700, 'KES', 'manual', 'lone', null)`,
 			);
 			const violations = await checkLedgerConservation(kit.adapter);
 			expect(
@@ -141,16 +154,28 @@ describe.skipIf(skip !== null)(
 		test("refuses a second posting for one refund", async () => {
 			await postLedgerGroup(
 				kit.adapter,
-				paymentCapturedPosting({ amount: 1000, sourceId: "pi_once" }),
+				paymentCapturedPosting({
+					...KES_MPESA,
+					amount: 1000,
+					sourceId: "pi_once",
+				}),
 			);
 			await postLedgerGroup(
 				kit.adapter,
-				refundSettledPosting({ amount: 1000, sourceId: "re_once" }),
+				refundSettledPosting({
+					...KES_DARAJA,
+					amount: 1000,
+					sourceId: "re_once",
+				}),
 			);
 
 			const second = postLedgerGroup(
 				kit.adapter,
-				refundSettledPosting({ amount: 1000, sourceId: "re_once" }),
+				refundSettledPosting({
+					...KES_DARAJA,
+					amount: 1000,
+					sourceId: "re_once",
+				}),
 			);
 
 			await expect(second).rejects.toMatchObject({
@@ -165,7 +190,11 @@ describe.skipIf(skip !== null)(
 		test("reports a refund posting with no succeeded refund and clearing below zero", async () => {
 			await postLedgerGroup(
 				kit.adapter,
-				refundSettledPosting({ amount: 1000, sourceId: "re_orphan" }),
+				refundSettledPosting({
+					...KES_DARAJA,
+					amount: 1000,
+					sourceId: "re_orphan",
+				}),
 			);
 
 			const invariants = (await checkLedgerConservation(kit.adapter)).map(
@@ -183,11 +212,19 @@ describe.skipIf(skip !== null)(
 		test("reports a refund posted against a captured payment but never succeeded", async () => {
 			await postLedgerGroup(
 				kit.adapter,
-				paymentCapturedPosting({ amount: 1000, sourceId: "pi_paid" }),
+				paymentCapturedPosting({
+					...KES_MPESA,
+					amount: 1000,
+					sourceId: "pi_paid",
+				}),
 			);
 			await postLedgerGroup(
 				kit.adapter,
-				refundSettledPosting({ amount: 1000, sourceId: "re_unbacked" }),
+				refundSettledPosting({
+					...KES_DARAJA,
+					amount: 1000,
+					sourceId: "re_unbacked",
+				}),
 			);
 
 			const violations = await checkLedgerConservation(kit.adapter);
@@ -233,7 +270,11 @@ describe.skipIf(skip !== null)(
 		const postCapture = (intentId: string, amount: number) =>
 			postLedgerGroup(
 				kit.adapter,
-				paymentCapturedPosting({ amount, sourceId: stripPrefix(intentId) }),
+				paymentCapturedPosting({
+					...KES_MPESA,
+					amount,
+					sourceId: stripPrefix(intentId),
+				}),
 			);
 
 		const pendingRefund = async (
@@ -254,7 +295,11 @@ describe.skipIf(skip !== null)(
 				);
 				await postLedgerGroup(
 					kit.adapter,
-					refundSettledPosting({ amount, sourceId: stripPrefix(refund.id) }),
+					refundSettledPosting({
+						...KES_DARAJA,
+						amount,
+						sourceId: stripPrefix(refund.id),
+					}),
 				);
 			};
 		};
@@ -379,10 +424,10 @@ describe.skipIf(skip !== null)(
 			);
 			await kit.pool.query(
 				`insert into ledger_entries
-         (id, entry_group_id, account, direction, amount, currency, source_type, source_id)
+         (id, entry_group_id, account, direction, amount, currency, source_type, source_id, provider)
        values
-         (gen_random_uuid(), '00000000-0000-4000-8000-000000000010', 'REVENUE',        'DEBIT',  1000, 'USD', 'refund', 're_usd'),
-         (gen_random_uuid(), '00000000-0000-4000-8000-000000000010', 'MPESA_CLEARING', 'CREDIT', 1000, 'USD', 'refund', 're_usd')`,
+         (gen_random_uuid(), '00000000-0000-4000-8000-000000000010', 'REVENUE',        'DEBIT',  1000, 'USD', 'refund', 're_usd', null),
+         (gen_random_uuid(), '00000000-0000-4000-8000-000000000010', 'PROVIDER_CLEARING', 'CREDIT', 1000, 'USD', 'refund', 're_usd', 'DARAJA')`,
 			);
 
 			const refundViolations = (
@@ -399,12 +444,12 @@ describe.skipIf(skip !== null)(
 			await allowUsd();
 			await kit.pool.query(
 				`insert into ledger_entries
-         (id, entry_group_id, account, direction, amount, currency, source_type, source_id)
+         (id, entry_group_id, account, direction, amount, currency, source_type, source_id, provider)
        values
-         (gen_random_uuid(), '00000000-0000-4000-8000-000000000011', 'MPESA_CLEARING', 'DEBIT',  1000, 'USD', 'manual', 'vat_usd'),
-         (gen_random_uuid(), '00000000-0000-4000-8000-000000000011', 'VAT_PAYABLE',    'CREDIT', 1000, 'USD', 'manual', 'vat_usd'),
-         (gen_random_uuid(), '00000000-0000-4000-8000-000000000012', 'VAT_PAYABLE',    'DEBIT',   500, 'KES', 'vat_remittance', 'vat_kes'),
-         (gen_random_uuid(), '00000000-0000-4000-8000-000000000012', 'MPESA_CLEARING', 'CREDIT',  500, 'KES', 'vat_remittance', 'vat_kes')`,
+         (gen_random_uuid(), '00000000-0000-4000-8000-000000000011', 'PROVIDER_CLEARING', 'DEBIT',  1000, 'USD', 'manual', 'vat_usd', 'DARAJA'),
+         (gen_random_uuid(), '00000000-0000-4000-8000-000000000011', 'VAT_PAYABLE',    'CREDIT', 1000, 'USD', 'manual', 'vat_usd', null),
+         (gen_random_uuid(), '00000000-0000-4000-8000-000000000012', 'VAT_PAYABLE',    'DEBIT',   500, 'KES', 'vat_remittance', 'vat_kes', null),
+         (gen_random_uuid(), '00000000-0000-4000-8000-000000000012', 'PROVIDER_CLEARING', 'CREDIT',  500, 'KES', 'vat_remittance', 'vat_kes', 'DARAJA')`,
 			);
 
 			const taxViolations = (await checkLedgerConservation(kit.adapter)).filter(

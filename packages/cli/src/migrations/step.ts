@@ -7,6 +7,7 @@ export type StepPosition = "before_diff" | "after_diff";
 export interface StepStatement {
 	sql: string;
 	params?: unknown[];
+	done?(query: QueryFn): Promise<boolean>;
 }
 
 export interface StepWindow {
