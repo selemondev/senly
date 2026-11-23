@@ -100,6 +100,7 @@ import type {
 } from "@/core/schemas";
 import {
 	computeRefundableAmount,
+	publishedErrorCode,
 	REFUND_CONSUMING_STATUSES,
 	refundCancelRequestSchema,
 	refundCreateRequestSchema,
@@ -351,7 +352,9 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											"REFUND_ALREADY_IN_FLIGHT",
 											"REFUND_AMOUNT_EXCEEDS_PAYMENT",
 											"REFUND_INITIATOR_NOT_CONFIGURED",
-											"REFUND_MPESA_BALANCE_INSUFFICIENT",
+											publishedErrorCode(
+												"REFUND_PROVIDER_BALANCE_INSUFFICIENT",
+											),
 										],
 										{
 											context: {
@@ -586,7 +589,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 										if (shortfall) {
 											throw new ApiError(
 												`The M-PESA ${shortfall.account} held KES ${minorUnitsToShillingText(shortfall.available)} when it was last read at ${new Date(shortfall.recorded_at).toISOString()}, which is less than the refund of KES ${minorUnitsToShillingText(requestedAmount)}`,
-												"REFUND_MPESA_BALANCE_INSUFFICIENT",
+												"REFUND_PROVIDER_BALANCE_INSUFFICIENT",
 												409,
 												{
 													account: shortfall.account,

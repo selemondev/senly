@@ -716,7 +716,7 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Choose another payment method, or retry once the network is reachable again.",
 		"Ask the customer to choose another payment method.",
 	),
-	STK_PUSH_FAILED: refusal(
+	PAYMENT_PROMPT_FAILED: refusal(
 		"Check GET /payment_intents/:id for the outcome before starting a new payment.",
 		"Check GET /payment_intents/:id until it reaches a final state; start a new payment only after FAILED or CANCELED.",
 	),
@@ -856,7 +856,7 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Set DARAJA_INITIATOR_NAME and DARAJA_SECURITY_CREDENTIAL (or DARAJA_INITIATOR_PASSWORD) on the server, restart it, then send the refund again.",
 		"Do not retry until the server operator sets the Daraja initiator name and a security credential; the refund was not created.",
 	),
-	REFUND_MPESA_BALANCE_INSUFFICIENT: refusal(
+	REFUND_PROVIDER_BALANCE_INSUFFICIENT: refusal(
 		"Top up the M-PESA account named in the error, then send the refund again.",
 		"Do not retry until the M-PESA business account is topped up; the refund was not created.",
 	),

@@ -13,6 +13,7 @@ import { realClock } from "../context/clock";
 import type { ApiErrorEnvelope } from "../errors";
 import { PaymentPromptEnqueueError } from "../payments/prompt-enqueue-error";
 import { isSenlyPluginError } from "../plugins/runtime";
+import { publishedErrorCode } from "../schemas";
 import type { PaymentContext } from "../types/context";
 import { apiErrorType } from "./utils/error-type";
 import {
@@ -434,7 +435,7 @@ const apiErrorResponse = (
 		body: {
 			error: {
 				type: apiErrorType(status, context.type),
-				code: apiError.errorCode,
+				code: publishedErrorCode(apiError.errorCode),
 				status,
 				message: apiError.message,
 				...(typeof param === "string" && { param }),
