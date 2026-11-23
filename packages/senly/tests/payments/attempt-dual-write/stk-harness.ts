@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { ApiError } from "@senly/errors";
 import { Currency, PaymentProviders } from "@senly/shared";
 import type { Job } from "bullmq";
 import { vi } from "vitest";
@@ -80,6 +81,7 @@ export type StkPushPlan =
 			beforeAnswer?: () => Promise<void>;
 	  }
 	| { kind: "hang_up"; beforeAnswer?: () => Promise<void> }
+	| { kind: "refuse"; beforeAnswer?: () => Promise<void> }
 	| { kind: "time_out"; late: Deferred };
 
 export const acceptedPush = (checkoutRequestId: string) => ({
@@ -188,6 +190,14 @@ export const startStkHarness = async (
 			if (plan.kind === "hang_up") {
 				await plan.beforeAnswer?.();
 				throw new Error("socket hang up");
+			}
+			if (plan.kind === "refuse") {
+				await plan.beforeAnswer?.();
+				throw new ApiError(
+					"Bad Request - Invalid PhoneNumber",
+					"DARAJA_ERROR",
+					400,
+				);
 			}
 			return plan.late.promise;
 		},

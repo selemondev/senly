@@ -506,7 +506,10 @@ const findIntentForUnrecordedStkPrompt = async (
 			matches.push(intent);
 		}
 	}
-	const [match, ...others] = matches;
+	const preferred = matches.filter(
+		(intent) => intent.status !== PaymentIntentStatus.CANCELED,
+	);
+	const [match, ...others] = preferred.length > 0 ? preferred : matches;
 	return match && others.length === 0 ? match : null;
 };
 
