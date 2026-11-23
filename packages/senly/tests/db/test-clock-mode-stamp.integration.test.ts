@@ -127,7 +127,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				provider_recorded_at: 1_795_342_500,
 				receiver_account_id: "600123",
 				payer_phone_number: "254708374149",
-				payer_phone_number_is_masked: false,
+				payer_is_masked: false,
 				raw_payload: {},
 				simulated,
 			});

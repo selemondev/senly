@@ -221,7 +221,7 @@
   "findPaymentIntentsByCustomer",
   "findPaymentIntentsByInvoice",
   "findPaymentIntentsBySubscription",
-  "findPaymentMethodByCustomerPhone",
+  "findPaymentMethodByCustomerPayer",
   "findPaymentMethodById",
   "findPaymentMethodsByCustomer",
   "findPaymentReceiptByProviderTransactionId",

@@ -385,7 +385,7 @@ describe.skipIf(skip !== null)(
 				receiver_account_id: "600000",
 				payer_phone_number: "2547 ***** 126",
 				normalized_payer_phone_number: ownMsisdn,
-				payer_phone_number_is_masked: true,
+				payer_is_masked: true,
 				raw_payload: {},
 			} as never);
 

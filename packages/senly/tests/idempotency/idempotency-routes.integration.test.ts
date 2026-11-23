@@ -447,12 +447,12 @@ describe.skipIf(skip !== null)(
 			const customer = await seedCustomer();
 			const first = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
-				phone_number: "+254711111111",
+				payer: { type: "phone", value: "+254711111111" },
 				provider: PaymentProviders.DARAJA,
 			});
 			const second = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
-				phone_number: "+254722222222",
+				payer: { type: "phone", value: "+254722222222" },
 				provider: PaymentProviders.DARAJA,
 			});
 			const draft = await kit.internalAdapter.createInvoice({
@@ -677,7 +677,10 @@ describe.skipIf(skip !== null)(
 			const [plan, addOn] = await seedPrices([10_000, 4_000]);
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
-				phone_number: customer.phone_number ?? "+254700000000",
+				payer: {
+					type: "phone",
+					value: customer.phone_number ?? "+254700000000",
+				},
 				provider: PaymentProviders.DARAJA,
 			});
 			const subscription = await kit.internalAdapter.createSubscription({

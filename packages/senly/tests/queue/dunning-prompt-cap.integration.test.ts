@@ -151,7 +151,7 @@ describe.skipIf(skip !== null)(
 			});
 			await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
-				phone_number: "+254700000321",
+				payer: { type: "phone", value: "+254700000321" },
 				provider: PaymentProviders.DARAJA,
 			});
 			const product = await kit.internalAdapter.createProduct(

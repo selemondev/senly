@@ -383,7 +383,7 @@ describe.skipIf(skip !== null)(
 				receiver_account_id: "600000",
 				payer_phone_number: msisdn,
 				normalized_payer_phone_number: msisdn,
-				payer_phone_number_is_masked: false,
+				payer_is_masked: false,
 				raw_payload: {},
 			} as never);
 
@@ -466,7 +466,7 @@ describe.skipIf(skip !== null)(
 				amount: 2_600,
 				payer_phone_number:
 					"2b2a5c0e1e4e0b3b6f7d4f2a8c9e1d3f5a7b9c0d2e4f6a8b0c1d3e5f7a9b1c3d",
-				payer_phone_number_is_masked: true,
+				payer_is_masked: true,
 				provider_recorded_at: Math.floor(Date.now() / 1000),
 			};
 
@@ -502,7 +502,7 @@ describe.skipIf(skip !== null)(
 				receiver_account_id: "600000",
 				payer_phone_number:
 					"2b2a5c0e1e4e0b3b6f7d4f2a8c9e1d3f5a7b9c0d2e4f6a8b0c1d3e5f7a9b1c3d",
-				payer_phone_number_is_masked: true,
+				payer_is_masked: true,
 				raw_payload: {},
 			} as never);
 
@@ -543,7 +543,7 @@ describe.skipIf(skip !== null)(
 				receiver_account_id: "600000",
 				payer_phone_number: msisdn,
 				normalized_payer_phone_number: msisdn,
-				payer_phone_number_is_masked: false,
+				payer_is_masked: false,
 				raw_payload: {},
 			} as never);
 			const refund = await kit.internalAdapter.createRefund({

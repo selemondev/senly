@@ -653,7 +653,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				provider_recorded_at: Math.floor(Date.now() / 1000),
 				receiver_account_id: "600000",
 				payer_phone_number: `+${PHONE}`,
-				payer_phone_number_is_masked: false,
+				payer_is_masked: false,
 				payment_intent_id: other.intentId,
 				raw_payload: {},
 			});

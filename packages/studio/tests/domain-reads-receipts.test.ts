@@ -260,7 +260,7 @@ describe.skipIf(skip !== null)(
 					 (id, provider, provider_transaction_id, payment_reference, amount, currency,
 					  provider_transaction_time, provider_recorded_at, receiver_account_id,
 					  receiver_reference, account_balance_snapshot, external_reference,
-					  payer_phone_number, normalized_payer_phone_number, payer_phone_number_is_masked,
+					  payer_phone_number, normalized_payer_phone_number, payer_is_masked,
 					  payer_first_name, payer_middle_name, payer_last_name,
 					  matched_invoice_id, payment_intent_id, transaction_record_id,
 					  raw_payload, created_at, updated_at)

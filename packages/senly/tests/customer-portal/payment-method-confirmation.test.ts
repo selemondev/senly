@@ -60,11 +60,15 @@ class FakeInternalAdapter {
 		});
 	}
 
-	async findPaymentMethodByCustomerPhone(customerId: string, phone: string) {
+	async findPaymentMethodByCustomerPayer(
+		customerId: string,
+		payer: { type: string; value: string },
+	) {
 		return (
 			[...this.paymentMethods.values()].find(
 				(method) =>
-					method.customer_id === customerId && method.phone_number === phone,
+					method.customer_id === customerId &&
+					method.phone_number === payer.value,
 			) ?? null
 		);
 	}
@@ -73,8 +77,15 @@ class FakeInternalAdapter {
 		return this.paymentMethods.get(id) ?? null;
 	}
 
-	async createPaymentMethod(input: Row) {
-		const method = { id: `pm_${++this.seq}`, ...input };
+	async createPaymentMethod({
+		payer,
+		...input
+	}: Row & { payer: { type: string; value: string } }) {
+		const method = {
+			id: `pm_${++this.seq}`,
+			...input,
+			phone_number: payer.value,
+		};
 		this.paymentMethods.set(method.id as string, method);
 		return method;
 	}
@@ -325,9 +336,9 @@ describe("approving the KES 1 prompt", () => {
 
 		await completePaymentMethodConfirmation(ctx, "pi_1");
 
-		const saved = await internalAdapter.findPaymentMethodByCustomerPhone(
+		const saved = await internalAdapter.findPaymentMethodByCustomerPayer(
 			CUSTOMER_ID,
-			NEW_NUMBER,
+			{ type: "phone", value: NEW_NUMBER },
 		);
 		expect(saved).not.toBeNull();
 		expect(internalAdapter.customer.default_payment_method).toBe(saved?.id);

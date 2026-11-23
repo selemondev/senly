@@ -7,7 +7,7 @@ const unclaimedReceipt = {
 	id: "1",
 	provider_transaction_id: "UK31H2",
 	normalized_payer_phone_number: "254712345678",
-	payer_phone_number_is_masked: false,
+	payer_is_masked: false,
 	matched_invoice_id: null,
 	payment_intent_id: null,
 	raw_payload: null,

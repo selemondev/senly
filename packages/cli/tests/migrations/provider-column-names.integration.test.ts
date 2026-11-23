@@ -183,7 +183,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				amount: 20_000,
 				status: "SUCCEEDED",
 				succeeded_at: succeededAt,
-				phone_number: "254708374149",
+				recipient_identifier: "254708374149",
 				originator_conversation_id: randomUUID(),
 				payment_provider: "DARAJA",
 			});

@@ -59,7 +59,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const customer = await h.createCustomer(PHONE);
 			await h.db.internal.createPaymentMethod({
 				customer_id: customer.id,
-				phone_number: PHONE,
+				payer: { type: "phone", value: PHONE },
 				provider: PaymentProviders.DARAJA,
 			});
 			const product = await h.db.internal.createProduct(

@@ -44,7 +44,6 @@ import {
 	discountCreateRequestSchema,
 	invoiceItemCreateSchema,
 	meterCreateSchema,
-	paymentMethodCreateRequestSchema,
 	priceCreateSchema,
 	productCreateRequestSchema,
 	usageEventCreateSchema,
@@ -127,7 +126,9 @@ const bind = (runtime: DatabaseRuntime, queues: InternalQueues): Backend => {
 		redis: { get: async () => null, set: async () => "OK" },
 	} as unknown as SenlyOptions;
 	const adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
-	const internal = createInternalAdapter(adapter);
+	const internal = createInternalAdapter(adapter, {
+		instanceSecret: "mysql-parity-instance-secret-0123456789abcdef",
+	});
 	const context = {
 		options,
 		version: DEFAULT_VERSION,
@@ -503,7 +504,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 					provider_recorded_at: Math.floor(Date.now() / 1000),
 					receiver_account_id: "600000",
 					payer_phone_number: "254700000001",
-					payer_phone_number_is_masked: false,
+					payer_is_masked: false,
 					raw_payload: {},
 				});
 			const announced = await receiptFor(`QKLA${dialect}${seq}`);
@@ -990,13 +991,11 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		const { adapter, internal, context } = backends[dialect];
 		const price = await seedRecurringPrice(internal, 4_500);
 		const customer = await seedCustomer(internal);
-		const paymentMethod = await internal.createPaymentMethod(
-			paymentMethodCreateRequestSchema.parse({
-				customer_id: customer.id,
-				phone_number: customer.phone_number,
-				provider: PaymentProviders.DARAJA,
-			}),
-		);
+		const paymentMethod = await internal.createPaymentMethod({
+			customer_id: customer.id,
+			payer: { type: "phone", value: customer.phone_number! },
+			provider: PaymentProviders.DARAJA,
+		});
 		const subscription = await internal.createSubscription({
 			customer_id: stripPrefix(customer.id),
 			items: [{ price_id: price.id, quantity: 1 }],

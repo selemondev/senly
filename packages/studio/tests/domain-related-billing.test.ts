@@ -117,8 +117,8 @@ describe.skipIf(skip !== null)(
 			for (const [index, method] of [PM1, PM2].entries()) {
 				await q(
 					`insert into payment_methods
-					 (id, customer_id, payment_provider, phone_number, is_default, created_at, updated_at)
-					 values ($1, $2, 'DARAJA', $3, $4, $5, $5)`,
+					 (id, customer_id, payment_provider, payer_type, payer_identifier, is_default, created_at, updated_at)
+					 values ($1, $2, 'DARAJA', 'phone', $3, $4, $5, $5)`,
 					[method, ada, `+25470000000${index + 1}`, index === 0, at(index)],
 				);
 			}
@@ -446,7 +446,7 @@ describe.skipIf(skip !== null)(
 
 			await q(
 				`insert into payouts
-				 (id, customer_id, amount, currency, status, provider, phone_number,
+				 (id, customer_id, amount, currency, status, provider, recipient_identifier,
 				  originator_conversation_id, created_at, updated_at)
 				 values ($1, $2, 1500, 'KES', 'PENDING', 'DARAJA', '254700000001',
 				         'orig-conv-0001', now(), now())`,

@@ -28,11 +28,7 @@ import { createSenly } from "@/core/init";
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import { enqueueTestClockAdvance } from "@/core/queue/queues/jobs";
 import { resetRedis } from "@/core/redis";
-import {
-	paymentMethodCreateRequestSchema,
-	priceCreateSchema,
-	productCreateRequestSchema,
-} from "@/core/schemas";
+import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { tunnelEventsToken } from "@/core/security";
 import {
 	runTestClockAdvance,
@@ -191,13 +187,11 @@ describe.skipIf(unavailable !== null)(
 				phone_number: phone,
 				test_clock_id: clock.id,
 			});
-			const method = await internalAdapter.createPaymentMethod(
-				paymentMethodCreateRequestSchema.parse({
-					customer_id: customer.id,
-					phone_number: phone,
-					provider: PaymentProviders.DARAJA,
-				}),
-			);
+			const method = await internalAdapter.createPaymentMethod({
+				customer_id: customer.id,
+				payer: { type: "phone", value: phone },
+				provider: PaymentProviders.DARAJA,
+			});
 			const subscription = await runWithClock(fixedClock(clock.id, START), () =>
 				internalAdapter.createSubscription({
 					customer_id: stripPrefix(customer.id),

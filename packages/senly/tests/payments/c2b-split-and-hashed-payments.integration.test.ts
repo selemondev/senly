@@ -185,12 +185,12 @@ describe.skipIf(skip !== null)(
 			(
 				await kit.pool.query<{
 					amount: number;
-					payer_phone_number_is_masked: boolean;
+					payer_is_masked: boolean;
 					normalized_payer_phone_number: string | null;
 					matched_invoice_id: string | null;
 					raw_payload: { payload: { MSISDN: string } };
 				}>(
-					`select amount, payer_phone_number_is_masked, normalized_payer_phone_number,
+					`select amount, payer_is_masked, normalized_payer_phone_number,
 					        matched_invoice_id, raw_payload
 					   from payment_receipts where provider_transaction_id = $1`,
 					[transId],
@@ -291,7 +291,7 @@ describe.skipIf(skip !== null)(
 			expect({
 				outcome,
 				money: await moneyState(invoice.id, invoice.customerId),
-				masked: receipt?.payer_phone_number_is_masked,
+				masked: receipt?.payer_is_masked,
 				normalized: receipt?.normalized_payer_phone_number,
 				storedMsisdn: receipt?.raw_payload.payload.MSISDN,
 			}).toEqual({
