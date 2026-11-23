@@ -1,11 +1,10 @@
-import { PaymentProviders } from "@senly/shared";
+import type { PaymentErrorCode } from "../../payment-error-definitions";
+import type { MpesaErrorCode } from "./definitions";
 
-import type { ProviderAdapter } from "../../types";
-import { normalizeProviderErrorCode } from "../../utils";
-import type { CanonicalDarajaErrorCode } from "./registry";
+type MpesaPaymentErrorCode = PaymentErrorCode | MpesaErrorCode;
 
-export const DARAJA_ERROR_CODES: ReadonlyMap<string, CanonicalDarajaErrorCode> =
-	new Map<string, CanonicalDarajaErrorCode>([
+export const DARAJA_ERROR_CODES: ReadonlyMap<string, MpesaPaymentErrorCode> =
+	new Map<string, MpesaPaymentErrorCode>([
 		["400.003.01", "invalid_access_token"],
 		["404.001.03", "invalid_access_token"],
 		["400.008.01", "invalid_credentials"],
@@ -60,8 +59,8 @@ export const DARAJA_ERROR_CODES: ReadonlyMap<string, CanonicalDarajaErrorCode> =
 
 export const DARAJA_REVERSAL_ERROR_CODES: ReadonlyMap<
 	string,
-	CanonicalDarajaErrorCode
-> = new Map<string, CanonicalDarajaErrorCode>([
+	MpesaPaymentErrorCode
+> = new Map<string, MpesaPaymentErrorCode>([
 	["1", "reversal_insufficient_balance"],
 	["2001", "initiator_rejected"],
 	["8006", "security_credential_locked"],
@@ -75,8 +74,8 @@ export const DARAJA_REVERSAL_ERROR_CODES: ReadonlyMap<
 
 export const DARAJA_B2C_ERROR_CODES: ReadonlyMap<
 	string,
-	CanonicalDarajaErrorCode
-> = new Map<string, CanonicalDarajaErrorCode>([
+	MpesaPaymentErrorCode
+> = new Map<string, MpesaPaymentErrorCode>([
 	["1", "payout_insufficient_balance"],
 	["2", "payout_amount_rejected"],
 	["3", "payout_amount_rejected"],
@@ -95,8 +94,8 @@ export const DARAJA_B2C_ERROR_CODES: ReadonlyMap<
 
 export const DARAJA_ACCOUNT_BALANCE_ERROR_CODES: ReadonlyMap<
 	string,
-	CanonicalDarajaErrorCode
-> = new Map<string, CanonicalDarajaErrorCode>([
+	MpesaPaymentErrorCode
+> = new Map<string, MpesaPaymentErrorCode>([
 	["11", "account_balance_not_accepted"],
 	["21", "account_balance_initiator_rejected"],
 	["2001", "account_balance_initiator_rejected"],
@@ -105,18 +104,3 @@ export const DARAJA_ACCOUNT_BALANCE_ERROR_CODES: ReadonlyMap<
 	["8006", "account_balance_credential_locked"],
 	["SFC_IC0003", "account_balance_initiator_rejected"],
 ]);
-
-export const DARAJA_ERROR_ADAPTER: ProviderAdapter = {
-	id: PaymentProviders.DARAJA,
-	mapErrorCode: (code) =>
-		DARAJA_ERROR_CODES.get(normalizeProviderErrorCode(code)) ?? "unknown_error",
-	mapReversalErrorCode: (code) =>
-		DARAJA_REVERSAL_ERROR_CODES.get(normalizeProviderErrorCode(code)) ??
-		"unknown_error",
-	mapPayoutErrorCode: (code) =>
-		DARAJA_B2C_ERROR_CODES.get(normalizeProviderErrorCode(code)) ??
-		"unknown_error",
-	mapAccountBalanceErrorCode: (code) =>
-		DARAJA_ACCOUNT_BALANCE_ERROR_CODES.get(normalizeProviderErrorCode(code)) ??
-		"unknown_error",
-};

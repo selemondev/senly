@@ -1,13 +1,15 @@
+import type { PaymentErrorDefinition } from "../../../packages/errors/src/payment-error-definitions";
+import { paymentErrorDefinitionFor } from "../../../packages/errors/src/payment-errors";
 import {
 	DARAJA_ERROR_CODES,
 	DARAJA_REVERSAL_ERROR_CODES,
 } from "../../../packages/errors/src/providers/daraja/error-codes";
-import { DARAJA_ERROR_REGISTRY } from "../../../packages/errors/src/providers/daraja/registry";
+import { MPESA_ERROR_SOURCE } from "../../../packages/errors/src/providers/daraja/provider-errors";
+import { SERVED_PAYMENT_ERROR_CODES } from "../../../packages/errors/src/served-payment-error-codes";
 import { GENERIC_CUSTOMER_REFUND_MESSAGE } from "../../../packages/errors/src/shared";
 import {
 	ENVELOPE_ERROR_TYPE,
 	ERROR_TYPE,
-	type ErrorDefinition,
 	type ErrorType,
 } from "../../../packages/errors/src/types";
 
@@ -20,7 +22,7 @@ export interface ErrorReferenceFile {
 interface Group {
 	heading: string;
 	noun: string;
-	entries: ErrorDefinition[];
+	entries: PaymentErrorDefinition[];
 }
 
 const REFERENCE_DIR = "docs/errors";
@@ -60,13 +62,18 @@ const slug = (code: string) => code.replaceAll("_", "-");
 
 const text = (value: string) => value.replaceAll(/[\\`*_{}[\]<>|]/g, "\\$&");
 
-const groupOf = (entry: ErrorDefinition) =>
+const groupOf = (entry: PaymentErrorDefinition) =>
 	entry.customerMessage === GENERIC_CUSTOMER_REFUND_MESSAGE
 		? REFUND_GROUP
 		: GROUP_BY_TYPE[entry.type];
 
+export const mpesaErrorDefinitions = (): PaymentErrorDefinition[] =>
+	SERVED_PAYMENT_ERROR_CODES.map((code) =>
+		paymentErrorDefinitionFor(code, MPESA_ERROR_SOURCE),
+	);
+
 function groups(): Group[] {
-	const entries: ErrorDefinition[] = Object.values(DARAJA_ERROR_REGISTRY);
+	const entries = mpesaErrorDefinitions();
 	return GROUP_ORDER.flatMap((group) => {
 		const members = entries.filter((entry) => groupOf(entry) === group);
 		return members.length === 0 ? [] : [{ ...group, entries: members }];
@@ -96,7 +103,7 @@ function darajaCodeRows(code: string): [string, string][] {
 	return rows;
 }
 
-function darajaSection(entry: ErrorDefinition): string {
+function darajaSection(entry: PaymentErrorDefinition): string {
 	if (entry.code === "unknown_error") {
 		return "Any Daraja result code that no other page lists maps to this error. `provider_code` holds the code M-PESA returned.";
 	}
@@ -105,7 +112,10 @@ function darajaSection(entry: ErrorDefinition): string {
 	return `\`provider_code\` holds the Daraja result code M-PESA returned.\n\n${table(["Daraja code", "Returned for"], rows)}`;
 }
 
-function codePage(entry: ErrorDefinition, noun: string): ErrorReferenceFile {
+function codePage(
+	entry: PaymentErrorDefinition,
+	noun: string,
+): ErrorReferenceFile {
 	const waitRows: [string, string][] =
 		entry.agent.wait_seconds === undefined
 			? []

@@ -6,12 +6,14 @@ import { findPath } from "fumadocs-core/page-tree";
 import { loader, type VirtualFile } from "fumadocs-core/source";
 import { describe, expect, it } from "vitest";
 
-import { DARAJA_ERROR_REGISTRY } from "../../../packages/errors/src/providers/daraja/registry";
-import { buildErrorReference } from "../scripts/error-reference";
+import {
+	buildErrorReference,
+	mpesaErrorDefinitions,
+} from "../scripts/error-reference";
 
 const CONTENT_DIR = fileURLToPath(new URL("../content", import.meta.url));
 const SITE = "https://senly.dev";
-const entries = Object.values(DARAJA_ERROR_REGISTRY);
+const entries = mpesaErrorDefinitions();
 const reference = buildErrorReference();
 const fileAt = (path: string) => reference.find((file) => file.path === path);
 const unescaped = (mdx: string) => mdx.replaceAll(/\\(.)/g, "$1");
@@ -84,7 +86,8 @@ describe("error reference", () => {
 		const page = unescaped(
 			fileAt("docs/errors/customer-unreachable.mdx")?.content ?? "",
 		);
-		const entry = DARAJA_ERROR_REGISTRY.customer_unreachable;
+		const entry = entries.find(({ code }) => code === "customer_unreachable");
+		if (entry === undefined) throw new Error("customer_unreachable is missing");
 		for (const text of [
 			entry.message,
 			entry.action,

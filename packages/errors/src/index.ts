@@ -1,158 +1,13 @@
 import type { Status } from "better-call";
 import type { Primitive } from "zod/v3";
 
-import { API_ERROR_GUIDANCE } from "./api-error-agent";
-import { ERROR_REGISTRY } from "./constants";
-import { getProviderAdapter } from "./providers/utils";
-import { GENERIC_CUSTOMER_PAYMENT_MESSAGE } from "./shared";
-import { ENVELOPE_ERROR_TYPE } from "./types";
 import type {
-	ErrorGuidance,
-	CanonicalDarajaErrorCode,
 	DrizzleAdapterErrorCode,
-	ErrorDefinition,
-	ErrorResponse,
-	IndexableRegistry,
-	PaymentError,
+	ErrorGuidance,
 	PersistenceErrorRequestContext,
-	ProviderErrorCode,
-	ProviderId,
 	ValidationErrorCode,
 } from "./types";
-import { initializeError, normalizeProviderErrorCode } from "./utils";
-
-const registryFor = (provider: ProviderId): IndexableRegistry =>
-	ERROR_REGISTRY[provider];
-
-const definitionFor = (
-	provider: ProviderId,
-	code: string | null,
-): ErrorDefinition | undefined => {
-	const registry = registryFor(provider);
-	return code !== null && Object.hasOwn(registry, code)
-		? registry[code]
-		: undefined;
-};
-
-export const createProviderError = (
-	provider: ProviderId,
-	providerResultCode: ProviderErrorCode,
-): ErrorResponse => {
-	const canonicalCode =
-		getProviderAdapter(provider).mapErrorCode(providerResultCode);
-	const errorDefinition =
-		definitionFor(provider, canonicalCode) ??
-		registryFor(provider).unknown_error;
-
-	return {
-		error: {
-			provider,
-			// SAFETY: every registry statusCode is a literal HTTP status that better-call's Status union lists.
-			statusCode: errorDefinition.statusCode as Status,
-			code: errorDefinition.code,
-			type: errorDefinition.type,
-			message: errorDefinition.message,
-			action: errorDefinition.action,
-			agent: errorDefinition.agent,
-			url: errorDefinition.url,
-			provider_code: normalizeProviderErrorCode(providerResultCode),
-		},
-	};
-};
-
-/** The registry's error for a Senly payment error code, stamped with `at`. */
-export const paymentErrorFor = (
-	code: CanonicalDarajaErrorCode,
-	at: Date,
-	providerCode: ProviderErrorCode | null = null,
-	provider: ProviderId = "DARAJA",
-): PaymentError => {
-	const definition =
-		definitionFor(provider, code) ?? registryFor(provider).unknown_error;
-	return {
-		type: ENVELOPE_ERROR_TYPE[definition.type],
-		code: definition.code,
-		message: definition.message,
-		action: definition.action,
-		agent: definition.agent,
-		url: definition.url,
-		provider_code:
-			providerCode === null ? null : normalizeProviderErrorCode(providerCode),
-		timestamp: at.toISOString(),
-	};
-};
-
-/** The registry's error for a raw provider result code; unmapped codes become `unknown_error`. */
-export const createPaymentError = (
-	provider: ProviderId,
-	providerCode: ProviderErrorCode,
-	at: Date,
-): PaymentError =>
-	paymentErrorFor(
-		getProviderAdapter(provider).mapErrorCode(providerCode),
-		at,
-		providerCode,
-		provider,
-	);
-
-/** The registry's error for a raw reversal result code; unmapped codes become `unknown_error`. */
-export const createRefundError = (
-	provider: ProviderId,
-	providerCode: ProviderErrorCode,
-	at: Date,
-): PaymentError =>
-	paymentErrorFor(
-		getProviderAdapter(provider).mapReversalErrorCode(providerCode),
-		at,
-		providerCode,
-		provider,
-	);
-
-/** The registry's error for a raw B2C result code; unmapped codes become `unknown_error`. */
-export const createPayoutError = (
-	provider: ProviderId,
-	providerCode: ProviderErrorCode,
-	at: Date,
-): PaymentError =>
-	paymentErrorFor(
-		getProviderAdapter(provider).mapPayoutErrorCode(providerCode),
-		at,
-		providerCode,
-		provider,
-	);
-
-/** The registry's error for a raw Account Balance result code; unmapped codes become `unknown_error`. */
-export const createAccountBalanceError = (
-	provider: ProviderId,
-	providerCode: ProviderErrorCode,
-	at: Date,
-): PaymentError =>
-	paymentErrorFor(
-		getProviderAdapter(provider).mapAccountBalanceErrorCode(providerCode),
-		at,
-		providerCode,
-		provider,
-	);
-
-/** The buyer-facing sentence for a payment error code, or a generic sentence for anything unmapped. */
-export const customerPaymentMessage = (
-	code: string | null,
-	provider: ProviderId = "DARAJA",
-): string =>
-	definitionFor(provider, code)?.customerMessage ??
-	GENERIC_CUSTOMER_PAYMENT_MESSAGE;
-
-/** The action and agent block for a registry or HTTP API error code, or `undefined` when the code has none. */
-export const guidanceForErrorCode = (
-	code: string,
-	provider: ProviderId = "DARAJA",
-): ErrorGuidance | undefined => {
-	const definition = definitionFor(provider, code);
-	if (definition) return { action: definition.action, agent: definition.agent };
-	return Object.hasOwn(API_ERROR_GUIDANCE, code)
-		? API_ERROR_GUIDANCE[code]
-		: undefined;
-};
+import { initializeError } from "./utils";
 
 export {
 	API_ERROR_GUIDANCE,
@@ -175,11 +30,23 @@ export {
 	DARAJA_ERROR_CODES as DARAJA_COLLECT_ERROR_CODES,
 	DARAJA_REVERSAL_ERROR_CODES,
 } from "./providers/daraja/error-codes";
-export { DARAJA_ERROR_CODES } from "./providers/daraja/registry";
+export {
+	SERVED_PAYMENT_ERROR_CODES,
+	type ServedPaymentErrorCode,
+} from "./served-payment-error-codes";
+export {
+	customerPaymentMessage,
+	guidanceForErrorCode,
+	paymentErrorDefinitionFor,
+	paymentErrorFor,
+	type ProviderPaymentError,
+	providerPaymentError,
+} from "./payment-errors";
 export {
 	PAYMENT_ERROR_DEFINITIONS,
 	type PaymentErrorCode,
 	type PaymentErrorDefinition,
+	type PaymentErrorSource,
 	type PaymentErrorWording,
 	type ProviderErrorContext,
 	type ProviderErrors,
@@ -187,6 +54,7 @@ export {
 } from "./payment-error-definitions";
 export {
 	MPESA_ERROR_DEFINITIONS,
+	MPESA_ERROR_SOURCE,
 	MPESA_NETWORK,
 	MPESA_PROVIDER_ERRORS,
 	type MpesaErrorCode,
@@ -358,16 +226,6 @@ export class DatabaseTransactionsRequiredError extends ApiError {
 		initializeError(this, "DatabaseTransactionsRequiredError");
 	}
 }
-
-export const TEST_CLOCK_OUTCOMES = [
-	"success",
-	"insufficient_funds",
-	"no_response",
-	"cancelled",
-	"wrong_pin",
-] as const;
-
-export type TestClockOutcomeName = (typeof TEST_CLOCK_OUTCOMES)[number];
 
 export class TestClocksDisabledError extends ApiError {
 	constructor() {

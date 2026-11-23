@@ -1,13 +1,13 @@
-import { PaymentProviders } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
 import {
-	createPaymentError,
 	customerPaymentMessage,
+	MPESA_ERROR_SOURCE,
 	paymentErrorFor,
+	providerPaymentError,
 } from "../src/index.js";
 import { DARAJA_ERROR_CODES } from "../src/providers/daraja/error-codes.js";
-import { DARAJA_ERROR_REGISTRY } from "../src/providers/daraja/registry.js";
+import { MPESA_DEFINITIONS } from "./fixtures/mpesa-definitions.js";
 
 const AT = new Date("2030-01-01T00:00:00.000Z");
 
@@ -28,11 +28,12 @@ describe("payment errors from Daraja result codes", () => {
 	it.each([...DARAJA_ERROR_CODES.keys()])(
 		"builds a full Senly error for Daraja code %s",
 		(providerCode) => {
-			const error = createPaymentError(
-				PaymentProviders.DARAJA,
+			const error = providerPaymentError(
+				"collect",
 				providerCode,
 				AT,
-			);
+				MPESA_ERROR_SOURCE,
+			).error;
 
 			expect(error.code).toBe(DARAJA_ERROR_CODES.get(providerCode));
 			expect(error.provider_code).toBe(providerCode);
@@ -46,7 +47,7 @@ describe("payment errors from Daraja result codes", () => {
 			]) {
 				expect(field.trim()).not.toBe("");
 			}
-			const customer = customerPaymentMessage(error.code);
+			const customer = customerPaymentMessage(error.code, MPESA_ERROR_SOURCE);
 			const text = [error.message, error.action, customer].join(" ");
 			for (const raw of DARAJA_RAW_TEXT) {
 				expect(text).not.toContain(raw);
@@ -56,7 +57,7 @@ describe("payment errors from Daraja result codes", () => {
 	);
 
 	it("gives every registry entry a message, an action and a customer message that end in a full stop", () => {
-		for (const entry of Object.values(DARAJA_ERROR_REGISTRY)) {
+		for (const entry of Object.values(MPESA_DEFINITIONS)) {
 			for (const sentence of [
 				entry.message,
 				entry.action,
@@ -70,7 +71,7 @@ describe("payment errors from Daraja result codes", () => {
 	});
 
 	it("links every registry entry to its page in the error reference", () => {
-		for (const [key, entry] of Object.entries(DARAJA_ERROR_REGISTRY)) {
+		for (const [key, entry] of Object.entries(MPESA_DEFINITIONS)) {
 			expect(entry.code).toBe(key);
 			expect(entry.url).toBe(
 				`https://senly.dev/docs/errors/${key.replaceAll("_", "-")}`,
@@ -79,7 +80,12 @@ describe("payment errors from Daraja result codes", () => {
 	});
 
 	it("maps 1037 to customer_unreachable with plain messages", () => {
-		const error = createPaymentError(PaymentProviders.DARAJA, 1037, AT);
+		const error = providerPaymentError(
+			"collect",
+			1037,
+			AT,
+			MPESA_ERROR_SOURCE,
+		).error;
 
 		expect(error).toEqual({
 			type: "payment_error",
@@ -98,13 +104,18 @@ describe("payment errors from Daraja result codes", () => {
 			provider_code: "1037",
 			timestamp: AT.toISOString(),
 		});
-		expect(customerPaymentMessage(error.code)).toBe(
+		expect(customerPaymentMessage(error.code, MPESA_ERROR_SOURCE)).toBe(
 			"The phone did not respond to the payment request. Check that it is on and has network, then try again.",
 		);
 	});
 
 	it("maps 1032 to transaction_cancelled", () => {
-		const error = createPaymentError(PaymentProviders.DARAJA, "1032", AT);
+		const error = providerPaymentError(
+			"collect",
+			"1032",
+			AT,
+			MPESA_ERROR_SOURCE,
+		).error;
 
 		expect(error).toMatchObject({
 			code: "transaction_cancelled",
@@ -114,7 +125,7 @@ describe("payment errors from Daraja result codes", () => {
 			agent: { retry: "new_payment", needs_customer: true },
 			provider_code: "1032",
 		});
-		expect(customerPaymentMessage(error.code)).toBe(
+		expect(customerPaymentMessage(error.code, MPESA_ERROR_SOURCE)).toBe(
 			"The payment was cancelled on the phone. Start the payment again to pay.",
 		);
 	});
@@ -127,13 +138,13 @@ describe("payment errors from Daraja result codes", () => {
 		["504", "provider_timeout"],
 	])("maps HTTP status %s to %s", (status, code) => {
 		expect(
-			createPaymentError(PaymentProviders.DARAJA, status, AT),
+			providerPaymentError("collect", status, AT, MPESA_ERROR_SOURCE).error,
 		).toMatchObject({ code, provider_code: status });
 	});
 
 	it("tells an agent to wait 60 seconds after an M-PESA rate limit", () => {
 		expect(
-			createPaymentError(PaymentProviders.DARAJA, "429", AT),
+			providerPaymentError("collect", "429", AT, MPESA_ERROR_SOURCE).error,
 		).toMatchObject({
 			action:
 				"Wait 60 seconds before sending more requests; check the payment status before charging again.",
@@ -147,7 +158,8 @@ describe("payment errors from Daraja result codes", () => {
 
 	it("tells an agent to fix the Daraja keys after rejected credentials", () => {
 		expect(
-			createPaymentError(PaymentProviders.DARAJA, "400.008.01", AT).agent,
+			providerPaymentError("collect", "400.008.01", AT, MPESA_ERROR_SOURCE)
+				.error.agent,
 		).toEqual({
 			retry: "none",
 			needs_customer: false,
@@ -163,13 +175,18 @@ describe("payment errors from Daraja result codes", () => {
 		["8006", "customer_pin_locked"],
 		["SFC_IC0003", "invalid_request_payload"],
 	])("maps the STK final result code %s to %s", (code, expected) => {
-		expect(createPaymentError(PaymentProviders.DARAJA, code, AT).code).toBe(
-			expected,
-		);
+		expect(
+			providerPaymentError("collect", code, AT, MPESA_ERROR_SOURCE).error.code,
+		).toBe(expected);
 	});
 
 	it("keeps the raw code of an unknown Daraja result", () => {
-		const error = createPaymentError(PaymentProviders.DARAJA, " 7777 ", AT);
+		const error = providerPaymentError(
+			"collect",
+			" 7777 ",
+			AT,
+			MPESA_ERROR_SOURCE,
+		).error;
 
 		expect(error).toMatchObject({
 			type: "api_error",
@@ -181,37 +198,11 @@ describe("payment errors from Daraja result codes", () => {
 	});
 });
 
-describe("payment errors without a provider code", () => {
-	it("describes a Senly code from the registry", () => {
-		expect(paymentErrorFor("payment_status_unknown", AT)).toEqual({
-			type: "provider_error",
-			code: "payment_status_unknown",
-			message: DARAJA_ERROR_REGISTRY.payment_status_unknown.message,
-			action: DARAJA_ERROR_REGISTRY.payment_status_unknown.action,
-			agent: {
-				retry: "none",
-				needs_customer: false,
-				instruction:
-					"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.",
-			},
-			url: "https://senly.dev/docs/errors/payment-status-unknown",
-			provider_code: null,
-			timestamp: AT.toISOString(),
-		});
-	});
-
-	it("keeps a provider code when one is given", () => {
-		expect(paymentErrorFor("payment_status_unknown", AT, "4999")).toMatchObject(
-			{ provider_code: "4999" },
-		);
-	});
-});
-
 describe("customerPaymentMessage", () => {
 	it.each([null, "PAYMENT_INITIATION_FAILED", "connect ECONNREFUSED"])(
 		"answers %s with the generic message",
 		(code) => {
-			expect(customerPaymentMessage(code)).toBe(
+			expect(customerPaymentMessage(code, MPESA_ERROR_SOURCE)).toBe(
 				"The payment did not go through. Try again.",
 			);
 		},
