@@ -57,7 +57,7 @@ import type { ResolvedRuntime } from "../core/runtime";
 import { noteRun } from "../core/telemetry";
 import { defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
-import { pendingSteps } from "../migrations/run-steps";
+import { pendingSteps, retiringTables } from "../migrations/run-steps";
 import { readMigrationState } from "../migrations/state";
 import { MIGRATION_STEPS } from "../migrations/steps";
 import { type Database, openDatabase } from "./database";
@@ -1063,14 +1063,22 @@ const checkDatabase = async (
 	);
 
 	let live: LiveSchema;
+	let retiring: string[];
 	try {
-		live = await within(
-			database.withConnection((query) =>
-				introspect({ dialect: database.dialect, query }),
-			),
+		({ live, retiring } = await within(
+			database.withConnection(async (query) => ({
+				live: await introspect({ dialect: database.dialect, query }),
+				retiring: await retiringTables({
+					query,
+					dialect: database.dialect,
+					steps: MIGRATION_STEPS,
+					schemaTables: declaredTables(config),
+					rerun: cli("migrate"),
+				}),
+			})),
 			DATABASE_TIMEOUT_MS,
 			`No answer within ${DATABASE_TIMEOUT_MS / 1000}s`,
-		);
+		));
 	} catch (error) {
 		database.close().catch(() => {});
 		return {
@@ -1117,6 +1125,7 @@ const checkDatabase = async (
 			schema: config.instance.$schema,
 			live,
 			dialect: database.dialect,
+			retiring,
 		});
 		if (plan.upToDate) {
 			return {
