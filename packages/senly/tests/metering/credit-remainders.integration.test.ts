@@ -33,6 +33,7 @@ import {
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { KES_MPESA } from "@/test-support/ledger-network";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -204,6 +205,7 @@ describe.skipIf(skip !== null)(
 				await postLedgerGroup(
 					kit.adapter,
 					paymentCapturedPosting({
+						...KES_MPESA,
 						amount: AMOUNT,
 						tax: 0,
 						sourceId: intent.id,

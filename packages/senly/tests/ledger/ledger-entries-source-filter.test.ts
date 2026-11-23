@@ -49,11 +49,11 @@ const leg = (
 };
 
 const rows: Row[] = [
-	leg("payment_intent", PAYMENT, "MPESA_CLEARING", "DEBIT"),
+	leg("payment_intent", PAYMENT, "PROVIDER_CLEARING", "DEBIT"),
 	leg("payment_intent", PAYMENT, "REVENUE", "CREDIT"),
-	leg("payment_intent", OTHER_PAYMENT, "MPESA_CLEARING", "DEBIT"),
+	leg("payment_intent", OTHER_PAYMENT, "PROVIDER_CLEARING", "DEBIT"),
 	leg("payment_intent", OTHER_PAYMENT, "REVENUE", "CREDIT"),
-	leg("refund", REFUND, "MPESA_CLEARING", "CREDIT"),
+	leg("refund", REFUND, "PROVIDER_CLEARING", "CREDIT"),
 	leg("refund", REFUND, "REVENUE", "DEBIT"),
 ];
 

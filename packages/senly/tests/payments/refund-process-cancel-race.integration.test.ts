@@ -38,6 +38,7 @@ import {
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { KES_MPESA } from "@/test-support/ledger-network";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -225,6 +226,7 @@ describe.skipIf(skip !== null)(
 			await postLedgerGroup(
 				kit.adapter,
 				paymentCapturedPosting({
+					...KES_MPESA,
 					amount: REFUND_AMOUNT,
 					sourceId: stripPrefix(intent.id),
 				}),

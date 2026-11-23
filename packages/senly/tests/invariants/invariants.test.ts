@@ -19,7 +19,7 @@ import type {
 const validLedger: LedgerLeg[] = [
 	{
 		entryGroupId: "grp_1",
-		account: "MPESA_CLEARING",
+		account: "PROVIDER_CLEARING",
 		direction: "DEBIT",
 		amount: 1500,
 		currency: "KES",
@@ -489,7 +489,7 @@ describe("I10 — tax liability (VAT_PAYABLE is never revenue)", () => {
 		const legs: LedgerLeg[] = [
 			{
 				entryGroupId: "cap",
-				account: "MPESA_CLEARING",
+				account: "PROVIDER_CLEARING",
 				direction: "DEBIT",
 				amount: 11700,
 				currency: "KES",
@@ -522,7 +522,7 @@ describe("I10 — tax liability (VAT_PAYABLE is never revenue)", () => {
 		const legs: LedgerLeg[] = [
 			{
 				entryGroupId: "cap",
-				account: "MPESA_CLEARING",
+				account: "PROVIDER_CLEARING",
 				direction: "DEBIT",
 				amount: 11700,
 				currency: "KES",
@@ -567,7 +567,7 @@ describe("I10 — tax liability (VAT_PAYABLE is never revenue)", () => {
 			},
 			{
 				entryGroupId: "ref",
-				account: "MPESA_CLEARING",
+				account: "PROVIDER_CLEARING",
 				direction: "CREDIT",
 				amount: 11700,
 				currency: "KES",
@@ -617,7 +617,7 @@ describe("I10 — tax liability (VAT_PAYABLE is never revenue)", () => {
 			},
 			{
 				entryGroupId: "ref",
-				account: "MPESA_CLEARING",
+				account: "PROVIDER_CLEARING",
 				direction: "CREDIT",
 				amount: 100,
 				currency: "KES",

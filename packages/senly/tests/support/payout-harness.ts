@@ -381,7 +381,7 @@ export const API_VERSION = DEFAULT_VERSION;
 
 export const settledLegs = (amount: number) => [
 	{
-		account: "MPESA_B2C_UTILITY",
+		account: "PROVIDER_PAYOUT_FLOAT",
 		direction: "CREDIT",
 		amount,
 		source_type: "payout",
@@ -396,13 +396,13 @@ export const settledLegs = (amount: number) => [
 
 export const feeLegs = (amount: number) => [
 	{
-		account: "MPESA_B2C_UTILITY",
+		account: "PROVIDER_PAYOUT_FLOAT",
 		direction: "CREDIT",
 		amount,
 		source_type: "payout_fee",
 	},
 	{
-		account: "MPESA_FEES",
+		account: "PROVIDER_FEES",
 		direction: "DEBIT",
 		amount,
 		source_type: "payout_fee",

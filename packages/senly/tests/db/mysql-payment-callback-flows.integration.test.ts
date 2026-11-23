@@ -201,7 +201,7 @@ describe.skipIf(unavailable !== null)(
 			expect(await statusOf(intent.id)).toBe(PaymentIntentStatus.SUCCEEDED);
 			expect(await ledgerLegsFor(intent.id)).toEqual(
 				[
-					`${LedgerAccount.MPESA_CLEARING}:${LedgerDirection.DEBIT}:12500`,
+					`${LedgerAccount.PROVIDER_CLEARING}:${LedgerDirection.DEBIT}:12500`,
 					`${LedgerAccount.REVENUE}:${LedgerDirection.CREDIT}:12500`,
 				].sort(),
 			);

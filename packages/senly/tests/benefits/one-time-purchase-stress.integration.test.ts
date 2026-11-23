@@ -44,6 +44,7 @@ import {
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { KES_MPESA } from "@/test-support/ledger-network";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -210,6 +211,7 @@ describe.skipIf(skip !== null)(
 			await postLedgerGroup(
 				kit.adapter,
 				paymentCapturedPosting({
+					...KES_MPESA,
 					amount,
 					tax,
 					settlementExcess: quantizeToShillingMinorUnits(amount) - amount,
@@ -399,7 +401,7 @@ describe.skipIf(skip !== null)(
 			expect(await grantedLicenseKeys(customer.id)).toHaveLength(0);
 		});
 
-		test("a full refund of a sub-shilling capture takes the rounded-up shilling out of MPESA_CLEARING", async () => {
+		test("a full refund of a sub-shilling capture takes the rounded-up shilling out of PROVIDER_CLEARING", async () => {
 			const customer = await seedCustomer();
 			const intent = await seedPaidIntent(customer.id, 11_658, 1_608);
 
@@ -410,7 +412,7 @@ describe.skipIf(skip !== null)(
 			expect(sent).toEqual([5_000, 6_700]);
 			const balances = await accountBalances();
 			expect({
-				clearing: balances.get("MPESA_CLEARING") ?? 0,
+				clearing: balances.get("PROVIDER_CLEARING") ?? 0,
 				credits: balances.get("CREDITS_LIABILITY") ?? 0,
 				vat: balances.get("VAT_PAYABLE") ?? 0,
 				revenue: balances.get("REVENUE") ?? 0,
@@ -557,7 +559,7 @@ describe.skipIf(skip !== null)(
 			expect(await creditedUnits(customer.id)).toBe(100 * purchases.length);
 
 			const balances = await accountBalances();
-			expect(balances.get("MPESA_CLEARING") ?? 0).toBe(collected - reversed);
+			expect(balances.get("PROVIDER_CLEARING") ?? 0).toBe(collected - reversed);
 			expect(
 				-(balances.get("REVENUE") ?? 0) - (balances.get("VAT_PAYABLE") ?? 0),
 			).toBe(

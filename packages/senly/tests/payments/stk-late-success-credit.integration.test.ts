@@ -220,7 +220,7 @@ describe.skipIf(skip !== null)(
 			});
 			expect(await clearingLegsFor(intentId)).toEqual([
 				{
-					account: "MPESA_CLEARING",
+					account: "PROVIDER_CLEARING",
 					direction: "DEBIT",
 					amount: AMOUNT_KES * 100,
 				},

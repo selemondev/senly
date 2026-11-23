@@ -14,6 +14,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
+import { KES_MPESA } from "@/test-support/ledger-network";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -54,6 +55,7 @@ describe.skipIf(skip !== null)(
 			await postLedgerGroup(
 				kit.adapter,
 				paymentCapturedPosting({
+					...KES_MPESA,
 					amount: 1_000,
 					sourceId: stripPrefix(intent.id),
 				}),

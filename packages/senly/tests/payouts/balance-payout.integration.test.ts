@@ -361,7 +361,7 @@ describe.skipIf(skip !== null)(
 				);
 				expect(settled).toEqual([
 					{
-						account: LedgerAccount.MPESA_B2C_UTILITY,
+						account: LedgerAccount.PROVIDER_PAYOUT_FLOAT,
 						direction: "CREDIT",
 						amount: PAYOUT,
 						source_type: "payout",

@@ -23,6 +23,7 @@ import {
 	refundSettledPosting,
 } from "@/core/ledger/postings";
 import { resolveRefundTaxPortion } from "@/core/payments/refund-ledger";
+import { KES_MPESA, KES_DARAJA } from "@/test-support/ledger-network";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -71,7 +72,7 @@ describe.skipIf(skip !== null)("refund tax portion (real PostgreSQL)", () => {
 		);
 		await postLedgerGroup(
 			kit.adapter,
-			paymentCapturedPosting({ ...capture, sourceId: intent.id }),
+			paymentCapturedPosting({ ...KES_MPESA, ...capture, sourceId: intent.id }),
 		);
 		return { customer, intent };
 	};
@@ -106,7 +107,12 @@ describe.skipIf(skip !== null)("refund tax portion (real PostgreSQL)", () => {
 			);
 			await postLedgerGroup(
 				kit.adapter,
-				refundSettledPosting({ amount, tax, sourceId: created.id }),
+				refundSettledPosting({
+					...KES_DARAJA,
+					amount,
+					tax,
+					sourceId: created.id,
+				}),
 			);
 		});
 	};

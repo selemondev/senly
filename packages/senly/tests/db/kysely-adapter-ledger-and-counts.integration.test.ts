@@ -50,11 +50,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 						entry_group_id: entryGroupId,
 						account:
 							leg.direction === LedgerDirection.DEBIT
-								? LedgerAccount.MPESA_CLEARING
+								? LedgerAccount.PROVIDER_CLEARING
 								: LedgerAccount.REVENUE,
 						direction: leg.direction,
 						amount: leg.amount,
 						currency: "KES",
+						provider: leg.direction === LedgerDirection.DEBIT ? "DARAJA" : null,
 						source_type: "manual_test",
 						source_id: entryGroupId,
 					},

@@ -11,6 +11,7 @@ import {
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
+import { KES_MPESA } from "@/test-support/ledger-network";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -39,6 +40,7 @@ describe.skipIf(skip !== null)(
 				await postLedgerGroup(
 					kit.adapter,
 					paymentCapturedPosting({
+						...KES_MPESA,
 						amount: 1000,
 						tax: 160,
 						sourceId: `pi_${index}`,
@@ -53,8 +55,9 @@ describe.skipIf(skip !== null)(
 		) =>
 			kit.pool.query(
 				`insert into ledger_entries
-				   (id, entry_group_id, account, direction, amount, currency, source_type, source_id)
-				 select gen_random_uuid(), $1, (leg->>0)::ledger_account, (leg->>1)::ledger_direction, (leg->>2)::int, 'KES', 'manual', 'tamper'
+				   (id, entry_group_id, account, direction, amount, currency, source_type, source_id, provider)
+				 select gen_random_uuid(), $1, (leg->>0)::ledger_account, (leg->>1)::ledger_direction, (leg->>2)::int, 'KES', 'manual', 'tamper',
+						case when leg->>0 like 'PROVIDER%' then 'DARAJA' end
 				   from jsonb_array_elements($2::jsonb) as leg`,
 				[groupId, JSON.stringify(legs)],
 			);
@@ -67,7 +70,7 @@ describe.skipIf(skip !== null)(
 			const badGroup = "00000000-0000-4000-8000-000000000003";
 			await insertGroup(badGroup, [
 				["REVENUE", "DEBIT", 5000],
-				["MPESA_CLEARING", "CREDIT", 1],
+				["PROVIDER_CLEARING", "CREDIT", 1],
 			]);
 
 			const violations = await checkLedgerConservation(kit.adapter);
@@ -102,7 +105,7 @@ describe.skipIf(skip !== null)(
 		test("catches tax liability breaches across the whole ledger", async () => {
 			await insertGroup("00000000-0000-4000-8000-000000000004", [
 				["VAT_PAYABLE", "DEBIT", 60 * 160 + 1],
-				["MPESA_CLEARING", "CREDIT", 60 * 160 + 1],
+				["PROVIDER_CLEARING", "CREDIT", 60 * 160 + 1],
 			]);
 
 			const details = (await checkLedgerConservation(kit.adapter))

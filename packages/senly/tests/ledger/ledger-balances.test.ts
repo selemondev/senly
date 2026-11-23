@@ -3,12 +3,14 @@ import { describe, expect, it } from "vitest";
 import { buildLedgerBalances } from "@/core/ledger/balances";
 import { buildRevenueReport } from "@/core/reports/build";
 import { ledgerBalanceRequestSchema } from "@/core/schemas";
-import type { DBAdapter } from "@/core/types/db/adapter";
+import type { DBAdapter, Where } from "@/core/types/db/adapter";
+import { partialFake } from "@/test-support/partial-fake";
 
 type Row = {
 	account: string;
 	direction: string;
 	amount: number;
+	currency: string;
 	created_at: Date;
 };
 
@@ -17,51 +19,68 @@ const row = (
 	direction: string,
 	amount: number,
 	at: string,
-): Row => ({ account, direction, amount, created_at: new Date(at) });
+	currency = "KES",
+): Row => ({ account, direction, amount, currency, created_at: new Date(at) });
 
 const rows: Row[] = [
-	row("MPESA_CLEARING", "DEBIT", 150_000, "2026-01-10T08:00:00Z"),
+	row("PROVIDER_CLEARING", "DEBIT", 150_000, "2026-01-10T08:00:00Z"),
 	row("REVENUE", "CREDIT", 129_310, "2026-01-10T08:00:00Z"),
 	row("VAT_PAYABLE", "CREDIT", 20_690, "2026-01-10T08:00:00Z"),
-	row("MPESA_CLEARING", "CREDIT", 50_000, "2026-01-20T08:00:00Z"),
+	row("PROVIDER_CLEARING", "CREDIT", 50_000, "2026-01-20T08:00:00Z"),
 	row("REVENUE", "DEBIT", 43_103, "2026-01-20T08:00:00Z"),
 	row("VAT_PAYABLE", "DEBIT", 6_897, "2026-01-20T08:00:00Z"),
-	row("MPESA_CLEARING", "DEBIT", 70_000, "2026-02-03T08:00:00Z"),
+	row("PROVIDER_CLEARING", "DEBIT", 70_000, "2026-02-03T08:00:00Z"),
 	row("REVENUE", "CREDIT", 70_000, "2026-02-03T08:00:00Z"),
+	row("PROVIDER_CLEARING", "DEBIT", 9_999, "2026-01-12T08:00:00Z", "USD"),
+	row("REVENUE", "CREDIT", 9_999, "2026-01-12T08:00:00Z", "USD"),
 ];
 
-const adapterOver = (entries: Row[]) =>
-	({
-		sumBy: async (input: {
-			model: string;
-			groupBy: string;
-			field: string;
-			where?: { field: string; value: unknown; operator?: string }[];
-		}) => {
-			if (input.model !== "ledger_entries") return [];
-			const sums = new Map<string, number>();
-			for (const entry of entries) {
-				const matches = (input.where ?? []).every((clause) => {
-					const actual = (entry as unknown as Record<string, unknown>)[
-						clause.field
-					];
-					if (clause.operator === "gte") {
-						return (actual as Date) >= (clause.value as Date);
-					}
-					if (clause.operator === "lt") {
-						return (actual as Date) < (clause.value as Date);
-					}
-					return actual === clause.value;
-				});
-				if (!matches) continue;
-				const key = String(
-					(entry as unknown as Record<string, unknown>)[input.groupBy],
-				);
-				sums.set(key, (sums.get(key) ?? 0) + entry.amount);
+type GroupInput = {
+	model: string;
+	groupBy: string;
+	where?: Where[] | undefined;
+};
+
+const groupOver = (
+	entries: Row[],
+	input: GroupInput,
+	add: (entry: Row) => number,
+) => {
+	const totals = new Map<string, number>();
+	if (input.model !== "ledger_entries") return totals;
+	for (const entry of entries) {
+		const fields = new Map<string, unknown>(Object.entries(entry));
+		const matches = (input.where ?? []).every((clause) => {
+			const actual = fields.get(clause.field);
+			if (clause.operator === "gte" || clause.operator === "lt") {
+				if (!(actual instanceof Date) || !(clause.value instanceof Date)) {
+					return false;
+				}
+				return clause.operator === "gte"
+					? actual >= clause.value
+					: actual < clause.value;
 			}
-			return [...sums].map(([key, sum]) => ({ key, sum }));
-		},
-	}) as unknown as DBAdapter;
+			return actual === clause.value;
+		});
+		if (!matches) continue;
+		const key = String(fields.get(input.groupBy));
+		totals.set(key, (totals.get(key) ?? 0) + add(entry));
+	}
+	return totals;
+};
+
+const adapterOver = (entries: Row[]) =>
+	partialFake<DBAdapter>({
+		sumBy: async (input) =>
+			[...groupOver(entries, input, (entry) => entry.amount)].map(
+				([key, sum]) => ({ key, sum }),
+			),
+		countBy: async (input) =>
+			[...groupOver(entries, input, () => 1)].map(([key, count]) => ({
+				key,
+				count,
+			})),
+	});
 
 const unix = (iso: string) => Date.parse(iso) / 1000;
 const JANUARY = {

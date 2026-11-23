@@ -15,7 +15,7 @@ describe("mutation kills — I1 conservation boundary", () => {
 		const legs: LedgerLeg[] = [
 			{
 				entryGroupId: "g0",
-				account: "MPESA_CLEARING",
+				account: "PROVIDER_CLEARING",
 				direction: "DEBIT",
 				amount: 0,
 				currency: "KES",

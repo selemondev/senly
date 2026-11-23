@@ -1,5 +1,5 @@
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
-import { LedgerAccount, LedgerDirection } from "@senly/shared";
+import { Currency, LedgerAccount, LedgerDirection } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
@@ -7,7 +7,7 @@ import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { postLedgerGroup } from "@/core/ledger/ledger-writer";
+import { type LedgerLeg, postLedgerGroup } from "@/core/ledger/ledger-writer";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
@@ -50,16 +50,18 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await Promise.allSettled([pg?.teardown(), mysql?.teardown()]);
 		}, 60_000);
 
-		const legs = [
+		const legs: LedgerLeg[] = [
 			{
 				account: LedgerAccount.CUSTOMER_RECEIVABLE,
 				direction: LedgerDirection.DEBIT,
 				amount: ABOVE_INT32,
+				currency: Currency.KES,
 			},
 			{
 				account: LedgerAccount.REVENUE,
 				direction: LedgerDirection.CREDIT,
 				amount: ABOVE_INT32,
+				currency: Currency.KES,
 			},
 		];
 

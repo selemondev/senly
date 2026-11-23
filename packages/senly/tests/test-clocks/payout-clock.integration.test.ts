@@ -170,7 +170,7 @@ describe.skipIf(unavailable !== null)(
 
 			expect(await ledgerLegs(payout.id)).toEqual([
 				{
-					account: LedgerAccount.MPESA_B2C_UTILITY,
+					account: LedgerAccount.PROVIDER_PAYOUT_FLOAT,
 					direction: LedgerDirection.CREDIT,
 					amount: AMOUNT,
 				},
