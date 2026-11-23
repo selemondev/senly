@@ -213,6 +213,10 @@ export class ProviderRegistry {
 		return this.find(id, testClockId) !== undefined;
 	}
 
+	registeredAdapter(id: string): PaymentProviderAdapter | undefined {
+		return this.adapters.get(id) ?? this.twins.get(id) ?? this.retired.get(id);
+	}
+
 	ids(): readonly string[] {
 		return [...this.adapters.keys()];
 	}

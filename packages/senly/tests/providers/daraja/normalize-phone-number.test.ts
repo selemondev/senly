@@ -27,9 +27,14 @@ describe("phone numbers sent to M-PESA", () => {
 		});
 	});
 
-	test("normalizePhoneNumber refuses a Kenyan landline number", () => {
+	test("normalizePhoneNumber refuses a Kenyan landline number with M-PESA's next steps", () => {
 		expect(thrown(() => normalizePhoneNumber("254202345678"))).toMatchObject({
 			errorCode: "invalid_phone_number",
+			guidance: {
+				action:
+					"Show the customer message and collect a Safaricom number in the format 2547XXXXXXXX or 2541XXXXXXXX.",
+				agent: { retry: "new_payment", needs_customer: true },
+			},
 		});
 	});
 

@@ -1,8 +1,4 @@
-import {
-	ApiError,
-	paymentErrorFor,
-	TestClockNotFoundError,
-} from "@senly/errors";
+import { ApiError, TestClockNotFoundError } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import { refundLifecycle } from "@senly/machines/refund/refund.transition.machine";
 import {
@@ -36,6 +32,7 @@ import {
 	type VoidInvoiceWriter,
 	voidInvoiceInTransaction,
 } from "@/core/invoices/void-invoice";
+import { paymentErrorForOwner } from "@/core/payments/provider-errors";
 import { returnRefundBalance } from "@/core/payments/refund-balance";
 import {
 	isReconciliationPending,
@@ -475,11 +472,11 @@ export const deleteTestClockInTransaction = async (
 		) {
 			throw moneyInFlight(clock.id, { type: "refund", id: current.id });
 		}
-		const lastError = paymentErrorFor(
+		const lastError = paymentErrorForOwner(
+			context.paymentRegistry,
+			{ provider: current.provider },
 			"reversal_no_response",
 			now(),
-			null,
-			current.provider,
 		);
 		const refund = await internalAdapter.updateRefundStatusIfCurrent(
 			current.id,
@@ -611,11 +608,11 @@ export const deleteTestClockInTransaction = async (
 		) {
 			throw moneyInFlight(clock.id, { type: "payout", id: current.id });
 		}
-		const lastError = paymentErrorFor(
+		const lastError = paymentErrorForOwner(
+			context.paymentRegistry,
+			{ provider: current.provider },
 			"payout_no_response",
 			now(),
-			null,
-			current.provider,
 		);
 		const payout = await internalAdapter.updatePayoutStatusIfCurrent(
 			current.id,

@@ -580,6 +580,7 @@ describe.skipIf(skip !== null)("payout results (real PostgreSQL)", () => {
 	describe("an exhausted Result job", () => {
 		const exhaust = (payoutId: string, eventId: string) =>
 			markPayoutResultExhausted(
+				h.context.paymentRegistry,
 				h.kit.internalAdapter,
 				h.kit.adapter,
 				payoutId,

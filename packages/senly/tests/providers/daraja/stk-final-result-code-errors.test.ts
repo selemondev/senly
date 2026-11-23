@@ -1,4 +1,4 @@
-import { createPaymentError } from "@senly/errors";
+import { MPESA_ERROR_SOURCE, providerPaymentError } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
@@ -11,7 +11,8 @@ describe("STK ResultCodes that end a payment", () => {
 		"STK ResultCode %s that fails a payment stores a named payment error, not unknown_error",
 		(code) => {
 			expect(
-				createPaymentError(PaymentProviders.DARAJA, code, AT).code,
+				providerPaymentError("collect", code, AT, MPESA_ERROR_SOURCE).error
+					.code,
 			).not.toBe("unknown_error");
 		},
 	);

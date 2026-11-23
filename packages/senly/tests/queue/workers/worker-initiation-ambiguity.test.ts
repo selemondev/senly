@@ -28,12 +28,14 @@ import {
 	fakeTransactionAdapter,
 	withInitiationClaim,
 } from "@/test-support/initiation-claim";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
 	options: {},
 	logger: console,
 	adapter: fakeTransactionAdapter,
+	paymentRegistry: createTestPaymentRegistry(),
 } as never;
 
 describe("classifyProviderInitiationFailure", () => {

@@ -1,11 +1,11 @@
 import type { RequestContext } from "@better-fetch/fetch";
 import {
 	ApiError,
-	createAccountBalanceError,
-	createPayoutError,
-	createProviderError,
+	MPESA_ERROR_SOURCE,
+	type PaymentErrorDefinition,
+	providerPaymentError,
 } from "@senly/errors";
-import { PaymentProviders } from "@senly/shared";
+import type { ErrorGuidance } from "@senly/errors/types";
 import type { Status } from "better-call";
 import * as z from "zod";
 
@@ -87,54 +87,65 @@ import {
 	resolveReversalUrls,
 	resolveTransactionStatusUrls,
 } from "./utils";
+const guidanceOf = (definition: PaymentErrorDefinition): ErrorGuidance => ({
+	action: definition.action,
+	agent: definition.agent,
+});
+
 export const DarajaProviderError = (
 	rawCode: string | number,
 	status?: number,
 	providerMessage?: string,
 ): never => {
-	const { error } = createProviderError(PaymentProviders.DARAJA, rawCode);
-	throw new ApiError(
+	const { error, definition } = providerPaymentError(
+		"collect",
+		rawCode,
+		realClock.now(),
+		MPESA_ERROR_SOURCE,
+	);
+	const refusal = new ApiError(
 		providerMessage ?? error.message,
 		error.code,
-		(status ?? error.statusCode) as Status,
+		// SAFETY: every payment error statusCode is a literal HTTP status that better-call's Status union lists.
+		(status ?? definition.statusCode) as Status,
 		{
-			type: error.type,
+			type: definition.type,
 			action: error.action,
 			url: error.url,
 			provider_code: error.provider_code,
 		},
 	);
+	refusal.guidance = guidanceOf(definition);
+	throw refusal;
 };
 
 const B2C_APP: DarajaApp = "b2c";
 
-const refuseB2CPayment = (resultCode: string): never => {
-	const refusal = createPayoutError(
-		PaymentProviders.DARAJA,
+const refuseWith = (
+	context: "payout" | "balance",
+	resultCode: string,
+): never => {
+	const { error, definition } = providerPaymentError(
+		context,
 		resultCode,
 		realClock.now(),
+		MPESA_ERROR_SOURCE,
 	);
-	throw new ApiError(refusal.message, refusal.code, 502, {
-		type: refusal.type,
-		action: refusal.action,
-		url: refusal.url,
-		provider_code: refusal.provider_code,
+	const refusal = new ApiError(error.message, error.code, 502, {
+		type: error.type,
+		action: error.action,
+		url: error.url,
+		provider_code: error.provider_code,
 	});
+	refusal.guidance = guidanceOf(definition);
+	throw refusal;
 };
 
-const refuseAccountBalanceQuery = (resultCode: string): never => {
-	const refusal = createAccountBalanceError(
-		PaymentProviders.DARAJA,
-		resultCode,
-		realClock.now(),
-	);
-	throw new ApiError(refusal.message, refusal.code, 502, {
-		type: refusal.type,
-		action: refusal.action,
-		url: refusal.url,
-		provider_code: refusal.provider_code,
-	});
-};
+const refuseB2CPayment = (resultCode: string): never =>
+	refuseWith("payout", resultCode);
+
+const refuseAccountBalanceQuery = (resultCode: string): never =>
+	refuseWith("balance", resultCode);
 
 const darajaErrorBodySchema = z.object({
 	errorCode: z.string().trim().min(1).optional().catch(undefined),

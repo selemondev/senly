@@ -1,4 +1,4 @@
-import { paymentErrorFor } from "@senly/errors";
+import { MPESA_ERROR_SOURCE, paymentErrorFor } from "@senly/errors";
 import { PaymentIntentStatus, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -134,7 +134,11 @@ describe.skipIf(skip !== null)(
 			);
 			const now = rows[0]!.frozen_time;
 			const endedAt = new Date(now.getTime() - minutesAgo * MINUTE);
-			const lastError = paymentErrorFor("payment_status_unknown", endedAt);
+			const lastError = paymentErrorFor(
+				"payment_status_unknown",
+				endedAt,
+				MPESA_ERROR_SOURCE,
+			);
 			await app.context.internalAdapter.updatePaymentIntent(intentId, {
 				last_error: lastError,
 			});

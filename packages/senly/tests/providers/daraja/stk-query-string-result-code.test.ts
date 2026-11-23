@@ -1,4 +1,4 @@
-import { createPaymentError } from "@senly/errors";
+import { MPESA_ERROR_SOURCE, providerPaymentError } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
 import { describe, expect, test, vi } from "vitest";
 
@@ -80,11 +80,12 @@ describe("STK status check with a non-numeric final ResultCode", () => {
 		const callback = add.mock.calls.find(([, job]) => job !== undefined)?.[1];
 		expect(callback).toBeDefined();
 		expect(
-			createPaymentError(
-				PaymentProviders.DARAJA,
+			providerPaymentError(
+				"collect",
 				callback!.data.result_code,
 				AT,
-			).provider_code,
+				MPESA_ERROR_SOURCE,
+			).error.provider_code,
 		).toBe("SFC_IC0003");
 	});
 

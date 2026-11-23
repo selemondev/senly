@@ -1,7 +1,7 @@
-import { paymentErrorFor } from "@senly/errors";
 import { PayoutStatus } from "@senly/shared";
 
 import { realClock } from "@/core/context/clock";
+import { paymentErrorForOwner } from "@/core/payments/provider-errors";
 import type { DarajaDirectClient } from "@/core/providers/daraja";
 import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
@@ -46,7 +46,7 @@ const isAwaitingOperator = (payout: PayoutRecord) =>
 
 export const handlePayoutStatusCheck = async (
 	data: PayoutStatusCheckJobData,
-	context: Pick<PaymentContext, "options" | "logger">,
+	context: Pick<PaymentContext, "options" | "logger" | "paymentRegistry">,
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	darajaClientFor: (testClockId: string | null) => DarajaDirectClient,
@@ -70,11 +70,11 @@ export const handlePayoutStatusCheck = async (
 			payout.id,
 			{ type: "OUTCOME_UNKNOWN" },
 			(current) => ({
-				last_error: paymentErrorFor(
+				last_error: paymentErrorForOwner(
+					context.paymentRegistry,
+					{ provider: current.provider },
 					"payout_outcome_unknown",
 					realClock.now(),
-					null,
-					current.provider,
 				),
 				provider_metadata: {
 					...(current.provider_metadata as Record<string, unknown>),

@@ -60,6 +60,7 @@ import {
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import {
 	createInactivePaymentRegistry,
+	createRetiredDarajaRegistry,
 	inactiveRefusal,
 } from "@/test-support/inactive-payment-registry";
 import { KES_MPESA } from "@/test-support/ledger-network";
@@ -563,7 +564,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 
 		const cause = await retryUntilExhausted(refundId, {
 			...context,
-			paymentRegistry: createInactivePaymentRegistry(),
+			paymentRegistry: createRetiredDarajaRegistry(),
 		});
 		const refund = await kit.internalAdapter.findRefundById(refundId);
 

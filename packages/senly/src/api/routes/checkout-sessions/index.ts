@@ -95,6 +95,10 @@ import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
 import { refuseAmountNotWholeShillings } from "@/core/payments/money-scale";
 import type { PaymentRoute } from "@/core/payments/payment-method-router";
+import {
+	paymentErrorSource,
+	type PaymentErrorRegistry,
+} from "@/core/payments/provider-errors";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import { hasStkStatusCheckEnded } from "@/core/payments/stk-status-check";
 import {
@@ -382,7 +386,10 @@ const priceSession = async (
 };
 
 const buildPublicSession = async (
-	context: Pick<PaymentContext, "adapter" | "internalAdapter" | "options">,
+	context: Pick<
+		PaymentContext,
+		"adapter" | "internalAdapter" | "options" | "paymentRegistry"
+	>,
 	session: CheckoutSessionResponse,
 ): Promise<CheckoutSessionPublicResponse> => {
 	const { totals, discounts } = await priceSession(context, session);
@@ -451,6 +458,7 @@ const buildPublicSession = async (
 		completed_at: session.completed_at,
 		payment: await findPublicPayment(
 			context.internalAdapter,
+			context.paymentRegistry,
 			session.payment_intent_id,
 		),
 	};
@@ -458,6 +466,7 @@ const buildPublicSession = async (
 
 const findPublicPayment = async (
 	internalAdapter: InternalAdapter,
+	paymentRegistry: PaymentErrorRegistry,
 	paymentIntentId: string | null,
 ): Promise<CheckoutSessionPublicResponse["payment"]> => {
 	if (!paymentIntentId) return null;
@@ -470,7 +479,10 @@ const findPublicPayment = async (
 	return {
 		status: intent.status,
 		failure_code: failureCode,
-		failure_message: customerPaymentMessage(failureCode),
+		failure_message: customerPaymentMessage(
+			failureCode,
+			paymentErrorSource(paymentRegistry, { provider: intent.provider }),
+		),
 	};
 };
 

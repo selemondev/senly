@@ -1,4 +1,3 @@
-import { paymentErrorFor } from "@senly/errors";
 import { refundLifecycle } from "@senly/machines/refund/refund.transition.machine";
 import type {
 	RefundReversalEvent,
@@ -13,6 +12,10 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now, realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
+import {
+	paymentErrorForOwner,
+	type PaymentErrorRegistry,
+} from "@/core/payments/provider-errors";
 import { whenSendStateUnreadable } from "@/core/payments/send-state";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { isInitiationOutcomeUnknown } from "@/core/providers/daraja/initiation-outcome";
@@ -434,6 +437,7 @@ export const claimReversalRequest = (
 	);
 
 export const failUnsentRefund = (
+	registry: PaymentErrorRegistry,
 	adapter: DBAdapter,
 	internalAdapter: InternalAdapter,
 	refundId: string,
@@ -449,11 +453,11 @@ export const failUnsentRefund = (
 		execute: async () => {
 			const current = await internalAdapter.lockRefund(refundId);
 			if (!current || !isRefundUnsent(current)) return null;
-			const lastError = paymentErrorFor(
+			const lastError = paymentErrorForOwner(
+				registry,
+				{ provider: current.provider },
 				"refund_initiation_failed",
 				realClock.now(),
-				null,
-				current.provider,
 			);
 			const refund = await internalAdapter.updateRefundStatusIfCurrent(
 				refundId,
@@ -521,7 +525,7 @@ export const hasUnreadableReversalState = (refund: {
 	});
 
 export const holdRefundSendState = async (
-	context: Pick<PaymentContext, "logger">,
+	context: Pick<PaymentContext, "logger" | "paymentRegistry">,
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	refundId: string,
@@ -538,11 +542,11 @@ export const holdRefundSendState = async (
 				return null;
 			}
 			return internalAdapter.updateRefund(refundId, {
-				last_error: paymentErrorFor(
+				last_error: paymentErrorForOwner(
+					context.paymentRegistry,
+					{ provider: refund.provider },
 					"send_state_unreadable",
 					realClock.now(),
-					null,
-					refund.provider,
 				),
 			});
 		},
@@ -571,6 +575,7 @@ const isUnconfirmedReversal = (refund: RefundResponse, nowMs: number) => {
 };
 
 export const flagUnconfirmedReversal = async (
+	registry: PaymentErrorRegistry,
 	adapter: DBAdapter,
 	internalAdapter: InternalAdapter,
 	refund: RefundResponse,
@@ -588,11 +593,11 @@ export const flagUnconfirmedReversal = async (
 			(current) =>
 				isUnconfirmedReversal(current, nowMs)
 					? {
-							last_error: paymentErrorFor(
+							last_error: paymentErrorForOwner(
+								registry,
+								{ provider: current.provider },
 								"reversal_unconfirmed",
 								new Date(nowMs),
-								null,
-								current.provider,
 							),
 							provider_metadata: {
 								...(current.provider_metadata as Record<string, unknown>),

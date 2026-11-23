@@ -1,4 +1,3 @@
-import { createPayoutError, paymentErrorFor } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import { ProviderEventRecordStatus } from "@senly/machines/provider_event_record/provider_event_record.machine";
 import {
@@ -13,6 +12,11 @@ import { runWithTransaction } from "@/core/context";
 import { now, realClock } from "@/core/context/clock";
 import { runCustomerBalanceEffects } from "@/core/customer-balance";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import {
+	paymentErrorForOwner,
+	type PaymentErrorRegistry,
+	providerResultError,
+} from "@/core/payments/provider-errors";
 import { recordCallbackOutcome } from "@/core/providers/daraja/callback-log";
 import {
 	runOnRowClock,
@@ -219,11 +223,11 @@ const applyPayoutResult = async (
 								},
 								...(status === PayoutStatus.CANCELED
 									? {
-											last_error: paymentErrorFor(
+											last_error: paymentErrorForOwner(
+												context.paymentRegistry,
+												{ provider: current.provider },
 												"payout_late_success",
 												realClock.now(),
-												null,
-												current.provider,
 											),
 										}
 									: {}),
@@ -251,11 +255,11 @@ const applyPayoutResult = async (
 						) {
 							return flagReview(
 								AMOUNT_MISMATCH_REASON,
-								paymentErrorFor(
+								paymentErrorForOwner(
+									context.paymentRegistry,
+									{ provider: current.provider },
 									"payout_amount_mismatch",
 									realClock.now(),
-									null,
-									current.provider,
 								),
 							);
 						}
@@ -267,8 +271,10 @@ const applyPayoutResult = async (
 					}
 
 					if (current.status !== PayoutStatus.PROCESSING) return ignored();
-					const lastError = createPayoutError(
-						data.provider,
+					const lastError = providerResultError(
+						context,
+						{ provider: data.provider },
+						"payout",
 						String(data.result_code),
 						realClock.now(),
 					);
@@ -454,6 +460,7 @@ export const handlePayoutResult = async (
 };
 
 export const markPayoutResultExhausted = (
+	registry: PaymentErrorRegistry,
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	payoutId: string,
@@ -464,11 +471,11 @@ export const markPayoutResultExhausted = (
 		if (!payout || payout.status !== PayoutStatus.PROCESSING) return;
 		const flaggedAt = realClock.now();
 		await internalAdapter.updatePayout(payoutId, {
-			last_error: paymentErrorFor(
+			last_error: paymentErrorForOwner(
+				registry,
+				{ provider: payout.provider },
 				"payout_result_unapplied",
 				flaggedAt,
-				null,
-				payout.provider,
 			),
 			provider_metadata: {
 				...(payout.provider_metadata as Record<string, unknown>),

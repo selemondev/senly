@@ -1,8 +1,11 @@
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 
-import { ApiError, createProviderError } from "@senly/errors";
-import { PaymentProviders } from "@senly/shared";
+import {
+	ApiError,
+	MPESA_ERROR_SOURCE,
+	paymentErrorDefinitionFor,
+} from "@senly/errors";
 
 import { envText } from "@/core/providers/catalog";
 import {
@@ -109,12 +112,22 @@ export const normalizePhoneNumber = (phoneNumber: string): string => {
 	const normalized = tryNormalizePhoneNumber(phoneNumber);
 	if (normalized) return normalized;
 
-	const { error } = createProviderError(PaymentProviders.DARAJA, "400.002.02");
-	throw new ApiError(NOT_A_MOBILE_NUMBER_MESSAGE, error.code, 400, {
-		type: error.type,
-		action: error.action,
-		url: error.url,
-	});
+	const definition = paymentErrorDefinitionFor(
+		"invalid_phone_number",
+		MPESA_ERROR_SOURCE,
+	);
+	const error = new ApiError(
+		NOT_A_MOBILE_NUMBER_MESSAGE,
+		definition.code,
+		400,
+		{
+			type: definition.type,
+			action: definition.action,
+			url: definition.url,
+		},
+	);
+	error.guidance = { action: definition.action, agent: definition.agent };
+	throw error;
 };
 
 const resolveDarajaPathUrl = (

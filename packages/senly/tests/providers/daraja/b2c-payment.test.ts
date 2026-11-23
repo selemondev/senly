@@ -1,4 +1,8 @@
-import { type ApiError, createPayoutError } from "@senly/errors";
+import {
+	type ApiError,
+	MPESA_ERROR_SOURCE,
+	providerPaymentError,
+} from "@senly/errors";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { darajaCallbackOutcome } from "@/core/providers/daraja/callback-log";
@@ -365,11 +369,15 @@ describe("B2C error map", () => {
 		["SFC_IC0003", "payout_initiator_rejected"],
 		["500.002.1001", "duplicate_transaction"],
 	])("B2C code %s maps to %s", (code, expected) => {
-		expect(createPayoutError("DARAJA", code, AT).code).toBe(expected);
+		expect(
+			providerPaymentError("payout", code, AT, MPESA_ERROR_SOURCE).error.code,
+		).toBe(expected);
 	});
 
 	it("2001 means invalid initiator information for B2C, not a wrong PIN", () => {
-		expect(createPayoutError("DARAJA", "2001", AT)).toMatchObject({
+		expect(
+			providerPaymentError("payout", "2001", AT, MPESA_ERROR_SOURCE).error,
+		).toMatchObject({
 			type: "authentication_error",
 			code: "payout_initiator_rejected",
 			provider_code: "2001",
@@ -377,12 +385,20 @@ describe("B2C error map", () => {
 	});
 
 	it("an unlisted code becomes unknown_error", () => {
-		expect(createPayoutError("DARAJA", "99999", AT).code).toBe("unknown_error");
+		expect(
+			providerPaymentError("payout", "99999", AT, MPESA_ERROR_SOURCE).error
+				.code,
+		).toBe("unknown_error");
 	});
 
 	it("every B2C error has a message, action and docs URL that name no customer payment", () => {
 		for (const code of ["1", "2001", "8006", "11", "2", "4", "2040"]) {
-			const error = createPayoutError("DARAJA", code, AT);
+			const error = providerPaymentError(
+				"payout",
+				code,
+				AT,
+				MPESA_ERROR_SOURCE,
+			).error;
 			for (const field of [error.message, error.action, error.url]) {
 				expect(field.trim()).not.toBe("");
 			}

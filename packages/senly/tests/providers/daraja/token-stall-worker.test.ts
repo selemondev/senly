@@ -24,6 +24,7 @@ import type {
 import { shutdownBreakers } from "@/test-support/daraja";
 import { partialFake } from "@/test-support/partial-fake";
 import type { Fake } from "@/test-support/partial-fake";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const recordedUpdate = z.looseObject({
 	provider_metadata: z
@@ -142,6 +143,7 @@ describe("a token stall under the real Daraja breaker", () => {
 					options: {},
 					logger: console,
 					adapter: claim.fakeTransactionAdapter,
+					paymentRegistry: createTestPaymentRegistry(),
 				}),
 				partialFake<InternalAdapter>(adapter),
 				partialFake<InternalQueues>({}),

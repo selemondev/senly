@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 
-import { ApiError, createPayoutError } from "@senly/errors";
+import {
+	ApiError,
+	MPESA_ERROR_SOURCE,
+	providerPaymentError,
+} from "@senly/errors";
 import { Currency, PaymentProviders } from "@senly/shared";
 import type { Mock } from "vitest";
 import { vi } from "vitest";
@@ -25,6 +29,7 @@ import type {
 	PayoutResultJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 import {
 	createFakeDarajaClient,
@@ -68,11 +73,12 @@ export const ack = (
 });
 
 export const b2cRefusal = (resultCode: string) => {
-	const refusal = createPayoutError(
-		PaymentProviders.DARAJA,
+	const refusal = providerPaymentError(
+		"payout",
 		resultCode,
 		new Date(),
-	);
+		MPESA_ERROR_SOURCE,
+	).error;
 	return new ApiError(refusal.message, refusal.code, 502, {
 		type: refusal.type,
 		action: refusal.action,
@@ -170,6 +176,7 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		adapter: kit.adapter,
 		internalAdapter: kit.internalAdapter,
 		internalQueues: queues,
+		paymentRegistry: createTestPaymentRegistry(),
 		runtimeEvents: { emit: <T>(value: T) => value },
 		requestId: "payout-test",
 		plugins: [],

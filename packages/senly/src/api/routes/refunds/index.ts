@@ -1005,6 +1005,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 				);
 			} catch (error) {
 				const failed = await failUnsentRefund(
+					ctx.context.paymentRegistry,
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					result.id,
