@@ -893,19 +893,18 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 							(subscription_id ? stripPrefix(subscription_id) : null);
 
 					if (sameRequest) {
+						const served = await servePaymentIntent(ctx.context, existing);
 						if (acquiredIdempotencyRecordId) {
 							await completeIdempotencyRecord(ctx.context, {
 								recordId: acquiredIdempotencyRecordId,
 								lockToken: acquiredIdempotencyLockToken!,
-								responseBody: existing,
+								responseBody: served,
 								responseStatus: 201,
 							});
 							acquiredIdempotencyRecordId = null;
 							acquiredIdempotencyLockToken = null;
 						}
-						return ctx.json(await servePaymentIntent(ctx.context, existing), {
-							status: 201,
-						});
+						return ctx.json(served, { status: 201 });
 					}
 
 					const reuse = new IdempotencyKeyReuseError(

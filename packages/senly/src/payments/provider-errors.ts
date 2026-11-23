@@ -47,31 +47,21 @@ const NEUTRAL_ERROR_SOURCE: PaymentErrorSource = {
 	},
 };
 
-const neutralErrorSource = (
-	owner: PaymentErrorOwner,
-	reason: string,
-): PaymentErrorSource => {
-	createPaymentLog({
-		action: "payment_error.neutral_wording",
-		provider: { provider: owner.provider },
-		details: { network: owner.network ?? null },
-	}).warn(
-		`${reason} Senly worded the payment error with core wording and no network name.`,
-	);
-	return NEUTRAL_ERROR_SOURCE;
+type ResolvedErrorSource = {
+	source: PaymentErrorSource;
+	neutralReason: string | null;
 };
 
-/** The wording source for a payment's errors: its provider's errors and its network's display name, or core wording when the provider or network is unknown. */
-export const paymentErrorSource = (
+const resolvePaymentErrorSource = (
 	registry: PaymentErrorRegistry,
 	owner: PaymentErrorOwner,
-): PaymentErrorSource => {
+): ResolvedErrorSource => {
 	const adapter = registry.errorWording(owner.provider);
 	if (adapter === undefined) {
-		return neutralErrorSource(
-			owner,
-			`Payment provider ${owner.provider} is not in this server's provider catalogue.`,
-		);
+		return {
+			source: NEUTRAL_ERROR_SOURCE,
+			neutralReason: `Payment provider ${owner.provider} is not in this server's provider catalogue.`,
+		};
 	}
 	const networks = adapter.describe().networks;
 	const storedNetwork = owner.network ?? null;
@@ -82,14 +72,36 @@ export const paymentErrorSource = (
 				: undefined
 			: networks.find(({ id }) => id === storedNetwork);
 	if (network === undefined) {
-		return neutralErrorSource(
-			owner,
-			storedNetwork === null
-				? `Payment provider ${owner.provider} serves ${networks.length} networks and the record stores none.`
-				: `Payment provider ${owner.provider} does not serve network ${storedNetwork}.`,
+		return {
+			source: NEUTRAL_ERROR_SOURCE,
+			neutralReason:
+				storedNetwork === null
+					? `Payment provider ${owner.provider} serves ${networks.length} networks and the record stores none.`
+					: `Payment provider ${owner.provider} does not serve network ${storedNetwork}.`,
+		};
+	}
+	return {
+		source: { networkName: network.name, errors: adapter.errors },
+		neutralReason: null,
+	};
+};
+
+/** The wording source for a payment's errors: its provider's errors and its network's display name, or core wording when the provider or network is unknown. */
+export const paymentErrorSource = (
+	registry: PaymentErrorRegistry,
+	owner: PaymentErrorOwner,
+): PaymentErrorSource => {
+	const { source, neutralReason } = resolvePaymentErrorSource(registry, owner);
+	if (neutralReason !== null) {
+		createPaymentLog({
+			action: "payment_error.neutral_wording",
+			provider: { provider: owner.provider },
+			details: { network: owner.network ?? null },
+		}).warn(
+			`${neutralReason} Senly worded the payment error with core wording and no network name.`,
 		);
 	}
-	return { networkName: network.name, errors: adapter.errors };
+	return source;
 };
 
 export const routeErrorSource = (route: PaymentRoute): PaymentErrorSource => ({
@@ -116,7 +128,8 @@ const servedPaymentError = <Stored>(
 	const stored = lastErrorSchema.safeParse(lastError);
 	if (!stored.success) return lastError;
 	const { code, timestamp } = stored.data;
-	const source = paymentErrorSource(registry, owner);
+	const { source, neutralReason } = resolvePaymentErrorSource(registry, owner);
+	if (neutralReason !== null) return lastError;
 	if (paymentErrorDefinitionFor(code, source).code !== code) return lastError;
 	const { type, message, action, agent, url } = paymentErrorFor(
 		code,
