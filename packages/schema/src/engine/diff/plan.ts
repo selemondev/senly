@@ -71,6 +71,8 @@ export interface DiffSchemaInput {
 	acceptDataLoss?: boolean;
 	/** Tables to rename in the database. Each pair must name a rename the plan would otherwise refuse. */
 	renames?: ReadonlyArray<{ from: string; to: string }>;
+	/** Undeclared tables a migration step drops after this plan, which the plan never reads as the old name of a new table. */
+	retiring?: ReadonlyArray<string>;
 }
 
 /** A rename pair that matches none of the renames a plan refuses. */
@@ -585,8 +587,9 @@ const planDiff = (input: DiffSchemaInput): MigrationPlan => {
 		};
 	});
 	const owners = input.live.owners;
+	const retiring = new Set(input.retiring);
 	const undeclared = input.live.tables.filter(
-		(table) => !declared.has(table.name),
+		(table) => !declared.has(table.name) && !retiring.has(table.name),
 	);
 	const renameSQL = (from: string, to: string): string =>
 		renameTableSQL(dialect, from, to);
