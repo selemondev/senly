@@ -405,7 +405,6 @@ export const normalizeTransactionStatusTimeout = (
 export { buildC2BValidationResponse };
 
 const UNRECORDED_STK_PROMPT_WINDOW_MS = 24 * 60 * 60_000;
-const UNRECORDED_STK_PROMPT_CANDIDATE_LIMIT = 500;
 
 const comparablePhone = (phoneNumber: string | undefined | null) => {
 	if (!phoneNumber) return null;
@@ -414,6 +413,11 @@ const comparablePhone = (phoneNumber: string | undefined | null) => {
 	} catch {
 		return null;
 	}
+};
+
+const storedPhoneSpellings = (phone: string) => {
+	const subscriber = phone.slice(3);
+	return [`+${phone}`, phone, `0${subscriber}`, subscriber];
 };
 
 export type StkPromptOwner = {
@@ -487,8 +491,8 @@ const findIntentForUnrecordedStkPrompt = async (
 	if (phone === null) return null;
 	const candidates = (
 		await context.internalAdapter.findPaymentIntentsAwaitingStkResult(
+			storedPhoneSpellings(phone),
 			new Date(realClock.now().getTime() - UNRECORDED_STK_PROMPT_WINDOW_MS),
-			UNRECORDED_STK_PROMPT_CANDIDATE_LIMIT,
 		)
 	).filter(
 		(intent) =>

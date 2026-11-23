@@ -1346,8 +1346,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		subscription_id: string,
 	): Promise<PaymentIntentResponse[]>;
 	findPaymentIntentsAwaitingStkResult(
+		phone_numbers: string[],
 		since: Date,
-		limit: number,
 	): Promise<PaymentIntentResponse[]>;
 	findLivePaymentIntentsInFlight(
 		customer_id: string,

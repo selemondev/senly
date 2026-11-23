@@ -427,26 +427,30 @@ export const createPaymentIntentsMethods = (
 			return marked;
 		},
 
-		findPaymentIntentsAwaitingStkResult: async (since: Date, limit: number) => {
-			const processing = await findMany(
-				"payment_intents",
-				[{ field: "status", value: PaymentIntentStatus.PROCESSING }],
-				{ limit },
-			);
+		findPaymentIntentsAwaitingStkResult: async (
+			phoneNumbers: string[],
+			since: Date,
+		) => {
+			const payer = {
+				field: "phone_number",
+				value: phoneNumbers,
+				operator: "in" as const,
+			};
+			const processing = await findAll("payment_intents", [
+				{ field: "status", value: PaymentIntentStatus.PROCESSING },
+				payer,
+			]);
 			const ended = [];
 			for (const status of [
 				PaymentIntentStatus.FAILED,
 				PaymentIntentStatus.CANCELED,
 			]) {
 				ended.push(
-					...(await findMany(
-						"payment_intents",
-						[
-							{ field: "status", value: status },
-							{ field: "created_at", value: since, operator: "gte" },
-						],
-						{ limit, sortBy: { field: "created_at", direction: "desc" } },
-					)),
+					...(await findAll("payment_intents", [
+						{ field: "status", value: status },
+						{ field: "created_at", value: since, operator: "gte" },
+						payer,
+					])),
 				);
 			}
 			return [
