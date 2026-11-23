@@ -19,6 +19,7 @@ export interface MigrationStep {
 	id: string;
 	position: StepPosition;
 	tables: readonly string[];
+	retires?: readonly string[];
 	window?: { table: string; size: number };
 	statements(dialect: SqlDialect, window: StepWindow | null): StepStatement[];
 	isApplied(query: QueryFn, dialect: SqlDialect): Promise<boolean>;

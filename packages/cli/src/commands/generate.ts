@@ -1,32 +1,23 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
-import {
-	type MigrationPlan,
-	type SchemaInput,
-	toSchemaIR,
-} from "@senly/schema/engine";
+import type { MigrationPlan } from "@senly/schema/engine";
 
-import type { LoadedConfig } from "../core/config";
 import { confirmDestructive } from "../core/confirm";
 import { nextStep } from "../core/errors";
 import { cli } from "../core/runner";
 import { defineCommand, type Warning } from "../framework/command";
 import { t } from "../framework/schema";
-import { pendingSteps, stepsBeforeDiff } from "../migrations/run-steps";
+import {
+	pendingSteps,
+	schemaTablesOf,
+	stepsBeforeDiff,
+} from "../migrations/run-steps";
 import { MIGRATION_STEPS } from "../migrations/steps";
 import type { SqlDialect } from "./database";
 import { damageHeadline, renderDamage, withMigrationPlan } from "./migration";
 
 const DEFAULT_DIR = "senly/migrations";
-
-const schemaTablesOf = (loaded: LoadedConfig): Set<string> =>
-	new Set(
-		// SAFETY: withMigrationPlan diffs this $schema as a SchemaInput; toSchemaIR throws on anything else.
-		toSchemaIR(loaded.instance.$schema as SchemaInput).tables.map(
-			(table) => table.name,
-		),
-	);
 
 export const renderMigrationSQL = (
 	plan: MigrationPlan,

@@ -1,9 +1,4 @@
-import {
-	type PlannedStatement,
-	type QueryFn,
-	type SchemaInput,
-	toSchemaIR,
-} from "@senly/schema/engine";
+import type { PlannedStatement, QueryFn } from "@senly/schema/engine";
 
 import { reportCancel } from "../core/abort";
 import type { LoadedConfig } from "../core/config";
@@ -17,6 +12,7 @@ import {
 	recordCreatedSteps,
 	runPendingSteps,
 	type StepRun,
+	schemaTablesOf,
 	stepsBeforeDiff,
 	stepsWithoutTables,
 } from "../migrations/run-steps";
@@ -44,12 +40,7 @@ const stepRunFor = (
 	query,
 	dialect,
 	steps: MIGRATION_STEPS,
-	// SAFETY: diffSchema reads the same value as a schema; toSchemaIR throws on anything that is not one.
-	schemaTables: new Set(
-		toSchemaIR(loaded.instance.$schema as SchemaInput).tables.map(
-			(table) => table.name,
-		),
-	),
+	schemaTables: schemaTablesOf(loaded),
 	rerun,
 });
 

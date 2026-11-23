@@ -2,9 +2,14 @@ import {
 	canTransitionMigrationStep,
 	transitionMigrationStep,
 } from "@senly/machines";
-import type { QueryFn } from "@senly/schema/engine";
+import {
+	type QueryFn,
+	type SchemaInput,
+	toSchemaIR,
+} from "@senly/schema/engine";
 
 import type { SqlDialect } from "../commands/database";
+import type { LoadedConfig } from "../core/config";
 import { CliError } from "../core/errors";
 import { plain } from "../core/redact";
 import type { MigrationStep, StepPosition, StepWindow } from "./step";
@@ -25,6 +30,14 @@ const MYSQL_ISOLATION_LEVELS: Record<string, string> = {
 	"REPEATABLE-READ": "repeatable read",
 	SERIALIZABLE: "serializable",
 };
+
+export const schemaTablesOf = (loaded: LoadedConfig): Set<string> =>
+	new Set(
+		// SAFETY: withMigrationPlan diffs this $schema as a SchemaInput; toSchemaIR throws on anything else.
+		toSchemaIR(loaded.instance.$schema as SchemaInput).tables.map(
+			(table) => table.name,
+		),
+	);
 
 export interface StepRun {
 	query: QueryFn;
@@ -185,6 +198,9 @@ const recordStep = async (run: StepRun, id: string): Promise<void> => {
 		`insert into ${MIGRATIONS_TABLE} (id) select '${id}' from (select 1 as one) as pending where not exists (select 1 from ${MIGRATIONS_TABLE} where id = '${id}')`,
 	);
 };
+
+export const retiringTables = async (run: StepRun): Promise<string[]> =>
+	(await pendingSteps(run)).flatMap((step) => step.retires ?? []);
 
 export const stepsWithoutTables = async (
 	run: StepRun,
