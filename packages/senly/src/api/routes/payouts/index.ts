@@ -49,6 +49,7 @@ import {
 	isWholeShillingAmount,
 	minorUnitsToShillingText,
 } from "@/core/payments/money-scale";
+import { withServedPaymentError } from "@/core/payments/provider-errors";
 import { authorizePayoutAction } from "@/core/payouts/actor";
 import { isDarajaInitiatorConfigured } from "@/core/payouts/initiator";
 import { returnPayoutBalance } from "@/core/payouts/payout-balance";
@@ -544,7 +545,10 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 						existing.description === (description ?? null);
 					if (sameRequest) {
 						await idempotency.complete(existing, 201);
-						return ctx.json(existing, { status: 201 });
+						return ctx.json(
+							withServedPaymentError(ctx.context.paymentRegistry, existing),
+							{ status: 201 },
+						);
 					}
 					refusal = new IdempotencyKeyReuseError(idempotencyScope);
 				}
@@ -780,7 +784,10 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 			});
 
-			return ctx.json(result, { status: 200 });
+			return ctx.json(
+				withServedPaymentError(ctx.context.paymentRegistry, result),
+				{ status: 200 },
+			);
 		},
 	);
 
@@ -979,7 +986,10 @@ export const cancelPayout = (rateLimiter: RateLimiters) =>
 						},
 					});
 
-					return ctx.json(result.payout, { status: 200 });
+					return ctx.json(
+						withServedPaymentError(ctx.context.paymentRegistry, result.payout),
+						{ status: 200 },
+					);
 				},
 			);
 		},
@@ -1045,7 +1055,10 @@ export const retrievePayout = (rateLimiter: RateLimiters) =>
 				}),
 			});
 
-			return ctx.json(payout, { status: 200 });
+			return ctx.json(
+				withServedPaymentError(ctx.context.paymentRegistry, payout),
+				{ status: 200 },
+			);
 		},
 	);
 
@@ -1142,7 +1155,15 @@ export const listPayouts = (rateLimiter: RateLimiters) =>
 				}),
 			});
 
-			return ctx.json(result, { status: 200 });
+			return ctx.json(
+				{
+					...result,
+					data: result.data.map((payout) =>
+						withServedPaymentError(ctx.context.paymentRegistry, payout),
+					),
+				},
+				{ status: 200 },
+			);
 		},
 	);
 

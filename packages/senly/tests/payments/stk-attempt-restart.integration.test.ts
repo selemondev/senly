@@ -25,6 +25,7 @@ import {
 	startMigratedDatabase,
 } from "@/test-support/migrated-database";
 import { integrationUnavailableReason } from "@/test-support/mysql-harness";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const AT = new Date("2026-11-20T09:00:00.000Z");
 
@@ -124,7 +125,15 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				expect.objectContaining({ claimed: true }),
 			);
 			const stored = await db.internal.findPaymentIntentById(id);
-			expect(await servePaymentIntent(db.internal, stored!)).toEqual(stored);
+			expect(
+				await servePaymentIntent(
+					{
+						internalAdapter: db.internal,
+						paymentRegistry: createTestPaymentRegistry(),
+					},
+					stored!,
+				),
+			).toEqual(stored);
 		});
 
 		it("settles the failed attempt late when a success arrives for a prompt it never recorded", async () => {
