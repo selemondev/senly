@@ -10,6 +10,10 @@ import {
 	createProviderImportBoundaryRule,
 	loadBaseline,
 } from "./rules/provider-import-boundary.ts";
+import {
+	createProviderNamesRule,
+	loadProviderNamesBaseline,
+} from "./rules/provider-names.ts";
 
 const senlyPlugin = eslintCompatPlugin({
 	meta: { name: "senly" },
@@ -21,6 +25,7 @@ const senlyPlugin = eslintCompatPlugin({
 		"no-direct-time-read": noDirectTimeReadRule,
 		"provider-import-boundary":
 			createProviderImportBoundaryRule(loadBaseline()),
+		"provider-names": createProviderNamesRule(loadProviderNamesBaseline()),
 	},
 });
 
