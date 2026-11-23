@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "fumadocs-core": "^16.19.3",
-    "fumadocs-openapi": "^12.6.4",
+    "fumadocs-openapi": "^12.6.5",
     "fumadocs-ui": "^16.19.3",
     "lucide-react": "^1.58.0",
     "react": "^19.3.1",
