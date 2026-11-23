@@ -38,6 +38,7 @@ export interface MigrationInput {
 	rename?: string | undefined;
 	effectsDigest?: string | undefined;
 	beforeDiff?: (context: BeforeDiff) => Promise<void>;
+	stepsBeforeDiff?: (context: BeforeDiff) => Promise<string[]>;
 	migrating?: MigratingRun | undefined;
 }
 
@@ -100,6 +101,7 @@ export interface MigrationContext {
 	next: string[];
 	rerun: (...extra: string[]) => string;
 	warnings: Warning[];
+	held: string[];
 }
 
 const refusalTarget = (refusal: {
@@ -373,12 +375,37 @@ export const withMigrationPlan = async <T>(
 	}
 
 	const plan = async (query: QueryFn): Promise<T> => {
-		await input.beforeDiff?.({
+		const context = {
 			query,
 			dialect: database.dialect,
 			loaded,
 			rerun: rerun(),
-		});
+		};
+		await input.beforeDiff?.(context);
+		const held = (await input.stepsBeforeDiff?.(context)) ?? [];
+		if (held.length > 0) {
+			const empty: MigrationPlan = {
+				statements: [],
+				refusals: [],
+				session: [],
+				upToDate: false,
+			};
+			return await fn({
+				cwd,
+				loaded,
+				database,
+				query,
+				plan: empty,
+				damage: [],
+				databaseName: target.name ?? database.dialect,
+				target,
+				digest: effectsDigestOf(empty),
+				next,
+				rerun,
+				warnings,
+				held,
+			});
+		}
 		const reading = output.spinner();
 		reading.start("Reading the database…");
 		const live = await introspect({
@@ -486,6 +513,7 @@ export const withMigrationPlan = async <T>(
 			next,
 			rerun,
 			warnings,
+			held,
 		});
 	};
 	try {

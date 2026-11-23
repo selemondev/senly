@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
 	column,
@@ -18,12 +21,15 @@ import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
 	MIGRATED_ENGINES,
 	refusalOf,
+	schemaWithout,
 	startMigratedDatabase,
 } from "@/test-support/migrated-database";
 import { integrationUnavailableReason } from "@/test-support/mysql-harness";
 
 import { runPendingSteps } from "../../src/migrations/run-steps";
 import { providerLedgerAccounts } from "../../src/migrations/steps/2026-11-22-01-provider-ledger-accounts";
+import { useNpxRunner } from "../npx-runner";
+import { type CliRun, runMain } from "../support/cli";
 
 const ledgerEntriesBeforeProviderAccounts = defineTable(
 	"ledger_entries",
@@ -363,5 +369,72 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			await refusalOf(db.query("truncate table ledger_entries"));
 			expect(await count()).toBe(before);
 		});
+	},
+);
+
+const PREVIEW_KEY = "__senlyProviderLedgerPreview";
+
+describe
+	.skipIf(integrationUnavailableReason() !== null)
+	.each(["postgres:16", "mysql:8.4"] as const)(
+	"previewing the provider ledger accounts step on %s",
+	(engine) => {
+		useNpxRunner();
+		let db: MigratedDatabase;
+		let cwd: string;
+		let last: CliRun;
+
+		const run = async (args: string[]): Promise<number> => {
+			last = await runMain([...args, "--cwd", cwd, "--config", "billing.ts"]);
+			return last.code;
+		};
+		const document = () => JSON.parse(last.stdout);
+
+		beforeAll(async () => {
+			db = await startMigratedDatabase(engine, schemaBeforeProviderAccounts);
+			const pool = Object.assign(Object.create(db.pool), {
+				end: async () => {},
+			});
+			Object.assign(globalThis, {
+				[PREVIEW_KEY]: { schema: schemaWithout([]), pool },
+			});
+			cwd = await mkdtemp(join(tmpdir(), "senly-ledger-preview-"));
+			await writeFile(
+				join(cwd, "billing.ts"),
+				`const database = globalThis.${PREVIEW_KEY};\nexport const billing = { $schema: database.schema, options: { database: database.pool } };\n`,
+			);
+		}, 300_000);
+
+		afterAll(async () => {
+			Reflect.deleteProperty(globalThis, PREVIEW_KEY);
+			await db?.teardown();
+			if (cwd) await rm(cwd, { recursive: true, force: true });
+		}, 60_000);
+
+		it("lists the step on migrate --dry-run instead of refusing", async () => {
+			expect(await run(["migrate", "--dry-run", "--json"])).toBe(0);
+			expect(document().outcome).toBe("planned");
+			expect(document().migration).toMatchObject({
+				statements: [],
+				damage: [],
+				steps: expect.arrayContaining([providerLedgerAccounts.id]),
+			});
+			expect(
+				await providerLedgerAccounts.isApplied(
+					db.query,
+					engine === "postgres:16" ? "postgres" : "mysql",
+				),
+			).toBe(false);
+		}, 120_000);
+
+		it("writes no file on generate and names the step", async () => {
+			expect(await run(["generate", "--yes", "--json"])).toBe(0);
+			expect(document().outcome).toBe("pending");
+			expect(document().migration).toEqual({
+				path: null,
+				statements: [],
+				steps: [providerLedgerAccounts.id],
+			});
+		}, 120_000);
 	},
 );

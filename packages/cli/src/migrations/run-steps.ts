@@ -213,6 +213,17 @@ export const recordCreatedSteps = async (
 	return recorded;
 };
 
+export const stepsBeforeDiff = async (run: StepRun): Promise<string[]> => {
+	const held: string[] = [];
+	for (const step of await pendingSteps(run)) {
+		if (step.position !== "before_diff") continue;
+		if (!(await allTablesExist(run, step.tables))) continue;
+		if (await step.isApplied(run.query, run.dialect)) continue;
+		held.push(step.id);
+	}
+	return held;
+};
+
 export const runPendingSteps = async (
 	run: StepRun,
 	position: StepPosition,

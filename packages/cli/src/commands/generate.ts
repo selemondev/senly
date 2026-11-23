@@ -7,17 +7,26 @@ import {
 	toSchemaIR,
 } from "@senly/schema/engine";
 
+import type { LoadedConfig } from "../core/config";
 import { confirmDestructive } from "../core/confirm";
 import { nextStep } from "../core/errors";
 import { cli } from "../core/runner";
 import { defineCommand, type Warning } from "../framework/command";
 import { t } from "../framework/schema";
-import { pendingSteps } from "../migrations/run-steps";
+import { pendingSteps, stepsBeforeDiff } from "../migrations/run-steps";
 import { MIGRATION_STEPS } from "../migrations/steps";
 import type { SqlDialect } from "./database";
 import { damageHeadline, renderDamage, withMigrationPlan } from "./migration";
 
 const DEFAULT_DIR = "senly/migrations";
+
+const schemaTablesOf = (loaded: LoadedConfig): Set<string> =>
+	new Set(
+		// SAFETY: withMigrationPlan diffs this $schema as a SchemaInput; toSchemaIR throws on anything else.
+		toSchemaIR(loaded.instance.$schema as SchemaInput).tables.map(
+			(table) => table.name,
+		),
+	);
 
 export const renderMigrationSQL = (
 	plan: MigrationPlan,
@@ -114,7 +123,7 @@ export default defineCommand({
 				"Ids of the migration steps left out of the file; migrate runs them",
 			),
 		}),
-		outcome: t.enum(["created", "unchanged"]),
+		outcome: t.enum(["created", "unchanged", "pending"]),
 	}),
 	run: async ({ options, cwd, output, prompts }) => {
 		const passthrough = [
@@ -129,9 +138,41 @@ export default defineCommand({
 				output,
 				dataLoss: "include",
 				rename: options.rename,
+				stepsBeforeDiff: ({ query, dialect, loaded, rerun }) =>
+					stepsBeforeDiff({
+						query,
+						dialect,
+						steps: MIGRATION_STEPS,
+						rerun,
+						schemaTables: schemaTablesOf(loaded),
+					}),
 			},
 			passthrough,
-			async ({ database, loaded, query, plan, damage, rerun, warnings }) => {
+			async ({
+				database,
+				loaded,
+				query,
+				plan,
+				damage,
+				rerun,
+				warnings,
+				held,
+			}) => {
+				if (held.length > 0) {
+					output.rows([["Pending steps", held.join(", ")]]);
+					output.note(
+						`${held.join(", ")} changes the tables before the other changes are planned. Run ${cli("migrate")} to apply it, then ${cli("generate")} to write what remains.`,
+						"Pending steps",
+					);
+					return {
+						json: {
+							migration: { path: null, statements: [], steps: held },
+							outcome: "pending",
+						},
+						next: [nextStep("Run the pending steps", cli("migrate"))],
+						warnings,
+					};
+				}
 				if (plan.upToDate) {
 					output.success("Database is up to date");
 					return {
@@ -148,12 +189,7 @@ export default defineCommand({
 						dialect: database.dialect,
 						steps: MIGRATION_STEPS,
 						rerun: rerun(),
-						// SAFETY: withMigrationPlan already diffed this $schema as a SchemaInput.
-						schemaTables: new Set(
-							toSchemaIR(loaded.instance.$schema as SchemaInput).tables.map(
-								(table) => table.name,
-							),
-						),
+						schemaTables: schemaTablesOf(loaded),
 					})
 				).map((step) => step.id);
 				const notices: Warning[] = [
