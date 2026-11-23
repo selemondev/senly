@@ -67,6 +67,7 @@ import {
 	isWholeShillingAmount,
 	minorUnitsToShillingText,
 } from "@/core/payments/money-scale";
+import { withServedPaymentError } from "@/core/payments/provider-errors";
 import { returnRefundBalance } from "@/core/payments/refund-balance";
 import {
 	failUnsentRefund,
@@ -729,9 +730,10 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 							acquiredIdempotencyRecordId = null;
 							acquiredIdempotencyLockToken = null;
 						}
-						return ctx.json(existing, {
-							status: 201,
-						});
+						return ctx.json(
+							withServedPaymentError(ctx.context.paymentRegistry, existing),
+							{ status: 201 },
+						);
 					}
 					refusal = new IdempotencyKeyReuseError(
 						`refund.create:${payment_intent_id}`,
@@ -1051,7 +1053,10 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 				},
 			});
 
-			return ctx.json(result, { status: 200 });
+			return ctx.json(
+				withServedPaymentError(ctx.context.paymentRegistry, result),
+				{ status: 200 },
+			);
 		},
 	);
 
@@ -1293,7 +1298,10 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 						});
 					}
 
-					return ctx.json(result.refund, { status: 200 });
+					return ctx.json(
+						withServedPaymentError(ctx.context.paymentRegistry, result.refund),
+						{ status: 200 },
+					);
 				},
 			);
 		},
@@ -1371,7 +1379,10 @@ export const retrieveRefund = (rateLimiter: RateLimiters) =>
 				}),
 			});
 
-			return ctx.json(refund, { status: 200 });
+			return ctx.json(
+				withServedPaymentError(ctx.context.paymentRegistry, refund),
+				{ status: 200 },
+			);
 		},
 	);
 
@@ -1473,6 +1484,14 @@ export const listRefunds = (rateLimiter: RateLimiters) =>
 				}),
 			});
 
-			return ctx.json(result, { status: 200 });
+			return ctx.json(
+				{
+					...result,
+					data: result.data.map((refund) =>
+						withServedPaymentError(ctx.context.paymentRegistry, refund),
+					),
+				},
+				{ status: 200 },
+			);
 		},
 	);

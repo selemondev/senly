@@ -3,11 +3,15 @@ import {
 	type PaymentErrorSource,
 	type ProviderErrorContext,
 	type ProviderErrors,
+	paymentErrorDefinitionFor,
 	paymentErrorFor,
 	providerPaymentError,
 } from "@senly/errors";
 import type { PaymentError, ProviderErrorCode } from "@senly/errors/types";
 import { createPaymentLog, type PublicLogger } from "@senly/logger";
+import type * as z from "zod";
+
+import { lastErrorSchema } from "@/core/schemas/versions/2026-08-27/api/payment-intent.schema";
 
 import type { PaymentRoute } from "./payment-method-router";
 
@@ -101,6 +105,49 @@ export const paymentErrorForOwner = (
 	providerCode: ProviderErrorCode | null = null,
 ): PaymentError =>
 	paymentErrorFor(code, at, paymentErrorSource(registry, owner), providerCode);
+
+type ServedPaymentError = z.infer<typeof lastErrorSchema>;
+
+const servedPaymentError = <Stored>(
+	registry: PaymentErrorRegistry,
+	owner: PaymentErrorOwner,
+	lastError: Stored,
+): Stored | ServedPaymentError => {
+	const stored = lastErrorSchema.safeParse(lastError);
+	if (!stored.success) return lastError;
+	const { code, timestamp } = stored.data;
+	const source = paymentErrorSource(registry, owner);
+	if (paymentErrorDefinitionFor(code, source).code !== code) return lastError;
+	const { type, message, action, agent, url } = paymentErrorFor(
+		code,
+		new Date(0),
+		source,
+	);
+	const served: ServedPaymentError = {
+		type,
+		code,
+		message,
+		action,
+		agent,
+		url,
+		...(stored.data.provider_code !== undefined && {
+			provider_code: stored.data.provider_code,
+		}),
+		timestamp,
+	};
+	return served;
+};
+
+export const withServedPaymentError = <
+	T extends { provider: string; last_error: unknown },
+>(
+	registry: PaymentErrorRegistry,
+	record: T,
+	owner: PaymentErrorOwner = { provider: record.provider },
+): T => ({
+	...record,
+	last_error: servedPaymentError(registry, owner, record.last_error),
+});
 
 export type PaymentErrorContext = {
 	paymentRegistry: PaymentErrorRegistry;
