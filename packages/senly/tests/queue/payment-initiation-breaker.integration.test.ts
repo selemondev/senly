@@ -18,7 +18,10 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import { initiationAttempt } from "@/core/payments/initiation-attempt";
+import {
+	currentStkRound,
+	readStkRound,
+} from "@/core/payments/attempts/stk-attempts";
 import { PaymentProgress } from "@/core/payments/progress-events";
 import {
 	enqueuePaymentInitiation,
@@ -50,6 +53,8 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+
+import { seedStkRound } from "../support/stk-prompt-attempts";
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"Daraja jobs refused by an open breaker (real PostgreSQL + BullMQ)",
@@ -181,12 +186,17 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const confirmed = await kit.internalAdapter.confirmPaymentIntent(
 				intent.id,
 			);
-			return { intent: confirmed! };
+			return {
+				intent: confirmed!,
+				round: currentStkRound(
+					await readStkRound(kit.internalAdapter, intent.id),
+				)!,
+			};
 		};
 
-		const stkJobData = (intent: PaymentIntentResponse) => ({
+		const stkJobData = (intent: PaymentIntentResponse, round: string) => ({
 			payment_intent_id: intent.id,
-			initiation_attempt: initiationAttempt(intent),
+			initiation_attempt: round,
 			provider: PaymentProviders.DARAJA,
 			provider_account_id: "daraja",
 			phone_number: "254712345678",
@@ -229,9 +239,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		test("an STK job is delayed for the breaker reset time with no attempt used, no last_error and no prompt events, then sends one prompt_requested", async () => {
 			breaker.open();
 			emitted.length = 0;
-			const { intent } = await createProcessingIntent();
+			const { intent, round } = await createProcessingIntent();
 			const before = Date.now();
-			const job = await enqueuePaymentInitiation(queues, stkJobData(intent));
+			const job = await enqueuePaymentInitiation(
+				queues,
+				stkJobData(intent, round),
+			);
 
 			await vi.waitFor(
 				async () => expect(await job.getState()).toBe("delayed"),
@@ -247,9 +260,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(stkPush).not.toHaveBeenCalled();
 			expect(stored?.last_error ?? null).toBeNull();
 			expect(stored?.status).toBe(intent.status);
-			expect(stored?.provider_metadata).not.toHaveProperty(
-				"initiation_sent_attempt",
-			);
+			expect(
+				await kit.internalAdapter.listPaymentAttemptsForIntent(intent.id),
+			).toMatchObject([{ status: "STARTED", sent_at: null }]);
 			expect(emitted).not.toContain(PaymentProgress.PROMPT_REJECTED);
 			expect(emitted).not.toContain(PaymentProgress.PROMPT_REQUESTED);
 
@@ -278,9 +291,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		test("an STK job older than its breaker wait cap uses an attempt and fails the payment and its released attempt with provider_unavailable", async () => {
 			breaker.open();
 			stkPush.mockClear();
-			const { intent } = await createProcessingIntent();
+			const { intent, round } = await createProcessingIntent();
 			const job = await failedWithHookSettled(() =>
-				enqueuePaymentInitiation(queues, stkJobData(intent), {
+				enqueuePaymentInitiation(queues, stkJobData(intent, round), {
 					timestamp: Date.now() - STK_BREAKER_WAIT_CAP_MS - 1_000,
 					attempts: 1,
 				}),
@@ -369,16 +382,13 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		test("a refused STK push for an attempt a newer confirm replaced leaves the new attempt PROCESSING", async () => {
 			breaker.close();
 			stkPush.mockReset();
-			const { intent } = await createProcessingIntent();
-			const newAttempt = randomUUID();
+			const { intent, round } = await createProcessingIntent();
+			let newRound: string | undefined;
 			stkPush.mockImplementationOnce(async () => {
+				newRound = await seedStkRound(kit, intent.id);
 				await kit.pool.query(
-					`update payment_intents set provider_metadata = jsonb_build_object(
-						'initiation_attempt', $2::text,
-						'initiation_sent_attempt', $2::text,
-						'initiation_sent_at', now()::text
-					) where id = $1`,
-					[stripPrefix(intent.id), newAttempt],
+					"update payment_attempts set sent_at = now() where id = $1",
+					[stripPrefix(newRound)],
 				);
 				throw Object.assign(
 					new ApiError("Invalid PhoneNumber", "invalid_phone_number", 400),
@@ -386,7 +396,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				);
 			});
 			await failedWithHookSettled(() =>
-				enqueuePaymentInitiation(queues, stkJobData(intent), { attempts: 3 }),
+				enqueuePaymentInitiation(queues, stkJobData(intent, round), {
+					attempts: 3,
+				}),
 			);
 			const stored = await kit.internalAdapter.findPaymentIntentById(intent.id);
 			const { rows } = await kit.pool.query(
@@ -397,13 +409,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect({
 				status: stored?.status,
 				error: stored?.last_error ?? null,
-				claimed: // SAFETY: the initiation claim is stored in the intent's provider_metadata JSON.
-					(
-						stored?.provider_metadata as
-							| { initiation_sent_attempt?: number }
-							| null
-							| undefined
-					)?.initiation_sent_attempt,
+				round: currentStkRound(
+					await readStkRound(kit.internalAdapter, intent.id),
+				),
 				failedEvents: rows.length,
 				hookErrors: loggedError.mock.calls.filter(
 					([, fields]) =>
@@ -413,7 +421,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			}).toEqual({
 				status: PaymentIntentStatus.PROCESSING,
 				error: null,
-				claimed: newAttempt,
+				round: newRound,
 				failedEvents: 0,
 				hookErrors: [],
 			});

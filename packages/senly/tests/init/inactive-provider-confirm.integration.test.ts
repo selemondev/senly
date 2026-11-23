@@ -18,7 +18,10 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { createSenly } from "@/core/init";
-import { initiationAttempt } from "@/core/payments/initiation-attempt";
+import {
+	currentStkRound,
+	readStkRound,
+} from "@/core/payments/attempts/stk-attempts";
 import { describeProviders } from "@/core/providers/catalog";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
@@ -214,7 +217,9 @@ describe.skipIf(skip !== null)(
 					amount: confirmed.amount,
 					currency: confirmed.currency,
 					account_reference: "INV-INACTIVE",
-					initiation_attempt: initiationAttempt(confirmed),
+					initiation_attempt: currentStkRound(
+						await readStkRound(kit.internalAdapter, confirmed.id),
+					),
 				},
 				{ attempts: 1 },
 			);

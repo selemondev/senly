@@ -37,6 +37,8 @@ import {
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
 
+import { seedStkPrompt, seedStkRound } from "../support/stk-prompt-attempts";
+
 const paymentRegistry = createTestPaymentRegistry();
 
 const PHONE = "254712345678";
@@ -156,19 +158,24 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					JSON.stringify({
 						checkout_request_id: CHECKOUT,
 						merchant_request_id: "mr_PENDING_24H",
-						prompt_sent_at: new Date().toISOString(),
 					}),
 				],
+			);
+			const round = await seedStkRound(kit, intentId);
+			await seedStkPrompt(kit, intentId, CHECKOUT, { key: round });
+			await kit.pool.query(
+				"update payment_attempts set sent_at = now() where id = $1",
+				[stripPrefix(round)],
 			);
 			await kit.pool.query(
 				"update invoices set payment_intent_id = $2 where id = $1",
 				[invoiceId, intentId],
 			);
-			return { invoiceId, intentId };
+			return { invoiceId, intentId, round };
 		};
 
 		test("a customer can start a new M-PESA prompt on an invoice whose STK payment Daraja has reported pending for 24 hours", async () => {
-			const { invoiceId, intentId } = await seedInvoiceWithPendingStk();
+			const { invoiceId, intentId, round } = await seedInvoiceWithPendingStk();
 			vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
 			const pending = {
 				ResponseCode: "0",
@@ -194,6 +201,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 						provider_account_id: "600000",
 						provider_transaction_id: CHECKOUT,
 						attempt,
+						initiation_attempt: round,
 						max_attempts: 3,
 					},
 					context,

@@ -10,6 +10,7 @@ import {
 	darajaOptions,
 	darajaSettings,
 } from "@/core/providers/daraja/settings";
+import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
 	PaymentAttemptInsert,
@@ -78,20 +79,10 @@ type AttemptRaw = z.output<typeof recordSchema>;
 const text = z.string().min(1).optional().catch(undefined);
 
 const attemptRawSchema = z
-	.object({ initiation_attempt: text, [HELD_REFERENCE]: text })
-	.catch({});
-
-const intentMetadataSchema = z
 	.object({
 		initiation_attempt: text,
-		earlier_checkout_request_ids: z
-			.array(z.string())
-			.optional()
-			.catch(undefined),
-		prompt_phone_numbers: z
-			.record(z.string(), z.string())
-			.optional()
-			.catch(undefined),
+		initiation_not_before: text,
+		[HELD_REFERENCE]: text,
 	})
 	.catch({});
 
@@ -105,8 +96,147 @@ export const stkAttemptReference = (
 	attemptRawSchema.parse(attempt.raw)[HELD_REFERENCE] ??
 	null;
 
-const keyRaw = (key: string | null): AttemptRaw =>
-	key === null ? {} : { initiation_attempt: key };
+export const stkRoundOf = (attempt: Pick<PaymentAttemptRecord, "id" | "raw">) =>
+	attemptRawSchema.parse(attempt.raw).initiation_attempt ?? attempt.id;
+
+const keyRaw = (key: string | undefined): AttemptRaw =>
+	key === undefined ? {} : { initiation_attempt: key };
+
+export type StkRound = {
+	attempts: readonly PaymentAttemptRecord[];
+	latest: PaymentAttemptRecord | undefined;
+};
+
+export type StkRoundReader = Pick<
+	InternalAdapter,
+	| "listPaymentAttemptsForIntent"
+	| "lockPaymentAttemptsForIntent"
+	| "findPaymentIntentProgress"
+>;
+
+export type StkSendPhase =
+	| "not_sent"
+	| "sent_without_prompt"
+	| "outcome_unknown"
+	| "prompt_stored"
+	| "superseded";
+
+const intentKey = (intentId: string) =>
+	addPrefix("payment_intents", stripPrefix(intentId));
+
+const roundOf = (
+	attempts: readonly PaymentAttemptRecord[],
+	latestId: string | null | undefined,
+): StkRound => ({
+	attempts,
+	latest: latestId
+		? attempts.find(
+				(attempt) => stripPrefix(attempt.id) === stripPrefix(latestId),
+			)
+		: undefined,
+});
+
+export const readStkRound = async (
+	reader: StkRoundReader,
+	intentId: string,
+	options: { lock?: boolean } = {},
+): Promise<StkRound> => {
+	const id = intentKey(intentId);
+	const attempts = options.lock
+		? await reader.lockPaymentAttemptsForIntent(id)
+		: await reader.listPaymentAttemptsForIntent(id);
+	return roundOf(
+		attempts,
+		(await reader.findPaymentIntentProgress(id))?.latest_attempt_id,
+	);
+};
+
+export const currentStkRound = (round: StkRound) =>
+	round.latest?.flow === "PUSH_PROMPT" ? stkRoundOf(round.latest) : undefined;
+
+const forKey = (
+	attempts: readonly PaymentAttemptRecord[],
+	key: string | undefined,
+) =>
+	key === undefined
+		? undefined
+		: attempts.findLast(
+				(attempt) =>
+					attempt.flow === "PUSH_PROMPT" && stkRoundOf(attempt) === key,
+			);
+
+export const stkSendPhase = (
+	round: StkRound,
+	key: string | undefined,
+): StkSendPhase => {
+	const attempt =
+		key !== undefined && currentStkRound(round) === key
+			? forKey(round.attempts, key)
+			: undefined;
+	if (!attempt) return "superseded";
+	if (stkAttemptReference(attempt) !== null) return "prompt_stored";
+	if (attempt.status === "OUTCOME_UNKNOWN") return "outcome_unknown";
+	return attempt.sent_at === null ? "not_sent" : "sent_without_prompt";
+};
+
+export const currentStkAttempt = (round: StkRound) =>
+	forKey(round.attempts, currentStkRound(round));
+
+export const hasStkSendClaim = async (
+	reader: StkRoundReader,
+	intentId: string,
+) => {
+	const round = await readStkRound(reader, intentId, { lock: true });
+	const phase = stkSendPhase(round, currentStkRound(round));
+	return phase !== "not_sent" && phase !== "superseded";
+};
+
+export const awaitsUnrecordedStkPrompt = (round: StkRound) => {
+	const key = currentStkRound(round);
+	const latest = forKey(round.attempts, key);
+	return (
+		latest !== undefined &&
+		stkAttemptReference(latest) === null &&
+		round.attempts.some(
+			(attempt) =>
+				attempt.flow === "PUSH_PROMPT" &&
+				stkRoundOf(attempt) === key &&
+				attempt.sent_at !== null &&
+				stkAttemptReference(attempt) === null,
+		)
+	);
+};
+
+export const isUnsentPaymentIntent = async (
+	reader: StkRoundReader,
+	intent: Pick<
+		PaymentIntentResponse,
+		"id" | "status" | "provider_transaction_id"
+	>,
+) =>
+	intent.status === PaymentIntentStatus.REQUIRES_CONFIRMATION &&
+	!intent.provider_transaction_id &&
+	!awaitsUnrecordedStkPrompt(await readStkRound(reader, intent.id));
+
+export const stkNotBefore = (
+	attempt: Pick<PaymentAttemptRecord, "raw"> | undefined,
+) => {
+	const notBefore = Date.parse(
+		attemptRawSchema.parse(attempt?.raw).initiation_not_before ?? "",
+	);
+	return Number.isNaN(notBefore) ? null : new Date(notBefore);
+};
+
+export const latestPromptAt = (
+	intent: Pick<PaymentIntentResponse, "updated_at">,
+	attempt: Pick<PaymentAttemptRecord, "raw" | "sent_at"> | undefined,
+) =>
+	Math.max(
+		stkNotBefore(attempt)?.getTime() ?? 0,
+		attempt?.sent_at?.getTime() ?? 0,
+		// Rounding updated_at up a second can space a prompt a second longer, never shorter.
+		((intent.updated_at ?? 0) + 1) * 1000,
+	);
 
 const resultFields = (intent: Pick<StkAttemptIntent, "provider_metadata">) => {
 	const metadata = recordSchema.parse(intent.provider_metadata);
@@ -131,19 +261,7 @@ const inTransaction = async <R>(
 	await runWithTransaction(stores.adapter, write, { requireTransaction: true });
 
 const lockAttempts = (stores: AttemptStores, intentId: string) =>
-	stores.internalAdapter.lockPaymentAttemptsForIntent(
-		addPrefix("payment_intents", stripPrefix(intentId)),
-	);
-
-const forKey = (
-	attempts: readonly PaymentAttemptRecord[],
-	key: string | null,
-) =>
-	attempts.findLast(
-		(attempt) =>
-			attempt.flow === "PUSH_PROMPT" &&
-			(attemptRawSchema.parse(attempt.raw).initiation_attempt ?? null) === key,
-	);
+	stores.internalAdapter.lockPaymentAttemptsForIntent(intentKey(intentId));
 
 const keep = async (
 	stores: AttemptStores,
@@ -247,7 +365,7 @@ const liveForKey = async (
 	stores: AttemptStores,
 	intent: StkAttemptIntent,
 	attempts: readonly PaymentAttemptRecord[],
-	key: string | null,
+	key: string | undefined,
 ) => {
 	const current = forKey(attempts, key);
 	if (current && isLivePaymentAttempt(current)) return current;
@@ -259,25 +377,38 @@ const liveForKey = async (
 	});
 };
 
-export const startStkAttempt = (
+export const openStkRound = (
 	stores: AttemptStores,
 	intent: StkAttemptIntent,
+	notBefore?: Date,
+) =>
+	inTransaction(stores, async () => {
+		const attempts = await lockAttempts(stores, intent.id);
+		await closeLive(stores, attempts, SUPERSEDE);
+		return create(stores, intent, attempts, {
+			status: "STARTED",
+			raw: notBefore ? { initiation_not_before: notBefore.toISOString() } : {},
+			last_error: intent.last_error ?? null,
+		});
+	});
+
+export const claimStkSend = (
+	stores: AttemptStores,
+	intentId: string,
 	key: string | undefined,
 	sentAt: Date,
 ) =>
 	inTransaction(stores, async () => {
-		const attempts = await lockAttempts(stores, intent.id);
-		const current = forKey(attempts, key ?? null);
-		if (current?.status === "STARTED") {
-			return keep(stores, current, { sent_at: sentAt });
-		}
-		await closeLive(stores, attempts, SUPERSEDE);
-		return create(stores, intent, attempts, {
-			status: "STARTED",
-			raw: keyRaw(key ?? null),
-			last_error: intent.last_error ?? null,
-			sent_at: sentAt,
+		const round = await readStkRound(stores.internalAdapter, intentId, {
+			lock: true,
 		});
+		const phase = stkSendPhase(round, key);
+		const attempt = forKey(round.attempts, key);
+		if (phase !== "not_sent" || attempt?.status !== "STARTED") {
+			return { claimed: false as const, phase };
+		}
+		await keep(stores, attempt, { sent_at: sentAt });
+		return { claimed: true as const, phase: "sent_without_prompt" as const };
 	});
 
 export const recordStkAttemptPrompt = (
@@ -300,11 +431,11 @@ export const recordStkAttemptPrompt = (
 		) {
 			return;
 		}
-		const current = forKey(attempts, key ?? null);
+		const current = forKey(attempts, key);
 		const named = (attempt: PaymentAttemptRecord | undefined) =>
 			naming(stores, intent.id, prompt.checkoutRequestId, {
 				...rawOf(attempt),
-				...keyRaw(key ?? null),
+				...keyRaw(key),
 				merchant_request_id: prompt.merchantRequestId,
 			});
 		const ended =
@@ -343,7 +474,7 @@ export const recordStkAttemptPrompt = (
 			subject = await create(stores, intent, attempts, {
 				status: "STARTED",
 				payer_identifier: prompt.phoneNumber,
-				raw: keyRaw(key ?? null),
+				raw: keyRaw(key),
 				sent_at: realClock.now(),
 			});
 		}
@@ -363,7 +494,7 @@ export const markStkAttemptOutcomeUnknown = (
 	inTransaction(stores, async () => {
 		const attempts = await lockAttempts(stores, intent.id);
 		const change = { last_error: intent.last_error ?? null };
-		const closed = forKey(attempts, key ?? null);
+		const closed = forKey(attempts, key);
 		if (
 			intent.status !== PaymentIntentStatus.PROCESSING &&
 			closed &&
@@ -372,7 +503,7 @@ export const markStkAttemptOutcomeUnknown = (
 			await keep(stores, closed, change);
 			return;
 		}
-		const current = await liveForKey(stores, intent, attempts, key ?? null);
+		const current = await liveForKey(stores, intent, attempts, key);
 		if (current.status === "STARTED") {
 			await movePaymentAttempt(stores, current, SEND_UNKNOWN, change);
 		} else {
@@ -387,7 +518,7 @@ export const releaseStkAttempt = (
 ) =>
 	inTransaction(stores, async () => {
 		const attempts = await lockAttempts(stores, intent.id);
-		const current = forKey(attempts, key ?? null);
+		const current = forKey(attempts, key);
 		if (!current || !isLivePaymentAttempt(current)) return;
 		if (current.status === "STARTED") {
 			await keep(stores, current, {
@@ -400,7 +531,7 @@ export const releaseStkAttempt = (
 		await create(stores, intent, attempts, {
 			status: "STARTED",
 			payer_identifier: current.payer_identifier,
-			raw: keyRaw(key ?? null),
+			raw: keyRaw(key),
 			last_error: intent.last_error ?? null,
 		});
 	});
@@ -412,8 +543,6 @@ export const settleStkAttempt = (
 ) =>
 	inTransaction(stores, async () => {
 		const attempts = await lockAttempts(stores, intent.id);
-		const metadata = intentMetadataSchema.parse(intent.provider_metadata);
-		const key = metadata.initiation_attempt ?? null;
 		const named = attempts.find(
 			(attempt) => stkAttemptReference(attempt) === reference,
 		);
@@ -426,15 +555,9 @@ export const settleStkAttempt = (
 			(attempt) =>
 				attempt.flow === "PUSH_PROMPT" &&
 				CLOSED_STATUSES[attempt.status] &&
-				stkAttemptReference(attempt) === null &&
-				(key === null ||
-					attemptRawSchema.parse(attempt.raw).initiation_attempt === key),
+				stkAttemptReference(attempt) === null,
 		);
-		const subject =
-			named ??
-			((metadata.earlier_checkout_request_ids ?? []).includes(reference)
-				? undefined
-				: (unnamedLive ?? unnamedClosed));
+		const subject = named ?? unnamedLive ?? unnamedClosed;
 		const raw = (attempt: PaymentAttemptRecord | undefined) => ({
 			...rawOf(attempt),
 			...resultFields(intent),
@@ -443,8 +566,7 @@ export const settleStkAttempt = (
 			await closeLive(stores, attempts, SUPERSEDE);
 			await create(stores, intent, attempts, {
 				status: "SUCCEEDED",
-				payer_identifier:
-					metadata.prompt_phone_numbers?.[reference] ?? intent.phone_number,
+				payer_identifier: intent.phone_number,
 				...(await naming(stores, intent.id, reference, raw(undefined))),
 			});
 			return;
@@ -467,15 +589,18 @@ export const failStkAttempt = (
 	reference: string,
 ) =>
 	inTransaction(stores, async () => {
-		const attempts = await lockAttempts(stores, intent.id);
-		const key =
-			intentMetadataSchema.parse(intent.provider_metadata).initiation_attempt ??
-			null;
+		const round = await readStkRound(stores.internalAdapter, intent.id, {
+			lock: true,
+		});
+		const attempts = round.attempts;
+		const sent = forKey(attempts, currentStkRound(round));
 		const named = reference
 			? attempts.find((attempt) => stkAttemptReference(attempt) === reference)
 			: undefined;
 		const subject =
-			named ?? attempts.find(isLivePaymentAttempt) ?? forKey(attempts, key);
+			named ??
+			attempts.find(isLivePaymentAttempt) ??
+			(sent?.sent_at ? sent : undefined);
 		const failure = { last_error: intent.last_error ?? null };
 		if (subject) {
 			const nameable =

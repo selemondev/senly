@@ -14,8 +14,13 @@ import type {
 	InternalQueues,
 	PaymentInitiationJobData,
 } from "../types/queues.interface";
-import { closeLiveStkAttempts } from "./attempts/stk-attempts";
-import { hasInitiationClaim, initiationAttempt } from "./initiation-attempt";
+import {
+	closeLiveStkAttempts,
+	currentStkRound,
+	hasStkSendClaim,
+	readStkRound,
+	type StkRoundReader,
+} from "./attempts/stk-attempts";
 import type { ProviderRegistry } from "./provider-registry";
 import { stkAccountReference } from "./stk-receipt";
 
@@ -24,11 +29,15 @@ export const UNSENT_INITIATION_FAILURE_SOURCES = [
 ];
 
 export const initiateProviderPayment = async (
-	paymentRegistry: ProviderRegistry,
+	context: {
+		paymentRegistry: ProviderRegistry;
+		internalAdapter: StkRoundReader;
+	},
 	queues: InternalQueues,
 	paymentIntent: PaymentIntentResponse,
 	options: { delayMs?: number } = {},
 ) => {
+	const { paymentRegistry } = context;
 	paymentRegistry.assertSupports(
 		paymentIntent.provider,
 		"collect.send",
@@ -45,7 +54,9 @@ export const initiateProviderPayment = async (
 		amount: paymentIntent.amount,
 		currency: paymentIntent.currency,
 		description: paymentIntent.description ?? undefined,
-		initiation_attempt: initiationAttempt(paymentIntent),
+		initiation_attempt: currentStkRound(
+			await readStkRound(context.internalAdapter, paymentIntent.id),
+		),
 	};
 	if (isDarajaAdapter(adapter)) {
 		data.provider_account_id = DARAJA_PROVIDER_ACCOUNT_ID;
@@ -66,11 +77,7 @@ export const initiateProviderPaymentOrFail = async (
 ) => {
 	try {
 		await options.beforeEnqueue?.();
-		await initiateProviderPayment(
-			context.paymentRegistry,
-			queues,
-			paymentIntent,
-		);
+		await initiateProviderPayment(context, queues, paymentIntent);
 	} catch (error) {
 		const paymentError = paymentErrorFor(
 			"payment_initiation_failed",
@@ -83,7 +90,12 @@ export const initiateProviderPaymentOrFail = async (
 				const live = await context.internalAdapter.findPaymentIntentById(
 					paymentIntent.id,
 				);
-				if (!live || hasInitiationClaim(live)) return null;
+				if (
+					!live ||
+					(await hasStkSendClaim(context.internalAdapter, live.id))
+				) {
+					return null;
+				}
 				const failed =
 					await context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 						paymentIntent.id,

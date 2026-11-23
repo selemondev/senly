@@ -5,15 +5,51 @@ import { DarajaProviderError } from "@/core/providers/daraja/client";
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import { handlePaymentStatusCheck } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
-import type { InternalAdapter } from "@/core/types/context";
 import { testDarajaAdapterFor } from "@/test-support/daraja";
-import { withInitiationClaim } from "@/test-support/initiation-claim";
+import {
+	asInternalAdapter,
+	fakeTransactionAdapter,
+	type IntentPatch,
+	withInitiationClaim,
+} from "@/test-support/initiation-claim";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
 	options: {},
 	logger: console,
+	adapter: fakeTransactionAdapter,
 } as never;
+
+const intent = {
+	id: "pi_1",
+	amount: 100,
+	currency: "KES",
+	status: "PROCESSING",
+	phone_number: "254712345678",
+	last_error: null,
+	provider_metadata: {},
+	provider_transaction_id: "ws_CO_1",
+	test_clock_id: null,
+};
+
+const storedPrompt = async (
+	updatePaymentIntent: (id: string, patch: IntentPatch) => Promise<void>,
+) => {
+	const store = withInitiationClaim({
+		findPaymentIntentById: async () => structuredClone(intent),
+		updatePaymentIntent: async (id: string, patch: IntentPatch) => {
+			await updatePaymentIntent(id, patch);
+			return { ...structuredClone(intent), ...patch };
+		},
+	});
+	const round = await store.openStkRound("pi_1");
+	await store.updatePaymentAttemptStatusIfCurrent(round, ["STARTED"], {
+		status: "PENDING",
+		provider_reference: "ws_CO_1",
+		sent_at: new Date(),
+	});
+	return { store, round };
+};
 
 const FINAL_FAILURE_CODES = [
 	"1",
@@ -34,17 +70,7 @@ const FINAL_FAILURE_CODES = [
 
 const runStatusCheck = async (resultCode: string) => {
 	const add = vi.fn(async (_name: string, _job: unknown) => ({}));
-	const intentAdapter = {
-		findPaymentIntentById: async () => ({
-			id: "pi_1",
-			amount: 100,
-			status: "PROCESSING",
-			provider_metadata: {},
-			provider_transaction_id: "ws_CO_1",
-			test_clock_id: null,
-		}),
-		updatePaymentIntent: vi.fn(async () => {}),
-	};
+	const { store, round } = await storedPrompt(async () => {});
 
 	await handlePaymentStatusCheck(
 		{
@@ -52,11 +78,12 @@ const runStatusCheck = async (resultCode: string) => {
 			provider: "DARAJA",
 			provider_account_id: "600000",
 			provider_transaction_id: "ws_CO_1",
+			initiation_attempt: round,
 			attempt: 1,
 			max_attempts: 3,
 		} as never,
 		workerContext,
-		intentAdapter as unknown as InternalAdapter,
+		asInternalAdapter(store),
 		{ payment: { add } } as never,
 		createProviderCircuitBreakers(),
 		testDarajaAdapterFor({
@@ -110,17 +137,7 @@ describe("STK status check", () => {
 const runFinalStatusCheck = async (stkQuery: DarajaClient["stkQuery"]) => {
 	const updatePaymentIntent = vi.fn(async (_id: string, _patch: unknown) => {});
 	const add = vi.fn(async () => ({}));
-	const intentStore = withInitiationClaim({
-		findPaymentIntentById: async () => ({
-			id: "pi_1",
-			amount: 100,
-			status: "PROCESSING",
-			provider_metadata: {},
-			provider_transaction_id: "ws_CO_1",
-			test_clock_id: null,
-		}),
-		updatePaymentIntent,
-	});
+	const { store, round } = await storedPrompt(updatePaymentIntent);
 
 	await handlePaymentStatusCheck(
 		{
@@ -128,12 +145,13 @@ const runFinalStatusCheck = async (stkQuery: DarajaClient["stkQuery"]) => {
 			provider: "DARAJA",
 			provider_account_id: "600000",
 			provider_transaction_id: "ws_CO_1",
+			initiation_attempt: round,
 			attempt: 3,
 			max_attempts: 3,
 		} as never,
 		workerContext,
 		// SAFETY: a final status check reads the intent and writes it under lock, both of which the fake provides.
-		intentStore as never,
+		store as never,
 		{ payment: { add } } as never,
 		createProviderCircuitBreakers(),
 		testDarajaAdapterFor({ stkQuery }),

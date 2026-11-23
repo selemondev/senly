@@ -20,16 +20,16 @@ import { isBalanceFundingIntent, lockCustomer } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { checkInvoicePaymentAmount } from "@/core/invoices/partial-payments";
+import {
+	awaitsUnrecordedStkPrompt,
+	readStkRound,
+	type StkRoundReader,
+} from "@/core/payments/attempts/stk-attempts";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import {
 	recordExternalReversal,
 	REVERSIBLE_TRANSACTION_STATUSES,
 } from "@/core/payments/external-reversal";
-import {
-	awaitsUnrecordedStkPrompt,
-	earlierCheckoutRequestIds,
-	promptPhoneNumbers,
-} from "@/core/payments/initiation-attempt";
 import {
 	isWholeShillingAmount,
 	KES_MINOR_UNITS_PER_SHILLING,
@@ -66,7 +66,11 @@ import {
 	REFUND_CONSUMING_STATUSES,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PaymentAttemptRecord,
+	PaymentContext,
+} from "@/core/types/context";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 
 import {
@@ -141,7 +145,7 @@ type ProcessStkCallbackResult = {
 	received: true;
 	matched: boolean;
 	payment_intent_id?: string;
-	prompt_sent_at?: string;
+	sent_at?: Date;
 	callback: ParsedSTKCallback;
 	rejection?: StkCallbackRejection;
 };
@@ -412,23 +416,44 @@ const comparablePhone = (phoneNumber: string | undefined | null) => {
 	}
 };
 
-export const mayOwnUnrecordedStkPrompt = (
-	intent: Pick<
-		PaymentIntentResponse,
-		"status" | "provider_metadata" | "provider_transaction_id" | "created_at"
+export type StkPromptOwner = {
+	prompt: PaymentAttemptRecord;
+	intent: PaymentIntentResponse;
+};
+
+export const findStkPromptOwner = async (
+	internalAdapter: Pick<
+		InternalAdapter,
+		"findPaymentAttemptByProviderReference" | "findPaymentIntentById"
 	>,
 	checkoutRequestId: string,
+): Promise<StkPromptOwner | null> => {
+	const prompt = await internalAdapter.findPaymentAttemptByProviderReference(
+		PaymentProviders.DARAJA,
+		checkoutRequestId,
+	);
+	const intent = prompt
+		? await internalAdapter.findPaymentIntentById(
+				stripPrefix(prompt.payment_intent_id),
+			)
+		: null;
+	return prompt && intent ? { prompt, intent } : null;
+};
+
+export const mayOwnUnrecordedStkPrompt = async (
+	reader: StkRoundReader,
+	intent: Pick<PaymentIntentResponse, "id" | "status" | "created_at">,
 ) =>
-	(awaitsUnrecordedStkPrompt(intent) &&
-		(intent.status === PaymentIntentStatus.PROCESSING ||
-			(intent.status === PaymentIntentStatus.FAILED &&
-				intent.created_at * 1000 >=
-					realClock.now().getTime() - UNRECORDED_STK_PROMPT_WINDOW_MS))) ||
-	earlierCheckoutRequestIds(intent).includes(checkoutRequestId);
+	(intent.status === PaymentIntentStatus.PROCESSING ||
+		(intent.status === PaymentIntentStatus.FAILED &&
+			intent.created_at * 1000 >=
+				realClock.now().getTime() - UNRECORDED_STK_PROMPT_WINDOW_MS)) &&
+	awaitsUnrecordedStkPrompt(await readStkRound(reader, intent.id));
 
 const findIntentForUnrecordedStkPrompt = async (
 	context: DarajaProcessingContext,
 	callback: ParsedSTKCallback,
+	owner: StkPromptOwner | null,
 	attestedIntentId: string | undefined,
 ) => {
 	if (callback.result_code !== 0) return null;
@@ -437,45 +462,42 @@ const findIntentForUnrecordedStkPrompt = async (
 			stripPrefix(attestedIntentId),
 		);
 		return attested &&
-			mayOwnUnrecordedStkPrompt(attested, callback.checkout_request_id) &&
+			(stripPrefix(owner?.intent.id ?? "") === stripPrefix(attested.id) ||
+				(await mayOwnUnrecordedStkPrompt(context.internalAdapter, attested))) &&
 			isCallbackAmountAcceptable(attested.amount, callback.amount)
 			? attested
 			: null;
 	}
-	const recordedPrompt =
-		await context.internalAdapter.findPaymentAttemptByProviderReference(
-			PaymentProviders.DARAJA,
-			callback.checkout_request_id,
-		);
-	if (recordedPrompt) {
-		const owner = await context.internalAdapter.findPaymentIntentById(
-			stripPrefix(recordedPrompt.payment_intent_id),
-		);
-		return owner &&
-			mayOwnUnrecordedStkPrompt(owner, callback.checkout_request_id) &&
-			isCallbackAmountAcceptable(owner.amount, callback.amount)
-			? owner
+	if (owner) {
+		return isCallbackAmountAcceptable(owner.intent.amount, callback.amount)
+			? owner.intent
 			: null;
 	}
-	const candidates =
+	const phone = comparablePhone(callback.phone_number);
+	if (phone === null) return null;
+	const candidates = (
 		await context.internalAdapter.findPaymentIntentsAwaitingStkResult(
 			new Date(realClock.now().getTime() - UNRECORDED_STK_PROMPT_WINDOW_MS),
 			UNRECORDED_STK_PROMPT_CANDIDATE_LIMIT,
-		);
-	const [earlier, ...moreEarlier] = candidates.filter((intent) =>
-		earlierCheckoutRequestIds(intent).includes(callback.checkout_request_id),
-	);
-	if (earlier) return moreEarlier.length === 0 ? earlier : null;
-	const phone = comparablePhone(callback.phone_number);
-	const [match, ...others] = candidates.filter(
+		)
+	).filter(
 		(intent) =>
 			(intent.status === PaymentIntentStatus.PROCESSING ||
 				intent.status === PaymentIntentStatus.FAILED) &&
-			awaitsUnrecordedStkPrompt(intent) &&
-			phone !== null &&
 			comparablePhone(intent.phone_number) === phone &&
 			isCallbackAmountAcceptable(intent.amount, callback.amount),
 	);
+	const matches = [];
+	for (const intent of candidates) {
+		if (
+			awaitsUnrecordedStkPrompt(
+				await readStkRound(context.internalAdapter, intent.id),
+			)
+		) {
+			matches.push(intent);
+		}
+	}
+	const [match, ...others] = matches;
 	return match && others.length === 0 ? match : null;
 };
 
@@ -486,15 +508,20 @@ export const processStkCallback = async (
 	options?: DarajaCallbackOptions,
 ): Promise<ProcessStkCallbackResult> => {
 	const callback = parseStkCallbackBody(body);
+	const owner = await findStkPromptOwner(
+		context.internalAdapter,
+		callback.checkout_request_id,
+	);
 	const storedIntent =
-		await context.internalAdapter.findPaymentIntentByProviderTransactionId(
-			callback.checkout_request_id,
-		);
+		owner?.intent.provider_transaction_id === callback.checkout_request_id
+			? owner.intent
+			: null;
 	const paymentIntent =
 		storedIntent ??
 		(await findIntentForUnrecordedStkPrompt(
 			context,
 			callback,
+			owner,
 			options?.attestedIntentId,
 		));
 
@@ -539,10 +566,13 @@ export const processStkCallback = async (
 		return { received: true, matched: false, callback };
 	}
 
+	const prompt =
+		owner && stripPrefix(owner.intent.id) === stripPrefix(paymentIntent.id)
+			? owner.prompt
+			: undefined;
 	const reportedPhone = comparablePhone(callback.phone_number);
 	const expectedPhone = comparablePhone(
-		promptPhoneNumbers(paymentIntent)[callback.checkout_request_id] ??
-			paymentIntent.phone_number,
+		prompt?.payer_identifier ?? paymentIntent.phone_number,
 	);
 	const rawCallback = {
 		...callback,
@@ -594,10 +624,7 @@ export const processStkCallback = async (
 		received: true,
 		matched: true,
 		payment_intent_id: paymentIntent.id,
-		prompt_sent_at:
-			typeof providerMetadata?.prompt_sent_at === "string"
-				? providerMetadata.prompt_sent_at
-				: undefined,
+		sent_at: prompt?.sent_at ?? undefined,
 		callback,
 	};
 };
@@ -694,23 +721,13 @@ const payerPartyMatches = (party: string, phoneNumber: string | null) =>
 
 const completionTimeInPromptWindow = (
 	completionTime: string | undefined,
-	intent: Pick<
-		PaymentIntentResponse,
-		"created_at" | "completed_at" | "provider_metadata"
-	>,
+	intent: Pick<PaymentIntentResponse, "created_at" | "completed_at">,
 ) => {
 	const completedAt = completionTime
 		? parseDarajaDateTime(completionTime)
 		: null;
 	if (completedAt === null) return null;
-	const promptSentAt = (
-		intent.provider_metadata as Record<string, unknown> | null
-	)?.prompt_sent_at;
-	const promptMs =
-		typeof promptSentAt === "string" ? Date.parse(promptSentAt) : Number.NaN;
-	const from =
-		(Number.isNaN(promptMs) ? intent.created_at * 1000 : promptMs) -
-		STK_RECEIPT_TIME_SKEW_SECONDS * 1000;
+	const from = intent.created_at * 1000 - STK_RECEIPT_TIME_SKEW_SECONDS * 1000;
 	const to =
 		(intent.completed_at ?? Math.floor(realClock.now().getTime() / 1000)) *
 			1000 +
@@ -722,11 +739,7 @@ const judgeStkReceipt = (
 	callback: PaymentCallbackJobData,
 	intent: Pick<
 		PaymentIntentResponse,
-		| "amount"
-		| "phone_number"
-		| "created_at"
-		| "completed_at"
-		| "provider_metadata"
+		"amount" | "phone_number" | "created_at" | "completed_at"
 	>,
 	result: ParsedTransactionStatusResult,
 	daraja: DarajaOptions | undefined,

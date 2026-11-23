@@ -28,6 +28,8 @@ import {
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
 
+import { seedStkRound } from "../support/stk-prompt-attempts";
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60_000;
 const purposes = new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]);
@@ -338,7 +340,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const seedProcessing = async (options: {
 				updatedAgoMs: number;
 				notBeforeInMs?: number;
-				notBeforeAttempt?: string;
+				notBeforeOnOlderRound?: boolean;
 			}) => {
 				const { customer } = await seedCustomer(
 					`+2547${String((seq += 1)).padStart(8, "0")}`,
@@ -350,23 +352,19 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					customer_id: customer.id,
 					provider: PaymentProviders.DARAJA,
 				});
-				const metadata: Record<string, unknown> = {
-					initiation_attempt: "attempt-b",
-				};
-				if (options.notBeforeInMs !== undefined) {
-					metadata.initiation_not_before = new Date(
-						Date.now() + options.notBeforeInMs,
-					).toISOString();
-					metadata.initiation_not_before_attempt =
-						options.notBeforeAttempt ?? "attempt-b";
-				}
 				await kit.pool.query(
-					"update payment_intents set status = 'PROCESSING', provider_transaction_id = null, provider_metadata = $2, updated_at = $3 where id = $1",
-					[
-						stripPrefix(intent.id),
-						JSON.stringify(metadata),
-						new Date(Date.now() - options.updatedAgoMs),
-					],
+					"update payment_intents set status = 'PROCESSING', provider_transaction_id = null where id = $1",
+					[stripPrefix(intent.id)],
+				);
+				const notBefore =
+					options.notBeforeInMs === undefined
+						? undefined
+						: new Date(Date.now() + options.notBeforeInMs);
+				await seedStkRound(kit, intent.id, notBefore);
+				if (options.notBeforeOnOlderRound) await seedStkRound(kit, intent.id);
+				await kit.pool.query(
+					"update payment_intents set updated_at = $2 where id = $1",
+					[stripPrefix(intent.id), new Date(Date.now() - options.updatedAgoMs)],
 				);
 				return intent.id;
 			};
@@ -407,7 +405,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				const retried = await seedProcessing({
 					updatedAgoMs: 10 * MINUTE_MS,
 					notBeforeInMs: 3 * MINUTE_MS,
-					notBeforeAttempt: "attempt-a",
+					notBeforeOnOlderRound: true,
 				});
 				expect(await unconfirmed()).toContain(retried);
 			});

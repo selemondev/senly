@@ -1442,7 +1442,11 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 					const checkedAt = now().getTime();
 					if (
 						existingPaymentIntent &&
-						isPaymentAttemptOpen(existingPaymentIntent, checkedAt)
+						(await isPaymentAttemptOpen(
+							internalAdapter,
+							existingPaymentIntent,
+							checkedAt,
+						))
 					) {
 						refusePromptOnOtherPhone(existingPaymentIntent, phoneNumber, {
 							noun: "checkout session",
@@ -1452,7 +1456,11 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 					}
 					if (
 						existingPaymentIntent &&
-						hasStkStatusCheckEnded(existingPaymentIntent, checkedAt)
+						(await hasStkStatusCheckEnded(
+							internalAdapter,
+							existingPaymentIntent,
+							checkedAt,
+						))
 					) {
 						await supersedeEndedPrompt(ctx, existingPaymentIntent);
 					}
@@ -2427,7 +2435,14 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 								session.payment_intent_id,
 							)
 						: null;
-					if (intent && isPaymentAttemptOpen(intent, now().getTime())) {
+					if (
+						intent &&
+						(await isPaymentAttemptOpen(
+							internalAdapter,
+							intent,
+							now().getTime(),
+						))
+					) {
 						throw new ApiError(
 							"A payment for this checkout session is in progress.",
 							"PAYMENT_IN_PROGRESS",

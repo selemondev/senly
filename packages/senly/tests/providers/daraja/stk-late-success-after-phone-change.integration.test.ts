@@ -14,7 +14,11 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { updatePaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { stripPrefix } from "@/core/db/utils";
-import { promptPhoneNumbers } from "@/core/payments/initiation-attempt";
+import {
+	claimStkSend,
+	closeLiveStkAttempts,
+	markStkAttemptOutcomeUnknown,
+} from "@/core/payments/attempts/stk-attempts";
 import { processStkCallback } from "@/core/providers/daraja/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
@@ -36,6 +40,10 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+import {
+	seedStkPrompt,
+	seedStkRound,
+} from "@/test-support/stk-prompt-attempts";
 
 const skip = integrationUnavailableReason();
 
@@ -150,33 +158,81 @@ describe.skipIf(skip !== null)(
 			}),
 		});
 
-		test("a late success from the phone the prompt went to settles the payment after the merchant changed the intent's phone", async () => {
+		const stores = () => ({
+			adapter: kit.adapter,
+			internalAdapter: kit.internalAdapter,
+		});
+
+		const newIntent = async (label: string, phone: string) => {
 			const customer = await kit.internalAdapter.createCustomer({
-				email: `phone-change-${Date.now()}@example.com`,
+				email: `${label}-${Date.now()}@example.com`,
 				first_name: "Wanjiru",
-				phone_number: PROMPTED_PHONE,
+				phone_number: phone,
 			});
-			const intent = await kit.internalAdapter.createPaymentIntent({
+			return kit.internalAdapter.createPaymentIntent({
 				amount: 1000,
 				currency: Currency.KES,
-				phone_number: PROMPTED_PHONE,
+				phone_number: phone,
 				customer_id: customer.id,
 				provider: PaymentProviders.DARAJA,
 			});
+		};
+
+		const processWithPhone = (intentId: string, phone: string) =>
+			kit.pool.query(
+				`update payment_intents
+				   set status = 'PROCESSING', phone_number = $2
+				 where id = $1`,
+				[stripPrefix(intentId), phone],
+			);
+
+		const promptedIntent = async (options: {
+			label: string;
+			status: PaymentIntentStatus;
+			merchantRequestId: string;
+			prompts: { reference: string; phone: string }[];
+		}) => {
+			const intent = await newIntent(options.label, options.prompts[0]!.phone);
+			for (const prompt of options.prompts) {
+				await processWithPhone(intent.id, prompt.phone);
+				const round = await seedStkRound(stores(), intent.id);
+				await seedStkPrompt(stores(), intent.id, prompt.reference, {
+					key: round,
+				});
+			}
+			const current = options.prompts.at(-1)!.reference;
 			await kit.pool.query(
 				`update payment_intents
-				   set status = 'FAILED', provider_transaction_id = 'ws_CO_late',
-				       provider_metadata = $2::jsonb
+				   set status = $2, provider_transaction_id = $3,
+				       provider_metadata = $4::jsonb
 				 where id = $1`,
 				[
 					stripPrefix(intent.id),
+					options.status,
+					current,
 					JSON.stringify({
-						merchant_request_id: "mr_late",
-						checkout_request_id: "ws_CO_late",
-						prompt_sent_at: new Date().toISOString(),
+						merchant_request_id: options.merchantRequestId,
+						checkout_request_id: current,
 					}),
 				],
 			);
+			if (options.status === PaymentIntentStatus.FAILED) {
+				await closeLiveStkAttempts(stores(), intent.id, "FAIL");
+			}
+			return intent;
+		};
+
+		const LATE_PROMPT = {
+			status: PaymentIntentStatus.FAILED,
+			merchantRequestId: "mr_late",
+			prompts: [{ reference: "ws_CO_late", phone: PROMPTED_PHONE }],
+		};
+
+		test("a late success from the phone the prompt went to settles the payment after the merchant changed the intent's phone", async () => {
+			const intent = await promptedIntent({
+				...LATE_PROMPT,
+				label: "phone-change",
+			});
 
 			const edit = await callRoute(updatePaymentIntent(rateLimiters), {
 				params: { id: intent.id },
@@ -254,32 +310,10 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("a late success from a third phone on the old CheckoutRequestID is refused as a phone mismatch", async () => {
-			const customer = await kit.internalAdapter.createCustomer({
-				email: `third-phone-${Date.now()}@example.com`,
-				first_name: "Wanjiru",
-				phone_number: PROMPTED_PHONE,
+			const intent = await promptedIntent({
+				...LATE_PROMPT,
+				label: "third-phone",
 			});
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount: 1000,
-				currency: Currency.KES,
-				phone_number: PROMPTED_PHONE,
-				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
-			});
-			await kit.pool.query(
-				`update payment_intents
-				   set status = 'FAILED', provider_transaction_id = 'ws_CO_late',
-				       provider_metadata = $2::jsonb
-				 where id = $1`,
-				[
-					stripPrefix(intent.id),
-					JSON.stringify({
-						merchant_request_id: "mr_late",
-						checkout_request_id: "ws_CO_late",
-						prompt_sent_at: new Date().toISOString(),
-					}),
-				],
-			);
 			await callRoute(updatePaymentIntent(rateLimiters), {
 				params: { id: intent.id },
 				body: { phone_number: NEW_PHONE },
@@ -313,32 +347,16 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("a status check stores the phone the push went to, not the intent's current phone", async () => {
-			const customer = await kit.internalAdapter.createCustomer({
-				email: `push-phone-${Date.now()}@example.com`,
-				first_name: "Wanjiru",
-				phone_number: PROMPTED_PHONE,
-			});
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount: 1000,
-				currency: Currency.KES,
-				phone_number: NEW_PHONE,
-				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
-			});
-			await kit.pool.query(
-				`update payment_intents
-				   set status = 'PROCESSING', provider_metadata = $2::jsonb
-				 where id = $1`,
-				[
-					stripPrefix(intent.id),
-					JSON.stringify({
-						initiation_attempt: "a1",
-						initiation_sent_attempt: "a1",
-						initiation_sent_at: new Date().toISOString(),
-						initiation_outcome: "unknown",
-					}),
-				],
+			const intent = await newIntent("push-phone", PROMPTED_PHONE);
+			await processWithPhone(intent.id, PROMPTED_PHONE);
+			const round = await seedStkRound(stores(), intent.id);
+			await claimStkSend(stores(), intent.id, round, new Date());
+			await markStkAttemptOutcomeUnknown(
+				stores(),
+				(await kit.internalAdapter.findPaymentIntentById(intent.id))!,
+				round,
 			);
+			await processWithPhone(intent.id, NEW_PHONE);
 
 			await handlePaymentStatusCheck(
 				{
@@ -347,7 +365,7 @@ describe.skipIf(skip !== null)(
 					provider_account_id: "600000",
 					provider_transaction_id: "ws_CO_pushed",
 					merchant_request_id: "mr_pushed",
-					initiation_attempt: "a1",
+					initiation_attempt: round,
 					phone_number: PROMPTED_PHONE,
 					attempt: 1,
 					max_attempts: 3,
@@ -369,44 +387,26 @@ describe.skipIf(skip !== null)(
 					}) as never,
 			);
 
-			const after = await kit.internalAdapter.findPaymentIntentById(intent.id);
-			expect(after && promptPhoneNumbers(after)).toEqual({
-				ws_CO_pushed: PROMPTED_PHONE,
-			});
+			const rows = await kit.internalAdapter.listPaymentAttemptsForIntent(
+				intent.id,
+			);
+			expect(
+				rows
+					.filter((row) => row.provider_reference === "ws_CO_pushed")
+					.map((row) => row.payer_identifier),
+			).toEqual([PROMPTED_PHONE]);
 		});
 
 		test("a late success on an earlier prompt keeps that prompt's phone on its attempt row", async () => {
-			const customer = await kit.internalAdapter.createCustomer({
-				email: `earlier-prompt-${Date.now()}@example.com`,
-				first_name: "Wanjiru",
-				phone_number: NEW_PHONE,
-			});
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount: 1000,
-				currency: Currency.KES,
-				phone_number: NEW_PHONE,
-				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
-			});
-			await kit.pool.query(
-				`update payment_intents
-				   set status = 'FAILED', provider_transaction_id = 'ws_CO_new',
-				       provider_metadata = $2::jsonb
-				 where id = $1`,
-				[
-					stripPrefix(intent.id),
-					JSON.stringify({
-						merchant_request_id: "mr_new",
-						checkout_request_id: "ws_CO_new",
-						prompt_sent_at: new Date().toISOString(),
-						earlier_checkout_request_ids: ["ws_CO_old"],
-						prompt_phone_numbers: {
-							ws_CO_old: PROMPTED_PHONE,
-							ws_CO_new: NEW_PHONE,
-						},
-					}),
+			const intent = await promptedIntent({
+				label: "earlier-prompt",
+				status: PaymentIntentStatus.FAILED,
+				merchantRequestId: "mr_new",
+				prompts: [
+					{ reference: "ws_CO_old", phone: PROMPTED_PHONE },
+					{ reference: "ws_CO_new", phone: NEW_PHONE },
 				],
-			);
+			});
 
 			await processStkCallback(context, {
 				Body: {
@@ -448,13 +448,18 @@ describe.skipIf(skip !== null)(
 				PaymentIntentStatus.SUCCEEDED,
 			);
 			const rows = await kit.internalAdapter.listPaymentAttemptsForIntent(
-				stripPrefix(intent.id),
+				intent.id,
 			);
 			expect(
-				rows
-					.filter((row) => row.provider_reference === "ws_CO_old")
-					.map((row) => [row.status, row.payer_identifier]),
-			).toEqual([["SUCCEEDED", PROMPTED_PHONE]]);
+				rows.map((row) => [
+					row.provider_reference,
+					row.status,
+					row.payer_identifier,
+				]),
+			).toEqual([
+				["ws_CO_old", "SUCCEEDED_LATE", PROMPTED_PHONE],
+				["ws_CO_new", "FAILED", NEW_PHONE],
+			]);
 		});
 
 		interface StkCallbackFixture {
@@ -509,46 +514,29 @@ describe.skipIf(skip !== null)(
 		};
 
 		test("a failed prompt keeps the earlier prompts so a late success on one still settles the payment", async () => {
-			const customer = await kit.internalAdapter.createCustomer({
-				email: `failed-then-earlier-${Date.now()}@example.com`,
-				first_name: "Wanjiru",
-				phone_number: PROMPTED_PHONE,
-			});
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount: 1000,
-				currency: Currency.KES,
-				phone_number: PROMPTED_PHONE,
-				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
-			});
-			await kit.pool.query(
-				`update payment_intents
-				   set status = 'PROCESSING', provider_transaction_id = 'ws_CO_cur',
-				       provider_metadata = $2::jsonb
-				 where id = $1`,
-				[
-					stripPrefix(intent.id),
-					JSON.stringify({
-						merchant_request_id: "mr_cur",
-						checkout_request_id: "ws_CO_cur",
-						prompt_sent_at: new Date().toISOString(),
-						earlier_checkout_request_ids: ["ws_CO_prev"],
-						prompt_phone_numbers: {
-							ws_CO_prev: PROMPTED_PHONE,
-							ws_CO_cur: PROMPTED_PHONE,
-						},
-					}),
+			const intent = await promptedIntent({
+				label: "failed-then-earlier",
+				status: PaymentIntentStatus.PROCESSING,
+				merchantRequestId: "mr_cur",
+				prompts: [
+					{ reference: "ws_CO_prev", phone: PROMPTED_PHONE },
+					{ reference: "ws_CO_cur", phone: PROMPTED_PHONE },
 				],
-			);
+			});
 
 			expect(await runCallback("ws_CO_cur", "mr_cur", 1032)).toBe(1);
 			const failed = await kit.internalAdapter.findPaymentIntentById(intent.id);
 			expect(failed?.status, warnings.join(" | ")).toBe(
 				PaymentIntentStatus.FAILED,
 			);
-			expect(failed?.provider_metadata).toMatchObject({
-				earlier_checkout_request_ids: ["ws_CO_prev"],
-			});
+			expect(
+				(await kit.internalAdapter.listPaymentAttemptsForIntent(intent.id)).map(
+					(row) => [row.provider_reference, row.status],
+				),
+			).toEqual([
+				["ws_CO_prev", "SUPERSEDED"],
+				["ws_CO_cur", "FAILED"],
+			]);
 
 			expect(await runCallback("ws_CO_prev", "mr_prev", 0)).toBe(1);
 			const after = await kit.internalAdapter.findPaymentIntentById(intent.id);

@@ -16,6 +16,7 @@ import {
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
+import type { PaymentInitiationJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
 	createPassThroughBreakers,
@@ -23,18 +24,23 @@ import {
 	NO_CANCEL,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
-import { withInitiationClaim } from "@/test-support/initiation-claim";
+import {
+	asInternalAdapter,
+	fakeTransactionAdapter,
+	withInitiationClaim,
+} from "@/test-support/initiation-claim";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
 	options: {},
 	logger: { debug() {}, info() {}, warn() {}, error() {} },
+	adapter: fakeTransactionAdapter,
 } as never;
 
-const jobData = {
+const jobData: PaymentInitiationJobData = {
 	payment_intent_id: "pi_1",
-	phone_number: "254712345678",
 	amount: 10_000,
+	currency: "KES",
 	provider: "DARAJA",
 	provider_account_id: "default",
 };
@@ -79,6 +85,7 @@ const storedIntent = (
 		id: "pi_1",
 		status: "PROCESSING",
 		amount: 10_000,
+		currency: "KES",
 		phone_number: "+254712345678",
 		test_clock_id: null,
 		provider_transaction_id: null as string | null,
@@ -86,18 +93,43 @@ const storedIntent = (
 		last_error: null as { code?: string } | null,
 		...seed,
 	};
-	const adapter = {
+	const store = withInitiationClaim({
 		findPaymentIntentById: async () => structuredClone(intent),
 		updatePaymentIntent: async (_id: string, data: Record<string, unknown>) => {
 			if (failUpdate(data)) throw new Error("Connection terminated");
 			Object.assign(intent, data);
+			return structuredClone(intent);
 		},
 		findPaymentIntentByProviderTransactionId: async (id: string) =>
 			intent.provider_transaction_id === id ? structuredClone(intent) : null,
+	});
+	const sentRound = async () => {
+		const round = await store.openStkRound("pi_1");
+		await store.claimPaymentInitiationAttempt("pi_1", round);
+		return round;
 	};
+	const promptRound = async (reference: string) => {
+		const round = await store.openStkRound("pi_1");
+		await store.updatePaymentAttemptStatusIfCurrent(round, ["STARTED"], {
+			status: "PENDING",
+			provider_reference: reference,
+			sent_at: new Date("2026-11-05T12:00:00.000Z"),
+		});
+		return round;
+	};
+	const attemptStates = () =>
+		store.paymentAttempts.map((attempt) => [
+			attempt.status,
+			attempt.sent_at !== null,
+			attempt.provider_reference,
+		]);
 	return {
 		intent,
-		adapter: withInitiationClaim(adapter) as unknown as InternalAdapter,
+		store,
+		adapter: asInternalAdapter(store),
+		sentRound,
+		promptRound,
+		attemptStates,
 	};
 };
 
@@ -142,19 +174,19 @@ const countingClient = () => {
 
 describe("payment initiation job re-run", () => {
 	test("a re-run after the prompt was stored schedules a status check instead of a second prompt", async () => {
-		const { intent, adapter } = storedIntent({
+		const { intent, adapter, promptRound } = storedIntent({
 			provider_transaction_id: "ws_CO_1",
 			provider_metadata: {
 				merchant_request_id: "mr_1",
 				checkout_request_id: "ws_CO_1",
-				prompt_sent_at: "2026-11-05T12:00:00.000Z",
 			},
 		});
+		const round = await promptRound("ws_CO_1");
 		const { added, queues } = recordingQueues();
 		const { pushes, client } = countingClient();
 
 		await handlePaymentInitiation(
-			jobData as never,
+			{ ...jobData, initiation_attempt: round },
 			workerContext,
 			adapter,
 			queues as never,
@@ -174,17 +206,13 @@ describe("payment initiation job re-run", () => {
 	});
 
 	test("a re-run after a push whose reference was never stored sends no second prompt", async () => {
-		const { intent, adapter } = storedIntent({
-			provider_metadata: {
-				initiation_attempt: "attempt_1",
-				initiation_sent_attempt: "attempt_1",
-			},
-		});
+		const { adapter, sentRound, attemptStates } = storedIntent();
+		const round = await sentRound();
 		const { queues } = recordingQueues();
 		const { pushes, client } = countingClient();
 
 		await handlePaymentInitiation(
-			{ ...jobData, initiation_attempt: "attempt_1" } as never,
+			{ ...jobData, initiation_attempt: round },
 			workerContext,
 			adapter,
 			queues as never,
@@ -193,26 +221,22 @@ describe("payment initiation job re-run", () => {
 		);
 
 		expect(pushes).toHaveLength(0);
-		expect(intent.provider_metadata).toMatchObject({
-			initiation_outcome: "unknown",
-		});
+		expect(attemptStates()).toEqual([["OUTCOME_UNKNOWN", true, null]]);
 	});
 
 	test("a database error while storing the prompt keeps its CheckoutRequestID for the status check", async () => {
 		let failNextPromptWrite = true;
-		const { intent, adapter } = storedIntent(
-			{ provider_metadata: { initiation_attempt: "attempt_1" } },
-			(data) => {
-				if (!failNextPromptWrite || !data.provider_transaction_id) return false;
-				failNextPromptWrite = false;
-				return true;
-			},
-		);
+		const { intent, store, adapter } = storedIntent({}, (data) => {
+			if (!failNextPromptWrite || !data.provider_transaction_id) return false;
+			failNextPromptWrite = false;
+			return true;
+		});
+		const round = await store.openStkRound("pi_1");
 		const { added, queues } = recordingQueues();
 		const { pushes, client } = countingClient();
 
 		await handlePaymentInitiation(
-			{ ...jobData, initiation_attempt: "attempt_1" } as never,
+			{ ...jobData, initiation_attempt: round },
 			workerContext,
 			adapter,
 			queues as never,
@@ -253,9 +277,8 @@ describe("payment initiation job re-run", () => {
 
 describe("payment initiation after a definitive STK rejection", () => {
 	test("a definitive STK rejection fails without retry and records no unknown outcome", async () => {
-		const { intent, adapter } = storedIntent({
-			provider_metadata: { initiation_attempt: "attempt_1" },
-		});
+		const { intent, store, adapter, attemptStates } = storedIntent();
+		const round = await store.openStkRound("pi_1");
 		const { queues } = recordingQueues();
 		const pushes: unknown[] = [];
 		const client = {
@@ -269,7 +292,7 @@ describe("payment initiation after a definitive STK rejection", () => {
 		};
 		const run = () =>
 			handlePaymentInitiation(
-				{ ...jobData, initiation_attempt: "attempt_1" } as never,
+				{ ...jobData, initiation_attempt: round },
 				workerContext,
 				adapter,
 				queues as never,
@@ -282,34 +305,32 @@ describe("payment initiation after a definitive STK rejection", () => {
 
 		expect({
 			pushes: pushes.length,
-			outcome: intent.provider_metadata.initiation_outcome,
-			claimed: intent.provider_metadata.initiation_sent_attempt,
+			attempts: attemptStates(),
 			error: intent.last_error?.code,
 		}).toEqual({
 			pushes: 2,
-			outcome: undefined,
-			claimed: undefined,
+			attempts: [["STARTED", false, null]],
 			error: expect.not.stringMatching("provider_outcome_unknown"),
 		});
 	});
 });
 
 describe("status check left over from an earlier confirm attempt", () => {
-	const reconfirmed = () =>
-		storedIntent({
+	const reconfirmed = async () => {
+		const seeded = storedIntent({
 			provider_transaction_id: "ws_CO_A",
 			provider_metadata: {
-				initiation_attempt: "attempt_2",
-				initiation_sent_attempt: "attempt_2",
 				merchant_request_id: "mr_A",
 				checkout_request_id: "ws_CO_A",
-				prompt_attempt: "attempt_1",
-				prompt_sent_at: "2026-11-05T12:00:00.000Z",
 			},
 		});
+		const earlier = await seeded.promptRound("ws_CO_A");
+		const current = await seeded.sentRound();
+		return { ...seeded, earlier, current };
+	};
 
 	test("queries nothing and enqueues no result for the new attempt", async () => {
-		const { adapter } = reconfirmed();
+		const { adapter, earlier } = await reconfirmed();
 		const { added, queues } = recordingQueues();
 		const queried: unknown[] = [];
 		const client = {
@@ -333,7 +354,7 @@ describe("status check left over from an earlier confirm attempt", () => {
 				provider_account_id: "default",
 				provider_transaction_id: "ws_CO_A",
 				merchant_request_id: "mr_A",
-				initiation_attempt: "attempt_1",
+				initiation_attempt: earlier,
 				attempt: 1,
 				max_attempts: 5,
 			} as never,
@@ -348,7 +369,7 @@ describe("status check left over from an earlier confirm attempt", () => {
 	});
 
 	test("the current attempt's check stores its CheckoutRequestID over the previous one", async () => {
-		const { intent, adapter } = reconfirmed();
+		const { intent, adapter, current } = await reconfirmed();
 		const { queues } = recordingQueues();
 		const { client } = countingClient();
 
@@ -359,7 +380,7 @@ describe("status check left over from an earlier confirm attempt", () => {
 				provider_account_id: "default",
 				provider_transaction_id: "ws_CO_B",
 				merchant_request_id: "mr_B",
-				initiation_attempt: "attempt_2",
+				initiation_attempt: current,
 				attempt: 1,
 				max_attempts: 5,
 			} as never,
@@ -380,12 +401,9 @@ describe("status check left over from an earlier confirm attempt", () => {
 	});
 
 	test("an earlier attempt's first check keeps its CheckoutRequestID matchable and queries nothing", async () => {
-		const { intent, adapter } = storedIntent({
-			provider_metadata: {
-				initiation_attempt: "attempt_2",
-				initiation_sent_attempt: "attempt_2",
-			},
-		});
+		const { intent, adapter, sentRound, attemptStates } = storedIntent();
+		const earlier = await sentRound();
+		await sentRound();
 		const { added, queues } = recordingQueues();
 		const queried: STKQueryRequest[] = [];
 		const client: Partial<DarajaClient> = {
@@ -409,7 +427,7 @@ describe("status check left over from an earlier confirm attempt", () => {
 				provider_account_id: "default",
 				provider_transaction_id: "ws_CO_A",
 				merchant_request_id: "mr_A",
-				initiation_attempt: "attempt_1",
+				initiation_attempt: earlier,
 				attempt: 1,
 				max_attempts: 5,
 			} as never,
@@ -422,35 +440,39 @@ describe("status check left over from an earlier confirm attempt", () => {
 
 		expect({
 			stored: intent.provider_transaction_id,
-			earlier: intent.provider_metadata.earlier_checkout_request_ids,
+			attempts: attemptStates(),
 			queried,
 			queued: added,
-		}).toEqual({ stored: null, earlier: ["ws_CO_A"], queried: [], queued: [] });
+		}).toEqual({
+			stored: null,
+			attempts: [
+				["SUPERSEDED", true, "ws_CO_A"],
+				["STARTED", true, null],
+			],
+			queried: [],
+			queued: [],
+		});
 	});
 });
 
 describe("an initiation job whose attempt a newer confirm replaced during the push", () => {
-	const reconfirmDuringPush = () => {
-		const { intent, adapter } = storedIntent({
-			provider_metadata: { initiation_attempt: "attempt_1" },
-		});
-		const reconfirm = () => {
-			intent.provider_metadata = {
-				initiation_attempt: "attempt_2",
-				initiation_sent_attempt: "attempt_2",
-				initiation_sent_at: "2026-11-05T12:01:00.000Z",
-			};
+	const reconfirmDuringPush = async () => {
+		const seeded = storedIntent();
+		const replaced = await seeded.store.openStkRound("pi_1");
+		const reconfirm = async () => {
+			await seeded.sentRound();
 		};
-		return { intent, adapter, reconfirm };
+		return { ...seeded, replaced, reconfirm };
 	};
 
 	const run = (
 		adapter: InternalAdapter,
+		replaced: string,
 		client: Partial<DarajaClient>,
 		breaker: unknown = passThroughBreaker,
 	) =>
 		handlePaymentInitiation(
-			{ ...jobData, initiation_attempt: "attempt_1" } as never,
+			{ ...jobData, initiation_attempt: replaced },
 			workerContext,
 			adapter,
 			recordingQueues().queues as never,
@@ -458,11 +480,17 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 			testDarajaAdapterFor(client),
 		);
 
+	const replacedDuringPush = [
+		["SUPERSEDED", true, null],
+		["STARTED", true, null],
+	];
+
 	test("a definitive rejection leaves the new attempt's claim and error alone", async () => {
-		const { intent, adapter, reconfirm } = reconfirmDuringPush();
+		const { intent, adapter, replaced, reconfirm, attemptStates } =
+			await reconfirmDuringPush();
 		const client = {
 			stkPush: async () => {
-				reconfirm();
+				await reconfirm();
 				throw Object.assign(
 					new ApiError("Invalid PhoneNumber", "invalid_phone_number", 400),
 					{ context: { provider_code: "400.002.02" } },
@@ -470,71 +498,80 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 			},
 		};
 
-		await expect(run(adapter, client)).rejects.toThrow("Invalid PhoneNumber");
+		await expect(run(adapter, replaced, client)).rejects.toThrow(
+			"Invalid PhoneNumber",
+		);
 
-		expect({
-			claimed: intent.provider_metadata.initiation_sent_attempt,
-			error: intent.last_error,
-		}).toEqual({ claimed: "attempt_2", error: null });
+		expect({ attempts: attemptStates(), error: intent.last_error }).toEqual({
+			attempts: replacedDuringPush,
+			error: null,
+		});
 	});
 
 	test("an open breaker leaves the new attempt's claim alone", async () => {
-		const { intent, adapter, reconfirm } = reconfirmDuringPush();
+		const { adapter, replaced, reconfirm, attemptStates } =
+			await reconfirmDuringPush();
 		const openBreaker = fakeDarajaBreaker(async () => {
-			reconfirm();
+			await reconfirm();
 			throw Object.assign(new Error("Breaker is open"), {
 				code: "EOPENBREAKER",
 			});
 		});
 
-		await expect(run(adapter, {}, openBreaker)).rejects.toMatchObject({
-			code: "EOPENBREAKER",
-		});
+		await expect(run(adapter, replaced, {}, openBreaker)).rejects.toMatchObject(
+			{
+				code: "EOPENBREAKER",
+			},
+		);
 
-		expect(intent.provider_metadata.initiation_sent_attempt).toBe("attempt_2");
+		expect(attemptStates()).toEqual(replacedDuringPush);
 	});
 
 	test("an unanswered push records no unknown outcome on the new attempt", async () => {
-		const { intent, adapter, reconfirm } = reconfirmDuringPush();
+		const { intent, adapter, replaced, reconfirm, attemptStates } =
+			await reconfirmDuringPush();
 		const client = {
 			stkPush: async () => {
-				reconfirm();
+				await reconfirm();
 				throw new TypeError("socket hang up");
 			},
 		};
 
-		await run(adapter, client);
+		await run(adapter, replaced, client);
 
-		expect({
-			outcome: intent.provider_metadata.initiation_outcome,
-			error: intent.last_error,
-		}).toEqual({ outcome: undefined, error: null });
+		expect({ attempts: attemptStates(), error: intent.last_error }).toEqual({
+			attempts: replacedDuringPush,
+			error: null,
+		});
 	});
 
 	test("an accepted push keeps its CheckoutRequestID matchable without stamping the new attempt", async () => {
-		const { intent, adapter, reconfirm } = reconfirmDuringPush();
+		const { intent, adapter, replaced, reconfirm, attemptStates } =
+			await reconfirmDuringPush();
 		const client = {
 			stkPush: async () => {
-				reconfirm();
+				await reconfirm();
 				return ack(1);
 			},
 		};
 
-		await run(adapter, client);
+		await run(adapter, replaced, client);
 
 		expect({
 			stored: intent.provider_transaction_id,
-			promptAttempt: intent.provider_metadata.prompt_attempt,
-			earlier: intent.provider_metadata.earlier_checkout_request_ids,
+			attempts: attemptStates(),
 		}).toEqual({
 			stored: null,
-			promptAttempt: undefined,
-			earlier: ["ws_CO_1"],
+			attempts: [
+				["SUPERSEDED", true, "ws_CO_1"],
+				["STARTED", true, null],
+			],
 		});
 	});
 
 	test("a prompt that arrives after the push timed out stays matchable and schedules no status check", async () => {
-		const { intent, adapter, reconfirm } = reconfirmDuringPush();
+		const { intent, adapter, replaced, reconfirm, attemptStates } =
+			await reconfirmDuringPush();
 		const { added, queues } = recordingQueues();
 		const late = Promise.withResolvers<STKPushResponse>();
 		const pushes: Array<Promise<unknown>> = [];
@@ -544,14 +581,14 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 		});
 
 		await handlePaymentInitiation(
-			{ ...jobData, initiation_attempt: "attempt_1" } as never,
+			{ ...jobData, initiation_attempt: replaced },
 			workerContext,
 			adapter,
 			queues as never,
 			timingOutBreaker as never,
 			testDarajaAdapterFor({ stkPush: () => late.promise }),
 		);
-		reconfirm();
+		await reconfirm();
 		late.resolve(ack(1));
 		await Promise.all(pushes);
 
@@ -570,8 +607,7 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 		expect({
 			pushes: pushes.length,
 			stored: intent.provider_transaction_id,
-			earlier: intent.provider_metadata.earlier_checkout_request_ids,
-			claimed: intent.provider_metadata.initiation_sent_attempt,
+			attempts: attemptStates(),
 			queued: added,
 			matched: callback.matched,
 			settles: settlement.added.map((job) => [
@@ -581,8 +617,7 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 		}).toEqual({
 			pushes: 1,
 			stored: null,
-			earlier: undefined,
-			claimed: "attempt_2",
+			attempts: replacedDuringPush,
 			queued: [],
 			matched: true,
 			settles: [["callback", "pi_1"]],
@@ -607,19 +642,19 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 		],
 		["an accepted push", async () => ack(1)],
 	])("%s emits no prompt outcome for the replaced attempt", async (_, push) => {
-		const { adapter, reconfirm } = reconfirmDuringPush();
+		const { adapter, replaced, reconfirm } = await reconfirmDuringPush();
 		const runtimeEvents = createRuntimeEvents();
 		const emitted: string[] = [];
 		runtimeEvents.subscribe((event) => emitted.push(event.type));
 		const client = {
 			stkPush: async () => {
-				reconfirm();
+				await reconfirm();
 				return push();
 			},
 		};
 
 		await handlePaymentInitiation(
-			{ ...jobData, initiation_attempt: "attempt_1" } as never,
+			{ ...jobData, initiation_attempt: replaced },
 			{ ...(workerContext as object), runtimeEvents } as never,
 			adapter,
 			recordingQueues().queues as never,
@@ -643,7 +678,8 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 
 describe("status-check scheduling fails after the prompt was stored", () => {
 	test("the success callback for the stored prompt still matches the intent", async () => {
-		const { intent, adapter } = storedIntent();
+		const { intent, store, adapter } = storedIntent();
+		const round = await store.openStkRound("pi_1");
 		const queues = {
 			payment: {
 				add: async () => {
@@ -653,7 +689,7 @@ describe("status-check scheduling fails after the prompt was stored", () => {
 		};
 
 		await handlePaymentInitiation(
-			jobData as never,
+			{ ...jobData, initiation_attempt: round },
 			workerContext,
 			adapter,
 			queues as never,

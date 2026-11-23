@@ -6,8 +6,9 @@ import { createDarajaClient } from "@/core/providers/daraja/client";
 import { processStkCallback } from "@/core/providers/daraja/process";
 import { handlePaymentInitiation } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
-import type { InternalAdapter } from "@/core/types/context";
+import type { PaymentIntentResponse } from "@/core/schemas";
 import type { SenlyOptions } from "@/core/types/init";
+import type { PaymentInitiationJobData } from "@/core/types/queues.interface";
 import type { $fetch } from "@/core/utils/fetch";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
@@ -17,22 +18,29 @@ import {
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
-import { withInitiationClaim } from "@/test-support/initiation-claim";
+import {
+	asInternalAdapter,
+	type ClaimStore,
+	fakeTransactionAdapter,
+	type IntentPatch,
+	withInitiationClaim,
+} from "@/test-support/initiation-claim";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
 	options: {},
 	logger: { debug() {}, info() {}, warn() {}, error() {} },
+	adapter: fakeTransactionAdapter,
 } as never;
 
-const jobData = {
+const jobFor = (initiationAttempt: string): PaymentInitiationJobData => ({
 	payment_intent_id: "pi_1",
-	phone_number: "254712345678",
 	amount: 10_000,
+	currency: "KES",
 	provider: "DARAJA",
 	provider_account_id: "default",
-	initiation_attempt: "attempt_1",
-};
+	initiation_attempt: initiationAttempt,
+});
 
 const ack = (n: number) => ({
 	MerchantRequestID: `mr_${n}`,
@@ -61,19 +69,52 @@ const stkSuccessCallback = (n: number, phone = 254712345678) => ({
 	},
 });
 
-const unconfirmedIntent = (id: string, phone = "+254712345678") => ({
+type UnconfirmedIntent = {
+	id: string;
+	status: string;
+	amount: number;
+	currency: string;
+	phone_number: string;
+	test_clock_id: null;
+	created_at: number;
+	last_error: null;
+	provider_transaction_id: string | null;
+	provider_metadata: PaymentIntentResponse["provider_metadata"];
+};
+
+const unconfirmedIntent = (
+	id: string,
+	phone = "+254712345678",
+): UnconfirmedIntent => ({
 	id,
 	status: "PROCESSING",
 	amount: 10_000,
+	currency: "KES",
 	phone_number: phone,
 	test_clock_id: null,
-	provider_transaction_id: null as string | null,
-	provider_metadata: {
-		initiation_attempt: "attempt_1",
-		initiation_sent_attempt: "attempt_1",
-		initiation_outcome: "unknown",
-	} as Record<string, unknown>,
+	created_at: Math.floor(Date.now() / 1000),
+	last_error: null,
+	provider_transaction_id: null,
+	provider_metadata: {},
 });
+
+const intentStore = (intents: UnconfirmedIntent[]) =>
+	withInitiationClaim({
+		findPaymentIntentById: async (id: string) =>
+			structuredClone(intents.find((intent) => intent.id === id) ?? null),
+		updatePaymentIntent: async (id: string, data: IntentPatch) => {
+			const intent = intents.find((row) => row.id === id);
+			Object.assign(intent ?? {}, data);
+			return structuredClone(intent);
+		},
+		findPaymentIntentByProviderTransactionId: async (reference: string) =>
+			structuredClone(
+				intents.find(
+					(intent) => intent.provider_transaction_id === reference,
+				) ?? null,
+			),
+		findPaymentIntentsAwaitingStkResult: async () => structuredClone(intents),
+	});
 
 const recordingQueues = () => {
 	const added: Array<{ type: string; data: Record<string, unknown> }> = [];
@@ -95,25 +136,9 @@ const recordingQueues = () => {
 
 describe("STK push that outlives the circuit-breaker timeout", () => {
 	test("the prompt Daraja accepted can still be settled", async () => {
-		const intent = {
-			...unconfirmedIntent("pi_1"),
-			provider_metadata: { initiation_attempt: "attempt_1" },
-		};
-		const adapter = {
-			findPaymentIntentById: async () => structuredClone(intent),
-			updatePaymentIntent: async (
-				_id: string,
-				data: Record<string, unknown>,
-			) => {
-				Object.assign(intent, data);
-			},
-			findPaymentIntentByProviderTransactionId: async (id: string) =>
-				intent.provider_transaction_id === id ? structuredClone(intent) : null,
-			findPaymentAttemptByProviderReference: async () => null,
-			findPaymentIntentsAwaitingStkResult: async () => [
-				structuredClone(intent),
-			],
-		};
+		const intent = unconfirmedIntent("pi_1");
+		const adapter = intentStore([intent]);
+		const round = await adapter.openStkRound("pi_1");
 		const gate = Promise.withResolvers<void>();
 		const answers: Array<Promise<unknown>> = [];
 		const client = {
@@ -131,16 +156,19 @@ describe("STK push that outlives the circuit-breaker timeout", () => {
 		);
 
 		await handlePaymentInitiation(
-			jobData as never,
+			jobFor(round),
 			workerContext,
-			withInitiationClaim(adapter) as unknown as InternalAdapter,
+			asInternalAdapter(adapter),
 			queues as never,
 			breakers,
 			testDarajaAdapterFor(client),
 		);
-		expect(intent.provider_metadata).toMatchObject({
-			initiation_outcome: "unknown",
-		});
+		expect(
+			adapter.paymentAttempts.map((attempt) => [
+				attempt.status,
+				attempt.provider_reference,
+			]),
+		).toEqual([["OUTCOME_UNKNOWN", null]]);
 
 		gate.resolve();
 		await Promise.all(answers);
@@ -150,7 +178,7 @@ describe("STK push that outlives the circuit-breaker timeout", () => {
 		// SAFETY: STK callback processing reads only payment.add from the queues and version from the options.
 		const callback = await processStkCallback(
 			{
-				internalAdapter: adapter as unknown as InternalAdapter,
+				internalAdapter: asInternalAdapter(adapter),
 				internalQueues: settlement.queues as never,
 				options: { version: DEFAULT_VERSION } as SenlyOptions,
 			},
@@ -178,30 +206,34 @@ describe("STK push that outlives the circuit-breaker timeout", () => {
 });
 
 describe("STK callback for a CheckoutRequestID Senly never stored", () => {
-	const callbackContext = (
-		candidates: Array<ReturnType<typeof unconfirmedIntent>>,
-	) => {
+	const callbackContext = (adapter: ClaimStore) => {
 		const { added, queues } = recordingQueues();
-		const internalAdapter = {
-			findPaymentIntentByProviderTransactionId: async () => null,
-			findPaymentAttemptByProviderReference: async () => null,
-			findPaymentIntentsAwaitingStkResult: async () => candidates,
-		};
 		return {
 			added,
 			context: {
-				internalAdapter: internalAdapter as unknown as InternalAdapter,
+				internalAdapter: asInternalAdapter(adapter),
 				internalQueues: queues as never,
 				options: { version: DEFAULT_VERSION } as SenlyOptions,
 			},
 		};
 	};
 
+	const sendPrompts = async (intents: UnconfirmedIntent[]) => {
+		const adapter = intentStore(intents);
+		for (const intent of intents) {
+			const round = await adapter.openStkRound(intent.id);
+			await adapter.claimPaymentInitiationAttempt(intent.id, round);
+		}
+		return adapter;
+	};
+
 	test("is matched to the one unconfirmed intent with the same phone and amount, then verified", async () => {
-		const { added, context } = callbackContext([
-			unconfirmedIntent("pi_other", "+254700000001"),
-			unconfirmedIntent("pi_1"),
-		]);
+		const { added, context } = callbackContext(
+			await sendPrompts([
+				unconfirmedIntent("pi_other", "+254700000001"),
+				unconfirmedIntent("pi_1"),
+			]),
+		);
 
 		const result = await processStkCallback(context, stkSuccessCallback(9));
 
@@ -233,14 +265,22 @@ describe("STK callback for a CheckoutRequestID Senly never stored", () => {
 			...unconfirmedIntent("pi_1"),
 			status: "FAILED",
 			provider_transaction_id: "ws_CO_10",
-			provider_metadata: {
-				initiation_attempt: "attempt_2",
-				prompt_attempt: "attempt_2",
-				prompt_sent_at: "2026-11-05T12:00:00.000Z",
-				earlier_checkout_request_ids: ["ws_CO_9"],
-			},
 		};
-		const { context } = callbackContext([earlier]);
+		const adapter = intentStore([earlier]);
+		const sentAt = new Date("2026-11-05T12:00:00.000Z");
+		const first = await adapter.openStkRound("pi_1");
+		await adapter.updatePaymentAttemptStatusIfCurrent(first, ["STARTED"], {
+			status: "SUPERSEDED",
+			provider_reference: "ws_CO_9",
+			sent_at: sentAt,
+		});
+		const second = await adapter.openStkRound("pi_1");
+		await adapter.updatePaymentAttemptStatusIfCurrent(second, ["STARTED"], {
+			status: "FAILED",
+			provider_reference: "ws_CO_10",
+			sent_at: sentAt,
+		});
+		const { context } = callbackContext(adapter);
 
 		const result = await processStkCallback(context, stkSuccessCallback(9));
 
@@ -248,10 +288,9 @@ describe("STK callback for a CheckoutRequestID Senly never stored", () => {
 	});
 
 	test("is not matched when two unconfirmed intents share the phone and amount", async () => {
-		const { added, context } = callbackContext([
-			unconfirmedIntent("pi_1"),
-			unconfirmedIntent("pi_2"),
-		]);
+		const { added, context } = callbackContext(
+			await sendPrompts([unconfirmedIntent("pi_1"), unconfirmedIntent("pi_2")]),
+		);
 
 		const result = await processStkCallback(context, stkSuccessCallback(9));
 
@@ -285,26 +324,15 @@ describe("STK push answered by a gateway 5xx", () => {
 			baseURL: "https://acme.test/api/billing",
 			fetch,
 		});
-		const intent = {
-			...unconfirmedIntent("pi_1"),
-			provider_metadata: { initiation_attempt: "attempt_1" },
-		};
-		const adapter = {
-			findPaymentIntentById: async () => structuredClone(intent),
-			updatePaymentIntent: async (
-				_id: string,
-				data: Record<string, unknown>,
-			) => {
-				Object.assign(intent, data);
-			},
-		};
+		const adapter = intentStore([unconfirmedIntent("pi_1")]);
+		const round = await adapter.openStkRound("pi_1");
 
 		for (let attempt = 0; attempt < 3; attempt += 1) {
 			try {
 				await handlePaymentInitiation(
-					jobData as never,
+					jobFor(round),
 					workerContext,
-					withInitiationClaim(adapter) as unknown as InternalAdapter,
+					asInternalAdapter(adapter),
 					{} as never,
 					createPassThroughBreakers(),
 					testDarajaAdapterFor(client),

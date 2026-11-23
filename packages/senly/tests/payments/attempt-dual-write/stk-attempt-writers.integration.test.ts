@@ -13,6 +13,10 @@ import {
 
 import { runWithTransaction } from "@/core/context";
 import { cancelUnsentPaymentIntentInTransaction } from "@/core/invoices/void-invoice";
+import {
+	currentStkRound,
+	readStkRound,
+} from "@/core/payments/attempts/stk-attempts";
 import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import type { PaymentAttemptRecord } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -108,7 +112,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			]);
 		});
 
-		test("a confirm whose prompt job cannot be queued goes back to REQUIRES_CONFIRMATION with no attempt", async () => {
+		test("a confirm whose prompt job cannot be queued goes back to REQUIRES_CONFIRMATION and fails its unsent attempt", async () => {
 			const id = await h.createIntent(PHONE);
 			refuseQueueing();
 
@@ -119,11 +123,11 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				attempts: (await h.attemptsOf(id)).map(rowOf),
 			}).toEqual({
 				status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-				attempts: [],
+				attempts: [prompt("FAILED", null)],
 			});
 		});
 
-		test("a prompt job that cannot be queued fails the payment with no attempt", async () => {
+		test("a prompt job that cannot be queued fails the payment and its unsent attempt", async () => {
 			const id = await h.createIntent(PHONE);
 			const confirmed = await h.db.internal.confirmPaymentIntent(id);
 			if (!confirmed) throw new Error("the intent could not be confirmed");
@@ -136,15 +140,19 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			expect({
 				status: (await h.intentOf(id)).status,
 				attempts: (await h.attemptsOf(id)).map(rowOf),
-			}).toEqual({ status: PaymentIntentStatus.FAILED, attempts: [] });
+			}).toEqual({
+				status: PaymentIntentStatus.FAILED,
+				attempts: [prompt("FAILED", null)],
+			});
 		});
 
 		test("a prompt reference another payment's attempt holds is kept in the new attempt's raw record", async () => {
 			const holder = await promptedIntent("ws_CO_HELD_1");
 			const id = await h.createIntent(PHONE);
 			await h.db.internal.confirmPaymentIntent(id);
+			const key = currentStkRound(await readStkRound(h.db.internal, id));
 
-			await seedStkPrompt(h.context, id, "ws_CO_HELD_1");
+			await seedStkPrompt(h.context, id, "ws_CO_HELD_1", { key });
 
 			expect({
 				holder: (await h.attemptsOf(holder)).map(rowOf),
@@ -158,6 +166,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					{
 						...prompt("PENDING", null),
 						raw: {
+							initiation_attempt: key,
 							merchant_request_id: "mr_ws_CO_HELD_1",
 							held_provider_reference: "ws_CO_HELD_1",
 						},

@@ -19,7 +19,10 @@ import {
 	cancelUnsentPaymentIntentInTransaction,
 	runCanceledInvoicePaymentIntentEffects,
 } from "@/core/invoices/void-invoice";
-import { isUnsentPaymentIntent } from "@/core/payments/initiation-attempt";
+import {
+	isUnsentPaymentIntent,
+	type StkRoundReader,
+} from "@/core/payments/attempts/stk-attempts";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import { PAYMENT_PROMPT_LIMIT_EXCEEDED } from "@/core/payments/stk-prompt-limit";
 import { hasStkStatusCheckEnded } from "@/core/payments/stk-status-check";
@@ -61,26 +64,25 @@ export const OPEN_PAYMENT_INTENT_STATUSES = new Set<string>([
 	PaymentIntentStatus.PROCESSING,
 ]);
 
-export const isPaymentAttemptOpen = (
-	intent: Pick<
-		PaymentIntentResponse,
-		"status" | "last_error" | "provider_metadata" | "provider_transaction_id"
-	>,
+export const isPaymentAttemptOpen = async (
+	reader: StkRoundReader,
+	intent: Pick<PaymentIntentResponse, "id" | "status" | "last_error">,
 	nowMs: number,
 ) =>
 	!RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status) &&
-	!hasStkStatusCheckEnded(intent, nowMs);
+	!(await hasStkStatusCheckEnded(reader, intent, nowMs));
 
-export const isPromptInFlight = (
+export const isPromptInFlight = async (
+	reader: StkRoundReader,
 	intent: Pick<
 		PaymentIntentResponse,
-		"status" | "provider_metadata" | "provider_transaction_id" | "last_error"
+		"id" | "status" | "provider_transaction_id" | "last_error"
 	>,
 	nowMs: number,
 ) =>
 	intent.status !== PaymentIntentStatus.SUCCEEDED &&
-	isPaymentAttemptOpen(intent, nowMs) &&
-	!isUnsentPaymentIntent(intent);
+	(await isPaymentAttemptOpen(reader, intent, nowMs)) &&
+	!(await isUnsentPaymentIntent(reader, intent));
 
 export const supersedeEndedPrompt = async (
 	ctx: PayRouteContext,
@@ -95,7 +97,14 @@ export const supersedeEndedPrompt = async (
 			execute: async () => {
 				await internalAdapter.lockPaymentIntent(intent.id);
 				const live = await internalAdapter.findPaymentIntentById(intent.id);
-				if (!live || !hasStkStatusCheckEnded(live, now().getTime())) {
+				if (
+					!live ||
+					!(await hasStkStatusCheckEnded(
+						internalAdapter,
+						live,
+						now().getTime(),
+					))
+				) {
 					return null;
 				}
 				return cancelUnsentPaymentIntentInTransaction(

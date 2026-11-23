@@ -26,6 +26,10 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { stripPrefix } from "@/core/db/utils";
+import {
+	currentStkRound,
+	readStkRound,
+} from "@/core/payments/attempts/stk-attempts";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
 import { processTransactionStatusResult } from "@/core/providers/daraja/process";
 import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
@@ -56,6 +60,10 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+import {
+	seedStkPrompt,
+	seedStkRound,
+} from "@/test-support/stk-prompt-attempts";
 
 const paymentRegistry = createTestPaymentRegistry();
 
@@ -187,7 +195,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		const seedProcessingStk = async (phone = PHONE) => {
 			const checkout = `ws_CO_${randomUUID().slice(0, 12)}`;
-			const merchant = `mr_${randomUUID().slice(0, 12)}`;
+			const merchant = `mr_${checkout}`;
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `queue-down-${randomUUID()}@example.com`,
 				first_name: "Otieno",
@@ -215,6 +223,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					}),
 				],
 			);
+			const round = await seedStkRound(kit, intentId);
+			await seedStkPrompt(kit, intentId, checkout, { key: round });
 			return { intentId, checkout, merchant };
 		};
 
@@ -327,6 +337,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					provider_transaction_id: checkout,
 					attempt: 1,
 					max_attempts: 3,
+					initiation_attempt: currentStkRound(
+						await readStkRound(kit.internalAdapter, intentId),
+					),
 				},
 				context,
 				kit.internalAdapter,

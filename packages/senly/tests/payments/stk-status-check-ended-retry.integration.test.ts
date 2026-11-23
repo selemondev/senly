@@ -42,6 +42,8 @@ import {
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
 
+import { seedStkPrompt, seedStkRound } from "../support/stk-prompt-attempts";
+
 const paymentRegistry = createTestPaymentRegistry();
 
 const PHONE = "254712345678";
@@ -133,14 +135,16 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			errorCode,
 			errorAgeMinutes,
 			promptAgeMinutes = errorAgeMinutes + 5,
-			providerMetadata,
 			providerTransactionId = CHECKOUT,
+			storedPrompt = true,
+			confirmedAgain = false,
 		}: {
 			errorCode: string | null;
 			errorAgeMinutes: number;
 			promptAgeMinutes?: number;
-			providerMetadata?: Record<string, unknown>;
 			providerTransactionId?: string | null;
+			storedPrompt?: boolean;
+			confirmedAgain?: boolean;
 		}) => {
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `stk-ended-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`,
@@ -190,17 +194,30 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					intentId,
 					providerTransactionId,
 					JSON.stringify(
-						providerMetadata ?? {
-							checkout_request_id: CHECKOUT,
-							merchant_request_id: "mr_ENDED_CHECKS",
-							prompt_sent_at: new Date(
-								Date.now() - promptAgeMinutes * MINUTE,
-							).toISOString(),
-						},
+						storedPrompt
+							? {
+									checkout_request_id: CHECKOUT,
+									merchant_request_id: "mr_ENDED_CHECKS",
+								}
+							: {},
 					),
 					lastError === null ? null : JSON.stringify(lastError),
 				],
 			);
+			const sentAt = async (attemptId: string, ageMinutes: number) => {
+				await kit.pool.query(
+					"update payment_attempts set sent_at = $2 where id = $1",
+					[stripPrefix(attemptId), new Date(Date.now() - ageMinutes * MINUTE)],
+				);
+			};
+			if (storedPrompt) {
+				const round = await seedStkRound(kit, intentId);
+				await seedStkPrompt(kit, intentId, CHECKOUT, { key: round });
+				await sentAt(round, promptAgeMinutes);
+			}
+			if (confirmedAgain) {
+				await sentAt(await seedStkRound(kit, intentId), 0);
+			}
 			await kit.pool.query(
 				"update invoices set payment_intent_id = $2 where id = $1",
 				[invoiceId, intentId],
@@ -281,31 +298,24 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				name: "a FAILED intent confirmed again",
 				errorCode: "transaction_cancelled",
 				providerTransactionId: CHECKOUT,
-				providerMetadata: {
-					checkout_request_id: CHECKOUT,
-					prompt_attempt: "a1",
-					prompt_sent_at: new Date(Date.now() - 4 * 60 * MINUTE).toISOString(),
-					initiation_attempt: "a2",
-					initiation_sent_attempt: "a2",
-				},
+				storedPrompt: true,
 			},
 			{
 				name: "an intent reverted by payment_initiation_failed and confirmed again",
 				errorCode: "payment_initiation_failed",
 				providerTransactionId: null,
-				providerMetadata: {
-					initiation_attempt: "a2",
-					initiation_sent_attempt: "a2",
-				},
+				storedPrompt: false,
 			},
 		])(
 			"$name keeps its prompt in flight although its error is over an hour old",
-			async ({ errorCode, providerTransactionId, providerMetadata }) => {
+			async ({ errorCode, providerTransactionId, storedPrompt }) => {
 				const { invoiceId, intentId } = await seedInvoiceWithStuckPrompt({
 					errorCode,
 					errorAgeMinutes: 180,
+					promptAgeMinutes: 240,
 					providerTransactionId,
-					providerMetadata,
+					storedPrompt,
+					confirmedAgain: true,
 				});
 
 				const current = await payAgain(invoiceId);

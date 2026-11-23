@@ -91,13 +91,12 @@ import {
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
-import { closeLiveStkAttempts } from "@/core/payments/attempts/stk-attempts";
-import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
-	hasInitiationClaim,
+	closeLiveStkAttempts,
+	hasStkSendClaim,
 	latestPromptAt,
-	withInitiationNotBefore,
-} from "@/core/payments/initiation-attempt";
+} from "@/core/payments/attempts/stk-attempts";
+import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
 	priceAvailability,
 	refuseUnsellablePrice,
@@ -415,7 +414,12 @@ const recoverSubscriptionPaymentIntentInitiationFailure = (
 				await ctx.context.internalAdapter.findPaymentIntentById(
 					paymentIntentId,
 				);
-			if (!live || hasInitiationClaim(live)) return;
+			if (
+				!live ||
+				(await hasStkSendClaim(ctx.context.internalAdapter, live.id))
+			) {
+				return;
+			}
 			const requeued =
 				await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 					paymentIntentId,
@@ -499,8 +503,12 @@ const promptDelayAfterPromptsInFlight = async (
 			paymentIntent.customer_id,
 			paymentIntent.phone_number,
 		);
+	const attempts = await ctx.context.internalAdapter.findLatestPaymentAttempts(
+		inFlight.map((intent) => intent.id),
+	);
 	const latest = inFlight.reduce(
-		(latest, intent) => Math.max(latest, latestPromptAt(intent)),
+		(latest, intent) =>
+			Math.max(latest, latestPromptAt(intent, attempts.get(intent.id))),
 		0,
 	);
 	return Math.max(
@@ -567,19 +575,14 @@ const chargeProrationInvoice = async (
 		ctx.context.adapter,
 		ctx.context.internalAdapter,
 		{
-			execute: async () => {
-				const confirmed =
-					await ctx.context.internalAdapter.confirmPaymentIntent(
-						paymentIntent.id,
-					);
-				if (!confirmed || delayMs === 0) return confirmed;
-				return ctx.context.internalAdapter.updatePaymentIntent(confirmed.id, {
-					provider_metadata: withInitiationNotBefore(
-						confirmed,
-						new Date(realClock.now().getTime() + delayMs),
-					),
-				});
-			},
+			execute: () =>
+				ctx.context.internalAdapter.confirmPaymentIntent(
+					paymentIntent.id,
+					undefined,
+					delayMs === 0
+						? undefined
+						: { not_before: new Date(realClock.now().getTime() + delayMs) },
+				),
 			event: (updatedPaymentIntent) =>
 				updatedPaymentIntent
 					? {
@@ -629,7 +632,7 @@ const chargeProrationInvoice = async (
 
 	try {
 		await initiateProviderPayment(
-			ctx.context.paymentRegistry,
+			ctx.context,
 			requireSubscriptionQueues(ctx),
 			result,
 			{ delayMs },

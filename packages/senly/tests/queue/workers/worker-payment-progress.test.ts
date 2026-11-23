@@ -9,12 +9,16 @@ import {
 } from "@/core/queue/workers/worker";
 import type { SenlyRuntimeEvent } from "@/core/runtime/events";
 import { createRuntimeEvents } from "@/core/runtime/events";
-import type { InternalAdapter } from "@/core/types/context";
+import type { PaymentInitiationJobData } from "@/core/types/queues.interface";
 import {
 	createPassThroughBreakers,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
-import { withInitiationClaim } from "@/test-support/initiation-claim";
+import {
+	asInternalAdapter,
+	fakeTransactionAdapter,
+	withInitiationClaim,
+} from "@/test-support/initiation-claim";
 
 const PHONE = "254712343813";
 const CHECKOUT_REQUEST_ID = "ws_CO_31102026162045123456789";
@@ -31,6 +35,7 @@ const makeContext = () => {
 		options: {},
 		logger: console,
 		runtimeEvents,
+		adapter: fakeTransactionAdapter,
 	};
 	return { context, events };
 };
@@ -46,6 +51,7 @@ const makeAdapter = () => {
 		provider_metadata: {},
 		provider_transaction_id: CHECKOUT_REQUEST_ID,
 		test_clock_id: null,
+		last_error: null,
 	};
 	return withInitiationClaim({
 		updates,
@@ -54,13 +60,13 @@ const makeAdapter = () => {
 		updatePaymentIntent: async (_id: string, data: Record<string, unknown>) => {
 			updates.push(data);
 			Object.assign(intent, data);
+			return structuredClone(intent);
 		},
 	});
 };
 
-const initiationJob = {
+const initiationJob: PaymentInitiationJobData = {
 	payment_intent_id: "pi_1",
-	phone_number: PHONE,
 	amount: 100,
 	currency: "KES",
 	provider: "DARAJA",
@@ -74,9 +80,12 @@ const runInitiation = async (stkPush: () => Promise<unknown>) => {
 	const adapter = makeAdapter();
 	const add = vi.fn(async () => ({}));
 	const outcome = await handlePaymentInitiation(
-		initiationJob as never,
+		{
+			...initiationJob,
+			initiation_attempt: await adapter.openStkRound("pi_1"),
+		},
 		context as never,
-		adapter as unknown as InternalAdapter,
+		asInternalAdapter(adapter),
 		{ payment: { add } } as never,
 		passThroughBreaker as never,
 		testDarajaAdapterFor({ stkPush } as never),
@@ -86,6 +95,13 @@ const runInitiation = async (stkPush: () => Promise<unknown>) => {
 
 const runStatusCheck = async (stkQuery: () => Promise<unknown>) => {
 	const { context, events } = makeContext();
+	const adapter = makeAdapter();
+	const round = await adapter.openStkRound("pi_1");
+	await adapter.updatePaymentAttemptStatusIfCurrent(round, ["STARTED"], {
+		status: "PENDING",
+		provider_reference: CHECKOUT_REQUEST_ID,
+		sent_at: new Date(),
+	});
 	const add = vi.fn(async () => ({}));
 	await handlePaymentStatusCheck(
 		{
@@ -93,11 +109,12 @@ const runStatusCheck = async (stkQuery: () => Promise<unknown>) => {
 			provider: "DARAJA",
 			provider_account_id: "600000",
 			provider_transaction_id: CHECKOUT_REQUEST_ID,
+			initiation_attempt: round,
 			attempt: 1,
 			max_attempts: 3,
 		} as never,
 		context as never,
-		makeAdapter() as unknown as InternalAdapter,
+		asInternalAdapter(adapter),
 		{ payment: { add } } as never,
 		createProviderCircuitBreakers(),
 		testDarajaAdapterFor({ stkQuery } as never),
@@ -146,9 +163,12 @@ describe("payment progress events", () => {
 			},
 		]);
 		expect(JSON.stringify(events)).not.toContain("712343813");
-		expect(adapter.updates.at(-1)?.provider_metadata).toMatchObject({
-			prompt_sent_at: expect.any(String),
-		});
+		expect(
+			adapter.paymentAttempts.map((attempt) => [
+				attempt.provider_reference,
+				attempt.sent_at instanceof Date,
+			]),
+		).toEqual([[CHECKOUT_REQUEST_ID, true]]);
 	});
 
 	test("a rejected prompt emits prompt_rejected with Senly's error", async () => {

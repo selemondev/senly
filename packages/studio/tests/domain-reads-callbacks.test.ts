@@ -109,8 +109,13 @@ const contextOver = (seed: Seed) => {
 			},
 		},
 		internalAdapter: {
-			findPaymentIntentByProviderTransactionId: async (value: string) =>
-				seed.intents?.[value] ?? null,
+			findPaymentAttemptByProviderReference: async (
+				_provider: string,
+				value: string,
+			) => {
+				const intent = seed.intents?.[value];
+				return intent ? { payment_intent_id: intent.id } : null;
+			},
 			findTransactionByProviderReference: async (value: string) =>
 				seed.transactions?.[value] ?? null,
 			findPaymentIntentById: async (id: string) =>

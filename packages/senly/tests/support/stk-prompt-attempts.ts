@@ -1,16 +1,39 @@
-import { recordStkAttemptPrompt } from "@/core/payments/attempts/stk-attempts";
+import {
+	openStkRound,
+	recordStkAttemptPrompt,
+} from "@/core/payments/attempts/stk-attempts";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
+type AttemptStores = { adapter: DBAdapter; internalAdapter: InternalAdapter };
+
+const intentOf = async (stores: AttemptStores, paymentIntentId: string) => {
+	const intent =
+		await stores.internalAdapter.findPaymentIntentById(paymentIntentId);
+	if (!intent) throw new Error(`Payment intent ${paymentIntentId} not found`);
+	return intent;
+};
+
+export const seedStkRound = async (
+	stores: AttemptStores,
+	paymentIntentId: string,
+	notBefore?: Date,
+) =>
+	(
+		await openStkRound(
+			stores,
+			await intentOf(stores, paymentIntentId),
+			notBefore,
+		)
+	).id;
+
 export const seedStkPrompt = async (
-	stores: { adapter: DBAdapter; internalAdapter: InternalAdapter },
+	stores: AttemptStores,
 	paymentIntentId: string,
 	checkoutRequestId: string,
 	options: { superseded?: boolean; key?: string; phoneNumber?: string } = {},
 ) => {
-	const intent =
-		await stores.internalAdapter.findPaymentIntentById(paymentIntentId);
-	if (!intent) throw new Error(`Payment intent ${paymentIntentId} not found`);
+	const intent = await intentOf(stores, paymentIntentId);
 	await recordStkAttemptPrompt(stores, intent, options.key, {
 		checkoutRequestId,
 		merchantRequestId: `mr_${checkoutRequestId}`,

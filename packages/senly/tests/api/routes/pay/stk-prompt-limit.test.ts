@@ -23,6 +23,10 @@ import {
 import { deriveInstanceKey } from "@/core/security/instance-key";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
+import {
+	type IntentPatch,
+	withInitiationClaim,
+} from "@/test-support/initiation-claim";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 type InitiationJob = {
@@ -176,6 +180,14 @@ class FakeInternalAdapter {
 		}
 	}
 
+	async updatePaymentIntent(id: string, data: IntentPatch) {
+		const intent = this.paymentIntents.get(id);
+		if (!intent) return null;
+		const updated = { ...intent, ...data };
+		this.paymentIntents.set(id, updated);
+		return updated;
+	}
+
 	async confirmPaymentIntent(id: string) {
 		const intent = this.paymentIntents.get(id);
 		if (!intent) return null;
@@ -200,6 +212,13 @@ class FakeInternalAdapter {
 		}
 	}
 }
+
+const withAttemptStore = (fake: FakeInternalAdapter) => {
+	for (const [key, value] of Object.entries(withInitiationClaim(fake))) {
+		if (!(key in fake)) Object.defineProperty(fake, key, { value });
+	}
+	return fake;
+};
 
 let redis: ReturnType<typeof createMemoryRedis>;
 let internalAdapter: FakeInternalAdapter;
@@ -227,7 +246,7 @@ beforeEach(() => {
 				}
 			},
 		},
-		internalAdapter,
+		internalAdapter: withAttemptStore(internalAdapter),
 		paymentRegistry: createTestPaymentRegistry(),
 		internalQueues: { payment: paymentQueue },
 		runtimeEvents: { emit: <T>(value: T) => value },

@@ -1,13 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import * as z from "zod";
 
 import { shutdownBreakers } from "@/test-support/daraja";
-
-const recordedUpdate = z.looseObject({
-	provider_metadata: z
-		.looseObject({ initiation_outcome: z.string().optional() })
-		.optional(),
-});
 
 const COOLDOWN_MS = 30_000;
 
@@ -86,7 +79,6 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 			}),
 		);
 		const breakers = daraja.createDarajaBreakers(darajaAdapter);
-		const updates = new Map<string, Array<z.infer<typeof recordedUpdate>>>();
 		const intents = new Map<string, Record<string, unknown>>();
 		const adapter = claim.withInitiationClaim({
 			findPaymentIntentById: async (id: string) =>
@@ -95,8 +87,8 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 				id: string,
 				data: Record<string, unknown>,
 			) => {
-				updates.get(id)?.push(recordedUpdate.parse(data));
 				Object.assign(intents.get(id)!, data);
+				return structuredClone(intents.get(id));
 			},
 			findPaymentIntentByProviderTransactionId: async () => null,
 		});
@@ -104,11 +96,14 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 			intents.set(id, {
 				id,
 				status: "PROCESSING",
+				amount: 100,
+				currency: "KES",
 				phone_number: "254712345678",
+				last_error: null,
 				provider_metadata: {},
 				provider_transaction_id: null,
 			});
-			updates.set(id, []);
+			const round = await adapter.openStkRound(id);
 			const run = worker
 				.handlePaymentInitiation(
 					{
@@ -117,11 +112,13 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 						amount: 100,
 						provider: "DARAJA",
 						provider_account_id: "600000",
+						initiation_attempt: round,
 					} as never,
 					{
 						runtimeEvents: events.createRuntimeEvents(),
 						options: {},
 						logger: console,
+						adapter: claim.fakeTransactionAdapter,
 					} as never,
 					adapter as never,
 					{
@@ -140,11 +137,11 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 			await vi.advanceTimersByTimeAsync(0);
 			return run;
 		};
-		return { breakers, initiate, intents, updates };
+		return { adapter, breakers, initiate, intents };
 	};
 
 	test("one OAuth request serves 4 queued jobs during the cooldown, and each job fails as a definitive token failure", async () => {
-		const { breakers, initiate, updates } = await setup();
+		const { adapter, breakers, initiate } = await setup();
 
 		const causes = [];
 		for (const id of ["pi_1", "pi_2", "pi_3", "pi_4"]) {
@@ -159,13 +156,12 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 				expect.objectContaining({ errorCode: "[TOKEN_FETCH_FAILURE]" }),
 			),
 		);
-		for (const list of updates.values()) {
-			for (const update of list) {
-				expect(update.provider_metadata?.initiation_outcome).not.toBe(
-					"unknown",
-				);
-			}
-		}
+		expect(
+			adapter.paymentAttempts.map((attempt) => [
+				attempt.status,
+				attempt.sent_at,
+			]),
+		).toEqual(Array.from({ length: 4 }, () => ["STARTED", null]));
 	});
 
 	test("a job retried after the 30-second cooldown requests a new token once and sends its prompt", async () => {
