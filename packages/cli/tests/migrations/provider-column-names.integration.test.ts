@@ -72,17 +72,28 @@ const withColumns = (
 };
 
 const current = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION).tables;
+
+const builderOf = (key: string): { $ir(): TableIR } => {
+	const table = current[key];
+	if (table === undefined || !("$ir" in table)) {
+		throw new Error(`No table builder named ${key}`);
+	}
+	return table;
+};
 const provider = { provider: before.paymentProvider };
 
 const schemaBeforeRenames = buildSchema({
 	schemaVersion: SENLY_TABLES_VERSION,
 	tables: {
 		...current,
-		paymentReceiptSchema: withColumns(current.paymentReceiptSchema, provider),
-		payoutSchema: withColumns(current.payoutSchema, provider),
-		refundSchema: withColumns(current.refundSchema, provider),
-		transactionSchema: withColumns(current.transactionSchema, provider),
-		providerCallbackSchema: withColumns(current.providerCallbackSchema, {
+		paymentReceiptSchema: withColumns(
+			builderOf("paymentReceiptSchema"),
+			provider,
+		),
+		payoutSchema: withColumns(builderOf("payoutSchema"), provider),
+		refundSchema: withColumns(builderOf("refundSchema"), provider),
+		transactionSchema: withColumns(builderOf("transactionSchema"), provider),
+		providerCallbackSchema: withColumns(builderOf("providerCallbackSchema"), {
 			provider_code: before.resultCode,
 			kind: before.kind,
 		}),
