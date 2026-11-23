@@ -1,6 +1,5 @@
 import {
 	InvalidTestClockOutcomeError,
-	TEST_CLOCK_OUTCOMES,
 	TestClocksDisabledError,
 	TestClocksNotAllowedInProductionError,
 	TestClockTimeBackwardsError,
@@ -21,6 +20,7 @@ import {
 } from "@/core/api/routes/test-clocks/index";
 import { createSenly } from "@/core/init";
 import { initSenly } from "@/core/init/base";
+import { TEST_CLOCK_OUTCOMES } from "@/core/test-clocks/outcomes";
 import type { PaymentContext, TestClockResponse } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RateLimiters } from "@/core/types/redis";

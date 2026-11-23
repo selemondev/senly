@@ -1,4 +1,3 @@
-import type { TestClockOutcomeName } from "@senly/errors";
 import {
 	BenefitGrantStatus,
 	CheckoutSessionStatus,
@@ -14,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { grantBenefitManually } from "@/core/benefits/grant-service";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import type { TestClockOutcomeName } from "@/core/test-clocks/outcomes";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import {
 	createTestClockApp,

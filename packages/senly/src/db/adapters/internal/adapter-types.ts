@@ -1,5 +1,3 @@
-import { type TestClockOutcomeName } from "@senly/errors";
-
 import { type LineTaxCalculator } from "@/core/ledger/tax-allocation";
 import type {
 	CheckoutSessionResponse as PublicCheckoutSessionResponse,
@@ -10,6 +8,7 @@ import type {
 	RefundResponse as PublicRefundResponse,
 	SubscriptionResponse as PublicSubscriptionResponse,
 } from "@/core/schemas";
+import type { TestClockOutcomeName } from "@/core/test-clocks/outcomes";
 import type { TestClockRef } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import type {

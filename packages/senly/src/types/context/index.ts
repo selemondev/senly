@@ -1,4 +1,3 @@
-import type { TestClockOutcomeName } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import type { PublicLogger } from "@senly/logger";
 import type {
@@ -225,6 +224,7 @@ import type {
 	DunningOverride,
 	ResolvedDunningConfig,
 } from "@/core/subscriptions/retry-policy";
+import type { TestClockOutcomeName } from "@/core/test-clocks/outcomes";
 import type { Tracing } from "@/core/tracing";
 import type { Metadata } from "@/core/utils/metadata";
 

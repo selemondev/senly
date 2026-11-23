@@ -1,6 +1,7 @@
-import { TEST_CLOCK_OUTCOMES } from "@senly/errors";
 import { EventsEnum, WebhookEndpointDisabledReason } from "@senly/shared";
 import * as z from "zod";
+
+import { TEST_CLOCK_OUTCOMES } from "@/core/test-clocks/outcomes";
 
 import { auditLogResponseSchema } from "../audit-log.schema";
 import { CheckoutSessionResponseSchema } from "../checkout-session.schema";

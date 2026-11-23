@@ -1,7 +1,6 @@
 import {
 	ApiError,
 	InvalidTestClockOutcomeError,
-	TEST_CLOCK_OUTCOMES,
 	TestClockAccountNotOnClockError,
 	TestClockAdvanceTooFarError,
 	TestClockNoNextEventError,
@@ -9,7 +8,6 @@ import {
 	TestClockNotFoundError,
 	TestClocksDisabledError,
 	TestClockTimeBackwardsError,
-	type TestClockOutcomeName,
 } from "@senly/errors";
 import { testClockLifecycle } from "@senly/machines/test_clock/test_clock.transition.machine";
 import {
@@ -74,6 +72,10 @@ import {
 } from "@/core/test-clocks";
 import { settleTestClock } from "@/core/test-clocks/events";
 import { findNextBillingEvent } from "@/core/test-clocks/next-event";
+import {
+	TEST_CLOCK_OUTCOMES,
+	type TestClockOutcomeName,
+} from "@/core/test-clocks/outcomes";
 import type { PaymentContext, TestClockResponse } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 

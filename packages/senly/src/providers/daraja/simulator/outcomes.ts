@@ -1,4 +1,4 @@
-import type { TestClockOutcomeName } from "@senly/errors";
+import type { TestClockOutcomeName } from "@/core/test-clocks/outcomes";
 
 export const TEST_PHONE_OUTCOMES: Record<string, TestClockOutcomeName> = {
 	"254708000001": "success",
