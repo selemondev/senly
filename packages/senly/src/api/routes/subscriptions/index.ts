@@ -98,6 +98,7 @@ import {
 } from "@/core/payments/attempts/attempt-rounds";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
+import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import type { PaymentRoute } from "@/core/payments/payment-method-router";
 import {
 	priceAvailability,
@@ -446,6 +447,7 @@ const recoverSubscriptionPaymentIntentInitiationFailure = (
 const recordProrationChargeRefusal = (
 	ctx: SubscriptionRouteContext,
 	paymentIntent: PaymentIntentResponse,
+	cause: unknown,
 ) =>
 	runWithTransaction(
 		ctx.context.adapter,
@@ -456,11 +458,11 @@ const recordProrationChargeRefusal = (
 				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
 				{
 					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-					last_error: paymentErrorFor(
-						"payment_method_inactive",
-						realClock.now(),
-						null,
+					last_error: paymentErrorFromCause(
 						paymentIntent.provider,
+						cause,
+						realClock.now(),
+						"payment_method_inactive",
 					),
 				},
 			);
@@ -570,7 +572,7 @@ const chargeProrationInvoice = async (
 			audience: "operator",
 		});
 	} catch (error) {
-		await recordProrationChargeRefusal(ctx, paymentIntent);
+		await recordProrationChargeRefusal(ctx, paymentIntent, error);
 		throw error;
 	}
 

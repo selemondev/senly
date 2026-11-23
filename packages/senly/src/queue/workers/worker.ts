@@ -159,7 +159,6 @@ import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
 import {
 	isWholeShillingAmount,
-	DARAJA_MAX_TRANSACTION_MINOR_UNITS,
 	minorUnitsToShillingText,
 	quantizeToShillingMinorUnits,
 	shillingsToMinorUnits,
@@ -5209,14 +5208,22 @@ const autoChargeInvoice = async (
 	) {
 		return;
 	}
-	if (invoice.amount_due > DARAJA_MAX_TRANSACTION_MINOR_UNITS) {
+	const refusedForAmount = async (cause: unknown): Promise<boolean> => {
+		if (
+			!(cause instanceof ApiError) ||
+			(cause.errorCode !== "PAYMENT_AMOUNT_EXCEEDS_LIMIT" &&
+				cause.errorCode !== "INVALID_AMOUNT")
+		) {
+			return false;
+		}
+		const code =
+			cause.errorCode === "INVALID_AMOUNT" ? "invalid_amount" : cause.errorCode;
 		context.logger.warn(
-			"Auto-charge refused: invoice is above the M-PESA limit",
+			"Auto-charge refused: the payment method cannot charge this amount",
 			{
-				code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+				code,
 				invoice_id: invoice.id,
 				amount_due: invoice.amount_due,
-				limit: DARAJA_MAX_TRANSACTION_MINOR_UNITS,
 			},
 		);
 		const refusal = await runWithTransaction(
@@ -5225,17 +5232,14 @@ const autoChargeInvoice = async (
 				recordInvoiceAutoChargeRefusal(internalAdapter, invoice.id, {
 					apiVersion: context.version,
 					requestId: `job:${job.id}`,
-					error: {
-						code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-						message: `Amount ${invoice.amount_due} is above the M-PESA limit of ${DARAJA_MAX_TRANSACTION_MINOR_UNITS} (KES 250,000) per payment`,
-					},
+					error: { code, message: cause.message },
 					dunning: dunningPolicyOf(context),
 				}),
 			{ requireTransaction: true },
 		);
 		await runInvoicePaymentFailureEffects(context, refusal);
-		return;
-	}
+		return true;
+	};
 
 	if (!isWholeShillingAmount(invoice.amount_due)) {
 		context.logger.warn(
@@ -5407,6 +5411,29 @@ const autoChargeInvoice = async (
 			await runInvoicePaymentFailureEffects(context, refusal);
 			return;
 		}
+		const unchargeable = await resolveConfirm(
+			{ paymentRegistry: context.paymentRegistry, internalAdapter },
+			{
+				intent: {
+					id: null,
+					amount: invoice.amount_due,
+					currency: invoice.currency,
+					test_clock_id: invoice.test_clock_id,
+				},
+				paymentMethod: {
+					provider: PaymentProviders.DARAJA,
+					phone: phoneNumber,
+				},
+				audience: "operator",
+			},
+		).then(
+			() => false,
+			async (cause: unknown) => {
+				if (await refusedForAmount(cause)) return true;
+				throw cause;
+			},
+		);
+		if (unchargeable) return;
 		const requestId = `job:${job.id}`;
 		const linked = await atomicStateChange(adapter, internalAdapter, {
 			requireTransaction: true,
@@ -5606,7 +5633,11 @@ const autoChargeInvoice = async (
 			},
 			audience: "operator",
 		},
-	);
+	).catch(async (cause: unknown) => {
+		if (await refusedForAmount(cause)) return null;
+		throw cause;
+	});
+	if (!paymentRoute) return;
 
 	const confirmRequestId = `job:${job.id}`;
 	let stoppedPaymentIntent: CanceledInvoicePaymentIntent | null = null;

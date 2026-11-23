@@ -190,7 +190,11 @@ describe.skipIf(skip !== null)(
 			}
 		});
 
-		const seedApprovedOrder = async (unitAmount: number, total: number) => {
+		const seedApprovedOrder = async (
+			unitAmount: number,
+			total: number,
+			maxAmount = 100_000,
+		) => {
 			phoneSeq += 1;
 			const phone = `+2547${String(20_000_000 + phoneSeq).slice(-8)}`;
 			const customer = await kit.internalAdapter.createCustomer(
@@ -218,7 +222,7 @@ describe.skipIf(skip !== null)(
 					body: {
 						agent_identity_id: identity.id,
 						name: "Tax policy",
-						max_amount: 100_000,
+						max_amount: maxAmount,
 					},
 				}),
 			);
@@ -284,6 +288,44 @@ describe.skipIf(skip !== null)(
 				"select count(*)::int as n from payment_intents",
 			);
 			expect(intentsAfter.rows[0]!.n).toBe(intentsBefore.rows[0]!.n);
+		});
+
+		test("an agent one-time order above KES 250,000 is refused with PAYMENT_AMOUNT_EXCEEDS_LIMIT before a checkout session or payment intent exists", async () => {
+			const { order, paymentMethod } = await seedApprovedOrder(
+				7_200_000,
+				25_056_000,
+				30_000_000,
+			);
+			const rows = async () =>
+				(
+					await kit.pool.query<{ intents: number; sessions: number }>(
+						"select (select count(*)::int from payment_intents) as intents, (select count(*)::int from checkout_sessions) as sessions",
+					)
+				).rows[0];
+			const before = await rows();
+
+			const refusal = await invoke(
+				createAgentOrderCheckoutSession(rateLimiters),
+				context,
+				{
+					params: { id: order.id },
+					body: {
+						payment_method_id: paymentMethod.id,
+						success_url: "/success",
+						cancel_url: "/cancel",
+					},
+				},
+			).then(
+				() => null,
+				(error: { cause?: { errorCode?: string; statusCode?: number } }) =>
+					error.cause,
+			);
+
+			expect(refusal).toMatchObject({
+				errorCode: "PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+				statusCode: 400,
+			});
+			expect(await rows()).toEqual(before);
 		});
 
 		test("an agent order checkout answers the buyer PAYMENT_METHOD_INACTIVE while M-PESA is inactive and creates no payment intent", async () => {

@@ -1640,7 +1640,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request or Idempotency-Key, the payment intent already succeeded or was canceled, its amount is not in whole shillings, its amount or customer does not match the linked invoice, or its payment method is inactive on this server",
+								"Invalid request or Idempotency-Key, the payment intent already succeeded or was canceled, its amount is not a multiple of the payment method's step or is above the payment method's limit for one payment, its amount or customer does not match the linked invoice, or its payment method is inactive on this server",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1654,6 +1654,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 											"INVALID_AMOUNT",
 											"INVOICE_CUSTOMER_MISMATCH",
 											"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
+											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 											"PAYMENT_INTENT_ALREADY_CANCELED",
 											"PAYMENT_INTENT_ALREADY_SUCCEEDED",
 											"PAYMENT_METHOD_INACTIVE",

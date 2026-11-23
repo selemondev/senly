@@ -1558,6 +1558,19 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						}
 
 						const queues = requireInvoiceQueues(ctx);
+						await resolveConfirm(ctx.context, {
+							intent: {
+								id: null,
+								amount: paymentAmount,
+								currency: existing.currency,
+								test_clock_id: customer.test_clock_id,
+							},
+							paymentMethod: {
+								provider: paymentMethod.provider,
+								phone: paymentMethod.phone_number,
+							},
+							audience: "operator",
+						});
 
 						if (
 							paymentIntent &&

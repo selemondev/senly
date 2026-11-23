@@ -44,7 +44,6 @@ import {
 	stackDiscounts,
 } from "@/core/discounts/stack";
 import { checkoutCodeForSubscriptionDiscount } from "@/core/discounts/trial-holds";
-import { refuseAmountAboveDarajaLimit } from "@/core/payments/money-scale";
 import {
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
@@ -1041,7 +1040,6 @@ export const createProrationHelpers = (
 					const chargeable =
 						(await roundInvoiceToWholeShilling(invoice.id))?.amount_due ??
 						prorationAmount;
-					refuseAmountAboveDarajaLimit(chargeable);
 					if (chargeable > 0) {
 						const paymentIntentTimestamps = createTimestampPair();
 						const paymentIntent = await create("payment_intents", {

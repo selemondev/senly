@@ -305,7 +305,9 @@ export const createPaymentMethodRouter = (
 			});
 		},
 		amountRules: (currency: string): AmountRules =>
-			Object.freeze({ step: steps.get(currency) ?? 1 }),
+			Object.freeze({
+				step: steps.get(currency) ?? 10 ** currencyExponent(currency),
+			}),
 		byNetwork: (network: string) => networks.get(network) ?? null,
 		byInboundPath: (
 			method: string,

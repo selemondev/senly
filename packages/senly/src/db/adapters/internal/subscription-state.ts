@@ -29,7 +29,6 @@ import {
 } from "@/core/db/adapters/internal/invoice-pricing";
 import { subscriptionResponse } from "@/core/db/adapters/internal/responses/billing";
 import { addPrefix } from "@/core/db/utils";
-import { refuseAmountAboveDarajaLimit } from "@/core/payments/money-scale";
 import type {
 	SubscriptionCancelRequest,
 	SubscriptionPauseRequest,
@@ -732,7 +731,6 @@ export const createSubscriptionStateMethods = (
 								const chargeable =
 									(await roundInvoiceToWholeShilling(invoice.id))?.amount_due ??
 									prorationAmount;
-								refuseAmountAboveDarajaLimit(chargeable);
 								if (chargeable > 0) {
 									const paymentIntentTimestamps = createTimestampPair();
 									const paymentIntent = await create("payment_intents", {

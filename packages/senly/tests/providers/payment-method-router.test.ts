@@ -468,12 +468,14 @@ describe("payment-method router", () => {
 	});
 
 	test("amountRules returns the finest step of the currency's assets and no other field", () => {
-		const router = registries[4]();
-
 		expect(registries[1]().amountRules("KES")).toEqual({ step: 100 });
-		expect(router.amountRules("KES")).toEqual({ step: 1 });
-		expect(router.amountRules("USD")).toEqual({ step: 1 });
-		expect(router.amountRules("EUR")).toEqual({ step: 1 });
+		expect(registries[4]().amountRules("KES")).toEqual({ step: 1 });
+	});
+
+	test("amountRules falls back to one major unit when no provider carries the currency", () => {
+		expect(new ProviderRegistry().router().amountRules("KES")).toEqual({
+			step: 100,
+		});
 	});
 
 	test("a test-clock intent routes to the twin while the provider is inactive", () => {

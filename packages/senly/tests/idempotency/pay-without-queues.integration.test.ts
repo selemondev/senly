@@ -180,7 +180,7 @@ describe.skipIf(skip !== null)(
 			return rows[0]?.n ?? 0;
 		};
 
-		const seedOpenInvoice = async () => {
+		const seedOpenInvoice = async (unitAmount = 30_000) => {
 			const customer = await seedCustomer();
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
@@ -196,7 +196,7 @@ describe.skipIf(skip !== null)(
 				invoice_id: draft.id,
 				description: "Consulting",
 				quantity: 1,
-				unit_amount: 30_000,
+				unit_amount: unitAmount,
 				currency: Currency.KES,
 			});
 			const invoice = (await kit.internalAdapter.finalizeInvoice(draft.id))!;
@@ -243,6 +243,31 @@ describe.skipIf(skip !== null)(
 				expect(afterRefusal?.payment_intent_id).toBeNull();
 				expect(retried.status, JSON.stringify(retried.json)).toBe(200);
 				expect(afterRetry?.payment_intent_id).toEqual(expect.any(String));
+			}, 60_000);
+
+			test("answers PAYMENT_AMOUNT_EXCEEDS_LIMIT for a KES 250,001 invoice, creating no payment intent and no event and spending no prompt allowance", async () => {
+				const seed = await seedOpenInvoice(25_000_100);
+				const events = async () =>
+					(
+						await kit.pool.query<{ n: number }>(
+							"select count(*)::int as n from events",
+						)
+					).rows[0]?.n ?? 0;
+				const eventsBefore = await events();
+
+				const refused = await payInvoiceWith(withQueues, seed, "over-limit");
+
+				expect({
+					refused: { status: refused.status, code: refused.code },
+					intents: await intentRows("invoice_id", seed.invoice.id),
+					events: (await events()) - eventsBefore,
+					allowanceCalls,
+				}).toEqual({
+					refused: { status: 400, code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT" },
+					intents: 0,
+					events: 0,
+					allowanceCalls: 0,
+				});
 			}, 60_000);
 
 			test("the key of the refused request is released, so the same key runs the payment once queues exist", async () => {

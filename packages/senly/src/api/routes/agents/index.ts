@@ -3557,6 +3557,20 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 									orderPolicy,
 								);
 								refuseAmountNotWholeShillings(order.total_amount);
+								if (order.mode !== CheckoutSessionMode.SUBSCRIPTION) {
+									await resolveConfirm(ctx.context, {
+										intent: {
+											id: null,
+											amount: order.total_amount,
+											currency: order.currency,
+											test_clock_id: customer.test_clock_id ?? null,
+										},
+										paymentMethod: {
+											provider: order.provider,
+											phone: paymentMethod.phone_number,
+										},
+									});
+								}
 
 								const session =
 									await ctx.context.internalAdapter.createCheckoutSession({

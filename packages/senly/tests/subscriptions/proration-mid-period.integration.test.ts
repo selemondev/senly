@@ -59,6 +59,7 @@ type PaymentIntent = {
 	status: string;
 	amount: number;
 	phone_number: string | null;
+	last_error: { code: string } | null;
 };
 type ApiFailure = { error: { code: string; status: number } };
 
@@ -587,9 +588,9 @@ describe.skipIf(unavailable !== null)(
 			expect(invoices[1]).toMatchObject({ total: PRO, amount_paid: PRO });
 		}, 240_000);
 
-		it("refuses a seat increase whose proration is above KES 250,000 with PAYMENT_AMOUNT_EXCEEDS_LIMIT and keeps the seat count", async () => {
+		it("keeps a seat increase whose proration is above KES 250,000 and refuses its M-PESA charge with invalid_amount, sending no prompt", async () => {
 			const pro = await price(PRO);
-			const { clock, subscription } = await seed(
+			const { clock, customer, subscription } = await seed(
 				"2030-04-01T00:00:00Z",
 				1,
 				pro.id,
@@ -604,15 +605,62 @@ describe.skipIf(unavailable !== null)(
 				400,
 			);
 
-			expect(increased.status, JSON.stringify(increased.json)).toBe(400);
-			expect(increased.json.error.code).toBe("PAYMENT_AMOUNT_EXCEEDS_LIMIT");
+			expect(increased.status, JSON.stringify(increased.json)).toBe(200);
 			expect(
 				(await getSubscription(subscription.id)).items.map(
 					(item) => item.quantity,
 				),
-			).toEqual([1]);
-			expect(await invoicesFor(subscription.id)).toHaveLength(1);
+			).toEqual([400]);
+			expect(await invoicesFor(subscription.id)).toHaveLength(2);
+			expect(
+				(await intentsFor(customer.id))
+					.filter((intent) => intent.amount > 25_000_000)
+					.map((intent) => ({
+						status: intent.status,
+						code: intent.last_error?.code,
+					})),
+			).toEqual([{ status: "REQUIRES_CONFIRMATION", code: "invalid_amount" }]);
 			expect(prompts.slice(before)).toEqual([]);
+		}, 240_000);
+
+		it("creates a subscription whose first invoice is above KES 250,000 and refuses only its M-PESA confirm with PAYMENT_AMOUNT_EXCEEDS_LIMIT, sending no prompt", async () => {
+			const fleet = await price(30_000_000);
+			phoneSeq += 1;
+			const phone = `254709${String(100_000 + phoneSeq).slice(-6)}`;
+			const clock = await app.clock(
+				`over-limit ${phoneSeq}`,
+				new Date("2030-04-01T00:00:00Z"),
+			);
+			const customer = await app.customer(clock.id, phone);
+			const method = await created<{ id: string }>("/payment_methods", {
+				customer_id: customer.id,
+				phone_number: `+${phone}`,
+			});
+			const before = prompts.length;
+
+			const subscription = await created<Subscription>("/subscriptions", {
+				customer_id: customer.id,
+				items: [{ price_id: fleet.id, quantity: 1 }],
+				payment_method_id: method.id,
+			});
+			const intents = await intentsFor(customer.id);
+			const confirm = await app.request<ApiFailure>(
+				"POST",
+				`/payment_intents/${intents[0]?.id}/confirm`,
+				{},
+			);
+
+			expect({
+				subscription: subscription.status,
+				intents: intents.map(({ amount, status }) => ({ amount, status })),
+				confirm: { status: confirm.status, code: confirm.json.error?.code },
+				prompts: prompts.slice(before),
+			}).toEqual({
+				subscription: "INCOMPLETE",
+				intents: [{ amount: 30_000_000, status: "REQUIRES_CONFIRMATION" }],
+				confirm: { status: 400, code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT" },
+				prompts: [],
+			});
 		}, 240_000);
 
 		it("switches Pro monthly to Pro yearly on 16 Apr with a period to 16 Apr 2031, one KES 15,000 invoice and a KES 750 credit", async () => {
