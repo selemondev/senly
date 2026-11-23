@@ -155,7 +155,7 @@ describe.skipIf(skip !== null)(
 			perIntent: number;
 		}) =>
 			kit.pool.query(
-				`insert into refunds (id, payment_intent_id, customer_id, amount, payment_provider, status, succeeded_at, updated_at)
+				`insert into refunds (id, payment_intent_id, customer_id, amount, provider, status, succeeded_at, updated_at)
 				 select gen_random_uuid(), intent_id, $1, $2, 'DARAJA', 'SUCCEEDED', now(), now()
 				 from unnest($3::uuid[]) as intent_id, generate_series(1, $4)`,
 				[
@@ -456,7 +456,7 @@ describe.skipIf(skip !== null)(
 			});
 			await kit.pool.query(
 				`insert into payment_receipts
-				   (id, payment_provider, provider_transaction_id, payment_reference, amount, provider_transaction_time,
+				   (id, provider, provider_transaction_id, payment_reference, amount, provider_transaction_time,
 				    provider_recorded_at, receiver_account_id, payer_phone_number, payment_intent_id, raw_payload)
 				 select gen_random_uuid(), 'DARAJA', 'TX' || row_number() over (), 'REF', 100, '20260101000000',
 				        now(), '600000', '+254700000001', intent_id, '{}'::jsonb

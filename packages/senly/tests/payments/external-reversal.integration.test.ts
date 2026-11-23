@@ -80,7 +80,7 @@ describe.skipIf(skip !== null)(
 				amount,
 				type: Transaction.PAYMENT,
 				status: TransactionStatus.COMPLETED,
-				payment_provider: PaymentProviders.DARAJA,
+				provider: PaymentProviders.DARAJA,
 				provider_reference: receipt,
 			});
 			return { intent, payment };

@@ -107,7 +107,7 @@ describe.skipIf(skip !== null)(
 				const id = randomUUID();
 				await kit.pool.query(
 					`insert into refunds
-					   (id, payment_intent_id, customer_id, amount, payment_provider, status, succeeded_at, created_at, updated_at)
+					   (id, payment_intent_id, customer_id, amount, provider, status, succeeded_at, created_at, updated_at)
 					 values ($1, $2, $3, 1000, 'DARAJA', $4, $5, $5, $5)`,
 					[
 						id,

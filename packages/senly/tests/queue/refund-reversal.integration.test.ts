@@ -460,7 +460,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 			amount: 3_000,
 			type: Transaction.PAYMENT,
 			status: TransactionStatus.COMPLETED,
-			payment_provider: PaymentProviders.DARAJA,
+			provider: PaymentProviders.DARAJA,
 			provider_reference: receipt,
 		});
 		const originator = `oc_${randomUUID()}`;

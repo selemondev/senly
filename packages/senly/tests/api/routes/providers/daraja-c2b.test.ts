@@ -354,7 +354,7 @@ describe("Daraja C2B confirmation consistency", () => {
 			amount: callback.transaction_amount,
 			type: "PAYMENT",
 			status: "COMPLETED",
-			payment_provider: PaymentProviders.DARAJA,
+			provider: PaymentProviders.DARAJA,
 			provider_reference: callback.transaction_id,
 			provider_metadata: {},
 		});

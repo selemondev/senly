@@ -14,7 +14,7 @@ const CUSTOMER_UUID = uuid(900);
 
 const refundRow = (patch: Partial<RefundRow> = {}): RefundRow => ({
 	id: uuid(1),
-	payment_provider: "DARAJA",
+	provider: "DARAJA",
 	payment_intent_id: uuid(2),
 	transaction_id: uuid(3),
 	customer_id: CUSTOMER_UUID,
@@ -43,7 +43,7 @@ const callbackRow = {
 	kind: "reversal",
 	outcome: "processed",
 	outcome_code: null,
-	result_code: "0",
+	provider_code: "0",
 	provider: "DARAJA",
 	amount: 50_000,
 	provider_reference: "orig-1",

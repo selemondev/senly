@@ -848,7 +848,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					body_sha256: "a".repeat(64),
 					body_truncated: false,
 					provider_reference: reference,
-					result_code: "0",
+					provider_code: "0",
 					amount: 50_000,
 				});
 
