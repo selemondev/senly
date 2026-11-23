@@ -1935,7 +1935,9 @@ export const receiveDarajaC2BConfirmation = () =>
 							result.callback.transaction_id,
 						);
 					const first =
-						stored === "duplicate" && receipt
+						stored === "duplicate" &&
+						receipt &&
+						isUnverifiedPaymentReceipt(receipt)
 							? receiptC2BConfirmationBinding(receipt, ctx.context.secret)
 							: null;
 					const current = storedC2BBinding(result.callback, ctx.context.secret);

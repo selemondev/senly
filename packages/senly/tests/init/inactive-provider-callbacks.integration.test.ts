@@ -15,6 +15,7 @@ import {
 } from "vitest";
 import * as z from "zod";
 
+import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
 import { sealCallbackIntake } from "@/core/providers/daraja/callback-replay";
@@ -23,7 +24,10 @@ import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
 import { isUnrecoverableError } from "@/core/queue/bullmq";
 import { replayCallbackIntake } from "@/core/queue/workers/callback-intake";
 import { closeRunningSenly } from "@/core/runtime/instance";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	GenericEndpointContext,
+	PaymentContext,
+} from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import type {
@@ -728,6 +732,44 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				settled: "unmatched",
 				logged: ["refused:short_code_mismatch"],
 				receipt: { credited: false, reason: "provider_inactive" },
+			});
+		});
+
+		test("a notice repeated while inactive for a receipt already verified from Pull with a differently spelled payer is a duplicate and leaves the receipt creditable", async () => {
+			const active = await boot(true);
+			// SAFETY: recoverPulledC2BTransaction and the C2B settle path read only ctx.context.
+			const pulled = await recoverPulledC2BTransaction(
+				{ context: active.context } as GenericEndpointContext,
+				{
+					transaction_id: "RKTPULLV01",
+					trx_date: "2026-11-20 09:00:00",
+					transaction_at: null,
+					msisdn: "2547******149",
+					transaction_type: "Pay Bill",
+					bill_ref_number: "inv-retired",
+					amount: 1000,
+				},
+			);
+			const before = await receiptReason("RKTPULLV01");
+			await closeRunningSenly();
+
+			const inactive = await boot(false);
+			const status = (
+				await post(inactive.senly, C2B_URL, c2bConfirmation("RKTPULLV01"))
+			).status;
+
+			expect({
+				pulled,
+				before,
+				status,
+				logged: await logRows("RKTPULLV01"),
+				receipt: await receiptReason("RKTPULLV01"),
+			}).toEqual({
+				pulled: "unmatched",
+				before: { credited: false, reason: null },
+				status: 200,
+				logged: ["duplicate:"],
+				receipt: { credited: false, reason: null },
 			});
 		});
 	},
