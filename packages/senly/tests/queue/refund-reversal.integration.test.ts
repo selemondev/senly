@@ -1317,6 +1317,10 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		expect(await statusOf(aId)).toBe(RefundStatus.SUCCEEDED);
 		expect(refundB?.status).toBe(RefundStatus.FAILED);
 		expect(errorCode(refundB)).toBe("reversal_settled_by_another_refund");
+		expect(refundB?.last_error).toMatchObject({
+			message:
+				"M-PESA settled the payment's reversal for another refund on the payment, and this refund's reversal request moved no money.",
+		});
 		expect(refundB?.provider_metadata).toMatchObject({
 			reconciliation: { pending: false, settled_refund_id: aId },
 		});

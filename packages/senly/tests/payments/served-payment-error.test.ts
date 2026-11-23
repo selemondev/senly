@@ -34,6 +34,16 @@ describe("served last_error", () => {
 			provider_code: "1",
 			timestamp: "2026-08-30T10:15:00.000Z",
 		});
+		expect(Object.keys(served.last_error ?? {})).toEqual([
+			"type",
+			"code",
+			"message",
+			"action",
+			"agent",
+			"url",
+			"provider_code",
+			"timestamp",
+		]);
 	});
 
 	test("serves a stored value that is not a payment error unchanged", () => {

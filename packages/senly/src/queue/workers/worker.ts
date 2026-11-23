@@ -4174,16 +4174,13 @@ const failRefundsFlaggedAgainst = async (
 			continue;
 		}
 		const failedAt = realClock.now();
-		const lastError: PaymentError = {
-			...paymentErrorForOwner(
-				registry,
-				{ provider: current.provider },
-				"reversal_settled_by_another_refund",
-				failedAt,
-				reversalState(current).reversal_result_code ?? null,
-			),
-			message: `M-PESA settled the payment's reversal for refund ${settled.id}, and this refund's reversal request moved no money.`,
-		};
+		const lastError: PaymentError = paymentErrorForOwner(
+			registry,
+			{ provider: current.provider },
+			"reversal_settled_by_another_refund",
+			failedAt,
+			reversalState(current).reversal_result_code ?? null,
+		);
 		const metadata = current.provider_metadata as Record<string, unknown>;
 		const failed = await internalAdapter.updateRefundStatusIfCurrent(
 			current.id,

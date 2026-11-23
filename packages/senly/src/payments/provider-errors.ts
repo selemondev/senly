@@ -130,11 +130,11 @@ const servedPaymentError = <Stored>(
 		action,
 		agent,
 		url,
+		...(stored.data.provider_code !== undefined && {
+			provider_code: stored.data.provider_code,
+		}),
 		timestamp,
 	};
-	if (stored.data.provider_code !== undefined) {
-		served.provider_code = stored.data.provider_code;
-	}
 	return served;
 };
 
