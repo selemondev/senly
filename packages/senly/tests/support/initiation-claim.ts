@@ -14,7 +14,6 @@ import type {
 	PaymentAttemptRecord,
 	PaymentAttemptStatus,
 	PaymentAttemptStatusChange,
-	PaymentIntentProgressChange,
 	InternalAdapter,
 } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
@@ -61,31 +60,13 @@ export const withInitiationClaim = <A extends IntentStore>(adapter: A) => {
 		findPaymentIntentDunningAttempt: async () => null,
 		listPaymentAttemptsForIntent: forIntent,
 		lockPaymentAttemptsForIntent: forIntent,
-		findPaymentIntentProgress: async (paymentIntentId: string) => {
-			const latestAttemptId = latest.get(stripPrefix(paymentIntentId));
-			return latestAttemptId
-				? {
-						payment_intent_id: paymentIntentId,
-						latest_attempt_id: latestAttemptId,
-						amount_received: 0,
-						updated_at: now(),
-					}
-				: null;
-		},
-		upsertPaymentIntentProgress: async (
+		findPaymentIntentLatestAttemptId: async (paymentIntentId: string) =>
+			latest.get(stripPrefix(paymentIntentId)) ?? null,
+		setPaymentIntentLatestAttempt: async (
 			paymentIntentId: string,
-			change: PaymentIntentProgressChange,
+			attemptId: string,
 		) => {
-			const key = stripPrefix(paymentIntentId);
-			if (change.latest_attempt_id !== undefined) {
-				latest.set(key, change.latest_attempt_id);
-			}
-			return {
-				payment_intent_id: paymentIntentId,
-				latest_attempt_id: latest.get(key) ?? null,
-				amount_received: 0,
-				updated_at: now(),
-			};
+			latest.set(stripPrefix(paymentIntentId), attemptId);
 		},
 		createPaymentAttempt: async (data: PaymentAttemptInsert) => {
 			const at = now();
@@ -183,7 +164,8 @@ export const withInitiationClaim = <A extends IntentStore>(adapter: A) => {
 			const intent = (await adapter.findPaymentIntentById(
 				paymentIntentId,
 			)) as StkAttemptIntent;
-			return (await openStkRound(stores(), intent)).id;
+			return (await openStkRound(stores(), intent, { dunningAttempt: null }))
+				.id;
 		},
 	};
 	// SAFETY: the store implements every attempt and progress method the attempt writers call.

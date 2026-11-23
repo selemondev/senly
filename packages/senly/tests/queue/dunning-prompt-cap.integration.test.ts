@@ -49,6 +49,10 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+import {
+	seedStkPrompt,
+	seedStkRound,
+} from "@/test-support/stk-prompt-attempts";
 
 const skip = integrationUnavailableReason();
 const AMOUNT = 40_000;
@@ -232,6 +236,9 @@ describe.skipIf(skip !== null)(
 				subscription_id: seeded.subscriptionId,
 			});
 			const intentId = stripPrefix(intent.id);
+			await seedStkPrompt(kit, intentId, `ws_CO_${intentId}`, {
+				key: await seedStkRound(kit, intentId),
+			});
 			await kit.pool.query(
 				"update payment_intents set status = $2 where id = $1",
 				[intentId, PaymentIntentStatus.PROCESSING],
@@ -325,12 +332,17 @@ describe.skipIf(skip !== null)(
 					invoice_id: seeded.invoiceId,
 					subscription_id: seeded.subscriptionId,
 				});
+				const intentId = stripPrefix(intent.id);
+				const key = await seedStkRound(kit, intentId);
+				if (delivered) {
+					await seedStkPrompt(kit, intentId, `ws_CO_${intentId}`, { key });
+				}
 				await kit.pool.query(
 					"update payment_intents set status = $2, provider_transaction_id = $3 where id = $1",
 					[
-						stripPrefix(intent.id),
+						intentId,
 						PaymentIntentStatus.FAILED,
-						delivered ? `ws_CO_${stripPrefix(intent.id)}` : null,
+						delivered ? `ws_CO_${intentId}` : null,
 					],
 				);
 			}

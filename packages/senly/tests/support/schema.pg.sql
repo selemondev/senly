@@ -1017,18 +1017,17 @@ create table "payment_intents" (
   "completed_at" timestamp(6) with time zone,
   "canceled_at" timestamp(6) with time zone,
   "test_clock_id" uuid,
-  "dunning_attempt" integer,
-  "status_checked_at" timestamp(6) with time zone,
+  "latest_attempt_id" uuid,
+  "amount_received" bigint not null default 0,
   "reconciliation_required_at" timestamp(6) with time zone,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "payment_intent_amount_check" check ("amount" > 0),
-  constraint "payment_intent_dunning_attempt_check" check ("dunning_attempt" > 0),
+  constraint "payment_intent_amount_received_check" check ("amount_received" >= 0),
   constraint "payment_intent_completed_at_check" check ((("status" = 'SUCCEEDED') != true) OR (("completed_at" is not null))),
   constraint "payment_intent_canceled_at_check" check ((("status" = 'CANCELED') != true) OR (("canceled_at" is not null))),
   constraint "senly_domain_d679984e" check ("completed_at" is null or (isfinite("completed_at") and "completed_at" >= '1000-01-01 00:00:00.000000+00' and "completed_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_df8809a6" check ("canceled_at" is null or (isfinite("canceled_at") and "canceled_at" >= '1000-01-01 00:00:00.000000+00' and "canceled_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_c5114167" check ("status_checked_at" is null or (isfinite("status_checked_at") and "status_checked_at" >= '1000-01-01 00:00:00.000000+00' and "status_checked_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_80402078" check ("reconciliation_required_at" is null or (isfinite("reconciliation_required_at") and "reconciliation_required_at" >= '1000-01-01 00:00:00.000000+00' and "reconciliation_required_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_c1e2863d" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_e8426618" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
@@ -1045,6 +1044,8 @@ create index "payment_intent_subscription_idx" on "payment_intents" ("subscripti
 create index "payment_intent_customer_status_idx" on "payment_intents" ("customer_id", "status");
 
 create index "payment_intents_test_clock_idx" on "payment_intents" ("test_clock_id");
+
+create index "payment_intent_latest_attempt_idx" on "payment_intents" ("latest_attempt_id");
 
 create unique index "payment_intent_idempotency_key_idx" on "payment_intents" ("idempotency_key") where "idempotency_key" is not null;
 
@@ -2455,20 +2456,7 @@ alter table "payment_attempt_match_keys" add constraint "payment_attempt_match_k
 
 alter table "payment_attempt_match_keys" add constraint "payment_attempt_match_keys_group_fk" foreign key ("group_id") references "payment_reservation_groups" ("id") on delete restrict;
 
-create table "payment_intent_progress" (
-  "payment_intent_id" uuid not null primary key,
-  "latest_attempt_id" uuid,
-  "amount_received" bigint not null default 0,
-  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
-  constraint "payment_intent_progress_amount_received_check" check ("amount_received" >= 0),
-  constraint "senly_domain_88592da1" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
-);
-
-create index "payment_intent_progress_latest_attempt_idx" on "payment_intent_progress" ("latest_attempt_id");
-
-alter table "payment_intent_progress" add constraint "payment_intent_progress_payment_intent_fk" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
-
-alter table "payment_intent_progress" add constraint "payment_intent_progress_latest_attempt_fk" foreign key ("latest_attempt_id") references "payment_attempts" ("id") on delete restrict;
+alter table "payment_intents" add constraint "payment_intent_latest_attempt_fk" foreign key ("latest_attempt_id") references "payment_attempts" ("id") on delete restrict;
 
 create table "payment_instance_state" (
   "singleton" boolean not null default true primary key,

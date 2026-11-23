@@ -497,7 +497,7 @@ describe("amount checks split by when the method is known", () => {
 	const reader: AttemptRoundReader = {
 		listPaymentAttemptsForIntent: async () => [],
 		lockPaymentAttemptsForIntent: async () => [],
-		findPaymentIntentProgress: async () => null,
+		findPaymentIntentLatestAttemptId: async () => null,
 	};
 	const confirmWith = (provider: string, amount: number) =>
 		resolveConfirm(
@@ -542,7 +542,7 @@ describe("resolveConfirm", () => {
 	const readerWith = (attempts: PaymentAttemptRecord[]) => ({
 		listPaymentAttemptsForIntent: vi.fn(async () => attempts),
 		lockPaymentAttemptsForIntent: vi.fn(async () => attempts),
-		findPaymentIntentProgress: vi.fn(async () => null),
+		findPaymentIntentLatestAttemptId: vi.fn(async () => null),
 	});
 	const confirm = (
 		registry: ProviderRegistry,

@@ -21,6 +21,10 @@ import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import {
+	seedStkPrompt,
+	seedStkRound,
+} from "@/test-support/stk-prompt-attempts";
 
 const paymentRegistry = createTestPaymentRegistry();
 
@@ -59,6 +63,11 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					customer_id: customer.id,
 					provider: PaymentProviders.DARAJA,
 				});
+				const id = stripPrefix(intent.id);
+				const reference = i < 100 ? `ws_CO_pending_${i}` : "ws_CO_newer";
+				await seedStkPrompt(kit, id, reference, {
+					key: await seedStkRound(kit, id),
+				});
 				const ageMinutes = i < 100 ? 120 - i : 10;
 				await kit.pool.query(
 					`update payment_intents
@@ -66,11 +75,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					       provider_transaction_id = $2,
 					       updated_at = now() - ($3 || ' minutes')::interval
 					 where id = $1`,
-					[
-						stripPrefix(intent.id),
-						i < 100 ? `ws_CO_pending_${i}` : "ws_CO_newer",
-						String(ageMinutes),
-					],
+					[id, reference, String(ageMinutes)],
 				);
 			}
 

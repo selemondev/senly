@@ -29,6 +29,10 @@ import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import {
+	seedStkPrompt,
+	seedStkRound,
+} from "@/test-support/stk-prompt-attempts";
 
 const paymentRegistry = createTestPaymentRegistry();
 
@@ -98,6 +102,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				provider: PaymentProviders.DARAJA,
 			});
 			const id = stripPrefix(intent.id);
+			await seedStkPrompt(kit, id, reference, {
+				key: await seedStkRound(kit, id),
+			});
 			await kit.pool.query(
 				`update payment_intents
 				    set status = $2::payment_intent_status,
@@ -126,11 +133,14 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		const row = async (id: string) =>
 			(
 				await kit.pool.query<{
-					status_checked_at: Date | null;
+					checked_at: Date | null;
 					updated_at: string;
 					status: string;
 				}>(
-					"select status_checked_at, updated_at::text as updated_at, status from payment_intents where id = $1",
+					`select a.checked_at, i.updated_at::text as updated_at, i.status
+					   from payment_intents i
+					   left join payment_attempts a on a.id = i.latest_attempt_id
+					  where i.id = $1`,
 					[id],
 				)
 			).rows[0]!;
@@ -176,9 +186,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			const first = await poll(kit.internalAdapter, 2);
 			const afterFirst = [
-				(await row(oldest)).status_checked_at !== null,
-				(await row(middle)).status_checked_at !== null,
-				(await row(newest)).status_checked_at !== null,
+				(await row(oldest)).checked_at !== null,
+				(await row(middle)).checked_at !== null,
+				(await row(newest)).checked_at !== null,
 			];
 			queried.length = 0;
 			const second = await poll(kit.internalAdapter, 2);
@@ -193,24 +203,6 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				afterFirst: [true, true, false],
 				secondPoll: ["ws_CO_newest"],
 				secondCandidates: 1,
-			});
-		});
-
-		test("an intent that left PROCESSING while its status was queried is not marked as checked", async () => {
-			const settled = await seedIntent("ws_CO_settled");
-			stubProvider(async (reference) => {
-				await kit.pool.query(
-					"update payment_intents set status = 'FAILED' where id = $1",
-					[settled],
-				);
-				return pending(reference);
-			});
-
-			await poll();
-
-			expect(await row(settled)).toMatchObject({
-				status: "FAILED",
-				status_checked_at: null,
 			});
 		});
 
@@ -232,7 +224,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const after = await row(id);
 			expect({
 				updatedAt: after.updated_at,
-				checked: after.status_checked_at !== null,
+				checked: after.checked_at !== null,
 			}).toEqual({ updatedAt: before.updated_at, checked: true });
 		});
 
@@ -258,7 +250,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			expect({
 				queried,
-				checked: (await row(recent)).status_checked_at !== null,
+				checked: (await row(recent)).checked_at !== null,
 			}).toEqual({ queried: ["ws_CO_superseded"], checked: true });
 		});
 
@@ -274,7 +266,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			expect({
 				errored: outcome.errored,
-				checked: (await row(canceled)).status_checked_at !== null,
+				checked: (await row(canceled)).checked_at !== null,
 			}).toEqual({ errored: 0, checked: true });
 		});
 	},

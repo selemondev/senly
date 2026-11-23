@@ -192,9 +192,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const perIntent = await Promise.all(
 				intents.map(async (intent) => ({
 					status: intent.status,
-					dunning_attempt: Number(
-						(await h.intentRow(intent.id)).dunning_attempt,
-					),
 					transaction: intent.provider_transaction_id,
 					attempts: (await h.attemptsOf(intent.id)).map((row) => ({
 						status: row.status,
@@ -210,7 +207,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			expect(perIntent).toEqual([
 				{
 					status: PaymentIntentStatus.FAILED,
-					dunning_attempt: 1,
 					transaction: "ws_CO_DUN_1",
 					attempts: [
 						{
@@ -225,7 +221,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				},
 				{
 					status: PaymentIntentStatus.FAILED,
-					dunning_attempt: 2,
 					transaction: "ws_CO_DUN_2",
 					attempts: [
 						{
