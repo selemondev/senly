@@ -258,5 +258,38 @@ describe.skipIf(skip !== null)(
 				queued: 1,
 			});
 		});
+
+		test("matches a FAILED payment when 501 newer CANCELED payments share its phone and amount", async () => {
+			const owner = await seedIntent({
+				status: PaymentIntentStatus.FAILED,
+				createdHoursAgo: 2,
+			});
+			const canceled: string[] = [];
+			for (let index = 0; index < 501; index += 1) {
+				const intent = await kit.internalAdapter.createPaymentIntent({
+					amount: 10_000,
+					currency: Currency.KES,
+					phone_number: PHONE,
+					customer_id: customerId,
+					provider: PaymentProviders.DARAJA,
+				});
+				canceled.push(stripPrefix(intent.id));
+			}
+			await kit.pool.query(
+				`update payment_intents
+				    set status = 'CANCELED',
+				        created_at = now() - interval '1 hour',
+				        canceled_at = now()
+				  where id = any($1)`,
+				[canceled],
+			);
+
+			expect(await settle("ws_CO_CAP")).toEqual({
+				matched: true,
+				paymentIntentId: owner,
+				rejection: undefined,
+				queued: 1,
+			});
+		});
 	},
 );
