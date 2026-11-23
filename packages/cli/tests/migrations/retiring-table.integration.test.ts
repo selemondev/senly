@@ -11,7 +11,7 @@ import {
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
 
-import type { MigrationStep } from "../../src/migrations/step";
+import { paymentIntentProgressFold } from "../../src/migrations/steps/2026-11-22-02-payment-intent-progress-fold";
 import { useNpxRunner } from "../npx-runner";
 import { type CliRun, runMain } from "../support/cli";
 import {
@@ -22,11 +22,12 @@ import {
 useNpxRunner();
 
 const CUSTOMER = "01937a00-0000-7000-8000-000000000002";
+const INTENT = "01937a00-0000-7000-8000-000000000003";
 const DATABASE_KEY = "__senlyRetiringTableDatabase";
-const RETIRED = "customer_contacts";
+const PROGRESS = "payment_intent_progress";
 
 const BILLING = `const database = globalThis.${DATABASE_KEY};
-export const billing = { $schema: database.schema, options: { database: database.pool } };
+export const billing = { get $schema() { return database.schema; }, options: { database: database.pool } };
 `;
 
 interface BillingGlobal {
@@ -34,27 +35,8 @@ interface BillingGlobal {
 	pool: unknown;
 }
 
-const FOLD_CONTACTS: MigrationStep = {
-	id: "2099-01-01-02-fold-customer-contacts",
-	position: "after_diff",
-	tables: ["customers"],
-	retires: [RETIRED],
-	statements: () => [
-		{
-			sql: `update customers as c set email = r.email from ${RETIRED} as r where r.customer_id = c.id`,
-		},
-		{ sql: `drop table ${RETIRED}` },
-	],
-	isApplied: async (query) =>
-		(
-			await query(
-				`select 1 from information_schema.tables where table_schema = current_schema() and table_name = '${RETIRED}'`,
-			)
-		).rows.length === 0,
-};
-
 describe.skipIf(integrationUnavailableReason() !== null)(
-	"migrate while a migration step still has to drop a retired table",
+	"migrate while the payment progress table still waits for its fold step",
 	() => {
 		let server: TestDatabase;
 		let pool: TestDatabase["pool"];
@@ -72,7 +54,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		const tables = async (): Promise<string[]> =>
 			(
 				await pool.query(
-					`select table_name from information_schema.tables where table_schema = 'public' and table_name in ('audit_logs', '${RETIRED}') order by table_name`,
+					`select table_name from information_schema.tables where table_schema = 'public' and table_name in ('audit_logs', '${PROGRESS}') order by table_name`,
 				)
 			).rows.map((row) => String(row.table_name));
 
@@ -97,18 +79,22 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(await run(["migrate", "--yes", "--json"])).toBe(0);
 
 			await pool.query(
-				`create table ${RETIRED} (customer_id uuid primary key, email varchar(255) not null)`,
+				`create table ${PROGRESS} (payment_intent_id uuid primary key, latest_attempt_id uuid, amount_received bigint not null default 0)`,
 			);
 			await pool.query(
-				`insert into senly_tables (table_name, owner) values ('${RETIRED}', 'app')`,
+				`insert into senly_tables (table_name, owner) values ('${PROGRESS}', 'app')`,
 			);
 			await pool.query(
-				"insert into customers (id, first_name, email) values ($1, 'Amina', 'old@example.com')",
+				"insert into customers (id, first_name, email) values ($1, 'Amina', 'amina@example.com')",
 				[CUSTOMER],
 			);
 			await pool.query(
-				`insert into ${RETIRED} (customer_id, email) values ($1, 'amina@example.com')`,
-				[CUSTOMER],
+				"insert into payment_intents (id, customer_id, amount, phone_number, payment_provider) values ($1, $2, 150000, '254708374149', 'DARAJA')",
+				[INTENT, CUSTOMER],
+			);
+			await pool.query(
+				`insert into ${PROGRESS} (payment_intent_id, amount_received) values ($1, 150000)`,
+				[INTENT],
 			);
 			database.schema = schemaWithout([]);
 		}, 300_000);
@@ -121,27 +107,44 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			if (cwd) await rm(cwd, { recursive: true, force: true });
 		}, 60_000);
 
-		it("refuses the new table as a rename while no pending step retires the old one", async () => {
+		it("refuses the new table as a rename while no pending step retires the progress table", async () => {
 			expect(await run(["migrate", "--yes", "--json"])).not.toBe(0);
 			expect(last.stdout + last.stderr).toContain("looks like a rename");
-			expect(await tables()).toEqual([RETIRED]);
+			expect(await tables()).toEqual([PROGRESS]);
 		}, 120_000);
 
-		it("creates the new table and runs the step that copies and drops the retired one in the same run", async () => {
-			useMigrationSteps([FOLD_CONTACTS]);
+		it("refuses an explicit rename of the progress table while its fold step is pending", async () => {
+			useMigrationSteps([paymentIntentProgressFold]);
+
+			expect(
+				await run([
+					"migrate",
+					"--yes",
+					"--json",
+					"--rename",
+					`${PROGRESS}=audit_logs`,
+				]),
+			).not.toBe(0);
+			expect(JSON.parse(last.stderr).reason).toBe("rename_not_matched");
+			expect(await tables()).toEqual([PROGRESS]);
+		}, 120_000);
+
+		it("creates the new table and copies the received amount before dropping the progress table in one run", async () => {
+			useMigrationSteps([paymentIntentProgressFold]);
 
 			expect(await run(["migrate", "--yes", "--json"])).toBe(0);
 			expect(JSON.parse(last.stdout).migration.steps).toEqual([
-				FOLD_CONTACTS.id,
+				paymentIntentProgressFold.id,
 			]);
 			expect(await tables()).toEqual(["audit_logs"]);
 			expect(
 				(
-					await pool.query("select email from customers where id = $1", [
-						CUSTOMER,
-					])
+					await pool.query(
+						"select amount_received::int as amount_received from payment_intents where id = $1",
+						[INTENT],
+					)
 				).rows,
-			).toEqual([{ email: "amina@example.com" }]);
+			).toEqual([{ amount_received: 150_000 }]);
 		}, 120_000);
 	},
 );
