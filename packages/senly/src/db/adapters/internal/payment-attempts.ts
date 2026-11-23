@@ -12,7 +12,10 @@ import type {
 	PaymentAttemptRecord,
 	PaymentAttemptStatus,
 } from "@/core/types/context";
-import type { DbPaymentAttempt } from "@/core/types/db/schema/db";
+import type {
+	DbPaymentAttempt,
+	DbPaymentIntent,
+} from "@/core/types/db/schema/db";
 
 type PaymentAttemptsMethodKeys =
 	| "createPaymentAttempt"
@@ -86,6 +89,25 @@ export const paymentAttemptRecord = (
 	created_at: row.created_at,
 	updated_at: row.updated_at,
 });
+
+export const latestAttemptsOf = async (
+	findMany: AdapterContext["findMany"],
+	intents: readonly DbPaymentIntent[],
+): Promise<Map<string, PaymentAttemptRecord>> => {
+	const latest = new Map<string, PaymentAttemptRecord>();
+	const attemptIds = intents.flatMap((row) =>
+		row.latest_attempt_id === null ? [] : [row.latest_attempt_id],
+	);
+	if (attemptIds.length === 0) return latest;
+	const attempts = await findMany("payment_attempts", [
+		{ field: "id", value: attemptIds, operator: "in" },
+	]);
+	for (const row of attempts) {
+		const attempt = paymentAttemptRecord(row);
+		latest.set(attempt.payment_intent_id, attempt);
+	}
+	return latest;
+};
 
 export const createPaymentAttemptsMethods = (
 	ctx: AdapterContext,
@@ -193,23 +215,13 @@ export const createPaymentAttemptsMethods = (
 		},
 
 		findLatestPaymentAttempts: async (paymentIntentIds) => {
-			const latest = new Map<string, PaymentAttemptRecord>();
-			if (paymentIntentIds.length === 0) return latest;
-			const intents = await findMany("payment_intents", [
-				{ field: "id", value: paymentIntentIds, operator: "in" },
-			]);
-			const attemptIds = intents.flatMap((row) =>
-				row.latest_attempt_id === null ? [] : [row.latest_attempt_id],
+			if (paymentIntentIds.length === 0) return new Map();
+			return latestAttemptsOf(
+				findMany,
+				await findMany("payment_intents", [
+					{ field: "id", value: paymentIntentIds, operator: "in" },
+				]),
 			);
-			if (attemptIds.length === 0) return latest;
-			const attempts = await findMany("payment_attempts", [
-				{ field: "id", value: attemptIds, operator: "in" },
-			]);
-			for (const row of attempts) {
-				const attempt = paymentAttemptRecord(row);
-				latest.set(attempt.payment_intent_id, attempt);
-			}
-			return latest;
 		},
 
 		updatePaymentAttemptStatusIfCurrent: async (

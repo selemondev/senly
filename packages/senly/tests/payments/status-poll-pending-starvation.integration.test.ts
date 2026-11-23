@@ -114,5 +114,48 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			expect(queried.has("ws_CO_newer")).toBe(true);
 		});
+
+		test("a sweep page reads its latest attempts without reading the same payments again", async () => {
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `poll-page-${Date.now()}@example.com`,
+				first_name: "Akinyi",
+			});
+			const ids: string[] = [];
+			for (let i = 0; i < 3; i += 1) {
+				const intent = await kit.internalAdapter.createPaymentIntent({
+					amount: 1_000,
+					currency: Currency.KES,
+					phone_number: "+254700000000",
+					customer_id: customer.id,
+					provider: PaymentProviders.DARAJA,
+				});
+				const id = stripPrefix(intent.id);
+				ids.push(id);
+				await seedStkPrompt(kit, id, `ws_CO_page_${i}`, {
+					key: await seedStkRound(kit, id),
+				});
+				await kit.pool.query(
+					`update payment_intents
+					   set status = 'PROCESSING',
+					       provider_transaction_id = $2,
+					       updated_at = now() - ($3 || ' minutes')::interval
+					 where id = $1`,
+					[id, `ws_CO_page_${i}`, String(30 - i)],
+				);
+			}
+
+			const sent = vi.spyOn(kit.pool, "query");
+			const stale = await kit.internalAdapter.findStalePaymentIntents(
+				new Date(Date.now() - 5 * 60_000),
+				100,
+			);
+
+			expect(stale.map((intent) => stripPrefix(intent.id))).toEqual(ids);
+			expect(
+				sent.mock.calls
+					.map((call) => JSON.stringify(call))
+					.filter((text) => ids.some((id) => text.includes(id))),
+			).toEqual([]);
+		});
 	},
 );
