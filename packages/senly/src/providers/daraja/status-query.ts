@@ -160,6 +160,7 @@ export const isC2BContradicted = async (
 
 export type UnverifiedC2BReason =
 	| "verification_unavailable"
+	| "provider_inactive"
 	| "no_transaction_status_result"
 	| "contradicted_by_transaction_status"
 	| "conflicting_confirmations";

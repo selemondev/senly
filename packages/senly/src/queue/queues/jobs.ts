@@ -9,6 +9,7 @@ import { hashProviderPayload } from "@/core/providers/provider-events";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
 import type {
 	C2BConfirmationVerificationJobData,
+	C2BHeldConfirmationJobData,
 	C2BTransactionStatusVerificationJobData,
 	EmailJobData,
 	InternalQueues,
@@ -350,6 +351,19 @@ export const enqueueC2BTransactionStatusVerification = async (
 	return queues.payment.add("payment:c2b_status_verify:DARAJA", jobData, {
 		jobId: `c2b-status-verify-${data.transaction_id}-${data.attempt}`,
 		...opts,
+	});
+};
+
+export const HELD_C2B_RECHECK_MS = 5 * 60_000;
+
+export const enqueueHeldC2BConfirmation = async (
+	queues: InternalQueues,
+	data: C2BHeldConfirmationJobData,
+) => {
+	const jobData: PaymentJobData = { type: "c2b_held_confirmation", data };
+	return queues.payment.add("payment:c2b_held:DARAJA", jobData, {
+		jobId: `c2b-held-${data.transaction_id}`,
+		delay: HELD_C2B_RECHECK_MS,
 	});
 };
 

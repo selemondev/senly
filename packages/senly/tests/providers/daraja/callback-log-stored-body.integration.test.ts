@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
-import { Currency, PaymentProviders } from "@senly/shared";
+import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
 import { APIError } from "better-call";
 import {
 	afterAll,
@@ -18,12 +18,14 @@ import {
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
 import { receiveDarajaC2BConfirmation } from "@/core/api/routes/providers/daraja-c2b";
 import { stripPrefix } from "@/core/db/utils";
+import { recordStkAttemptPrompt } from "@/core/payments/attempts/attempt-rounds";
 import { signCallbackToken } from "@/core/providers/daraja/callback-token";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -127,6 +129,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
+				paymentRegistry: createTestPaymentRegistry(),
 				internalQueues: {
 					payment: {
 						add: async (name: string) => ({ id: name }),
@@ -174,18 +177,19 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				provider: PaymentProviders.DARAJA,
 			});
 			await kit.pool.query(
-				`update payment_intents
-				   set status = 'PROCESSING', provider_transaction_id = $2,
-				       provider_metadata = $3::jsonb
-				 where id = $1`,
-				[
-					stripPrefix(intent.id),
-					CHECKOUT_REQUEST_ID,
-					JSON.stringify({
-						checkout_request_id: CHECKOUT_REQUEST_ID,
-						merchant_request_id: MERCHANT_REQUEST_ID,
-					}),
-				],
+				"update payment_intents set status = 'PROCESSING' where id = $1",
+				[stripPrefix(intent.id)],
+			);
+			await recordStkAttemptPrompt(
+				{ adapter: kit.adapter, internalAdapter: kit.internalAdapter },
+				{ ...intent, status: PaymentIntentStatus.PROCESSING },
+				undefined,
+				{
+					checkoutRequestId: CHECKOUT_REQUEST_ID,
+					merchantRequestId: MERCHANT_REQUEST_ID,
+					phoneNumber: `+${PAYER_PHONE}`,
+					superseded: false,
+				},
 			);
 			return intent;
 		};

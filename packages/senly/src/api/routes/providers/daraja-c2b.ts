@@ -68,7 +68,10 @@ import {
 	isUnverifiedPaymentReceipt,
 } from "@/core/payments/payment-receipt-state";
 import { c2bPaymentMetadata } from "@/core/payments/provider-metadata";
-import type { PulledRecoveryOutcome } from "@/core/payments/pull-sweeper";
+import {
+	isBeyondPullLookback,
+	type PulledRecoveryOutcome,
+} from "@/core/payments/pull-sweeper";
 import { wakeRefundsAwaitingReceipt } from "@/core/payments/refund-reversal-claim";
 import { scheduleStkPromptChargeChecks } from "@/core/payments/stk-prompt-charge-check";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
@@ -88,11 +91,16 @@ import {
 	callbackErrorClose,
 	closeCallbackLog,
 	openCallbackLog,
+	PULLED_RECOVERY_OUTCOMES,
+	recordCallbackOutcome,
 	recordRepeatedDelivery,
 	redactCallbackBody,
 } from "@/core/providers/daraja/callback-log";
 import { assertDarajaCallbackIp } from "@/core/providers/daraja/callback-source";
-import { c2bCallbackSchema } from "@/core/providers/daraja/contracts";
+import {
+	c2bCallbackSchema,
+	parseC2BCallbackBody,
+} from "@/core/providers/daraja/contracts";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	buildC2BConfirmationFromPull,
@@ -113,6 +121,7 @@ import {
 	protectC2BConfirmation,
 	receiptC2BConfirmationBinding,
 	recordC2BConfirmationBinding,
+	restoreC2BConfirmation,
 	sameC2BConfirmationBinding,
 	storedC2BBinding,
 	shouldWriteC2BConflictMarker,
@@ -124,6 +133,7 @@ import type {
 	ParsedPullTransaction,
 } from "@/core/providers/daraja/types";
 import {
+	darajaPaybillShortCode,
 	isDarajaPullConfigured,
 	isDarajaTransactionStatusConfigured,
 } from "@/core/providers/daraja/utils";
@@ -134,6 +144,7 @@ import {
 import {
 	enqueueC2BConfirmationVerification,
 	enqueueC2BTransactionStatusVerification,
+	enqueueHeldC2BConfirmation,
 } from "@/core/queue/queues/jobs";
 import type {
 	InvoiceResponse,
@@ -146,6 +157,10 @@ import type {
 	InternalAdapter,
 	PaymentReceiptRecord,
 } from "@/core/types/context";
+import type {
+	C2BHeldConfirmationJobData,
+	InternalQueues,
+} from "@/core/types/queues.interface";
 import { getCallbackSourceIp } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
@@ -1406,6 +1421,93 @@ export const recoverPulledC2BTransaction = (
 ): Promise<PulledRecoveryOutcome> =>
 	settleC2BConfirmationBody(ctx, buildC2BConfirmationFromPull(pull));
 
+export const settleHeldC2BConfirmation = async (
+	ctx: GenericEndpointContext,
+	queues: InternalQueues,
+	held: C2BHeldConfirmationJobData,
+): Promise<PulledRecoveryOutcome | "verifying"> => {
+	const body = restoreC2BConfirmation(
+		held.confirmation,
+		ctx.context.secret,
+		ctx.context.logger,
+	);
+	const providerCallbackField = held.provider_callback_id
+		? { provider_callback_id: held.provider_callback_id }
+		: {};
+	const callback = parseC2BCallbackBody(body);
+	if (callback.business_short_code !== darajaPaybillShortCode()) {
+		await recordCallbackOutcome(ctx.context, held.provider_callback_id, {
+			...(await c2bReceiptLinks(ctx.context, held.transaction_id)),
+			outcome: ProviderCallbackOutcome.REFUSED,
+			outcome_code: "short_code_mismatch",
+		});
+		return "unmatched";
+	}
+	const receipt =
+		await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
+			PaymentProviders.DARAJA,
+			held.transaction_id,
+		);
+	if (receipt && isConflictingC2BReceipt(receipt)) {
+		await recordCallbackOutcome(ctx.context, held.provider_callback_id, {
+			...(await c2bReceiptLinks(ctx.context, held.transaction_id)),
+			outcome: ProviderCallbackOutcome.REFUSED,
+			outcome_code: "conflicting_confirmations",
+		});
+		return "duplicate";
+	}
+	const configured = c2bConfirmationVerification(false);
+	const verification =
+		configured === "pull" &&
+		isBeyondPullLookback(callback.transaction_time, now().getTime())
+			? "transaction_status"
+			: configured;
+	if (verification === "pull") {
+		await enqueueC2BConfirmationVerification(queues, {
+			transaction_id: callback.transaction_id,
+			transaction_time: callback.transaction_time,
+			amount: callback.transaction_amount,
+			business_short_code: callback.business_short_code,
+			bill_ref_number: callback.bill_ref_number,
+			attempt: 0,
+			...providerCallbackField,
+		});
+		return "verifying";
+	}
+	if (verification === "transaction_status") {
+		if (isDarajaTransactionStatusConfigured()) {
+			await enqueueC2BTransactionStatusVerification(
+				queues,
+				{
+					transaction_id: held.transaction_id,
+					attempt: 1,
+					confirmation: held.confirmation,
+					...providerCallbackField,
+				},
+				{ delay: C2B_STATUS_QUERY_AT_MS[1] },
+			);
+			return "verifying";
+		}
+		await recordUnverifiedC2BConfirmation(
+			ctx,
+			body,
+			"verification_unavailable",
+		);
+		await recordCallbackOutcome(ctx.context, held.provider_callback_id, {
+			...(await c2bReceiptLinks(ctx.context, held.transaction_id)),
+			outcome: ProviderCallbackOutcome.UNMATCHED,
+			outcome_code: "verification_unavailable",
+		});
+		return "unmatched";
+	}
+	const outcome = await settleC2BConfirmationBody(ctx, body);
+	await recordCallbackOutcome(ctx.context, held.provider_callback_id, {
+		...(await c2bReceiptLinks(ctx.context, held.transaction_id)),
+		outcome: PULLED_RECOVERY_OUTCOMES[outcome],
+	});
+	return outcome;
+};
+
 export const receiveDarajaC2BValidation = () =>
 	createPaymentEndpoint(
 		"/providers/daraja/c2b/validation",
@@ -1765,10 +1867,14 @@ export const receiveDarajaC2BConfirmation = () =>
 					}),
 				});
 
-				const verification = c2bConfirmationVerification(fromSimulator(ctx));
+				const simulated = fromSimulator(ctx);
+				const held =
+					!simulated &&
+					!ctx.context.paymentRegistry.has(PaymentProviders.DARAJA);
+				const verification = c2bConfirmationVerification(simulated);
 				const verifyWithPull = verification === "pull";
 				const result = await processC2BConfirmation(ctx.context, ctx.body, {
-					holdForVerification: verification !== "none",
+					holdForVerification: held || verification !== "none",
 				});
 				providerLog.set({
 					provider: {
@@ -1816,6 +1922,78 @@ export const receiveDarajaC2BConfirmation = () =>
 							},
 						},
 					);
+				} else if (held) {
+					const confirmation = c2bCallbackSchema.parse(ctx.body);
+					const stored = await recordUnverifiedC2BConfirmation(
+						ctx,
+						confirmation,
+						"provider_inactive",
+					);
+					const receipt =
+						await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
+							PaymentProviders.DARAJA,
+							result.callback.transaction_id,
+						);
+					const first =
+						stored === "duplicate" &&
+						receipt &&
+						isUnverifiedPaymentReceipt(receipt)
+							? receiptC2BConfirmationBinding(receipt, ctx.context.secret)
+							: null;
+					const current = storedC2BBinding(result.callback, ctx.context.secret);
+					const queues = ctx.context.internalQueues;
+					if (receipt && first && !sameC2BConfirmationBinding(first, current)) {
+						const locked =
+							(await markC2BReceiptConflicting(
+								ctx.context.internalAdapter,
+								receipt.id,
+								[c2bConflictEvidence(first), c2bConflictEvidence(current)],
+							)) ?? receipt;
+						callbackOutcome = {
+							...confirmationFields,
+							outcome: ProviderCallbackOutcome.REFUSED,
+							outcome_code: "conflicting_confirmations",
+							payment_receipt_id: locked.id,
+							payment_intent_id: locked.payment_intent_id ?? undefined,
+						};
+						providerLog.error(
+							"Daraja C2B confirmation arrived while M-PESA is inactive and names a different account, amount or payer than an earlier confirmation with the same TransID; settling neither and marking the unmatched receipt conflicting_confirmations",
+							{
+								details: {
+									code: "DARAJA_C2B_CONFIRMATION_CONFLICT",
+									bill_ref_number: result.callback.bill_ref_number,
+								},
+							},
+						);
+					} else {
+						if (queues && receipt && !isReceiptSettled(receipt)) {
+							await enqueueHeldC2BConfirmation(queues, {
+								transaction_id: result.callback.transaction_id,
+								confirmation: protectC2BConfirmation(
+									confirmation,
+									ctx.context.secret,
+								),
+								...providerCallbackField,
+							});
+						}
+						callbackOutcome = {
+							...confirmationFields,
+							...(stored === "duplicate"
+								? { outcome: ProviderCallbackOutcome.DUPLICATE }
+								: {
+										outcome: ProviderCallbackOutcome.RECEIVED,
+										outcome_code: "provider_inactive",
+									}),
+							payment_receipt_id: receipt?.id,
+							payment_intent_id: receipt?.payment_intent_id ?? undefined,
+						};
+						providerLog.warn(
+							queues
+								? "Daraja C2B confirmation arrived while M-PESA is inactive; its receipt is stored unmatched and settles once M-PESA is active"
+								: "Daraja C2B confirmation arrived while M-PESA is inactive and no queue is configured; its receipt stays unmatched",
+							{ details: { code: "DARAJA_C2B_PROVIDER_INACTIVE" } },
+						);
+					}
 				} else if (result.pending_verification) {
 					if (verifyWithPull && !ctx.context.internalQueues) {
 						providerLog.warn(

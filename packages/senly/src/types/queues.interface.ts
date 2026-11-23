@@ -128,6 +128,12 @@ export interface C2BTransactionStatusVerificationJobData {
 	provider_callback_id?: string;
 }
 
+export interface C2BHeldConfirmationJobData {
+	transaction_id: string;
+	confirmation: ProtectedC2BConfirmation;
+	provider_callback_id?: string;
+}
+
 export interface StkReceiptVerificationJobData {
 	callback: PaymentCallbackJobData;
 	attempt: number;
@@ -172,6 +178,10 @@ export type PaymentJobData =
 	| {
 			type: "c2b_transaction_status_verification";
 			data: C2BTransactionStatusVerificationJobData;
+	  }
+	| {
+			type: "c2b_held_confirmation";
+			data: C2BHeldConfirmationJobData;
 	  }
 	| {
 			type: "stk_receipt_verification";

@@ -127,6 +127,10 @@ export const C2B_VERIFICATION_RETRY_DELAYS_MS = [30_000, 120_000, 600_000];
 const C2B_VERIFICATION_WINDOW_MS = 10 * 60_000;
 const PULL_MAX_LOOKBACK_MS = 48 * 60 * 60_000;
 
+export const isBeyondPullLookback = (transactionTime: string, nowMs: number) =>
+	parseDarajaTimestamp(transactionTime) * 1000 + C2B_VERIFICATION_WINDOW_MS <
+	nowMs - PULL_MAX_LOOKBACK_MS;
+
 export type C2BVerificationOutcome =
 	| PulledRecoveryOutcome
 	| "rescheduled"
