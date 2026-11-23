@@ -102,12 +102,12 @@ export const stkRoundOf = (attempt: Pick<PaymentAttemptRecord, "id" | "raw">) =>
 const keyRaw = (key: string | undefined): AttemptRaw =>
 	key === undefined ? {} : { initiation_attempt: key };
 
-export type StkRound = {
+export type AttemptRound = {
 	attempts: readonly PaymentAttemptRecord[];
 	latest: PaymentAttemptRecord | undefined;
 };
 
-export type StkRoundReader = Pick<
+export type AttemptRoundReader = Pick<
 	InternalAdapter,
 	| "listPaymentAttemptsForIntent"
 	| "lockPaymentAttemptsForIntent"
@@ -127,7 +127,7 @@ const intentKey = (intentId: string) =>
 const roundOf = (
 	attempts: readonly PaymentAttemptRecord[],
 	latestId: string | null | undefined,
-): StkRound => ({
+): AttemptRound => ({
 	attempts,
 	latest: latestId
 		? attempts.find(
@@ -136,11 +136,11 @@ const roundOf = (
 		: undefined,
 });
 
-export const readStkRound = async (
-	reader: StkRoundReader,
+export const readAttemptRound = async (
+	reader: AttemptRoundReader,
 	intentId: string,
 	options: { lock?: boolean } = {},
-): Promise<StkRound> => {
+): Promise<AttemptRound> => {
 	const id = intentKey(intentId);
 	const attempts = options.lock
 		? await reader.lockPaymentAttemptsForIntent(id)
@@ -151,7 +151,7 @@ export const readStkRound = async (
 	);
 };
 
-export const currentStkRound = (round: StkRound) =>
+export const currentPromptRound = (round: AttemptRound) =>
 	round.latest?.flow === "PUSH_PROMPT" ? stkRoundOf(round.latest) : undefined;
 
 const forKey = (
@@ -166,11 +166,11 @@ const forKey = (
 			);
 
 export const stkSendPhase = (
-	round: StkRound,
+	round: AttemptRound,
 	key: string | undefined,
 ): StkSendPhase => {
 	const attempt =
-		key !== undefined && currentStkRound(round) === key
+		key !== undefined && currentPromptRound(round) === key
 			? forKey(round.attempts, key)
 			: undefined;
 	if (!attempt) return "superseded";
@@ -179,20 +179,20 @@ export const stkSendPhase = (
 	return attempt.sent_at === null ? "not_sent" : "sent_without_prompt";
 };
 
-export const currentStkAttempt = (round: StkRound) =>
-	forKey(round.attempts, currentStkRound(round));
+export const currentStkAttempt = (round: AttemptRound) =>
+	forKey(round.attempts, currentPromptRound(round));
 
-export const hasStkSendClaim = async (
-	reader: StkRoundReader,
+export const hasPromptSendClaim = async (
+	reader: AttemptRoundReader,
 	intentId: string,
 ) => {
-	const round = await readStkRound(reader, intentId, { lock: true });
-	const phase = stkSendPhase(round, currentStkRound(round));
+	const round = await readAttemptRound(reader, intentId, { lock: true });
+	const phase = stkSendPhase(round, currentPromptRound(round));
 	return phase !== "not_sent" && phase !== "superseded";
 };
 
-export const awaitsUnrecordedStkPrompt = (round: StkRound) => {
-	const key = currentStkRound(round);
+export const awaitsUnrecordedStkPrompt = (round: AttemptRound) => {
+	const key = currentPromptRound(round);
 	const latest = forKey(round.attempts, key);
 	return (
 		latest !== undefined &&
@@ -208,7 +208,7 @@ export const awaitsUnrecordedStkPrompt = (round: StkRound) => {
 };
 
 export const isUnsentPaymentIntent = async (
-	reader: StkRoundReader,
+	reader: AttemptRoundReader,
 	intent: Pick<
 		PaymentIntentResponse,
 		"id" | "status" | "provider_transaction_id"
@@ -216,7 +216,7 @@ export const isUnsentPaymentIntent = async (
 ) =>
 	intent.status === PaymentIntentStatus.REQUIRES_CONFIRMATION &&
 	!intent.provider_transaction_id &&
-	!awaitsUnrecordedStkPrompt(await readStkRound(reader, intent.id));
+	!awaitsUnrecordedStkPrompt(await readAttemptRound(reader, intent.id));
 
 export const stkNotBefore = (
 	attempt: Pick<PaymentAttemptRecord, "raw"> | undefined,
@@ -399,7 +399,7 @@ export const claimStkSend = (
 	sentAt: Date,
 ) =>
 	inTransaction(stores, async () => {
-		const round = await readStkRound(stores.internalAdapter, intentId, {
+		const round = await readAttemptRound(stores.internalAdapter, intentId, {
 			lock: true,
 		});
 		const phase = stkSendPhase(round, key);
@@ -595,11 +595,11 @@ export const failStkAttempt = (
 	reference: string,
 ) =>
 	inTransaction(stores, async () => {
-		const round = await readStkRound(stores.internalAdapter, intent.id, {
+		const round = await readAttemptRound(stores.internalAdapter, intent.id, {
 			lock: true,
 		});
 		const attempts = round.attempts;
-		const sent = forKey(attempts, currentStkRound(round));
+		const sent = forKey(attempts, currentPromptRound(round));
 		const named = reference
 			? attempts.find((attempt) => stkAttemptReference(attempt) === reference)
 			: undefined;
@@ -647,7 +647,7 @@ export const settleUnsolicitedAttempt = (
 		await create(stores, intent, attempts, fields);
 	});
 
-export const closeLiveStkAttempts = (
+export const closeLiveAttempts = (
 	stores: AttemptStores,
 	intentId: string,
 	event: "FAIL" | "SUPERSEDE",

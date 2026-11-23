@@ -21,8 +21,8 @@ import {
 } from "@/core/invoices/void-invoice";
 import {
 	isUnsentPaymentIntent,
-	type StkRoundReader,
-} from "@/core/payments/attempts/stk-attempts";
+	type AttemptRoundReader,
+} from "@/core/payments/attempts/attempt-rounds";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import { PAYMENT_PROMPT_LIMIT_EXCEEDED } from "@/core/payments/stk-prompt-limit";
 import { hasStkStatusCheckEnded } from "@/core/payments/stk-status-check";
@@ -65,7 +65,7 @@ export const OPEN_PAYMENT_INTENT_STATUSES = new Set<string>([
 ]);
 
 export const isPaymentAttemptOpen = async (
-	reader: StkRoundReader,
+	reader: AttemptRoundReader,
 	intent: Pick<PaymentIntentResponse, "id" | "status" | "last_error">,
 	nowMs: number,
 ) =>
@@ -73,7 +73,7 @@ export const isPaymentAttemptOpen = async (
 	!(await hasStkStatusCheckEnded(reader, intent, nowMs));
 
 export const isPromptInFlight = async (
-	reader: StkRoundReader,
+	reader: AttemptRoundReader,
 	intent: Pick<
 		PaymentIntentResponse,
 		"id" | "status" | "provider_transaction_id" | "last_error"

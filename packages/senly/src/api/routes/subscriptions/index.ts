@@ -91,13 +91,13 @@ import {
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
+import {
+	closeLiveAttempts,
+	hasPromptSendClaim,
+	latestPromptAt,
+} from "@/core/payments/attempts/attempt-rounds";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
-import {
-	closeLiveStkAttempts,
-	hasStkSendClaim,
-	latestPromptAt,
-} from "@/core/payments/attempts/stk-attempts";
 import type { PaymentRoute } from "@/core/payments/payment-method-router";
 import {
 	priceAvailability,
@@ -418,7 +418,7 @@ const recoverSubscriptionPaymentIntentInitiationFailure = (
 				);
 			if (
 				!live ||
-				(await hasStkSendClaim(ctx.context.internalAdapter, live.id))
+				(await hasPromptSendClaim(ctx.context.internalAdapter, live.id))
 			) {
 				return;
 			}
@@ -435,7 +435,7 @@ const recoverSubscriptionPaymentIntentInitiationFailure = (
 					},
 				);
 			if (requeued) {
-				await closeLiveStkAttempts(ctx.context, paymentIntentId, "FAIL", {
+				await closeLiveAttempts(ctx.context, paymentIntentId, "FAIL", {
 					last_error: requeued.last_error,
 				});
 			}

@@ -6,9 +6,9 @@ import type { PaymentRoute, PaymentSelection } from "../payment-method-router";
 import type { ProviderRegistry, RefusalAudience } from "../provider-registry";
 import {
 	isLivePaymentAttempt,
-	readStkRound,
-	type StkRoundReader,
-} from "./stk-attempts";
+	readAttemptRound,
+	type AttemptRoundReader,
+} from "./attempt-rounds";
 
 export type WirePaymentMethod = {
 	provider: string;
@@ -24,7 +24,7 @@ export type ConfirmTarget = {
 
 export type ResolveConfirmContext = {
 	paymentRegistry: ProviderRegistry;
-	internalAdapter: StkRoundReader;
+	internalAdapter: AttemptRoundReader;
 };
 
 export type ResolveConfirmInput = {
@@ -82,10 +82,10 @@ const refuseUnavailableNetwork = (
 };
 
 const refuseLiveAttempt = async (
-	reader: StkRoundReader,
+	reader: AttemptRoundReader,
 	intentId: string,
 ): Promise<void> => {
-	const { attempts } = await readStkRound(reader, intentId);
+	const { attempts } = await readAttemptRound(reader, intentId);
 	const prompted = attempts.find(
 		(attempt) =>
 			isLivePaymentAttempt(attempt) &&

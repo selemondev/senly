@@ -13,12 +13,12 @@ import {
 
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
 import { stripPrefix } from "@/core/db/utils";
+import {
+	currentPromptRound,
+	readAttemptRound,
+} from "@/core/payments/attempts/attempt-rounds";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
-import {
-	currentStkRound,
-	readStkRound,
-} from "@/core/payments/attempts/stk-attempts";
 import {
 	CALLBACK_TOKEN_TTL_SECONDS,
 	signCallbackToken,
@@ -223,8 +223,8 @@ describe.skipIf(skip !== null)(
 				phone_number: "254711111111",
 				amount: 1_000,
 				currency: Currency.KES,
-				initiation_attempt: currentStkRound(
-					await readStkRound(kit.internalAdapter, confirmed.id),
+				initiation_attempt: currentPromptRound(
+					await readAttemptRound(kit.internalAdapter, confirmed.id),
 				),
 			};
 
@@ -291,8 +291,8 @@ describe.skipIf(skip !== null)(
 					provider_account_id: "default",
 					amount: 1_000,
 					currency: Currency.KES,
-					initiation_attempt: currentStkRound(
-						await readStkRound(kit.internalAdapter, confirmed.id),
+					initiation_attempt: currentPromptRound(
+						await readAttemptRound(kit.internalAdapter, confirmed.id),
 					),
 				},
 				{

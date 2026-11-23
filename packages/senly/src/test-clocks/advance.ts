@@ -8,9 +8,9 @@ import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
 import { fixedClock, realClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import {
-	currentStkRound,
-	readStkRound,
-} from "@/core/payments/attempts/stk-attempts";
+	currentPromptRound,
+	readAttemptRound,
+} from "@/core/payments/attempts/attempt-rounds";
 import {
 	conflictingRefundId,
 	isRefundStatusCheckDue,
@@ -278,8 +278,8 @@ const runDueEvent = async (
 					provider: intent.provider,
 					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 					provider_transaction_id: intent.provider_transaction_id,
-					initiation_attempt: currentStkRound(
-						await readStkRound(internalAdapter, intent.id),
+					initiation_attempt: currentPromptRound(
+						await readAttemptRound(internalAdapter, intent.id),
 					),
 					attempt: STATUS_CHECK_MAX_ATTEMPTS,
 					max_attempts: STATUS_CHECK_MAX_ATTEMPTS,

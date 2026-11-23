@@ -42,11 +42,7 @@
   "api/routes/test-clocks/index.ts": ["providers/daraja/simulator"],
   "checkout/promotion-code-attempts.ts": ["providers/daraja/simulator/deliver"],
   "init/base.ts": ["providers/daraja/simulator/deliver"],
-  "payments/attempts/send-attempt.ts": [
-    "providers/daraja",
-    "providers/daraja/idempotency"
-  ],
-  "payments/attempts/stk-attempts.ts": ["providers/daraja/settings"],
+  "payments/attempts/attempt-rounds.ts": ["providers/daraja/settings"],
   "payments/c2b-status-verification.ts": [
     "providers/daraja/callback-log",
     "type:providers/daraja/callback-log",

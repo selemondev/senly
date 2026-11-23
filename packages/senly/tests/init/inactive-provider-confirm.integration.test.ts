@@ -19,9 +19,9 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { createSenly } from "@/core/init";
 import {
-	currentStkRound,
-	readStkRound,
-} from "@/core/payments/attempts/stk-attempts";
+	currentPromptRound,
+	readAttemptRound,
+} from "@/core/payments/attempts/attempt-rounds";
 import { describeProviders } from "@/core/providers/catalog";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
@@ -246,9 +246,8 @@ describe.skipIf(skip !== null)(
 					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 					amount: confirmed.amount,
 					currency: confirmed.currency,
-					account_reference: "INV-INACTIVE",
-					initiation_attempt: currentStkRound(
-						await readStkRound(kit.internalAdapter, confirmed.id),
+					initiation_attempt: currentPromptRound(
+						await readAttemptRound(kit.internalAdapter, confirmed.id),
 					),
 				},
 				{ attempts: 1 },

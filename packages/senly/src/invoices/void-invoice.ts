@@ -14,8 +14,8 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { now } from "@/core/context/clock";
 import { runCustomerBalanceEffects } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
-import { closeLiveStkAttempts } from "@/core/payments/attempts/stk-attempts";
-import type { AttemptStores } from "@/core/payments/attempts/stk-attempts";
+import { closeLiveAttempts } from "@/core/payments/attempts/attempt-rounds";
+import type { AttemptStores } from "@/core/payments/attempts/attempt-rounds";
 import type {
 	EventResponse,
 	InvoiceResponse,
@@ -144,7 +144,7 @@ export const cancelUnsentPaymentIntentInTransaction = async (
 		cancellationReason,
 	);
 	if (canceled) {
-		await closeLiveStkAttempts(stores, canceled.paymentIntent.id, "SUPERSEDE");
+		await closeLiveAttempts(stores, canceled.paymentIntent.id, "SUPERSEDE");
 	}
 	return canceled;
 };

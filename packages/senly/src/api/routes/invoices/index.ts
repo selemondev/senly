@@ -67,9 +67,9 @@ import {
 	runCanceledInvoicePaymentIntentEffects,
 	voidInvoiceInTransaction,
 } from "@/core/invoices/void-invoice";
+import { isUnsentPaymentIntent } from "@/core/payments/attempts/attempt-rounds";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
-import { isUnsentPaymentIntent } from "@/core/payments/attempts/stk-attempts";
 import { PaymentPromptEnqueueError } from "@/core/payments/prompt-enqueue-error";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";

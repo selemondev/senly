@@ -67,7 +67,7 @@ import type { LimitUsageMethods } from "@/core/db/adapters/internal/limit-usage"
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import type { MeterRollupRebuild } from "@/core/metering/rollups";
-import type { StkSendPhase } from "@/core/payments/attempts/stk-attempts";
+import type { StkSendPhase } from "@/core/payments/attempts/attempt-rounds";
 import type { AttemptWindowMs } from "@/core/payments/attempts/windows";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/runtime";
 import type {

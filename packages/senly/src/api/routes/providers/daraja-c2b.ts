@@ -50,9 +50,9 @@ import {
 	runInvoicePaymentEffects,
 } from "@/core/invoices/settle-invoice";
 import {
-	closeLiveStkAttempts,
+	closeLiveAttempts,
 	settleUnsolicitedAttempt,
-} from "@/core/payments/attempts/stk-attempts";
+} from "@/core/payments/attempts/attempt-rounds";
 import { C2B_STATUS_QUERY_AT_MS } from "@/core/payments/c2b-status-verification";
 import { postPaymentCapture } from "@/core/payments/capture";
 import {
@@ -644,7 +644,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 				const events: CoreEventInput[] = [];
 
 				if (ensureResult.canceledPaymentIntent) {
-					await closeLiveStkAttempts(
+					await closeLiveAttempts(
 						ctx.context,
 						ensureResult.canceledPaymentIntent.id,
 						"SUPERSEDE",

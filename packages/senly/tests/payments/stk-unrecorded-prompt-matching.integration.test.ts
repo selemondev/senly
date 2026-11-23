@@ -12,9 +12,9 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import {
 	claimStkSend,
-	closeLiveStkAttempts,
+	closeLiveAttempts,
 	markStkAttemptOutcomeUnknown,
-} from "@/core/payments/attempts/stk-attempts";
+} from "@/core/payments/attempts/attempt-rounds";
 import { processStkCallback } from "@/core/providers/daraja/process";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -112,7 +112,7 @@ describe.skipIf(skip !== null)(
 				],
 			);
 			if (options.status !== PaymentIntentStatus.PROCESSING) {
-				await closeLiveStkAttempts(stores, intent.id, "FAIL");
+				await closeLiveAttempts(stores, intent.id, "FAIL");
 			}
 			return intent.id;
 		};

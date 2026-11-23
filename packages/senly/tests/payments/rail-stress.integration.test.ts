@@ -29,9 +29,9 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import {
-	currentStkRound,
-	readStkRound,
-} from "@/core/payments/attempts/stk-attempts";
+	currentPromptRound,
+	readAttemptRound,
+} from "@/core/payments/attempts/attempt-rounds";
 import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
 import {
 	stkAccountReference,
@@ -1135,8 +1135,8 @@ describe.skipIf(skip !== null)(
 			expect((await intentRow(stk.id)).status).toBe("FAILED");
 			const confirmed = await kit.internalAdapter.confirmPaymentIntent(stk.id);
 			expect(confirmed?.status).toBe(PaymentIntentStatus.PROCESSING);
-			const round = currentStkRound(
-				await readStkRound(kit.internalAdapter, stk.id),
+			const round = currentPromptRound(
+				await readAttemptRound(kit.internalAdapter, stk.id),
 			);
 
 			await handlePaymentInitiation(

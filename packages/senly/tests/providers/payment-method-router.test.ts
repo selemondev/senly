@@ -2,8 +2,8 @@ import { ApiError } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
 import { describe, expect, test, vi } from "vitest";
 
+import type { AttemptRoundReader } from "@/core/payments/attempts/attempt-rounds";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
-import type { StkRoundReader } from "@/core/payments/attempts/stk-attempts";
 import type {
 	InboundRoute,
 	PaymentProviderAdapter,
@@ -492,7 +492,7 @@ describe("payment-method router", () => {
 
 describe("amount checks split by when the method is known", () => {
 	const registry = new ProviderRegistry().register(mpesa).register(airtel);
-	const reader: StkRoundReader = {
+	const reader: AttemptRoundReader = {
 		listPaymentAttemptsForIntent: async () => [],
 		lockPaymentAttemptsForIntent: async () => [],
 		findPaymentIntentProgress: async () => null,
@@ -544,7 +544,7 @@ describe("resolveConfirm", () => {
 	});
 	const confirm = (
 		registry: ProviderRegistry,
-		reader: StkRoundReader,
+		reader: AttemptRoundReader,
 		amount: number,
 		phone: string | null,
 		provider = "mpesa-co",

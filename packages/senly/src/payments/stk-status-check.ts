@@ -4,16 +4,16 @@ import type { PaymentIntentResponse } from "@/core/schemas";
 
 import {
 	currentStkAttempt,
-	currentStkRound,
-	readStkRound,
+	currentPromptRound,
+	readAttemptRound,
 	stkSendPhase,
-	type StkRoundReader,
-} from "./attempts/stk-attempts";
+	type AttemptRoundReader,
+} from "./attempts/attempt-rounds";
 
 export const STK_STATUS_CHECK_RETRY_AFTER_MS = 60 * 60_000;
 
 export const hasStkStatusCheckEnded = async (
-	reader: StkRoundReader,
+	reader: AttemptRoundReader,
 	intent: Pick<PaymentIntentResponse, "id" | "status" | "last_error">,
 	nowMs: number,
 ) => {
@@ -27,10 +27,10 @@ export const hasStkStatusCheckEnded = async (
 	) {
 		return false;
 	}
-	const round = await readStkRound(reader, intent.id);
+	const round = await readAttemptRound(reader, intent.id);
 	const promptSentAt = currentStkAttempt(round)?.sent_at;
 	return (
-		stkSendPhase(round, currentStkRound(round)) === "prompt_stored" &&
+		stkSendPhase(round, currentPromptRound(round)) === "prompt_stored" &&
 		!(promptSentAt && endedAt < promptSentAt.getTime())
 	);
 };

@@ -67,16 +67,16 @@ import {
 	violatesConstraint,
 } from "@/core/idempotency";
 import { SETTLEABLE_INVOICE_STATUSES } from "@/core/invoices/settle-invoice";
+import {
+	closeLiveAttempts,
+	hasPromptSendClaim,
+} from "@/core/payments/attempts/attempt-rounds";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import {
 	servePaymentIntent,
 	servePaymentIntents,
 } from "@/core/payments/attempts/served-intent";
-import {
-	closeLiveStkAttempts,
-	hasStkSendClaim,
-} from "@/core/payments/attempts/stk-attempts";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { refuseAmountOffStep } from "@/core/payments/money-scale";
 import {
@@ -422,7 +422,7 @@ const revertUnsentConfirmation = (
 			);
 			if (
 				!live ||
-				(await hasStkSendClaim(ctx.context.internalAdapter, live.id))
+				(await hasPromptSendClaim(ctx.context.internalAdapter, live.id))
 			) {
 				return null;
 			}
@@ -439,7 +439,7 @@ const revertUnsentConfirmation = (
 					},
 				);
 			if (reverted) {
-				await closeLiveStkAttempts(ctx.context, reverted.id, "FAIL", {
+				await closeLiveAttempts(ctx.context, reverted.id, "FAIL", {
 					last_error: reverted.last_error,
 				});
 			}
@@ -2151,7 +2151,7 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 								);
 							}
 
-							await closeLiveStkAttempts(ctx.context, id, "SUPERSEDE");
+							await closeLiveAttempts(ctx.context, id, "SUPERSEDE");
 							return canceled;
 						},
 						event: (paymentIntent) => ({

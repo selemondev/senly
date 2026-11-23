@@ -17,10 +17,10 @@ import {
 	claimStkSend,
 	noteLiveStkAttempt,
 	openStkRound,
-	readStkRound,
+	readAttemptRound,
 	stkNotBefore,
 	stkSendPhase,
-} from "@/core/payments/attempts/stk-attempts";
+} from "@/core/payments/attempts/attempt-rounds";
 import { refuseAmountNotWholeShillings } from "@/core/payments/money-scale";
 import type {
 	PaymentIntentConfirmRequest,
@@ -583,7 +583,7 @@ export const createPaymentIntentsMethods = (
 						claimed: false as const,
 						paymentIntent,
 						phase: stkSendPhase(
-							await readStkRound(internalAdapter, paymentIntentId),
+							await readAttemptRound(internalAdapter, paymentIntentId),
 							attempt,
 						),
 					};

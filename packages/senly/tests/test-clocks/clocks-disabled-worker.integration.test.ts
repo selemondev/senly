@@ -15,9 +15,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
 import {
-	currentStkRound,
-	readStkRound,
-} from "@/core/payments/attempts/stk-attempts";
+	currentPromptRound,
+	readAttemptRound,
+} from "@/core/payments/attempts/attempt-rounds";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
 import { resetRedis } from "@/core/redis";
@@ -217,7 +217,7 @@ describe.skipIf(unavailable !== null)(
 			).toHaveLength(1);
 
 			await expectFailedOnce(
-				`pay-init-${intent.id}-${currentStkRound(await readStkRound(internalAdapter, intent.id))}`,
+				`pay-init-${intent.id}-${currentPromptRound(await readAttemptRound(internalAdapter, intent.id))}`,
 			);
 			expect(safaricomCalls()).toHaveLength(0);
 		}, 90_000);

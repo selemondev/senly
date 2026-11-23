@@ -30,11 +30,11 @@ import type {
 } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
-import { movePaymentAttempt } from "./attempts/status";
 import {
 	settleUnsolicitedAttempt,
 	stkAttemptReference,
-} from "./attempts/stk-attempts";
+} from "./attempts/attempt-rounds";
+import { movePaymentAttempt } from "./attempts/status";
 import { postRefundableCapture } from "./capture";
 import { BALANCE_FUNDING_SUCCEEDABLE_STATUSES } from "./credit-payment-receipt";
 import { announceLinkedPaymentReceipt } from "./linked-payment-receipt";

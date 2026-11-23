@@ -4,10 +4,10 @@ import { stripPrefix } from "@/core/db/utils";
 import {
 	claimStkSend,
 	openStkRound,
-	readStkRound,
+	readAttemptRound,
 	type StkAttemptIntent,
 	stkSendPhase,
-} from "@/core/payments/attempts/stk-attempts";
+} from "@/core/payments/attempts/attempt-rounds";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
 	PaymentAttemptInsert,
@@ -153,7 +153,7 @@ export const withInitiationClaim = <A extends IntentStore>(adapter: A) => {
 				return {
 					claimed: false as const,
 					paymentIntent: intent,
-					phase: stkSendPhase(await readStkRound(store, id), key),
+					phase: stkSendPhase(await readAttemptRound(store, id), key),
 				};
 			}
 			const claim = await claimStkSend(stores(), id, key, new Date());

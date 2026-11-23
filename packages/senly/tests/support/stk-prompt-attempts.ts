@@ -1,7 +1,7 @@
 import {
 	openStkRound,
 	recordStkAttemptPrompt,
-} from "@/core/payments/attempts/stk-attempts";
+} from "@/core/payments/attempts/attempt-rounds";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 

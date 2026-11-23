@@ -132,23 +132,23 @@ import {
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
-import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
-import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import {
-	closeLiveStkAttempts,
-	currentStkRound,
+	closeLiveAttempts,
+	currentPromptRound,
 	failStkAttempt,
-	hasStkSendClaim,
+	hasPromptSendClaim,
 	isUnsentPaymentIntent,
 	markStkAttemptOutcomeUnknown,
 	noteLiveStkAttempt,
-	readStkRound,
+	readAttemptRound,
 	recordStkAttemptPrompt,
 	releaseStkAttempt,
 	settleStkAttempt,
 	stkSendPhase,
 	type StkSendPhase,
-} from "@/core/payments/attempts/stk-attempts";
+} from "@/core/payments/attempts/attempt-rounds";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import { postPaymentCapture } from "@/core/payments/capture";
 import {
@@ -539,7 +539,7 @@ const recoverWorkerPaymentIntentInitiationFailure = async (
 		async () => {
 			await internalAdapter.lockPaymentIntent(paymentIntentId);
 			const live = await internalAdapter.findPaymentIntentById(paymentIntentId);
-			if (!live || (await hasStkSendClaim(internalAdapter, live.id))) return;
+			if (!live || (await hasPromptSendClaim(internalAdapter, live.id))) return;
 			const requeued = await internalAdapter.updatePaymentIntentStatusIfCurrent(
 				paymentIntentId,
 				INITIATION_UNSENT_SOURCES,
@@ -552,7 +552,7 @@ const recoverWorkerPaymentIntentInitiationFailure = async (
 				},
 			);
 			if (requeued) {
-				await closeLiveStkAttempts(
+				await closeLiveAttempts(
 					{ adapter, internalAdapter },
 					paymentIntentId,
 					"FAIL",
@@ -844,7 +844,7 @@ export const handlePaymentInitiation = async (
 	);
 	return runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
 		pushStk(
-			data,
+			{ ...data, provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID },
 			context,
 			internalAdapter,
 			queues,
@@ -1089,7 +1089,7 @@ const inStkSendPhase = async <T>(
 				current.status === PaymentIntentStatus.SUCCEEDED
 					? "superseded"
 					: stkSendPhase(
-							await readStkRound(internalAdapter, paymentIntentId, {
+							await readAttemptRound(internalAdapter, paymentIntentId, {
 								lock: true,
 							}),
 							attempt,
@@ -3165,7 +3165,7 @@ const checkPaymentStatus = async (
 	if (["SUCCEEDED", "CANCELED", "FAILED"].includes(paymentIntent.status)) {
 		return;
 	}
-	const round = await readStkRound(internalAdapter, data.payment_intent_id);
+	const round = await readAttemptRound(internalAdapter, data.payment_intent_id);
 	const recorded =
 		data.merchant_request_id &&
 		stkSendPhase(round, data.initiation_attempt) !== "prompt_stored"
@@ -3183,7 +3183,7 @@ const checkPaymentStatus = async (
 			: null;
 	if (
 		recorded === "superseded" ||
-		data.initiation_attempt !== currentStkRound(round)
+		data.initiation_attempt !== currentPromptRound(round)
 	) {
 		return;
 	}
@@ -3373,7 +3373,7 @@ export const resolveUnconfirmedPaymentInitiations = async (
 	);
 	let resolved = 0;
 	for (const intent of intents) {
-		const round = await readStkRound(internalAdapter, intent.id);
+		const round = await readAttemptRound(internalAdapter, intent.id);
 		resolved++;
 		await enqueueProviderPaymentResult(queues, {
 			provider: intent.provider,
@@ -3386,7 +3386,7 @@ export const resolveUnconfirmedPaymentInitiations = async (
 			amount: quantizeToShillingMinorUnits(intent.amount),
 			provider_payload: {
 				payment_intent_id: intent.id,
-				initiation_attempt: currentStkRound(round) ?? null,
+				initiation_attempt: currentPromptRound(round) ?? null,
 			},
 		});
 	}
