@@ -33,6 +33,7 @@ import {
 	type VoidInvoiceWriter,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
+import { phonePayer } from "@/core/payments/payer-identifier";
 import type { PaymentRoute } from "@/core/payments/payment-method-router";
 import type {
 	CheckoutSessionResponse,
@@ -120,14 +121,14 @@ export const startCheckoutSubscription = async (
 		}
 	}
 
-	let paymentMethod = await internalAdapter.findPaymentMethodByCustomerPhone(
+	let paymentMethod = await internalAdapter.findPaymentMethodByCustomerPayer(
 		stripPrefix(session.customer_id),
-		input.phoneNumber,
+		phonePayer(input.phoneNumber),
 	);
 	if (!paymentMethod) {
 		paymentMethod = await internalAdapter.createPaymentMethod({
 			customer_id: session.customer_id,
-			phone_number: input.phoneNumber,
+			payer: phonePayer(input.phoneNumber),
 			provider: PaymentProviders.DARAJA,
 			metadata: { checkout_session_id: session.id },
 		});

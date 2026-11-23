@@ -18,6 +18,7 @@ import { now } from "@/core/context/clock";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
 import { KES_MINOR_UNITS_PER_SHILLING } from "@/core/payments/money-scale";
+import { phonePayer } from "@/core/payments/payer-identifier";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import type {
@@ -171,9 +172,9 @@ export const addPortalPaymentMethod = async (
 ): Promise<PortalAddPaymentMethodResult> => {
 	const phoneNumber = requirePaymentPhoneNumber(body);
 	const saved =
-		await ctx.context.internalAdapter.findPaymentMethodByCustomerPhone(
+		await ctx.context.internalAdapter.findPaymentMethodByCustomerPayer(
 			portal.customer.id,
-			phoneNumber,
+			phonePayer(phoneNumber),
 		);
 	if (saved) {
 		return {

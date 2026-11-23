@@ -30,7 +30,9 @@ export const payoutSchema = defineTable(
 			.default("PENDING")
 			.notNull(),
 		provider: column.string("provider", { length: 50 }).notNull(),
-		phoneNumber: column.string("phone_number", { length: 20 }).notNull(),
+		recipientIdentifier: column
+			.string("recipient_identifier", { length: 20 })
+			.notNull(),
 		receiverPartyPublicName: column.string("receiver_party_public_name", {
 			length: 255,
 		}),

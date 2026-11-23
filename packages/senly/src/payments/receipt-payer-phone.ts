@@ -3,7 +3,7 @@ import { tryNormalizePhoneNumber } from "@/core/providers/daraja/utils";
 
 type ReceiptPayerPhone = {
 	normalized_payer_phone_number: string | null;
-	payer_phone_number_is_masked: boolean;
+	payer_is_masked: boolean;
 };
 
 export const receiptPayerFitsIntentPhone = (
@@ -17,7 +17,7 @@ export const receiptPayerFitsIntentPhone = (
 			(intentPhone ? tryNormalizePhoneNumber(intentPhone) : null)
 		);
 	}
-	return mode === "lenient" || !receipt.payer_phone_number_is_masked;
+	return mode === "lenient" || !receipt.payer_is_masked;
 };
 
 const STAR_MASKED_PHONE = /^\+?[\d*]*\*[\d*]*$/;
@@ -28,9 +28,9 @@ export const redactMaskedPayerPhone = (value: string): string =>
 export const receiptPayerPhoneDisplay = (receipt: {
 	payer_phone_number: string;
 	normalized_payer_phone_number: string | null;
-	payer_phone_number_is_masked: boolean;
+	payer_is_masked: boolean;
 }): string =>
-	receipt.payer_phone_number_is_masked
+	receipt.payer_is_masked
 		? redactMaskedPayerPhone(receipt.payer_phone_number)
 		: maskPhoneNumber(
 				receipt.normalized_payer_phone_number ?? receipt.payer_phone_number,

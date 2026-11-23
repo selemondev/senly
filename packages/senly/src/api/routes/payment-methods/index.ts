@@ -39,6 +39,7 @@ import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
+import { phonePayer } from "@/core/payments/payer-identifier";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import type {
 	PaymentMethodAttachRequest,
@@ -179,7 +180,7 @@ const getPaymentMethodApiEventMeta = (
 		: null;
 
 const mapPaymentMethodUniqueViolation = (cause: unknown): ApiError | null => {
-	if (violatesConstraint(cause, "payment_method_customer_phone_idx")) {
+	if (violatesConstraint(cause, "payment_method_customer_payer_idx")) {
 		return new ApiError(
 			"A payment method with this phone number already exists for this customer",
 			"PAYMENT_METHOD_ALREADY_EXISTS",
@@ -356,9 +357,9 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 				}
 
 				const existing =
-					await ctx.context.internalAdapter.findPaymentMethodByCustomerPhone(
+					await ctx.context.internalAdapter.findPaymentMethodByCustomerPayer(
 						customer_id,
-						phone_number,
+						phonePayer(phone_number),
 					);
 
 				if (existing) {
@@ -378,7 +379,7 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 							execute: () =>
 								ctx.context.internalAdapter.createPaymentMethod({
 									customer_id,
-									phone_number,
+									payer: phonePayer(phone_number),
 									provider,
 									metadata,
 								}),
@@ -900,9 +901,9 @@ export const attachPaymentMethod = (rateLimiter: RateLimiters) =>
 				}
 
 				const duplicate =
-					await ctx.context.internalAdapter.findPaymentMethodByCustomerPhone(
+					await ctx.context.internalAdapter.findPaymentMethodByCustomerPayer(
 						customer_id,
-						existing.phone_number,
+						phonePayer(existing.phone_number),
 					);
 
 				if (duplicate) {

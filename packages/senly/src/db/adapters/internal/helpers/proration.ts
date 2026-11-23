@@ -1046,7 +1046,7 @@ export const createProrationHelpers = (
 							customer_id: current.customer_id,
 							test_clock_id: customer.test_clock_id,
 							amount: chargeable,
-							phone_number: paymentMethod.phone_number,
+							phone_number: paymentMethod.payer_identifier,
 							payment_provider: paymentMethod.payment_provider,
 							status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 							subscription_id: subscriptionId,

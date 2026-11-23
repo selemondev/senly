@@ -1,6 +1,7 @@
 import { applySchema, pool as fixturePool, type Queryable } from "./database";
 import { SEEDED_EXTRA_TABLES, seedExtra } from "./seed-extra";
 import { SEEDED_OPS_TABLES, seedOps } from "./seed-ops";
+import { payerHashWithInstanceSecret, resolveSigningSecret } from "./signing";
 
 const EPOCH = Date.UTC(2026, 0, 5, 9, 0, 0);
 const DAY_MS = 86_400_000;
@@ -2309,6 +2310,16 @@ const DELETED_METHOD_INDEX = 300;
 
 const secondLinePhone = (customer: number) =>
 	`+2547${(20_000_000 + customer * 91_009).toString()}`;
+
+const phonePayerColumns = (phone: string): [string, string, string] => [
+	"phone",
+	phone,
+	payerHashWithInstanceSecret(
+		{ type: "phone", value: phone },
+		resolveSigningSecret(),
+	),
+];
+
 const looseMethodPhone = (index: number) =>
 	`+2547${(30_000_000 + index * 73_331).toString()}`;
 
@@ -2328,7 +2339,7 @@ const seedPaymentMethods = async () => {
 			mintId(PAYMENT_METHOD, customer, createdAt),
 			uuidFor(CUSTOMER, customer),
 			"DARAJA",
-			customerPhone(customer),
+			...phonePayerColumns(customerPhone(customer)),
 			true,
 			iso(lastUsedAt),
 			metadata,
@@ -2349,7 +2360,7 @@ const seedPaymentMethods = async () => {
 			mintId(PAYMENT_METHOD, SECOND_LINE_INDEX + k, createdAt),
 			uuidFor(CUSTOMER, customer),
 			"DARAJA",
-			secondLinePhone(customer),
+			...phonePayerColumns(secondLinePhone(customer)),
 			false,
 			lastUsedAt === null ? null : iso(lastUsedAt),
 			JSON.stringify({ carrier: "Safaricom", label: "Work line" }),
@@ -2367,7 +2378,7 @@ const seedPaymentMethods = async () => {
 			mintId(PAYMENT_METHOD, DETACHED_METHOD_INDEX + k, createdAt),
 			null,
 			"DARAJA",
-			looseMethodPhone(k),
+			...phonePayerColumns(looseMethodPhone(k)),
 			false,
 			k === 2 ? null : iso(createdAt + DAY_MS),
 			metadata,
@@ -2385,7 +2396,7 @@ const seedPaymentMethods = async () => {
 			mintId(PAYMENT_METHOD, DELETED_METHOD_INDEX + k, createdAt),
 			null,
 			"DARAJA",
-			looseMethodPhone(DETACHED_METHOD_COUNT + k),
+			...phonePayerColumns(looseMethodPhone(DETACHED_METHOD_COUNT + k)),
 			false,
 			iso(createdAt + 2 * DAY_MS),
 			metadata,
@@ -2402,7 +2413,9 @@ const seedPaymentMethods = async () => {
 			"id",
 			"customer_id",
 			"payment_provider",
-			"phone_number",
+			"payer_type",
+			"payer_identifier",
+			"payer_hash",
 			"is_default",
 			"last_used_at",
 			"metadata",

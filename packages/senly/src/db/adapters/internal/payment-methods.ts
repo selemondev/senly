@@ -9,19 +9,23 @@ import {
 } from "@/core/db/adapters/internal/adapter-shared";
 import { paymentMethodResponse } from "@/core/db/adapters/internal/responses/catalog";
 import { addPrefix } from "@/core/db/utils";
+import { payerHash } from "@/core/payments/payer-identifier";
 import type {
-	PaymentMethodCreateRequest,
 	PaymentMethodListResponse,
 	PaymentMethodResponse,
 } from "@/core/schemas";
-import type { AdapterList, InternalAdapter } from "@/core/types/context";
+import type {
+	AdapterList,
+	InternalAdapter,
+	PaymentMethodRecordInput,
+} from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import { type Metadata } from "@/core/utils/metadata";
 
 type PaymentMethodsMethodKeys =
 	| "createPaymentMethod"
 	| "findPaymentMethodById"
-	| "findPaymentMethodByCustomerPhone"
+	| "findPaymentMethodByCustomerPayer"
 	| "updatePaymentMethod"
 	| "attachPaymentMethod"
 	| "detachPaymentMethod"
@@ -33,11 +37,20 @@ type PaymentMethodsMethodKeys =
 export const createPaymentMethodsMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, PaymentMethodsMethodKeys> => {
-	const { create, cursorPage, findMany, findOne, update } = ctx;
+	const { create, cursorPage, findMany, findOne, options, update } = ctx;
+
+	const instanceSecret = (): string => {
+		if (!options.instanceSecret) {
+			throw new Error(
+				"Payment methods store a keyed hash of the payer and need the instance secret: pass it as the internal adapter's `instanceSecret` option.",
+			);
+		}
+		return options.instanceSecret;
+	};
 
 	return {
 		createPaymentMethod: async (
-			method: PaymentMethodCreateRequest,
+			method: PaymentMethodRecordInput,
 		): Promise<PaymentMethodResponse> => {
 			const timestamps = createTimestampPair();
 			const existingMethods = await findMany("payment_methods", [
@@ -46,7 +59,9 @@ export const createPaymentMethodsMethods = (
 			]);
 			const response = await create("payment_methods", {
 				customer_id: method.customer_id,
-				phone_number: method.phone_number,
+				payer_type: method.payer.type,
+				payer_identifier: method.payer.value,
+				payer_hash: payerHash(instanceSecret(), method.payer),
 				payment_provider: method.provider as Providers,
 				is_default: !existingMethods.length ? true : false,
 				metadata: method.metadata ?? {},
@@ -76,10 +91,11 @@ export const createPaymentMethodsMethods = (
 			return paymentMethodResponse(response);
 		},
 
-		findPaymentMethodByCustomerPhone: async (customerId, phoneNumber) => {
+		findPaymentMethodByCustomerPayer: async (customerId, payer) => {
 			const response = await findOne("payment_methods", [
 				{ field: "customer_id", value: customerId },
-				{ field: "phone_number", value: phoneNumber },
+				{ field: "payer_type", value: payer.type },
+				{ field: "payer_identifier", value: payer.value },
 				{ field: "deleted", value: false },
 			]);
 

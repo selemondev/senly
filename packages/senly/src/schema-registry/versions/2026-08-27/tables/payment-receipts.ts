@@ -41,10 +41,7 @@ export const paymentReceiptSchema = defineTable(
 		normalizedPayerPhoneNumber: column.string("normalized_payer_phone_number", {
 			length: 20,
 		}),
-		payerPhoneNumberIsMasked: column
-			.boolean("payer_phone_number_is_masked")
-			.default(false)
-			.notNull(),
+		payerIsMasked: column.boolean("payer_is_masked").default(false).notNull(),
 		payerFirstName: column.string("payer_first_name", { length: 255 }),
 		payerMiddleName: column.string("payer_middle_name", { length: 255 }),
 		payerLastName: column.string("payer_last_name", { length: 255 }),

@@ -68,6 +68,7 @@ import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import type { MeterRollupRebuild } from "@/core/metering/rollups";
 import type { StkSendPhase } from "@/core/payments/attempts/attempt-rounds";
 import type { AttemptWindowMs } from "@/core/payments/attempts/windows";
+import type { PayerIdentifier } from "@/core/payments/payer-identifier";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/runtime";
 import type {
 	SenlyEndpointRegistry,
@@ -156,7 +157,6 @@ import type {
 	PaymentIntentListResponse,
 	PaymentIntentResponse as PublicPaymentIntentResponse,
 	PaymentMethodAttachRequest,
-	PaymentMethodCreateRequest,
 	PaymentMethodListResponse,
 	PaymentMethodResponse,
 	PaymentMethodUpdateRequest,
@@ -238,6 +238,13 @@ import type { StorageAdapter } from "../storage";
 export type RequestStateWeakMap = WeakMap<object, unknown>;
 
 export type AdapterList<T> = Omit<T, "url">;
+
+export type PaymentMethodRecordInput = {
+	customer_id: string;
+	provider: string;
+	payer: PayerIdentifier;
+	metadata?: Metadata | undefined;
+};
 
 export type SweepPage = { limit: number; after?: string };
 
@@ -358,7 +365,7 @@ export interface PaymentReceiptRecord {
 	external_reference: string | null;
 	payer_phone_number: string;
 	normalized_payer_phone_number: string | null;
-	payer_phone_number_is_masked: boolean;
+	payer_is_masked: boolean;
 	payer_first_name: string | null;
 	payer_middle_name: string | null;
 	payer_last_name: string | null;
@@ -1470,7 +1477,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		customer_id: string;
 		amount: number;
 		currency: Currency.KES;
-		phone_number: string;
+		recipient_identifier: string;
 		originator_conversation_id: string;
 		description?: string;
 		idempotency_key?: string;
@@ -1894,14 +1901,14 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<{ customer_id: string; expired: number } | null>;
 
 	createPaymentMethod(
-		method: PaymentMethodCreateRequest,
+		method: PaymentMethodRecordInput,
 	): Promise<PaymentMethodResponse>;
 	findPaymentMethodById(
 		method_id: string,
 	): Promise<PaymentMethodResponse | null>;
-	findPaymentMethodByCustomerPhone(
+	findPaymentMethodByCustomerPayer(
 		customer_id: string,
-		phone_number: string,
+		payer: PayerIdentifier,
 	): Promise<PaymentMethodResponse | null>;
 	updatePaymentMethod(
 		method_id: string,
@@ -2261,7 +2268,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		external_reference?: string;
 		payer_phone_number: string;
 		normalized_payer_phone_number?: string;
-		payer_phone_number_is_masked: boolean;
+		payer_is_masked: boolean;
 		payer_first_name?: string;
 		payer_middle_name?: string;
 		payer_last_name?: string;
@@ -2347,7 +2354,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			raw_payload?: Record<string, unknown>;
 			payer_phone_number?: string | null;
 			normalized_payer_phone_number?: string | null;
-			payer_phone_number_is_masked?: boolean;
+			payer_is_masked?: boolean;
 			payer_first_name?: string | null;
 			payer_middle_name?: string | null;
 			payer_last_name?: string | null;
@@ -2364,7 +2371,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			raw_payload: Record<string, unknown>;
 			payer_phone_number?: string | null;
 			normalized_payer_phone_number?: string | null;
-			payer_phone_number_is_masked?: boolean;
+			payer_is_masked?: boolean;
 			payer_first_name?: string | null;
 			payer_middle_name?: string | null;
 			payer_last_name?: string | null;

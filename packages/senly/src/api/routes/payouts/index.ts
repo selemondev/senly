@@ -449,7 +449,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 											customer_id: customer.id,
 											amount,
 											currency: Currency.KES,
-											phone_number: phoneNumber,
+											recipient_identifier: phoneNumber,
 											originator_conversation_id: crypto.randomUUID(),
 											description,
 											idempotency_key: idempotencyKey,

@@ -27,7 +27,9 @@ export const paymentMethodSchema: any = pgTable(
 			.$defaultFn(() => uuidv7()),
 		customerId: uuid("customer_id"),
 		paymentProvider: varchar("payment_provider", { length: 50 }).notNull(),
-		phoneNumber: varchar("phone_number", { length: 20 }).notNull(),
+		payerType: varchar("payer_type", { length: 32 }).notNull(),
+		payerIdentifier: varchar("payer_identifier", { length: 255 }).notNull(),
+		payerHash: varchar("payer_hash", { length: 64 }),
 		isDefault: boolean("is_default").notNull().default(false),
 		lastUsedAt: timestamp("last_used_at", {
 			precision: 6,
@@ -71,8 +73,8 @@ export const paymentMethodSchema: any = pgTable(
 			table.isDefault,
 			table.deleted,
 		),
-		uniqueIndex("payment_method_customer_phone_idx")
-			.on(table.customerId, table.phoneNumber)
+		uniqueIndex("payment_method_customer_payer_idx")
+			.on(table.customerId, table.payerType, table.payerIdentifier)
 			.where(sql.raw('"deleted" = false')),
 		uniqueIndex("payment_method_single_default_idx")
 			.on(table.customerId)

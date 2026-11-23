@@ -51,7 +51,7 @@ export const createPaymentReceiptsMethods = (
 					external_reference: receipt.external_reference,
 					payer_phone_number: receipt.payer_phone_number,
 					normalized_payer_phone_number: receipt.normalized_payer_phone_number,
-					payer_phone_number_is_masked: receipt.payer_phone_number_is_masked,
+					payer_is_masked: receipt.payer_is_masked,
 					payer_first_name: receipt.payer_first_name,
 					payer_middle_name: receipt.payer_middle_name,
 					payer_last_name: receipt.payer_last_name,
