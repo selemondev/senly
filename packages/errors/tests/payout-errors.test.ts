@@ -11,6 +11,12 @@ import { MPESA_DEFINITIONS } from "./fixtures/mpesa-definitions.js";
 
 const AT = new Date("2030-01-01T00:00:00.000Z");
 
+const definitionOf = (code: string) => {
+	const entry = MPESA_DEFINITIONS[code];
+	if (entry === undefined) throw new Error(`No M-PESA definition for ${code}`);
+	return entry;
+};
+
 const PAYOUT_CODES = Object.keys(MPESA_DEFINITIONS).filter((code) =>
 	code.startsWith("payout_"),
 );
@@ -109,7 +115,7 @@ describe("payout registry entries", () => {
 	});
 
 	it.each(PAYOUT_CODES)("gives %s complete third-person guidance", (code) => {
-		const entry = MPESA_DEFINITIONS[code];
+		const entry = definitionOf(code);
 		expect(entry.code).toBe(code);
 		expect(entry.message).toMatch(/^[A-Z].*\.$/);
 		expect(entry.action).toMatch(/^[A-Z].*\.$/);
@@ -147,7 +153,7 @@ describe("payout registry entries", () => {
 			"payout_late_success",
 			"payout_amount_mismatch",
 		]) {
-			const { agent } = MPESA_DEFINITIONS[code];
+			const { agent } = definitionOf(code);
 			expect(agent.retry, code).toBe("none");
 			expect(agent.instruction, code).toMatch(
 				/not create another payout|never create another payout/i,
