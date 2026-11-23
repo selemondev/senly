@@ -67,6 +67,8 @@ import {
 	violatesConstraint,
 } from "@/core/idempotency";
 import { SETTLEABLE_INVOICE_STATUSES } from "@/core/invoices/settle-invoice";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import {
 	servePaymentIntent,
 	servePaymentIntents,
@@ -76,11 +78,7 @@ import {
 	hasStkSendClaim,
 } from "@/core/payments/attempts/stk-attempts";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
-import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
-import {
-	refuseAmountNotWholeShillings,
-	refuseUnchargeableAmount,
-} from "@/core/payments/money-scale";
+import { refuseAmountOffStep } from "@/core/payments/money-scale";
 import {
 	emitPaymentProgress,
 	PaymentProgress,
@@ -753,7 +751,11 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 					});
 				}
 
-				refuseUnchargeableAmount(amount);
+				refuseAmountOffStep(
+					amount,
+					currency,
+					ctx.context.paymentRegistry.router().amountRules(currency),
+				);
 
 				const idempotency = await claimIdempotencyRecord(ctx.context, {
 					scope: idempotencyScope,
@@ -1262,7 +1264,13 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 								}
 							}
 							if (amount !== undefined && amount !== locked?.amount) {
-								refuseUnchargeableAmount(amount);
+								refuseAmountOffStep(
+									amount,
+									existing.currency,
+									ctx.context.paymentRegistry
+										.router()
+										.amountRules(existing.currency),
+								);
 							}
 							if (amount !== undefined && existing.invoice_id) {
 								const invoice =
@@ -1750,7 +1758,6 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				transitionPaymentIntent(existing.status as PaymentIntentStatus, {
 					type: "CONFIRM",
 				});
-				refuseAmountNotWholeShillings(existing.amount);
 
 				if (existing.invoice_id) {
 					const invoice = await ctx.context.internalAdapter.findInvoiceById(
@@ -1768,11 +1775,14 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						amount: existing.amount,
 					});
 				}
-				ctx.context.paymentRegistry.assertActive(
-					existing.provider,
-					"operator",
-					existing.test_clock_id,
-				);
+				const route = await resolveConfirm(ctx.context, {
+					intent: existing,
+					paymentMethod: {
+						provider: existing.provider,
+						phone: phone_number ?? existing.phone_number,
+					},
+					audience: "operator",
+				});
 
 				const idempotency = await claimIdempotencyRecord(ctx.context, {
 					scope: idempotencyScope,
@@ -1890,9 +1900,10 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						lockToken,
 					});
 					acquiredIdempotencyLockToken = lockToken;
-					await initiateProviderPayment(
+					await enqueueAttemptSend(
 						ctx.context,
 						requirePaymentQueues(ctx),
+						route,
 						result,
 					);
 				} catch (error) {

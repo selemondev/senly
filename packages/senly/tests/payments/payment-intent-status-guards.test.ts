@@ -6,8 +6,8 @@ import { C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES } from "@/core/api/routes/provi
 import { STRAY_PAYMENT_INTENT_CANCELABLE_STATUSES } from "@/core/checkout/subscription-checkout";
 import { UNSENT_INTENT_STATUSES } from "@/core/customer-balance";
 import { CANCELABLE_PAYMENT_INTENT_STATUSES } from "@/core/invoices/void-invoice";
+import { UNSENT_INITIATION_FAILURE_SOURCES } from "@/core/payments/attempts/send-attempt";
 import { BALANCE_FUNDING_SUCCEEDABLE_STATUSES } from "@/core/payments/credit-payment-receipt";
-import { UNSENT_INITIATION_FAILURE_SOURCES } from "@/core/payments/initiate-provider-payment";
 
 const narrowerSets: [string, readonly string[], PaymentIntentEvent][] = [
 	[

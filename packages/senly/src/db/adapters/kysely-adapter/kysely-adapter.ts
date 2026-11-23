@@ -16,6 +16,7 @@ import type {
 import { initGetFieldName } from "@/core/types/db/get-field-name";
 import type { SenlyOptions } from "@/core/types/init";
 
+import { databaseTime } from "../database-time";
 import { createSavepointRunner } from "../savepoint";
 
 const json = <T>(value: T): RawBuilder<T> => {
@@ -601,6 +602,14 @@ export const kyselyAdapter = (
 					);
 					const res = await query.returning(column).executeTakeFirst();
 					return res ? Number(res[column]) : null;
+				},
+
+				async now() {
+					return databaseTime(
+						await sql`select extract(epoch from clock_timestamp()) * 1000 as ms`.execute(
+							db,
+						),
+					);
 				},
 
 				async delete({ model, where }) {

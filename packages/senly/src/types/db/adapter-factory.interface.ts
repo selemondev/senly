@@ -205,6 +205,8 @@ export const createAdapterFactory =
 					by,
 				});
 			},
+
+			now: () => adapterInstance.now(),
 		};
 
 		return adapter;

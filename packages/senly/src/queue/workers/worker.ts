@@ -132,6 +132,8 @@ import {
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import {
 	closeLiveStkAttempts,
 	currentStkRound,
@@ -154,7 +156,6 @@ import {
 	planDunningAction,
 } from "@/core/payments/dunning-cadence";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
-import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
 import {
 	isWholeShillingAmount,
@@ -5595,6 +5596,17 @@ const autoChargeInvoice = async (
 	transitionPaymentIntent(paymentIntent.status as PaymentIntentStatus, {
 		type: "CONFIRM",
 	});
+	const paymentRoute = await resolveConfirm(
+		{ paymentRegistry: context.paymentRegistry, internalAdapter },
+		{
+			intent: paymentIntent,
+			paymentMethod: {
+				provider: paymentIntent.provider,
+				phone: paymentIntent.phone_number,
+			},
+			audience: "operator",
+		},
+	);
 
 	const confirmRequestId = `job:${job.id}`;
 	let stoppedPaymentIntent: CanceledInvoicePaymentIntent | null = null;
@@ -5721,9 +5733,10 @@ const autoChargeInvoice = async (
 	);
 
 	try {
-		await initiateProviderPayment(
-			{ paymentRegistry: context.paymentRegistry, internalAdapter },
+		await enqueueAttemptSend(
+			{ internalAdapter },
 			queues,
+			paymentRoute,
 			confirmedPaymentIntent,
 		);
 	} catch (error) {

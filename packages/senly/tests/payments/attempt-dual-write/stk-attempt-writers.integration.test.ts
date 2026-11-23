@@ -14,12 +14,13 @@ import {
 import { runWithTransaction } from "@/core/context";
 import { stripPrefix } from "@/core/db/utils";
 import { cancelUnsentPaymentIntentInTransaction } from "@/core/invoices/void-invoice";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
 import {
 	currentStkRound,
 	readStkRound,
 	wasStkPromptSent,
 } from "@/core/payments/attempts/stk-attempts";
-import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import type { PaymentAttemptRecord } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { MIGRATED_ENGINES } from "@/test-support/migrated-database";
@@ -133,10 +134,14 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const id = await h.createIntent(PHONE);
 			const confirmed = await h.db.internal.confirmPaymentIntent(id);
 			if (!confirmed) throw new Error("the intent could not be confirmed");
+			const route = await resolveConfirm(h.context, {
+				intent: { ...confirmed, id: null },
+				paymentMethod: { provider: confirmed.provider, phone: PHONE },
+			});
 			refuseQueueing();
 
 			await expect(
-				initiateProviderPaymentOrFail(h.context, h.queues, confirmed),
+				enqueueAttemptSendOrFail(h.context, h.queues, route, confirmed),
 			).rejects.toThrow("Redis connection refused");
 
 			expect({

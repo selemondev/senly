@@ -67,8 +67,9 @@ import {
 	runCanceledInvoicePaymentIntentEffects,
 	voidInvoiceInTransaction,
 } from "@/core/invoices/void-invoice";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
 import { isUnsentPaymentIntent } from "@/core/payments/attempts/stk-attempts";
-import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import { PaymentPromptEnqueueError } from "@/core/payments/prompt-enqueue-error";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
@@ -1808,6 +1809,14 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								500,
 							);
 						}
+						const paymentRoute = await resolveConfirm(ctx.context, {
+							intent: paymentIntent,
+							paymentMethod: {
+								provider: paymentMethod.provider,
+								phone: paymentMethod.phone_number,
+							},
+							audience: "operator",
+						});
 
 						const {
 							result: { invoice: result, confirmedPaymentIntent },
@@ -1924,9 +1933,10 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							},
 						);
 
-						await initiateProviderPaymentOrFail(
+						await enqueueAttemptSendOrFail(
 							ctx.context,
 							queues,
+							paymentRoute,
 							confirmedPaymentIntent,
 							{ beforeEnqueue: claimed.renew },
 						).catch((error: unknown) => {

@@ -38,6 +38,7 @@ import { createAdapterFactory } from "@/core/types/db/adapter-factory.interface"
 import type { SenlyOptions } from "@/core/types/init";
 
 import type { SchemaIR } from "../../runtime/drizzle-ir";
+import { databaseTime } from "../database-time";
 import { createSavepointRunner } from "../savepoint";
 
 export type DB = DatabaseConnection;
@@ -597,6 +598,16 @@ export const drizzleAdapter = (
 					}
 					const row = await updateReturning(model, clause, values);
 					return row ? Number(row[column.name]) : null;
+				},
+
+				async now() {
+					return databaseTime(
+						await db.execute(
+							runtime.dialect === "postgres"
+								? sql`select extract(epoch from clock_timestamp()) * 1000 as ms`
+								: sql`select unix_timestamp(now(6)) * 1000 as ms`,
+						),
+					);
 				},
 
 				options: { ...config },

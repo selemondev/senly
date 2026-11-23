@@ -13,11 +13,12 @@ import {
 
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
 import { stripPrefix } from "@/core/db/utils";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import {
 	currentStkRound,
 	readStkRound,
 } from "@/core/payments/attempts/stk-attempts";
-import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
 	CALLBACK_TOKEN_TTL_SECONDS,
 	signCallbackToken,
@@ -31,6 +32,7 @@ import {
 	handlePaymentInitiation,
 	resolveUnconfirmedPaymentInitiations,
 } from "@/core/queue/workers/worker";
+import type { PaymentIntentResponse } from "@/core/schemas";
 import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -105,11 +107,22 @@ describe.skipIf(skip !== null)(
 			internalAdapter: kit.internalAdapter,
 		});
 
+		const initiate = async (confirmed: PaymentIntentResponse) => {
+			const route = await resolveConfirm(initiateContext(), {
+				intent: { ...confirmed, id: null },
+				paymentMethod: {
+					provider: confirmed.provider,
+					phone: confirmed.phone_number,
+				},
+			});
+			await enqueueAttemptSend(initiateContext(), queues, route, confirmed);
+		};
+
 		const confirmAndInitiate = async (intentId: string) => {
 			const confirmed =
 				await kit.internalAdapter.confirmPaymentIntent(intentId);
 			expect(confirmed?.status).toBe(PaymentIntentStatus.PROCESSING);
-			await initiateProviderPayment(initiateContext(), queues, confirmed!);
+			await initiate(confirmed!);
 			return confirmed!;
 		};
 
@@ -168,7 +181,7 @@ describe.skipIf(skip !== null)(
 		test("enqueueing one confirm attempt twice queues one STK push", async () => {
 			const intent = await seedIntent();
 			const confirmed = await confirmAndInitiate(intent.id);
-			await initiateProviderPayment(initiateContext(), queues, confirmed);
+			await initiate(confirmed);
 
 			expect(await pendingInitiations()).toHaveLength(1);
 		});

@@ -335,6 +335,7 @@ const startSenly = async <Options extends SenlyOptions>(
 	} else if (options.testClocks === true) {
 		ctx.paymentRegistry.registerTwin(darajaAdapter);
 	}
+	ctx.paymentRegistry.router();
 	running.own(async () => ctx.paymentRegistry.shutdown());
 	const deliverSimulated = deliverToSenly(runtimeCtx);
 	const twins =

@@ -15,7 +15,8 @@ import {
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { now } from "@/core/context/clock";
-import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
 import { KES_MINOR_UNITS_PER_SHILLING } from "@/core/payments/money-scale";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
@@ -28,6 +29,7 @@ import { commitDefaultChange } from "./actions";
 import type { PortalRouteContext, PortalSession } from "./session";
 
 export const PAYMENT_METHOD_CONFIRMATION_KIND = "payment_method_confirmation";
+const CONFIRMATION_CURRENCY = Currency.KES;
 const CONFIRMATION_AMOUNT = KES_MINOR_UNITS_PER_SHILLING;
 
 export type PortalAddPaymentMethodResult =
@@ -49,11 +51,15 @@ const requestPhoneConfirmation = async (
 	portal: PortalSession,
 	phoneNumber: string,
 ): Promise<CustomerPortalPaymentMethodConfirmation> => {
-	ctx.context.paymentRegistry.assertActive(
-		PaymentProviders.DARAJA,
-		"buyer",
-		portal.customer.test_clock_id,
-	);
+	const route = await resolveConfirm(ctx.context, {
+		intent: {
+			id: null,
+			amount: CONFIRMATION_AMOUNT,
+			currency: CONFIRMATION_CURRENCY,
+			test_clock_id: portal.customer.test_clock_id,
+		},
+		paymentMethod: { provider: PaymentProviders.DARAJA, phone: phoneNumber },
+	});
 	const queues = requirePayQueues(ctx);
 	const { internalAdapter } = ctx.context;
 	const customerId = portal.customer.id;
@@ -80,7 +86,7 @@ const requestPhoneConfirmation = async (
 			execute: async () => {
 				const created = await internalAdapter.createPaymentIntent({
 					amount: CONFIRMATION_AMOUNT,
-					currency: Currency.KES,
+					currency: CONFIRMATION_CURRENCY,
 					phone_number: phoneNumber,
 					customer_id: customerId,
 					provider: PaymentProviders.DARAJA,
@@ -146,7 +152,7 @@ const requestPhoneConfirmation = async (
 		},
 	);
 
-	await initiateProviderPaymentOrFail(ctx.context, queues, result.confirmed, {
+	await enqueueAttemptSendOrFail(ctx.context, queues, route, result.confirmed, {
 		beforeEnqueue: () =>
 			consumeStkPromptAllowance(ctx.context, {
 				paymentLinkId: customerId,

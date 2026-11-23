@@ -15,6 +15,7 @@ import {
 	CheckoutSessionStatus,
 	Currency,
 	EventsEnum,
+	parseCurrency,
 	PaymentProviders,
 	Price,
 	SubscriptionStatus,
@@ -90,8 +91,10 @@ import {
 	settleIdempotencyFailure,
 } from "@/core/idempotency";
 import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
-import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
 import { refuseAmountNotWholeShillings } from "@/core/payments/money-scale";
+import type { PaymentRoute } from "@/core/payments/payment-method-router";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import { hasStkStatusCheckEnded } from "@/core/payments/stk-status-check";
 import {
@@ -1467,6 +1470,20 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 
 					const queues = requirePayQueues(ctx);
 
+					const confirmRoute = (chargeAmount: number, currency: Currency) =>
+						resolveConfirm(ctx.context, {
+							intent: {
+								id: null,
+								amount: chargeAmount,
+								currency,
+								test_clock_id: session.test_clock_id,
+							},
+							paymentMethod: {
+								provider: PaymentProviders.DARAJA,
+								phone: phoneNumber,
+							},
+						});
+					let paymentRoute: PaymentRoute;
 					let createdPaymentIntent: Awaited<
 						ReturnType<typeof internalAdapter.createPaymentIntent>
 					>;
@@ -1490,7 +1507,11 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 												ctx.context.adapter,
 												internalAdapter,
 												session,
-												{ phoneNumber, writer },
+												{
+													phoneNumber,
+													writer,
+													refuseUnchargeable: confirmRoute,
+												},
 											);
 											if (
 												!ctx.context.paymentRegistry.has(
@@ -1533,6 +1554,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							| {
 									kind: "charge";
 									paymentIntent: typeof createdPaymentIntent;
+									route: PaymentRoute;
 							  };
 						let charge: SubscriptionCharge;
 						try {
@@ -1570,12 +1592,15 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 													),
 											};
 										}
-										refuseAmountNotWholeShillings(invoice.amount_due);
-										assertDarajaActive();
+										const invoiceCurrency = parseCurrency(invoice.currency);
+										const route = await confirmRoute(
+											invoice.amount_due,
+											invoiceCurrency,
+										);
 										const paymentIntent =
 											await internalAdapter.createPaymentIntent({
 												amount: invoice.amount_due,
-												currency: Currency.KES,
+												currency: invoiceCurrency,
 												phone_number: phoneNumber,
 												customer_id: session.customer_id,
 												provider: PaymentProviders.DARAJA,
@@ -1613,6 +1638,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 										if (!linked) throw new PaymentAttemptSuperseded();
 										return {
 											kind: "charge",
+											route,
 											paymentIntent:
 												(await internalAdapter.findPaymentIntentById(
 													paymentIntent.id,
@@ -1700,7 +1726,10 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							throw new Error(`Checkout session ${session.id} has no charge`);
 						}
 						createdPaymentIntent = charge.paymentIntent;
-					} else
+						paymentRoute = charge.route;
+					} else {
+						const lineCurrency = parseCurrency(lines[0]?.currency ?? "");
+						paymentRoute = await confirmRoute(amount, lineCurrency);
 						try {
 							const { result } = await atomicStateChange(
 								ctx.context.adapter,
@@ -1710,7 +1739,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 										const paymentIntent =
 											await internalAdapter.createPaymentIntent({
 												amount,
-												currency: Currency.KES,
+												currency: lineCurrency,
 												phone_number: phoneNumber,
 												customer_id: session.customer_id,
 												provider: PaymentProviders.DARAJA,
@@ -1787,6 +1816,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							}
 							return pendingResponse();
 						}
+					}
 
 					const { result: confirmedPaymentIntent } = await atomicStateChange(
 						ctx.context.adapter,
@@ -1839,9 +1869,10 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						},
 					);
 
-					await initiateProviderPaymentOrFail(
+					await enqueueAttemptSendOrFail(
 						ctx.context,
 						queues,
+						paymentRoute,
 						confirmedPaymentIntent,
 						{
 							beforeEnqueue: () =>

@@ -78,6 +78,7 @@ import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { readIdempotencyKey, violatesConstraint } from "@/core/idempotency";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { refuseAmountNotWholeShillings } from "@/core/payments/money-scale";
 import type {
 	AgentAuthorizationPolicyCreateRequest,
@@ -3586,6 +3587,19 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 										session,
 										{
 											phoneNumber: paymentMethod.phone_number,
+											refuseUnchargeable: (amount, currency) =>
+												resolveConfirm(ctx.context, {
+													intent: {
+														id: null,
+														amount,
+														currency,
+														test_clock_id: session.test_clock_id,
+													},
+													paymentMethod: {
+														provider: order.provider,
+														phone: paymentMethod.phone_number,
+													},
+												}),
 											writer: {
 												apiVersion: ctx.context.version,
 												requestId:

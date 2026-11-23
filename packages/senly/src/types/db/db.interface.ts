@@ -133,6 +133,8 @@ export interface CustomAdapter {
 		by: number;
 	}) => Promise<number | null>;
 
+	now: () => Promise<Date>;
+
 	options?: Record<string, unknown>;
 }
 

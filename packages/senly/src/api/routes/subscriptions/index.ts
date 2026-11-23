@@ -91,12 +91,14 @@ import {
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import {
 	closeLiveStkAttempts,
 	hasStkSendClaim,
 	latestPromptAt,
 } from "@/core/payments/attempts/stk-attempts";
-import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+import type { PaymentRoute } from "@/core/payments/payment-method-router";
 import {
 	priceAvailability,
 	refuseUnsellablePrice,
@@ -557,12 +559,16 @@ const chargeProrationInvoice = async (
 	) {
 		return;
 	}
+	let paymentRoute: PaymentRoute;
 	try {
-		ctx.context.paymentRegistry.assertActive(
-			paymentIntent.provider,
-			"operator",
-			paymentIntent.test_clock_id,
-		);
+		paymentRoute = await resolveConfirm(ctx.context, {
+			intent: paymentIntent,
+			paymentMethod: {
+				provider: paymentIntent.provider,
+				phone: paymentIntent.phone_number,
+			},
+			audience: "operator",
+		});
 	} catch (error) {
 		await recordProrationChargeRefusal(ctx, paymentIntent);
 		throw error;
@@ -631,9 +637,10 @@ const chargeProrationInvoice = async (
 	if (!result) return;
 
 	try {
-		await initiateProviderPayment(
+		await enqueueAttemptSend(
 			ctx.context,
 			requireSubscriptionQueues(ctx),
+			paymentRoute,
 			result,
 			{ delayMs },
 		);
