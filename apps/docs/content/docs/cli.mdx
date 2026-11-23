@@ -425,11 +425,11 @@ The unique index `ledger_entries_source_clearing_idx` allows one ledger posting 
 ```sql
 select source_type, source_id, entry_group_id, created_at
 from ledger_entries
-where account = 'MPESA_CLEARING'
+where account = 'PROVIDER_CLEARING'
   and (source_type, source_id) in (
     select source_type, source_id
     from ledger_entries
-    where account = 'MPESA_CLEARING'
+    where account = 'PROVIDER_CLEARING'
     group by source_type, source_id
     having count(*) > 1
   )
