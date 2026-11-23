@@ -51,6 +51,7 @@ const callbackRow = (
 
 const payoutRow = (tail: number, patch: Partial<PayoutRow>): PayoutRow => ({
 	id: uuid(tail),
+	payment_provider: "DARAJA",
 	customer_id: uuid(900),
 	amount: 150_000,
 	currency: "KES",

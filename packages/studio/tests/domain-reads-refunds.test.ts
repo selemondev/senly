@@ -4,6 +4,7 @@ import type { DomainContext } from "../src/lanes/domain";
 import { refundIdSchema } from "../src/lanes/domain/contract";
 import { readRefundDetail } from "../src/lanes/domain/read";
 import type { RefundRow } from "../src/lanes/domain/read";
+import { MPESA_REGISTRY } from "./support/payment-registry";
 import { rejection } from "./support/rejection";
 
 const uuid = (tail: number): string =>
@@ -13,6 +14,7 @@ const CUSTOMER_UUID = uuid(900);
 
 const refundRow = (patch: Partial<RefundRow> = {}): RefundRow => ({
 	id: uuid(1),
+	payment_provider: "DARAJA",
 	payment_intent_id: uuid(2),
 	transaction_id: uuid(3),
 	customer_id: CUSTOMER_UUID,
@@ -72,6 +74,7 @@ const contextOver = (refunds: RefundRow[]) => {
 			],
 			listEvents: async () => ({ data: [], has_more: false }),
 		},
+		paymentRegistry: MPESA_REGISTRY,
 	} as unknown as DomainContext;
 	return { ctx, reads };
 };

@@ -19,6 +19,7 @@ import {
 	readReceipts,
 	readTransactionDetail,
 } from "../src/lanes/domain/read";
+import { MPESA_REGISTRY } from "./support/payment-registry";
 import { rejection } from "./support/rejection";
 
 const skip = integrationUnavailableReason();
@@ -291,7 +292,11 @@ describe.skipIf(skip !== null)(
 				);
 			}
 
-			ctx = { adapter: kit.adapter, internalAdapter: kit.internalAdapter };
+			ctx = {
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				paymentRegistry: MPESA_REGISTRY,
+			};
 		}, 180_000);
 
 		afterAll(async () => {

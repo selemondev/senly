@@ -44,6 +44,7 @@ import { DOMAIN_ERROR_STATUS, toDomainError } from "../src/lanes/domain/errors";
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
 import { generatePairingToken } from "../src/server/security";
 import { bootOnFreePort } from "./support/free-port";
+import { MPESA_REGISTRY } from "./support/payment-registry";
 import { rejection } from "./support/rejection";
 
 const skip = integrationUnavailableReason();
@@ -250,6 +251,7 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			ctxPromise: Promise.resolve({
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
+				paymentRegistry: MPESA_REGISTRY,
 			}),
 			api: null,
 			now: () => now,

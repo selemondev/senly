@@ -263,7 +263,6 @@ describe("toTransactionSummary", () => {
 			id: "txn_40070000-0001-4000-8000-000004c4b401",
 			customer_id: intent.customer_id,
 			payment_intent_id: intent.id,
-			provider: "DARAJA",
 			amount: 250_000,
 			type: "PAYMENT",
 			status: "COMPLETED",
