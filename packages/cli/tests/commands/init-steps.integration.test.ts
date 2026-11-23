@@ -13,6 +13,7 @@ import {
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
 
+import { MIGRATION_STEPS } from "../../src/migrations/steps";
 import { type CliRun, runMain } from "../support/cli";
 import {
 	LOWERCASE_EMAILS_STEP,
@@ -22,6 +23,7 @@ import {
 
 const STEP_ID = LOWERCASE_EMAILS_STEP.id;
 const RETIRED_STEP = "2026-11-20-01-payment-attempts-backfill";
+const SHIPPED_STEPS = MIGRATION_STEPS.map((step) => step.id);
 const CUSTOMER = "01937a00-0000-7000-8000-000000000001";
 const BILLING = fileURLToPath(
 	new URL("../fixtures/init-steps-app/billing.ts", import.meta.url),
@@ -94,8 +96,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			if (cwd) await rm(cwd, { recursive: true, force: true });
 		}, 60_000);
 
-		it("leaves an empty database ready for the app when no step exists", async () => {
-			useMigrationSteps([]);
+		it("leaves an empty database ready for the app with the shipped steps", async () => {
+			useShippedMigrationSteps();
 			expect(await init()).toBe(0);
 			expect(JSON.parse(last.stdout).migration).toMatchObject({
 				ran: true,
@@ -104,8 +106,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await expect(refuseUnservableSchema(reader)).resolves.toBeUndefined();
 		}, 180_000);
 
-		it("serves a database that recorded a retired step", async () => {
-			useMigrationSteps([]);
+		it("serves a database that recorded a retired step once the shipped steps run", async () => {
+			useShippedMigrationSteps();
+			await pool.query("delete from senly_migrations");
 			await pool.query(
 				"create table if not exists senly_migrations (id varchar(64) primary key, applied_at timestamp(6) with time zone not null default now())",
 			);
@@ -114,9 +117,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			]);
 
 			expect(await init()).toBe(0);
-			expect(await ids("select id from senly_migrations")).toEqual([
-				RETIRED_STEP,
-			]);
+			expect(
+				(await ids("select id from senly_migrations order by id")).sort(),
+			).toEqual([RETIRED_STEP, ...SHIPPED_STEPS].sort());
 			await expect(refuseUnservableSchema(reader)).resolves.toBeUndefined();
 		}, 180_000);
 
