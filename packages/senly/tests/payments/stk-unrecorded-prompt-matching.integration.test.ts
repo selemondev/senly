@@ -173,11 +173,16 @@ describe.skipIf(skip !== null)(
 				status: PaymentIntentStatus.CANCELED,
 				createdHoursAgo: 25,
 			});
+			await seedIntent({
+				status: PaymentIntentStatus.PROCESSING,
+				createdHoursAgo: 1,
+				phone: "+254700000001",
+			});
 
 			const found =
 				await kit.internalAdapter.findPaymentIntentsAwaitingStkResult(
+					["+254712345678", "254712345678", "0712345678", "712345678"],
 					new Date(Date.now() - 24 * HOUR),
-					100,
 				);
 
 			expect(found.map((intent) => intent.id).sort()).toEqual(
@@ -291,5 +296,78 @@ describe.skipIf(skip !== null)(
 				queued: 1,
 			});
 		});
+
+		const seedOtherPayers = async (
+			status: PaymentIntentStatus,
+			createdHoursAgo: number,
+		) => {
+			const ids: string[] = [];
+			for (let index = 0; index < 501; index += 1) {
+				const intent = await kit.internalAdapter.createPaymentIntent({
+					amount: 10_000,
+					currency: Currency.KES,
+					phone_number: "+254700000001",
+					customer_id: customerId,
+					provider: PaymentProviders.DARAJA,
+				});
+				ids.push(stripPrefix(intent.id));
+			}
+			await kit.pool.query(
+				`update payment_intents
+				    set status = $2,
+				        created_at = now() - make_interval(secs => $3),
+				        updated_at = now() - make_interval(secs => $3)
+				  where id = any($1)`,
+				[ids, status, (createdHoursAgo * HOUR) / 1000],
+			);
+		};
+
+		test("matches a FAILED payment when 501 newer FAILED payments belong to other payers", async () => {
+			await seedOtherPayers(PaymentIntentStatus.FAILED, 1);
+			const owner = await seedIntent({
+				status: PaymentIntentStatus.FAILED,
+				createdHoursAgo: 2,
+			});
+
+			expect(await settle("ws_CO_FAILED_CROWD")).toEqual({
+				matched: true,
+				paymentIntentId: owner,
+				rejection: undefined,
+				queued: 1,
+			});
+		});
+
+		test("matches a PROCESSING payment when 501 older PROCESSING payments belong to other payers", async () => {
+			await seedOtherPayers(PaymentIntentStatus.PROCESSING, 3);
+			const owner = await seedIntent({
+				status: PaymentIntentStatus.PROCESSING,
+				createdHoursAgo: 1,
+			});
+
+			expect(await settle("ws_CO_PROCESSING_CROWD")).toEqual({
+				matched: true,
+				paymentIntentId: owner,
+				rejection: undefined,
+				queued: 1,
+			});
+		});
+
+		test.each(["+254712345678", "254712345678", "0712345678", "712345678"])(
+			"matches a FAILED payment stored with the phone %s",
+			async (phone) => {
+				const owner = await seedIntent({
+					status: PaymentIntentStatus.FAILED,
+					createdHoursAgo: 1,
+					phone,
+				});
+
+				expect(await settle(`ws_CO_SPELLING_${phone}`)).toEqual({
+					matched: true,
+					paymentIntentId: owner,
+					rejection: undefined,
+					queued: 1,
+				});
+			},
+		);
 	},
 );
