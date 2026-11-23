@@ -2339,6 +2339,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		mode: PaymentInstanceStateRecord["mode"],
 	): Promise<PaymentInstanceStateRecord>;
 	holdsPaymentsOffTestClock(): Promise<boolean>;
+	holdsProviderRecords(provider: string): Promise<boolean>;
 	updatePaymentAttemptStatusIfCurrent(
 		attempt_id: string,
 		current_statuses: PaymentAttemptStatus[],

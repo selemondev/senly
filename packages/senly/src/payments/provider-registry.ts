@@ -175,6 +175,7 @@ export const assertCatalogProvider = (id: string): void => {
 export class ProviderRegistry {
 	private readonly adapters = new Map<string, PaymentProviderAdapter>();
 	private readonly twins = new Map<string, PaymentProviderAdapter>();
+	private readonly retired = new Map<string, PaymentProviderAdapter>();
 	private readonly providerCalls = new Map<string, ProviderCalls>();
 	private readonly served: Served[] = [];
 	private sealed: PaymentMethodRouter | null = null;
@@ -199,6 +200,12 @@ export class ProviderRegistry {
 		this.assertOpen(twin.id);
 		this.assertFlowPorts(served(twin));
 		this.twins.set(twin.id, twin);
+		return this;
+	}
+
+	registerRetired(adapter: PaymentProviderAdapter): this {
+		this.assertOpen(adapter.id);
+		this.retired.set(adapter.id, adapter);
 		return this;
 	}
 
@@ -253,6 +260,7 @@ export class ProviderRegistry {
 		this.sealed ??= createPaymentMethodRouter({
 			live: [...this.adapters.values()],
 			twins: [...this.twins.values()],
+			retired: [...this.retired.values()],
 		});
 		return this.sealed;
 	}

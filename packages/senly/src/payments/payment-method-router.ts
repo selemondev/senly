@@ -78,6 +78,7 @@ export interface PaymentMethodRouter {
 export type RouterMembers = {
 	live: readonly PaymentProviderAdapter[];
 	twins: readonly PaymentProviderAdapter[];
+	retired?: readonly PaymentProviderAdapter[];
 };
 
 type Selectable = {
@@ -253,8 +254,10 @@ export const createPaymentMethodRouter = (
 				),
 			),
 		);
-	const liveInbound = inboundTable(members.live);
+	const retired = (members.retired ?? []).filter(({ id }) => !liveIds.has(id));
+	const liveInbound = inboundTable([...retired, ...members.live]);
 	const testClockInbound = inboundTable([
+		...retired,
 		...members.live,
 		...members.twins.filter(({ id }) => !liveIds.has(id)),
 	]);

@@ -121,6 +121,13 @@ export const stampModeOnFirstFullStart = async (
 	return loadProviders({ ...input, storedMode: stored.mode });
 };
 
+export const providerRanOnInstance = async (
+	store: Pick<InternalAdapter, "holdsProviderRecords">,
+	report: ProvidersReport,
+	providerId: string,
+): Promise<boolean> =>
+	report.storedMode !== null || (await store.holdsProviderRecords(providerId));
+
 /** Reports which payment providers the current environment activates, without starting an instance; holds variable names, never their values. */
 export const inspectProviders = (
 	options: {

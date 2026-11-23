@@ -18,7 +18,8 @@ import type { DbPaymentInstanceState } from "@/core/types/db/schema/db";
 type PaymentInstanceStateMethodKeys =
 	| "findPaymentInstanceState"
 	| "stampPaymentInstanceMode"
-	| "holdsPaymentsOffTestClock";
+	| "holdsPaymentsOffTestClock"
+	| "holdsProviderRecords";
 
 const SINGLETON: Where[] = [{ field: "singleton", value: true }];
 
@@ -32,7 +33,7 @@ export const createPaymentInstanceStateMethods = (
 	const { adapter, create, findAll, findMany, findOne } = ctx;
 
 	const hasRow = async (
-		model: "payment_attempts" | "payment_receipts",
+		model: "payment_attempts" | "payment_receipts" | "provider_callbacks",
 		where: Where[],
 	) => (await findMany(model, where, { limit: 1, select: ["id"] })).length > 0;
 
@@ -92,5 +93,16 @@ export const createPaymentInstanceStateMethods = (
 				(await hasRow("payment_receipts", [realReceipt, ...offTestClock]))
 			);
 		},
+
+		holdsProviderRecords: async (provider) =>
+			(await hasRow("payment_attempts", [
+				{ field: "provider", value: provider },
+			])) ||
+			(await hasRow("payment_receipts", [
+				{ field: "payment_provider", value: provider },
+			])) ||
+			(await hasRow("provider_callbacks", [
+				{ field: "provider", value: provider },
+			])),
 	};
 };

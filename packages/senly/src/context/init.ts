@@ -35,6 +35,7 @@ import { deliverToSenly } from "../providers/daraja/simulator";
 import {
 	installProviderEnvironment,
 	loadProviders,
+	providerRanOnInstance,
 	readProviderEnvironment,
 	readStoredMode,
 	stampModeOnFirstFullStart,
@@ -332,8 +333,20 @@ const startSenly = async <Options extends SenlyOptions>(
 				);
 	if (darajaActive && darajaSettings.ok) {
 		ctx.paymentRegistry.register(darajaAdapter);
-	} else if (options.testClocks === true) {
-		ctx.paymentRegistry.registerTwin(darajaAdapter);
+	} else {
+		if (options.testClocks === true) {
+			ctx.paymentRegistry.registerTwin(darajaAdapter);
+		}
+		if (
+			!intake &&
+			(await providerRanOnInstance(
+				ctx.internalAdapter,
+				providers,
+				darajaAdapter.id,
+			).catch(() => true))
+		) {
+			ctx.paymentRegistry.registerRetired(darajaAdapter);
+		}
 	}
 	ctx.paymentRegistry.router();
 	running.own(async () => ctx.paymentRegistry.shutdown());

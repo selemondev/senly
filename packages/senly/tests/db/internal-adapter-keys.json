@@ -298,6 +298,7 @@
   "hasDunningOverrides",
   "hasUsageCap",
   "holdsPaymentsOffTestClock",
+  "holdsProviderRecords",
   "incrementEventDeliveryCounters",
   "incrementLicenseKeyUsage",
   "insertCustomerMeterCredit",
