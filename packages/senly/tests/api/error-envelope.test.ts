@@ -12,6 +12,7 @@ import * as z from "zod";
 import { createPaymentEndpoint, router, toCallError } from "@/core/api";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import type { PaymentContext } from "@/core/types/context";
+import { createInactivePaymentRegistry } from "@/test-support/inactive-payment-registry";
 
 const BASE = "https://api.acme.test/api/billing";
 
@@ -215,6 +216,7 @@ const testContext = {
 		version: "2026-08-27",
 		rateLimit: { enabled: false },
 	},
+	paymentRegistry: createInactivePaymentRegistry(),
 } as unknown as PaymentContext;
 
 const { handler } = router(testContext, { routeServerOnly: "all" });
