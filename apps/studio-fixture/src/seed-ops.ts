@@ -124,6 +124,7 @@ const insertLedger = async (rows: unknown[][]): Promise<void> =>
 			"transaction_id",
 			"description",
 			"created_at",
+			"provider",
 		],
 		rows,
 	);
@@ -156,6 +157,7 @@ const ledgerRowsFor = (posts: LedgerPost[]): unknown[][] => {
 				null,
 				post.description,
 				iso(post.at),
+				leg.account.startsWith("PROVIDER_") ? "DARAJA" : null,
 			]);
 		}
 	}
@@ -497,7 +499,7 @@ const seedPayoutsAndBalances = async (live: CustomerRow[]) => {
 				});
 			}
 			legs.push({
-				account: "MPESA_B2C_UTILITY",
+				account: "PROVIDER_PAYOUT_FLOAT",
 				direction: "CREDIT",
 				amount: spec.amount,
 			});
@@ -521,12 +523,12 @@ const seedPayoutsAndBalances = async (live: CustomerRow[]) => {
 				description: "M-PESA B2C charge for a payout",
 				legs: [
 					{
-						account: "MPESA_FEES",
+						account: "PROVIDER_FEES",
 						direction: "DEBIT",
 						amount: spec.fee ?? 0,
 					},
 					{
-						account: "MPESA_B2C_UTILITY",
+						account: "PROVIDER_PAYOUT_FLOAT",
 						direction: "CREDIT",
 						amount: spec.fee ?? 0,
 					},
@@ -1592,7 +1594,7 @@ const seedReconciledIntents = async () => {
 				sourceId: transactionId,
 				description: "M-PESA prompt payment credited to customer balance",
 				legs: [
-					{ account: "MPESA_CLEARING", direction: "DEBIT", amount },
+					{ account: "PROVIDER_CLEARING", direction: "DEBIT", amount },
 					{ account: "CUSTOMER_BALANCE", direction: "CREDIT", amount },
 				],
 			});

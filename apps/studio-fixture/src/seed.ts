@@ -2938,6 +2938,7 @@ const seedLedgerEntries = async () => {
 		"source_id",
 		"transaction_id",
 		"created_at",
+		"provider",
 	];
 	const groups: Array<{
 		transaction: number;
@@ -2955,7 +2956,7 @@ const seedLedgerEntries = async () => {
 			sourceType: "payment_intent",
 			sourceId: uuidFor(PAYMENT_INTENT, i),
 			legs: [
-				["MPESA_CLEARING", "DEBIT"],
+				["PROVIDER_CLEARING", "DEBIT"],
 				["REVENUE", "CREDIT"],
 			],
 			createdAt: INTENTS[i].createdAt + 200_000,
@@ -2969,7 +2970,7 @@ const seedLedgerEntries = async () => {
 			sourceId: uuidFor(REFUND, r),
 			legs: [
 				["REFUNDS_PAYABLE", "DEBIT"],
-				["MPESA_CLEARING", "CREDIT"],
+				["PROVIDER_CLEARING", "CREDIT"],
 			],
 			createdAt: REFUNDS[r].createdAt + 50_000,
 		});
@@ -2990,6 +2991,7 @@ const seedLedgerEntries = async () => {
 				group.sourceId,
 				uuidFor(TRANSACTION, group.transaction),
 				iso(group.createdAt),
+				account.startsWith("PROVIDER_") ? "DARAJA" : null,
 			]);
 		}
 	}

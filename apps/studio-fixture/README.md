@@ -134,7 +134,7 @@ The operations tables (`src/seed-ops.ts`) cover the newer screens:
 - 4 processing payment intents flagged `reconciliation_required_at` after a
   late M-PESA prompt success repeated a paybill receipt: 2 credited to the
   customer balance (`credited_at`, `balance_transaction_id`, a Dr
-  `MPESA_CLEARING` / Cr `CUSTOMER_BALANCE` posting), 1 flagged without a credit
+  `PROVIDER_CLEARING` / Cr `CUSTOMER_BALANCE` posting), 1 flagged without a credit
   because the callback carried the receipt number already recorded, and 1
   flagged without a credit because the customer is deleted.
 - 4 usage-limit counters with 9 changes; 3 entitlement overrides.
