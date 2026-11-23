@@ -728,7 +728,23 @@ export const createInactiveDarajaAdapter = (
 		},
 		inbound: defineInboundPort({
 			verify: verifyCallbackSource([]),
-			routes: {},
+			routes: {
+				stk_callback: {
+					method: "POST",
+					path: DARAJA_INBOUND_PATHS.stkCallback,
+					handle: refuse,
+				},
+				c2b_validation: {
+					method: "POST",
+					path: DARAJA_INBOUND_PATHS.c2bValidation,
+					handle: refuse,
+				},
+				c2b_confirmation: {
+					method: "POST",
+					path: DARAJA_INBOUND_PATHS.c2bConfirmation,
+					handle: refuse,
+				},
+			},
 		}),
 		errors: MPESA_PROVIDER_ERRORS,
 		check: refuse,

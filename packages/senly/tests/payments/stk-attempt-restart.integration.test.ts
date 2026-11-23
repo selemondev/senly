@@ -3,16 +3,16 @@ import { PaymentIntentStatus, PaymentProviders } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { servePaymentIntent } from "@/core/payments/attempts/served-intent";
 import {
-	currentStkRound,
+	currentPromptRound,
 	failStkAttempt,
 	markStkAttemptOutcomeUnknown,
-	readStkRound,
+	readAttemptRound,
 	releaseStkAttempt,
 	settleStkAttempt,
 	stkSendPhase,
-} from "@/core/payments/attempts/stk-attempts";
+} from "@/core/payments/attempts/attempt-rounds";
+import { servePaymentIntent } from "@/core/payments/attempts/served-intent";
 import { stkResultMetadata } from "@/core/payments/provider-metadata";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
@@ -50,7 +50,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		});
 
 		const phaseOf = async (id: string, key: string | undefined) =>
-			stkSendPhase(await readStkRound(db.internal, id), key);
+			stkSendPhase(await readAttemptRound(db.internal, id), key);
 
 		const confirmedIntent = async () => {
 			const customerId = uuidv7();
@@ -71,7 +71,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			await db.internal.confirmPaymentIntent(id);
 			return {
 				id,
-				key: currentStkRound(await readStkRound(db.internal, id)),
+				key: currentPromptRound(await readAttemptRound(db.internal, id)),
 			};
 		};
 

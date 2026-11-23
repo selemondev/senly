@@ -27,9 +27,9 @@ import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
 import {
-	currentStkRound,
-	readStkRound,
-} from "@/core/payments/attempts/stk-attempts";
+	currentPromptRound,
+	readAttemptRound,
+} from "@/core/payments/attempts/attempt-rounds";
 import {
 	creditPaymentReceipt,
 	findStkPaymentIntentForReceipt,
@@ -624,8 +624,8 @@ describe.skipIf(skip !== null)(
 					phone_number: customer.phone_number!.replace("+", ""),
 					amount: 1_000,
 					currency: Currency.KES,
-					initiation_attempt: currentStkRound(
-						await readStkRound(kit.internalAdapter, confirmed!.id),
+					initiation_attempt: currentPromptRound(
+						await readAttemptRound(kit.internalAdapter, confirmed!.id),
 					),
 				} as never,
 				context,

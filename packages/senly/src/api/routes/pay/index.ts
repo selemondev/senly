@@ -42,7 +42,8 @@ import {
 	cancelUnsentPaymentIntentInTransaction,
 	runCanceledInvoicePaymentIntentEffects,
 } from "@/core/invoices/void-invoice";
-import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import type { InvoiceResponse } from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
@@ -574,6 +575,18 @@ export const startInvoiceTokenPayment = async (
 					superseded.push(canceled);
 				}
 
+				const route = await resolveConfirm(ctx.context, {
+					intent: {
+						id: null,
+						amount: chargeAmount,
+						currency: current.currency,
+						test_clock_id: current.test_clock_id,
+					},
+					paymentMethod: {
+						provider: PaymentProviders.DARAJA,
+						phone: phoneNumber,
+					},
+				});
 				const created = await internalAdapter.createPaymentIntent({
 					amount: chargeAmount,
 					currency: Currency.KES,
@@ -599,6 +612,7 @@ export const startInvoiceTokenPayment = async (
 					confirmed,
 					superseded,
 					previousPaymentIntentId: current.payment_intent_id,
+					route,
 				};
 			},
 			event: (result) =>
@@ -692,9 +706,10 @@ export const startInvoiceTokenPayment = async (
 		"payment_superseded",
 	);
 
-	await initiateProviderPaymentOrFail(
+	await enqueueAttemptSendOrFail(
 		ctx.context,
 		queues,
+		attempt.route,
 		confirmedPaymentIntent,
 		{
 			beforeEnqueue: () =>

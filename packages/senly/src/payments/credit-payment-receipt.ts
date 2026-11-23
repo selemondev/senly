@@ -24,7 +24,7 @@ import {
 } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
-import { settleUnsolicitedAttempt } from "@/core/payments/attempts/stk-attempts";
+import { settleUnsolicitedAttempt } from "@/core/payments/attempts/attempt-rounds";
 import { ledgerNetwork } from "@/core/payments/ledger-network";
 import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
 import { isUnverifiedPaymentReceipt } from "@/core/payments/payment-receipt-state";

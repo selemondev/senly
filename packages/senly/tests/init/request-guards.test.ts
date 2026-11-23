@@ -5,6 +5,7 @@ import { initSenly } from "@/core/init/base";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
+import { createDarajaRegistry } from "@/test-support/daraja";
 
 const CALLBACK_URL = "https://acme.test/api/billing/payment_intents/callback";
 const ONE_MB = 1024 * 1024;
@@ -57,6 +58,7 @@ const startSenly = (
 	const ctx = {
 		options: { ...fullOptions },
 		pluginNamespaces: {},
+		paymentRegistry: createDarajaRegistry(),
 		adapter: {},
 		internalAdapter,
 		runtimeEvents: { emit: <T>(event: T) => event },

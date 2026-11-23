@@ -1,7 +1,7 @@
 import { PaymentIntentStatus } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
-import { wasStkPromptSent } from "@/core/payments/attempts/stk-attempts";
+import { wasStkPromptSent } from "@/core/payments/attempts/attempt-rounds";
 import {
 	DEFAULT_DUNNING_CONFIG,
 	MAX_DUNNING_PROMPTS_PER_DAY,

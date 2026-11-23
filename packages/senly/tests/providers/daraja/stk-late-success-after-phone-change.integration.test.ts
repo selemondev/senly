@@ -16,9 +16,9 @@ import { updatePaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	claimStkSend,
-	closeLiveStkAttempts,
+	closeLiveAttempts,
 	markStkAttemptOutcomeUnknown,
-} from "@/core/payments/attempts/stk-attempts";
+} from "@/core/payments/attempts/attempt-rounds";
 import { processStkCallback } from "@/core/providers/daraja/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
@@ -217,7 +217,7 @@ describe.skipIf(skip !== null)(
 				],
 			);
 			if (options.status === PaymentIntentStatus.FAILED) {
-				await closeLiveStkAttempts(stores(), intent.id, "FAIL");
+				await closeLiveAttempts(stores(), intent.id, "FAIL");
 			}
 			return intent;
 		};

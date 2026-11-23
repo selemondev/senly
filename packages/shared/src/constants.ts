@@ -7,6 +7,14 @@ export enum Currency {
 	KES = "KES",
 }
 
+export const parseCurrency = (value: string): Currency => {
+	const currency = Object.values(Currency).find((code) => code === value);
+	if (currency === undefined) {
+		throw new RangeError(`Currency ${value} is not in the currency table`);
+	}
+	return currency;
+};
+
 export enum PauseBehavior {
 	KEEP_AS_DRAFT = "KEEP_AS_DRAFT",
 	VOID = "VOID",

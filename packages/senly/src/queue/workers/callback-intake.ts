@@ -75,7 +75,9 @@ export const replayCallbackIntake = (ctx: PaymentContext) => {
 		);
 		if (response.ok) return { status: response.status };
 		const message = `Replaying callback-intake job ${job.id} to ${url.pathname} answered ${response.status} ${await errorCodeOf(response)}.`;
-		if (response.status >= 500) throw new Error(message);
+		if (response.status >= 500 || response.status === 404) {
+			throw new Error(message);
+		}
 		throw unrecoverableError(message);
 	};
 };

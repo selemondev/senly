@@ -20,7 +20,6 @@ export interface PaymentInitiationJobData {
 	amount: number;
 	currency: string;
 	description?: string;
-	account_reference?: string;
 	initiation_attempt?: string;
 }
 

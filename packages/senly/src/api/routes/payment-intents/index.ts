@@ -68,19 +68,17 @@ import {
 } from "@/core/idempotency";
 import { SETTLEABLE_INVOICE_STATUSES } from "@/core/invoices/settle-invoice";
 import {
+	closeLiveAttempts,
+	hasPromptSendClaim,
+} from "@/core/payments/attempts/attempt-rounds";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
+import {
 	servePaymentIntent,
 	servePaymentIntents,
 } from "@/core/payments/attempts/served-intent";
-import {
-	closeLiveStkAttempts,
-	hasStkSendClaim,
-} from "@/core/payments/attempts/stk-attempts";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
-import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
-import {
-	refuseAmountNotWholeShillings,
-	refuseUnchargeableAmount,
-} from "@/core/payments/money-scale";
+import { refuseAmountOffStep } from "@/core/payments/money-scale";
 import {
 	emitPaymentProgress,
 	PaymentProgress,
@@ -424,7 +422,7 @@ const revertUnsentConfirmation = (
 			);
 			if (
 				!live ||
-				(await hasStkSendClaim(ctx.context.internalAdapter, live.id))
+				(await hasPromptSendClaim(ctx.context.internalAdapter, live.id))
 			) {
 				return null;
 			}
@@ -441,7 +439,7 @@ const revertUnsentConfirmation = (
 					},
 				);
 			if (reverted) {
-				await closeLiveStkAttempts(ctx.context, reverted.id, "FAIL", {
+				await closeLiveAttempts(ctx.context, reverted.id, "FAIL", {
 					last_error: reverted.last_error,
 				});
 			}
@@ -753,7 +751,11 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 					});
 				}
 
-				refuseUnchargeableAmount(amount);
+				refuseAmountOffStep(
+					amount,
+					currency,
+					ctx.context.paymentRegistry.router().amountRules(currency),
+				);
 
 				const idempotency = await claimIdempotencyRecord(ctx.context, {
 					scope: idempotencyScope,
@@ -1262,7 +1264,13 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 								}
 							}
 							if (amount !== undefined && amount !== locked?.amount) {
-								refuseUnchargeableAmount(amount);
+								refuseAmountOffStep(
+									amount,
+									existing.currency,
+									ctx.context.paymentRegistry
+										.router()
+										.amountRules(existing.currency),
+								);
 							}
 							if (amount !== undefined && existing.invoice_id) {
 								const invoice =
@@ -1632,7 +1640,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request or Idempotency-Key, the payment intent already succeeded or was canceled, its amount is not in whole shillings, its amount or customer does not match the linked invoice, or its payment method is inactive on this server",
+								"Invalid request or Idempotency-Key, the payment intent already succeeded or was canceled, its amount is not a multiple of the payment method's step or is above the payment method's limit for one payment, its amount or customer does not match the linked invoice, or its payment method is inactive on this server",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1646,6 +1654,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 											"INVALID_AMOUNT",
 											"INVOICE_CUSTOMER_MISMATCH",
 											"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
+											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 											"PAYMENT_INTENT_ALREADY_CANCELED",
 											"PAYMENT_INTENT_ALREADY_SUCCEEDED",
 											"PAYMENT_METHOD_INACTIVE",
@@ -1750,7 +1759,6 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				transitionPaymentIntent(existing.status as PaymentIntentStatus, {
 					type: "CONFIRM",
 				});
-				refuseAmountNotWholeShillings(existing.amount);
 
 				if (existing.invoice_id) {
 					const invoice = await ctx.context.internalAdapter.findInvoiceById(
@@ -1768,11 +1776,14 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						amount: existing.amount,
 					});
 				}
-				ctx.context.paymentRegistry.assertActive(
-					existing.provider,
-					"operator",
-					existing.test_clock_id,
-				);
+				const route = await resolveConfirm(ctx.context, {
+					intent: existing,
+					paymentMethod: {
+						provider: existing.provider,
+						phone: phone_number ?? existing.phone_number,
+					},
+					audience: "operator",
+				});
 
 				const idempotency = await claimIdempotencyRecord(ctx.context, {
 					scope: idempotencyScope,
@@ -1890,9 +1901,10 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						lockToken,
 					});
 					acquiredIdempotencyLockToken = lockToken;
-					await initiateProviderPayment(
+					await enqueueAttemptSend(
 						ctx.context,
 						requirePaymentQueues(ctx),
+						route,
 						result,
 					);
 				} catch (error) {
@@ -2140,7 +2152,7 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 								);
 							}
 
-							await closeLiveStkAttempts(ctx.context, id, "SUPERSEDE");
+							await closeLiveAttempts(ctx.context, id, "SUPERSEDE");
 							return canceled;
 						},
 						event: (paymentIntent) => ({
@@ -2535,6 +2547,7 @@ export const receiveDarajaCallback = () =>
 			metadata: {
 				public: true,
 				hideFromReference: true,
+				inbound: true,
 				openapi: openapi({
 					summary: "Receive a Daraja callback",
 					tags: ["Payment Intents"],

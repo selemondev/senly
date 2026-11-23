@@ -19,9 +19,9 @@ import {
 
 import { stripPrefix } from "@/core/db/utils";
 import {
-	currentStkRound,
-	readStkRound,
-} from "@/core/payments/attempts/stk-attempts";
+	currentPromptRound,
+	readAttemptRound,
+} from "@/core/payments/attempts/attempt-rounds";
 import { PaymentProgress } from "@/core/payments/progress-events";
 import {
 	enqueuePaymentInitiation,
@@ -188,8 +188,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			);
 			return {
 				intent: confirmed!,
-				round: currentStkRound(
-					await readStkRound(kit.internalAdapter, intent.id),
+				round: currentPromptRound(
+					await readAttemptRound(kit.internalAdapter, intent.id),
 				)!,
 			};
 		};
@@ -409,8 +409,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect({
 				status: stored?.status,
 				error: stored?.last_error ?? null,
-				round: currentStkRound(
-					await readStkRound(kit.internalAdapter, intent.id),
+				round: currentPromptRound(
+					await readAttemptRound(kit.internalAdapter, intent.id),
 				),
 				failedEvents: rows.length,
 				hookErrors: loggedError.mock.calls.filter(

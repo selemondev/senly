@@ -53,10 +53,10 @@ import { recognizeDueRevenue } from "@/core/ledger/accrual";
 import { recordLedgerFindings } from "@/core/ledger/ledger-findings";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import {
-	closeLiveStkAttempts,
-	currentStkRound,
-	readStkRound,
-} from "@/core/payments/attempts/stk-attempts";
+	closeLiveAttempts,
+	currentPromptRound,
+	readAttemptRound,
+} from "@/core/payments/attempts/attempt-rounds";
 import {
 	recordC2BStatusVerificationOutcome,
 	verifyC2BWithTransactionStatus,
@@ -1834,8 +1834,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							await internalAdapter.findPaymentIntentById(paymentIntentId);
 						if (
 							!locked ||
-							currentStkRound(
-								await readStkRound(internalAdapter, paymentIntentId, {
+							currentPromptRound(
+								await readAttemptRound(internalAdapter, paymentIntentId, {
 									lock: true,
 								}),
 							) !== jobAttempt
@@ -1852,7 +1852,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								},
 							);
 						if (paymentIntent) {
-							await closeLiveStkAttempts(
+							await closeLiveAttempts(
 								{ adapter, internalAdapter },
 								paymentIntentId,
 								"FAIL",

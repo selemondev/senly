@@ -133,20 +133,22 @@ import {
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
 import {
-	closeLiveStkAttempts,
-	currentStkRound,
+	closeLiveAttempts,
+	currentPromptRound,
 	failStkAttempt,
-	hasStkSendClaim,
+	hasPromptSendClaim,
 	isUnsentPaymentIntent,
 	markStkAttemptOutcomeUnknown,
 	noteLiveStkAttempt,
-	readStkRound,
+	readAttemptRound,
 	recordStkAttemptPrompt,
 	releaseStkAttempt,
 	settleStkAttempt,
 	stkSendPhase,
 	type StkSendPhase,
-} from "@/core/payments/attempts/stk-attempts";
+} from "@/core/payments/attempts/attempt-rounds";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import { postPaymentCapture } from "@/core/payments/capture";
 import {
@@ -154,11 +156,9 @@ import {
 	planDunningAction,
 } from "@/core/payments/dunning-cadence";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
-import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
 import {
 	isWholeShillingAmount,
-	DARAJA_MAX_TRANSACTION_MINOR_UNITS,
 	minorUnitsToShillingText,
 	quantizeToShillingMinorUnits,
 	shillingsToMinorUnits,
@@ -538,7 +538,7 @@ const recoverWorkerPaymentIntentInitiationFailure = async (
 		async () => {
 			await internalAdapter.lockPaymentIntent(paymentIntentId);
 			const live = await internalAdapter.findPaymentIntentById(paymentIntentId);
-			if (!live || (await hasStkSendClaim(internalAdapter, live.id))) return;
+			if (!live || (await hasPromptSendClaim(internalAdapter, live.id))) return;
 			const requeued = await internalAdapter.updatePaymentIntentStatusIfCurrent(
 				paymentIntentId,
 				INITIATION_UNSENT_SOURCES,
@@ -551,7 +551,7 @@ const recoverWorkerPaymentIntentInitiationFailure = async (
 				},
 			);
 			if (requeued) {
-				await closeLiveStkAttempts(
+				await closeLiveAttempts(
 					{ adapter, internalAdapter },
 					paymentIntentId,
 					"FAIL",
@@ -843,7 +843,7 @@ export const handlePaymentInitiation = async (
 	);
 	return runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
 		pushStk(
-			data,
+			{ ...data, provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID },
 			context,
 			internalAdapter,
 			queues,
@@ -1088,7 +1088,7 @@ const inStkSendPhase = async <T>(
 				current.status === PaymentIntentStatus.SUCCEEDED
 					? "superseded"
 					: stkSendPhase(
-							await readStkRound(internalAdapter, paymentIntentId, {
+							await readAttemptRound(internalAdapter, paymentIntentId, {
 								lock: true,
 							}),
 							attempt,
@@ -3164,7 +3164,7 @@ const checkPaymentStatus = async (
 	if (["SUCCEEDED", "CANCELED", "FAILED"].includes(paymentIntent.status)) {
 		return;
 	}
-	const round = await readStkRound(internalAdapter, data.payment_intent_id);
+	const round = await readAttemptRound(internalAdapter, data.payment_intent_id);
 	const recorded =
 		data.merchant_request_id &&
 		stkSendPhase(round, data.initiation_attempt) !== "prompt_stored"
@@ -3182,7 +3182,7 @@ const checkPaymentStatus = async (
 			: null;
 	if (
 		recorded === "superseded" ||
-		data.initiation_attempt !== currentStkRound(round)
+		data.initiation_attempt !== currentPromptRound(round)
 	) {
 		return;
 	}
@@ -3372,7 +3372,7 @@ export const resolveUnconfirmedPaymentInitiations = async (
 	);
 	let resolved = 0;
 	for (const intent of intents) {
-		const round = await readStkRound(internalAdapter, intent.id);
+		const round = await readAttemptRound(internalAdapter, intent.id);
 		resolved++;
 		await enqueueProviderPaymentResult(queues, {
 			provider: intent.provider,
@@ -3385,7 +3385,7 @@ export const resolveUnconfirmedPaymentInitiations = async (
 			amount: quantizeToShillingMinorUnits(intent.amount),
 			provider_payload: {
 				payment_intent_id: intent.id,
-				initiation_attempt: currentStkRound(round) ?? null,
+				initiation_attempt: currentPromptRound(round) ?? null,
 			},
 		});
 	}
@@ -5208,14 +5208,22 @@ const autoChargeInvoice = async (
 	) {
 		return;
 	}
-	if (invoice.amount_due > DARAJA_MAX_TRANSACTION_MINOR_UNITS) {
+	const refusedForAmount = async (cause: unknown): Promise<boolean> => {
+		if (
+			!(cause instanceof ApiError) ||
+			(cause.errorCode !== "PAYMENT_AMOUNT_EXCEEDS_LIMIT" &&
+				cause.errorCode !== "INVALID_AMOUNT")
+		) {
+			return false;
+		}
+		const code =
+			cause.errorCode === "INVALID_AMOUNT" ? "invalid_amount" : cause.errorCode;
 		context.logger.warn(
-			"Auto-charge refused: invoice is above the M-PESA limit",
+			"Auto-charge refused: the payment method cannot charge this amount",
 			{
-				code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+				code,
 				invoice_id: invoice.id,
 				amount_due: invoice.amount_due,
-				limit: DARAJA_MAX_TRANSACTION_MINOR_UNITS,
 			},
 		);
 		const refusal = await runWithTransaction(
@@ -5224,17 +5232,14 @@ const autoChargeInvoice = async (
 				recordInvoiceAutoChargeRefusal(internalAdapter, invoice.id, {
 					apiVersion: context.version,
 					requestId: `job:${job.id}`,
-					error: {
-						code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-						message: `Amount ${invoice.amount_due} is above the M-PESA limit of ${DARAJA_MAX_TRANSACTION_MINOR_UNITS} (KES 250,000) per payment`,
-					},
+					error: { code, message: cause.message },
 					dunning: dunningPolicyOf(context),
 				}),
 			{ requireTransaction: true },
 		);
 		await runInvoicePaymentFailureEffects(context, refusal);
-		return;
-	}
+		return true;
+	};
 
 	if (!isWholeShillingAmount(invoice.amount_due)) {
 		context.logger.warn(
@@ -5406,6 +5411,29 @@ const autoChargeInvoice = async (
 			await runInvoicePaymentFailureEffects(context, refusal);
 			return;
 		}
+		const unchargeable = await resolveConfirm(
+			{ paymentRegistry: context.paymentRegistry, internalAdapter },
+			{
+				intent: {
+					id: null,
+					amount: invoice.amount_due,
+					currency: invoice.currency,
+					test_clock_id: invoice.test_clock_id,
+				},
+				paymentMethod: {
+					provider: PaymentProviders.DARAJA,
+					phone: phoneNumber,
+				},
+				audience: "operator",
+			},
+		).then(
+			() => false,
+			async (cause: unknown) => {
+				if (await refusedForAmount(cause)) return true;
+				throw cause;
+			},
+		);
+		if (unchargeable) return;
 		const requestId = `job:${job.id}`;
 		const linked = await atomicStateChange(adapter, internalAdapter, {
 			requireTransaction: true,
@@ -5595,6 +5623,21 @@ const autoChargeInvoice = async (
 	transitionPaymentIntent(paymentIntent.status as PaymentIntentStatus, {
 		type: "CONFIRM",
 	});
+	const paymentRoute = await resolveConfirm(
+		{ paymentRegistry: context.paymentRegistry, internalAdapter },
+		{
+			intent: paymentIntent,
+			paymentMethod: {
+				provider: paymentIntent.provider,
+				phone: paymentIntent.phone_number,
+			},
+			audience: "operator",
+		},
+	).catch(async (cause: unknown) => {
+		if (await refusedForAmount(cause)) return null;
+		throw cause;
+	});
+	if (!paymentRoute) return;
 
 	const confirmRequestId = `job:${job.id}`;
 	let stoppedPaymentIntent: CanceledInvoicePaymentIntent | null = null;
@@ -5721,9 +5764,10 @@ const autoChargeInvoice = async (
 	);
 
 	try {
-		await initiateProviderPayment(
-			{ paymentRegistry: context.paymentRegistry, internalAdapter },
+		await enqueueAttemptSend(
+			{ internalAdapter },
 			queues,
+			paymentRoute,
 			confirmedPaymentIntent,
 		);
 	} catch (error) {

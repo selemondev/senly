@@ -10,7 +10,7 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import { markStkAttemptOutcomeUnknown } from "@/core/payments/attempts/stk-attempts";
+import { markStkAttemptOutcomeUnknown } from "@/core/payments/attempts/attempt-rounds";
 import { processStkCallback } from "@/core/providers/daraja/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {

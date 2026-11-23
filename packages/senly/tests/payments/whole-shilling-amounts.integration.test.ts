@@ -119,11 +119,8 @@ describe.skipIf(skip !== null)(
 					param: "amount",
 					context: { amount },
 				});
-				expect(created.json.error.message).toContain(
-					"M-PESA charges whole shillings",
-				);
-				expect(created.json.error.message).toContain(
-					`KES ${(amount / 100).toFixed(2)}`,
+				expect(created.json.error.message).toBe(
+					`Amount is ${amount} minor units, but payments in KES take a multiple of 100 minor units`,
 				);
 				expect(await snapshot()).toEqual(before);
 			},

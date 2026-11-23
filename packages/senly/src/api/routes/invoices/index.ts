@@ -67,8 +67,9 @@ import {
 	runCanceledInvoicePaymentIntentEffects,
 	voidInvoiceInTransaction,
 } from "@/core/invoices/void-invoice";
-import { isUnsentPaymentIntent } from "@/core/payments/attempts/stk-attempts";
-import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
+import { isUnsentPaymentIntent } from "@/core/payments/attempts/attempt-rounds";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
 import { PaymentPromptEnqueueError } from "@/core/payments/prompt-enqueue-error";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
@@ -1557,6 +1558,19 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						}
 
 						const queues = requireInvoiceQueues(ctx);
+						await resolveConfirm(ctx.context, {
+							intent: {
+								id: null,
+								amount: paymentAmount,
+								currency: existing.currency,
+								test_clock_id: customer.test_clock_id,
+							},
+							paymentMethod: {
+								provider: paymentMethod.provider,
+								phone: paymentMethod.phone_number,
+							},
+							audience: "operator",
+						});
 
 						if (
 							paymentIntent &&
@@ -1808,6 +1822,14 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								500,
 							);
 						}
+						const paymentRoute = await resolveConfirm(ctx.context, {
+							intent: paymentIntent,
+							paymentMethod: {
+								provider: paymentMethod.provider,
+								phone: paymentMethod.phone_number,
+							},
+							audience: "operator",
+						});
 
 						const {
 							result: { invoice: result, confirmedPaymentIntent },
@@ -1924,9 +1946,10 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							},
 						);
 
-						await initiateProviderPaymentOrFail(
+						await enqueueAttemptSendOrFail(
 							ctx.context,
 							queues,
+							paymentRoute,
 							confirmedPaymentIntent,
 							{ beforeEnqueue: claimed.renew },
 						).catch((error: unknown) => {

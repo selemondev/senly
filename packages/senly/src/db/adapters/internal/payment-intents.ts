@@ -17,11 +17,11 @@ import {
 	claimStkSend,
 	noteLiveStkAttempt,
 	openStkRound,
-	readStkRound,
+	readAttemptRound,
 	stkNotBefore,
 	stkSendPhase,
-} from "@/core/payments/attempts/stk-attempts";
-import { refuseUnchargeableAmount } from "@/core/payments/money-scale";
+} from "@/core/payments/attempts/attempt-rounds";
+import { refuseAmountNotWholeShillings } from "@/core/payments/money-scale";
 import type {
 	PaymentIntentConfirmRequest,
 	PaymentIntentResponse as PublicPaymentIntentResponse,
@@ -72,7 +72,7 @@ export const createPaymentIntentsMethods = (
 		createPaymentIntent: async (
 			intent: {
 				amount: number;
-				currency: Currency.KES;
+				currency: Currency;
 				phone_number: string;
 				customer_id: string;
 				provider: Providers;
@@ -86,7 +86,7 @@ export const createPaymentIntentsMethods = (
 		) => {
 			const { currency, provider, ...rest } = intent;
 			if (!options?.receivedPayment) {
-				refuseUnchargeableAmount(intent.amount);
+				refuseAmountNotWholeShillings(intent.amount);
 			}
 			const timestamps = createTimestampPair();
 
@@ -583,7 +583,7 @@ export const createPaymentIntentsMethods = (
 						claimed: false as const,
 						paymentIntent,
 						phase: stkSendPhase(
-							await readStkRound(internalAdapter, paymentIntentId),
+							await readAttemptRound(internalAdapter, paymentIntentId),
 							attempt,
 						),
 					};

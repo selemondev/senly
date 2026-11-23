@@ -8,7 +8,7 @@ import type {
 	PaymentAttemptRecord,
 } from "@/core/types/context";
 
-import { isLivePaymentAttempt } from "./stk-attempts";
+import { isLivePaymentAttempt } from "./attempt-rounds";
 
 const PROVIDERS: Record<string, Providers> = Object.fromEntries(
 	Object.values(PaymentProviders).map((provider) => [provider, provider]),

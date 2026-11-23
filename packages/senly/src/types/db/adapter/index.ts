@@ -125,6 +125,8 @@ export type DBAdapter<Options extends SenlyOptions = SenlyOptions> = {
 		by: number;
 	}) => Promise<number | null>;
 
+	now: () => Promise<Date>;
+
 	transaction: <R>(
 		callback: (trx: DBTransactionAdapter<Options>) => Promise<R>,
 	) => Promise<R>;

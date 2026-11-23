@@ -44,6 +44,12 @@ export const paymentErrorFromCause = (
 	if (errorCode === "PAYMENT_METHOD_INACTIVE") {
 		return paymentErrorFor("payment_method_inactive", at, null, provider);
 	}
+	if (
+		errorCode === "PAYMENT_AMOUNT_EXCEEDS_LIMIT" ||
+		errorCode === "INVALID_AMOUNT"
+	) {
+		return paymentErrorFor("invalid_amount", at, null, provider);
+	}
 	if (isBreakerRefusal(cause)) {
 		return paymentErrorFor("provider_unavailable", at, null, provider);
 	}

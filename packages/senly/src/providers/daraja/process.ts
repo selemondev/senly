@@ -22,9 +22,9 @@ import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { checkInvoicePaymentAmount } from "@/core/invoices/partial-payments";
 import {
 	awaitsUnrecordedStkPrompt,
-	readStkRound,
-	type StkRoundReader,
-} from "@/core/payments/attempts/stk-attempts";
+	readAttemptRound,
+	type AttemptRoundReader,
+} from "@/core/payments/attempts/attempt-rounds";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import {
 	recordExternalReversal,
@@ -454,11 +454,11 @@ const mayHoldUnrecordedStkPrompt = (
 			realClock.now().getTime() - UNRECORDED_STK_PROMPT_WINDOW_MS);
 
 export const mayOwnUnrecordedStkPrompt = async (
-	reader: StkRoundReader,
+	reader: AttemptRoundReader,
 	intent: Pick<PaymentIntentResponse, "id" | "status" | "created_at">,
 ) =>
 	mayHoldUnrecordedStkPrompt(intent) &&
-	awaitsUnrecordedStkPrompt(await readStkRound(reader, intent.id));
+	awaitsUnrecordedStkPrompt(await readAttemptRound(reader, intent.id));
 
 const findIntentForUnrecordedStkPrompt = async (
 	context: DarajaProcessingContext,
@@ -500,7 +500,7 @@ const findIntentForUnrecordedStkPrompt = async (
 	for (const intent of candidates) {
 		if (
 			awaitsUnrecordedStkPrompt(
-				await readStkRound(context.internalAdapter, intent.id),
+				await readAttemptRound(context.internalAdapter, intent.id),
 			)
 		) {
 			matches.push(intent);

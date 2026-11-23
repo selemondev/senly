@@ -45,7 +45,10 @@ import type {
 	InvoiceJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createTestDarajaAdapter } from "@/test-support/daraja";
+import {
+	createDarajaRegistry,
+	createTestDarajaAdapter,
+} from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -94,6 +97,7 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
+				paymentRegistry: createDarajaRegistry(),
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
@@ -411,7 +415,8 @@ describe.skipIf(skip !== null)(
 				await eventsOf(subscriptionId, "subscription.updated"),
 			).toHaveLength(1);
 			expect(warnings).toContainEqual({
-				message: "Auto-charge refused: invoice is above the M-PESA limit",
+				message:
+					"Auto-charge refused: the payment method cannot charge this amount",
 				detail: expect.objectContaining({
 					code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 					amount_due: OVER_LIMIT,
@@ -520,13 +525,10 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("an over-limit invoice on a send-invoice subscription records a failed payment, stops automatic collection and creates no payment", async () => {
-			const customer = await kit.internalAdapter.createCustomer({
-				email: `ac-limit-${randomUUID()}@example.com`,
-				first_name: "Wanjiru",
-				phone_number: nextPhone(),
-			});
+			const { customer, method } = await seedCustomer();
 			const subscription = await kit.internalAdapter.createSubscription({
 				customer_id: customer.id,
+				payment_method_id: stripPrefix(method.id),
 				items: [{ price_id: priceId, quantity: 1 }],
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,

@@ -12,6 +12,7 @@ import { stripPrefix } from "@/core/db/utils";
 import type { InvoiceResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { createDarajaRegistry } from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -54,6 +55,7 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
+				paymentRegistry: createDarajaRegistry(),
 				runtimeEvents: { emit: <T>(value: T) => value },
 				requestId: "payment-intent-invoice-link-test",
 				plugins: [],

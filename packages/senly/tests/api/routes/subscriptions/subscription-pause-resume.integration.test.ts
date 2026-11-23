@@ -18,6 +18,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -53,6 +54,7 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
+				paymentRegistry: createTestPaymentRegistry(),
 				runtimeEvents: { emit: <T>(value: T) => value },
 				requestId: "subscription-pause-resume-test",
 				plugins: [],
@@ -360,8 +362,14 @@ describe.skipIf(skip !== null)(
 		});
 
 		describe("resume before the period ends", () => {
-			const pausedMidPeriod = async (cycleStatus: string) => {
-				const { subscription, invoiceId } = await seedBilledSubscription();
+			const pausedMidPeriod = async (
+				cycleStatus: string,
+				seed: () => Promise<{
+					subscription: { id: string };
+					invoiceId: string;
+				}> = seedBilledSubscription,
+			) => {
+				const { subscription, invoiceId } = await seed();
 				const periodStart = new Date(Date.now() - 10 * DAY_MS);
 				await kit.pool.query(
 					"update subscriptions set status = 'PAUSED', paused_at = now(), current_period_start = $2, current_period_end = $3 where id = $1",
@@ -491,6 +499,82 @@ describe.skipIf(skip !== null)(
 				);
 				expect(rows).toHaveLength(1);
 				expect(Number(rows[0]?.total)).toBeGreaterThan(19_900);
+			});
+
+			test("resumes a charge-automatically subscription whose rest-of-period invoice is above KES 250,000 and refuses only its M-PESA charge with invalid_amount", async () => {
+				const seedOverLimitSubscription = async () => {
+					seq += 1;
+					const phone = `+2547${String(50_000_000 + seq).slice(-8)}`;
+					const customer = await kit.internalAdapter.createCustomer({
+						email: `pause-over-${Date.now()}-${seq}@example.com`,
+						first_name: "Wanjiru",
+						phone_number: phone,
+					});
+					const method = await kit.internalAdapter.createPaymentMethod({
+						customer_id: customer.id,
+						phone_number: phone,
+						provider: PaymentProviders.DARAJA,
+					});
+					const product = await kit.internalAdapter.createProduct(
+						productCreateRequestSchema.parse({
+							name: `Fleet plan ${Date.now()}-${seq}`,
+							type: Product.SERVICE,
+						}),
+					);
+					const price = await kit.internalAdapter.createPrice(
+						priceCreateSchema.parse({
+							product_id: product.id,
+							unit_amount: 45_000_000,
+							currency: Currency.KES,
+							type: Price.RECURRING,
+							billing_interval: "MONTH",
+							billing_interval_count: 1,
+						}),
+					);
+					const subscription = await kit.internalAdapter.createSubscription({
+						customer_id: customer.id,
+						payment_method_id: stripPrefix(method.id),
+						items: [{ price_id: price.id, quantity: 1 }],
+						collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+						cancel_at_period_end: false,
+					});
+					const { rows } = await kit.pool.query<{ id: string }>(
+						"select id from invoices where subscription_id = $1",
+						[stripPrefix(subscription.id)],
+					);
+					const invoiceId = rows[0]?.id;
+					if (!invoiceId) throw new Error("the subscription has no invoice");
+					return { subscription, invoiceId };
+				};
+				const subscription = await pausedMidPeriod(
+					"VOID",
+					seedOverLimitSubscription,
+				);
+
+				const answer = await resume(subscription.id, {
+					proration_behavior: "ALWAYS_INVOICE",
+				});
+
+				const { rows } = await kit.pool.query<{ id: string; total: number }>(
+					"select id, total::int from invoices where subscription_id = $1 and description = 'Proration adjustment on resume'",
+					[stripPrefix(subscription.id)],
+				);
+				expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+				expect(await subscriptionStatus(subscription.id)).toBe(
+					SubscriptionStatus.ACTIVE,
+				);
+				expect(rows).toHaveLength(1);
+				expect(Number(rows[0]?.total)).toBeGreaterThan(25_000_000);
+				expect(
+					(
+						await kit.internalAdapter.findPaymentIntentsByInvoice(rows[0]!.id)
+					).map((intent) => ({
+						status: intent.status,
+						code: intent.last_error?.code,
+					})),
+				).toEqual([
+					{ status: "REQUIRES_CONFIRMATION", code: "invalid_amount" },
+				]);
 			});
 		});
 	},

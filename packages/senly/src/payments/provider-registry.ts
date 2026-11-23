@@ -22,6 +22,10 @@ import type {
 	PaymentProviderAdapter,
 	ProviderNetwork,
 } from "./contract";
+import {
+	createPaymentMethodRouter,
+	type PaymentMethodRouter,
+} from "./payment-method-router";
 
 export type FlowPort = "collect.send" | "collect.query" | "inbound" | "observe";
 
@@ -37,7 +41,8 @@ export type ProviderRegistrationCode =
 	| "PROVIDER_ID_DUPLICATE"
 	| "FLOW_PORT_MISSING"
 	| "NETWORK_ID_DUPLICATE"
-	| "INBOUND_ROUTE_DUPLICATE";
+	| "INBOUND_ROUTE_DUPLICATE"
+	| "REGISTRY_SEALED";
 
 export class ProviderRegistrationError extends SenlyError {
 	readonly code: ProviderRegistrationCode;
@@ -170,8 +175,10 @@ export const assertCatalogProvider = (id: string): void => {
 export class ProviderRegistry {
 	private readonly adapters = new Map<string, PaymentProviderAdapter>();
 	private readonly twins = new Map<string, PaymentProviderAdapter>();
+	private readonly retired = new Map<string, PaymentProviderAdapter>();
 	private readonly providerCalls = new Map<string, ProviderCalls>();
 	private readonly served: Served[] = [];
+	private sealed: PaymentMethodRouter | null = null;
 
 	constructor(
 		readonly activation: ProvidersReport | null = null,
@@ -179,6 +186,7 @@ export class ProviderRegistry {
 	) {}
 
 	register(adapter: PaymentProviderAdapter): this {
+		this.assertOpen(adapter.id);
 		this.admit(served(adapter));
 		this.adapters.set(adapter.id, adapter);
 		this.providerCalls.set(
@@ -189,8 +197,15 @@ export class ProviderRegistry {
 	}
 
 	registerTwin(twin: PaymentProviderAdapter): this {
+		this.assertOpen(twin.id);
 		this.assertFlowPorts(served(twin));
 		this.twins.set(twin.id, twin);
+		return this;
+	}
+
+	registerRetired(adapter: PaymentProviderAdapter): this {
+		this.assertOpen(adapter.id);
+		this.retired.set(adapter.id, adapter);
 		return this;
 	}
 
@@ -239,6 +254,25 @@ export class ProviderRegistry {
 			);
 		}
 		return adapter;
+	}
+
+	router(): PaymentMethodRouter {
+		this.sealed ??= createPaymentMethodRouter({
+			live: [...this.adapters.values()],
+			twins: [...this.twins.values()],
+			retired: [...this.retired.values()],
+		});
+		return this.sealed;
+	}
+
+	private assertOpen(id: string): void {
+		if (this.sealed) {
+			throw new ProviderRegistrationError(
+				"REGISTRY_SEALED",
+				id,
+				"the payment-method router is already built; register every provider before the first payment.",
+			);
+		}
 	}
 
 	shutdown(): void {

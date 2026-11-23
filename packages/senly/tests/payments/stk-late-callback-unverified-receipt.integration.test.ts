@@ -24,9 +24,9 @@ import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { stripPrefix } from "@/core/db/utils";
 import {
-	currentStkRound,
-	readStkRound,
-} from "@/core/payments/attempts/stk-attempts";
+	currentPromptRound,
+	readAttemptRound,
+} from "@/core/payments/attempts/attempt-rounds";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
 import { processTransactionStatusResult } from "@/core/providers/daraja/process";
 import {
@@ -253,8 +253,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					provider_transaction_id: checkout,
 					attempt: 1,
 					max_attempts: 3,
-					initiation_attempt: currentStkRound(
-						await readStkRound(kit.internalAdapter, intentId),
+					initiation_attempt: currentPromptRound(
+						await readAttemptRound(kit.internalAdapter, intentId),
 					),
 				},
 				context,

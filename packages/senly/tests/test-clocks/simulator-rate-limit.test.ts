@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createPaymentEndpoint } from "@/core/api";
 import { initSenly } from "@/core/init/base";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { markSimulatorRequest } from "@/core/providers/daraja/simulator";
 import { initializeRedis, resetRedis } from "@/core/redis";
 import { createRateLimiters } from "@/core/redis/rate-limit";
@@ -60,6 +61,7 @@ const startSenly = () => {
 		},
 		baseURL: "http://localhost/api/billing",
 		pluginNamespaces,
+		paymentRegistry: new ProviderRegistry(),
 		adapter: {},
 		logger: { logWarning() {} },
 		runtimeEvents: { emit() {}, subscribe() {} },

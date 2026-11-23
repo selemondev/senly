@@ -92,11 +92,14 @@ import {
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
 import {
-	closeLiveStkAttempts,
-	hasStkSendClaim,
+	closeLiveAttempts,
+	hasPromptSendClaim,
 	latestPromptAt,
-} from "@/core/payments/attempts/stk-attempts";
-import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+} from "@/core/payments/attempts/attempt-rounds";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
+import { paymentErrorFromCause } from "@/core/payments/payment-error";
+import type { PaymentRoute } from "@/core/payments/payment-method-router";
 import {
 	priceAvailability,
 	refuseUnsellablePrice,
@@ -416,7 +419,7 @@ const recoverSubscriptionPaymentIntentInitiationFailure = (
 				);
 			if (
 				!live ||
-				(await hasStkSendClaim(ctx.context.internalAdapter, live.id))
+				(await hasPromptSendClaim(ctx.context.internalAdapter, live.id))
 			) {
 				return;
 			}
@@ -433,7 +436,7 @@ const recoverSubscriptionPaymentIntentInitiationFailure = (
 					},
 				);
 			if (requeued) {
-				await closeLiveStkAttempts(ctx.context, paymentIntentId, "FAIL", {
+				await closeLiveAttempts(ctx.context, paymentIntentId, "FAIL", {
 					last_error: requeued.last_error,
 				});
 			}
@@ -444,6 +447,7 @@ const recoverSubscriptionPaymentIntentInitiationFailure = (
 const recordProrationChargeRefusal = (
 	ctx: SubscriptionRouteContext,
 	paymentIntent: PaymentIntentResponse,
+	cause: unknown,
 ) =>
 	runWithTransaction(
 		ctx.context.adapter,
@@ -454,11 +458,11 @@ const recordProrationChargeRefusal = (
 				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
 				{
 					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-					last_error: paymentErrorFor(
-						"payment_method_inactive",
-						realClock.now(),
-						null,
+					last_error: paymentErrorFromCause(
 						paymentIntent.provider,
+						cause,
+						realClock.now(),
+						"payment_method_inactive",
 					),
 				},
 			);
@@ -557,14 +561,18 @@ const chargeProrationInvoice = async (
 	) {
 		return;
 	}
+	let paymentRoute: PaymentRoute;
 	try {
-		ctx.context.paymentRegistry.assertActive(
-			paymentIntent.provider,
-			"operator",
-			paymentIntent.test_clock_id,
-		);
+		paymentRoute = await resolveConfirm(ctx.context, {
+			intent: paymentIntent,
+			paymentMethod: {
+				provider: paymentIntent.provider,
+				phone: paymentIntent.phone_number,
+			},
+			audience: "operator",
+		});
 	} catch (error) {
-		await recordProrationChargeRefusal(ctx, paymentIntent);
+		await recordProrationChargeRefusal(ctx, paymentIntent, error);
 		throw error;
 	}
 
@@ -631,9 +639,10 @@ const chargeProrationInvoice = async (
 	if (!result) return;
 
 	try {
-		await initiateProviderPayment(
+		await enqueueAttemptSend(
 			ctx.context,
 			requireSubscriptionQueues(ctx),
+			paymentRoute,
 			result,
 			{ delayMs },
 		);

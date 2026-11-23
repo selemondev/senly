@@ -1,15 +1,17 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { router } from "@/core/api";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import type { PaymentContext } from "@/core/types/context";
 
-// SAFETY: the /reference route reads only options, appName, baseURL and pluginNamespaces, so no database or Redis is needed.
+// SAFETY: the /reference route reads only options, appName, baseURL, pluginNamespaces and paymentRegistry, so no database or Redis is needed.
 const productionContext = {
 	appName: "Acme",
 	baseURL: "https://billing.acme.test/api/billing",
 	tunnelURL: "",
 	version: "0.0.0-test",
 	pluginNamespaces: {},
+	paymentRegistry: new ProviderRegistry(),
 	options: {
 		appName: "Acme",
 		baseURL: "https://billing.acme.test",

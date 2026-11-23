@@ -1,6 +1,6 @@
 {
   "packages/senly/src/agents/commerce.ts": 2,
-  "packages/senly/src/api/routes/checkout-sessions/index.ts": 4,
+  "packages/senly/src/api/routes/checkout-sessions/index.ts": 2,
   "packages/senly/src/api/routes/credit-notes/index.ts": 1,
   "packages/senly/src/api/routes/customer-balance-transactions/index.ts": 1,
   "packages/senly/src/api/routes/invoices/index.ts": 3,

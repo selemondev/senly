@@ -4,10 +4,12 @@ import {
 	type AuditActor,
 	CheckoutSessionStatus,
 	CollectionMethod,
+	type Currency,
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
 	PaymentProviders,
+	parseCurrency,
 	SubscriptionStatus,
 } from "@senly/shared";
 
@@ -31,7 +33,7 @@ import {
 	type VoidInvoiceWriter,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
-import { refuseUnchargeableAmount } from "@/core/payments/money-scale";
+import type { PaymentRoute } from "@/core/payments/payment-method-router";
 import type {
 	CheckoutSessionResponse,
 	EventResponse,
@@ -75,7 +77,14 @@ export const startCheckoutSubscription = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 	internalAdapter: InternalAdapter,
 	session: CheckoutSessionResponse,
-	input: { phoneNumber: string; writer: CheckoutSubscriptionWriter },
+	input: {
+		phoneNumber: string;
+		writer: CheckoutSubscriptionWriter;
+		refuseUnchargeable: (
+			amount: number,
+			currency: Currency,
+		) => Promise<PaymentRoute>;
+	},
 ): Promise<CheckoutSubscriptionStart> => {
 	const { writer } = input;
 	const ops = getAdapterOperations(adapter);
@@ -229,7 +238,12 @@ export const startCheckoutSubscription = async (
 		)
 	).filter((invoice) => invoice.status === InvoiceStatus.DRAFT);
 	if (firstDraft) {
-		refuseUnchargeableAmount(firstDraft.amount_due);
+		if (firstDraft.amount_due > 0) {
+			await input.refuseUnchargeable(
+				firstDraft.amount_due,
+				parseCurrency(firstDraft.currency),
+			);
+		}
 		await internalAdapter.lockInvoiceWithOwners(stripPrefix(firstDraft.id));
 		for (const stray of await internalAdapter.findPaymentIntentsByInvoice(
 			stripPrefix(firstDraft.id),

@@ -4,64 +4,45 @@ import { EventsEnum, PaymentIntentStatus } from "@senly/shared";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
-import { isDarajaAdapter } from "@/core/providers/daraja";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
-
-import type { PaymentIntentResponse } from "../schemas";
-import type { PaymentRequestContext } from "../types/context";
+import type { PaymentIntentResponse } from "@/core/schemas";
+import type { PaymentRequestContext } from "@/core/types/context";
 import type {
 	InternalQueues,
 	PaymentInitiationJobData,
-} from "../types/queues.interface";
+} from "@/core/types/queues.interface";
+
+import type { PaymentRoute } from "../payment-method-router";
 import {
-	closeLiveStkAttempts,
-	currentStkRound,
-	hasStkSendClaim,
-	readStkRound,
-	type StkRoundReader,
-} from "./attempts/stk-attempts";
-import type { ProviderRegistry } from "./provider-registry";
-import { stkAccountReference } from "./stk-receipt";
+	closeLiveAttempts,
+	currentPromptRound,
+	hasPromptSendClaim,
+	readAttemptRound,
+	type AttemptRoundReader,
+} from "./attempt-rounds";
 
 export const UNSENT_INITIATION_FAILURE_SOURCES = [
 	PaymentIntentStatus.PROCESSING,
 ];
 
-export const initiateProviderPayment = async (
-	context: {
-		paymentRegistry: ProviderRegistry;
-		internalAdapter: StkRoundReader;
-	},
+export const enqueueAttemptSend = async (
+	context: { internalAdapter: AttemptRoundReader },
 	queues: InternalQueues,
+	route: PaymentRoute,
 	paymentIntent: PaymentIntentResponse,
 	options: { delayMs?: number } = {},
 ) => {
-	const { paymentRegistry } = context;
-	paymentRegistry.assertSupports(
-		paymentIntent.provider,
-		"collect.send",
-		paymentIntent.test_clock_id,
-	);
-	const adapter = paymentRegistry.adapter(
-		paymentIntent.provider,
-		paymentIntent.test_clock_id,
-	);
 	const data: PaymentInitiationJobData = {
 		payment_intent_id: paymentIntent.id,
 		provider: paymentIntent.provider,
-		provider_account_id: adapter.id,
+		provider_account_id: route.adapter.id,
 		amount: paymentIntent.amount,
 		currency: paymentIntent.currency,
 		description: paymentIntent.description ?? undefined,
-		initiation_attempt: currentStkRound(
-			await readStkRound(context.internalAdapter, paymentIntent.id),
+		initiation_attempt: currentPromptRound(
+			await readAttemptRound(context.internalAdapter, paymentIntent.id),
 		),
 	};
-	if (isDarajaAdapter(adapter)) {
-		data.provider_account_id = DARAJA_PROVIDER_ACCOUNT_ID;
-		data.account_reference = stkAccountReference(paymentIntent);
-	}
 	await enqueuePaymentInitiation(
 		queues,
 		data,
@@ -69,15 +50,16 @@ export const initiateProviderPayment = async (
 	);
 };
 
-export const initiateProviderPaymentOrFail = async (
+export const enqueueAttemptSendOrFail = async (
 	context: PaymentRequestContext,
 	queues: InternalQueues,
+	route: PaymentRoute,
 	paymentIntent: PaymentIntentResponse,
 	options: { beforeEnqueue?: () => Promise<void> } = {},
 ) => {
 	try {
 		await options.beforeEnqueue?.();
-		await initiateProviderPayment(context, queues, paymentIntent);
+		await enqueueAttemptSend(context, queues, route, paymentIntent);
 	} catch (error) {
 		const paymentError = paymentErrorFor(
 			"payment_initiation_failed",
@@ -92,7 +74,7 @@ export const initiateProviderPaymentOrFail = async (
 				);
 				if (
 					!live ||
-					(await hasStkSendClaim(context.internalAdapter, live.id))
+					(await hasPromptSendClaim(context.internalAdapter, live.id))
 				) {
 					return null;
 				}
@@ -103,7 +85,7 @@ export const initiateProviderPaymentOrFail = async (
 						{ status: PaymentIntentStatus.FAILED, last_error: paymentError },
 					);
 				if (failed) {
-					await closeLiveStkAttempts(context, failed.id, "FAIL", {
+					await closeLiveAttempts(context, failed.id, "FAIL", {
 						last_error: paymentError,
 					});
 				}

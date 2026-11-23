@@ -3,12 +3,13 @@ import { PaymentProviders } from "@senly/shared";
 import { describe, expect, test, vi } from "vitest";
 
 import { errorResponse } from "@/core/api/error-response";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import type {
 	InboundRoute,
 	PaymentProviderAdapter,
 	ProviderNetwork,
 } from "@/core/payments/contract";
-import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
 	ProviderRegistrationError,
 	ProviderRegistry,
@@ -145,6 +146,22 @@ const sending = (paymentRegistry: ProviderRegistry) => ({
 	paymentRegistry,
 	internalAdapter: attemptReader,
 });
+
+const send = async (
+	paymentRegistry: ProviderRegistry,
+	queues: InternalQueues,
+	paymentIntent: PaymentIntentResponse,
+) => {
+	const context = sending(paymentRegistry);
+	const route = await resolveConfirm(context, {
+		intent: { ...paymentIntent, id: null },
+		paymentMethod: {
+			provider: paymentIntent.provider,
+			phone: paymentIntent.phone_number,
+		},
+	});
+	await enqueueAttemptSend(context, queues, route, paymentIntent);
+};
 
 describe("ProviderRegistry", () => {
 	test("registers and resolves a provider", () => {
@@ -405,15 +422,11 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 		}
 	});
 
-	test("initiateProviderPayment queues nothing for an inactive provider", async () => {
+	test("a confirm for an inactive provider is refused and queues nothing", async () => {
 		const { queues, added } = captureQueues();
 
 		await expect(
-			initiateProviderPayment(
-				sending(new ProviderRegistry(darajaReport({}))),
-				queues,
-				intent(),
-			),
+			send(new ProviderRegistry(darajaReport({})), queues, intent()),
 		).rejects.toMatchObject({ errorCode: "PAYMENT_METHOD_INACTIVE" });
 		expect(added).toHaveLength(0);
 	});
@@ -559,15 +572,11 @@ describe("refuseDarajaRequests", () => {
 	});
 });
 
-describe("initiateProviderPayment job", () => {
+describe("payment start", () => {
 	test("enqueues a payment-initiation job keyed by the confirm's first push attempt", async () => {
 		const { queues, added } = captureQueues();
 
-		await initiateProviderPayment(
-			sending(createDarajaRegistry()),
-			queues,
-			intent(),
-		);
+		await send(createDarajaRegistry(), queues, intent());
 
 		expect(added).toHaveLength(1);
 		expect(added[0]!.name).toBe(`payment:initiate:${PaymentProviders.DARAJA}`);
@@ -578,26 +587,16 @@ describe("initiateProviderPayment job", () => {
 		expect(data.amount).toBe(1000);
 		expect(data.initiation_attempt).toBe("pat_first");
 	});
-});
 
-describe("initiateProviderPayment", () => {
-	const registry = createDarajaRegistry();
-
-	test("routes a Daraja intent through the registry and enqueues it", async () => {
+	test("refuses an unregistered provider", async () => {
 		const { queues, added } = captureQueues();
-		await initiateProviderPayment(sending(registry), queues, intent());
-		expect(added).toHaveLength(1);
-		expect(added[0]!.name).toBe(`payment:initiate:${PaymentProviders.DARAJA}`);
-	});
-
-	test("throws for an unregistered provider", async () => {
-		const { queues } = captureQueues();
 		await expect(
-			initiateProviderPayment(
-				sending(registry),
+			send(
+				createDarajaRegistry(),
 				queues,
 				intent({ provider: "STRIPE" as PaymentIntentResponse["provider"] }),
 			),
 		).rejects.toThrow(/not supported/);
+		expect(added).toHaveLength(0);
 	});
 });

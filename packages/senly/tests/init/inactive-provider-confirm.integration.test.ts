@@ -19,9 +19,9 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { createSenly } from "@/core/init";
 import {
-	currentStkRound,
-	readStkRound,
-} from "@/core/payments/attempts/stk-attempts";
+	currentPromptRound,
+	readAttemptRound,
+} from "@/core/payments/attempts/attempt-rounds";
 import { describeProviders } from "@/core/providers/catalog";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
@@ -105,7 +105,9 @@ describe.skipIf(skip !== null)(
 			fetchCalls.length = 0;
 		});
 
-		const rowCount = async (table: "events" | "idempotency_records") =>
+		const rowCount = async (
+			table: "events" | "idempotency_records" | "payment_attempts",
+		) =>
 			(
 				await kit.pool.query<{ n: number }>(
 					`select count(*)::int as n from ${table}`,
@@ -144,39 +146,67 @@ describe.skipIf(skip !== null)(
 			const waitingBefore = await queues?.payment.count();
 			const idempotencyBefore = await rowCount("idempotency_records");
 			const eventsBefore = await rowCount("events");
+			const attemptsBefore = await rowCount("payment_attempts");
 
-			const refusal = await (
-				confirmPaymentIntent(rateLimiters) as DirectEndpoint
-			)({
-				context,
-				params: { id: created.id },
-				body: {},
-				request: new Request("https://merchant.example.com", {
-					method: "POST",
-					headers: { "idempotency-key": `key-${crypto.randomUUID()}` },
-				}),
-				asResponse: true,
-			}).then(
-				() => null,
-				(error: unknown) =>
-					error instanceof EndpointError ? error.cause : error,
-			);
-
-			if (!(refusal instanceof ApiError)) throw refusal;
-			expect(refusal).toMatchObject({
-				errorCode: "PAYMENT_METHOD_INACTIVE",
-				statusCode: 400,
-				context: {
-					provider: "daraja",
-					networks: [expect.objectContaining({ id: "mpesa", state: "unset" })],
+			const confirm = async (
+				body: {
+					network?: string;
+					provider?: string;
+					payment_method?: { type: string; network: string };
 				},
-			});
-			expect(refusal.guidance?.action).toContain(
-				"missing_variable DARAJA_PASS_KEY",
-			);
+				headers: Record<string, string>,
+			) => {
+				try {
+					// SAFETY: better-call endpoints are callable with their input object.
+					await (confirmPaymentIntent(rateLimiters) as DirectEndpoint)({
+						context,
+						params: { id: created.id },
+						body,
+						request: new Request("https://merchant.example.com", {
+							method: "POST",
+							headers: {
+								"idempotency-key": `key-${crypto.randomUUID()}`,
+								...headers,
+							},
+						}),
+						asResponse: true,
+					});
+					return null;
+				} catch (error) {
+					return error instanceof EndpointError ? error.cause : error;
+				}
+			};
+
+			for (const refusal of [
+				await confirm({}, {}),
+				await confirm(
+					{
+						network: "base",
+						provider: "OTHER",
+						payment_method: { type: "stablecoin", network: "base" },
+					},
+					{ "x-payment-method": "stablecoin", "x-payment-network": "base" },
+				),
+			]) {
+				if (!(refusal instanceof ApiError)) throw refusal;
+				expect(refusal).toMatchObject({
+					errorCode: "PAYMENT_METHOD_INACTIVE",
+					statusCode: 400,
+					context: {
+						provider: "daraja",
+						networks: [
+							expect.objectContaining({ id: "mpesa", state: "unset" }),
+						],
+					},
+				});
+				expect(refusal.guidance?.action).toContain(
+					"missing_variable DARAJA_PASS_KEY",
+				);
+			}
 			const after = await kit.internalAdapter.findPaymentIntentById(created.id);
 			expect(await rowCount("idempotency_records")).toBe(idempotencyBefore);
 			expect(await rowCount("events")).toBe(eventsBefore);
+			expect(await rowCount("payment_attempts")).toBe(attemptsBefore);
 			expect(after?.status).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
 			expect(after?.updated_at).toEqual(created.updated_at);
 			expect(await queues?.payment.count()).toBe(waitingBefore);
@@ -216,9 +246,8 @@ describe.skipIf(skip !== null)(
 					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 					amount: confirmed.amount,
 					currency: confirmed.currency,
-					account_reference: "INV-INACTIVE",
-					initiation_attempt: currentStkRound(
-						await readStkRound(kit.internalAdapter, confirmed.id),
+					initiation_attempt: currentPromptRound(
+						await readAttemptRound(kit.internalAdapter, confirmed.id),
 					),
 				},
 				{ attempts: 1 },

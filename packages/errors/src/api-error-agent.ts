@@ -704,6 +704,18 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Set the payment provider variables that inspectProviders() reports as missing or invalid, then restart the server.",
 		PAYMENT_METHOD_INACTIVE_INSTRUCTION,
 	),
+	PAYMENT_PAYER_INVALID: customerRefusal(
+		"Ask the customer for the payer detail the payment method names in the message.",
+		"Do not retry unchanged; ask the customer for a valid phone number or wallet address for this payment method.",
+	),
+	PAYMENT_METHOD_NOT_SUPPORTED_FOR_INVOICE: customerRefusal(
+		"Choose a payment method whose currency equals the payment's currency.",
+		"Do not retry unchanged; ask the customer to choose a payment method in the payment's currency.",
+	),
+	PAYMENT_NETWORK_UNAVAILABLE: customerRefusal(
+		"Choose another payment method, or retry once the network is reachable again.",
+		"Ask the customer to choose another payment method.",
+	),
 	STK_PUSH_FAILED: refusal(
 		"Check GET /payment_intents/:id for the outcome before starting a new payment.",
 		"Check GET /payment_intents/:id until it reaches a final state; start a new payment only after FAILED or CANCELED.",

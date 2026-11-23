@@ -23,6 +23,7 @@ import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createDarajaRegistry } from "@/test-support/daraja";
 
 const SAFARICOM_IP = "196.201.214.200";
 const CLIENT_A = "203.0.113.1";
@@ -74,6 +75,7 @@ const fakeContext = (
 		},
 		baseURL: "http://localhost/api/billing",
 		pluginNamespaces,
+		paymentRegistry: createDarajaRegistry(),
 		adapter: {},
 		logger: {
 			logWarning(_message: string, fields?: { action?: string }) {

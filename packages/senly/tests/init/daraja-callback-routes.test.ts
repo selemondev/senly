@@ -13,6 +13,7 @@ import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import type { RedisClient } from "@/core/types/redis";
+import { createDarajaRegistry } from "@/test-support/daraja";
 
 const BASE_URL = "https://acme.test/api/billing";
 const SAFARICOM_IP = "196.201.214.200";
@@ -103,6 +104,7 @@ const startSenly = (
 		pluginNamespaces: {},
 		adapter: {},
 		internalAdapter,
+		paymentRegistry: createDarajaRegistry(),
 		runtimeEvents: { emit: <T>(event: T) => event },
 		logger: { debug() {}, info() {}, warn() {}, error() {}, logWarning() {} },
 		...contextExtras,

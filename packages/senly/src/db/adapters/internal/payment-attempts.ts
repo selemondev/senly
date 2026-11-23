@@ -1,10 +1,10 @@
-import { runWithTransaction } from "@/core/context";
+import { getCurrentAdapter, runWithTransaction } from "@/core/context";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
 import {
 	createTimestampPair,
 	integerDecimal,
 } from "@/core/db/adapters/internal/adapter-shared";
-import { addPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { attemptWindowAt } from "@/core/payments/attempts/windows";
 import type {
 	InternalAdapter,
@@ -103,18 +103,35 @@ export const createPaymentAttemptsMethods = (
 		stampTestOnTwinSettle,
 	} = ctx;
 
+	const windowStart = async (paymentIntentId: string): Promise<Date> => {
+		const intent = await findOne("payment_intents", [
+			{ field: "id", value: stripPrefix(paymentIntentId) },
+		]);
+		const clock = intent?.test_clock_id
+			? await findOne("test_clocks", [
+					{ field: "id", value: intent.test_clock_id },
+				])
+			: null;
+		return clock
+			? new Date(clock.frozen_time.getTime())
+			: (await getCurrentAdapter(adapter)).now();
+	};
+
 	return {
 		createPaymentAttempt: async (data, options) => {
 			const { asset_amount, asset_offset, asset_amount_received, ...rest } =
 				data;
 			const stamps = createTimestampPair();
-			const window = options?.window
-				? attemptWindowAt(stamps.created_at, options.window)
-				: null;
 			return runWithTransaction(
 				adapter,
 				async () => {
 					await guardPaymentInstanceMode(rest.payment_intent_id);
+					const window = options?.window
+						? attemptWindowAt(
+								await windowStart(rest.payment_intent_id),
+								options.window,
+							)
+						: null;
 					const attempt = paymentAttemptRecord(
 						await create("payment_attempts", {
 							...rest,

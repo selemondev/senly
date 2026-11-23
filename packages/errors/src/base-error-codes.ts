@@ -475,6 +475,12 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Payment provider does not support this capability",
 	PAYMENT_METHOD_INACTIVE:
 		"This payment method is not available for this merchant right now. Another method can be chosen.",
+	PAYMENT_PAYER_INVALID:
+		"The payer details do not fit the chosen payment method",
+	PAYMENT_METHOD_NOT_SUPPORTED_FOR_INVOICE:
+		"The chosen payment method cannot pay an amount in this currency",
+	PAYMENT_NETWORK_UNAVAILABLE:
+		"The chosen payment network is not reachable right now. Another method can be chosen.",
 	DISCORD_BENEFIT_MISSING_GUILD_ID: "Discord benefit is missing guild_id",
 	DISCORD_LINK_MISSING_TOKEN: "Discord OAuth link is missing an access token",
 	DISCORD_LINK_EXPIRED:

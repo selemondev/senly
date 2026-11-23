@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPaymentEndpoint } from "@/core/api";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { initSenly } from "@/core/init/base";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { initializeRedis, resetRedis } from "@/core/redis";
 import { createRateLimiters } from "@/core/redis/rate-limit";
 import type { PaymentContext } from "@/core/types/context";
@@ -61,6 +62,7 @@ describe("router construction", () => {
 				version: DEFAULT_VERSION,
 			},
 			baseURL: "http://localhost/api/billing",
+			paymentRegistry: new ProviderRegistry(),
 			pluginNamespaces: {
 				get probe() {
 					routerBuilds += 1;
@@ -121,6 +123,7 @@ describe("router construction", () => {
 				version: DEFAULT_VERSION,
 			},
 			baseURL: "http://localhost/api/billing",
+			paymentRegistry: new ProviderRegistry(),
 			pluginNamespaces: {
 				slow: {
 					slow: createPaymentEndpoint(
@@ -183,6 +186,7 @@ describe("router construction", () => {
 				version: DEFAULT_VERSION,
 			},
 			baseURL: "http://localhost/api/billing",
+			paymentRegistry: new ProviderRegistry(),
 			tunnelURL: "",
 			pluginNamespaces: {
 				tunnel: {

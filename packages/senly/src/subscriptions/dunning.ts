@@ -17,7 +17,7 @@ import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { now } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
-import { wasStkPromptSent } from "@/core/payments/attempts/stk-attempts";
+import { wasStkPromptSent } from "@/core/payments/attempts/attempt-rounds";
 import {
 	enqueueEmail,
 	enqueueInvoiceAutoCharge,
