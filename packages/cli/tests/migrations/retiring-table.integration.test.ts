@@ -129,6 +129,20 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(await tables()).toEqual([PROGRESS]);
 		}, 120_000);
 
+		it("reports the new table as a pending change, not one to review, while the fold step is pending", async () => {
+			useMigrationSteps([paymentIntentProgressFold]);
+
+			await run(["doctor", "--json"]);
+			expect(JSON.parse(last.stdout).checks).toContainEqual(
+				expect.objectContaining({
+					id: "schema",
+					status: "fail",
+					message: "Schema is behind: 18 changes pending",
+				}),
+			);
+			expect(await tables()).toEqual([PROGRESS]);
+		}, 120_000);
+
 		it("creates the new table and copies the received amount before dropping the progress table in one run", async () => {
 			useMigrationSteps([paymentIntentProgressFold]);
 
