@@ -2546,6 +2546,7 @@ export const receiveDarajaCallback = () =>
 			metadata: {
 				public: true,
 				hideFromReference: true,
+				inbound: true,
 				openapi: openapi({
 					summary: "Receive a Daraja callback",
 					tags: ["Payment Intents"],

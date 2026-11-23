@@ -1417,6 +1417,7 @@ export const receiveDarajaC2BValidation = () =>
 			metadata: {
 				public: true,
 				hideFromReference: true,
+				inbound: true,
 				openapi: openapi({
 					summary: "Validate a Daraja C2B payment",
 					tags: ["Providers"],
@@ -1630,6 +1631,7 @@ export const receiveDarajaC2BConfirmation = () =>
 			metadata: {
 				public: true,
 				hideFromReference: true,
+				inbound: true,
 				openapi: openapi({
 					summary: "Confirm a Daraja C2B payment",
 					tags: ["Providers"],

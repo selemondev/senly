@@ -62,6 +62,48 @@ describe.skipIf(skip !== null)(
 			return { invoiceId: invoice.id, paymentMethodId: paymentMethod.id };
 		};
 
+		test("the M-PESA callback paths answer 404 while a simulated callback on a test clock still pays the invoice", async () => {
+			const callbackRows = async () =>
+				(
+					await app.database.pool.query<{ route: string }>(
+						"select route from provider_callbacks order by created_at, id",
+					)
+				).rows;
+			const before = await callbackRows();
+
+			for (const path of [
+				"/payment_intents/callback",
+				"/providers/daraja/c2b/validation",
+				"/providers/daraja/c2b/confirmation",
+			]) {
+				const live = await app.request(
+					"POST",
+					path,
+					{ Body: { stkCallback: { CheckoutRequestID: "ws_CO_1" } } },
+					null,
+				);
+				expect([path, live.status]).toEqual([path, 404]);
+			}
+			expect(await callbackRows()).toEqual(before);
+
+			const clock = await app.clock("inactive mpesa callback");
+			const { invoiceId, paymentMethodId } = await seedOpenInvoice(
+				clock.id,
+				"+254708000121",
+			);
+			const paid = await app.request("POST", `/invoices/${invoiceId}/pay`, {
+				payment_method_id: paymentMethodId,
+			});
+			expect(paid.status, JSON.stringify(paid.json)).toBe(200);
+			await app.waitFor(
+				() => app.database.internalAdapter.findInvoiceById(invoiceId),
+				(row) => row?.status === InvoiceStatus.PAID,
+			);
+			expect((await callbackRows()).slice(before.length)).toContainEqual({
+				route: "/api/billing/payment_intents/callback",
+			});
+		}, 90_000);
+
 		test("an invoice payment on a test clock succeeds through the simulator without a Safaricom call", async () => {
 			expect(app.context.paymentRegistry.has(PaymentProviders.DARAJA)).toBe(
 				false,

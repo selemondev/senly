@@ -17,6 +17,7 @@ import {
 import * as z from "zod";
 
 import { runWithEndpointContext } from "../context/endpoint-context";
+import type { PaymentMethodRouter } from "../payments/payment-method-router";
 import { createRateLimiters } from "../redis/rate-limit";
 import { recordRoute } from "../tracing";
 import type { PaymentContext, PaymentRequestContext } from "../types/context";
@@ -1063,16 +1064,41 @@ export const withServerOnlyRouted = (
 		}),
 	);
 
+const mountInbound = (
+	endpoints: RouterEndpoints,
+	payments: PaymentMethodRouter,
+	scope: { testClock: boolean },
+): RouterEndpoints =>
+	Object.fromEntries(
+		Object.entries(endpoints).filter(
+			([, endpoint]) =>
+				endpoint.options.metadata?.inbound !== true ||
+				[endpoint.options.method]
+					.flat()
+					.some(
+						(method) =>
+							endpoint.path !== undefined &&
+							payments.byInboundPath(method, endpoint.path, scope) !== null,
+					),
+		),
+	);
+
 export const router = <O extends SenlyOptions>(
 	ctx: PaymentContext<O>,
-	{ routeServerOnly }: { routeServerOnly?: ServerOnlyRouting } = {},
+	{
+		routeServerOnly,
+		testClock = false,
+	}: { routeServerOnly?: ServerOnlyRouting; testClock?: boolean } = {},
 ) => {
 	const flat = getRouterEndpoints(ctx);
 	flat.openapi = createReferenceEndpoint(flat);
 	const basePath = new URL(ctx.baseURL).pathname;
-	const endpoints = routeServerOnly
+	const declared = routeServerOnly
 		? withServerOnlyRouted(flat as RouterEndpoints, routeServerOnly)
 		: (flat as RouterEndpoints);
+	const endpoints = mountInbound(declared, ctx.paymentRegistry.router(), {
+		testClock,
+	});
 
 	return createRouter(endpoints, {
 		routerContext: ctx,
@@ -1083,7 +1109,7 @@ export const router = <O extends SenlyOptions>(
 		onResponse: (response, request) =>
 			withPublicNoStore(
 				withRequestIdHeader(
-					methodNotAllowedResponse(endpoints, basePath, request, response) ??
+					methodNotAllowedResponse(declared, basePath, request, response) ??
 						response,
 					requestIdFor(request),
 				),

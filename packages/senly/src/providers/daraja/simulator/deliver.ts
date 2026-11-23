@@ -149,6 +149,6 @@ export const deliverToSenly =
 			import("@/core/api"),
 			import("@/core/context/transaction"),
 		]);
-		const { handler } = router({ ...ctx });
+		const { handler } = router({ ...ctx }, { testClock: true });
 		return runWithAdapter(ctx.adapter, () => handler(request));
 	};

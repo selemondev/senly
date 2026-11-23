@@ -389,6 +389,22 @@ describe("payment-method router", () => {
 		expect(router.byInboundPath("POST", "/airtel/callback")).toBeNull();
 	});
 
+	test("a twin's inbound path resolves only for test-clock traffic", () => {
+		const router = new ProviderRegistry()
+			.register(airtel)
+			.registerTwin(mpesa)
+			.router();
+
+		expect(router.byInboundPath("POST", "/mpesa/callback")).toBeNull();
+		expect(
+			router.byInboundPath("POST", "/mpesa/callback", { testClock: true })
+				?.adapter.id,
+		).toBe("mpesa-co");
+		expect(
+			router.byInboundPath("GET", "/mpesa/callback", { testClock: true }),
+		).toBeNull();
+	});
+
 	test("the router is frozen and the registry refuses a provider after it is built", () => {
 		const registry = new ProviderRegistry().register(mpesa);
 		const router = registry.router();

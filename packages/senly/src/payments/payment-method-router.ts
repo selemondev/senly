@@ -67,7 +67,11 @@ export interface PaymentMethodRouter {
 	): PaymentRoute;
 	amountRules(currency: string): AmountRules;
 	byNetwork(network: string): NetworkOwner | null;
-	byInboundPath(method: string, path: string): InboundOwner | null;
+	byInboundPath(
+		method: string,
+		path: string,
+		scope?: { testClock: boolean },
+	): InboundOwner | null;
 	byStream(provider: string, stream: string): PaymentProviderAdapter | null;
 }
 
@@ -228,22 +232,32 @@ export const createPaymentMethodRouter = (
 	);
 
 	const networks = new Map<string, NetworkOwner>();
-	const inbound = new Map<string, InboundOwner>();
 	const streams = new Map<string, PaymentProviderAdapter>();
 	for (const adapter of members.live) {
 		for (const network of adapter.describe().networks) {
 			networks.set(network.id, Object.freeze({ adapter, network }));
 		}
-		for (const [name, route] of Object.entries(adapter.inbound?.routes ?? {})) {
-			inbound.set(
-				inboundKey(route.method, route.path),
-				Object.freeze({ adapter, route: name }),
-			);
-		}
 		for (const stream of adapter.observe?.streams() ?? []) {
 			streams.set(streamKey(adapter.id, stream.id), adapter);
 		}
 	}
+	const inboundTable = (adapters: readonly PaymentProviderAdapter[]) =>
+		new Map(
+			adapters.flatMap((adapter) =>
+				Object.entries(adapter.inbound?.routes ?? {}).map(
+					([name, route]) =>
+						[
+							inboundKey(route.method, route.path),
+							Object.freeze({ adapter, route: name }),
+						] as const,
+				),
+			),
+		);
+	const liveInbound = inboundTable(members.live);
+	const testClockInbound = inboundTable([
+		...members.live,
+		...members.twins.filter(({ id }) => !liveIds.has(id)),
+	]);
 
 	const steps = new Map<string, number>();
 	for (const { asset } of [...live, ...twins]) {
@@ -293,8 +307,14 @@ export const createPaymentMethodRouter = (
 		amountRules: (currency: string): AmountRules =>
 			Object.freeze({ step: steps.get(currency) ?? 1 }),
 		byNetwork: (network: string) => networks.get(network) ?? null,
-		byInboundPath: (method: string, path: string) =>
-			inbound.get(inboundKey(method, path)) ?? null,
+		byInboundPath: (
+			method: string,
+			path: string,
+			scope: { testClock: boolean } = { testClock: false },
+		) =>
+			(scope.testClock ? testClockInbound : liveInbound).get(
+				inboundKey(method, path),
+			) ?? null,
 		byStream: (provider: string, stream: string) =>
 			streams.get(streamKey(provider, stream)) ?? null,
 	});
