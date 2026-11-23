@@ -23,6 +23,7 @@ export const paymentIntentProgressFold: MigrationStep = {
 	id: "2026-11-22-02-payment-intent-progress-fold",
 	position: "after_diff",
 	tables: ["payment_intents"],
+	retires: [PROGRESS],
 	statements: (dialect): StepStatement[] => [
 		{ sql: COPY[dialect], done: (query) => folded(query, dialect) },
 		{ sql: DROP[dialect], done: (query) => folded(query, dialect) },

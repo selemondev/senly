@@ -607,6 +607,71 @@ describe("diffSchema", () => {
 		);
 
 		it.each(["postgres", "mysql"] as const)(
+			"creates the %s table whole when a migration step retires the old one",
+			(dialect) => {
+				const progress = bare("account_progress", [
+					(dialect === "mysql" ? mysqlAccounts() : postgresAccounts())
+						.columns[0]!,
+				]);
+				const live = dialect === "mysql" ? mysql(progress) : postgres(progress);
+				expect(diffSchema({ schema, live, dialect }).refusals).toHaveLength(1);
+
+				const plan = diffSchema({
+					schema,
+					live,
+					dialect,
+					retiring: ["account_progress"],
+				});
+				expect(plan.refusals).toEqual([]);
+				expect(ddl(plan).map((entry) => entry.kind)).toContain("create");
+				expect(ddl(plan).every((entry) => entry.table === "accounts")).toBe(
+					true,
+				);
+			},
+		);
+
+		it.each(["postgres", "mysql"] as const)(
+			"still refuses a %s table whose object names clash with a retiring table",
+			(dialect) => {
+				const { live } = legacy(dialect);
+				const plan = diffSchema({
+					schema,
+					live,
+					dialect,
+					retiring: ["legacy_accounts"],
+				});
+				expect(plan.refusals.length).toBeGreaterThan(0);
+				expect(
+					plan.refusals.every((refusal) =>
+						refusal.reason.includes('on "legacy_accounts"'),
+					),
+				).toBe(true);
+			},
+		);
+
+		it.each(["postgres", "mysql"] as const)(
+			"rejects a %s rename of a table a migration step retires",
+			(dialect) => {
+				const { live } = legacy(dialect);
+				expect(() =>
+					diffSchema({
+						schema,
+						live,
+						dialect,
+						retiring: ["legacy_accounts"],
+						renames: [{ from: "legacy_accounts", to: "accounts" }],
+					}),
+				).toThrow(
+					new RenameError(
+						"legacy_accounts",
+						"accounts",
+						'a migration step drops "legacy_accounts" after this plan',
+					),
+				);
+			},
+		);
+
+		it.each(["postgres", "mysql"] as const)(
 			"rejects a %s pair that matches no refused rename and names it",
 			(dialect) => {
 				const { live } = legacy(dialect);

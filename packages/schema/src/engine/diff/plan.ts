@@ -71,6 +71,8 @@ export interface DiffSchemaInput {
 	acceptDataLoss?: boolean;
 	/** Tables to rename in the database. Each pair must name a rename the plan would otherwise refuse. */
 	renames?: ReadonlyArray<{ from: string; to: string }>;
+	/** Undeclared tables a migration step drops after this plan, which the plan never reads as the old name of a new table. */
+	retiring?: ReadonlyArray<string>;
 }
 
 /** A rename pair that matches none of the renames a plan refuses. */
@@ -394,16 +396,18 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 		const reason =
 			renamed.has(from) || [...renamed.values()].includes(to)
 				? "another rename in this migration already names one of them"
-				: renameMismatch({
-						dialect,
-						from,
-						to,
-						table: tables.get(to),
-						old: liveTables.get(from),
-						declared,
-						live,
-						owners,
-					});
+				: input.retiring?.includes(from)
+					? `a migration step drops "${from}" after this plan`
+					: renameMismatch({
+							dialect,
+							from,
+							to,
+							table: tables.get(to),
+							old: liveTables.get(from),
+							declared,
+							live,
+							owners,
+						});
 		if (reason !== null) throw new RenameError(from, to, reason);
 		renamed.set(from, to);
 	}
@@ -585,8 +589,9 @@ const planDiff = (input: DiffSchemaInput): MigrationPlan => {
 		};
 	});
 	const owners = input.live.owners;
+	const retiring = new Set(input.retiring);
 	const undeclared = input.live.tables.filter(
-		(table) => !declared.has(table.name),
+		(table) => !declared.has(table.name) && !retiring.has(table.name),
 	);
 	const renameSQL = (from: string, to: string): string =>
 		renameTableSQL(dialect, from, to);
