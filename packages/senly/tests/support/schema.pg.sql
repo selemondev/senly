@@ -322,7 +322,9 @@ create table "payment_methods" (
   "id" uuid not null primary key,
   "customer_id" uuid,
   "payment_provider" varchar(50) collate pg_catalog.ucs_basic not null,
-  "phone_number" varchar(20) collate pg_catalog.ucs_basic not null,
+  "payer_type" varchar(32) collate pg_catalog.ucs_basic not null,
+  "payer_identifier" varchar(255) collate pg_catalog.ucs_basic not null,
+  "payer_hash" varchar(64) collate pg_catalog.ucs_basic,
   "is_default" boolean not null default false,
   "last_used_at" timestamp(6) with time zone,
   "metadata" jsonb,
@@ -340,7 +342,7 @@ create index "payment_method_customer_active_idx" on "payment_methods" ("custome
 
 create index "payment_method_customer_default_idx" on "payment_methods" ("customer_id", "is_default", "deleted");
 
-create unique index "payment_method_customer_phone_idx" on "payment_methods" ("customer_id", "phone_number") where "deleted" = false;
+create unique index "payment_method_customer_payer_idx" on "payment_methods" ("customer_id", "payer_type", "payer_identifier") where "deleted" = false;
 
 create unique index "payment_method_single_default_idx" on "payment_methods" ("customer_id") where ("is_default" = true) AND ("deleted" = false);
 
@@ -1096,7 +1098,7 @@ create table "payment_receipts" (
   "external_reference" varchar(255) collate pg_catalog.ucs_basic,
   "payer_phone_number" varchar(255) collate pg_catalog.ucs_basic not null,
   "normalized_payer_phone_number" varchar(20) collate pg_catalog.ucs_basic,
-  "payer_phone_number_is_masked" boolean not null default false,
+  "payer_is_masked" boolean not null default false,
   "payer_first_name" varchar(255) collate pg_catalog.ucs_basic,
   "payer_middle_name" varchar(255) collate pg_catalog.ucs_basic,
   "payer_last_name" varchar(255) collate pg_catalog.ucs_basic,
@@ -1363,7 +1365,7 @@ create table "payouts" (
   "currency" "currency_type" not null default 'KES',
   "status" "payout_status" not null default 'PENDING',
   "provider" varchar(50) collate pg_catalog.ucs_basic not null,
-  "phone_number" varchar(20) collate pg_catalog.ucs_basic not null,
+  "recipient_identifier" varchar(20) collate pg_catalog.ucs_basic not null,
   "receiver_party_public_name" varchar(255) collate pg_catalog.ucs_basic,
   "originator_conversation_id" varchar(100) collate pg_catalog.ucs_basic not null,
   "conversation_id" varchar(100) collate pg_catalog.ucs_basic,

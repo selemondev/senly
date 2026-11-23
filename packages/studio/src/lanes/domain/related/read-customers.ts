@@ -89,7 +89,7 @@ export const CUSTOMER_RELATIONS = {
 			...LIVE_PAYMENT_METHODS,
 		],
 		columns: { created: "created_at", lastUsed: "last_used_at" },
-		search: ["phone_number"],
+		search: ["payer_identifier"],
 		filters: {},
 		rows: (ctx, raw) =>
 			toPaymentMethodSummaries(ctx, raw as PaymentMethodRow[]),
@@ -113,7 +113,7 @@ export const CUSTOMER_RELATIONS = {
 		scope: ownedBy("customer_id"),
 		columns: { created: "created_at", amount: "amount", status: "status" },
 		search: [
-			"phone_number",
+			"recipient_identifier",
 			"receiver_party_public_name",
 			"provider_reference",
 		],

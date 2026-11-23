@@ -169,9 +169,9 @@ describe.skipIf(skip !== null)(
 			for (const [index, method] of METHODS.entries()) {
 				await kit.pool.query(
 					`insert into payment_methods
-					 (id, customer_id, payment_provider, phone_number, is_default, last_used_at,
+					 (id, customer_id, payment_provider, payer_type, payer_identifier, is_default, last_used_at,
 					  metadata, deleted, deleted_at, created_at, updated_at)
-					 values ($1, $2, 'DARAJA', $3, $4, $5, $6::jsonb, $7, $8, $9, $10)`,
+					 values ($1, $2, 'DARAJA', 'phone', $3, $4, $5, $6::jsonb, $7, $8, $9, $10)`,
 					[
 						method.id,
 						method.owner === null ? null : bare(customers[method.owner]),

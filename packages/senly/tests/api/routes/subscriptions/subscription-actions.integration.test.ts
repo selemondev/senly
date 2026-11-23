@@ -248,7 +248,10 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			const { customer, price } = await seedCustomerAndPrice(30_000);
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
-				phone_number: customer.phone_number ?? "+254700000000",
+				payer: {
+					type: "phone",
+					value: customer.phone_number ?? "+254700000000",
+				},
 				provider: PaymentProviders.DARAJA,
 			});
 
@@ -568,7 +571,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			const subscription = await scheduledWithoutMethod();
 			const methodId = randomUUID();
 			await kit.pool.query(
-				"insert into payment_methods (id, customer_id, payment_provider, phone_number, is_default, updated_at) values ($1, $2, 'DARAJA', '+254700000009', true, now())",
+				"insert into payment_methods (id, customer_id, payment_provider, payer_type, payer_identifier, is_default, updated_at) values ($1, $2, 'DARAJA', 'phone', '+254700000009', true, now())",
 				[methodId, stripPrefix(subscription.customer_id)],
 			);
 			await kit.pool.query(

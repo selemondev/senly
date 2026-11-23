@@ -86,7 +86,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			});
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
-				phone_number: phone,
+				payer: { type: "phone", value: phone },
 				provider: PaymentProviders.DARAJA,
 			});
 			const newPrice = async () => {

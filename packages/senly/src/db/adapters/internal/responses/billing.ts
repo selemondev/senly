@@ -388,7 +388,7 @@ export const paymentReceiptResponse = (result: DbPaymentReceipt) => ({
 	external_reference: result.external_reference,
 	payer_phone_number: result.payer_phone_number,
 	normalized_payer_phone_number: result.normalized_payer_phone_number,
-	payer_phone_number_is_masked: result.payer_phone_number_is_masked,
+	payer_is_masked: result.payer_is_masked,
 	payer_first_name: result.payer_first_name,
 	payer_middle_name: result.payer_middle_name,
 	payer_last_name: result.payer_last_name,

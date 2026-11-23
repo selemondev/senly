@@ -589,7 +589,7 @@ const seedPayoutsAndBalances = async (live: CustomerRow[]) => {
 			"currency",
 			"status",
 			"provider",
-			"phone_number",
+			"recipient_identifier",
 			"receiver_party_public_name",
 			"originator_conversation_id",
 			"conversation_id",

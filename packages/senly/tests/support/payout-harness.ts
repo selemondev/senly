@@ -235,7 +235,7 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 			customer_id: customer.id,
 			amount: seed.amount ?? PAYOUT_AMOUNT,
 			currency: Currency.KES,
-			phone_number: PAYOUT_PHONE,
+			recipient_identifier: PAYOUT_PHONE,
 			originator_conversation_id:
 				seed.originatorConversationId ?? `oc-${randomUUID()}`,
 			...(seed.description ? { description: seed.description } : {}),

@@ -45,7 +45,7 @@ export type InternalAdapterOptions = {
 	defaultBillingTimeZone?: string;
 	finalizationGraceMs?: number;
 	calculateLineTax?: LineTaxCalculator | undefined;
-	licenseKeySecret?: string | undefined;
+	instanceSecret?: string | undefined;
 	discountStacking?: DiscountStackingConfig | undefined;
 	runningPaymentMode?: () => "live" | "test" | "none";
 };
@@ -82,7 +82,7 @@ export const createBaseHelpers = (
 
 	const licenseKeys = createLicenseKeyVault({
 		ops: { findOne, findMany, update },
-		secret: options.licenseKeySecret,
+		secret: options.instanceSecret,
 		respond: licenseKeyResponse,
 	});
 

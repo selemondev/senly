@@ -171,7 +171,7 @@ describe.skipIf(skip !== null)(
 			const customer = await seedCustomer();
 			const methodId = randomUUID();
 			await kit.pool.query(
-				"insert into payment_methods (id, customer_id, payment_provider, phone_number, is_default, updated_at) values ($1, $2, 'DARAJA', '+254700000009', true, now())",
+				"insert into payment_methods (id, customer_id, payment_provider, payer_type, payer_identifier, is_default, updated_at) values ($1, $2, 'DARAJA', 'phone', '+254700000009', true, now())",
 				[methodId, stripPrefix(customer.id)],
 			);
 			const price = await seedPlan(30_000);

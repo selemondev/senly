@@ -700,7 +700,7 @@ export type PayoutRow = {
 	from_balance: boolean;
 	currency: string;
 	status: PayoutStatus;
-	phone_number: string;
+	recipient_identifier: string;
 	receiver_party_public_name: string | null;
 	originator_conversation_id: string;
 	conversation_id: string | null;
@@ -733,7 +733,7 @@ export type PaymentReceiptRow = {
 	external_reference: string | null;
 	payer_phone_number: string;
 	normalized_payer_phone_number: string | null;
-	payer_phone_number_is_masked: boolean;
+	payer_is_masked: boolean;
 	payer_first_name: string | null;
 	payer_middle_name: string | null;
 	payer_last_name: string | null;
@@ -869,7 +869,9 @@ export type PaymentMethodRow = {
 	id: string;
 	customer_id: string | null;
 	payment_provider: string;
-	phone_number: string;
+	payer_type: string;
+	payer_identifier: string;
+	payer_hash: string | null;
 	is_default: boolean;
 	last_used_at: Date | null;
 	metadata: unknown;
@@ -3212,10 +3214,10 @@ const toReceiptSummary = (
 	amount: row.amount,
 	currency: row.currency,
 	payerName: receiptPayerName(row),
-	payerPhone: row.payer_phone_number_is_masked
+	payerPhone: row.payer_is_masked
 		? redactMaskedPayerPhone(row.payer_phone_number)
 		: row.payer_phone_number,
-	payerPhoneMasked: row.payer_phone_number_is_masked,
+	payerPhoneMasked: row.payer_is_masked,
 	paybill: row.receiver_account_id,
 	invoiceId:
 		row.matched_invoice_id === null
@@ -3968,7 +3970,7 @@ const toPaymentMethodSummary = (
 	id: `${PAYMENT_METHOD_ID_PREFIX}${row.id}`,
 	state: paymentMethodStateOf(row),
 	provider: row.payment_provider,
-	phoneNumber: row.phone_number,
+	phoneNumber: row.payer_identifier,
 	customerId:
 		row.customer_id === null ? null : `${CUSTOMER_ID_PREFIX}${row.customer_id}`,
 	customerName,
@@ -4021,7 +4023,7 @@ export const readPaymentMethods = async (
 		query.search === undefined ? undefined : phoneSearchKey(query.search);
 	if (key !== undefined) {
 		filters.push({
-			field: "phone_number",
+			field: "payer_identifier",
 			value: caseFoldedPattern(key),
 			operator: "contains",
 		});
@@ -4041,7 +4043,7 @@ export const readPaymentMethods = async (
 		const rows = page as PaymentMethodRow[];
 
 		for (const row of rows) {
-			if (key === undefined || includesTerm(row.phone_number, key)) {
+			if (key === undefined || includesTerm(row.payer_identifier, key)) {
 				kept.push(row);
 			}
 		}
@@ -4191,7 +4193,7 @@ const readCustomerPaymentMethods = async (
 	].slice(0, CUSTOMER_DETAIL_RELATED_LIMIT);
 	return rows.map((row) => ({
 		id: `${PAYMENT_METHOD_ID_PREFIX}${row.id}`,
-		phoneNumber: row.phone_number,
+		phoneNumber: row.payer_identifier,
 		provider: row.payment_provider,
 		isDefault: row.is_default,
 		lastUsedAt: isoFromDate(row.last_used_at),
@@ -7673,9 +7675,9 @@ export const toPayoutSummary = (
 	amount: Number(row.amount),
 	currency: row.currency,
 	status: row.status,
-	phoneNumber: row.phone_number.startsWith("+")
-		? row.phone_number
-		: `+${row.phone_number}`,
+	phoneNumber: row.recipient_identifier.startsWith("+")
+		? row.recipient_identifier
+		: `+${row.recipient_identifier}`,
 	receiverName: row.receiver_party_public_name,
 	providerReference: row.provider_reference,
 	conversationId: row.conversation_id,
@@ -7742,7 +7744,7 @@ export const readPayouts = async (
 	if (query.search !== undefined) {
 		if (PHONE_TERM.test(query.search)) {
 			where.push({
-				field: "phone_number",
+				field: "recipient_identifier",
 				value: caseFoldedPattern(phoneSearchKey(query.search)),
 				operator: "contains",
 			});
@@ -8400,7 +8402,7 @@ const readSubscriptionExtras = async (
 				? null
 				: {
 						id: `${PAYMENT_METHOD_ID_PREFIX}${method.id}`,
-						phoneNumber: method.phone_number ?? "",
+						phoneNumber: method.payer_identifier ?? "",
 						isDefault: method.is_default ?? false,
 						deleted: method.deleted ?? false,
 					},

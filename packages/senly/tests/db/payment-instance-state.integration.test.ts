@@ -123,7 +123,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				provider_recorded_at: 1_795_339_800,
 				receiver_account_id: "600123",
 				payer_phone_number: "254708374149",
-				payer_phone_number_is_masked: false,
+				payer_is_masked: false,
 				payment_intent_id: `pi_${intentId}`,
 				raw_payload: {},
 			});
@@ -315,7 +315,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				provider_recorded_at: 1_795_340_700,
 				receiver_account_id: "600123",
 				payer_phone_number: "254708374149",
-				payer_phone_number_is_masked: false,
+				payer_is_masked: false,
 				raw_payload: {},
 			});
 

@@ -343,7 +343,7 @@ describe("Daraja C2B confirmation consistency", () => {
 			provider_recorded_at: callback.transaction_at,
 			receiver_account_id: callback.business_short_code,
 			payer_phone_number: callback.msisdn,
-			payer_phone_number_is_masked: false,
+			payer_is_masked: false,
 			matched_invoice_id: "inv_1",
 			payment_intent_id: paymentIntent.id,
 			raw_payload: {},

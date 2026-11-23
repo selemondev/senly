@@ -24,7 +24,7 @@ export const createLicenseKeyVault = (deps: LicenseKeyVaultDeps) => {
 	const instanceSecret = (): string => {
 		if (!secret) {
 			throw new Error(
-				"License keys are stored sealed and need the instance secret: pass it as the internal adapter's `licenseKeySecret` option.",
+				"License keys are stored sealed and need the instance secret: pass it as the internal adapter's `instanceSecret` option.",
 			);
 		}
 		return secret;

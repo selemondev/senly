@@ -125,7 +125,7 @@ describe.skipIf(skip !== null)(
 			});
 			await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
-				phone_number: `+2547${String(seq).padStart(8, "0")}`,
+				payer: { type: "phone", value: `+2547${String(seq).padStart(8, "0")}` },
 				provider: PaymentProviders.DARAJA,
 			});
 			const product = await kit.internalAdapter.createProduct(
@@ -728,9 +728,9 @@ describe.skipIf(skip !== null)(
 
 		test("paying an UNPAID subscription's uncollectible invoice with POST /invoices/:id/pay restores it to ACTIVE", async () => {
 			const seeded = await exhaustDunning();
-			const method = await kit.internalAdapter.findPaymentMethodByCustomerPhone(
+			const method = await kit.internalAdapter.findPaymentMethodByCustomerPayer(
 				seeded.customer.id,
-				seeded.customer.phone_number!,
+				{ type: "phone", value: seeded.customer.phone_number! },
 			);
 
 			const paid = await callRoute(payInvoice(routeLimiters), {

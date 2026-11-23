@@ -21,7 +21,6 @@ import {
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
 import { resetRedis } from "@/core/redis";
-import { paymentMethodCreateRequestSchema } from "@/core/schemas";
 import { tunnelEventsToken } from "@/core/security";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
@@ -159,13 +158,11 @@ describe.skipIf(unavailable !== null)(
 				phone_number: "+254708000003",
 				test_clock_id: clock.id,
 			});
-			const paymentMethod = await internalAdapter.createPaymentMethod(
-				paymentMethodCreateRequestSchema.parse({
-					customer_id: customer.id,
-					phone_number: "+254708000003",
-					provider: PaymentProviders.DARAJA,
-				}),
-			);
+			const paymentMethod = await internalAdapter.createPaymentMethod({
+				customer_id: customer.id,
+				payer: { type: "phone", value: "+254708000003" },
+				provider: PaymentProviders.DARAJA,
+			});
 			const invoice = await internalAdapter.createInvoice({
 				customer_id: customer.id,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,

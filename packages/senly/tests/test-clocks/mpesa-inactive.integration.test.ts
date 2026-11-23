@@ -11,7 +11,6 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import { paymentMethodCreateRequestSchema } from "@/core/schemas";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
@@ -41,13 +40,11 @@ describe.skipIf(skip !== null)(
 				phone_number: phone,
 				test_clock_id: clockId ?? undefined,
 			});
-			const paymentMethod = await internalAdapter.createPaymentMethod(
-				paymentMethodCreateRequestSchema.parse({
-					customer_id: customer.id,
-					phone_number: phone,
-					provider: PaymentProviders.DARAJA,
-				}),
-			);
+			const paymentMethod = await internalAdapter.createPaymentMethod({
+				customer_id: customer.id,
+				payer: { type: "phone", value: phone },
+				provider: PaymentProviders.DARAJA,
+			});
 			const invoice = await internalAdapter.createInvoice({
 				customer_id: customer.id,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,

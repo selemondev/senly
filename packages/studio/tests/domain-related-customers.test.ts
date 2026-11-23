@@ -170,7 +170,7 @@ describe.skipIf(skip !== null)(
 			].entries()) {
 				await kit.pool.query(
 					`insert into payouts
-					 (id, customer_id, amount, currency, status, provider, phone_number,
+					 (id, customer_id, amount, currency, status, provider, recipient_identifier,
 					  originator_conversation_id, succeeded_at, failed_at, created_at, updated_at)
 					 values ($1, $2, $3, 'KES', $4::payout_status, 'DARAJA', '+254700000001', $5,
 					  case when $4::payout_status = 'SUCCEEDED' then $6::timestamptz end,
@@ -194,8 +194,8 @@ describe.skipIf(skip !== null)(
 			].entries()) {
 				await kit.pool.query(
 					`insert into payment_methods
-					 (id, customer_id, payment_provider, phone_number, is_default, deleted, created_at, updated_at)
-					 values ($1, $2, 'DARAJA', $3, $4, $5, $6, now())`,
+					 (id, customer_id, payment_provider, payer_type, payer_identifier, is_default, deleted, created_at, updated_at)
+					 values ($1, $2, 'DARAJA', 'phone', $3, $4, $5, $6, now())`,
 					[
 						sid(KIND.method, index + 1),
 						bare(ada),

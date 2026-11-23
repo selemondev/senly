@@ -96,5 +96,33 @@ describe.skipIf(skip !== null)(
 				error: { cause: { message: expect.not.stringContaining("712345678") } },
 			});
 		});
+
+		test("a payment method created with a phone number stores a hashed phone payer and serves the number back", async () => {
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `pm-payer-${Date.now()}@example.com`,
+				first_name: "Wanjiru",
+			});
+
+			const created = await create({
+				customer_id: customer.id,
+				phone_number: "+254712345678",
+			});
+
+			expect(created).toMatchObject({
+				ok: true,
+				value: { phone_number: "+254712345678" },
+			});
+			const { rows } = await kit.pool.query(
+				"select payer_type, payer_identifier, payer_hash from payment_methods",
+			);
+			expect(rows).toEqual([
+				{
+					payer_type: "phone",
+					payer_identifier: "+254712345678",
+					payer_hash:
+						"886a750f6b8b82229fe22160e9659892d9496679ab1907cc422b14f4b4eb9565",
+				},
+			]);
+		});
 	},
 );

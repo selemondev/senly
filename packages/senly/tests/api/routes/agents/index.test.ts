@@ -46,7 +46,6 @@ import {
 	agentQuoteResponseSchema,
 	CheckoutSessionResponseSchema,
 	customerCreateSchema,
-	paymentMethodCreateRequestSchema,
 	priceCreateSchema,
 	productCreateRequestSchema,
 } from "@/core/schemas";
@@ -170,13 +169,11 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 				phone_number: "+254700000000",
 			}),
 		);
-		const paymentMethod = await kit.internalAdapter.createPaymentMethod(
-			paymentMethodCreateRequestSchema.parse({
-				customer_id: customer.id,
-				phone_number: "+254700000000",
-				provider: PaymentProviders.DARAJA,
-			}),
-		);
+		const paymentMethod = await kit.internalAdapter.createPaymentMethod({
+			customer_id: customer.id,
+			payer: { type: "phone", value: "+254700000000" },
+			provider: PaymentProviders.DARAJA,
+		});
 		const product = await kit.internalAdapter.createProduct(
 			productCreateRequestSchema.parse({
 				name: `Approval product ${suffix}`,
@@ -247,13 +244,11 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 				phone_number: "+254700000000",
 			}),
 		);
-		const paymentMethod = await kit.internalAdapter.createPaymentMethod(
-			paymentMethodCreateRequestSchema.parse({
-				customer_id: customer.id,
-				phone_number: "+254700000000",
-				provider: PaymentProviders.DARAJA,
-			}),
-		);
+		const paymentMethod = await kit.internalAdapter.createPaymentMethod({
+			customer_id: customer.id,
+			payer: { type: "phone", value: "+254700000000" },
+			provider: PaymentProviders.DARAJA,
+		});
 		const cancellationRaceIntent =
 			await kit.internalAdapter.createPaymentIntent({
 				amount: 100,

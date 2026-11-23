@@ -57,9 +57,7 @@ export const paymentReceiptSchema: any = pgTable(
 		normalizedPayerPhoneNumber: varchar("normalized_payer_phone_number", {
 			length: 20,
 		}),
-		payerPhoneNumberIsMasked: boolean("payer_phone_number_is_masked")
-			.notNull()
-			.default(false),
+		payerIsMasked: boolean("payer_is_masked").notNull().default(false),
 		payerFirstName: varchar("payer_first_name", { length: 255 }),
 		payerMiddleName: varchar("payer_middle_name", { length: 255 }),
 		payerLastName: varchar("payer_last_name", { length: 255 }),

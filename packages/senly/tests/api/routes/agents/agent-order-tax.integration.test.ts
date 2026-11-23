@@ -38,7 +38,6 @@ import {
 	agentQuoteResponseSchema,
 	CheckoutSessionResponseSchema,
 	customerCreateSchema,
-	paymentMethodCreateRequestSchema,
 	priceCreateSchema,
 	productCreateRequestSchema,
 } from "@/core/schemas";
@@ -204,13 +203,11 @@ describe.skipIf(skip !== null)(
 					phone_number: phone,
 				}),
 			);
-			const paymentMethod = await kit.internalAdapter.createPaymentMethod(
-				paymentMethodCreateRequestSchema.parse({
-					customer_id: customer.id,
-					phone_number: phone,
-					provider: PaymentProviders.DARAJA,
-				}),
-			);
+			const paymentMethod = await kit.internalAdapter.createPaymentMethod({
+				customer_id: customer.id,
+				payer: { type: "phone", value: phone },
+				provider: PaymentProviders.DARAJA,
+			});
 			const price = await seedTaxedPrice(unitAmount, 16);
 			const identity = agentIdentityResponseSchema.parse(
 				await invoke(createAgentIdentity(rateLimiters), context, {

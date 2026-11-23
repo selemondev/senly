@@ -24,7 +24,6 @@ import {
 	handleInvoiceAutoCharge,
 	handlePaymentCallbackDurable,
 } from "@/core/queue/workers/worker";
-import { paymentMethodCreateRequestSchema } from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -534,13 +533,11 @@ describe.skipIf(skip !== null)(
 
 		test("POST /invoices/:id/pay on an OPEN invoice whose intent already SUCCEEDED settles it instead of charging again", async () => {
 			const { customer, invoiceId } = await succeededButUnsettled();
-			const paymentMethod = await kit.internalAdapter.createPaymentMethod(
-				paymentMethodCreateRequestSchema.parse({
-					customer_id: customer.id,
-					phone_number: customer.phone_number,
-					provider: PaymentProviders.DARAJA,
-				}),
-			);
+			const paymentMethod = await kit.internalAdapter.createPaymentMethod({
+				customer_id: customer.id,
+				payer: { type: "phone", value: customer.phone_number! },
+				provider: PaymentProviders.DARAJA,
+			});
 
 			const response = (await (
 				payInvoice(rateLimiters) as unknown as (

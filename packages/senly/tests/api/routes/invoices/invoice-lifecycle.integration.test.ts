@@ -276,7 +276,7 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 		const { customer, invoice } = await seedDraft([1_000]);
 		const method = await kit.internalAdapter.createPaymentMethod({
 			customer_id: customer.id,
-			phone_number: customer.phone_number ?? "+254700000000",
+			payer: { type: "phone", value: customer.phone_number ?? "+254700000000" },
 			provider: PaymentProviders.DARAJA,
 		});
 		await kit.internalAdapter.finalizeInvoice(invoice.id);

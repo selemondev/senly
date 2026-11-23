@@ -66,7 +66,7 @@ type ReceiptFields = Pick<
 	| "payer_last_name"
 	| "payer_phone_number"
 	| "normalized_payer_phone_number"
-	| "payer_phone_number_is_masked"
+	| "payer_is_masked"
 	| "matched_invoice_id"
 	| "payment_intent_id"
 > & { raw_payload: unknown; created_at: number | Date };
@@ -108,7 +108,7 @@ export const findStkPaymentIntentForReceipt = async (
 		| "payment_reference"
 		| "amount"
 		| "normalized_payer_phone_number"
-		| "payer_phone_number_is_masked"
+		| "payer_is_masked"
 	> & { provider_recorded_at: Date | number },
 	statuses: ReadonlyArray<PaymentIntentStatus> = STK_RECEIPT_STATUSES,
 	phoneMatch: "strict" | "lenient" = "strict",
@@ -691,7 +691,7 @@ export const creditPaymentReceipt = async (
 						payment_reference: row.payment_reference,
 						amount: row.amount,
 						normalized_payer_phone_number: row.normalized_payer_phone_number,
-						payer_phone_number_is_masked: row.payer_phone_number_is_masked,
+						payer_is_masked: row.payer_is_masked,
 						provider_recorded_at: row.provider_recorded_at,
 					},
 					undefined,

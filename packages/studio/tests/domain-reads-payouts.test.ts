@@ -21,7 +21,7 @@ const row = (tail: number, patch: Partial<PayoutRow> = {}): PayoutRow => ({
 	currency: "KES",
 	status: "PENDING",
 	from_balance: false,
-	phone_number: "254712345678",
+	recipient_identifier: "254712345678",
 	receiver_party_public_name: null,
 	originator_conversation_id: `orig-${tail}`,
 	conversation_id: null,
@@ -155,7 +155,7 @@ describe("readPayouts", () => {
 		expect(calls).toHaveLength(1);
 		expect(where).toEqual([
 			{
-				field: "phone_number",
+				field: "recipient_identifier",
 				value: term === "0712" ? "712" : "712345678",
 				operator: "contains",
 			},

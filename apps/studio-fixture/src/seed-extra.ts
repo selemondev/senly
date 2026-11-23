@@ -3112,7 +3112,7 @@ const PAYMENT_RECEIPT_COLUMNS = [
 	"external_reference",
 	"payer_phone_number",
 	"normalized_payer_phone_number",
-	"payer_phone_number_is_masked",
+	"payer_is_masked",
 	"payer_first_name",
 	"payer_middle_name",
 	"payer_last_name",

@@ -327,7 +327,7 @@ describe.skipIf(skip !== null)(
 			const customer = await seedCustomer();
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
-				phone_number: "+254711111111",
+				payer: { type: "phone", value: "+254711111111" },
 				provider: PaymentProviders.DARAJA,
 			});
 			const draft = await kit.internalAdapter.createInvoice({
@@ -373,7 +373,7 @@ describe.skipIf(skip !== null)(
 				} = await seedPlans([30_000]);
 				const method = await kit.internalAdapter.createPaymentMethod({
 					customer_id: customer.id,
-					phone_number: "+254711111111",
+					payer: { type: "phone", value: "+254711111111" },
 					provider: PaymentProviders.DARAJA,
 				});
 				const post = (body: Record<string, unknown>, key: string) =>
@@ -450,7 +450,7 @@ describe.skipIf(skip !== null)(
 				const price = await seedOneTimePrice();
 				const method = await kit.internalAdapter.createPaymentMethod({
 					customer_id: customer.id,
-					phone_number: "+254711111111",
+					payer: { type: "phone", value: "+254711111111" },
 					provider: PaymentProviders.DARAJA,
 				});
 				const post = (body: Record<string, unknown>, key: string) =>

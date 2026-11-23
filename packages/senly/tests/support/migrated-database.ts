@@ -132,7 +132,12 @@ const internalAdapterOn = async (
 	const options = { version: "2026-08-27" } as unknown as SenlyOptions;
 	// SAFETY: drizzleAdapter's factory returns the DBAdapter its options describe.
 	const adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
-	return { adapter, internal: createInternalAdapter(adapter) };
+	return {
+		adapter,
+		internal: createInternalAdapter(adapter, {
+			instanceSecret: "migrated-database-instance-secret-0123456789",
+		}),
+	};
 };
 
 const migrateWith = (dialect: "postgres" | "mysql", query: QueryFn) => {

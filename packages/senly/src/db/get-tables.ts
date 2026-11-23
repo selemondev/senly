@@ -909,12 +909,29 @@ const getLegacyTables = (): SenlyDBSchema => {
 					sortable: true,
 				},
 
-				phoneNumber: {
+				payerType: {
 					type: "string",
-					fieldName: "phone_number",
+					fieldName: "payer_type",
+					required: true,
+					validator: { input: z.string().max(32), output: z.string() },
+				},
+
+				payerIdentifier: {
+					type: "string",
+					fieldName: "payer_identifier",
 					required: true,
 					sortable: true,
-					validator: { input: z.string().max(20), output: z.string() },
+					validator: { input: z.string().max(255), output: z.string() },
+				},
+
+				payerHash: {
+					type: "string",
+					fieldName: "payer_hash",
+					required: false,
+					validator: {
+						input: z.string().max(64).nullable().optional(),
+						output: z.string().nullable(),
+					},
 				},
 
 				isDefault: {
@@ -994,9 +1011,9 @@ const getLegacyTables = (): SenlyDBSchema => {
 						fields: ["customerId", "isDefault", "deleted"],
 					},
 					{
-						name: "payment_method_customer_phone_idx",
+						name: "payment_method_customer_payer_idx",
 						unique: true,
-						fields: ["customerId", "phoneNumber"],
+						fields: ["customerId", "payerType", "payerIdentifier"],
 					},
 				],
 			},
@@ -5395,9 +5412,9 @@ const getLegacyTables = (): SenlyDBSchema => {
 					},
 				},
 
-				payerPhoneNumberIsMasked: {
+				payerIsMasked: {
 					type: "boolean",
-					fieldName: "payer_phone_number_is_masked",
+					fieldName: "payer_is_masked",
 					required: true,
 					defaultValue: false,
 					validator: {

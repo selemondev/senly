@@ -24,6 +24,7 @@ import { runWithTransaction } from "@/core/context";
 import { runWithClock } from "@/core/context/clock";
 import type { EventDataFor } from "@/core/db/adapters/internal/adapter-event-types";
 import { violatesConstraint } from "@/core/idempotency";
+import { phonePayer } from "@/core/payments/payer-identifier";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import type {
 	CustomerPortalInvoice,
@@ -622,15 +623,15 @@ const makeDefaultPaymentMethod = async (
 		}
 
 		let method = options.phoneNumber
-			? await internalAdapter.findPaymentMethodByCustomerPhone(
+			? await internalAdapter.findPaymentMethodByCustomerPayer(
 					customerId,
-					options.phoneNumber,
+					phonePayer(options.phoneNumber),
 				)
 			: await internalAdapter.findPaymentMethodById(methodId);
 		if (!method && options.phoneNumber) {
 			method = await internalAdapter.createPaymentMethod({
 				customer_id: customerId,
-				phone_number: options.phoneNumber,
+				payer: phonePayer(options.phoneNumber),
 				provider: PaymentProviders.DARAJA,
 			});
 			events.push(
@@ -734,7 +735,7 @@ export const commitDefaultChange = async (
 	).catch((error: unknown) => {
 		if (
 			options.phoneNumber &&
-			violatesConstraint(error, "payment_method_customer_phone_idx")
+			violatesConstraint(error, "payment_method_customer_payer_idx")
 		) {
 			return makeDefaultPaymentMethod(ctx, portal, methodId, options);
 		}

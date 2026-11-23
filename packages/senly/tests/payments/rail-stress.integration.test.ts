@@ -1599,7 +1599,7 @@ describe.skipIf(skip !== null)(
 				provider_recorded_at: Math.floor(Date.now() / 1000),
 				receiver_account_id: "174379",
 				payer_phone_number: "254708374149",
-				payer_phone_number_is_masked: false,
+				payer_is_masked: false,
 				raw_payload: { verification: { reason: "pending" } },
 			});
 

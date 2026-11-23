@@ -125,7 +125,7 @@ export const paymentMethodResponse = (result: DbPaymentMethod) => ({
 	customer_id: result.customer_id
 		? addPrefix("customers", result.customer_id)
 		: null,
-	phone_number: result.phone_number,
+	phone_number: result.payer_identifier,
 	provider: result.payment_provider,
 	is_default: result.is_default,
 	metadata: result.metadata as PaymentMethodResponse["metadata"],

@@ -210,7 +210,7 @@ describe.skipIf(skip !== null)(
 			});
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
-				phone_number: "+254711111111",
+				payer: { type: "phone", value: "+254711111111" },
 				provider: PaymentProviders.DARAJA,
 			});
 			const draft = await kit.internalAdapter.createInvoice({

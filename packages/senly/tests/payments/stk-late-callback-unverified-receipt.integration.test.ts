@@ -467,7 +467,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				provider_recorded_at: Math.floor(Date.now() / 1000),
 				receiver_account_id: "600000",
 				payer_phone_number: `+${PHONE}`,
-				payer_phone_number_is_masked: false,
+				payer_is_masked: false,
 				raw_payload: {},
 			});
 			const { checkout, merchant } = await onTimeSuccessCallback(receipt);
@@ -748,7 +748,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				provider_recorded_at: Math.floor(Date.now() / 1000),
 				receiver_account_id: "600000",
 				payer_phone_number: `+${PHONE}`,
-				payer_phone_number_is_masked: false,
+				payer_is_masked: false,
 				raw_payload: {},
 			});
 			const { intentId } = await lateCallbackOnSettledPayment(receipt);

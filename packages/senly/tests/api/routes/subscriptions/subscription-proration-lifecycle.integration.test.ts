@@ -136,7 +136,10 @@ describe.skipIf(skip !== null)(
 			const customer = await seedCustomer();
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
-				phone_number: customer.phone_number ?? "+254700000000",
+				payer: {
+					type: "phone",
+					value: customer.phone_number ?? "+254700000000",
+				},
 				provider: PaymentProviders.DARAJA,
 			});
 			return kit.internalAdapter.createSubscription({

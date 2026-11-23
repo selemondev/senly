@@ -15,7 +15,11 @@ export const paymentMethodSchema = defineTable(
 		paymentProvider: column
 			.string("payment_provider", { length: 50 })
 			.notNull(),
-		phoneNumber: column.string("phone_number", { length: 20 }).notNull(),
+		payerType: column.string("payer_type", { length: 32 }).notNull(),
+		payerIdentifier: column
+			.string("payer_identifier", { length: 255 })
+			.notNull(),
+		payerHash: column.string("payer_hash", { length: 64 }),
 		isDefault: column.boolean("is_default").default(false).notNull(),
 		lastUsedAt: column.timestamptz("last_used_at"),
 		metadata: column.json("metadata"),
@@ -35,10 +39,10 @@ export const paymentMethodSchema = defineTable(
 		paymentMethodCustomerDefaultIdxIndex: index(
 			"payment_method_customer_default_idx",
 		).on(table.customerId, table.isDefault, table.deleted),
-		paymentMethodCustomerPhoneIdxUnique: unique(
-			"payment_method_customer_phone_idx",
+		paymentMethodCustomerPayerIdxUnique: unique(
+			"payment_method_customer_payer_idx",
 		)
-			.on(table.customerId, table.phoneNumber)
+			.on(table.customerId, table.payerType, table.payerIdentifier)
 			.when(table.deleted.eq(false)),
 		paymentMethodSingleDefaultIdxUnique: unique(
 			"payment_method_single_default_idx",
