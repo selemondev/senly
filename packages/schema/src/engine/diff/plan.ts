@@ -396,16 +396,18 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 		const reason =
 			renamed.has(from) || [...renamed.values()].includes(to)
 				? "another rename in this migration already names one of them"
-				: renameMismatch({
-						dialect,
-						from,
-						to,
-						table: tables.get(to),
-						old: liveTables.get(from),
-						declared,
-						live,
-						owners,
-					});
+				: input.retiring?.includes(from)
+					? `a migration step drops "${from}" after this plan`
+					: renameMismatch({
+							dialect,
+							from,
+							to,
+							table: tables.get(to),
+							old: liveTables.get(from),
+							declared,
+							live,
+							owners,
+						});
 		if (reason !== null) throw new RenameError(from, to, reason);
 		renamed.set(from, to);
 	}

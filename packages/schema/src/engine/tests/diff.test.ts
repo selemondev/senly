@@ -631,6 +631,47 @@ describe("diffSchema", () => {
 		);
 
 		it.each(["postgres", "mysql"] as const)(
+			"still refuses a %s table whose object names clash with a retiring table",
+			(dialect) => {
+				const { live } = legacy(dialect);
+				const plan = diffSchema({
+					schema,
+					live,
+					dialect,
+					retiring: ["legacy_accounts"],
+				});
+				expect(plan.refusals.length).toBeGreaterThan(0);
+				expect(
+					plan.refusals.every((refusal) =>
+						refusal.reason.includes('on "legacy_accounts"'),
+					),
+				).toBe(true);
+			},
+		);
+
+		it.each(["postgres", "mysql"] as const)(
+			"rejects a %s rename of a table a migration step retires",
+			(dialect) => {
+				const { live } = legacy(dialect);
+				expect(() =>
+					diffSchema({
+						schema,
+						live,
+						dialect,
+						retiring: ["legacy_accounts"],
+						renames: [{ from: "legacy_accounts", to: "accounts" }],
+					}),
+				).toThrow(
+					new RenameError(
+						"legacy_accounts",
+						"accounts",
+						'a migration step drops "legacy_accounts" after this plan',
+					),
+				);
+			},
+		);
+
+		it.each(["postgres", "mysql"] as const)(
 			"rejects a %s pair that matches no refused rename and names it",
 			(dialect) => {
 				const { live } = legacy(dialect);
