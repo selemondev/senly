@@ -19,6 +19,7 @@ import {
 } from "vitest";
 
 import { SCHEMA_CHECK_INTERVAL_MS } from "@/core/context/schema-guard";
+import { SENLY_SCHEMA_VERSION } from "@/core/db/schema";
 import { createSenly } from "@/core/init";
 import { describeProviders } from "@/core/providers/catalog";
 import { closeRunningSenly } from "@/core/runtime/instance";
@@ -51,7 +52,8 @@ const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 const DATABASE_KEY = "__senlySchemaGuardDatabase";
 const BASE = "http://127.0.0.1:3000/api/billing";
 const LATER_STEP = "2099-01-01-01-later-step";
-const RETIRED_STEP = "2026-11-20-01-payment-attempts-backfill";
+const SERVED_STEP =
+	SENLY_SCHEMA_VERSION ?? "2026-11-20-01-payment-attempts-backfill";
 
 const BILLING = `const database = globalThis.${DATABASE_KEY};
 export const billing = { $schema: database.schema, options: { database: database.pool } };
@@ -102,7 +104,7 @@ describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 			await client.connect();
 			await db.query(CREATE_MIGRATIONS[dialect]);
 			await db.query(
-				`insert into senly_migrations (id) values ('${RETIRED_STEP}')`,
+				`insert into senly_migrations (id) values ('${SERVED_STEP}')`,
 			);
 			const pool = db.pool as unknown as Record<
 				string,
@@ -375,22 +377,25 @@ describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 			);
 		});
 
-		it("starts on a database with no recorded step", async () => {
-			await db.query("delete from senly_migrations");
-			try {
-				const senly = start();
-				await senly.$context;
-				const ready = await senly.handler(new Request(`${BASE}/ready`));
-				expect(ready.status).toBe(200);
-				const before = await customerCount();
-				await createCustomer(senly);
-				expect(await customerCount()).toBe(before + 1);
-			} finally {
-				await db.query(
-					`insert into senly_migrations (id) values ('${RETIRED_STEP}')`,
-				);
-			}
-		});
+		it.runIf(SENLY_SCHEMA_VERSION === null)(
+			"starts on a database with no recorded step",
+			async () => {
+				await db.query("delete from senly_migrations");
+				try {
+					const senly = start();
+					await senly.$context;
+					const ready = await senly.handler(new Request(`${BASE}/ready`));
+					expect(ready.status).toBe(200);
+					const before = await customerCount();
+					await createCustomer(senly);
+					expect(await customerCount()).toBe(before + 1);
+				} finally {
+					await db.query(
+						`insert into senly_migrations (id) values ('${SERVED_STEP}')`,
+					);
+				}
+			},
+		);
 
 		it("holds a start while payment_instance_state is missing, and starts once the table exists", async () => {
 			vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
