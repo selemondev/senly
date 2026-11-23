@@ -12,6 +12,7 @@ import {
 	CONFIRMABLE_PAYMENT_INTENT_STATUSES,
 	UPDATABLE_PAYMENT_INTENT_STATUSES,
 } from "@/core/db/adapters/internal/adapter-statuses";
+import { latestAttemptsOf } from "@/core/db/adapters/internal/payment-attempts";
 import { paymentIntentResponse } from "@/core/db/adapters/internal/responses/billing";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
@@ -401,9 +402,7 @@ export const createPaymentIntentsMethods = (
 							!source.supersededOnly ||
 							row.metadata?.cancellation_reason === "payment_superseded",
 					);
-					const latest = await internalAdapter.findLatestPaymentAttempts(
-						rows.map((row) => row.id),
-					);
+					const latest = await latestAttemptsOf(findMany, rows);
 					for (const row of rows) {
 						const at = latest
 							.get(addPrefix("payment_intents", row.id))
