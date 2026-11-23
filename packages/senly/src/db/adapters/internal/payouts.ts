@@ -39,7 +39,7 @@ export const payoutResponse = (result: DbPayout): PayoutRecord => ({
 	amount: result.amount,
 	currency: result.currency,
 	status: result.status,
-	provider: result.payment_provider,
+	provider: result.provider,
 	from_balance: result.from_balance,
 	phone_number: result.phone_number,
 	receiver_party_public_name: result.receiver_party_public_name,
@@ -81,7 +81,7 @@ export const createPayoutMethods = (
 				idempotency_key: payout.idempotency_key ?? null,
 				metadata: payout.metadata ?? {},
 				status: "PENDING",
-				payment_provider: "DARAJA",
+				provider: "DARAJA",
 				test_clock_id: await deps.customerTestClockId(payout.customer_id),
 				...deps.createTimestampPair(),
 			});

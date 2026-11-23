@@ -40,7 +40,7 @@ export const refundSchema: any = pgTable(
 		currency: currencyType("currency").notNull().default("KES"),
 		reason: refundReason("reason").notNull().default("OTHER"),
 		status: refundStatus("status").notNull().default("PENDING"),
-		paymentProvider: varchar("payment_provider", { length: 50 }).notNull(),
+		provider: varchar("provider", { length: 50 }).notNull(),
 		providerReference: varchar("provider_reference", { length: 255 }),
 		providerMetadata: jsonb("provider_metadata"),
 		idempotencyKey: varchar("idempotency_key", { length: 255 }),

@@ -144,7 +144,7 @@ export const createProviderRecordsMethods = (
 				[
 					{ field: "provider_reference", value: checkoutRequestId },
 					{ field: "kind", value: ProviderCallbackKind.STK },
-					{ field: "result_code", value: "0" },
+					{ field: "provider_code", value: "0" },
 					{ field: "outcome", value: ProviderCallbackOutcome.FAILED },
 				],
 				{ limit: 10, sortBy: { field: "created_at", direction: "asc" } },

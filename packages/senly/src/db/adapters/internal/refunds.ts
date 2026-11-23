@@ -73,7 +73,7 @@ export const createRefundsMethods = (
 							succeeded_at: external_reversal.reversed_at,
 						}
 					: { status: RefundStatus.PENDING }),
-				payment_provider: provider,
+				provider,
 				metadata: refund.metadata ?? {},
 				...timestamps,
 			});

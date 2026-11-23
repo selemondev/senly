@@ -12,25 +12,7 @@ export const providerCallbackSchema = defineTable(
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		provider: column.string("provider", { length: 50 }).notNull(),
 		route: column.string("route", { length: 255 }).notNull(),
-		kind: column
-			.enum(
-				"kind",
-				[
-					"stk",
-					"transaction_status",
-					"transaction_status_timeout",
-					"reversal",
-					"b2c_result",
-					"account_balance_result",
-					"c2b_validation",
-					"c2b_confirmation",
-					"pull",
-					"unknown",
-				] as const,
-				{ enumName: "provider_callback_kind" },
-			)
-			.default("unknown")
-			.notNull(),
+		kind: column.string("kind", { length: 50 }).default("unknown").notNull(),
 		sourceIp: column.string("source_ip", { length: 64 }),
 		headers: column.json("headers").notNull(),
 		tokenPresent: column.boolean("token_present").default(false).notNull(),
@@ -58,7 +40,7 @@ export const providerCallbackSchema = defineTable(
 			.default("received")
 			.notNull(),
 		outcomeCode: column.string("outcome_code", { length: 100 }),
-		resultCode: column.string("result_code", { length: 20 }),
+		providerCode: column.string("provider_code", { length: 20 }),
 		providerReference: column.string("provider_reference", { length: 255 }),
 		receiptNumber: column.string("receipt_number", { length: 64 }),
 		amount: column.integer("amount"),

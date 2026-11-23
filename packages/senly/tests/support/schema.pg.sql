@@ -91,8 +91,6 @@ create type "benefit_oauth_provider" as enum ('DISCORD', 'GITHUB_REPOSITORY');
 
 create type "test_clock_status" as enum ('READY', 'ADVANCING', 'FAILED');
 
-create type "provider_callback_kind" as enum ('stk', 'transaction_status', 'transaction_status_timeout', 'reversal', 'b2c_result', 'account_balance_result', 'c2b_validation', 'c2b_confirmation', 'pull', 'unknown');
-
 create type "provider_callback_outcome" as enum ('received', 'processed', 'duplicate', 'unmatched', 'refused', 'dropped', 'failed', 'interim_result');
 
 create type "credit_note_status" as enum ('ISSUED', 'VOID');
@@ -1061,7 +1059,7 @@ create table "transactions" (
   "currency" "currency_type" not null default 'KES',
   "type" "transaction_type" not null default 'PAYMENT',
   "status" "transaction_status" not null default 'PENDING',
-  "payment_provider" varchar(50) collate pg_catalog.ucs_basic not null,
+  "provider" varchar(50) collate pg_catalog.ucs_basic not null,
   "provider_reference" varchar(255) collate pg_catalog.ucs_basic not null,
   "provider_metadata" jsonb,
   "description" text collate pg_catalog.ucs_basic,
@@ -1085,7 +1083,7 @@ create unique index "transactions_provider_reference_idx" on "transactions" ("pr
 
 create table "payment_receipts" (
   "id" uuid not null primary key,
-  "payment_provider" varchar(50) collate pg_catalog.ucs_basic not null,
+  "provider" varchar(50) collate pg_catalog.ucs_basic not null,
   "provider_transaction_id" varchar(255) collate pg_catalog.ucs_basic not null,
   "payment_reference" varchar(255) collate pg_catalog.ucs_basic not null,
   "amount" integer not null,
@@ -1123,7 +1121,7 @@ create index "payment_receipts_payment_intent_idx" on "payment_receipts" ("payme
 
 create index "payment_receipts_transaction_record_idx" on "payment_receipts" ("transaction_record_id");
 
-create unique index "payment_receipts_provider_transaction_idx" on "payment_receipts" ("payment_provider", "provider_transaction_id");
+create unique index "payment_receipts_provider_transaction_idx" on "payment_receipts" ("provider", "provider_transaction_id");
 
 create table "provider_event_records" (
   "id" uuid not null primary key,
@@ -1317,7 +1315,7 @@ create table "refunds" (
   "currency" "currency_type" not null default 'KES',
   "reason" "refund_reason" not null default 'OTHER',
   "status" "refund_status" not null default 'PENDING',
-  "payment_provider" varchar(50) collate pg_catalog.ucs_basic not null,
+  "provider" varchar(50) collate pg_catalog.ucs_basic not null,
   "provider_reference" varchar(255) collate pg_catalog.ucs_basic,
   "provider_metadata" jsonb,
   "idempotency_key" varchar(255) collate pg_catalog.ucs_basic,
@@ -1364,7 +1362,7 @@ create table "payouts" (
   "from_balance" boolean not null default false,
   "currency" "currency_type" not null default 'KES',
   "status" "payout_status" not null default 'PENDING',
-  "payment_provider" varchar(50) collate pg_catalog.ucs_basic not null,
+  "provider" varchar(50) collate pg_catalog.ucs_basic not null,
   "phone_number" varchar(20) collate pg_catalog.ucs_basic not null,
   "receiver_party_public_name" varchar(255) collate pg_catalog.ucs_basic,
   "originator_conversation_id" varchar(100) collate pg_catalog.ucs_basic not null,
@@ -1830,7 +1828,7 @@ create table "provider_callbacks" (
   "id" uuid not null primary key,
   "provider" varchar(50) collate pg_catalog.ucs_basic not null,
   "route" varchar(255) collate pg_catalog.ucs_basic not null,
-  "kind" "provider_callback_kind" not null default 'unknown',
+  "kind" varchar(50) collate pg_catalog.ucs_basic not null default 'unknown',
   "source_ip" varchar(64) collate pg_catalog.ucs_basic,
   "headers" jsonb not null,
   "token_present" boolean not null default false,
@@ -1842,7 +1840,7 @@ create table "provider_callbacks" (
   "response_body" jsonb,
   "outcome" "provider_callback_outcome" not null default 'received',
   "outcome_code" varchar(100) collate pg_catalog.ucs_basic,
-  "result_code" varchar(20) collate pg_catalog.ucs_basic,
+  "provider_code" varchar(20) collate pg_catalog.ucs_basic,
   "provider_reference" varchar(255) collate pg_catalog.ucs_basic,
   "receipt_number" varchar(64) collate pg_catalog.ucs_basic,
   "amount" integer,

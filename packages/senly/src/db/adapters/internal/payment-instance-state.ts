@@ -99,7 +99,7 @@ export const createPaymentInstanceStateMethods = (
 				{ field: "provider", value: provider },
 			])) ||
 			(await hasRow("payment_receipts", [
-				{ field: "payment_provider", value: provider },
+				{ field: "provider", value: provider },
 			])) ||
 			(await hasRow("provider_callbacks", [
 				{ field: "provider", value: provider },

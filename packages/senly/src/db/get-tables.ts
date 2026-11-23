@@ -5138,9 +5138,9 @@ const getLegacyTables = (): SenlyDBSchema => {
 					index: true,
 				},
 
-				paymentProvider: {
+				provider: {
 					type: "string",
-					fieldName: "payment_provider",
+					fieldName: "provider",
 					required: true,
 					sortable: true,
 				},
@@ -5276,9 +5276,9 @@ const getLegacyTables = (): SenlyDBSchema => {
 					validator: { output: z.uuid() },
 				},
 
-				paymentProvider: {
+				provider: {
 					type: "string",
-					fieldName: "payment_provider",
+					fieldName: "provider",
 					required: true,
 					sortable: true,
 				},
@@ -5522,7 +5522,7 @@ const getLegacyTables = (): SenlyDBSchema => {
 					{
 						name: "payment_receipts_provider_transaction_idx",
 						unique: true,
-						fields: ["paymentProvider", "providerTransactionId"],
+						fields: ["provider", "providerTransactionId"],
 					},
 					{
 						name: "payment_receipts_payment_reference_idx",

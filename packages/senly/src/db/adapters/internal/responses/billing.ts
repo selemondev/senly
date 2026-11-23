@@ -342,7 +342,7 @@ export const refundResponse = (result: DbRefund): RefundResponse => ({
 	currency: result.currency,
 	reason: result.reason,
 	status: result.status,
-	provider: result.payment_provider,
+	provider: result.provider,
 	provider_reference: result.provider_reference,
 	provider_metadata: result.provider_metadata,
 	idempotency_key: result.idempotency_key,
@@ -365,7 +365,7 @@ export const transactionResponse = (result: DbTransaction) => ({
 	amount: result.amount,
 	type: result.type,
 	status: result.status,
-	payment_provider: result.payment_provider,
+	payment_provider: result.provider,
 	provider_reference: result.provider_reference,
 	provider_metadata: result.provider_metadata as UnknownRecord | null,
 	description: result.description,
@@ -376,7 +376,7 @@ export const transactionResponse = (result: DbTransaction) => ({
 
 export const paymentReceiptResponse = (result: DbPaymentReceipt) => ({
 	id: result.id,
-	provider: result.payment_provider,
+	provider: result.provider,
 	provider_transaction_id: result.provider_transaction_id,
 	payment_reference: result.payment_reference,
 	amount: result.amount,

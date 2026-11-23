@@ -260,7 +260,7 @@ const outcomePatch = (fields: CallbackLogOutcome): ProviderCallbackPatch => {
 		outcome: settled ? fields.outcome : undefined,
 		kind: fields.kind,
 		outcome_code: capped(fields.outcome_code, 100),
-		result_code:
+		provider_code:
 			fields.result_code === undefined
 				? undefined
 				: fields.result_code === null

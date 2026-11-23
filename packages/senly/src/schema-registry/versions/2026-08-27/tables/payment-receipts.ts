@@ -11,9 +11,7 @@ export const paymentReceiptSchema = defineTable(
 	"payment_receipts",
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-		paymentProvider: column
-			.string("payment_provider", { length: 50 })
-			.notNull(),
+		provider: column.string("provider", { length: 50 }).notNull(),
 		providerTransactionId: column
 			.string("provider_transaction_id", { length: 255 })
 			.notNull(),
@@ -77,7 +75,7 @@ export const paymentReceiptSchema = defineTable(
 		).on(table.transactionRecordId),
 		paymentReceiptsProviderTransactionIdxUnique: unique(
 			"payment_receipts_provider_transaction_idx",
-		).on(table.paymentProvider, table.providerTransactionId),
+		).on(table.provider, table.providerTransactionId),
 		paymentReceiptsAmountCheck: positive(
 			"payment_receipts_amount_check",
 			table.amount,

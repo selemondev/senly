@@ -32,7 +32,7 @@ export const paymentReceiptSchema: any = pgTable(
 			.primaryKey()
 			.notNull()
 			.$defaultFn(() => uuidv7()),
-		paymentProvider: varchar("payment_provider", { length: 50 }).notNull(),
+		provider: varchar("provider", { length: 50 }).notNull(),
 		providerTransactionId: varchar("provider_transaction_id", {
 			length: 255,
 		}).notNull(),
@@ -106,7 +106,7 @@ export const paymentReceiptSchema: any = pgTable(
 			table.transactionRecordId,
 		),
 		uniqueIndex("payment_receipts_provider_transaction_idx").on(
-			table.paymentProvider,
+			table.provider,
 			table.providerTransactionId,
 		),
 		check("payment_receipts_amount_check", sql.raw('"amount" > 0')),

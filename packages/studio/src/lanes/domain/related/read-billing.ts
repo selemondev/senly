@@ -74,7 +74,7 @@ const CALLBACK_COLUMNS = { created: "created_at", outcome: "outcome" } as const;
 const CALLBACK_SEARCH = [
 	"provider_reference",
 	"receipt_number",
-	"result_code",
+	"provider_code",
 	"outcome_code",
 ] as const;
 
@@ -251,7 +251,7 @@ export const BILLING_RELATIONS = {
 					{
 						id: `ref_${row.id}`,
 						payment_intent_id: `pi_${row.payment_intent_id}`,
-						provider: row.payment_provider,
+						provider: row.provider,
 						amount: Number(row.amount),
 						currency: row.currency,
 						reason: row.reason,

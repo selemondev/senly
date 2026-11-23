@@ -39,7 +39,7 @@ export const createPaymentReceiptsMethods = (
 				}
 				const timestamps = createTimestampPair();
 				const result = await create("payment_receipts", {
-					payment_provider: receipt.provider,
+					provider: receipt.provider,
 					provider_transaction_id: receipt.provider_transaction_id,
 					payment_reference: receipt.payment_reference,
 					amount: receipt.amount,
@@ -70,7 +70,7 @@ export const createPaymentReceiptsMethods = (
 			providerTransactionId,
 		) => {
 			const result = await findOne("payment_receipts", [
-				{ field: "payment_provider", value: provider },
+				{ field: "provider", value: provider },
 				{ field: "provider_transaction_id", value: providerTransactionId },
 			]);
 			if (!result) return null;
@@ -105,7 +105,7 @@ export const createPaymentReceiptsMethods = (
 			const [row] = await findMany(
 				"payment_receipts",
 				[
-					{ field: "payment_provider", value: provider },
+					{ field: "provider", value: provider },
 					{ field: "provider_transaction_id", value: providerTransactionId },
 				],
 				{ limit: 1, lock: "update" },
@@ -136,7 +136,7 @@ export const createPaymentReceiptsMethods = (
 			const rows = await findMany(
 				"payment_receipts",
 				[
-					{ field: "payment_provider", value: query.provider },
+					{ field: "provider", value: query.provider },
 					{
 						field: "payment_reference",
 						value: referenceCases(query.payment_reference),
@@ -165,7 +165,7 @@ export const createPaymentReceiptsMethods = (
 			const rows = await findMany(
 				"payment_receipts",
 				[
-					{ field: "payment_provider", value: query.provider },
+					{ field: "provider", value: query.provider },
 					{
 						field: "payment_reference",
 						value: referenceCases(query.payment_reference),
