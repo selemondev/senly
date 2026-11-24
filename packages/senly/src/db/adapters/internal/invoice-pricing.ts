@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { TaxBehavior } from "@senly/shared";
 
 import { now } from "@/core/context/clock";
 import {
@@ -15,7 +16,11 @@ import type {
 } from "@/core/db/adapters/internal/adapter-types";
 import { addPrefix } from "@/core/db/utils";
 import { allocateByAmount } from "@/core/discounts/stack";
-import { calculateLineTax, type LineTax } from "@/core/ledger/tax-allocation";
+import {
+	calculateLineTax,
+	inclusiveLineTax,
+	type LineTax,
+} from "@/core/ledger/tax-allocation";
 import { addZonedMonths } from "@/core/subscriptions/zoned-time";
 import type {
 	DbDiscount,
@@ -66,12 +71,18 @@ export const invoiceLineTaxSubject = (
 
 export const pluginInvoiceLineTax = (
 	amount: number,
-	taxRate: number,
+	line: Pick<InvoicePricingLine, "taxRate" | "taxBehavior">,
 	subject: InvoiceLineTaxSubject,
 	lineTax: InvoiceLineTax,
 ): LineTax =>
 	calculateLineTax(
-		{ amount, taxRate, ...subject, customerId: lineTax.customerId },
+		{
+			amount,
+			taxRate: line.taxRate,
+			taxBehavior: line.taxBehavior ?? TaxBehavior.EXCLUSIVE,
+			...subject,
+			customerId: lineTax.customerId,
+		},
 		lineTax.calculator,
 	);
 
@@ -131,28 +142,27 @@ export const priceInvoiceLines = (
 	);
 	const taxAmounts = lines.map((line) => line.fixedTax ?? 0);
 	const amountShifts = lines.map((line) => line.fixedShift ?? 0);
-	const pluginTaxed = new Set<number>();
-	if (lineTax) {
-		lines.forEach((line, index) => {
-			if (line.fixedTax !== undefined || !line.taxSubject) return;
-			const net = nets[index] ?? 0;
-			const taxed = pluginInvoiceLineTax(
-				net,
-				line.taxRate,
-				line.taxSubject,
-				lineTax,
-			);
-			taxAmounts[index] = taxed.taxAmount;
-			amountShifts[index] = net - taxed.amount;
-			pluginTaxed.add(index);
-		});
-	}
+	const perLineTaxed = new Set<number>();
+	lines.forEach((line, index) => {
+		if (line.fixedTax !== undefined) return;
+		const net = nets[index] ?? 0;
+		const taxed =
+			lineTax && line.taxSubject
+				? pluginInvoiceLineTax(net, line, line.taxSubject, lineTax)
+				: line.taxBehavior === TaxBehavior.INCLUSIVE
+					? inclusiveLineTax(net, line.taxRate)
+					: undefined;
+		if (!taxed) return;
+		taxAmounts[index] = taxed.taxAmount;
+		amountShifts[index] = net - taxed.amount;
+		perLineTaxed.add(index);
+	});
 	const indexesByRate = new Map<number, number[]>();
 	lines.forEach((line, index) => {
 		if (
 			line.fixedTax !== undefined ||
 			line.taxRate <= 0 ||
-			pluginTaxed.has(index)
+			perLineTaxed.has(index)
 		)
 			return;
 		const basisPoints = percentToBasisPoints(line.taxRate);
@@ -249,29 +259,14 @@ export const priceInvoiceLinesWithoutNegativeTax = (
 	};
 };
 
-export const netAmountByTaxRate = (
+export const netAmountByKey = (
 	lines: readonly InvoicePricingLine[],
-): Map<number, number> => {
-	const pricing = priceInvoiceLines(lines, 0);
-	const net = new Map<number, number>();
-	lines.forEach((line, index) => {
-		net.set(
-			line.taxRate,
-			(net.get(line.taxRate) ?? 0) +
-				line.amount -
-				(pricing.lines[index]?.discount_amount ?? 0),
-		);
-	});
-	return net;
-};
-
-export const netAmountByProduct = (
-	lines: readonly InvoicePricingLine[],
+	keyOf: (line: InvoicePricingLine) => string,
 ): Map<string, { net: number; line: InvoicePricingLine }> => {
 	const pricing = priceInvoiceLines(lines, 0);
 	const net = new Map<string, { net: number; line: InvoicePricingLine }>();
 	lines.forEach((line, index) => {
-		const key = line.taxSubject?.productId ?? `rate:${line.taxRate}`;
+		const key = keyOf(line);
 		const entry = net.get(key);
 		net.set(key, {
 			net:

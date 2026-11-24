@@ -22344,6 +22344,13 @@
 													"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 													"type": "string"
 												},
+												"tax_behavior": {
+													"enum": [
+														"exclusive",
+														"inclusive"
+													],
+													"type": "string"
+												},
 												"transform_quantity": {
 													"additionalProperties": false,
 													"properties": {
@@ -22461,6 +22468,7 @@
 												"usage_aggregation",
 												"transform_quantity",
 												"billing_thresholds",
+												"tax_behavior",
 												"active",
 												"archived_at",
 												"metadata",
@@ -29423,6 +29431,13 @@
 								"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 								"type": "string"
 							},
+							"tax_behavior": {
+								"enum": [
+									"exclusive",
+									"inclusive"
+								],
+								"type": "string"
+							},
 							"transform_quantity": {
 								"additionalProperties": false,
 								"properties": {
@@ -29540,6 +29555,7 @@
 							"usage_aggregation",
 							"transform_quantity",
 							"billing_thresholds",
+							"tax_behavior",
 							"active",
 							"archived_at",
 							"metadata",
@@ -29792,6 +29808,13 @@
 								"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 								"type": "string"
 							},
+							"tax_behavior": {
+								"enum": [
+									"exclusive",
+									"inclusive"
+								],
+								"type": "string"
+							},
 							"transform_quantity": {
 								"additionalProperties": false,
 								"properties": {
@@ -29909,6 +29932,7 @@
 							"usage_aggregation",
 							"transform_quantity",
 							"billing_thresholds",
+							"tax_behavior",
 							"active",
 							"archived_at",
 							"metadata",
@@ -30070,6 +30094,13 @@
 												"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 												"type": "string"
 											},
+											"tax_behavior": {
+												"enum": [
+													"exclusive",
+													"inclusive"
+												],
+												"type": "string"
+											},
 											"transform_quantity": {
 												"additionalProperties": false,
 												"properties": {
@@ -30187,6 +30218,7 @@
 											"usage_aggregation",
 											"transform_quantity",
 											"billing_thresholds",
+											"tax_behavior",
 											"active",
 											"archived_at",
 											"metadata",
@@ -30672,6 +30704,13 @@
 												"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 												"type": "string"
 											},
+											"tax_behavior": {
+												"enum": [
+													"exclusive",
+													"inclusive"
+												],
+												"type": "string"
+											},
 											"transform_quantity": {
 												"additionalProperties": false,
 												"properties": {
@@ -30789,6 +30828,7 @@
 											"usage_aggregation",
 											"transform_quantity",
 											"billing_thresholds",
+											"tax_behavior",
 											"active",
 											"archived_at",
 											"metadata",
@@ -33422,6 +33462,13 @@
 													"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 													"type": "string"
 												},
+												"tax_behavior": {
+													"enum": [
+														"exclusive",
+														"inclusive"
+													],
+													"type": "string"
+												},
 												"transform_quantity": {
 													"additionalProperties": false,
 													"properties": {
@@ -33539,6 +33586,7 @@
 												"usage_aggregation",
 												"transform_quantity",
 												"billing_thresholds",
+												"tax_behavior",
 												"active",
 												"archived_at",
 												"metadata",
@@ -34194,6 +34242,13 @@
 													"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 													"type": "string"
 												},
+												"tax_behavior": {
+													"enum": [
+														"exclusive",
+														"inclusive"
+													],
+													"type": "string"
+												},
 												"transform_quantity": {
 													"additionalProperties": false,
 													"properties": {
@@ -34311,6 +34366,7 @@
 												"usage_aggregation",
 												"transform_quantity",
 												"billing_thresholds",
+												"tax_behavior",
 												"active",
 												"archived_at",
 												"metadata",
@@ -34997,6 +35053,13 @@
 													"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 													"type": "string"
 												},
+												"tax_behavior": {
+													"enum": [
+														"exclusive",
+														"inclusive"
+													],
+													"type": "string"
+												},
 												"transform_quantity": {
 													"additionalProperties": false,
 													"properties": {
@@ -35114,6 +35177,7 @@
 												"usage_aggregation",
 												"transform_quantity",
 												"billing_thresholds",
+												"tax_behavior",
 												"active",
 												"archived_at",
 												"metadata",
@@ -35769,6 +35833,13 @@
 													"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 													"type": "string"
 												},
+												"tax_behavior": {
+													"enum": [
+														"exclusive",
+														"inclusive"
+													],
+													"type": "string"
+												},
 												"transform_quantity": {
 													"additionalProperties": false,
 													"properties": {
@@ -35886,6 +35957,7 @@
 												"usage_aggregation",
 												"transform_quantity",
 												"billing_thresholds",
+												"tax_behavior",
 												"active",
 												"archived_at",
 												"metadata",
@@ -36553,6 +36625,13 @@
 													"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 													"type": "string"
 												},
+												"tax_behavior": {
+													"enum": [
+														"exclusive",
+														"inclusive"
+													],
+													"type": "string"
+												},
 												"transform_quantity": {
 													"additionalProperties": false,
 													"properties": {
@@ -36670,6 +36749,7 @@
 												"usage_aggregation",
 												"transform_quantity",
 												"billing_thresholds",
+												"tax_behavior",
 												"active",
 												"archived_at",
 												"metadata",
@@ -37336,6 +37416,13 @@
 													"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 													"type": "string"
 												},
+												"tax_behavior": {
+													"enum": [
+														"exclusive",
+														"inclusive"
+													],
+													"type": "string"
+												},
 												"transform_quantity": {
 													"additionalProperties": false,
 													"properties": {
@@ -37453,6 +37540,7 @@
 												"usage_aggregation",
 												"transform_quantity",
 												"billing_thresholds",
+												"tax_behavior",
 												"active",
 												"archived_at",
 												"metadata",
@@ -47987,6 +48075,13 @@
 							"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 							"type": "string"
 						},
+						"tax_behavior": {
+							"enum": [
+								"exclusive",
+								"inclusive"
+							],
+							"type": "string"
+						},
 						"transform_quantity": {
 							"additionalProperties": false,
 							"properties": {
@@ -48104,6 +48199,7 @@
 						"usage_aggregation",
 						"transform_quantity",
 						"billing_thresholds",
+						"tax_behavior",
 						"active",
 						"archived_at",
 						"metadata",
@@ -48296,6 +48392,13 @@
 				"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 				"type": "string"
 			},
+			"tax_behavior": {
+				"enum": [
+					"exclusive",
+					"inclusive"
+				],
+				"type": "string"
+			},
 			"transform_quantity": {
 				"additionalProperties": false,
 				"properties": {
@@ -48413,6 +48516,7 @@
 			"usage_aggregation",
 			"transform_quantity",
 			"billing_thresholds",
+			"tax_behavior",
 			"active",
 			"archived_at",
 			"metadata",
@@ -49103,6 +49207,13 @@
 											"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 											"type": "string"
 										},
+										"tax_behavior": {
+											"enum": [
+												"exclusive",
+												"inclusive"
+											],
+											"type": "string"
+										},
 										"transform_quantity": {
 											"additionalProperties": false,
 											"properties": {
@@ -49220,6 +49331,7 @@
 										"usage_aggregation",
 										"transform_quantity",
 										"billing_thresholds",
+										"tax_behavior",
 										"active",
 										"archived_at",
 										"metadata",
@@ -49712,6 +49824,13 @@
 								"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 								"type": "string"
 							},
+							"tax_behavior": {
+								"enum": [
+									"exclusive",
+									"inclusive"
+								],
+								"type": "string"
+							},
 							"transform_quantity": {
 								"additionalProperties": false,
 								"properties": {
@@ -49829,6 +49948,7 @@
 							"usage_aggregation",
 							"transform_quantity",
 							"billing_thresholds",
+							"tax_behavior",
 							"active",
 							"archived_at",
 							"metadata",
@@ -51914,6 +52034,13 @@
 									"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 									"type": "string"
 								},
+								"tax_behavior": {
+									"enum": [
+										"exclusive",
+										"inclusive"
+									],
+									"type": "string"
+								},
 								"transform_quantity": {
 									"additionalProperties": false,
 									"properties": {
@@ -52031,6 +52158,7 @@
 								"usage_aggregation",
 								"transform_quantity",
 								"billing_thresholds",
+								"tax_behavior",
 								"active",
 								"archived_at",
 								"metadata",
@@ -52694,6 +52822,13 @@
 						"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 						"type": "string"
 					},
+					"tax_behavior": {
+						"enum": [
+							"exclusive",
+							"inclusive"
+						],
+						"type": "string"
+					},
 					"transform_quantity": {
 						"additionalProperties": false,
 						"properties": {
@@ -52811,6 +52946,7 @@
 					"usage_aggregation",
 					"transform_quantity",
 					"billing_thresholds",
+					"tax_behavior",
 					"active",
 					"archived_at",
 					"metadata",
@@ -53433,6 +53569,13 @@
 												"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 												"type": "string"
 											},
+											"tax_behavior": {
+												"enum": [
+													"exclusive",
+													"inclusive"
+												],
+												"type": "string"
+											},
 											"transform_quantity": {
 												"additionalProperties": false,
 												"properties": {
@@ -53550,6 +53693,7 @@
 											"usage_aggregation",
 											"transform_quantity",
 											"billing_thresholds",
+											"tax_behavior",
 											"active",
 											"archived_at",
 											"metadata",
@@ -54250,6 +54394,13 @@
 									"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 									"type": "string"
 								},
+								"tax_behavior": {
+									"enum": [
+										"exclusive",
+										"inclusive"
+									],
+									"type": "string"
+								},
 								"transform_quantity": {
 									"additionalProperties": false,
 									"properties": {
@@ -54367,6 +54518,7 @@
 								"usage_aggregation",
 								"transform_quantity",
 								"billing_thresholds",
+								"tax_behavior",
 								"active",
 								"archived_at",
 								"metadata",
@@ -55659,6 +55811,13 @@
 									"pattern": "^prod_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 									"type": "string"
 								},
+								"tax_behavior": {
+									"enum": [
+										"exclusive",
+										"inclusive"
+									],
+									"type": "string"
+								},
 								"transform_quantity": {
 									"additionalProperties": false,
 									"properties": {
@@ -55776,6 +55935,7 @@
 								"usage_aggregation",
 								"transform_quantity",
 								"billing_thresholds",
+								"tax_behavior",
 								"active",
 								"archived_at",
 								"metadata",

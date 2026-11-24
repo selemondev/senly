@@ -115,6 +115,8 @@ create type "provider_watch_cursor_status" as enum ('ACTIVE', 'PAUSED', 'FAILING
 
 create type "payment_receipt_status" as enum ('DETECTED', 'FINAL', 'HELD', 'SETTLED', 'NEEDS_REVIEW', 'UNMATCHED', 'IGNORED', 'DROPPED');
 
+create type "tax_behavior_type" as enum ('exclusive', 'inclusive');
+
 create table "customers" (
   "id" uuid not null primary key,
   "payment_method_id" text collate pg_catalog.ucs_basic,
@@ -282,6 +284,7 @@ create table "prices" (
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   "billing_threshold_amount_gte" integer,
+  "tax_behavior" "tax_behavior_type" not null default 'exclusive',
   constraint "price_recurring_fields_check" check ((("type" in ('RECURRING', 'METERED')) AND ("billing_interval" is not null) AND ("billing_interval_count" is not null) AND ("billing_interval_count" > 0)) OR (("type" = 'ONE_TIME') AND ("billing_interval" is null) AND ("billing_interval_count" is null) AND ("trial_period_days" is null))),
   constraint "price_meter_check" check ((("type" = 'METERED') AND ("meter_id" is not null)) OR (("type" != 'METERED') AND ("meter_id" is null))),
   constraint "price_usage_aggregation_check" check ((("model" in ('PER_UNIT', 'TIERED', 'VOLUME')) AND ("usage_aggregation" is not null)) OR (("model" not in ('PER_UNIT', 'TIERED', 'VOLUME')) AND ("usage_aggregation" is null))),

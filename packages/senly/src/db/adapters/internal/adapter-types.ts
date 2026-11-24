@@ -1,3 +1,5 @@
+import type { TaxBehavior } from "@senly/shared";
+
 import { type LineTaxCalculator } from "@/core/ledger/tax-allocation";
 import type {
 	CheckoutSessionResponse as PublicCheckoutSessionResponse,
@@ -46,6 +48,7 @@ export type InvoiceLineTaxSubject = {
 export type InvoicePricingLine = {
 	amount: number;
 	taxRate: number;
+	taxBehavior?: `${TaxBehavior}`;
 	discountable: boolean;
 	lineDiscount?: number;
 	fixedTax?: number;
@@ -55,7 +58,7 @@ export type InvoicePricingLine = {
 
 export type InvoiceLineTax = {
 	calculator: LineTaxCalculator;
-	customerId: string;
+	customerId: string | undefined;
 };
 
 export type InvoiceTotals = {

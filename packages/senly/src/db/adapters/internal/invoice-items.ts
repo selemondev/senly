@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { TaxBehavior } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
@@ -140,12 +141,13 @@ export const createInvoiceItemsMethods = (
 					const priceId =
 						data.price_id !== undefined ? data.price_id : existing.price_id;
 					const retax = amountChanged || data.price_id !== undefined;
-					if (options.calculateLineTax && retax && !amountChanged) {
-						const previousPrice = existing.price_id
+					const previousPrice =
+						existing.price_id && !amountChanged
 							? await findOne("prices", [
 									{ field: "id", value: existing.price_id },
 								])
 							: null;
+					if (options.calculateLineTax && retax && !amountChanged) {
 						if (
 							existing.meter_id ||
 							previousPrice?.model === "TIERED" ||
@@ -159,10 +161,16 @@ export const createInvoiceItemsMethods = (
 							);
 						}
 					}
-					const taxBase =
-						amountChanged || !options.calculateLineTax
-							? amount
-							: existing.quantity * existing.unit_amount;
+					const inclusiveSplit =
+						!options.calculateLineTax &&
+						previousPrice?.tax_behavior === TaxBehavior.INCLUSIVE;
+					const taxBase = amountChanged
+						? amount
+						: options.calculateLineTax
+							? existing.quantity * existing.unit_amount
+							: inclusiveSplit
+								? existing.amount + existing.tax_amount
+								: amount;
 					if (!Number.isSafeInteger(taxBase)) {
 						throw bodyValidationError(LINE_AMOUNT_LIMIT_MESSAGE);
 					}
@@ -212,7 +220,9 @@ export const createInvoiceItemsMethods = (
 							amount:
 								taxed?.net !== undefined
 									? taxed.net + discountAmount
-									: amountChanged || (options.calculateLineTax && retaxLine)
+									: amountChanged ||
+										  ((options.calculateLineTax || inclusiveSplit) &&
+												retaxLine)
 										? taxBase
 										: undefined,
 							tax_amount: taxed?.tax,

@@ -5,6 +5,7 @@ import {
 	AuditAction,
 	AuditActor,
 	EventsEnum,
+	TaxBehavior,
 	UsageAggregation,
 } from "@senly/shared";
 
@@ -310,6 +311,11 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 													},
 													description:
 														"Finalizes an interim invoice for a subscription on this METERED price when the unbilled usage amount in the current period reaches amount_gte.",
+												},
+												tax_behavior: {
+													type: "string",
+													enum: Object.values(TaxBehavior),
+													default: TaxBehavior.EXCLUSIVE,
 												},
 												metadata: {
 													type: "object",
@@ -713,6 +719,11 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 													},
 													description:
 														"Finalizes an interim invoice for a subscription on this METERED price when the unbilled usage amount in the current period reaches amount_gte.",
+												},
+												tax_behavior: {
+													type: "string",
+													enum: Object.values(TaxBehavior),
+													default: TaxBehavior.EXCLUSIVE,
 												},
 												metadata: {
 													type: "object",

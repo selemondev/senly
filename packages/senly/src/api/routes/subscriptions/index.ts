@@ -720,6 +720,7 @@ const subscriptionExample = {
 					divide_by: null,
 					round: null,
 				},
+				tax_behavior: "exclusive",
 				active: true,
 				archived_at: null,
 				metadata: {},

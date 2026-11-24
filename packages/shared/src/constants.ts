@@ -55,6 +55,11 @@ export enum Price {
 	METERED = "METERED",
 }
 
+export enum TaxBehavior {
+	EXCLUSIVE = "exclusive",
+	INCLUSIVE = "inclusive",
+}
+
 export enum Model {
 	FLAT = "FLAT",
 	PER_UNIT = "PER_UNIT",

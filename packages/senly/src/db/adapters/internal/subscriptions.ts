@@ -354,6 +354,7 @@ export const createSubscriptionsMethods = (
 									? 0
 									: (await licensedLineAmount(price, item.quantity)).amount,
 							taxRate: productTaxPercent(productMap.get(price.product_id)),
+							taxBehavior: price.tax_behavior,
 							discountable: true,
 							taxSubject: invoiceLineTaxSubject(price),
 						});

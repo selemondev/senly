@@ -71,6 +71,12 @@ export const priceSchema = defineTable(
 			.notNull()
 			.runtimeOnUpdateNow(),
 		billingThresholdAmountGte: column.integer("billing_threshold_amount_gte"),
+		taxBehavior: column
+			.enum("tax_behavior", ["exclusive", "inclusive"] as const, {
+				enumName: "tax_behavior_type",
+			})
+			.default("exclusive")
+			.notNull(),
 	},
 	(table) => ({
 		priceProductIdIdxIndex: index("price_product_id_idx").on(table.productId),

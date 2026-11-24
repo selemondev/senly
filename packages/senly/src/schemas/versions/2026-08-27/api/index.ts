@@ -559,6 +559,7 @@ export {
 	priceResponseSchema,
 	priceRetrieveSchema,
 	priceUpdateSchema,
+	taxBehaviorSchema,
 } from "./price.schema";
 export {
 	type PriceTierCreateRequest,

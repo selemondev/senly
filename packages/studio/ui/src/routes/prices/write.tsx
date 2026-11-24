@@ -90,6 +90,7 @@ import {
 	removeTier,
 	tierRangeLabel,
 	USAGE_AGGREGATIONS,
+	TAX_BEHAVIORS,
 	validatePriceCreate,
 	visibleFields,
 } from "./price-form";
@@ -373,9 +374,13 @@ export const PriceFormFields = ({
 	onChange: Patch;
 }): ReactElement => {
 	const billingLabel = useId();
+	const vatLabel = useId();
 	const visible = visibleFields(values);
 	const model = PRICING_MODELS.find((option) => option.model === values.model);
 	const aggregation = priceAggregation(values);
+	const taxBehavior = TAX_BEHAVIORS.find(
+		(option) => option.taxBehavior === values.taxBehavior,
+	);
 	const plural = values.intervalCount.trim() !== "1";
 	const intervalItems = Object.fromEntries(
 		Object.entries(INTERVAL_NAMES).map(([interval, [one, many]]) => [
@@ -461,6 +466,35 @@ export const PriceFormFields = ({
 							onChange={(amount) => onChange({ amount })}
 						/>
 					) : null}
+
+					<Field name="taxBehavior">
+						<FieldLabel id={vatLabel}>VAT</FieldLabel>
+						<ToggleGroup
+							className="price-sheet__segments"
+							aria-labelledby={vatLabel}
+							value={[values.taxBehavior]}
+							disabled={disabled}
+							onValueChange={(next) => {
+								const chosen = TAX_BEHAVIORS.find(
+									(option) => option.taxBehavior === next[0],
+								)?.taxBehavior;
+								if (chosen !== undefined) onChange({ taxBehavior: chosen });
+							}}
+						>
+							{TAX_BEHAVIORS.map((option) => (
+								<ToggleGroupItem
+									key={option.taxBehavior}
+									value={option.taxBehavior}
+									className="price-sheet__segment"
+								>
+									{option.label}
+								</ToggleGroupItem>
+							))}
+						</ToggleGroup>
+						{taxBehavior === undefined ? null : (
+							<FieldDescription>{taxBehavior.description}</FieldDescription>
+						)}
+					</Field>
 
 					{visible.has("tiers") ? (
 						<div className="price-sheet__block">
@@ -836,7 +870,7 @@ const editFormFor = (price: PriceFull): EditForm => {
 };
 
 const EDIT_NOTE =
-	"Amount, billing and model can't change once a price exists. Duplicate this price to create a new one, then archive this one.";
+	"Amount, VAT, billing and model can't change once a price exists. Duplicate this price to create a new one, then archive this one.";
 
 export const PriceEditSheet = ({
 	price,

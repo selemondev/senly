@@ -1,3 +1,4 @@
+import { TaxBehavior } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
 import type { PriceDetail } from "../../src/lanes/domain/contract";
@@ -63,6 +64,7 @@ const GRADUATED: PriceDetail = {
 		createdAt: "2026-09-01T09:00:00.000Z",
 		meterId: null,
 		trialPeriodDays: 14,
+		taxBehavior: TaxBehavior.INCLUSIVE,
 		usageAggregation: "MAX",
 		transformQuantity: { divideBy: null, round: null },
 		metadata: { plan: "usage" },
@@ -228,6 +230,7 @@ describe("validatePriceCreate", () => {
 				pricing_model: "FLAT",
 				unit_amount: 150050,
 				active: true,
+				tax_behavior: TaxBehavior.EXCLUSIVE,
 				makeDefault: false,
 			},
 		});
@@ -314,6 +317,7 @@ describe("validatePriceCreate", () => {
 				unit_amount: 50000,
 				transform_quantity: { divide_by: 10, round: "DOWN" },
 				active: true,
+				tax_behavior: TaxBehavior.EXCLUSIVE,
 				makeDefault: false,
 			},
 		});
@@ -566,7 +570,7 @@ describe("validatePriceDraft", () => {
 });
 
 describe("duplicatePriceForm", () => {
-	it("reproduces a graduated price's billing and tiers", () => {
+	it("reproduces a graduated price's billing, VAT and tiers", () => {
 		const values = duplicatePriceForm(GRADUATED);
 		expect(values).toMatchObject({
 			billing: "RECURRING",
@@ -575,6 +579,7 @@ describe("duplicatePriceForm", () => {
 			intervalCount: "1",
 			trialDays: "14",
 			aggregation: "MAX",
+			taxBehavior: TaxBehavior.INCLUSIVE,
 			active: true,
 			makeDefault: true,
 		});
@@ -594,6 +599,7 @@ describe("duplicatePriceForm", () => {
 			billing_interval_count: 1,
 			trial_period_days: 14,
 			usage_aggregation: "MAX",
+			tax_behavior: TaxBehavior.INCLUSIVE,
 			metadata: { plan: "usage" },
 			makeDefault: true,
 		});

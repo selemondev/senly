@@ -1,3 +1,5 @@
+import { TaxBehavior } from "@senly/shared";
+
 import { priceCreateInputSchema } from "../../../../src/lanes/domain/contract";
 import type {
 	BillingInterval,
@@ -47,6 +49,24 @@ export const PRICING_MODELS = [
 	description: string;
 }[];
 
+export const TAX_BEHAVIORS = [
+	{
+		taxBehavior: TaxBehavior.EXCLUSIVE,
+		label: "Added on top",
+		description: "Customers pay this price plus the product's VAT rate.",
+	},
+	{
+		taxBehavior: TaxBehavior.INCLUSIVE,
+		label: "Included in price",
+		description:
+			"Customers pay this price; the product's VAT rate is taken out of it.",
+	},
+] as const satisfies readonly {
+	taxBehavior: TaxBehavior;
+	label: string;
+	description: string;
+}[];
+
 export const USAGE_AGGREGATIONS = [
 	{ aggregation: "SUM", label: "Sum" },
 	{ aggregation: "COUNT", label: "Count" },
@@ -80,6 +100,7 @@ export type PriceFormValues = {
 	billing: PriceType;
 	model: PricingModel;
 	amount: string;
+	taxBehavior: TaxBehavior;
 	interval: BillingInterval;
 	intervalCount: string;
 	trialDays: string;
@@ -115,6 +136,7 @@ export const emptyPriceForm = (): PriceFormValues => ({
 	billing: "ONE_TIME",
 	model: "FLAT",
 	amount: "",
+	taxBehavior: TaxBehavior.EXCLUSIVE,
 	interval: "MONTH",
 	intervalCount: "1",
 	trialDays: "",
@@ -228,6 +250,7 @@ export const duplicatePriceForm = (detail: PriceDetail): PriceFormValues => {
 		billing: price.type,
 		model: price.model,
 		amount: price.unitAmount === null ? "" : majorText(price.unitAmount),
+		taxBehavior: price.taxBehavior,
 		interval: price.billingInterval ?? empty.interval,
 		intervalCount:
 			price.billingIntervalCount === null
@@ -507,6 +530,7 @@ export const validatePriceCreate = (
 		type: values.billing,
 		pricing_model: values.model,
 		active: values.active,
+		tax_behavior: values.taxBehavior,
 		makeDefault: values.makeDefault,
 	};
 

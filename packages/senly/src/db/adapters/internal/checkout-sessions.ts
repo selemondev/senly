@@ -347,6 +347,7 @@ export const createCheckoutSessionsMethods = (
 					{
 						amount,
 						taxRate: productTaxPercent(product),
+						taxBehavior: price.tax_behavior,
 						productId: addPrefix("products", product.id),
 						priceId: addPrefix("prices", price.id),
 						currency: price.currency,
@@ -359,12 +360,12 @@ export const createCheckoutSessionsMethods = (
 					type: price.type,
 					currency: price.currency,
 					quantity,
-					unit_amount:
-						unitAmount * quantity === line.amount ? unitAmount : null,
+					unit_amount: unitAmount * quantity === amount ? unitAmount : null,
 					price_amount: amount,
 					amount: line.amount,
 					tax_amount: line.taxAmount,
 					tax_rate: productTaxPercent(product),
+					tax_behavior: price.tax_behavior,
 					product_id: product.id,
 					trial_period_days: price.trial_period_days ?? null,
 				});

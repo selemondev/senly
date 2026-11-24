@@ -155,7 +155,12 @@ An invoice's own `partial_payments` field, `allowed` or `disallowed`, wins over 
 
 A product's `tax` is a whole percent from 0 to 100, set when the product is created. Tax is charged on top of the line amount and rounded once per rate: the lines at one rate are summed, taxed at that rate, rounded half up to a whole minor unit and split back across those lines. Checkout sessions and agent quotes use the same rule, so 3 × KES 9.99 at 16% carries KES 4.80 of tax everywhere.
 
-A plugin with `calculateLineTax` replaces that rule. It receives the line `amount`, `taxRate`, `productId`, `priceId`, `customerId` and `currency`, and returns the net `amount` and `taxAmount`.
+A price's `tax_behavior` says whether its amount includes VAT. It is set when the price is created and never changes.
+
+- `exclusive`, the default, charges the tax on top of the line amount, as above.
+- `inclusive` treats the line amount after discounts as the gross the customer pays. The net is the gross divided by one plus the rate, rounded half up to a whole minor unit, and the tax is the gross minus the net. A KES 1,500 price at 16% gives KES 1,293.10 net, KES 206.90 VAT and KES 1,500.00 total on invoices, checkout sessions, payment links and agent quotes. Prorated, discounted and metered lines split the same way, so no line costs more than its share of the advertised price.
+
+A plugin with `calculateLineTax` replaces both rules. It receives the line `amount`, `taxRate`, `taxBehavior`, `productId`, `priceId`, `customerId` and `currency`, and returns the net `amount` and `taxAmount`. For an `inclusive` price, `amount` is the gross the customer pays.
 
 ```ts
 const vatInclusive = defineSenlyPlugin({

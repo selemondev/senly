@@ -5,6 +5,7 @@ import {
 	PaymentIntentStatus,
 	ProrationBehavior,
 	SubscriptionStatus,
+	TaxBehavior,
 } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
@@ -30,8 +31,7 @@ import type { UsageHelpers } from "@/core/db/adapters/internal/helpers/usage";
 import {
 	checkedInvoiceTotals,
 	invoiceLineTaxSubject,
-	netAmountByProduct,
-	netAmountByTaxRate,
+	netAmountByKey,
 	priceInvoiceLines,
 	priceInvoiceLinesWithoutNegativeTax,
 	prorateRemainingPeriod,
@@ -130,6 +130,7 @@ export const createProrationHelpers = (
 							: (await licensedLineAmount(price, item.quantity)).amount,
 					taxRate: price ? (taxRates.get(price.product_id) ?? 0) : 0,
 					discountable: true,
+					...(price && { taxBehavior: price.tax_behavior }),
 					...(lineTax && price && { taxSubject: invoiceLineTaxSubject(price) }),
 				});
 			}
@@ -194,35 +195,40 @@ export const createProrationHelpers = (
 				prorationAt,
 			);
 		const lines: InvoicePricingLine[] = [];
-		if (lineTax) {
-			const before = netAmountByProduct(billed);
-			const after = netAmountByProduct(upcomingLines);
-			for (const key of [
-				...new Set([...before.keys(), ...after.keys()]),
-			].sort()) {
-				const basis = after.get(key)?.line ?? before.get(key)?.line;
-				const amount = prorate(
-					(after.get(key)?.net ?? 0) - (before.get(key)?.net ?? 0),
-				);
-				if (!basis || amount === 0) continue;
-				lines.push({
-					amount,
-					taxRate: basis.taxRate,
-					discountable: false,
-					...(basis.taxSubject && { taxSubject: basis.taxSubject }),
-				});
-			}
-		} else {
-			const before = netAmountByTaxRate(billed);
-			const after = netAmountByTaxRate(upcomingLines);
-			for (const taxRate of [
-				...new Set([...before.keys(), ...after.keys()]),
-			].sort((a, b) => a - b)) {
-				const amount = prorate(
-					(after.get(taxRate) ?? 0) - (before.get(taxRate) ?? 0),
-				);
-				if (amount !== 0) lines.push({ amount, taxRate, discountable: false });
-			}
+		const keyOf = (line: InvoicePricingLine) => {
+			const key = lineTax
+				? (line.taxSubject?.productId ?? `rate:${line.taxRate}`)
+				: String(line.taxRate);
+			return line.taxBehavior === TaxBehavior.INCLUSIVE
+				? `${key}:${TaxBehavior.INCLUSIVE}`
+				: key;
+		};
+		const before = netAmountByKey(billed, keyOf);
+		const after = netAmountByKey(upcomingLines, keyOf);
+		const basisOf = (key: string) =>
+			after.get(key)?.line ?? before.get(key)?.line;
+		const keys = [...new Set([...before.keys(), ...after.keys()])];
+		for (const key of lineTax
+			? keys.sort()
+			: keys.sort(
+					(a, b) =>
+						(basisOf(a)?.taxRate ?? 0) - (basisOf(b)?.taxRate ?? 0) ||
+						a.localeCompare(b),
+				)) {
+			const basis = basisOf(key);
+			const amount = prorate(
+				(after.get(key)?.net ?? 0) - (before.get(key)?.net ?? 0),
+			);
+			if (!basis || amount === 0) continue;
+			lines.push({
+				amount,
+				taxRate: basis.taxRate,
+				discountable: false,
+				...(basis.taxBehavior === TaxBehavior.INCLUSIVE && {
+					taxBehavior: basis.taxBehavior,
+				}),
+				...(basis.taxSubject && { taxSubject: basis.taxSubject }),
+			});
 		}
 		return {
 			lines,
@@ -773,7 +779,10 @@ export const createProrationHelpers = (
 							? (taxRateByPrice.get(line.price_id) ?? 0)
 							: 0,
 						discountable: true,
-						...(price && { taxSubject: invoiceLineTaxSubject(price) }),
+						...(price && {
+							taxBehavior: price.tax_behavior,
+							taxSubject: invoiceLineTaxSubject(price),
+						}),
 					};
 				});
 				const resolvedDiscount = await resolveInvoiceDiscounts(

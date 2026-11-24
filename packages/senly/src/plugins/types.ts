@@ -1,3 +1,4 @@
+import type { TaxBehavior } from "@senly/shared";
 import type { EndpointOptions, StrictEndpoint } from "better-call";
 import type { JobsOptions } from "bullmq";
 
@@ -291,6 +292,7 @@ export type SenlyPlugin<
 		| ((input: {
 				amount: number;
 				taxRate: number;
+				taxBehavior: `${TaxBehavior}`;
 				productId: string;
 				priceId?: string | undefined;
 				customerId?: string | undefined;

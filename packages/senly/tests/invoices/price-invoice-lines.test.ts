@@ -1,7 +1,10 @@
 import { describe, expect, test } from "vitest";
 
 import type { InvoicePricingLine } from "@/core/db/adapters/internal/adapter-types";
-import { priceInvoiceLines } from "@/core/db/adapters/internal/invoice-pricing";
+import {
+	priceInvoiceLines,
+	prorateRemainingPeriod,
+} from "@/core/db/adapters/internal/invoice-pricing";
 import { calculateDiscountAmount } from "@/core/discounts/stack";
 import type { LineTaxCalculator } from "@/core/ledger/tax-allocation";
 
@@ -258,27 +261,42 @@ describe("priceInvoiceLines", () => {
 			expect(pricing.total).toBe(10_600);
 		});
 
-		test("the plugin receives the line's net amount, rate, product, price, currency and customer", () => {
+		test("the plugin receives the line's tax behavior with its net amount, rate, product, price, currency and customer, and its split is used unchanged", () => {
 			const seen: unknown[] = [];
-			priceInvoiceLines(
-				[line(2_000, 16, { taxSubject: subject })],
+			const pricing = priceInvoiceLines(
+				[
+					line(2_000, 16, { taxSubject: subject }),
+					line(150_000, 16, { taxSubject: subject, taxBehavior: "inclusive" }),
+				],
 				500,
 				lineTax((input) => {
 					seen.push(input);
-					return { amount: input.amount, taxAmount: 0 };
+					return { amount: input.amount - 7, taxAmount: 3 };
 				}),
 			);
 
 			expect(seen).toEqual([
 				{
-					amount: 1_500,
+					amount: 1_993,
 					taxRate: 16,
+					taxBehavior: "exclusive",
+					productId: "prod_1",
+					priceId: "price_1",
+					currency: "KES",
+					customerId: "cus_1",
+				},
+				{
+					amount: 149_507,
+					taxRate: 16,
+					taxBehavior: "inclusive",
 					productId: "prod_1",
 					priceId: "price_1",
 					currency: "KES",
 					customerId: "cus_1",
 				},
 			]);
+			expect(pricing.lines.map((l) => l.tax_amount)).toEqual([3, 3]);
+			expect(pricing.total).toBe(1_993 - 7 + 3 + 149_507 - 7 + 3);
 		});
 
 		test("a line without a tax subject and a line with fixedTax skip the plugin and use the rate", () => {
@@ -316,6 +334,75 @@ describe("priceInvoiceLines", () => {
 					}),
 				).total,
 			).toBe(0);
+		});
+	});
+
+	describe("with an inclusive price", () => {
+		const inclusive = (amount: number, taxRate: number) =>
+			line(amount, taxRate, { taxBehavior: "inclusive" });
+
+		test("KES 1,500 at 16% is KES 1,293.10 net and KES 206.90 VAT, and the total stays KES 1,500.00", () => {
+			const pricing = priceInvoiceLines([inclusive(150_000, 16)], 0);
+
+			expect(pricing.lines).toEqual([
+				{ amount: 129_310, discount_amount: 0, tax_amount: 20_690 },
+			]);
+			expect(pricing).toMatchObject({
+				subtotal: 129_310,
+				tax: 20_690,
+				total: 150_000,
+			});
+		});
+
+		test("a discount comes off the gross, and the customer pays the discounted gross", () => {
+			const pricing = priceInvoiceLines([inclusive(150_000, 16)], 15_000);
+
+			expect(pricing.lines).toEqual([
+				{ amount: 131_379, discount_amount: 15_000, tax_amount: 18_621 },
+			]);
+			expect(pricing.total).toBe(135_000);
+		});
+
+		test("the net rounds half up to the minor unit, away from zero on credits", () => {
+			expect(
+				priceInvoiceLines(
+					[inclusive(4, 60), inclusive(12, 60), inclusive(-4, 60)],
+					0,
+				).lines,
+			).toEqual([
+				{ amount: 3, discount_amount: 0, tax_amount: 1 },
+				{ amount: 8, discount_amount: 0, tax_amount: 4 },
+				{ amount: -3, discount_amount: 0, tax_amount: -1 },
+			]);
+		});
+
+		test("exclusive lines beside an inclusive line keep the tax they have today", () => {
+			expect(
+				taxes([line(999, 16), line(999, 16), inclusive(150_000, 16)]),
+			).toEqual([160, 160, 20_690]);
+			expect(taxes([line(999, 16), line(999, 16)])).toEqual([160, 160]);
+		});
+
+		test("a prorated inclusive line never charges more than its share of the advertised gross", () => {
+			const start = new Date(0);
+			for (const gross of [1, 3, 99, 1_501, 150_000, 2_147_483_647]) {
+				for (const length of [2, 3, 7, 31]) {
+					for (let at = 0; at <= length; at += 1) {
+						const prorated = prorateRemainingPeriod(
+							gross,
+							start,
+							new Date(length),
+							new Date(at),
+						);
+						const pricing = priceInvoiceLines([inclusive(prorated, 16)], 0);
+						expect(pricing.total).toBe(prorated);
+						expect(pricing.total * length).toBeLessThanOrEqual(
+							gross * (length - at) + length / 2,
+						);
+						expect(pricing.total).toBeLessThanOrEqual(gross);
+					}
+				}
+			}
 		});
 	});
 });

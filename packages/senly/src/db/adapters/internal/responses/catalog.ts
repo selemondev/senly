@@ -106,6 +106,7 @@ export const priceResponse = (result: DbPrice) => ({
 	billing_thresholds: result.billing_threshold_amount_gte
 		? { amount_gte: result.billing_threshold_amount_gte }
 		: null,
+	tax_behavior: result.tax_behavior,
 	updated_at: toUnix(result.updated_at),
 });
 

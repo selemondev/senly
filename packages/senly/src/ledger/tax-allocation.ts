@@ -1,7 +1,12 @@
 import { ApiError } from "@senly/errors";
+import { TaxBehavior } from "@senly/shared";
 
 import type { SenlyOptions } from "@/core/types/init";
-import { floorShareOfAmount } from "@/core/utils/basis-points";
+import {
+	BASIS_POINTS_DENOMINATOR,
+	floorShareOfAmount,
+	percentToBasisPoints,
+} from "@/core/utils/basis-points";
 
 export type VatBasis = "cash" | "accrual";
 
@@ -14,6 +19,7 @@ export const productTaxAmount = (amount: number, taxRate: number): number =>
 export type LineTaxInput = {
 	amount: number;
 	taxRate: number;
+	taxBehavior: `${TaxBehavior}`;
 	productId: string;
 	priceId?: string | undefined;
 	customerId?: string | undefined;
@@ -21,6 +27,17 @@ export type LineTaxInput = {
 };
 
 export type LineTax = { amount: number; taxAmount: number };
+
+export const inclusiveLineTax = (gross: number, taxRate: number): LineTax => {
+	const divisor =
+		2n * BigInt(BASIS_POINTS_DENOMINATOR + percentToBasisPoints(taxRate));
+	const magnitude = BigInt(Math.abs(gross));
+	const net =
+		(2n * magnitude * BigInt(BASIS_POINTS_DENOMINATOR) + divisor / 2n) /
+		divisor;
+	const amount = Number(gross < 0 ? -net : net);
+	return { amount, taxAmount: gross - amount };
+};
 
 export type LineTaxCalculator = (input: LineTaxInput) => LineTax;
 
@@ -34,10 +51,12 @@ export const calculateLineTax = (
 	calculator: LineTaxCalculator | undefined,
 ): LineTax => {
 	if (!calculator) {
-		return {
-			amount: input.amount,
-			taxAmount: productTaxAmount(input.amount, input.taxRate),
-		};
+		return input.taxBehavior === TaxBehavior.INCLUSIVE
+			? inclusiveLineTax(input.amount, input.taxRate)
+			: {
+					amount: input.amount,
+					taxAmount: productTaxAmount(input.amount, input.taxRate),
+				};
 	}
 	const result = calculator(input);
 	const sign = input.amount < 0 ? -1 : 1;
