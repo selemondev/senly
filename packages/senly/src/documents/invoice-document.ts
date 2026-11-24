@@ -1,9 +1,9 @@
-import { PaymentIntentStatus } from "@senly/shared";
+import { formatMoney } from "@senly/shared";
 
 import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
+import type { PaymentLine } from "@/core/payments/payment-line";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
-import { stkReceiptNumber } from "@/core/payments/stk-receipt";
-import type { InvoiceResponse, PaymentIntentResponse } from "@/core/schemas";
+import type { InvoiceResponse } from "@/core/schemas";
 import type { InvoiceSeller } from "@/core/types/init";
 
 import {
@@ -32,19 +32,13 @@ import {
 	textWidth,
 } from "./pdf";
 
-export type InvoiceDocumentPayment = {
-	receiptNumber: string | null;
-	amount: number;
-	paidAt: number | null;
-};
-
 export type InvoiceDocumentKind = "invoice" | "receipt";
 
 export type InvoiceDocumentInput = {
 	kind: InvoiceDocumentKind;
 	seller: InvoiceSeller;
 	invoice: InvoiceResponse;
-	payments: readonly InvoiceDocumentPayment[];
+	payments: readonly PaymentLine[];
 	timeZone: string;
 };
 
@@ -246,13 +240,10 @@ export const layoutInvoiceDocument = (
 		y -= ROW;
 		for (const payment of input.payments) {
 			ensure(ROW);
-			text(
-				payment.receiptNumber ? `M-PESA ${payment.receiptNumber}` : "M-PESA",
-				LEFT,
-			);
+			text(payment.text, LEFT);
 			if (payment.paidAt !== null)
 				text(date(payment.paidAt, timeZone), TOTALS_LEFT);
-			right(money(payment.amount), RIGHT);
+			right(formatMoney(payment.amount), RIGHT);
 			y -= ROW;
 		}
 	}
@@ -286,18 +277,6 @@ export const layoutInvoiceDocument = (
 	}
 	return { title, pages };
 };
-
-export const invoiceDocumentPayments = (
-	intents: readonly PaymentIntentResponse[],
-): InvoiceDocumentPayment[] =>
-	intents
-		.filter((intent) => intent.status === PaymentIntentStatus.SUCCEEDED)
-		.sort((a, b) => (a.completed_at ?? 0) - (b.completed_at ?? 0))
-		.map((intent) => ({
-			receiptNumber: stkReceiptNumber(intent),
-			amount: intent.amount,
-			paidAt: intent.completed_at,
-		}));
 
 export const renderInvoiceDocument = (
 	input: InvoiceDocumentInput,

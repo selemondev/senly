@@ -13,6 +13,7 @@ import type {
 	CatalogEntry,
 	EnvSnapshot,
 	InstanceMode,
+	NetworkDirectory,
 	PeerResult,
 	ProvidersReport,
 } from "./types";
@@ -34,6 +35,21 @@ export const readProviderEnvironment = (
 	}
 	return Object.freeze(snapshot);
 };
+
+export const readNetworkDirectory = (
+	catalog: Catalog = PROVIDER_CATALOG,
+): NetworkDirectory =>
+	Object.freeze(
+		catalog.flatMap((entry) =>
+			entry.networks.map((network) =>
+				Object.freeze({
+					id: network.id,
+					name: network.name,
+					provider: entry.adapterId,
+				}),
+			),
+		),
+	);
 
 let installed: EnvSnapshot | undefined;
 

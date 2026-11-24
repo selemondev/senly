@@ -22,6 +22,7 @@ import { ProviderRegistry } from "../payments/provider-registry";
 import {
 	isDevelopmentEnvironment,
 	providerEnvironment,
+	readNetworkDirectory,
 } from "../providers/load";
 import { createRuntimeEvents } from "../runtime/events";
 import { logStartupWarning } from "../runtime/instance";
@@ -295,6 +296,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 
 	const ctx: PaymentContext<Options> = {
 		paymentRegistry: new ProviderRegistry(),
+		networkDirectory: readNetworkDirectory(),
 		appName: options.appName || "Senly",
 		baseURL: baseURL || "",
 		tunnelURL: "",

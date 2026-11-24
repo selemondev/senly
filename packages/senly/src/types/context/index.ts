@@ -230,6 +230,7 @@ import type { Tracing } from "@/core/tracing";
 import type { Metadata } from "@/core/utils/metadata";
 
 import type { ProviderRegistry } from "../../payments/provider-registry";
+import type { NetworkDirectory } from "../../providers/types";
 import type { DBAdapter, DBTransactionAdapter } from "../db/adapter";
 import type { SenlyDBSchema } from "../db/db.interface";
 import type { DbSubscriptionItem, DbWebhookDelivery } from "../db/schema/db";
@@ -2880,6 +2881,7 @@ export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 		logger: PublicLogger;
 		internalQueues?: InternalQueues;
 		paymentRegistry: ProviderRegistry;
+		networkDirectory: NetworkDirectory;
 		/** Storage for FILE_DOWNLOADS benefit files. */
 		storage?: StorageAdapter;
 		runtimeEvents: SenlyRuntimeEvents;

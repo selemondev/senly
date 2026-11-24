@@ -13,13 +13,14 @@ import {
 import { renderCreditNoteDocument } from "@/core/documents/credit-note-document";
 import {
 	type InvoiceDocumentKind,
-	invoiceDocumentPayments,
 	renderInvoiceDocument,
 } from "@/core/documents/invoice-document";
+import { paymentLines } from "@/core/payments/payment-line";
 import type { CreditNoteResponse, InvoiceResponse } from "@/core/schemas";
 import { invoiceRetrieveRequestSchema } from "@/core/schemas";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
-import type { PaymentContext } from "@/core/types/context";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type { SenlyOptions } from "@/core/types/init";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -60,8 +61,22 @@ export const documentErrorResponse = (
 	},
 });
 
+export type DocumentContext = Pick<
+	PaymentContext,
+	"appName" | "networkDirectory"
+> & {
+	options: Pick<SenlyOptions, "invoices" | "billingTimeZone">;
+	internalAdapter: Pick<
+		InternalAdapter,
+		| "findCustomerById"
+		| "findSubscriptionById"
+		| "findPaymentIntentsByInvoice"
+		| "findLatestPaymentAttempts"
+	>;
+};
+
 const documentTimeZoneFor = async (
-	context: PaymentContext,
+	context: DocumentContext,
 	invoice: InvoiceResponse,
 ): Promise<string> => {
 	const subscription = invoice.subscription_id
@@ -80,7 +95,7 @@ const documentTimeZoneFor = async (
 };
 
 export const renderDocumentFor = async (
-	context: PaymentContext,
+	context: DocumentContext,
 	invoice: InvoiceResponse,
 	kind: InvoiceDocumentKind,
 ): Promise<Uint8Array<ArrayBuffer>> =>
@@ -88,9 +103,7 @@ export const renderDocumentFor = async (
 		kind,
 		seller: context.options.invoices?.seller ?? { name: context.appName },
 		invoice,
-		payments: invoiceDocumentPayments(
-			await context.internalAdapter.findPaymentIntentsByInvoice(invoice.id),
-		),
+		payments: await paymentLines(context, invoice),
 		timeZone: await documentTimeZoneFor(context, invoice),
 	});
 
