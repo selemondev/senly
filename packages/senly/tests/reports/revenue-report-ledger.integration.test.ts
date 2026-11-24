@@ -218,7 +218,6 @@ describe.skipIf(skip !== null)(
 						kit.internalAdapter,
 						captureContext,
 						intent,
-						stripPrefix(intent.id),
 					);
 					await applySucceededPaymentToInvoice(kit.internalAdapter, succeeded, {
 						apiVersion: "2026-08-27",

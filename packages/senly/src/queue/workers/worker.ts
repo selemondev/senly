@@ -2148,7 +2148,6 @@ const settlePaymentCallback = async (
 								internalAdapter,
 								context,
 								paymentIntent,
-								data.payment_intent_id,
 							);
 							invoicePayment = await applySucceededPaymentToInvoice(
 								internalAdapter,

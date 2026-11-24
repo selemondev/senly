@@ -134,7 +134,6 @@ describe.skipIf(skip !== null)("accrual postings (real PostgreSQL)", () => {
 					kit.internalAdapter,
 					captureContext,
 					intent,
-					stripPrefix(intent.id),
 				);
 				await applySucceededPaymentToInvoice(kit.internalAdapter, succeeded, {
 					apiVersion: "2026-08-27",

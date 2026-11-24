@@ -830,7 +830,6 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 						ctx.context.internalAdapter,
 						ctx.context,
 						paymentIntent,
-						stripPrefix(paymentIntent.id),
 					);
 				}
 
