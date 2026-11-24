@@ -1,6 +1,7 @@
 import type { MigrationStep } from "../step";
 import { providerLedgerAccounts } from "./2026-11-22-01-provider-ledger-accounts";
 import { paymentIntentProgressFold } from "./2026-11-22-02-payment-intent-progress-fold";
+import { providerTypeRetype } from "./2026-11-22-03-provider-type-retype";
 import { providerColumnNames } from "./2026-11-23-01-provider-column-names";
 import { payerIdentifiers } from "./2026-11-23-02-payer-identifiers";
 import {
@@ -13,6 +14,7 @@ import { payerHashes } from "./2026-11-24-04-payer-hashes";
 export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	providerLedgerAccounts,
 	paymentIntentProgressFold,
+	providerTypeRetype,
 	providerColumnNames,
 	payerIdentifiers,
 	paymentReceiptColumns,
