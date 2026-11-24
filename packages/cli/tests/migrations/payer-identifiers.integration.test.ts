@@ -189,6 +189,13 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				payer_phone_number: "2547 ***** 149",
 				payer_phone_number_is_masked: true,
 				raw_payload: "{}",
+				status: "SETTLED",
+				status_changes: "[]",
+				network: "mpesa",
+				asset_id: "KES",
+				asset_amount: "150000",
+				account: "600000",
+				occurred_at: succeededAt,
 			});
 		}, 300_000);
 

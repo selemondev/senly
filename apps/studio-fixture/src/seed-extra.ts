@@ -3122,6 +3122,13 @@ const PAYMENT_RECEIPT_COLUMNS = [
 	"raw_payload",
 	"created_at",
 	"updated_at",
+	"status",
+	"status_changes",
+	"network",
+	"asset_id",
+	"asset_amount",
+	"account",
+	"occurred_at",
 ];
 
 const seedPaymentReceipts = async (core: Core) => {
@@ -3271,6 +3278,13 @@ const seedPaymentReceipts = async (core: Core) => {
 			JSON.stringify({ callback, payload }),
 			iso(createdAt),
 			iso(createdAt + 400),
+			"SETTLED",
+			"[]",
+			"mpesa",
+			"KES",
+			String(receipt.amount),
+			PAYBILL_SHORT_CODE,
+			iso(receipt.at),
 		]);
 	}
 	await ctx.insertRows("payment_receipts", PAYMENT_RECEIPT_COLUMNS, rows);
@@ -3434,6 +3448,15 @@ const seedCustomerBalance = async (core: Core) => {
 			),
 			iso(createdAt),
 			iso(receipt.intentId === null ? createdAt + 400 : fundedAt),
+			receipt.verification === null || receipt.intentId !== null
+				? "SETTLED"
+				: "DETECTED",
+			"[]",
+			"mpesa",
+			"KES",
+			String(receipt.amount),
+			PAYBILL_SHORT_CODE,
+			iso(receipt.at),
 		];
 	};
 
