@@ -13,6 +13,7 @@ import {
 	type PaymentErrorSource,
 	paymentErrorSource,
 } from "@senly/core/errors";
+import type { TaxBehavior } from "@senly/shared";
 import * as z from "zod";
 
 import {
@@ -510,6 +511,7 @@ export type SdkProduct = {
 export type SdkPriceFull = SdkPrice & {
 	meter_id: string | null;
 	trial_period_days: number | null;
+	tax_behavior: TaxBehavior;
 	usage_aggregation: string | null;
 	transform_quantity: { divide_by: number | null; round: string | null };
 	metadata: unknown;
@@ -1864,6 +1866,7 @@ export const toPriceFull = (
 	...toPriceSummary(price, defaultPriceId),
 	meterId: price.meter_id,
 	trialPeriodDays: price.trial_period_days,
+	taxBehavior: price.tax_behavior,
 	usageAggregation: price.usage_aggregation,
 	transformQuantity: {
 		divideBy: price.transform_quantity.divide_by,

@@ -17,6 +17,7 @@ import {
 	priceUpdateSchema,
 	productCreateRequestSchema,
 	productUpdateRequestSchema,
+	taxBehaviorSchema,
 } from "@senly/core/schemas";
 import * as z from "zod";
 
@@ -2451,6 +2452,7 @@ export type PriceTier = z.infer<typeof priceTierSchema>;
 export const priceFullSchema = priceSummarySchema.extend({
 	meterId: z.string().nullable(),
 	trialPeriodDays: z.number().int().nullable(),
+	taxBehavior: taxBehaviorSchema,
 	usageAggregation: z.string().nullable(),
 	transformQuantity: z.object({
 		divideBy: z.number().nullable(),

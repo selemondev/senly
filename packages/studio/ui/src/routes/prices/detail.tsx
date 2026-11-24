@@ -61,6 +61,7 @@ import { SubscriptionStatusBadge } from "../subscriptions/detail";
 import {
 	duplicatePriceForm,
 	QUANTITY_ROUNDINGS,
+	TAX_BEHAVIORS,
 	USAGE_AGGREGATIONS,
 } from "./price-form";
 import type { PriceFormValues } from "./price-form";
@@ -504,6 +505,13 @@ export const PriceDetailPage = (): ReactElement => {
 					{
 						label: "Currency",
 						value: <span translate="no">{price.currency.toUpperCase()}</span>,
+					},
+					{
+						label: "VAT",
+						value:
+							TAX_BEHAVIORS.find(
+								(option) => option.taxBehavior === price.taxBehavior,
+							)?.label ?? null,
 					},
 					{
 						label: "Trial",
