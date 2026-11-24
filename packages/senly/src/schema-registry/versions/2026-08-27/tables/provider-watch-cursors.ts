@@ -6,7 +6,7 @@ export const providerWatchCursorSchema = defineTable(
 	"provider_watch_cursors",
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-		provider: column.string("provider", { length: 50 }).notNull(),
+		provider: column.string("provider", { length: 64 }).notNull(),
 		network: column.string("network", { length: 64 }).notNull(),
 		account: column.string("account", { length: 128 }).notNull(),
 		stream: column.string("stream", { length: 64 }).notNull(),
