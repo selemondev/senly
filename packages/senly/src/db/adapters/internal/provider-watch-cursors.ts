@@ -41,7 +41,7 @@ const cursorWhere = (key: ProviderWatchCursorKey): Where[] => [
 	{ field: "stream", value: key.stream },
 ];
 
-const providerWatchCursorRecord = (
+export const providerWatchCursorRecord = (
 	row: DbProviderWatchCursor,
 ): ProviderWatchCursorRecord => ({
 	id: row.id,

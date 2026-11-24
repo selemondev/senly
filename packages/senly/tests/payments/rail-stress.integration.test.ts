@@ -1601,6 +1601,9 @@ describe.skipIf(skip !== null)(
 				payer_phone_number: "254708374149",
 				payer_is_masked: false,
 				raw_payload: { verification: { reason: "pending" } },
+				network: "mpesa",
+				asset_id: "KES",
+				asset_amount: "20000",
 			});
 
 			await runCallbackJob(pending!.data);
@@ -2766,7 +2769,9 @@ describe.skipIf(skip !== null)(
 				expect(
 					reverse.mock.calls.map(([input]) => input.transaction_id),
 				).toEqual(["QKSECOND01"]);
-				expect(await receiptHolder("QKFIRST001")).toBeNull();
+				expect(await receiptHolder("QKFIRST001")).toBe(
+					confirmed ? first.id : null,
+				);
 				expect(await receiptHolder("QKSECOND01")).toBe(second.id);
 			},
 		);

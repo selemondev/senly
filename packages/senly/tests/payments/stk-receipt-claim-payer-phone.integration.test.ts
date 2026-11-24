@@ -387,6 +387,9 @@ describe.skipIf(skip !== null)(
 				normalized_payer_phone_number: ownMsisdn,
 				payer_is_masked: true,
 				raw_payload: {},
+				network: "mpesa",
+				asset_id: "KES",
+				asset_amount: "2600",
 			} as never);
 
 			const resolved = await resolveReversalTransactionId(

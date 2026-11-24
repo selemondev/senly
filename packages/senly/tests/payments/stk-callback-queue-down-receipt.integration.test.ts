@@ -656,6 +656,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				payer_is_masked: false,
 				payment_intent_id: other.intentId,
 				raw_payload: {},
+				network: "mpesa",
+				asset_id: "KES",
+				asset_amount: "1000",
 			});
 			queueDown = true;
 			await deliverSuccessCallback(checkout, merchant, receipt);
@@ -687,6 +690,52 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			);
 			return next.delay;
 		};
+
+		test("a payment writes one SETTLED receipt under its M-PESA receipt number once Transaction Status confirms it, and a retried callback adds none", async () => {
+			const { intentId, checkout, merchant } = await seedProcessingStk();
+			const receipt = `TK${randomUUID().slice(0, 8).toUpperCase()}`;
+			await deliverSuccessCallback(checkout, merchant, receipt);
+			await runQueued(checkout, merchant);
+			const { rows: beforeCheck } = await kit.pool.query(
+				"select id from payment_receipts where payment_intent_id = $1",
+				[intentId],
+			);
+			await deliverStatusResult(
+				`oc_${issuedQueries.length}`,
+				completedResult(receipt),
+				checkout,
+				merchant,
+			);
+			await deliverSuccessCallback(checkout, merchant, receipt);
+			await runQueued(checkout, merchant);
+			await deliverStatusResult(
+				`oc_${issuedQueries.length}`,
+				completedResult(receipt),
+				checkout,
+				merchant,
+			);
+			expect(beforeCheck).toEqual([]);
+
+			const settled = await kit.internalAdapter.findPaymentIntentById(intentId);
+			const { rows } = await kit.pool.query<{
+				provider_transaction_id: string;
+				status: string;
+				asset_amount: string;
+			}>(
+				"select provider_transaction_id, status, asset_amount from payment_receipts where payment_intent_id = $1",
+				[intentId],
+			);
+			expect({ status: settled?.status, receipts: rows }).toEqual({
+				status: PaymentIntentStatus.SUCCEEDED,
+				receipts: [
+					{
+						provider_transaction_id: receipt,
+						status: "SETTLED",
+						asset_amount: "1000",
+					},
+				],
+			});
+		});
 
 		test("a Transaction Status request that throws still queues the succeeded event and a later retry verifies the receipt", async () => {
 			const { intentId, checkout, merchant } = await seedProcessingStk();

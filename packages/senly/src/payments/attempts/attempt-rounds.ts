@@ -244,7 +244,7 @@ const resultFields = (intent: Pick<StkAttemptIntent, "provider_metadata">) => {
 	);
 };
 
-const stkAttemptAccount = () => {
+export const stkAttemptAccount = () => {
 	const stk = darajaOptions();
 	return stk.transactionType === "till"
 		? stk.tillNumber.trim()

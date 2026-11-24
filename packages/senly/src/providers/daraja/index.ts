@@ -60,6 +60,7 @@ import type {
 import { isAllowedDarajaCallbackIp, tryNormalizePhoneNumber } from "./utils";
 
 export { createDarajaClient } from "./client";
+export { formatDarajaTimestamp } from "./time";
 
 export const DARAJA_PROVIDER_ID = "DARAJA";
 

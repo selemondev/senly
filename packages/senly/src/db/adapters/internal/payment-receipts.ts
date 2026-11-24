@@ -1,8 +1,27 @@
+import {
+	canTransitionPaymentReceipt,
+	type PaymentReceiptEvent,
+	type PaymentReceiptStatus,
+	transitionPaymentReceipt,
+} from "@senly/machines";
+
 import { runWithTransaction } from "@/core/context";
+import { realClock } from "@/core/context/clock";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
-import { createTimestampPair } from "@/core/db/adapters/internal/adapter-shared";
+import {
+	createTimestampPair,
+	integerDecimalString,
+} from "@/core/db/adapters/internal/adapter-shared";
 import { paymentReceiptResponse } from "@/core/db/adapters/internal/responses/billing";
-import type { InternalAdapter } from "@/core/types/context";
+import {
+	paymentReceiptStatusOf,
+	type ReceiptLinks,
+} from "@/core/payments/payment-receipt-state";
+import type {
+	InternalAdapter,
+	PaymentReceiptInsert,
+} from "@/core/types/context";
+import type { DbPaymentReceipt } from "@/core/types/db/schema/db";
 
 type PaymentReceiptsMethodKeys =
 	| "createPaymentReceipt"
@@ -12,11 +31,84 @@ type PaymentReceiptsMethodKeys =
 	| "updatePaymentReceiptUnderLock"
 	| "findUnclaimedPaymentReceipts"
 	| "findPaymentReceiptsByReference"
-	| "claimPaymentReceipt";
+	| "claimPaymentReceipt"
+	| "recordPushPromptReceipt";
 
 const referenceCases = (reference: string) => [
 	...new Set([reference, reference.toLowerCase(), reference.toUpperCase()]),
 ];
+
+interface PaymentReceiptStatusChange {
+	from: string;
+	to: string;
+	at: string;
+}
+
+const MOVE_INTO: Partial<
+	Record<PaymentReceiptStatus, PaymentReceiptEvent["type"]>
+> = {
+	SETTLED: "SETTLE",
+	UNMATCHED: "NO_MATCH",
+};
+
+const statusMove = (row: DbPaymentReceipt, target: PaymentReceiptStatus) => {
+	// SAFETY: the payment_receipt_status enum allows only PaymentReceiptStatus values.
+	const current = row.status as PaymentReceiptStatus;
+	const type = MOVE_INTO[target];
+	if (type === undefined || !canTransitionPaymentReceipt(current, { type })) {
+		return {};
+	}
+	const at = realClock.now();
+	const status = transitionPaymentReceipt(current, { type });
+	return {
+		status,
+		settled_at: status === "SETTLED" ? at : row.settled_at,
+		status_changes: [
+			// SAFETY: payment_receipts.status_changes is a JSON array this adapter writes.
+			...(row.status_changes as PaymentReceiptStatusChange[]),
+			{ from: current, to: status, at: at.toISOString() },
+		],
+	};
+};
+
+const settlement = (
+	row: DbPaymentReceipt,
+	change: { [K in keyof ReceiptLinks]?: ReceiptLinks[K] | undefined },
+) =>
+	statusMove(
+		row,
+		paymentReceiptStatusOf({
+			matched_invoice_id:
+				change.matched_invoice_id === undefined
+					? row.matched_invoice_id
+					: change.matched_invoice_id,
+			payment_intent_id:
+				change.payment_intent_id === undefined
+					? row.payment_intent_id
+					: change.payment_intent_id,
+			raw_payload:
+				change.raw_payload === undefined ? row.raw_payload : change.raw_payload,
+		}),
+	);
+
+interface CopiedColumns {
+	asset_amount?: string;
+	payer_type?: string | null;
+	payer_identifier?: string | null;
+}
+
+const copiedColumns = (data: {
+	amount?: number;
+	normalized_payer_phone_number?: string | null;
+}): CopiedColumns => {
+	const copied: CopiedColumns = {};
+	if (data.amount !== undefined) copied.asset_amount = String(data.amount);
+	if (data.normalized_payer_phone_number !== undefined) {
+		copied.payer_type = data.normalized_payer_phone_number ? "phone" : null;
+		copied.payer_identifier = data.normalized_payer_phone_number;
+	}
+	return copied;
+};
 
 export const createPaymentReceiptsMethods = (
 	ctx: AdapterContext,
@@ -31,38 +123,90 @@ export const createPaymentReceiptsMethods = (
 		update,
 	} = ctx;
 
+	const insertReceipt = async (receipt: PaymentReceiptInsert) => {
+		if (!receipt.simulated) {
+			await guardPaymentInstanceMode(receipt.payment_intent_id);
+		}
+		const timestamps = createTimestampPair();
+		const status = paymentReceiptStatusOf({
+			matched_invoice_id: receipt.matched_invoice_id ?? null,
+			payment_intent_id: receipt.payment_intent_id ?? null,
+			raw_payload: receipt.raw_payload,
+		});
+		const result = await create("payment_receipts", {
+			provider: receipt.provider,
+			provider_transaction_id: receipt.provider_transaction_id,
+			payment_reference: receipt.payment_reference,
+			amount: receipt.amount,
+			provider_transaction_time: receipt.provider_transaction_time,
+			provider_recorded_at: new Date(receipt.provider_recorded_at * 1000),
+			receiver_account_id: receipt.receiver_account_id,
+			receiver_reference: receipt.receiver_reference,
+			account_balance_snapshot: receipt.account_balance_snapshot,
+			external_reference: receipt.external_reference,
+			payer_phone_number: receipt.payer_phone_number,
+			normalized_payer_phone_number: receipt.normalized_payer_phone_number,
+			payer_is_masked: receipt.payer_is_masked,
+			payer_first_name: receipt.payer_first_name,
+			payer_middle_name: receipt.payer_middle_name,
+			payer_last_name: receipt.payer_last_name,
+			matched_invoice_id: receipt.matched_invoice_id,
+			payment_intent_id: receipt.payment_intent_id,
+			transaction_record_id: receipt.transaction_record_id,
+			raw_payload: receipt.raw_payload,
+			simulated: receipt.simulated ?? false,
+			status,
+			status_changes: [],
+			network: receipt.network,
+			asset_id: receipt.asset_id,
+			asset_amount: integerDecimalString(
+				"payment_receipts",
+				"asset_amount",
+				receipt.asset_amount,
+			),
+			payer_type: receipt.normalized_payer_phone_number ? "phone" : null,
+			payer_identifier: receipt.normalized_payer_phone_number ?? null,
+			account: receipt.receiver_account_id,
+			occurred_at: new Date(receipt.provider_recorded_at * 1000),
+			settled_at: status === "SETTLED" ? timestamps.created_at : null,
+			...timestamps,
+		});
+		return paymentReceiptResponse(result);
+	};
+
 	return {
 		createPaymentReceipt: async (receipt) =>
+			runWithTransaction(adapter, () => insertReceipt(receipt)),
+
+		recordPushPromptReceipt: async (receipt) =>
 			runWithTransaction(adapter, async () => {
-				if (!receipt.simulated) {
-					await guardPaymentInstanceMode(receipt.payment_intent_id);
-				}
-				const timestamps = createTimestampPair();
-				const result = await create("payment_receipts", {
-					provider: receipt.provider,
-					provider_transaction_id: receipt.provider_transaction_id,
-					payment_reference: receipt.payment_reference,
-					amount: receipt.amount,
-					provider_transaction_time: receipt.provider_transaction_time,
-					provider_recorded_at: new Date(receipt.provider_recorded_at * 1000),
-					receiver_account_id: receipt.receiver_account_id,
-					receiver_reference: receipt.receiver_reference,
-					account_balance_snapshot: receipt.account_balance_snapshot,
-					external_reference: receipt.external_reference,
-					payer_phone_number: receipt.payer_phone_number,
-					normalized_payer_phone_number: receipt.normalized_payer_phone_number,
-					payer_is_masked: receipt.payer_is_masked,
-					payer_first_name: receipt.payer_first_name,
-					payer_middle_name: receipt.payer_middle_name,
-					payer_last_name: receipt.payer_last_name,
-					matched_invoice_id: receipt.matched_invoice_id,
-					payment_intent_id: receipt.payment_intent_id,
-					transaction_record_id: receipt.transaction_record_id,
-					raw_payload: receipt.raw_payload,
-					simulated: receipt.simulated ?? false,
-					...timestamps,
-				});
-				return paymentReceiptResponse(result);
+				const [row] = await findMany(
+					"payment_receipts",
+					[
+						{ field: "provider", value: receipt.provider },
+						{ field: "network", value: receipt.network },
+						{
+							field: "provider_transaction_id",
+							value: receipt.provider_transaction_id,
+						},
+					],
+					{ limit: 1, lock: "update" },
+				);
+				if (!row) return insertReceipt(receipt);
+				if (row.payment_intent_id) return paymentReceiptResponse(row);
+				await checkPaymentInstanceMode(async () => receipt.payment_intent_id);
+				const settled = await update(
+					"payment_receipts",
+					[
+						{ field: "id", value: row.id },
+						{ field: "payment_intent_id", value: null },
+					],
+					{
+						payment_intent_id: receipt.payment_intent_id,
+						...statusMove(row, "SETTLED"),
+					},
+				);
+				return paymentReceiptResponse(settled ?? row);
 			}),
 
 		findPaymentReceiptByProviderTransactionId: async (
@@ -77,26 +221,29 @@ export const createPaymentReceiptsMethods = (
 			return paymentReceiptResponse(result);
 		},
 
-		updatePaymentReceipt: async (receiptId: string, data) => {
-			await checkPaymentInstanceMode(
-				async () =>
-					data.payment_intent_id ??
-					(
-						await findOne("payment_receipts", [
-							{ field: "id", value: receiptId },
-						])
-					)?.payment_intent_id,
-			);
-			const result = await update(
-				"payment_receipts",
-				[{ field: "id", value: receiptId }],
-				data,
-			);
-			if (!result) {
-				throw new Error(`Payment receipt ${receiptId} not found`);
-			}
-			return paymentReceiptResponse(result);
-		},
+		updatePaymentReceipt: async (receiptId: string, data) =>
+			runWithTransaction(adapter, async () => {
+				const [row] = await findMany(
+					"payment_receipts",
+					[{ field: "id", value: receiptId }],
+					{ limit: 1, lock: "update" },
+				);
+				if (!row) {
+					throw new Error(`Payment receipt ${receiptId} not found`);
+				}
+				await checkPaymentInstanceMode(
+					async () => data.payment_intent_id ?? row.payment_intent_id,
+				);
+				const result = await update(
+					"payment_receipts",
+					[{ field: "id", value: receiptId }],
+					{ ...data, ...copiedColumns(data), ...settlement(row, data) },
+				);
+				if (!result) {
+					throw new Error(`Payment receipt ${receiptId} not found`);
+				}
+				return paymentReceiptResponse(result);
+			}),
 
 		lockPaymentReceiptByProviderTransactionId: async (
 			provider,
@@ -127,7 +274,7 @@ export const createPaymentReceiptsMethods = (
 				const updated = await update(
 					"payment_receipts",
 					[{ field: "id", value: receiptId }],
-					data,
+					{ ...data, ...copiedColumns(data), ...settlement(row, data) },
 				);
 				return updated ? paymentReceiptResponse(updated) : null;
 			}),
@@ -188,17 +335,30 @@ export const createPaymentReceiptsMethods = (
 			return rows.map(paymentReceiptResponse);
 		},
 
-		claimPaymentReceipt: async (receiptId, paymentIntentId) => {
-			await checkPaymentInstanceMode(async () => paymentIntentId);
-			const result = await update(
-				"payment_receipts",
-				[
-					{ field: "id", value: receiptId },
-					{ field: "payment_intent_id", value: null },
-				],
-				{ payment_intent_id: paymentIntentId },
-			);
-			return result ? paymentReceiptResponse(result) : null;
-		},
+		claimPaymentReceipt: async (receiptId, paymentIntentId) =>
+			runWithTransaction(adapter, async () => {
+				await checkPaymentInstanceMode(async () => paymentIntentId);
+				const [row] = await findMany(
+					"payment_receipts",
+					[
+						{ field: "id", value: receiptId },
+						{ field: "payment_intent_id", value: null },
+					],
+					{ limit: 1, lock: "update" },
+				);
+				if (!row) return null;
+				const result = await update(
+					"payment_receipts",
+					[
+						{ field: "id", value: receiptId },
+						{ field: "payment_intent_id", value: null },
+					],
+					{
+						payment_intent_id: paymentIntentId,
+						...settlement(row, { payment_intent_id: paymentIntentId }),
+					},
+				);
+				return result ? paymentReceiptResponse(result) : null;
+			}),
 	};
 };

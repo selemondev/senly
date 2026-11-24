@@ -75,6 +75,7 @@ import {
 import { wakeRefundsAwaitingReceipt } from "@/core/payments/refund-reversal-claim";
 import { scheduleStkPromptChargeChecks } from "@/core/payments/stk-prompt-charge-check";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
+import { DARAJA_CATALOG_NETWORK } from "@/core/providers/catalog";
 import {
 	assertDarajaCallbackSourceNotBlocked,
 	isRejectedDarajaCallback,
@@ -164,6 +165,8 @@ import type {
 import { getCallbackSourceIp } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
+
+const C2B_CURRENCY = Currency.KES;
 
 const C2B_MUTABLE_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
@@ -274,7 +277,7 @@ export const ensureInvoicePaymentIntent = async (
 	const paymentIntent = await internalAdapter.createPaymentIntent(
 		{
 			amount,
-			currency: Currency.KES,
+			currency: C2B_CURRENCY,
 			phone_number: phoneNumber,
 			customer_id: invoice.customer_id,
 			provider: PaymentProviders.DARAJA,
@@ -370,6 +373,9 @@ const buildC2BReceiptInput = (
 	payment_intent_id: links?.paymentIntentId ?? result.payment_intent_id,
 	transaction_record_id: links?.transactionId ?? result.transaction_record_id,
 	raw_payload: c2bReceiptRawPayload(secret, result.callback, rawBody),
+	network: DARAJA_CATALOG_NETWORK.id,
+	asset_id: C2B_CURRENCY,
+	asset_amount: String(result.callback.transaction_amount),
 });
 
 const confirmedPayerFields = (

@@ -344,9 +344,11 @@ describe.skipIf(skip !== null)(
 					 (id, provider, provider_transaction_id, payment_reference, amount,
 					  currency, provider_transaction_time, provider_recorded_at, receiver_account_id,
 					  payer_phone_number, normalized_payer_phone_number, payer_first_name,
-					  payer_last_name, matched_invoice_id, raw_payload, created_at, updated_at)
+					  payer_last_name, matched_invoice_id, raw_payload, created_at, updated_at,
+					  status, status_changes, network, asset_id, asset_amount, account, occurred_at)
 					 values ($1, 'DARAJA', $2, $3, $4, 'KES', '20260914120000', $5, '600984',
-					         $6, $6, $7, $8, $9, '{}'::jsonb, $5, $5)`,
+					         $6, $6, $7, $8, $9, '{}'::jsonb, $5, $5,
+					         'SETTLED', '[]'::jsonb, 'mpesa', 'KES', $4::integer, '600984', $5)`,
 					[
 						id,
 						transId,

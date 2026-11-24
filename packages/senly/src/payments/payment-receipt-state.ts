@@ -1,4 +1,4 @@
-type ReceiptLinks = {
+export type ReceiptLinks = {
 	matched_invoice_id: string | null;
 	payment_intent_id: string | null;
 	raw_payload: unknown;
@@ -21,3 +21,12 @@ export const isClaimableReceipt = (receipt: ReceiptLinks): boolean =>
 	!receipt.payment_intent_id &&
 	!receipt.matched_invoice_id &&
 	!isUnverifiedPaymentReceipt(receipt);
+
+export const paymentReceiptStatusOf = (
+	receipt: ReceiptLinks,
+): "DETECTED" | "SETTLED" | "UNMATCHED" =>
+	receipt.payment_intent_id || receipt.matched_invoice_id
+		? "SETTLED"
+		: isUnverifiedPaymentReceipt(receipt)
+			? "DETECTED"
+			: "UNMATCHED";

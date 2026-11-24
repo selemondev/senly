@@ -360,3 +360,14 @@ export const providerWatchCursorStatus = pgEnum(
 	"provider_watch_cursor_status",
 	["ACTIVE", "PAUSED", "FAILING"],
 );
+
+export const paymentReceiptStatus = pgEnum("payment_receipt_status", [
+	"DETECTED",
+	"FINAL",
+	"HELD",
+	"SETTLED",
+	"NEEDS_REVIEW",
+	"UNMATCHED",
+	"IGNORED",
+	"DROPPED",
+]);

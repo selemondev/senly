@@ -113,6 +113,8 @@ create type "payment_instance_mode" as enum ('live', 'test');
 
 create type "provider_watch_cursor_status" as enum ('ACTIVE', 'PAUSED', 'FAILING');
 
+create type "payment_receipt_status" as enum ('DETECTED', 'FINAL', 'HELD', 'SETTLED', 'NEEDS_REVIEW', 'UNMATCHED', 'IGNORED', 'DROPPED');
+
 create table "customers" (
   "id" uuid not null primary key,
   "payment_method_id" text collate pg_catalog.ucs_basic,
@@ -1109,10 +1111,25 @@ create table "payment_receipts" (
   "transaction_record_id" uuid,
   "raw_payload" jsonb not null,
   "simulated" boolean not null default false,
+  "status" "payment_receipt_status" not null,
+  "status_changes" jsonb not null,
+  "network" varchar(64) collate pg_catalog.ucs_basic not null,
+  "asset_id" varchar(128) collate pg_catalog.ucs_basic not null,
+  "asset_amount" decimal(38, 0) not null,
+  "payer_type" varchar(32) collate pg_catalog.ucs_basic,
+  "payer_identifier" varchar(255) collate pg_catalog.ucs_basic,
+  "payer_hash" varchar(64) collate pg_catalog.ucs_basic,
+  "account" varchar(128) collate pg_catalog.ucs_basic not null,
+  "occurred_at" timestamp(6) with time zone not null,
+  "settled_at" timestamp(6) with time zone,
+  "review_reason" varchar(64) collate pg_catalog.ucs_basic,
+  "raw" jsonb,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "payment_receipts_amount_check" check ("amount" > 0),
   constraint "senly_domain_af6b3fcd" check ("provider_recorded_at" is null or (isfinite("provider_recorded_at") and "provider_recorded_at" >= '1000-01-01 00:00:00.000000+00' and "provider_recorded_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_bf50c3b8" check ("occurred_at" is null or (isfinite("occurred_at") and "occurred_at" >= '1000-01-01 00:00:00.000000+00' and "occurred_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_875dea44" check ("settled_at" is null or (isfinite("settled_at") and "settled_at" >= '1000-01-01 00:00:00.000000+00' and "settled_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_26cd898f" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_6f6e86d2" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
 );
@@ -1125,7 +1142,7 @@ create index "payment_receipts_payment_intent_idx" on "payment_receipts" ("payme
 
 create index "payment_receipts_transaction_record_idx" on "payment_receipts" ("transaction_record_id");
 
-create unique index "payment_receipts_provider_transaction_idx" on "payment_receipts" ("provider", "provider_transaction_id");
+create unique index "payment_receipts_provider_network_receipt_idx" on "payment_receipts" ("provider", "network", "provider_transaction_id");
 
 create table "provider_event_records" (
   "id" uuid not null primary key,

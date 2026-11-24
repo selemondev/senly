@@ -7,6 +7,17 @@ import {
 	unique,
 } from "@senly/schema";
 
+const PAYMENT_RECEIPT_STATUSES = [
+	"DETECTED",
+	"FINAL",
+	"HELD",
+	"SETTLED",
+	"NEEDS_REVIEW",
+	"UNMATCHED",
+	"IGNORED",
+	"DROPPED",
+] as const;
+
 export const paymentReceiptSchema = defineTable(
 	"payment_receipts",
 	{
@@ -50,6 +61,25 @@ export const paymentReceiptSchema = defineTable(
 		transactionRecordId: column.uuid("transaction_record_id"),
 		rawPayload: column.json("raw_payload").notNull(),
 		simulated: column.boolean("simulated").default(false).notNull(),
+		status: column
+			.enum("status", PAYMENT_RECEIPT_STATUSES, {
+				enumName: "payment_receipt_status",
+			})
+			.notNull(),
+		statusChanges: column.json("status_changes").notNull(),
+		network: column.string("network", { length: 64 }).notNull(),
+		assetId: column.string("asset_id", { length: 128 }).notNull(),
+		assetAmount: column
+			.decimal("asset_amount", { precision: 38, scale: 0 })
+			.notNull(),
+		payerType: column.string("payer_type", { length: 32 }),
+		payerIdentifier: column.string("payer_identifier", { length: 255 }),
+		payerHash: column.string("payer_hash", { length: 64 }),
+		account: column.string("account", { length: 128 }).notNull(),
+		occurredAt: column.timestamptz("occurred_at").notNull(),
+		settledAt: column.timestamptz("settled_at"),
+		reviewReason: column.string("review_reason", { length: 64 }),
+		raw: column.json("raw"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")
@@ -70,9 +100,9 @@ export const paymentReceiptSchema = defineTable(
 		paymentReceiptsTransactionRecordIdxIndex: index(
 			"payment_receipts_transaction_record_idx",
 		).on(table.transactionRecordId),
-		paymentReceiptsProviderTransactionIdxUnique: unique(
-			"payment_receipts_provider_transaction_idx",
-		).on(table.provider, table.providerTransactionId),
+		paymentReceiptsProviderNetworkReceiptIdxUnique: unique(
+			"payment_receipts_provider_network_receipt_idx",
+		).on(table.provider, table.network, table.providerTransactionId),
 		paymentReceiptsAmountCheck: positive(
 			"payment_receipts_amount_check",
 			table.amount,

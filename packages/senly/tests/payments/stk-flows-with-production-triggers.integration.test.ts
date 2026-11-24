@@ -385,6 +385,9 @@ describe.skipIf(skip !== null)(
 				normalized_payer_phone_number: msisdn,
 				payer_is_masked: false,
 				raw_payload: {},
+				network: "mpesa",
+				asset_id: "KES",
+				asset_amount: "2600",
 			} as never);
 
 			expect(
@@ -504,6 +507,9 @@ describe.skipIf(skip !== null)(
 					"2b2a5c0e1e4e0b3b6f7d4f2a8c9e1d3f5a7b9c0d2e4f6a8b0c1d3e5f7a9b1c3d",
 				payer_is_masked: true,
 				raw_payload: {},
+				network: "mpesa",
+				asset_id: "KES",
+				asset_amount: "2600",
 			} as never);
 
 			const reversal = await resolveReversalTransactionId(
@@ -545,6 +551,9 @@ describe.skipIf(skip !== null)(
 				normalized_payer_phone_number: msisdn,
 				payer_is_masked: false,
 				raw_payload: {},
+				network: "mpesa",
+				asset_id: "KES",
+				asset_amount: "2600",
 			} as never);
 			const refund = await kit.internalAdapter.createRefund({
 				payment_intent_id: stk.id,
