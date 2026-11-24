@@ -84,7 +84,6 @@
   "packages/senly/src/db/adapters/internal/responses/delivery.ts": [
     "resultcode"
   ],
-  "packages/senly/src/db/get-tables.ts": ["daraja"],
   "packages/senly/src/init/base.ts": ["daraja", "stk"],
   "packages/senly/src/init/option-guard.ts": ["b2c", "daraja"],
   "packages/senly/src/invoices/partial-payments.ts": ["mpesa"],
@@ -196,6 +195,5 @@
     "stk"
   ],
   "packages/senly/src/utils/fetch.ts": ["b2c", "daraja"],
-  "packages/senly/src/utils/request-ip.ts": ["daraja"],
-  "packages/shared/src/constants.ts": ["b2c", "c2b", "daraja", "stk"]
+  "packages/senly/src/utils/request-ip.ts": ["daraja"]
 }
