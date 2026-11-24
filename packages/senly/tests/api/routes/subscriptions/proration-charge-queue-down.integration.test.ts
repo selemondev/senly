@@ -6,7 +6,6 @@ import {
 	CollectionMethod,
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 } from "@senly/shared";
@@ -87,7 +86,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: phone },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const newPrice = async () => {
 				const product = await kit.internalAdapter.createProduct(

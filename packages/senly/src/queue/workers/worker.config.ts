@@ -12,7 +12,6 @@ import type { RefundStatus } from "@senly/shared";
 import {
 	EventsEnum,
 	PaymentIntentStatus,
-	PaymentProviders,
 	ProviderCallbackOutcome,
 	WebHookStatus,
 	WebHookTrigger,
@@ -1642,7 +1641,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						return outcome;
 					}
 					case "c2b_held_confirmation": {
-						if (!deps.context.paymentRegistry.has(PaymentProviders.DARAJA)) {
+						if (!deps.context.paymentRegistry.has("DARAJA")) {
 							await job.moveToDelayed(
 								realClock.now().getTime() + HELD_C2B_RECHECK_MS,
 								token,

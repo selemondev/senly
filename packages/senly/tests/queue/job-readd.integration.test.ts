@@ -1,4 +1,3 @@
-import { PaymentProviders } from "@senly/shared";
 import type { Job, JobsOptions, Queue } from "bullmq";
 import { Worker } from "bullmq";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -31,7 +30,7 @@ type Enqueue = (
 ) => Promise<Job | undefined>;
 
 const callback = (key: string) => ({
-	provider: PaymentProviders.DARAJA,
+	provider: "DARAJA",
 	provider_account_id: "daraja",
 	payment_intent_id: `pi_${key}`,
 	provider_transaction_id: `ws_CO_${key}`,
@@ -60,7 +59,7 @@ const cases: ReadonlyArray<[string, keyof InternalQueues, Enqueue]> = [
 				queues,
 				{
 					refund_id: `re_${key}`,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "daraja",
 					provider_event_id: `evt_${key}`,
 					provider_event_payload_hash: "hash",

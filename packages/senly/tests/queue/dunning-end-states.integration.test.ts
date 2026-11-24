@@ -3,7 +3,6 @@ import {
 	Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -188,7 +187,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoiceId,
 				subscription_id: subscriptionId,
 			});
@@ -206,7 +205,7 @@ describe.skipIf(skip !== null)(
 		const declinedCallback = (intentId: string) =>
 			handlePaymentCallbackDurable(
 				{
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 					payment_intent_id: intentId,
 					provider_transaction_id: `ws_CO_${intentId}`,

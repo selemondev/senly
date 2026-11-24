@@ -3,7 +3,6 @@ import {
 	Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 } from "@senly/shared";
 import {
 	afterAll,
@@ -98,7 +97,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000001",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoice.id,
 			});
 			await kit.pool.query(

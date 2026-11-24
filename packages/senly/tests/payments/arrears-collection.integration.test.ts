@@ -5,7 +5,6 @@ import {
 	Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 } from "@senly/shared";
 import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 
@@ -240,7 +239,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoice.id,
 			});
 			await kit.internalAdapter.updateInvoice(invoice.id, {
@@ -421,7 +420,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoice.id,
 			});
 			assert.ok(NON_TERMINAL_PI_STATUSES.includes(first.status));
@@ -433,7 +432,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: "+254700000000",
 					customer_id: customer.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					invoice_id: invoice.id,
 				});
 			} catch (error) {
@@ -463,7 +462,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoice.id,
 			});
 			assert.ok(

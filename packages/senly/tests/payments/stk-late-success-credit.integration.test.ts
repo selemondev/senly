@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { Currency, PaymentIntentStatus } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -105,7 +105,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: `+${PHONE}`,
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const intentId = stripPrefix(intent.id);
 			await kit.pool.query(
@@ -128,7 +128,7 @@ describe.skipIf(skip !== null)(
 			eventId = `EVT_${intentId}`,
 			receipt?: string,
 		): PaymentCallbackJobData => ({
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_account_id: "600000",
 			payment_intent_id: intentId,
 			provider_transaction_id: `ws_CO_${intentId}`,

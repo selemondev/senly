@@ -6,7 +6,6 @@ import {
 	CreditNoteOutcome,
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 } from "@senly/shared";
 import fc from "fast-check";
 import {
@@ -205,7 +204,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700500001",
 				customer_id: invoice.customerId,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoice.invoiceId,
 			});
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(

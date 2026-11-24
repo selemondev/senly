@@ -3,7 +3,6 @@ import {
 	CheckoutSessionStatus,
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 } from "@senly/shared";
@@ -77,7 +76,7 @@ describe.skipIf(skip !== null)("agent orders on a test clock", () => {
 		const paymentMethod = await ok("POST", "/payment_methods", {
 			customer_id: customer.id,
 			phone_number: "+254708000001",
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 		});
 
 		const product = await ok("POST", "/products", {

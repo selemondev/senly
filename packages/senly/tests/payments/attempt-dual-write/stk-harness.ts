@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ApiError } from "@senly/errors";
-import { Currency, PaymentProviders } from "@senly/shared";
+import { Currency } from "@senly/shared";
 import type { Job } from "bullmq";
 import { vi } from "vitest";
 
@@ -308,7 +308,7 @@ export const startStkHarness = async (
 			currency: Currency.KES,
 			phone_number: phone,
 			customer_id: customer.id,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 		});
 		return intent.id;
 	};

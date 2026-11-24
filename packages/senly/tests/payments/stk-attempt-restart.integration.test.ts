@@ -3,7 +3,7 @@ import {
 	paymentErrorFor,
 	providerPaymentError,
 } from "@senly/errors";
-import { PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { PaymentIntentStatus } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 

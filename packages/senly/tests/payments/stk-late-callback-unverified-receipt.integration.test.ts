@@ -1,12 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import {
-	Currency,
-	PaymentIntentStatus,
-	PaymentProviders,
-	RefundStatus,
-} from "@senly/shared";
+import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -174,7 +169,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				currency: Currency.KES,
 				phone_number: `+${phone}`,
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const intentId = stripPrefix(intent.id);
 			await kit.pool.query(
@@ -248,7 +243,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await handlePaymentStatusCheck(
 				{
 					payment_intent_id: intentId,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 					provider_transaction_id: checkout,
 					attempt: 1,
@@ -459,7 +454,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		test("an on-time success callback claims an unmatched paybill receipt only after Transaction Status confirms it", async () => {
 			const receipt = "TKONTIME03";
 			await kit.internalAdapter.createPaymentReceipt({
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_transaction_id: receipt,
 				payment_reference: "ACCT0001",
 				amount: 1_000,
@@ -477,7 +472,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const findHolder = async () =>
 				(
 					await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
-						PaymentProviders.DARAJA,
+						"DARAJA",
 						receipt,
 					)
 				)?.payment_intent_id ?? null;
@@ -743,7 +738,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		test("a late callback that Transaction Status has not confirmed never claims an unmatched paybill receipt", async () => {
 			const receipt = "TKPAYBILL7";
 			await kit.internalAdapter.createPaymentReceipt({
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_transaction_id: receipt,
 				payment_reference: "ACCT0001",
 				amount: 1_000,
@@ -760,7 +755,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const { intentId } = await lateCallbackOnSettledPayment(receipt);
 			const held =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
-					PaymentProviders.DARAJA,
+					"DARAJA",
 					receipt,
 				);
 			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
@@ -808,7 +803,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await handleRefundInitiation(
 				{
 					refund_id: createdBody.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 				},
 				context,

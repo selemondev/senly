@@ -8,7 +8,6 @@ import {
 	Currency,
 	LedgerDirection,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	RefundStatus,
@@ -171,7 +170,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				currency: Currency.KES,
 				phone_number: "+254700000000",
 				customer_id: customerId,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoiceId,
 			});
 			await runWithTransaction(
@@ -213,7 +212,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				customer_id: customerId,
 				amount: intent.amount,
 				currency: Currency.KES,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await db.internal.updateRefundStatusIfCurrent(
 				created.id,

@@ -1,5 +1,5 @@
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { CollectionMethod, Currency, PaymentProviders } from "@senly/shared";
+import { CollectionMethod, Currency } from "@senly/shared";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -143,7 +143,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				currency: Currency.KES,
 				phone_number: `+${PHONE}`,
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoice.id,
 			});
 			const intentId = stripPrefix(intent.id);
@@ -197,7 +197,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				await handlePaymentStatusCheck(
 					{
 						payment_intent_id: intentId,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						provider_account_id: "600000",
 						provider_transaction_id: CHECKOUT,
 						attempt,

@@ -4,7 +4,6 @@ import {
 	CheckoutSessionMode,
 	CheckoutSessionStatus,
 	Currency,
-	PaymentProviders,
 	Price,
 	Product,
 } from "@senly/shared";
@@ -144,7 +143,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: stripPrefix(customer.id),
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				metadata: { checkout_session_id: session.id },
 			});
 			await kit.internalAdapter.updateCheckoutSession(stripPrefix(session.id), {
@@ -166,7 +165,7 @@ describe.skipIf(skip !== null)(
 			intentId: string,
 			eventId = `EVT_${intentId}`,
 		): PaymentCallbackJobData => ({
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_account_id: "600000",
 			payment_intent_id: intentId,
 			provider_transaction_id: `ws_CO_${intentId}`,

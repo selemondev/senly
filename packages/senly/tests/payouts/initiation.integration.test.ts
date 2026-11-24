@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ApiError } from "@senly/errors";
-import { PaymentProviders, PayoutStatus } from "@senly/shared";
+import { PayoutStatus } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -65,7 +65,7 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 		handlePayoutInitiation(
 			{
 				payout_id: payoutId,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 			},
 			h.context,
@@ -562,7 +562,7 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 				await handlePayoutInitiation(
 					{
 						payout_id: payout.id,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 					},
 					h.context,

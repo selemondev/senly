@@ -1,4 +1,3 @@
-import { PaymentProviders } from "@senly/shared";
 import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
@@ -138,7 +137,7 @@ const claimPulledReceipt = async (
 	const candidatesFor = async (paymentReference: string) => {
 		const fitting = (
 			await internalAdapter.findUnclaimedPaymentReceipts({
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				payment_reference: paymentReference,
 				amount: quantizeToShillingMinorUnits(intent.amount),
 				recorded_from: intent.created_at - RECEIPT_WINDOW_BEFORE_SECONDS,
@@ -215,7 +214,7 @@ export const findStkPromptReceipts = async (
 	const candidatesFor = async (paymentReference: string) => {
 		const fitting = (
 			await internalAdapter.findUnclaimedPaymentReceipts({
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				payment_reference: paymentReference,
 				amount: quantizeToShillingMinorUnits(prompt.amount),
 				recorded_from:

@@ -2,7 +2,6 @@ import {
 	CheckoutSessionMode,
 	CollectionMethod,
 	Currency,
-	PaymentProviders,
 	Price,
 	Product,
 } from "@senly/shared";
@@ -115,7 +114,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: "+254700000001",
 					customer_id: customerId,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				});
 			return {
 				real: await intent(real.id),
@@ -270,7 +269,7 @@ describe.skipIf(skip !== null)(
 					customer_id: intent.customer_id,
 					amount: 500,
 					currency: Currency.KES,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				});
 			const pair = {
 				real: await refund(intents.real),
@@ -310,7 +309,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000001",
 				customer_id: clocked.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const session = await kit.internalAdapter.createCheckoutSession({
 				mode: CheckoutSessionMode.PAYMENT,
@@ -325,7 +324,7 @@ describe.skipIf(skip !== null)(
 				customer_id: clocked.id,
 				amount: 500,
 				currency: Currency.KES,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			for (const row of [subscription, invoice, intent, session, refund]) {
 				expect(row.test_clock_id).toBe(clock.id);

@@ -3,7 +3,6 @@ import {
 	BenefitType,
 	CollectionMethod,
 	Currency,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -156,7 +155,7 @@ describe.skipIf(skip !== null)(
 					type: "phone",
 					value: customer.phone_number ?? "+254700000000",
 				},
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const subscription = await kit.internalAdapter.createSubscription({
 				customer_id: customer.id,

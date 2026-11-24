@@ -1,6 +1,6 @@
 import { isApiError } from "@senly/errors";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { Currency, PaymentIntentStatus } from "@senly/shared";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -230,7 +230,7 @@ describeIntegration("instance in-process api surface", () => {
 				currency: Currency.KES,
 				phone_number: "+254700000002",
 				customer_id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await database.internalAdapter.updatePaymentIntentStatusIfCurrent(
 				intent.id,

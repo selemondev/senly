@@ -1,6 +1,6 @@
 import { ApiError } from "@senly/errors";
 import { agentIdentityLifecycle } from "@senly/machines/agent_identity/agent_identity.transition.machine";
-import type { Currency, Providers } from "@senly/shared";
+import type { Currency } from "@senly/shared";
 import {
 	AgentIdentityStatus,
 	AgentOrderStatus,
@@ -9,7 +9,6 @@ import {
 	AuditActor,
 	CheckoutSessionStatus,
 	CheckoutSessionMode,
-	DEFAULT_PAYMENT_PROVIDER,
 	EventsEnum,
 	PaymentIntentStatus,
 } from "@senly/shared";
@@ -1257,7 +1256,7 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 								400,
 							);
 						}
-						const provider = ctx.body.provider ?? DEFAULT_PAYMENT_PROVIDER;
+						const provider = ctx.body.provider;
 
 						const snapshot = await buildAgentQuoteSnapshot(
 							ctx.context,
@@ -1910,7 +1909,7 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 								{
 									totalAmount: quote.total_amount,
 									currency: quote.currency as Currency,
-									provider: quote.provider as Providers,
+									provider: quote.provider,
 								},
 								orderPolicy,
 							);
@@ -3552,7 +3551,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 									{
 										totalAmount: order.total_amount,
 										currency: order.currency as Currency,
-										provider: order.provider as Providers,
+										provider: order.provider,
 									},
 									orderPolicy,
 								);
@@ -3643,7 +3642,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 										currency: order.currency,
 										phone_number: paymentMethod.phone_number,
 										customer_id: customerId,
-										provider: order.provider as Providers,
+										provider: order.provider,
 										description: `Agent order ${order.id}`,
 										metadata: {
 											agent_order_id: order.id,

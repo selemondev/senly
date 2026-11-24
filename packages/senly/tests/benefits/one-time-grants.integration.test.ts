@@ -4,7 +4,6 @@ import {
 	Currency,
 	LicenseKeyStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundStatus,
 	UsageAggregation,
 } from "@senly/shared";
@@ -35,7 +34,7 @@ import {
 
 const skip = integrationUnavailableReason();
 const AMOUNT = 10_000;
-const PROVIDER = PaymentProviders.DARAJA;
+const PROVIDER = "DARAJA";
 
 describe.skipIf(skip !== null)(
 	"one-time purchase benefit grants (real PostgreSQL)",

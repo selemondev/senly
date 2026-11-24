@@ -11,7 +11,6 @@ import {
 	Currency,
 	EventsEnum,
 	InvoiceStatus,
-	PaymentProviders,
 } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
@@ -475,7 +474,7 @@ export const startInvoiceTokenPayment = async (
 		throw payLinkRefusal("nothing_due", "INVOICE_NOT_PAYABLE", 400);
 	}
 	ctx.context.paymentRegistry.assertActive(
-		PaymentProviders.DARAJA,
+		"DARAJA",
 		"buyer",
 		invoice.test_clock_id,
 	);
@@ -583,7 +582,7 @@ export const startInvoiceTokenPayment = async (
 						test_clock_id: current.test_clock_id,
 					},
 					paymentMethod: {
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						phone: phoneNumber,
 					},
 				});
@@ -592,7 +591,7 @@ export const startInvoiceTokenPayment = async (
 					currency: Currency.KES,
 					phone_number: phoneNumber,
 					customer_id: current.customer_id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					description:
 						current.description ?? `Payment for invoice ${current.number}`,
 					invoice_id: current.id,

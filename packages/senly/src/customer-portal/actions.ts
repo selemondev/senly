@@ -9,7 +9,6 @@ import {
 	Currency,
 	EventsEnum,
 	InvoiceStatus,
-	PaymentProviders,
 	SubscriptionStatus,
 } from "@senly/shared";
 
@@ -632,7 +631,7 @@ const makeDefaultPaymentMethod = async (
 			method = await internalAdapter.createPaymentMethod({
 				customer_id: customerId,
 				payer: phonePayer(options.phoneNumber),
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			events.push(
 				await event(

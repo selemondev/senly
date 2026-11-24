@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { ProviderCallbackKind, WebHookStatus } from "@senly/shared";
+import { WebHookStatus } from "@senly/shared";
 import {
 	afterAll,
 	afterEach,
@@ -218,7 +218,7 @@ describe.skipIf(skip !== null)(
 				(
 					await database.internalAdapter.createProviderCallback({
 						route: "/providers/daraja/callback",
-						kind: ProviderCallbackKind.STK,
+						kind: "stk",
 						source_ip: "196.201.214.200",
 						headers: {},
 						token_present: true,

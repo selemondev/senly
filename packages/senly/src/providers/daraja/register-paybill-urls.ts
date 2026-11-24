@@ -1,5 +1,4 @@
 import { ApiError } from "@senly/errors";
-import { PaymentProviders } from "@senly/shared";
 
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { inspectProviders, providerEnvironment } from "@/core/providers/load";
@@ -7,6 +6,7 @@ import { baseURLFromEnvironment, getBaseURL } from "@/core/utils/url";
 
 import { createDarajaClient, type DarajaCallOptions } from "./client";
 import { DARAJA_CALL_TIMEOUT_MS } from "./constant";
+import { DARAJA_PROVIDER_ID } from "./provider-id";
 import type { C2BRegisterUrlsResponse } from "./types";
 import { configuredDarajaShortCode, resolveC2BUrls } from "./utils";
 
@@ -88,11 +88,11 @@ export const registerPaybillUrls = async (input: {
 		if (
 			registry.activation?.providers.some(
 				(provider) =>
-					provider.adapterId === PaymentProviders.DARAJA &&
+					provider.adapterId === DARAJA_PROVIDER_ID &&
 					provider.status !== "active",
 			)
 		) {
-			throw registry.refusal(PaymentProviders.DARAJA, "operator");
+			throw registry.refusal(DARAJA_PROVIDER_ID, "operator");
 		}
 	}
 	const client = input.client ?? createDarajaClient();

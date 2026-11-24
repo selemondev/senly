@@ -1,5 +1,4 @@
 import { MPESA_ERROR_SOURCE, providerPaymentError } from "@senly/errors";
-import { PaymentProviders } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";

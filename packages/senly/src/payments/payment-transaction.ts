@@ -1,9 +1,4 @@
-import {
-	EventsEnum,
-	PaymentProviders,
-	Transaction,
-	TransactionStatus,
-} from "@senly/shared";
+import { EventsEnum, Transaction, TransactionStatus } from "@senly/shared";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { stripPrefix } from "@/core/db/utils";
@@ -34,7 +29,7 @@ export const createStkPaymentTransaction = async (
 		amount: paymentIntent.amount,
 		type: Transaction.PAYMENT,
 		status: TransactionStatus.COMPLETED,
-		provider: PaymentProviders.DARAJA,
+		provider: "DARAJA",
 		provider_reference: references.providerReference,
 		provider_metadata: { checkout_request_id: references.checkoutRequestId },
 		description: `Daraja STK payment ${paymentIntent.id}`,
@@ -48,7 +43,7 @@ export const createStkPaymentTransaction = async (
 		request_id: writer.requestId ?? undefined,
 		idempotency_key: generateEventIdempotencyKey(
 			EventsEnum.TRANSACTION_CREATED,
-			`${PaymentProviders.DARAJA}:${references.checkoutRequestId}`,
+			`${"DARAJA"}:${references.checkoutRequestId}`,
 		),
 	});
 	return { transaction, event };

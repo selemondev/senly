@@ -2,7 +2,6 @@ import {
 	CheckoutSessionMode,
 	CollectionMethod,
 	Currency,
-	PaymentProviders,
 	Price,
 	Product,
 } from "@senly/shared";
@@ -190,7 +189,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254708000003",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await set(
 				"payment_intents",

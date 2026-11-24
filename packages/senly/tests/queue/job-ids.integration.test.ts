@@ -1,4 +1,3 @@
-import { PaymentProviders } from "@senly/shared";
 import { Queue } from "bullmq";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -89,7 +88,7 @@ describe.skipIf(skip !== null)("custom job ids (real Redis + BullMQ)", () => {
 	it("adds a payment status check", async () => {
 		const job = await enqueuePaymentStatusCheck(queues, {
 			payment_intent_id: "pi_01a13180-f046-7ed4-968b-28aff8815cfc",
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_account_id: "daraja",
 			provider_transaction_id: "ws_CO_123",
 			attempt: 1,

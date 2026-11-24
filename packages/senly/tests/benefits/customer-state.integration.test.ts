@@ -5,7 +5,6 @@ import {
 	CollectionMethod,
 	Currency,
 	LicenseKeyStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -92,7 +91,7 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 			currency: Currency.KES,
 			phone_number: "+254700000002",
 			customer_id: customerId,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 		});
 
 	const seedBenefit = (

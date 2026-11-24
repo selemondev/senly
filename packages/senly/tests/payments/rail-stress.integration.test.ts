@@ -5,8 +5,6 @@ import {
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
-	ProviderCallbackKind,
 	RefundStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
@@ -250,7 +248,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: customer.phone_number ?? "+254700000000",
 					customer_id: customer.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					invoice_id: invoiceId,
 				},
 				{ receivedPayment: true },
@@ -462,7 +460,7 @@ describe.skipIf(skip !== null)(
 			await handlePaymentStatusCheck(
 				{
 					payment_intent_id: stk.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 					provider_transaction_id: stk.checkoutRequestId,
 					initiation_attempt: stk.round,
@@ -517,7 +515,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customerId,
 				amount,
 				currency: Currency.KES,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await kit.internalAdapter.updateRefundStatusIfCurrent(
 				refund.id,
@@ -573,7 +571,7 @@ describe.skipIf(skip !== null)(
 			handleRefundInitiation(
 				{
 					refund_id: refundId,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 				},
 				context,
@@ -814,7 +812,7 @@ describe.skipIf(skip !== null)(
 			await handlePaymentStatusCheck(
 				{
 					payment_intent_id: stk.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 					provider_transaction_id: stk.checkoutRequestId,
 					initiation_attempt: stk.round,
@@ -1142,7 +1140,7 @@ describe.skipIf(skip !== null)(
 			await handlePaymentInitiation(
 				{
 					payment_intent_id: stk.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "default",
 					amount: 20_000,
 					currency: Currency.KES,
@@ -1501,7 +1499,7 @@ describe.skipIf(skip !== null)(
 			const { id: providerCallbackId } =
 				await kit.internalAdapter.createProviderCallback({
 					route: "/providers/daraja/callback",
-					kind: ProviderCallbackKind.STK,
+					kind: "stk",
 					source_ip: "196.201.214.200",
 					headers: {},
 					token_present: true,
@@ -1591,7 +1589,7 @@ describe.skipIf(skip !== null)(
 			vi.restoreAllMocks();
 			expect(await duplicateChargeOf(stk.id)).toBeTruthy();
 			await kit.internalAdapter.createPaymentReceipt({
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_transaction_id: "QKSTK00072",
 				payment_reference: stkAccountReference({ id: stk.id }),
 				amount: 20_000,
@@ -2101,7 +2099,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				amount: 3_000,
 				currency: Currency.KES,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await kit.internalAdapter.updateRefundStatusIfCurrent(
 				refund.id,
@@ -2119,7 +2117,7 @@ describe.skipIf(skip !== null)(
 			await handleRefundInitiation(
 				{
 					refund_id: refund.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 				},
 				context,
@@ -2186,7 +2184,7 @@ describe.skipIf(skip !== null)(
 							handlePaymentStatusCheck(
 								{
 									payment_intent_id: intent.id,
-									provider: PaymentProviders.DARAJA,
+									provider: "DARAJA",
 									provider_account_id: "600000",
 									provider_transaction_id: intent.checkoutRequestId,
 									initiation_attempt: intent.round,

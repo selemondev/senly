@@ -2,7 +2,6 @@ import { ApiError, EndpointError } from "@senly/errors";
 import {
 	CollectionMethod,
 	Currency,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -140,7 +139,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoiceId,
 				subscription_id: subscription.id,
 			});
@@ -153,7 +152,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoiceId,
 				subscription_id: subscription.id,
 			});
@@ -513,7 +512,7 @@ describe.skipIf(skip !== null)(
 					const method = await kit.internalAdapter.createPaymentMethod({
 						customer_id: customer.id,
 						payer: { type: "phone", value: phone },
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 					});
 					const product = await kit.internalAdapter.createProduct(
 						productCreateRequestSchema.parse({

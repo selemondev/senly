@@ -1,4 +1,4 @@
-import { Currency, PaymentProviders } from "@senly/shared";
+import { Currency } from "@senly/shared";
 import {
 	afterAll,
 	afterEach,
@@ -61,7 +61,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					currency: Currency.KES,
 					phone_number: "+254700000000",
 					customer_id: customer.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				});
 				const id = stripPrefix(intent.id);
 				const reference = i < 100 ? `ws_CO_pending_${i}` : "ws_CO_newer";
@@ -127,7 +127,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					currency: Currency.KES,
 					phone_number: "+254700000000",
 					customer_id: customer.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				});
 				const id = stripPrefix(intent.id);
 				ids.push(id);

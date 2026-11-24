@@ -6,7 +6,6 @@ import {
 	Discount,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 } from "@senly/shared";
@@ -313,7 +312,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 				intent.id,
@@ -328,7 +327,7 @@ describe.skipIf(skip !== null)(
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254711111111" },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const draft = await kit.internalAdapter.createInvoice({
 				customer_id: customer.id,
@@ -374,7 +373,7 @@ describe.skipIf(skip !== null)(
 				const method = await kit.internalAdapter.createPaymentMethod({
 					customer_id: customer.id,
 					payer: { type: "phone", value: "+254711111111" },
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				});
 				const post = (body: Record<string, unknown>, key: string) =>
 					invoke(createSubscription(rateLimiters), { body, context }, key);
@@ -451,7 +450,7 @@ describe.skipIf(skip !== null)(
 				const method = await kit.internalAdapter.createPaymentMethod({
 					customer_id: customer.id,
 					payer: { type: "phone", value: "+254711111111" },
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				});
 				const post = (body: Record<string, unknown>, key: string) =>
 					invoke(createCheckoutSession(rateLimiters), { body, context }, key);
@@ -510,7 +509,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					customer_id: customerId,
 					phone_number: "+254700000001",
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					...extra,
 				});
 				const corrected = (key: string) => post(body(customer.id), key);
@@ -569,7 +568,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: customer.phone_number ?? "+254700000000",
 					customer_id: customer.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				});
 				const post = (paymentIntentId: string, key: string) =>
 					invoke(
@@ -807,7 +806,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: confirmCustomer.phone_number ?? "+254700000000",
 					customer_id: confirmCustomer.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				});
 				const checkoutCustomer = await seedCustomer();
 				const checkoutPrice = await seedOneTimePrice();
@@ -856,7 +855,7 @@ describe.skipIf(skip !== null)(
 										currency: Currency.KES,
 										customer_id: piCustomer.id,
 										phone_number: "+254700000001",
-										provider: PaymentProviders.DARAJA,
+										provider: "DARAJA",
 									},
 									context,
 								},
@@ -1041,7 +1040,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: "+254711111111",
 					customer_id: customer.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					invoice_id: invoice.id,
 				});
 				await kit.internalAdapter.updateInvoice(invoice.id, {
@@ -1106,7 +1105,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					customer_id: customer.id,
 					phone_number: "+254700000001",
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					...extra,
 				});
 				const outcomes = [
@@ -1256,7 +1255,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: customer.phone_number ?? "+254700000000",
 					customer_id: customer.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				});
 				failFailedStore = true;
 

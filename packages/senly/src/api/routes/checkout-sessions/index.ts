@@ -17,7 +17,6 @@ import {
 	Currency,
 	EventsEnum,
 	parseCurrency,
-	PaymentProviders,
 	Price,
 	SubscriptionStatus,
 } from "@senly/shared";
@@ -1436,7 +1435,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 					if (!subscriptionMode) refuseAmountNotWholeShillings(amount);
 					const assertDarajaActive = () =>
 						ctx.context.paymentRegistry.assertActive(
-							PaymentProviders.DARAJA,
+							"DARAJA",
 							"buyer",
 							session.test_clock_id,
 						);
@@ -1495,7 +1494,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								test_clock_id: session.test_clock_id,
 							},
 							paymentMethod: {
-								provider: PaymentProviders.DARAJA,
+								provider: "DARAJA",
 								phone: phoneNumber,
 							},
 						});
@@ -1531,7 +1530,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 											);
 											if (
 												!ctx.context.paymentRegistry.has(
-													PaymentProviders.DARAJA,
+													"DARAJA",
 													session.test_clock_id,
 												) &&
 												(await findCheckoutSubscriptionInvoiceDue(
@@ -1619,7 +1618,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 												currency: invoiceCurrency,
 												phone_number: phoneNumber,
 												customer_id: session.customer_id,
-												provider: PaymentProviders.DARAJA,
+												provider: "DARAJA",
 												description: checkoutPaymentDescription(
 													session.id,
 													lines,
@@ -1758,7 +1757,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 												currency: lineCurrency,
 												phone_number: phoneNumber,
 												customer_id: session.customer_id,
-												provider: PaymentProviders.DARAJA,
+												provider: "DARAJA",
 												description: checkoutPaymentDescription(
 													session.id,
 													lines,

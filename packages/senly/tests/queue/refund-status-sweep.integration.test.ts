@@ -1,11 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import {
-	Currency,
-	PaymentIntentStatus,
-	PaymentProviders,
-	RefundStatus,
-} from "@senly/shared";
+import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
 import { QueueEvents, Worker } from "bullmq";
 import {
 	afterAll,
@@ -128,14 +123,14 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000077",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const refund = await database.internalAdapter.createRefund({
 				payment_intent_id: intent.id,
 				customer_id: customer.id,
 				amount: 1_000,
 				currency: Currency.KES,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await database.pool.query(
 				`update refunds set status = 'PROCESSING', provider_metadata = $2,
@@ -171,7 +166,7 @@ describe.skipIf(skip !== null)(
 				type: "refund_initiation",
 				data: {
 					refund_id: refundId,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: expect.any(String),
 				},
 			});
@@ -193,7 +188,7 @@ describe.skipIf(skip !== null)(
 				type: "refund_initiation",
 				data: {
 					refund_id: refundId,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: expect.any(String),
 				},
 			});
@@ -211,7 +206,7 @@ describe.skipIf(skip !== null)(
 					type: "refund_initiation",
 					data: {
 						refund_id: refundId,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						provider_account_id: "600000",
 					},
 				},
@@ -241,7 +236,7 @@ describe.skipIf(skip !== null)(
 					type: "refund_initiation",
 					data: {
 						refund_id: refundId,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						provider_account_id: "600000",
 					},
 				},
@@ -324,7 +319,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000078",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const checkoutRequestId = `ws_CO_${randomUUID()}`;
 			await database.internalAdapter.updatePaymentIntentStatusIfCurrent(
@@ -342,7 +337,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				amount: 1_000,
 				currency: Currency.KES,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await database.pool.query(
 				`update refunds set status = 'PROCESSING' where id = $1`,
@@ -352,7 +347,7 @@ describe.skipIf(skip !== null)(
 				handleRefundInitiation(
 					{
 						refund_id: refund.id,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						provider_account_id: "600000",
 					},
 					{

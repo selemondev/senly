@@ -5,7 +5,6 @@ import {
 	Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -126,7 +125,7 @@ describe.skipIf(skip !== null)(
 			await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: `+2547${String(seq).padStart(8, "0")}` },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const product = await kit.internalAdapter.createProduct(
 				productCreateRequestSchema.parse({
@@ -209,7 +208,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoiceId,
 				subscription_id: subscriptionId,
 			});
@@ -227,7 +226,7 @@ describe.skipIf(skip !== null)(
 		const callback = (intentId: string, resultCode: number) =>
 			handlePaymentCallbackDurable(
 				{
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 					payment_intent_id: intentId,
 					provider_transaction_id: `ws_CO_${intentId}`,

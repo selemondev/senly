@@ -1,11 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import {
-	Currency,
-	PaymentIntentStatus,
-	PaymentProviders,
-	RefundStatus,
-} from "@senly/shared";
+import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
 import { Queue } from "bullmq";
 import {
 	afterAll,
@@ -144,7 +139,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000088",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await database.internalAdapter.updatePaymentIntentStatusIfCurrent(
 				intent.id,
@@ -164,7 +159,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				amount: AMOUNT,
 				currency: Currency.KES,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const originator = `oc_${randomUUID()}`;
 			await database.internalAdapter.updateRefundStatusIfCurrent(

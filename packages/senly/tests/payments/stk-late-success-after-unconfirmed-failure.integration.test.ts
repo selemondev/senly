@@ -1,4 +1,4 @@
-import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { Currency, PaymentIntentStatus } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -77,7 +77,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				currency: Currency.KES,
 				phone_number: "+254711111111",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const intentId = stripPrefix(intent.id);
 			await kit.pool.query(

@@ -1,5 +1,5 @@
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
-import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { Currency, PaymentIntentStatus } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -69,7 +69,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254712345678",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const canceled = await internal.updatePaymentIntentStatusIfCurrent(
 				intent.id,
@@ -107,7 +107,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254712345679",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const succeeded = await internal.updatePaymentIntentStatusIfCurrent(
 				intent.id,

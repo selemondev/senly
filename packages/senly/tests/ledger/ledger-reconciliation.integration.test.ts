@@ -1,11 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import {
-	Currency,
-	PaymentIntentStatus,
-	PaymentProviders,
-	RefundStatus,
-} from "@senly/shared";
+import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -253,7 +248,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: phone,
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 				intent.id,
@@ -286,7 +281,7 @@ describe.skipIf(skip !== null)(
 				customer_id: payment.customerId,
 				amount,
 				currency: Currency.KES,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			return async () => {
 				await kit.pool.query(

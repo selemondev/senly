@@ -1,13 +1,14 @@
-import { Currency, PayoutStatus, Providers } from "@senly/shared";
+import { Currency, PayoutStatus } from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
 import { lastErrorSchema } from "./payment-intent.schema";
+import { publishedProviderSchema } from "./published-provider";
 
 const CurrencySchema = z.enum(Currency);
-const PaymentProviderSchema = z.enum(Providers);
+const PaymentProviderSchema = publishedProviderSchema;
 const PayoutStatusSchema = z.enum(PayoutStatus);
 const PayoutIdSchema = publicIdSchema("po");
 const CustomerIdSchema = publicIdSchema("cus");

@@ -1,4 +1,4 @@
-import { CollectionMethod, Currency, PaymentProviders } from "@senly/shared";
+import { CollectionMethod, Currency } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -219,7 +219,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000001",
 				customer_id: stripId(customerId),
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: stripId(invoiceId),
 			});
 			await kit.pool.query(

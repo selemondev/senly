@@ -1,4 +1,4 @@
-import { Currency, PaymentProviders } from "@senly/shared";
+import { Currency } from "@senly/shared";
 import {
 	afterAll,
 	afterEach,
@@ -99,7 +99,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000000",
 				customer_id: customerId,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const id = stripPrefix(intent.id);
 			await seedStkPrompt(kit, id, reference, {

@@ -4,7 +4,6 @@ import {
 	CollectionMethod,
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -196,7 +195,7 @@ describe.skipIf(skip !== null)(
 			const method = await created<Resource>("/payment_methods", {
 				customer_id: customer.id,
 				phone_number: customer.phone_number,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			return { customer, methodId: method.id };
 		};

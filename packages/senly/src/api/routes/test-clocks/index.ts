@@ -13,7 +13,6 @@ import { testClockLifecycle } from "@senly/machines/test_clock/test_clock.transi
 import {
 	AuditActor,
 	EventsEnum,
-	PaymentProviders,
 	SubscriptionStatus,
 	TestClockStatus,
 } from "@senly/shared";
@@ -968,7 +967,7 @@ export const simulateTestClockPaybill = (r: RateLimiters) =>
 			);
 			const receipt = payment.accepted
 				? await internalAdapter.findPaymentReceiptByProviderTransactionId(
-						PaymentProviders.DARAJA,
+						"DARAJA",
 						payment.trans_id,
 					)
 				: null;

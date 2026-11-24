@@ -1,4 +1,4 @@
-import { PaymentProviders, PayoutStatus } from "@senly/shared";
+import { PayoutStatus } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -172,12 +172,12 @@ describe.skipIf(skip !== null)("payout status sweep (real PostgreSQL)", () => {
 			});
 			expect(h.jobs).toEqual([
 				{
-					name: `payout:initiate:${PaymentProviders.DARAJA}`,
+					name: `payout:initiate:${"DARAJA"}`,
 					data: {
 						type: "payout_initiation",
 						data: {
 							payout_id: payout.id,
-							provider: PaymentProviders.DARAJA,
+							provider: "DARAJA",
 							provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 						},
 					},

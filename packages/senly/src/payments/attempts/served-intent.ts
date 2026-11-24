@@ -1,8 +1,8 @@
 import type { PaymentError } from "@senly/errors/types";
-import { PaymentProviders, type Providers } from "@senly/shared";
 
 import type { PaymentIntentResponse } from "@/core/schemas";
 import { lastErrorSchema } from "@/core/schemas/versions/2026-08-27/api/payment-intent.schema";
+import { publishedProviderSchema } from "@/core/schemas/versions/2026-08-27/api/published-provider";
 import type {
 	InternalAdapter,
 	PaymentAttemptRecord,
@@ -13,10 +13,6 @@ import {
 	withServedPaymentError,
 } from "../provider-errors";
 import { isLivePaymentAttempt } from "./attempt-rounds";
-
-const PROVIDERS: Record<string, Providers> = Object.fromEntries(
-	Object.values(PaymentProviders).map((provider) => [provider, provider]),
-);
 
 const isServedLastError = (value: unknown): value is PaymentError | null =>
 	value === null || lastErrorSchema.safeParse(value).success;
@@ -37,12 +33,15 @@ const servedFromAttempt = <T extends PaymentIntentResponse>(
 	const attemptError = isServedLastError(attempt.last_error)
 		? attempt.last_error
 		: undefined;
+	const published = publishedProviderSchema.safeParse(attempt.provider);
 	return withServedPaymentError(
 		paymentRegistry,
 		{
 			...intent,
-			provider: PROVIDERS[attempt.provider] ?? intent.provider,
-			phone_number: attempt.payer_identifier ?? intent.phone_number,
+			provider: published.success ? published.data : intent.provider,
+			phone_number: published.success
+				? (attempt.payer_identifier ?? intent.phone_number)
+				: intent.phone_number,
 			last_error: attemptError === undefined ? intent.last_error : attemptError,
 		},
 		attemptError === undefined

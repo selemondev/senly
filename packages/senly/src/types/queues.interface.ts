@@ -1,4 +1,4 @@
-import type { CreditNoteReason, PaymentProvider } from "@senly/shared";
+import type { CreditNoteReason } from "@senly/shared";
 import type { ConnectionOptions, Queue } from "bullmq";
 
 import type { ProtectedC2BConfirmation } from "../providers/daraja/status-query";
@@ -15,7 +15,7 @@ export type WebhookJobData =
 
 export interface PaymentInitiationJobData {
 	payment_intent_id: string;
-	provider: PaymentProvider;
+	provider: string;
 	provider_account_id: string;
 	amount: number;
 	currency: string;
@@ -24,7 +24,7 @@ export interface PaymentInitiationJobData {
 }
 
 export interface PaymentCallbackJobData {
-	provider: PaymentProvider;
+	provider: string;
 	provider_account_id: string;
 	payment_intent_id: string;
 	provider_transaction_id: string;
@@ -46,7 +46,7 @@ export interface PaymentCallbackJobData {
 
 export interface PaymentStatusCheckJobData {
 	payment_intent_id: string;
-	provider: PaymentProvider;
+	provider: string;
 	provider_account_id: string;
 	provider_transaction_id: string;
 	attempt: number;
@@ -58,13 +58,13 @@ export interface PaymentStatusCheckJobData {
 
 export interface RefundInitiationJobData {
 	refund_id: string;
-	provider: PaymentProvider;
+	provider: string;
 	provider_account_id: string;
 }
 
 export interface RefundResultJobData {
 	refund_id: string;
-	provider: PaymentProvider;
+	provider: string;
 	provider_account_id: string;
 	provider_event_id: string;
 	provider_event_payload_hash: string;
@@ -84,13 +84,13 @@ export interface RefundReversalStatusCheckJobData {
 
 export interface PayoutInitiationJobData {
 	payout_id: string;
-	provider: PaymentProvider;
+	provider: string;
 	provider_account_id: string;
 }
 
 export interface PayoutResultJobData {
 	payout_id: string;
-	provider: PaymentProvider;
+	provider: string;
 	provider_account_id: string;
 	provider_event_id: string;
 	provider_event_payload_hash: string;

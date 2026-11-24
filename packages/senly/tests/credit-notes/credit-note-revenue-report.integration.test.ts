@@ -2,7 +2,6 @@ import {
 	CollectionMethod,
 	CreditNoteOutcome,
 	InvoiceStatus,
-	PaymentProviders,
 	Product,
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -55,7 +54,7 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customer.id,
 					phone_number: customer.phone_number,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				},
 			);
 			expect(method.status, JSON.stringify(method.json)).toBe(201);

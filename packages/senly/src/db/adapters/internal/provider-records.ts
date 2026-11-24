@@ -1,4 +1,4 @@
-import { ProviderCallbackKind, ProviderCallbackOutcome } from "@senly/shared";
+import { ProviderCallbackOutcome } from "@senly/shared";
 
 import { realClock } from "@/core/context/clock";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
@@ -143,7 +143,7 @@ export const createProviderRecordsMethods = (
 				"provider_callbacks",
 				[
 					{ field: "provider_reference", value: checkoutRequestId },
-					{ field: "kind", value: ProviderCallbackKind.STK },
+					{ field: "kind", value: "stk" },
 					{ field: "provider_code", value: "0" },
 					{ field: "outcome", value: ProviderCallbackOutcome.FAILED },
 				],

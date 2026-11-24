@@ -1,4 +1,4 @@
-import { PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { PaymentIntentStatus } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
 import { now } from "@/core/context/clock";
@@ -107,7 +107,7 @@ export const findUnreportedStkPrompt = async (
 	if (paid.status !== PaymentIntentStatus.SUCCEEDED) return null;
 	const attempt =
 		await stores.internalAdapter.findPaymentAttemptByProviderReference(
-			PaymentProviders.DARAJA,
+			"DARAJA",
 			checkoutRequestId,
 		);
 	if (
@@ -135,7 +135,7 @@ export const isPaidReceiptKnown = async (
 	if (stkReceiptNumber(paid) || !paid.provider_transaction_id) return true;
 	const settledBy =
 		await stores.internalAdapter.findPaymentReceiptByProviderTransactionId(
-			PaymentProviders.DARAJA,
+			"DARAJA",
 			paid.provider_transaction_id,
 		);
 	if (settledBy) return true;
@@ -161,7 +161,7 @@ export const bookStkPromptCharge = (
 		async () => {
 			const receipt =
 				await stores.internalAdapter.lockPaymentReceiptByProviderTransactionId(
-					PaymentProviders.DARAJA,
+					"DARAJA",
 					receiptNumber,
 				);
 			const current = (

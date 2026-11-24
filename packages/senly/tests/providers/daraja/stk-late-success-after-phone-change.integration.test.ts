@@ -1,4 +1,4 @@
-import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { Currency, PaymentIntentStatus } from "@senly/shared";
 import {
 	afterAll,
 	afterEach,
@@ -174,7 +174,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: phone,
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 		};
 
@@ -361,7 +361,7 @@ describe.skipIf(skip !== null)(
 			await handlePaymentStatusCheck(
 				{
 					payment_intent_id: stripPrefix(intent.id),
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 					provider_transaction_id: "ws_CO_pushed",
 					merchant_request_id: "mr_pushed",

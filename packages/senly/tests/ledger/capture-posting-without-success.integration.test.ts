@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Currency, PaymentProviders } from "@senly/shared";
+import { Currency } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -50,7 +50,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: phone,
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await postLedgerGroup(
 				kit.adapter,

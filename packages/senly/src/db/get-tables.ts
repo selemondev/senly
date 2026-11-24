@@ -14,7 +14,6 @@ import {
 	InvoiceStatus,
 	Model,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	SubscriptionScheduleStatus,
 	SubscriptionStatus,
@@ -163,10 +162,9 @@ const getLegacyTables = (): SenlyDBSchema => {
 					type: "json",
 					required: true,
 					fieldName: "allowed_providers",
-					defaultValue: [PaymentProviders.DARAJA],
 					validator: {
-						input: z.array(z.enum(PaymentProviders)).min(1).optional(),
-						output: z.array(z.enum(PaymentProviders)),
+						input: z.array(z.string()).min(1).optional(),
+						output: z.array(z.string()),
 					},
 				},
 				requiredApprovals: {

@@ -1,6 +1,5 @@
 import type {
 	EmailDeliveryStatus,
-	ProviderCallbackKind,
 	ProviderCallbackOutcome,
 	WebhookEndpointDisabledReason,
 } from "@senly/shared";
@@ -20,6 +19,7 @@ import type {
 	ProviderCallbackResponse,
 	WebhookDeliveryResponse,
 } from "@/core/schemas";
+import { publishedCallbackKindSchema } from "@/core/schemas/versions/2026-08-27/api/published-provider";
 import type {
 	PluginHookDeliveryRecord,
 	WebhookEndpointSigningState,
@@ -306,7 +306,7 @@ export const providerCallbackResponse = (
 	// SAFETY: writes refuse provider ids outside the provider catalogue.
 	provider: result.provider as ProviderCallbackResponse["provider"],
 	route: result.route,
-	kind: result.kind as ProviderCallbackKind,
+	kind: publishedCallbackKindSchema.catch("unknown").parse(result.kind),
 	source_ip: result.source_ip,
 	headers: result.headers as Record<string, string>,
 	token_present: result.token_present,

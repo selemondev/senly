@@ -7,7 +7,6 @@ import {
 	EventsEnum,
 	Model,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -254,7 +253,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: seeded.customer.phone_number ?? "+254700000000",
 				customer_id: seeded.customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: seeded.invoiceId,
 				subscription_id: seeded.key,
 			});
@@ -272,7 +271,7 @@ describe.skipIf(skip !== null)(
 		const paymentCallback = (intentId: string, resultCode: number) =>
 			handlePaymentCallbackDurable(
 				{
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 					payment_intent_id: intentId,
 					provider_transaction_id: `ws_CO_${intentId}`,
@@ -539,7 +538,7 @@ describe.skipIf(skip !== null)(
 						currency: Currency.KES,
 						phone_number: customer.phone_number ?? "+254700000000",
 						customer_id: customer.id,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 					});
 					await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 						intent.id,

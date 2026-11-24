@@ -1,6 +1,6 @@
 import { ApiError } from "@senly/errors";
 import { defineTable } from "@senly/schema";
-import { PaymentProviders } from "@senly/shared";
+import { Currency } from "@senly/shared";
 import { sign } from "@senly/webhooks";
 import { describe, expect, it } from "vitest";
 
@@ -24,7 +24,7 @@ describe("senly package facade", () => {
 	});
 
 	it("exposes the shared domain package", () => {
-		expect(shared.PaymentProviders).toBe(PaymentProviders);
+		expect(shared.Currency).toBe(Currency);
 	});
 
 	it("exposes the webhooks package", () => {

@@ -4,7 +4,6 @@ import {
 	CollectionMethod,
 	Currency,
 	InvoiceStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -79,7 +78,7 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customer.id,
 					phone_number: customer.phone_number,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				},
 			);
 			const created = await app.request<Subscription>(

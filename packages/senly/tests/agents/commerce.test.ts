@@ -1,6 +1,5 @@
 import { ApiError } from "@senly/errors";
-import type { Providers } from "@senly/shared";
-import { AgentOrderStatus, Currency, PaymentProviders } from "@senly/shared";
+import { AgentOrderStatus, Currency } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -28,7 +27,7 @@ import type { AgentOrderRecord, PaymentContext } from "@/core/types/context";
 const policy = {
 	active: true,
 	max_amount: 10_000,
-	allowed_providers: [PaymentProviders.DARAJA],
+	allowed_providers: ["DARAJA"],
 };
 
 const errorCode = (operation: () => unknown): string | undefined => {
@@ -59,8 +58,8 @@ describe("agent authorization policy", () => {
 			],
 		});
 
-		expect(parsedPolicy.allowed_providers).toEqual([PaymentProviders.DARAJA]);
-		expect(quote.provider).toBe(PaymentProviders.DARAJA);
+		expect(parsedPolicy.allowed_providers).toEqual(["DARAJA"]);
+		expect(quote.provider).toBe("DARAJA");
 		expect(parsedPolicy.required_approvals).toBe(1);
 		expect(parsedPolicy.approval_window_minutes).toBe(1440);
 	});
@@ -237,7 +236,7 @@ describe("agent authorization policy", () => {
 					{
 						totalAmount: 100,
 						currency: Currency.KES,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 					},
 					null,
 				),
@@ -249,7 +248,7 @@ describe("agent authorization policy", () => {
 				{
 					totalAmount: 100,
 					currency: Currency.KES,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				},
 				policy,
 			),
@@ -422,7 +421,7 @@ describe("agent authorization policy", () => {
 					{
 						totalAmount: 100,
 						currency: "USD" as Currency,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 					},
 					policy,
 				),
@@ -435,7 +434,7 @@ describe("agent authorization policy", () => {
 					{
 						totalAmount: 100,
 						currency: Currency.KES,
-						provider: "FUTURE_PROVIDER" as Providers,
+						provider: "FUTURE_PROVIDER",
 					},
 					policy,
 				),
@@ -448,7 +447,7 @@ describe("agent authorization policy", () => {
 					{
 						totalAmount: 10_001,
 						currency: Currency.KES,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 					},
 					policy,
 				),

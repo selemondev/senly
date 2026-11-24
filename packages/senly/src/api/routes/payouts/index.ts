@@ -8,9 +8,7 @@ import {
 	AuditActor,
 	Currency,
 	EventsEnum,
-	PaymentProviders,
 	PayoutStatus,
-	type Providers,
 } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
@@ -660,7 +658,7 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 
 			transitionPayout(existing.status as PayoutStatus, { type: "PROCESS" });
 			ctx.context.paymentRegistry.assertActive(
-				existing.provider as Providers,
+				existing.provider,
 				"operator",
 				existing.test_clock_id,
 			);
@@ -1258,10 +1256,7 @@ export const requestAccountBalance = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			ctx.context.paymentRegistry.assertActive(
-				PaymentProviders.DARAJA,
-				"operator",
-			);
+			ctx.context.paymentRegistry.assertActive("DARAJA", "operator");
 			const app = ctx.body?.app ?? "b2c";
 			if (!isDarajaInitiatorConfigured(app)) {
 				throw new ApiError(
@@ -1272,9 +1267,8 @@ export const requestAccountBalance = (rateLimiter: RateLimiters) =>
 			}
 
 			const ack = await issueAccountBalanceQuery(
-				requireDarajaAdapter(
-					ctx.context.paymentRegistry.adapter(PaymentProviders.DARAJA),
-				).directClient,
+				requireDarajaAdapter(ctx.context.paymentRegistry.adapter("DARAJA"))
+					.directClient,
 				ctx.context.options.redis,
 				{ app },
 				{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },

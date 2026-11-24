@@ -4,7 +4,6 @@ import { ApiError, EndpointError } from "@senly/errors";
 import {
 	CollectionMethod,
 	Currency,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -252,7 +251,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 					type: "phone",
 					value: customer.phone_number ?? "+254700000000",
 				},
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 
 			const created = await create<SubscriptionResponse>({

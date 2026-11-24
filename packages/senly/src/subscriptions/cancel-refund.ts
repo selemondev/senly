@@ -1,5 +1,4 @@
 import { CodedError } from "@senly/errors";
-import { PaymentProviders } from "@senly/shared";
 
 import { KES_MINOR_UNITS_PER_SHILLING } from "@/core/payments/money-scale";
 
@@ -35,8 +34,7 @@ export const splitCancelCredit = (
 		if (remaining <= 0) break;
 		const wanted = Math.min(remaining, source.refundable);
 		const amount =
-			wanted === source.intentRemaining ||
-			source.provider !== PaymentProviders.DARAJA
+			wanted === source.intentRemaining || source.provider !== "DARAJA"
 				? wanted
 				: wanted - (wanted % KES_MINOR_UNITS_PER_SHILLING);
 		if (amount <= 0) continue;

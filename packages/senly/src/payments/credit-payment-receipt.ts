@@ -4,8 +4,6 @@ import {
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
-	ProviderCallbackKind,
 	Transaction,
 	TransactionStatus,
 	toKenyanPhoneNumber,
@@ -189,7 +187,7 @@ export const findStkPaymentIntentForReceipt = async (
 	const reportedBy = await findMany(
 		"provider_callbacks",
 		[
-			{ field: "kind", value: ProviderCallbackKind.STK },
+			{ field: "kind", value: "stk" },
 			{ field: "provider_code", value: "0" },
 			{ field: "receipt_number", value: receipt.provider_transaction_id },
 		],
@@ -576,7 +574,7 @@ const findReceiptRecord = async (
 ): Promise<PaymentReceiptRecord> => {
 	const record =
 		await internalAdapter.findPaymentReceiptByProviderTransactionId(
-			PaymentProviders.DARAJA,
+			"DARAJA",
 			providerTransactionId,
 		);
 	if (!record) {
@@ -764,7 +762,7 @@ export const creditPaymentReceipt = async (
 						customer.phone_number ??
 						row.payer_phone_number.slice(0, 20),
 					customer_id: customerId,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					description: `Paybill payment ${receiptNumber} kept as customer balance`,
 					metadata: {
 						kind: "balance_funding",
@@ -802,7 +800,7 @@ export const creditPaymentReceipt = async (
 				amount: row.amount,
 				type: Transaction.PAYMENT,
 				status: TransactionStatus.COMPLETED,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_reference: receiptNumber,
 				provider_metadata: { payment_receipt_id: publicReceiptId },
 				description: `Daraja paybill payment ${receiptNumber} kept as customer balance`,

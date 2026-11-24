@@ -4,7 +4,6 @@ import {
 	Currency,
 	EventsEnum,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundReason,
 } from "@senly/shared";
 import * as z from "zod";
@@ -147,7 +146,7 @@ export const bookStkDuplicateCharge = async (
 			currency: Currency.KES,
 			phone_number: prompt.payer_identifier ?? paid.phone_number,
 			customer_id: paid.customer_id,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			description: `Duplicate M-PESA payment ${charge.receiptNumber} for payment intent ${paid.id}`,
 			metadata: {
 				kind: STK_DUPLICATE_CHARGE_KIND,

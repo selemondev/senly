@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
-import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { Currency, PaymentIntentStatus } from "@senly/shared";
 import { APIError } from "better-call";
 import {
 	afterAll,
@@ -174,7 +174,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				currency: Currency.KES,
 				phone_number: `+${PAYER_PHONE}`,
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await kit.pool.query(
 				"update payment_intents set status = 'PROCESSING' where id = $1",

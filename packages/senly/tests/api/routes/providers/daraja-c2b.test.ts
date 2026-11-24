@@ -3,7 +3,6 @@ import {
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 } from "@senly/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -319,7 +318,7 @@ describe("Daraja C2B confirmation consistency", () => {
 			currency: Currency.KES,
 			phone_number: "254700000000",
 			customer_id: "cus_1",
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			description: "Invoice payment",
 			invoice_id: "inv_1",
 		});
@@ -335,7 +334,7 @@ describe("Daraja C2B confirmation consistency", () => {
 		});
 
 		await internalAdapter.createPaymentReceipt({
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_transaction_id: callback.transaction_id,
 			payment_reference: callback.bill_ref_number,
 			amount: callback.transaction_amount,
@@ -354,7 +353,7 @@ describe("Daraja C2B confirmation consistency", () => {
 			amount: callback.transaction_amount,
 			type: "PAYMENT",
 			status: "COMPLETED",
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_reference: callback.transaction_id,
 			provider_metadata: {},
 		});
@@ -384,7 +383,7 @@ describe("Daraja C2B confirmation consistency", () => {
 			currency: Currency.KES,
 			phone_number: "254711111111",
 			customer_id: "cus_1",
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			description: "Old",
 			invoice_id: "inv_1",
 		});
@@ -412,7 +411,7 @@ describe("Daraja C2B confirmation consistency", () => {
 			currency: Currency.KES,
 			phone_number: "254700000000",
 			customer_id: "cus_1",
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			description: "Invoice payment",
 			invoice_id: "inv_1",
 		});
@@ -437,7 +436,7 @@ describe("Daraja C2B confirmation consistency", () => {
 			currency: Currency.KES,
 			phone_number: "254711111111",
 			customer_id: "cus_1",
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			description: "Old",
 			invoice_id: "inv_1",
 		});
@@ -467,7 +466,7 @@ describe("Daraja C2B confirmation consistency", () => {
 			currency: Currency.KES,
 			phone_number: "254700000000",
 			customer_id: "cus_1",
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			description: "Invoice payment",
 			invoice_id: "inv_1",
 		});
@@ -547,7 +546,7 @@ describe("Pull Transactions recovery convergence", () => {
 		expect(recovered.callback.transaction_amount).toBe(1500);
 
 		await internalAdapter.createPaymentReceipt({
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_transaction_id: recovered.callback.transaction_id,
 			matched_invoice_id: recovered.invoice_id,
 			raw_payload: {},
@@ -666,7 +665,7 @@ const conflictingReceipt = (
 	overrides: Record<string, unknown> = {},
 	confirmations = [FIRST_BINDING, SECOND_BINDING],
 ) => ({
-	provider: PaymentProviders.DARAJA,
+	provider: "DARAJA",
 	provider_transaction_id: C2B_BODY.TransID,
 	matched_invoice_id: null,
 	payment_intent_id: null,
@@ -779,7 +778,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 	test("the conflict marker keeps both confirmations with masked phone numbers and no raw number", async () => {
 		const internalAdapter = new FakeInternalAdapter();
 		const receipt = await internalAdapter.createPaymentReceipt({
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_transaction_id: C2B_BODY.TransID,
 			matched_invoice_id: null,
 			raw_payload: { callback: FIRST_BINDING },
@@ -817,7 +816,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 	test("the flag is set on a receipt that already paid an invoice and keeps its invoice link", async () => {
 		const internalAdapter = new FakeInternalAdapter();
 		const receipt = await internalAdapter.createPaymentReceipt({
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_transaction_id: C2B_BODY.TransID,
 			matched_invoice_id: "inv_1",
 			payment_intent_id: "pi_1",
@@ -907,7 +906,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 		const internalAdapter = new FakeInternalAdapter();
 		const ctx = createContext(internalAdapter);
 		const receipt = await internalAdapter.createPaymentReceipt({
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_transaction_id: C2B_BODY.TransID,
 			matched_invoice_id: null,
 			raw_payload: {
@@ -937,7 +936,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 		const internalAdapter = new FakeInternalAdapter();
 		const ctx = createContext(internalAdapter);
 		const receipt = await internalAdapter.createPaymentReceipt({
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_transaction_id: C2B_BODY.TransID,
 			matched_invoice_id: "inv_1",
 			raw_payload: {

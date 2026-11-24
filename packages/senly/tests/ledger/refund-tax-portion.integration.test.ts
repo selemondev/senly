@@ -1,11 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import {
-	Currency,
-	PaymentIntentStatus,
-	PaymentProviders,
-	RefundStatus,
-} from "@senly/shared";
+import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -63,7 +58,7 @@ describe.skipIf(skip !== null)("refund tax portion (real PostgreSQL)", () => {
 			currency: Currency.KES,
 			phone_number: "+254700000000",
 			customer_id: customer.id,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 		});
 		await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 			intent.id,
@@ -86,7 +81,7 @@ describe.skipIf(skip !== null)("refund tax portion (real PostgreSQL)", () => {
 			customer_id: seeded.customer.id,
 			amount,
 			currency: Currency.KES,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 		});
 		await kit.internalAdapter.updateRefundStatusIfCurrent(
 			created.id,

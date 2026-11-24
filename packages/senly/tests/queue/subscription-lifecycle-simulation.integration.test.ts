@@ -6,7 +6,6 @@ import {
 	Discount,
 	DiscountDuration,
 	InvoiceStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	ProrationBehavior,
@@ -230,7 +229,7 @@ describe.skipIf(skip !== null)(
 					type: "phone",
 					value: customer.phone_number ?? "+254700000000",
 				},
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const collection =
 				Math.floor(seed / 2) % 2 === 0
@@ -408,7 +407,7 @@ describe.skipIf(skip !== null)(
 						currency: Currency.KES,
 						phone_number: invoice.customer_phone ?? "+254700000000",
 						customer_id: invoice.customer_id,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						invoice_id: invoice.id,
 						subscription_id: invoice.subscription_id ?? undefined,
 					},
@@ -429,7 +428,7 @@ describe.skipIf(skip !== null)(
 				);
 				await handlePaymentCallbackDurable(
 					{
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						provider_account_id: "600000",
 						payment_intent_id: intentId,
 						provider_transaction_id: `ws_CO_${intentId}`,

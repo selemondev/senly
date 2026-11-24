@@ -10,13 +10,12 @@ import {
 	paymentIntentLifecycle,
 	transitionPaymentIntent,
 } from "@senly/machines/payment_intent/payment_intent.transition.machine";
-import type { Currency, Providers } from "@senly/shared";
+import type { Currency } from "@senly/shared";
 import {
 	AuditAction,
 	AuditActor,
 	EventsEnum,
 	PaymentIntentStatus,
-	PaymentProviders,
 } from "@senly/shared";
 import * as z from "zod";
 
@@ -162,7 +161,7 @@ const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		currency: { type: "string", enum: ["KES"] },
 		customer_id: publicIdOpenApi("cus"),
 		phone_number: { type: "string" },
-		provider: { type: "string", enum: [PaymentProviders.DARAJA] },
+		provider: { type: "string", enum: ["DARAJA"] },
 		status: {
 			type: "string",
 			enum: [
@@ -547,8 +546,8 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 										}),
 										provider: {
 											type: "string",
-											enum: [PaymentProviders.DARAJA],
-											default: PaymentProviders.DARAJA,
+											enum: ["DARAJA"],
+											default: "DARAJA",
 											description: "Mobile money provider to use",
 										},
 										description: {
@@ -801,7 +800,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 								currency: currency as Currency,
 								phone_number,
 								customer_id,
-								provider: provider as Providers,
+								provider,
 								description,
 								subscription_id,
 								invoice_id,
@@ -2711,12 +2710,12 @@ export const receiveDarajaCallback = () =>
 				}
 
 				emitEvent(ctx.context, {
-					type: `${PaymentProviders.DARAJA.toLowerCase()}.callback.received`,
+					type: `${"DARAJA".toLowerCase()}.callback.received`,
 					data: buildEventData({
-						domain: PaymentProviders.DARAJA.toLowerCase(),
+						domain: "DARAJA".toLowerCase(),
 						action: "callback.received",
 						resource: {
-							provider: PaymentProviders.DARAJA,
+							provider: "DARAJA",
 						},
 						request: {
 							requestId: ctx.context.requestId ?? null,
@@ -2741,10 +2740,10 @@ export const receiveDarajaCallback = () =>
 					emitEvent(ctx.context, {
 						type: "daraja.b2c.result",
 						data: buildEventData({
-							domain: PaymentProviders.DARAJA.toLowerCase(),
+							domain: "DARAJA".toLowerCase(),
 							action: "b2c.result",
 							outcome: result.result.success ? "succeeded" : "failed",
-							resource: { provider: PaymentProviders.DARAJA },
+							resource: { provider: "DARAJA" },
 							request: {
 								requestId: ctx.context.requestId ?? null,
 								method: ctx.request?.method ?? null,
@@ -2781,10 +2780,10 @@ export const receiveDarajaCallback = () =>
 					emitEvent(ctx.context, {
 						type: "daraja.account_balance.result",
 						data: buildEventData({
-							domain: PaymentProviders.DARAJA.toLowerCase(),
+							domain: "DARAJA".toLowerCase(),
 							action: "account_balance.result",
 							outcome: result.result.success ? "succeeded" : "failed",
-							resource: { provider: PaymentProviders.DARAJA },
+							resource: { provider: "DARAJA" },
 							request: {
 								requestId: ctx.context.requestId ?? null,
 								method: ctx.request?.method ?? null,
@@ -2841,12 +2840,12 @@ export const receiveDarajaCallback = () =>
 				}
 
 				emitEvent(ctx.context, {
-					type: `${PaymentProviders.DARAJA.toLowerCase()}.callback.processed`,
+					type: `${"DARAJA".toLowerCase()}.callback.processed`,
 					data: buildEventData({
-						domain: PaymentProviders.DARAJA.toLowerCase(),
+						domain: "DARAJA".toLowerCase(),
 						action: "callback.processed",
 						resource: {
-							provider: PaymentProviders.DARAJA,
+							provider: "DARAJA",
 						},
 						request: {
 							requestId: ctx.context.requestId ?? null,
@@ -2879,9 +2878,9 @@ export const receiveDarajaCallback = () =>
 					await recordDarajaCallbackFailure(ctx.context, ctx.request, clientIp);
 				}
 				emitEvent(ctx.context, {
-					type: `${PaymentProviders.DARAJA.toLowerCase()}.callback.failed`,
+					type: `${"DARAJA".toLowerCase()}.callback.failed`,
 					data: buildEventData({
-						domain: PaymentProviders.DARAJA.toLowerCase(),
+						domain: "DARAJA".toLowerCase(),
 						action: "callback.failed",
 						outcome: "failed",
 						request: {

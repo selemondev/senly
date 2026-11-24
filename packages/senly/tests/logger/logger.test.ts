@@ -18,12 +18,7 @@ import {
 	getRecentLogs,
 	subscribeToLogs,
 } from "@senly/logger/stream";
-import {
-	Currency,
-	EventsEnum,
-	PaymentIntentStatus,
-	PaymentProviders,
-} from "@senly/shared";
+import { Currency, EventsEnum, PaymentIntentStatus } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -602,7 +597,7 @@ describe("runtime logging", () => {
 
 		const logger = createProviderLog({
 			provider: {
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				providerEventId: "fingerprint_1",
 				providerTransactionId: "C2B_TX_001",
 				callbackType: "c2b.confirmation",
@@ -618,7 +613,7 @@ describe("runtime logging", () => {
 		await flushRuntimeLogs();
 
 		expect(events).toHaveLength(1);
-		expect(events[0].provider.provider).toBe(PaymentProviders.DARAJA);
+		expect(events[0].provider.provider).toBe("DARAJA");
 		expect(events[0].provider.callbackType).toBe("c2b.confirmation");
 		expect(events[0].payment.invoiceId).toBe("inv_1");
 		expect(events[0].outcome).toBe("duplicate");
@@ -703,7 +698,7 @@ describe("runtime logging", () => {
 				currency: Currency.KES,
 				customer_id: "cus_0194f0a0-0000-7000-8000-000000000002",
 				phone_number: "+254712345678",
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 				provider_transaction_id: null,
 				provider_metadata: null,

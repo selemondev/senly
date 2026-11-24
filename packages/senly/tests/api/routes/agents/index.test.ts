@@ -9,7 +9,6 @@ import {
 	CheckoutSessionStatus,
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 } from "@senly/shared";
@@ -172,7 +171,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		const paymentMethod = await kit.internalAdapter.createPaymentMethod({
 			customer_id: customer.id,
 			payer: { type: "phone", value: "+254700000000" },
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 		});
 		const product = await kit.internalAdapter.createProduct(
 			productCreateRequestSchema.parse({
@@ -247,7 +246,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		const paymentMethod = await kit.internalAdapter.createPaymentMethod({
 			customer_id: customer.id,
 			payer: { type: "phone", value: "+254700000000" },
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 		});
 		const cancellationRaceIntent =
 			await kit.internalAdapter.createPaymentIntent({
@@ -255,7 +254,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 				currency: Currency.KES,
 				phone_number: "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 		let injectedConfirmation = false;
 		const racingInternalAdapter: typeof kit.internalAdapter = {
@@ -376,7 +375,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 				})
 			).json(),
 		);
-		expect(quote.provider).toBe(PaymentProviders.DARAJA);
+		expect(quote.provider).toBe("DARAJA");
 		expect(quote.approval_required).toBe(true);
 
 		const order = agentOrderResponseSchema.parse(
@@ -460,7 +459,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		if (!paymentIntentId) throw new Error("Agent order has no payment intent");
 		const paymentIntent =
 			await kit.internalAdapter.findPaymentIntentById(paymentIntentId);
-		expect(paymentIntent?.provider).toBe(PaymentProviders.DARAJA);
+		expect(paymentIntent?.provider).toBe("DARAJA");
 
 		const second = checkoutResultSchema.parse(
 			await (
@@ -563,7 +562,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		});
 		const providerTransactionId = `agent-txn-${Date.now()}`;
 		const callback: PaymentCallbackJobData = {
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_account_id: "600000",
 			payment_intent_id: paymentIntentId,
 			provider_transaction_id: providerTransactionId,

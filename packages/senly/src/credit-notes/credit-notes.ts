@@ -1,6 +1,6 @@
 import { ApiError } from "@senly/errors";
 import { creditNoteLifecycle } from "@senly/machines/credit_note/credit_note.transition.machine";
-import type { AuditActor, Providers } from "@senly/shared";
+import type { AuditActor } from "@senly/shared";
 import {
 	AuditAction,
 	CreditNoteOutcome,
@@ -11,7 +11,6 @@ import {
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundReason,
 } from "@senly/shared";
 
@@ -481,7 +480,7 @@ export const createCreditNote = async (
 			if (request.outcome === CreditNoteOutcome.REFUND) {
 				if (
 					paymentIntent?.status !== PaymentIntentStatus.SUCCEEDED ||
-					paymentIntent.provider !== PaymentProviders.DARAJA
+					paymentIntent.provider !== "DARAJA"
 				) {
 					throw new ApiError(
 						`Invoice ${request.invoice_id} has no succeeded M-PESA payment to refund.`,
@@ -586,8 +585,7 @@ export const createCreditNote = async (
 						REFUND_REASON_BY_CREDIT_NOTE_REASON[
 							request.reason ?? CreditNoteReason.OTHER
 						],
-					// SAFETY: the payment intent was checked to be an M-PESA payment above.
-					provider: PaymentProviders.DARAJA as Providers,
+					provider: "DARAJA",
 					description: `Credit note ${number}`,
 					idempotency_key: `credit_note_${row.id}`,
 					metadata: {

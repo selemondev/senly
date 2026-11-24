@@ -1,4 +1,4 @@
-import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { Currency, PaymentIntentStatus } from "@senly/shared";
 import { Worker } from "bullmq";
 import {
 	afterAll,
@@ -98,7 +98,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254711111111",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 		};
 
@@ -219,7 +219,7 @@ describe.skipIf(skip !== null)(
 			} as never;
 			const job = {
 				payment_intent_id: confirmed.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_account_id: "default",
 				phone_number: "254711111111",
 				amount: 1_000,
@@ -288,7 +288,7 @@ describe.skipIf(skip !== null)(
 			await handlePaymentInitiation(
 				{
 					payment_intent_id: confirmed.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "default",
 					amount: 1_000,
 					currency: Currency.KES,

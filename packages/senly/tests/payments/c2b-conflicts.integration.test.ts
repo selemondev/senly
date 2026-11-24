@@ -1,7 +1,7 @@
 import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
 import { subscribeToLogs } from "@senly/logger/stream";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { CollectionMethod, PaymentProviders } from "@senly/shared";
+import { CollectionMethod } from "@senly/shared";
 import { Redis } from "ioredis";
 import {
 	afterAll,

@@ -4,7 +4,6 @@ import {
 	AgentOrderStatus,
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 } from "@senly/shared";
@@ -206,7 +205,7 @@ describe.skipIf(skip !== null)(
 			const paymentMethod = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: phone },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const price = await seedTaxedPrice(unitAmount, 16);
 			const identity = agentIdentityResponseSchema.parse(
@@ -385,7 +384,7 @@ describe.skipIf(skip !== null)(
 			);
 
 			const callback: PaymentCallbackJobData = {
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_account_id: "600000",
 				payment_intent_id: paymentIntentId,
 				provider_transaction_id: `ws_CO_${randomUUID()}`,

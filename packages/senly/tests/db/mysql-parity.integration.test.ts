@@ -10,7 +10,6 @@ import {
 	InvoiceStatus,
 	Model,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -285,7 +284,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		intentId: string,
 		amount: number,
 	): PaymentCallbackJobData => ({
-		provider: PaymentProviders.DARAJA,
+		provider: "DARAJA",
 		provider_account_id: "600000",
 		payment_intent_id: intentId,
 		provider_transaction_id: `ws_CO_${intentId}`,
@@ -455,7 +454,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: stripPrefix(customer.id),
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await internal.updateCheckoutSession(stripPrefix(session.id), {
 				discount_id: discount.id,
@@ -496,7 +495,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			);
 			const receiptFor = (transactionId: string) =>
 				internal.createPaymentReceipt({
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_transaction_id: transactionId,
 					payment_reference: "NO-SUCH-REF",
 					amount: 7_500,
@@ -535,7 +534,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 					currency: Currency.KES,
 					phone_number: "+254700000001",
 					customer_id: stripPrefix(customer.id),
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				});
 			const [firstIntent, secondIntent] = [
 				await intentFor(),
@@ -579,7 +578,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			const again = await announceLinkedPaymentReceipt(
 				context,
 				(await internal.findPaymentReceiptByProviderTransactionId(
-					PaymentProviders.DARAJA,
+					"DARAJA",
 					announced.provider_transaction_id,
 				))!,
 				writer,
@@ -651,7 +650,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			currency: Currency.KES,
 			phone_number: customer.phone_number ?? "+254700000000",
 			customer_id: customer.id,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			invoice_id: invoice.id,
 		});
 		await internal.updateInvoice(invoice.id, { payment_intent_id: intent.id });
@@ -997,7 +996,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		const paymentMethod = await internal.createPaymentMethod({
 			customer_id: customer.id,
 			payer: { type: "phone", value: customer.phone_number! },
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 		});
 		const subscription = await internal.createSubscription({
 			customer_id: stripPrefix(customer.id),
@@ -1080,7 +1079,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			currency: Currency.KES,
 			phone_number: customer.phone_number ?? "+254700000000",
 			customer_id: customer.id,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 		});
 		await internal.confirmPaymentIntent(intent.id);
 		await handlePaymentCallbackDurable(
@@ -1150,7 +1149,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			currency: Currency.KES,
 			phone_number: customer.phone_number ?? "+254700000000",
 			customer_id: customer.id,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 		});
 		await internal.confirmPaymentIntent(intent.id);
 		await handlePaymentCallbackDurable(
@@ -1211,7 +1210,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		]);
 		expect(onPg).toEqual({
 			refund: "PROCESSING",
-			job: `refund:initiate:${PaymentProviders.DARAJA}`,
+			job: `refund:initiate:${"DARAJA"}`,
 			intent: PaymentIntentStatus.SUCCEEDED,
 		});
 		expect(onMysql).toEqual(onPg);

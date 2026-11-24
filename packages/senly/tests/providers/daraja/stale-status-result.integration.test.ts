@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import {
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	ProviderCallbackOutcome,
 	Transaction,
 	TransactionStatus,
@@ -86,7 +85,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000003",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const receipt = `RCPT${randomUUID().slice(0, 6).toUpperCase()}`;
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
@@ -104,7 +103,7 @@ describe.skipIf(skip !== null)(
 				amount: 1000,
 				type: Transaction.PAYMENT,
 				status: TransactionStatus.COMPLETED,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_reference: receipt,
 			});
 			await kit.pool.query(

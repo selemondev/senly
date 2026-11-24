@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Currency, PaymentProviders } from "@senly/shared";
+import { Currency } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
@@ -42,7 +42,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "254712345678",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 		};
 

@@ -10,7 +10,6 @@ import {
 	Model,
 	Price,
 	Product,
-	ProviderCallbackKind,
 	ProviderCallbackOutcome,
 	SubscriptionStatus,
 	UsageAggregation,
@@ -839,7 +838,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				};
 				const { id } = await internal.createProviderCallback({
 					route: "/providers/daraja/c2b/confirmation",
-					kind: ProviderCallbackKind.C2B_CONFIRMATION,
+					kind: "c2b_confirmation",
 					source_ip: "196.201.214.200",
 					headers: { "content-type": "application/json" },
 					token_present: true,
@@ -855,7 +854,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				const received = await internal.findProviderCallbackById(id);
 				expect(received).toMatchObject({
 					provider: "DARAJA",
-					kind: ProviderCallbackKind.C2B_CONFIRMATION,
+					kind: "c2b_confirmation",
 					outcome: ProviderCallbackOutcome.RECEIVED,
 					token_present: true,
 					body_truncated: false,

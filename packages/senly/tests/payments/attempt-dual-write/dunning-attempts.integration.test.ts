@@ -2,7 +2,6 @@ import {
 	CollectionMethod,
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -60,7 +59,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			await h.db.internal.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: PHONE },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const product = await h.db.internal.createProduct(
 				productCreateRequestSchema.parse({

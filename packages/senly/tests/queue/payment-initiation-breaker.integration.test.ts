@@ -1,12 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ApiError } from "@senly/errors";
-import {
-	Currency,
-	PaymentIntentStatus,
-	PaymentProviders,
-	RefundStatus,
-} from "@senly/shared";
+import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -176,7 +171,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				currency: Currency.KES,
 				phone_number: "+254712345678",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			return { customer, intent };
 		};
@@ -197,7 +192,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		const stkJobData = (intent: PaymentIntentResponse, round: string) => ({
 			payment_intent_id: intent.id,
 			initiation_attempt: round,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_account_id: "daraja",
 			phone_number: "254712345678",
 			amount: 10_000,
@@ -220,7 +215,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				customer_id: customer.id,
 				amount: 4_000,
 				currency: Currency.KES,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await kit.internalAdapter.updateRefundStatusIfCurrent(
 				created.id,
@@ -232,7 +227,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		const refundJobData = (refundId: string) => ({
 			refund_id: refundId,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_account_id: "daraja",
 		});
 

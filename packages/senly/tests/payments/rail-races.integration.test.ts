@@ -4,7 +4,6 @@ import {
 	Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -61,7 +60,7 @@ const withDeadlockGuard = <T>(work: Promise<T>, ms = 15_000): Promise<T> =>
 	]);
 
 const AMOUNT = 1500;
-const PROVIDER = PaymentProviders.DARAJA;
+const PROVIDER = "DARAJA";
 const PROVIDER_ACCOUNT_ID = "600000";
 const SETTLE_FROM = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
