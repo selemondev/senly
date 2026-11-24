@@ -433,6 +433,7 @@ describe.skipIf(skip !== null)(
 				"MPESA_B2C_UTILITY",
 				"PAYOUTS_PAYABLE",
 				"MPESA_FEES",
+				"ROUNDING_DIFFERENCES",
 			]);
 			expect(body.data[0]).toEqual({
 				account: "MPESA_CLEARING",

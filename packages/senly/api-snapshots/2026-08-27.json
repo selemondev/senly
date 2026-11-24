@@ -43836,7 +43836,8 @@
 								"CUSTOMER_BALANCE",
 								"MPESA_B2C_UTILITY",
 								"PAYOUTS_PAYABLE",
-								"MPESA_FEES"
+								"MPESA_FEES",
+								"ROUNDING_DIFFERENCES"
 							],
 							"type": "string"
 						},
@@ -43899,7 +43900,8 @@
 								"CUSTOMER_BALANCE",
 								"MPESA_B2C_UTILITY",
 								"PAYOUTS_PAYABLE",
-								"MPESA_FEES"
+								"MPESA_FEES",
+								"ROUNDING_DIFFERENCES"
 							],
 							"type": "string"
 						},
@@ -44011,7 +44013,8 @@
 					"CUSTOMER_BALANCE",
 					"MPESA_B2C_UTILITY",
 					"PAYOUTS_PAYABLE",
-					"MPESA_FEES"
+					"MPESA_FEES",
+					"ROUNDING_DIFFERENCES"
 				],
 				"type": "string"
 			},
@@ -51372,6 +51375,11 @@
 							"minimum": -9007199254740991,
 							"type": "integer"
 						},
+						"rounding_differences": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
 						"uncollectible": {
 							"maximum": 9007199254740991,
 							"minimum": -9007199254740991,
@@ -51395,6 +51403,7 @@
 						"refunded",
 						"net_revenue",
 						"vat_collected",
+						"rounding_differences",
 						"invoiced",
 						"voided",
 						"credit_notes",

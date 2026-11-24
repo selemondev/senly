@@ -69,6 +69,7 @@ export const LEDGER_ACCOUNT_LABELS: Record<string, string> = {
 	CREDITS_LIABILITY: "Credits liability",
 	VAT_PAYABLE: "VAT payable",
 	CUSTOMER_BALANCE: "Customer balance",
+	ROUNDING_DIFFERENCES: "Rounding differences",
 };
 export const ledgerAccountLabel = (account: string): string =>
 	LEDGER_ACCOUNT_LABELS[account.toUpperCase()] ?? sentenceCase(account);
