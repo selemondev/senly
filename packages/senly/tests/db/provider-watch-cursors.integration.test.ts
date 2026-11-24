@@ -1,5 +1,7 @@
+import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { runWithTransaction } from "@/core/context/transaction";
 import type { ProviderWatchCursorKey } from "@/core/db/adapters/internal/provider-watch-cursors";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
@@ -12,6 +14,7 @@ import { integrationUnavailableReason } from "@/test-support/mysql-harness";
 const NEW_TABLES = ["provider_watch_cursors"];
 
 const MAX_38_DIGITS = 10n ** 38n - 1n;
+const FOUR_BYTE_CHAR = "𝔸";
 
 const keyFor = (stream: string): ProviderWatchCursorKey => ({
 	provider: "DARAJA",
@@ -19,6 +22,14 @@ const keyFor = (stream: string): ProviderWatchCursorKey => ({
 	account: "acct_600123",
 	stream,
 });
+
+const waitUntil = async (condition: () => Promise<boolean>) => {
+	const deadline = Date.now() + 4_000;
+	while (!(await condition())) {
+		if (Date.now() > deadline) throw new Error("condition never held");
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	}
+};
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 	"provider_watch_cursors on %s",
@@ -111,6 +122,60 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				}
 			}
 			expect(await storedPosition(key)).toEqual({ order: 10n, token: "t-10" });
+		});
+
+		it("stores a cursor with every key column at full length in four-byte characters", async () => {
+			const columns = {
+				provider: FOUR_BYTE_CHAR.repeat(64),
+				network: FOUR_BYTE_CHAR.repeat(64),
+				account: FOUR_BYTE_CHAR.repeat(128),
+				stream: FOUR_BYTE_CHAR.repeat(64),
+			};
+			const id = uuidv7();
+			await db.insert("provider_watch_cursors", {
+				id,
+				...columns,
+				position_order: "1",
+				position_token: "first",
+			});
+			expect(await db.select("provider_watch_cursors", { id })).toEqual([
+				expect.objectContaining(columns),
+			]);
+		});
+
+		it("keeps the last update time when a waiting advance is refused inside a committed transaction", async () => {
+			const key = keyFor("pull-refused-time");
+			const created = await db.internal.advanceProviderWatchCursor(key, {
+				order: 1n,
+				token: "t-1",
+			});
+			const firstAdvanced = Promise.withResolvers<void>();
+			const releaseFirst = Promise.withResolvers<void>();
+			const first = runWithTransaction(db.adapter, async () => {
+				const advanced = await db.internal.advanceProviderWatchCursor(key, {
+					order: 10n,
+					token: "t-10",
+				});
+				firstAdvanced.resolve();
+				await releaseFirst.promise;
+				return advanced;
+			});
+			await firstAdvanced.promise;
+			const waitsBefore = await db.lockWaits();
+			const second = runWithTransaction(db.adapter, () =>
+				db.internal
+					.advanceProviderWatchCursor(key, { order: 5n, token: "t-5" })
+					.then(() => null, String),
+			);
+			await waitUntil(async () => (await db.lockWaits()) > waitsBefore);
+			releaseFirst.resolve();
+			const advanced = await first;
+
+			expect(await second).toContain("never moves backwards");
+			expect(advanced.updated_at.getTime()).toBeGreaterThan(
+				created.updated_at.getTime(),
+			);
+			expect(await db.internal.findProviderWatchCursor(key)).toEqual(advanced);
 		});
 	},
 );

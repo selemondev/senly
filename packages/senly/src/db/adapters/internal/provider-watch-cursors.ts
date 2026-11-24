@@ -2,7 +2,6 @@ import { SenlyError } from "@senly/errors";
 import type { ProviderWatchCursorStatus } from "@senly/machines";
 
 import { runWithTransaction } from "@/core/context";
-import { realClock } from "@/core/context/clock";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
 import { integerDecimal } from "@/core/db/adapters/internal/adapter-shared";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -79,7 +78,7 @@ const backwardsRefusal = (
 export const createProviderWatchCursorMethods = (
 	ctx: AdapterContext,
 ): ProviderWatchCursorMethods => {
-	const { adapter, create, findOne, update } = ctx;
+	const { adapter, create, findMany, findOne, update } = ctx;
 
 	const findRecord = async (key: ProviderWatchCursorKey) => {
 		const row = await findOne("provider_watch_cursors", cursorWhere(key));
@@ -87,8 +86,9 @@ export const createProviderWatchCursorMethods = (
 	};
 
 	const lockRecord = async (key: ProviderWatchCursorKey) => {
-		const row = await update("provider_watch_cursors", cursorWhere(key), {
-			updated_at: realClock.now(),
+		const [row] = await findMany("provider_watch_cursors", cursorWhere(key), {
+			limit: 1,
+			lock: "update",
 		});
 		return row ? providerWatchCursorRecord(row) : null;
 	};
