@@ -258,6 +258,8 @@ The second argument takes the Bun server, the `{ incoming }` object that `@hono/
 
 M-PESA is active when the environment holds all four collect variables with valid values. A missing or invalid variable leaves M-PESA inactive, and the server still starts. At startup the server logs one `Payment providers:` line that names each missing or invalid variable with its fix.
 
+Each Senly instance uses one Daraja account, read only from these variables. A second Daraja account needs a second Senly instance.
+
 | Variable                                                                                                                                                                         | Enables                                                                                                                                                                 |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DARAJA_CONSUMER_KEY`, `DARAJA_CONSUMER_SECRET`, `DARAJA_BUSINESS_SHORT_CODE`, `DARAJA_PASS_KEY`                                                                                 | STK prompts and paybill payments. All four are required.                                                                                                                |
