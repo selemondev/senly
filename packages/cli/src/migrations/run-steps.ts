@@ -12,7 +12,12 @@ import type { SqlDialect } from "../commands/database";
 import type { LoadedConfig } from "../core/config";
 import { CliError } from "../core/errors";
 import { plain } from "../core/redact";
-import type { MigrationStep, StepPosition, StepWindow } from "./step";
+import type {
+	MigrationStep,
+	StepPosition,
+	StepWindow,
+	StepWrite,
+} from "./step";
 import { tableExists } from "./tables";
 
 export const MIGRATIONS_TABLE = "senly_migrations";
@@ -39,12 +44,16 @@ export const schemaTablesOf = (loaded: LoadedConfig): Set<string> =>
 		),
 	);
 
-export interface StepRun {
+export interface StepConnection {
 	query: QueryFn;
 	dialect: SqlDialect;
+}
+
+export interface StepRun extends StepConnection {
 	steps: readonly MigrationStep[];
 	schemaTables: ReadonlySet<string>;
 	rerun: string;
+	instanceSecret?: string | undefined;
 	onWrite?: () => void;
 }
 
@@ -86,7 +95,7 @@ export const pendingSteps = async (run: StepRun): Promise<MigrationStep[]> => {
 };
 
 const windowEnd = async (
-	{ query, dialect }: StepRun,
+	{ query, dialect }: StepConnection,
 	{ table, size }: { table: string; size: number },
 	after: string,
 ): Promise<string | null> => {
@@ -103,25 +112,25 @@ const windowEnd = async (
 	return last.rows[0] ? String(last.rows[0].id) : null;
 };
 
-const windowsOf = async function* (
-	run: StepRun,
-	step: MigrationStep,
+export const windowsOf = async function* (
+	connection: StepConnection,
+	window: MigrationStep["window"],
 ): AsyncGenerator<StepWindow | null> {
-	if (step.window === undefined) {
+	if (window === undefined) {
 		yield null;
 		return;
 	}
 	let after = NIL_UUID;
 	for (;;) {
-		const upTo = await windowEnd(run, step.window, after);
+		const upTo = await windowEnd(connection, window, after);
 		if (upTo === null) return;
 		yield { after, upTo };
 		after = upTo;
 	}
 };
 
-const withReadCommitted = async <T>(
-	{ query, dialect }: StepRun,
+export const withReadCommitted = async <T>(
+	{ query, dialect }: StepConnection,
 	fn: () => Promise<T>,
 ): Promise<T> => {
 	if (dialect !== "mysql") return fn();
@@ -144,11 +153,23 @@ const runStatements = async (
 	run: StepRun,
 	step: MigrationStep,
 ): Promise<void> => {
-	for await (const window of windowsOf(run, step)) {
-		for (const statement of step.statements(run.dialect, window)) {
+	for await (const window of windowsOf(run, step.window)) {
+		const writes: StepWrite[] = [
+			...step.statements(run.dialect, window).map((statement) => ({
+				done: async (query: QueryFn) =>
+					(await statement.done?.(query)) ?? false,
+				run: async (query: QueryFn) => {
+					await query(statement.sql, statement.params ?? []);
+				},
+			})),
+			...(run.instanceSecret === undefined
+				? []
+				: (step.keyedWrites?.(run.dialect, window, run.instanceSecret) ?? [])),
+		];
+		for (const write of writes) {
 			try {
-				if (await statement.done?.(run.query)) continue;
-				await run.query(statement.sql, statement.params ?? []);
+				if (await write.done(run.query)) continue;
+				await write.run(run.query);
 			} catch (error) {
 				throw new CliError({
 					reason: "migration_failed",
@@ -272,6 +293,9 @@ export const runPendingSteps = async (
 				data: { step: step.id, pending: left },
 			});
 		} else {
+			if (step.keyedWrites !== undefined && run.instanceSecret === undefined) {
+				throw missingInstanceSecret(run.rerun);
+			}
 			const running = transitionMigrationStep("pending", start);
 			run.onWrite?.();
 			try {
@@ -287,3 +311,17 @@ export const runPendingSteps = async (
 	}
 	return applied;
 };
+
+export const missingInstanceSecret = (rerun: string): CliError =>
+	new CliError({
+		reason: "missing_secret",
+		message: "Can't hash payment method payers. No instance secret found.",
+		rows: [
+			["Looked in", "the secret option, SENLY_WEBHOOK_SECRET"],
+			["State", "No payer hash was changed."],
+		],
+		fix: {
+			text: "Add SENLY_WEBHOOK_SECRET to .env with the secret the app runs with, then run:",
+			command: rerun,
+		},
+	});

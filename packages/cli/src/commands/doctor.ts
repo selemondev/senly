@@ -31,7 +31,11 @@ import {
 	toSchemaIR,
 } from "@senly/schema/engine";
 
-import { type LoadedConfig, discoverConfig } from "../core/config";
+import {
+	type LoadedConfig,
+	discoverConfig,
+	instanceSecret,
+} from "../core/config";
 import {
 	type DatabaseTarget,
 	describeTarget,
@@ -336,17 +340,6 @@ const checkSecret = (env: Env, config: LoadedConfig | null): Check => {
 		"secret",
 		fromEnv ? "SENLY_WEBHOOK_SECRET is set" : "Set with the secret option",
 	);
-};
-
-const instanceSecret = (env: Env, config: LoadedConfig): string | null => {
-	const options = config.instance.options;
-	if (
-		"secret" in options &&
-		typeof options.secret === "string" &&
-		options.secret
-	)
-		return options.secret;
-	return env.SENLY_WEBHOOK_SECRET || null;
 };
 
 const checkEndpointSecrets = async (

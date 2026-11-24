@@ -19,12 +19,20 @@ export interface LoadedConfig {
 			billingTimeZone?: string;
 			database?: unknown;
 			plugins?: { id: string }[];
+			secret?: string;
 		};
 	};
 	basePath: string;
 	baseURL: string | undefined;
 	envOrigins: Record<string, string>;
 }
+
+export const instanceSecret = (
+	env: Record<string, string | undefined>,
+	config: LoadedConfig,
+): string | null => {
+	return config.instance.options.secret || env.SENLY_WEBHOOK_SECRET || null;
+};
 
 export const CANDIDATES = BILLING_FILE_CANDIDATES;
 const DEFAULT_BASE_PATH = "/api/billing";

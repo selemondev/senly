@@ -38,3 +38,6 @@ export {
 	playgroundToken,
 	tunnelEventsToken,
 } from "./instance-key";
+
+/** Hashes a payer's type and identifier with a key derived from the instance secret, as payment methods store it. */
+export { payerHash } from "./instance-key";

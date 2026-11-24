@@ -9,11 +9,11 @@ import {
 } from "@/core/db/adapters/internal/adapter-shared";
 import { paymentMethodResponse } from "@/core/db/adapters/internal/responses/catalog";
 import { addPrefix } from "@/core/db/utils";
-import { payerHash } from "@/core/payments/payer-identifier";
 import type {
 	PaymentMethodListResponse,
 	PaymentMethodResponse,
 } from "@/core/schemas";
+import { payerHash } from "@/core/security/instance-key";
 import type {
 	AdapterList,
 	InternalAdapter,

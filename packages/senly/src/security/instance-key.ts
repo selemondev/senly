@@ -79,6 +79,14 @@ export const tunnelEventsToken = (instanceSecret: string): string =>
 		"base64url",
 	);
 
+export const payerHash = (
+	instanceSecret: string,
+	payer: { type: string; value: string },
+): string =>
+	createHmac("sha256", deriveInstanceKey(instanceSecret, "payer-identifier"))
+		.update(`${payer.type}:${payer.value}`)
+		.digest("hex");
+
 const BEARER_SCHEME = "bearer ";
 
 export const hasTunnelEventsToken = (
