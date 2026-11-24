@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 
+import { ApiError, ProviderUnavailableError } from "@senly/errors";
 import * as z from "zod";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -13,6 +14,7 @@ import type {
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import type { RedisClient } from "@/core/types/redis";
 
+import { DARAJA_TOKEN_FETCH_FAILURE_CODE } from "./initiation-outcome";
 import { DARAJA_PROVIDER_ID } from "./provider-id";
 import type {
 	C2BCallbackBody,
@@ -157,6 +159,16 @@ export const isC2BContradicted = async (
 	redis: Pick<RedisClient, "get">,
 	transactionId: string,
 ) => (await redis.get<boolean>(c2bContradictionKey(transactionId))) === true;
+
+export const isTransactionStatusQueryUnavailable = (error: Error): boolean =>
+	error instanceof TypeError ||
+	error.name === "TimeoutError" ||
+	error.name === "AbortError" ||
+	error instanceof ProviderUnavailableError ||
+	(error instanceof ApiError &&
+		(error.errorCode === DARAJA_TOKEN_FETCH_FAILURE_CODE ||
+			error.statusCode === 429 ||
+			error.statusCode >= 500));
 
 export type UnverifiedC2BReason =
 	| "verification_unavailable"

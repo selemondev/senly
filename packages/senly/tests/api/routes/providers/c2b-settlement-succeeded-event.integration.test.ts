@@ -30,6 +30,7 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+import { confirmedBy } from "@/test-support/settle-check";
 
 const skip = integrationUnavailableReason();
 
@@ -154,6 +155,7 @@ describe.skipIf(skip !== null)(
 				await settleC2BConfirmationBody(
 					{ context, body: settle } as never,
 					settle,
+					confirmedBy("transaction_status"),
 				),
 			).toBe("unmatched");
 			const { rows } = await kit.pool.query<{ id: string }>(
@@ -184,7 +186,11 @@ describe.skipIf(skip !== null)(
 			const body = paybill("QKATTEMPT1", invoice.number);
 
 			// SAFETY: settleC2BConfirmationBody reads only context and body from the route context.
-			await settleC2BConfirmationBody({ context, body } as never, body);
+			await settleC2BConfirmationBody(
+				{ context, body } as never,
+				body,
+				confirmedBy("transaction_status"),
+			);
 
 			expect(await succeededIntentAttempts()).toEqual([
 				{
@@ -211,7 +217,12 @@ describe.skipIf(skip !== null)(
 			const invoice = await seedOpenInvoice(10_000);
 			const body = paybill("QKSUCC0001", invoice.number);
 
-			await settleC2BConfirmationBody({ context, body } as never, body);
+			// SAFETY: settleC2BConfirmationBody reads only context and body from the route context.
+			await settleC2BConfirmationBody(
+				{ context, body } as never,
+				body,
+				confirmedBy("transaction_status"),
+			);
 
 			const events = await succeededIntentEvents();
 			expect(events.map((event) => event?.type)).toContain(

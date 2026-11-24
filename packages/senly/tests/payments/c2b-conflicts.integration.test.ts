@@ -22,6 +22,10 @@ import {
 	recoverPulledC2BTransaction,
 } from "@/core/api/routes/providers/daraja-c2b";
 import { stripPrefix } from "@/core/db/utils";
+import {
+	FINAL_CHECK_AT_MS,
+	UNVERIFIED_REVIEW_ATTEMPT,
+} from "@/core/payments/c2b-status-verification";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import { createQueues } from "@/core/queue/queues/queue.config";
@@ -435,7 +439,7 @@ describe.skipIf(skip !== null)(
 			expect(await moneyMoved()).toBe(1);
 		});
 
-		test("a Redis client without setIfAbsent stores the receipt as verification_unavailable and queues no job", async () => {
+		test("a Redis client without setIfAbsent stores the receipt as verification_unavailable and queues only its end-of-schedule review", async () => {
 			const invoice = await seedOpenInvoice(5_000);
 			const limited = ioRedisAdapter({
 				client: raw as never,
@@ -461,9 +465,15 @@ describe.skipIf(skip !== null)(
 				},
 			]);
 			expect(await queuedJob("QKNOATOMIC1")).toBeUndefined();
-			expect(await queues.payment.getJobCounts("waiting", "delayed")).toEqual({
-				waiting: 0,
-				delayed: 0,
+			const review = await queues.payment.getJob(
+				`c2b-status-verify-QKNOATOMIC1-${UNVERIFIED_REVIEW_ATTEMPT}`,
+			);
+			expect({
+				counts: await queues.payment.getJobCounts("waiting", "delayed"),
+				reviewDelay: review?.opts.delay,
+			}).toEqual({
+				counts: { waiting: 0, delayed: 1 },
+				reviewDelay: FINAL_CHECK_AT_MS,
 			});
 			expect(await invoiceStatus(invoice.id)).toBe("OPEN");
 		});
@@ -486,13 +496,23 @@ describe.skipIf(skip !== null)(
 			expect(await invoiceStatus(other.id)).toBe("OPEN");
 		});
 
+		const detectedReceipt = (transId: string) => ({
+			provider_transaction_id: transId,
+			matched_invoice_id: null,
+			verification: {
+				status: "unverified",
+				code: "DARAJA_C2B_VERIFICATION_UNAVAILABLE",
+				reason: "no_transaction_status_result",
+			},
+		});
+
 		test("a confirmation that matches its validation is queued for status verification", async () => {
 			const invoice = await seedOpenInvoice(5_000);
 			await validate("QKVALIDATE2", invoice.number);
 
 			await confirm("QKVALIDATE2", invoice.number);
 
-			expect(await receipts()).toEqual([]);
+			expect(await receipts()).toEqual([detectedReceipt("QKVALIDATE2")]);
 			expect(await queuedJob("QKVALIDATE2")).toBeDefined();
 		});
 
@@ -501,7 +521,7 @@ describe.skipIf(skip !== null)(
 
 			await confirm("QKNOVALID01", invoice.number);
 
-			expect(await receipts()).toEqual([]);
+			expect(await receipts()).toEqual([detectedReceipt("QKNOVALID01")]);
 			expect(await queuedJob("QKNOVALID01")).toBeDefined();
 		});
 

@@ -388,6 +388,8 @@ export interface PaymentReceiptRecord {
 	updated_at: number;
 }
 
+export type PaymentReceiptReviewReason = "unverified";
+
 export type PaymentAttemptFlow =
 	| "PUSH_PROMPT"
 	| "PAYER_TRANSFER"
@@ -2416,6 +2418,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	claimPaymentReceipt(
 		receipt_id: string,
 		payment_intent_id: string,
+	): Promise<PaymentReceiptRecord | null>;
+	reviewPaymentReceipt(
+		receipt_id: string,
+		reason: PaymentReceiptReviewReason,
 	): Promise<PaymentReceiptRecord | null>;
 
 	createAgentQuote(data: {

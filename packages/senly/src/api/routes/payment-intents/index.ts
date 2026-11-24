@@ -86,6 +86,7 @@ import {
 	paymentErrorForOwner,
 	withServedPaymentError,
 } from "@/core/payments/provider-errors";
+import { foldSettleChecks } from "@/core/payments/settle-check";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import {
 	assertDarajaCallbackSourceNotBlocked,
@@ -2826,6 +2827,9 @@ export const receiveDarajaCallback = () =>
 					const settlement = await settleC2BConfirmationBody(
 						ctx,
 						result.c2b_settlement,
+						foldSettleChecks([
+							{ source: "transaction_status", outcome: "confirmed" },
+						]),
 						result.c2b_payer_msisdn,
 					);
 					callbackOutcome = {

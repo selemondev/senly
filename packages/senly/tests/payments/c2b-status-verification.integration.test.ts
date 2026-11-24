@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { CollectionMethod } from "@senly/shared";
+import { CollectionMethod, EventsEnum } from "@senly/shared";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -20,17 +20,25 @@ import {
 	receiveDarajaC2BConfirmation,
 	recordUnverifiedC2BConfirmation,
 } from "@/core/api/routes/providers/daraja-c2b";
+import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import type { VerifyC2BWithTransactionStatusDeps } from "@/core/payments/c2b-status-verification";
-import { verifyC2BWithTransactionStatus } from "@/core/payments/c2b-status-verification";
+import {
+	C2B_STATUS_QUERY_AT_MS,
+	FINAL_CHECK_AT_MS,
+	reviewUnverifiedC2BReceipt,
+	verifyC2BWithTransactionStatus,
+} from "@/core/payments/c2b-status-verification";
 import {
 	isC2BConfirmationConflicting,
 	isC2BContradicted,
 	issueTransactionStatusQuery,
+	isTransactionStatusQueryUnavailable,
 	restoreC2BConfirmation,
 } from "@/core/providers/daraja/status-query";
 import { enqueueC2BTransactionStatusVerification } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {
@@ -231,6 +239,7 @@ describe.skipIf(skip !== null)(
 			observed?: {
 				delays: number[];
 				attempts?: number[];
+				jobs?: C2BTransactionStatusVerificationJobData[];
 				logger: VerifyC2BWithTransactionStatusDeps["logger"];
 			},
 		) =>
@@ -264,10 +273,12 @@ describe.skipIf(skip !== null)(
 				reschedule: (data, delay) => {
 					observed?.delays.push(delay);
 					observed?.attempts?.push(data.attempt);
+					observed?.jobs?.push(data);
 					return enqueueC2BTransactionStatusVerification(queues, data, {
 						delay,
 					});
 				},
+				isUnavailable: isTransactionStatusQueryUnavailable,
 				storeUnverified: (data, reason) =>
 					recordUnverifiedC2BConfirmation(
 						{ context } as never,
@@ -278,6 +289,8 @@ describe.skipIf(skip !== null)(
 						),
 						reason,
 					),
+				review: (data) =>
+					reviewUnverifiedC2BReceipt(kit.internalAdapter, data.transaction_id),
 				logger: observed?.logger,
 			});
 
@@ -296,11 +309,24 @@ describe.skipIf(skip !== null)(
 			return rows[0]!;
 		};
 
-		test("a paybill confirmation pays its invoice only after Daraja reports the receipt Completed, and only once", async () => {
-			const invoice = await seedOpenInvoice(5_000);
-			await confirmPaybill("QKSTATUS01", invoice.number, 50);
-			const before = await settled(invoice.id);
-			expect(before).toEqual({ status: "OPEN", receipts: 0, transactions: 0 });
+		const receiptStatus = async (transId: string) => {
+			const { rows } = await kit.pool.query<{
+				status: string;
+				review_reason: string | null;
+			}>(
+				"select status, review_reason from payment_receipts where provider_transaction_id = $1",
+				[transId],
+			);
+			return rows[0] ?? null;
+		};
+
+		test("a KES 1,500 paybill confirmation is DETECTED at once and SETTLED only after Daraja's Transaction Status reports it Completed", async () => {
+			const invoice = await seedOpenInvoice(150_000);
+			await confirmPaybill("QKSTATUS01", invoice.number, 1_500);
+			const before = {
+				...(await settled(invoice.id)),
+				receipt: await receiptStatus("QKSTATUS01"),
+			};
 			const job = await queuedVerification("QKSTATUS01");
 
 			const queried: string[] = [];
@@ -308,7 +334,10 @@ describe.skipIf(skip !== null)(
 				queried.push(transactionId);
 				return "oc_status_01";
 			});
-			const result = statusResult("oc_status_01", "QKSTATUS01", {});
+			const afterCheckSent = await receiptStatus("QKSTATUS01");
+			const result = statusResult("oc_status_01", "QKSTATUS01", {
+				shillings: "1500",
+			});
 			await deliverResult(result);
 			await deliverResult(result);
 			const next = await verify(
@@ -320,13 +349,28 @@ describe.skipIf(skip !== null)(
 				before,
 				outcome,
 				queried,
-				after: await settled(invoice.id),
+				afterCheckSent,
+				after: {
+					...(await settled(invoice.id)),
+					receipt: await receiptStatus("QKSTATUS01"),
+				},
 				next,
 			}).toEqual({
-				before: { status: "OPEN", receipts: 0, transactions: 0 },
+				before: {
+					status: "OPEN",
+					receipts: 1,
+					transactions: 0,
+					receipt: { status: "DETECTED", review_reason: null },
+				},
 				outcome: "rescheduled",
 				queried: ["QKSTATUS01"],
-				after: { status: "PAID", receipts: 1, transactions: 1 },
+				afterCheckSent: { status: "DETECTED", review_reason: null },
+				after: {
+					status: "PAID",
+					receipts: 1,
+					transactions: 1,
+					receipt: { status: "SETTLED", review_reason: null },
+				},
 				next: "settled",
 			});
 		});
@@ -350,10 +394,14 @@ describe.skipIf(skip !== null)(
 			await deliverResult(statusResult("oc_forged_3", "QKOTHER003", {}));
 			await deliverResult(statusResult("oc_never_sent", "QKFORGED02", {}));
 
-			expect(await settled(invoice.id)).toEqual({
+			expect({
+				...(await settled(invoice.id)),
+				receipt: await receiptStatus("QKFORGED02"),
+			}).toEqual({
 				status: "OPEN",
-				receipts: 0,
+				receipts: 1,
 				transactions: 0,
+				receipt: { status: "DETECTED", review_reason: null },
 			});
 		});
 
@@ -387,12 +435,20 @@ describe.skipIf(skip !== null)(
 			return rows;
 		};
 
-		test("a paybill confirmation with no Pull and no status initiator is kept as an unverified receipt and pays nothing", async () => {
+		test("a paybill confirmation with no Pull and no status initiator is kept as an unverified receipt, pays nothing, and moves to review when its review job runs", async () => {
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "");
 			const invoice = await seedOpenInvoice(5_000);
 
 			const response = await confirmPaybill("QKNOCRED06", invoice.number, 50);
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "senly-initiator");
+			const reviewJob = await queues.payment.getJob(
+				`c2b-status-verify-QKNOCRED06-${C2B_STATUS_QUERY_AT_MS.length}`,
+			);
+			const reviewOutcome = await verify(
+				// SAFETY: this job id belongs to a c2b_transaction_status_verification job.
+				reviewJob!.data.data as C2BTransactionStatusVerificationJobData,
+				async () => "oc_unused",
+			);
 
 			expect({
 				response,
@@ -403,6 +459,9 @@ describe.skipIf(skip !== null)(
 				transactions: (await settled(invoice.id)).transactions,
 				receipts: await unverifiedReceipts(),
 				warned: warn.mock.calls.map(([, fields]) => fields?.code),
+				reviewDelay: reviewJob?.opts.delay,
+				reviewOutcome,
+				receipt: await receiptStatus("QKNOCRED06"),
 			}).toEqual({
 				response: { ResultCode: 0, ResultDesc: "Accepted" },
 				queued: false,
@@ -421,10 +480,13 @@ describe.skipIf(skip !== null)(
 					},
 				],
 				warned: ["DARAJA_C2B_VERIFICATION_UNAVAILABLE"],
+				reviewDelay: FINAL_CHECK_AT_MS,
+				reviewOutcome: "unsettled",
+				receipt: { status: "NEEDS_REVIEW", review_reason: "unverified" },
 			});
 		});
 
-		test("during a status outage the payment is kept as an unverified receipt, queried for 20 hours, and a late Result pays the invoice", async () => {
+		test("a receipt still unverified when its 20-hour schedule ends moves to NEEDS_REVIEW as unverified, and a late Result pays nothing", async () => {
 			const invoice = await seedOpenInvoice(5_000);
 			await confirmPaybill("QKSILENT07", invoice.number, 50);
 			const job = await queuedVerification("QKSILENT07");
@@ -463,10 +525,11 @@ describe.skipIf(skip !== null)(
 				})),
 				beforeLateResult,
 				afterLateResult: await settled(invoice.id),
+				receipt: await receiptStatus("QKSILENT07"),
 				matchedAfter: (await unverifiedReceipts()).map(
 					(receipt) => receipt.matched_invoice_id,
 				),
-				settledCheck: await verify({ ...job, attempt: 9 }, query, observed),
+				afterEnd: await verify({ ...job, attempt: 9 }, query, observed),
 			}).toEqual({
 				outcomes: [
 					"rescheduled",
@@ -507,11 +570,227 @@ describe.skipIf(skip !== null)(
 						},
 					],
 				},
-				afterLateResult: { status: "PAID", receipts: 1, transactions: 1 },
-				matchedAfter: [invoice.id],
-				settledCheck: "settled",
+				afterLateResult: { status: "OPEN", receipts: 1, transactions: 0 },
+				receipt: { status: "NEEDS_REVIEW", review_reason: "unverified" },
+				matchedAfter: [null],
+				afterEnd: "unsettled",
 			});
 		});
+
+		test("inconclusive Transaction Status checks keep the receipt DETECTED and never settle it", async () => {
+			const invoice = await seedOpenInvoice(150_000);
+			await confirmPaybill("QKUNSURE21", invoice.number, 1_500);
+			const delays: number[] = [];
+			const jobs: C2BTransactionStatusVerificationJobData[] = [];
+			const observed = {
+				delays,
+				jobs,
+				logger: { warn: vi.fn(), error: vi.fn() },
+			};
+
+			let job = await queuedVerification("QKUNSURE21");
+			const outcomes = [];
+			for (const n of [1, 2, 3]) {
+				outcomes.push(
+					await verify(job, async () => `oc_unsure_${n}`, observed),
+				);
+				await deliverResult(
+					statusResult(`oc_unsure_${n}`, "QKUNSURE21", { resultCode: 2001 }),
+				);
+				job = observed.jobs.at(-1)!;
+			}
+
+			expect({
+				outcomes,
+				failedChecks: job.checks?.failed_checks,
+				unavailableChecks: job.checks?.unavailable_checks,
+				...(await settled(invoice.id)),
+				receipt: await receiptStatus("QKUNSURE21"),
+			}).toEqual({
+				outcomes: ["rescheduled", "rescheduled", "rescheduled"],
+				failedChecks: 3,
+				unavailableChecks: 0,
+				status: "OPEN",
+				receipts: 1,
+				transactions: 0,
+				receipt: { status: "DETECTED", review_reason: null },
+			});
+		});
+
+		test("30 minutes of consecutive unavailable checks after an accepted check raise one alert, and the schedule still ends in review", async () => {
+			const invoice = await seedOpenInvoice(150_000);
+			await confirmPaybill("QKOUTAGE20", invoice.number, 1_500);
+			const delays: number[] = [];
+			const jobs: C2BTransactionStatusVerificationJobData[] = [];
+			const observed = {
+				delays,
+				jobs,
+				logger: { warn: vi.fn(), error: vi.fn() },
+			};
+			let reachable = true;
+			const query = async (): Promise<string> => {
+				if (reachable) return "oc_outage_20";
+				throw new TypeError("fetch failed");
+			};
+			const startedAt = Date.parse("2026-11-24T10:00:00.000Z");
+			const at = (offsetMs: number) =>
+				fixedClock("clock_outage", new Date(startedAt + offsetMs));
+
+			let job = await queuedVerification("QKOUTAGE20");
+			const outcomes = [];
+			const alertsAt: number[] = [];
+			const alerts = () =>
+				observed.logger.error.mock.calls.flatMap(([, fields]) =>
+					fields?.code === "PAYMENT_NETWORK_CHECKS_UNAVAILABLE" ? [fields] : [],
+				);
+			for (const minutes of [0, 5, 34, 35, 36]) {
+				reachable = minutes === 0;
+				outcomes.push(
+					await runWithClock(at(minutes * 60_000), () =>
+						verify(job, query, observed),
+					),
+				);
+				if (alerts().length > alertsAt.length) alertsAt.push(minutes);
+				job = observed.jobs.at(-1)!;
+			}
+			const beforeEnd = {
+				attempt: job.attempt,
+				checks: job.checks,
+				receipt: await receiptStatus("QKOUTAGE20"),
+			};
+			const atEnd = await runWithClock(at(FINAL_CHECK_AT_MS), () =>
+				verify(job, query, observed),
+			);
+
+			expect({
+				outcomes,
+				delays: observed.delays,
+				alertsAt,
+				alerts: alerts(),
+				beforeEnd,
+				atEnd,
+				invoice: (await settled(invoice.id)).status,
+				receipt: await receiptStatus("QKOUTAGE20"),
+			}).toEqual({
+				outcomes: [
+					"rescheduled",
+					"unavailable",
+					"unavailable",
+					"unavailable",
+					"unavailable",
+				],
+				delays: [120_000, 60_000, 60_000, 60_000, 60_000],
+				alertsAt: [35],
+				alerts: [
+					{
+						code: "PAYMENT_NETWORK_CHECKS_UNAVAILABLE",
+						source: "transaction_status",
+						transactionId: "QKOUTAGE20",
+						unavailableChecks: 3,
+						since: "2026-11-24T10:05:00.000Z",
+					},
+				],
+				beforeEnd: {
+					attempt: 2,
+					checks: {
+						first_checked_at: startedAt,
+						failed_checks: 1,
+						unavailable_checks: 4,
+						unavailable_since: startedAt + 5 * 60_000,
+						unavailable_alerted: true,
+					},
+					receipt: { status: "DETECTED", review_reason: null },
+				},
+				atEnd: "unsettled",
+				invoice: "OPEN",
+				receipt: { status: "NEEDS_REVIEW", review_reason: "unverified" },
+			});
+		});
+
+		test("no webhook delivery row is visible before the settle transaction commits", async () => {
+			const invoice = await seedOpenInvoice(150_000);
+			await kit.internalAdapter.createWebhookEndpoint(
+				webhookEndpointCreateRequestSchema.parse({
+					url: "https://hooks.example.com/settle",
+					enabled_events: [
+						EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+						EventsEnum.INVOICE_PAID,
+					],
+					api_version: DEFAULT_VERSION,
+				}),
+			);
+			const committedDeliveries = async () => {
+				const { rows } = await kit.pool.query<{ n: number }>(
+					"select count(*)::int as n from webhook_deliveries",
+				);
+				return rows[0]!.n;
+			};
+
+			await confirmPaybill("QKHOOKS022", invoice.number, 1_500);
+			const whileDetected = await committedDeliveries();
+			await verify(
+				await queuedVerification("QKHOOKS022"),
+				async () => "oc_hooks_22",
+			);
+
+			const insideSettle: number[] = [];
+			const original = context.internalAdapter;
+			const createEvent: typeof original.createEvent = async (event) => {
+				const created = await original.createEvent(event);
+				insideSettle.push(await committedDeliveries());
+				return created;
+			};
+			context.internalAdapter = { ...original, createEvent };
+			try {
+				await deliverResult(
+					statusResult("oc_hooks_22", "QKHOOKS022", { shillings: "1500" }),
+				);
+			} finally {
+				context.internalAdapter = original;
+			}
+
+			expect({
+				whileDetected,
+				eventsInsideSettle: insideSettle.length > 0,
+				visibleInsideSettle: insideSettle.filter((n) => n > 0),
+				afterCommit: await committedDeliveries(),
+				receipt: await receiptStatus("QKHOOKS022"),
+			}).toEqual({
+				whileDetected: 0,
+				eventsInsideSettle: true,
+				visibleInsideSettle: [],
+				afterCommit: 2,
+				receipt: { status: "SETTLED", review_reason: null },
+			});
+		});
+
+		test.each([
+			{ case: "with", initiator: "senly-initiator", transId: "QKDEVENV23" },
+			{ case: "without", initiator: "", transId: "QKDEVENV24" },
+		])(
+			"NODE_ENV=development $case a status initiator keeps a paybill confirmation DETECTED until a server check",
+			async ({ initiator, transId }) => {
+				const nodeEnv = process.env.NODE_ENV;
+				vi.stubEnv("NODE_ENV", "development");
+				vi.stubEnv("DARAJA_INITIATOR_NAME", initiator);
+				try {
+					const invoice = await seedOpenInvoice(150_000);
+					await confirmPaybill(transId, invoice.number, 1_500);
+					expect({
+						...(await settled(invoice.id)),
+						receipt: await receiptStatus(transId),
+					}).toEqual({
+						status: "OPEN",
+						receipts: 1,
+						transactions: 0,
+						receipt: { status: "DETECTED", review_reason: null },
+					});
+				} finally {
+					vi.stubEnv("NODE_ENV", nodeEnv);
+					vi.stubEnv("DARAJA_INITIATOR_NAME", "senly-initiator");
+				}
+			},
+		);
 
 		test.each([
 			{
@@ -669,7 +948,19 @@ describe.skipIf(skip !== null)(
 				invoice: (await settled(invoice.id)).status,
 				transactions: (await settled(invoice.id)).transactions,
 				receipts: (await unverifiedReceipts()).map((r) => r.verification),
-			}).toEqual({ invoice: "OPEN", transactions: 0, receipts: [] });
+				receipt: await receiptStatus("QKPAYER017"),
+			}).toEqual({
+				invoice: "OPEN",
+				transactions: 0,
+				receipts: [
+					{
+						status: "unverified",
+						code: "DARAJA_C2B_VERIFICATION_UNAVAILABLE",
+						reason: "no_transaction_status_result",
+					},
+				],
+				receipt: { status: "DETECTED", review_reason: null },
+			});
 		});
 
 		const HASHED_PAYER = createHash("sha256")

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { c2bConfirmationVerification } from "@/core/api/routes/providers/daraja-c2b";
 import { createPaymentContext } from "@/core/context/create-payment-context";
 import { cloudflare } from "@/core/plugins/tunnel";
 import { registerPaybillUrls } from "@/core/providers/daraja/register-paybill-urls";
@@ -91,10 +90,6 @@ describe("callback URLs after SENLY_URL and NODE_ENV change at runtime", () => {
 });
 
 describe("request decisions after NODE_ENV changes at runtime", () => {
-	it("keeps C2B confirmation verification on Transaction Status", () => {
-		expect(c2bConfirmationVerification(false)).toBe("transaction_status");
-	});
-
 	it("keeps cf-connecting-ip untrusted with the tunnel plugin", () => {
 		expect(
 			getTrustedRequestIp(

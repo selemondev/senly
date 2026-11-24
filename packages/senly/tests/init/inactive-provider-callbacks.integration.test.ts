@@ -20,6 +20,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
 import { sealCallbackIntake } from "@/core/providers/daraja/callback-replay";
 import { signCallbackToken } from "@/core/providers/daraja/callback-token";
+import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
 import { isUnrecoverableError } from "@/core/queue/bullmq";
 import { replayCallbackIntake } from "@/core/queue/workers/callback-intake";
@@ -68,6 +69,26 @@ const c2bConfirmation = (transId: string) => ({
 	FirstName: "Akinyi",
 	MiddleName: "",
 	LastName: "Otieno",
+});
+
+const transactionStatusResult = (originator: string, transId: string) => ({
+	Result: {
+		ConversationID: `AG_${originator}`,
+		OriginatorConversationID: originator,
+		ResultCode: 0,
+		ResultDesc: "The service request is processed successfully.",
+		ResultType: 0,
+		TransactionID: transId,
+		ResultParameters: {
+			ResultParameter: [
+				{ Key: "ReceiptNo", Value: transId },
+				{ Key: "TransactionStatus", Value: "Completed" },
+				{ Key: "Amount", Value: "10" },
+				{ Key: "CreditPartyName", Value: `${SHORT_CODE} - Senly Test Ltd` },
+				{ Key: "DebitPartyName", Value: "254708374149 - Akinyi" },
+			],
+		},
+	},
 });
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
@@ -216,7 +237,8 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			url: string,
 			body:
 				| ReturnType<typeof stkCallbackBody>
-				| ReturnType<typeof c2bConfirmation>,
+				| ReturnType<typeof c2bConfirmation>
+				| ReturnType<typeof transactionStatusResult>,
 		) =>
 			senly.handler(
 				new Request(url, {
@@ -411,7 +433,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			},
 		);
 
-		test("a paybill notice that arrives while the pass key is missing is acknowledged with its log row and receipt stored, a repeated notice stores nothing more, and a restart with the pass key credits it once", async () => {
+		test("a paybill notice that arrives while the pass key is missing is acknowledged with its log row and receipt stored, a repeated notice stores nothing more, and a development restart with the pass key but no status initiator still credits nothing without a server check", async () => {
 			vi.stubEnv("NODE_ENV", "development");
 			await promptedIntent("ws_CO_HELD_1");
 			const customer = await h.createCustomer();
@@ -484,12 +506,12 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const redelivered = (await post(active.senly, C2B_URL, notice)).status;
 
 			expect({ settled, redelivered, ...(await stored()) }).toEqual({
-				settled: "recovered",
+				settled: "unmatched",
 				redelivered: 200,
-				receipts: [{ amount: 1000, credited: true }],
-				logged: ["duplicate", "duplicate", "processed"],
-				balance: 1000,
-				credits: 1,
+				receipts: [{ amount: 1000, credited: false }],
+				logged: ["duplicate", "duplicate", "unmatched"],
+				balance: 0,
+				credits: 0,
 			});
 		});
 
@@ -646,6 +668,72 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				settled: "verifying",
 				status: "delayed",
 				receipt: { credited: false, reason: "provider_inactive" },
+			});
+		});
+
+		test("a held paybill notice credits exactly once after M-PESA turns active and a Transaction Status Result confirms it", async () => {
+			const customer = await h.createCustomer();
+			const customerId = stripPrefix(customer.id);
+			await holdNotices([
+				{
+					...c2bConfirmation("RKTSTAT002"),
+					BillRefNumber: customer.account_reference!,
+					TransTime: formatDarajaTimestamp(Date.now()),
+				},
+			]);
+			enableTransactionStatus();
+
+			const { active, settled } = await settleAfterRestart("RKTSTAT002");
+			const job = await active.context.internalQueues!.payment.getJob(
+				"c2b-status-verify-RKTSTAT002-1",
+			);
+			if (job?.data.type !== "c2b_transaction_status_verification") {
+				throw new Error("no Transaction Status job was queued");
+			}
+			await issueTransactionStatusQuery(
+				{
+					transactionStatusQuery: async () => ({
+						OriginatorConversationID: "oc_held_02",
+						ConversationID: "AG_held_02",
+						ResponseCode: "0",
+						ResponseDescription: "Accept the service request successfully.",
+					}),
+				},
+				active.context.options.redis,
+				{ transaction_id: "RKTSTAT002" },
+				{
+					signal: AbortSignal.timeout(5_000),
+					c2bConfirmation: job.data.data.confirmation,
+				},
+			);
+			const result = transactionStatusResult("oc_held_02", "RKTSTAT002");
+			const statuses = [
+				(await post(active.senly, STK_URL, result)).status,
+				(await post(active.senly, STK_URL, result)).status,
+			];
+
+			expect({
+				settled,
+				statuses,
+				credited: (
+					await h.db.select("payment_receipts", {
+						provider_transaction_id: "RKTSTAT002",
+					})
+				).map((receipt) => receipt.payment_intent_id !== null),
+				balance: Number(
+					(await h.db.select("customers", { id: customerId }))[0]!.balance,
+				),
+				credits: (
+					await h.db.select("customer_balance_transactions", {
+						customer_id: customerId,
+					})
+				).length,
+			}).toEqual({
+				settled: "verifying",
+				statuses: [200, 200],
+				credited: [true],
+				balance: 1000,
+				credits: 1,
 			});
 		});
 

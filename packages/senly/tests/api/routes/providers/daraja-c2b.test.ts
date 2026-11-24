@@ -31,6 +31,7 @@ import {
 import type { ParsedPullTransaction } from "@/core/providers/daraja/types";
 import type { RedisClient } from "@/core/types/redis";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { confirmedBy } from "@/test-support/settle-check";
 
 const callback = {
 	transaction_type: "Pay Bill",
@@ -362,6 +363,7 @@ describe("Daraja C2B confirmation consistency", () => {
 			ctx,
 			matchedResult({ transaction_id: callback.transaction_id }),
 			"254700000000",
+			confirmedBy("transaction_status"),
 		);
 
 		expect(internalAdapter.transactions.size).toBe(1);
@@ -505,7 +507,12 @@ describe("Daraja C2B confirmation under concurrency", () => {
 		const ctx = createContext(internalAdapter);
 
 		await expect(
-			confirmMatchedDarajaC2BPayment(ctx, matchedResult(), "254700000000"),
+			confirmMatchedDarajaC2BPayment(
+				ctx,
+				matchedResult(),
+				"254700000000",
+				confirmedBy("transaction_status"),
+			),
 		).rejects.toThrow(/connection reset/);
 
 		expect(internalAdapter.receipts.size).toBe(0);
@@ -698,6 +705,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 			ctx,
 			matchedResult({ transaction_id: C2B_BODY.TransID }),
 			"254700000000",
+			confirmedBy("transaction_status"),
 		);
 
 		expect(confirmation).toBeNull();
@@ -720,6 +728,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 			ctx,
 			matchedResult({ transaction_id: C2B_BODY.TransID }),
 			"254700000000",
+			confirmedBy("transaction_status"),
 		);
 
 		expect(confirmation).toBeNull();
@@ -767,9 +776,13 @@ describe("Daraja C2B conflicting confirmations", () => {
 		ctx.context.logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() };
 		await internalAdapter.createPaymentReceipt(conflictingReceipt());
 
-		await expect(settleC2BConfirmationBody(ctx, C2B_BODY)).resolves.toBe(
-			"duplicate",
-		);
+		await expect(
+			settleC2BConfirmationBody(
+				ctx,
+				C2B_BODY,
+				confirmedBy("transaction_status"),
+			),
+		).resolves.toBe("duplicate");
 		expect(internalAdapter.invoices.get("inv_1")?.status).toBe(
 			InvoiceStatus.OPEN,
 		);
