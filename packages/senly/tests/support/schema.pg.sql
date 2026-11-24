@@ -2470,7 +2470,7 @@ create table "payment_instance_state" (
 
 create table "provider_watch_cursors" (
   "id" uuid not null primary key,
-  "provider" varchar(50) collate pg_catalog.ucs_basic not null,
+  "provider" varchar(64) collate pg_catalog.ucs_basic not null,
   "network" varchar(64) collate pg_catalog.ucs_basic not null,
   "account" varchar(128) collate pg_catalog.ucs_basic not null,
   "stream" varchar(64) collate pg_catalog.ucs_basic not null,

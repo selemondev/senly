@@ -22,7 +22,7 @@ export const providerWatchCursorSchema: any = pgTable(
 			.primaryKey()
 			.notNull()
 			.$defaultFn(() => uuidv7()),
-		provider: varchar("provider", { length: 50 }).notNull(),
+		provider: varchar("provider", { length: 64 }).notNull(),
 		network: varchar("network", { length: 64 }).notNull(),
 		account: varchar("account", { length: 128 }).notNull(),
 		stream: varchar("stream", { length: 64 }).notNull(),
