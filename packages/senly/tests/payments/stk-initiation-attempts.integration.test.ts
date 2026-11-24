@@ -215,6 +215,7 @@ describe.skipIf(skip !== null)(
 				options: {},
 				adapter: kit.adapter,
 				logger: { debug() {}, info() {}, warn() {}, error() {} },
+				paymentRegistry,
 			} as never;
 			const job = {
 				payment_intent_id: confirmed.id,
@@ -300,6 +301,7 @@ describe.skipIf(skip !== null)(
 					options: {},
 					adapter: kit.adapter,
 					logger: { debug() {}, info() {}, warn() {}, error() {} },
+					paymentRegistry,
 				} as never,
 				kit.internalAdapter,
 				queues,
@@ -346,6 +348,7 @@ describe.skipIf(skip !== null)(
 					logger: { debug() {}, info() {}, warn() {}, error() {} },
 					internalAdapter: kit.internalAdapter,
 					adapter: kit.adapter,
+					paymentRegistry,
 				} as never,
 				kit.internalAdapter,
 				kit.adapter,

@@ -15,6 +15,7 @@ import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -126,6 +127,7 @@ describe.skipIf(skip !== null)(
 				error: () => {},
 				debug: () => {},
 			},
+			paymentRegistry: createTestPaymentRegistry(),
 		} as unknown as PaymentContext;
 
 		beforeAll(async () => {
