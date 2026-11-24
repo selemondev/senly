@@ -7,6 +7,8 @@ export {
 	postInvoiceVoided,
 	recognizeDueRevenue,
 	withDeferredFirst,
+	withRoundingRestored,
+	withRoundingReturned,
 } from "./accrual";
 export {
 	LedgerGroupInvalidError,

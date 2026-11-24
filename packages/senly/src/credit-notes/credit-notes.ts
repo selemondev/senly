@@ -754,6 +754,15 @@ export const voidCreditNote = async (
 					currency: existing.currency,
 				});
 			} else {
+				const credited = await getAdapterOperations(adapter).findOne(
+					"customer_balance_transactions",
+					[
+						{
+							field: "idempotency_key",
+							value: `credit_note:${existing.id}`,
+						},
+					],
+				);
 				const movement = await debitBalance(
 					internalAdapter,
 					adapter,
@@ -768,6 +777,7 @@ export const voidCreditNote = async (
 						metadata: {
 							credit_note_id: addPrefix("credit_notes", existing.id),
 						},
+						reversesMovementId: credited?.id,
 					},
 					writer,
 				).catch((error: unknown) => {

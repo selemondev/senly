@@ -234,6 +234,7 @@ export const ledgerAccount = pgEnum("ledger_account", [
 	"PROVIDER_PAYOUT_FLOAT",
 	"PAYOUTS_PAYABLE",
 	"PROVIDER_FEES",
+	"ROUNDING_DIFFERENCES",
 ]);
 
 export const ledgerDirection = pgEnum("ledger_direction", ["DEBIT", "CREDIT"]);

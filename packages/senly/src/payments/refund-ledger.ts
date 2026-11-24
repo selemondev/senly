@@ -14,6 +14,7 @@ import {
 	refundSettledPosting,
 	refundTaxPortion,
 	withDeferredFirst,
+	withRoundingReturned,
 } from "@/core/ledger";
 import {
 	KES_MINOR_UNITS_PER_SHILLING,
@@ -235,15 +236,23 @@ export const postSettledRefund = async (
 			refund.payment_intent_id,
 		),
 	});
+	const invoiceId = paymentIntent?.invoice_id
+		? stripPrefix(paymentIntent.invoice_id)
+		: null;
 	await postLedgerGroup(
 		adapter,
-		await withDeferredFirst(
-			adapter,
-			paymentIntent?.invoice_id
-				? { invoiceId: stripPrefix(paymentIntent.invoice_id) }
-				: null,
-			posting,
-		),
+		invoiceId
+			? await withDeferredFirst(
+					adapter,
+					{ invoiceId },
+					await withRoundingReturned(
+						adapter,
+						invoiceId,
+						posting,
+						stripPrefix(refund.id),
+					),
+				)
+			: posting,
 	);
 };
 
