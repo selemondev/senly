@@ -85,7 +85,6 @@
     "resultcode"
   ],
   "packages/senly/src/db/get-tables.ts": ["daraja"],
-  "packages/senly/src/documents/invoice-document.ts": ["mpesa", "stk"],
   "packages/senly/src/init/base.ts": ["daraja", "stk"],
   "packages/senly/src/init/option-guard.ts": ["b2c", "daraja"],
   "packages/senly/src/invoices/partial-payments.ts": ["mpesa"],

@@ -79,6 +79,14 @@ export interface CatalogEntry {
 
 export type Catalog = readonly CatalogEntry[];
 
+export interface NetworkDirectoryEntry {
+	readonly id: string;
+	readonly name: string;
+	readonly provider: string;
+}
+
+export type NetworkDirectory = readonly NetworkDirectoryEntry[];
+
 export type InvalidVariableCode =
 	| "DARAJA_ENVIRONMENT_UNKNOWN"
 	| "DARAJA_PRODUCTION_HOST_OUTSIDE_PRODUCTION"
