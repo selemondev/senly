@@ -69,8 +69,10 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 	DARAJA_PASS_KEY: "test-pass-key",
 };
 
-const startPostgres = async (): Promise<BillingApp> => {
-	const clocks = await createTestClockApp();
+const startPostgres = async (
+	plugins: SenlyOptions["plugins"],
+): Promise<BillingApp> => {
+	const clocks = await createTestClockApp({ plugins });
 	return {
 		dialect: "pg",
 		senly: clocks.senly,
@@ -87,7 +89,9 @@ const startPostgres = async (): Promise<BillingApp> => {
 	};
 };
 
-const startMysql = async (): Promise<BillingApp> => {
+const startMysql = async (
+	plugins: SenlyOptions["plugins"],
+): Promise<BillingApp> => {
 	const savedEnv: Record<string, string | undefined> = {};
 	for (const [key, value] of Object.entries(ENV_OVERRIDES)) {
 		savedEnv[key] = process.env[key];
@@ -175,6 +179,7 @@ const startMysql = async (): Promise<BillingApp> => {
 			database: () => adapter,
 			redis: ioRedisAdapter({ client }),
 			rateLimit: { enabled: false },
+			plugins,
 		});
 		senly = started;
 		const context = await started.$context;
@@ -228,5 +233,8 @@ const startMysql = async (): Promise<BillingApp> => {
 	}
 };
 
-export const startBillingApp = (dialect: Dialect): Promise<BillingApp> =>
-	dialect === "pg" ? startPostgres() : startMysql();
+export const startBillingApp = (
+	dialect: Dialect,
+	plugins?: SenlyOptions["plugins"],
+): Promise<BillingApp> =>
+	dialect === "pg" ? startPostgres(plugins) : startMysql(plugins);

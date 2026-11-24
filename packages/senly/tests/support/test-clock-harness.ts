@@ -99,9 +99,11 @@ const toUnix = (at: Date) => Math.floor(at.getTime() / 1000);
 export const createTestClockApp = async ({
 	binding = "adapter",
 	mpesa = "active",
+	plugins,
 }: {
 	binding?: "adapter" | "pool";
 	mpesa?: "active" | "inactive";
+	plugins?: SenlyOptions["plugins"];
 } = {}): Promise<TestClockApp> => {
 	const savedEnv: Record<string, string | undefined> = {};
 	for (const [key, value] of Object.entries(ENV_OVERRIDES)) {
@@ -140,6 +142,7 @@ export const createTestClockApp = async ({
 		database: binding === "pool" ? database.pool : () => database.adapter,
 		redis: ioRedisAdapter({ client }),
 		testClocks: true,
+		plugins,
 	});
 	const context: PaymentContext = await senly.$context;
 

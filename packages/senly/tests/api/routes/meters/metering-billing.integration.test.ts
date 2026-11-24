@@ -7,6 +7,7 @@ import {
 	Model,
 	Price,
 	Product,
+	TaxBehavior,
 	UsageAggregation,
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -391,7 +392,11 @@ describe.skipIf(skip !== null)("metered billing (real PostgreSQL)", () => {
 
 			expect(priceCreateSchema.safeParse(body).success).toBe(false);
 			await expect(
-				kit.internalAdapter.createPrice({ ...body, active: true }),
+				kit.internalAdapter.createPrice({
+					...body,
+					active: true,
+					tax_behavior: TaxBehavior.EXCLUSIVE,
+				}),
 			).rejects.toThrow();
 		});
 

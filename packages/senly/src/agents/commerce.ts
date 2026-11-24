@@ -6,10 +6,11 @@ import {
 	Price,
 } from "@senly/shared";
 
+import type { InvoicePricingLine } from "@/core/db/adapters/internal/adapter-types";
 import { priceInvoiceLines } from "@/core/db/adapters/internal/invoice-pricing";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import { calculateLineTax, lineTaxCalculator } from "@/core/ledger";
+import { lineTaxCalculator } from "@/core/ledger";
 import {
 	priceAvailability,
 	productNotActiveError,
@@ -29,7 +30,7 @@ export const buildAgentQuoteSnapshot = async (
 	lineItems: AgentLineItemSnapshot[];
 }> => {
 	const snapshots: AgentLineItemSnapshot[] = [];
-	const taxRates: number[] = [];
+	const pricingLines: InvoicePricingLine[] = [];
 	const cadences = new Set<string>();
 	const recurringPriceIds = new Set<string>();
 	const { findOne } = getAdapterOperations(context.adapter);
@@ -107,44 +108,41 @@ export const buildAgentQuoteSnapshot = async (
 			);
 		}
 
-		const line = calculateLineTax(
-			{
-				amount: price.unit_amount * lineItem.quantity,
-				taxRate: productTaxPercent(product),
+		pricingLines.push({
+			amount: price.unit_amount * lineItem.quantity,
+			taxRate: productTaxPercent(product),
+			taxBehavior: price.tax_behavior,
+			discountable: false,
+			taxSubject: {
 				productId: addPrefix("products", stripPrefix(product.id)),
 				priceId: addPrefix("prices", stripPrefix(price.id)),
 				currency: price.currency,
 			},
-			lineTaxCalculator(context.options),
-		);
-		taxRates.push(productTaxPercent(product));
+		});
 		snapshots.push({
 			price_id: stripPrefix(price.id),
 			product_id: stripPrefix(product.id),
 			quantity: lineItem.quantity,
 			currency: price.currency as Currency,
 			unit_amount: price.unit_amount,
-			amount: line.amount,
-			tax_amount: line.taxAmount,
+			amount: price.unit_amount * lineItem.quantity,
+			tax_amount: 0,
 			product_name: product.name,
 			product_type: product.type,
 			price_type: price.type,
 		});
 	}
 
-	if (!lineTaxCalculator(context.options)) {
-		const pricing = priceInvoiceLines(
-			snapshots.map((lineItem, index) => ({
-				amount: lineItem.amount,
-				taxRate: taxRates[index] ?? 0,
-				discountable: false,
-			})),
-			0,
-		);
-		snapshots.forEach((lineItem, index) => {
-			lineItem.tax_amount = pricing.lines[index]?.tax_amount ?? 0;
-		});
-	}
+	const calculator = lineTaxCalculator(context.options);
+	const pricing = priceInvoiceLines(
+		pricingLines,
+		0,
+		calculator && { calculator, customerId: undefined },
+	);
+	snapshots.forEach((lineItem, index) => {
+		lineItem.amount = pricing.lines[index]?.amount ?? lineItem.amount;
+		lineItem.tax_amount = pricing.lines[index]?.tax_amount ?? 0;
+	});
 
 	const priceTypes = new Set(snapshots.map((lineItem) => lineItem.price_type));
 	if (priceTypes.has(Price.ONE_TIME) && priceTypes.size > 1) {

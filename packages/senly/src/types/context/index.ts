@@ -30,6 +30,7 @@ import type {
 	RefundStatus,
 	SubscriptionScheduleStatus,
 	SubscriptionStatus,
+	TaxBehavior,
 	TestClockStatus,
 	Transaction,
 	CustomerStateUsageLimit,
@@ -678,6 +679,7 @@ export interface CheckoutSessionLineAmount {
 	amount: number;
 	tax_amount: number;
 	tax_rate: number;
+	tax_behavior?: `${TaxBehavior}`;
 	product_id: string;
 	trial_period_days: number | null;
 }

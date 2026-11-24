@@ -4,6 +4,7 @@ import {
 	InvoiceStatus,
 	PaymentIntentStatus,
 	RefundStatus,
+	TaxBehavior,
 } from "@senly/shared";
 
 import { now, realClock } from "@/core/context/clock";
@@ -36,6 +37,7 @@ import {
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { discountAvailability } from "@/core/discounts/availability";
 import { calculateDiscountAmount } from "@/core/discounts/stack";
+import { inclusiveLineTax } from "@/core/ledger/tax-allocation";
 import { KES_MINOR_UNITS_PER_SHILLING } from "@/core/payments/money-scale";
 import type { SubscriptionProrationRefund } from "@/core/schemas";
 import {
@@ -201,14 +203,19 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		]);
 		const rate = productTaxPercent(product);
 		const lineTax = invoiceLineTax(customerId);
-		if (product && lineTax) {
-			const taxable = Math.max(taxableAmount, 0);
-			const taxed = pluginInvoiceLineTax(
-				taxable,
-				rate,
-				invoiceLineTaxSubject(price),
-				lineTax,
-			);
+		const taxable = Math.max(taxableAmount, 0);
+		const taxed =
+			product && lineTax
+				? pluginInvoiceLineTax(
+						taxable,
+						{ taxRate: rate, taxBehavior: price.tax_behavior },
+						invoiceLineTaxSubject(price),
+						lineTax,
+					)
+				: price.tax_behavior === TaxBehavior.INCLUSIVE
+					? inclusiveLineTax(taxable, rate)
+					: undefined;
+		if (taxed) {
 			return taxableAmount < 0
 				? { tax: taxed.taxAmount }
 				: { tax: taxed.taxAmount, net: taxed.amount };
@@ -293,6 +300,11 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 				rateByProduct.get(price.product_id) ?? 0,
 			]),
 		);
+		const inclusivePrices = new Set(
+			prices
+				.filter((price) => price.tax_behavior === TaxBehavior.INCLUSIVE)
+				.map((price) => price.id),
+		);
 
 		const pricing = priceInvoiceLines(
 			lines.map((line) => {
@@ -301,7 +313,9 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 					amount: Math.max(line.amount - line.discount_amount, 0),
 					taxRate: rate ?? 0,
 					discountable: false,
-					...(rate === undefined && { fixedTax: line.tax_amount }),
+					...((rate === undefined || inclusivePrices.has(line.price_id!)) && {
+						fixedTax: line.tax_amount,
+					}),
 				};
 			}),
 			0,

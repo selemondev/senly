@@ -8,6 +8,7 @@ import {
 	EventsEnum,
 	Model,
 	Price,
+	TaxBehavior,
 	TransformQuantityRound,
 	UsageAggregation,
 } from "@senly/shared";
@@ -70,6 +71,7 @@ const transformQuantityRoundEnum = Object.values(TransformQuantityRound) as [
 	string,
 	...string[],
 ];
+const taxBehaviorEnum = Object.values(TaxBehavior);
 
 const toPriceCurrency = (value: string | undefined): Currency | undefined =>
 	value && priceCurrencyEnum.includes(value) ? (value as Currency) : undefined;
@@ -119,6 +121,7 @@ const priceResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			required: ["divide_by", "round"],
 		},
 		active: { type: "boolean" },
+		tax_behavior: { type: "string", enum: taxBehaviorEnum },
 		archived_at: { type: "integer", nullable: true },
 		metadata: {
 			type: "object",
@@ -143,6 +146,7 @@ const priceResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		"trial_period_days",
 		"usage_aggregation",
 		"transform_quantity",
+		"tax_behavior",
 		"active",
 		"archived_at",
 		"metadata",
@@ -347,6 +351,13 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 											description:
 												"Finalizes an interim invoice for a subscription on this METERED price when the unbilled usage amount in the current period reaches amount_gte.",
 										},
+										tax_behavior: {
+											type: "string",
+											enum: taxBehaviorEnum,
+											default: TaxBehavior.EXCLUSIVE,
+											description:
+												"exclusive adds the product's VAT on top of unit_amount; inclusive takes the VAT out of unit_amount, so the customer pays unit_amount.",
+										},
 										metadata: {
 											type: "object",
 											additionalProperties: {
@@ -426,6 +437,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 				active,
 				transform_quantity,
 				billing_thresholds,
+				tax_behavior,
 				metadata,
 			} = ctx.body;
 
@@ -468,6 +480,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 								active,
 								transform_quantity,
 								billing_thresholds,
+								tax_behavior,
 								metadata,
 							}),
 						event: (price) => ({

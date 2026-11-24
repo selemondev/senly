@@ -372,3 +372,8 @@ export const paymentReceiptStatus = pgEnum("payment_receipt_status", [
 	"IGNORED",
 	"DROPPED",
 ]);
+
+export const taxBehaviorType = pgEnum("tax_behavior_type", [
+	"exclusive",
+	"inclusive",
+]);

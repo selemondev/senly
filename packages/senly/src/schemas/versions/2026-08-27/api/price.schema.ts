@@ -3,6 +3,7 @@ import {
 	Currency,
 	Model,
 	Price,
+	TaxBehavior,
 	TransformQuantityRound,
 	UsageAggregation,
 } from "@senly/shared";
@@ -44,6 +45,8 @@ export const billingThresholdsSchema = z.object({
 	amount_gte: z.number().int().positive().max(2_147_483_647),
 });
 
+export const taxBehaviorSchema = z.enum(TaxBehavior);
+
 export const priceCreateSchema = z
 	.object({
 		product_id: SenlyProductIdSchema,
@@ -59,6 +62,7 @@ export const priceCreateSchema = z
 		active: z.boolean().default(true),
 		transform_quantity: TransformQuantityCreateSchema.optional(),
 		billing_thresholds: billingThresholdsSchema.optional(),
+		tax_behavior: taxBehaviorSchema.default(TaxBehavior.EXCLUSIVE),
 		metadata: PriceMetadataSchema.optional(),
 	})
 	.refine(
@@ -158,6 +162,7 @@ export const priceResponseSchema = z.object({
 	usage_aggregation: UsageAggregationSchema.nullable(),
 	transform_quantity: TransformQuantityResponseSchema,
 	billing_thresholds: billingThresholdsSchema.nullable(),
+	tax_behavior: taxBehaviorSchema,
 	active: z.boolean(),
 	archived_at: z.number().int().nullable(),
 	metadata: PriceMetadataSchema.default({}),

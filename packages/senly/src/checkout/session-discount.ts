@@ -87,6 +87,7 @@ export const priceCheckoutLines = (
 		lines.map((line, index) => ({
 			amount: line.price_amount,
 			taxRate: line.tax_rate,
+			...(line.tax_behavior && { taxBehavior: line.tax_behavior }),
 			discountable: true,
 			lineDiscount: stack.lineDiscounts[index] ?? 0,
 			...(invoiceLineTax && {

@@ -356,6 +356,7 @@ export const createSubscriptionBillingMethods = (
 				lines.push({
 					amount: (await licensedLineAmount(price, item.quantity)).amount,
 					taxRate: taxRates.get(price.product_id) ?? 0,
+					taxBehavior: price.tax_behavior,
 					discountable: true,
 					taxSubject: invoiceLineTaxSubject(price),
 				});

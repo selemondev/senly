@@ -6,7 +6,7 @@ import type {
 	Product,
 	UsageAggregation,
 } from "@senly/shared";
-import { Model } from "@senly/shared";
+import { Model, TaxBehavior } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
@@ -142,6 +142,8 @@ export const createProductsMethods = (
 							product.default_price_data.transform_quantity?.round ?? null,
 						billing_threshold_amount_gte:
 							product.default_price_data.billing_thresholds?.amount_gte ?? null,
+						tax_behavior:
+							product.default_price_data.tax_behavior ?? TaxBehavior.EXCLUSIVE,
 						active: true,
 						metadata: product.default_price_data.metadata ?? {},
 						...priceTimestamps,
@@ -280,6 +282,8 @@ export const createProductsMethods = (
 							data.default_price_data.transform_quantity?.round ?? null,
 						billing_threshold_amount_gte:
 							data.default_price_data.billing_thresholds?.amount_gte ?? null,
+						tax_behavior:
+							data.default_price_data.tax_behavior ?? TaxBehavior.EXCLUSIVE,
 						active: true,
 						metadata: data.default_price_data.metadata ?? {},
 						...priceTimestamps,
@@ -445,6 +449,7 @@ export const createProductsMethods = (
 				transform_quantity_round: price.transform_quantity?.round ?? null,
 				billing_threshold_amount_gte:
 					price.billing_thresholds?.amount_gte ?? null,
+				tax_behavior: price.tax_behavior,
 				metadata: price.metadata ?? {},
 				...timestamps,
 			});

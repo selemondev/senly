@@ -26,6 +26,7 @@ import {
 	modelType,
 	priceType,
 	productType,
+	taxBehaviorType,
 	usageAggregationType,
 } from "../enums";
 import { meterSchema } from "./meters";
@@ -126,6 +127,7 @@ export const priceSchema: any = pgTable(
 			.notNull()
 			.defaultNow(),
 		billingThresholdAmountGte: integer("billing_threshold_amount_gte"),
+		taxBehavior: taxBehaviorType("tax_behavior").notNull().default("exclusive"),
 	},
 	(table) => [
 		foreignKey({

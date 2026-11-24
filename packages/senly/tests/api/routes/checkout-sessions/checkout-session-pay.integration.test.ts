@@ -39,7 +39,7 @@ type PublicLineItem = {
 	price_id: string;
 	description: string;
 	quantity: number;
-	unit_amount: number;
+	unit_amount: number | null;
 	amount: number;
 	tax_amount: number;
 };
@@ -530,6 +530,13 @@ describe.skipIf(skip !== null)(
 				unitAmount: 1000,
 				packageSize: 10,
 			});
+			const view = await app.request<PublicSession>(
+				"GET",
+				`/checkout/sessions/public/${session.public_token}`,
+			);
+			expect(view.json.line_items.map((line) => line.unit_amount)).toEqual([
+				null,
+			]);
 
 			const paid = await pay(session.public_token, {
 				phone_number: NO_RESPONSE_PHONE,
