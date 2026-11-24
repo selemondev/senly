@@ -208,8 +208,8 @@ const checkSourcePostings = async (
 					{ field: "status", value: RefundStatus.SUCCEEDED },
 				]),
 			),
-		() =>
-			sumLedger(adapter, [
+		async () => {
+			const debited = await sumLedger(adapter, [
 				{ field: "sourceType", value: "refund" },
 				{ field: "direction", value: LedgerDirection.DEBIT },
 				{
@@ -220,10 +220,23 @@ const checkSourcePostings = async (
 						LedgerAccount.REFUNDS_PAYABLE,
 						LedgerAccount.VAT_PAYABLE,
 						LedgerAccount.CUSTOMER_BALANCE,
+						LedgerAccount.ROUNDING_DIFFERENCES,
 					],
 					operator: "in",
 				},
-			]),
+			]);
+			const roundingCredited = await sumLedger(adapter, [
+				{ field: "sourceType", value: "refund" },
+				{ field: "direction", value: LedgerDirection.CREDIT },
+				{ field: "account", value: LedgerAccount.ROUNDING_DIFFERENCES },
+			]);
+			return new Map(
+				[...debited].map(([currency, amount]) => [
+					currency,
+					amount - (roundingCredited.get(currency) ?? 0),
+				]),
+			);
+		},
 		sameCurrencyTotals,
 	);
 	if (!refunds) {

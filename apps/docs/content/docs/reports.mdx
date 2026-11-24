@@ -189,6 +189,7 @@ const revenue = await billing.reports.revenue({
 			"refunded": 11600,
 			"net_revenue": 90000,
 			"vat_collected": 14400,
+			"rounding_differences": 40,
 			"invoiced": 232000,
 			"uncollectible": 58000
 		}
@@ -196,14 +197,15 @@ const revenue = await billing.reports.revenue({
 }
 ```
 
-| Field                | Description                                                                 |
-| -------------------- | --------------------------------------------------------------------------- |
-| `payments_collected` | Debits to the `MPESA_CLEARING` account: M-PESA payments received.           |
-| `refunded`           | Credits to the `MPESA_CLEARING` account: M-PESA refunds paid out.           |
-| `net_revenue`        | Credits minus debits on the `REVENUE` account.                              |
-| `vat_collected`      | Credits minus debits on the `VAT_PAYABLE` account.                          |
-| `invoiced`           | Sum of `total` on invoices finalized in the period, except `VOID` invoices. |
-| `uncollectible`      | Sum of `amount_due` on invoices marked uncollectible in the period.         |
+| Field                  | Description                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `payments_collected`   | Debits to the `MPESA_CLEARING` account: M-PESA payments received.                                                               |
+| `refunded`             | Credits to the `MPESA_CLEARING` account: M-PESA refunds paid out.                                                               |
+| `net_revenue`          | Credits minus debits on the `REVENUE` account.                                                                                  |
+| `vat_collected`        | Credits minus debits on the `VAT_PAYABLE` account.                                                                              |
+| `rounding_differences` | Credits minus debits on the `ROUNDING_DIFFERENCES` account: the whole-shilling rounding kept (positive) or given up (negative). |
+| `invoiced`             | Sum of `total` on invoices finalized in the period, except `VOID` invoices.                                                     |
+| `uncollectible`        | Sum of `amount_due` on invoices marked uncollectible in the period.                                                             |
 
 Ledger figures count entries created at or after `period_start` and before `period_end`. Invoice figures use the invoice's `finalized_at` and `marked_uncollectible_at` in the same way.
 
@@ -220,14 +222,14 @@ const page = await billing.ledgerEntries.list({
 });
 ```
 
-| Query            | Description                                                                                                                                                    |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `account`        | Only entries on this account: `MPESA_CLEARING`, `CUSTOMER_RECEIVABLE`, `REVENUE`, `REFUNDS_PAYABLE`, `CREDITS_LIABILITY`, `VAT_PAYABLE` or `CUSTOMER_BALANCE`. |
-| `created_gte`    | Only entries created at or after this unix time.                                                                                                               |
-| `created_lt`     | Only entries created before this unix time.                                                                                                                    |
-| `limit`          | Entries per page, from 1 to 100. Defaults to `10`.                                                                                                             |
-| `starting_after` | An entry id. Returns the page of older entries after it.                                                                                                       |
-| `ending_before`  | An entry id. Returns the page of newer entries before it.                                                                                                      |
+| Query            | Description                                                                                                                                                                            |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `account`        | Only entries on this account: `MPESA_CLEARING`, `CUSTOMER_RECEIVABLE`, `REVENUE`, `REFUNDS_PAYABLE`, `CREDITS_LIABILITY`, `VAT_PAYABLE`, `CUSTOMER_BALANCE` or `ROUNDING_DIFFERENCES`. |
+| `created_gte`    | Only entries created at or after this unix time.                                                                                                                                       |
+| `created_lt`     | Only entries created before this unix time.                                                                                                                                            |
+| `limit`          | Entries per page, from 1 to 100. Defaults to `10`.                                                                                                                                     |
+| `starting_after` | An entry id. Returns the page of older entries after it.                                                                                                                               |
+| `ending_before`  | An entry id. Returns the page of newer entries before it.                                                                                                                              |
 
 The response is a list: `{ object: "list", data, has_more, url }`. `has_more` is `true` when another page follows. A request with both `starting_after` and `ending_before` fails with `VALIDATION_ERROR` (400).
 

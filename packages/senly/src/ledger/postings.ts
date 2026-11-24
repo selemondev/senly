@@ -551,6 +551,7 @@ interface InvoiceFinalizedPostingInput {
 	receivable: number;
 	revenue: number;
 	deferred: number;
+	rounding: number;
 	currency: CurrencyCode;
 	sourceId: string;
 }
@@ -565,6 +566,7 @@ export const invoiceFinalizedPosting = ({
 	receivable,
 	revenue,
 	deferred,
+	rounding,
 	currency,
 	sourceId,
 }: InvoiceFinalizedPostingInput): LedgerGroup => {
@@ -573,12 +575,13 @@ export const invoiceFinalizedPosting = ({
 	if (
 		!Number.isInteger(revenue) ||
 		!Number.isInteger(deferred) ||
+		!Number.isInteger(rounding) ||
 		revenue < 0 ||
 		deferred < 0 ||
-		revenue + deferred !== receivable
+		revenue + deferred + rounding !== receivable
 	) {
 		throw new LedgerGroupInvalidError(
-			"Invoice revenue and deferred revenue must be non-negative integers that add up to the receivable.",
+			"Invoice revenue and deferred revenue must be non-negative integers that add up to the receivable less the rounding.",
 			context,
 		);
 	}
@@ -603,6 +606,14 @@ export const invoiceFinalizedPosting = ({
 			account: LedgerAccount.DEFERRED_REVENUE,
 			direction: LedgerDirection.CREDIT,
 			amount: deferred,
+			currency,
+		});
+	}
+	if (rounding !== 0) {
+		legs.push({
+			account: LedgerAccount.ROUNDING_DIFFERENCES,
+			direction: rounding > 0 ? LedgerDirection.CREDIT : LedgerDirection.DEBIT,
+			amount: Math.abs(rounding),
 			currency,
 		});
 	}
@@ -676,15 +687,51 @@ const receivableAgainstRevenuePosting = (
 	};
 };
 
-export const invoiceVoidedPosting = (
-	input: InvoiceAmountPostingInput,
-): LedgerGroup =>
-	receivableAgainstRevenuePosting(
-		input,
-		INVOICE_VOID_SOURCE,
-		"Unpaid invoice amount reversed on void",
-		LedgerDirection.CREDIT,
-	);
+export const invoiceVoidedPosting = ({
+	amount,
+	rounding,
+	currency,
+	sourceId,
+}: InvoiceAmountPostingInput & { rounding: number }): LedgerGroup => {
+	const context = { sourceType: INVOICE_VOID_SOURCE, sourceId };
+	assertPositiveAmount(amount, context);
+	const revenue = amount - rounding;
+	if (!Number.isInteger(rounding)) {
+		throw new LedgerGroupInvalidError(
+			"A voided invoice's rounding must be an integer (minor units).",
+			context,
+		);
+	}
+	const legs: LedgerGroup["legs"] = [];
+	if (revenue !== 0) {
+		legs.push({
+			account: LedgerAccount.REVENUE,
+			direction: revenue > 0 ? LedgerDirection.DEBIT : LedgerDirection.CREDIT,
+			amount: Math.abs(revenue),
+			currency,
+		});
+	}
+	if (rounding !== 0) {
+		legs.push({
+			account: LedgerAccount.ROUNDING_DIFFERENCES,
+			direction: rounding > 0 ? LedgerDirection.DEBIT : LedgerDirection.CREDIT,
+			amount: Math.abs(rounding),
+			currency,
+		});
+	}
+	legs.push({
+		account: LedgerAccount.CUSTOMER_RECEIVABLE,
+		direction: LedgerDirection.CREDIT,
+		amount,
+		currency,
+	});
+	return {
+		sourceType: INVOICE_VOID_SOURCE,
+		sourceId,
+		description: "Unpaid invoice amount reversed on void",
+		legs,
+	};
+};
 
 export const creditNoteReducedPosting = (
 	input: InvoiceAmountPostingInput,

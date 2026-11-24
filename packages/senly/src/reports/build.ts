@@ -829,6 +829,7 @@ export const buildRevenueReport = async (
 				refunded: credit(LedgerAccount.PROVIDER_CLEARING),
 				net_revenue: net(LedgerAccount.REVENUE),
 				vat_collected: net(LedgerAccount.VAT_PAYABLE),
+				rounding_differences: net(LedgerAccount.ROUNDING_DIFFERENCES),
 				invoiced: periodInvoiced,
 				voided: periodVoided,
 				credit_notes: creditNotes,

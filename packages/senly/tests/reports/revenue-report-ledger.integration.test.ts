@@ -588,6 +588,9 @@ describe.skipIf(skip !== null)(
 					refunded: credits.PROVIDER_CLEARING ?? 0,
 					net_revenue: (credits.REVENUE ?? 0) - (debits.REVENUE ?? 0),
 					vat_collected: (credits.VAT_PAYABLE ?? 0) - (debits.VAT_PAYABLE ?? 0),
+					rounding_differences:
+						(credits.ROUNDING_DIFFERENCES ?? 0) -
+						(debits.ROUNDING_DIFFERENCES ?? 0),
 					invoiced,
 					voided,
 					credit_notes: creditNotes,

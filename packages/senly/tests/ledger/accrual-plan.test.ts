@@ -73,6 +73,7 @@ describe("planInvoiceRecognition", () => {
 					discount_amount: 0,
 					period_start: at("2026-01-01T00:00:00Z"),
 					period_end: at("2027-01-01T00:00:00Z"),
+					rounding: false,
 				},
 			],
 			finalizedAt,
@@ -95,6 +96,7 @@ describe("planInvoiceRecognition", () => {
 					discount_amount: 0,
 					period_start: null,
 					period_end: null,
+					rounding: false,
 				},
 			],
 			finalizedAt,
@@ -104,6 +106,7 @@ describe("planInvoiceRecognition", () => {
 			receivable: 3_000_000,
 			revenue: 3_000_000,
 			deferred: 0,
+			rounding: 0,
 			slices: [],
 		});
 	});
@@ -116,6 +119,7 @@ describe("planInvoiceRecognition", () => {
 					discount_amount: 1_000_000,
 					period_start: at("2026-01-01T00:00:00Z"),
 					period_end: at("2027-01-01T00:00:00Z"),
+					rounding: false,
 				},
 			],
 			finalizedAt,
@@ -133,12 +137,14 @@ describe("planInvoiceRecognition", () => {
 					discount_amount: 0,
 					period_start: at("2026-02-01T00:00:00Z"),
 					period_end: at("2026-05-01T00:00:00Z"),
+					rounding: false,
 				},
 				{
 					amount: -300_000,
 					discount_amount: 0,
 					period_start: null,
 					period_end: null,
+					rounding: false,
 				},
 			],
 			finalizedAt,
@@ -160,11 +166,51 @@ describe("planInvoiceRecognition", () => {
 						discount_amount: 0,
 						period_start: null,
 						period_end: null,
+						rounding: false,
 					},
 				],
 				finalizedAt,
 			),
-		).toEqual({ receivable: 0, revenue: 0, deferred: 0, slices: [] });
+		).toEqual({
+			receivable: 0,
+			revenue: 0,
+			deferred: 0,
+			rounding: 0,
+			slices: [],
+		});
+	});
+
+	it("keeps a Rounding line out of revenue and the recognition slices", () => {
+		const plan = planInvoiceRecognition(
+			[
+				{
+					amount: 1_200,
+					discount_amount: 0,
+					period_start: at("2026-01-01T00:00:00Z"),
+					period_end: at("2026-04-01T00:00:00Z"),
+					rounding: false,
+				},
+				{
+					amount: 40,
+					discount_amount: 0,
+					period_start: at("2026-01-01T00:00:00Z"),
+					period_end: at("2026-04-01T00:00:00Z"),
+					rounding: true,
+				},
+			],
+			finalizedAt,
+		);
+
+		expect(plan).toEqual({
+			receivable: 1_240,
+			revenue: 400,
+			deferred: 800,
+			rounding: 40,
+			slices: [
+				{ at: at("2026-02-01T00:00:00Z"), amount: 400 },
+				{ at: at("2026-03-01T00:00:00Z"), amount: 400 },
+			],
+		});
 	});
 });
 
@@ -175,6 +221,7 @@ describe("accrual postings", () => {
 			receivable: 12_000_000,
 			revenue: 1_000_000,
 			deferred: 11_000_000,
+			rounding: 0,
 			sourceId: "inv",
 		});
 
@@ -201,6 +248,38 @@ describe("accrual postings", () => {
 		]);
 	});
 
+	it("credits rounding up and debits rounding down to ROUNDING_DIFFERENCES", () => {
+		const up = invoiceFinalizedPosting({
+			currency: Currency.KES,
+			receivable: 1_040,
+			revenue: 1_000,
+			deferred: 0,
+			rounding: 40,
+			sourceId: "inv",
+		});
+		const down = invoiceFinalizedPosting({
+			currency: Currency.KES,
+			receivable: 960,
+			revenue: 1_000,
+			deferred: 0,
+			rounding: -40,
+			sourceId: "inv",
+		});
+
+		expect(up.legs).toContainEqual({
+			account: LedgerAccount.ROUNDING_DIFFERENCES,
+			direction: LedgerDirection.CREDIT,
+			amount: 40,
+			currency: Currency.KES,
+		});
+		expect(down.legs).toContainEqual({
+			account: LedgerAccount.ROUNDING_DIFFERENCES,
+			direction: LedgerDirection.DEBIT,
+			amount: 40,
+			currency: Currency.KES,
+		});
+	});
+
 	it("refuses a finalized invoice whose parts do not add up", () => {
 		expect(() =>
 			invoiceFinalizedPosting({
@@ -208,6 +287,7 @@ describe("accrual postings", () => {
 				receivable: 100,
 				revenue: 40,
 				deferred: 40,
+				rounding: 0,
 				sourceId: "inv",
 			}),
 		).toThrow(LedgerGroupInvalidError);

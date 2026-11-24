@@ -36,6 +36,7 @@ export const ledgerEntrySchema = defineTable(
 					"PROVIDER_PAYOUT_FLOAT",
 					"PAYOUTS_PAYABLE",
 					"PROVIDER_FEES",
+					"ROUNDING_DIFFERENCES",
 				] as const,
 				{ enumName: "ledger_account" },
 			)

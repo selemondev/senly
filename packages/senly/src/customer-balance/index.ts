@@ -34,6 +34,8 @@ import {
 	prorationCreditedPosting,
 	refundReclaimedPosting,
 	withDeferredFirst,
+	withRoundingRestored,
+	withRoundingReturned,
 } from "@/core/ledger";
 import { ledgerNetwork } from "@/core/payments/ledger-network";
 import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
@@ -118,6 +120,7 @@ export interface DebitBalanceInput {
 	idempotencyKey?: string;
 	description?: string;
 	metadata?: Metadata;
+	reversesMovementId?: string;
 }
 
 export interface CustomerBalanceMovement {
@@ -573,17 +576,21 @@ const creditPosting = (
 		case "PAYOUT_RETURNED":
 			return null;
 		case "CREDIT_NOTE":
-			return ({ id, currency }) =>
-				withDeferredFirst(
+			return async ({ id, currency }) => {
+				const posting = creditNoteCreditedPosting({
+					amount: input.amount,
+					currency,
+					tax: input.tax ?? 0,
+					sourceId: id,
+				});
+				if (!input.invoiceId) return posting;
+				const invoiceId = stripPrefix(input.invoiceId);
+				return withDeferredFirst(
 					adapter,
-					input.invoiceId ? { invoiceId: stripPrefix(input.invoiceId) } : null,
-					creditNoteCreditedPosting({
-						amount: input.amount,
-						currency,
-						tax: input.tax ?? 0,
-						sourceId: id,
-					}),
+					{ invoiceId },
+					await withRoundingReturned(adapter, invoiceId, posting),
 				);
+			};
 	}
 };
 
@@ -736,13 +743,21 @@ export const debitBalance = async (
 								sourceId: id,
 							})
 					: input.type === "CREDIT_NOTE_VOID"
-						? ({ id, currency }) =>
-								creditNoteVoidedPosting({
+						? async ({ id, currency }) => {
+								const posting = creditNoteVoidedPosting({
 									amount: input.amount,
 									currency,
 									tax: input.tax ?? 0,
 									sourceId: id,
-								})
+								});
+								return input.reversesMovementId
+									? withRoundingRestored(
+											adapter,
+											input.reversesMovementId,
+											posting,
+										)
+									: posting;
+							}
 						: null,
 				writer,
 			);
