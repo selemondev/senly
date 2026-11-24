@@ -1,6 +1,7 @@
 import { Currency } from "@senly/shared";
 import * as z from "zod";
 
+import { INVOICE_ROUNDING_DESCRIPTION } from "@/core/db/adapters/internal/adapter-constants";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
@@ -10,6 +11,12 @@ const DiscountIdSchema = publicIdSchema("di");
 const InvoiceLineItemIdSchema = z
 	.string()
 	.regex(/^il_[1-9]\d*$/, "Expected a numeric invoice line-item ID");
+const MerchantLineDescriptionSchema = z
+	.string()
+	.min(1)
+	.refine((description) => description !== INVOICE_ROUNDING_DESCRIPTION, {
+		message: `"${INVOICE_ROUNDING_DESCRIPTION}" is reserved for the line Senly adds to round an invoice to a whole unit; use another description`,
+	});
 const InvoiceItemMetadataSchema = metadataSchema;
 const CurrencySchema = z.enum(Currency);
 const IntegerSchema = z.number().int();
@@ -63,7 +70,7 @@ export const invoiceItemSchema = z.object({
 export const invoiceItemCreateSchema = z
 	.object({
 		invoice_id: InvoiceIdSchema,
-		description: z.string().min(1),
+		description: MerchantLineDescriptionSchema,
 		quantity: PositiveIntegerSchema.default(1),
 		unit_amount: NonNegativeIntegerSchema,
 		price_id: PriceIdSchema.optional(),
@@ -82,7 +89,7 @@ export const invoiceItemUpdateSchema = z
 	.object({
 		price_id: PriceIdSchema.nullable().optional(),
 		discount_id: DiscountIdSchema.nullable().optional(),
-		description: z.string().min(1).optional(),
+		description: MerchantLineDescriptionSchema.optional(),
 		quantity: PositiveIntegerSchema.optional(),
 		unit_amount: NonNegativeIntegerSchema.optional(),
 		currency: CurrencySchema.optional(),
