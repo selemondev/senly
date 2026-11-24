@@ -5,7 +5,6 @@ import {
 	CollectionMethod,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 } from "@senly/shared";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -148,7 +147,7 @@ describe.skipIf(unavailable !== null)(
 			const paymentMethod = await internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254708000002" },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const invoice = await internalAdapter.createInvoice({
 				customer_id: customer.id,

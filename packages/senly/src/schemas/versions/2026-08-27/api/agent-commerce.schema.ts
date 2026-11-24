@@ -4,7 +4,6 @@ import {
 	AgentQuoteStatus,
 	CheckoutSessionMode,
 	Currency,
-	Providers,
 } from "@senly/shared";
 import * as z from "zod";
 
@@ -12,9 +11,11 @@ import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
+import { publishedProviderSchema } from "./published-provider";
+
 const MetadataSchema = metadataSchema;
 const CurrencySchema = z.enum(Currency);
-const ProviderSchema = z.enum(Providers);
+const ProviderSchema = publishedProviderSchema;
 const AgentIdentityStatusSchema = z.enum(AgentIdentityStatus);
 const AgentQuoteStatusSchema = z.enum(AgentQuoteStatus);
 const AgentOrderStatusSchema = z.enum(AgentOrderStatus);
@@ -131,7 +132,7 @@ export const agentAuthorizationPolicyCreateRequestSchema = z.object({
 	name: z.string().min(1).max(255),
 	active: z.boolean().optional(),
 	max_amount: PositiveIntegerSchema,
-	allowed_providers: z.array(ProviderSchema).min(1).default([Providers.DARAJA]),
+	allowed_providers: z.array(ProviderSchema).min(1).default(["DARAJA"]),
 	required_approvals: PositiveIntegerSchema.max(10).default(1),
 	approval_window_minutes: PositiveIntegerSchema.max(10_080).default(1440),
 	metadata: MetadataSchema.optional(),
@@ -189,7 +190,7 @@ export const agentQuoteCreateRequestSchema = z.object({
 	agent_identity_id: AgentIdentityIdSchema,
 	customer_id: CustomerIdSchema,
 	authorization_policy_id: AgentAuthorizationPolicyIdSchema,
-	provider: ProviderSchema.default(Providers.DARAJA),
+	provider: ProviderSchema.default("DARAJA"),
 	line_items: z.array(agentLineItemRequestSchema).min(1),
 	expires_in_minutes: PositiveIntegerSchema.max(1440).default(30).optional(),
 	metadata: MetadataSchema.optional(),

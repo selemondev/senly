@@ -1,4 +1,4 @@
-import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { Currency, PaymentIntentStatus } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -87,7 +87,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: options.phone ?? PHONE,
 				customer_id: customerId,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const stores = {
 				adapter: kit.adapter,
@@ -276,7 +276,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: PHONE,
 					customer_id: customerId,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				});
 				canceled.push(stripPrefix(intent.id));
 			}
@@ -308,7 +308,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: "+254700000001",
 					customer_id: customerId,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				});
 				ids.push(stripPrefix(intent.id));
 			}

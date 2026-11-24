@@ -50,6 +50,7 @@ import {
 	isRequestNotSent,
 	isSubscriberBusyRefusal,
 } from "./initiation-outcome";
+import { DARAJA_PROVIDER_ID } from "./provider-id";
 import { type DarajaSettings, resolveDarajaEnvironment } from "./settings";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "./stk-result-codes";
 import type {
@@ -60,9 +61,8 @@ import type {
 import { isAllowedDarajaCallbackIp, tryNormalizePhoneNumber } from "./utils";
 
 export { createDarajaClient } from "./client";
+export { DARAJA_PROVIDER_ID } from "./provider-id";
 export { formatDarajaTimestamp } from "./time";
-
-export const DARAJA_PROVIDER_ID = "DARAJA";
 
 export const DARAJA_NETWORK_ID = "mpesa";
 

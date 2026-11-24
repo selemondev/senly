@@ -2,7 +2,6 @@ import {
 	CollectionMethod,
 	Currency,
 	InvoiceStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -110,7 +109,7 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customer.id,
 					phone_number: phone,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				},
 			);
 			expect(method.status, JSON.stringify(method.json)).toBeLessThan(300);

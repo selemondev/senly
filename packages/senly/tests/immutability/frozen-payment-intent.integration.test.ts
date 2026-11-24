@@ -6,7 +6,6 @@ import {
 	BenefitType,
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
 import {
@@ -38,7 +37,7 @@ import {
 
 const skip = integrationUnavailableReason();
 const AMOUNT = 10_000;
-const PROVIDER = PaymentProviders.DARAJA;
+const PROVIDER = "DARAJA";
 const passthrough = createPaymentMiddleware(async () => ({}));
 const rateLimiters = {
 	read: passthrough,

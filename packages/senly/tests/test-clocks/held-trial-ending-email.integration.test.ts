@@ -4,7 +4,6 @@ import {
 	CollectionMethod,
 	Currency,
 	EmailDeliveryStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -164,7 +163,7 @@ describe.skipIf(unavailable !== null)(
 			const method = await internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254708000077" },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const subscription = await runWithClock(fixedClock(clock.id, START), () =>
 				internalAdapter.createSubscription({

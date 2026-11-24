@@ -6,7 +6,6 @@ import {
 	Discount,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 } from "@senly/shared";
@@ -327,7 +326,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254712345678",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const confirm = (key: string) =>
 				callRoute(confirmPaymentIntent(rateLimiters), {
@@ -465,7 +464,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: customer.phone_number ?? "+254700000000",
 					customer_id: stripPrefix(customer.id),
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					metadata: { checkout_session_id: session.id },
 				});
 				intentIds.push(stripPrefix(intent.id));
@@ -503,7 +502,7 @@ describe.skipIf(skip !== null)(
 			for (const intentId of [second, first, first]) {
 				await handlePaymentCallbackDurable(
 					{
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						provider_account_id: "default",
 						payment_intent_id: intentId,
 						provider_transaction_id: `ws_CO_${intentId}`,
@@ -559,7 +558,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: stripPrefix(customer.id),
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				metadata: { checkout_session_id: session.id },
 			});
 			await kit.pool.query(
@@ -586,7 +585,7 @@ describe.skipIf(skip !== null)(
 		const settleSuccess = (intentId: string) =>
 			handlePaymentCallbackDurable(
 				{
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "default",
 					payment_intent_id: intentId,
 					provider_transaction_id: `ws_CO_${intentId}`,
@@ -615,7 +614,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: stripPrefix(customer.id),
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				...fields,
 			});
 			const id = stripPrefix(intent.id);

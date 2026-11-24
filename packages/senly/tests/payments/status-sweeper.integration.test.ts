@@ -1,4 +1,4 @@
-import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { Currency, PaymentIntentStatus } from "@senly/shared";
 import {
 	afterAll,
 	afterEach,
@@ -54,7 +54,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const processing =
 				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
@@ -108,7 +108,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: "+254700000000",
 					customer_id: customer.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				});
 			for (let i = 0; i < 100; i += 1) await createIntent();
 			await kit.pool.query(

@@ -1,10 +1,5 @@
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import {
-	CollectionMethod,
-	Currency,
-	EventsEnum,
-	PaymentProviders,
-} from "@senly/shared";
+import { CollectionMethod, Currency, EventsEnum } from "@senly/shared";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -232,7 +227,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000001",
 				customer_id: invoice.customerId,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const claimed = await kit.internalAdapter.claimPaymentReceipt(
 				rows[0]!.id,

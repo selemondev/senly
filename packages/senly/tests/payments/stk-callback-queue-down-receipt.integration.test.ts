@@ -2,12 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import {
-	Currency,
-	PaymentIntentStatus,
-	PaymentProviders,
-	RefundStatus,
-} from "@senly/shared";
+import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
 import { APIError } from "better-call";
 import { Redis } from "ioredis";
 import {
@@ -206,7 +201,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				currency: Currency.KES,
 				phone_number: `+${phone}`,
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const intentId = stripPrefix(intent.id);
 			await kit.pool.query(
@@ -332,7 +327,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await handlePaymentStatusCheck(
 				{
 					payment_intent_id: intentId,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 					provider_transaction_id: checkout,
 					attempt: 1,
@@ -645,7 +640,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const other = await seedProcessingStk("254711000333");
 			const receipt = `TK${randomUUID().slice(0, 8).toUpperCase()}`;
 			await kit.internalAdapter.createPaymentReceipt({
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_transaction_id: receipt,
 				payment_reference: "ACCT0001",
 				amount: 1_000,
@@ -776,7 +771,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			queueDown = false;
 			await handlePaymentCallbackDurable(
 				{
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 					payment_intent_id: intentId,
 					provider_transaction_id: checkout,
@@ -912,7 +907,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await handleRefundInitiation(
 				{
 					refund_id: refundId,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 				},
 				context,

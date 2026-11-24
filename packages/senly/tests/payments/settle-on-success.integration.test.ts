@@ -3,7 +3,6 @@ import {
 	Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
@@ -138,7 +137,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoiceId,
 			});
 			await kit.pool.query(
@@ -161,7 +160,7 @@ describe.skipIf(skip !== null)(
 			intentId: string,
 			amount: number,
 		): PaymentCallbackJobData => ({
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_account_id: "600000",
 			payment_intent_id: intentId,
 			provider_transaction_id: `ws_CO_${intentId}`,
@@ -536,7 +535,7 @@ describe.skipIf(skip !== null)(
 			const paymentMethod = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: customer.phone_number! },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 
 			const response = (await (

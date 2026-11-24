@@ -3,7 +3,6 @@ import {
 	Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	TestClockStatus,
@@ -119,7 +118,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: methodPhone },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			return { customer, method };
 		};
@@ -307,7 +306,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				);
 				await handlePaymentCallbackDurable(
 					{
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						provider_account_id: "600000",
 						payment_intent_id: intent!.id,
 						provider_transaction_id: `ws_CO_spacing_${index}`,
@@ -350,7 +349,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					currency: Currency.KES,
 					phone_number: "+254700000000",
 					customer_id: customer.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				});
 				await kit.pool.query(
 					"update payment_intents set status = 'PROCESSING', provider_transaction_id = null where id = $1",

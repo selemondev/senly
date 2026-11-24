@@ -1,6 +1,6 @@
 import { ApiError } from "@senly/errors";
 import type { PaymentAttemptEvent } from "@senly/machines/payment_attempt/payment_attempt.machine";
-import { PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { PaymentIntentStatus } from "@senly/shared";
 import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
@@ -302,7 +302,7 @@ const naming = async (
 ): Promise<AttemptChange> => {
 	const holder =
 		await stores.internalAdapter.findPaymentAttemptByProviderReference(
-			PaymentProviders.DARAJA,
+			"DARAJA",
 			reference,
 		);
 	return !holder ||
@@ -328,7 +328,7 @@ const create = async (
 	const created = await stores.internalAdapter.createPaymentAttempt(
 		{
 			payment_intent_id: intentId,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			network: "mpesa",
 			account: stkAttemptAccount(),
 			flow,

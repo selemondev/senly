@@ -7,7 +7,6 @@ import {
 	Currency,
 	EventsEnum,
 	PaymentIntentStatus,
-	PaymentProviders,
 } from "@senly/shared";
 
 import {
@@ -1500,7 +1499,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						if (paymentMethod.provider !== PaymentProviders.DARAJA) {
+						if (paymentMethod.provider !== "DARAJA") {
 							throw new ApiError(
 								`Provider ${paymentMethod.provider} is not supported for invoice STK push payments`,
 								"PAYMENT_PROVIDER_NOT_SUPPORTED",
@@ -1760,7 +1759,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 												currency: Currency.KES,
 												phone_number: paymentMethod.phone_number,
 												customer_id: current.customer_id,
-												provider: PaymentProviders.DARAJA,
+												provider: "DARAJA",
 												description:
 													current.description ??
 													`Payment for invoice ${current.number}`,

@@ -1,5 +1,4 @@
 import { ApiError } from "@senly/errors";
-import { PaymentProviders } from "@senly/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ZodError } from "zod";
 
@@ -426,7 +425,7 @@ describe("a failure raised before the request is sent", () => {
 			expect(
 				paymentErrorFromCause(
 					MPESA_ERROR_CONTEXT,
-					{ provider: PaymentProviders.DARAJA },
+					{ provider: "DARAJA" },
 					error,
 					at,
 					"payment_initiation_failed",

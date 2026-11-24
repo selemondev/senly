@@ -1,6 +1,5 @@
 import { ApiError } from "@senly/errors";
 import { transactionLifecycle } from "@senly/machines/transaction/transaction.transition.machine";
-import type { Providers } from "@senly/shared";
 import {
 	EventsEnum,
 	PaymentIntentStatus,
@@ -166,7 +165,7 @@ export const recordExternalReversal = async (
 				customer_id: intent.customer_id,
 				amount,
 				currency: intent.currency,
-				provider: intent.provider as Providers,
+				provider: intent.provider,
 				from_balance: fromBalance > 0,
 				description: "M-PESA reversal made outside Senly",
 				external_reversal: {

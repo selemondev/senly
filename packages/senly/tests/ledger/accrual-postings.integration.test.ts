@@ -6,7 +6,6 @@ import {
 	CreditNoteOutcome,
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
 import {
@@ -113,7 +112,7 @@ describe.skipIf(skip !== null)("accrual postings (real PostgreSQL)", () => {
 			currency: Currency.KES,
 			phone_number: "+254700000000",
 			customer_id: seeded.customer.id,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			invoice_id: seeded.invoice.id,
 		});
 		await runWithTransaction(
@@ -180,7 +179,7 @@ describe.skipIf(skip !== null)("accrual postings (real PostgreSQL)", () => {
 			customer_id: seeded.customer.id,
 			amount,
 			currency: Currency.KES,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 		});
 		await kit.internalAdapter.updateRefundStatusIfCurrent(
 			created.id,

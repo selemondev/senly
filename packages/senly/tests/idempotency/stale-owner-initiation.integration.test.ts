@@ -1,10 +1,5 @@
 import { ApiError, EndpointError } from "@senly/errors";
-import {
-	CollectionMethod,
-	Currency,
-	PaymentIntentStatus,
-	PaymentProviders,
-} from "@senly/shared";
+import { CollectionMethod, Currency, PaymentIntentStatus } from "@senly/shared";
 import {
 	afterAll,
 	afterEach,
@@ -211,7 +206,7 @@ describe.skipIf(skip !== null)(
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254711111111" },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const draft = await kit.internalAdapter.createInvoice({
 				customer_id: customer.id,
@@ -330,7 +325,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254711111111",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const key = "stalled-confirm";
 			const confirm = () =>

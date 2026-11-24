@@ -6,7 +6,6 @@ import {
 	Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
 import {
@@ -291,7 +290,7 @@ describe.skipIf(skip !== null)(
 				const method = await kit.internalAdapter.createPaymentMethod({
 					customer_id: customer.id,
 					payer: { type: "phone", value: phone },
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				} as never);
 				customers.push({ customer, methodId: method.id });
 			}
@@ -356,7 +355,7 @@ describe.skipIf(skip !== null)(
 				const success = finalEventId.endsWith("_ok");
 				await handlePaymentCallbackDurable(
 					{
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						provider_account_id: "600000",
 						payment_intent_id: intent.id,
 						provider_transaction_id: `ws_CO_${intent.id}`,
@@ -401,7 +400,7 @@ describe.skipIf(skip !== null)(
 				await handleRefundInitiation(
 					{
 						refund_id: refundId,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						provider_account_id: "600000",
 					},
 					context,
@@ -416,7 +415,7 @@ describe.skipIf(skip !== null)(
 				await handleRefundResult(
 					{
 						refund_id: refundId,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						provider_account_id: "600000",
 						provider_event_id: eventId,
 						provider_event_payload_hash: `hash_${eventId}`,

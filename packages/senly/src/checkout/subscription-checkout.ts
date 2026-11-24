@@ -8,7 +8,6 @@ import {
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	parseCurrency,
 	SubscriptionStatus,
 } from "@senly/shared";
@@ -129,7 +128,7 @@ export const startCheckoutSubscription = async (
 		paymentMethod = await internalAdapter.createPaymentMethod({
 			customer_id: session.customer_id,
 			payer: phonePayer(input.phoneNumber),
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			metadata: { checkout_session_id: session.id },
 		});
 		events.push(

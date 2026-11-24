@@ -3,7 +3,6 @@ import {
 	CollectionMethod,
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
 import { Redis } from "ioredis";
@@ -163,7 +162,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number!,
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoiceId,
 			});
 			const id = stripPrefix(created.id);
@@ -194,7 +193,7 @@ describe.skipIf(skip !== null)(
 			await handlePaymentStatusCheck(
 				{
 					payment_intent_id: id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 					provider_transaction_id: checkoutRequestId,
 					attempt: 1,
@@ -278,7 +277,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customerId,
 				amount,
 				currency: Currency.KES,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await kit.internalAdapter.updateRefundStatusIfCurrent(
 				refund.id,
@@ -295,7 +294,7 @@ describe.skipIf(skip !== null)(
 			await handleRefundInitiation(
 				{
 					refund_id: refund.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 				},
 				context,
@@ -376,7 +375,7 @@ describe.skipIf(skip !== null)(
 			const { intent, ownMsisdn } = await seedPaidStkPayment(2_600);
 			const intentId = stripPrefix(intent.id);
 			await kit.internalAdapter.createPaymentReceipt({
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_transaction_id: "QKMASKED02",
 				payment_reference: stkAccountReference(intent),
 				amount: 2_600,

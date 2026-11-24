@@ -4,7 +4,6 @@ import { ApiError, EndpointError } from "@senly/errors";
 import {
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundReason,
 	RefundStatus,
 	Transaction,
@@ -260,7 +259,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 			currency: Currency.KES,
 			phone_number: phone,
 			customer_id: customer.id,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 		});
 		await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 			intent.id,
@@ -301,7 +300,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		handleRefundInitiation(
 			{
 				refund_id: refundId,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_account_id: "600000",
 			},
 			runContext,
@@ -460,7 +459,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 			amount: 3_000,
 			type: Transaction.PAYMENT,
 			status: TransactionStatus.COMPLETED,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_reference: receipt,
 		});
 		const originator = `oc_${randomUUID()}`;

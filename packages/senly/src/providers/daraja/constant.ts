@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { ApiError } from "@senly/errors";
 import { createProviderLog } from "@senly/logger";
-import { PaymentProviders } from "@senly/shared";
 
 import { realClock } from "@/core/context/clock";
 import type { RedisClient } from "@/core/types/redis";
@@ -16,6 +15,7 @@ import {
 	darajaTokenApp,
 } from "./apps";
 import { DARAJA_TOKEN_FETCH_FAILURE_CODE } from "./initiation-outcome";
+import { DARAJA_PROVIDER_ID } from "./provider-id";
 import { requireDarajaSettings } from "./settings";
 import type { TokenConfig, TokenData } from "./types";
 export const DARAJA_CALL_TIMEOUT_MS = 30_000;
@@ -228,7 +228,7 @@ const issueWithoutRedis = (
 	createProviderLog({
 		action: "daraja.token.redis_unavailable",
 		outcome: "degraded",
-		provider: { provider: PaymentProviders.DARAJA },
+		provider: { provider: DARAJA_PROVIDER_ID },
 		details: {
 			error_code: errorCodeOf(unavailable.cause),
 			consumer_key_fingerprint: keys.scope,

@@ -217,7 +217,7 @@ create table "agent_authorization_policies" (
   "name" varchar(255) collate pg_catalog.ucs_basic not null,
   "active" boolean not null default true,
   "max_amount" integer not null,
-  "allowed_providers" jsonb not null default '["DARAJA"]'::jsonb,
+  "allowed_providers" jsonb not null,
   "required_approvals" integer not null default 1,
   "approval_window_minutes" integer not null default 1440,
   "metadata" jsonb not null default '{}'::jsonb,

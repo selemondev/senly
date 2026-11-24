@@ -1,4 +1,4 @@
-import { AgentQuoteStatus, PaymentProviders } from "@senly/shared";
+import { AgentQuoteStatus } from "@senly/shared";
 
 import { now } from "@/core/context/clock";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
@@ -131,9 +131,7 @@ export const createAgentsMethods = (
 				name: policy.name,
 				active: policy.active ?? true,
 				max_amount: policy.max_amount,
-				allowed_providers: policy.allowed_providers ?? [
-					PaymentProviders.DARAJA,
-				],
+				allowed_providers: policy.allowed_providers ?? ["DARAJA"],
 				required_approvals: policy.required_approvals ?? 1,
 				approval_window_minutes: policy.approval_window_minutes ?? 1440,
 				metadata: policy.metadata ?? {},

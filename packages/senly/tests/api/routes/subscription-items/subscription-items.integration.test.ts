@@ -5,7 +5,6 @@ import {
 	CollectionMethod,
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -508,7 +507,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: phone },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const price = await seedPrice();
 			const subscription = await kit.internalAdapter.createSubscription({

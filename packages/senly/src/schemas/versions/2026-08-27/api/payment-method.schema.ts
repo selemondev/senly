@@ -1,17 +1,12 @@
-import {
-	KENYAN_PHONE_MESSAGE,
-	KENYAN_PHONE_PATTERN,
-	PaymentProviders,
-	Providers,
-} from "@senly/shared";
+import { KENYAN_PHONE_MESSAGE, KENYAN_PHONE_PATTERN } from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
-const PaymentProviderSchema = z.enum(
-	Object.values(Providers) as [string, ...string[]],
-);
+import { publishedProviderSchema } from "./published-provider";
+
+const PaymentProviderSchema = publishedProviderSchema;
 const CustomerIdSchema = publicIdSchema("cus");
 const PaymentMethodIdSchema = publicIdSchema("pm");
 const PhoneNumberSchema = z
@@ -22,7 +17,7 @@ const MetadataSchema = metadataSchema;
 export const paymentMethodCreateRequestSchema = z.object({
 	customer_id: CustomerIdSchema,
 	phone_number: PhoneNumberSchema,
-	provider: PaymentProviderSchema.default(PaymentProviders.DARAJA),
+	provider: PaymentProviderSchema.default("DARAJA"),
 	metadata: MetadataSchema.optional(),
 });
 

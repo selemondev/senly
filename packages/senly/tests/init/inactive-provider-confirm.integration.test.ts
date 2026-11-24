@@ -1,6 +1,6 @@
 import { ApiError, EndpointError } from "@senly/errors";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { Currency, PaymentIntentStatus } from "@senly/shared";
 import { QueueEvents } from "bullmq";
 import { Redis } from "ioredis";
 import {
@@ -129,7 +129,7 @@ describe.skipIf(skip !== null)(
 		it("starts with only SENLY_WEBHOOK_SECRET and refuses a confirm with PAYMENT_METHOD_INACTIVE, saving and queueing nothing", async () => {
 			const { context, queues } = await start();
 
-			expect(context.paymentRegistry.has(PaymentProviders.DARAJA)).toBe(false);
+			expect(context.paymentRegistry.has("DARAJA")).toBe(false);
 
 			const customer = await kit.internalAdapter.createCustomer({
 				email: "wanjiku@example.com",
@@ -141,7 +141,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254712345678",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const waitingBefore = await queues?.payment.count();
 			const idempotencyBefore = await rowCount("idempotency_records");
@@ -226,7 +226,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254712345679",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const confirmed = await kit.internalAdapter.confirmPaymentIntent(
 				created.id,
@@ -242,7 +242,7 @@ describe.skipIf(skip !== null)(
 				queues,
 				{
 					payment_intent_id: confirmed.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 					amount: confirmed.amount,
 					currency: confirmed.currency,

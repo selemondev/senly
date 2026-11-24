@@ -4,7 +4,6 @@ import {
 	Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 } from "@senly/shared";
@@ -43,7 +42,7 @@ describe.skipIf(skip !== null)(
 			const paymentMethod = await internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: phone },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const invoice = await internalAdapter.createInvoice({
 				customer_id: customer.id,
@@ -102,9 +101,7 @@ describe.skipIf(skip !== null)(
 		}, 90_000);
 
 		test("an invoice payment on a test clock succeeds through the simulator without a Safaricom call", async () => {
-			expect(app.context.paymentRegistry.has(PaymentProviders.DARAJA)).toBe(
-				false,
-			);
+			expect(app.context.paymentRegistry.has("DARAJA")).toBe(false);
 			const clock = await app.clock("inactive mpesa");
 			await app.database.internalAdapter.pushTestClockOutcomes(clock.id, [
 				{ kind: "payment", outcome: "success" },

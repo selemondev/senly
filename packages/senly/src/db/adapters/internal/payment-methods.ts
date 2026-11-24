@@ -1,5 +1,4 @@
 import { ApiError } from "@senly/errors";
-import type { Providers } from "@senly/shared";
 
 import { realClock } from "@/core/context/clock";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
@@ -62,7 +61,7 @@ export const createPaymentMethodsMethods = (
 				payer_type: method.payer.type,
 				payer_identifier: method.payer.value,
 				payer_hash: payerHash(instanceSecret(), method.payer),
-				payment_provider: method.provider as Providers,
+				payment_provider: method.provider,
 				is_default: !existingMethods.length ? true : false,
 				metadata: method.metadata ?? {},
 				deleted: false,
@@ -248,7 +247,7 @@ export const createPaymentMethodsMethods = (
 			limit?: number,
 			starting_after?: string,
 			ending_before?: string,
-			where?: { customer_id?: string; provider?: Providers },
+			where?: { customer_id?: string; provider?: string },
 		): Promise<AdapterList<PaymentMethodListResponse>> => {
 			const pageSize = limit ?? 10;
 

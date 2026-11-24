@@ -1,5 +1,4 @@
 import { ApiError } from "@senly/errors";
-import { PaymentProviders } from "@senly/shared";
 import { describe, expect, test, vi } from "vitest";
 
 import type { AttemptRoundReader } from "@/core/payments/attempts/attempt-rounds";
@@ -437,7 +436,7 @@ describe("payment-method router", () => {
 		).toEqual([
 			{
 				type: "mobile_money",
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				network: "mpesa",
 				name: "M-PESA",
 				asset: "KES",

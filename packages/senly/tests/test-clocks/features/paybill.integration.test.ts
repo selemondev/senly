@@ -1,4 +1,3 @@
-import { PaymentProviders } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -112,7 +111,7 @@ describe.skipIf(unavailable !== null)(
 
 			const receipt =
 				await app.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
-					PaymentProviders.DARAJA,
+					"DARAJA",
 					paid.trans_id,
 				);
 			expect(receipt?.matched_invoice_id).toBe(stripPrefix(invoice.id));
@@ -162,7 +161,7 @@ describe.skipIf(unavailable !== null)(
 			});
 			expect(
 				await app.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
-					PaymentProviders.DARAJA,
+					"DARAJA",
 					rejected.trans_id,
 				),
 			).toBeNull();

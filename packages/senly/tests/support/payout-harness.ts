@@ -5,7 +5,7 @@ import {
 	MPESA_ERROR_SOURCE,
 	providerPaymentError,
 } from "@senly/errors";
-import { Currency, PaymentProviders } from "@senly/shared";
+import { Currency } from "@senly/shared";
 import type { Mock } from "vitest";
 import { vi } from "vitest";
 
@@ -287,7 +287,7 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		overrides: Partial<PayoutResultJobData> = {},
 	): PayoutResultJobData => ({
 		payout_id: payout.id,
-		provider: PaymentProviders.DARAJA,
+		provider: "DARAJA",
 		provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 		provider_event_id: `evt_${randomUUID()}`,
 		provider_event_payload_hash: `hash_${randomUUID()}`,

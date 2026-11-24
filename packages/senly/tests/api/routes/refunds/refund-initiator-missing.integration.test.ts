@@ -1,12 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
-import {
-	Currency,
-	PaymentIntentStatus,
-	PaymentProviders,
-	RefundStatus,
-} from "@senly/shared";
+import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
 import {
 	afterAll,
 	afterEach,
@@ -149,7 +144,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: "+254700000001",
 					customer_id: customer.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				},
 				{ receivedPayment: true },
 			);

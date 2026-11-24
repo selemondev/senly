@@ -6,7 +6,6 @@ import {
 	Currency,
 	EventsEnum,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
 import { Redis } from "ioredis";
@@ -161,7 +160,7 @@ describe.skipIf(unavailable !== null)(
 			const paymentMethod = await internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254708000003" },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const invoice = await internalAdapter.createInvoice({
 				customer_id: customer.id,
@@ -236,7 +235,7 @@ describe.skipIf(unavailable !== null)(
 				currency: Currency.KES,
 				phone_number: "+254708000004",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await database.pool.query(
 				`update payment_intents
@@ -261,7 +260,7 @@ describe.skipIf(unavailable !== null)(
 			const queues = await requireQueues();
 			await enqueueRefundInitiation(queues, {
 				refund_id: refundId,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 			});
 

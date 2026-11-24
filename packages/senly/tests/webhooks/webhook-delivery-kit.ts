@@ -10,7 +10,6 @@ import {
 	Currency,
 	EventsEnum,
 	PaymentIntentStatus,
-	PaymentProviders,
 } from "@senly/shared";
 import type { ConnectionOptions } from "bullmq";
 import { Redis } from "ioredis";
@@ -386,7 +385,7 @@ export const seedPayableInvoice = async (
 		currency: Currency.KES,
 		phone_number: customer.phone_number ?? "+254700000000",
 		customer_id: customer.id,
-		provider: PaymentProviders.DARAJA,
+		provider: "DARAJA",
 		invoice_id: invoiceId,
 	});
 	const intentId = stripPrefix(intent.id);
@@ -402,7 +401,7 @@ export const seedPayableInvoice = async (
 		invoiceId,
 		intentId,
 		job: {
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_account_id: "600000",
 			payment_intent_id: intentId,
 			provider_transaction_id: `ws_CO_${intentId}`,

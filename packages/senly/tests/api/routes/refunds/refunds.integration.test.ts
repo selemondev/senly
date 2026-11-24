@@ -6,12 +6,7 @@ import {
 	MPESA_ERROR_SOURCE,
 	providerPaymentError,
 } from "@senly/errors";
-import {
-	Currency,
-	PaymentIntentStatus,
-	PaymentProviders,
-	RefundStatus,
-} from "@senly/shared";
+import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
 import {
 	afterAll,
 	afterEach,
@@ -180,7 +175,7 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 				currency: Currency.KES,
 				phone_number: "+254700000001",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			},
 			{ receivedPayment: true },
 		);
@@ -266,7 +261,7 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 		handleRefundInitiation(
 			{
 				refund_id: refundId,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_account_id: "600000",
 			},
 			context,
@@ -357,7 +352,7 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 		handleRefundResult(
 			{
 				refund_id: refundId,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_account_id: "600000",
 				provider_event_id: `late_${randomUUID()}`,
 				provider_event_payload_hash: randomUUID(),

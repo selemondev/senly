@@ -6,7 +6,6 @@ import {
 	Currency,
 	LicenseKeyStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	RefundStatus,
@@ -49,7 +48,7 @@ import {
 
 const skip = integrationUnavailableReason();
 const AMOUNT = 10_000;
-const PROVIDER = PaymentProviders.DARAJA;
+const PROVIDER = "DARAJA";
 
 describe.skipIf(skip !== null)(
 	"benefit grant and revoke races (real PostgreSQL)",

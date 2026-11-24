@@ -6,7 +6,6 @@ import {
 	CollectionMethod,
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
 import {
@@ -196,7 +195,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoiceId,
 			});
 			const id = stripPrefix(intent.id);
@@ -268,7 +267,7 @@ describe.skipIf(skip !== null)(
 			await handlePaymentStatusCheck(
 				{
 					payment_intent_id: stk.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 					provider_transaction_id: stk.checkoutRequestId,
 					initiation_attempt: stk.round,
@@ -374,7 +373,7 @@ describe.skipIf(skip !== null)(
 			const intent = await settleByStatusQuery(stk);
 			const msisdn = customer.phone_number!.replace("+", "");
 			await kit.internalAdapter.createPaymentReceipt({
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_transaction_id: "QKUPPER002",
 				payment_reference: stkAccountReference(intent).toUpperCase(),
 				amount: 2_600,
@@ -496,7 +495,7 @@ describe.skipIf(skip !== null)(
 			const stk = await seedStkIntent(customer, invoiceId, 2_600);
 			const intent = await settleByStatusQuery(stk);
 			const receipt = await kit.internalAdapter.createPaymentReceipt({
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_transaction_id: "QKHASHGD01",
 				payment_reference: stkAccountReference(intent),
 				amount: 2_600,
@@ -540,7 +539,7 @@ describe.skipIf(skip !== null)(
 			const intent = await settleByStatusQuery(stk);
 			const msisdn = customer.phone_number!.replace("+", "");
 			await kit.internalAdapter.createPaymentReceipt({
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_transaction_id: "QKGUARD002",
 				payment_reference: stkAccountReference(intent),
 				amount: 2_600,
@@ -560,7 +559,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				amount: 2_600,
 				currency: Currency.KES,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await kit.internalAdapter.updateRefundStatusIfCurrent(
 				refund.id,
@@ -579,7 +578,7 @@ describe.skipIf(skip !== null)(
 				handleRefundInitiation(
 					{
 						refund_id: refund.id,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						provider_account_id: "600000",
 					},
 					context,
@@ -604,7 +603,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number!,
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const confirmed = await kit.internalAdapter.confirmPaymentIntent(
 				intent.id,
@@ -628,7 +627,7 @@ describe.skipIf(skip !== null)(
 			await handlePaymentInitiation(
 				{
 					payment_intent_id: confirmed!.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "default",
 					phone_number: customer.phone_number!.replace("+", ""),
 					amount: 1_000,
@@ -662,7 +661,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number!,
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoiceId,
 			});
 			const cancelingAdapter = {

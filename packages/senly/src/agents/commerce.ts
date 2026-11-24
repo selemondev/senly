@@ -1,5 +1,4 @@
 import { ApiError } from "@senly/errors";
-import type { Providers } from "@senly/shared";
 import {
 	AgentIdentityStatus,
 	CheckoutSessionMode,
@@ -220,12 +219,12 @@ export const evaluateAgentAuthorizationPolicy = (
 	input: {
 		totalAmount: number;
 		currency: Currency;
-		provider: Providers;
+		provider: string;
 	},
 	policy?: {
 		active: boolean;
 		max_amount: number;
-		allowed_providers: Providers[];
+		allowed_providers: string[];
 	} | null,
 ) => {
 	if (input.currency !== Currency.KES) {

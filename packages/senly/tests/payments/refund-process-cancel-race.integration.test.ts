@@ -1,12 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
-import {
-	Currency,
-	PaymentIntentStatus,
-	PaymentProviders,
-	RefundStatus,
-} from "@senly/shared";
+import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -211,7 +206,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: phone,
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const providerTransactionId = `MPESA_${randomUUID().slice(0, 8)}`;
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(

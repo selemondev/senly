@@ -3,7 +3,6 @@ import {
 	Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Product,
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
@@ -69,7 +68,7 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customer.id,
 					phone_number: customer.phone_number,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				},
 			);
 			expect(method.status, JSON.stringify(method.json)).toBe(201);
@@ -100,7 +99,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				customer_id: customerId,
 				phone_number: PHONE,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 
 		const intentRow = async (id: string) =>
@@ -192,7 +191,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: PHONE,
 					customer_id: customerId,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				},
 				{ receivedPayment: true },
 			);

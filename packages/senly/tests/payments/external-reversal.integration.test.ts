@@ -4,7 +4,6 @@ import {
 	Currency,
 	EventsEnum,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Transaction,
 	TransactionStatus,
 } from "@senly/shared";
@@ -60,7 +59,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000002",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const receipt = `MPESA_${randomUUID().slice(0, 8)}`;
 			const succeeded =
@@ -80,7 +79,7 @@ describe.skipIf(skip !== null)(
 				amount,
 				type: Transaction.PAYMENT,
 				status: TransactionStatus.COMPLETED,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_reference: receipt,
 			});
 			return { intent, payment };

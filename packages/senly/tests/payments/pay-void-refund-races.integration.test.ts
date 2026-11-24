@@ -6,7 +6,6 @@ import {
 	Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 } from "@senly/shared";
 import {
 	afterAll,
@@ -172,7 +171,7 @@ describe.skipIf(skip !== null)(
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254711000111" },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			} as never);
 			return { customerId: customer.id, methodId: method.id };
 		};
@@ -288,7 +287,7 @@ describe.skipIf(skip !== null)(
 						currency: Currency.KES,
 						phone_number: "+254700000088",
 						customer_id: customer.id,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 					}),
 				),
 			);
@@ -324,7 +323,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000077",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 				intent.id,

@@ -1,9 +1,4 @@
-import {
-	CollectionMethod,
-	Currency,
-	PaymentIntentStatus,
-	PaymentProviders,
-} from "@senly/shared";
+import { CollectionMethod, Currency, PaymentIntentStatus } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -277,7 +272,7 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 		const method = await kit.internalAdapter.createPaymentMethod({
 			customer_id: customer.id,
 			payer: { type: "phone", value: customer.phone_number ?? "+254700000000" },
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 		});
 		await kit.internalAdapter.finalizeInvoice(invoice.id);
 		const stale = await kit.internalAdapter.createPaymentIntent({
@@ -285,7 +280,7 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 			currency: Currency.KES,
 			phone_number: method.phone_number,
 			customer_id: customer.id,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			description: "Charge from before a credit",
 			invoice_id: invoice.id,
 		});

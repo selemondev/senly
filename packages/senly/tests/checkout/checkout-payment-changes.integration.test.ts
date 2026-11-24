@@ -1,7 +1,6 @@
 import {
 	CheckoutSessionStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Product,
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -160,7 +159,7 @@ describe.skipIf(unavailable !== null)(
 			);
 
 		const succeed = (intent: IntentRow): PaymentCallbackJobData => ({
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_account_id: "600000",
 			payment_intent_id: stripPrefix(intent.id),
 			provider_transaction_id:

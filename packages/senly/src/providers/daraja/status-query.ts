@@ -1,6 +1,5 @@
 import { createHmac } from "node:crypto";
 
-import { PaymentProviders } from "@senly/shared";
 import * as z from "zod";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -14,6 +13,7 @@ import type {
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import type { RedisClient } from "@/core/types/redis";
 
+import { DARAJA_PROVIDER_ID } from "./provider-id";
 import type {
 	C2BCallbackBody,
 	DarajaClient,
@@ -422,7 +422,7 @@ export const isC2BConfirmationConflicting = async (
 	(await isC2BConflictRecorded(redis, transactionId)) ||
 	isConflictingC2BReceipt(
 		await internalAdapter.findPaymentReceiptByProviderTransactionId(
-			PaymentProviders.DARAJA,
+			DARAJA_PROVIDER_ID,
 			transactionId,
 		),
 	);

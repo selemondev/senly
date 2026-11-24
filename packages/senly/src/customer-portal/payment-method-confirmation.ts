@@ -4,7 +4,6 @@ import {
 	Currency,
 	EventsEnum,
 	PaymentIntentStatus,
-	PaymentProviders,
 } from "@senly/shared";
 
 import {
@@ -59,7 +58,7 @@ const requestPhoneConfirmation = async (
 			currency: CONFIRMATION_CURRENCY,
 			test_clock_id: portal.customer.test_clock_id,
 		},
-		paymentMethod: { provider: PaymentProviders.DARAJA, phone: phoneNumber },
+		paymentMethod: { provider: "DARAJA", phone: phoneNumber },
 	});
 	const queues = requirePayQueues(ctx);
 	const { internalAdapter } = ctx.context;
@@ -90,7 +89,7 @@ const requestPhoneConfirmation = async (
 					currency: CONFIRMATION_CURRENCY,
 					phone_number: phoneNumber,
 					customer_id: customerId,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					description: `KES 1 to confirm the M-PESA number ${maskPhoneNumber(phoneNumber)}`,
 					metadata: {
 						kind: PAYMENT_METHOD_CONFIRMATION_KIND,

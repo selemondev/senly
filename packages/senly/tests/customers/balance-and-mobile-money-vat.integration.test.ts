@@ -1,9 +1,4 @@
-import {
-	CollectionMethod,
-	InvoiceStatus,
-	PaymentProviders,
-	Product,
-} from "@senly/shared";
+import { CollectionMethod, InvoiceStatus, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { TestClockApp } from "@/test-support/test-clock-harness";
@@ -46,7 +41,7 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customer.id,
 					phone_number: customer.phone_number,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				},
 			);
 			expect(method.status, JSON.stringify(method.json)).toBe(201);

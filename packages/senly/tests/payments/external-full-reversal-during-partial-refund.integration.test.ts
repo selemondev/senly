@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import {
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundStatus,
 	Transaction,
 	TransactionStatus,
@@ -143,7 +142,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				currency: Currency.KES,
 				phone_number: phone,
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 				intent.id,
@@ -160,7 +159,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				amount: 1_000,
 				type: Transaction.PAYMENT,
 				status: TransactionStatus.COMPLETED,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_reference: receipt,
 			});
 			await postLedgerGroup(
@@ -204,7 +203,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await handleRefundInitiation(
 				{
 					refund_id: refundId,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 				},
 				context,

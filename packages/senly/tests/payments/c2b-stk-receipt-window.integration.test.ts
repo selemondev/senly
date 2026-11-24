@@ -1,4 +1,4 @@
-import { CollectionMethod, Currency, PaymentProviders } from "@senly/shared";
+import { CollectionMethod, Currency } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -89,7 +89,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoice.id,
 			});
 			const intentId = stripPrefix(intent.id);

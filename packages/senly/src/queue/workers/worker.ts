@@ -18,7 +18,6 @@ import {
 import type { RefundReversalEvent } from "@senly/machines/refund_reversal/refund_reversal.machine";
 import { refundReversalLifecycle } from "@senly/machines/refund_reversal/refund_reversal.transition.machine";
 import { transitionSubscription } from "@senly/machines/subscription/subscription.transition.machine";
-import type { PaymentProvider } from "@senly/shared";
 import {
 	AgentOrderStatus,
 	AuditAction,
@@ -32,7 +31,6 @@ import {
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	ProrationBehavior,
 	ProviderCallbackOutcome,
 	RefundStatus,
@@ -496,7 +494,7 @@ const providerResultCode = (resultCode: string): number | string => {
 export const enqueueProviderPaymentResult = async (
 	queues: InternalQueues,
 	data: {
-		provider: PaymentProvider;
+		provider: string;
 		provider_account_id: string;
 		payment_intent_id: string;
 		provider_transaction_id: string;
@@ -544,7 +542,7 @@ const recordVerifiedStkReceipt = (
 		paymentIntent.completed_at ?? Math.floor(now().getTime() / 1000);
 	const charged = quantizeToShillingMinorUnits(paymentIntent.amount);
 	return internalAdapter.recordPushPromptReceipt({
-		provider: PaymentProviders.DARAJA,
+		provider: "DARAJA",
 		provider_transaction_id: receiptNumber,
 		payment_reference: receiptNumber,
 		amount: charged,
@@ -1273,7 +1271,7 @@ const storeVerifiedStkReceipt = async (
 ) => {
 	const paybillHolder =
 		await internalAdapter.findPaymentReceiptByProviderTransactionId(
-			PaymentProviders.DARAJA,
+			"DARAJA",
 			receipt,
 		);
 	const completedMs =
@@ -1504,7 +1502,7 @@ const checkStkPromptCharge = async (
 	const fields = {
 		payment: { paymentIntentId: paid.id },
 		provider: {
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			providerTransactionId: data.checkout_request_id,
 		},
 		details: { operation: "stk_prompt_charge_check", attempt: data.attempt },
@@ -1798,7 +1796,7 @@ const lockBalanceCreditedStkReceipt = async (
 	paymentIntent: PaymentIntentResponse,
 ) => {
 	const receipts = await internalAdapter.findPaymentReceiptsByReference({
-		provider: PaymentProviders.DARAJA,
+		provider: "DARAJA",
 		payment_reference: stkAccountReference(paymentIntent),
 		amount: quantizeToShillingMinorUnits(paymentIntent.amount),
 		recorded_from: paymentIntent.created_at - STK_RECEIPT_LEAD_SECONDS,
@@ -1816,7 +1814,7 @@ const lockBalanceCreditedStkReceipt = async (
 		);
 		if (holder && isBalanceFundingIntent(holder)) {
 			return internalAdapter.lockPaymentReceiptByProviderTransactionId(
-				PaymentProviders.DARAJA,
+				"DARAJA",
 				receipt.provider_transaction_id,
 			);
 		}
@@ -2022,7 +2020,7 @@ const settlePaymentCallback = async (
 					execute: async () => {
 						const paybillReceipt = data.provider_receipt_number
 							? await internalAdapter.lockPaymentReceiptByProviderTransactionId(
-									PaymentProviders.DARAJA,
+									"DARAJA",
 									data.provider_receipt_number,
 								)
 							: await lockBalanceCreditedStkReceipt(
@@ -2335,7 +2333,7 @@ const settlePaymentCallback = async (
 				async () => {
 					const receipt =
 						await internalAdapter.lockPaymentReceiptByProviderTransactionId(
-							PaymentProviders.DARAJA,
+							"DARAJA",
 							receiptNumber,
 						);
 					if (
@@ -3869,7 +3867,7 @@ const reverseRefund = async (
 	}
 
 	const clockedDaraja =
-		refund.test_clock_id && refund.provider === PaymentProviders.DARAJA
+		refund.test_clock_id && refund.provider === "DARAJA"
 			? resolveRowDarajaAdapter(darajaAdapterFor, refund.test_clock_id)
 			: null;
 	const claimed = await claimReversalRequest(
@@ -5434,13 +5432,8 @@ const autoChargeInvoice = async (
 			throw delayedError();
 		}
 	}
-	if (
-		!context.paymentRegistry.has(PaymentProviders.DARAJA, invoice.test_clock_id)
-	) {
-		const refusal = context.paymentRegistry.refusal(
-			PaymentProviders.DARAJA,
-			"operator",
-		);
+	if (!context.paymentRegistry.has("DARAJA", invoice.test_clock_id)) {
+		const refusal = context.paymentRegistry.refusal("DARAJA", "operator");
 		throw Object.assign(unrecoverableError(refusal.message), {
 			cause: refusal,
 			errorCode: refusal.errorCode,
@@ -5498,7 +5491,7 @@ const autoChargeInvoice = async (
 					test_clock_id: invoice.test_clock_id,
 				},
 				paymentMethod: {
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					phone: phoneNumber,
 				},
 				audience: "operator",
@@ -5575,7 +5568,7 @@ const autoChargeInvoice = async (
 						currency: Currency.KES,
 						phone_number: phoneNumber,
 						customer_id: invoice.customer_id,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						invoice_id: data.invoice_id,
 						subscription_id: invoice.subscription_id ?? undefined,
 						description: `Payment for invoice ${invoice.number}`,
@@ -5885,7 +5878,7 @@ const settleExhaustedAutoCharge = async (
 	const requestId = `job:${job.id}`;
 	const error = paymentErrorFromCause(
 		context,
-		{ provider: PaymentProviders.DARAJA },
+		{ provider: "DARAJA" },
 		cause,
 		now(),
 		"payment_initiation_failed",

@@ -6,7 +6,6 @@ import {
 	Currency,
 	LicenseKeyStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundStatus,
 	UsageAggregation,
 } from "@senly/shared";
@@ -55,7 +54,7 @@ import {
 const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
-const PROVIDER = PaymentProviders.DARAJA;
+const PROVIDER = "DARAJA";
 const passthrough = createPaymentMiddleware(async () => ({}));
 const rateLimiters = {
 	read: passthrough,

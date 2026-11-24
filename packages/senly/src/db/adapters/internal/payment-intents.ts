@@ -1,6 +1,6 @@
 import { SenlyError } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
-import type { Currency, Providers } from "@senly/shared";
+import type { Currency } from "@senly/shared";
 import { InvoiceStatus, PaymentIntentStatus } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
@@ -79,7 +79,7 @@ export const createPaymentIntentsMethods = (
 				currency: Currency;
 				phone_number: string;
 				customer_id: string;
-				provider: Providers;
+				provider: string;
 				description?: string;
 				subscription_id?: string;
 				invoice_id?: string;

@@ -4,7 +4,6 @@ import {
 	CollectionMethod,
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	ProrationBehavior,
@@ -202,7 +201,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 				intent.id,
@@ -241,7 +240,7 @@ describe.skipIf(skip !== null)(
 								currency: Currency.KES,
 								customer_id: customer.id,
 								phone_number: customer.phone_number ?? "+254700000000",
-								provider: PaymentProviders.DARAJA,
+								provider: "DARAJA",
 							},
 							context,
 						},
@@ -259,7 +258,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			return {
 				scope: `payment_intent.confirm:${intent.id}`,
@@ -448,12 +447,12 @@ describe.skipIf(skip !== null)(
 			const first = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254711111111" },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const second = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254722222222" },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const draft = await kit.internalAdapter.createInvoice({
 				customer_id: customer.id,
@@ -681,7 +680,7 @@ describe.skipIf(skip !== null)(
 					type: "phone",
 					value: customer.phone_number ?? "+254700000000",
 				},
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const subscription = await kit.internalAdapter.createSubscription({
 				customer_id: customer.id,
@@ -783,7 +782,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: customer.phone_number ?? "+254700000000",
 					customer_id: customer.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 				});
 				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 					intent.id,
@@ -870,7 +869,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					customer_id: customer.id,
 					phone_number: customer.phone_number ?? "+254700000000",
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					description: "School fees for Achieng\u0000",
 				};
 

@@ -5,8 +5,6 @@ import {
 	index,
 	positive,
 } from "@senly/schema";
-import { PaymentProviders } from "@senly/shared";
-
 export const agentAuthorizationPolicySchema = defineTable(
 	"agent_authorization_policies",
 	{
@@ -15,10 +13,7 @@ export const agentAuthorizationPolicySchema = defineTable(
 		name: column.string("name", { length: 255 }).notNull(),
 		active: column.boolean("active").default(true).notNull(),
 		maxAmount: column.integer("max_amount").notNull(),
-		allowedProviders: column
-			.json("allowed_providers")
-			.default([PaymentProviders.DARAJA])
-			.notNull(),
+		allowedProviders: column.json("allowed_providers").notNull(),
 		requiredApprovals: column
 			.integer("required_approvals")
 			.default(1)

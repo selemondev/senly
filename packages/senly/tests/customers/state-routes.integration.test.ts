@@ -1,4 +1,4 @@
-import { BenefitType, Currency, PaymentProviders } from "@senly/shared";
+import { BenefitType, Currency } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { buildCustomerState } from "@/core/benefits/customer-state";
@@ -56,7 +56,7 @@ describe.skipIf(skip !== null)("customers.state routes", () => {
 			currency: Currency.KES,
 			phone_number: "+254700000002",
 			customer_id: customerId,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 		});
 		await grantBenefitsForPurchase(app.context, {
 			customerId,

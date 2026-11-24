@@ -4,16 +4,16 @@ import {
 	KENYAN_PHONE_MESSAGE,
 	KENYAN_PHONE_PATTERN,
 	PaymentIntentStatus,
-	PaymentProviders,
-	Providers,
 } from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
+import { publishedProviderSchema } from "./published-provider";
+
 const CurrencySchema = z.enum(Currency);
-const PaymentProviderSchema = z.enum(Providers);
+const PaymentProviderSchema = publishedProviderSchema;
 const PaymentIntentStatusSchema = z.enum(PaymentIntentStatus);
 const CustomerIdSchema = publicIdSchema("cus");
 const PaymentIntentIdSchema = publicIdSchema("pi");
@@ -49,7 +49,7 @@ export const paymentIntentCreateRequestSchema = z.object({
 	currency: CurrencySchema.default(Currency.KES),
 	phone_number: PhoneNumberSchema,
 	customer_id: CustomerIdSchema,
-	provider: PaymentProviderSchema.default(PaymentProviders.DARAJA),
+	provider: PaymentProviderSchema.default("DARAJA"),
 	description: z.string().optional(),
 	subscription_id: SubscriptionIdSchema.optional(),
 	invoice_id: InvoiceIdSchema.optional(),

@@ -1,6 +1,5 @@
 import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
 import { refundLifecycle } from "@senly/machines/refund/refund.transition.machine";
-import type { Providers } from "@senly/shared";
 import {
 	AuditAction,
 	AuditActor,
@@ -243,8 +242,7 @@ export const createAutomaticRefund = async (
 		amount: options.amount ?? paymentIntent.amount,
 		currency: paymentIntent.currency,
 		reason: options.reason,
-		// SAFETY: the intent's provider is a registered provider; the refunds route narrows it the same way.
-		provider: paymentIntent.provider as Providers,
+		provider: paymentIntent.provider,
 		description: options.description,
 		idempotency_key:
 			options.idempotencyKey ?? automaticRefundIdempotencyKey(paymentIntent.id),

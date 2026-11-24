@@ -5,7 +5,6 @@ import {
 	EventsEnum,
 	Model,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -139,7 +138,7 @@ describe.skipIf(skip !== null)("meter credit expiry (real PostgreSQL)", () => {
 			currency: Currency.KES,
 			phone_number: "+254700000002",
 			customer_id: customerId,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 		});
 		await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 			intent.id,

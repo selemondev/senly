@@ -1,9 +1,9 @@
 import { ApiError, darajaCallbackRateLimitGuidance } from "@senly/errors";
 import { createProviderLog } from "@senly/logger";
-import { PaymentProviders } from "@senly/shared";
 import * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
+import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja/provider-id";
 import { darajaOptions } from "@/core/providers/daraja/settings";
 import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
 import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
@@ -38,7 +38,7 @@ const resolveSource = (
 
 const logRedisFailure = (action: string, error: unknown) => {
 	createProviderLog({
-		provider: { provider: PaymentProviders.DARAJA },
+		provider: { provider: DARAJA_PROVIDER_ID },
 		action,
 		outcome: "degraded",
 		error:

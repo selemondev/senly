@@ -30,7 +30,7 @@ export const agentAuthorizationPolicySchema: any = pgTable(
 		name: varchar("name", { length: 255 }).notNull(),
 		active: boolean("active").notNull().default(true),
 		maxAmount: integer("max_amount").notNull(),
-		allowedProviders: jsonb("allowed_providers").notNull().default(["DARAJA"]),
+		allowedProviders: jsonb("allowed_providers").notNull(),
 		requiredApprovals: integer("required_approvals").notNull().default(1),
 		approvalWindowMinutes: integer("approval_window_minutes")
 			.notNull()

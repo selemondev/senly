@@ -1,5 +1,4 @@
 import { MPESA_ERROR_SOURCE, providerPaymentError } from "@senly/errors";
-import { PaymentProviders } from "@senly/shared";
 import { describe, expect, test, vi } from "vitest";
 
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
@@ -49,7 +48,7 @@ describe("STK status check with a non-numeric final ResultCode", () => {
 		await handlePaymentStatusCheck(
 			{
 				payment_intent_id: "pi_1",
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_account_id: "600000",
 				provider_transaction_id: "ws_CO_1",
 				initiation_attempt: round,
@@ -99,7 +98,7 @@ describe("STK status check with a non-numeric final ResultCode", () => {
 		const intentAdapter = {
 			findPaymentIntentById: async () => ({
 				id: "pi_1",
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				amount: 100,
 				status: "PROCESSING",
 				provider_metadata: {},
@@ -110,7 +109,7 @@ describe("STK status check with a non-numeric final ResultCode", () => {
 
 		await handlePaymentCallbackDurable(
 			{
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_account_id: "600000",
 				payment_intent_id: "pi_1",
 				provider_transaction_id: "ws_CO_1",

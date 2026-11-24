@@ -25,9 +25,7 @@ import type {
 	PayoutStatus,
 	PluginHookDeliveryStatus,
 	Price as PriceType,
-	ProviderCallbackKind,
 	ProviderCallbackOutcome,
-	Providers,
 	RefundReason,
 	RefundStatus,
 	SubscriptionScheduleStatus,
@@ -356,7 +354,7 @@ export type TestClockDueEvent =
 
 export interface PaymentReceiptRecord {
 	id: string;
-	provider: Providers;
+	provider: string;
 	provider_transaction_id: string;
 	payment_reference: string;
 	amount: number;
@@ -452,7 +450,7 @@ type PaymentAttemptRequiredField =
 	| "asset_amount";
 
 export interface PaymentReceiptInsert {
-	provider: Providers;
+	provider: string;
 	provider_transaction_id: string;
 	payment_reference: string;
 	amount: number;
@@ -546,7 +544,7 @@ export type PaymentAttemptStatusChange = Pick<PaymentAttemptRecord, "status"> &
 
 export type ProviderCallbackInsert = {
 	route: string;
-	kind: ProviderCallbackKind;
+	kind: string;
 	source_ip: string | null;
 	headers: Record<string, string>;
 	token_present: boolean;
@@ -561,7 +559,7 @@ export type ProviderCallbackInsert = {
 };
 
 export type ProviderCallbackPatch = Partial<{
-	kind: ProviderCallbackKind;
+	kind: string;
 	body: unknown;
 	body_sha256: string | null;
 	body_truncated: boolean;
@@ -1421,7 +1419,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		amount: number;
 		currency: Currency.KES;
 		reason?: RefundReason;
-		provider: Providers;
+		provider: string;
 		description?: string;
 		idempotency_key?: string;
 		metadata?: Metadata;
@@ -1974,7 +1972,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		ending_before?: string,
 		where?: {
 			customer_id?: string;
-			provider?: Providers;
+			provider?: string;
 		},
 	): Promise<AdapterList<PaymentMethodListResponse>>;
 	findPaymentMethodsByCustomer(
@@ -2253,7 +2251,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		amount: number;
 		type: Transaction;
 		status: TransactionStatus;
-		provider: Providers;
+		provider: string;
 		provider_reference: string;
 		provider_metadata?: Record<string, unknown>;
 		description?: string;
@@ -2303,7 +2301,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		data: PaymentReceiptInsert & { payment_intent_id: string },
 	): Promise<PaymentReceiptRecord>;
 	findPaymentReceiptByProviderTransactionId(
-		provider: Providers,
+		provider: string,
 		provider_transaction_id: string,
 	): Promise<PaymentReceiptRecord | null>;
 	createPaymentAttempt(
@@ -2385,7 +2383,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		},
 	): Promise<PaymentReceiptRecord>;
 	lockPaymentReceiptByProviderTransactionId(
-		provider: Providers,
+		provider: string,
 		provider_transaction_id: string,
 	): Promise<PaymentReceiptRecord | null>;
 	updatePaymentReceiptUnderLock(
@@ -2402,14 +2400,14 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		} | null,
 	): Promise<PaymentReceiptRecord | null>;
 	findUnclaimedPaymentReceipts(query: {
-		provider: Providers;
+		provider: string;
 		payment_reference: string;
 		amount: number;
 		recorded_from: number;
 		recorded_to: number;
 	}): Promise<PaymentReceiptRecord[]>;
 	findPaymentReceiptsByReference(query: {
-		provider: Providers;
+		provider: string;
 		payment_reference: string;
 		amount: number;
 		recorded_from: number;
@@ -2426,7 +2424,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		customer_id: string;
 		mode: CheckoutSessionMode;
 		currency: Currency;
-		provider: Providers;
+		provider: string;
 		total_amount: number;
 		approval_required: boolean;
 		line_items: AgentLineItemSnapshot[];
@@ -2455,7 +2453,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		customer_id: string;
 		mode: CheckoutSessionMode;
 		currency: Currency;
-		provider: Providers;
+		provider: string;
 		total_amount: number;
 		approval_required: boolean;
 		status: AgentOrderStatus;
@@ -2780,7 +2778,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		ending_before: string | undefined,
 		where?: {
 			outcome?: ProviderCallbackOutcome;
-			kind?: ProviderCallbackKind;
+			kind?: string;
 			payment_intent_id?: string;
 			created_gte?: Date;
 			created_lt?: Date;

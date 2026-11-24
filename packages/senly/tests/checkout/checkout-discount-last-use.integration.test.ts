@@ -6,7 +6,6 @@ import {
 	Currency,
 	Discount,
 	DiscountDuration,
-	PaymentProviders,
 	Price,
 	Product,
 } from "@senly/shared";
@@ -296,7 +295,7 @@ describeLive.each(DIALECTS)(
 			intentId: string,
 			amount: number,
 		): PaymentCallbackJobData => ({
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_account_id: "600000",
 			payment_intent_id: intentId,
 			provider_transaction_id: `ws_CO_${intentId}`,

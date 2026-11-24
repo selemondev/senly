@@ -5,8 +5,6 @@ import {
 	AuditAction,
 	AuditActor,
 	EventsEnum,
-	PaymentProviders,
-	Providers,
 	SubscriptionStatus,
 } from "@senly/shared";
 
@@ -55,23 +53,14 @@ import {
 	paymentMethodRetrieveRequestSchema,
 	paymentMethodUpdateRequestSchema,
 } from "@/core/schemas";
+import { publishedProviderSchema } from "@/core/schemas/versions/2026-08-27/api/published-provider";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
-const paymentMethodProviderEnum = Object.values(Providers) as [
-	string,
-	...string[],
-];
-
-const toPaymentMethodProvider = (
-	value: string | undefined,
-): Providers | undefined =>
-	value && paymentMethodProviderEnum.includes(value)
-		? (value as Providers)
-		: undefined;
+const paymentMethodProviderEnum = [...publishedProviderSchema.options];
 
 const paymentMethodResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
@@ -271,7 +260,7 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 										provider: {
 											type: "string",
 											enum: paymentMethodProviderEnum,
-											default: PaymentProviders.DARAJA,
+											default: "DARAJA",
 										},
 										metadata: {
 											type: "object",
@@ -1499,24 +1488,13 @@ export const listPaymentMethods = (rateLimiter: RateLimiters) =>
 			try {
 				const { limit, starting_after, ending_before, customer_id, provider } =
 					ctx.query;
-				const resolvedProvider = toPaymentMethodProvider(provider);
-
-				const filters: { customer_id?: string; provider?: Providers } = {};
-
-				if (customer_id) {
-					filters.customer_id = customer_id;
-				}
-
-				if (resolvedProvider) {
-					filters.provider = resolvedProvider;
-				}
 
 				const paymentMethods =
 					await ctx.context.internalAdapter.listPaymentMethods(
 						limit,
 						starting_after,
 						ending_before,
-						filters,
+						{ customer_id, provider },
 					);
 
 				emitEvent(ctx.context, {
@@ -1528,7 +1506,7 @@ export const listPaymentMethods = (rateLimiter: RateLimiters) =>
 						details: {
 							filters: {
 								customer_id,
-								provider: resolvedProvider,
+								provider,
 								limit,
 								starting_after,
 								ending_before,

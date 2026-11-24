@@ -5,7 +5,6 @@ import {
 	Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 } from "@senly/shared";
@@ -185,7 +184,7 @@ describe.skipIf(skip !== null)(
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254711111111" },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const draft = await kit.internalAdapter.createInvoice({
 				customer_id: customer.id,
@@ -300,7 +299,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: "+254711111111",
 					customer_id: seed.customer.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					invoice_id: seed.invoice.id,
 				});
 				await kit.internalAdapter.updateInvoice(seed.invoice.id, {

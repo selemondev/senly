@@ -1,4 +1,4 @@
-import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { Currency, PaymentIntentStatus } from "@senly/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
@@ -51,7 +51,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000000",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const processing =
 				await database.internalAdapter.updatePaymentIntentStatusIfCurrent(
@@ -67,7 +67,7 @@ describe.skipIf(skip !== null)(
 			intentId: string,
 			reportedAmount: number,
 		): PaymentCallbackJobData => ({
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			provider_account_id: "600000",
 			payment_intent_id: intentId,
 			provider_transaction_id: "ws_CO_mismatch",

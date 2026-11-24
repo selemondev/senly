@@ -1,15 +1,16 @@
-import {
-	ProviderCallbackKind,
-	ProviderCallbackOutcome,
-	Providers,
-} from "@senly/shared";
+import { ProviderCallbackOutcome } from "@senly/shared";
 import * as z from "zod";
 
 import { publicIdSchema } from "@/core/utils/public-id";
 
-const ProviderCallbackKindSchema = z.enum(ProviderCallbackKind);
+import {
+	publishedCallbackKindSchema,
+	publishedProviderSchema,
+} from "./published-provider";
+
+const ProviderCallbackKindSchema = publishedCallbackKindSchema;
 const ProviderCallbackOutcomeSchema = z.enum(ProviderCallbackOutcome);
-const ProviderSchema = z.enum(Providers);
+const ProviderSchema = publishedProviderSchema;
 const ProviderCallbackIdSchema = publicIdSchema("pcb");
 const PaymentIntentIdSchema = publicIdSchema("pi");
 const RefundIdSchema = publicIdSchema("ref");

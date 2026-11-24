@@ -1,5 +1,3 @@
-import type { Providers } from "@senly/shared";
-
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import type {
 	AgentAuthorizationPolicyResponse,
@@ -40,7 +38,9 @@ export const agentAuthorizationPolicyResponse = (
 	name: result.name,
 	active: result.active,
 	max_amount: result.max_amount,
-	allowed_providers: result.allowed_providers as Providers[],
+	// SAFETY: the 2026-08-27 policy request schemas only accept published provider ids.
+	allowed_providers:
+		result.allowed_providers as AgentAuthorizationPolicyResponse["allowed_providers"],
 	required_approvals: result.required_approvals,
 	approval_window_minutes: result.approval_window_minutes,
 	metadata: result.metadata as Metadata,

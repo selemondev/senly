@@ -2,7 +2,6 @@ import {
 	CollectionMethod,
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -152,7 +151,7 @@ describe.skipIf(skip !== null)(
 			await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254700000321" },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const product = await kit.internalAdapter.createProduct(
 				productCreateRequestSchema.parse({
@@ -208,7 +207,7 @@ describe.skipIf(skip !== null)(
 			);
 			await handlePaymentCallbackDurable(
 				{
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 					payment_intent_id: intentId,
 					provider_transaction_id: `ws_CO_${intentId}`,
@@ -231,7 +230,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000321",
 				customer_id: seeded.customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: seeded.invoiceId,
 				subscription_id: seeded.subscriptionId,
 			});
@@ -328,7 +327,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: "+254700000321",
 					customer_id: seeded.customer.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					invoice_id: seeded.invoiceId,
 					subscription_id: seeded.subscriptionId,
 				});

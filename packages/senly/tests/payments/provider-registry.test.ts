@@ -1,5 +1,4 @@
 import { API_ERROR_GUIDANCE, type ApiError } from "@senly/errors";
-import { PaymentProviders } from "@senly/shared";
 import { describe, expect, test, vi } from "vitest";
 
 import { errorResponse } from "@/core/api/error-response";
@@ -114,7 +113,7 @@ const intent = (
 ): PaymentIntentResponse =>
 	({
 		id: "pi_1",
-		provider: PaymentProviders.DARAJA,
+		provider: "DARAJA",
 		phone_number: "+254700000000",
 		amount: 1000,
 		currency: "KES",
@@ -160,12 +159,12 @@ const send = async (
 
 describe("ProviderRegistry", () => {
 	test("registers and resolves a provider", () => {
-		const daraja = fakeAdapter(PaymentProviders.DARAJA, [], { send: true });
+		const daraja = fakeAdapter("DARAJA", [], { send: true });
 		const registry = new ProviderRegistry().register(daraja);
 
-		expect(registry.has(PaymentProviders.DARAJA)).toBe(true);
-		expect(registry.adapter(PaymentProviders.DARAJA)).toBe(daraja);
-		expect(registry.ids()).toEqual([PaymentProviders.DARAJA]);
+		expect(registry.has("DARAJA")).toBe(true);
+		expect(registry.adapter("DARAJA")).toBe(daraja);
+		expect(registry.ids()).toEqual(["DARAJA"]);
 	});
 
 	test("adapter throws PAYMENT_PROVIDER_NOT_SUPPORTED for an unknown provider", () => {
@@ -177,15 +176,11 @@ describe("ProviderRegistry", () => {
 	});
 
 	test("assertSupports gates on port", () => {
-		const daraja = fakeAdapter(PaymentProviders.DARAJA, [], { send: true });
+		const daraja = fakeAdapter("DARAJA", [], { send: true });
 		const registry = new ProviderRegistry().register(daraja);
 
-		expect(
-			registry.assertSupports(PaymentProviders.DARAJA, "collect.send"),
-		).toBe(daraja);
-		expect(() =>
-			registry.assertSupports(PaymentProviders.DARAJA, "observe"),
-		).toThrow(
+		expect(registry.assertSupports("DARAJA", "collect.send")).toBe(daraja);
+		expect(() => registry.assertSupports("DARAJA", "observe")).toThrow(
 			expect.objectContaining({ errorCode: "PAYMENT_CAPABILITY_UNSUPPORTED" }),
 		);
 	});
@@ -193,7 +188,7 @@ describe("ProviderRegistry", () => {
 	test("registers today's M-PESA adapter", () => {
 		const registry = new ProviderRegistry().register(createTestDarajaAdapter());
 
-		expect(registry.has(PaymentProviders.DARAJA)).toBe(true);
+		expect(registry.has("DARAJA")).toBe(true);
 	});
 });
 
@@ -232,7 +227,7 @@ describe("ProviderRegistry registration asserts", () => {
 
 	test("refuses an M-PESA adapter whose ports miss one its flow needs", () => {
 		const adapter = fakeAdapter(
-			PaymentProviders.DARAJA,
+			"DARAJA",
 			[{ id: "mpesa", flow: "PUSH_PROMPT" }],
 			{ send: true, routes: [callback("/payment_intents/callback")] },
 		);
@@ -278,13 +273,11 @@ describe("ProviderRegistry registration asserts", () => {
 
 	test("refuses a provider id that is already registered", () => {
 		const registry = new ProviderRegistry().register(
-			fakeAdapter(PaymentProviders.DARAJA, [], {}),
+			fakeAdapter("DARAJA", [], {}),
 		);
 
 		expect(
-			registrationCode(() =>
-				registry.register(fakeAdapter(PaymentProviders.DARAJA, [], {})),
-			),
+			registrationCode(() => registry.register(fakeAdapter("DARAJA", [], {}))),
 		).toBe("PROVIDER_ID_DUPLICATE");
 	});
 
@@ -312,18 +305,14 @@ describe("ProviderRegistry registration asserts", () => {
 
 	test("registers Daraja when the activation report marks M-PESA active", () => {
 		const registry = new ProviderRegistry(darajaReport(MPESA_COLLECT)).register(
-			fakeAdapter(
-				PaymentProviders.DARAJA,
-				[{ id: "mpesa", flow: "PUSH_PROMPT" }],
-				{
-					send: true,
-					query: true,
-					routes: [callback("/payment_intents/callback")],
-				},
-			),
+			fakeAdapter("DARAJA", [{ id: "mpesa", flow: "PUSH_PROMPT" }], {
+				send: true,
+				query: true,
+				routes: [callback("/payment_intents/callback")],
+			}),
 		);
 
-		expect(() => registry.assertActive(PaymentProviders.DARAJA)).not.toThrow();
+		expect(() => registry.assertActive("DARAJA")).not.toThrow();
 	});
 });
 
@@ -333,7 +322,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 		audience: "buyer" | "operator",
 	): ApiError => {
 		try {
-			registry.assertActive(PaymentProviders.DARAJA, audience);
+			registry.assertActive("DARAJA", audience);
 		} catch (error) {
 			return error as ApiError;
 		}
@@ -432,21 +421,15 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 			adapter,
 		);
 
-		expect(registry.has(PaymentProviders.DARAJA)).toBe(false);
-		expect(registry.has(PaymentProviders.DARAJA, "clock_1")).toBe(true);
-		expect(
-			registry.assertSupports(
-				PaymentProviders.DARAJA,
-				"collect.send",
-				"clock_1",
-			),
-		).toBe(adapter);
-		expect(() => registry.adapter(PaymentProviders.DARAJA)).toThrow(
+		expect(registry.has("DARAJA")).toBe(false);
+		expect(registry.has("DARAJA", "clock_1")).toBe(true);
+		expect(registry.assertSupports("DARAJA", "collect.send", "clock_1")).toBe(
+			adapter,
+		);
+		expect(() => registry.adapter("DARAJA")).toThrow(
 			expect.objectContaining({ errorCode: "PAYMENT_METHOD_INACTIVE" }),
 		);
-		expect(() =>
-			registry.assertSupports(PaymentProviders.DARAJA, "collect.send", ""),
-		).toThrow(
+		expect(() => registry.assertSupports("DARAJA", "collect.send", "")).toThrow(
 			expect.objectContaining({ errorCode: "PAYMENT_METHOD_INACTIVE" }),
 		);
 	});
@@ -462,7 +445,7 @@ describe("refuseDarajaRequests", () => {
 					Parameters<typeof createDarajaClient>[0]
 				>["fetch"],
 			}),
-			() => registry.refusal(PaymentProviders.DARAJA, "operator"),
+			() => registry.refusal("DARAJA", "operator"),
 		);
 		const sends = [
 			() =>
@@ -574,10 +557,10 @@ describe("payment start", () => {
 		await send(createDarajaRegistry(), queues, intent());
 
 		expect(added).toHaveLength(1);
-		expect(added[0]!.name).toBe(`payment:initiate:${PaymentProviders.DARAJA}`);
+		expect(added[0]!.name).toBe(`payment:initiate:${"DARAJA"}`);
 		const data = (added[0]!.data as { data: Record<string, unknown> }).data;
 		expect(data.payment_intent_id).toBe("pi_1");
-		expect(data.provider).toBe(PaymentProviders.DARAJA);
+		expect(data.provider).toBe("DARAJA");
 		expect(data).not.toHaveProperty("phone_number");
 		expect(data.amount).toBe(1000);
 		expect(data.initiation_attempt).toBe("pat_first");

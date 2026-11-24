@@ -6,7 +6,6 @@ import {
 	CreditNoteOutcome,
 	Currency,
 	PaymentIntentStatus,
-	PaymentProviders,
 } from "@senly/shared";
 import {
 	afterAll,
@@ -146,7 +145,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: phone,
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				invoice_id: invoiceId,
 			});
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
@@ -213,7 +212,7 @@ describe.skipIf(skip !== null)(
 			await handleRefundInitiation(
 				{
 					refund_id: refund.body.id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					provider_account_id: "600000",
 				},
 				context,

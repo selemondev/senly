@@ -1,5 +1,5 @@
 import type { PaymentError } from "@senly/errors/types";
-import type { Currency, Providers, RefundReason } from "@senly/shared";
+import type { Currency, RefundReason } from "@senly/shared";
 import { RefundStatus } from "@senly/shared";
 
 import { realClock } from "@/core/context/clock";
@@ -51,7 +51,7 @@ export const createRefundsMethods = (
 			amount: number;
 			currency: Currency.KES;
 			reason?: RefundReason;
-			provider: Providers;
+			provider: string;
 			description?: string;
 			idempotency_key?: string;
 			metadata?: Metadata;

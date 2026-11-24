@@ -7,7 +7,6 @@ import {
 	refundLifecycle,
 	transitionRefund,
 } from "@senly/machines/refund/refund.transition.machine";
-import type { Providers } from "@senly/shared";
 import {
 	AuditAction,
 	AuditActor,
@@ -15,7 +14,6 @@ import {
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundReason,
 	RefundStatus,
 } from "@senly/shared";
@@ -471,7 +469,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 							);
 						}
 						if (
-							intent.provider === PaymentProviders.DARAJA &&
+							intent.provider === "DARAJA" &&
 							!intent.test_clock_id &&
 							!isDarajaTransactionStatusConfigured()
 						) {
@@ -566,7 +564,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 										);
 									}
 									if (
-										intent.provider === PaymentProviders.DARAJA &&
+										intent.provider === "DARAJA" &&
 										requestedAmount !== refundable &&
 										!isWholeShillingAmount(requestedAmount)
 									) {
@@ -576,10 +574,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											400,
 										);
 									}
-									if (
-										intent.provider === PaymentProviders.DARAJA &&
-										!intent.test_clock_id
-									) {
+									if (intent.provider === "DARAJA" && !intent.test_clock_id) {
 										const shortfall = await findRefundBalanceShortfall(
 											ctx.context.options.redis,
 											{
@@ -609,7 +604,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											amount: requestedAmount,
 											currency: intent.currency,
 											reason: reason as RefundReason | undefined,
-											provider: intent.provider as Providers,
+											provider: intent.provider,
 											description,
 											idempotency_key: idempotencyKey,
 											metadata,
@@ -854,7 +849,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 					: ({ type: "PROCESS" } as const);
 			transitionRefund(existing.status as RefundStatus, event);
 			ctx.context.paymentRegistry.assertActive(
-				existing.provider as Providers,
+				existing.provider,
 				"operator",
 				existing.test_clock_id,
 			);

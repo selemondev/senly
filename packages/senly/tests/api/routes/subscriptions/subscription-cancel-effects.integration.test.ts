@@ -7,7 +7,6 @@ import {
 	Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	ProrationBehavior,
@@ -754,7 +753,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: "+254700000000",
 					customer_id: subscription.customer_id,
-					provider: PaymentProviders.DARAJA,
+					provider: "DARAJA",
 					invoice_id: invoice.id,
 					subscription_id: subscription.id,
 				});

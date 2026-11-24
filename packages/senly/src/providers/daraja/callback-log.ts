@@ -7,11 +7,7 @@ import {
 	providerCallbackOutcomeLifecycle,
 	type SettledProviderCallbackOutcome,
 } from "@senly/machines";
-import {
-	PaymentProviders,
-	ProviderCallbackKind,
-	ProviderCallbackOutcome,
-} from "@senly/shared";
+import { ProviderCallbackOutcome } from "@senly/shared";
 import { APIError } from "better-call";
 import type { Queue } from "bullmq";
 import * as z from "zod";
@@ -35,10 +31,12 @@ import type {
 } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 
+import { DarajaCallbackKind } from "./callback-kind";
 import type {
 	DarajaCallbackEnvelope,
 	ProcessDarajaCallbackResult,
 } from "./process";
+import { DARAJA_PROVIDER_ID } from "./provider-id";
 import { darajaOptions } from "./settings";
 import type {
 	C2BValidationResponseBody,
@@ -68,7 +66,7 @@ export type CallbackLog = { id: string | null; startedAt: number };
 export type CallbackLogOutcome = {
 	outcome: ProviderCallbackOutcome;
 	outcome_code?: string | null;
-	kind?: ProviderCallbackKind;
+	kind?: DarajaCallbackKind;
 	result_code?: string | number | null;
 	provider_reference?: string | null;
 	receipt_number?: string | null;
@@ -225,7 +223,7 @@ const warnLogFailure = (
 	providerCallbackId?: string | null,
 ) => {
 	context.logger?.warn("Daraja callback log write failed", {
-		provider: { provider: PaymentProviders.DARAJA },
+		provider: { provider: DARAJA_PROVIDER_ID },
 		details: {
 			operation,
 			providerCallbackId: providerCallbackId ?? null,
@@ -298,7 +296,7 @@ export const openCallbackLog = async (
 	input: {
 		route: string;
 		request?: Request;
-		kind: ProviderCallbackKind;
+		kind: DarajaCallbackKind;
 		sourceIp: string | null;
 		body: unknown;
 	},
@@ -401,7 +399,7 @@ export const recordStkCallbackCandidate = async (
 			stripPrefix(providerCallbackId),
 			outcomePatch({
 				outcome: ProviderCallbackOutcome.RECEIVED,
-				kind: ProviderCallbackKind.STK,
+				kind: DarajaCallbackKind.STK,
 				...fields,
 			}),
 			{ fromOutcomes: [ProviderCallbackOutcome.RECEIVED] },
@@ -452,16 +450,16 @@ export const recordRepeatedDelivery = async (
 
 export const callbackKindForEnvelope = (
 	envelope: DarajaCallbackEnvelope,
-): ProviderCallbackKind => {
+): DarajaCallbackKind => {
 	switch (envelope) {
 		case "stk":
-			return ProviderCallbackKind.STK;
+			return DarajaCallbackKind.STK;
 		case "result":
-			return ProviderCallbackKind.TRANSACTION_STATUS;
+			return DarajaCallbackKind.TRANSACTION_STATUS;
 		case "c2b":
-			return ProviderCallbackKind.C2B_VALIDATION;
+			return DarajaCallbackKind.C2B_VALIDATION;
 		case "unknown":
-			return ProviderCallbackKind.UNKNOWN;
+			return DarajaCallbackKind.UNKNOWN;
 	}
 };
 
@@ -502,7 +500,7 @@ export const c2bValidationOutcome = (
 ): CallbackLogOutcome => {
 	const accepted = String(response.ResultCode) === "0";
 	return {
-		kind: ProviderCallbackKind.C2B_VALIDATION,
+		kind: DarajaCallbackKind.C2B_VALIDATION,
 		outcome: accepted
 			? ProviderCallbackOutcome.PROCESSED
 			: ProviderCallbackOutcome.REFUSED,
@@ -519,7 +517,7 @@ export const darajaCallbackOutcome = (
 	switch (result.kind) {
 		case "stk": {
 			const fields = {
-				kind: ProviderCallbackKind.STK,
+				kind: DarajaCallbackKind.STK,
 				result_code: result.callback.result_code,
 				provider_reference: result.callback.checkout_request_id,
 				receipt_number: result.callback.provider_receipt_number,
@@ -543,7 +541,7 @@ export const darajaCallbackOutcome = (
 		}
 		case "reversal":
 			return {
-				kind: ProviderCallbackKind.REVERSAL,
+				kind: DarajaCallbackKind.REVERSAL,
 				outcome: ProviderCallbackOutcome.RECEIVED,
 				result_code: result.result.result_code,
 				provider_reference: result.result.originator_conversation_id,
@@ -554,7 +552,7 @@ export const darajaCallbackOutcome = (
 			};
 		case "transaction_status": {
 			const fields = {
-				kind: ProviderCallbackKind.TRANSACTION_STATUS,
+				kind: DarajaCallbackKind.TRANSACTION_STATUS,
 				result_code: result.result.result_code,
 				provider_reference: result.result.originator_conversation_id,
 				receipt_number:
@@ -594,7 +592,7 @@ export const darajaCallbackOutcome = (
 			return c2bValidationOutcome(result.callback, result.validation_response);
 		case "c2b_confirmation":
 			return {
-				kind: ProviderCallbackKind.C2B_CONFIRMATION,
+				kind: DarajaCallbackKind.C2B_CONFIRMATION,
 				outcome: result.duplicate
 					? ProviderCallbackOutcome.DUPLICATE
 					: result.matched
@@ -609,14 +607,14 @@ export const darajaCallbackOutcome = (
 		case "transaction_status_timeout": {
 			const originator = result.timeout.OriginatorConversationID;
 			return {
-				kind: ProviderCallbackKind.TRANSACTION_STATUS_TIMEOUT,
+				kind: DarajaCallbackKind.TRANSACTION_STATUS_TIMEOUT,
 				outcome: ProviderCallbackOutcome.UNMATCHED,
 				provider_reference: typeof originator === "string" ? originator : null,
 			};
 		}
 		case "b2c_result": {
 			const fields = {
-				kind: ProviderCallbackKind.B2C_RESULT,
+				kind: DarajaCallbackKind.B2C_RESULT,
 				result_code: result.result.result_code,
 				provider_reference: result.result.originator_conversation_id,
 				receipt_number: result.result.transaction_receipt,
@@ -639,14 +637,14 @@ export const darajaCallbackOutcome = (
 		}
 		case "b2c_timeout":
 			return {
-				kind: ProviderCallbackKind.B2C_RESULT,
+				kind: DarajaCallbackKind.B2C_RESULT,
 				outcome: ProviderCallbackOutcome.PROCESSED,
 				outcome_code: "timeout",
 				provider_reference: result.originator_conversation_id,
 			};
 		case "account_balance_result": {
 			const fields = {
-				kind: ProviderCallbackKind.ACCOUNT_BALANCE_RESULT,
+				kind: DarajaCallbackKind.ACCOUNT_BALANCE_RESULT,
 				result_code: result.result.result_code,
 				provider_reference: result.result.originator_conversation_id,
 			};
@@ -667,7 +665,7 @@ export const darajaCallbackOutcome = (
 		}
 		case "account_balance_timeout":
 			return {
-				kind: ProviderCallbackKind.ACCOUNT_BALANCE_RESULT,
+				kind: DarajaCallbackKind.ACCOUNT_BALANCE_RESULT,
 				outcome: ProviderCallbackOutcome.PROCESSED,
 				outcome_code: "timeout",
 				provider_reference: result.originator_conversation_id,
@@ -675,8 +673,8 @@ export const darajaCallbackOutcome = (
 		case "interim_result":
 			return {
 				kind: result.refund_id
-					? ProviderCallbackKind.REVERSAL
-					: ProviderCallbackKind.TRANSACTION_STATUS,
+					? DarajaCallbackKind.REVERSAL
+					: DarajaCallbackKind.TRANSACTION_STATUS,
 				outcome: ProviderCallbackOutcome.INTERIM_RESULT,
 				outcome_code: `result_type_${result.result.result_type}`,
 				result_code: result.result.result_code,
@@ -697,7 +695,7 @@ export const c2bReceiptLinks = async (
 	try {
 		const receipt =
 			await context.internalAdapter.findPaymentReceiptByProviderTransactionId(
-				PaymentProviders.DARAJA,
+				DARAJA_PROVIDER_ID,
 				transactionId,
 			);
 		return receipt
@@ -720,7 +718,7 @@ export const recordPulledTransaction = async (
 	try {
 		const id = await insertCallbackRow(context, {
 			route: "pull",
-			kind: ProviderCallbackKind.PULL,
+			kind: DarajaCallbackKind.PULL,
 			source_ip: null,
 			headers: {},
 			token_present: false,

@@ -5,8 +5,6 @@ import {
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
-	ProviderCallbackKind,
 	ProviderCallbackOutcome,
 	toKenyanPhoneNumber,
 	Transaction,
@@ -280,7 +278,7 @@ export const ensureInvoicePaymentIntent = async (
 			currency: C2B_CURRENCY,
 			phone_number: phoneNumber,
 			customer_id: invoice.customer_id,
-			provider: PaymentProviders.DARAJA,
+			provider: "DARAJA",
 			description: getInvoicePaymentDescription(invoice),
 			invoice_id: invoice.id,
 			subscription_id: invoice.subscription_id ?? undefined,
@@ -316,7 +314,7 @@ const createEventIfMissing = async (
 const c2bTransactionCreatedEventKey = (providerTransactionId: string) =>
 	generateEventIdempotencyKey(
 		EventsEnum.TRANSACTION_CREATED,
-		`${PaymentProviders.DARAJA}:${providerTransactionId}`,
+		`${"DARAJA"}:${providerTransactionId}`,
 	);
 
 type C2BProcessResult = Awaited<ReturnType<typeof processC2BConfirmation>>;
@@ -353,7 +351,7 @@ const buildC2BReceiptInput = (
 		transactionId?: string | null;
 	},
 ) => ({
-	provider: PaymentProviders.DARAJA,
+	provider: "DARAJA",
 	provider_transaction_id: result.callback.transaction_id,
 	payment_reference: result.callback.bill_ref_number,
 	amount: result.callback.transaction_amount,
@@ -443,7 +441,7 @@ const claimStkC2BReceipt = async (
 		);
 	const paymentIntentId =
 		recordedBy?.status === PaymentIntentStatus.SUCCEEDED &&
-		recordedBy.provider === PaymentProviders.DARAJA
+		recordedBy.provider === "DARAJA"
 			? recordedBy.id
 			: await findStkPaymentIntentForReceipt(ctx.context.adapter, receipt, [
 					PaymentIntentStatus.SUCCEEDED,
@@ -568,7 +566,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 			execute: async (): Promise<C2BConfirmationAtomicResult | null> => {
 				const existingReceipt =
 					await ctx.context.internalAdapter.lockPaymentReceiptByProviderTransactionId(
-						PaymentProviders.DARAJA,
+						"DARAJA",
 						result.callback.transaction_id,
 					);
 				if (isConflictingC2BReceipt(existingReceipt)) {
@@ -819,7 +817,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 						amount: result.callback.transaction_amount,
 						type: Transaction.PAYMENT,
 						status: TransactionStatus.COMPLETED,
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						provider_reference: result.callback.transaction_id,
 						provider_metadata: c2bPaymentMetadata(result.callback),
 						description: `Daraja payment for invoice ${invoice.number}`,
@@ -1138,7 +1136,7 @@ const storeUnmatchedC2BReceipt = async (
 			async () => {
 				const locked =
 					await ctx.context.internalAdapter.lockPaymentReceiptByProviderTransactionId(
-						PaymentProviders.DARAJA,
+						"DARAJA",
 						stored.provider_transaction_id,
 					);
 				return locked && isClaimableReceipt(locked)
@@ -1296,7 +1294,7 @@ export const settleC2BConfirmationBody = async (
 		} else if (receiptId && !result.invoice_id && !result.payment_intent_id) {
 			const stored =
 				await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
-					PaymentProviders.DARAJA,
+					"DARAJA",
 					result.callback.transaction_id,
 				);
 			if (stored && isClaimableReceipt(stored)) {
@@ -1305,7 +1303,7 @@ export const settleC2BConfirmationBody = async (
 		}
 		const settledReceipt =
 			await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
-				PaymentProviders.DARAJA,
+				"DARAJA",
 				result.callback.transaction_id,
 			);
 		if (settledReceipt?.payment_intent_id) {
@@ -1344,7 +1342,7 @@ const relabelUnverifiedC2BReceipt = async (
 ) => {
 	const receipt =
 		await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
-			PaymentProviders.DARAJA,
+			"DARAJA",
 			transactionId,
 		);
 	if (!receipt) return;
@@ -1414,7 +1412,7 @@ export const isC2BReceiptSettled = async (
 ): Promise<boolean> => {
 	const receipt =
 		await internalAdapter.findPaymentReceiptByProviderTransactionId(
-			PaymentProviders.DARAJA,
+			"DARAJA",
 			transactionId,
 		);
 	return Boolean(receipt && isReceiptSettled(receipt));
@@ -1450,7 +1448,7 @@ export const settleHeldC2BConfirmation = async (
 	}
 	const receipt =
 		await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
-			PaymentProviders.DARAJA,
+			"DARAJA",
 			held.transaction_id,
 		);
 	if (receipt && isConflictingC2BReceipt(receipt)) {
@@ -1589,14 +1587,14 @@ export const receiveDarajaC2BValidation = () =>
 				callbackLog = await openCallbackLog(ctx.context, {
 					route: "/providers/daraja/c2b/validation",
 					request: ctx.request,
-					kind: ProviderCallbackKind.C2B_VALIDATION,
+					kind: "c2b_validation",
 					sourceIp,
 					body: ctx.body,
 				});
 				const clientIp = assertDarajaCallbackIp(ctx.context, sourceIp);
 				const providerLog = createProviderLog({
 					provider: {
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						callbackType: "c2b.validation",
 					},
 					request: {
@@ -1609,12 +1607,12 @@ export const receiveDarajaC2BValidation = () =>
 				});
 
 				emitEvent(ctx.context, {
-					type: `${PaymentProviders.DARAJA.toLowerCase()}.c2b.validation.received`,
+					type: `${"DARAJA".toLowerCase()}.c2b.validation.received`,
 					data: buildEventData({
-						domain: PaymentProviders.DARAJA.toLowerCase(),
+						domain: "DARAJA".toLowerCase(),
 						action: "c2b.validation.received",
 						resource: {
-							provider: PaymentProviders.DARAJA,
+							provider: "DARAJA",
 						},
 						request: {
 							requestId: ctx.context.requestId ?? null,
@@ -1644,12 +1642,12 @@ export const receiveDarajaC2BValidation = () =>
 				});
 
 				emitEvent(ctx.context, {
-					type: `${PaymentProviders.DARAJA.toLowerCase()}.c2b.validation.processed`,
+					type: `${"DARAJA".toLowerCase()}.c2b.validation.processed`,
 					data: buildEventData({
-						domain: PaymentProviders.DARAJA.toLowerCase(),
+						domain: "DARAJA".toLowerCase(),
 						action: "c2b.validation.processed",
 						resource: {
-							provider: PaymentProviders.DARAJA,
+							provider: "DARAJA",
 						},
 						request: {
 							requestId: ctx.context.requestId ?? null,
@@ -1685,7 +1683,7 @@ export const receiveDarajaC2BValidation = () =>
 				}
 				const providerLog = createProviderLog({
 					provider: {
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						callbackType: "c2b.validation",
 					},
 					request: {
@@ -1702,9 +1700,9 @@ export const receiveDarajaC2BValidation = () =>
 				});
 				providerLog.error(error instanceof Error ? error : String(error));
 				emitEvent(ctx.context, {
-					type: `${PaymentProviders.DARAJA.toLowerCase()}.c2b.validation.failed`,
+					type: `${"DARAJA".toLowerCase()}.c2b.validation.failed`,
 					data: buildEventData({
-						domain: PaymentProviders.DARAJA.toLowerCase(),
+						domain: "DARAJA".toLowerCase(),
 						action: "c2b.validation.failed",
 						outcome: "failed",
 						request: {
@@ -1828,7 +1826,7 @@ export const receiveDarajaC2BConfirmation = () =>
 				callbackLog = await openCallbackLog(ctx.context, {
 					route: "/providers/daraja/c2b/confirmation",
 					request: ctx.request,
-					kind: ProviderCallbackKind.C2B_CONFIRMATION,
+					kind: "c2b_confirmation",
 					sourceIp,
 					body: ctx.body,
 				});
@@ -1838,7 +1836,7 @@ export const receiveDarajaC2BConfirmation = () =>
 				const clientIp = assertDarajaCallbackIp(ctx.context, sourceIp);
 				const providerLog = createProviderLog({
 					provider: {
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						callbackType: "c2b.confirmation",
 					},
 					request: {
@@ -1851,12 +1849,12 @@ export const receiveDarajaC2BConfirmation = () =>
 				});
 
 				emitEvent(ctx.context, {
-					type: `${PaymentProviders.DARAJA.toLowerCase()}.c2b.confirmation.received`,
+					type: `${"DARAJA".toLowerCase()}.c2b.confirmation.received`,
 					data: buildEventData({
-						domain: PaymentProviders.DARAJA.toLowerCase(),
+						domain: "DARAJA".toLowerCase(),
 						action: "c2b.confirmation.received",
 						resource: {
-							provider: PaymentProviders.DARAJA,
+							provider: "DARAJA",
 						},
 						request: {
 							requestId: ctx.context.requestId ?? null,
@@ -1873,9 +1871,7 @@ export const receiveDarajaC2BConfirmation = () =>
 				});
 
 				const simulated = fromSimulator(ctx);
-				const held =
-					!simulated &&
-					!ctx.context.paymentRegistry.has(PaymentProviders.DARAJA);
+				const held = !simulated && !ctx.context.paymentRegistry.has("DARAJA");
 				const verification = c2bConfirmationVerification(simulated);
 				const verifyWithPull = verification === "pull";
 				const result = await processC2BConfirmation(ctx.context, ctx.body, {
@@ -1903,7 +1899,7 @@ export const receiveDarajaC2BConfirmation = () =>
 					},
 				});
 				const confirmationFields = {
-					kind: ProviderCallbackKind.C2B_CONFIRMATION,
+					kind: "c2b_confirmation" as const,
 					provider_reference: result.callback.transaction_id,
 					receipt_number: result.callback.transaction_id,
 					amount: result.callback.transaction_amount,
@@ -1936,7 +1932,7 @@ export const receiveDarajaC2BConfirmation = () =>
 					);
 					const receipt =
 						await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
-							PaymentProviders.DARAJA,
+							"DARAJA",
 							result.callback.transaction_id,
 						);
 					const first =
@@ -2036,7 +2032,7 @@ export const receiveDarajaC2BConfirmation = () =>
 							binding.kind === "unavailable"
 								? null
 								: await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
-										PaymentProviders.DARAJA,
+										"DARAJA",
 										result.callback.transaction_id,
 									);
 						const current = storedC2BBinding(
@@ -2291,12 +2287,12 @@ export const receiveDarajaC2BConfirmation = () =>
 				}
 
 				emitEvent(ctx.context, {
-					type: `${PaymentProviders.DARAJA.toLowerCase()}.c2b.confirmation.processed`,
+					type: `${"DARAJA".toLowerCase()}.c2b.confirmation.processed`,
 					data: buildEventData({
-						domain: PaymentProviders.DARAJA.toLowerCase(),
+						domain: "DARAJA".toLowerCase(),
 						action: "c2b.confirmation.processed",
 						resource: {
-							provider: PaymentProviders.DARAJA,
+							provider: "DARAJA",
 						},
 						request: {
 							requestId: ctx.context.requestId ?? null,
@@ -2333,7 +2329,7 @@ export const receiveDarajaC2BConfirmation = () =>
 				}
 				const providerLog = createProviderLog({
 					provider: {
-						provider: PaymentProviders.DARAJA,
+						provider: "DARAJA",
 						callbackType: "c2b.confirmation",
 					},
 					request: {
@@ -2350,9 +2346,9 @@ export const receiveDarajaC2BConfirmation = () =>
 				});
 				providerLog.error(error instanceof Error ? error : String(error));
 				emitEvent(ctx.context, {
-					type: `${PaymentProviders.DARAJA.toLowerCase()}.c2b.confirmation.failed`,
+					type: `${"DARAJA".toLowerCase()}.c2b.confirmation.failed`,
 					data: buildEventData({
-						domain: PaymentProviders.DARAJA.toLowerCase(),
+						domain: "DARAJA".toLowerCase(),
 						action: "c2b.confirmation.failed",
 						outcome: "failed",
 						request: {

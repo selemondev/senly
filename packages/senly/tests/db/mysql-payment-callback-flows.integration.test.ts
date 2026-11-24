@@ -6,7 +6,6 @@ import {
 	LedgerAccount,
 	LedgerDirection,
 	PaymentIntentStatus,
-	PaymentProviders,
 } from "@senly/shared";
 import {
 	afterAll,
@@ -127,7 +126,7 @@ describe.skipIf(unavailable !== null)(
 				currency: Currency.KES,
 				phone_number: phone,
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			await internal.confirmPaymentIntent(intent.id);
 			return intent;
@@ -140,7 +139,7 @@ describe.skipIf(unavailable !== null)(
 		): PaymentCallbackJobData => {
 			const id = stripPrefix(intent.id);
 			return {
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 				provider_account_id: "600000",
 				payment_intent_id: id,
 				provider_transaction_id: `ws_CO_${id}`,

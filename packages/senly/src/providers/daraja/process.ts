@@ -4,7 +4,6 @@ import {
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
-	PaymentProviders,
 	RefundReason,
 	RefundStatus,
 	Transaction,
@@ -101,6 +100,7 @@ import {
 	recordB2CAccountFunds,
 	recordLastAccountBalance,
 } from "./last-account-balance";
+import { DARAJA_PROVIDER_ID } from "./provider-id";
 import { findReversalRequest } from "./reversal-requests";
 import {
 	c2bConflictEvidence,
@@ -434,7 +434,7 @@ export const findStkPromptOwner = async (
 	checkoutRequestId: string,
 ): Promise<StkPromptOwner | null> => {
 	const prompt = await internalAdapter.findPaymentAttemptByProviderReference(
-		PaymentProviders.DARAJA,
+		DARAJA_PROVIDER_ID,
 		checkoutRequestId,
 	);
 	const intent = prompt
@@ -566,7 +566,7 @@ export const processStkCallback = async (
 			{
 				payment: { paymentIntentId: paymentIntent.id },
 				provider: {
-					provider: PaymentProviders.DARAJA,
+					provider: DARAJA_PROVIDER_ID,
 					providerTransactionId: callback.checkout_request_id,
 				},
 			},
@@ -598,7 +598,7 @@ export const processStkCallback = async (
 	const providerEventId = buildDarajaStkEventFingerprint(callback);
 
 	const callbackJob: PaymentCallbackJobData = {
-		provider: PaymentProviders.DARAJA,
+		provider: DARAJA_PROVIDER_ID,
 		provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 		payment_intent_id: paymentIntent.id,
 		provider_transaction_id: callback.checkout_request_id,
@@ -975,7 +975,7 @@ export const processTransactionStatusResult = async (
 			"Ignoring Daraja transaction status Result: Senly issued no query with this OriginatorConversationID",
 			{
 				provider: {
-					provider: PaymentProviders.DARAJA,
+					provider: DARAJA_PROVIDER_ID,
 					providerTransactionId: result.originator_conversation_id,
 				},
 			},
@@ -1012,7 +1012,7 @@ export const processTransactionStatusResult = async (
 					: "Daraja transaction status Result does not confirm the receipt an STK callback reported; the receipt was not stored",
 				{
 					provider: {
-						provider: PaymentProviders.DARAJA,
+						provider: DARAJA_PROVIDER_ID,
 						providerTransactionId: callback.provider_transaction_id,
 					},
 				},
@@ -1055,7 +1055,7 @@ export const processTransactionStatusResult = async (
 					: "Daraja transaction status Result does not confirm the C2B payment; settling nothing",
 				{
 					provider: {
-						provider: PaymentProviders.DARAJA,
+						provider: DARAJA_PROVIDER_ID,
 						providerTransactionId: transactionId,
 					},
 				},
@@ -1072,7 +1072,7 @@ export const processTransactionStatusResult = async (
 		}
 		const receipt =
 			await context.internalAdapter.findPaymentReceiptByProviderTransactionId(
-				PaymentProviders.DARAJA,
+				DARAJA_PROVIDER_ID,
 				transactionId,
 			);
 		const receiptConflicting = isConflictingC2BReceipt(receipt);
@@ -1104,7 +1104,7 @@ export const processTransactionStatusResult = async (
 				{
 					code: "DARAJA_C2B_CONFIRMATION_CONFLICT",
 					provider: {
-						provider: PaymentProviders.DARAJA,
+						provider: DARAJA_PROVIDER_ID,
 						providerTransactionId: transactionId,
 					},
 				},
@@ -1146,7 +1146,7 @@ export const processTransactionStatusResult = async (
 				callback: body as Record<string, unknown>,
 			};
 			const providerEventId = hashProviderPayload({
-				provider: PaymentProviders.DARAJA,
+				provider: DARAJA_PROVIDER_ID,
 				kind: "payout.status",
 				original_conversation_id: issuedQuery.original_conversation_id,
 				transaction_status: result.transaction_status,
@@ -1155,7 +1155,7 @@ export const processTransactionStatusResult = async (
 				context.internalQueues,
 				{
 					payout_id: queriedPayout.id,
-					provider: PaymentProviders.DARAJA,
+					provider: DARAJA_PROVIDER_ID,
 					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 					provider_event_id: providerEventId,
 					provider_event_payload_hash: hashProviderPayload(rawResult),
@@ -1210,7 +1210,7 @@ export const processTransactionStatusResult = async (
 				callback: body as Record<string, unknown>,
 			};
 			const providerEventId = hashProviderPayload({
-				provider: PaymentProviders.DARAJA,
+				provider: DARAJA_PROVIDER_ID,
 				kind: "reversal.status",
 				original_conversation_id: issuedQuery.original_conversation_id,
 				transaction_status: result.transaction_status,
@@ -1219,7 +1219,7 @@ export const processTransactionStatusResult = async (
 				context.internalQueues,
 				{
 					refund_id: queriedRefund.id,
-					provider: PaymentProviders.DARAJA,
+					provider: DARAJA_PROVIDER_ID,
 					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 					provider_event_id: providerEventId,
 					provider_event_payload_hash: hashProviderPayload(rawResult),
@@ -1272,7 +1272,7 @@ export const processTransactionStatusResult = async (
 	}
 
 	const eventId = hashProviderPayload({
-		provider: PaymentProviders.DARAJA,
+		provider: DARAJA_PROVIDER_ID,
 		kind: "transaction.status.result",
 		provider_reference: providerReference,
 		transaction_id: transaction.id,
@@ -1280,7 +1280,7 @@ export const processTransactionStatusResult = async (
 		result_code: result.result_code,
 	});
 	const existingEvent = await context.internalAdapter.findProviderEventRecord(
-		PaymentProviders.DARAJA,
+		DARAJA_PROVIDER_ID,
 		DARAJA_PROVIDER_ACCOUNT_ID,
 		eventId,
 	);
@@ -1305,7 +1305,7 @@ export const processTransactionStatusResult = async (
 		try {
 			const providerEventRecord = await runInSavepoint(() =>
 				context.internalAdapter.createProviderEventRecord({
-					provider: PaymentProviders.DARAJA,
+					provider: DARAJA_PROVIDER_ID,
 					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 					event_id: eventId,
 					event_type: "transaction.status.result",
@@ -1366,7 +1366,7 @@ export const processTransactionStatusResult = async (
 				currentStatus: transaction.status,
 				reportedStatus: mappedStatus,
 				provider: {
-					provider: PaymentProviders.DARAJA,
+					provider: DARAJA_PROVIDER_ID,
 					providerTransactionId: providerReference,
 				},
 			},
@@ -1422,7 +1422,7 @@ export const processReversalResult = async (
 			"Ignoring Daraja reversal Result: ConversationID does not match the reversal request",
 			{
 				provider: {
-					provider: PaymentProviders.DARAJA,
+					provider: DARAJA_PROVIDER_ID,
 					providerTransactionId: originatorId,
 				},
 			},
@@ -1435,7 +1435,7 @@ export const processReversalResult = async (
 		callback: body as Record<string, unknown>,
 	};
 	const providerEventId = hashProviderPayload({
-		provider: PaymentProviders.DARAJA,
+		provider: DARAJA_PROVIDER_ID,
 		kind: "reversal.result",
 		originator_conversation_id: originatorId,
 		result_code: result.result_code,
@@ -1443,7 +1443,7 @@ export const processReversalResult = async (
 
 	const queuedResult = await enqueueRefundResult(context.internalQueues, {
 		refund_id: refund.id,
-		provider: PaymentProviders.DARAJA,
+		provider: DARAJA_PROVIDER_ID,
 		provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 		provider_event_id: providerEventId,
 		provider_event_payload_hash: hashProviderPayload(rawResult),
@@ -1496,7 +1496,7 @@ export const processC2BValidation = async (
 				"Daraja C2B validation binding skipped: Redis call failed; the confirmation is checked without it",
 				{
 					provider: {
-						provider: PaymentProviders.DARAJA,
+						provider: DARAJA_PROVIDER_ID,
 						providerTransactionId: callback.transaction_id,
 					},
 					error:
@@ -1574,7 +1574,7 @@ export const processC2BConfirmation = async (
 
 	const existingReceipt =
 		await context.internalAdapter.findPaymentReceiptByProviderTransactionId(
-			PaymentProviders.DARAJA,
+			DARAJA_PROVIDER_ID,
 			callback.transaction_id,
 		);
 
@@ -1720,7 +1720,7 @@ const processInterimResult = async (
 		`Daraja Result with ResultType ${result.result_type} is not final; changing nothing`,
 		{
 			provider: {
-				provider: PaymentProviders.DARAJA,
+				provider: DARAJA_PROVIDER_ID,
 				providerTransactionId: result.originator_conversation_id,
 			},
 		},
@@ -1750,7 +1750,7 @@ const refuseConversationMismatch = (
 		`Ignoring Daraja ${label} Result: ConversationID does not match the request`,
 		{
 			provider: {
-				provider: PaymentProviders.DARAJA,
+				provider: DARAJA_PROVIDER_ID,
 				providerTransactionId: originatorConversationId,
 			},
 		},
@@ -1819,14 +1819,14 @@ const processB2CResult = async (
 		);
 	if (payout && context.internalQueues) {
 		const providerEventId = hashProviderPayload({
-			provider: PaymentProviders.DARAJA,
+			provider: DARAJA_PROVIDER_ID,
 			kind: "payout.result",
 			originator_conversation_id: result.originator_conversation_id,
 			result_code: result.result_code,
 		});
 		const queued = await enqueuePayoutResult(context.internalQueues, {
 			payout_id: payout.id,
-			provider: PaymentProviders.DARAJA,
+			provider: DARAJA_PROVIDER_ID,
 			provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 			provider_event_id: providerEventId,
 			provider_event_payload_hash: hashProviderPayload({

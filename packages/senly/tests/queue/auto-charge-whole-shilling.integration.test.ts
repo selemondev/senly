@@ -5,7 +5,6 @@ import {
 	Currency,
 	EventsEnum,
 	InvoiceStatus,
-	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -132,7 +131,7 @@ describe.skipIf(skip !== null)(
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: phone },
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			const price = await kit.internalAdapter.createPrice(
 				priceCreateSchema.parse({

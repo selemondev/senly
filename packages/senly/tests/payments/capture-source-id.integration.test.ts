@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { PublicLogger } from "@senly/logger";
-import { Currency, LedgerAccount, PaymentProviders } from "@senly/shared";
+import { Currency, LedgerAccount } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -55,7 +55,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				currency: Currency.KES,
 				phone_number: "+254700000001",
 				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
+				provider: "DARAJA",
 			});
 			expect(intent.id.startsWith("pi_")).toBe(true);
 
