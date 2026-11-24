@@ -15,7 +15,10 @@ export const PaymentReceiptStatus = {
 export type PaymentReceiptStatus =
 	(typeof PaymentReceiptStatus)[keyof typeof PaymentReceiptStatus];
 
-export type PaymentReceiptEvent = { type: "SETTLE" } | { type: "NO_MATCH" };
+export type PaymentReceiptEvent =
+	| { type: "SETTLE" }
+	| { type: "NO_MATCH" }
+	| { type: "REVIEW" };
 
 interface PaymentReceiptTypes {
 	events: PaymentReceiptEvent;
@@ -39,6 +42,11 @@ export const paymentReceiptMachine = setup({
 					target: PaymentReceiptStatus.UNMATCHED,
 					description:
 						"the payment is checked but no intent, invoice or customer balance takes it",
+				},
+				REVIEW: {
+					target: PaymentReceiptStatus.NEEDS_REVIEW,
+					description:
+						"the verification schedule ends with no check that confirms the payment",
 				},
 			},
 		},
