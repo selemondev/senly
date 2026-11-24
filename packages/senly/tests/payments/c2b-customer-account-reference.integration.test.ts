@@ -24,6 +24,7 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+import { confirmedBy } from "@/test-support/settle-check";
 
 const skip = integrationUnavailableReason();
 
@@ -119,7 +120,11 @@ describe.skipIf(skip !== null)(
 
 		const settle = (body: C2BCallbackBody) =>
 			// SAFETY: settleC2BConfirmationBody reads only ctx.context and ctx.body from the endpoint context.
-			settleC2BConfirmationBody({ context, body } as never, body);
+			settleC2BConfirmationBody(
+				{ context, body } as never,
+				body,
+				confirmedBy("transaction_status"),
+			);
 
 		const moneyState = async (customerId: string) => {
 			const { rows } = await kit.pool.query<{

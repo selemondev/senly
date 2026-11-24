@@ -1,6 +1,7 @@
 import type { CreditNoteReason } from "@senly/shared";
 import type { ConnectionOptions, Queue } from "bullmq";
 
+import type { SettleCheckCounts } from "../payments/settle-check";
 import type { ProtectedC2BConfirmation } from "../providers/daraja/status-query";
 import type { RetryClass } from "../subscriptions/retry-policy";
 
@@ -126,6 +127,8 @@ export interface C2BTransactionStatusVerificationJobData {
 	attempt: number;
 	confirmation: ProtectedC2BConfirmation;
 	provider_callback_id?: string;
+	checks?: SettleCheckCounts;
+	retry?: boolean;
 }
 
 export interface C2BHeldConfirmationJobData {

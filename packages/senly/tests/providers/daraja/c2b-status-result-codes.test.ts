@@ -5,6 +5,7 @@ import { processTransactionStatusResult } from "@/core/providers/daraja/process"
 import {
 	isC2BContradicted,
 	issueTransactionStatusQuery,
+	isTransactionStatusQueryUnavailable,
 } from "@/core/providers/daraja/status-query";
 import type { PaymentContext } from "@/core/types/context";
 import type { C2BTransactionStatusVerificationJobData } from "@/core/types/queues.interface";
@@ -89,7 +90,9 @@ const run = async (resultCode: number | string, resultDesc: string) => {
 		) => {
 			rescheduled.push({ attempt: data.attempt, delayMs });
 		},
+		isUnavailable: isTransactionStatusQueryUnavailable,
 		storeUnverified: async () => undefined,
+		review: async () => null,
 	};
 	// SAFETY: the C2B branch reads only options.redis, secret and logger.
 	const context = {

@@ -32,7 +32,8 @@ type PaymentReceiptsMethodKeys =
 	| "findUnclaimedPaymentReceipts"
 	| "findPaymentReceiptsByReference"
 	| "claimPaymentReceipt"
-	| "recordPushPromptReceipt";
+	| "recordPushPromptReceipt"
+	| "reviewPaymentReceipt";
 
 const referenceCases = (reference: string) => [
 	...new Set([reference, reference.toLowerCase(), reference.toUpperCase()]),
@@ -49,6 +50,7 @@ const MOVE_INTO: Partial<
 > = {
 	SETTLED: "SETTLE",
 	UNMATCHED: "NO_MATCH",
+	NEEDS_REVIEW: "REVIEW",
 };
 
 const statusMove = (row: DbPaymentReceipt, target: PaymentReceiptStatus) => {
@@ -357,6 +359,24 @@ export const createPaymentReceiptsMethods = (
 						payment_intent_id: paymentIntentId,
 						...settlement(row, { payment_intent_id: paymentIntentId }),
 					},
+				);
+				return result ? paymentReceiptResponse(result) : null;
+			}),
+
+		reviewPaymentReceipt: async (receiptId, reason) =>
+			runWithTransaction(adapter, async () => {
+				const [row] = await findMany(
+					"payment_receipts",
+					[{ field: "id", value: receiptId }],
+					{ limit: 1, lock: "update" },
+				);
+				if (!row) return null;
+				const move = statusMove(row, "NEEDS_REVIEW");
+				if (move.status === undefined) return null;
+				const result = await update(
+					"payment_receipts",
+					[{ field: "id", value: receiptId }],
+					{ ...move, review_reason: reason },
 				);
 				return result ? paymentReceiptResponse(result) : null;
 			}),

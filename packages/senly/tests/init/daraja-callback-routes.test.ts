@@ -251,7 +251,7 @@ describe("Daraja callback routes over HTTP", () => {
 		expect(lookedUp(calls, "findInvoiceByNumber")).toEqual([]);
 	});
 
-	test("without Pull, queues a C2B confirmation for a Daraja status check instead of settling it", async () => {
+	test("without Pull, stores a C2B confirmation as a DETECTED receipt and queues a Daraja status check instead of settling it", async () => {
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "senly-initiator");
 		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "encrypted-credential");
 		const calls: AdapterCall[] = [];
@@ -260,7 +260,15 @@ describe("Daraja callback routes over HTTP", () => {
 			calls,
 			{ findInvoiceByNumber: { status: InvoiceStatus.OPEN, amount_due: 1000 } },
 			{ redis: createMemoryRedis() },
-			{ internalQueues: { payment: { add } } as never },
+			{
+				// SAFETY: the confirmation route only calls payment.add on the queues.
+				internalQueues: { payment: { add } } as never,
+				// SAFETY: runWithTransaction only calls transaction on this adapter; the fake internal adapter ignores the handle.
+				adapter: {
+					transaction: <T>(run: (trx: Record<string, never>) => Promise<T>) =>
+						run({}),
+				} as never,
+			},
 		);
 
 		const response = await post(
@@ -272,6 +280,7 @@ describe("Daraja callback routes over HTTP", () => {
 		expect(response.status).toBe(200);
 		expect(withoutCallbackLog(calls).map((call) => call.method)).toEqual([
 			"findPaymentReceiptByProviderTransactionId",
+			"createPaymentReceipt",
 		]);
 		expect(add).toHaveBeenCalledWith(
 			"payment:c2b_status_verify:DARAJA",

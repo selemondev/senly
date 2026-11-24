@@ -43,7 +43,6 @@ import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import type { InvoicePaymentOutcome } from "@/core/invoices/settle-invoice";
 import {
-	applySucceededPaymentToInvoice,
 	resumeAutomaticRefund,
 	runInvoicePaymentEffects,
 } from "@/core/invoices/settle-invoice";
@@ -51,8 +50,11 @@ import {
 	closeLiveAttempts,
 	settleUnsolicitedAttempt,
 } from "@/core/payments/attempts/attempt-rounds";
-import { C2B_STATUS_QUERY_AT_MS } from "@/core/payments/c2b-status-verification";
-import { postPaymentCapture } from "@/core/payments/capture";
+import {
+	C2B_STATUS_QUERY_AT_MS,
+	FINAL_CHECK_AT_MS,
+	UNVERIFIED_REVIEW_ATTEMPT,
+} from "@/core/payments/c2b-status-verification";
 import {
 	creditPaymentReceipt,
 	findStkPaymentIntentForReceipt,
@@ -71,6 +73,13 @@ import {
 	type PulledRecoveryOutcome,
 } from "@/core/payments/pull-sweeper";
 import { wakeRefundsAwaitingReceipt } from "@/core/payments/refund-reversal-claim";
+import {
+	assertConfirmedSettleCheck,
+	type ConfirmedSettleCheck,
+	foldSettleChecks,
+	type SettleCheck,
+} from "@/core/payments/settle-check";
+import { settleReceipt } from "@/core/payments/settle-receipt";
 import { scheduleStkPromptChargeChecks } from "@/core/payments/stk-prompt-charge-check";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
 import { DARAJA_CATALOG_NETWORK } from "@/core/providers/catalog";
@@ -118,6 +127,7 @@ import {
 	isConflictingC2BReceipt,
 	markC2BReceiptConflicting,
 	protectC2BConfirmation,
+	type ProtectedC2BConfirmation,
 	receiptC2BConfirmationBinding,
 	recordC2BConfirmationBinding,
 	restoreC2BConfirmation,
@@ -136,10 +146,6 @@ import {
 	isDarajaPullConfigured,
 	isDarajaTransactionStatusConfigured,
 } from "@/core/providers/daraja/utils";
-import {
-	isDevelopmentEnvironment,
-	providerEnvironment,
-} from "@/core/providers/load";
 import {
 	enqueueC2BConfirmationVerification,
 	enqueueC2BTransactionStatusVerification,
@@ -503,7 +509,9 @@ const creditC2BPaymentToBalance = async (
 	target: { customerId: string; invoice: InvoiceResponse | null },
 	existingReceipt: PaymentReceiptRecord | null,
 	paymentPhoneNumber: string,
+	check: ConfirmedSettleCheck,
 ): Promise<C2BConfirmationAtomicResult> => {
+	assertConfirmedSettleCheck(check);
 	const { invoice } = target;
 	if (
 		existingReceipt?.payment_intent_id ||
@@ -549,7 +557,9 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 	ctx: GenericEndpointContext,
 	result: C2BProcessResult,
 	paymentPhoneNumber: string,
+	check: SettleCheck,
 ): Promise<C2BConfirmationAtomicResult | null> => {
+	assertConfirmedSettleCheck(check);
 	if (
 		await isC2BConflictRecorded(
 			ctx.context.options.redis,
@@ -569,7 +579,10 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 						"DARAJA",
 						result.callback.transaction_id,
 					);
-				if (isConflictingC2BReceipt(existingReceipt)) {
+				if (
+					isConflictingC2BReceipt(existingReceipt) ||
+					existingReceipt?.status === "NEEDS_REVIEW"
+				) {
 					return null;
 				}
 				if (!result.invoice_id) {
@@ -591,6 +604,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 								{ customerId: topUpCustomer.id, invoice: null },
 								existingReceipt,
 								paymentPhoneNumber,
+								check,
 							)
 						: keepC2BPaymentUnmatched(ctx, result, null, existingReceipt);
 				}
@@ -633,6 +647,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 						{ customerId: invoice.customer_id, invoice },
 						existingReceipt,
 						paymentPhoneNumber,
+						check,
 					);
 				}
 				if (!paysInvoice) {
@@ -828,15 +843,6 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 					transactionCreated = true;
 				}
 
-				if (paymentIntentSucceeded) {
-					await postPaymentCapture(
-						ctx.context.adapter,
-						ctx.context.internalAdapter,
-						ctx.context,
-						paymentIntent,
-					);
-				}
-
 				if (transactionCreated) {
 					events.push({
 						type: EventsEnum.TRANSACTION_CREATED,
@@ -895,15 +901,12 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 					);
 				}
 
-				const invoicePayment = await applySucceededPaymentToInvoice(
-					ctx.context.internalAdapter,
+				const invoicePayment = await settleReceipt(ctx.context, {
+					check,
 					paymentIntent,
-					{
-						apiVersion: ctx.context.version,
-						requestId: `c2b:${result.callback.transaction_id}`,
-						refundUnapplied: paymentIntentSucceeded,
-					},
-				);
+					captured: paymentIntentSucceeded,
+					requestId: `c2b:${result.callback.transaction_id}`,
+				});
 				const currentInvoice =
 					invoicePayment?.invoice ??
 					(await ctx.context.internalAdapter.findInvoiceById(invoice.id));
@@ -970,6 +973,7 @@ const settleMatchedDarajaC2BPayment = async (
 	ctx: GenericEndpointContext,
 	result: C2BProcessResult,
 	paymentPhoneNumber: string,
+	check: SettleCheck,
 ) => {
 	const confirm = async () => {
 		try {
@@ -977,6 +981,7 @@ const settleMatchedDarajaC2BPayment = async (
 				ctx,
 				result,
 				paymentPhoneNumber,
+				check,
 			);
 		} catch (error) {
 			if (
@@ -993,6 +998,7 @@ const settleMatchedDarajaC2BPayment = async (
 				ctx,
 				result,
 				paymentPhoneNumber,
+				check,
 			);
 		}
 	};
@@ -1058,6 +1064,7 @@ export const confirmMatchedDarajaC2BPayment = async (
 	ctx: GenericEndpointContext,
 	result: C2BProcessResult,
 	paymentPhoneNumber: string,
+	check: SettleCheck,
 ) => {
 	const clockOwner = result.invoice_id
 		? await ctx.context.internalAdapter.findInvoiceById(result.invoice_id)
@@ -1069,7 +1076,7 @@ export const confirmMatchedDarajaC2BPayment = async (
 			ctx.context.internalAdapter,
 			clockOwner?.test_clock_id ?? null,
 		),
-		() => settleMatchedDarajaC2BPayment(ctx, result, paymentPhoneNumber),
+		() => settleMatchedDarajaC2BPayment(ctx, result, paymentPhoneNumber, check),
 	);
 };
 
@@ -1185,21 +1192,32 @@ const resolveC2BPaymentPhoneNumber = async (
 	);
 };
 
-export const c2bConfirmationVerification = (
-	simulated: boolean,
-): "pull" | "transaction_status" | "none" => {
-	if (simulated) return "none";
-	if (isDarajaPullConfigured()) return "pull";
-	return isDevelopmentEnvironment(providerEnvironment())
-		? "none"
-		: "transaction_status";
-};
+export const c2bConfirmationVerification = (): "pull" | "transaction_status" =>
+	isDarajaPullConfigured() ? "pull" : "transaction_status";
 
 export const settleC2BConfirmationBody = async (
 	ctx: GenericEndpointContext,
 	body: C2BCallbackBody,
+	check: SettleCheck,
 	confirmedPayerMsisdn?: string,
 ): Promise<PulledRecoveryOutcome> => {
+	assertConfirmedSettleCheck(check);
+	const reviewed =
+		await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
+			"DARAJA",
+			body.TransID,
+		);
+	if (reviewed?.status === "NEEDS_REVIEW") {
+		ctx.context.logger.warn(
+			"Daraja C2B payment was confirmed after its receipt moved to review; nothing is posted until an operator resolves the receipt",
+			{
+				code: "DARAJA_C2B_RECEIPT_IN_REVIEW",
+				transactionId: body.TransID,
+				reviewReason: reviewed.review_reason,
+			},
+		);
+		return "unmatched";
+	}
 	const processed = await processC2BConfirmation(ctx.context, body);
 	const result =
 		confirmedPayerMsisdn && !processed.callback.normalized_msisdn
@@ -1242,6 +1260,7 @@ export const settleC2BConfirmationBody = async (
 						result.callback,
 					)
 				: (result.callback.normalized_msisdn ?? result.callback.msisdn),
+			check,
 		);
 		return !confirmation
 			? "duplicate"
@@ -1263,6 +1282,7 @@ export const settleC2BConfirmationBody = async (
 								receiptId,
 								(current) =>
 									isConflictingC2BReceipt(current) ||
+									current.status === "NEEDS_REVIEW" ||
 									!isUnverifiedPaymentReceipt(current)
 										? null
 										: {
@@ -1422,7 +1442,26 @@ export const recoverPulledC2BTransaction = (
 	ctx: GenericEndpointContext,
 	pull: ParsedPullTransaction,
 ): Promise<PulledRecoveryOutcome> =>
-	settleC2BConfirmationBody(ctx, buildC2BConfirmationFromPull(pull));
+	settleC2BConfirmationBody(
+		ctx,
+		buildC2BConfirmationFromPull(pull),
+		foldSettleChecks([{ source: "pull", outcome: "confirmed" }]),
+	);
+
+const scheduleUnverifiedReceiptReview = (
+	queues: InternalQueues,
+	transactionId: string,
+	confirmation: ProtectedC2BConfirmation,
+) =>
+	enqueueC2BTransactionStatusVerification(
+		queues,
+		{
+			transaction_id: transactionId,
+			attempt: UNVERIFIED_REVIEW_ATTEMPT,
+			confirmation,
+		},
+		{ delay: FINAL_CHECK_AT_MS },
+	);
 
 export const settleHeldC2BConfirmation = async (
 	ctx: GenericEndpointContext,
@@ -1459,13 +1498,10 @@ export const settleHeldC2BConfirmation = async (
 		});
 		return "duplicate";
 	}
-	const configured = c2bConfirmationVerification(false);
-	const verification =
-		configured === "pull" &&
-		isBeyondPullLookback(callback.transaction_time, now().getTime())
-			? "transaction_status"
-			: configured;
-	if (verification === "pull") {
+	if (
+		c2bConfirmationVerification() === "pull" &&
+		!isBeyondPullLookback(callback.transaction_time, now().getTime())
+	) {
 		await enqueueC2BConfirmationVerification(queues, {
 			transaction_id: callback.transaction_id,
 			transaction_time: callback.transaction_time,
@@ -1477,38 +1513,31 @@ export const settleHeldC2BConfirmation = async (
 		});
 		return "verifying";
 	}
-	if (verification === "transaction_status") {
-		if (isDarajaTransactionStatusConfigured()) {
-			await enqueueC2BTransactionStatusVerification(
-				queues,
-				{
-					transaction_id: held.transaction_id,
-					attempt: 1,
-					confirmation: held.confirmation,
-					...providerCallbackField,
-				},
-				{ delay: C2B_STATUS_QUERY_AT_MS[1] },
-			);
-			return "verifying";
-		}
-		await recordUnverifiedC2BConfirmation(
-			ctx,
-			body,
-			"verification_unavailable",
+	if (isDarajaTransactionStatusConfigured()) {
+		await enqueueC2BTransactionStatusVerification(
+			queues,
+			{
+				transaction_id: held.transaction_id,
+				attempt: 1,
+				confirmation: held.confirmation,
+				...providerCallbackField,
+			},
+			{ delay: C2B_STATUS_QUERY_AT_MS[1] },
 		);
-		await recordCallbackOutcome(ctx.context, held.provider_callback_id, {
-			...(await c2bReceiptLinks(ctx.context, held.transaction_id)),
-			outcome: ProviderCallbackOutcome.UNMATCHED,
-			outcome_code: "verification_unavailable",
-		});
-		return "unmatched";
+		return "verifying";
 	}
-	const outcome = await settleC2BConfirmationBody(ctx, body);
+	await recordUnverifiedC2BConfirmation(ctx, body, "verification_unavailable");
+	await scheduleUnverifiedReceiptReview(
+		queues,
+		held.transaction_id,
+		held.confirmation,
+	);
 	await recordCallbackOutcome(ctx.context, held.provider_callback_id, {
 		...(await c2bReceiptLinks(ctx.context, held.transaction_id)),
-		outcome: PULLED_RECOVERY_OUTCOMES[outcome],
+		outcome: ProviderCallbackOutcome.UNMATCHED,
+		outcome_code: "verification_unavailable",
 	});
-	return outcome;
+	return "unmatched";
 };
 
 export const receiveDarajaC2BValidation = () =>
@@ -1872,10 +1901,10 @@ export const receiveDarajaC2BConfirmation = () =>
 
 				const simulated = fromSimulator(ctx);
 				const held = !simulated && !ctx.context.paymentRegistry.has("DARAJA");
-				const verification = c2bConfirmationVerification(simulated);
-				const verifyWithPull = verification === "pull";
+				const verifyWithPull =
+					!simulated && c2bConfirmationVerification() === "pull";
 				const result = await processC2BConfirmation(ctx.context, ctx.body, {
-					holdForVerification: held || verification !== "none",
+					holdForVerification: !simulated,
 				});
 				providerLog.set({
 					provider: {
@@ -2061,6 +2090,14 @@ export const receiveDarajaC2BConfirmation = () =>
 								c2bCallbackSchema.parse(ctx.body),
 								"verification_unavailable",
 							);
+							await scheduleUnverifiedReceiptReview(
+								ctx.context.internalQueues,
+								result.callback.transaction_id,
+								protectC2BConfirmation(
+									c2bCallbackSchema.parse(ctx.body),
+									ctx.context.secret,
+								),
+							);
 							callbackOutcome =
 								stored === "duplicate"
 									? {
@@ -2095,6 +2132,13 @@ export const receiveDarajaC2BConfirmation = () =>
 									payment_receipt_id: receipt.id,
 									payment_intent_id: receipt.payment_intent_id ?? undefined,
 								};
+							}
+							if (!receipt) {
+								await recordUnverifiedC2BConfirmation(
+									ctx,
+									c2bCallbackSchema.parse(ctx.body),
+									"no_transaction_status_result",
+								);
 							}
 							const queuedStatusCheck =
 								await enqueueC2BTransactionStatusVerification(
@@ -2178,6 +2222,16 @@ export const receiveDarajaC2BConfirmation = () =>
 							c2bCallbackSchema.parse(ctx.body),
 							"verification_unavailable",
 						);
+						if (ctx.context.internalQueues) {
+							await scheduleUnverifiedReceiptReview(
+								ctx.context.internalQueues,
+								result.callback.transaction_id,
+								protectC2BConfirmation(
+									c2bCallbackSchema.parse(ctx.body),
+									ctx.context.secret,
+								),
+							);
+						}
 						callbackOutcome =
 							stored === "duplicate"
 								? {
@@ -2202,6 +2256,7 @@ export const receiveDarajaC2BConfirmation = () =>
 						);
 					}
 				} else if (
+					simulated &&
 					result.matched &&
 					(result.invoice_id || result.customer_id)
 				) {
@@ -2232,6 +2287,7 @@ export const receiveDarajaC2BConfirmation = () =>
 							ctx,
 							result,
 							paymentPhoneNumber,
+							foldSettleChecks([{ source: "simulator", outcome: "confirmed" }]),
 						);
 						if (!confirmation) {
 							callbackOutcome = {

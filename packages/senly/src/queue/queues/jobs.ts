@@ -349,7 +349,7 @@ export const enqueueC2BTransactionStatusVerification = async (
 		data,
 	};
 	return queues.payment.add("payment:c2b_status_verify:DARAJA", jobData, {
-		jobId: `c2b-status-verify-${data.transaction_id}-${data.attempt}`,
+		jobId: `c2b-status-verify-${data.transaction_id}-${data.attempt}${data.retry ? `-u${data.checks?.unavailable_checks ?? 0}` : ""}`,
 		...opts,
 	});
 };

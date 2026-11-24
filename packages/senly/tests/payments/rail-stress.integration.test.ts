@@ -82,6 +82,7 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+import { confirmedBy } from "@/test-support/settle-check";
 import {
 	seedStkPrompt,
 	seedStkRound,
@@ -388,6 +389,7 @@ describe.skipIf(skip !== null)(
 					{ context, body } as never,
 					result,
 					result.callback.normalized_msisdn ?? result.callback.msisdn,
+					confirmedBy("transaction_status"),
 				);
 			} else if (!result.duplicate) {
 				await recoverPulledC2BTransaction({ context } as never, {

@@ -1,12 +1,21 @@
 import { ProviderCallbackOutcome } from "@senly/shared";
 
+import { now } from "@/core/context/clock";
+import {
+	countSettleCheck,
+	foldSettleChecks,
+	UNAVAILABLE_CHECK_RETRY_MS,
+} from "@/core/payments/settle-check";
 import type { CallbackLogContext } from "@/core/providers/daraja/callback-log";
 import {
 	c2bReceiptLinks,
 	recordCallbackOutcome,
 } from "@/core/providers/daraja/callback-log";
 import type { UnverifiedC2BReason } from "@/core/providers/daraja/status-query";
-import type { InternalAdapter } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PaymentReceiptRecord,
+} from "@/core/types/context";
 import type { C2BTransactionStatusVerificationJobData } from "@/core/types/queues.interface";
 
 const MINUTE_MS = 60_000;
@@ -26,7 +35,8 @@ export const C2B_STATUS_QUERY_AT_MS = [
 const STORE_UNVERIFIED_ATTEMPT = C2B_STATUS_QUERY_AT_MS.indexOf(
 	STORE_UNVERIFIED_AT_MS,
 );
-const FINAL_CHECK_AT_MS = 20 * HOUR_MS + 10 * MINUTE_MS;
+export const FINAL_CHECK_AT_MS = 20 * HOUR_MS + 10 * MINUTE_MS;
+export const UNVERIFIED_REVIEW_ATTEMPT = C2B_STATUS_QUERY_AT_MS.length;
 
 export type C2BStatusVerificationOutcome =
 	| "settled"
@@ -34,6 +44,7 @@ export type C2BStatusVerificationOutcome =
 	| "stored_unverified"
 	| "contradicted"
 	| "conflicting"
+	| "unavailable"
 	| "unsettled";
 
 export interface VerifyC2BWithTransactionStatusDeps {
@@ -41,6 +52,7 @@ export interface VerifyC2BWithTransactionStatusDeps {
 	isContradicted: (transactionId: string) => Promise<boolean>;
 	isConflicting: (transactionId: string) => Promise<boolean>;
 	query: (job: C2BTransactionStatusVerificationJobData) => Promise<unknown>;
+	isUnavailable: (error: Error) => boolean;
 	reschedule: (
 		data: C2BTransactionStatusVerificationJobData,
 		delayMs: number,
@@ -49,6 +61,9 @@ export interface VerifyC2BWithTransactionStatusDeps {
 		job: C2BTransactionStatusVerificationJobData,
 		reason: UnverifiedC2BReason,
 	) => Promise<unknown>;
+	review: (
+		job: C2BTransactionStatusVerificationJobData,
+	) => Promise<PaymentReceiptRecord | null>;
 	logger?: {
 		warn: (message: string, fields?: Record<string, unknown>) => void;
 		error: (message: string, fields?: Record<string, unknown>) => void;
@@ -94,10 +109,12 @@ export const verifyC2BWithTransactionStatus = async (
 		return "contradicted";
 	}
 
-	const queryAt = C2B_STATUS_QUERY_AT_MS[job.attempt];
-	if (queryAt === undefined) {
+	const endSchedule = async () => {
+		const reviewed = await deps.review(job);
 		deps.logger?.error(
-			"C2B verification: no Transaction Status Result settled the payment within 20 hours",
+			reviewed
+				? "C2B verification: no Transaction Status Result settled the payment within 20 hours; the receipt moved to review as unverified"
+				: "C2B verification: no Transaction Status Result settled the payment within 20 hours",
 			{
 				code: "DARAJA_C2B_VERIFICATION_UNAVAILABLE",
 				transactionId: job.transaction_id,
@@ -105,10 +122,13 @@ export const verifyC2BWithTransactionStatus = async (
 				attempt: job.attempt,
 			},
 		);
-		return "unsettled";
-	}
+		return "unsettled" as const;
+	};
 
-	if (job.attempt === STORE_UNVERIFIED_ATTEMPT) {
+	const queryAt = C2B_STATUS_QUERY_AT_MS[job.attempt];
+	if (queryAt === undefined) return endSchedule();
+
+	if (job.attempt === STORE_UNVERIFIED_ATTEMPT && !job.retry) {
 		await deps.storeUnverified(job, "no_transaction_status_result");
 		deps.logger?.warn(
 			"C2B verification: no Transaction Status Result confirmed the payment yet; stored as an unmatched receipt",
@@ -120,9 +140,11 @@ export const verifyC2BWithTransactionStatus = async (
 		);
 	}
 
+	let ran = true;
 	try {
 		await deps.query(job);
 	} catch (error) {
+		ran = !(error instanceof Error && deps.isUnavailable(error));
 		deps.logger?.warn(
 			"C2B verification: the Daraja transaction status query failed",
 			{
@@ -133,13 +155,67 @@ export const verifyC2BWithTransactionStatus = async (
 		);
 	}
 
+	const check = foldSettleChecks([
+		{
+			source: "transaction_status",
+			outcome: ran ? "inconclusive" : "unavailable",
+		},
+	]);
+	const { counts, alert } = countSettleCheck(
+		job.checks,
+		check,
+		now().getTime(),
+	);
+	if (alert) {
+		deps.logger?.error(
+			"Settle checks for this payment could not run for 30 minutes; the payment network is unreachable",
+			{
+				code: "PAYMENT_NETWORK_CHECKS_UNAVAILABLE",
+				source: "transaction_status",
+				transactionId: job.transaction_id,
+				unavailableChecks: counts.unavailable_checks,
+				since: new Date(
+					counts.unavailable_since ?? counts.first_checked_at,
+				).toISOString(),
+			},
+		);
+	}
+
+	if (check.outcome === "unavailable") {
+		if (now().getTime() - counts.first_checked_at >= FINAL_CHECK_AT_MS) {
+			return endSchedule();
+		}
+		await deps.reschedule(
+			{ ...job, checks: counts, retry: true },
+			UNAVAILABLE_CHECK_RETRY_MS,
+		);
+		return "unavailable";
+	}
+
 	await deps.reschedule(
-		{ ...job, attempt: job.attempt + 1 },
+		{ ...job, attempt: job.attempt + 1, checks: counts, retry: false },
 		(C2B_STATUS_QUERY_AT_MS[job.attempt + 1] ?? FINAL_CHECK_AT_MS) - queryAt,
 	);
-	return job.attempt === STORE_UNVERIFIED_ATTEMPT
+	return job.attempt === STORE_UNVERIFIED_ATTEMPT && !job.retry
 		? "stored_unverified"
 		: "rescheduled";
+};
+
+export const reviewUnverifiedC2BReceipt = async (
+	internalAdapter: Pick<
+		InternalAdapter,
+		"findPaymentReceiptByProviderTransactionId" | "reviewPaymentReceipt"
+	>,
+	transactionId: string,
+) => {
+	const receipt =
+		await internalAdapter.findPaymentReceiptByProviderTransactionId(
+			"DARAJA",
+			transactionId,
+		);
+	return receipt
+		? internalAdapter.reviewPaymentReceipt(receipt.id, "unverified")
+		: null;
 };
 
 export const recordC2BStatusVerificationOutcome = async (

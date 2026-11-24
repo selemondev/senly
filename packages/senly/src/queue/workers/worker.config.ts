@@ -60,6 +60,7 @@ import {
 } from "@/core/payments/attempts/attempt-rounds";
 import {
 	recordC2BStatusVerificationOutcome,
+	reviewUnverifiedC2BReceipt,
 	verifyC2BWithTransactionStatus,
 } from "@/core/payments/c2b-status-verification";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
@@ -112,6 +113,7 @@ import {
 	isC2BConfirmationConflicting,
 	isC2BContradicted,
 	issueTransactionStatusQuery,
+	isTransactionStatusQueryUnavailable,
 	restoreC2BConfirmation,
 } from "@/core/providers/daraja/status-query";
 import { isDarajaPullConfigured } from "@/core/providers/daraja/utils";
@@ -1700,6 +1702,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								enqueueC2BTransactionStatusVerification(queues, data, {
 									delay,
 								}),
+							isUnavailable: isTransactionStatusQueryUnavailable,
 							storeUnverified: (data, reason) =>
 								recordUnverifiedC2BConfirmation(
 									{ context: deps.context } as GenericEndpointContext,
@@ -1709,6 +1712,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 										deps.context.logger,
 									),
 									reason,
+								),
+							review: (data) =>
+								reviewUnverifiedC2BReceipt(
+									internalAdapter,
+									data.transaction_id,
 								),
 						});
 						await recordC2BStatusVerificationOutcome(
