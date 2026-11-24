@@ -36,6 +36,11 @@ export const main = defineCommand({
 			group: "Database",
 			load: () => import("./commands/generate").then((m) => m.default),
 		},
+		rehash: {
+			summary: "Recompute payer hashes after the instance secret changes",
+			group: "Database",
+			load: () => import("./commands/rehash").then((m) => m.default),
+		},
 		listen: {
 			summary: "Forward webhook events to the app",
 			group: "Test payments",

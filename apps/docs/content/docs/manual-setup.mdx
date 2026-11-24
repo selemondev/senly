@@ -65,7 +65,7 @@ REDIS_URL=redis://localhost:6379
 SENLY_WEBHOOK_SECRET=
 ```
 
-`SENLY_WEBHOOK_SECRET` signs every webhook delivery and seals per-endpoint secrets. It is base64 or base64url of 24 to 64 bytes, with or without the `whsec_` prefix; `openssl rand -hex 32` gives 48 bytes. Any other value stops the server at startup with `INVALID_INSTANCE_WEBHOOK_SECRET`. Changing it requires rotating every endpoint that has its own secret; the CLI [doctor](/docs/cli#doctor) command reports endpoint secrets that no longer open. Changing it also invalidates every benefit portal link and the stored Discord and GitHub access tokens, and paybill payments still being verified at that moment may be flagged as conflicting.
+`SENLY_WEBHOOK_SECRET` signs every webhook delivery and seals per-endpoint secrets. It is base64 or base64url of 24 to 64 bytes, with or without the `whsec_` prefix; `openssl rand -hex 32` gives 48 bytes. Any other value stops the server at startup with `INVALID_INSTANCE_WEBHOOK_SECRET`. Changing it requires rotating every endpoint that has its own secret; the CLI [doctor](/docs/cli#doctor) command reports endpoint secrets that no longer open. Changing it also invalidates every benefit portal link and the stored Discord and GitHub access tokens, and paybill payments still being verified at that moment may be flagged as conflicting. After the change, run the CLI [rehash](/docs/cli#rehash) command to rewrite the payer hash of every payment method with the new secret.
 
 </Step>
 <Step>

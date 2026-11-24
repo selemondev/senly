@@ -32,6 +32,7 @@ The CLI runs on Node 24 or later and on Bun. Add `--help` to any command to list
 | [`init`](#init)         | Adds billing to your app: billing file, route, env and packages |
 | [`migrate`](#migrate)   | Updates your database to match your billing file                |
 | [`generate`](#generate) | Writes the same changes to a SQL migration file instead         |
+| [`rehash`](#rehash)     | Rewrites payer hashes after `SENLY_WEBHOOK_SECRET` changes      |
 | [`doctor`](#doctor)     | Checks your setup and says how to fix what's wrong              |
 | [`listen`](#listen)     | Streams your dev server's payment events as they happen         |
 | [`trigger`](#trigger)   | Runs a test payment through your dev server                     |
@@ -303,6 +304,8 @@ On PostgreSQL, new enum values are committed first and everything else runs in o
 Every migration ends by recording the tables your billing file declares, and who declares them, in a `senly_tables` table, shown as one change: `Record Senly's tables in senly_tables`. A database migrated before Senly kept that record gets it on its next `migrate`.
 
 Some upgrades also move existing rows. `migrate` runs these migration steps after the table changes and records each one by id in a `senly_migrations` table, with the time it ran. A recorded step never runs again. A step stopped part-way keeps the rows it wrote, and the next `migrate` finishes it. `migrate --dry-run` lists the steps still to run under `Pending steps`. With `--json`, `migration.steps` holds the ids of the steps that ran, or of the pending steps on a dry run.
+
+One step stores a payer hash on each payment method saved before payment methods had one. The hash is keyed by `SENLY_WEBHOOK_SECRET`, or the `secret` option, so `migrate` reads the same secret as your app. Without one, that step stops with `missing_secret` and changes nothing.
 
 `migrate` refuses, with exit code `3`, when a change would lose data or can't be made safely:
 
@@ -664,6 +667,28 @@ yarn dlx @senly/cli migrate
 ```bash tab="bun"
 bunx @senly/cli migrate
 ```
+
+## rehash
+
+Each payment method stores a hash of its payer, the phone number or wallet address, keyed by `SENLY_WEBHOOK_SECRET`. After you change that secret, the stored hashes no longer match. Once every server runs with the new secret, run `rehash` to rewrite them with it:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli rehash
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli rehash
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli rehash
+```
+
+```bash tab="bun"
+bunx @senly/cli rehash
+```
+
+`rehash` reads the payment methods 1,000 at a time and rewrites only the hashes that differ. You can stop it and run it again: the second run continues where the first stopped. It ends with `Rewrote the payer hash of 12 payment methods.`; with `--json` the count is in `rehash.rehashed`. It takes the same lock as `migrate`, so it refuses to start while a migration runs. Without `SENLY_WEBHOOK_SECRET` or the `secret` option it stops with `missing_secret` and exit code `2`.
 
 ## doctor
 

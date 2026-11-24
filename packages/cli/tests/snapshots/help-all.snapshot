@@ -504,6 +504,7 @@
                     "secret",
                     "packages",
                     "database",
+                    "decimals",
                     "redis",
                     "schema",
                     "migration",
@@ -1197,6 +1198,59 @@
         "required": [
           "migration",
           "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "rehash"
+      ],
+      "summary": "Recompute payer hashes after the instance secret changes",
+      "group": "Database",
+      "aliases": [],
+      "usage": "rehash [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli rehash"
+      ],
+      "notes": [
+        "Payment methods store a hash of the payer keyed by SENLY_WEBHOOK_SECRET. Run rehash after changing that secret, once every server runs with the new one.",
+        "It reads the payment methods 1,000 at a time and rewrites only the hashes that differ, so running it again after a stop continues where it left off."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "rehash": {
+            "type": "object",
+            "properties": {
+              "rehashed": {
+                "type": "integer",
+                "description": "Payment methods whose payer hash was rewritten"
+              }
+            },
+            "required": [
+              "rehashed"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "rehash"
         ],
         "additionalProperties": false
       }
