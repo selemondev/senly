@@ -103,7 +103,6 @@ export const postPaymentCapture = async (
 		provider: string;
 		invoice_id?: string | null;
 	},
-	sourceId: string,
 ) => {
 	let applied: number | undefined;
 	if (paymentIntent.invoice_id) {
@@ -136,7 +135,7 @@ export const postPaymentCapture = async (
 			settlementExcess:
 				quantizeToShillingMinorUnits(paymentIntent.amount) -
 				paymentIntent.amount,
-			sourceId,
+			sourceId: stripPrefix(paymentIntent.id),
 			transactionId: await findPaymentTransactionId(
 				internalAdapter,
 				paymentIntent.id,
