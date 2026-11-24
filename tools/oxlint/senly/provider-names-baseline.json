@@ -7,11 +7,7 @@
     "mpesa",
     "stk"
   ],
-  "packages/errors/src/constants/index.ts": ["daraja"],
-  "packages/errors/src/index.ts": ["b2c", "daraja", "mpesa", "resultcode"],
-  "packages/errors/src/providers/utils/index.ts": ["daraja"],
-  "packages/errors/src/shared/index.ts": ["daraja", "mpesa", "shortcode"],
-  "packages/errors/src/types/index.ts": ["daraja"],
+  "packages/errors/src/index.ts": ["b2c", "daraja", "mpesa"],
   "packages/senly/src/api/index.ts": ["c2b", "daraja"],
   "packages/senly/src/api/middlewares/rate-limit.ts": ["daraja"],
   "packages/senly/src/api/routes/agents/index.ts": ["mpesa"],
@@ -83,7 +79,6 @@
   "packages/senly/src/db/adapters/internal/payouts.ts": ["daraja"],
   "packages/senly/src/db/adapters/internal/provider-records.ts": [
     "daraja",
-    "resultcode",
     "stk"
   ],
   "packages/senly/src/db/adapters/internal/responses/delivery.ts": [
@@ -106,12 +101,10 @@
   "packages/senly/src/payments/credit-payment-receipt.ts": [
     "c2b",
     "daraja",
-    "resultcode",
     "stk"
   ],
   "packages/senly/src/payments/external-reversal.ts": ["mpesa"],
   "packages/senly/src/payments/money-scale.ts": ["daraja", "mpesa"],
-  "packages/senly/src/payments/payment-error.ts": ["daraja"],
   "packages/senly/src/payments/payment-transaction.ts": ["daraja", "stk"],
   "packages/senly/src/payments/progress-events.ts": ["mpesa"],
   "packages/senly/src/payments/provider-metadata.ts": [
@@ -194,13 +187,7 @@
   "packages/senly/src/test-clocks/advance.ts": ["daraja"],
   "packages/senly/src/test-clocks/drain.ts": ["daraja"],
   "packages/senly/src/tracing/index.ts": ["daraja", "resultcode"],
-  "packages/senly/src/types/context/index.ts": ["resultcode", "stk"],
-  "packages/senly/src/types/db/schema/db.ts": [
-    "b2c",
-    "c2b",
-    "resultcode",
-    "stk"
-  ],
+  "packages/senly/src/types/context/index.ts": ["stk"],
   "packages/senly/src/types/init.ts": ["b2c", "daraja", "mpesa"],
   "packages/senly/src/types/queues.interface.ts": [
     "c2b",
