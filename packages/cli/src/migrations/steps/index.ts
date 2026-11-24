@@ -8,6 +8,7 @@ import {
 	paymentReceiptKey,
 	paymentReceiptStatusBackfill,
 } from "./2026-11-24-01-payment-receipt-status";
+import { payerHashes } from "./2026-11-24-04-payer-hashes";
 
 export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	providerLedgerAccounts,
@@ -17,4 +18,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	paymentReceiptColumns,
 	paymentReceiptStatusBackfill,
 	paymentReceiptKey,
+	payerHashes,
 ];

@@ -10,6 +10,11 @@ export interface StepStatement {
 	done?(query: QueryFn): Promise<boolean>;
 }
 
+export interface StepWrite {
+	done(query: QueryFn): Promise<boolean>;
+	run(query: QueryFn): Promise<void>;
+}
+
 export interface StepWindow {
 	after: string;
 	upTo: string;
@@ -22,5 +27,10 @@ export interface MigrationStep {
 	retires?: readonly string[];
 	window?: { table: string; size: number };
 	statements(dialect: SqlDialect, window: StepWindow | null): StepStatement[];
+	keyedWrites?(
+		dialect: SqlDialect,
+		window: StepWindow | null,
+		instanceSecret: string,
+	): StepWrite[];
 	isApplied(query: QueryFn, dialect: SqlDialect): Promise<boolean>;
 }

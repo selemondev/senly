@@ -1,7 +1,7 @@
 import type { PlannedStatement, QueryFn } from "@senly/schema/engine";
 
 import { reportCancel } from "../core/abort";
-import type { LoadedConfig } from "../core/config";
+import { instanceSecret, type LoadedConfig } from "../core/config";
 import { CliError, nextStep } from "../core/errors";
 import { plain } from "../core/redact";
 import { cli } from "../core/runner";
@@ -42,6 +42,7 @@ const stepRunFor = (
 	steps: MIGRATION_STEPS,
 	schemaTables: schemaTablesOf(loaded),
 	rerun,
+	instanceSecret: instanceSecret(process.env, loaded) ?? undefined,
 });
 
 export const migrationSteps = () => {

@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import {
-	maskPayer,
-	payerFits,
-	payerHash,
-} from "@/core/payments/payer-identifier";
+import { maskPayer, payerFits } from "@/core/payments/payer-identifier";
+import { payerHash } from "@/core/security/instance-key";
 
 const WALLET = "0x52908400098527886E0F7030069857D2E4169EE7";
 

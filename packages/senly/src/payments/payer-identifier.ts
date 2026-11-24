@@ -1,8 +1,5 @@
-import { createHmac } from "node:crypto";
-
 import type { ProviderPayer } from "@/core/payments/contract/network";
 import { MASK, maskPhoneNumber } from "@/core/payments/progress-events";
-import { deriveInstanceKey } from "@/core/security/instance-key";
 
 export type PayerIdentifierType = ProviderPayer["type"];
 
@@ -31,11 +28,3 @@ export const maskPayer = (payer: PayerIdentifier): string => {
 		? MASK
 		: `${payer.value.slice(0, ADDRESS_HEAD)}${MASK}${payer.value.slice(-ADDRESS_TAIL)}`;
 };
-
-export const payerHash = (
-	instanceSecret: string,
-	payer: PayerIdentifier,
-): string =>
-	createHmac("sha256", deriveInstanceKey(instanceSecret, "payer-identifier"))
-		.update(`${payer.type}:${payer.value}`)
-		.digest("hex");

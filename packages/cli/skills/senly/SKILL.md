@@ -75,6 +75,7 @@ document, and `--help --json`, which prints its arguments, options and result.
   Examples: `npx @senly/cli migrate --dry-run`, `npx @senly/cli migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b`.
 - `npx @senly/cli generate`: Write billing file changes to a migration file. Options: `--name <NAME>`, `-o, --output <PATH>`, `--rename <VALUE>`, `-y, --yes`.
   Examples: `npx @senly/cli generate --name add_invoices --yes`, `npx @senly/cli generate --output senly/migrations/init.sql --yes`.
+- `npx @senly/cli rehash`: Recompute payer hashes after the instance secret changes.
 - `npx @senly/cli listen`: Forward webhook events to the app. Options: `--forward-to <URL>`, `--secret <VALUE>`, `--timeout <DURATION>`, `--url <URL>`.
   Examples: `npx @senly/cli listen --forward-to http://localhost:3000/webhooks`, `npx @senly/cli listen --json --url http://localhost:3000`.
 - `npx @senly/cli trigger <event>`: Send a test event through the running app. Options: `--allow-remote`, `--phone <PHONE>`, `--url <URL>`.
