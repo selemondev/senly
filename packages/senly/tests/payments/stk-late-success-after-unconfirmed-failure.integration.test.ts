@@ -20,6 +20,7 @@ import {
 import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -123,6 +124,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					logger: { debug() {}, info() {}, warn() {}, error() {} },
 					internalAdapter: kit.internalAdapter,
 					adapter: kit.adapter,
+					paymentRegistry: createTestPaymentRegistry(),
 				} as never,
 				kit.internalAdapter,
 				kit.adapter,
