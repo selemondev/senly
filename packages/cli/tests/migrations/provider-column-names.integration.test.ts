@@ -167,6 +167,13 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				receiver_account_id: "600000",
 				payer_phone_number: "254708374149",
 				raw_payload: "{}",
+				status: "SETTLED",
+				status_changes: "[]",
+				network: "mpesa",
+				asset_id: "KES",
+				asset_amount: "150000",
+				account: "600000",
+				occurred_at: succeededAt,
 			});
 			await db.insert("refunds", {
 				id: ids.refund,

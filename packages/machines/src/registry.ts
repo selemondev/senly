@@ -12,6 +12,7 @@ import { paymentAttemptLifecycle } from "./payment_attempt/payment_attempt.trans
 import { paymentInstanceModeLifecycle } from "./payment_instance_mode/payment_instance_mode.transition.machine";
 import { paymentIntentLifecycle } from "./payment_intent/payment_intent.transition.machine";
 import { paymentMatchKeyLifecycle } from "./payment_match_key/payment_match_key.transition.machine";
+import { paymentReceiptLifecycle } from "./payment_receipt/payment_receipt.transition.machine";
 import { payoutLifecycle } from "./payout/payout.transition.machine";
 import { providerCallbackOutcomeLifecycle } from "./provider_callback_outcome/provider_callback_outcome.transition.machine";
 import { providerWatchCursorLifecycle } from "./provider_watch_cursor/provider_watch_cursor.transition.machine";
@@ -49,6 +50,7 @@ export const lifecycles = {
 /** Every lifecycle of an internal record that the API does not serve, keyed by record. */
 export const internalLifecycles = {
 	payment_attempt: paymentAttemptLifecycle,
+	payment_receipt: paymentReceiptLifecycle,
 	payment_match_key: paymentMatchKeyLifecycle,
 	migration_step: migrationStepLifecycle,
 	payment_instance_mode: paymentInstanceModeLifecycle,

@@ -126,6 +126,9 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				payer_is_masked: false,
 				payment_intent_id: `pi_${intentId}`,
 				raw_payload: {},
+				network: "mpesa",
+				asset_id: "KES",
+				asset_amount: "150000",
 			});
 
 		const createAttempt = async (testClockId: string | null) => {
@@ -317,6 +320,9 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				payer_phone_number: "254708374149",
 				payer_is_masked: false,
 				raw_payload: {},
+				network: "mpesa",
+				asset_id: "KES",
+				asset_amount: "150000",
 			});
 
 			await expect(

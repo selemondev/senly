@@ -143,6 +143,7 @@ import {
 	recordStkAttemptPrompt,
 	releaseStkAttempt,
 	settleStkAttempt,
+	stkAttemptAccount,
 	stkSendPhase,
 	type StkSendPhase,
 } from "@/core/payments/attempts/attempt-rounds";
@@ -245,6 +246,7 @@ import {
 	DARAJA_NETWORK_ID,
 	DARAJA_PROVIDER_ID,
 	type DarajaAdapter,
+	formatDarajaTimestamp,
 	isDarajaAdapter,
 	isDarajaRefusal,
 	mapStkQueryResult,
@@ -531,6 +533,36 @@ export const storedProviderPayload = async (
 			)
 		: null;
 	return serializeProviderPayload(stored?.body ?? summary);
+};
+
+const recordVerifiedStkReceipt = (
+	internalAdapter: InternalAdapter,
+	paymentIntent: PaymentIntentResponse,
+	receiptNumber: string,
+) => {
+	const completedAt =
+		paymentIntent.completed_at ?? Math.floor(now().getTime() / 1000);
+	const charged = quantizeToShillingMinorUnits(paymentIntent.amount);
+	return internalAdapter.recordPushPromptReceipt({
+		provider: PaymentProviders.DARAJA,
+		provider_transaction_id: receiptNumber,
+		payment_reference: receiptNumber,
+		amount: charged,
+		provider_transaction_time: formatDarajaTimestamp(completedAt * 1000),
+		provider_recorded_at: completedAt,
+		receiver_account_id: stkAttemptAccount(),
+		payer_phone_number: paymentIntent.phone_number,
+		normalized_payer_phone_number: paymentIntent.phone_number,
+		payer_is_masked: false,
+		payment_intent_id: paymentIntent.id,
+		raw_payload: {
+			checkout_request_id: paymentIntent.provider_transaction_id,
+			provider_receipt_number: receiptNumber,
+		},
+		network: DARAJA_NETWORK_ID,
+		asset_id: paymentIntent.currency,
+		asset_amount: String(charged),
+	});
 };
 
 const recoverWorkerPaymentIntentInitiationFailure = async (
@@ -1271,6 +1303,7 @@ const storeVerifiedStkReceipt = async (
 		metadata: null,
 	};
 	const stored = await atomicStateChange(adapter, internalAdapter, {
+		requireTransaction: true,
 		execute: async () => {
 			const updated = await internalAdapter.updatePaymentIntentUnderLock(
 				paymentIntent.id,
@@ -1291,6 +1324,7 @@ const storeVerifiedStkReceipt = async (
 					paymentIntent.id,
 					receipt,
 				);
+				await recordVerifiedStkReceipt(internalAdapter, updated, receipt);
 			}
 			return updated;
 		},

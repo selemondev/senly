@@ -28,20 +28,28 @@ export const createTimestampPair = () => {
 
 const INTEGER_STRING = /^-?\d+$/;
 
-export const integerDecimal = (
+type DecimalColumnValue = string | number | bigint | null;
+
+export const integerDecimalString = (
 	table: string,
 	column: string,
-	value: unknown,
-): bigint => {
+	value: DecimalColumnValue,
+): string => {
 	if (typeof value === "string" && INTEGER_STRING.test(value)) {
-		return BigInt(value);
+		return value;
 	}
 	const received =
 		typeof value === "string" ? "a non-integer string" : typeof value;
 	throw new SenlyError(
-		`${table}.${column} arrived as ${received}; decimal(38, 0) columns must reach Senly as integer strings. Remove any custom pg NUMERIC type parser and the mysql2 \`decimalNumbers\` option.`,
+		`${table}.${column} arrived as ${value === null ? "null" : received}; decimal(38, 0) columns must reach Senly as integer strings. Remove any custom pg NUMERIC type parser and the mysql2 \`decimalNumbers\` option.`,
 	);
 };
+
+export const integerDecimal = (
+	table: string,
+	column: string,
+	value: DecimalColumnValue,
+): bigint => BigInt(integerDecimalString(table, column, value));
 
 export const invoiceIssuedAt = (invoice: DbInvoice): Date | null =>
 	invoice.test_clock_id === null ? invoice.created_at : invoice.period_start;

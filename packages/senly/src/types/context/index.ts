@@ -2,6 +2,7 @@ import type { PaymentError } from "@senly/errors/types";
 import type { PublicLogger } from "@senly/logger";
 import type {
 	PaymentAttemptStatus,
+	PaymentReceiptStatus,
 	IdempotencyRecordStatus as WrittenIdempotencyRecordStatus,
 	ProviderEventRecordStatus as WrittenProviderEventRecordStatus,
 } from "@senly/machines";
@@ -374,6 +375,16 @@ export interface PaymentReceiptRecord {
 	matched_invoice_id: string | null;
 	payment_intent_id: string | null;
 	transaction_record_id: string | null;
+	status: PaymentReceiptStatus;
+	network: string;
+	asset_id: string;
+	asset_amount: string;
+	account: string;
+	payer_type: string | null;
+	payer_identifier: string | null;
+	occurred_at: number;
+	settled_at: number | null;
+	review_reason: string | null;
 	raw_payload: Record<string, unknown>;
 	created_at: number;
 	updated_at: number;
@@ -439,6 +450,33 @@ type PaymentAttemptRequiredField =
 	| "asset_decimals"
 	| "asset_unit"
 	| "asset_amount";
+
+export interface PaymentReceiptInsert {
+	provider: Providers;
+	provider_transaction_id: string;
+	payment_reference: string;
+	amount: number;
+	provider_transaction_time: string;
+	provider_recorded_at: number;
+	receiver_account_id: string;
+	receiver_reference?: string;
+	account_balance_snapshot?: string;
+	external_reference?: string;
+	payer_phone_number: string;
+	normalized_payer_phone_number?: string;
+	payer_is_masked: boolean;
+	payer_first_name?: string;
+	payer_middle_name?: string;
+	payer_last_name?: string;
+	matched_invoice_id?: string;
+	payment_intent_id?: string;
+	transaction_record_id?: string;
+	raw_payload: PaymentReceiptRecord["raw_payload"];
+	network: string;
+	asset_id: string;
+	asset_amount: string;
+	simulated?: boolean;
+}
 
 export type PaymentAttemptInsert = Pick<
 	PaymentAttemptRecord,
@@ -2258,29 +2296,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		reference: string,
 	): Promise<TransactionResponse | null>;
 
-	createPaymentReceipt(data: {
-		provider: Providers;
-		provider_transaction_id: string;
-		payment_reference: string;
-		amount: number;
-		provider_transaction_time: string;
-		provider_recorded_at: number;
-		receiver_account_id: string;
-		receiver_reference?: string;
-		account_balance_snapshot?: string;
-		external_reference?: string;
-		payer_phone_number: string;
-		normalized_payer_phone_number?: string;
-		payer_is_masked: boolean;
-		payer_first_name?: string;
-		payer_middle_name?: string;
-		payer_last_name?: string;
-		matched_invoice_id?: string;
-		payment_intent_id?: string;
-		transaction_record_id?: string;
-		raw_payload: Record<string, unknown>;
-		simulated?: boolean;
-	}): Promise<PaymentReceiptRecord>;
+	createPaymentReceipt(
+		data: PaymentReceiptInsert,
+	): Promise<PaymentReceiptRecord>;
+	recordPushPromptReceipt(
+		data: PaymentReceiptInsert & { payment_intent_id: string },
+	): Promise<PaymentReceiptRecord>;
 	findPaymentReceiptByProviderTransactionId(
 		provider: Providers,
 		provider_transaction_id: string,

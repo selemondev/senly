@@ -18,7 +18,9 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { currencyType } from "../enums";
+import { pgStringNumeric } from "@/core/db/runtime/decimal";
+
+import { currencyType, paymentReceiptStatus } from "../enums";
 import {
 	invoiceSchema,
 	paymentIntentSchema,
@@ -66,6 +68,30 @@ export const paymentReceiptSchema: any = pgTable(
 		transactionRecordId: uuid("transaction_record_id"),
 		rawPayload: jsonb("raw_payload").notNull(),
 		simulated: boolean("simulated").notNull().default(false),
+		status: paymentReceiptStatus("status").notNull(),
+		statusChanges: jsonb("status_changes").notNull(),
+		network: varchar("network", { length: 64 }).notNull(),
+		assetId: varchar("asset_id", { length: 128 }).notNull(),
+		assetAmount: pgStringNumeric("payment_receipts", "asset_amount", {
+			precision: 38,
+			scale: 0,
+		}).notNull(),
+		payerType: varchar("payer_type", { length: 32 }),
+		payerIdentifier: varchar("payer_identifier", { length: 255 }),
+		payerHash: varchar("payer_hash", { length: 64 }),
+		account: varchar("account", { length: 128 }).notNull(),
+		occurredAt: timestamp("occurred_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}).notNull(),
+		settledAt: timestamp("settled_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		reviewReason: varchar("review_reason", { length: 64 }),
+		raw: jsonb("raw"),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -103,8 +129,9 @@ export const paymentReceiptSchema: any = pgTable(
 		index("payment_receipts_transaction_record_idx").on(
 			table.transactionRecordId,
 		),
-		uniqueIndex("payment_receipts_provider_transaction_idx").on(
+		uniqueIndex("payment_receipts_provider_network_receipt_idx").on(
 			table.provider,
+			table.network,
 			table.providerTransactionId,
 		),
 		check("payment_receipts_amount_check", sql.raw('"amount" > 0')),

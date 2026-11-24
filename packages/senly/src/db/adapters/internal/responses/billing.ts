@@ -1,7 +1,11 @@
+import type { PaymentReceiptStatus } from "@senly/machines";
 import type { SeatStatus } from "@senly/shared";
 
 import { INVOICE_LINE_PAGE } from "@/core/db/adapters/internal/adapter-constants";
-import { testClockRef } from "@/core/db/adapters/internal/adapter-shared";
+import {
+	integerDecimalString,
+	testClockRef,
+} from "@/core/db/adapters/internal/adapter-shared";
 import type {
 	InvoiceLineItemFinder,
 	RefundResponse,
@@ -395,6 +399,21 @@ export const paymentReceiptResponse = (result: DbPaymentReceipt) => ({
 	matched_invoice_id: result.matched_invoice_id,
 	payment_intent_id: result.payment_intent_id,
 	transaction_record_id: result.transaction_record_id,
+	// SAFETY: the payment_receipt_status enum allows only PaymentReceiptStatus values.
+	status: result.status as PaymentReceiptStatus,
+	network: result.network,
+	asset_id: result.asset_id,
+	asset_amount: integerDecimalString(
+		"payment_receipts",
+		"asset_amount",
+		result.asset_amount,
+	),
+	account: result.account,
+	payer_type: result.payer_type,
+	payer_identifier: result.payer_identifier,
+	occurred_at: toUnix(result.occurred_at)!,
+	settled_at: toUnix(result.settled_at),
+	review_reason: result.review_reason,
 	raw_payload: result.raw_payload as Record<string, unknown>,
 	created_at: toUnix(result.created_at)!,
 	updated_at: toUnix(result.updated_at)!,

@@ -506,6 +506,9 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 					payer_phone_number: "254700000001",
 					payer_is_masked: false,
 					raw_payload: {},
+					network: "mpesa",
+					asset_id: "KES",
+					asset_amount: "7500",
 				});
 			const announced = await receiptFor(`QKLA${dialect}${seq}`);
 			const silentReceipt = await receiptFor(`QKLS${dialect}${seq}`);

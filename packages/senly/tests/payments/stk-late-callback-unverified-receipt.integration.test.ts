@@ -469,6 +469,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				payer_phone_number: `+${PHONE}`,
 				payer_is_masked: false,
 				raw_payload: {},
+				network: "mpesa",
+				asset_id: "KES",
+				asset_amount: "1000",
 			});
 			const { checkout, merchant } = await onTimeSuccessCallback(receipt);
 			const findHolder = async () =>
@@ -750,6 +753,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				payer_phone_number: `+${PHONE}`,
 				payer_is_masked: false,
 				raw_payload: {},
+				network: "mpesa",
+				asset_id: "KES",
+				asset_amount: "1000",
 			});
 			const { intentId } = await lateCallbackOnSettledPayment(receipt);
 			const held =
