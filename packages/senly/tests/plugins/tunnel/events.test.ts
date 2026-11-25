@@ -17,6 +17,8 @@ import { createRuntimeEvents } from "@/core/runtime/events";
 import { playgroundToken, tunnelEventsToken } from "@/core/security";
 import type { PaymentContext } from "@/core/types/context";
 
+import { readUntil } from "./relay-harness";
+
 const SECRET = "whsec_test_tunnel_events";
 const BASE_URL = "http://localhost:3000/api/billing";
 const PAYMENT_INTENT_ID = "pi_0d3c5a8e-6b1f-4f2a-9c7d-1e2f3a4b5c6d";
@@ -89,20 +91,6 @@ const openStream = (
 	app.handler(
 		new Request(`${BASE_URL}/tunnel/events`, { method: "GET", headers }),
 	);
-
-const readUntil = async (
-	reader: ReadableStreamDefaultReader<Uint8Array>,
-	marker: string,
-): Promise<string> => {
-	const decoder = new TextDecoder();
-	let text = "";
-	while (!text.includes(marker)) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		text += decoder.decode(value, { stream: true });
-	}
-	return text;
-};
 
 const bodyReader = (response: Response) => {
 	if (!response.body) throw new Error("response has no body");

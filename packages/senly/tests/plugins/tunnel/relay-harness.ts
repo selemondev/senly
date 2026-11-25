@@ -245,6 +245,20 @@ export const until = async (
 	}
 };
 
+export const readUntil = async (
+	reader: ReadableStreamDefaultReader<Uint8Array>,
+	marker: string,
+): Promise<string> => {
+	const decoder = new TextDecoder();
+	let text = "";
+	while (!text.includes(marker)) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		text += decoder.decode(value, { stream: true });
+	}
+	return text;
+};
+
 export const callback = (
 	relayWorker: RelayWorker,
 	path: string,
