@@ -45,7 +45,7 @@ Stored bodies keep the fields that identify a transaction and lose the fields th
 - Phone numbers are masked to the last three digits, as `****001`.
 - Payer and party names are replaced with `[redacted]`.
 - The callback token is never stored; `token_present` records whether the request carried one.
-- A body above 64 KiB is not stored; the row keeps the body's size in `body_bytes` and sets `body_truncated` to `true`.
+- A request body above 65,536 bytes is answered `413` `REQUEST_BODY_TOO_LARGE` and not stored. A redacted body above 64 KiB is not stored; the row keeps the request's size in `body_bytes` and sets `body_truncated` to `true`.
 - Callback bodies never appear in log lines.
 
 ## Outcomes
@@ -65,29 +65,32 @@ Stored bodies keep the fields that identify a transaction and lose the fields th
 
 Common `outcome_code` values:
 
-| `outcome_code`                        | Outcome                  | Reason                                                                                   |
-| ------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------- |
-| `DARAJA_CALLBACK_SOURCE_IP_MISSING`   | `refused`                | No client IP reached the route.                                                          |
-| `DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN` | `refused`                | The source IP is outside the Safaricom list.                                             |
-| `DARAJA_CALLBACK_TOKEN_INVALID`       | `refused`                | The callback token did not match.                                                        |
-| `amount_mismatch`                     | `refused`                | The amount in the body differs from the payment intent.                                  |
-| `short_code_mismatch`                 | `refused`                | The shortcode in the body differs from the configured one.                               |
-| `provider_disagrees`                  | `refused`                | STK Query returned a different result than the callback.                                 |
-| `conflicting_confirmations`           | `refused` or `unmatched` | Confirmations for one `TransID` name different accounts, amounts or payers.              |
-| `reversal_claimed_by_another_refund`  | `refused`                | Another refund on the same payment already claims the reversal.                          |
-| `reversal_late_success`               | `refused`                | A reversal succeeded for a refund that was canceled or sent again.                       |
-| `reversal_amount_mismatch`            | `refused`                | The reversal amount differs from the amount requested.                                   |
-| `transaction_status_not_allowed`      | `refused`                | A status query reports a status that a completed or reversed payment cannot take.        |
-| `C2B00011` to `C2B00016`              | `refused`                | A rejected C2B validation carries its C2B reject code.                                   |
-| `verification_exhausted`              | `dropped`                | Provider verification ran out of attempts, or STK Query stayed unavailable for 24 hours. |
-| `queue_unavailable`                   | `dropped`                | No job queue was configured to take the callback.                                        |
-| `verification_failed`                 | `failed`                 | A C2B Pull or Transaction Status check job ran out of attempts with an error.            |
-| `internal_error`                      | `failed`                 | No more specific error code applied.                                                     |
+| `outcome_code`                       | Outcome                  | Reason                                                                                   |
+| ------------------------------------ | ------------------------ | ---------------------------------------------------------------------------------------- |
+| `CALLBACK_SOURCE_IP_MISSING`         | `refused`                | No client IP reached the route.                                                          |
+| `CALLBACK_SOURCE_IP_FORBIDDEN`       | `refused`                | The source IP is outside the Safaricom list.                                             |
+| `BODY_NOT_JSON`                      | `failed`                 | The body is not JSON; `provider_code` is `unparseable`.                                  |
+| `BODY_SCHEMA_MISMATCH`               | `failed`                 | The body does not match the callback's schema; `provider_code` is `unparseable`.         |
+| `DARAJA_CALLBACK_TOKEN_INVALID`      | `refused`                | The callback token did not match.                                                        |
+| `amount_mismatch`                    | `refused`                | The amount in the body differs from the payment intent.                                  |
+| `short_code_mismatch`                | `refused`                | The shortcode in the body differs from the configured one.                               |
+| `not_for_this_account`               | `refused`                | A C2B callback names a shortcode this server does not serve; the body is not stored.     |
+| `provider_disagrees`                 | `refused`                | STK Query returned a different result than the callback.                                 |
+| `conflicting_confirmations`          | `refused` or `unmatched` | Confirmations for one `TransID` name different accounts, amounts or payers.              |
+| `reversal_claimed_by_another_refund` | `refused`                | Another refund on the same payment already claims the reversal.                          |
+| `reversal_late_success`              | `refused`                | A reversal succeeded for a refund that was canceled or sent again.                       |
+| `reversal_amount_mismatch`           | `refused`                | The reversal amount differs from the amount requested.                                   |
+| `transaction_status_not_allowed`     | `refused`                | A status query reports a status that a completed or reversed payment cannot take.        |
+| `C2B00011` to `C2B00016`             | `refused`                | A rejected C2B validation carries its C2B reject code.                                   |
+| `verification_exhausted`             | `dropped`                | Provider verification ran out of attempts, or STK Query stayed unavailable for 24 hours. |
+| `queue_unavailable`                  | `dropped`                | No job queue was configured to take the callback.                                        |
+| `verification_failed`                | `failed`                 | A C2B Pull or Transaction Status check job ran out of attempts with an error.            |
+| `internal_error`                     | `failed`                 | No more specific error code applied.                                                     |
 
 ## Refused and rate-limited requests
 
 - A request refused for its source IP or callback token is stored with outcome `refused` and no body.
-- A request answered `429` by the callback failure lockout is not stored.
+- A request answered `429` `CALLBACK_RATE_LIMITED` is not stored. A source IP outside the Safaricom list with 10 refused callbacks within 600 seconds gets `429` until that window ends.
 
 ## Source IP and callback token
 
