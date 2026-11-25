@@ -21,6 +21,7 @@ import {
 	FieldGrid,
 	timeValue,
 } from "../../components/detail-fields";
+import { useFieldErrors } from "../../components/use-field-errors";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatDateTime, shortId } from "../../lib/domain-format";
 import { DomainErrorPanel } from "../customers/errors";
@@ -78,7 +79,14 @@ export const AdvanceCard = ({
 }): ReactElement => {
 	const [trigger, setTrigger] = useState<AdvanceTrigger>("to");
 	const [to, setTo] = useState(() => defaultAdvanceInput(clock.frozenTime));
-	const [toError, setToError] = useState<string | null>(null);
+	const [toError, setToError] = useFieldErrors(
+		to,
+		(next): string | undefined => {
+			const parsed = parseAdvanceTo(next, clock.frozenTime);
+			return parsed.ok ? undefined : parsed.message;
+		},
+		undefined,
+	);
 	const toId = useId();
 	const toErrorId = useId();
 	const advancing = clock.status === "ADVANCING";
@@ -90,8 +98,8 @@ export const AdvanceCard = ({
 	useEffect(() => {
 		if (advancing) return;
 		setTo(defaultAdvanceInput(clock.frozenTime));
-		setToError(null);
-	}, [advancing, clock.frozenTime]);
+		setToError(undefined);
+	}, [advancing, clock.frozenTime, setToError]);
 
 	useEffect(() => {
 		const from = advancedFrom.current;
@@ -128,7 +136,7 @@ export const AdvanceCard = ({
 			setToError(parsed.message);
 			return;
 		}
-		setToError(null);
+		setToError(undefined);
 		run("to", parsed.to);
 	};
 
@@ -165,7 +173,7 @@ export const AdvanceCard = ({
 					<form className="test-clock-advance__to" onSubmit={submit}>
 						<Field
 							name="to"
-							invalid={toError !== null}
+							invalid={toError !== undefined}
 							className="test-clock-advance__field"
 						>
 							<FieldLabel htmlFor={toId}>Advance to</FieldLabel>
@@ -175,11 +183,11 @@ export const AdvanceCard = ({
 								min={localInputValue(clock.frozenTime)}
 								value={to}
 								disabled={blocked}
-								invalid={toError !== null}
-								aria-describedby={toError === null ? undefined : toErrorId}
+								invalid={toError !== undefined}
+								aria-describedby={toError === undefined ? undefined : toErrorId}
 								onValueChange={setTo}
 							/>
-							<FieldError id={toErrorId} match={toError !== null}>
+							<FieldError id={toErrorId} match={toError !== undefined}>
 								{toError}
 							</FieldError>
 						</Field>

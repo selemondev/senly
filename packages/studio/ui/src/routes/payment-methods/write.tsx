@@ -36,8 +36,10 @@ import {
 import type {
 	PaymentMethodCreateInput,
 	PaymentMethodSummary,
+	PaymentMethodUpdateInput,
 } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
+import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import { DomainLaneError } from "../../lib/domain-client";
@@ -190,10 +192,12 @@ export const PaymentMethodCreateSheet = ({
 	});
 	const [values, setValues] = useState<CreateValues>(fresh);
 	const locked = customerId !== undefined;
-	const dialog = useWriteDialog<CreateErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: values.phoneNumber !== "" || (!locked && values.customerId !== null),
+		values,
+		check: (next) => verdictErrors(validateCreate(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(fresh()),
@@ -306,10 +310,13 @@ export const PaymentMethodAttachSheet = ({
 		open ? "inline" : "toast",
 	);
 	const [customerId, setCustomerId] = useState<string | null>(null);
-	const dialog = useWriteDialog<string | undefined>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: customerId !== null,
+		values: customerId,
+		check: (next): string | undefined =>
+			next === null ? PICK_CUSTOMER : undefined,
 		noErrors: undefined,
 		resetRequests: attach.reset,
 		clearForm: () => setCustomerId(null),
@@ -386,6 +393,31 @@ const metadataFormFor = (metadata: unknown): MetadataForm => {
 	return { shown, values: shown };
 };
 
+const metadataVerdict = (
+	form: MetadataForm,
+):
+	| { state: "invalid"; errors: MetadataErrors }
+	| { state: "unchanged" }
+	| { state: "ready"; input: PaymentMethodUpdateInput } => {
+	const patch = metadataPatch(form.shown, form.values);
+	if (patch.state === "invalid") {
+		return { state: "invalid", errors: { metadataRows: patch.rows } };
+	}
+	if (patch.state === "unchanged") return { state: "unchanged" };
+	const parsed = paymentMethodUpdateInputSchema.safeParse({
+		metadata: patch.map,
+	});
+	if (!parsed.success) {
+		return {
+			state: "invalid",
+			errors: {
+				metadata: parsed.error.issues[0]?.message ?? "Check the metadata",
+			},
+		};
+	}
+	return { state: "ready", input: parsed.data };
+};
+
 export const PaymentMethodMetadataSheet = ({
 	paymentMethod,
 	open,
@@ -404,12 +436,14 @@ export const PaymentMethodMetadataSheet = ({
 	const [form, setForm] = useState<MetadataForm>(() =>
 		metadataFormFor(paymentMethod.metadata),
 	);
-	const patch = metadataPatch(form.shown, form.values);
+	const verdict = metadataVerdict(form);
 	const reseed = (): void => setForm(metadataFormFor(paymentMethod.metadata));
-	const dialog = useWriteDialog<MetadataErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
-		dirty: patch.state !== "unchanged",
+		dirty: verdict.state !== "unchanged",
+		values: form,
+		check: (next) => verdictErrors(metadataVerdict(next), {}),
 		noErrors: {},
 		resetRequests: update.reset,
 		seed: reseed,
@@ -420,30 +454,18 @@ export const PaymentMethodMetadataSheet = ({
 
 	const submit = (): void => {
 		if (pending) return;
-		if (patch.state === "invalid") {
-			const invalid = { metadataRows: patch.rows };
-			setErrors(invalid);
-			focusInvalid(invalid, form.values);
+		if (verdict.state === "invalid") {
+			setErrors(verdict.errors);
+			focusInvalid(verdict.errors, form.values);
 			return;
 		}
-		if (patch.state === "unchanged") {
+		if (verdict.state === "unchanged") {
 			onOpenChange(false);
-			return;
-		}
-		const parsed = paymentMethodUpdateInputSchema.safeParse({
-			metadata: patch.map,
-		});
-		if (!parsed.success) {
-			const invalid = {
-				metadata: parsed.error.issues[0]?.message ?? "Check the metadata",
-			};
-			setErrors(invalid);
-			focusInvalid(invalid, form.values);
 			return;
 		}
 		setErrors({});
 		dialog.submitted();
-		update.mutate(parsed.data, {
+		update.mutate(verdict.input, {
 			onSuccess: (detail) => {
 				toast.success({
 					title: "Payment method updated",
@@ -474,6 +496,7 @@ export const PaymentMethodMetadataSheet = ({
 							onMetadata={(rows) =>
 								setForm((current) => ({ ...current, values: rows }))
 							}
+							onErrors={setErrors}
 						/>
 					</div>
 					<SheetError error={update.error} />

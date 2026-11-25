@@ -46,10 +46,12 @@ import type {
 	BillingInterval,
 	PriceCreateResult,
 	PriceFull,
+	PriceUpdateInput,
 	PriceSummary,
 	PriceType,
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
+import { verdictErrors } from "../../components/field-errors";
 import { MeterPicker } from "../../components/meter-picker";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
@@ -88,6 +90,8 @@ import {
 	QUANTITY_ROUNDINGS,
 	RECORD_AGGREGATIONS,
 	removeTier,
+	tierErrorsAfterAdd,
+	tierErrorsAfterRemove,
 	tierRangeLabel,
 	USAGE_AGGREGATIONS,
 	TAX_BEHAVIORS,
@@ -240,11 +244,13 @@ const TierEditor = ({
 	errors,
 	disabled,
 	onTiers,
+	onErrors,
 }: {
 	tiers: PriceTierRow[];
 	errors: PriceFormErrors;
 	disabled: boolean;
 	onTiers: (tiers: PriceTierRow[]) => void;
+	onErrors: (shift: (errors: PriceFormErrors) => PriceFormErrors) => void;
 }): ReactElement => (
 	<div className="price-sheet__tiers">
 		<div
@@ -332,7 +338,12 @@ const TierEditor = ({
 						}
 						disabled={disabled || tiers.length === 1}
 						focusableWhenDisabled
-						onClick={() => onTiers(removeTier(tiers, index))}
+						onClick={() => {
+							onTiers(removeTier(tiers, index));
+							onErrors((current) =>
+								tierErrorsAfterRemove(current, tiers.length, index),
+							);
+						}}
 					>
 						<X aria-hidden="true" />
 					</Button>
@@ -345,7 +356,10 @@ const TierEditor = ({
 			name="tiers"
 			className="customer-sheet__meta-add"
 			disabled={disabled}
-			onClick={() => onTiers(addTier(tiers))}
+			onClick={() => {
+				onTiers(addTier(tiers));
+				onErrors((current) => tierErrorsAfterAdd(current, tiers.length));
+			}}
 		>
 			<Plus aria-hidden="true" data-icon="inline-start" />
 			Add tier
@@ -365,6 +379,7 @@ export const PriceFormFields = ({
 	lifecycle = true,
 	metadata = true,
 	onChange,
+	onErrors,
 }: {
 	values: PriceFormValues;
 	errors: PriceFormErrors;
@@ -372,6 +387,7 @@ export const PriceFormFields = ({
 	lifecycle?: boolean;
 	metadata?: boolean;
 	onChange: Patch;
+	onErrors: (shift: (errors: PriceFormErrors) => PriceFormErrors) => void;
 }): ReactElement => {
 	const billingLabel = useId();
 	const vatLabel = useId();
@@ -504,6 +520,7 @@ export const PriceFormFields = ({
 								errors={errors}
 								disabled={disabled}
 								onTiers={(tiers) => onChange({ tiers })}
+								onErrors={onErrors}
 							/>
 						</div>
 					) : null}
@@ -721,6 +738,7 @@ export const PriceFormFields = ({
 						errors={errors}
 						disabled={disabled}
 						onMetadata={(rows) => onChange({ metadata: rows })}
+						onErrors={onErrors}
 					/>
 				</div>
 			) : null}
@@ -759,10 +777,13 @@ export const PriceCreateSheet = ({
 	const [form, setForm] = useState<CreateForm>(() => createFormFor(prefill));
 	const savedForm = useRef(form);
 	const reseed = (): void => setForm(createFormFor(prefill));
-	const dialog = useWriteDialog<PriceFormErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: JSON.stringify(form.values) !== JSON.stringify(form.shown),
+		values: form.values,
+		check: (values) =>
+			verdictErrors(validatePriceCreate(values, productId), {}),
 		noErrors: {},
 		resetRequests: () => create.reset(),
 		subject: source,
@@ -834,6 +855,7 @@ export const PriceCreateSheet = ({
 								values: { ...current.values, ...patch },
 							}))
 						}
+						onErrors={setErrors}
 					/>
 					{refusal === null ? (
 						<SheetError error={failure} />
@@ -869,6 +891,36 @@ const editFormFor = (price: PriceFull): EditForm => {
 	return { shown, values: shown };
 };
 
+const editVerdict = (
+	form: EditForm,
+):
+	| { state: "invalid"; errors: MetadataErrors }
+	| { state: "unchanged" }
+	| { state: "ready"; input: PriceUpdateInput } => {
+	const metadata = metadataPatch(form.shown.metadata, form.values.metadata);
+	if (metadata.state === "invalid") {
+		return { state: "invalid", errors: { metadataRows: metadata.rows } };
+	}
+	const active =
+		form.values.active === form.shown.active ? undefined : form.values.active;
+	if (active === undefined && metadata.state === "unchanged") {
+		return { state: "unchanged" };
+	}
+	const parsed = priceUpdateInputSchema.safeParse({
+		active,
+		metadata: metadata.state === "changed" ? metadata.map : undefined,
+	});
+	if (!parsed.success) {
+		return {
+			state: "invalid",
+			errors: {
+				metadata: parsed.error.issues[0]?.message ?? "Check the metadata",
+			},
+		};
+	}
+	return { state: "ready", input: parsed.data };
+};
+
 const EDIT_NOTE =
 	"Amount, VAT, billing and model can't change once a price exists. Duplicate this price to create a new one, then archive this one.";
 
@@ -884,14 +936,14 @@ export const PriceEditSheet = ({
 	const client = useDomainClient();
 	const update = useUpdatePrice(client, price.id, open ? "inline" : "toast");
 	const [form, setForm] = useState<EditForm>(() => editFormFor(price));
-	const metadata = metadataPatch(form.shown.metadata, form.values.metadata);
-	const changed =
-		form.values.active !== form.shown.active || metadata.state !== "unchanged";
+	const changed = editVerdict(form).state !== "unchanged";
 	const reseed = (): void => setForm(editFormFor(price));
-	const dialog = useWriteDialog<MetadataErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: changed,
+		values: form,
+		check: (values) => verdictErrors(editVerdict(values), {}),
 		noErrors: {},
 		resetRequests: update.reset,
 		seed: reseed,
@@ -902,34 +954,19 @@ export const PriceEditSheet = ({
 
 	const submit = (): void => {
 		if (pending) return;
-		if (metadata.state === "invalid") {
-			const invalid = { metadataRows: metadata.rows };
-			setErrors(invalid);
-			focusInvalid(invalid, form.values.metadata);
+		const verdict = editVerdict(form);
+		if (verdict.state === "invalid") {
+			setErrors(verdict.errors);
+			focusInvalid(verdict.errors, form.values.metadata);
 			return;
 		}
-		if (!changed) {
+		if (verdict.state === "unchanged") {
 			onOpenChange(false);
-			return;
-		}
-		const parsed = priceUpdateInputSchema.safeParse({
-			active:
-				form.values.active === form.shown.active
-					? undefined
-					: form.values.active,
-			metadata: metadata.state === "changed" ? metadata.map : undefined,
-		});
-		if (!parsed.success) {
-			const invalid = {
-				metadata: parsed.error.issues[0]?.message ?? "Check the metadata",
-			};
-			setErrors(invalid);
-			focusInvalid(invalid, form.values.metadata);
 			return;
 		}
 		setErrors({});
 		dialog.submitted();
-		update.mutate(parsed.data, {
+		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
 				toast.success({
 					title: "Price updated",
@@ -977,6 +1014,7 @@ export const PriceEditSheet = ({
 									values: { ...current.values, metadata: rows },
 								}))
 							}
+							onErrors={setErrors}
 						/>
 					</div>
 					<SheetError error={update.error} />

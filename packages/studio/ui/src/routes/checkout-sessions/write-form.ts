@@ -46,9 +46,11 @@ export type CheckoutFormErrors = {
 	linkBaseUrl?: string;
 };
 
+export type CheckoutDraft = Omit<CheckoutSessionCreateInput, "idempotencyKey">;
+
 export type CheckoutCreateVerdict =
 	| { state: "invalid"; errors: CheckoutFormErrors }
-	| { state: "ready"; input: CheckoutSessionCreateInput };
+	| { state: "ready"; input: CheckoutDraft };
 
 export const emptyCheckoutForm = (): CheckoutFormValues => ({
 	customerId: null,
@@ -98,7 +100,6 @@ export const checkoutCreateDirty = (values: CheckoutFormValues): boolean =>
 
 export const validateCheckoutCreate = (
 	values: CheckoutFormValues,
-	idempotencyKey: string,
 ): CheckoutCreateVerdict => {
 	const errors: CheckoutFormErrors = {};
 	if (values.customerId === null) errors.customer = CUSTOMER_REQUIRED;
@@ -125,12 +126,11 @@ export const validateCheckoutCreate = (
 	if (values.customerId === null || Object.keys(errors).length > 0) {
 		return { state: "invalid", errors };
 	}
-	const input: CheckoutSessionCreateInput = {
+	const input: CheckoutDraft = {
 		customerId: values.customerId,
 		lineItems,
 		successPath,
 		cancelPath,
-		idempotencyKey,
 	};
 	if (linkBaseUrl !== "") input.linkBaseUrl = linkBaseUrl;
 	return { state: "ready", input };

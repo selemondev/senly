@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, useState } from "react";
+import { act, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { useWriteDialog } from "../src/components/use-write-dialog";
 import type { WriteDialog } from "../src/components/use-write-dialog";
 
-type Errors = { name?: string };
+type Errors = { name?: string; email?: string };
 
 type Probe = {
 	dialog: WriteDialog<Errors>;
@@ -15,6 +15,19 @@ type Probe = {
 	value: string;
 	setOpen: (open: boolean) => void;
 	setValue: (value: string) => void;
+	setEmail: (email: string) => void;
+};
+
+const NAME_REQUIRED = "Enter a name";
+const EMAIL_FORMAT = "Enter an email address";
+
+const check = (form: { name: string; email: string }): Errors => {
+	const errors: Errors = {};
+	if (form.name.trim() === "") errors.name = NAME_REQUIRED;
+	if (form.email !== "" && !form.email.includes("@")) {
+		errors.email = EMAIL_FORMAT;
+	}
+	return errors;
 };
 
 const Harness = ({
@@ -28,10 +41,14 @@ const Harness = ({
 }) => {
 	const [open, setOpen] = useState(false);
 	const [value, setValue] = useState("");
-	const dialog = useWriteDialog<Errors>({
+	const [email, setEmail] = useState("");
+	const form = useMemo(() => ({ name: value, email }), [value, email]);
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange: setOpen,
 		dirty: value !== "",
+		values: form,
+		check,
 		noErrors: {},
 		resetRequests: () => calls.push("resetRequests"),
 		seed: seeded ? () => calls.push("seed") : undefined,
@@ -40,7 +57,7 @@ const Harness = ({
 			setValue("");
 		},
 	});
-	onRender({ dialog, open, value, setOpen, setValue });
+	onRender({ dialog, open, value, setOpen, setValue, setEmail });
 	return null;
 };
 
@@ -98,7 +115,7 @@ describe("useWriteDialog", () => {
 	it("closes a clean form and clears its errors", async () => {
 		const { probe } = await mount();
 		await run(() => probe().setOpen(true));
-		await run(() => probe().dialog.setErrors({ name: "Enter a name" }));
+		await run(() => probe().dialog.setErrors({ name: NAME_REQUIRED }));
 		await run(() => probe().dialog.sheet.onOpenChange(false));
 		expect(probe().open).toBe(false);
 		expect(probe().dialog.state).toBe("closed");
@@ -187,10 +204,35 @@ describe("useWriteDialog", () => {
 	it("drops validation errors when the parent reopens the dialog", async () => {
 		const { probe } = await mount();
 		await run(() => probe().setOpen(true));
-		await run(() => probe().dialog.setErrors({ name: "Enter a name" }));
+		await run(() => probe().dialog.setErrors({ name: NAME_REQUIRED }));
 		await run(() => probe().setOpen(false));
-		expect(probe().dialog.errors).toEqual({ name: "Enter a name" });
+		expect(probe().dialog.errors).toEqual({ name: NAME_REQUIRED });
 		await run(() => probe().setOpen(true));
 		expect(probe().dialog.errors).toEqual({});
+		await run(() => probe().setValue("Acme"));
+		await run(() => probe().setValue(""));
+		expect(probe().dialog.errors).toEqual({});
+	});
+
+	it("clears a field's error as soon as the field holds a valid value", async () => {
+		const { probe } = await mount();
+		await run(() => probe().setOpen(true));
+		await run(() => probe().dialog.setErrors(check({ name: "", email: "" })));
+		expect(probe().dialog.errors).toEqual({ name: NAME_REQUIRED });
+		await run(() => probe().setValue("A"));
+		expect(probe().dialog.errors).toEqual({});
+		await run(() => probe().setValue(" "));
+		expect(probe().dialog.errors).toEqual({ name: NAME_REQUIRED });
+	});
+
+	it("shows no error on a field that has not shown one while the reader types", async () => {
+		const { probe } = await mount();
+		await run(() => probe().setOpen(true));
+		await run(() => probe().setEmail("amina"));
+		expect(probe().dialog.errors).toEqual({});
+		await run(() => probe().setEmail(""));
+		await run(() => probe().dialog.setErrors(check({ name: "", email: "" })));
+		await run(() => probe().setEmail("amina"));
+		expect(probe().dialog.errors).toEqual({ name: NAME_REQUIRED });
 	});
 });

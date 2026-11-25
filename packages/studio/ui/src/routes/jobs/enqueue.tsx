@@ -33,7 +33,9 @@ import { useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import type { EnqueueInput } from "../../../../src/lanes/jobs/contract";
+import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
+import { useFieldErrors } from "../../components/use-field-errors";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatRelativeTime } from "../../lib/domain-format";
 import { useEnqueueJob, useJobsOverview } from "../../lib/jobs-queries";
@@ -243,7 +245,11 @@ const EnqueueForm = ({
 	const [values, setValues] = useState<EnqueueValues>(() =>
 		enqueueFormFor(draft),
 	);
-	const [errors, setErrors] = useState<EnqueueErrors>({});
+	const [errors, setErrors] = useFieldErrors(
+		values,
+		(next) => verdictErrors(validateEnqueue(next), {}),
+		{},
+	);
 	const body = useRef<HTMLDivElement>(null);
 	const payloadId = useId();
 	const payloadErrorId = useId();
@@ -269,18 +275,12 @@ const EnqueueForm = ({
 	const change = (patch: Partial<EnqueueValues>): void =>
 		setValues((current) => ({ ...current, ...patch }));
 
-	const applyTemplate = (next: JobTemplate): void => {
+	const applyTemplate = (next: JobTemplate): void =>
 		change({
 			template: next.id,
 			name: next.name,
 			payload: payloadText(next.data),
 		});
-		setErrors((current) => ({
-			...current,
-			name: undefined,
-			payload: undefined,
-		}));
-	};
 
 	const changeQueue = (queue: string): void => {
 		const untouched =
@@ -292,7 +292,6 @@ const EnqueueForm = ({
 		const first = templatesForQueue(
 			queues.find((summary) => summary.name === queue)?.key,
 		)[0];
-		setErrors((current) => ({ ...current, queue: undefined }));
 		if (untouched && first !== undefined) {
 			setValues((current) => ({
 				...current,
@@ -304,16 +303,6 @@ const EnqueueForm = ({
 			return;
 		}
 		change({ queue, template: CUSTOM });
-	};
-
-	const changePayload = (payload: string): void => {
-		change({ payload });
-		if (errors.payload === undefined) return;
-		const parsed = parsePayload(payload);
-		setErrors((current) => ({
-			...current,
-			payload: "error" in parsed ? parsed.error : undefined,
-		}));
 	};
 
 	const checkPayload = (): void => {
@@ -500,7 +489,7 @@ const EnqueueForm = ({
 										? payloadHelpId
 										: `${payloadHelpId} ${payloadErrorId}`
 								}
-								onChange={(event) => changePayload(event.target.value)}
+								onChange={(event) => change({ payload: event.target.value })}
 								onBlur={checkPayload}
 							/>
 							<FieldDescription id={payloadHelpId}>

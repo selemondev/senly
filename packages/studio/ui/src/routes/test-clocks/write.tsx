@@ -16,6 +16,7 @@ import { useId, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactElement } from "react";
 
 import type { TestClockSummary } from "../../../../src/lanes/domain/contract";
+import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import { useCreateTestClock, useDeleteTestClock } from "../../lib/queries";
@@ -36,6 +37,25 @@ const blankCreateForm = (): CreateForm => {
 const NAME_REQUIRED = "Enter a name of up to 100 characters.";
 const START_REQUIRED = "Enter the date and time the clock starts at.";
 
+const validateCreate = (
+	form: CreateForm,
+):
+	| { state: "invalid"; errors: CreateErrors }
+	| { state: "ready"; input: { name: string; frozenTime: string } } => {
+	const name = form.name.trim();
+	const startMs = localDateTimeMs(form.start.trim());
+	const errors: CreateErrors = {};
+	if (name === "" || name.length > 100) errors.name = NAME_REQUIRED;
+	if (startMs === null) errors.frozenTime = START_REQUIRED;
+	if (startMs === null || errors.name !== undefined) {
+		return { state: "invalid", errors };
+	}
+	return {
+		state: "ready",
+		input: { name, frozenTime: new Date(startMs).toISOString() },
+	};
+};
+
 export const TestClockCreateSheet = ({
 	open,
 	onOpenChange,
@@ -50,10 +70,12 @@ export const TestClockCreateSheet = ({
 	const startId = useId();
 	const startErrorId = useId();
 	const [form, setForm] = useState(blankCreateForm);
-	const dialog = useWriteDialog<CreateErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: form.name !== "" || form.start !== form.startedAt,
+		values: form,
+		check: (next) => verdictErrors(validateCreate(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setForm(blankCreateForm()),
@@ -62,29 +84,25 @@ export const TestClockCreateSheet = ({
 
 	const submit = (event: FormEvent<HTMLFormElement>): void => {
 		event.preventDefault();
-		const trimmed = form.name.trim();
-		const startMs = localDateTimeMs(form.start.trim());
-		const next: CreateErrors = {};
-		if (trimmed === "" || trimmed.length > 100) next.name = NAME_REQUIRED;
-		if (startMs === null) next.frozenTime = START_REQUIRED;
-		setErrors(next);
-		if (startMs === null || next.name !== undefined) return;
+		const verdict = validateCreate(form);
+		if (verdict.state === "invalid") {
+			setErrors(verdict.errors);
+			return;
+		}
+		setErrors({});
 		dialog.submitted();
-		create.mutate(
-			{ name: trimmed, frozenTime: new Date(startMs).toISOString() },
-			{
-				onSuccess: (clock) => {
-					toast.success({
-						title: "Test clock created",
-						description: clock.name,
-					});
-					dialog.succeeded(() => {
-						void navigate({ to: "/test-clocks/$id", params: { id: clock.id } });
-					});
-				},
-				onError: () => dialog.failed(),
+		create.mutate(verdict.input, {
+			onSuccess: (clock) => {
+				toast.success({
+					title: "Test clock created",
+					description: clock.name,
+				});
+				dialog.succeeded(() => {
+					void navigate({ to: "/test-clocks/$id", params: { id: clock.id } });
+				});
 			},
-		);
+			onError: () => dialog.failed(),
+		});
 	};
 
 	return (

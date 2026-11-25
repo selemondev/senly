@@ -256,12 +256,12 @@ describe("usage event form on a UNIQUE_COUNT meter", () => {
 	});
 
 	it("sends a numeric-looking value as text and accepts a non-numeric one", () => {
-		expect(validateUsageEventCreate(form("42"), "k1", [unique])).toMatchObject({
+		expect(validateUsageEventCreate(form("42"), [unique])).toMatchObject({
 			state: "ready",
 			input: { properties: { user: "42" } },
 		});
 		expect(
-			validateUsageEventCreate(form("visitor-17"), "k2", [unique]),
+			validateUsageEventCreate(form("visitor-17"), [unique]),
 		).toMatchObject({
 			state: "ready",
 			input: { properties: { user: "visitor-17" } },
@@ -269,11 +269,9 @@ describe("usage event form on a UNIQUE_COUNT meter", () => {
 	});
 
 	it("asks for the counted property", () => {
-		const verdict = validateUsageEventCreate(
-			{ ...form(""), properties: [] },
-			"k3",
-			[unique],
-		);
+		const verdict = validateUsageEventCreate({ ...form(""), properties: [] }, [
+			unique,
+		]);
 
 		expect(verdict.state).toBe("invalid");
 		if (verdict.state !== "invalid") return;
@@ -293,7 +291,6 @@ describe("usage event form on a UNIQUE_COUNT meter", () => {
 				...form("1.5"),
 				properties: [{ id: "0", key: "gb", value: "1.5" }],
 			},
-			"k4",
 			[average],
 		);
 

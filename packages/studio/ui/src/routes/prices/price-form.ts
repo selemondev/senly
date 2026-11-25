@@ -338,6 +338,36 @@ export type PriceFormErrors = { [Field in PriceField]?: string } & {
 	form?: string;
 };
 
+const movedTierRows = (
+	errors: PriceFormErrors,
+	moved: (at: number) => number | null,
+): PriceFormErrors => {
+	if (errors.tierRows === undefined) return errors;
+	const tierRows: Record<number, PriceTierErrors> = {};
+	for (const [at, row] of Object.entries(errors.tierRows)) {
+		const next = moved(Number(at));
+		if (next !== null) tierRows[next] = row;
+	}
+	return { ...errors, tierRows };
+};
+
+export const tierErrorsAfterAdd = (
+	errors: PriceFormErrors,
+	count: number,
+): PriceFormErrors =>
+	movedTierRows(errors, (at) => (at === count - 1 ? count : at));
+
+export const tierErrorsAfterRemove = (
+	errors: PriceFormErrors,
+	count: number,
+	index: number,
+): PriceFormErrors =>
+	count <= 1
+		? errors
+		: movedTierRows(errors, (at) =>
+				at === index ? null : at > index ? at - 1 : at,
+			);
+
 export type PriceCreateVerdict =
 	| { state: "invalid"; errors: PriceFormErrors }
 	| { state: "ready"; input: PriceCreateInput };

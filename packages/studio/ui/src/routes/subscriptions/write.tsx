@@ -27,6 +27,8 @@ import type {
 	SubscriptionFull,
 	SubscriptionPauseInput,
 } from "../../../../src/lanes/domain/contract";
+import { verdictErrors } from "../../components/field-errors";
+import { useFieldErrors } from "../../components/use-field-errors";
 import { isStaleSubscriptionWrite } from "../../lib/domain-errors";
 import { formatMoney } from "../../lib/domain-format";
 import {
@@ -527,6 +529,26 @@ export const SubscriptionResumeDialog = ({
 	);
 };
 
+const thresholdVerdict = (
+	amount: string,
+):
+	| { state: "invalid"; errors: string }
+	| { state: "ready"; amountGte: number | null } => {
+	const text = amount.trim();
+	const amountGte = text === "" ? null : toMinorUnits(text);
+	if (
+		amountGte === 0 ||
+		(amountGte !== null && amountGte > 2_147_483_647) ||
+		(text !== "" && amountGte === null)
+	) {
+		return {
+			state: "invalid",
+			errors: "Enter an amount from 0.01 to 21,474,836.47, such as 1,000.00.",
+		};
+	}
+	return { state: "ready", amountGte };
+};
+
 export const SubscriptionThresholdDialog = ({
 	subscription,
 	landing,
@@ -539,26 +561,27 @@ export const SubscriptionThresholdDialog = ({
 	const amountId = useId();
 	const current = subscription.billingThresholdAmountGte;
 	const [amount, setAmount] = useState("");
-	const [error, setError] = useState<string | null>(null);
+	const [error, setError] = useFieldErrors(
+		amount,
+		(next) =>
+			verdictErrors<string | undefined>(thresholdVerdict(next), undefined),
+		undefined,
+	);
 
 	useEffect(() => {
 		if (!open) return;
 		setAmount(current === null ? "" : majorText(current));
-		setError(null);
-	}, [open, current]);
+		setError(undefined);
+	}, [open, current, setError]);
 
 	const submit = (): void => {
-		const text = amount.trim();
-		const amountGte = text === "" ? null : toMinorUnits(text);
-		if (
-			amountGte === 0 ||
-			(amountGte !== null && amountGte > 2_147_483_647) ||
-			(text !== "" && amountGte === null)
-		) {
-			setError("Enter an amount from 0.01 to 21,474,836.47, such as 1,000.00.");
+		const verdict = thresholdVerdict(amount);
+		if (verdict.state === "invalid") {
+			setError(verdict.errors);
 			return;
 		}
-		setError(null);
+		const { amountGte } = verdict;
+		setError(undefined);
 		save.mutate(
 			{ amountGte },
 			{
@@ -590,7 +613,7 @@ export const SubscriptionThresholdDialog = ({
 			mutation={save}
 			onConfirm={submit}
 		>
-			<Field name="amountGte" invalid={error !== null}>
+			<Field name="amountGte" invalid={error !== undefined}>
 				<FieldLabel htmlFor={amountId}>Amount</FieldLabel>
 				<InputGroup>
 					<FieldControl
@@ -610,7 +633,7 @@ export const SubscriptionThresholdDialog = ({
 						<InputGroupText>KES</InputGroupText>
 					</InputGroupAddon>
 				</InputGroup>
-				<FieldError match={error !== null}>{error}</FieldError>
+				<FieldError match={error !== undefined}>{error}</FieldError>
 			</Field>
 		</ActionDialog>
 	);

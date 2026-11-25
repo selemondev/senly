@@ -127,6 +127,10 @@ export type CreditNoteDraft = Omit<
 	"invoiceId" | "idempotencyKey"
 >;
 
+export type CreditNoteVerdict =
+	| { state: "invalid"; errors: CreditNoteFormErrors }
+	| { state: "ready"; input: CreditNoteDraft };
+
 export const validateCreditNote = (
 	values: CreditNoteFormValues,
 	{
@@ -138,9 +142,7 @@ export const validateCreditNote = (
 		lines: readonly CreditableLine[];
 		currency: string;
 	},
-):
-	| { state: "invalid"; errors: CreditNoteFormErrors }
-	| { state: "ready"; input: CreditNoteDraft } => {
+): CreditNoteVerdict => {
 	const errors: CreditNoteFormErrors = {};
 	const memo = values.memo.trim();
 	if (memo.length > CREDIT_NOTE_MEMO_MAX) errors.memo = MEMO_TOO_LONG;

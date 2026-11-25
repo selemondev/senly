@@ -16,6 +16,8 @@ import {
 	PRICING_MODELS,
 	priceCreateFailure,
 	removeTier,
+	tierErrorsAfterAdd,
+	tierErrorsAfterRemove,
 	tierRangeLabel,
 	toMinorUnits,
 	validatePriceCreate,
@@ -176,6 +178,27 @@ describe("tier table", () => {
 	it("adds a row above the final one, which keeps its amounts", () => {
 		const tiers = addTier([tier("", "1", "2")]);
 		expect(tiers).toEqual([tier("", ""), tier("", "1", "2")]);
+	});
+
+	it("moves the final row's errors with it when a row is added above it", () => {
+		const errors = { tierRows: { 0: { upTo: "a" }, 1: { unitAmount: "b" } } };
+		expect(tierErrorsAfterAdd(errors, 2)).toEqual({
+			tierRows: { 0: { upTo: "a" }, 2: { unitAmount: "b" } },
+		});
+	});
+
+	it("drops a removed row's errors and moves the rows below it up", () => {
+		const errors = {
+			amount: "c",
+			tierRows: { 0: { upTo: "a" }, 1: { upTo: "b" }, 2: { unitAmount: "d" } },
+		};
+		expect(tierErrorsAfterRemove(errors, 3, 1)).toEqual({
+			amount: "c",
+			tierRows: { 0: { upTo: "a" }, 1: { unitAmount: "d" } },
+		});
+		expect(
+			tierErrorsAfterRemove({ tierRows: { 0: { upTo: "a" } } }, 1, 0),
+		).toEqual({ tierRows: { 0: { upTo: "a" } } });
 	});
 
 	it("never removes the only row", () => {

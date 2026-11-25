@@ -43,6 +43,7 @@ import {
 } from "../../../../src/lanes/domain/contract";
 import type { PayoutSummary } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
+import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import { isStalePayoutWrite } from "../../lib/domain-errors";
@@ -54,13 +55,8 @@ import {
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
-import {
-	emptyPayoutForm,
-	payoutFormDirty,
-	validatePayout,
-	withoutEditedErrors,
-} from "./form";
-import type { PayoutFormErrors, PayoutFormValues } from "./form";
+import { emptyPayoutForm, payoutFormDirty, validatePayout } from "./form";
+import type { PayoutFormValues } from "./form";
 import { payoutAmount } from "./format";
 
 export const PayoutSheet = ({
@@ -75,10 +71,12 @@ export const PayoutSheet = ({
 	const [values, setValues] = useState<PayoutFormValues>(() =>
 		emptyPayoutForm(),
 	);
-	const dialog = useWriteDialog<PayoutFormErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: payoutFormDirty(values),
+		values,
+		check: (next) => verdictErrors(validatePayout(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(emptyPayoutForm()),
@@ -91,7 +89,6 @@ export const PayoutSheet = ({
 	const update = (patch: Partial<PayoutFormValues>): void => {
 		dialog.dismissFailure();
 		setValues((current) => ({ ...current, ...patch }));
-		setErrors((current) => withoutEditedErrors(current, patch));
 		dialog.edited();
 	};
 

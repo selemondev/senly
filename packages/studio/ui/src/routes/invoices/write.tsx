@@ -40,6 +40,7 @@ import {
 	CustomerSelect,
 	LinePricePicker,
 } from "../../components/catalog-pickers";
+import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import { isStaleInvoiceWrite, toastDomainError } from "../../lib/domain-errors";
@@ -231,10 +232,12 @@ export const InvoiceCreateSheet = ({
 	const navigate = useNavigate();
 	const create = useCreateInvoice(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<InvoiceFormValues>(emptyInvoiceForm);
-	const dialog = useWriteDialog<InvoiceFormErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: invoiceCreateDirty(values),
+		values,
+		check: (next) => verdictErrors(validateInvoiceCreate(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(emptyInvoiceForm()),
@@ -352,10 +355,13 @@ export const InvoiceEditSheet = ({
 	);
 	const [form, setForm] = useState<EditForm>(() => editFormFor(invoice));
 	const reseed = (): void => setForm(editFormFor(invoice));
-	const dialog = useWriteDialog<InvoiceFormErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: invoiceEditDirty(form.shown, form.values),
+		values: form,
+		check: (next) =>
+			verdictErrors(invoiceUpdatePatch(next.shown, next.values), {}),
 		noErrors: {},
 		resetRequests: update.reset,
 		seed: reseed,
@@ -496,10 +502,18 @@ export const InvoiceLineSheet = ({
 	const [form, setForm] = useState<LineForm>(() => lineFormFor(line));
 	const savedForm = useRef(form);
 	const reseed = (): void => setForm(lineFormFor(line));
-	const dialog = useWriteDialog<LineFormErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: lineFormDirty(form.shown, form.values),
+		values: form,
+		check: (next) =>
+			verdictErrors(
+				line === null
+					? validateLineCreate(next.values)
+					: lineUpdatePatch(next.shown, next.values),
+				{},
+			),
 		noErrors: {},
 		resetRequests: () => {
 			create.reset();

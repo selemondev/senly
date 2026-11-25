@@ -35,6 +35,7 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import type { DomainColumn } from "../../components/domain-columns";
 import { DomainPager } from "../../components/domain-pager";
+import { verdictErrors } from "../../components/field-errors";
 import { RelatedCard } from "../../components/related-cards";
 import { SheetError } from "../../components/sheet-error";
 import { TimeCell } from "../../components/time-cell";
@@ -383,10 +384,12 @@ export const BalanceAdjustSheet = ({
 	);
 	const [values, setValues] = useState<AdjustValues>(EMPTY_VALUES);
 	const dirty = values.amount !== "" || values.description !== "";
-	const dialog = useWriteDialog<AdjustErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty,
+		values,
+		check: (next) => verdictErrors(validateAdjust(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(EMPTY_VALUES),

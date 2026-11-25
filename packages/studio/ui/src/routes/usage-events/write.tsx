@@ -22,6 +22,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import { CustomerSelect } from "../../components/catalog-pickers";
+import { verdictErrors } from "../../components/field-errors";
 import { ACTIVE_METERS, EventNamePicker } from "../../components/meter-picker";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
@@ -32,6 +33,7 @@ import {
 	addMetadataRow,
 	editMetadataRow,
 	removeMetadataRow,
+	withoutRowError,
 } from "../customers/write-form";
 import type { MetadataRow } from "../customers/write-form";
 import { focusFirstInvalid } from "../invoices/write";
@@ -55,6 +57,7 @@ const PropertiesEditor = ({
 	countedError,
 	disabled,
 	onProperties,
+	onRemoved,
 }: {
 	rows: MetadataRow[];
 	errors: Record<string, string> | undefined;
@@ -62,6 +65,7 @@ const PropertiesEditor = ({
 	countedError: string | undefined;
 	disabled: boolean;
 	onProperties: (rows: MetadataRow[]) => void;
+	onRemoved: (id: string) => void;
 }): ReactElement => (
 	<div className="customer-sheet__meta">
 		{rows.length === 0 ? null : (
@@ -120,7 +124,10 @@ const PropertiesEditor = ({
 						size="icon"
 						aria-label={`Remove property ${named}`}
 						disabled={disabled}
-						onClick={() => onProperties(removeMetadataRow(rows, row.id))}
+						onClick={() => {
+							onProperties(removeMetadataRow(rows, row.id));
+							onRemoved(row.id);
+						}}
 					>
 						<X aria-hidden="true" />
 					</Button>
@@ -197,10 +204,12 @@ export const UsageEventRecordSheet = ({
 				: start,
 		);
 	}, [open, start]);
-	const dialog = useWriteDialog<UsageEventFormErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: usageEventDirty(values, start),
+		values,
+		check: (next) => verdictErrors(validateUsageEventCreate(next, meters), {}),
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(emptyUsageEventForm()),
@@ -221,11 +230,7 @@ export const UsageEventRecordSheet = ({
 
 	const submit = (): void => {
 		if (pending) return;
-		const verdict = validateUsageEventCreate(
-			values,
-			dialog.idempotencyKey,
-			meters,
-		);
+		const verdict = validateUsageEventCreate(values, meters);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
 			const boxes = invalidBoxes(values.properties, verdict.errors);
@@ -238,13 +243,19 @@ export const UsageEventRecordSheet = ({
 		}
 		setErrors({});
 		dialog.submitted();
-		create.mutate(verdict.input, {
-			onSuccess: (event) => {
-				toast.success({ title: "Usage event recorded", description: event.id });
-				dialog.succeeded();
+		create.mutate(
+			{ ...verdict.input, idempotencyKey: dialog.idempotencyKey },
+			{
+				onSuccess: (event) => {
+					toast.success({
+						title: "Usage event recorded",
+						description: event.id,
+					});
+					dialog.succeeded();
+				},
+				onError: () => dialog.failed(),
 			},
-			onError: () => dialog.failed(),
-		});
+		);
 	};
 
 	return (
@@ -315,6 +326,13 @@ export const UsageEventRecordSheet = ({
 							disabled={pending}
 							onProperties={(properties) =>
 								change((current) => ({ ...current, properties }))
+							}
+							onRemoved={(id) =>
+								setErrors((current) => ({
+									...current,
+									properties: withoutRowError(current.properties, id),
+									propertyValues: withoutRowError(current.propertyValues, id),
+								}))
 							}
 						/>
 					</div>

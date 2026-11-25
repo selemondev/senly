@@ -26,16 +26,13 @@ const filled = (
 
 describe("validateCheckoutCreate", () => {
 	it("sends trimmed paths and no link base when the box is empty", () => {
-		expect(
-			validateCheckoutCreate(filled({ successPath: " /paid " }), "key-1"),
-		).toEqual({
+		expect(validateCheckoutCreate(filled({ successPath: " /paid " }))).toEqual({
 			state: "ready",
 			input: {
 				customerId: CUSTOMER,
 				lineItems: [{ priceId: PRICE, quantity: 2 }],
 				successPath: "/paid",
 				cancelPath: "/checkout/cancel",
-				idempotencyKey: "key-1",
 			},
 		});
 	});
@@ -43,7 +40,6 @@ describe("validateCheckoutCreate", () => {
 	it("sends an http(s) link base", () => {
 		const verdict = validateCheckoutCreate(
 			filled({ linkBaseUrl: "https://shop.example.com" }),
-			"k",
 		);
 		expect(verdict).toMatchObject({
 			state: "ready",
@@ -53,19 +49,16 @@ describe("validateCheckoutCreate", () => {
 
 	it("names every box the lane would refuse", () => {
 		expect(
-			validateCheckoutCreate(
-				{
-					customerId: null,
-					successPath: "//evil.example",
-					cancelPath: "checkout",
-					linkBaseUrl: "ftp://shop.example.com",
-					lines: [
-						{ id: "0", priceId: PRICE, quantity: "1" },
-						{ id: "1", priceId: null, quantity: "1.5" },
-					],
-				},
-				"k",
-			),
+			validateCheckoutCreate({
+				customerId: null,
+				successPath: "//evil.example",
+				cancelPath: "checkout",
+				linkBaseUrl: "ftp://shop.example.com",
+				lines: [
+					{ id: "0", priceId: PRICE, quantity: "1" },
+					{ id: "1", priceId: null, quantity: "1.5" },
+				],
+			}),
 		).toEqual({
 			state: "invalid",
 			errors: {

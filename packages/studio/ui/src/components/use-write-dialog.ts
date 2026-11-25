@@ -2,14 +2,18 @@ import { useActorRef, useSelector } from "@xstate/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
+import type { FieldErrorTree } from "./field-errors";
+import { useFieldErrors } from "./use-field-errors";
 import { writeDialogMachine, writeDialogState } from "./write-dialog-machine";
 import type { WriteDialogState } from "./write-dialog-machine";
 
-export type WriteDialogOptions<TErrors> = {
+export type WriteDialogOptions<TValues, TErrors extends FieldErrorTree> = {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	dirty: boolean;
-	noErrors: TErrors;
+	values: TValues;
+	check: (values: TValues) => TErrors;
+	noErrors: NoInfer<TErrors>;
 	resetRequests: () => void;
 	subject?: string | null;
 	seed?: () => void;
@@ -47,11 +51,15 @@ const PENDING: Record<WriteDialogState, boolean> = {
 	waiting: true,
 };
 
-export const useWriteDialog = <TErrors>(
-	options: WriteDialogOptions<TErrors>,
+export const useWriteDialog = <TValues, TErrors extends FieldErrorTree>(
+	options: WriteDialogOptions<TValues, TErrors>,
 ): WriteDialog<TErrors> => {
 	const latest = useRef(options);
-	const [errors, setErrors] = useState(options.noErrors);
+	const [errors, setErrors] = useFieldErrors(
+		options.values,
+		options.check,
+		options.noErrors,
+	);
 	const [machine] = useState(() =>
 		writeDialogMachine.provide({
 			actions: {
