@@ -78,12 +78,14 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				phone_number: `+2547${String(seq).padStart(8, "0")}`,
 			});
 			const draft = await db.internal.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});
 			const invoiceId = stripPrefix(draft.id);
 			const ops = getAdapterOperations(db.adapter);
 			await ops.create("invoice_line_items", {
+				currency: "KES",
 				invoice_id: invoiceId,
 				subscription_item_id: null,
 				price_id: null,
@@ -100,6 +102,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			});
 			if (extra) {
 				await ops.create("invoice_line_items", {
+					currency: "KES",
 					invoice_id: invoiceId,
 					subscription_item_id: null,
 					price_id: extra.priceId,
@@ -292,6 +295,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				db.internal,
 				db.adapter,
 				{
+					currency: "KES",
 					customerId,
 					type: "ADJUSTMENT",
 					amount: 1_200,
@@ -446,6 +450,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				db.internal,
 				db.adapter,
 				{
+					currency: "KES",
 					customerId,
 					type: "ADJUSTMENT",
 					amount: 1_200,

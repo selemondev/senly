@@ -24,10 +24,10 @@ export const discountSchema = defineTable(
 			})
 			.default("FIXED_AMOUNT")
 			.notNull(),
-		value: column.integer("value").notNull(),
+		value: column.bigint("value").notNull(),
 		percentBasisPoints: column.integer("percent_basis_points"),
-		minimumAmount: column.integer("minimum_amount").notNull(),
-		maximumDiscountAmount: column.integer("maximum_discount_amount").notNull(),
+		minimumAmount: column.bigint("minimum_amount").notNull(),
+		maximumDiscountAmount: column.bigint("maximum_discount_amount").notNull(),
 		maxUses: column.integer("max_uses"),
 		maxUsesPerCustomer: column
 			.integer("max_uses_per_customer")
@@ -86,8 +86,8 @@ export const discountSchema = defineTable(
 			or(
 				and(
 					table.type.eq("PERCENTAGE"),
-					table.value.gt(0),
-					table.value.lte(100),
+					table.value.gt(0n),
+					table.value.lte(100n),
 				),
 				table.type.eq("FIXED_AMOUNT"),
 			),

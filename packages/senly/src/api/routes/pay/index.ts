@@ -8,7 +8,6 @@ import {
 import {
 	AuditAction,
 	AuditActor,
-	Currency,
 	EventsEnum,
 	InvoiceStatus,
 } from "@senly/shared";
@@ -588,7 +587,7 @@ export const startInvoiceTokenPayment = async (
 				});
 				const created = await internalAdapter.createPaymentIntent({
 					amount: chargeAmount,
-					currency: Currency.KES,
+					currency: current.currency,
 					phone_number: phoneNumber,
 					customer_id: current.customer_id,
 					provider: "DARAJA",

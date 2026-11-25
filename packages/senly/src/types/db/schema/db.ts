@@ -1,7 +1,10 @@
-import type { TestClockStatus } from "@senly/shared";
+import type { Currency, TestClockStatus } from "@senly/shared";
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 
 import type * as schema from "@/core/generated/drizzle/pg/schema";
+
+type WithCurrency<Row> = Omit<Row, "currency"> & { currency: Currency };
+
 export type DbProduct = InferSelectModel<typeof schema.productSchema>;
 export type DbAgentIdentity = InferSelectModel<
 	typeof schema.agentIdentitySchema
@@ -225,8 +228,8 @@ export type DbCustomer = InferSelectModel<typeof schema.customerSchema>;
 export type DbCustomerBalanceTransaction = InferSelectModel<
 	typeof schema.customerBalanceTransactionSchema
 >;
-export type DbCustomerBalanceTransactionInsert = InferInsertModel<
-	typeof schema.customerBalanceTransactionSchema
+export type DbCustomerBalanceTransactionInsert = WithCurrency<
+	InferInsertModel<typeof schema.customerBalanceTransactionSchema>
 >;
 export type DbBenefitPortalSession = InferSelectModel<
 	typeof schema.benefitPortalSessionSchema
@@ -247,18 +250,20 @@ export type DbAgentIdentityInsert = InferInsertModel<
 export type DbAgentAuthorizationPolicyInsert = InferInsertModel<
 	typeof schema.agentAuthorizationPolicySchema
 >;
-export type DbAgentQuoteInsert = InferInsertModel<
-	typeof schema.agentQuoteSchema
+export type DbAgentQuoteInsert = WithCurrency<
+	InferInsertModel<typeof schema.agentQuoteSchema>
 >;
-export type DbAgentOrderInsert = InferInsertModel<
-	typeof schema.agentOrderSchema
+export type DbAgentOrderInsert = WithCurrency<
+	InferInsertModel<typeof schema.agentOrderSchema>
 >;
 export type DbAgentOrderApprovalInsert = InferInsertModel<
 	typeof schema.agentOrderApprovalSchema
 >;
-export type DbPriceInsert = InferInsertModel<typeof schema.priceSchema>;
-export type DbSubscriptionInsert = InferInsertModel<
-	typeof schema.subscriptionSchema
+export type DbPriceInsert = WithCurrency<
+	InferInsertModel<typeof schema.priceSchema>
+>;
+export type DbSubscriptionInsert = WithCurrency<
+	InferInsertModel<typeof schema.subscriptionSchema>
 >;
 export type DbSubscriptionItemInsert = InferInsertModel<
 	typeof schema.subscriptionItemSchema
@@ -266,11 +271,15 @@ export type DbSubscriptionItemInsert = InferInsertModel<
 export type DbSubscriptionSeatInsert = InferInsertModel<
 	typeof schema.subscriptionSeatSchema
 >;
-export type DbRefundInsert = InferInsertModel<typeof schema.refundSchema>;
-export type DbPayoutInsert = InferInsertModel<typeof schema.payoutSchema>;
+export type DbRefundInsert = WithCurrency<
+	InferInsertModel<typeof schema.refundSchema>
+>;
+export type DbPayoutInsert = WithCurrency<
+	InferInsertModel<typeof schema.payoutSchema>
+>;
 export type DbPaymentLink = InferSelectModel<typeof schema.paymentLinkSchema>;
-export type DbPaymentLinkInsert = InferInsertModel<
-	typeof schema.paymentLinkSchema
+export type DbPaymentLinkInsert = WithCurrency<
+	InferInsertModel<typeof schema.paymentLinkSchema>
 >;
 export type DbTestClockInsert = Omit<
 	DbTestClock,
@@ -344,9 +353,11 @@ export type DbCustomerMeterCreditAllocationInsert = InferInsertModel<
 export type DbCustomerMeterCreditRemainderInsert = InferInsertModel<
 	typeof schema.customerMeterCreditRemainderSchema
 >;
-export type DbInvoiceInsert = InferInsertModel<typeof schema.invoiceSchema>;
-export type DbInvoiceLineItemInsert = InferInsertModel<
-	typeof schema.invoiceLineItemSchema
+export type DbInvoiceInsert = WithCurrency<
+	InferInsertModel<typeof schema.invoiceSchema>
+>;
+export type DbInvoiceLineItemInsert = WithCurrency<
+	InferInsertModel<typeof schema.invoiceLineItemSchema>
 >;
 export type DbEmailDeliveryInsert = InferInsertModel<
 	typeof schema.emailDeliverySchema
@@ -360,8 +371,8 @@ export type DbLimitUsageCounterInsert = InferInsertModel<
 export type DbLimitUsageChangeInsert = InferInsertModel<
 	typeof schema.limitUsageChangeSchema
 >;
-export type DbCreditNoteInsert = InferInsertModel<
-	typeof schema.creditNoteSchema
+export type DbCreditNoteInsert = WithCurrency<
+	InferInsertModel<typeof schema.creditNoteSchema>
 >;
 export type DbInvoiceNumberSequenceInsert = InferInsertModel<
 	typeof schema.invoiceNumberSequenceSchema
@@ -378,89 +389,91 @@ export type DbPaymentReservationGroupInsert = InferInsertModel<
 export type DbPaymentInstanceStateInsert = InferInsertModel<
 	typeof schema.paymentInstanceStateSchema
 >;
-export type DbPaymentIntentInsert = InferInsertModel<
-	typeof schema.paymentIntentSchema
+export type DbPaymentIntentInsert = WithCurrency<
+	InferInsertModel<typeof schema.paymentIntentSchema>
 >;
 export type DbPaymentMethodInsert = InferInsertModel<
 	typeof schema.paymentMethodSchema
 >;
-export type DbTransactionInsert = InferInsertModel<
-	typeof schema.transactionSchema
+export type DbTransactionInsert = WithCurrency<
+	InferInsertModel<typeof schema.transactionSchema>
 >;
-export type DbLedgerEntryInsert = InferInsertModel<
-	typeof schema.ledgerEntrySchema
+export type DbLedgerEntryInsert = WithCurrency<
+	InferInsertModel<typeof schema.ledgerEntrySchema>
 >;
 export type DbLedgerFindingInsert = InferInsertModel<
 	typeof schema.ledgerFindingSchema
 >;
-export type DbRevenueRecognitionSliceInsert = InferInsertModel<
-	typeof schema.revenueRecognitionSliceSchema
+export type DbRevenueRecognitionSliceInsert = WithCurrency<
+	InferInsertModel<typeof schema.revenueRecognitionSliceSchema>
 >;
-export type DbPaymentReceiptInsert = InferInsertModel<
-	typeof schema.paymentReceiptSchema
+export type DbPaymentReceiptInsert = WithCurrency<
+	InferInsertModel<typeof schema.paymentReceiptSchema>
 >;
-export type DbProviderCallbackInsert = Omit<
-	DbProviderCallback,
-	| "id"
-	| "kind"
-	| "source_ip"
-	| "body"
-	| "token_present"
-	| "body_bytes"
-	| "body_sha256"
-	| "body_truncated"
-	| "http_status"
-	| "response_body"
-	| "outcome"
-	| "outcome_code"
-	| "provider_code"
-	| "provider_reference"
-	| "receipt_number"
-	| "amount"
-	| "payment_intent_id"
-	| "refund_id"
-	| "payment_receipt_id"
-	| "provider_event_record_id"
-	| "duration_ms"
-	| "created_at"
-	| "processed_at"
-	| "updated_at"
-> &
-	Partial<
-		Pick<
-			DbProviderCallback,
-			| "id"
-			| "kind"
-			| "source_ip"
-			| "body"
-			| "token_present"
-			| "body_bytes"
-			| "body_sha256"
-			| "body_truncated"
-			| "http_status"
-			| "response_body"
-			| "outcome"
-			| "outcome_code"
-			| "provider_code"
-			| "provider_reference"
-			| "receipt_number"
-			| "amount"
-			| "payment_intent_id"
-			| "refund_id"
-			| "payment_receipt_id"
-			| "provider_event_record_id"
-			| "duration_ms"
-			| "created_at"
-			| "processed_at"
-			| "updated_at"
+export type DbProviderCallbackInsert = WithCurrency<
+	Omit<
+		DbProviderCallback,
+		| "id"
+		| "kind"
+		| "source_ip"
+		| "body"
+		| "token_present"
+		| "body_bytes"
+		| "body_sha256"
+		| "body_truncated"
+		| "http_status"
+		| "response_body"
+		| "outcome"
+		| "outcome_code"
+		| "provider_code"
+		| "provider_reference"
+		| "receipt_number"
+		| "amount"
+		| "payment_intent_id"
+		| "refund_id"
+		| "payment_receipt_id"
+		| "provider_event_record_id"
+		| "duration_ms"
+		| "created_at"
+		| "processed_at"
+		| "updated_at"
+	> &
+		Partial<
+			Pick<
+				DbProviderCallback,
+				| "id"
+				| "kind"
+				| "source_ip"
+				| "body"
+				| "token_present"
+				| "body_bytes"
+				| "body_sha256"
+				| "body_truncated"
+				| "http_status"
+				| "response_body"
+				| "outcome"
+				| "outcome_code"
+				| "provider_code"
+				| "provider_reference"
+				| "receipt_number"
+				| "amount"
+				| "payment_intent_id"
+				| "refund_id"
+				| "payment_receipt_id"
+				| "provider_event_record_id"
+				| "duration_ms"
+				| "created_at"
+				| "processed_at"
+				| "updated_at"
+			>
 		>
-	>;
+>;
 export type DbDiscountInsert = InferInsertModel<typeof schema.discountSchema>;
 export type DbDiscountCodeInsert = InferInsertModel<
 	typeof schema.discountCodeSchema
 >;
-export type DbDiscountRedemptionInsert = InferInsertModel<
-	typeof schema.discountRedemptionSchema
+export type DbDiscountRedemptionInsert = WithCurrency<
+	InferInsertModel<typeof schema.discountRedemptionSchema>
 >;
 export type DbEventInsert = InferInsertModel<typeof schema.eventSchema>;
 export type DbIdempotencyRecordInsert = InferInsertModel<
@@ -478,8 +491,8 @@ export type DbWebhookEndpointInsert = InferInsertModel<
 export type DbWebhookDeliveryInsert = InferInsertModel<
 	typeof schema.webhookDeliverySchema
 >;
-export type DbCheckoutSessionInsert = InferInsertModel<
-	typeof schema.checkoutSessionSchema
+export type DbCheckoutSessionInsert = WithCurrency<
+	InferInsertModel<typeof schema.checkoutSessionSchema>
 >;
 export type DbCheckoutSessionLineItemInsert = InferInsertModel<
 	typeof schema.checkoutSessionLineItemSchema
@@ -488,7 +501,9 @@ export type DbAuditLogInsert = InferInsertModel<typeof schema.auditLogSchema>;
 export type DbUsageRecordInsert = InferInsertModel<
 	typeof schema.usageRecordSchema
 >;
-export type DbPriceTierInsert = InferInsertModel<typeof schema.priceTierSchema>;
+export type DbPriceTierInsert = WithCurrency<
+	InferInsertModel<typeof schema.priceTierSchema>
+>;
 export type DbSubscriptionScheduleInsert = InferInsertModel<
 	typeof schema.subscriptionScheduleSchema
 >;

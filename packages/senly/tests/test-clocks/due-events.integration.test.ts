@@ -98,6 +98,7 @@ describe.skipIf(skip !== null)(
 				[stripPrefix(trialing.id), day(10)],
 			);
 			const session = await kit.internalAdapter.createCheckoutSession({
+				currency: "KES",
 				mode: CheckoutSessionMode.PAYMENT,
 				customer_id: stripPrefix(customer.id),
 				customer_email: customer.email,
@@ -165,6 +166,7 @@ describe.skipIf(skip !== null)(
 			});
 			for (const customer of [other.customer, realCustomer]) {
 				const session = await kit.internalAdapter.createCheckoutSession({
+					currency: "KES",
 					mode: CheckoutSessionMode.PAYMENT,
 					customer_id: stripPrefix(customer.id),
 					customer_email: customer.email,
@@ -239,6 +241,7 @@ describe.skipIf(skip !== null)(
 				[stripPrefix(subscription.id), DAY0, day(1)],
 			);
 			const session = await kit.internalAdapter.createCheckoutSession({
+				currency: "KES",
 				mode: CheckoutSessionMode.PAYMENT,
 				customer_id: stripPrefix(customer.id),
 				customer_email: customer.email,

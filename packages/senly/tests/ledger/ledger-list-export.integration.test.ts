@@ -123,8 +123,8 @@ describe.skipIf(skip !== null)(
 				const part = seeds.slice(start, start + chunk);
 				await kit.pool.query(
 					`insert into ledger_entries
-						(id, entry_group_id, account, direction, amount, source_type, source_id, description, created_at, provider)
-					select u.id, u.id, u.account::ledger_account, 'DEBIT', 100, 'test', u.id::text, u.description, u.created_at,
+						(currency, id, entry_group_id, account, direction, amount, source_type, source_id, description, created_at, provider)
+					select 'KES', u.id, u.id, u.account::ledger_account, 'DEBIT', 100, 'test', u.id::text, u.description, u.created_at,
 						case when u.account like 'PROVIDER_%' then 'DARAJA' end
 					from unnest($1::uuid[], $2::text[], $3::text[], $4::timestamptz[])
 						as u(id, account, description, created_at)`,

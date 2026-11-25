@@ -11,6 +11,7 @@ import {
 	pgTable,
 	timestamp,
 	uuid,
+	varchar,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
@@ -36,6 +37,7 @@ export const revenueRecognitionSliceSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -45,6 +47,10 @@ export const revenueRecognitionSliceSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"revenue_recognition_slices_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.invoiceId],
 			foreignColumns: [invoiceSchema.id],

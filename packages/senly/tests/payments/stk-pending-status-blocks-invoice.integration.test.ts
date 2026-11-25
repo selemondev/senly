@@ -127,6 +127,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				phone_number: `+${PHONE}`,
 			});
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});

@@ -1,4 +1,5 @@
 import {
+	check,
 	column,
 	defineTable,
 	foreignKey,
@@ -15,12 +16,9 @@ export const payoutSchema = defineTable(
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		customerId: column.uuid("customer_id").notNull(),
-		amount: column.integer("amount").notNull(),
+		amount: column.bigint("amount").notNull(),
 		fromBalance: column.boolean("from_balance").default(false).notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		status: column
 			.enum(
 				"status",
@@ -41,7 +39,7 @@ export const payoutSchema = defineTable(
 			.notNull(),
 		conversationId: column.string("conversation_id", { length: 100 }),
 		providerReference: column.string("provider_reference", { length: 255 }),
-		fee: column.integer("fee"),
+		fee: column.bigint("fee"),
 		providerMetadata: column.json("provider_metadata"),
 		idempotencyKey: column.string("idempotency_key", { length: 255 }),
 		lastError: column.json("last_error"),
@@ -59,6 +57,10 @@ export const payoutSchema = defineTable(
 			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		payoutsCurrencyCheck: check(
+			"payouts_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		payoutsCustomerIdxIndex: index("payouts_customer_idx").on(
 			table.customerId,
 			table.createdAt,

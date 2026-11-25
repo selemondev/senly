@@ -27,7 +27,6 @@ import {
 	CheckoutSessionMode,
 	CheckoutSessionStatus,
 	CollectionMethod,
-	Currency,
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
@@ -546,6 +545,7 @@ const recordVerifiedStkReceipt = (
 		provider_transaction_id: receiptNumber,
 		payment_reference: receiptNumber,
 		amount: charged,
+		currency: paymentIntent.currency,
 		provider_transaction_time: formatDarajaTimestamp(completedAt * 1000),
 		provider_recorded_at: completedAt,
 		receiver_account_id: stkAttemptAccount(),
@@ -2598,6 +2598,7 @@ const settlePaymentCallback = async (
 							if (completed) {
 								for (const entry of chargedDiscounts) {
 									await recordCheckoutDiscountRedemption(adapter, {
+										checkout_session_id: completed.id,
 										discount_id: entry.discount_id,
 										customer_id: completed.customer_id,
 										subscription_id: null,
@@ -5569,7 +5570,7 @@ const autoChargeInvoice = async (
 					adopted ??
 					(await internalAdapter.createPaymentIntent({
 						amount: current.amount_due,
-						currency: Currency.KES,
+						currency: current.currency,
 						phone_number: phoneNumber,
 						customer_id: invoice.customer_id,
 						provider: "DARAJA",

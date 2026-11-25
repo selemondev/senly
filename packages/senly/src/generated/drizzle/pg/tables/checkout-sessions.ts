@@ -67,6 +67,7 @@ export const checkoutSessionSchema: any = pgTable(
 		metadata: jsonb("metadata"),
 		internalMetadata: jsonb("internal_metadata"),
 		testClockId: uuid("test_clock_id"),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -83,6 +84,10 @@ export const checkoutSessionSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"checkout_sessions_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.customerId],
 			foreignColumns: [customerSchema.id],

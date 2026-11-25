@@ -384,6 +384,7 @@ export const paymentReceiptResponse = (result: DbPaymentReceipt) => ({
 	provider_transaction_id: result.provider_transaction_id,
 	payment_reference: result.payment_reference,
 	amount: result.amount,
+	currency: result.currency,
 	provider_transaction_time: result.provider_transaction_time,
 	provider_recorded_at: toUnix(result.provider_recorded_at)!,
 	receiver_account_id: result.receiver_account_id,

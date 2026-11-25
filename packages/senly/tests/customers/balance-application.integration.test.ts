@@ -127,6 +127,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			total: number,
 		) => {
 			const invoice = await backend.internal.createInvoice({
+				currency: "KES",
 				customer_id: customerId,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
@@ -148,6 +149,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				backend.internal,
 				backend.adapter,
 				{
+					currency: "KES",
 					customerId: stripPrefix(customerId),
 					type: "ADJUSTMENT",
 					amount,

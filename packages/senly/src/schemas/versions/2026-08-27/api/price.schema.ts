@@ -1,6 +1,5 @@
 import {
 	BillingInterval,
-	Currency,
 	Model,
 	Price,
 	TaxBehavior,
@@ -13,10 +12,14 @@ import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
+import {
+	PUBLISHED_CURRENCY,
+	publishedCurrencySchema,
+} from "./published-currency";
+
 const SenlyPriceIdSchema = publicIdSchema("price");
 const SenlyProductIdSchema = publicIdSchema("prod");
 const SenlyMeterIdSchema = publicIdSchema("mtr");
-const CurrencySchema = z.enum(Object.values(Currency) as [string, ...string[]]);
 const PriceTypeSchema = z.enum(Object.values(Price) as [string, ...string[]]);
 const QuantityRoundSchema = z.enum(
 	Object.values(TransformQuantityRound) as [string, ...string[]],
@@ -52,7 +55,7 @@ export const priceCreateSchema = z
 		product_id: SenlyProductIdSchema,
 		meter_id: SenlyMeterIdSchema.optional(),
 		unit_amount: ColumnIntegerSchema.min(0).optional(),
-		currency: CurrencySchema.default(Currency.KES),
+		currency: publishedCurrencySchema.default(PUBLISHED_CURRENCY),
 		type: PriceTypeSchema.default(Price.ONE_TIME),
 		pricing_model: PricingModelSchema.default(Model.FLAT),
 		billing_interval: BillingIntervalSchema.optional(),
@@ -138,7 +141,7 @@ export const priceListSchema = z
 		ending_before: SenlyPriceIdSchema.optional(),
 		product_id: SenlyProductIdSchema.optional(),
 		active: queryBooleanSchema.optional(),
-		currency: CurrencySchema.optional(),
+		currency: publishedCurrencySchema.optional(),
 		type: PriceTypeSchema.optional(),
 		pricing_model: PricingModelSchema.optional(),
 	})
@@ -152,7 +155,7 @@ export const priceResponseSchema = z.object({
 	product_id: SenlyProductIdSchema,
 	meter_id: SenlyMeterIdSchema.nullable(),
 	unit_amount: z.number().int().nullable(),
-	currency: CurrencySchema,
+	currency: publishedCurrencySchema,
 	type: PriceTypeSchema,
 	pricing_model: PricingModelSchema,
 	model: PricingModelSchema,

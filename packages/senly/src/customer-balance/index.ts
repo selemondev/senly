@@ -1,6 +1,6 @@
 import { ApiError } from "@senly/errors";
 import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
-import type { CurrencyCode } from "@senly/shared";
+import type { Currency } from "@senly/shared";
 import {
 	EventsEnum,
 	InvoiceStatus,
@@ -94,6 +94,7 @@ export interface CreditBalanceInput {
 		| "PAYOUT_RETURNED"
 		| "CREDIT_NOTE";
 	amount: number;
+	currency: Currency;
 	tax?: number;
 	invoiceId?: string;
 	subscriptionId?: string;
@@ -112,6 +113,7 @@ export interface DebitBalanceInput {
 	customerId: string;
 	type: "ADJUSTMENT" | "REFUND" | "PAYOUT" | "CREDIT_NOTE_VOID";
 	amount: number;
+	currency: Currency;
 	tax?: number;
 	invoiceId?: string;
 	refundId?: string;
@@ -167,6 +169,7 @@ type MovementType =
 interface MovementInsert {
 	type: MovementType;
 	amount: number;
+	currency: Currency;
 	invoiceId?: string;
 	subscriptionId?: string;
 	paymentReceiptId?: string;
@@ -432,6 +435,7 @@ const insertMovement = async (
 			ops.create("customer_balance_transactions", {
 				customer_id: customer.id,
 				amount: movement.amount,
+				currency: movement.currency,
 				ending_balance: endingBalance,
 				type: movement.type,
 				description: movement.description ?? null,
@@ -457,7 +461,7 @@ const insertMovement = async (
 
 type MovementPosting = (row: {
 	id: string;
-	currency: CurrencyCode;
+	currency: Currency;
 }) => LedgerGroup | Promise<LedgerGroup>;
 
 const recordMovement = async (
@@ -618,6 +622,7 @@ export const creditBalance = async (
 			const movement: MovementInsert = {
 				type: input.type,
 				amount: input.amount,
+				currency: input.currency,
 				invoiceId: input.invoiceId && stripPrefix(input.invoiceId),
 				subscriptionId:
 					input.type === "PRORATION_CREDIT"
@@ -696,6 +701,7 @@ export const debitBalance = async (
 			const movement: MovementInsert = {
 				type: input.type,
 				amount: -input.amount,
+				currency: input.currency,
 				invoiceId: input.invoiceId && stripPrefix(input.invoiceId),
 				paymentIntentId:
 					input.paymentIntentId && stripPrefix(input.paymentIntentId),
@@ -775,6 +781,7 @@ export const reclaimReturnedRefundBalance = async (
 		paymentIntentId: string;
 		provider: string;
 		amount: number;
+		currency: Currency;
 	},
 	writer: CustomerBalanceWriter,
 ): Promise<{ reclaimed: number; event: EventResponse | null }> =>
@@ -787,6 +794,7 @@ export const reclaimReturnedRefundBalance = async (
 			const movement: MovementInsert = {
 				type: "REFUND_RECLAIMED",
 				amount: 0,
+				currency: input.currency,
 				refundId: stripPrefix(input.refundId),
 				paymentIntentId: stripPrefix(input.paymentIntentId),
 				description: `Reclaimed: refund ${addPrefix("refunds", stripPrefix(input.refundId))} paid by ${network.name} after it was canceled`,
@@ -823,6 +831,7 @@ export const reclaimReturnedPayoutBalance = async (
 		payoutId: string;
 		provider: string;
 		amount: number;
+		currency: Currency;
 	},
 	writer: CustomerBalanceWriter,
 ): Promise<{ reclaimed: number; event: EventResponse | null }> =>
@@ -834,6 +843,7 @@ export const reclaimReturnedPayoutBalance = async (
 			const movement: MovementInsert = {
 				type: "PAYOUT_RECLAIMED",
 				amount: 0,
+				currency: input.currency,
 				payoutId: stripPrefix(input.payoutId),
 				description: `Reclaimed: payout ${addPrefix("payouts", stripPrefix(input.payoutId))} paid by ${ledgerNetwork(input.provider).name} after its amount returned to the balance`,
 			};
@@ -965,6 +975,7 @@ const applyToLockedInvoice = async (
 	const movement: MovementInsert = {
 		type: "INVOICE_APPLIED",
 		amount: -applied,
+		currency: invoice.currency,
 		invoiceId: invoice.id,
 		idempotencyKey:
 			options.idempotencyKey ?? `invoice_applied:${invoice.id}:${amountPaid}`,
@@ -1459,6 +1470,7 @@ export const returnAppliedBalance = async (
 						{
 							type: "INVOICE_VOID_RETURNED",
 							amount,
+							currency: invoice.currency,
 							invoiceId: invoice.id,
 							idempotencyKey: `${keyPrefix}:${invoice.id}:${index}`,
 							description,

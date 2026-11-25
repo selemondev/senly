@@ -131,6 +131,7 @@ describe.skipIf(skip !== null)(
 				benefitIds.push(await attachBenefit(product.id, label));
 			}
 			const session = await kit.internalAdapter.createCheckoutSession({
+				currency: "KES",
 				mode: CheckoutSessionMode.PAYMENT,
 				customer_id: stripPrefix(customer.id),
 				customer_email: customer.email,

@@ -192,6 +192,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			total: number,
 		) => {
 			const invoice = await backend.internal.createInvoice({
+				currency: "KES",
 				customer_id: customerId,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
@@ -249,6 +250,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					internal,
 					adapter,
 					{
+						currency: "KES",
 						customerId,
 						type: "ADJUSTMENT",
 						amount: 5_000,
@@ -267,6 +269,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					internal,
 					adapter,
 					{
+						currency: "KES",
 						customerId,
 						type: "ADJUSTMENT",
 						amount: 5_000,
@@ -280,7 +283,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				const debit = await debitBalance(
 					internal,
 					adapter,
-					{ customerId, type: "ADJUSTMENT", amount: 1_000 },
+					{ currency: "KES", customerId, type: "ADJUSTMENT", amount: 1_000 },
 					writer,
 				);
 				expect(debit.transaction).toMatchObject({
@@ -291,7 +294,12 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					debitBalance(
 						internal,
 						adapter,
-						{ customerId, type: "ADJUSTMENT", amount: 9_999_999 },
+						{
+							currency: "KES",
+							customerId,
+							type: "ADJUSTMENT",
+							amount: 9_999_999,
+						},
 						writer,
 					),
 				);
@@ -671,7 +679,13 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					creditBalance(
 						internal,
 						adapter,
-						{ customerId, type: "ADJUSTMENT", amount: 100, idempotencyKey },
+						{
+							currency: "KES",
+							customerId,
+							type: "ADJUSTMENT",
+							amount: 100,
+							idempotencyKey,
+						},
 						writer,
 					);
 				const first = await credit("first");
@@ -838,6 +852,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				};
 				const { id } = await internal.createProviderCallback({
 					provider: "DARAJA",
+					currency: "KES",
 					route: "/providers/daraja/c2b/confirmation",
 					kind: "c2b_confirmation",
 					source_ip: "196.201.214.200",
@@ -949,6 +964,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 						internal,
 						adapter,
 						{
+							currency: "KES",
 							customerId,
 							type: "ADJUSTMENT",
 							amount: 10,
@@ -1025,6 +1041,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				const customer = await seedCustomer(backend);
 
 				const invoice = await internal.createInvoice({
+					currency: "KES",
 					customer_id: customer.id,
 					collection_method: CollectionMethod.SEND_INVOICE,
 					days_until_due: 7,
@@ -1124,6 +1141,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					status: SubscriptionStatus.PAST_DUE,
 				});
 				const renewal = await internal.createInvoice({
+					currency: "KES",
 					customer_id: subscriber.id,
 					subscription_id: subscription.id,
 					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,

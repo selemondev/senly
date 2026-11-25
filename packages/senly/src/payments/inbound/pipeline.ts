@@ -184,6 +184,7 @@ export const receiveInbound = async (
 	const log = await openCallbackLog(context, {
 		provider,
 		path: new URL(request.url).pathname,
+		currency: owner.currency,
 		kind: owner.route,
 		request: inbound,
 	});

@@ -371,6 +371,7 @@ export const createDiscountsHelpers = (ctx: BaseHelpers) => {
 						? invoiceId
 						: null,
 				discount_amount: redemption.amount,
+				currency: subscription.currency,
 			});
 		}
 	};

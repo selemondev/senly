@@ -20,10 +20,7 @@ export const agentQuoteSchema = defineTable(
 			})
 			.default("PAYMENT")
 			.notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		provider: column.string("provider", { length: 50 }).notNull(),
 		status: column
 			.enum("status", ["OPEN", "ACCEPTED", "EXPIRED", "CANCELED"] as const, {
@@ -31,7 +28,7 @@ export const agentQuoteSchema = defineTable(
 			})
 			.default("OPEN")
 			.notNull(),
-		totalAmount: column.integer("total_amount").notNull(),
+		totalAmount: column.bigint("total_amount").notNull(),
 		approvalRequired: column
 			.boolean("approval_required")
 			.default(true)
@@ -48,6 +45,10 @@ export const agentQuoteSchema = defineTable(
 			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		agentQuotesCurrencyCheck: check(
+			"agent_quotes_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		agentQuotesIdentityIdxIndex: index("agent_quotes_identity_idx").on(
 			table.agentIdentityId,
 			table.createdAt,

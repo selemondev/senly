@@ -696,8 +696,8 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 		test("the adapter writes no credit line for a trial", async () => {
 			const subscription = await seedSubscription({ trialDays: 14 });
 			const { rows } = await kit.pool.query<{ id: string }>(
-				`insert into invoices (id, number, customer_id, subscription_id, status, subtotal, total, amount_due, collection_method, updated_at)
-				 values ($1, $2, $3, $4, 'OPEN', 90000, 90000, 90000, 'SEND_INVOICE', now()) returning id`,
+				`insert into invoices (currency, id, number, customer_id, subscription_id, status, subtotal, total, amount_due, collection_method, updated_at)
+				 values ('KES', $1, $2, $3, $4, 'OPEN', 90000, 90000, 90000, 'SEND_INVOICE', now()) returning id`,
 				[
 					randomUUID(),
 					`INV-T${Date.now().toString(36).toUpperCase()}`,

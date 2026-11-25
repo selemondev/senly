@@ -1,4 +1,4 @@
-import { column, defineTable, foreignKey, index } from "@senly/schema";
+import { check, column, defineTable, foreignKey, index } from "@senly/schema";
 
 export const discountRedemptionSchema = defineTable(
 	"discount_redemptions",
@@ -10,13 +10,14 @@ export const discountRedemptionSchema = defineTable(
 		subscriptionId: column.uuid("subscription_id"),
 		discountCodeId: column.uuid("discount_code_id"),
 		discountAmount: column.bigint("discount_amount").notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 	},
 	(table) => ({
+		discountRedemptionsCurrencyCheck: check(
+			"discount_redemptions_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		discountRedemptionsDiscountIdxIndex: index(
 			"discount_redemptions_discount_idx",
 		).on(table.discountId),

@@ -1,6 +1,5 @@
 import {
 	BillingInterval,
-	Currency,
 	Model,
 	Price,
 	Product,
@@ -20,13 +19,16 @@ import {
 	priceResponseSchema,
 	taxBehaviorSchema,
 } from "./price.schema";
+import {
+	PUBLISHED_CURRENCY,
+	publishedCurrencySchema,
+} from "./published-currency";
 
 const MetadataSchema = metadataSchema;
 const ColumnIntegerSchema = z.number().int().max(2_147_483_647);
 const SenlyProductIdSchema = publicIdSchema("prod");
 const SenlyPriceIdSchema = publicIdSchema("price");
 const SenlyMeterIdSchema = publicIdSchema("mtr");
-const CurrencySchema = z.enum(Object.values(Currency) as [string, ...string[]]);
 const PriceTypeSchema = z.enum(Object.values(Price) as [string, ...string[]]);
 const PricingModelSchema = z.enum(
 	Object.values(Model) as [string, ...string[]],
@@ -64,7 +66,7 @@ const PackageDimensionsResponseSchema = z.object({
 export const defaultPriceDataSchema = z
 	.object({
 		unit_amount: ColumnIntegerSchema.min(0),
-		currency: CurrencySchema.default(Currency.KES),
+		currency: publishedCurrencySchema.default(PUBLISHED_CURRENCY),
 		type: PriceTypeSchema.default(Price.ONE_TIME),
 		pricing_model: PricingModelSchema.default(Model.FLAT),
 		meter_id: SenlyMeterIdSchema.optional(),

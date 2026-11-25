@@ -105,9 +105,9 @@ describe.skipIf(skip !== null)(
 			const id = randomUUID();
 			await kit.pool.query(
 				`insert into invoices
-				   (id, number, customer_id, status, subtotal, tax, total, amount_due, amount_paid,
+				   (currency, id, number, customer_id, status, subtotal, tax, total, amount_due, amount_paid,
 				    amount_credited, finalized_at, updated_at)
-				 values ($1, $2, $3, $4::invoice_status, $5::bigint, $6::bigint, $5::bigint + $6::bigint, 0, $7, $8, now(), now())`,
+				 values ('KES', $1, $2, $3, $4::invoice_status, $5::bigint, $6::bigint, $5::bigint + $6::bigint, 0, $7, $8, now(), now())`,
 				[
 					id,
 					`INV-M${Date.now().toString(36).toUpperCase()}${(seq += 1)}`,
@@ -131,8 +131,8 @@ describe.skipIf(skip !== null)(
 		}): Promise<string[]> => {
 			const { rows } = await kit.pool.query<{ id: string }>(
 				`insert into payment_intents
-				   (id, customer_id, amount, phone_number, payment_provider, status, invoice_id, completed_at, canceled_at, updated_at)
-				 select gen_random_uuid(), $1, $2, '+254700000001', 'DARAJA', $3::payment_intent_status, $4,
+				   (currency, id, customer_id, amount, phone_number, payment_provider, status, invoice_id, completed_at, canceled_at, updated_at)
+				 select 'KES', gen_random_uuid(), $1, $2, '+254700000001', 'DARAJA', $3::payment_intent_status, $4,
 				        case when $3 = 'SUCCEEDED' then now() end,
 				        case when $3 = 'CANCELED' then now() end, now()
 				 from generate_series(1, $5)
@@ -155,8 +155,8 @@ describe.skipIf(skip !== null)(
 			perIntent: number;
 		}) =>
 			kit.pool.query(
-				`insert into refunds (id, payment_intent_id, customer_id, amount, provider, status, succeeded_at, updated_at)
-				 select gen_random_uuid(), intent_id, $1, $2, 'DARAJA', 'SUCCEEDED', now(), now()
+				`insert into refunds (currency, id, payment_intent_id, customer_id, amount, provider, status, succeeded_at, updated_at)
+				 select 'KES', gen_random_uuid(), intent_id, $1, $2, 'DARAJA', 'SUCCEEDED', now(), now()
 				 from unnest($3::uuid[]) as intent_id, generate_series(1, $4)`,
 				[
 					stripPrefix(input.customerId),
@@ -183,8 +183,8 @@ describe.skipIf(skip !== null)(
 				status: "SUCCEEDED",
 			});
 			await kit.pool.query(
-				`insert into ledger_entries (id, entry_group_id, account, direction, amount, source_type, source_id)
-				 select gen_random_uuid(), gen_random_uuid(), 'VAT_PAYABLE', 'CREDIT', 10, 'payment_intent', intent_id::text
+				`insert into ledger_entries (currency, id, entry_group_id, account, direction, amount, source_type, source_id)
+				 select 'KES', gen_random_uuid(), gen_random_uuid(), 'VAT_PAYABLE', 'CREDIT', 10, 'payment_intent', intent_id::text
 				 from unnest($1::uuid[]) as intent_id`,
 				[intentIds],
 			);
@@ -376,8 +376,8 @@ describe.skipIf(skip !== null)(
 			});
 			if (!intentId) throw new Error("no payment intent");
 			await kit.pool.query(
-				`insert into credit_notes (id, number, invoice_id, customer_id, status, outcome, amount, updated_at)
-				 select gen_random_uuid(), 'CN-' || n, $1, $2, 'ISSUED', 'CUSTOMER_BALANCE', 100, now()
+				`insert into credit_notes (currency, id, number, invoice_id, customer_id, status, outcome, amount, updated_at)
+				 select 'KES', gen_random_uuid(), 'CN-' || n, $1, $2, 'ISSUED', 'CUSTOMER_BALANCE', 100, now()
 				 from generate_series(1, $3) as n`,
 				[invoiceId, stripPrefix(customer.id), ROWS],
 			);
@@ -408,19 +408,19 @@ describe.skipIf(skip !== null)(
 			});
 			if (!intentId) throw new Error("no payment intent");
 			await kit.pool.query(
-				`insert into ledger_entries (id, entry_group_id, account, direction, amount, source_type, source_id)
-				 values (gen_random_uuid(), gen_random_uuid(), 'VAT_PAYABLE', 'CREDIT', 1600, 'payment_intent', $1),
-				        (gen_random_uuid(), gen_random_uuid(), 'REVENUE', 'CREDIT', 8400, 'payment_intent', $1)`,
+				`insert into ledger_entries (currency, id, entry_group_id, account, direction, amount, source_type, source_id)
+				 values ('KES', gen_random_uuid(), gen_random_uuid(), 'VAT_PAYABLE', 'CREDIT', 1600, 'payment_intent', $1),
+				        ('KES', gen_random_uuid(), gen_random_uuid(), 'REVENUE', 'CREDIT', 8400, 'payment_intent', $1)`,
 				[intentId],
 			);
 			await kit.pool.query(
 				`with movements as (
-				   insert into customer_balance_transactions (id, customer_id, amount, ending_balance, type, invoice_id)
-				   select gen_random_uuid(), $1, 50, 50, 'CREDIT_NOTE', $2 from generate_series(1, $3)
+				   insert into customer_balance_transactions (currency, id, customer_id, amount, ending_balance, type, invoice_id)
+				   select 'KES', gen_random_uuid(), $1, 50, 50, 'CREDIT_NOTE', $2 from generate_series(1, $3)
 				   returning id
 				 )
-				 insert into ledger_entries (id, entry_group_id, account, direction, amount, source_type, source_id)
-				 select gen_random_uuid(), gen_random_uuid(), leg.account::ledger_account, 'DEBIT', leg.amount,
+				 insert into ledger_entries (currency, id, entry_group_id, account, direction, amount, source_type, source_id)
+				 select 'KES', gen_random_uuid(), gen_random_uuid(), leg.account::ledger_account, 'DEBIT', leg.amount,
 				        'customer_balance_transaction', movements.id::text
 				 from movements, (values ('VAT_PAYABLE', 10), ('REVENUE', 40)) as leg(account, amount)`,
 				[stripPrefix(customer.id), invoiceId, ROWS],
@@ -456,10 +456,10 @@ describe.skipIf(skip !== null)(
 			});
 			await kit.pool.query(
 				`insert into payment_receipts
-				   (id, provider, provider_transaction_id, payment_reference, amount, provider_transaction_time,
+				   (currency, id, provider, provider_transaction_id, payment_reference, amount, provider_transaction_time,
 				    provider_recorded_at, receiver_account_id, payer_phone_number, payment_intent_id, raw_payload,
 				    status, status_changes, network, asset_id, asset_amount, account, occurred_at)
-				 select gen_random_uuid(), 'DARAJA', 'TX' || row_number() over (), 'REF', 100, '20260101000000',
+				 select 'KES', gen_random_uuid(), 'DARAJA', 'TX' || row_number() over (), 'REF', 100, '20260101000000',
 				        now(), '600000', '+254700000001', intent_id, '{}'::jsonb,
 				        'SETTLED', '[]'::jsonb, 'mpesa', 'KES', 100, '600000', now()
 				 from unnest($1::uuid[]) as intent_id`,

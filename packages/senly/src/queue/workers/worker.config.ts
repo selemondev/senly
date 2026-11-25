@@ -63,6 +63,7 @@ import {
 	reviewUnverifiedC2BReceipt,
 	verifyC2BWithTransactionStatus,
 } from "@/core/payments/c2b-status-verification";
+import { networkCurrency } from "@/core/payments/contract";
 import {
 	recordCallbackOutcome,
 	recordPulledCallback,
@@ -106,6 +107,7 @@ import {
 	handlePayoutStatusCheck,
 	sweepStalePayouts,
 } from "@/core/payouts/status";
+import { DARAJA_CATALOG_NETWORK } from "@/core/providers/catalog";
 import type { DarajaAdapter } from "@/core/providers/daraja";
 import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
@@ -1581,7 +1583,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						};
 					}
 					case "pull_recovery_sweep": {
-						if (!isDarajaPullConfigured()) {
+						const pulledCurrency = networkCurrency(
+							deps.context.paymentRegistry
+								.router()
+								.byNetwork(DARAJA_CATALOG_NETWORK.id)?.network,
+						);
+						if (!isDarajaPullConfigured() || pulledCurrency === null) {
 							return { skipped: "pull_not_configured" as const };
 						}
 
@@ -1619,6 +1626,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 									},
 									receipt: tx.transaction_id,
 									amount: tx.amount,
+									currency: pulledCurrency,
 									outcome: PULLED_RECOVERY_OUTCOMES[outcome],
 								}),
 						});

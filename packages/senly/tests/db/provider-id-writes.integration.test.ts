@@ -48,6 +48,7 @@ describeIntegration("provider ids on write", () => {
 
 	it("stores a catalogue provider id as written", async () => {
 		await getAdapterOperations(database.adapter).create("payment_intents", {
+			currency: "KES",
 			customer_id: CUSTOMER,
 			amount: 1_000,
 			phone_number: "254700000000",
@@ -60,6 +61,7 @@ describeIntegration("provider ids on write", () => {
 	it("refuses to create a row for a provider outside the catalogue", async () => {
 		await expect(
 			getAdapterOperations(database.adapter).create("payment_intents", {
+				currency: "KES",
 				customer_id: CUSTOMER,
 				amount: 1_000,
 				phone_number: "254700000000",
@@ -73,6 +75,7 @@ describeIntegration("provider ids on write", () => {
 	it("refuses to move a row to a provider outside the catalogue", async () => {
 		const ops = getAdapterOperations(database.adapter);
 		const intent = await ops.create("payment_intents", {
+			currency: "KES",
 			customer_id: CUSTOMER,
 			amount: 1_000,
 			phone_number: "254700000000",

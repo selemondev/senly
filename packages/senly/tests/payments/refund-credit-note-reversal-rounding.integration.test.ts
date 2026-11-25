@@ -135,9 +135,9 @@ describe.skipIf(skip !== null)(
 			const invoiceId = randomUUID();
 			await kit.pool.query(
 				`insert into invoices
-				   (id, number, customer_id, status, subtotal, total, amount_due,
+				   (currency, id, number, customer_id, status, subtotal, total, amount_due,
 				    amount_paid, finalized_at, paid_at, updated_at)
-				 values ($1, 'INV-RND-1', $2, 'PAID', 1000, 1000, 0, 1000, now(), now(), now())`,
+				 values ('KES', $1, 'INV-RND-1', $2, 'PAID', 1000, 1000, 0, 1000, now(), now(), now())`,
 				[invoiceId, stripPrefix(customer.id)],
 			);
 			const intent = await kit.internalAdapter.createPaymentIntent({

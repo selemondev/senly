@@ -369,6 +369,7 @@ const buildC2BReceiptInput = (
 	raw_payload: c2bReceiptRawPayload(secret, result.callback, rawBody),
 	network: DARAJA_CATALOG_NETWORK.id,
 	asset_id: C2B_CURRENCY,
+	currency: C2B_CURRENCY,
 	asset_amount: String(result.callback.transaction_amount),
 });
 
@@ -820,6 +821,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 						customer_id: invoice.customer_id,
 						payment_intent_id: paymentIntent.id,
 						amount: result.callback.transaction_amount,
+						currency: paymentIntent.currency,
 						type: Transaction.PAYMENT,
 						status: TransactionStatus.COMPLETED,
 						provider: "DARAJA",

@@ -1,4 +1,5 @@
 import {
+	check,
 	column,
 	defineTable,
 	foreignKey,
@@ -16,12 +17,9 @@ export const refundSchema = defineTable(
 		paymentIntentId: column.uuid("payment_intent_id").notNull(),
 		transactionId: column.uuid("transaction_id"),
 		customerId: column.uuid("customer_id").notNull(),
-		amount: column.integer("amount").notNull(),
+		amount: column.bigint("amount").notNull(),
 		fromBalance: column.boolean("from_balance").default(false).notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		reason: column
 			.enum(
 				"reason",
@@ -63,6 +61,10 @@ export const refundSchema = defineTable(
 			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		refundsCurrencyCheck: check(
+			"refunds_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		refundsPaymentIntentIdxIndex: index("refunds_payment_intent_idx").on(
 			table.paymentIntentId,
 		),

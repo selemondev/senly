@@ -1,7 +1,6 @@
 import {
 	AuditAction,
 	AuditActor,
-	Currency,
 	EventsEnum,
 	PaymentIntentStatus,
 	RefundReason,
@@ -143,7 +142,7 @@ export const bookStkDuplicateCharge = async (
 	const created = await internalAdapter.createPaymentIntent(
 		{
 			amount: charge.amount,
-			currency: Currency.KES,
+			currency: paid.currency,
 			phone_number: prompt.payer_identifier ?? paid.phone_number,
 			customer_id: paid.customer_id,
 			provider: "DARAJA",

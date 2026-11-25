@@ -47,10 +47,7 @@ export const ledgerEntrySchema = defineTable(
 			})
 			.notNull(),
 		amount: column.bigint("amount").notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		sourceType: column.string("source_type", { length: 50 }).notNull(),
 		sourceId: column.string("source_id", { length: 255 }).notNull(),
 		transactionId: column.uuid("transaction_id"),
@@ -59,6 +56,10 @@ export const ledgerEntrySchema = defineTable(
 		provider: column.string("provider", { length: 50 }),
 	},
 	(table) => ({
+		ledgerEntriesCurrencyCheck: check(
+			"ledger_entries_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		ledgerEntriesEntryGroupIdxIndex: index("ledger_entries_entry_group_idx").on(
 			table.entryGroupId,
 		),

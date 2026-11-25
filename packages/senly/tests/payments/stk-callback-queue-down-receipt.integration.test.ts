@@ -644,6 +644,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const other = await seedProcessingStk("254711000333");
 			const receipt = `TK${randomUUID().slice(0, 8).toUpperCase()}`;
 			await kit.internalAdapter.createPaymentReceipt({
+				currency: "KES",
 				provider: "DARAJA",
 				provider_transaction_id: receipt,
 				payment_reference: "ACCT0001",

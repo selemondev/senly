@@ -17,7 +17,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { currencyType, ledgerAccount, ledgerDirection } from "../enums";
+import { ledgerAccount, ledgerDirection } from "../enums";
 import { transactionSchema } from "./transactions";
 
 export const ledgerEntrySchema: any = pgTable(
@@ -31,7 +31,7 @@ export const ledgerEntrySchema: any = pgTable(
 		account: ledgerAccount("account").notNull(),
 		direction: ledgerDirection("direction").notNull(),
 		amount: bigint("amount", { mode: "number" }).notNull(),
-		currency: currencyType("currency").notNull().default("KES"),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		sourceType: varchar("source_type", { length: 50 }).notNull(),
 		sourceId: varchar("source_id", { length: 255 }).notNull(),
 		transactionId: uuid("transaction_id"),
@@ -46,6 +46,10 @@ export const ledgerEntrySchema: any = pgTable(
 		provider: varchar("provider", { length: 50 }),
 	},
 	(table) => [
+		check(
+			"ledger_entries_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.transactionId],
 			foreignColumns: [transactionSchema.id],

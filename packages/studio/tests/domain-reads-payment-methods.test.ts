@@ -194,8 +194,8 @@ describe.skipIf(skip !== null)(
 			);
 			await kit.pool.query(
 				`insert into prices
-				 (id, product_id, unit_amount, type, billing_interval, billing_interval_count, updated_at)
-				 values ($1, $2, 2500, 'RECURRING', 'MONTH', 1, now())`,
+				 (currency, id, product_id, unit_amount, type, billing_interval, billing_interval_count, updated_at)
+				 values ('KES', $1, $2, 2500, 'RECURRING', 'MONTH', 1, now())`,
 				[PRICE, PRODUCT],
 			);
 
@@ -207,9 +207,9 @@ describe.skipIf(skip !== null)(
 			].entries()) {
 				await kit.pool.query(
 					`insert into subscriptions
-					 (id, customer_id, payment_method_id, status, current_period_start,
+					 (currency, id, customer_id, payment_method_id, status, current_period_start,
 					  current_period_end, metadata, created_at, updated_at)
-					 values ($1, $2, $3, $4, $5, $6, '{}', $5, now())`,
+					 values ('KES', $1, $2, $3, $4, $5, $6, '{}', $5, now())`,
 					[
 						subscription.id,
 						bare(customers.ada),

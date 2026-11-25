@@ -195,6 +195,7 @@ describe.skipIf(skip !== null)(
 		const seedOpenInvoice = async (customerId: string, total: number) => {
 			seq += 1;
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customerId,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});
@@ -367,6 +368,7 @@ describe.skipIf(skip !== null)(
 					customerId: stripId(customer.id),
 					type: "ADJUSTMENT" as const,
 					amount: 20_000,
+					currency: "KES" as const,
 					idempotencyKey: "core-debit-repeat",
 				};
 

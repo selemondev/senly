@@ -171,9 +171,9 @@ describe.skipIf(skip !== null)(
 			for (const [index, [status, endDays, trialDays]] of subs.entries()) {
 				await kit.pool.query(
 					`insert into subscriptions
-					 (id, customer_id, status, current_period_start, current_period_end,
+					 (currency, id, customer_id, status, current_period_start, current_period_end,
 					  trial_end, test_clock_id, created_at, updated_at)
-					 values ($1, $2, $3, $4, $5, $6, $7, $8, $8)`,
+					 values ('KES', $1, $2, $3, $4, $5, $6, $7, $8, $8)`,
 					[
 						uuid(String(400 + index)),
 						(customers[0] ?? "").slice("cus_".length),
@@ -188,8 +188,8 @@ describe.skipIf(skip !== null)(
 			}
 			await kit.pool.query(
 				`insert into subscriptions
-				 (id, customer_id, status, current_period_start, current_period_end, test_clock_id)
-				 values ($1, $2, 'ACTIVE', $3, $4, $5)`,
+				 (currency, id, customer_id, status, current_period_start, current_period_end, test_clock_id)
+				 values ('KES', $1, $2, 'ACTIVE', $3, $4, $5)`,
 				[
 					uuid("410"),
 					(customers[3] ?? "").slice("cus_".length),

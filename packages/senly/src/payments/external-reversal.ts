@@ -214,6 +214,7 @@ export const recordExternalReversal = async (
 								customerId: intent.customer_id,
 								type: "REFUND",
 								amount: fromBalance,
+								currency: refund.currency,
 								refundId: refund.id,
 								paymentIntentId: intent.id,
 							},

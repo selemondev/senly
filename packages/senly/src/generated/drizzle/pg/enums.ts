@@ -22,8 +22,6 @@ export const customerBalanceTransactionType = pgEnum(
 	],
 );
 
-export const currencyType = pgEnum("currency_type", ["KES"]);
-
 export const agentIdentityStatus = pgEnum("agent_identity_status", [
 	"ACTIVE",
 	"REVOKED",

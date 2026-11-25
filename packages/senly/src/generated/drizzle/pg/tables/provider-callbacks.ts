@@ -3,6 +3,7 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	foreignKey,
@@ -46,12 +47,13 @@ export const providerCallbackSchema: any = pgTable(
 		providerCode: varchar("provider_code", { length: 20 }),
 		providerReference: varchar("provider_reference", { length: 255 }),
 		receiptNumber: varchar("receipt_number", { length: 64 }),
-		amount: integer("amount"),
+		amount: bigint("amount", { mode: "number" }),
 		paymentIntentId: uuid("payment_intent_id"),
 		refundId: uuid("refund_id"),
 		paymentReceiptId: uuid("payment_receipt_id"),
 		providerEventRecordId: uuid("provider_event_record_id"),
 		durationMs: integer("duration_ms"),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -73,6 +75,10 @@ export const providerCallbackSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"provider_callbacks_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.paymentIntentId],
 			foreignColumns: [paymentIntentSchema.id],

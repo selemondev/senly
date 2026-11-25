@@ -1,8 +1,10 @@
 import { SenlyError } from "@senly/errors";
+import { type Currency, isCurrency } from "@senly/shared";
 
 import type {
 	ProviderAsset,
 	ProviderDescription,
+	ProviderNetwork,
 	RefundsWithoutPort,
 } from "./network";
 import type {
@@ -68,4 +70,14 @@ export const fromMinorUnits = (value: number, asset: ProviderAsset): bigint => {
 		);
 	}
 	return BigInt(value);
+};
+
+export const networkCurrency = (
+	network: Pick<ProviderNetwork, "assets"> | undefined,
+): Currency | null => {
+	const units = new Set(network?.assets.map(({ unit }) => unit));
+	const [unit] = units;
+	return units.size === 1 && unit !== undefined && isCurrency(unit)
+		? unit
+		: null;
 };

@@ -122,6 +122,7 @@ describe.skipIf(skip !== null)(
 			finalize = true,
 		): Promise<InvoiceResponse> => {
 			const draft = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customerId,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,

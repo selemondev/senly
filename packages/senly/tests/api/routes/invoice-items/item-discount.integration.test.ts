@@ -94,6 +94,7 @@ describe.skipIf(skip !== null)(
 				phone_number: `+2547${String(seq).padStart(8, "0")}`,
 			});
 			return kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});

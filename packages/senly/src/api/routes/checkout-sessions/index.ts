@@ -862,17 +862,10 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 					existingCustomer?.test_clock_id ?? null,
 				),
 				async () => {
-					if (!line_items || line_items.length === 0) {
-						throw new ApiError(
-							"At least one line item is required",
-							"LINE_ITEMS_REQUIRED",
-							400,
-						);
-					}
-
 					const subscriptionPrices = new Set<string>();
 					let subscriptionCadence: string | null = null;
-					for (const item of line_items) {
+					let sessionCurrency: Currency | null = null;
+					for (const item of line_items ?? []) {
 						const price = await ctx.context.internalAdapter.findPriceById(
 							item.price_id,
 							{ includeArchived: true },
@@ -934,6 +927,14 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							}
 							subscriptionPrices.add(price.id);
 						}
+						sessionCurrency ??= price.currency;
+					}
+					if (!line_items || sessionCurrency === null) {
+						throw new ApiError(
+							"At least one line item is required",
+							"LINE_ITEMS_REQUIRED",
+							400,
+						);
 					}
 
 					if (payment_method_id) {
@@ -987,6 +988,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 										},
 									},
 							line_items,
+							currency: sessionCurrency,
 							success_url,
 							cancel_url,
 							checkout,

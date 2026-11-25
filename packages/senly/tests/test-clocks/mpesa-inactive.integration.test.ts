@@ -45,6 +45,7 @@ describe.skipIf(skip !== null)(
 				provider: "DARAJA",
 			});
 			const invoice = await internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});

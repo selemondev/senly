@@ -49,7 +49,7 @@ export const createRefundsMethods = (
 			payment_intent_id: string;
 			customer_id: string;
 			amount: number;
-			currency: Currency.KES;
+			currency: Currency;
 			reason?: RefundReason;
 			provider: string;
 			description?: string;

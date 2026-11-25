@@ -633,6 +633,7 @@ describe.skipIf(skip !== null)(
 			test("a one-off invoice with no subscription goes uncollectible on its own", async () => {
 				const customer = await seedCustomer();
 				const invoice = await kit.internalAdapter.createInvoice({
+					currency: "KES",
 					customer_id: customer.id,
 					collection_method: CollectionMethod.SEND_INVOICE,
 					days_until_due: 7,

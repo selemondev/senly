@@ -96,6 +96,7 @@ describe.skipIf(skip !== null)(
 			const { real, clocked } = await seedCustomers();
 			const invoice = (customerId: string) =>
 				kit.internalAdapter.createInvoice({
+					currency: "KES",
 					customer_id: customerId,
 					collection_method: CollectionMethod.SEND_INVOICE,
 					days_until_due: 7,
@@ -226,6 +227,7 @@ describe.skipIf(skip !== null)(
 			const price = await seedPrice();
 			const session = (customer: { id: string; email: string }) =>
 				kit.internalAdapter.createCheckoutSession({
+					currency: "KES",
 					mode: CheckoutSessionMode.PAYMENT,
 					customer_id: stripPrefix(customer.id),
 					customer_email: customer.email,
@@ -300,6 +302,7 @@ describe.skipIf(skip !== null)(
 				cancel_at_period_end: false,
 			});
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: clocked.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
@@ -312,6 +315,7 @@ describe.skipIf(skip !== null)(
 				provider: "DARAJA",
 			});
 			const session = await kit.internalAdapter.createCheckoutSession({
+				currency: "KES",
 				mode: CheckoutSessionMode.PAYMENT,
 				customer_id: stripPrefix(clocked.id),
 				customer_email: clocked.email,

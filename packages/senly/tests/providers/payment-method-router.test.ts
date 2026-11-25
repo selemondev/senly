@@ -75,6 +75,7 @@ const network = (
 const callback = (path: string): InboundRoute => ({
 	method: "POST",
 	path,
+	network: "mpesa",
 	handle: async () => ({ kind: "ignored", reason: "duplicate" }),
 });
 
@@ -382,9 +383,10 @@ describe("payment-method router", () => {
 		expect(router.byStream("mtn-co", "base")).toBeNull();
 		expect(router.byNetwork("base")?.adapter.id).toBe("base-co");
 		expect(router.byStream("base-co", "base")?.id).toBe("base-co");
-		expect(router.byInboundPath("POST", "/mpesa/callback")?.adapter.id).toBe(
-			"mpesa-co",
-		);
+		expect(router.byInboundPath("POST", "/mpesa/callback")).toMatchObject({
+			adapter: { id: "mpesa-co" },
+			currency: "KES",
+		});
 		expect(router.byInboundPath("POST", "/airtel/callback")).toBeNull();
 	});
 

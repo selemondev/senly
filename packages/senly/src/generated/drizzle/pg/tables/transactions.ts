@@ -4,10 +4,10 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	check,
 	foreignKey,
 	index,
-	integer,
 	jsonb,
 	pgTable,
 	text,
@@ -18,7 +18,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { currencyType, transactionStatus, transactionType } from "../enums";
+import { transactionStatus, transactionType } from "../enums";
 import { customerSchema } from "./customers";
 import { paymentIntentSchema } from "./invoices__payment-intents";
 
@@ -31,8 +31,8 @@ export const transactionSchema: any = pgTable(
 			.$defaultFn(() => uuidv7()),
 		customerId: uuid("customer_id").notNull(),
 		paymentIntentId: uuid("payment_intent_id").notNull(),
-		amount: integer("amount").notNull(),
-		currency: currencyType("currency").notNull().default("KES"),
+		amount: bigint("amount", { mode: "number" }).notNull(),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		type: transactionType("type").notNull().default("PAYMENT"),
 		status: transactionStatus("status").notNull().default("PENDING"),
 		provider: varchar("provider", { length: 50 }).notNull(),
@@ -56,6 +56,10 @@ export const transactionSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"transactions_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.customerId],
 			foreignColumns: [customerSchema.id],

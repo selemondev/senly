@@ -26,10 +26,7 @@ export const agentOrderSchema = defineTable(
 			})
 			.default("PAYMENT")
 			.notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		provider: column.string("provider", { length: 50 }).notNull(),
 		status: column
 			.enum(
@@ -47,7 +44,7 @@ export const agentOrderSchema = defineTable(
 			)
 			.default("REQUIRES_APPROVAL")
 			.notNull(),
-		totalAmount: column.integer("total_amount").notNull(),
+		totalAmount: column.bigint("total_amount").notNull(),
 		approvalRequired: column
 			.boolean("approval_required")
 			.default(true)
@@ -78,6 +75,10 @@ export const agentOrderSchema = defineTable(
 			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		agentOrdersCurrencyCheck: check(
+			"agent_orders_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		agentOrdersIdentityIdxIndex: index("agent_orders_identity_idx").on(
 			table.agentIdentityId,
 			table.createdAt,

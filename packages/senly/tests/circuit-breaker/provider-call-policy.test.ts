@@ -233,7 +233,12 @@ const fakeAdapter = () => {
 		},
 		inbound: {
 			routes: {
-				stk: { method: "POST", path: "/stk", handle: ports.handle },
+				stk: {
+					method: "POST",
+					path: "/stk",
+					network: "mpesa",
+					handle: ports.handle,
+				},
 			},
 			verify: ports.verify,
 		},

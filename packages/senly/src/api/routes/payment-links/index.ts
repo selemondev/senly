@@ -432,6 +432,7 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 				});
 			}
 
+			const linkCurrency = Currency.KES;
 			const types = new Set<"ONE_TIME" | "RECURRING">();
 			const cadences = new Set<string>();
 			for (const item of body.line_items) {
@@ -447,7 +448,7 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 				}
 				if (
 					priceAvailability(price) !== "available" ||
-					price.currency !== Currency.KES
+					price.currency !== linkCurrency
 				) {
 					throw new ApiError(
 						`Price '${item.price_id}' is not an active KES price`,
@@ -541,6 +542,7 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 							public_token: token,
 							mode,
 							line_items: body.line_items,
+							currency: linkCurrency,
 							success_url: body.success_url,
 							cancel_url: body.cancel_url,
 							checkout_base_url: body.checkout.base_url,

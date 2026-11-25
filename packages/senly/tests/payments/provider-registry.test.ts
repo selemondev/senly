@@ -47,7 +47,12 @@ const fakeAdapter = (
 ): PaymentProviderAdapter =>
 	({
 		id,
-		describe: () => ({ networks }),
+		describe: () => ({
+			networks: networks.map((network) => ({
+				...network,
+				assets: [{ unit: "KES" }],
+			})),
+		}),
 		collect: {
 			...(ports.send ? { send: async () => ({}) } : {}),
 			...(ports.query ? { query: async () => ({}) } : {}),
@@ -62,9 +67,10 @@ const fakeAdapter = (
 		...(ports.observe ? { observe: {} } : {}),
 	}) as unknown as PaymentProviderAdapter;
 
-const callback = (path: string): InboundRoute => ({
+const callback = (path: string, network = "acme"): InboundRoute => ({
 	method: "POST",
 	path,
+	network,
 	handle: async () => ({ kind: "ignored", reason: "duplicate" }),
 });
 
@@ -229,7 +235,7 @@ describe("ProviderRegistry registration asserts", () => {
 		const adapter = fakeAdapter(
 			"DARAJA",
 			[{ id: "mpesa", flow: "PUSH_PROMPT" }],
-			{ send: true, routes: [callback("/payment_intents/callback")] },
+			{ send: true, routes: [callback("/payment_intents/callback", "mpesa")] },
 		);
 
 		expect(
@@ -281,6 +287,20 @@ describe("ProviderRegistry registration asserts", () => {
 		).toBe("PROVIDER_ID_DUPLICATE");
 	});
 
+	test("refuses an inbound route whose network the adapter does not describe", () => {
+		expect(
+			registrationCode(() =>
+				new ProviderRegistry().register(
+					fakeAdapter("ACME", [{ id: "acme", flow: "PUSH_PROMPT" }], {
+						send: true,
+						query: true,
+						routes: [callback("/acme/callback", "acme-usdc")],
+					}),
+				),
+			),
+		).toBe("INBOUND_ROUTE_CURRENCY_UNKNOWN");
+	});
+
 	test("registers two adapters with distinct networks and routes", () => {
 		const registry = new ProviderRegistry()
 			.register(createTestDarajaAdapter())
@@ -308,7 +328,7 @@ describe("ProviderRegistry registration asserts", () => {
 			fakeAdapter("DARAJA", [{ id: "mpesa", flow: "PUSH_PROMPT" }], {
 				send: true,
 				query: true,
-				routes: [callback("/payment_intents/callback")],
+				routes: [callback("/payment_intents/callback", "mpesa")],
 			}),
 		);
 

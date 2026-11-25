@@ -202,8 +202,8 @@ describeIntegration.each(bindings)(
 			const rowIds = seedIds();
 			for (const [index, id] of rowIds.entries()) {
 				await database.pool.query(
-					`insert into prices (id, product_id, unit_amount, created_at, updated_at)
-					 values ($1, $2, 100, $3, $3)`,
+					`insert into prices (currency, id, product_id, unit_amount, created_at, updated_at)
+					 values ('KES', $1, $2, 100, $3, $3)`,
 					[id, productId, createdAt(index)],
 				);
 			}
@@ -284,14 +284,14 @@ describeIntegration.each(bindings)(
 			);
 			await seedProducts([productId]);
 			await database.pool.query(
-				`insert into prices (id, product_id, unit_amount, created_at, updated_at)
-				 values ($1, $2, 100, now(), now())`,
+				`insert into prices (currency, id, product_id, unit_amount, created_at, updated_at)
+				 values ('KES', $1, $2, 100, now(), now())`,
 				[priceId, productId],
 			);
 			await database.pool.query(
 				`insert into subscriptions
-				   (id, customer_id, current_period_start, current_period_end)
-				 values ($1, $2, now(), now() + interval '30 days')`,
+				   (currency, id, customer_id, current_period_start, current_period_end)
+				 values ('KES', $1, $2, now(), now() + interval '30 days')`,
 				[subscriptionId, customerId],
 			);
 			await database.pool.query(
@@ -363,13 +363,13 @@ describeIntegration.each(bindings)(
 				[customerId],
 			);
 			await database.pool.query(
-				`insert into invoices (id, number, customer_id, updated_at)
-				 values ($1, 'INV-1', $2, now())`,
+				`insert into invoices (currency, id, number, customer_id, updated_at)
+				 values ('KES', $1, 'INV-1', $2, now())`,
 				[invoiceId, customerId],
 			);
 			const { rows } = await database.pool.query<{ id: string }>(
-				`insert into invoice_line_items (invoice_id, description, quantity, unit_amount, amount)
-				 select $1, 'line ' || n, 1, 100, 100 from generate_series(1, 3) as n
+				`insert into invoice_line_items (currency, invoice_id, description, quantity, unit_amount, amount)
+				 select 'KES', $1, 'line ' || n, 1, 100, 100 from generate_series(1, 3) as n
 				 returning id`,
 				[invoiceId],
 			);

@@ -163,6 +163,7 @@ describe.skipIf(unavailable !== null)(
 				provider: "DARAJA",
 			});
 			const invoice = await internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});
@@ -247,8 +248,8 @@ describe.skipIf(unavailable !== null)(
 			const refundId = randomUUID();
 			await database.pool.query(
 				`insert into refunds
-				   (id, payment_intent_id, customer_id, amount, provider, status, test_clock_id, updated_at)
-				 values ($1, $2, $3, 10000, 'DARAJA', 'PROCESSING', $4, now())`,
+				   (currency, id, payment_intent_id, customer_id, amount, provider, status, test_clock_id, updated_at)
+				 values ('KES', $1, $2, $3, 10000, 'DARAJA', 'PROCESSING', $4, now())`,
 				[
 					refundId,
 					stripPrefix(intent.id),

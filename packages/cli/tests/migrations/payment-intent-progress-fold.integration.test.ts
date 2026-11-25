@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import {
 	and,
+	check,
 	column,
 	defineTable,
 	foreignKey,
@@ -32,11 +33,8 @@ const paymentIntentsBeforeFold = defineTable(
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		customerId: column.uuid("customer_id").notNull(),
-		amount: column.integer("amount").notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		amount: column.bigint("amount").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		phoneNumber: column.string("phone_number", { length: 20 }).notNull(),
 		paymentProvider: column
 			.string("payment_provider", { length: 50 })
@@ -80,6 +78,10 @@ const paymentIntentsBeforeFold = defineTable(
 			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		paymentIntentsCurrencyCheck: check(
+			"payment_intents_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		paymentIntentCustomerIdxIndex: index("payment_intent_customer_idx").on(
 			table.customerId,
 		),
@@ -227,6 +229,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			fields: { status?: string; dunning_attempt?: number } = {},
 		) =>
 			db.insert("payment_intents", {
+				currency: "KES",
 				id,
 				customer_id: customerId,
 				amount: 150_000,

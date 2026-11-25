@@ -1,5 +1,5 @@
 import { ApiError } from "@senly/errors";
-import type { CheckoutSessionMode } from "@senly/shared";
+import type { CheckoutSessionMode, Currency } from "@senly/shared";
 import { CheckoutSessionStatus } from "@senly/shared";
 
 import { withCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
@@ -95,6 +95,7 @@ export const createCheckoutSessionsMethods = (
 			mode: string;
 			customer_id: string;
 			customer_email: string;
+			currency: Currency;
 			agent_order_id?: string;
 			success_url: string;
 			cancel_url: string;
@@ -138,6 +139,7 @@ export const createCheckoutSessionsMethods = (
 				customer_id: session.customer_id,
 				test_clock_id: await customerTestClockId(session.customer_id),
 				customer_email: session.customer_email,
+				currency: session.currency,
 				agent_order_id: session.agent_order_id,
 				mode: session.mode as CheckoutSessionMode,
 				success_url: session.success_url,

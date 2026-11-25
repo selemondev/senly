@@ -14,7 +14,7 @@ export const customerBalanceTransactionSchema = defineTable(
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		customerId: column.uuid("customer_id").notNull(),
-		amount: column.integer("amount").notNull(),
+		amount: column.bigint("amount").notNull(),
 		endingBalance: column.bigint("ending_balance").notNull(),
 		type: column
 			.enum(
@@ -37,10 +37,7 @@ export const customerBalanceTransactionSchema = defineTable(
 				{ enumName: "customer_balance_transaction_type" },
 			)
 			.notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		description: column.text("description"),
 		metadata: column.json("metadata"),
 		idempotencyKey: column.string("idempotency_key", { length: 255 }),
@@ -53,6 +50,10 @@ export const customerBalanceTransactionSchema = defineTable(
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 	},
 	(table) => ({
+		customerBalanceTransactionsCurrencyCheck: check(
+			"customer_balance_transactions_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		customerBalanceTransactionsCustomerIdx: index(
 			"customer_balance_transactions_customer_idx",
 		).on(table.customerId, table.createdAt, table.id),
@@ -86,7 +87,7 @@ export const customerBalanceTransactionSchema = defineTable(
 			.when(table.idempotencyKey.isNotNull()),
 		customerBalanceTransactionsAmountCheck: check(
 			"customer_balance_transactions_amount_check",
-			table.amount.ne(0),
+			table.amount.ne(0n),
 		),
 		customerBalanceTransactionsEndingBalanceCheck: nonNegative(
 			"customer_balance_transactions_ending_balance_check",

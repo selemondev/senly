@@ -4,7 +4,6 @@ import type { InvoiceStatus } from "@senly/shared";
 import {
 	AuditAction,
 	AuditActor,
-	Currency,
 	EventsEnum,
 	PaymentIntentStatus,
 } from "@senly/shared";
@@ -88,6 +87,7 @@ import {
 	invoicePayRequestSchema,
 	invoiceRetrieveRequestSchema,
 	invoiceUpdateRequestSchema,
+	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import { runSubscriptionRestoredEffects } from "@/core/subscriptions/dunning";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -485,6 +485,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 								execute: () => {
 									return ctx.context.internalAdapter.createInvoice({
 										customer_id,
+										currency: PUBLISHED_CURRENCY,
 										subscription_id,
 										collection_method,
 										days_until_due,
@@ -1756,7 +1757,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 											adopted ??
 											(await internalAdapter.createPaymentIntent({
 												amount: chargeAmount,
-												currency: Currency.KES,
+												currency: current.currency,
 												phone_number: paymentMethod.phone_number,
 												customer_id: current.customer_id,
 												provider: "DARAJA",

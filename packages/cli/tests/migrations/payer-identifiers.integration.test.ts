@@ -61,6 +61,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				deleted_at: succeededAt,
 			});
 			await db.insert("payouts", {
+				currency: "KES",
 				id: ids.payout,
 				customer_id: ids.customer,
 				amount: 20_000,
@@ -71,6 +72,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				provider: "DARAJA",
 			});
 			await db.insert("payment_receipts", {
+				currency: "KES",
 				id: ids.receipt,
 				provider: "DARAJA",
 				provider_transaction_id: "SKL0000001",

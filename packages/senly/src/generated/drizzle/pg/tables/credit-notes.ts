@@ -3,10 +3,10 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	check,
 	foreignKey,
 	index,
-	integer,
 	jsonb,
 	pgTable,
 	text,
@@ -21,7 +21,6 @@ import {
 	creditNoteOutcome,
 	creditNoteReason,
 	creditNoteStatus,
-	currencyType,
 } from "../enums";
 import { customerSchema } from "./customers";
 import { invoiceSchema } from "./invoices__payment-intents";
@@ -40,9 +39,9 @@ export const creditNoteSchema: any = pgTable(
 		status: creditNoteStatus("status").notNull().default("ISSUED"),
 		outcome: creditNoteOutcome("outcome").notNull(),
 		reason: creditNoteReason("reason").notNull().default("OTHER"),
-		amount: integer("amount").notNull(),
-		tax: integer("tax").notNull().default(0),
-		currency: currencyType("currency").notNull().default("KES"),
+		amount: bigint("amount", { mode: "number" }).notNull(),
+		tax: bigint("tax", { mode: "number" }).notNull().default(0),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		lines: jsonb("lines"),
 		refundId: uuid("refund_id"),
 		memo: text("memo"),
@@ -68,6 +67,10 @@ export const creditNoteSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"credit_notes_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.invoiceId],
 			foreignColumns: [invoiceSchema.id],

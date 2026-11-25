@@ -1,6 +1,5 @@
 import {
 	CollectionMethod,
-	Currency,
 	InvoiceBillingReason,
 	InvoiceStatus,
 } from "@senly/shared";
@@ -10,7 +9,8 @@ import { PARTIAL_PAYMENTS_SETTINGS } from "@/core/invoices/partial-payments";
 import { metadataSchema } from "@/core/utils/metadata";
 import { prefixedIdSchema, publicIdSchema } from "@/core/utils/public-id";
 
-const CurrencySchema = z.enum(Object.values(Currency) as [string, ...string[]]);
+import { publishedCurrencySchema } from "./published-currency";
+
 const CustomerIdSchema = publicIdSchema("cus");
 const SubscriptionIdSchema = publicIdSchema("sub");
 const PaymentMethodIdSchema = publicIdSchema("pm");
@@ -114,7 +114,7 @@ export const invoiceItemResponseSchema = z.object({
 	quantity: z.number().int().nonnegative(),
 	unit_amount: z.number().int(),
 	amount: z.number().int(),
-	currency: CurrencySchema,
+	currency: publishedCurrencySchema,
 	period: InvoicePeriodSchema,
 	metadata: MetadataSchema.optional(),
 	created_at: z.number().int(),
@@ -168,7 +168,7 @@ export const invoiceResponseSchema = z.object({
 	amount_due: z.number().int(),
 	amount_remaining: z.number().int(),
 	partial_payments: PartialPaymentsSchema.nullable(),
-	currency: CurrencySchema,
+	currency: publishedCurrencySchema,
 	customer_name: z.string().nullable(),
 	customer_email: z.email().nullable(),
 	customer_phone: z.string().nullable(),

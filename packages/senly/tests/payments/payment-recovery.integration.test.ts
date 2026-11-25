@@ -136,6 +136,7 @@ describe.skipIf(skip !== null)(
 
 		const seedOpenInvoice = async (customerId: string, total: number) => {
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customerId,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});
@@ -171,6 +172,7 @@ describe.skipIf(skip !== null)(
 				}),
 			);
 			const session = await kit.internalAdapter.createCheckoutSession({
+				currency: "KES",
 				mode: CheckoutSessionMode.PAYMENT,
 				customer_id: stripPrefix(customer.id),
 				customer_email: customer.email,

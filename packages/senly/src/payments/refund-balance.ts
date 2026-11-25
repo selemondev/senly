@@ -11,6 +11,7 @@ type RefundBalanceRow = Pick<
 	RefundResponse,
 	| "id"
 	| "amount"
+	| "currency"
 	| "customer_id"
 	| "payment_intent_id"
 	| "provider"
@@ -31,6 +32,7 @@ export const returnRefundBalance = async (
 			customerId: refund.customer_id,
 			type: "REFUND_RETURNED",
 			amount: refund.amount,
+			currency: refund.currency,
 			refundId: refund.id,
 			paymentIntentId: refund.payment_intent_id,
 		},
@@ -85,6 +87,7 @@ export const reclaimRefundBalance = async (
 			paymentIntentId: refund.payment_intent_id,
 			provider: refund.provider,
 			amount: returned.amount,
+			currency: refund.currency,
 		},
 		writer,
 	);

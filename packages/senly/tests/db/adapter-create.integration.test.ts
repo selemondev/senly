@@ -301,14 +301,14 @@ describeIntegration("adapter create", () => {
 				[PRODUCT],
 			);
 			await database.pool.query(
-				`insert into prices (id, product_id, model, usage_aggregation, type,
+				`insert into prices (id, product_id, currency, model, usage_aggregation, type,
 				   billing_interval, billing_interval_count, updated_at)
-				 values ($1, $2, 'TIERED', 'SUM', 'RECURRING', 'MONTH', 1, now())`,
+				 values ($1, $2, 'KES', 'TIERED', 'SUM', 'RECURRING', 'MONTH', 1, now())`,
 				[PRICE, PRODUCT],
 			);
 			const created = (await adapterOf().create({
 				model: "price_tiers",
-				data: { price_id: PRICE, up_to: null, unit_amount: 5 },
+				data: { currency: "KES", price_id: PRICE, up_to: null, unit_amount: 5 },
 			})) as { id: number };
 			expect(Number.isSafeInteger(created.id)).toBe(true);
 			expect(created.id).toBeGreaterThan(0);

@@ -1,5 +1,5 @@
 import type {
-	CurrencyCode,
+	Currency,
 	LedgerAccount,
 	ProviderLedgerAccount,
 } from "@senly/shared";
@@ -19,7 +19,7 @@ import {
 interface LegAmount {
 	direction: LedgerDirection;
 	amount: number;
-	currency: CurrencyCode;
+	currency: Currency;
 }
 
 export type LedgerLeg =

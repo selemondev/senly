@@ -4,6 +4,7 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	index,
@@ -32,10 +33,12 @@ export const discountSchema: any = pgTable(
 		name: varchar("name", { length: 255 }),
 		description: text("description"),
 		type: discountType("type").notNull().default("FIXED_AMOUNT"),
-		value: integer("value").notNull(),
+		value: bigint("value", { mode: "number" }).notNull(),
 		percentBasisPoints: integer("percent_basis_points"),
-		minimumAmount: integer("minimum_amount").notNull(),
-		maximumDiscountAmount: integer("maximum_discount_amount").notNull(),
+		minimumAmount: bigint("minimum_amount", { mode: "number" }).notNull(),
+		maximumDiscountAmount: bigint("maximum_discount_amount", {
+			mode: "number",
+		}).notNull(),
 		maxUses: integer("max_uses"),
 		maxUsesPerCustomer: integer("max_uses_per_customer").notNull().default(1),
 		duration: discountDuration("duration").notNull().default("ONCE"),

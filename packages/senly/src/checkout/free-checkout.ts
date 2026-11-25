@@ -70,6 +70,7 @@ export const completeCheckoutWithoutPayment = async (
 				if (!done) return null;
 				for (const entry of input.discounts) {
 					await recordCheckoutDiscountRedemption(adapter, {
+						checkout_session_id: done.id,
 						discount_id: entry.discount_id,
 						customer_id: done.customer_id,
 						subscription_id: null,

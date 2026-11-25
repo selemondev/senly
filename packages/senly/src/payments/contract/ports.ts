@@ -146,6 +146,7 @@ export type InboundResult =
 export interface InboundRoute {
 	method: "GET" | "POST";
 	path: string;
+	network: string;
 	handle: (
 		request: InboundRequest,
 		signal: AbortSignal,

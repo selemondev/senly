@@ -23,7 +23,6 @@ import { uuidv7 } from "uuidv7";
 
 import {
 	collectionMethodType,
-	currencyType,
 	invoiceBillingReason,
 	invoicePartialPayments,
 	invoiceStatus,
@@ -63,7 +62,7 @@ export const invoiceSchema: any = pgTable(
 		taxCredited: bigint("tax_credited", { mode: "number" })
 			.notNull()
 			.default(0),
-		currency: currencyType("currency").notNull().default("KES"),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		periodStart: timestamp("period_start", {
 			precision: 6,
 			withTimezone: true,
@@ -143,6 +142,7 @@ export const invoiceSchema: any = pgTable(
 		billingReason: invoiceBillingReason("billing_reason"),
 	},
 	(table) => [
+		check("invoices_currency_check", sql.raw("\"currency\" ~ '^[A-Z]{3}$'")),
 		foreignKey({
 			columns: [table.paymentIntentId],
 			foreignColumns: [paymentIntentSchema.id],
@@ -238,8 +238,8 @@ export const paymentIntentSchema: any = pgTable(
 			.notNull()
 			.$defaultFn(() => uuidv7()),
 		customerId: uuid("customer_id").notNull(),
-		amount: integer("amount").notNull(),
-		currency: currencyType("currency").notNull().default("KES"),
+		amount: bigint("amount", { mode: "number" }).notNull(),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		phoneNumber: varchar("phone_number", { length: 20 }).notNull(),
 		paymentProvider: varchar("payment_provider", { length: 50 }).notNull(),
 		status: paymentIntentStatus("status")
@@ -289,6 +289,10 @@ export const paymentIntentSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"payment_intents_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.customerId],
 			foreignColumns: [customerSchema.id],

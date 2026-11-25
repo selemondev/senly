@@ -3,7 +3,6 @@ import {
 	AgentOrderStatus,
 	AgentQuoteStatus,
 	CheckoutSessionMode,
-	Currency,
 } from "@senly/shared";
 import * as z from "zod";
 
@@ -11,10 +10,10 @@ import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
+import { publishedCurrencySchema } from "./published-currency";
 import { publishedProviderSchema } from "./published-provider";
 
 const MetadataSchema = metadataSchema;
-const CurrencySchema = z.enum(Currency);
 const ProviderSchema = publishedProviderSchema;
 const AgentIdentityStatusSchema = z.enum(AgentIdentityStatus);
 const AgentQuoteStatusSchema = z.enum(AgentQuoteStatus);
@@ -72,7 +71,7 @@ export const agentLineItemSnapshotSchema = z.object({
 	price_id: PriceIdSchema,
 	product_id: ProductIdSchema,
 	quantity: PositiveIntegerSchema,
-	currency: CurrencySchema,
+	currency: publishedCurrencySchema,
 	unit_amount: PositiveIntegerSchema,
 	amount: PositiveIntegerSchema,
 	tax_amount: IntegerSchema.min(0).default(0),
@@ -204,7 +203,7 @@ export const agentQuoteResponseSchema = z.object({
 	customer_id: CustomerIdSchema,
 	mode: CheckoutSessionModeSchema,
 	provider: ProviderSchema,
-	currency: CurrencySchema,
+	currency: publishedCurrencySchema,
 	status: AgentQuoteStatusSchema,
 	total_amount: IntegerSchema,
 	approval_required: z.boolean(),
@@ -268,7 +267,7 @@ export const agentOrderResponseSchema = z.object({
 	customer_id: CustomerIdSchema,
 	mode: CheckoutSessionModeSchema,
 	provider: ProviderSchema,
-	currency: CurrencySchema,
+	currency: publishedCurrencySchema,
 	status: AgentOrderStatusSchema,
 	total_amount: IntegerSchema,
 	approval_required: z.boolean(),

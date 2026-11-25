@@ -140,6 +140,7 @@ export const createPaymentReceiptsMethods = (
 			provider_transaction_id: receipt.provider_transaction_id,
 			payment_reference: receipt.payment_reference,
 			amount: receipt.amount,
+			currency: receipt.currency,
 			provider_transaction_time: receipt.provider_transaction_time,
 			provider_recorded_at: new Date(receipt.provider_recorded_at * 1000),
 			receiver_account_id: receipt.receiver_account_id,

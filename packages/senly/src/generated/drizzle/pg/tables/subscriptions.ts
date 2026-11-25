@@ -92,6 +92,7 @@ export const subscriptionSchema: any = pgTable(
 			.default(0),
 		metadata: jsonb("metadata"),
 		testClockId: uuid("test_clock_id"),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -164,10 +165,16 @@ export const subscriptionSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
-		billingThresholdAmountGte: integer("billing_threshold_amount_gte"),
+		billingThresholdAmountGte: bigint("billing_threshold_amount_gte", {
+			mode: "number",
+		}),
 		dunning: jsonb("dunning"),
 	},
 	(table) => [
+		check(
+			"subscriptions_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.customerId],
 			foreignColumns: [customerSchema.id],

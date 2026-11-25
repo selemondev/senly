@@ -454,6 +454,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		const intent = await seedSucceededIntent(3_000);
 		const receipt = `MPESA_${randomUUID().slice(0, 8)}`;
 		await kit.internalAdapter.createTransaction({
+			currency: "KES",
 			customer_id: intent.customer_id,
 			payment_intent_id: intent.id,
 			amount: 3_000,

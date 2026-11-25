@@ -157,8 +157,8 @@ describe.skipIf(skip !== null)(
 
 			const subscription = await kit.pool.query<{ id: string }>(
 				`insert into subscriptions
-				 (id, customer_id, status, current_period_start, current_period_end, updated_at)
-				 values (gen_random_uuid(), $1, 'ACTIVE', now(), now() + interval '30 days', now())
+				 (currency, id, customer_id, status, current_period_start, current_period_end, updated_at)
+				 values ('KES', gen_random_uuid(), $1, 'ACTIVE', now(), now() + interval '30 days', now())
 				 returning id`,
 				[rowId(ada)],
 			);

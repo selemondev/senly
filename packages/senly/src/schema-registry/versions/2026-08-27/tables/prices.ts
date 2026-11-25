@@ -17,11 +17,8 @@ export const priceSchema = defineTable(
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		productId: column.uuid("product_id").notNull(),
 		meterId: column.uuid("meter_id"),
-		unitAmount: column.integer("unit_amount").default(0).notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		unitAmount: column.bigint("unit_amount").default(0n).notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		type: column
 			.enum("type", ["ONE_TIME", "RECURRING", "METERED"] as const, {
 				enumName: "price_type",
@@ -70,7 +67,7 @@ export const priceSchema = defineTable(
 			.defaultNow()
 			.notNull()
 			.runtimeOnUpdateNow(),
-		billingThresholdAmountGte: column.integer("billing_threshold_amount_gte"),
+		billingThresholdAmountGte: column.bigint("billing_threshold_amount_gte"),
 		taxBehavior: column
 			.enum("tax_behavior", ["exclusive", "inclusive"] as const, {
 				enumName: "tax_behavior_type",
@@ -79,6 +76,10 @@ export const priceSchema = defineTable(
 			.notNull(),
 	},
 	(table) => ({
+		pricesCurrencyCheck: check(
+			"prices_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		priceProductIdIdxIndex: index("price_product_id_idx").on(table.productId),
 		priceMeterIdIdxIndex: index("price_meter_id_idx").on(table.meterId),
 		pricesIdProductIdIdxUnique: unique("prices_id_product_id_idx").on(
@@ -132,7 +133,7 @@ export const priceSchema = defineTable(
 				and(
 					table.model.in(["FLAT", "PER_UNIT", "PACKAGE"]),
 					table.unitAmount.isNotNull(),
-					table.unitAmount.gte(0),
+					table.unitAmount.gte(0n),
 				),
 				table.model.in(["TIERED", "VOLUME"]),
 			),

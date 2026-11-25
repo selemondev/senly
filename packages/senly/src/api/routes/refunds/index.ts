@@ -619,6 +619,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 													customerId: intent.customer_id,
 													type: "REFUND",
 													amount: requestedAmount,
+													currency: refund.currency,
 													refundId: refund.id,
 													paymentIntentId: intent.id,
 												},

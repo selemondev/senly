@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import type { Currency } from "@senly/shared";
 import { CheckoutSessionStatus } from "@senly/shared";
 
 import { createCheckoutSessionForVisitor } from "@/core/checkout/visitor-session";
@@ -56,6 +57,7 @@ export const paymentLinkStore = (adapter: DBAdapter) => {
 			public_token: string;
 			mode: PaymentLinkMode;
 			line_items: PaymentLinkLineItem[];
+			currency: Currency;
 			success_url: string;
 			cancel_url: string;
 			checkout_base_url: string;
@@ -198,6 +200,7 @@ export const openPaymentLinkCheckoutSession = (
 			price_id: addPrefix("prices", item.price_id),
 			quantity: item.quantity,
 		})),
+		currency: link.currency,
 		success_url: link.success_url,
 		cancel_url: link.cancel_url,
 		checkout: {

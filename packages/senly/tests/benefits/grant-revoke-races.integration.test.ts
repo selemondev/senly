@@ -243,6 +243,7 @@ describe.skipIf(skip !== null)(
 		const openInvoice = async (customerId: string) =>
 			(
 				await kit.internalAdapter.createInvoice({
+					currency: "KES",
 					customer_id: customerId,
 					collection_method: CollectionMethod.SEND_INVOICE,
 					days_until_due: 7,
@@ -509,6 +510,7 @@ describe.skipIf(skip !== null)(
 				spend: async (units: number) => {
 					const meter = await kit.internalAdapter.findMeterBySlug(meterSlug);
 					const invoice = await kit.internalAdapter.createInvoice({
+						currency: "KES",
 						customer_id: customer.id,
 						collection_method: CollectionMethod.SEND_INVOICE,
 						days_until_due: 7,
@@ -572,6 +574,7 @@ describe.skipIf(skip !== null)(
 				[customer],
 			);
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customerId,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,

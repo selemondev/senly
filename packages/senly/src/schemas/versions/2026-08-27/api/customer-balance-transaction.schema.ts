@@ -1,8 +1,10 @@
-import { Currency, CustomerBalanceTransactionType } from "@senly/shared";
+import { CustomerBalanceTransactionType } from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
+
+import { publishedCurrencySchema } from "./published-currency";
 
 const INT32_MAX = 2_147_483_647;
 
@@ -10,7 +12,6 @@ const CustomerBalanceTransactionIdSchema = publicIdSchema("cbt");
 const CustomerBalanceTransactionTypeSchema = z.enum(
 	CustomerBalanceTransactionType,
 );
-const CurrencySchema = z.enum(Currency);
 const MetadataSchema = metadataSchema;
 const TimestampSchema = z.number().int();
 
@@ -21,7 +22,7 @@ export const customerBalanceTransactionResponseSchema = z.object({
 	amount: z.number().int(),
 	ending_balance: z.number().int().nonnegative(),
 	type: CustomerBalanceTransactionTypeSchema,
-	currency: CurrencySchema,
+	currency: publishedCurrencySchema,
 	description: z.string().nullable(),
 	metadata: MetadataSchema.default({}),
 	invoice_id: publicIdSchema("in").nullable(),

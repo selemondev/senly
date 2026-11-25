@@ -1,4 +1,5 @@
 import {
+	check,
 	column,
 	defineTable,
 	foreignKey,
@@ -43,12 +44,13 @@ export const providerCallbackSchema = defineTable(
 		providerCode: column.string("provider_code", { length: 20 }),
 		providerReference: column.string("provider_reference", { length: 255 }),
 		receiptNumber: column.string("receipt_number", { length: 64 }),
-		amount: column.integer("amount"),
+		amount: column.bigint("amount"),
 		paymentIntentId: column.uuid("payment_intent_id"),
 		refundId: column.uuid("refund_id"),
 		paymentReceiptId: column.uuid("payment_receipt_id"),
 		providerEventRecordId: column.uuid("provider_event_record_id"),
 		durationMs: column.integer("duration_ms"),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		processedAt: column.timestamptz("processed_at"),
 		updatedAt: column
@@ -58,6 +60,10 @@ export const providerCallbackSchema = defineTable(
 			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		providerCallbacksCurrencyCheck: check(
+			"provider_callbacks_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		providerCallbacksCreatedAtIdxIndex: index(
 			"provider_callbacks_created_at_idx",
 		).on(table.createdAt),

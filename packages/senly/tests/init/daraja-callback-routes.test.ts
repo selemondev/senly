@@ -558,6 +558,7 @@ describe("Daraja callback routes over HTTP", () => {
 			[
 				expect.objectContaining({
 					provider: "DARAJA",
+					currency: "KES",
 					source_ip: "203.0.113.7",
 					body: null,
 					body_sha256: null,

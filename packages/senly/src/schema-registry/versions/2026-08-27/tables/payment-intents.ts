@@ -1,4 +1,5 @@
 import {
+	check,
 	and,
 	column,
 	defineTable,
@@ -16,11 +17,8 @@ export const paymentIntentSchema = defineTable(
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		customerId: column.uuid("customer_id").notNull(),
-		amount: column.integer("amount").notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		amount: column.bigint("amount").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		phoneNumber: column.string("phone_number", { length: 20 }).notNull(),
 		paymentProvider: column
 			.string("payment_provider", { length: 50 })
@@ -64,6 +62,10 @@ export const paymentIntentSchema = defineTable(
 			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		paymentIntentsCurrencyCheck: check(
+			"payment_intents_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		paymentIntentCustomerIdxIndex: index("payment_intent_customer_idx").on(
 			table.customerId,
 		),

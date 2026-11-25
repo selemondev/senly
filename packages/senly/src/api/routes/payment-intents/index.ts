@@ -10,7 +10,6 @@ import {
 	paymentIntentLifecycle,
 	transitionPaymentIntent,
 } from "@senly/machines/payment_intent/payment_intent.transition.machine";
-import type { Currency } from "@senly/shared";
 import {
 	AuditAction,
 	AuditActor,
@@ -790,7 +789,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 							}
 							return ctx.context.internalAdapter.createPaymentIntent({
 								amount,
-								currency: currency as Currency,
+								currency,
 								phone_number,
 								customer_id,
 								provider,

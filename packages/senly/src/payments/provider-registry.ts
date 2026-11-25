@@ -4,6 +4,7 @@ import {
 	SenlyError,
 } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
+import type { Currency } from "@senly/shared";
 
 import {
 	createProviderCalls,
@@ -24,6 +25,7 @@ import type {
 } from "./contract";
 import {
 	createPaymentMethodRouter,
+	inboundRouteCurrency,
 	type PaymentMethodRouter,
 } from "./payment-method-router";
 import type { PaymentErrorAdapter } from "./provider-errors";
@@ -43,6 +45,7 @@ export type ProviderRegistrationCode =
 	| "FLOW_PORT_MISSING"
 	| "NETWORK_ID_DUPLICATE"
 	| "INBOUND_ROUTE_DUPLICATE"
+	| "INBOUND_ROUTE_CURRENCY_UNKNOWN"
 	| "REGISTRY_SEALED";
 
 export class ProviderRegistrationError extends SenlyError {
@@ -70,7 +73,7 @@ interface Served {
 	id: string;
 	networks: readonly ServedNetwork[];
 	ports: ReadonlySet<FlowPort>;
-	routes: readonly InboundRoute[];
+	routes: readonly (InboundRoute & { currency: Currency | null })[];
 }
 
 const served = (adapter: PaymentProviderAdapter): Served => {
@@ -82,7 +85,10 @@ const served = (adapter: PaymentProviderAdapter): Served => {
 	return {
 		id: adapter.id,
 		networks: adapter.describe().networks.map(({ id, flow }) => ({ id, flow })),
-		routes: Object.values(adapter.inbound?.routes ?? {}),
+		routes: Object.values(adapter.inbound?.routes ?? {}).map((route) => ({
+			...route,
+			currency: inboundRouteCurrency(adapter, route),
+		})),
 		ports,
 	};
 };
@@ -376,6 +382,12 @@ export class ProviderRegistry {
 		);
 		for (const route of served.routes) {
 			const key = routeKey(route);
+			if (route.currency === null) {
+				throw refuse(
+					"INBOUND_ROUTE_CURRENCY_UNKNOWN",
+					`inbound route ${key} names network ${route.network}, whose assets do not share one currency from the currency table.`,
+				);
+			}
 			if (routes.has(key)) {
 				throw refuse(
 					"INBOUND_ROUTE_DUPLICATE",

@@ -302,6 +302,7 @@ describe.skipIf(skip !== null)(
 				const owner = pick(customers)!;
 				const sendInvoice = random() < 0.5;
 				await kit.internalAdapter.createInvoice({
+					currency: "KES",
 					customer_id: owner.customer.id,
 					collection_method: sendInvoice
 						? CollectionMethod.SEND_INVOICE

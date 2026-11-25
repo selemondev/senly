@@ -218,6 +218,7 @@ describe.skipIf(skip !== null)(
 				(
 					await database.internalAdapter.createProviderCallback({
 						provider: "DARAJA",
+						currency: "KES",
 						route: "/providers/daraja/callback",
 						kind: "stk",
 						source_ip: "196.201.214.200",
@@ -280,8 +281,8 @@ describe.skipIf(skip !== null)(
 			await seedEndpoint(database);
 			const scenario = await seedPayableInvoice(database, 150_000);
 			await database.pool.query(
-				`insert into invoice_line_items (invoice_id, description, quantity, unit_amount, amount)
-				 select $1, 'Line ' || n, 1, 300, 300 from generate_series(1, 500) as n`,
+				`insert into invoice_line_items (invoice_id, currency, description, quantity, unit_amount, amount)
+				 select $1, 'KES', 'Line ' || n, 1, 300, 300 from generate_series(1, 500) as n`,
 				[scenario.invoiceId],
 			);
 

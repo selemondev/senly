@@ -1,13 +1,13 @@
-import { Currency, PayoutStatus } from "@senly/shared";
+import { PayoutStatus } from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
 import { lastErrorSchema } from "./payment-intent.schema";
+import { publishedCurrencySchema } from "./published-currency";
 import { publishedProviderSchema } from "./published-provider";
 
-const CurrencySchema = z.enum(Currency);
 const PaymentProviderSchema = publishedProviderSchema;
 const PayoutStatusSchema = z.enum(PayoutStatus);
 const PayoutIdSchema = publicIdSchema("po");
@@ -63,7 +63,7 @@ export const payoutResponseSchema = z.object({
 	object: z.literal("payout"),
 	customer_id: CustomerIdSchema,
 	amount: z.number().int(),
-	currency: CurrencySchema,
+	currency: publishedCurrencySchema,
 	status: PayoutStatusSchema,
 	provider: PaymentProviderSchema,
 	from_balance: z.boolean(),

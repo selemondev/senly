@@ -67,6 +67,7 @@ export const subscriptionSchema = defineTable(
 			.notNull(),
 		metadata: column.json("metadata"),
 		testClockId: column.uuid("test_clock_id"),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")
@@ -97,10 +98,14 @@ export const subscriptionSchema = defineTable(
 		usageInvoiceDueAt: column.timestamptz("usage_invoice_due_at"),
 		usagePeriodStart: column.timestamptz("usage_period_start"),
 		usagePeriodEnd: column.timestamptz("usage_period_end"),
-		billingThresholdAmountGte: column.integer("billing_threshold_amount_gte"),
+		billingThresholdAmountGte: column.bigint("billing_threshold_amount_gte"),
 		dunning: column.json("dunning"),
 	},
 	(table) => ({
+		subscriptionsCurrencyCheck: check(
+			"subscriptions_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		subscriptionsCustomerStatusIdxIndex: index(
 			"subscriptions_customer_status_idx",
 		).on(table.customerId, table.status),

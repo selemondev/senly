@@ -111,7 +111,7 @@ describe.skipIf(skip !== null)(
 				phone_number: "+254700000003",
 			});
 			await kit.pool.query(
-				"insert into invoices (id, number, customer_id, updated_at) values (gen_random_uuid(), 'INV-FK-1', $1, now())",
+				"insert into invoices (currency, id, number, customer_id, updated_at) values ('KES', gen_random_uuid(), 'INV-FK-1', $1, now())",
 				[stripPrefix(customer.id)],
 			);
 			const error = await caught(() =>

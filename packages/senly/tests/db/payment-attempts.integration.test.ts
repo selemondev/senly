@@ -272,7 +272,7 @@ describe.skipIf(pgUnavailableReason() !== null)(
 				[customerId, `${customerId}@example.com`],
 			);
 			await db.pool.query(
-				"insert into payment_intents (id, customer_id, amount, phone_number, payment_provider) values ($1, $2, 150000, '254708374149', 'DARAJA')",
+				"insert into payment_intents (currency, id, customer_id, amount, phone_number, payment_provider) values ('KES', $1, $2, 150000, '254708374149', 'DARAJA')",
 				[intentId, customerId],
 			);
 			return intentId;

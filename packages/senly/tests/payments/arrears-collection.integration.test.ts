@@ -86,6 +86,7 @@ describe.skipIf(skip !== null)(
 			const customer = await seedCustomer();
 
 			const sendInvoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 5,
@@ -110,6 +111,7 @@ describe.skipIf(skip !== null)(
 			assert.notEqual(sendRow.due_date, null);
 
 			const autoInvoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 				days_until_due: 5,
@@ -138,6 +140,7 @@ describe.skipIf(skip !== null)(
 		it("re-anchors a stale due_date to the future at finalize (never born-overdue)", async () => {
 			const customer = await seedCustomer();
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
@@ -173,6 +176,7 @@ describe.skipIf(skip !== null)(
 		it("leaves an already-future due_date UNCHANGED at finalize", async () => {
 			const customer = await seedCustomer();
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
@@ -198,6 +202,7 @@ describe.skipIf(skip !== null)(
 		it("round-trips the minted payment token both directions and rejects a bogus one", async () => {
 			const customer = await seedCustomer();
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
@@ -225,6 +230,7 @@ describe.skipIf(skip !== null)(
 			const AMOUNT = 250_000;
 			const customer = await seedCustomer();
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
@@ -273,6 +279,7 @@ describe.skipIf(skip !== null)(
 				dueOffsetDays: number;
 			}) => {
 				const inv = await kit.internalAdapter.createInvoice({
+					currency: "KES",
 					customer_id: customer.id,
 					collection_method: opts.method,
 				});
@@ -359,6 +366,7 @@ describe.skipIf(skip !== null)(
 			const customer = await seedCustomer();
 
 			const open = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
@@ -372,6 +380,7 @@ describe.skipIf(skip !== null)(
 			assert.equal(again, null, "non-OPEN invoice must yield null (CAS miss)");
 
 			const draft = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
@@ -382,6 +391,7 @@ describe.skipIf(skip !== null)(
 		it("updateInvoicePaymentAttempt persists attempt_count and stores next_payment_attempt (seconds) as a timestamp", async () => {
 			const customer = await seedCustomer();
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
@@ -409,6 +419,7 @@ describe.skipIf(skip !== null)(
 		it("forbids a second non-terminal payment_intent for one invoice (payment_intent_open_invoice_idx)", async () => {
 			const customer = await seedCustomer();
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
@@ -475,6 +486,7 @@ describe.skipIf(skip !== null)(
 		it("enqueues a reminder for a due invoice and advances the idempotency marker", async () => {
 			const customer = await seedCustomer();
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});

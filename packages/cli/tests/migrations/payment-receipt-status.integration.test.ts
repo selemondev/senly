@@ -58,6 +58,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			amount = 150_000,
 		) =>
 			db.insert("payment_intents", {
+				currency: "KES",
 				id,
 				customer_id: ids.customer,
 				amount,
@@ -82,6 +83,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			fields: { raw_payload: string; payment_intent_id?: string },
 		) =>
 			db.insert("payment_receipts", {
+				currency: "KES",
 				id,
 				provider: "DARAJA",
 				provider_transaction_id: receiptNumber,
@@ -135,6 +137,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				raw_payload: "{}",
 			});
 			await db.insert("customer_balance_transactions", {
+				currency: "KES",
 				id: randomUUID(),
 				customer_id: ids.customer,
 				amount: 150_000,
@@ -145,10 +148,10 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const bulk = Array.from(
 				{ length: BULK_ROWS },
 				(_, index) =>
-					`('${randomUUID()}', 'DARAJA', 'BULK${String(index).padStart(6, "0")}', 'INV-1', 100, '20261120120000', '2026-11-20 09:00:00', '600000', '254708374149', '{}')`,
+					`('KES', '${randomUUID()}', 'DARAJA', 'BULK${String(index).padStart(6, "0")}', 'INV-1', 100, '20261120120000', '2026-11-20 09:00:00', '600000', '254708374149', '{}')`,
 			);
 			await db.query(
-				`insert into payment_receipts (id, provider, provider_transaction_id, payment_reference, amount, provider_transaction_time, provider_recorded_at, receiver_account_id, payer_phone_number, raw_payload) values ${bulk.join(", ")}`,
+				`insert into payment_receipts (currency, id, provider, provider_transaction_id, payment_reference, amount, provider_transaction_time, provider_recorded_at, receiver_account_id, payer_phone_number, raw_payload) values ${bulk.join(", ")}`,
 			);
 		}, 300_000);
 
@@ -345,7 +348,11 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				account: full(128),
 				occurred_at: completedAt,
 			};
-			await db.insert("payment_receipts", { id: randomUUID(), ...row });
+			await db.insert("payment_receipts", {
+				currency: "KES",
+				id: randomUUID(),
+				...row,
+			});
 			const [stored] = await db.select("payment_receipts", {
 				provider_transaction_id: row.provider_transaction_id,
 			});
@@ -357,11 +364,16 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			expect(
 				(
 					await refusalOf(
-						db.insert("payment_receipts", { id: randomUUID(), ...row }),
+						db.insert("payment_receipts", {
+							currency: "KES",
+							id: randomUUID(),
+							...row,
+						}),
 					)
 				).kind,
 			).toBe("unique");
 			await db.insert("payment_receipts", {
+				currency: "KES",
 				id: randomUUID(),
 				...row,
 				network: full(63),

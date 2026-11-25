@@ -159,12 +159,14 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				payer_identifier: "254708374149",
 			});
 			await db.insert("payment_intents", {
+				currency: "KES",
 				id: ids.intent,
 				customer_id: ids.customer,
 				amount: 150_000,
 				phone_number: "254708374149",
 			});
 			await db.insert("transactions", {
+				currency: "KES",
 				id: ids.transaction,
 				customer_id: ids.customer,
 				payment_intent_id: ids.intent,
@@ -173,6 +175,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				provider_reference: "SKL0000001",
 			});
 			await db.insert("payment_receipts", {
+				currency: "KES",
 				id: ids.receipt,
 				provider_transaction_id: "SKL0000001",
 				payment_reference: "INV-1",
@@ -191,6 +194,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				occurred_at: succeededAt,
 			});
 			await db.insert("refunds", {
+				currency: "KES",
 				id: ids.refund,
 				payment_intent_id: ids.intent,
 				customer_id: ids.customer,
@@ -199,6 +203,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				succeeded_at: succeededAt,
 			});
 			await db.insert("payouts", {
+				currency: "KES",
 				id: ids.payout,
 				customer_id: ids.customer,
 				amount: 20_000,
@@ -208,6 +213,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				originator_conversation_id: randomUUID(),
 			});
 			await db.insert("provider_callbacks", {
+				currency: "KES",
 				id: ids.callback,
 				route: "/providers/daraja/stk/callback",
 				kind: "stk",
@@ -224,6 +230,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				max_amount: 150_000,
 			});
 			await db.insert("agent_quotes", {
+				currency: "KES",
 				id: ids.quote,
 				agent_identity_id: ids.identity,
 				authorization_policy_id: ids.policy,
@@ -233,6 +240,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				expires_at: expiresAt,
 			});
 			await db.insert("agent_orders", {
+				currency: "KES",
 				id: ids.order,
 				quote_id: ids.quote,
 				agent_identity_id: ids.identity,
@@ -379,12 +387,14 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				email: `${ids.customer}@example.com`,
 			});
 			await db.insert("payment_intents", {
+				currency: "KES",
 				id: ids.intent,
 				customer_id: ids.customer,
 				amount: 150_000,
 				phone_number: "254708374149",
 			});
 			await db.insert("transactions", {
+				currency: "KES",
 				id: ids.transaction,
 				customer_id: ids.customer,
 				payment_intent_id: ids.intent,

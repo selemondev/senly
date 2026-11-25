@@ -63,15 +63,15 @@ describeIntegration("adapter sumBy", () => {
 			);
 		}
 		await database.pool.query(
-			`insert into payment_intents (id, customer_id, amount, phone_number, payment_provider)
-			 values ($1, $2, 1, '254700000000', 'DARAJA')`,
+			`insert into payment_intents (currency, id, customer_id, amount, phone_number, payment_provider)
+			 values ('KES', $1, $2, 1, '254700000000', 'DARAJA')`,
 			[INTENT, ADA],
 		);
 		for (const [index, [customer, amount, status]] of payments.entries()) {
 			await database.pool.query(
 				`insert into transactions
-				   (id, customer_id, payment_intent_id, amount, status, provider, provider_reference)
-				 values (gen_random_uuid(), $1, $2, $3, $4, 'DARAJA', $5)`,
+				   (currency, id, customer_id, payment_intent_id, amount, status, provider, provider_reference)
+				 values ('KES', gen_random_uuid(), $1, $2, $3, $4, 'DARAJA', $5)`,
 				[customer, INTENT, amount, status, `ref-${index}`],
 			);
 		}

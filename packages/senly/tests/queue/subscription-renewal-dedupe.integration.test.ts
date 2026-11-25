@@ -126,8 +126,8 @@ describe.skipIf(skip !== null)(
 				[key, periodStart, periodEnd],
 			);
 			await kit.pool.query(
-				`insert into invoices (id, number, customer_id, subscription_id, status, period_start, period_end, updated_at)
-				 values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, now())`,
+				`insert into invoices (currency, id, number, customer_id, subscription_id, status, period_start, period_end, updated_at)
+				 values ('KES', gen_random_uuid(), $1, $2, $3, $4, $5, $6, now())`,
 				[
 					`INV-DEDUPE-${Date.now().toString(36).slice(-6)}`,
 					stripPrefix(customer.id),
