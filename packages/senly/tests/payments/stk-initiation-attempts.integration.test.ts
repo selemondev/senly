@@ -504,6 +504,7 @@ describe.skipIf(skip !== null)(
 				internalAdapter: kit.internalAdapter,
 				adapter: kit.adapter,
 				internalQueues: queues,
+				paymentRegistry,
 			};
 			const deliver = (token: string) =>
 				(
@@ -512,10 +513,13 @@ describe.skipIf(skip !== null)(
 					) => Promise<unknown>
 				)({
 					context,
-					body: unknownPromptSuccess("TOK0001"),
 					request: new Request(
 						`https://merchant.example.com/payment_intents/callback?t=${token}`,
-						{ method: "POST", headers: { "x-real-ip": "196.201.214.200" } },
+						{
+							method: "POST",
+							headers: { "x-real-ip": "196.201.214.200" },
+							body: JSON.stringify(unknownPromptSuccess("TOK0001")),
+						},
 					),
 				}).then(
 					() => "accepted",

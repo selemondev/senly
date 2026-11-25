@@ -33,9 +33,8 @@ import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { NO_CANCEL } from "@/test-support/daraja";
+import { createPaybillRegistry, NO_CANCEL } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -80,7 +79,7 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: createPaybillRegistry("600000"),
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
@@ -166,10 +165,10 @@ describe.skipIf(skip !== null)(
 		) =>
 			(endpoint as (input: unknown) => Promise<unknown>)({
 				context: ctx,
-				body,
 				request: new Request(`https://merchant.example.com${path}`, {
 					method: "POST",
 					headers: { "x-real-ip": SAFARICOM_IP },
+					body: JSON.stringify(body),
 				}),
 			});
 

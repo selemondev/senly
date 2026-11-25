@@ -217,6 +217,7 @@ describe.skipIf(skip !== null)(
 			const logCallback = async () =>
 				(
 					await database.internalAdapter.createProviderCallback({
+						provider: "DARAJA",
 						route: "/providers/daraja/callback",
 						kind: "stk",
 						source_ip: "196.201.214.200",

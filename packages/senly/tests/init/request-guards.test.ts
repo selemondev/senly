@@ -8,6 +8,8 @@ import type { RedisClient } from "@/core/types/redis";
 import { createDarajaRegistry } from "@/test-support/daraja";
 
 const CALLBACK_URL = "https://acme.test/api/billing/payment_intents/callback";
+const DISCOUNT_URL =
+	"https://acme.test/api/billing/checkout/sessions/public/cs_tok_1/discount";
 const ONE_MB = 1024 * 1024;
 
 const neverInit = () => new Promise<never>(() => {});
@@ -88,11 +90,13 @@ const streamOf = (bytes: number, onPull?: () => void) => {
 	});
 };
 
+// SAFETY: `duplex` is required by fetch for a streamed body but missing from the RequestInit type.
 const callbackRequest = (
 	body: BodyInit,
 	headers: Record<string, string> = {},
+	url = CALLBACK_URL,
 ) =>
-	new Request(CALLBACK_URL, {
+	new Request(url, {
 		method: "POST",
 		headers: {
 			"content-type": "application/json",
@@ -297,14 +301,18 @@ describe("request body cap", () => {
 		const padded = `{"a":"${" ".repeat(ONE_MB - 8)}"}`;
 		expect(new TextEncoder().encode(padded).byteLength).toBe(ONE_MB);
 
-		const response = await senly.handler(callbackRequest(padded));
+		const response = await senly.handler(
+			callbackRequest(padded, {}, DISCOUNT_URL),
+		);
 
-		expect(response.status).toBe(403);
+		expect(response.status).not.toBe(413);
 	});
 
 	test("hands a buffered chunked body to the JSON parser", async () => {
 		const { senly } = start();
-		const response = await senly.handler(callbackRequest(streamOf(10)));
+		const response = await senly.handler(
+			callbackRequest(streamOf(10), {}, DISCOUNT_URL),
+		);
 
 		expect(response.status).toBe(400);
 		expect(await response.json()).toMatchObject({

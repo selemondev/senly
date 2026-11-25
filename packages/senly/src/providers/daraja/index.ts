@@ -40,8 +40,10 @@ import { createDarajaClient } from "./client";
 import { BASE_URLS } from "./constant";
 import {
 	buildC2BValidationResponse,
+	type CallbackJson,
 	parseC2BCallbackBody,
 	parseStkCallbackBody,
+	redactCallbackBody,
 } from "./contracts";
 import { buildDarajaStkEventFingerprint } from "./idempotency";
 import { refuseDarajaRequests } from "./inactive-client";
@@ -51,11 +53,17 @@ import {
 	isSubscriberBusyRefusal,
 } from "./initiation-outcome";
 import { DARAJA_PROVIDER_ID } from "./provider-id";
-import { type DarajaSettings, resolveDarajaEnvironment } from "./settings";
+import {
+	type DarajaSettings,
+	darajaOptions,
+	resolveDarajaEnvironment,
+} from "./settings";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "./stk-result-codes";
 import type {
 	C2BValidationResponseBody,
 	DarajaClient,
+	ParsedC2BCallback,
+	ParsedSTKCallback,
 	STKQueryResponse,
 } from "./types";
 import { isAllowedDarajaCallbackIp, tryNormalizePhoneNumber } from "./utils";
@@ -311,17 +319,42 @@ const readCallback = <T>(
 	return handle(parsed);
 };
 
-const decodeStkCallback = (text: string) =>
-	parseStkCallbackBody(JSON.parse(text));
+const resultCodeOf = z
+	.object({
+		Result: z.object({ ResultCode: z.union([z.string(), z.number()]) }),
+	})
+	.transform(({ Result }) => String(Result.ResultCode));
 
-const decodeC2BCallback = (text: string) =>
-	parseC2BCallbackBody(JSON.parse(text));
+type StkPathCallback =
+	| { kind: "stk"; callback: ParsedSTKCallback; body: CallbackJson }
+	| { kind: "other"; resultCode: string | null; body: CallbackJson };
 
-const jsonResponse = (body: C2BValidationResponseBody): InboundResponse => ({
+const decodeStkPath = (text: string): StkPathCallback => {
+	const body: CallbackJson = JSON.parse(text);
+	const envelope = z.record(z.string(), z.unknown()).parse(body);
+	return "Body" in envelope
+		? { kind: "stk", callback: parseStkCallbackBody(envelope), body }
+		: {
+				kind: "other",
+				resultCode: resultCodeOf.safeParse(envelope).data ?? null,
+				body,
+			};
+};
+
+const decodeC2BCallback = (text: string) => {
+	const body: CallbackJson = JSON.parse(text);
+	return { body, callback: parseC2BCallbackBody(body) };
+};
+
+const jsonResponse = (
+	body: C2BValidationResponseBody | { ResultCode: 0; ResultDesc: "Accepted" },
+): InboundResponse => ({
 	status: 200,
 	headers: { "content-type": "application/json" },
 	body: JSON.stringify(body),
 });
+
+const ACCEPTED = jsonResponse({ ResultCode: 0, ResultDesc: "Accepted" });
 
 const C2B_REJECTED = jsonResponse(
 	buildC2BValidationResponse({ accepted: false, result_code: "C2B00016" }),
@@ -378,13 +411,127 @@ const DARAJA_INBOUND_PATHS = {
 	c2bConfirmation: "/providers/daraja/c2b/confirmation",
 } as const;
 
-const verifyCallbackSource =
-	(callbackSourceIps: readonly string[]) =>
-	async (request: InboundRequest): Promise<"trusted" | "untrusted"> =>
-		request.sourceIp !== null &&
-		isAllowedDarajaCallbackIp(request.sourceIp, callbackSourceIps)
-			? "trusted"
-			: "untrusted";
+const darajaInbound = (
+	shortCode: string | null,
+	callbackSourceIps: () => readonly string[],
+) => {
+	const forAccount = (callback: ParsedC2BCallback) =>
+		shortCode === null || callback.business_short_code === shortCode;
+	return defineInboundPort({
+		verify: async (request) =>
+			request.sourceIp !== null &&
+			isAllowedDarajaCallbackIp(request.sourceIp, callbackSourceIps())
+				? "trusted"
+				: "untrusted",
+		routes: {
+			stk: {
+				method: "POST",
+				path: DARAJA_INBOUND_PATHS.stkCallback,
+				handle: async (request) =>
+					readCallback(request, decodeStkPath, (decoded): InboundResult =>
+						decoded.kind === "stk"
+							? {
+									kind: "accepted",
+									eventId: buildDarajaStkEventFingerprint(decoded.callback),
+									providerCode: String(decoded.callback.result_code),
+									facts: [
+										{
+											kind: "attempt_hint",
+											providerReference: decoded.callback.checkout_request_id,
+											facts: scalarFacts({
+												result_code: decoded.callback.result_code,
+												receipt:
+													decoded.callback.provider_receipt_number ?? null,
+												amount: decoded.callback.amount ?? null,
+											}),
+										},
+									],
+									redactedBody: redactCallbackBody(decoded.body),
+									response: ACCEPTED,
+								}
+							: {
+									kind: "accepted",
+									eventId: null,
+									providerCode: decoded.resultCode,
+									facts: [],
+									redactedBody: redactCallbackBody(decoded.body),
+									response: ACCEPTED,
+								},
+					),
+			},
+			c2b_validation: {
+				method: "POST",
+				path: DARAJA_INBOUND_PATHS.c2bValidation,
+				handle: async (request) =>
+					readCallback(
+						request,
+						decodeC2BCallback,
+						({ body, callback }): InboundResult =>
+							forAccount(callback)
+								? {
+										kind: "accepted",
+										eventId: null,
+										providerCode: null,
+										facts: [],
+										redactedBody: redactCallbackBody(body),
+										response: C2B_ACCEPTED,
+									}
+								: {
+										kind: "ignored",
+										reason: "not_for_this_account",
+										response: C2B_FOREIGN_ACCOUNT,
+									},
+						C2B_REJECTED,
+					),
+			},
+			c2b_confirmation: {
+				method: "POST",
+				path: DARAJA_INBOUND_PATHS.c2bConfirmation,
+				handle: async (request) =>
+					readCallback(
+						request,
+						decodeC2BCallback,
+						({ body, callback }): InboundResult =>
+							forAccount(callback)
+								? {
+										kind: "accepted",
+										eventId: callback.transaction_id,
+										providerCode: null,
+										facts: [
+											{
+												kind: "transfer",
+												transaction: callback.transaction_id,
+												origin: null,
+												network: DARAJA_NETWORK_ID,
+												assetId: KES.id,
+												receipt: callback.transaction_id,
+												from: null,
+												to: callback.business_short_code,
+												amount: fromMinorUnits(
+													callback.transaction_amount,
+													KES,
+												),
+												matchKeys: [callback.bill_ref_number],
+												occurredAt: new Date(callback.transaction_at),
+												trust: "seen",
+												facts: scalarFacts({
+													transaction_type: callback.transaction_type,
+												}),
+											},
+										],
+										redactedBody: redactCallbackBody(body),
+										response: ACCEPTED,
+									}
+								: {
+										kind: "ignored",
+										reason: "not_for_this_account",
+										response: ACCEPTED,
+									},
+					),
+			},
+		},
+	});
+};
 
 export const createDarajaAdapter = (
 	config: DarajaAdapterConfig,
@@ -501,95 +648,7 @@ export const createDarajaAdapter = (
 		},
 	};
 
-	const inbound = defineInboundPort({
-		verify: verifyCallbackSource(settings.callbackSourceIps),
-		routes: {
-			stk_callback: {
-				method: "POST",
-				path: DARAJA_INBOUND_PATHS.stkCallback,
-				handle: async (request) =>
-					readCallback(request, decodeStkCallback, (callback) => ({
-						kind: "accepted",
-						eventId: buildDarajaStkEventFingerprint(callback),
-						providerCode: String(callback.result_code),
-						facts: [
-							{
-								kind: "attempt_hint",
-								providerReference: callback.checkout_request_id,
-								facts: scalarFacts({
-									result_code: callback.result_code,
-									receipt: callback.provider_receipt_number ?? null,
-									amount: callback.amount ?? null,
-								}),
-							},
-						],
-						redactedBody: {
-							checkout_request_id: callback.checkout_request_id,
-							result_code: callback.result_code,
-						},
-					})),
-			},
-			c2b_validation: {
-				method: "POST",
-				path: DARAJA_INBOUND_PATHS.c2bValidation,
-				handle: async (request) =>
-					readCallback(
-						request,
-						decodeC2BCallback,
-						(callback): InboundResult =>
-							callback.business_short_code === shortCode
-								? {
-										kind: "accepted",
-										eventId: null,
-										providerCode: null,
-										facts: [],
-										redactedBody: { transaction_id: callback.transaction_id },
-										response: C2B_ACCEPTED,
-									}
-								: {
-										kind: "ignored",
-										reason: "not_for_this_account",
-										response: C2B_FOREIGN_ACCOUNT,
-									},
-						C2B_REJECTED,
-					),
-			},
-			c2b_confirmation: {
-				method: "POST",
-				path: DARAJA_INBOUND_PATHS.c2bConfirmation,
-				handle: async (request) =>
-					readCallback(request, decodeC2BCallback, (callback): InboundResult =>
-						callback.business_short_code === shortCode
-							? {
-									kind: "accepted",
-									eventId: callback.transaction_id,
-									providerCode: null,
-									facts: [
-										{
-											kind: "transfer",
-											transaction: callback.transaction_id,
-											origin: null,
-											network: DARAJA_NETWORK_ID,
-											assetId: KES.id,
-											receipt: callback.transaction_id,
-											from: null,
-											to: callback.business_short_code,
-											amount: fromMinorUnits(callback.transaction_amount, KES),
-											matchKeys: [callback.bill_ref_number],
-											occurredAt: new Date(callback.transaction_at),
-											trust: "seen",
-											facts: scalarFacts({
-												transaction_type: callback.transaction_type,
-											}),
-										},
-									],
-									redactedBody: { transaction_id: callback.transaction_id },
-								}
-							: { kind: "ignored", reason: "not_for_this_account" },
-					),
-			},
-		},
-	});
+	const inbound = darajaInbound(shortCode, () => settings.callbackSourceIps);
 
 	const statusQuery = async (
 		originalConversationId: string | null,
@@ -727,26 +786,7 @@ export const createInactiveDarajaAdapter = (
 			query: refuse,
 			lookup: refuse,
 		},
-		inbound: defineInboundPort({
-			verify: verifyCallbackSource([]),
-			routes: {
-				stk_callback: {
-					method: "POST",
-					path: DARAJA_INBOUND_PATHS.stkCallback,
-					handle: refuse,
-				},
-				c2b_validation: {
-					method: "POST",
-					path: DARAJA_INBOUND_PATHS.c2bValidation,
-					handle: refuse,
-				},
-				c2b_confirmation: {
-					method: "POST",
-					path: DARAJA_INBOUND_PATHS.c2bConfirmation,
-					handle: refuse,
-				},
-			},
-		}),
+		inbound: darajaInbound(null, () => darajaOptions().callbackSourceIps),
 		errors: MPESA_PROVIDER_ERRORS,
 		check: refuse,
 	};

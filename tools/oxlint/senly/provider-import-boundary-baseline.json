@@ -2,13 +2,9 @@
   "api/middlewares/rate-limit.ts": ["providers/daraja/simulator/deliver"],
   "api/routes/invoices/index.ts": ["providers/daraja/idempotency"],
   "api/routes/payment-intents/index.ts": [
-    "providers/daraja/callback-failure-limit",
-    "providers/daraja/callback-log",
     "providers/daraja/callback-replay",
-    "providers/daraja/callback-source",
     "providers/daraja/callback-token",
-    "providers/daraja/process",
-    "type:providers/daraja/callback-log"
+    "providers/daraja/process"
   ],
   "api/routes/payouts/index.ts": [
     "providers/daraja",
@@ -19,16 +15,12 @@
     "providers/daraja/utils"
   ],
   "api/routes/providers/daraja-c2b.ts": [
-    "providers/daraja/callback-failure-limit",
-    "providers/daraja/callback-log",
-    "providers/daraja/callback-source",
     "providers/daraja/contracts",
     "providers/daraja/idempotency",
     "providers/daraja/process",
     "providers/daraja/simulator/deliver",
     "providers/daraja/status-query",
     "providers/daraja/utils",
-    "type:providers/daraja/callback-log",
     "type:providers/daraja/types"
   ],
   "api/routes/refunds/index.ts": [
@@ -43,17 +35,11 @@
   "checkout/promotion-code-attempts.ts": ["providers/daraja/simulator/deliver"],
   "init/base.ts": ["providers/daraja/simulator/deliver"],
   "payments/attempts/attempt-rounds.ts": ["providers/daraja/settings"],
-  "payments/c2b-status-verification.ts": [
-    "providers/daraja/callback-log",
-    "type:providers/daraja/callback-log",
-    "type:providers/daraja/status-query"
-  ],
+  "payments/c2b-status-verification.ts": ["type:providers/daraja/status-query"],
   "payments/credit-payment-receipt.ts": ["providers/daraja/status-query"],
   "payments/provider-metadata.ts": ["type:providers/daraja/types"],
   "payments/pull-sweeper.ts": [
-    "providers/daraja/callback-log",
     "providers/daraja/time",
-    "type:providers/daraja/callback-log",
     "type:providers/daraja/types"
   ],
   "payments/receipt-payer-phone.ts": ["providers/daraja/utils"],
@@ -85,7 +71,6 @@
     "providers/daraja/apps",
     "providers/daraja/settings"
   ],
-  "payouts/result.ts": ["providers/daraja/callback-log"],
   "payouts/send-state.ts": ["providers/daraja/initiation-outcome"],
   "payouts/status.ts": [
     "providers/daraja/constant",
@@ -100,7 +85,6 @@
     "providers/daraja/utils"
   ],
   "providers/catalog.ts": ["type:providers/daraja/settings"],
-  "providers/daraja/callback-log.ts": ["db/utils"],
   "providers/daraja/process.ts": ["db/utils", "queue/queues/jobs"],
   "providers/daraja/simulator/deliver.ts": ["db/utils"],
   "providers/daraja/status-query.ts": ["db/utils"],
@@ -110,7 +94,6 @@
     "providers/daraja/callback-replay"
   ],
   "queue/workers/worker.config.ts": [
-    "providers/daraja/callback-log",
     "providers/daraja/constant",
     "providers/daraja/idempotency",
     "providers/daraja/settings",
@@ -120,7 +103,6 @@
   ],
   "queue/workers/worker.ts": [
     "providers/daraja",
-    "providers/daraja/callback-log",
     "providers/daraja/callback-token",
     "providers/daraja/constant",
     "providers/daraja/idempotency",
@@ -132,10 +114,8 @@
     "type:providers/daraja/types"
   ],
   "runtime/intake.ts": [
-    "providers/daraja/callback-failure-limit",
     "providers/daraja/callback-paths",
     "providers/daraja/callback-replay",
-    "providers/daraja/callback-source",
     "providers/daraja/contracts",
     "providers/daraja/utils"
   ],

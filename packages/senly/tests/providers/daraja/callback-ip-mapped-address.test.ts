@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createDarajaRegistry } from "@/test-support/daraja";
 
 const STK_FAILURE = {
 	Body: {
@@ -43,6 +44,7 @@ const deliver = (sourceIp: string) => {
 		internalAdapter,
 		adapter: {},
 		internalQueues: { payment: { add: async () => ({ id: "job" }) } },
+		paymentRegistry: createDarajaRegistry(),
 	};
 	// SAFETY: the endpoint is called directly with the input shape its handler reads.
 	const endpoint = receiveDarajaCallback() as unknown as (
@@ -50,12 +52,12 @@ const deliver = (sourceIp: string) => {
 	) => Promise<unknown>;
 	return endpoint({
 		context,
-		body: STK_FAILURE,
 		request: new Request(
 			"https://merchant.example.com/payment_intents/callback",
 			{
 				method: "POST",
 				headers: { "x-real-ip": sourceIp },
+				body: JSON.stringify(STK_FAILURE),
 			},
 		),
 	}).then(

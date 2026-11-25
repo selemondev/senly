@@ -77,10 +77,7 @@
   "packages/senly/src/db/adapters/internal/agents.ts": ["daraja"],
   "packages/senly/src/db/adapters/internal/payment-intents.ts": ["stk"],
   "packages/senly/src/db/adapters/internal/payouts.ts": ["daraja"],
-  "packages/senly/src/db/adapters/internal/provider-records.ts": [
-    "daraja",
-    "stk"
-  ],
+  "packages/senly/src/db/adapters/internal/provider-records.ts": ["stk"],
   "packages/senly/src/db/adapters/internal/responses/delivery.ts": [
     "resultcode"
   ],
@@ -132,7 +129,7 @@
   "packages/senly/src/payouts/account-balance-event.ts": ["daraja"],
   "packages/senly/src/payouts/initiation.ts": ["b2c", "daraja"],
   "packages/senly/src/payouts/initiator.ts": ["daraja"],
-  "packages/senly/src/payouts/result.ts": ["daraja", "mpesa", "resultcode"],
+  "packages/senly/src/payouts/result.ts": ["mpesa", "resultcode"],
   "packages/senly/src/payouts/send-state.ts": ["b2c", "daraja"],
   "packages/senly/src/payouts/status.ts": ["daraja"],
   "packages/senly/src/plugins/tunnel/index.ts": ["daraja"],

@@ -1500,6 +1500,7 @@ describe.skipIf(skip !== null)(
 			await pending!.job.remove();
 			const { id: providerCallbackId } =
 				await kit.internalAdapter.createProviderCallback({
+					provider: "DARAJA",
 					route: "/providers/daraja/callback",
 					kind: "stk",
 					source_ip: "196.201.214.200",

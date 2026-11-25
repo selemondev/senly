@@ -269,27 +269,30 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		) => {
 			await (receiveDarajaCallback() as DirectEndpoint)({
 				context,
-				body: {
-					Body: {
-						stkCallback: {
-							MerchantRequestID: merchant,
-							CheckoutRequestID: checkout,
-							ResultCode: 0,
-							ResultDesc: "The service request is processed successfully.",
-							CallbackMetadata: {
-								Item: [
-									{ Name: "Amount", Value: 10 },
-									{ Name: "MpesaReceiptNumber", Value: receipt },
-									{ Name: "TransactionDate", Value: 20261109120000 },
-									{ Name: "PhoneNumber", Value: Number(PHONE) },
-								],
-							},
-						},
-					},
-				},
 				request: new Request(
 					"https://merchant.example.com/payment_intents/callback",
-					{ method: "POST", headers: { "x-real-ip": SAFARICOM_IP } },
+					{
+						method: "POST",
+						headers: { "x-real-ip": SAFARICOM_IP },
+						body: JSON.stringify({
+							Body: {
+								stkCallback: {
+									MerchantRequestID: merchant,
+									CheckoutRequestID: checkout,
+									ResultCode: 0,
+									ResultDesc: "The service request is processed successfully.",
+									CallbackMetadata: {
+										Item: [
+											{ Name: "Amount", Value: 10 },
+											{ Name: "MpesaReceiptNumber", Value: receipt },
+											{ Name: "TransactionDate", Value: 20261109120000 },
+											{ Name: "PhoneNumber", Value: Number(PHONE) },
+										],
+									},
+								},
+							},
+						}),
+					},
 				),
 			});
 			await runQueued(checkout, merchant);

@@ -18,8 +18,10 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import { darajaCallbackOutcome } from "@/core/providers/daraja/callback-log";
-import { processDarajaCallback } from "@/core/providers/daraja/process";
+import {
+	darajaCallbackOutcome,
+	processDarajaCallback,
+} from "@/core/providers/daraja/process";
 import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import type { PaymentContext } from "@/core/types/context";
 import { NO_CANCEL } from "@/test-support/daraja";

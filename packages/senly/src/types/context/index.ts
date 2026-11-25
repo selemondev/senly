@@ -546,6 +546,7 @@ export type PaymentAttemptStatusChange = Pick<PaymentAttemptRecord, "status"> &
 	>;
 
 export type ProviderCallbackInsert = {
+	provider: string;
 	route: string;
 	kind: string;
 	source_ip: string | null;

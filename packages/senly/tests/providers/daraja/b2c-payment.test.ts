@@ -5,7 +5,6 @@ import {
 } from "@senly/errors";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
-import { darajaCallbackOutcome } from "@/core/providers/daraja/callback-log";
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import {
 	parseB2CResult,
@@ -20,7 +19,10 @@ import {
 	issueB2CPayment,
 	issuedRequestKey,
 } from "@/core/providers/daraja/issued-requests";
-import { processDarajaCallback } from "@/core/providers/daraja/process";
+import {
+	darajaCallbackOutcome,
+	processDarajaCallback,
+} from "@/core/providers/daraja/process";
 import type { B2CPaymentRequest } from "@/core/providers/daraja/types";
 import type { $fetch } from "@/core/utils/fetch";
 import { NO_CANCEL } from "@/test-support/daraja";

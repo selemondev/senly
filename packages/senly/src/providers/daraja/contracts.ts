@@ -1,5 +1,13 @@
+import { redactLogValue } from "@senly/logger";
 import * as z from "zod";
 
+import {
+	NAME_KEYS,
+	normalizeRedactionKey,
+	PHONE_KEYS,
+	REDACTED,
+	SECRET_KEYS,
+} from "@/core/api/utils/redaction-keys";
 import {
 	isWholeShillingAmount,
 	shillingsToMinorUnits,
@@ -706,3 +714,81 @@ export const parsePullTransactionsResponse = (
 		transactions,
 	};
 };
+
+export type CallbackJson =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly CallbackJson[]
+	| CallbackJsonObject;
+
+export interface CallbackJsonObject {
+	readonly [key: string]: CallbackJson;
+}
+
+const STORED_BODY_REDACTION = {
+	keys: [...SECRET_KEYS, ...NAME_KEYS],
+	redactValuePatterns: false,
+	redactPhoneNumbers: false,
+	includeRawPayloads: true,
+};
+
+const PHONE_PATTERN = /^\+?\d{9,15}$/;
+
+const isJsonObject = (value: CallbackJson): value is CallbackJsonObject =>
+	value instanceof Object && !Array.isArray(value);
+
+const maskPhone = (value: CallbackJson): CallbackJson => {
+	if (value === null || value === "") return value;
+	const text = String(value).trim();
+	return PHONE_PATTERN.test(text) ? `****${text.slice(-3)}` : REDACTED;
+};
+
+const redactLabelledValue = (
+	label: CallbackJson | undefined,
+	value: CallbackJson,
+): CallbackJson | undefined => {
+	if (label === undefined || label === null || label instanceof Object) {
+		return undefined;
+	}
+	const key = normalizeRedactionKey(String(label));
+	if (PHONE_KEYS.has(key)) return maskPhone(value);
+	if (NAME_KEYS.has(key)) return REDACTED;
+	return undefined;
+};
+
+const maskDarajaFields = (value: CallbackJson, depth: number): CallbackJson => {
+	if (depth > 32) return REDACTED;
+	if (Array.isArray(value)) {
+		return value.map((item: CallbackJson) => maskDarajaFields(item, depth + 1));
+	}
+	if (!isJsonObject(value)) return value;
+
+	const masked: Record<string, CallbackJson> = {};
+	for (const [key, entry] of Object.entries(value)) {
+		const normalized = normalizeRedactionKey(key);
+		masked[key] = PHONE_KEYS.has(normalized)
+			? maskPhone(entry)
+			: NAME_KEYS.has(normalized)
+				? REDACTED
+				: maskDarajaFields(entry, depth + 1);
+	}
+	const labelledValue = value.Value;
+	if (labelledValue !== undefined) {
+		const labelled = redactLabelledValue(
+			value.Name ?? value.Key,
+			labelledValue,
+		);
+		if (labelled !== undefined) masked.Value = labelled;
+	}
+	return masked;
+};
+
+// STRUCTURAL: the stored body is whatever Safaricom posted, redacted in place.
+export const redactCallbackBody = (body: unknown): unknown =>
+	redactLogValue(
+		// SAFETY: every callback body reaches here from JSON.parse, so each value is JSON.
+		maskDarajaFields(body as CallbackJson, 0),
+		STORED_BODY_REDACTION,
+	);

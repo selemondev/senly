@@ -46,9 +46,8 @@ import type {
 	InternalQueues,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { NO_CANCEL } from "@/test-support/daraja";
+import { createPaybillRegistry, NO_CANCEL } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -106,7 +105,7 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: createPaybillRegistry("600000"),
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
@@ -168,11 +167,16 @@ describe.skipIf(skip !== null)(
 		const callRoute = (endpoint: unknown, path: string, body: unknown) =>
 			(endpoint as (input: unknown) => Promise<unknown>)({
 				context,
-				body,
 				request: new Request(`https://merchant.example.com${path}`, {
 					method: "POST",
 					headers: { "x-real-ip": SAFARICOM_IP },
+					body: JSON.stringify(body),
 				}),
+			}).then((response) => {
+				if (!(response instanceof Response)) {
+					throw new Error("the callback route answers with a Response");
+				}
+				return response.json();
 			});
 
 		const confirmPaybill = (

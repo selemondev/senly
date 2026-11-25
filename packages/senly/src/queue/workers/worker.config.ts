@@ -63,9 +63,14 @@ import {
 	reviewUnverifiedC2BReceipt,
 	verifyC2BWithTransactionStatus,
 } from "@/core/payments/c2b-status-verification";
+import {
+	recordCallbackOutcome,
+	recordPulledCallback,
+} from "@/core/payments/inbound/callback-log";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import {
 	formatPullWindowDate,
+	PULLED_RECOVERY_OUTCOMES,
 	recordC2BConfirmationVerificationOutcome,
 	sweepPulledTransactions,
 	verifyC2BConfirmation,
@@ -102,10 +107,6 @@ import {
 	sweepStalePayouts,
 } from "@/core/payouts/status";
 import type { DarajaAdapter } from "@/core/providers/daraja";
-import {
-	recordCallbackOutcome,
-	recordPulledTransaction,
-} from "@/core/providers/daraja/callback-log";
 import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { darajaSettings } from "@/core/providers/daraja/settings";
@@ -1609,7 +1610,17 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 									.then(darajaClient.parsePullTransactions),
 							recover: (tx) => recoverPulledC2BTransaction(recoveryCtx, tx),
 							record: (tx, outcome) =>
-								recordPulledTransaction(deps.context, tx, outcome),
+								recordPulledCallback(deps.context, {
+									provider: "DARAJA",
+									kind: "pull",
+									redactedBody: {
+										...tx,
+										msisdn: `****${tx.msisdn.slice(-3)}`,
+									},
+									receipt: tx.transaction_id,
+									amount: tx.amount,
+									outcome: PULLED_RECOVERY_OUTCOMES[outcome],
+								}),
 						});
 					}
 					case "c2b_confirmation_verification": {

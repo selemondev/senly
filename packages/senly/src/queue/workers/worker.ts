@@ -154,6 +154,7 @@ import {
 	planDunningAction,
 } from "@/core/payments/dunning-cadence";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
+import { recordCallbackOutcome } from "@/core/payments/inbound/callback-log";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
 import {
 	isWholeShillingAmount,
@@ -249,7 +250,6 @@ import {
 	isDarajaRefusal,
 	mapStkQueryResult,
 } from "@/core/providers/daraja";
-import { recordCallbackOutcome } from "@/core/providers/daraja/callback-log";
 import {
 	getCallbackTokenSecret,
 	signCallbackToken,

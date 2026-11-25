@@ -2,15 +2,15 @@ import { ProviderCallbackOutcome } from "@senly/shared";
 
 import { now } from "@/core/context/clock";
 import {
+	type CallbackLogContext,
+	receiptLinks,
+	recordCallbackOutcome,
+} from "@/core/payments/inbound/callback-log";
+import {
 	countSettleCheck,
 	foldSettleChecks,
 	UNAVAILABLE_CHECK_RETRY_MS,
 } from "@/core/payments/settle-check";
-import type { CallbackLogContext } from "@/core/providers/daraja/callback-log";
-import {
-	c2bReceiptLinks,
-	recordCallbackOutcome,
-} from "@/core/providers/daraja/callback-log";
 import type { UnverifiedC2BReason } from "@/core/providers/daraja/status-query";
 import type {
 	InternalAdapter,
@@ -244,7 +244,7 @@ export const recordC2BStatusVerificationOutcome = async (
 		return;
 	}
 
-	const links = await c2bReceiptLinks(context, job.transaction_id);
+	const links = await receiptLinks(context, "DARAJA", job.transaction_id);
 	await recordCallbackOutcome(
 		context,
 		job.provider_callback_id,

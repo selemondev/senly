@@ -43,6 +43,7 @@ const startSenly = () => {
 		adapter: {},
 		internalAdapter,
 		runtimeEvents: { emit: <T>(event: T) => event },
+		logger: { debug() {}, info() {}, warn() {}, error() {} },
 	} as unknown as PaymentContext;
 	return initSenly(options, async () => context);
 };

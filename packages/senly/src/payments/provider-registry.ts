@@ -178,7 +178,10 @@ export class ProviderRegistry {
 	private readonly twins = new Map<string, PaymentProviderAdapter>();
 	private readonly retired = new Map<string, PaymentProviderAdapter>();
 	private readonly wording = new Map<string, PaymentErrorAdapter>();
-	private readonly providerCalls = new Map<string, ProviderCalls>();
+	private readonly providerCalls = new Map<
+		PaymentProviderAdapter,
+		ProviderCalls
+	>();
 	private readonly served: Served[] = [];
 	private sealed: PaymentMethodRouter | null = null;
 
@@ -192,10 +195,7 @@ export class ProviderRegistry {
 		this.admit(served(adapter));
 		this.adapters.set(adapter.id, adapter);
 		this.registerWording(adapter);
-		this.providerCalls.set(
-			adapter.id,
-			createProviderCalls(adapter, this.callOptions),
-		);
+		this.callsFor(adapter);
 		return this;
 	}
 
@@ -241,8 +241,16 @@ export class ProviderRegistry {
 	}
 
 	calls(id: string): ProviderCalls {
-		const calls = this.providerCalls.get(id);
-		if (!calls) throw this.refusal(id, "operator");
+		const adapter = this.adapters.get(id);
+		if (!adapter) throw this.refusal(id, "operator");
+		return this.callsFor(adapter);
+	}
+
+	callsFor(adapter: PaymentProviderAdapter): ProviderCalls {
+		const known = this.providerCalls.get(adapter);
+		if (known) return known;
+		const calls = createProviderCalls(adapter, this.callOptions);
+		this.providerCalls.set(adapter, calls);
 		return calls;
 	}
 

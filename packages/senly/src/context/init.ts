@@ -358,7 +358,7 @@ const startSenly = async <Options extends SenlyOptions>(
 			ctx.paymentRegistry.registerTwin(darajaAdapter);
 		}
 		if (
-			!intake &&
+			intake ||
 			(await providerRanOnInstance(
 				ctx.internalAdapter,
 				providers,
