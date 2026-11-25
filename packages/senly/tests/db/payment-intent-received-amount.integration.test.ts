@@ -61,6 +61,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				email: `${customerId}@example.com`,
 			});
 			await db.insert("payment_intents", {
+				currency: "KES",
 				id: intentId,
 				customer_id: customerId,
 				amount: 150_000,
