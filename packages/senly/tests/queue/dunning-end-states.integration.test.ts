@@ -47,7 +47,7 @@ import { createTestRedis } from "@/test-support/redis-harness";
 const skip = integrationUnavailableReason();
 const MAX_ATTEMPTS = 4;
 const AMOUNT = 40_000;
-const OVER_LIMIT = 25_000_001;
+const OVER_LIMIT = 25_000_100;
 
 describe.skipIf(skip !== null)(
 	"dunning end states (real PostgreSQL + Redis)",
@@ -114,15 +114,24 @@ describe.skipIf(skip !== null)(
 				amount?: number;
 				autoAdvance?: boolean;
 				phone?: boolean;
+				paymentMethod?: boolean;
 			} = {},
 		) => {
 			seq += 1;
 			const amount = options.amount ?? AMOUNT;
+			const phone = `+2547${String(seq).padStart(8, "0")}`;
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `dunning-end-${Date.now()}-${seq}@example.com`,
 				first_name: "Akinyi",
-				phone_number: `+2547${String(seq).padStart(8, "0")}`,
+				phone_number: phone,
 			});
+			const method = options.paymentMethod
+				? await kit.internalAdapter.createPaymentMethod({
+						customer_id: customer.id,
+						payer: { type: "phone", value: phone },
+						provider: "DARAJA",
+					})
+				: null;
 			const product = await kit.internalAdapter.createProduct(
 				productCreateRequestSchema.parse({
 					name: `Dunning end plan ${Date.now()}-${seq}`,
@@ -139,13 +148,20 @@ describe.skipIf(skip !== null)(
 					billing_interval_count: 1,
 				}),
 			);
-			const subscription = await kit.internalAdapter.createSubscription({
+			const subscriptionInput: Parameters<
+				typeof kit.internalAdapter.createSubscription
+			>[0] = {
 				customer_id: customer.id,
 				items: [{ price_id: price.id, quantity: 1 }],
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 				cancel_at_period_end: false,
-			});
+			};
+			if (method) {
+				subscriptionInput.payment_method_id = stripPrefix(method.id);
+			}
+			const subscription =
+				await kit.internalAdapter.createSubscription(subscriptionInput);
 			const subscriptionId = stripPrefix(subscription.id);
 			await kit.pool.query(
 				`update subscriptions
@@ -323,6 +339,7 @@ describe.skipIf(skip !== null)(
 		test("a TRIALING subscription whose first invoice is refused at trial end moves to PAST_DUE from TRIALING", async () => {
 			const seeded = await seedSubscription(SubscriptionStatus.TRIALING, {
 				amount: OVER_LIMIT,
+				paymentMethod: true,
 			});
 
 			await autoCharge(seeded.invoiceId);
