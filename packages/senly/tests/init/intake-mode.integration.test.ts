@@ -307,7 +307,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				status: 403,
 				body: expect.objectContaining({
 					error: expect.objectContaining({
-						code: "DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN",
+						code: "CALLBACK_SOURCE_IP_FORBIDDEN",
 					}),
 				}),
 				stored: 0,
@@ -541,6 +541,47 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					{ attempts: 1, namesSecret: true },
 				],
 				rows: [],
+			});
+		});
+
+		test("stores a paybill confirmation from a configured callback source IP while M-PESA is inactive, so the held payment is not lost", async () => {
+			vi.stubEnv("DARAJA_PASS_KEY", undefined);
+			vi.stubEnv("DARAJA_CALLBACK_SOURCE_IPS", "198.51.100.20");
+			const senly = await bootIntake([]);
+			const body = JSON.stringify({
+				TransactionType: "Pay Bill",
+				TransID: "RKTINACT01",
+				TransTime: "20261120090000",
+				TransAmount: "1500.00",
+				BusinessShortCode: SHORT_CODE,
+				BillRefNumber: "INV-0001",
+				InvoiceNumber: "",
+				OrgAccountBalance: "",
+				ThirdPartyTransID: "",
+				MSISDN: "254708374149",
+				FirstName: "Amina",
+				MiddleName: "",
+				LastName: "Otieno",
+			});
+
+			const response = await postCallback(
+				senly,
+				`${BASE_URL}/api/billing/providers/daraja/c2b/confirmation`,
+				body,
+				"198.51.100.20",
+			);
+			const jobs = await intake.getJobs(["waiting"]);
+
+			expect({
+				status: response.status,
+				body: await response.json(),
+				stored: jobs.map(
+					(job) => openCallbackIntake(job.data.sealed, SECRET).body,
+				),
+			}).toEqual({
+				status: 200,
+				body: { ResultCode: 0, ResultDesc: "Accepted" },
+				stored: [body],
 			});
 		});
 
@@ -828,7 +869,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				refused: {
 					attempts: 1,
 					reason: expect.stringContaining(
-						"answered 403 DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN",
+						"answered 403 CALLBACK_SOURCE_IP_FORBIDDEN",
 					),
 				},
 				serverError: {

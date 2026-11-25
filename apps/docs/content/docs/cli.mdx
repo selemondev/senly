@@ -371,7 +371,7 @@ A process in intake mode starts no worker and no scheduler and reads no table. J
 | `POST /payment_intents/callback` or `/providers/daraja/c2b/confirmation` from Safaricom | `200` with the body each route sends for an accepted callback; stored |
 | `POST /providers/daraja/c2b/validation` from Safaricom                                  | `200` with `ResultCode` `"0"` for every payment; stored               |
 | `POST /providers/daraja/c2b/validation` naming another `BusinessShortCode`              | `200` with `ResultCode` `"C2B00015"`; not stored                      |
-| A callback from an address outside Safaricom's list and `DARAJA_CALLBACK_SOURCE_IPS`    | `403` `DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN`; not stored               |
+| A callback from an address outside Safaricom's list and `DARAJA_CALLBACK_SOURCE_IPS`    | `403` `CALLBACK_SOURCE_IP_FORBIDDEN`; not stored                      |
 | A callback while 50,000 callbacks are waiting                                           | `503` `SERVICE_UNAVAILABLE` with `Retry-After`; not stored            |
 | A callback with a body over 65,536 bytes                                                | `413` `REQUEST_BODY_TOO_LARGE`; not stored                            |
 | `GET /ready`                                                                            | `200` with `{ "status": "intake" }`                                   |

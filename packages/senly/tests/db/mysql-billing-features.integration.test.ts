@@ -837,6 +837,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					nested: { list: [1, 2, 3] },
 				};
 				const { id } = await internal.createProviderCallback({
+					provider: "DARAJA",
 					route: "/providers/daraja/c2b/confirmation",
 					kind: "c2b_confirmation",
 					source_ip: "196.201.214.200",

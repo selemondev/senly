@@ -2,9 +2,12 @@ import { ApiError } from "@senly/errors";
 import { describe, expect, test } from "vitest";
 
 import { errorResponse } from "@/core/api/error-response";
-import { assertDarajaCallbackSourceNotBlocked } from "@/core/providers/daraja/callback-failure-limit";
-import type { SenlyOptions } from "@/core/types/init";
+import {
+	assertInboundSourceNotBlocked,
+	inboundSource,
+} from "@/core/payments/inbound/failure-limit";
 import type { RedisClient } from "@/core/types/redis";
+import { partialFake } from "@/test-support/partial-fake";
 
 const thrownBy = async (run: () => Promise<void>): Promise<unknown> => {
 	try {
@@ -16,22 +19,16 @@ const thrownBy = async (run: () => Promise<void>): Promise<unknown> => {
 };
 
 describe("after_wait guidance names its wait", () => {
-	test("a 429 DARAJA_CALLBACK_RATE_LIMITED sends agent.wait_seconds equal to Retry-After", async () => {
+	test("a 429 CALLBACK_RATE_LIMITED sends agent.wait_seconds equal to Retry-After", async () => {
 		const error = await thrownBy(() =>
-			assertDarajaCallbackSourceNotBlocked(
-				// SAFETY: the check reads only options.redis and options.rateLimit.
+			assertInboundSourceNotBlocked(
 				{
-					options: {
-						// SAFETY: the check reads only get on the Redis client.
-						redis: {
-							get: async () => Date.now() + 600_000,
-						} as unknown as RedisClient,
-					} as SenlyOptions,
+					redis: partialFake<RedisClient>({
+						get: async () => Date.now() + 600_000,
+					}),
 				},
-				new Request("https://acme.test/api/billing/payment_intents/callback", {
-					method: "POST",
-				}),
-				"203.0.113.7",
+				inboundSource("DARAJA", "203.0.113.7"),
+				null,
 			),
 		);
 		const response = errorResponse(error, "req_test");

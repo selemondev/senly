@@ -1,4 +1,4 @@
-import { InvoiceStatus } from "@senly/shared";
+import { InvoiceStatus, ProviderCallbackOutcome } from "@senly/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { initSenly } from "@/core/init/base";
@@ -13,7 +13,7 @@ import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import type { RedisClient } from "@/core/types/redis";
-import { createDarajaRegistry } from "@/test-support/daraja";
+import { createPaybillRegistry } from "@/test-support/daraja";
 
 const BASE_URL = "https://acme.test/api/billing";
 const SAFARICOM_IP = "196.201.214.200";
@@ -104,7 +104,7 @@ const startSenly = (
 		pluginNamespaces: {},
 		adapter: {},
 		internalAdapter,
-		paymentRegistry: createDarajaRegistry(),
+		paymentRegistry: createPaybillRegistry(SHORT_CODE),
 		runtimeEvents: { emit: <T>(event: T) => event },
 		logger: { debug() {}, info() {}, warn() {}, error() {}, logWarning() {} },
 		...contextExtras,
@@ -279,6 +279,7 @@ describe("Daraja callback routes over HTTP", () => {
 
 		expect(response.status).toBe(200);
 		expect(withoutCallbackLog(calls).map((call) => call.method)).toEqual([
+			"findProviderEventRecord",
 			"findPaymentReceiptByProviderTransactionId",
 			"createPaymentReceipt",
 		]);
@@ -337,7 +338,9 @@ describe("Daraja callback routes over HTTP", () => {
 		);
 
 		expect(response.status).toBe(200);
-		expect(withoutCallbackLog(calls)).toEqual([]);
+		expect(withoutCallbackLog(calls).map((call) => call.method)).toEqual([
+			"findProviderEventRecord",
+		]);
 		expect(add).toHaveBeenCalledWith(
 			"payment:c2b_verify:DARAJA",
 			{
@@ -416,7 +419,7 @@ describe("Daraja callback routes over HTTP", () => {
 			const response = await post(senly, url, C2B_PAYMENT);
 			expect(response.status).toBe(403);
 			const body = JSON.stringify(await response.json());
-			expect(body).toContain("DARAJA_CALLBACK_SOURCE_IP_MISSING");
+			expect(body).toContain("CALLBACK_SOURCE_IP_MISSING");
 			expect(body).toContain(
 				"https://senly.dev/docs/mpesa-callbacks#proxy-only-access",
 			);
@@ -424,24 +427,24 @@ describe("Daraja callback routes over HTTP", () => {
 		expect(withoutCallbackLog(calls)).toEqual([]);
 	});
 
-	test("still accepts a callback forwarded in-process with its request", async () => {
+	test("accepts a callback forwarded in-process with its request", async () => {
 		const calls: AdapterCall[] = [];
 		const senly = startSenly(calls);
-		const url = resolveCallbackUrl(BASE_URL);
-		const request = new Request(url, {
+		const request = new Request(resolveCallbackUrl(BASE_URL), {
 			method: "POST",
 			headers: {
 				"content-type": "application/json",
 				"x-real-ip": SAFARICOM_IP,
 			},
+			body: JSON.stringify(STK_CALLBACK),
 		});
 
-		const result = await senly.$api.paymentIntents.callback({
-			body: STK_CALLBACK,
-			request,
-		});
+		const response = await senly.$api.paymentIntents.callback({ request });
+		if (!(response instanceof Response)) {
+			throw new Error("the callback route answers with a Response");
+		}
 
-		expect(result).toMatchObject({ ResultCode: 0 });
+		expect(await response.json()).toMatchObject({ ResultCode: 0 });
 		expect(lookedUp(calls, "findPaymentAttemptByProviderReference")).toEqual([
 			["DARAJA", "ws_CO_191220191020363925"],
 		]);
@@ -449,7 +452,7 @@ describe("Daraja callback routes over HTTP", () => {
 		expect(typeof senly.providers.daraja.c2b.confirmation).toBe("function");
 	});
 
-	test("answers 429 to a source after ten rejected callbacks, before any lookup", async () => {
+	test("counts each untrusted callback and answers the 11th from that source with 429 and no row", async () => {
 		const calls: AdapterCall[] = [];
 		const senly = startSenly(calls, {}, { redis: createMemoryRedis() });
 		const urls = [
@@ -458,19 +461,21 @@ describe("Daraja callback routes over HTTP", () => {
 			resolveC2BUrls(BASE_URL).confirmation_url,
 		];
 
-		const forged = [...urls, ...urls, ...urls, ...urls].slice(0, 11);
+		const forged = [...urls, ...urls, ...urls, ...urls].slice(0, 10);
 		for (const url of forged) {
 			const response = await post(senly, url, C2B_PAYMENT, "203.0.113.7");
 			expect(response.status).toBe(403);
 		}
+		expect(lookedUp(calls, "createProviderCallback")).toHaveLength(10);
 		for (const url of urls) {
 			const response = await post(senly, url, C2B_PAYMENT, "203.0.113.7");
 			expect(response.status).toBe(429);
 			expect(response.headers.get("retry-after")).toBe("600");
 			expect(JSON.stringify(await response.json())).toContain(
-				"DARAJA_CALLBACK_RATE_LIMITED",
+				"CALLBACK_RATE_LIMITED",
 			);
 		}
+		expect(lookedUp(calls, "createProviderCallback")).toHaveLength(10);
 
 		const genuine = await post(
 			senly,
@@ -496,5 +501,150 @@ describe("Daraja callback routes over HTTP", () => {
 		expect(
 			lookedUp(calls, "findPaymentAttemptByProviderReference"),
 		).toHaveLength(15);
+	});
+
+	test("closes a repeated STK callback as duplicate and looks up no payment", async () => {
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls, {
+			createProviderCallback: { id: "pcb_1" },
+			updateProviderCallback: true,
+			findProviderEventRecord: { id: "per_1", payment_intent_id: "pi_1" },
+		});
+
+		const response = await post(
+			senly,
+			resolveCallbackUrl(BASE_URL),
+			STK_CALLBACK,
+		);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			ResultCode: 0,
+			ResultDesc: "Accepted",
+		});
+		expect(withoutCallbackLog(calls).map((call) => call.method)).toEqual([
+			"findProviderEventRecord",
+		]);
+		expect(lookedUp(calls, "findProviderEventRecord")[0]?.slice(0, 2)).toEqual([
+			"DARAJA",
+			"default",
+		]);
+		expect(lookedUp(calls, "updateProviderCallback").at(-1)).toEqual([
+			"pcb_1",
+			expect.objectContaining({
+				outcome: ProviderCallbackOutcome.DUPLICATE,
+				http_status: 200,
+			}),
+			expect.anything(),
+		]);
+	});
+
+	test("refuses an untrusted callback with 403 and keeps no body on its row", async () => {
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls, {
+			createProviderCallback: { id: "pcb_1" },
+			updateProviderCallback: true,
+		});
+
+		const response = await post(
+			senly,
+			resolveCallbackUrl(BASE_URL),
+			STK_CALLBACK,
+			"203.0.113.7",
+		);
+
+		expect(response.status).toBe(403);
+		expect(lookedUp(calls, "createProviderCallback")).toEqual([
+			[
+				expect.objectContaining({
+					provider: "DARAJA",
+					source_ip: "203.0.113.7",
+					body: null,
+					body_sha256: null,
+				}),
+			],
+		]);
+		expect(lookedUp(calls, "updateProviderCallback")).toEqual([
+			[
+				"pcb_1",
+				expect.objectContaining({
+					outcome: ProviderCallbackOutcome.REFUSED,
+					outcome_code: "CALLBACK_SOURCE_IP_FORBIDDEN",
+					http_status: 403,
+					body: null,
+					body_sha256: null,
+				}),
+				expect.anything(),
+			],
+		]);
+	});
+
+	test("reads the body once and hands the adapter only its bytes", async () => {
+		const paymentRegistry = createPaybillRegistry(SHORT_CODE);
+		const route = paymentRegistry.adapter("DARAJA").inbound?.routes.stk;
+		if (!route) throw new Error("the M-PESA adapter has no STK callback route");
+		const handle = vi.spyOn(route, "handle");
+		const senly = startSenly([], {}, {}, { paymentRegistry });
+		const sent = JSON.stringify(STK_CALLBACK);
+		const request = new Request(resolveCallbackUrl(BASE_URL), {
+			method: "POST",
+			headers: {
+				"content-type": "application/json",
+				"x-real-ip": SAFARICOM_IP,
+			},
+			body: sent,
+		});
+
+		const response = await senly.handler(request);
+
+		expect(response.status).toBe(200);
+		expect(request.bodyUsed).toBe(true);
+		expect(handle.mock.calls).toEqual([
+			[
+				{
+					route: "stk",
+					method: "POST",
+					sourceIp: SAFARICOM_IP,
+					headers: expect.objectContaining({ "x-real-ip": SAFARICOM_IP }),
+					query: {},
+					body: new TextEncoder().encode(sent),
+				},
+				expect.any(AbortSignal),
+			],
+		]);
+	});
+
+	test("closes a callback it cannot parse with provider_code unparseable", async () => {
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls, {
+			createProviderCallback: { id: "pcb_1" },
+			updateProviderCallback: true,
+		});
+
+		const response = await senly.handler(
+			new Request(resolveCallbackUrl(BASE_URL), {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					"x-real-ip": SAFARICOM_IP,
+				},
+				body: '{"Body": {"stkCallback"',
+			}),
+		);
+
+		expect(response.status).toBe(400);
+		expect(withoutCallbackLog(calls)).toEqual([]);
+		expect(lookedUp(calls, "updateProviderCallback")).toEqual([
+			[
+				"pcb_1",
+				expect.objectContaining({
+					outcome: ProviderCallbackOutcome.FAILED,
+					outcome_code: "BODY_NOT_JSON",
+					provider_code: "unparseable",
+					http_status: 400,
+				}),
+				expect.anything(),
+			],
+		]);
 	});
 });

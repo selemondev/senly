@@ -262,7 +262,7 @@ export const darajaConformanceHarness: AdapterConformanceHarness = {
 		transaction: "SKC82PACB8",
 		untrustedSourceIp: "203.0.113.9",
 		inbound: [
-			inboundRequest("stk_callback", stkCallback),
+			inboundRequest("stk", stkCallback),
 			inboundRequest("c2b_validation", c2bCallback),
 			inboundRequest("c2b_confirmation", c2bCallback),
 		],

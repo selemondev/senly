@@ -58,7 +58,6 @@ export const createProviderRecordsMethods = (
 		createProviderCallback: async (input) => {
 			const result = await create("provider_callbacks", {
 				...input,
-				provider: "DARAJA",
 				outcome: ProviderCallbackOutcome.RECEIVED,
 				...createTimestampPair(),
 			});

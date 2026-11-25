@@ -1,11 +1,11 @@
+import type { SettledProviderCallbackOutcome } from "@senly/machines";
 import { ProviderCallbackOutcome } from "@senly/shared";
 
-import type { CallbackLogContext } from "@/core/providers/daraja/callback-log";
 import {
-	c2bReceiptLinks,
-	PULLED_RECOVERY_OUTCOMES,
+	type CallbackLogContext,
+	receiptLinks,
 	recordCallbackOutcome,
-} from "@/core/providers/daraja/callback-log";
+} from "@/core/payments/inbound/callback-log";
 import { parseDarajaTimestamp } from "@/core/providers/daraja/time";
 import type {
 	ParsedPullTransaction,
@@ -15,6 +15,14 @@ import type { InternalAdapter } from "@/core/types/context";
 import type { C2BConfirmationVerificationJobData } from "@/core/types/queues.interface";
 
 export type PulledRecoveryOutcome = "recovered" | "duplicate" | "unmatched";
+
+export const PULLED_RECOVERY_OUTCOMES: Readonly<
+	Record<PulledRecoveryOutcome, SettledProviderCallbackOutcome>
+> = {
+	recovered: ProviderCallbackOutcome.PROCESSED,
+	duplicate: ProviderCallbackOutcome.DUPLICATE,
+	unmatched: ProviderCallbackOutcome.UNMATCHED,
+};
 
 export const PULL_MAX_PAGES = 1000;
 
@@ -256,7 +264,7 @@ export const recordC2BConfirmationVerificationOutcome = async (
 		return;
 	}
 	await recordCallbackOutcome(context, job.provider_callback_id, {
-		...(await c2bReceiptLinks(context, job.transaction_id)),
+		...(await receiptLinks(context, "DARAJA", job.transaction_id)),
 		outcome: PULLED_RECOVERY_OUTCOMES[outcome],
 	});
 };

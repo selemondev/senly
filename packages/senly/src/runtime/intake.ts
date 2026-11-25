@@ -11,16 +11,19 @@ import {
 } from "@/core/api/middlewares/request-id";
 import { realClock } from "@/core/context/clock";
 import {
-	assertDarajaCallbackSourceNotBlocked,
-	isRejectedDarajaCallback,
-	recordDarajaCallbackFailure,
-} from "@/core/providers/daraja/callback-failure-limit";
+	assertInboundSourceNotBlocked,
+	inboundSource,
+	recordInboundFailure,
+} from "@/core/payments/inbound/failure-limit";
+import {
+	sourceRefusal,
+	toInboundRequest,
+} from "@/core/payments/inbound/pipeline";
 import {
 	C2B_VALIDATION_PATH,
 	DARAJA_CALLBACK_PATHS,
 } from "@/core/providers/daraja/callback-paths";
 import { sealCallbackIntake } from "@/core/providers/daraja/callback-replay";
-import { assertDarajaCallbackIp } from "@/core/providers/daraja/callback-source";
 import { buildC2BValidationResponse } from "@/core/providers/daraja/contracts";
 import { configuredDarajaShortCode } from "@/core/providers/daraja/utils";
 import type { PaymentContext } from "@/core/types/context";
@@ -80,14 +83,14 @@ const tooLarge = (size: number, requestId: string): ApiError => {
 const readBoundedBody = async (
 	request: Request,
 	requestId: string,
-): Promise<string> => {
+): Promise<Uint8Array> => {
 	const declared = Number(request.headers.get("content-length"));
 	if (declared > MAX_INTAKE_BODY_BYTES) throw tooLarge(declared, requestId);
 	const bytes = new Uint8Array(await request.arrayBuffer());
 	if (bytes.byteLength > MAX_INTAKE_BODY_BYTES) {
 		throw tooLarge(bytes.byteLength, requestId);
 	}
-	return new TextDecoder().decode(bytes);
+	return bytes;
 };
 
 const validationShortCode = z.object({
@@ -138,21 +141,35 @@ export const answerIntakeRequest = async (
 			request,
 			basePath,
 		);
-	const source = { options: ctx.options, logger: ctx.logger, requestId };
 	try {
 		const receivedAt = realClock.now();
-		const resolvedIp = getCallbackSourceIp(request, ctx.options);
-		let sourceIp: string;
-		try {
-			await assertDarajaCallbackSourceNotBlocked(source, request, resolvedIp);
-			sourceIp = assertDarajaCallbackIp(source, resolvedIp);
-		} catch (error) {
-			if (isRejectedDarajaCallback(error)) {
-				await recordDarajaCallbackFailure(source, request, resolvedIp);
-			}
-			throw error;
+		const owner = ctx.paymentRegistry
+			.router()
+			.byInboundPath("POST", `/${path}`, { testClock: true });
+		if (!owner) {
+			throw unavailable(
+				`No active payment provider serves ${path}; the callback was not stored.`,
+				requestId,
+			);
 		}
-		const body = await readBoundedBody(request, requestId);
+		const sourceIp = getCallbackSourceIp(request, ctx.options);
+		const from = inboundSource(owner.adapter.id, sourceIp);
+		await assertInboundSourceNotBlocked(ctx.options, from, requestId);
+		const bytes = await readBoundedBody(request, requestId);
+		const verdict = await ctx.paymentRegistry
+			.callsFor(owner.adapter)
+			.verify(toInboundRequest(request, owner.route, sourceIp, bytes));
+		if (!verdict.ok) {
+			throw unavailable(
+				"The callback source could not be checked; the callback was not stored.",
+				requestId,
+			);
+		}
+		if (verdict.value !== "trusted" || sourceIp === null) {
+			await recordInboundFailure(ctx.options, from);
+			throw sourceRefusal(sourceIp);
+		}
+		const body = new TextDecoder().decode(bytes);
 		const refusedShortCode =
 			path === C2B_VALIDATION_PATH ? foreignShortCode(body) : null;
 		if (refusedShortCode !== null) {

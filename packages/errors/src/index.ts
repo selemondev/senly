@@ -11,11 +11,11 @@ import { initializeError } from "./utils";
 
 export {
 	API_ERROR_GUIDANCE,
+	callbackRateLimitGuidance,
 	CHECKOUT_PROMPT_PENDING_GUIDANCE,
 	CHECKOUT_SESSION_NOT_PAYABLE_REASONS,
 	type CheckoutSessionNotPayableReason,
 	checkoutSessionNotPayableGuidance,
-	darajaCallbackRateLimitGuidance,
 	PAY_LINK_PROMPT_PENDING_GUIDANCE,
 	PAY_LINK_UNAVAILABLE_REASONS,
 	type PayLinkUnavailableReason,

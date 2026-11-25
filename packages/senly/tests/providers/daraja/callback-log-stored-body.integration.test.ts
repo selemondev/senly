@@ -23,9 +23,9 @@ import { signCallbackToken } from "@/core/providers/daraja/callback-token";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createPaybillRegistry } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -129,7 +129,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: createPaybillRegistry("600000"),
 				internalQueues: {
 					payment: {
 						add: async (name: string) => ({ id: name }),
@@ -202,7 +202,6 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			try {
 				await (receiveDarajaCallback() as DirectEndpoint)({
 					context,
-					body,
 					request: new Request(
 						`https://merchant.example.com/payment_intents/callback${query}`,
 						{
@@ -213,6 +212,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 								"user-agent": "Safaricom-Daraja/1.0",
 								...headers,
 							},
+							body: JSON.stringify(body),
 						},
 					),
 				});
@@ -226,7 +226,6 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			try {
 				await (receiveDarajaC2BConfirmation() as DirectEndpoint)({
 					context,
-					body,
 					request: new Request(
 						`https://merchant.example.com/providers/daraja/c2b/confirmation${query}`,
 						{
@@ -236,6 +235,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 								"content-type": "application/json",
 								"user-agent": "Safaricom-Daraja/1.0",
 							},
+							body: JSON.stringify(body),
 						},
 					),
 				});
@@ -287,6 +287,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				body_bytes: row.body_bytes,
 				body_sha256: row.body_sha256,
 				http_status: row.http_status,
+				provider_code: row.provider_code,
 			}).toEqual({
 				kind: "stk",
 				body: maskedStk(),
@@ -294,8 +295,43 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				body_bytes: Buffer.byteLength(JSON.stringify(posted)),
 				body_sha256: sha256(JSON.stringify(maskedStk())),
 				http_status: 200,
+				provider_code: "0",
 			});
 			expect(columnsHolding(row, [PAYER_PHONE])).toEqual([]);
+		});
+
+		test("a transaction status Result on the STK path keeps its kind and its result code", async () => {
+			const status = await postStk({
+				Result: {
+					ResultType: 0,
+					ResultCode: 2001,
+					ResultDesc: "The initiator information is invalid.",
+					OriginatorConversationID: "oc_never_issued_1",
+					ConversationID: "AG_20261124_never_issued_1",
+					TransactionID: "QKSTATUS01",
+				},
+			});
+			const row = await onlyRow();
+
+			expect({
+				status,
+				kind: row.kind,
+				provider_code: row.provider_code,
+			}).toEqual({
+				status: 200,
+				kind: "transaction_status",
+				provider_code: "2001",
+			});
+		});
+
+		test("a Result that fails on the STK path is logged as transaction_status, not stk", async () => {
+			const status = await postStk({ Result: { ResultCode: 0 } });
+			const row = await onlyRow();
+
+			expect({ failed: status >= 400, kind: row.kind }).toEqual({
+				failed: true,
+				kind: "transaction_status",
+			});
 		});
 
 		test("a real paybill confirmation body is stored with the MSISDN cut to its last three digits and every payer name redacted", async () => {
@@ -345,83 +381,52 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(columnsHolding(row, [hashed])).toEqual([]);
 		});
 
-		test("a body above 65,536 bytes is stored empty, marked truncated, and keeps the hash of its redacted body", async () => {
-			await seedProcessingStk();
-			const padding = "x".repeat(MAX_STORED_BODY_BYTES + 1_000);
-			const posted = stkSuccess(Number(PAYER_PHONE), { Padding: padding });
-
-			await postStk(posted);
-			const row = await onlyRow();
-
-			expect({
-				body: row.body,
-				body_truncated: row.body_truncated,
-				body_bytes: row.body_bytes,
-				body_sha256: row.body_sha256,
-			}).toEqual({
-				body: null,
-				body_truncated: true,
-				body_bytes: Buffer.byteLength(JSON.stringify(posted)),
-				body_sha256: sha256(JSON.stringify(maskedStk({ Padding: padding }))),
-			});
-			expect(row.body_bytes).toBeGreaterThan(MAX_STORED_BODY_BYTES);
-			expect(columnsHolding(row, [PAYER_PHONE])).toEqual([]);
-		});
-
-		test("a redacted body of exactly 65,536 bytes is stored whole and one byte more is dropped", async () => {
+		test("a callback of exactly 65,536 bytes is stored whole and one byte more is refused with 413 and no row", async () => {
 			await seedProcessingStk();
 			const bareLength = Buffer.byteLength(
-				JSON.stringify(maskedStk({ Padding: "" })),
+				JSON.stringify(stkSuccess(Number(PAYER_PHONE), { Padding: "" })),
 			);
 			const atLimit = "x".repeat(MAX_STORED_BODY_BYTES - bareLength);
 
-			await postStk(stkSuccess(Number(PAYER_PHONE), { Padding: atLimit }));
-			await postStk(
+			const stored = await postStk(
+				stkSuccess(Number(PAYER_PHONE), { Padding: atLimit }),
+			);
+			const refused = await postStk(
 				stkSuccess(Number(PAYER_PHONE), { Padding: `${atLimit}x` }),
 			);
-			const [stored, dropped] = await storedRows();
+			const rows = await storedRows();
 
 			expect({
-				stored: {
-					body: stored!.body,
-					truncated: stored!.body_truncated,
-					hash: stored!.body_sha256,
-				},
-				dropped: {
-					body: dropped!.body,
-					truncated: dropped!.body_truncated,
-					hash: dropped!.body_sha256,
-				},
+				stored,
+				refused,
+				rows: rows.map((row) => ({
+					body: row.body,
+					body_bytes: row.body_bytes,
+					truncated: row.body_truncated,
+				})),
 			}).toEqual({
-				stored: {
-					body: maskedStk({ Padding: atLimit }),
-					truncated: false,
-					hash: sha256(JSON.stringify(maskedStk({ Padding: atLimit }))),
-				},
-				dropped: {
-					body: null,
-					truncated: true,
-					hash: sha256(JSON.stringify(maskedStk({ Padding: `${atLimit}x` }))),
-				},
+				stored: 200,
+				refused: 413,
+				rows: [
+					{
+						body: maskedStk({ Padding: atLimit }),
+						body_bytes: MAX_STORED_BODY_BYTES,
+						truncated: false,
+					},
+				],
 			});
 		});
 
-		test("the limit counts the bytes of the redacted body, not its characters", async () => {
+		test("the 65,536-byte limit counts bytes, not characters", async () => {
 			await seedProcessingStk();
-			const characters = MAX_STORED_BODY_BYTES / 2 + 100;
-			const padding = "é".repeat(characters);
+			const padding = "é".repeat(MAX_STORED_BODY_BYTES / 2 + 100);
 			const posted = stkSuccess(Number(PAYER_PHONE), { Padding: padding });
 
-			await postStk(posted);
-			const row = await onlyRow();
+			const status = await postStk(posted);
 
-			expect(
-				JSON.stringify(maskedStk({ Padding: padding })).length,
-			).toBeLessThan(MAX_STORED_BODY_BYTES);
-			expect({ body: row.body, truncated: row.body_truncated }).toEqual({
-				body: null,
-				truncated: true,
-			});
+			expect(JSON.stringify(posted).length).toBeLessThan(MAX_STORED_BODY_BYTES);
+			expect(status).toBe(413);
+			expect(await storedRows()).toEqual([]);
 		});
 
 		test("the callback token is not stored in any column of the row, whether the callback is accepted or refused", async () => {

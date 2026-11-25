@@ -5,7 +5,6 @@ import {
 } from "@senly/errors";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
-import { darajaCallbackOutcome } from "@/core/providers/daraja/callback-log";
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import {
 	parseAccountBalanceResult,
@@ -17,7 +16,10 @@ import {
 	issueAccountBalanceQuery,
 	issuedRequestKey,
 } from "@/core/providers/daraja/issued-requests";
-import { processDarajaCallback } from "@/core/providers/daraja/process";
+import {
+	darajaCallbackOutcome,
+	processDarajaCallback,
+} from "@/core/providers/daraja/process";
 import { drainDeliveries } from "@/core/providers/daraja/simulator";
 import { createSimulatorFetch } from "@/core/providers/daraja/simulator/fetch";
 import type { AccountBalanceRequest } from "@/core/providers/daraja/types";

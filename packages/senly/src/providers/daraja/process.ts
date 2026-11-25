@@ -4,6 +4,7 @@ import {
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
+	ProviderCallbackOutcome,
 	RefundReason,
 	RefundStatus,
 	Transaction,
@@ -29,6 +30,11 @@ import {
 	recordExternalReversal,
 	REVERSIBLE_TRANSACTION_STATUSES,
 } from "@/core/payments/external-reversal";
+import {
+	type CallbackLogOutcome,
+	recordCallbackCandidate,
+	recordRepeatedDelivery,
+} from "@/core/payments/inbound/callback-log";
 import {
 	isWholeShillingAmount,
 	KES_MINOR_UNITS_PER_SHILLING,
@@ -77,11 +83,7 @@ import {
 	serializeProviderPayload,
 } from "../provider-events";
 import type { DarajaApp } from "./apps";
-import {
-	recordRepeatedDelivery,
-	recordStkCallbackCandidate,
-	redactCallbackBody,
-} from "./callback-log";
+import { DarajaCallbackKind } from "./callback-kind";
 import {
 	buildC2BValidationResponse,
 	parseAccountBalanceResult,
@@ -89,6 +91,7 @@ import {
 	parseC2BCallbackBody,
 	parseStkCallbackBody,
 	parseTransactionStatusResultBody,
+	redactCallbackBody,
 	transactionStatusTimeoutSchema,
 } from "./contracts";
 import {
@@ -119,6 +122,7 @@ import {
 import { formatDarajaTimestamp, parseDarajaDateTime } from "./time";
 import type {
 	C2BCallbackBody,
+	C2BValidationResponseBody,
 	ParsedAccountBalanceResult,
 	ParsedB2CResult,
 	ParsedC2BCallback,
@@ -257,6 +261,21 @@ export const darajaCallbackEnvelope = (
 		return "c2b";
 	}
 	return "unknown";
+};
+
+export const callbackKindForEnvelope = (
+	envelope: DarajaCallbackEnvelope,
+): DarajaCallbackKind => {
+	switch (envelope) {
+		case "stk":
+			return DarajaCallbackKind.STK;
+		case "result":
+			return DarajaCallbackKind.TRANSACTION_STATUS;
+		case "c2b":
+			return DarajaCallbackKind.C2B_VALIDATION;
+		case "unknown":
+			return DarajaCallbackKind.UNKNOWN;
+	}
 };
 
 export const mapDarajaTransactionStatus = (status?: string) => {
@@ -621,8 +640,9 @@ export const processStkCallback = async (
 		callbackJob,
 	).catch(async (error: unknown) => {
 		if (callback.result_code === 0) {
-			await recordStkCallbackCandidate(context, options?.providerCallbackId, {
-				result_code: callback.result_code,
+			await recordCallbackCandidate(context, options?.providerCallbackId, {
+				kind: DarajaCallbackKind.STK,
+				provider_code: callback.result_code,
 				provider_reference: callback.checkout_request_id,
 				receipt_number: callback.provider_receipt_number,
 				amount: callback.amount,
@@ -2069,3 +2089,198 @@ export const matchPulledTransaction = async (
 	options?: { shortCode?: string },
 ) =>
 	processC2BConfirmation(context, buildC2BConfirmationFromPull(pull, options));
+
+export const c2bValidationOutcome = (
+	callback: Pick<ParsedC2BCallback, "transaction_id" | "transaction_amount">,
+	response: Pick<C2BValidationResponseBody, "ResultCode">,
+): CallbackLogOutcome => {
+	const accepted = String(response.ResultCode) === "0";
+	return {
+		kind: DarajaCallbackKind.C2B_VALIDATION,
+		outcome: accepted
+			? ProviderCallbackOutcome.PROCESSED
+			: ProviderCallbackOutcome.REFUSED,
+		outcome_code: accepted ? null : response.ResultCode,
+		provider_code: response.ResultCode,
+		provider_reference: callback.transaction_id,
+		amount: callback.transaction_amount,
+	};
+};
+
+const timeoutOriginator = z
+	.object({ OriginatorConversationID: z.string() })
+	.transform((timeout) => timeout.OriginatorConversationID);
+
+export const darajaCallbackOutcome = (
+	result: ProcessDarajaCallbackResult,
+): CallbackLogOutcome => {
+	switch (result.kind) {
+		case "stk": {
+			const fields = {
+				kind: DarajaCallbackKind.STK,
+				provider_code: result.callback.result_code,
+				provider_reference: result.callback.checkout_request_id,
+				receipt_number: result.callback.provider_receipt_number,
+				amount: result.callback.amount,
+				payment_intent_id: result.payment_intent_id,
+			};
+			if (result.matched) {
+				return { ...fields, outcome: ProviderCallbackOutcome.RECEIVED };
+			}
+			return result.rejection
+				? {
+						...fields,
+						outcome: ProviderCallbackOutcome.UNMATCHED,
+						outcome_code: result.rejection,
+					}
+				: {
+						...fields,
+						outcome: ProviderCallbackOutcome.DROPPED,
+						outcome_code: "queue_unavailable",
+					};
+		}
+		case "reversal":
+			return {
+				kind: DarajaCallbackKind.REVERSAL,
+				outcome: ProviderCallbackOutcome.RECEIVED,
+				provider_code: result.result.result_code,
+				provider_reference: result.result.originator_conversation_id,
+				receipt_number:
+					result.result.receipt_no ?? result.result.transaction_id,
+				amount: result.result.amount,
+				refund_id: result.refund_id,
+			};
+		case "transaction_status": {
+			const fields = {
+				kind: DarajaCallbackKind.TRANSACTION_STATUS,
+				provider_code: result.result.result_code,
+				provider_reference: result.result.originator_conversation_id,
+				receipt_number:
+					result.result.receipt_no ?? result.result.transaction_id,
+				amount: result.result.amount,
+				refund_id: result.refund_id,
+				provider_event_record_id: result.provider_event_record_id,
+			};
+			if (result.rejection === "unknown_originator_conversation") {
+				return {
+					...fields,
+					outcome: ProviderCallbackOutcome.UNMATCHED,
+					outcome_code: result.rejection,
+				};
+			}
+			if (result.rejection) {
+				return {
+					...fields,
+					outcome: ProviderCallbackOutcome.REFUSED,
+					outcome_code: result.rejection,
+				};
+			}
+			if (result.duplicate) {
+				return { ...fields, outcome: ProviderCallbackOutcome.DUPLICATE };
+			}
+			if (result.refund_result_queued || result.payout_result_queued) {
+				return { ...fields, outcome: ProviderCallbackOutcome.RECEIVED };
+			}
+			return {
+				...fields,
+				outcome: result.matched
+					? ProviderCallbackOutcome.PROCESSED
+					: ProviderCallbackOutcome.UNMATCHED,
+			};
+		}
+		case "c2b":
+			return c2bValidationOutcome(result.callback, result.validation_response);
+		case "c2b_confirmation":
+			return {
+				kind: DarajaCallbackKind.C2B_CONFIRMATION,
+				outcome: result.duplicate
+					? ProviderCallbackOutcome.DUPLICATE
+					: result.matched
+						? ProviderCallbackOutcome.PROCESSED
+						: ProviderCallbackOutcome.UNMATCHED,
+				provider_reference: result.callback.transaction_id,
+				receipt_number: result.callback.transaction_id,
+				amount: result.callback.transaction_amount,
+				payment_intent_id: result.payment_intent_id,
+				payment_receipt_id: result.receipt_id,
+			};
+		case "transaction_status_timeout":
+			return {
+				kind: DarajaCallbackKind.TRANSACTION_STATUS_TIMEOUT,
+				outcome: ProviderCallbackOutcome.UNMATCHED,
+				provider_reference:
+					timeoutOriginator.safeParse(result.timeout).data ?? null,
+			};
+		case "b2c_result": {
+			const fields = {
+				kind: DarajaCallbackKind.B2C_RESULT,
+				provider_code: result.result.result_code,
+				provider_reference: result.result.originator_conversation_id,
+				receipt_number: result.result.transaction_receipt,
+				amount: result.result.amount,
+			};
+			if (result.rejection) {
+				return {
+					...fields,
+					outcome: ProviderCallbackOutcome.UNMATCHED,
+					outcome_code: result.rejection,
+				};
+			}
+			return result.interim
+				? {
+						...fields,
+						outcome: ProviderCallbackOutcome.INTERIM_RESULT,
+						outcome_code: `result_type_${result.result.result_type}`,
+					}
+				: { ...fields, outcome: ProviderCallbackOutcome.PROCESSED };
+		}
+		case "b2c_timeout":
+			return {
+				kind: DarajaCallbackKind.B2C_RESULT,
+				outcome: ProviderCallbackOutcome.PROCESSED,
+				outcome_code: "timeout",
+				provider_reference: result.originator_conversation_id,
+			};
+		case "account_balance_result": {
+			const fields = {
+				kind: DarajaCallbackKind.ACCOUNT_BALANCE_RESULT,
+				provider_code: result.result.result_code,
+				provider_reference: result.result.originator_conversation_id,
+			};
+			if (result.rejection) {
+				return {
+					...fields,
+					outcome: ProviderCallbackOutcome.UNMATCHED,
+					outcome_code: result.rejection,
+				};
+			}
+			return result.interim
+				? {
+						...fields,
+						outcome: ProviderCallbackOutcome.INTERIM_RESULT,
+						outcome_code: `result_type_${result.result.result_type}`,
+					}
+				: { ...fields, outcome: ProviderCallbackOutcome.PROCESSED };
+		}
+		case "account_balance_timeout":
+			return {
+				kind: DarajaCallbackKind.ACCOUNT_BALANCE_RESULT,
+				outcome: ProviderCallbackOutcome.PROCESSED,
+				outcome_code: "timeout",
+				provider_reference: result.originator_conversation_id,
+			};
+		case "interim_result":
+			return {
+				kind: result.refund_id
+					? DarajaCallbackKind.REVERSAL
+					: DarajaCallbackKind.TRANSACTION_STATUS,
+				outcome: ProviderCallbackOutcome.INTERIM_RESULT,
+				outcome_code: `result_type_${result.result.result_type}`,
+				provider_code: result.result.result_code,
+				provider_reference: result.result.originator_conversation_id,
+				receipt_number:
+					result.result.receipt_no ?? result.result.transaction_id,
+				refund_id: result.refund_id,
+			};
+	}
+};

@@ -12,12 +12,12 @@ import { runWithTransaction } from "@/core/context";
 import { now, realClock } from "@/core/context/clock";
 import { runCustomerBalanceEffects } from "@/core/customer-balance";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import { recordCallbackOutcome } from "@/core/payments/inbound/callback-log";
 import {
 	paymentErrorForOwner,
 	type PaymentErrorRegistry,
 	providerResultError,
 } from "@/core/payments/provider-errors";
-import { recordCallbackOutcome } from "@/core/providers/daraja/callback-log";
 import {
 	runOnRowClock,
 	storedProviderPayload,

@@ -10,7 +10,10 @@ import {
 	darajaMode,
 	envText,
 } from "@/core/providers/catalog";
-import { readProviderEnvironment } from "@/core/providers/load";
+import {
+	providerEnvironment,
+	readProviderEnvironment,
+} from "@/core/providers/load";
 import type { EnvSnapshot, VariableIssue } from "@/core/providers/types";
 
 import type { DarajaApp } from "./apps";
@@ -267,6 +270,8 @@ export const darajaOptions = (): DarajaOptions => {
 	const settings = darajaSettings();
 	return {
 		...(settings?.stkTarget ?? { transactionType: "paybill" }),
-		callbackSourceIps: settings?.callbackSourceIps ?? [],
+		callbackSourceIps:
+			settings?.callbackSourceIps ??
+			darajaCallbackSourceIps(providerEnvironment()),
 	};
 };

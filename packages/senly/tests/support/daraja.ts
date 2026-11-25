@@ -84,6 +84,14 @@ export const createDarajaRegistry = (
 	adapter: DarajaAdapter = createTestDarajaAdapter(),
 ): ProviderRegistry => new ProviderRegistry().register(adapter);
 
+export const createPaybillRegistry = (businessShortCode: string) =>
+	createDarajaRegistry(
+		createTestDarajaAdapter(undefined, {
+			...TEST_DARAJA_SETTINGS,
+			collect: { ...TEST_DARAJA_SETTINGS.collect, businessShortCode },
+		}),
+	);
+
 export const stubDarajaReversal = (
 	registry: ProviderRegistry,
 	reversalRequest: DarajaClient["reversalRequest"],

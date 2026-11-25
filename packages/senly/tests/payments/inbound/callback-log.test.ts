@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
 	closeCallbackLog,
 	recordCallbackOutcome,
-} from "@/core/providers/daraja/callback-log";
+} from "@/core/payments/inbound/callback-log";
 import type { ProviderCallbackPatch } from "@/core/types/context";
 
 type UpdateCall = {

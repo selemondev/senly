@@ -76,6 +76,14 @@ import {
 	servePaymentIntents,
 } from "@/core/payments/attempts/served-intent";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
+import {
+	receiptLinks,
+	recordCallbackCandidate,
+} from "@/core/payments/inbound/callback-log";
+import {
+	jsonInboundResponse,
+	receiveInbound,
+} from "@/core/payments/inbound/pipeline";
 import { refuseAmountOffStep } from "@/core/payments/money-scale";
 import {
 	emitPaymentProgress,
@@ -86,28 +94,10 @@ import {
 	paymentErrorForOwner,
 	withServedPaymentError,
 } from "@/core/payments/provider-errors";
+import { PULLED_RECOVERY_OUTCOMES } from "@/core/payments/pull-sweeper";
 import { foldSettleChecks } from "@/core/payments/settle-check";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
-import {
-	assertDarajaCallbackSourceNotBlocked,
-	isRejectedDarajaCallback,
-	recordDarajaCallbackFailure,
-} from "@/core/providers/daraja/callback-failure-limit";
-import type {
-	CallbackLog,
-	CallbackLogClose,
-} from "@/core/providers/daraja/callback-log";
-import {
-	c2bReceiptLinks,
-	callbackErrorClose,
-	callbackKindForEnvelope,
-	closeCallbackLog,
-	darajaCallbackOutcome,
-	openCallbackLog,
-	PULLED_RECOVERY_OUTCOMES,
-} from "@/core/providers/daraja/callback-log";
 import { callbackReceivedAt } from "@/core/providers/daraja/callback-replay";
-import { assertAllowedDarajaCallbackSource } from "@/core/providers/daraja/callback-source";
 import {
 	checkStkCallbackToken,
 	extractStkCheckoutRequestId,
@@ -116,7 +106,9 @@ import {
 	verifyCallbackToken,
 } from "@/core/providers/daraja/callback-token";
 import {
+	callbackKindForEnvelope,
 	darajaCallbackEnvelope,
+	darajaCallbackOutcome,
 	findStkPromptOwner,
 	mayOwnUnrecordedStkPrompt,
 	processDarajaCallback,
@@ -2540,7 +2532,7 @@ export const receiveDarajaCallback = () =>
 			method: "POST",
 			operationId: "receiveDarajaCallback",
 			use: [requestIdMiddleware],
-			body: z.unknown(),
+			disableBody: true,
 			metadata: {
 				public: true,
 				hideFromReference: true,
@@ -2578,8 +2570,8 @@ export const receiveDarajaCallback = () =>
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
-										"DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN",
-										"DARAJA_CALLBACK_SOURCE_IP_MISSING",
+										"CALLBACK_SOURCE_IP_FORBIDDEN",
+										"CALLBACK_SOURCE_IP_MISSING",
 										"DARAJA_CALLBACK_TOKEN_INVALID",
 									]),
 								},
@@ -2609,14 +2601,13 @@ export const receiveDarajaCallback = () =>
 								},
 							},
 						},
-						"415": unsupportedMediaTypeResponse,
 						"429": {
 							description: "Too many rejected callbacks from this source",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("rate_limit_error", [
-										"DARAJA_CALLBACK_RATE_LIMITED",
+										"CALLBACK_RATE_LIMITED",
 									]),
 								},
 							},
@@ -2630,257 +2621,245 @@ export const receiveDarajaCallback = () =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const clientIp = getCallbackSourceIp(ctx.request, ctx.context.options);
-			let callbackLog: CallbackLog | null = null;
-			let callbackLogClose: CallbackLogClose | undefined;
 			try {
-				await assertDarajaCallbackSourceNotBlocked(
+				return await receiveInbound(
 					ctx.context,
 					ctx.request,
-					clientIp,
-				);
-				callbackLog = await openCallbackLog(ctx.context, {
-					route: "/payment_intents/callback",
-					request: ctx.request,
-					kind: callbackKindForEnvelope(darajaCallbackEnvelope(ctx.body)),
-					sourceIp: clientIp,
-					body: ctx.body,
-				});
-				if (!clientIp) {
-					throw new ApiError(
-						"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, or set trustSocketAddress when the server is reached without a proxy and passes its connection to billing.handler. See https://senly.dev/docs/mpesa-callbacks#proxy-only-access",
-						"DARAJA_CALLBACK_SOURCE_IP_MISSING",
-						403,
-					);
-				}
-
-				assertAllowedDarajaCallbackSource(ctx.context, clientIp);
-
-				const callbackTokenSecret = getCallbackTokenSecret();
-				const receivedAt = callbackReceivedAt(ctx.request);
-				let attestedIntentId: string | undefined;
-				if (callbackTokenSecret && isStkCallbackBody(ctx.body)) {
-					const rawUrl = ctx.request?.url;
-					const callbackToken = rawUrl
-						? new URL(rawUrl).searchParams.get("t")
-						: null;
-					const checkoutRequestId = extractStkCheckoutRequestId(ctx.body);
-					const boundIntent = checkoutRequestId
-						? ((
-								await findStkPromptOwner(
-									ctx.context.internalAdapter,
-									checkoutRequestId,
-								)
-							)?.intent ?? null)
-						: null;
-					const tokenIntentId = verifyCallbackToken(
-						callbackToken,
-						callbackTokenSecret,
-						receivedAt,
-					);
-					const attestedIntent =
-						!boundIntent && tokenIntentId && checkoutRequestId
-							? await ctx.context.internalAdapter.findPaymentIntentById(
-									stripPrefix(tokenIntentId),
-								)
-							: null;
-					const expectedIntent =
-						boundIntent ??
-						(attestedIntent &&
-						(await mayOwnUnrecordedStkPrompt(
-							ctx.context.internalAdapter,
-							attestedIntent,
-						))
-							? attestedIntent
-							: null);
-					if (
-						checkStkCallbackToken(
-							ctx.body,
-							callbackToken,
-							callbackTokenSecret,
-							expectedIntent?.id ?? null,
-							receivedAt,
-						)
-					) {
-						throw new ApiError(
-							"Invalid or missing callback token",
-							"DARAJA_CALLBACK_TOKEN_INVALID",
-							403,
+					"/payment_intents/callback",
+					async ({ request, log }) => {
+						const body: unknown = JSON.parse(
+							new TextDecoder().decode(request.body),
 						);
-					}
-					attestedIntentId = boundIntent ? undefined : expectedIntent?.id;
-				}
+						await recordCallbackCandidate(ctx.context, log.id, {
+							kind: callbackKindForEnvelope(darajaCallbackEnvelope(body)),
+						});
+						const callbackTokenSecret = getCallbackTokenSecret();
+						const receivedAt = callbackReceivedAt(ctx.request);
+						let attestedIntentId: string | undefined;
+						if (callbackTokenSecret && isStkCallbackBody(body)) {
+							const callbackToken = request.query.t ?? null;
+							const checkoutRequestId = extractStkCheckoutRequestId(body);
+							const boundIntent = checkoutRequestId
+								? ((
+										await findStkPromptOwner(
+											ctx.context.internalAdapter,
+											checkoutRequestId,
+										)
+									)?.intent ?? null)
+								: null;
+							const tokenIntentId = verifyCallbackToken(
+								callbackToken,
+								callbackTokenSecret,
+								receivedAt,
+							);
+							const attestedIntent =
+								!boundIntent && tokenIntentId && checkoutRequestId
+									? await ctx.context.internalAdapter.findPaymentIntentById(
+											stripPrefix(tokenIntentId),
+										)
+									: null;
+							const expectedIntent =
+								boundIntent ??
+								(attestedIntent &&
+								(await mayOwnUnrecordedStkPrompt(
+									ctx.context.internalAdapter,
+									attestedIntent,
+								))
+									? attestedIntent
+									: null);
+							if (
+								checkStkCallbackToken(
+									body,
+									callbackToken,
+									callbackTokenSecret,
+									expectedIntent?.id ?? null,
+									receivedAt,
+								)
+							) {
+								throw new ApiError(
+									"Invalid or missing callback token",
+									"DARAJA_CALLBACK_TOKEN_INVALID",
+									403,
+								);
+							}
+							attestedIntentId = boundIntent ? undefined : expectedIntent?.id;
+						}
 
-				emitEvent(ctx.context, {
-					type: `${"DARAJA".toLowerCase()}.callback.received`,
-					data: buildEventData({
-						domain: "DARAJA".toLowerCase(),
-						action: "callback.received",
-						resource: {
-							provider: "DARAJA",
-						},
-						request: {
-							requestId: ctx.context.requestId ?? null,
-							method: ctx.request?.method ?? null,
-							route: "/payment_intents/callback",
-							statusCode: 200,
-							durationMs: getDurationMs(startedAt),
-							userAgent: ctx.request?.headers.get("user-agent") ?? null,
-						},
-						related: {
-							clientIp,
-						},
-					}),
-				});
+						emitEvent(ctx.context, {
+							type: `${"DARAJA".toLowerCase()}.callback.received`,
+							data: buildEventData({
+								domain: "DARAJA".toLowerCase(),
+								action: "callback.received",
+								resource: {
+									provider: "DARAJA",
+								},
+								request: {
+									requestId: ctx.context.requestId ?? null,
+									method: ctx.request?.method ?? null,
+									route: "/payment_intents/callback",
+									statusCode: 200,
+									durationMs: getDurationMs(startedAt),
+									userAgent: ctx.request?.headers.get("user-agent") ?? null,
+								},
+								related: {
+									clientIp,
+								},
+							}),
+						});
 
-				const result = await processDarajaCallback(ctx.context, ctx.body, {
-					attestedIntentId,
-					providerCallbackId: callbackLog.id ?? undefined,
-				});
-				let callbackOutcome = darajaCallbackOutcome(result);
-				if (result.kind === "b2c_result" && result.matched && !result.interim) {
-					emitEvent(ctx.context, {
-						type: "daraja.b2c.result",
-						data: buildEventData({
-							domain: "DARAJA".toLowerCase(),
-							action: "b2c.result",
-							outcome: result.result.success ? "succeeded" : "failed",
-							resource: { provider: "DARAJA" },
-							request: {
-								requestId: ctx.context.requestId ?? null,
-								method: ctx.request?.method ?? null,
-								route: "/payment_intents/callback",
-								statusCode: 200,
-								durationMs: getDurationMs(startedAt),
-								userAgent: ctx.request?.headers.get("user-agent") ?? null,
-							},
-							related: { clientIp },
-							details: {
-								originator_conversation_id:
-									result.result.originator_conversation_id,
-								conversation_id: result.result.conversation_id,
-								result_code: result.result.result_code,
-								result_desc: result.result.result_desc,
-								transaction_receipt: result.result.transaction_receipt ?? null,
-								amount: result.result.amount ?? null,
-								utility_account_funds:
-									result.result.utility_account_funds ?? null,
-								working_account_funds:
-									result.result.working_account_funds ?? null,
-								charges_paid_account_funds:
-									result.result.charges_paid_account_funds ?? null,
-								completed_at: result.result.completed_at ?? null,
-							},
-						}),
-					});
-				}
-				if (
-					result.kind === "account_balance_result" &&
-					result.matched &&
-					!result.interim
-				) {
-					emitEvent(ctx.context, {
-						type: "daraja.account_balance.result",
-						data: buildEventData({
-							domain: "DARAJA".toLowerCase(),
-							action: "account_balance.result",
-							outcome: result.result.success ? "succeeded" : "failed",
-							resource: { provider: "DARAJA" },
-							request: {
-								requestId: ctx.context.requestId ?? null,
-								method: ctx.request?.method ?? null,
-								route: "/payment_intents/callback",
-								statusCode: 200,
-								durationMs: getDurationMs(startedAt),
-								userAgent: ctx.request?.headers.get("user-agent") ?? null,
-							},
-							related: { clientIp },
-							details: {
-								app: result.app,
-								originator_conversation_id:
-									result.result.originator_conversation_id,
-								conversation_id: result.result.conversation_id,
-								result_code: result.result.result_code,
-								result_desc: result.result.result_desc,
-								accounts: result.result.accounts,
-								completed_at: result.result.completed_at ?? null,
-							},
-						}),
-					});
-				}
-				if (
-					result.kind === "stk" &&
-					result.matched &&
-					result.payment_intent_id
-				) {
-					emitPaymentProgress(
-						ctx.context,
-						PaymentProgress.CALLBACK_RECEIVED,
-						{ id: result.payment_intent_id },
-						result.sent_at
-							? {
-									latency_ms: Math.max(0, startedAt - result.sent_at.getTime()),
-								}
-							: {},
-					);
-				}
-				if (result.kind === "transaction_status" && result.c2b_settlement) {
-					const settlement = await settleC2BConfirmationBody(
-						ctx,
-						result.c2b_settlement,
-						foldSettleChecks([
-							{ source: "transaction_status", outcome: "confirmed" },
-						]),
-						result.c2b_payer_msisdn,
-					);
-					callbackOutcome = {
-						...callbackOutcome,
-						outcome: PULLED_RECOVERY_OUTCOMES[settlement],
-						receipt_number: result.c2b_settlement.TransID,
-						...(await c2bReceiptLinks(
-							ctx.context,
-							result.c2b_settlement.TransID,
-						)),
-					};
-				}
+						const result = await processDarajaCallback(ctx.context, body, {
+							attestedIntentId,
+							providerCallbackId: log.id ?? undefined,
+						});
+						let callbackOutcome = darajaCallbackOutcome(result);
+						if (
+							result.kind === "b2c_result" &&
+							result.matched &&
+							!result.interim
+						) {
+							emitEvent(ctx.context, {
+								type: "daraja.b2c.result",
+								data: buildEventData({
+									domain: "DARAJA".toLowerCase(),
+									action: "b2c.result",
+									outcome: result.result.success ? "succeeded" : "failed",
+									resource: { provider: "DARAJA" },
+									request: {
+										requestId: ctx.context.requestId ?? null,
+										method: ctx.request?.method ?? null,
+										route: "/payment_intents/callback",
+										statusCode: 200,
+										durationMs: getDurationMs(startedAt),
+										userAgent: ctx.request?.headers.get("user-agent") ?? null,
+									},
+									related: { clientIp },
+									details: {
+										originator_conversation_id:
+											result.result.originator_conversation_id,
+										conversation_id: result.result.conversation_id,
+										result_code: result.result.result_code,
+										result_desc: result.result.result_desc,
+										transaction_receipt:
+											result.result.transaction_receipt ?? null,
+										amount: result.result.amount ?? null,
+										utility_account_funds:
+											result.result.utility_account_funds ?? null,
+										working_account_funds:
+											result.result.working_account_funds ?? null,
+										charges_paid_account_funds:
+											result.result.charges_paid_account_funds ?? null,
+										completed_at: result.result.completed_at ?? null,
+									},
+								}),
+							});
+						}
+						if (
+							result.kind === "account_balance_result" &&
+							result.matched &&
+							!result.interim
+						) {
+							emitEvent(ctx.context, {
+								type: "daraja.account_balance.result",
+								data: buildEventData({
+									domain: "DARAJA".toLowerCase(),
+									action: "account_balance.result",
+									outcome: result.result.success ? "succeeded" : "failed",
+									resource: { provider: "DARAJA" },
+									request: {
+										requestId: ctx.context.requestId ?? null,
+										method: ctx.request?.method ?? null,
+										route: "/payment_intents/callback",
+										statusCode: 200,
+										durationMs: getDurationMs(startedAt),
+										userAgent: ctx.request?.headers.get("user-agent") ?? null,
+									},
+									related: { clientIp },
+									details: {
+										app: result.app,
+										originator_conversation_id:
+											result.result.originator_conversation_id,
+										conversation_id: result.result.conversation_id,
+										result_code: result.result.result_code,
+										result_desc: result.result.result_desc,
+										accounts: result.result.accounts,
+										completed_at: result.result.completed_at ?? null,
+									},
+								}),
+							});
+						}
+						if (
+							result.kind === "stk" &&
+							result.matched &&
+							result.payment_intent_id
+						) {
+							emitPaymentProgress(
+								ctx.context,
+								PaymentProgress.CALLBACK_RECEIVED,
+								{ id: result.payment_intent_id },
+								result.sent_at
+									? {
+											latency_ms: Math.max(
+												0,
+												startedAt - result.sent_at.getTime(),
+											),
+										}
+									: {},
+							);
+						}
+						if (result.kind === "transaction_status" && result.c2b_settlement) {
+							const settlement = await settleC2BConfirmationBody(
+								ctx,
+								result.c2b_settlement,
+								foldSettleChecks([
+									{ source: "transaction_status", outcome: "confirmed" },
+								]),
+								result.c2b_payer_msisdn,
+							);
+							callbackOutcome = {
+								...callbackOutcome,
+								outcome: PULLED_RECOVERY_OUTCOMES[settlement],
+								receipt_number: result.c2b_settlement.TransID,
+								...(await receiptLinks(
+									ctx.context,
+									"DARAJA",
+									result.c2b_settlement.TransID,
+								)),
+							};
+						}
 
-				emitEvent(ctx.context, {
-					type: `${"DARAJA".toLowerCase()}.callback.processed`,
-					data: buildEventData({
-						domain: "DARAJA".toLowerCase(),
-						action: "callback.processed",
-						resource: {
-							provider: "DARAJA",
-						},
-						request: {
-							requestId: ctx.context.requestId ?? null,
-							method: ctx.request?.method ?? null,
-							route: "/payment_intents/callback",
-							statusCode: 200,
-							durationMs: getDurationMs(startedAt),
-							userAgent: ctx.request?.headers.get("user-agent") ?? null,
-						},
-						related: {
-							clientIp,
-						},
-						details: { ...callbackOutcome, kind: result.kind },
-					}),
-				});
+						emitEvent(ctx.context, {
+							type: `${"DARAJA".toLowerCase()}.callback.processed`,
+							data: buildEventData({
+								domain: "DARAJA".toLowerCase(),
+								action: "callback.processed",
+								resource: {
+									provider: "DARAJA",
+								},
+								request: {
+									requestId: ctx.context.requestId ?? null,
+									method: ctx.request?.method ?? null,
+									route: "/payment_intents/callback",
+									statusCode: 200,
+									durationMs: getDurationMs(startedAt),
+									userAgent: ctx.request?.headers.get("user-agent") ?? null,
+								},
+								related: {
+									clientIp,
+								},
+								details: { ...callbackOutcome, kind: result.kind },
+							}),
+						});
 
-				const responseBody =
-					result.kind === "c2b"
-						? result.validation_response
-						: { ResultCode: 0, ResultDesc: "Accepted" };
-				callbackLogClose = {
-					...callbackOutcome,
-					http_status: 200,
-					response_body: responseBody,
-				};
-				return ctx.json(responseBody, { status: 200 });
+						return {
+							outcome: callbackOutcome,
+							response:
+								result.kind === "c2b"
+									? jsonInboundResponse(result.validation_response)
+									: undefined,
+						};
+					},
+				);
 			} catch (error) {
-				callbackLogClose = callbackErrorClose(error);
-				if (isRejectedDarajaCallback(error)) {
-					await recordDarajaCallbackFailure(ctx.context, ctx.request, clientIp);
-				}
 				emitEvent(ctx.context, {
 					type: `${"DARAJA".toLowerCase()}.callback.failed`,
 					data: buildEventData({
@@ -2900,10 +2879,6 @@ export const receiveDarajaCallback = () =>
 					}),
 				});
 				throw error;
-			} finally {
-				if (callbackLogClose) {
-					await closeCallbackLog(ctx.context, callbackLog, callbackLogClose);
-				}
 			}
 		},
 	);
