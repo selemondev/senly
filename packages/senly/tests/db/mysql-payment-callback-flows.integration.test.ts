@@ -38,6 +38,7 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
@@ -103,6 +104,7 @@ describe.skipIf(unavailable !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: silent,
+				paymentRegistry: createTestPaymentRegistry(),
 			} as unknown as PaymentContext;
 		}, 240_000);
 

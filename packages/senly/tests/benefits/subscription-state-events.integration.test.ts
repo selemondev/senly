@@ -58,6 +58,7 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -117,6 +118,7 @@ describe.skipIf(skip !== null)(
 					warn: () => {},
 					error: () => {},
 				},
+				paymentRegistry: createTestPaymentRegistry(),
 			} as unknown as PaymentContext;
 		}, 120_000);
 

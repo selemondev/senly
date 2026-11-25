@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { router } from "@/core/api";
 import type { PaymentContext } from "@/core/types/context";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const BASE = "https://api.acme.test/api/billing";
 const TOKEN = "cs_pub_9Vk2LeakCheckToken0123456789";
@@ -18,6 +19,7 @@ const testContext = {
 	tunnelURL: "",
 	version: "0.0.0-test",
 	pluginNamespaces: {},
+	paymentRegistry: createTestPaymentRegistry(),
 	logger: { error: record, warn: record, info: record, debug: record },
 	options: {
 		appName: "Acme",

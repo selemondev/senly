@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { router } from "@/core/api";
 import type { PaymentContext } from "@/core/types/context";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const VERSION = "2026-08-27";
 const UUID = "01a17e77-ad88-7df2-8959-8b82e2ba9e5c";
@@ -13,6 +14,7 @@ const testContext = {
 	tunnelURL: "",
 	version: "0.0.0-test",
 	pluginNamespaces: {},
+	paymentRegistry: createTestPaymentRegistry(),
 	pluginEvents: {
 		"better-auth": {
 			customerLinked: { name: "better_auth.customer_linked", webhook: true },

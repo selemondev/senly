@@ -21,12 +21,14 @@ import {
 	fakeTransactionAdapter,
 	withInitiationClaim,
 } from "@/test-support/initiation-claim";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
 	options: {},
 	logger: console,
 	adapter: fakeTransactionAdapter,
+	paymentRegistry: createTestPaymentRegistry(),
 } as never;
 
 const CLOCK_ID = "clock_01923f3a-7c2e-7000-8000-0000000000c1";
