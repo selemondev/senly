@@ -23,12 +23,12 @@ export const paymentPromptLimitGuidance = (
 	agent: waitAgent(waitSeconds),
 });
 
-/** The guidance for an HTTP 429 `DARAJA_CALLBACK_RATE_LIMITED` that lifts after `waitSeconds`. */
-export const darajaCallbackRateLimitGuidance = (
+/** The guidance for an HTTP 429 `CALLBACK_RATE_LIMITED` that lifts after `waitSeconds`. */
+export const callbackRateLimitGuidance = (
 	waitSeconds: number,
 ): ErrorGuidance => ({
 	action:
-		"Find the rejected Daraja callbacks from this source in the server log and fix their cause; the source is accepted again after the Retry-After seconds.",
+		"Find the rejected provider callbacks from this source in the server log and fix their cause; the source is accepted again after the Retry-After seconds.",
 	agent: {
 		...waitAgent(waitSeconds),
 		instruction: `Wait ${waitSeconds} ${waitSeconds === 1 ? "second" : "seconds"}, then send the callback again.`,
@@ -676,12 +676,12 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Check GET /payment_intents/:id for the outcome before charging again; Daraja's reply could not be read.",
 		"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.",
 	),
-	DARAJA_CALLBACK_RATE_LIMITED: darajaCallbackRateLimitGuidance(600),
-	DARAJA_CALLBACK_SOURCE_IP_MISSING: serverFault(
+	CALLBACK_RATE_LIMITED: callbackRateLimitGuidance(600),
+	CALLBACK_SOURCE_IP_MISSING: serverFault(
 		"Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, then restart the server.",
 	),
-	DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN: serverFault(
-		"Check that Daraja callbacks come from Safaricom's callback IPs and that trustedIpHeaders names the header carrying the client IP.",
+	CALLBACK_SOURCE_IP_FORBIDDEN: serverFault(
+		"Check that provider callbacks come from the provider's callback IPs and that trustedIpHeaders names the header carrying the client IP.",
 	),
 	DARAJA_CALLBACK_TOKEN_INVALID: serverFault(
 		"Check that Daraja calls the CallBackURL Senly sent with the STK push, token included.",
