@@ -1,6 +1,5 @@
-import type { DarajaSettings } from "@/core/providers/daraja/settings";
-
 import { networkVariables } from "./activation";
+import type { createDarajaTwin, DarajaTwinInput } from "./daraja/twin";
 import { invalidVariable } from "./reasons";
 import type {
 	Catalog,
@@ -20,6 +19,8 @@ const SANDBOX_PASS_KEY =
 	"bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919";
 
 const DARAJA_ENVIRONMENTS = ["sandbox", "production"] as const;
+
+type DarajaEnvironment = (typeof DARAJA_ENVIRONMENTS)[number];
 
 export const envText = (env: EnvSnapshot, name: string): string | undefined =>
 	env[name]?.trim() || undefined;
@@ -45,7 +46,7 @@ const nodeEnvMode = (env: EnvSnapshot): InstanceMode => {
 
 const configuredEnvironment = (
 	env: EnvSnapshot,
-): DarajaSettings["environment"] | undefined => {
+): DarajaEnvironment | undefined => {
 	const value = text(env, "DARAJA_ENVIRONMENT");
 	return DARAJA_ENVIRONMENTS.find((environment) => environment === value);
 };
@@ -278,14 +279,21 @@ export const DARAJA_CATALOG_NETWORK: CatalogNetwork = {
 	name: "M-PESA",
 	assets: [{ symbol: "KES", unit: "KES" }],
 	assetSelection: false,
-	receivingAccountVariable: null,
+	receivingAccountVariable: "DARAJA_BUSINESS_SHORT_CODE",
 	mode: darajaMode,
 	required: DARAJA_COLLECT_GROUP,
 	optional: [DARAJA_REFUND_GROUP, DARAJA_PAYOUT_GROUP],
 	validate: validateDaraja,
 };
 
-export const darajaCatalogEntry: CatalogEntry = {
+type DarajaTwinAdapter = ReturnType<typeof createDarajaTwin>;
+
+export const darajaCatalogEntry: CatalogEntry<
+	DarajaTwinInput,
+	DarajaTwinAdapter
+> & {
+	readonly twin: (input: DarajaTwinInput) => Promise<DarajaTwinAdapter>;
+} = {
 	key: "daraja",
 	name: "M-PESA",
 	adapterId: "DARAJA",
@@ -296,6 +304,10 @@ export const darajaCatalogEntry: CatalogEntry = {
 	],
 	peers: [],
 	networks: [DARAJA_CATALOG_NETWORK],
+	twin: async (input) => {
+		const { createDarajaTwin } = await import("./daraja/twin");
+		return createDarajaTwin(input);
+	},
 };
 
 export const RESERVED_PROVIDER_SLUGS: readonly string[] = [

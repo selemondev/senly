@@ -295,6 +295,10 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 				ctx.paymentRegistry.router().amountRules(currency),
 			amountRulesForProvider: (provider, currency) =>
 				ctx.paymentRegistry.router().amountRulesForProvider(provider, currency),
+			runningNetworkAccount: (provider, network) =>
+				ctx.paymentRegistry.networkAccount(provider, network),
+			promptTiming: (provider, testClockId) =>
+				ctx.paymentRegistry.timing(provider, testClockId),
 			vatBasis: getVatBasis(options),
 		},
 	);

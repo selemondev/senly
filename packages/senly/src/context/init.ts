@@ -18,6 +18,7 @@ import { startPluginHookReplay } from "../plugins/lifecycle";
 import { resolveSenlyPlugins } from "../plugins/runtime";
 import { trackTunnelURL } from "../plugins/tunnel/tunnel-url";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
+import { darajaCatalogEntry } from "../providers/catalog";
 import { type NetworkCheckRow, runNetworkChecks } from "../providers/check";
 import {
 	BASE_URLS,
@@ -38,6 +39,7 @@ import {
 	providerRanOnInstance,
 	readProviderEnvironment,
 	readStoredMode,
+	readStoredPins,
 	stampModeOnFirstFullStart,
 } from "../providers/load";
 import { logProvidersStartupLine } from "../providers/startup-line";
@@ -196,6 +198,7 @@ const startSenly = async <Options extends SenlyOptions>(
 	const runtimeCtx = ctx as unknown as PaymentContext;
 
 	let storedMode: InstanceMode | null = null;
+	let storedPins: Readonly<Record<string, string>> | undefined;
 	if (!intake) {
 		try {
 			storedMode = await readStoredMode(ctx.internalAdapter);
@@ -211,11 +214,26 @@ const startSenly = async <Options extends SenlyOptions>(
 			});
 			if (reader) throw unreadable;
 		}
+		try {
+			storedPins = await readStoredPins(ctx.internalAdapter);
+		} catch (error) {
+			const unreadable = new SenlyError(
+				"Senly could not read the pinned receiving accounts from the provider_network_accounts table. Run `senly migrate`, check the database connection, then restart the server.",
+				{ cause: error },
+			);
+			ctx.logger.error(unreadable, {
+				domain: "runtime",
+				action: "providers.stored_pins_unreadable",
+				outcome: "failed",
+			});
+			if (reader) throw unreadable;
+		}
 	}
 	const providerInput = {
 		env: providerEnvironment,
 		baseURL: options.baseURL ?? null,
 		storedMode,
+		pins: storedPins,
 	};
 	const activated = await loadProviders(providerInput);
 	let providers = activated;
@@ -371,14 +389,10 @@ const startSenly = async <Options extends SenlyOptions>(
 	ctx.paymentRegistry.router();
 	running.own(async () => ctx.paymentRegistry.shutdown());
 	const deliverSimulated = deliverToSenly(runtimeCtx);
-	const twins =
-		options.testClocks === true
-			? await import("../providers/daraja/twin")
-			: null;
-	const darajaAdapterFor = (testClockId: string | null) => {
+	const darajaAdapterFor = async (testClockId: string | null) => {
 		if (!testClockId) return darajaAdapter;
-		if (!twins) throw new TestClocksDisabledError();
-		return twins.createDarajaTwin({
+		if (options.testClocks !== true) throw new TestClocksDisabledError();
+		return darajaCatalogEntry.twin({
 			testClockId,
 			internalAdapter: ctx.internalAdapter,
 			deliver: deliverSimulated,

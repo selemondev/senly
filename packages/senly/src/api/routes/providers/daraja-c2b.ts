@@ -965,6 +965,7 @@ const schedulePaybillPromptChecks = async (
 			adapter: ctx.context.adapter,
 			internalAdapter: ctx.context.internalAdapter,
 			internalQueues: ctx.context.internalQueues,
+			paymentRegistry: ctx.context.paymentRegistry,
 		},
 		paymentIntent,
 		DARAJA_PROVIDER_ACCOUNT_ID,

@@ -281,6 +281,11 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		60,
 		"send the same request again with the same Idempotency-Key.",
 	),
+	RECEIVING_ACCOUNT_CHANGED: waitThen(
+		"Restart the server with the pinned receiving account for this network, or accept the new account before restarting, then send the request again.",
+		60,
+		"send the same request again with the same Idempotency-Key.",
+	),
 	INTERNAL_SERVER_ERROR: refusal(
 		"Find the request_id in the server log and fix the error recorded there.",
 		"Do not repeat the request; report its request_id to the app's engineers.",

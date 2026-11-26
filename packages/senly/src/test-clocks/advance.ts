@@ -319,9 +319,9 @@ const runDueEvent = async (
 			await reconcileStaleRefund(
 				{ id: refund.id },
 				{
-					queryReversalStatus: () =>
+					queryReversalStatus: async () =>
 						issueTransactionStatusQuery(
-							darajaAdapterFor(refund.test_clock_id).directClient,
+							(await darajaAdapterFor(refund.test_clock_id)).directClient,
 							context.options.redis,
 							{ original_conversation_id: reference },
 							{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
@@ -346,8 +346,8 @@ const runDueEvent = async (
 				context,
 				internalAdapter,
 				adapter,
-				(testClockId) =>
-					(deps.darajaAdapterFor?.(testClockId) ?? deps.darajaAdapter)
+				async (testClockId) =>
+					(await (deps.darajaAdapterFor?.(testClockId) ?? deps.darajaAdapter))
 						.directClient,
 			);
 			return;

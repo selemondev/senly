@@ -22,6 +22,7 @@ import type {
 	InboundRoute,
 	PaymentProviderAdapter,
 	ProviderNetwork,
+	ProviderTiming,
 } from "./contract";
 import {
 	createPaymentMethodRouter,
@@ -166,12 +167,8 @@ const paymentMethodInactiveError = (
 	return error;
 };
 
-const CATALOG_PROVIDER_IDS: ReadonlySet<string> = new Set(
-	PROVIDER_CATALOG.map(({ adapterId }) => adapterId),
-);
-
 export const assertCatalogProvider = (id: string): void => {
-	if (CATALOG_PROVIDER_IDS.has(id)) return;
+	if (PROVIDER_CATALOG.some(({ adapterId }) => adapterId === id)) return;
 	throw new ApiError(
 		`Provider ${id} is not supported`,
 		"PAYMENT_PROVIDER_NOT_SUPPORTED",
@@ -261,6 +258,24 @@ export class ProviderRegistry {
 		const adapter = this.find(id, testClockId);
 		if (!adapter) throw this.refusal(id, "operator");
 		return adapter;
+	}
+
+	timing(id: string, testClockId: string | null = null): ProviderTiming | null {
+		const adapter = this.find(id, testClockId) ?? this.retired.get(id);
+		return adapter ? adapter.describe().timing : null;
+	}
+
+	networkAccount(
+		id: string,
+		network: string,
+		testClockId: string | null = null,
+	): string | null {
+		const adapter = this.find(id, testClockId) ?? this.retired.get(id);
+		if (!adapter) return null;
+		return (
+			adapter.describe().networks.find((item) => item.id === network)
+				?.accounts[0] ?? null
+		);
 	}
 
 	calls(id: string): ProviderCalls {

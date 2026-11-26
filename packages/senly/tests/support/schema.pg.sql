@@ -2456,6 +2456,8 @@ create table "payment_attempts" (
 
 create index "payment_attempt_intent_idx" on "payment_attempts" ("payment_intent_id", "created_at");
 
+create index "payment_attempt_provider_created_at_idx" on "payment_attempts" ("provider", "created_at");
+
 create unique index "payment_attempt_provider_reference_idx" on "payment_attempts" ("provider", "provider_reference") where "provider_reference" is not null;
 
 create unique index "payment_attempt_live_idx" on "payment_attempts" ("payment_intent_id") where "status" in ('STARTED', 'PENDING', 'OUTCOME_UNKNOWN');
@@ -2648,3 +2650,13 @@ alter table "discount_currency_options" add constraint "discount_currency_option
 alter table "price_currency_options" add constraint "price_currency_options_price_id_prices_id_fk_0" foreign key ("price_id") references "prices" ("id") on delete cascade;
 
 alter table "price_tier_currency_options" add constraint "price_tier_currency_options_price_tier_id_price_tiers_id_fk_0" foreign key ("price_tier_id") references "price_tiers" ("id") on delete cascade;
+
+create table "provider_network_accounts" (
+  "provider" varchar(64) collate pg_catalog.ucs_basic not null,
+  "network" varchar(64) collate pg_catalog.ucs_basic not null,
+  "account" varchar(128) collate pg_catalog.ucs_basic not null,
+  "accepted_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "accepted_by" varchar(64) collate pg_catalog.ucs_basic,
+  primary key ("provider", "network"),
+  constraint "senly_domain_6c08a3e3" check ("accepted_at" is null or (isfinite("accepted_at") and "accepted_at" >= '1000-01-01 00:00:00.000000+00' and "accepted_at" <= '9999-12-31 23:59:59.499999+00'))
+);

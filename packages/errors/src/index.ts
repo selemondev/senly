@@ -420,6 +420,19 @@ export class PaymentInstanceModeChangedError extends ApiError {
 	}
 }
 
+export class ReceivingAccountChangedError extends ApiError {
+	constructor(input: { provider: string; network: string }) {
+		super(
+			`The database pins network ${input.network} to a different receiving account than this server runs with, so Senly saved nothing. Restart the server with the pinned receiving account, or accept the new account before restarting.`,
+			"RECEIVING_ACCOUNT_CHANGED",
+			// SAFETY: 503 is a literal HTTP status in better-call's Status union.
+			503 as Status,
+			{ provider: input.provider, network: input.network },
+		);
+		initializeError(this, "ReceivingAccountChangedError");
+	}
+}
+
 export class TestClockTimeBackwardsError extends ApiError {
 	constructor(input: {
 		testClockId: string;

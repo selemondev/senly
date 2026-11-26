@@ -1,17 +1,25 @@
-import { PaymentInstanceModeChangedError } from "@senly/errors";
+import {
+	PaymentInstanceModeChangedError,
+	ReceivingAccountChangedError,
+} from "@senly/errors";
 
-import { queueAfterTransactionHook } from "@/core/context";
 import type { BaseHelpers } from "@/core/db/adapters/internal/helpers/base";
-import type { PaymentInstanceStateRecord } from "@/core/types/context";
+import { accountsMatch } from "@/core/providers/account-match";
 
-type InstanceMode = PaymentInstanceStateRecord["mode"];
+export interface GuardNetworkAccount {
+	provider: string;
+	network: string;
+	pinIfMissing?: boolean;
+}
 
 export interface PaymentInstanceModeHelpers {
 	guardPaymentInstanceMode(
 		paymentIntentId: string | null | undefined,
+		networkAccount?: GuardNetworkAccount,
 	): Promise<void>;
 	checkPaymentInstanceMode(
 		resolvePaymentIntentId: () => Promise<string | null | undefined>,
+		resolveNetworkAccount?: () => Promise<GuardNetworkAccount | null>,
 	): Promise<void>;
 	stampTestOnTwinSettle(paymentIntentId: string): Promise<void>;
 }
@@ -20,7 +28,6 @@ export const createPaymentInstanceModeHelpers = (
 	ctx: BaseHelpers,
 ): PaymentInstanceModeHelpers => {
 	const { findOne, internalAdapter, options } = ctx;
-	let committedMode: InstanceMode | null = null;
 
 	const onTestClock = async (paymentIntentId: string | null | undefined) => {
 		if (paymentIntentId == null) return false;
@@ -30,56 +37,108 @@ export const createPaymentInstanceModeHelpers = (
 		return (intent?.test_clock_id ?? null) !== null;
 	};
 
-	const rememberCommitted = (mode: InstanceMode) =>
-		queueAfterTransactionHook(async () => {
-			committedMode = mode;
-		});
+	const verifyNetworkAccount = async (
+		target: GuardNetworkAccount | null | undefined,
+	): Promise<void> => {
+		if (!target) return;
+		const expected =
+			options.runningNetworkAccount?.(target.provider, target.network) ?? null;
+		if (expected === null) return;
+		const stored = target.pinIfMissing
+			? await internalAdapter.pinProviderNetworkAccount({
+					provider: target.provider,
+					network: target.network,
+					account: expected,
+				})
+			: await internalAdapter.findProviderNetworkAccount(
+					target.provider,
+					target.network,
+				);
+		if (stored !== null && !accountsMatch(stored.account, expected)) {
+			throw new ReceivingAccountChangedError({
+				provider: target.provider,
+				network: target.network,
+			});
+		}
+	};
 
 	return {
-		guardPaymentInstanceMode: async (paymentIntentId) => {
+		guardPaymentInstanceMode: async (paymentIntentId, networkAccount) => {
 			const running = options.runningPaymentMode?.() ?? "none";
-			if (running === "none" || committedMode === running) return;
+			const expectedAccount = networkAccount
+				? (options.runningNetworkAccount?.(
+						networkAccount.provider,
+						networkAccount.network,
+					) ?? null)
+				: null;
+			if (running === "none" && expectedAccount === null) return;
 			if (await onTestClock(paymentIntentId)) return;
-			if (committedMode !== null) {
-				throw new PaymentInstanceModeChangedError({
-					stored: committedMode,
-					running,
-				});
+			if (running !== "none") {
+				const { mode: stored } =
+					await internalAdapter.stampPaymentInstanceMode(running);
+				if (stored !== running) {
+					throw new PaymentInstanceModeChangedError({ stored, running });
+				}
 			}
-			const { mode: stored } =
-				await internalAdapter.stampPaymentInstanceMode(running);
-			if (stored !== running) {
-				committedMode = stored;
-				throw new PaymentInstanceModeChangedError({ stored, running });
-			}
-			await rememberCommitted(stored);
+			await verifyNetworkAccount(networkAccount);
 		},
 
-		checkPaymentInstanceMode: async (resolvePaymentIntentId) => {
+		checkPaymentInstanceMode: async (
+			resolvePaymentIntentId,
+			resolveNetworkAccount,
+		) => {
 			const running = options.runningPaymentMode?.() ?? "none";
-			if (running === "none" || committedMode === running) return;
-			let stored = committedMode;
-			if (stored === null) {
-				const state = await internalAdapter.findPaymentInstanceState();
-				if (state === null) return;
-				if (state.mode === running) {
-					await rememberCommitted(state.mode);
-					return;
+			const target = resolveNetworkAccount
+				? await resolveNetworkAccount()
+				: null;
+			const expectedAccount = target
+				? (options.runningNetworkAccount?.(target.provider, target.network) ??
+					null)
+				: null;
+			if (running === "none" && expectedAccount === null) return;
+
+			let testClockChecked: boolean | null = null;
+			const isOnTestClock = async () => {
+				if (testClockChecked === null) {
+					testClockChecked = await onTestClock(await resolvePaymentIntentId());
 				}
-				stored = state.mode;
+				return testClockChecked;
+			};
+
+			if (running !== "none") {
+				const state = await internalAdapter.findPaymentInstanceState();
+				if (state !== null && state.mode !== running) {
+					if (await isOnTestClock()) return;
+					throw new PaymentInstanceModeChangedError({
+						stored: state.mode,
+						running,
+					});
+				}
 			}
-			if (await onTestClock(await resolvePaymentIntentId())) return;
-			committedMode = stored;
-			throw new PaymentInstanceModeChangedError({ stored, running });
+
+			if (target !== null && expectedAccount !== null) {
+				const stored = await internalAdapter.findProviderNetworkAccount(
+					target.provider,
+					target.network,
+				);
+				if (
+					stored !== null &&
+					!accountsMatch(stored.account, expectedAccount)
+				) {
+					if (await isOnTestClock()) return;
+					throw new ReceivingAccountChangedError({
+						provider: target.provider,
+						network: target.network,
+					});
+				}
+			}
 		},
 
 		stampTestOnTwinSettle: async (paymentIntentId) => {
-			if (committedMode !== null) return;
 			if (!(await onTestClock(paymentIntentId))) return;
-			const state =
-				(await internalAdapter.findPaymentInstanceState()) ??
-				(await internalAdapter.stampPaymentInstanceMode("test"));
-			await rememberCommitted(state.mode);
+			if ((await internalAdapter.findPaymentInstanceState()) === null) {
+				await internalAdapter.stampPaymentInstanceMode("test");
+			}
 		},
 	};
 };

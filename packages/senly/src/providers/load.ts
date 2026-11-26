@@ -6,6 +6,7 @@ import type { InternalAdapter } from "@/core/types/context";
 import { importOptionalPackage } from "@/core/utils/optional-package";
 import { BASE_URL_VARIABLES } from "@/core/utils/url";
 
+import { providerNetworkPinKey } from "./account-match";
 import { activate, catalogVariableNames, peersToLoad } from "./activation";
 import { PROVIDER_CATALOG } from "./catalog";
 import type {
@@ -97,6 +98,7 @@ export const loadProviders = async (input: {
 	env: EnvSnapshot;
 	baseURL: string | null;
 	storedMode: InstanceMode | null;
+	pins?: Readonly<Record<string, string>> | undefined;
 	catalog?: Catalog;
 }): Promise<ProvidersReport> => {
 	const catalog = input.catalog ?? PROVIDER_CATALOG;
@@ -111,7 +113,17 @@ export const loadProviders = async (input: {
 	for (const entry of catalog) {
 		if (keys.includes(entry.key)) peers[entry.key] = await loadPeers(entry);
 	}
-	return activate({ ...base, peers, pins: NO_PINS });
+	return activate({ ...base, peers, pins: input.pins ?? NO_PINS });
+};
+
+export const readStoredPins = async (
+	store: Pick<InternalAdapter, "listProviderNetworkAccounts">,
+): Promise<Readonly<Record<string, string>>> => {
+	const pins: Record<string, string> = Object.create(null);
+	for (const row of await store.listProviderNetworkAccounts()) {
+		pins[providerNetworkPinKey(row.provider, row.network)] = row.account;
+	}
+	return Object.freeze(pins);
 };
 
 export const readStoredMode = async (

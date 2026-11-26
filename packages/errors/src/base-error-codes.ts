@@ -13,6 +13,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	SCHEMA_MIGRATING: "A senly migrate run on the database has not finished",
 	INSTANCE_MODE_CHANGED:
 		"The database takes payments in the other mode, test or live, than this server",
+	RECEIVING_ACCOUNT_CHANGED:
+		"The database pins a different receiving account for this network than this server runs with",
 	REQUEST_BODY_TOO_LARGE: "Request body is larger than the route accepts",
 	RATE_LIMIT_EXCEEDED: "Rate limit exceeded. Retry after the indicated time",
 	INVALID_JSON: "Request body contains invalid JSON",

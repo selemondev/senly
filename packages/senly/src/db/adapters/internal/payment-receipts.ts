@@ -127,7 +127,11 @@ export const createPaymentReceiptsMethods = (
 
 	const insertReceipt = async (receipt: PaymentReceiptInsert) => {
 		if (!receipt.simulated) {
-			await guardPaymentInstanceMode(receipt.payment_intent_id);
+			await guardPaymentInstanceMode(receipt.payment_intent_id, {
+				provider: receipt.provider,
+				network: receipt.network,
+				pinIfMissing: true,
+			});
 		}
 		const timestamps = createTimestampPair();
 		const status = paymentReceiptStatusOf({
@@ -197,7 +201,10 @@ export const createPaymentReceiptsMethods = (
 				);
 				if (!row) return insertReceipt(receipt);
 				if (row.payment_intent_id) return paymentReceiptResponse(row);
-				await checkPaymentInstanceMode(async () => receipt.payment_intent_id);
+				await checkPaymentInstanceMode(
+					async () => receipt.payment_intent_id,
+					async () => ({ provider: row.provider, network: row.network }),
+				);
 				const settled = await update(
 					"payment_receipts",
 					[
@@ -236,6 +243,7 @@ export const createPaymentReceiptsMethods = (
 				}
 				await checkPaymentInstanceMode(
 					async () => data.payment_intent_id ?? row.payment_intent_id,
+					async () => ({ provider: row.provider, network: row.network }),
 				);
 				const result = await update(
 					"payment_receipts",
@@ -271,7 +279,10 @@ export const createPaymentReceiptsMethods = (
 					{ limit: 1, lock: "update" },
 				);
 				if (!row) return null;
-				await checkPaymentInstanceMode(async () => row.payment_intent_id);
+				await checkPaymentInstanceMode(
+					async () => row.payment_intent_id,
+					async () => ({ provider: row.provider, network: row.network }),
+				);
 				const data = change(paymentReceiptResponse(row));
 				if (!data) return null;
 				const updated = await update(
@@ -340,7 +351,6 @@ export const createPaymentReceiptsMethods = (
 
 		claimPaymentReceipt: async (receiptId, paymentIntentId) =>
 			runWithTransaction(adapter, async () => {
-				await checkPaymentInstanceMode(async () => paymentIntentId);
 				const [row] = await findMany(
 					"payment_receipts",
 					[
@@ -350,6 +360,10 @@ export const createPaymentReceiptsMethods = (
 					{ limit: 1, lock: "update" },
 				);
 				if (!row) return null;
+				await checkPaymentInstanceMode(
+					async () => paymentIntentId,
+					async () => ({ provider: row.provider, network: row.network }),
+				);
 				const result = await update(
 					"payment_receipts",
 					[
@@ -372,6 +386,10 @@ export const createPaymentReceiptsMethods = (
 					{ limit: 1, lock: "update" },
 				);
 				if (!row) return null;
+				await checkPaymentInstanceMode(
+					async () => row.payment_intent_id,
+					async () => ({ provider: row.provider, network: row.network }),
+				);
 				const move = statusMove(row, "NEEDS_REVIEW");
 				if (move.status === undefined) return null;
 				const result = await update(

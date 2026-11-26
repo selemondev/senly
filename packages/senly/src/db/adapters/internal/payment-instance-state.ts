@@ -11,21 +11,39 @@ import { isUniqueConstraintViolation } from "@/core/idempotency";
 import type {
 	InternalAdapter,
 	PaymentInstanceStateRecord,
+	ProviderNetworkAccountRecord,
 } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
-import type { DbPaymentInstanceState } from "@/core/types/db/schema/db";
+import type {
+	DbPaymentInstanceState,
+	DbProviderNetworkAccount,
+} from "@/core/types/db/schema/db";
 
 type PaymentInstanceStateMethodKeys =
 	| "findPaymentInstanceState"
 	| "stampPaymentInstanceMode"
 	| "holdsPaymentsOffTestClock"
-	| "holdsProviderRecords";
+	| "holdsProviderRecords"
+	| "hasRecentProviderAttempts"
+	| "findProviderNetworkAccount"
+	| "listProviderNetworkAccounts"
+	| "pinProviderNetworkAccount";
 
 const SINGLETON: Where[] = [{ field: "singleton", value: true }];
 
 const paymentInstanceStateRecord = (
 	row: DbPaymentInstanceState,
 ): PaymentInstanceStateRecord => ({ mode: row.mode, set_at: row.set_at });
+
+const providerNetworkAccountRecord = (
+	row: DbProviderNetworkAccount,
+): ProviderNetworkAccountRecord => ({
+	provider: row.provider,
+	network: row.network,
+	account: row.account,
+	accepted_at: row.accepted_at,
+	accepted_by: row.accepted_by,
+});
 
 export const createPaymentInstanceStateMethods = (
 	ctx: AdapterContext,
@@ -104,5 +122,75 @@ export const createPaymentInstanceStateMethods = (
 			(await hasRow("provider_callbacks", [
 				{ field: "provider", value: provider },
 			])),
+
+		hasRecentProviderAttempts: async (targets, since) => {
+			for (const target of targets) {
+				if (
+					await hasRow("payment_attempts", [
+						{ field: "provider", value: target.provider },
+						{ field: "network", value: target.network },
+						{ field: "created_at", value: since, operator: "gte" },
+					])
+				) {
+					return true;
+				}
+			}
+			return false;
+		},
+
+		findProviderNetworkAccount: async (provider, network) => {
+			const row = await findOne("provider_network_accounts", [
+				{ field: "provider", value: provider },
+				{ field: "network", value: network },
+			]);
+			return row ? providerNetworkAccountRecord(row) : null;
+		},
+
+		listProviderNetworkAccounts: async () => {
+			const pageSize = 200;
+			const rows: ProviderNetworkAccountRecord[] = [];
+			for (let offset = 0; ; offset += pageSize) {
+				const page = await findMany("provider_network_accounts", [], {
+					limit: pageSize,
+					offset,
+					sortBy: { field: "network", direction: "asc" },
+				});
+				for (const row of page) rows.push(providerNetworkAccountRecord(row));
+				if (page.length < pageSize) return rows;
+			}
+		},
+
+		pinProviderNetworkAccount: async (input) =>
+			runWithTransaction(adapter, async () => {
+				const where: Where[] = [
+					{ field: "provider", value: input.provider },
+					{ field: "network", value: input.network },
+				];
+				try {
+					await runWithTransaction(
+						adapter,
+						() =>
+							create("provider_network_accounts", {
+								provider: input.provider,
+								network: input.network,
+								account: input.account,
+								accepted_by: input.accepted_by ?? null,
+							}),
+						{ nested: "savepoint" },
+					);
+				} catch (error) {
+					if (!isUniqueConstraintViolation(error)) throw error;
+				}
+				const [stored] = await findMany("provider_network_accounts", where, {
+					limit: 1,
+					lock: "share",
+				});
+				if (!stored) {
+					throw new SenlyError(
+						`provider_network_accounts has no row for ${input.provider}/${input.network} after inserting it.`,
+					);
+				}
+				return providerNetworkAccountRecord(stored);
+			}),
 	};
 };
