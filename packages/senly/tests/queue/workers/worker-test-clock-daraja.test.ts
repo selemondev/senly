@@ -172,7 +172,6 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 
 	test("a clocked STK failure is not counted by the breaker", async () => {
 		const breakers = createDarajaBreakers();
-		const fire = vi.spyOn(darajaBreaker(breakers), "fire");
 		const { adapter, job } = await openInitiation(CLOCK_ID);
 
 		await expect(
@@ -193,7 +192,7 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 				}),
 			),
 		).rejects.toBeInstanceOf(UnrecoverableError);
-		expect(fire).not.toHaveBeenCalled();
+		expect(darajaBreaker(breakers).stats.fires).toBe(0);
 		expect(darajaBreaker(breakers).stats.failures).toBe(0);
 	});
 

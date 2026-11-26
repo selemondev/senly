@@ -1,8 +1,9 @@
 import { ApiError } from "@senly/errors";
+import CircuitBreaker from "opossum";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ZodError } from "zod";
 
-import { CircuitBreaker, isBreakerRefusal } from "@/core/circuit-breaker";
+import { isBreakerRefusal } from "@/core/circuit-breaker";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import { getToken, invalidateToken } from "@/core/providers/daraja/constant";
