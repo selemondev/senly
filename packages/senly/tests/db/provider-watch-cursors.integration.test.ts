@@ -233,5 +233,25 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			expect(failing.position).toEqual(fallback);
 			expect(await db.internal.findProviderWatchCursor(key)).toEqual(failing);
 		});
+
+		it("preserves a PAUSED cursor without throwing when failProviderWatchCursor races with pause", async () => {
+			const key = keyFor("pull-paused-fail");
+			const created = await db.internal.advanceProviderWatchCursor(key, {
+				order: 1_700_000_000_000n,
+				token: "window-1",
+			});
+			await db.update(
+				"provider_watch_cursors",
+				{ status: "PAUSED" },
+				{ stream: key.stream },
+			);
+
+			const afterFail = await db.internal.failProviderWatchCursor(
+				key,
+				created.position,
+			);
+			expect(afterFail.status).toBe("PAUSED");
+			expect(afterFail.position).toEqual(created.position);
+		});
 	},
 );

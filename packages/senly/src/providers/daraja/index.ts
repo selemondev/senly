@@ -82,6 +82,9 @@ export const DARAJA_NETWORK_ID = "mpesa";
 export const DARAJA_PULL_STREAM_ID = "pull";
 export const DARAJA_PULL_HISTORY_MS = 172_800_000;
 export const DARAJA_PULL_POLL_EVERY_MS = 10 * 60_000;
+export const DARAJA_PULL_OVERLAP_MS = 15 * 60_000;
+export const DARAJA_PULL_BOUNDARY_BUFFER_MS = 5_000;
+export const DARAJA_PULL_MAX_WINDOW_MS = 6 * 60 * 60_000;
 
 export const DARAJA_PULL_STREAM: ObserveStream = Object.freeze({
 	id: DARAJA_PULL_STREAM_ID,
@@ -91,7 +94,7 @@ export const DARAJA_PULL_STREAM: ObserveStream = Object.freeze({
 	historyMs: DARAJA_PULL_HISTORY_MS,
 });
 
-const DARAJA_PULL_MAX_PAGES = 1000;
+const DARAJA_PULL_MAX_PAGES = 100;
 const DARAJA_PULL_SUCCESS_CODE = "1000";
 const DARAJA_PULL_EMPTY_CODE = "1001";
 
@@ -797,8 +800,20 @@ export const createDarajaAdapter = (
 					`Daraja Pull window [${input.after.order}, ${input.upTo.order}] is invalid.`,
 				);
 			}
-			const start_date = formatDarajaPullWindowDate(startMs);
-			const end_date = formatDarajaPullWindowDate(endMs);
+			const windowEndMs = Math.min(endMs, startMs + DARAJA_PULL_MAX_WINDOW_MS);
+			const earliestSafeMs =
+				Math.ceil(
+					(input.now.getTime() -
+						DARAJA_PULL_HISTORY_MS +
+						DARAJA_PULL_BOUNDARY_BUFFER_MS) /
+						1000,
+				) * 1000;
+			const queryStartMs = Math.min(
+				windowEndMs,
+				Math.max(startMs - DARAJA_PULL_OVERLAP_MS, earliestSafeMs),
+			);
+			const start_date = formatDarajaPullWindowDate(queryStartMs);
+			const end_date = formatDarajaPullWindowDate(windowEndMs);
 			const facts: TransferFact[] = [];
 			let offset = 0;
 			let exhausted = false;
@@ -822,13 +837,13 @@ export const createDarajaAdapter = (
 					return readFailure(error);
 				}
 
+				if (
+					parsed.response_code !== DARAJA_PULL_EMPTY_CODE &&
+					parsed.response_code !== DARAJA_PULL_SUCCESS_CODE
+				) {
+					throw new ProviderUnavailableError();
+				}
 				if (parsed.total_returned === 0) {
-					if (
-						parsed.response_code !== DARAJA_PULL_EMPTY_CODE &&
-						parsed.response_code !== DARAJA_PULL_SUCCESS_CODE
-					) {
-						throw new ProviderUnavailableError();
-					}
 					exhausted = true;
 					break;
 				}
@@ -845,7 +860,7 @@ export const createDarajaAdapter = (
 						to: shortCode,
 						amount: fromMinorUnits(tx.amount, KES),
 						matchKeys: tx.bill_ref_number ? [tx.bill_ref_number] : [],
-						occurredAt: new Date(tx.transaction_at ?? endMs),
+						occurredAt: new Date(tx.transaction_at ?? windowEndMs),
 						trust: "final",
 						facts: scalarFacts({
 							trx_date: tx.trx_date,
@@ -858,7 +873,14 @@ export const createDarajaAdapter = (
 				offset += parsed.total_returned;
 			}
 
-			const next = exhausted ? input.upTo : input.after;
+			const next = exhausted
+				? windowEndMs === endMs
+					? input.upTo
+					: {
+							order: BigInt(windowEndMs),
+							token: formatDarajaPullWindowDate(windowEndMs),
+						}
+				: input.after;
 			return {
 				facts,
 				dropped: [],

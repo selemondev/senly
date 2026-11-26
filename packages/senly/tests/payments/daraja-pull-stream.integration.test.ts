@@ -29,7 +29,10 @@ import {
 import {
 	DARAJA_NETWORK_ID,
 	DARAJA_PROVIDER_ID,
+	DARAJA_PULL_BOUNDARY_BUFFER_MS,
 	DARAJA_PULL_HISTORY_MS,
+	DARAJA_PULL_MAX_WINDOW_MS,
+	DARAJA_PULL_OVERLAP_MS,
 	DARAJA_PULL_STREAM_ID,
 } from "@/core/providers/daraja";
 import { formatDarajaPullWindowDate } from "@/core/providers/daraja/time";
@@ -323,13 +326,19 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			const first = await runSweep(BASE_NOW_MS);
 			expect(first.status).toBe("advanced");
+			const firstChunkEnd =
+				BASE_NOW_MS - DARAJA_PULL_HISTORY_MS + DARAJA_PULL_MAX_WINDOW_MS;
 			expect(requests[0]).toMatchObject({
 				short_code: SHORT_CODE,
 				start_date: formatDarajaPullWindowDate(
-					BASE_NOW_MS - DARAJA_PULL_HISTORY_MS,
+					BASE_NOW_MS - DARAJA_PULL_HISTORY_MS + DARAJA_PULL_BOUNDARY_BUFFER_MS,
 				),
-				end_date: formatDarajaPullWindowDate(BASE_NOW_MS),
+				end_date: formatDarajaPullWindowDate(firstChunkEnd),
 				offset: 0,
+			});
+			expect(requests.at(-1)).toMatchObject({
+				short_code: SHORT_CODE,
+				end_date: formatDarajaPullWindowDate(BASE_NOW_MS),
 			});
 			expect(await invoiceStatus(invoice.id)).toBe("PAID");
 			expect(await settlementCounts()).toEqual({
@@ -370,8 +379,13 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(clamped.status).toBe("advanced");
 			expect(requests[0]).toMatchObject({
 				start_date: formatDarajaPullWindowDate(
-					laterMs - DARAJA_PULL_HISTORY_MS,
+					laterMs - DARAJA_PULL_HISTORY_MS + DARAJA_PULL_BOUNDARY_BUFFER_MS,
 				),
+				end_date: formatDarajaPullWindowDate(
+					laterMs - DARAJA_PULL_HISTORY_MS + DARAJA_PULL_MAX_WINDOW_MS,
+				),
+			});
+			expect(requests.at(-1)).toMatchObject({
 				end_date: formatDarajaPullWindowDate(laterMs),
 			});
 		});
@@ -422,7 +436,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			expect(run2.status).toBe("advanced");
 			expect(restartRequests[0]).toMatchObject({
-				start_date: formatDarajaPullWindowDate(t1),
+				start_date: formatDarajaPullWindowDate(t1 - DARAJA_PULL_OVERLAP_MS),
 				end_date: formatDarajaPullWindowDate(t2),
 			});
 			expect(cursorDuringRecover).toBe(BigInt(t1));
@@ -444,8 +458,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		test("a payment arriving through Pull first and then C2B callback settles once via inbound deduplication", async () => {
 			const invoice = await seedOpenInvoice(5_000);
+			const lastChunkEnd = formatDarajaPullWindowDate(BASE_NOW_MS);
 			const { context, runSweep } = createRuntime(async (request) =>
-				(request.offset ?? 0) === 0
+				request.end_date === lastChunkEnd && (request.offset ?? 0) === 0
 					? rowsPullResponse([
 							pullRow(
 								"QKDEDUP001",
@@ -520,9 +535,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				"60.00",
 				"2026-11-20T11:52:00Z",
 			);
+			const lastChunkEnd = formatDarajaPullWindowDate(BASE_NOW_MS);
 			const { context, endpointContext, runSweep } = createRuntime(
 				async (request) =>
-					(request.offset ?? 0) === 0
+					request.end_date === lastChunkEnd && (request.offset ?? 0) === 0
 						? rowsPullResponse([row])
 						: emptyPullResponse(),
 			);
@@ -646,7 +662,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const recovered = await runSweep(t3);
 			expect(recovered.status).toBe("advanced");
 			expect(requests[0]).toMatchObject({
-				start_date: formatDarajaPullWindowDate(t1),
+				start_date: formatDarajaPullWindowDate(t1 - DARAJA_PULL_OVERLAP_MS),
 				end_date: formatDarajaPullWindowDate(t3),
 			});
 

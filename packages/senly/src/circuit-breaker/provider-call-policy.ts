@@ -75,7 +75,7 @@ export const PROVIDER_CALL_SETTINGS: ProviderCallSettings = {
 		"refund.query": 30_000,
 		"payout.query": 30_000,
 		"observe.head": 10_000,
-		"observe.scan": 10_000,
+		"observe.scan": 30_000,
 	},
 	retries: 3,
 	retryBaseDelayMs: 1_000,

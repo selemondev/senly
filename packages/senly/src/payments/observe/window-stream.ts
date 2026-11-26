@@ -31,6 +31,7 @@ export interface WindowStreamStoreResult {
 export type WindowStreamReadFailure =
 	| ProviderCallFailure
 	| { kind: "breaker_open" }
+	| { kind: "truncated" }
 	| { kind: "store_errors"; errors: number };
 
 export type WindowStreamReadResult =
@@ -89,6 +90,19 @@ export const windowStartPosition = (
 	return cursor.position;
 };
 
+const MAX_CHUNKS_PER_READ = 64;
+
+const mergeSummary = (
+	total: WindowStreamStoreResult,
+	chunk: WindowStreamStoreResult,
+): void => {
+	total.transactions += chunk.transactions;
+	total.recovered += chunk.recovered;
+	total.duplicates += chunk.duplicates;
+	total.unmatched += chunk.unmatched;
+	total.errors += chunk.errors;
+};
+
 export const readWindowStream = async (
 	input: ReadWindowStreamInput,
 ): Promise<WindowStreamReadResult> => {
@@ -130,73 +144,120 @@ export const readWindowStream = async (
 		return { status: "skipped", reason: "cursor_ahead_of_head", cursor };
 	}
 
-	const scanOutcome = await input.scan({
-		stream: stream.id,
-		after,
-		upTo,
-		now: input.now,
-		pending: [],
-	});
-	if (!scanOutcome.ok) {
-		const failed = await input.cursors.failProviderWatchCursor(key, after);
-		return {
-			status: "failed",
-			stage: "scan",
-			failure: scanOutcome.failure,
-			cursor: failed,
-		};
-	}
+	const summary: WindowStreamStoreResult = {
+		transactions: 0,
+		recovered: 0,
+		duplicates: 0,
+		unmatched: 0,
+		errors: 0,
+	};
+	let current = after;
+	let latestCursor: ProviderWatchCursorRecord | null = null;
 
-	const { facts, next } = scanOutcome.value;
-	if (next.order < after.order) {
-		const failed = await input.cursors.failProviderWatchCursor(key, after);
-		return {
-			status: "failed",
-			stage: "scan",
-			failure: { kind: "defect", errorClass: "BackwardsStreamPosition" },
-			cursor: failed,
-		};
-	}
-
-	let summary: WindowStreamStoreResult;
-	try {
-		summary = await input.storeFacts(facts);
-	} catch (error) {
-		try {
-			await input.cursors.failProviderWatchCursor(key, after);
-		} catch (cursorError) {
-			input.logger?.warn("Window stream failed to mark cursor failing", {
-				provider: { provider: input.provider },
-				details: { stream: stream.id },
-				error: {
-					name: cursorError instanceof Error ? cursorError.name : "Error",
-					message:
-						cursorError instanceof Error
-							? cursorError.message
-							: String(cursorError),
-				},
-			});
+	for (let chunk = 0; chunk < MAX_CHUNKS_PER_READ; chunk += 1) {
+		const scanOutcome = await input.scan({
+			stream: stream.id,
+			after: current,
+			upTo,
+			now: input.now,
+			pending: [],
+		});
+		if (!scanOutcome.ok) {
+			const failed = await input.cursors.failProviderWatchCursor(key, current);
+			const result: Extract<WindowStreamReadResult, { status: "failed" }> = {
+				status: "failed",
+				stage: "scan",
+				failure: scanOutcome.failure,
+				cursor: failed,
+			};
+			if (chunk > 0) result.summary = summary;
+			return result;
 		}
-		throw error;
+
+		const { facts, next } = scanOutcome.value;
+		if (next.order < current.order) {
+			const failed = await input.cursors.failProviderWatchCursor(key, current);
+			const result: Extract<WindowStreamReadResult, { status: "failed" }> = {
+				status: "failed",
+				stage: "scan",
+				failure: { kind: "defect", errorClass: "BackwardsStreamPosition" },
+				cursor: failed,
+			};
+			if (chunk > 0) result.summary = summary;
+			return result;
+		}
+
+		let chunkSummary: WindowStreamStoreResult;
+		try {
+			chunkSummary = await input.storeFacts(facts);
+		} catch (error) {
+			try {
+				await input.cursors.failProviderWatchCursor(key, current);
+			} catch (cursorError) {
+				input.logger?.warn("Window stream failed to mark cursor failing", {
+					provider: { provider: input.provider },
+					details: { stream: stream.id },
+					error: {
+						name: cursorError instanceof Error ? cursorError.name : "Error",
+						message:
+							cursorError instanceof Error
+								? cursorError.message
+								: String(cursorError),
+					},
+				});
+			}
+			throw error;
+		}
+		mergeSummary(summary, chunkSummary);
+
+		if (chunkSummary.errors > 0) {
+			const failed = await input.cursors.failProviderWatchCursor(key, current);
+			return {
+				status: "failed",
+				stage: "store",
+				failure: { kind: "store_errors", errors: summary.errors },
+				cursor: failed,
+				summary,
+			};
+		}
+
+		if (current.order < upTo.order && next.order === current.order) {
+			input.logger?.warn(
+				"Window stream scan reached its page bound without advancing cursor",
+				{
+					provider: { provider: input.provider },
+					details: {
+						stream: stream.id,
+						afterOrder: current.order.toString(),
+						upToOrder: upTo.order.toString(),
+					},
+				},
+			);
+			const failed = await input.cursors.failProviderWatchCursor(key, current);
+			return {
+				status: "failed",
+				stage: "scan",
+				failure: { kind: "truncated" },
+				cursor: failed,
+				summary,
+			};
+		}
+
+		latestCursor = await input.cursors.advanceProviderWatchCursor(key, next);
+		current = next;
+		if (latestCursor.status === ProviderWatchCursorStatus.PAUSED) {
+			return { status: "paused", cursor: latestCursor };
+		}
+		if (current.order >= upTo.order) {
+			break;
+		}
 	}
 
-	if (summary.errors > 0) {
-		const failed = await input.cursors.failProviderWatchCursor(key, after);
-		return {
-			status: "failed",
-			stage: "store",
-			failure: { kind: "store_errors", errors: summary.errors },
-			cursor: failed,
-			summary,
-		};
-	}
-
-	const advanced = await input.cursors.advanceProviderWatchCursor(key, next);
 	return {
 		status: "advanced",
 		after,
-		next,
-		cursor: advanced,
+		next: current,
+		cursor: latestCursor!,
 		summary,
 	};
 };

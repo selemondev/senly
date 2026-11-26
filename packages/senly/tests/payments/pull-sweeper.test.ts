@@ -613,4 +613,60 @@ describe("windowStartPosition and readWindowStream", () => {
 		expect(cursors.failProviderWatchCursor).toHaveBeenCalledOnce();
 		expect(cursors.advanceProviderWatchCursor).not.toHaveBeenCalled();
 	});
+
+	it("marks cursor FAILING without advancing when scan hits page bound without progress", async () => {
+		const stored = cursorAt(
+			BigInt(nowMs - 600_000),
+			ProviderWatchCursorStatus.FAILING,
+		);
+		const cursors = {
+			findProviderWatchCursor: vi.fn(async () => stored),
+			advanceProviderWatchCursor: vi.fn(),
+			failProviderWatchCursor: vi.fn(async () => stored),
+		};
+		const warn = vi.fn();
+
+		const result = await readWindowStream({
+			provider: "DARAJA",
+			stream,
+			account: "600000",
+			now: new Date(nowMs),
+			head: async () => ({
+				ok: true,
+				attempts: 1,
+				value: {
+					position: { order: BigInt(nowMs), token: "end" },
+					headTime: new Date(nowMs),
+					latestTime: new Date(nowMs),
+				},
+			}),
+			scan: async (scanInput) => ({
+				ok: true,
+				attempts: 1,
+				value: {
+					facts: [],
+					dropped: [],
+					next: scanInput.after,
+					nextTime: new Date(Number(scanInput.after.order)),
+				},
+			}),
+			storeFacts: async () => ({
+				transactions: 0,
+				recovered: 0,
+				duplicates: 0,
+				unmatched: 0,
+				errors: 0,
+			}),
+			cursors,
+			logger: { warn },
+		});
+
+		expect(result.status).toBe("failed");
+		if (result.status === "failed") {
+			expect(result.failure).toEqual({ kind: "truncated" });
+		}
+		expect(cursors.advanceProviderWatchCursor).not.toHaveBeenCalled();
+		expect(cursors.failProviderWatchCursor).toHaveBeenCalledOnce();
+		expect(warn).toHaveBeenCalledOnce();
+	});
 });

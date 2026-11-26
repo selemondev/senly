@@ -7,6 +7,7 @@ import {
 import { type Currency, ProviderCallbackOutcome } from "@senly/shared";
 import * as z from "zod";
 
+import { runInSavepoint } from "@/core/context";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { fromBaseUnits } from "@/core/payments/asset-amount";
 import type {
@@ -36,11 +37,13 @@ const OBSERVED_CALLBACK_OUTCOMES: Readonly<
 	unmatched: ProviderCallbackOutcome.UNMATCHED,
 };
 
-const SHA256_HEX = /^[0-9a-f]{64}$/i;
+const PHONE_LIKE = /^\+?\d{9,15}$/;
+const SENSITIVE_FACT_KEY =
+	/phone|msisdn|name|email|sender|payer|token|secret|password|credential/i;
 
 const redactPayer = (payer: string | null): string | null => {
 	if (payer === null || payer === "") return null;
-	if (SHA256_HEX.test(payer)) return "[redacted]";
+	if (!PHONE_LIKE.test(payer)) return "[redacted]";
 	return `****${payer.slice(-3)}`;
 };
 
@@ -50,7 +53,11 @@ const redactedTransferBody = (fact: TransferFact, minorAmount: number) => {
 	const extra = Object.fromEntries(
 		Object.entries(fact.facts).flatMap(([key, value]) => {
 			const parsed = callbackFactValue.safeParse(value);
-			return parsed.success ? [[key, parsed.data]] : [];
+			if (!parsed.success) return [];
+			if (SENSITIVE_FACT_KEY.test(key) && parsed.data !== null) {
+				return [[key, "[redacted]"]];
+			}
+			return [[key, parsed.data]];
 		}),
 	);
 	return {
@@ -100,8 +107,8 @@ const recordObservedEvent = async (
 ): Promise<string | null> => {
 	const rawPayload = JSON.stringify(input.redactedBody);
 	const payloadHash = createHash("sha256").update(rawPayload).digest("hex");
-	try {
-		const record = await context.internalAdapter.createProviderEventRecord({
+	const createRecord = () =>
+		context.internalAdapter.createProviderEventRecord({
 			provider: input.provider,
 			provider_account_id: INBOUND_EVENT_ACCOUNT,
 			event_id: input.eventId,
@@ -112,6 +119,8 @@ const recordObservedEvent = async (
 			payment_intent_id: input.paymentIntentId,
 			processed_at: input.now,
 		});
+	try {
+		const record = await runInSavepoint(createRecord);
 		return record.id;
 	} catch (error) {
 		if (!isUniqueConstraintViolation(error)) throw error;

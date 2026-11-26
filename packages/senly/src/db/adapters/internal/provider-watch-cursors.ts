@@ -228,7 +228,10 @@ export const createProviderWatchCursorMethods = (
 							`Watch cursor ${describeKey(key)} has no row after inserting it; check that nothing deletes provider_watch_cursors rows.`,
 						);
 					}
-					if (stored.status === ProviderWatchCursorStatus.FAILING) {
+					if (
+						stored.status === ProviderWatchCursorStatus.FAILING ||
+						stored.status === ProviderWatchCursorStatus.PAUSED
+					) {
 						return stored;
 					}
 					const nextStatus = transitionProviderWatchCursor(stored.status, {
