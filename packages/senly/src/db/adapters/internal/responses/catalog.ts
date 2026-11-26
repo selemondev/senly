@@ -23,6 +23,7 @@ import { type Metadata } from "@/core/utils/metadata";
 export const customerResponse = (
 	result: DbCustomer,
 	defaultPaymentMethodId: string | null,
+	balance = 0,
 ) => ({
 	id: addPrefix("customers", result.id),
 	object: "customer" as const,
@@ -36,7 +37,7 @@ export const customerResponse = (
 	default_payment_method: defaultPaymentMethodId
 		? addPrefix("payment_methods", defaultPaymentMethodId)
 		: null,
-	balance: result.balance,
+	balance,
 	metadata: result.metadata as Metadata,
 	deleted: result.deleted,
 	deleted_at: toUnix(result.deleted_at),
@@ -45,9 +46,9 @@ export const customerResponse = (
 	test_clock_id: testClockRef(result.test_clock_id),
 });
 
-export const mapCustomerResponse = (customer: DbCustomer | null) =>
+export const mapCustomerResponse = (customer: DbCustomer | null, balance = 0) =>
 	customer
-		? customerResponse(customer, customer.payment_method_id ?? null)
+		? customerResponse(customer, customer.payment_method_id ?? null, balance)
 		: null;
 
 export const storedDunning = (value: unknown): DunningOverride | null =>

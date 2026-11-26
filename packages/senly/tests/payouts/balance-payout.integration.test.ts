@@ -145,10 +145,10 @@ describe.skipIf(skip !== null)(
 			Number(
 				(
 					await h.kit.pool.query<{ balance: string }>(
-						"select balance::text as balance from customers where id = $1",
+						"select balance::text as balance from customer_balances where customer_id = $1 and currency = 'KES'",
 						[stripPrefix(customerId)],
 					)
-				).rows[0]!.balance,
+				).rows[0]?.balance ?? 0,
 			);
 
 		const movements = async (payoutId: string) =>

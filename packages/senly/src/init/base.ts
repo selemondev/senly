@@ -70,6 +70,7 @@ import {
 	rememberSocketAddress,
 } from "../utils/request-ip";
 import { baseURLFromEnvironment, getBaseURL, getOrigin } from "../utils/url";
+import { validateMoneyOptions } from "./money-options";
 import { guardSenlyOptions } from "./option-guard";
 import { assessPerimeterExposure } from "./perimeter";
 
@@ -319,6 +320,7 @@ export const initSenly = <Options extends SenlyOptions>(
 	resolveStkPromptLimits(options.promptLimits);
 	resolveFinalizationGraceMs(options.metering);
 	resolveRetentionOptions(options.retention);
+	validateMoneyOptions(options);
 
 	const loggingConfigured = isSchemaIntrospectionRun()
 		? Promise.resolve()

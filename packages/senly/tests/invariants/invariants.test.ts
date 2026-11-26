@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	ALL_INVARIANTS,
 	assertInvariants,
+	balanceRederivation,
 	checkInvariants,
 	perCurrencyConservation,
 	vatBasisStamped,
@@ -178,6 +179,7 @@ describe("invariant spec", () => {
 			"I1_CONSERVATION",
 			"I20_CLEARING_DEBIT_HAS_RECEIPT",
 			"I21_SLICE_CURRENCY_MATCHES_INVOICE",
+			"I22_BALANCE_REDERIVATION",
 			"I22_VAT_BASIS_STAMPED",
 			"I23_VAT_CONSERVATION_CASH",
 			"I24_VAT_CONSERVATION_ACCRUAL",
@@ -1663,5 +1665,96 @@ describe("I24 — vatConservationAccrual", () => {
 				[vatConservationAccrual],
 			).some((v) => v.detail.includes("does not match its invoice currency")),
 		).toBe(true);
+	});
+});
+
+describe("I22 BALANCE REDERIVATION", () => {
+	it("passes when each customer's per-currency balance matches their ledger postings", () => {
+		expect(
+			balanceRederivation.check({
+				customerBalances: [
+					{ customerId: "cus_a", currency: "KES", balance: 1500 },
+					{ customerId: "cus_a", currency: "USD", balance: 2000 },
+					{ customerId: "cus_b", currency: "KES", balance: 1000 },
+				],
+				customerBalancePostings: [
+					{
+						customerId: "cus_a",
+						currency: "KES",
+						direction: "CREDIT",
+						amount: 2000,
+					},
+					{
+						customerId: "cus_a",
+						currency: "KES",
+						direction: "DEBIT",
+						amount: 500,
+					},
+					{
+						customerId: "cus_a",
+						currency: "USD",
+						direction: "CREDIT",
+						amount: 2000,
+					},
+					{
+						customerId: "cus_b",
+						currency: "KES",
+						direction: "CREDIT",
+						amount: 1000,
+					},
+				],
+			}),
+		).toEqual([]);
+	});
+
+	it("reports two findings naming each customer when one is KES 500 too high and another KES 500 too low", () => {
+		const violations = balanceRederivation.check({
+			customerBalances: [
+				{ customerId: "cus_high", currency: "KES", balance: 1500 },
+				{ customerId: "cus_low", currency: "KES", balance: 500 },
+			],
+			customerBalancePostings: [
+				{
+					customerId: "cus_high",
+					currency: "KES",
+					direction: "CREDIT",
+					amount: 1000,
+				},
+				{
+					customerId: "cus_low",
+					currency: "KES",
+					direction: "CREDIT",
+					amount: 1000,
+				},
+			],
+		});
+
+		expect(violations).toHaveLength(2);
+		expect(violations).toEqual([
+			expect.objectContaining({
+				invariant: "I22_BALANCE_REDERIVATION",
+				severity: "CRITICAL",
+				evidence: {
+					customerId: "cus_high",
+					currency: "KES",
+					cachedBalance: 1500,
+					derivedBalance: 1000,
+					difference: 500,
+				},
+			}),
+			expect.objectContaining({
+				invariant: "I22_BALANCE_REDERIVATION",
+				severity: "CRITICAL",
+				evidence: {
+					customerId: "cus_low",
+					currency: "KES",
+					cachedBalance: 500,
+					derivedBalance: 1000,
+					difference: -500,
+				},
+			}),
+		]);
+		expect(violations[0]!.detail).toContain("cus_high");
+		expect(violations[1]!.detail).toContain("cus_low");
 	});
 });

@@ -21,7 +21,7 @@ export const authorizePayoutAction = async (
 	if (!authorize) return;
 	if (await authorize({ ...request, actor: API_PAYOUT_ACTOR })) return;
 	throw new ApiError(
-		`The payout authorization check refused to ${request.action} a payout of ${request.amount} minor units for customer ${request.customerId}`,
+		`The payout authorization check refused to ${request.action} a payout of ${request.amount.amount} ${request.amount.currency} minor units for customer ${request.customerId}`,
 		"PAYOUT_NOT_AUTHORIZED",
 		403,
 	);

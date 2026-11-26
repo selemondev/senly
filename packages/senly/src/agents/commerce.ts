@@ -221,8 +221,8 @@ export const evaluateAgentAuthorizationPolicy = (
 	},
 	policy?: {
 		active: boolean;
-		max_amount: number;
 		allowed_providers: string[];
+		limits?: ReadonlyArray<{ currency: Currency; max_amount: number }>;
 	} | null,
 ) => {
 	if (input.currency !== Currency.KES) {
@@ -253,7 +253,18 @@ export const evaluateAgentAuthorizationPolicy = (
 			400,
 		);
 	}
-	if (input.totalAmount > policy.max_amount) {
+	const limit = policy.limits?.find(
+		(entry) => entry.currency === input.currency,
+	);
+	if (!limit) {
+		throw new ApiError(
+			`Agent authorization policy does not authorize currency ${input.currency}`,
+			"AGENT_CURRENCY_NOT_AUTHORIZED",
+			403,
+			{ currency: input.currency },
+		);
+	}
+	if (input.totalAmount > limit.max_amount) {
 		throw new ApiError(
 			"Agent authorization policy max amount exceeded",
 			"AGENT_POLICY_MAX_AMOUNT_EXCEEDED",

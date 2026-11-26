@@ -1,9 +1,12 @@
+import { SenlyError } from "@senly/errors";
 import { PayoutStatus } from "@senly/shared";
 
+import { runWithTransaction } from "@/core/context";
 import type { AdapterOperations } from "@/core/db/hooks";
 import { addPrefix, toUnix } from "@/core/db/utils";
+import { isUniqueConstraintViolation } from "@/core/idempotency";
 import type { InternalAdapter, PayoutRecord } from "@/core/types/context";
-import type { Where } from "@/core/types/db/adapter";
+import type { DBAdapter, Where } from "@/core/types/db/adapter";
 import type { DbPayout } from "@/core/types/db/schema/db";
 import type { Metadata } from "@/core/utils/metadata";
 
@@ -15,6 +18,7 @@ type PayoutMethodKeys =
 	| "findPayoutByIdempotencyKey"
 	| "findPayoutByOriginatorConversationId"
 	| "lockPayout"
+	| "lockPayoutLimit"
 	| "findStaleProcessingPayouts"
 	| "touchProcessingPayouts"
 	| "updatePayout"
@@ -23,6 +27,7 @@ type PayoutMethodKeys =
 	| "sumPayoutAmountSince";
 
 export interface PayoutMethodDeps {
+	adapter: DBAdapter;
 	ops: Pick<
 		AdapterOperations,
 		"create" | "findOne" | "findMany" | "update" | "updateMany" | "sumBy"
@@ -121,6 +126,41 @@ export const createPayoutMethods = (
 			return row ? payoutResponse(row) : null;
 		},
 
+		lockPayoutLimit: async (currency) =>
+			runWithTransaction(
+				deps.adapter,
+				async () => {
+					const lockRow = async () => {
+						const [row] = await findMany(
+							"payout_limit_locks",
+							[{ field: "currency", value: currency }],
+							{ limit: 1, lock: "update" },
+						);
+						return row;
+					};
+					if (await lockRow()) return;
+					try {
+						await runWithTransaction(
+							deps.adapter,
+							() =>
+								create("payout_limit_locks", {
+									currency,
+									updated_at: deps.now(),
+								}),
+							{ nested: "savepoint", requireTransaction: true },
+						);
+					} catch (error) {
+						if (!isUniqueConstraintViolation(error)) throw error;
+					}
+					if (!(await lockRow())) {
+						throw new SenlyError(
+							`payout_limit_locks has no row for ${currency} after inserting it; check that nothing deletes payout limit locks.`,
+						);
+					}
+				},
+				{ requireTransaction: true },
+			),
+
 		findStaleProcessingPayouts: async (before, limit) => {
 			const rows = await findMany(
 				"payouts",
@@ -199,8 +239,9 @@ export const createPayoutMethods = (
 			};
 		},
 
-		sumPayoutAmountSince: async (since, statuses) => {
+		sumPayoutAmountSince: async (since, statuses, currency) => {
 			const [group] = await sumBy("payouts", "currency", "amount", [
+				{ field: "currency", value: currency },
 				{ field: "created_at", value: since, operator: "gte" },
 				{ field: "status", value: statuses, operator: "in" },
 			]);

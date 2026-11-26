@@ -1041,6 +1041,74 @@ const checkMigration = async (
 	}
 };
 
+const checkBalanceDrift = async (
+	database: Database,
+	live: LiveSchema,
+): Promise<Finding[]> => {
+	const hasBalances = live.tables.some(
+		(table) => table.name === "customer_balances",
+	);
+	const hasTransactions = live.tables.some(
+		(table) => table.name === "customer_balance_transactions",
+	);
+	if (!hasBalances || !hasTransactions) return [];
+	const { cachedRows, derivedRows } = await within(
+		database.withConnection(async (query) => ({
+			cachedRows: (
+				await query(
+					"SELECT customer_id, currency, balance FROM customer_balances",
+				)
+			).rows,
+			derivedRows: (
+				await query(
+					"SELECT customer_id, currency, SUM(amount) AS derived_balance FROM customer_balance_transactions GROUP BY customer_id, currency",
+				)
+			).rows,
+		})),
+		DATABASE_TIMEOUT_MS,
+		`No answer within ${DATABASE_TIMEOUT_MS / 1000}s`,
+	);
+	const pairs = new Map<string, { customerId: string; currency: string }>();
+	const cached = new Map<string, number>();
+	const derived = new Map<string, number>();
+	const keyOf = (customerId: string, currency: string): string => {
+		const key = `${customerId}\0${currency}`;
+		if (!pairs.has(key)) pairs.set(key, { customerId, currency });
+		return key;
+	};
+	for (const row of cachedRows) {
+		const key = keyOf(String(row.customer_id), String(row.currency));
+		cached.set(key, Number(row.balance ?? 0));
+	}
+	for (const row of derivedRows) {
+		const key = keyOf(String(row.customer_id), String(row.currency));
+		derived.set(key, Number(row.derived_balance ?? 0));
+	}
+	const findings: Finding[] = [];
+	const ordered = [...pairs.entries()].sort(([, left], [, right]) =>
+		left.customerId === right.customerId
+			? left.currency.localeCompare(right.currency)
+			: left.customerId.localeCompare(right.customerId),
+	);
+	for (const [key, { customerId, currency }] of ordered) {
+		const cachedBalance = cached.get(key) ?? 0;
+		const derivedBalance = derived.get(key) ?? 0;
+		if (cachedBalance === derivedBalance) continue;
+		findings.push({
+			code: "balance_drift",
+			status: "fail",
+			file: null,
+			line: null,
+			variables: [],
+			message: `Customer cus_${customerId} ${currency} balance is ${cachedBalance}, expected ${derivedBalance} from customer_balance_transactions.`,
+			next: [],
+			docs: null,
+			userActionRequired: true,
+		});
+	}
+	return findings;
+};
+
 interface DatabaseChecks {
 	checks: [Check, Check, Check, Check, Check, Check];
 	storedMode: InstanceMode | null | undefined;
@@ -1143,8 +1211,17 @@ const checkDatabase = async (
 		};
 	}
 
+	const balanceDrift = await checkBalanceDrift(database, live).catch(() => []);
 	const reached = withTarget(
-		pass("database", `Connected (${database.dialect})`),
+		balanceDrift.length > 0
+			? {
+					id: "database",
+					status: "fail",
+					message: `Connected (${database.dialect}), ${balanceDrift.length} balance drift ${balanceDrift.length === 1 ? "finding" : "findings"}`,
+					findings: balanceDrift,
+					fix: "reconcile customer_balances against customer_balance_transactions before retrying debits",
+				}
+			: pass("database", `Connected (${database.dialect})`),
 		target,
 	);
 	const decimals = await checkDecimals(

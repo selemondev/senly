@@ -26,8 +26,8 @@ import type { AgentOrderRecord, PaymentContext } from "@/core/types/context";
 
 const policy = {
 	active: true,
-	max_amount: 10_000,
 	allowed_providers: ["DARAJA"],
+	limits: [{ currency: Currency.KES, max_amount: 10_000 }],
 };
 
 const errorCode = (operation: () => unknown): string | undefined => {
@@ -453,5 +453,22 @@ describe("agent authorization policy", () => {
 				),
 			),
 		).toBe("AGENT_POLICY_MAX_AMOUNT_EXCEEDED");
+
+		expect(
+			errorCode(() =>
+				evaluateAgentAuthorizationPolicy(
+					{
+						totalAmount: 100,
+						currency: Currency.KES,
+						provider: "DARAJA",
+					},
+					{
+						active: true,
+						allowed_providers: ["DARAJA"],
+						limits: [{ currency: Currency.USD, max_amount: 10_000 }],
+					},
+				),
+			),
+		).toBe("AGENT_CURRENCY_NOT_AUTHORIZED");
 	});
 });

@@ -16,7 +16,9 @@ import {
 	debitBalance,
 	isBalanceFundingIntent,
 	lockCustomer,
+	readCustomerBalance,
 } from "@/core/customer-balance";
+import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { postSettledRefund } from "@/core/payments/refund-ledger";
 import { sumRefundAmountHeld } from "@/core/payments/refund-reversal-claim";
@@ -158,7 +160,16 @@ export const recordExternalReversal = async (
 				]);
 
 			const fromBalance =
-				customer === null ? 0 : Math.min(Number(customer.balance), amount);
+				customer === null
+					? 0
+					: Math.min(
+							await readCustomerBalance(
+								getAdapterOperations(adapter),
+								customer.id,
+								intent.currency,
+							),
+							amount,
+						);
 
 			const refund = await internalAdapter.createRefund({
 				payment_intent_id: intent.id,

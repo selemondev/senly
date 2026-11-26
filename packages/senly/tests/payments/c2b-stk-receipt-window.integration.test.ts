@@ -228,7 +228,7 @@ describe.skipIf(skip !== null)(
 				errorCode: "PAYMENT_RECEIPT_ALREADY_APPLIED",
 			});
 			const { rows } = await kit.pool.query<{ balance: number }>(
-				"select balance::int as balance from customers where id = $1",
+				"select coalesce((select balance from customer_balances where customer_id = $1 and currency = 'KES'), 0)::int as balance",
 				[stripPrefix(stk.customerId)],
 			);
 			expect(rows[0]!.balance).toBe(0);

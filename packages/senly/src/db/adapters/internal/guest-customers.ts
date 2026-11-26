@@ -39,7 +39,10 @@ export const createGuestCustomerMethods = ({
 		if (!locked) return null;
 		if (
 			!checkoutGuestMetadata.safeParse(locked.metadata).success ||
-			Number(locked.balance) !== 0
+			(await count("customer_balances", [
+				{ field: "customer_id", value: customerId },
+				{ field: "balance", value: 0, operator: "gt" },
+			])) > 0
 		) {
 			return null;
 		}

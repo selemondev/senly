@@ -161,10 +161,10 @@ describe.skipIf(skip !== null)(
 			Number(
 				(
 					await kit.pool.query<{ balance: string }>(
-						"select balance from customers where id = $1",
+						"select balance from customer_balances where customer_id = $1 and currency = 'KES'",
 						[customerId],
 					)
-				).rows[0]?.balance,
+				).rows[0]?.balance ?? 0,
 			);
 
 		const eventsOf = async (type: string, intentId: string) =>

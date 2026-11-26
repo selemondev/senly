@@ -134,7 +134,7 @@ describe.skipIf(skip !== null)(
 				transactions: number;
 			}>(
 				`select
-				   (select balance::int from customers where id = $1) as balance,
+				   coalesce((select balance::int from customer_balances where customer_id = $1 and currency = 'KES'), 0) as balance,
 				   (select count(*)::int from payment_receipts) as receipts,
 				   (select count(*)::int from customer_balance_transactions
 				      where type = 'PAYMENT_RECEIPT') as receipt_credits,

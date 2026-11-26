@@ -16,7 +16,11 @@ export interface CursorPage<Row> {
 	hasMore: boolean;
 }
 
-export type CursorPager = <M extends ModelName>(
+type IdModelName = {
+	[K in ModelName]: "id" extends keyof ModelMap[K]["select"] ? K : never;
+}[ModelName];
+
+export type CursorPager = <M extends IdModelName>(
 	model: M,
 	filters: Where[],
 	page: CursorPageRequest,
@@ -31,7 +35,7 @@ const isRowId = (model: ModelName, id: string | number): boolean => {
 		: UUID_RE.test(raw);
 };
 
-const findCursorRows = async <M extends ModelName>(
+const findCursorRows = async <M extends IdModelName>(
 	findOne: AdapterOperations["findOne"],
 	model: M,
 	filters: Where[],
@@ -85,12 +89,12 @@ export const createCursorPager =
 		};
 	};
 
-export interface KeysetSort<M extends ModelName> {
+export interface KeysetSort<M extends IdModelName> {
 	field: Extract<keyof ModelMap[M]["select"], string>;
 	direction: "asc" | "desc";
 }
 
-export type KeysetPager = <M extends ModelName>(
+export type KeysetPager = <M extends IdModelName>(
 	model: M,
 	filters: Where[],
 	sort: KeysetSort<M>,

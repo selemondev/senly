@@ -213,10 +213,10 @@ describe.skipIf(unavailable !== null)(
 			Number(
 				(
 					await app.database.pool.query<{ balance: string }>(
-						"select balance from customers where id = $1",
+						"select balance from customer_balances where customer_id = $1 and currency = 'KES'",
 						[stripPrefix(customerId)],
 					)
-				).rows[0]!.balance,
+				).rows[0]?.balance ?? 0,
 			);
 
 		it("bills KES 333.33 on a Basic to Pro upgrade on 11 Apr, prompts for KES 333, adds a rounding line of KES -0.33 and renews at KES 1,500", async () => {

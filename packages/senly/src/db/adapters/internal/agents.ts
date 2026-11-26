@@ -1,5 +1,6 @@
 import { AgentQuoteStatus } from "@senly/shared";
 
+import { runWithTransaction } from "@/core/context";
 import { now } from "@/core/context/clock";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
 import { createTimestampPair } from "@/core/db/adapters/internal/adapter-shared";
@@ -17,9 +18,10 @@ import {
 	agentQuoteResponse,
 } from "@/core/db/adapters/internal/responses/agents";
 import { stripPrefix } from "@/core/db/utils";
-import type {
-	AgentIdentityCreateRequest,
-	AgentOrderApprovalListResponse,
+import {
+	type AgentIdentityCreateRequest,
+	type AgentOrderApprovalListResponse,
+	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
@@ -32,6 +34,7 @@ type AgentsMethodKeys =
 	| "listAgentIdentities"
 	| "createAgentAuthorizationPolicy"
 	| "findAgentAuthorizationPolicyById"
+	| "findAgentAuthorizationPolicyLimits"
 	| "updateAgentAuthorizationPolicy"
 	| "listAgentAuthorizationPolicies"
 	| "createAgentQuote"
@@ -56,6 +59,7 @@ export const createAgentsMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, AgentsMethodKeys> => {
 	const {
+		adapter,
 		afterSweepCursor,
 		count,
 		create,
@@ -124,21 +128,28 @@ export const createAgentsMethods = (
 			};
 		},
 
-		createAgentAuthorizationPolicy: async (policy) => {
-			const timestamps = createTimestampPair();
-			const result = await create("agent_authorization_policies", {
-				agent_identity_id: stripPrefix(policy.agent_identity_id),
-				name: policy.name,
-				active: policy.active ?? true,
-				max_amount: policy.max_amount,
-				allowed_providers: policy.allowed_providers ?? ["DARAJA"],
-				required_approvals: policy.required_approvals ?? 1,
-				approval_window_minutes: policy.approval_window_minutes ?? 1440,
-				metadata: policy.metadata ?? {},
-				...timestamps,
-			});
-			return agentAuthorizationPolicyResponse(result);
-		},
+		createAgentAuthorizationPolicy: async (policy) =>
+			runWithTransaction(adapter, async () => {
+				const timestamps = createTimestampPair();
+				const result = await create("agent_authorization_policies", {
+					agent_identity_id: stripPrefix(policy.agent_identity_id),
+					name: policy.name,
+					active: policy.active ?? true,
+					max_amount: policy.max_amount,
+					allowed_providers: policy.allowed_providers ?? ["DARAJA"],
+					required_approvals: policy.required_approvals ?? 1,
+					approval_window_minutes: policy.approval_window_minutes ?? 1440,
+					metadata: policy.metadata ?? {},
+					...timestamps,
+				});
+				await create("agent_authorization_policy_limits", {
+					policy_id: result.id,
+					currency: PUBLISHED_CURRENCY,
+					max_amount: policy.max_amount,
+					...timestamps,
+				});
+				return agentAuthorizationPolicyResponse(result);
+			}),
 
 		findAgentAuthorizationPolicyById: async (policyId) => {
 			const result = await findOne("agent_authorization_policies", [
@@ -148,16 +159,45 @@ export const createAgentsMethods = (
 			return agentAuthorizationPolicyResponse(result);
 		},
 
-		updateAgentAuthorizationPolicy: async (policyId, data) => {
-			const result = await update(
-				"agent_authorization_policies",
-				[{ field: "id", value: policyId }],
-				data,
-			);
-			if (!result)
-				throw new Error(`Agent authorization policy ${policyId} not found`);
-			return agentAuthorizationPolicyResponse(result);
+		findAgentAuthorizationPolicyLimits: async (policyId) => {
+			const rows = await findMany("agent_authorization_policy_limits", [
+				{ field: "policy_id", value: policyId },
+			]);
+			return rows.map((row) => ({
+				currency: row.currency,
+				max_amount: Number(row.max_amount),
+			}));
 		},
+
+		updateAgentAuthorizationPolicy: async (policyId, data) =>
+			runWithTransaction(adapter, async () => {
+				const result = await update(
+					"agent_authorization_policies",
+					[{ field: "id", value: policyId }],
+					data,
+				);
+				if (!result)
+					throw new Error(`Agent authorization policy ${policyId} not found`);
+				if (data.max_amount !== undefined) {
+					const updated = await update(
+						"agent_authorization_policy_limits",
+						[
+							{ field: "policy_id", value: result.id },
+							{ field: "currency", value: PUBLISHED_CURRENCY },
+						],
+						{ max_amount: data.max_amount },
+					);
+					if (!updated) {
+						await create("agent_authorization_policy_limits", {
+							policy_id: result.id,
+							currency: PUBLISHED_CURRENCY,
+							max_amount: data.max_amount,
+							...createTimestampPair(),
+						});
+					}
+				}
+				return agentAuthorizationPolicyResponse(result);
+			}),
 
 		listAgentAuthorizationPolicies: async (
 			limit,

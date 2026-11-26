@@ -530,6 +530,64 @@ export const sliceCurrencyMatchesInvoice: Invariant = {
 	},
 };
 
+export const balanceRederivation: Invariant = {
+	id: "I22_BALANCE_REDERIVATION",
+	severity: "CRITICAL",
+	check: (snapshot) => {
+		const balances = snapshot.customerBalances;
+		const postings = snapshot.customerBalancePostings;
+		if (!balances || !postings) return [];
+		const pairs = new Map<string, { customerId: string; currency: string }>();
+		const cached = new Map<string, number>();
+		const posted = new Map<string, number>();
+		const held = new Map<string, number>();
+		const keyOf = (customerId: string, currency: string): string => {
+			const key = `${customerId}\0${currency}`;
+			if (!pairs.has(key)) pairs.set(key, { customerId, currency });
+			return key;
+		};
+		for (const row of balances) {
+			const key = keyOf(row.customerId, row.currency);
+			cached.set(key, (cached.get(key) ?? 0) + row.balance);
+		}
+		for (const posting of postings) {
+			const key = keyOf(posting.customerId, posting.currency);
+			const signed =
+				posting.direction === "CREDIT" ? posting.amount : -posting.amount;
+			posted.set(key, (posted.get(key) ?? 0) + signed);
+		}
+		for (const hold of snapshot.customerBalanceHolds ?? []) {
+			const key = keyOf(hold.customerId, hold.currency);
+			held.set(key, (held.get(key) ?? 0) + hold.balance);
+		}
+		const violations: Violation[] = [];
+		const ordered = [...pairs.entries()].sort(([, left], [, right]) =>
+			left.customerId === right.customerId
+				? left.currency.localeCompare(right.currency)
+				: left.customerId.localeCompare(right.customerId),
+		);
+		for (const [key, { customerId, currency }] of ordered) {
+			const cachedBalance = cached.get(key) ?? 0;
+			const derivedBalance = (posted.get(key) ?? 0) - (held.get(key) ?? 0);
+			if (cachedBalance !== derivedBalance) {
+				violations.push({
+					invariant: "I22_BALANCE_REDERIVATION",
+					severity: "CRITICAL",
+					detail: `customer ${customerId} ${currency} balance (${cachedBalance}) disagrees with ledger postings (${derivedBalance})`,
+					evidence: {
+						customerId,
+						currency,
+						cachedBalance,
+						derivedBalance,
+						difference: cachedBalance - derivedBalance,
+					},
+				});
+			}
+		}
+		return violations;
+	},
+};
+
 export const perCurrencyConservation: Invariant = {
 	id: "PER_CURRENCY_CONSERVATION",
 	severity: "CRITICAL",
@@ -1190,6 +1248,7 @@ export const ALL_INVARIANTS: readonly Invariant[] = [
 	vatBasisStamped,
 	vatConservationCash,
 	vatConservationAccrual,
+	balanceRederivation,
 ];
 
 export const checkInvariants = (

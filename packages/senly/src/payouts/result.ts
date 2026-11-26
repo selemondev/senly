@@ -1,7 +1,10 @@
 import type { PaymentError } from "@senly/errors/types";
 import { ProviderEventRecordStatus } from "@senly/machines/provider_event_record/provider_event_record.machine";
 import {
+	type Currency,
 	EventsEnum,
+	type Money,
+	money,
 	PayoutStatus,
 	ProviderCallbackOutcome,
 } from "@senly/shared";
@@ -80,7 +83,10 @@ const resultFields = (data: PayoutResultJobData) => ({
 	},
 });
 
-const feeFor = (context: PaymentContext, amount: number): number | null => {
+const feeFor = (
+	context: PaymentContext,
+	amount: Money<Currency>,
+): number | null => {
 	const fee = context.options.payouts?.fee?.(amount);
 	return fee !== undefined && Number.isInteger(fee) && fee >= 0 ? fee : null;
 };
@@ -167,7 +173,10 @@ const applyPayoutResult = async (
 					};
 
 					const settleAsPaid = async (status: PayoutStatus) => {
-						const fee = feeFor(context, current.amount);
+						const fee = feeFor(
+							context,
+							money(current.amount, current.currency),
+						);
 						const held = await heldPayoutBalance(adapter, current);
 						const reclaim =
 							held === 0 && current.from_balance

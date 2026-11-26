@@ -593,6 +593,101 @@ describe("doctor", () => {
 		});
 	});
 
+	it("reports balance_drift findings under database when customer_balances differs from customer_balance_transactions", async () => {
+		await billing(`{ database: {} }`);
+		const base = emptyPostgres();
+		const query: QueryFn = async (sql, params) => {
+			if (sql.includes("from information_schema.columns")) {
+				return {
+					rows: [
+						{
+							table_name: "customer_balances",
+							column_name: "balance",
+							data_type: "bigint",
+							udt_name: "int8",
+							character_maximum_length: null,
+							numeric_precision: 64,
+							numeric_scale: 0,
+							datetime_precision: null,
+							is_nullable: "NO",
+							column_default: "0",
+						},
+						{
+							table_name: "customer_balance_transactions",
+							column_name: "amount",
+							data_type: "bigint",
+							udt_name: "int8",
+							character_maximum_length: null,
+							numeric_precision: 64,
+							numeric_scale: 0,
+							datetime_precision: null,
+							is_nullable: "NO",
+							column_default: null,
+						},
+					],
+				};
+			}
+			if (sql.includes("FROM customer_balances")) {
+				return {
+					rows: [
+						{ customer_id: "cust-high", currency: "KES", balance: "10500" },
+						{ customer_id: "cust-low", currency: "KES", balance: "9500" },
+						{ customer_id: "cust-ok", currency: "KES", balance: "5000" },
+					],
+				};
+			}
+			if (sql.includes("FROM customer_balance_transactions")) {
+				return {
+					rows: [
+						{
+							customer_id: "cust-high",
+							currency: "KES",
+							derived_balance: "10000",
+						},
+						{
+							customer_id: "cust-low",
+							currency: "KES",
+							derived_balance: "10000",
+						},
+						{
+							customer_id: "cust-ok",
+							currency: "KES",
+							derived_balance: "5000",
+						},
+					],
+				};
+			}
+			return base.query(sql, params);
+		};
+
+		const checks = await runChecks({
+			cwd: dir,
+			deps: {
+				openDatabase: async () => ({
+					...base,
+					query,
+					withConnection: (fn) => fn(query),
+				}),
+			},
+		});
+
+		const dbCheck = byId(checks, "database");
+		expect(dbCheck.status).toBe("fail");
+		expect(dbCheck.findings).toHaveLength(2);
+		expect(dbCheck.findings).toEqual([
+			expect.objectContaining({
+				code: "balance_drift",
+				status: "fail",
+				message: expect.stringContaining("cus_cust-high"),
+			}),
+			expect.objectContaining({
+				code: "balance_drift",
+				status: "fail",
+				message: expect.stringContaining("cus_cust-low"),
+			}),
+		]);
+	});
+
 	it("fails the schema check with a migrate fix when the database is behind", async () => {
 		await put(
 			"src/billing.ts",

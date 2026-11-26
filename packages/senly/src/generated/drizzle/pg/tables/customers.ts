@@ -6,7 +6,6 @@ import { sql } from "drizzle-orm";
 import {
 	bigint,
 	boolean,
-	check,
 	foreignKey,
 	index,
 	integer,
@@ -75,7 +74,6 @@ export const customerSchema: any = pgTable(
 		uniqueIndex("customer_external_id_idx")
 			.on(table.externalId)
 			.where(sql.raw('("external_id" IS NOT NULL) AND ("deleted" = false)')),
-		check("customers_balance_check", sql.raw('"balance" >= 0')),
 		index("customers_test_clock_idx").on(table.testClockId),
 	],
 );

@@ -186,12 +186,14 @@ describe.skipIf(skip !== null)(
 			).rows[0]!;
 
 		const customerBalance = async () =>
-			(
-				await app.database.pool.query<{ balance: number }>(
-					"select balance::int from customers where id = $1",
-					[stripPrefix(customerId)],
-				)
-			).rows[0]!.balance;
+			Number(
+				(
+					await app.database.pool.query<{ balance: string }>(
+						"select balance::text as balance from customer_balances where customer_id = $1 and currency = 'KES'",
+						[stripPrefix(customerId)],
+					)
+				).rows[0]?.balance ?? 0,
+			);
 
 		const refundCount = async (paymentIntentId: string) =>
 			(

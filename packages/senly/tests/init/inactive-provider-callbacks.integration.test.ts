@@ -461,7 +461,12 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					.map((row) => row.outcome)
 					.sort(),
 				balance: Number(
-					(await h.db.select("customers", { id: customerId }))[0]!.balance,
+					(
+						await h.db.select("customer_balances", {
+							customer_id: customerId,
+							currency: "KES",
+						})
+					)[0]?.balance ?? 0,
 				),
 				credits: (
 					await h.db.select("customer_balance_transactions", {
@@ -721,7 +726,12 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					})
 				).map((receipt) => receipt.payment_intent_id !== null),
 				balance: Number(
-					(await h.db.select("customers", { id: customerId }))[0]!.balance,
+					(
+						await h.db.select("customer_balances", {
+							customer_id: customerId,
+							currency: "KES",
+						})
+					)[0]?.balance ?? 0,
 				),
 				credits: (
 					await h.db.select("customer_balance_transactions", {
