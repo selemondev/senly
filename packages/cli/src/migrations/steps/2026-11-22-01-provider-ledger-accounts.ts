@@ -21,6 +21,13 @@ const ACCOUNTS = [
 	"PROVIDER_PAYOUT_FLOAT",
 	"PAYOUTS_PAYABLE",
 	"PROVIDER_FEES",
+	"ROUNDING_DIFFERENCES",
+] as const;
+
+const PROVIDER_ACCOUNTS = [
+	"PROVIDER_CLEARING",
+	"PROVIDER_PAYOUT_FLOAT",
+	"PROVIDER_FEES",
 ] as const;
 
 const EXISTING_PROVIDER = "DARAJA";
@@ -40,6 +47,20 @@ const column = (dialect: SqlDialect, name: string): string =>
 const providerDefault = (dialect: SqlDialect): string =>
 	`select count(*) as total from information_schema.columns where table_schema = ${dialect === "postgres" ? "current_schema()" : "database()"} and table_name = 'ledger_entries' and column_name = 'provider' and column_default is not null`;
 
+const hasNullProvider = async (
+	query: QueryFn,
+	dialect: SqlDialect,
+): Promise<boolean> => {
+	if (!(await exists(query, column(dialect, "provider")))) return false;
+	const accountColumn =
+		dialect === "postgres" ? '"account"::text' : "cast(`account` as char)";
+	const providerColumn = dialect === "postgres" ? '"provider"' : "`provider`";
+	return exists(
+		query,
+		`select count(*) as total from ledger_entries where ${accountColumn} in (${quoted(PROVIDER_ACCOUNTS)}) and ${providerColumn} is null`,
+	);
+};
+
 const mysqlRenamed =
 	"select count(*) as total from information_schema.columns where table_schema = database() and table_name = 'ledger_entries' and column_name = 'account' and column_type like '%PROVIDER_CLEARING%'";
 
@@ -53,11 +74,24 @@ const postgresStatements = (): StepStatement[] => [
 	})),
 	{
 		sql: `alter table "ledger_entries" add column "provider" varchar(50) collate pg_catalog.ucs_basic default '${EXISTING_PROVIDER}'`,
-		done: (query) => exists(query, column("postgres", "provider")),
+		done: async (query) =>
+			(await exists(query, column("postgres", "provider"))) ||
+			(await exists(query, column("postgres", "provider_next"))),
 	},
 	{
 		sql: `alter table "ledger_entries" alter column "provider" drop default`,
 		done: async (query) => !(await exists(query, providerDefault("postgres"))),
+	},
+	{
+		sql: `alter table "ledger_entries" add column "provider_next" varchar(50) collate pg_catalog.ucs_basic generated always as (case when "provider" is null and "account" in (${quoted(PROVIDER_ACCOUNTS)}) then '${EXISTING_PROVIDER}' else "provider" end) stored`,
+		done: async (query) =>
+			(await exists(query, column("postgres", "provider_next"))) ||
+			!(await hasNullProvider(query, "postgres")),
+	},
+	{
+		sql: `do $$ begin alter table "ledger_entries" alter column "provider_next" drop expression, drop column "provider"; alter table "ledger_entries" rename column "provider_next" to "provider"; end $$`,
+		done: async (query) =>
+			!(await exists(query, column("postgres", "provider_next"))),
 	},
 ];
 
@@ -96,6 +130,17 @@ const mysqlStatements = (): StepStatement[] => [
 		sql: "alter table `ledger_entries` alter column `provider` set default null",
 		done: async (query) => !(await exists(query, providerDefault("mysql"))),
 	},
+	{
+		sql: `alter table \`ledger_entries\` add column \`provider_next\` varchar(50) character set utf8mb4 collate utf8mb4_0900_bin generated always as (case when \`provider\` is null and \`account\` in (${quoted(PROVIDER_ACCOUNTS)}) then '${EXISTING_PROVIDER}' else \`provider\` end) stored`,
+		done: async (query) =>
+			(await exists(query, column("mysql", "provider_next"))) ||
+			!(await hasNullProvider(query, "mysql")),
+	},
+	{
+		sql: "alter table `ledger_entries` drop column `provider`, change column `provider_next` `provider` varchar(50) character set utf8mb4 collate utf8mb4_0900_bin",
+		done: async (query) =>
+			!(await exists(query, column("mysql", "provider_next"))),
+	},
 ];
 
 const postgresIndexesRenamed =
@@ -119,5 +164,7 @@ export const providerLedgerAccounts: MigrationStep = {
 			).rows[0]?.total ?? 0,
 		) === 2 &&
 		(await exists(query, column(dialect, "provider"))) &&
-		!(await exists(query, providerDefault(dialect))),
+		!(await exists(query, column(dialect, "provider_next"))) &&
+		!(await exists(query, providerDefault(dialect))) &&
+		!(await hasNullProvider(query, dialect)),
 };

@@ -35,9 +35,51 @@ export interface InvoiceRow {
 	readonly amountDue: number;
 	readonly status: string;
 	readonly currency?: string;
+	readonly paymentIntentId?: string | null;
 	readonly finalizedAt?: Date | string | number | null;
 	readonly vatBasis?: string | null;
 	readonly vatBadDebtRelief?: number;
+}
+
+export interface InvoiceLineItemRow {
+	readonly id: string;
+	readonly invoiceId: string;
+	readonly currency?: string;
+}
+
+export interface CreditNoteRow {
+	readonly id: string;
+	readonly invoiceId: string;
+	readonly currency: string;
+	readonly refundId?: string | null;
+}
+
+export interface RefundRow {
+	readonly id: string;
+	readonly paymentIntentId: string;
+	readonly currency: string;
+}
+
+export interface PayoutRow {
+	readonly id: string;
+	readonly currency: string;
+}
+
+export interface SubscriptionRow {
+	readonly id: string;
+	readonly currency: string;
+}
+
+export interface CustomerBalanceTransactionRow {
+	readonly id: string;
+	readonly customerId?: string;
+	readonly currency: string;
+	readonly invoiceId?: string | null;
+	readonly paymentIntentId?: string | null;
+	readonly refundId?: string | null;
+	readonly paymentReceiptId?: string | null;
+	readonly payoutId?: string | null;
+	readonly subscriptionId?: string | null;
 }
 
 export interface PaymentAttemptRow {
@@ -45,12 +87,15 @@ export interface PaymentAttemptRow {
 	readonly paymentIntentId: string;
 	readonly status: string;
 	readonly receiptId: string | null;
+	readonly currency?: string;
 }
 
 export interface PaymentReceiptRow {
 	readonly id: string;
 	readonly paymentIntentId: string | null;
 	readonly status: string;
+	readonly currency?: string;
+	readonly matchedInvoiceId?: string | null;
 }
 
 export interface RevenueRecognitionSliceRow {
@@ -76,6 +121,7 @@ export interface PaymentIntentRow {
 	readonly id: string;
 	readonly status: string;
 	readonly amount: number;
+	readonly currency?: string;
 	readonly invoiceId?: string | null;
 }
 
@@ -119,7 +165,12 @@ export interface BenefitGrantIssue {
 export interface Snapshot {
 	readonly ledgerLegs?: readonly LedgerLeg[];
 	readonly invoices?: readonly InvoiceRow[];
+	readonly invoiceLineItems?: readonly InvoiceLineItemRow[];
+	readonly creditNotes?: readonly CreditNoteRow[];
 	readonly paymentIntents?: readonly PaymentIntentRow[];
+	readonly refunds?: readonly RefundRow[];
+	readonly payouts?: readonly PayoutRow[];
+	readonly subscriptions?: readonly SubscriptionRow[];
 	readonly settlements?: readonly SettlementRow[];
 	readonly idempotency?: readonly IdempotencyRow[];
 	readonly transitions?: readonly StatusTransition[];
@@ -131,6 +182,7 @@ export interface Snapshot {
 	readonly customerBalances?: readonly CustomerBalanceRow[];
 	readonly customerBalancePostings?: readonly CustomerBalancePosting[];
 	readonly customerBalanceHolds?: readonly CustomerBalanceRow[];
+	readonly customerBalanceTransactions?: readonly CustomerBalanceTransactionRow[];
 }
 
 export interface Invariant {
