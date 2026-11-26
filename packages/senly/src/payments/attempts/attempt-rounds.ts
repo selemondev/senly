@@ -625,6 +625,30 @@ export const failStkAttempt = (
 		await closeLive(stores, attempts, FAIL, failure, subject);
 	});
 
+export const settleMatchedAttempt = (
+	stores: AttemptStores,
+	intent: StkAttemptIntent,
+	attemptId: string,
+	receiptId: string,
+) =>
+	inTransaction(stores, async () => {
+		const attempts = await lockAttempts(stores, intent.id);
+		const target = attempts.find(
+			(attempt) => stripPrefix(attempt.id) === stripPrefix(attemptId),
+		);
+		if (!target) {
+			await closeLive(stores, attempts, SUPERSEDE);
+			return;
+		}
+		const change = { receipt_id: stripPrefix(receiptId) };
+		if (isLivePaymentAttempt(target)) {
+			await movePaymentAttempt(stores, target, SETTLE, change);
+		} else if (CLOSED_STATUSES[target.status]) {
+			await movePaymentAttempt(stores, target, SETTLE_LATE, change);
+		}
+		await closeLive(stores, attempts, SUPERSEDE, {}, target);
+	});
+
 export const settleUnsolicitedAttempt = (
 	stores: AttemptStores,
 	intent: StkAttemptIntent,
