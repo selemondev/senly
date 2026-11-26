@@ -113,6 +113,7 @@ export interface CreditBalanceInput {
 	metadata?: Metadata;
 	fundedByProvider?: LedgerNetwork;
 	effectiveAt?: Date | null;
+	postedAt?: Date | null;
 	settlementStep?: number;
 }
 
@@ -703,7 +704,7 @@ const creditPosting = (
 			}
 			return ({ currency }) => {
 				const step = input.settlementStep ?? defaultAmountStep(currency);
-				return balanceFundedPosting({
+				const group = balanceFundedPosting({
 					amount: input.amount,
 					currency,
 					network,
@@ -714,6 +715,10 @@ const creditPosting = (
 						input.transactionId && stripPrefix(input.transactionId),
 					effectiveAt: input.effectiveAt,
 				});
+				if (input.postedAt) {
+					group.createdAt = input.postedAt;
+				}
+				return group;
 			};
 		}
 		case "ADJUSTMENT":
@@ -787,7 +792,7 @@ export const creditBalance = async (
 							)
 						: input.subscriptionId && stripPrefix(input.subscriptionId),
 				paymentReceiptId:
-					input.type === "PAYMENT_RECEIPT"
+					input.type === "PAYMENT_RECEIPT" && !input.idempotencyKey
 						? requireReference(
 								input.paymentReceiptId,
 								"paymentReceiptId",

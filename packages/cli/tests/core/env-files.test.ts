@@ -476,6 +476,7 @@ describe("senly doctor with env file problems", () => {
 				"sharedEndpoints",
 				"instanceMode",
 				"providerReport",
+				"receipts",
 				"tunnel",
 				"route",
 			].map((id) => [id, "skip"]),

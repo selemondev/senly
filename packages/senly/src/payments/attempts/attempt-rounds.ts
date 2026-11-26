@@ -612,21 +612,21 @@ export const settleStkAttempt = (
 		});
 		if (!subject) {
 			await closeLive(stores, attempts, SUPERSEDE);
-			await create(stores, intent, attempts, {
+			return create(stores, intent, attempts, {
 				status: "SUCCEEDED",
 				payer_identifier: intent.phone_number,
 				...(await naming(stores, intent.id, reference, raw(undefined))),
 			});
-			return;
 		}
 		const change =
 			stkAttemptReference(subject) === null
 				? await naming(stores, intent.id, reference, raw(subject))
 				: { raw: raw(subject) };
+		let settled = subject;
 		if (isLivePaymentAttempt(subject)) {
-			await movePaymentAttempt(stores, subject, SETTLE, change);
+			settled = await movePaymentAttempt(stores, subject, SETTLE, change);
 		} else if (CLOSED_STATUSES[subject.status]) {
-			await movePaymentAttempt(stores, subject, SETTLE_LATE, change);
+			settled = await movePaymentAttempt(stores, subject, SETTLE_LATE, change);
 		}
 		const latestAttemptId =
 			await stores.internalAdapter.findPaymentIntentLatestAttemptId(intent.id);
@@ -640,6 +640,7 @@ export const settleStkAttempt = (
 			);
 		}
 		await closeLive(stores, attempts, SUPERSEDE, {}, subject);
+		return settled;
 	});
 
 export const failStkAttempt = (
@@ -706,7 +707,7 @@ export const settleMatchedAttempt = (
 		);
 		if (!target) {
 			await closeLive(stores, attempts, SUPERSEDE);
-			return;
+			return undefined;
 		}
 		const change: AttemptChange = {
 			receipt_id: stripPrefix(receiptId),
@@ -717,10 +718,11 @@ export const settleMatchedAttempt = (
 				...recordSchema.parse(options.providerMetadata),
 			};
 		}
+		let settled = target;
 		if (isLivePaymentAttempt(target)) {
-			await movePaymentAttempt(stores, target, SETTLE, change);
+			settled = await movePaymentAttempt(stores, target, SETTLE, change);
 		} else if (CLOSED_STATUSES[target.status]) {
-			await movePaymentAttempt(stores, target, SETTLE_LATE, change);
+			settled = await movePaymentAttempt(stores, target, SETTLE_LATE, change);
 		}
 		const latestAttemptId =
 			await stores.internalAdapter.findPaymentIntentLatestAttemptId(intent.id);
@@ -734,6 +736,7 @@ export const settleMatchedAttempt = (
 			);
 		}
 		await closeLive(stores, attempts, SUPERSEDE, {}, target);
+		return settled;
 	});
 
 export const settleUnsolicitedAttempt = (
@@ -746,7 +749,8 @@ export const settleUnsolicitedAttempt = (
 	inTransaction(stores, async () => {
 		const attempts = await lockAttempts(stores, intent.id);
 		await closeLive(stores, attempts, SUPERSEDE);
-		if (attempts.some((attempt) => attempt.status === "SUCCEEDED")) return;
+		const existing = attempts.find((attempt) => attempt.status === "SUCCEEDED");
+		if (existing) return existing;
 		const baseRaw = recordSchema.parse(options?.providerMetadata ?? {});
 		const fields: Partial<PaymentAttemptInsert> & {
 			status: PaymentAttemptStatus;
@@ -758,7 +762,7 @@ export const settleUnsolicitedAttempt = (
 			);
 		}
 		if (receiptId !== undefined) fields.receipt_id = stripPrefix(receiptId);
-		await create(stores, intent, attempts, fields);
+		return create(stores, intent, attempts, fields);
 	});
 
 const attemptStatusForDirectWrite = (

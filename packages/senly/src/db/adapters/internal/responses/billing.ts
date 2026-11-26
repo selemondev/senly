@@ -1,5 +1,6 @@
 import type { PaymentReceiptStatus } from "@senly/machines";
-import type { SeatStatus } from "@senly/shared";
+import type { Currency, SeatStatus } from "@senly/shared";
+import { RefundReason } from "@senly/shared";
 
 import { INVOICE_LINE_PAGE } from "@/core/db/adapters/internal/adapter-constants";
 import {
@@ -345,6 +346,21 @@ export const paymentIntentResponse = (
 	test_clock_id: testClockRef(result.test_clock_id),
 });
 
+const publishedRefundReason = (
+	reason: DbRefund["reason"],
+): RefundResponse["reason"] => {
+	switch (reason) {
+		case RefundReason.REQUESTED_BY_CUSTOMER:
+		case RefundReason.DUPLICATE:
+		case RefundReason.FRAUDULENT:
+		case RefundReason.OTHER:
+		case RefundReason.EXTERNAL_REVERSAL:
+			return reason;
+		default:
+			return RefundReason.OTHER;
+	}
+};
+
 export const refundResponse = (result: DbRefund): RefundResponse => ({
 	id: addPrefix("refunds", result.id),
 	object: "refund" as const,
@@ -356,7 +372,7 @@ export const refundResponse = (result: DbRefund): RefundResponse => ({
 	amount: result.amount,
 	from_balance: result.from_balance,
 	currency: result.currency,
-	reason: result.reason,
+	reason: publishedRefundReason(result.reason),
 	status: result.status,
 	provider: result.provider,
 	provider_reference: result.provider_reference,
@@ -426,6 +442,12 @@ export const paymentReceiptResponse = (result: DbPaymentReceipt) => ({
 	payer_identifier: result.payer_identifier,
 	occurred_at: toUnix(result.occurred_at)!,
 	settled_at: toUnix(result.settled_at),
+	settled_amount:
+		result.settled_amount === null || result.settled_amount === undefined
+			? null
+			: Number(result.settled_amount),
+	// SAFETY: payment_receipts.settled_currency is validated by the ISO-4217 check constraint and written from Currency.
+	settled_currency: (result.settled_currency as Currency | null) ?? null,
 	review_reason: result.review_reason,
 	raw_payload: result.raw_payload as Record<string, unknown>,
 	created_at: toUnix(result.created_at)!,

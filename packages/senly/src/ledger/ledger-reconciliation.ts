@@ -1,25 +1,34 @@
+import type { QueryFn } from "@senly/schema/engine";
 import {
 	InvoiceStatus,
 	LedgerAccount,
 	LedgerDirection,
 	PaymentIntentStatus,
 	PayoutStatus,
+	RefundReason,
 	RefundStatus,
 } from "@senly/shared";
 
+import { isBalanceFundingIntent } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
 import type {
 	CustomerBalancePosting,
 	CustomerBalanceRow,
 	InvoiceRow,
 	LedgerLeg,
+	PaymentReceiptAllocationRow,
+	PaymentReceiptRow,
+	RefundRow,
 	Violation,
 } from "@/core/invariants";
 import {
 	balanceRederivation,
 	checkInvariants,
+	clearingDebitHasReceipt,
 	conservation,
 	integerMoney,
+	oneCapturePerSource,
+	receiptAllocationsMatch,
 	taxLiability,
 	vatBasisStamped,
 	vatConservationAccrual,
@@ -1161,4 +1170,759 @@ export const checkLedgerConservation = async (
 		...(await checkInvoiceReceivables(adapter)),
 		...(await checkMeterCreditBalances(adapter)),
 	];
+};
+
+export interface InflowReconciliationRange {
+	readonly from: Date;
+	readonly to: Date;
+}
+
+export interface InflowGroupTotal {
+	readonly count: number;
+	readonly baseUnits: bigint;
+}
+
+export interface InflowSuspenseTotal extends InflowGroupTotal {
+	readonly oldestOccurredAt: Date | null;
+}
+
+export interface InflowReconciliationRow {
+	readonly provider: string;
+	readonly network: string;
+	readonly assetId: string;
+	readonly currency: string;
+	readonly day: string;
+	readonly receipts: {
+		readonly settled: InflowGroupTotal;
+		readonly ignored: InflowGroupTotal;
+		readonly dropped: InflowGroupTotal;
+		readonly suspense: InflowSuspenseTotal;
+	};
+	readonly settled: number;
+	readonly clearingDebits: number;
+	readonly difference: number;
+	readonly receiptIds: readonly string[];
+	readonly entryIds: readonly string[];
+}
+
+export interface InflowReceiptInput {
+	readonly id: string;
+	readonly provider: string;
+	readonly network: string;
+	readonly assetId: string;
+	readonly assetAmount: string | bigint;
+	readonly amount: number;
+	readonly currency: string;
+	readonly status: string;
+	readonly occurredAt: Date;
+	readonly settledAt: Date | null;
+	readonly settledAmount: number | null;
+	readonly settledCurrency: string | null;
+}
+
+export interface InflowAllocationInput {
+	readonly receiptId: string;
+	readonly paymentIntentId: string;
+	readonly amount: number;
+	readonly currency: string;
+}
+
+export interface InflowClearingEntryInput {
+	readonly id: string;
+	readonly direction: "DEBIT" | "CREDIT";
+	readonly amount: number;
+	readonly currency: string;
+	readonly sourceType: string;
+	readonly sourceId: string;
+	readonly provider: string | null;
+	readonly createdAt: Date;
+}
+
+export interface InflowCorrectionRefundInput {
+	readonly id: string;
+	readonly paymentIntentId: string;
+}
+
+export interface InflowAttemptFallbackInput {
+	readonly paymentIntentId: string;
+	readonly network: string;
+	readonly assetId: string;
+}
+
+export interface InflowReconciliationSnapshot {
+	readonly receipts: readonly InflowReceiptInput[];
+	readonly allocations: readonly InflowAllocationInput[];
+	readonly clearingEntries: readonly InflowClearingEntryInput[];
+	readonly correctionRefunds: readonly InflowCorrectionRefundInput[];
+	readonly attempts?: readonly InflowAttemptFallbackInput[];
+}
+
+const SUSPENSE_RECEIPT_STATUSES: ReadonlySet<string> = new Set([
+	"DETECTED",
+	"FINAL",
+	"HELD",
+	"UNMATCHED",
+	"NEEDS_REVIEW",
+]);
+
+const utcDayKey = (date: Date): string => date.toISOString().slice(0, 10);
+
+const inRange = (date: Date, range: InflowReconciliationRange): boolean =>
+	date.getTime() >= range.from.getTime() && date.getTime() < range.to.getTime();
+
+const parseUtcTimestamp = (raw: string): Date | null => {
+	const trimmed = raw.trim();
+	if (trimmed === "") return null;
+	const hasZone = /Z$|[+-]\d{2}:?\d{2}$/.test(trimmed);
+	const normalized = hasZone ? trimmed : `${trimmed.replace(" ", "T")}Z`;
+	const parsed = new Date(normalized);
+	return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+interface MutableInflowBucket {
+	provider: string;
+	network: string;
+	assetId: string;
+	currency: string;
+	day: string;
+	settledGroup: { count: number; baseUnits: bigint };
+	ignoredGroup: { count: number; baseUnits: bigint };
+	droppedGroup: { count: number; baseUnits: bigint };
+	suspenseGroup: {
+		count: number;
+		baseUnits: bigint;
+		oldestOccurredAt: Date | null;
+	};
+	settled: number;
+	clearingDebits: number;
+	receiptIds: Set<string>;
+	entryIds: Set<string>;
+}
+
+export const computeInflowReconciliation = (
+	snapshot: InflowReconciliationSnapshot,
+	range: InflowReconciliationRange,
+): InflowReconciliationRow[] => {
+	const buckets = new Map<string, MutableInflowBucket>();
+	const getBucket = (
+		provider: string,
+		network: string,
+		assetId: string,
+		currency: string,
+		day: string,
+	): MutableInflowBucket => {
+		const key = `${provider}\0${network}\0${assetId}\0${currency}\0${day}`;
+		const existing = buckets.get(key);
+		if (existing) return existing;
+		const created: MutableInflowBucket = {
+			provider,
+			network,
+			assetId,
+			currency,
+			day,
+			settledGroup: { count: 0, baseUnits: 0n },
+			ignoredGroup: { count: 0, baseUnits: 0n },
+			droppedGroup: { count: 0, baseUnits: 0n },
+			suspenseGroup: { count: 0, baseUnits: 0n, oldestOccurredAt: null },
+			settled: 0,
+			clearingDebits: 0,
+			receiptIds: new Set(),
+			entryIds: new Set(),
+		};
+		buckets.set(key, created);
+		return created;
+	};
+
+	const receiptById = new Map<string, InflowReceiptInput>();
+	for (const receipt of snapshot.receipts) {
+		receiptById.set(receipt.id, receipt);
+		const currency = receipt.settledCurrency ?? receipt.currency;
+		if (inRange(receipt.occurredAt, range)) {
+			const bucket = getBucket(
+				receipt.provider,
+				receipt.network,
+				receipt.assetId,
+				currency,
+				utcDayKey(receipt.occurredAt),
+			);
+			const baseUnits = BigInt(receipt.assetAmount);
+			if (receipt.status === "SETTLED") {
+				bucket.settledGroup.count += 1;
+				bucket.settledGroup.baseUnits += baseUnits;
+			} else if (receipt.status === "IGNORED") {
+				bucket.ignoredGroup.count += 1;
+				bucket.ignoredGroup.baseUnits += baseUnits;
+			} else if (receipt.status === "DROPPED") {
+				bucket.droppedGroup.count += 1;
+				bucket.droppedGroup.baseUnits += baseUnits;
+			} else if (SUSPENSE_RECEIPT_STATUSES.has(receipt.status)) {
+				bucket.suspenseGroup.count += 1;
+				bucket.suspenseGroup.baseUnits += baseUnits;
+				if (
+					bucket.suspenseGroup.oldestOccurredAt === null ||
+					receipt.occurredAt.getTime() <
+						bucket.suspenseGroup.oldestOccurredAt.getTime()
+				) {
+					bucket.suspenseGroup.oldestOccurredAt = receipt.occurredAt;
+				}
+			}
+		}
+		if (
+			receipt.status === "SETTLED" &&
+			receipt.settledAt !== null &&
+			inRange(receipt.settledAt, range)
+		) {
+			const bucket = getBucket(
+				receipt.provider,
+				receipt.network,
+				receipt.assetId,
+				currency,
+				utcDayKey(receipt.settledAt),
+			);
+			bucket.settled += receipt.settledAmount ?? receipt.amount;
+			bucket.receiptIds.add(receipt.id);
+		}
+	}
+
+	const allocationsByIntent = new Map<string, InflowAllocationInput[]>();
+	for (const allocation of snapshot.allocations) {
+		const list = allocationsByIntent.get(allocation.paymentIntentId);
+		if (list) list.push(allocation);
+		else allocationsByIntent.set(allocation.paymentIntentId, [allocation]);
+	}
+
+	const attemptByIntent = new Map<string, InflowAttemptFallbackInput>();
+	for (const attempt of snapshot.attempts ?? []) {
+		if (!attemptByIntent.has(attempt.paymentIntentId)) {
+			attemptByIntent.set(attempt.paymentIntentId, attempt);
+		}
+	}
+
+	const correctionRefundToIntent = new Map(
+		snapshot.correctionRefunds.map((refund) => [
+			refund.id,
+			refund.paymentIntentId,
+		]),
+	);
+
+	for (const entry of snapshot.clearingEntries) {
+		if (!inRange(entry.createdAt, range)) continue;
+		const day = utcDayKey(entry.createdAt);
+		if (entry.direction === "DEBIT") {
+			if (entry.sourceType === "customer_balance_transaction") continue;
+			const linked =
+				entry.sourceType === "payment_intent"
+					? (allocationsByIntent.get(entry.sourceId) ?? [])
+					: [];
+			const resolvedReceipts = linked
+				.map((allocation) => receiptById.get(allocation.receiptId))
+				.filter((receipt): receipt is InflowReceiptInput => Boolean(receipt));
+			const primary = resolvedReceipts[0];
+			const attempt =
+				entry.sourceType === "payment_intent"
+					? attemptByIntent.get(entry.sourceId)
+					: undefined;
+			const bucket = getBucket(
+				primary?.provider ?? entry.provider ?? "UNKNOWN",
+				primary?.network ?? attempt?.network ?? "unknown",
+				primary?.assetId ?? attempt?.assetId ?? entry.currency,
+				entry.currency,
+				day,
+			);
+			bucket.clearingDebits += entry.amount;
+			bucket.entryIds.add(entry.id);
+			for (const receipt of resolvedReceipts) {
+				bucket.receiptIds.add(receipt.id);
+			}
+			continue;
+		}
+		if (entry.sourceType !== "refund") continue;
+		const intentId = correctionRefundToIntent.get(entry.sourceId);
+		if (!intentId) continue;
+		const linked = allocationsByIntent.get(intentId) ?? [];
+		const resolvedReceipts = linked
+			.map((allocation) => receiptById.get(allocation.receiptId))
+			.filter((receipt): receipt is InflowReceiptInput => Boolean(receipt));
+		const primary = resolvedReceipts[0];
+		const attempt = attemptByIntent.get(intentId);
+		const bucket = getBucket(
+			primary?.provider ?? entry.provider ?? "UNKNOWN",
+			primary?.network ?? attempt?.network ?? "unknown",
+			primary?.assetId ?? attempt?.assetId ?? entry.currency,
+			entry.currency,
+			day,
+		);
+		bucket.clearingDebits -= entry.amount;
+		bucket.entryIds.add(entry.id);
+		for (const receipt of resolvedReceipts) {
+			bucket.receiptIds.add(receipt.id);
+		}
+	}
+
+	return [...buckets.values()]
+		.sort(
+			(left, right) =>
+				left.day.localeCompare(right.day) ||
+				left.provider.localeCompare(right.provider) ||
+				left.network.localeCompare(right.network) ||
+				left.assetId.localeCompare(right.assetId) ||
+				left.currency.localeCompare(right.currency),
+		)
+		.map((bucket) => ({
+			provider: bucket.provider,
+			network: bucket.network,
+			assetId: bucket.assetId,
+			currency: bucket.currency,
+			day: bucket.day,
+			receipts: {
+				settled: bucket.settledGroup,
+				ignored: bucket.ignoredGroup,
+				dropped: bucket.droppedGroup,
+				suspense: bucket.suspenseGroup,
+			},
+			settled: bucket.settled,
+			clearingDebits: bucket.clearingDebits,
+			difference: bucket.settled - bucket.clearingDebits,
+			receiptIds: [...bucket.receiptIds].sort(),
+			entryIds: [...bucket.entryIds].sort(),
+		}));
+};
+
+const INFLOW_LOOKUP_BATCH = 500;
+
+const chunkIds = (ids: readonly string[]): string[][] => {
+	const unique = [...new Set(ids)];
+	const chunks: string[][] = [];
+	for (let index = 0; index < unique.length; index += INFLOW_LOOKUP_BATCH) {
+		chunks.push(unique.slice(index, index + INFLOW_LOOKUP_BATCH));
+	}
+	return chunks;
+};
+
+const readDateCell = (
+	value: Date | string | number | bigint | boolean | null | undefined,
+): Date | null => {
+	if (value === null || value === undefined) return null;
+	if (value instanceof Date) return value;
+	return parseUtcTimestamp(String(value));
+};
+
+export const reconcileInflows = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+	range: InflowReconciliationRange,
+): Promise<InflowReconciliationRow[]> => {
+	const { findAll } = getAdapterOperations(adapter);
+	const [clearingEntries, occurredReceipts, settledReceipts] =
+		await Promise.all([
+			findAll("ledger_entries", [
+				{ field: "account", value: LedgerAccount.PROVIDER_CLEARING },
+				{ field: "created_at", value: range.from, operator: "gte" },
+				{ field: "created_at", value: range.to, operator: "lt" },
+			]),
+			findAll("payment_receipts", [
+				{ field: "occurred_at", value: range.from, operator: "gte" },
+				{ field: "occurred_at", value: range.to, operator: "lt" },
+			]),
+			findAll("payment_receipts", [
+				{ field: "settled_at", value: range.from, operator: "gte" },
+				{ field: "settled_at", value: range.to, operator: "lt" },
+			]),
+		]);
+
+	const clearingIntentIds: string[] = [];
+	const clearingRefundIds: string[] = [];
+	for (const entry of clearingEntries) {
+		if (
+			entry.direction === LedgerDirection.DEBIT &&
+			entry.source_type === "payment_intent"
+		) {
+			clearingIntentIds.push(String(entry.source_id));
+		} else if (
+			entry.direction === LedgerDirection.CREDIT &&
+			entry.source_type === "refund"
+		) {
+			clearingRefundIds.push(String(entry.source_id));
+		}
+	}
+
+	const correctionRefunds: Awaited<ReturnType<typeof findAll<"refunds">>> = [];
+	for (const batch of chunkIds(clearingRefundIds)) {
+		const rows = await findAll("refunds", [
+			{ field: "id", value: batch, operator: "in" },
+			{ field: "status", value: RefundStatus.SUCCEEDED },
+			{ field: "reason", value: RefundReason.RESOLUTION_CORRECTION },
+		]);
+		correctionRefunds.push(...rows);
+	}
+
+	const relevantIntentIds = [
+		...clearingIntentIds,
+		...correctionRefunds.map((row) => String(row.payment_intent_id)),
+	];
+	const allocations: Awaited<
+		ReturnType<typeof findAll<"payment_receipt_allocations">>
+	> = [];
+	const attempts: Awaited<ReturnType<typeof findAll<"payment_attempts">>> = [];
+	for (const batch of chunkIds(relevantIntentIds)) {
+		const [allocBatch, attemptBatch] = await Promise.all([
+			findAll("payment_receipt_allocations", [
+				{ field: "payment_intent_id", value: batch, operator: "in" },
+			]),
+			findAll("payment_attempts", [
+				{ field: "payment_intent_id", value: batch, operator: "in" },
+			]),
+		]);
+		allocations.push(...allocBatch);
+		attempts.push(...attemptBatch);
+	}
+
+	const receiptsById = new Map<
+		string,
+		Awaited<ReturnType<typeof findAll<"payment_receipts">>>[number]
+	>();
+	for (const row of occurredReceipts) receiptsById.set(String(row.id), row);
+	for (const row of settledReceipts) receiptsById.set(String(row.id), row);
+	const missingReceiptIds = allocations
+		.map((row) => String(row.receipt_id))
+		.filter((id) => !receiptsById.has(id));
+	for (const batch of chunkIds(missingReceiptIds)) {
+		const extra = await findAll("payment_receipts", [
+			{ field: "id", value: batch, operator: "in" },
+		]);
+		for (const row of extra) receiptsById.set(String(row.id), row);
+	}
+
+	const receipts = [...receiptsById.values()];
+	return computeInflowReconciliation(
+		{
+			receipts: receipts.map((row) => ({
+				id: String(row.id),
+				provider: String(row.provider),
+				network: String(row.network),
+				assetId: String(row.asset_id),
+				assetAmount: String(row.asset_amount),
+				amount: Number(row.amount),
+				currency: String(row.currency),
+				status: String(row.status),
+				occurredAt: readDateCell(row.occurred_at) ?? new Date(0),
+				settledAt: readDateCell(row.settled_at),
+				settledAmount:
+					row.settled_amount === null || row.settled_amount === undefined
+						? null
+						: Number(row.settled_amount),
+				settledCurrency: row.settled_currency
+					? String(row.settled_currency)
+					: null,
+			})),
+			allocations: allocations.map((row) => ({
+				receiptId: String(row.receipt_id),
+				paymentIntentId: String(row.payment_intent_id),
+				amount: Number(row.amount),
+				currency: String(row.currency),
+			})),
+			clearingEntries: clearingEntries.map((row) => ({
+				id: String(row.id),
+				direction: row.direction === LedgerDirection.DEBIT ? "DEBIT" : "CREDIT",
+				amount: Number(row.amount),
+				currency: String(row.currency),
+				sourceType: String(row.source_type),
+				sourceId: String(row.source_id),
+				provider: row.provider ? String(row.provider) : null,
+				createdAt: readDateCell(row.created_at) ?? new Date(0),
+			})),
+			correctionRefunds: correctionRefunds.map((row) => ({
+				id: String(row.id),
+				paymentIntentId: String(row.payment_intent_id),
+			})),
+			attempts: attempts.map((row) => ({
+				paymentIntentId: String(row.payment_intent_id),
+				network: String(row.network),
+				assetId: String(row.asset_id),
+			})),
+		},
+		range,
+	);
+};
+
+export type InflowQueryResult = Awaited<ReturnType<QueryFn>>;
+
+export type InflowQueryFn = QueryFn;
+
+const formatSqlTimestamp = (
+	date: Date,
+	dialect: "postgres" | "mysql",
+): string =>
+	dialect === "postgres"
+		? date.toISOString()
+		: date.toISOString().slice(0, 23).replace("T", " ");
+
+const utcSelectColumn = (
+	dialect: "postgres" | "mysql",
+	column: string,
+	nullable = false,
+): string => {
+	if (dialect === "postgres") return column;
+	const formatted = `DATE_FORMAT(${column}, '%Y-%m-%dT%H:%i:%s.%fZ')`;
+	return nullable
+		? `CASE WHEN ${column} IS NULL THEN NULL ELSE ${formatted} END AS ${column}`
+		: `${formatted} AS ${column}`;
+};
+
+const inPlaceholders = (
+	dialect: "postgres" | "mysql",
+	count: number,
+	offset = 1,
+): string =>
+	Array.from({ length: count }, (_, index) =>
+		dialect === "postgres" ? `$${offset + index}` : "?",
+	).join(", ");
+
+export const reconcileInflowsWithQuery = async (
+	query: InflowQueryFn,
+	dialect: "postgres" | "mysql",
+	range: InflowReconciliationRange,
+): Promise<InflowReconciliationRow[]> => {
+	const p = (index: number) => (dialect === "postgres" ? `$${index}` : "?");
+	const fromParam = formatSqlTimestamp(range.from, dialect);
+	const toParam = formatSqlTimestamp(range.to, dialect);
+
+	const clearingRows = (
+		await query(
+			`SELECT id, direction, amount, currency, source_type, source_id, provider, ${utcSelectColumn(dialect, "created_at")} FROM ledger_entries WHERE account = 'PROVIDER_CLEARING' AND created_at >= ${p(1)} AND created_at < ${p(2)}`,
+			[fromParam, toParam],
+		)
+	).rows;
+
+	const clearingIntentIds: string[] = [];
+	const clearingRefundIds: string[] = [];
+	for (const row of clearingRows) {
+		const direction = String(row.direction);
+		const sourceType = String(row.source_type);
+		if (
+			direction === LedgerDirection.DEBIT &&
+			sourceType === "payment_intent"
+		) {
+			clearingIntentIds.push(String(row.source_id));
+		} else if (
+			direction === LedgerDirection.CREDIT &&
+			sourceType === "refund"
+		) {
+			clearingRefundIds.push(String(row.source_id));
+		}
+	}
+
+	const correctionRows: InflowQueryResult["rows"] = [];
+	for (const batch of chunkIds(clearingRefundIds)) {
+		const placeholders = inPlaceholders(dialect, batch.length);
+		const result = await query(
+			`SELECT id, payment_intent_id FROM refunds WHERE id IN (${placeholders}) AND status = 'SUCCEEDED' AND reason = 'RESOLUTION_CORRECTION'`,
+			batch,
+		);
+		correctionRows.push(...result.rows);
+	}
+
+	const relevantIntentIds = [
+		...clearingIntentIds,
+		...correctionRows.map((row) => String(row.payment_intent_id)),
+	];
+	const allocationRows: InflowQueryResult["rows"] = [];
+	const attemptRows: InflowQueryResult["rows"] = [];
+	for (const batch of chunkIds(relevantIntentIds)) {
+		const placeholders = inPlaceholders(dialect, batch.length);
+		const allocResult = await query(
+			`SELECT receipt_id, payment_intent_id, amount, currency FROM payment_receipt_allocations WHERE payment_intent_id IN (${placeholders})`,
+			batch,
+		);
+		allocationRows.push(...allocResult.rows);
+		const attemptResult = await query(
+			`SELECT payment_intent_id, network, asset_id FROM payment_attempts WHERE payment_intent_id IN (${placeholders})`,
+			batch,
+		);
+		attemptRows.push(...attemptResult.rows);
+	}
+
+	const receiptColumns = `id, provider, network, asset_id, asset_amount, amount, currency, status, ${utcSelectColumn(dialect, "occurred_at")}, ${utcSelectColumn(dialect, "settled_at", true)}, settled_amount, settled_currency`;
+	const receiptById = new Map<string, InflowQueryResult["rows"][number]>();
+	const windowReceiptRows = (
+		await query(
+			`SELECT ${receiptColumns} FROM payment_receipts WHERE (occurred_at >= ${p(1)} AND occurred_at < ${p(2)}) OR (settled_at >= ${p(3)} AND settled_at < ${p(4)})`,
+			[fromParam, toParam, fromParam, toParam],
+		)
+	).rows;
+	for (const row of windowReceiptRows) {
+		receiptById.set(String(row.id), row);
+	}
+	const missingReceiptIds = allocationRows
+		.map((row) => String(row.receipt_id))
+		.filter((id) => !receiptById.has(id));
+	for (const batch of chunkIds(missingReceiptIds)) {
+		const placeholders = inPlaceholders(dialect, batch.length);
+		const extra = await query(
+			`SELECT ${receiptColumns} FROM payment_receipts WHERE id IN (${placeholders})`,
+			batch,
+		);
+		for (const row of extra.rows) {
+			receiptById.set(String(row.id), row);
+		}
+	}
+	const receiptRows = [...receiptById.values()];
+
+	return computeInflowReconciliation(
+		{
+			receipts: receiptRows.map((row) => ({
+				id: String(row.id),
+				provider: String(row.provider),
+				network: String(row.network),
+				assetId: String(row.asset_id),
+				assetAmount: String(row.asset_amount),
+				amount: Number(row.amount),
+				currency: String(row.currency),
+				status: String(row.status),
+				occurredAt:
+					(row.occurred_at instanceof Date
+						? row.occurred_at
+						: row.occurred_at === null || row.occurred_at === undefined
+							? null
+							: parseUtcTimestamp(String(row.occurred_at))) ?? new Date(0),
+				settledAt:
+					row.settled_at instanceof Date
+						? row.settled_at
+						: row.settled_at === null || row.settled_at === undefined
+							? null
+							: parseUtcTimestamp(String(row.settled_at)),
+				settledAmount:
+					row.settled_amount === null || row.settled_amount === undefined
+						? null
+						: Number(row.settled_amount),
+				settledCurrency: row.settled_currency
+					? String(row.settled_currency)
+					: null,
+			})),
+			allocations: allocationRows.map((row) => ({
+				receiptId: String(row.receipt_id),
+				paymentIntentId: String(row.payment_intent_id),
+				amount: Number(row.amount),
+				currency: String(row.currency),
+			})),
+			clearingEntries: clearingRows.map((row) => ({
+				id: String(row.id),
+				direction:
+					String(row.direction) === LedgerDirection.DEBIT ? "DEBIT" : "CREDIT",
+				amount: Number(row.amount),
+				currency: String(row.currency),
+				sourceType: String(row.source_type),
+				sourceId: String(row.source_id),
+				provider: row.provider ? String(row.provider) : null,
+				createdAt:
+					(row.created_at instanceof Date
+						? row.created_at
+						: row.created_at === null || row.created_at === undefined
+							? null
+							: parseUtcTimestamp(String(row.created_at))) ?? new Date(0),
+			})),
+			correctionRefunds: correctionRows.map((row) => ({
+				id: String(row.id),
+				paymentIntentId: String(row.payment_intent_id),
+			})),
+			attempts: attemptRows.map((row) => ({
+				paymentIntentId: String(row.payment_intent_id),
+				network: String(row.network),
+				assetId: String(row.asset_id),
+			})),
+		},
+		range,
+	);
+};
+
+export const checkReceiptAllocationInvariants = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+): Promise<Violation[]> => {
+	const { findAll } = getAdapterOperations(adapter);
+	const [
+		clearingEntries,
+		receipts,
+		allocations,
+		attempts,
+		intents,
+		correctionRefunds,
+	] = await Promise.all([
+		findAll("ledger_entries", [
+			{ field: "account", value: LedgerAccount.PROVIDER_CLEARING },
+		]),
+		findAll("payment_receipts"),
+		findAll("payment_receipt_allocations"),
+		findAll("payment_attempts"),
+		findAll("payment_intents"),
+		findAll("refunds", [
+			{ field: "status", value: RefundStatus.SUCCEEDED },
+			{ field: "reason", value: RefundReason.RESOLUTION_CORRECTION },
+		]),
+	]);
+
+	const ledgerLegs: LedgerLeg[] = clearingEntries.map((entry) => ({
+		entryGroupId: String(entry.entry_group_id),
+		account: LedgerAccount.PROVIDER_CLEARING,
+		direction: entry.direction === LedgerDirection.DEBIT ? "DEBIT" : "CREDIT",
+		amount: Number(entry.amount),
+		currency: String(entry.currency),
+		sourceType: String(entry.source_type),
+		sourceId: String(entry.source_id),
+		provider: entry.provider ? String(entry.provider) : null,
+	}));
+
+	const paymentReceipts: PaymentReceiptRow[] = receipts.map((row) => ({
+		id: String(row.id),
+		paymentIntentId: row.payment_intent_id
+			? String(row.payment_intent_id)
+			: null,
+		status: String(row.status),
+		settledAmount:
+			row.settled_amount === null || row.settled_amount === undefined
+				? null
+				: Number(row.settled_amount),
+		settledCurrency: row.settled_currency ? String(row.settled_currency) : null,
+	}));
+
+	const paymentReceiptAllocations: PaymentReceiptAllocationRow[] =
+		allocations.map((row) => ({
+			receiptId: String(row.receipt_id),
+			paymentIntentId: String(row.payment_intent_id),
+			attemptId: row.attempt_id ? String(row.attempt_id) : null,
+			amount: Number(row.amount),
+			currency: String(row.currency),
+		}));
+
+	const refunds: RefundRow[] = correctionRefunds.map((row) => ({
+		id: String(row.id),
+		paymentIntentId: String(row.payment_intent_id),
+		status: String(row.status),
+		reason: String(row.reason),
+		amount: Number(row.amount),
+		currency: String(row.currency),
+	}));
+
+	return checkInvariants(
+		{
+			ledgerLegs,
+			paymentReceipts,
+			paymentReceiptAllocations,
+			paymentAttempts: attempts.map((row) => ({
+				id: String(row.id),
+				paymentIntentId: String(row.payment_intent_id),
+				status: String(row.status),
+				receiptId: row.receipt_id ? String(row.receipt_id) : null,
+			})),
+			paymentIntents: intents.map((row) => ({
+				id: String(row.id),
+				status: String(row.status),
+				amount: Number(row.amount),
+				invoiceId: row.invoice_id ? String(row.invoice_id) : null,
+				kind: isBalanceFundingIntent({ metadata: row.metadata })
+					? "balance_funding"
+					: null,
+			})),
+			refunds,
+		},
+		[clearingDebitHasReceipt, receiptAllocationsMatch, oneCapturePerSource],
+	);
 };

@@ -54,6 +54,7 @@ export * from "./tables/payment-attempts";
 export * from "./tables/payment-attempt-match-keys";
 export * from "./tables/payment-instance-state";
 export * from "./tables/payment-methods";
+export * from "./tables/payment-receipt-allocations";
 export * from "./tables/payment-receipts";
 export * from "./tables/payment-reservation-groups";
 export * from "./tables/payout-limit-locks";

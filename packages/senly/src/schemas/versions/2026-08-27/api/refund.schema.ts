@@ -9,7 +9,13 @@ import { publishedCurrencySchema } from "./published-currency";
 import { publishedProviderSchema } from "./published-provider";
 
 const PaymentProviderSchema = publishedProviderSchema;
-const RefundReasonSchema = z.enum(RefundReason);
+const RefundReasonSchema = z.enum([
+	RefundReason.REQUESTED_BY_CUSTOMER,
+	RefundReason.DUPLICATE,
+	RefundReason.FRAUDULENT,
+	RefundReason.OTHER,
+	RefundReason.EXTERNAL_REVERSAL,
+]);
 const RefundStatusSchema = z.enum(RefundStatus);
 const RefundIdSchema = publicIdSchema("ref");
 const PaymentIntentIdSchema = publicIdSchema("pi");

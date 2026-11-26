@@ -110,6 +110,8 @@ import type {
 	DbPaymentMethod,
 	DbPaymentMethodInsert,
 	DbPaymentReceipt,
+	DbPaymentReceiptAllocation,
+	DbPaymentReceiptAllocationInsert,
 	DbPaymentReceiptInsert,
 	DbPaymentReservationGroup,
 	DbPaymentReservationGroupInsert,
@@ -566,6 +568,11 @@ export type ModelMap = {
 		select: DbPaymentReceipt;
 		insert: DbPaymentReceiptInsert;
 		update: DefaultUpdate<DbPaymentReceiptInsert>;
+	};
+	payment_receipt_allocations: {
+		select: DbPaymentReceiptAllocation;
+		insert: DbPaymentReceiptAllocationInsert;
+		update: DefaultUpdate<DbPaymentReceiptAllocationInsert>;
 	};
 	provider_callbacks: {
 		select: DbProviderCallback;

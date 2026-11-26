@@ -52,6 +52,7 @@ import { paymentInstanceStateSchema } from "./payment-instance-state";
 import { paymentIntentSchema } from "./payment-intents";
 import { paymentLinkSchema } from "./payment-links";
 import { paymentMethodSchema } from "./payment-methods";
+import { paymentReceiptAllocationSchema } from "./payment-receipt-allocations";
 import { paymentReceiptSchema } from "./payment-receipts";
 import { paymentReservationGroupSchema } from "./payment-reservation-groups";
 import { payoutLimitLockSchema } from "./payout-limit-locks";
@@ -136,6 +137,7 @@ export { paymentAttemptSchema } from "./payment-attempts";
 export { paymentInstanceStateSchema } from "./payment-instance-state";
 export { paymentIntentSchema } from "./payment-intents";
 export { paymentMethodSchema } from "./payment-methods";
+export { paymentReceiptAllocationSchema } from "./payment-receipt-allocations";
 export { paymentReceiptSchema } from "./payment-receipts";
 export { paymentReservationGroupSchema } from "./payment-reservation-groups";
 export { payoutLimitLockSchema } from "./payout-limit-locks";
@@ -212,6 +214,7 @@ export const tables_2026_08_27 = {
 	providerWatchCursorSchema: providerWatchCursorSchema,
 	transactionSchema: transactionSchema,
 	paymentReceiptSchema: paymentReceiptSchema,
+	paymentReceiptAllocationSchema: paymentReceiptAllocationSchema,
 	providerEventRecordSchema: providerEventRecordSchema,
 	agentQuoteSchema: agentQuoteSchema,
 	agentOrderSchema: agentOrderSchema,

@@ -419,17 +419,101 @@ export const feesAndFloatNeedPayoutPort: Invariant = {
 	},
 };
 
+const resolveCorrectionCreditsByIntent = (
+	snapshot: Snapshot,
+): Map<string, number> => {
+	const totals = new Map<string, number>();
+	if (snapshot.correctionCredits !== undefined) {
+		for (const credit of snapshot.correctionCredits) {
+			totals.set(
+				credit.paymentIntentId,
+				(totals.get(credit.paymentIntentId) ?? 0) + credit.amount,
+			);
+		}
+		return totals;
+	}
+	const correctionRefunds = (snapshot.refunds ?? []).filter(
+		(refund) =>
+			refund.status === "SUCCEEDED" &&
+			refund.reason === "RESOLUTION_CORRECTION",
+	);
+	if (correctionRefunds.length === 0) return totals;
+	if (snapshot.ledgerLegs !== undefined) {
+		const refundToIntent = new Map(
+			correctionRefunds.map((refund) => [refund.id, refund.paymentIntentId]),
+		);
+		for (const leg of snapshot.ledgerLegs) {
+			if (
+				leg.sourceType !== "refund" ||
+				leg.account !== "PROVIDER_CLEARING" ||
+				leg.direction !== "CREDIT"
+			) {
+				continue;
+			}
+			const intentId = refundToIntent.get(leg.sourceId);
+			if (!intentId) continue;
+			totals.set(intentId, (totals.get(intentId) ?? 0) + leg.amount);
+		}
+		return totals;
+	}
+	for (const refund of correctionRefunds) {
+		totals.set(
+			refund.paymentIntentId,
+			(totals.get(refund.paymentIntentId) ?? 0) + (refund.amount ?? 0),
+		);
+	}
+	return totals;
+};
+
 export const clearingDebitHasReceipt: Invariant = {
 	id: "I20_CLEARING_DEBIT_HAS_RECEIPT",
 	severity: "CRITICAL",
 	check: (snapshot) => {
 		const legs = snapshot.ledgerLegs;
-		const attempts = snapshot.paymentAttempts;
 		const receipts = snapshot.paymentReceipts;
-		if (!legs || !attempts || !receipts) return [];
+		if (!legs || !receipts) return [];
 		const receiptById = new Map(
 			receipts.map((receipt) => [receipt.id, receipt]),
 		);
+		const allocations = snapshot.paymentReceiptAllocations;
+		if (allocations !== undefined) {
+			const settledIntents = new Set<string>();
+			for (const allocation of allocations) {
+				if (receiptById.get(allocation.receiptId)?.status === "SETTLED") {
+					settledIntents.add(allocation.paymentIntentId);
+				}
+			}
+			const violations: Violation[] = [];
+			for (const leg of legs) {
+				if (leg.account !== "PROVIDER_CLEARING" || leg.direction !== "DEBIT") {
+					continue;
+				}
+				if (leg.sourceType === "customer_balance_transaction") {
+					continue;
+				}
+				if (
+					leg.sourceType !== "payment_intent" ||
+					!settledIntents.has(leg.sourceId)
+				) {
+					violations.push({
+						invariant: "I20_CLEARING_DEBIT_HAS_RECEIPT",
+						severity: "CRITICAL",
+						detail:
+							"PROVIDER_CLEARING debit does not resolve to a SETTLED receipt through an allocation row",
+						evidence: {
+							entryGroupId: leg.entryGroupId,
+							sourceType: leg.sourceType,
+							sourceId: leg.sourceId,
+							amount: leg.amount,
+							currency: leg.currency,
+						},
+					});
+				}
+			}
+			return violations;
+		}
+		const attempts = snapshot.paymentAttempts;
+		if (!attempts) return [];
 		const settledIntentIds = new Set(
 			receipts.flatMap((receipt) =>
 				receipt.status === "SETTLED" && receipt.paymentIntentId !== null
@@ -487,6 +571,243 @@ export const clearingDebitHasReceipt: Invariant = {
 					},
 				});
 			}
+		}
+		return violations;
+	},
+};
+
+const apportionCorrectionCredits = (
+	allocations: readonly NonNullable<
+		Snapshot["paymentReceiptAllocations"]
+	>[number][],
+	correctionsByIntent: ReadonlyMap<string, number>,
+): Map<NonNullable<Snapshot["paymentReceiptAllocations"]>[number], number> => {
+	const byIntent = new Map<
+		string,
+		NonNullable<Snapshot["paymentReceiptAllocations"]>[number][]
+	>();
+	for (const allocation of allocations) {
+		const bucket = byIntent.get(allocation.paymentIntentId);
+		if (bucket) bucket.push(allocation);
+		else byIntent.set(allocation.paymentIntentId, [allocation]);
+	}
+	const shares = new Map<
+		NonNullable<Snapshot["paymentReceiptAllocations"]>[number],
+		number
+	>();
+	for (const [intentId, rows] of byIntent) {
+		const ordered = [...rows].sort((left, right) =>
+			left.receiptId.localeCompare(right.receiptId),
+		);
+		let remaining = correctionsByIntent.get(intentId) ?? 0;
+		for (let index = 0; index < ordered.length; index += 1) {
+			const row = ordered[index]!;
+			const share =
+				index === ordered.length - 1
+					? remaining
+					: Math.min(row.amount, Math.max(0, remaining));
+			remaining -= share;
+			shares.set(row, share);
+		}
+	}
+	return shares;
+};
+
+export const receiptAllocationsMatch: Invariant = {
+	id: "I27_RECEIPT_ALLOCATIONS_MATCH",
+	severity: "CRITICAL",
+	check: (snapshot) => {
+		const receipts = snapshot.paymentReceipts;
+		const allocations = snapshot.paymentReceiptAllocations;
+		if (!receipts || !allocations) return [];
+		const corrections = resolveCorrectionCreditsByIntent(snapshot);
+		const correctionShares = apportionCorrectionCredits(
+			allocations,
+			corrections,
+		);
+		const byReceipt = new Map<
+			string,
+			NonNullable<Snapshot["paymentReceiptAllocations"]>[number][]
+		>();
+		for (const allocation of allocations) {
+			const bucket = byReceipt.get(allocation.receiptId);
+			if (bucket) bucket.push(allocation);
+			else byReceipt.set(allocation.receiptId, [allocation]);
+		}
+		const violations: Violation[] = [];
+		for (const receipt of receipts) {
+			const rows = byReceipt.get(receipt.id) ?? [];
+			let allocatedTotal = 0;
+			let correctionTotal = 0;
+			for (const row of rows) {
+				allocatedTotal += row.amount;
+				correctionTotal += correctionShares.get(row) ?? 0;
+				if (
+					receipt.settledCurrency &&
+					row.currency !== receipt.settledCurrency
+				) {
+					violations.push({
+						invariant: "I27_RECEIPT_ALLOCATIONS_MATCH",
+						severity: "CRITICAL",
+						detail:
+							"receipt allocation currency does not match receipt settled_currency",
+						evidence: {
+							receiptId: receipt.id,
+							paymentIntentId: row.paymentIntentId,
+							allocationCurrency: row.currency,
+							settledCurrency: receipt.settledCurrency,
+						},
+					});
+				}
+			}
+			const netAllocated = allocatedTotal - correctionTotal;
+			if (receipt.status === "SETTLED") {
+				if (
+					receipt.settledAmount === null ||
+					receipt.settledAmount === undefined ||
+					receipt.settledCurrency === null ||
+					receipt.settledCurrency === undefined ||
+					receipt.settledCurrency === ""
+				) {
+					violations.push({
+						invariant: "I27_RECEIPT_ALLOCATIONS_MATCH",
+						severity: "CRITICAL",
+						detail:
+							"settled receipt is missing settled_amount or settled_currency",
+						evidence: {
+							receiptId: receipt.id,
+							settledAmount: receipt.settledAmount ?? null,
+							settledCurrency: receipt.settledCurrency ?? null,
+							netAllocated,
+						},
+					});
+				} else if (netAllocated !== receipt.settledAmount) {
+					violations.push({
+						invariant: "I27_RECEIPT_ALLOCATIONS_MATCH",
+						severity: "CRITICAL",
+						detail:
+							"receipt settled_amount disagrees with allocations net of correction credits",
+						evidence: {
+							receiptId: receipt.id,
+							settledAmount: receipt.settledAmount,
+							netAllocated,
+							allocatedTotal,
+							correctionTotal,
+						},
+					});
+				}
+			} else if (netAllocated !== 0) {
+				violations.push({
+					invariant: "I27_RECEIPT_ALLOCATIONS_MATCH",
+					severity: "CRITICAL",
+					detail: "non-settled receipt has non-zero net allocations",
+					evidence: {
+						receiptId: receipt.id,
+						status: receipt.status,
+						netAllocated,
+					},
+				});
+			}
+		}
+		return violations;
+	},
+};
+
+export const oneCapturePerSource: Invariant = {
+	id: "I28_ONE_CAPTURE_PER_SOURCE",
+	severity: "CRITICAL",
+	check: (snapshot) => {
+		const violations: Violation[] = [];
+		if (snapshot.ledgerLegs) {
+			const counts = new Map<string, number>();
+			for (const leg of snapshot.ledgerLegs) {
+				if (leg.account !== "PROVIDER_CLEARING" || leg.direction !== "DEBIT") {
+					continue;
+				}
+				const key = `${leg.sourceType}:${leg.sourceId}`;
+				counts.set(key, (counts.get(key) ?? 0) + 1);
+			}
+			for (const [source, count] of counts) {
+				if (count > 1) {
+					violations.push({
+						invariant: "I28_ONE_CAPTURE_PER_SOURCE",
+						severity: "CRITICAL",
+						detail:
+							"source posted more than one PROVIDER_CLEARING debit capture",
+						evidence: { source, captureCount: count },
+					});
+				}
+			}
+		}
+		const allocations = snapshot.paymentReceiptAllocations;
+		if (!allocations) return violations;
+		const corrections = resolveCorrectionCreditsByIntent(snapshot);
+		const correctionShares = apportionCorrectionCredits(
+			allocations,
+			corrections,
+		);
+		const receiptById = new Map(
+			(snapshot.paymentReceipts ?? []).map((receipt) => [receipt.id, receipt]),
+		);
+		const intentKindById = new Map(
+			(snapshot.paymentIntents ?? []).map((intent) => [
+				intent.id,
+				intent.kind ?? null,
+			]),
+		);
+		const byReceipt = new Map<
+			string,
+			NonNullable<Snapshot["paymentReceiptAllocations"]>[number][]
+		>();
+		for (const allocation of allocations) {
+			const bucket = byReceipt.get(allocation.receiptId);
+			if (bucket) bucket.push(allocation);
+			else byReceipt.set(allocation.receiptId, [allocation]);
+		}
+		for (const [receiptId, rows] of byReceipt) {
+			const uncanceled = rows.filter(
+				(row) => (correctionShares.get(row) ?? 0) < row.amount,
+			);
+			if (uncanceled.length <= 1) continue;
+			const settledAmount = receiptById.get(receiptId)?.settledAmount ?? null;
+			const uncanceledTotal = uncanceled.reduce(
+				(sum, row) => sum + row.amount,
+				0,
+			);
+			const knownKinds = uncanceled.every((row) =>
+				intentKindById.has(row.paymentIntentId),
+			);
+			if (knownKinds) {
+				const balanceFundingCount = uncanceled.filter(
+					(row) =>
+						intentKindById.get(row.paymentIntentId) === "balance_funding",
+				).length;
+				const captureCount = uncanceled.length - balanceFundingCount;
+				const validExcessSplit =
+					captureCount === 1 &&
+					balanceFundingCount === 1 &&
+					(settledAmount === null || uncanceledTotal === settledAmount);
+				if (validExcessSplit) continue;
+			} else if (
+				uncanceled.length === 2 &&
+				settledAmount !== null &&
+				uncanceledTotal === settledAmount
+			) {
+				continue;
+			}
+			violations.push({
+				invariant: "I28_ONE_CAPTURE_PER_SOURCE",
+				severity: "CRITICAL",
+				detail:
+					"receipt has more than one uncanceled capture allocation net of correction credits",
+				evidence: {
+					receiptId,
+					uncanceledCount: uncanceled.length,
+					uncanceledIntents: uncanceled.map((row) => row.paymentIntentId),
+					uncanceledTotal,
+					settledAmount,
+				},
+			});
 		}
 		return violations;
 	},
@@ -1775,6 +2096,8 @@ export const ALL_INVARIANTS: readonly Invariant[] = [
 	balanceRederivation,
 	perCurrencyConservation,
 	noCrossCurrencyApplication,
+	receiptAllocationsMatch,
+	oneCapturePerSource,
 ];
 
 export const checkInvariants = (

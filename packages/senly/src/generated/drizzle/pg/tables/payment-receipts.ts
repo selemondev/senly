@@ -90,6 +90,8 @@ export const paymentReceiptSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		settledAmount: bigint("settled_amount", { mode: "number" }),
+		settledCurrency: varchar("settled_currency", { length: 3 }),
 		reviewReason: varchar("review_reason", { length: 64 }),
 		raw: jsonb("raw"),
 		createdAt: timestamp("created_at", {
@@ -139,5 +141,21 @@ export const paymentReceiptSchema: any = pgTable(
 			table.providerTransactionId,
 		),
 		check("payment_receipts_amount_check", sql.raw('"amount" > 0')),
+		check(
+			"payment_receipts_settled_amount_check",
+			sql.raw('("settled_amount" IS NULL) OR ("settled_amount" > 0)'),
+		),
+		check(
+			"payment_receipts_settled_currency_check",
+			sql.raw(
+				'("settled_currency" IS NULL) OR ("settled_currency" ~ \'^[A-Z]{3}$\')',
+			),
+		),
+		check(
+			"payment_receipts_settled_pair_check",
+			sql.raw(
+				'(("settled_amount" IS NULL) AND ("settled_currency" IS NULL)) OR (("settled_amount" IS NOT NULL) AND ("settled_currency" IS NOT NULL))',
+			),
+		),
 	],
 );

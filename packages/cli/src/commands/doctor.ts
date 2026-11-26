@@ -12,6 +12,7 @@ import {
 	LossyDecimalError,
 	openPoolReader,
 	type ProvidersReport,
+	reconcileInflowsWithQuery,
 	refuseLossyDecimals,
 	type SenlyOptions,
 } from "@senly/core";
@@ -91,6 +92,7 @@ export const CHECK_IDS = [
 	"sharedEndpoints",
 	"instanceMode",
 	"providerReport",
+	"receipts",
 	"tunnel",
 	"route",
 ] as const;
@@ -132,6 +134,7 @@ export interface DoctorDeps {
 	checkProviderNetworks?: typeof checkProviderNetworks;
 	pingRedis?: (input: RedisPingInput) => Promise<void>;
 	fetch?: Fetcher;
+	now?: Date;
 }
 
 const ROUTE_PROBE = "/reference";
@@ -164,6 +167,7 @@ const TITLES = {
 	sharedEndpoints: "Shared endpoint secrets",
 	instanceMode: "Instance mode",
 	providerReport: "Providers",
+	receipts: "Receipts",
 	tunnel: "Tunnel",
 	route: "Routes",
 } satisfies Record<CheckId, string>;
@@ -1083,8 +1087,92 @@ const checkBalanceDrift = async (
 	});
 };
 
+const RECEIPT_INFLOW_LOOKBACK_DAYS = 7;
+const DAY_MS = 86_400_000;
+
+const checkReceiptInflows = async (
+	database: Database,
+	live: LiveSchema,
+	referenceNow: Date,
+): Promise<Check> => {
+	const required = [
+		"payment_receipts",
+		"payment_receipt_allocations",
+		"payment_attempts",
+		"ledger_entries",
+		"refunds",
+	];
+	const present = new Set(live.tables.map((table) => table.name));
+	if (required.some((name) => !present.has(name))) {
+		return pass(
+			"receipts",
+			`No receipt inflow differences in the last ${RECEIPT_INFLOW_LOOKBACK_DAYS} closed days`,
+		);
+	}
+	const to = new Date(
+		Date.UTC(
+			referenceNow.getUTCFullYear(),
+			referenceNow.getUTCMonth(),
+			referenceNow.getUTCDate(),
+		),
+	);
+	const from = new Date(to.getTime() - RECEIPT_INFLOW_LOOKBACK_DAYS * DAY_MS);
+	try {
+		const rows = await within(
+			database.withConnection((query) =>
+				reconcileInflowsWithQuery(query, database.dialect, { from, to }),
+			),
+			DATABASE_TIMEOUT_MS,
+			`No answer within ${DATABASE_TIMEOUT_MS / 1000}s`,
+		);
+		const findings: Finding[] = rows
+			.filter((row) => row.difference !== 0)
+			.map((row) => {
+				const ids = [
+					row.receiptIds.length > 0
+						? `receipts: ${row.receiptIds.join(", ")}`
+						: "",
+					row.entryIds.length > 0 ? `entries: ${row.entryIds.join(", ")}` : "",
+				]
+					.filter(Boolean)
+					.join("; ");
+				return {
+					code: "inflow_difference",
+					status: "fail" as const,
+					file: null,
+					line: null,
+					variables: [],
+					message: `${row.day} ${row.provider} ${row.network} ${row.assetId} (${row.currency}): settled ${row.settled} differs from clearing debits ${row.clearingDebits} by ${row.difference}${ids ? ` (${ids})` : ""}.`,
+					next: [],
+					docs: null,
+					userActionRequired: true,
+				};
+			});
+		if (findings.length > 0) {
+			return {
+				id: "receipts",
+				status: "fail",
+				message: `${findings.length} inflow difference ${findings.length === 1 ? "finding" : "findings"} in the last ${RECEIPT_INFLOW_LOOKBACK_DAYS} closed days`,
+				findings,
+				fix: "inspect the named receipts and ledger entries and record a correcting posting if needed",
+			};
+		}
+		return pass(
+			"receipts",
+			`No receipt inflow differences in the last ${RECEIPT_INFLOW_LOOKBACK_DAYS} closed days`,
+		);
+	} catch (error) {
+		return {
+			id: "receipts",
+			status: "fail",
+			message: `Couldn't reconcile receipt inflows: ${describeError(error)}`,
+			fix: `check the database connection, then rerun ${rerun()}`,
+		};
+	}
+};
+
 interface DatabaseChecks {
-	checks: [Check, Check, Check, Check, Check, Check];
+	checks: [Check, Check, Check, Check, Check, Check, Check];
 	storedMode: InstanceMode | null | undefined;
 }
 
@@ -1127,6 +1215,7 @@ const checkDatabase = async (
 					"the database isn't connected",
 					notConnected,
 				),
+				skipped("receipts", "the database isn't connected", notConnected),
 			],
 		};
 	}
@@ -1181,6 +1270,7 @@ const checkDatabase = async (
 					"the database isn't connected",
 					notConnected,
 				),
+				skipped("receipts", "the database isn't connected", notConnected),
 			],
 		};
 	}
@@ -1220,9 +1310,10 @@ const checkDatabase = async (
 	const migration = await checkMigration(database, config);
 	const storedMode = await readInstanceMode(database).catch(() => undefined);
 	const schemaFix = `fix the schema check, then rerun ${rerun()}`;
-	const schemaBehind: [Check, Check] = [
+	const schemaBehind: [Check, Check, Check] = [
 		skipped("endpointSecrets", "the schema isn't up to date", schemaFix),
 		skipped("sharedEndpoints", "the schema isn't up to date", schemaFix),
+		skipped("receipts", "the schema isn't up to date", schemaFix),
 	];
 	try {
 		const plan = diffSchema({
@@ -1247,6 +1338,7 @@ const checkDatabase = async (
 							)
 						: await checkEndpointSecrets(database, secret),
 					await checkSharedEndpoints(database),
+					await checkReceiptInflows(database, live, deps.now ?? new Date()),
 				],
 			};
 		}
@@ -1444,6 +1536,7 @@ export const runChecks = async (opts: {
 			skipped("sharedEndpoints", "the config didn't load", fix),
 			skipped("instanceMode", "the config didn't load", fix),
 			skipped("providerReport", "the config didn't load", fix),
+			skipped("receipts", "the config didn't load", fix),
 			skipped("tunnel", "the config didn't load", fix),
 			skipped("route", "the config didn't load", fix),
 		);
@@ -1459,6 +1552,7 @@ export const runChecks = async (opts: {
 			migration,
 			endpointSecrets,
 			sharedEndpoints,
+			receipts,
 		],
 		storedMode,
 	} = await checkDatabase(config, shown, instanceSecret(env, config), deps);
@@ -1483,6 +1577,7 @@ export const runChecks = async (opts: {
 				)
 			: checkInstanceMode(storedMode, report),
 		providerReport,
+		receipts,
 		await checkTunnel(env, config, deps),
 		await checkRoute(config),
 	);

@@ -185,6 +185,8 @@ describe("invariant spec", () => {
 			"I24_VAT_CONSERVATION_ACCRUAL",
 			"I25_BALANCE_REDERIVATION",
 			"I26_NO_CROSS_CURRENCY_APPLICATION",
+			"I27_RECEIPT_ALLOCATIONS_MATCH",
+			"I28_ONE_CAPTURE_PER_SOURCE",
 			"I2_ONE_TO_ONE_SETTLEMENT",
 			"I3_TERMINAL_MONOTONICITY",
 			"I4_IDEMPOTENCY",
@@ -915,6 +917,336 @@ describe("I20 — clearingDebitHasReceipt", () => {
 			],
 		}).filter((v) => v.invariant === "I20_CLEARING_DEBIT_HAS_RECEIPT");
 		expect(wrongSourceType).toHaveLength(1);
+	});
+
+	it("accepts a clearing debit backed by an allocation row on a SETTLED receipt", () => {
+		expect(
+			checkInvariants({
+				ledgerLegs: clearingGroup,
+				paymentReceipts: [
+					{
+						id: "rcpt_1",
+						paymentIntentId: "pi_other",
+						status: "SETTLED",
+						settledAmount: 1000,
+						settledCurrency: "KES",
+					},
+				],
+				paymentReceiptAllocations: [
+					{
+						receiptId: "rcpt_1",
+						paymentIntentId: "pi_1",
+						attemptId: "pat_1",
+						amount: 1000,
+						currency: "KES",
+					},
+				],
+			}),
+		).toEqual([]);
+	});
+});
+
+describe("I27 — receiptAllocationsMatch and I28 — oneCapturePerSource", () => {
+	it("passes when allocations net of RESOLUTION_CORRECTION refunds match settled_amount", () => {
+		expect(
+			checkInvariants({
+				ledgerLegs: [
+					{
+						entryGroupId: "grp_1",
+						account: "PROVIDER_CLEARING",
+						direction: "DEBIT",
+						amount: 1000,
+						currency: "KES",
+						sourceType: "payment_intent",
+						sourceId: "pi_old",
+						provider: "DARAJA",
+					},
+					{
+						entryGroupId: "grp_1",
+						account: "CUSTOMER_BALANCE",
+						direction: "CREDIT",
+						amount: 1000,
+						currency: "KES",
+						sourceType: "payment_intent",
+						sourceId: "pi_old",
+					},
+					{
+						entryGroupId: "grp_2",
+						account: "PROVIDER_CLEARING",
+						direction: "DEBIT",
+						amount: 1000,
+						currency: "KES",
+						sourceType: "payment_intent",
+						sourceId: "pi_new",
+						provider: "DARAJA",
+					},
+					{
+						entryGroupId: "grp_2",
+						account: "CUSTOMER_BALANCE",
+						direction: "CREDIT",
+						amount: 1000,
+						currency: "KES",
+						sourceType: "payment_intent",
+						sourceId: "pi_new",
+					},
+					{
+						entryGroupId: "grp_corr",
+						account: "CUSTOMER_BALANCE",
+						direction: "DEBIT",
+						amount: 1000,
+						currency: "KES",
+						sourceType: "refund",
+						sourceId: "re_corr",
+					},
+					{
+						entryGroupId: "grp_corr",
+						account: "PROVIDER_CLEARING",
+						direction: "CREDIT",
+						amount: 1000,
+						currency: "KES",
+						sourceType: "refund",
+						sourceId: "re_corr",
+						provider: "DARAJA",
+					},
+				],
+				paymentReceipts: [
+					{
+						id: "rcpt_1",
+						paymentIntentId: "pi_new",
+						status: "SETTLED",
+						settledAmount: 1000,
+						settledCurrency: "KES",
+					},
+				],
+				paymentReceiptAllocations: [
+					{
+						receiptId: "rcpt_1",
+						paymentIntentId: "pi_old",
+						attemptId: null,
+						amount: 1000,
+						currency: "KES",
+					},
+					{
+						receiptId: "rcpt_1",
+						paymentIntentId: "pi_new",
+						attemptId: null,
+						amount: 1000,
+						currency: "KES",
+					},
+				],
+				refunds: [
+					{
+						id: "re_corr",
+						paymentIntentId: "pi_old",
+						amount: 1000,
+						currency: "KES",
+						status: "SUCCEEDED",
+						reason: "RESOLUTION_CORRECTION",
+					},
+				],
+			}),
+		).toEqual([]);
+	});
+
+	it("flags I27 when allocations do not match settled_amount, settled_currency is missing, or non-settled receipt has non-zero net allocation", () => {
+		const mismatch = checkInvariants({
+			paymentReceipts: [
+				{
+					id: "rcpt_1",
+					paymentIntentId: "pi_1",
+					status: "SETTLED",
+					settledAmount: 1000,
+					settledCurrency: "KES",
+				},
+			],
+			paymentReceiptAllocations: [
+				{
+					receiptId: "rcpt_1",
+					paymentIntentId: "pi_1",
+					attemptId: null,
+					amount: 800,
+					currency: "KES",
+				},
+			],
+		}).filter((v) => v.invariant === "I27_RECEIPT_ALLOCATIONS_MATCH");
+		expect(mismatch).toHaveLength(1);
+
+		const missingCurrency = checkInvariants({
+			paymentReceipts: [
+				{
+					id: "rcpt_no_cur",
+					paymentIntentId: "pi_1",
+					status: "SETTLED",
+					settledAmount: 1000,
+					settledCurrency: null,
+				},
+			],
+			paymentReceiptAllocations: [
+				{
+					receiptId: "rcpt_no_cur",
+					paymentIntentId: "pi_1",
+					attemptId: null,
+					amount: 1000,
+					currency: "KES",
+				},
+			],
+		}).filter((v) => v.invariant === "I27_RECEIPT_ALLOCATIONS_MATCH");
+		expect(missingCurrency).toHaveLength(1);
+
+		const onHeld = checkInvariants({
+			paymentReceipts: [
+				{
+					id: "rcpt_held",
+					paymentIntentId: null,
+					status: "HELD",
+				},
+			],
+			paymentReceiptAllocations: [
+				{
+					receiptId: "rcpt_held",
+					paymentIntentId: "pi_1",
+					attemptId: null,
+					amount: 1000,
+					currency: "KES",
+				},
+			],
+		}).filter((v) => v.invariant === "I27_RECEIPT_ALLOCATIONS_MATCH");
+		expect(onHeld).toHaveLength(1);
+
+		const overCorrectedNonSettled = checkInvariants({
+			paymentReceipts: [
+				{
+					id: "rcpt_over",
+					paymentIntentId: null,
+					status: "HELD",
+				},
+			],
+			paymentReceiptAllocations: [
+				{
+					receiptId: "rcpt_over",
+					paymentIntentId: "pi_over",
+					attemptId: null,
+					amount: 1000,
+					currency: "KES",
+				},
+			],
+			correctionCredits: [
+				{
+					refundId: "re_over",
+					paymentIntentId: "pi_over",
+					amount: 1500,
+					currency: "KES",
+				},
+			],
+		}).filter((v) => v.invariant === "I27_RECEIPT_ALLOCATIONS_MATCH");
+		expect(overCorrectedNonSettled).toHaveLength(1);
+	});
+
+	it("apportions a shared-intent correction credit across multiple receipts without double-subtracting", () => {
+		expect(
+			checkInvariants({
+				paymentReceipts: [
+					{
+						id: "rcpt_a",
+						paymentIntentId: "pi_replacement_a",
+						status: "SETTLED",
+						settledAmount: 600,
+						settledCurrency: "KES",
+					},
+					{
+						id: "rcpt_b",
+						paymentIntentId: "pi_replacement_b",
+						status: "SETTLED",
+						settledAmount: 400,
+						settledCurrency: "KES",
+					},
+				],
+				paymentReceiptAllocations: [
+					{
+						receiptId: "rcpt_a",
+						paymentIntentId: "pi_shared",
+						attemptId: null,
+						amount: 600,
+						currency: "KES",
+					},
+					{
+						receiptId: "rcpt_b",
+						paymentIntentId: "pi_shared",
+						attemptId: null,
+						amount: 400,
+						currency: "KES",
+					},
+					{
+						receiptId: "rcpt_a",
+						paymentIntentId: "pi_replacement_a",
+						attemptId: null,
+						amount: 600,
+						currency: "KES",
+					},
+					{
+						receiptId: "rcpt_b",
+						paymentIntentId: "pi_replacement_b",
+						attemptId: null,
+						amount: 400,
+						currency: "KES",
+					},
+				],
+				correctionCredits: [
+					{
+						refundId: "re_shared",
+						paymentIntentId: "pi_shared",
+						amount: 1000,
+						currency: "KES",
+					},
+				],
+			}),
+		).toEqual([]);
+	});
+
+	it("flags I28 when a single payment_intent posts more than one PROVIDER_CLEARING debit", () => {
+		const violations = checkInvariants({
+			ledgerLegs: [
+				{
+					entryGroupId: "grp_1",
+					account: "PROVIDER_CLEARING",
+					direction: "DEBIT",
+					amount: 500,
+					currency: "KES",
+					sourceType: "payment_intent",
+					sourceId: "pi_1",
+					provider: "DARAJA",
+				},
+				{
+					entryGroupId: "grp_1",
+					account: "CUSTOMER_BALANCE",
+					direction: "CREDIT",
+					amount: 500,
+					currency: "KES",
+					sourceType: "payment_intent",
+					sourceId: "pi_1",
+				},
+				{
+					entryGroupId: "grp_2",
+					account: "PROVIDER_CLEARING",
+					direction: "DEBIT",
+					amount: 500,
+					currency: "KES",
+					sourceType: "payment_intent",
+					sourceId: "pi_1",
+					provider: "DARAJA",
+				},
+				{
+					entryGroupId: "grp_2",
+					account: "CUSTOMER_BALANCE",
+					direction: "CREDIT",
+					amount: 500,
+					currency: "KES",
+					sourceType: "payment_intent",
+					sourceId: "pi_1",
+				},
+			],
+		}).filter((v) => v.invariant === "I28_ONE_CAPTURE_PER_SOURCE");
+		expect(violations).toHaveLength(1);
 	});
 });
 

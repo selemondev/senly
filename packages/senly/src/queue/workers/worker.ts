@@ -190,6 +190,7 @@ import {
 } from "@/core/payments/provider-metadata";
 import type { ProviderRegistry } from "@/core/payments/provider-registry";
 import { PULL_RECOVERY_SWEEP_EVERY_MS } from "@/core/payments/pull-sweeper";
+import { recordIntentReceiptAllocation } from "@/core/payments/receipt-allocations";
 import {
 	heldRefundBalance,
 	reclaimRefundBalance,
@@ -225,6 +226,7 @@ import {
 	bookStkDuplicateCharge,
 	findBookedStkDuplicateCharge,
 	isBookedStkDuplicateCharge,
+	isDuplicateChargeIntent,
 	runStkDuplicateChargeEffects,
 } from "@/core/payments/stk-duplicate-charge";
 import {
@@ -1854,7 +1856,11 @@ const lockBalanceCreditedStkReceipt = async (
 		const holder = await internalAdapter.findPaymentIntentById(
 			receipt.payment_intent_id,
 		);
-		if (holder && isBalanceFundingIntent(holder)) {
+		if (
+			holder &&
+			isBalanceFundingIntent(holder) &&
+			!isDuplicateChargeIntent(holder)
+		) {
 			return internalAdapter.lockPaymentReceiptByProviderTransactionId(
 				"DARAJA",
 				receipt.provider_transaction_id,
@@ -2188,6 +2194,7 @@ const settlePaymentCallback = async (
 												adapter,
 												internalAdapter,
 												internalQueues: context.internalQueues,
+												paymentRegistry: context.paymentRegistry,
 											},
 											{
 												paymentIntentId: data.payment_intent_id,
@@ -2195,6 +2202,7 @@ const settlePaymentCallback = async (
 												receiptNumber: data.provider_receipt_number,
 												amount: data.amount,
 												receipt: paybillReceipt,
+												receiptVerified: Boolean(data.receipt_verified),
 											},
 											{
 												apiVersion,
@@ -2223,7 +2231,8 @@ const settlePaymentCallback = async (
 								};
 							}
 						} else {
-							await settleStkAttempt(
+							const settledAt = realClock.now();
+							const settledAttempt = await settleStkAttempt(
 								{
 									adapter,
 									internalAdapter,
@@ -2243,12 +2252,37 @@ const settlePaymentCallback = async (
 								data.provider_transaction_id,
 								{ apiVersion, requestId: `cb:${data.provider_transaction_id}` },
 							);
-							await postPaymentCapture(
+							const { clearingAmount } = await postPaymentCapture(
 								adapter,
 								internalAdapter,
 								context,
 								paymentIntent,
+								settledAt,
 							);
+							let claimedReceiptId: string | null = null;
+							if (
+								paybillReceipt &&
+								data.receipt_verified &&
+								!paybillReceipt.payment_intent_id &&
+								!paybillReceipt.matched_invoice_id
+							) {
+								const linked = await internalAdapter.claimPaymentReceipt(
+									paybillReceipt.id,
+									transitioned.id,
+									settledAt,
+								);
+								if (linked) {
+									claimedReceiptId = linked.id;
+								}
+							}
+							await recordIntentReceiptAllocation(adapter, {
+								paymentIntentId: transitioned.id,
+								receiptId: claimedReceiptId,
+								attemptId: settledAttempt?.id ?? null,
+								amount: clearingAmount,
+								currency: transitioned.currency,
+								settledAt,
+							});
 							invoicePayment = await applySucceededPaymentToInvoice(
 								internalAdapter,
 								transitioned,
