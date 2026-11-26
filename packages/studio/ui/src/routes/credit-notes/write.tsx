@@ -40,7 +40,7 @@ import {
 } from "@senly/ui/sheet";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import { creditNoteReasonSchema } from "../../../../src/lanes/domain/contract";
@@ -112,12 +112,35 @@ export const CreditNoteSheet = ({
 			},
 			{ left, lines: creditable, currency: invoice.currency },
 		);
+	const checked = useMemo(
+		() => ({
+			values,
+			left,
+			creditable,
+			outcomes,
+			firstOutcome,
+			currency: invoice.currency,
+		}),
+		[values, left, creditable, outcomes, firstOutcome, invoice.currency],
+	);
 	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: creditNoteFormDirty(values),
-		values,
-		check: (next) => verdictErrors(verdictFor(next), {}),
+		values: checked,
+		check: (next) =>
+			verdictErrors(
+				validateCreditNote(
+					{
+						...next.values,
+						outcome: next.outcomes.includes(next.values.outcome)
+							? next.values.outcome
+							: next.firstOutcome,
+					},
+					{ left: next.left, lines: next.creditable, currency: next.currency },
+				),
+				{},
+			),
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(emptyCreditNoteForm(firstOutcome)),

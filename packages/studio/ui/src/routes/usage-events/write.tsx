@@ -204,12 +204,14 @@ export const UsageEventRecordSheet = ({
 				: start,
 		);
 	}, [open, start]);
+	const checked = useMemo(() => ({ values, meters }), [values, meters]);
 	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: usageEventDirty(values, start),
-		values,
-		check: (next) => verdictErrors(validateUsageEventCreate(next, meters), {}),
+		values: checked,
+		check: (next) =>
+			verdictErrors(validateUsageEventCreate(next.values, next.meters), {}),
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(emptyUsageEventForm()),

@@ -646,6 +646,10 @@ export const ProductEditDialog = ({
 		setForm(editFormFor(product));
 		setChosenDefault(defaultPriceId);
 	};
+	const checked = useMemo(
+		() => ({ form, defaultPriceId, chosenDefault }),
+		[form, defaultPriceId, chosenDefault],
+	);
 	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
@@ -655,14 +659,14 @@ export const ProductEditDialog = ({
 			defaultPriceId,
 			chosenDefault,
 		),
-		values: form,
+		values: checked,
 		check: (next) =>
 			verdictErrors(
 				productUpdatePatch(
-					next.shown,
-					next.values,
-					defaultPriceId,
-					chosenDefault,
+					next.form.shown,
+					next.form.values,
+					next.defaultPriceId,
+					next.chosenDefault,
 				),
 				{},
 			),
