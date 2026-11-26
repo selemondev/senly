@@ -47,6 +47,7 @@ import { BALANCE_FUNDING_SUCCEEDABLE_STATUSES } from "./credit-payment-receipt";
 import { ledgerNetwork } from "./ledger-network";
 import { announceLinkedPaymentReceipt } from "./linked-payment-receipt";
 import { providerAmountStep, quantizeToAmountStep } from "./money-scale";
+import { phoneNumberOfPayer } from "./payer-identifier";
 import { isClaimableReceipt } from "./payment-receipt-state";
 import { createStkPaymentTransaction } from "./payment-transaction";
 import { recordReceiptAllocation } from "./receipt-allocations";
@@ -208,7 +209,7 @@ export const bookDuplicateSuccess = async (
 					amount: Number(lockedReceipt.amount),
 					currency: paid.currency,
 					phone_number:
-						lockedReceipt.payer_identifier ??
+						phoneNumberOfPayer(lockedReceipt) ??
 						lockedReceipt.normalized_payer_phone_number ??
 						paid.phone_number,
 					customer_id: paid.customer_id,
@@ -509,7 +510,7 @@ export const bookStkDuplicateCharge = async (
 		{
 			amount: charge.amount,
 			currency: paid.currency,
-			phone_number: prompt.payer_identifier ?? paid.phone_number,
+			phone_number: phoneNumberOfPayer(prompt) ?? paid.phone_number,
 			customer_id: paid.customer_id,
 			provider: "DARAJA",
 			description: `Duplicate M-PESA payment ${charge.receiptNumber} for payment intent ${paid.id}`,
@@ -550,9 +551,9 @@ export const bookStkDuplicateCharge = async (
 					provider_transaction_time: formatCompactUtcTimestamp(settledAt),
 					provider_recorded_at: Math.floor(settledAt.getTime() / 1000),
 					receiver_account_id: prompt.account ?? "",
-					payer_phone_number: prompt.payer_identifier ?? paid.phone_number,
+					payer_phone_number: phoneNumberOfPayer(prompt) ?? paid.phone_number,
 					normalized_payer_phone_number:
-						prompt.payer_identifier ?? paid.phone_number,
+						phoneNumberOfPayer(prompt) ?? paid.phone_number,
 					payer_is_masked: false,
 					payment_intent_id: transitioned.id,
 					raw_payload: {

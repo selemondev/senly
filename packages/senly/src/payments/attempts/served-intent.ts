@@ -11,6 +11,7 @@ import type {
 	PaymentAttemptRecord,
 } from "@/core/types/context";
 
+import { phoneNumberOfPayer } from "../payer-identifier";
 import {
 	type PaymentErrorRegistry,
 	withServedPaymentError,
@@ -55,7 +56,7 @@ const servedFromAttempt = <T extends PaymentIntentResponse>(
 			...intent,
 			provider: published.success ? published.data : fallbackProvider,
 			phone_number: published.success
-				? (attempt.payer_identifier ?? intent.phone_number)
+				? (phoneNumberOfPayer(attempt) ?? intent.phone_number)
 				: intent.phone_number,
 			last_error: attemptError === undefined ? intent.last_error : attemptError,
 		},

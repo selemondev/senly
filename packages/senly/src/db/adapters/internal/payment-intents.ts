@@ -643,6 +643,7 @@ export const createPaymentIntentsMethods = (
 			since: Date,
 		) => {
 			if (phoneNumbers.length === 0) return [];
+			const payerTypeFilter: Where = { field: "payer_type", value: "phone" };
 			const payerFilter: Where = {
 				field: "payer_identifier",
 				value: phoneNumbers,
@@ -650,6 +651,7 @@ export const createPaymentIntentsMethods = (
 			};
 			const [liveAttempts, recentAttempts] = await Promise.all([
 				findAll("payment_attempts", [
+					payerTypeFilter,
 					payerFilter,
 					{
 						field: "status",
@@ -658,6 +660,7 @@ export const createPaymentIntentsMethods = (
 					},
 				]),
 				findAll("payment_attempts", [
+					payerTypeFilter,
 					payerFilter,
 					{ field: "created_at", value: since, operator: "gte" },
 				]),
@@ -702,6 +705,7 @@ export const createPaymentIntentsMethods = (
 			const phoneAttempts = await findMany(
 				"payment_attempts",
 				[
+					{ field: "payer_type", value: "phone" },
 					{ field: "payer_identifier", value: phoneNumber },
 					{
 						field: "status",

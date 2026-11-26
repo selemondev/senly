@@ -13,6 +13,14 @@ export const phonePayer = (value: string): PayerIdentifier => ({
 	value,
 });
 
+export const phoneNumberOfPayer = (payer: {
+	payer_type?: string | null;
+	payer_identifier?: string | null;
+}): string | null =>
+	payer.payer_type === "phone" && payer.payer_identifier
+		? payer.payer_identifier
+		: null;
+
 export const payerFits = (
 	payer: PayerIdentifier,
 	rule: ProviderPayer,

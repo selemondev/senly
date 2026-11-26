@@ -3357,6 +3357,13 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 							400,
 						);
 					}
+					if (!paymentMethod.phone_number) {
+						throw new ApiError(
+							`Payment method ${ctx.body.payment_method_id} does not have a phone payer for this checkout`,
+							"PAYMENT_PAYER_INVALID",
+							400,
+						);
+					}
 					ctx.context.paymentRegistry.assertActive(
 						order.provider,
 						"buyer",

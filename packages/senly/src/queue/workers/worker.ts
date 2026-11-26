@@ -804,7 +804,7 @@ const findChargePhone = async (
 		if (!methodId) continue;
 		const method = await internalAdapter.findPaymentMethodById(methodId);
 		if (method && method.customer_id === customer.id) {
-			return method.phone_number;
+			return method.phone_number || null;
 		}
 	}
 	return null;

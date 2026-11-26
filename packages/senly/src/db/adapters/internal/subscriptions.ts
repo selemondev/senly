@@ -32,6 +32,7 @@ import {
 	additionalDiscountIdsColumn,
 	requestedDiscountIds,
 } from "@/core/discounts/stored-stack";
+import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
 import { assertCatalogProvider } from "@/core/payments/provider-registry";
 import { priceAvailability } from "@/core/prices/availability";
 import type {
@@ -48,6 +49,7 @@ import {
 import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import type {
+	DbPaymentMethod,
 	DbPrice,
 	DbProduct,
 	DbSubscriptionItem,
@@ -217,6 +219,7 @@ export const createSubscriptionsMethods = (
 				const effectivePaymentMethodId =
 					subscription.payment_method_id ?? customer.payment_method_id ?? null;
 
+				let effectivePaymentMethod: DbPaymentMethod | null = null;
 				if (effectivePaymentMethodId) {
 					const paymentMethod = await findOne("payment_methods", [
 						{ field: "id", value: effectivePaymentMethodId },
@@ -237,6 +240,7 @@ export const createSubscriptionsMethods = (
 							`Payment method ${effectivePaymentMethodId} does not belong to customer ${subscription.customer_id}`,
 						);
 					}
+					effectivePaymentMethod = paymentMethod;
 				}
 
 				if (
@@ -458,9 +462,13 @@ export const createSubscriptionsMethods = (
 						});
 					}
 
+					const chargePhone = effectivePaymentMethod
+						? phoneNumberOfPayer(effectivePaymentMethod)
+						: null;
 					const chargeable =
 						subscription.collection_method === "CHARGE_AUTOMATICALLY" &&
-						total > 0
+						total > 0 &&
+						chargePhone !== null
 							? ((await roundInvoiceToWholeShilling(invoice.id))?.amount_due ??
 								total)
 							: total;
@@ -468,30 +476,28 @@ export const createSubscriptionsMethods = (
 						subscription.collection_method === "CHARGE_AUTOMATICALLY" &&
 						chargeable > 0
 					) {
-						const paymentMethod = await findOne("payment_methods", [
-							{ field: "id", value: effectivePaymentMethodId! },
-						]);
-
-						const paymentIntentTimestamps = createTimestampPair();
-						assertCatalogProvider(paymentMethod!.payment_provider);
-						await create("payment_intents", {
-							customer_id: subscription.customer_id,
-							test_clock_id: customer.test_clock_id,
-							amount: chargeable,
-							status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-							subscription_id: sub.id,
-							invoice_id: invoice.id,
-							currency: invoice.currency,
-							description: `Subscription ${sub.id}`,
-							metadata: withIntentPayerMetadata(
-								{},
-								{
-									phoneNumber: paymentMethod!.payer_identifier,
-									provider: paymentMethod!.payment_provider,
-								},
-							),
-							...paymentIntentTimestamps,
-						});
+						if (effectivePaymentMethod && chargePhone !== null) {
+							const paymentIntentTimestamps = createTimestampPair();
+							assertCatalogProvider(effectivePaymentMethod.payment_provider);
+							await create("payment_intents", {
+								customer_id: subscription.customer_id,
+								test_clock_id: customer.test_clock_id,
+								amount: chargeable,
+								status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+								subscription_id: sub.id,
+								invoice_id: invoice.id,
+								currency: invoice.currency,
+								description: `Subscription ${sub.id}`,
+								metadata: withIntentPayerMetadata(
+									{},
+									{
+										phoneNumber: chargePhone,
+										provider: effectivePaymentMethod.payment_provider,
+									},
+								),
+								...paymentIntentTimestamps,
+							});
+						}
 					} else if (sub.status === SubscriptionStatus.INCOMPLETE) {
 						sub =
 							(await update(

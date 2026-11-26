@@ -889,11 +889,12 @@ export const attachPaymentMethod = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				const duplicate =
-					await ctx.context.internalAdapter.findPaymentMethodByCustomerPayer(
-						customer_id,
-						phonePayer(existing.phone_number),
-					);
+				const duplicate = existing.phone_number
+					? await ctx.context.internalAdapter.findPaymentMethodByCustomerPayer(
+							customer_id,
+							phonePayer(existing.phone_number),
+						)
+					: null;
 
 				if (duplicate) {
 					throw new ApiError(

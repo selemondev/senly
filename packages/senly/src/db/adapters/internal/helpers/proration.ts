@@ -49,6 +49,7 @@ import {
 	stackDiscounts,
 } from "@/core/discounts/stack";
 import { checkoutCodeForSubscriptionDiscount } from "@/core/discounts/trial-holds";
+import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
 import { assertCatalogProvider } from "@/core/payments/provider-registry";
 import {
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
@@ -1061,8 +1062,11 @@ export const createProrationHelpers = (
 				const paymentMethod = await findOne("payment_methods", [
 					{ field: "id", value: billing.paymentMethodId },
 				]);
+				const chargePhone = paymentMethod
+					? phoneNumberOfPayer(paymentMethod)
+					: null;
 
-				if (paymentMethod) {
+				if (paymentMethod && chargePhone !== null) {
 					const chargeable =
 						(await roundInvoiceToWholeShilling(invoice.id))?.amount_due ??
 						prorationAmount;
@@ -1081,7 +1085,7 @@ export const createProrationHelpers = (
 							metadata: withIntentPayerMetadata(
 								{},
 								{
-									phoneNumber: paymentMethod.payer_identifier,
+									phoneNumber: chargePhone,
 									provider: paymentMethod.payment_provider,
 								},
 							),

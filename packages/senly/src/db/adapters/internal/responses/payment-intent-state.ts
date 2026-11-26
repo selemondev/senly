@@ -1,6 +1,7 @@
 import type { PaymentError } from "@senly/errors/types";
 import * as z from "zod";
 
+import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
 import { lastErrorSchema } from "@/core/schemas/versions/2026-08-27/api/payment-intent.schema";
 import {
 	PUBLISHED_PROVIDER,
@@ -164,8 +165,13 @@ export const attemptLastError = (
 
 export const resolvedIntentPhone = (
 	metadata: RawIntentMetadata,
-	attempt: Pick<PaymentAttemptRecord, "payer_identifier"> | undefined,
-): string => storedIntentPhone(metadata) ?? attempt?.payer_identifier ?? "";
+	attempt:
+		| Pick<PaymentAttemptRecord, "payer_type" | "payer_identifier">
+		| undefined,
+): string =>
+	storedIntentPhone(metadata) ??
+	(attempt ? phoneNumberOfPayer(attempt) : null) ??
+	"";
 
 export const resolvedIntentProvider = (
 	metadata: RawIntentMetadata,
