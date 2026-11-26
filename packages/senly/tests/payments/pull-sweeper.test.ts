@@ -1,14 +1,33 @@
+import { ProviderUnavailableError } from "@senly/errors";
+import { ProviderWatchCursorStatus } from "@senly/machines";
 import { describe, expect, it, vi } from "vitest";
 
+import type {
+	ProviderWatchCursorKey,
+	ProviderWatchCursorRecord,
+} from "@/core/db/adapters/internal/provider-watch-cursors";
+import {
+	readWindowStream,
+	windowStartPosition,
+} from "@/core/payments/observe/window-stream";
 import type { PulledRecoveryOutcome } from "@/core/payments/pull-sweeper";
 import {
 	sweepPulledTransactions,
 	verifyC2BConfirmation,
 } from "@/core/payments/pull-sweeper";
+import {
+	DARAJA_PULL_HISTORY_MS,
+	DARAJA_PULL_STREAM_ID,
+} from "@/core/providers/daraja";
 import type {
 	ParsedPullTransaction,
 	ParsedPullTransactions,
 } from "@/core/providers/daraja/types";
+import {
+	createTestDarajaAdapter,
+	TEST_DARAJA_COLLECT_ONLY_SETTINGS,
+	TEST_DARAJA_SETTINGS,
+} from "@/test-support/daraja";
 
 const tx = (id: string): ParsedPullTransaction => ({
 	transaction_id: id,
@@ -310,4 +329,344 @@ describe("verifyC2BConfirmation", () => {
 			expect(d.reschedule).not.toHaveBeenCalled();
 		},
 	);
+});
+
+describe("Daraja Pull window stream", () => {
+	const pullSettings = {
+		...TEST_DARAJA_SETTINGS,
+		pull: { nominatedNumber: "254700000099", lookbackHours: 2 },
+	};
+
+	it("declares the Pull stream with historyMs set to 172_800_000 only when Pull is configured", () => {
+		const withoutPull = createTestDarajaAdapter(
+			undefined,
+			TEST_DARAJA_COLLECT_ONLY_SETTINGS,
+		);
+		expect(withoutPull.observe).toBeUndefined();
+
+		const withPull = createTestDarajaAdapter(undefined, pullSettings);
+		expect(withPull.observe?.streams()).toEqual([
+			{
+				id: DARAJA_PULL_STREAM_ID,
+				network: "mpesa",
+				activeEveryMs: 600_000,
+				idleEveryMs: 600_000,
+				historyMs: 172_800_000,
+			},
+		]);
+		expect(DARAJA_PULL_HISTORY_MS).toBe(172_800_000);
+	});
+
+	it("pages through Daraja Pull rows and converts them into final TransferFacts", async () => {
+		const offsets: number[] = [];
+		const adapter = createTestDarajaAdapter(
+			{
+				pullTransactions: async (request) => {
+					offsets.push(request.offset ?? 0);
+					if ((request.offset ?? 0) === 0) {
+						return {
+							ResponseCode: "1000",
+							Response: [
+								[
+									{
+										transactionId: "TX1",
+										trxDate: "2026-11-20T11:55:00Z",
+										msisdn: "254700000001",
+										transactiontype: "c2b-pay-bill-debit",
+										billreference: "INV-001",
+										amount: "15.00",
+									},
+								],
+							],
+						};
+					}
+					return { ResponseCode: "1001", Response: "[[]]" };
+				},
+			},
+			pullSettings,
+		);
+		const now = new Date("2026-11-20T12:00:00.000Z");
+		const after = {
+			order: BigInt(Date.parse("2026-11-20T11:50:00.000Z")),
+			token: "2026-11-20 14:50:00",
+		};
+		const head = await adapter.observe!.head(
+			DARAJA_PULL_STREAM_ID,
+			now,
+			new AbortController().signal,
+		);
+		const scanned = await adapter.observe!.scan(
+			{
+				stream: DARAJA_PULL_STREAM_ID,
+				after,
+				upTo: head.position,
+				now,
+				pending: [],
+			},
+			new AbortController().signal,
+		);
+
+		expect(offsets).toEqual([0, 1]);
+		expect(scanned.next).toEqual(head.position);
+		expect(scanned.facts).toEqual([
+			expect.objectContaining({
+				kind: "transfer",
+				transaction: "TX1",
+				receipt: "TX1",
+				from: "254700000001",
+				to: pullSettings.collect.businessShortCode,
+				amount: 1500n,
+				matchKeys: ["INV-001"],
+				trust: "final",
+			}),
+		]);
+	});
+
+	it("throws ProviderUnavailableError on an error response code so the cursor never advances past an unread window", async () => {
+		const adapter = createTestDarajaAdapter(
+			{
+				pullTransactions: async () => ({
+					ResponseCode: "500.003.1001",
+					Response: "[[]]",
+				}),
+			},
+			pullSettings,
+		);
+		const now = new Date("2026-11-20T12:00:00.000Z");
+		await expect(
+			adapter.observe!.scan(
+				{
+					stream: DARAJA_PULL_STREAM_ID,
+					after: { order: BigInt(now.getTime() - 60_000), token: "" },
+					upTo: { order: BigInt(now.getTime()), token: "" },
+					now,
+					pending: [],
+				},
+				new AbortController().signal,
+			),
+		).rejects.toBeInstanceOf(ProviderUnavailableError);
+	});
+});
+
+describe("windowStartPosition and readWindowStream", () => {
+	const nowMs = Date.UTC(2026, 10, 20, 12, 0, 0);
+	const historyMs = 172_800_000;
+	const stream = {
+		id: "pull",
+		network: "mpesa",
+		activeEveryMs: 600_000,
+		idleEveryMs: 600_000,
+		historyMs,
+	};
+	const cursorAt = (
+		order: bigint,
+		status: ProviderWatchCursorStatus = ProviderWatchCursorStatus.ACTIVE,
+	): ProviderWatchCursorRecord => ({
+		id: "cur_1",
+		provider: "DARAJA",
+		network: "mpesa",
+		account: "600000",
+		stream: "pull",
+		status,
+		position: { order, token: "tok" },
+		created_at: new Date(nowMs - 10_000),
+		updated_at: new Date(nowMs - 10_000),
+	});
+
+	it("starts 48 hours back with no cursor, resumes from stored cursor, and clamps older cursors to 48 hours", () => {
+		expect(windowStartPosition(null, nowMs, historyMs)).toEqual({
+			order: BigInt(nowMs - historyMs),
+			token: "",
+		});
+		const recent = cursorAt(BigInt(nowMs - 600_000));
+		expect(windowStartPosition(recent, nowMs, historyMs)).toEqual(
+			recent.position,
+		);
+		const stale = cursorAt(BigInt(nowMs - historyMs - 1));
+		expect(windowStartPosition(stale, nowMs, historyMs)).toEqual({
+			order: BigInt(nowMs - historyMs),
+			token: "",
+		});
+	});
+
+	it("advances the cursor strictly after storeFacts completes and skips paused cursors", async () => {
+		const order: string[] = [];
+		const stored = cursorAt(BigInt(nowMs - 600_000));
+		const cursors = {
+			findProviderWatchCursor: vi.fn(
+				async (_key: ProviderWatchCursorKey) => stored,
+			),
+			advanceProviderWatchCursor: vi.fn(async (_key, pos) => {
+				order.push("advance");
+				return { ...stored, position: pos };
+			}),
+			failProviderWatchCursor: vi.fn(async () => ({
+				...stored,
+				status: ProviderWatchCursorStatus.FAILING,
+			})),
+		};
+
+		const result = await readWindowStream({
+			provider: "DARAJA",
+			stream,
+			account: "600000",
+			now: new Date(nowMs),
+			head: async () => ({
+				ok: true,
+				attempts: 1,
+				value: {
+					position: { order: BigInt(nowMs), token: "end" },
+					headTime: new Date(nowMs),
+					latestTime: new Date(nowMs),
+				},
+			}),
+			scan: async (scanInput) => ({
+				ok: true,
+				attempts: 1,
+				value: {
+					facts: [],
+					dropped: [],
+					next: scanInput.upTo,
+					nextTime: new Date(nowMs),
+				},
+			}),
+			storeFacts: async () => {
+				order.push("store");
+				return {
+					transactions: 0,
+					recovered: 0,
+					duplicates: 0,
+					unmatched: 0,
+					errors: 0,
+				};
+			},
+			cursors,
+		});
+
+		expect(result.status).toBe("advanced");
+		expect(order).toEqual(["store", "advance"]);
+
+		cursors.findProviderWatchCursor.mockResolvedValueOnce(
+			cursorAt(BigInt(nowMs - 600_000), ProviderWatchCursorStatus.PAUSED),
+		);
+		const headSpy = vi.fn();
+		const paused = await readWindowStream({
+			provider: "DARAJA",
+			stream,
+			account: "600000",
+			now: new Date(nowMs),
+			head: headSpy,
+			scan: vi.fn(),
+			storeFacts: vi.fn(),
+			cursors,
+		});
+		expect(paused.status).toBe("paused");
+		expect(headSpy).not.toHaveBeenCalled();
+	});
+
+	it("marks cursor FAILING without advancing when storeFacts reports per-fact errors", async () => {
+		const stored = cursorAt(BigInt(nowMs - 600_000));
+		const cursors = {
+			findProviderWatchCursor: vi.fn(async () => stored),
+			advanceProviderWatchCursor: vi.fn(),
+			failProviderWatchCursor: vi.fn(async () => ({
+				...stored,
+				status: ProviderWatchCursorStatus.FAILING,
+			})),
+		};
+
+		const result = await readWindowStream({
+			provider: "DARAJA",
+			stream,
+			account: "600000",
+			now: new Date(nowMs),
+			head: async () => ({
+				ok: true,
+				attempts: 1,
+				value: {
+					position: { order: BigInt(nowMs), token: "end" },
+					headTime: new Date(nowMs),
+					latestTime: new Date(nowMs),
+				},
+			}),
+			scan: async (scanInput) => ({
+				ok: true,
+				attempts: 1,
+				value: {
+					facts: [],
+					dropped: [],
+					next: scanInput.upTo,
+					nextTime: new Date(nowMs),
+				},
+			}),
+			storeFacts: async () => ({
+				transactions: 1,
+				recovered: 0,
+				duplicates: 0,
+				unmatched: 0,
+				errors: 1,
+			}),
+			cursors,
+		});
+
+		expect(result.status).toBe("failed");
+		expect(cursors.failProviderWatchCursor).toHaveBeenCalledOnce();
+		expect(cursors.advanceProviderWatchCursor).not.toHaveBeenCalled();
+	});
+
+	it("marks cursor FAILING without advancing when scan hits page bound without progress", async () => {
+		const stored = cursorAt(
+			BigInt(nowMs - 600_000),
+			ProviderWatchCursorStatus.FAILING,
+		);
+		const cursors = {
+			findProviderWatchCursor: vi.fn(async () => stored),
+			advanceProviderWatchCursor: vi.fn(),
+			failProviderWatchCursor: vi.fn(async () => stored),
+		};
+		const warn = vi.fn();
+
+		const result = await readWindowStream({
+			provider: "DARAJA",
+			stream,
+			account: "600000",
+			now: new Date(nowMs),
+			head: async () => ({
+				ok: true,
+				attempts: 1,
+				value: {
+					position: { order: BigInt(nowMs), token: "end" },
+					headTime: new Date(nowMs),
+					latestTime: new Date(nowMs),
+				},
+			}),
+			scan: async (scanInput) => ({
+				ok: true,
+				attempts: 1,
+				value: {
+					facts: [],
+					dropped: [],
+					next: scanInput.after,
+					nextTime: new Date(Number(scanInput.after.order)),
+				},
+			}),
+			storeFacts: async () => ({
+				transactions: 0,
+				recovered: 0,
+				duplicates: 0,
+				unmatched: 0,
+				errors: 0,
+			}),
+			cursors,
+			logger: { warn },
+		});
+
+		expect(result.status).toBe("failed");
+		if (result.status === "failed") {
+			expect(result.failure).toEqual({ kind: "truncated" });
+		}
+		expect(cursors.advanceProviderWatchCursor).not.toHaveBeenCalled();
+		expect(cursors.failProviderWatchCursor).toHaveBeenCalledOnce();
+		expect(warn).toHaveBeenCalledOnce();
+	});
 });

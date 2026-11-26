@@ -116,6 +116,7 @@
   "expireCheckoutSession",
   "expireMeterCredit",
   "expireOpenAgentQuote",
+  "failProviderWatchCursor",
   "failQueuedWebhookDeliveries",
   "finalizeInvoice",
   "findActivePricesByProduct",

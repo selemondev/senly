@@ -1,5 +1,8 @@
 import { SenlyError } from "@senly/errors";
-import type { ProviderWatchCursorStatus } from "@senly/machines";
+import {
+	ProviderWatchCursorStatus,
+	transitionProviderWatchCursor,
+} from "@senly/machines";
 
 import { runWithTransaction } from "@/core/context";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
@@ -31,6 +34,10 @@ export interface ProviderWatchCursorMethods {
 	advanceProviderWatchCursor(
 		key: ProviderWatchCursorKey,
 		position: StreamPosition,
+	): Promise<ProviderWatchCursorRecord>;
+	failProviderWatchCursor(
+		key: ProviderWatchCursorKey,
+		fallbackPosition: StreamPosition,
 	): Promise<ProviderWatchCursorRecord>;
 }
 
@@ -96,16 +103,25 @@ export const createProviderWatchCursorMethods = (
 	const insertRecord = async (
 		key: ProviderWatchCursorKey,
 		position: StreamPosition,
+		status?: ProviderWatchCursorStatus,
 	) => {
-		try {
-			const row = await runWithTransaction(
-				adapter,
-				() =>
-					create("provider_watch_cursors", {
+		const values =
+			status === undefined
+				? {
 						...key,
 						position_order: position.order.toString(),
 						position_token: position.token,
-					}),
+					}
+				: {
+						...key,
+						status,
+						position_order: position.order.toString(),
+						position_token: position.token,
+					};
+		try {
+			const row = await runWithTransaction(
+				adapter,
+				() => create("provider_watch_cursors", values),
 				{ nested: "savepoint" },
 			);
 			return providerWatchCursorRecord(row);
@@ -125,7 +141,8 @@ export const createProviderWatchCursorMethods = (
 		}
 		if (
 			next.order === stored.position.order &&
-			next.token === stored.position.token
+			next.token === stored.position.token &&
+			stored.status === ProviderWatchCursorStatus.ACTIVE
 		) {
 			return stored;
 		}
@@ -155,9 +172,73 @@ export const createProviderWatchCursorMethods = (
 					}
 					const settled = settledBy(key, stored, position);
 					if (settled) return settled;
+					const nextStatus =
+						stored.status === ProviderWatchCursorStatus.FAILING
+							? transitionProviderWatchCursor(stored.status, {
+									type: "RECOVER",
+								})
+							: stored.status;
+					const patch =
+						nextStatus === stored.status
+							? {
+									position_order: position.order.toString(),
+									position_token: position.token,
+								}
+							: {
+									position_order: position.order.toString(),
+									position_token: position.token,
+									status: nextStatus,
+								};
+					const row = await update(
+						"provider_watch_cursors",
+						cursorWhere(key),
+						patch,
+					);
+					if (!row) {
+						throw new SenlyError(
+							`Watch cursor ${describeKey(key)} disappeared while it was locked; check that nothing deletes provider_watch_cursors rows.`,
+						);
+					}
+					return providerWatchCursorRecord(row);
+				},
+				{ requireTransaction: true },
+			);
+		},
+
+		failProviderWatchCursor: async (key, fallbackPosition) => {
+			const failingStatus = transitionProviderWatchCursor(
+				ProviderWatchCursorStatus.ACTIVE,
+				{ type: "FAIL" },
+			);
+			return runWithTransaction(
+				adapter,
+				async () => {
+					const existing = await lockRecord(key);
+					if (!existing) {
+						const created = await insertRecord(
+							key,
+							fallbackPosition,
+							failingStatus,
+						);
+						if (created) return created;
+					}
+					const stored = existing ?? (await lockRecord(key));
+					if (!stored) {
+						throw new SenlyError(
+							`Watch cursor ${describeKey(key)} has no row after inserting it; check that nothing deletes provider_watch_cursors rows.`,
+						);
+					}
+					if (
+						stored.status === ProviderWatchCursorStatus.FAILING ||
+						stored.status === ProviderWatchCursorStatus.PAUSED
+					) {
+						return stored;
+					}
+					const nextStatus = transitionProviderWatchCursor(stored.status, {
+						type: "FAIL",
+					});
 					const row = await update("provider_watch_cursors", cursorWhere(key), {
-						position_order: position.order.toString(),
-						position_token: position.token,
+						status: nextStatus,
 					});
 					if (!row) {
 						throw new SenlyError(

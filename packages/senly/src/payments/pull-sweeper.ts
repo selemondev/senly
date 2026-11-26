@@ -1,12 +1,32 @@
 import type { SettledProviderCallbackOutcome } from "@senly/machines";
-import { ProviderCallbackOutcome } from "@senly/shared";
+import { type Currency, ProviderCallbackOutcome } from "@senly/shared";
+import * as z from "zod";
 
+import type { ProviderCalls } from "@/core/circuit-breaker/provider-call-policy";
+import type { ProviderWatchCursorMethods } from "@/core/db/adapters/internal/provider-watch-cursors";
+import { fromBaseUnits } from "@/core/payments/asset-amount";
+import type {
+	ObserveStream,
+	ProviderAsset,
+	TransferFact,
+} from "@/core/payments/contract";
 import {
 	type CallbackLogContext,
 	receiptLinks,
 	recordCallbackOutcome,
 } from "@/core/payments/inbound/callback-log";
-import { parseDarajaTimestamp } from "@/core/providers/daraja/time";
+import {
+	ingestObservedTransfers,
+	type ObservedTransferContext,
+} from "@/core/payments/inbound/observed-transfer";
+import {
+	readWindowStream,
+	type WindowStreamReadResult,
+} from "@/core/payments/observe/window-stream";
+import {
+	formatDarajaPullWindowDate,
+	parseDarajaTimestamp,
+} from "@/core/providers/daraja/time";
 import type {
 	ParsedPullTransaction,
 	ParsedPullTransactions,
@@ -121,14 +141,81 @@ export const sweepPulledTransactions = async (
 	return summary;
 };
 
-export const formatPullWindowDate = (epochMs: number): string => {
-	const eat = new Date(epochMs + 3 * 60 * 60_000);
-	const pad = (n: number) => String(n).padStart(2, "0");
-	return (
-		`${eat.getUTCFullYear()}-${pad(eat.getUTCMonth() + 1)}-${pad(eat.getUTCDate())} ` +
-		`${pad(eat.getUTCHours())}:${pad(eat.getUTCMinutes())}:${pad(eat.getUTCSeconds())}`
-	);
+export const formatPullWindowDate = (epochMs: number): string =>
+	formatDarajaPullWindowDate(epochMs);
+
+const pullTransferFactsSchema = z.object({
+	trx_date: z.string().optional(),
+	transaction_at: z.number().nullable().optional(),
+	transaction_type: z.string().optional(),
+	bill_ref_number: z.string().optional(),
+});
+
+export const pulledTransactionFromTransferFact = (
+	fact: TransferFact,
+	asset: Pick<ProviderAsset, "decimals" | "step" | "unit">,
+): ParsedPullTransaction => {
+	const parsed = pullTransferFactsSchema.safeParse(fact.facts);
+	const details = parsed.success ? parsed.data : {};
+	return {
+		transaction_id: fact.transaction,
+		trx_date: details.trx_date ?? "",
+		transaction_at:
+			details.transaction_at === undefined
+				? fact.occurredAt.getTime()
+				: details.transaction_at,
+		msisdn: fact.from ?? "",
+		transaction_type: details.transaction_type ?? "",
+		bill_ref_number: details.bill_ref_number ?? fact.matchKeys[0] ?? "",
+		amount: fromBaseUnits(fact.amount, asset).value.amount,
+	};
 };
+
+export interface SweepWindowStreamPullInput {
+	context: ObservedTransferContext & {
+		internalAdapter: ObservedTransferContext["internalAdapter"] &
+			Pick<
+				ProviderWatchCursorMethods,
+				| "findProviderWatchCursor"
+				| "advanceProviderWatchCursor"
+				| "failProviderWatchCursor"
+			>;
+	};
+	provider: string;
+	stream: ObserveStream;
+	account: string;
+	asset: Pick<ProviderAsset, "decimals" | "step" | "unit">;
+	currency: Currency;
+	now: Date;
+	calls: Pick<ProviderCalls, "head" | "scan">;
+	recover: (tx: ParsedPullTransaction) => Promise<PulledRecoveryOutcome>;
+}
+
+export const sweepWindowStreamPull = (
+	input: SweepWindowStreamPullInput,
+): Promise<WindowStreamReadResult> =>
+	readWindowStream({
+		provider: input.provider,
+		stream: input.stream,
+		account: input.account,
+		now: input.now,
+		head: (stream, now) => input.calls.head(stream, now),
+		scan: (scanInput) => input.calls.scan(scanInput),
+		cursors: input.context.internalAdapter,
+		logger: input.context.logger,
+		storeFacts: (facts) =>
+			ingestObservedTransfers({
+				context: input.context,
+				provider: input.provider,
+				kind: input.stream.id,
+				asset: input.asset,
+				currency: input.currency,
+				now: input.now,
+				facts,
+				apply: (fact) =>
+					input.recover(pulledTransactionFromTransferFact(fact, input.asset)),
+			}),
+	});
 
 export const C2B_VERIFICATION_RETRY_DELAYS_MS = [30_000, 120_000, 600_000];
 

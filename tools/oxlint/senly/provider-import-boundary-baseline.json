@@ -96,9 +96,7 @@
   "queue/workers/worker.config.ts": [
     "providers/daraja/constant",
     "providers/daraja/idempotency",
-    "providers/daraja/settings",
     "providers/daraja/status-query",
-    "providers/daraja/utils",
     "type:providers/daraja"
   ],
   "queue/workers/worker.ts": [

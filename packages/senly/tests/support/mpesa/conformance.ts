@@ -2,6 +2,7 @@ import * as z from "zod";
 
 import {
 	createDarajaAdapter,
+	DARAJA_PULL_STREAM_ID,
 	type DarajaProbeFetch,
 } from "@/core/providers/daraja";
 import {
@@ -57,6 +58,10 @@ const SETTINGS: DarajaSettings = {
 			password: undefined,
 		},
 	},
+	pull: {
+		nominatedNumber: "254799000111",
+		lookbackHours: 2,
+	},
 };
 
 const OPTION_VALUES = [
@@ -69,6 +74,7 @@ const OPTION_VALUES = [
 	"sc-conformance-e1f2d9",
 	"init-b2c-conformance-6d02",
 	"sc-b2c-conformance-a37c",
+	"254799000111",
 ];
 
 const stkCallback = {
@@ -183,6 +189,14 @@ const createFakeDaraja = () => {
 			effects.payout.add(body.OriginatorConversationID);
 			return conversationAck(body.OriginatorConversationID);
 		}
+		if (path === "/pulltransactions/v1/query") {
+			return {
+				ResponseRefID: `pull-${sequence}`,
+				ResponseCode: "1001",
+				ResponseMessage: "No transactions",
+				Response: "[[]]",
+			};
+		}
 		return conversationAck(`ack-${sequence}`);
 	};
 
@@ -266,6 +280,18 @@ export const darajaConformanceHarness: AdapterConformanceHarness = {
 			inboundRequest("c2b_validation", c2bCallback),
 			inboundRequest("c2b_confirmation", c2bCallback),
 		],
+		scan: {
+			stream: DARAJA_PULL_STREAM_ID,
+			after: {
+				order: BigInt(Date.parse("2026-11-20T08:50:00.000Z")),
+				token: "2026-11-20 11:50:00",
+			},
+			upTo: {
+				order: BigInt(Date.parse("2026-11-20T09:00:00.000Z")),
+				token: "2026-11-20 12:00:00",
+			},
+			pending: [],
+		},
 	},
 	create: () => {
 		const { provider, fetch, probe } = createFakeDaraja();

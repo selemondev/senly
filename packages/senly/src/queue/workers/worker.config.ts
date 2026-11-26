@@ -64,16 +64,11 @@ import {
 	verifyC2BWithTransactionStatus,
 } from "@/core/payments/c2b-status-verification";
 import { networkCurrency } from "@/core/payments/contract";
-import {
-	recordCallbackOutcome,
-	recordPulledCallback,
-} from "@/core/payments/inbound/callback-log";
+import { recordCallbackOutcome } from "@/core/payments/inbound/callback-log";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import {
-	formatPullWindowDate,
-	PULLED_RECOVERY_OUTCOMES,
 	recordC2BConfirmationVerificationOutcome,
-	sweepPulledTransactions,
+	sweepWindowStreamPull,
 	verifyC2BConfirmation,
 } from "@/core/payments/pull-sweeper";
 import {
@@ -111,7 +106,6 @@ import { DARAJA_CATALOG_NETWORK } from "@/core/providers/catalog";
 import type { DarajaAdapter } from "@/core/providers/daraja";
 import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import { darajaSettings } from "@/core/providers/daraja/settings";
 import {
 	isC2BConfirmationConflicting,
 	isC2BContradicted,
@@ -119,7 +113,6 @@ import {
 	isTransactionStatusQueryUnavailable,
 	restoreC2BConfirmation,
 } from "@/core/providers/daraja/status-query";
-import { isDarajaPullConfigured } from "@/core/providers/daraja/utils";
 import { resolveRetentionOptions, runRetentionPurge } from "@/core/retention";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
 import {
@@ -1583,52 +1576,48 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						};
 					}
 					case "pull_recovery_sweep": {
-						const pulledCurrency = networkCurrency(
-							deps.context.paymentRegistry
-								.router()
-								.byNetwork(DARAJA_CATALOG_NETWORK.id)?.network,
-						);
-						if (!isDarajaPullConfigured() || pulledCurrency === null) {
+						const owner = deps.context.paymentRegistry
+							.router()
+							.byNetwork(DARAJA_CATALOG_NETWORK.id);
+						const streamAdapter = owner?.adapter.observe
+							? owner.adapter
+							: darajaAdapter.observe
+								? darajaAdapter
+								: null;
+						const stream = streamAdapter?.observe
+							?.streams()
+							.find((candidate) => candidate.historyMs !== null);
+						const network =
+							owner?.network ??
+							streamAdapter
+								?.describe()
+								.networks.find((candidate) => candidate.id === stream?.network);
+						const pulledCurrency = networkCurrency(network);
+						const asset = network?.assets[0];
+						const account = network?.accounts[0];
+						if (
+							!streamAdapter ||
+							!stream ||
+							!asset ||
+							!account ||
+							pulledCurrency === null
+						) {
 							return { skipped: "pull_not_configured" as const };
 						}
 
-						const lookbackHours = Math.min(
-							48,
-							Math.max(1, darajaSettings()?.pull?.lookbackHours ?? 2),
-						);
-						const endAt = realClock.now().getTime();
-						const startAt = endAt - lookbackHours * 60 * 60_000;
 						const recoveryCtx = {
 							context: deps.context,
 						} as GenericEndpointContext;
-
-						return sweepPulledTransactions({
-							logger: deps.context.logger,
-							pullPage: (offset) =>
-								darajaClient
-									.pullTransactions(
-										{
-											start_date: formatPullWindowDate(startAt),
-											end_date: formatPullWindowDate(endAt),
-											offset,
-										},
-										{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
-									)
-									.then(darajaClient.parsePullTransactions),
+						return sweepWindowStreamPull({
+							context: deps.context,
+							provider: streamAdapter.id,
+							stream,
+							account,
+							asset,
+							currency: pulledCurrency,
+							now: realClock.now(),
+							calls: deps.context.paymentRegistry.callsFor(streamAdapter),
 							recover: (tx) => recoverPulledC2BTransaction(recoveryCtx, tx),
-							record: (tx, outcome) =>
-								recordPulledCallback(deps.context, {
-									provider: "DARAJA",
-									kind: "pull",
-									redactedBody: {
-										...tx,
-										msisdn: `****${tx.msisdn.slice(-3)}`,
-									},
-									receipt: tx.transaction_id,
-									amount: tx.amount,
-									currency: pulledCurrency,
-									outcome: PULLED_RECOVERY_OUTCOMES[outcome],
-								}),
 						});
 					}
 					case "c2b_confirmation_verification": {

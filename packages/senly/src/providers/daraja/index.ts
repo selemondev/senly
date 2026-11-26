@@ -21,6 +21,8 @@ import {
 	type InboundResult,
 	type LookupResult,
 	type NetworkCheck,
+	type ObservePort,
+	type ObserveStream,
 	type PaymentProviderAdapter,
 	type PayoutPort,
 	type ProviderAsset,
@@ -29,8 +31,10 @@ import {
 	type RefundPort,
 	type RefundsWithoutPort,
 	type RefundStartResult,
+	type ScanResult,
 	type StartResult,
 	type StoredFacts,
+	type TransferFact,
 	refundSupport,
 	toSafeMinorUnits,
 } from "@/core/payments/contract";
@@ -59,10 +63,12 @@ import {
 	resolveDarajaEnvironment,
 } from "./settings";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "./stk-result-codes";
+import { formatDarajaPullWindowDate } from "./time";
 import type {
 	C2BValidationResponseBody,
 	DarajaClient,
 	ParsedC2BCallback,
+	ParsedPullTransactions,
 	ParsedSTKCallback,
 	STKQueryResponse,
 } from "./types";
@@ -73,6 +79,24 @@ export { DARAJA_PROVIDER_ID } from "./provider-id";
 export { formatDarajaTimestamp } from "./time";
 
 export const DARAJA_NETWORK_ID = "mpesa";
+export const DARAJA_PULL_STREAM_ID = "pull";
+export const DARAJA_PULL_HISTORY_MS = 172_800_000;
+export const DARAJA_PULL_POLL_EVERY_MS = 10 * 60_000;
+export const DARAJA_PULL_OVERLAP_MS = 15 * 60_000;
+export const DARAJA_PULL_BOUNDARY_BUFFER_MS = 5_000;
+export const DARAJA_PULL_MAX_WINDOW_MS = 6 * 60 * 60_000;
+
+export const DARAJA_PULL_STREAM: ObserveStream = Object.freeze({
+	id: DARAJA_PULL_STREAM_ID,
+	network: DARAJA_NETWORK_ID,
+	activeEveryMs: DARAJA_PULL_POLL_EVERY_MS,
+	idleEveryMs: DARAJA_PULL_POLL_EVERY_MS,
+	historyMs: DARAJA_PULL_HISTORY_MS,
+});
+
+const DARAJA_PULL_MAX_PAGES = 100;
+const DARAJA_PULL_SUCCESS_CODE = "1000";
+const DARAJA_PULL_EMPTY_CODE = "1001";
 
 export const mapStkQueryResult = (
 	response: STKQueryResponse,
@@ -745,6 +769,127 @@ export const createDarajaAdapter = (
 			),
 	};
 
+	const observe: ObservePort = {
+		streams: () => [DARAJA_PULL_STREAM],
+		head: async (stream, now) => {
+			if (stream !== DARAJA_PULL_STREAM_ID) {
+				throw new SenlyError(`Daraja has no observe stream ${stream}.`);
+			}
+			const order = BigInt(Math.trunc(now.getTime()));
+			return {
+				position: {
+					order,
+					token: formatDarajaPullWindowDate(Number(order)),
+				},
+				headTime: now,
+				latestTime: now,
+			};
+		},
+		scan: async (input, signal): Promise<ScanResult> => {
+			if (input.stream !== DARAJA_PULL_STREAM_ID) {
+				throw new SenlyError(`Daraja has no observe stream ${input.stream}.`);
+			}
+			const startMs = Number(input.after.order);
+			const endMs = Number(input.upTo.order);
+			if (
+				!Number.isSafeInteger(startMs) ||
+				!Number.isSafeInteger(endMs) ||
+				startMs > endMs
+			) {
+				throw new SenlyError(
+					`Daraja Pull window [${input.after.order}, ${input.upTo.order}] is invalid.`,
+				);
+			}
+			const windowEndMs = Math.min(endMs, startMs + DARAJA_PULL_MAX_WINDOW_MS);
+			const earliestSafeMs =
+				Math.ceil(
+					(input.now.getTime() -
+						DARAJA_PULL_HISTORY_MS +
+						DARAJA_PULL_BOUNDARY_BUFFER_MS) /
+						1000,
+				) * 1000;
+			const queryStartMs = Math.min(
+				windowEndMs,
+				Math.max(startMs - DARAJA_PULL_OVERLAP_MS, earliestSafeMs),
+			);
+			const start_date = formatDarajaPullWindowDate(queryStartMs);
+			const end_date = formatDarajaPullWindowDate(windowEndMs);
+			const facts: TransferFact[] = [];
+			let offset = 0;
+			let exhausted = false;
+
+			for (let page = 0; page < DARAJA_PULL_MAX_PAGES; page += 1) {
+				let parsed: ParsedPullTransactions;
+				try {
+					const response = await client.pullTransactions(
+						{
+							short_code: shortCode,
+							start_date,
+							end_date,
+							offset,
+						},
+						{ signal },
+					);
+					parsed = client.parsePullTransactions(response);
+				} catch (error) {
+					if (signal.aborted) throw error;
+					if (!(error instanceof Error)) throw error;
+					return readFailure(error);
+				}
+
+				if (
+					parsed.response_code !== DARAJA_PULL_EMPTY_CODE &&
+					parsed.response_code !== DARAJA_PULL_SUCCESS_CODE
+				) {
+					throw new ProviderUnavailableError();
+				}
+				if (parsed.total_returned === 0) {
+					exhausted = true;
+					break;
+				}
+
+				for (const tx of parsed.transactions) {
+					facts.push({
+						kind: "transfer",
+						transaction: tx.transaction_id,
+						origin: null,
+						network: DARAJA_NETWORK_ID,
+						assetId: KES.id,
+						receipt: tx.transaction_id,
+						from: tx.msisdn || null,
+						to: shortCode,
+						amount: fromMinorUnits(tx.amount, KES),
+						matchKeys: tx.bill_ref_number ? [tx.bill_ref_number] : [],
+						occurredAt: new Date(tx.transaction_at ?? windowEndMs),
+						trust: "final",
+						facts: scalarFacts({
+							trx_date: tx.trx_date,
+							transaction_at: tx.transaction_at,
+							transaction_type: tx.transaction_type,
+							bill_ref_number: tx.bill_ref_number,
+						}),
+					});
+				}
+				offset += parsed.total_returned;
+			}
+
+			const next = exhausted
+				? windowEndMs === endMs
+					? input.upTo
+					: {
+							order: BigInt(windowEndMs),
+							token: formatDarajaPullWindowDate(windowEndMs),
+						}
+				: input.after;
+			return {
+				facts,
+				dropped: [],
+				next,
+				nextTime: new Date(Number(next.order)),
+			};
+		},
+	};
+
 	const adapter: DarajaAdapter = {
 		id: DARAJA_PROVIDER_ID,
 		directClient: client,
@@ -760,6 +905,7 @@ export const createDarajaAdapter = (
 		check: (_input, signal) =>
 			probeToken(settings, config.fetch ?? fetch, signal),
 	};
+	if (settings.pull !== undefined) adapter.observe = observe;
 	if (settings.refund !== undefined) adapter.refund = refund;
 	if (settings.payout !== undefined) adapter.payout = payout;
 	if (settings.balance !== undefined) adapter.balance = balance;
