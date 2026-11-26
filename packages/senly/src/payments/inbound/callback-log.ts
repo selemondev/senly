@@ -6,7 +6,7 @@ import {
 	providerCallbackOutcomeLifecycle,
 	type SettledProviderCallbackOutcome,
 } from "@senly/machines";
-import { ProviderCallbackOutcome } from "@senly/shared";
+import { type Currency, ProviderCallbackOutcome } from "@senly/shared";
 import { APIError } from "better-call";
 import type { Queue } from "bullmq";
 import * as z from "zod";
@@ -184,6 +184,7 @@ export const openCallbackLog = async (
 	input: {
 		provider: string;
 		path: string;
+		currency: Currency;
 		kind: string;
 		request: InboundRequest;
 	},
@@ -193,6 +194,7 @@ export const openCallbackLog = async (
 		provider: input.provider,
 		route: input.path.slice(0, 255),
 		kind: input.kind,
+		currency: input.currency,
 		source_ip: input.request.sourceIp?.slice(0, 64) ?? null,
 		headers: storedHeaders(input.request.headers),
 		token_present: "t" in input.request.query,
@@ -398,6 +400,7 @@ export const recordPulledCallback = async (
 		redactedBody: Record<string, string | number | null>;
 		receipt: string;
 		amount: number;
+		currency: Currency;
 		outcome: SettledProviderCallbackOutcome;
 	},
 ): Promise<void> => {
@@ -413,6 +416,7 @@ export const recordPulledCallback = async (
 		...storedCallbackBody(input.redactedBody),
 		provider_reference: capped(input.receipt, 255),
 		amount: minorUnits(input.amount),
+		currency: input.currency,
 	});
 	if (!id) return;
 	await recordCallbackOutcome(context, id, {

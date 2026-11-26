@@ -75,6 +75,7 @@ describeLive.each(DIALECTS)("invoice numbers on %s", (dialect) => {
 			phone_number: `+2547${String(seq).padStart(8, "0")}`,
 		});
 		const invoice = await internalAdapter.createInvoice({
+			currency: "KES",
 			customer_id: customer.id,
 			collection_method: CollectionMethod.SEND_INVOICE,
 			days_until_due: 7,

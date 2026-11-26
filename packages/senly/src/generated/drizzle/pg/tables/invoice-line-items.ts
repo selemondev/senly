@@ -13,9 +13,9 @@ import {
 	text,
 	timestamp,
 	uuid,
+	varchar,
 } from "drizzle-orm/pg-core";
 
-import { currencyType } from "../enums";
 import { discountSchema } from "./discounts";
 import { invoiceSchema } from "./invoices__payment-intents";
 import { meterSchema } from "./meters";
@@ -39,7 +39,7 @@ export const invoiceLineItemSchema: any = pgTable(
 			.notNull()
 			.default(0),
 		taxAmount: bigint("tax_amount", { mode: "number" }).notNull().default(0),
-		currency: currencyType("currency").notNull().default("KES"),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		periodStart: timestamp("period_start", {
 			precision: 6,
 			withTimezone: true,
@@ -60,6 +60,10 @@ export const invoiceLineItemSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"invoice_line_items_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.invoiceId],
 			foreignColumns: [invoiceSchema.id],

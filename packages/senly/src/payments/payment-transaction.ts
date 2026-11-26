@@ -19,7 +19,10 @@ export const findPaymentTransactionId = async (
 
 export const createStkPaymentTransaction = async (
 	internalAdapter: InternalAdapter,
-	paymentIntent: Pick<PaymentIntentResponse, "id" | "amount" | "customer_id">,
+	paymentIntent: Pick<
+		PaymentIntentResponse,
+		"id" | "amount" | "currency" | "customer_id"
+	>,
 	references: { checkoutRequestId: string; providerReference: string },
 	writer: { apiVersion: string; requestId?: string | null },
 ) => {
@@ -27,6 +30,7 @@ export const createStkPaymentTransaction = async (
 		customer_id: paymentIntent.customer_id,
 		payment_intent_id: paymentIntent.id,
 		amount: paymentIntent.amount,
+		currency: paymentIntent.currency,
 		type: Transaction.PAYMENT,
 		status: TransactionStatus.COMPLETED,
 		provider: "DARAJA",
@@ -51,7 +55,10 @@ export const createStkPaymentTransaction = async (
 
 export const recordStkPaymentTransaction = async (
 	internalAdapter: InternalAdapter,
-	paymentIntent: Pick<PaymentIntentResponse, "id" | "amount" | "customer_id">,
+	paymentIntent: Pick<
+		PaymentIntentResponse,
+		"id" | "amount" | "currency" | "customer_id"
+	>,
 	checkoutRequestId: string,
 	writer: { apiVersion: string; requestId?: string | null },
 ) => {

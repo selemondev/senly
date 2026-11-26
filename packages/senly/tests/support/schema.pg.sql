@@ -8,8 +8,6 @@ set datestyle = 'ISO, YMD';
 
 create type "customer_balance_transaction_type" as enum ('PRORATION_CREDIT', 'PAYMENT_RECEIPT', 'INVOICE_APPLIED', 'INVOICE_VOID_RETURNED', 'REFUND', 'REFUND_RETURNED', 'REFUND_RECLAIMED', 'ADJUSTMENT', 'CREDIT_NOTE', 'CREDIT_NOTE_VOID', 'PAYOUT', 'PAYOUT_RETURNED', 'PAYOUT_RECLAIMED');
 
-create type "currency_type" as enum ('KES');
-
 create type "agent_identity_status" as enum ('ACTIVE', 'REVOKED');
 
 create type "product_type" as enum ('good', 'service');
@@ -156,10 +154,10 @@ create unique index "customer_account_reference_idx" on "customers" ("account_re
 create table "customer_balance_transactions" (
   "id" uuid not null primary key,
   "customer_id" uuid not null,
-  "amount" integer not null,
+  "amount" bigint not null,
   "ending_balance" bigint not null,
   "type" "customer_balance_transaction_type" not null,
-  "currency" "currency_type" not null default 'KES',
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "description" text collate pg_catalog.ucs_basic,
   "metadata" jsonb,
   "idempotency_key" varchar(255) collate pg_catalog.ucs_basic,
@@ -172,7 +170,8 @@ create table "customer_balance_transactions" (
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "customer_balance_transactions_amount_check" check ("amount" != 0),
   constraint "customer_balance_transactions_ending_balance_check" check ("ending_balance" >= 0),
-  constraint "senly_domain_0b93714c" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_0b93714c" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "customer_balance_transactions_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "customer_balance_transactions_customer_idx" on "customer_balance_transactions" ("customer_id", "created_at", "id");
@@ -218,7 +217,7 @@ create table "agent_authorization_policies" (
   "agent_identity_id" uuid not null,
   "name" varchar(255) collate pg_catalog.ucs_basic not null,
   "active" boolean not null default true,
-  "max_amount" integer not null,
+  "max_amount" bigint not null,
   "allowed_providers" jsonb not null,
   "required_approvals" integer not null default 1,
   "approval_window_minutes" integer not null default 1440,
@@ -268,8 +267,8 @@ create table "prices" (
   "id" uuid not null primary key,
   "product_id" uuid not null,
   "meter_id" uuid,
-  "unit_amount" integer not null default 0,
-  "currency" "currency_type" not null default 'KES',
+  "unit_amount" bigint not null default 0,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "type" "price_type" not null default 'ONE_TIME',
   "model" "model_type" not null default 'FLAT',
   "billing_interval" "billing_interval_type",
@@ -283,7 +282,7 @@ create table "prices" (
   "metadata" jsonb,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
-  "billing_threshold_amount_gte" integer,
+  "billing_threshold_amount_gte" bigint,
   "tax_behavior" "tax_behavior_type" not null default 'exclusive',
   constraint "price_recurring_fields_check" check ((("type" in ('RECURRING', 'METERED')) AND ("billing_interval" is not null) AND ("billing_interval_count" is not null) AND ("billing_interval_count" > 0)) OR (("type" = 'ONE_TIME') AND ("billing_interval" is null) AND ("billing_interval_count" is null) AND ("trial_period_days" is null))),
   constraint "price_meter_check" check ((("type" = 'METERED') AND ("meter_id" is not null)) OR (("type" != 'METERED') AND ("meter_id" is null))),
@@ -294,7 +293,8 @@ create table "prices" (
   constraint "price_package_size_check" check (("model" not in ('PACKAGE')) OR ("transform_quantity_divide_by" is not null)),
   constraint "senly_domain_66ecfa1f" check ("archived_at" is null or (isfinite("archived_at") and "archived_at" >= '1000-01-01 00:00:00.000000+00' and "archived_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_a7538cd7" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_0a08df7a" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_0a08df7a" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "prices_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "price_product_id_idx" on "prices" ("product_id");
@@ -309,14 +309,15 @@ create table "price_tiers" (
   "id" bigserial not null primary key,
   "price_id" uuid not null,
   "up_to" integer,
-  "unit_amount" integer not null,
-  "flat_amount" integer not null default 0,
-  "currency" "currency_type" not null default 'KES',
+  "unit_amount" bigint not null,
+  "flat_amount" bigint not null default 0,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "price_tiers_up_to_check" check (("up_to" is null) OR ("up_to" > 0)),
   constraint "price_tiers_unit_amount_check" check ("unit_amount" >= 0),
   constraint "price_tiers_flat_amount_check" check ("flat_amount" >= 0),
-  constraint "senly_domain_0c59d966" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_0c59d966" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "price_tiers_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "price_tiers_price_idx" on "price_tiers" ("price_id");
@@ -360,10 +361,10 @@ create table "discounts" (
   "name" varchar(255) collate pg_catalog.ucs_basic,
   "description" text collate pg_catalog.ucs_basic,
   "type" "discount_type" not null default 'FIXED_AMOUNT',
-  "value" integer not null,
+  "value" bigint not null,
   "percent_basis_points" integer,
-  "minimum_amount" integer not null,
-  "maximum_discount_amount" integer not null,
+  "minimum_amount" bigint not null,
+  "maximum_discount_amount" bigint not null,
   "max_uses" integer,
   "max_uses_per_customer" integer not null default 1,
   "duration" "discount_duration" not null default 'ONCE',
@@ -448,9 +449,10 @@ create table "discount_redemptions" (
   "subscription_id" uuid,
   "discount_code_id" uuid,
   "discount_amount" bigint not null,
-  "currency" "currency_type" not null default 'KES',
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
-  constraint "senly_domain_1e095a7f" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_1e095a7f" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "discount_redemptions_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "discount_redemptions_discount_code_idx" on "discount_redemptions" ("discount_code_id");
@@ -482,6 +484,7 @@ create table "subscriptions" (
   "pending_proration_tax" bigint not null default 0,
   "metadata" jsonb,
   "test_clock_id" uuid,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   "paused_at" timestamp(6) with time zone,
@@ -496,7 +499,7 @@ create table "subscriptions" (
   "usage_invoice_due_at" timestamp(6) with time zone,
   "usage_period_start" timestamp(6) with time zone,
   "usage_period_end" timestamp(6) with time zone,
-  "billing_threshold_amount_gte" integer,
+  "billing_threshold_amount_gte" bigint,
   "dunning" jsonb,
   constraint "subscriptions_collection_method_days_check" check ((("collection_method" = 'SEND_INVOICE') AND ("days_until_due" is not null) AND ("days_until_due" > 0)) OR ("collection_method" = 'CHARGE_AUTOMATICALLY')),
   constraint "subscriptions_period_range_check" check ("current_period_start" < "current_period_end"),
@@ -519,7 +522,8 @@ create table "subscriptions" (
   constraint "senly_domain_ef8165c9" check ("renewal_reminder_sent_for" is null or (isfinite("renewal_reminder_sent_for") and "renewal_reminder_sent_for" >= '1000-01-01 00:00:00.000000+00' and "renewal_reminder_sent_for" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_a2110a1f" check ("usage_invoice_due_at" is null or (isfinite("usage_invoice_due_at") and "usage_invoice_due_at" >= '1000-01-01 00:00:00.000000+00' and "usage_invoice_due_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_df5970bf" check ("usage_period_start" is null or (isfinite("usage_period_start") and "usage_period_start" >= '1000-01-01 00:00:00.000000+00' and "usage_period_start" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_22885786" check ("usage_period_end" is null or (isfinite("usage_period_end") and "usage_period_end" >= '1000-01-01 00:00:00.000000+00' and "usage_period_end" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_22885786" check ("usage_period_end" is null or (isfinite("usage_period_end") and "usage_period_end" >= '1000-01-01 00:00:00.000000+00' and "usage_period_end" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "subscriptions_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "subscriptions_customer_status_idx" on "subscriptions" ("customer_id", "status");
@@ -670,7 +674,7 @@ create table "invoices" (
   "balance_applied" bigint not null default 0,
   "amount_credited" bigint not null default 0,
   "tax_credited" bigint not null default 0,
-  "currency" "currency_type" not null default 'KES',
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "period_start" timestamp(6) with time zone,
   "period_end" timestamp(6) with time zone,
   "due_date" timestamp(6) with time zone,
@@ -719,7 +723,8 @@ create table "invoices" (
   constraint "senly_domain_360b375a" check ("voided_at" is null or (isfinite("voided_at") and "voided_at" >= '1000-01-01 00:00:00.000000+00' and "voided_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_be0fbdab" check ("marked_uncollectible_at" is null or (isfinite("marked_uncollectible_at") and "marked_uncollectible_at" >= '1000-01-01 00:00:00.000000+00' and "marked_uncollectible_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_26c365bd" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_4d234598" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_4d234598" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "invoices_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "invoices_customer_status_idx" on "invoices" ("customer_id", "status");
@@ -755,7 +760,7 @@ create table "invoice_line_items" (
   "amount" bigint not null,
   "discount_amount" bigint not null default 0,
   "tax_amount" bigint not null default 0,
-  "currency" "currency_type" not null default 'KES',
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "period_start" timestamp(6) with time zone,
   "period_end" timestamp(6) with time zone,
   "metadata" jsonb,
@@ -763,7 +768,8 @@ create table "invoice_line_items" (
   constraint "invoice_line_items_quantity_check" check ("quantity" >= 0),
   constraint "senly_domain_6ff0e0a4" check ("period_start" is null or (isfinite("period_start") and "period_start" >= '1000-01-01 00:00:00.000000+00' and "period_start" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_192500e9" check ("period_end" is null or (isfinite("period_end") and "period_end" >= '1000-01-01 00:00:00.000000+00' and "period_end" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_de204076" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_de204076" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "invoice_line_items_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "invoice_line_items_invoice_idx" on "invoice_line_items" ("invoice_id");
@@ -922,8 +928,10 @@ create table "payment_links" (
   "ends_at" timestamp(6) with time zone,
   "metadata" jsonb,
   "test_clock_id" uuid,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
-  "updated_at" timestamp(6) with time zone not null default statement_timestamp()
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "payment_links_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create unique index "payment_links_public_token_idx" on "payment_links" ("public_token");
@@ -955,6 +963,7 @@ create table "checkout_sessions" (
   "metadata" jsonb,
   "internal_metadata" jsonb,
   "test_clock_id" uuid,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "checkout_session_completed_at_check" check ((("status" = 'COMPLETE') != true) OR (("completed_at" is not null))),
@@ -962,7 +971,8 @@ create table "checkout_sessions" (
   constraint "senly_domain_09a3329b" check ("expires_at" is null or (isfinite("expires_at") and "expires_at" >= '1000-01-01 00:00:00.000000+00' and "expires_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_60ee9624" check ("completed_at" is null or (isfinite("completed_at") and "completed_at" >= '1000-01-01 00:00:00.000000+00' and "completed_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_75f97ca3" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_546f6ade" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_546f6ade" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "checkout_sessions_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "checkout_session_customer_idx" on "checkout_sessions" ("customer_id");
@@ -1008,8 +1018,8 @@ create unique index "session_event_session_event_idx" on "session_events" ("sess
 create table "payment_intents" (
   "id" uuid not null primary key,
   "customer_id" uuid not null,
-  "amount" integer not null,
-  "currency" "currency_type" not null default 'KES',
+  "amount" bigint not null,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "phone_number" varchar(20) collate pg_catalog.ucs_basic not null,
   "payment_provider" varchar(50) collate pg_catalog.ucs_basic not null,
   "status" "payment_intent_status" not null default 'REQUIRES_CONFIRMATION',
@@ -1037,7 +1047,8 @@ create table "payment_intents" (
   constraint "senly_domain_df8809a6" check ("canceled_at" is null or (isfinite("canceled_at") and "canceled_at" >= '1000-01-01 00:00:00.000000+00' and "canceled_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_80402078" check ("reconciliation_required_at" is null or (isfinite("reconciliation_required_at") and "reconciliation_required_at" >= '1000-01-01 00:00:00.000000+00' and "reconciliation_required_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_c1e2863d" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_e8426618" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_e8426618" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "payment_intents_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "payment_intent_customer_idx" on "payment_intents" ("customer_id");
@@ -1064,8 +1075,8 @@ create table "transactions" (
   "id" uuid not null primary key,
   "customer_id" uuid not null,
   "payment_intent_id" uuid not null,
-  "amount" integer not null,
-  "currency" "currency_type" not null default 'KES',
+  "amount" bigint not null,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "type" "transaction_type" not null default 'PAYMENT',
   "status" "transaction_status" not null default 'PENDING',
   "provider" varchar(50) collate pg_catalog.ucs_basic not null,
@@ -1077,7 +1088,8 @@ create table "transactions" (
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "transactions_amount_check" check ("amount" > 0),
   constraint "senly_domain_cfdace6a" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_11667663" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_11667663" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "transactions_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "transactions_customer_idx" on "transactions" ("customer_id", "created_at");
@@ -1095,8 +1107,8 @@ create table "payment_receipts" (
   "provider" varchar(50) collate pg_catalog.ucs_basic not null,
   "provider_transaction_id" varchar(255) collate pg_catalog.ucs_basic not null,
   "payment_reference" varchar(255) collate pg_catalog.ucs_basic not null,
-  "amount" integer not null,
-  "currency" "currency_type" not null default 'KES',
+  "amount" bigint not null,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "provider_transaction_time" varchar(14) collate pg_catalog.ucs_basic not null,
   "provider_recorded_at" timestamp(6) with time zone not null,
   "receiver_account_id" varchar(50) collate pg_catalog.ucs_basic not null,
@@ -1134,7 +1146,8 @@ create table "payment_receipts" (
   constraint "senly_domain_bf50c3b8" check ("occurred_at" is null or (isfinite("occurred_at") and "occurred_at" >= '1000-01-01 00:00:00.000000+00' and "occurred_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_875dea44" check ("settled_at" is null or (isfinite("settled_at") and "settled_at" >= '1000-01-01 00:00:00.000000+00' and "settled_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_26cd898f" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_6f6e86d2" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_6f6e86d2" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "payment_receipts_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "payment_receipts_payment_reference_idx" on "payment_receipts" ("payment_reference");
@@ -1178,10 +1191,10 @@ create table "agent_quotes" (
   "authorization_policy_id" uuid not null,
   "customer_id" uuid not null,
   "mode" "checkout_session" not null default 'PAYMENT',
-  "currency" "currency_type" not null default 'KES',
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "provider" varchar(50) collate pg_catalog.ucs_basic not null,
   "status" "agent_quote_status" not null default 'OPEN',
-  "total_amount" integer not null,
+  "total_amount" bigint not null,
   "approval_required" boolean not null default true,
   "line_items" jsonb not null,
   "expires_at" timestamp(6) with time zone not null,
@@ -1194,7 +1207,8 @@ create table "agent_quotes" (
   constraint "senly_domain_91868830" check ("expires_at" is null or (isfinite("expires_at") and "expires_at" >= '1000-01-01 00:00:00.000000+00' and "expires_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_efbab7a3" check ("accepted_at" is null or (isfinite("accepted_at") and "accepted_at" >= '1000-01-01 00:00:00.000000+00' and "accepted_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_47295efc" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_2703a27d" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_2703a27d" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "agent_quotes_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "agent_quotes_identity_idx" on "agent_quotes" ("agent_identity_id", "created_at");
@@ -1210,10 +1224,10 @@ create table "agent_orders" (
   "authorization_policy_id" uuid not null,
   "customer_id" uuid not null,
   "mode" "checkout_session" not null default 'PAYMENT',
-  "currency" "currency_type" not null default 'KES',
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "provider" varchar(50) collate pg_catalog.ucs_basic not null,
   "status" "agent_order_status" not null default 'REQUIRES_APPROVAL',
-  "total_amount" integer not null,
+  "total_amount" bigint not null,
   "approval_required" boolean not null default true,
   "required_approvals" integer not null default 1,
   "approval_count" integer not null default 0,
@@ -1245,7 +1259,8 @@ create table "agent_orders" (
   constraint "senly_domain_24c549ad" check ("approved_at" is null or (isfinite("approved_at") and "approved_at" >= '1000-01-01 00:00:00.000000+00' and "approved_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_88409f92" check ("rejected_at" is null or (isfinite("rejected_at") and "rejected_at" >= '1000-01-01 00:00:00.000000+00' and "rejected_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_48eb291c" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_d293f19d" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_d293f19d" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "agent_orders_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "agent_orders_identity_idx" on "agent_orders" ("agent_identity_id", "created_at");
@@ -1334,9 +1349,9 @@ create table "refunds" (
   "payment_intent_id" uuid not null,
   "transaction_id" uuid,
   "customer_id" uuid not null,
-  "amount" integer not null,
+  "amount" bigint not null,
   "from_balance" boolean not null default false,
-  "currency" "currency_type" not null default 'KES',
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "reason" "refund_reason" not null default 'OTHER',
   "status" "refund_status" not null default 'PENDING',
   "provider" varchar(50) collate pg_catalog.ucs_basic not null,
@@ -1360,7 +1375,8 @@ create table "refunds" (
   constraint "senly_domain_de722941" check ("failed_at" is null or (isfinite("failed_at") and "failed_at" >= '1000-01-01 00:00:00.000000+00' and "failed_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_819677f3" check ("canceled_at" is null or (isfinite("canceled_at") and "canceled_at" >= '1000-01-01 00:00:00.000000+00' and "canceled_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_d50eeb96" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_c9d793e7" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_c9d793e7" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "refunds_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "refunds_payment_intent_idx" on "refunds" ("payment_intent_id");
@@ -1382,9 +1398,9 @@ create unique index "refunds_in_flight_idx" on "refunds" ("payment_intent_id") w
 create table "payouts" (
   "id" uuid not null primary key,
   "customer_id" uuid not null,
-  "amount" integer not null,
+  "amount" bigint not null,
   "from_balance" boolean not null default false,
-  "currency" "currency_type" not null default 'KES',
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "status" "payout_status" not null default 'PENDING',
   "provider" varchar(50) collate pg_catalog.ucs_basic not null,
   "recipient_identifier" varchar(20) collate pg_catalog.ucs_basic not null,
@@ -1392,7 +1408,7 @@ create table "payouts" (
   "originator_conversation_id" varchar(100) collate pg_catalog.ucs_basic not null,
   "conversation_id" varchar(100) collate pg_catalog.ucs_basic,
   "provider_reference" varchar(255) collate pg_catalog.ucs_basic,
-  "fee" integer,
+  "fee" bigint,
   "provider_metadata" jsonb,
   "idempotency_key" varchar(255) collate pg_catalog.ucs_basic,
   "last_error" jsonb,
@@ -1413,7 +1429,8 @@ create table "payouts" (
   constraint "senly_domain_15701d3d" check ("failed_at" is null or (isfinite("failed_at") and "failed_at" >= '1000-01-01 00:00:00.000000+00' and "failed_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_34c988d7" check ("canceled_at" is null or (isfinite("canceled_at") and "canceled_at" >= '1000-01-01 00:00:00.000000+00' and "canceled_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_9bdfff0a" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_3e651903" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_3e651903" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "payouts_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "payouts_customer_idx" on "payouts" ("customer_id", "created_at");
@@ -1434,7 +1451,7 @@ create table "ledger_entries" (
   "account" "ledger_account" not null,
   "direction" "ledger_direction" not null,
   "amount" bigint not null,
-  "currency" "currency_type" not null default 'KES',
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "source_type" varchar(50) collate pg_catalog.ucs_basic not null,
   "source_id" varchar(255) collate pg_catalog.ucs_basic not null,
   "transaction_id" uuid,
@@ -1443,7 +1460,8 @@ create table "ledger_entries" (
   "provider" varchar(50) collate pg_catalog.ucs_basic,
   constraint "ledger_entries_amount_check" check ("amount" > 0),
   constraint "ledger_entries_provider_check" check (("account" not in ('PROVIDER_CLEARING', 'PROVIDER_PAYOUT_FLOAT', 'PROVIDER_FEES')) OR ("provider" is not null)),
-  constraint "senly_domain_20c046e3" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_20c046e3" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "ledger_entries_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "ledger_entries_entry_group_idx" on "ledger_entries" ("entry_group_id");
@@ -1486,11 +1504,13 @@ create table "revenue_recognition_slices" (
   "recognize_at" timestamp(6) with time zone not null,
   "amount" bigint not null,
   "recognized_at" timestamp(6) with time zone,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "revenue_recognition_slices_amount_check" check ("amount" >= 0),
   constraint "senly_domain_7a1c3e52" check ("recognize_at" is null or (isfinite("recognize_at") and "recognize_at" >= '1000-01-01 00:00:00.000000+00' and "recognize_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_2b94d1f0" check ("recognized_at" is null or (isfinite("recognized_at") and "recognized_at" >= '1000-01-01 00:00:00.000000+00' and "recognized_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_e0b6a713" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_e0b6a713" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "revenue_recognition_slices_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "revenue_recognition_slices_due_idx" on "revenue_recognition_slices" ("recognized_at", "recognize_at");
@@ -1867,19 +1887,21 @@ create table "provider_callbacks" (
   "provider_code" varchar(20) collate pg_catalog.ucs_basic,
   "provider_reference" varchar(255) collate pg_catalog.ucs_basic,
   "receipt_number" varchar(64) collate pg_catalog.ucs_basic,
-  "amount" integer,
+  "amount" bigint,
   "payment_intent_id" uuid,
   "refund_id" uuid,
   "payment_receipt_id" uuid,
   "provider_event_record_id" uuid,
   "duration_ms" integer,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "processed_at" timestamp(6) with time zone,
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "provider_callbacks_body_bytes_check" check ("body_bytes" >= 0),
   constraint "senly_domain_951b0c77" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_e6014eab" check ("processed_at" is null or (isfinite("processed_at") and "processed_at" >= '1000-01-01 00:00:00.000000+00' and "processed_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_f80a1f1a" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_f80a1f1a" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "provider_callbacks_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "provider_callbacks_created_at_idx" on "provider_callbacks" ("created_at");
@@ -1907,9 +1929,9 @@ create table "credit_notes" (
   "status" "credit_note_status" not null default 'ISSUED',
   "outcome" "credit_note_outcome" not null,
   "reason" "credit_note_reason" not null default 'OTHER',
-  "amount" integer not null,
-  "tax" integer not null default 0,
-  "currency" "currency_type" not null default 'KES',
+  "amount" bigint not null,
+  "tax" bigint not null default 0,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "lines" jsonb,
   "refund_id" uuid,
   "memo" text collate pg_catalog.ucs_basic,
@@ -1921,7 +1943,8 @@ create table "credit_notes" (
   constraint "credit_notes_tax_non_negative_check" check ("tax" >= 0),
   constraint "senly_domain_da82160d" check ("voided_at" is null or (isfinite("voided_at") and "voided_at" >= '1000-01-01 00:00:00.000000+00' and "voided_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_d269f2e8" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_2b23bf11" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_2b23bf11" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "credit_notes_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 
 create index "credit_notes_invoice_idx" on "credit_notes" ("invoice_id", "created_at");

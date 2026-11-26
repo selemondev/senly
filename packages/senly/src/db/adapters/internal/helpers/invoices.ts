@@ -393,6 +393,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		const taxPart = roundsUp ? 0 : part - netPart;
 		await create("invoice_line_items", {
 			invoice_id: invoice.id,
+			currency: invoice.currency,
 			subscription_item_id: null,
 			price_id: null,
 			discount_id: null,
@@ -453,6 +454,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		const appliedNet = applied - appliedTax;
 		await create("invoice_line_items", {
 			invoice_id: invoice.id,
+			currency: invoice.currency,
 			subscription_item_id: null,
 			price_id: null,
 			discount_id: null,
@@ -692,6 +694,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 			{
 				customerId: subscription.customer_id,
 				type: "PRORATION_CREDIT",
+				currency: subscription.currency,
 				subscriptionId: subscription.id,
 				amount: -(pendingNet + pendingTax),
 				tax: -pendingTax,

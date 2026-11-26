@@ -665,6 +665,7 @@ describe.skipIf(unavailable !== null)(
 				test_clock_id: clock.id,
 			});
 			const invoice = await internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});

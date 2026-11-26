@@ -108,6 +108,7 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 		expect(processing, "intent should move to PROCESSING").toBeTruthy();
 
 		const invoice = await kit.internalAdapter.createInvoice({
+			currency: "KES",
 			customer_id: customer.id,
 			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 		});

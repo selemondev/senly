@@ -1,4 +1,5 @@
 import {
+	check,
 	column,
 	defineTable,
 	foreignKey,
@@ -15,9 +16,14 @@ export const revenueRecognitionSliceSchema = defineTable(
 		recognizeAt: column.timestamptz("recognize_at").notNull(),
 		amount: column.bigint("amount").notNull(),
 		recognizedAt: column.timestamptz("recognized_at"),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 	},
 	(table) => ({
+		revenueRecognitionSlicesCurrencyCheck: check(
+			"revenue_recognition_slices_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		revenueRecognitionSlicesDueIdxIndex: index(
 			"revenue_recognition_slices_due_idx",
 		).on(table.recognizedAt, table.recognizeAt),

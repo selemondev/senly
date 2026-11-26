@@ -13,9 +13,9 @@ import {
 	timestamp,
 	uniqueIndex,
 	uuid,
+	varchar,
 } from "drizzle-orm/pg-core";
 
-import { currencyType } from "../enums";
 import { priceSchema } from "./prices__products";
 
 export const priceTierSchema: any = pgTable(
@@ -24,9 +24,9 @@ export const priceTierSchema: any = pgTable(
 		id: bigint("id", { mode: "number" }).primaryKey().notNull(),
 		priceId: uuid("price_id").notNull(),
 		upTo: integer("up_to"),
-		unitAmount: integer("unit_amount").notNull(),
-		flatAmount: integer("flat_amount").notNull().default(0),
-		currency: currencyType("currency").notNull().default("KES"),
+		unitAmount: bigint("unit_amount", { mode: "number" }).notNull(),
+		flatAmount: bigint("flat_amount", { mode: "number" }).notNull().default(0),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -36,6 +36,7 @@ export const priceTierSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check("price_tiers_currency_check", sql.raw("\"currency\" ~ '^[A-Z]{3}$'")),
 		foreignKey({
 			columns: [table.priceId],
 			foreignColumns: [priceSchema.id],

@@ -4,6 +4,7 @@ import {
 	SenlyError,
 } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
+import type { Currency } from "@senly/shared";
 
 import {
 	createProviderCalls,
@@ -24,6 +25,7 @@ import type {
 } from "./contract";
 import {
 	createPaymentMethodRouter,
+	inboundRouteCurrency,
 	type PaymentMethodRouter,
 } from "./payment-method-router";
 import type { PaymentErrorAdapter } from "./provider-errors";
@@ -43,6 +45,7 @@ export type ProviderRegistrationCode =
 	| "FLOW_PORT_MISSING"
 	| "NETWORK_ID_DUPLICATE"
 	| "INBOUND_ROUTE_DUPLICATE"
+	| "INBOUND_ROUTE_CURRENCY_UNKNOWN"
 	| "REGISTRY_SEALED";
 
 export class ProviderRegistrationError extends SenlyError {
@@ -70,7 +73,7 @@ interface Served {
 	id: string;
 	networks: readonly ServedNetwork[];
 	ports: ReadonlySet<FlowPort>;
-	routes: readonly InboundRoute[];
+	routes: readonly (InboundRoute & { currency: Currency | null })[];
 }
 
 const served = (adapter: PaymentProviderAdapter): Served => {
@@ -82,7 +85,10 @@ const served = (adapter: PaymentProviderAdapter): Served => {
 	return {
 		id: adapter.id,
 		networks: adapter.describe().networks.map(({ id, flow }) => ({ id, flow })),
-		routes: Object.values(adapter.inbound?.routes ?? {}),
+		routes: Object.values(adapter.inbound?.routes ?? {}).map((route) => ({
+			...route,
+			currency: inboundRouteCurrency(adapter, route),
+		})),
 		ports,
 	};
 };
@@ -201,7 +207,9 @@ export class ProviderRegistry {
 
 	registerTwin(twin: PaymentProviderAdapter): this {
 		this.assertOpen(twin.id);
-		this.assertFlowPorts(served(twin));
+		const candidate = served(twin);
+		this.assertFlowPorts(candidate);
+		this.assertInboundRouteCurrencies(candidate);
 		this.twins.set(twin.id, twin);
 		this.registerWording(twin);
 		return this;
@@ -209,6 +217,7 @@ export class ProviderRegistry {
 
 	registerRetired(adapter: PaymentProviderAdapter): this {
 		this.assertOpen(adapter.id);
+		this.assertInboundRouteCurrencies(served(adapter));
 		this.retired.set(adapter.id, adapter);
 		this.registerWording(adapter);
 		return this;
@@ -371,6 +380,7 @@ export class ProviderRegistry {
 			networkIds.add(network.id);
 		}
 
+		this.assertInboundRouteCurrencies(served);
 		const routes = new Set(
 			this.served.flatMap(({ routes }) => routes.map(routeKey)),
 		);
@@ -386,6 +396,18 @@ export class ProviderRegistry {
 		}
 
 		this.served.push(served);
+	}
+
+	private assertInboundRouteCurrencies(served: Served): void {
+		for (const route of served.routes) {
+			if (route.currency === null) {
+				throw new ProviderRegistrationError(
+					"INBOUND_ROUTE_CURRENCY_UNKNOWN",
+					served.id,
+					`inbound route ${routeKey(route)} names network ${route.network}, whose assets do not share one currency from the currency table.`,
+				);
+			}
+		}
 	}
 
 	private assertFlowPorts(served: Served): void {

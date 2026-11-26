@@ -154,6 +154,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				},
 			);
 			const payment = await kit.internalAdapter.createTransaction({
+				currency: "KES",
 				customer_id: customer.id,
 				payment_intent_id: intent.id,
 				amount: 1_000,

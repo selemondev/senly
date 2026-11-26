@@ -457,6 +457,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		test("an on-time success callback claims an unmatched paybill receipt only after Transaction Status confirms it", async () => {
 			const receipt = "TKONTIME03";
 			await kit.internalAdapter.createPaymentReceipt({
+				currency: "KES",
 				provider: "DARAJA",
 				provider_transaction_id: receipt,
 				payment_reference: "ACCT0001",
@@ -741,6 +742,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		test("a late callback that Transaction Status has not confirmed never claims an unmatched paybill receipt", async () => {
 			const receipt = "TKPAYBILL7";
 			await kit.internalAdapter.createPaymentReceipt({
+				currency: "KES",
 				provider: "DARAJA",
 				provider_transaction_id: receipt,
 				payment_reference: "ACCT0001",

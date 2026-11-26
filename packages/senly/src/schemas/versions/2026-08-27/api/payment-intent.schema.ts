@@ -1,6 +1,5 @@
 import { ENVELOPE_ERROR_TYPES } from "@senly/errors/types";
 import {
-	Currency,
 	KENYAN_PHONE_MESSAGE,
 	KENYAN_PHONE_PATTERN,
 	PaymentIntentStatus,
@@ -10,9 +9,12 @@ import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
+import {
+	PUBLISHED_CURRENCY,
+	publishedCurrencySchema,
+} from "./published-currency";
 import { publishedProviderSchema } from "./published-provider";
 
-const CurrencySchema = z.enum(Currency);
 const PaymentProviderSchema = publishedProviderSchema;
 const PaymentIntentStatusSchema = z.enum(PaymentIntentStatus);
 const CustomerIdSchema = publicIdSchema("cus");
@@ -46,7 +48,7 @@ export const lastErrorSchema = z.object({
 
 export const paymentIntentCreateRequestSchema = z.object({
 	amount: z.number().int().positive(),
-	currency: CurrencySchema.default(Currency.KES),
+	currency: publishedCurrencySchema.default(PUBLISHED_CURRENCY),
 	phone_number: PhoneNumberSchema,
 	customer_id: CustomerIdSchema,
 	provider: PaymentProviderSchema.default("DARAJA"),
@@ -95,7 +97,7 @@ export const paymentIntentResponseSchema = z.object({
 	id: PaymentIntentIdSchema,
 	object: z.literal("payment_intent"),
 	amount: z.number().int(),
-	currency: CurrencySchema,
+	currency: publishedCurrencySchema,
 	customer_id: CustomerIdSchema,
 	phone_number: z.string(),
 	provider: PaymentProviderSchema,

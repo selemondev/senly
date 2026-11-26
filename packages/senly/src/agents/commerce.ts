@@ -123,7 +123,7 @@ export const buildAgentQuoteSnapshot = async (
 			price_id: stripPrefix(price.id),
 			product_id: stripPrefix(product.id),
 			quantity: lineItem.quantity,
-			currency: price.currency as Currency,
+			currency: price.currency,
 			unit_amount: price.unit_amount,
 			amount: price.unit_amount * lineItem.quantity,
 			tax_amount: 0,

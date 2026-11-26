@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+	check,
 	column,
 	defineTable,
 	foreignKey,
@@ -61,10 +62,7 @@ const ledgerEntriesBeforeProviderAccounts = defineTable(
 			})
 			.notNull(),
 		amount: column.bigint("amount").notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		sourceType: column.string("source_type", { length: 50 }).notNull(),
 		sourceId: column.string("source_id", { length: 255 }).notNull(),
 		transactionId: column.uuid("transaction_id"),
@@ -72,6 +70,10 @@ const ledgerEntriesBeforeProviderAccounts = defineTable(
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 	},
 	(table) => ({
+		ledgerEntriesCurrencyCheck: check(
+			"ledger_entries_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		ledgerEntriesEntryGroupIdxIndex: index("ledger_entries_entry_group_idx").on(
 			table.entryGroupId,
 		),
@@ -140,6 +142,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			provider?: string;
 		}) =>
 			db.insert("ledger_entries", {
+				currency: "KES",
 				id: randomUUID(),
 				entry_group_id: randomUUID(),
 				direction: "DEBIT",

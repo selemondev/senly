@@ -4,11 +4,11 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	foreignKey,
 	index,
-	integer,
 	jsonb,
 	pgTable,
 	timestamp,
@@ -20,7 +20,7 @@ import { uuidv7 } from "uuidv7";
 
 import { pgStringNumeric } from "@/core/db/runtime/decimal";
 
-import { currencyType, paymentReceiptStatus } from "../enums";
+import { paymentReceiptStatus } from "../enums";
 import {
 	invoiceSchema,
 	paymentIntentSchema,
@@ -39,8 +39,8 @@ export const paymentReceiptSchema: any = pgTable(
 			length: 255,
 		}).notNull(),
 		paymentReference: varchar("payment_reference", { length: 255 }).notNull(),
-		amount: integer("amount").notNull(),
-		currency: currencyType("currency").notNull().default("KES"),
+		amount: bigint("amount", { mode: "number" }).notNull(),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		providerTransactionTime: varchar("provider_transaction_time", {
 			length: 14,
 		}).notNull(),
@@ -108,6 +108,10 @@ export const paymentReceiptSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"payment_receipts_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.matchedInvoiceId],
 			foreignColumns: [invoiceSchema.id],

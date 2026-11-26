@@ -1,6 +1,5 @@
 import { ApiError, InvalidCursorError } from "@senly/errors";
 import {
-	Currency,
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
@@ -755,7 +754,7 @@ export const creditPaymentReceipt = async (
 			const created = await internalAdapter.createPaymentIntent(
 				{
 					amount: row.amount,
-					currency: Currency.KES,
+					currency: row.currency,
 					phone_number:
 						input.phoneNumber ??
 						toKenyanPhoneNumber(row.normalized_payer_phone_number ?? "") ??
@@ -798,6 +797,7 @@ export const creditPaymentReceipt = async (
 				customer_id: customerId,
 				payment_intent_id: paymentIntent.id,
 				amount: row.amount,
+				currency: paymentIntent.currency,
 				type: Transaction.PAYMENT,
 				status: TransactionStatus.COMPLETED,
 				provider: "DARAJA",
@@ -817,6 +817,7 @@ export const creditPaymentReceipt = async (
 					customerId,
 					type: "PAYMENT_RECEIPT",
 					amount: row.amount,
+					currency: paymentIntent.currency,
 					paymentReceiptId: publicReceiptId,
 					paymentIntentId: paymentIntent.id,
 					transactionId: transaction.id,

@@ -334,16 +334,22 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				billing_interval: "MONTH",
 				billing_interval_count: 1,
 			});
-			return { valid, overflowing: { ...valid, unit_amount: INT32_OVERFLOW } };
+			return {
+				valid,
+				overflowing: { ...valid, billing_interval_count: INT32_OVERFLOW },
+			};
 		};
 
-		const storedAmounts = async ({ adapter }: Backend, productId: string) =>
+		const storedIntervalCounts = async (
+			{ adapter }: Backend,
+			productId: string,
+		) =>
 			(
 				await adapter.findMany({
 					model: "prices",
 					where: [{ field: "product_id", value: stripPrefix(productId) }],
 				})
-			).map((price) => price.unit_amount);
+			).map((price) => price.billing_interval_count);
 
 		const strictOrNot: Array<[string, () => Backend]> = [
 			["pg", () => backends.pg],
@@ -351,7 +357,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 		];
 
 		it.each(strictOrNot)(
-			"%s: an out-of-range price amount is refused and nothing is stored",
+			"%s: an out-of-range price interval count is refused and nothing is stored",
 			async (_name, backendOf) => {
 				const backend = backendOf();
 				const { overflowing } = await overflowingPrice(backend);
@@ -362,9 +368,9 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				);
 
 				expect(refusal).not.toBeNull();
-				expect(await storedAmounts(backend, overflowing.product_id)).toEqual(
-					[],
-				);
+				expect(
+					await storedIntervalCounts(backend, overflowing.product_id),
+				).toEqual([]);
 			},
 			60_000,
 		);
@@ -465,7 +471,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			}
 		}, 60_000);
 
-		it("mysql without strict mode: an out-of-range price amount is refused, not cut down to 2,147,483,647", async () => {
+		it("mysql without strict mode: an out-of-range price interval count is refused, not cut down to 2,147,483,647", async () => {
 			const { overflowing } = await overflowingPrice(nonStrict);
 
 			const refusal = await nonStrict.internal.createPrice(overflowing).then(
@@ -475,11 +481,11 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 
 			expect(refusal).not.toBeNull();
 			expect(
-				await storedAmounts(nonStrict, overflowing.product_id),
+				await storedIntervalCounts(nonStrict, overflowing.product_id),
 			).not.toContain(INT32_MAX);
 		}, 60_000);
 
-		it("mysql without strict mode: raising a price amount out of range is refused, not cut down to 2,147,483,647", async () => {
+		it("mysql without strict mode: raising a price interval count out of range is refused, not cut down to 2,147,483,647", async () => {
 			const { valid } = await overflowingPrice(nonStrict);
 			const price = await nonStrict.internal.createPrice(valid);
 
@@ -487,7 +493,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				.update({
 					model: "prices",
 					where: [{ field: "id", value: stripPrefix(price.id) }],
-					update: { unit_amount: INT32_OVERFLOW },
+					update: { billing_interval_count: INT32_OVERFLOW },
 				})
 				.then(
 					() => null,
@@ -499,7 +505,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				where: [{ field: "id", value: stripPrefix(price.id) }],
 			});
 			expect(refusal).not.toBeNull();
-			expect(stored?.unit_amount).toBe(1_000);
+			expect(stored?.billing_interval_count).toBe(1);
 		}, 60_000);
 
 		const INSTANTS = [
@@ -521,6 +527,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				phone_number: `+2547${String(seq).padStart(8, "0")}`,
 			});
 			const invoice = await internal.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
@@ -550,6 +557,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			const refund = await adapter.create({
 				model: "refunds",
 				data: {
+					currency: "KES",
 					payment_intent_id: stripPrefix(intent.id),
 					customer_id: stripPrefix(customer.id),
 					amount: 1_500,
@@ -563,6 +571,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			const ledger = await adapter.create({
 				model: "ledger_entries",
 				data: {
+					currency: "KES",
 					entry_group_id: group,
 					account: LedgerAccount.PROVIDER_CLEARING,
 					provider: "DARAJA",
@@ -618,6 +627,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			await newYork.adapter.create({
 				model: "ledger_entries",
 				data: {
+					currency: "KES",
 					entry_group_id: group,
 					account: LedgerAccount.PROVIDER_CLEARING,
 					provider: "DARAJA",
@@ -644,16 +654,16 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			const before = Date.now();
 			if (dialect === "pg") {
 				await pg.pool.query(
-					`insert into ledger_entries (id, entry_group_id, account, direction, amount, source_type, source_id, provider)
-					 values ($1, $2, 'PROVIDER_CLEARING', 'DEBIT', 1500, 'default-stamp', $3, 'DARAJA')`,
+					`insert into ledger_entries (id, entry_group_id, account, direction, amount, currency, source_type, source_id, provider)
+					 values ($1, $2, 'PROVIDER_CLEARING', 'DEBIT', 1500, 'KES', 'default-stamp', $3, 'DARAJA')`,
 					[uuidv7(), group, group],
 				);
 			} else {
 				const connection = await newYorkPool.getConnection();
 				try {
 					await connection.query(
-						`insert into ledger_entries (id, entry_group_id, account, direction, amount, source_type, source_id, provider)
-						 values (?, ?, 'PROVIDER_CLEARING', 'DEBIT', 1500, 'default-stamp', ?, 'DARAJA')`,
+						`insert into ledger_entries (id, entry_group_id, account, direction, amount, currency, source_type, source_id, provider)
+						 values (?, ?, 'PROVIDER_CLEARING', 'DEBIT', 1500, 'KES', 'default-stamp', ?, 'DARAJA')`,
 						[uuidv7(), group, group],
 					);
 				} finally {
@@ -691,6 +701,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					await backend.adapter.create({
 						model: "ledger_entries",
 						data: {
+							currency: "KES",
 							entry_group_id: uuidv7(),
 							account: LedgerAccount.PROVIDER_CLEARING,
 							provider: "DARAJA",

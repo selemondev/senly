@@ -53,6 +53,7 @@ import {
 	customerBalanceTransactionListRequestSchema,
 	customerBalanceTransactionRetrieveRequestSchema,
 	customerRetrieveSchema,
+	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
@@ -674,6 +675,7 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 												{
 													customerId: id,
 													type: "ADJUSTMENT",
+													currency: PUBLISHED_CURRENCY,
 													amount,
 													description,
 													metadata,
@@ -687,6 +689,7 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 												{
 													customerId: id,
 													type: "ADJUSTMENT",
+													currency: PUBLISHED_CURRENCY,
 													amount: Math.abs(amount),
 													description,
 													metadata,

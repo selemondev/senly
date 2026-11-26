@@ -162,6 +162,7 @@ describe.skipIf(unavailable !== null)(
 			amount: number,
 		) => {
 			const invoice = await context.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customerId,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});

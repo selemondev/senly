@@ -1,4 +1,4 @@
-import type { CurrencyCode } from "@senly/shared";
+import type { Currency } from "@senly/shared";
 
 import {
 	payoutFeePosting,
@@ -13,7 +13,7 @@ export const postSettledPayout = async (
 	payout: {
 		id: string;
 		amount: number;
-		currency: CurrencyCode;
+		currency: Currency;
 		provider: string;
 		fee: number | null;
 	},

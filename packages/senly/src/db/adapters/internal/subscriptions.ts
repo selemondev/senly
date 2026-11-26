@@ -2,6 +2,7 @@ import { ApiError, CodedError } from "@senly/errors";
 import { transitionSubscription } from "@senly/machines/subscription/subscription.transition.machine";
 import {
 	CollectionMethod,
+	type Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
 	ProrationBehavior,
@@ -117,6 +118,7 @@ export const createSubscriptionsMethods = (
 				const productMap = new Map<string, DbProduct>();
 				let billingInterval: string | null = null;
 				let billingIntervalCount: number | null = null;
+				let subscriptionCurrency: Currency | null = null;
 
 				for (const item of subscription.items) {
 					const price = await findOne("prices", [
@@ -160,6 +162,13 @@ export const createSubscriptionsMethods = (
 							`All subscription items must have the same billing interval. ` +
 								`Expected ${billingInterval} every ${billingIntervalCount}, ` +
 								`but price ${item.price_id} has ${price.billing_interval} every ${price.billing_interval_count ?? 1}`,
+						);
+					}
+
+					subscriptionCurrency ??= price.currency;
+					if (price.currency !== subscriptionCurrency) {
+						throw new Error(
+							`All subscription items must share one currency. Expected ${subscriptionCurrency}, but price ${item.price_id} is in ${price.currency}`,
 						);
 					}
 
@@ -294,6 +303,7 @@ export const createSubscriptionsMethods = (
 					customer_id: subscription.customer_id,
 					test_clock_id: customer.test_clock_id,
 					payment_method_id: effectivePaymentMethodId,
+					currency: subscriptionCurrency!,
 					discount_id: requestedDiscountIds(subscription)?.[0] ?? null,
 					additional_discount_ids: additionalDiscountIdsColumn(
 						requestedDiscountIds(subscription)?.slice(1) ?? [],
@@ -377,6 +387,7 @@ export const createSubscriptionsMethods = (
 						customer_id: subscription.customer_id,
 						test_clock_id: customer.test_clock_id,
 						subscription_id: sub.id,
+						currency: sub.currency,
 						payment_method_id: effectivePaymentMethodId,
 						status: InvoiceStatus.DRAFT,
 						...checkedInvoiceTotals({
@@ -413,6 +424,7 @@ export const createSubscriptionsMethods = (
 
 						await create("invoice_line_items", {
 							invoice_id: invoice.id,
+							currency: invoice.currency,
 							subscription_item_id: items.find(
 								(i) => i.price_id === stripPrefix(item.price_id),
 							)?.id,
@@ -440,6 +452,7 @@ export const createSubscriptionsMethods = (
 							subscription_id: sub.id,
 							invoice_id: invoice.id,
 							discount_amount: applied.amount,
+							currency: invoice.currency,
 						});
 					}
 
@@ -467,6 +480,7 @@ export const createSubscriptionsMethods = (
 							status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 							subscription_id: sub.id,
 							invoice_id: invoice.id,
+							currency: invoice.currency,
 							description: `Subscription ${sub.id}`,
 							metadata: {},
 							...paymentIntentTimestamps,

@@ -75,6 +75,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				email: `${customerId}@example.com`,
 			});
 			await db.insert("payment_intents", {
+				currency: "KES",
 				id: intentId,
 				customer_id: customerId,
 				amount: 150_000,
@@ -119,6 +120,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			simulated: boolean,
 		) =>
 			internal.createPaymentReceipt({
+				currency: "KES",
 				provider: "DARAJA",
 				provider_transaction_id: transactionId,
 				payment_reference: "ACME-0042",

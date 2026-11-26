@@ -2,17 +2,19 @@
 /* eslint-disable */
 /* source-hash discount_redemptions: sha256:08989d474dfffea7 */
 
+import { sql } from "drizzle-orm";
 import {
 	bigint,
+	check,
 	foreignKey,
 	index,
 	pgTable,
 	timestamp,
 	uuid,
+	varchar,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { currencyType } from "../enums";
 import { customerSchema } from "./customers";
 import { discountCodeSchema } from "./discount-codes";
 import { discountSchema } from "./discounts";
@@ -32,7 +34,7 @@ export const discountRedemptionSchema: any = pgTable(
 		subscriptionId: uuid("subscription_id"),
 		discountCodeId: uuid("discount_code_id"),
 		discountAmount: bigint("discount_amount", { mode: "number" }).notNull(),
-		currency: currencyType("currency").notNull().default("KES"),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -42,6 +44,10 @@ export const discountRedemptionSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"discount_redemptions_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.discountId],
 			foreignColumns: [discountSchema.id],

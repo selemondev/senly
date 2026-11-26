@@ -161,8 +161,8 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			[false, true],
 		] as const) {
 			await kit.pool.query(
-				`insert into prices (id, product_id, unit_amount, active, archived_at, updated_at)
-				 values (gen_random_uuid(), $1, 1000, $2,
+				`insert into prices (currency, id, product_id, unit_amount, active, archived_at, updated_at)
+				 values ('KES', gen_random_uuid(), $1, 1000, $2,
 				         case when $3::boolean then now() else null end, now())`,
 				[productIds[0], active, archived],
 			);
@@ -185,8 +185,8 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		for (const status of ["ACTIVE", "ACTIVE", "CANCELED"]) {
 			await kit.pool.query(
 				`insert into subscriptions
-				 (id, customer_id, status, current_period_start, current_period_end, updated_at)
-				 values (gen_random_uuid(), $1, $2, now(), now() + interval '30 days', now())`,
+				 (currency, id, customer_id, status, current_period_start, current_period_end, updated_at)
+				 values ('KES', gen_random_uuid(), $1, $2, now(), now() + interval '30 days', now())`,
 				[ownerUuid, status],
 			);
 		}

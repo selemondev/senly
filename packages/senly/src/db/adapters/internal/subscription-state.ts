@@ -669,6 +669,7 @@ export const createSubscriptionStateMethods = (
 							customer_id: result.customer_id,
 							test_clock_id: customer.test_clock_id,
 							subscription_id: subscriptionId,
+							currency: current.currency,
 							payment_method_id: result.payment_method_id,
 							status: InvoiceStatus.DRAFT,
 							...checkedInvoiceTotals({
@@ -702,7 +703,7 @@ export const createSubscriptionStateMethods = (
 							...invoiceTimestamps,
 						});
 
-						await createProrationLineItems(invoice.id, proration, {
+						await createProrationLineItems(invoice, proration, {
 							description: "Proration adjustment on resume",
 							period_start: now,
 							period_end: current.current_period_end,
@@ -742,6 +743,7 @@ export const createSubscriptionStateMethods = (
 										status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 										subscription_id: subscriptionId,
 										invoice_id: invoice.id,
+										currency: invoice.currency,
 										description: `Proration adjustment for subscription ${subscriptionId}`,
 										metadata: {},
 										...paymentIntentTimestamps,

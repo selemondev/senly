@@ -243,7 +243,7 @@ export const createProrationHelpers = (
 	};
 
 	const createProrationLineItems = async (
-		invoiceId: string,
+		invoice: DbInvoice,
 		proration: { lines: InvoicePricingLine[]; pricing: InvoicePricing },
 		line: {
 			description: string;
@@ -254,7 +254,8 @@ export const createProrationHelpers = (
 	) => {
 		for (const [index, item] of proration.lines.entries()) {
 			await create("invoice_line_items", {
-				invoice_id: invoiceId,
+				invoice_id: invoice.id,
+				currency: invoice.currency,
 				subscription_item_id: null,
 				price_id: null,
 				discount_id: null,
@@ -644,6 +645,7 @@ export const createProrationHelpers = (
 					customer_id: subscription.customer_id,
 					test_clock_id: customer.test_clock_id,
 					subscription_id: subscriptionId,
+					currency: subscription.currency,
 					payment_method_id: subscription.payment_method_id,
 					status: InvoiceStatus.DRAFT,
 					subtotal: 0,
@@ -871,6 +873,7 @@ export const createProrationHelpers = (
 				for (const [index, line] of lineItemsData.entries()) {
 					await create("invoice_line_items", {
 						invoice_id: invoice.id,
+						currency: invoice.currency,
 						price_id: line.price_id,
 						meter_id:
 							closing || usagePeriod || usageOnly || threshold
@@ -898,6 +901,7 @@ export const createProrationHelpers = (
 						customer_id: subscription.customer_id,
 						subscription_id: subscriptionId,
 						invoice_id: invoice.id,
+						currency: invoice.currency,
 						discount_code_id: await checkoutCodeForSubscriptionDiscount(
 							adapter,
 							{ id: subscription.id, metadata: subscription.metadata },
@@ -993,6 +997,7 @@ export const createProrationHelpers = (
 				customer_id: current.customer_id,
 				test_clock_id: customer.test_clock_id,
 				subscription_id: subscriptionId,
+				currency: current.currency,
 				payment_method_id: billing.paymentMethodId,
 				status: InvoiceStatus.DRAFT,
 				...checkedInvoiceTotals({
@@ -1026,7 +1031,7 @@ export const createProrationHelpers = (
 				...invoiceTimestamps,
 			});
 
-			await createProrationLineItems(invoice.id, invoiced, {
+			await createProrationLineItems(invoice, invoiced, {
 				description: "Proration adjustment",
 				period_start: changedAt,
 				period_end: current.current_period_end,
@@ -1060,6 +1065,7 @@ export const createProrationHelpers = (
 							status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 							subscription_id: subscriptionId,
 							invoice_id: invoice.id,
+							currency: invoice.currency,
 							description: `Proration adjustment for subscription ${subscriptionId}`,
 							metadata: {},
 							...paymentIntentTimestamps,

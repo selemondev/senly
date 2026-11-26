@@ -4,11 +4,11 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	foreignKey,
 	index,
-	integer,
 	jsonb,
 	pgTable,
 	text,
@@ -19,7 +19,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { currencyType, refundReason, refundStatus } from "../enums";
+import { refundReason, refundStatus } from "../enums";
 import { customerSchema } from "./customers";
 import { paymentIntentSchema } from "./invoices__payment-intents";
 import { testClockSchema } from "./test-clocks";
@@ -35,9 +35,9 @@ export const refundSchema: any = pgTable(
 		paymentIntentId: uuid("payment_intent_id").notNull(),
 		transactionId: uuid("transaction_id"),
 		customerId: uuid("customer_id").notNull(),
-		amount: integer("amount").notNull(),
+		amount: bigint("amount", { mode: "number" }).notNull(),
 		fromBalance: boolean("from_balance").notNull().default(false),
-		currency: currencyType("currency").notNull().default("KES"),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		reason: refundReason("reason").notNull().default("OTHER"),
 		status: refundStatus("status").notNull().default("PENDING"),
 		provider: varchar("provider", { length: 50 }).notNull(),
@@ -79,6 +79,7 @@ export const refundSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check("refunds_currency_check", sql.raw("\"currency\" ~ '^[A-Z]{3}$'")),
 		foreignKey({
 			columns: [table.paymentIntentId],
 			foreignColumns: [paymentIntentSchema.id],

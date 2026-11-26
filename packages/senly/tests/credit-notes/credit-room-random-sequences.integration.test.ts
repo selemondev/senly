@@ -146,9 +146,9 @@ describe.skipIf(skip !== null)(
 			const invoiceId = randomUUID();
 			await kit.pool.query(
 				`insert into invoices
-				   (id, number, customer_id, status, subtotal, tax, total, amount_due,
+				   (currency, id, number, customer_id, status, subtotal, tax, total, amount_due,
 				    finalized_at, updated_at)
-				 values ($1, $2, $3, 'OPEN', $4, $5, $6, $6, now(), now())`,
+				 values ('KES', $1, $2, $3, 'OPEN', $4, $5, $6, $6, now(), now())`,
 				[
 					invoiceId,
 					`INV-ROOM-${seq}`,

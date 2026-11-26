@@ -159,9 +159,9 @@ describe.skipIf(skip !== null)(
 				const trial = columns.status === "TRIALING";
 				await kit.pool.query(
 					`insert into subscriptions
-					 (id, customer_id, status, cancel_at_period_end, trial_start, trial_end,
+					 (currency, id, customer_id, status, cancel_at_period_end, trial_start, trial_end,
 					  current_period_start, current_period_end, metadata, created_at, updated_at)
-					 values ($1, $2, $3, $4,
+					 values ('KES', $1, $2, $3, $4,
 					  case when $6 then now() - interval '2 days' end,
 					  case when $6 then now() + interval '12 days' end,
 					  date_trunc('milliseconds', now() - interval '2 days'),

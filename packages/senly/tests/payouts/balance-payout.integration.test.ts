@@ -79,6 +79,7 @@ describe.skipIf(skip !== null)(
 					h.kit.internalAdapter,
 					h.kit.adapter,
 					{
+						currency: "KES",
 						customerId: customer.id,
 						type: "ADJUSTMENT",
 						amount: balance,
@@ -387,7 +388,12 @@ describe.skipIf(skip !== null)(
 					await debitBalance(
 						h.kit.internalAdapter,
 						h.kit.adapter,
-						{ customerId: customer.id, type: "ADJUSTMENT", amount: spend },
+						{
+							currency: "KES",
+							customerId: customer.id,
+							type: "ADJUSTMENT",
+							amount: spend,
+						},
 						{ apiVersion: API_VERSION },
 					);
 				}

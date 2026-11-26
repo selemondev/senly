@@ -1,4 +1,4 @@
-import type { CurrencyCode } from "@senly/shared";
+import type { Currency } from "@senly/shared";
 import {
 	CustomerBalanceTransactionType,
 	LedgerAccount,
@@ -29,7 +29,7 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 type LedgerRefund = {
 	id: string;
 	amount: number;
-	currency: CurrencyCode;
+	currency: Currency;
 	provider: string;
 	payment_intent_id: string;
 };

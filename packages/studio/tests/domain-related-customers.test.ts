@@ -268,8 +268,8 @@ describe.skipIf(skip !== null)(
 			for (const [index, status] of ["OPEN", "COMPLETE", "EXPIRED"].entries()) {
 				await kit.pool.query(
 					`insert into checkout_sessions
-					 (id, customer_id, customer_email, mode, status, expires_at, completed_at, created_at, updated_at)
-					 values ($1, $2, $3, 'PAYMENT', $4::checkout_session_status, $5,
+					 (currency, id, customer_id, customer_email, mode, status, expires_at, completed_at, created_at, updated_at)
+					 values ('KES', $1, $2, $3, 'PAYMENT', $4::checkout_session_status, $5,
 					  case when $4::checkout_session_status = 'COMPLETE' then $6::timestamptz end, $6, now())`,
 					[
 						sid(KIND.session, index + 1),
@@ -294,8 +294,8 @@ describe.skipIf(skip !== null)(
 			].entries()) {
 				await kit.pool.query(
 					`insert into subscriptions
-					 (id, customer_id, status, current_period_start, current_period_end, created_at, updated_at)
-					 values ($1, $2, $3::subscription_status_type, $4, $5, $4, now())`,
+					 (currency, id, customer_id, status, current_period_start, current_period_end, created_at, updated_at)
+					 values ('KES', $1, $2, $3::subscription_status_type, $4, $5, $4, now())`,
 					[
 						sid(KIND.subscription, index + 1),
 						bare(ada),

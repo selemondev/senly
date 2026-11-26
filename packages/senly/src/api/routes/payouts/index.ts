@@ -463,6 +463,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 												customerId: customer.id,
 												type: "PAYOUT",
 												amount,
+												currency: payout.currency,
 												payoutId: payout.id,
 											},
 											{

@@ -5,6 +5,7 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	foreignKey,
@@ -22,7 +23,6 @@ import { uuidv7 } from "uuidv7";
 
 import {
 	billingIntervalType,
-	currencyType,
 	modelType,
 	priceType,
 	productType,
@@ -95,8 +95,8 @@ export const priceSchema: any = pgTable(
 			.$defaultFn(() => uuidv7()),
 		productId: uuid("product_id").notNull(),
 		meterId: uuid("meter_id"),
-		unitAmount: integer("unit_amount").notNull().default(0),
-		currency: currencyType("currency").notNull().default("KES"),
+		unitAmount: bigint("unit_amount", { mode: "number" }).notNull().default(0),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		type: priceType("type").notNull().default("ONE_TIME"),
 		model: modelType("model").notNull().default("FLAT"),
 		billingInterval: billingIntervalType("billing_interval"),
@@ -126,10 +126,13 @@ export const priceSchema: any = pgTable(
 		})
 			.notNull()
 			.defaultNow(),
-		billingThresholdAmountGte: integer("billing_threshold_amount_gte"),
+		billingThresholdAmountGte: bigint("billing_threshold_amount_gte", {
+			mode: "number",
+		}),
 		taxBehavior: taxBehaviorType("tax_behavior").notNull().default("exclusive"),
 	},
 	(table) => [
+		check("prices_currency_check", sql.raw("\"currency\" ~ '^[A-Z]{3}$'")),
 		foreignKey({
 			columns: [table.productId],
 			foreignColumns: [productSchema.id],

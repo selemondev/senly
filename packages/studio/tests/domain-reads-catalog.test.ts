@@ -190,9 +190,9 @@ describe.skipIf(skip !== null)(
 			});
 			await kit.pool.query(
 				`insert into "price_tiers"
-					("id", "price_id", "up_to", "unit_amount", "flat_amount")
-				values ($2, $1, null, 300, 0), ($3, $1, 100, 400, 1000),
-					($4, $1, 10, 500, 0)`,
+					("id", "price_id", "currency", "up_to", "unit_amount", "flat_amount")
+				values ($2, $1, 'KES', null, 300, 0), ($3, $1, 'KES', 100, 400, 1000),
+					($4, $1, 'KES', 10, 500, 0)`,
 				[prices.graduated.slice("price_".length), 1, 2, 3],
 			);
 			prices.metered = await proPrice({
@@ -266,6 +266,7 @@ describe.skipIf(skip !== null)(
 			}
 			for (const amount of [10_000, 7_500]) {
 				await kit.internalAdapter.createDiscountRedemption({
+					currency: "KES",
 					discount_id: launch.slice("di_".length),
 					customer_id: (customers[0] ?? "").slice("cus_".length),
 					discount_amount: amount,

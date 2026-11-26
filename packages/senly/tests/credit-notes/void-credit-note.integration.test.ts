@@ -52,15 +52,15 @@ describe.skipIf(skip !== null)("voidCreditNote (real PostgreSQL)", () => {
 		);
 		await kit.pool.query(
 			`insert into invoices
-			   (id, number, customer_id, status, subtotal, total, amount_due,
+			   (currency, id, number, customer_id, status, subtotal, total, amount_due,
 			    amount_credited, finalized_at, updated_at)
-			 values ($1, 'INV-CN-1', $2, 'OPEN', 1000, 1000, 800, 200, now(), now())`,
+			 values ('KES', $1, 'INV-CN-1', $2, 'OPEN', 1000, 1000, 800, 200, now(), now())`,
 			[invoiceId, customerId],
 		);
 		await kit.pool.query(
 			`insert into credit_notes
-			   (id, number, invoice_id, customer_id, outcome, amount, updated_at)
-			 values ($1, 'CN-1', $2, $3, 'REDUCE_AMOUNT_DUE', 200, now())`,
+			   (currency, id, number, invoice_id, customer_id, outcome, amount, updated_at)
+			 values ('KES', $1, 'CN-1', $2, $3, 'REDUCE_AMOUNT_DUE', 200, now())`,
 			[creditNoteId, invoiceId, customerId],
 		);
 		return { invoiceId, creditNoteId };

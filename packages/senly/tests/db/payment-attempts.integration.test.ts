@@ -272,7 +272,7 @@ describe.skipIf(pgUnavailableReason() !== null)(
 				[customerId, `${customerId}@example.com`],
 			);
 			await db.pool.query(
-				"insert into payment_intents (id, customer_id, amount, phone_number, payment_provider) values ($1, $2, 150000, '254708374149', 'DARAJA')",
+				"insert into payment_intents (currency, id, customer_id, amount, phone_number, payment_provider) values ('KES', $1, $2, 150000, '254708374149', 'DARAJA')",
 				[intentId, customerId],
 			);
 			return intentId;
@@ -471,7 +471,7 @@ describe
 				[customerId, `${customerId}@example.com`],
 			);
 			await mysql.pool.query(
-				"insert into `payment_intents` (id, customer_id, amount, phone_number, payment_provider) values (?, ?, 150000, '254708374149', 'DARAJA')",
+				"insert into `payment_intents` (currency, id, customer_id, amount, phone_number, payment_provider) values ('KES', ?, ?, 150000, '254708374149', 'DARAJA')",
 				[intentId, customerId],
 			);
 			return intentId;
@@ -702,6 +702,7 @@ describe.skipIf(mysqlUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				email: `${customerId}@example.com`,
 			});
 			await db.insert("payment_intents", {
+				currency: "KES",
 				id: intentId,
 				customer_id: customerId,
 				amount: 150_000,

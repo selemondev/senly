@@ -132,6 +132,7 @@ describe.skipIf(unavailable !== null)(
 				...(timeZone && { time_zone: timeZone }),
 			});
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});

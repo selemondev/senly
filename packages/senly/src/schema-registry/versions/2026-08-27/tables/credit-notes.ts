@@ -1,4 +1,5 @@
 import {
+	check,
 	column,
 	defineTable,
 	foreignKey,
@@ -42,12 +43,9 @@ export const creditNoteSchema = defineTable(
 			)
 			.default("OTHER")
 			.notNull(),
-		amount: column.integer("amount").notNull(),
-		tax: column.integer("tax").default(0).notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		amount: column.bigint("amount").notNull(),
+		tax: column.bigint("tax").default(0n).notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		lines: column.json("lines"),
 		refundId: column.uuid("refund_id"),
 		memo: column.text("memo"),
@@ -61,6 +59,10 @@ export const creditNoteSchema = defineTable(
 			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		creditNotesCurrencyCheck: check(
+			"credit_notes_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		creditNotesNumberIdx: unique("credit_notes_number_idx").on(table.number),
 		creditNotesInvoiceIdx: index("credit_notes_invoice_idx").on(
 			table.invoiceId,

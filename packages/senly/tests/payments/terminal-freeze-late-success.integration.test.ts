@@ -113,6 +113,7 @@ describe.skipIf(skip !== null)(
 
 		const seedOpenInvoice = async (customerId: string, total: number) => {
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customerId,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});

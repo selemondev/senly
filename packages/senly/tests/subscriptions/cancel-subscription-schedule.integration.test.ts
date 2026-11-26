@@ -47,8 +47,8 @@ describe.skipIf(skip !== null)(
 			);
 			await kit.pool.query(
 				`insert into subscriptions
-				   (id, customer_id, current_period_start, current_period_end)
-				 values ($1, $2, now(), now() + interval '30 days')`,
+				   (currency, id, customer_id, current_period_start, current_period_end)
+				 values ('KES', $1, $2, now(), now() + interval '30 days')`,
 				[subscriptionId, customerId],
 			);
 			await kit.pool.query(

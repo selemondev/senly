@@ -1,17 +1,24 @@
-import type { Currency } from "./constants";
-
 export const CURRENCY_EXPONENTS = {
 	KES: 2,
-} as const satisfies Record<`${Currency}`, number>;
+	USD: 2,
+} as const;
 
-export type CurrencyCode = keyof typeof CURRENCY_EXPONENTS;
+export type Currency = keyof typeof CURRENCY_EXPONENTS;
 
-const isCurrencyCode = (currency: string): currency is CurrencyCode =>
+export const Currency = {
+	KES: "KES",
+	USD: "USD",
+} as const satisfies { [Code in Currency]: Code };
+
+export const isCurrency = (currency: string): currency is Currency =>
 	Object.hasOwn(CURRENCY_EXPONENTS, currency);
 
-export const currencyExponent = (currency: string): number => {
-	if (!isCurrencyCode(currency)) {
-		throw new RangeError(`Currency ${currency} is not in the currency table`);
+export const parseCurrency = (value: string): Currency => {
+	if (!isCurrency(value)) {
+		throw new RangeError(`Currency ${value} is not in the currency table`);
 	}
-	return CURRENCY_EXPONENTS[currency];
+	return value;
 };
+
+export const currencyExponent = (currency: string): number =>
+	CURRENCY_EXPONENTS[parseCurrency(currency)];

@@ -37,10 +37,7 @@ export const invoiceSchema = defineTable(
 		balanceApplied: column.bigint("balance_applied").default(0n).notNull(),
 		amountCredited: column.bigint("amount_credited").default(0n).notNull(),
 		taxCredited: column.bigint("tax_credited").default(0n).notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		periodStart: column.timestamptz("period_start"),
 		periodEnd: column.timestamptz("period_end"),
 		dueDate: column.timestamptz("due_date"),
@@ -87,6 +84,10 @@ export const invoiceSchema = defineTable(
 		}),
 	},
 	(table) => ({
+		invoicesCurrencyCheck: check(
+			"invoices_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		invoicesCustomerStatusIdxIndex: index("invoices_customer_status_idx").on(
 			table.customerId,
 			table.status,

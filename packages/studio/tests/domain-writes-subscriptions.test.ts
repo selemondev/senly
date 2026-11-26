@@ -700,9 +700,9 @@ describe.skipIf(writeSkip !== null)(
 			const id = `0199a0a0-0001-7000-8000-${String(next).padStart(12, "0")}`;
 			await kit.pool.query(
 				`insert into subscriptions
-				 (id, customer_id, status, collection_method, days_until_due,
+				 (currency, id, customer_id, status, collection_method, days_until_due,
 				  current_period_start, current_period_end, metadata, created_at, updated_at)
-				 values ($1, $2, $3, $4, $5,
+				 values ('KES', $1, $2, $3, $4, $5,
 				  date_trunc('milliseconds', now() - interval '10 days'),
 				  date_trunc('milliseconds', now() + interval '20 days'), '{}', now(), now())`,
 				[

@@ -427,6 +427,7 @@ const darajaInbound = (
 			stk: {
 				method: "POST",
 				path: DARAJA_INBOUND_PATHS.stkCallback,
+				network: DARAJA_NETWORK_ID,
 				handle: async (request) =>
 					readCallback(request, decodeStkPath, (decoded): InboundResult =>
 						decoded.kind === "stk"
@@ -462,6 +463,7 @@ const darajaInbound = (
 			c2b_validation: {
 				method: "POST",
 				path: DARAJA_INBOUND_PATHS.c2bValidation,
+				network: DARAJA_NETWORK_ID,
 				handle: async (request) =>
 					readCallback(
 						request,
@@ -487,6 +489,7 @@ const darajaInbound = (
 			c2b_confirmation: {
 				method: "POST",
 				path: DARAJA_INBOUND_PATHS.c2bConfirmation,
+				network: DARAJA_NETWORK_ID,
 				handle: async (request) =>
 					readCallback(
 						request,

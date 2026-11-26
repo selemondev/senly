@@ -100,6 +100,7 @@ describe.skipIf(skip !== null)(
 				phone_number: "+254700000001",
 			});
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});

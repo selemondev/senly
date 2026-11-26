@@ -822,9 +822,9 @@ describe.skipIf(writeSkip !== null)(
 		it("refuses to detach a method an active subscription charges, then detaches it and promotes the next", async () => {
 			const subscription = await kit.pool.query<{ id: string }>(
 				`insert into subscriptions
-				 (id, customer_id, payment_method_id, status, current_period_start,
+				 (currency, id, customer_id, payment_method_id, status, current_period_start,
 				  current_period_end, updated_at)
-				 values (gen_random_uuid(), $1, $2, 'ACTIVE', now(), now() + interval '30 days', now())
+				 values ('KES', gen_random_uuid(), $1, $2, 'ACTIVE', now(), now() + interval '30 days', now())
 				 returning id`,
 				[rowId(ada), rowId(personal)],
 			);

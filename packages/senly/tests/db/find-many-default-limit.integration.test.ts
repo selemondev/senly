@@ -33,6 +33,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					phone_number: `+2547120${String(failedAttempts).padStart(5, "0")}`,
 				});
 				const draft = await kit.internalAdapter.createInvoice({
+					currency: "KES",
 					customer_id: customer.id,
 					collection_method: CollectionMethod.SEND_INVOICE,
 					days_until_due: 7,
@@ -51,6 +52,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					kit.adapter.create({
 						model: "payment_intents",
 						data: {
+							currency: "KES",
 							customer_id: stripPrefix(customer.id),
 							invoice_id: invoiceId,
 							amount: 50_000,

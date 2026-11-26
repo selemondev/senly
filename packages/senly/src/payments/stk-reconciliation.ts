@@ -51,7 +51,12 @@ export const flagStkReconciliation = async (
 	adapter: DBAdapter,
 	intent: Pick<
 		PaymentIntentResponse,
-		"id" | "customer_id" | "amount" | "provider" | "provider_metadata"
+		| "id"
+		| "customer_id"
+		| "amount"
+		| "currency"
+		| "provider"
+		| "provider_metadata"
 	>,
 	receipt: {
 		receiptNumber: string;
@@ -72,6 +77,7 @@ export const flagStkReconciliation = async (
 					type: "ADJUSTMENT",
 					fundedByProvider: ledgerNetwork(intent.provider),
 					amount: quantizeToShillingMinorUnits(intent.amount),
+					currency: intent.currency,
 					paymentIntentId: intent.id,
 					idempotencyKey: `stk_reconciliation:${stripPrefix(intent.id)}`,
 					description: `M-PESA prompt payment that repeated paybill receipt ${receipt.receiptNumber}`,

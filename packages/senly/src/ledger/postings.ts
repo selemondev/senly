@@ -1,4 +1,4 @@
-import type { CurrencyCode } from "@senly/shared";
+import type { Currency } from "@senly/shared";
 import { LedgerAccount, LedgerDirection } from "@senly/shared";
 
 import { LedgerGroupInvalidError } from "./ledger-error";
@@ -11,7 +11,7 @@ export interface LedgerNetwork {
 
 interface CapturedPostingInput {
 	amount: number;
-	currency: CurrencyCode;
+	currency: Currency;
 	network: LedgerNetwork;
 	tax?: number;
 	settlementExcess?: number;
@@ -22,7 +22,7 @@ interface CapturedPostingInput {
 
 interface RefundPostingInput {
 	amount: number;
-	currency: CurrencyCode;
+	currency: Currency;
 	provider: string;
 	tax?: number;
 	settlementExcess?: number;
@@ -34,7 +34,7 @@ interface RefundPostingInput {
 
 interface BalanceFundedPostingInput {
 	amount: number;
-	currency: CurrencyCode;
+	currency: Currency;
 	network: LedgerNetwork;
 	settlementExcess?: number;
 	sourceId: string;
@@ -43,7 +43,7 @@ interface BalanceFundedPostingInput {
 
 interface GrantPostingInput {
 	amount: number;
-	currency: CurrencyCode;
+	currency: Currency;
 	sourceId: string;
 }
 
@@ -53,7 +53,7 @@ interface NetworkPostingInput extends GrantPostingInput {
 
 interface TaxedBalancePostingInput {
 	amount: number;
-	currency: CurrencyCode;
+	currency: Currency;
 	tax: number;
 	sourceId: string;
 }
@@ -321,7 +321,7 @@ export const balanceFundedPosting = ({
 const revenueAndTaxLegs = (
 	amount: number,
 	tax: number,
-	currency: CurrencyCode,
+	currency: Currency,
 	direction: LedgerDirection,
 	netAccount: LedgerAccount.REVENUE | LedgerAccount.CUSTOMER_RECEIVABLE,
 ): LedgerGroup["legs"] => {
@@ -552,13 +552,13 @@ interface InvoiceFinalizedPostingInput {
 	revenue: number;
 	deferred: number;
 	rounding: number;
-	currency: CurrencyCode;
+	currency: Currency;
 	sourceId: string;
 }
 
 interface InvoiceAmountPostingInput {
 	amount: number;
-	currency: CurrencyCode;
+	currency: Currency;
 	sourceId: string;
 }
 

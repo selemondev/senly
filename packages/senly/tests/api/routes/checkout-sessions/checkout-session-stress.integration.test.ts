@@ -206,6 +206,7 @@ describe.skipIf(skip !== null)(
 			const customer = await seedCustomer();
 			const price = await seedPrice();
 			const session = await kit.internalAdapter.createCheckoutSession({
+				currency: "KES",
 				mode: CheckoutSessionMode.PAYMENT,
 				customer_id: stripPrefix(customer.id),
 				customer_email: customer.email,

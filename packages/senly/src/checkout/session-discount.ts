@@ -315,6 +315,7 @@ export const claimCheckoutDiscount = async (
 export const recordCheckoutDiscountRedemption = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 	input: {
+		checkout_session_id: string;
 		discount_id: string;
 		customer_id: string;
 		subscription_id: string | null;
@@ -322,7 +323,13 @@ export const recordCheckoutDiscountRedemption = async (
 		discount_code_id?: string | null;
 	},
 ): Promise<void> => {
-	const { create } = getAdapterOperations(adapter);
+	const { create, findOne } = getAdapterOperations(adapter);
+	const session = await findOne("checkout_sessions", [
+		{ field: "id", value: stripPrefix(input.checkout_session_id) },
+	]);
+	if (!session) {
+		throw new Error(`Checkout session ${input.checkout_session_id} not found`);
+	}
 	await create("discount_redemptions", {
 		discount_id: stripPrefix(input.discount_id),
 		customer_id: stripPrefix(input.customer_id),
@@ -331,6 +338,7 @@ export const recordCheckoutDiscountRedemption = async (
 			? stripPrefix(input.subscription_id)
 			: null,
 		discount_amount: input.discount_amount,
+		currency: session.currency,
 		discount_code_id: input.discount_code_id
 			? stripPrefix(input.discount_code_id)
 			: null,

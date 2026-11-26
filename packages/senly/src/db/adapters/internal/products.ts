@@ -681,6 +681,7 @@ export const createProductsMethods = (
 				for (const tier of sortedTiers) {
 					const result = await create("price_tiers", {
 						price_id: priceId,
+						currency: price.currency,
 						up_to: tier.up_to ?? null,
 						unit_amount: tier.unit_amount,
 						flat_amount: tier.flat_amount ?? 0,
@@ -878,6 +879,7 @@ export const createProductsMethods = (
 				for (const tier of sortedTiers) {
 					const result = await create("price_tiers", {
 						price_id: priceId,
+						currency: price.currency,
 						up_to: tier.up_to ?? null,
 						unit_amount: tier.unit_amount,
 						flat_amount: tier.flat_amount ?? 0,

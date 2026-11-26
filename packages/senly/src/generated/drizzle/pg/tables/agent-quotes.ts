@@ -4,11 +4,11 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	foreignKey,
 	index,
-	integer,
 	jsonb,
 	pgTable,
 	timestamp,
@@ -17,7 +17,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { agentQuoteStatus, checkoutSession, currencyType } from "../enums";
+import { agentQuoteStatus, checkoutSession } from "../enums";
 import { agentAuthorizationPolicySchema } from "./agent-authorization-policies";
 import { agentIdentitySchema } from "./agent-identities";
 import { customerSchema } from "./customers";
@@ -33,10 +33,10 @@ export const agentQuoteSchema: any = pgTable(
 		authorizationPolicyId: uuid("authorization_policy_id").notNull(),
 		customerId: uuid("customer_id").notNull(),
 		mode: checkoutSession("mode").notNull().default("PAYMENT"),
-		currency: currencyType("currency").notNull().default("KES"),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		provider: varchar("provider", { length: 50 }).notNull(),
 		status: agentQuoteStatus("status").notNull().default("OPEN"),
-		totalAmount: integer("total_amount").notNull(),
+		totalAmount: bigint("total_amount", { mode: "number" }).notNull(),
 		approvalRequired: boolean("approval_required").notNull().default(true),
 		lineItems: jsonb("line_items").notNull(),
 		expiresAt: timestamp("expires_at", {
@@ -66,6 +66,10 @@ export const agentQuoteSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"agent_quotes_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.agentIdentityId],
 			foreignColumns: [agentIdentitySchema.id],

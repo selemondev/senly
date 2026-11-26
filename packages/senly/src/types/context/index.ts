@@ -457,6 +457,7 @@ export interface PaymentReceiptInsert {
 	provider_transaction_id: string;
 	payment_reference: string;
 	amount: number;
+	currency: Currency;
 	provider_transaction_time: string;
 	provider_recorded_at: number;
 	receiver_account_id: string;
@@ -559,6 +560,7 @@ export type ProviderCallbackInsert = {
 	provider_reference?: string | null;
 	provider_code?: string | null;
 	amount?: number | null;
+	currency: Currency;
 	payment_intent_id?: string | null;
 };
 
@@ -839,6 +841,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		invoice_id?: string;
 		subscription_id?: string;
 		discount_amount: number;
+		currency: Currency;
 	}): Promise<DiscountRedemptionResponse>;
 	findDiscountRedemptionById(
 		redemption_id: string,
@@ -867,6 +870,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		> & {
 			customer_id: string;
 			customer_email: string;
+			currency: Currency;
 			agent_order_id?: string;
 			discount_id?: string | null;
 			additional_discount_ids?: string[];
@@ -1087,7 +1091,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		},
 	): Promise<AdapterList<AuditLogListResponse>>;
 
-	createInvoice(invoice: InvoiceCreateRequest): Promise<InvoiceResponse>;
+	createInvoice(
+		invoice: InvoiceCreateRequest & { currency: Currency },
+	): Promise<InvoiceResponse>;
 	findInvoiceById(invoice_id: string): Promise<InvoiceResponse | null>;
 	findInvoiceBillingTimeZone(invoice_id: string): Promise<string | null>;
 	findInvoiceByNumber(number: string): Promise<InvoiceResponse | null>;
@@ -1318,7 +1324,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<PriceTierResponse[]>;
 	lockPriceTiersForChange(price_id: string): Promise<void>;
 	createPaymentIntent(
-		intent: PaymentIntentCreateRequest & { idempotency_key?: string },
+		intent: Omit<PaymentIntentCreateRequest, "currency"> & {
+			currency: Currency;
+			idempotency_key?: string;
+		},
 		options?: { receivedPayment?: boolean },
 	): Promise<PaymentIntentResponse>;
 	findPaymentIntentById(
@@ -1422,7 +1431,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		payment_intent_id: string;
 		customer_id: string;
 		amount: number;
-		currency: Currency.KES;
+		currency: Currency;
 		reason?: RefundReason;
 		provider: string;
 		description?: string;
@@ -1520,7 +1529,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	createPayout(payout: {
 		customer_id: string;
 		amount: number;
-		currency: Currency.KES;
+		currency: Currency;
 		recipient_identifier: string;
 		originator_conversation_id: string;
 		description?: string;
@@ -2254,6 +2263,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		customer_id: string;
 		payment_intent_id: string;
 		amount: number;
+		currency: Currency;
 		type: Transaction;
 		status: TransactionStatus;
 		provider: string;

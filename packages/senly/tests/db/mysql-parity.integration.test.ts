@@ -261,6 +261,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 	) => {
 		const customer = await seedCustomer(internal);
 		const invoice = await internal.createInvoice({
+			currency: "KES",
 			customer_id: customer.id,
 			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 		});
@@ -301,6 +302,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			const { adapter, internal } = backends[dialect];
 			const customer = await seedCustomer(internal);
 			const invoice = await internal.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});
@@ -326,6 +328,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			const { adapter, internal } = backends[dialect];
 			const customer = await seedCustomer(internal);
 			const invoice = await internal.createInvoice({
+				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});
@@ -430,6 +433,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			const customer = await seedCustomer(internal);
 			const price = await seedOneTimePrice(internal, 1_000);
 			const session = await internal.createCheckoutSession({
+				currency: "KES",
 				mode: CheckoutSessionMode.PAYMENT,
 				customer_id: stripPrefix(customer.id),
 				customer_email: customer.email,
@@ -495,6 +499,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			);
 			const receiptFor = (transactionId: string) =>
 				internal.createPaymentReceipt({
+					currency: "KES",
 					provider: "DARAJA",
 					provider_transaction_id: transactionId,
 					payment_reference: "NO-SUCH-REF",
@@ -632,6 +637,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		const price = await seedOneTimePrice(internal, 30_000);
 		const customer = await seedCustomer(internal);
 		const invoice = await internal.createInvoice({
+			currency: "KES",
 			customer_id: customer.id,
 			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 		});
@@ -1228,13 +1234,13 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			const id = `00000000-0000-4000-8000-0000000031${String(index).padStart(2, "0")}`;
 			const group = `00000000-0000-4000-8000-0000000032${String(index).padStart(2, "0")}`;
 			await pg.pool.query(
-				`insert into ledger_entries (id, entry_group_id, account, direction, amount, source_type, source_id, created_at, provider)
-				 values ($1, $2, $3, $4, $5, 'parity', $6, $7, $8)`,
+				`insert into ledger_entries (id, entry_group_id, account, direction, amount, currency, source_type, source_id, created_at, provider)
+				 values ($1, $2, $3, $4, $5, 'KES', 'parity', $6, $7, $8)`,
 				[id, group, account, direction, amount, id, `${at}+00`, provider],
 			);
 			await mysql.pool.query(
-				`insert into ledger_entries (id, entry_group_id, account, direction, amount, source_type, source_id, created_at, provider)
-				 values (?, ?, ?, ?, ?, 'parity', ?, ?, ?)`,
+				`insert into ledger_entries (id, entry_group_id, account, direction, amount, currency, source_type, source_id, created_at, provider)
+				 values (?, ?, ?, ?, ?, 'KES', 'parity', ?, ?, ?)`,
 				[id, group, account, direction, amount, id, at, provider],
 			);
 		}

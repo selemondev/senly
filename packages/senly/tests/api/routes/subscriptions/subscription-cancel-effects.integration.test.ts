@@ -245,8 +245,8 @@ describe.skipIf(skip !== null)(
 				expect(firstInvoice.status).toBe(InvoiceStatus.OPEN);
 				const draftId = randomUUID();
 				await kit.pool.query(
-					`insert into invoices (id, number, customer_id, subscription_id, status, subtotal, total, amount_due, collection_method, updated_at)
-					 values ($1, $2, $3, $4, 'DRAFT', 5000, 5000, 5000, 'CHARGE_AUTOMATICALLY', now())`,
+					`insert into invoices (currency, id, number, customer_id, subscription_id, status, subtotal, total, amount_due, collection_method, updated_at)
+					 values ('KES', $1, $2, $3, $4, 'DRAFT', 5000, 5000, 5000, 'CHARGE_AUTOMATICALLY', now())`,
 					[
 						draftId,
 						`INV-D${Date.now().toString(36).toUpperCase()}`,
@@ -262,8 +262,8 @@ describe.skipIf(skip !== null)(
 				const canceledEarlier = new Date(Date.now() - DAY_MS);
 				const settledId = randomUUID();
 				await kit.pool.query(
-					`insert into payment_intents (id, customer_id, amount, phone_number, payment_provider, status, subscription_id, invoice_id, canceled_at, updated_at)
-					 values ($1, $2, 30000, '+254700000009', 'DARAJA', 'CANCELED', $3, $4, $5, now())`,
+					`insert into payment_intents (currency, id, customer_id, amount, phone_number, payment_provider, status, subscription_id, invoice_id, canceled_at, updated_at)
+					 values ('KES', $1, $2, 30000, '+254700000009', 'DARAJA', 'CANCELED', $3, $4, $5, now())`,
 					[
 						settledId,
 						stripPrefix(subscription.customer_id),

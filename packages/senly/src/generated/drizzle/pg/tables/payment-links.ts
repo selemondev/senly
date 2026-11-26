@@ -1,8 +1,10 @@
 /* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
 /* eslint-disable */
 
+import { sql } from "drizzle-orm";
 import {
 	boolean,
+	check,
 	foreignKey,
 	index,
 	integer,
@@ -46,6 +48,7 @@ export const paymentLinkSchema: any = pgTable(
 		}),
 		metadata: jsonb("metadata"),
 		testClockId: uuid("test_clock_id"),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -60,6 +63,10 @@ export const paymentLinkSchema: any = pgTable(
 		}).notNull(),
 	},
 	(table) => [
+		check(
+			"payment_links_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.testClockId],
 			foreignColumns: [testClockSchema.id],

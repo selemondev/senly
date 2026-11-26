@@ -1,9 +1,13 @@
-import { Currency } from "@senly/shared";
 import * as z from "zod";
 
 import { INVOICE_ROUNDING_DESCRIPTION } from "@/core/db/adapters/internal/adapter-constants";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
+
+import {
+	PUBLISHED_CURRENCY,
+	publishedCurrencySchema,
+} from "./published-currency";
 
 const InvoiceIdSchema = publicIdSchema("in");
 const PriceIdSchema = publicIdSchema("price");
@@ -18,7 +22,6 @@ const MerchantLineDescriptionSchema = z
 		message: `"${INVOICE_ROUNDING_DESCRIPTION}" is reserved for the line Senly adds to round an invoice to a whole unit; use another description`,
 	});
 const InvoiceItemMetadataSchema = metadataSchema;
-const CurrencySchema = z.enum(Currency);
 const IntegerSchema = z.number().int();
 const PositiveIntegerSchema = IntegerSchema.min(1);
 const NonNegativeIntegerSchema = IntegerSchema.min(0);
@@ -57,7 +60,7 @@ export const invoiceItemSchema = z.object({
 	unit_amount: NonNegativeIntegerSchema.default(0),
 	amount: NonNegativeIntegerSchema.default(0),
 
-	currency: CurrencySchema.default(Currency.KES),
+	currency: publishedCurrencySchema.default(PUBLISHED_CURRENCY),
 
 	invoice_period_start: z.coerce.date().optional(),
 	invoice_period_end: z.coerce.date().optional(),
@@ -75,7 +78,7 @@ export const invoiceItemCreateSchema = z
 		unit_amount: NonNegativeIntegerSchema,
 		price_id: PriceIdSchema.optional(),
 		discount_id: DiscountIdSchema.optional(),
-		currency: CurrencySchema.default(Currency.KES),
+		currency: publishedCurrencySchema.default(PUBLISHED_CURRENCY),
 		invoice_period_start: z.coerce.date().optional(),
 		invoice_period_end: z.coerce.date().optional(),
 		metadata: InvoiceItemMetadataSchema.optional(),
@@ -92,7 +95,7 @@ export const invoiceItemUpdateSchema = z
 		description: MerchantLineDescriptionSchema.optional(),
 		quantity: PositiveIntegerSchema.optional(),
 		unit_amount: NonNegativeIntegerSchema.optional(),
-		currency: CurrencySchema.optional(),
+		currency: publishedCurrencySchema.optional(),
 		invoice_period_start: z.coerce.date().nullable().optional(),
 		invoice_period_end: z.coerce.date().nullable().optional(),
 		metadata: InvoiceItemMetadataSchema.nullable().optional(),
@@ -133,7 +136,7 @@ export const invoiceItemsResponseSchema = z.object({
 	amount: IntegerSchema,
 	discount_amount: NonNegativeIntegerSchema,
 	tax_amount: NonNegativeIntegerSchema,
-	currency: CurrencySchema,
+	currency: publishedCurrencySchema,
 	invoice_period_start: IntegerSchema.nullable(),
 	invoice_period_end: IntegerSchema.nullable(),
 	metadata: InvoiceItemMetadataSchema,

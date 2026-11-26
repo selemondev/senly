@@ -286,9 +286,8 @@ const getLegacyTables = (): SenlyDBSchema => {
 					type: "string",
 					required: true,
 					fieldName: "currency",
-					defaultValue: Currency.KES,
 					validator: {
-						input: z.enum(Currency).optional(),
+						input: z.enum(Currency),
 						output: z.enum(Currency),
 					},
 				},
@@ -463,9 +462,8 @@ const getLegacyTables = (): SenlyDBSchema => {
 					type: "string",
 					required: true,
 					fieldName: "currency",
-					defaultValue: Currency.KES,
 					validator: {
-						input: z.enum(Currency).optional(),
+						input: z.enum(Currency),
 						output: z.enum(Currency),
 					},
 				},
@@ -1267,10 +1265,9 @@ const getLegacyTables = (): SenlyDBSchema => {
 				currency: {
 					type: "string",
 					fieldName: "currency",
-					required: false,
-					defaultValue: Currency.KES,
+					required: true,
 					validator: {
-						input: z.enum(Currency).optional(),
+						input: z.enum(Currency),
 						output: z.enum(Currency),
 					},
 					sortable: true,

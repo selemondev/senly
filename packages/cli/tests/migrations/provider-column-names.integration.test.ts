@@ -141,6 +141,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				email: `${ids.customer}@example.com`,
 			});
 			await db.insert("payment_intents", {
+				currency: "KES",
 				id: ids.intent,
 				customer_id: ids.customer,
 				amount: 150_000,
@@ -148,6 +149,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				payment_provider: "DARAJA",
 			});
 			await db.insert("transactions", {
+				currency: "KES",
 				id: ids.transaction,
 				customer_id: ids.customer,
 				payment_intent_id: ids.intent,
@@ -157,6 +159,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				provider_reference: "SKL0000001",
 			});
 			await db.insert("payment_receipts", {
+				currency: "KES",
 				id: ids.receipt,
 				payment_provider: "DARAJA",
 				provider_transaction_id: "SKL0000001",
@@ -176,6 +179,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				occurred_at: succeededAt,
 			});
 			await db.insert("refunds", {
+				currency: "KES",
 				id: ids.refund,
 				payment_intent_id: ids.intent,
 				customer_id: ids.customer,
@@ -185,6 +189,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				payment_provider: "DARAJA",
 			});
 			await db.insert("payouts", {
+				currency: "KES",
 				id: ids.payout,
 				customer_id: ids.customer,
 				amount: 20_000,
@@ -195,6 +200,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				payment_provider: "DARAJA",
 			});
 			await db.insert("provider_callbacks", {
+				currency: "KES",
 				id: ids.callback,
 				provider: "DARAJA",
 				route: "/providers/daraja/stk/callback",
@@ -271,6 +277,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		it("stores a callback kind outside the old list and keeps its unknown default", async () => {
 			const id = randomUUID();
 			await db.insert("provider_callbacks", {
+				currency: "KES",
 				id,
 				provider: "DARAJA",
 				route: "/providers/daraja/pull",
@@ -279,6 +286,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			});
 			const defaulted = randomUUID();
 			await db.insert("provider_callbacks", {
+				currency: "KES",
 				id: defaulted,
 				provider: "DARAJA",
 				route: "/providers/daraja/pull",

@@ -220,6 +220,7 @@ describe.skipIf(skip !== null)(
 
 		const seedOpenInvoice = async (customerId: string, total: number) => {
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customerId,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});
@@ -1501,6 +1502,7 @@ describe.skipIf(skip !== null)(
 			const { id: providerCallbackId } =
 				await kit.internalAdapter.createProviderCallback({
 					provider: "DARAJA",
+					currency: "KES",
 					route: "/providers/daraja/callback",
 					kind: "stk",
 					source_ip: "196.201.214.200",
@@ -1592,6 +1594,7 @@ describe.skipIf(skip !== null)(
 			vi.restoreAllMocks();
 			expect(await duplicateChargeOf(stk.id)).toBeTruthy();
 			await kit.internalAdapter.createPaymentReceipt({
+				currency: "KES",
 				provider: "DARAJA",
 				provider_transaction_id: "QKSTK00072",
 				payment_reference: stkAccountReference({ id: stk.id }),

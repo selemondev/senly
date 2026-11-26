@@ -1,13 +1,15 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, SenlyError } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
-import { currencyExponent } from "@senly/shared";
+import { type Currency, currencyExponent } from "@senly/shared";
 
-import type {
-	AttemptFlow,
-	PaymentProviderAdapter,
-	ProviderAsset,
-	ProviderNetwork,
-	ProviderPayer,
+import {
+	type AttemptFlow,
+	type InboundRoute,
+	networkCurrency,
+	type PaymentProviderAdapter,
+	type ProviderAsset,
+	type ProviderNetwork,
+	type ProviderPayer,
 } from "./contract";
 
 export type PaymentSelection = {
@@ -57,6 +59,7 @@ export type NetworkOwner = {
 export type InboundOwner = {
 	readonly adapter: PaymentProviderAdapter;
 	readonly route: string;
+	readonly currency: Currency;
 };
 
 export interface PaymentMethodRouter {
@@ -100,6 +103,14 @@ const inboundKey = (method: string, path: string): string =>
 
 const streamKey = (provider: string, stream: string): string =>
 	`${provider}\u0000${stream}`;
+
+export const inboundRouteCurrency = (
+	adapter: PaymentProviderAdapter,
+	route: Pick<InboundRoute, "network">,
+): Currency | null =>
+	networkCurrency(
+		adapter.describe().networks.find(({ id }) => id === route.network),
+	);
 
 const optionOf = (
 	adapter: PaymentProviderAdapter,
@@ -245,13 +256,18 @@ export const createPaymentMethodRouter = (
 	const inboundTable = (adapters: readonly PaymentProviderAdapter[]) =>
 		new Map(
 			adapters.flatMap((adapter) =>
-				Object.entries(adapter.inbound?.routes ?? {}).map(
-					([name, route]) =>
-						[
-							inboundKey(route.method, route.path),
-							Object.freeze({ adapter, route: name }),
-						] as const,
-				),
+				Object.entries(adapter.inbound?.routes ?? {}).map(([name, route]) => {
+					const currency = inboundRouteCurrency(adapter, route);
+					if (currency === null) {
+						throw new SenlyError(
+							`Inbound route ${route.method} ${route.path} of ${adapter.id} names network ${route.network}, whose assets do not share one currency from the currency table.`,
+						);
+					}
+					return [
+						inboundKey(route.method, route.path),
+						Object.freeze({ adapter, route: name, currency }),
+					] as const;
+				}),
 			),
 		);
 	const retired = (members.retired ?? []).filter(({ id }) => !liveIds.has(id));

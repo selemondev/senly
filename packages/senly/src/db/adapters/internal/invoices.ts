@@ -91,7 +91,7 @@ export const createInvoicesMethods = (
 	} = ctx;
 
 	return {
-		createInvoice: async (invoice: InvoiceCreateRequest) => {
+		createInvoice: async (invoice) => {
 			const { days_until_due, ...rest } = invoice;
 			const timestamps = createTimestampPair();
 			const dueDate =

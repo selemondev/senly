@@ -53,6 +53,7 @@ export const checkoutSessionSchema = defineTable(
 		metadata: column.json("metadata"),
 		internalMetadata: column.json("internal_metadata"),
 		testClockId: column.uuid("test_clock_id"),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")
@@ -61,6 +62,10 @@ export const checkoutSessionSchema = defineTable(
 			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		checkoutSessionsCurrencyCheck: check(
+			"checkout_sessions_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		checkoutSessionCustomerIdxIndex: index("checkout_session_customer_idx").on(
 			table.customerId,
 		),

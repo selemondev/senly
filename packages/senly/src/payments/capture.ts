@@ -1,4 +1,4 @@
-import type { CurrencyCode } from "@senly/shared";
+import type { Currency } from "@senly/shared";
 
 import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { stripPrefix } from "@/core/db/utils";
@@ -99,7 +99,7 @@ export const postPaymentCapture = async (
 	paymentIntent: {
 		id: string;
 		amount: number;
-		currency: CurrencyCode;
+		currency: Currency;
 		provider: string;
 		invoice_id?: string | null;
 	},
@@ -149,7 +149,7 @@ export const postRefundableCapture = (
 	capture: {
 		paymentIntentId: string;
 		amount: number;
-		currency: CurrencyCode;
+		currency: Currency;
 		provider: string;
 		transactionId: string;
 	},

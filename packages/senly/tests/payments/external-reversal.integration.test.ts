@@ -74,6 +74,7 @@ describe.skipIf(skip !== null)(
 				);
 			expect(succeeded).toBeTruthy();
 			const payment = await kit.internalAdapter.createTransaction({
+				currency: "KES",
 				customer_id: customer.id,
 				payment_intent_id: intent.id,
 				amount,

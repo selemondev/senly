@@ -147,6 +147,7 @@ describe.skipIf(skip !== null)(
 				throw new Error(`price ${price.id} has no unit_amount`);
 			}
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customerId,
 				subscription_id: subscriptionId,
 				collection_method: CollectionMethod.SEND_INVOICE,

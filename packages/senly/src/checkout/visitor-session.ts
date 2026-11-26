@@ -1,3 +1,4 @@
+import type { Currency } from "@senly/shared";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -87,6 +88,7 @@ export const createCheckoutSessionRecord = async (
 		mode: CheckoutSessionCreateRequest["mode"];
 		buyer: { customer: CustomerResponse } | { guest: GuestBuyer };
 		line_items: { price_id: string; quantity: number }[];
+		currency: Currency;
 		success_url: string;
 		cancel_url: string;
 		checkout?: { base_url: string; path?: string };
@@ -126,6 +128,7 @@ export const createCheckoutSessionRecord = async (
 					success_url: input.success_url,
 					cancel_url: input.cancel_url,
 					line_items: input.line_items,
+					currency: input.currency,
 					payment_method_id: input.payment_method_id,
 					metadata: input.metadata,
 					checkout: input.checkout,
@@ -193,6 +196,7 @@ export const createCheckoutSessionForVisitor = async (
 		email: string;
 		name: string | null;
 		line_items: { price_id: string; quantity: number }[];
+		currency: Currency;
 		success_url: string;
 		cancel_url: string;
 		checkout: { base_url: string; path?: string };
@@ -227,6 +231,7 @@ const openVisitorSession = async (
 			},
 		},
 		line_items: input.line_items,
+		currency: input.currency,
 		success_url: input.success_url,
 		cancel_url: input.cancel_url,
 		checkout: input.checkout,

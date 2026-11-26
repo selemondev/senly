@@ -116,6 +116,7 @@ describe.skipIf(skip !== null)(
 
 		const seedDraft = async () =>
 			kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: (await seedCustomer()).id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,

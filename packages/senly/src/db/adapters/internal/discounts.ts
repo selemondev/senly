@@ -428,6 +428,7 @@ export const createDiscountsMethods = (
 					invoice_id: redemption.invoice_id ?? null,
 					subscription_id: redemption.subscription_id ?? null,
 					discount_amount: redemption.discount_amount,
+					currency: redemption.currency,
 				});
 
 				return discountRedemptionResponse(response);

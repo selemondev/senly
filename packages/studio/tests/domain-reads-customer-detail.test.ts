@@ -96,8 +96,8 @@ describe.skipIf(skip !== null)(
 			]) {
 				await kit.pool.query(
 					`insert into invoices
-					 (id, customer_id, status, total, amount_due, amount_paid, created_at, updated_at)
-					 values ($1, $2, $3, $4, $5, $6, $7, $7)`,
+					 (currency, id, customer_id, status, total, amount_due, amount_paid, created_at, updated_at)
+					 values ('KES', $1, $2, $3, $4, $5, $6, $7, $7)`,
 					[
 						invoice.id,
 						owner,
@@ -117,8 +117,8 @@ describe.skipIf(skip !== null)(
 			].entries()) {
 				await kit.pool.query(
 					`insert into subscriptions
-					 (id, customer_id, status, current_period_start, current_period_end, created_at, updated_at)
-					 values ($1, $2, $3, $4, $5, $4, $4)`,
+					 (currency, id, customer_id, status, current_period_start, current_period_end, created_at, updated_at)
+					 values ('KES', $1, $2, $3, $4, $5, $4, $4)`,
 					[
 						subscription.id,
 						owner,
@@ -139,8 +139,8 @@ describe.skipIf(skip !== null)(
 			for (const [index, id] of PAYOUT.entries()) {
 				await kit.pool.query(
 					`insert into payouts
-					 (id, customer_id, amount, status, recipient_identifier, provider, originator_conversation_id, created_at, updated_at)
-					 values ($1, $2, $3, 'PENDING', '254700000001', 'DARAJA', $4, $5, $5)`,
+					 (currency, id, customer_id, amount, status, recipient_identifier, provider, originator_conversation_id, created_at, updated_at)
+					 values ('KES', $1, $2, $3, 'PENDING', '254700000001', 'DARAJA', $4, $5, $5)`,
 					[
 						id,
 						owner,
@@ -243,8 +243,8 @@ describe.skipIf(skip !== null)(
 			for (let index = 0; index < 6; index += 1) {
 				await kit.pool.query(
 					`insert into payouts
-					 (id, customer_id, amount, status, recipient_identifier, provider, originator_conversation_id, created_at, updated_at)
-					 values ($1, $2, 500, 'PENDING', '254700000001', 'DARAJA', $3, $4, $4)`,
+					 (currency, id, customer_id, amount, status, recipient_identifier, provider, originator_conversation_id, created_at, updated_at)
+					 values ('KES', $1, $2, 500, 'PENDING', '254700000001', 'DARAJA', $3, $4, $4)`,
 					[uuid(`74${index}`), owner, `orig-extra-${index}`, at(10 * HOUR)],
 				);
 			}

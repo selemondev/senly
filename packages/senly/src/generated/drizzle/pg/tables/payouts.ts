@@ -4,11 +4,11 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	foreignKey,
 	index,
-	integer,
 	jsonb,
 	pgTable,
 	text,
@@ -19,7 +19,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { currencyType, payoutStatus } from "../enums";
+import { payoutStatus } from "../enums";
 import { customerSchema } from "./customers";
 import { testClockSchema } from "./test-clocks";
 
@@ -31,9 +31,9 @@ export const payoutSchema: any = pgTable(
 			.notNull()
 			.$defaultFn(() => uuidv7()),
 		customerId: uuid("customer_id").notNull(),
-		amount: integer("amount").notNull(),
+		amount: bigint("amount", { mode: "number" }).notNull(),
 		fromBalance: boolean("from_balance").notNull().default(false),
-		currency: currencyType("currency").notNull().default("KES"),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		status: payoutStatus("status").notNull().default("PENDING"),
 		provider: varchar("provider", { length: 50 }).notNull(),
 		recipientIdentifier: varchar("recipient_identifier", {
@@ -47,7 +47,7 @@ export const payoutSchema: any = pgTable(
 		}).notNull(),
 		conversationId: varchar("conversation_id", { length: 100 }),
 		providerReference: varchar("provider_reference", { length: 255 }),
-		fee: integer("fee"),
+		fee: bigint("fee", { mode: "number" }),
 		providerMetadata: jsonb("provider_metadata"),
 		idempotencyKey: varchar("idempotency_key", { length: 255 }),
 		lastError: jsonb("last_error"),
@@ -85,6 +85,7 @@ export const payoutSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check("payouts_currency_check", sql.raw("\"currency\" ~ '^[A-Z]{3}$'")),
 		foreignKey({
 			columns: [table.customerId],
 			foreignColumns: [customerSchema.id],

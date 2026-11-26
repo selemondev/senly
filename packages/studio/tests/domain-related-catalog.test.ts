@@ -366,8 +366,8 @@ describe.skipIf(skip !== null)(
 			] as const) {
 				await q(
 					`insert into checkout_sessions
-					 (id, customer_id, customer_email, mode, status, expires_at, completed_at, created_at, updated_at)
-					 values ($1, $2, $3, 'PAYMENT', $4::checkout_session_status, $5, $7, $6, now())`,
+					 (currency, id, customer_id, customer_email, mode, status, expires_at, completed_at, created_at, updated_at)
+					 values ('KES', $1, $2, $3, 'PAYMENT', $4::checkout_session_status, $5, $7, $6, now())`,
 					[
 						sid(KIND.session, n),
 						bare(n === 2 ? bob : ada),
@@ -387,8 +387,8 @@ describe.skipIf(skip !== null)(
 
 			await q(
 				`insert into subscriptions
-				 (id, customer_id, status, current_period_start, current_period_end, created_at, updated_at)
-				 select ('00000000-0000-4000-${KIND.subscription.toString(16).padStart(4, "0")}-' || lpad(to_hex(g), 12, '0'))::uuid,
+				 (currency, id, customer_id, status, current_period_start, current_period_end, created_at, updated_at)
+				 select 'KES', ('00000000-0000-4000-${KIND.subscription.toString(16).padStart(4, "0")}-' || lpad(to_hex(g), 12, '0'))::uuid,
 				        case when g % 2 = 0 then $1::uuid else $2::uuid end,
 				        'ACTIVE'::subscription_status_type,
 				        $3::timestamptz + g * interval '1 minute',
@@ -440,8 +440,8 @@ describe.skipIf(skip !== null)(
 			] as const) {
 				await q(
 					`insert into discount_redemptions
-					 (id, discount_id, customer_id, invoice_id, subscription_id, discount_amount, created_at)
-					 values ($1, $2, $3, $4, $5, $6, $7)`,
+					 (currency, id, discount_id, customer_id, invoice_id, subscription_id, discount_amount, created_at)
+					 values ('KES', $1, $2, $3, $4, $5, $6, $7)`,
 					[
 						sid(KIND.redemption, n),
 						sid(KIND.discount, discountN),

@@ -83,6 +83,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				email: `${customerId}@example.com`,
 			});
 			await db.insert("payment_intents", {
+				currency: "KES",
 				id: intentId,
 				customer_id: customerId,
 				amount: 150_000,
@@ -115,6 +116,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			transactionId: string,
 		) =>
 			internal.createPaymentReceipt({
+				currency: "KES",
 				provider: "DARAJA",
 				provider_transaction_id: transactionId,
 				payment_reference: "INV-2041",
@@ -171,6 +173,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			});
 			for (let intent = 1; intent <= 100; intent++) {
 				await db.insert("payment_intents", {
+					currency: "KES",
 					id: uuidv7(),
 					customer_id: customerId,
 					amount: 150_000,
@@ -310,6 +313,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const intentId = await createIntent(null);
 			const attempt = await saveAttempt(db.internal, intentId);
 			const receipt = await db.internal.createPaymentReceipt({
+				currency: "KES",
 				provider: "DARAJA",
 				provider_transaction_id: "SKL4A1B2C7",
 				payment_reference: "INV-2042",

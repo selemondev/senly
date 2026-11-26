@@ -405,11 +405,7 @@ describe.skipIf(skip !== null)(
 			]);
 		});
 
-		const allowUsd = () =>
-			kit.pool.query("alter type currency_type add value if not exists 'USD'");
-
 		test("compares refunds with refund postings per currency", async () => {
-			await allowUsd();
 			const payment = await succeededPayment(1_000);
 			await postCapture(payment.intentId, 1_000);
 			await pendingRefund(payment, 1_000);
@@ -436,7 +432,6 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("reports a negative VAT balance in one currency that another currency's VAT would hide", async () => {
-			await allowUsd();
 			await kit.pool.query(
 				`insert into ledger_entries
          (id, entry_group_id, account, direction, amount, currency, source_type, source_id, provider)

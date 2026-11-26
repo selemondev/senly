@@ -109,8 +109,8 @@ describe.skipIf(skip !== null)(
 			);
 			await q(
 				`insert into prices
-				 (id, product_id, unit_amount, type, billing_interval, billing_interval_count, updated_at)
-				 values ($1, $2, 2500, 'RECURRING', 'MONTH', 1, now())`,
+				 (currency, id, product_id, unit_amount, type, billing_interval, billing_interval_count, updated_at)
+				 values ('KES', $1, $2, 2500, 'RECURRING', 'MONTH', 1, now())`,
 				[PRICE, PRODUCT],
 			);
 
@@ -131,9 +131,9 @@ describe.skipIf(skip !== null)(
 			] as const) {
 				await q(
 					`insert into subscriptions
-					 (id, customer_id, payment_method_id, status, current_period_start,
+					 (currency, id, customer_id, payment_method_id, status, current_period_start,
 					  current_period_end, created_at, updated_at)
-					 values ($1, $2, $3, $4, $5, $6, $5, $5)`,
+					 values ('KES', $1, $2, $3, $4, $5, $6, $5, $5)`,
 					[sub, ada, method, status, at(minutes), at(minutes + 60 * 24 * 30)],
 				);
 			}
@@ -348,7 +348,7 @@ describe.skipIf(skip !== null)(
 					  status, status_changes, network, asset_id, asset_amount, account, occurred_at)
 					 values ($1, 'DARAJA', $2, $3, $4, 'KES', '20260914120000', $5, '600984',
 					         $6, $6, $7, $8, $9, '{}'::jsonb, $5, $5,
-					         'SETTLED', '[]'::jsonb, 'mpesa', 'KES', $4::integer, '600984', $5)`,
+					         'SETTLED', '[]'::jsonb, 'mpesa', 'KES', $4::bigint, '600984', $5)`,
 					[
 						id,
 						transId,
@@ -406,9 +406,9 @@ describe.skipIf(skip !== null)(
 			] as const) {
 				await q(
 					`insert into credit_notes
-					 (id, number, invoice_id, customer_id, status, outcome, amount, memo,
+					 (currency, id, number, invoice_id, customer_id, status, outcome, amount, memo,
 					  voided_at, created_at, updated_at)
-					 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
+					 values ('KES', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
 					[
 						id,
 						number,
@@ -431,9 +431,9 @@ describe.skipIf(skip !== null)(
 			] as const) {
 				await q(
 					`insert into refunds
-					 (id, payment_intent_id, customer_id, amount, provider, status, succeeded_at,
+					 (currency, id, payment_intent_id, customer_id, amount, provider, status, succeeded_at,
 					  created_at, updated_at)
-					 values ($1, $2, $3, $4, 'DARAJA', $5, $6, $7, $7)`,
+					 values ('KES', $1, $2, $3, $4, 'DARAJA', $5, $6, $7, $7)`,
 					[
 						id,
 						intent,
@@ -615,10 +615,10 @@ describe.skipIf(skip !== null)(
 			] as const) {
 				await q(
 					`insert into provider_callbacks
-					 (id, provider, route, kind, headers, outcome, outcome_code, provider_code,
+					 (currency, id, provider, route, kind, headers, outcome, outcome_code, provider_code,
 					  provider_reference, receipt_number, payment_intent_id, refund_id,
 					  created_at, updated_at)
-					 values ($1, 'DARAJA', '/callbacks/daraja', $2, '{}'::jsonb, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
+					 values ('KES', $1, 'DARAJA', '/callbacks/daraja', $2, '{}'::jsonb, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
 					[
 						C[n],
 						columns.kind,

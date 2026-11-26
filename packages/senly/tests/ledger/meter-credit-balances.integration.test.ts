@@ -104,6 +104,7 @@ describe.skipIf(skip !== null)(
 			units: number,
 		) => {
 			const invoice = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: customerId,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,

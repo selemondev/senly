@@ -7,7 +7,6 @@ import {
 	check,
 	foreignKey,
 	index,
-	integer,
 	jsonb,
 	pgTable,
 	text,
@@ -18,7 +17,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { currencyType, customerBalanceTransactionType } from "../enums";
+import { customerBalanceTransactionType } from "../enums";
 import { customerSchema } from "./customers";
 import {
 	invoiceSchema,
@@ -37,10 +36,10 @@ export const customerBalanceTransactionSchema: any = pgTable(
 			.notNull()
 			.$defaultFn(() => uuidv7()),
 		customerId: uuid("customer_id").notNull(),
-		amount: integer("amount").notNull(),
+		amount: bigint("amount", { mode: "number" }).notNull(),
 		endingBalance: bigint("ending_balance", { mode: "number" }).notNull(),
 		type: customerBalanceTransactionType("type").notNull(),
-		currency: currencyType("currency").notNull().default("KES"),
+		currency: varchar("currency", { length: 3 }).notNull(),
 		description: text("description"),
 		metadata: jsonb("metadata"),
 		idempotencyKey: varchar("idempotency_key", { length: 255 }),
@@ -59,6 +58,10 @@ export const customerBalanceTransactionSchema: any = pgTable(
 			.defaultNow(),
 	},
 	(table) => [
+		check(
+			"customer_balance_transactions_currency_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
 		foreignKey({
 			columns: [table.customerId],
 			foreignColumns: [customerSchema.id],

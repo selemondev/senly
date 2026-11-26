@@ -3,8 +3,7 @@
   "packages/senly/src/api/routes/checkout-sessions/index.ts": 2,
   "packages/senly/src/api/routes/credit-notes/index.ts": 1,
   "packages/senly/src/api/routes/customer-balance-transactions/index.ts": 1,
-  "packages/senly/src/api/routes/invoices/index.ts": 3,
-  "packages/senly/src/api/routes/pay/index.ts": 1,
+  "packages/senly/src/api/routes/invoices/index.ts": 2,
   "packages/senly/src/api/routes/payment-intents/index.ts": 6,
   "packages/senly/src/api/routes/payment-links/index.ts": 2,
   "packages/senly/src/api/routes/payouts/index.ts": 2,
@@ -12,12 +11,7 @@
   "packages/senly/src/api/routes/products/index.ts": 2,
   "packages/senly/src/api/routes/providers/daraja-c2b.ts": 1,
   "packages/senly/src/api/routes/subscriptions/index.ts": 2,
-  "packages/senly/src/credit-notes/credit-notes.ts": 2,
   "packages/senly/src/customer-portal/actions.ts": 1,
   "packages/senly/src/customer-portal/payment-method-confirmation.ts": 1,
-  "packages/senly/src/db/get-tables.ts": 3,
-  "packages/senly/src/payments/credit-payment-receipt.ts": 1,
-  "packages/senly/src/payments/stk-duplicate-charge.ts": 1,
-  "packages/senly/src/queue/workers/subscription-reminders.ts": 2,
-  "packages/senly/src/queue/workers/worker.ts": 1
+  "packages/senly/src/queue/workers/subscription-reminders.ts": 2
 }

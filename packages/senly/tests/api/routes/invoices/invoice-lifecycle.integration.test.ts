@@ -133,6 +133,7 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 	) => {
 		const customer = await seedCustomer();
 		const invoice = await kit.internalAdapter.createInvoice({
+			currency: "KES",
 			customer_id: customer.id,
 			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			...terms,

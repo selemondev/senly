@@ -3577,6 +3577,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 										mode: order.mode,
 										customer_id: customerId,
 										customer_email: customer.email,
+										currency: order.currency,
 										success_url: ctx.body.success_url,
 										cancel_url: ctx.body.cancel_url,
 										payment_method_id: stripPrefix(ctx.body.payment_method_id),

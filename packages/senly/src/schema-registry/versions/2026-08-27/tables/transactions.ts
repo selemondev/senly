@@ -1,4 +1,5 @@
 import {
+	check,
 	column,
 	defineTable,
 	foreignKey,
@@ -13,11 +14,8 @@ export const transactionSchema = defineTable(
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		customerId: column.uuid("customer_id").notNull(),
 		paymentIntentId: column.uuid("payment_intent_id").notNull(),
-		amount: column.integer("amount").notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		amount: column.bigint("amount").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		type: column
 			.enum("type", ["PAYMENT", "REFUND"] as const, {
 				enumName: "transaction_type",
@@ -45,6 +43,10 @@ export const transactionSchema = defineTable(
 			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		transactionsCurrencyCheck: check(
+			"transactions_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		transactionsCustomerIdxIndex: index("transactions_customer_idx").on(
 			table.customerId,
 			table.createdAt,

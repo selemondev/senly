@@ -1,4 +1,11 @@
-import { column, defineTable, foreignKey, index, unique } from "@senly/schema";
+import {
+	check,
+	column,
+	defineTable,
+	foreignKey,
+	index,
+	unique,
+} from "@senly/schema";
 
 export const paymentLinkSchema = defineTable(
 	"payment_links",
@@ -28,6 +35,7 @@ export const paymentLinkSchema = defineTable(
 		endsAt: column.timestamptz("ends_at"),
 		metadata: column.json("metadata"),
 		testClockId: column.uuid("test_clock_id"),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")
@@ -36,6 +44,10 @@ export const paymentLinkSchema = defineTable(
 			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		paymentLinksCurrencyCheck: check(
+			"payment_links_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		paymentLinksPublicTokenIdxUnique: unique(
 			"payment_links_public_token_idx",
 		).on(table.publicToken),

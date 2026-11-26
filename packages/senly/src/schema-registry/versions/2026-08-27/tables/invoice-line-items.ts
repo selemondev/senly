@@ -1,4 +1,5 @@
 import {
+	check,
 	column,
 	defineTable,
 	foreignKey,
@@ -21,16 +22,17 @@ export const invoiceLineItemSchema = defineTable(
 		amount: column.bigint("amount").notNull(),
 		discountAmount: column.bigint("discount_amount").default(0n).notNull(),
 		taxAmount: column.bigint("tax_amount").default(0n).notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		periodStart: column.timestamptz("period_start"),
 		periodEnd: column.timestamptz("period_end"),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 	},
 	(table) => ({
+		invoiceLineItemsCurrencyCheck: check(
+			"invoice_line_items_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		invoiceLineItemsInvoiceIdxIndex: index("invoice_line_items_invoice_idx").on(
 			table.invoiceId,
 		),

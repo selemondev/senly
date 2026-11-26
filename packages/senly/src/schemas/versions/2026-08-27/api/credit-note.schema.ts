@@ -2,12 +2,13 @@ import {
 	CreditNoteOutcome,
 	CreditNoteReason,
 	CreditNoteStatus,
-	Currency,
 } from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
 import { prefixedIdSchema, publicIdSchema } from "@/core/utils/public-id";
+
+import { publishedCurrencySchema } from "./published-currency";
 
 const CreditNoteIdSchema = publicIdSchema("cn");
 const InvoiceIdSchema = publicIdSchema("in");
@@ -78,7 +79,7 @@ export const creditNoteResponseSchema = z.object({
 	reason: z.enum(CreditNoteReason),
 	amount: z.number().int(),
 	tax: z.number().int(),
-	currency: z.enum(Currency),
+	currency: publishedCurrencySchema,
 	lines: z.array(creditNoteLineResponseSchema),
 	refund_id: RefundIdSchema.nullable(),
 	memo: z.string().nullable(),

@@ -455,6 +455,7 @@ describe.skipIf(skip !== null)(
 		test("paying one of two overdue invoices keeps the subscription PAST_DUE", async () => {
 			const seeded = await seedSubscription(SubscriptionStatus.PAST_DUE);
 			const other = await kit.internalAdapter.createInvoice({
+				currency: "KES",
 				customer_id: seeded.customer.id,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});
@@ -832,6 +833,7 @@ describe.skipIf(skip !== null)(
 			for (let i = 0; i < 101; i++) {
 				extra.push(
 					await kit.internalAdapter.createInvoice({
+						currency: "KES",
 						customer_id: crowded.customer.id,
 						collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 					}),

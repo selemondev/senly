@@ -35,6 +35,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				email: `${customerId}@example.com`,
 			});
 			await db.insert("payment_intents", {
+				currency: "KES",
 				id: intentId,
 				customer_id: customerId,
 				amount: 150_000,
@@ -49,6 +50,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		): PaymentReceiptInsert => {
 			sequence += 1;
 			return {
+				currency: "KES",
 				provider: "DARAJA",
 				provider_transaction_id: `SKL${engine.replace(/\W/g, "")}${sequence}`,
 				payment_reference: "INV-2041",

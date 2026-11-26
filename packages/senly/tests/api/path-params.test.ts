@@ -212,3 +212,38 @@ describe("publicIdSchema", () => {
 		);
 	});
 });
+
+describe(`currency on the ${VERSION} wire`, () => {
+	const { handler } = router(testContext, { routeServerOnly: "all" });
+
+	test.each([
+		[
+			"prices",
+			{ product_id: `prod_${UUID}`, unit_amount: 150_000, currency: "USD" },
+			"currency",
+		],
+		[
+			"products",
+			{
+				name: "Pro",
+				default_price_data: { unit_amount: 150_000, currency: "USD" },
+			},
+			"default_price_data.currency",
+		],
+	])("refuses POST /%s with currency USD", async (resource, body, param) => {
+		const response = await handler(
+			new Request(`https://api.acme.test/api/billing/${resource}`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(body),
+			}),
+		);
+
+		expect(response.status).toBe(400);
+		const { error } = await response.json();
+		expect(error.code).toBe("VALIDATION_ERROR");
+		expect(error.errors).toContainEqual(
+			expect.objectContaining({ param, location: "body" }),
+		);
+	});
+});

@@ -1,4 +1,4 @@
-import type { CurrencyCode } from "@senly/shared";
+import type { Currency } from "@senly/shared";
 import {
 	currencyExponent,
 	LedgerAccount,
@@ -152,7 +152,7 @@ export const postInvoiceFinalized = async (
 	adapter: LedgerAdapter,
 	invoice: {
 		id: string;
-		currency: CurrencyCode;
+		currency: Currency;
 		subscription_id: string | null;
 	},
 	finalizedAt: Date,
@@ -181,6 +181,7 @@ export const postInvoiceFinalized = async (
 			invoice_id: invoice.id,
 			subscription_id: invoice.subscription_id,
 			recognize_at: slice.at,
+			currency: invoice.currency,
 			amount: slice.amount,
 			recognized_at: null,
 		});
@@ -289,8 +290,8 @@ export const recognizeDueRevenue = async (
 		{ limit, sortBy: { field: "recognize_at", direction: "asc" } },
 	);
 	let recognized = 0;
-	const currencies = new Map<string, CurrencyCode>();
-	const invoiceCurrency = async (invoiceId: string): Promise<CurrencyCode> => {
+	const currencies = new Map<string, Currency>();
+	const invoiceCurrency = async (invoiceId: string): Promise<Currency> => {
 		const known = currencies.get(invoiceId);
 		if (known) return known;
 		const invoice = await ops.findOne("invoices", [
@@ -494,7 +495,7 @@ export const withRoundingReturned = async (
 
 export const postInvoiceVoided = async (
 	adapter: LedgerAdapter,
-	invoice: { id: string; currency: CurrencyCode },
+	invoice: { id: string; currency: Currency },
 ): Promise<void> => {
 	const ops = getAdapterOperations(adapter);
 	const finalized = await ops.count("ledger_entries", [
@@ -531,7 +532,7 @@ export const postCreditNoteReduction = async (
 		invoice_id: string;
 		amount: number;
 		tax: number;
-		currency: CurrencyCode;
+		currency: Currency;
 	},
 ): Promise<void> => {
 	const net = creditNote.amount - creditNote.tax;
@@ -601,7 +602,7 @@ export const postCreditNoteReductionVoided = async (
 		id: string;
 		amount: number;
 		tax: number;
-		currency: CurrencyCode;
+		currency: Currency;
 	},
 ): Promise<void> => {
 	const net = creditNote.amount - creditNote.tax;

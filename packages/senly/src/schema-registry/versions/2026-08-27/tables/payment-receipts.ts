@@ -1,4 +1,5 @@
 import {
+	check,
 	column,
 	defineTable,
 	foreignKey,
@@ -29,11 +30,8 @@ export const paymentReceiptSchema = defineTable(
 		paymentReference: column
 			.string("payment_reference", { length: 255 })
 			.notNull(),
-		amount: column.integer("amount").notNull(),
-		currency: column
-			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
-			.default("KES")
-			.notNull(),
+		amount: column.bigint("amount").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
 		providerTransactionTime: column
 			.string("provider_transaction_time", { length: 14 })
 			.notNull(),
@@ -88,6 +86,10 @@ export const paymentReceiptSchema = defineTable(
 			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
+		paymentReceiptsCurrencyCheck: check(
+			"payment_receipts_currency_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
 		paymentReceiptsPaymentReferenceIdxIndex: index(
 			"payment_receipts_payment_reference_idx",
 		).on(table.paymentReference),
