@@ -147,7 +147,8 @@ export const discountResponse = (result: Discount_Response) => ({
 	type: result.type as Discount,
 	value: discountValue({
 		type: result.type,
-		value: result.value,
+		percent_off: result.percent_off,
+		amount_off: result.amount_off,
 		percent_basis_points: result.percent_basis_points,
 	}),
 	minimum_amount: result.minimum_amount,

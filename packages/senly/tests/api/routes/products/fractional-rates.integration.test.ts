@@ -204,9 +204,9 @@ describe.skipIf(skip !== null)(
 		test("a percentage discount row from before basis points still reads as its whole percent", async () => {
 			const id = randomUUID();
 			await kit.pool.query(
-				`insert into discounts (id, code, normalized_code, type, value,
+				`insert into discounts (id, code, normalized_code, type, value, percent_off,
 				   minimum_amount, maximum_discount_amount, updated_at)
-				 values ($1, $2, $2, 'PERCENTAGE', 10, 0, 0, now())`,
+				 values ($1, $2, $2, 'PERCENTAGE', 10, 10, 0, 0, now())`,
 				[id, `LEGACY${seq}`],
 			);
 

@@ -16,6 +16,7 @@ import {
 	invoiceVatBasisColumn,
 } from "./2026-11-25-01-invoice-vat-basis";
 import { perCurrencyBalances } from "./2026-11-25-01-per-currency-balances";
+import { discountValueSplit } from "./2026-11-26-01-discount-value-split";
 
 export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	providerLedgerAccounts,
@@ -31,4 +32,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	invoiceVatBasisColumn,
 	invoiceVatBasisClearDrafts,
 	perCurrencyBalances,
+	discountValueSplit,
 ];

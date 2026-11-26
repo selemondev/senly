@@ -36,6 +36,10 @@ import {
 } from "@/core/db/adapters/internal/invoice-pricing";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { discountAvailability } from "@/core/discounts/availability";
+import {
+	applyResolvedDiscountAmounts,
+	requireDiscountAmountsIn,
+} from "@/core/discounts/currency-options";
 import { calculateDiscountAmount } from "@/core/discounts/stack";
 import { inclusiveLineTax } from "@/core/ledger/tax-allocation";
 import { KES_MINOR_UNITS_PER_SHILLING } from "@/core/payments/money-scale";
@@ -235,6 +239,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 	const lineItemDiscount = async (
 		discountId: string,
 		amount: number,
+		currency: string,
 	): Promise<{ id: string; amount: number }> => {
 		const discount = await findOne("discounts", [
 			{ field: "id", value: stripPrefix(discountId) },
@@ -254,9 +259,15 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 				400,
 			);
 		}
+		const resolved = await requireDiscountAmountsIn(
+			adapter,
+			discount,
+			currency,
+		);
+		const priced = applyResolvedDiscountAmounts(discount, resolved);
 		return {
 			id: discount.id,
-			amount: calculateDiscountAmount(discount, amount),
+			amount: calculateDiscountAmount(priced, amount),
 		};
 	};
 

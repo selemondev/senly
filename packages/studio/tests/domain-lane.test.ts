@@ -175,9 +175,9 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		] as const) {
 			await kit.pool.query(
 				`insert into discounts
-				 (id, code, normalized_code, value, minimum_amount, maximum_discount_amount,
+				 (id, code, normalized_code, value, amount_off, currency, minimum_amount, maximum_discount_amount,
 				  active, deleted, updated_at)
-				 values (gen_random_uuid(), $1, $1, 500, 0, 0, $2, $3, now())`,
+				 values (gen_random_uuid(), $1, $1, 500, 500, 'KES', 0, 0, $2, $3, now())`,
 				[code, active, deleted],
 			);
 		}

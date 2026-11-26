@@ -1259,7 +1259,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	>;
 
 	createInvoiceItem(
-		item: InvoiceItemCreateRequest,
+		item: Omit<InvoiceItemCreateRequest, "currency"> & { currency: Currency },
 	): Promise<InvoiceItemsResponse>;
 	findInvoiceItemById(item_id: string): Promise<InvoiceItemsResponse | null>;
 	/** Locks the line's draft invoice and reads the line under that lock; call inside a transaction. */

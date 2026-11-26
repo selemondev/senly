@@ -13,6 +13,10 @@ import {
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { discountAvailability } from "@/core/discounts/availability";
 import {
+	applyResolvedDiscountAmounts,
+	requireDiscountAmountsIn,
+} from "@/core/discounts/currency-options";
+import {
 	type DiscountStackCandidate,
 	stackDiscounts,
 } from "@/core/discounts/stack";
@@ -219,6 +223,12 @@ export const createDiscountsHelpers = (ctx: BaseHelpers) => {
 				!firstApplied,
 			);
 			if (!eligible) continue;
+			const resolved = await requireDiscountAmountsIn(
+				adapter,
+				discount,
+				subscription.currency,
+			);
+			const pricedDiscount = applyResolvedDiscountAmounts(discount, resolved);
 			const base = discountableSubtotal(
 				lines.map((line, index) => ({
 					...line,
@@ -227,15 +237,19 @@ export const createDiscountsHelpers = (ctx: BaseHelpers) => {
 			);
 			if (
 				!firstApplied &&
-				!(await canRedeemDiscount(discount, subscription.customer_id, base))
+				!(await canRedeemDiscount(
+					pricedDiscount,
+					subscription.customer_id,
+					base,
+				))
 			) {
 				continue;
 			}
 			if (!firstApplied) firstApplications.add(discount.id);
 			candidates.push({
-				discount,
+				discount: pricedDiscount,
 				eligible,
-				...(allowanceOf && { maxAmount: await allowanceOf(discount) }),
+				...(allowanceOf && { maxAmount: await allowanceOf(pricedDiscount) }),
 			});
 		}
 		const stack = stackDiscounts(lines, candidates, stacking.stacking);

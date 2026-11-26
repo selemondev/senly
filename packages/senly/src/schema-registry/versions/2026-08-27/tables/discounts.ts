@@ -25,6 +25,9 @@ export const discountSchema = defineTable(
 			.default("FIXED_AMOUNT")
 			.notNull(),
 		value: column.bigint("value").notNull(),
+		percentOff: column.integer("percent_off"),
+		amountOff: column.bigint("amount_off"),
+		currency: column.string("currency", { length: 3 }),
 		percentBasisPoints: column.integer("percent_basis_points"),
 		minimumAmount: column.bigint("minimum_amount").notNull(),
 		maximumDiscountAmount: column.bigint("maximum_discount_amount").notNull(),
@@ -81,15 +84,38 @@ export const discountSchema = defineTable(
 			"discounts_value_positive_check",
 			table.value,
 		),
-		discountsPercentageRangeCheck: check(
-			"discounts_percentage_range_check",
+		discountsCurrencyCheck: check(
+			"discounts_currency_check",
+			or(table.currency.isNull(), table.currency.matches("^[A-Z]{3}$")),
+		),
+		discountsValueByTypeCheck: check(
+			"discounts_value_by_type_check",
 			or(
 				and(
 					table.type.eq("PERCENTAGE"),
-					table.value.gt(0n),
-					table.value.lte(100n),
+					table.percentOff.isNotNull(),
+					table.percentOff.gte(1),
+					table.percentOff.lte(100),
+					table.amountOff.isNull(),
 				),
-				table.type.eq("FIXED_AMOUNT"),
+				and(
+					table.type.eq("FIXED_AMOUNT"),
+					table.amountOff.isNotNull(),
+					table.amountOff.gt(0n),
+					table.percentOff.isNull(),
+					table.currency.isNotNull(),
+				),
+			),
+		),
+		discountsCurrencyRequiredForAmountsCheck: check(
+			"discounts_currency_required_for_amounts_check",
+			or(
+				table.currency.isNotNull(),
+				and(
+					table.amountOff.isNull(),
+					table.minimumAmount.eq(0n),
+					table.maximumDiscountAmount.eq(0n),
+				),
 			),
 		),
 		discountsDurationMonthsCheck: check(

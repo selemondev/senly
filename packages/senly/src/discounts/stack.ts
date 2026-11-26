@@ -71,7 +71,10 @@ export const calculateDiscountAmount = (
 		| DbDiscount
 		| {
 				type: string;
-				value: number;
+				value?: number;
+				percent_off?: number | null;
+				amount_off?: number | null;
+				percent_basis_points?: number | null;
 				maximum_discount_amount: number | null;
 		  },
 	base: number,
@@ -80,7 +83,7 @@ export const calculateDiscountAmount = (
 	const raw =
 		discount.type === "PERCENTAGE"
 			? floorShareOfAmount(base, discountValue(discount))
-			: discount.value;
+			: discountValue(discount);
 	const capped = discount.maximum_discount_amount
 		? Math.min(raw, discount.maximum_discount_amount)
 		: raw;

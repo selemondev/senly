@@ -295,12 +295,13 @@ export const createCustomersMethods = (
 						updated_at: realClock.now(),
 					});
 					if (!locked) throw new Error("Customer not found");
-					const positiveBalances = await getAdapterOperations(adapter).findAll(
+					const positiveBalances = await getAdapterOperations(adapter).findMany(
 						"customer_balances",
 						[
 							{ field: "customer_id", value: customerId },
 							{ field: "balance", value: 0, operator: "gt" },
 						],
+						{ limit: 1000, sortBy: { field: "currency", direction: "asc" } },
 					);
 					const balance = positiveBalances.reduce(
 						(sum, row) => sum + Number(row.balance),

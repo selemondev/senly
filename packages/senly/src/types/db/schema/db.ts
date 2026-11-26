@@ -210,6 +210,9 @@ export type DbProviderCallback = {
 	updated_at: Date;
 };
 export type DbDiscount = InferSelectModel<typeof schema.discountSchema>;
+export type DbDiscountCurrencyOption = InferSelectModel<
+	typeof schema.discountCurrencyOptionSchema
+>;
 export type DbDiscountCode = InferSelectModel<typeof schema.discountCodeSchema>;
 export type DbDiscountRedemption = InferSelectModel<
 	typeof schema.discountRedemptionSchema
@@ -242,6 +245,12 @@ export type DbCheckoutSessionLineItem = InferSelectModel<
 export type DbAuditLog = InferSelectModel<typeof schema.auditLogSchema>;
 export type DbUsageRecord = InferSelectModel<typeof schema.usageRecordSchema>;
 export type DbPriceTier = InferSelectModel<typeof schema.priceTierSchema>;
+export type DbPriceCurrencyOption = InferSelectModel<
+	typeof schema.priceCurrencyOptionSchema
+>;
+export type DbPriceTierCurrencyOption = InferSelectModel<
+	typeof schema.priceTierCurrencyOptionSchema
+>;
 export type DbSubscriptionSchedule = InferSelectModel<
 	typeof schema.subscriptionScheduleSchema
 >;
@@ -501,6 +510,9 @@ export type DbProviderCallbackInsert = WithCurrency<
 		>
 >;
 export type DbDiscountInsert = InferInsertModel<typeof schema.discountSchema>;
+export type DbDiscountCurrencyOptionInsert = InferInsertModel<
+	typeof schema.discountCurrencyOptionSchema
+>;
 export type DbDiscountCodeInsert = InferInsertModel<
 	typeof schema.discountCodeSchema
 >;
@@ -538,6 +550,12 @@ export type DbUsageRecordInsert = InferInsertModel<
 >;
 export type DbPriceTierInsert = WithCurrency<
 	InferInsertModel<typeof schema.priceTierSchema>
+>;
+export type DbPriceCurrencyOptionInsert = InferInsertModel<
+	typeof schema.priceCurrencyOptionSchema
+>;
+export type DbPriceTierCurrencyOptionInsert = InferInsertModel<
+	typeof schema.priceTierCurrencyOptionSchema
 >;
 export type DbSubscriptionScheduleInsert = InferInsertModel<
 	typeof schema.subscriptionScheduleSchema

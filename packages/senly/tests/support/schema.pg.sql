@@ -363,6 +363,9 @@ create table "discounts" (
   "description" text collate pg_catalog.ucs_basic,
   "type" "discount_type" not null default 'FIXED_AMOUNT',
   "value" bigint not null,
+  "percent_off" integer,
+  "amount_off" bigint,
+  "currency" varchar(3) collate pg_catalog.ucs_basic,
   "percent_basis_points" integer,
   "minimum_amount" bigint not null,
   "maximum_discount_amount" bigint not null,
@@ -383,7 +386,9 @@ create table "discounts" (
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "discounts_value_positive_check" check ("value" > 0),
-  constraint "discounts_percentage_range_check" check ((("type" = 'PERCENTAGE') AND ("value" > 0) AND ("value" <= 100)) OR ("type" = 'FIXED_AMOUNT')),
+  constraint "discounts_currency_check" check (("currency" is null) OR ("currency" ~ '^[A-Z]{3}$')),
+  constraint "discounts_value_by_type_check" check ((("type" = 'PERCENTAGE') AND ("percent_off" is not null) AND ("percent_off" >= 1) AND ("percent_off" <= 100) AND ("amount_off" is null)) OR (("type" = 'FIXED_AMOUNT') AND ("amount_off" is not null) AND ("amount_off" > 0) AND ("percent_off" is null) AND ("currency" is not null))),
+  constraint "discounts_currency_required_for_amounts_check" check (("currency" is not null) OR (("amount_off" is null) AND ("minimum_amount" = 0) AND ("maximum_discount_amount" = 0))),
   constraint "discounts_duration_months_check" check ((("duration" = 'REPEATING') AND ("duration_in_months" is not null) AND ("duration_in_months" > 0)) OR ("duration" != 'REPEATING')),
   constraint "discounts_date_range_check" check (("starts_at" is null) OR ("expires_at" is null) OR ("starts_at" < "expires_at")),
   constraint "senly_domain_a9099c2a" check ("starts_at" is null or (isfinite("starts_at") and "starts_at" >= '1000-01-01 00:00:00.000000+00' and "starts_at" <= '9999-12-31 23:59:59.499999+00')),
@@ -2581,6 +2586,65 @@ create table "payout_limit_locks" (
   constraint "senly_domain_030eaae7" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
 );
 
+create table "discount_currency_options" (
+  "id" uuid not null primary key,
+  "discount_id" uuid not null,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
+  "amount_off" bigint,
+  "minimum_amount" bigint not null default 0,
+  "maximum_discount_amount" bigint not null default 0,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "discount_currency_options_currency_check" check ("currency" ~ '^[A-Z]{3}$'),
+  constraint "discount_currency_options_amount_off_check" check (("amount_off" is null) OR ("amount_off" > 0)),
+  constraint "discount_currency_options_minimum_amount_check" check ("minimum_amount" >= 0),
+  constraint "discount_currency_options_maximum_discount_amount_check" check ("maximum_discount_amount" >= 0),
+  constraint "senly_domain_cc452959" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_aae3028c" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create unique index "discount_currency_options_discount_currency_idx" on "discount_currency_options" ("discount_id", "currency");
+
+create table "price_currency_options" (
+  "id" uuid not null primary key,
+  "price_id" uuid not null,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
+  "unit_amount" bigint,
+  "billing_threshold_amount_gte" bigint,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "price_currency_options_currency_check" check ("currency" ~ '^[A-Z]{3}$'),
+  constraint "price_currency_options_unit_amount_check" check (("unit_amount" is null) OR ("unit_amount" >= 0)),
+  constraint "price_currency_options_billing_threshold_check" check (("billing_threshold_amount_gte" is null) OR ("billing_threshold_amount_gte" > 0)),
+  constraint "senly_domain_2bb1d8dd" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_8e274e38" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create unique index "price_currency_options_price_currency_idx" on "price_currency_options" ("price_id", "currency");
+
+create table "price_tier_currency_options" (
+  "id" uuid not null primary key,
+  "price_tier_id" bigint not null,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
+  "unit_amount" bigint not null,
+  "flat_amount" bigint not null default 0,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "price_tier_currency_options_currency_check" check ("currency" ~ '^[A-Z]{3}$'),
+  constraint "price_tier_currency_options_unit_amount_check" check ("unit_amount" >= 0),
+  constraint "price_tier_currency_options_flat_amount_check" check ("flat_amount" >= 0),
+  constraint "senly_domain_16934284" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_4ee1b345" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create unique index "price_tier_currency_options_tier_currency_idx" on "price_tier_currency_options" ("price_tier_id", "currency");
+
 alter table "customer_balances" add constraint "customer_balances_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
 alter table "agent_authorization_policy_limits" add constraint "agent_auth_policy_limits_policy_fk" foreign key ("policy_id") references "agent_authorization_policies" ("id") on delete cascade;
+
+alter table "discount_currency_options" add constraint "discount_currency_options_discount_id_discounts_id_fk_0" foreign key ("discount_id") references "discounts" ("id") on delete cascade;
+
+alter table "price_currency_options" add constraint "price_currency_options_price_id_prices_id_fk_0" foreign key ("price_id") references "prices" ("id") on delete cascade;
+
+alter table "price_tier_currency_options" add constraint "price_tier_currency_options_price_tier_id_price_tiers_id_fk_0" foreign key ("price_tier_id") references "price_tiers" ("id") on delete cascade;

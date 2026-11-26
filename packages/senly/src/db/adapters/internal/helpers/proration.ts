@@ -40,6 +40,10 @@ import {
 import { buildInvoiceResponseWithLines } from "@/core/db/adapters/internal/responses/billing";
 import { meteredRemainder } from "@/core/db/adapters/internal/usage-math";
 import {
+	applyResolvedDiscountAmounts,
+	requireDiscountAmountsIn,
+} from "@/core/discounts/currency-options";
+import {
 	type DiscountStackCandidate,
 	stackDiscounts,
 } from "@/core/discounts/stack";
@@ -142,13 +146,19 @@ export const createProrationHelpers = (
 			const { lines, prices } = await sideLines(previous);
 			const candidates: DiscountStackCandidate<DbDiscount>[] = [];
 			for (const discount of await billedPeriodDiscounts(subscription)) {
-				const eligible = await discountEligibility(
+				const resolved = await requireDiscountAmountsIn(
+					adapter,
 					discount,
+					subscription.currency,
+				);
+				const pricedDiscount = applyResolvedDiscountAmounts(discount, resolved);
+				const eligible = await discountEligibility(
+					pricedDiscount,
 					subscription.customer_id,
 					prices,
 					false,
 				);
-				if (eligible) candidates.push({ discount, eligible });
+				if (eligible) candidates.push({ discount: pricedDiscount, eligible });
 			}
 			const stack = stackDiscounts(
 				lines,

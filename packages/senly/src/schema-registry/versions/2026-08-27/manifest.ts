@@ -83,5 +83,8 @@ export default defineTableVersionManifest({
 		"payment_instance_state",
 		"provider_watch_cursors",
 		"reporting_values",
+		"discount_currency_options",
+		"price_currency_options",
+		"price_tier_currency_options",
 	],
 });

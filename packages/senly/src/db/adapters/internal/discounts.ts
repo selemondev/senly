@@ -17,9 +17,9 @@ import type {
 	DiscountResponse,
 	DiscountUpdateRequest,
 } from "@/core/schemas";
+import { discountCreateColumns } from "@/core/schemas/versions/2026-08-27/api/discount.schema";
 import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
-import { discountValueColumns } from "@/core/utils/basis-points";
 import { type Metadata } from "@/core/utils/metadata";
 
 type DiscountsMethodKeys =
@@ -76,7 +76,7 @@ export const createDiscountsMethods = (
 
 				const response = await create("discounts", {
 					...row,
-					...discountValueColumns(row.type, row.value),
+					...discountCreateColumns(row),
 					deleted: false,
 					starts_at:
 						starts_at === undefined ? undefined : new Date(starts_at * 1000),

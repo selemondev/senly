@@ -40,19 +40,44 @@ export const productTaxColumns = (
 export const discountValue = (discount: {
 	type?: string;
 	value?: number;
+	percent_off?: number | null | undefined;
+	amount_off?: number | null | undefined;
 	percent_basis_points?: number | null | undefined;
-}): number =>
-	discount.type === "PERCENTAGE" && discount.percent_basis_points != null
-		? basisPointsToPercent(discount.percent_basis_points)
-		: (discount.value ?? 0);
+}): number => {
+	if (discount.type === "PERCENTAGE") {
+		if (discount.percent_basis_points != null) {
+			return basisPointsToPercent(discount.percent_basis_points);
+		}
+		if (discount.percent_off != null) {
+			return discount.percent_off;
+		}
+		return discount.value ?? 0;
+	}
+	if (discount.amount_off != null) {
+		return discount.amount_off;
+	}
+	return discount.value ?? 0;
+};
 
 export const discountValueColumns = (
 	type: string,
 	value: number,
-): { value: number; percent_basis_points?: number } =>
+): {
+	value: number;
+	percent_off: number | null;
+	amount_off: number | null;
+	percent_basis_points: number | null;
+} =>
 	type === "PERCENTAGE"
 		? {
 				value: Math.max(1, Math.round(value)),
+				percent_off: Math.max(1, Math.round(value)),
+				amount_off: null,
 				percent_basis_points: percentToBasisPoints(value),
 			}
-		: { value };
+		: {
+				value,
+				percent_off: null,
+				amount_off: value,
+				percent_basis_points: null,
+			};

@@ -25,6 +25,7 @@ import { customerMeterCreditSchema } from "./customer-meter-credits";
 import { customerPortalSessionSchema } from "./customer-portal-sessions";
 import { customerSchema } from "./customers";
 import { discountCodeSchema } from "./discount-codes";
+import { discountCurrencyOptionSchema } from "./discount-currency-options";
 import { discountCustomerSchema } from "./discount-customers";
 import { discountPriceSchema } from "./discount-prices";
 import { discountProductSchema } from "./discount-products";
@@ -56,6 +57,8 @@ import { paymentReservationGroupSchema } from "./payment-reservation-groups";
 import { payoutLimitLockSchema } from "./payout-limit-locks";
 import { payoutSchema } from "./payouts";
 import { pluginHookDeliverySchema } from "./plugin-hook-deliveries";
+import { priceCurrencyOptionSchema } from "./price-currency-options";
+import { priceTierCurrencyOptionSchema } from "./price-tier-currency-options";
 import { priceTierSchema } from "./price-tiers";
 import { priceSchema } from "./prices";
 import { productBenefitSchema } from "./product-benefits";
@@ -111,6 +114,7 @@ export { entitlementOverrideSchema } from "./entitlement-overrides";
 export { discountPriceSchema } from "./discount-prices";
 export { discountProductSchema } from "./discount-products";
 export { discountCodeSchema } from "./discount-codes";
+export { discountCurrencyOptionSchema } from "./discount-currency-options";
 export { discountRedemptionSchema } from "./discount-redemptions";
 export { discountSchema } from "./discounts";
 export { eventSchema } from "./events";
@@ -136,6 +140,8 @@ export { paymentReservationGroupSchema } from "./payment-reservation-groups";
 export { payoutLimitLockSchema } from "./payout-limit-locks";
 export { payoutSchema } from "./payouts";
 export { pluginHookDeliverySchema } from "./plugin-hook-deliveries";
+export { priceCurrencyOptionSchema } from "./price-currency-options";
+export { priceTierCurrencyOptionSchema } from "./price-tier-currency-options";
 export { priceTierSchema } from "./price-tiers";
 export { priceSchema } from "./prices";
 export { productBenefitSchema } from "./product-benefits";
@@ -169,9 +175,12 @@ export const tables_2026_08_27 = {
 	agentAuthorizationPolicyLimitSchema: agentAuthorizationPolicyLimitSchema,
 	productSchema: productSchema,
 	priceSchema: priceSchema,
+	priceCurrencyOptionSchema: priceCurrencyOptionSchema,
 	priceTierSchema: priceTierSchema,
+	priceTierCurrencyOptionSchema: priceTierCurrencyOptionSchema,
 	paymentMethodSchema: paymentMethodSchema,
 	discountSchema: discountSchema,
+	discountCurrencyOptionSchema: discountCurrencyOptionSchema,
 	discountProductSchema: discountProductSchema,
 	discountPriceSchema: discountPriceSchema,
 	discountCustomerSchema: discountCustomerSchema,
