@@ -49,6 +49,7 @@ import {
 	creditNoteCreateRequestSchema,
 	creditNoteListRequestSchema,
 	creditNoteRetrieveRequestSchema,
+	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import { runSubscriptionRestoredEffects } from "@/core/subscriptions/dunning";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -88,6 +89,7 @@ const requestMeta = (
 const writerFor = (ctx: CreditNoteRouteContext): CreditNoteWriter => ({
 	apiVersion: ctx.context.version,
 	requestId: ctx.context.requestId,
+	paymentRegistry: ctx.context.paymentRegistry,
 	audit: {
 		actor_type: AuditActor.API,
 		ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
@@ -153,7 +155,7 @@ const creditNoteOpenApiSchema: BetterCallOpenAPISchema = {
 			type: "integer",
 			description: "VAT inside the credited amount, in KES minor units",
 		},
-		currency: { type: "string", enum: ["KES"] },
+		currency: { type: "string", enum: [PUBLISHED_CURRENCY] },
 		lines: {
 			type: "array",
 			items: {

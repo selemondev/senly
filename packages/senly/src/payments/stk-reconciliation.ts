@@ -8,7 +8,10 @@ import {
 } from "@/core/customer-balance";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { ledgerNetwork } from "@/core/payments/ledger-network";
-import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
+import {
+	defaultAmountStep,
+	quantizeToAmountStep,
+} from "@/core/payments/money-scale";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
@@ -76,7 +79,10 @@ export const flagStkReconciliation = async (
 					customerId: intent.customer_id,
 					type: "ADJUSTMENT",
 					fundedByProvider: ledgerNetwork(intent.provider),
-					amount: quantizeToShillingMinorUnits(intent.amount),
+					amount: quantizeToAmountStep(
+						intent.amount,
+						defaultAmountStep(intent.currency),
+					),
 					currency: intent.currency,
 					paymentIntentId: intent.id,
 					idempotencyKey: `stk_reconciliation:${stripPrefix(intent.id)}`,

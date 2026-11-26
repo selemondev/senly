@@ -23,7 +23,11 @@ import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import { settleUnsolicitedAttempt } from "@/core/payments/attempts/attempt-rounds";
 import { ledgerNetwork } from "@/core/payments/ledger-network";
-import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
+import {
+	defaultAmountStep,
+	providerAmountStep,
+	quantizeToAmountStep,
+} from "@/core/payments/money-scale";
 import { isUnverifiedPaymentReceipt } from "@/core/payments/payment-receipt-state";
 import {
 	receiptPayerFitsIntentPhone,
@@ -45,12 +49,17 @@ import type {
 } from "@/core/schemas";
 import type {
 	InternalAdapter,
+	PaymentContext,
 	PaymentReceiptRecord,
 } from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
 import type { Metadata } from "@/core/utils/metadata";
 
-type BalanceWriter = { apiVersion: string; requestId?: string | null };
+type BalanceWriter = {
+	apiVersion: string;
+	requestId?: string | null;
+	paymentRegistry?: PaymentContext["paymentRegistry"];
+};
 
 type ReceiptFields = Pick<
 	PaymentReceiptRecord,
@@ -148,7 +157,10 @@ export const findStkPaymentIntentForReceipt = async (
 		});
 		for (const candidate of page) {
 			if (
-				quantizeToShillingMinorUnits(candidate.amount) !== receipt.amount ||
+				quantizeToAmountStep(
+					candidate.amount,
+					defaultAmountStep(candidate.currency),
+				) !== receipt.amount ||
 				isBalanceFundingIntent({
 					metadata: candidate.metadata as Metadata | null,
 				})
@@ -822,6 +834,11 @@ export const creditPaymentReceipt = async (
 					paymentIntentId: paymentIntent.id,
 					transactionId: transaction.id,
 					fundedByProvider: ledgerNetwork(paymentIntent.provider),
+					settlementStep: providerAmountStep(
+						writer.paymentRegistry?.router(),
+						paymentIntent.provider,
+						paymentIntent.currency,
+					),
 					effectiveAt: row.occurred_at ?? row.provider_recorded_at,
 					description: `Paybill payment ${receiptNumber}`,
 				},

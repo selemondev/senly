@@ -1460,6 +1460,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	sumReversedShillingsByPaymentIntent(
 		payment_intent_id: string,
 		exclude_refund_id: string,
+		step?: number,
 	): Promise<number>;
 	findSucceededPaymentIntentsCompletedBetween(
 		from: Date,

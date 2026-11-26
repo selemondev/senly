@@ -10,7 +10,6 @@ import type { Status } from "better-call";
 import * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
-import { minorUnitsToWholeShillings } from "@/core/payments/money-scale";
 import { noopTracing, SPAN_KIND, type Tracing } from "@/core/tracing";
 import {
 	$b2cFetch as defaultB2CFetch,
@@ -48,6 +47,7 @@ import {
 	DARAJA_INVALID_RESPONSE_CODE,
 	markRequestNotSent,
 } from "./initiation-outcome";
+import { minorUnitsToWholeShillings } from "./money-scale";
 import { resolveSecurityCredential } from "./security-credential";
 import {
 	type DarajaSettings,

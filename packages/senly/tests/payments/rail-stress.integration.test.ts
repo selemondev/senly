@@ -30,12 +30,12 @@ import {
 	currentPromptRound,
 	readAttemptRound,
 } from "@/core/payments/attempts/attempt-rounds";
-import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
 import {
 	stkAccountReference,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
 import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
+import { quantizeToShillingMinorUnits } from "@/core/providers/daraja/money-scale";
 import {
 	buildC2BConfirmationFromPull,
 	processC2BConfirmation,

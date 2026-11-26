@@ -130,6 +130,7 @@ import type {
 	SubscriptionUpdateRequest,
 } from "@/core/schemas";
 import {
+	PUBLISHED_CURRENCY,
 	subscriptionCancelRequestSchema,
 	subscriptionCreateRequestSchema,
 	subscriptionListRequestSchema,
@@ -711,7 +712,7 @@ const subscriptionExample = {
 				product_id: "prod_01923f3a-7c2e-7000-8000-000000000021",
 				meter_id: null,
 				unit_amount: 250000,
-				currency: "KES",
+				currency: PUBLISHED_CURRENCY,
 				type: "RECURRING",
 				pricing_model: "FLAT",
 				billing_interval: "MONTH",
@@ -2582,7 +2583,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 											invoice_id: "in_01923f3a-7c2e-7000-8000-000000000040",
 											invoice_number: "INV-000124",
 											amount: 120000,
-											currency: "KES",
+											currency: PUBLISHED_CURRENCY,
 										},
 										proration_refund: null,
 									},

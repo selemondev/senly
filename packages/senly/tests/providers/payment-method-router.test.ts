@@ -473,10 +473,26 @@ describe("payment-method router", () => {
 		expect(registries[4]().amountRules("KES")).toEqual({ step: 1 });
 	});
 
-	test("amountRules falls back to one major unit when no provider carries the currency", () => {
-		expect(new ProviderRegistry().router().amountRules("KES")).toEqual({
+	test("amountRulesForProvider keeps each provider's own step, min and max alongside finer assets", () => {
+		const router = registries[4]();
+		expect(router.amountRules("KES")).toEqual({ step: 1 });
+		expect(router.amountRulesForProvider("mpesa-co", "KES")).toEqual({
 			step: 100,
+			min: 100,
+			max: 25_000_000,
 		});
+		expect(router.amountRulesForProvider("base-co", "KES")).toEqual({
+			step: 1,
+			min: 1,
+			max: null,
+		});
+		expect(router.amountRulesForProvider("unknown", "KES")).toBeNull();
+	});
+
+	test("amountRules falls back to whole shillings for KES and 1 minor unit for USD when no provider carries the currency", () => {
+		const router = new ProviderRegistry().router();
+		expect(router.amountRules("KES")).toEqual({ step: 100 });
+		expect(router.amountRules("USD")).toEqual({ step: 1 });
 	});
 
 	test("a test-clock intent routes to the twin while the provider is inactive", () => {
@@ -522,6 +538,9 @@ describe("amount checks split by when the method is known", () => {
 		);
 		expect(await confirmWith("mpesa-co", 500)).toBe("mpesa");
 		expect(await confirmWith("airtel-co", 500)).toBe("INVALID_AMOUNT");
+		expect(await confirmWith("mpesa-co", 30_000_000)).toBe(
+			"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+		);
 	});
 });
 

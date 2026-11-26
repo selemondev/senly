@@ -1,10 +1,6 @@
 import { ApiError } from "@senly/errors";
-import {
-	AgentIdentityStatus,
-	CheckoutSessionMode,
-	Currency,
-	Price,
-} from "@senly/shared";
+import type { Currency } from "@senly/shared";
+import { AgentIdentityStatus, CheckoutSessionMode, Price } from "@senly/shared";
 
 import type { InvoicePricingLine } from "@/core/db/adapters/internal/adapter-types";
 import { priceInvoiceLines } from "@/core/db/adapters/internal/invoice-pricing";
@@ -17,7 +13,7 @@ import {
 } from "@/core/prices/availability";
 import { productTaxPercent } from "@/core/utils/basis-points";
 
-import type { AgentLineItemSnapshot } from "../schemas";
+import { type AgentLineItemSnapshot, PUBLISHED_CURRENCY } from "../schemas";
 import type { PaymentContext } from "../types/context";
 
 export const buildAgentQuoteSnapshot = async (
@@ -178,7 +174,7 @@ export const buildAgentQuoteSnapshot = async (
 
 	return {
 		mode,
-		currency: snapshots[0]?.currency ?? Currency.KES,
+		currency: snapshots[0]?.currency ?? PUBLISHED_CURRENCY,
 		totalAmount: snapshots.reduce(
 			(sum, lineItem) => sum + lineItem.amount + lineItem.tax_amount,
 			0,
@@ -225,7 +221,7 @@ export const evaluateAgentAuthorizationPolicy = (
 		limits?: ReadonlyArray<{ currency: Currency; max_amount: number }>;
 	} | null,
 ) => {
-	if (input.currency !== Currency.KES) {
+	if (input.currency !== PUBLISHED_CURRENCY) {
 		throw new ApiError(
 			"Agent commerce supports KES only",
 			"AGENT_COMMERCE_CURRENCY_NOT_SUPPORTED",

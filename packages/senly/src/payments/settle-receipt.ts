@@ -12,7 +12,8 @@ export const settleReceipt = (
 	context: Pick<
 		PaymentContext,
 		"adapter" | "internalAdapter" | "options" | "logger" | "version"
-	>,
+	> &
+		Partial<Pick<PaymentContext, "paymentRegistry">>,
 	input: {
 		check: ConfirmedSettleCheck;
 		paymentIntent: PaymentIntentResponse;
@@ -39,6 +40,7 @@ export const settleReceipt = (
 					apiVersion: context.version,
 					requestId: input.requestId,
 					refundUnapplied: input.captured,
+					paymentRegistry: context.paymentRegistry,
 				},
 			);
 		},

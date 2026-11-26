@@ -9,7 +9,7 @@ import { createTimestampPair } from "@/core/db/adapters/internal/adapter-shared"
 import type { RefundResponse } from "@/core/db/adapters/internal/adapter-types";
 import { refundResponse } from "@/core/db/adapters/internal/responses/billing";
 import { getAdapterOperations } from "@/core/db/hooks";
-import { minorUnitsToShillings } from "@/core/payments/money-scale";
+import { minorUnitsToStepUnits } from "@/core/payments/money-scale";
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import { type Metadata } from "@/core/utils/metadata";
@@ -144,6 +144,7 @@ export const createRefundsMethods = (
 		sumReversedShillingsByPaymentIntent: async (
 			paymentIntentId,
 			excludeRefundId,
+			step = 100,
 		) => {
 			const groups = await countBy("refunds", "amount", [
 				{ field: "payment_intent_id", value: paymentIntentId },
@@ -152,7 +153,7 @@ export const createRefundsMethods = (
 			]);
 			return groups.reduce(
 				(sum, group) =>
-					sum + group.count * minorUnitsToShillings(Number(group.key)),
+					sum + group.count * minorUnitsToStepUnits(Number(group.key), step),
 				0,
 			);
 		},

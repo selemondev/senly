@@ -1,4 +1,4 @@
-import type { CreditNoteReason } from "@senly/shared";
+import type { CreditNoteReason, Currency } from "@senly/shared";
 import type { ConnectionOptions, Queue } from "bullmq";
 
 import type { SettleCheckCounts } from "../payments/settle-check";
@@ -310,6 +310,7 @@ type EmailJobVariant =
 				invoice_id: string;
 				invoice_number: string;
 				amount_due: number;
+				currency?: Currency;
 				payment_link?: string;
 				due_date?: number;
 			};
@@ -323,6 +324,7 @@ type EmailJobVariant =
 				invoice_number: string;
 				amount_due: number;
 				amount_paid: number;
+				currency?: Currency;
 				payment_link: string;
 				due_date: number;
 				stage: "upcoming" | "due" | "overdue";
@@ -336,6 +338,7 @@ type EmailJobVariant =
 				invoice_id: string;
 				invoice_number: string;
 				amount_paid: number;
+				currency?: Currency;
 				receipt_link: string | null;
 			};
 	  }
@@ -348,6 +351,7 @@ type EmailJobVariant =
 				credit_note_number: string;
 				invoice_number: string;
 				amount: number;
+				currency?: Currency;
 				reason: CreditNoteReason;
 				pdf_link: string | null;
 			};
@@ -361,6 +365,7 @@ type EmailJobVariant =
 				invoice_id: string;
 				invoice_number: string;
 				amount_due: number;
+				currency?: Currency;
 				payment_link: string | null;
 				attempt: number | null;
 				max_attempts: number;
@@ -379,6 +384,7 @@ type EmailJobVariant =
 				invoice_id: string;
 				invoice_number: string;
 				amount_due: number;
+				currency?: Currency;
 				payment_link: string | null;
 				attempt: number;
 				max_attempts: number;
@@ -397,6 +403,7 @@ type EmailJobVariant =
 				invoice_id: string;
 				invoice_number: string;
 				amount_due: number;
+				currency?: Currency;
 				payment_link: string | null;
 				max_attempts: number;
 			};
@@ -408,6 +415,7 @@ type EmailJobVariant =
 			data: {
 				subscription_id: string;
 				amount_due: number;
+				currency?: Currency;
 				renews_at: number;
 				time_zone: string;
 			};
@@ -421,6 +429,7 @@ type EmailJobVariant =
 				trial_end: number;
 				cancels_at_end?: boolean;
 				amount_due?: number;
+				currency?: Currency;
 				charges_automatically?: boolean;
 				time_zone: string;
 			};

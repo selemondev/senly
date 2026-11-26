@@ -6,9 +6,16 @@ import { fromBaseUnits, toBaseUnits } from "@/core/payments/asset-amount";
 const kesAsset = { unit: "KES", decimals: 2, step: 100n };
 const microKesAsset = { unit: "KES", decimals: 6, step: 1n };
 const wholeKesAsset = { unit: "KES", decimals: 0, step: 1n };
+const usdAsset = { unit: "USD", decimals: 6, step: 1n };
 const tzsAsset = { unit: "TZS", decimals: 2, step: 1n };
 
 describe("toBaseUnits", () => {
+	it("throws for a KES amount and a USD asset", () => {
+		expect(() => toBaseUnits(money(150_000, "KES"), usdAsset)).toThrow(
+			TypeError,
+		);
+	});
+
 	it("throws for a KES amount and a TZS asset", () => {
 		expect(() => toBaseUnits(money(150_000, "KES"), tzsAsset)).toThrow(
 			TypeError,

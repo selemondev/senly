@@ -92,10 +92,11 @@ export const findBookedStkDuplicateCharge = async (
 };
 
 export const bookStkDuplicateCharge = async (
-	stores: Pick<PaymentContext, "internalQueues"> & {
-		adapter: DBAdapter;
-		internalAdapter: InternalAdapter;
-	},
+	stores: Pick<PaymentContext, "internalQueues"> &
+		Partial<Pick<PaymentContext, "paymentRegistry">> & {
+			adapter: DBAdapter;
+			internalAdapter: InternalAdapter;
+		},
 	charge: {
 		paymentIntentId: string;
 		checkoutRequestId: string;
@@ -196,6 +197,7 @@ export const bookStkDuplicateCharge = async (
 		provider: paymentIntent.provider,
 		transactionId: transaction.id,
 		effectiveAt: receiptTime !== null ? new Date(receiptTime * 1000) : null,
+		paymentRegistry: stores.paymentRegistry,
 	});
 
 	if (charge.receipt && isClaimableReceipt(charge.receipt)) {

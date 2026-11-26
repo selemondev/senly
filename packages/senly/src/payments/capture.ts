@@ -17,14 +17,15 @@ import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
 import { ledgerNetwork } from "./ledger-network";
-import { quantizeToShillingMinorUnits } from "./money-scale";
+import { providerAmountStep, quantizeToAmountStep } from "./money-scale";
 import { findPaymentTransactionId } from "./payment-transaction";
 
 const resolveCaptureTaxPortion = async (
 	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
-	context: Pick<PaymentContext, "options" | "logger">,
+	context: Pick<PaymentContext, "options" | "logger"> &
+		Partial<Pick<PaymentContext, "paymentRegistry">>,
 	invoiceVatBasis: VatBasis | null = null,
 ): Promise<number> => {
 	if (!paymentIntent.invoice_id) {
@@ -154,7 +155,8 @@ const resolveCaptureEffectiveAt = async (
 export const postPaymentCapture = async (
 	adapter: DBAdapter,
 	internalAdapter: InternalAdapter,
-	context: Pick<PaymentContext, "options" | "logger">,
+	context: Pick<PaymentContext, "options" | "logger"> &
+		Partial<Pick<PaymentContext, "paymentRegistry">>,
 	paymentIntent: {
 		id: string;
 		amount: number;
@@ -205,8 +207,14 @@ export const postPaymentCapture = async (
 			vatInvoice:
 				invoiceVatBasis !== null ? { vatBasis: invoiceVatBasis } : null,
 			settlementExcess:
-				quantizeToShillingMinorUnits(paymentIntent.amount) -
-				paymentIntent.amount,
+				quantizeToAmountStep(
+					paymentIntent.amount,
+					providerAmountStep(
+						context.paymentRegistry?.router(),
+						paymentIntent.provider,
+						paymentIntent.currency,
+					),
+				) - paymentIntent.amount,
 			sourceId: stripPrefix(paymentIntent.id),
 			transactionId: await findPaymentTransactionId(
 				internalAdapter,
@@ -226,6 +234,7 @@ export const postRefundableCapture = async (
 		provider: string;
 		transactionId: string;
 		effectiveAt?: Date | null;
+		paymentRegistry?: PaymentContext["paymentRegistry"];
 	},
 ) => {
 	const effectiveAt =
@@ -240,7 +249,14 @@ export const postRefundableCapture = async (
 			network: ledgerNetwork(capture.provider),
 			applied: 0,
 			settlementExcess:
-				quantizeToShillingMinorUnits(capture.amount) - capture.amount,
+				quantizeToAmountStep(
+					capture.amount,
+					providerAmountStep(
+						capture.paymentRegistry?.router(),
+						capture.provider,
+						capture.currency,
+					),
+				) - capture.amount,
 			sourceId: stripPrefix(capture.paymentIntentId),
 			transactionId: stripPrefix(capture.transactionId),
 			effectiveAt,

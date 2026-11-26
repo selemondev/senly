@@ -1,7 +1,6 @@
 import {
 	AuditAction,
 	AuditActor,
-	Currency,
 	EventsEnum,
 	PaymentIntentStatus,
 } from "@senly/shared";
@@ -16,7 +15,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { now } from "@/core/context/clock";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
-import { KES_MINOR_UNITS_PER_SHILLING } from "@/core/payments/money-scale";
+import { defaultAmountStep } from "@/core/payments/money-scale";
 import { phonePayer } from "@/core/payments/payer-identifier";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
@@ -24,13 +23,13 @@ import type {
 	CustomerPortalPaymentMethod,
 	CustomerPortalPaymentMethodConfirmation,
 } from "@/core/schemas";
+import { PUBLISHED_CURRENCY } from "@/core/schemas";
 
 import { commitDefaultChange } from "./actions";
 import type { PortalRouteContext, PortalSession } from "./session";
 
 export const PAYMENT_METHOD_CONFIRMATION_KIND = "payment_method_confirmation";
-const CONFIRMATION_CURRENCY = Currency.KES;
-const CONFIRMATION_AMOUNT = KES_MINOR_UNITS_PER_SHILLING;
+const CONFIRMATION_CURRENCY = PUBLISHED_CURRENCY;
 
 export type PortalAddPaymentMethodResult =
 	| { status: 201; body: CustomerPortalPaymentMethod }
@@ -51,10 +50,15 @@ const requestPhoneConfirmation = async (
 	portal: PortalSession,
 	phoneNumber: string,
 ): Promise<CustomerPortalPaymentMethodConfirmation> => {
+	const providerRules = ctx.context.paymentRegistry
+		.router()
+		.amountRulesForProvider("DARAJA", CONFIRMATION_CURRENCY);
+	const confirmationAmount =
+		providerRules?.min ?? defaultAmountStep(CONFIRMATION_CURRENCY);
 	const route = await resolveConfirm(ctx.context, {
 		intent: {
 			id: null,
-			amount: CONFIRMATION_AMOUNT,
+			amount: confirmationAmount,
 			currency: CONFIRMATION_CURRENCY,
 			test_clock_id: portal.customer.test_clock_id,
 		},
@@ -85,7 +89,7 @@ const requestPhoneConfirmation = async (
 			requireTransaction: true,
 			execute: async () => {
 				const created = await internalAdapter.createPaymentIntent({
-					amount: CONFIRMATION_AMOUNT,
+					amount: confirmationAmount,
 					currency: CONFIRMATION_CURRENCY,
 					phone_number: phoneNumber,
 					customer_id: customerId,

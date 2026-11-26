@@ -1,9 +1,9 @@
 import { ApiError } from "@senly/errors";
 import { createProviderLog } from "@senly/logger";
 import {
-	Currency,
 	EventsEnum,
 	InvoiceStatus,
+	parseCurrency,
 	PaymentIntentStatus,
 	ProviderCallbackOutcome,
 	toKenyanPhoneNumber,
@@ -74,8 +74,9 @@ import {
 } from "@/core/payments/inbound/pipeline";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
 import {
-	isWholeShillingAmount,
-	quantizeToShillingMinorUnits,
+	isOnAmountStep,
+	providerAmountStep,
+	quantizeToAmountStep,
 } from "@/core/payments/money-scale";
 import {
 	isClaimableReceipt,
@@ -166,7 +167,8 @@ import { getCallbackSourceIp } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
-const C2B_CURRENCY = Currency.KES;
+const C2B_ASSET = DARAJA_CATALOG_NETWORK.assets[0]!;
+const C2B_CURRENCY = parseCurrency(C2B_ASSET.unit);
 
 const C2B_MUTABLE_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
@@ -277,7 +279,7 @@ export const ensureInvoicePaymentIntent = async (
 	const paymentIntent = await internalAdapter.createPaymentIntent(
 		{
 			amount,
-			currency: C2B_CURRENCY,
+			currency: invoice.currency,
 			phone_number: phoneNumber,
 			customer_id: invoice.customer_id,
 			provider: "DARAJA",
@@ -375,7 +377,7 @@ const buildC2BReceiptInput = (
 	transaction_record_id: links?.transactionId ?? result.transaction_record_id,
 	raw_payload: c2bReceiptRawPayload(secret, result.callback, rawBody),
 	network: DARAJA_CATALOG_NETWORK.id,
-	asset_id: C2B_CURRENCY,
+	asset_id: C2B_ASSET.symbol,
 	currency: C2B_CURRENCY,
 	asset_amount: String(result.callback.transaction_amount),
 });
@@ -1065,14 +1067,19 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 						)
 					: null;
 
+				const step = providerAmountStep(
+					ctx.context.paymentRegistry.router(),
+					paymentIntent.provider,
+					paymentIntent.currency,
+				);
 				if (paymentIntent.status === PaymentIntentStatus.SUCCEEDED) {
 					const sameTransaction =
 						(paymentIntent.provider_transaction_id ===
 							result.callback.transaction_id ||
 							stkReceiptNumber(paymentIntent) ===
 								result.callback.transaction_id) &&
-						isWholeShillingAmount(result.callback.transaction_amount) &&
-						quantizeToShillingMinorUnits(paymentIntent.amount) ===
+						isOnAmountStep(result.callback.transaction_amount, step) &&
+						quantizeToAmountStep(paymentIntent.amount, step) ===
 							result.callback.transaction_amount;
 					const matchedStkId = sameTransaction
 						? paymentIntent.id
@@ -1148,8 +1155,8 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 					!C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES.includes(
 						paymentIntent.status,
 					) ||
-					!isWholeShillingAmount(result.callback.transaction_amount) ||
-					quantizeToShillingMinorUnits(paymentIntent.amount) !==
+					!isOnAmountStep(result.callback.transaction_amount, step) ||
+					quantizeToAmountStep(paymentIntent.amount, step) !==
 						result.callback.transaction_amount
 				) {
 					return keepC2BPaymentUnmatched(ctx, result, invoice, existingReceipt);

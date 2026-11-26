@@ -8,9 +8,11 @@ import {
 	webhookEndpointHealth,
 } from "@senly/machines";
 import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
-import type { RefundStatus } from "@senly/shared";
+import type { Currency, RefundStatus } from "@senly/shared";
 import {
 	EventsEnum,
+	formatMoney,
+	money,
 	PaymentIntentStatus,
 	ProviderCallbackOutcome,
 	WebHookStatus,
@@ -114,6 +116,7 @@ import {
 	restoreC2BConfirmation,
 } from "@/core/providers/daraja/status-query";
 import { resolveRetentionOptions, runRetentionPurge } from "@/core/retention";
+import { PUBLISHED_CURRENCY } from "@/core/schemas";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
 import {
 	type SigningSecrets,
@@ -2172,12 +2175,10 @@ export const shutdownWorkers = async (
 	await Promise.allSettled(all.map((w) => w.close()));
 };
 
-const KES_MINOR_UNITS_PER_SHILLING = 100;
-const formatKesMinorUnits = (minorUnits: number): string =>
-	`KES ${new Intl.NumberFormat("en-KE", {
-		minimumFractionDigits: 2,
-		maximumFractionDigits: 2,
-	}).format(minorUnits / KES_MINOR_UNITS_PER_SHILLING)}`;
+const formatMinorUnits = (
+	minorUnits: number,
+	currency: Currency = PUBLISHED_CURRENCY,
+): string => formatMoney(money(minorUnits, currency));
 
 const formatDueDate = (dueDateUnixSeconds: number, timeZone: string): string =>
 	new Intl.DateTimeFormat("en-KE", {
@@ -2221,16 +2222,17 @@ const buildArrearsEmailBody = (args: {
 	intro: string;
 	amountDue: number;
 	amountPaid?: number;
+	currency?: Currency;
 	paymentLink: string;
 	due?: { date: number | undefined; timeZone: string };
 	details?: string[];
 	linkFallback?: string;
 }): { html: string; text: string } => {
-	const amount = formatKesMinorUnits(args.amountDue);
+	const amount = formatMinorUnits(args.amountDue, args.currency);
 	const partlyPaid = (args.amountPaid ?? 0) > 0;
 	const amountLabel = partlyPaid ? "Amount remaining" : "Amount due";
 	const paidLine = partlyPaid
-		? `Paid so far: ${formatKesMinorUnits(args.amountPaid ?? 0)}.`
+		? `Paid so far: ${formatMinorUnits(args.amountPaid ?? 0, args.currency)}.`
 		: undefined;
 	const dueLine =
 		args.due?.date !== undefined
@@ -2268,6 +2270,7 @@ const buildArrearsEmailBody = (args: {
 const buildDunningEmailBody = (args: {
 	intro: string;
 	amountDue: number;
+	currency?: Currency;
 	paymentLink: string | null;
 	details: string[];
 }): { html: string; text: string } => {
@@ -2275,6 +2278,7 @@ const buildDunningEmailBody = (args: {
 		return buildArrearsEmailBody({
 			intro: args.intro,
 			amountDue: args.amountDue,
+			currency: args.currency,
 			paymentLink: args.paymentLink,
 			details: args.details,
 			linkFallback: "Payment link:",
@@ -2282,7 +2286,7 @@ const buildDunningEmailBody = (args: {
 	}
 	const lines = [
 		args.intro,
-		`Amount due: ${formatKesMinorUnits(args.amountDue)}`,
+		`Amount due: ${formatMinorUnits(args.amountDue, args.currency)}`,
 		...args.details,
 	];
 	return {
@@ -2307,18 +2311,19 @@ export const buildEmailContent = (
 			if (!payload.payment_link) {
 				return {
 					subject: `Invoice #${payload.invoice_number} ready`,
-					html: `<p>Your invoice for ${formatKesMinorUnits(payload.amount_due)} is ready for payment.</p>`,
-					text: `Your invoice for ${formatKesMinorUnits(payload.amount_due)} is ready for payment.`,
+					html: `<p>Your invoice for ${formatMinorUnits(payload.amount_due, payload.currency)} is ready for payment.</p>`,
+					text: `Your invoice for ${formatMinorUnits(payload.amount_due, payload.currency)} is ready for payment.`,
 				};
 			}
 			const body = buildArrearsEmailBody({
 				intro: `Invoice #${payload.invoice_number} is ready.`,
 				amountDue: payload.amount_due,
+				currency: payload.currency,
 				paymentLink: payload.payment_link,
 				due: { date: payload.due_date, timeZone },
 			});
 			return {
-				subject: `Invoice #${payload.invoice_number} — ${formatKesMinorUnits(payload.amount_due)} due`,
+				subject: `Invoice #${payload.invoice_number} — ${formatMinorUnits(payload.amount_due, payload.currency)} due`,
 				html: body.html,
 				text: body.text,
 			};
@@ -2346,6 +2351,7 @@ export const buildEmailContent = (
 				intro: stageCopy.intro,
 				amountDue: payload.amount_due,
 				amountPaid: payload.amount_paid,
+				currency: payload.currency,
 				paymentLink: payload.payment_link,
 				due: { date: payload.due_date, timeZone },
 			});
@@ -2360,7 +2366,7 @@ export const buildEmailContent = (
 				EmailJobData,
 				{ type: "invoice.paid" }
 			>["data"];
-			const paidLine = `Payment of ${formatKesMinorUnits(payload.amount_paid)} received for invoice #${payload.invoice_number}.`;
+			const paidLine = `Payment of ${formatMinorUnits(payload.amount_paid, payload.currency)} received for invoice #${payload.invoice_number}.`;
 			if (!payload.receipt_link) {
 				return {
 					subject: `Payment received — Invoice #${payload.invoice_number}`,
@@ -2379,7 +2385,7 @@ export const buildEmailContent = (
 				EmailJobData,
 				{ type: "credit_note.issued" }
 			>["data"];
-			const amount = formatKesMinorUnits(payload.amount);
+			const amount = formatMinorUnits(payload.amount, payload.currency);
 			const reason = CREDIT_NOTE_REASON_LABEL[payload.reason];
 			const line = `Credit note ${payload.credit_note_number} credits ${amount} against invoice #${payload.invoice_number}.`;
 			const reasonLine = `Reason: ${reason}.`;
@@ -2407,6 +2413,7 @@ export const buildEmailContent = (
 					intro:
 						"This invoice is not a whole number of shillings, and M-PESA charges whole shillings, so it cannot be charged automatically. Contact the merchant to arrange payment.",
 					amountDue: payload.amount_due,
+					currency: payload.currency,
 					paymentLink: payload.payment_link,
 					details: [],
 				});
@@ -2417,6 +2424,7 @@ export const buildEmailContent = (
 					intro:
 						"This invoice is above the M-PESA limit of KES 250,000 per payment and cannot be charged automatically. Contact the merchant to arrange payment.",
 					amountDue: payload.amount_due,
+					currency: payload.currency,
 					paymentLink: payload.payment_link,
 					details: [],
 				});
@@ -2432,6 +2440,7 @@ export const buildEmailContent = (
 			const body = buildDunningEmailBody({
 				intro: `The M-PESA payment for invoice #${payload.invoice_number} failed.`,
 				amountDue: payload.amount_due,
+				currency: payload.currency,
 				paymentLink: payload.payment_link,
 				details: [
 					...(payload.attempt === null
@@ -2456,11 +2465,12 @@ export const buildEmailContent = (
 				payload.next_attempt_at,
 				payload.time_zone,
 			);
-			const amount = formatKesMinorUnits(payload.amount_due);
+			const amount = formatMinorUnits(payload.amount_due, payload.currency);
 			if (!payload.auto_charge) {
 				const body = buildDunningEmailBody({
 					intro: `Invoice #${payload.invoice_number} for ${amount} is unpaid.`,
 					amountDue: payload.amount_due,
+					currency: payload.currency,
 					paymentLink: payload.payment_link,
 					details: [
 						payload.payment_link
@@ -2476,6 +2486,7 @@ export const buildEmailContent = (
 			const body = buildDunningEmailBody({
 				intro: `An M-PESA prompt for ${amount} arrives on ${dateTime}.`,
 				amountDue: payload.amount_due,
+				currency: payload.currency,
 				paymentLink: payload.payment_link,
 				details: payload.final_attempt
 					? ["After this prompt the subscription ends as unpaid."]
@@ -2491,10 +2502,11 @@ export const buildEmailContent = (
 				EmailJobData,
 				{ type: "subscription.unpaid" }
 			>["data"];
-			const amount = formatKesMinorUnits(payload.amount_due);
+			const amount = formatMinorUnits(payload.amount_due, payload.currency);
 			const body = buildDunningEmailBody({
 				intro: `The subscription is unpaid after ${payload.max_attempts} M-PESA attempts.`,
 				amountDue: payload.amount_due,
+				currency: payload.currency,
 				paymentLink: payload.payment_link,
 				details: [
 					payload.payment_link
@@ -2513,7 +2525,7 @@ export const buildEmailContent = (
 				{ type: "invoice.upcoming" }
 			>["data"];
 			const renewsOn = formatDueDate(payload.renews_at, payload.time_zone);
-			const line = `The subscription renews on ${renewsOn}. An M-PESA prompt for ${formatKesMinorUnits(payload.amount_due)} arrives that day.`;
+			const line = `The subscription renews on ${renewsOn}. An M-PESA prompt for ${formatMinorUnits(payload.amount_due, payload.currency)} arrives that day.`;
 			return {
 				subject: `Subscription renews on ${renewsOn}`,
 				html: `<p>${line}</p>`,
@@ -2531,7 +2543,7 @@ export const buildEmailContent = (
 				if (amountDue === undefined)
 					return "The first payment is due that day.";
 				if (amountDue <= 0) return "No payment is due that day.";
-				const amount = formatKesMinorUnits(amountDue);
+				const amount = formatMinorUnits(amountDue, payload.currency);
 				return payload.charges_automatically
 					? `An M-PESA prompt for ${amount} arrives that day.`
 					: `The first payment of ${amount} is due that day.`;

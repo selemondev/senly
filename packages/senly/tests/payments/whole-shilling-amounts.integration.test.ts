@@ -1,7 +1,9 @@
 import {
 	CollectionMethod,
 	Currency,
+	formatMoney,
 	InvoiceStatus,
+	money,
 	PaymentIntentStatus,
 	Product,
 } from "@senly/shared";
@@ -119,7 +121,7 @@ describe.skipIf(skip !== null)(
 					context: { amount },
 				});
 				expect(created.json.error.message).toBe(
-					`Amount is ${amount} minor units, but payments in KES take a multiple of 100 minor units`,
+					`Amount is ${amount} minor units (${formatMoney(money(amount, Currency.KES))}), but payments in KES take a multiple of 100 minor units`,
 				);
 				expect(await snapshot()).toEqual(before);
 			},
@@ -405,6 +407,76 @@ describe.skipIf(skip !== null)(
 				context: { amount: view.amount_total },
 			});
 			expect(await snapshot()).toEqual(before);
+		}, 120_000);
+
+		test("pre-method endpoints accept an on-step amount above M-PESA's maximum, and M-PESA confirm refuses it with PAYMENT_AMOUNT_EXCEEDS_LIMIT", async () => {
+			const aboveMpesaMax = 30_000_000;
+
+			const createdIntent = await createIntent(aboveMpesaMax);
+			expect(createdIntent.status, JSON.stringify(createdIntent.json)).toBe(
+				201,
+			);
+
+			const product = await app.request<{ id: string }>("POST", "/products", {
+				name: `Enterprise plan ${crypto.randomUUID().slice(0, 8)}`,
+				type: Product.SERVICE,
+			});
+			expect([200, 201], JSON.stringify(product.json)).toContain(
+				product.status,
+			);
+			const price = await app.request<{ id: string }>("POST", "/prices", {
+				product_id: product.json.id,
+				unit_amount: aboveMpesaMax,
+				type: "ONE_TIME",
+			});
+			expect([200, 201], JSON.stringify(price.json)).toContain(price.status);
+
+			const session = await app.request<{ id: string }>(
+				"POST",
+				"/checkout/sessions",
+				{
+					mode: "PAYMENT",
+					customer_id: customerId,
+					success_url: "/thanks",
+					cancel_url: "/cancel",
+					line_items: [{ price_id: price.json.id, quantity: 1 }],
+					checkout: { base_url: "https://shop.example.co.ke" },
+				},
+			);
+			expect([200, 201], JSON.stringify(session.json)).toContain(
+				session.status,
+			);
+
+			const draft = await app.request<{ id: string }>("POST", "/invoices", {
+				customer_id: customerId,
+				collection_method: CollectionMethod.SEND_INVOICE,
+				days_until_due: 7,
+			});
+			expect([200, 201], JSON.stringify(draft.json)).toContain(draft.status);
+			const line = await app.request("POST", "/invoice_line_items", {
+				invoice_id: draft.json.id,
+				description: "Enterprise seat",
+				unit_amount: aboveMpesaMax,
+			});
+			expect(line.status, JSON.stringify(line.json)).toBe(201);
+			const finalized = await app.request<{ amount_due: number }>(
+				"POST",
+				`/invoices/${draft.json.id}/finalize`,
+				{ auto_advance: false },
+			);
+			expect(finalized.status, JSON.stringify(finalized.json)).toBe(200);
+			expect(finalized.json.amount_due).toBe(aboveMpesaMax);
+
+			const confirmed = await app.request<ErrorBody>(
+				"POST",
+				`/payment_intents/${createdIntent.json.id}/confirm`,
+				{},
+			);
+			expect(confirmed.status, JSON.stringify(confirmed.json)).toBe(400);
+			expect(confirmed.json.error).toMatchObject({
+				code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+				context: { amount: aboveMpesaMax, limit: 25_000_000 },
+			});
 		}, 120_000);
 	},
 );

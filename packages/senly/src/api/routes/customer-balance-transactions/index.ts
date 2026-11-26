@@ -236,7 +236,7 @@ const customerBalanceTransactionExample = {
 	amount: 5000,
 	ending_balance: 5000,
 	type: "ADJUSTMENT",
-	currency: "KES",
+	currency: PUBLISHED_CURRENCY,
 	description: "Goodwill credit for delayed onboarding",
 	metadata: {},
 	invoice_id: null,

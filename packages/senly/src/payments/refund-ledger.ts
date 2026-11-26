@@ -18,13 +18,13 @@ import {
 	withRoundingReturned,
 } from "@/core/ledger";
 import {
-	KES_MINOR_UNITS_PER_SHILLING,
-	minorUnitsToShillings,
-	quantizeToShillingMinorUnits,
-	shillingsToMinorUnits,
+	minorUnitsToStepUnits,
+	providerAmountStep,
+	quantizeToAmountStep,
+	stepUnitsToMinorUnits,
 } from "@/core/payments/money-scale";
 import { findPaymentTransactionId } from "@/core/payments/payment-transaction";
-import type { InternalAdapter } from "@/core/types/context";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
 type LedgerRefund = {
@@ -203,6 +203,7 @@ export const postSettledRefund = async (
 	internalAdapter: InternalAdapter,
 	refund: LedgerRefund,
 	fromBalance: number,
+	paymentRegistry?: PaymentContext["paymentRegistry"],
 ): Promise<void> => {
 	const paymentIntent = await internalAdapter.findPaymentIntentById(
 		refund.payment_intent_id,
@@ -222,6 +223,11 @@ export const postSettledRefund = async (
 	const settlementExcess = await resolveReturnedSettlementExcess(
 		refund,
 		internalAdapter,
+		providerAmountStep(
+			paymentRegistry?.router(),
+			refund.provider,
+			refund.currency,
+		),
 	);
 	const invoiceId = paymentIntent?.invoice_id
 		? stripPrefix(paymentIntent.invoice_id)
@@ -268,38 +274,43 @@ export const resolveReversalShillings = async (
 	refund: LedgerRefund,
 	paymentIntentAmount: number,
 	internalAdapter: InternalAdapter,
+	step = providerAmountStep(undefined, refund.provider, refund.currency),
 ): Promise<number> => {
 	const reversedShillings =
 		await internalAdapter.sumReversedShillingsByPaymentIntent(
 			refund.payment_intent_id,
 			refund.id,
+			step,
 		);
 	const remainingShillings =
-		minorUnitsToShillings(paymentIntentAmount) - reversedShillings;
+		minorUnitsToStepUnits(paymentIntentAmount, step) - reversedShillings;
 	const refundShillings =
 		refund.amount <
-		paymentIntentAmount - shillingsToMinorUnits(reversedShillings)
-			? Math.floor(refund.amount / KES_MINOR_UNITS_PER_SHILLING)
-			: minorUnitsToShillings(refund.amount);
+		paymentIntentAmount - stepUnitsToMinorUnits(reversedShillings, step)
+			? Math.floor(refund.amount / step)
+			: minorUnitsToStepUnits(refund.amount, step);
 	return Math.min(refundShillings, remainingShillings);
 };
 
 export const resolveReturnedSettlementExcess = async (
 	refund: LedgerRefund,
 	internalAdapter: InternalAdapter,
+	step = providerAmountStep(undefined, refund.provider, refund.currency),
 ): Promise<number> => {
 	const paymentIntent = await internalAdapter.findPaymentIntentById(
 		refund.payment_intent_id,
 	);
 	if (!paymentIntent) return 0;
-	const reversed = shillingsToMinorUnits(
+	const reversed = stepUnitsToMinorUnits(
 		await resolveReversalShillings(
 			refund,
 			paymentIntent.amount,
 			internalAdapter,
+			step,
 		),
+		step,
 	);
 	const capturedExcess =
-		quantizeToShillingMinorUnits(paymentIntent.amount) - paymentIntent.amount;
+		quantizeToAmountStep(paymentIntent.amount, step) - paymentIntent.amount;
 	return Math.min(capturedExcess, Math.max(0, reversed - refund.amount));
 };

@@ -1,4 +1,4 @@
-import { CollectionMethod, Currency, EventsEnum } from "@senly/shared";
+import { CollectionMethod, EventsEnum } from "@senly/shared";
 import type { Job } from "bullmq";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -13,6 +13,7 @@ import {
 	enqueueEmail,
 	enqueueSubscriptionReminder,
 } from "@/core/queue/queues/jobs";
+import { PUBLISHED_CURRENCY } from "@/core/schemas";
 import {
 	claimReminder,
 	findDueReminders,
@@ -125,6 +126,8 @@ export const handleSubscriptionReminder = async (
 							`${subscriptionId}:${periodEndUnix}`,
 						),
 					};
+					const currency =
+						reminded.items[0]?.price.currency ?? PUBLISHED_CURRENCY;
 					return kind === "trial"
 						? {
 								type: EventsEnum.SUBSCRIPTION_TRIAL_WILL_END,
@@ -132,7 +135,7 @@ export const handleSubscriptionReminder = async (
 									subscription: reminded,
 									cancels_at_trial_end: cancelsAtEnd,
 									amount_due: amountDue,
-									currency: Currency.KES,
+									currency,
 									renews_at: periodEndUnix,
 								},
 								...fields,
@@ -142,7 +145,7 @@ export const handleSubscriptionReminder = async (
 								data: {
 									subscription: reminded,
 									amount_due: amountDue,
-									currency: Currency.KES,
+									currency,
 									renews_at: periodEndUnix,
 								},
 								...fields,

@@ -14,7 +14,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 
 import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
-import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
+import { quantizeToShillingMinorUnits } from "@/core/providers/daraja/money-scale";
 import { drainDeliveries } from "@/core/providers/daraja/simulator";
 import { enqueueSubscriptionRenewal } from "@/core/queue/queues/jobs";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";

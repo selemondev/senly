@@ -14,7 +14,7 @@ import {
 	AuditActor,
 	CheckoutSessionMode,
 	CheckoutSessionStatus,
-	Currency,
+	type Currency,
 	EventsEnum,
 	parseCurrency,
 	Price,
@@ -94,7 +94,7 @@ import {
 import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
-import { refuseAmountNotWholeShillings } from "@/core/payments/money-scale";
+import { refuseAmountOffStep } from "@/core/payments/money-scale";
 import type { PaymentRoute } from "@/core/payments/payment-method-router";
 import {
 	paymentErrorSource,
@@ -120,6 +120,7 @@ import {
 	CheckoutSessionListRequestSchema,
 	CheckoutSessionRetrieveRequestSchema,
 	checkoutSessionLineItemListRequestSchema,
+	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type {
@@ -209,7 +210,7 @@ const checkoutSessionPublicExample = {
 			tax_amount: 48_000,
 		},
 	],
-	currency: "KES",
+	currency: PUBLISHED_CURRENCY,
 	amount_subtotal: 300_000,
 	amount_tax: 48_000,
 	amount_total: 348_000,
@@ -1407,7 +1408,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 					if (
 						pricedLines.some(
 							(line) =>
-								line.currency !== Currency.KES ||
+								line.currency !== PUBLISHED_CURRENCY ||
 								(subscriptionMode
 									? line.type === Price.ONE_TIME
 									: line.type !== Price.ONE_TIME),
@@ -1487,7 +1488,17 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						);
 					}
 
-					if (!subscriptionMode) refuseAmountNotWholeShillings(amount);
+					const checkoutCurrency =
+						pricedLines[0]?.currency ?? PUBLISHED_CURRENCY;
+					if (!subscriptionMode) {
+						refuseAmountOffStep(
+							amount,
+							checkoutCurrency,
+							ctx.context.paymentRegistry
+								.router()
+								.amountRules(checkoutCurrency),
+						);
+					}
 					const assertDarajaActive = () =>
 						ctx.context.paymentRegistry.assertActive(
 							"DARAJA",

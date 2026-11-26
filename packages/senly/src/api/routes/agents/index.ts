@@ -78,7 +78,7 @@ import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { readIdempotencyKey, violatesConstraint } from "@/core/idempotency";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
-import { refuseAmountNotWholeShillings } from "@/core/payments/money-scale";
+import { refuseAmountOffStep } from "@/core/payments/money-scale";
 import type {
 	AgentAuthorizationPolicyCreateRequest,
 	AgentAuthorizationPolicyListRequest,
@@ -3573,7 +3573,13 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 										? { ...orderPolicy, limits: orderPolicyLimits }
 										: null,
 								);
-								refuseAmountNotWholeShillings(order.total_amount);
+								refuseAmountOffStep(
+									order.total_amount,
+									order.currency,
+									ctx.context.paymentRegistry
+										.router()
+										.amountRules(order.currency),
+								);
 								if (order.mode !== CheckoutSessionMode.SUBSCRIPTION) {
 									await resolveConfirm(ctx.context, {
 										intent: {

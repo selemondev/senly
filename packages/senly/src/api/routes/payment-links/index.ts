@@ -5,7 +5,6 @@ import {
 	AuditAction,
 	AuditActor,
 	CheckoutSessionMode,
-	Currency,
 	EventsEnum,
 	Price,
 } from "@senly/shared";
@@ -64,6 +63,7 @@ import {
 	paymentLinkTokenRequestSchema,
 	paymentLinkUpdateRequestSchema,
 	paymentLinkVisitRequestSchema,
+	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
 import {
@@ -120,7 +120,7 @@ const paymentLinkPublicExample = {
 			amount: 300000,
 		},
 	],
-	currency: "KES",
+	currency: PUBLISHED_CURRENCY,
 	amount_total: 300000,
 };
 
@@ -432,7 +432,7 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 				});
 			}
 
-			const linkCurrency = Currency.KES;
+			const linkCurrency = PUBLISHED_CURRENCY;
 			const types = new Set<"ONE_TIME" | "RECURRING">();
 			const cadences = new Set<string>();
 			for (const item of body.line_items) {

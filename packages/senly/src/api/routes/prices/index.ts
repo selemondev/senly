@@ -53,6 +53,7 @@ import {
 	priceListSchema,
 	priceRetrieveSchema,
 	priceUpdateSchema,
+	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -291,7 +292,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 										currency: {
 											type: "string",
 											enum: priceCurrencyEnum,
-											default: Currency.KES,
+											default: PUBLISHED_CURRENCY,
 										},
 										type: {
 											type: "string",
