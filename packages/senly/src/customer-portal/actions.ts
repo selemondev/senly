@@ -59,7 +59,7 @@ const portalPaymentMethodView = (
 	id: method.id,
 	object: "payment_method",
 	provider: method.provider,
-	phone_number: maskPhoneNumber(method.phone_number),
+	phone_number: method.phone_number ? maskPhoneNumber(method.phone_number) : "",
 	is_default: method.id === defaultId,
 });
 
@@ -284,7 +284,7 @@ export const payPortalInvoice = async (
 	const phoneNumber = requirePaymentPhoneNumber({
 		phone_number:
 			body.phone_number ??
-			defaultMethod?.phone_number ??
+			(defaultMethod?.phone_number || undefined) ??
 			customer.phone_number ??
 			undefined,
 	});
@@ -651,7 +651,9 @@ const makeDefaultPaymentMethod = async (
 				changes: {
 					after: {
 						id: method.id,
-						phone_number: maskPhoneNumber(method.phone_number),
+						phone_number: method.phone_number
+							? maskPhoneNumber(method.phone_number)
+							: "",
 					},
 				},
 				portal_action: options.portalAction,

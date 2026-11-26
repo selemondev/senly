@@ -120,6 +120,14 @@ export const startCheckoutSubscription = async (
 		}
 	}
 
+	if (!input.phoneNumber.trim()) {
+		throw new ApiError(
+			"A phone number is required to start this subscription checkout.",
+			"PAYMENT_PAYER_INVALID",
+			400,
+		);
+	}
+
 	let paymentMethod = await internalAdapter.findPaymentMethodByCustomerPayer(
 		stripPrefix(session.customer_id),
 		phonePayer(input.phoneNumber),

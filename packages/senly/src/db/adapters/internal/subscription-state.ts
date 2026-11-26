@@ -30,6 +30,7 @@ import {
 import { subscriptionResponse } from "@/core/db/adapters/internal/responses/billing";
 import { withIntentPayerMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { addPrefix } from "@/core/db/utils";
+import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
 import { assertCatalogProvider } from "@/core/payments/provider-registry";
 import type {
 	SubscriptionCancelRequest,
@@ -729,8 +730,11 @@ export const createSubscriptionStateMethods = (
 							const paymentMethod = await findOne("payment_methods", [
 								{ field: "id", value: result.payment_method_id },
 							]);
+							const chargePhone = paymentMethod
+								? phoneNumberOfPayer(paymentMethod)
+								: null;
 
-							if (paymentMethod) {
+							if (paymentMethod && chargePhone !== null) {
 								const chargeable =
 									(await roundInvoiceToWholeShilling(invoice.id))?.amount_due ??
 									prorationAmount;
@@ -749,7 +753,7 @@ export const createSubscriptionStateMethods = (
 										metadata: withIntentPayerMetadata(
 											{},
 											{
-												phoneNumber: paymentMethod.payer_identifier,
+												phoneNumber: chargePhone,
 												provider: paymentMethod.payment_provider,
 											},
 										),

@@ -3,6 +3,7 @@ import type { Discount } from "@senly/shared";
 import { testClockRef } from "@/core/db/adapters/internal/adapter-shared";
 import type { Discount_Response } from "@/core/db/adapters/internal/adapter-types";
 import { addPrefix, toUnix } from "@/core/db/utils";
+import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
 import type {
 	DiscountResponse,
 	PaymentMethodResponse,
@@ -127,7 +128,7 @@ export const paymentMethodResponse = (result: DbPaymentMethod) => ({
 	customer_id: result.customer_id
 		? addPrefix("customers", result.customer_id)
 		: null,
-	phone_number: result.payer_identifier,
+	phone_number: phoneNumberOfPayer(result) ?? "",
 	provider: result.payment_provider,
 	is_default: result.is_default,
 	metadata: result.metadata as PaymentMethodResponse["metadata"],

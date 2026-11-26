@@ -1628,8 +1628,8 @@ const resolveC2BPaymentPhoneNumber = async (
 
 	return (
 		callback.normalized_msisdn ??
-		invoicePaymentMethod?.phone_number ??
-		customerDefaultPaymentMethod?.phone_number ??
+		(invoicePaymentMethod?.phone_number || undefined) ??
+		(customerDefaultPaymentMethod?.phone_number || undefined) ??
 		invoice.customer_phone ??
 		customer?.phone_number ??
 		callback.msisdn
