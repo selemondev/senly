@@ -19,6 +19,7 @@ import {
 	fakeTransactionAdapter,
 	withInitiationClaim,
 } from "@/test-support/initiation-claim";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const PHONE = "254712343813";
 const CHECKOUT_REQUEST_ID = "ws_CO_31102026162045123456789";
@@ -36,6 +37,7 @@ const makeContext = () => {
 		logger: console,
 		runtimeEvents,
 		adapter: fakeTransactionAdapter,
+		paymentRegistry: createTestPaymentRegistry(),
 	};
 	return { context, events };
 };

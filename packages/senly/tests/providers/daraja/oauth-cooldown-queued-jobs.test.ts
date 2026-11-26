@@ -27,7 +27,8 @@ const load = async () => {
 	const worker = await import("@/core/queue/workers/worker");
 	const events = await import("@/core/runtime/events");
 	const claim = await import("@/test-support/initiation-claim");
-	return { token, client, http, daraja, worker, events, claim };
+	const registry = await import("@/test-support/payment-registry");
+	return { token, client, http, daraja, worker, events, claim, registry };
 };
 
 let oauthRequests = 0;
@@ -67,7 +68,8 @@ afterEach(() => {
 
 describe("STK jobs queued behind a refused OAuth token request", () => {
 	const setup = async () => {
-		const { token, client, http, daraja, worker, events, claim } = await load();
+		const { token, client, http, daraja, worker, events, claim, registry } =
+			await load();
 		http.initFetch({
 			baseURL: "https://sandbox.safaricom.test",
 			getToken: token.getToken,
@@ -119,6 +121,7 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 						options: {},
 						logger: console,
 						adapter: claim.fakeTransactionAdapter,
+						paymentRegistry: registry.createTestPaymentRegistry(),
 					} as never,
 					adapter as never,
 					{

@@ -6,6 +6,7 @@ import {
 	withPublicNoStore,
 } from "@/core/api/middlewares/public-no-store";
 import type { PaymentContext } from "@/core/types/context";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const BASE = "https://api.acme.test/api/billing";
 
@@ -16,6 +17,7 @@ const testContext = {
 	tunnelURL: "",
 	version: "0.0.0-test",
 	pluginNamespaces: {},
+	paymentRegistry: createTestPaymentRegistry(),
 	options: {
 		appName: "Acme",
 		baseURL: "https://api.acme.test",

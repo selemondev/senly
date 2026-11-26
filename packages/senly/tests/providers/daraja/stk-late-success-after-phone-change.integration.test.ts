@@ -33,6 +33,7 @@ import {
 	createPassThroughBreakers,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -87,6 +88,7 @@ describe.skipIf(skip !== null)(
 					warn: (message: string) => warnings.push(message),
 					error: (message: Error | string) => warnings.push(String(message)),
 				},
+				paymentRegistry: createTestPaymentRegistry(),
 			} as unknown as PaymentContext;
 		}, 120_000);
 

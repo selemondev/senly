@@ -2031,7 +2031,10 @@ const settlePaymentCallback = async (
 							await internalAdapter.lockInvoiceWithOwners(
 								paymentIntent.invoice_id,
 							);
+						} else {
+							await internalAdapter.lockCustomer(paymentIntent.customer_id);
 						}
+						await internalAdapter.lockPaymentIntent(data.payment_intent_id);
 						const providerEvent =
 							await internalAdapter.createProviderEventRecord({
 								provider: data.provider,
@@ -2953,6 +2956,7 @@ const settlePaymentCallback = async (
 								paymentIntent.invoice_id,
 							);
 						}
+						await internalAdapter.lockPaymentIntent(data.payment_intent_id);
 						const providerEvent =
 							await internalAdapter.createProviderEventRecord({
 								provider: data.provider,

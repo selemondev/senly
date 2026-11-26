@@ -6,6 +6,7 @@ import { addPrefix, PREFIXES, stripPrefix } from "@/core/db/utils";
 import { paymentIntentRetrieveRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import { publicIdSchema } from "@/core/utils/public-id";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const VERSION = "2026-08-27";
 const UUID = "01a17e77-ad88-7df2-8959-8b82e2ba9e5c";
@@ -17,6 +18,7 @@ const testContext = {
 	tunnelURL: "",
 	version: "0.0.0-test",
 	pluginNamespaces: {},
+	paymentRegistry: createTestPaymentRegistry(),
 	options: {
 		appName: "Acme",
 		baseURL: "https://api.acme.test",

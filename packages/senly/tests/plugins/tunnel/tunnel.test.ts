@@ -23,6 +23,7 @@ import {
 	startOrigin,
 	startWorker,
 	STK_PATH,
+	readUntil,
 	until,
 } from "./relay-harness";
 
@@ -223,9 +224,8 @@ describe("tunnel plugin", () => {
 			throw new Error("events endpoint did not return a stream");
 		}
 		const reader = stream.body.getReader();
-		const { value } = await reader.read();
+		const frame = await readUntil(reader, "event: tunnel.connected");
 		await reader.cancel();
-		const frame = new TextDecoder().decode(value);
 		expect(frame).toContain("event: tunnel.connected");
 		expect(frame).toContain(`"url":"${worker.url.origin}"`);
 	});
