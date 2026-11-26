@@ -6,6 +6,8 @@ import * as z from "zod";
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import type { ProviderTiming } from "@/core/payments/contract";
+import type { ProviderRegistry } from "@/core/payments/provider-registry";
 import {
 	darajaOptions,
 	darajaSettings,
@@ -26,6 +28,16 @@ import { promptWindowMs, stkPromptTiming } from "./windows";
 export type AttemptStores = {
 	adapter: DBAdapter;
 	internalAdapter: InternalAdapter;
+	paymentRegistry?: Pick<ProviderRegistry, "timing"> | undefined;
+	promptTiming?:
+		| ((
+				provider: string,
+				testClockId: string | null,
+		  ) => Pick<
+				ProviderTiming,
+				"promptExpiresAfterMs" | "promptWatchAfterMs"
+		  > | null)
+		| undefined;
 };
 
 export type StkAttemptIntent = {
@@ -36,6 +48,8 @@ export type StkAttemptIntent = {
 	phone_number: string;
 	provider_metadata: unknown;
 	last_error: unknown;
+	provider?: string | undefined;
+	test_clock_id?: string | null | undefined;
 };
 
 type AttemptChange = Omit<PaymentAttemptStatusChange, "status">;
@@ -323,12 +337,17 @@ const create = async (
 	const previous = latest
 		? null
 		: await stores.internalAdapter.findPaymentIntentLatestAttemptId(intentId);
-	const window =
-		flow === "PUSH_PROMPT" ? promptWindowMs(stkPromptTiming()) : null;
+	const provider = fields.provider ?? intent.provider ?? "DARAJA";
+	const testClockId = intent.test_clock_id ?? null;
+	const timing =
+		stores.paymentRegistry?.timing(provider, testClockId) ??
+		stores.promptTiming?.(provider, testClockId) ??
+		stkPromptTiming();
+	const window = flow === "PUSH_PROMPT" ? promptWindowMs(timing) : null;
 	const created = await stores.internalAdapter.createPaymentAttempt(
 		{
 			payment_intent_id: intentId,
-			provider: "DARAJA",
+			provider,
 			network: "mpesa",
 			account: stkAttemptAccount(),
 			flow,

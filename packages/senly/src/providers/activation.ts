@@ -1,3 +1,4 @@
+import { accountsMatch, providerNetworkPinKey } from "./account-match";
 import { invalidVariable } from "./reasons";
 import type {
 	Catalog,
@@ -238,6 +239,7 @@ const networkReport = (
 	},
 	mode: InstanceMode | "none",
 	providerKey: string,
+	adapterId: string,
 	network: CatalogNetwork,
 ): NetworkReport => {
 	const { env } = input;
@@ -282,13 +284,16 @@ const networkReport = (
 	if (peer !== undefined && peer.kind !== "loaded") {
 		return inactive("peer_missing", [peer]);
 	}
-	const pin = Object.hasOwn(input.pins, network.id)
-		? input.pins[network.id]
-		: undefined;
+	const pinKey = providerNetworkPinKey(adapterId, network.id);
+	const pin = Object.hasOwn(input.pins, pinKey)
+		? input.pins[pinKey]
+		: Object.hasOwn(input.pins, network.id)
+			? input.pins[network.id]
+			: undefined;
 	if (
 		pin !== undefined &&
 		network.receivingAccountVariable !== null &&
-		env[network.receivingAccountVariable]?.trim() !== pin
+		!accountsMatch(pin, env[network.receivingAccountVariable] ?? "")
 	) {
 		return inactive("account_pending", [{ kind: "receiving_account_changed" }]);
 	}
@@ -318,7 +323,13 @@ export const activate = (
 			? input.peers[entry.key]
 			: undefined;
 		const networks = entry.networks.map((network) => {
-			const report = networkReport(input, mode, entry.key, network);
+			const report = networkReport(
+				input,
+				mode,
+				entry.key,
+				entry.adapterId,
+				network,
+			);
 			if (report.state === "active") {
 				for (const asset of network.assets) {
 					if (report.assets.includes(asset.symbol)) currencies.add(asset.unit);

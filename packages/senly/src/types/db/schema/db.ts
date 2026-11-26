@@ -523,6 +523,18 @@ export type DbEventInsert = InferInsertModel<typeof schema.eventSchema>;
 export type DbIdempotencyRecordInsert = InferInsertModel<
 	typeof schema.idempotencyRecordSchema
 >;
+export type DbProviderNetworkAccount = {
+	provider: string;
+	network: string;
+	account: string;
+	accepted_at: Date;
+	accepted_by: string | null;
+};
+export type DbProviderNetworkAccountInsert = Omit<
+	DbProviderNetworkAccount,
+	"accepted_at" | "accepted_by"
+> &
+	Partial<Pick<DbProviderNetworkAccount, "accepted_at" | "accepted_by">>;
 export type DbProviderWatchCursorInsert = InferInsertModel<
 	typeof schema.providerWatchCursorSchema
 >;

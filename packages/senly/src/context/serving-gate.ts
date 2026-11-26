@@ -17,8 +17,23 @@ import {
 	LossyDecimalError,
 	SchemaIncompleteError,
 } from "@/core/context/schema-guard";
+import {
+	accountsMatch,
+	providerNetworkPinKey,
+} from "@/core/providers/account-match";
+import { readStoredMode, readStoredPins } from "@/core/providers/load";
+import type { PaymentContext } from "@/core/types/context";
 
 export type NotReadyReason = "schema_version_mismatch" | "migrating";
+
+export type ReadinessBlocker =
+	| NotReadyReason
+	| "mode_guard"
+	| "account_guard"
+	| "inactive_provider"
+	| "database_unavailable";
+
+export type ReadinessCheck = () => Promise<readonly ReadinessBlocker[]>;
 
 export type ServingState =
 	| { status: "ready" }
@@ -26,6 +41,93 @@ export type ServingState =
 	| { status: "not_ready"; reason: NotReadyReason };
 
 const INTAKE_RETRY_AFTER_SECONDS = 30;
+const RECENT_ATTEMPT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+export const evaluateReadinessBlockers = async (
+	ctx: Pick<PaymentContext, "paymentRegistry" | "internalAdapter">,
+): Promise<ReadinessBlocker[]> => {
+	const activation = ctx.paymentRegistry.activation;
+	if (!activation) return [];
+
+	const blockers: ReadinessBlocker[] = [];
+	try {
+		let modeBlocked =
+			(activation.storedMode !== null &&
+				activation.mode !== "none" &&
+				activation.mode !== activation.storedMode) ||
+			activation.providers.some((provider) =>
+				provider.networks.some((network) =>
+					network.reasons.some(
+						(reason) => reason.kind === "instance_mode_changed",
+					),
+				),
+			);
+		if (!modeBlocked && activation.mode !== "none") {
+			const liveStoredMode = await readStoredMode(ctx.internalAdapter);
+			if (liveStoredMode !== null && liveStoredMode !== activation.mode) {
+				modeBlocked = true;
+			}
+		}
+		if (modeBlocked) blockers.push("mode_guard");
+
+		let accountDrift = activation.providers.some((provider) =>
+			provider.networks.some((network) =>
+				network.reasons.some(
+					(reason) => reason.kind === "receiving_account_changed",
+				),
+			),
+		);
+		if (!accountDrift) {
+			const livePins = await readStoredPins(ctx.internalAdapter);
+			for (const provider of activation.providers) {
+				for (const network of provider.networks) {
+					if (network.state !== "active") continue;
+					const key = providerNetworkPinKey(provider.adapterId, network.id);
+					if (!Object.hasOwn(livePins, key)) continue;
+					const pinned = livePins[key];
+					const runningAccount = ctx.paymentRegistry.networkAccount(
+						provider.adapterId,
+						network.id,
+					);
+					if (
+						pinned !== undefined &&
+						runningAccount !== null &&
+						!accountsMatch(pinned, runningAccount)
+					) {
+						accountDrift = true;
+						break;
+					}
+				}
+				if (accountDrift) break;
+			}
+		}
+		if (accountDrift) blockers.push("account_guard");
+
+		const inactiveNetworks = activation.providers.flatMap((provider) =>
+			provider.networks.flatMap((network) =>
+				network.state !== "active" && network.reasons.length > 0
+					? [{ provider: provider.adapterId, network: network.id }]
+					: [],
+			),
+		);
+		if (inactiveNetworks.length > 0) {
+			const since = new Date(
+				realClock.now().getTime() - RECENT_ATTEMPT_WINDOW_MS,
+			);
+			if (
+				await ctx.internalAdapter.hasRecentProviderAttempts(
+					inactiveNetworks,
+					since,
+				)
+			) {
+				blockers.push("inactive_provider");
+			}
+		}
+	} catch {
+		return ["database_unavailable"];
+	}
+	return blockers;
+};
 
 export const servingStateOfStartFailure = (
 	error: unknown,
@@ -77,9 +179,19 @@ export const notServingError = (
 	return error;
 };
 
-const readiness = (state: ServingState) => {
-	if (state.status === "ready")
+const readiness = (
+	state: ServingState,
+	blockers: readonly ReadinessBlocker[] = [],
+) => {
+	if (state.status === "ready") {
+		if (blockers.length > 0) {
+			return {
+				status: 503,
+				body: { status: "not_ready", reasons: [...blockers] },
+			};
+		}
 		return { status: 200, body: { status: "ready" } };
+	}
 	if (state.status === "intake") {
 		return { status: 200, body: { status: "intake" } };
 	}
@@ -93,8 +205,12 @@ const isReadyRequest = (request: Request, basePath: string): boolean =>
 	request.method === "GET" &&
 	new URL(request.url).pathname === `${basePath.replace(/\/+$/, "")}/ready`;
 
-const readinessResponse = (state: ServingState, requestId: string) => {
-	const { status, body } = readiness(state);
+const readinessResponse = (
+	state: ServingState,
+	requestId: string,
+	blockers: readonly ReadinessBlocker[] = [],
+) => {
+	const { status, body } = readiness(state, blockers);
 	return withRequestIdHeader(
 		Response.json(body, {
 			status,
@@ -131,10 +247,13 @@ export const answerUnlessServing = async (
 	basePath: string,
 	state: ServingState,
 	answerIntake: () => Promise<Response | null>,
+	checkReadiness?: ReadinessCheck,
 ): Promise<Response | null> => {
 	const requestId = requestIdFor(request);
 	if (isReadyRequest(request, basePath)) {
-		return readinessResponse(state, requestId);
+		const blockers =
+			state.status === "ready" && checkReadiness ? await checkReadiness() : [];
+		return readinessResponse(state, requestId, blockers);
 	}
 	if (state.status === "ready") return null;
 	if (state.status === "intake") {

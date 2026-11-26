@@ -103,6 +103,8 @@ import type {
 	DbPaymentAttemptMatchKeyInsert,
 	DbPaymentInstanceState,
 	DbPaymentInstanceStateInsert,
+	DbProviderNetworkAccount,
+	DbProviderNetworkAccountInsert,
 	DbPaymentIntent,
 	DbPaymentIntentInsert,
 	DbPaymentMethod,
@@ -424,6 +426,11 @@ export type ModelMap = {
 		select: DbPaymentInstanceState;
 		insert: DbPaymentInstanceStateInsert;
 		update: DefaultUpdate<DbPaymentInstanceStateInsert>;
+	};
+	provider_network_accounts: {
+		select: DbProviderNetworkAccount;
+		insert: DbProviderNetworkAccountInsert;
+		update: DefaultUpdate<DbProviderNetworkAccountInsert>;
 	};
 	refunds: {
 		select: DbRefund;

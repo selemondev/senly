@@ -147,7 +147,11 @@ export const createPaymentAttemptsMethods = (
 			return runWithTransaction(
 				adapter,
 				async () => {
-					await guardPaymentInstanceMode(rest.payment_intent_id);
+					await guardPaymentInstanceMode(rest.payment_intent_id, {
+						provider: rest.provider,
+						network: rest.network,
+						pinIfMissing: true,
+					});
 					// Locking the intent first costs a row lock, but MySQL would otherwise deadlock two attempts upgrading the insert's shared parent lock.
 					await internalAdapter.lockPaymentIntent(rest.payment_intent_id);
 					const window = options?.window
@@ -228,29 +232,32 @@ export const createPaymentAttemptsMethods = (
 			attemptId,
 			currentStatuses,
 			data,
-		) => {
-			await checkPaymentInstanceMode(
-				async () =>
-					(
-						await findOne("payment_attempts", [
-							{ field: "id", value: attemptId },
-						])
-					)?.payment_intent_id,
-			);
-			const row = await update(
-				"payment_attempts",
-				[
+		) =>
+			runWithTransaction(adapter, async () => {
+				const existing = await findOne("payment_attempts", [
 					{ field: "id", value: attemptId },
-					{ field: "status", value: currentStatuses, operator: "in" },
-				],
-				data,
-			);
-			if (!row) return null;
-			const attempt = paymentAttemptRecord(row);
-			if (SETTLED[attempt.status]) {
-				await stampTestOnTwinSettle(attempt.payment_intent_id);
-			}
-			return attempt;
-		},
+				]);
+				await checkPaymentInstanceMode(
+					async () => existing?.payment_intent_id,
+					async () =>
+						existing
+							? { provider: existing.provider, network: existing.network }
+							: null,
+				);
+				const row = await update(
+					"payment_attempts",
+					[
+						{ field: "id", value: attemptId },
+						{ field: "status", value: currentStatuses, operator: "in" },
+					],
+					data,
+				);
+				if (!row) return null;
+				const attempt = paymentAttemptRecord(row);
+				if (SETTLED[attempt.status]) {
+					await stampTestOnTwinSettle(attempt.payment_intent_id);
+				}
+				return attempt;
+			}),
 	};
 };

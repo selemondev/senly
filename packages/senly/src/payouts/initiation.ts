@@ -209,7 +209,7 @@ const sendPayout = async (
 	) {
 		return;
 	}
-	const { directClient } = resolveRowDarajaAdapter(
+	const { directClient } = await resolveRowDarajaAdapter(
 		darajaAdapterFor,
 		payout.test_clock_id,
 	);

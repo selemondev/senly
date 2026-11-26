@@ -84,7 +84,7 @@
     "providers/daraja/callback-paths",
     "providers/daraja/utils"
   ],
-  "providers/catalog.ts": ["type:providers/daraja/settings"],
+  "providers/catalog.ts": ["providers/daraja/twin"],
   "providers/daraja/process.ts": ["db/utils", "queue/queues/jobs"],
   "providers/daraja/simulator/deliver.ts": ["db/utils"],
   "providers/daraja/status-query.ts": ["db/utils"],

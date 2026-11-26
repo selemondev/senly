@@ -1,4 +1,7 @@
-import type { ProviderPortName } from "@/core/payments/contract";
+import type {
+	PaymentProviderAdapter,
+	ProviderPortName,
+} from "@/core/payments/contract";
 
 export type EnvSnapshot = Readonly<Record<string, string>>;
 
@@ -67,7 +70,10 @@ export interface CatalogPeer {
 	load: () => Promise<unknown>;
 }
 
-export interface CatalogEntry {
+export interface CatalogEntry<
+	TwinInput = never,
+	TwinAdapter extends PaymentProviderAdapter = PaymentProviderAdapter,
+> {
 	key: string;
 	name: string;
 	adapterId: string;
@@ -75,6 +81,7 @@ export interface CatalogEntry {
 	variables: readonly CatalogVariable[];
 	peers: readonly CatalogPeer[];
 	networks: readonly CatalogNetwork[];
+	twin?: (input: TwinInput) => Promise<TwinAdapter>;
 }
 
 export type Catalog = readonly CatalogEntry[];

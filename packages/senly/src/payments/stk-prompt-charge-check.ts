@@ -3,6 +3,8 @@ import { PaymentIntentStatus } from "@senly/shared";
 import { runWithTransaction } from "@/core/context";
 import { now } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
+import type { ProviderTiming } from "@/core/payments/contract";
+import type { ProviderRegistry } from "@/core/payments/provider-registry";
 import { enqueueStkPromptChargeCheck } from "@/core/queue/queues/jobs";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
@@ -54,17 +56,22 @@ export const stkPromptWindow = (
 		PaymentAttemptRecord,
 		"created_at" | "expires_at" | "watch_until"
 	>,
+	timing: Pick<
+		ProviderTiming,
+		"promptExpiresAfterMs" | "promptWatchAfterMs"
+	> = stkPromptTiming(),
 ): AttemptWindow | null => {
 	if (attempt.expires_at && attempt.watch_until) {
 		return { expires_at: attempt.expires_at, watch_until: attempt.watch_until };
 	}
-	const window = promptWindowMs(stkPromptTiming());
+	const window = promptWindowMs(timing);
 	return window && attemptWindowAt(attempt.created_at, window);
 };
 
 export const scheduleStkPromptChargeChecks = async (
 	stores: Pick<PromptStores, "adapter" | "internalAdapter"> & {
 		internalQueues: InternalQueues;
+		paymentRegistry?: Pick<ProviderRegistry, "timing"> | undefined;
 	},
 	paid: PaymentIntentResponse,
 	providerAccountId: string,
@@ -84,7 +91,12 @@ export const scheduleStkPromptChargeChecks = async (
 		) {
 			continue;
 		}
-		const window = stkPromptWindow(attempt);
+		const timing =
+			stores.paymentRegistry?.timing(
+				attempt.provider,
+				paid.test_clock_id ?? null,
+			) ?? stkPromptTiming();
+		const window = stkPromptWindow(attempt, timing);
 		if (!window) continue;
 		await enqueueStkPromptChargeCheck(
 			stores.internalQueues,

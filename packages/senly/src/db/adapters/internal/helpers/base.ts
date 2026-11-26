@@ -30,6 +30,7 @@ import {
 	type LineTaxCalculator,
 	type VatBasis,
 } from "@/core/ledger/tax-allocation";
+import type { ProviderTiming } from "@/core/payments/contract";
 import { defaultAmountStep } from "@/core/payments/money-scale";
 import type {
 	AmountRules,
@@ -59,6 +60,14 @@ export type InternalAdapterOptions = {
 		provider: string,
 		currency: string,
 	) => ProviderAmountRules | null;
+	runningNetworkAccount?: (provider: string, network: string) => string | null;
+	promptTiming?: (
+		provider: string,
+		testClockId: string | null,
+	) => Pick<
+		ProviderTiming,
+		"promptExpiresAfterMs" | "promptWatchAfterMs"
+	> | null;
 	vatBasis?: VatBasis;
 };
 

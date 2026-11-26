@@ -63,6 +63,7 @@ export const createPaymentIntentsMethods = (
 	const {
 		adapter,
 		amountRules,
+		checkPaymentInstanceMode,
 		create,
 		cursorPage,
 		customerTestClockId,
@@ -331,10 +332,18 @@ export const createPaymentIntentsMethods = (
 					);
 					if (!result) return null;
 					const confirmed = paymentIntentResponse(result);
-					await openStkRound({ adapter, internalAdapter }, confirmed, {
-						notBefore: options?.not_before,
-						dunningAttempt: options?.dunning_attempt ?? null,
-					});
+					await openStkRound(
+						{
+							adapter,
+							internalAdapter,
+							promptTiming: ctx.options.promptTiming,
+						},
+						confirmed,
+						{
+							notBefore: options?.not_before,
+							dunningAttempt: options?.dunning_attempt ?? null,
+						},
+					);
 					return confirmed;
 				},
 				{ requireTransaction: true },
@@ -425,18 +434,27 @@ export const createPaymentIntentsMethods = (
 		markPaymentIntentsStatusChecked: async (paymentIntentIds) => {
 			if (paymentIntentIds.length === 0) return 0;
 			const checkedAt = realClock.now();
-			const latest =
-				await internalAdapter.findLatestPaymentAttempts(paymentIntentIds);
-			let marked = 0;
-			for (const attempt of latest.values()) {
-				const stamped = await update(
-					"payment_attempts",
-					[{ field: "id", value: attempt.id }],
-					{ checked_at: checkedAt },
-				);
-				if (stamped) marked += 1;
-			}
-			return marked;
+			return runWithTransaction(adapter, async () => {
+				const latest =
+					await internalAdapter.findLatestPaymentAttempts(paymentIntentIds);
+				let marked = 0;
+				for (const attempt of latest.values()) {
+					await checkPaymentInstanceMode(
+						async () => attempt.payment_intent_id,
+						async () => ({
+							provider: attempt.provider,
+							network: attempt.network,
+						}),
+					);
+					const stamped = await update(
+						"payment_attempts",
+						[{ field: "id", value: attempt.id }],
+						{ checked_at: checkedAt },
+					);
+					if (stamped) marked += 1;
+				}
+				return marked;
+			});
 		},
 
 		findPaymentIntentsAwaitingStkResult: async (

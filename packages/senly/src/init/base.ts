@@ -25,6 +25,7 @@ import { SCHEMA_CHECK_INTERVAL_MS } from "../context/schema-guard";
 import {
 	answerNotReady,
 	answerUnlessServing,
+	evaluateReadinessBlockers,
 	notServingError,
 	schemaHoldReport,
 	startOnceSchemaServes,
@@ -545,6 +546,7 @@ export const initSenly = <Options extends SenlyOptions>(
 				// SAFETY: Options only narrows the caller's option types, which intake never reads.
 				() =>
 					answerIntakeRequest(ctx as unknown as PaymentContext, boundedRequest),
+				() => evaluateReadinessBlockers(ctx),
 			);
 			if (notServing) return notServing;
 			const routeServerOnly = isDevelopment()

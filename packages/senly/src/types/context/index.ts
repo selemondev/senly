@@ -531,6 +531,14 @@ export interface PaymentInstanceStateRecord {
 	set_at: Date;
 }
 
+export interface ProviderNetworkAccountRecord {
+	provider: string;
+	network: string;
+	account: string;
+	accepted_at: Date;
+	accepted_by: string | null;
+}
+
 export type PaymentAttemptStatusChange = Pick<PaymentAttemptRecord, "status"> &
 	Partial<
 		Pick<
@@ -2386,6 +2394,21 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<PaymentInstanceStateRecord>;
 	holdsPaymentsOffTestClock(): Promise<boolean>;
 	holdsProviderRecords(provider: string): Promise<boolean>;
+	hasRecentProviderAttempts(
+		targets: readonly { provider: string; network: string }[],
+		since: Date,
+	): Promise<boolean>;
+	findProviderNetworkAccount(
+		provider: string,
+		network: string,
+	): Promise<ProviderNetworkAccountRecord | null>;
+	listProviderNetworkAccounts(): Promise<ProviderNetworkAccountRecord[]>;
+	pinProviderNetworkAccount(input: {
+		provider: string;
+		network: string;
+		account: string;
+		accepted_by?: string | null;
+	}): Promise<ProviderNetworkAccountRecord>;
 	updatePaymentAttemptStatusIfCurrent(
 		attempt_id: string,
 		current_statuses: PaymentAttemptStatus[],

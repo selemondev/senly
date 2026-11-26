@@ -523,8 +523,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 	} = deps;
 	const tracing = deps.tracing ?? noopTracing;
 	const darajaAdapterFor = deps.darajaAdapterFor ?? (() => darajaAdapter);
-	const darajaClientFor = (testClockId: string | null) =>
-		darajaAdapterFor(testClockId).directClient;
+	const darajaClientFor = async (testClockId: string | null) =>
+		(await darajaAdapterFor(testClockId)).directClient;
 	const darajaClient = darajaAdapter.directClient;
 	const webhookAutoDisable = resolveWebhookAutoDisable(
 		deps.context.options.webhooks?.autoDisable,
@@ -1523,7 +1523,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 												);
 											}
 											await issueTransactionStatusQuery(
-												darajaClientFor(refund.test_clock_id),
+												await darajaClientFor(refund.test_clock_id),
 												deps.context.options.redis,
 												{ original_conversation_id: refund.provider_reference },
 												{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },

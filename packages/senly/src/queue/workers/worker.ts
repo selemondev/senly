@@ -840,14 +840,14 @@ export const runOnRowClock = async <T>(
 
 export type DarajaAdapterResolver = (
 	testClockId: string | null,
-) => DarajaAdapter;
+) => DarajaAdapter | Promise<DarajaAdapter>;
 
-export const resolveRowDarajaAdapter = (
+export const resolveRowDarajaAdapter = async (
 	darajaAdapterFor: DarajaAdapterResolver,
 	testClockId: string | null,
-): DarajaAdapter => {
+): Promise<DarajaAdapter> => {
 	try {
-		return darajaAdapterFor(testClockId);
+		return await darajaAdapterFor(testClockId);
 	} catch (error) {
 		if (!(error instanceof TestClocksDisabledError)) throw error;
 		throw Object.assign(unrecoverableError(error.message), {
@@ -894,7 +894,7 @@ export const handlePaymentInitiation = async (
 	if (!paymentIntent) {
 		throw new Error(`Payment intent ${data.payment_intent_id} not found`);
 	}
-	const darajaAdapter = resolveRowDarajaAdapter(
+	const darajaAdapter = await resolveRowDarajaAdapter(
 		darajaAdapterFor,
 		paymentIntent.test_clock_id,
 	);
@@ -1157,7 +1157,8 @@ const inStkSendPhase = async <T>(
 	);
 
 const recordStkPrompt = (
-	context: Pick<PaymentContext, "adapter">,
+	context: Pick<PaymentContext, "adapter"> &
+		Partial<Pick<PaymentContext, "paymentRegistry">>,
 	internalAdapter: InternalAdapter,
 	paymentIntentId: string,
 	attempt: string | undefined,
@@ -1171,7 +1172,11 @@ const recordStkPrompt = (
 		attempt,
 		PROMPT_PHASES,
 		async (current, phase) => {
-			const stores = { adapter: context.adapter, internalAdapter };
+			const stores = {
+				adapter: context.adapter,
+				internalAdapter,
+				paymentRegistry: context.paymentRegistry,
+			};
 			if (phase === "superseded") {
 				await recordStkAttemptPrompt(stores, current, attempt, {
 					...prompt,
@@ -1228,14 +1233,19 @@ const writeSentStkAttempt = (
 	);
 
 const releaseStkSend = (
-	context: Pick<PaymentContext, "adapter">,
+	context: Pick<PaymentContext, "adapter"> &
+		Partial<Pick<PaymentContext, "paymentRegistry">>,
 	internalAdapter: InternalAdapter,
 	data: PaymentInitiationJobData,
 	fields: { last_error?: PaymentError } = {},
 ) =>
 	writeSentStkAttempt(context, internalAdapter, data, fields, (updated) =>
 		releaseStkAttempt(
-			{ adapter: context.adapter, internalAdapter },
+			{
+				adapter: context.adapter,
+				internalAdapter,
+				paymentRegistry: context.paymentRegistry,
+			},
 			updated,
 			data.initiation_attempt,
 		),
@@ -1260,7 +1270,11 @@ const recordUnknownInitiationOutcome = async (
 		{ last_error: lastError },
 		(updated) =>
 			markStkAttemptOutcomeUnknown(
-				{ adapter: context.adapter, internalAdapter },
+				{
+					adapter: context.adapter,
+					internalAdapter,
+					paymentRegistry: context.paymentRegistry,
+				},
 				updated,
 				data.initiation_attempt,
 			),
@@ -1453,9 +1467,11 @@ const startStkReceiptVerification = async (
 				internalAdapter,
 				queues: verifier.queues,
 				redis: context.options.redis,
-				client: resolveRowDarajaAdapter(
-					verifier.darajaAdapterFor,
-					current.test_clock_id,
+				client: (
+					await resolveRowDarajaAdapter(
+						verifier.darajaAdapterFor,
+						current.test_clock_id,
+					)
 				).directClient,
 				logger: context.logger,
 			},
@@ -1486,9 +1502,11 @@ export const handleStkReceiptVerification = async (
 			internalAdapter,
 			queues,
 			redis: context.options.redis,
-			client: resolveRowDarajaAdapter(
-				darajaAdapterFor,
-				intent?.test_clock_id ?? null,
+			client: (
+				await resolveRowDarajaAdapter(
+					darajaAdapterFor,
+					intent?.test_clock_id ?? null,
+				)
 			).directClient,
 			logger: context.logger,
 		},
@@ -1523,7 +1541,13 @@ const checkStkPromptCharge = async (
 		data.checkout_request_id,
 	);
 	if (!prompt) return "settled";
-	const window = stkPromptWindow(prompt);
+	const window = stkPromptWindow(
+		prompt,
+		context.paymentRegistry.timing(
+			prompt.provider,
+			paid.test_clock_id ?? null,
+		) ?? undefined,
+	);
 	const fields = {
 		payment: { paymentIntentId: paid.id },
 		provider: {
@@ -1568,7 +1592,7 @@ const checkStkPromptCharge = async (
 	};
 
 	if (!data.provider_confirmed_paid) {
-		const darajaAdapter = resolveRowDarajaAdapter(
+		const darajaAdapter = await resolveRowDarajaAdapter(
 			verifier.darajaAdapterFor,
 			paid.test_clock_id,
 		);
@@ -1875,7 +1899,7 @@ const confirmStkCallbackWithDaraja = async (
 		return true;
 	}
 
-	const darajaAdapter = resolveRowDarajaAdapter(
+	const darajaAdapter = await resolveRowDarajaAdapter(
 		verifier.darajaAdapterFor,
 		paymentIntent.test_clock_id,
 	);
@@ -2217,7 +2241,11 @@ const settlePaymentCallback = async (
 							}
 						} else {
 							await settleStkAttempt(
-								{ adapter, internalAdapter },
+								{
+									adapter,
+									internalAdapter,
+									paymentRegistry: context.paymentRegistry,
+								},
 								transitioned,
 								data.provider_transaction_id,
 							);
@@ -2563,7 +2591,12 @@ const settlePaymentCallback = async (
 			settled?.provider_transaction_id === data.provider_transaction_id
 		) {
 			await scheduleStkPromptChargeChecks(
-				{ adapter, internalAdapter, internalQueues: promptQueues },
+				{
+					adapter,
+					internalAdapter,
+					internalQueues: promptQueues,
+					paymentRegistry: context.paymentRegistry,
+				},
 				settled,
 				data.provider_account_id,
 			);
@@ -3234,7 +3267,7 @@ const handlePaymentStatusCheckDurable = async (
 		data.payment_intent_id,
 	);
 	if (!paymentIntent) return;
-	const darajaAdapter = resolveRowDarajaAdapter(
+	const darajaAdapter = await resolveRowDarajaAdapter(
 		darajaAdapterFor,
 		paymentIntent.test_clock_id,
 	);
@@ -3950,7 +3983,7 @@ const reverseRefund = async (
 
 	const clockedDaraja =
 		refund.test_clock_id && refund.provider === "DARAJA"
-			? resolveRowDarajaAdapter(darajaAdapterFor, refund.test_clock_id)
+			? await resolveRowDarajaAdapter(darajaAdapterFor, refund.test_clock_id)
 			: null;
 	const claimed = await claimReversalRequest(
 		adapter,
