@@ -13,6 +13,7 @@ export type AnimatedNumberProps = {
 	format?: AnimatedNumberFormat;
 	prefix?: string;
 	suffix?: string;
+	nonce?: string;
 	className?: string;
 };
 
@@ -23,6 +24,7 @@ export function AnimatedNumber({
 	format,
 	prefix,
 	suffix,
+	nonce,
 	className,
 }: AnimatedNumberProps) {
 	return (
@@ -32,6 +34,7 @@ export function AnimatedNumber({
 			format={format}
 			prefix={prefix}
 			suffix={suffix}
+			nonce={nonce}
 			className={cn("tabular-nums", className)}
 		/>
 	);

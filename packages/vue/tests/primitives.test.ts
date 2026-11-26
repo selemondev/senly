@@ -185,6 +185,27 @@ describe("Select", () => {
 		expect(trigger.text()).toBe("Alpha");
 		expect(document.querySelector("[data-slot=select-content]")).toBeNull();
 	});
+
+	it("forwards nonce to the SelectViewport style element", async () => {
+		const wrapper = mount(
+			{
+				render: () =>
+					h(Select, { modelValue: "alpha" }, () => [
+						h(SelectTrigger, { "aria-label": "Network" }, () => h(SelectValue)),
+						h(SelectContent, { nonce: "select-csp-nonce" }, () => [
+							h(SelectItem, { value: "alpha" }, () => "Alpha"),
+						]),
+					]),
+			},
+			{ attachTo: document.body },
+		);
+		const trigger = wrapper.find("[data-slot=select-trigger]");
+		pointer("pointerdown", trigger.element);
+		await flushPromises();
+
+		const style = document.querySelector("[data-slot=select-content] style");
+		expect(style?.getAttribute("nonce")).toBe("select-csp-nonce");
+	});
 });
 
 describe("Input", () => {

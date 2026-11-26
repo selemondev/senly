@@ -21,4 +21,24 @@ describe("AnimatedNumber server render (Vue)", () => {
 		expect(markup).toContain("&lt;img src=x onerror=alert(1)&gt;1,500");
 		expect(markup).not.toContain("<img");
 	});
+
+	it("places the nonce on every rendered style tag", async () => {
+		const markup = await renderToString(
+			createSSRApp({
+				render: () =>
+					h(AnimatedNumber, {
+						value: 1500,
+						locales: "en-KE",
+						nonce: "csp-vue-nonce",
+					}),
+			}),
+		);
+
+		const styleTags = markup.match(/<style\b[^>]*>/g) ?? [];
+		expect(styleTags.length).toBe(2);
+		for (const tag of styleTags) {
+			expect(tag).toBe('<style nonce="csp-vue-nonce">');
+		}
+		expect(markup).toContain('nonce="csp-vue-nonce"');
+	});
 });

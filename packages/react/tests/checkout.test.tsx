@@ -3,6 +3,7 @@ import {
 	CHECKOUT_DEFAULTS,
 	CHECKOUT_RECEIPT_DELAY_MS,
 	CHECKOUT_RECEIPT_EXIT_MS,
+	createCheckoutClient,
 } from "@senly/billing-core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -192,5 +193,46 @@ describe("Checkout payment flow", () => {
 		).toBe("");
 		act(() => vi.advanceTimersByTime(CHECKOUT_RECEIPT_EXIT_MS));
 		expect(host.querySelector(".senly-checkout__success")).toBeNull();
+	});
+
+	it("ignores a bare status='succeeded' prop when a client store drives Checkout", () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const client = createCheckoutClient({
+			initialPaymentOptions: {
+				currency: "KES",
+				options: [
+					{
+						type: "mobile_money",
+						currency: "KES",
+						networks: [{ id: "mpesa", name: "M-Pesa" }],
+					},
+				],
+			},
+			transport: {
+				paymentOptions: async () => ({ currency: "KES", options: [] }),
+				switchCurrency: async () => {},
+				pay: async () => ({ nextAction: { type: "approve_on_phone" } }),
+				attempt: async () => null,
+				reportTransaction: async () => {},
+			},
+		});
+		const { host, rerender } = renderCheckout({
+			...filled,
+			client,
+			status: "succeeded",
+		});
+		act(() => vi.advanceTimersByTime(CHECKOUT_RECEIPT_DELAY_MS));
+		expect(
+			host.querySelector(".senly-checkout")?.getAttribute("data-status"),
+		).toBe("idle");
+		expect(host.querySelector(".senly-checkout__success")).toBeNull();
+		rerender({ ...filled, client, status: "idle" });
+		rerender({ ...filled, client, status: "succeeded" });
+		act(() => vi.advanceTimersByTime(CHECKOUT_RECEIPT_DELAY_MS));
+		expect(
+			host.querySelector(".senly-checkout")?.getAttribute("data-status"),
+		).toBe("idle");
+		expect(host.querySelector(".senly-checkout__success")).toBeNull();
+		client.destroy();
 	});
 });

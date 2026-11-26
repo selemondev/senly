@@ -117,6 +117,8 @@ export default defineConfig({
 
 `Checkout` takes a mobile money payment for a one-time purchase or a subscription. It reports the payment details on pay; the app starts the charge and sets `status` from the result, which moves the screen from the form to processing, then to the receipt or the failure message.
 
+Pass `nonce` to `Checkout` or `AnimatedNumber` when serving the checkout route under `script-src 'self' 'nonce-…'` and a `style-src` without `'unsafe-inline'`. See [Hardening the checkout route](/docs/checkout#hardening-the-checkout-route) for required CSP, `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, analytics token stripping and webhook-only fulfilment rules.
+
 <include meta='tab="react" tab-group="senly-fw" title="src/checkout-page.tsx"'>../../snippets/ui/react/checkout.tsx</include>
 
 <include meta='tab="vue" title="src/components/Checkout.vue"'>../../snippets/ui/vue/Checkout.vue</include>

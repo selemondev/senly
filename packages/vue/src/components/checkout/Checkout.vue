@@ -134,6 +134,7 @@ const props = withDefaults(defineProps<CheckoutProps>(), {
 	paymentHeading: CHECKOUT_DEFAULTS.paymentHeading,
 	format: undefined,
 	locales: undefined,
+	nonce: undefined,
 	discountOpen: undefined,
 	client: undefined,
 	wallets: () => [],
@@ -168,6 +169,7 @@ function Money(moneyProps: { value: VNodeChild }) {
 				value: moneyProps.value,
 				format: props.format,
 				locales: props.locales,
+				nonce: props.nonce,
 			})
 		: h(RenderNode, { node: moneyProps.value });
 }
@@ -411,7 +413,7 @@ function submitClientPay(attempt: ClientPayAttempt) {
 
 const flowActor = useMachineActor(
 	checkoutFlowMachine,
-	{ status: props.status },
+	{ status: props.client ? "idle" : props.status },
 	(event) => {
 		if (event.type === "retry") {
 			if (props.client && clientPay) {
@@ -446,8 +448,10 @@ const flowActor = useMachineActor(
 	},
 );
 watch(
-	() => props.status,
-	(status) => flowActor.send(PAYMENT_FLOW_STATUS_EVENT[status]),
+	() => [props.client, props.status] as const,
+	([client, status]) => {
+		if (!client) flowActor.send(PAYMENT_FLOW_STATUS_EVENT[status]);
+	},
 	{ flush: "sync" },
 );
 const mobileAttempt = computed(() =>
@@ -842,7 +846,7 @@ const hasThumbs = computed(() => props.items.some((item) => item.image));
 <template>
 	<section
 		class="senly-checkout"
-		:data-status="status"
+		:data-status="flow.status"
 		:aria-labelledby="titleId"
 	>
 		<div class="senly-checkout__layout">
@@ -1360,7 +1364,7 @@ const hasThumbs = computed(() => props.items.some((item) => item.image));
 															/>
 														</SelectValue>
 													</SelectTrigger>
-													<SelectContent>
+													<SelectContent :nonce="props.nonce">
 														<SelectItem
 															v-for="option in networks"
 															:key="option.id"
