@@ -704,6 +704,7 @@ create table "invoices" (
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   "billing_reason" "invoice_billing_reason",
+  "vat_basis" varchar(10) collate pg_catalog.ucs_basic,
   constraint "invoices_subtotal_non_negative_check" check ("subtotal" >= 0),
   constraint "invoices_tax_non_negative_check" check ("tax" >= 0),
   constraint "invoices_discount_non_negative_check" check ("discount" >= 0),

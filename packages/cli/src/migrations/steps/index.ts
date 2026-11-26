@@ -11,6 +11,10 @@ import {
 } from "./2026-11-24-01-payment-receipt-status";
 import { payerHashes } from "./2026-11-24-04-payer-hashes";
 import { currencyColumns } from "./2026-11-24-07-currency-columns";
+import {
+	invoiceVatBasisClearDrafts,
+	invoiceVatBasisColumn,
+} from "./2026-11-25-01-invoice-vat-basis";
 
 export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	providerLedgerAccounts,
@@ -23,4 +27,6 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	paymentReceiptKey,
 	payerHashes,
 	currencyColumns,
+	invoiceVatBasisColumn,
+	invoiceVatBasisClearDrafts,
 ];

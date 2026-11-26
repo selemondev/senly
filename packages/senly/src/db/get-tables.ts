@@ -3303,6 +3303,15 @@ const getLegacyTables = (): SenlyDBSchema => {
 					validator: { output: z.date().optional() },
 				},
 
+				vatBasis: {
+					type: "string",
+					fieldName: "vat_basis",
+					required: false,
+					input: false,
+					returned: true,
+					validator: { output: z.string().max(10).optional() },
+				},
+
 				paidAt: {
 					type: "date",
 					fieldName: "paid_at",

@@ -1,5 +1,6 @@
 import type {
 	Invariant,
+	InvoiceRow,
 	LedgerLeg,
 	Snapshot,
 	StatusTransition,
@@ -321,6 +322,7 @@ export const taxLiability: Invariant = {
 	check: (snapshot) => {
 		const legs = snapshot.ledgerLegs;
 		if (!legs) return [];
+		const { resolveInvoiceId, resolveBasis } = buildVatLookup(snapshot);
 		const violations: Violation[] = [];
 		const byCurrency = new Map<string, { credited: number; debited: number }>();
 		for (const leg of legs) {
@@ -334,7 +336,12 @@ export const taxLiability: Invariant = {
 				totals.credited += leg.amount;
 			} else {
 				totals.debited += leg.amount;
-				if (!ALLOWED_VAT_DEBIT_SOURCE_TYPES.has(leg.sourceType)) {
+				const basis = resolveBasis(leg, resolveInvoiceId(leg));
+				const allowed =
+					basis === "accrual"
+						? ALLOWED_ACCRUAL_VAT_DEBIT_SOURCE_TYPES
+						: ALLOWED_VAT_DEBIT_SOURCE_TYPES;
+				if (!allowed.has(leg.sourceType)) {
 					violations.push({
 						invariant: "I10_TAX_LIABILITY",
 						severity: "CRITICAL",
@@ -551,6 +558,623 @@ export const perCurrencyConservation: Invariant = {
 	},
 };
 
+type VatDebitEvidence = {
+	entryGroupId: string;
+	currency: string;
+	basis: "cash" | "accrual";
+	sourceType: string;
+	amount: number;
+	invoiceId?: string;
+};
+
+const vatDebitEvidence = (
+	leg: LedgerLeg,
+	basis: "cash" | "accrual",
+	invoiceId: string | null,
+): VatDebitEvidence => {
+	const evidence: VatDebitEvidence = {
+		entryGroupId: leg.entryGroupId,
+		currency: leg.currency,
+		basis,
+		sourceType: leg.sourceType,
+		amount: leg.amount,
+	};
+	if (invoiceId) evidence.invoiceId = invoiceId;
+	return evidence;
+};
+
+const VALID_VAT_BASES: ReadonlySet<string> = new Set(["cash", "accrual"]);
+
+const FINALIZED_INVOICE_STATUSES: ReadonlySet<string> = new Set([
+	"OPEN",
+	"PAID",
+	"UNCOLLECTIBLE",
+]);
+
+const INVOICE_DIRECT_VAT_SOURCE_TYPES: ReadonlySet<string> = new Set([
+	"invoice",
+	"invoice_tax_point",
+	"invoice_void",
+	"vat_bad_debt_relief",
+]);
+
+const ACCRUAL_ONLY_VAT_SOURCE_TYPES: ReadonlySet<string> = new Set([
+	"invoice_tax_point",
+	"vat_bad_debt_relief",
+]);
+
+const ALLOWED_ACCRUAL_VAT_DEBIT_SOURCE_TYPES: ReadonlySet<string> = new Set([
+	"invoice_void",
+	"credit_note",
+	"customer_balance_transaction",
+	"vat_bad_debt_relief",
+	"vat_remittance",
+]);
+
+const buildVatLookup = (snapshot: Snapshot) => {
+	const invoiceById = new Map<string, InvoiceRow>();
+	for (const invoice of snapshot.invoices ?? []) {
+		invoiceById.set(invoice.id, invoice);
+	}
+	const intentInvoiceById = new Map<string, string>();
+	for (const intent of snapshot.paymentIntents ?? []) {
+		if (intent.invoiceId) {
+			intentInvoiceById.set(intent.id, intent.invoiceId);
+		}
+	}
+	const resolveInvoiceId = (leg: LedgerLeg): string | null => {
+		if (leg.invoiceId !== undefined && leg.invoiceId !== null) {
+			return leg.invoiceId;
+		}
+		if (INVOICE_DIRECT_VAT_SOURCE_TYPES.has(leg.sourceType)) {
+			return leg.sourceId;
+		}
+		if (leg.sourceType === "payment_intent") {
+			return intentInvoiceById.get(leg.sourceId) ?? null;
+		}
+		return null;
+	};
+	const resolveBasis = (
+		leg: LedgerLeg,
+		invoiceId: string | null,
+	): "cash" | "accrual" => {
+		if (leg.vatBasis === "cash" || leg.vatBasis === "accrual") {
+			return leg.vatBasis;
+		}
+		const stamped = invoiceId ? invoiceById.get(invoiceId)?.vatBasis : null;
+		if (stamped === "cash" || stamped === "accrual") {
+			return stamped;
+		}
+		if (ACCRUAL_ONLY_VAT_SOURCE_TYPES.has(leg.sourceType)) {
+			return "accrual";
+		}
+		return "cash";
+	};
+	return { invoiceById, resolveInvoiceId, resolveBasis };
+};
+
+export const vatBasisStamped: Invariant = {
+	id: "I22_VAT_BASIS_STAMPED",
+	severity: "CRITICAL",
+	check: (snapshot) => {
+		const invoices = snapshot.invoices;
+		if (!invoices) return [];
+		const violations: Violation[] = [];
+		for (const inv of invoices) {
+			if (inv.vatBasis === undefined && inv.finalizedAt === undefined) {
+				continue;
+			}
+			const hasBasis = inv.vatBasis !== null && inv.vatBasis !== undefined;
+			if (hasBasis && !VALID_VAT_BASES.has(inv.vatBasis!)) {
+				violations.push({
+					invariant: "I22_VAT_BASIS_STAMPED",
+					severity: "CRITICAL",
+					detail: "invoice vat_basis is neither 'cash' nor 'accrual'",
+					evidence: {
+						invoiceId: inv.id,
+						status: inv.status,
+						vatBasis: inv.vatBasis,
+					},
+				});
+				continue;
+			}
+			const isFinalized =
+				inv.finalizedAt !== undefined
+					? inv.finalizedAt !== null
+					: FINALIZED_INVOICE_STATUSES.has(inv.status);
+			const isUnfinalized =
+				inv.finalizedAt !== undefined
+					? inv.finalizedAt === null
+					: inv.status === "DRAFT";
+			if (isFinalized && !hasBasis) {
+				violations.push({
+					invariant: "I22_VAT_BASIS_STAMPED",
+					severity: "CRITICAL",
+					detail: "finalized invoice is missing a stamped vat_basis",
+					evidence: {
+						invoiceId: inv.id,
+						status: inv.status,
+						vatBasis: inv.vatBasis ?? null,
+					},
+				});
+			}
+			if ((isUnfinalized || inv.status === "DRAFT") && hasBasis) {
+				violations.push({
+					invariant: "I22_VAT_BASIS_STAMPED",
+					severity: "CRITICAL",
+					detail: "unfinalized invoice must have a null vat_basis",
+					evidence: {
+						invoiceId: inv.id,
+						status: inv.status,
+						vatBasis: inv.vatBasis,
+					},
+				});
+			}
+		}
+		return violations;
+	},
+};
+
+export const vatConservationCash: Invariant = {
+	id: "I23_VAT_CONSERVATION_CASH",
+	severity: "CRITICAL",
+	check: (snapshot) => {
+		const legs = snapshot.ledgerLegs;
+		if (!legs) return [];
+		const { invoiceById, resolveInvoiceId, resolveBasis } =
+			buildVatLookup(snapshot);
+		const violations: Violation[] = [];
+		const byCurrency = new Map<string, { credited: number; debited: number }>();
+		const byInvoice = new Map<
+			string,
+			{ credited: number; debited: number; legs: LedgerLeg[] }
+		>();
+
+		for (const leg of legs) {
+			if (leg.account !== VAT_PAYABLE_ACCOUNT) continue;
+			const invoiceId = resolveInvoiceId(leg);
+			if (resolveBasis(leg, invoiceId) !== "cash") continue;
+
+			const currencyTotals = byCurrency.get(leg.currency) ?? {
+				credited: 0,
+				debited: 0,
+			};
+			byCurrency.set(leg.currency, currencyTotals);
+			if (leg.direction === "CREDIT") {
+				currencyTotals.credited += leg.amount;
+			} else {
+				currencyTotals.debited += leg.amount;
+				if (!ALLOWED_VAT_DEBIT_SOURCE_TYPES.has(leg.sourceType)) {
+					violations.push({
+						invariant: "I23_VAT_CONSERVATION_CASH",
+						severity: "CRITICAL",
+						detail:
+							"cash-basis VAT_PAYABLE debited by a disallowed source type",
+						evidence: vatDebitEvidence(leg, "cash", invoiceId),
+					});
+				}
+			}
+
+			const owner = invoiceId ? invoiceById.get(invoiceId) : undefined;
+			if (invoiceId && owner?.vatBasis === "cash") {
+				if (owner.currency && leg.currency !== owner.currency) {
+					violations.push({
+						invariant: "I23_VAT_CONSERVATION_CASH",
+						severity: "CRITICAL",
+						detail:
+							"cash-basis VAT_PAYABLE leg currency does not match its invoice currency",
+						evidence: {
+							invoiceId,
+							entryGroupId: leg.entryGroupId,
+							currency: leg.currency,
+							invoiceCurrency: owner.currency,
+							basis: "cash",
+							sourceType: leg.sourceType,
+							amount: leg.amount,
+						},
+					});
+					continue;
+				}
+				const invoiceTotals = byInvoice.get(invoiceId) ?? {
+					credited: 0,
+					debited: 0,
+					legs: [],
+				};
+				byInvoice.set(invoiceId, invoiceTotals);
+				invoiceTotals.legs.push(leg);
+				if (leg.direction === "CREDIT") invoiceTotals.credited += leg.amount;
+				else invoiceTotals.debited += leg.amount;
+				if (ACCRUAL_ONLY_VAT_SOURCE_TYPES.has(leg.sourceType)) {
+					violations.push({
+						invariant: "I23_VAT_CONSERVATION_CASH",
+						severity: "CRITICAL",
+						detail: "cash-basis invoice has an accrual-only VAT_PAYABLE leg",
+						evidence: {
+							invoiceId,
+							entryGroupId: leg.entryGroupId,
+							currency: leg.currency,
+							basis: "cash",
+							sourceType: leg.sourceType,
+							amount: leg.amount,
+						},
+					});
+				}
+			}
+		}
+
+		for (const [currency, { credited, debited }] of byCurrency) {
+			if (credited - debited >= 0) continue;
+			violations.push({
+				invariant: "I23_VAT_CONSERVATION_CASH",
+				severity: "CRITICAL",
+				detail: "cash-basis VAT_PAYABLE balance is negative for currency",
+				evidence: {
+					currency,
+					basis: "cash",
+					credited,
+					debited,
+					balance: credited - debited,
+				},
+			});
+		}
+
+		for (const inv of snapshot.invoices ?? []) {
+			if (inv.vatBasis !== "cash") continue;
+			const totals = byInvoice.get(inv.id) ?? {
+				credited: 0,
+				debited: 0,
+				legs: [],
+			};
+			const net = totals.credited - totals.debited;
+			const taxTarget = inv.tax - (inv.taxCredited ?? 0);
+			if (net < 0) {
+				violations.push({
+					invariant: "I23_VAT_CONSERVATION_CASH",
+					severity: "CRITICAL",
+					detail: "cash-basis invoice has a negative VAT_PAYABLE balance",
+					evidence: {
+						invoiceId: inv.id,
+						currency: inv.currency ?? null,
+						basis: "cash",
+						credited: totals.credited,
+						debited: totals.debited,
+						balance: net,
+					},
+				});
+			}
+			if (net > taxTarget) {
+				violations.push({
+					invariant: "I23_VAT_CONSERVATION_CASH",
+					severity: "CRITICAL",
+					detail: "cash-basis invoice VAT_PAYABLE exceeds invoice tax",
+					evidence: {
+						invoiceId: inv.id,
+						currency: inv.currency ?? null,
+						basis: "cash",
+						balance: net,
+						taxTarget,
+					},
+				});
+			}
+			if (inv.amountPaid === 0 && net !== 0) {
+				violations.push({
+					invariant: "I23_VAT_CONSERVATION_CASH",
+					severity: "CRITICAL",
+					detail: "unpaid cash-basis invoice holds non-zero VAT_PAYABLE",
+					evidence: {
+						invoiceId: inv.id,
+						currency: inv.currency ?? null,
+						basis: "cash",
+						balance: net,
+					},
+				});
+			}
+			if (inv.status === "VOID" && net !== 0) {
+				violations.push({
+					invariant: "I23_VAT_CONSERVATION_CASH",
+					severity: "CRITICAL",
+					detail: "voided cash-basis invoice holds non-zero VAT_PAYABLE",
+					evidence: {
+						invoiceId: inv.id,
+						currency: inv.currency ?? null,
+						basis: "cash",
+						balance: net,
+					},
+				});
+			}
+			if (
+				inv.status === "PAID" &&
+				totals.debited === 0 &&
+				totals.credited !== taxTarget
+			) {
+				violations.push({
+					invariant: "I23_VAT_CONSERVATION_CASH",
+					severity: "CRITICAL",
+					detail:
+						"paid cash-basis invoice VAT_PAYABLE does not match invoice tax",
+					evidence: {
+						invoiceId: inv.id,
+						currency: inv.currency ?? null,
+						basis: "cash",
+						credited: totals.credited,
+						taxTarget,
+					},
+				});
+			}
+		}
+
+		return violations;
+	},
+};
+
+export const vatConservationAccrual: Invariant = {
+	id: "I24_VAT_CONSERVATION_ACCRUAL",
+	severity: "CRITICAL",
+	check: (snapshot) => {
+		const legs = snapshot.ledgerLegs;
+		if (!legs) return [];
+		const { invoiceById, resolveInvoiceId, resolveBasis } =
+			buildVatLookup(snapshot);
+		const violations: Violation[] = [];
+		const byCurrency = new Map<string, { credited: number; debited: number }>();
+		const byInvoice = new Map<
+			string,
+			{
+				credited: number;
+				debited: number;
+				reliefDebited: number;
+				balanceCreditNoteDebited: number;
+				collectionCredited: LedgerLeg[];
+			}
+		>();
+
+		for (const leg of legs) {
+			if (leg.account !== VAT_PAYABLE_ACCOUNT) continue;
+			const invoiceId = resolveInvoiceId(leg);
+			if (resolveBasis(leg, invoiceId) !== "accrual") continue;
+
+			const currencyTotals = byCurrency.get(leg.currency) ?? {
+				credited: 0,
+				debited: 0,
+			};
+			byCurrency.set(leg.currency, currencyTotals);
+			if (leg.direction === "CREDIT") {
+				currencyTotals.credited += leg.amount;
+			} else {
+				currencyTotals.debited += leg.amount;
+				if (!ALLOWED_ACCRUAL_VAT_DEBIT_SOURCE_TYPES.has(leg.sourceType)) {
+					violations.push({
+						invariant: "I24_VAT_CONSERVATION_ACCRUAL",
+						severity: "CRITICAL",
+						detail:
+							"accrual-basis VAT_PAYABLE debited by a disallowed source type",
+						evidence: vatDebitEvidence(leg, "accrual", invoiceId),
+					});
+				}
+			}
+
+			const owner = invoiceId ? invoiceById.get(invoiceId) : undefined;
+			if (invoiceId && owner?.vatBasis === "accrual") {
+				if (owner.currency && leg.currency !== owner.currency) {
+					violations.push({
+						invariant: "I24_VAT_CONSERVATION_ACCRUAL",
+						severity: "CRITICAL",
+						detail:
+							"accrual-basis VAT_PAYABLE leg currency does not match its invoice currency",
+						evidence: {
+							invoiceId,
+							entryGroupId: leg.entryGroupId,
+							currency: leg.currency,
+							invoiceCurrency: owner.currency,
+							basis: "accrual",
+							sourceType: leg.sourceType,
+							amount: leg.amount,
+						},
+					});
+					continue;
+				}
+				const invoiceTotals = byInvoice.get(invoiceId) ?? {
+					credited: 0,
+					debited: 0,
+					reliefDebited: 0,
+					balanceCreditNoteDebited: 0,
+					collectionCredited: [],
+				};
+				byInvoice.set(invoiceId, invoiceTotals);
+				if (leg.direction === "CREDIT") {
+					invoiceTotals.credited += leg.amount;
+					const isCollectionCredit =
+						leg.sourceType === "payment_intent" ||
+						(leg.sourceType === "customer_balance_transaction" &&
+							(leg.balanceMovementType === undefined ||
+							leg.balanceMovementType === null
+								? true
+								: leg.balanceMovementType === "INVOICE_APPLIED"));
+					if (isCollectionCredit) {
+						invoiceTotals.collectionCredited.push(leg);
+					}
+				} else {
+					invoiceTotals.debited += leg.amount;
+					if (leg.sourceType === "vat_bad_debt_relief") {
+						invoiceTotals.reliefDebited += leg.amount;
+					}
+					if (leg.sourceType === "customer_balance_transaction") {
+						invoiceTotals.balanceCreditNoteDebited += leg.amount;
+					}
+				}
+			}
+		}
+
+		for (const [currency, { credited, debited }] of byCurrency) {
+			if (credited - debited >= 0) continue;
+			violations.push({
+				invariant: "I24_VAT_CONSERVATION_ACCRUAL",
+				severity: "CRITICAL",
+				detail: "accrual-basis VAT_PAYABLE balance is negative for currency",
+				evidence: {
+					currency,
+					basis: "accrual",
+					credited,
+					debited,
+					balance: credited - debited,
+				},
+			});
+		}
+
+		for (const inv of snapshot.invoices ?? []) {
+			if (inv.vatBasis !== "accrual") continue;
+			const totals = byInvoice.get(inv.id) ?? {
+				credited: 0,
+				debited: 0,
+				reliefDebited: 0,
+				balanceCreditNoteDebited: 0,
+				collectionCredited: [],
+			};
+			const net = totals.credited - totals.debited;
+			const taxTarget = inv.tax - (inv.taxCredited ?? 0);
+			const hasRelief =
+				totals.reliefDebited > 0 || (inv.vatBadDebtRelief ?? 0) > 0;
+
+			if (!hasRelief) {
+				for (const leg of totals.collectionCredited) {
+					violations.push({
+						invariant: "I24_VAT_CONSERVATION_ACCRUAL",
+						severity: "CRITICAL",
+						detail:
+							"accrual-basis invoice collection without bad-debt relief credited VAT_PAYABLE instead of CUSTOMER_RECEIVABLE",
+						evidence: {
+							invoiceId: inv.id,
+							entryGroupId: leg.entryGroupId,
+							currency: leg.currency,
+							basis: "accrual",
+							sourceType: leg.sourceType,
+							amount: leg.amount,
+						},
+					});
+				}
+			}
+			if (net < 0) {
+				violations.push({
+					invariant: "I24_VAT_CONSERVATION_ACCRUAL",
+					severity: "CRITICAL",
+					detail: "accrual-basis invoice has a negative VAT_PAYABLE balance",
+					evidence: {
+						invoiceId: inv.id,
+						currency: inv.currency ?? null,
+						basis: "accrual",
+						credited: totals.credited,
+						debited: totals.debited,
+						balance: net,
+					},
+				});
+			}
+			if (net > taxTarget) {
+				violations.push({
+					invariant: "I24_VAT_CONSERVATION_ACCRUAL",
+					severity: "CRITICAL",
+					detail: "accrual-basis invoice VAT_PAYABLE exceeds invoice tax",
+					evidence: {
+						invoiceId: inv.id,
+						currency: inv.currency ?? null,
+						basis: "accrual",
+						balance: net,
+						taxTarget,
+					},
+				});
+			}
+			if (inv.status === "VOID" && net !== 0) {
+				violations.push({
+					invariant: "I24_VAT_CONSERVATION_ACCRUAL",
+					severity: "CRITICAL",
+					detail: "voided accrual-basis invoice holds non-zero VAT_PAYABLE",
+					evidence: {
+						invoiceId: inv.id,
+						currency: inv.currency ?? null,
+						basis: "accrual",
+						balance: net,
+					},
+				});
+			}
+			if (
+				(inv.status === "OPEN" || inv.status === "PAID") &&
+				totals.balanceCreditNoteDebited === 0 &&
+				net !== taxTarget
+			) {
+				violations.push({
+					invariant: "I24_VAT_CONSERVATION_ACCRUAL",
+					severity: "CRITICAL",
+					detail:
+						"accrual-basis invoice VAT_PAYABLE does not match invoice tax",
+					evidence: {
+						invoiceId: inv.id,
+						currency: inv.currency ?? null,
+						basis: "accrual",
+						balance: net,
+						taxTarget,
+					},
+				});
+			}
+			if (inv.status === "UNCOLLECTIBLE") {
+				if (
+					inv.vatBadDebtRelief !== undefined &&
+					totals.reliefDebited !== inv.vatBadDebtRelief
+				) {
+					violations.push({
+						invariant: "I24_VAT_CONSERVATION_ACCRUAL",
+						severity: "CRITICAL",
+						detail:
+							"accrual-basis invoice bad-debt relief debit does not match recorded relief",
+						evidence: {
+							invoiceId: inv.id,
+							currency: inv.currency ?? null,
+							basis: "accrual",
+							reliefDebited: totals.reliefDebited,
+							vatBadDebtRelief: inv.vatBadDebtRelief,
+						},
+					});
+				}
+				const recoveryCredited = hasRelief
+					? totals.collectionCredited.reduce((sum, leg) => sum + leg.amount, 0)
+					: 0;
+				if (hasRelief && recoveryCredited > totals.reliefDebited) {
+					violations.push({
+						invariant: "I24_VAT_CONSERVATION_ACCRUAL",
+						severity: "CRITICAL",
+						detail:
+							"uncollectible accrual-basis invoice post-relief VAT recovery exceeds bad-debt relief",
+						evidence: {
+							invoiceId: inv.id,
+							currency: inv.currency ?? null,
+							basis: "accrual",
+							recoveryCredited,
+							reliefDebited: totals.reliefDebited,
+						},
+					});
+				}
+				const expectedBalance =
+					taxTarget - totals.reliefDebited + recoveryCredited;
+				if (totals.balanceCreditNoteDebited === 0 && net !== expectedBalance) {
+					violations.push({
+						invariant: "I24_VAT_CONSERVATION_ACCRUAL",
+						severity: "CRITICAL",
+						detail:
+							"uncollectible accrual-basis invoice VAT_PAYABLE does not match tax less bad-debt relief",
+						evidence: {
+							invoiceId: inv.id,
+							currency: inv.currency ?? null,
+							basis: "accrual",
+							balance: net,
+							expectedBalance,
+						},
+					});
+				}
+			}
+		}
+
+		return violations;
+	},
+};
+
 export const ALL_INVARIANTS: readonly Invariant[] = [
 	conservation,
 	oneToOneSettlement,
@@ -563,6 +1187,9 @@ export const ALL_INVARIANTS: readonly Invariant[] = [
 	feesAndFloatNeedPayoutPort,
 	clearingDebitHasReceipt,
 	sliceCurrencyMatchesInvoice,
+	vatBasisStamped,
+	vatConservationCash,
+	vatConservationAccrual,
 ];
 
 export const checkInvariants = (

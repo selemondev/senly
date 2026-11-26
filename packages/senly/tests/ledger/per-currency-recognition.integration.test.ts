@@ -129,9 +129,12 @@ const readInvariantSnapshot = async (backend: Backend) => {
 		total: Number(row.total),
 		amountPaid: Number(row.amount_paid),
 		amountCredited: Number(row.amount_credited ?? 0),
+		taxCredited: Number(row.tax_credited ?? 0),
 		amountDue: Number(row.amount_due),
 		status: String(row.status),
 		currency: String(row.currency),
+		finalizedAt: row.finalized_at ?? null,
+		vatBasis: row.vat_basis ?? null,
 	}));
 	const sliceRows: RevenueRecognitionSliceRow[] = slices.map((row) => ({
 		id: String(row.id),

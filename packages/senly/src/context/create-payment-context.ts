@@ -11,7 +11,7 @@ import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { getTables } from "@/core/db/get-tables";
 import { resolveDiscountStacking } from "@/core/discounts/stack";
 import { enqueueInvoicePaidEmail } from "@/core/invoices/paid-email";
-import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
+import { getVatBasis, lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import {
 	pluginsHandleEvent,
 	queuePluginLifecycleHookForEvent,
@@ -291,6 +291,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			instanceSecret: options.secret,
 			discountStacking: resolveDiscountStacking(options),
 			runningPaymentMode: () => ctx.paymentRegistry.activation?.mode ?? "none",
+			vatBasis: getVatBasis(options),
 		},
 	);
 

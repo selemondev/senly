@@ -9,7 +9,7 @@ import {
 } from "@/core/schemas";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
 
-interface LedgerBalance {
+export interface LedgerBalance {
 	account: LedgerAccount;
 	currency: string;
 	debit: number;
@@ -35,9 +35,9 @@ const rangeWhere = (query: LedgerBalanceRequest): Where[] => {
 	return where;
 };
 
-const readLedgerBalances = async (
+export const readLedgerBalances = async (
 	adapter: DBAdapter,
-	query: LedgerBalanceRequest,
+	query: LedgerBalanceRequest = {},
 ): Promise<LedgerBalance[]> => {
 	const { countBy, sumBy } = getAdapterOperations(adapter);
 	const range = rangeWhere(query);

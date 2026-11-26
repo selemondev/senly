@@ -28,6 +28,7 @@ import {
 import {
 	calculateLineTax,
 	type LineTaxCalculator,
+	type VatBasis,
 } from "@/core/ledger/tax-allocation";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import type { InternalAdapter, SweepPage } from "@/core/types/context";
@@ -48,6 +49,7 @@ export type InternalAdapterOptions = {
 	instanceSecret?: string | undefined;
 	discountStacking?: DiscountStackingConfig | undefined;
 	runningPaymentMode?: () => "live" | "test" | "none";
+	vatBasis?: VatBasis;
 };
 
 export const createBaseHelpers = (
@@ -60,6 +62,8 @@ export const createBaseHelpers = (
 	});
 
 	const finalizationGraceMs = options.finalizationGraceMs ?? 0;
+
+	const vatBasis: VatBasis = options.vatBasis ?? "cash";
 
 	const discountStacking =
 		options.discountStacking ?? resolveDiscountStacking({});
@@ -270,6 +274,7 @@ export const createBaseHelpers = (
 		sweepPageSize,
 		update,
 		updateMany,
+		vatBasis,
 	};
 };
 

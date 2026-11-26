@@ -8,8 +8,10 @@ import { SETTLEABLE_INVOICE_STATUSES } from "@/core/invoices/settle-invoice";
 import {
 	captureTaxPortion,
 	getVatBasis,
+	parseVatBasis,
 	paymentCapturedPosting,
 	postLedgerGroup,
+	type VatBasis,
 } from "@/core/ledger";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
@@ -23,11 +25,12 @@ const resolveCaptureTaxPortion = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	context: Pick<PaymentContext, "options" | "logger">,
+	invoiceVatBasis: VatBasis | null = null,
 ): Promise<number> => {
-	if (getVatBasis(context.options) !== "cash") {
-		return 0;
-	}
 	if (!paymentIntent.invoice_id) {
+		if (getVatBasis(context.options) !== "cash") {
+			return 0;
+		}
 		const checkoutSession =
 			await internalAdapter.findCheckoutSessionByPaymentIntentId(
 				paymentIntent.id,
@@ -70,6 +73,9 @@ const resolveCaptureTaxPortion = async (
 			"Payment capture has no linked invoice; posting full gross to REVENUE — flag for review",
 			{ payment: { paymentIntentId: paymentIntent.id } },
 		);
+		return 0;
+	}
+	if ((invoiceVatBasis ?? getVatBasis(context.options)) !== "cash") {
 		return 0;
 	}
 	const invoice = await internalAdapter.findInvoiceById(
@@ -159,11 +165,16 @@ export const postPaymentCapture = async (
 	},
 ) => {
 	let applied: number | undefined;
+	let invoiceVatBasis: VatBasis | null = null;
 	if (paymentIntent.invoice_id) {
 		await internalAdapter.lockInvoiceWithOwners(paymentIntent.invoice_id);
-		const invoice = await internalAdapter.findInvoiceById(
-			paymentIntent.invoice_id,
-		);
+		const [invoice, storedInvoice] = await Promise.all([
+			internalAdapter.findInvoiceById(paymentIntent.invoice_id),
+			getAdapterOperations(adapter).findOne("invoices", [
+				{ field: "id", value: stripPrefix(paymentIntent.invoice_id) },
+			]),
+		]);
+		invoiceVatBasis = parseVatBasis(storedInvoice?.vat_basis);
 		if (invoice) {
 			applied = SETTLEABLE_INVOICE_STATUSES.some(
 				(status) => status === invoice.status,
@@ -177,6 +188,7 @@ export const postPaymentCapture = async (
 		internalAdapter,
 		adapter,
 		context,
+		invoiceVatBasis,
 	);
 	const effectiveAt =
 		paymentIntent.effective_at !== undefined
@@ -190,6 +202,8 @@ export const postPaymentCapture = async (
 			network: ledgerNetwork(paymentIntent.provider),
 			tax,
 			applied,
+			vatInvoice:
+				invoiceVatBasis !== null ? { vatBasis: invoiceVatBasis } : null,
 			settlementExcess:
 				quantizeToShillingMinorUnits(paymentIntent.amount) -
 				paymentIntent.amount,
