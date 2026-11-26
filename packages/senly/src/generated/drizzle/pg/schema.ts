@@ -62,6 +62,7 @@ export * from "./tables/provider-callbacks";
 export * from "./tables/provider-event-records";
 export * from "./tables/provider-watch-cursors";
 export * from "./tables/refunds";
+export * from "./tables/reporting-values";
 export * from "./tables/revenue-recognition-slices";
 export * from "./tables/session-events";
 export * from "./tables/subscription-items";

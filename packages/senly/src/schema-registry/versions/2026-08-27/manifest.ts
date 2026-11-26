@@ -79,5 +79,6 @@ export default defineTableVersionManifest({
 		"payment_attempt_match_keys",
 		"payment_instance_state",
 		"provider_watch_cursors",
+		"reporting_values",
 	],
 });

@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
+import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
 import { CURRENCY_EXPONENTS } from "../../../../packages/shared/src/currency.ts";
+import { moduleRequestVisitor } from "./provider-import-boundary.ts";
 
 const BASELINE_FILE = fileURLToPath(
 	new URL("../currency-literal-baseline.json", import.meta.url),
@@ -40,6 +42,16 @@ const ASSET_AMOUNT_NAME =
 	/^(?:base_?units|asset_?amount)$|(?:BaseUnits|AssetAmount)$/i;
 const MONEY_TYPE = /\bMoney\b/;
 const FX_VARIABLE = /^SENLY_FX_/;
+const MODULE_SUFFIX = /(?:\/index)?(?:\.[cm]?[jt]sx?)?\/?$/;
+const REPORTING_VALUE_MODULE = /^packages\/senly\/src\/reporting(?:\/|$)/;
+const REPORTING_RATE_FIELD = /^rate$/i;
+const REPORTING_VALUE_IMPORTERS: readonly RegExp[] = [
+	/^packages\/senly\/src\/reporting\//,
+	/^packages\/senly\/src\/api\/routes\/reporting\//,
+	/^packages\/senly\/src\/api\/routes\/[^/]+\/reporting\.ts$/,
+	/^packages\/senly\/src\/plugins\/(?:link|types)\.ts$/,
+	/^packages\/senly\/src\/db\/adapters\/internal\/responses\//,
+];
 
 export type CurrencyLiteralBaseline = ReadonlyMap<string, number>;
 
@@ -56,6 +68,43 @@ export const currencySourceFile = (filename: string): string | null =>
 
 export const literalAllowlisted = (file: string): boolean =>
 	LITERAL_ALLOWLIST.some((pattern) => pattern.test(file));
+
+export const reportingValueImportAllowed = (file: string): boolean =>
+	REPORTING_VALUE_IMPORTERS.some((pattern) => pattern.test(file));
+
+export const reportingRateAllowlisted = (file: string): boolean =>
+	REPORTING_VALUE_MODULE.test(file);
+
+const resolveImportedSourceFile = (
+	importer: string,
+	specifier: string,
+): string | null => {
+	const resolved = specifier.startsWith("@/core/")
+		? `packages/senly/src/${specifier.slice("@/core/".length)}`
+		: specifier.startsWith("@/test-support/")
+			? null
+			: specifier.startsWith("@/") && importer.startsWith("packages/senly/src/")
+				? `packages/senly/src/${specifier.slice("@/".length)}`
+				: specifier.startsWith(".")
+					? posix.normalize(posix.join(posix.dirname(importer), specifier))
+					: null;
+	if (resolved === null || resolved.startsWith("..")) return null;
+	return resolved.replace(MODULE_SUFFIX, "");
+};
+
+const isReportingValueImport = (
+	importer: string,
+	specifier: string,
+): boolean => {
+	if (
+		specifier === "@senly/core/reporting" ||
+		specifier.startsWith("@senly/core/reporting/")
+	) {
+		return true;
+	}
+	const target = resolveImportedSourceFile(importer, specifier);
+	return target !== null && REPORTING_VALUE_MODULE.test(target);
+};
 
 type CurrencyLiteralNode =
 	| { type: "Literal"; value: unknown }
@@ -132,6 +181,8 @@ export const createCurrencyBoundaryRule = (baseline: CurrencyLiteralBaseline) =>
 					"`{{file}}` has {{count}} currency literals; the currency literal baseline allows {{allowed}}. Take the currency from the object, the input or its parent.",
 				assetAmountNumber:
 					"`{{name}}` is an asset amount typed `number`. Asset amounts are bigint or decimal strings.",
+				reportingValueImport:
+					"`{{file}}` imports the reporting-value module (`{{specifier}}`). Only the reporting route, the plugin context, and object serialisers may import it.",
 			},
 		},
 		createOnce(context) {
@@ -146,6 +197,13 @@ export const createCurrencyBoundaryRule = (baseline: CurrencyLiteralBaseline) =>
 			const checkFunction = (node: FunctionNode) => {
 				const name = functionName(node);
 				if (name === null || !CONVERSION_FUNCTION.test(name)) return;
+				if (
+					file !== null &&
+					reportingRateAllowlisted(file) &&
+					REPORTING_RATE_FIELD.test(name)
+				) {
+					return;
+				}
 				const typed =
 					node.params.some((param) => namesMoney(param)) ||
 					namesMoney(node.returnType);
@@ -174,12 +232,24 @@ export const createCurrencyBoundaryRule = (baseline: CurrencyLiteralBaseline) =>
 				}
 			};
 
+			const importVisitor = moduleRequestVisitor(({ node, specifier }) => {
+				if (file === null || reportingValueImportAllowed(file)) return;
+				if (isReportingValueImport(file, specifier)) {
+					context.report({
+						node,
+						messageId: "reportingValueImport",
+						data: { file, specifier },
+					});
+				}
+			});
+
 			return {
 				before() {
 					file = currencySourceFile(context.filename);
 					literals = [];
 					return file !== null;
 				},
+				...importVisitor,
 				Identifier(node) {
 					if (CONVERSION_NAME.test(node.name)) {
 						context.report({

@@ -14,6 +14,7 @@ const conversionName = { messageId: "conversionName" };
 const conversionFunction = { messageId: "conversionFunction" };
 const currencyLiteral = { messageId: "currencyLiteral" };
 const assetAmountNumber = { messageId: "assetAmountNumber" };
+const reportingValueImport = { messageId: "reportingValueImport" };
 
 tester.run("senly/currency-boundary", rule, {
 	valid: [
@@ -46,6 +47,34 @@ tester.run("senly/currency-boundary", rule, {
 			code: 'const currency = "KES";',
 		},
 		{ filename: "packages/cli/src/index.ts", code: 'const c = "KES";' },
+		{
+			filename: "packages/senly/src/api/routes/reporting/index.ts",
+			code: 'import { setReportingValue } from "@/core/reporting/reporting-values";',
+		},
+		{
+			filename: "packages/senly/src/api/routes/invoices/reporting.ts",
+			code: 'import { setReportingValue } from "../../../reporting/reporting-values";',
+		},
+		{
+			filename: "packages/senly/src/plugins/link.ts",
+			code: 'import { setReportingValue } from "../reporting/reporting-values";',
+		},
+		{
+			filename: "packages/senly/src/plugins/types.ts",
+			code: 'import type { ReportingValue } from "../reporting/reporting-values";',
+		},
+		{
+			filename: "packages/senly/src/db/adapters/internal/responses/billing.ts",
+			code: 'import { findReportingValue } from "@/core/reporting/reporting-values";',
+		},
+		{
+			filename: "packages/senly/src/reporting/reporting-values.ts",
+			code: "const rate = (value: Money): string => String(value.amount);",
+		},
+		{
+			filename: "packages/senly/tests/reporting/reporting-values.test.ts",
+			code: 'import { setReportingValue } from "@/core/reporting/reporting-values";',
+		},
 	],
 	invalid: [
 		{ filename: core, code: "const fx = 130;", errors: [conversionName] },
@@ -125,6 +154,51 @@ tester.run("senly/currency-boundary", rule, {
 			filename: core,
 			code: "class Charge { assetAmount: number = 0 }",
 			errors: [assetAmountNumber],
+		},
+		{
+			filename: core,
+			code: 'import { findReportingValue } from "@/core/reporting/reporting-values";',
+			errors: [reportingValueImport],
+		},
+		{
+			filename: "packages/senly/src/ledger/accrual.ts",
+			code: 'import { findReportingValue } from "../reporting/reporting-values";',
+			errors: [reportingValueImport],
+		},
+		{
+			filename: "packages/senly/src/documents/invoice-document.ts",
+			code: 'import type { ReportingValue } from "@/core/reporting/reporting-values";',
+			errors: [reportingValueImport],
+		},
+		{
+			filename: "packages/senly/src/emails/writers.ts",
+			code: 'const reporting = await import("../reporting/reporting-values");',
+			errors: [reportingValueImport],
+		},
+		{
+			filename: "packages/senly/src/reports/revenue.ts",
+			code: 'export { findReportingValue } from "@/core/reporting/reporting-values";',
+			errors: [reportingValueImport],
+		},
+		{
+			filename: "packages/senly/src/api/routes/invoices/documents.ts",
+			code: 'import { findReportingValue } from "@/core/reporting/reporting-values";',
+			errors: [reportingValueImport],
+		},
+		{
+			filename: "packages/senly/src/plugins/lifecycle.ts",
+			code: 'import { setReportingValue } from "../reporting/reporting-values";',
+			errors: [reportingValueImport],
+		},
+		{
+			filename: "packages/senly/src/reporting/reporting-values.ts",
+			code: "const exchangeRate = 130;",
+			errors: [conversionName],
+		},
+		{
+			filename: "packages/senly/src/reporting/reporting-values.ts",
+			code: "const convert = (value: Money): Money => value;",
+			errors: [conversionFunction],
 		},
 	],
 });
