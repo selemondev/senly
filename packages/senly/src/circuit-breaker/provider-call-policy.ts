@@ -32,6 +32,8 @@ import {
 	type StreamHead,
 } from "@/core/payments/contract";
 
+import type { CircuitBreakerHandle } from "./types";
+
 export type ProviderCallMethod =
 	| "inbound.verify"
 	| "inbound.handle"
@@ -118,7 +120,7 @@ export interface ProviderCallOptions {
 }
 
 export interface ProviderCalls {
-	breaker(network: string): CircuitBreaker;
+	breaker(network: string): CircuitBreakerHandle;
 	describe(): ProviderDescription;
 	normalizePayer(network: string, value: string): string | null;
 	prepare(input: PrepareInput): PrepareResult;

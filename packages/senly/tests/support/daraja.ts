@@ -1,7 +1,7 @@
-import type CircuitBreaker from "opossum";
 import { vi } from "vitest";
 
 import {
+	type CircuitBreakerHandle,
 	createProviderCircuitBreakers,
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
@@ -116,7 +116,7 @@ export const createPassThroughBreakers = (): ProviderCircuitBreakers =>
 
 export const darajaBreaker = (
 	breakers: ProviderCircuitBreakers,
-): CircuitBreaker =>
+): CircuitBreakerHandle =>
 	breakers.providers.calls(DARAJA_PROVIDER_ID).breaker(DARAJA_NETWORK_ID);
 
 export const shutdownBreakers = (breakers: ProviderCircuitBreakers): void => {

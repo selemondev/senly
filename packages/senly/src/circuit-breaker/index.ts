@@ -1,9 +1,12 @@
-import CircuitBreaker from "opossum";
-
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 
 import { createWebhookCircuitBreakers } from "./webhook-circuit-breaker";
 
+export type {
+	CircuitBreakerHandle,
+	CircuitBreakerStats,
+	WebhookCircuitBreakerHandle,
+} from "./types";
 export type CircuitBreakerState = "open" | "half_open" | "closed";
 
 const BREAKER_REFUSED_CODES: ReadonlySet<string> = new Set([
@@ -26,5 +29,3 @@ export const createProviderCircuitBreakers = (
 export type ProviderCircuitBreakers = ReturnType<
 	typeof createProviderCircuitBreakers
 >;
-
-export { CircuitBreaker };

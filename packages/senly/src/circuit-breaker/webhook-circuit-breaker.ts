@@ -4,13 +4,14 @@ import CircuitBreaker from "opossum";
 import { realClock } from "@/core/context/clock";
 
 import type { CircuitBreakerState } from "./index";
+import type { WebhookCircuitBreakerHandle } from "./types";
 
 export const WEBHOOK_BREAKER_LIMIT = 1_000;
 
 export const WEBHOOK_BREAKER_IDLE_MS = 15 * 60_000;
 
 export interface WebhookCircuitBreakers {
-	get(endpointId: string): CircuitBreaker;
+	get(endpointId: string): WebhookCircuitBreakerHandle;
 	evict(endpointId: string): void;
 	readonly size: number;
 	shutdown(): void;
@@ -22,8 +23,10 @@ const STATE_MESSAGES = {
 	closed: "Webhook circuit breaker closed",
 } as const satisfies Record<CircuitBreakerState, string>;
 
-const createWebhookBreaker = (endpointId: string): CircuitBreaker => {
-	const breaker = new CircuitBreaker(async <T>(fn: () => Promise<T>) => fn(), {
+const createWebhookBreaker = (
+	endpointId: string,
+): WebhookCircuitBreakerHandle => {
+	const breaker = new CircuitBreaker(async (fn: () => Promise<void>) => fn(), {
 		name: `webhook:${endpointId}`,
 		timeout: 10_000,
 		errorThresholdPercentage: 50,
@@ -54,7 +57,61 @@ const createWebhookBreaker = (endpointId: string): CircuitBreaker => {
 	breaker.on("open", () => emitCircuitLog("open"));
 	breaker.on("halfOpen", () => emitCircuitLog("half_open"));
 	breaker.on("close", () => emitCircuitLog("closed"));
-	return breaker;
+
+	return {
+		get name() {
+			return breaker.name;
+		},
+		get opened() {
+			return breaker.opened;
+		},
+		get halfOpen() {
+			return breaker.halfOpen;
+		},
+		get closed() {
+			return breaker.closed;
+		},
+		get isShutdown() {
+			return breaker.isShutdown;
+		},
+		get stats() {
+			return breaker.stats;
+		},
+		open: () => breaker.open(),
+		close: () => breaker.close(),
+		shutdown: () => breaker.shutdown(),
+		on: (event, listener) => {
+			switch (event) {
+				case "open":
+					breaker.on("open", listener);
+					break;
+				case "halfOpen":
+					breaker.on("halfOpen", listener);
+					break;
+				case "close":
+					breaker.on("close", listener);
+					break;
+				case "success":
+					breaker.on("success", listener);
+					break;
+				case "failure":
+					breaker.on("failure", listener);
+					break;
+			}
+		},
+		fire: async <T>(fn: () => Promise<T>): Promise<T> => {
+			let outcome: { value: T } | undefined;
+			await breaker.fire(async () => {
+				outcome = { value: await fn() };
+			});
+			if (outcome === undefined) {
+				throw new Error(
+					"Webhook circuit breaker resolved without running its action.",
+				);
+			}
+			return outcome.value;
+		},
+	};
 };
 
 export const createWebhookCircuitBreakers = (
@@ -64,7 +121,7 @@ export const createWebhookCircuitBreakers = (
 	const idleMs = options.idleMs ?? WEBHOOK_BREAKER_IDLE_MS;
 	const entries = new Map<
 		string,
-		{ breaker: CircuitBreaker; usedAt: number }
+		{ breaker: WebhookCircuitBreakerHandle; usedAt: number }
 	>();
 
 	const evict = (endpointId: string) => {
@@ -74,7 +131,7 @@ export const createWebhookCircuitBreakers = (
 		entry.breaker.shutdown();
 	};
 
-	const get = (endpointId: string): CircuitBreaker => {
+	const get = (endpointId: string): WebhookCircuitBreakerHandle => {
 		const at = realClock.now().getTime();
 		const entry = entries.get(endpointId) ?? {
 			breaker: createWebhookBreaker(endpointId),

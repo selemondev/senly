@@ -116,6 +116,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 		beforeEach(async () => {
 			await h.reset();
+			await h.db.query("DELETE FROM provider_network_accounts");
 			queried.length = 0;
 			pullQueries.length = 0;
 			vi.stubEnv("NODE_ENV", "test");
@@ -450,7 +451,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 						provider_transaction_id: "RKTHELD001",
 					})
 				).map((receipt) => ({
-					amount: receipt.amount,
+					amount: Number(receipt.amount),
 					credited: receipt.payment_intent_id !== null,
 				})),
 				logged: (
