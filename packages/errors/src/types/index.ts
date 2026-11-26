@@ -77,7 +77,12 @@ export type ValidationErrorCode =
 
 export type ErrorType = (typeof ERROR_TYPE)[keyof typeof ERROR_TYPE];
 
-export type AgentRetry = "same_request" | "new_payment" | "after_wait" | "none";
+export type AgentRetry =
+	| "same_request"
+	| "new_attempt"
+	| "new_request"
+	| "after_wait"
+	| "none";
 
 /** What an automated client does next: whether to retry, how long to wait, and whether the buyer must act first. */
 export type AgentGuidance = {

@@ -39,7 +39,7 @@ const makeCtx = (baseURL = "http://localhost:3000") => {
 		namespace: "tunnel",
 		appName: "My App!",
 		baseURL,
-		version: "2026-08-27",
+		version: "2026-11-26",
 		options: {},
 		runtimeEvents: createRuntimeEvents(),
 		logger: {
@@ -67,7 +67,7 @@ const readStatus = async (plugin: CloudflarePlugin): Promise<unknown> => {
 	if (!tree) throw new Error("missing tunnel endpoints");
 	return tree.status({
 		headers: new Headers(),
-		context: { options: { version: "2026-08-27" } },
+		context: { options: { version: "2026-11-26" } },
 	});
 };
 
@@ -217,7 +217,7 @@ describe("tunnel plugin", () => {
 			context: {
 				secret: "instance-secret",
 				runtimeEvents: ctx.runtimeEvents,
-				options: { version: "2026-08-27" },
+				options: { version: "2026-11-26" },
 			},
 		});
 		if (!(stream instanceof Response) || !stream.body) {

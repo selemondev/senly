@@ -197,6 +197,9 @@ describe.skipIf(skip !== null)(
 			await callback(lateSuccess(intentId));
 
 			const intent = await kit.internalAdapter.findPaymentIntentById(intentId);
+			const attempt = (
+				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
+			).get(intentId);
 			expect(intent?.status).toBe(PaymentIntentStatus.PROCESSING);
 			const adjustments = await adjustmentsFor(intentId);
 			expect(adjustments).toHaveLength(1);
@@ -204,7 +207,7 @@ describe.skipIf(skip !== null)(
 			expect(await balanceOf(customerId)).toBe(
 				balanceBefore + AMOUNT_KES * 100,
 			);
-			const reconciliation = stkReconciliation(intent!);
+			const reconciliation = stkReconciliation(attempt!);
 			expect(reconciliation).toMatchObject({
 				receipt_number: RECEIPT,
 				holder_payment_intent_id: holderId,
@@ -242,15 +245,17 @@ describe.skipIf(skip !== null)(
 
 			await callback(lateSuccess(intentId, `EVT_${intentId}`, RECEIPT));
 
-			const intent = await kit.internalAdapter.findPaymentIntentById(intentId);
+			const attempt = (
+				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
+			).get(intentId);
 			expect(await adjustmentsFor(intentId)).toEqual([]);
 			expect(await balanceOf(customerId)).toBe(balanceBefore);
 			expect(await clearingLegsFor(intentId)).toEqual([]);
-			expect(stkReconciliation(intent!)).toMatchObject({
+			expect(stkReconciliation(attempt!)).toMatchObject({
 				receipt_number: RECEIPT,
 				holder_payment_intent_id: holderId,
 			});
-			expect(stkReconciliation(intent!)?.credited_at).toBeUndefined();
+			expect(stkReconciliation(attempt!)?.credited_at).toBeUndefined();
 			expect(
 				await eventsOf("payment_intent.requires_reconciliation", intentId),
 			).toHaveLength(1);
@@ -282,12 +287,14 @@ describe.skipIf(skip !== null)(
 
 			await callback(lateSuccess(intentId));
 
-			const intent = await kit.internalAdapter.findPaymentIntentById(intentId);
-			expect(stkReconciliation(intent!)).toMatchObject({
+			const attempt = (
+				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
+			).get(intentId);
+			expect(stkReconciliation(attempt!)).toMatchObject({
 				receipt_number: RECEIPT,
 				holder_payment_intent_id: holderId,
 			});
-			expect(stkReconciliation(intent!)?.credited_at).toBeUndefined();
+			expect(stkReconciliation(attempt!)?.credited_at).toBeUndefined();
 			expect(await adjustmentsFor(intentId)).toEqual([]);
 			expect(
 				await eventsOf("payment_intent.requires_reconciliation", intentId),

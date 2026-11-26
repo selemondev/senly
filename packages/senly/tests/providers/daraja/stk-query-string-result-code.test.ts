@@ -128,7 +128,7 @@ describe("STK status check with a non-numeric final ResultCode", () => {
 			} as never,
 			intentAdapter as unknown as InternalAdapter,
 			{} as never,
-			"2026-08-27" as never,
+			"2026-11-26",
 			{
 				queues: { payment: { add } } as never,
 				breakers: createProviderCircuitBreakers(),

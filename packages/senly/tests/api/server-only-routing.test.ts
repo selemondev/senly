@@ -24,7 +24,7 @@ const statusOf = async (
 		{
 			openapi: { disabled: true },
 			routerContext: {
-				options: { version: "2026-08-27", rateLimit: { enabled: false } },
+				options: { version: "2026-11-26", rateLimit: { enabled: false } },
 			},
 		},
 	);

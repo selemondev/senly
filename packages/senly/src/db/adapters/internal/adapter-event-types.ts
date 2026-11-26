@@ -1,6 +1,6 @@
 import type { EventsEnum } from "@senly/shared";
 
-import type { EventDataMap } from "@/core/schemas/versions/2026-08-27/api/event-data.schema";
+import type { EventDataMap } from "@/core/schemas/versions/2026-11-26/api/event-data.schema";
 
 export type { EventDataMap };
 
@@ -36,6 +36,7 @@ export type EventResponse<T extends EventType = EventType> = {
 	data: EventDataFor<T>;
 	object_type: string | null;
 	object_id: string | null;
+	sequence: number | null;
 	api_version: string;
 	idempotency_key: string;
 	delivery_count: number;

@@ -88,7 +88,10 @@ describe.skipIf(skip !== null)(
 				{ apiVersion: DEFAULT_VERSION, requestId: "req_credit" },
 			);
 
-			expect(credit.paymentIntent.phone_number).toMatch(KENYAN_PHONE_PATTERN);
+			const payer = await kit.internalAdapter.findPaymentIntentPayer(
+				credit.paymentIntent.id,
+			);
+			expect(payer?.phone_number).toMatch(KENYAN_PHONE_PATTERN);
 		});
 	},
 );

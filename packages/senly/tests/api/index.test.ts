@@ -8,7 +8,8 @@ import {
 	usageEventCreateSchema,
 } from "@/core/schemas";
 
-const versionContext = () => ({ options: { version: "2026-08-27" } }) as never;
+// SAFETY: version middleware reads only context.options.version.
+const versionContext = () => ({ options: { version: "2026-11-26" } }) as never;
 
 const meterEventBody = {
 	external_customer_id: "cus_ext_1",
@@ -35,7 +36,7 @@ describe("versioned endpoint validation", () => {
 				body: { name: "Acme" } as never,
 				context: {
 					options: {
-						version: "2026-08-27",
+						version: "2026-11-26",
 					},
 				} as any,
 				asResponse: true,

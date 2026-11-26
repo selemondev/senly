@@ -2,6 +2,10 @@ import { PaymentIntentStatus } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
 import { now } from "@/core/context/clock";
+import {
+	attemptProviderMetadata,
+	attemptProviderTransactionId,
+} from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { stripPrefix } from "@/core/db/utils";
 import type { ProviderTiming } from "@/core/payments/contract";
 import type { ProviderRegistry } from "@/core/payments/provider-registry";
@@ -43,12 +47,12 @@ const UNSETTLED_PROMPT_STATUSES: Partial<Record<PaymentAttemptStatus, true>> = {
 };
 
 const isUnsettledOtherPrompt = (
-	paid: Pick<PaymentIntentResponse, "provider_transaction_id">,
+	paidProviderTransactionId: string | null,
 	attempt: PaymentAttemptRecord,
 ): attempt is UnsettledPrompt =>
 	attempt.flow === "PUSH_PROMPT" &&
 	attempt.provider_reference !== null &&
-	attempt.provider_reference !== paid.provider_transaction_id &&
+	attempt.provider_reference !== paidProviderTransactionId &&
 	UNSETTLED_PROMPT_STATUSES[attempt.status] === true;
 
 export const stkPromptWindow = (
@@ -79,11 +83,15 @@ export const scheduleStkPromptChargeChecks = async (
 	if (paid.status !== PaymentIntentStatus.SUCCEEDED || paid.test_clock_id) {
 		return;
 	}
+	const latestAttempt = (
+		await stores.internalAdapter.findLatestPaymentAttempts([paid.id])
+	).get(paid.id);
+	const paidProviderTransactionId = attemptProviderTransactionId(latestAttempt);
 	for (const attempt of await stores.internalAdapter.listPaymentAttemptsForIntent(
 		paid.id,
 	)) {
 		if (
-			!isUnsettledOtherPrompt(paid, attempt) ||
+			!isUnsettledOtherPrompt(paidProviderTransactionId, attempt) ||
 			(await hasStkCallbackReport(stores.adapter, {
 				id: paid.id,
 				checkoutRequestId: attempt.provider_reference,
@@ -121,10 +129,14 @@ export const findUnreportedStkPrompt = async (
 			"DARAJA",
 			checkoutRequestId,
 		);
+	const latestAttempt = (
+		await stores.internalAdapter.findLatestPaymentAttempts([paid.id])
+	).get(paid.id);
+	const paidProviderTransactionId = attemptProviderTransactionId(latestAttempt);
 	if (
 		!attempt ||
 		stripPrefix(attempt.payment_intent_id) !== stripPrefix(paid.id) ||
-		!isUnsettledOtherPrompt(paid, attempt)
+		!isUnsettledOtherPrompt(paidProviderTransactionId, attempt)
 	) {
 		return null;
 	}
@@ -138,23 +150,43 @@ export const findUnreportedStkPrompt = async (
 
 export const isPaidReceiptKnown = async (
 	stores: Pick<PromptStores, "adapter" | "internalAdapter">,
-	paid: Pick<
-		PaymentIntentResponse,
-		"id" | "provider_transaction_id" | "provider_metadata"
-	>,
+	paid: Pick<PaymentIntentResponse, "id"> & {
+		provider_transaction_id?: string | null;
+		provider_metadata?: unknown;
+	},
 ) => {
-	if (stkReceiptNumber(paid) || !paid.provider_transaction_id) return true;
+	const latestAttempt =
+		paid.provider_transaction_id === undefined ||
+		paid.provider_metadata === undefined
+			? (await stores.internalAdapter.findLatestPaymentAttempts([paid.id])).get(
+					paid.id,
+				)
+			: undefined;
+	const providerTransactionId =
+		paid.provider_transaction_id !== undefined
+			? paid.provider_transaction_id
+			: attemptProviderTransactionId(latestAttempt);
+	const providerMetadata =
+		paid.provider_metadata !== undefined
+			? paid.provider_metadata
+			: attemptProviderMetadata(latestAttempt);
+	if (
+		stkReceiptNumber({ provider_metadata: providerMetadata }) ||
+		!providerTransactionId
+	) {
+		return true;
+	}
 	const settledBy =
 		await stores.internalAdapter.findPaymentReceiptByProviderTransactionId(
 			"DARAJA",
-			paid.provider_transaction_id,
+			providerTransactionId,
 		);
 	if (settledBy) return true;
 	return (
 		(
 			await ownStkCallbackReceipts(stores.adapter, {
 				id: paid.id,
-				checkoutRequestId: paid.provider_transaction_id,
+				checkoutRequestId: providerTransactionId,
 			})
 		).length > 0
 	);
@@ -175,14 +207,21 @@ export const bookStkPromptCharge = (
 					"DARAJA",
 					receiptNumber,
 				);
-			const current = (
-				await stores.internalAdapter.lockPaymentAttemptsForIntent(paid.id)
-			).find((attempt) => attempt.id === prompt.id);
+			const lockedAttempts =
+				await stores.internalAdapter.lockPaymentAttemptsForIntent(paid.id);
+			const current = lockedAttempts.find(
+				(attempt) => attempt.id === prompt.id,
+			);
+			const latestAttempt = (
+				await stores.internalAdapter.findLatestPaymentAttempts([paid.id])
+			).get(paid.id);
+			const paidProviderTransactionId =
+				attemptProviderTransactionId(latestAttempt);
 			if (
 				!receipt ||
 				!isClaimableReceipt(receipt) ||
 				!current ||
-				!isUnsettledOtherPrompt(paid, current)
+				!isUnsettledOtherPrompt(paidProviderTransactionId, current)
 			) {
 				return null;
 			}

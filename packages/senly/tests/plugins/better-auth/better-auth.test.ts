@@ -132,7 +132,7 @@ describe("betterAuth customer lifecycle", () => {
 
 		const response = (await endpoint({
 			headers: new Headers(),
-			context: { options: { version: "2026-08-27" } },
+			context: { options: { version: "2026-11-26" } },
 			asResponse: true,
 		})) as Response;
 
@@ -278,7 +278,7 @@ describe("betterAuth webhook through a better-call router", () => {
 		}, endpoint);
 		const router = createRouter(
 			{ subjectDeleted: wrapped as never },
-			{ routerContext: { options: { version: "2026-08-27" } } },
+			{ routerContext: { options: { version: "2026-11-26" } } },
 		);
 		return { router, enqueued };
 	};

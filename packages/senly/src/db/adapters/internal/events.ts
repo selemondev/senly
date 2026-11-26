@@ -2,6 +2,7 @@ import { WebHookTrigger, WebhookEventShape } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 
 import { realClock } from "@/core/context/clock";
+import { runWithTransaction } from "@/core/context/transaction";
 import { WEBHOOK_FAN_OUT_CHUNK } from "@/core/db/adapters/internal/adapter-constants";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
 import type {
@@ -10,6 +11,7 @@ import type {
 	EventType,
 } from "@/core/db/adapters/internal/adapter-event-types";
 import { createTimestampPair } from "@/core/db/adapters/internal/adapter-shared";
+import { allocateEventSequence } from "@/core/db/adapters/internal/event-sequence";
 import {
 	eventResponse,
 	webhookEventPayload,
@@ -27,25 +29,33 @@ type EventsMethodKeys =
 export const createEventsMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, EventsMethodKeys> => {
-	const { create, findAll, findOne, keysetPage, update } = ctx;
+	const { adapter, create, findAll, findOne, keysetPage, update } = ctx;
 
 	return {
 		createEvent: async <T extends EventType>(
 			event: CreateEventInput<T>,
 		): Promise<EventResponse<T>> => {
-			const result = await create("events", {
-				type: event.type,
-				data: event.data,
-				object_type: event.object_type,
-				object_id: event.object_id,
-				api_version: event.api_version,
-				idempotency_key: event.idempotency_key ?? uuidv7(),
-				request_id: event.request_id,
-				delivery_count: event.delivery_count ?? 0,
-				successful_deliveries: event.successful_deliveries ?? 0,
-				failed_deliveries: event.failed_deliveries ?? 0,
-				// Set here, not by the column default: the database keeps microseconds, and the events list pages on this value read back.
-				created_at: realClock.now(),
+			const result = await runWithTransaction(adapter, async () => {
+				const sequence = await allocateEventSequence(
+					ctx,
+					event.object_type,
+					event.object_id,
+				);
+				return create("events", {
+					type: event.type,
+					data: event.data,
+					object_type: event.object_type,
+					object_id: event.object_id,
+					sequence,
+					api_version: event.api_version,
+					idempotency_key: event.idempotency_key ?? uuidv7(),
+					request_id: event.request_id,
+					delivery_count: event.delivery_count ?? 0,
+					successful_deliveries: event.successful_deliveries ?? 0,
+					failed_deliveries: event.failed_deliveries ?? 0,
+					// Set here, not by the column default: the database keeps microseconds, and the events list pages on this value read back.
+					created_at: realClock.now(),
+				});
 			});
 			const response = eventResponse(result) as EventResponse<T>;
 			const endpoints = await findAll("webhook_endpoints", [

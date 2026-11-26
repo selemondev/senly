@@ -3737,6 +3737,17 @@ const getLegacyTables = (): SenlyDBSchema => {
 					index: true,
 				},
 
+				sequence: {
+					type: "number",
+					fieldName: "sequence",
+					required: false,
+					sortable: true,
+					validator: {
+						input: z.number().int().positive().nullable().optional(),
+						output: z.number().int().nullable().optional(),
+					},
+				},
+
 				apiVersion: {
 					type: "string",
 					fieldName: "api_version",

@@ -7,5 +7,5 @@ export const GENERIC_CUSTOMER_REFUND_MESSAGE =
 export const GENERIC_CUSTOMER_PAYOUT_MESSAGE =
 	"The payout did not go through. Contact the seller.";
 
-export const NEW_PAYMENT_INSTRUCTION =
-	"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents when the buyer asks to pay again.";
+export const NEW_ATTEMPT_INSTRUCTION =
+	"Confirm a new attempt on this payment intent with POST /payment_intents/:id/confirm when the buyer asks to pay again.";

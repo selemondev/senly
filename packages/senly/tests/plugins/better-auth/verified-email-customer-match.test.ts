@@ -100,7 +100,7 @@ const resolve = async (auth: BetterAuthLike, ctx: SenlyPluginContext) => {
 	try {
 		const response = (await endpoint({
 			headers: new Headers(),
-			context: { options: { version: "2026-08-27" } },
+			context: { options: { version: "2026-11-26" } },
 			asResponse: true,
 		})) as Response;
 		// SAFETY: the endpoint answers `{ customer }` with a nullable customer.

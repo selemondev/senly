@@ -941,7 +941,11 @@ export const createProrationHelpers = (
 						)
 					: null;
 				return {
-					invoice: await buildInvoiceResponseWithLines(invoice, findMany),
+					invoice: await buildInvoiceResponseWithLines(
+						invoice,
+						findMany,
+						ctx.options.runningPaymentMode,
+					),
 					balanceEffects,
 				};
 			},

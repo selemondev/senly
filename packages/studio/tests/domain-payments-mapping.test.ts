@@ -23,9 +23,9 @@ const storedError = {
 	message: "The customer's M-PESA balance was too low for this payment.",
 	action: "Offer a new payment once the buyer has topped up M-PESA.",
 	agent: {
-		retry: "new_payment",
+		retry: "new_attempt",
 		needs_customer: true,
-		instruction: "Create a new payment intent once the buyer is ready.",
+		instruction: "Create a new payment attempt once the buyer is ready.",
 	},
 	url: "https://senly.dev/docs/errors/insufficient-funds",
 	provider_code: "1",
@@ -103,7 +103,7 @@ describe("paymentErrorOf", () => {
 			providerCode: "1",
 			url: "https://senly.dev/docs/errors/insufficient-funds",
 			agent: {
-				retry: "new_payment",
+				retry: "new_attempt",
 				waitSeconds: null,
 				needsCustomer: true,
 				instruction: storedError.agent.instruction,

@@ -142,7 +142,7 @@ const buildContext = (opts: {
 	internalAdapter?: PaymentContext["internalAdapter"];
 }) =>
 	({
-		options: { version: "2026-08-27" },
+		options: { version: "2026-11-26" },
 		secret: SECRET,
 		baseURL: "https://merchant.example.com",
 		internalAdapter: opts.internalAdapter ?? buildInternalAdapter(),

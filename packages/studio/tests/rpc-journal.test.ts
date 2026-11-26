@@ -104,7 +104,7 @@ const bootJournalled = async (
 			token,
 			handshake: buildHandshake({
 				connectorVersion: "0.0.0",
-				apiVersion: "2026-08-27",
+				apiVersion: "2026-11-26",
 				appName: "journal-test",
 				nodeEnv: "development",
 				readOnly: false,

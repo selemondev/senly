@@ -284,7 +284,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 											"IDEMPOTENCY_KEY_REQUIRED",
 											"IDEMPOTENCY_KEY_TOO_LONG",
 											"PAYOUT_AMOUNT_ABOVE_LIMIT",
-											"PAYOUT_AMOUNT_NOT_WHOLE_SHILLINGS",
+											"PAYOUT_AMOUNT_OFF_STEP",
 											"PAYOUT_RECIPIENT_MISSING",
 										],
 										{ includeParam: true },
@@ -369,7 +369,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 			if (!isOnAmountStep(amount, step)) {
 				throw new ApiError(
 					`M-PESA pays whole shillings only: payout amount ${amount} must be a multiple of ${step}`,
-					"PAYOUT_AMOUNT_NOT_WHOLE_SHILLINGS",
+					"PAYOUT_AMOUNT_OFF_STEP",
 					400,
 				);
 			}
@@ -632,8 +632,8 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 										"invalid_request_error",
 										[
 											"PAYOUT_ALREADY_PROCESSING",
-											"PAYOUT_INITIATOR_NOT_CONFIGURED",
-											"PAYOUT_MPESA_BALANCE_INSUFFICIENT",
+											"PAYMENT_CAPABILITY_UNSUPPORTED",
+											"PAYOUT_PROVIDER_BALANCE_INSUFFICIENT",
 										],
 										{
 											context: {
@@ -688,7 +688,7 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 				if (!isDarajaInitiatorConfigured("b2c")) {
 					throw new ApiError(
 						"Payouts need a Daraja B2C initiator name and a security credential (DARAJA_B2C_* or the primary DARAJA_* variables); neither is configured",
-						"PAYOUT_INITIATOR_NOT_CONFIGURED",
+						"PAYMENT_CAPABILITY_UNSUPPORTED",
 						409,
 					);
 				}
@@ -699,7 +699,7 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 				if (shortfall) {
 					throw new ApiError(
 						`The M-PESA ${shortfall.account} held ${formatMoney(money(shortfall.available, existing.currency))} when it was last read at ${new Date(shortfall.recorded_at).toISOString()}, which is less than the payout of ${formatMoney(money(existing.amount, existing.currency))}`,
-						"PAYOUT_MPESA_BALANCE_INSUFFICIENT",
+						"PAYOUT_PROVIDER_BALANCE_INSUFFICIENT",
 						409,
 						{
 							account: shortfall.account,
@@ -1260,7 +1260,7 @@ export const requestAccountBalance = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
-										"ACCOUNT_BALANCE_INITIATOR_NOT_CONFIGURED",
+										"PAYMENT_CAPABILITY_UNSUPPORTED",
 									]),
 								},
 							},
@@ -1275,11 +1275,20 @@ export const requestAccountBalance = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			ctx.context.paymentRegistry.assertActive("DARAJA", "operator");
-			const app = ctx.body?.app ?? "b2c";
+			const rawApp = ctx.body?.app ?? "b2c";
+			if (rawApp !== "primary" && rawApp !== "b2c") {
+				throw new ApiError(
+					`Invalid app '${rawApp}'; expected 'primary' or 'b2c'`,
+					"VALIDATION_ERROR",
+					400,
+					{ param: "app" },
+				);
+			}
+			const app = rawApp;
 			if (!isDarajaInitiatorConfigured(app)) {
 				throw new ApiError(
 					"Account Balance queries need a Daraja initiator name and a security credential; neither is configured",
-					"ACCOUNT_BALANCE_INITIATOR_NOT_CONFIGURED",
+					"PAYMENT_CAPABILITY_UNSUPPORTED",
 					409,
 				);
 			}
@@ -1371,7 +1380,16 @@ export const retrieveLatestAccountBalance = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const { app } = ctx.query;
+			const rawApp = ctx.query.app ?? "b2c";
+			if (rawApp !== "primary" && rawApp !== "b2c") {
+				throw new ApiError(
+					`Invalid app '${rawApp}'; expected 'primary' or 'b2c'`,
+					"VALIDATION_ERROR",
+					400,
+					{ param: "app" },
+				);
+			}
+			const app = rawApp;
 			const last = await findLastAccountBalance(ctx.context.options.redis, app);
 
 			return ctx.json(

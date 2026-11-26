@@ -3,6 +3,7 @@ import { EventsEnum } from "@senly/shared";
 import { getEnvVar } from "@senly/std-env";
 import defu from "defu";
 
+import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webhooks";
 import {
 	queueAfterTransactionHook,
 	runWithTransaction,
@@ -34,9 +35,8 @@ import type { DBAdapter } from "../types/db/adapter";
 import type { RateLimitOptions, SenlyOptions } from "../types/init";
 import { clientIpSourceProblem } from "../utils/request-ip";
 import { baseURLFromEnvironment, getBaseURL } from "../utils/url";
-import { DEFAULT_VERSION } from "../utils/version";
+import { assertSupportedApiVersion, DEFAULT_VERSION } from "../utils/version";
 import { assertWebhookEventTypes } from "../utils/webhook-event-types";
-import { getSenlyVersion } from "./global";
 
 const isLoopbackHost = (value: string): boolean => {
 	return (
@@ -228,6 +228,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		false,
 	);
 
+	assertSupportedApiVersion(options.version);
 	options = {
 		...options,
 		version: options.version ?? DEFAULT_VERSION,
@@ -282,6 +283,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 	const rawInternalAdapter = createInternalAdapter(
 		adapter as unknown as DBAdapter<SenlyOptions>,
 		{
+			apiVersion: options.version!,
 			invoiceNumberPrefix: options.invoices?.numberPrefix,
 			allowSharedMeterSubscriptions:
 				options.metering?.allowSharedMeterSubscriptions === true,
@@ -300,6 +302,28 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			promptTiming: (provider, testClockId) =>
 				ctx.paymentRegistry.timing(provider, testClockId),
 			vatBasis: getVatBasis(options),
+			paymentErrorRegistry: () => ctx.paymentRegistry,
+			onInternalEventCreated: async (created) => {
+				await queuePluginLifecycleHookForEvent(
+					ctx.plugins,
+					rawInternalAdapter,
+					created,
+				);
+				await queueAfterTransactionHook(async () => {
+					if (!ctx.internalQueues) return;
+					await enqueueWebhookDeliveriesForEvent(created, ctx).catch(
+						(error) => {
+							ctx.logger.warn(
+								"Could not enqueue webhook deliveries for lifecycle event",
+								{
+									event: { id: created.id, type: created.type },
+									error,
+								},
+							);
+						},
+					);
+				});
+			},
 		},
 	);
 
@@ -309,7 +333,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		appName: options.appName || "Senly",
 		baseURL: baseURL || "",
 		tunnelURL: "",
-		version: getSenlyVersion(),
+		version: options.version!,
 		options,
 		dunning: resolveDunningConfig(options.dunning),
 		secret: options.secret!,

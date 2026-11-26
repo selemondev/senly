@@ -371,7 +371,7 @@ describe("phase 3 delivery detail shape", () => {
 			failingSince: null,
 			throttledUntil: null,
 			[payloadContractKey]: "thin",
-			apiVersion: "2026-08-27",
+			apiVersion: "2026-11-26",
 			createdAt: "2026-09-01T00:00:00.000Z",
 		},
 	});

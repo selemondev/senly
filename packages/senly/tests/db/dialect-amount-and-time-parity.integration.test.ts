@@ -36,6 +36,7 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -67,7 +68,7 @@ const silent = {
 	error: () => {},
 };
 
-const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 
 const contextFor = (
 	adapter: DBAdapter<SenlyOptions>,
@@ -75,7 +76,7 @@ const contextFor = (
 ) =>
 	({
 		options,
-		version: "2026-08-27",
+		version: "2026-11-26",
 		appName: "dialect-parity",
 		baseURL: "https://merchant.example.com",
 		tunnelURL: "",

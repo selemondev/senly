@@ -8,7 +8,7 @@ import type { PaymentContext } from "@/core/types/context";
 import { publicIdSchema } from "@/core/utils/public-id";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
-const VERSION = "2026-08-27";
+const VERSION = "2026-11-26";
 const UUID = "01a17e77-ad88-7df2-8959-8b82e2ba9e5c";
 
 // SAFETY: with rate limiting off, a malformed id is rejected before anything reads the database or Redis.

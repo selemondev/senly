@@ -81,10 +81,10 @@ describe("findBreakingChanges", () => {
 	it("names the version, schema and field of a removed field", () => {
 		expect(
 			describeBreakingChanges(
-				"2026-08-27",
+				"2026-11-26",
 				findBreakingChanges(before, invoice({ status }, ["status"])),
 			),
-		).toEqual(["2026-08-27 invoiceResponseSchema.amount_paid: field removed"]);
+		).toEqual(["2026-11-26 invoiceResponseSchema.amount_paid: field removed"]);
 	});
 
 	it("refuses a field that changes from integer to string", () => {
@@ -153,7 +153,7 @@ describe("findBreakingChanges", () => {
 		const original = customer(id, nullableEmail("email"));
 		expect(
 			describeBreakingChanges(
-				"2026-08-27",
+				"2026-11-26",
 				findBreakingChanges(
 					original,
 					customer(
@@ -163,7 +163,7 @@ describe("findBreakingChanges", () => {
 				),
 			),
 		).toEqual([
-			"2026-08-27 customerResponseSchema.id: pattern changed from ^cus_ to ^cust_",
+			"2026-11-26 customerResponseSchema.id: pattern changed from ^cus_ to ^cust_",
 		]);
 		expect(
 			findBreakingChanges(
@@ -207,14 +207,14 @@ describe("findBreakingChanges", () => {
 			);
 		expect(
 			describeBreakingChanges(
-				"2026-08-27",
+				"2026-11-26",
 				findBreakingChanges(
 					lines({ amount: { type: "integer" }, price_id: { type: "string" } }),
 					lines({ amount: { type: "integer" } }),
 				),
 			),
 		).toEqual([
-			"2026-08-27 invoiceResponseSchema.lines[].price_id: field removed",
+			"2026-11-26 invoiceResponseSchema.lines[].price_id: field removed",
 		]);
 	});
 
@@ -243,11 +243,11 @@ describe("findBreakingChanges", () => {
 		});
 		expect(
 			describeBreakingChanges(
-				"2026-08-27",
+				"2026-11-26",
 				findBreakingChanges(alerts({ value: { type: "number" } }), alerts({})),
 			),
 		).toEqual([
-			'2026-08-27 usageAlertResponseSchema.thresholds[]<type="PERCENT">.value: field removed',
+			'2026-11-26 usageAlertResponseSchema.thresholds[]<type="PERCENT">.value: field removed',
 		]);
 	});
 
@@ -322,7 +322,7 @@ describe("findBreakingChanges", () => {
 
 describe("snapshotResponseSchemas", () => {
 	it("keeps a response field named description and covers the customer state response", () => {
-		const snapshot = snapshotResponseSchemas("2026-08-27");
+		const snapshot = snapshotResponseSchemas("2026-11-26");
 		const product = snapshot.productResponseSchema;
 		expect({
 			productDescription:

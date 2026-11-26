@@ -181,7 +181,8 @@ export const apiErrorMessage = (response: Response, body: unknown): string => {
 
 const RETRIES: Record<AgentGuidance["retry"], true> = {
 	same_request: true,
-	new_payment: true,
+	new_attempt: true,
+	new_request: true,
 	after_wait: true,
 	none: true,
 };

@@ -52,15 +52,13 @@ import {
 	paymentMethodListRequestSchema,
 	paymentMethodRetrieveRequestSchema,
 	paymentMethodUpdateRequestSchema,
+	PUBLISHED_PROVIDER,
 } from "@/core/schemas";
-import { publishedProviderSchema } from "@/core/schemas/versions/2026-08-27/api/published-provider";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
-
-const paymentMethodProviderEnum = [...publishedProviderSchema.options];
 
 const paymentMethodResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
@@ -68,8 +66,16 @@ const paymentMethodResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		id: publicIdOpenApi("pm"),
 		object: { type: "string", enum: ["payment_method"] },
 		customer_id: publicIdOpenApi("cus", { nullable: true }),
-		phone_number: { type: "string" },
-		provider: { type: "string", enum: paymentMethodProviderEnum },
+		payer: {
+			type: "object",
+			nullable: true,
+			properties: {
+				type: { type: "string", enum: ["phone", "address"] },
+				display: { type: "string" },
+			},
+			required: ["type", "display"],
+		},
+		provider: { type: "string" },
 		is_default: { type: "boolean" },
 		last_used_at: { type: "integer", nullable: true },
 		deleted: { type: "boolean" },
@@ -90,7 +96,7 @@ const paymentMethodResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		"id",
 		"object",
 		"customer_id",
-		"phone_number",
+		"payer",
 		"provider",
 		"is_default",
 		"last_used_at",
@@ -259,8 +265,7 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 										},
 										provider: {
 											type: "string",
-											enum: paymentMethodProviderEnum,
-											default: "DARAJA",
+											default: PUBLISHED_PROVIDER,
 										},
 										metadata: {
 											type: "object",
@@ -889,16 +894,18 @@ export const attachPaymentMethod = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				const duplicate = existing.phone_number
+				const existingPayer =
+					await ctx.context.internalAdapter.findPaymentMethodPayer(id);
+				const duplicate = existingPayer?.payer
 					? await ctx.context.internalAdapter.findPaymentMethodByCustomerPayer(
 							customer_id,
-							phonePayer(existing.phone_number),
+							existingPayer.payer,
 						)
 					: null;
 
 				if (duplicate) {
 					throw new ApiError(
-						`Customer '${customer_id}' already has a payment method with phone number '${maskPhoneNumber(existing.phone_number)}'`,
+						`Customer '${customer_id}' already has a payment method with payer '${existing.payer?.display ?? ""}'`,
 						"PAYMENT_METHOD_ALREADY_EXISTS",
 						409,
 						{ payment_method_id: duplicate.id },
@@ -1448,7 +1455,7 @@ export const listPaymentMethods = (rateLimiter: RateLimiters) =>
 							name: "provider",
 							in: "query",
 							required: false,
-							schema: { type: "string", enum: paymentMethodProviderEnum },
+							schema: { type: "string" },
 						},
 					],
 					responses: {

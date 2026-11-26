@@ -73,7 +73,7 @@ const makeApp = (
 			appName: "Acme",
 			baseURL: "http://localhost:3000",
 			basePath: "/api/billing",
-			version: "2026-08-27",
+			version: "2026-11-26",
 			secret: SECRET,
 		},
 	} as unknown as PaymentContext;
@@ -352,7 +352,7 @@ describe("tunnel events stream", () => {
 						message: "The buyer did not answer the M-PESA prompt in time.",
 						action: "Ask the buyer to try the payment again.",
 						agent: {
-							retry: "new_payment",
+							retry: "new_attempt",
 							needs_customer: true,
 							instruction: "Start a new payment once the buyer is ready.",
 						},
@@ -405,7 +405,7 @@ describe("tunnel events stream", () => {
 				message: "The buyer did not answer the M-PESA prompt in time.",
 				action: "Ask the buyer to try the payment again.",
 				agent: {
-					retry: "new_payment",
+					retry: "new_attempt",
 					needs_customer: true,
 					instruction: "Start a new payment once the buyer is ready.",
 				},

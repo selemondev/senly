@@ -3357,7 +3357,15 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 							400,
 						);
 					}
-					if (!paymentMethod.phone_number) {
+					const paymentMethodPayer =
+						await ctx.context.internalAdapter.findPaymentMethodPayer(
+							ctx.body.payment_method_id,
+						);
+					const paymentMethodPhone =
+						paymentMethodPayer?.payer?.type === "phone"
+							? paymentMethodPayer.payer.value
+							: null;
+					if (!paymentMethodPhone) {
 						throw new ApiError(
 							`Payment method ${ctx.body.payment_method_id} does not have a phone payer for this checkout`,
 							"PAYMENT_PAYER_INVALID",
@@ -3597,7 +3605,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 										},
 										paymentMethod: {
 											provider: order.provider,
-											phone: paymentMethod.phone_number,
+											phone: paymentMethodPhone,
 										},
 									});
 								}
@@ -3631,7 +3639,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 										ctx.context.internalAdapter,
 										session,
 										{
-											phoneNumber: paymentMethod.phone_number,
+											phoneNumber: paymentMethodPhone,
 											refuseUnchargeable: (amount, currency) =>
 												resolveConfirm(ctx.context, {
 													intent: {
@@ -3642,7 +3650,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 													},
 													paymentMethod: {
 														provider: order.provider,
-														phone: paymentMethod.phone_number,
+														phone: paymentMethodPhone,
 													},
 												}),
 											writer: {
@@ -3672,7 +3680,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 									await ctx.context.internalAdapter.createPaymentIntent({
 										amount: order.total_amount,
 										currency: order.currency,
-										phone_number: paymentMethod.phone_number,
+										phone_number: paymentMethodPhone,
 										customer_id: customerId,
 										provider: order.provider,
 										description: `Agent order ${order.id}`,

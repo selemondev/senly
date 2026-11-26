@@ -129,8 +129,11 @@ describe.skipIf(skip !== null)(
 					},
 				})
 				.then(
-					(row) => {
-						const metadata = row.provider_metadata;
+					async () => {
+						const attempt = (
+							await internal.findLatestPaymentAttempts([intent.id])
+						).get(intent.id);
+						const metadata = attempt?.raw;
 						return String(
 							typeof metadata === "object" &&
 								metadata !== null &&

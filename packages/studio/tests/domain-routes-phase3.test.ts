@@ -559,7 +559,7 @@ describe("studio domain payment method writes on a read-only connector", () => {
 				token,
 				handshake: buildHandshake({
 					connectorVersion: "0.0.0",
-					apiVersion: "2026-08-27",
+					apiVersion: "2026-11-26",
 					appName: "studio-payment-methods-read-only-test",
 					nodeEnv: "development",
 					readOnly: true,
@@ -706,7 +706,7 @@ describe.skipIf(writeSkip !== null)(
 				`insert into webhook_endpoints
 				 (id, url, description, enabled_events, is_active, api_version,
 				  deleted, deleted_at, created_at, updated_at)
-				 values ($1, $2, $3, $4::jsonb, true, '2026-08-27', false, null, now(), now())`,
+				 values ($1, $2, $3, $4::jsonb, true, '2026-11-26', false, null, now(), now())`,
 				[
 					endpointUuid,
 					"https://hooks.example.test/retry",
@@ -720,7 +720,7 @@ describe.skipIf(writeSkip !== null)(
 				  delivery_count, successful_deliveries, failed_deliveries,
 				  last_delivery_status, last_delivered_at, created_at)
 				 values ($1, 'payment_intent.succeeded', '{}'::jsonb, null, null,
-				         '2026-08-27', 'retry-seed', 1, 0, 1, 'FAILED', null, now())`,
+				         '2026-11-26', 'retry-seed', 1, 0, 1, 'FAILED', null, now())`,
 				[eventUuid],
 			);
 			await kit.pool.query(
@@ -786,7 +786,7 @@ describe.skipIf(writeSkip !== null)(
 					token,
 					handshake: buildHandshake({
 						connectorVersion: "0.0.0",
-						apiVersion: "2026-08-27",
+						apiVersion: "2026-11-26",
 						appName: "studio-retry-test",
 						nodeEnv: "development",
 						readOnly: false,
@@ -830,7 +830,7 @@ describe.skipIf(writeSkip !== null)(
 					token,
 					handshake: buildHandshake({
 						connectorVersion: "0.0.0",
-						apiVersion: "2026-08-27",
+						apiVersion: "2026-11-26",
 						appName: "studio-retry-test",
 						nodeEnv: "development",
 						readOnly: true,

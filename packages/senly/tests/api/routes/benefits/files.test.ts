@@ -80,8 +80,8 @@ const buildContext = (opts: {
 		transaction: async (fn: (trx: unknown) => Promise<unknown>) => fn(adapter),
 	};
 	return {
-		options: { version: "2026-08-27" },
-		version: "2026-08-27",
+		options: { version: "2026-11-26" },
+		version: "2026-11-26",
 		secret: "s",
 		baseURL: "https://merchant.example.com",
 		adapter,

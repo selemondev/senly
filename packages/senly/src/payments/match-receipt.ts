@@ -156,10 +156,7 @@ const resolveIntent = async (
 ): Promise<ResolvedIntent> => {
 	const paymentIntent = await reader.findPaymentIntentById(paymentIntentId);
 	if (!paymentIntent) return { kind: "miss" };
-	if (
-		paymentIntent.provider !== undefined &&
-		paymentIntent.provider !== input.provider
-	) {
+	if (attempt && attempt.provider !== input.provider) {
 		return { kind: "miss" };
 	}
 	if (attempt && !sameCurrency(input.currency, attempt.currency)) {

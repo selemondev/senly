@@ -44,7 +44,7 @@ import {
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
 
-const options = partialFake<SenlyOptions>({ version: "2026-08-27" });
+const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 const captureContext = partialFake<Pick<PaymentContext, "options" | "logger">>({
 	options: partialFake<SenlyOptions>({}),
 	logger: partialFake<PaymentContext["logger"]>({ warn: () => {} }),
@@ -538,7 +538,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					created_lt: reportEnd,
 				});
 				const clearing = balances.data.find(
-					(row) => row.account === "MPESA_CLEARING",
+					(row) => row.account === "PROVIDER_CLEARING",
 				);
 				expect(clearing?.debit).toBe(10_000);
 

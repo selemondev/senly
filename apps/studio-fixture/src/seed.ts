@@ -6,7 +6,7 @@ import { payerHashWithInstanceSecret, resolveSigningSecret } from "./signing";
 const EPOCH = Date.UTC(2026, 0, 5, 9, 0, 0);
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
-const API_VERSION = "2026-08-27";
+const API_VERSION = "2026-11-26";
 
 const createRandom = (seed: number) => {
 	let state = seed >>> 0;

@@ -70,6 +70,7 @@ import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import type { MeterRollupRebuild } from "@/core/metering/rollups";
 import type { StkSendPhase } from "@/core/payments/attempts/attempt-rounds";
 import type { AttemptWindowMs } from "@/core/payments/attempts/windows";
+import type { NextActionBody } from "@/core/payments/contract";
 import type { PayerIdentifier } from "@/core/payments/payer-identifier";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/runtime";
 import type {
@@ -284,6 +285,7 @@ export type TestClockOutcomeKind = "payment" | "refund" | "payout";
 
 export type TestClockOutcome = {
 	kind: TestClockOutcomeKind;
+	network: string;
 	outcome: TestClockOutcomeName;
 };
 export type TestClockFailure = {
@@ -481,6 +483,7 @@ export interface PaymentReceiptInsert {
 	asset_id: string;
 	asset_amount: string;
 	simulated?: boolean;
+	status?: PaymentReceiptStatus;
 }
 
 export type PaymentAttemptInsert = Pick<
@@ -1387,8 +1390,26 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			require_auto_advance?: boolean;
 			dunning_attempt?: number;
 			not_before?: Date;
+			prepared?: {
+				provider: string;
+				network: string;
+				flow: PaymentAttemptFlow;
+				asset_id: string;
+				asset_symbol: string;
+				asset_decimals: number;
+				asset_unit: string;
+				asset_amount: bigint;
+				account: string;
+				payer_type: "phone" | "address" | null;
+				payer_identifier: string | null;
+				next_action: NextActionBody | null;
+			};
 		},
 	): Promise<PaymentIntentResponse | null>;
+	findPaymentIntentPayer(intent_id: string): Promise<{
+		phone_number: string | null;
+		provider: string | null;
+	} | null>;
 	listPaymentIntents(
 		limit?: number,
 		starting_after?: string,
@@ -2002,6 +2023,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findPaymentMethodById(
 		method_id: string,
 	): Promise<PaymentMethodResponse | null>;
+	findPaymentMethodPayer(method_id: string): Promise<{
+		id: string;
+		customer_id: string | null;
+		provider: string;
+		payer: PayerIdentifier | null;
+	} | null>;
 	findPaymentMethodByCustomerPayer(
 		customer_id: string,
 		payer: PayerIdentifier,
@@ -2468,6 +2495,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			payer_middle_name?: string | null;
 			payer_last_name?: string | null;
 			settled_at?: Date;
+			status?: PaymentReceiptStatus;
 		},
 	): Promise<PaymentReceiptRecord>;
 	lockPaymentReceiptByProviderTransactionId(
@@ -2737,7 +2765,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	recordWebhookEndpointFailure(
 		endpoint_id: string,
 		now: Date,
-	): Promise<{ consecutive_failures: number; failing_since: Date } | null>;
+	): Promise<{
+		consecutive_failures: number;
+		failing_since: Date;
+		became_failing: boolean;
+		endpoint: WebhookEndpointResponse;
+	} | null>;
 	resetWebhookEndpointFailures(endpoint_id: string): Promise<void>;
 	throttleWebhookEndpoint(endpoint_id: string, until: Date): Promise<void>;
 	disableWebhookEndpointIfActive(
@@ -2962,10 +2995,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		id: string,
 		outcomes: TestClockOutcome[],
 	): Promise<TestClockResponse>;
-	/** Removes and returns the first queued outcome of `kind`; each entry goes to exactly one caller. */
+	/** Removes and returns the first queued outcome of `kind` and `network`; each entry goes to exactly one caller. */
 	takeTestClockOutcome(
 		id: string,
 		kind: TestClockOutcomeKind,
+		network?: string,
 	): Promise<TestClockOutcomeName | null>;
 	/** `pushedAt` is the clock time of the STK push. */
 	recordSimulatedResult(

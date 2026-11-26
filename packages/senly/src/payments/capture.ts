@@ -16,6 +16,7 @@ import {
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
+import { providerOfIntent } from "./attempts/intent-provider-state";
 import { ledgerNetwork } from "./ledger-network";
 import { providerAmountStep, quantizeToAmountStep } from "./money-scale";
 import { findPaymentTransactionId } from "./payment-transaction";
@@ -161,12 +162,15 @@ export const postPaymentCapture = async (
 		id: string;
 		amount: number;
 		currency: Currency;
-		provider: string;
+		provider?: string;
 		invoice_id?: string | null;
 		effective_at?: Date | null;
 	},
 	createdAt?: Date,
 ) => {
+	const provider =
+		paymentIntent.provider ??
+		(await providerOfIntent(internalAdapter, paymentIntent.id));
 	let applied: number | undefined;
 	let invoiceVatBasis: VatBasis | null = null;
 	if (paymentIntent.invoice_id) {
@@ -202,14 +206,14 @@ export const postPaymentCapture = async (
 			paymentIntent.amount,
 			providerAmountStep(
 				context.paymentRegistry?.router(),
-				paymentIntent.provider,
+				provider,
 				paymentIntent.currency,
 			),
 		) - paymentIntent.amount;
 	const posting = paymentCapturedPosting({
 		amount: paymentIntent.amount,
 		currency: paymentIntent.currency,
-		network: ledgerNetwork(paymentIntent.provider),
+		network: ledgerNetwork(provider),
 		tax,
 		applied,
 		vatInvoice: invoiceVatBasis !== null ? { vatBasis: invoiceVatBasis } : null,

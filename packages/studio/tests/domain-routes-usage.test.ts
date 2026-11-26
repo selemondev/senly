@@ -486,7 +486,7 @@ describe("studio domain meter and usage event writes on a read-only connector", 
 				token,
 				handshake: buildHandshake({
 					connectorVersion: "0.0.0",
-					apiVersion: "2026-08-27",
+					apiVersion: "2026-11-26",
 					appName: "studio-usage-read-only-test",
 					nodeEnv: "development",
 					readOnly: true,

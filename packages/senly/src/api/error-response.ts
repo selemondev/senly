@@ -13,7 +13,6 @@ import { realClock } from "../context/clock";
 import type { ApiErrorEnvelope } from "../errors";
 import { PaymentPromptEnqueueError } from "../payments/prompt-enqueue-error";
 import { isSenlyPluginError } from "../plugins/runtime";
-import { publishedErrorCode } from "../schemas";
 import type { PaymentContext } from "../types/context";
 import { apiErrorType } from "./utils/error-type";
 import {
@@ -416,9 +415,19 @@ const responseHeaders = (
 	};
 };
 
+export interface ErrorResponseOptions {
+	omitGuidance?: boolean;
+}
+
+const stripGuidance = (envelope: ApiErrorEnvelope): ApiErrorEnvelope => {
+	const { action: _action, agent: _agent, ...rest } = envelope.error;
+	return { error: rest };
+};
+
 const apiErrorResponse = (
 	apiError: ApiError,
 	requestId: string,
+	options?: ErrorResponseOptions,
 ): ErrorResponse => {
 	const status = apiError.statusCode ?? 500;
 	const { param, location, errors, ...context } = apiError.context ?? {};
@@ -435,7 +444,7 @@ const apiErrorResponse = (
 		body: {
 			error: {
 				type: apiErrorType(status, context.type),
-				code: publishedErrorCode(apiError.errorCode),
+				code: apiError.errorCode,
 				status,
 				message: apiError.message,
 				...(typeof param === "string" && { param }),
@@ -444,7 +453,7 @@ const apiErrorResponse = (
 				request_id: apiError.requestId ?? requestId,
 				timestamp: apiError.timestamp ?? realClock.now().getTime(),
 				...(Object.keys(context).length > 0 && { context }),
-				...guidance,
+				...(options?.omitGuidance ? undefined : guidance),
 			},
 		},
 	};
@@ -470,6 +479,7 @@ export const parseValidationError = (error: APIError) => {
 export const errorResponse = (
 	thrown: unknown,
 	requestId: string,
+	options?: ErrorResponseOptions,
 ): ErrorResponse => {
 	const error = thrown instanceof EndpointError ? thrown.cause : thrown;
 
@@ -482,7 +492,9 @@ export const errorResponse = (
 				: undefined;
 		return {
 			status: error.envelope.error.status,
-			body: error.envelope,
+			body: options?.omitGuidance
+				? stripGuidance(error.envelope)
+				: error.envelope,
 			unexpected,
 			refusal:
 				error.cause === undefined
@@ -495,7 +507,7 @@ export const errorResponse = (
 
 	if (persistenceError) {
 		return {
-			...apiErrorResponse(persistenceError, requestId),
+			...apiErrorResponse(persistenceError, requestId, options),
 			refusal: persistenceError,
 		};
 	}
@@ -516,7 +528,9 @@ export const errorResponse = (
 						errors: validation.errors,
 						request_id: requestId,
 						timestamp: realClock.now().getTime(),
-						...API_ERROR_GUIDANCE.VALIDATION_ERROR,
+						...(options?.omitGuidance
+							? undefined
+							: API_ERROR_GUIDANCE.VALIDATION_ERROR),
 					},
 				},
 			};
@@ -539,14 +553,15 @@ export const errorResponse = (
 						: (error.body?.message ?? error.message),
 					request_id: requestId,
 					timestamp: realClock.now().getTime(),
-					...guidance,
+					...(options?.omitGuidance ? undefined : guidance),
 				},
 			},
 		};
 	}
 
 	if (error instanceof ApiError || (error as Error)?.name === "API_ERROR") {
-		return apiErrorResponse(error as ApiError, requestId);
+		// SAFETY: guarded by instanceof ApiError or the ApiError name tag directly above.
+		return apiErrorResponse(error as ApiError, requestId, options);
 	}
 	if (isSenlyPluginError(error)) {
 		return {
@@ -567,14 +582,14 @@ export const errorResponse = (
 	const lockConflict = createLockConflictApiError(thrown);
 	if (lockConflict) {
 		return {
-			...apiErrorResponse(lockConflict, requestId),
+			...apiErrorResponse(lockConflict, requestId, options),
 			unexpected: error instanceof Error ? error : new Error(String(error)),
 		};
 	}
 	const unavailable = createUnavailableApiError(thrown);
 	if (unavailable) {
 		return {
-			...apiErrorResponse(unavailable, requestId),
+			...apiErrorResponse(unavailable, requestId, options),
 			unexpected: error instanceof Error ? error : new Error(String(error)),
 		};
 	}
@@ -589,7 +604,9 @@ export const errorResponse = (
 				message: "An unexpected error occurred",
 				request_id: requestId,
 				timestamp: realClock.now().getTime(),
-				...API_ERROR_GUIDANCE.INTERNAL_SERVER_ERROR,
+				...(options?.omitGuidance
+					? undefined
+					: API_ERROR_GUIDANCE.INTERNAL_SERVER_ERROR),
 			},
 		},
 	};

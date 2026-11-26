@@ -150,7 +150,7 @@ describe("launchStudio", () => {
 		const dir = await makeDir();
 		await writeFile(
 			join(dir, "app.ts"),
-			'export const senly = { options: { appName: "launch-test", version: "2026-08-27", database: {} }, handler: () => {} };\n',
+			'export const senly = { options: { appName: "launch-test", version: "2026-11-26", database: {} }, handler: () => {} };\n',
 		);
 		const env: NodeJS.ProcessEnv = { NODE_ENV: "development" };
 		const priorStudioEnv = process.env.SENLY_STUDIO;
@@ -204,7 +204,7 @@ describe("launchStudio", () => {
 		const dir = await makeDir();
 		await writeFile(
 			join(dir, "app.ts"),
-			'export const senly = { options: { appName: "telemetry-test", version: "2026-08-27", database: {}, telemetry: { enabled: false } }, handler: () => {} };\n',
+			'export const senly = { options: { appName: "telemetry-test", version: "2026-11-26", database: {}, telemetry: { enabled: false } }, handler: () => {} };\n',
 		);
 		const priorStudioEnv = process.env.SENLY_STUDIO;
 		const recorded: StudioLaunchRecord[] = [];
@@ -242,7 +242,7 @@ describe("launchStudio", () => {
 		const dir = await makeDir();
 		await writeFile(
 			join(dir, "app.ts"),
-			'export const senly = { options: { appName: "env-test", version: "2026-08-27", database: {} }, handler: () => {} };\n',
+			'export const senly = { options: { appName: "env-test", version: "2026-11-26", database: {} }, handler: () => {} };\n',
 		);
 		const pickedPorts: number[] = [];
 		const refusals = [];
@@ -285,7 +285,7 @@ describe("launchStudio", () => {
 		const dir = await makeDir();
 		await writeFile(
 			join(dir, "app.ts"),
-			'export const senly = { options: { appName: "readonly-test", version: "2026-08-27", database: {} }, handler: () => {} };\n',
+			'export const senly = { options: { appName: "readonly-test", version: "2026-11-26", database: {} }, handler: () => {} };\n',
 		);
 		const priorStudioEnv = process.env.SENLY_STUDIO;
 		const session = await launchStudio({
@@ -326,7 +326,7 @@ describe("launchStudio", () => {
 			const dir = await makeDir();
 			await writeFile(
 				join(dir, "app.ts"),
-				`export const senly = { options: { appName: "clock-test", version: "2026-08-27", database: {}${options} }, $api: { testClocks: {} }, handler: () => {} };\n`,
+				`export const senly = { options: { appName: "clock-test", version: "2026-11-26", database: {}${options} }, $api: { testClocks: {} }, handler: () => {} };\n`,
 			);
 			const priorStudioEnv = process.env.SENLY_STUDIO;
 			const session = await launchStudio({
@@ -364,7 +364,7 @@ describe("launchStudio", () => {
 		const dir = await makeDir();
 		await writeFile(
 			join(dir, "app.ts"),
-			'export const senly = { options: { appName: "journal-launch-test", version: "2026-08-27", database: {} }, handler: () => {} };\n',
+			'export const senly = { options: { appName: "journal-launch-test", version: "2026-11-26", database: {} }, handler: () => {} };\n',
 		);
 		const priorStudioEnv = process.env.SENLY_STUDIO;
 		const session = await launchStudio({

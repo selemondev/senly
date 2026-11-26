@@ -120,7 +120,7 @@ describe("handleInvoiceDunningSweep scan window", () => {
 			adapter as never,
 			{} as InternalQueues,
 			{} as never,
-			"2026-08-27" as never,
+			"2026-11-26",
 		);
 		return Math.round(((before as Date | null)!.getTime() - started) / DAY_MS);
 	};

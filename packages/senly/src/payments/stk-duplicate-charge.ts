@@ -19,6 +19,7 @@ import {
 	debitBalance,
 	lockCustomer,
 } from "@/core/customer-balance";
+import { attemptProviderTransactionId } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
@@ -26,6 +27,7 @@ import {
 	receiptRefundIdempotencyKey,
 	runAutomaticRefundEffects,
 } from "@/core/invoices/settle-invoice";
+import { readIntentProviderState } from "@/core/payments/attempts/intent-provider-state";
 import type {
 	EventResponse,
 	PaymentIntentResponse,
@@ -88,37 +90,56 @@ export const isDuplicateChargeIntent = (
 ): boolean => duplicateChargeMetadataSchema.parse(holder.metadata) !== null;
 
 const isDuplicateChargeFor = (
-	holder: Pick<PaymentIntentResponse, "metadata" | "provider_transaction_id">,
+	holder: Pick<PaymentIntentResponse, "metadata">,
+	providerTransactionId: string | null,
 	charge: { paymentIntentId: string; receiptNumber: string },
 ) => {
 	const booking = duplicateChargeMetadataSchema.parse(holder.metadata);
 	return (
 		booking !== null &&
-		holder.provider_transaction_id === charge.receiptNumber &&
+		providerTransactionId === charge.receiptNumber &&
 		stripPrefix(booking.duplicate_of) === stripPrefix(charge.paymentIntentId)
 	);
 };
 
 export const isBookedStkDuplicateCharge = async (
-	internalAdapter: Pick<InternalAdapter, "findPaymentIntentById">,
+	internalAdapter: Pick<InternalAdapter, "findPaymentIntentById"> &
+		Partial<Pick<InternalAdapter, "findLatestPaymentAttempts">>,
 	holderId: string,
 	charge: { paymentIntentId: string; receiptNumber: string },
 ) => {
 	const holder = await internalAdapter.findPaymentIntentById(holderId);
-	return holder ? isDuplicateChargeFor(holder, charge) : false;
+	if (!holder) return false;
+	const attempt = (
+		await internalAdapter.findLatestPaymentAttempts?.([holder.id])
+	)?.get(holder.id);
+	return isDuplicateChargeFor(
+		holder,
+		attemptProviderTransactionId(attempt),
+		charge,
+	);
 };
 
 export const findBookedStkDuplicateCharge = async (
 	internalAdapter: Pick<
 		InternalAdapter,
 		"findPaymentIntentByProviderTransactionId"
-	>,
+	> &
+		Partial<Pick<InternalAdapter, "findLatestPaymentAttempts">>,
 	charge: { paymentIntentId: string; receiptNumber: string },
 ) => {
 	const holder = await internalAdapter.findPaymentIntentByProviderTransactionId(
 		charge.receiptNumber,
 	);
-	return holder && isDuplicateChargeFor(holder, charge) ? holder : null;
+	if (!holder) return null;
+	const attempt = (
+		await internalAdapter.findLatestPaymentAttempts?.([holder.id])
+	)?.get(holder.id);
+	const providerTransactionId =
+		attemptProviderTransactionId(attempt) ?? charge.receiptNumber;
+	return isDuplicateChargeFor(holder, providerTransactionId, charge)
+		? holder
+		: null;
 };
 
 export const bookDuplicateSuccess = async (
@@ -174,10 +195,12 @@ export const bookDuplicateSuccess = async (
 					},
 				);
 			}
+			const paidState = await readIntentProviderState(internalAdapter, paid.id);
 			const receiptNumber = lockedReceipt.provider_transaction_id;
 			if (
-				stkReceiptNumber(paid) === receiptNumber ||
-				paid.provider_transaction_id === receiptNumber ||
+				stkReceiptNumber({ provider_metadata: paidState.provider_metadata }) ===
+					receiptNumber ||
+				paidState.provider_transaction_id === receiptNumber ||
 				(await internalAdapter.findPaymentIntentByProviderTransactionId(
 					receiptNumber,
 				)) ||
@@ -211,9 +234,9 @@ export const bookDuplicateSuccess = async (
 					phone_number:
 						phoneNumberOfPayer(lockedReceipt) ??
 						lockedReceipt.normalized_payer_phone_number ??
-						paid.phone_number,
+						paidState.phone_number,
 					customer_id: paid.customer_id,
-					provider: paid.provider,
+					provider: paidState.provider,
 					description: `Duplicate payment ${receiptNumber} for payment intent ${paid.id}`,
 					metadata: intentMetadata,
 				},
@@ -264,7 +287,7 @@ export const bookDuplicateSuccess = async (
 
 			const step = providerAmountStep(
 				stores.paymentRegistry?.router(),
-				paymentIntent.provider,
+				paidState.provider,
 				paymentIntent.currency,
 			);
 			const clearingAmount = quantizeToAmountStep(paymentIntent.amount, step);
@@ -281,7 +304,7 @@ export const bookDuplicateSuccess = async (
 					paymentReceiptId: publicReceiptId,
 					paymentIntentId: paymentIntent.id,
 					transactionId: transaction.id,
-					fundedByProvider: ledgerNetwork(paymentIntent.provider),
+					fundedByProvider: ledgerNetwork(paidState.provider),
 					settlementStep: step,
 					effectiveAt: receiptOccurredAt,
 					postedAt: settledAt,
@@ -420,10 +443,14 @@ export const bookStkDuplicateCharge = async (
 	const paid = await internalAdapter.findPaymentIntentById(
 		charge.paymentIntentId,
 	);
+	if (paid?.status !== PaymentIntentStatus.SUCCEEDED) {
+		return null;
+	}
+	const paidState = await readIntentProviderState(internalAdapter, paid.id);
 	if (
-		paid?.status !== PaymentIntentStatus.SUCCEEDED ||
-		paid.provider_transaction_id === charge.checkoutRequestId ||
-		stkReceiptNumber(paid) === charge.receiptNumber ||
+		paidState.provider_transaction_id === charge.checkoutRequestId ||
+		stkReceiptNumber({ provider_metadata: paidState.provider_metadata }) ===
+			charge.receiptNumber ||
 		charge.receipt?.payment_intent_id ||
 		charge.receipt?.matched_invoice_id
 	) {
@@ -510,7 +537,7 @@ export const bookStkDuplicateCharge = async (
 		{
 			amount: charge.amount,
 			currency: paid.currency,
-			phone_number: phoneNumberOfPayer(prompt) ?? paid.phone_number,
+			phone_number: phoneNumberOfPayer(prompt) ?? paidState.phone_number,
 			customer_id: paid.customer_id,
 			provider: "DARAJA",
 			description: `Duplicate M-PESA payment ${charge.receiptNumber} for payment intent ${paid.id}`,
@@ -532,18 +559,19 @@ export const bookStkDuplicateCharge = async (
 			`Duplicate-charge payment intent ${created.id} left REQUIRES_CONFIRMATION before it succeeded`,
 		);
 	}
+	const duplicateProvider = "DARAJA";
 	const step = providerAmountStep(
 		stores.paymentRegistry?.router(),
-		transitioned.provider,
+		duplicateProvider,
 		transitioned.currency,
 	);
 	const clearingAmount = quantizeToAmountStep(transitioned.amount, step);
-	const network = ledgerNetwork(transitioned.provider);
+	const network = ledgerNetwork(duplicateProvider);
 	const recordedReceipt =
 		claimableReceipt || charge.receiptVerified === false
 			? null
 			: await internalAdapter.recordPushPromptReceipt({
-					provider: transitioned.provider,
+					provider: duplicateProvider,
 					provider_transaction_id: charge.receiptNumber,
 					payment_reference: charge.receiptNumber,
 					amount: clearingAmount,
@@ -551,9 +579,10 @@ export const bookStkDuplicateCharge = async (
 					provider_transaction_time: formatCompactUtcTimestamp(settledAt),
 					provider_recorded_at: Math.floor(settledAt.getTime() / 1000),
 					receiver_account_id: prompt.account ?? "",
-					payer_phone_number: phoneNumberOfPayer(prompt) ?? paid.phone_number,
+					payer_phone_number:
+						phoneNumberOfPayer(prompt) ?? paidState.phone_number,
 					normalized_payer_phone_number:
-						phoneNumberOfPayer(prompt) ?? paid.phone_number,
+						phoneNumberOfPayer(prompt) ?? paidState.phone_number,
 					payer_is_masked: false,
 					payment_intent_id: transitioned.id,
 					raw_payload: {

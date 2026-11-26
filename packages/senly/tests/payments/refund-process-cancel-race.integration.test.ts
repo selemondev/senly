@@ -42,7 +42,7 @@ import {
 } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
-const VERSION = "2026-08-27";
+const VERSION = "2026-11-26";
 const REFUND_AMOUNT = 100_000;
 const RUNS = 20;
 const passthrough = createPaymentMiddleware(async () => ({}));

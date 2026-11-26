@@ -860,13 +860,13 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Refund the customer balance instead; this payment went to the balance when its invoice was voided.",
 		"Do not resend; the voided invoice's payments are in the customer balance, so refund from the balance.",
 	),
-	REFUND_INITIATOR_NOT_CONFIGURED: refusal(
-		"Set DARAJA_INITIATOR_NAME and DARAJA_SECURITY_CREDENTIAL (or DARAJA_INITIATOR_PASSWORD) on the server, restart it, then send the refund again.",
-		"Do not retry until the server operator sets the Daraja initiator name and a security credential; the refund was not created.",
-	),
 	REFUND_PROVIDER_BALANCE_INSUFFICIENT: refusal(
-		"Top up the M-PESA account named in the error, then send the refund again.",
-		"Do not retry until the M-PESA business account is topped up; the refund was not created.",
+		"Top up the provider account named in the error, then send the refund again.",
+		"Do not retry until the provider business account is topped up; the refund was not created.",
+	),
+	PAYOUT_PROVIDER_BALANCE_INSUFFICIENT: refusal(
+		"Top up the provider payout account named in the error, then send the payout again.",
+		"Do not retry until the provider payout account is topped up; the payout was not sent.",
 	),
 	REFUND_ALREADY_SUCCEEDED: refusal(
 		"Show the refund as succeeded; the money is already returned.",
@@ -892,9 +892,13 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Refund at most the refundable balance named in the message.",
 		"Do not retry as is; set amount to at most the refundable balance named in the message.",
 	),
-	REFUND_AMOUNT_NOT_WHOLE_SHILLINGS: refusal(
-		"Refund a multiple of 100 (whole shillings), or the full refundable balance.",
-		"Do not retry as is; set amount to a multiple of 100 or to the full refundable balance named in the message.",
+	REFUND_AMOUNT_OFF_STEP: refusal(
+		"Refund a multiple of the provider's amount step, or the full refundable balance.",
+		"Do not retry as is; set amount to a multiple of the provider's amount step or to the full refundable balance named in the message.",
+	),
+	PAYOUT_AMOUNT_OFF_STEP: refusal(
+		"Send a payout amount that is a multiple of the provider's amount step.",
+		"Do not retry as is; set amount to a multiple of the provider's amount step.",
 	),
 	REFUND_PAYMENT_INTENT_NOT_SUCCEEDED: refusal(
 		"Refund only SUCCEEDED payment intents; cancel an unpaid one with POST /payment_intents/:id/cancel.",

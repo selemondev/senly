@@ -93,12 +93,12 @@ describe("payment errors from Daraja result codes", () => {
 			message:
 				"M-PESA could not reach the phone, or the customer did not enter a PIN in time.",
 			action:
-				"Show the customer message on the checkout screen and offer a new payment.",
+				"Show the customer message on the checkout screen and offer a new attempt.",
 			agent: {
-				retry: "new_payment",
+				retry: "new_attempt",
 				needs_customer: true,
 				instruction:
-					"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents when the buyer asks to pay again.",
+					"Confirm a new attempt on this payment intent with POST /payment_intents/:id/confirm when the buyer asks to pay again.",
 			},
 			url: "https://senly.dev/docs/errors/customer-unreachable",
 			provider_code: "1037",
@@ -121,8 +121,8 @@ describe("payment errors from Daraja result codes", () => {
 			code: "transaction_cancelled",
 			message: "The customer cancelled the M-PESA prompt on the phone.",
 			action:
-				"Show the customer message and let the buyer start a new payment.",
-			agent: { retry: "new_payment", needs_customer: true },
+				"Show the customer message and let the buyer start a new attempt.",
+			agent: { retry: "new_attempt", needs_customer: true },
 			provider_code: "1032",
 		});
 		expect(customerPaymentMessage(error.code, MPESA_ERROR_SOURCE)).toBe(

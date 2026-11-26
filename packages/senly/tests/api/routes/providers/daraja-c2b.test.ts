@@ -204,6 +204,46 @@ class FakeInternalAdapter {
 		return this.paymentIntents.get(id) ?? null;
 	}
 
+	async findPaymentIntentPayer(id: string) {
+		const intent = this.paymentIntents.get(id);
+		if (!intent) return null;
+		return {
+			phone_number: intent.phone_number ?? null,
+			provider: intent.provider ?? null,
+		};
+	}
+
+	async findLatestPaymentAttempts(ids: string[]) {
+		const map = new Map<string, any>();
+		for (const id of ids) {
+			const intent = this.paymentIntents.get(id);
+			if (
+				intent &&
+				(intent.provider_transaction_id ||
+					intent.provider_metadata ||
+					intent.last_error)
+			) {
+				map.set(id, {
+					id: `pat_${id}`,
+					payment_intent_id: id,
+					provider: intent.provider ?? "DARAJA",
+					network: "mpesa",
+					flow: "PUSH_PROMPT",
+					status:
+						intent.status === PaymentIntentStatus.SUCCEEDED
+							? "SUCCEEDED"
+							: "STARTED",
+					provider_reference: intent.provider_transaction_id ?? null,
+					payer_type: intent.phone_number ? "phone" : null,
+					payer_identifier: intent.phone_number ?? null,
+					last_error: intent.last_error ?? null,
+					raw: intent.provider_metadata ?? {},
+				});
+			}
+		}
+		return map;
+	}
+
 	async updatePaymentIntent(id: string, data: Record<string, unknown>) {
 		const paymentIntent = this.paymentIntents.get(id);
 		if (!paymentIntent) throw new Error(`Payment intent ${id} not found`);
@@ -313,7 +353,7 @@ const createContext = (internalAdapter = new FakeInternalAdapter()) =>
 		context: {
 			adapter: new FakeAdapter(),
 			internalAdapter,
-			version: "2026-08-27",
+			version: "2026-11-26",
 			secret: "c2b-test-instance-secret",
 			requestId: "req_1",
 			options: { redis: { get: async () => null } },
@@ -426,7 +466,10 @@ describe("Daraja C2B confirmation consistency", () => {
 		expect(ensured.updated).toBe(true);
 		expect(ensured.paymentIntent.id).toBe(paymentIntent.id);
 		expect(ensured.paymentIntent.amount).toBe(1500);
-		expect(ensured.paymentIntent.phone_number).toBe("+254700000000");
+		expect(
+			(await internalAdapter.findPaymentIntentPayer(ensured.paymentIntent.id))
+				?.phone_number,
+		).toBe("+254700000000");
 	});
 
 	test("an open intent stored as 2547… is left alone when the payer's +2547… is the same number", async () => {
@@ -451,7 +494,10 @@ describe("Daraja C2B confirmation consistency", () => {
 		);
 
 		expect(ensured.updated).toBe(false);
-		expect(ensured.paymentIntent.phone_number).toBe("254700000000");
+		expect(
+			(await internalAdapter.findPaymentIntentPayer(ensured.paymentIntent.id))
+				?.phone_number,
+		).toBe("254700000000");
 	});
 
 	test("provider-started or failed invoice payment intent is not silently mutated", async () => {

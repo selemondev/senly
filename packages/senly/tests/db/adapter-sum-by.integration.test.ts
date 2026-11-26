@@ -37,7 +37,7 @@ describeIntegration("adapter sumBy", () => {
 			"kysely",
 			() =>
 				kyselyAdapter(kysely)({
-					version: "2026-08-27",
+					version: "2026-11-26",
 				} as unknown as SenlyOptions),
 		],
 	];

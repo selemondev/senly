@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import {
 	customerCreateSchema,
 	customerUpdateSchema,
-} from "@/core/schemas/versions/2026-08-27/api/customer.schema";
+} from "@/core/schemas/versions/2026-11-26/api/customer.schema";
 
 describe("customer create first_name", () => {
 	test("a first_name of three spaces is rejected like an empty first_name", () => {

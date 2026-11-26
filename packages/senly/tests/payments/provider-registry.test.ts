@@ -151,13 +151,15 @@ const send = async (
 	paymentRegistry: ProviderRegistry,
 	queues: InternalQueues,
 	paymentIntent: PaymentIntentResponse,
+	provider = "DARAJA",
+	phone = "254712345678",
 ) => {
 	const context = sending(paymentRegistry);
 	const route = await resolveConfirm(context, {
 		intent: { ...paymentIntent, id: null },
 		paymentMethod: {
-			provider: paymentIntent.provider,
-			phone: paymentIntent.phone_number,
+			provider,
+			phone,
 		},
 	});
 	await enqueueAttemptSend(context, queues, route, paymentIntent);
@@ -577,23 +579,18 @@ describe("payment start", () => {
 		await send(createDarajaRegistry(), queues, intent());
 
 		expect(added).toHaveLength(1);
-		expect(added[0]!.name).toBe(`payment:initiate:${"DARAJA"}`);
+		expect(added[0]!.name).toBe("payment:attempt_send");
 		const data = (added[0]!.data as { data: Record<string, unknown> }).data;
 		expect(data.payment_intent_id).toBe("pi_1");
-		expect(data.provider).toBe("DARAJA");
+		expect(data.attempt_id).toBe("pat_first");
+		expect(data.network).toBe("mpesa");
 		expect(data).not.toHaveProperty("phone_number");
-		expect(data.amount).toBe(1000);
-		expect(data.initiation_attempt).toBe("pat_first");
 	});
 
 	test("refuses an unregistered provider", async () => {
 		const { queues, added } = captureQueues();
 		await expect(
-			send(
-				createDarajaRegistry(),
-				queues,
-				intent({ provider: "STRIPE" as PaymentIntentResponse["provider"] }),
-			),
+			send(createDarajaRegistry(), queues, intent(), "STRIPE"),
 		).rejects.toThrow(/not supported/);
 		expect(added).toHaveLength(0);
 	});

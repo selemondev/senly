@@ -2,7 +2,7 @@ import {
 	GENERIC_CUSTOMER_PAYMENT_MESSAGE,
 	GENERIC_CUSTOMER_PAYOUT_MESSAGE,
 	GENERIC_CUSTOMER_REFUND_MESSAGE,
-	NEW_PAYMENT_INSTRUCTION,
+	NEW_ATTEMPT_INSTRUCTION,
 } from "./shared";
 import { ERROR_TYPE } from "./types";
 import type { AgentGuidance, ErrorType } from "./types";
@@ -57,11 +57,11 @@ export const PAYMENT_ERROR_DEFINITIONS = {
 		statusCode: 402,
 		message: "The customer's {network} balance was too low for this payment.",
 		action:
-			"Show the customer message and offer a new payment once the buyer has topped up {network}.",
+			"Show the customer message and offer a new attempt once the buyer has topped up {network}.",
 		agent: {
-			retry: "new_payment",
+			retry: "new_attempt",
 			needs_customer: true,
-			instruction: NEW_PAYMENT_INSTRUCTION,
+			instruction: NEW_ATTEMPT_INSTRUCTION,
 		},
 		customerMessage:
 			"The {network} balance is too low for this payment. Top up {network}, then try again.",
@@ -76,7 +76,7 @@ export const PAYMENT_ERROR_DEFINITIONS = {
 		action:
 			"Show the customer message and offer a smaller payment, or a new payment the next day.",
 		agent: {
-			retry: "new_payment",
+			retry: "new_request",
 			needs_customer: true,
 			instruction:
 				"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents for a smaller amount, or on the next day.",
@@ -92,11 +92,11 @@ export const PAYMENT_ERROR_DEFINITIONS = {
 		message:
 			"{network} could not reach the phone, or the customer did not enter a PIN in time.",
 		action:
-			"Show the customer message on the checkout screen and offer a new payment.",
+			"Show the customer message on the checkout screen and offer a new attempt.",
 		agent: {
-			retry: "new_payment",
+			retry: "new_attempt",
 			needs_customer: true,
-			instruction: NEW_PAYMENT_INSTRUCTION,
+			instruction: NEW_ATTEMPT_INSTRUCTION,
 		},
 		customerMessage:
 			"The phone did not respond to the payment request. Check that it is on and has network, then try again.",
@@ -107,11 +107,11 @@ export const PAYMENT_ERROR_DEFINITIONS = {
 		type: ERROR_TYPE.PAYMENT,
 		statusCode: 408,
 		message: "The {network} prompt expired before the customer approved it.",
-		action: "Show the customer message and offer a new payment.",
+		action: "Show the customer message and offer a new attempt.",
 		agent: {
-			retry: "new_payment",
+			retry: "new_attempt",
 			needs_customer: true,
-			instruction: NEW_PAYMENT_INSTRUCTION,
+			instruction: NEW_ATTEMPT_INSTRUCTION,
 		},
 		customerMessage:
 			"The payment request expired before it was approved. Try again and approve the prompt when it appears.",
@@ -122,11 +122,11 @@ export const PAYMENT_ERROR_DEFINITIONS = {
 		type: ERROR_TYPE.PAYMENT,
 		statusCode: 402,
 		message: "The customer cancelled the {network} prompt on the phone.",
-		action: "Show the customer message and let the buyer start a new payment.",
+		action: "Show the customer message and let the buyer start a new attempt.",
 		agent: {
-			retry: "new_payment",
+			retry: "new_attempt",
 			needs_customer: true,
-			instruction: NEW_PAYMENT_INSTRUCTION,
+			instruction: NEW_ATTEMPT_INSTRUCTION,
 		},
 		customerMessage:
 			"The payment was cancelled on the phone. Start the payment again to pay.",
@@ -137,11 +137,11 @@ export const PAYMENT_ERROR_DEFINITIONS = {
 		type: ERROR_TYPE.PAYMENT,
 		statusCode: 402,
 		message: "The customer entered the wrong {network} PIN.",
-		action: "Show the customer message and offer a new payment.",
+		action: "Show the customer message and offer a new attempt.",
 		agent: {
-			retry: "new_payment",
+			retry: "new_attempt",
 			needs_customer: true,
-			instruction: NEW_PAYMENT_INSTRUCTION,
+			instruction: NEW_ATTEMPT_INSTRUCTION,
 		},
 		customerMessage:
 			"The {network} PIN was wrong. Try again with the correct PIN.",
@@ -153,11 +153,11 @@ export const PAYMENT_ERROR_DEFINITIONS = {
 		statusCode: 402,
 		message: "The customer's {network} security credential is locked.",
 		action:
-			"Show the customer message and offer a new payment once the customer has had the {network} PIN unlocked.",
+			"Show the customer message and offer a new attempt once the customer has had the {network} PIN unlocked.",
 		agent: {
-			retry: "new_payment",
+			retry: "new_attempt",
 			needs_customer: true,
-			instruction: NEW_PAYMENT_INSTRUCTION,
+			instruction: NEW_ATTEMPT_INSTRUCTION,
 		},
 		customerMessage:
 			"The {network} PIN is locked. Contact {network} customer care to unlock it, then try again.",
@@ -225,10 +225,10 @@ export const PAYMENT_ERROR_DEFINITIONS = {
 		action:
 			"Show the customer message and collect a phone number that can receive {network} payments.",
 		agent: {
-			retry: "new_payment",
+			retry: "new_attempt",
 			needs_customer: true,
 			instruction:
-				"Do not resend this phone number; create a new payment intent with POST /payment_intents once the buyer gives a phone number that can receive {network} payments.",
+				"Do not resend this phone number; confirm a new attempt with POST /payment_intents/:id/confirm once the buyer gives a phone number that can receive {network} payments.",
 		},
 		customerMessage:
 			"This phone number cannot receive {network} payments. Check the number, then try again.",
@@ -243,7 +243,7 @@ export const PAYMENT_ERROR_DEFINITIONS = {
 		action:
 			"Check the amount against the {network} limits, then create a new payment.",
 		agent: {
-			retry: "new_payment",
+			retry: "new_request",
 			needs_customer: false,
 			instruction:
 				"Do not retry this amount; create a new payment intent with POST /payment_intents for an amount {network} accepts.",

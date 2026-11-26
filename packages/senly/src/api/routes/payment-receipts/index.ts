@@ -130,6 +130,16 @@ const paymentReceiptOpenApiSchema: BetterCallOpenAPISchema = {
 			type: "string",
 			description: "Masked payer phone number",
 		},
+		payer: {
+			type: "object",
+			nullable: true,
+			properties: {
+				type: { type: "string", enum: ["phone", "address"] },
+				display: { type: "string" },
+			},
+			required: ["type", "display"],
+			description: "Masked payer identifier",
+		},
 		status: {
 			type: "string",
 			enum: ["matched", "credited", "unmatched", "unverified"],
@@ -164,6 +174,7 @@ const paymentReceiptOpenApiSchema: BetterCallOpenAPISchema = {
 		"account_reference",
 		"payer_name",
 		"payer_phone_number",
+		"payer",
 		"status",
 		"invoice_id",
 		"customer_id",
@@ -180,6 +191,7 @@ const paymentReceiptExample = {
 	account_reference: "INV-0042",
 	payer_name: "Jane Wanjiru",
 	payer_phone_number: "07••••5678",
+	payer: { type: "phone", display: "+254•••5678" },
 	status: "credited",
 	invoice_id: "in_01923f3a-7c2e-7000-8000-000000000042",
 	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",

@@ -222,13 +222,13 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		const { rows: endpointRows } = await kit.pool.query<{ id: string }>(
 			`insert into webhook_endpoints
 			 (id, url, enabled_events, api_version, updated_at)
-			 values (gen_random_uuid(), 'https://example.com/hook', '["customer.created"]'::jsonb, '2026-08-27', now())
+			 values (gen_random_uuid(), 'https://example.com/hook', '["customer.created"]'::jsonb, '2026-11-26', now())
 			 returning id`,
 		);
 		const { rows: eventRows } = await kit.pool.query<{ id: string }>(
 			`insert into events
 			 (id, type, data, api_version, idempotency_key)
-			 values (gen_random_uuid(), 'customer.created', '{}'::jsonb, '2026-08-27', 'seed-1')
+			 values (gen_random_uuid(), 'customer.created', '{}'::jsonb, '2026-11-26', 'seed-1')
 			 returning id`,
 		);
 
@@ -1447,7 +1447,7 @@ describe.skipIf(writeSkip !== null)(
 					token,
 					handshake: buildHandshake({
 						connectorVersion: "0.0.0",
-						apiVersion: "2026-08-27",
+						apiVersion: "2026-11-26",
 						appName: "studio-writes-test",
 						nodeEnv: "development",
 						readOnly: false,

@@ -1,6 +1,9 @@
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData } from "@/core/api/utils/event-schema";
-import type { PaymentIntentResponse } from "@/core/schemas";
+import type {
+	PaymentAttemptResponse,
+	PaymentIntentResponse,
+} from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 
 export const PaymentProgress = {
@@ -34,7 +37,11 @@ export type PaymentProgressDetails = {
 };
 
 export type PaymentProgressResource = Pick<PaymentIntentResponse, "id"> &
-	Partial<Pick<PaymentIntentResponse, "amount" | "currency" | "last_error">>;
+	Partial<
+		Pick<PaymentIntentResponse, "amount" | "currency" | "latest_attempt">
+	> & {
+		last_error?: PaymentAttemptResponse["last_error"];
+	};
 
 export const MASK = "••••";
 
@@ -66,7 +73,7 @@ export const emitPaymentProgress = (
 				id: intent.id,
 				amount: intent.amount,
 				currency: intent.currency,
-				last_error: intent.last_error,
+				last_error: intent.last_error ?? intent.latest_attempt?.last_error,
 			},
 			details,
 		}),

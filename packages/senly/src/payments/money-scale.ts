@@ -6,7 +6,7 @@ import {
 	parseCurrency,
 } from "@senly/shared";
 
-import { PUBLISHED_CURRENCY } from "@/core/schemas/versions/2026-08-27/api/published-currency";
+import { PUBLISHED_CURRENCY } from "@/core/schemas/versions/2026-11-26/api/published-currency";
 
 import { fromBaseUnits } from "./asset-amount";
 import type { ProviderAsset } from "./contract";

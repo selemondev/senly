@@ -15,7 +15,7 @@ import { ProviderRegistry } from "@/core/payments/provider-registry";
 import type { PaymentContext } from "@/core/types/context";
 import { getSchema, getSchemaNameForComponent } from "@/core/utils/schemas";
 
-const VERSION = "2026-08-27";
+const VERSION = "2026-11-26";
 
 // SAFETY: buildOpenApiDocument and the router read only options, appName, baseURL, pluginNamespaces and paymentRegistry, so no database or Redis is needed.
 const testContext = {

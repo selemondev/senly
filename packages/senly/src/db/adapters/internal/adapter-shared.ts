@@ -9,6 +9,12 @@ import type { DbInvoice } from "@/core/types/db/schema/db";
 export const testClockRef = (testClockId: string | null | undefined) =>
 	testClockId ? addPrefix("test_clocks", testClockId) : null;
 
+export const objectMode = (
+	testClockId: string | null | undefined,
+	runningMode?: () => "live" | "test" | "none",
+): "live" | "test" =>
+	testClockId ? "test" : runningMode?.() === "live" ? "live" : "test";
+
 export const periodEndMatches = (periodEnd: Date): Where[] => [
 	{ field: "current_period_end", value: periodEnd, operator: "gte" },
 	{

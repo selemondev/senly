@@ -818,6 +818,7 @@ create table "events" (
   "data" jsonb not null,
   "object_type" varchar(50) collate pg_catalog.ucs_basic,
   "object_id" varchar(255) collate pg_catalog.ucs_basic,
+  "sequence" integer,
   "api_version" varchar(20) collate pg_catalog.ucs_basic not null,
   "idempotency_key" varchar(255) collate pg_catalog.ucs_basic not null,
   "delivery_count" integer not null default 0,
@@ -840,6 +841,8 @@ create index "events_object_idx" on "events" ("object_type", "object_id");
 create index "events_created_at_idx" on "events" ("created_at");
 
 create index "events_redaction_idx" on "events" ("data_redacted_at", "created_at");
+
+create unique index "events_object_sequence_idx" on "events" ("object_type", "object_id", "sequence") where "sequence" is not null;
 
 create unique index "events_idempotency_key_idx" on "events" ("idempotency_key") where "idempotency_key" is not null;
 
@@ -2377,6 +2380,14 @@ create table "price_tier_currency_options" (
 
 create unique index "price_tier_currency_options_tier_currency_idx" on "price_tier_currency_options" ("price_tier_id", "currency");
 
+create table "event_object_sequences" (
+  "object_type" varchar(50) collate pg_catalog.ucs_basic not null,
+  "object_id" varchar(255) collate pg_catalog.ucs_basic not null,
+  "last_sequence" integer not null default 0,
+  primary key ("object_type", "object_id"),
+  constraint "event_object_sequences_last_sequence_check" check ("last_sequence" >= 0)
+);
+
 alter table "customers" add constraint "customers_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
 alter table "customer_balances" add constraint "customer_balances_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
@@ -2870,3 +2881,5 @@ insert into "senly_tables" ("table_name", "owner") values ('discount_currency_op
 insert into "senly_tables" ("table_name", "owner") values ('price_currency_options', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('price_tier_currency_options', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
+
+insert into "senly_tables" ("table_name", "owner") values ('event_object_sequences', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";

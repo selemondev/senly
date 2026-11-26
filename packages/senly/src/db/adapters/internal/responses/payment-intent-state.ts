@@ -2,11 +2,11 @@ import type { PaymentError } from "@senly/errors/types";
 import * as z from "zod";
 
 import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
-import { lastErrorSchema } from "@/core/schemas/versions/2026-08-27/api/payment-intent.schema";
+import { lastErrorSchema } from "@/core/schemas/versions/2026-11-26/api/payment-intent.schema";
 import {
 	PUBLISHED_PROVIDER,
 	publishedProviderSchema,
-} from "@/core/schemas/versions/2026-08-27/api/published-provider";
+} from "@/core/schemas/versions/2026-11-26/api/published-provider";
 import type { PaymentAttemptRecord } from "@/core/types/context";
 import type { DbPaymentIntent } from "@/core/types/db/schema/db";
 import {
@@ -92,39 +92,11 @@ export const stripIntentInternalMetadata = (
 	return result;
 };
 
-export const attemptProviderTransactionId = (
-	attempt: Pick<PaymentAttemptRecord, "provider_reference" | "raw"> | undefined,
-): string | null => {
-	if (!attempt) return null;
-	return (
-		attempt.provider_reference ??
-		heldReferenceSchema.parse(attempt.raw).held_provider_reference ??
-		null
-	);
-};
-
-export const attemptProviderMetadata = (
-	attempt:
-		| Pick<PaymentAttemptRecord, "raw" | "flow" | "provider_reference">
-		| undefined,
-): JsonObject | null => {
-	if (!attempt) return null;
-	const result: JsonObject = {};
-	if (attempt.raw !== null && attempt.raw !== undefined) {
-		const parsed = jsonObjectSchema.parse(attempt.raw);
-		for (const [key, value] of Object.entries(parsed)) {
-			if (INTERNAL_ATTEMPT_RAW_KEYS.has(key)) continue;
-			result[key] = value;
-		}
-	}
-	if (attempt.flow === "PUSH_PROMPT" && !("checkout_request_id" in result)) {
-		const reference = attemptProviderTransactionId(attempt);
-		if (reference !== null) {
-			result.checkout_request_id = reference;
-		}
-	}
-	return Object.keys(result).length === 0 ? null : result;
-};
+export {
+	attemptLastError,
+	attemptProviderMetadata,
+	attemptProviderTransactionId,
+} from "@/core/payments/attempts/intent-provider-state";
 
 export const mergeAttemptRawWithProviderMetadata = (
 	existingRaw: PaymentAttemptRecord["raw"],
@@ -142,25 +114,6 @@ export const mergeAttemptRawWithProviderMetadata = (
 		...preserved,
 		...jsonObjectSchema.parse(providerMetadata),
 	};
-};
-
-export const attemptLastError = (
-	attempt: Pick<PaymentAttemptRecord, "last_error"> | undefined,
-): PaymentError | null => {
-	if (
-		!attempt ||
-		attempt.last_error === null ||
-		attempt.last_error === undefined
-	) {
-		return null;
-	}
-	const parsed = lastErrorSchema.safeParse(attempt.last_error);
-	if (parsed.success) {
-		// SAFETY: lastErrorSchema matches PaymentError's persisted JSON shape.
-		return parsed.data as PaymentError;
-	}
-	// SAFETY: payment_attempts.last_error is persisted only by Senly error writers.
-	return attempt.last_error as PaymentError;
 };
 
 export const resolvedIntentPhone = (

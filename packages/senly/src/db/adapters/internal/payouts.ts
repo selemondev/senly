@@ -3,6 +3,7 @@ import { ProviderRequestStatus } from "@senly/machines";
 import { PayoutStatus } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
+import { objectMode } from "@/core/db/adapters/internal/adapter-shared";
 import type { AdapterOperations } from "@/core/db/hooks";
 import { addPrefix, toUnix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -37,9 +38,13 @@ export interface PayoutMethodDeps {
 	customerTestClockId: (customerId: string) => Promise<string | null>;
 	createTimestampPair: () => { created_at: Date; updated_at: Date };
 	now: () => Date;
+	runningPaymentMode?: () => "live" | "test" | "none";
 }
 
-export const payoutResponse = (result: DbPayout): PayoutRecord => ({
+export const payoutResponse = (
+	result: DbPayout,
+	runningMode?: () => "live" | "test" | "none",
+): PayoutRecord => ({
 	id: addPrefix("payouts", result.id),
 	object: "payout" as const,
 	customer_id: addPrefix("customers", result.customer_id),
@@ -64,6 +69,7 @@ export const payoutResponse = (result: DbPayout): PayoutRecord => ({
 	canceled_at: toUnix(result.canceled_at),
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
+	mode: objectMode(result.test_clock_id, runningMode),
 	test_clock_id: result.test_clock_id
 		? addPrefix("test_clocks", result.test_clock_id)
 		: null,
@@ -74,6 +80,8 @@ export const createPayoutMethods = (
 ): Pick<InternalAdapter, PayoutMethodKeys> => {
 	const { create, findOne, findMany, update, updateMany, sumBy } = deps.ops;
 	const cursorPage = createCursorPager(deps.ops);
+	const toPayout = (row: DbPayout) =>
+		payoutResponse(row, deps.runningPaymentMode);
 
 	return {
 		createPayout: async (payout) => {
@@ -94,7 +102,7 @@ export const createPayoutMethods = (
 				test_clock_id: await deps.customerTestClockId(payout.customer_id),
 				...deps.createTimestampPair(),
 			});
-			return payoutResponse(result);
+			return toPayout(result);
 		},
 
 		findPayoutSendState: async (payoutId) => {
@@ -114,14 +122,14 @@ export const createPayoutMethods = (
 			const result = await findOne("payouts", [
 				{ field: "id", value: payoutId },
 			]);
-			return result ? payoutResponse(result) : null;
+			return result ? toPayout(result) : null;
 		},
 
 		findPayoutByIdempotencyKey: async (key) => {
 			const result = await findOne("payouts", [
 				{ field: "idempotency_key", value: key },
 			]);
-			return result ? payoutResponse(result) : null;
+			return result ? toPayout(result) : null;
 		},
 
 		findPayoutByOriginatorConversationId: async (originatorConversationId) => {
@@ -131,7 +139,7 @@ export const createPayoutMethods = (
 					value: originatorConversationId,
 				},
 			]);
-			return result ? payoutResponse(result) : null;
+			return result ? toPayout(result) : null;
 		},
 
 		lockPayout: async (payoutId) => {
@@ -140,7 +148,7 @@ export const createPayoutMethods = (
 				[{ field: "id", value: payoutId }],
 				{ limit: 1, lock: "update" },
 			);
-			return row ? payoutResponse(row) : null;
+			return row ? toPayout(row) : null;
 		},
 
 		lockPayoutLimit: async (currency) =>
@@ -188,7 +196,7 @@ export const createPayoutMethods = (
 				],
 				{ limit, sortBy: { field: "updated_at", direction: "asc" } },
 			);
-			return rows.map(payoutResponse);
+			return rows.map(toPayout);
 		},
 
 		touchProcessingPayouts: async (payoutIds) => {
@@ -210,7 +218,7 @@ export const createPayoutMethods = (
 				data,
 			);
 			if (!result) throw new Error(`Payout ${payoutId} not found`);
-			return payoutResponse(result);
+			return toPayout(result);
 		},
 
 		updatePayoutStatusIfCurrent: async (payoutId, currentStatuses, data) => {
@@ -222,7 +230,7 @@ export const createPayoutMethods = (
 				],
 				data,
 			);
-			return result ? payoutResponse(result) : null;
+			return result ? toPayout(result) : null;
 		},
 
 		listPayouts: async (limit, startingAfter, endingBefore, where) => {
@@ -251,7 +259,7 @@ export const createPayoutMethods = (
 			});
 			return {
 				object: "list" as const,
-				data: rows.map(payoutResponse),
+				data: rows.map(toPayout),
 				has_more: hasMore,
 			};
 		},

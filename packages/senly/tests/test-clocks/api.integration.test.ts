@@ -362,7 +362,7 @@ describe.skipIf(unavailable !== null)(
 			const clock = await createClock();
 			expectApiError(
 				await request("POST", `/test_clocks/${clock.id}/outcomes`, {
-					outcomes: [{ kind: "payment", outcome: "maybe" }],
+					outcomes: [{ kind: "payment", network: "mpesa", outcome: "maybe" }],
 				}),
 				400,
 				"INVALID_TEST_CLOCK_OUTCOME",
@@ -373,29 +373,38 @@ describe.skipIf(unavailable !== null)(
 				`/test_clocks/${clock.id}/outcomes`,
 				{
 					outcomes: [
-						{ kind: "payment", outcome: "insufficient_funds" },
-						{ kind: "refund", outcome: "success" },
+						{
+							kind: "payment",
+							network: "mpesa",
+							outcome: "insufficient_funds",
+						},
+						{ kind: "refund", network: "mpesa", outcome: "success" },
 					],
 				},
 			);
 			expect(queued.status).toBe(200);
 			expect(queued.json).toMatchObject({
 				outcome_queue: [
-					{ kind: "payment", outcome: "insufficient_funds" },
-					{ kind: "refund", outcome: "success" },
+					{
+						kind: "payment",
+						network: "mpesa",
+						outcome: "insufficient_funds",
+					},
+					{ kind: "refund", network: "mpesa", outcome: "success" },
 				],
 			});
 		});
 
-		it("pays a clock's invoice by paybill and refuses a real-time customer's account", async () => {
+		it("pays a clock's invoice by transfer and refuses a real-time customer's account", async () => {
 			const clock = await createClock();
 			const realTime = await seedCustomer();
 			await seedOpenInvoice(realTime.id, "INVREAL0001", 10_000);
 			expectApiError(
-				await request("POST", `/test_clocks/${clock.id}/paybill`, {
+				await request("POST", `/test_clocks/${clock.id}/transfers`, {
+					network: "mpesa",
 					account: "INVREAL0001",
 					amount: 10_000,
-					phone: "254708000001",
+					payer: "254708000001",
 				}),
 				400,
 				"TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK",
@@ -406,10 +415,11 @@ describe.skipIf(unavailable !== null)(
 				},
 			);
 			expectApiError(
-				await request("POST", `/test_clocks/${clock.id}/paybill`, {
+				await request("POST", `/test_clocks/${clock.id}/transfers`, {
+					network: "mpesa",
 					account: " INVREAL0001",
 					amount: 10_000,
-					phone: "254708000001",
+					payer: "254708000001",
 				}),
 				400,
 				"TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK",
@@ -421,10 +431,11 @@ describe.skipIf(unavailable !== null)(
 			);
 			const outsideReference = realTime.account_reference ?? "";
 			expectApiError(
-				await request("POST", `/test_clocks/${clock.id}/paybill`, {
+				await request("POST", `/test_clocks/${clock.id}/transfers`, {
+					network: "mpesa",
 					account: outsideReference,
 					amount: 10_000,
-					phone: "254708000001",
+					payer: "254708000001",
 				}),
 				400,
 				"TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK",
@@ -445,16 +456,18 @@ describe.skipIf(unavailable !== null)(
 
 			const clocked = await seedCustomer(clock.id);
 			const invoice = await seedOpenInvoice(clocked.id, "INVCLOCK001", 10_000);
-			const paid = await request("POST", `/test_clocks/${clock.id}/paybill`, {
+			const paid = await request("POST", `/test_clocks/${clock.id}/transfers`, {
+				network: "mpesa",
 				account: "INVCLOCK001",
 				amount: 10_000,
-				phone: "254708000001",
+				payer: "254708000001",
 			});
 			expect(paid.status).toBe(200);
 			expect(paid.json).toMatchObject({
+				network: "mpesa",
 				trans_id: expect.any(String),
 				accepted: true,
-				result_code: "0",
+				provider_code: "0",
 				matched: true,
 				invoice_id: invoice.id,
 			});
@@ -469,17 +482,19 @@ describe.skipIf(unavailable !== null)(
 
 			const unknown = await request(
 				"POST",
-				`/test_clocks/${clock.id}/paybill`,
+				`/test_clocks/${clock.id}/transfers`,
 				{
+					network: "mpesa",
 					account: "NOSUCHACCOUNT",
 					amount: 500,
-					phone: "254708000001",
+					payer: "254708000001",
 				},
 			);
 			expect(unknown.status).toBe(200);
 			expect(unknown.json).toMatchObject({
+				network: "mpesa",
 				accepted: false,
-				result_code: "C2B00012",
+				provider_code: "C2B00012",
 				matched: false,
 				invoice_id: null,
 			});

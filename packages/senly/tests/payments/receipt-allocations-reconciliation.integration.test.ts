@@ -87,7 +87,7 @@ const settleContextFor = (
 	options: {} as PaymentContext["options"],
 	// SAFETY: silentLogger implements the debug/info/warn/error logger methods settleReceipt and invoice settlement invoke.
 	logger: silentLogger as never,
-	version: "2026-08-27",
+	version: "2026-11-26",
 });
 
 const setLedgerCreatedAt = async (
@@ -115,7 +115,7 @@ const runDoctorReceiptsCheck = async (
 	try {
 		await writeFile(
 			join(dir, "billing.ts"),
-			`import { compileSenlySchemaAtVersion } from ${JSON.stringify(registryModule)};\nexport const billing = { $schema: compileSenlySchemaAtVersion("2026-08-27"), options: { database: {} } };\n`,
+			`import { compileSenlySchemaAtVersion } from ${JSON.stringify(registryModule)};\nexport const billing = { $schema: compileSenlySchemaAtVersion("2026-11-26"), options: { database: {} } };\n`,
 		);
 		const db: Database = {
 			dialect: "postgres",
@@ -414,7 +414,7 @@ describe.skipIf(skip !== null)(
 						receiptId: addPrefix("payment_receipts", receiptRow.id),
 						customerId: customerA.id,
 					},
-					{ apiVersion: "2026-08-27", requestId: "req_credit_1" },
+					{ apiVersion: "2026-11-26", requestId: "req_credit_1" },
 				),
 			);
 
@@ -436,7 +436,7 @@ describe.skipIf(skip !== null)(
 						actor: "ops@senly.dev",
 						note: "Credited wrong customer account reference",
 					},
-					{ apiVersion: "2026-08-27", requestId: "req_reassign_1" },
+					{ apiVersion: "2026-11-26", requestId: "req_reassign_1" },
 				),
 			);
 
@@ -529,7 +529,7 @@ describe.skipIf(skip !== null)(
 						note: "Retry same reassignment key",
 						idempotencyKey: "reassign-k1",
 					},
-					{ apiVersion: "2026-08-27", requestId: "req_reassign_k1_first" },
+					{ apiVersion: "2026-11-26", requestId: "req_reassign_k1_first" },
 				),
 			).catch(() => null);
 			expect(replayed).toBeNull();
@@ -556,7 +556,7 @@ describe.skipIf(skip !== null)(
 					kit.internalAdapter,
 					kit.adapter,
 					{ receiptId: publicReceiptId, customerId: customerA.id },
-					{ apiVersion: "2026-08-27", requestId: "req_chain_credit" },
+					{ apiVersion: "2026-11-26", requestId: "req_chain_credit" },
 				),
 			);
 
@@ -571,7 +571,7 @@ describe.skipIf(skip !== null)(
 						note: "Move A to B",
 						idempotencyKey: "k1",
 					},
-					{ apiVersion: "2026-08-27", requestId: "req_chain_ab" },
+					{ apiVersion: "2026-11-26", requestId: "req_chain_ab" },
 				),
 			);
 			expect(first.created).toBe(true);
@@ -589,7 +589,7 @@ describe.skipIf(skip !== null)(
 							note: "Move A to B",
 							idempotencyKey: "k1",
 						},
-						{ apiVersion: "2026-08-27", requestId: "req_chain_ab_retry" },
+						{ apiVersion: "2026-11-26", requestId: "req_chain_ab_retry" },
 					),
 			);
 			expect(immediateRetry.created).toBe(false);
@@ -609,7 +609,7 @@ describe.skipIf(skip !== null)(
 						note: "Move B to C",
 						idempotencyKey: "k2",
 					},
-					{ apiVersion: "2026-08-27", requestId: "req_chain_bc" },
+					{ apiVersion: "2026-11-26", requestId: "req_chain_bc" },
 				),
 			);
 			expect(second.created).toBe(true);
@@ -628,7 +628,7 @@ describe.skipIf(skip !== null)(
 							note: "Move A to B",
 							idempotencyKey: "k1",
 						},
-						{ apiVersion: "2026-08-27", requestId: "req_chain_ab_late_retry" },
+						{ apiVersion: "2026-11-26", requestId: "req_chain_ab_late_retry" },
 					),
 			);
 			expect(replayK1AfterC.created).toBe(false);
@@ -731,7 +731,7 @@ describe.skipIf(skip !== null)(
 						amount: 10_000,
 						receipt: null,
 					},
-					{ apiVersion: "2026-08-27", requestId: "req_stk_dup_live" },
+					{ apiVersion: "2026-11-26", requestId: "req_stk_dup_live" },
 				),
 			);
 			expect(booked).not.toBeNull();
@@ -842,7 +842,7 @@ describe.skipIf(skip !== null)(
 						receipt: usdReceipt!,
 						autoRefund: false,
 					},
-					{ apiVersion: "2026-08-27", requestId: "req_dup_usd" },
+					{ apiVersion: "2026-11-26", requestId: "req_dup_usd" },
 				),
 			).rejects.toMatchObject({ errorCode: "CURRENCY_MISMATCH" });
 			expect(
@@ -870,7 +870,7 @@ describe.skipIf(skip !== null)(
 						receipt: kesReceipt!,
 						autoRefund: false,
 					},
-					{ apiVersion: "2026-08-27", requestId: "req_dup_race_1" },
+					{ apiVersion: "2026-11-26", requestId: "req_dup_race_1" },
 				),
 				bookDuplicateSuccess(
 					{ adapter: kit.adapter, internalAdapter: kit.internalAdapter },
@@ -879,7 +879,7 @@ describe.skipIf(skip !== null)(
 						receipt: kesReceipt!,
 						autoRefund: false,
 					},
-					{ apiVersion: "2026-08-27", requestId: "req_dup_race_2" },
+					{ apiVersion: "2026-11-26", requestId: "req_dup_race_2" },
 				),
 			]);
 			const winners = [firstResult, secondResult].filter(Boolean);
@@ -961,7 +961,7 @@ describe.skipIf(skip !== null)(
 						receipt: dupReceipt!,
 						autoRefund: true,
 					},
-					{ apiVersion: "2026-08-27", requestId: "req_dup_1" },
+					{ apiVersion: "2026-11-26", requestId: "req_dup_1" },
 				),
 			);
 			expect(booking).not.toBeNull();

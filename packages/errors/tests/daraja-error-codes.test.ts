@@ -16,7 +16,7 @@ describe("Daraja result code mapping", () => {
 		expect(error.definition.statusCode).toBe(402);
 		expect(error.definition.type).toBe("PAYMENT_ERROR");
 		expect(error.error.action).toBe(
-			"Show the customer message and offer a new payment.",
+			"Show the customer message and offer a new attempt.",
 		);
 		expect(error.error.url).toBe("https://senly.dev/docs/errors/invalid-pin");
 	});

@@ -10,7 +10,7 @@ import {
 	calculateDiscountAmount,
 	stackDiscounts,
 } from "@/core/discounts/stack";
-import { discountCreateColumns } from "@/core/schemas/versions/2026-08-27/api/discount.schema";
+import { discountCreateColumns } from "@/core/schemas/versions/2026-11-26/api/discount.schema";
 import { PRICING_ORDER_VECTORS } from "@/test-support/pricing-order-vectors";
 
 const save10: DiscountWithAmounts = {
@@ -130,7 +130,7 @@ describe("discountAmountsIn", () => {
 });
 
 describe("discountCreateColumns", () => {
-	test("maps 2026-08-27 inputs to percent_off, amount_off and currency", () => {
+	test("maps 2026-11-26 inputs to percent_off, amount_off and currency", () => {
 		expect(
 			discountCreateColumns({
 				type: "PERCENTAGE",

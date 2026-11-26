@@ -53,8 +53,8 @@ describe.skipIf(skip !== null)(
 				{
 					intent,
 					paymentMethod: {
-						provider: intent.provider,
-						phone: intent.phone_number,
+						provider: "DARAJA",
+						phone: "254712345678",
 					},
 				},
 			).then((route) => `routed ${route.network.id}`, outcome);

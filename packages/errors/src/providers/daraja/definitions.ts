@@ -485,7 +485,7 @@ export const MPESA_ERROR_DEFINITIONS = {
 		action:
 			"Check the server logs for this payout, then create a new payout for the recipient.",
 		agent: {
-			retry: "new_payment",
+			retry: "new_request",
 			needs_customer: false,
 			instruction:
 				"Create a new payout with a new Idempotency-Key after checking that GET /payouts/:id is FAILED.",

@@ -48,6 +48,9 @@ export const createRefundsMethods = (
 		updateMany,
 	} = ctx;
 
+	const toRefund = (row: Parameters<typeof refundResponse>[0]) =>
+		refundResponse(row, ctx.options.runningPaymentMode);
+
 	return {
 		createRefund: async (refund: {
 			payment_intent_id: string;
@@ -111,7 +114,7 @@ export const createRefundsMethods = (
 				metadata: refund.metadata ?? {},
 				...timestamps,
 			});
-			return refundResponse(result);
+			return toRefund(result);
 		},
 
 		findRefundSendState: async (refundId: string) => {
@@ -132,7 +135,7 @@ export const createRefundsMethods = (
 				{ field: "id", value: refundId },
 			]);
 			if (!result) return null;
-			return refundResponse(result);
+			return toRefund(result);
 		},
 
 		findRefundByIdempotencyKey: async (key: string) => {
@@ -140,7 +143,7 @@ export const createRefundsMethods = (
 				{ field: "idempotency_key", value: key },
 			]);
 			if (!result) return null;
-			return refundResponse(result);
+			return toRefund(result);
 		},
 
 		findRefundByProviderReference: async (providerReference: string) => {
@@ -148,7 +151,7 @@ export const createRefundsMethods = (
 				{ field: "provider_reference", value: providerReference },
 			]);
 			if (!result) return null;
-			return refundResponse(result);
+			return toRefund(result);
 		},
 
 		findRefundsByPaymentIntent: async (paymentIntentId: string) => {
@@ -163,7 +166,7 @@ export const createRefundsMethods = (
 						sortBy: { field: "id", direction: "asc" },
 					},
 				);
-				refunds.push(...page.map(refundResponse));
+				refunds.push(...page.map(toRefund));
 				if (page.length < REFUND_PAGE_SIZE) return refunds;
 			}
 		},
@@ -211,7 +214,7 @@ export const createRefundsMethods = (
 				[{ field: "id", value: refundId }],
 				{ limit: 1, lock: "update" },
 			);
-			return row ? refundResponse(row) : null;
+			return row ? toRefund(row) : null;
 		},
 
 		findStaleProcessingRefunds: async (before, limit) => {
@@ -227,7 +230,7 @@ export const createRefundsMethods = (
 					sortBy: { field: "updated_at", direction: "asc" },
 				},
 			);
-			return results.map(refundResponse);
+			return results.map(toRefund);
 		},
 
 		touchProcessingRefunds: async (refundIds) => {
@@ -263,7 +266,7 @@ export const createRefundsMethods = (
 			if (!result) {
 				throw new Error(`Refund ${refundId} not found`);
 			}
-			return refundResponse(result);
+			return toRefund(result);
 		},
 
 		updateRefundStatusIfCurrent: async (
@@ -290,7 +293,7 @@ export const createRefundsMethods = (
 				],
 				data,
 			);
-			return result ? refundResponse(result) : null;
+			return result ? toRefund(result) : null;
 		},
 
 		listRefunds: async (
@@ -351,7 +354,7 @@ export const createRefundsMethods = (
 
 			return {
 				object: "list" as const,
-				data: results.map(refundResponse),
+				data: results.map(toRefund),
 				has_more: hasMore,
 			};
 		},

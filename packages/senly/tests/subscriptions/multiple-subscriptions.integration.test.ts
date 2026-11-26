@@ -93,7 +93,11 @@ describe.skipIf(skip !== null)(
 		) => {
 			await app.context.internalAdapter.pushTestClockOutcomes(
 				clockId,
-				outcomes.map((outcome) => ({ kind: "payment" as const, outcome })),
+				outcomes.map((outcome) => ({
+					kind: "payment" as const,
+					network: "mpesa",
+					outcome,
+				})),
 			);
 		};
 

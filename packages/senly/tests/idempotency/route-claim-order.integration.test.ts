@@ -173,14 +173,14 @@ describe.skipIf(skip !== null)(
 			};
 			context = {
 				options: {
-					version: "2026-08-27",
+					version: "2026-11-26",
 					redis: {
 						get: async () => null,
 						consumeAll: async (limits: unknown[]) =>
 							limits.map(() => ({ admitted: true, reset: 0 })),
 					},
 				},
-				version: "2026-08-27",
+				version: "2026-11-26",
 				appName: "test",
 				secret: "test-instance-secret-0123456789abcdef",
 				baseURL: "https://merchant.example.com",

@@ -267,7 +267,11 @@ describe.skipIf(skip !== null)(
 				"update invoices set payment_intent_id = $2 where id = $1",
 				[invoiceId, id],
 			);
-			stkPhone.set(checkoutRequestId, intent.phone_number.replace("+", ""));
+			const payer = await kit.internalAdapter.findPaymentIntentPayer(id);
+			stkPhone.set(
+				checkoutRequestId,
+				(payer?.phone_number ?? "").replace("+", ""),
+			);
 			return { id, checkoutRequestId, round };
 		};
 
@@ -1164,11 +1168,14 @@ describe.skipIf(skip !== null)(
 			);
 
 			const paid = await kit.internalAdapter.findPaymentIntentById(stk.id);
+			const paidAttempt = (
+				await kit.internalAdapter.findLatestPaymentAttempts([stk.id])
+			).get(stk.id);
 			expect({
 				status: paid?.status,
-				reference: paid?.provider_transaction_id,
-				metadata: paid?.provider_metadata,
-				lastError: paid?.last_error?.code,
+				reference: paidAttempt?.provider_reference ?? null,
+				metadata: paidAttempt?.raw ?? null,
+				lastError: paid?.latest_attempt?.last_error?.code,
 			}).toMatchObject({
 				status: PaymentIntentStatus.SUCCEEDED,
 				reference: first,
@@ -1344,7 +1351,9 @@ describe.skipIf(skip !== null)(
 				expect(await receiptHolder("QKSTK00041")).toBe(stk.id);
 				expect(
 					stkReceiptNumber(
-						(await kit.internalAdapter.findPaymentIntentById(stk.id))!,
+						(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
+							stk.id,
+						)!,
 					),
 				).toBe("QKSTK00041");
 				expect(await invoiceRow(invoice.id)).toMatchObject({
@@ -1449,7 +1458,9 @@ describe.skipIf(skip !== null)(
 				}
 				expect(
 					stkReceiptNumber(
-						(await kit.internalAdapter.findPaymentIntentById(stk.id))!,
+						(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
+							stk.id,
+						)!,
 					),
 				).toBe(paidReceiptStored ? "QKSTK00051" : null);
 				const capturedBefore = await capturedMinor();
@@ -2501,7 +2512,9 @@ describe.skipIf(skip !== null)(
 			);
 			expect(
 				stkReceiptNumber(
-					(await kit.internalAdapter.findPaymentIntentById(stk.id))!,
+					(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
+						stk.id,
+					)!,
 				),
 			).toBe("QKPULLED01");
 			expect(await receiptHolder("QKPULLED01")).toBe(stk.id);

@@ -136,7 +136,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			if (!confirmed) throw new Error("the intent could not be confirmed");
 			const route = await resolveConfirm(h.context, {
 				intent: { ...confirmed, id: null },
-				paymentMethod: { provider: confirmed.provider, phone: PHONE },
+				paymentMethod: { provider: "DARAJA", phone: PHONE },
 			});
 			refuseQueueing();
 

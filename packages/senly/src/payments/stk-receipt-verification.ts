@@ -1,5 +1,6 @@
 import type { PublicLogger } from "@senly/logger";
 
+import { attemptProviderMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
 import {
 	isStkReceiptContradicted,
@@ -36,7 +37,13 @@ export type StkReceiptVerificationOutcome =
 
 export type StkReceiptVerificationDeps = {
 	internalAdapter: Pick<InternalAdapter, "findPaymentIntentById"> &
-		Partial<Pick<InternalAdapter, "findPaymentReceiptByProviderTransactionId">>;
+		Partial<
+			Pick<
+				InternalAdapter,
+				| "findPaymentReceiptByProviderTransactionId"
+				| "findLatestPaymentAttempts"
+			>
+		>;
 	queues: InternalQueues;
 	redis: Pick<RedisClient, "get" | "set">;
 	client: Pick<DarajaClient, "transactionStatusQuery">;
@@ -56,7 +63,17 @@ export const verifyStkReceipt = async (
 	const intent = await deps.internalAdapter.findPaymentIntentById(
 		job.callback.payment_intent_id,
 	);
-	if (!intent || stkReceiptNumber(intent)) return "settled";
+	if (!intent) return "settled";
+	const latestAttempt = (
+		await deps.internalAdapter.findLatestPaymentAttempts?.([intent.id])
+	)?.get(intent.id);
+	if (
+		stkReceiptNumber({
+			provider_metadata: attemptProviderMetadata(latestAttempt),
+		})
+	) {
+		return "settled";
+	}
 	if (await isStkReceiptContradicted(deps.redis, intent.id, receipt)) {
 		return "contradicted";
 	}

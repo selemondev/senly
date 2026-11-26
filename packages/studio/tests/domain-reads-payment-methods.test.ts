@@ -258,7 +258,7 @@ describe.skipIf(skip !== null)(
 					`insert into events
 					 (id, type, data, object_type, object_id, api_version, idempotency_key,
 					  delivery_count, successful_deliveries, failed_deliveries, created_at)
-					 values ($1, $2, '{}'::jsonb, 'payment_method', $3, '2026-08-27', $4, 0, 0, 0, $5)`,
+					 values ($1, $2, '{}'::jsonb, 'payment_method', $3, '2026-11-26', $4, 0, 0, 0, $5)`,
 					[
 						event.id,
 						event.type,

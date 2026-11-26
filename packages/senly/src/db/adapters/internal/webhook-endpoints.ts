@@ -181,7 +181,7 @@ export const createWebhookEndpointsMethods = (
 				1,
 			);
 			if (consecutiveFailures === null) return null;
-			await update(
+			const firstFailure = await update(
 				"webhook_endpoints",
 				[
 					{ field: "id", value: endpointId },
@@ -189,13 +189,17 @@ export const createWebhookEndpointsMethods = (
 				],
 				{ failing_since: now },
 			);
-			const row = await findOne("webhook_endpoints", [
-				{ field: "id", value: endpointId },
-			]);
+			const row =
+				firstFailure ??
+				(await findOne("webhook_endpoints", [
+					{ field: "id", value: endpointId },
+				]));
 			if (!row?.failing_since) return null;
 			return {
 				consecutive_failures: consecutiveFailures,
 				failing_since: row.failing_since,
+				became_failing: firstFailure !== null,
+				endpoint: webhookEndpointResponse(row),
 			};
 		},
 

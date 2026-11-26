@@ -33,10 +33,11 @@ export const seedStkPrompt = async (
 	options: { superseded?: boolean; key?: string; phoneNumber?: string } = {},
 ) => {
 	const intent = await intentOf(stores, paymentIntentId);
+	const payer = await stores.internalAdapter.findPaymentIntentPayer(intent.id);
 	await recordStkAttemptPrompt(stores, intent, options.key, {
 		checkoutRequestId,
 		merchantRequestId: `mr_${checkoutRequestId}`,
-		phoneNumber: options.phoneNumber ?? intent.phone_number,
+		phoneNumber: options.phoneNumber ?? payer?.phone_number ?? "",
 		superseded: options.superseded === true,
 	});
 };

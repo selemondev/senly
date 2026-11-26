@@ -37,7 +37,7 @@ import { integrationUnavailableReason } from "@/test-support/mysql-harness";
 import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
-const WRITER = { apiVersion: "2026-08-27", requestId: "req_per_currency" };
+const WRITER = { apiVersion: "2026-11-26", requestId: "req_per_currency" };
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 	"per-currency balances, conditional debits, drift guard and payout daily limit lock on %s",
@@ -155,13 +155,13 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			});
 			const context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
-					version: "2026-08-27",
+					version: "2026-11-26",
 					redis,
 					payouts: {
 						dailyLimit: [{ amount: 5_000, currency: Currency.KES }],
 					},
 				},
-				version: "2026-08-27",
+				version: "2026-11-26",
 				appName: "TestApp",
 				baseURL: "https://example.com",
 				tunnelURL: "",

@@ -167,8 +167,8 @@ const buildCtx = (
 		namespace: "github",
 		appName: "Test",
 		baseURL: "https://host/api/billing",
-		version: "2026-08-27",
-		options: { secret: SECRET, version: "2026-08-27" },
+		version: "2026-11-26",
+		options: { secret: SECRET, version: "2026-11-26" },
 		adapter: tx.adapter,
 		internalAdapter,
 		runtimeEvents: { emit: (event: unknown) => event },
@@ -252,7 +252,7 @@ describe("github oauthCallback", () => {
 		const res = (await endpoint({
 			query: { code: "auth-code", state },
 			headers,
-			context: { options: { version: "2026-08-27" } },
+			context: { options: { version: "2026-11-26" } },
 			asResponse: true,
 		})) as Response;
 
@@ -322,7 +322,7 @@ describe("github oauthCallback", () => {
 		const res = (await endpointTree.oauthCallback({
 			query: { code: "auth-code", state },
 			headers,
-			context: { options: { version: "2026-08-27" } },
+			context: { options: { version: "2026-11-26" } },
 			asResponse: true,
 		})) as Response;
 
@@ -356,7 +356,7 @@ describe("github oauthCallback", () => {
 		const res = (await endpointTree.oauthCallback({
 			query: { code: "auth-code", state },
 			headers,
-			context: { options: { version: "2026-08-27" } },
+			context: { options: { version: "2026-11-26" } },
 			asResponse: true,
 		})) as Response;
 
@@ -387,7 +387,7 @@ describe("github oauthCallback", () => {
 		const endpoint = endpointTree.oauthCallback;
 		const res = (await endpoint({
 			query: { code: "auth-code", state: "not-a-valid-signed-state" },
-			context: { options: { version: "2026-08-27" } },
+			context: { options: { version: "2026-11-26" } },
 			asResponse: true,
 		})) as Response;
 
@@ -422,7 +422,7 @@ describe("github oauthCallback", () => {
 		const res = (await endpoint({
 			query: { code: "auth-code", state: staleState },
 			headers,
-			context: { options: { version: "2026-08-27" } },
+			context: { options: { version: "2026-11-26" } },
 			asResponse: true,
 		})) as Response;
 
@@ -454,7 +454,7 @@ describe("GitHub OAuth browser binding", () => {
 			endpointTree.oauthCallback({
 				query: { code: code ?? undefined, state },
 				headers,
-				context: { options: { version: "2026-08-27" } },
+				context: { options: { version: "2026-11-26" } },
 				asResponse: true,
 			}) as Promise<Response>;
 		return { endpointTree, portalToken, callback, calls, upserts };
@@ -464,7 +464,7 @@ describe("GitHub OAuth browser binding", () => {
 		const { endpointTree, portalToken, callback, upserts } = setup();
 		const res = (await endpointTree.connect({
 			query: { token: portalToken },
-			context: { options: { version: "2026-08-27" } },
+			context: { options: { version: "2026-11-26" } },
 			asResponse: true,
 		})) as Response;
 
@@ -1703,7 +1703,7 @@ describe("github reconnect", () => {
 		await endpointTree.oauthCallback({
 			query: { code: "auth-code", state },
 			headers,
-			context: { options: { version: "2026-08-27" } },
+			context: { options: { version: "2026-11-26" } },
 			asResponse: true,
 		});
 
@@ -1862,7 +1862,7 @@ describe("github listRepositories endpoint", () => {
 		const endpointTree = plugin.endpoints?.(ctx);
 		if (!endpointTree) throw new Error("missing GitHub endpoints");
 		return endpointTree.listRepositories({
-			context: { options: { version: "2026-08-27" } },
+			context: { options: { version: "2026-11-26" } },
 		} as never);
 	};
 

@@ -20,6 +20,7 @@ import {
 } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
+import { providerOfIntent } from "@/core/payments/attempts/intent-provider-state";
 import { postSettledRefund } from "@/core/payments/refund-ledger";
 import { sumRefundAmountHeld } from "@/core/payments/refund-reversal-claim";
 import type {
@@ -175,12 +176,13 @@ export const recordExternalReversal = async (
 							amount,
 						);
 
+			const intentProvider = await providerOfIntent(internalAdapter, intent.id);
 			const refund = await internalAdapter.createRefund({
 				payment_intent_id: intent.id,
 				customer_id: intent.customer_id,
 				amount,
 				currency: intent.currency,
-				provider: intent.provider,
+				provider: intentProvider,
 				from_balance: fromBalance > 0,
 				description: "M-PESA reversal made outside Senly",
 				external_reversal: {

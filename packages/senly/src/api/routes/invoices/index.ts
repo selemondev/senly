@@ -1508,6 +1508,14 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								400,
 							);
 						}
+						const paymentMethodPayer =
+							await ctx.context.internalAdapter.findPaymentMethodPayer(
+								effectivePaymentMethodId,
+							);
+						const paymentMethodPhone =
+							paymentMethodPayer?.payer?.type === "phone"
+								? paymentMethodPayer.payer.value
+								: "";
 						ctx.context.paymentRegistry.assertActive(
 							paymentMethod.provider,
 							"operator",
@@ -1569,7 +1577,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							},
 							paymentMethod: {
 								provider: paymentMethod.provider,
-								phone: paymentMethod.phone_number,
+								phone: paymentMethodPhone,
 							},
 							audience: "operator",
 						});
@@ -1662,7 +1670,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 
 						await consumeStkPromptAllowance(ctx.context, {
 							paymentLinkId: existing.id,
-							phoneNumber: paymentMethod.phone_number,
+							phoneNumber: paymentMethodPhone,
 							testClockId: customer.test_clock_id,
 						});
 
@@ -1763,7 +1771,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 											(await internalAdapter.createPaymentIntent({
 												amount: chargeAmount,
 												currency: current.currency,
-												phone_number: paymentMethod.phone_number,
+												phone_number: paymentMethodPhone,
 												customer_id: current.customer_id,
 												provider: "DARAJA",
 												description:
@@ -1831,7 +1839,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							intent: paymentIntent,
 							paymentMethod: {
 								provider: paymentMethod.provider,
-								phone: paymentMethod.phone_number,
+								phone: paymentMethodPhone,
 							},
 							audience: "operator",
 						});
@@ -1847,14 +1855,16 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 									await ctx.context.internalAdapter.lockInvoice(id);
 									let paymentIntentForConfirmation = paymentIntent;
 
-									if (
-										paymentIntent.phone_number !== paymentMethod.phone_number
-									) {
+									const intentPayer =
+										await ctx.context.internalAdapter.findPaymentIntentPayer(
+											paymentIntent.id,
+										);
+									if (intentPayer?.phone_number !== paymentMethodPhone) {
 										paymentIntentForConfirmation =
 											await ctx.context.internalAdapter.updatePaymentIntent(
 												paymentIntent.id,
 												{
-													phone_number: paymentMethod.phone_number,
+													phone_number: paymentMethodPhone,
 												},
 											);
 									}

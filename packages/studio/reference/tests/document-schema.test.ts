@@ -6,7 +6,7 @@ const document = {
 	openapi: "3.1.0",
 	info: {
 		title: "Acme Payments API",
-		version: "2026-08-27",
+		version: "2026-11-26",
 		license: { name: "MIT" },
 	},
 	tags: [{ name: "Agents", externalDocs: { url: "https://example.test" } }],
@@ -70,7 +70,7 @@ describe("openApiDocumentSchema", () => {
 		expect(() =>
 			openApiDocumentSchema.parse({
 				openapi: "3.1.0",
-				info: { title: "Acme", version: "2026-08-27" },
+				info: { title: "Acme", version: "2026-11-26" },
 			}),
 		).toThrow();
 	});

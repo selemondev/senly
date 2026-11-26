@@ -202,7 +202,7 @@ describe.skipIf(unavailable !== null)(
 				{ timeout: 30_000, interval: 100 },
 			);
 			expect(intent.test_clock_id).toBe(clock.id);
-			expect(intent.last_error).toMatchObject({
+			expect(intent.latest_attempt?.last_error).toMatchObject({
 				type: "invalid_request_error",
 				code: "test_clocks_disabled",
 				message:

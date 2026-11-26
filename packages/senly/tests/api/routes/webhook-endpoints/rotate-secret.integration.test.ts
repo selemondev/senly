@@ -72,7 +72,7 @@ describe.skipIf(skip !== null)(
 					webhookEndpointCreateRequestSchema.parse({
 						url,
 						enabled_events: ["invoice.paid"],
-						api_version: "2026-08-27",
+						api_version: "2026-11-26",
 					}),
 				);
 				return { id };
@@ -83,7 +83,7 @@ describe.skipIf(skip !== null)(
 				{
 					url,
 					enabled_events: ["invoice.paid"],
-					api_version: "2026-08-27",
+					api_version: "2026-11-26",
 					...(secret ? { secret } : {}),
 				},
 			);

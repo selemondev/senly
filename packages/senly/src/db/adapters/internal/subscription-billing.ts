@@ -70,6 +70,7 @@ export const createSubscriptionBillingMethods = (
 		sweepPageSize,
 		update,
 	} = ctx;
+	const runningMode = ctx.options.runningPaymentMode;
 
 	return {
 		createRenewalInvoice: async (
@@ -325,7 +326,7 @@ export const createSubscriptionBillingMethods = (
 
 			return subscriptions.map((sub) => {
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
-				return subscriptionResponse(sub, subItems, prices);
+				return subscriptionResponse(sub, subItems, prices, runningMode);
 			});
 		},
 
@@ -420,7 +421,7 @@ export const createSubscriptionBillingMethods = (
 
 			return subscriptions.map((sub) => {
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
-				return subscriptionResponse(sub, subItems, prices);
+				return subscriptionResponse(sub, subItems, prices, runningMode);
 			});
 		},
 
@@ -498,7 +499,7 @@ export const createSubscriptionBillingMethods = (
 
 			return subscriptions.map((sub) => {
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
-				return subscriptionResponse(sub, subItems, prices);
+				return subscriptionResponse(sub, subItems, prices, runningMode);
 			});
 		},
 
@@ -585,7 +586,7 @@ export const createSubscriptionBillingMethods = (
 				],
 				{ sortBy: { field: "created_at", direction: "asc" } },
 			);
-			return buildInvoiceResponsesWithLines(invoices, findMany);
+			return buildInvoiceResponsesWithLines(invoices, findMany, runningMode);
 		},
 
 		findHeldSubscriptionCollection: async (subscriptionId, before) => {
@@ -612,10 +613,15 @@ export const createSubscriptionBillingMethods = (
 					invoice.amount_due > 0,
 			);
 			return {
-				due_drafts: await buildInvoiceResponsesWithLines(dueDrafts, findMany),
+				due_drafts: await buildInvoiceResponsesWithLines(
+					dueDrafts,
+					findMany,
+					runningMode,
+				),
 				open_charges: await buildInvoiceResponsesWithLines(
 					openCharges,
 					findMany,
+					runningMode,
 				),
 			};
 		},
@@ -638,6 +644,7 @@ export const createSubscriptionBillingMethods = (
 				paymentIntentResponse(
 					row,
 					latest.get(addPrefix("payment_intents", row.id)),
+					runningMode,
 				),
 			);
 		},
