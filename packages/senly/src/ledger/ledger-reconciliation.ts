@@ -527,7 +527,7 @@ const checkCustomerBalancePostings = async (
 				?.get(leg.sourceId);
 			if (!customerId) {
 				unresolved.push({
-					invariant: "I22_BALANCE_REDERIVATION",
+					invariant: "I25_BALANCE_REDERIVATION",
 					severity: "CRITICAL",
 					detail:
 						"CUSTOMER_BALANCE ledger entry does not resolve to a customer",
@@ -594,6 +594,49 @@ const checkCustomerBalancePostings = async (
 			.sort()
 			.join(",");
 
+	const readBalanceMarker = async () => {
+		const [balances, inFlightRefunds, inFlightPayouts] = await Promise.all([
+			readAllCustomerBalances(adapter),
+			findAll("refunds", [
+				{ field: "from_balance", value: true },
+				{
+					field: "status",
+					value: [
+						RefundStatus.PENDING,
+						RefundStatus.PROCESSING,
+						RefundStatus.FAILED,
+					],
+					operator: "in",
+				},
+			]),
+			findAll("payouts", [
+				{ field: "from_balance", value: true },
+				{
+					field: "status",
+					value: [PayoutStatus.PENDING, PayoutStatus.PROCESSING],
+					operator: "in",
+				},
+			]),
+		]);
+		return [
+			signature(balances),
+			signature(
+				inFlightRefunds.map((refund) => ({
+					customerId: String(refund.customer_id),
+					currency: String(refund.currency),
+					balance: Number(refund.amount),
+				})),
+			),
+			signature(
+				inFlightPayouts.map((payout) => ({
+					customerId: String(payout.customer_id),
+					currency: String(payout.currency),
+					balance: Number(payout.amount),
+				})),
+			),
+		].join("|");
+	};
+
 	const first = await readState();
 	const firstViolations = [
 		...first.unresolved,
@@ -602,11 +645,10 @@ const checkCustomerBalancePostings = async (
 	if (firstViolations.length === 0) return [];
 
 	const stable = await readBetweenEqualReads(
-		() => readAllCustomerBalances(adapter),
+		() => readBalanceMarker(),
 		() => readState(),
-		(left, right) => signature(left) === signature(right),
 	);
-	if (!stable) return [unstableReads("I22_BALANCE_REDERIVATION")];
+	if (!stable) return [unstableReads("I25_BALANCE_REDERIVATION")];
 	return [
 		...stable.posted.unresolved,
 		...balanceRederivation.check(stable.posted),

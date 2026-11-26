@@ -35,20 +35,20 @@ const statementsFor = (dialect: SqlDialect): StepStatement[] => [
 		sql:
 			dialect === "postgres"
 				? `insert into "customer_balances" ("customer_id", "currency", "balance") select "id", '${BASE_CURRENCY}', "balance" from "customers" on conflict ("customer_id", "currency") do nothing`
-				: `insert ignore into \`customer_balances\` (\`customer_id\`, \`currency\`, \`balance\`) select \`id\`, '${BASE_CURRENCY}', \`balance\` from \`customers\``,
+				: `insert into \`customer_balances\` (\`customer_id\`, \`currency\`, \`balance\`) select \`id\`, '${BASE_CURRENCY}', \`balance\` from \`customers\` on duplicate key update \`currency\` = \`customer_balances\`.\`currency\``,
 		done: (query) => customerBalancesFilled(query, dialect),
 	},
 	{
 		sql:
 			dialect === "postgres"
 				? `insert into "agent_authorization_policy_limits" ("policy_id", "currency", "max_amount") select "id", '${BASE_CURRENCY}', "max_amount" from "agent_authorization_policies" on conflict ("policy_id", "currency") do nothing`
-				: `insert ignore into \`agent_authorization_policy_limits\` (\`policy_id\`, \`currency\`, \`max_amount\`) select \`id\`, '${BASE_CURRENCY}', \`max_amount\` from \`agent_authorization_policies\``,
+				: `insert into \`agent_authorization_policy_limits\` (\`policy_id\`, \`currency\`, \`max_amount\`) select \`id\`, '${BASE_CURRENCY}', \`max_amount\` from \`agent_authorization_policies\` on duplicate key update \`currency\` = \`agent_authorization_policy_limits\`.\`currency\``,
 		done: (query) => policyLimitsFilled(query, dialect),
 	},
 ];
 
 export const perCurrencyBalances: MigrationStep = {
-	id: "2026-11-25-01-per-currency-balances",
+	id: "2026-11-25-03-per-currency-balances",
 	position: "after_diff",
 	tables: [
 		"customers",

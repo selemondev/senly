@@ -302,7 +302,25 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				WRITER,
 			);
 			expect(creditResult.created).toBe(true);
+			expect(creditResult.transaction.ending_balance).toBe(12_000);
 			expect(await readCustomerBalance(ops, rawId, Currency.KES)).toBe(12_500);
+
+			await expect(
+				debitBalance(
+					internalAdapter,
+					db.adapter,
+					{
+						customerId: customer.id,
+						type: "ADJUSTMENT",
+						amount: 1_000,
+						currency: Currency.KES,
+						idempotencyKey: `drift-debit-after-credit-${randomUUID()}`,
+					},
+					WRITER,
+				),
+			).rejects.toMatchObject({
+				errorCode: "CUSTOMER_BALANCE_DRIFT",
+			});
 
 			await ops.update(
 				"customer_balances",
@@ -312,6 +330,22 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				],
 				{ balance: 12_000 },
 			);
+
+			const repairedDebit = await debitBalance(
+				internalAdapter,
+				db.adapter,
+				{
+					customerId: customer.id,
+					type: "ADJUSTMENT",
+					amount: 1_000,
+					currency: Currency.KES,
+					idempotencyKey: `drift-debit-repaired-${randomUUID()}`,
+				},
+				WRITER,
+			);
+			expect(repairedDebit.created).toBe(true);
+			expect(repairedDebit.transaction.ending_balance).toBe(11_000);
+			expect(await readCustomerBalance(ops, rawId, Currency.KES)).toBe(11_000);
 		});
 
 		it("reports two balanceRederivation findings naming each customer when one is +500 and another -500", async () => {
@@ -354,7 +388,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			);
 
 			const violations = (await checkLedgerConservation(db.adapter)).filter(
-				(violation) => violation.invariant === "I22_BALANCE_REDERIVATION",
+				(violation) => violation.invariant === "I25_BALANCE_REDERIVATION",
 			);
 			const byCustomer = new Map(
 				violations.map((violation) => [

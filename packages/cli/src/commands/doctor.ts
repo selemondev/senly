@@ -1052,51 +1052,26 @@ const checkBalanceDrift = async (
 		(table) => table.name === "customer_balance_transactions",
 	);
 	if (!hasBalances || !hasTransactions) return [];
-	const { cachedRows, derivedRows } = await within(
-		database.withConnection(async (query) => ({
-			cachedRows: (
-				await query(
-					"SELECT customer_id, currency, balance FROM customer_balances",
-				)
-			).rows,
-			derivedRows: (
-				await query(
-					"SELECT customer_id, currency, SUM(amount) AS derived_balance FROM customer_balance_transactions GROUP BY customer_id, currency",
-				)
-			).rows,
-		})),
+	const rows = await within(
+		database.withConnection(
+			async (query) =>
+				(
+					await query(
+						`SELECT customer_id, currency, SUM(cached) AS cached_balance, SUM(derived) AS derived_balance FROM (SELECT customer_id, currency, balance AS cached, 0 AS derived FROM customer_balances UNION ALL SELECT customer_id, currency, 0 AS cached, amount AS derived FROM customer_balance_transactions) t GROUP BY customer_id, currency HAVING SUM(cached) <> SUM(derived) ORDER BY customer_id, currency`,
+					)
+				).rows,
+		),
 		DATABASE_TIMEOUT_MS,
 		`No answer within ${DATABASE_TIMEOUT_MS / 1000}s`,
 	);
-	const pairs = new Map<string, { customerId: string; currency: string }>();
-	const cached = new Map<string, number>();
-	const derived = new Map<string, number>();
-	const keyOf = (customerId: string, currency: string): string => {
-		const key = `${customerId}\0${currency}`;
-		if (!pairs.has(key)) pairs.set(key, { customerId, currency });
-		return key;
-	};
-	for (const row of cachedRows) {
-		const key = keyOf(String(row.customer_id), String(row.currency));
-		cached.set(key, Number(row.balance ?? 0));
-	}
-	for (const row of derivedRows) {
-		const key = keyOf(String(row.customer_id), String(row.currency));
-		derived.set(key, Number(row.derived_balance ?? 0));
-	}
-	const findings: Finding[] = [];
-	const ordered = [...pairs.entries()].sort(([, left], [, right]) =>
-		left.customerId === right.customerId
-			? left.currency.localeCompare(right.currency)
-			: left.customerId.localeCompare(right.customerId),
-	);
-	for (const [key, { customerId, currency }] of ordered) {
-		const cachedBalance = cached.get(key) ?? 0;
-		const derivedBalance = derived.get(key) ?? 0;
-		if (cachedBalance === derivedBalance) continue;
-		findings.push({
+	return rows.map((row) => {
+		const customerId = String(row.customer_id);
+		const currency = String(row.currency);
+		const cachedBalance = Number(row.cached_balance ?? 0);
+		const derivedBalance = Number(row.derived_balance ?? 0);
+		return {
 			code: "balance_drift",
-			status: "fail",
+			status: "fail" as const,
 			file: null,
 			line: null,
 			variables: [],
@@ -1104,9 +1079,8 @@ const checkBalanceDrift = async (
 			next: [],
 			docs: null,
 			userActionRequired: true,
-		});
-	}
-	return findings;
+		};
+	});
 };
 
 interface DatabaseChecks {
@@ -1211,17 +1185,31 @@ const checkDatabase = async (
 		};
 	}
 
-	const balanceDrift = await checkBalanceDrift(database, live).catch(() => []);
+	let balanceDrift: Finding[];
+	let balanceDriftError: string | null = null;
+	try {
+		balanceDrift = await checkBalanceDrift(database, live);
+	} catch (error) {
+		balanceDrift = [];
+		balanceDriftError = describeError(error);
+	}
 	const reached = withTarget(
-		balanceDrift.length > 0
+		balanceDriftError !== null
 			? {
 					id: "database",
 					status: "fail",
-					message: `Connected (${database.dialect}), ${balanceDrift.length} balance drift ${balanceDrift.length === 1 ? "finding" : "findings"}`,
-					findings: balanceDrift,
-					fix: "reconcile customer_balances against customer_balance_transactions before retrying debits",
+					message: `Connected (${database.dialect}), couldn't check balance drift: ${balanceDriftError}`,
+					fix: `fix the database error, then rerun ${rerun()}`,
 				}
-			: pass("database", `Connected (${database.dialect})`),
+			: balanceDrift.length > 0
+				? {
+						id: "database",
+						status: "fail",
+						message: `Connected (${database.dialect}), ${balanceDrift.length} balance drift ${balanceDrift.length === 1 ? "finding" : "findings"}`,
+						findings: balanceDrift,
+						fix: "reconcile customer_balances against customer_balance_transactions before retrying debits",
+					}
+				: pass("database", `Connected (${database.dialect})`),
 		target,
 	);
 	const decimals = await checkDecimals(

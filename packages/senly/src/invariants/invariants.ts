@@ -531,7 +531,7 @@ export const sliceCurrencyMatchesInvoice: Invariant = {
 };
 
 export const balanceRederivation: Invariant = {
-	id: "I22_BALANCE_REDERIVATION",
+	id: "I25_BALANCE_REDERIVATION",
 	severity: "CRITICAL",
 	check: (snapshot) => {
 		const balances = snapshot.customerBalances;
@@ -571,7 +571,7 @@ export const balanceRederivation: Invariant = {
 			const derivedBalance = (posted.get(key) ?? 0) - (held.get(key) ?? 0);
 			if (cachedBalance !== derivedBalance) {
 				violations.push({
-					invariant: "I22_BALANCE_REDERIVATION",
+					invariant: "I25_BALANCE_REDERIVATION",
 					severity: "CRITICAL",
 					detail: `customer ${customerId} ${currency} balance (${cachedBalance}) disagrees with ledger postings (${derivedBalance})`,
 					evidence: {

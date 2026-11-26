@@ -627,32 +627,20 @@ describe("doctor", () => {
 					],
 				};
 			}
-			if (sql.includes("FROM customer_balances")) {
-				return {
-					rows: [
-						{ customer_id: "cust-high", currency: "KES", balance: "10500" },
-						{ customer_id: "cust-low", currency: "KES", balance: "9500" },
-						{ customer_id: "cust-ok", currency: "KES", balance: "5000" },
-					],
-				};
-			}
-			if (sql.includes("FROM customer_balance_transactions")) {
+			if (sql.includes("FROM customer_balances") && sql.includes("UNION ALL")) {
 				return {
 					rows: [
 						{
 							customer_id: "cust-high",
 							currency: "KES",
+							cached_balance: "10500",
 							derived_balance: "10000",
 						},
 						{
 							customer_id: "cust-low",
 							currency: "KES",
+							cached_balance: "9500",
 							derived_balance: "10000",
-						},
-						{
-							customer_id: "cust-ok",
-							currency: "KES",
-							derived_balance: "5000",
 						},
 					],
 				};

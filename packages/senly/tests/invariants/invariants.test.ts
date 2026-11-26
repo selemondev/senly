@@ -179,10 +179,10 @@ describe("invariant spec", () => {
 			"I1_CONSERVATION",
 			"I20_CLEARING_DEBIT_HAS_RECEIPT",
 			"I21_SLICE_CURRENCY_MATCHES_INVOICE",
-			"I22_BALANCE_REDERIVATION",
 			"I22_VAT_BASIS_STAMPED",
 			"I23_VAT_CONSERVATION_CASH",
 			"I24_VAT_CONSERVATION_ACCRUAL",
+			"I25_BALANCE_REDERIVATION",
 			"I2_ONE_TO_ONE_SETTLEMENT",
 			"I3_TERMINAL_MONOTONICITY",
 			"I4_IDEMPOTENCY",
@@ -1732,7 +1732,7 @@ describe("I22 BALANCE REDERIVATION", () => {
 		expect(violations).toHaveLength(2);
 		expect(violations).toEqual([
 			expect.objectContaining({
-				invariant: "I22_BALANCE_REDERIVATION",
+				invariant: "I25_BALANCE_REDERIVATION",
 				severity: "CRITICAL",
 				evidence: {
 					customerId: "cus_high",
@@ -1743,7 +1743,7 @@ describe("I22 BALANCE REDERIVATION", () => {
 				},
 			}),
 			expect.objectContaining({
-				invariant: "I22_BALANCE_REDERIVATION",
+				invariant: "I25_BALANCE_REDERIVATION",
 				severity: "CRITICAL",
 				evidence: {
 					customerId: "cus_low",

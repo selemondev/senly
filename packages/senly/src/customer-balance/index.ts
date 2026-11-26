@@ -485,7 +485,7 @@ const latestEndingBalance = async (
 			{ field: "customer_id", value: customerId },
 			{ field: "currency", value: currency },
 		],
-		{ limit: 1, sortBy: { field: "id", direction: "desc" } },
+		{ limit: 1, sortBy: { field: "created_at", direction: "desc" } },
 	);
 	return latest ? Number(latest.ending_balance) : 0;
 };
@@ -496,8 +496,10 @@ const assertNoBalanceDrift = async (
 	currency: Currency,
 	cachedBalance: number,
 	writer: CustomerBalanceWriter,
+	knownExpected?: number,
 ): Promise<void> => {
-	const expectedBalance = await latestEndingBalance(ops, customerId, currency);
+	const expectedBalance =
+		knownExpected ?? (await latestEndingBalance(ops, customerId, currency));
 	if (cachedBalance === expectedBalance) return;
 	const customerRef = addPrefix("customers", customerId);
 	const message = `Customer '${customerRef}' ${currency} balance cache (${cachedBalance}) differs from latest ending_balance (${expectedBalance}).`;
@@ -584,6 +586,11 @@ const recordMovement = async (
 		customer.id,
 		movement.currency,
 	);
+	const priorEnding = await latestEndingBalance(
+		ops,
+		customer.id,
+		movement.currency,
+	);
 	if (movement.amount < 0) {
 		await assertNoBalanceDrift(
 			ops,
@@ -591,13 +598,14 @@ const recordMovement = async (
 			movement.currency,
 			balance,
 			writer,
+			priorEnding,
 		);
 	}
 	const { row, created } = await insertMovement(
 		ops,
 		customer,
 		movement,
-		balance + movement.amount,
+		priorEnding + movement.amount,
 	);
 	const transaction = customerBalanceTransactionResponse(row);
 	if (!created) return { transaction, event: null, created, balance };

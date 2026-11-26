@@ -14,7 +14,7 @@ import { runPendingSteps } from "../../src/migrations/run-steps";
 import { perCurrencyBalances } from "../../src/migrations/steps/2026-11-25-01-per-currency-balances";
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
-	"2026-11-25-01-per-currency-balances after_diff step on %s",
+	"2026-11-25-03-per-currency-balances after_diff step on %s",
 	(engine) => {
 		let db: MigratedDatabase;
 
@@ -83,6 +83,11 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					"after_diff",
 				);
 
+			expect(await perCurrencyBalances.isApplied(db.query, db.dialect)).toBe(
+				false,
+			);
+			const statements = perCurrencyBalances.statements(db.dialect, null);
+			await db.query(statements[0]!.sql);
 			expect(await perCurrencyBalances.isApplied(db.query, db.dialect)).toBe(
 				false,
 			);
