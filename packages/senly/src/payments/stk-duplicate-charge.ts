@@ -187,12 +187,15 @@ export const bookStkDuplicateCharge = async (
 			},
 			writer,
 		);
+	const receiptTime =
+		charge.receipt?.occurred_at ?? charge.receipt?.provider_recorded_at ?? null;
 	await postRefundableCapture(adapter, {
 		paymentIntentId: paymentIntent.id,
 		amount: paymentIntent.amount,
 		currency: paymentIntent.currency,
 		provider: paymentIntent.provider,
 		transactionId: transaction.id,
+		effectiveAt: receiptTime !== null ? new Date(receiptTime * 1000) : null,
 	});
 
 	if (charge.receipt && isClaimableReceipt(charge.receipt)) {

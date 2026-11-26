@@ -27,7 +27,7 @@ const validLedger: LedgerLeg[] = [
 		direction: "DEBIT",
 		amount: 1500,
 		currency: "KES",
-		sourceType: "payment",
+		sourceType: "payment_intent",
 		sourceId: "pi_1",
 	},
 	{
@@ -36,7 +36,7 @@ const validLedger: LedgerLeg[] = [
 		direction: "CREDIT",
 		amount: 1500,
 		currency: "KES",
-		sourceType: "payment",
+		sourceType: "payment_intent",
 		sourceId: "pi_1",
 	},
 ];
@@ -820,6 +820,90 @@ describe("I20 — clearingDebitHasReceipt", () => {
 			],
 		}).filter((v) => v.invariant === "I20_CLEARING_DEBIT_HAS_RECEIPT");
 		expect(violations).toHaveLength(1);
+	});
+
+	it("skips customer_balance_transaction PROVIDER_CLEARING debits", () => {
+		const balanceAdjustment: LedgerLeg[] = [
+			{
+				entryGroupId: "grp_bal",
+				account: "PROVIDER_CLEARING",
+				direction: "DEBIT",
+				amount: 500,
+				currency: "KES",
+				sourceType: "customer_balance_transaction",
+				sourceId: "cbt_1",
+				provider: "DARAJA",
+			},
+			{
+				entryGroupId: "grp_bal",
+				account: "CUSTOMER_BALANCE",
+				direction: "CREDIT",
+				amount: 500,
+				currency: "KES",
+				sourceType: "customer_balance_transaction",
+				sourceId: "cbt_1",
+			},
+		];
+		expect(
+			checkInvariants({
+				ledgerLegs: balanceAdjustment,
+				paymentAttempts: [],
+				paymentReceipts: [],
+			}),
+		).toEqual([]);
+	});
+
+	it("flags a FAILED attempt or mismatched receipt intent even when the receipt is SETTLED", () => {
+		const failedAttempt = checkInvariants({
+			ledgerLegs: clearingGroup,
+			paymentAttempts: [
+				{
+					id: "pat_1",
+					paymentIntentId: "pi_1",
+					status: "FAILED",
+					receiptId: "rcpt_1",
+				},
+			],
+			paymentReceipts: [
+				{ id: "rcpt_1", paymentIntentId: "pi_1", status: "SETTLED" },
+			],
+		}).filter((v) => v.invariant === "I20_CLEARING_DEBIT_HAS_RECEIPT");
+		expect(failedAttempt).toHaveLength(1);
+
+		const wrongIntentReceipt = checkInvariants({
+			ledgerLegs: clearingGroup,
+			paymentAttempts: [
+				{
+					id: "pat_1",
+					paymentIntentId: "pi_1",
+					status: "SUCCEEDED",
+					receiptId: "rcpt_1",
+				},
+			],
+			paymentReceipts: [
+				{ id: "rcpt_1", paymentIntentId: "pi_other", status: "SETTLED" },
+			],
+		}).filter((v) => v.invariant === "I20_CLEARING_DEBIT_HAS_RECEIPT");
+		expect(wrongIntentReceipt).toHaveLength(1);
+
+		const wrongSourceType = checkInvariants({
+			ledgerLegs: clearingGroup.map((leg) => ({
+				...leg,
+				sourceType: "invoice",
+			})),
+			paymentAttempts: [
+				{
+					id: "pat_1",
+					paymentIntentId: "pi_1",
+					status: "SUCCEEDED",
+					receiptId: "rcpt_1",
+				},
+			],
+			paymentReceipts: [
+				{ id: "rcpt_1", paymentIntentId: "pi_1", status: "SETTLED" },
+			],
+		}).filter((v) => v.invariant === "I20_CLEARING_DEBIT_HAS_RECEIPT");
+		expect(wrongSourceType).toHaveLength(1);
 	});
 });
 

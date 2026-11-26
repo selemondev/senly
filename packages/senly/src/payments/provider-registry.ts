@@ -248,6 +248,9 @@ export class ProviderRegistry {
 		for (const adapter of this.twins.values()) {
 			if (adapter.payout !== undefined) providers.add(adapter.id);
 		}
+		for (const adapter of this.retired.values()) {
+			if (adapter.payout !== undefined) providers.add(adapter.id);
+		}
 		return providers;
 	}
 

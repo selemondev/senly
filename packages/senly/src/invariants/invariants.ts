@@ -437,15 +437,26 @@ export const clearingDebitHasReceipt: Invariant = {
 			if (leg.account !== "PROVIDER_CLEARING" || leg.direction !== "DEBIT") {
 				continue;
 			}
-			const intentAttempts = attemptsByIntent.get(leg.sourceId) ?? [];
+			if (leg.sourceType === "customer_balance_transaction") {
+				continue;
+			}
+			const intentAttempts =
+				leg.sourceType === "payment_intent"
+					? (attemptsByIntent.get(leg.sourceId) ?? [])
+					: [];
 			const resolved = intentAttempts.some((attempt) => {
-				if (attempt.receiptId !== null) {
-					return receiptById.get(attempt.receiptId)?.status === "SETTLED";
+				if (!SUCCEEDED_ATTEMPT_STATUSES.has(attempt.status)) {
+					return false;
 				}
-				return (
-					SUCCEEDED_ATTEMPT_STATUSES.has(attempt.status) &&
-					settledIntentIds.has(leg.sourceId)
-				);
+				if (attempt.receiptId !== null) {
+					const receipt = receiptById.get(attempt.receiptId);
+					return (
+						receipt?.status === "SETTLED" &&
+						(receipt.paymentIntentId === null ||
+							receipt.paymentIntentId === leg.sourceId)
+					);
+				}
+				return settledIntentIds.has(leg.sourceId);
 			});
 			if (!resolved) {
 				violations.push({

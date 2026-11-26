@@ -17,6 +17,7 @@ import { INVOICE_ROUNDING_DESCRIPTION } from "@/core/db/adapters/internal/adapte
 import { getAdapterOperations } from "@/core/db/hooks";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 
+import { LedgerGroupInvalidError } from "./ledger-error";
 import {
 	type LedgerGroup,
 	type LedgerLeg,
@@ -212,20 +213,27 @@ export const postInvoiceFinalized = async (
 		{ field: "invoice_id", value: invoice.id },
 	]);
 	const wholeUnit = 10 ** currencyExponent(invoice.currency);
-	const plan = planInvoiceRecognition(
-		lines.map((line) => ({
+	const plannedLines = lines.map((line) => {
+		const lineCurrency = parseCurrency(line.currency);
+		if (lineCurrency !== invoice.currency) {
+			throw new LedgerGroupInvalidError(
+				`Invoice ${invoice.id} line item currency ${lineCurrency} does not match invoice currency ${invoice.currency}.`,
+				{ sourceType: "invoice", sourceId: invoice.id },
+			);
+		}
+		return {
 			amount: Number(line.amount),
 			discount_amount: Number(line.discount_amount),
-			currency: parseCurrency(line.currency),
+			currency: lineCurrency,
 			period_start: line.period_start ?? null,
 			period_end: line.period_end ?? null,
 			rounding:
 				line.description === INVOICE_ROUNDING_DESCRIPTION &&
 				line.price_id == null &&
 				Math.abs(Number(line.amount)) < wholeUnit,
-		})),
-		finalizedAt,
-	);
+		};
+	});
+	const plan = planInvoiceRecognition(plannedLines, finalizedAt);
 	if (plan.receivable <= 0) return;
 	for (const slice of plan.slices) {
 		await ops.create("revenue_recognition_slices", {
