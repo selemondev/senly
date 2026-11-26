@@ -1,6 +1,7 @@
 import type { Currency } from "@senly/shared";
 
 import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
+import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { invoicePaymentTax } from "@/core/invoices/invoice-vat";
 import { SETTLEABLE_INVOICE_STATUSES } from "@/core/invoices/settle-invoice";
@@ -92,6 +93,58 @@ const resolveCaptureTaxPortion = async (
 	);
 };
 
+const latestOccurredAt = (
+	dates: readonly (Date | null | undefined)[],
+): Date | null => {
+	let latest: Date | null = null;
+	for (const date of dates) {
+		if (!date) continue;
+		if (latest === null || date.getTime() > latest.getTime()) {
+			latest = date;
+		}
+	}
+	return latest;
+};
+
+const resolveCaptureEffectiveAt = async (
+	adapter: DBAdapter,
+	paymentIntentId: string,
+): Promise<Date | null> => {
+	const rawIntentId = stripPrefix(paymentIntentId);
+	const ops = getAdapterOperations(adapter);
+	const [directReceipts, attempts] = await Promise.all([
+		ops.findAll("payment_receipts", [
+			{ field: "payment_intent_id", value: rawIntentId },
+			{ field: "status", value: "SETTLED" },
+		]),
+		ops.findAll("payment_attempts", [
+			{ field: "payment_intent_id", value: rawIntentId },
+		]),
+	]);
+	const seen = new Set(directReceipts.map((receipt) => receipt.id));
+	const attemptReceiptIds = [
+		...new Set(
+			attempts.flatMap((attempt) =>
+				attempt.receipt_id && !seen.has(attempt.receipt_id)
+					? [attempt.receipt_id]
+					: [],
+			),
+		),
+	];
+	const attemptReceipts =
+		attemptReceiptIds.length > 0
+			? await ops.findAll("payment_receipts", [
+					{ field: "id", value: attemptReceiptIds, operator: "in" },
+					{ field: "status", value: "SETTLED" },
+				])
+			: [];
+	return latestOccurredAt(
+		[...directReceipts, ...attemptReceipts].map(
+			(receipt) => receipt.occurred_at,
+		),
+	);
+};
+
 export const postPaymentCapture = async (
 	adapter: DBAdapter,
 	internalAdapter: InternalAdapter,
@@ -102,6 +155,7 @@ export const postPaymentCapture = async (
 		currency: Currency;
 		provider: string;
 		invoice_id?: string | null;
+		effective_at?: Date | null;
 	},
 ) => {
 	let applied: number | undefined;
@@ -124,6 +178,10 @@ export const postPaymentCapture = async (
 		adapter,
 		context,
 	);
+	const effectiveAt =
+		paymentIntent.effective_at !== undefined
+			? paymentIntent.effective_at
+			: await resolveCaptureEffectiveAt(adapter, paymentIntent.id);
 	await postLedgerGroup(
 		adapter,
 		paymentCapturedPosting({
@@ -140,11 +198,12 @@ export const postPaymentCapture = async (
 				internalAdapter,
 				paymentIntent.id,
 			),
+			effectiveAt,
 		}),
 	);
 };
 
-export const postRefundableCapture = (
+export const postRefundableCapture = async (
 	adapter: DBAdapter,
 	capture: {
 		paymentIntentId: string;
@@ -152,9 +211,14 @@ export const postRefundableCapture = (
 		currency: Currency;
 		provider: string;
 		transactionId: string;
+		effectiveAt?: Date | null;
 	},
-) =>
-	postLedgerGroup(
+) => {
+	const effectiveAt =
+		capture.effectiveAt !== undefined
+			? capture.effectiveAt
+			: await resolveCaptureEffectiveAt(adapter, capture.paymentIntentId);
+	return postLedgerGroup(
 		adapter,
 		paymentCapturedPosting({
 			amount: capture.amount,
@@ -165,5 +229,7 @@ export const postRefundableCapture = (
 				quantizeToShillingMinorUnits(capture.amount) - capture.amount,
 			sourceId: stripPrefix(capture.paymentIntentId),
 			transactionId: stripPrefix(capture.transactionId),
+			effectiveAt,
 		}),
 	);
+};

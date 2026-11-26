@@ -17,6 +17,7 @@ export interface LedgerLeg {
 	readonly currency: string;
 	readonly sourceType: string;
 	readonly sourceId: string;
+	readonly provider?: string | null;
 }
 
 export interface InvoiceRow {
@@ -29,6 +30,26 @@ export interface InvoiceRow {
 	readonly amountCredited?: number;
 	readonly amountDue: number;
 	readonly status: string;
+	readonly currency?: string;
+}
+
+export interface PaymentAttemptRow {
+	readonly id: string;
+	readonly paymentIntentId: string;
+	readonly status: string;
+	readonly receiptId: string | null;
+}
+
+export interface PaymentReceiptRow {
+	readonly id: string;
+	readonly paymentIntentId: string | null;
+	readonly status: string;
+}
+
+export interface RevenueRecognitionSliceRow {
+	readonly id: string;
+	readonly invoiceId: string;
+	readonly currency: string;
 }
 
 export interface PaymentIntentRow {
@@ -82,6 +103,10 @@ export interface Snapshot {
 	readonly idempotency?: readonly IdempotencyRow[];
 	readonly transitions?: readonly StatusTransition[];
 	readonly benefitGrants?: readonly BenefitGrantIssue[];
+	readonly payoutPortProviders?: ReadonlySet<string> | readonly string[];
+	readonly paymentAttempts?: readonly PaymentAttemptRow[];
+	readonly paymentReceipts?: readonly PaymentReceiptRow[];
+	readonly revenueRecognitionSlices?: readonly RevenueRecognitionSliceRow[];
 }
 
 export interface Invariant {

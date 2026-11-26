@@ -53,6 +53,7 @@ export const ledgerEntrySchema = defineTable(
 		transactionId: column.uuid("transaction_id"),
 		description: column.text("description"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+		effectiveAt: column.timestamptz("effective_at"),
 		provider: column.string("provider", { length: 50 }),
 	},
 	(table) => ({

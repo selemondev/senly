@@ -18,6 +18,7 @@ interface CapturedPostingInput {
 	applied?: number;
 	sourceId: string;
 	transactionId?: string;
+	effectiveAt?: Date | null;
 }
 
 interface RefundPostingInput {
@@ -39,6 +40,7 @@ interface BalanceFundedPostingInput {
 	settlementExcess?: number;
 	sourceId: string;
 	transactionId?: string;
+	effectiveAt?: Date | null;
 }
 
 interface GrantPostingInput {
@@ -104,6 +106,7 @@ export const paymentCapturedPosting = ({
 	applied,
 	sourceId,
 	transactionId,
+	effectiveAt,
 }: CapturedPostingInput): LedgerGroup => {
 	const context = { sourceType: "payment_intent", sourceId };
 	const appliedAmount = applied ?? amount;
@@ -162,13 +165,15 @@ export const paymentCapturedPosting = ({
 			currency,
 		});
 	}
-	return {
+	const group: LedgerGroup = {
 		sourceType: "payment_intent",
 		sourceId,
 		transactionId,
 		description: `${network.name} payment captured`,
 		legs,
 	};
+	if (effectiveAt !== undefined) group.effectiveAt = effectiveAt;
+	return group;
 };
 
 const assertPositiveAmount = (
@@ -282,6 +287,7 @@ export const balanceFundedPosting = ({
 	settlementExcess = 0,
 	sourceId,
 	transactionId,
+	effectiveAt,
 }: BalanceFundedPostingInput): LedgerGroup => {
 	const context = { sourceType: "payment_intent", sourceId };
 	assertPositiveAmount(amount, context);
@@ -309,13 +315,15 @@ export const balanceFundedPosting = ({
 			currency,
 		});
 	}
-	return {
+	const group: LedgerGroup = {
 		sourceType: "payment_intent",
 		sourceId,
 		transactionId,
 		description: `${network.name} payment credited to customer balance`,
 		legs,
 	};
+	if (effectiveAt !== undefined) group.effectiveAt = effectiveAt;
+	return group;
 };
 
 const revenueAndTaxLegs = (
