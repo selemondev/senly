@@ -21,9 +21,11 @@ export type UsageEventFormErrors = {
 	timestamp?: string;
 };
 
+export type UsageEventDraft = Omit<UsageEventCreateInput, "idempotencyKey">;
+
 export type UsageEventCreateVerdict =
 	| { state: "invalid"; errors: UsageEventFormErrors }
-	| { state: "ready"; input: UsageEventCreateInput };
+	| { state: "ready"; input: UsageEventDraft };
 
 const CUSTOMER_REQUIRED = "Choose a customer with an external ID";
 const EVENT_NAME_REQUIRED = "Choose an event name";
@@ -91,7 +93,6 @@ export const usageEventDirty = (
 
 export const validateUsageEventCreate = (
 	values: UsageEventFormValues,
-	idempotencyKey: string,
 	meters: readonly MeterSummary[],
 ): UsageEventCreateVerdict => {
 	const errors: UsageEventFormErrors = {};
@@ -150,11 +151,10 @@ export const validateUsageEventCreate = (
 	) {
 		return { state: "invalid", errors };
 	}
-	const input: UsageEventCreateInput = {
+	const input: UsageEventDraft = {
 		customerId: values.customerId,
 		eventName: values.eventName,
 		properties: Object.fromEntries(entries),
-		idempotencyKey,
 	};
 	if (ms !== null) input.timestamp = new Date(ms).toISOString();
 	return { state: "ready", input };

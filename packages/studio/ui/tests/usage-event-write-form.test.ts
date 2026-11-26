@@ -49,13 +49,12 @@ const ready: UsageEventFormValues = {
 
 describe("validateUsageEventCreate", () => {
 	it("sends numbers as numbers, text as text, and no timestamp when the box is empty", () => {
-		expect(validateUsageEventCreate(ready, "key-1", METERS)).toEqual({
+		expect(validateUsageEventCreate(ready, METERS)).toEqual({
 			state: "ready",
 			input: {
 				customerId: CUSTOMER,
 				eventName: "api.call",
 				properties: { quantity: 3, region: "eu-west" },
-				idempotencyKey: "key-1",
 			},
 		});
 	});
@@ -64,7 +63,6 @@ describe("validateUsageEventCreate", () => {
 		expect(
 			validateUsageEventCreate(
 				{ ...ready, timestamp: "2026-09-15T10:30" },
-				"k",
 				METERS,
 			),
 		).toMatchObject({
@@ -87,7 +85,6 @@ describe("validateUsageEventCreate", () => {
 						{ id: "3", key: " region ", value: "us" },
 					],
 				},
-				"k",
 				METERS,
 			),
 		).toEqual({
@@ -109,7 +106,6 @@ describe("validateUsageEventCreate", () => {
 		const counted = (value: string) =>
 			validateUsageEventCreate(
 				{ ...ready, properties: [{ id: "0", key: "quantity", value }] },
-				"k",
 				METERS,
 			);
 		for (const value of ["1.5", "-1", "ten"]) {
@@ -128,7 +124,6 @@ describe("validateUsageEventCreate", () => {
 		expect(
 			validateUsageEventCreate(
 				{ ...ready, properties: [{ id: "1", key: "region", value: "eu" }] },
-				"k",
 				METERS,
 			),
 		).toEqual({
@@ -147,7 +142,6 @@ describe("validateUsageEventCreate", () => {
 					eventName: "seat.sync",
 					properties: [{ id: "0", key: "quantity", value: "1.5" }],
 				},
-				"k",
 				METERS,
 			),
 		).toMatchObject({

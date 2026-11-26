@@ -31,6 +31,7 @@ import type { ChangeEvent, ReactElement } from "react";
 import { benefitTypeSchema } from "../../../../src/lanes/domain/contract";
 import type { BenefitDetail } from "../../../../src/lanes/domain/contract";
 import { ProductPicker } from "../../components/catalog-pickers";
+import { verdictErrors } from "../../components/field-errors";
 import {
 	GithubRepositoryPicker,
 	repositoryFieldState,
@@ -55,6 +56,7 @@ import {
 	MetadataEditor,
 	useInvalidFocus,
 } from "../customers/write";
+import type { ForgetRowError } from "../customers/write";
 import {
 	BENEFIT_FIELDS,
 	BENEFIT_TYPE_HINTS,
@@ -424,11 +426,13 @@ const MetadataSection = ({
 	errors,
 	disabled,
 	onChange,
+	onErrors,
 }: {
 	values: BenefitFormValues;
 	errors: BenefitFormErrors;
 	disabled: boolean;
 	onChange: Patch;
+	onErrors: ForgetRowError;
 }): ReactElement => (
 	<div className="customer-sheet__section">
 		<h3 className="customer-sheet__section-title">Metadata</h3>
@@ -437,6 +441,7 @@ const MetadataSection = ({
 			errors={errors}
 			disabled={disabled}
 			onMetadata={(metadata) => onChange({ metadata })}
+			onErrors={onErrors}
 		/>
 	</div>
 );
@@ -463,10 +468,12 @@ export const BenefitCreateSheet = ({
 	const navigate = useNavigate();
 	const create = useCreateBenefit(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<BenefitFormValues>(emptyBenefitForm);
-	const dialog = useWriteDialog<BenefitFormErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: createFormDirty(values),
+		values,
+		check: (next) => verdictErrors(validateBenefitCreate(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(emptyBenefitForm()),
@@ -599,6 +606,7 @@ export const BenefitCreateSheet = ({
 						errors={errors}
 						disabled={pending}
 						onChange={change}
+						onErrors={setErrors}
 					/>
 					<FormError message={errors.form} />
 					<SheetError error={slugRefusal === undefined ? create.error : null} />
@@ -636,10 +644,12 @@ export const BenefitEditSheet = ({
 		benefitEditForm(benefit),
 	);
 	const reseed = (): void => setForm(benefitEditForm(benefit));
-	const dialog = useWriteDialog<BenefitFormErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: editFormDirty(form),
+		values: form,
+		check: (next) => verdictErrors(benefitUpdatePatch(next), {}),
 		noErrors: {},
 		resetRequests: update.reset,
 		seed: reseed,
@@ -740,6 +750,7 @@ export const BenefitEditSheet = ({
 						errors={errors}
 						disabled={pending}
 						onChange={change}
+						onErrors={setErrors}
 					/>
 					<FormError message={errors.form} />
 					<SheetError error={update.error} />
@@ -774,10 +785,13 @@ export const BenefitAttachProductSheet = ({
 	const client = useDomainClient();
 	const attach = useAttachBenefitProduct(client, open ? "inline" : "toast");
 	const [productId, setProductId] = useState<string | null>(null);
-	const dialog = useWriteDialog<string | undefined>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: productId !== null,
+		values: productId,
+		check: (next): string | undefined =>
+			next === null ? PICK_PRODUCT : undefined,
 		noErrors: undefined,
 		resetRequests: attach.reset,
 		clearForm: () => setProductId(null),

@@ -38,6 +38,7 @@ import type { ChangeEvent, ReactElement, RefObject } from "react";
 
 import { meterAggregationSchema } from "../../../../src/lanes/domain/contract";
 import type { MeterSummary } from "../../../../src/lanes/domain/contract";
+import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import { useCreateMeter, useUpdateMeter } from "../../lib/queries";
@@ -53,7 +54,7 @@ import {
 	withMeterName,
 	withMeterSlug,
 } from "./write-form";
-import type { MeterFormErrors, MeterFormValues } from "./write-form";
+import type { MeterFormValues } from "./write-form";
 
 const TextField = ({
 	name,
@@ -142,10 +143,15 @@ export const MeterRenameSheet = ({
 	const update = useUpdateMeter(client, meter.id, open ? "inline" : "toast");
 	const [name, setName] = useState(meter.name);
 	const reseed = (): void => setName(meter.name);
-	const dialog = useWriteDialog<string | undefined>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: name.trim() !== meter.name,
+		values: name,
+		check: (next): string | undefined => {
+			const verdict = validateMeterRename(meter.name, next);
+			return verdict.state === "invalid" ? verdict.error : undefined;
+		},
 		noErrors: undefined,
 		resetRequests: update.reset,
 		seed: reseed,
@@ -309,10 +315,12 @@ export const MeterCreateSheet = ({
 	const navigate = useNavigate();
 	const create = useCreateMeter(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<MeterFormValues>(emptyMeterForm);
-	const dialog = useWriteDialog<MeterFormErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: meterCreateDirty(values),
+		values,
+		check: (next) => verdictErrors(validateMeterCreate(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(emptyMeterForm()),

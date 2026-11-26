@@ -17,6 +17,7 @@ import { DOMAIN_LIST_LIMIT_MAX } from "../../../../src/lanes/domain/contract";
 import type { ReceiptDetail } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { SheetError } from "../../components/sheet-error";
+import { useFieldErrors } from "../../components/use-field-errors";
 import { disabledActionLabel } from "../../lib/detail-copy";
 import { formatMoney } from "../../lib/domain-format";
 import { useCreditReceipt, useInvoiceList } from "../../lib/queries";
@@ -164,7 +165,11 @@ export const ReceiptCreditCard = ({
 	const [customerId, setCustomerId] = useState<string | null>(null);
 	const [customerName, setCustomerName] = useState<string | null>(null);
 	const [invoiceId, setInvoiceId] = useState<string | null>(null);
-	const [customerError, setCustomerError] = useState<string | undefined>();
+	const [customerError, setCustomerError] = useFieldErrors(
+		customerId,
+		(next): string | undefined => (next === null ? PICK_CUSTOMER : undefined),
+		undefined,
+	);
 
 	const unverified = receipt.match === "unverified";
 	const blocked = unverified ? UNVERIFIED_REASON : readOnly;
@@ -214,7 +219,6 @@ export const ReceiptCreditCard = ({
 								setCustomerId(id);
 								setCustomerName(label);
 								setInvoiceId(null);
-								if (id !== null) setCustomerError(undefined);
 							}}
 						/>
 						<FieldError match={customerError !== undefined}>

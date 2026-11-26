@@ -42,13 +42,14 @@ import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { Plus, X } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode, RefObject } from "react";
 
 import type {
 	ProductFull,
 	ProductSummary,
 } from "../../../../src/lanes/domain/contract";
+import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import { keepNumberText } from "../../lib/number-text";
@@ -66,6 +67,7 @@ import {
 	MetadataEditor,
 	useInvalidFocus,
 } from "../customers/write";
+import type { ForgetRowError } from "../customers/write";
 import { emptyPriceForm } from "../prices/price-form";
 import type { PriceFormErrors, PriceFormValues } from "../prices/price-form";
 import { PriceFormFields, priceFieldOrder } from "../prices/write";
@@ -270,6 +272,7 @@ const ProductSheetBody = ({
 	pricing,
 	onChange,
 	onSubmit,
+	onErrors,
 }: {
 	bodyRef: RefObject<HTMLDivElement | null>;
 	values: ProductFormValues;
@@ -280,6 +283,7 @@ const ProductSheetBody = ({
 	pricing?: ReactNode;
 	onChange: Patch;
 	onSubmit: () => void;
+	onErrors: ForgetRowError;
 }): ReactElement => {
 	const descriptionId = useId();
 	return (
@@ -421,6 +425,7 @@ const ProductSheetBody = ({
 					errors={errors}
 					disabled={disabled}
 					onMetadata={(metadata) => onChange({ metadata })}
+					onErrors={onErrors}
 				/>
 			</div>
 			<SheetError error={failure} />
@@ -443,15 +448,20 @@ export const ProductCreateDialog = ({
 	const createPrice = useCreatePrice(client, "inline");
 	const [values, setValues] = useState<ProductFormValues>(emptyProductForm);
 	const [price, setPrice] = useState<PriceFormValues | null>(null);
-	const dialog = useWriteDialog<{
-		product: ProductFormErrors;
-		price: PriceFormErrors;
-	}>({
+	const draft = useMemo(() => ({ values, price }), [values, price]);
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty:
 			createFormDirty(values) ||
 			(price !== null && JSON.stringify(price) !== EMPTY_PRICE),
+		values: draft,
+		check: (next): { product: ProductFormErrors; price: PriceFormErrors } => {
+			const plan = productCreatePlan(next.values, next.price ?? undefined);
+			return plan.kind === "invalid"
+				? { product: plan.errors, price: plan.priceErrors }
+				: { product: {}, price: {} };
+		},
 		noErrors: { product: {}, price: {} },
 		resetRequests: () => {
 			create.reset();
@@ -551,6 +561,12 @@ export const ProductCreateDialog = ({
 							current === null ? current : { ...current, ...patch },
 						)
 					}
+					onErrors={(shift) =>
+						setErrors((current) => ({
+							...current,
+							price: shift(current.price),
+						}))
+					}
 				/>
 			)}
 		</>
@@ -578,6 +594,12 @@ export const ProductCreateDialog = ({
 						setValues((current) => ({ ...current, ...patch }))
 					}
 					onSubmit={submit}
+					onErrors={(forget) =>
+						setErrors((current) => ({
+							...current,
+							product: forget(current.product),
+						}))
+					}
 				/>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
@@ -624,7 +646,11 @@ export const ProductEditDialog = ({
 		setForm(editFormFor(product));
 		setChosenDefault(defaultPriceId);
 	};
-	const dialog = useWriteDialog<ProductFormErrors>({
+	const checked = useMemo(
+		() => ({ form, defaultPriceId, chosenDefault }),
+		[form, defaultPriceId, chosenDefault],
+	);
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: editFormDirty(
@@ -633,6 +659,17 @@ export const ProductEditDialog = ({
 			defaultPriceId,
 			chosenDefault,
 		),
+		values: checked,
+		check: (next) =>
+			verdictErrors(
+				productUpdatePatch(
+					next.form.shown,
+					next.form.values,
+					next.defaultPriceId,
+					next.chosenDefault,
+				),
+				{},
+			),
 		noErrors: {},
 		resetRequests: update.reset,
 		seed: reseed,
@@ -731,6 +768,7 @@ export const ProductEditDialog = ({
 						}))
 					}
 					onSubmit={submit}
+					onErrors={setErrors}
 				/>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>

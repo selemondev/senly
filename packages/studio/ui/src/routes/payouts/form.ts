@@ -34,26 +34,6 @@ export const payoutFormDirty = (values: PayoutFormValues): boolean =>
 	values.fromBalance ||
 	values.description.trim() !== "";
 
-const ERROR_FIELD: Record<
-	Exclude<keyof PayoutFormValues, "fromBalance">,
-	keyof PayoutFormErrors
-> = {
-	customerId: "customer",
-	amount: "amount",
-	description: "description",
-};
-
-export const withoutEditedErrors = (
-	errors: PayoutFormErrors,
-	patch: Partial<PayoutFormValues>,
-): PayoutFormErrors => {
-	const next = { ...errors };
-	for (const [field, error] of Object.entries(ERROR_FIELD)) {
-		if (field in patch) delete next[error];
-	}
-	return next;
-};
-
 export const CUSTOMER_REQUIRED = "Choose the customer to pay";
 export const AMOUNT_REQUIRED = "Enter an amount";
 export const AMOUNT_FORMAT = "Enter an amount in whole shillings, like 1,500";

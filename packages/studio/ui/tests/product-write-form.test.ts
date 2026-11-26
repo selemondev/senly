@@ -254,6 +254,7 @@ describe("productCreatePlan with a first price", () => {
 					currency: "KES",
 					type: "ONE_TIME",
 					pricing_model: "FLAT",
+					tax_behavior: "exclusive",
 				},
 			},
 		});
@@ -297,6 +298,7 @@ describe("productCreatePlan with a first price", () => {
 				currency: "KES",
 				type: "ONE_TIME",
 				pricing_model: "TIERED",
+				tax_behavior: "exclusive",
 				usage_aggregation: "SUM",
 				tiers: [
 					{ up_to: 100, unit_amount: 500, flat_amount: 0 },

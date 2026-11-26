@@ -49,6 +49,7 @@ import {
 	ProductPicker,
 } from "../../components/catalog-pickers";
 import type { CatalogPickerProps } from "../../components/catalog-pickers";
+import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import { keepNumberText } from "../../lib/number-text";
@@ -64,6 +65,7 @@ import {
 	MetadataEditor,
 	useInvalidFocus,
 } from "../customers/write";
+import type { ForgetRowError } from "../customers/write";
 import {
 	createFormDirty,
 	deleteConfirmationTarget,
@@ -336,12 +338,14 @@ const CreateFields = ({
 	disabled,
 	onChange,
 	onSubmit,
+	onErrors,
 }: {
 	values: DiscountFormValues;
 	errors: DiscountFormErrors;
 	disabled: boolean;
 	onChange: Patch;
 	onSubmit: () => void;
+	onErrors: ForgetRowError;
 }): ReactElement => {
 	const percentage = values.type === "PERCENTAGE";
 	return (
@@ -602,6 +606,7 @@ const CreateFields = ({
 					errors={errors}
 					disabled={disabled}
 					onMetadata={(metadata) => onChange({ metadata })}
+					onErrors={onErrors}
 				/>
 			</div>
 		</>
@@ -619,10 +624,12 @@ export const DiscountCreateSheet = ({
 	const navigate = useNavigate();
 	const create = useCreateDiscount(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<DiscountFormValues>(emptyDiscountForm);
-	const dialog = useWriteDialog<DiscountFormErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: createFormDirty(values),
+		values,
+		check: (next) => verdictErrors(validateDiscountCreate(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(emptyDiscountForm()),
@@ -685,6 +692,7 @@ export const DiscountCreateSheet = ({
 							setValues((current) => ({ ...current, ...patch }));
 						}}
 						onSubmit={submit}
+						onErrors={setErrors}
 					/>
 					<SheetError error={codeRefusal === undefined ? create.error : null} />
 				</div>
@@ -727,10 +735,13 @@ export const DiscountEditSheet = ({
 	);
 	const [form, setForm] = useState<EditForm>(() => editFormFor(discount));
 	const reseed = (): void => setForm(editFormFor(discount));
-	const dialog = useWriteDialog<DiscountFormErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: editFormDirty(form.shown, form.values),
+		values: form,
+		check: (next) =>
+			verdictErrors(discountUpdatePatch(next.shown, next.values), {}),
 		noErrors: {},
 		resetRequests: update.reset,
 		seed: reseed,
@@ -814,6 +825,7 @@ export const DiscountEditSheet = ({
 							errors={errors}
 							disabled={pending}
 							onMetadata={(metadata) => change({ metadata })}
+							onErrors={setErrors}
 						/>
 					</div>
 					<SheetError error={update.error} />

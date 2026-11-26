@@ -243,11 +243,16 @@ const parseLine = (values: LineFormValues): ParsedLine => {
 	if (quantity === null) errors.quantity = QUANTITY;
 	const unit = unitAmountFrom(values.unitAmount);
 	if (!unit.ok) errors.unitAmount = unit.message;
-	if (description === "" || quantity === null || !unit.ok) {
-		return { state: "invalid", errors };
+	if (quantity !== null && unit.ok && quantity * unit.value > INTEGER_MAX) {
+		errors.quantity = LINE_TOO_LARGE;
 	}
-	if (quantity * unit.value > INTEGER_MAX) {
-		return { state: "invalid", errors: { quantity: LINE_TOO_LARGE } };
+	if (
+		description === "" ||
+		quantity === null ||
+		!unit.ok ||
+		errors.quantity !== undefined
+	) {
+		return { state: "invalid", errors };
 	}
 	return { state: "ok", description, quantity, unitAmount: unit.value };
 };

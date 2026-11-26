@@ -11,7 +11,6 @@ import {
 	emptyPayoutForm,
 	payoutFormDirty,
 	validatePayout,
-	withoutEditedErrors,
 } from "../src/routes/payouts/form";
 import type { PayoutFormValues } from "../src/routes/payouts/form";
 
@@ -111,25 +110,6 @@ describe("payoutFormDirty", () => {
 		).toBe(true);
 		expect(payoutFormDirty(form({ customerId: null, fromBalance: true }))).toBe(
 			true,
-		);
-	});
-});
-
-describe("withoutEditedErrors", () => {
-	const errors = { customer: CUSTOMER_REQUIRED, amount: AMOUNT_REQUIRED };
-
-	it("drops the error of the field being edited and keeps the others", () => {
-		expect(withoutEditedErrors(errors, { amount: "1" })).toEqual({
-			customer: CUSTOMER_REQUIRED,
-		});
-		expect(withoutEditedErrors(errors, { customerId: CUSTOMER })).toEqual({
-			amount: AMOUNT_REQUIRED,
-		});
-	});
-
-	it("keeps every error when the edit touches no field with one", () => {
-		expect(withoutEditedErrors(errors, { description: "Refund" })).toEqual(
-			errors,
 		);
 	});
 });

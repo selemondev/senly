@@ -7,8 +7,10 @@ import { toast } from "@senly/ui/toast";
 import type { ReactElement, RefObject } from "react";
 import { useState } from "react";
 
+import { useFieldErrors } from "../components/use-field-errors";
 import type { Handshake } from "../lib/connector";
 
+const TITLE_REQUIRED = "Add a title to open the draft.";
 const REPO = "https://github.com/selemondev/senly";
 
 const diagnostics = (handshake: Handshake, target: string): string =>
@@ -44,7 +46,12 @@ export const ReportIssueDialog = ({
 }): ReactElement => {
 	const [title, setTitle] = useState("");
 	const [description, setDescription] = useState("");
-	const [titleMissing, setTitleMissing] = useState(false);
+	const [titleError, setTitleError] = useFieldErrors(
+		title,
+		(next): string | undefined =>
+			next.trim().length === 0 ? TITLE_REQUIRED : undefined,
+		undefined,
+	);
 	const [blockedUrl, setBlockedUrl] = useState<string | null>(null);
 
 	const report = diagnostics(handshake, target);
@@ -59,9 +66,10 @@ export const ReportIssueDialog = ({
 
 	const submit = () => {
 		if (title.trim().length === 0) {
-			setTitleMissing(true);
+			setTitleError(TITLE_REQUIRED);
 			return;
 		}
+		setTitleError(undefined);
 		const body = `${description.trim()}\n\n---\n\n**Diagnostics**\n\n${report}\n`;
 		const url = issueUrl(title.trim(), body);
 		const draft = window.open(url, "_blank");
@@ -78,29 +86,33 @@ export const ReportIssueDialog = ({
 			<DialogContent className="studio-report" finalFocus={finalFocus}>
 				<DialogTitle>Report an issue</DialogTitle>
 
-				<Field className="studio-report__field" invalid={titleMissing}>
+				<Field
+					className="studio-report__field"
+					invalid={titleError !== undefined}
+				>
 					<FieldLabel htmlFor="report-title">Title</FieldLabel>
 					<Input
 						id="report-title"
 						value={title}
 						autoFocus
 						placeholder="Search returns no rows"
-						aria-invalid={titleMissing || undefined}
-						aria-describedby={titleMissing ? "report-title-error" : undefined}
+						aria-invalid={titleError === undefined ? undefined : true}
+						aria-describedby={
+							titleError === undefined ? undefined : "report-title-error"
+						}
 						onChange={(event) => {
 							setTitle(event.target.value);
 							setBlockedUrl(null);
-							if (event.target.value.trim().length > 0) setTitleMissing(false);
 						}}
 						onKeyDown={(event) => {
 							if (event.key === "Enter") submit();
 						}}
 					/>
-					{titleMissing ? (
+					{titleError === undefined ? null : (
 						<FieldError id="report-title-error" match>
-							Add a title to open the draft.
+							{titleError}
 						</FieldError>
-					) : null}
+					)}
 				</Field>
 
 				<Field className="studio-report__field">

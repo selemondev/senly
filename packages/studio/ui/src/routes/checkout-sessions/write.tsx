@@ -36,6 +36,7 @@ import {
 	CustomerSelect,
 	LinePricePicker,
 } from "../../components/catalog-pickers";
+import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import { isStaleCheckoutSessionWrite } from "../../lib/domain-errors";
@@ -123,10 +124,12 @@ export const CheckoutSessionCreateSheet = ({
 	const create = useCreateCheckoutSession(client, open ? "inline" : "toast");
 	const copy = useCopy();
 	const [values, setValues] = useState<CheckoutFormValues>(emptyCheckoutForm);
-	const dialog = useWriteDialog<CheckoutFormErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: checkoutCreateDirty(values),
+		values,
+		check: (next) => verdictErrors(validateCheckoutCreate(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(emptyCheckoutForm()),
@@ -181,7 +184,7 @@ export const CheckoutSessionCreateSheet = ({
 
 	const submit = (): void => {
 		if (pending) return;
-		const verdict = validateCheckoutCreate(values, dialog.idempotencyKey);
+		const verdict = validateCheckoutCreate(values);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
 			const boxes = invalidBoxes(values.lines, verdict.errors);
@@ -194,30 +197,33 @@ export const CheckoutSessionCreateSheet = ({
 		}
 		setErrors({});
 		dialog.submitted();
-		create.mutate(verdict.input, {
-			onSuccess: (session: CheckoutSessionSummary) => {
-				const { linkUrl } = session;
-				toast.success({
-					title: "Checkout session created",
-					description: session.id,
-					action:
-						linkUrl === null
-							? undefined
-							: {
-									label: "Copy link",
-									onClick: () =>
-										copy({ text: linkUrl, subject: "checkout link" }),
-								},
-				});
-				dialog.succeeded(() => {
-					void navigate({
-						to: "/checkout-sessions/$id",
-						params: { id: session.id },
+		create.mutate(
+			{ ...verdict.input, idempotencyKey: dialog.idempotencyKey },
+			{
+				onSuccess: (session: CheckoutSessionSummary) => {
+					const { linkUrl } = session;
+					toast.success({
+						title: "Checkout session created",
+						description: session.id,
+						action:
+							linkUrl === null
+								? undefined
+								: {
+										label: "Copy link",
+										onClick: () =>
+											copy({ text: linkUrl, subject: "checkout link" }),
+									},
 					});
-				});
+					dialog.succeeded(() => {
+						void navigate({
+							to: "/checkout-sessions/$id",
+							params: { id: session.id },
+						});
+					});
+				},
+				onError: () => dialog.failed(),
 			},
-			onError: () => dialog.failed(),
-		});
+		);
 	};
 
 	const onlyLine = values.lines.length === 1;

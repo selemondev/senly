@@ -92,6 +92,24 @@ export const removeMetadataRow = (
 	id: string,
 ): MetadataRow[] => rows.filter((row) => row.id !== id);
 
+export const withoutRowError = (
+	rows: Readonly<Record<string, string>> | undefined,
+	id: string,
+): Record<string, string> | undefined =>
+	rows === undefined
+		? undefined
+		: Object.fromEntries(Object.entries(rows).filter(([row]) => row !== id));
+
+export const withoutMetadataRowError = <
+	TErrors extends { metadataRows?: Record<string, string> },
+>(
+	errors: TErrors,
+	id: string,
+): TErrors => ({
+	...errors,
+	metadataRows: withoutRowError(errors.metadataRows, id),
+});
+
 export const customerFormValues = (
 	customer: EditableCustomer,
 ): CustomerFormValues => ({
@@ -233,10 +251,6 @@ export const validateCustomerCreate = (
 	values: CustomerFormValues,
 ): CustomerCreateVerdict => {
 	const metadata = assembleMetadata(values.metadata, NO_SEEDED_KEYS);
-	if (Object.keys(metadata.rows).length > 0) {
-		return { state: "invalid", errors: { metadataRows: metadata.rows } };
-	}
-
 	const parsed = customerCreateInputSchema.safeParse({
 		first_name: values.first_name.trim(),
 		email: values.email.trim(),
@@ -246,9 +260,14 @@ export const validateCustomerCreate = (
 		time_zone: blankToUndefined(values.time_zone),
 		metadata: Object.keys(metadata.map).length === 0 ? undefined : metadata.map,
 	});
-	return parsed.success
+	const errors: CustomerFormErrors = parsed.success
+		? {}
+		: fieldErrors(parsed.error.issues);
+	if (Object.keys(metadata.rows).length > 0)
+		errors.metadataRows = metadata.rows;
+	return parsed.success && errors.metadataRows === undefined
 		? { state: "ready", input: parsed.data }
-		: { state: "invalid", errors: fieldErrors(parsed.error.issues) };
+		: { state: "invalid", errors };
 };
 
 const NOT_CLEARABLE = [
@@ -292,13 +311,20 @@ export const customerUpdatePatch = (
 	if (metadata.state === "invalid") errors.metadataRows = metadata.rows;
 	else if (metadata.state === "changed") patch.metadata = metadata.map;
 
+	const parsed =
+		Object.keys(patch).length > 0
+			? customerUpdateInputSchema.safeParse(patch)
+			: null;
+	if (parsed !== null && !parsed.success) {
+		return {
+			state: "invalid",
+			errors: { ...fieldErrors(parsed.error.issues), ...errors },
+		};
+	}
 	if (Object.keys(errors).length > 0) return { state: "invalid", errors };
-	if (Object.keys(patch).length === 0) return { state: "unchanged" };
-
-	const parsed = customerUpdateInputSchema.safeParse(patch);
-	return parsed.success
-		? { state: "ready", input: parsed.data }
-		: { state: "invalid", errors: fieldErrors(parsed.error.issues) };
+	return parsed === null
+		? { state: "unchanged" }
+		: { state: "ready", input: parsed.data };
 };
 
 const TIME_ZONES: readonly string[] = [

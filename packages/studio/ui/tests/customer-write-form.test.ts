@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import type { CustomerSummary } from "../../src/lanes/domain/contract";
 import {
+	markErrors,
+	recheckErrors,
+	verdictErrors,
+} from "../src/components/field-errors";
+import {
 	addMetadataRow,
 	confirmationMatches,
 	createFormDirty,
@@ -16,9 +21,12 @@ import {
 	metadataRows,
 	removeMetadataRow,
 	validateCustomerCreate,
+	withoutMetadataRowError,
 } from "../src/routes/customers/write-form";
 import type {
 	CustomerEditForm,
+	CustomerFormErrors,
+	CustomerFormValues,
 	CustomerTextField,
 	MetadataRow,
 } from "../src/routes/customers/write-form";
@@ -236,6 +244,54 @@ describe("metadata rows", () => {
 			{ id: "3", key: "", value: "" },
 			{ id: "4", key: "", value: "" },
 		]);
+	});
+
+	it("keeps a removed row's shown error off the row added after it", () => {
+		const keyless = (rows: MetadataRow[]): CustomerFormValues => ({
+			...EMPTY_CUSTOMER_FORM,
+			metadata: rows.map((row) => ({ ...row, value: "gold" })),
+		});
+		const first = keyless(addMetadataRow([]));
+		const submitted = markErrors<CustomerFormErrors>(
+			{ marked: {}, shown: {} },
+			verdictErrors(validateCustomerCreate(first), {}),
+		);
+		expect(submitted.shown.metadataRows).toEqual({
+			"0": "Give this value a key, or clear it.",
+		});
+		const removed = markErrors(submitted, (current) =>
+			withoutMetadataRowError(current, "0"),
+		);
+		const replaced = keyless(
+			addMetadataRow(removeMetadataRow(first.metadata, "0")),
+		);
+		expect(replaced.metadata.map((row) => row.id)).toEqual(["0"]);
+		const shown = recheckErrors(removed, {}, () =>
+			verdictErrors(validateCustomerCreate(replaced), {}),
+		).shown;
+		expect(shown.metadataRows).toEqual({});
+	});
+
+	it("keeps the remembered name and email errors while a metadata row is invalid", () => {
+		const submitted = markErrors<CustomerFormErrors>(
+			{ marked: {}, shown: {} },
+			verdictErrors(validateCustomerCreate(EMPTY_CUSTOMER_FORM), {}),
+		);
+		expect(Object.keys(submitted.shown).sort()).toEqual([
+			"email",
+			"first_name",
+		]);
+		const row = addMetadataRow([])[0];
+		if (row === undefined) throw new Error("no row added");
+		const typed = {
+			...EMPTY_CUSTOMER_FORM,
+			metadata: [{ ...row, value: "gold" }],
+		};
+		expect(
+			recheckErrors(submitted, {}, () =>
+				verdictErrors(validateCustomerCreate(typed), {}),
+			).shown,
+		).toEqual(submitted.shown);
 	});
 
 	it("keeps row identity across a removal, so an edit lands where the reader is", () => {

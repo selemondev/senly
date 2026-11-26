@@ -40,7 +40,7 @@ import {
 } from "@senly/ui/sheet";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import { creditNoteReasonSchema } from "../../../../src/lanes/domain/contract";
@@ -51,6 +51,7 @@ import type {
 	InvoiceFull,
 	InvoiceLine,
 } from "../../../../src/lanes/domain/contract";
+import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import { isStaleCreditNoteWrite } from "../../lib/domain-errors";
@@ -67,9 +68,9 @@ import {
 	validateCreditNote,
 } from "./form";
 import type {
-	CreditNoteFormErrors,
 	CreditNoteFormValues,
 	CreditNoteMode,
+	CreditNoteVerdict,
 } from "./form";
 import {
 	CREDIT_NOTE_OUTCOME_LABELS,
@@ -101,10 +102,45 @@ export const CreditNoteSheet = ({
 	const [values, setValues] = useState<CreditNoteFormValues>(() =>
 		emptyCreditNoteForm(firstOutcome),
 	);
-	const dialog = useWriteDialog<CreditNoteFormErrors>({
+	const left = notes === null ? null : creditLeft(invoice, notes);
+	const creditable = creditableLines(lines, notes ?? []);
+	const verdictFor = (next: CreditNoteFormValues): CreditNoteVerdict =>
+		validateCreditNote(
+			{
+				...next,
+				outcome: outcomes.includes(next.outcome) ? next.outcome : firstOutcome,
+			},
+			{ left, lines: creditable, currency: invoice.currency },
+		);
+	const checked = useMemo(
+		() => ({
+			values,
+			left,
+			creditable,
+			outcomes,
+			firstOutcome,
+			currency: invoice.currency,
+		}),
+		[values, left, creditable, outcomes, firstOutcome, invoice.currency],
+	);
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: creditNoteFormDirty(values),
+		values: checked,
+		check: (next) =>
+			verdictErrors(
+				validateCreditNote(
+					{
+						...next.values,
+						outcome: next.outcomes.includes(next.values.outcome)
+							? next.values.outcome
+							: next.firstOutcome,
+					},
+					{ left: next.left, lines: next.creditable, currency: next.currency },
+				),
+				{},
+			),
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(emptyCreditNoteForm(firstOutcome)),
@@ -119,8 +155,6 @@ export const CreditNoteSheet = ({
 	const outcome = outcomes.includes(values.outcome)
 		? values.outcome
 		: firstOutcome;
-	const left = notes === null ? null : creditLeft(invoice, notes);
-	const creditable = creditableLines(lines, notes ?? []);
 	const money = (minor: number): string => formatMoney(minor, invoice.currency);
 	const label = invoiceNumberLabel(invoice);
 
@@ -132,10 +166,7 @@ export const CreditNoteSheet = ({
 
 	const submit = (): void => {
 		if (pending) return;
-		const verdict = validateCreditNote(
-			{ ...values, outcome },
-			{ left, lines: creditable, currency: invoice.currency },
-		);
+		const verdict = verdictFor(values);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
 			const lineId = Object.keys(verdict.errors.lines ?? {})[0];

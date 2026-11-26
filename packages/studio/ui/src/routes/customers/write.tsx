@@ -45,6 +45,7 @@ import { useCallback, useId, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactElement, RefObject } from "react";
 
 import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
+import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useResetOnOpen } from "../../components/use-reset-on-open";
 import { useWriteDialog } from "../../components/use-write-dialog";
@@ -72,6 +73,7 @@ import {
 	timeZoneOptions,
 	timeZoneRefusal,
 	validateCustomerCreate,
+	withoutMetadataRowError,
 } from "./write-form";
 import type {
 	CustomerEditForm,
@@ -111,6 +113,10 @@ export type MetadataErrors = Pick<
 	CustomerFormErrors,
 	"metadata" | "metadataRows"
 >;
+
+export type ForgetRowError = (
+	forget: <T extends MetadataErrors>(errors: T) => T,
+) => void;
 
 const firstInvalidName = (
 	order: readonly string[],
@@ -198,11 +204,13 @@ export const MetadataEditor = ({
 	errors,
 	disabled,
 	onMetadata,
+	onErrors,
 }: {
 	rows: MetadataRow[];
 	errors: MetadataErrors;
 	disabled: boolean;
 	onMetadata: (rows: MetadataRow[]) => void;
+	onErrors: ForgetRowError;
 }): ReactElement => (
 	<>
 		<div className="customer-sheet__meta">
@@ -255,7 +263,10 @@ export const MetadataEditor = ({
 							size="icon"
 							aria-label={`Remove metadata ${named}`}
 							disabled={disabled}
-							onClick={() => onMetadata(removeMetadataRow(rows, row.id))}
+							onClick={() => {
+								onMetadata(removeMetadataRow(rows, row.id));
+								onErrors((current) => withoutMetadataRowError(current, row.id));
+							}}
 						>
 							<X aria-hidden="true" />
 						</Button>
@@ -393,6 +404,7 @@ const CustomerSheetBody = ({
 	disabled,
 	onChange,
 	onMetadata,
+	onErrors,
 }: {
 	bodyRef: RefObject<HTMLDivElement | null>;
 	values: CustomerFormValues;
@@ -401,6 +413,7 @@ const CustomerSheetBody = ({
 	disabled: boolean;
 	onChange: (field: CustomerTextField, value: string) => void;
 	onMetadata: (rows: MetadataRow[]) => void;
+	onErrors: ForgetRowError;
 }): ReactElement => (
 	<div className="customer-sheet__body" ref={bodyRef}>
 		<div className="customer-sheet__section">
@@ -481,6 +494,7 @@ const CustomerSheetBody = ({
 				errors={errors}
 				disabled={disabled}
 				onMetadata={onMetadata}
+				onErrors={onErrors}
 			/>
 		</div>
 		<SheetError error={failure} />
@@ -528,10 +542,12 @@ export const CustomerCreateDialog = ({
 	const navigate = useNavigate();
 	const create = useCreateCustomer(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<CustomerFormValues>(EMPTY_CUSTOMER_FORM);
-	const dialog = useWriteDialog<CustomerFormErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: createFormDirty(values),
+		values,
+		check: (next) => verdictErrors(validateCustomerCreate(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(EMPTY_CUSTOMER_FORM),
@@ -591,6 +607,7 @@ export const CustomerCreateDialog = ({
 					onMetadata={(rows) =>
 						setValues((current) => ({ ...current, metadata: rows }))
 					}
+					onErrors={setErrors}
 				/>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
@@ -625,10 +642,12 @@ export const CustomerEditDialog = ({
 		customerEditForm(customer),
 	);
 	const reseed = (): void => setForm(customerEditForm(customer));
-	const dialog = useWriteDialog<CustomerFormErrors>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: editFormDirty(form),
+		values: form,
+		check: (next) => verdictErrors(customerUpdatePatch(next), {}),
 		noErrors: {},
 		resetRequests: update.reset,
 		seed: reseed,
@@ -694,6 +713,7 @@ export const CustomerEditDialog = ({
 							values: { ...current.values, metadata: rows },
 						}))
 					}
+					onErrors={setErrors}
 				/>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>

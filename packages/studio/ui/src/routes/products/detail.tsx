@@ -285,10 +285,13 @@ const ProductBenefitAttachSheet = ({
 	const client = useDomainClient();
 	const attach = useAttachBenefitProduct(client, open ? "inline" : "toast");
 	const [benefitId, setBenefitId] = useState<string | null>(null);
-	const dialog = useWriteDialog<string | undefined>({
+	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: benefitId !== null,
+		values: benefitId,
+		check: (next): string | undefined =>
+			next === null ? PICK_BENEFIT : undefined,
 		noErrors: undefined,
 		resetRequests: attach.reset,
 		clearForm: () => setBenefitId(null),

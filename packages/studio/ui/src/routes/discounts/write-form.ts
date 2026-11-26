@@ -435,12 +435,19 @@ export const discountUpdatePatch = (
 	if (metadata.state === "invalid") errors.metadataRows = metadata.rows;
 	else if (metadata.state === "changed") patch.metadata = metadata.map;
 
+	const parsed = hasKeys(patch)
+		? discountUpdateInputSchema.safeParse(patch)
+		: null;
+	if (parsed !== null && !parsed.success) {
+		return {
+			state: "invalid",
+			errors: issueErrors(parsed.error.issues, errors),
+		};
+	}
 	if (hasKeys(errors)) return { state: "invalid", errors };
-	if (!hasKeys(patch)) return { state: "unchanged" };
-	const parsed = discountUpdateInputSchema.safeParse(patch);
-	return parsed.success
-		? { state: "ready", input: parsed.data }
-		: { state: "invalid", errors: issueErrors(parsed.error.issues, errors) };
+	return parsed === null
+		? { state: "unchanged" }
+		: { state: "ready", input: parsed.data };
 };
 
 const createTrace = (values: DiscountFormValues): string =>
