@@ -4,7 +4,7 @@ import * as z from "zod";
 import { runWithTransaction } from "@/core/context";
 import { now } from "@/core/context/clock";
 import { type AdapterOperations, getAdapterOperations } from "@/core/db/hooks";
-import { stripPrefix, UUID_RE } from "@/core/db/utils";
+import { UUID_RE } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import type { PaymentContext } from "@/core/types/context";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
@@ -68,7 +68,10 @@ export const reportingValueInputSchema = z.object({
 		.string()
 		.trim()
 		.min(1, "must be a non-empty string")
-		.max(255, "must be at most 255 characters"),
+		.max(255, "must be at most 255 characters")
+		.refine((value) => !value.includes("\0"), {
+			message: "must not contain null bytes",
+		}),
 	date: z
 		.union([z.iso.date(), z.iso.datetime({ offset: true })])
 		.refine((value) => value.length <= 64, {
@@ -152,7 +155,7 @@ const parseObjectId = (resource: ReportingResource, id: string): string => {
 				400,
 			);
 		}
-		return stripped;
+		return stripped.toLowerCase();
 	}
 	if (!UUID_RE.test(value)) {
 		throw new ApiError(
@@ -161,7 +164,7 @@ const parseObjectId = (resource: ReportingResource, id: string): string => {
 			400,
 		);
 	}
-	return stripPrefix(value);
+	return value.toLowerCase();
 };
 
 export const parseReportingValue = (
@@ -239,50 +242,58 @@ export const setReportingValue = async (
 				return row ?? null;
 			};
 
-			const existing = await lockRow();
-			if (existing) {
-				const updated = await ops.update("reporting_values", where, {
-					...parsed,
-					updated_at: now(),
-				});
-				if (!updated) {
-					throw new SenlyError(
-						`Reporting value for ${target.label} '${id}' disappeared while locked.`,
-					);
+			for (let attempt = 0; attempt < 3; attempt += 1) {
+				const existing = await ops.findOne("reporting_values", where);
+				if (existing) {
+					const locked = await lockRow();
+					if (!locked) continue;
+					const updated = await ops.update("reporting_values", where, {
+						...parsed,
+						updated_at: now(),
+					});
+					if (!updated) {
+						throw new SenlyError(
+							`Reporting value for ${target.label} '${id}' disappeared while locked.`,
+						);
+					}
+					return toReportingValue(updated);
 				}
-				return toReportingValue(updated);
+
+				try {
+					const timestamp = now();
+					const created = await runWithTransaction(
+						ctx.adapter,
+						() =>
+							ops.create("reporting_values", {
+								object_type: validResource,
+								object_id: objectId,
+								...parsed,
+								created_at: timestamp,
+								updated_at: timestamp,
+							}),
+						{ nested: "savepoint" },
+					);
+					return toReportingValue(created);
+				} catch (error) {
+					if (!isUniqueConstraintViolation(error)) throw error;
+					const raced = await lockRow();
+					if (!raced) continue;
+					const updated = await ops.update("reporting_values", where, {
+						...parsed,
+						updated_at: now(),
+					});
+					if (!updated) {
+						throw new SenlyError(
+							`Reporting value for ${target.label} '${id}' disappeared after conflict.`,
+						);
+					}
+					return toReportingValue(updated);
+				}
 			}
 
-			try {
-				const timestamp = now();
-				const created = await runWithTransaction(
-					ctx.adapter,
-					() =>
-						ops.create("reporting_values", {
-							object_type: validResource,
-							object_id: objectId,
-							...parsed,
-							created_at: timestamp,
-							updated_at: timestamp,
-						}),
-					{ nested: "savepoint" },
-				);
-				return toReportingValue(created);
-			} catch (error) {
-				if (!isUniqueConstraintViolation(error)) throw error;
-				const raced = await lockRow();
-				if (!raced) throw error;
-				const updated = await ops.update("reporting_values", where, {
-					...parsed,
-					updated_at: now(),
-				});
-				if (!updated) {
-					throw new SenlyError(
-						`Reporting value for ${target.label} '${id}' disappeared after conflict.`,
-					);
-				}
-				return toReportingValue(updated);
-			}
+			throw new SenlyError(
+				`Could not store reporting value for ${target.label} '${id}' after concurrent modification.`,
+			);
 		},
 		{ requireTransaction: true },
 	);

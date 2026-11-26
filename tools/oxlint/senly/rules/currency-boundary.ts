@@ -50,7 +50,7 @@ const REPORTING_VALUE_IMPORTERS: readonly RegExp[] = [
 	/^packages\/senly\/src\/api\/routes\/reporting\//,
 	/^packages\/senly\/src\/api\/routes\/[^/]+\/reporting\.ts$/,
 	/^packages\/senly\/src\/plugins\/(?:link|types)\.ts$/,
-	/^packages\/senly\/src\/db\/adapters\/internal\/responses\//,
+	/^packages\/senly\/src\/db\/adapters\/internal\/responses\/(?!delivery\.ts$)/,
 ];
 
 export type CurrencyLiteralBaseline = ReadonlyMap<string, number>;
@@ -79,16 +79,19 @@ const resolveImportedSourceFile = (
 	importer: string,
 	specifier: string,
 ): string | null => {
-	const resolved = specifier.startsWith("@/core/")
-		? `packages/senly/src/${specifier.slice("@/core/".length)}`
-		: specifier.startsWith("@/test-support/")
+	const clean = specifier.split(/[?#]/, 1)[0] ?? "";
+	const raw = clean.startsWith("@/core/")
+		? `packages/senly/src/${clean.slice("@/core/".length)}`
+		: clean.startsWith("@/test-support/")
 			? null
-			: specifier.startsWith("@/") && importer.startsWith("packages/senly/src/")
-				? `packages/senly/src/${specifier.slice("@/".length)}`
-				: specifier.startsWith(".")
-					? posix.normalize(posix.join(posix.dirname(importer), specifier))
+			: clean.startsWith("@/") && importer.startsWith("packages/senly/src/")
+				? `packages/senly/src/${clean.slice("@/".length)}`
+				: clean.startsWith(".")
+					? posix.join(posix.dirname(importer), clean)
 					: null;
-	if (resolved === null || resolved.startsWith("..")) return null;
+	if (raw === null) return null;
+	const resolved = posix.normalize(raw);
+	if (resolved.startsWith("..")) return null;
 	return resolved.replace(MODULE_SUFFIX, "");
 };
 
@@ -232,7 +235,10 @@ export const createCurrencyBoundaryRule = (baseline: CurrencyLiteralBaseline) =>
 				}
 			};
 
-			const importVisitor = moduleRequestVisitor(({ node, specifier }) => {
+			const checkReportingSpecifier = (
+				node: ESTree.Node,
+				specifier: string,
+			) => {
 				if (file === null || reportingValueImportAllowed(file)) return;
 				if (isReportingValueImport(file, specifier)) {
 					context.report({
@@ -241,6 +247,10 @@ export const createCurrencyBoundaryRule = (baseline: CurrencyLiteralBaseline) =>
 						data: { file, specifier },
 					});
 				}
+			};
+
+			const importVisitor = moduleRequestVisitor(({ node, specifier }) => {
+				checkReportingSpecifier(node, specifier);
 			});
 
 			return {
@@ -250,6 +260,31 @@ export const createCurrencyBoundaryRule = (baseline: CurrencyLiteralBaseline) =>
 					return file !== null;
 				},
 				...importVisitor,
+				CallExpression(node) {
+					if (
+						node.callee.type !== "Identifier" ||
+						node.callee.name !== "require" ||
+						node.arguments.length === 0
+					) {
+						return;
+					}
+					const first = node.arguments[0];
+					if (
+						first !== undefined &&
+						first.type === "Literal" &&
+						(first.raw.startsWith('"') || first.raw.startsWith("'"))
+					) {
+						checkReportingSpecifier(node, String(first.value));
+					} else if (
+						first !== undefined &&
+						first.type === "TemplateLiteral" &&
+						first.expressions.length === 0 &&
+						first.quasis[0]?.value.cooked !== null &&
+						first.quasis[0]?.value.cooked !== undefined
+					) {
+						checkReportingSpecifier(node, first.quasis[0].value.cooked);
+					}
+				},
 				Identifier(node) {
 					if (CONVERSION_NAME.test(node.name)) {
 						context.report({

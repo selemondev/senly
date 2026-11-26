@@ -191,6 +191,31 @@ tester.run("senly/currency-boundary", rule, {
 			errors: [reportingValueImport],
 		},
 		{
+			filename: core,
+			code: 'const reporting = require("../reporting/reporting-values");',
+			errors: [reportingValueImport],
+		},
+		{
+			filename: core,
+			code: 'const reporting = require("@/core/reporting/reporting-values");',
+			errors: [reportingValueImport],
+		},
+		{
+			filename: core,
+			code: 'import { findReportingValue } from "@/core/payments/../reporting/reporting-values";',
+			errors: [reportingValueImport],
+		},
+		{
+			filename: core,
+			code: 'export * from "../reporting";',
+			errors: [reportingValueImport],
+		},
+		{
+			filename: "packages/senly/src/db/adapters/internal/responses/delivery.ts",
+			code: 'import { findReportingValue } from "@/core/reporting/reporting-values";',
+			errors: [reportingValueImport],
+		},
+		{
 			filename: "packages/senly/src/reporting/reporting-values.ts",
 			code: "const exchangeRate = 130;",
 			errors: [conversionName],

@@ -357,6 +357,28 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					`po_${fixtures.payoutId}`,
 				),
 			).toBeNull();
+
+			await Promise.all(
+				["130.10", "130.20", "130.30", "130.40"].map((rate, index) =>
+					pluginContext.reporting.set(
+						"payout",
+						`po_${fixtures.payoutId.toUpperCase()}`,
+						sampleValue({ rate, amount: 60_000 + index }),
+					),
+				),
+			);
+			const freshPayoutRows = await db.select("reporting_values", {
+				object_type: "payout",
+				object_id: fixtures.payoutId,
+			});
+			expect(freshPayoutRows).toHaveLength(1);
+			expect(
+				await findReportingValue(
+					db.adapter,
+					"payout",
+					fixtures.payoutId.toUpperCase(),
+				),
+			).not.toBeNull();
 		});
 
 		it("refuses invalid shapes with VALIDATION_ERROR and missing targets with NOT_FOUND", async () => {
