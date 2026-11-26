@@ -115,6 +115,8 @@ create type "payment_receipt_status" as enum ('DETECTED', 'FINAL', 'HELD', 'SETT
 
 create type "tax_behavior_type" as enum ('exclusive', 'inclusive');
 
+create type "reporting_object_type" as enum ('invoice', 'credit_note', 'payment_intent', 'refund', 'payout');
+
 create table "customers" (
   "id" uuid not null primary key,
   "payment_method_id" text collate pg_catalog.ucs_basic,
@@ -2529,3 +2531,21 @@ create table "provider_watch_cursors" (
 );
 
 create unique index "provider_watch_cursor_stream_idx" on "provider_watch_cursors" ("provider", "network", "account", "stream");
+
+create table "reporting_values" (
+  "id" uuid not null primary key,
+  "object_type" "reporting_object_type" not null,
+  "object_id" uuid not null,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
+  "amount" bigint not null,
+  "rate" varchar(64) collate pg_catalog.ucs_basic not null,
+  "source" varchar(255) collate pg_catalog.ucs_basic not null,
+  "date" varchar(64) collate pg_catalog.ucs_basic not null,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "reporting_values_currency_check" check ("currency" ~ '^[A-Z]{3}$'),
+  constraint "senly_domain_694f4a9e" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_226f28af" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create unique index "reporting_values_object_idx" on "reporting_values" ("object_type", "object_id");

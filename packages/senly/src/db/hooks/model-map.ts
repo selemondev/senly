@@ -123,6 +123,8 @@ import type {
 	DbProviderWatchCursorInsert,
 	DbRefund,
 	DbRefundInsert,
+	DbReportingValue,
+	DbReportingValueInsert,
 	DbRevenueRecognitionSlice,
 	DbRevenueRecognitionSliceInsert,
 	DbSessionEvent,
@@ -390,6 +392,11 @@ export type ModelMap = {
 		select: DbRefund;
 		insert: DbRefundInsert;
 		update: DefaultUpdate<DbRefundInsert>;
+	};
+	reporting_values: {
+		select: DbReportingValue;
+		insert: DbReportingValueInsert;
+		update: DefaultUpdate<DbReportingValueInsert>;
 	};
 	payouts: {
 		select: DbPayout;

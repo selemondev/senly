@@ -20,6 +20,7 @@ import {
 import { enqueueEmail } from "../queue/queues/jobs";
 import { failFastConnection } from "../queue/queues/queue.config";
 import { RateLimitStore } from "../redis/store";
+import { setReportingValue } from "../reporting/reporting-values";
 import type { EventType } from "../schemas";
 import type { InternalAdapter, PaymentContext } from "../types/context";
 import type { DBAdapter } from "../types/db/adapter";
@@ -447,6 +448,11 @@ const buildPluginContext = <Options extends SenlyOptions>(
 					invoiceId,
 					reference,
 				);
+			},
+		},
+		reporting: {
+			set(resource, id, value) {
+				return setReportingValue(runtimeCtx, resource, id, value);
 			},
 		},
 	};

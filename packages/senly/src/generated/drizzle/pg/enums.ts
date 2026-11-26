@@ -375,3 +375,11 @@ export const taxBehaviorType = pgEnum("tax_behavior_type", [
 	"exclusive",
 	"inclusive",
 ]);
+
+export const reportingObjectType = pgEnum("reporting_object_type", [
+	"invoice",
+	"credit_note",
+	"payment_intent",
+	"refund",
+	"payout",
+]);

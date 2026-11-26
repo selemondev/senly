@@ -61,6 +61,7 @@ import { providerCallbackSchema } from "./provider-callbacks";
 import { providerEventRecordSchema } from "./provider-event-records";
 import { providerWatchCursorSchema } from "./provider-watch-cursors";
 import { refundSchema } from "./refunds";
+import { reportingValueSchema } from "./reporting-values";
 import { revenueRecognitionSliceSchema } from "./revenue-recognition-slices";
 import { sessionEventSchema } from "./session-events";
 import { subscriptionItemSchema } from "./subscription-items";
@@ -137,6 +138,7 @@ export { providerCallbackSchema } from "./provider-callbacks";
 export { providerEventRecordSchema } from "./provider-event-records";
 export { providerWatchCursorSchema } from "./provider-watch-cursors";
 export { refundSchema } from "./refunds";
+export { reportingValueSchema } from "./reporting-values";
 export { revenueRecognitionSliceSchema } from "./revenue-recognition-slices";
 export { sessionEventSchema } from "./session-events";
 export { subscriptionItemSchema } from "./subscription-items";
@@ -197,6 +199,7 @@ export const tables_2026_08_27 = {
 	auditLogSchema: auditLogSchema,
 	subscriptionScheduleSchema: subscriptionScheduleSchema,
 	refundSchema: refundSchema,
+	reportingValueSchema: reportingValueSchema,
 	revenueRecognitionSliceSchema: revenueRecognitionSliceSchema,
 	payoutSchema: payoutSchema,
 	ledgerEntrySchema: ledgerEntrySchema,

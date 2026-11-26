@@ -3,6 +3,11 @@ import type { EndpointOptions, StrictEndpoint } from "better-call";
 import type { JobsOptions } from "bullmq";
 
 import type { PaymentMiddleware } from "../api";
+import type {
+	ReportingResource,
+	ReportingValue,
+	ReportingValueInput,
+} from "../reporting/reporting-values";
 import type { SenlyRuntimeEvents } from "../runtime/events";
 import type {
 	CustomerResponse,
@@ -252,7 +257,17 @@ export type SenlyPluginContext = {
 			reference: InvoiceExternalReferenceInput,
 		): Promise<InvoiceResponse>;
 	};
+	reporting: {
+		/** Stores or replaces a merchant reporting value on an invoice, credit note, payment intent, refund, or payout. */
+		set(
+			resource: ReportingResource,
+			id: string,
+			value: ReportingValueInput,
+		): Promise<ReportingValue>;
+	};
 };
+
+export type { ReportingResource, ReportingValue, ReportingValueInput };
 
 type SenlyVersionNumber = `${number}`;
 export type SenlyExactVersion =
