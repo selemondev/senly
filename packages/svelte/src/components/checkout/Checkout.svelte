@@ -189,6 +189,7 @@
 		paymentHeading = CHECKOUT_DEFAULTS.paymentHeading,
 		format,
 		locales,
+		nonce,
 		class: className,
 		client,
 		wallets = [],
@@ -346,7 +347,7 @@
 	}
 	const flowActor = useMachineActor(
 		checkoutFlowMachine,
-		untrack(() => ({ status })),
+		untrack(() => ({ status: client ? "idle" : status })),
 		(event) => {
 			if (event.type === "retry") {
 				if (client && clientPay) {
@@ -381,7 +382,7 @@
 		},
 	);
 	$effect.pre(() => {
-		flowActor.send(PAYMENT_FLOW_STATUS_EVENT[status]);
+		if (!client) flowActor.send(PAYMENT_FLOW_STATUS_EVENT[status]);
 	});
 	const mobileAttempt = $derived(
 		clientSnapshot.current?.attempt?.type === "mobile_money" ? clientSnapshot.current.attempt : null,
@@ -782,11 +783,11 @@
 	{#each row as item, index (index)}<div
 			class="senly-checkout__row"
 			data-emphasis={item.emphasis ? "" : undefined}
-			><dt><RenderNode node={item.label} /></dt><dd><Money value={item.value} {format} {locales} /></dd></div
+			><dt><RenderNode node={item.label} /></dt><dd><Money value={item.value} {format} {locales} {nonce} /></dd></div
 		>{/each}
 {/snippet}
 
-<section class={cn("senly-checkout", className)} data-status={status} aria-labelledby={titleId}>
+<section class={cn("senly-checkout", className)} data-status={flow.status} aria-labelledby={titleId}>
 	<div class="senly-checkout__layout">
 		<div class="senly-checkout__order"
 			><header class="senly-checkout__merchant"
@@ -810,7 +811,7 @@
 							/>{/if}</h2
 					><p class="senly-checkout__price"
 						><span class="senly-checkout__price-value"
-							><Money value={price} {format} {locales} /></span
+							><Money value={price} {format} {locales} {nonce} /></span
 						>{#if priceNote}<span class="senly-checkout__price-note"
 								><RenderNode node={priceNote} /></span
 							>{/if}</p
@@ -831,7 +832,7 @@
 												)}{/if}</span
 										>{/if}</div
 								><span class="senly-checkout__item-amount"
-									><Money value={item.amount} {format} {locales} /></span
+									><Money value={item.amount} {format} {locales} {nonce} /></span
 								></li
 							>{/each}</ul
 					>{/if}{#if summary.length > 0 || hasDiscount}<div class="senly-checkout__totals"
@@ -972,6 +973,7 @@
 															value={visibleDiscount.amount}
 															{format}
 															{locales}
+															{nonce}
 														/>{/if}</span
 												></div
 											></div
@@ -1231,7 +1233,7 @@
 						><dl class="senly-checkout__details"
 							><div class="senly-checkout__detail"
 								><dt><RenderNode node={amountPaidLabel} /></dt><dd
-									><Money value={total} {format} {locales} /></dd
+									><Money value={total} {format} {locales} {nonce} /></dd
 								></div
 							><div class="senly-checkout__detail"
 								><dt>{CHECKOUT_DEFAULTS.paidWithLabel}</dt><dd

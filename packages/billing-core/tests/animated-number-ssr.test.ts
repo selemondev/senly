@@ -25,5 +25,19 @@ describe("AnimatedNumber server render", () => {
 
 		expect(markup).toContain(`aria-label="KES 1,500"`);
 		expect(markup).toContain("<span>KES 1,500</span>");
+		expect(markup).not.toContain("nonce=");
+	});
+
+	it("attaches an escaped nonce to every style tag when provided", () => {
+		const markup = renderInnerHTML(
+			formatToData(1500, new Intl.NumberFormat("en-KE"), "KES "),
+			{ nonce: 'n-"123"&' },
+		);
+
+		const styleTags = markup.match(/<style\b[^>]*>/g) ?? [];
+		expect(styleTags.length).toBe(2);
+		for (const tag of styleTags) {
+			expect(tag).toBe('<style nonce="n-&quot;123&quot;&amp;">');
+		}
 	});
 });

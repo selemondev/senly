@@ -59,4 +59,61 @@ describe("Checkout server render (React)", () => {
 		expect(markup).toContain("Loading payment methods.");
 		expect(markup).not.toContain("Mobile money (KES)");
 	});
+
+	it("forwards nonce to every AnimatedNumber style tag and emits no inline styles on checkout elements", () => {
+		const client = createCheckoutClient({
+			transport,
+			initialPaymentOptions: { currency: "KES", options: OPTIONS },
+		});
+		const markup = renderToString(
+			<Checkout
+				merchant={{ name: "Senly Hono" }}
+				product={{ name: "Pro" }}
+				price={1500}
+				total={1500}
+				format={{
+					style: "currency",
+					currency: "KES",
+					maximumFractionDigits: 0,
+				}}
+				locales="en-KE"
+				nonce="checkout-csp-nonce"
+				client={client}
+			/>,
+		);
+		client.destroy();
+
+		const styleTags = markup.match(/<style\b[^>]*>/g) ?? [];
+		expect(styleTags.length).toBeGreaterThan(0);
+		for (const tag of styleTags) {
+			expect(tag).toBe('<style nonce="checkout-csp-nonce">');
+		}
+		const checkoutTagsWithStyle =
+			markup.match(/<[^>]*class="[^"]*senly-checkout[^"]*"[^>]*\sstyle=/g) ??
+			[];
+		expect(checkoutTagsWithStyle).toEqual([]);
+	});
+
+	it("never shows the success receipt from a bare status prop when client is present", () => {
+		const client = createCheckoutClient({
+			transport,
+			initialPaymentOptions: { currency: "KES", options: OPTIONS },
+		});
+		const markup = renderToString(
+			<Checkout
+				merchant={{ name: "Senly Hono" }}
+				product={{ name: "Pro" }}
+				price="KES 1,500"
+				total="KES 1,500"
+				status="succeeded"
+				client={client}
+			/>,
+		);
+		client.destroy();
+
+		expect(markup).toContain('data-status="idle"');
+		expect(markup).not.toContain('data-status="succeeded"');
+		expect(markup).not.toContain("senly-checkout__success");
+		expect(markup).not.toContain("Payment successful");
+	});
 });

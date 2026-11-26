@@ -13,12 +13,14 @@ export interface SelectContentProps {
 	side?: "top" | "right" | "bottom" | "left";
 	align?: "start" | "center" | "end";
 	sideOffset?: number;
+	nonce?: string;
 }
 
 withDefaults(defineProps<SelectContentProps>(), {
 	side: "bottom",
 	align: "start",
 	sideOffset: 6,
+	nonce: undefined,
 });
 const emits = defineEmits<SelectContentEmits>();
 
@@ -55,7 +57,7 @@ const anchorVars = {
 			@escape-key-down="emits('escapeKeyDown', $event)"
 			@pointer-down-outside="emits('pointerDownOutside', $event)"
 		>
-			<SelectViewport>
+			<SelectViewport :nonce="nonce">
 				<slot />
 			</SelectViewport>
 		</SelectContent>

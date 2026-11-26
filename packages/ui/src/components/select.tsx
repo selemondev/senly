@@ -1,5 +1,6 @@
 "use client";
 
+import { CSPProvider } from "@base-ui/react/csp-provider";
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
@@ -24,12 +25,20 @@ function ChevronIcon() {
 type SelectProps<
 	Value = unknown,
 	Multiple extends boolean | undefined = false,
-> = SelectPrimitive.Root.Props<Value, Multiple>;
+> = SelectPrimitive.Root.Props<Value, Multiple> & {
+	nonce?: string;
+};
 
-function Select<Value, Multiple extends boolean | undefined = false>(
-	props: SelectProps<Value, Multiple>,
-) {
-	return <SelectPrimitive.Root {...props} />;
+function Select<Value, Multiple extends boolean | undefined = false>({
+	nonce,
+	...props
+}: SelectProps<Value, Multiple>) {
+	const root = <SelectPrimitive.Root {...props} />;
+	return nonce !== undefined ? (
+		<CSPProvider nonce={nonce}>{root}</CSPProvider>
+	) : (
+		root
+	);
 }
 
 const SelectValue = forwardRef<

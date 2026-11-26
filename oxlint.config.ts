@@ -116,6 +116,18 @@ export default defineConfig({
 		},
 		{
 			files: [
+				"packages/react/src/**/*.{ts,tsx,mts,cts,js,mjs,cjs}",
+				"packages/vue/src/**/*.{ts,tsx,mts,cts,js,mjs,cjs,vue}",
+				"packages/svelte/src/**/*.{ts,tsx,mts,cts,js,mjs,cjs,svelte}",
+				"packages/billing-core/src/**/*.{ts,tsx,mts,cts,js,mjs,cjs}",
+				"packages/ui/src/**/*.{ts,tsx,mts,cts,js,mjs,cjs}",
+			],
+			rules: {
+				"senly/no-core-in-client-entry": "error",
+			},
+		},
+		{
+			files: [
 				"packages/senly/src/**/*.ts",
 				"packages/shared/src/**/*.ts",
 				"packages/errors/src/**/*.ts",

@@ -8,13 +8,15 @@
 		value,
 		format,
 		locales,
+		nonce,
 	}: {
 		value: RenderableNode | null | undefined;
 		format?: AnimatedNumberFormat;
 		locales?: string;
+		nonce?: string;
 	} = $props();
 </script>
 
-{#if typeof value === "number"}<AnimatedNumber {value} {format} {locales} />{:else}<RenderNode
+{#if typeof value === "number"}<AnimatedNumber {value} {format} {locales} {nonce} />{:else}<RenderNode
 		node={value}
 	/>{/if}

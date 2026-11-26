@@ -124,3 +124,62 @@ const session = await billing.checkout.sessions.create(
 | `checkout_session.completed` | The session's payment succeeds, or a KES 0 session completes. | `checkout_session` |
 | `customer.created`           | A guest checkout creates the buyer's customer.                | `customer`         |
 | `subscription.created`       | A `SUBSCRIPTION` session starts its subscription.             | `subscription`     |
+
+## Hardening the checkout route
+
+The checkout component runs inside the merchant's page. Lock down the checkout route with strict HTTP response headers, zero third-party scripts, token-free analytics URLs and webhook-driven fulfilment.
+
+### Content Security Policy and third-party scripts
+
+Do not load third-party scripts on the checkout route. Keep tag managers, analytics loaders, chat widgets, session recorders and A/B testing scripts off `/checkout/*`; any script running in the same origin can read the checkout token, rewrite displayed amounts or capture buyer contact fields.
+
+Send a per-request cryptographic nonce in `Content-Security-Policy` with no `'unsafe-inline'` in `script-src` or `style-src`:
+
+```http title="Response headers"
+Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-<request-nonce>'; style-src 'self' 'nonce-<request-nonce>'; frame-ancestors 'none'
+Referrer-Policy: no-referrer
+X-Frame-Options: DENY
+```
+
+Pass the same per-request nonce to `Checkout` (and directly to `AnimatedNumber` when rendered on its own) so server-rendered and runtime `<style>` tags carry the `nonce` attribute in React, Vue and Svelte:
+
+```tsx title="src/checkout-page.tsx"
+<Checkout
+	merchant={{ name: "Acme" }}
+	product={{ name: "Acme Pro" }}
+	price={2500}
+	total={2500}
+	nonce={cspNonce}
+	client={client}
+/>
+```
+
+### Framing protection
+
+Set `frame-ancestors 'none'` in `Content-Security-Policy` on every checkout route, paired with `X-Frame-Options: DENY` for older browsers. Blocking framing stops clickjacking overlays and prevents an outer page from hiding the address bar or altering perceived totals.
+
+### Referrer policy and analytics token stripping
+
+Checkout URLs carry `public_token` in the path (for example `/checkout/cs_pub_…`). Set `Referrer-Policy: no-referrer` on the checkout route so outbound links such as terms, merchant home or block-explorer links never leak the token in the `Referer` header.
+
+When an app logs page views to its own server or an analytics collector on navigation, strip the checkout token and query string before emitting the URL:
+
+```ts title="src/analytics.ts"
+const CHECKOUT_TOKEN_PATH = /^(\/checkout)\/[^/?#]+/;
+
+export function sanitizeCheckoutUrl(rawUrl: string): string {
+	const url = new URL(rawUrl, "https://app.invalid");
+	const pathname = url.pathname.replace(CHECKOUT_TOKEN_PATH, "$1/:token");
+	return pathname;
+}
+
+export function trackPageView(href: string): void {
+	analytics.page({ path: sanitizeCheckoutUrl(href) });
+}
+```
+
+### Fulfilment on webhooks only
+
+Fulfil orders, grant entitlements and activate access only from verified [webhook](/docs/webhooks) deliveries such as `checkout_session.completed`, never from the client-side receipt view or a visit to `success_url`. A buyer or script can navigate directly to `success_url` or modify client state; the signed webhook event is the only authoritative record that payment succeeded.
+
+When `Checkout` receives a `client` store, it ignores a bare `status="succeeded"` prop and shows the receipt only after the server attempt confirms completion. Treat that receipt as display state for the buyer, not as a fulfilment signal.
