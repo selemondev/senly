@@ -20,6 +20,10 @@ import {
 	checkRuntime,
 	type DoctorDeps,
 	type Fetcher,
+	parseRedisConfigGetValue,
+	parseRedisProbe,
+	probeRedisConnection,
+	type RedisConnection,
 	runChecks,
 } from "../../src/commands/doctor";
 import { CliError } from "../../src/core/errors";
@@ -942,6 +946,287 @@ describe("doctor", () => {
 
 			expect(check.status).toBe("pass");
 			expect(seen).toEqual([5000]);
+		});
+
+		it("passes when Redis uses noeviction, standalone mode, and persistence is enabled", async () => {
+			await withIoredis();
+			const withAof = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						pingRedis: async () => ({
+							clusterEnabled: false,
+							maxmemoryPolicy: "noeviction",
+							appendonly: true,
+							save: "",
+						}),
+					},
+				}),
+				"redis",
+			);
+			const withRdb = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						pingRedis: async () => ({
+							clusterEnabled: false,
+							maxmemoryPolicy: "NOEVICTION",
+							appendonly: false,
+							save: "3600 1 300 100",
+						}),
+					},
+				}),
+				"redis",
+			);
+
+			expect(withAof.status).toBe("pass");
+			expect(withRdb.status).toBe("pass");
+		});
+
+		it("fails when Redis maxmemory-policy is not noeviction", async () => {
+			await withIoredis();
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						pingRedis: async () => ({
+							clusterEnabled: false,
+							maxmemoryPolicy: "allkeys-lru",
+							appendonly: true,
+							save: "3600 1",
+						}),
+					},
+				}),
+				"redis",
+			);
+
+			expect(check.status).toBe("fail");
+			expect(check.message).toContain("allkeys-lru");
+			expect(check.message).toContain("noeviction");
+			expect(check.fix).toContain("maxmemory-policy noeviction");
+		});
+
+		it("fails when Redis cluster mode is enabled", async () => {
+			await withIoredis();
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						pingRedis: async () => ({
+							clusterEnabled: true,
+							maxmemoryPolicy: "noeviction",
+							appendonly: true,
+							save: "3600 1",
+						}),
+					},
+				}),
+				"redis",
+			);
+
+			expect(check.status).toBe("fail");
+			expect(check.message).toContain("cluster mode");
+			expect(check.fix).toContain("REDIS_URL");
+		});
+
+		it("fails with both reasons when Redis cluster mode and an eviction policy are both set", async () => {
+			await withIoredis();
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						pingRedis: async () => ({
+							clusterEnabled: true,
+							maxmemoryPolicy: "allkeys-lru",
+							appendonly: false,
+							save: "",
+						}),
+					},
+				}),
+				"redis",
+			);
+
+			expect(check.status).toBe("fail");
+			expect(check.message).toContain("cluster mode");
+			expect(check.message).toContain("allkeys-lru");
+			expect(check.fix).toContain("REDIS_URL");
+			expect(check.fix).toContain("maxmemory-policy noeviction");
+		});
+
+		it("warns when ACL blocks reading cluster mode and maxmemory-policy", async () => {
+			await withIoredis();
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						pingRedis: async () => ({
+							clusterEnabled: null,
+							maxmemoryPolicy: null,
+							appendonly: null,
+							save: null,
+						}),
+					},
+				}),
+				"redis",
+			);
+
+			expect(check.status).toBe("warn");
+			expect(check.message).toContain("cluster mode");
+			expect(check.message).toContain("maxmemory-policy");
+			expect(check.fix).toContain("maxmemory-policy noeviction");
+			expect(check.fix).toContain("standalone or Sentinel");
+		});
+
+		it("warns on managed Redis when AOF is off and CONFIG GET save is blocked", async () => {
+			await withIoredis();
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						pingRedis: async () => ({
+							clusterEnabled: false,
+							maxmemoryPolicy: "noeviction",
+							appendonly: false,
+							save: null,
+						}),
+					},
+				}),
+				"redis",
+			);
+
+			expect(check.status).toBe("warn");
+			expect(check.message).toContain("AOF persistence is off");
+			expect(check.message).toContain("RDB save rules could not be read");
+			expect(check.fix).toContain("appendonly yes");
+		});
+
+		it("warns when Redis persistence (AOF and RDB) is off", async () => {
+			await withIoredis();
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						pingRedis: async () => ({
+							clusterEnabled: false,
+							maxmemoryPolicy: "noeviction",
+							appendonly: false,
+							save: "",
+						}),
+					},
+				}),
+				"redis",
+			);
+
+			expect(check.status).toBe("warn");
+			expect(check.message).toContain("persistence is off");
+			expect(check.fix).toContain("appendonly yes");
+		});
+
+		it("parses Redis INFO fallbacks, RESP3 maps, and empty-string config replies", () => {
+			expect(
+				parseRedisConfigGetValue(
+					{ "maxmemory-policy": "noeviction" },
+					"maxmemory-policy",
+				),
+			).toBe("noeviction");
+
+			expect(
+				parseRedisProbe({
+					clusterInfo: "# Cluster\r\ncluster_enabled:1\r\n",
+					memoryInfo: "# Memory\r\nmaxmemory_policy:volatile-lru\r\n",
+					persistenceInfo: "# Persistence\r\naof_enabled:0\r\n",
+					policyConfig: ["maxmemory-policy", "   "],
+					appendonlyConfig: ["appendonly", "unexpected"],
+					saveConfig: null,
+				}),
+			).toEqual({
+				clusterEnabled: true,
+				maxmemoryPolicy: "volatile-lru",
+				appendonly: false,
+				save: null,
+			});
+
+			expect(
+				parseRedisProbe({
+					clusterInfo: "# Cluster\r\ncluster_enabled:0\r\n",
+					policyConfig: ["maxmemory-policy", "noeviction"],
+					appendonlyConfig: ["appendonly", "no"],
+					saveConfig: ["save", ""],
+				}),
+			).toEqual({
+				clusterEnabled: false,
+				maxmemoryPolicy: "noeviction",
+				appendonly: false,
+				save: "",
+			});
+		});
+
+		it("probes a RedisConnection, handles ACL-rejected CONFIG GET, and always disconnects", async () => {
+			const calls: string[] = [];
+			let disconnected = false;
+			const aclClient: RedisConnection = {
+				connect: async () => {
+					calls.push("connect");
+				},
+				ping: async () => {
+					calls.push("ping");
+					return "PONG";
+				},
+				info: async (section) => {
+					calls.push(`info:${section ?? ""}`);
+					if (section === "cluster")
+						return "# Cluster\r\ncluster_enabled:0\r\n";
+					if (section === "memory")
+						return "# Memory\r\nmaxmemory_policy:noeviction\r\n";
+					return "# Persistence\r\naof_enabled:1\r\n";
+				},
+				config: async (_command, parameter) => {
+					calls.push(`config:${parameter}`);
+					throw new Error("NOPERM this user has no permissions to run CONFIG");
+				},
+				disconnect: () => {
+					disconnected = true;
+				},
+				on: () => {},
+			};
+
+			const probe = await probeRedisConnection(aclClient, 5000);
+
+			expect(probe).toEqual({
+				clusterEnabled: false,
+				maxmemoryPolicy: "noeviction",
+				appendonly: true,
+				save: null,
+			});
+			expect(disconnected).toBe(true);
+			expect(calls).toEqual([
+				"connect",
+				"ping",
+				"info:cluster",
+				"info:memory",
+				"info:persistence",
+				"config:maxmemory-policy",
+				"config:appendonly",
+				"config:save",
+			]);
+
+			let failedDisconnected = false;
+			const failingClient: RedisConnection = {
+				connect: async () => {},
+				ping: async () => {
+					throw new Error("NOAUTH Authentication required");
+				},
+				info: async () => "",
+				config: async () => null,
+				disconnect: () => {
+					failedDisconnected = true;
+				},
+				on: () => {},
+			};
+
+			await expect(probeRedisConnection(failingClient, 5000)).rejects.toThrow(
+				"NOAUTH",
+			);
+			expect(failedDisconnected).toBe(true);
 		});
 
 		it("pings Upstash over REST and fails on a rejected token", async () => {
