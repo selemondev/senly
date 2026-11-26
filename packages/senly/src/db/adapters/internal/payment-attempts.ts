@@ -20,6 +20,7 @@ import type {
 type PaymentAttemptsMethodKeys =
 	| "createPaymentAttempt"
 	| "findPaymentAttempt"
+	| "findDueLivePaymentAttempts"
 	| "findPaymentAttemptByProviderReference"
 	| "listPaymentAttemptsForIntent"
 	| "lockPaymentAttemptsForIntent"
@@ -203,6 +204,22 @@ export const createPaymentAttemptsMethods = (
 				{ field: "id", value: attemptId },
 			]);
 			return row ? paymentAttemptRecord(row) : null;
+		},
+
+		findDueLivePaymentAttempts: async (asOf, limit) => {
+			const rows = await findMany(
+				"payment_attempts",
+				[
+					{
+						field: "status",
+						value: ["STARTED", "PENDING", "OUTCOME_UNKNOWN"],
+						operator: "in",
+					},
+					{ field: "next_check_at", value: asOf, operator: "lte" },
+				],
+				{ limit, sortBy: { field: "next_check_at", direction: "asc" } },
+			);
+			return rows.map(paymentAttemptRecord);
 		},
 
 		findPaymentAttemptByProviderReference: async (

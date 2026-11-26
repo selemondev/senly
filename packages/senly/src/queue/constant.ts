@@ -97,6 +97,12 @@ export const WEBHOOK_THROTTLE_STATUS_CODES: ReadonlySet<number> = new Set([
 
 export const DEFAULT_WEBHOOK_THROTTLE_MS = 60_000;
 
+export const UNRESOLVABLE_NETWORK_DELAY_MS = 60_000;
+
+export const ATTEMPT_SEND_BREAKER_WAIT_CAP_MS = 10 * 60_000;
+
+export const PAYOUT_OR_REFUND_SEND_BREAKER_WAIT_CAP_MS = 60 * 60_000;
+
 export const WEBHOOK_THROTTLE_JOB_AGE_CAP_MS = 96 * 60 * 60_000;
 
 export const DEFAULT_QUEUE_JOB_OPTIONS: Record<string, QueueMechanicOpts> = {

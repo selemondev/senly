@@ -33,7 +33,9 @@ import type { DbPaymentReceipt } from "@/core/types/db/schema/db";
 
 type PaymentReceiptsMethodKeys =
 	| "createPaymentReceipt"
+	| "findPaymentReceiptById"
 	| "findPaymentReceiptByProviderTransactionId"
+	| "findSettledReceiptForPaymentIntent"
 	| "updatePaymentReceipt"
 	| "lockPaymentReceiptByProviderTransactionId"
 	| "updatePaymentReceiptUnderLock"
@@ -323,6 +325,14 @@ export const createPaymentReceiptsMethods = (
 				return paymentReceiptResponse(finalRow);
 			}),
 
+		findPaymentReceiptById: async (receiptId) => {
+			const result = await findOne("payment_receipts", [
+				{ field: "id", value: receiptId },
+			]);
+			if (!result) return null;
+			return paymentReceiptResponse(result);
+		},
+
 		findPaymentReceiptByProviderTransactionId: async (
 			provider,
 			providerTransactionId,
@@ -333,6 +343,17 @@ export const createPaymentReceiptsMethods = (
 			]);
 			if (!result) return null;
 			return paymentReceiptResponse(result);
+		},
+
+		findSettledReceiptForPaymentIntent: async (paymentIntentId) => {
+			const rows = await findMany(
+				"payment_receipts",
+				[{ field: "payment_intent_id", value: paymentIntentId }],
+				{ limit: 10, sortBy: { field: "created_at", direction: "desc" } },
+			);
+			const settled =
+				rows.find((row) => row.status === "SETTLED") ?? rows[0] ?? null;
+			return settled ? paymentReceiptResponse(settled) : null;
 		},
 
 		updatePaymentReceipt: async (receiptId: string, data) =>

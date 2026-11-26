@@ -385,3 +385,11 @@ export const reportingObjectType = pgEnum("reporting_object_type", [
 	"refund",
 	"payout",
 ]);
+
+export const providerRequestStatus = pgEnum("provider_request_status", [
+	"not_sent",
+	"sent",
+	"outcome_unknown",
+	"answered",
+	"exhausted",
+]);

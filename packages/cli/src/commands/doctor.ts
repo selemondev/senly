@@ -8,9 +8,12 @@ import {
 	checkProviderNetworks,
 	foldNetworkChecks,
 	type InstanceMode,
+	LEGACY_PAYMENT_JOB_TYPES,
+	type LegacyQueueJobSummary,
 	type NetworkCheckRow,
 	LossyDecimalError,
 	openPoolReader,
+	parseLegacyJobType,
 	type ProvidersReport,
 	reconcileInflowsWithQuery,
 	refuseLossyDecimals,
@@ -115,6 +118,7 @@ export interface RedisPingInput {
 	url: string;
 	cwd: string;
 	timeoutMs: number;
+	queuePrefix?: string;
 }
 
 export interface RedisProbeResult {
@@ -140,6 +144,7 @@ export interface DoctorDeps {
 	checkTunnelPermission?: typeof checkTunnelPermission;
 	checkProviderNetworks?: typeof checkProviderNetworks;
 	pingRedis?: (input: RedisPingInput) => Promise<RedisProbeResult | void>;
+	findLegacyJobs?: (input: RedisPingInput) => Promise<LegacyQueueJobSummary[]>;
 	fetch?: Fetcher;
 	now?: Date;
 }
@@ -883,11 +888,20 @@ export type RedisConfigReply =
 	| Readonly<Record<string, string>>
 	| null;
 
+export interface RedisPipeline {
+	hget(key: string, field: string): RedisPipeline;
+	exec(): Promise<Array<[Error | null, string | null]> | null>;
+}
+
 export interface RedisConnection {
 	connect(): Promise<void>;
 	ping(): Promise<string>;
 	info(section?: string): Promise<string>;
 	config(command: "GET", parameter: string): Promise<RedisConfigReply>;
+	lrange?(key: string, start: number, stop: number): Promise<string[]>;
+	zrange?(key: string, start: number, stop: number): Promise<string[]>;
+	hget?(key: string, field: string): Promise<string | null>;
+	pipeline?(): RedisPipeline;
 	disconnect(): void;
 	on(event: "error", listener: (error: Error) => void): void;
 }
@@ -1113,11 +1127,99 @@ export const probeRedisConnection = async (
 	}
 };
 
-const pingWithIoredis = async ({
-	url,
-	cwd,
-	timeoutMs,
-}: RedisPingInput): Promise<RedisProbeResult> => {
+const PAYMENT_QUEUE_PREFIX = "bull:senly-payment-process";
+const LEGACY_HGET_CHUNK_SIZE = 100;
+
+const resolvePaymentQueuePrefix = (env: Env, override?: string): string => {
+	if (override && override.trim() !== "") return override.trim();
+	const configured = env.SENLY_QUEUE_PREFIX?.trim();
+	if (configured) {
+		return configured.includes(":")
+			? configured
+			: `bull:${configured}-payment-process`;
+	}
+	return PAYMENT_QUEUE_PREFIX;
+};
+
+const readLegacyJobsFromClient = async (
+	client: RedisConnection,
+	queuePrefix = PAYMENT_QUEUE_PREFIX,
+): Promise<LegacyQueueJobSummary[]> => {
+	if (!client.lrange || !client.zrange || !client.hget) return [];
+	const [waiting, paused, active, delayed, prioritized, waitingChildren] =
+		await Promise.all([
+			client.lrange(`${queuePrefix}:wait`, 0, -1),
+			client.lrange(`${queuePrefix}:paused`, 0, -1),
+			client.lrange(`${queuePrefix}:active`, 0, -1),
+			client.zrange(`${queuePrefix}:delayed`, 0, -1),
+			client.zrange(`${queuePrefix}:prioritized`, 0, -1),
+			client.zrange(`${queuePrefix}:waiting-children`, 0, -1),
+		]);
+	const entries: Array<{ state: string; id: string }> = [
+		...waiting.map((id) => ({ state: "waiting", id })),
+		...paused.map((id) => ({ state: "paused", id })),
+		...active.map((id) => ({ state: "active", id })),
+		...delayed.map((id) => ({ state: "delayed", id })),
+		...prioritized.map((id) => ({ state: "prioritized", id })),
+		...waitingChildren.map((id) => ({ state: "waiting-children", id })),
+	];
+	if (entries.length === 0) return [];
+	const found: LegacyQueueJobSummary[] = [];
+	for (
+		let offset = 0;
+		offset < entries.length;
+		offset += LEGACY_HGET_CHUNK_SIZE
+	) {
+		const chunk = entries.slice(offset, offset + LEGACY_HGET_CHUNK_SIZE);
+		let results: Array<{ data: string | null; name: string | null }>;
+		if (client.pipeline) {
+			const pipe = client.pipeline();
+			for (const entry of chunk) {
+				pipe.hget(`${queuePrefix}:${entry.id}`, "data");
+				pipe.hget(`${queuePrefix}:${entry.id}`, "name");
+			}
+			const replies = (await pipe.exec()) ?? [];
+			results = chunk.map((_, index) => {
+				const dataReply = replies[index * 2];
+				const nameReply = replies[index * 2 + 1];
+				return {
+					data:
+						dataReply && dataReply[0] === null ? (dataReply[1] ?? null) : null,
+					name:
+						nameReply && nameReply[0] === null ? (nameReply[1] ?? null) : null,
+				};
+			});
+		} else {
+			const hget = client.hget;
+			results = await Promise.all(
+				chunk.map(async (entry) => ({
+					data: await hget(`${queuePrefix}:${entry.id}`, "data"),
+					name: await hget(`${queuePrefix}:${entry.id}`, "name"),
+				})),
+			);
+		}
+		for (let i = 0; i < chunk.length; i += 1) {
+			const entry = chunk[i]!;
+			const reply = results[i];
+			if (!reply?.data) continue;
+			const jobType = parseLegacyJobType(reply.data);
+			if (jobType !== null && LEGACY_PAYMENT_JOB_TYPES.has(jobType)) {
+				found.push({
+					id: entry.id,
+					name: reply.name ?? jobType,
+					type: jobType,
+					state: entry.state,
+				});
+			}
+		}
+	}
+	return found;
+};
+
+const withIoredisClient = async <T>(
+	{ url, cwd, timeoutMs }: RedisPingInput,
+	run: (client: RedisConnection) => Promise<T>,
+): Promise<T> => {
 	let entry: string;
 	try {
 		entry = createRequire(join(cwd, "package.json")).resolve("ioredis");
@@ -1134,7 +1236,162 @@ const pingWithIoredis = async ({
 		enableOfflineQueue: false,
 		retryStrategy: () => null,
 	});
-	return probeRedisConnection(client, timeoutMs);
+	let refusal: Error | undefined;
+	client.on("error", (error) => {
+		refusal = error;
+	});
+	try {
+		return await within(
+			(async () => {
+				await client.connect();
+				return run(client);
+			})(),
+			timeoutMs,
+			`No answer within ${timeoutMs / 1000}s`,
+		);
+	} catch (error) {
+		throw refusal ?? error;
+	} finally {
+		client.disconnect();
+	}
+};
+
+export const findLegacyJobsWithIoredis = (
+	input: RedisPingInput & { queuePrefix?: string },
+): Promise<LegacyQueueJobSummary[]> =>
+	withIoredisClient(input, (client) =>
+		readLegacyJobsFromClient(client, input.queuePrefix),
+	);
+
+const pingAndInspectWithIoredis = (
+	input: RedisPingInput,
+): Promise<{ probe: RedisProbeResult; legacyJobs: LegacyQueueJobSummary[] }> =>
+	withIoredisClient(input, async (client) => {
+		await client.ping();
+		const safeInfo = (section: string) =>
+			client.info(section).catch(() => null);
+		const safeConfigGet = (parameter: string) =>
+			client.config("GET", parameter).catch(() => null);
+		const [
+			clusterInfo,
+			memoryInfo,
+			persistenceInfo,
+			policyConfig,
+			appendonlyConfig,
+			saveConfig,
+			legacyJobs,
+		] = await Promise.all([
+			safeInfo("cluster"),
+			safeInfo("memory"),
+			safeInfo("persistence"),
+			safeConfigGet("maxmemory-policy"),
+			safeConfigGet("appendonly"),
+			safeConfigGet("save"),
+			readLegacyJobsFromClient(client, input.queuePrefix),
+		]);
+		return {
+			probe: parseRedisProbe({
+				clusterInfo,
+				memoryInfo,
+				persistenceInfo,
+				policyConfig,
+				appendonlyConfig,
+				saveConfig,
+			}),
+			legacyJobs,
+		};
+	});
+
+interface UpstashPipelineEntry {
+	result?: string | string[] | null;
+	error?: string;
+}
+
+const upstashPipeline = async (
+	env: Env,
+	doFetch: Fetcher,
+	commands: readonly (readonly string[])[],
+): Promise<UpstashPipelineEntry[]> => {
+	const base = (env.UPSTASH_REDIS_REST_URL ?? "").trim().replace(/\/+$/, "");
+	const response = await doFetch(`${base}/pipeline`, {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${(env.UPSTASH_REDIS_REST_TOKEN ?? "").trim()}`,
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify(commands),
+		signal: AbortSignal.timeout(REDIS_TIMEOUT_MS),
+	});
+	if (!response.ok) {
+		await response.body?.cancel();
+		throw new Error(`Upstash answered ${response.status}`);
+	}
+	const body: UpstashPipelineEntry[] = await response.json();
+	return Array.isArray(body) ? body : [];
+};
+
+const readLegacyJobsFromUpstash = async (
+	env: Env,
+	doFetch: Fetcher,
+	queuePrefix = PAYMENT_QUEUE_PREFIX,
+): Promise<LegacyQueueJobSummary[]> => {
+	const replies = await upstashPipeline(env, doFetch, [
+		["LRANGE", `${queuePrefix}:wait`, "0", "-1"],
+		["LRANGE", `${queuePrefix}:paused`, "0", "-1"],
+		["LRANGE", `${queuePrefix}:active`, "0", "-1"],
+		["ZRANGE", `${queuePrefix}:delayed`, "0", "-1"],
+		["ZRANGE", `${queuePrefix}:prioritized`, "0", "-1"],
+		["ZRANGE", `${queuePrefix}:waiting-children`, "0", "-1"],
+	]);
+	const states = [
+		"waiting",
+		"paused",
+		"active",
+		"delayed",
+		"prioritized",
+		"waiting-children",
+	] as const;
+	const entries: Array<{ state: string; id: string }> = [];
+	for (let i = 0; i < states.length; i += 1) {
+		const raw = replies[i]?.result;
+		if (!Array.isArray(raw)) continue;
+		for (const item of raw) {
+			if (item) {
+				entries.push({ state: states[i]!, id: String(item) });
+			}
+		}
+	}
+	if (entries.length === 0) return [];
+	const found: LegacyQueueJobSummary[] = [];
+	for (
+		let offset = 0;
+		offset < entries.length;
+		offset += LEGACY_HGET_CHUNK_SIZE
+	) {
+		const chunk = entries.slice(offset, offset + LEGACY_HGET_CHUNK_SIZE);
+		const commands: Array<readonly string[]> = [];
+		for (const entry of chunk) {
+			commands.push(["HGET", `${queuePrefix}:${entry.id}`, "data"]);
+			commands.push(["HGET", `${queuePrefix}:${entry.id}`, "name"]);
+		}
+		const hgetReplies = await upstashPipeline(env, doFetch, commands);
+		for (let i = 0; i < chunk.length; i += 1) {
+			const entry = chunk[i]!;
+			const dataVal = hgetReplies[i * 2]?.result;
+			const nameVal = hgetReplies[i * 2 + 1]?.result;
+			if (!dataVal || Array.isArray(dataVal)) continue;
+			const jobType = parseLegacyJobType(dataVal);
+			if (jobType !== null && LEGACY_PAYMENT_JOB_TYPES.has(jobType)) {
+				found.push({
+					id: entry.id,
+					name: nameVal && !Array.isArray(nameVal) ? nameVal : jobType,
+					type: jobType,
+					state: entry.state,
+				});
+			}
+		}
+	}
+	return found;
 };
 
 const pingUpstash = async (env: Env, doFetch: Fetcher): Promise<void> => {
@@ -1158,15 +1415,75 @@ const checkRedis = async (
 ): Promise<Check> => {
 	const keys = checkRedisKeys(env, client);
 	if (keys.status === "fail") return keys;
+	const queuePrefix = resolvePaymentQueuePrefix(env);
+	const redisInput: RedisPingInput = {
+		url: (env.REDIS_URL ?? "").trim(),
+		cwd,
+		timeoutMs: REDIS_TIMEOUT_MS,
+		queuePrefix,
+	};
 	let probe: RedisProbeResult | void = undefined;
+	let legacyJobs: LegacyQueueJobSummary[] = [];
+	let legacyInspectionError: string | null = null;
 	try {
-		if (client === "upstash") await pingUpstash(env, deps.fetch ?? fetch);
-		else
-			probe = await (deps.pingRedis ?? pingWithIoredis)({
-				url: (env.REDIS_URL ?? "").trim(),
-				cwd,
-				timeoutMs: REDIS_TIMEOUT_MS,
+		if (client === "upstash") {
+			const doFetch = deps.fetch ?? fetch;
+			await pingUpstash(env, doFetch);
+			if (deps.findLegacyJobs) {
+				legacyJobs = await deps.findLegacyJobs(redisInput);
+			} else {
+				try {
+					legacyJobs = await readLegacyJobsFromUpstash(
+						env,
+						doFetch,
+						queuePrefix,
+					);
+				} catch (inspectionError) {
+					legacyInspectionError = describeError(inspectionError);
+				}
+			}
+		} else if (deps.pingRedis) {
+			probe = await deps.pingRedis(redisInput);
+			if (deps.findLegacyJobs) {
+				legacyJobs = await deps.findLegacyJobs(redisInput);
+			}
+		} else if (deps.findLegacyJobs) {
+			probe = await withIoredisClient(redisInput, async (conn) => {
+				await conn.ping();
+				const safeInfo = (section: string) =>
+					conn.info(section).catch(() => null);
+				const safeConfigGet = (parameter: string) =>
+					conn.config("GET", parameter).catch(() => null);
+				const [
+					clusterInfo,
+					memoryInfo,
+					persistenceInfo,
+					policyConfig,
+					appendonlyConfig,
+					saveConfig,
+				] = await Promise.all([
+					safeInfo("cluster"),
+					safeInfo("memory"),
+					safeInfo("persistence"),
+					safeConfigGet("maxmemory-policy"),
+					safeConfigGet("appendonly"),
+					safeConfigGet("save"),
+				]);
+				return parseRedisProbe({
+					clusterInfo,
+					memoryInfo,
+					persistenceInfo,
+					policyConfig,
+					appendonlyConfig,
+					saveConfig,
+				});
 			});
+			legacyJobs = await deps.findLegacyJobs(redisInput);
+		} else {
+			const inspected = await pingAndInspectWithIoredis(redisInput);
+			probe = inspected.probe;
+			legacyJobs = inspected.legacyJobs;
+		}
 	} catch (error) {
 		const timedOut = error instanceof Error && error.name === "TimeoutError";
 		return {
@@ -1177,6 +1494,37 @@ const checkRedis = async (
 				client === "upstash"
 					? `check UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN in .env, then rerun ${rerun()}`
 					: `start Redis or fix REDIS_URL in .env, then rerun ${rerun()}`,
+		};
+	}
+	if (legacyInspectionError !== null) {
+		return {
+			id: "redis",
+			status: "warn",
+			message: `${REDIS_LABELS[client]} answered PING, but legacy queue inspection failed: ${legacyInspectionError}`,
+			findings: [
+				providerFinding({
+					code: "legacy_queue_inspection_failed",
+					status: "warn",
+					message: `Could not inspect queued jobs over Upstash /pipeline: ${legacyInspectionError}.`,
+				}),
+			],
+			fix: `verify UPSTASH_REDIS_REST_TOKEN allows pipeline reads (LRANGE/ZRANGE/HGET), then rerun ${rerun()}`,
+		};
+	}
+	if (legacyJobs.length > 0) {
+		const types = [...new Set(legacyJobs.map((job) => job.type))].sort();
+		return {
+			id: "redis",
+			status: "fail",
+			message: `${REDIS_LABELS[client]} holds ${legacyJobs.length} unconverted legacy queue ${legacyJobs.length === 1 ? "job" : "jobs"} (${types.join(", ")})`,
+			findings: [
+				providerFinding({
+					code: "legacy_queue_jobs",
+					status: "fail",
+					message: `Found ${legacyJobs.length} legacy queue ${legacyJobs.length === 1 ? "job" : "jobs"} of type ${types.join(", ")}.`,
+				}),
+			],
+			fix: `start the Senly server so the first-start queue conversion finishes, then rerun ${rerun()}`,
 		};
 	}
 	return evaluateRedisProbe(client, probe);

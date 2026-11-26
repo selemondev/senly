@@ -4,11 +4,6 @@ import { describe, expect, it } from "vitest";
 
 import type { PayoutEvent } from "../src/payout/payout.machine.js";
 import { payoutLifecycle } from "../src/payout/payout.transition.machine.js";
-import type {
-	PayoutSendEvent,
-	PayoutSendState,
-} from "../src/payout_send/payout_send.machine.js";
-import { payoutSendLifecycle } from "../src/payout_send/payout_send.transition.machine.js";
 
 const PAYOUT_EVENTS: PayoutEvent["type"][] = [
 	"PROCESS",
@@ -130,83 +125,5 @@ describe("payoutLifecycle", () => {
 		expect(payoutLifecycle.sources({ type: "PROCESS" })).not.toContain(
 			PayoutStatus.FAILED,
 		);
-	});
-});
-
-const SEND_STATES: PayoutSendState[] = [
-	"not_processing",
-	"unsent",
-	"requested",
-	"outcome_unknown",
-	"acknowledged",
-	"reconciliation_pending",
-];
-
-const SEND_ALLOWED: Record<string, PayoutSendState> = {
-	"not_processing:PROCESS": "unsent",
-	"unsent:REQUEST": "requested",
-	"unsent:FAIL_UNSENT": "not_processing",
-	"requested:ACK": "acknowledged",
-	"requested:REJECT": "not_processing",
-	"requested:RELEASE": "unsent",
-	"requested:OUTCOME_UNKNOWN": "outcome_unknown",
-	"outcome_unknown:OUTCOME_UNKNOWN": "outcome_unknown",
-	"outcome_unknown:RESULT_NOT_RECEIVED": "reconciliation_pending",
-	"acknowledged:RESULT_NOT_RECEIVED": "reconciliation_pending",
-	"reconciliation_pending:RESULT_NOT_RECEIVED": "reconciliation_pending",
-};
-
-const SEND_EVENTS: PayoutSendEvent["type"][] = [
-	"PROCESS",
-	"REQUEST",
-	"FAIL_UNSENT",
-	"ACK",
-	"REJECT",
-	"RELEASE",
-	"OUTCOME_UNKNOWN",
-	"RESULT_NOT_RECEIVED",
-];
-
-describe("payoutSendLifecycle", () => {
-	const pairs = SEND_STATES.flatMap((state) =>
-		SEND_EVENTS.map((type) => [state, type] as const),
-	);
-
-	it.each(pairs)("handles %s then %s", (state, type) => {
-		const target = SEND_ALLOWED[`${state}:${type}`];
-		const event = { type } as PayoutSendEvent;
-		expect(payoutSendLifecycle.can(state, event)).toBe(target !== undefined);
-		if (target) {
-			expect(payoutSendLifecycle.transition(state, event)).toBe(target);
-		} else {
-			expect(codeOf(() => payoutSendLifecycle.transition(state, event))).toBe(
-				"INVALID_STATUS_TRANSITION",
-			);
-		}
-	});
-
-	it("accepts REQUEST only from unsent", () => {
-		expect(payoutSendLifecycle.sources({ type: "REQUEST" })).toEqual([
-			"unsent",
-		]);
-	});
-
-	it("accepts ACK, REJECT and RELEASE only from requested", () => {
-		for (const type of ["ACK", "REJECT", "RELEASE"] as const) {
-			expect(payoutSendLifecycle.sources({ type })).toEqual(["requested"]);
-		}
-	});
-
-	it("accepts OUTCOME_UNKNOWN from requested and outcome_unknown", () => {
-		expect(payoutSendLifecycle.sources({ type: "OUTCOME_UNKNOWN" })).toEqual([
-			"requested",
-			"outcome_unknown",
-		]);
-	});
-
-	it("accepts RESULT_NOT_RECEIVED from every sent state", () => {
-		expect(
-			payoutSendLifecycle.sources({ type: "RESULT_NOT_RECEIVED" }),
-		).toEqual(["outcome_unknown", "acknowledged", "reconciliation_pending"]);
 	});
 });

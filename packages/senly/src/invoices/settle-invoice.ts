@@ -24,7 +24,7 @@ import {
 	providerAmountStep,
 	quantizeToAmountStep,
 } from "@/core/payments/money-scale";
-import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
+import { enqueueRefundSendJob } from "@/core/queue/queues/jobs";
 import type {
 	CheckoutSessionResponse,
 	EventResponse,
@@ -306,10 +306,8 @@ const queueAutomaticRefund = async (
 			`Payment queues are not configured; automatic refund ${refund.id} is not queued`,
 		);
 	}
-	await enqueueRefundInitiation(context.internalQueues, {
+	await enqueueRefundSendJob(context.internalQueues, {
 		refund_id: refund.id,
-		provider: refund.provider,
-		provider_account_id: providerAccountId,
 	});
 };
 

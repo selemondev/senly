@@ -3,6 +3,7 @@ import type { PublicLogger } from "@senly/logger";
 import type {
 	PaymentAttemptStatus,
 	PaymentReceiptStatus,
+	ProviderRequestStatus,
 	IdempotencyRecordStatus as WrittenIdempotencyRecordStatus,
 	ProviderEventRecordStatus as WrittenProviderEventRecordStatus,
 } from "@senly/machines";
@@ -1448,6 +1449,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		currency: Currency;
 		reason?: RefundReason;
 		provider: string;
+		reference?: string;
 		description?: string;
 		idempotency_key?: string;
 		metadata?: Metadata;
@@ -1455,6 +1457,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		external_reversal?: { provider_reference: string; reversed_at: Date };
 		resolution_correction?: { succeeded_at: Date };
 	}): Promise<RefundResponse>;
+	findRefundSendState(refund_id: string): Promise<{
+		send_status: ProviderRequestStatus;
+		sent_at: Date | null;
+		reference: string;
+	} | null>;
 	findRefundById(refund_id: string): Promise<RefundResponse | null>;
 	findRefundByIdempotencyKey(key: string): Promise<RefundResponse | null>;
 	findRefundByProviderReference(
@@ -1508,7 +1515,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		refund_id: string,
 		data: {
 			transaction_id?: string | null;
+			reference?: string | null;
 			provider_reference?: string | null;
+			send_status?: ProviderRequestStatus;
+			sent_at?: Date | null;
 			provider_metadata?: Record<string, unknown>;
 			last_error?: PaymentError | null;
 			metadata?: Metadata;
@@ -1519,7 +1529,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		current_statuses: RefundStatus[],
 		data: {
 			status: RefundStatus;
+			reference?: string | null;
 			provider_reference?: string | null;
+			send_status?: ProviderRequestStatus;
+			sent_at?: Date | null;
 			provider_metadata?: Record<string, unknown>;
 			last_error?: PaymentError | null;
 			succeeded_at?: Date | null;
@@ -1553,6 +1566,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		metadata?: Metadata;
 		from_balance?: boolean;
 	}): Promise<PayoutRecord>;
+	findPayoutSendState(payout_id: string): Promise<{
+		send_status: ProviderRequestStatus;
+		sent_at: Date | null;
+		reference: string;
+	} | null>;
 	findPayoutById(payout_id: string): Promise<PayoutRecord | null>;
 	findPayoutByIdempotencyKey(key: string): Promise<PayoutRecord | null>;
 	findPayoutByOriginatorConversationId(
@@ -1570,6 +1588,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			conversation_id?: string | null;
 			receiver_party_public_name?: string | null;
 			provider_reference?: string | null;
+			send_status?: ProviderRequestStatus;
+			sent_at?: Date | null;
 			provider_metadata?: Record<string, unknown>;
 			last_error?: PaymentError | null;
 			metadata?: Metadata;
@@ -1583,6 +1603,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			conversation_id?: string | null;
 			receiver_party_public_name?: string | null;
 			provider_reference?: string | null;
+			send_status?: ProviderRequestStatus;
+			sent_at?: Date | null;
 			provider_metadata?: Record<string, unknown>;
 			last_error?: PaymentError | null;
 			fee?: number | null;
@@ -2339,15 +2361,25 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			settled_at?: Date;
 		},
 	): Promise<PaymentReceiptRecord>;
+	findPaymentReceiptById(
+		receipt_id: string,
+	): Promise<PaymentReceiptRecord | null>;
 	findPaymentReceiptByProviderTransactionId(
 		provider: string,
 		provider_transaction_id: string,
+	): Promise<PaymentReceiptRecord | null>;
+	findSettledReceiptForPaymentIntent(
+		payment_intent_id: string,
 	): Promise<PaymentReceiptRecord | null>;
 	createPaymentAttempt(
 		data: PaymentAttemptInsert,
 		options?: { window?: AttemptWindowMs },
 	): Promise<PaymentAttemptRecord>;
 	findPaymentAttempt(attempt_id: string): Promise<PaymentAttemptRecord | null>;
+	findDueLivePaymentAttempts(
+		now: Date,
+		limit: number,
+	): Promise<PaymentAttemptRecord[]>;
 	findPaymentAttemptByProviderReference(
 		provider: string,
 		provider_reference: string,
@@ -2380,6 +2412,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		release: { released_at: Date; quarantine_until: Date },
 	): Promise<number>;
 	freePaymentAttemptMatchKeys(group_id: string, now: Date): Promise<number>;
+	freeExpiredQuarantinedMatchKeys(now: Date): Promise<number>;
 	lockPaymentReservationGroup(
 		group: PaymentReservationGroupKey,
 	): Promise<PaymentReservationGroupRecord>;
@@ -2840,6 +2873,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			outcome?: ProviderCallbackOutcome;
 			kind?: string;
 			payment_intent_id?: string;
+			provider_reference?: string;
+			receipt_number?: string;
+			refund_id?: string;
 			created_gte?: Date;
 			created_lt?: Date;
 		},
@@ -2848,6 +2884,19 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		data: ProviderCallbackResponse[];
 		has_more: boolean;
 	}>;
+	listProviderCallbackFacts(where: {
+		payment_intent_id?: string;
+		provider_reference?: string;
+		receipt_number?: string;
+		refund_id?: string;
+		created_gte?: Date;
+	}): Promise<
+		Array<{
+			route: string;
+			receivedAt: Date;
+			facts: Record<string, string | number | boolean | null>;
+		}>
+	>;
 	findQueueDownStkCallbackReceipts(
 		checkout_request_id: string,
 	): Promise<string[]>;

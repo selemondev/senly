@@ -88,7 +88,6 @@
   "providers/daraja/process.ts": ["db/utils", "queue/queues/jobs"],
   "providers/daraja/simulator/deliver.ts": ["db/utils"],
   "providers/daraja/status-query.ts": ["db/utils"],
-  "queue/scheduler.ts": ["providers/daraja/utils"],
   "queue/workers/callback-intake.ts": [
     "providers/daraja/callback-paths",
     "providers/daraja/callback-replay"

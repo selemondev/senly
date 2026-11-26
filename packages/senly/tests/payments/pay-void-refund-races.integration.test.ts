@@ -77,8 +77,11 @@ describe.skipIf(skip !== null)(
 					opts: { jobId?: string } = {},
 				) => {
 					const id = opts.jobId ?? randomUUID();
-					if (job.type === "payment_initiation" && !queuedJobIds.has(id)) {
-						pushes.push(stripPrefix(job.data.payment_intent_id));
+					if (job.type === "attempt_send" && !queuedJobIds.has(id)) {
+						const attempt = await kit.internalAdapter.findPaymentAttempt(
+							job.data.attempt_id,
+						);
+						if (attempt) pushes.push(stripPrefix(attempt.payment_intent_id));
 					}
 					queuedJobIds.add(id);
 					return { id };

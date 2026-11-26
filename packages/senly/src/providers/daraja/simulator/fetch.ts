@@ -70,7 +70,7 @@ export type SimulatorDeps = {
 	internalAdapter: InternalAdapter;
 	deliver: SimulatorDeliver;
 	queues: InternalQueues;
-	redis: Pick<RedisClient, "get">;
+	redis: Pick<RedisClient, "get" | "set">;
 };
 
 const stkPush = async (

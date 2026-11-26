@@ -28,6 +28,7 @@ type PaymentAttemptMatchKeysMethodKeys =
 	| "listReservedPaymentAttemptMatchKeysForGroup"
 	| "releasePaymentAttemptMatchKeys"
 	| "freePaymentAttemptMatchKeys"
+	| "freeExpiredQuarantinedMatchKeys"
 	| "lockPaymentReservationGroup";
 
 export const paymentAttemptMatchKeyRecord = (
@@ -153,6 +154,17 @@ export const createPaymentAttemptMatchKeysMethods = (
 				"payment_attempt_match_keys",
 				[
 					{ field: "group_id", value: groupId },
+					{ field: "reserved", value: true },
+					{ field: "active", value: false },
+					{ field: "quarantine_until", value: now, operator: "lte" },
+				],
+				{ reserved: false, updated_at: realClock.now() },
+			),
+
+		freeExpiredQuarantinedMatchKeys: async (now) =>
+			updateMany(
+				"payment_attempt_match_keys",
+				[
 					{ field: "reserved", value: true },
 					{ field: "active", value: false },
 					{ field: "quarantine_until", value: now, operator: "lte" },

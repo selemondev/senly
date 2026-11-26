@@ -5,6 +5,7 @@ import {
 	TestClocksDisabledError,
 } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
+import { ProviderRequestStatus } from "@senly/machines";
 import { benefitFulfillmentLifecycle } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
 import {
 	paymentIntentLifecycle,
@@ -15,8 +16,6 @@ import {
 	refundLifecycle,
 	transitionRefund,
 } from "@senly/machines/refund/refund.transition.machine";
-import type { RefundReversalEvent } from "@senly/machines/refund_reversal/refund_reversal.machine";
-import { refundReversalLifecycle } from "@senly/machines/refund_reversal/refund_reversal.transition.machine";
 import { transitionSubscription } from "@senly/machines/subscription/subscription.transition.machine";
 import {
 	AgentOrderStatus,
@@ -200,6 +199,7 @@ import {
 	resolveReversalShillings,
 } from "@/core/payments/refund-ledger";
 import {
+	canTransitionRefundReversalState,
 	changeReversalUnderLock,
 	claimReversalRequest,
 	DARAJA_REVERSAL_ALREADY_REVERSED,
@@ -211,6 +211,7 @@ import {
 	isReversalFailureUnconfirmed,
 	REVERSAL_CLAIMED_BY_ANOTHER_REFUND,
 	REVERSAL_FAILURE_CONFIRMED_AT,
+	type RefundReversalEvent,
 	refundProcessingAttempt,
 	requeueStoredReversalResult,
 	reversalSendState,
@@ -368,6 +369,7 @@ import type {
 	StkReceiptVerificationJobData,
 	PaymentInitiationJobData,
 	PaymentStatusCheckJobData,
+	ReceiptVerifyJobData,
 	RefundInitiationJobData,
 	RefundResultJobData,
 	SubscriptionJobData,
@@ -379,20 +381,19 @@ import { DEFAULT_VERSION } from "@/core/utils/version";
 
 import { delayedError, unrecoverableError } from "../bullmq";
 import {
+	enqueueAttemptCheckJob,
 	enqueueEmail,
 	enqueueInvoiceAutoCharge,
 	enqueueInvoiceDunningCharge,
 	enqueueInvoiceFinalize,
 	enqueuePaymentCallback,
-	enqueueStkPromptChargeCheck,
-	enqueueRefundInitiation,
-	enqueueRefundReversalStatusCheck,
-	refundReceiptLookupJobId,
+	enqueueRefundCheckJob,
+	enqueueRefundSendJob,
 	enqueueSubscriptionIncompleteExpiry,
 	requeueSubscriptionDunning,
 	requeueSubscriptionResume,
+	scheduleAttemptCheckJob,
 	scheduleDunningReminder,
-	schedulePaymentStatusCheck,
 	scheduleSubscriptionRenewal,
 	wakeRefundReceiptLookup,
 } from "../queues/jobs";
@@ -479,7 +480,22 @@ const reschedulePaymentStatusCheck = async (
 
 	const attempt = data.attempt + 1;
 	const delay = getPaymentStatusRetryDelay(attempt);
-	await schedulePaymentStatusCheck(queues, { ...data, attempt }, delay);
+	const attempts = await context.internalAdapter.listPaymentAttemptsForIntent(
+		paymentIntent.id,
+	);
+	const matched =
+		attempts.find(
+			(row) => row.provider_reference === data.provider_transaction_id,
+		) ?? attempts[attempts.length - 1];
+	await scheduleAttemptCheckJob(
+		queues,
+		{
+			attempt_id: matched?.id ?? paymentIntent.id,
+			attempt,
+			network: matched?.network,
+		},
+		delay ?? 0,
+	);
 	emitPaymentProgress(context, PaymentProgress.RETRY_SCHEDULED, paymentIntent, {
 		attempt,
 		max_attempts: data.max_attempts,
@@ -1096,27 +1112,30 @@ const pushStk = async (
 
 type StkPrompt = { checkoutRequestId: string; merchantRequestId?: string };
 
-const scheduleFirstStkStatusCheck = (
+const scheduleFirstStkStatusCheck = async (
 	queues: InternalQueues,
 	data: PaymentInitiationJobData,
 	prompt: StkPrompt,
-	phoneNumber: string,
-) =>
-	schedulePaymentStatusCheck(
+	_phoneNumber: string,
+	internalAdapter?: InternalAdapter,
+) => {
+	const attempts = internalAdapter
+		? await internalAdapter.listPaymentAttemptsForIntent(data.payment_intent_id)
+		: [];
+	const matched =
+		attempts.find(
+			(row) => row.provider_reference === prompt.checkoutRequestId,
+		) ?? attempts[attempts.length - 1];
+	return scheduleAttemptCheckJob(
 		queues,
 		{
-			payment_intent_id: data.payment_intent_id,
-			provider: data.provider,
-			provider_account_id: data.provider_account_id,
-			provider_transaction_id: prompt.checkoutRequestId,
-			merchant_request_id: prompt.merchantRequestId,
-			initiation_attempt: data.initiation_attempt,
-			phone_number: phoneNumber,
+			attempt_id: matched?.id ?? data.payment_intent_id,
 			attempt: 1,
-			max_attempts: STK_STATUS_RETRY_DELAYS_MS.length,
+			network: matched?.network,
 		},
-		getPaymentStatusRetryDelay(1),
+		getPaymentStatusRetryDelay(1) ?? 30_000,
 	);
+};
 
 const SENT_PHASES: readonly StkSendPhase[] = [
 	"sent_without_prompt",
@@ -1480,6 +1499,10 @@ export const handleStkReceiptVerification = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	darajaAdapterFor: DarajaAdapterResolver,
+	scheduleNext?: (
+		nextData: ReceiptVerifyJobData,
+		delayMs: number,
+	) => Promise<void>,
 ) => {
 	const intent = await internalAdapter.findPaymentIntentById(
 		data.callback.payment_intent_id,
@@ -1496,6 +1519,7 @@ export const handleStkReceiptVerification = async (
 				)
 			).directClient,
 			logger: context.logger,
+			scheduleNext,
 		},
 		data,
 	);
@@ -1563,9 +1587,13 @@ const checkStkPromptCharge = async (
 		if (!window || now().getTime() >= window.watch_until.getTime()) {
 			return unresolved(reason);
 		}
-		await enqueueStkPromptChargeCheck(
+		await enqueueAttemptCheckJob(
 			verifier.queues,
-			{ ...data, ...next, attempt: data.attempt + 1 },
+			{
+				attempt_id: prompt.id,
+				attempt: data.attempt + 1,
+				network: prompt.network,
+			},
 			{ delay },
 		);
 		return "rechecking";
@@ -3739,7 +3767,7 @@ export const markRefundInitiationFailed = async (
 			const current = await internalAdapter.lockRefund(refund.id);
 			if (
 				!current ||
-				!refundReversalLifecycle.can(reversalSendState(current), event)
+				!canTransitionRefundReversalState(reversalSendState(current), event)
 			) {
 				return null;
 			}
@@ -3748,6 +3776,10 @@ export const markRefundInitiationFailed = async (
 				FAILABLE_REFUND_STATUSES,
 				{
 					status: RefundStatus.FAILED,
+					send_status:
+						event.type === "REJECT"
+							? ProviderRequestStatus.ANSWERED
+							: ProviderRequestStatus.EXHAUSTED,
 					failed_at: now(),
 					last_error: lastError,
 					provider_metadata: {
@@ -3984,10 +4016,11 @@ const reverseRefund = async (
 			},
 		);
 		if (!waiting) return;
-		await enqueueRefundInitiation(context.internalQueues, data, {
-			delay: STK_RECEIPT_RETRY_DELAY_MS,
-			jobId: refundReceiptLookupJobId(refund.id, lookupAttempt),
-		});
+		await enqueueRefundSendJob(
+			context.internalQueues,
+			{ refund_id: refund.id },
+			{ delay: STK_RECEIPT_RETRY_DELAY_MS },
+		);
 		const reread = await internalAdapter.findPaymentIntentById(
 			paymentIntent.id,
 		);
@@ -4484,7 +4517,7 @@ const queueUnconfirmedReversalCheck = async (
 	refund: RefundResponse,
 ) => {
 	if (!context.internalQueues || !isReversalFailureUnconfirmed(refund)) return;
-	await enqueueRefundReversalStatusCheck(context.internalQueues, {
+	await enqueueRefundCheckJob(context.internalQueues, {
 		refund_id: refund.id,
 	});
 };
@@ -5180,6 +5213,44 @@ const applyRefundResult = async (
 
 	await queueUnconfirmedReversalCheck(context, change.result.refund);
 };
+
+export const applyRefundCheckOutcome = (
+	input: {
+		refundId: string;
+		provider: string;
+		account: string;
+		eventId: string;
+		eventPayloadHash: string;
+		outcome: "succeeded" | "failed" | "expired" | "canceled";
+		providerCode?: string;
+		receipt?: string | null;
+		amount?: number;
+	},
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+) =>
+	handleRefundResult(
+		{
+			refund_id: input.refundId,
+			provider: input.provider,
+			provider_account_id: input.account,
+			provider_event_id: input.eventId,
+			provider_event_payload_hash: input.eventPayloadHash,
+			result_code:
+				input.outcome === "succeeded"
+					? 0
+					: (input.providerCode ?? input.outcome),
+			result_description: `Refund ${input.outcome}`,
+			provider_transaction_id: input.receipt ?? undefined,
+			reversed_amount: input.amount,
+		},
+		context,
+		internalAdapter,
+		adapter,
+		apiVersion,
+	);
 
 export const handleRefundResult = async (
 	data: RefundResultJobData,

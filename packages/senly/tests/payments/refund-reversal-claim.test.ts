@@ -1,4 +1,4 @@
-import { refundReversalLifecycle } from "@senly/machines/refund_reversal/refund_reversal.transition.machine";
+import { providerRequestLifecycle } from "@senly/machines";
 import { RefundStatus } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
@@ -115,9 +115,9 @@ describe("reversal send state", () => {
 		expect(reversalSendState(input)).toBe(state);
 	});
 
-	test("failUnsentRefund's unsent-only guard is a subset of FAIL_UNSENT's sources", () => {
-		expect(refundReversalLifecycle.sources({ type: "FAIL_UNSENT" })).toContain(
-			"unsent",
+	test("failUnsentRefund's unsent-only guard matches provider_request EXHAUST sources", () => {
+		expect(providerRequestLifecycle.sources({ type: "EXHAUST" })).toContain(
+			"not_sent",
 		);
 	});
 });

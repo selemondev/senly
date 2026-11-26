@@ -57,7 +57,7 @@ describe("catalogue twin factory and adapter ports", () => {
 			internalAdapter: {} as InternalAdapter,
 			deliver: async () => new Response(null, { status: 200 }),
 			queues: {} as InternalQueues,
-			redis: { get: async () => null } as Pick<RedisClient, "get">,
+			redis: { get: async () => null, set: async () => {} },
 			getBaseURL: () => "http://127.0.0.1:0",
 		});
 		const live = createTestDarajaAdapter();

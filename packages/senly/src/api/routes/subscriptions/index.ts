@@ -110,7 +110,7 @@ import {
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	enqueueInvoiceAutoCharge,
-	enqueueRefundInitiation,
+	enqueueRefundSendJob,
 	scheduleSubscriptionRenewal,
 } from "@/core/queue/queues/jobs";
 import { handleSubscriptionTrialEnd } from "@/core/queue/workers/worker";
@@ -3043,12 +3043,10 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 								event: created.event,
 								scope: "subscription.cancel.refund",
 								task: async () => {
-									await enqueueRefundInitiation(
+									await enqueueRefundSendJob(
 										refundQueues ?? requireSubscriptionQueues(ctx),
 										{
 											refund_id: created.refund.id,
-											provider: created.refund.provider,
-											provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 										},
 									);
 									emitEvent(ctx.context, {

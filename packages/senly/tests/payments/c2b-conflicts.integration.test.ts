@@ -27,7 +27,12 @@ import {
 	UNVERIFIED_REVIEW_ATTEMPT,
 } from "@/core/payments/c2b-status-verification";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
-import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
+import {
+	issueTransactionStatusQuery,
+	protectC2BConfirmation,
+} from "@/core/providers/daraja/status-query";
+import type { C2BCallbackBody } from "@/core/providers/daraja/types";
+import { receiptVerifyJobId } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
@@ -123,6 +128,7 @@ describe.skipIf(skip !== null)(
 		beforeEach(async () => {
 			warn.mockClear();
 			error.mockClear();
+			postedConfirmations.clear();
 			await kit.reset();
 			await Promise.all(
 				Object.values(queues).map((queue) => queue.obliterate({ force: true })),
@@ -157,6 +163,8 @@ describe.skipIf(skip !== null)(
 			);
 			return { id: stripPrefix(invoice.id), number: rows[0]!.number };
 		};
+
+		const postedConfirmations = new Map<string, C2BCallbackBody>();
 
 		const callRoute = (
 			ctx: PaymentContext,
@@ -200,13 +208,18 @@ describe.skipIf(skip !== null)(
 			shillings = 50,
 			ctx = context,
 			msisdn = PAYER,
-		) =>
-			callRoute(
+		) => {
+			const body = confirmationBody(transId, billRef, shillings, msisdn);
+			if (!postedConfirmations.has(transId)) {
+				postedConfirmations.set(transId, body);
+			}
+			return callRoute(
 				ctx,
 				receiveDarajaC2BConfirmation(),
 				"/providers/daraja/c2b/confirmation",
-				confirmationBody(transId, billRef, shillings, msisdn),
+				body,
 			);
+		};
 
 		const validate = (transId: string, billRef: string, shillings = 50) =>
 			callRoute(
@@ -236,8 +249,22 @@ describe.skipIf(skip !== null)(
 			},
 		});
 
-		const queuedJob = (transId: string) =>
-			queues.payment.getJob(`c2b-status-verify-${transId}-1`);
+		const queuedJob = async (transId: string) => {
+			const receipt =
+				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					"DARAJA",
+					transId,
+				);
+			if (!receipt) return undefined;
+			const job = await queues.payment.getJob(receiptVerifyJobId(receipt.id));
+			if (job?.data.type !== "receipt_verify" || job.data.data.attempt !== 1) {
+				return undefined;
+			}
+			return job;
+		};
+
+		const protectedConfirmation = (transId: string) =>
+			protectC2BConfirmation(postedConfirmations.get(transId)!, context.secret);
 
 		const receipts = async () =>
 			(
@@ -361,8 +388,7 @@ describe.skipIf(skip !== null)(
 				{ transaction_id: "QKCONFLICT3" },
 				{
 					...NO_CANCEL,
-					c2bConfirmation: (await queuedJob("QKCONFLICT3"))!.data.data
-						.confirmation,
+					c2bConfirmation: protectedConfirmation("QKCONFLICT3"),
 				},
 			);
 			expect(issued).toBeDefined();
@@ -383,7 +409,7 @@ describe.skipIf(skip !== null)(
 			const invoice = await seedOpenInvoice(5_000);
 			const other = await seedOpenInvoice(5_000);
 			await confirm("QKPAIDFIRST", invoice.number);
-			const job = (await queuedJob("QKPAIDFIRST"))!;
+			expect(await queuedJob("QKPAIDFIRST")).toBeDefined();
 			await issueTransactionStatusQuery(
 				{
 					transactionStatusQuery: async () => ({
@@ -395,7 +421,7 @@ describe.skipIf(skip !== null)(
 				},
 				context.options.redis,
 				{ transaction_id: "QKPAIDFIRST" },
-				{ ...NO_CANCEL, c2bConfirmation: job.data.data.confirmation },
+				{ ...NO_CANCEL, c2bConfirmation: protectedConfirmation("QKPAIDFIRST") },
 			);
 			await callRoute(
 				context,
@@ -465,9 +491,21 @@ describe.skipIf(skip !== null)(
 				},
 			]);
 			expect(await queuedJob("QKNOATOMIC1")).toBeUndefined();
+			const noAtomicReceipt =
+				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					"DARAJA",
+					"QKNOATOMIC1",
+				);
+			expect(noAtomicReceipt).not.toBeNull();
 			const review = await queues.payment.getJob(
-				`c2b-status-verify-QKNOATOMIC1-${UNVERIFIED_REVIEW_ATTEMPT}`,
+				receiptVerifyJobId(noAtomicReceipt!.id),
 			);
+			expect(review?.data.type).toBe("receipt_verify");
+			expect(
+				review?.data.type === "receipt_verify"
+					? review.data.data.attempt
+					: undefined,
+			).toBe(UNVERIFIED_REVIEW_ATTEMPT);
 			expect({
 				counts: await queues.payment.getJobCounts("waiting", "delayed"),
 				reviewDelay: review?.opts.delay,

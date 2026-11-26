@@ -848,7 +848,11 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		expect(retry.status).toBe(200);
 		expect(canceled.status).toBe(200);
 		expect(
-			jobs.filter((job) => job.data.type === "refund_initiation"),
+			jobs.filter(
+				(job) =>
+					job.data.type === "refund_send" ||
+					job.data.type === "refund_initiation",
+			),
 		).toHaveLength(1);
 	});
 
@@ -862,7 +866,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		const retry = await process(refundId);
 
 		expect(retry.status).toBe(200);
-		expect(jobs.map((job) => job.jobId)).toEqual([`refund-init-${refundId}-2`]);
+		expect(jobs.map((job) => job.jobId)).toEqual([`refund-send-${refundId}`]);
 	});
 
 	test("a refund refused after waiting for its receipt rolls back to FAILED when its retry cannot be queued", async () => {
@@ -937,10 +941,10 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		expect(exhausted?.status).toBe(RefundStatus.FAILED);
 		expect(retry.status).toBe(200);
 		expect(jobs.map((job) => job.jobId)).toEqual([
-			`refund-init-${refundId}`,
-			`refund-init-${refundId}-receipt-1`,
-			`refund-init-${refundId}-2`,
-			`refund-init-${refundId}-receipt-2`,
+			`refund-send-${refundId}`,
+			`refund-send-${refundId}`,
+			`refund-send-${refundId}`,
+			`refund-send-${refundId}`,
 		]);
 	});
 
@@ -1019,8 +1023,8 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		});
 		expect(retry.status).toBe(200);
 		expect(jobs.map((job) => job.jobId)).toEqual([
-			`refund-init-${refundId}`,
-			`refund-init-${refundId}-2`,
+			`refund-send-${refundId}`,
+			`refund-send-${refundId}`,
 		]);
 	});
 

@@ -92,7 +92,7 @@ describe("the last known Account Balance", () => {
 
 	test("reads nothing from a damaged record", async () => {
 		const { redis, store } = redisStub();
-		store.set("daraja:account_balance:primary", { accounts: "none" });
+		store.set("provider:daraja:account_balance:primary", { accounts: "none" });
 
 		await expect(findLastAccountBalance(redis, "primary")).resolves.toBeNull();
 	});

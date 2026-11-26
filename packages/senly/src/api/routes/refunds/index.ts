@@ -3,6 +3,7 @@ import {
 	IdempotencyKeyRequiredError,
 	IdempotencyKeyReuseError,
 } from "@senly/errors";
+import { ProviderRequestStatus } from "@senly/machines";
 import {
 	refundLifecycle,
 	transitionRefund,
@@ -88,9 +89,8 @@ import {
 import { darajaOptions } from "@/core/providers/daraja/settings";
 import { isDarajaTransactionStatusConfigured } from "@/core/providers/daraja/utils";
 import {
-	enqueueRefundInitiation,
-	enqueueRefundReversalStatusCheck,
-	refundInitiationJobId,
+	enqueueRefundCheckJob,
+	enqueueRefundSendJob,
 } from "@/core/queue/queues/jobs";
 import type {
 	EventResponse,
@@ -185,7 +185,7 @@ const refuseUnconfirmedReversal = async (
 ): Promise<never> => {
 	if (context.internalQueues) {
 		try {
-			await enqueueRefundReversalStatusCheck(context.internalQueues, {
+			await enqueueRefundCheckJob(context.internalQueues, {
 				refund_id: refund.id,
 			});
 		} catch (error) {
@@ -919,6 +919,8 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 								[previousStatus as RefundStatus],
 								{
 									status: RefundStatus.PROCESSING,
+									send_status: ProviderRequestStatus.NOT_SENT,
+									sent_at: null,
 									last_error: null,
 									provider_reference: null,
 									provider_metadata: newAttemptMetadata(
@@ -1002,15 +1004,9 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 			});
 
 			try {
-				await enqueueRefundInitiation(
-					requireRefundQueues(ctx),
-					{
-						refund_id: result.id,
-						provider: result.provider,
-						provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-					},
-					{ jobId: refundInitiationJobId(result.id, processingAttempt) },
-				);
+				await enqueueRefundSendJob(requireRefundQueues(ctx), {
+					refund_id: result.id,
+				});
 			} catch (error) {
 				const failed = await failUnsentRefund(
 					ctx.context.paymentRegistry,

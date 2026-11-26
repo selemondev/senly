@@ -611,40 +611,50 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 			expect(queuedPayloads).toHaveLength(1);
 			const queued = queuedPayloads[0];
-			expect(queued?.type).toBe("c2b_confirmation_verification");
-			if (queued?.type !== "c2b_confirmation_verification") {
-				throw new Error("Expected a c2b_confirmation_verification job");
+			expect(queued?.type).toBe("receipt_verify");
+			if (queued?.type !== "receipt_verify") {
+				throw new Error("Expected a receipt_verify job");
 			}
 
-			const verified = await verifyC2BConfirmation(queued.data, {
-				nowMs: BASE_NOW_MS,
-				pullPage: async (_window, offset) =>
-					offset === 0
-						? {
-								response_code: "1000",
-								empty: false,
-								total_returned: 1,
-								transactions: [
-									{
-										transaction_id: "QKDEDUP002",
-										trx_date: "2026-11-20T11:52:00Z",
-										transaction_at: Date.parse("2026-11-20T11:52:00Z"),
-										msisdn: PAYER_PHONE,
-										transaction_type: "c2b-pay-bill-debit",
-										bill_ref_number: invoice.number,
-										amount: 6_000,
-									},
-								],
-							}
-						: {
-								response_code: "1001",
-								empty: true,
-								total_returned: 0,
-								transactions: [],
-							},
-				recover: (tx) => recoverPulledC2BTransaction(endpointContext, tx),
-				reschedule: async () => {},
-			});
+			const verified = await verifyC2BConfirmation(
+				{
+					transaction_id: "QKDEDUP002",
+					transaction_time: "20261120145200",
+					amount: 6_000,
+					business_short_code: SHORT_CODE,
+					bill_ref_number: invoice.number,
+					attempt: queued.data.attempt ?? 0,
+				},
+				{
+					nowMs: BASE_NOW_MS,
+					pullPage: async (_window, offset) =>
+						offset === 0
+							? {
+									response_code: "1000",
+									empty: false,
+									total_returned: 1,
+									transactions: [
+										{
+											transaction_id: "QKDEDUP002",
+											trx_date: "2026-11-20T11:52:00Z",
+											transaction_at: Date.parse("2026-11-20T11:52:00Z"),
+											msisdn: PAYER_PHONE,
+											transaction_type: "c2b-pay-bill-debit",
+											bill_ref_number: invoice.number,
+											amount: 6_000,
+										},
+									],
+								}
+							: {
+									response_code: "1001",
+									empty: true,
+									total_returned: 0,
+									transactions: [],
+								},
+					recover: (tx) => recoverPulledC2BTransaction(endpointContext, tx),
+					reschedule: async () => {},
+				},
+			);
 			expect(verified).toBe("recovered");
 
 			const pulled = await runSweep(BASE_NOW_MS);

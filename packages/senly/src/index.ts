@@ -17,6 +17,13 @@ export {
 	reconcileInflows,
 	reconcileInflowsWithQuery,
 } from "./ledger/ledger-reconciliation";
+export {
+	LEGACY_CONVERSION_MARKER_KEY,
+	LEGACY_PAYMENT_JOB_TYPES,
+	type LegacyQueueJobSummary,
+	findLegacyQueueJobs,
+	parseLegacyJobType,
+} from "./queue/convert-legacy-jobs";
 export { redactMaskedPayerPhone } from "./payments/receipt-payer-phone";
 export { describeProviders } from "./providers/catalog";
 export {

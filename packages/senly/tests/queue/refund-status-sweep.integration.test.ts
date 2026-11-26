@@ -159,15 +159,13 @@ describe.skipIf(skip !== null)(
 			const refundId = await staleProcessingRefund(null);
 
 			const result = await runSweep();
-			const job = await queues.payment.getJob(`refund-init-${refundId}`);
+			const job = await queues.payment.getJob(`refund-send-${refundId}`);
 
 			expect(result).toMatchObject({ candidates: 1, reenqueued: 1 });
 			expect(job?.data).toEqual({
-				type: "refund_initiation",
+				type: "refund_send",
 				data: {
 					refund_id: refundId,
-					provider: "DARAJA",
-					provider_account_id: expect.any(String),
 				},
 			});
 		});
@@ -179,17 +177,13 @@ describe.skipIf(skip !== null)(
 			});
 
 			const result = await runSweep();
-			const job = await queues.payment.getJob(
-				`refund-init-${refundId}-receipt-2`,
-			);
+			const job = await queues.payment.getJob(`refund-send-${refundId}`);
 
 			expect(result).toMatchObject({ receiptRequeued: 1, reenqueued: 0 });
 			expect(job?.data).toEqual({
-				type: "refund_initiation",
+				type: "refund_send",
 				data: {
 					refund_id: refundId,
-					provider: "DARAJA",
-					provider_account_id: expect.any(String),
 				},
 			});
 		});
@@ -199,15 +193,13 @@ describe.skipIf(skip !== null)(
 				awaiting_receipt: true,
 				receipt_lookup_attempts: 1,
 			});
-			const jobId = `refund-init-${refundId}-receipt-1`;
+			const jobId = `refund-send-${refundId}`;
 			await queues.payment.add(
-				"refund:initiate:DARAJA",
+				`refund:send:${refundId}`,
 				{
-					type: "refund_initiation",
+					type: "refund_send",
 					data: {
 						refund_id: refundId,
-						provider: "DARAJA",
-						provider_account_id: "600000",
 					},
 				},
 				{ jobId, delay: 15 * 60_000 },
@@ -228,16 +220,14 @@ describe.skipIf(skip !== null)(
 				awaiting_receipt: true,
 				receipt_lookup_attempts: 1,
 			});
-			const jobId = `refund-init-${refundId}-receipt-1`;
+			const jobId = `refund-send-${refundId}`;
 			await queues.payment.drain(true);
 			await queues.payment.add(
-				"refund:initiate:DARAJA",
+				`refund:send:${refundId}`,
 				{
-					type: "refund_initiation",
+					type: "refund_send",
 					data: {
 						refund_id: refundId,
-						provider: "DARAJA",
-						provider_account_id: "600000",
 					},
 				},
 				{ jobId, attempts: 1 },

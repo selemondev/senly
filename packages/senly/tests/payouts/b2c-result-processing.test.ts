@@ -430,7 +430,7 @@ describe("a B2C Timeout", () => {
 			originator_conversation_id: ORIGINATOR,
 		});
 		expect(jobs(add)).toEqual([
-			{ type: "payout_status_check", data: { payout_id: "po_1" } },
+			{ type: "payout_check", data: { payout_id: "po_1" } },
 		]);
 	});
 
