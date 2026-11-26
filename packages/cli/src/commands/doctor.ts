@@ -117,6 +117,13 @@ export interface RedisPingInput {
 	timeoutMs: number;
 }
 
+export interface RedisProbeResult {
+	clusterEnabled?: boolean | null;
+	maxmemoryPolicy?: string | null;
+	appendonly?: boolean | null;
+	save?: string | null;
+}
+
 const withTarget = (check: Check, target: DatabaseTarget): Check => {
 	const alert = nonLocalWarning(target, "doctor reads it.");
 	return {
@@ -132,7 +139,7 @@ export interface DoctorDeps {
 	openDatabase?: typeof openDatabase;
 	checkTunnelPermission?: typeof checkTunnelPermission;
 	checkProviderNetworks?: typeof checkProviderNetworks;
-	pingRedis?: (input: RedisPingInput) => Promise<void>;
+	pingRedis?: (input: RedisPingInput) => Promise<RedisProbeResult | void>;
 	fetch?: Fetcher;
 	now?: Date;
 }
@@ -871,11 +878,18 @@ const checkRedisKeys = (env: Env, client: RedisId): Check => {
 	};
 };
 
-interface RedisConnection {
+export type RedisConfigReply =
+	| readonly string[]
+	| Readonly<Record<string, string>>
+	| null;
+
+export interface RedisConnection {
 	connect(): Promise<void>;
 	ping(): Promise<string>;
+	info(section?: string): Promise<string>;
+	config(command: "GET", parameter: string): Promise<RedisConfigReply>;
 	disconnect(): void;
-	on(event: "error", listener: (error: Error) => void): unknown;
+	on(event: "error", listener: (error: Error) => void): void;
 }
 
 type RedisConstructor = new (
@@ -883,11 +897,227 @@ type RedisConstructor = new (
 	options: Record<string, unknown>,
 ) => RedisConnection;
 
+const nonEmptyText = (value: string | null | undefined): string | null => {
+	const trimmed = value?.trim();
+	return trimmed ? trimmed : null;
+};
+
+export const parseRedisInfoValue = (
+	info: string | null | undefined,
+	key: string,
+): string | null => {
+	if (!info) return null;
+	const prefix = `${key}:`;
+	for (const rawLine of info.split(/\r?\n/)) {
+		const line = rawLine.trim();
+		if (line.startsWith(prefix)) return line.slice(prefix.length).trim();
+	}
+	return null;
+};
+
+export const parseRedisConfigGetValue = (
+	reply: RedisConfigReply | undefined,
+	key: string,
+): string | null => {
+	if (!reply) return null;
+	const target = key.toLowerCase();
+	if (Array.isArray(reply)) {
+		for (let index = 0; index + 1 < reply.length; index += 2) {
+			const name = reply[index];
+			const value = reply[index + 1];
+			if (
+				name !== undefined &&
+				value !== undefined &&
+				name.toLowerCase() === target
+			) {
+				return value;
+			}
+		}
+		return null;
+	}
+	for (const [name, value] of Object.entries(reply)) {
+		if (name.toLowerCase() === target) {
+			return value;
+		}
+	}
+	return null;
+};
+
+export const parseRedisProbe = (input: {
+	clusterInfo?: string | null;
+	memoryInfo?: string | null;
+	persistenceInfo?: string | null;
+	policyConfig?: RedisConfigReply;
+	appendonlyConfig?: RedisConfigReply;
+	saveConfig?: RedisConfigReply;
+}): RedisProbeResult => {
+	const clusterRaw = parseRedisInfoValue(input.clusterInfo, "cluster_enabled");
+	const clusterEnabled =
+		clusterRaw === "1" ? true : clusterRaw === "0" ? false : null;
+
+	const maxmemoryPolicy =
+		nonEmptyText(
+			parseRedisConfigGetValue(input.policyConfig, "maxmemory-policy"),
+		) ??
+		nonEmptyText(parseRedisInfoValue(input.memoryInfo, "maxmemory_policy"));
+
+	const aofConfig = nonEmptyText(
+		parseRedisConfigGetValue(input.appendonlyConfig, "appendonly"),
+	)?.toLowerCase();
+	const aofInfo = parseRedisInfoValue(input.persistenceInfo, "aof_enabled");
+	const appendonly =
+		aofConfig === "yes"
+			? true
+			: aofConfig === "no"
+				? false
+				: aofInfo === "1"
+					? true
+					: aofInfo === "0"
+						? false
+						: null;
+
+	const save = parseRedisConfigGetValue(input.saveConfig, "save");
+
+	return {
+		clusterEnabled,
+		maxmemoryPolicy,
+		appendonly,
+		save,
+	};
+};
+
+const evaluateRedisProbe = (
+	client: RedisId,
+	probe: RedisProbeResult | void,
+): Check => {
+	const name = REDIS_LABELS[client];
+	if (!probe) return pass("redis", `${name} answered a PING`);
+
+	const failures: string[] = [];
+	const fixes: string[] = [];
+
+	if (probe.clusterEnabled === true) {
+		failures.push(
+			"Redis cluster mode is enabled; Senly queues and locks do not support Redis Cluster",
+		);
+		fixes.push("point REDIS_URL at a standalone or Sentinel Redis instance");
+	}
+
+	const policy = nonEmptyText(probe.maxmemoryPolicy);
+	if (policy !== null && policy.toLowerCase() !== "noeviction") {
+		failures.push(
+			`Redis maxmemory-policy is "${policy}"; Senly requires "noeviction"`,
+		);
+		fixes.push("set maxmemory-policy noeviction in Redis");
+	}
+
+	if (failures.length > 0) {
+		return {
+			id: "redis",
+			status: "fail",
+			message: failures.join(". "),
+			fix: `${fixes.join(" and ")}, then rerun ${rerun()}`,
+		};
+	}
+
+	const warnings: string[] = [];
+	const warnFixes: string[] = [];
+	const unverified: string[] = [];
+	if (probe.clusterEnabled === null || probe.clusterEnabled === undefined) {
+		unverified.push("cluster mode");
+	}
+	if (policy === null) {
+		unverified.push("maxmemory-policy");
+	}
+	if (unverified.length > 0) {
+		warnings.push(`could not verify ${unverified.join(" or ")}`);
+		warnFixes.push(
+			"confirm Redis uses maxmemory-policy noeviction and runs in standalone or Sentinel mode",
+		);
+	}
+
+	if (probe.appendonly === false) {
+		if (probe.save === null || probe.save === undefined) {
+			warnings.push(
+				"AOF persistence is off and RDB save rules could not be read",
+			);
+			warnFixes.push(
+				"enable appendonly yes or verify RDB snapshots are enabled in Redis",
+			);
+		} else if (probe.save.trim() === "") {
+			warnings.push("Redis persistence is off");
+			warnFixes.push("enable appendonly yes or RDB save rules in Redis");
+		}
+	}
+
+	if (warnings.length > 0) {
+		return {
+			id: "redis",
+			status: "warn",
+			message: `${name} answered a PING, but ${warnings.join("; ")}`,
+			fix: `${warnFixes.join(" and ")}, then rerun ${rerun()}`,
+		};
+	}
+
+	return pass("redis", `${name} answered a PING`);
+};
+
+export const probeRedisConnection = async (
+	client: RedisConnection,
+	timeoutMs: number,
+): Promise<RedisProbeResult> => {
+	let refusal: Error | undefined;
+	client.on("error", (error) => {
+		refusal = error;
+	});
+	try {
+		return await within(
+			(async () => {
+				await client.connect();
+				await client.ping();
+				const safeInfo = (section: string) =>
+					client.info(section).catch(() => null);
+				const safeConfigGet = (parameter: string) =>
+					client.config("GET", parameter).catch(() => null);
+				const [
+					clusterInfo,
+					memoryInfo,
+					persistenceInfo,
+					policyConfig,
+					appendonlyConfig,
+					saveConfig,
+				] = await Promise.all([
+					safeInfo("cluster"),
+					safeInfo("memory"),
+					safeInfo("persistence"),
+					safeConfigGet("maxmemory-policy"),
+					safeConfigGet("appendonly"),
+					safeConfigGet("save"),
+				]);
+				return parseRedisProbe({
+					clusterInfo,
+					memoryInfo,
+					persistenceInfo,
+					policyConfig,
+					appendonlyConfig,
+					saveConfig,
+				});
+			})(),
+			timeoutMs,
+			`No answer within ${timeoutMs / 1000}s`,
+		);
+	} catch (error) {
+		throw refusal ?? error;
+	} finally {
+		client.disconnect();
+	}
+};
+
 const pingWithIoredis = async ({
 	url,
 	cwd,
 	timeoutMs,
-}: RedisPingInput): Promise<void> => {
+}: RedisPingInput): Promise<RedisProbeResult> => {
 	let entry: string;
 	try {
 		entry = createRequire(join(cwd, "package.json")).resolve("ioredis");
@@ -904,24 +1134,7 @@ const pingWithIoredis = async ({
 		enableOfflineQueue: false,
 		retryStrategy: () => null,
 	});
-	let refusal: Error | undefined;
-	client.on("error", (error) => {
-		refusal = error;
-	});
-	try {
-		await within(
-			(async () => {
-				await client.connect();
-				await client.ping();
-			})(),
-			timeoutMs,
-			`No answer within ${timeoutMs / 1000}s`,
-		);
-	} catch (error) {
-		throw refusal ?? error;
-	} finally {
-		client.disconnect();
-	}
+	return probeRedisConnection(client, timeoutMs);
 };
 
 const pingUpstash = async (env: Env, doFetch: Fetcher): Promise<void> => {
@@ -945,10 +1158,11 @@ const checkRedis = async (
 ): Promise<Check> => {
 	const keys = checkRedisKeys(env, client);
 	if (keys.status === "fail") return keys;
+	let probe: RedisProbeResult | void = undefined;
 	try {
 		if (client === "upstash") await pingUpstash(env, deps.fetch ?? fetch);
 		else
-			await (deps.pingRedis ?? pingWithIoredis)({
+			probe = await (deps.pingRedis ?? pingWithIoredis)({
 				url: (env.REDIS_URL ?? "").trim(),
 				cwd,
 				timeoutMs: REDIS_TIMEOUT_MS,
@@ -965,7 +1179,7 @@ const checkRedis = async (
 					: `start Redis or fix REDIS_URL in .env, then rerun ${rerun()}`,
 		};
 	}
-	return pass("redis", `${REDIS_LABELS[client]} answered a PING`);
+	return evaluateRedisProbe(client, probe);
 };
 
 const declaredTables = (config: LoadedConfig): ReadonlySet<string> => {
