@@ -414,12 +414,10 @@ describe("timeouts", () => {
 
 	test.each<[string, (calls: ProviderCalls) => Promise<unknown>]>([
 		["head", (calls) => calls.head("mpesa-pull", new Date(0))],
-		["scan", (calls) => calls.scan(scanInput)],
 		["lookup", (calls) => calls.lookup(lookupInput)],
 	])("%s times out at 10 s", async (method, call) => {
 		const { adapter, ports } = fakeAdapter();
 		ports.head.mockImplementation(hang);
-		ports.scan.mockImplementation(hang);
 		ports.lookup.mockImplementation(hang);
 		const calls = callsFor(adapter, { settings: { retries: 0 } });
 
@@ -435,19 +433,24 @@ describe("timeouts", () => {
 		});
 	});
 
-	test("query keeps the 30 s timeout", async () => {
+	test.each<[string, (calls: ProviderCalls) => Promise<{ ok: boolean }>]>([
+		["query", (calls) => calls.query(queryInput)],
+		["scan", (calls) => calls.scan(scanInput)],
+	])("%s keeps the 30 s timeout", async (method, call) => {
 		const { adapter, ports } = fakeAdapter();
 		ports.query.mockImplementation(hang);
+		ports.scan.mockImplementation(hang);
 		const calls = callsFor(adapter, { settings: { retries: 0 } });
 
-		const pending = calls.query(queryInput);
+		const pending = call(calls);
 		const state = track(pending);
 		await vi.advanceTimersByTimeAsync(29_999);
-		expect(state.done).toBe(false);
+		expect(state.done, method).toBe(false);
 		await vi.advanceTimersByTimeAsync(1);
-		await expect(pending).resolves.toMatchObject({
+		await expect(pending).resolves.toEqual({
 			ok: false,
 			failure: { kind: "timeout" },
+			attempts: 1,
 		});
 	});
 });

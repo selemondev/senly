@@ -57,12 +57,14 @@ import {
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
-import { partialFake } from "@/test-support/partial-fake";
-import type { TestDatabase } from "@/test-support/pg-harness";
+import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
+	MIGRATED_ENGINES,
+	schemaWithout,
+	startMigratedDatabase,
+} from "@/test-support/migrated-database";
+import { integrationUnavailableReason } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 
 const SHORT_CODE = "600000";
 const SAFARICOM_IP = "196.201.214.200";
@@ -128,24 +130,80 @@ const FAST_CALL_OPTIONS = {
 	},
 };
 
-describe.skipIf(integrationUnavailableReason() !== null)(
-	"Daraja Pull window stream (real PostgreSQL)",
-	() => {
+const resetDatabase = async (db: MigratedDatabase): Promise<void> => {
+	if (db.dialect === "postgres") {
+		await db.withConnection(async (query) => {
+			const { rows: tableRows } = await query(
+				"select tablename from pg_tables where schemaname = current_schema() and tablename not in ('senly_migrations', 'senly_tables')",
+			);
+			if (tableRows.length === 0) return;
+			const { rows: triggerRows } = await query(
+				`select c.relname as table_name, t.tgname as trigger_name
+				 from pg_trigger t
+				 join pg_class c on c.oid = t.tgrelid
+				 join pg_namespace n on n.oid = c.relnamespace
+				 where n.nspname = current_schema() and not t.tgisinternal`,
+			);
+			const tables = tableRows
+				.map((row) => `"${String(row.tablename)}"`)
+				.join(", ");
+			const disabled: { tableName: string; triggerName: string }[] = [];
+			try {
+				for (const row of triggerRows) {
+					const tableName = String(row.table_name);
+					const triggerName = String(row.trigger_name);
+					await query(
+						`alter table "${tableName}" disable trigger "${triggerName}"`,
+					);
+					disabled.push({ tableName, triggerName });
+				}
+				await query(`truncate table ${tables} restart identity cascade`);
+			} finally {
+				for (const { tableName, triggerName } of disabled) {
+					await query(
+						`alter table "${tableName}" enable always trigger "${triggerName}"`,
+					);
+				}
+			}
+		});
+		return;
+	}
+	await db.withConnection(async (query) => {
+		const { rows } = await query(
+			"select table_name from information_schema.tables where table_schema = database() and table_type = 'BASE TABLE'",
+		);
+		const names = rows
+			.map((row) => String(row.table_name ?? row.TABLE_NAME))
+			.filter((name) => name !== "senly_migrations" && name !== "senly_tables");
+		await query("set foreign_key_checks = 0");
+		try {
+			for (const name of names) {
+				await query(`truncate table \`${name}\``);
+			}
+		} finally {
+			await query("set foreign_key_checks = 1");
+		}
+	});
+};
+
+describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
+	"Daraja Pull window stream on %s",
+	(engine) => {
 		setDefaultTimeout(120_000);
-		let kit: TestDatabase;
+		let db: MigratedDatabase;
 		const registries: ProviderRegistry[] = [];
 		const queuedPayloads: PaymentJobData[] = [];
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
-		}, 180_000);
+			db = await startMigratedDatabase(engine, schemaWithout([]));
+		}, 300_000);
 
 		afterAll(async () => {
-			await kit?.teardown();
-		});
+			await db?.teardown();
+		}, 60_000);
 
 		beforeEach(async () => {
-			await kit.reset();
+			await resetDatabase(db);
 			queuedPayloads.length = 0;
 			stubDarajaCollectEnv(SHORT_CODE);
 			vi.stubEnv("DARAJA_PULL_NOMINATED_NUMBER", "254700000099");
@@ -194,8 +252,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				appName: "test",
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
-				adapter: kit.adapter,
-				internalAdapter: kit.internalAdapter,
+				adapter: db.adapter,
+				internalAdapter: db.internal,
 				paymentRegistry: registry,
 				internalQueues,
 				runtimeEvents: { emit: <T>(value: T) => value },
@@ -236,51 +294,55 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let seq = 0;
 		const seedOpenInvoice = async (total: number) => {
 			seq += 1;
-			const customer = await kit.internalAdapter.createCustomer({
+			const customer = await db.internal.createCustomer({
 				email: `pull-stream-${Date.now()}-${seq}@example.com`,
 				first_name: "Wanjiru",
 				phone_number: `+2547${String(seq).padStart(8, "0")}`,
 			});
-			const invoice = await kit.internalAdapter.createInvoice({
+			const invoice = await db.internal.createInvoice({
 				currency: Currency.KES,
 				customer_id: customer.id,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});
-			await kit.pool.query(
-				`update invoices
-				   set status = 'OPEN', subtotal = $1, total = $1, amount_due = $1,
-				       finalized_at = now(), updated_at = now(),
-				       number = 'INV-' || upper(right(replace(id::text, '-', ''), 12))
-				 where id = $2`,
-				[total, stripPrefix(invoice.id)],
+			const rawId = stripPrefix(invoice.id);
+			const number = `INV-${rawId.replace(/-/g, "").slice(-12).toUpperCase()}`;
+			const now = new Date();
+			await db.update(
+				"invoices",
+				{
+					status: "OPEN",
+					subtotal: total,
+					total,
+					amount_due: total,
+					finalized_at: now,
+					updated_at: now,
+					number,
+				},
+				{ id: rawId },
 			);
-			const { rows } = await kit.pool.query<{ number: string }>(
-				"select number from invoices where id = $1",
-				[stripPrefix(invoice.id)],
-			);
-			return { id: stripPrefix(invoice.id), number: rows[0]!.number };
+			return { id: rawId, number };
 		};
 
 		const invoiceStatus = async (invoiceId: string) => {
-			const { rows } = await kit.pool.query<{ status: string }>(
-				"select status from invoices where id = $1",
-				[invoiceId],
-			);
-			return rows[0]!.status;
+			const rows = await db.select("invoices", { id: invoiceId });
+			return String(rows[0]!.status);
 		};
 
 		const settlementCounts = async () => {
-			const { rows } = await kit.pool.query<{
-				receipts: number;
-				transactions: number;
-				clearing: number;
-			}>(
-				`select
-				   (select count(*)::int from payment_receipts) as receipts,
-				   (select count(*)::int from transactions) as transactions,
-				   (select count(*)::int from ledger_entries where account = 'PROVIDER_CLEARING') as clearing`,
+			const receipts = await db.query(
+				"select count(*) as total from payment_receipts",
 			);
-			return rows[0]!;
+			const transactions = await db.query(
+				"select count(*) as total from transactions",
+			);
+			const clearing = await db.query(
+				"select count(*) as total from ledger_entries where account = 'PROVIDER_CLEARING'",
+			);
+			return {
+				receipts: Number(receipts.rows[0]?.total ?? 0),
+				transactions: Number(transactions.rows[0]?.total ?? 0),
+				clearing: Number(clearing.rows[0]?.total ?? 0),
+			};
 		};
 
 		const postC2BConfirmation = (
@@ -347,21 +409,14 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				clearing: 1,
 			});
 
-			const cursor =
-				await kit.internalAdapter.findProviderWatchCursor(CURSOR_KEY);
+			const cursor = await db.internal.findProviderWatchCursor(CURSOR_KEY);
 			expect(cursor?.status).toBe(ProviderWatchCursorStatus.ACTIVE);
 			expect(cursor?.position).toEqual({
 				order: BigInt(BASE_NOW_MS),
 				token: formatDarajaPullWindowDate(BASE_NOW_MS),
 			});
 
-			const { rows: callbacks } = await kit.pool.query<{
-				route: string;
-				kind: string;
-				outcome: string;
-				body: { from?: string };
-				provider_event_record_id: string | null;
-			}>(
+			const { rows: callbacks } = await db.query(
 				"select route, kind, outcome, body, provider_event_record_id from provider_callbacks",
 			);
 			expect(callbacks).toHaveLength(1);
@@ -430,8 +485,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			const run2 = await afterRestart.runSweep(t2, async () => {
 				cursorDuringRecover =
-					(await kit.internalAdapter.findProviderWatchCursor(CURSOR_KEY))
-						?.position.order ?? null;
+					(await db.internal.findProviderWatchCursor(CURSOR_KEY))?.position
+						.order ?? null;
 			});
 
 			expect(run2.status).toBe("advanced");
@@ -441,8 +496,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			});
 			expect(cursorDuringRecover).toBe(BigInt(t1));
 
-			const storedAfter =
-				await kit.internalAdapter.findProviderWatchCursor(CURSOR_KEY);
+			const storedAfter = await db.internal.findProviderWatchCursor(CURSOR_KEY);
 			expect(storedAfter?.position).toEqual({
 				order: BigInt(t2),
 				token: formatDarajaPullWindowDate(t2),
@@ -506,11 +560,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				clearing: 1,
 			});
 
-			const { rows: callbacks } = await kit.pool.query<{
-				route: string;
-				outcome: string;
-				provider_event_record_id: string | null;
-			}>(
+			const { rows: callbacks } = await db.query(
 				"select route, outcome, provider_event_record_id from provider_callbacks order by created_at, id",
 			);
 			expect(callbacks).toEqual([
@@ -643,14 +693,14 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const initial = await runSweep(t1);
 			expect(initial.status).toBe("advanced");
 			expect(
-				(await kit.internalAdapter.findProviderWatchCursor(CURSOR_KEY))?.status,
+				(await db.internal.findProviderWatchCursor(CURSOR_KEY))?.status,
 			).toBe(ProviderWatchCursorStatus.ACTIVE);
 
 			mode = "fail";
 			const failed = await runSweep(t2);
 			expect(failed.status).toBe("failed");
 			const failingCursor =
-				await kit.internalAdapter.findProviderWatchCursor(CURSOR_KEY);
+				await db.internal.findProviderWatchCursor(CURSOR_KEY);
 			expect(failingCursor?.status).toBe(ProviderWatchCursorStatus.FAILING);
 			expect(failingCursor?.position).toEqual({
 				order: BigInt(t1),
@@ -667,7 +717,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			});
 
 			const activeCursor =
-				await kit.internalAdapter.findProviderWatchCursor(CURSOR_KEY);
+				await db.internal.findProviderWatchCursor(CURSOR_KEY);
 			expect(activeCursor?.status).toBe(ProviderWatchCursorStatus.ACTIVE);
 			expect(activeCursor?.position).toEqual({
 				order: BigInt(t3),
@@ -693,7 +743,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const first = await runSweep(t1);
 			expect(first.status).toBe("failed");
 			const failingCursor =
-				await kit.internalAdapter.findProviderWatchCursor(CURSOR_KEY);
+				await db.internal.findProviderWatchCursor(CURSOR_KEY);
 			expect(failingCursor?.status).toBe(ProviderWatchCursorStatus.FAILING);
 			expect(failingCursor?.position.order).toBe(
 				BigInt(t1 - DARAJA_PULL_HISTORY_MS),
@@ -703,7 +753,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const second = await runSweep(t2);
 			expect(second.status).toBe("advanced");
 			const activeCursor =
-				await kit.internalAdapter.findProviderWatchCursor(CURSOR_KEY);
+				await db.internal.findProviderWatchCursor(CURSOR_KEY);
 			expect(activeCursor?.status).toBe(ProviderWatchCursorStatus.ACTIVE);
 			expect(activeCursor?.position).toEqual({
 				order: BigInt(t2),

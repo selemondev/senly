@@ -11,7 +11,9 @@ export interface Release {
 	codemods: readonly Codemod[];
 }
 
-export const RELEASES: readonly Release[] = [];
+export const RELEASES: readonly Release[] = [
+	{ version: "2.0.0", codemods: [] },
+];
 
 export const GUIDE_FOLDER = "packages/cli/upgrades";
 
