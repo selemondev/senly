@@ -1,10 +1,15 @@
 import { Discount, DiscountDuration } from "@senly/shared";
 import * as z from "zod";
 
-import { hasAtMostTwoDecimals } from "@/core/utils/basis-points";
+import {
+	discountValueColumns,
+	hasAtMostTwoDecimals,
+} from "@/core/utils/basis-points";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 import { queryBooleanSchema } from "@/core/utils/query-boolean";
+
+import { PUBLISHED_CURRENCY } from "./published-currency";
 
 const DiscountTypeSchema = z.enum(Discount);
 const DiscountDurationSchema = z.enum(DiscountDuration);
@@ -149,3 +154,20 @@ export type DiscountListResponse = z.infer<typeof discountListResponseSchema>;
 export type DiscountDeleteResponse = z.infer<
 	typeof discountDeleteResponseSchema
 >;
+
+export const discountCreateColumns = (input: {
+	type: string;
+	value: number;
+	minimum_amount: number;
+	maximum_discount_amount: number;
+}) => {
+	const valueColumns = discountValueColumns(input.type, input.value);
+	const holdsAmount =
+		input.type === Discount.FIXED_AMOUNT ||
+		input.minimum_amount > 0 ||
+		input.maximum_discount_amount > 0;
+	return {
+		...valueColumns,
+		currency: holdsAmount ? PUBLISHED_CURRENCY : null,
+	};
+};

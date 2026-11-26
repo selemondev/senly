@@ -10,6 +10,7 @@ import {
 	discountAvailability,
 	discountResponseAvailability,
 } from "@/core/discounts/availability";
+import { requireDiscountAmountsIn } from "@/core/discounts/currency-options";
 import {
 	type DiscountStackingConfig,
 	type DiscountStackingMode,
@@ -27,6 +28,7 @@ import type {
 	InternalAdapter,
 } from "@/core/types/context";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
+import { discountValue } from "@/core/utils/basis-points";
 
 export type DiscountedCheckoutLine = CheckoutSessionLineAmount & {
 	discount_amount: number;
@@ -222,6 +224,30 @@ export const resolveCheckoutDiscounts = async (
 		if (!applicability.applicable) {
 			throw notApplicable(applicability.message, applicability.code);
 		}
+		const sessionCurrency = input.lines[0]?.currency;
+		let effectiveDiscount = discount;
+		if (sessionCurrency) {
+			const storedDiscount = await getAdapterOperations(adapter).findOne(
+				"discounts",
+				[
+					{ field: "id", value: stripPrefix(discount.id) },
+					{ field: "deleted", value: false },
+				],
+			);
+			if (storedDiscount) {
+				const resolved = await requireDiscountAmountsIn(
+					adapter,
+					storedDiscount,
+					sessionCurrency,
+				);
+				effectiveDiscount = {
+					...discount,
+					value: discountValue(resolved),
+					minimum_amount: resolved.minimum_amount,
+					maximum_discount_amount: resolved.maximum_discount_amount,
+				};
+			}
+		}
 		const eligibleBase = input.lines.reduce(
 			(sum, line, index) =>
 				applicability.eligible[index] && line.price_amount > 0
@@ -229,14 +255,18 @@ export const resolveCheckoutDiscounts = async (
 					: sum,
 			0,
 		);
-		if (eligibleBase < discount.minimum_amount) {
+		if (eligibleBase < effectiveDiscount.minimum_amount) {
 			throw notApplicable(
-				`Discount '${discount.code}' needs a subtotal of at least ${discount.minimum_amount}`,
+				`Discount '${effectiveDiscount.code}' needs a subtotal of at least ${effectiveDiscount.minimum_amount}`,
 				"DISCOUNT_MINIMUM_NOT_MET",
-				{ minimum_amount: discount.minimum_amount },
+				{ minimum_amount: effectiveDiscount.minimum_amount },
 			);
 		}
-		eligibleDiscounts.push({ ...entry, eligible: applicability.eligible });
+		eligibleDiscounts.push({
+			...entry,
+			discount: effectiveDiscount,
+			eligible: applicability.eligible,
+		});
 	}
 	return priceCheckoutLines(input.lines, eligibleDiscounts, {
 		lineTax: input.lineTax,

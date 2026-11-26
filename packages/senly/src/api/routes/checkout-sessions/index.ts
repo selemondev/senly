@@ -76,6 +76,7 @@ import { now, nowUnix, runWithClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
+import { requireDiscountAmountsIn } from "@/core/discounts/currency-options";
 import {
 	refuseDiscountsPastLimit,
 	resolveDiscountStacking,
@@ -127,6 +128,7 @@ import type {
 	PaymentContext,
 } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { discountValue } from "@/core/utils/basis-points";
 import { subscriptionTrialDays } from "@/core/utils/trial";
 
 import { createPaymentEndpoint } from "../..";
@@ -360,10 +362,32 @@ const priceSession = async (
 		context.internalAdapter,
 		session,
 	);
+	const sessionCurrency = lines[0]?.currency;
+	const { findOne } = getAdapterOperations(context.adapter);
+	const resolvedDiscounts: CheckoutDiscountInput["discount"][] = [];
 	const eligibleDiscounts: Array<
 		CheckoutDiscountInput & { eligible: boolean[] }
 	> = [];
 	for (const entry of sessionDiscounts) {
+		let effectiveDiscount = entry.discount;
+		if (sessionCurrency) {
+			const storedDiscount = await findOne("discounts", [
+				{ field: "id", value: stripPrefix(entry.discount.id) },
+			]);
+			if (storedDiscount) {
+				const resolved = await requireDiscountAmountsIn(
+					context.adapter,
+					storedDiscount,
+					sessionCurrency,
+				);
+				effectiveDiscount = {
+					...entry.discount,
+					value: discountValue(resolved),
+					minimum_amount: resolved.minimum_amount,
+					maximum_discount_amount: resolved.maximum_discount_amount,
+				};
+			}
+		}
 		const applicability = await resolveDiscountApplicability(context.adapter, {
 			discount_id: entry.discount.id,
 			customer_id: session.customer_id,
@@ -373,10 +397,15 @@ const priceSession = async (
 			})),
 			include_deleted: true,
 		});
-		eligibleDiscounts.push({ ...entry, eligible: applicability.eligible });
+		resolvedDiscounts.push(effectiveDiscount);
+		eligibleDiscounts.push({
+			...entry,
+			discount: effectiveDiscount,
+			eligible: applicability.eligible,
+		});
 	}
 	return {
-		discounts: sessionDiscounts.map((entry) => entry.discount),
+		discounts: resolvedDiscounts,
 		totals: priceCheckoutLines(lines, eligibleDiscounts, {
 			lineTax: lineTaxCalculator(context.options),
 			customerId: session.customer_id,
@@ -943,6 +972,22 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							"LINE_ITEMS_REQUIRED",
 							400,
 						);
+					}
+
+					for (const presetDiscountId of presetDiscountIds) {
+						const storedDiscount = await getAdapterOperations(
+							ctx.context.adapter,
+						).findOne("discounts", [
+							{ field: "id", value: stripPrefix(presetDiscountId) },
+							{ field: "deleted", value: false },
+						]);
+						if (storedDiscount) {
+							await requireDiscountAmountsIn(
+								ctx.context.adapter,
+								storedDiscount,
+								sessionCurrency,
+							);
+						}
 					}
 
 					if (payment_method_id) {

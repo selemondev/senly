@@ -1,5 +1,5 @@
 import { ApiError } from "@senly/errors";
-import { TaxBehavior } from "@senly/shared";
+import { type Currency, TaxBehavior } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
@@ -50,7 +50,9 @@ export const createInvoiceItemsMethods = (
 	} = ctx;
 
 	return {
-		createInvoiceItem: async (item: InvoiceItemCreateRequest) =>
+		createInvoiceItem: async (
+			item: Omit<InvoiceItemCreateRequest, "currency"> & { currency: Currency },
+		) =>
 			runWithTransaction(
 				adapter,
 				async () => {
@@ -65,7 +67,7 @@ export const createInvoiceItemsMethods = (
 					}
 					const amount = item.quantity * item.unit_amount;
 					const discounted = item.discount_id
-						? await lineItemDiscount(item.discount_id, amount)
+						? await lineItemDiscount(item.discount_id, amount, invoice.currency)
 						: null;
 					const discountAmount = discounted?.amount ?? 0;
 					const taxed = await lineTaxAmount(
@@ -191,7 +193,7 @@ export const createInvoiceItemsMethods = (
 						(amountChanged && existing.discount_id !== null);
 					const discounted =
 						rediscount && discountId
-							? await lineItemDiscount(discountId, taxBase)
+							? await lineItemDiscount(discountId, taxBase, invoice.currency)
 							: null;
 					const discountAmount = rediscount
 						? (discounted?.amount ?? 0)

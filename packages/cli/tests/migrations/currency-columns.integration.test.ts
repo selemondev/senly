@@ -211,6 +211,8 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 						code: "LAUNCH",
 						normalized_code: "launch",
 						value: 10,
+						amount_off: 10,
+						currency: "KES",
 						minimum_amount: 0,
 						maximum_discount_amount: 50_000,
 					},

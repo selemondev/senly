@@ -67,6 +67,7 @@ import {
 	type InvoiceFinalizationBalance,
 	runCustomerBalanceEffects,
 } from "@/core/customer-balance";
+import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import {
@@ -74,6 +75,7 @@ import {
 	lockAttachableDiscount,
 } from "@/core/discounts/attachable";
 import { discountResponseAvailability } from "@/core/discounts/availability";
+import { requireDiscountAmountsIn } from "@/core/discounts/currency-options";
 import {
 	refuseDiscountsPastLimit,
 	resolveDiscountStacking,
@@ -1199,6 +1201,22 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 									400,
 								);
 							}
+							const subscriptionCurrency = prices[0]?.currency;
+							if (subscriptionCurrency) {
+								const storedDiscount = await getAdapterOperations(
+									ctx.context.adapter,
+								).findOne("discounts", [
+									{ field: "id", value: stripPrefix(discount.id) },
+									{ field: "deleted", value: false },
+								]);
+								if (storedDiscount) {
+									await requireDiscountAmountsIn(
+										ctx.context.adapter,
+										storedDiscount,
+										subscriptionCurrency,
+									);
+								}
+							}
 							stackedDiscounts.push(discount);
 						}
 
@@ -2025,6 +2043,26 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 									"DISCOUNT_NOT_ACTIVE",
 									400,
 								);
+							}
+
+							const targetCurrency =
+								items !== undefined
+									? nextPrices[0]?.currency
+									: existing.items[0]?.price.currency;
+							if (targetCurrency) {
+								const storedDiscount = await getAdapterOperations(
+									ctx.context.adapter,
+								).findOne("discounts", [
+									{ field: "id", value: stripPrefix(discount.id) },
+									{ field: "deleted", value: false },
+								]);
+								if (storedDiscount) {
+									await requireDiscountAmountsIn(
+										ctx.context.adapter,
+										storedDiscount,
+										targetCurrency,
+									);
+								}
 							}
 
 							const applicability = await resolveDiscountApplicability(

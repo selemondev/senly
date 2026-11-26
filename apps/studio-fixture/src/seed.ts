@@ -123,6 +123,37 @@ export const SEEDED_TABLES = [
 	...SEEDED_OPS_TABLES,
 ];
 
+const CURRENCY_TABLES = new Set([
+	"customer_balance_transactions",
+	"prices",
+	"price_tiers",
+	"discount_redemptions",
+	"subscriptions",
+	"invoices",
+	"invoice_line_items",
+	"payment_links",
+	"checkout_sessions",
+	"payment_intents",
+	"transactions",
+	"payment_receipts",
+	"agent_quotes",
+	"agent_orders",
+	"refunds",
+	"payouts",
+	"ledger_entries",
+	"revenue_recognition_slices",
+	"provider_callbacks",
+	"credit_notes",
+	"payment_attempts",
+	"reporting_values",
+	"customer_balances",
+	"agent_authorization_policy_limits",
+	"payout_limit_locks",
+	"discount_currency_options",
+	"price_currency_options",
+	"price_tier_currency_options",
+]);
+
 const insertRows = async (
 	table: string,
 	columns: string[],
@@ -131,7 +162,10 @@ const insertRows = async (
 	if (rows.length === 0) {
 		return;
 	}
-	const width = columns.length;
+	const addCurrency =
+		CURRENCY_TABLES.has(table) && !columns.includes("currency");
+	const effectiveColumns = addCurrency ? [...columns, "currency"] : columns;
+	const width = effectiveColumns.length;
 	const tuples: string[] = [];
 	const params: unknown[] = [];
 	for (let r = 0; r < rows.length; r += 1) {
@@ -141,9 +175,12 @@ const insertRows = async (
 		}
 		tuples.push(`(${slots.join(", ")})`);
 		params.push(...rows[r]);
+		if (addCurrency) {
+			params.push("KES");
+		}
 	}
 	const names: string[] = [];
-	for (const column of columns) {
+	for (const column of effectiveColumns) {
 		names.push(`"${column}"`);
 	}
 	await pool.query(
@@ -1030,6 +1067,10 @@ const seedDiscounts = async () => {
 	for (let i = 0; i < DISCOUNT_SPECS.length; i += 1) {
 		const spec = DISCOUNT_SPECS[i];
 		const createdAt = discountCreatedAt(i);
+		const percentOff = spec.type === "PERCENTAGE" ? spec.value : null;
+		const amountOff = spec.type === "FIXED_AMOUNT" ? spec.value : null;
+		const currency =
+			spec.type === "FIXED_AMOUNT" || spec.minimum > 0 ? "KES" : null;
 		rows.push([
 			mintId(DISCOUNT, i, createdAt),
 			spec.code,
@@ -1038,6 +1079,9 @@ const seedDiscounts = async () => {
 			`${spec.name} for Acme merchants.`,
 			spec.type,
 			spec.value,
+			percentOff,
+			amountOff,
+			currency,
 			spec.minimum,
 			0,
 			spec.maxUses,
@@ -1068,6 +1112,9 @@ const seedDiscounts = async () => {
 			"description",
 			"type",
 			"value",
+			"percent_off",
+			"amount_off",
+			"currency",
 			"minimum_amount",
 			"maximum_discount_amount",
 			"max_uses",

@@ -62,6 +62,8 @@ import type {
 	DbCustomerMeterCreditRemainder,
 	DbCustomerMeterCreditRemainderInsert,
 	DbDiscount,
+	DbDiscountCurrencyOption,
+	DbDiscountCurrencyOptionInsert,
 	DbDiscountCustomer,
 	DbDiscountCustomerInsert,
 	DbDiscountInsert,
@@ -114,8 +116,12 @@ import type {
 	DbPayoutLimitLock,
 	DbPayoutLimitLockInsert,
 	DbPrice,
+	DbPriceCurrencyOption,
+	DbPriceCurrencyOptionInsert,
 	DbPriceInsert,
 	DbPriceTier,
+	DbPriceTierCurrencyOption,
+	DbPriceTierCurrencyOptionInsert,
 	DbPriceTierInsert,
 	DbProduct,
 	DbProductBenefit,
@@ -229,10 +235,20 @@ export type ModelMap = {
 		insert: DbPriceInsert;
 		update: DefaultUpdate<DbPriceInsert>;
 	};
+	price_currency_options: {
+		select: DbPriceCurrencyOption;
+		insert: DbPriceCurrencyOptionInsert;
+		update: DefaultUpdate<DbPriceCurrencyOptionInsert>;
+	};
 	price_tiers: {
 		select: DbPriceTier;
 		insert: DbPriceTierInsert;
 		update: DefaultUpdate<DbPriceTierInsert>;
+	};
+	price_tier_currency_options: {
+		select: DbPriceTierCurrencyOption;
+		insert: DbPriceTierCurrencyOptionInsert;
+		update: DefaultUpdate<DbPriceTierCurrencyOptionInsert>;
 	};
 	payment_methods: {
 		select: DbPaymentMethod;
@@ -243,6 +259,11 @@ export type ModelMap = {
 		select: DbDiscount;
 		insert: DbDiscountInsert;
 		update: DefaultUpdate<DbDiscountInsert>;
+	};
+	discount_currency_options: {
+		select: DbDiscountCurrencyOption;
+		insert: DbDiscountCurrencyOptionInsert;
+		update: DefaultUpdate<DbDiscountCurrencyOptionInsert>;
 	};
 	discount_products: {
 		select: DbDiscountProduct;

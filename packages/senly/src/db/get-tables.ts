@@ -1634,6 +1634,36 @@ const getLegacyTables = (): SenlyDBSchema => {
 					},
 				},
 
+				percentOff: {
+					type: "number",
+					fieldName: "percent_off",
+					required: false,
+					validator: {
+						input: z.number().int().min(1).max(100).nullable().optional(),
+						output: z.number().int().nullable().optional(),
+					},
+				},
+
+				amountOff: {
+					type: "number",
+					fieldName: "amount_off",
+					required: false,
+					validator: {
+						input: z.number().int().min(1).nullable().optional(),
+						output: z.number().int().nullable().optional(),
+					},
+				},
+
+				currency: {
+					type: "string",
+					fieldName: "currency",
+					required: false,
+					validator: {
+						input: z.string().length(3).nullable().optional(),
+						output: z.string().length(3).nullable().optional(),
+					},
+				},
+
 				percentBasisPoints: {
 					type: "number",
 					fieldName: "percent_basis_points",

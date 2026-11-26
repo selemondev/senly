@@ -288,8 +288,8 @@ describe.skipIf(skip !== null)(
 			for (const n of [1, 2]) {
 				await q(
 					`insert into discounts
-					 (id, code, normalized_code, value, minimum_amount, maximum_discount_amount, created_at, updated_at)
-					 values ($1, $2, $3, 10, 0, 0, now(), now())`,
+					 (id, code, normalized_code, value, amount_off, currency, minimum_amount, maximum_discount_amount, created_at, updated_at)
+					 values ($1, $2, $3, 10, 10, 'KES', 0, 0, now(), now())`,
 					[sid(KIND.discount, n), `SAVE${n}`, `save${n}`],
 				);
 			}
