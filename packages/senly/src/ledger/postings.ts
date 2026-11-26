@@ -423,9 +423,8 @@ export const prorationCreditedPosting = ({
 	amount,
 	currency,
 	tax,
-	vatInvoice,
 	sourceId,
-}: TaxedBalancePostingInput): LedgerGroup => {
+}: Omit<TaxedBalancePostingInput, "vatInvoice">): LedgerGroup => {
 	const context = { sourceType: CUSTOMER_BALANCE_SOURCE, sourceId };
 	assertPositiveAmount(amount, context);
 	if (!Number.isInteger(tax)) {
@@ -437,7 +436,7 @@ export const prorationCreditedPosting = ({
 	const legs: LedgerGroup["legs"] = [];
 	for (const [account, signed] of [
 		[LedgerAccount.REVENUE, amount - tax],
-		[vatCollectionAccount(vatInvoice), tax],
+		[LedgerAccount.VAT_PAYABLE, tax],
 	] as const) {
 		if (signed !== 0) {
 			legs.push({
@@ -482,19 +481,19 @@ export const balanceReturnedPosting = (
 	);
 
 export const creditNoteCreditedPosting = (
-	input: TaxedBalancePostingInput,
+	input: Omit<TaxedBalancePostingInput, "vatInvoice">,
 ): LedgerGroup =>
 	taxedBalancePosting(
-		input,
+		{ ...input, vatInvoice: null },
 		LedgerDirection.CREDIT,
 		"Credit note credited to customer balance",
 	);
 
 export const creditNoteVoidedPosting = (
-	input: TaxedBalancePostingInput,
+	input: Omit<TaxedBalancePostingInput, "vatInvoice">,
 ): LedgerGroup =>
 	taxedBalancePosting(
-		input,
+		{ ...input, vatInvoice: null },
 		LedgerDirection.DEBIT,
 		"Voided credit note taken back from customer balance",
 	);

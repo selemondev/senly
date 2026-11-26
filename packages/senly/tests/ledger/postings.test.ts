@@ -354,17 +354,14 @@ describe("vatCollectionAccount routing in postings", () => {
 			),
 		).toMatchObject({ direction: LedgerDirection.DEBIT, amount: 20_690 });
 
-		const accrualProration = prorationCreditedPosting({
+		const proration = prorationCreditedPosting({
 			amount: 150_000,
 			currency: KES_MPESA.currency,
 			tax: 20_690,
-			vatInvoice: { vatBasis: "accrual" },
-			sourceId: "cbt_pror_accrual",
+			sourceId: "cbt_pror_vat",
 		});
 		expect(
-			accrualProration.legs.find(
-				(leg) => leg.account === LedgerAccount.CUSTOMER_RECEIVABLE,
-			),
+			proration.legs.find((leg) => leg.account === LedgerAccount.VAT_PAYABLE),
 		).toMatchObject({ direction: LedgerDirection.DEBIT, amount: 20_690 });
 	});
 

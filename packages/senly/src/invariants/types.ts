@@ -20,6 +20,7 @@ export interface LedgerLeg {
 	readonly provider?: string | null;
 	readonly invoiceId?: string | null;
 	readonly vatBasis?: "cash" | "accrual" | null;
+	readonly balanceMovementType?: string | null;
 }
 
 export interface InvoiceRow {

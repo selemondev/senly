@@ -140,6 +140,30 @@ const refundInvoiceOwners = async (
 	return owners;
 };
 
+const balanceTransactionDetails = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+	ids: readonly string[],
+): Promise<Map<string, { invoiceId: string | null; type: string }>> => {
+	const { findMany } = getAdapterOperations(adapter);
+	const lookups = [...new Set(ids)].filter((id) => UUID_PATTERN.test(id));
+	const details = new Map<string, { invoiceId: string | null; type: string }>();
+	for (let start = 0; start < lookups.length; start += PAYMENT_LOOKUP_BATCH) {
+		const batch = lookups.slice(start, start + PAYMENT_LOOKUP_BATCH);
+		const rows = await findMany(
+			"customer_balance_transactions",
+			[{ field: "id", value: batch, operator: "in" }],
+			{ limit: batch.length },
+		);
+		for (const row of rows) {
+			details.set(String(row.id), {
+				invoiceId: row.invoice_id ? String(row.invoice_id) : null,
+				type: String(row.type),
+			});
+		}
+	}
+	return details;
+};
+
 const readVatReconciliationSnapshot = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<{ ledgerLegs: LedgerLeg[]; invoices: InvoiceRow[] }> => {
@@ -172,10 +196,10 @@ const readVatReconciliationSnapshot = async (
 		}
 	}
 
-	const [intentOwners, balanceOwners, creditNoteOwners, refundOwners] =
+	const [intentOwners, balanceDetails, creditNoteOwners, refundOwners] =
 		await Promise.all([
 			invoiceOwners(adapter, "payment_intents", intentIds),
-			invoiceOwners(adapter, "customer_balance_transactions", balanceIds),
+			balanceTransactionDetails(adapter, balanceIds),
 			invoiceOwners(adapter, "credit_notes", creditNoteIds),
 			refundInvoiceOwners(adapter, refundIds),
 		]);
@@ -188,12 +212,15 @@ const readVatReconciliationSnapshot = async (
 		const sourceType = String(entry.source_type);
 		const sourceId = String(entry.source_id);
 		let invoiceId: string | null = null;
+		let balanceMovementType: string | null = null;
 		if (DIRECT_VAT_INVOICE_SOURCES.has(sourceType)) {
 			invoiceId = UUID_PATTERN.test(sourceId) ? sourceId : null;
 		} else if (sourceType === "payment_intent") {
 			invoiceId = intentOwners.get(sourceId) ?? null;
 		} else if (sourceType === "customer_balance_transaction") {
-			invoiceId = balanceOwners.get(sourceId) ?? null;
+			const detail = balanceDetails.get(sourceId);
+			invoiceId = detail?.invoiceId ?? null;
+			balanceMovementType = detail?.type ?? null;
 		} else if (sourceType === "credit_note") {
 			const noteId = sourceId.endsWith(CREDIT_NOTE_VOID_SUFFIX)
 				? sourceId.slice(0, -CREDIT_NOTE_VOID_SUFFIX.length)
@@ -216,6 +243,7 @@ const readVatReconciliationSnapshot = async (
 			sourceId,
 			invoiceId,
 			vatBasis,
+			balanceMovementType,
 		};
 	});
 

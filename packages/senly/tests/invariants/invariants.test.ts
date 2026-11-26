@@ -1519,4 +1519,149 @@ describe("I24 — vatConservationAccrual", () => {
 			).some((v) => v.detail.includes("voided accrual-basis")),
 		).toBe(true);
 	});
+
+	it("stays consistent with I10_TAX_LIABILITY across accrual debits, voided balance credit notes, partial post-relief recovery, and cross-currency legs", () => {
+		const balancedVoidLegs: LedgerLeg[] = [
+			taxPointLeg,
+			{
+				entryGroupId: "grp_tp",
+				account: "CUSTOMER_RECEIVABLE",
+				direction: "DEBIT",
+				amount: 20_690,
+				currency: "KES",
+				sourceType: "invoice_tax_point",
+				sourceId: "in_acc_1",
+				invoiceId: "in_acc_1",
+				vatBasis: "accrual",
+			},
+			{
+				entryGroupId: "grp_void",
+				account: "VAT_PAYABLE",
+				direction: "DEBIT",
+				amount: 20_690,
+				currency: "KES",
+				sourceType: "invoice_void",
+				sourceId: "in_acc_1",
+				invoiceId: "in_acc_1",
+				vatBasis: "accrual",
+			},
+			{
+				entryGroupId: "grp_void",
+				account: "CUSTOMER_RECEIVABLE",
+				direction: "CREDIT",
+				amount: 20_690,
+				currency: "KES",
+				sourceType: "invoice_void",
+				sourceId: "in_acc_1",
+				invoiceId: "in_acc_1",
+				vatBasis: "accrual",
+			},
+		];
+		expect(
+			checkInvariants({
+				invoices: [accrualInvoice({ status: "VOID" })],
+				ledgerLegs: balancedVoidLegs,
+			}),
+		).toEqual([]);
+
+		expect(
+			checkInvariants(
+				{
+					invoices: [accrualInvoice()],
+					ledgerLegs: [
+						taxPointLeg,
+						{
+							entryGroupId: "grp_cn_credit",
+							account: "VAT_PAYABLE",
+							direction: "DEBIT",
+							amount: 5_000,
+							currency: "KES",
+							sourceType: "customer_balance_transaction",
+							sourceId: "cbt_1",
+							invoiceId: "in_acc_1",
+							vatBasis: "accrual",
+							balanceMovementType: "CREDIT_NOTE",
+						},
+						{
+							entryGroupId: "grp_cn_void",
+							account: "VAT_PAYABLE",
+							direction: "CREDIT",
+							amount: 5_000,
+							currency: "KES",
+							sourceType: "customer_balance_transaction",
+							sourceId: "cbt_2",
+							invoiceId: "in_acc_1",
+							vatBasis: "accrual",
+							balanceMovementType: "CREDIT_NOTE_VOID",
+						},
+					],
+				},
+				[vatConservationAccrual],
+			),
+		).toEqual([]);
+
+		expect(
+			checkInvariants(
+				{
+					invoices: [
+						accrualInvoice({
+							status: "UNCOLLECTIBLE",
+							amountPaid: 50_000,
+							amountDue: 100_000,
+							vatBadDebtRelief: 20_690,
+						}),
+					],
+					ledgerLegs: [
+						taxPointLeg,
+						{
+							entryGroupId: "grp_relief",
+							account: "VAT_PAYABLE",
+							direction: "DEBIT",
+							amount: 20_690,
+							currency: "KES",
+							sourceType: "vat_bad_debt_relief",
+							sourceId: "in_acc_1",
+							invoiceId: "in_acc_1",
+							vatBasis: "accrual",
+						},
+						{
+							entryGroupId: "grp_partial_rec",
+							account: "VAT_PAYABLE",
+							direction: "CREDIT",
+							amount: 6_897,
+							currency: "KES",
+							sourceType: "payment_intent",
+							sourceId: "pi_partial",
+							invoiceId: "in_acc_1",
+							vatBasis: "accrual",
+						},
+					],
+				},
+				[vatConservationAccrual],
+			),
+		).toEqual([]);
+
+		expect(
+			checkInvariants(
+				{
+					invoices: [accrualInvoice()],
+					ledgerLegs: [
+						taxPointLeg,
+						{
+							entryGroupId: "grp_wrong_ccy",
+							account: "VAT_PAYABLE",
+							direction: "CREDIT",
+							amount: 1_000,
+							currency: "USD",
+							sourceType: "invoice_tax_point",
+							sourceId: "in_acc_1",
+							invoiceId: "in_acc_1",
+							vatBasis: "accrual",
+						},
+					],
+				},
+				[vatConservationAccrual],
+			).some((v) => v.detail.includes("does not match its invoice currency")),
+		).toBe(true);
+	});
 });
