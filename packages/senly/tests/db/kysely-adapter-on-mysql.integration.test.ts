@@ -52,7 +52,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		const startup = () =>
 			getAdapter({
-				version: "2026-08-27",
+				version: "2026-11-26",
 				database: { db: kysely, type: "mysql" },
 			} as unknown as SenlyOptions).then(
 				({ adapter }) => ({ adapter, refusal: null }),
@@ -170,7 +170,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			async (_name, database) => {
 				await expect(
 					getAdapter({
-						version: "2026-08-27",
+						version: "2026-11-26",
 						database: database(),
 					} as unknown as SenlyOptions),
 				).rejects.toThrow(/Kysely adapter on MySQL/);

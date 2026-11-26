@@ -26,12 +26,12 @@ describe("provider result codes", () => {
 				code: "insufficient_funds",
 				message: "The customer's M-PESA balance was too low for this payment.",
 				action:
-					"Show the customer message and offer a new payment once the buyer has topped up M-PESA.",
+					"Show the customer message and offer a new attempt once the buyer has topped up M-PESA.",
 				agent: {
-					retry: "new_payment",
+					retry: "new_attempt",
 					needs_customer: true,
 					instruction:
-						"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents when the buyer asks to pay again.",
+						"Confirm a new attempt on this payment intent with POST /payment_intents/:id/confirm when the buyer asks to pay again.",
 				},
 				url: "https://senly.dev/docs/errors/insufficient-funds",
 				provider_code: "1",
@@ -43,12 +43,12 @@ describe("provider result codes", () => {
 				statusCode: 402,
 				message: "The customer's M-PESA balance was too low for this payment.",
 				action:
-					"Show the customer message and offer a new payment once the buyer has topped up M-PESA.",
+					"Show the customer message and offer a new attempt once the buyer has topped up M-PESA.",
 				agent: {
-					retry: "new_payment",
+					retry: "new_attempt",
 					needs_customer: true,
 					instruction:
-						"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents when the buyer asks to pay again.",
+						"Confirm a new attempt on this payment intent with POST /payment_intents/:id/confirm when the buyer asks to pay again.",
 				},
 				customerMessage:
 					"The M-PESA balance is too low for this payment. Top up M-PESA, then try again.",

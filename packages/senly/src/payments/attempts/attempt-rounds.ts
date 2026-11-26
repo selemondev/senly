@@ -6,9 +6,10 @@ import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
+import { formatNextAction } from "@/core/db/adapters/internal/responses/billing";
 import { mergeAttemptRawWithProviderMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import type { ProviderTiming } from "@/core/payments/contract";
+import type { NextActionBody, ProviderTiming } from "@/core/payments/contract";
 import type { ProviderRegistry } from "@/core/payments/provider-registry";
 import {
 	darajaOptions,
@@ -17,6 +18,7 @@ import {
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
+	PaymentAttemptFlow,
 	PaymentAttemptInsert,
 	PaymentAttemptRecord,
 	PaymentAttemptStatus,
@@ -47,10 +49,10 @@ export type StkAttemptIntent = {
 	status: string;
 	amount: number;
 	currency: string;
-	phone_number: string;
+	phone_number?: string | null | undefined;
 	provider_metadata?: unknown;
 	last_error?: unknown;
-	provider?: string | undefined;
+	provider?: string | null | undefined;
 	test_clock_id?: string | null | undefined;
 };
 
@@ -223,14 +225,13 @@ export const awaitsUnrecordedStkPrompt = (round: AttemptRound) => {
 
 export const isUnsentPaymentIntent = async (
 	reader: AttemptRoundReader,
-	intent: Pick<
-		PaymentIntentResponse,
-		"id" | "status" | "provider_transaction_id"
-	>,
-) =>
-	intent.status === PaymentIntentStatus.REQUIRES_CONFIRMATION &&
-	!intent.provider_transaction_id &&
-	!awaitsUnrecordedStkPrompt(await readAttemptRound(reader, intent.id));
+	intent: Pick<PaymentIntentResponse, "id" | "status">,
+) => {
+	if (intent.status !== PaymentIntentStatus.REQUIRES_CONFIRMATION) return false;
+	const round = await readAttemptRound(reader, intent.id);
+	if (round.latest && stkAttemptReference(round.latest) !== null) return false;
+	return !awaitsUnrecordedStkPrompt(round);
+};
 
 export const stkNotBefore = (
 	attempt: Pick<PaymentAttemptRecord, "raw"> | undefined,
@@ -354,6 +355,22 @@ const create = async (
 		stores.promptTiming?.(provider, testClockId) ??
 		stkPromptTiming();
 	const window = flow === "PUSH_PROMPT" ? promptWindowMs(timing) : null;
+	const payerIdentifier =
+		fields.payer_identifier !== undefined
+			? fields.payer_identifier
+			: (intent.phone_number ?? null);
+	const payerType =
+		fields.payer_type !== undefined
+			? fields.payer_type
+			: payerIdentifier !== null
+				? "phone"
+				: null;
+	const defaultNextAction =
+		fields.next_action !== undefined
+			? fields.next_action
+			: flow === "PUSH_PROMPT"
+				? formatNextAction({ type: "approve_on_phone" }, null)
+				: null;
 	const created = await stores.internalAdapter.createPaymentAttempt(
 		{
 			payment_intent_id: intentId,
@@ -362,8 +379,8 @@ const create = async (
 			account: stkAttemptAccount(),
 			flow,
 			reference: intentId,
-			payer_type: "phone",
-			payer_identifier: intent.phone_number,
+			payer_type: payerType,
+			payer_identifier: payerIdentifier,
 			amount: intent.amount,
 			currency: intent.currency,
 			asset_id: intent.currency,
@@ -371,6 +388,7 @@ const create = async (
 			asset_decimals: 2,
 			asset_unit: intent.currency,
 			asset_amount: BigInt(intent.amount),
+			next_action: defaultNextAction,
 			dunning_attempt: attempts.at(-1)?.dunning_attempt ?? null,
 			...fields,
 		},
@@ -401,22 +419,59 @@ const liveForKey = async (
 	});
 };
 
+export type PreparedAttemptData = {
+	provider: string;
+	network: string;
+	flow: PaymentAttemptFlow;
+	asset_id: string;
+	asset_symbol: string;
+	asset_decimals: number;
+	asset_unit: string;
+	asset_amount: bigint;
+	account: string;
+	payer_type: "phone" | "address" | null;
+	payer_identifier: string | null;
+	next_action: NextActionBody | null;
+};
+
 export const openStkRound = (
 	stores: AttemptStores,
 	intent: StkAttemptIntent,
-	round: { notBefore?: Date | undefined; dunningAttempt: number | null },
+	round: {
+		notBefore?: Date | undefined;
+		dunningAttempt: number | null;
+		prepared?: PreparedAttemptData | undefined;
+	},
 ) =>
 	inTransaction(stores, async () => {
 		const attempts = await lockAttempts(stores, intent.id);
 		await closeLive(stores, attempts, SUPERSEDE);
-		return create(stores, intent, attempts, {
+		const prepared = round.prepared;
+		const fields: Parameters<typeof create>[3] = {
 			status: "STARTED",
 			raw: round.notBefore
 				? { initiation_not_before: round.notBefore.toISOString() }
 				: {},
 			last_error: intent.last_error ?? null,
 			dunning_attempt: round.dunningAttempt,
-		});
+		};
+		if (prepared) {
+			fields.provider = prepared.provider;
+			fields.network = prepared.network;
+			fields.flow = prepared.flow;
+			fields.account = prepared.account;
+			fields.asset_id = prepared.asset_id;
+			fields.asset_symbol = prepared.asset_symbol;
+			fields.asset_decimals = prepared.asset_decimals;
+			fields.asset_unit = prepared.asset_unit;
+			fields.asset_amount = prepared.asset_amount;
+			fields.payer_type = prepared.payer_type;
+			fields.payer_identifier = prepared.payer_identifier;
+			fields.next_action = prepared.next_action
+				? formatNextAction(prepared.next_action, null)
+				: null;
+		}
+		return create(stores, intent, attempts, fields);
 	});
 
 export const claimStkSend = (

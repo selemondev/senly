@@ -296,7 +296,7 @@ describe.skipIf(skip !== null)(
 					 (id, type, data, object_type, object_id, api_version, idempotency_key,
 					  delivery_count, successful_deliveries, failed_deliveries,
 					  last_delivery_status, last_delivered_at, created_at)
-					 values ($1, $2, $3::jsonb, $4, $5, '2026-08-27', $6, $7, $8, $9, $10, $11, $12)`,
+					 values ($1, $2, $3::jsonb, $4, $5, '2026-11-26', $6, $7, $8, $9, $10, $11, $12)`,
 					[
 						event.id,
 						event.type,
@@ -347,7 +347,7 @@ describe.skipIf(skip !== null)(
 					`insert into webhook_endpoints
 					 (id, url, description, enabled_events, is_active, api_version,
 					  deleted, deleted_at, secret_sealed, created_at, updated_at)
-					 values ($1, $2, $3, $4::jsonb, $5, '2026-08-27', $6, $7, $9, $8, $8)`,
+					 values ($1, $2, $3, $4::jsonb, $5, '2026-11-26', $6, $7, $9, $8, $8)`,
 					[
 						endpoint.id,
 						endpoint.url,
@@ -470,7 +470,7 @@ describe.skipIf(skip !== null)(
 				paymentIntentListQuerySchema.parse({}),
 			);
 			expect(page.data[0]?.customerName).toBe("Ada Lovelace");
-			expect(page.data[0]?.phoneNumber).toBe("+254700000001");
+			expect(page.data[0]?.phoneNumber).toBe("07••••0001");
 		});
 
 		it("names each transaction's customer and carries its provider reference", async () => {
@@ -639,7 +639,7 @@ describe.skipIf(skip !== null)(
 			const detail = await readEventDetail(ctx, `evt_${EVT}`);
 
 			expect(detail.event.id).toBe(`evt_${EVT}`);
-			expect(detail.event.apiVersion).toBe("2026-08-27");
+			expect(detail.event.apiVersion).toBe("2026-11-26");
 			expect(detail.event.lastDeliveryStatus).toBe("FAILED");
 
 			expect(detail.deliveries).toHaveLength(2);

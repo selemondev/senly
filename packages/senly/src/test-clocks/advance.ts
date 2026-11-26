@@ -271,16 +271,17 @@ const runDueEvent = async (
 			const intent = await internalAdapter.findPaymentIntentById(
 				event.payment_intent_id,
 			);
-			if (!intent?.provider_transaction_id) return;
+			if (!intent) return;
+			const round = await readAttemptRound(internalAdapter, intent.id);
+			const providerTransactionId = round.latest?.provider_reference ?? null;
+			if (!providerTransactionId) return;
 			await handlePaymentStatusCheck(
 				{
 					payment_intent_id: intent.id,
-					provider: intent.provider,
+					provider: round.latest?.provider ?? "DARAJA",
 					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-					provider_transaction_id: intent.provider_transaction_id,
-					initiation_attempt: currentPromptRound(
-						await readAttemptRound(internalAdapter, intent.id),
-					),
+					provider_transaction_id: providerTransactionId,
+					initiation_attempt: currentPromptRound(round),
 					attempt: STATUS_CHECK_MAX_ATTEMPTS,
 					max_attempts: STATUS_CHECK_MAX_ATTEMPTS,
 				},

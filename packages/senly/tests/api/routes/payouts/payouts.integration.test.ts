@@ -30,11 +30,11 @@ import { recordLastAccountBalance } from "@/core/providers/daraja/last-account-b
 import {
 	payoutListResponseSchema,
 	payoutResponseSchema,
-} from "@/core/schemas/versions/2026-08-27/api/payout.schema";
+} from "@/core/schemas/versions/2026-11-26/api/payout.schema";
 import type {
 	payoutCreateRequestSchema,
 	payoutListRequestSchema,
-} from "@/core/schemas/versions/2026-08-27/api/payout.schema";
+} from "@/core/schemas/versions/2026-11-26/api/payout.schema";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { PaymentJobData } from "@/core/types/queues.interface";
@@ -108,7 +108,7 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 
 	const configure = (payouts?: PayoutOptions) => {
 		context.options = partialFake<PaymentContext["options"]>({
-			version: "2026-08-27",
+			version: "2026-11-26",
 			redis,
 			payouts,
 		});
@@ -117,8 +117,8 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 	beforeAll(async () => {
 		kit = await createTestDatabase();
 		context = partialFake<PaymentContext & { requestId: string }>({
-			options: { version: "2026-08-27" },
-			version: "2026-08-27",
+			options: { version: "2026-11-26" },
+			version: "2026-11-26",
 			appName: "test",
 			baseURL: "https://merchant.example.com",
 			tunnelURL: "",
@@ -478,7 +478,7 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 				create({ customer_id: customer.id, amount: 10_050 }),
 			);
 
-			expect(error.errorCode).toBe("PAYOUT_AMOUNT_NOT_WHOLE_SHILLINGS");
+			expect(error.errorCode).toBe("PAYOUT_AMOUNT_OFF_STEP");
 			expect(Number(error.statusCode)).toBe(400);
 			expect(await payoutRows()).toBe(0);
 		});
@@ -790,14 +790,14 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			expect(malformed.errorCode).toBe("VALIDATION_ERROR");
 		});
 
-		test("is refused with PAYOUT_INITIATOR_NOT_CONFIGURED when no B2C initiator exists", async () => {
+		test("is refused with PAYMENT_CAPABILITY_UNSUPPORTED when no B2C initiator exists", async () => {
 			const { payout } = await pending();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "");
 
 			const error = await expectApiError(() => process(payout.id));
 
-			expect(error.errorCode).toBe("PAYOUT_INITIATOR_NOT_CONFIGURED");
+			expect(error.errorCode).toBe("PAYMENT_CAPABILITY_UNSUPPORTED");
 			expect(Number(error.statusCode)).toBe(409);
 			expect(await payoutStatus(payout.id)).toBe(PayoutStatus.PENDING);
 			expect(enqueuedJobs).toEqual([]);
@@ -809,16 +809,16 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 
 			const error = await expectApiError(() => process(payout.id));
 
-			expect(error.errorCode).toBe("PAYOUT_INITIATOR_NOT_CONFIGURED");
+			expect(error.errorCode).toBe("PAYMENT_CAPABILITY_UNSUPPORTED");
 		});
 
-		test("is refused with PAYOUT_MPESA_BALANCE_INSUFFICIENT when the last B2C float is below the amount", async () => {
+		test("is refused with PAYOUT_PROVIDER_BALANCE_INSUFFICIENT when the last B2C float is below the amount", async () => {
 			const { payout } = await pending(10_000);
 			await recordFloat(9_900);
 
 			const error = await expectApiError(() => process(payout.id));
 
-			expect(error.errorCode).toBe("PAYOUT_MPESA_BALANCE_INSUFFICIENT");
+			expect(error.errorCode).toBe("PAYOUT_PROVIDER_BALANCE_INSUFFICIENT");
 			expect(Number(error.statusCode)).toBe(409);
 			expect(await payoutStatus(payout.id)).toBe(PayoutStatus.PENDING);
 			expect(enqueuedJobs).toEqual([]);

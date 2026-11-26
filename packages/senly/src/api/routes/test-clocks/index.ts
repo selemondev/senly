@@ -52,15 +52,15 @@ import type {
 	TestClockCreate,
 	TestClockList,
 	TestClockOutcomes,
-	TestClockPaybill,
+	TestClockTransfer,
 } from "@/core/schemas";
 import {
 	testClockAdvanceSchema,
 	testClockCreateSchema,
 	testClockListSchema,
 	testClockOutcomesSchema,
-	testClockPaybillSchema,
 	testClockRetrieveSchema,
+	testClockTransferSchema,
 } from "@/core/schemas";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import {
@@ -849,14 +849,14 @@ export const queueTestClockOutcomes = (r: RateLimiters) =>
 		},
 		async (ctx) => {
 			assertEnabled(ctx.context);
-			const outcomes = ctx.body.outcomes.map(({ kind, outcome }) => {
+			const outcomes = ctx.body.outcomes.map(({ kind, network, outcome }) => {
 				if (!isOutcomeName(outcome)) {
 					throw new InvalidTestClockOutcomeError({
 						outcome,
 						allowed: TEST_CLOCK_OUTCOMES,
 					});
 				}
-				return { kind, outcome };
+				return { kind, network, outcome };
 			});
 			const clock = await requireClock(ctx.context, ctx.params.id);
 			return ctx.json(
@@ -868,28 +868,29 @@ export const queueTestClockOutcomes = (r: RateLimiters) =>
 		},
 	);
 
-export const simulateTestClockPaybill = (r: RateLimiters) =>
+export const simulateTestClockTransfer = (r: RateLimiters) =>
 	createPaymentEndpoint(
-		"/test_clocks/:id/paybill",
+		"/test_clocks/:id/transfers",
 		{
 			method: "POST",
-			operationId: "simulateTestClockPaybill",
+			operationId: "simulateTestClockTransfer",
 			use: use(r, "create"),
 			params: testClockRetrieveSchema,
-			body: testClockPaybillSchema,
+			body: testClockTransferSchema,
 			metadata: {
 				public: true,
-				$Infer: { body: {} as TestClockPaybill },
+				// SAFETY: $Infer is a type-level marker read only by Better Call's client type inference.
+				$Infer: { body: {} as TestClockTransfer },
 				openapi: openapi({
-					summary: "Simulate a paybill payment",
+					summary: "Simulate an inbound transfer",
 					tags: ["Test Clocks"],
 					description:
-						"Send an M-PESA paybill payment through the C2B validation and confirmation routes, at the clock's time. `amount` is in minor units.",
+						"Simulate an inbound payment transfer on the given network at the clock's time. `amount` is in minor units.",
 					responses: {
-						...responses("Paybill payment simulated"),
+						...responses("Inbound transfer simulated"),
 						"400": {
 							description:
-								"Invalid request body, or the paybill account belongs to a customer outside the clock",
+								"Invalid request body, unsupported network, invalid payer, or the account belongs to a customer outside the clock",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -898,6 +899,9 @@ export const simulateTestClockPaybill = (r: RateLimiters) =>
 										[
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
+											"PAYMENT_METHOD_INACTIVE",
+											"PAYMENT_PAYER_INVALID",
+											"PAYMENT_CAPABILITY_UNSUPPORTED",
 											"TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK",
 										],
 										{ includeParam: true },
@@ -931,10 +935,59 @@ export const simulateTestClockPaybill = (r: RateLimiters) =>
 			assertEnabled(ctx.context);
 			const { internalAdapter } = ctx.context;
 			const clock = await requireClock(ctx.context, ctx.params.id);
-			const { account, amount, phone } = ctx.body;
+			const { network, account, amount, payer } = ctx.body;
+
+			const owner = ctx.context.paymentRegistry
+				.router()
+				.byNetwork(network, { testClock: true });
+			if (!owner) {
+				throw new ApiError(
+					`Network '${network}' is not active on this server.`,
+					"PAYMENT_METHOD_INACTIVE",
+					400,
+					{ network },
+				);
+			}
+
+			let normalizedPayer: string | null = payer ?? null;
+			if (owner.network.payer.type === "phone") {
+				normalizedPayer =
+					payer && owner.adapter.collect
+						? owner.adapter.collect.normalizePayer(owner.network.id, payer)
+						: null;
+				if (!normalizedPayer) {
+					throw new ApiError(
+						`${owner.network.name} needs the payer's phone number in international format, such as 254712345678.`,
+						"PAYMENT_PAYER_INVALID",
+						400,
+						{
+							param: "payer",
+							network: owner.network.id,
+							payer_type: owner.network.payer.type,
+						},
+					);
+				}
+			} else if (payer && owner.adapter.collect) {
+				normalizedPayer = owner.adapter.collect.normalizePayer(
+					owner.network.id,
+					payer,
+				);
+				if (!normalizedPayer) {
+					throw new ApiError(
+						`${owner.network.name} needs a valid payer identifier.`,
+						"PAYMENT_PAYER_INVALID",
+						400,
+						{
+							param: "payer",
+							network: owner.network.id,
+							payer_type: owner.network.payer.type,
+						},
+					);
+				}
+			}
 
 			const invoice = await internalAdapter.findInvoiceByNumber(account);
-			const owner = invoice
+			const accountOwner = invoice
 				? { clockId: invoice.test_clock_id, customerId: invoice.customer_id }
 				: await internalAdapter
 						.findCustomerByAccountReference(account)
@@ -946,12 +999,21 @@ export const simulateTestClockPaybill = (r: RateLimiters) =>
 									}
 								: null,
 						);
-			if (owner && owner.clockId !== clock.id) {
+			if (accountOwner && accountOwner.clockId !== clock.id) {
 				throw new TestClockAccountNotOnClockError({
 					testClockId: clock.id,
 					account,
-					customerId: owner.customerId,
+					customerId: accountOwner.customerId,
 				});
+			}
+
+			if (owner.adapter.id !== "DARAJA") {
+				throw new ApiError(
+					`Simulated inbound transfers are not supported for network '${network}'.`,
+					"PAYMENT_CAPABILITY_UNSUPPORTED",
+					400,
+					{ network },
+				);
 			}
 
 			const payment = await runWithClock(
@@ -962,20 +1024,21 @@ export const simulateTestClockPaybill = (r: RateLimiters) =>
 						baseURL: ctx.context.baseURL,
 						account,
 						amount,
-						phone: phone.replace(/^\+/, ""),
+						phone: normalizedPayer!.replace(/^\+/, ""),
 					}),
 			);
 			const receipt = payment.accepted
 				? await internalAdapter.findPaymentReceiptByProviderTransactionId(
-						"DARAJA",
+						owner.adapter.id,
 						payment.trans_id,
 					)
 				: null;
 			const invoiceId = receipt?.matched_invoice_id ?? null;
 			return ctx.json({
+				network,
 				trans_id: payment.trans_id,
 				accepted: payment.accepted,
-				result_code: payment.result_code,
+				provider_code: payment.result_code,
 				matched: invoiceId !== null,
 				invoice_id:
 					invoiceId === null ? null : addPrefix("invoices", invoiceId),

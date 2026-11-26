@@ -16,7 +16,7 @@ import {
 	listTestClocks,
 	queueTestClockOutcomes,
 	retrieveTestClock,
-	simulateTestClockPaybill,
+	simulateTestClockTransfer,
 } from "@/core/api/routes/test-clocks/index";
 import { createSenly } from "@/core/init";
 import { initSenly } from "@/core/init/base";
@@ -53,8 +53,8 @@ const context = (
 	methods: Partial<PaymentContext["internalAdapter"]> = {},
 ) =>
 	({
-		options: { version: "2026-08-27", testClocks },
-		version: "2026-08-27",
+		options: { version: "2026-11-26", testClocks },
+		version: "2026-11-26",
 		baseURL: "https://example.test",
 		internalAdapter: methods,
 		runtimeEvents: { emit: () => undefined },
@@ -86,12 +86,19 @@ describe("test clock routes", () => {
 			}),
 			call(queueTestClockOutcomes(rateLimiters), {
 				params,
-				body: { outcomes: [{ kind: "payment", outcome: "success" }] },
+				body: {
+					outcomes: [{ kind: "payment", network: "mpesa", outcome: "success" }],
+				},
 				context: ctx,
 			}),
-			call(simulateTestClockPaybill(rateLimiters), {
+			call(simulateTestClockTransfer(rateLimiters), {
 				params,
-				body: { account: "INV1", amount: 100, phone: "254708000001" },
+				body: {
+					network: "mpesa",
+					account: "INV1",
+					amount: 100,
+					payer: "254708000001",
+				},
 				context: ctx,
 			}),
 			call(createCustomer(rateLimiters), {
@@ -148,8 +155,8 @@ describe("test clock routes", () => {
 				params: { id: clockId },
 				body: {
 					outcomes: [
-						{ kind: "payment", outcome: "success" },
-						{ kind: "payment", outcome: "maybe" },
+						{ kind: "payment", network: "mpesa", outcome: "success" },
+						{ kind: "payment", network: "mpesa", outcome: "maybe" },
 					],
 				},
 				context: ctx,

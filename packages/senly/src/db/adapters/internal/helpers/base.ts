@@ -36,6 +36,8 @@ import type {
 	AmountRules,
 	ProviderAmountRules,
 } from "@/core/payments/payment-method-router";
+import type { PaymentErrorRegistry } from "@/core/payments/provider-errors";
+import type { EventResponse } from "@/core/schemas";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import type { InternalAdapter, SweepPage } from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
@@ -47,6 +49,7 @@ import type {
 import type { SenlyOptions } from "@/core/types/init";
 
 export type InternalAdapterOptions = {
+	apiVersion?: string;
 	invoiceNumberPrefix?: string;
 	allowSharedMeterSubscriptions?: boolean;
 	defaultBillingTimeZone?: string;
@@ -69,6 +72,8 @@ export type InternalAdapterOptions = {
 		"promptExpiresAfterMs" | "promptWatchAfterMs"
 	> | null;
 	vatBasis?: VatBasis;
+	paymentErrorRegistry?: () => PaymentErrorRegistry;
+	onInternalEventCreated?: (event: EventResponse) => Promise<void>;
 };
 
 export const createBaseHelpers = (

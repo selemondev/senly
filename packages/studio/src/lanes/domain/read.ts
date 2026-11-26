@@ -366,18 +366,23 @@ type SdkSeat = {
 export type SdkPaymentIntentFull = {
 	id: string;
 	status: string;
-	provider: string;
+	provider?: string;
 	amount: number;
 	currency: string;
 	customer_id: string;
-	phone_number: string;
+	phone_number?: string;
 	subscription_id: string | null;
 	invoice_id: string | null;
-	provider_transaction_id: string | null;
-	provider_metadata: unknown;
+	provider_transaction_id?: string | null;
+	provider_metadata?: unknown;
+	latest_attempt?: {
+		network?: string;
+		payer?: { type: string; display: string } | null;
+		last_error?: unknown;
+	} | null;
 	idempotency_key: string | null;
 	description: string | null;
-	last_error: unknown;
+	last_error?: unknown;
 	metadata: unknown;
 	completed_at: number | null;
 	canceled_at: number | null;
@@ -575,7 +580,8 @@ export type SdkDiscountRedemption = {
 type SdkPaymentIntent = {
 	id: string;
 	status: string;
-	provider: string;
+	provider?: string;
+	latest_attempt?: { network?: string } | null;
 	amount: number;
 	currency: string;
 	created_at: number;
@@ -1525,7 +1531,7 @@ const toSubscription = (
 const toPaymentIntent = (intent: SdkPaymentIntent): CustomerPaymentIntent => ({
 	id: intent.id,
 	status: intent.status,
-	provider: intent.provider,
+	provider: intent.provider ?? intent.latest_attempt?.network ?? "DARAJA",
 	amount: intent.amount,
 	currency: intent.currency,
 	createdAt: isoFromUnix(intent.created_at),
@@ -1663,29 +1669,39 @@ export const toPaymentIntentSummary = (
 	intent: SdkPaymentIntentFull,
 	customerName: string | null,
 	callback: PaymentIntentCallback,
-): PaymentIntentSummary => ({
-	id: intent.id,
-	status: intent.status as PaymentIntentSummary["status"],
-	provider: intent.provider,
-	amount: intent.amount,
-	currency: intent.currency,
-	customerId: intent.customer_id,
-	customerName,
-	phoneNumber: intent.phone_number === "" ? null : intent.phone_number,
-	receiptNumber: receiptNumberOf(intent.provider_metadata),
-	failureCode: failureCodeOf(intent.last_error),
-	failureMessage: failureMessageOf(intent.last_error),
-	providerCode: providerCodeOf(intent.last_error),
-	checkoutRequestId:
-		checkoutRequestIdOf(intent.provider_metadata) ??
-		intent.provider_transaction_id,
-	callback,
-	invoiceId: intent.invoice_id,
-	subscriptionId: intent.subscription_id,
-	needsReconciliation: reconciliationOf(intent.provider_metadata) !== null,
-	description: intent.description,
-	createdAt: isoFromUnix(intent.created_at),
-});
+): PaymentIntentSummary => {
+	const lastError =
+		intent.last_error ?? intent.latest_attempt?.last_error ?? null;
+	const phoneNumber =
+		intent.phone_number !== undefined && intent.phone_number !== ""
+			? intent.phone_number
+			: (intent.latest_attempt?.payer?.display ?? null);
+	return {
+		id: intent.id,
+		// SAFETY: payment_intents.status comes from the Senly API enum matching PaymentIntentSummary["status"].
+		status: intent.status as PaymentIntentSummary["status"],
+		provider: intent.provider ?? intent.latest_attempt?.network ?? "DARAJA",
+		amount: intent.amount,
+		currency: intent.currency,
+		customerId: intent.customer_id,
+		customerName,
+		phoneNumber,
+		receiptNumber: receiptNumberOf(intent.provider_metadata),
+		failureCode: failureCodeOf(lastError),
+		failureMessage: failureMessageOf(lastError),
+		providerCode: providerCodeOf(lastError),
+		checkoutRequestId:
+			checkoutRequestIdOf(intent.provider_metadata) ??
+			intent.provider_transaction_id ??
+			null,
+		callback,
+		invoiceId: intent.invoice_id,
+		subscriptionId: intent.subscription_id,
+		needsReconciliation: reconciliationOf(intent.provider_metadata) !== null,
+		description: intent.description,
+		createdAt: isoFromUnix(intent.created_at),
+	};
+};
 
 export type TransactionFacts = Pick<
 	TransactionSummary,
@@ -2765,16 +2781,23 @@ export const readPaymentIntentDetail = async (
 		throw new Error("a payment intent mapped to no summary");
 	}
 
+	const lastError =
+		intent.last_error ?? intent.latest_attempt?.last_error ?? null;
+	const provider =
+		intent.provider ?? intent.latest_attempt?.network ?? "DARAJA";
 	return {
 		intent: {
 			...summary,
 			reconciliation: reconciliationOf(intent.provider_metadata),
-			providerTransactionId: intent.provider_transaction_id,
-			providerMetadata: intent.provider_metadata,
+			providerTransactionId: intent.provider_transaction_id ?? null,
+			providerMetadata: intent.provider_metadata ?? null,
 			idempotencyKey: intent.idempotency_key,
-			lastError: intent.last_error,
-			error: paymentErrorOf(intent.last_error, () =>
-				paymentErrorSource(ctx.paymentRegistry, { provider: intent.provider }),
+			lastError,
+			error: paymentErrorOf(lastError, () =>
+				paymentErrorSource(ctx.paymentRegistry, {
+					provider,
+					network: intent.latest_attempt?.network,
+				}),
 			),
 			metadata: intent.metadata,
 			completedAt:
@@ -7289,7 +7312,9 @@ const latestFailureCode = async (
 	const failed = intentsNewestFirst.find(
 		(intent) => intent.status === "FAILED",
 	);
-	return failed === undefined ? null : failureCodeOf(failed.last_error);
+	return failed === undefined
+		? null
+		: failureCodeOf(failed.last_error ?? failed.latest_attempt?.last_error);
 };
 
 const readInvoiceCollection = async (

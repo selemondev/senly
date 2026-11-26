@@ -310,9 +310,10 @@ describe.skipIf(skip !== null)(
 			if (failFirst) {
 				await reversalResult(refund.id, 1);
 				await confirmReversalFailed(refund.id);
-				const intent =
-					await kit.internalAdapter.findPaymentIntentById(paymentIntentId);
-				reversals.get(intent?.provider_transaction_id ?? "")?.pop();
+				const attempt = (
+					await kit.internalAdapter.findLatestPaymentAttempts([paymentIntentId])
+				).get(paymentIntentId);
+				reversals.get(attempt?.provider_reference ?? "")?.pop();
 				await processRefundViaApi(refund.id);
 				await initiate(refund.id);
 			}

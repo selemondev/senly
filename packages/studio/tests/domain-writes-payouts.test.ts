@@ -101,7 +101,7 @@ describe("createPayout", () => {
 
 	it.each([
 		["PAYOUT_RECIPIENT_MISSING", "payout_recipient_missing"],
-		["PAYOUT_AMOUNT_NOT_WHOLE_SHILLINGS", "payout_amount_not_whole"],
+		["PAYOUT_AMOUNT_OFF_STEP", "payout_amount_not_whole"],
 		["PAYOUT_NOT_AUTHORIZED", "payout_not_authorized"],
 		["PAYOUT_AMOUNT_ABOVE_LIMIT", "payout_amount_above_limit"],
 		["PAYOUT_DAILY_LIMIT_EXCEEDED", "payout_daily_limit_exceeded"],
@@ -158,8 +158,8 @@ describe("processPayout and cancelPayout", () => {
 		["PAYOUT_ALREADY_SUCCEEDED", "payout_status_changed"],
 		["PAYOUT_ALREADY_FAILED", "payout_status_changed"],
 		["PAYOUT_ALREADY_CANCELED", "payout_status_changed"],
-		["PAYOUT_INITIATOR_NOT_CONFIGURED", "payout_initiator_not_configured"],
-		["PAYOUT_MPESA_BALANCE_INSUFFICIENT", "payout_balance_insufficient"],
+		["PAYMENT_CAPABILITY_UNSUPPORTED", "payout_initiator_not_configured"],
+		["PAYOUT_PROVIDER_BALANCE_INSUFFICIENT", "payout_balance_insufficient"],
 		["PAYOUT_NOT_FOUND", "unknown_payout"],
 	])("maps %s on process to %s", async (sdkCode, code) => {
 		const error = await rejection(() =>
@@ -247,7 +247,7 @@ describe("B2C account balance", () => {
 		const error = await rejection(() =>
 			requestAccountBalance({
 				accountBalance: async () => {
-					throw sdkError("ACCOUNT_BALANCE_INITIATOR_NOT_CONFIGURED");
+					throw sdkError("PAYMENT_CAPABILITY_UNSUPPORTED");
 				},
 			} as unknown as DomainWriteCallables),
 		);

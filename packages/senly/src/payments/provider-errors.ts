@@ -9,9 +9,9 @@ import {
 } from "@senly/errors";
 import type { PaymentError, ProviderErrorCode } from "@senly/errors/types";
 import { createPaymentLog, type PublicLogger } from "@senly/logger";
-import type * as z from "zod";
+import * as z from "zod";
 
-import { lastErrorSchema } from "@/core/schemas/versions/2026-08-27/api/payment-intent.schema";
+import { lastErrorSchema } from "@/core/schemas/versions/2026-11-26/api/payment-intent.schema";
 
 import type { PaymentRoute } from "./payment-method-router";
 
@@ -120,29 +120,36 @@ export const paymentErrorForOwner = (
 
 type ServedPaymentError = z.infer<typeof lastErrorSchema>;
 
-const servedPaymentError = <Stored>(
+const storedPaymentErrorSchema = z.object({
+	code: z.string(),
+	timestamp: z.string(),
+	provider_code: z.string().nullable().optional(),
+});
+
+export const servedPaymentError = <Stored>(
 	registry: PaymentErrorRegistry,
 	owner: PaymentErrorOwner,
 	lastError: Stored,
 ): Stored | ServedPaymentError => {
-	const stored = lastErrorSchema.safeParse(lastError);
+	const stored = storedPaymentErrorSchema.safeParse(lastError);
 	if (!stored.success) return lastError;
 	const { code, timestamp } = stored.data;
 	const { source, neutralReason } = resolvePaymentErrorSource(registry, owner);
-	if (neutralReason !== null) return lastError;
-	if (paymentErrorDefinitionFor(code, source).code !== code) return lastError;
-	const { type, message, action, agent, url } = paymentErrorFor(
-		code,
-		new Date(0),
-		source,
-	);
+	if (
+		neutralReason !== null &&
+		lastErrorSchema.safeParse(lastError).success &&
+		paymentErrorDefinitionFor(code, source).code === code
+	) {
+		return lastError;
+	}
+	const resolved = paymentErrorFor(code, new Date(0), source);
 	const served: ServedPaymentError = {
-		type,
-		code,
-		message,
-		action,
-		agent,
-		url,
+		type: resolved.type,
+		code: resolved.code,
+		message: resolved.message,
+		action: resolved.action,
+		agent: resolved.agent,
+		url: resolved.url,
 		...(stored.data.provider_code !== undefined && {
 			provider_code: stored.data.provider_code,
 		}),

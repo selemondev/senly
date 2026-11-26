@@ -29,6 +29,7 @@ import { hasStkStatusCheckEnded } from "@/core/payments/stk-status-check";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
 	CheckoutSessionLineAmount,
+	InternalAdapter,
 	PaymentContext,
 } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
@@ -66,7 +67,7 @@ export const OPEN_PAYMENT_INTENT_STATUSES = new Set<string>([
 
 export const isPaymentAttemptOpen = async (
 	reader: AttemptRoundReader,
-	intent: Pick<PaymentIntentResponse, "id" | "status" | "last_error">,
+	intent: Pick<PaymentIntentResponse, "id" | "status">,
 	nowMs: number,
 ) =>
 	!RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status) &&
@@ -74,10 +75,7 @@ export const isPaymentAttemptOpen = async (
 
 export const isPromptInFlight = async (
 	reader: AttemptRoundReader,
-	intent: Pick<
-		PaymentIntentResponse,
-		"id" | "status" | "provider_transaction_id" | "last_error"
-	>,
+	intent: Pick<PaymentIntentResponse, "id" | "status">,
 	nowMs: number,
 ) =>
 	intent.status !== PaymentIntentStatus.SUCCEEDED &&
@@ -134,20 +132,27 @@ export const supersedeEndedPrompt = async (
 };
 
 /** Throws 409 `PAYMENT_IN_PROGRESS` when `intent`'s prompt is still open on a phone other than `phoneNumber`. */
-export const refusePromptOnOtherPhone = (
-	intent: { status: string; phone_number: string },
+export const refusePromptOnOtherPhone = async (
+	reader: Pick<InternalAdapter, "findPaymentIntentPayer">,
+	intent: { id: string; status: string },
 	phoneNumber: string,
 	payable: { noun: string; guidance: ErrorGuidance },
 ) => {
 	if (
 		intent.status === PaymentIntentStatus.SUCCEEDED ||
-		RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status) ||
-		(toKenyanPhoneNumber(intent.phone_number) ?? intent.phone_number) ===
-			phoneNumber
+		RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status)
 	) {
 		return;
 	}
-	const phone = maskPhoneNumber(intent.phone_number);
+	const storedPhone = (await reader.findPaymentIntentPayer(intent.id))
+		?.phone_number;
+	if (
+		!storedPhone ||
+		(toKenyanPhoneNumber(storedPhone) ?? storedPhone) === phoneNumber
+	) {
+		return;
+	}
+	const phone = maskPhoneNumber(storedPhone);
 	const error = new ApiError(
 		`A payment prompt for this ${payable.noun} is already waiting on another phone (${phone}).`,
 		"PAYMENT_IN_PROGRESS",

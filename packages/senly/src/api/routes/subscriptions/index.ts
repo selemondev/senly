@@ -427,9 +427,14 @@ const recoverSubscriptionPaymentIntentInitiationFailure = (
 			) {
 				return;
 			}
+			const livePayer =
+				await ctx.context.internalAdapter.findPaymentIntentPayer(live.id);
 			const paymentError = paymentErrorForOwner(
 				ctx.context.paymentRegistry,
-				{ provider: live.provider },
+				{
+					provider: livePayer?.provider ?? "DARAJA",
+					network: live.latest_attempt?.network,
+				},
 				"payment_initiation_failed",
 				realClock.now(),
 			);
@@ -459,6 +464,9 @@ const recordProrationChargeRefusal = (
 		ctx.context.adapter,
 		async () => {
 			await ctx.context.internalAdapter.lockPaymentIntent(paymentIntent.id);
+			const payer = await ctx.context.internalAdapter.findPaymentIntentPayer(
+				paymentIntent.id,
+			);
 			await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 				paymentIntent.id,
 				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
@@ -466,7 +474,10 @@ const recordProrationChargeRefusal = (
 					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 					last_error: paymentErrorFromCause(
 						ctx.context,
-						{ provider: paymentIntent.provider },
+						{
+							provider: payer?.provider ?? "DARAJA",
+							network: paymentIntent.latest_attempt?.network,
+						},
 						cause,
 						realClock.now(),
 						"payment_method_inactive",
@@ -568,13 +579,18 @@ const chargeProrationInvoice = async (
 	) {
 		return;
 	}
+	const intentPayer = await ctx.context.internalAdapter.findPaymentIntentPayer(
+		paymentIntent.id,
+	);
+	const intentProvider = intentPayer?.provider ?? "DARAJA";
+	const intentPhone = intentPayer?.phone_number ?? "";
 	let paymentRoute: PaymentRoute;
 	try {
 		paymentRoute = await resolveConfirm(ctx.context, {
 			intent: paymentIntent,
 			paymentMethod: {
-				provider: paymentIntent.provider,
-				phone: paymentIntent.phone_number,
+				provider: intentProvider,
+				phone: intentPhone,
 			},
 			audience: "operator",
 		});
@@ -585,7 +601,10 @@ const chargeProrationInvoice = async (
 
 	const delayMs = paymentIntent.test_clock_id
 		? 0
-		: await promptDelayAfterPromptsInFlight(ctx, paymentIntent);
+		: await promptDelayAfterPromptsInFlight(ctx, {
+				customer_id: paymentIntent.customer_id,
+				phone_number: intentPhone,
+			});
 	const { result, event } = await atomicStateChange(
 		ctx.context.adapter,
 		ctx.context.internalAdapter,

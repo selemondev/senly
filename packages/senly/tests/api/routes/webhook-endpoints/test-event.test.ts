@@ -35,9 +35,9 @@ const context = (
 	created: unknown[] = [],
 ) =>
 	({
-		version: "2026-08-27",
+		version: "2026-11-26",
 		requestId: "req_1",
-		options: { version: "2026-08-27" },
+		options: { version: "2026-11-26" },
 		internalAdapter: {
 			findWebhookEndpointById: async () => endpoint && { id, ...endpoint },
 			createWebhookTestDelivery: async (...args: unknown[]) => {

@@ -88,11 +88,17 @@ export const createCustomersMethods = (
 		return new Map(rows.map((row) => [row.customer_id, Number(row.balance)]));
 	};
 
+	const runningMode = ctx.options.runningPaymentMode;
+
 	const withKesBalance = async (
 		customer: Awaited<ReturnType<typeof findOne<"customers">>>,
 	) =>
 		customer
-			? mapCustomerResponse(customer, await kesBalanceOf(customer.id))
+			? mapCustomerResponse(
+					customer,
+					await kesBalanceOf(customer.id),
+					runningMode,
+				)
 			: null;
 
 	const withKesBalances = async (
@@ -106,6 +112,7 @@ export const createCustomersMethods = (
 				customer,
 				customer.payment_method_id ?? null,
 				balances.get(customer.id) ?? 0,
+				runningMode,
 			),
 		);
 	};
@@ -133,7 +140,7 @@ export const createCustomersMethods = (
 					test_clock_id: testClockId,
 					...timestamps,
 				});
-				return customerResponse(result, null);
+				return customerResponse(result, null, 0, runningMode);
 			};
 			if (!testClockId) return insert();
 			return runWithTransaction(adapter, async () => {
@@ -277,6 +284,7 @@ export const createCustomersMethods = (
 					response,
 					response.payment_method_id ?? null,
 					await kesBalanceOf(response.id),
+					runningMode,
 				);
 			});
 		},

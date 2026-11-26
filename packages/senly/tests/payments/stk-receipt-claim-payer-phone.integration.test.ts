@@ -232,8 +232,11 @@ describe.skipIf(skip !== null)(
 			}
 
 			const intent = await kit.internalAdapter.findPaymentIntentById(id);
+			const attempt = (
+				await kit.internalAdapter.findLatestPaymentAttempts([id])
+			).get(id);
 			expect(intent?.status).toBe(PaymentIntentStatus.SUCCEEDED);
-			expect(stkReceiptNumber(intent!)).toBeNull();
+			expect(stkReceiptNumber(attempt!)).toBeNull();
 			return {
 				intent: intent!,
 				customerId: customer.id,
@@ -269,7 +272,9 @@ describe.skipIf(skip !== null)(
 
 		const storedReceiptNumber = async (intentId: string) =>
 			stkReceiptNumber(
-				(await kit.internalAdapter.findPaymentIntentById(intentId))!,
+				(await kit.internalAdapter.findLatestPaymentAttempts([intentId])).get(
+					intentId,
+				)!,
 			);
 
 		const refundAndCaptureReversals = async (

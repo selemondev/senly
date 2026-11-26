@@ -8,6 +8,7 @@ import type { RedisClient } from "@/core/types/redis";
 
 import type { DarajaFetchResponse } from "../client";
 import { c2bValidationResponseSchema } from "../contracts";
+import { DARAJA_NETWORK_ID } from "../index";
 import { findIssuedRequest } from "../issued-requests";
 import { minorUnitsToShillings } from "../money-scale";
 import { buildC2BConfirmationFromPull } from "../process";
@@ -82,6 +83,7 @@ const stkPush = async (
 	const queued = await internalAdapter.takeTestClockOutcome(
 		testClockId,
 		"payment",
+		DARAJA_NETWORK_ID,
 	);
 	const outcome = decideOutcome({ queued, phone });
 	const merchantRequestId = crypto.randomUUID();
@@ -197,8 +199,11 @@ const reversal = async (
 ): Promise<SimulatorResult<ReversalResponse>> => {
 	const { testClockId, internalAdapter } = deps;
 	const outcome =
-		(await internalAdapter.takeTestClockOutcome(testClockId, "refund")) ??
-		"success";
+		(await internalAdapter.takeTestClockOutcome(
+			testClockId,
+			"refund",
+			DARAJA_NETWORK_ID,
+		)) ?? "success";
 	const originatorConversationId = crypto.randomUUID();
 	const conversationId = `AG_${crypto.randomUUID()}`;
 	await internalAdapter.recordSimulatedResult(
@@ -289,13 +294,16 @@ const transactionStatus = async (
 		const intent = await deps.internalAdapter.findPaymentIntentById(
 			callback.payment_intent_id,
 		);
-		if (!intent?.phone_number) return null;
+		const payer = intent
+			? await deps.internalAdapter.findPaymentIntentPayer(intent.id)
+			: null;
+		if (!intent || !payer?.phone_number) return null;
 		return stkReceiptResultBody({
 			originatorConversationId,
 			conversationId,
 			receipt: callback.provider_receipt_number,
 			amount: intent.amount,
-			phone: intent.phone_number,
+			phone: payer.phone_number,
 		});
 	};
 	const body =
@@ -406,8 +414,11 @@ const b2cPayment = async (
 ): Promise<SimulatorResult<B2CPaymentResponse>> => {
 	const { testClockId, internalAdapter } = deps;
 	const outcome =
-		(await internalAdapter.takeTestClockOutcome(testClockId, "payout")) ??
-		"success";
+		(await internalAdapter.takeTestClockOutcome(
+			testClockId,
+			"payout",
+			DARAJA_NETWORK_ID,
+		)) ?? "success";
 	const originatorConversationId = payload.OriginatorConversationID;
 	const conversationId = `AG_${crypto.randomUUID()}`;
 	await internalAdapter.recordSimulatedResult(

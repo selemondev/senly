@@ -71,7 +71,10 @@ describe.skipIf(skip !== null)(
 
 		it("stores the external CheckoutRequestID verbatim (no prefix stripping)", async () => {
 			const intent = await seedProcessingIntent();
-			expect(intent.provider_transaction_id).toBe(CHECKOUT_REQUEST_ID);
+			const attempt = (
+				await kit.internalAdapter.findLatestPaymentAttempts([intent.id])
+			).get(intent.id);
+			expect(attempt?.provider_reference).toBe(CHECKOUT_REQUEST_ID);
 		});
 	},
 );

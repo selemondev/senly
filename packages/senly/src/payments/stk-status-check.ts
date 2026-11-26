@@ -1,7 +1,7 @@
 import { PaymentIntentStatus } from "@senly/shared";
 
 import type { PaymentIntentResponse } from "@/core/schemas";
-import { lastErrorSchema } from "@/core/schemas/versions/2026-08-27/api/payment-intent.schema";
+import { lastErrorSchema } from "@/core/schemas/versions/2026-11-26/api/payment-intent.schema";
 
 import {
 	currentStkAttempt,

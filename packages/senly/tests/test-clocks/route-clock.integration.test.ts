@@ -55,8 +55,8 @@ describe.skipIf(skip !== null)(
 			kit = await createTestDatabase();
 			// SAFETY: the route reads only these fields; a full PaymentContext needs queues and Redis.
 			context = {
-				options: { version: "2026-08-27" },
-				version: "2026-08-27",
+				options: { version: "2026-11-26" },
+				version: "2026-11-26",
 				appName: "test",
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",

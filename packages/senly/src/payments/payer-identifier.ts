@@ -36,3 +36,22 @@ export const maskPayer = (payer: PayerIdentifier): string => {
 		? MASK
 		: `${payer.value.slice(0, ADDRESS_HEAD)}${MASK}${payer.value.slice(-ADDRESS_TAIL)}`;
 };
+
+export const payerDisplayOf = (payer: {
+	payer_type?: string | null;
+	payer_identifier?: string | null;
+}): { type: PayerIdentifierType; display: string } | null => {
+	if (
+		(payer.payer_type !== "phone" && payer.payer_type !== "address") ||
+		!payer.payer_identifier
+	) {
+		return null;
+	}
+	return {
+		type: payer.payer_type,
+		display: maskPayer({
+			type: payer.payer_type,
+			value: payer.payer_identifier,
+		}),
+	};
+};

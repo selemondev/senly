@@ -44,6 +44,7 @@ export const createInvoiceDunningMethods = (
 		update,
 		withoutPausedSubscriptions,
 	} = ctx;
+	const runningMode = ctx.options.runningPaymentMode;
 
 	return {
 		findInvoicesForRetry: async (before) => {
@@ -51,7 +52,7 @@ export const createInvoiceDunningMethods = (
 				{ field: "next_payment_attempt", value: before, operator: "lte" },
 				{ field: "status", value: "OPEN" },
 			]);
-			return buildInvoiceResponsesWithLines(results, findMany);
+			return buildInvoiceResponsesWithLines(results, findMany, runningMode);
 		},
 
 		findInvoicesForDunning: async (before, limit) => {
@@ -93,6 +94,7 @@ export const createInvoiceDunningMethods = (
 			return buildInvoiceResponsesWithLines(
 				collectable.slice(0, limit),
 				findMany,
+				runningMode,
 			);
 		},
 
@@ -114,7 +116,7 @@ export const createInvoiceDunningMethods = (
 				},
 			);
 			if (!result) throw new Error(`Invoice ${invoiceId} not found`);
-			return buildInvoiceResponseWithLines(result, findMany);
+			return buildInvoiceResponseWithLines(result, findMany, runningMode);
 		},
 
 		recordInvoiceFailureCode: async (invoiceId: string, code: string) => {
@@ -156,7 +158,7 @@ export const createInvoiceDunningMethods = (
 				},
 			);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany);
+			return buildInvoiceResponseWithLines(result, findMany, runningMode);
 		},
 
 		claimInvoiceDunningReminder: async (invoiceId: string, attempt: number) => {
@@ -175,7 +177,7 @@ export const createInvoiceDunningMethods = (
 				{ dunning_reminded_attempt: attempt },
 			);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany);
+			return buildInvoiceResponseWithLines(result, findMany, runningMode);
 		},
 
 		findInvoiceDunningState: async (invoiceId: string) => {

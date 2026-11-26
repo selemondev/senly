@@ -17,13 +17,14 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason as pgUnavailableReason,
 } from "@/test-support/pg-harness";
 
-const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 
 describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 	"adapter updateMany",
@@ -95,7 +96,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					data: { customer: { id: "cus_retention" } },
 					object_type: "customer",
 					object_id: "cus_retention",
-					api_version: "2026-08-27",
+					api_version: "2026-11-26",
 					request_id: `req_${uuidv7()}`,
 				} as never);
 				const now = new Date(Date.now() + 40 * 24 * 60 * 60 * 1000);

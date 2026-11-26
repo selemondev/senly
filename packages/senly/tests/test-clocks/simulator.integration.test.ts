@@ -170,7 +170,7 @@ describe.skipIf(unavailable !== null)(
 				(intent) => intent?.status === PaymentIntentStatus.FAILED,
 			);
 			expect(failed?.test_clock_id).toBe(clock.id);
-			expect(failed?.last_error).toMatchObject({
+			expect(failed?.latest_attempt?.last_error).toMatchObject({
 				type: "payment_error",
 				code: "insufficient_funds",
 				provider_code: "1",
@@ -185,7 +185,7 @@ describe.skipIf(unavailable !== null)(
 			expect(events.map((event) => event.event_type)).toEqual(["stk.callback"]);
 
 			await internalAdapter.pushTestClockOutcomes(clock.id, [
-				{ kind: "payment", outcome: "success" },
+				{ kind: "payment", network: "mpesa", outcome: "success" },
 			]);
 			const second = await payInvoice(invoice.id, paymentMethod.id);
 			expect(second.status).toBe(200);

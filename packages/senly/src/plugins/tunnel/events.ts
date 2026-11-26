@@ -17,7 +17,7 @@ import type {
 	SenlyRuntimeEvents,
 } from "@/core/runtime/events";
 import type { PaymentIntentResponse } from "@/core/schemas";
-import { agentGuidanceSchema } from "@/core/schemas/versions/2026-08-27/api/payment-intent.schema";
+import { agentGuidanceSchema } from "@/core/schemas/versions/2026-11-26/api/payment-intent.schema";
 import { devApiAccess } from "@/core/security/instance-key";
 import type { InternalAdapter } from "@/core/types/context";
 
@@ -191,9 +191,14 @@ const toTunnelError = (lastError: unknown): TunnelEventError | undefined => {
 	};
 };
 
+type TunnelPaymentIntent = Partial<PaymentIntentResponse> & {
+	provider_metadata?: unknown;
+	last_error?: unknown;
+};
+
 const toPaymentData = async (
 	type: TunnelEventType,
-	intent: Partial<PaymentIntentResponse>,
+	intent: TunnelPaymentIntent,
 	timestamp: number,
 	lookup: CheckoutSessionLookup,
 ): Promise<Omit<TunnelEventData, "id" | "at">> => ({
@@ -209,12 +214,14 @@ const toPaymentData = async (
 			? Math.max(0, timestamp - intent.created_at * 1000)
 			: undefined,
 	error:
-		type === "payment.succeeded" ? undefined : toTunnelError(intent.last_error),
+		type === "payment.succeeded"
+			? undefined
+			: toTunnelError(intent.last_error ?? intent.latest_attempt?.last_error),
 });
 
 const toProgressData = async (
 	type: TunnelEventType,
-	intent: Partial<PaymentIntentResponse>,
+	intent: TunnelPaymentIntent,
 	details: PaymentProgressDetails,
 	lookup: CheckoutSessionLookup,
 ): Promise<Omit<TunnelEventData, "id" | "at">> => {
@@ -244,7 +251,12 @@ const toProgressData = async (
 				nextAttemptAt: details.next_attempt_at,
 			};
 		default:
-			return { paymentIntentId, error: toTunnelError(intent.last_error) };
+			return {
+				paymentIntentId,
+				error: toTunnelError(
+					intent.last_error ?? intent.latest_attempt?.last_error,
+				),
+			};
 	}
 };
 

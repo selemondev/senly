@@ -1218,7 +1218,8 @@ export const webhookDeliveryIdSchema = z
 
 export const AGENT_RETRIES = [
 	"same_request",
-	"new_payment",
+	"new_attempt",
+	"new_request",
 	"after_wait",
 	"none",
 ] as const;

@@ -28,7 +28,7 @@ import {
 
 const skip = integrationUnavailableReason();
 
-const writer = { apiVersion: "2026-08-27", requestId: "external-reversal" };
+const writer = { apiVersion: "2026-11-26", requestId: "external-reversal" };
 
 describe.skipIf(skip !== null)(
 	"recordExternalReversal (real PostgreSQL)",

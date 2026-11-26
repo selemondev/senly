@@ -19,6 +19,7 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 
 import { createMySQLHarness } from "./mysql-harness";
+import { partialFake } from "./partial-fake";
 import { createTestDatabase } from "./pg-harness";
 
 export const MIGRATED_ENGINES = [
@@ -135,7 +136,7 @@ const internalAdapterOn = async (
 	runtime: Parameters<typeof drizzleAdapter>[0],
 ) => {
 	// SAFETY: the internal methods these tests call read no other option.
-	const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+	const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 	// SAFETY: drizzleAdapter's factory returns the DBAdapter its options describe.
 	const adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
 	return {

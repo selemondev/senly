@@ -504,7 +504,12 @@ export const startInvoiceTokenPayment = async (
 			checkedAt,
 		))
 	) {
-		refusePromptOnOtherPhone(existingPaymentIntent, phoneNumber, promptPending);
+		await refusePromptOnOtherPhone(
+			ctx.context.internalAdapter,
+			existingPaymentIntent,
+			phoneNumber,
+			promptPending,
+		);
 		return pendingResponse();
 	}
 
@@ -689,12 +694,22 @@ export const startInvoiceTokenPayment = async (
 		for (const intent of await internalAdapter.findPaymentIntentsByInvoice(
 			invoice.id,
 		)) {
-			refusePromptOnOtherPhone(intent, phoneNumber, promptPending);
+			await refusePromptOnOtherPhone(
+				internalAdapter,
+				intent,
+				phoneNumber,
+				promptPending,
+			);
 		}
 		return pendingResponse();
 	}
 	if (attempt.kind === "pending") {
-		refusePromptOnOtherPhone(attempt.intent, phoneNumber, promptPending);
+		await refusePromptOnOtherPhone(
+			internalAdapter,
+			attempt.intent,
+			phoneNumber,
+			promptPending,
+		);
 		return pendingResponse();
 	}
 	const confirmedPaymentIntent = attempt.confirmed;

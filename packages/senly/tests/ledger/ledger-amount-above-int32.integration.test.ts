@@ -12,13 +12,14 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
 import { createMySQLHarness } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
 
-const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 const ABOVE_INT32 = 5_000_000_000;
 
 describe.skipIf(integrationUnavailableReason() !== null)(

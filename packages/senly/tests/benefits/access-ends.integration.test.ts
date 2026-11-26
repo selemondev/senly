@@ -246,6 +246,7 @@ describe.skipIf(skip !== null)(
 				clockId,
 				Array.from({ length: count }, () => ({
 					kind: "payment" as const,
+					network: "mpesa",
 					outcome: "insufficient_funds" as TestClockOutcomeName,
 				})),
 			);

@@ -41,8 +41,8 @@ const delivery = {
 };
 const context = (adapter: Partial<PaymentContext["internalAdapter"]>) =>
 	({
-		version: "2026-08-27",
-		options: { version: "2026-08-27" },
+		version: "2026-11-26",
+		options: { version: "2026-11-26" },
 		internalAdapter: adapter,
 	}) as unknown as PaymentContext;
 

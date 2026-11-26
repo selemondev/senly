@@ -23,7 +23,7 @@ const bootConnector = async (
 	const token = generatePairingToken();
 	const handshake = buildHandshake({
 		connectorVersion: "0.0.0",
-		apiVersion: "2026-08-27",
+		apiVersion: "2026-11-26",
 		appName,
 		nodeEnv: "development",
 		readOnly,
@@ -52,7 +52,7 @@ describe("studio connector", () => {
 			token,
 			handshake: buildHandshake({
 				connectorVersion: "0.0.0",
-				apiVersion: "2026-08-27",
+				apiVersion: "2026-11-26",
 				appName: "connector-host-test",
 				nodeEnv: "development",
 				readOnly: false,
@@ -93,7 +93,7 @@ describe("studio connector", () => {
 		expect(granted.status).toBe(200);
 		const info = (await granted.json()) as Record<string, unknown>;
 		expect(info.protocolVersion).toBe("1.0");
-		expect(info.apiVersion).toBe("2026-08-27");
+		expect(info.apiVersion).toBe("2026-11-26");
 		expect(info.testClocks).toBe(false);
 	});
 

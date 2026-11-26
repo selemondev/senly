@@ -102,7 +102,7 @@ describePostgres("mutation-guard triggers (real Postgres)", () => {
 		await kit.pool.query(
 			`insert into "events"
            ("id","type","data","api_version","idempotency_key")
-         values ($1,'payment_intent.succeeded','{}'::jsonb,'2026-08-27',$2)`,
+         values ($1,'payment_intent.succeeded','{}'::jsonb,'2026-11-26',$2)`,
 			[id, `idem-${id}`],
 		);
 

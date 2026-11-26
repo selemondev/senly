@@ -51,7 +51,7 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const LIVE_EXPIRES_AT = Date.UTC(2099, 0, 5, 9, 0, 0);
-const API_VERSION = "2026-08-27";
+const API_VERSION = "2026-11-26";
 const PAYBILL_SHORT_CODE = "600984";
 
 const AGENT_IDENTITY = 100;

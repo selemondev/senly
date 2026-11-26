@@ -338,7 +338,7 @@ import {
 	listTestClocks,
 	queueTestClockOutcomes,
 	retrieveTestClock,
-	simulateTestClockPaybill,
+	simulateTestClockTransfer,
 } from "./routes/test-clocks";
 import {
 	createUsageAlert,
@@ -871,7 +871,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			delete: deleteTestClock(rateLimiters),
 			advance: advanceTestClock(rateLimiters),
 			queueOutcomes: queueTestClockOutcomes(rateLimiters),
-			simulatePaybill: simulateTestClockPaybill(rateLimiters),
+			simulateTransfer: simulateTestClockTransfer(rateLimiters),
 		},
 	} as const;
 };
@@ -976,15 +976,18 @@ const requestSegments = (basePath: string, request: Request) => {
 	return { path, segments: path.split("/").slice(1) };
 };
 
-const loggedRoute = (
+const matchedEndpoint = (
 	endpoints: RouterEndpoints,
 	basePath: string,
 	request: Request,
-): string => {
-	const unmatched = `${request.method} (unmatched route)`;
+) => {
 	const target = requestSegments(basePath, request);
-	if (!target) return unmatched;
-	let best: { path: string; literals: number } | null = null;
+	if (!target) return null;
+	let best: {
+		path: string;
+		literals: number;
+		endpoint: RouterEndpoints[string];
+	} | null = null;
 	for (const endpoint of Object.values(endpoints)) {
 		if (!endpoint.path || !routeMatches(endpoint.path, target.segments)) {
 			continue;
@@ -997,10 +1000,21 @@ const loggedRoute = (
 			.split("/")
 			.filter((segment) => segment && !segment.startsWith(":")).length;
 		if (!best || literals > best.literals) {
-			best = { path: endpoint.path, literals };
+			best = { path: endpoint.path, literals, endpoint };
 		}
 	}
-	return best ? `${request.method} ${best.path}` : unmatched;
+	return best;
+};
+
+const loggedRoute = (
+	endpoints: RouterEndpoints,
+	basePath: string,
+	request: Request,
+): string => {
+	const best = matchedEndpoint(endpoints, basePath, request);
+	return best
+		? `${request.method} ${best.path}`
+		: `${request.method} (unmatched route)`;
 };
 
 const methodNotAllowedResponse = (
@@ -1118,8 +1132,14 @@ export const router = <O extends SenlyOptions>(
 			),
 		onError: (thrown, request) => {
 			const requestId = requestIdFor(request);
-			const response = errorResponse(thrown, requestId);
-			const route = loggedRoute(endpoints, basePath, request);
+			const matched = matchedEndpoint(endpoints, basePath, request);
+			const isPublicRoute = matched?.endpoint.options.metadata?.public === true;
+			const response = errorResponse(thrown, requestId, {
+				omitGuidance: isPublicRoute,
+			});
+			const route = matched
+				? `${request.method} ${matched.path}`
+				: `${request.method} (unmatched route)`;
 			if (response.refusal) {
 				logPersistenceRefusal(ctx.logger, route, requestId, response.refusal);
 			}

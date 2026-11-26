@@ -26,6 +26,9 @@ type UnderLockChange = ReturnType<
 
 type IntentStore = {
 	findPaymentIntentById: (id: string) => Promise<unknown>;
+	findPaymentIntentPayer?: (
+		id: string,
+	) => Promise<{ phone_number: string | null; provider: string | null } | null>;
 	updatePaymentIntent: (
 		id: string,
 		data: IntentPatch,
@@ -53,6 +56,7 @@ export const withInitiationClaim = <A extends IntentStore>(adapter: A) => {
 	// SAFETY: the fakes return intent-shaped objects with status, metadata and reference.
 	const findIntent = async (id: string) =>
 		(await adapter.findPaymentIntentById(id)) as PaymentIntentResponse | null;
+	const originalFindPayer = adapter.findPaymentIntentPayer?.bind(adapter);
 	const store = {
 		...adapter,
 		paymentAttempts: attempts,
@@ -62,6 +66,36 @@ export const withInitiationClaim = <A extends IntentStore>(adapter: A) => {
 		lockPaymentAttemptsForIntent: forIntent,
 		findPaymentIntentLatestAttemptId: async (paymentIntentId: string) =>
 			latest.get(stripPrefix(paymentIntentId)) ?? null,
+		findLatestPaymentAttempts: async (paymentIntentIds: string[]) => {
+			const map = new Map<string, PaymentAttemptRecord>();
+			for (const paymentIntentId of paymentIntentIds) {
+				const latestId = latest.get(stripPrefix(paymentIntentId));
+				const attempt = latestId
+					? attempts.find((row) => row.id === latestId)
+					: attempts
+							.filter((row) =>
+								sameIntent(row.payment_intent_id, paymentIntentId),
+							)
+							.at(-1);
+				if (attempt) map.set(paymentIntentId, attempt);
+			}
+			return map;
+		},
+		findPaymentIntentPayer: async (paymentIntentId: string) => {
+			if (originalFindPayer) {
+				return originalFindPayer(paymentIntentId);
+			}
+			// SAFETY: fake intent stores return intent-shaped objects optionally carrying phone_number and provider.
+			const intent = (await adapter.findPaymentIntentById(paymentIntentId)) as {
+				phone_number?: string | null;
+				provider?: string | null;
+			} | null;
+			if (!intent) return null;
+			return {
+				phone_number: intent.phone_number ?? null,
+				provider: intent.provider ?? null,
+			};
+		},
 		setPaymentIntentLatestAttempt: async (
 			paymentIntentId: string,
 			attemptId: string,

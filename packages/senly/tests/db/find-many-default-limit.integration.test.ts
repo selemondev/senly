@@ -64,7 +64,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 				const outcome = await runWithTransaction(kit.adapter, () =>
 					voidInvoiceInTransaction(kit.internalAdapter, invoiceId, {
-						apiVersion: "2026-08-27",
+						apiVersion: "2026-11-26",
 						requestId: "req_void",
 						audit: { actor_type: AuditActor.SYSTEM },
 					}),

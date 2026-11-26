@@ -45,7 +45,7 @@ import {
 const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
-const VERSION = "2026-08-27";
+const VERSION = "2026-11-26";
 const passthrough = createPaymentMiddleware(async () => ({}));
 // SAFETY: the routes only call the rate limiter middleware slots.
 const rateLimiters = {

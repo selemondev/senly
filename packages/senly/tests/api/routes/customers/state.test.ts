@@ -38,6 +38,7 @@ const customer: CustomerResponse = {
 	time_zone: null,
 	account_reference: null,
 	default_payment_method: null,
+	mode: "test",
 	test_clock_id: null,
 	balance: 0,
 	deleted: false,
@@ -83,8 +84,8 @@ const buildContext = (
 	internalAdapter: Partial<PaymentContext["internalAdapter"]>,
 ) =>
 	({
-		options: { version: "2026-08-27" },
-		version: "2026-08-27",
+		options: { version: "2026-11-26" },
+		version: "2026-11-26",
 		appName: "test",
 		baseURL: "https://merchant.example.com",
 		internalAdapter: {

@@ -95,11 +95,12 @@ describe.skipIf(unavailable !== null)(
 			);
 			expect(invoice.amount_due).toBe(PRICE);
 
-			const paid = await app.senly.testClocks.simulatePaybill({
+			const paid = await app.senly.testClocks.simulateTransfer({
 				id: clock.id,
+				network: "mpesa",
 				account: invoice.number,
 				amount: invoice.amount_due,
-				phone: "254708000001",
+				payer: "254708000001",
 			});
 			expect(paid).toMatchObject({ matched: true, invoice_id: invoice.id });
 
@@ -144,11 +145,12 @@ describe.skipIf(unavailable !== null)(
 			const confirmedBefore = (await app.events()).length;
 
 			const rejected = await app.senly.testClocks
-				.simulatePaybill({
+				.simulateTransfer({
 					id: clock.id,
+					network: "mpesa",
 					account: "NOSUCHACCOUNT",
 					amount: invoice.amount_due,
-					phone: "254708100001",
+					payer: "254708100001",
 				})
 				.finally(validations.stop);
 			expect(rejected).toMatchObject({ matched: false, invoice_id: null });

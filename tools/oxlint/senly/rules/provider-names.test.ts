@@ -38,11 +38,6 @@ tester.run("senly/provider-names", rule, {
 		},
 		{
 			filename:
-				"packages/senly/src/schemas/versions/2026-08-27/api/payment-intent.schema.ts",
-			code: 'const provider = z.literal("DARAJA");',
-		},
-		{
-			filename:
 				"packages/senly/src/schema-registry/versions/2026-08-27/tables/payments.ts",
 			code: 'const account = "MPESA_CLEARING";',
 		},
@@ -174,6 +169,12 @@ tester.run("senly/provider-names", rule, {
 			filename: "packages/email/src/resend-adapter/index.ts",
 			code: 'export const network = "solana";',
 			errors: [named("solana", "chain", "solana")],
+		},
+		{
+			filename:
+				"packages/senly/src/schemas/versions/2026-11-26/api/payment-intent.schema.ts",
+			code: 'const provider = z.literal("DARAJA");',
+			errors: [named("DARAJA", "daraja", "daraja")],
 		},
 	],
 });

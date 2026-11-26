@@ -264,7 +264,7 @@ describe.skipIf(skip !== null)(
 			expect(failure).toMatchObject({
 				message: expect.stringContaining("M-PESA is inactive on this server:"),
 			});
-			expect(after?.last_error).toMatchObject({
+			expect(after?.latest_attempt?.last_error).toMatchObject({
 				code: "payment_method_inactive",
 			});
 			expect(fetchCalls.filter((url) => url.includes("safaricom"))).toEqual([]);

@@ -1,12 +1,6 @@
 {
   "packages/errors/src/api-error-agent.ts": ["c2b", "daraja", "mpesa", "stk"],
-  "packages/errors/src/base-error-codes.ts": [
-    "b2c",
-    "c2b",
-    "daraja",
-    "mpesa",
-    "stk"
-  ],
+  "packages/errors/src/base-error-codes.ts": ["c2b", "daraja", "mpesa", "stk"],
   "packages/errors/src/index.ts": ["b2c", "daraja", "mpesa"],
   "packages/senly/src/api/index.ts": ["c2b", "daraja"],
   "packages/senly/src/api/middlewares/rate-limit.ts": ["daraja"],
@@ -55,9 +49,7 @@
   "packages/senly/src/api/routes/subscription-items/index.ts": ["mpesa"],
   "packages/senly/src/api/routes/subscriptions/index.ts": ["daraja", "mpesa"],
   "packages/senly/src/api/routes/test-clocks/index.ts": [
-    "c2b",
     "daraja",
-    "mpesa",
     "resultcode"
   ],
   "packages/senly/src/api/utils/openapi-responses.ts": ["daraja"],
@@ -78,9 +70,6 @@
   "packages/senly/src/db/adapters/internal/payment-intents.ts": ["stk"],
   "packages/senly/src/db/adapters/internal/payouts.ts": ["daraja"],
   "packages/senly/src/db/adapters/internal/provider-records.ts": ["stk"],
-  "packages/senly/src/db/adapters/internal/responses/delivery.ts": [
-    "resultcode"
-  ],
   "packages/senly/src/init/base.ts": ["daraja", "stk"],
   "packages/senly/src/init/option-guard.ts": ["b2c", "daraja"],
   "packages/senly/src/payments/attempts/attempt-rounds.ts": [

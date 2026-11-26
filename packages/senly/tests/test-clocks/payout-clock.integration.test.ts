@@ -78,7 +78,10 @@ describe.skipIf(unavailable !== null)(
 		};
 
 		const queue = (clockId: string, outcomes: QueuedOutcome[]) =>
-			app.senly.testClocks.queueOutcomes({ id: clockId, outcomes });
+			app.senly.testClocks.queueOutcomes({
+				id: clockId,
+				outcomes: outcomes.map((item) => ({ ...item, network: "mpesa" })),
+			});
 
 		const createPayout = async (customerId: string) => {
 			const created = await app.request<Payout>("POST", "/payouts", {

@@ -92,6 +92,7 @@ export const createInvoicesMethods = (
 		withoutPausedSubscriptions,
 		writeInvoiceFields,
 	} = ctx;
+	const runningMode = ctx.options.runningPaymentMode;
 
 	return {
 		createInvoice: async (invoice) => {
@@ -120,7 +121,7 @@ export const createInvoicesMethods = (
 				...(dueDate ? { due_date: dueDate } : {}),
 				...timestamps,
 			});
-			return buildInvoiceResponseWithLines(result, findMany);
+			return buildInvoiceResponseWithLines(result, findMany, runningMode);
 		},
 
 		findInvoiceById: async (invoiceId) => {
@@ -128,7 +129,7 @@ export const createInvoicesMethods = (
 				{ field: "id", value: invoiceId },
 			]);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany);
+			return buildInvoiceResponseWithLines(result, findMany, runningMode);
 		},
 
 		findInvoiceBillingTimeZone: async (invoiceId) => {
@@ -153,7 +154,7 @@ export const createInvoicesMethods = (
 				{ field: "number", value: number.trim().toUpperCase() },
 			]);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany);
+			return buildInvoiceResponseWithLines(result, findMany, runningMode);
 		},
 
 		findInvoicePaymentToken: async (invoiceId) => {
@@ -168,7 +169,7 @@ export const createInvoicesMethods = (
 				{ field: "payment_token", value: token },
 			]);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany);
+			return buildInvoiceResponseWithLines(result, findMany, runningMode);
 		},
 
 		updateInvoice: async (
@@ -186,7 +187,7 @@ export const createInvoicesMethods = (
 		) => {
 			const result = await writeInvoiceFields(invoiceId, data, []);
 			if (!result) throw new Error(`Invoice ${invoiceId} not found`);
-			return buildInvoiceResponseWithLines(result, findMany);
+			return buildInvoiceResponseWithLines(result, findMany, runningMode);
 		},
 
 		updateDraftInvoice: async (
@@ -203,7 +204,9 @@ export const createInvoicesMethods = (
 			const result = await writeInvoiceFields(invoiceId, data, [
 				{ field: "status", value: InvoiceStatus.DRAFT },
 			]);
-			return result ? buildInvoiceResponseWithLines(result, findMany) : null;
+			return result
+				? buildInvoiceResponseWithLines(result, findMany, runningMode)
+				: null;
 		},
 
 		listInvoices: async (limit, startingAfter, endingBefore, where) => {
@@ -225,7 +228,11 @@ export const createInvoicesMethods = (
 
 			return {
 				object: "list" as const,
-				data: await buildInvoiceResponsesWithLines(results, findMany),
+				data: await buildInvoiceResponsesWithLines(
+					results,
+					findMany,
+					runningMode,
+				),
 				has_more: hasMore,
 			};
 		},
@@ -235,7 +242,7 @@ export const createInvoicesMethods = (
 				{ field: "due_date", value: before, operator: "lte" },
 				{ field: "status", value: "OPEN" },
 			]);
-			return buildInvoiceResponsesWithLines(results, findMany);
+			return buildInvoiceResponsesWithLines(results, findMany, runningMode);
 		},
 
 		findInvoicesDueForAutoFinalize: async (before, page) => {
@@ -271,7 +278,11 @@ export const createInvoicesMethods = (
 				after = last.id;
 			}
 
-			return buildInvoiceResponsesWithLines(due.slice(0, limit), findMany);
+			return buildInvoiceResponsesWithLines(
+				due.slice(0, limit),
+				findMany,
+				runningMode,
+			);
 		},
 
 		lockInvoice,
@@ -409,7 +420,7 @@ export const createInvoicesMethods = (
 						finalizedAt,
 					);
 					if (result.amount_due > 0) {
-						return buildInvoiceResponseWithLines(result, findMany);
+						return buildInvoiceResponseWithLines(result, findMany, runningMode);
 					}
 					const settled = await update(
 						"invoices",
@@ -428,7 +439,11 @@ export const createInvoicesMethods = (
 							paid_at: finalizedAt,
 						},
 					);
-					return buildInvoiceResponseWithLines(settled ?? result, findMany);
+					return buildInvoiceResponseWithLines(
+						settled ?? result,
+						findMany,
+						runningMode,
+					);
 				},
 				{ requireTransaction: true },
 			);
@@ -480,7 +495,11 @@ export const createInvoicesMethods = (
 			);
 			if (!result) return null;
 			return {
-				invoice: await buildInvoiceResponseWithLines(result, findMany),
+				invoice: await buildInvoiceResponseWithLines(
+					result,
+					findMany,
+					runningMode,
+				),
 				unapplied:
 					data.amount_paid - Math.max(0, amountPaid - invoice.amount_paid),
 			};
@@ -547,7 +566,7 @@ export const createInvoicesMethods = (
 						]);
 					}
 					await restoreMeterCreditsForInvoice(result.id);
-					return buildInvoiceResponseWithLines(result, findMany);
+					return buildInvoiceResponseWithLines(result, findMany, runningMode);
 				},
 				{ requireTransaction: true },
 			),
@@ -575,7 +594,7 @@ export const createInvoicesMethods = (
 				},
 			);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany);
+			return buildInvoiceResponseWithLines(result, findMany, runningMode);
 		},
 
 		stopOpenInvoiceAutoAdvance: async (invoiceId: string) => {
@@ -589,7 +608,7 @@ export const createInvoicesMethods = (
 				{ auto_advance: false },
 			);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany);
+			return buildInvoiceResponseWithLines(result, findMany, runningMode);
 		},
 
 		ensureInvoicePaymentToken: async (invoiceId: string) => {
@@ -616,6 +635,7 @@ export const createInvoicesMethods = (
 				paymentIntentResponse(
 					row,
 					latest.get(addPrefix("payment_intents", row.id)),
+					runningMode,
 				),
 			);
 		},

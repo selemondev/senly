@@ -609,7 +609,7 @@ describe("test-clock paths", () => {
 			["/test_clocks/", "GET"],
 			["/test_clocks/clk_1", "DELETE"],
 			["/test_clocks/clk_1/advance", "POST"],
-			["/test_clocks/clk_1/paybill", "POST"],
+			["/test_clocks/clk_1/transfers", "POST"],
 			["/api/v1/test_clocks", "POST"],
 			["/api/v1/test_clocks/clk_1/outcomes", "GET"],
 			["/api//test_clocks", "GET"],

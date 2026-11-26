@@ -15,6 +15,7 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -26,7 +27,7 @@ const describeIntegration =
 		? describe.skip
 		: describe;
 
-const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 const STALE = new Date("2020-01-01T00:00:00.000Z");
 
 describeIntegration("adapter increment", () => {

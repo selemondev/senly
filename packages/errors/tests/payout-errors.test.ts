@@ -123,9 +123,13 @@ describe("payout registry entries", () => {
 		expect(entry.url).toBe(
 			`https://senly.dev/docs/errors/${code.replaceAll("_", "-")}`,
 		);
-		expect(["same_request", "new_payment", "after_wait", "none"]).toContain(
-			entry.agent.retry,
-		);
+		expect([
+			"same_request",
+			"new_attempt",
+			"new_request",
+			"after_wait",
+			"none",
+		]).toContain(entry.agent.retry);
 		expect(typeof entry.agent.needs_customer).toBe("boolean");
 		for (const text of [entry.message, entry.action, entry.agent.instruction]) {
 			expect(text).not.toMatch(/\b(you|your|we|our)\b/i);

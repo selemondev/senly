@@ -382,11 +382,13 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 				frozen_time: new Date("2030-01-01Z"),
 			});
 			await internal.pushTestClockOutcomes(clock.id, [
-				{ kind: "payment", outcome: "insufficient_funds" },
-				{ kind: "payment", outcome: "success" },
+				{ kind: "payment", network: "mpesa", outcome: "insufficient_funds" },
+				{ kind: "payment", network: "mpesa", outcome: "success" },
 			]);
 			const taken = await Promise.all(
-				[0, 1, 2].map(() => internal.takeTestClockOutcome(clock.id, "payment")),
+				[0, 1, 2].map(() =>
+					internal.takeTestClockOutcome(clock.id, "payment", "mpesa"),
+				),
 			);
 			expect(taken.filter(Boolean).sort()).toEqual([
 				"insufficient_funds",

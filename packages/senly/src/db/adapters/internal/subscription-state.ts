@@ -92,6 +92,7 @@ export const createSubscriptionStateMethods = (
 		update,
 		updateMany,
 	} = ctx;
+	const runningMode = ctx.options.runningPaymentMode;
 
 	return {
 		cancelSubscription: async (
@@ -432,7 +433,7 @@ export const createSubscriptionStateMethods = (
 			}
 
 			return {
-				...subscriptionResponse(result, items, prices),
+				...subscriptionResponse(result, items, prices, runningMode),
 				proration_credit: prorationCredit,
 				proration_refund: prorationRefund,
 				balance_effects: balanceEffects,
@@ -485,7 +486,7 @@ export const createSubscriptionStateMethods = (
 						])
 					: [];
 
-			return subscriptionResponse(result, items, prices);
+			return subscriptionResponse(result, items, prices, runningMode);
 		},
 
 		resumeSubscription: async (
@@ -586,7 +587,12 @@ export const createSubscriptionStateMethods = (
 					current.current_period_start !== null &&
 					current.trial_end.getTime() > current.current_period_start.getTime();
 				return {
-					subscription: subscriptionResponse(result, items, prices),
+					subscription: subscriptionResponse(
+						result,
+						items,
+						prices,
+						runningMode,
+					),
 					period_restarted: true,
 					unbilled_usage_period: periodWasTrial
 						? null
@@ -775,7 +781,7 @@ export const createSubscriptionStateMethods = (
 			}
 
 			return {
-				subscription: subscriptionResponse(result, items, prices),
+				subscription: subscriptionResponse(result, items, prices, runningMode),
 				period_restarted: false,
 				unbilled_usage_period: null,
 			};

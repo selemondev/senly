@@ -131,7 +131,7 @@ describe.skipIf(skip !== null)(
 			// SAFETY: the routes under test read only the fields set here.
 			context = {
 				options: {
-					version: "2026-08-27",
+					version: "2026-11-26",
 					redis: {
 						consumeAll: async (limits: unknown[]) => {
 							if (allowanceGate) {
@@ -144,7 +144,7 @@ describe.skipIf(skip !== null)(
 						},
 					},
 				},
-				version: "2026-08-27",
+				version: "2026-11-26",
 				appName: "test",
 				secret: "test-instance-secret-0123456789abcdef",
 				baseURL: "https://merchant.example.com",

@@ -19,6 +19,7 @@ import { supersededCheckoutPaymentIntent } from "@/core/checkout/superseded-paym
 import { runWithTransaction } from "@/core/context";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import { providerOfIntent } from "@/core/payments/attempts/intent-provider-state";
 import {
 	floorToAmountStep,
 	providerAmountStep,
@@ -171,12 +172,16 @@ export const applySucceededPaymentToInvoice = async (
 				api_version: options.apiVersion,
 				metadata: { request_id: options.requestId },
 			});
+			const intentProvider = await providerOfIntent(
+				internalAdapter,
+				paymentIntent.id,
+			);
 			const excess = reversibleExcess(
 				paymentIntent.amount,
 				paid.unapplied,
 				providerAmountStep(
 					options.paymentRegistry?.router(),
-					paymentIntent.provider,
+					intentProvider,
 					paymentIntent.currency,
 				),
 			);
@@ -251,13 +256,17 @@ export const createAutomaticRefund = async (
 		fromBalance?: boolean;
 	},
 ): Promise<{ refund: RefundResponse; event: EventResponse }> => {
+	const intentProvider = await providerOfIntent(
+		internalAdapter,
+		paymentIntent.id,
+	);
 	const created = await internalAdapter.createRefund({
 		payment_intent_id: paymentIntent.id,
 		customer_id: paymentIntent.customer_id,
 		amount: options.amount ?? paymentIntent.amount,
 		currency: paymentIntent.currency,
 		reason: options.reason,
-		provider: paymentIntent.provider,
+		provider: intentProvider,
 		description: options.description,
 		from_balance: options.fromBalance,
 		idempotency_key:

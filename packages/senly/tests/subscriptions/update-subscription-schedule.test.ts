@@ -163,7 +163,7 @@ describe("updateSubscriptionSchedulePhases", () => {
 });
 
 describe("subscriptionScheduleEditedEvent", () => {
-	const meta = { apiVersion: "2026-08-27", requestId: "req_1" };
+	const meta = { apiVersion: "2026-11-26", requestId: "req_1" };
 	const schedule = {
 		id: `ss_${SCHEDULE_ID}`,
 		status: SubscriptionScheduleStatus.PENDING,

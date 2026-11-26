@@ -21,6 +21,11 @@ import {
 } from "@/core/customer-balance";
 import { latestAttemptsOf } from "@/core/db/adapters/internal/payment-attempts";
 import { paymentIntentResponse } from "@/core/db/adapters/internal/responses/billing";
+import {
+	attemptProviderMetadata,
+	attemptProviderTransactionId,
+	storedIntentPhone,
+} from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import { settleUnsolicitedAttempt } from "@/core/payments/attempts/attempt-rounds";
@@ -30,6 +35,7 @@ import {
 	providerAmountStep,
 	quantizeToAmountStep,
 } from "@/core/payments/money-scale";
+import { payerDisplayOf } from "@/core/payments/payer-identifier";
 import { isUnverifiedPaymentReceipt } from "@/core/payments/payment-receipt-state";
 import { recordReceiptAllocation } from "@/core/payments/receipt-allocations";
 import {
@@ -77,6 +83,8 @@ type ReceiptFields = Pick<
 	| "payer_phone_number"
 	| "normalized_payer_phone_number"
 	| "payer_is_masked"
+	| "payer_type"
+	| "payer_identifier"
 	| "matched_invoice_id"
 	| "payment_intent_id"
 > & { raw_payload: unknown; created_at: number | Date };
@@ -172,12 +180,21 @@ export const findStkPaymentIntentForReceipt = async (
 			) {
 				continue;
 			}
-			const hydrated = paymentIntentResponse(
-				candidate,
-				pageAttempts.get(addPrefix("payment_intents", candidate.id)),
+			const candidateAttempt = pageAttempts.get(
+				addPrefix("payment_intents", candidate.id),
 			);
+			const candidateProviderMetadata =
+				attemptProviderMetadata(candidateAttempt);
+			const candidateProviderTransactionId =
+				attemptProviderTransactionId(candidateAttempt);
+			const candidatePhone =
+				storedIntentPhone(candidate.metadata) ??
+				(candidateAttempt?.payer_type === "phone"
+					? candidateAttempt.payer_identifier
+					: null) ??
+				"";
 			const receiptNumber = stkReceiptNumber({
-				provider_metadata: hydrated.provider_metadata,
+				provider_metadata: candidateProviderMetadata,
 			});
 			const matched = receiptNumber
 				? receiptNumber === receipt.provider_transaction_id
@@ -185,16 +202,12 @@ export const findStkPaymentIntentForReceipt = async (
 						id: String(candidate.id),
 					}).toLowerCase() === receipt.payment_reference.toLowerCase() &&
 					(candidate.completed_at ?? candidate.updated_at) >= lookbackFrom &&
-					receiptPayerFitsIntentPhone(
-						receipt,
-						hydrated.phone_number,
-						phoneMatch,
-					) &&
-					(!hydrated.provider_transaction_id ||
+					receiptPayerFitsIntentPhone(receipt, candidatePhone, phoneMatch) &&
+					(!candidateProviderTransactionId ||
 						(
 							await ownStkCallbackReceipts(adapter, {
 								id: String(candidate.id),
-								checkoutRequestId: String(hydrated.provider_transaction_id),
+								checkoutRequestId: String(candidateProviderTransactionId),
 							})
 						).every((own) => own === receipt.provider_transaction_id));
 			if (matched) matches.push(String(candidate.id));
@@ -260,12 +273,11 @@ export const findStkPaymentIntentForReceipt = async (
 		: [];
 	const ownerAttempts = await latestAttemptsOf(findMany, pendingOwners);
 	const ownedElsewhere = pendingOwners.some((owner) => {
-		const hydrated = paymentIntentResponse(
-			owner,
-			ownerAttempts.get(addPrefix("payment_intents", owner.id)),
+		const ownerAttempt = ownerAttempts.get(
+			addPrefix("payment_intents", owner.id),
 		);
 		const stored = stkReceiptNumber({
-			provider_metadata: hydrated.provider_metadata,
+			provider_metadata: attemptProviderMetadata(ownerAttempt),
 		});
 		return (
 			(stored === null || stored === receipt.provider_transaction_id) &&
@@ -304,29 +316,36 @@ const payerName = (receipt: ReceiptFields): string | null => {
 export const toPaymentReceiptResponse = (
 	receipt: ReceiptFields,
 	links: ReceiptLinks,
-): PaymentReceiptResponse => ({
-	id: addPrefix("payment_receipts", receipt.id),
-	object: "payment_receipt",
-	amount: receipt.amount,
-	receipt_number: receipt.provider_transaction_id,
-	account_reference: receipt.payment_reference,
-	payer_name: payerName(receipt),
-	payer_phone_number: receiptPayerPhoneDisplay(receipt),
-	status: paymentReceiptStatus(receipt, links),
-	invoice_id: receipt.matched_invoice_id
-		? addPrefix("invoices", receipt.matched_invoice_id)
-		: null,
-	customer_id: links.customerId
-		? addPrefix("customers", links.customerId)
-		: null,
-	payment_intent_id: receipt.payment_intent_id
-		? addPrefix("payment_intents", receipt.payment_intent_id)
-		: null,
-	created_at:
-		typeof receipt.created_at === "number"
-			? receipt.created_at
-			: (toUnix(receipt.created_at) ?? 0),
-});
+): PaymentReceiptResponse => {
+	const displayPhone = receiptPayerPhoneDisplay(receipt);
+	const payer =
+		payerDisplayOf(receipt) ??
+		(displayPhone ? { type: "phone" as const, display: displayPhone } : null);
+	return {
+		id: addPrefix("payment_receipts", receipt.id),
+		object: "payment_receipt",
+		amount: receipt.amount,
+		receipt_number: receipt.provider_transaction_id,
+		account_reference: receipt.payment_reference,
+		payer_name: payerName(receipt),
+		payer,
+		payer_phone_number: displayPhone,
+		status: paymentReceiptStatus(receipt, links),
+		invoice_id: receipt.matched_invoice_id
+			? addPrefix("invoices", receipt.matched_invoice_id)
+			: null,
+		customer_id: links.customerId
+			? addPrefix("customers", links.customerId)
+			: null,
+		payment_intent_id: receipt.payment_intent_id
+			? addPrefix("payment_intents", receipt.payment_intent_id)
+			: null,
+		created_at:
+			receipt.created_at instanceof Date
+				? (toUnix(receipt.created_at) ?? 0)
+				: receipt.created_at,
+	};
+};
 
 const resolveReceiptLinks = async (
 	adapter: DBAdapter,
@@ -855,10 +874,10 @@ export const creditPaymentReceipt = async (
 					paymentReceiptId: publicReceiptId,
 					paymentIntentId: paymentIntent.id,
 					transactionId: transaction.id,
-					fundedByProvider: ledgerNetwork(paymentIntent.provider),
+					fundedByProvider: ledgerNetwork(row.provider),
 					settlementStep: providerAmountStep(
 						writer.paymentRegistry?.router(),
-						paymentIntent.provider,
+						row.provider,
 						paymentIntent.currency,
 					),
 					effectiveAt: row.occurred_at ?? row.provider_recorded_at,

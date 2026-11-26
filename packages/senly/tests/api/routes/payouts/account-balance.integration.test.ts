@@ -102,8 +102,8 @@ describe("account balance routes", () => {
 		redis = memoryRedis();
 		sent = [];
 		context = {
-			options: { version: "2026-08-27", redis },
-			version: "2026-08-27",
+			options: { version: "2026-11-26", redis },
+			version: "2026-11-26",
 			appName: "test",
 			baseURL: "https://merchant.example.com",
 			tunnelURL: "",
@@ -259,12 +259,12 @@ describe("account balance routes", () => {
 		expect(sent).toHaveLength(0);
 	});
 
-	test("refuses with ACCOUNT_BALANCE_INITIATOR_NOT_CONFIGURED when no initiator is set and sends nothing", async () => {
+	test("refuses with PAYMENT_CAPABILITY_UNSUPPORTED when no initiator is set and sends nothing", async () => {
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "");
 
 		const error = await expectApiError(() => request({ app: "primary" }));
 
-		expect(error.errorCode).toBe("ACCOUNT_BALANCE_INITIATOR_NOT_CONFIGURED");
+		expect(error.errorCode).toBe("PAYMENT_CAPABILITY_UNSUPPORTED");
 		expect(Number(error.statusCode)).toBe(409);
 		expect(sent).toHaveLength(0);
 	});
@@ -274,7 +274,7 @@ describe("account balance routes", () => {
 
 		const error = await expectApiError(() => request({ app: "b2c" }));
 
-		expect(error.errorCode).toBe("ACCOUNT_BALANCE_INITIATOR_NOT_CONFIGURED");
+		expect(error.errorCode).toBe("PAYMENT_CAPABILITY_UNSUPPORTED");
 		expect(sent).toHaveLength(0);
 	});
 

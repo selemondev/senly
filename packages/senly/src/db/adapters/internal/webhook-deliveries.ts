@@ -197,7 +197,7 @@ export const createWebhookDeliveriesMethods = (
 				...input,
 				created_at: createTimestampPair().created_at,
 			});
-			return emailDeliveryResponse(result);
+			return emailDeliveryResponse(result, ctx.options.runningPaymentMode);
 		},
 
 		listEmailDeliveries: async (limit, startingAfter, endingBefore, where) => {
@@ -215,7 +215,9 @@ export const createWebhookDeliveriesMethods = (
 			});
 			return {
 				object: "list" as const,
-				data: rows.map(emailDeliveryResponse),
+				data: rows.map((row) =>
+					emailDeliveryResponse(row, ctx.options.runningPaymentMode),
+				),
 				has_more: hasMore,
 			};
 		},

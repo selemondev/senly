@@ -105,7 +105,7 @@ describe.skipIf(skip !== null)(
 			expect(app.context.paymentRegistry.has("DARAJA")).toBe(false);
 			const clock = await app.clock("inactive mpesa");
 			await app.database.internalAdapter.pushTestClockOutcomes(clock.id, [
-				{ kind: "payment", outcome: "success" },
+				{ kind: "payment", network: "mpesa", outcome: "success" },
 			]);
 			const { invoiceId, paymentMethodId } = await seedOpenInvoice(
 				clock.id,

@@ -119,7 +119,7 @@ const fakeContext = () => {
 const handshake = () =>
 	buildHandshake({
 		connectorVersion: "0.0.0",
-		apiVersion: "2026-08-27",
+		apiVersion: "2026-11-26",
 		appName: "system-routes-test",
 		nodeEnv: "development",
 		readOnly: false,

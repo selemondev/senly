@@ -7,6 +7,7 @@ import { createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import type { InternalAdapter } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -152,7 +153,7 @@ const bindings: [string, (db: TestDatabase) => Promise<InternalAdapter>][] = [
 				portableSchema: senlySchema,
 			});
 			// SAFETY: the drizzle query path reads almost nothing from SenlyOptions; the harness builds its adapter the same way.
-			const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+			const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 			return createInternalAdapter(drizzleAdapter(runtime)(options));
 		},
 	],
@@ -236,7 +237,7 @@ describeIntegration.each(bindings)(
 				await database.pool.query(
 					`insert into events
 					   (id, type, data, api_version, idempotency_key, delivery_count, created_at)
-					 values ($1, 'customer.created', '{}', '2026-08-27', $3, 0, $2)`,
+					 values ($1, 'customer.created', '{}', '2026-11-26', $3, 0, $2)`,
 					[row.id, row.at, `evt-key-${row.id}`],
 				);
 			}
@@ -255,7 +256,7 @@ describeIntegration.each(bindings)(
 				await internal.createEvent({
 					type: "customer.created",
 					data: {},
-					api_version: "2026-08-27",
+					api_version: "2026-11-26",
 				});
 			}
 			const { rows } = await database.pool.query<{ id: string; ms: boolean }>(
@@ -417,7 +418,7 @@ describeIntegration.each(bindings)(
 				column: "created_at",
 				insert: `insert into events
 				   (id, type, data, api_version, idempotency_key, delivery_count, created_at)
-				 select gen_random_uuid(), 'customer.created', '{}', '2026-08-27',
+				 select gen_random_uuid(), 'customer.created', '{}', '2026-11-26',
 				        'tied-' || n, 0, $1
 				 from generate_series(1, 250) as n`,
 				list: (): Lister => (limit, after, before) =>

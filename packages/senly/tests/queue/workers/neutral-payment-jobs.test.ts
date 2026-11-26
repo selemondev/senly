@@ -3,7 +3,7 @@ import type { PaymentError } from "@senly/errors/types";
 import { subscribeToLogs } from "@senly/logger";
 import { ProviderRequestStatus } from "@senly/machines";
 import { PaymentIntentStatus, PayoutStatus, RefundStatus } from "@senly/shared";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import * as z from "zod";
 
 import { runWithClock } from "@/core/context/clock";
@@ -18,6 +18,7 @@ import { createDarajaAdapter } from "@/core/providers/daraja";
 import type { DarajaSettings } from "@/core/providers/daraja/settings";
 import { findIssuedTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import type { DarajaClient } from "@/core/providers/daraja/types";
+import { loadBullmq } from "@/core/queue/bullmq";
 import { UNRESOLVABLE_NETWORK_DELAY_MS } from "@/core/queue/constant";
 import {
 	type DelayableJob,
@@ -182,14 +183,13 @@ const createTestAdapter = (
 const makeStoredIntent = (
 	id: string,
 	status: PaymentIntentStatus,
-	lastError: PaymentError | null = null,
+	_lastError: PaymentError | null = null,
 ): StoredIntent => {
 	const partial: Partial<StoredIntent> = {
 		id,
 		status,
-		last_error: lastError,
 	};
-	// SAFETY: test double only reads id, status, and last_error on payment intent rows.
+	// SAFETY: test double only reads id and status on payment intent rows.
 	return partial as StoredIntent;
 };
 
@@ -275,8 +275,6 @@ const createInMemoryHarness = (adapterInstance?: PaymentProviderAdapter) => {
 			const updated: StoredIntent = {
 				...row,
 				status: data.status,
-				last_error:
-					data.last_error !== undefined ? data.last_error : row.last_error,
 			};
 			intents.set(id, updated);
 			return updated;
@@ -946,6 +944,7 @@ describe("neutral payment job handlers", () => {
 	});
 
 	test("a job for an unresolvable network is delayed by 60 s without consuming a retry and logs at error", async () => {
+		await loadBullmq();
 		const harness = createInMemoryHarness();
 		harness.attempts.set(
 			"pa_unknown_net",

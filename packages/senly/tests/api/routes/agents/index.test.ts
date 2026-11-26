@@ -119,14 +119,14 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		emittedEvents = [];
 		context = {
 			options: {
-				version: "2026-08-27",
+				version: "2026-11-26",
 				redis: {
 					consumeAll: async (limits: unknown[]) =>
 						limits.map(() => ({ admitted: true, reset: Date.now() })),
 				},
 			},
 			secret: "agent-test-instance-secret-0123456789",
-			version: "2026-08-27",
+			version: "2026-11-26",
 			appName: "test",
 			baseURL: "https://merchant.example.com",
 			tunnelURL: "",
@@ -457,9 +457,9 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		);
 		const paymentIntentId = first.order.payment_intent_id;
 		if (!paymentIntentId) throw new Error("Agent order has no payment intent");
-		const paymentIntent =
-			await kit.internalAdapter.findPaymentIntentById(paymentIntentId);
-		expect(paymentIntent?.provider).toBe("DARAJA");
+		const paymentIntentPayer =
+			await kit.internalAdapter.findPaymentIntentPayer(paymentIntentId);
+		expect(paymentIntentPayer?.provider).toBe("DARAJA");
 
 		const second = checkoutResultSchema.parse(
 			await (

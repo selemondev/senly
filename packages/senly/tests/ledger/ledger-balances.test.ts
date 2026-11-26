@@ -105,10 +105,10 @@ describe("buildLedgerBalances", () => {
 			net: 13_793,
 		});
 		const clearing = report.data.find(
-			(entry) => entry.account === "MPESA_CLEARING",
+			(entry) => entry.account === "PROVIDER_CLEARING",
 		);
 		expect(clearing).toEqual({
-			account: "MPESA_CLEARING",
+			account: "PROVIDER_CLEARING",
 			debit: 150_000,
 			credit: 50_000,
 			net: -100_000,
@@ -119,7 +119,7 @@ describe("buildLedgerBalances", () => {
 		const report = await buildLedgerBalances(adapterOver(rows), JANUARY);
 
 		expect(report.data.map((entry) => entry.account)).toEqual([
-			"MPESA_CLEARING",
+			"PROVIDER_CLEARING",
 			"CUSTOMER_RECEIVABLE",
 			"REVENUE",
 			"DEFERRED_REVENUE",
@@ -127,9 +127,9 @@ describe("buildLedgerBalances", () => {
 			"CREDITS_LIABILITY",
 			"VAT_PAYABLE",
 			"CUSTOMER_BALANCE",
-			"MPESA_B2C_UTILITY",
+			"PROVIDER_PAYOUT_FLOAT",
 			"PAYOUTS_PAYABLE",
-			"MPESA_FEES",
+			"PROVIDER_FEES",
 			"ROUNDING_DIFFERENCES",
 		]);
 	});
@@ -153,7 +153,7 @@ describe("buildLedgerBalances", () => {
 
 		expect(report).toMatchObject({ created_gte: null, created_lt: null });
 		expect(
-			report.data.find((entry) => entry.account === "MPESA_CLEARING")?.debit,
+			report.data.find((entry) => entry.account === "PROVIDER_CLEARING")?.debit,
 		).toBe(220_000);
 	});
 
@@ -172,7 +172,8 @@ describe("buildLedgerBalances", () => {
 
 		expect(revenue.data).toHaveLength(1);
 		expect(
-			balances.data.find((entry) => entry.account === "MPESA_CLEARING")?.debit,
+			balances.data.find((entry) => entry.account === "PROVIDER_CLEARING")
+				?.debit,
 		).toBe(revenue.data[0]?.payments_collected);
 	});
 });

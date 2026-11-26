@@ -117,22 +117,21 @@ describe.skipIf(skip !== null)(
 			);
 		};
 
-		it("never serves a wallet address in phone_number across payment method and customer reads", async () => {
+		it("never serves a raw wallet address in payer across payment method and customer reads", async () => {
 			const clock = await app.clock("wallet method response", START);
 			const { customer, method } = await createWalletCustomer(clock.id);
 
-			expect(method.phone_number).toBe("");
-			expect(method.phone_number).not.toContain(WALLET);
+			expect(method.payer?.type).toBe("address");
+			expect(method.payer?.display).not.toBe(WALLET);
 
 			const retrieved = await app.request<PaymentMethodView>(
 				"GET",
 				`/payment_methods/${method.id}`,
 			);
 			expect(retrieved.status, JSON.stringify(retrieved.json)).toBe(200);
-			expect(retrieved.json.phone_number).toBe("");
-			expect(
-				paymentMethodResponseSchema.parse(retrieved.json).phone_number,
-			).toBe("");
+			const parsed = paymentMethodResponseSchema.parse(retrieved.json);
+			expect(parsed.payer?.type).toBe("address");
+			expect(parsed.payer?.display).not.toBe(WALLET);
 
 			const listed = await app.request<{ data: PaymentMethodView[] }>(
 				"GET",
@@ -140,7 +139,6 @@ describe.skipIf(skip !== null)(
 			);
 			expect(listed.status, JSON.stringify(listed.json)).toBe(200);
 			expect(listed.json.data).toHaveLength(1);
-			expect(listed.json.data[0]!.phone_number).toBe("");
 			expect(JSON.stringify(listed.json)).not.toContain(WALLET);
 
 			const customerRead = await app.request<CustomerView>(

@@ -189,18 +189,21 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				await h.db.internal.findPaymentIntentsByInvoice(invoiceId)
 			).toSorted((a, b) => stripPrefix(a.id).localeCompare(stripPrefix(b.id)));
 			const perIntent = await Promise.all(
-				intents.map(async (intent) => ({
-					status: intent.status,
-					transaction: intent.provider_transaction_id,
-					attempts: (await h.attemptsOf(intent.id)).map((row) => ({
-						status: row.status,
-						provider_reference: row.provider_reference,
-						dunning_attempt: row.dunning_attempt,
-						payer_identifier: row.payer_identifier,
-						last_error: row.last_error,
-					})),
-					last_error: intent.last_error,
-				})),
+				intents.map(async (intent) => {
+					const attempts = await h.attemptsOf(intent.id);
+					return {
+						status: intent.status,
+						transaction: attempts.at(-1)?.provider_reference ?? null,
+						attempts: attempts.map((row) => ({
+							status: row.status,
+							provider_reference: row.provider_reference,
+							dunning_attempt: row.dunning_attempt,
+							payer_identifier: row.payer_identifier,
+							last_error: row.last_error,
+						})),
+						last_error: intent.latest_attempt?.last_error ?? null,
+					};
+				}),
 			);
 
 			expect(perIntent).toEqual([

@@ -2,8 +2,13 @@ import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
 import { nowUnix } from "@/core/context/clock";
+import {
+	attemptProviderMetadata,
+	attemptProviderTransactionId,
+} from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
+import { readIntentProviderState } from "@/core/payments/attempts/intent-provider-state";
 import { receiptPayerFitsIntentPhone } from "@/core/payments/receipt-payer-phone";
 import {
 	parseStkCallbackBody,
@@ -40,10 +45,11 @@ export const stkAccountReference = (
 	intent: Pick<PaymentIntentResponse, "id">,
 ) => intent.id.replace(/[^0-9A-Za-z]/g, "").slice(-12);
 
-export const stkReceiptNumber = (
-	intent: Pick<PaymentIntentResponse, "provider_metadata">,
-) =>
-	stkProviderMetadataSchema.parse(intent.provider_metadata)
+export const stkReceiptNumber = (source: {
+	provider_metadata?: unknown;
+	raw?: unknown;
+}) =>
+	stkProviderMetadataSchema.parse(source.provider_metadata ?? source.raw)
 		.provider_receipt_number ?? null;
 
 const stkCallbackSummarySchema = z.object({
@@ -111,15 +117,17 @@ type ReversibleIntent = Pick<
 	PaymentIntentResponse,
 	| "id"
 	| "amount"
-	| "phone_number"
 	| "invoice_id"
 	| "subscription_id"
-	| "provider_transaction_id"
-	| "provider_metadata"
 	| "created_at"
 	| "completed_at"
 > &
-	Partial<Pick<PaymentIntentResponse, "currency" | "provider">>;
+	Partial<Pick<PaymentIntentResponse, "currency">> & {
+		provider?: string;
+		phone_number?: string;
+		provider_transaction_id?: string | null;
+		provider_metadata?: unknown;
+	};
 
 const claimPulledReceipt = async (
 	context: LinkedReceiptContext &
@@ -130,17 +138,41 @@ const claimPulledReceipt = async (
 	writer: { apiVersion: string; requestId?: string | null },
 ) => {
 	const { internalAdapter } = context;
+	const state = await readIntentProviderState(internalAdapter, intent.id);
+	const intentProvider = intent.provider ?? state.provider;
+	const intentPhone = intent.phone_number ?? state.phone_number;
+	const intentProviderTransactionId =
+		intent.provider_transaction_id !== undefined
+			? intent.provider_transaction_id
+			: state.provider_transaction_id;
+	const intentProviderMetadata =
+		intent.provider_metadata !== undefined
+			? intent.provider_metadata
+			: state.provider_metadata;
 	const step = providerAmountStep(
 		context.paymentRegistry?.router(),
-		intent.provider ?? "DARAJA",
+		intentProvider,
 		intent.currency,
 	);
+	const siblingIntents = intent.invoice_id
+		? await internalAdapter.findPaymentIntentsByInvoice(intent.invoice_id)
+		: [];
+	const siblingAttempts =
+		siblingIntents.length > 0
+			? await internalAdapter.findLatestPaymentAttempts(
+					siblingIntents.map((item) => item.id),
+				)
+			: new Map();
 	const siblingReceipts = new Set(
-		intent.invoice_id
-			? (await internalAdapter.findPaymentIntentsByInvoice(intent.invoice_id))
-					.map(stkReceiptNumber)
-					.filter((receipt) => receipt !== null)
-			: [],
+		siblingIntents
+			.map((item) =>
+				stkReceiptNumber({
+					provider_metadata: attemptProviderMetadata(
+						siblingAttempts.get(item.id),
+					),
+				}),
+			)
+			.filter((receipt): receipt is string => receipt !== null),
 	);
 	const candidatesFor = async (paymentReference: string) => {
 		const fitting = (
@@ -156,12 +188,12 @@ const claimPulledReceipt = async (
 			(receipt) =>
 				isClaimableReceipt(receipt) &&
 				!siblingReceipts.has(receipt.provider_transaction_id) &&
-				receiptPayerFitsIntentPhone(receipt, intent.phone_number),
+				receiptPayerFitsIntentPhone(receipt, intentPhone),
 		);
-		if (fitting.length === 0 || !intent.provider_transaction_id) return fitting;
+		if (fitting.length === 0 || !intentProviderTransactionId) return fitting;
 		const ownReceipts = await ownStkCallbackReceipts(adapter, {
 			id: intent.id,
-			checkoutRequestId: intent.provider_transaction_id,
+			checkoutRequestId: intentProviderTransactionId,
 		});
 		return fitting.filter((receipt) =>
 			ownReceipts.every((own) => own === receipt.provider_transaction_id),
@@ -186,7 +218,7 @@ const claimPulledReceipt = async (
 			if (!claimed) return null;
 			await internalAdapter.updatePaymentIntent(intent.id, {
 				provider_metadata: {
-					...stkProviderMetadataSchema.parse(intent.provider_metadata),
+					...stkProviderMetadataSchema.parse(intentProviderMetadata),
 					provider_receipt_number: claimed.provider_transaction_id,
 				},
 			});
@@ -206,10 +238,9 @@ const claimPulledReceipt = async (
 
 export const findStkPromptReceipts = async (
 	stores: { adapter: DBAdapter; internalAdapter: InternalAdapter },
-	paid: Pick<
-		PaymentIntentResponse,
-		"id" | "invoice_id" | "subscription_id" | "provider_metadata"
-	>,
+	paid: Pick<PaymentIntentResponse, "id" | "invoice_id" | "subscription_id"> & {
+		provider_metadata?: unknown;
+	},
 	prompt: {
 		amount: number;
 		payerPhone: string;
@@ -219,7 +250,16 @@ export const findStkPromptReceipts = async (
 	},
 ): Promise<PaymentReceiptRecord[]> => {
 	const { adapter, internalAdapter } = stores;
-	const paidReceipt = stkReceiptNumber(paid);
+	const paidAttempt =
+		paid.provider_metadata === undefined
+			? (await internalAdapter.findLatestPaymentAttempts([paid.id])).get(
+					paid.id,
+				)
+			: undefined;
+	const paidReceipt = stkReceiptNumber({
+		provider_metadata:
+			paid.provider_metadata ?? attemptProviderMetadata(paidAttempt),
+	});
 	const candidatesFor = async (paymentReference: string) => {
 		const fitting = (
 			await internalAdapter.findUnclaimedPaymentReceipts({
@@ -277,13 +317,28 @@ export const resolveReversalTransactionId = async (
 	intent: ReversibleIntent,
 	writer: { apiVersion: string; requestId?: string | null },
 ): Promise<string | null> => {
-	const receipt = stkReceiptNumber(intent);
+	const latestAttempt =
+		intent.provider_metadata === undefined ||
+		intent.provider_transaction_id === undefined
+			? (
+					await context.internalAdapter.findLatestPaymentAttempts([intent.id])
+				).get(intent.id)
+			: undefined;
+	const providerMetadata =
+		intent.provider_metadata !== undefined
+			? intent.provider_metadata
+			: attemptProviderMetadata(latestAttempt);
+	const providerTransactionId =
+		intent.provider_transaction_id !== undefined
+			? intent.provider_transaction_id
+			: attemptProviderTransactionId(latestAttempt);
+	const receipt = stkReceiptNumber({ provider_metadata: providerMetadata });
 	if (receipt) return receipt;
 	const { checkout_request_id: checkoutRequestId } =
-		stkProviderMetadataSchema.parse(intent.provider_metadata);
-	if (!intent.provider_transaction_id) return null;
-	if (checkoutRequestId !== intent.provider_transaction_id) {
-		return intent.provider_transaction_id;
+		stkProviderMetadataSchema.parse(providerMetadata);
+	if (!providerTransactionId) return null;
+	if (checkoutRequestId !== providerTransactionId) {
+		return providerTransactionId;
 	}
 	return claimPulledReceipt(context, adapter, intent, writer);
 };

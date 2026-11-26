@@ -115,21 +115,24 @@ describe("paymentMethodResponse", () => {
 			updated_at: STAMP,
 		});
 
-	it("serves the phone number for a phone payer", () => {
+	it("serves the masked phone display for a phone payer", () => {
 		const response = paymentMethodResponse(methodRow("phone", "+254712345678"));
 
-		expect(response.phone_number).toBe("+254712345678");
-		expect(paymentMethodResponseSchema.parse(response).phone_number).toBe(
-			"+254712345678",
-		);
+		expect(response.payer).toEqual({ type: "phone", display: "07••••5678" });
+		expect(paymentMethodResponseSchema.parse(response).payer).toEqual({
+			type: "phone",
+			display: "07••••5678",
+		});
 	});
 
-	it("never serves a wallet address in phone_number", () => {
+	it("never serves a raw wallet address in payer", () => {
 		const response = paymentMethodResponse(methodRow("address", WALLET));
 
-		expect(response.phone_number).toBe("");
-		expect(response.phone_number).not.toContain(WALLET);
-		expect(paymentMethodResponseSchema.parse(response).phone_number).toBe("");
+		expect(response.payer?.type).toBe("address");
+		expect(response.payer?.display).not.toBe(WALLET);
+		expect(paymentMethodResponseSchema.parse(response).payer?.type).toBe(
+			"address",
+		);
 	});
 });
 
@@ -149,33 +152,45 @@ describe("resolvedIntentPhone", () => {
 		).toBe("+254712345678");
 	});
 
-	it("never serves a wallet address in servePaymentIntent phone_number", async () => {
+	it("never serves a raw wallet address in servePaymentIntent latest_attempt payer", async () => {
 		const intent = partialFake<PaymentIntentResponse>({
 			id: "pi_1",
-			provider: "DARAJA",
-			phone_number: "",
-			last_error: null,
+			latest_attempt: null,
+			next_action: null,
 		});
 		const attempt = partialFake<PaymentAttemptRecord>({
-			id: "pa_1",
+			id: "pat_1",
 			payment_intent_id: "pi_1",
 			provider: "DARAJA",
 			network: "mpesa",
 			flow: "PUSH_PROMPT",
 			status: "STARTED",
+			amount: 10_000,
+			currency: "KES",
+			asset_id: "KES",
+			asset_symbol: "KES",
+			asset_decimals: 2,
+			asset_unit: "cent",
+			asset_amount: 10_000n,
 			payer_type: "address",
 			payer_identifier: WALLET,
+			next_action: null,
 			last_error: null,
+			receipt_id: null,
+			expires_at: null,
+			created_at: STAMP,
 		});
 		const served = await servePaymentIntent(
 			{
 				internalAdapter: {
 					findLatestPaymentAttempts: async () => new Map([["pi_1", attempt]]),
+					listPaymentAttemptsForIntent: async () => [attempt],
 				},
 				paymentRegistry: new ProviderRegistry(),
 			},
 			intent,
 		);
-		expect(served.phone_number).toBe("");
+		expect(served.latest_attempt?.payer?.type).toBe("address");
+		expect(served.latest_attempt?.payer?.display).not.toBe(WALLET);
 	});
 });

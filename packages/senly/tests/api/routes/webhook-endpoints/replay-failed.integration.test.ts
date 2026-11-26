@@ -76,7 +76,7 @@ describe.skipIf(skip !== null)(
 				webhookEndpointCreateRequestSchema.parse({
 					url: `https://example.com/replay-failed-${crypto.randomUUID()}-${urlSeq}`,
 					enabled_events: [EventsEnum.INVOICE_PAID],
-					api_version: "2026-08-27",
+					api_version: "2026-11-26",
 				}),
 			);
 		};
@@ -90,7 +90,7 @@ describe.skipIf(skip !== null)(
 				data: INVOICE_PAID_DATA,
 				object_type: "invoice",
 				object_id: `in_${crypto.randomUUID()}`,
-				api_version: "2026-08-27",
+				api_version: "2026-11-26",
 			});
 			const ids: string[] = [];
 			for (let index = 0; index < count; index++) {

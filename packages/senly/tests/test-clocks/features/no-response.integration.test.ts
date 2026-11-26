@@ -84,7 +84,7 @@ describe.skipIf(skip !== null)(
 					: null;
 			};
 			const pushed = await app.waitFor(intentOf, (intent) =>
-				Boolean(intent?.provider_transaction_id),
+				Boolean(intent?.latest_attempt),
 			);
 			expect(pushed?.test_clock_id).toBe(clock.id);
 			expect(pushed?.status).not.toBe(PaymentIntentStatus.FAILED);
@@ -101,25 +101,31 @@ describe.skipIf(skip !== null)(
 			expect(failed).toMatchObject({
 				id: pushed?.id,
 				status: PaymentIntentStatus.FAILED,
-				last_error: {
-					type: "payment_error",
-					code: "customer_unreachable",
-					message:
-						"M-PESA could not reach the phone, or the customer did not enter a PIN in time.",
-					action:
-						"Show the customer message on the checkout screen and offer a new payment.",
-					agent: {
-						retry: "new_payment",
-						needs_customer: true,
-						instruction: expect.stringContaining("POST /payment_intents"),
+				latest_attempt: {
+					last_error: {
+						type: "payment_error",
+						code: "customer_unreachable",
+						message:
+							"M-PESA could not reach the phone, or the customer did not enter a PIN in time.",
+						action:
+							"Show the customer message on the checkout screen and offer a new attempt.",
+						agent: {
+							retry: "new_attempt",
+							needs_customer: true,
+							instruction: expect.stringContaining(
+								"POST /payment_intents/:id/confirm",
+							),
+						},
+						url: "https://senly.dev/docs/errors/customer-unreachable",
+						provider_code: "1037",
+						timestamp: expect.any(String),
 					},
-					url: "https://senly.dev/docs/errors/customer-unreachable",
-					provider_code: "1037",
-					timestamp: expect.any(String),
 				},
 			});
 			const failedEvents = await app.events(EventsEnum.PAYMENT_INTENT_FAILED);
-			expect(failedEvents[0]?.data.error).toEqual(failed?.last_error);
+			expect(failedEvents[0]?.data.error).toEqual(
+				failed?.latest_attempt?.last_error,
+			);
 			expect(
 				(await app.events(EventsEnum.PAYMENT_INTENT_FAILED)).map(
 					(event) => event.object_id,

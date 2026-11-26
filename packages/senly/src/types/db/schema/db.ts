@@ -221,6 +221,16 @@ export type DbDiscountRedemption = InferSelectModel<
 	typeof schema.discountRedemptionSchema
 >;
 export type DbEvent = InferSelectModel<typeof schema.eventSchema>;
+export type DbEventObjectSequence = {
+	object_type: string;
+	object_id: string;
+	last_sequence: number;
+};
+export type DbEventObjectSequenceInsert = Omit<
+	DbEventObjectSequence,
+	"last_sequence"
+> &
+	Partial<Pick<DbEventObjectSequence, "last_sequence">>;
 export type DbIdempotencyRecord = InferSelectModel<
 	typeof schema.idempotencyRecordSchema
 >;

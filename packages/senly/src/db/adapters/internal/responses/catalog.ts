@@ -1,9 +1,12 @@
 import type { Discount } from "@senly/shared";
 
-import { testClockRef } from "@/core/db/adapters/internal/adapter-shared";
+import {
+	objectMode,
+	testClockRef,
+} from "@/core/db/adapters/internal/adapter-shared";
 import type { Discount_Response } from "@/core/db/adapters/internal/adapter-types";
 import { addPrefix, toUnix } from "@/core/db/utils";
-import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
+import { payerDisplayOf } from "@/core/payments/payer-identifier";
 import type {
 	DiscountResponse,
 	PaymentMethodResponse,
@@ -25,6 +28,7 @@ export const customerResponse = (
 	result: DbCustomer,
 	defaultPaymentMethodId: string | null,
 	balance = 0,
+	runningMode?: () => "live" | "test" | "none",
 ) => ({
 	id: addPrefix("customers", result.id),
 	object: "customer" as const,
@@ -44,12 +48,22 @@ export const customerResponse = (
 	deleted_at: toUnix(result.deleted_at),
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
+	mode: objectMode(result.test_clock_id, runningMode),
 	test_clock_id: testClockRef(result.test_clock_id),
 });
 
-export const mapCustomerResponse = (customer: DbCustomer | null, balance = 0) =>
+export const mapCustomerResponse = (
+	customer: DbCustomer | null,
+	balance = 0,
+	runningMode?: () => "live" | "test" | "none",
+) =>
 	customer
-		? customerResponse(customer, customer.payment_method_id ?? null, balance)
+		? customerResponse(
+				customer,
+				customer.payment_method_id ?? null,
+				balance,
+				runningMode,
+			)
 		: null;
 
 export const storedDunning = (value: unknown): DunningOverride | null =>
@@ -128,7 +142,7 @@ export const paymentMethodResponse = (result: DbPaymentMethod) => ({
 	customer_id: result.customer_id
 		? addPrefix("customers", result.customer_id)
 		: null,
-	phone_number: phoneNumberOfPayer(result) ?? "",
+	payer: payerDisplayOf(result),
 	provider: result.payment_provider,
 	is_default: result.is_default,
 	metadata: result.metadata as PaymentMethodResponse["metadata"],

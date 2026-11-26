@@ -10,48 +10,77 @@ import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 const intent = partialFake<PaymentIntentResponse>({
 	id: "pi_01a13180-f046-7ed4-968b-28aff8815cfc",
 	amount: 150_000,
+	amount_received: 0,
 	currency: Currency.KES,
-	provider: "DARAJA",
-	phone_number: "254708374149",
-	last_error: null,
+	latest_attempt: null,
+	next_action: null,
 });
 
-const servedWith = (provider: string) =>
-	servePaymentIntent(
+const attempt = (
+	id: string,
+	provider: string,
+	payer_identifier = "254711000222",
+) =>
+	partialFake<PaymentAttemptRecord>({
+		id,
+		payment_intent_id: intent.id,
+		status: "PENDING",
+		provider,
+		network: "mpesa",
+		flow: "PUSH_PROMPT",
+		amount: 150_000,
+		currency: Currency.KES,
+		asset_id: "KES",
+		asset_symbol: "KES",
+		asset_decimals: 2,
+		asset_unit: "cent",
+		asset_amount: 150_000n,
+		payer_type: "phone",
+		payer_identifier,
+		next_action: { type: "approve_on_phone" },
+		last_error: null,
+		receipt_id: null,
+		expires_at: new Date("2026-11-26T12:05:00.000Z"),
+		created_at: new Date("2026-11-26T12:00:00.000Z"),
+	});
+
+const servedWith = (provider: string, expand?: readonly string[]) => {
+	const latest = attempt("pat_01a13180-f046-7ed4-968b-28aff8815cfd", provider);
+	return servePaymentIntent(
 		{
 			internalAdapter: {
-				findLatestPaymentAttempts: async () =>
-					new Map([
-						[
-							intent.id,
-							partialFake<PaymentAttemptRecord>({
-								status: "PENDING",
-								provider,
-								network: "mpesa",
-								payer_identifier: "254711000222",
-								last_error: null,
-							}),
-						],
-					]),
+				findLatestPaymentAttempts: async () => new Map([[intent.id, latest]]),
+				listPaymentAttemptsForIntent: async () => [latest],
 			},
 			paymentRegistry: createTestPaymentRegistry(),
 		},
 		intent,
+		{ expand },
 	);
+};
 
 describe("a served KES 1,500 payment intent", () => {
-	test("returns provider DARAJA and the phone number of its live attempt", async () => {
-		expect(await servedWith("DARAJA")).toMatchObject({
+	test("exposes latest_attempt with masked payer and next_action", async () => {
+		const served = await servedWith("DARAJA");
+		expect(served).toMatchObject({
 			amount: 150_000,
-			provider: "DARAJA",
-			phone_number: "254711000222",
+			latest_attempt: {
+				id: "pat_01a13180-f046-7ed4-968b-28aff8815cfd",
+				object: "payment_attempt",
+				network: "mpesa",
+				flow: "PUSH_PROMPT",
+				payer: { type: "phone", display: "07••••0222" },
+			},
+			next_action: { type: "approve_on_phone" },
 		});
+		expect(served.attempts).toBeUndefined();
 	});
 
-	test("keeps its own provider and phone number when the attempt ran on a provider the 2026-08-27 version never published", async () => {
-		expect(await servedWith("FUTURE_RAIL")).toMatchObject({
-			provider: "DARAJA",
-			phone_number: "254708374149",
-		});
+	test("populates attempts when expand includes attempts", async () => {
+		const served = await servedWith("DARAJA", ["attempts"]);
+		expect(served.attempts).toHaveLength(1);
+		expect(served.attempts?.[0]?.id).toBe(
+			"pat_01a13180-f046-7ed4-968b-28aff8815cfd",
+		);
 	});
 });

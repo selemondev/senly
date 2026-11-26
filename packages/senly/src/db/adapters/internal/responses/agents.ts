@@ -38,7 +38,7 @@ export const agentAuthorizationPolicyResponse = (
 	name: result.name,
 	active: result.active,
 	max_amount: result.max_amount,
-	// SAFETY: the 2026-08-27 policy request schemas only accept published provider ids.
+	// SAFETY: the 2026-11-26 policy request schemas only accept published provider ids.
 	allowed_providers:
 		result.allowed_providers as AgentAuthorizationPolicyResponse["allowed_providers"],
 	required_approvals: result.required_approvals,

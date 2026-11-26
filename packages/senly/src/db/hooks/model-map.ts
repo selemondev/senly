@@ -77,6 +77,8 @@ import type {
 	DbDiscountRedemptionInsert,
 	DbEvent,
 	DbEventInsert,
+	DbEventObjectSequence,
+	DbEventObjectSequenceInsert,
 	DbIdempotencyRecord,
 	DbIdempotencyRecordInsert,
 	DbInvoice,
@@ -363,6 +365,11 @@ export type ModelMap = {
 		select: DbEvent;
 		insert: DbEventInsert;
 		update: DefaultUpdate<DbEventInsert>;
+	};
+	event_object_sequences: {
+		select: DbEventObjectSequence;
+		insert: DbEventObjectSequenceInsert;
+		update: DefaultUpdate<DbEventObjectSequenceInsert>;
 	};
 	idempotency_records: {
 		select: DbIdempotencyRecord;

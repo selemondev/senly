@@ -77,7 +77,7 @@ const webhookEndpointExample = {
 	enabled_events: ["payment_intent.succeeded", "invoice.paid"],
 	is_active: true,
 	event_shape: "snapshot",
-	api_version: "2026-08-27",
+	api_version: "2026-11-26",
 	metadata: {},
 	shared_secret: true,
 	previous_secret_expires_at: null,
@@ -331,7 +331,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 										api_version: {
 											type: "string",
 											description:
-												"A version Senly ships, e.g. '2026-08-27'; any other value is refused with INVALID_API_VERSION. Stored on the endpoint and returned in its api_version. Deliveries carry the api_version of the event itself, so this value does not change what the receiver gets.",
+												"A version Senly ships, e.g. '2026-11-26'; any other value is refused with INVALID_API_VERSION. Stored on the endpoint and returned in its api_version. Deliveries carry the api_version of the event itself, so this value does not change what the receiver gets.",
 										},
 										metadata: {
 											type: "object",
@@ -350,7 +350,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 									description: "Production listener",
 									enabled_events: ["payment_intent.succeeded", "invoice.paid"],
 									event_shape: "snapshot",
-									api_version: "2026-08-27",
+									api_version: "2026-11-26",
 									secret: "generate",
 								},
 							},
@@ -1083,7 +1083,7 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 										api_version: {
 											type: "string",
 											description:
-												"A version Senly ships, e.g. '2026-08-27'; any other value is refused with INVALID_API_VERSION. Stored on the endpoint only: deliveries carry the api_version of the event itself, so this value does not change what the receiver gets.",
+												"A version Senly ships, e.g. '2026-11-26'; any other value is refused with INVALID_API_VERSION. Stored on the endpoint only: deliveries carry the api_version of the event itself, so this value does not change what the receiver gets.",
 										},
 										metadata: {
 											type: "object",

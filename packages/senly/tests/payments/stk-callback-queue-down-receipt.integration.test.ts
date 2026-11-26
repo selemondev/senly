@@ -430,8 +430,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				stored: [{ outcome: "failed", http_status: 500, keepsReceipt: true }],
 				status: PaymentIntentStatus.SUCCEEDED,
 			});
+			const receiptOf = async (id: string) =>
+				stkReceiptNumber(
+					(await kit.internalAdapter.findLatestPaymentAttempts([id])).get(id)!,
+				);
 			expect(
-				stkReceiptNumber(settled!),
+				await receiptOf(intentId),
 				"the status query settles without the unconfirmed receipt",
 			).toBeNull();
 			expect(issuedQueries).toEqual([receipt]);
@@ -442,9 +446,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				checkout,
 				merchant,
 			);
-			const verified =
-				await kit.internalAdapter.findPaymentIntentById(intentId);
-			expect(stkReceiptNumber(verified!)).toBe(receipt);
+			expect(await receiptOf(intentId)).toBe(receipt);
 		});
 
 		const driveCallbackRetries = async (
@@ -513,15 +515,20 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await runQueued(checkout, merchant);
 			const settled = await kit.internalAdapter.findPaymentIntentById(intentId);
 
-			const pendingReceipt = settled ? stkReceiptNumber(settled) : null;
+			const pendingReceipt = stkReceiptNumber(
+				(await kit.internalAdapter.findLatestPaymentAttempts([intentId])).get(
+					intentId,
+				)!,
+			);
 			await deliverStatusResult(
 				`oc_${issuedQueries.length}`,
 				completedResult(receipt),
 				checkout,
 				merchant,
 			);
-			const confirmed =
-				await kit.internalAdapter.findPaymentIntentById(intentId);
+			const confirmedAttempt = (
+				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
+			).get(intentId);
 
 			expect({
 				answered,
@@ -529,7 +536,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				callbackStillQueued,
 				status: settled?.status,
 				pendingReceipt,
-				receipt: confirmed ? stkReceiptNumber(confirmed) : null,
+				receipt: confirmedAttempt ? stkReceiptNumber(confirmedAttempt) : null,
 			}).toEqual({
 				answered: 200,
 				duringOutage: PaymentIntentStatus.PROCESSING,
@@ -628,7 +635,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					checkout,
 					merchant,
 				);
-				const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+				const after = (
+					await kit.internalAdapter.findLatestPaymentAttempts([intentId])
+				).get(intentId);
 
 				expect(outcome.matched).toBe(false);
 				expect(stkReceiptNumber(after!)).toBeNull();
@@ -643,9 +652,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			queueDown = false;
 			await settleThroughStatusQuery(intentId, checkout, merchant);
 			const settled = await kit.internalAdapter.findPaymentIntentById(intentId);
+			const settledAttempt = (
+				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
+			).get(intentId);
 
 			expect(settled?.status).toBe(PaymentIntentStatus.SUCCEEDED);
-			expect(stkReceiptNumber(settled!)).toBeNull();
+			expect(stkReceiptNumber(settledAttempt!)).toBeNull();
 			expect(issuedQueries).toEqual([]);
 		});
 
@@ -680,7 +692,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				checkout,
 				merchant,
 			);
-			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+			const after = (
+				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
+			).get(intentId);
 
 			expect(stkReceiptNumber(after!)).toBeNull();
 		});
@@ -756,13 +770,16 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			failTransactionStatus = true;
 			await settleThroughStatusQuery(intentId, checkout, merchant);
 			const settled = await kit.internalAdapter.findPaymentIntentById(intentId);
+			const settledAttempt = (
+				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
+			).get(intentId);
 			const { rows: events } = await kit.pool.query<{ type: string }>(
 				"select type from events where type = 'payment_intent.succeeded'",
 			);
 
 			expect(settled?.status).toBe(PaymentIntentStatus.SUCCEEDED);
 			expect(events).toHaveLength(1);
-			expect(stkReceiptNumber(settled!)).toBeNull();
+			expect(stkReceiptNumber(settledAttempt!)).toBeNull();
 			expect(scheduled.map((job) => job.delay)).toEqual([5 * 60_000]);
 
 			failTransactionStatus = false;
@@ -773,8 +790,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				checkout,
 				merchant,
 			);
-			const verified =
-				await kit.internalAdapter.findPaymentIntentById(intentId);
+			const verified = (
+				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
+			).get(intentId);
 			expect(stkReceiptNumber(verified!)).toBe(receipt);
 		});
 
@@ -813,7 +831,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				checkout,
 				merchant,
 			);
-			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+			const after = (
+				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
+			).get(intentId);
 
 			expect(issuedQueries[0]).toBe(receipt);
 			expect(stkReceiptNumber(after!)).toBe(receipt);
@@ -833,7 +853,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				if (delay === null) break;
 				delays.push(delay);
 			}
-			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+			const after = (
+				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
+			).get(intentId);
 
 			expect(delays).toEqual([
 				5 * 60_000,

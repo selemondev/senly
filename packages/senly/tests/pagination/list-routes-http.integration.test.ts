@@ -35,7 +35,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				appName: "Acme",
 				baseURL: BASE,
 				tunnelURL: "",
-				version: "2026-08-27",
+				version: "2026-11-26",
 				adapter: database.adapter,
 				internalAdapter: database.internalAdapter,
 				runtimeEvents: { emit: <T>(value: T) => value },
@@ -48,7 +48,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					appName: "Acme",
 					baseURL: "https://api.acme.test",
 					basePath: BASE_PATH,
-					version: "2026-08-27",
+					version: "2026-11-26",
 					rateLimit: { enabled: false },
 				},
 			} as unknown as PaymentContext;
@@ -76,7 +76,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				await database.pool.query(
 					`insert into events
 					   (id, type, data, api_version, idempotency_key, delivery_count, created_at)
-					 values ($1, 'customer.created', '{}', '2026-08-27', $2, 0, $3)`,
+					 values ($1, 'customer.created', '{}', '2026-11-26', $2, 0, $3)`,
 					[
 						id,
 						`evt-key-${id}`,

@@ -2,7 +2,7 @@ import { ApiError, SenlyError } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import { type Currency, currencyExponent } from "@senly/shared";
 
-import { PUBLISHED_CURRENCY } from "@/core/schemas/versions/2026-08-27/api/published-currency";
+import { PUBLISHED_CURRENCY } from "@/core/schemas/versions/2026-11-26/api/published-currency";
 
 import {
 	type AttemptFlow,
@@ -81,7 +81,10 @@ export interface PaymentMethodRouter {
 		provider: string,
 		currency: string,
 	): ProviderAmountRules | null;
-	byNetwork(network: string): NetworkOwner | null;
+	byNetwork(
+		network: string,
+		scope?: { testClock?: boolean },
+	): NetworkOwner | null;
 	byInboundPath(
 		method: string,
 		path: string,
@@ -278,13 +281,24 @@ export const createPaymentMethodRouter = (
 	);
 
 	const networks = new Map<string, NetworkOwner>();
+	const testClockNetworks = new Map<string, NetworkOwner>();
 	const streams = new Map<string, PaymentProviderAdapter>();
 	for (const adapter of members.live) {
 		for (const network of adapter.describe().networks) {
-			networks.set(network.id, Object.freeze({ adapter, network }));
+			const owner = Object.freeze({ adapter, network });
+			networks.set(network.id, owner);
+			testClockNetworks.set(network.id, owner);
 		}
 		for (const stream of adapter.observe?.streams() ?? []) {
 			streams.set(streamKey(adapter.id, stream.id), adapter);
+		}
+	}
+	for (const adapter of members.twins) {
+		if (liveIds.has(adapter.id)) continue;
+		for (const network of adapter.describe().networks) {
+			if (!testClockNetworks.has(network.id)) {
+				testClockNetworks.set(network.id, Object.freeze({ adapter, network }));
+			}
 		}
 	}
 	const inboundTable = (adapters: readonly PaymentProviderAdapter[]) =>
@@ -395,7 +409,8 @@ export const createPaymentMethodRouter = (
 			currency: string,
 		): ProviderAmountRules | null =>
 			providerRules.get(providerCurrencyKey(provider, currency)) ?? null,
-		byNetwork: (network: string) => networks.get(network) ?? null,
+		byNetwork: (network: string, scope?: { testClock?: boolean }) =>
+			(scope?.testClock ? testClockNetworks : networks).get(network) ?? null,
 		byInboundPath: (
 			method: string,
 			path: string,

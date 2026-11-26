@@ -30,7 +30,7 @@ describe.skipIf(skip !== null)(
 			const body = {
 				url: `https://hooks.example.com/shape/${crypto.randomUUID()}`,
 				enabled_events: [EventsEnum.INVOICE_PAID],
-				api_version: "2026-08-27",
+				api_version: "2026-11-26",
 				event_shape: eventShape,
 			};
 			const created = await app.request<EndpointResponse>(
@@ -48,7 +48,7 @@ describe.skipIf(skip !== null)(
 				data: INVOICE_PAID_DATA,
 				object_type: objectId ? "invoice" : undefined,
 				object_id: objectId,
-				api_version: "2026-08-27",
+				api_version: "2026-11-26",
 			});
 
 		const payloadsOf = async (endpointId: string) => {

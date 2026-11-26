@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 
-import { customerCreateSchema } from "@/core/schemas/versions/2026-08-27/api/customer.schema";
-import { priceCreateSchema } from "@/core/schemas/versions/2026-08-27/api/price.schema";
-import { subscriptionCreateRequestSchema } from "@/core/schemas/versions/2026-08-27/api/subscription.schema";
+import { customerCreateSchema } from "@/core/schemas/versions/2026-11-26/api/customer.schema";
+import { priceCreateSchema } from "@/core/schemas/versions/2026-11-26/api/price.schema";
+import { subscriptionCreateRequestSchema } from "@/core/schemas/versions/2026-11-26/api/subscription.schema";
 
 const nested = (levels: number): Record<string, unknown> => {
 	let value: unknown = "leaf";

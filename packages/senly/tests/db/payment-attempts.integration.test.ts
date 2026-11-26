@@ -41,6 +41,7 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -120,7 +121,7 @@ type Stores = { adapter: DBAdapter; internalAdapter: InternalAdapter };
 
 const storesFor = (runtime: DatabaseRuntime): Stores => {
 	// SAFETY: these tests call only payment attempt methods and transactions, which read no other option.
-	const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+	const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 	const adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
 	return { adapter, internalAdapter: createInternalAdapter(adapter) };
 };

@@ -14,8 +14,8 @@ const context = {
 	appName: "Billing",
 	baseURL: "",
 	tunnelURL: "",
-	version: "2026-08-27",
-	options: { version: "2026-08-27" },
+	version: "2026-11-26",
+	options: { version: "2026-11-26" },
 	runtimeEvents: { emit: (event: unknown) => event },
 } as unknown as PaymentContext;
 

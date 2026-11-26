@@ -38,6 +38,10 @@ import type {
 	CoreEventInput,
 	CreateEventInput,
 } from "@/core/db/adapters/internal/adapter-event-types";
+import {
+	attemptProviderMetadata,
+	attemptProviderTransactionId,
+} from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -51,6 +55,7 @@ import {
 	settleMatchedAttempt,
 	settleUnsolicitedAttempt,
 } from "@/core/payments/attempts/attempt-rounds";
+import { readIntentProviderState } from "@/core/payments/attempts/intent-provider-state";
 import {
 	C2B_STATUS_QUERY_AT_MS,
 	FINAL_CHECK_AT_MS,
@@ -178,21 +183,22 @@ export const C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES = [
 
 const isC2BMutablePaymentIntent = (
 	paymentIntent: PaymentIntentResponse,
+	providerTransactionId: string | null,
 ): boolean =>
 	C2B_MUTABLE_PAYMENT_INTENT_STATUSES.includes(
 		paymentIntent.status as (typeof C2B_MUTABLE_PAYMENT_INTENT_STATUSES)[number],
-	) && !paymentIntent.provider_transaction_id;
+	) && !providerTransactionId;
 
 const getInvoicePaymentDescription = (invoice: InvoiceResponse) =>
 	invoice.description ?? `Payment for invoice ${invoice.number}`;
 
 const paymentIntentNeedsC2BUpdate = (
 	paymentIntent: PaymentIntentResponse,
+	storedPhone: string,
 	invoice: InvoiceResponse,
 	phoneNumber: string,
 ) =>
-	(toKenyanPhoneNumber(paymentIntent.phone_number) ??
-		paymentIntent.phone_number) !== phoneNumber ||
+	(toKenyanPhoneNumber(storedPhone) ?? storedPhone) !== phoneNumber ||
 	paymentIntent.amount !== invoice.amount_due ||
 	paymentIntent.description !== getInvoicePaymentDescription(invoice);
 
@@ -201,6 +207,7 @@ type InvoicePaymentIntentEnsureResult = {
 	created: boolean;
 	updated: boolean;
 	previousPaymentIntent?: PaymentIntentResponse;
+	previousPhoneNumber?: string;
 	canceledPaymentIntent?: PaymentIntentResponse;
 };
 
@@ -216,13 +223,21 @@ export const ensureInvoicePaymentIntent = async (
 		: null;
 
 	if (existingPaymentIntent) {
+		const existingState = await readIntentProviderState(
+			internalAdapter,
+			existingPaymentIntent.id,
+		);
 		if (
 			invoice.status === InvoiceStatus.OPEN &&
-			isC2BMutablePaymentIntent(existingPaymentIntent)
+			isC2BMutablePaymentIntent(
+				existingPaymentIntent,
+				existingState.provider_transaction_id,
+			)
 		) {
 			if (
 				!paymentIntentNeedsC2BUpdate(
 					existingPaymentIntent,
+					existingState.phone_number,
 					invoice,
 					phoneNumber,
 				)
@@ -248,6 +263,7 @@ export const ensureInvoicePaymentIntent = async (
 				created: false,
 				updated: true,
 				previousPaymentIntent: existingPaymentIntent,
+				previousPhoneNumber: existingState.phone_number,
 			};
 		}
 	}
@@ -441,9 +457,13 @@ const claimStkC2BReceipt = async (
 		await ctx.context.internalAdapter.findPaymentIntentByProviderTransactionId(
 			receipt.provider_transaction_id,
 		);
+	const recordedProvider = recordedBy
+		? ((await ctx.context.internalAdapter.findPaymentIntentPayer(recordedBy.id))
+				?.provider ?? "DARAJA")
+		: null;
 	const paymentIntentId =
 		recordedBy?.status === PaymentIntentStatus.SUCCEEDED &&
-		recordedBy.provider === "DARAJA"
+		recordedProvider === "DARAJA"
 			? recordedBy.id
 			: await findStkPaymentIntentForReceipt(ctx.context.adapter, receipt, [
 					PaymentIntentStatus.SUCCEEDED,
@@ -456,14 +476,21 @@ const claimStkC2BReceipt = async (
 	if (!claimed) return null;
 	const paymentIntent =
 		await ctx.context.internalAdapter.findPaymentIntentById(paymentIntentId);
-	if (paymentIntent && !stkReceiptNumber(paymentIntent)) {
-		await ctx.context.internalAdapter.updatePaymentIntent(paymentIntent.id, {
-			provider_metadata: {
-				// SAFETY: payment intent provider_metadata is a JSON object column or null.
-				...(paymentIntent.provider_metadata as Record<string, unknown> | null),
-				provider_receipt_number: receipt.provider_transaction_id,
-			},
-		});
+	if (paymentIntent) {
+		const intentState = await readIntentProviderState(
+			ctx.context.internalAdapter,
+			paymentIntent.id,
+		);
+		if (
+			!stkReceiptNumber({ provider_metadata: intentState.provider_metadata })
+		) {
+			await ctx.context.internalAdapter.updatePaymentIntent(paymentIntent.id, {
+				provider_metadata: {
+					...intentState.provider_metadata,
+					provider_receipt_number: receipt.provider_transaction_id,
+				},
+			});
+		}
 	}
 	await announceLinkedPaymentReceipt(ctx.context, claimed, {
 		apiVersion: ctx.context.version,
@@ -650,9 +677,15 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 				if (!paysInvoice) {
 					return keepC2BPaymentUnmatched(ctx, result, invoice, existingReceipt);
 				}
+				const recordedState = recordedPaymentIntent
+					? await readIntentProviderState(
+							ctx.context.internalAdapter,
+							recordedPaymentIntent.id,
+						)
+					: null;
 				const recordedSucceeded =
 					recordedPaymentIntent?.status === PaymentIntentStatus.SUCCEEDED &&
-					recordedPaymentIntent.provider_transaction_id ===
+					recordedState?.provider_transaction_id ===
 						result.callback.transaction_id;
 
 				const ensureResult: InvoicePaymentIntentEnsureResult =
@@ -716,7 +749,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 							payment_intent: paymentIntent,
 							previous_attributes: {
 								amount: ensureResult.previousPaymentIntent?.amount,
-								phone_number: ensureResult.previousPaymentIntent?.phone_number,
+								phone_number: ensureResult.previousPhoneNumber,
 								description: ensureResult.previousPaymentIntent?.description,
 							},
 						},
@@ -764,9 +797,16 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 							await ctx.context.internalAdapter.findPaymentIntentById(
 								paymentIntent.id,
 							);
+						const currentState = current
+							? await readIntentProviderState(
+									ctx.context.internalAdapter,
+									current.id,
+								)
+							: null;
 						if (
 							current?.status !== PaymentIntentStatus.SUCCEEDED ||
-							current.provider_transaction_id !== result.callback.transaction_id
+							currentState?.provider_transaction_id !==
+								result.callback.transaction_id
 						) {
 							throw new ApiError(
 								`Payment intent '${paymentIntent.id}' cannot be completed from its current state.`,
@@ -809,8 +849,12 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 					events.push(succeededEvent());
 				} else if (
 					paymentIntent.status === PaymentIntentStatus.SUCCEEDED &&
-					paymentIntent.provider_transaction_id ===
-						result.callback.transaction_id &&
+					(
+						await readIntentProviderState(
+							ctx.context.internalAdapter,
+							paymentIntent.id,
+						)
+					).provider_transaction_id === result.callback.transaction_id &&
 					!(await ctx.context.internalAdapter.findEventByIdempotencyKey(
 						generateEventIdempotencyKey(
 							EventsEnum.PAYMENT_INTENT_SUCCEEDED,
@@ -957,10 +1001,15 @@ const schedulePaybillPromptChecks = async (
 	paymentIntent: PaymentIntentResponse | null,
 	transactionId: string,
 ) => {
-	if (
-		!ctx.context.internalQueues ||
-		paymentIntent?.provider_transaction_id !== transactionId
-	) {
+	if (!ctx.context.internalQueues || !paymentIntent) {
+		return;
+	}
+	const latestAttempt = (
+		await ctx.context.internalAdapter.findLatestPaymentAttempts([
+			paymentIntent.id,
+		])
+	).get(paymentIntent.id);
+	if (attemptProviderTransactionId(latestAttempt) !== transactionId) {
 		return;
 	}
 	await scheduleStkPromptChargeChecks(
@@ -1071,17 +1120,22 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 						)
 					: null;
 
+				const intentState = await readIntentProviderState(
+					ctx.context.internalAdapter,
+					paymentIntent.id,
+				);
 				const step = providerAmountStep(
 					ctx.context.paymentRegistry.router(),
-					paymentIntent.provider,
+					intentState.provider,
 					paymentIntent.currency,
 				);
 				if (paymentIntent.status === PaymentIntentStatus.SUCCEEDED) {
 					const sameTransaction =
-						(paymentIntent.provider_transaction_id ===
+						(intentState.provider_transaction_id ===
 							result.callback.transaction_id ||
-							stkReceiptNumber(paymentIntent) ===
-								result.callback.transaction_id) &&
+							stkReceiptNumber({
+								provider_metadata: intentState.provider_metadata,
+							}) === result.callback.transaction_id) &&
 						isOnAmountStep(result.callback.transaction_amount, step) &&
 						quantizeToAmountStep(paymentIntent.amount, step) ===
 							result.callback.transaction_amount;
@@ -1121,13 +1175,18 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 						verified.id,
 						paymentIntent.id,
 					);
-					if (claimed && !stkReceiptNumber(paymentIntent)) {
+					if (
+						claimed &&
+						!stkReceiptNumber({
+							provider_metadata: intentState.provider_metadata,
+						})
+					) {
 						await ctx.context.internalAdapter.updatePaymentIntent(
 							paymentIntent.id,
 							{
 								provider_metadata: {
 									...existingProviderMetadata.parse(
-										paymentIntent.provider_metadata,
+										intentState.provider_metadata,
 									),
 									provider_receipt_number: claimed.provider_transaction_id,
 								},
@@ -1182,7 +1241,7 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 				let paymentIntentSucceeded = false;
 				let settledAttemptId: string | null = null;
 				const settledMetadata = {
-					...existingProviderMetadata.parse(paymentIntent.provider_metadata),
+					...existingProviderMetadata.parse(intentState.provider_metadata),
 					...c2bPaymentMetadata(result.callback),
 					provider_receipt_number: result.callback.transaction_id,
 				};
@@ -1201,9 +1260,16 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 						await ctx.context.internalAdapter.findPaymentIntentById(
 							paymentIntent.id,
 						);
+					const currentState = current
+						? await readIntentProviderState(
+								ctx.context.internalAdapter,
+								current.id,
+							)
+						: null;
 					if (
 						current?.status !== PaymentIntentStatus.SUCCEEDED ||
-						current.provider_transaction_id !== result.callback.transaction_id
+						currentState?.provider_transaction_id !==
+							result.callback.transaction_id
 					) {
 						throw new ApiError(
 							`Payment intent '${paymentIntent.id}' cannot be completed from its current state.`,
@@ -1253,8 +1319,12 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 					events.push(succeededEvent());
 				} else if (
 					paymentIntent.status === PaymentIntentStatus.SUCCEEDED &&
-					paymentIntent.provider_transaction_id ===
-						result.callback.transaction_id &&
+					(
+						await readIntentProviderState(
+							ctx.context.internalAdapter,
+							paymentIntent.id,
+						)
+					).provider_transaction_id === result.callback.transaction_id &&
 					!(await ctx.context.internalAdapter.findEventByIdempotencyKey(
 						generateEventIdempotencyKey(
 							EventsEnum.PAYMENT_INTENT_SUCCEEDED,
@@ -1614,18 +1684,22 @@ const resolveC2BPaymentPhoneNumber = async (
 ) => {
 	const customer = await internalAdapter.findCustomerById(invoice.customer_id);
 	const invoicePaymentMethod = invoice.payment_method_id
-		? await internalAdapter.findPaymentMethodById(invoice.payment_method_id)
+		? await internalAdapter.findPaymentMethodPayer(invoice.payment_method_id)
 		: null;
 	const customerDefaultPaymentMethod = customer?.default_payment_method
-		? await internalAdapter.findPaymentMethodById(
+		? await internalAdapter.findPaymentMethodPayer(
 				customer.default_payment_method,
 			)
 		: null;
 
 	return (
 		callback.normalized_msisdn ??
-		(invoicePaymentMethod?.phone_number || undefined) ??
-		(customerDefaultPaymentMethod?.phone_number || undefined) ??
+		(invoicePaymentMethod?.payer?.type === "phone"
+			? invoicePaymentMethod.payer.value
+			: undefined) ??
+		(customerDefaultPaymentMethod?.payer?.type === "phone"
+			? customerDefaultPaymentMethod.payer.value
+			: undefined) ??
 		invoice.customer_phone ??
 		customer?.phone_number ??
 		callback.msisdn

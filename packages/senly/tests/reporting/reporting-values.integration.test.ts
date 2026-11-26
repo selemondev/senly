@@ -53,9 +53,9 @@ const createPluginContext = (db: MigratedDatabase) => {
 	const ctx: PaymentContext = {
 		appName: "Acme",
 		baseURL: "https://pay.acme.test",
-		version: "2026-08-27",
+		version: "2026-11-26",
 		options: {
-			version: "2026-08-27",
+			version: "2026-11-26",
 			billingTimeZone: "Africa/Nairobi",
 			invoices: { seller: { name: "Acme Ltd" } },
 		},

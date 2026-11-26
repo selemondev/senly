@@ -11,7 +11,10 @@ import type {
 	EventResponse,
 	EventType,
 } from "@/core/db/adapters/internal/adapter-event-types";
-import { testClockRef } from "@/core/db/adapters/internal/adapter-shared";
+import {
+	objectMode,
+	testClockRef,
+} from "@/core/db/adapters/internal/adapter-shared";
 import type { UnknownRecord } from "@/core/db/adapters/internal/adapter-types";
 import { addPrefix, toUnix } from "@/core/db/utils";
 import type {
@@ -19,7 +22,7 @@ import type {
 	ProviderCallbackResponse,
 	WebhookDeliveryResponse,
 } from "@/core/schemas";
-import { publishedCallbackKindSchema } from "@/core/schemas/versions/2026-08-27/api/published-provider";
+import { publishedCallbackKindSchema } from "@/core/schemas/versions/2026-11-26/api/published-provider";
 import type {
 	PluginHookDeliveryRecord,
 	WebhookEndpointSigningState,
@@ -79,6 +82,7 @@ export const eventResponse = <T extends EventType = EventType>(
 	data: result.data as EventDataFor<T>,
 	object_type: result.object_type,
 	object_id: result.object_id,
+	sequence: result.sequence ?? null,
 	api_version: result.api_version,
 	idempotency_key: result.idempotency_key,
 	delivery_count: result.delivery_count,
@@ -166,6 +170,7 @@ export const webhookEventPayload = <T extends EventType>(
 			: {}),
 		object_type: event.object_type,
 		object_id: event.object_id,
+		sequence: event.sequence,
 		api_version: event.api_version,
 		request_id: event.request_id,
 		timestamp: new Date(event.created_at * 1000).toISOString(),
@@ -235,6 +240,7 @@ export const webhookEndpointSigningState = (
 
 export const emailDeliveryResponse = (
 	result: DbEmailDelivery,
+	runningMode?: () => "live" | "test" | "none",
 ): EmailDeliveryResponse => ({
 	id: addPrefix("email_deliveries", result.id),
 	object: "email_delivery" as const,
@@ -245,6 +251,7 @@ export const emailDeliveryResponse = (
 	provider_message_id: result.provider_message_id,
 	status: result.status as EmailDeliveryStatus,
 	error: result.error,
+	mode: objectMode(result.test_clock_id, runningMode),
 	test_clock_id: testClockRef(result.test_clock_id),
 	// SAFETY: data is written only by recordEmailDelivery, as the object payload of the held email job.
 	data: (result.data ?? null) as UnknownRecord | null,
@@ -282,6 +289,7 @@ const WEBHOOK_DELIVERY_ENVELOPE_KEYS = [
 	"type",
 	"object_type",
 	"object_id",
+	"sequence",
 	"api_version",
 	"request_id",
 	"timestamp",
@@ -317,8 +325,7 @@ export const providerCallbackResponse = (
 	http_status: result.http_status,
 	response_body: result.response_body,
 	outcome: result.outcome as ProviderCallbackOutcome,
-	outcome_code: result.outcome_code,
-	result_code: result.provider_code,
+	outcome_code: result.outcome_code ?? result.provider_code,
 	provider_reference: result.provider_reference,
 	receipt_number: result.receipt_number,
 	amount: result.amount,

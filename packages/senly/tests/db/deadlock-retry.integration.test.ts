@@ -16,13 +16,14 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason as pgUnavailableReason,
 } from "@/test-support/pg-harness";
 
-const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 
 describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 	"a deadlocked transaction is retried",

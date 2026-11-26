@@ -48,7 +48,9 @@ export type SweepOutcome =
 	| { polled: true; action: RecoveryDecision["action"] };
 
 export const sweepIntent = async (
-	intent: Pick<PaymentIntentResponse, "id" | "provider_transaction_id">,
+	intent: Pick<PaymentIntentResponse, "id"> & {
+		provider_transaction_id: string | null;
+	},
 	deps: SweepIntentDeps,
 ): Promise<SweepOutcome> => {
 	if (!deps.queryStatus) {

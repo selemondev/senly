@@ -24,6 +24,7 @@ import { type Metadata } from "@/core/utils/metadata";
 type PaymentMethodsMethodKeys =
 	| "createPaymentMethod"
 	| "findPaymentMethodById"
+	| "findPaymentMethodPayer"
 	| "findPaymentMethodByCustomerPayer"
 	| "updatePaymentMethod"
 	| "attachPaymentMethod"
@@ -88,6 +89,29 @@ export const createPaymentMethodsMethods = (
 			if (!response) return null;
 
 			return paymentMethodResponse(response);
+		},
+
+		findPaymentMethodPayer: async (methodId) => {
+			const response = await findOne("payment_methods", [
+				{ field: "id", value: methodId },
+				{ field: "deleted", value: false },
+			]);
+			if (!response) return null;
+			const payerType =
+				response.payer_type === "phone" || response.payer_type === "address"
+					? response.payer_type
+					: null;
+			return {
+				id: addPrefix("payment_methods", response.id),
+				customer_id: response.customer_id
+					? addPrefix("customers", response.customer_id)
+					: null,
+				provider: response.payment_provider,
+				payer:
+					payerType && response.payer_identifier
+						? { type: payerType, value: response.payer_identifier }
+						: null,
+			};
 		},
 
 		findPaymentMethodByCustomerPayer: async (customerId, payer) => {

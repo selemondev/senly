@@ -5,6 +5,7 @@ import { RefundReason } from "@senly/shared";
 import { INVOICE_LINE_PAGE } from "@/core/db/adapters/internal/adapter-constants";
 import {
 	integerDecimalString,
+	objectMode,
 	testClockRef,
 } from "@/core/db/adapters/internal/adapter-shared";
 import type {
@@ -18,10 +19,6 @@ import {
 } from "@/core/db/adapters/internal/responses/catalog";
 import {
 	attemptLastError,
-	attemptProviderMetadata,
-	attemptProviderTransactionId,
-	resolvedIntentPhone,
-	resolvedIntentProvider,
 	stripIntentInternalMetadata,
 } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
@@ -29,9 +26,18 @@ import {
 	sessionDiscountRefs,
 	subscriptionDiscountIds,
 } from "@/core/discounts/stored-stack";
-import type {
-	InvoiceExternalReference,
-	SubscriptionSeatResponse,
+import type { NextActionBody } from "@/core/payments/contract";
+import { payerDisplayOf } from "@/core/payments/payer-identifier";
+import {
+	type PaymentErrorRegistry,
+	servedPaymentError,
+} from "@/core/payments/provider-errors";
+import {
+	type InvoiceExternalReference,
+	type PaymentAttemptNextAction,
+	type PaymentAttemptResponse,
+	paymentAttemptNextActionSchema,
+	type SubscriptionSeatResponse,
 } from "@/core/schemas";
 import type { PaymentAttemptRecord } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
@@ -100,6 +106,7 @@ export const subscriptionResponse = (
 	result: DbSubscription,
 	items: DbSubscriptionItem[],
 	prices: DbPrice[],
+	runningMode?: () => "live" | "test" | "none",
 ) => {
 	const itemResponses = items.flatMap((item) => {
 		const price = prices.find((p) => p.id === item.price_id);
@@ -149,11 +156,15 @@ export const subscriptionResponse = (
 		resumes_at: toUnix(result.resumes_at),
 		created_at: Math.floor(result.created_at.getTime() / 1000),
 		updated_at: toUnix(result.updated_at),
+		mode: objectMode(result.test_clock_id, runningMode),
 		test_clock_id: testClockRef(result.test_clock_id),
 	};
 };
 
-const invoiceResponse = (result: DbInvoice) => ({
+const invoiceResponse = (
+	result: DbInvoice,
+	runningMode?: () => "live" | "test" | "none",
+) => ({
 	id: addPrefix("invoices", result.id),
 	object: "invoice" as const,
 	number: result.number,
@@ -209,6 +220,7 @@ const invoiceResponse = (result: DbInvoice) => ({
 	marked_uncollectible_at: toUnix(result.marked_uncollectible_at),
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
+	mode: objectMode(result.test_clock_id, runningMode),
 	test_clock_id: testClockRef(result.test_clock_id),
 });
 
@@ -275,8 +287,9 @@ export const findAllInvoiceLines = async (
 export const buildInvoiceResponseWithLines = async (
 	result: DbInvoice,
 	findManyFn: InvoiceLineItemFinder,
+	runningMode?: () => "live" | "test" | "none",
 ) => {
-	const invoice = invoiceResponse(result);
+	const invoice = invoiceResponse(result, runningMode);
 	const lineItems = await findAllInvoiceLines(findManyFn, [
 		{ field: "invoice_id", value: result.id },
 	]);
@@ -290,6 +303,7 @@ export const buildInvoiceResponseWithLines = async (
 export const buildInvoiceResponsesWithLines = async (
 	results: DbInvoice[],
 	findManyFn: InvoiceLineItemFinder,
+	runningMode?: () => "live" | "test" | "none",
 ) => {
 	if (results.length === 0) return [];
 
@@ -310,41 +324,137 @@ export const buildInvoiceResponsesWithLines = async (
 	}
 
 	return results.map((result) => ({
-		...invoiceResponse(result),
+		...invoiceResponse(result, runningMode),
 		lines: lineItemsByInvoiceId.get(result.id) ?? [],
 	}));
+};
+
+const LIVE_ATTEMPT_STATUSES = new Set([
+	"STARTED",
+	"PENDING",
+	"OUTCOME_UNKNOWN",
+]);
+
+export const formatNextAction = (
+	body: NextActionBody,
+	expiresAt: Date | null,
+): PaymentAttemptNextAction => {
+	const expires_at = toUnix(expiresAt);
+	switch (body.type) {
+		case "approve_on_phone":
+			return { type: "approve_on_phone", expires_at };
+		case "pay_with_reference":
+			return {
+				type: "pay_with_reference",
+				network: body.network,
+				account: body.account,
+				reference: body.reference,
+				expires_at,
+			};
+		case "send_transfer":
+			return {
+				type: "send_transfer",
+				network: body.network,
+				asset_id: body.assetId,
+				recipient: body.recipient,
+				amount: body.amount.toString(),
+				payment_uri: body.paymentUri,
+				reference: body.reference,
+				expires_at,
+			};
+	}
+};
+
+export const attemptNextAction = (
+	attempt: Pick<PaymentAttemptRecord, "next_action" | "expires_at">,
+): PaymentAttemptNextAction | null => {
+	if (!attempt.next_action) return null;
+	const parsed = paymentAttemptNextActionSchema.safeParse(attempt.next_action);
+	if (parsed.success) return parsed.data;
+	const withExpiry = paymentAttemptNextActionSchema.safeParse({
+		...attempt.next_action,
+		expires_at: toUnix(attempt.expires_at),
+	});
+	return withExpiry.success ? withExpiry.data : null;
+};
+
+export const paymentAttemptResponse = (
+	attempt: PaymentAttemptRecord,
+	paymentRegistry?: PaymentErrorRegistry,
+): PaymentAttemptResponse => {
+	const rawError = attemptLastError(attempt);
+	const resolvedError =
+		rawError && paymentRegistry
+			? servedPaymentError(
+					paymentRegistry,
+					{ provider: attempt.provider, network: attempt.network },
+					rawError,
+				)
+			: rawError;
+	// SAFETY: servedPaymentError and attemptLastError both return PaymentError matching lastErrorSchema.
+	const lastError = resolvedError as PaymentAttemptResponse["last_error"];
+	return {
+		id: attempt.id,
+		object: "payment_attempt" as const,
+		payment_intent_id: attempt.payment_intent_id,
+		network: attempt.network,
+		flow: attempt.flow,
+		status: attempt.status,
+		amount: attempt.amount,
+		// SAFETY: payment_attempts.currency is validated by the ISO-4217 check constraint.
+		currency: attempt.currency as Currency,
+		asset_id: attempt.asset_id,
+		asset_symbol: attempt.asset_symbol,
+		asset_decimals: attempt.asset_decimals,
+		asset_amount: attempt.asset_amount.toString(),
+		payer: payerDisplayOf(attempt),
+		next_action: attemptNextAction(attempt),
+		last_error: lastError,
+		receipt_id: attempt.receipt_id,
+		expires_at: toUnix(attempt.expires_at),
+		created_at: Math.floor(attempt.created_at.getTime() / 1000),
+		updated_at: toUnix(attempt.updated_at),
+	};
 };
 
 export const paymentIntentResponse = (
 	result: DbPaymentIntent,
 	attempt?: PaymentAttemptRecord,
-) => ({
-	id: addPrefix("payment_intents", result.id),
-	object: "payment_intent" as const,
-	amount: result.amount,
-	currency: result.currency,
-	customer_id: addPrefix("customers", result.customer_id),
-	phone_number: resolvedIntentPhone(result.metadata, attempt),
-	provider: resolvedIntentProvider(result.metadata, attempt),
-	status: result.status,
-	subscription_id: result.subscription_id
-		? addPrefix("subscriptions", result.subscription_id)
-		: null,
-	invoice_id: result.invoice_id
-		? addPrefix("invoices", result.invoice_id)
-		: null,
-	provider_transaction_id: attemptProviderTransactionId(attempt),
-	provider_metadata: attemptProviderMetadata(attempt),
-	idempotency_key: result.idempotency_key,
-	description: result.description,
-	last_error: attemptLastError(attempt),
-	metadata: stripIntentInternalMetadata(result.metadata),
-	completed_at: toUnix(result.completed_at),
-	canceled_at: toUnix(result.canceled_at),
-	created_at: Math.floor(result.created_at.getTime() / 1000),
-	updated_at: toUnix(result.updated_at),
-	test_clock_id: testClockRef(result.test_clock_id),
-});
+	runningMode?: () => "live" | "test" | "none",
+) => {
+	const latestAttempt = attempt ? paymentAttemptResponse(attempt) : null;
+	const nextAction =
+		attempt && LIVE_ATTEMPT_STATUSES.has(attempt.status)
+			? (latestAttempt?.next_action ?? null)
+			: null;
+	return {
+		id: addPrefix("payment_intents", result.id),
+		object: "payment_intent" as const,
+		amount: result.amount,
+		amount_received: Number(result.amount_received ?? 0),
+		// SAFETY: payment_intents.currency is validated by the ISO-4217 check constraint.
+		currency: result.currency as Currency,
+		customer_id: addPrefix("customers", result.customer_id),
+		status: result.status,
+		latest_attempt: latestAttempt,
+		next_action: nextAction,
+		subscription_id: result.subscription_id
+			? addPrefix("subscriptions", result.subscription_id)
+			: null,
+		invoice_id: result.invoice_id
+			? addPrefix("invoices", result.invoice_id)
+			: null,
+		idempotency_key: result.idempotency_key,
+		description: result.description,
+		metadata: stripIntentInternalMetadata(result.metadata),
+		completed_at: toUnix(result.completed_at),
+		canceled_at: toUnix(result.canceled_at),
+		created_at: Math.floor(result.created_at.getTime() / 1000),
+		updated_at: toUnix(result.updated_at),
+		mode: objectMode(result.test_clock_id, runningMode),
+		test_clock_id: testClockRef(result.test_clock_id),
+	};
+};
 
 const publishedRefundReason = (
 	reason: DbRefund["reason"],
@@ -361,7 +471,10 @@ const publishedRefundReason = (
 	}
 };
 
-export const refundResponse = (result: DbRefund): RefundResponse => ({
+export const refundResponse = (
+	result: DbRefund,
+	runningMode?: () => "live" | "test" | "none",
+): RefundResponse => ({
 	id: addPrefix("refunds", result.id),
 	object: "refund" as const,
 	payment_intent_id: addPrefix("payment_intents", result.payment_intent_id),
@@ -386,6 +499,7 @@ export const refundResponse = (result: DbRefund): RefundResponse => ({
 	canceled_at: toUnix(result.canceled_at),
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
+	mode: objectMode(result.test_clock_id, runningMode),
 	test_clock_id: testClockRef(result.test_clock_id),
 });
 

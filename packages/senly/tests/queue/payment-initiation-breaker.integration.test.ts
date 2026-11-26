@@ -253,7 +253,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				before + DARAJA_BREAKER_RESET_MS,
 			);
 			expect(stkPush).not.toHaveBeenCalled();
-			expect(stored?.last_error ?? null).toBeNull();
+			expect(stored?.latest_attempt?.last_error ?? null).toBeNull();
 			expect(stored?.status).toBe(intent.status);
 			expect(
 				await kit.internalAdapter.listPaymentAttemptsForIntent(intent.id),
@@ -299,7 +299,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(failed?.attemptsMade).toBe(1);
 			expect(stkPush).not.toHaveBeenCalled();
 			expect(stored?.status).toBe(PaymentIntentStatus.FAILED);
-			expect(stored?.last_error?.code).toBe("provider_unavailable");
+			expect(stored?.latest_attempt?.last_error?.code).toBe(
+				"provider_unavailable",
+			);
 			expect(
 				await kit.internalAdapter.listPaymentAttemptsForIntent(intent.id),
 			).toMatchObject([
@@ -403,7 +405,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			expect({
 				status: stored?.status,
-				error: stored?.last_error ?? null,
+				error: stored?.latest_attempt?.last_error ?? null,
 				round: currentPromptRound(
 					await readAttemptRound(kit.internalAdapter, intent.id),
 				),

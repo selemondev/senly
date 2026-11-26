@@ -11,9 +11,15 @@ const agentOpenApi = {
 	properties: {
 		retry: {
 			type: "string" as const,
-			enum: ["same_request", "new_payment", "after_wait", "none"],
+			enum: [
+				"same_request",
+				"new_attempt",
+				"new_request",
+				"after_wait",
+				"none",
+			],
 			description:
-				"same_request: send it again; new_payment: create a new payment intent; after_wait: wait wait_seconds first; none: do not retry",
+				"same_request: send it again; new_attempt: confirm a new attempt on the same payment intent; new_request: start a new request; after_wait: wait wait_seconds first; none: do not retry",
 		},
 		wait_seconds: {
 			type: "integer" as const,

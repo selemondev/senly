@@ -201,9 +201,10 @@ describe.skipIf(skip !== null)(
 		};
 
 		const failProviderSide = async (intentId: string) => {
-			const existing =
-				await kit.internalAdapter.findPaymentIntentById(intentId);
-			if (!existing?.provider_transaction_id) {
+			const attempt = (
+				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
+			).get(intentId);
+			if (!attempt?.provider_reference) {
 				await kit.internalAdapter.updatePaymentIntent(intentId, {
 					provider_transaction_id: `ws_CO_${intentId}`,
 				});
