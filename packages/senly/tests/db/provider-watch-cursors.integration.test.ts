@@ -177,5 +177,61 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			);
 			expect(await db.internal.findProviderWatchCursor(key)).toEqual(advanced);
 		});
+
+		it("moves an active cursor to FAILING without changing its position and recovers to ACTIVE on the next advance", async () => {
+			const key = keyFor("pull-fail-recover");
+			const created = await db.internal.advanceProviderWatchCursor(key, {
+				order: 1_700_000_000_000n,
+				token: "window-1",
+			});
+			expect(created.status).toBe("ACTIVE");
+
+			const failing = await db.internal.failProviderWatchCursor(key, {
+				order: 1_699_999_000_000n,
+				token: "ignored-fallback",
+			});
+			expect(failing.status).toBe("FAILING");
+			expect(failing.position).toEqual(created.position);
+
+			const stillFailing = await db.internal.failProviderWatchCursor(key, {
+				order: 1_699_999_000_000n,
+				token: "ignored-fallback",
+			});
+			expect(stillFailing.status).toBe("FAILING");
+			expect(stillFailing.position).toEqual(created.position);
+
+			const recoveredSame = await db.internal.advanceProviderWatchCursor(
+				key,
+				created.position,
+			);
+			expect(recoveredSame.status).toBe("ACTIVE");
+			expect(recoveredSame.position).toEqual(created.position);
+
+			await db.internal.failProviderWatchCursor(key, created.position);
+			const recoveredHigher = await db.internal.advanceProviderWatchCursor(
+				key,
+				{
+					order: 1_700_000_600_000n,
+					token: "window-2",
+				},
+			);
+			expect(recoveredHigher.status).toBe("ACTIVE");
+			expect(recoveredHigher.position).toEqual({
+				order: 1_700_000_600_000n,
+				token: "window-2",
+			});
+		});
+
+		it("creates a FAILING cursor at the fallback position when the first read fails", async () => {
+			const key = keyFor("pull-first-fail");
+			const fallback = {
+				order: 1_700_000_000_000n,
+				token: "",
+			};
+			const failing = await db.internal.failProviderWatchCursor(key, fallback);
+			expect(failing.status).toBe("FAILING");
+			expect(failing.position).toEqual(fallback);
+			expect(await db.internal.findProviderWatchCursor(key)).toEqual(failing);
+		});
 	},
 );

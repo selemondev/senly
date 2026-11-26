@@ -402,6 +402,7 @@ export const recordPulledCallback = async (
 		amount: number;
 		currency: Currency;
 		outcome: SettledProviderCallbackOutcome;
+		provider_event_record_id?: string | null;
 	},
 ): Promise<void> => {
 	const raw = JSON.stringify(input.redactedBody);
@@ -422,6 +423,7 @@ export const recordPulledCallback = async (
 	await recordCallbackOutcome(context, id, {
 		outcome: input.outcome,
 		receipt_number: input.receipt,
+		provider_event_record_id: input.provider_event_record_id,
 		...(await receiptLinks(context, input.provider, input.receipt)),
 	});
 };

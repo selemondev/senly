@@ -33,6 +33,15 @@ export const formatDarajaTimestamp = (epochMs: number): string => {
 	);
 };
 
+export const formatDarajaPullWindowDate = (epochMs: number): string => {
+	const nairobi = new Date(epochMs + NAIROBI_OFFSET_MS);
+	const pad = (value: number) => String(value).padStart(2, "0");
+	return (
+		`${nairobi.getUTCFullYear()}-${pad(nairobi.getUTCMonth() + 1)}-${pad(nairobi.getUTCDate())} ` +
+		`${pad(nairobi.getUTCHours())}:${pad(nairobi.getUTCMinutes())}:${pad(nairobi.getUTCSeconds())}`
+	);
+};
+
 export const parseDarajaDateTime = (value: string): number | null => {
 	const trimmed = value.trim();
 	if (HAS_ZONE.test(trimmed)) {
