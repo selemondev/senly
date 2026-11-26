@@ -1,9 +1,16 @@
 import type {
+	CreditNoteRow,
+	CustomerBalanceTransactionRow,
 	Invariant,
 	InvoiceRow,
 	LedgerLeg,
+	PaymentIntentRow,
+	PaymentReceiptRow,
+	PayoutRow,
+	RefundRow,
 	Snapshot,
 	StatusTransition,
+	SubscriptionRow,
 	Violation,
 } from "./types";
 import { TERMINAL_STATES } from "./types";
@@ -594,13 +601,53 @@ export const perCurrencyConservation: Invariant = {
 	check: (snapshot) => {
 		const legs = snapshot.ledgerLegs;
 		if (!legs) return [];
-		const violations: Violation[] = [...conservation.check(snapshot)];
+		const violations: Violation[] = [];
 		const totals = new Map<string, { debit: number; credit: number }>();
+		const groupTotals = new Map<
+			string,
+			{
+				entryGroupId: string;
+				currency: string;
+				debit: number;
+				credit: number;
+			}
+		>();
 		for (const leg of legs) {
 			const bucket = totals.get(leg.currency) ?? { debit: 0, credit: 0 };
 			if (leg.direction === "DEBIT") bucket.debit += leg.amount;
 			else bucket.credit += leg.amount;
 			totals.set(leg.currency, bucket);
+
+			const groupKey = `${leg.entryGroupId}\0${leg.currency}`;
+			const groupBucket = groupTotals.get(groupKey) ?? {
+				entryGroupId: leg.entryGroupId,
+				currency: leg.currency,
+				debit: 0,
+				credit: 0,
+			};
+			if (leg.direction === "DEBIT") groupBucket.debit += leg.amount;
+			else groupBucket.credit += leg.amount;
+			groupTotals.set(groupKey, groupBucket);
+		}
+		for (const {
+			entryGroupId,
+			currency,
+			debit,
+			credit,
+		} of groupTotals.values()) {
+			if (debit !== credit) {
+				violations.push({
+					invariant: "PER_CURRENCY_CONSERVATION",
+					severity: "CRITICAL",
+					detail: "ledger entry group does not balance for currency",
+					evidence: {
+						entryGroupId,
+						currency,
+						debitTotal: debit,
+						creditTotal: credit,
+					},
+				});
+			}
 		}
 		for (const [currency, { debit, credit }] of totals) {
 			if (debit !== credit) {
@@ -1233,6 +1280,483 @@ export const vatConservationAccrual: Invariant = {
 	},
 };
 
+const NO_CROSS_CURRENCY_ID = "I26_NO_CROSS_CURRENCY_APPLICATION";
+
+export const noCrossCurrencyApplication: Invariant = {
+	id: NO_CROSS_CURRENCY_ID,
+	severity: "CRITICAL",
+	check: (snapshot) => {
+		const violations: Violation[] = [];
+		const invoiceById = new Map<string, InvoiceRow>();
+		for (const invoice of snapshot.invoices ?? []) {
+			invoiceById.set(invoice.id, invoice);
+		}
+		const intentById = new Map<string, PaymentIntentRow>();
+		for (const intent of snapshot.paymentIntents ?? []) {
+			intentById.set(intent.id, intent);
+		}
+		const receiptById = new Map<string, PaymentReceiptRow>();
+		for (const receipt of snapshot.paymentReceipts ?? []) {
+			receiptById.set(receipt.id, receipt);
+		}
+		const refundById = new Map<string, RefundRow>();
+		for (const refund of snapshot.refunds ?? []) {
+			refundById.set(refund.id, refund);
+		}
+		const creditNoteById = new Map<string, CreditNoteRow>();
+		for (const creditNote of snapshot.creditNotes ?? []) {
+			creditNoteById.set(creditNote.id, creditNote);
+		}
+		const cbtById = new Map<string, CustomerBalanceTransactionRow>();
+		for (const cbt of snapshot.customerBalanceTransactions ?? []) {
+			cbtById.set(cbt.id, cbt);
+		}
+		const payoutById = new Map<string, PayoutRow>();
+		for (const payout of snapshot.payouts ?? []) {
+			payoutById.set(payout.id, payout);
+		}
+		const subscriptionById = new Map<string, SubscriptionRow>();
+		for (const subscription of snapshot.subscriptions ?? []) {
+			subscriptionById.set(subscription.id, subscription);
+		}
+
+		const checkedInvoiceIntentPairs = new Set<string>();
+		for (const intent of snapshot.paymentIntents ?? []) {
+			if (!intent.invoiceId || !intent.currency) continue;
+			const invoice = invoiceById.get(intent.invoiceId);
+			if (!invoice?.currency) continue;
+			checkedInvoiceIntentPairs.add(`${invoice.id}\0${intent.id}`);
+			if (intent.currency !== invoice.currency) {
+				violations.push({
+					invariant: NO_CROSS_CURRENCY_ID,
+					severity: "CRITICAL",
+					detail: "payment intent currency does not match its invoice currency",
+					evidence: {
+						paymentIntentId: intent.id,
+						invoiceId: invoice.id,
+						paymentIntentCurrency: intent.currency,
+						invoiceCurrency: invoice.currency,
+					},
+				});
+			}
+		}
+
+		for (const invoice of snapshot.invoices ?? []) {
+			if (!invoice.paymentIntentId || !invoice.currency) continue;
+			const intent = intentById.get(invoice.paymentIntentId);
+			if (!intent?.currency) continue;
+			if (checkedInvoiceIntentPairs.has(`${invoice.id}\0${intent.id}`)) {
+				continue;
+			}
+			if (invoice.currency !== intent.currency) {
+				violations.push({
+					invariant: NO_CROSS_CURRENCY_ID,
+					severity: "CRITICAL",
+					detail:
+						"invoice payment intent currency does not match invoice currency",
+					evidence: {
+						invoiceId: invoice.id,
+						paymentIntentId: intent.id,
+						invoiceCurrency: invoice.currency,
+						paymentIntentCurrency: intent.currency,
+					},
+				});
+			}
+		}
+
+		for (const item of snapshot.invoiceLineItems ?? []) {
+			if (!item.currency) continue;
+			const invoice = invoiceById.get(item.invoiceId);
+			if (!invoice?.currency) continue;
+			if (item.currency !== invoice.currency) {
+				violations.push({
+					invariant: NO_CROSS_CURRENCY_ID,
+					severity: "CRITICAL",
+					detail:
+						"invoice line item currency does not match its invoice currency",
+					evidence: {
+						lineItemId: item.id,
+						invoiceId: invoice.id,
+						lineItemCurrency: item.currency,
+						invoiceCurrency: invoice.currency,
+					},
+				});
+			}
+		}
+
+		for (const creditNote of snapshot.creditNotes ?? []) {
+			const invoice = invoiceById.get(creditNote.invoiceId);
+			if (invoice?.currency && creditNote.currency !== invoice.currency) {
+				violations.push({
+					invariant: NO_CROSS_CURRENCY_ID,
+					severity: "CRITICAL",
+					detail: "credit note currency does not match its invoice currency",
+					evidence: {
+						creditNoteId: creditNote.id,
+						invoiceId: invoice.id,
+						creditNoteCurrency: creditNote.currency,
+						invoiceCurrency: invoice.currency,
+					},
+				});
+			}
+			if (creditNote.refundId) {
+				const refund = refundById.get(creditNote.refundId);
+				if (refund && creditNote.currency !== refund.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail: "credit note currency does not match its refund currency",
+						evidence: {
+							creditNoteId: creditNote.id,
+							refundId: refund.id,
+							creditNoteCurrency: creditNote.currency,
+							refundCurrency: refund.currency,
+						},
+					});
+				}
+			}
+		}
+
+		for (const attempt of snapshot.paymentAttempts ?? []) {
+			if (!attempt.currency) continue;
+			const intent = intentById.get(attempt.paymentIntentId);
+			if (intent?.currency && attempt.currency !== intent.currency) {
+				violations.push({
+					invariant: NO_CROSS_CURRENCY_ID,
+					severity: "CRITICAL",
+					detail:
+						"payment attempt currency does not match its payment intent currency",
+					evidence: {
+						paymentAttemptId: attempt.id,
+						paymentIntentId: intent.id,
+						paymentAttemptCurrency: attempt.currency,
+						paymentIntentCurrency: intent.currency,
+					},
+				});
+			}
+			if (attempt.receiptId) {
+				const receipt = receiptById.get(attempt.receiptId);
+				if (receipt?.currency && attempt.currency !== receipt.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail:
+							"payment attempt currency does not match its payment receipt currency",
+						evidence: {
+							paymentAttemptId: attempt.id,
+							paymentReceiptId: receipt.id,
+							paymentAttemptCurrency: attempt.currency,
+							paymentReceiptCurrency: receipt.currency,
+						},
+					});
+				}
+			}
+		}
+
+		for (const receipt of snapshot.paymentReceipts ?? []) {
+			if (!receipt.currency) continue;
+			if (receipt.paymentIntentId) {
+				const intent = intentById.get(receipt.paymentIntentId);
+				if (intent?.currency && receipt.currency !== intent.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail:
+							"payment receipt currency does not match its payment intent currency",
+						evidence: {
+							paymentReceiptId: receipt.id,
+							paymentIntentId: intent.id,
+							paymentReceiptCurrency: receipt.currency,
+							paymentIntentCurrency: intent.currency,
+						},
+					});
+				}
+			}
+			if (receipt.matchedInvoiceId) {
+				const invoice = invoiceById.get(receipt.matchedInvoiceId);
+				if (invoice?.currency && receipt.currency !== invoice.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail:
+							"payment receipt currency does not match its matched invoice currency",
+						evidence: {
+							paymentReceiptId: receipt.id,
+							invoiceId: invoice.id,
+							paymentReceiptCurrency: receipt.currency,
+							invoiceCurrency: invoice.currency,
+						},
+					});
+				}
+			}
+		}
+
+		for (const refund of snapshot.refunds ?? []) {
+			const intent = intentById.get(refund.paymentIntentId);
+			if (intent?.currency && refund.currency !== intent.currency) {
+				violations.push({
+					invariant: NO_CROSS_CURRENCY_ID,
+					severity: "CRITICAL",
+					detail: "refund currency does not match its payment intent currency",
+					evidence: {
+						refundId: refund.id,
+						paymentIntentId: intent.id,
+						refundCurrency: refund.currency,
+						paymentIntentCurrency: intent.currency,
+					},
+				});
+			}
+		}
+
+		for (const cbt of snapshot.customerBalanceTransactions ?? []) {
+			if (cbt.invoiceId) {
+				const invoice = invoiceById.get(cbt.invoiceId);
+				if (invoice?.currency && cbt.currency !== invoice.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail:
+							"customer balance transaction currency does not match its invoice currency",
+						evidence: {
+							customerBalanceTransactionId: cbt.id,
+							invoiceId: invoice.id,
+							transactionCurrency: cbt.currency,
+							invoiceCurrency: invoice.currency,
+						},
+					});
+				}
+			}
+			if (cbt.paymentIntentId) {
+				const intent = intentById.get(cbt.paymentIntentId);
+				if (intent?.currency && cbt.currency !== intent.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail:
+							"customer balance transaction currency does not match its payment intent currency",
+						evidence: {
+							customerBalanceTransactionId: cbt.id,
+							paymentIntentId: intent.id,
+							transactionCurrency: cbt.currency,
+							paymentIntentCurrency: intent.currency,
+						},
+					});
+				}
+			}
+			if (cbt.refundId) {
+				const refund = refundById.get(cbt.refundId);
+				if (refund && cbt.currency !== refund.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail:
+							"customer balance transaction currency does not match its refund currency",
+						evidence: {
+							customerBalanceTransactionId: cbt.id,
+							refundId: refund.id,
+							transactionCurrency: cbt.currency,
+							refundCurrency: refund.currency,
+						},
+					});
+				}
+			}
+			if (cbt.paymentReceiptId) {
+				const receipt = receiptById.get(cbt.paymentReceiptId);
+				if (receipt?.currency && cbt.currency !== receipt.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail:
+							"customer balance transaction currency does not match its payment receipt currency",
+						evidence: {
+							customerBalanceTransactionId: cbt.id,
+							paymentReceiptId: receipt.id,
+							transactionCurrency: cbt.currency,
+							paymentReceiptCurrency: receipt.currency,
+						},
+					});
+				}
+			}
+			if (cbt.payoutId) {
+				const payout = payoutById.get(cbt.payoutId);
+				if (payout && cbt.currency !== payout.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail:
+							"customer balance transaction currency does not match its payout currency",
+						evidence: {
+							customerBalanceTransactionId: cbt.id,
+							payoutId: payout.id,
+							transactionCurrency: cbt.currency,
+							payoutCurrency: payout.currency,
+						},
+					});
+				}
+			}
+			if (cbt.subscriptionId) {
+				const subscription = subscriptionById.get(cbt.subscriptionId);
+				if (subscription && cbt.currency !== subscription.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail:
+							"customer balance transaction currency does not match its subscription currency",
+						evidence: {
+							customerBalanceTransactionId: cbt.id,
+							subscriptionId: subscription.id,
+							transactionCurrency: cbt.currency,
+							subscriptionCurrency: subscription.currency,
+						},
+					});
+				}
+			}
+		}
+
+		const currenciesByGroup = new Map<string, Set<string>>();
+		for (const leg of snapshot.ledgerLegs ?? []) {
+			const currencies = currenciesByGroup.get(leg.entryGroupId);
+			if (currencies) currencies.add(leg.currency);
+			else currenciesByGroup.set(leg.entryGroupId, new Set([leg.currency]));
+
+			let checkedInvoiceSource = false;
+			if (leg.invoiceId) {
+				const invoice = invoiceById.get(leg.invoiceId);
+				if (invoice?.currency && leg.currency !== invoice.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail: "ledger leg currency does not match its invoice currency",
+						evidence: {
+							entryGroupId: leg.entryGroupId,
+							invoiceId: invoice.id,
+							ledgerCurrency: leg.currency,
+							invoiceCurrency: invoice.currency,
+						},
+					});
+				}
+				checkedInvoiceSource = leg.invoiceId === leg.sourceId;
+			}
+
+			if (leg.sourceType === "payment_intent") {
+				const intent = intentById.get(leg.sourceId);
+				if (intent?.currency && leg.currency !== intent.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail:
+							"ledger leg currency does not match its payment intent currency",
+						evidence: {
+							entryGroupId: leg.entryGroupId,
+							paymentIntentId: intent.id,
+							ledgerCurrency: leg.currency,
+							paymentIntentCurrency: intent.currency,
+						},
+					});
+				}
+			} else if (leg.sourceType === "refund") {
+				const refund = refundById.get(leg.sourceId);
+				if (refund && leg.currency !== refund.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail: "ledger leg currency does not match its refund currency",
+						evidence: {
+							entryGroupId: leg.entryGroupId,
+							refundId: refund.id,
+							ledgerCurrency: leg.currency,
+							refundCurrency: refund.currency,
+						},
+					});
+				}
+			} else if (leg.sourceType === "credit_note") {
+				const creditNote = creditNoteById.get(leg.sourceId);
+				if (creditNote && leg.currency !== creditNote.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail:
+							"ledger leg currency does not match its credit note currency",
+						evidence: {
+							entryGroupId: leg.entryGroupId,
+							creditNoteId: creditNote.id,
+							ledgerCurrency: leg.currency,
+							creditNoteCurrency: creditNote.currency,
+						},
+					});
+				}
+			} else if (leg.sourceType === "customer_balance_transaction") {
+				const cbt = cbtById.get(leg.sourceId);
+				if (cbt && leg.currency !== cbt.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail:
+							"ledger leg currency does not match its customer balance transaction currency",
+						evidence: {
+							entryGroupId: leg.entryGroupId,
+							customerBalanceTransactionId: cbt.id,
+							ledgerCurrency: leg.currency,
+							transactionCurrency: cbt.currency,
+						},
+					});
+				}
+			} else if (
+				leg.sourceType === "payout" ||
+				leg.sourceType === "payout_fee"
+			) {
+				const payout = payoutById.get(leg.sourceId);
+				if (payout && leg.currency !== payout.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail: "ledger leg currency does not match its payout currency",
+						evidence: {
+							entryGroupId: leg.entryGroupId,
+							payoutId: payout.id,
+							ledgerCurrency: leg.currency,
+							payoutCurrency: payout.currency,
+						},
+					});
+				}
+			} else if (
+				!checkedInvoiceSource &&
+				INVOICE_DIRECT_VAT_SOURCE_TYPES.has(leg.sourceType)
+			) {
+				const invoice = invoiceById.get(leg.sourceId);
+				if (invoice?.currency && leg.currency !== invoice.currency) {
+					violations.push({
+						invariant: NO_CROSS_CURRENCY_ID,
+						severity: "CRITICAL",
+						detail: "ledger leg currency does not match its invoice currency",
+						evidence: {
+							entryGroupId: leg.entryGroupId,
+							invoiceId: invoice.id,
+							ledgerCurrency: leg.currency,
+							invoiceCurrency: invoice.currency,
+						},
+					});
+				}
+			}
+		}
+		for (const [entryGroupId, currencies] of currenciesByGroup) {
+			if (currencies.size > 1) {
+				violations.push({
+					invariant: NO_CROSS_CURRENCY_ID,
+					severity: "CRITICAL",
+					detail: "ledger entry group mixes currencies",
+					evidence: {
+						entryGroupId,
+						currencies: [...currencies].sort(),
+					},
+				});
+			}
+		}
+
+		return violations;
+	},
+};
+
 export const ALL_INVARIANTS: readonly Invariant[] = [
 	conservation,
 	oneToOneSettlement,
@@ -1249,6 +1773,8 @@ export const ALL_INVARIANTS: readonly Invariant[] = [
 	vatConservationCash,
 	vatConservationAccrual,
 	balanceRederivation,
+	perCurrencyConservation,
+	noCrossCurrencyApplication,
 ];
 
 export const checkInvariants = (

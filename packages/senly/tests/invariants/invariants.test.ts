@@ -5,6 +5,7 @@ import {
 	assertInvariants,
 	balanceRederivation,
 	checkInvariants,
+	noCrossCurrencyApplication,
 	perCurrencyConservation,
 	vatBasisStamped,
 	vatConservationAccrual,
@@ -183,12 +184,14 @@ describe("invariant spec", () => {
 			"I23_VAT_CONSERVATION_CASH",
 			"I24_VAT_CONSERVATION_ACCRUAL",
 			"I25_BALANCE_REDERIVATION",
+			"I26_NO_CROSS_CURRENCY_APPLICATION",
 			"I2_ONE_TO_ONE_SETTLEMENT",
 			"I3_TERMINAL_MONOTONICITY",
 			"I4_IDEMPOTENCY",
 			"I5_INTEGER_MONEY",
 			"I6_INVOICE_ARITHMETIC",
 			"I7_BENEFIT_NON_DOUBLE_ISSUE",
+			"PER_CURRENCY_CONSERVATION",
 		]);
 	});
 
@@ -1756,5 +1759,520 @@ describe("I22 BALANCE REDERIVATION", () => {
 		]);
 		expect(violations[0]!.detail).toContain("cus_high");
 		expect(violations[1]!.detail).toContain("cus_low");
+	});
+});
+
+describe("I26 — noCrossCurrencyApplication", () => {
+	const multiCurrencySnapshot = (): Snapshot => ({
+		invoices: [
+			{
+				id: "in_kes",
+				subtotal: 1000,
+				tax: 160,
+				discount: 0,
+				total: 1160,
+				amountPaid: 1160,
+				amountDue: 0,
+				status: "PAID",
+				currency: "KES",
+				paymentIntentId: "pi_kes",
+			},
+			{
+				id: "in_usd",
+				subtotal: 2000,
+				tax: 0,
+				discount: 0,
+				total: 2000,
+				amountPaid: 2000,
+				amountDue: 0,
+				status: "PAID",
+				currency: "USD",
+				paymentIntentId: "pi_usd",
+			},
+		],
+		invoiceLineItems: [
+			{ id: "ili_kes", invoiceId: "in_kes", currency: "KES" },
+			{ id: "ili_usd", invoiceId: "in_usd", currency: "USD" },
+		],
+		creditNotes: [
+			{
+				id: "cn_kes",
+				invoiceId: "in_kes",
+				currency: "KES",
+				refundId: "re_kes",
+			},
+			{
+				id: "cn_usd",
+				invoiceId: "in_usd",
+				currency: "USD",
+				refundId: "re_usd",
+			},
+		],
+		paymentIntents: [
+			{
+				id: "pi_kes",
+				status: "SUCCEEDED",
+				amount: 1160,
+				currency: "KES",
+				invoiceId: "in_kes",
+			},
+			{
+				id: "pi_usd",
+				status: "SUCCEEDED",
+				amount: 2000,
+				currency: "USD",
+				invoiceId: "in_usd",
+			},
+		],
+		paymentAttempts: [
+			{
+				id: "pat_kes",
+				paymentIntentId: "pi_kes",
+				status: "SUCCEEDED",
+				receiptId: "rcpt_kes",
+				currency: "KES",
+			},
+			{
+				id: "pat_usd",
+				paymentIntentId: "pi_usd",
+				status: "SUCCEEDED",
+				receiptId: "rcpt_usd",
+				currency: "USD",
+			},
+		],
+		paymentReceipts: [
+			{
+				id: "rcpt_kes",
+				paymentIntentId: "pi_kes",
+				matchedInvoiceId: "in_kes",
+				status: "SETTLED",
+				currency: "KES",
+			},
+			{
+				id: "rcpt_usd",
+				paymentIntentId: "pi_usd",
+				matchedInvoiceId: "in_usd",
+				status: "SETTLED",
+				currency: "USD",
+			},
+		],
+		refunds: [
+			{ id: "re_kes", paymentIntentId: "pi_kes", currency: "KES" },
+			{ id: "re_usd", paymentIntentId: "pi_usd", currency: "USD" },
+		],
+		customerBalanceTransactions: [
+			{
+				id: "cbt_kes",
+				customerId: "cus_1",
+				currency: "KES",
+				invoiceId: "in_kes",
+				paymentIntentId: "pi_kes",
+				refundId: "re_kes",
+				paymentReceiptId: "rcpt_kes",
+			},
+			{
+				id: "cbt_usd",
+				customerId: "cus_1",
+				currency: "USD",
+				invoiceId: "in_usd",
+				paymentIntentId: "pi_usd",
+				refundId: "re_usd",
+				paymentReceiptId: "rcpt_usd",
+			},
+		],
+		ledgerLegs: [
+			{
+				entryGroupId: "grp_kes",
+				account: "PROVIDER_CLEARING",
+				direction: "DEBIT",
+				amount: 1160,
+				currency: "KES",
+				sourceType: "payment_intent",
+				sourceId: "pi_kes",
+			},
+			{
+				entryGroupId: "grp_kes",
+				account: "REVENUE",
+				direction: "CREDIT",
+				amount: 1160,
+				currency: "KES",
+				sourceType: "payment_intent",
+				sourceId: "pi_kes",
+			},
+			{
+				entryGroupId: "grp_usd",
+				account: "PROVIDER_CLEARING",
+				direction: "DEBIT",
+				amount: 2000,
+				currency: "USD",
+				sourceType: "payment_intent",
+				sourceId: "pi_usd",
+			},
+			{
+				entryGroupId: "grp_usd",
+				account: "REVENUE",
+				direction: "CREDIT",
+				amount: 2000,
+				currency: "USD",
+				sourceType: "payment_intent",
+				sourceId: "pi_usd",
+			},
+		],
+	});
+
+	it("passes on a valid multi-currency KES and USD snapshot side-by-side", () => {
+		const snapshot = multiCurrencySnapshot();
+		expect(
+			checkInvariants(snapshot, [
+				perCurrencyConservation,
+				noCrossCurrencyApplication,
+			]),
+		).toEqual([]);
+		expect(checkInvariants(snapshot)).toEqual([]);
+	});
+
+	it("flags payment intent currency mismatching its invoice (via intent.invoiceId or invoice.paymentIntentId)", () => {
+		const base = multiCurrencySnapshot();
+		const viaIntent = noCrossCurrencyApplication.check({
+			...base,
+			paymentIntents: [
+				{ ...base.paymentIntents![0]!, currency: "USD" },
+				base.paymentIntents![1]!,
+			],
+		});
+		expect(
+			viaIntent.some(
+				(v) =>
+					v.invariant === "I26_NO_CROSS_CURRENCY_APPLICATION" &&
+					v.detail.includes(
+						"payment intent currency does not match its invoice",
+					),
+			),
+		).toBe(true);
+
+		const viaInvoiceOnly = noCrossCurrencyApplication.check({
+			invoices: [base.invoices![0]!],
+			paymentIntents: [
+				{
+					id: "pi_kes",
+					status: "SUCCEEDED",
+					amount: 1160,
+					currency: "USD",
+					invoiceId: null,
+				},
+			],
+		});
+		expect(viaInvoiceOnly).toHaveLength(1);
+		expect(viaInvoiceOnly[0]!.evidence).toMatchObject({
+			invoiceId: "in_kes",
+			paymentIntentId: "pi_kes",
+			invoiceCurrency: "KES",
+			paymentIntentCurrency: "USD",
+		});
+	});
+
+	it("flags invoice line item currency mismatching its invoice", () => {
+		const base = multiCurrencySnapshot();
+		const violations = noCrossCurrencyApplication.check({
+			invoices: base.invoices,
+			invoiceLineItems: [
+				{ id: "ili_bad", invoiceId: "in_kes", currency: "USD" },
+			],
+		});
+		expect(violations).toHaveLength(1);
+		expect(violations[0]!.evidence).toEqual({
+			lineItemId: "ili_bad",
+			invoiceId: "in_kes",
+			lineItemCurrency: "USD",
+			invoiceCurrency: "KES",
+		});
+	});
+
+	it("flags credit note currency mismatching its invoice or refund", () => {
+		const base = multiCurrencySnapshot();
+		const vsInvoice = noCrossCurrencyApplication.check({
+			invoices: base.invoices,
+			creditNotes: [{ id: "cn_bad", invoiceId: "in_kes", currency: "USD" }],
+		});
+		expect(vsInvoice).toHaveLength(1);
+		expect(vsInvoice[0]!.detail).toContain("credit note");
+
+		const vsRefund = noCrossCurrencyApplication.check({
+			invoices: base.invoices,
+			refunds: base.refunds,
+			creditNotes: [
+				{
+					id: "cn_ref_bad",
+					invoiceId: "in_kes",
+					currency: "KES",
+					refundId: "re_usd",
+				},
+			],
+		});
+		expect(vsRefund).toHaveLength(1);
+		expect(vsRefund[0]!.detail).toContain("refund");
+	});
+
+	it("flags payment attempt and payment receipt currency mismatches", () => {
+		const base = multiCurrencySnapshot();
+		const attemptVsIntent = noCrossCurrencyApplication.check({
+			paymentIntents: base.paymentIntents,
+			paymentAttempts: [
+				{ ...base.paymentAttempts![0]!, currency: "USD", receiptId: null },
+			],
+		});
+		expect(attemptVsIntent).toHaveLength(1);
+		expect(attemptVsIntent[0]!.detail).toContain("payment attempt");
+
+		const attemptVsReceipt = noCrossCurrencyApplication.check({
+			paymentAttempts: [{ ...base.paymentAttempts![0]!, currency: "KES" }],
+			paymentReceipts: [
+				{
+					...base.paymentReceipts![0]!,
+					currency: "USD",
+					paymentIntentId: null,
+					matchedInvoiceId: null,
+				},
+			],
+		});
+		expect(attemptVsReceipt).toHaveLength(1);
+		expect(attemptVsReceipt[0]!.detail).toContain("payment receipt");
+
+		const receiptVsIntentAndInvoice = noCrossCurrencyApplication.check({
+			invoices: base.invoices,
+			paymentIntents: base.paymentIntents,
+			paymentReceipts: [{ ...base.paymentReceipts![0]!, currency: "USD" }],
+		});
+		expect(receiptVsIntentAndInvoice).toHaveLength(2);
+	});
+
+	it("flags refund currency mismatching its payment intent", () => {
+		const base = multiCurrencySnapshot();
+		const violations = noCrossCurrencyApplication.check({
+			paymentIntents: base.paymentIntents,
+			refunds: [{ id: "re_bad", paymentIntentId: "pi_kes", currency: "USD" }],
+		});
+		expect(violations).toHaveLength(1);
+		expect(violations[0]!.evidence).toEqual({
+			refundId: "re_bad",
+			paymentIntentId: "pi_kes",
+			refundCurrency: "USD",
+			paymentIntentCurrency: "KES",
+		});
+	});
+
+	it("flags customer balance transaction currency mismatching referenced invoice, intent, refund, or receipt", () => {
+		const base = multiCurrencySnapshot();
+		const violations = noCrossCurrencyApplication.check({
+			invoices: base.invoices,
+			paymentIntents: base.paymentIntents,
+			refunds: base.refunds,
+			paymentReceipts: base.paymentReceipts,
+			customerBalanceTransactions: [
+				{
+					id: "cbt_bad",
+					currency: "USD",
+					invoiceId: "in_kes",
+					paymentIntentId: "pi_kes",
+					refundId: "re_kes",
+					paymentReceiptId: "rcpt_kes",
+				},
+			],
+		});
+		expect(violations).toHaveLength(4);
+		expect(
+			violations.every(
+				(v) => v.invariant === "I26_NO_CROSS_CURRENCY_APPLICATION",
+			),
+		).toBe(true);
+	});
+
+	it("flags ledger entries within the same entry group that mix currencies", () => {
+		const base = multiCurrencySnapshot();
+		const violations = noCrossCurrencyApplication.check({
+			ledgerLegs: [
+				base.ledgerLegs![0]!,
+				{ ...base.ledgerLegs![1]!, currency: "USD" },
+			],
+		});
+		expect(violations).toHaveLength(1);
+		expect(violations[0]!.evidence).toEqual({
+			entryGroupId: "grp_kes",
+			currencies: ["KES", "USD"],
+		});
+	});
+
+	it("flags balanced ledger groups whose currency differs from their referenced source object", () => {
+		const base = multiCurrencySnapshot();
+		const usdIntentKesLedger = noCrossCurrencyApplication.check({
+			paymentIntents: base.paymentIntents,
+			ledgerLegs: [
+				{
+					entryGroupId: "grp_mismatch_pi",
+					account: "PROVIDER_CLEARING",
+					direction: "DEBIT",
+					amount: 2000,
+					currency: "KES",
+					sourceType: "payment_intent",
+					sourceId: "pi_usd",
+				},
+				{
+					entryGroupId: "grp_mismatch_pi",
+					account: "REVENUE",
+					direction: "CREDIT",
+					amount: 2000,
+					currency: "KES",
+					sourceType: "payment_intent",
+					sourceId: "pi_usd",
+				},
+			],
+		});
+		expect(usdIntentKesLedger).toHaveLength(2);
+		expect(
+			usdIntentKesLedger.every(
+				(v) =>
+					v.invariant === "I26_NO_CROSS_CURRENCY_APPLICATION" &&
+					v.detail.includes("payment intent"),
+			),
+		).toBe(true);
+
+		const usdRefundKesLedger = noCrossCurrencyApplication.check({
+			refunds: base.refunds,
+			ledgerLegs: [
+				{
+					entryGroupId: "grp_mismatch_ref",
+					account: "REVENUE",
+					direction: "DEBIT",
+					amount: 500,
+					currency: "KES",
+					sourceType: "refund",
+					sourceId: "re_usd",
+				},
+				{
+					entryGroupId: "grp_mismatch_ref",
+					account: "PROVIDER_CLEARING",
+					direction: "CREDIT",
+					amount: 500,
+					currency: "KES",
+					sourceType: "refund",
+					sourceId: "re_usd",
+				},
+			],
+		});
+		expect(usdRefundKesLedger).toHaveLength(2);
+		expect(usdRefundKesLedger.every((v) => v.detail.includes("refund"))).toBe(
+			true,
+		);
+
+		const otherSources = noCrossCurrencyApplication.check({
+			invoices: base.invoices,
+			creditNotes: base.creditNotes,
+			customerBalanceTransactions: base.customerBalanceTransactions,
+			payouts: [{ id: "po_usd", currency: "USD" }],
+			subscriptions: [{ id: "sub_usd", currency: "USD" }],
+			ledgerLegs: [
+				{
+					entryGroupId: "grp_inv",
+					account: "CUSTOMER_RECEIVABLE",
+					direction: "DEBIT",
+					amount: 100,
+					currency: "KES",
+					sourceType: "invoice",
+					sourceId: "in_usd",
+				},
+				{
+					entryGroupId: "grp_inv",
+					account: "REVENUE",
+					direction: "CREDIT",
+					amount: 100,
+					currency: "KES",
+					sourceType: "invoice",
+					sourceId: "in_usd",
+					invoiceId: "in_usd",
+				},
+				{
+					entryGroupId: "grp_cn",
+					account: "REVENUE",
+					direction: "DEBIT",
+					amount: 100,
+					currency: "KES",
+					sourceType: "credit_note",
+					sourceId: "cn_usd",
+				},
+				{
+					entryGroupId: "grp_cn",
+					account: "CUSTOMER_RECEIVABLE",
+					direction: "CREDIT",
+					amount: 100,
+					currency: "KES",
+					sourceType: "credit_note",
+					sourceId: "cn_usd",
+				},
+				{
+					entryGroupId: "grp_cbt",
+					account: "CUSTOMER_BALANCE",
+					direction: "DEBIT",
+					amount: 100,
+					currency: "KES",
+					sourceType: "customer_balance_transaction",
+					sourceId: "cbt_usd",
+				},
+				{
+					entryGroupId: "grp_cbt",
+					account: "REVENUE",
+					direction: "CREDIT",
+					amount: 100,
+					currency: "KES",
+					sourceType: "customer_balance_transaction",
+					sourceId: "cbt_usd",
+				},
+				{
+					entryGroupId: "grp_po",
+					account: "PAYOUTS_PAYABLE",
+					direction: "DEBIT",
+					amount: 100,
+					currency: "KES",
+					sourceType: "payout",
+					sourceId: "po_usd",
+				},
+				{
+					entryGroupId: "grp_po",
+					account: "PROVIDER_PAYOUT_FLOAT",
+					direction: "CREDIT",
+					amount: 100,
+					currency: "KES",
+					sourceType: "payout",
+					sourceId: "po_usd",
+				},
+			],
+		});
+		expect(otherSources).toHaveLength(8);
+
+		const cbtPayoutAndSub = noCrossCurrencyApplication.check({
+			payouts: [{ id: "po_usd", currency: "USD" }],
+			subscriptions: [{ id: "sub_usd", currency: "USD" }],
+			customerBalanceTransactions: [
+				{
+					id: "cbt_mismatch",
+					currency: "KES",
+					payoutId: "po_usd",
+					subscriptionId: "sub_usd",
+				},
+			],
+		});
+		expect(cbtPayoutAndSub).toHaveLength(2);
+	});
+
+	it("does not emit duplicate I1_CONSERVATION violations when running ALL_INVARIANTS", () => {
+		const violations = checkInvariants({
+			ledgerLegs: [
+				{ ...validLedger[0]!, amount: 1500 },
+				{ ...validLedger[1]!, amount: 1400 },
+			],
+		});
+		const i1Violations = violations.filter(
+			(v) => v.invariant === "I1_CONSERVATION",
+		);
+		expect(i1Violations).toHaveLength(1);
 	});
 });
