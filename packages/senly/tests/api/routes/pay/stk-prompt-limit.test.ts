@@ -31,13 +31,19 @@ import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 type InitiationJob = {
 	type: string;
-	data: { payment_intent_id: string; phone_number: string };
+	data: {
+		attempt_id?: string;
+		payment_intent_id?: string;
+		phone_number?: string;
+	};
 };
 
 const initiated: InitiationJob["data"][] = [];
 const paymentQueue = {
 	async add(_name: string, job: InitiationJob) {
-		if (job.type === "payment_initiation") initiated.push(job.data);
+		if (job.type === "attempt_send" || job.type === "payment_initiation") {
+			initiated.push(job.data);
+		}
 	},
 };
 

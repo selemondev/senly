@@ -1,6 +1,8 @@
 import type { PaymentError } from "@senly/errors/types";
+import { ProviderRequestStatus } from "@senly/machines";
 import type { Currency, RefundReason } from "@senly/shared";
 import { RefundStatus } from "@senly/shared";
+import { uuidv7 } from "uuidv7";
 
 import { realClock } from "@/core/context/clock";
 import { REFUND_PAGE_SIZE } from "@/core/db/adapters/internal/adapter-constants";
@@ -9,6 +11,7 @@ import { createTimestampPair } from "@/core/db/adapters/internal/adapter-shared"
 import type { RefundResponse } from "@/core/db/adapters/internal/adapter-types";
 import { refundResponse } from "@/core/db/adapters/internal/responses/billing";
 import { getAdapterOperations } from "@/core/db/hooks";
+import { addPrefix } from "@/core/db/utils";
 import { minorUnitsToStepUnits } from "@/core/payments/money-scale";
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
@@ -16,6 +19,7 @@ import { type Metadata } from "@/core/utils/metadata";
 
 type RefundsMethodKeys =
 	| "createRefund"
+	| "findRefundSendState"
 	| "findRefundById"
 	| "findRefundByIdempotencyKey"
 	| "findRefundByProviderReference"
@@ -52,6 +56,7 @@ export const createRefundsMethods = (
 			currency: Currency;
 			reason?: RefundReason;
 			provider: string;
+			reference?: string;
 			description?: string;
 			idempotency_key?: string;
 			metadata?: Metadata;
@@ -65,14 +70,18 @@ export const createRefundsMethods = (
 				reason,
 				external_reversal,
 				resolution_correction,
+				reference,
 				...rest
 			} = refund;
 			const timestamps = createTimestampPair();
+			const id = uuidv7();
 
 			const result = await create("refunds", {
+				id,
 				...rest,
 				test_clock_id: await customerTestClockId(refund.customer_id),
 				currency,
+				reference: reference ?? addPrefix("refunds", id),
 				reason: external_reversal
 					? "EXTERNAL_REVERSAL"
 					: resolution_correction
@@ -82,19 +91,40 @@ export const createRefundsMethods = (
 					? {
 							status: RefundStatus.SUCCEEDED,
 							provider_reference: external_reversal.provider_reference,
+							send_status: ProviderRequestStatus.ANSWERED,
+							sent_at: external_reversal.reversed_at,
 							succeeded_at: external_reversal.reversed_at,
 						}
 					: resolution_correction
 						? {
 								status: RefundStatus.SUCCEEDED,
+								send_status: ProviderRequestStatus.ANSWERED,
+								sent_at: resolution_correction.succeeded_at,
 								succeeded_at: resolution_correction.succeeded_at,
 							}
-						: { status: RefundStatus.PENDING }),
+						: {
+								status: RefundStatus.PENDING,
+								send_status: ProviderRequestStatus.NOT_SENT,
+								sent_at: null,
+							}),
 				provider,
 				metadata: refund.metadata ?? {},
 				...timestamps,
 			});
 			return refundResponse(result);
+		},
+
+		findRefundSendState: async (refundId: string) => {
+			const result = await findOne("refunds", [
+				{ field: "id", value: refundId },
+			]);
+			if (!result) return null;
+			return {
+				// SAFETY: refunds.send_status is constrained to provider_request_status enum values.
+				send_status: result.send_status as ProviderRequestStatus,
+				sent_at: result.sent_at ?? null,
+				reference: result.reference ?? addPrefix("refunds", result.id),
+			};
 		},
 
 		findRefundById: async (refundId: string) => {
@@ -216,7 +246,10 @@ export const createRefundsMethods = (
 			refundId: string,
 			data: {
 				transaction_id?: string | null;
+				reference?: string | null;
 				provider_reference?: string | null;
+				send_status?: ProviderRequestStatus;
+				sent_at?: Date | null;
 				provider_metadata?: Record<string, unknown>;
 				last_error?: PaymentError | null;
 				metadata?: Metadata;
@@ -238,7 +271,10 @@ export const createRefundsMethods = (
 			currentStatuses: RefundStatus[],
 			data: {
 				status: RefundStatus;
+				reference?: string | null;
 				provider_reference?: string | null;
+				send_status?: ProviderRequestStatus;
+				sent_at?: Date | null;
 				provider_metadata?: Record<string, unknown>;
 				last_error?: PaymentError | null;
 				succeeded_at?: Date | null;

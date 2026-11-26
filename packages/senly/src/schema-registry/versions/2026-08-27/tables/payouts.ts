@@ -39,6 +39,21 @@ export const payoutSchema = defineTable(
 			.notNull(),
 		conversationId: column.string("conversation_id", { length: 100 }),
 		providerReference: column.string("provider_reference", { length: 255 }),
+		sendStatus: column
+			.enum(
+				"send_status",
+				[
+					"not_sent",
+					"sent",
+					"outcome_unknown",
+					"answered",
+					"exhausted",
+				] as const,
+				{ enumName: "provider_request_status" },
+			)
+			.default("not_sent")
+			.notNull(),
+		sentAt: column.timestamptz("sent_at"),
 		fee: column.bigint("fee"),
 		providerMetadata: column.json("provider_metadata"),
 		idempotencyKey: column.string("idempotency_key", { length: 255 }),

@@ -232,7 +232,8 @@ describe.skipIf(skip !== null)(
 				await queues.payment.getJobs(["waiting", "delayed", "prioritized"])
 			).filter(
 				(job) =>
-					job.data.type === "refund_initiation" &&
+					(job.data.type === "refund_send" ||
+						job.data.type === "refund_initiation") &&
 					stripPrefix(job.data.data.refund_id) === refundId,
 			);
 

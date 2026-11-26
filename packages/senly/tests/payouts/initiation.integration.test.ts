@@ -86,7 +86,11 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 		);
 
 	const statusChecks = () =>
-		h.jobs.filter((job) => job.name === "payout:status_check");
+		h.jobs.filter(
+			(job) =>
+				job.name === "payment:payout_check" ||
+				job.name === "payout:status_check",
+		);
 
 	describe("sending", () => {
 		test("sends one B2C BusinessPayment with the committed originator id, amount and phone", async () => {
@@ -275,7 +279,7 @@ describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 				expect(statusChecks()).toEqual([
 					expect.objectContaining({
 						data: {
-							type: "payout_status_check",
+							type: "payout_check",
 							data: { payout_id: payout.id },
 						},
 					}),

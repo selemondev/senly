@@ -134,7 +134,11 @@ describe.skipIf(skip !== null)(
 					"prioritized",
 					"active",
 				])
-			).filter((job) => job?.data.type === "payment_initiation");
+			).filter(
+				(job) =>
+					job?.data.type === "attempt_send" ||
+					job?.data.type === "payment_initiation",
+			);
 
 		test("re-confirming after the first initiation job finished queues a new STK push", async () => {
 			const intent = await seedIntent();
@@ -142,9 +146,17 @@ describe.skipIf(skip !== null)(
 			const worker = new Worker(
 				queues.payment.name,
 				async (job) => {
-					const initiated = await kit.internalAdapter.findPaymentIntentById(
-						job.data.data.payment_intent_id,
-					);
+					const intentId =
+						job.data.type === "attempt_send"
+							? (
+									await kit.internalAdapter.findPaymentAttempt(
+										job.data.data.attempt_id,
+									)
+								)?.payment_intent_id
+							: job.data.data.payment_intent_id;
+					const initiated = intentId
+						? await kit.internalAdapter.findPaymentIntentById(intentId)
+						: null;
 					processed.push(initiated!.phone_number);
 				},
 				{ connection: redis.connection },

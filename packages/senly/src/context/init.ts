@@ -49,6 +49,7 @@ import type {
 	ProvidersReport,
 } from "../providers/types";
 import { loadBullmq } from "../queue/bullmq";
+import { convertLegacyQueueJobs } from "../queue/convert-legacy-jobs";
 import { createQueues } from "../queue/queues/queue.config";
 import { registerScheduledJobs } from "../queue/scheduler";
 import { createWorkers, shutdownWorkers } from "../queue/workers/worker.config";
@@ -363,6 +364,7 @@ const startSenly = async <Options extends SenlyOptions>(
 			? createDarajaAdapter({
 					client: liveDarajaClient,
 					settings: darajaSettings.settings,
+					redis: options.redis,
 				})
 			: createInactiveDarajaAdapter(
 					() => ctx.paymentRegistry.refusal(DARAJA_PROVIDER_ID, "operator"),
@@ -406,6 +408,22 @@ const startSenly = async <Options extends SenlyOptions>(
 		running.own(async () => {
 			breakers.webhook.shutdown();
 		});
+		try {
+			await convertLegacyQueueJobs({
+				queues: internalQueues,
+				context: runtimeCtx,
+				adapter: runtimeCtx.adapter,
+				internalAdapter: ctx.internalAdapter,
+				// SAFETY: ctx.version is validated as a supported ApiVersion during context initialization.
+				apiVersion: ctx.version as ApiVersion,
+			});
+		} catch (error) {
+			ctx.logger.error(
+				error instanceof Error ? error : new Error(String(error)),
+				{ details: { operation: "convert_legacy_queue_jobs" } },
+			);
+			throw error;
+		}
 		const workers = createWorkers({
 			context: runtimeCtx,
 			connection: queueConnection,
@@ -430,7 +448,7 @@ const startSenly = async <Options extends SenlyOptions>(
 
 		// Best effort, so a Redis error cannot tear down workers already running.
 		try {
-			await registerScheduledJobs(internalQueues);
+			await registerScheduledJobs(internalQueues, ctx.paymentRegistry);
 		} catch (error) {
 			ctx.logger.error(
 				error instanceof Error ? error : new Error(String(error)),

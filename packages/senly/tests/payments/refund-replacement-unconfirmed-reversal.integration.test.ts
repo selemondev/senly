@@ -113,7 +113,8 @@ describe.skipIf(skip !== null)(
 						add: async (name: string, data: never) => {
 							if (
 								refuseStatusCheck &&
-								name === "refund:reversal_status_check"
+								(name === "payment:refund_check" ||
+									name === "refund:reversal_status_check")
 							) {
 								refuseStatusCheck = false;
 								throw new Error("Redis refused the job");
@@ -396,7 +397,7 @@ describe.skipIf(skip !== null)(
 			}).toEqual({
 				firstRun: "Redis refused the job",
 				afterFirstRun: [],
-				afterRetry: ["refund_reversal_status_check"],
+				afterRetry: ["refund_check"],
 				status: RefundStatus.FAILED,
 			});
 		});

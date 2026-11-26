@@ -7,8 +7,12 @@ import {
 	promptWindowMs,
 	transferWindowMs,
 } from "@/core/payments/attempts/windows";
+import type { AttemptFlow, ProviderTiming } from "@/core/payments/contract";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { stkPromptWindow } from "@/core/payments/stk-prompt-charge-check";
+import { createDarajaAdapter } from "@/core/providers/daraja";
+import { createDarajaClient } from "@/core/providers/daraja/client";
+import type { DarajaSettings } from "@/core/providers/daraja/settings";
 import type {
 	InternalAdapter,
 	PaymentAttemptInsert,
@@ -275,5 +279,139 @@ describe("attempt windows", () => {
 				nullTiming,
 			),
 		).toBeNull();
+	});
+
+	test("an STK prompt's expires_at and watch_until equal creation time plus Daraja's timing", async () => {
+		const baseSettings: DarajaSettings = {
+			environment: "sandbox",
+			stkTarget: { transactionType: "paybill" },
+			callbackSourceIps: ["196.201.214.200"],
+			callbackTokenSecret: "test-secret",
+			collect: {
+				consumerKey: "ck",
+				consumerSecret: "cs",
+				businessShortCode: "174379",
+				passKey: "pk",
+			},
+		};
+		const client = createDarajaClient({ settings: () => baseSettings });
+		const withoutPull = createDarajaAdapter({ client, settings: baseSettings });
+		const withPull = createDarajaAdapter({
+			client,
+			settings: {
+				...baseSettings,
+				pull: { nominatedNumber: "254700000001", lookbackHours: 2 },
+			},
+		});
+
+		const timing = withoutPull.describe().timing;
+		expect(Object.keys(timing.receiptChecksAfterMs)).toEqual([
+			"PUSH_PROMPT",
+			"UNSOLICITED",
+		]);
+		expect(timing).toEqual({
+			checksAfterMs: [30_000, 60_000, 120_000],
+			checkEveryMs: 3_600_000,
+			hintChecksAfterMs: [30_000, 120_000, 300_000, 900_000, 86_400_000],
+			unknownOutcomeFailAfterMs: 300_000,
+			silentQueryAfterMs: 1_800_000,
+			promptExpiresAfterMs: 300_000,
+			promptWatchAfterMs: 86_400_000,
+			receiptChecksAfterMs: {
+				PUSH_PROMPT: [0, 300_000, 1_800_000, 7_200_000, 21_600_000],
+				UNSOLICITED: [
+					0, 30_000, 150_000, 750_000, 1_350_000, 3_600_000, 21_600_000,
+					72_000_000,
+				],
+			},
+		});
+		expect(withPull.describe().timing.receiptChecksAfterMs.UNSOLICITED).toEqual(
+			[
+				30_000, 120_000, 600_000, 750_000, 1_350_000, 3_600_000, 21_600_000,
+				72_000_000,
+			],
+		);
+
+		const registry = new ProviderRegistry().register(withoutPull);
+		const createdAt = new Date("2026-11-21T10:00:00.000Z");
+		const partialAdapter: Partial<DBAdapter> = {
+			transaction: async <R>(fn: (tx: DBAdapter) => Promise<R>) => fn(adapter),
+		};
+		// SAFETY: test double only exercises DBAdapter.transaction in openStkRound.
+		const adapter = partialAdapter as DBAdapter;
+		const partialInternalAdapter: Partial<InternalAdapter> = {
+			lockPaymentAttemptsForIntent: async () => [],
+			createPaymentAttempt: async (
+				data: PaymentAttemptInsert,
+				options?: { window?: AttemptWindowMs },
+			): Promise<PaymentAttemptRecord> => {
+				const window = options?.window
+					? attemptWindowAt(createdAt, options.window)
+					: null;
+				return {
+					id: "pat_daraja",
+					payment_intent_id: data.payment_intent_id,
+					provider: data.provider,
+					network: data.network,
+					account: data.account,
+					flow: data.flow,
+					status: data.status ?? "STARTED",
+					reference: data.reference ?? null,
+					provider_reference: null,
+					link_reference: null,
+					payer_type: data.payer_type ?? null,
+					payer_identifier: data.payer_identifier ?? null,
+					payer_hash: null,
+					amount: data.amount,
+					currency: data.currency,
+					asset_id: data.asset_id,
+					asset_symbol: data.asset_symbol,
+					asset_decimals: data.asset_decimals,
+					asset_unit: data.asset_unit,
+					asset_amount: data.asset_amount,
+					asset_offset: 0n,
+					asset_amount_received: 0n,
+					next_action: null,
+					last_error: null,
+					raw: data.raw ?? {},
+					receipt_id: null,
+					hint_reference: null,
+					hint_checked_at: null,
+					dunning_attempt: data.dunning_attempt ?? null,
+					sent_at: null,
+					checked_at: null,
+					reconciliation_required_at: null,
+					expires_at: window?.expires_at ?? null,
+					watch_until: window?.watch_until ?? null,
+					next_check_at: null,
+					created_at: createdAt,
+					updated_at: createdAt,
+				};
+			},
+		};
+		// SAFETY: test double provides every InternalAdapter method used by openStkRound.
+		const internalAdapter = partialInternalAdapter as InternalAdapter;
+
+		const created = await openStkRound(
+			{ adapter, internalAdapter, paymentRegistry: registry },
+			{
+				id: "pi_daraja_timing",
+				status: "PROCESSING",
+				amount: 100_000,
+				currency: "KES",
+				phone_number: "+254708374149",
+				provider: "DARAJA",
+				provider_metadata: {},
+				last_error: null,
+			},
+			{ dunningAttempt: null },
+		);
+
+		expect(created.expires_at?.getTime()).toBe(
+			createdAt.getTime() + timing.promptExpiresAfterMs!,
+		);
+		expect(created.watch_until?.getTime()).toBe(
+			createdAt.getTime() + timing.promptWatchAfterMs!,
+		);
 	});
 });

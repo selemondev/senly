@@ -36,7 +36,10 @@ import {
 	handleStkReceiptVerification,
 } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
-import type { InternalQueues } from "@/core/types/queues.interface";
+import type {
+	InternalQueues,
+	PaymentJobData,
+} from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
@@ -73,7 +76,7 @@ const rateLimiters = {
 	delete: passthrough,
 } as unknown as RateLimiters;
 
-type Job = { type: string; data: never };
+type Job = PaymentJobData;
 
 const statusOf = (error: unknown) => {
 	const cause = error instanceof EndpointError ? error.cause : error;
@@ -92,7 +95,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let context: PaymentContext;
 		let queueDown = false;
 		const jobs: Job[] = [];
-		const scheduled: Array<{ data: never; delay: number }> = [];
+		const scheduled: Array<{
+			data: Parameters<typeof handleStkReceiptVerification>[0];
+			delay: number;
+		}> = [];
 		let failTransactionStatus = false;
 		let failStkQuery = false;
 		let refuseStkQuery = false;
@@ -104,6 +110,16 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					if (queueDown) throw new Error("Connection is closed.");
 					if (data.type === "stk_receipt_verification") {
 						scheduled.push({ data: data.data, delay: opts?.delay ?? 0 });
+						return { id: `${name}-${scheduled.length}` };
+					}
+					if (data.type === "receipt_verify" && data.data.callback) {
+						scheduled.push({
+							data: {
+								attempt: data.data.attempt ?? 0,
+								callback: data.data.callback,
+							},
+							delay: opts?.delay ?? 0,
+						});
 						return { id: `${name}-${scheduled.length}` };
 					}
 					jobs.push(data);

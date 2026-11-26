@@ -216,8 +216,11 @@ describe.skipIf(skip !== null)(
 				(value) => ({ ok: true as const, value }),
 				(error: unknown) => ({ ok: false as const, error }),
 			);
-		const initiationJobsFor = async (intentId: string) =>
-			(
+		const initiationJobsFor = async (intentId: string) => {
+			const attempts =
+				await kit.internalAdapter.listPaymentAttemptsForIntent(intentId);
+			const attemptIds = new Set(attempts.map((a) => stripPrefix(a.id)));
+			return (
 				await queues.payment.getJobs([
 					"waiting",
 					"delayed",
@@ -226,10 +229,13 @@ describe.skipIf(skip !== null)(
 				])
 			).filter(
 				(job) =>
-					job?.data.type === "payment_initiation" &&
-					stripPrefix(job.data.data.payment_intent_id) ===
-						stripPrefix(intentId),
+					(job?.data.type === "attempt_send" &&
+						attemptIds.has(stripPrefix(job.data.data.attempt_id))) ||
+					(job?.data.type === "payment_initiation" &&
+						stripPrefix(job.data.data.payment_intent_id) ===
+							stripPrefix(intentId)),
 			);
+		};
 		const failNextEnqueue = () =>
 			vi
 				.spyOn(queues.payment, "add")
@@ -395,9 +401,24 @@ describe.skipIf(skip !== null)(
 				}
 			};
 
-			for (const job of await jobs("payment_initiation")) {
+			for (const job of await jobs("attempt_send")) {
+				const attempt = await kit.internalAdapter.findPaymentAttempt(
+					job!.data.data.attempt_id,
+				);
+				if (!attempt) continue;
+				const pi = await kit.internalAdapter.findPaymentIntentById(
+					attempt.payment_intent_id,
+				);
+				if (!pi) continue;
 				await handlePaymentInitiation(
-					job!.data.data,
+					{
+						payment_intent_id: pi.id,
+						provider: attempt.provider,
+						provider_account_id: attempt.account,
+						amount: attempt.amount,
+						currency: pi.currency,
+						initiation_attempt: attempt.id,
+					},
 					context,
 					kit.internalAdapter,
 					queues,

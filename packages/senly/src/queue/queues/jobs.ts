@@ -8,6 +8,9 @@ import { stripPrefix } from "@/core/db/utils";
 import { hashProviderPayload } from "@/core/providers/provider-events";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
 import type {
+	AttemptCheckJobData,
+	AttemptExpireJobData,
+	AttemptSendJobData,
 	C2BConfirmationVerificationJobData,
 	C2BHeldConfirmationJobData,
 	C2BTransactionStatusVerificationJobData,
@@ -18,16 +21,22 @@ import type {
 	InvoiceJobData,
 	InvoiceVoidJobData,
 	MeterUsageRebuildJobData,
+	ObserveJobData,
 	PaymentCallbackJobData,
 	PaymentInitiationJobData,
 	PaymentJobData,
 	PaymentStatusCheckJobData,
-	RefundInitiationJobData,
+	PayoutCheckJobData,
 	PayoutInitiationJobData,
 	PayoutResultJobData,
+	PayoutSendJobData,
 	PayoutStatusCheckJobData,
+	ReceiptVerifyJobData,
+	RefundCheckJobData,
+	RefundInitiationJobData,
 	RefundResultJobData,
 	RefundReversalStatusCheckJobData,
+	RefundSendJobData,
 	StkPromptChargeCheckJobData,
 	StkReceiptVerificationJobData,
 	SubscriptionCancelJobData,
@@ -54,6 +63,7 @@ const releaseJobId = async (
 	jobId: string,
 	options: { replaceDelayed: boolean },
 ) => {
+	if (!queue.getJobState || !queue.remove) return;
 	const state = await queue.getJobState(jobId);
 	if (
 		state === "completed" ||
@@ -184,11 +194,11 @@ export const enqueueRefundInitiation = async (
 export const requeueRefundInitiation = async (
 	queues: InternalQueues,
 	data: RefundInitiationJobData,
-	attempt: number,
+	_attempt: number,
 ) => {
-	const jobId = refundInitiationJobId(data.refund_id, attempt);
+	const jobId = refundSendJobId(data.refund_id);
 	await releaseJobId(queues.payment, jobId, { replaceDelayed: false });
-	return enqueueRefundInitiation(queues, data, { jobId });
+	return enqueueRefundSendJob(queues, { refund_id: data.refund_id });
 };
 
 export const refundReceiptLookupJobId = (
@@ -199,11 +209,11 @@ export const refundReceiptLookupJobId = (
 export const requeueRefundReceiptLookup = async (
 	queues: InternalQueues,
 	data: RefundInitiationJobData,
-	lookupAttempt: number,
+	_lookupAttempt: number,
 ) => {
-	const jobId = refundReceiptLookupJobId(data.refund_id, lookupAttempt);
+	const jobId = refundSendJobId(data.refund_id);
 	await releaseJobId(queues.payment, jobId, { replaceDelayed: false });
-	return enqueueRefundInitiation(queues, data, { jobId });
+	return enqueueRefundSendJob(queues, { refund_id: data.refund_id });
 };
 
 export const wakeRefundReceiptLookup = async (
@@ -211,9 +221,11 @@ export const wakeRefundReceiptLookup = async (
 	data: RefundInitiationJobData,
 	lookupAttempt: number,
 ) => {
-	const parked = await queues.payment.getJob(
-		refundReceiptLookupJobId(data.refund_id, lookupAttempt),
-	);
+	const parked =
+		(await queues.payment.getJob(refundSendJobId(data.refund_id))) ??
+		(await queues.payment.getJob(
+			refundReceiptLookupJobId(data.refund_id, lookupAttempt),
+		));
 	if (parked && (await parked.isDelayed())) {
 		try {
 			await parked.promote();
@@ -283,9 +295,9 @@ export const requeuePayoutInitiation = async (
 	queues: InternalQueues,
 	data: PayoutInitiationJobData,
 ) => {
-	const jobId = payoutInitiationJobId(data.payout_id);
+	const jobId = payoutSendJobId(data.payout_id);
 	await releaseJobId(queues.payment, jobId, { replaceDelayed: false });
-	return enqueuePayoutInitiation(queues, data, { jobId });
+	return enqueuePayoutSendJob(queues, { payout_id: data.payout_id });
 };
 
 export const payoutStatusResultJobId = (
@@ -694,4 +706,206 @@ export const schedulePaymentStatusCheck = async (
 ) => {
 	if (onTestClock()) return null;
 	return enqueuePaymentStatusCheck(queues, data, { delay: delayMs });
+};
+
+const toJobSlug = (value: string): string =>
+	value
+		.toLowerCase()
+		.replace(/[^a-z0-9_-]+/g, "-")
+		.replace(/^-+|-+$/g, "");
+
+export const attemptSendJobId = (attemptId: string) =>
+	`attempt-send-${toJobSlug(attemptId)}`;
+
+export const attemptCheckJobId = (attemptId: string) =>
+	`attempt-check-${toJobSlug(attemptId)}`;
+
+export const attemptExpireJobId = (attemptId: string) =>
+	`attempt-expire-${toJobSlug(attemptId)}`;
+
+export const receiptVerifyJobId = (receiptId: string) =>
+	`receipt-verify-${toJobSlug(receiptId)}`;
+
+export const observeJobId = (provider: string, stream: string) =>
+	`observe-${toJobSlug(provider)}-${toJobSlug(stream)}`;
+
+export const refundSendJobId = (refundId: string) =>
+	`refund-send-${toJobSlug(refundId)}`;
+
+export const refundCheckJobId = (refundId: string) =>
+	`refund-check-${toJobSlug(refundId)}`;
+
+export const payoutSendJobId = (payoutId: string) =>
+	`payout-send-${toJobSlug(payoutId)}`;
+
+export const payoutCheckJobId = (payoutId: string) =>
+	`payout-check-${toJobSlug(payoutId)}`;
+
+export const enqueueAttemptSendJob = async (
+	queues: InternalQueues,
+	data: AttemptSendJobData,
+	opts?: JobsOptions,
+) => {
+	const jobData: PaymentJobData = { type: "attempt_send", data };
+	return queues.payment.add("payment:attempt_send", jobData, {
+		...opts,
+		attempts: 1,
+		jobId: attemptSendJobId(data.attempt_id),
+	});
+};
+
+export const enqueueAttemptCheckJob = async (
+	queues: InternalQueues,
+	data: AttemptCheckJobData,
+	opts?: JobsOptions,
+) => {
+	const jobId = attemptCheckJobId(data.attempt_id);
+	await releaseJobId(queues.payment, jobId, { replaceDelayed: true });
+	const jobData: PaymentJobData = { type: "attempt_check", data };
+	return queues.payment.add("payment:attempt_check", jobData, {
+		jobId,
+		...opts,
+	});
+};
+
+export const scheduleAttemptCheckJob = async (
+	queues: InternalQueues,
+	data: AttemptCheckJobData,
+	delayMs: number,
+) => {
+	if (onTestClock()) return null;
+	return enqueueAttemptCheckJob(queues, data, {
+		delay: Math.max(0, Math.trunc(delayMs)),
+	});
+};
+
+export const scheduleAttemptExpireJob = async (
+	queues: InternalQueues,
+	data: AttemptExpireJobData,
+	at: Date,
+) => {
+	if (onTestClock()) return null;
+	const jobId = attemptExpireJobId(data.attempt_id);
+	await releaseJobId(queues.payment, jobId, { replaceDelayed: true });
+	const jobData: PaymentJobData = { type: "attempt_expire", data };
+	return queues.payment.add("payment:attempt_expire", jobData, {
+		jobId,
+		delay: Math.max(0, at.getTime() - now().getTime()),
+	});
+};
+
+export const enqueueReceiptVerifyJob = async (
+	queues: InternalQueues,
+	data: ReceiptVerifyJobData,
+	opts?: JobsOptions,
+) => {
+	const jobId = receiptVerifyJobId(data.receipt_id);
+	await releaseJobId(queues.payment, jobId, { replaceDelayed: true });
+	const jobData: PaymentJobData = { type: "receipt_verify", data };
+	return queues.payment.add("payment:receipt_verify", jobData, {
+		jobId,
+		...opts,
+	});
+};
+
+export const scheduleReceiptVerifyJob = async (
+	queues: InternalQueues,
+	data: ReceiptVerifyJobData,
+	delayMs: number,
+) => {
+	if (onTestClock()) return null;
+	return enqueueReceiptVerifyJob(queues, data, {
+		delay: Math.max(0, Math.trunc(delayMs)),
+	});
+};
+
+export const enqueueObserveJob = async (
+	queues: InternalQueues,
+	data: ObserveJobData,
+	opts?: JobsOptions,
+) => {
+	const jobData: PaymentJobData = { type: "observe", data };
+	return queues.payment.add(
+		`payment:observe:${toJobSlug(data.provider)}:${toJobSlug(data.stream)}`,
+		jobData,
+		queuedOnce(observeJobId(data.provider, data.stream), opts),
+	);
+};
+
+export const enqueueRefundSendJob = async (
+	queues: InternalQueues,
+	data: RefundSendJobData,
+	opts?: JobsOptions,
+) => {
+	const jobId = refundSendJobId(data.refund_id);
+	await releaseJobId(queues.payment, jobId, { replaceDelayed: false });
+	const jobData: PaymentJobData = { type: "refund_send", data };
+	return queues.payment.add("payment:refund_send", jobData, {
+		...opts,
+		attempts: 1,
+		jobId,
+	});
+};
+
+export const enqueueRefundCheckJob = async (
+	queues: InternalQueues,
+	data: RefundCheckJobData,
+	opts?: JobsOptions,
+) => {
+	const jobId = refundCheckJobId(data.refund_id);
+	await releaseJobId(queues.payment, jobId, { replaceDelayed: true });
+	const jobData: PaymentJobData = { type: "refund_check", data };
+	return queues.payment.add("payment:refund_check", jobData, {
+		jobId,
+		...opts,
+	});
+};
+
+export const scheduleRefundCheckJob = async (
+	queues: InternalQueues,
+	data: RefundCheckJobData,
+	delayMs: number,
+) => {
+	if (onTestClock()) return null;
+	return enqueueRefundCheckJob(queues, data, {
+		delay: Math.max(0, Math.trunc(delayMs)),
+	});
+};
+
+export const enqueuePayoutSendJob = async (
+	queues: InternalQueues,
+	data: PayoutSendJobData,
+	opts?: JobsOptions,
+) => {
+	const jobData: PaymentJobData = { type: "payout_send", data };
+	return queues.payment.add("payment:payout_send", jobData, {
+		...opts,
+		attempts: 1,
+		jobId: payoutSendJobId(data.payout_id),
+	});
+};
+
+export const enqueuePayoutCheckJob = async (
+	queues: InternalQueues,
+	data: PayoutCheckJobData,
+	opts?: JobsOptions,
+) => {
+	const jobId = payoutCheckJobId(data.payout_id);
+	await releaseJobId(queues.payment, jobId, { replaceDelayed: true });
+	const jobData: PaymentJobData = { type: "payout_check", data };
+	return queues.payment.add("payment:payout_check", jobData, {
+		jobId,
+		...opts,
+	});
+};
+
+export const schedulePayoutCheckJob = async (
+	queues: InternalQueues,
+	data: PayoutCheckJobData,
+	delayMs: number,
+) => {
+	if (onTestClock()) return null;
+	return enqueuePayoutCheckJob(queues, data, {
+		delay: Math.max(0, Math.trunc(delayMs)),
+	});
 };

@@ -23,7 +23,7 @@ const issuedRequestSchema = z.object({
 export type IssuedRequest = z.infer<typeof issuedRequestSchema>;
 
 export const issuedRequestKey = (originatorConversationId: string) =>
-	`daraja:issued_request:${originatorConversationId}`;
+	`provider:daraja:issued_request:${originatorConversationId}`;
 
 export const findIssuedRequest = async (
 	redis: Pick<RedisClient, "get">,

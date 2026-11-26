@@ -38,6 +38,7 @@ import {
 	refundSupport,
 	toSafeMinorUnits,
 } from "@/core/payments/contract";
+import type { RedisClient } from "@/core/types/redis";
 
 import { darajaConsumerCredentials } from "./apps";
 import { createDarajaClient } from "./client";
@@ -56,12 +57,14 @@ import {
 	isRequestNotSent,
 	isSubscriberBusyRefusal,
 } from "./initiation-outcome";
+import { issueAccountBalanceQuery, issueB2CPayment } from "./issued-requests";
 import { DARAJA_PROVIDER_ID } from "./provider-id";
 import {
 	type DarajaSettings,
 	darajaOptions,
 	resolveDarajaEnvironment,
 } from "./settings";
+import { issueTransactionStatusQuery } from "./status-query";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "./stk-result-codes";
 import { formatDarajaPullWindowDate } from "./time";
 import type {
@@ -167,6 +170,7 @@ export interface DarajaAdapterConfig {
 	client: DarajaClient;
 	settings: DarajaSettings;
 	fetch?: DarajaProbeFetch;
+	redis?: Pick<RedisClient, "set">;
 }
 
 export const DARAJA_CREDENTIALS_REJECTED = "DARAJA_CREDENTIALS_REJECTED";
@@ -266,11 +270,35 @@ const settledFactsSchema = z.object({
 	amount: z.number(),
 });
 
+const lookupCallbackMetaSchema = z.object({
+	callback_kind: z.string().optional(),
+	callback_outcome: z.string().optional(),
+});
+
+const isAuthoritativeLookupEvent = (event: StoredFacts): boolean => {
+	const meta = lookupCallbackMetaSchema.safeParse(event.facts);
+	const callbackKind = meta.success ? meta.data.callback_kind : undefined;
+	if (callbackKind !== undefined) {
+		if (callbackKind !== "transaction_status") return false;
+	} else if (
+		event.route.includes("/stk") ||
+		event.route.includes("/c2b") ||
+		event.route.includes("/reversal")
+	) {
+		return false;
+	}
+	if (meta.success && meta.data.callback_outcome === "interim_result") {
+		return false;
+	}
+	return true;
+};
+
 const settledFromEvents = (
 	events: readonly StoredFacts[],
 ): ProviderResult | null => {
 	for (const event of [...events].reverse()) {
-		const resultCode = event.facts.result_code;
+		if (event.facts.callback_outcome === "interim_result") continue;
+		const resultCode = event.facts.result_code ?? event.facts.provider_code;
 		if (resultCode === undefined || resultCode === null) continue;
 		if (String(resultCode) !== "0") {
 			return {
@@ -396,6 +424,7 @@ const describeDaraja = (input: {
 	account: string | null;
 	testnet: boolean;
 	refunds: ProviderDescription["refunds"];
+	hasPull: boolean;
 }): ProviderDescription => ({
 	networks: [
 		{
@@ -419,13 +448,24 @@ const describeDaraja = (input: {
 	partialRefunds: true,
 	timing: {
 		checksAfterMs: [30_000, 60_000, 120_000],
-		checkEveryMs: 300_000,
-		hintChecksAfterMs: [30_000, 120_000, 300_000, 900_000],
+		checkEveryMs: 3_600_000,
+		hintChecksAfterMs: [30_000, 120_000, 300_000, 900_000, 86_400_000],
 		unknownOutcomeFailAfterMs: 300_000,
 		silentQueryAfterMs: 1_800_000,
 		promptExpiresAfterMs: 300_000,
 		promptWatchAfterMs: 86_400_000,
-		receiptChecksAfterMs: { PUSH_PROMPT: [900_000] },
+		receiptChecksAfterMs: {
+			PUSH_PROMPT: [0, 300_000, 1_800_000, 7_200_000, 21_600_000],
+			UNSOLICITED: input.hasPull
+				? [
+						30_000, 120_000, 600_000, 750_000, 1_350_000, 3_600_000, 21_600_000,
+						72_000_000,
+					]
+				: [
+						0, 30_000, 150_000, 750_000, 1_350_000, 3_600_000, 21_600_000,
+						72_000_000,
+					],
+		},
 	},
 });
 
@@ -563,7 +603,7 @@ const darajaInbound = (
 export const createDarajaAdapter = (
 	config: DarajaAdapterConfig,
 ): DarajaAdapter => {
-	const { client, settings } = config;
+	const { client, settings, redis } = config;
 	const shortCode = settings.collect.businessShortCode;
 
 	const collect: CollectPort = {
@@ -605,6 +645,10 @@ export const createDarajaAdapter = (
 				(ack) => ({
 					kind: "started",
 					providerReference: ack.CheckoutRequestID,
+					providerFacts: scalarFacts({
+						checkout_request_id: ack.CheckoutRequestID,
+						merchant_request_id: ack.MerchantRequestID,
+					}),
 				}),
 			);
 		},
@@ -640,7 +684,9 @@ export const createDarajaAdapter = (
 			return { status: "pending", raw: response };
 		},
 		lookup: async (lookup, signal): Promise<LookupResult> => {
-			const stored = settledFromEvents(lookup.events);
+			const stored = settledFromEvents(
+				lookup.events.filter(isAuthoritativeLookupEvent),
+			);
 			if (stored?.status === "failed") {
 				return { status: "failed", providerCode: stored.providerCode };
 			}
@@ -668,10 +714,19 @@ export const createDarajaAdapter = (
 			}
 			if (settings.refund === undefined) return { status: "not_found" };
 			try {
-				await client.transactionStatusQuery(
-					{ transaction_id: lookup.transaction },
-					{ signal },
-				);
+				if (redis) {
+					await issueTransactionStatusQuery(
+						client,
+						redis,
+						{ transaction_id: lookup.transaction },
+						{ signal },
+					);
+				} else {
+					await client.transactionStatusQuery(
+						{ transaction_id: lookup.transaction },
+						{ signal },
+					);
+				}
 			} catch (error) {
 				if (error instanceof ApiError) return { status: "not_found" };
 				if (!(error instanceof Error)) throw error;
@@ -694,10 +749,19 @@ export const createDarajaAdapter = (
 			return { status: "not_found", raw: null };
 		}
 		try {
-			await client.transactionStatusQuery(
-				{ original_conversation_id: originalConversationId },
-				{ signal },
-			);
+			if (redis) {
+				await issueTransactionStatusQuery(
+					client,
+					redis,
+					{ original_conversation_id: originalConversationId },
+					{ signal },
+				);
+			} else {
+				await client.transactionStatusQuery(
+					{ original_conversation_id: originalConversationId },
+					{ signal },
+				);
+			}
 		} catch (error) {
 			if (error instanceof ApiError) {
 				return { status: "pending", raw: { code: providerCodeOf(error) } };
@@ -714,7 +778,11 @@ export const createDarajaAdapter = (
 			return startResultFrom(
 				() =>
 					client.reversalRequest(
-						{ transaction_id: start.receipt, amount },
+						{
+							transaction_id: start.receipt,
+							amount,
+							occasion: start.reference,
+						},
 						{ signal },
 					),
 				(ack): RefundStartResult =>
@@ -723,36 +791,46 @@ export const createDarajaAdapter = (
 								kind: "started",
 								providerRefundReference: ack.OriginatorConversationID,
 							}
-						: { kind: "refused", providerCode: ack.ResponseCode },
+						: MPESA_PROVIDER_ERRORS.codes.refund.has(ack.ResponseCode)
+							? { kind: "refused", providerCode: ack.ResponseCode }
+							: { kind: "outcome_unknown" },
 			);
 		},
 		query: (query, signal) =>
-			statusQuery(query.providerRefundReference, query.events, signal),
+			statusQuery(
+				query.providerRefundReference ?? query.reference,
+				query.events,
+				signal,
+			),
 	};
 
 	const payout: PayoutPort = {
 		start: (start, signal) => {
 			const amount = toSafeMinorUnits(start.amount, KES);
+			const request = {
+				originator_conversation_id: start.reference,
+				phone_number: start.recipient,
+				amount,
+				command_id: "BusinessPayment" as const,
+				remarks: "Payout",
+			};
 			return startResultFrom(
 				() =>
-					client.b2cPayment(
-						{
-							originator_conversation_id: start.reference,
-							phone_number: start.recipient,
-							amount,
-							command_id: "BusinessPayment",
-							remarks: "Payout",
-						},
-						{ signal },
-					),
+					redis
+						? issueB2CPayment(client, redis, request, { signal })
+						: client.b2cPayment(request, { signal }),
 				(ack) => ({
 					kind: "started",
-					providerPayoutReference: ack.OriginatorConversationID,
+					providerPayoutReference: ack.ConversationID,
 				}),
 			);
 		},
 		query: (query, signal) =>
-			statusQuery(query.providerPayoutReference, query.events, signal),
+			statusQuery(
+				query.reference || query.providerPayoutReference,
+				query.events,
+				signal,
+			),
 	};
 
 	const payoutShortCode = settings.payout?.shortCode;
@@ -764,15 +842,20 @@ export const createDarajaAdapter = (
 						{ account: shortCode, purpose: "collect" },
 						{ account: payoutShortCode, purpose: "payout" },
 					],
-		request: (request, signal) =>
-			startResultFrom(
+		request: (request, signal) => {
+			const app: "b2c" | "primary" =
+				request.purpose === "payout" ? "b2c" : "primary";
+			const balanceRequest = { app };
+			return startResultFrom(
 				() =>
-					client.accountBalance(
-						{ app: request.purpose === "payout" ? "b2c" : "primary" },
-						{ signal },
-					),
+					redis
+						? issueAccountBalanceQuery(client, redis, balanceRequest, {
+								signal,
+							})
+						: client.accountBalance(balanceRequest, { signal }),
 				() => ({ kind: "started" }),
-			),
+			);
+		},
 	};
 
 	const observe: ObservePort = {
@@ -908,6 +991,7 @@ export const createDarajaAdapter = (
 				account: shortCode,
 				testnet: settings.environment === "sandbox",
 				refunds: refundSupport(adapter.refund, DARAJA_REFUNDS_WITHOUT_PORT),
+				hasPull: settings.pull !== undefined,
 			}),
 		collect,
 		inbound,
@@ -937,6 +1021,7 @@ export const createInactiveDarajaAdapter = (
 				account: null,
 				testnet: resolveDarajaEnvironment() === "sandbox",
 				refunds: refundSupport(undefined, DARAJA_REFUNDS_WITHOUT_PORT),
+				hasPull: false,
 			}),
 		collect: {
 			normalizePayer: (_network, value) => tryNormalizePhoneNumber(value),

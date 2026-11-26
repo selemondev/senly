@@ -1,4 +1,5 @@
 import { SenlyError } from "@senly/errors";
+import { ProviderRequestStatus } from "@senly/machines";
 import { PayoutStatus } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
@@ -14,6 +15,7 @@ import { createCursorPager } from "./pagination";
 
 type PayoutMethodKeys =
 	| "createPayout"
+	| "findPayoutSendState"
 	| "findPayoutById"
 	| "findPayoutByIdempotencyKey"
 	| "findPayoutByOriginatorConversationId"
@@ -82,6 +84,8 @@ export const createPayoutMethods = (
 				recipient_identifier: payout.recipient_identifier,
 				from_balance: payout.from_balance ?? false,
 				originator_conversation_id: payout.originator_conversation_id,
+				send_status: ProviderRequestStatus.NOT_SENT,
+				sent_at: null,
 				description: payout.description ?? null,
 				idempotency_key: payout.idempotency_key ?? null,
 				metadata: payout.metadata ?? {},
@@ -91,6 +95,19 @@ export const createPayoutMethods = (
 				...deps.createTimestampPair(),
 			});
 			return payoutResponse(result);
+		},
+
+		findPayoutSendState: async (payoutId) => {
+			const result = await findOne("payouts", [
+				{ field: "id", value: payoutId },
+			]);
+			if (!result) return null;
+			return {
+				// SAFETY: payouts.send_status is constrained to provider_request_status enum values.
+				send_status: result.send_status as ProviderRequestStatus,
+				sent_at: result.sent_at ?? null,
+				reference: result.originator_conversation_id,
+			};
 		},
 
 		findPayoutById: async (payoutId) => {

@@ -25,6 +25,7 @@ import { paymentCapturedPosting } from "@/core/ledger/postings";
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import { handleRefundInitiation } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
+import type { PaymentJobData } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import {
 	createDarajaRegistry,
@@ -57,7 +58,7 @@ type Outcome = { status: number; code: string | null; refundId: string | null };
 
 type ReversalRequest = Parameters<DarajaClient["reversalRequest"]>[0];
 
-type QueuedJob = { data: { type: string; data: never } };
+type QueuedJob = { data: PaymentJobData };
 
 const settle = async (operation: () => Promise<Response>): Promise<Outcome> => {
 	try {
@@ -118,7 +119,7 @@ describe.skipIf(skip !== null)(
 				internalAdapter: kit.internalAdapter,
 				internalQueues: {
 					payment: {
-						add: async (name: string, data: never) => {
+						add: async (name: string, data: PaymentJobData) => {
 							jobs.push({ data });
 							return { id: name };
 						},
@@ -244,9 +245,22 @@ describe.skipIf(skip !== null)(
 		const runQueuedReversals = async () => {
 			const queued = jobs.splice(0);
 			for (const job of queued) {
-				if (job.data.type !== "refund_initiation") continue;
+				if (
+					job.data.type !== "refund_send" &&
+					job.data.type !== "refund_initiation"
+				) {
+					continue;
+				}
+				const refundData =
+					job.data.type === "refund_send"
+						? {
+								refund_id: job.data.data.refund_id,
+								provider: "DARAJA" as const,
+								provider_account_id: "default",
+							}
+						: job.data.data;
 				await handleRefundInitiation(
-					job.data.data,
+					refundData,
 					context,
 					kit.internalAdapter,
 					kit.adapter,

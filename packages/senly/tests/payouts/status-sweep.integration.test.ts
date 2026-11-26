@@ -172,16 +172,14 @@ describe.skipIf(skip !== null)("payout status sweep (real PostgreSQL)", () => {
 			});
 			expect(h.jobs).toEqual([
 				{
-					name: `payout:initiate:${"DARAJA"}`,
+					name: "payment:payout_send",
 					data: {
-						type: "payout_initiation",
+						type: "payout_send",
 						data: {
 							payout_id: payout.id,
-							provider: "DARAJA",
-							provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 						},
 					},
-					opts: { jobId: `payout-init-${payout.id}` },
+					opts: { jobId: `payout-send-${payout.id}`, attempts: 1 },
 				},
 			]);
 			expect(h.client.transactionStatusQuery).not.toHaveBeenCalled();
@@ -475,7 +473,7 @@ describe.skipIf(skip !== null)("payout status sweep (real PostgreSQL)", () => {
 		});
 
 		test("reports a failed re-queue and still handles the other payouts", async () => {
-			h.failQueueAdd((name) => name.startsWith("payout:initiate:"));
+			h.failQueueAdd((name) => name === "payment:payout_send");
 			const unsent = await h.seedPayout({ minutesSinceUpdate: 600 });
 			const sent = await h.seedPayout({
 				conversationId: "AG_acknowledged",

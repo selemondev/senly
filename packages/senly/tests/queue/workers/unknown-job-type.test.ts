@@ -1,11 +1,9 @@
+import { subscribeToLogs } from "@senly/logger";
 import type { Job } from "bullmq";
 import { describe, expect, test, vi } from "vitest";
 
 import { isUnrecoverableError } from "@/core/queue/bullmq";
-import {
-	failUnknownJob,
-	UNKNOWN_JOB_DELAY_MS,
-} from "@/core/queue/workers/worker.config";
+import { failUnknownJob } from "@/core/queue/workers/worker.config";
 
 interface UnknownJobDispatcher {
 	fail(
@@ -20,7 +18,7 @@ interface UnknownJobDispatcher {
 
 const dispatcher: UnknownJobDispatcher = { fail: failUnknownJob };
 
-const unknownJob = (attemptsStarted: number) => ({
+const unknownJob = (attemptsStarted = 1) => ({
 	queueName: "senly-subscription",
 	id: "job_7",
 	name: "mystery",
@@ -29,32 +27,38 @@ const unknownJob = (attemptsStarted: number) => ({
 });
 
 describe("unknown worker job type", () => {
-	test("delays the job by a minute while attempts remain", async () => {
-		const job = unknownJob(3);
-		const before = Date.now();
+	test("fails the job immediately and logs at error", async () => {
+		const logged: Array<{ level: string; serialized: string }> = [];
+		const unsubscribe = subscribeToLogs((entry) => {
+			logged.push({
+				level: String(entry.level ?? ""),
+				serialized: JSON.stringify(entry),
+			});
+		});
+		const job = unknownJob(1);
 
-		const error = await dispatcher
-			.fail(job, "tok", { type: "mystery_sweep" })
-			.catch((caught: Error) => caught);
+		try {
+			const error = await dispatcher
+				.fail(job, "tok", { type: "mystery_sweep" })
+				.catch((caught: Error) => caught);
 
-		expect(isUnrecoverableError(error)).toBe(false);
-		const [delayedUntil, token] = job.moveToDelayed.mock.calls[0] ?? [];
-		expect(token).toBe("tok");
-		expect(delayedUntil).toBeGreaterThanOrEqual(before + UNKNOWN_JOB_DELAY_MS);
-	});
-
-	test("fails the job without retry after ten delays", async () => {
-		const job = unknownJob(11);
-
-		const error = await dispatcher
-			.fail(job, "tok", { type: "mystery_sweep" })
-			.catch((caught: Error) => caught);
-
-		expect(isUnrecoverableError(error)).toBe(true);
-		expect(error).toHaveProperty(
-			"message",
-			"Unknown senly-subscription job type: mystery_sweep",
-		);
-		expect(job.moveToDelayed).not.toHaveBeenCalled();
+			expect(isUnrecoverableError(error)).toBe(true);
+			expect(error).toHaveProperty(
+				"message",
+				"Unknown senly-subscription job type: mystery_sweep",
+			);
+			expect(job.moveToDelayed).not.toHaveBeenCalled();
+			expect(
+				logged.some(
+					(entry) =>
+						entry.level === "error" &&
+						entry.serialized.includes(
+							"Unknown senly-subscription job type: mystery_sweep",
+						),
+				),
+			).toBe(true);
+		} finally {
+			unsubscribe();
+		}
 	});
 });

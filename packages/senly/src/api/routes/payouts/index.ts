@@ -62,7 +62,7 @@ import {
 	findPayoutBalanceShortfall,
 } from "@/core/providers/daraja/last-account-balance";
 import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
-import { enqueuePayoutInitiation } from "@/core/queue/queues/jobs";
+import { enqueuePayoutSendJob } from "@/core/queue/queues/jobs";
 import type {
 	AccountBalanceRequestBody,
 	EventResponse,
@@ -796,10 +796,8 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 				},
 			});
 
-			await enqueuePayoutInitiation(queues, {
+			await enqueuePayoutSendJob(queues, {
 				payout_id: result.id,
-				provider: result.provider,
-				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 			});
 
 			return ctx.json(

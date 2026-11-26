@@ -62,7 +62,7 @@ import {
 import {
 	enqueuePaymentCallback,
 	enqueuePayoutResult,
-	enqueuePayoutStatusCheck,
+	enqueuePayoutCheckJob,
 	enqueueRefundResult,
 	payoutStatusResultJobId,
 	refundStatusResultJobId,
@@ -2041,7 +2041,7 @@ const processIssuedTimeout = async (
 					originatorConversationId,
 				);
 			if (payout && context.internalQueues) {
-				await enqueuePayoutStatusCheck(context.internalQueues, {
+				await enqueuePayoutCheckJob(context.internalQueues, {
 					payout_id: payout.id,
 				});
 			}

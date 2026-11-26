@@ -256,6 +256,17 @@ const createFakeDaraja = () => {
 			case "server_error":
 				return darajaError("500.003.1001", "Internal Server Error");
 			case "unknown_code":
+				if (path === "/mpesa/reversal/v1/request") {
+					sequence += 1;
+					return {
+						data: {
+							...conversationAck(`rev-unknown-${sequence}`),
+							ResponseCode: "99999",
+							ResponseDescription: "Unrecognised acknowledgement code",
+						},
+						error: null,
+					};
+				}
 				if (path === "/mpesa/stkpushquery/v1/query") {
 					return {
 						data: {

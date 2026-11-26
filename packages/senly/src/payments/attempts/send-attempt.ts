@@ -5,20 +5,15 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
 import { routeErrorSource } from "@/core/payments/provider-errors";
-import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
+import { enqueueAttemptSendJob } from "@/core/queue/queues/jobs";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { PaymentRequestContext } from "@/core/types/context";
-import type {
-	InternalQueues,
-	PaymentInitiationJobData,
-} from "@/core/types/queues.interface";
+import type { InternalQueues } from "@/core/types/queues.interface";
 
 import type { PaymentRoute } from "../payment-method-router";
 import {
 	closeLiveAttempts,
-	currentPromptRound,
 	hasPromptSendClaim,
-	readAttemptRound,
 	type AttemptRoundReader,
 } from "./attempt-rounds";
 
@@ -33,20 +28,18 @@ export const enqueueAttemptSend = async (
 	paymentIntent: PaymentIntentResponse,
 	options: { delayMs?: number } = {},
 ) => {
-	const data: PaymentInitiationJobData = {
-		payment_intent_id: paymentIntent.id,
-		provider: paymentIntent.provider,
-		provider_account_id: route.adapter.id,
-		amount: paymentIntent.amount,
-		currency: paymentIntent.currency,
-		description: paymentIntent.description ?? undefined,
-		initiation_attempt: currentPromptRound(
-			await readAttemptRound(context.internalAdapter, paymentIntent.id),
-		),
-	};
-	await enqueuePaymentInitiation(
+	const attempts = await context.internalAdapter.listPaymentAttemptsForIntent(
+		paymentIntent.id,
+	);
+	const latest = attempts[attempts.length - 1];
+	const attemptId = latest?.id ?? paymentIntent.id;
+	await enqueueAttemptSendJob(
 		queues,
-		data,
+		{
+			attempt_id: attemptId,
+			payment_intent_id: paymentIntent.id,
+			network: latest?.network ?? route.network.id,
+		},
 		options.delayMs ? { delay: options.delayMs } : undefined,
 	);
 };

@@ -67,7 +67,7 @@ type PayoutCreateBody = z.output<typeof payoutCreateRequestSchema>;
 
 type PayoutOptions = NonNullable<SenlyOptions["payouts"]>;
 
-const B2C_FLOAT_KEY = "daraja:account_balance:b2c";
+const B2C_FLOAT_KEY = "provider:daraja:account_balance:b2c";
 
 const memoryRedis = (): RedisClient => {
 	const values = new Map<string, unknown>();
@@ -327,7 +327,7 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 
 	const initiationJobs = () =>
 		enqueuedJobs.flatMap((job) =>
-			job.data.type === "payout_initiation" ? [{ ...job, data: job.data }] : [],
+			job.data.type === "payout_send" ? [{ ...job, data: job.data }] : [],
 		);
 
 	const recordFloat = (available: number) =>
@@ -719,9 +719,8 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			expect(initiationJobs()).toHaveLength(1);
 			expect(initiationJobs()[0]?.data.data).toMatchObject({
 				payout_id: payout.id,
-				provider: "DARAJA",
 			});
-			expect(initiationJobs()[0]?.opts?.jobId).toBe(`payout-init-${payout.id}`);
+			expect(initiationJobs()[0]?.opts?.jobId).toBe(`payout-send-${payout.id}`);
 			expect(await auditActions(payout.id)).toEqual(["CREATE", "UPDATE"]);
 		});
 
