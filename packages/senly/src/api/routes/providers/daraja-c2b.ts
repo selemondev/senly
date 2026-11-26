@@ -971,6 +971,8 @@ const schedulePaybillPromptChecks = async (
 
 const existingProviderMetadata = z.looseObject({}).catch({});
 
+class PaymentIntentLockOrderChanged extends Error {}
+
 const confirmMatchedDarajaPaymentIntentOnce = async (
 	ctx: GenericEndpointContext,
 	result: C2BProcessResult,
@@ -988,10 +990,8 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 	}
 	const targetIntentId = result.payment_intent_id;
 	const targetAttemptId = result.attempt_id;
-	const change = await atomicStateChange(
-		ctx.context.adapter,
-		ctx.context.internalAdapter,
-		{
+	const runChange = () =>
+		atomicStateChange(ctx.context.adapter, ctx.context.internalAdapter, {
 			requireTransaction: true,
 			execute: async (): Promise<C2BConfirmationAtomicResult | null> => {
 				const existingReceipt =
@@ -1034,6 +1034,15 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 					await ctx.context.internalAdapter.lockInvoiceWithOwners(
 						initialIntent.invoice_id,
 					);
+				} else {
+					if (initialIntent.subscription_id) {
+						await ctx.context.internalAdapter.lockSubscription(
+							initialIntent.subscription_id,
+						);
+					}
+					await ctx.context.internalAdapter.lockCustomer(
+						initialIntent.customer_id,
+					);
 				}
 				await ctx.context.internalAdapter.lockPaymentIntent(initialIntent.id);
 
@@ -1044,6 +1053,12 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 				if (!paymentIntent) {
 					return keepC2BPaymentUnmatched(ctx, result, null, existingReceipt);
 				}
+				if (
+					(paymentIntent.invoice_id ?? null) !==
+					(initialIntent.invoice_id ?? null)
+				) {
+					throw new PaymentIntentLockOrderChanged();
+				}
 				const invoice = paymentIntent.invoice_id
 					? await ctx.context.internalAdapter.findInvoiceById(
 							paymentIntent.invoice_id,
@@ -1051,6 +1066,41 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 					: null;
 
 				if (paymentIntent.status === PaymentIntentStatus.SUCCEEDED) {
+					const sameTransaction =
+						(paymentIntent.provider_transaction_id ===
+							result.callback.transaction_id ||
+							stkReceiptNumber(paymentIntent) ===
+								result.callback.transaction_id) &&
+						isWholeShillingAmount(result.callback.transaction_amount) &&
+						quantizeToShillingMinorUnits(paymentIntent.amount) ===
+							result.callback.transaction_amount;
+					const matchedStkId = sameTransaction
+						? paymentIntent.id
+						: await findStkPaymentIntentForReceipt(
+								ctx.context.adapter,
+								existingReceipt ?? {
+									provider_transaction_id: result.callback.transaction_id,
+									payment_reference: result.callback.bill_ref_number,
+									amount: result.callback.transaction_amount,
+									normalized_payer_phone_number:
+										result.callback.normalized_msisdn ?? null,
+									payer_is_masked: result.callback.msisdn_is_masked,
+									provider_recorded_at: result.callback.transaction_at,
+								},
+								[PaymentIntentStatus.SUCCEEDED],
+							);
+					const sameSettledPayment =
+						sameTransaction ||
+						(matchedStkId !== null &&
+							stripPrefix(matchedStkId) === stripPrefix(paymentIntent.id));
+					if (!sameSettledPayment) {
+						return keepC2BPaymentUnmatched(
+							ctx,
+							result,
+							invoice,
+							existingReceipt,
+						);
+					}
 					const verified = await storeVerifiedC2BReceipt(
 						ctx,
 						result,
@@ -1317,8 +1367,15 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 					await createEventIfMissing(ctx.context.internalAdapter, eventInput);
 				}
 			},
-		},
-	);
+		});
+
+	let change: Awaited<ReturnType<typeof runChange>>;
+	try {
+		change = await runChange();
+	} catch (error) {
+		if (!(error instanceof PaymentIntentLockOrderChanged)) throw error;
+		change = await runChange();
+	}
 
 	if (change.result?.storedUnmatched) {
 		await runPostCommitEffects(ctx, {
@@ -1643,7 +1700,11 @@ export const settleC2BConfirmationBody = async (
 			? "duplicate"
 			: confirmation.storedUnmatched
 				? "unmatched"
-				: "recovered";
+				: confirmation.duplicate &&
+					  !confirmation.transaction &&
+					  !confirmation.balanceCredit
+					? "duplicate"
+					: "recovered";
 	}
 
 	if (result.duplicate) {

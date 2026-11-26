@@ -32,7 +32,7 @@ export type ReceiptAdapterHint =
 export interface ReceiptMatchInput {
 	provider: string;
 	network: string;
-	currency?: Currency;
+	currency: Currency;
 	adapterHint?: ReceiptAdapterHint | null;
 	pushPromptReference?: string | null;
 	pushPromptAttemptId?: string | null;
@@ -128,54 +128,72 @@ const uniqueKeys = (
 	return keys;
 };
 
+type StepOutcome<M> =
+	| { kind: "matched"; match: M }
+	| { kind: "currency_mismatch" }
+	| { kind: "miss" };
+
+type ResolvedIntent =
+	| {
+			kind: "matched";
+			paymentIntent: PaymentIntentResponse;
+			attempt: PaymentAttemptRecord | null;
+			invoice: InvoiceResponse | null;
+	  }
+	| { kind: "currency_mismatch" }
+	| { kind: "miss" };
+
 const sameCurrency = (
-	expected: Currency | undefined,
-	actual: Currency | undefined,
-): boolean =>
-	expected === undefined || actual === undefined || expected === actual;
+	expected: Currency,
+	actual: string | undefined,
+): boolean => actual !== undefined && expected === actual;
 
 const resolveIntent = async (
 	reader: ReceiptMatchReader,
 	input: Pick<ReceiptMatchInput, "provider" | "currency">,
 	paymentIntentId: string,
 	attempt: PaymentAttemptRecord | null,
-): Promise<{
-	paymentIntent: PaymentIntentResponse;
-	attempt: PaymentAttemptRecord | null;
-	invoice: InvoiceResponse | null;
-} | null> => {
+): Promise<ResolvedIntent> => {
 	const paymentIntent = await reader.findPaymentIntentById(paymentIntentId);
-	if (!paymentIntent) return null;
+	if (!paymentIntent) return { kind: "miss" };
 	if (
 		paymentIntent.provider !== undefined &&
 		paymentIntent.provider !== input.provider
 	) {
-		return null;
+		return { kind: "miss" };
 	}
-	if (!sameCurrency(input.currency, paymentIntent.currency)) return null;
+	if (attempt && !sameCurrency(input.currency, attempt.currency)) {
+		return { kind: "currency_mismatch" };
+	}
+	if (!sameCurrency(input.currency, paymentIntent.currency)) {
+		return { kind: "currency_mismatch" };
+	}
 	const invoice = paymentIntent.invoice_id
 		? await reader.findInvoiceById(paymentIntent.invoice_id)
 		: null;
-	return { paymentIntent, attempt, invoice };
+	if (invoice && !sameCurrency(input.currency, invoice.currency)) {
+		return { kind: "currency_mismatch" };
+	}
+	return { kind: "matched", paymentIntent, attempt, invoice };
 };
 
 const matchAdapterHint = async (
 	reader: ReceiptMatchReader,
 	input: ReceiptMatchInput,
-): Promise<Extract<ReceiptMatch, { step: "adapter_hint" }> | null> => {
+): Promise<StepOutcome<Extract<ReceiptMatch, { step: "adapter_hint" }>>> => {
 	const hint = input.adapterHint;
-	if (!hint) return null;
+	if (!hint) return { kind: "miss" };
 	switch (hint.kind) {
 		case "attempt": {
 			const id = nonEmpty(hint.attemptId);
-			if (!id) return null;
+			if (!id) return { kind: "miss" };
 			const attempt = await reader.findPaymentAttempt(id);
 			if (
 				!attempt ||
 				attempt.provider !== input.provider ||
 				attempt.network !== input.network
 			) {
-				return null;
+				return { kind: "miss" };
 			}
 			const resolved = await resolveIntent(
 				reader,
@@ -183,77 +201,98 @@ const matchAdapterHint = async (
 				attempt.payment_intent_id,
 				attempt,
 			);
-			return resolved
-				? {
-						matched: true,
-						step: "adapter_hint",
-						target: "payment_intent",
-						...resolved,
-					}
-				: null;
+			if (resolved.kind !== "matched") return resolved;
+			return {
+				kind: "matched",
+				match: {
+					matched: true,
+					step: "adapter_hint",
+					target: "payment_intent",
+					paymentIntent: resolved.paymentIntent,
+					attempt: resolved.attempt,
+					invoice: resolved.invoice,
+				},
+			};
 		}
 		case "provider_reference": {
 			const reference = nonEmpty(hint.providerReference);
-			if (!reference) return null;
+			if (!reference) return { kind: "miss" };
 			const attempt = await reader.findPaymentAttemptByProviderReference(
 				input.provider,
 				reference,
 			);
-			if (!attempt || attempt.network !== input.network) return null;
+			if (!attempt || attempt.network !== input.network) {
+				return { kind: "miss" };
+			}
 			const resolved = await resolveIntent(
 				reader,
 				input,
 				attempt.payment_intent_id,
 				attempt,
 			);
-			return resolved
-				? {
-						matched: true,
-						step: "adapter_hint",
-						target: "payment_intent",
-						...resolved,
-					}
-				: null;
+			if (resolved.kind !== "matched") return resolved;
+			return {
+				kind: "matched",
+				match: {
+					matched: true,
+					step: "adapter_hint",
+					target: "payment_intent",
+					paymentIntent: resolved.paymentIntent,
+					attempt: resolved.attempt,
+					invoice: resolved.invoice,
+				},
+			};
 		}
 		case "payment_intent": {
 			const id = nonEmpty(hint.paymentIntentId);
-			if (!id) return null;
+			if (!id) return { kind: "miss" };
 			const resolved = await resolveIntent(reader, input, id, null);
-			return resolved
-				? {
-						matched: true,
-						step: "adapter_hint",
-						target: "payment_intent",
-						...resolved,
-					}
-				: null;
+			if (resolved.kind !== "matched") return resolved;
+			return {
+				kind: "matched",
+				match: {
+					matched: true,
+					step: "adapter_hint",
+					target: "payment_intent",
+					paymentIntent: resolved.paymentIntent,
+					attempt: resolved.attempt,
+					invoice: resolved.invoice,
+				},
+			};
 		}
 		case "invoice": {
 			const id = nonEmpty(hint.invoiceId);
-			if (!id) return null;
+			if (!id) return { kind: "miss" };
 			const invoice = await reader.findInvoiceById(id);
-			if (!invoice || !sameCurrency(input.currency, invoice.currency)) {
-				return null;
+			if (!invoice) return { kind: "miss" };
+			if (!sameCurrency(input.currency, invoice.currency)) {
+				return { kind: "currency_mismatch" };
 			}
 			return {
-				matched: true,
-				step: "adapter_hint",
-				target: "invoice",
-				invoice,
+				kind: "matched",
+				match: {
+					matched: true,
+					step: "adapter_hint",
+					target: "invoice",
+					invoice,
+				},
 			};
 		}
 		case "customer": {
 			const id = nonEmpty(hint.customerId);
-			if (!id) return null;
+			if (!id) return { kind: "miss" };
 			const customer = await reader.findCustomerById(id);
 			return customer
 				? {
-						matched: true,
-						step: "adapter_hint",
-						target: "customer",
-						customer,
+						kind: "matched",
+						match: {
+							matched: true,
+							step: "adapter_hint",
+							target: "customer",
+							customer,
+						},
 					}
-				: null;
+				: { kind: "miss" };
 		}
 	}
 };
@@ -261,7 +300,7 @@ const matchAdapterHint = async (
 const matchPushPrompt = async (
 	reader: ReceiptMatchReader,
 	input: ReceiptMatchInput,
-): Promise<Extract<ReceiptMatch, { step: "push_prompt" }> | null> => {
+): Promise<StepOutcome<Extract<ReceiptMatch, { step: "push_prompt" }>>> => {
 	const reference = nonEmpty(input.pushPromptReference);
 	if (reference) {
 		const attempt = await reader.findPaymentAttemptByProviderReference(
@@ -279,12 +318,18 @@ const matchPushPrompt = async (
 				attempt.payment_intent_id,
 				attempt,
 			);
-			if (resolved) {
+			if (resolved.kind === "currency_mismatch") return resolved;
+			if (resolved.kind === "matched") {
 				return {
-					matched: true,
-					step: "push_prompt",
-					target: "payment_intent",
-					...resolved,
+					kind: "matched",
+					match: {
+						matched: true,
+						step: "push_prompt",
+						target: "payment_intent",
+						paymentIntent: resolved.paymentIntent,
+						attempt: resolved.attempt,
+						invoice: resolved.invoice,
+					},
 				};
 			}
 		}
@@ -304,12 +349,18 @@ const matchPushPrompt = async (
 				attempt.payment_intent_id,
 				attempt,
 			);
-			if (resolved) {
+			if (resolved.kind === "currency_mismatch") return resolved;
+			if (resolved.kind === "matched") {
 				return {
-					matched: true,
-					step: "push_prompt",
-					target: "payment_intent",
-					...resolved,
+					kind: "matched",
+					match: {
+						matched: true,
+						step: "push_prompt",
+						target: "payment_intent",
+						paymentIntent: resolved.paymentIntent,
+						attempt: resolved.attempt,
+						invoice: resolved.invoice,
+					},
 				};
 			}
 		}
@@ -318,23 +369,31 @@ const matchPushPrompt = async (
 		const intentId = nonEmpty(await input.resolvePushPromptIntent());
 		if (intentId) {
 			const resolved = await resolveIntent(reader, input, intentId, null);
-			if (resolved) {
+			if (resolved.kind === "currency_mismatch") return resolved;
+			if (resolved.kind === "matched") {
 				return {
-					matched: true,
-					step: "push_prompt",
-					target: "payment_intent",
-					...resolved,
+					kind: "matched",
+					match: {
+						matched: true,
+						step: "push_prompt",
+						target: "payment_intent",
+						paymentIntent: resolved.paymentIntent,
+						attempt: resolved.attempt,
+						invoice: resolved.invoice,
+					},
 				};
 			}
 		}
 	}
-	return null;
+	return { kind: "miss" };
 };
 
 const matchAttemptKeys = async (
 	reader: ReceiptMatchReader,
 	input: ReceiptMatchInput,
-): Promise<Extract<ReceiptMatch, { step: "attempt_match_key" }> | null> => {
+): Promise<
+	StepOutcome<Extract<ReceiptMatch, { step: "attempt_match_key" }>>
+> => {
 	const keys = uniqueKeys(input.matchKeys ?? []);
 	for (const key of keys) {
 		const matchKey = await reader.findHeldPaymentAttemptMatchKey(
@@ -357,69 +416,97 @@ const matchAttemptKeys = async (
 			attempt.payment_intent_id,
 			attempt,
 		);
-		if (resolved) {
+		if (resolved.kind === "currency_mismatch") return resolved;
+		if (resolved.kind === "matched") {
 			return {
-				matched: true,
-				step: "attempt_match_key",
-				target: "payment_intent",
-				...resolved,
-				attempt,
-				matchKey,
+				kind: "matched",
+				match: {
+					matched: true,
+					step: "attempt_match_key",
+					target: "payment_intent",
+					paymentIntent: resolved.paymentIntent,
+					invoice: resolved.invoice,
+					attempt,
+					matchKey,
+				},
 			};
 		}
 	}
-	return null;
+	return { kind: "miss" };
 };
 
 const matchInvoiceReference = async (
 	reader: ReceiptMatchReader,
 	input: ReceiptMatchInput,
-): Promise<Extract<ReceiptMatch, { step: "invoice_reference" }> | null> => {
+): Promise<
+	StepOutcome<Extract<ReceiptMatch, { step: "invoice_reference" }>>
+> => {
 	const references = uniqueKeys([
 		nonEmpty(input.invoiceReference),
 		nonEmpty(input.accountReference),
 	]);
 	for (const reference of references) {
 		const invoice = await reader.findInvoiceByNumber(reference);
-		if (invoice && sameCurrency(input.currency, invoice.currency)) {
-			return {
+		if (!invoice) continue;
+		if (!sameCurrency(input.currency, invoice.currency)) {
+			return { kind: "currency_mismatch" };
+		}
+		return {
+			kind: "matched",
+			match: {
 				matched: true,
 				step: "invoice_reference",
 				target: "invoice",
 				invoice,
-			};
-		}
+			},
+		};
 	}
-	return null;
+	return { kind: "miss" };
 };
 
 const matchAccountReference = async (
 	reader: ReceiptMatchReader,
 	input: ReceiptMatchInput,
-): Promise<Extract<ReceiptMatch, { step: "account_reference" }> | null> => {
+): Promise<
+	StepOutcome<Extract<ReceiptMatch, { step: "account_reference" }>>
+> => {
 	const reference = nonEmpty(input.accountReference);
-	if (!reference) return null;
+	if (!reference) return { kind: "miss" };
 	const customer = await reader.findCustomerByAccountReference(reference);
 	return customer
 		? {
-				matched: true,
-				step: "account_reference",
-				target: "customer",
-				customer,
+				kind: "matched",
+				match: {
+					matched: true,
+					step: "account_reference",
+					target: "customer",
+					customer,
+				},
 			}
-		: null;
+		: { kind: "miss" };
+};
+
+const UNMATCHED: ReceiptMatch = {
+	matched: false,
+	step: "unmatched",
+	target: null,
 };
 
 export const matchReceipt = async (
 	reader: ReceiptMatchReader,
 	input: ReceiptMatchInput,
-): Promise<ReceiptMatch> =>
-	(await matchAdapterHint(reader, input)) ??
-	(await matchPushPrompt(reader, input)) ??
-	(await matchAttemptKeys(reader, input)) ??
-	(await matchInvoiceReference(reader, input)) ??
-	(await matchAccountReference(reader, input)) ?? {
-		matched: false,
-		step: "unmatched",
-		target: null,
-	};
+): Promise<ReceiptMatch> => {
+	const steps: readonly (() => Promise<StepOutcome<ReceiptMatch>>)[] = [
+		() => matchAdapterHint(reader, input),
+		() => matchPushPrompt(reader, input),
+		() => matchAttemptKeys(reader, input),
+		() => matchInvoiceReference(reader, input),
+		() => matchAccountReference(reader, input),
+	];
+	for (const step of steps) {
+		const outcome = await step();
+		if (outcome.kind === "matched") return outcome.match;
+		if (outcome.kind === "currency_mismatch") return UNMATCHED;
+	}
+	return UNMATCHED;
+};

@@ -724,5 +724,59 @@ describe.skipIf(skip !== null)(
 			expect(await customerBalance(accountCustomer.rawId)).toBe(0);
 			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
 		}, 60_000);
+
+		test("a second distinct transfer hitting a held key on an already-SUCCEEDED intent stays UNMATCHED and replays as duplicate", async () => {
+			const invoice = await seedOpenInvoice(150_000, "INV-DOUBLE");
+			const keyed = await seedIntentWithAttempt({
+				invoice,
+				amount: 150_000,
+				flow: "PAYER_TRANSFER",
+			});
+			await kit.internalAdapter.createPaymentAttemptMatchKey({
+				attempt_id: keyed.attempt.id,
+				provider: "DARAJA",
+				network: "mpesa",
+				match_key: "HOLD-DOUBLE-1",
+			});
+
+			const firstOutcome = await settle(
+				c2bBody({
+					transId: "QKDOUBLE1",
+					billRef: "HOLD-DOUBLE-1",
+					amountShillings: "1500",
+				}),
+				{ matchKeys: ["HOLD-DOUBLE-1"] },
+			);
+			expect(firstOutcome).toBe("recovered");
+			expect((await invoiceRow(invoice.rawId)).status).toBe(InvoiceStatus.PAID);
+
+			const secondOutcome = await settle(
+				c2bBody({
+					transId: "QKDOUBLE2",
+					billRef: "HOLD-DOUBLE-1",
+					amountShillings: "1500",
+				}),
+				{ matchKeys: ["HOLD-DOUBLE-1"] },
+			);
+			expect(secondOutcome).toBe("unmatched");
+			const secondReceipt =
+				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					"DARAJA",
+					"QKDOUBLE2",
+				);
+			expect(secondReceipt?.status).toBe("UNMATCHED");
+			expect(secondReceipt?.payment_intent_id).toBeNull();
+
+			const replayOutcome = await settle(
+				c2bBody({
+					transId: "QKDOUBLE2",
+					billRef: "HOLD-DOUBLE-1",
+					amountShillings: "1500",
+				}),
+				{ matchKeys: ["HOLD-DOUBLE-1"] },
+			);
+			expect(replayOutcome).toBe("duplicate");
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		}, 60_000);
 	},
 );

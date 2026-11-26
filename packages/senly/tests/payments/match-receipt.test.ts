@@ -45,7 +45,9 @@ const makeInvoice = (
 const makeIntent = (
 	id: string,
 	invoiceId: string | null,
-	overrides: Partial<PaymentIntentResponse> = {},
+	overrides: Partial<Omit<PaymentIntentResponse, "currency">> & {
+		currency?: Currency;
+	} = {},
 ): PaymentIntentResponse =>
 	// SAFETY: matchReceipt reads only id, invoice_id, provider and currency on intent fixtures.
 	({
@@ -224,6 +226,7 @@ describe("matchReceipt fixed order", () => {
 			await matchReceipt(reader, {
 				provider: "DARAJA",
 				network: "mpesa",
+				currency: Currency.KES,
 				adapterHint: {
 					kind: "provider_reference",
 					providerReference: "ref_hint_1",
@@ -239,6 +242,7 @@ describe("matchReceipt fixed order", () => {
 			await matchReceipt(reader, {
 				provider: "DARAJA",
 				network: "mpesa",
+				currency: Currency.KES,
 				adapterHint: { kind: "payment_intent", paymentIntentId: intent.id },
 			}),
 		).toMatchObject({
@@ -250,6 +254,7 @@ describe("matchReceipt fixed order", () => {
 			await matchReceipt(reader, {
 				provider: "DARAJA",
 				network: "mpesa",
+				currency: Currency.KES,
 				adapterHint: { kind: "invoice", invoiceId: invoice.id },
 			}),
 		).toMatchObject({
@@ -261,6 +266,7 @@ describe("matchReceipt fixed order", () => {
 			await matchReceipt(reader, {
 				provider: "DARAJA",
 				network: "mpesa",
+				currency: Currency.KES,
 				adapterHint: { kind: "customer", customerId: customer.id },
 			}),
 		).toMatchObject({
@@ -314,6 +320,7 @@ describe("matchReceipt fixed order", () => {
 		const result = await matchReceipt(reader, {
 			provider: "DARAJA",
 			network: "mpesa",
+			currency: Currency.KES,
 			pushPromptReference: "tx_ref_001",
 		});
 
@@ -596,20 +603,22 @@ describe("matchReceipt fixed order", () => {
 		expect(reader.findCustomerByAccountReference).not.toHaveBeenCalled();
 	});
 
-	test("rejects cross-currency matches and falls through", async () => {
+	test("rejects cross-currency matches and stops as unmatched instead of falling through", async () => {
 		const usdInvoice = makeInvoice(
 			"inv_usd",
 			"INV-USD1",
 			"cus_1",
 			Currency.USD,
 		);
-		const reader = createReader({ invoices: [usdInvoice] });
+		const cus = makeCustomer("cus_1", "ACC-11111111");
+		const reader = createReader({ invoices: [usdInvoice], customers: [cus] });
 
 		const result = await matchReceipt(reader, {
 			provider: "DARAJA",
 			network: "mpesa",
 			currency: Currency.KES,
 			invoiceReference: usdInvoice.number,
+			accountReference: cus.account_reference,
 		});
 
 		expect(result).toEqual({
@@ -617,5 +626,35 @@ describe("matchReceipt fixed order", () => {
 			step: "unmatched",
 			target: null,
 		});
+		expect(reader.findCustomerByAccountReference).not.toHaveBeenCalled();
+
+		const usdIntent = makeIntent("pi_usd", usdInvoice.id, {
+			currency: Currency.USD,
+		});
+		const usdAttempt = makeAttempt("pat_usd", usdIntent.id, {
+			flow: "PAYER_TRANSFER",
+			currency: Currency.USD,
+		});
+		const keyReader = createReader({
+			attempts: [usdAttempt],
+			matchKeys: [makeMatchKey(usdAttempt.id, "MK-USD")],
+			intents: [usdIntent],
+			invoices: [usdInvoice],
+			customers: [cus],
+		});
+		expect(
+			await matchReceipt(keyReader, {
+				provider: "DARAJA",
+				network: "mpesa",
+				currency: Currency.KES,
+				matchKeys: ["MK-USD"],
+				accountReference: cus.account_reference,
+			}),
+		).toEqual({
+			matched: false,
+			step: "unmatched",
+			target: null,
+		});
+		expect(keyReader.findCustomerByAccountReference).not.toHaveBeenCalled();
 	});
 });
