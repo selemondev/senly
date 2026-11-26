@@ -48,6 +48,7 @@ import {
 } from "@/core/invoices/settle-invoice";
 import {
 	closeLiveAttempts,
+	settleMatchedAttempt,
 	settleUnsolicitedAttempt,
 } from "@/core/payments/attempts/attempt-rounds";
 import {
@@ -72,6 +73,10 @@ import {
 	receiveInbound,
 } from "@/core/payments/inbound/pipeline";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
+import {
+	isWholeShillingAmount,
+	quantizeToShillingMinorUnits,
+} from "@/core/payments/money-scale";
 import {
 	isClaimableReceipt,
 	isReceiptSettled,
@@ -101,6 +106,7 @@ import {
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	buildC2BConfirmationFromPull,
+	type C2BConfirmationMatchOptions,
 	c2bValidationOutcome,
 	fundsBalanceFromC2BConfirmation,
 	processC2BConfirmation,
@@ -325,6 +331,7 @@ type C2BConfirmationAtomicResult = {
 	invoicePayment: InvoicePaymentOutcome;
 	balanceCredit: PaymentReceiptCredit | null;
 	storedUnmatched?: boolean;
+	wakeRefunds?: boolean;
 };
 
 const c2bReceiptRawPayload = (
@@ -552,10 +559,11 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 ): Promise<C2BConfirmationAtomicResult | null> => {
 	assertConfirmedSettleCheck(check);
 	if (
-		await isC2BConflictRecorded(
+		ctx.context.options.redis &&
+		(await isC2BConflictRecorded(
 			ctx.context.options.redis,
 			result.callback.transaction_id,
-		)
+		))
 	) {
 		return null;
 	}
@@ -961,20 +969,441 @@ const schedulePaybillPromptChecks = async (
 	);
 };
 
+const existingProviderMetadata = z.looseObject({}).catch({});
+
+class PaymentIntentLockOrderChanged extends Error {}
+
+const confirmMatchedDarajaPaymentIntentOnce = async (
+	ctx: GenericEndpointContext,
+	result: C2BProcessResult,
+	check: SettleCheck,
+): Promise<C2BConfirmationAtomicResult | null> => {
+	assertConfirmedSettleCheck(check);
+	if (
+		ctx.context.options.redis &&
+		(await isC2BConflictRecorded(
+			ctx.context.options.redis,
+			result.callback.transaction_id,
+		))
+	) {
+		return null;
+	}
+	const targetIntentId = result.payment_intent_id;
+	const targetAttemptId = result.attempt_id;
+	const runChange = () =>
+		atomicStateChange(ctx.context.adapter, ctx.context.internalAdapter, {
+			requireTransaction: true,
+			execute: async (): Promise<C2BConfirmationAtomicResult | null> => {
+				const existingReceipt =
+					await ctx.context.internalAdapter.lockPaymentReceiptByProviderTransactionId(
+						"DARAJA",
+						result.callback.transaction_id,
+					);
+				if (
+					isConflictingC2BReceipt(existingReceipt) ||
+					existingReceipt?.status === "NEEDS_REVIEW"
+				) {
+					return null;
+				}
+				if (
+					existingReceipt?.payment_intent_id ||
+					existingReceipt?.matched_invoice_id
+				) {
+					return {
+						receipt: existingReceipt,
+						paymentIntent: null,
+						transaction: null,
+						invoice: null,
+						duplicate: true,
+						events: [],
+						invoicePayment: null,
+						balanceCredit: null,
+					};
+				}
+				if (!targetIntentId) {
+					return keepC2BPaymentUnmatched(ctx, result, null, existingReceipt);
+				}
+				const initialIntent =
+					await ctx.context.internalAdapter.findPaymentIntentById(
+						targetIntentId,
+					);
+				if (!initialIntent) {
+					return keepC2BPaymentUnmatched(ctx, result, null, existingReceipt);
+				}
+				if (initialIntent.invoice_id) {
+					await ctx.context.internalAdapter.lockInvoiceWithOwners(
+						initialIntent.invoice_id,
+					);
+				} else {
+					if (initialIntent.subscription_id) {
+						await ctx.context.internalAdapter.lockSubscription(
+							initialIntent.subscription_id,
+						);
+					}
+					await ctx.context.internalAdapter.lockCustomer(
+						initialIntent.customer_id,
+					);
+				}
+				await ctx.context.internalAdapter.lockPaymentIntent(initialIntent.id);
+
+				let paymentIntent =
+					await ctx.context.internalAdapter.findPaymentIntentById(
+						initialIntent.id,
+					);
+				if (!paymentIntent) {
+					return keepC2BPaymentUnmatched(ctx, result, null, existingReceipt);
+				}
+				if (
+					(paymentIntent.invoice_id ?? null) !==
+					(initialIntent.invoice_id ?? null)
+				) {
+					throw new PaymentIntentLockOrderChanged();
+				}
+				const invoice = paymentIntent.invoice_id
+					? await ctx.context.internalAdapter.findInvoiceById(
+							paymentIntent.invoice_id,
+						)
+					: null;
+
+				if (paymentIntent.status === PaymentIntentStatus.SUCCEEDED) {
+					const sameTransaction =
+						(paymentIntent.provider_transaction_id ===
+							result.callback.transaction_id ||
+							stkReceiptNumber(paymentIntent) ===
+								result.callback.transaction_id) &&
+						isWholeShillingAmount(result.callback.transaction_amount) &&
+						quantizeToShillingMinorUnits(paymentIntent.amount) ===
+							result.callback.transaction_amount;
+					const matchedStkId = sameTransaction
+						? paymentIntent.id
+						: await findStkPaymentIntentForReceipt(
+								ctx.context.adapter,
+								existingReceipt ?? {
+									provider_transaction_id: result.callback.transaction_id,
+									payment_reference: result.callback.bill_ref_number,
+									amount: result.callback.transaction_amount,
+									normalized_payer_phone_number:
+										result.callback.normalized_msisdn ?? null,
+									payer_is_masked: result.callback.msisdn_is_masked,
+									provider_recorded_at: result.callback.transaction_at,
+								},
+								[PaymentIntentStatus.SUCCEEDED],
+							);
+					const sameSettledPayment =
+						sameTransaction ||
+						(matchedStkId !== null &&
+							stripPrefix(matchedStkId) === stripPrefix(paymentIntent.id));
+					if (!sameSettledPayment) {
+						return keepC2BPaymentUnmatched(
+							ctx,
+							result,
+							invoice,
+							existingReceipt,
+						);
+					}
+					const verified = await storeVerifiedC2BReceipt(
+						ctx,
+						result,
+						existingReceipt,
+					);
+					const claimed = await ctx.context.internalAdapter.claimPaymentReceipt(
+						verified.id,
+						paymentIntent.id,
+					);
+					if (claimed && !stkReceiptNumber(paymentIntent)) {
+						await ctx.context.internalAdapter.updatePaymentIntent(
+							paymentIntent.id,
+							{
+								provider_metadata: {
+									...existingProviderMetadata.parse(
+										paymentIntent.provider_metadata,
+									),
+									provider_receipt_number: claimed.provider_transaction_id,
+								},
+							},
+						);
+					}
+					if (claimed) {
+						await announceLinkedPaymentReceipt(ctx.context, claimed, {
+							apiVersion: ctx.context.version,
+							requestId: ctx.context.requestId,
+						});
+					}
+					return {
+						receipt: claimed ?? verified,
+						paymentIntent,
+						transaction: null,
+						invoice,
+						duplicate: Boolean(
+							existingReceipt && !isUnverifiedPaymentReceipt(existingReceipt),
+						),
+						events: [],
+						invoicePayment: null,
+						balanceCredit: null,
+						wakeRefunds: Boolean(claimed),
+					};
+				}
+
+				if (
+					!C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES.includes(
+						paymentIntent.status,
+					) ||
+					!isWholeShillingAmount(result.callback.transaction_amount) ||
+					quantizeToShillingMinorUnits(paymentIntent.amount) !==
+						result.callback.transaction_amount
+				) {
+					return keepC2BPaymentUnmatched(ctx, result, invoice, existingReceipt);
+				}
+
+				let receipt = existingReceipt;
+				const duplicate = Boolean(receipt);
+				if (!receipt) {
+					receipt = await ctx.context.internalAdapter.createPaymentReceipt({
+						...buildC2BReceiptInput(ctx.context.secret, result, ctx.body, {
+							invoiceId: invoice?.id,
+							paymentIntentId: paymentIntent.id,
+						}),
+						simulated: fromSimulator(ctx),
+					});
+				}
+
+				const events: CoreEventInput[] = [];
+				let paymentIntentSucceeded = false;
+				const transitioned =
+					await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
+						paymentIntent.id,
+						C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES,
+						{
+							status: PaymentIntentStatus.SUCCEEDED,
+							provider_transaction_id: result.callback.transaction_id,
+							provider_metadata: {
+								...existingProviderMetadata.parse(
+									paymentIntent.provider_metadata,
+								),
+								...c2bPaymentMetadata(result.callback),
+								provider_receipt_number: result.callback.transaction_id,
+							},
+							completed_at: new Date(result.callback.transaction_at * 1000),
+						},
+					);
+
+				if (!transitioned) {
+					const current =
+						await ctx.context.internalAdapter.findPaymentIntentById(
+							paymentIntent.id,
+						);
+					if (
+						current?.status !== PaymentIntentStatus.SUCCEEDED ||
+						current.provider_transaction_id !== result.callback.transaction_id
+					) {
+						throw new ApiError(
+							`Payment intent '${paymentIntent.id}' cannot be completed from its current state.`,
+							"INVALID_PROVIDER_STATE_TRANSITION",
+							409,
+						);
+					}
+					paymentIntent = current;
+				} else {
+					if (targetAttemptId) {
+						await settleMatchedAttempt(
+							ctx.context,
+							transitioned,
+							targetAttemptId,
+							receipt.id,
+						);
+					} else {
+						await settleUnsolicitedAttempt(
+							ctx.context,
+							transitioned,
+							result.callback.transaction_id,
+							receipt.id,
+						);
+					}
+					paymentIntent = transitioned;
+					paymentIntentSucceeded = true;
+				}
+
+				const succeededEvent =
+					(): CreateEventInput<EventsEnum.PAYMENT_INTENT_SUCCEEDED> => ({
+						type: EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+						data: { payment_intent: paymentIntent },
+						object_type: "payment_intent",
+						object_id: paymentIntent.id,
+						api_version: ctx.context.version,
+						request_id: ctx.context.requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+							paymentIntent.id,
+						),
+					});
+				if (paymentIntentSucceeded) {
+					events.push(succeededEvent());
+				} else if (
+					paymentIntent.status === PaymentIntentStatus.SUCCEEDED &&
+					paymentIntent.provider_transaction_id ===
+						result.callback.transaction_id &&
+					!(await ctx.context.internalAdapter.findEventByIdempotencyKey(
+						generateEventIdempotencyKey(
+							EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+							paymentIntent.id,
+						),
+					))
+				) {
+					events.push(succeededEvent());
+				}
+
+				let transaction =
+					await ctx.context.internalAdapter.findTransactionByProviderReference(
+						result.callback.transaction_id,
+					);
+				let transactionCreated = false;
+				if (!transaction) {
+					const transactionMetadata = invoice?.number
+						? { invoice_number: invoice.number }
+						: undefined;
+					transaction = await ctx.context.internalAdapter.createTransaction({
+						customer_id: paymentIntent.customer_id,
+						payment_intent_id: paymentIntent.id,
+						amount: result.callback.transaction_amount,
+						currency: paymentIntent.currency,
+						type: Transaction.PAYMENT,
+						status: TransactionStatus.COMPLETED,
+						provider: "DARAJA",
+						provider_reference: result.callback.transaction_id,
+						provider_metadata: c2bPaymentMetadata(result.callback),
+						description: invoice
+							? `Daraja payment for invoice ${invoice.number}`
+							: (paymentIntent.description ??
+								`Daraja payment ${result.callback.transaction_id}`),
+						metadata: transactionMetadata,
+					});
+					transactionCreated = true;
+				}
+				if (
+					transactionCreated ||
+					!(await ctx.context.internalAdapter.findEventByIdempotencyKey(
+						c2bTransactionCreatedEventKey(result.callback.transaction_id),
+					))
+				) {
+					events.push({
+						type: EventsEnum.TRANSACTION_CREATED,
+						data: { transaction },
+						object_type: "transaction",
+						object_id: transaction.id,
+						api_version: ctx.context.version,
+						request_id: ctx.context.requestId,
+						idempotency_key: c2bTransactionCreatedEventKey(
+							result.callback.transaction_id,
+						),
+					});
+				}
+
+				const receiptUnverified = isUnverifiedPaymentReceipt(receipt);
+				const expectedInvoiceId = invoice?.id ?? null;
+				if (
+					receiptUnverified ||
+					(receipt.matched_invoice_id ?? null) !== expectedInvoiceId ||
+					receipt.payment_intent_id !== paymentIntent.id ||
+					receipt.transaction_record_id !== transaction.id
+				) {
+					const links = invoice
+						? {
+								matched_invoice_id: invoice.id,
+								payment_intent_id: paymentIntent.id,
+								transaction_record_id: transaction.id,
+							}
+						: {
+								payment_intent_id: paymentIntent.id,
+								transaction_record_id: transaction.id,
+							};
+					const verified = buildC2BReceiptInput(
+						ctx.context.secret,
+						result,
+						ctx.body,
+					);
+					receipt = await ctx.context.internalAdapter.updatePaymentReceipt(
+						receipt.id,
+						receiptUnverified
+							? {
+									...links,
+									...confirmedPayerFields(verified),
+								}
+							: links,
+					);
+				}
+
+				const invoicePayment = await settleReceipt(ctx.context, {
+					check,
+					paymentIntent,
+					captured: paymentIntentSucceeded,
+					requestId: `c2b:${result.callback.transaction_id}`,
+				});
+				const currentInvoice =
+					invoicePayment?.invoice ??
+					(invoice
+						? await ctx.context.internalAdapter.findInvoiceById(invoice.id)
+						: null);
+
+				return {
+					receipt,
+					paymentIntent,
+					transaction,
+					invoice: currentInvoice,
+					duplicate,
+					events,
+					invoicePayment,
+					balanceCredit: null,
+				};
+			},
+			event: (confirmation) =>
+				confirmation ? primaryC2BEvent(confirmation.events) : null,
+			afterEvent: async ({ result: confirmation, event }) => {
+				const primaryKey = event.idempotency_key;
+				const events = confirmation?.events ?? [];
+				for (const eventInput of events) {
+					if (eventInput.idempotency_key === primaryKey) {
+						continue;
+					}
+					await createEventIfMissing(ctx.context.internalAdapter, eventInput);
+				}
+			},
+		});
+
+	let change: Awaited<ReturnType<typeof runChange>>;
+	try {
+		change = await runChange();
+	} catch (error) {
+		if (!(error instanceof PaymentIntentLockOrderChanged)) throw error;
+		change = await runChange();
+	}
+
+	if (change.result?.storedUnmatched) {
+		await runPostCommitEffects(ctx, {
+			event: change.event,
+			scope: EventsEnum.PAYMENT_RECEIPT_UNMATCHED,
+		});
+	}
+	return change.result;
+};
+
 const settleMatchedDarajaC2BPayment = async (
 	ctx: GenericEndpointContext,
 	result: C2BProcessResult,
 	paymentPhoneNumber: string,
 	check: SettleCheck,
 ) => {
+	const confirmOnce = () =>
+		result.match_target === "payment_intent"
+			? confirmMatchedDarajaPaymentIntentOnce(ctx, result, check)
+			: confirmMatchedDarajaC2BPaymentOnce(
+					ctx,
+					result,
+					paymentPhoneNumber,
+					check,
+				);
 	const confirm = async () => {
 		try {
-			return await confirmMatchedDarajaC2BPaymentOnce(
-				ctx,
-				result,
-				paymentPhoneNumber,
-				check,
-			);
+			return await confirmOnce();
 		} catch (error) {
 			if (
 				!isUniqueConstraintViolation(error) &&
@@ -986,12 +1415,7 @@ const settleMatchedDarajaC2BPayment = async (
 				throw error;
 			}
 
-			return confirmMatchedDarajaC2BPaymentOnce(
-				ctx,
-				result,
-				paymentPhoneNumber,
-				check,
-			);
+			return confirmOnce();
 		}
 	};
 	const settle = async () => {
@@ -1009,7 +1433,12 @@ const settleMatchedDarajaC2BPayment = async (
 			return null;
 		}
 
-		if (confirmation.balanceCredit) {
+		if (confirmation.wakeRefunds && confirmation.paymentIntent) {
+			await wakeRefundsAwaitingReceipt(
+				ctx.context,
+				confirmation.paymentIntent.id,
+			);
+		} else if (confirmation.balanceCredit) {
 			const { events, application } = confirmation.balanceCredit;
 			await runCustomerBalanceEffects(ctx.context, {
 				events,
@@ -1062,7 +1491,11 @@ export const confirmMatchedDarajaC2BPayment = async (
 		? await ctx.context.internalAdapter.findInvoiceById(result.invoice_id)
 		: result.customer_id
 			? await ctx.context.internalAdapter.findCustomerById(result.customer_id)
-			: null;
+			: result.payment_intent_id
+				? await ctx.context.internalAdapter.findPaymentIntentById(
+						result.payment_intent_id,
+					)
+				: null;
 	return runWithClock(
 		await resolveRowClock(
 			ctx.context.internalAdapter,
@@ -1192,6 +1625,10 @@ export const settleC2BConfirmationBody = async (
 	body: C2BCallbackBody,
 	check: SettleCheck,
 	confirmedPayerMsisdn?: string,
+	matchOptions?: Omit<
+		C2BConfirmationMatchOptions,
+		"holdForVerification" | "confirmedPayerMsisdn"
+	>,
 ): Promise<PulledRecoveryOutcome> => {
 	assertConfirmedSettleCheck(check);
 	const reviewed =
@@ -1210,7 +1647,10 @@ export const settleC2BConfirmationBody = async (
 		);
 		return "unmatched";
 	}
-	const processed = await processC2BConfirmation(ctx.context, body);
+	const processed = await processC2BConfirmation(ctx.context, body, {
+		...matchOptions,
+		confirmedPayerMsisdn,
+	});
 	const result =
 		confirmedPayerMsisdn && !processed.callback.normalized_msisdn
 			? {
@@ -1236,7 +1676,9 @@ export const settleC2BConfirmationBody = async (
 
 	if (
 		result.matched &&
-		(result.invoice_id || result.customer_id) &&
+		(result.match_target === "payment_intent" ||
+			result.invoice_id ||
+			result.customer_id) &&
 		!result.handled
 	) {
 		const invoice = result.invoice_id
@@ -1258,7 +1700,11 @@ export const settleC2BConfirmationBody = async (
 			? "duplicate"
 			: confirmation.storedUnmatched
 				? "unmatched"
-				: "recovered";
+				: confirmation.duplicate &&
+					  !confirmation.transaction &&
+					  !confirmation.balanceCredit
+					? "duplicate"
+					: "recovered";
 	}
 
 	if (result.duplicate) {
@@ -2244,7 +2690,9 @@ export const receiveDarajaC2BConfirmation = () =>
 						} else if (
 							simulated &&
 							result.matched &&
-							(result.invoice_id || result.customer_id)
+							(result.match_target === "payment_intent" ||
+								result.invoice_id ||
+								result.customer_id)
 						) {
 							const invoice = result.invoice_id
 								? await ctx.context.internalAdapter.findInvoiceById(

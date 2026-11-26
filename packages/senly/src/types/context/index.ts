@@ -536,6 +536,7 @@ export type PaymentAttemptStatusChange = Pick<PaymentAttemptRecord, "status"> &
 		Pick<
 			PaymentAttemptRecord,
 			| "provider_reference"
+			| "receipt_id"
 			| "next_action"
 			| "last_error"
 			| "raw"

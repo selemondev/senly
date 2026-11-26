@@ -52,11 +52,17 @@ const contextWith = (receipt: Receipt | null = null) =>
 	// SAFETY: the C2B processing functions read only these adapter methods, options.redis and secret.
 	({
 		internalAdapter: {
+			findInvoiceById: async () => null,
 			findInvoiceByNumber: async (number: string) =>
 				number === invoice.number ? invoice : null,
+			findCustomerById: async () => null,
 			findCustomerByAccountReference: async (typed: string) =>
 				normalizeAccountReference(typed) === REFERENCE ? customer : null,
+			findPaymentAttempt: async () => null,
+			findPaymentAttemptByProviderReference: async () => null,
+			findHeldPaymentAttemptMatchKey: async () => null,
 			findPaymentReceiptByProviderTransactionId: async () => receipt,
+			findPaymentIntentByProviderTransactionId: async () => null,
 			findPaymentIntentById: async () => ({
 				id: "pi_1",
 				metadata: { kind: "balance_funding" },

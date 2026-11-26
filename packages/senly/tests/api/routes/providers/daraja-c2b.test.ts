@@ -57,6 +57,10 @@ class FakeAdapter {
 		return { id: "cus_1", deleted: false };
 	}
 
+	async findMany() {
+		return [];
+	}
+
 	async transaction<T>(fn: (trx: this) => Promise<T>) {
 		return fn(this);
 	}
@@ -129,6 +133,26 @@ class FakeInternalAdapter {
 	}
 
 	async findCustomerByAccountReference() {
+		return null;
+	}
+
+	async findCustomerById() {
+		return null;
+	}
+
+	async findPaymentAttempt() {
+		return null;
+	}
+
+	async findPaymentAttemptByProviderReference() {
+		return null;
+	}
+
+	async findHeldPaymentAttemptMatchKey() {
+		return null;
+	}
+
+	async findPaymentIntentByProviderTransactionId() {
 		return null;
 	}
 

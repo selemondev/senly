@@ -1,6 +1,7 @@
 import { ProviderEventRecordStatus } from "@senly/machines/provider_event_record/provider_event_record.machine";
 import { transactionLifecycle } from "@senly/machines/transaction/transaction.transition.machine";
 import {
+	Currency,
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
@@ -16,7 +17,7 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { runInSavepoint, runWithTransaction } from "@/core/context";
 import { realClock, runWithClock } from "@/core/context/clock";
-import { isBalanceFundingIntent, lockCustomer } from "@/core/customer-balance";
+import { lockCustomer } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { checkInvoicePaymentAmount } from "@/core/invoices/partial-payments";
@@ -26,6 +27,7 @@ import {
 	type AttemptRoundReader,
 } from "@/core/payments/attempts/attempt-rounds";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
+import { findStkPaymentIntentForReceipt } from "@/core/payments/credit-payment-receipt";
 import {
 	recordExternalReversal,
 	REVERSIBLE_TRANSACTION_STATUSES,
@@ -35,6 +37,11 @@ import {
 	recordCallbackCandidate,
 	recordRepeatedDelivery,
 } from "@/core/payments/inbound/callback-log";
+import {
+	matchReceipt,
+	type ReceiptAdapterHint,
+	type ReceiptMatchStep,
+} from "@/core/payments/match-receipt";
 import {
 	isWholeShillingAmount,
 	KES_MINOR_UNITS_PER_SHILLING,
@@ -98,6 +105,7 @@ import {
 	buildDarajaStkEventFingerprint,
 	DARAJA_PROVIDER_ACCOUNT_ID,
 } from "./idempotency";
+import { DARAJA_NETWORK_ID } from "./index";
 import { findIssuedRequest, type IssuedRequest } from "./issued-requests";
 import {
 	recordB2CAccountFunds,
@@ -312,7 +320,8 @@ const PROVIDER_REPORT_SOURCES = {
 type DarajaProcessingContext = Pick<
 	PaymentContext,
 	"internalAdapter" | "internalQueues" | "options"
->;
+> &
+	Partial<Pick<PaymentContext, "adapter">>;
 
 const isPayableC2BAmount = (
 	context: DarajaProcessingContext,
@@ -327,16 +336,6 @@ const isPayableTopUpAmount = (amount: number) =>
 	isWholeShillingAmount(amount) &&
 	amount >= KES_MINOR_UNITS_PER_SHILLING &&
 	amount <= DARAJA_MAX_TRANSACTION_MINOR_UNITS;
-
-const findTopUpCustomer = async (
-	context: DarajaProcessingContext,
-	callback: ParsedC2BCallback,
-) =>
-	callback.bill_ref_number && isPayableTopUpAmount(callback.transaction_amount)
-		? await context.internalAdapter.findCustomerByAccountReference(
-				callback.bill_ref_number,
-			)
-		: null;
 
 const evaluateC2BValidation = async (
 	context: DarajaProcessingContext,
@@ -1557,12 +1556,42 @@ export const fundsBalanceFromC2BConfirmation = (
 	quantizeToShillingMinorUnits(invoice.amount_due) !==
 		callback.transaction_amount;
 
+export interface C2BConfirmationMatchOptions {
+	holdForVerification?: boolean;
+	adapterHint?: ReceiptAdapterHint;
+	pushPromptReference?: string;
+	pushPromptAttemptId?: string;
+	matchKeys?: readonly string[];
+	confirmedPayerMsisdn?: string;
+}
+
+export interface C2BConfirmationResult {
+	received: true;
+	callback: ParsedC2BCallback;
+	handled: boolean;
+	matched: boolean;
+	duplicate: boolean;
+	rejection?: "short_code_mismatch";
+	pending_verification?: true;
+	partial?: true;
+	receipt_id?: string;
+	receipt_unverified?: boolean;
+	receipt_conflicting?: boolean;
+	match_step?: ReceiptMatchStep;
+	match_target?: "payment_intent" | "invoice" | "customer";
+	invoice_id?: string;
+	customer_id?: string;
+	payment_intent_id?: string;
+	attempt_id?: string;
+	transaction_record_id?: string;
+}
+
 // STRUCTURAL: the C2B confirmation route's body is `z.unknown()`; the C2B decoder types it.
 export const processC2BConfirmation = async (
 	context: DarajaProcessingContext,
 	body: unknown,
-	options?: { holdForVerification?: boolean },
-) => {
+	options?: C2BConfirmationMatchOptions,
+): Promise<C2BConfirmationResult> => {
 	const callback = parseC2BCallbackBody(body);
 
 	const shortCode = darajaPaybillShortCode();
@@ -1597,74 +1626,19 @@ export const processC2BConfirmation = async (
 			DARAJA_PROVIDER_ID,
 			callback.transaction_id,
 		);
+	const receiptUnverified = existingReceipt
+		? isUnverifiedPaymentReceipt(existingReceipt)
+		: false;
+	const receiptConflicting = existingReceipt
+		? isConflictingC2BReceipt(existingReceipt)
+		: false;
 
-	if (existingReceipt) {
-		const receiptUnverified = isUnverifiedPaymentReceipt(existingReceipt);
-		const receiptConflicting = isConflictingC2BReceipt(existingReceipt);
-		const creditedIntent =
-			existingReceipt.payment_intent_id && !existingReceipt.matched_invoice_id
-				? await context.internalAdapter.findPaymentIntentById(
-						existingReceipt.payment_intent_id,
-					)
-				: null;
-		if (
-			!existingReceipt.matched_invoice_id &&
-			!receiptConflicting &&
-			!(creditedIntent && isBalanceFundingIntent(creditedIntent))
-		) {
-			const invoice = await context.internalAdapter.findInvoiceByNumber(
-				callback.bill_ref_number,
-			);
-
-			if (invoice && settlesC2BConfirmation(invoice, callback)) {
-				return {
-					received: true as const,
-					callback,
-					handled: false,
-					matched: true,
-					duplicate: true,
-					receipt_id: existingReceipt.id,
-					receipt_unverified: receiptUnverified,
-					invoice_id: invoice.id,
-					payment_intent_id: invoice.payment_intent_id ?? undefined,
-				};
-			}
-
-			if (
-				invoice &&
-				!existingReceipt.payment_intent_id &&
-				fundsBalanceFromC2BConfirmation(invoice, callback)
-			) {
-				return {
-					received: true as const,
-					callback,
-					handled: false,
-					matched: true,
-					partial: true as const,
-					duplicate: true,
-					receipt_id: existingReceipt.id,
-					receipt_unverified: receiptUnverified,
-					invoice_id: invoice.id,
-				};
-			}
-
-			if (!invoice && !existingReceipt.payment_intent_id) {
-				const customer = await findTopUpCustomer(context, callback);
-				if (customer) {
-					return {
-						received: true as const,
-						callback,
-						handled: false,
-						matched: true,
-						duplicate: true,
-						receipt_id: existingReceipt.id,
-						receipt_unverified: receiptUnverified,
-						customer_id: customer.id,
-					};
-				}
-			}
-		}
-
+	if (
+		existingReceipt &&
+		(receiptConflicting ||
+			existingReceipt.matched_invoice_id ||
+			existingReceipt.payment_intent_id)
+	) {
 		return {
 			received: true as const,
 			callback,
@@ -1680,50 +1654,140 @@ export const processC2BConfirmation = async (
 		};
 	}
 
-	const invoice = await context.internalAdapter.findInvoiceByNumber(
-		callback.bill_ref_number,
-	);
+	const match = await matchReceipt(context.internalAdapter, {
+		provider: DARAJA_PROVIDER_ID,
+		network: DARAJA_NETWORK_ID,
+		currency: Currency.KES,
+		adapterHint: options?.adapterHint,
+		pushPromptReference: options?.pushPromptReference,
+		pushPromptAttemptId: options?.pushPromptAttemptId,
+		resolvePushPromptIntent: async () => {
+			const recordedBy =
+				await context.internalAdapter.findPaymentIntentByProviderTransactionId(
+					callback.transaction_id,
+				);
+			if (
+				recordedBy?.status === PaymentIntentStatus.SUCCEEDED &&
+				recordedBy.provider === DARAJA_PROVIDER_ID
+			) {
+				return recordedBy.id;
+			}
+			if (!context.adapter) return null;
+			return findStkPaymentIntentForReceipt(
+				context.adapter,
+				{
+					provider_transaction_id: callback.transaction_id,
+					payment_reference: callback.bill_ref_number,
+					amount: callback.transaction_amount,
+					normalized_payer_phone_number:
+						callback.normalized_msisdn ?? options?.confirmedPayerMsisdn ?? null,
+					payer_is_masked: callback.msisdn_is_masked,
+					provider_recorded_at: callback.transaction_at,
+				},
+				[PaymentIntentStatus.SUCCEEDED],
+			);
+		},
+		matchKeys: [
+			...(options?.matchKeys ?? []),
+			...(callback.bill_ref_number ? [callback.bill_ref_number] : []),
+		],
+		invoiceReference: callback.invoice_number,
+		accountReference: callback.bill_ref_number,
+	});
 
-	if (!invoice) {
-		const customer = await findTopUpCustomer(context, callback);
+	const existingFields = existingReceipt
+		? {
+				duplicate: true,
+				receipt_id: existingReceipt.id,
+				receipt_unverified: receiptUnverified,
+			}
+		: { duplicate: false };
+
+	if (match.target === "payment_intent") {
 		return {
 			received: true as const,
 			callback,
 			handled: false,
-			matched: customer !== null,
-			duplicate: false,
-			customer_id: customer?.id,
+			matched: true,
+			...existingFields,
+			match_step: match.step,
+			match_target: "payment_intent" as const,
+			payment_intent_id: match.paymentIntent.id,
+			attempt_id: match.attempt?.id,
+			invoice_id:
+				match.invoice?.id ?? match.paymentIntent.invoice_id ?? undefined,
 		};
 	}
 
-	if (!settlesC2BConfirmation(invoice, callback)) {
-		return fundsBalanceFromC2BConfirmation(invoice, callback)
-			? {
-					received: true as const,
-					callback,
-					handled: false,
-					matched: true,
-					partial: true as const,
-					duplicate: false,
-					invoice_id: invoice.id,
-				}
-			: {
-					received: true as const,
-					callback,
-					handled: false,
-					matched: false,
-					duplicate: false,
-				};
+	if (match.target === "invoice") {
+		if (settlesC2BConfirmation(match.invoice, callback)) {
+			return {
+				received: true as const,
+				callback,
+				handled: false,
+				matched: true,
+				...existingFields,
+				match_step: match.step,
+				match_target: "invoice" as const,
+				invoice_id: match.invoice.id,
+				payment_intent_id: match.invoice.payment_intent_id ?? undefined,
+			};
+		}
+		if (fundsBalanceFromC2BConfirmation(match.invoice, callback)) {
+			return {
+				received: true as const,
+				callback,
+				handled: false,
+				matched: true,
+				partial: true as const,
+				...existingFields,
+				match_step: match.step,
+				match_target: "invoice" as const,
+				invoice_id: match.invoice.id,
+			};
+		}
+	}
+
+	if (
+		match.target === "customer" &&
+		isPayableTopUpAmount(callback.transaction_amount)
+	) {
+		return {
+			received: true as const,
+			callback,
+			handled: false,
+			matched: true,
+			...existingFields,
+			match_step: match.step,
+			match_target: "customer" as const,
+			customer_id: match.customer.id,
+		};
+	}
+
+	if (existingReceipt) {
+		return {
+			received: true as const,
+			callback,
+			handled: true,
+			matched: false,
+			duplicate: true,
+			receipt_id: existingReceipt.id,
+			receipt_unverified: receiptUnverified,
+			receipt_conflicting: false,
+			match_step: "unmatched" as const,
+			invoice_id: undefined,
+			payment_intent_id: undefined,
+			transaction_record_id: existingReceipt.transaction_record_id ?? undefined,
+		};
 	}
 
 	return {
 		received: true as const,
 		callback,
 		handled: false,
-		matched: true,
+		matched: false,
 		duplicate: false,
-		invoice_id: invoice.id,
-		payment_intent_id: invoice.payment_intent_id ?? undefined,
+		match_step: "unmatched" as const,
 	};
 };
 
