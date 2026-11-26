@@ -283,7 +283,7 @@ describe.skipIf(skip !== null)(
 				const returning = await seedCustomer();
 				const newcomer = await seedCustomer();
 				await kit.pool.query(
-					"insert into payment_intents (currency, id, customer_id, amount, phone_number, payment_provider, status, completed_at, updated_at) values ('KES', $1, $2, 500, '+254700000001', 'DARAJA', 'SUCCEEDED', now(), now())",
+					"insert into payment_intents (currency, id, customer_id, amount, status, completed_at, updated_at) values ('KES', $1, $2, 500, 'SUCCEEDED', now(), now())",
 					[randomUUID(), stripPrefix(returning.id)],
 				);
 				const discount = await seedDiscount({

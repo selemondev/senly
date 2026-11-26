@@ -258,15 +258,9 @@ describe.skipIf(skip !== null)(
 			const id = stripPrefix(intent.id);
 			const checkoutRequestId = `ws_CO_${id}`;
 			await kit.pool.query(
-				"update payment_intents set status = 'PROCESSING', provider_transaction_id = $2 where id = $1",
-				[id, checkoutRequestId],
+				"update payment_intents set status = 'PROCESSING' where id = $1",
+				[id],
 			);
-			await kit.internalAdapter.updatePaymentIntent(id, {
-				provider_metadata: {
-					merchant_request_id: `mr_${checkoutRequestId}`,
-					checkout_request_id: checkoutRequestId,
-				},
-			});
 			const round = await seedStkRound(kit, id);
 			await seedStkPrompt(kit, id, checkoutRequestId, { key: round });
 			await kit.pool.query(
@@ -423,7 +417,7 @@ describe.skipIf(skip !== null)(
 				status: string;
 				provider_transaction_id: string | null;
 			}>(
-				"select status, provider_transaction_id from payment_intents where id = $1",
+				"select pi.status, a.provider_reference as provider_transaction_id from payment_intents pi left join payment_attempts a on a.id = pi.latest_attempt_id where pi.id = $1",
 				[intentId],
 			);
 			return rows[0]!;
@@ -1048,9 +1042,10 @@ describe.skipIf(skip !== null)(
 					invoice_id: string | null;
 					provider_transaction_id: string | null;
 				}>(
-					`select id, status, amount::int, invoice_id, provider_transaction_id
-					   from payment_intents
-					  where metadata->>'duplicate_of' in ($1, 'pi_' || $1)`,
+					`select pi.id, pi.status, pi.amount::int, pi.invoice_id, a.provider_reference as provider_transaction_id
+					   from payment_intents pi
+					   left join payment_attempts a on a.id = pi.latest_attempt_id
+					  where pi.metadata->>'duplicate_of' in ($1, 'pi_' || $1)`,
 					[stk.id],
 				);
 				return rows;
@@ -1242,8 +1237,9 @@ describe.skipIf(skip !== null)(
 				amount: number;
 				provider_transaction_id: string | null;
 			}>(
-				`select id, status, amount::int, provider_transaction_id from payment_intents
-				  where metadata->>'duplicate_of' in ($1, 'pi_' || $1)`,
+				`select pi.id, pi.status, pi.amount::int, a.provider_reference as provider_transaction_id from payment_intents pi
+				  left join payment_attempts a on a.id = pi.latest_attempt_id
+				  where pi.metadata->>'duplicate_of' in ($1, 'pi_' || $1)`,
 				[stk.id],
 			);
 			expect(duplicates.map(({ id: _id, ...duplicate }) => duplicate)).toEqual([
@@ -1320,8 +1316,9 @@ describe.skipIf(skip !== null)(
 					amount: number;
 					provider_transaction_id: string | null;
 				}>(
-					`select id, status, amount::int, provider_transaction_id from payment_intents
-				  where metadata->>'duplicate_of' in ($1, 'pi_' || $1)`,
+					`select pi.id, pi.status, pi.amount::int, a.provider_reference as provider_transaction_id from payment_intents pi
+				  left join payment_attempts a on a.id = pi.latest_attempt_id
+				  where pi.metadata->>'duplicate_of' in ($1, 'pi_' || $1)`,
 					[stk.id],
 				);
 				expect(
@@ -1755,8 +1752,9 @@ describe.skipIf(skip !== null)(
 				amount: number;
 				provider_transaction_id: string | null;
 			}>(
-				`select id, status, amount::int, provider_transaction_id from payment_intents
-				  where metadata->>'duplicate_of' in ($1, 'pi_' || $1)`,
+				`select pi.id, pi.status, pi.amount::int, a.provider_reference as provider_transaction_id from payment_intents pi
+				  left join payment_attempts a on a.id = pi.latest_attempt_id
+				  where pi.metadata->>'duplicate_of' in ($1, 'pi_' || $1)`,
 				[intentId],
 			);
 			return rows;

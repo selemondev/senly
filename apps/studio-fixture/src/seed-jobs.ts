@@ -467,10 +467,16 @@ const readRows = async () => {
 				order by d.created_at desc, d.id`,
 			),
 			pool.query<PaymentIntentRow>(
-				`select p.id, p.customer_id, p.amount, p.currency, p.phone_number, p.status,
-					p.provider_transaction_id, p.provider_metadata, p.description,
+				`select p.id, p.customer_id, p.amount, p.currency,
+					coalesce(a.payer_identifier, p.metadata ->> '_senly_phone_number') as phone_number,
+					p.status,
+					a.provider_reference as provider_transaction_id,
+					a.raw as provider_metadata,
+					p.description,
 					i.number as invoice_number
-				from payment_intents p left join invoices i on i.id = p.invoice_id
+				from payment_intents p
+				left join payment_attempts a on a.id = p.latest_attempt_id
+				left join invoices i on i.id = p.invoice_id
 				order by p.created_at desc, p.id`,
 			),
 			pool.query<RefundRow>(

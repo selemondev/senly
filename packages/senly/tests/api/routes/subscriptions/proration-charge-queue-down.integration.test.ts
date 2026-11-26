@@ -142,7 +142,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				status: string;
 				last_error: unknown;
 			}>(
-				"select pi.status, pi.last_error from invoices i join payment_intents pi on pi.id = i.payment_intent_id where i.subscription_id = $1 and i.description = 'Proration adjustment'",
+				"select pi.status, a.last_error from invoices i join payment_intents pi on pi.id = i.payment_intent_id left join payment_attempts a on a.id = pi.latest_attempt_id where i.subscription_id = $1 and i.description = 'Proration adjustment'",
 				[stripPrefix(subscriptionId)],
 			);
 			return rows;

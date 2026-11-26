@@ -758,8 +758,6 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 							C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES,
 							{
 								status: PaymentIntentStatus.SUCCEEDED,
-								provider_transaction_id: result.callback.transaction_id,
-								provider_metadata: c2bPaymentMetadata(result.callback),
 								completed_at: new Date(result.callback.transaction_at * 1000),
 							},
 						);
@@ -785,8 +783,13 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 							ctx.context,
 							transitioned,
 							result.callback.transaction_id,
+							receipt.id,
+							{ providerMetadata: c2bPaymentMetadata(result.callback) },
 						);
-						paymentIntent = transitioned;
+						paymentIntent =
+							(await ctx.context.internalAdapter.findPaymentIntentById(
+								transitioned.id,
+							)) ?? transitioned;
 						paymentIntentSucceeded = true;
 					}
 				}
@@ -1177,20 +1180,17 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 
 				const events: CoreEventInput[] = [];
 				let paymentIntentSucceeded = false;
+				const settledMetadata = {
+					...existingProviderMetadata.parse(paymentIntent.provider_metadata),
+					...c2bPaymentMetadata(result.callback),
+					provider_receipt_number: result.callback.transaction_id,
+				};
 				const transitioned =
 					await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 						paymentIntent.id,
 						C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES,
 						{
 							status: PaymentIntentStatus.SUCCEEDED,
-							provider_transaction_id: result.callback.transaction_id,
-							provider_metadata: {
-								...existingProviderMetadata.parse(
-									paymentIntent.provider_metadata,
-								),
-								...c2bPaymentMetadata(result.callback),
-								provider_receipt_number: result.callback.transaction_id,
-							},
 							completed_at: new Date(result.callback.transaction_at * 1000),
 						},
 					);
@@ -1218,6 +1218,7 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 							transitioned,
 							targetAttemptId,
 							receipt.id,
+							{ providerMetadata: settledMetadata },
 						);
 					} else {
 						await settleUnsolicitedAttempt(
@@ -1225,9 +1226,13 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 							transitioned,
 							result.callback.transaction_id,
 							receipt.id,
+							{ providerMetadata: settledMetadata },
 						);
 					}
-					paymentIntent = transitioned;
+					paymentIntent =
+						(await ctx.context.internalAdapter.findPaymentIntentById(
+							transitioned.id,
+						)) ?? transitioned;
 					paymentIntentSucceeded = true;
 				}
 

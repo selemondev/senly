@@ -174,10 +174,10 @@ describe.skipIf(skip !== null)(
 			] as const) {
 				const inserted = await kit.pool.query<{ id: string }>(
 					`insert into payment_intents
-					 (id, customer_id, invoice_id, amount, currency, phone_number,
-					  payment_provider, status, created_at, updated_at)
-					 values (gen_random_uuid(), $1, $2, 7500, 'KES', '+254700000001',
-					  'DARAJA', $4, now() - make_interval(hours => $3), now())
+					 (id, customer_id, invoice_id, amount, currency,
+					  status, created_at, updated_at)
+					 values (gen_random_uuid(), $1, $2, 7500, 'KES',
+					  $4, now() - make_interval(hours => $3), now())
 					 returning id`,
 					[rowId(ada), rowId(open), hoursAgo, status],
 				);

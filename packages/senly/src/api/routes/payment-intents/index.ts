@@ -52,6 +52,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
 import { stalePaymentIntentAmount } from "@/core/customer-balance";
+import { stripIntentInternalMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
@@ -421,24 +422,29 @@ const revertUnsentConfirmation = (
 			) {
 				return null;
 			}
+			const paymentError = paymentErrorForOwner(
+				ctx.context.paymentRegistry,
+				{ provider: live.provider },
+				"payment_initiation_failed",
+				realClock.now(),
+			);
 			const reverted =
 				await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 					paymentIntent.id,
 					INITIATION_UNSENT_SOURCES,
 					{
 						status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-						last_error: paymentErrorForOwner(
-							ctx.context.paymentRegistry,
-							{ provider: live.provider },
-							"payment_initiation_failed",
-							realClock.now(),
-						),
 					},
 				);
 			if (reverted) {
 				await closeLiveAttempts(ctx.context, reverted.id, "FAIL", {
-					last_error: reverted.last_error,
+					last_error: paymentError,
 				});
+				return (
+					(await ctx.context.internalAdapter.findPaymentIntentById(
+						reverted.id,
+					)) ?? reverted
+				);
 			}
 			return reverted;
 		},
@@ -1214,6 +1220,11 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 					type: "UPDATE",
 				});
 
+				const sanitizedMetadata =
+					metadata !== undefined
+						? stripIntentInternalMetadata(metadata)
+						: undefined;
+
 				const updateData: {
 					amount?: number;
 					phone_number?: string;
@@ -1223,7 +1234,8 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 				if (amount !== undefined) updateData.amount = amount;
 				if (phone_number !== undefined) updateData.phone_number = phone_number;
 				if (description !== undefined) updateData.description = description;
-				if (metadata !== undefined) updateData.metadata = metadata;
+				if (sanitizedMetadata !== undefined)
+					updateData.metadata = sanitizedMetadata;
 
 				const previousAttributes: Record<string, unknown> = {};
 				if (amount !== undefined) previousAttributes.amount = existing.amount;
@@ -1231,7 +1243,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 					previousAttributes.phone_number = existing.phone_number;
 				if (description !== undefined)
 					previousAttributes.description = existing.description;
-				if (metadata !== undefined)
+				if (sanitizedMetadata !== undefined)
 					previousAttributes.metadata = existing.metadata;
 
 				const { result, event } = await atomicStateChange(
@@ -1252,8 +1264,8 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 										phone_number === locked.phone_number) &&
 									(description === undefined ||
 										description === locked.description) &&
-									(metadata === undefined ||
-										isDeepStrictEqual(metadata, locked.metadata))
+									(sanitizedMetadata === undefined ||
+										isDeepStrictEqual(sanitizedMetadata, locked.metadata))
 								) {
 									throw new UnchangedPaymentIntent(locked);
 								}

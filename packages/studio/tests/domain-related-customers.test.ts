@@ -114,9 +114,26 @@ describe.skipIf(skip !== null)(
 				const intent = sid(KIND.intent, index + 1);
 				await kit.pool.query(
 					`insert into payment_intents
-					 (id, customer_id, amount, currency, phone_number, payment_provider, status, completed_at, created_at, updated_at)
-					 values ($1, $2, $3, 'KES', $4, 'DARAJA', $5::payment_intent_status, case when $5::payment_intent_status = 'SUCCEEDED' then $6::timestamptz end, $6::timestamptz, now())`,
-					[intent, bare(ada), amount, phone, status, at(index)],
+					 (id, customer_id, amount, currency, status, completed_at, created_at, updated_at)
+					 values ($1, $2, $3, 'KES', $4::payment_intent_status, case when $4::payment_intent_status = 'SUCCEEDED' then $5::timestamptz end, $5::timestamptz, now())`,
+					[intent, bare(ada), amount, status, at(index)],
+				);
+				await kit.pool.query(
+					`insert into payment_attempts
+					 (id, payment_intent_id, provider, network, account, flow, status,
+					  payer_type, payer_identifier, amount, currency,
+					  asset_id, asset_symbol, asset_decimals, asset_unit, asset_amount,
+					  created_at, updated_at)
+					 values ($1, $1, 'DARAJA', 'mpesa', '174379', 'PUSH_PROMPT',
+					  case when $2 = 'SUCCEEDED' then 'SUCCEEDED'::payment_attempt_status
+					       when $2 = 'PROCESSING' then 'PENDING'::payment_attempt_status
+					       else 'FAILED'::payment_attempt_status end,
+					  'phone', $3, $4::bigint, 'KES', 'KES', 'KES', 2, 'KES', $4::bigint::numeric, $5::timestamptz, now())`,
+					[intent, status, phone, amount, at(index)],
+				);
+				await kit.pool.query(
+					`update payment_intents set latest_attempt_id = $1 where id = $1`,
+					[intent],
 				);
 				await kit.pool.query(
 					`insert into transactions
@@ -137,8 +154,8 @@ describe.skipIf(skip !== null)(
 			}
 			await kit.pool.query(
 				`insert into payment_intents
-				 (id, customer_id, amount, currency, phone_number, payment_provider, status, completed_at, created_at, updated_at)
-				 values ($1, $2, 900, 'KES', '+254700000002', 'DARAJA', 'SUCCEEDED', $3, $3, now())`,
+				 (id, customer_id, amount, currency, status, metadata, completed_at, created_at, updated_at)
+				 values ($1, $2, 900, 'KES', 'SUCCEEDED', '{"_senly_phone_number":"+254700000099"}'::jsonb, $3, $3, now())`,
 				[sid(KIND.intent, 99), bare(bob), at(0)],
 			);
 
@@ -442,6 +459,9 @@ describe.skipIf(skip !== null)(
 			expect(
 				(await read("customers.payment-intents", ada, "q=254700000009")).total,
 			).toBe(1);
+			expect(
+				ids(await read("customers.payment-intents", bob, "q=254700000099")),
+			).toEqual([`pi_${sid(KIND.intent, 99)}`]);
 		});
 
 		it("reads transactions with status and type filters", async () => {

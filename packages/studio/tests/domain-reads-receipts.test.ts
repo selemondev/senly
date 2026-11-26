@@ -212,9 +212,9 @@ describe.skipIf(skip !== null)(
 			]) {
 				await kit.pool.query(
 					`insert into payment_intents
-					 (id, customer_id, amount, currency, phone_number, payment_provider,
+					 (id, customer_id, amount, currency,
 					  status, description, completed_at, created_at, updated_at)
-					 values ($1, $2, 2500, 'KES', '+254700000001', 'DARAJA', $3, null, $4, $5, $5)`,
+					 values ($1, $2, 2500, 'KES', $3, null, $4, $5, $5)`,
 					[
 						intent.id,
 						bare(intent.customer),

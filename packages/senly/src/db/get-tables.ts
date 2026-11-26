@@ -4904,24 +4904,6 @@ const getLegacyTables = (): SenlyDBSchema => {
 					},
 				},
 
-				phoneNumber: {
-					type: "string",
-					fieldName: "phone_number",
-					required: true,
-					sortable: true,
-					validator: {
-						input: z.string().max(20),
-						output: z.string(),
-					},
-				},
-
-				paymentProvider: {
-					type: "string",
-					fieldName: "payment_provider",
-					required: true,
-					sortable: true,
-				},
-
 				status: {
 					type: "string",
 					fieldName: "status",
@@ -4967,29 +4949,6 @@ const getLegacyTables = (): SenlyDBSchema => {
 					index: true,
 				},
 
-				providerTransactionId: {
-					type: "string",
-					fieldName: "provider_transaction_id",
-					required: false,
-					unique: true,
-					sortable: true,
-					validator: {
-						input: z.string().max(255).optional(),
-						output: z.string().optional(),
-					},
-					index: true,
-				},
-
-				providerMetadata: {
-					type: "json",
-					fieldName: "provider_metadata",
-					required: false,
-					validator: {
-						input: z.unknown().optional(),
-						output: z.unknown().optional(),
-					},
-				},
-
 				idempotencyKey: {
 					type: "string",
 					fieldName: "idempotency_key",
@@ -5006,16 +4965,6 @@ const getLegacyTables = (): SenlyDBSchema => {
 					type: "string",
 					fieldName: "description",
 					required: false,
-				},
-
-				lastError: {
-					type: "json",
-					fieldName: "last_error",
-					required: false,
-					validator: {
-						input: z.unknown().optional(),
-						output: z.unknown().optional(),
-					},
 				},
 
 				metadata: {

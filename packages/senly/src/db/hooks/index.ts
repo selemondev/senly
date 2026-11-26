@@ -24,7 +24,6 @@ const PROVIDER_FIELDS: Partial<Record<ModelName, string>> = {
 	payment_attempts: "provider",
 	payment_attempt_match_keys: "provider",
 	payment_reservation_groups: "provider",
-	payment_intents: "payment_provider",
 	payment_methods: "payment_provider",
 	payment_receipts: "provider",
 	payouts: "provider",

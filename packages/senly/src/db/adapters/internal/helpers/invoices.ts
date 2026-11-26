@@ -34,6 +34,8 @@ import {
 	priceInvoiceLines,
 	roundHalfAwayFromZero,
 } from "@/core/db/adapters/internal/invoice-pricing";
+import { latestAttemptsOf } from "@/core/db/adapters/internal/payment-attempts";
+import { resolvedIntentProvider } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { discountAvailability } from "@/core/discounts/availability";
 import {
@@ -596,6 +598,12 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 				)
 			: [];
 		const intentById = new Map(intents.map((intent) => [intent.id, intent]));
+		const latestAttempts = await latestAttemptsOf(findMany, intents);
+		const providerOfIntent = (intent: (typeof intents)[number]) =>
+			resolvedIntentProvider(
+				intent.metadata,
+				latestAttempts.get(addPrefix("payment_intents", intent.id)),
+			);
 		const sources = [];
 		const used = new Map<string, number>();
 		for (const invoice of invoices) {
@@ -631,14 +639,15 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 			const refundable = Math.min(cash, intentRemaining);
 			if (refundable <= 0) continue;
 			used.set(intent.id, (used.get(intent.id) ?? 0) + refundable);
+			const provider = providerOfIntent(intent);
 			sources.push({
 				paymentIntentId: intent.id,
-				provider: intent.payment_provider,
+				provider,
 				refundable,
 				intentRemaining,
 				step:
-					amountRulesForProvider(intent.payment_provider, intent.currency)
-						?.step ?? defaultAmountStep(intent.currency),
+					amountRulesForProvider(provider, intent.currency)?.step ??
+					defaultAmountStep(intent.currency),
 			});
 		}
 
@@ -663,7 +672,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 					currency: intent.currency,
 					reason: "OTHER",
 					status: RefundStatus.PROCESSING,
-					provider: intent.payment_provider,
+					provider: providerOfIntent(intent),
 					description: `Unused time on canceled subscription ${addPrefix("subscriptions", subscription.id)}`,
 					idempotency_key: `subscription_cancel:${subscription.id}:${intent.id}`,
 					test_clock_id: intent.test_clock_id,

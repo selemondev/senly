@@ -17,7 +17,12 @@ import {
 	toTransactionSummaries,
 } from "../read";
 import type { RelatedKey } from "./contract";
-import { eventsOf, hydrate, ownedBy } from "./read-shared";
+import {
+	eventsOf,
+	hydrate,
+	ownedBy,
+	paymentIntentAttemptSearch,
+} from "./read-shared";
 import type { RelationDef } from "./read-shared";
 
 export const CUSTOMER_RELATIONS = {
@@ -72,7 +77,8 @@ export const CUSTOMER_RELATIONS = {
 		model: "payment_intents",
 		scope: ownedBy("customer_id"),
 		columns: { created: "created_at", amount: "amount", status: "status" },
-		search: ["phone_number", "provider_transaction_id", "description"],
+		search: ["description"],
+		searchExtra: paymentIntentAttemptSearch,
 		filters: { status: "status" },
 		rows: async (ctx, raw) =>
 			toPaymentIntentSummaries(

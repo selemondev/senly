@@ -63,6 +63,7 @@ const RECONCILED_BALANCE_TRANSACTION = 165;
 const RECONCILED_LEDGER_GROUP = 166;
 const RECONCILED_LEDGER = 167;
 const DELETED_CUSTOMER_INTENT = 168;
+const DELETED_CUSTOMER_ATTEMPT = 169;
 
 let ctx: ExtraSeedContext;
 
@@ -1490,12 +1491,15 @@ const seedReconciledIntents = async () => {
 		id: string;
 		customer_id: string;
 		amount: string;
+		latest_attempt_id: string | null;
 		provider_metadata: Record<string, unknown> | null;
 		created_at: Date;
 	}>(
-		`select id, customer_id, amount, provider_metadata, created_at from payment_intents
-		where status in ('FAILED', 'CANCELED') and invoice_id is null and subscription_id is null
-		order by created_at, id`,
+		`select pi.id, pi.customer_id, pi.amount, pi.latest_attempt_id, a.raw as provider_metadata, pi.created_at
+		from payment_intents pi
+		left join payment_attempts a on a.id = pi.latest_attempt_id
+		where pi.status in ('FAILED', 'CANCELED') and pi.invoice_id is null and pi.subscription_id is null
+		order by pi.created_at, pi.id`,
 	);
 	const deletedCustomer = pick(
 		await query<{ id: string }>(
@@ -1519,15 +1523,40 @@ const seedReconciledIntents = async () => {
 	await ctx.pool.query(
 		`insert into payment_intents
 		select (jsonb_populate_record(null::payment_intents, to_jsonb(pi) || jsonb_build_object(
-			'id', $2::text, 'customer_id', $3::text, 'idempotency_key', null, 'provider_transaction_id', null
+			'id', $2::text, 'customer_id', $3::text, 'idempotency_key', null, 'latest_attempt_id', null
 		))).*
 		from payment_intents pi where pi.id = $1`,
 		[borrowed.id, deletedCustomerIntentId, deletedCustomer.id],
 	);
+	let deletedCustomerAttemptId: string | null = null;
+	if (borrowed.latest_attempt_id !== null) {
+		deletedCustomerAttemptId = ctx.mintId(
+			DELETED_CUSTOMER_ATTEMPT,
+			0,
+			toMs(borrowed.created_at),
+		);
+		await ctx.pool.query(
+			`insert into payment_attempts
+			select (jsonb_populate_record(null::payment_attempts, to_jsonb(a) || jsonb_build_object(
+				'id', $2::text, 'payment_intent_id', $3::text, 'provider_reference', null
+			))).*
+			from payment_attempts a where a.id = $1`,
+			[
+				borrowed.latest_attempt_id,
+				deletedCustomerAttemptId,
+				deletedCustomerIntentId,
+			],
+		);
+		await ctx.pool.query(
+			`update payment_intents set latest_attempt_id = $2 where id = $1`,
+			[deletedCustomerIntentId, deletedCustomerAttemptId],
+		);
+	}
 	targets[3].intent = {
 		...borrowed,
 		id: deletedCustomerIntentId,
 		customer_id: deletedCustomer.id,
+		latest_attempt_id: deletedCustomerAttemptId,
 	};
 	const posts: LedgerPost[] = [];
 	for (let n = 0; n < targets.length; n += 1) {
@@ -1603,16 +1632,23 @@ const seedReconciledIntents = async () => {
 		}
 		await ctx.pool.query(
 			`update payment_intents
-			set status = 'PROCESSING', customer_id = $4, last_error = null, canceled_at = null,
-				provider_metadata = $2, reconciliation_required_at = $3
+			set status = 'PROCESSING', customer_id = $3, canceled_at = null,
+				reconciliation_required_at = $2
 			where id = $1`,
-			[
-				intent.id,
-				JSON.stringify({ ...intent.provider_metadata, reconciliation }),
-				iso(flaggedAt),
-				intent.customer_id,
-			],
+			[intent.id, iso(flaggedAt), intent.customer_id],
 		);
+		if (intent.latest_attempt_id !== null) {
+			await ctx.pool.query(
+				`update payment_attempts
+				set status = 'PENDING', last_error = null, raw = $2, reconciliation_required_at = $3
+				where id = $1`,
+				[
+					intent.latest_attempt_id,
+					JSON.stringify({ ...intent.provider_metadata, reconciliation }),
+					iso(flaggedAt),
+				],
+			);
+		}
 	}
 	await insertLedger(ledgerRowsFor(posts));
 };

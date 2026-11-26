@@ -119,8 +119,9 @@ describe.skipIf(skip !== null)(
 
 		const intentsOf = async (invoiceId: string) => {
 			const { rows } = await app.database.pool.query<Intent>(
-				`select id, status, amount, phone_number, invoice_id from payment_intents
-				  where invoice_id = $1 order by created_at, id`,
+				`select pi.id, pi.status, pi.amount, coalesce(a.payer_identifier, pi.metadata->>'_senly_phone_number') as phone_number, pi.invoice_id from payment_intents pi
+				  left join payment_attempts a on a.id = pi.latest_attempt_id
+				  where pi.invoice_id = $1 order by pi.created_at, pi.id`,
 				[stripPrefix(invoiceId)],
 			);
 			return rows;

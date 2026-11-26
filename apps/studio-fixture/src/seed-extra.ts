@@ -85,6 +85,7 @@ const PRODUCT_BENEFIT = 125;
 const BENEFIT_EVENT = 126;
 const BALANCE_TRANSACTION = 134;
 const BALANCE_INTENT = 135;
+const BALANCE_ATTEMPT = 136;
 const BALANCE_PAYMENT = 129;
 const BALANCE_LEDGER = 130;
 const BALANCE_LEDGER_GROUP = 131;
@@ -390,9 +391,15 @@ const loadCore = async (): Promise<Core> => {
 		from prices order by created_at, id`,
 	);
 	const intents = await query<PaymentIntentRow>(
-		`select id, customer_id, amount, phone_number, status, subscription_id, invoice_id, provider_transaction_id,
-			provider_metadata, idempotency_key, description, completed_at, canceled_at, created_at, updated_at
-		from payment_intents order by created_at, id`,
+		`select pi.id, pi.customer_id, pi.amount,
+			coalesce(a.payer_identifier, pi.metadata ->> '_senly_phone_number') as phone_number,
+			pi.status, pi.subscription_id, pi.invoice_id,
+			a.provider_reference as provider_transaction_id,
+			a.raw as provider_metadata,
+			pi.idempotency_key, pi.description, pi.completed_at, pi.canceled_at, pi.created_at, pi.updated_at
+		from payment_intents pi
+		left join payment_attempts a on a.id = pi.latest_attempt_id
+		order by pi.created_at, pi.id`,
 	);
 	return {
 		customers,
@@ -3467,11 +3474,7 @@ const seedCustomerBalance = async (core: Core) => {
 			"customer_id",
 			"amount",
 			"currency",
-			"phone_number",
-			"payment_provider",
 			"status",
-			"provider_transaction_id",
-			"provider_metadata",
 			"description",
 			"metadata",
 			"completed_at",
@@ -3484,11 +3487,7 @@ const seedCustomerBalance = async (core: Core) => {
 				customer.id,
 				receiptAmount,
 				"KES",
-				phone,
-				"DARAJA",
 				"SUCCEEDED",
-				transId,
-				JSON.stringify({ provider_receipt_number: transId }),
 				"Paybill payment credited to the customer balance",
 				JSON.stringify({
 					kind: "balance_funding",
@@ -3499,6 +3498,64 @@ const seedCustomerBalance = async (core: Core) => {
 				iso(fundedAt),
 			],
 		],
+	);
+	const balanceAttemptId = ctx.mintId(BALANCE_ATTEMPT, 0, fundedAt);
+	await ctx.insertRows(
+		"payment_attempts",
+		[
+			"id",
+			"payment_intent_id",
+			"provider",
+			"network",
+			"account",
+			"flow",
+			"status",
+			"provider_reference",
+			"payer_type",
+			"payer_identifier",
+			"amount",
+			"currency",
+			"asset_id",
+			"asset_symbol",
+			"asset_decimals",
+			"asset_unit",
+			"asset_amount",
+			"asset_offset",
+			"asset_amount_received",
+			"raw",
+			"created_at",
+			"updated_at",
+		],
+		[
+			[
+				balanceAttemptId,
+				intentId,
+				"DARAJA",
+				"mpesa",
+				PAYBILL_SHORT_CODE,
+				"UNSOLICITED",
+				"SUCCEEDED",
+				transId,
+				"phone",
+				phone,
+				receiptAmount,
+				"KES",
+				"KES",
+				"KES",
+				2,
+				"KES",
+				String(receiptAmount),
+				"0",
+				String(receiptAmount),
+				JSON.stringify({ provider_receipt_number: transId }),
+				iso(fundedAt),
+				iso(fundedAt),
+			],
+		],
+	);
+	await ctx.pool.query(
+		`update payment_intents set latest_attempt_id = $2 where id = $1`,
+		[intentId, balanceAttemptId],
 	);
 
 	const unverifiedPayer =

@@ -28,7 +28,9 @@ import {
 	roundHalfAwayFromZero,
 } from "@/core/db/adapters/internal/invoice-pricing";
 import { subscriptionResponse } from "@/core/db/adapters/internal/responses/billing";
+import { withIntentPayerMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { addPrefix } from "@/core/db/utils";
+import { assertCatalogProvider } from "@/core/payments/provider-registry";
 import type {
 	SubscriptionCancelRequest,
 	SubscriptionPauseRequest,
@@ -734,18 +736,23 @@ export const createSubscriptionStateMethods = (
 									prorationAmount;
 								if (chargeable > 0) {
 									const paymentIntentTimestamps = createTimestampPair();
+									assertCatalogProvider(paymentMethod.payment_provider);
 									const paymentIntent = await create("payment_intents", {
 										customer_id: result.customer_id,
 										test_clock_id: customer.test_clock_id,
 										amount: chargeable,
-										phone_number: paymentMethod.payer_identifier,
-										payment_provider: paymentMethod.payment_provider,
 										status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 										subscription_id: subscriptionId,
 										invoice_id: invoice.id,
 										currency: invoice.currency,
 										description: `Proration adjustment for subscription ${subscriptionId}`,
-										metadata: {},
+										metadata: withIntentPayerMetadata(
+											{},
+											{
+												phoneNumber: paymentMethod.payer_identifier,
+												provider: paymentMethod.payment_provider,
+											},
+										),
 										...paymentIntentTimestamps,
 									});
 

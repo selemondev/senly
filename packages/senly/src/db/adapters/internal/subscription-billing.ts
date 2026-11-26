@@ -13,6 +13,7 @@ import {
 	invoiceLineTaxSubject,
 	priceInvoiceLines,
 } from "@/core/db/adapters/internal/invoice-pricing";
+import { latestAttemptsOf } from "@/core/db/adapters/internal/payment-attempts";
 import {
 	buildInvoiceResponsesWithLines,
 	paymentIntentResponse,
@@ -632,7 +633,13 @@ export const createSubscriptionBillingMethods = (
 			const results = await findMany("payment_intents", [
 				{ field: "subscription_id", value: subscriptionId },
 			]);
-			return results.map(paymentIntentResponse);
+			const latest = await latestAttemptsOf(findMany, results);
+			return results.map((row) =>
+				paymentIntentResponse(
+					row,
+					latest.get(addPrefix("payment_intents", row.id)),
+				),
+			);
 		},
 
 		sumUsageBySubscriptionItem: async (

@@ -136,8 +136,9 @@ describe.skipIf(unavailable !== null)(
 		const intentsOf = async (sessionId: string) =>
 			(
 				await app.database.pool.query<IntentRow>(
-					`select id, status, amount, provider_transaction_id from payment_intents
-					  where metadata->>'checkout_session_id' = $1 order by created_at`,
+					`select pi.id, pi.status, pi.amount, a.provider_reference as provider_transaction_id from payment_intents pi
+					  left join payment_attempts a on a.id = pi.latest_attempt_id
+					  where pi.metadata->>'checkout_session_id' = $1 order by pi.created_at`,
 					[sessionId],
 				)
 			).rows;

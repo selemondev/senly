@@ -24,11 +24,13 @@ import {
 	FINALIZED_SETTLEABLE_INVOICE_STATUSES,
 	VOIDABLE_INVOICE_STATUSES,
 } from "@/core/db/adapters/internal/adapter-statuses";
+import { latestAttemptsOf } from "@/core/db/adapters/internal/payment-attempts";
 import {
 	buildInvoiceResponsesWithLines,
 	buildInvoiceResponseWithLines,
 	paymentIntentResponse,
 } from "@/core/db/adapters/internal/responses/billing";
+import { addPrefix } from "@/core/db/utils";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import { postInvoiceFinalized, postInvoiceVoided } from "@/core/ledger/accrual";
 import type { InvoiceCreateRequest } from "@/core/schemas";
@@ -609,7 +611,13 @@ export const createInvoicesMethods = (
 			const results = await findAll("payment_intents", [
 				{ field: "invoice_id", value: invoiceId },
 			]);
-			return results.map(paymentIntentResponse);
+			const latest = await latestAttemptsOf(findMany, results);
+			return results.map((row) =>
+				paymentIntentResponse(
+					row,
+					latest.get(addPrefix("payment_intents", row.id)),
+				),
+			);
 		},
 	};
 };

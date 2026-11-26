@@ -108,16 +108,14 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await kit.pool.query(
 				`update payment_intents
 				    set status = $2::payment_intent_status,
-				        provider_transaction_id = $3,
 				        canceled_at = case when $2::text = 'CANCELED'
-				          then date_trunc('milliseconds', now() - ($5 || ' minutes')::interval) end,
-				        metadata = $6::jsonb,
-				        updated_at = date_trunc('milliseconds', now() - ($4 || ' minutes')::interval)
+				          then date_trunc('milliseconds', now() - ($4 || ' minutes')::interval) end,
+				        metadata = coalesce(metadata, '{}'::jsonb) || $5::jsonb,
+				        updated_at = date_trunc('milliseconds', now() - ($3 || ' minutes')::interval)
 				  where id = $1`,
 				[
 					id,
 					status,
-					reference,
 					String(ageMinutes),
 					String(canceledMinutesAgo ?? 0),
 					JSON.stringify(

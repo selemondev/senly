@@ -254,8 +254,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 						id: ids.intent,
 						customer_id: ids.customer,
 						amount: 150_000,
-						phone_number: "254708374149",
-						payment_provider: "DARAJA",
 						status: "SUCCEEDED",
 						amount_received: 150_000,
 						completed_at: at,

@@ -97,22 +97,18 @@ describe.skipIf(skip !== null)(
 			const checkoutRequestId = `ws_CO_${intentId}`;
 			await kit.pool.query(
 				`update payment_intents
-				   set status = 'SUCCEEDED', provider_transaction_id = $2,
-				       provider_metadata = $3::jsonb,
-				       created_at = $4, completed_at = $5, updated_at = $5
+				   set status = 'SUCCEEDED', created_at = $2, completed_at = $3, updated_at = $3
 				 where id = $1`,
-				[
-					intentId,
-					checkoutRequestId,
-					JSON.stringify({
-						merchant_request_id: `mr_${checkoutRequestId}`,
-						checkout_request_id: checkoutRequestId,
-						provider_receipt_number: input.receipt,
-					}),
-					new Date(input.intentCreatedAtMs),
-					new Date(input.paidAtMs),
-				],
+				[intentId, new Date(input.intentCreatedAtMs), new Date(input.paidAtMs)],
 			);
+			await kit.internalAdapter.updatePaymentIntent(intentId, {
+				provider_transaction_id: checkoutRequestId,
+				provider_metadata: {
+					merchant_request_id: `mr_${checkoutRequestId}`,
+					checkout_request_id: checkoutRequestId,
+					provider_receipt_number: input.receipt,
+				},
+			});
 			await kit.pool.query(
 				`update invoices
 				   set status = 'PAID', subtotal = $1, total = $1, amount_due = 0,

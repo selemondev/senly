@@ -299,23 +299,45 @@ describe.skipIf(skip !== null)(
 			] as const) {
 				await q(
 					`insert into payment_intents
-					 (id, customer_id, amount, currency, phone_number, payment_provider, status,
-					  subscription_id, invoice_id, provider_transaction_id, description,
+					 (id, customer_id, amount, currency, status,
+					  subscription_id, invoice_id, description,
 					  completed_at, created_at, updated_at)
-					 values ($1, $2, $3, 'KES', $4, 'DARAJA', $5, $6, $7, $8, $9, $10, $11, $11)`,
+					 values ($1, $2, $3, 'KES', $4, $5, $6, $7, $8, $9, $9)`,
 					[
 						id,
 						ada,
 						columns.amount,
-						columns.phone,
 						columns.status,
 						columns.sub,
 						columns.invoice,
-						columns.provider,
 						columns.description,
 						columns.status === "SUCCEEDED" ? at(columns.minute) : null,
 						at(columns.minute),
 					],
+				);
+				await q(
+					`insert into payment_attempts
+					 (id, payment_intent_id, provider, network, account, flow, status,
+					  provider_reference, payer_type, payer_identifier, amount, currency,
+					  asset_id, asset_symbol, asset_decimals, asset_unit, asset_amount,
+					  created_at, updated_at)
+					 values ($1, $1, 'DARAJA', 'mpesa', '174379', 'PUSH_PROMPT',
+					  case when $2 = 'SUCCEEDED' then 'SUCCEEDED'::payment_attempt_status
+					       when $2 = 'PROCESSING' then 'PENDING'::payment_attempt_status
+					       else 'FAILED'::payment_attempt_status end,
+					  $3, 'phone', $4, $5::bigint, 'KES', 'KES', 'KES', 2, 'KES', $5::bigint::numeric, $6, $6)`,
+					[
+						id,
+						columns.status,
+						columns.provider,
+						columns.phone,
+						columns.amount,
+						at(columns.minute),
+					],
+				);
+				await q(
+					`update payment_intents set latest_attempt_id = $1 where id = $1`,
+					[id],
 				);
 			}
 

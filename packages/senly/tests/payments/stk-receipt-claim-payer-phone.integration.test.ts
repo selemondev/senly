@@ -169,15 +169,18 @@ describe.skipIf(skip !== null)(
 			const id = stripPrefix(created.id);
 			const checkoutRequestId = `ws_CO_${id}`;
 			await kit.pool.query(
-				"update payment_intents set status = 'PROCESSING', provider_transaction_id = $2 where id = $1",
-				[id, checkoutRequestId],
+				"update payment_intents set status = 'PROCESSING' where id = $1",
+				[id],
 			);
 			await kit.internalAdapter.updatePaymentIntent(id, {
+				provider_transaction_id: checkoutRequestId,
 				provider_metadata: {
 					merchant_request_id: `mr_${checkoutRequestId}`,
 					checkout_request_id: checkoutRequestId,
 				},
 			});
+			const round =
+				(await kit.internalAdapter.findPaymentIntentLatestAttemptId(id))!;
 			await kit.pool.query(
 				"update invoices set payment_intent_id = $2 where id = $1",
 				[invoiceId, id],
@@ -197,6 +200,7 @@ describe.skipIf(skip !== null)(
 					provider: "DARAJA",
 					provider_account_id: "600000",
 					provider_transaction_id: checkoutRequestId,
+					initiation_attempt: round,
 					attempt: 1,
 					max_attempts: 3,
 				},
@@ -380,6 +384,7 @@ describe.skipIf(skip !== null)(
 				provider_transaction_id: "QKMASKED02",
 				payment_reference: stkAccountReference(intent),
 				amount: 2_600,
+				currency: Currency.KES,
 				provider_transaction_time: "",
 				provider_recorded_at: Math.floor(Date.now() / 1000),
 				receiver_account_id: "600000",

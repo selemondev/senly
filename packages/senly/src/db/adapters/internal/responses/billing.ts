@@ -15,6 +15,14 @@ import {
 	priceResponse,
 	storedDunning,
 } from "@/core/db/adapters/internal/responses/catalog";
+import {
+	attemptLastError,
+	attemptProviderMetadata,
+	attemptProviderTransactionId,
+	resolvedIntentPhone,
+	resolvedIntentProvider,
+	stripIntentInternalMetadata,
+} from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import {
 	sessionDiscountRefs,
@@ -24,6 +32,7 @@ import type {
 	InvoiceExternalReference,
 	SubscriptionSeatResponse,
 } from "@/core/schemas";
+import type { PaymentAttemptRecord } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import type {
 	DbCheckoutSession,
@@ -305,14 +314,17 @@ export const buildInvoiceResponsesWithLines = async (
 	}));
 };
 
-export const paymentIntentResponse = (result: DbPaymentIntent) => ({
+export const paymentIntentResponse = (
+	result: DbPaymentIntent,
+	attempt?: PaymentAttemptRecord,
+) => ({
 	id: addPrefix("payment_intents", result.id),
 	object: "payment_intent" as const,
 	amount: result.amount,
 	currency: result.currency,
 	customer_id: addPrefix("customers", result.customer_id),
-	phone_number: result.phone_number,
-	provider: result.payment_provider,
+	phone_number: resolvedIntentPhone(result.metadata, attempt),
+	provider: resolvedIntentProvider(result.metadata, attempt),
 	status: result.status,
 	subscription_id: result.subscription_id
 		? addPrefix("subscriptions", result.subscription_id)
@@ -320,12 +332,12 @@ export const paymentIntentResponse = (result: DbPaymentIntent) => ({
 	invoice_id: result.invoice_id
 		? addPrefix("invoices", result.invoice_id)
 		: null,
-	provider_transaction_id: result.provider_transaction_id,
-	provider_metadata: result.provider_metadata,
+	provider_transaction_id: attemptProviderTransactionId(attempt),
+	provider_metadata: attemptProviderMetadata(attempt),
 	idempotency_key: result.idempotency_key,
 	description: result.description,
-	last_error: result.last_error,
-	metadata: result.metadata as Metadata,
+	last_error: attemptLastError(attempt),
+	metadata: stripIntentInternalMetadata(result.metadata),
 	completed_at: toUnix(result.completed_at),
 	canceled_at: toUnix(result.canceled_at),
 	created_at: Math.floor(result.created_at.getTime() / 1000),

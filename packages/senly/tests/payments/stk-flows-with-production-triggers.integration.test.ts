@@ -202,18 +202,8 @@ describe.skipIf(skip !== null)(
 			const id = stripPrefix(intent.id);
 			const checkoutRequestId = `ws_CO_${id}`;
 			await kit.pool.query(
-				`update payment_intents
-				   set status = 'PROCESSING', provider_transaction_id = $2,
-				       provider_metadata = $3
-				 where id = $1`,
-				[
-					id,
-					checkoutRequestId,
-					JSON.stringify({
-						merchant_request_id: `mr_${checkoutRequestId}`,
-						checkout_request_id: checkoutRequestId,
-					}),
-				],
+				`update payment_intents set status = 'PROCESSING' where id = $1`,
+				[id],
 			);
 			const round = await seedStkRound(kit, id);
 			await seedStkPrompt(kit, id, checkoutRequestId, { key: round });

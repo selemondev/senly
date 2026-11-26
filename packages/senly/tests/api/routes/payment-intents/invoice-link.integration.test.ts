@@ -381,5 +381,67 @@ describe.skipIf(skip !== null)(
 			const intent = await kit.internalAdapter.findPaymentIntentById(id);
 			expect(intent?.status).toBe(created.body?.status);
 		});
+
+		test("ignores caller-supplied _senly_* metadata keys on update and treats _senly_*-only updates as no-ops", async () => {
+			const customer = await seedCustomer();
+			const created = await create({
+				amount: 50_000,
+				customer_id: customer.id,
+			});
+			const id = String(created.body?.id);
+			const initialPhone = String(created.body?.phone_number);
+
+			const updated = await invoke(updatePaymentIntent(rateLimiters), {
+				method: "PUT",
+				params: { id },
+				body: {
+					metadata: {
+						_senly_phone_number: "not-a-phone",
+						_senly_provider: "FAKE",
+						order_id: "1",
+					},
+				},
+			});
+
+			expect(updated.status).toBe(200);
+			expect(updated.body).toMatchObject({
+				phone_number: initialPhone,
+				provider: "DARAJA",
+				metadata: { order_id: "1" },
+			});
+
+			const eventsBeforeNoop = (
+				await kit.pool.query<{ n: number }>(
+					`select count(*)::int as n from events where type = 'payment_intent.updated' and data->'object'->>'id' = $1`,
+					[id],
+				)
+			).rows[0]?.n;
+
+			const noop = await invoke(updatePaymentIntent(rateLimiters), {
+				method: "PUT",
+				params: { id },
+				body: {
+					metadata: {
+						_senly_phone_number: "999999999",
+						_senly_provider: "FAKE",
+						order_id: "1",
+					},
+				},
+			});
+
+			expect(noop.status).toBe(200);
+			expect(noop.body).toMatchObject({
+				phone_number: initialPhone,
+				provider: "DARAJA",
+				metadata: { order_id: "1" },
+			});
+			const eventsAfterNoop = (
+				await kit.pool.query<{ n: number }>(
+					`select count(*)::int as n from events where type = 'payment_intent.updated' and data->'object'->>'id' = $1`,
+					[id],
+				)
+			).rows[0]?.n;
+			expect(eventsAfterNoop).toBe(eventsBeforeNoop);
+		});
 	},
 );

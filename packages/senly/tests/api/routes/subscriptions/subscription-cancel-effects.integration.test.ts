@@ -262,8 +262,8 @@ describe.skipIf(skip !== null)(
 				const canceledEarlier = new Date(Date.now() - DAY_MS);
 				const settledId = randomUUID();
 				await kit.pool.query(
-					`insert into payment_intents (currency, id, customer_id, amount, phone_number, payment_provider, status, subscription_id, invoice_id, canceled_at, updated_at)
-					 values ('KES', $1, $2, 30000, '+254700000009', 'DARAJA', 'CANCELED', $3, $4, $5, now())`,
+					`insert into payment_intents (currency, id, customer_id, amount, status, subscription_id, invoice_id, canceled_at, updated_at)
+					 values ('KES', $1, $2, 30000, 'CANCELED', $3, $4, $5, now())`,
 					[
 						settledId,
 						stripPrefix(subscription.customer_id),

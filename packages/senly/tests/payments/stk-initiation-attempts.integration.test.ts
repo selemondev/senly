@@ -263,9 +263,9 @@ describe.skipIf(skip !== null)(
 					const callback = await kit.pool.connect();
 					await callback.query("begin");
 					await callback.query(
-						`update payment_intents set provider_metadata =
-							coalesce(provider_metadata, '{}'::jsonb) || '{"provider_receipt_number":"TJK1234ABC"}'
-						where id = $1`,
+						`update payment_attempts set raw =
+							coalesce(raw, '{}'::jsonb) || '{"provider_receipt_number":"TJK1234ABC"}'
+						where payment_intent_id = $1`,
 						[stripPrefix(confirmed.id)],
 					);
 					callbackCommit = vi
@@ -415,17 +415,8 @@ describe.skipIf(skip !== null)(
 			const intent = await seedIntent();
 			const intentId = stripPrefix(intent.id);
 			await kit.pool.query(
-				`update payment_intents
-				    set status = 'PROCESSING', provider_transaction_id = 'ws_CO_NEW0001',
-				        provider_metadata = $2::jsonb
-				  where id = $1`,
-				[
-					intentId,
-					JSON.stringify({
-						checkout_request_id: "ws_CO_NEW0001",
-						merchant_request_id: "mr_ws_CO_NEW0001",
-					}),
-				],
+				`update payment_intents set status = 'PROCESSING' where id = $1`,
+				[intentId],
 			);
 			await seedStkPrompt(kit, intentId, "ws_CO_OLD0001", {
 				key: await seedStkRound(kit, intentId),

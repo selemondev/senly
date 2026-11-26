@@ -352,7 +352,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					provider: "DARAJA",
 				});
 				await kit.pool.query(
-					"update payment_intents set status = 'PROCESSING', provider_transaction_id = null where id = $1",
+					"update payment_intents set status = 'PROCESSING' where id = $1",
 					[stripPrefix(intent.id)],
 				);
 				const notBefore =

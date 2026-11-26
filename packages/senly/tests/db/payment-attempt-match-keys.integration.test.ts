@@ -70,8 +70,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				id: intentId,
 				customer_id: customerId,
 				amount: 150_000,
-				phone_number: "254708374149",
-				payment_provider: "DARAJA",
 			});
 			await db.insert("payment_attempts", {
 				id: attemptId,

@@ -311,6 +311,12 @@ const stkInsert = (dialect: SqlDialect): string => {
 };
 
 const noMissingStkReceipts = async (query: QueryFn, dialect: SqlDialect) =>
+	!(await columnExists(
+		query,
+		dialect,
+		"payment_intents",
+		"provider_metadata",
+	)) ||
 	!(await exists(
 		query,
 		`select count(*) as total ${missingStkReceipts(dialect)}`,

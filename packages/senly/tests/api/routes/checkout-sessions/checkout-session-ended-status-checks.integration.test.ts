@@ -91,7 +91,7 @@ describe.skipIf(skip !== null)(
 						await app.database.pool.query<{
 							provider_transaction_id: string | null;
 						}>(
-							"select provider_transaction_id from payment_intents where id = $1",
+							"select a.provider_reference as provider_transaction_id from payment_intents pi left join payment_attempts a on a.id = pi.latest_attempt_id where pi.id = $1",
 							[intent!.id],
 						)
 					).rows[0]?.provider_transaction_id ?? null,

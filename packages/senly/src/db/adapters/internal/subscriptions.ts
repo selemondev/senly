@@ -26,11 +26,13 @@ import {
 	roundHalfAwayFromZero,
 } from "@/core/db/adapters/internal/invoice-pricing";
 import { subscriptionResponse } from "@/core/db/adapters/internal/responses/billing";
+import { withIntentPayerMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	additionalDiscountIdsColumn,
 	requestedDiscountIds,
 } from "@/core/discounts/stored-stack";
+import { assertCatalogProvider } from "@/core/payments/provider-registry";
 import { priceAvailability } from "@/core/prices/availability";
 import type {
 	SubscriptionCreateRequest,
@@ -471,18 +473,23 @@ export const createSubscriptionsMethods = (
 						]);
 
 						const paymentIntentTimestamps = createTimestampPair();
+						assertCatalogProvider(paymentMethod!.payment_provider);
 						await create("payment_intents", {
 							customer_id: subscription.customer_id,
 							test_clock_id: customer.test_clock_id,
 							amount: chargeable,
-							phone_number: paymentMethod!.payer_identifier,
-							payment_provider: paymentMethod!.payment_provider,
 							status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 							subscription_id: sub.id,
 							invoice_id: invoice.id,
 							currency: invoice.currency,
 							description: `Subscription ${sub.id}`,
-							metadata: {},
+							metadata: withIntentPayerMetadata(
+								{},
+								{
+									phoneNumber: paymentMethod!.payer_identifier,
+									provider: paymentMethod!.payment_provider,
+								},
+							),
 							...paymentIntentTimestamps,
 						});
 					} else if (sub.status === SubscriptionStatus.INCOMPLETE) {

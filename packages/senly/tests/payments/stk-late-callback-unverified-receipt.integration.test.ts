@@ -173,21 +173,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			});
 			const intentId = stripPrefix(intent.id);
 			await kit.pool.query(
-				`update payment_intents
-				   set status = 'PROCESSING', provider_transaction_id = $2,
-				       provider_metadata = $3::jsonb
-				 where id = $1`,
-				[
-					intentId,
-					checkout,
-					JSON.stringify({
-						checkout_request_id: checkout,
-						merchant_request_id: merchant,
-					}),
-				],
+				`update payment_intents set status = 'PROCESSING' where id = $1`,
+				[intentId],
 			);
 			const round = await seedStkRound(kit, intentId);
 			await seedStkPrompt(kit, intentId, checkout, { key: round });
+			await kit.pool.query(
+				`update payment_attempts set raw = coalesce(raw, '{}'::jsonb) || $2::jsonb where id = $1`,
+				[stripPrefix(round), JSON.stringify({ merchant_request_id: merchant })],
+			);
 			return { intentId, checkout, merchant };
 		};
 
@@ -721,9 +715,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const first = await seedProcessing("254711000444");
 			await kit.pool.query(
 				`update payment_intents
-				   set status = 'SUCCEEDED', completed_at = now(),
-				       provider_metadata = provider_metadata || '{"provider_receipt_number":"TKHELD0009"}'::jsonb
+				   set status = 'SUCCEEDED', completed_at = now()
 				 where id = $1`,
+				[first.intentId],
+			);
+			await kit.pool.query(
+				`update payment_attempts
+				   set status = 'SUCCEEDED',
+				       raw = coalesce(raw, '{}'::jsonb) || '{"provider_receipt_number":"TKHELD0009"}'::jsonb
+				 where payment_intent_id = $1`,
 				[first.intentId],
 			);
 			const { intentId, checkout, merchant } =

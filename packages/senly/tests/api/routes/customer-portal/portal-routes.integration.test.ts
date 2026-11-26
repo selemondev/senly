@@ -406,7 +406,7 @@ describe.skipIf(unavailable !== null)(
 				phone_number: string;
 				status: string;
 			}>(
-				"select amount, phone_number, status from payment_intents where invoice_id = $1 order by created_at",
+				"select pi.amount, coalesce(a.payer_identifier, pi.metadata->>'_senly_phone_number') as phone_number, pi.status from payment_intents pi left join payment_attempts a on a.id = pi.latest_attempt_id where pi.invoice_id = $1 order by pi.created_at",
 				[stripPrefix(invoiceId)],
 			);
 			return rows;

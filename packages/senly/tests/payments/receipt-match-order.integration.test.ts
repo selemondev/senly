@@ -169,16 +169,12 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				`update payment_intents
 				   set status = $2,
-				       provider_transaction_id = $3,
-				       provider_metadata = $4::jsonb,
-				       completed_at = $5,
+				       completed_at = $3,
 				       updated_at = now()
 				 where id = $1`,
 				[
 					stripPrefix(intent.id),
 					status,
-					input.providerReference ?? null,
-					JSON.stringify(Object.fromEntries(providerMetadata)),
 					status === PaymentIntentStatus.SUCCEEDED ? new Date() : null,
 				],
 			);
@@ -204,6 +200,7 @@ describe.skipIf(skip !== null)(
 				asset_decimals: 2,
 				asset_unit: Currency.KES,
 				asset_amount: BigInt(input.amount),
+				raw: Object.fromEntries(providerMetadata),
 			});
 			return { intent, attempt };
 		};

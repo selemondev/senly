@@ -17,12 +17,14 @@ import {
 	paymentReceiptKey,
 	paymentReceiptStatusBackfill,
 } from "../../src/migrations/steps/2026-11-24-01-payment-receipt-status";
+import { dropIntentProviderColumns } from "../../src/migrations/steps/2026-11-26-02-drop-intent-provider-columns";
 import { schemaBeforeReceiptStatus } from "./receipt-before-schema";
 
 const STEPS = [
 	paymentReceiptColumns,
 	paymentReceiptStatusBackfill,
 	paymentReceiptKey,
+	dropIntentProviderColumns,
 ];
 const WRITE = /^\s*(alter|update|insert|create|drop)\b/i;
 const VERIFICATION = JSON.stringify({
@@ -189,7 +191,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					break;
 				} catch {
 					kills += 1;
-					expect(kills, failure).toBeLessThan(40);
+					expect(kills, failure).toBeLessThan(50);
 				}
 			}
 			expect(kills).toBeGreaterThanOrEqual(10);
@@ -197,6 +199,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				expect(await step.isApplied(db.query, dialect)).toBe(true);
 			}
 			expect(await run(db.query)).toEqual([]);
+			await db.apply(await db.plan());
 		}, 300_000);
 
 		it("leaves nothing for the schema diff to plan", async () => {

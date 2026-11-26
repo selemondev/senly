@@ -1084,6 +1084,12 @@ export type DomainContext = {
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<PaymentMethodRow>>>;
 		findMany(data: {
+			model: "payment_attempts";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<TransactionAttemptRow>>>;
+		findMany(data: {
 			model: "products";
 			where?: DomainWhere[];
 			limit?: number;
@@ -1192,7 +1198,14 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<
-			Array<Partial<{ id: string; status: string; created_at: Date }>>
+			Array<
+				Partial<{
+					id: string;
+					status: string;
+					created_at: Date;
+					metadata: unknown;
+				}>
+			>
 		>;
 		findMany(data: {
 			model: "invoices";
@@ -6965,9 +6978,20 @@ export const toPaymentIntentSummaries = async (
 
 type TransactionIntentRow = {
 	id: string;
-	phone_number: string;
-	last_error: unknown;
 	invoice_id: string | null;
+	latest_attempt_id: string | null;
+	metadata?: unknown;
+};
+
+const intentFallbackPhoneSchema = z.object({
+	_senly_phone_number: z.string().min(1),
+});
+
+type TransactionAttemptRow = {
+	id: string;
+	payment_intent_id: string;
+	payer_identifier: string | null;
+	last_error: unknown;
 };
 
 type TransactionReceiptRow = {
@@ -7041,6 +7065,22 @@ export const toTransactionSummaries = async (
 		latestCallbackIds(ctx, "payment_intent_id", intentIds),
 	]);
 	const intentById = new Map(intents.map((intent) => [intent.id, intent]));
+	const attemptIds = uniqueIds(
+		intents.map((intent) => intent.latest_attempt_id),
+	);
+	const attempts =
+		attemptIds.length === 0
+			? []
+			: await ctx.adapter.findMany({
+					model: "payment_attempts",
+					where: [{ field: "id", value: attemptIds, operator: "in" }],
+					limit: attemptIds.length,
+				});
+	const attemptById = new Map(
+		attempts.flatMap((attempt) =>
+			attempt.id === undefined ? [] : [[attempt.id, attempt]],
+		),
+	);
 	const receiptByTransaction = new Map(
 		receipts.flatMap((receipt) =>
 			receipt.transaction_record_id === null
@@ -7058,7 +7098,18 @@ export const toTransactionSummaries = async (
 		);
 		const physicalId = transaction.id.slice(TRANSACTION_ID_PREFIX.length);
 		const intent = intentById.get(intentId);
-		const failed = transaction.status === "FAILED" ? intent : undefined;
+		const attempt =
+			intent?.latest_attempt_id != null
+				? attemptById.get(intent.latest_attempt_id)
+				: undefined;
+		const failed = transaction.status === "FAILED" ? attempt : undefined;
+		const parsedFallbackPhone = intentFallbackPhoneSchema.safeParse(
+			intent?.metadata,
+		);
+		const fallbackPhone = parsedFallbackPhone.success
+			? parsedFallbackPhone.data._senly_phone_number
+			: null;
+		const phoneNumber = attempt?.payer_identifier ?? fallbackPhone;
 		const paybillReceipt = receiptByTransaction.get(physicalId);
 		return toTransactionSummary(
 			transaction,
@@ -7075,9 +7126,7 @@ export const toTransactionSummaries = async (
 					paybillReceipt !== undefined,
 				),
 				phoneNumber:
-					intent === undefined || intent.phone_number === ""
-						? null
-						: intent.phone_number,
+					phoneNumber === null || phoneNumber === "" ? null : phoneNumber,
 				receiptNumber: transactionReceiptNumberOf(transaction, paybillReceipt),
 				invoiceId: prefixedOrNull(
 					INVOICE_ID_PREFIX,

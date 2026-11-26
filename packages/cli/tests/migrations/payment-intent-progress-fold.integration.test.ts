@@ -35,10 +35,6 @@ const paymentIntentsBeforeFold = defineTable(
 		customerId: column.uuid("customer_id").notNull(),
 		amount: column.bigint("amount").notNull(),
 		currency: column.string("currency", { length: 3 }).notNull(),
-		phoneNumber: column.string("phone_number", { length: 20 }).notNull(),
-		paymentProvider: column
-			.string("payment_provider", { length: 50 })
-			.notNull(),
 		status: column
 			.enum(
 				"status",
@@ -56,13 +52,8 @@ const paymentIntentsBeforeFold = defineTable(
 			.notNull(),
 		subscriptionId: column.uuid("subscription_id"),
 		invoiceId: column.uuid("invoice_id"),
-		providerTransactionId: column.string("provider_transaction_id", {
-			length: 255,
-		}),
-		providerMetadata: column.json("provider_metadata"),
 		idempotencyKey: column.string("idempotency_key", { length: 255 }),
 		description: column.text("description"),
-		lastError: column.json("last_error"),
 		metadata: column.json("metadata"),
 		completedAt: column.timestamptz("completed_at"),
 		canceledAt: column.timestamptz("canceled_at"),
@@ -103,11 +94,6 @@ const paymentIntentsBeforeFold = defineTable(
 		)
 			.on(table.idempotencyKey)
 			.when(table.idempotencyKey.isNotNull()),
-		paymentIntentProviderTransactionIdxUnique: unique(
-			"payment_intent_provider_transaction_idx",
-		)
-			.on(table.providerTransactionId)
-			.when(table.providerTransactionId.isNotNull()),
 		paymentIntentOpenInvoiceIdxUnique: unique("payment_intent_open_invoice_idx")
 			.on(table.invoiceId)
 			.when(
@@ -155,7 +141,7 @@ const paymentIntentsBeforeFold = defineTable(
 			.references((schema) => schema.invoiceSchema!.id!)
 			.onDelete("set_null"),
 		paymentIntentTerminalFreeze: freezeWhen(table.status, ["SUCCEEDED"], {
-			writable: [table.providerMetadata, table.lastError, table.updatedAt],
+			writable: [table.updatedAt],
 		}),
 		paymentIntentsTestClockIdxIndex: index("payment_intents_test_clock_idx").on(
 			table.testClockId,
@@ -233,8 +219,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				id,
 				customer_id: customerId,
 				amount: 150_000,
-				phone_number: "254708374149",
-				payment_provider: "DARAJA",
 				...fields,
 			});
 
