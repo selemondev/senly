@@ -55,6 +55,14 @@ export const createInvoiceItemsMethods = (
 				adapter,
 				async () => {
 					const invoice = await lockDraftInvoice(item.invoice_id);
+					if (item.currency !== invoice.currency) {
+						throw new ApiError(
+							`Invoice item currency ${item.currency} does not match invoice currency ${invoice.currency}`,
+							"CURRENCY_MISMATCH",
+							400,
+							{ param: "currency" },
+						);
+					}
 					const amount = item.quantity * item.unit_amount;
 					const discounted = item.discount_id
 						? await lineItemDiscount(item.discount_id, amount)

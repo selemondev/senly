@@ -207,7 +207,9 @@ export class ProviderRegistry {
 
 	registerTwin(twin: PaymentProviderAdapter): this {
 		this.assertOpen(twin.id);
-		this.assertFlowPorts(served(twin));
+		const candidate = served(twin);
+		this.assertFlowPorts(candidate);
+		this.assertInboundRouteCurrencies(candidate);
 		this.twins.set(twin.id, twin);
 		this.registerWording(twin);
 		return this;
@@ -215,6 +217,7 @@ export class ProviderRegistry {
 
 	registerRetired(adapter: PaymentProviderAdapter): this {
 		this.assertOpen(adapter.id);
+		this.assertInboundRouteCurrencies(served(adapter));
 		this.retired.set(adapter.id, adapter);
 		this.registerWording(adapter);
 		return this;
@@ -377,17 +380,12 @@ export class ProviderRegistry {
 			networkIds.add(network.id);
 		}
 
+		this.assertInboundRouteCurrencies(served);
 		const routes = new Set(
 			this.served.flatMap(({ routes }) => routes.map(routeKey)),
 		);
 		for (const route of served.routes) {
 			const key = routeKey(route);
-			if (route.currency === null) {
-				throw refuse(
-					"INBOUND_ROUTE_CURRENCY_UNKNOWN",
-					`inbound route ${key} names network ${route.network}, whose assets do not share one currency from the currency table.`,
-				);
-			}
 			if (routes.has(key)) {
 				throw refuse(
 					"INBOUND_ROUTE_DUPLICATE",
@@ -398,6 +396,18 @@ export class ProviderRegistry {
 		}
 
 		this.served.push(served);
+	}
+
+	private assertInboundRouteCurrencies(served: Served): void {
+		for (const route of served.routes) {
+			if (route.currency === null) {
+				throw new ProviderRegistrationError(
+					"INBOUND_ROUTE_CURRENCY_UNKNOWN",
+					served.id,
+					`inbound route ${routeKey(route)} names network ${route.network}, whose assets do not share one currency from the currency table.`,
+				);
+			}
+		}
 	}
 
 	private assertFlowPorts(served: Served): void {

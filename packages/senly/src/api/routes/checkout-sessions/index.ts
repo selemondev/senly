@@ -928,6 +928,14 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							subscriptionPrices.add(price.id);
 						}
 						sessionCurrency ??= price.currency;
+						if (price.currency !== sessionCurrency) {
+							throw new ApiError(
+								`All line items in a checkout session must share one currency. Expected ${sessionCurrency}, got ${price.currency}.`,
+								"CURRENCY_MISMATCH",
+								400,
+								{ param: "line_items" },
+							);
+						}
 					}
 					if (!line_items || sessionCurrency === null) {
 						throw new ApiError(
