@@ -54,10 +54,11 @@ export const SOURCE_ROOTS = [
 	"packages/senly/src",
 	"packages/shared/src",
 	"packages/errors/src",
+	"packages/email/src",
 ] as const;
 
 const SOURCE_FILE =
-	/(?:^|\/)(packages\/(?:senly|shared|errors)\/src)\/(.+\.tsx?)$/;
+	/(?:^|\/)(packages\/(?:senly|shared|errors|email)\/src)\/(.+\.tsx?)$/;
 
 const LOCKED_PATHS = [
 	"packages/senly/src/schemas/versions/2026-08-27/",

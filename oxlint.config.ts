@@ -109,6 +109,12 @@ export default defineConfig({
 			},
 		},
 		{
+			files: ["packages/senly/src/**/*.{ts,tsx,mts,cts,js,mjs,cjs}"],
+			rules: {
+				"senly/no-test-code-in-source": "error",
+			},
+		},
+		{
 			files: [
 				"packages/senly/src/**/*.ts",
 				"packages/shared/src/**/*.ts",
@@ -116,6 +122,12 @@ export default defineConfig({
 			],
 			rules: {
 				"senly/currency-boundary": "error",
+				"senly/provider-names": "error",
+			},
+		},
+		{
+			files: ["packages/email/src/**/*.ts"],
+			rules: {
 				"senly/provider-names": "error",
 			},
 		},

@@ -1,5 +1,16 @@
 import * as z from "zod";
 
+import type {
+	LedgerLeg,
+	PaymentAttemptRow,
+	PaymentIntentRow,
+	PaymentReceiptRow,
+	PayoutRow,
+	RefundRow,
+	SettlementRow,
+	Snapshot,
+	StatusTransition,
+} from "@/core/invariants";
 import {
 	createDarajaAdapter,
 	DARAJA_PULL_STREAM_ID,
@@ -10,6 +21,7 @@ import {
 	type DarajaFetch,
 	type DarajaFetchResponse,
 } from "@/core/providers/daraja/client";
+import { shareDarajaTokenThrough } from "@/core/providers/daraja/constant";
 import type { DarajaSettings } from "@/core/providers/daraja/settings";
 
 import type {
@@ -112,9 +124,20 @@ const c2bCallback = {
 	LastName: "",
 };
 
+const stkUnknownCodeCallback = {
+	Body: {
+		stkCallback: {
+			MerchantRequestID: "21605-295434-9",
+			CheckoutRequestID: "ws_CO_04112017184930999",
+			ResultCode: 999999,
+			ResultDesc: "Unlisted provider result code",
+		},
+	},
+};
+
 const inboundRequest = (
 	route: string,
-	body: typeof stkCallback | typeof c2bCallback,
+	body: typeof stkCallback | typeof stkUnknownCodeCallback | typeof c2bCallback,
 ) => ({
 	route,
 	method: "POST" as const,
@@ -135,6 +158,7 @@ const darajaRequestSchema = z.object({
 	CheckoutRequestID: z.string().default(""),
 	TransactionID: z.string().default(""),
 	OriginatorConversationID: z.string().default(""),
+	Amount: z.number().default(1),
 });
 
 type DarajaRequest = z.output<typeof darajaRequestSchema>;
@@ -151,17 +175,29 @@ const createFakeDaraja = () => {
 	let fault: ProviderFault = "none";
 	let requests = 0;
 	let sequence = 0;
-	const effects: Record<EffectKind, Set<string>> = {
-		collect: new Set(),
-		refund: new Set(),
-		payout: new Set(),
+	let cachedToken: string | null = null;
+	let cacheLoads = 0;
+	const effects: Record<EffectKind, Map<string, number>> = {
+		collect: new Map(),
+		refund: new Map(),
+		payout: new Map(),
 	};
+
+	const ensureToken = () => {
+		if (cachedToken !== null) return cachedToken;
+		cacheLoads += 1;
+		cachedToken = `token-${cacheLoads}`;
+		return cachedToken;
+	};
+
+	const minorUnitsOf = (amountShillings: number) =>
+		Math.max(100, Math.round(amountShillings * 100));
 
 	const answer = (path: string, body: DarajaRequest) => {
 		sequence += 1;
 		if (path === "/mpesa/stkpush/v1/processrequest") {
 			const checkout = `ws_CO_20261120${String(sequence).padStart(6, "0")}`;
-			effects.collect.add(checkout);
+			effects.collect.set(checkout, minorUnitsOf(body.Amount));
 			return {
 				MerchantRequestID: `29115-${sequence}`,
 				CheckoutRequestID: checkout,
@@ -182,11 +218,16 @@ const createFakeDaraja = () => {
 			};
 		}
 		if (path === "/mpesa/reversal/v1/request") {
-			effects.refund.add(body.TransactionID);
+			if (!effects.refund.has(body.TransactionID)) {
+				effects.refund.set(body.TransactionID, minorUnitsOf(body.Amount));
+			}
 			return conversationAck(`rev-${sequence}`);
 		}
 		if (path === "/mpesa/b2c/v3/paymentrequest") {
-			effects.payout.add(body.OriginatorConversationID);
+			effects.payout.set(
+				body.OriginatorConversationID,
+				minorUnitsOf(body.Amount),
+			);
 			return conversationAck(body.OriginatorConversationID);
 		}
 		if (path === "/pulltransactions/v1/query") {
@@ -214,15 +255,44 @@ const createFakeDaraja = () => {
 				return new Promise<DarajaFetchResponse>(() => {});
 			case "server_error":
 				return darajaError("500.003.1001", "Internal Server Error");
+			case "unknown_code":
+				if (path === "/mpesa/stkpushquery/v1/query") {
+					return {
+						data: {
+							ResponseCode: "0",
+							ResponseDescription:
+								"The service request has been accepted successfully",
+							MerchantRequestID: `29115-${sequence + 1}`,
+							CheckoutRequestID: body.CheckoutRequestID,
+							ResultCode: "999999",
+							ResultDesc: "Unlisted provider result code",
+						},
+						error: null,
+					};
+				}
+				if (path === "/pulltransactions/v1/query") {
+					return {
+						data: {
+							ResponseRefID: `pull-${sequence + 1}`,
+							ResponseCode: "9999",
+							ResponseMessage: "Unlisted pull response code",
+							Response: "[[]]",
+						},
+						error: null,
+					};
+				}
+				return darajaError("999.999.9999", "Unlisted provider error code");
 			case "unreadable":
 				return {
 					data: "<html><body>502 Bad Gateway</body></html>",
 					error: null,
 				};
 			case "lost_response":
+				ensureToken();
 				if (!isDuplicatePayout(path, body)) answer(path, body);
 				throw new TypeError("fetch failed");
 			case "none":
+				ensureToken();
 				return isDuplicatePayout(path, body)
 					? darajaError("500.002.1001", "Duplicate OriginatorConversationID")
 					: { data: answer(path, body), error: null };
@@ -247,12 +317,185 @@ const createFakeDaraja = () => {
 				return promise;
 			}
 			case "server_error":
+			case "unknown_code":
 				return new Response("", { status: 500 });
 			case "unreadable":
 				return new Response("<html></html>", { status: 200 });
-			case "none":
-				return Response.json({ access_token: "token-1", expires_in: "3599" });
+			case "none": {
+				const access_token = ensureToken();
+				return Response.json({ access_token, expires_in: "3599" });
+			}
 		}
+	};
+
+	const buildSnapshot = (): Snapshot => {
+		const paymentIntents: PaymentIntentRow[] = [];
+		const paymentAttempts: PaymentAttemptRow[] = [];
+		const paymentReceipts: PaymentReceiptRow[] = [];
+		const settlements: SettlementRow[] = [];
+		const refunds: RefundRow[] = [];
+		const payouts: PayoutRow[] = [];
+		const ledgerLegs: LedgerLeg[] = [];
+		const transitions: StatusTransition[] = [];
+
+		let index = 0;
+		for (const [checkout, amount] of effects.collect) {
+			index += 1;
+			const intentId = `pi_conf_${index}`;
+			const attemptId = `pa_conf_${index}`;
+			const receiptId = `pr_conf_${index}`;
+			const groupId = `lg_collect_${index}`;
+			paymentIntents.push({
+				id: intentId,
+				status: "SUCCEEDED",
+				amount,
+				currency: "KES",
+			});
+			paymentAttempts.push({
+				id: attemptId,
+				paymentIntentId: intentId,
+				status: "SUCCEEDED",
+				receiptId,
+				currency: "KES",
+			});
+			paymentReceipts.push({
+				id: receiptId,
+				paymentIntentId: intentId,
+				status: "SETTLED",
+				currency: "KES",
+			});
+			settlements.push({
+				providerEventId: `evt_${checkout}`,
+				paymentIntentId: intentId,
+				ledgerEntryGroupId: groupId,
+			});
+			ledgerLegs.push(
+				{
+					entryGroupId: groupId,
+					account: "PROVIDER_CLEARING",
+					direction: "DEBIT",
+					amount,
+					currency: "KES",
+					sourceType: "payment_intent",
+					sourceId: intentId,
+					provider: "DARAJA",
+				},
+				{
+					entryGroupId: groupId,
+					account: "REVENUE",
+					direction: "CREDIT",
+					amount,
+					currency: "KES",
+					sourceType: "payment_intent",
+					sourceId: intentId,
+					provider: "DARAJA",
+				},
+			);
+			transitions.push({
+				objectType: "payment_intent",
+				objectId: intentId,
+				from: "PROCESSING",
+				to: "SUCCEEDED",
+				seq: 1,
+			});
+		}
+
+		let refundIndex = 0;
+		for (const [_txId, amount] of effects.refund) {
+			refundIndex += 1;
+			const parentIntentId = `pi_refund_src_${refundIndex}`;
+			const refundId = `re_conf_${refundIndex}`;
+			const groupId = `lg_refund_${refundIndex}`;
+			paymentIntents.push({
+				id: parentIntentId,
+				status: "SUCCEEDED",
+				amount,
+				currency: "KES",
+			});
+			refunds.push({
+				id: refundId,
+				paymentIntentId: parentIntentId,
+				currency: "KES",
+			});
+			ledgerLegs.push(
+				{
+					entryGroupId: groupId,
+					account: "REVENUE",
+					direction: "DEBIT",
+					amount,
+					currency: "KES",
+					sourceType: "refund",
+					sourceId: refundId,
+					provider: "DARAJA",
+				},
+				{
+					entryGroupId: groupId,
+					account: "PROVIDER_CLEARING",
+					direction: "CREDIT",
+					amount,
+					currency: "KES",
+					sourceType: "refund",
+					sourceId: refundId,
+					provider: "DARAJA",
+				},
+			);
+			transitions.push({
+				objectType: "refund",
+				objectId: refundId,
+				from: "PENDING",
+				to: "SUCCEEDED",
+				seq: 1,
+			});
+		}
+
+		let payoutIndex = 0;
+		for (const [_originator, amount] of effects.payout) {
+			payoutIndex += 1;
+			const payoutId = `po_conf_${payoutIndex}`;
+			const groupId = `lg_payout_${payoutIndex}`;
+			payouts.push({ id: payoutId, currency: "KES" });
+			ledgerLegs.push(
+				{
+					entryGroupId: groupId,
+					account: "MERCHANT_PAYABLE",
+					direction: "DEBIT",
+					amount,
+					currency: "KES",
+					sourceType: "payout",
+					sourceId: payoutId,
+					provider: "DARAJA",
+				},
+				{
+					entryGroupId: groupId,
+					account: "PROVIDER_CLEARING",
+					direction: "CREDIT",
+					amount,
+					currency: "KES",
+					sourceType: "payout",
+					sourceId: payoutId,
+					provider: "DARAJA",
+				},
+			);
+			transitions.push({
+				objectType: "payout",
+				objectId: payoutId,
+				from: "PENDING",
+				to: "SUCCEEDED",
+				seq: 1,
+			});
+		}
+
+		return {
+			paymentIntents,
+			paymentAttempts,
+			paymentReceipts,
+			settlements,
+			refunds,
+			payouts,
+			ledgerLegs,
+			transitions,
+			payoutPortProviders: ["DARAJA"],
+		};
 	};
 
 	const provider: ConformanceProvider = {
@@ -261,6 +504,12 @@ const createFakeDaraja = () => {
 		},
 		requests: () => requests,
 		effects: (kind) => effects[kind].size,
+		cacheLoads: () => cacheLoads,
+		clearCache: () => {
+			cachedToken = null;
+			shareDarajaTokenThrough(null);
+		},
+		snapshot: buildSnapshot,
 	};
 	return { provider, fetch, probe };
 };
@@ -279,6 +528,14 @@ export const darajaConformanceHarness: AdapterConformanceHarness = {
 			inboundRequest("stk", stkCallback),
 			inboundRequest("c2b_validation", c2bCallback),
 			inboundRequest("c2b_confirmation", c2bCallback),
+		],
+		unknownInbound: inboundRequest("stk", stkUnknownCodeCallback),
+		failedEvents: [
+			{
+				route: "stk",
+				receivedAt: new Date("2026-11-20T09:00:00.000Z"),
+				facts: { result_code: 1032, receipt: null, amount: null },
+			},
 		],
 		scan: {
 			stream: DARAJA_PULL_STREAM_ID,

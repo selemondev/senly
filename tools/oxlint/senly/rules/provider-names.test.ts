@@ -58,8 +58,17 @@ tester.run("senly/provider-names", rule, {
 			filename: "packages/senly/tests/payments/charge.test.ts",
 			code: 'const provider = "DARAJA";',
 		},
+		{
+			filename: "packages/email/src/index.ts",
+			code: 'export const subject = "Payment received";',
+		},
 	],
 	invalid: [
+		{
+			filename: core,
+			code: 'const flow = "stk";',
+			errors: [named("stk", "daraja", "stk")],
+		},
 		{
 			filename: core,
 			code: 'const provider = "DARAJA";',
@@ -155,6 +164,16 @@ tester.run("senly/provider-names", rule, {
 			filename: "packages/shared/src/constants.ts",
 			code: "export const methods = { mpesa: 1 };",
 			errors: [named("mpesa", "daraja", "mpesa")],
+		},
+		{
+			filename: "packages/email/src/index.ts",
+			code: 'export const label = "Paid via M-PESA";',
+			errors: [named("M-PESA", "daraja", "mpesa")],
+		},
+		{
+			filename: "packages/email/src/resend-adapter/index.ts",
+			code: 'export const network = "solana";',
+			errors: [named("solana", "chain", "solana")],
 		},
 	],
 });

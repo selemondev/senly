@@ -1,21 +1,31 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import {
 	type DocumentContext,
 	renderDocumentFor,
 } from "@/core/api/routes/invoices/documents";
 import { applyEmailBrand } from "@/core/emails/brand";
-import type { EmailData } from "@/core/emails/writers";
+import { writeEmailContent } from "@/core/emails/writers";
+import {
+	enqueueInvoicePaidEmail,
+	type PaidEmailContext,
+} from "@/core/invoices/paid-email";
 import { paymentLines } from "@/core/payments/payment-line";
 import { readNetworkDirectory } from "@/core/providers/load";
-import { buildEmailContent } from "@/core/queue/workers/worker.config";
+import {
+	buildEmailContent,
+	resolveEmailJobPaymentLines,
+} from "@/core/queue/workers/worker.config";
 import type {
 	CustomerResponse,
 	InvoiceResponse,
 	PaymentIntentResponse,
 } from "@/core/schemas";
 import type { PaymentAttemptRecord } from "@/core/types/context";
-import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
+import type {
+	EmailJobData,
+	InternalQueues,
+} from "@/core/types/queues.interface";
 
 const GOLDEN = new URL("./golden/", import.meta.url);
 const TIME_ZONE = "Africa/Nairobi";
@@ -113,11 +123,33 @@ const context: DocumentContext = {
 	},
 };
 
-const receiptEmail: EmailData<"invoice.paid"> = {
-	invoice_id: invoice.id,
-	invoice_number: "INV-000042",
-	amount_paid: invoice.amount_paid,
-	receipt_link: `${buildInvoicePaymentUrl("https://billing.acme.test", "pay_9QZ2fK7xLm")}/receipt.pdf`,
+const enqueuePaidJob = async (
+	intents: readonly PaymentIntentResponse[] = [failed, paid],
+): Promise<EmailJobData> => {
+	const queued: EmailJobData[] = [];
+	const paidContext: PaidEmailContext = {
+		baseURL: "https://billing.acme.test",
+		networkDirectory: context.networkDirectory,
+		// SAFETY: enqueueInvoicePaidEmail only invokes queues.email.add.
+		internalQueues: {
+			email: {
+				add: async (_name: string, job: EmailJobData) => {
+					queued.push(job);
+					return { id: "email-job-1" };
+				},
+			},
+		} as InternalQueues,
+		internalAdapter: {
+			findInvoiceById: async () => invoice,
+			findCustomerById: async () => customer,
+			ensureInvoicePaymentToken: async () => "pay_9QZ2fK7xLm",
+			findPaymentIntentsByInvoice: async () => [...intents],
+			findLatestPaymentAttempts: async () => new Map(),
+		},
+	};
+	await enqueueInvoicePaidEmail(paidContext, invoice.id);
+	expect(queued).toHaveLength(1);
+	return queued[0]!;
 };
 
 describe("a KES 1,500 Pro invoice with SAVE10, paid by M-PESA", () => {
@@ -137,9 +169,19 @@ describe("a KES 1,500 Pro invoice with SAVE10, paid by M-PESA", () => {
 		);
 	});
 
-	test("the receipt email equals the golden file", async () => {
+	test("the receipt email through enqueueInvoicePaidEmail, resolveEmailJobPaymentLines and buildEmailContent equals the golden file", async () => {
+		const queued = await enqueuePaidJob();
+		expect(queued.type).toBe("invoice.paid");
+		if (queued.type !== "invoice.paid") return;
+		expect(queued.data.payment_lines).toEqual(["M-PESA SGH7X2K9QZ"]);
+		expect(queued.data.currency).toBe("KES");
+
+		const resolved = await resolveEmailJobPaymentLines(
+			{ context, internalAdapter: context.internalAdapter },
+			queued,
+		);
 		const email = applyEmailBrand(
-			buildEmailContent("invoice.paid", receiptEmail, TIME_ZONE),
+			buildEmailContent(resolved.type, resolved.data, TIME_ZONE),
 			{ name: "Acme Cloud" },
 		);
 
@@ -236,5 +278,90 @@ describe("paymentLines", () => {
 			"Payment network SGH7X2K9QZ",
 			"Payment network SGH7X2K9QZ",
 		]);
+	});
+
+	test("reads a frozen network directory and supplies payment_lines to invoice.paid email writers", async () => {
+		const directory = readNetworkDirectory();
+		expect(Object.isFrozen(directory)).toBe(true);
+		expect(directory.every((entry) => Object.isFrozen(entry))).toBe(true);
+
+		const queued = await enqueuePaidJob();
+		const defaults = buildEmailContent(queued.type, queued.data, TIME_ZONE);
+		const custom = await writeEmailContent(
+			{
+				"invoice.paid": (data, writerCtx) => ({
+					...writerCtx.defaults,
+					text: `${writerCtx.defaults.text}\n${(data.payment_lines ?? []).join("\n")}`,
+				}),
+			},
+			queued,
+			TIME_ZONE,
+			defaults,
+		);
+		expect(custom.text).toContain("M-PESA SGH7X2K9QZ");
+	});
+
+	test("enqueueInvoicePaidEmail passes an explicit empty array when no settled payments exist", async () => {
+		const queued = await enqueuePaidJob([failed]);
+		expect(queued.type).toBe("invoice.paid");
+		if (queued.type !== "invoice.paid") return;
+		expect(queued.data.payment_lines).toEqual([]);
+	});
+
+	test("resolveEmailJobPaymentLines backfills missing payment_lines and avoids re-querying when already populated", async () => {
+		const findIntents = vi.fn(async () => [failed, paid]);
+		const findAttempts = vi.fn(async () => new Map());
+		const deps = {
+			context: { networkDirectory: readNetworkDirectory() },
+			internalAdapter: {
+				findPaymentIntentsByInvoice: findIntents,
+				findLatestPaymentAttempts: findAttempts,
+			},
+		};
+
+		const legacyJob: EmailJobData = {
+			type: "invoice.paid",
+			to: "amina@example.test",
+			customer_id: invoice.customer_id,
+			data: {
+				invoice_id: invoice.id,
+				invoice_number: "INV-000042",
+				amount_paid: invoice.amount_paid,
+				receipt_link: null,
+			},
+		};
+		const backfilled = await resolveEmailJobPaymentLines(deps, legacyJob);
+		expect(backfilled.type).toBe("invoice.paid");
+		if (backfilled.type === "invoice.paid") {
+			expect(backfilled.data.payment_lines).toEqual(["M-PESA SGH7X2K9QZ"]);
+		}
+		expect(findIntents).toHaveBeenCalledTimes(1);
+
+		findIntents.mockClear();
+		const emptyAlreadyPopulated: EmailJobData = {
+			...legacyJob,
+			data: { ...legacyJob.data, payment_lines: [] },
+		};
+		const skipped = await resolveEmailJobPaymentLines(
+			deps,
+			emptyAlreadyPopulated,
+		);
+		expect(skipped).toBe(emptyAlreadyPopulated);
+		expect(findIntents).not.toHaveBeenCalled();
+
+		const unrelatedJob: EmailJobData = {
+			type: "invoice.finalized",
+			to: "amina@example.test",
+			customer_id: invoice.customer_id,
+			data: {
+				invoice_id: invoice.id,
+				invoice_number: "INV-000042",
+				amount_due: invoice.total,
+			},
+		};
+		expect(await resolveEmailJobPaymentLines(deps, unrelatedJob)).toBe(
+			unrelatedJob,
+		);
+		expect(findIntents).not.toHaveBeenCalled();
 	});
 });

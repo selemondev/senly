@@ -340,6 +340,7 @@ type EmailJobVariant =
 				amount_paid: number;
 				currency?: Currency;
 				receipt_link: string | null;
+				payment_lines?: readonly string[];
 			};
 	  }
 	| {
