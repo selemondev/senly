@@ -189,6 +189,7 @@ export const createInternalAdapter = (
 			customerTestClockId,
 			createTimestampPair,
 			now: () => realClock.now(),
+			runningPaymentMode: options?.runningPaymentMode,
 		}),
 		...createTransactionMethods({
 			ops: { create, findOne, findMany, update },
@@ -205,7 +206,12 @@ export const createInternalAdapter = (
 		}),
 		...createInvoiceExternalReferenceMethods({
 			ops: { findMany, update },
-			invoiceWithLines: (row) => buildInvoiceResponseWithLines(row, findMany),
+			invoiceWithLines: (row) =>
+				buildInvoiceResponseWithLines(
+					row,
+					findMany,
+					options.runningPaymentMode,
+				),
 		}),
 		...createSubscriptionScheduleMethods({
 			ops: { create, findOne, findMany, update, count },

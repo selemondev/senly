@@ -46,8 +46,8 @@ describe.skipIf(skip !== null)(
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			context = {
-				options: { version: "2026-08-27" },
-				version: "2026-08-27",
+				options: { version: "2026-11-26" },
+				version: "2026-11-26",
 				appName: "test",
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
@@ -569,7 +569,7 @@ describe.skipIf(skip !== null)(
 						await kit.internalAdapter.findPaymentIntentsByInvoice(rows[0]!.id)
 					).map((intent) => ({
 						status: intent.status,
-						code: intent.last_error?.code,
+						code: intent.latest_attempt?.last_error?.code,
 					})),
 				).toEqual([
 					{ status: "REQUIRES_CONFIRMATION", code: "invalid_amount" },

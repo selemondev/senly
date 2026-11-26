@@ -71,6 +71,7 @@ import {
 	rememberSocketAddress,
 } from "../utils/request-ip";
 import { baseURLFromEnvironment, getBaseURL, getOrigin } from "../utils/url";
+import { assertSupportedApiVersion } from "../utils/version";
 import { validateMoneyOptions } from "./money-options";
 import { guardSenlyOptions } from "./option-guard";
 import { assessPerimeterExposure } from "./perimeter";
@@ -299,6 +300,7 @@ export const initSenly = <Options extends SenlyOptions>(
 	) => Promise<PaymentContext<Options>>,
 ): Payment<Options> => {
 	const { secretOption } = guardSenlyOptions(options);
+	assertSupportedApiVersion(options.version);
 	if (options.testClocks && !isDevelopment()) {
 		throw new TestClocksNotAllowedInProductionError(
 			getEnvVar("NODE_ENV") ?? "unset",

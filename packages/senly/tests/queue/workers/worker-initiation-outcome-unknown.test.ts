@@ -81,7 +81,7 @@ type UnconfirmedIntent = {
 	created_at: number;
 	last_error: null;
 	provider_transaction_id: string | null;
-	provider_metadata: PaymentIntentResponse["provider_metadata"];
+	provider_metadata: Record<string, string | number | boolean | null> | null;
 };
 
 const unconfirmedIntent = (

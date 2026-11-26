@@ -155,8 +155,8 @@ describe("studio reference api routes", () => {
 			"https://studio.senly.dev",
 		);
 		const body = (await response.json()) as ApiVersionList;
-		expect(body.versions).toContain("2026-08-27");
-		expect(body.current).toBe("2026-08-27");
+		expect(body.versions).toContain("2026-11-26");
+		expect(body.current).toBe("2026-11-26");
 	});
 
 	it("rejects a version the schema registry does not know", async () => {
@@ -173,7 +173,7 @@ describe("studio reference api routes", () => {
 
 	it("degrades to no_reference when the instance context never booted", async () => {
 		const response = await fetch(
-			`${served.url}${REFERENCE_LANE_BASE}/schema?version=2026-08-27`,
+			`${served.url}${REFERENCE_LANE_BASE}/schema?version=2026-11-26`,
 			{ headers: { "x-studio-token": served.token } },
 		);
 

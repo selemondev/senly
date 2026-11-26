@@ -315,6 +315,13 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			return result;
 		};
 
+		const receiptOf = async (intentId: string) =>
+			stkReceiptNumber(
+				(await kit.internalAdapter.findLatestPaymentAttempts([intentId])).get(
+					intentId,
+				)!,
+			);
+
 		const lateCallbackOnSettledPayment = async (receipt: string) => {
 			const { intentId, checkout, merchant } = await seedProcessing();
 			const settled = await settleThroughStatusQuery(
@@ -325,7 +332,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(
 				{
 					status: settled?.status,
-					receipt: stkReceiptNumber(settled!),
+					receipt: await receiptOf(intentId),
 				},
 				"the callback reaches a payment the status query settled without a receipt",
 			).toEqual({ status: PaymentIntentStatus.SUCCEEDED, receipt: null });
@@ -343,9 +350,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		test("a success callback for a payment settled by status query does not store its MpesaReceiptNumber before M-PESA confirms that receipt", async () => {
 			const { intentId } = await lateCallbackOnSettledPayment("TKUNCONF01");
-			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
 
-			expect(stkReceiptNumber(after!)).toBeNull();
+			expect(await receiptOf(intentId)).toBeNull();
 			expect(issuedQueries).toEqual(["TKUNCONF01"]);
 		});
 
@@ -379,10 +385,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					await lateCallbackOnSettledPayment("TKFORGED03");
 				const outcome = await deliverStatusResult("oc_1", result);
 				await runQueued(checkout, merchant);
-				const after = await kit.internalAdapter.findPaymentIntentById(intentId);
 
 				expect(outcome.matched).toBe(false);
-				expect(stkReceiptNumber(after!)).toBeNull();
+				expect(await receiptOf(intentId)).toBeNull();
 			},
 		);
 
@@ -394,10 +399,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				completedResult("TKCONFIRM4"),
 			);
 			await runQueued(checkout, merchant);
-			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
 
 			expect(outcome.matched).toBe(true);
-			expect(stkReceiptNumber(after!)).toBe("TKCONFIRM4");
+			expect(await receiptOf(intentId)).toBe("TKCONFIRM4");
 		});
 
 		const onTimeSuccessCallback = async (receipt: string) => {
@@ -414,7 +418,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			expect({
 				status: beforeConfirmation?.status,
-				receipt: stkReceiptNumber(beforeConfirmation!),
+				receipt: await receiptOf(intentId),
 				queries: issuedQueries,
 			}).toEqual({
 				status: PaymentIntentStatus.SUCCEEDED,
@@ -427,11 +431,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				completedResult("TKONTIME01"),
 			);
 			await runQueued(checkout, merchant);
-			const afterConfirmation =
-				await kit.internalAdapter.findPaymentIntentById(intentId);
 
 			expect(outcome.matched).toBe(true);
-			expect(stkReceiptNumber(afterConfirmation!)).toBe("TKONTIME01");
+			expect(await receiptOf(intentId)).toBe("TKONTIME01");
 		});
 
 		test("an on-time success callback never stores a receipt that a Transaction Status Result contradicts", async () => {
@@ -442,10 +444,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				completedResult("TKOTHER002"),
 			);
 			await runQueued(checkout, merchant);
-			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
 
 			expect(outcome.matched).toBe(false);
-			expect(stkReceiptNumber(after!)).toBeNull();
+			expect(await receiptOf(intentId)).toBeNull();
 		});
 
 		test("an on-time success callback claims an unmatched paybill receipt only after Transaction Status confirms it", async () => {
@@ -505,10 +506,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					CreditPartyName: party,
 				});
 				await runQueued(checkout, merchant);
-				const after = await kit.internalAdapter.findPaymentIntentById(intentId);
 
 				expect(outcome.matched).toBe(matched);
-				expect(stkReceiptNumber(after!)).toBe(matched ? "TKCREDIT01" : null);
+				expect(await receiptOf(intentId)).toBe(matched ? "TKCREDIT01" : null);
 			},
 		);
 
@@ -520,10 +520,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				CreditPartyName: "600000-SHOP",
 			});
 			await runQueued(checkout, merchant);
-			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
 
 			expect(outcome.matched).toBe(true);
-			expect(stkReceiptNumber(after!)).toBe("TKNOSPACE1");
+			expect(await receiptOf(intentId)).toBe("TKNOSPACE1");
 		});
 
 		test("a CreditPartyName without a parseable number leaves the receipt unconfirmed instead of contradicted, so a later Result can still confirm it", async () => {
@@ -534,21 +533,19 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				CreditPartyName: "SHOP LTD",
 			});
 			await runQueued(checkout, merchant);
-			const afterGarbled =
-				await kit.internalAdapter.findPaymentIntentById(intentId);
+			const storedAfterGarbled = await receiptOf(intentId);
 			const later = await deliverStatusResult("oc_1", {
 				...completedResult("TKGARBLED1"),
 				CreditPartyName: "600000 - SHOP",
 			});
 			await runQueued(checkout, merchant);
-			const afterLater =
-				await kit.internalAdapter.findPaymentIntentById(intentId);
+			const storedAfterLater = await receiptOf(intentId);
 
 			expect({
 				garbled: garbled.matched === false ? garbled.rejection : "matched",
-				storedAfterGarbled: stkReceiptNumber(afterGarbled!),
+				storedAfterGarbled,
 				later: later.matched,
-				storedAfterLater: stkReceiptNumber(afterLater!),
+				storedAfterLater,
 			}).toEqual({
 				garbled: "stk_receipt_not_confirmed",
 				storedAfterGarbled: null,
@@ -582,11 +579,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 						CreditPartyName: party,
 					});
 					await runQueued(checkout, merchant);
-					const after =
-						await kit.internalAdapter.findPaymentIntentById(intentId);
 
 					expect(outcome.matched).toBe(matched);
-					expect(stkReceiptNumber(after!)).toBe(matched ? "TKTILLMODE" : null);
+					expect(await receiptOf(intentId)).toBe(matched ? "TKTILLMODE" : null);
 				} finally {
 					restoreSettings();
 				}
@@ -630,7 +625,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 				expect({
 					status: after?.status,
-					receipt: stkReceiptNumber(after!),
+					receipt: await receiptOf(intentId),
 					queries: issuedQueries,
 					retries: jobs.filter(
 						(job) => job.type === "stk_receipt_verification",
@@ -670,10 +665,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				);
 				const outcome = await deliverStatusResult("oc_1", parameters);
 				await runQueued(checkout, merchant);
-				const after = await kit.internalAdapter.findPaymentIntentById(intentId);
 
 				expect(outcome.matched).toBe(false);
-				expect(stkReceiptNumber(after!)).toBeNull();
+				expect(await receiptOf(intentId)).toBeNull();
 			},
 		);
 
@@ -690,10 +684,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					DebitPartyName: party,
 				});
 				await runQueued(checkout, merchant);
-				const after = await kit.internalAdapter.findPaymentIntentById(intentId);
 
 				expect(outcome.matched).toBe(true);
-				expect(stkReceiptNumber(after!)).toBe("TKMASKED07");
+				expect(await receiptOf(intentId)).toBe("TKMASKED07");
 			},
 		);
 
@@ -705,10 +698,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				DebitPartyName: "0711***999 - OTHER",
 			});
 			await runQueued(checkout, merchant);
-			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
 
 			expect(outcome.matched).toBe(false);
-			expect(stkReceiptNumber(after!)).toBeNull();
+			expect(await receiptOf(intentId)).toBeNull();
 		});
 
 		test("a verified receipt that another payment intent already holds is not stored", async () => {
@@ -733,10 +725,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				completedResult("TKHELD0009"),
 			);
 			await runQueued(checkout, merchant);
-			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
 
 			expect(outcome.matched).toBe(true);
-			expect(stkReceiptNumber(after!)).toBeNull();
+			expect(await receiptOf(intentId)).toBeNull();
 		});
 
 		test("a late callback that Transaction Status has not confirmed never claims an unmatched paybill receipt", async () => {
@@ -763,10 +754,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					"DARAJA",
 					receipt,
 				);
-			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
 
 			expect(held?.payment_intent_id ?? null).toBeNull();
-			expect(stkReceiptNumber(after!)).toBeNull();
+			expect(await receiptOf(intentId)).toBeNull();
 		});
 
 		test("a refund asked for before the receipt is confirmed sends no reversal and fails with reversal_receipt_not_found", async () => {

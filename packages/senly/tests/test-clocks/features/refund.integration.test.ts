@@ -190,7 +190,9 @@ describe.skipIf(unavailable !== null)(
 			);
 			await app.senly.testClocks.queueOutcomes({
 				id: clock.id,
-				outcomes: [{ kind: "refund", outcome: "insufficient_funds" }],
+				outcomes: [
+					{ kind: "refund", network: "mpesa", outcome: "insufficient_funds" },
+				],
 			});
 
 			const failed = await refund(intent.id);

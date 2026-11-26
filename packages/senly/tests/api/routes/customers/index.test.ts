@@ -38,6 +38,7 @@ const customer = (externalId: string | null = "clerk_user_123") => ({
 	time_zone: null,
 	account_reference: null,
 	default_payment_method: null,
+	mode: "test" as const,
 	test_clock_id: null,
 	balance: 0,
 	deleted: false,
@@ -54,7 +55,7 @@ const event = {
 	data: {},
 	object_type: "customer",
 	object_id: CUSTOMER_ID,
-	api_version: "2026-08-27",
+	api_version: "2026-11-26",
 	idempotency_key: null,
 	delivery_count: 0,
 	last_delivered_at: null,
@@ -74,8 +75,8 @@ const buildContext = (
 	};
 
 	return {
-		options: { version: "2026-08-27" },
-		version: "2026-08-27",
+		options: { version: "2026-11-26" },
+		version: "2026-11-26",
 		appName: "test",
 		baseURL: "https://merchant.example.com",
 		adapter,

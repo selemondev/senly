@@ -1,3 +1,5 @@
+import { SenlyError } from "@senly/errors";
+
 import { SCHEMA_VERSION_REGISTRY } from "../schemas/registry";
 
 export const API_VERSIONS = Object.fromEntries(
@@ -31,3 +33,13 @@ export const isValidVersion = (version: string): version is ApiVersion =>
 
 export const isDeprecated = (version: ApiVersion): boolean =>
 	API_VERSIONS[version].deprecated;
+
+export const assertSupportedApiVersion = (
+	version: string | undefined,
+): ApiVersion => {
+	if (version === undefined) return DEFAULT_VERSION;
+	if (isValidVersion(version)) return version;
+	throw new SenlyError(
+		`Unsupported API version "${version}". This version of Senly serves API version "${LATEST_VERSION}" only. See the Senly upgrade guide before updating options.version to "${LATEST_VERSION}".`,
+	);
+};

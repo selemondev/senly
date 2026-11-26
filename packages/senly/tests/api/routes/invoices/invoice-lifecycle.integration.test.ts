@@ -47,13 +47,13 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 		kit = await createTestDatabase();
 		context = {
 			options: {
-				version: "2026-08-27",
+				version: "2026-11-26",
 				redis: {
 					consumeAll: async (limits: unknown[]) =>
 						limits.map(() => ({ admitted: true, reset: 0 })),
 				},
 			},
-			version: "2026-08-27",
+			version: "2026-11-26",
 			appName: "test",
 			secret: "test-instance-secret-0123456789abcdef",
 			baseURL: "https://merchant.example.com",
@@ -279,7 +279,7 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 		const stale = await kit.internalAdapter.createPaymentIntent({
 			amount: 3_000,
 			currency: Currency.KES,
-			phone_number: method.phone_number,
+			phone_number: customer.phone_number ?? "+254700000000",
 			customer_id: customer.id,
 			provider: "DARAJA",
 			description: "Charge from before a credit",

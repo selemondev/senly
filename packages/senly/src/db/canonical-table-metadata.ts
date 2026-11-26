@@ -185,6 +185,7 @@ const SENLY_IDS_IN_TEXT_COLUMNS: ReadonlyMap<
 	ReadonlySet<string>
 > = new Map([
 	["events", new Set(["object_id"])],
+	["event_object_sequences", new Set(["object_id"])],
 	["audit_logs", new Set(["object_id"])],
 	["ledger_entries", new Set(["source_id"])],
 	["customers", new Set(["payment_method_id"])],

@@ -35,7 +35,7 @@ describe("buildHandshake", () => {
 	it("reports an unclassifiable environment as the strictest one", () => {
 		const handshake = buildHandshake({
 			connectorVersion: "0.0.0",
-			apiVersion: "2026-08-27",
+			apiVersion: "2026-11-26",
 			appName: "handshake-test",
 			nodeEnv: "staging",
 			readOnly: true,
@@ -49,7 +49,7 @@ describe("buildHandshake", () => {
 		const of = (nodeEnv: string | undefined) =>
 			buildHandshake({
 				connectorVersion: "0.0.0",
-				apiVersion: "2026-08-27",
+				apiVersion: "2026-11-26",
 				appName: "handshake-test",
 				nodeEnv,
 				readOnly: false,

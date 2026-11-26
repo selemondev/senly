@@ -14,7 +14,7 @@ import {
 	refuseAmountOffStep,
 } from "@/core/payments/money-scale";
 import type { AmountRules } from "@/core/payments/payment-method-router";
-import { PUBLISHED_CURRENCY } from "@/core/schemas/versions/2026-08-27/api/published-currency";
+import { PUBLISHED_CURRENCY } from "@/core/schemas/versions/2026-11-26/api/published-currency";
 import type { SenlyOptions } from "@/core/types/init";
 
 export const PARTIAL_PAYMENTS_SETTINGS = ["allowed", "disallowed"] as const;

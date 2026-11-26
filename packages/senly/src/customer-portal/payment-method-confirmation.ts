@@ -72,9 +72,10 @@ const requestPhoneConfirmation = async (
 		customerId,
 		PaymentIntentStatus.PROCESSING,
 	)) {
+		if (intent.metadata?.kind !== PAYMENT_METHOD_CONFIRMATION_KIND) continue;
+		const payer = await internalAdapter.findPaymentIntentPayer(intent.id);
 		if (
-			intent.metadata?.kind === PAYMENT_METHOD_CONFIRMATION_KIND &&
-			intent.phone_number === phoneNumber &&
+			payer?.phone_number === phoneNumber &&
 			(await isPaymentAttemptOpen(internalAdapter, intent, now().getTime()))
 		) {
 			return confirmationBody(intent.id, phoneNumber);
@@ -209,6 +210,8 @@ export const completePaymentMethodConfirmation = async (
 	}
 	const customer = await internalAdapter.findCustomerById(intent.customer_id);
 	if (!customer || customer.deleted_at !== null) return;
+	const payer = await internalAdapter.findPaymentIntentPayer(intent.id);
+	if (!payer?.phone_number) return;
 	const sessionId = intent.metadata.customer_portal_session_id;
 	await commitDefaultChange(
 		ctx,
@@ -218,7 +221,7 @@ export const completePaymentMethodConfirmation = async (
 		},
 		"",
 		{
-			phoneNumber: intent.phone_number,
+			phoneNumber: payer.phone_number,
 			portalAction: "payment_method.confirm",
 		},
 	);

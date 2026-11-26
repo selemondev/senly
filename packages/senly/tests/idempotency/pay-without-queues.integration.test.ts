@@ -117,7 +117,7 @@ describe.skipIf(skip !== null)(
 			});
 			withQueues = {
 				options: {
-					version: "2026-08-27",
+					version: "2026-11-26",
 					redis: {
 						consumeAll: async (limits: unknown[]) => {
 							allowanceCalls += 1;
@@ -125,7 +125,7 @@ describe.skipIf(skip !== null)(
 						},
 					},
 				},
-				version: "2026-08-27",
+				version: "2026-11-26",
 				appName: "test",
 				secret: "test-instance-secret-0123456789abcdef",
 				baseURL: "https://merchant.example.com",

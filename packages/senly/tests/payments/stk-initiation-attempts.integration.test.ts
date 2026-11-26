@@ -108,11 +108,14 @@ describe.skipIf(skip !== null)(
 		});
 
 		const initiate = async (confirmed: PaymentIntentResponse) => {
+			const payer = await kit.internalAdapter.findPaymentIntentPayer(
+				confirmed.id,
+			);
 			const route = await resolveConfirm(initiateContext(), {
 				intent: { ...confirmed, id: null },
 				paymentMethod: {
-					provider: confirmed.provider,
-					phone: confirmed.phone_number,
+					provider: payer?.provider ?? "DARAJA",
+					phone: payer?.phone_number ?? "",
 				},
 			});
 			await enqueueAttemptSend(initiateContext(), queues, route, confirmed);
@@ -154,10 +157,10 @@ describe.skipIf(skip !== null)(
 									)
 								)?.payment_intent_id
 							: job.data.data.payment_intent_id;
-					const initiated = intentId
-						? await kit.internalAdapter.findPaymentIntentById(intentId)
+					const payer = intentId
+						? await kit.internalAdapter.findPaymentIntentPayer(intentId)
 						: null;
-					processed.push(initiated!.phone_number);
+					processed.push(payer?.phone_number ?? "");
 				},
 				{ connection: redis.connection },
 			);
@@ -257,12 +260,12 @@ describe.skipIf(skip !== null)(
 				),
 			);
 
-			const stored = await kit.internalAdapter.findPaymentIntentById(
-				confirmed.id,
-			);
+			const attempt = (
+				await kit.internalAdapter.findLatestPaymentAttempts([confirmed.id])
+			).get(confirmed.id);
 			expect({
 				pushes: pushes.length,
-				reference: stored?.provider_transaction_id,
+				reference: attempt?.provider_reference ?? null,
 			}).toEqual({ pushes: 1, reference: "ws_CO_once" });
 		});
 
@@ -322,14 +325,12 @@ describe.skipIf(skip !== null)(
 			);
 			await callbackCommit;
 
-			const stored = await kit.internalAdapter.findPaymentIntentById(
+			const attempts = await kit.internalAdapter.listPaymentAttemptsForIntent(
 				confirmed.id,
 			);
 			expect({
-				metadata: stored?.provider_metadata,
-				attempts: await kit.internalAdapter.listPaymentAttemptsForIntent(
-					confirmed.id,
-				),
+				metadata: attempts.at(-1)?.raw ?? null,
+				attempts,
 			}).toMatchObject({
 				metadata: { provider_receipt_number: "TJK1234ABC" },
 				attempts: [{ status: "OUTCOME_UNKNOWN" }],

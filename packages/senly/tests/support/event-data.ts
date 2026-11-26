@@ -58,6 +58,7 @@ export const INVOICE_PAID_DATA: EventDataMap[EventsEnum.INVOICE_PAID] = {
 		auto_advance: false,
 		attempt_count: 1,
 		next_payment_attempt: null,
+		mode: "test",
 		description: null,
 		test_clock_id: null,
 		external_references: {},

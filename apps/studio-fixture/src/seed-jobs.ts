@@ -551,7 +551,7 @@ const planWebhooks = (rows: DeliveryRow[]) => {
 				event_type: row.type,
 				url: row.url,
 				payload: row.payload,
-				api_version: row.api_version ?? "2026-08-27",
+				api_version: row.api_version ?? "2026-11-26",
 				trigger: row.trigger,
 			},
 		};

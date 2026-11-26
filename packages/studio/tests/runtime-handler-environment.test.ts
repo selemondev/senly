@@ -13,7 +13,7 @@ afterEach(() => {
 const handshakeOf = async (readOnlyOption?: boolean) => {
 	const handler = createStudioHandler({
 		instance: {
-			options: { appName: "runtime-env", version: "2026-08-27", database: {} },
+			options: { appName: "runtime-env", version: "2026-11-26", database: {} },
 			handler: () => {},
 		},
 		token: "runtime-token-0123456789",
@@ -62,7 +62,7 @@ describe("createStudioHandler", () => {
 						instance: {
 							options: {
 								appName: "runtime-env",
-								version: "2026-08-27",
+								version: "2026-11-26",
 								database: {},
 							},
 							handler: () => {},

@@ -6,7 +6,7 @@ import type { PaymentContext } from "@/core/types/context";
 
 // SAFETY: getRouterEndpoints reads only options and pluginNamespaces.
 const context = {
-	options: { appName: "Acme", version: "2026-08-27" },
+	options: { appName: "Acme", version: "2026-11-26" },
 	pluginNamespaces: {},
 } as unknown as PaymentContext;
 

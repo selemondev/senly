@@ -103,6 +103,7 @@ export const createSubscriptionsMethods = (
 		roundInvoiceToWholeShilling,
 		update,
 	} = ctx;
+	const runningMode = ctx.options.runningPaymentMode;
 
 	return {
 		createSubscription: async (
@@ -520,7 +521,7 @@ export const createSubscriptionsMethods = (
 				}
 
 				const prices = [...priceMap.values()];
-				return subscriptionResponse(sub, items, prices);
+				return subscriptionResponse(sub, items, prices, runningMode);
 			});
 		},
 
@@ -547,7 +548,7 @@ export const createSubscriptionsMethods = (
 
 			const priceMap = new Map(allPrices.map((p) => [p.id, p]));
 			const prices = [...priceMap.values()];
-			return subscriptionResponse(subscription, items, prices);
+			return subscriptionResponse(subscription, items, prices, runningMode);
 		},
 
 		updateSubscription: async (
@@ -1052,7 +1053,12 @@ export const createSubscriptionsMethods = (
 					}
 				}
 
-				return subscriptionResponse(updated, nextItems, nextPrices);
+				return subscriptionResponse(
+					updated,
+					nextItems,
+					nextPrices,
+					runningMode,
+				);
 			});
 		},
 
@@ -1110,7 +1116,7 @@ export const createSubscriptionsMethods = (
 
 			const subscriptions = data.map((sub) => {
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
-				return subscriptionResponse(sub, subItems, allPrices);
+				return subscriptionResponse(sub, subItems, allPrices, runningMode);
 			});
 
 			return {
@@ -1150,7 +1156,7 @@ export const createSubscriptionsMethods = (
 
 			return subscriptions.map((sub) => {
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
-				return subscriptionResponse(sub, subItems, prices);
+				return subscriptionResponse(sub, subItems, prices, runningMode);
 			});
 		},
 
@@ -1203,7 +1209,7 @@ export const createSubscriptionsMethods = (
 
 			return subscriptions.map((sub) => {
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
-				return subscriptionResponse(sub, subItems, prices);
+				return subscriptionResponse(sub, subItems, prices, runningMode);
 			});
 		},
 
@@ -1298,7 +1304,12 @@ export const createSubscriptionsMethods = (
 
 			const prices = [...priceMap.values()];
 
-			return subscriptionResponse(updated, subscriptionItems, prices);
+			return subscriptionResponse(
+				updated,
+				subscriptionItems,
+				prices,
+				runningMode,
+			);
 		},
 	};
 };

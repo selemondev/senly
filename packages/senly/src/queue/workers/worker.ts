@@ -47,6 +47,7 @@ import {
 	AGENT_ORDER_COMPLETE_SOURCES,
 	getCompletedAgentOrderUpdate,
 } from "@/core/agents/order-state-machine";
+import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webhooks";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import {
@@ -99,6 +100,10 @@ import {
 	runCustomerBalanceEffects,
 } from "@/core/customer-balance";
 import { completePaymentMethodConfirmation } from "@/core/customer-portal/payment-method-confirmation";
+import {
+	attemptProviderMetadata,
+	attemptProviderTransactionId,
+} from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	isUniqueConstraintViolation,
@@ -145,6 +150,7 @@ import {
 	stkSendPhase,
 	type StkSendPhase,
 } from "@/core/payments/attempts/attempt-rounds";
+import { readIntentProviderState } from "@/core/payments/attempts/intent-provider-state";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
@@ -562,19 +568,23 @@ const amountStepFor = (
 			defaultAmountStep(currency))
 		: 100;
 
-const recordVerifiedStkReceipt = (
+const recordVerifiedStkReceipt = async (
 	internalAdapter: InternalAdapter,
 	paymentIntent: PaymentIntentResponse,
 	receiptNumber: string,
 	paymentRegistry?: ProviderRegistry,
 ) => {
+	const state = await readIntentProviderState(
+		internalAdapter,
+		paymentIntent.id,
+	);
 	const completedAt =
 		paymentIntent.completed_at ?? Math.floor(now().getTime() / 1000);
 	const charged = quantizeToAmountStep(
 		paymentIntent.amount,
 		providerAmountStep(
 			paymentRegistry?.router(),
-			paymentIntent.provider,
+			state.provider,
 			paymentIntent.currency,
 		),
 	);
@@ -587,12 +597,12 @@ const recordVerifiedStkReceipt = (
 		provider_transaction_time: formatDarajaTimestamp(completedAt * 1000),
 		provider_recorded_at: completedAt,
 		receiver_account_id: stkAttemptAccount(),
-		payer_phone_number: paymentIntent.phone_number,
-		normalized_payer_phone_number: paymentIntent.phone_number,
+		payer_phone_number: state.phone_number,
+		normalized_payer_phone_number: state.phone_number,
 		payer_is_masked: false,
 		payment_intent_id: paymentIntent.id,
 		raw_payload: {
-			checkout_request_id: paymentIntent.provider_transaction_id,
+			checkout_request_id: state.provider_transaction_id,
 			provider_receipt_number: receiptNumber,
 		},
 		network: DARAJA_NETWORK_ID,
@@ -818,9 +828,13 @@ const findChargePhone = async (
 		: invoice.payment_method_id;
 	for (const methodId of [ownMethodId, customer.default_payment_method]) {
 		if (!methodId) continue;
-		const method = await internalAdapter.findPaymentMethodById(methodId);
-		if (method && method.customer_id === customer.id) {
-			return method.phone_number || null;
+		const method = await internalAdapter.findPaymentMethodPayer(methodId);
+		if (
+			method &&
+			method.customer_id === customer.id &&
+			method.payer?.type === "phone"
+		) {
+			return method.payer.value || null;
 		}
 	}
 	return null;
@@ -940,6 +954,10 @@ const pushStk = async (
 ) => {
 	if (paymentIntent.status !== PaymentIntentStatus.PROCESSING) return;
 
+	const intentState = await readIntentProviderState(
+		internalAdapter,
+		paymentIntent.id,
+	);
 	const claim = await internalAdapter.claimPaymentInitiationAttempt(
 		data.payment_intent_id,
 		data.initiation_attempt,
@@ -949,13 +967,20 @@ const pushStk = async (
 		if (!current || current.status !== PaymentIntentStatus.PROCESSING) {
 			return;
 		}
+		const currentState = await readIntentProviderState(
+			internalAdapter,
+			current.id,
+		);
 		const attemptState = claim.phase;
-		if (attemptState === "prompt_stored" && current.provider_transaction_id) {
+		if (
+			attemptState === "prompt_stored" &&
+			currentState.provider_transaction_id
+		) {
 			await scheduleFirstStkStatusCheck(
 				queues,
 				data,
-				{ checkoutRequestId: current.provider_transaction_id },
-				current.phone_number,
+				{ checkoutRequestId: currentState.provider_transaction_id },
+				currentState.phone_number,
 			);
 		} else if (SENT_PHASES.includes(attemptState)) {
 			await recordUnknownInitiationOutcome(
@@ -985,12 +1010,12 @@ const pushStk = async (
 					PaymentProgress.PROMPT_REQUESTED,
 					paymentIntent,
 					{
-						phone: maskPhoneNumber(paymentIntent.phone_number),
+						phone: maskPhoneNumber(intentState.phone_number),
 					},
 				);
 				return darajaAdapter.directClient.stkPush(
 					{
-						phone_number: paymentIntent.phone_number,
+						phone_number: intentState.phone_number,
 						amount: data.amount,
 						account_reference: stkAccountReference(paymentIntent),
 						transaction_desc: data.description,
@@ -1053,14 +1078,14 @@ const pushStk = async (
 			data.payment_intent_id,
 			data.initiation_attempt,
 			prompt,
-			paymentIntent.phone_number,
+			intentState.phone_number,
 		);
 	} catch (error) {
 		await scheduleFirstStkStatusCheck(
 			queues,
 			data,
 			prompt,
-			paymentIntent.phone_number,
+			intentState.phone_number,
 		);
 		context.logger.warn(
 			"Could not store the STK prompt reference; the scheduled status check stores it",
@@ -1089,7 +1114,7 @@ const pushStk = async (
 			queues,
 			data,
 			prompt,
-			paymentIntent.phone_number,
+			intentState.phone_number,
 		);
 	} catch (error) {
 		context.logger.warn(
@@ -1211,7 +1236,8 @@ const recordStkPrompt = (
 				phoneNumber,
 				superseded: false,
 				clearOutcomeUnknown:
-					current.last_error?.code === "provider_outcome_unknown",
+					current.latest_attempt?.last_error?.code ===
+					"provider_outcome_unknown",
 			});
 			return "prompt_stored";
 		},
@@ -1321,6 +1347,12 @@ const storeVerifiedStkReceipt = async (
 			new Date(completedMs - STK_RECEIPT_HOLDER_WINDOW_MS),
 			new Date(completedMs + STK_RECEIPT_HOLDER_WINDOW_MS),
 		);
+	const siblingAttempts =
+		siblings.length > 0
+			? await internalAdapter.findLatestPaymentAttempts(
+					siblings.map((sibling) => sibling.id),
+				)
+			: new Map();
 	const heldElsewhere =
 		(paybillHolder?.payment_intent_id &&
 			stripPrefix(paybillHolder.payment_intent_id) !==
@@ -1328,7 +1360,11 @@ const storeVerifiedStkReceipt = async (
 		siblings.some(
 			(sibling) =>
 				stripPrefix(sibling.id) !== stripPrefix(paymentIntent.id) &&
-				stkReceiptNumber(sibling) === receipt,
+				stkReceiptNumber({
+					provider_metadata: attemptProviderMetadata(
+						siblingAttempts.get(sibling.id),
+					),
+				}) === receipt,
 		);
 	if (heldElsewhere) {
 		context.logger.warn(
@@ -1343,11 +1379,20 @@ const storeVerifiedStkReceipt = async (
 	const stored = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
+			await internalAdapter.lockPaymentIntent(paymentIntent.id);
+			const lockedAttempt = (
+				await internalAdapter.findLatestPaymentAttempts([paymentIntent.id])
+			).get(paymentIntent.id);
+			const lockedMetadata = attemptProviderMetadata(lockedAttempt);
 			const updated = await internalAdapter.updatePaymentIntentUnderLock(
 				paymentIntent.id,
-				(current) => {
-					if (stkReceiptNumber(current)) return null;
-					previous.metadata = providerMetadataRecord(current);
+				() => {
+					if (stkReceiptNumber({ provider_metadata: lockedMetadata })) {
+						return null;
+					}
+					previous.metadata = providerMetadataRecord({
+						provider_metadata: lockedMetadata,
+					});
 					return {
 						provider_metadata: {
 							...previous.metadata,
@@ -1443,10 +1488,16 @@ const startStkReceiptVerification = async (
 		const current = await internalAdapter.findPaymentIntentById(
 			data.payment_intent_id,
 		);
+		if (current?.status !== PaymentIntentStatus.SUCCEEDED) {
+			return;
+		}
+		const currentState = await readIntentProviderState(
+			internalAdapter,
+			current.id,
+		);
 		if (
-			current?.status !== PaymentIntentStatus.SUCCEEDED ||
-			stkReceiptNumber(current) ||
-			current.provider_transaction_id !== data.provider_transaction_id
+			stkReceiptNumber({ provider_metadata: currentState.provider_metadata }) ||
+			currentState.provider_transaction_id !== data.provider_transaction_id
 		) {
 			return;
 		}
@@ -1671,9 +1722,10 @@ const checkStkPromptCharge = async (
 			paidAgain,
 		);
 	}
+	const paidPayer = await internalAdapter.findPaymentIntentPayer(paid.id);
 	const receipts = await findStkPromptReceipts(stores, paid, {
 		amount: prompt.amount,
-		payerPhone: prompt.payer_identifier ?? paid.phone_number,
+		payerPhone: prompt.payer_identifier ?? paidPayer?.phone_number ?? "",
 		sentFrom: prompt.created_at,
 		expiresAt: window.expires_at,
 	});
@@ -1768,12 +1820,12 @@ const legacyCallbackJobSchema = z.object({ phone_number: z.string() });
 // STRUCTURAL: callback jobs queued by earlier releases carry phone_number instead of phone_mismatch.
 const legacyPhoneMismatch = (
 	data: PaymentCallbackJobData,
-	paymentIntent: Pick<PaymentIntentResponse, "phone_number">,
+	expectedPhone: string,
 ) => {
 	const reported = comparablePhone(
 		legacyCallbackJobSchema.safeParse(data).data?.phone_number,
 	);
-	const expected = comparablePhone(paymentIntent.phone_number);
+	const expected = comparablePhone(expectedPhone);
 	return Boolean(reported && expected && reported !== expected);
 };
 
@@ -1860,6 +1912,9 @@ const lockBalanceCreditedStkReceipt = async (
 	paymentIntent: PaymentIntentResponse,
 	paymentRegistry?: ProviderRegistry,
 ) => {
+	const intentProvider =
+		(await internalAdapter.findPaymentIntentPayer(paymentIntent.id))
+			?.provider ?? "DARAJA";
 	const receipts = await internalAdapter.findPaymentReceiptsByReference({
 		provider: "DARAJA",
 		payment_reference: stkAccountReference(paymentIntent),
@@ -1867,7 +1922,7 @@ const lockBalanceCreditedStkReceipt = async (
 			paymentIntent.amount,
 			providerAmountStep(
 				paymentRegistry?.router(),
-				paymentIntent.provider,
+				intentProvider,
 				paymentIntent.currency,
 			),
 		),
@@ -1902,12 +1957,13 @@ const confirmStkCallbackWithDaraja = async (
 	data: PaymentCallbackJobData,
 	context: PaymentContext,
 	paymentIntent: PaymentIntentResponse,
+	intentState: { provider: string; provider_transaction_id: string | null },
 	verifier: StkCallbackVerifier,
 ): Promise<boolean> => {
 	const success = data.result_code === 0;
 	const secondPromptSuccess =
 		success &&
-		paymentIntent.provider_transaction_id !== data.provider_transaction_id;
+		intentState.provider_transaction_id !== data.provider_transaction_id;
 	if (
 		(paymentIntent.status === PaymentIntentStatus.SUCCEEDED &&
 			!secondPromptSuccess) ||
@@ -2005,7 +2061,7 @@ const confirmStkCallbackWithDaraja = async (
 			paymentIntent.amount,
 			providerAmountStep(
 				context.paymentRegistry?.router(),
-				paymentIntent.provider,
+				intentState.provider,
 				paymentIntent.currency,
 			),
 		),
@@ -2023,11 +2079,19 @@ const settlePaymentCallback = async (
 	paymentIntent: PaymentIntentResponse,
 	verifier?: StkCallbackVerifier,
 ) => {
+	const intentState = await readIntentProviderState(
+		internalAdapter,
+		paymentIntent.id,
+	);
 	const success = data.result_code === 0;
+	const merchantRequestIdSchema = z
+		.object({ merchant_request_id: z.string().min(1) })
+		.safeParse(intentState.provider_metadata);
 	const merchantRequestId =
 		data.merchant_request_id ??
-		((paymentIntent.provider_metadata as Record<string, unknown> | null)
-			?.merchant_request_id as string | undefined);
+		(merchantRequestIdSchema.success
+			? merchantRequestIdSchema.data.merchant_request_id
+			: undefined);
 
 	if (
 		success &&
@@ -2036,7 +2100,7 @@ const settlePaymentCallback = async (
 			data.amount,
 			providerAmountStep(
 				context.paymentRegistry?.router(),
-				paymentIntent.provider,
+				intentState.provider,
 				paymentIntent.currency,
 			),
 		)
@@ -2060,7 +2124,7 @@ const settlePaymentCallback = async (
 
 	if (
 		success &&
-		(data.phone_mismatch ?? legacyPhoneMismatch(data, paymentIntent))
+		(data.phone_mismatch ?? legacyPhoneMismatch(data, intentState.phone_number))
 	) {
 		context.logger.warn(
 			"Refusing to settle STK callback: reported phone number does not match the payment intent",
@@ -2084,6 +2148,7 @@ const settlePaymentCallback = async (
 				data,
 				context,
 				paymentIntent,
+				intentState,
 				verifier,
 			))
 		) {
@@ -2480,10 +2545,14 @@ const settlePaymentCallback = async (
 						: await internalAdapter.findPaymentIntentById(
 								data.payment_intent_id,
 							);
+					const succeededState = succeeded
+						? await readIntentProviderState(internalAdapter, succeeded.id)
+						: null;
 					const ownerId =
 						bookedDuplicate?.id ??
 						(succeeded?.status === PaymentIntentStatus.SUCCEEDED &&
-						succeeded.provider_transaction_id === data.provider_transaction_id
+						succeededState?.provider_transaction_id ===
+							data.provider_transaction_id
 							? data.payment_intent_id
 							: null);
 					if (!ownerId) return;
@@ -2557,12 +2626,17 @@ const settlePaymentCallback = async (
 			if (currentPaymentIntent?.status !== PaymentIntentStatus.SUCCEEDED) {
 				return;
 			}
+			const currentState = await readIntentProviderState(
+				internalAdapter,
+				currentPaymentIntent.id,
+			);
 			if (
 				data.receipt_verified &&
 				data.provider_receipt_number &&
-				!stkReceiptNumber(currentPaymentIntent) &&
-				currentPaymentIntent.provider_transaction_id ===
-					data.provider_transaction_id
+				!stkReceiptNumber({
+					provider_metadata: currentState.provider_metadata,
+				}) &&
+				currentState.provider_transaction_id === data.provider_transaction_id
 			) {
 				await storeVerifiedStkReceipt(
 					context,
@@ -2635,10 +2709,14 @@ const settlePaymentCallback = async (
 		const settled = await internalAdapter.findPaymentIntentById(
 			data.payment_intent_id,
 		);
+		const settledState = settled
+			? await readIntentProviderState(internalAdapter, settled.id)
+			: null;
 		const promptQueues = verifier?.queues ?? context.internalQueues;
 		if (
 			promptQueues &&
-			settled?.provider_transaction_id === data.provider_transaction_id
+			settled &&
+			settledState?.provider_transaction_id === data.provider_transaction_id
 		) {
 			await scheduleStkPromptChargeChecks(
 				{
@@ -3352,6 +3430,9 @@ const checkPaymentStatus = async (
 	if (["SUCCEEDED", "CANCELED", "FAILED"].includes(paymentIntent.status)) {
 		return;
 	}
+	const statusCheckPayer = await internalAdapter.findPaymentIntentPayer(
+		paymentIntent.id,
+	);
 	const round = await readAttemptRound(internalAdapter, data.payment_intent_id);
 	const recorded =
 		data.merchant_request_id &&
@@ -3365,7 +3446,7 @@ const checkPaymentStatus = async (
 						checkoutRequestId: data.provider_transaction_id,
 						merchantRequestId: data.merchant_request_id,
 					},
-					data.phone_number ?? paymentIntent.phone_number,
+					data.phone_number ?? statusCheckPayer?.phone_number ?? "",
 				)
 			: null;
 	if (
@@ -3433,7 +3514,7 @@ const checkPaymentStatus = async (
 
 		const amountStep = providerAmountStep(
 			context.paymentRegistry?.router(),
-			paymentIntent.provider,
+			statusCheckPayer?.provider ?? data.provider,
 			paymentIntent.currency,
 		);
 		if (resultCode === "0") {
@@ -3567,9 +3648,13 @@ export const resolveUnconfirmedPaymentInitiations = async (
 	let resolved = 0;
 	for (const intent of intents) {
 		const round = await readAttemptRound(internalAdapter, intent.id);
+		const intentProvider =
+			round.latest?.provider ??
+			(await internalAdapter.findPaymentIntentPayer(intent.id))?.provider ??
+			"DARAJA";
 		resolved++;
 		await enqueueProviderPaymentResult(queues, {
-			provider: intent.provider,
+			provider: intentProvider,
 			provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 			payment_intent_id: intent.id,
 			provider_transaction_id: "",
@@ -3580,7 +3665,7 @@ export const resolveUnconfirmedPaymentInitiations = async (
 				intent.amount,
 				providerAmountStep(
 					context.paymentRegistry?.router(),
-					intent.provider,
+					intentProvider,
 					intent.currency,
 				),
 			),
@@ -3612,7 +3697,11 @@ export const handlePaymentStatusPoll = async (
 	let errored = 0;
 	const checked: string[] = [];
 	for (const intent of candidates) {
-		if (!options.paymentRegistry.has(intent.provider)) continue;
+		const intentState = await readIntentProviderState(
+			internalAdapter,
+			intent.id,
+		);
+		if (!options.paymentRegistry.has(intentState.provider)) continue;
 		checked.push(intent.id);
 		const enqueueResult = (
 			state: NormalizedTransactionState,
@@ -3620,43 +3709,26 @@ export const handlePaymentStatusPoll = async (
 			description: string,
 		) =>
 			enqueueProviderPaymentResult(queues, {
-				provider: intent.provider,
+				provider: intentState.provider,
 				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 				payment_intent_id: intent.id,
 				provider_transaction_id:
-					state.providerReference ?? intent.provider_transaction_id ?? "",
+					state.providerReference ?? intentState.provider_transaction_id ?? "",
 				result_code: resultCode,
 				result_description: description,
 				amount: quantizeToAmountStep(
 					intent.amount,
 					providerAmountStep(
 						options.paymentRegistry?.router(),
-						intent.provider,
+						intentState.provider,
 						intent.currency,
 					),
 				),
 				provider_payload: state.raw as Record<string, unknown>,
 			});
 		try {
-			const adapter = options.paymentRegistry.adapter(intent.provider);
-			const outcome = await sweepIntent(intent, {
-				...(isDarajaAdapter(adapter)
-					? {
-							queryStatus: async (providerReference: string) => {
-								const response = await adapter.directClient.stkQuery(
-									{ checkout_request_id: providerReference },
-									{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
-								);
-								return {
-									status: mapStkQueryResult(response),
-									providerReference:
-										response.CheckoutRequestID ?? providerReference,
-									amount: null,
-									raw: response,
-								};
-							},
-						}
-					: {}),
+			const adapter = options.paymentRegistry.adapter(intentState.provider);
+			const sweepOptions: Parameters<typeof sweepIntent>[1] = {
 				onConfirmed: ({ state }) =>
 					enqueueResult(
 						state,
@@ -3665,18 +3737,40 @@ export const handlePaymentStatusPoll = async (
 					),
 				onFailed: async ({ state }) => {
 					if (intent.status === PaymentIntentStatus.CANCELED) return;
-					const raw = state.raw;
-					const resultCode =
-						raw && typeof raw === "object" && "ResultCode" in raw
-							? providerResultCode(String(raw.ResultCode))
-							: -1;
+					const parsedRaw = z
+						.object({ ResultCode: z.union([z.string(), z.number()]) })
+						.safeParse(state.raw);
+					const resultCode = parsedRaw.success
+						? providerResultCode(String(parsedRaw.data.ResultCode))
+						: -1;
 					await enqueueResult(
 						state,
 						resultCode === 0 || resultCode === "" ? -1 : resultCode,
 						"Failed per provider status query (status_poll sweep).",
 					);
 				},
-			});
+			};
+			if (isDarajaAdapter(adapter)) {
+				sweepOptions.queryStatus = async (providerReference: string) => {
+					const response = await adapter.directClient.stkQuery(
+						{ checkout_request_id: providerReference },
+						{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
+					);
+					return {
+						status: mapStkQueryResult(response),
+						providerReference: response.CheckoutRequestID ?? providerReference,
+						amount: null,
+						raw: response,
+					};
+				};
+			}
+			const outcome = await sweepIntent(
+				{
+					id: intent.id,
+					provider_transaction_id: intentState.provider_transaction_id,
+				},
+				sweepOptions,
+			);
 			if (outcome.polled) polled++;
 		} catch (error) {
 			errored++;
@@ -3899,7 +3993,10 @@ const reverseRefund = async (
 	const paymentIntent = await internalAdapter.findPaymentIntentById(
 		refund.payment_intent_id,
 	);
-	if (!paymentIntent?.provider_transaction_id) {
+	const paymentIntentState = paymentIntent
+		? await readIntentProviderState(internalAdapter, paymentIntent.id)
+		: null;
+	if (!paymentIntent || !paymentIntentState?.provider_transaction_id) {
 		await markRefundInitiationFailed(
 			context,
 			internalAdapter,
@@ -4021,10 +4118,14 @@ const reverseRefund = async (
 			{ refund_id: refund.id },
 			{ delay: STK_RECEIPT_RETRY_DELAY_MS },
 		);
-		const reread = await internalAdapter.findPaymentIntentById(
-			paymentIntent.id,
-		);
-		if (reread && stkReceiptNumber(reread)) {
+		const rereadAttempt = (
+			await internalAdapter.findLatestPaymentAttempts([paymentIntent.id])
+		).get(paymentIntent.id);
+		if (
+			stkReceiptNumber({
+				provider_metadata: attemptProviderMetadata(rereadAttempt),
+			})
+		) {
 			await wakeRefundReceiptLookup(
 				context.internalQueues,
 				data,
@@ -4467,7 +4568,7 @@ const recordRemainderAsExternalReversal = async (
 		context.logger.warn(
 			"Daraja reversal already recorded for the payment receipt; left the remaining amount unrecorded",
 			{
-				code: "DARAJA_REVERSAL_NOT_RECORDED",
+				code: "PROVIDER_REVERSAL_NOT_RECORDED",
 				reason: "recorded_partially",
 				unrecordedAmount: remainder,
 				paymentIntentId: intent.id,
@@ -5742,11 +5843,14 @@ const autoChargeInvoice = async (
 				}
 				if (!adopted) {
 					for (const intent of open) {
+						const intentPayer = await internalAdapter.findPaymentIntentPayer(
+							intent.id,
+						);
+						const intentPhone = intentPayer?.phone_number ?? "";
 						if (
 							!adopted &&
 							intent.amount === current.amount_due &&
-							(toKenyanPhoneNumber(intent.phone_number) ??
-								intent.phone_number) ===
+							(toKenyanPhoneNumber(intentPhone) ?? intentPhone) ===
 								(toKenyanPhoneNumber(phoneNumber) ?? phoneNumber)
 						) {
 							adopted = intent;
@@ -5905,13 +6009,16 @@ const autoChargeInvoice = async (
 	transitionPaymentIntent(paymentIntent.status as PaymentIntentStatus, {
 		type: "CONFIRM",
 	});
+	const autoChargePayer = await internalAdapter.findPaymentIntentPayer(
+		paymentIntent.id,
+	);
 	const paymentRoute = await resolveConfirm(
 		{ paymentRegistry: context.paymentRegistry, internalAdapter },
 		{
 			intent: paymentIntent,
 			paymentMethod: {
-				provider: paymentIntent.provider,
-				phone: paymentIntent.phone_number,
+				provider: autoChargePayer?.provider ?? "DARAJA",
+				phone: autoChargePayer?.phone_number ?? null,
 			},
 			audience: "operator",
 		},
@@ -6449,6 +6556,27 @@ export const runInvoiceDunningAction = async (
 
 	// Advanced only after enqueue, so a crash re-sends rather than skipping the stage.
 	await internalAdapter.updateInvoicePaymentAttempt(invoice.id, nextReminder);
+	const reminderEvent = await internalAdapter.createEvent({
+		type: EventsEnum.INVOICE_PAYMENT_REMINDER,
+		data: {
+			invoice,
+			stage: action.stage,
+			attempt: action.attemptCount,
+			due_date: dueDate,
+		},
+		object_type: "invoice",
+		object_id: invoice.id,
+		api_version: apiVersion,
+		request_id: "job:invoice_dunning_sweep",
+		idempotency_key: generateEventIdempotencyKey(
+			EventsEnum.INVOICE_PAYMENT_REMINDER,
+			`${stripPrefix(invoice.id)}:${action.attemptCount}`,
+		),
+	});
+	await enqueueWebhookDeliveriesForEvent(reminderEvent, {
+		internalAdapter,
+		internalQueues: queues,
+	});
 	return "reminded";
 };
 

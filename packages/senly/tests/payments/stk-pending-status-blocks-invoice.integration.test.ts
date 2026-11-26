@@ -250,7 +250,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			expect(
 				stripPrefix(after!.payment_intent_id!),
-				`after ${polls} polls the old intent is ${stuck?.status} (${JSON.stringify(stuck?.last_error)})`,
+				`after ${polls} polls the old intent is ${stuck?.status} (${JSON.stringify(stuck?.latest_attempt?.last_error)})`,
 			).not.toBe(intentId);
 		});
 	},

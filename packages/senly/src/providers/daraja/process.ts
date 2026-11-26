@@ -26,6 +26,11 @@ import {
 	readAttemptRound,
 	type AttemptRoundReader,
 } from "@/core/payments/attempts/attempt-rounds";
+import {
+	attemptProviderMetadata,
+	attemptProviderTransactionId,
+	readIntentProviderState,
+} from "@/core/payments/attempts/intent-provider-state";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import { findStkPaymentIntentForReceipt } from "@/core/payments/credit-payment-receipt";
 import {
@@ -510,7 +515,7 @@ const findIntentForUnrecordedStkPrompt = async (
 	}
 	const phone = comparablePhone(callback.phone_number);
 	if (phone === null) return null;
-	const candidates = (
+	const rawCandidates = (
 		await context.internalAdapter.findPaymentIntentsAwaitingStkResult(
 			storedPhoneSpellings(phone),
 			new Date(realClock.now().getTime() - UNRECORDED_STK_PROMPT_WINDOW_MS),
@@ -518,11 +523,14 @@ const findIntentForUnrecordedStkPrompt = async (
 	).filter(
 		(intent) =>
 			mayHoldUnrecordedStkPrompt(intent) &&
-			comparablePhone(intent.phone_number) === phone &&
 			isCallbackAmountAcceptable(intent.amount, callback.amount),
 	);
 	const matches = [];
-	for (const intent of candidates) {
+	for (const intent of rawCandidates) {
+		const payer = await context.internalAdapter.findPaymentIntentPayer(
+			intent.id,
+		);
+		if (comparablePhone(payer?.phone_number) !== phone) continue;
 		if (
 			awaitsUnrecordedStkPrompt(
 				await readAttemptRound(context.internalAdapter, intent.id),
@@ -549,8 +557,12 @@ export const processStkCallback = async (
 		context.internalAdapter,
 		callback.checkout_request_id,
 	);
+	const ownerState = owner
+		? await readIntentProviderState(context.internalAdapter, owner.intent.id)
+		: null;
 	const storedIntent =
-		owner?.intent.provider_transaction_id === callback.checkout_request_id
+		owner &&
+		ownerState?.provider_transaction_id === callback.checkout_request_id
 			? owner.intent
 			: null;
 	const paymentIntent =
@@ -571,10 +583,16 @@ export const processStkCallback = async (
 		};
 	}
 
-	const providerMetadata = paymentIntent.provider_metadata as Record<
-		string,
-		unknown
-	> | null;
+	const intentState =
+		owner &&
+		ownerState &&
+		stripPrefix(owner.intent.id) === stripPrefix(paymentIntent.id)
+			? ownerState
+			: await readIntentProviderState(
+					context.internalAdapter,
+					paymentIntent.id,
+				);
+	const providerMetadata = intentState.provider_metadata;
 	const storedMerchantRequestId = providerMetadata?.merchant_request_id;
 	if (
 		storedIntent &&
@@ -609,7 +627,7 @@ export const processStkCallback = async (
 			: undefined;
 	const reportedPhone = comparablePhone(callback.phone_number);
 	const expectedPhone = comparablePhone(
-		prompt?.payer_identifier ?? paymentIntent.phone_number,
+		prompt?.payer_identifier ?? intentState.phone_number,
 	);
 	const rawCallback = {
 		...callback,
@@ -777,8 +795,8 @@ const judgeStkReceipt = (
 	callback: PaymentCallbackJobData,
 	intent: Pick<
 		PaymentIntentResponse,
-		"amount" | "phone_number" | "created_at" | "completed_at"
-	>,
+		"amount" | "created_at" | "completed_at"
+	> & { phone_number: string },
 	result: ParsedTransactionStatusResult,
 	daraja: DarajaOptions | undefined,
 ): StkReceiptVerdict => {
@@ -958,7 +976,7 @@ const settleReversedPayment = async (
 		context.logger.warn(
 			"Daraja transaction status reports a payment reversed; marked the transaction REVERSED and recorded no external reversal",
 			{
-				code: "DARAJA_REVERSAL_NOT_RECORDED",
+				code: "PROVIDER_REVERSAL_NOT_RECORDED",
 				reason: settled.skipReason,
 				...(settled.unrecorded > 0
 					? { unrecordedAmount: settled.unrecorded }
@@ -1014,10 +1032,18 @@ export const processTransactionStatusResult = async (
 		const intent = await context.internalAdapter.findPaymentIntentById(
 			callback.payment_intent_id,
 		);
+		const intentState = intent
+			? await readIntentProviderState(context.internalAdapter, intent.id)
+			: null;
 		const verdict =
 			intent?.status === PaymentIntentStatus.SUCCEEDED &&
-			intent.provider_transaction_id === callback.provider_transaction_id
-				? judgeStkReceipt(callback, intent, result, darajaOptions())
+			intentState?.provider_transaction_id === callback.provider_transaction_id
+				? judgeStkReceipt(
+						callback,
+						{ ...intent, phone_number: intentState.phone_number },
+						result,
+						darajaOptions(),
+					)
 				: "unchecked";
 		if (verdict === "contradicted" && callback.provider_receipt_number) {
 			await recordStkReceiptContradiction(
@@ -1668,9 +1694,13 @@ export const processC2BConfirmation = async (
 				await context.internalAdapter.findPaymentIntentByProviderTransactionId(
 					callback.transaction_id,
 				);
+			const recordedProvider = recordedBy
+				? ((await context.internalAdapter.findPaymentIntentPayer(recordedBy.id))
+						?.provider ?? DARAJA_PROVIDER_ID)
+				: null;
 			if (
 				recordedBy?.status === PaymentIntentStatus.SUCCEEDED &&
-				recordedBy.provider === DARAJA_PROVIDER_ID
+				recordedProvider === DARAJA_PROVIDER_ID
 			) {
 				return recordedBy.id;
 			}

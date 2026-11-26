@@ -216,7 +216,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 						succeeded!,
 					);
 					await applySucceededPaymentToInvoice(db.internal, succeeded!, {
-						apiVersion: "2026-08-27",
+						apiVersion: "2026-11-26",
 						requestId: `req_${randomUUID().slice(0, 8)}`,
 						refundUnapplied: true,
 					});
@@ -426,7 +426,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					paymentIntentId: balanceIntent.id,
 					fundedByProvider: KES_MPESA.network,
 				},
-				{ apiVersion: "2026-08-27" },
+				{ apiVersion: "2026-11-26" },
 			);
 			const balanceLegs = await db.select("ledger_entries", {
 				source_type: "payment_intent",
@@ -490,7 +490,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 						succeeded!,
 					);
 					await applySucceededPaymentToInvoice(db.internal, succeeded!, {
-						apiVersion: "2026-08-27",
+						apiVersion: "2026-11-26",
 						requestId: `req_${randomUUID().slice(0, 8)}`,
 						refundUnapplied: true,
 					});

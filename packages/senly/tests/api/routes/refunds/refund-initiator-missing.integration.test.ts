@@ -68,10 +68,10 @@ describe.skipIf(skip !== null)(
 			kit = await createTestDatabase();
 			context = {
 				options: {
-					version: "2026-08-27",
+					version: "2026-11-26",
 					redis: { get: async () => null, set: async () => "OK" },
 				},
-				version: "2026-08-27",
+				version: "2026-11-26",
 				appName: "test",
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
@@ -192,7 +192,7 @@ describe.skipIf(skip !== null)(
 			["a credential and no name", "", "credential", ""],
 			["a password and no name", "", "", "password"],
 		])(
-			"a refund of an M-PESA payment with %s answers REFUND_INITIATOR_NOT_CONFIGURED and writes nothing",
+			"a refund of an M-PESA payment with %s answers PAYMENT_CAPABILITY_UNSUPPORTED and writes nothing",
 			async (_label, name, credential, password) => {
 				setInitiator(name, credential, password);
 				const { intent } = await seedSucceededIntent(1_000);
@@ -202,7 +202,7 @@ describe.skipIf(skip !== null)(
 					create({ payment_intent_id: intent.id, amount: 1_000 }),
 				);
 
-				expect(error.errorCode).toBe("REFUND_INITIATOR_NOT_CONFIGURED");
+				expect(error.errorCode).toBe("PAYMENT_CAPABILITY_UNSUPPORTED");
 				expect(Number(error.statusCode)).toBe(409);
 				expect(await rowCounts()).toEqual(before);
 				expect(enqueuedJobs).toEqual([]);

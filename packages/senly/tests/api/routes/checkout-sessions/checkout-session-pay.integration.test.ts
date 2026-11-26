@@ -62,7 +62,9 @@ type PaymentIntent = {
 	id: string;
 	status: string;
 	amount: number;
-	phone_number: string;
+	latest_attempt: {
+		payer: { type: string; display: string } | null;
+	} | null;
 	description: string | null;
 	customer_id: string;
 	metadata: Record<string, unknown>;
@@ -260,7 +262,10 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				metadata: { checkout_session_id: session.id },
 			});
-			expect(intent.phone_number).toBe(`+${SUCCESS_PHONE}`);
+			expect(intent.latest_attempt?.payer).toEqual({
+				type: "phone",
+				display: "07••••0001",
+			});
 			expect(intent.description).toBe(product.name);
 
 			const after = (
@@ -308,9 +313,9 @@ describe.skipIf(skip !== null)(
 				code: "CHECKOUT_SESSION_NOT_PAYABLE",
 				message: "This checkout session is already paid.",
 				context: { reason: "complete" },
-				agent: { retry: "none", needs_customer: false },
 			});
-			expect(again.json.error.agent?.instruction).toMatch(/already paid/);
+			expect(again.json.error.action).toBeUndefined();
+			expect(again.json.error.agent).toBeUndefined();
 			expect(app.safaricomCalls()).toHaveLength(0);
 		}, 120_000);
 
@@ -469,7 +474,11 @@ describe.skipIf(skip !== null)(
 			const queued = await app.request(
 				"POST",
 				`/test_clocks/${clock.id}/outcomes`,
-				{ outcomes: [{ kind: "payment", outcome: "no_response" }] },
+				{
+					outcomes: [
+						{ kind: "payment", network: "mpesa", outcome: "no_response" },
+					],
+				},
 			);
 			expect(queued.status, JSON.stringify(queued.json)).toBe(200);
 
@@ -607,9 +616,8 @@ describe.skipIf(skip !== null)(
 			expect(refused.json.error.code).toBe("CHECKOUT_SESSION_NOT_PAYABLE");
 			expect(refused.json.error.message).toMatch(/agent order/i);
 			expect(refused.json.error.context).toEqual({ reason: "agent_order" });
-			expect(refused.json.error.agent?.instruction).toMatch(
-				/POST \/agents\/orders\/:id\/checkout_session/,
-			);
+			expect(refused.json.error.action).toBeUndefined();
+			expect(refused.json.error.agent).toBeUndefined();
 			expect(await intentsFor(checkout.id)).toEqual(before);
 		}, 120_000);
 
@@ -632,21 +640,20 @@ describe.skipIf(skip !== null)(
 			expect(JSON.stringify(failed)).not.toContain(CANCEL_PHONE.slice(3));
 			const firstIntentId = (await privateSession(session.id))
 				.payment_intent_id;
-			const firstIntent = await app.request<{ last_error: unknown }>(
-				"GET",
-				`/payment_intents/${firstIntentId}`,
-			);
-			expect(firstIntent.json.last_error).toEqual({
+			const firstIntent = await app.request<{
+				latest_attempt: { last_error: unknown } | null;
+			}>("GET", `/payment_intents/${firstIntentId}`);
+			expect(firstIntent.json.latest_attempt?.last_error).toEqual({
 				type: "payment_error",
 				code: "transaction_cancelled",
 				message: "The customer cancelled the M-PESA prompt on the phone.",
 				action:
-					"Show the customer message and let the buyer start a new payment.",
+					"Show the customer message and let the buyer start a new attempt.",
 				agent: {
-					retry: "new_payment",
+					retry: "new_attempt",
 					needs_customer: true,
 					instruction:
-						"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents when the buyer asks to pay again.",
+						"Confirm a new attempt on this payment intent with POST /payment_intents/:id/confirm when the buyer asks to pay again.",
 				},
 				url: "https://senly.dev/docs/errors/transaction-cancelled",
 				provider_code: "1032",
@@ -743,15 +750,9 @@ describe.skipIf(skip !== null)(
 				message:
 					"A payment prompt for this checkout session is already waiting on another phone (07••••0003).",
 				context: { phone: "07••••0003" },
-				action:
-					"Wait for the payment on the other phone to finish, then start a new payment only if that one failed.",
-				agent: {
-					retry: "none",
-					needs_customer: false,
-					instruction:
-						"Poll GET /checkout/sessions/public/:token until payment.status is SUCCEEDED, FAILED or CANCELED; pay again only after FAILED or CANCELED.",
-				},
 			});
+			expect(otherPhone.json.error.action).toBeUndefined();
+			expect(otherPhone.json.error.agent).toBeUndefined();
 			expect(JSON.stringify(otherPhone.json)).not.toContain(
 				NO_RESPONSE_PHONE.slice(3),
 			);
@@ -793,12 +794,9 @@ describe.skipIf(skip !== null)(
 					reason: "expired",
 					expired_at: Math.floor(lapsedAt.getTime() / 1000),
 				},
-				agent: {
-					retry: "none",
-					needs_customer: false,
-					instruction: `Create a new checkout session; this one expired at ${lapsedAt.toISOString()}.`,
-				},
 			});
+			expect(late.json.error.action).toBeUndefined();
+			expect(late.json.error.agent).toBeUndefined();
 
 			const expired = await openSession();
 			const expire = await app.request(
@@ -813,9 +811,8 @@ describe.skipIf(skip !== null)(
 			expect(closed.status).toBe(410);
 			expect(closed.json.error.code).toBe("CHECKOUT_SESSION_NOT_PAYABLE");
 			expect(closed.json.error.context?.reason).toBe("expired");
-			expect(closed.json.error.agent?.instruction).toMatch(
-				/^Create a new checkout session; this one expired at \d{4}-\d{2}-\d{2}T/,
-			);
+			expect(closed.json.error.action).toBeUndefined();
+			expect(closed.json.error.agent).toBeUndefined();
 
 			const free = await openSession({ unitAmount: 0 });
 			const nothingDue = await pay<ErrorBody>(free.session.public_token, {
@@ -824,7 +821,8 @@ describe.skipIf(skip !== null)(
 			expect(nothingDue.status).toBe(400);
 			expect(nothingDue.json.error.code).toBe("CHECKOUT_SESSION_NOT_PAYABLE");
 			expect(nothingDue.json.error.context).toEqual({ reason: "nothing_due" });
-			expect(nothingDue.json.error.agent).toMatchObject({ retry: "none" });
+			expect(nothingDue.json.error.action).toBeUndefined();
+			expect(nothingDue.json.error.agent).toBeUndefined();
 
 			expect(
 				await intentsFor(lapsed.session.id),
@@ -854,10 +852,10 @@ describe.skipIf(skip !== null)(
 				`/test_clocks/${clock.id}/outcomes`,
 				{
 					outcomes: [
-						{ kind: "payment", outcome: "cancelled" },
-						{ kind: "payment", outcome: "cancelled" },
-						{ kind: "payment", outcome: "cancelled" },
-						{ kind: "payment", outcome: "cancelled" },
+						{ kind: "payment", network: "mpesa", outcome: "cancelled" },
+						{ kind: "payment", network: "mpesa", outcome: "cancelled" },
+						{ kind: "payment", network: "mpesa", outcome: "cancelled" },
+						{ kind: "payment", network: "mpesa", outcome: "cancelled" },
 					],
 				},
 			);

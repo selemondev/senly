@@ -505,7 +505,10 @@ const findPublicPayment = async (
 	if (!RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status)) {
 		return { status: intent.status, failure_code: null, failure_message: null };
 	}
-	const failureCode = intent.last_error?.code ?? null;
+	const failureCode = intent.latest_attempt?.last_error?.code ?? null;
+	const provider =
+		(await internalAdapter.findPaymentIntentPayer(intent.id))?.provider ??
+		"DARAJA";
 	return {
 		status: intent.status,
 		failure_code: failureCode,
@@ -514,7 +517,10 @@ const findPublicPayment = async (
 				? GENERIC_CUSTOMER_PAYMENT_MESSAGE
 				: customerPaymentMessage(
 						failureCode,
-						paymentErrorSource(paymentRegistry, { provider: intent.provider }),
+						paymentErrorSource(paymentRegistry, {
+							provider,
+							network: intent.latest_attempt?.network,
+						}),
 					),
 	};
 };
@@ -1532,10 +1538,15 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							checkedAt,
 						))
 					) {
-						refusePromptOnOtherPhone(existingPaymentIntent, phoneNumber, {
-							noun: "checkout session",
-							guidance: CHECKOUT_PROMPT_PENDING_GUIDANCE,
-						});
+						await refusePromptOnOtherPhone(
+							internalAdapter,
+							existingPaymentIntent,
+							phoneNumber,
+							{
+								noun: "checkout session",
+								guidance: CHECKOUT_PROMPT_PENDING_GUIDANCE,
+							},
+						);
 						return pendingResponse();
 					}
 					if (
@@ -1890,10 +1901,15 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 									)
 								: null;
 							if (winner) {
-								refusePromptOnOtherPhone(winner, phoneNumber, {
-									noun: "checkout session",
-									guidance: CHECKOUT_PROMPT_PENDING_GUIDANCE,
-								});
+								await refusePromptOnOtherPhone(
+									internalAdapter,
+									winner,
+									phoneNumber,
+									{
+										noun: "checkout session",
+										guidance: CHECKOUT_PROMPT_PENDING_GUIDANCE,
+									},
+								);
 							}
 							return pendingResponse();
 						}

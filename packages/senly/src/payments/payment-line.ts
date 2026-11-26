@@ -3,6 +3,7 @@ import * as z from "zod";
 
 import type { NetworkDirectory } from "@/core/providers/types";
 import type { InvoiceResponse } from "@/core/schemas";
+import { PUBLISHED_PROVIDER } from "@/core/schemas/versions/2026-11-26/api/published-provider";
 import type {
 	InternalAdapter,
 	PaymentAttemptRecord,
@@ -56,13 +57,14 @@ export const paymentLines = async (
 		settled.map((intent) => intent.id),
 	);
 	return settled.map((intent) => {
+		const attempt = attempts.get(intent.id);
 		const network = networkName(
 			context.networkDirectory,
-			intent.provider,
-			attempts.get(intent.id),
+			attempt?.provider ?? PUBLISHED_PROVIDER,
+			attempt,
 		);
 		const receipt = receiptMetadataSchema.parse(
-			intent.provider_metadata,
+			attempt?.raw,
 		).provider_receipt_number;
 		return {
 			text: receipt ? `${network} ${receipt}` : network,

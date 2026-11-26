@@ -233,18 +233,18 @@ describe("USD step=1 and multi-provider KES provider-scoped step", () => {
 	});
 
 	test("USD $10.50 refund computes zero returned settlement excess", async () => {
-		// SAFETY: 2026-08-27 response schema narrows currency/provider while core handles multi-currency intents.
-		const usdCurrency = Currency.USD as PaymentIntentResponse["currency"];
-		// SAFETY: 2026-08-27 response schema narrows provider while core handles arbitrary registered providers.
-		const usdProvider = "USDC_BASE" as PaymentIntentResponse["provider"];
+		const usdCurrency = Currency.USD;
 		const internalAdapter = partialFake<InternalAdapter>({
 			findPaymentIntentById: async () =>
 				partialFake<PaymentIntentResponse>({
 					id: "pi_usd_3",
 					amount: 1050,
 					currency: usdCurrency,
-					provider: usdProvider,
 				}),
+			findPaymentIntentPayer: async () => ({
+				phone_number: null,
+				provider: "USDC_BASE",
+			}),
 			sumReversedShillingsByPaymentIntent: async () => 0,
 		});
 
@@ -298,7 +298,7 @@ describe("USD step=1 and multi-provider KES provider-scoped step", () => {
 				fundedByProvider: { provider: "USDC_BASE", name: "USDC" },
 				effectiveAt: new Date(0),
 			},
-			{ apiVersion: "2026-08-27" },
+			{ apiVersion: "2026-11-26" },
 		);
 
 		const entries = created.filter((row) => row.model === "ledger_entries");
@@ -320,10 +320,7 @@ describe("USD step=1 and multi-provider KES provider-scoped step", () => {
 	});
 
 	test("USD $0.50 overpayment on a $10.50 invoice creates a 50-cent excess refund", async () => {
-		// SAFETY: 2026-08-27 response schema narrows currency while core handles multi-currency records.
-		const usdCurrency = Currency.USD as InvoiceResponse["currency"];
-		// SAFETY: 2026-08-27 response schema narrows provider while core handles arbitrary registered providers.
-		const usdProvider = "USDC_BASE" as PaymentIntentResponse["provider"];
+		const usdCurrency = Currency.USD;
 		const createRefund = vi.fn(async (input: { amount: number }) =>
 			partialFake<RefundResponse>({
 				id: "ref_overpay",
@@ -357,6 +354,10 @@ describe("USD step=1 and multi-provider KES provider-scoped step", () => {
 			createEvent: async () => partialFake<EventResponse>({ id: "evt_1" }),
 			createAuditLog: async () => partialFake({}),
 			findRefundByIdempotencyKey: async () => null,
+			findPaymentIntentPayer: async () => ({
+				phone_number: null,
+				provider: "USDC_BASE",
+			}),
 			createRefund,
 			updateRefundStatusIfCurrent: async () =>
 				partialFake<RefundResponse>({
@@ -372,12 +373,11 @@ describe("USD step=1 and multi-provider KES provider-scoped step", () => {
 				id: "pi_usd_overpay",
 				amount: 1100,
 				currency: usdCurrency,
-				provider: usdProvider,
 				invoice_id: "in_usd_1",
 				customer_id: "cus_usd_1",
 			}),
 			{
-				apiVersion: "2026-08-27",
+				apiVersion: "2026-11-26",
 				requestId: "req_1",
 				refundUnapplied: true,
 				paymentRegistry: registry,
@@ -407,8 +407,11 @@ describe("USD step=1 and multi-provider KES provider-scoped step", () => {
 					id: "pi_kes_legacy",
 					amount: 11_658,
 					currency: Currency.KES,
-					provider: "DARAJA",
 				}),
+			findPaymentIntentPayer: async () => ({
+				phone_number: null,
+				provider: "DARAJA",
+			}),
 			sumReversedShillingsByPaymentIntent: async () => 0,
 		});
 		const context = partialFake<

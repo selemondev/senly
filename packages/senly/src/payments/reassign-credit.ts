@@ -279,6 +279,11 @@ export const reassignPaymentReceiptCredit = async (
 				);
 			}
 
+			const sourcePayer = await internalAdapter.findPaymentIntentPayer(
+				sourceIntent.id,
+			);
+			const sourceProvider = sourcePayer?.provider ?? receiptRow.provider;
+			const sourcePhone = sourcePayer?.phone_number ?? "";
 			const reassignedAt = now();
 			const correctionRefund = await internalAdapter.createRefund({
 				payment_intent_id: sourceIntent.id,
@@ -286,7 +291,7 @@ export const reassignPaymentReceiptCredit = async (
 				amount: allocationAmount,
 				currency,
 				reason: RefundReason.RESOLUTION_CORRECTION,
-				provider: sourceIntent.provider,
+				provider: sourceProvider,
 				from_balance: true,
 				description: input.note,
 				idempotency_key: idempotencyKey,
@@ -327,10 +332,9 @@ export const reassignPaymentReceiptCredit = async (
 				{
 					amount: allocationAmount,
 					currency,
-					phone_number:
-						targetCustomer.phone_number ?? sourceIntent.phone_number,
+					phone_number: targetCustomer.phone_number ?? sourcePhone,
 					customer_id: targetCustomerId,
-					provider: sourceIntent.provider,
+					provider: sourceProvider,
 					description: `Reassigned balance credit from receipt ${receiptRow.provider_transaction_id}`,
 					metadata: {
 						kind: BALANCE_FUNDING_INTENT_KIND,
@@ -383,10 +387,10 @@ export const reassignPaymentReceiptCredit = async (
 					currency,
 					paymentIntentId: paymentIntent.id,
 					idempotencyKey: `reassign_credit:${stripPrefix(correctionRefund.id)}`,
-					fundedByProvider: ledgerNetwork(paymentIntent.provider),
+					fundedByProvider: ledgerNetwork(sourceProvider),
 					settlementStep: providerAmountStep(
 						writer.paymentRegistry?.router(),
-						paymentIntent.provider,
+						sourceProvider,
 						currency,
 					),
 					effectiveAt: receiptRow.occurred_at,

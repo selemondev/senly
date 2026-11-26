@@ -5,7 +5,7 @@ export const commonHeaders = {
 	},
 	"X-Senly-Version": {
 		schema: { type: "string" },
-		description: "API version that served the request, such as 2026-08-27",
+		description: "API version that served the request, such as 2026-11-26",
 	},
 };
 

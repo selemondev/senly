@@ -20,6 +20,7 @@ import { discountValueSplit } from "./2026-11-26-01-discount-value-split";
 import { dropIntentProviderColumns } from "./2026-11-26-02-drop-intent-provider-columns";
 import { paymentReceiptAllocationsBackfill } from "./2026-11-26-03-payment-receipt-allocations";
 import { providerRequestColumns } from "./2026-11-26-04-provider-request-columns";
+import { eventSequence } from "./2026-11-26-05-event-sequence";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -41,4 +42,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	dropIntentProviderColumns,
 	paymentReceiptAllocationsBackfill,
 	providerRequestColumns,
+	eventSequence,
 ];

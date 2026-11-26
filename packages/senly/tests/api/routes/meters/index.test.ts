@@ -23,8 +23,8 @@ const meterId = "mtr_01923f3a-7c2e-7000-8000-000000000001";
 const meter = { id: meterId, object: "meter" as const };
 const context = (methods: Partial<PaymentContext["internalAdapter"]>) =>
 	({
-		options: { version: "2026-08-27" },
-		version: "2026-08-27",
+		options: { version: "2026-11-26" },
+		version: "2026-11-26",
 		baseURL: "https://example.test",
 		internalAdapter: methods,
 		internalQueues: { subscription: { add: async () => ({}) } },

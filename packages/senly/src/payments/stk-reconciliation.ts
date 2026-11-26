@@ -6,7 +6,9 @@ import {
 	type CustomerBalanceMovement,
 	creditBalance,
 } from "@/core/customer-balance";
+import { attemptProviderMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { readIntentProviderState } from "@/core/payments/attempts/intent-provider-state";
 import { ledgerNetwork } from "@/core/payments/ledger-network";
 import {
 	defaultAmountStep,
@@ -36,12 +38,12 @@ const providerMetadataSchema = z.looseObject({
 	reconciliation: reconciliationSchema.optional().catch(undefined),
 });
 
-type IntentMetadata = Pick<PaymentIntentResponse, "provider_metadata">;
+type IntentMetadata = { provider_metadata?: unknown; raw?: unknown };
 
 export const stkReconciliation = (
 	intent: IntentMetadata,
 ): StkReconciliation | null =>
-	providerMetadataSchema.safeParse(intent.provider_metadata).data
+	providerMetadataSchema.safeParse(intent.provider_metadata ?? intent.raw).data
 		?.reconciliation ?? null;
 
 export type StkReconciliationOutcome = {
@@ -54,13 +56,11 @@ export const flagStkReconciliation = async (
 	adapter: DBAdapter,
 	intent: Pick<
 		PaymentIntentResponse,
-		| "id"
-		| "customer_id"
-		| "amount"
-		| "currency"
-		| "provider"
-		| "provider_metadata"
-	>,
+		"id" | "customer_id" | "amount" | "currency"
+	> & {
+		provider?: string;
+		provider_metadata?: unknown;
+	},
 	receipt: {
 		receiptNumber: string;
 		holderPaymentIntentId: string;
@@ -68,7 +68,13 @@ export const flagStkReconciliation = async (
 	},
 	writer: { apiVersion: string; requestId?: string | null },
 ): Promise<StkReconciliationOutcome | null> => {
-	if (stkReconciliation(intent)) return null;
+	const state = await readIntentProviderState(internalAdapter, intent.id);
+	const intentProvider = intent.provider ?? state.provider;
+	const intentMetadata =
+		intent.provider_metadata !== undefined
+			? intent.provider_metadata
+			: (attemptProviderMetadata(state.attempt ?? undefined) ?? {});
+	if (stkReconciliation({ provider_metadata: intentMetadata })) return null;
 	const holder = addPrefix("payment_intents", receipt.holderPaymentIntentId);
 	const movement = receipt.sameMoney
 		? null
@@ -78,7 +84,7 @@ export const flagStkReconciliation = async (
 				{
 					customerId: intent.customer_id,
 					type: "ADJUSTMENT",
-					fundedByProvider: ledgerNetwork(intent.provider),
+					fundedByProvider: ledgerNetwork(intentProvider),
 					amount: quantizeToAmountStep(
 						intent.amount,
 						defaultAmountStep(intent.currency),
@@ -110,7 +116,7 @@ export const flagStkReconciliation = async (
 	}
 	await internalAdapter.updatePaymentIntent(intent.id, {
 		provider_metadata: {
-			...providerMetadataSchema.parse(intent.provider_metadata ?? {}),
+			...providerMetadataSchema.parse(intentMetadata),
 			reconciliation,
 		},
 		reconciliation_required_at: now(),

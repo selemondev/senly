@@ -228,8 +228,8 @@ beforeEach(() => {
 	internalAdapter = new FakeInternalAdapter();
 	ctx = {
 		context: {
-			options: { version: "2026-08-27", redis: memoryRedis },
-			version: "2026-08-27",
+			options: { version: "2026-11-26", redis: memoryRedis },
+			version: "2026-11-26",
 			appName: "test",
 			baseURL: "https://merchant.example.com",
 			adapter: { transaction: async (fn: (trx: unknown) => unknown) => fn({}) },

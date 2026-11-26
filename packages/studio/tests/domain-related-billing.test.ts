@@ -708,7 +708,7 @@ describe.skipIf(skip !== null)(
 						`insert into events
 						 (id, type, data, object_type, object_id, api_version, idempotency_key,
 						  delivery_count, successful_deliveries, failed_deliveries, created_at)
-						 values ($1, $2, '{}'::jsonb, $3, $4, '2026-08-27', $5, 0, 0, 0, $6)`,
+						 values ($1, $2, '{}'::jsonb, $3, $4, '2026-11-26', $5, 0, 0, 0, $6)`,
 						[
 							uid("81", eventNumber),
 							`${type}.${name}`,

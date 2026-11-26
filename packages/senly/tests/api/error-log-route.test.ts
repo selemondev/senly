@@ -25,7 +25,7 @@ const testContext = {
 		appName: "Acme",
 		baseURL: "https://api.acme.test",
 		basePath: "/api/billing",
-		version: "2026-08-27",
+		version: "2026-11-26",
 		rateLimit: { enabled: false },
 	},
 } as unknown as PaymentContext;

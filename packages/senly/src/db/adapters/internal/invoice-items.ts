@@ -14,7 +14,7 @@ import type {
 	InvoiceItemCreateRequest,
 	InvoiceItemUpdateRequest,
 } from "@/core/schemas";
-import { LINE_AMOUNT_LIMIT_MESSAGE } from "@/core/schemas/versions/2026-08-27/api/invoice-items.schema";
+import { LINE_AMOUNT_LIMIT_MESSAGE } from "@/core/schemas/versions/2026-11-26/api/invoice-items.schema";
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 

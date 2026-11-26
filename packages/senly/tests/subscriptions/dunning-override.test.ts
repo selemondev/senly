@@ -1,7 +1,7 @@
 import { InvalidDunningOverrideError } from "@senly/errors";
 import { describe, expect, test } from "vitest";
 
-import { dunningOverrideSchema } from "@/core/schemas/versions/2026-08-27/api/dunning-override.schema";
+import { dunningOverrideSchema } from "@/core/schemas/versions/2026-11-26/api/dunning-override.schema";
 import { resolveInvoiceDunningState } from "@/core/subscriptions/dunning";
 import {
 	applyDunningOverride,

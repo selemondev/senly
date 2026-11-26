@@ -74,7 +74,7 @@ import {
 const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
-const VERSION = "2026-08-27" satisfies ApiVersion;
+const VERSION = "2026-11-26" satisfies ApiVersion;
 const providerMetadata = z.looseObject({
 	reconciliation: z.unknown().optional(),
 	reversal_requested_at_ms: z.unknown().optional(),
@@ -492,7 +492,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 		expect(warn).toHaveBeenCalledWith(
 			expect.any(String),
 			expect.objectContaining({
-				code: "DARAJA_REVERSAL_NOT_RECORDED",
+				code: "PROVIDER_REVERSAL_NOT_RECORDED",
 				unrecordedAmount: 1_500,
 			}),
 		);
@@ -871,8 +871,10 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 
 	test("a refund refused after waiting for its receipt rolls back to FAILED when its retry cannot be queued", async () => {
 		const seeded = await seedSucceededIntent(1_000);
-		const intent = await kit.internalAdapter.findPaymentIntentById(seeded.id);
-		const checkoutRequestId = intent!.provider_transaction_id!;
+		const attempt = (
+			await kit.internalAdapter.findLatestPaymentAttempts([seeded.id])
+		).get(seeded.id);
+		const checkoutRequestId = attempt!.provider_reference!;
 		await kit.internalAdapter.updatePaymentIntent(seeded.id, {
 			provider_metadata: { checkout_request_id: checkoutRequestId },
 		});
@@ -914,10 +916,12 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 
 	const waitingForReceipt = async () => {
 		const seeded = await seedSucceededIntent(1_000);
-		const intent = await kit.internalAdapter.findPaymentIntentById(seeded.id);
+		const attempt = (
+			await kit.internalAdapter.findLatestPaymentAttempts([seeded.id])
+		).get(seeded.id);
 		await kit.internalAdapter.updatePaymentIntent(seeded.id, {
 			provider_metadata: {
-				checkout_request_id: intent!.provider_transaction_id!,
+				checkout_request_id: attempt!.provider_reference!,
 			},
 		});
 		const refund = await create({

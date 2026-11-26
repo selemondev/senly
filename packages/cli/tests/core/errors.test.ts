@@ -16,7 +16,13 @@ import {
 } from "../../src/core/errors";
 import { detectMode } from "../../src/core/mode";
 
-const RETRIES = ["same_request", "new_payment", "after_wait", "none"];
+const RETRIES = [
+	"same_request",
+	"new_attempt",
+	"new_request",
+	"after_wait",
+	"none",
+];
 const BANNED = /customer to|ask the|tell the|check their/i;
 
 const expectCompleteAgent = (agent: AgentGuidance, reason: string) => {

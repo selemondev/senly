@@ -50,12 +50,12 @@ describe.skipIf(skip !== null)("test clock adapter (real PostgreSQL)", () => {
 			frozen_time: new Date("2030-01-01Z"),
 		});
 		await kit.internalAdapter.pushTestClockOutcomes(clock.id, [
-			{ kind: "payment", outcome: "insufficient_funds" },
-			{ kind: "payment", outcome: "success" },
+			{ kind: "payment", network: "mpesa", outcome: "insufficient_funds" },
+			{ kind: "payment", network: "mpesa", outcome: "success" },
 		]);
 		const taken = await Promise.all(
 			[0, 1, 2].map(() =>
-				kit.internalAdapter.takeTestClockOutcome(clock.id, "payment"),
+				kit.internalAdapter.takeTestClockOutcome(clock.id, "payment", "mpesa"),
 			),
 		);
 		expect(taken.filter(Boolean).sort()).toEqual([
@@ -65,21 +65,25 @@ describe.skipIf(skip !== null)("test clock adapter (real PostgreSQL)", () => {
 		expect(taken.filter((x) => x === null)).toHaveLength(1);
 	});
 
-	it("takes the first outcome of the requested kind and leaves the others queued", async () => {
+	it("takes the first outcome of the requested kind and network and leaves the others queued", async () => {
 		const clock = await kit.internalAdapter.createTestClock({
 			name: "kinds",
 			frozen_time: new Date("2030-01-01Z"),
 		});
 		await kit.internalAdapter.pushTestClockOutcomes(clock.id, [
-			{ kind: "refund", outcome: "cancelled" },
-			{ kind: "payment", outcome: "wrong_pin" },
+			{ kind: "refund", network: "mpesa", outcome: "cancelled" },
+			{ kind: "payment", network: "mpesa", outcome: "wrong_pin" },
 		]);
 		expect(
-			await kit.internalAdapter.takeTestClockOutcome(clock.id, "payment"),
+			await kit.internalAdapter.takeTestClockOutcome(
+				clock.id,
+				"payment",
+				"mpesa",
+			),
 		).toBe("wrong_pin");
 		expect(
 			(await kit.internalAdapter.findTestClockById(clock.id))?.outcome_queue,
-		).toEqual([{ kind: "refund", outcome: "cancelled" }]);
+		).toEqual([{ kind: "refund", network: "mpesa", outcome: "cancelled" }]);
 	});
 
 	it("keeps every simulated result when pushes record concurrently", async () => {

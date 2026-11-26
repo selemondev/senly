@@ -8,13 +8,14 @@ import { kyselyAdapter } from "@/core/db/adapters/kysely-adapter/kysely-adapter"
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
 
-const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"kysely adapter ledger reconciliation, empty in-lists and update counts",

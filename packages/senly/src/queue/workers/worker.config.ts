@@ -22,6 +22,7 @@ import {
 } from "@senly/shared";
 import { webhookDeliveryHeaders } from "@senly/webhooks";
 import type { ConnectionOptions, Job, Worker } from "bullmq";
+import * as z from "zod";
 
 import { sweepExpiredAgentOrders } from "@/core/agents/order-expiry";
 import {
@@ -30,6 +31,7 @@ import {
 	recoverPulledC2BTransaction,
 	settleHeldC2BConfirmation,
 } from "@/core/api/routes/providers/daraja-c2b";
+import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webhooks";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { expireDueBenefitGrants } from "@/core/benefits/grant-service";
@@ -685,12 +687,21 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				"failed_deliveries",
 			]),
 		);
+		const payloadApiVersion = z
+			.object({ api_version: z.string().min(1) })
+			.safeParse(payload);
+		const storedApiVersion =
+			(payloadApiVersion.success
+				? payloadApiVersion.data.api_version
+				: undefined) ??
+			(await internalAdapter.findEventById(eventId))?.api_version ??
+			apiVersion;
 		const headers = await webhookDeliveryHeaders({
 			secrets: signing.secrets,
 			deliveryId,
 			body,
 			eventType,
-			apiVersion: (payload.api_version as string | undefined) ?? apiVersion,
+			apiVersion: storedApiVersion,
 			trigger: delivery.trigger,
 			attempt,
 			endpointId,
@@ -858,6 +869,28 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					endpoint.id,
 					failedAt,
 				);
+				if (failing?.became_failing) {
+					const failingEvent = await internalAdapter.createEvent({
+						type: EventsEnum.WEBHOOK_ENDPOINT_DELIVERY_FAILING,
+						data: {
+							webhook_endpoint: failing.endpoint,
+							failing_since: Math.floor(failing.failing_since.getTime() / 1000),
+							last_status_code: statusCode,
+						},
+						object_type: "webhook_endpoint",
+						object_id: failing.endpoint.id,
+						api_version: apiVersion,
+						request_id: requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.WEBHOOK_ENDPOINT_DELIVERY_FAILING,
+							`${stripPrefix(endpoint.id)}:${failing.failing_since.getTime()}`,
+						),
+					});
+					await enqueueWebhookDeliveriesForEvent(failingEvent, {
+						internalAdapter,
+						internalQueues: queues,
+					});
+				}
 				if (
 					failing &&
 					isWebhookEndpointDueForDisable(webhookAutoDisable, failing, failedAt)

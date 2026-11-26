@@ -23,6 +23,7 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { createTestDarajaAdapter } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -208,7 +209,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const id = await seedIntent("ws_CO_quiet", { ageMinutes: 45 });
 			const before = await row(id);
 			stubProvider(async (reference) => pending(reference));
-			const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+			const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 			const compiled = createInternalAdapter(
 				drizzleAdapter(
 					await createPostgresRuntime(kit.pool, {

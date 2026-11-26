@@ -31,7 +31,7 @@ describe.skipIf(skip !== null)(
 			}>("POST", "/webhook-endpoints", {
 				url,
 				enabled_events: ["invoice.paid"],
-				api_version: "2026-08-27",
+				api_version: "2026-11-26",
 			});
 
 			expect([created.status, created.json.error?.code]).toEqual([

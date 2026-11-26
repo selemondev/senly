@@ -16,14 +16,22 @@ import { createInactivePaymentRegistry } from "@/test-support/inactive-payment-r
 
 const BASE = "https://api.acme.test/api/billing";
 
-const throwing = (path: string, thrown: () => unknown) =>
-	createPaymentEndpoint(
-		path,
-		{ method: "GET", use: [requestIdMiddleware], metadata: { public: true } },
-		async () => {
-			throw thrown();
-		},
-	);
+const throwing = (
+	path: string,
+	thrown: () => Error,
+	options?: { public?: boolean },
+) => {
+	const endpointOptions: Parameters<typeof createPaymentEndpoint>[1] = {
+		method: "GET",
+		use: [requestIdMiddleware],
+	};
+	if (options?.public) {
+		endpointOptions.metadata = { public: true };
+	}
+	return createPaymentEndpoint(path, endpointOptions, async () => {
+		throw thrown();
+	});
+};
 
 const driverError = (fields: {
 	message: string;
@@ -187,7 +195,6 @@ const testContext = {
 				"/probe/body",
 				{
 					method: "POST",
-					metadata: { public: true },
 					body: z.object({
 						amount: z.number(),
 						currency: z.string(),
@@ -197,6 +204,11 @@ const testContext = {
 					}),
 				},
 				async () => ({ ok: true }),
+			),
+			publicUnavailable: throwing(
+				"/probe/public-503",
+				() => new ApiError("Queue down.", "SERVICE_UNAVAILABLE", 503),
+				{ public: true },
 			),
 			echo: createPaymentEndpoint(
 				"/probe/echo",
@@ -213,7 +225,7 @@ const testContext = {
 		appName: "Acme",
 		baseURL: "https://api.acme.test",
 		basePath: "/api/billing",
-		version: "2026-08-27",
+		version: "2026-11-26",
 		rateLimit: { enabled: false },
 	},
 	paymentRegistry: createInactivePaymentRegistry(),
@@ -684,13 +696,34 @@ describe("public pay routes", () => {
 	);
 
 	test.each(["/checkout/sessions/public/tok_1/pay", "/pay/tok_1"])(
-		"%s answers a missing phone number with PHONE_NUMBER_REQUIRED",
+		"%s answers a missing phone number with PHONE_NUMBER_REQUIRED and omits server guidance",
 		async (path) => {
-			await expectEnvelope(await pay(path, {}), {
+			const response = await pay(path, {});
+			const body = await response.clone().json();
+			await expectEnvelope(response, {
 				status: 400,
 				type: "invalid_request_error",
 				code: "PHONE_NUMBER_REQUIRED",
 			});
+			expect(body.error).not.toHaveProperty("action");
+			expect(body.error).not.toHaveProperty("agent");
 		},
 	);
+
+	test("public probe route omits action and agent guidance while server route includes them", async () => {
+		const publicBody = await (
+			await handler(new Request(`${BASE}/probe/public-503`))
+		).json();
+		expect(publicBody.error.code).toBe("SERVICE_UNAVAILABLE");
+		expect(publicBody.error).not.toHaveProperty("action");
+		expect(publicBody.error).not.toHaveProperty("agent");
+
+		const serverBody = await (
+			await handler(new Request(`${BASE}/probe/503`))
+		).json();
+		expect(serverBody.error.action).toBe(
+			API_ERROR_GUIDANCE.SERVICE_UNAVAILABLE?.action,
+		);
+		expect(serverBody.error.agent).toBeDefined();
+	});
 });

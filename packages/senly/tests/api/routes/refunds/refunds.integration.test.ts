@@ -28,8 +28,8 @@ import {
 	handleRefundInitiation,
 	handleRefundResult,
 } from "@/core/queue/workers/worker";
-import { refundResponseSchema } from "@/core/schemas/versions/2026-08-27/api/refund.schema";
-import type { refundCreateRequestSchema } from "@/core/schemas/versions/2026-08-27/api/refund.schema";
+import { refundResponseSchema } from "@/core/schemas/versions/2026-11-26/api/refund.schema";
+import type { refundCreateRequestSchema } from "@/core/schemas/versions/2026-11-26/api/refund.schema";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import {
@@ -84,10 +84,10 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 		kit = await createTestDatabase();
 		context = partialFake<PaymentContext & { requestId: string }>({
 			options: {
-				version: "2026-08-27",
+				version: "2026-11-26",
 				redis: { get: async () => null, set: async () => {} },
 			},
-			version: "2026-08-27",
+			version: "2026-11-26",
 			appName: "test",
 			baseURL: "https://merchant.example.com",
 			tunnelURL: "",
@@ -267,7 +267,7 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 			context,
 			kit.internalAdapter,
 			kit.adapter,
-			"2026-08-27",
+			"2026-11-26",
 			createPassThroughBreakers(),
 			testDarajaAdapterFor({}),
 		);
@@ -363,7 +363,7 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 			context,
 			kit.internalAdapter,
 			kit.adapter,
-			"2026-08-27",
+			"2026-11-26",
 		);
 
 	const reviewEvents = async (refundId: string) => {
@@ -483,7 +483,7 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 			create({ payment_intent_id: intent.id, amount: 1_000 }),
 		);
 
-		expect(error.errorCode).toBe("REFUND_INITIATOR_NOT_CONFIGURED");
+		expect(error.errorCode).toBe("PAYMENT_CAPABILITY_UNSUPPORTED");
 		expect(Number(error.statusCode)).toBe(409);
 		expect(await consumingSum(intent.id)).toBe(0);
 		expect(enqueuedJobs).toEqual([]);
@@ -495,7 +495,7 @@ describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
 		const error = await expectApiError(() =>
 			create({ payment_intent_id: intent.id, amount: 334 }),
 		);
-		expect(error.errorCode).toBe("REFUND_AMOUNT_NOT_WHOLE_SHILLINGS");
+		expect(error.errorCode).toBe("REFUND_AMOUNT_OFF_STEP");
 		expect(Number(error.statusCode)).toBe(400);
 		expect(await consumingSum(intent.id)).toBe(0);
 	});

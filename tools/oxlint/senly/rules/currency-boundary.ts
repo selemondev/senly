@@ -16,7 +16,6 @@ const SOURCE_FILE = /(?:^|\/)(packages\/(?:senly|shared|errors)\/src\/.+)$/;
 const LITERAL_ALLOWLIST: readonly RegExp[] = [
 	/^packages\/senly\/src\/providers\//,
 	/^packages\/shared\/src\/(?:currency|constants)\.ts$/,
-	/^packages\/senly\/src\/schemas\/versions\/2026-08-27\//,
 	/^packages\/senly\/src\/schema-registry\//,
 	/^packages\/senly\/src\/generated\/drizzle\//,
 ];

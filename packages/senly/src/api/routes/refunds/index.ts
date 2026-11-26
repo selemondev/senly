@@ -101,7 +101,6 @@ import type {
 } from "@/core/schemas";
 import {
 	computeRefundableAmount,
-	publishedErrorCode,
 	REFUND_CONSUMING_STATUSES,
 	refundCancelRequestSchema,
 	refundCreateRequestSchema,
@@ -317,7 +316,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											"INVALID_JSON",
 											"IDEMPOTENCY_KEY_REQUIRED",
 											"IDEMPOTENCY_KEY_TOO_LONG",
-											"REFUND_AMOUNT_NOT_WHOLE_SHILLINGS",
+											"REFUND_AMOUNT_OFF_STEP",
 											"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
 										],
 										{ includeParam: true },
@@ -352,10 +351,8 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											"IDEMPOTENCY_RECORD_EXPIRED",
 											"REFUND_ALREADY_IN_FLIGHT",
 											"REFUND_AMOUNT_EXCEEDS_PAYMENT",
-											"REFUND_INITIATOR_NOT_CONFIGURED",
-											publishedErrorCode(
-												"REFUND_PROVIDER_BALANCE_INSUFFICIENT",
-											),
+											"PAYMENT_CAPABILITY_UNSUPPORTED",
+											"REFUND_PROVIDER_BALANCE_INSUFFICIENT",
 										],
 										{
 											context: {
@@ -470,14 +467,20 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 								400,
 							);
 						}
+						const intentProvider =
+							(
+								await ctx.context.internalAdapter.findPaymentIntentPayer(
+									intent.id,
+								)
+							)?.provider ?? "DARAJA";
 						if (
-							intent.provider === "DARAJA" &&
+							intentProvider === "DARAJA" &&
 							!intent.test_clock_id &&
 							!isDarajaTransactionStatusConfigured()
 						) {
 							throw new ApiError(
 								"Refunds of M-PESA payments need DARAJA_INITIATOR_NAME and a security credential (DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD); neither is configured",
-								"REFUND_INITIATOR_NOT_CONFIGURED",
+								"PAYMENT_CAPABILITY_UNSUPPORTED",
 								409,
 							);
 						}
@@ -567,21 +570,21 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 									}
 									const step = providerAmountStep(
 										ctx.context.paymentRegistry.router(),
-										intent.provider,
+										intentProvider,
 										intent.currency,
 									);
 									if (
-										intent.provider === "DARAJA" &&
+										intentProvider === "DARAJA" &&
 										requestedAmount !== refundable &&
 										!isOnAmountStep(requestedAmount, step)
 									) {
 										throw new ApiError(
 											`M-PESA reverses whole shillings only: refund amount ${requestedAmount} must be a multiple of ${step}, or the full refundable balance ${refundable}`,
-											"REFUND_AMOUNT_NOT_WHOLE_SHILLINGS",
+											"REFUND_AMOUNT_OFF_STEP",
 											400,
 										);
 									}
-									if (intent.provider === "DARAJA" && !intent.test_clock_id) {
+									if (intentProvider === "DARAJA" && !intent.test_clock_id) {
 										const shortfall = await findRefundBalanceShortfall(
 											ctx.context.options.redis,
 											{
@@ -611,7 +614,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											amount: requestedAmount,
 											currency: intent.currency,
 											reason: reason as RefundReason | undefined,
-											provider: intent.provider,
+											provider: intentProvider,
 											description,
 											idempotency_key: idempotencyKey,
 											metadata,

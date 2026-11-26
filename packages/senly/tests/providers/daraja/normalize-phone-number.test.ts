@@ -33,7 +33,7 @@ describe("phone numbers sent to M-PESA", () => {
 			guidance: {
 				action:
 					"Show the customer message and collect a Safaricom number in the format 2547XXXXXXXX or 2541XXXXXXXX.",
-				agent: { retry: "new_payment", needs_customer: true },
+				agent: { retry: "new_attempt", needs_customer: true },
 			},
 		});
 	});

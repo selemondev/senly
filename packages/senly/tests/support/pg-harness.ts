@@ -17,6 +17,7 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 
 import { ensureSharedServer, isDockerAvailable } from "./docker-container";
+import { partialFake } from "./partial-fake";
 
 const POSTGRES_IMAGE = "postgres:16-alpine";
 const SHARED_SERVER_ENV = "SENLY_TEST_POSTGRES_URL";
@@ -244,7 +245,7 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 			schema,
 			transaction: true,
 		});
-		const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+		const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 		const adapter = adapterFactory(options) as DBAdapter<SenlyOptions>;
 		const internalAdapter = createInternalAdapter(adapter, {
 			instanceSecret: "pg-harness-instance-secret-0123456789abcdef",

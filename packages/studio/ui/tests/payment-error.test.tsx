@@ -17,10 +17,10 @@ const REGISTRY_ERROR: PaymentError = {
 	providerCode: "1",
 	url: "https://senly.dev/docs/errors/insufficient-funds",
 	agent: {
-		retry: "new_payment",
+		retry: "new_attempt",
 		waitSeconds: null,
 		needsCustomer: true,
-		instruction: "Create a new payment intent once the buyer is ready.",
+		instruction: "Confirm a new payment attempt once the buyer is ready.",
 	},
 };
 
@@ -62,7 +62,7 @@ describe("PaymentErrorFields", () => {
 		);
 		expect(html).toContain(REGISTRY_ERROR.message);
 		expect(html).toContain(REGISTRY_ERROR.customerMessage);
-		expect(html).toContain("Start a new payment");
+		expect(html).toContain("Start a new payment attempt");
 		expect(html).toContain(
 			'href="https://senly.dev/docs/errors/insufficient-funds"',
 		);
@@ -84,8 +84,11 @@ describe("agentRetryLabel", () => {
 		expect(agentRetryLabel({ ...agent, retry: "same_request" })).toBe(
 			"Retry the same request",
 		);
-		expect(agentRetryLabel({ ...agent, retry: "new_payment" })).toBe(
-			"Start a new payment",
+		expect(agentRetryLabel({ ...agent, retry: "new_attempt" })).toBe(
+			"Start a new payment attempt",
+		);
+		expect(agentRetryLabel({ ...agent, retry: "new_request" })).toBe(
+			"Start a new request",
 		);
 		expect(agentRetryLabel({ ...agent, retry: "none" })).toBe("Do not retry");
 		expect(

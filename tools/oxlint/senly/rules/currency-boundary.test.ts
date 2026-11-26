@@ -38,11 +38,6 @@ tester.run("senly/currency-boundary", rule, {
 			code: "export const CURRENCY_EXPONENTS = { KES: 2 } as const; const k = 'KES';",
 		},
 		{
-			filename:
-				"packages/senly/src/schemas/versions/2026-08-27/api/price.schema.ts",
-			code: 'const currency = "KES";',
-		},
-		{
 			filename: "packages/senly/src/generated/drizzle/pg/tables/prices.ts",
 			code: 'const currency = "KES";',
 		},
@@ -224,6 +219,12 @@ tester.run("senly/currency-boundary", rule, {
 			filename: "packages/senly/src/reporting/reporting-values.ts",
 			code: "const convert = (value: Money): Money => value;",
 			errors: [conversionFunction],
+		},
+		{
+			filename:
+				"packages/senly/src/schemas/versions/2026-11-26/api/price.schema.ts",
+			code: 'const currency = "KES";',
+			errors: [currencyLiteral],
 		},
 	],
 });

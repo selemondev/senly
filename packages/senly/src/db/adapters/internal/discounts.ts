@@ -17,7 +17,7 @@ import type {
 	DiscountResponse,
 	DiscountUpdateRequest,
 } from "@/core/schemas";
-import { discountCreateColumns } from "@/core/schemas/versions/2026-08-27/api/discount.schema";
+import { discountCreateColumns } from "@/core/schemas/versions/2026-11-26/api/discount.schema";
 import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import { type Metadata } from "@/core/utils/metadata";

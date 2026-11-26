@@ -109,8 +109,8 @@ const buildContext = (
 	hookCalls: unknown[],
 ) =>
 	({
-		options: { version: "2026-08-27" },
-		version: "2026-08-27",
+		options: { version: "2026-11-26" },
+		version: "2026-11-26",
 		appName: "Test",
 		baseURL: "https://merchant.example.com",
 		tunnelURL: undefined,
@@ -136,7 +136,7 @@ const noopQueues = {} as unknown as InternalQueues;
 const noopAdapter = {
 	transaction: <R>(fn: (trx: unknown) => Promise<R>) => fn({}),
 } as unknown as DBAdapter;
-const API_VERSION = "2026-08-27" as ApiVersion;
+const API_VERSION: ApiVersion = "2026-11-26";
 
 describe("handleBenefitFulfillmentSweep", () => {
 	it("re-drives a stuck fulfillment under the attempt cap via onBenefitGranted", async () => {

@@ -237,7 +237,7 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 			{} as never,
 			adapter as unknown as InternalAdapter,
 			db as never,
-			"2026-08-27" as never,
+			"2026-11-26",
 			openBreakers(),
 			testDarajaAdapterFor({ reversalRequest } as never),
 		);
@@ -280,7 +280,7 @@ describe("clocked rows in a process without test clocks", () => {
 			{} as never,
 			adapter as unknown as InternalAdapter,
 			{} as never,
-			"2026-08-27" as never,
+			"2026-11-26",
 			createProviderCircuitBreakers(),
 			refusingClientFor,
 		);

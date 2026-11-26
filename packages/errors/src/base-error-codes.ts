@@ -136,7 +136,13 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Payment intent already requires action",
 	INVALID_STATUS_TRANSITION:
 		"Invalid status transition for this payment intent",
+	NOT_FOUND: "Resource not found",
 	PAYMENT_RECEIPT_NOT_FOUND: "Payment receipt not found",
+	PAYMENT_RECEIPT_NOT_SETTLED: "Payment receipt is not settled",
+	PAYMENT_RECEIPT_NOT_BALANCE_FUNDED:
+		"Payment receipt is not funded to customer balance",
+	PAYMENT_RECEIPT_SAME_CUSTOMER:
+		"Payment receipt already belongs to this customer",
 	PAYMENT_RECEIPT_ALREADY_APPLIED:
 		"Payment receipt is already applied to an invoice or a customer balance",
 	PAYMENT_RECEIPT_UNVERIFIED:
@@ -161,7 +167,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	REFUND_PROVIDER_REFERENCE_IN_USE:
 		"Another refund already holds this provider reference",
 	PAYMENT_METHOD_NOT_FOUND: "Payment method not found",
-	PAYMENT_PROMPT_FAILED: "STK push initiation failed",
+	PAYMENT_PROMPT_FAILED: "Payment prompt initiation failed",
 	PAYMENT_FAILED: "Payment processing failed",
 	USAGE_RECORD_NOT_FOUND: "Usage record not found",
 	USAGE_RECORD_ON_METERED_PRICE:
@@ -371,14 +377,12 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Payment was returned to the customer balance when its invoice was voided",
 	REFUND_PAYMENT_INTENT_NOT_SUCCEEDED:
 		"Payment intent is not SUCCEEDED and cannot be refunded",
-	REFUND_INITIATOR_NOT_CONFIGURED:
-		"Refunds of M-PESA payments need DARAJA_INITIATOR_NAME and a security credential (DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD); neither is configured",
 	REFUND_PROVIDER_BALANCE_INSUFFICIENT:
-		"The M-PESA account that the refund debits held less than the refund amount at the last Account Balance read",
+		"The provider account that the refund debits held less than the refund amount at the last account balance read",
 	REFUND_AMOUNT_EXCEEDS_PAYMENT:
 		"Refund amount exceeds the refundable balance of the payment intent",
-	REFUND_AMOUNT_NOT_WHOLE_SHILLINGS:
-		"M-PESA reverses whole shillings only: the refund amount must be a multiple of 100, or the full refundable balance",
+	REFUND_AMOUNT_OFF_STEP:
+		"The refund amount must be a multiple of the provider's amount step, or the full refundable balance",
 	REFUND_ALREADY_IN_FLIGHT:
 		"A refund is already in flight for this payment intent",
 	REFUND_NOT_FOUND: "Refund not found",
@@ -391,19 +395,15 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	PAYOUT_NOT_PROCESSING: "Payout is not being processed",
 	PAYOUT_RECIPIENT_MISSING:
 		"The customer has no phone number to receive the payout",
-	PAYOUT_AMOUNT_NOT_WHOLE_SHILLINGS:
-		"M-PESA pays whole shillings only: the payout amount must be a multiple of 100",
-	PAYOUT_INITIATOR_NOT_CONFIGURED:
-		"Payouts need a Daraja B2C initiator name and a security credential (DARAJA_B2C_* or the primary DARAJA_* variables); neither is configured",
-	PAYOUT_MPESA_BALANCE_INSUFFICIENT:
-		"The M-PESA B2C account held less than the payout amount at the last read",
+	PAYOUT_AMOUNT_OFF_STEP:
+		"The payout amount must be a multiple of the provider's amount step",
+	PAYOUT_PROVIDER_BALANCE_INSUFFICIENT:
+		"The provider payout account held less than the payout amount at the last account balance read",
 	PAYOUT_NOT_AUTHORIZED: "The payout authorization check refused this request",
 	PAYOUT_AMOUNT_ABOVE_LIMIT:
 		"The payout amount is above the largest single payout the merchant allows",
 	PAYOUT_DAILY_LIMIT_EXCEEDED:
 		"The payout would take the payouts created in the last 24 hours above the daily limit",
-	ACCOUNT_BALANCE_INITIATOR_NOT_CONFIGURED:
-		"Account Balance queries need a Daraja initiator name and a security credential; neither is configured",
 	PRICE_NOT_RECURRING:
 		"Price has no recurring billing cadence. Subscription items require recurring or metered prices.",
 	SUBSCRIPTION_ITEM_HAS_USAGE:

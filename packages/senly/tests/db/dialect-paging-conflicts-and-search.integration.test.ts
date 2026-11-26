@@ -26,6 +26,7 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -39,7 +40,7 @@ interface Backend {
 	internal: InternalAdapter;
 }
 
-const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 const TIED_ROWS = 5_000;
 const PAGE_SIZE = 100;
 const CONCURRENCY = 6;
@@ -96,7 +97,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				await pg.pool.query(
 					`insert into events
 					   (id, type, data, api_version, idempotency_key, delivery_count, created_at)
-					 select gen_random_uuid(), 'customer.created', '{}', '2026-08-27',
+					 select gen_random_uuid(), 'customer.created', '{}', '2026-11-26',
 					        'tied-' || n, 0, $1
 					 from generate_series(1, ${TIED_ROWS}) as n`,
 					[tiedAt],
@@ -108,7 +109,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					randomUUID(),
 					"customer.created",
 					"{}",
-					"2026-08-27",
+					"2026-11-26",
 					`tied-${from + offset}`,
 					0,
 					tiedAt,

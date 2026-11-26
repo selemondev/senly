@@ -481,9 +481,13 @@ export const createCreditNote = async (
 			}
 
 			if (request.outcome === CreditNoteOutcome.REFUND) {
+				const intentProvider = paymentIntent
+					? ((await internalAdapter.findPaymentIntentPayer(paymentIntent.id))
+							?.provider ?? "DARAJA")
+					: null;
 				if (
 					paymentIntent?.status !== PaymentIntentStatus.SUCCEEDED ||
-					paymentIntent.provider !== "DARAJA"
+					intentProvider !== "DARAJA"
 				) {
 					throw new ApiError(
 						`Invoice ${request.invoice_id} has no succeeded M-PESA payment to refund.`,
@@ -506,7 +510,7 @@ export const createCreditNote = async (
 				}
 				const step = providerAmountStep(
 					writer.paymentRegistry?.router(),
-					paymentIntent.provider,
+					intentProvider,
 					paymentIntent.currency,
 				);
 				if (
@@ -515,7 +519,7 @@ export const createCreditNote = async (
 				) {
 					throw new ApiError(
 						`M-PESA reverses whole shillings only: credit note amount ${amounts.amount} must be a multiple of ${step}, or the full refundable ${refundable}.`,
-						"REFUND_AMOUNT_NOT_WHOLE_SHILLINGS",
+						"REFUND_AMOUNT_OFF_STEP",
 						400,
 					);
 				}

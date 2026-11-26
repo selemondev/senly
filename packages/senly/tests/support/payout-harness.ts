@@ -144,7 +144,7 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 	const logged = { warn: [] as unknown[], error: [] as unknown[] };
 	let failAdd: ((name: string) => boolean) | null = null;
 	const options: Record<string, unknown> = {
-		version: "2026-08-27",
+		version: "2026-11-26",
 		redis: {
 			get: async (key: string) => redisStore.get(key) ?? null,
 			set: async (key: string, value: unknown) => {
@@ -169,7 +169,7 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 
 	const context = {
 		options,
-		version: "2026-08-27",
+		version: "2026-11-26",
 		appName: "test",
 		baseURL: "https://merchant.example.com",
 		tunnelURL: "",

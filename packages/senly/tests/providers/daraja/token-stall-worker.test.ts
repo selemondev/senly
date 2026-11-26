@@ -14,7 +14,11 @@ import type {
 	PaymentIntentResponse,
 	RefundResponse,
 } from "@/core/db/adapters/internal/adapter-types";
-import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PaymentAttemptRecord,
+	PaymentContext,
+} from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type {
 	InternalQueues,
@@ -112,14 +116,16 @@ describe("a token stall under the real Daraja breaker", () => {
 			status: PaymentIntentStatus.PROCESSING,
 			amount: 100,
 			currency: Currency.KES,
-			phone_number: "254712345678",
-			last_error: null,
-			provider_metadata: {},
-			provider_transaction_id: null,
+			latest_attempt: null,
+			next_action: null,
 		} satisfies Fake<PaymentIntentResponse>;
 		const adapter = claim.withInitiationClaim({
 			updates,
 			findPaymentIntentById: async () => structuredClone(intent),
+			findPaymentIntentPayer: async () => ({
+				phone_number: "254712345678",
+				provider: "DARAJA",
+			}),
 			updatePaymentIntent: async (_id, data) => {
 				updates.push(recordedUpdate.parse(data));
 				Object.assign(intent, data);
@@ -212,7 +218,28 @@ describe("a token stall under the real Daraja breaker", () => {
 			findPaymentIntentById: async () => ({
 				id: "pi_1",
 				amount: 100,
-				provider_transaction_id: "ws_CO_1",
+			}),
+			findLatestPaymentAttempts: async () =>
+				new Map<string, PaymentAttemptRecord>([
+					[
+						"pi_1",
+						partialFake<PaymentAttemptRecord>({
+							id: "pat_1",
+							payment_intent_id: "pi_1",
+							provider: "DARAJA",
+							network: "mpesa",
+							flow: "PUSH_PROMPT",
+							status: "SUCCEEDED",
+							provider_reference: "ws_CO_1",
+							payer_type: "phone",
+							payer_identifier: "254712345678",
+							raw: { provider_receipt_number: "MPESA12345" },
+						}),
+					],
+				]),
+			findPaymentIntentPayer: async () => ({
+				phone_number: "254712345678",
+				provider: "DARAJA",
 			}),
 			findRefundsByPaymentIntent: async () => [],
 			sumReversedShillingsByPaymentIntent: async () => 0,
@@ -238,7 +265,7 @@ describe("a token stall under the real Daraja breaker", () => {
 				partialFake<PaymentContext>({ paymentRegistry }),
 				adapter,
 				db,
-				"2026-08-27",
+				"2026-11-26",
 				breakers,
 				() => darajaAdapter,
 			)

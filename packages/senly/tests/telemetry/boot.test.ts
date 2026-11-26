@@ -36,7 +36,7 @@ const context = (
 	overrides: { id?: string; adapterOptions?: unknown; version?: string } = {},
 ) => ({
 	adapter: { id: overrides.id ?? "drizzle", options: overrides.adapterOptions },
-	version: overrides.version ?? "2026-08-27",
+	version: overrides.version ?? "2026-11-26",
 	paymentRegistry: createTestPaymentRegistry(),
 });
 
@@ -106,7 +106,7 @@ describe("coreBootProperties", () => {
 			database: "postgres",
 			databaseDriver: "pg",
 			redis: "ioredis",
-			apiVersion: "2026-08-27",
+			apiVersion: "2026-11-26",
 			providers: ["daraja"],
 			plugins: ["better-auth", "tunnel", "custom"],
 			features: {

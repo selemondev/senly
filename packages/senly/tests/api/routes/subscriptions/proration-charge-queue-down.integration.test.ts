@@ -157,8 +157,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const noop = () => {};
 			// SAFETY: the auto-charge reads only these context fields.
 			const context = {
-				options: { version: "2026-08-27" },
-				version: "2026-08-27",
+				options: { version: "2026-11-26" },
+				version: "2026-11-26",
 				appName: "test",
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
@@ -208,8 +208,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const noop = () => {};
 			// SAFETY: the auto-charge reads only these context fields and calls only payment.add.
 			const context = {
-				options: { version: "2026-08-27" },
-				version: "2026-08-27",
+				options: { version: "2026-11-26" },
+				version: "2026-11-26",
 				appName: "test",
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
@@ -272,8 +272,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			};
 			// SAFETY: the auto-charge reads only these context fields and calls only payment.add.
 			const context = {
-				options: { version: "2026-08-27" },
-				version: "2026-08-27",
+				options: { version: "2026-11-26" },
+				version: "2026-11-26",
 				appName: "test",
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",

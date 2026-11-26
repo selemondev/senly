@@ -49,13 +49,17 @@ describe("the running pin", () => {
 	});
 });
 
-describe("the single release", () => {
-	it("records every table as sourced from 2026-08-27", () => {
+describe("the 2026-11-26 release layer", () => {
+	it("records events and event_object_sequences from 2026-11-26 and unchanged tables from 2026-08-27", () => {
 		const resolved = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION);
-		for (const sourceVersion of Object.values(
+		for (const [tableName, sourceVersion] of Object.entries(
 			resolved.sourceVersionByTableName,
 		)) {
-			expect(sourceVersion).toBe("2026-08-27");
+			if (tableName === "events" || tableName === "event_object_sequences") {
+				expect(sourceVersion, tableName).toBe("2026-11-26");
+			} else {
+				expect(sourceVersion, tableName).toBe("2026-08-27");
+			}
 		}
 	});
 

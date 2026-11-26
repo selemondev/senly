@@ -61,8 +61,8 @@ describe.skipIf(skip !== null)(
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			context = {
-				options: { version: "2026-08-27" },
-				version: "2026-08-27",
+				options: { version: "2026-11-26" },
+				version: "2026-11-26",
 				appName: "test",
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
@@ -188,7 +188,7 @@ describe.skipIf(skip !== null)(
 					subscription.id,
 					null,
 					{
-						apiVersion: "2026-08-27",
+						apiVersion: "2026-11-26",
 						requestId: "subscription-cancel-effects-test",
 						audit: { actor_type: AuditActor.API },
 					},
@@ -425,7 +425,7 @@ describe.skipIf(skip !== null)(
 				const [invoice] = await invoicesOf(subscription.id);
 				if (!invoice) throw new Error("no first invoice");
 				await kit.pool.query(
-					"insert into events (id, type, data, object_type, object_id, api_version, idempotency_key) values ($1, 'invoice.voided', '{}', 'invoice', $2, '2026-08-27', $3)",
+					"insert into events (id, type, data, object_type, object_id, api_version, idempotency_key) values ($1, 'invoice.voided', '{}', 'invoice', $2, '2026-11-26', $3)",
 					[randomUUID(), invoice.id, `invoice.voided:${invoice.id}`],
 				);
 

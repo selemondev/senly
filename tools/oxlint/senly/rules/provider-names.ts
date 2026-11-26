@@ -61,7 +61,6 @@ const SOURCE_FILE =
 	/(?:^|\/)(packages\/(?:senly|shared|errors|email)\/src)\/(.+\.tsx?)$/;
 
 const LOCKED_PATHS = [
-	"packages/senly/src/schemas/versions/2026-08-27/",
 	"packages/senly/src/schema-registry/versions/",
 	"packages/senly/src/generated/drizzle/",
 ];

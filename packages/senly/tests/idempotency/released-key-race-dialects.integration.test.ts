@@ -16,6 +16,7 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import {
 	createTestDatabase,
 	integrationUnavailableReason as pgUnavailableReason,
@@ -48,7 +49,7 @@ const storeFor = (
 	teardown: () => Promise<void>,
 ): Store => {
 	// SAFETY: the idempotency store reads only the version from options.
-	const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+	const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 	// SAFETY: the drizzle factory returns the adapter for these options.
 	const adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
 	return { adapter, internalAdapter: createInternalAdapter(adapter), teardown };

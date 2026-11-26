@@ -51,8 +51,8 @@ describe.skipIf(skip !== null)(
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			context = {
-				options: { version: "2026-08-27", redis },
-				version: "2026-08-27",
+				options: { version: "2026-11-26", redis },
+				version: "2026-11-26",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				logger: {

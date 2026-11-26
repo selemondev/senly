@@ -273,8 +273,11 @@ describe.skipIf(skip !== null)(
 			);
 			await drainCallbacks(stk.checkoutRequestId);
 			const intent = await kit.internalAdapter.findPaymentIntentById(stk.id);
+			const attempt = (
+				await kit.internalAdapter.findLatestPaymentAttempts([stk.id])
+			).get(stk.id);
 			expect(intent?.status).toBe(PaymentIntentStatus.SUCCEEDED);
-			expect(stkReceiptNumber(intent!)).toBeNull();
+			expect(stkReceiptNumber(attempt!)).toBeNull();
 			return intent!;
 		};
 
@@ -317,7 +320,9 @@ describe.skipIf(skip !== null)(
 				outcome,
 				receipts: rows.map((row) => row.payment_intent_id),
 				receiptOnIntent: stkReceiptNumber(
-					(await kit.internalAdapter.findPaymentIntentById(stk.id))!,
+					(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
+						stk.id,
+					)!,
 				),
 			}).toEqual({
 				outcome: "ok",
@@ -352,7 +357,9 @@ describe.skipIf(skip !== null)(
 			expect({
 				receipts: rows.map((row) => row.payment_intent_id),
 				receiptOnIntent: stkReceiptNumber(
-					(await kit.internalAdapter.findPaymentIntentById(stk.id))!,
+					(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
+						stk.id,
+					)!,
 				),
 			}).toEqual({ receipts: [stk.id], receiptOnIntent: "QKUPPER001" });
 		});
@@ -437,7 +444,9 @@ describe.skipIf(skip !== null)(
 				expect({
 					receipts: rows.map((row) => row.payment_intent_id),
 					receiptOnIntent: stkReceiptNumber(
-						(await kit.internalAdapter.findPaymentIntentById(stk.id))!,
+						(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
+							stk.id,
+						)!,
 					),
 				}).toEqual(
 					claimed
@@ -635,9 +644,12 @@ describe.skipIf(skip !== null)(
 			);
 
 			const stored = await kit.internalAdapter.findPaymentIntentById(intent.id);
+			const attempt = (
+				await kit.internalAdapter.findLatestPaymentAttempts([intent.id])
+			).get(intent.id);
 			expect({
 				status: stored?.status,
-				reference: stored?.provider_transaction_id,
+				reference: attempt?.provider_reference ?? null,
 			}).toEqual({
 				status: PaymentIntentStatus.CANCELED,
 				reference: "ws_CO_after_cancel",

@@ -68,7 +68,7 @@ const buildContext = (
 	internalAdapter: Partial<PaymentContext["internalAdapter"]>,
 ) =>
 	({
-		options: { version: "2026-08-27" },
+		options: { version: "2026-11-26" },
 		secret: "instance-secret-with-plenty-of-entropy-0123456789",
 		baseURL: "https://merchant.example.com",
 		internalAdapter: internalAdapter as PaymentContext["internalAdapter"],

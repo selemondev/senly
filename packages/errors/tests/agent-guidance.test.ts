@@ -16,7 +16,13 @@ import {
 import type { AgentGuidance, ErrorGuidance } from "../src/types/index.js";
 import { MPESA_DEFINITIONS } from "./fixtures/mpesa-definitions.js";
 
-const RETRIES = ["same_request", "new_payment", "after_wait", "none"];
+const RETRIES = [
+	"same_request",
+	"new_attempt",
+	"new_request",
+	"after_wait",
+	"none",
+];
 const BANNED = /customer to|ask the|tell the|check their/i;
 
 const expectCompleteAgent = (agent: AgentGuidance, code: string) => {
@@ -61,7 +67,7 @@ describe("error guidance", () => {
 	});
 
 	it.each([
-		["insufficient_funds", "new_payment", true],
+		["insufficient_funds", "new_attempt", true],
 		["rate_limit_exceeded", "after_wait", false],
 		["provider_unavailable", "after_wait", false],
 		["invalid_credentials", "none", false],
@@ -79,12 +85,12 @@ describe("error guidance", () => {
 			guidanceForErrorCode("customer_unreachable", MPESA_ERROR_SOURCE),
 		).toEqual({
 			action:
-				"Show the customer message on the checkout screen and offer a new payment.",
+				"Show the customer message on the checkout screen and offer a new attempt.",
 			agent: {
-				retry: "new_payment",
+				retry: "new_attempt",
 				needs_customer: true,
 				instruction:
-					"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents when the buyer asks to pay again.",
+					"Confirm a new attempt on this payment intent with POST /payment_intents/:id/confirm when the buyer asks to pay again.",
 			},
 		});
 		expect(guidanceForErrorCode("customer_unreachable")).toBeUndefined();

@@ -27,6 +27,7 @@ import {
 	type IntentPatch,
 	withInitiationClaim,
 } from "@/test-support/initiation-claim";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 type InitiationJob = {
@@ -237,8 +238,8 @@ beforeEach(() => {
 	internalAdapter.addInvoice("tokenA");
 	internalAdapter.addInvoice("tokenB");
 	context = {
-		options: { version: "2026-08-27", redis: redis as unknown as RedisClient },
-		version: "2026-08-27",
+		options: { version: "2026-11-26", redis: partialFake<RedisClient>(redis) },
+		version: "2026-11-26",
 		appName: "test",
 		baseURL: "https://merchant.example.com",
 		adapter: {

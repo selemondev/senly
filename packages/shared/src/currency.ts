@@ -10,6 +10,8 @@ export const Currency = {
 	USD: "USD",
 } as const satisfies { [Code in Currency]: Code };
 
+export const DEFAULT_CURRENCY: Currency = Currency.KES;
+
 export const isCurrency = (currency: string): currency is Currency =>
 	Object.hasOwn(CURRENCY_EXPONENTS, currency);
 

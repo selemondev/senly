@@ -26,6 +26,7 @@ import type {
 	EmailJobData,
 	InternalQueues,
 } from "@/core/types/queues.interface";
+import { partialFake } from "@/test-support/partial-fake";
 
 const GOLDEN = new URL("./golden/", import.meta.url);
 const TIME_ZONE = "Africa/Nairobi";
@@ -73,25 +74,18 @@ const invoice = {
 const failed = {
 	id: "pi_01939f2e-8c1d-7a3b-9d4e-0123456789ad",
 	status: "FAILED",
-	provider: "DARAJA",
 	amount: 135_000,
 	currency: "KES",
 	completed_at: null,
-	provider_metadata: { checkout_request_id: "ws_CO_011120260810" },
 } as PaymentIntentResponse;
 
 // SAFETY: the payment lines read only these payment intent fields.
 const paid = {
 	id: "pi_01939f2e-8c1d-7a3b-9d4e-0123456789ae",
 	status: "SUCCEEDED",
-	provider: "DARAJA",
 	amount: 135_000,
 	currency: "KES",
 	completed_at: unix("2026-11-02T08:15:00Z"),
-	provider_metadata: {
-		checkout_request_id: "ws_CO_021120260815",
-		provider_receipt_number: "SGH7X2K9QZ",
-	},
 } as PaymentIntentResponse;
 
 // SAFETY: the document reads only the customer's billing time zone.
@@ -100,6 +94,22 @@ const customer = {
 	email: "amina@example.test",
 	time_zone: TIME_ZONE,
 } as CustomerResponse;
+
+const paidAttemptMap = (
+	network: string | null = null,
+): Map<string, PaymentAttemptRecord> => {
+	const attempt = partialFake<PaymentAttemptRecord>({
+		status: "SUCCEEDED",
+		provider: "DARAJA",
+		raw: {
+			checkout_request_id: "ws_CO_021120260815",
+			provider_receipt_number: "SGH7X2K9QZ",
+		},
+	});
+	// SAFETY: tests exercise both populated and null network values on PaymentAttemptRecord.
+	attempt.network = network as string;
+	return new Map([[paid.id, attempt]]);
+};
 
 const context: DocumentContext = {
 	appName: "Acme Cloud",
@@ -119,7 +129,7 @@ const context: DocumentContext = {
 		findCustomerById: async () => customer,
 		findSubscriptionById: async () => null,
 		findPaymentIntentsByInvoice: async () => [failed, paid],
-		findLatestPaymentAttempts: async () => new Map(),
+		findLatestPaymentAttempts: async () => paidAttemptMap(),
 	},
 };
 
@@ -144,7 +154,7 @@ const enqueuePaidJob = async (
 			findCustomerById: async () => customer,
 			ensureInvoicePaymentToken: async () => "pay_9QZ2fK7xLm",
 			findPaymentIntentsByInvoice: async () => [...intents],
-			findLatestPaymentAttempts: async () => new Map(),
+			findLatestPaymentAttempts: async () => paidAttemptMap(),
 		},
 	};
 	await enqueueInvoicePaidEmail(paidContext, invoice.id);
@@ -192,13 +202,7 @@ describe("a KES 1,500 Pro invoice with SAVE10, paid by M-PESA", () => {
 });
 
 const settledOn = (network: string): Map<string, PaymentAttemptRecord> =>
-	new Map([
-		[
-			paid.id,
-			// SAFETY: the payment lines read only the attempt's status and network.
-			{ status: "SUCCEEDED", network } as PaymentAttemptRecord,
-		],
-	]);
+	paidAttemptMap(network);
 
 const twoNetworks = [
 	{ id: "mpesa", name: "M-PESA", provider: "DARAJA" },
@@ -219,10 +223,9 @@ describe("paymentLines", () => {
 							id: "pi_01939f2e-8c1d-7a3b-9d4e-0123456789af",
 							amount: 20_000,
 							completed_at: unix("2026-11-01T12:00:00Z"),
-							provider_metadata: null,
 						},
 					],
-					findLatestPaymentAttempts: async () => new Map(),
+					findLatestPaymentAttempts: async () => paidAttemptMap(),
 				},
 			},
 			invoice,
@@ -259,7 +262,7 @@ describe("paymentLines", () => {
 
 	test("prints neutral wording when neither a stored network nor a single provider network resolves", async () => {
 		const texts = await Promise.all(
-			[new Map(), settledOn("unknown")].map(async (attempts) => {
+			[paidAttemptMap(), settledOn("unknown")].map(async (attempts) => {
 				const [line] = await paymentLines(
 					{
 						networkDirectory: twoNetworks,
@@ -310,7 +313,7 @@ describe("paymentLines", () => {
 
 	test("resolveEmailJobPaymentLines backfills missing payment_lines and avoids re-querying when already populated", async () => {
 		const findIntents = vi.fn(async () => [failed, paid]);
-		const findAttempts = vi.fn(async () => new Map());
+		const findAttempts = vi.fn(async () => paidAttemptMap());
 		const deps = {
 			context: { networkDirectory: readNetworkDirectory() },
 			internalAdapter: {

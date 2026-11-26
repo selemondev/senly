@@ -1,9 +1,14 @@
+import { EventsEnum } from "@senly/shared";
+import * as z from "zod";
+
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { getCurrentAdapter, runWithTransaction } from "@/core/context";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
 import {
 	createTimestampPair,
 	integerDecimal,
 } from "@/core/db/adapters/internal/adapter-shared";
+import { paymentAttemptResponse } from "@/core/db/adapters/internal/responses/billing";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { attemptWindowAt } from "@/core/payments/attempts/windows";
 import type {
@@ -16,6 +21,7 @@ import type {
 	DbPaymentAttempt,
 	DbPaymentIntent,
 } from "@/core/types/db/schema/db";
+import { DEFAULT_VERSION } from "@/core/utils/version";
 
 type PaymentAttemptsMethodKeys =
 	| "createPaymentAttempt"
@@ -136,9 +142,55 @@ export const createPaymentAttemptsMethods = (
 		findOne,
 		guardPaymentInstanceMode,
 		internalAdapter,
+		options: adapterOptions,
 		update,
 		stampTestOnTwinSettle,
 	} = ctx;
+
+	const emitAttemptEvent = async (
+		type:
+			| typeof EventsEnum.PAYMENT_ATTEMPT_CREATED
+			| typeof EventsEnum.PAYMENT_ATTEMPT_SUCCEEDED
+			| typeof EventsEnum.PAYMENT_ATTEMPT_FAILED
+			| typeof EventsEnum.PAYMENT_ATTEMPT_SUPERSEDED,
+		attempt: PaymentAttemptRecord,
+	) => {
+		const serialized = paymentAttemptResponse(
+			attempt,
+			adapterOptions.paymentErrorRegistry?.(),
+		);
+		const apiVersion = adapterOptions.apiVersion ?? DEFAULT_VERSION;
+		const idempotencyKey = generateEventIdempotencyKey(
+			type,
+			`${stripPrefix(attempt.id)}:${attempt.status}`,
+		);
+		if (type === EventsEnum.PAYMENT_ATTEMPT_FAILED) {
+			const failedData = {
+				payment_attempt: serialized,
+				// SAFETY: PaymentAttemptResponse["last_error"] matches the payment_attempt.failed event error schema.
+				error: serialized.last_error as never,
+			};
+			const created = await internalAdapter.createEvent({
+				type,
+				data: failedData,
+				object_type: "payment_attempt",
+				object_id: attempt.id,
+				api_version: apiVersion,
+				idempotency_key: idempotencyKey,
+			});
+			await adapterOptions.onInternalEventCreated?.(created);
+			return;
+		}
+		const created = await internalAdapter.createEvent({
+			type,
+			data: { payment_attempt: serialized },
+			object_type: "payment_attempt",
+			object_id: attempt.id,
+			api_version: apiVersion,
+			idempotency_key: idempotencyKey,
+		});
+		await adapterOptions.onInternalEventCreated?.(created);
+	};
 
 	const windowStart = async (paymentIntentId: string): Promise<Date> => {
 		const intent = await findOne("payment_intents", [
@@ -175,10 +227,28 @@ export const createPaymentAttemptsMethods = (
 								options.window,
 							)
 						: null;
+					const expiresAt = window?.expires_at ?? rest.expires_at ?? null;
+					const parsedNextAction = z
+						.looseObject({
+							expires_at: z.number().nullable().optional(),
+						})
+						.safeParse(rest.next_action);
+					const nextAction =
+						parsedNextAction.success &&
+						(parsedNextAction.data.expires_at === undefined ||
+							parsedNextAction.data.expires_at === null)
+							? {
+									...parsedNextAction.data,
+									expires_at: expiresAt
+										? Math.floor(expiresAt.getTime() / 1000)
+										: null,
+								}
+							: rest.next_action;
 					const attempt = paymentAttemptRecord(
 						await create("payment_attempts", {
 							...rest,
-							expires_at: window?.expires_at ?? rest.expires_at,
+							next_action: nextAction,
+							expires_at: expiresAt,
 							watch_until: window?.watch_until ?? rest.watch_until,
 							asset_amount: asset_amount.toString(),
 							asset_offset: asset_offset?.toString(),
@@ -190,8 +260,20 @@ export const createPaymentAttemptsMethods = (
 						attempt.payment_intent_id,
 						attempt.id,
 					);
+					await emitAttemptEvent(EventsEnum.PAYMENT_ATTEMPT_CREATED, attempt);
 					if (SETTLED[attempt.status]) {
+						await emitAttemptEvent(
+							EventsEnum.PAYMENT_ATTEMPT_SUCCEEDED,
+							attempt,
+						);
 						await stampTestOnTwinSettle(attempt.payment_intent_id);
+					} else if (attempt.status === "FAILED") {
+						await emitAttemptEvent(EventsEnum.PAYMENT_ATTEMPT_FAILED, attempt);
+					} else if (attempt.status === "SUPERSEDED") {
+						await emitAttemptEvent(
+							EventsEnum.PAYMENT_ATTEMPT_SUPERSEDED,
+							attempt,
+						);
 					}
 					return attempt;
 				},
@@ -296,6 +378,21 @@ export const createPaymentAttemptsMethods = (
 				);
 				if (!row) return null;
 				const attempt = paymentAttemptRecord(row);
+				if (existing && existing.status !== attempt.status) {
+					if (SETTLED[attempt.status]) {
+						await emitAttemptEvent(
+							EventsEnum.PAYMENT_ATTEMPT_SUCCEEDED,
+							attempt,
+						);
+					} else if (attempt.status === "FAILED") {
+						await emitAttemptEvent(EventsEnum.PAYMENT_ATTEMPT_FAILED, attempt);
+					} else if (attempt.status === "SUPERSEDED") {
+						await emitAttemptEvent(
+							EventsEnum.PAYMENT_ATTEMPT_SUPERSEDED,
+							attempt,
+						);
+					}
+				}
 				if (SETTLED[attempt.status]) {
 					await stampTestOnTwinSettle(attempt.payment_intent_id);
 				}

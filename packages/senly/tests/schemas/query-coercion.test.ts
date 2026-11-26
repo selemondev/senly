@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type * as z from "zod";
 
-import { CheckoutSessionListRequestSchema } from "@/core/schemas/versions/2026-08-27/api";
-import { customerListSchema } from "@/core/schemas/versions/2026-08-27/api/customer.schema";
-import { EventListRequestSchema } from "@/core/schemas/versions/2026-08-27/api/event.schema";
+import { CheckoutSessionListRequestSchema } from "@/core/schemas/versions/2026-11-26/api";
+import { customerListSchema } from "@/core/schemas/versions/2026-11-26/api/customer.schema";
+import { EventListRequestSchema } from "@/core/schemas/versions/2026-11-26/api/event.schema";
 
 const COERCED_QUERY_SCHEMAS: [string, z.ZodTypeAny][] = [
 	["checkout sessions", CheckoutSessionListRequestSchema],

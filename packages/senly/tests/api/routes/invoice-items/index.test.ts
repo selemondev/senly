@@ -40,8 +40,8 @@ const result = {
 };
 const context = (methods: Partial<PaymentContext["internalAdapter"]>) =>
 	({
-		options: { version: "2026-08-27" },
-		version: "2026-08-27",
+		options: { version: "2026-11-26" },
+		version: "2026-11-26",
 		baseURL: "https://example.test",
 		adapter: {
 			transaction: async <R>(run: (trx: Record<string, never>) => Promise<R>) =>

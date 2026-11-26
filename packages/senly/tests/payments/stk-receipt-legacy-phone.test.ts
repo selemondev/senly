@@ -41,7 +41,7 @@ describe("matching a pulled receipt to an intent stored with a phone number that
 			// SAFETY: the claim never reaches the adapter because no receipt matches.
 			{} as DBAdapter,
 			intent,
-			{ apiVersion: "2026-08-27" },
+			{ apiVersion: "2026-11-26" },
 		);
 
 		expect(resolved).toBeNull();

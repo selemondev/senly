@@ -136,7 +136,7 @@ describe.skipIf(skip !== null)("accrual postings (real PostgreSQL)", () => {
 					intent,
 				);
 				await applySucceededPaymentToInvoice(kit.internalAdapter, succeeded, {
-					apiVersion: "2026-08-27",
+					apiVersion: "2026-11-26",
 					requestId: "test",
 					refundUnapplied: true,
 				});
@@ -417,7 +417,7 @@ describe.skipIf(skip !== null)("accrual postings (real PostgreSQL)", () => {
 		await kit.internalAdapter.voidInvoice(stripPrefix(seeded.invoice.id));
 		await kit.internalAdapter.returnAppliedInvoiceBalance(
 			stripPrefix(seeded.invoice.id),
-			{ apiVersion: "2026-08-27" },
+			{ apiVersion: "2026-11-26" },
 		);
 
 		expect(await balances()).toMatchObject({
@@ -464,7 +464,7 @@ describe.skipIf(skip !== null)("accrual postings (real PostgreSQL)", () => {
 				outcome: CreditNoteOutcome.REDUCE_AMOUNT_DUE,
 			},
 			{
-				apiVersion: "2026-08-27",
+				apiVersion: "2026-11-26",
 				audit: { actor_type: AuditActor.SYSTEM },
 			},
 		);

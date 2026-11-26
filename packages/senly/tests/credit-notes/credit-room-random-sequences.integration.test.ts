@@ -34,7 +34,7 @@ import {
 } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
-const VERSION = "2026-08-27";
+const VERSION = "2026-11-26";
 const TOTAL = 174_000;
 const TAX = 24_000;
 const RUNS = 1_000;

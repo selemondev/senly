@@ -6,11 +6,13 @@ import {
 } from "@senly/machines";
 import type { Currency } from "@senly/shared";
 import {
+	EventsEnum,
 	LedgerAccount,
 	LedgerDirection,
 	PaymentIntentStatus,
 } from "@senly/shared";
 
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
@@ -19,7 +21,8 @@ import {
 	integerDecimalString,
 } from "@/core/db/adapters/internal/adapter-shared";
 import { paymentReceiptResponse } from "@/core/db/adapters/internal/responses/billing";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { describePaymentReceipt } from "@/core/payments/credit-payment-receipt";
 import {
 	paymentReceiptStatusOf,
 	type ReceiptLinks,
@@ -30,6 +33,7 @@ import type {
 	PaymentReceiptInsert,
 } from "@/core/types/context";
 import type { DbPaymentReceipt } from "@/core/types/db/schema/db";
+import { DEFAULT_VERSION } from "@/core/utils/version";
 
 type PaymentReceiptsMethodKeys =
 	| "createPaymentReceipt"
@@ -154,8 +158,64 @@ export const createPaymentReceiptsMethods = (
 		findMany,
 		findOne,
 		guardPaymentInstanceMode,
+		internalAdapter,
+		options: adapterOptions,
 		update,
 	} = ctx;
+
+	const emitReceiptLifecycleEvent = async (
+		row: DbPaymentReceipt,
+		status: PaymentReceiptStatus,
+	) => {
+		const eventMap: Partial<
+			Record<
+				PaymentReceiptStatus,
+				| typeof EventsEnum.PAYMENT_RECEIPT_DETECTED
+				| typeof EventsEnum.PAYMENT_RECEIPT_HELD
+				| typeof EventsEnum.PAYMENT_RECEIPT_SETTLED
+				| typeof EventsEnum.PAYMENT_RECEIPT_NEEDS_REVIEW
+				| typeof EventsEnum.PAYMENT_RECEIPT_DROPPED
+			>
+		> = {
+			DETECTED: EventsEnum.PAYMENT_RECEIPT_DETECTED,
+			HELD: EventsEnum.PAYMENT_RECEIPT_HELD,
+			SETTLED: EventsEnum.PAYMENT_RECEIPT_SETTLED,
+			NEEDS_REVIEW: EventsEnum.PAYMENT_RECEIPT_NEEDS_REVIEW,
+			DROPPED: EventsEnum.PAYMENT_RECEIPT_DROPPED,
+		};
+		const eventType = eventMap[status];
+		if (!eventType) return;
+		const receiptView = await describePaymentReceipt(adapter, row);
+		const apiVersion = adapterOptions.apiVersion ?? DEFAULT_VERSION;
+		const idempotencyKey = generateEventIdempotencyKey(
+			eventType,
+			`${stripPrefix(row.id)}:${status}`,
+		);
+		if (eventType === EventsEnum.PAYMENT_RECEIPT_NEEDS_REVIEW) {
+			const created = await internalAdapter.createEvent({
+				type: eventType,
+				data: {
+					payment_receipt: receiptView,
+					review_reason: row.review_reason ?? null,
+				},
+				object_type: "payment_receipt",
+				object_id: addPrefix("payment_receipts", row.id),
+				api_version: apiVersion,
+				idempotency_key: idempotencyKey,
+			});
+			await adapterOptions.onInternalEventCreated?.(created);
+			return;
+		}
+		const created = await internalAdapter.createEvent({
+			type: eventType,
+			data: { payment_receipt: receiptView },
+			object_type: "payment_receipt",
+			object_id: addPrefix("payment_receipts", row.id),
+			api_version: apiVersion,
+			idempotency_key: idempotencyKey,
+		});
+		await adapterOptions.onInternalEventCreated?.(created);
+	};
 
 	const resolveIntentClearingCreatedAt = async (
 		paymentIntentId: string | null | undefined,
@@ -181,11 +241,13 @@ export const createPaymentReceiptsMethods = (
 			});
 		}
 		const timestamps = createTimestampPair();
-		const status = paymentReceiptStatusOf({
-			matched_invoice_id: receipt.matched_invoice_id ?? null,
-			payment_intent_id: receipt.payment_intent_id ?? null,
-			raw_payload: receipt.raw_payload,
-		});
+		const status =
+			receipt.status ??
+			paymentReceiptStatusOf({
+				matched_invoice_id: receipt.matched_invoice_id ?? null,
+				payment_intent_id: receipt.payment_intent_id ?? null,
+				raw_payload: receipt.raw_payload,
+			});
 		const resolvedSettledAt =
 			status === "SETTLED"
 				? (receipt.settled_at ??
@@ -239,6 +301,7 @@ export const createPaymentReceiptsMethods = (
 				receipt.payment_intent_id,
 			);
 		}
+		await emitReceiptLifecycleEvent(result, status);
 		return paymentReceiptResponse(result);
 	};
 
@@ -316,6 +379,11 @@ export const createPaymentReceiptsMethods = (
 					},
 				);
 				const finalRow = settled ?? row;
+				if (settled && settled.status !== row.status) {
+					// SAFETY: payment_receipts.status is constrained to the PaymentReceiptStatus enum.
+					const nextStatus = settled.status as PaymentReceiptStatus;
+					await emitReceiptLifecycleEvent(settled, nextStatus);
+				}
 				if (receipt.payment_intent_id) {
 					await recordAllocationIfIntentSucceeded(
 						finalRow,
@@ -371,17 +439,29 @@ export const createPaymentReceiptsMethods = (
 					async () => ({ provider: row.provider, network: row.network }),
 				);
 				const { settled_at: requestedSettledAt, ...updateFields } = data;
+				const patch =
+					updateFields.status === undefined
+						? {
+								...updateFields,
+								...copiedColumns(updateFields),
+								...settlement(row, updateFields, requestedSettledAt),
+							}
+						: {
+								...updateFields,
+								...copiedColumns(updateFields),
+							};
 				const result = await update(
 					"payment_receipts",
 					[{ field: "id", value: receiptId }],
-					{
-						...updateFields,
-						...copiedColumns(updateFields),
-						...settlement(row, updateFields, requestedSettledAt),
-					},
+					patch,
 				);
 				if (!result) {
 					throw new Error(`Payment receipt ${receiptId} not found`);
+				}
+				if (result.status !== row.status) {
+					// SAFETY: payment_receipts.status is constrained to the PaymentReceiptStatus enum.
+					const nextStatus = result.status as PaymentReceiptStatus;
+					await emitReceiptLifecycleEvent(result, nextStatus);
 				}
 				return paymentReceiptResponse(result);
 			}),
@@ -420,6 +500,11 @@ export const createPaymentReceiptsMethods = (
 					[{ field: "id", value: receiptId }],
 					{ ...data, ...copiedColumns(data), ...settlement(row, data) },
 				);
+				if (updated && updated.status !== row.status) {
+					// SAFETY: payment_receipts.status is constrained to the PaymentReceiptStatus enum.
+					const nextStatus = updated.status as PaymentReceiptStatus;
+					await emitReceiptLifecycleEvent(updated, nextStatus);
+				}
 				return updated ? paymentReceiptResponse(updated) : null;
 			}),
 
@@ -512,6 +597,11 @@ export const createPaymentReceiptsMethods = (
 					},
 				);
 				if (result) {
+					if (result.status !== row.status) {
+						// SAFETY: payment_receipts.status is constrained to the PaymentReceiptStatus enum.
+						const nextStatus = result.status as PaymentReceiptStatus;
+						await emitReceiptLifecycleEvent(result, nextStatus);
+					}
 					await recordAllocationIfIntentSucceeded(result, paymentIntentId);
 				}
 				return result ? paymentReceiptResponse(result) : null;
@@ -536,6 +626,11 @@ export const createPaymentReceiptsMethods = (
 					[{ field: "id", value: receiptId }],
 					{ ...move, review_reason: reason },
 				);
+				if (result && result.status !== row.status) {
+					// SAFETY: payment_receipts.status is constrained to the PaymentReceiptStatus enum.
+					const nextStatus = result.status as PaymentReceiptStatus;
+					await emitReceiptLifecycleEvent(result, nextStatus);
+				}
 				return result ? paymentReceiptResponse(result) : null;
 			}),
 	};

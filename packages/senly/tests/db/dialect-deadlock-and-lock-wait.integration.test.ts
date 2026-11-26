@@ -26,6 +26,7 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -45,7 +46,7 @@ interface Adversary {
 	finish(): Promise<void>;
 }
 
-const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 const DEADLOCK_CODES = ["ER_LOCK_DEADLOCK", "40P01"];
 
 const codesOf = (error: unknown): string[] => {

@@ -10,8 +10,10 @@ export const agentRetryLabel = (agent: PaymentErrorAgent): string => {
 	switch (agent.retry) {
 		case "same_request":
 			return "Retry the same request";
-		case "new_payment":
-			return "Start a new payment";
+		case "new_attempt":
+			return "Start a new payment attempt";
+		case "new_request":
+			return "Start a new request";
 		case "after_wait":
 			return agent.waitSeconds === null
 				? "Retry after a wait"

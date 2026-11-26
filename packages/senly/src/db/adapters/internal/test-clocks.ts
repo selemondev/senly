@@ -249,10 +249,14 @@ export const createTestClocksMethods = (
 				};
 			}),
 
-		takeTestClockOutcome: (id, kind) =>
+		takeTestClockOutcome: (id, kind, network) =>
 			changeTestClockJson(id, (clock) => {
 				const queue = outcomeQueueOf(clock);
-				const index = queue.findIndex((entry) => entry.kind === kind);
+				const index = queue.findIndex(
+					(entry) =>
+						entry.kind === kind &&
+						(network === undefined || entry.network === network),
+				);
 				if (index === -1) return { result: null };
 				return {
 					patch: { outcome_queue: queue.toSpliced(index, 1) },
@@ -876,7 +880,7 @@ export const createTestClocksMethods = (
 							onClock,
 							{ field: "status", value: RefundStatus.PROCESSING },
 						])
-					).map(refundResponse);
+					).map((row) => refundResponse(row));
 					const refundCheck = earliestDue(
 						processingRefunds.flatMap((refund) => {
 							const pushedAt =
@@ -951,7 +955,7 @@ export const createTestClocksMethods = (
 							onClock,
 							{ field: "status", value: PayoutStatus.PROCESSING },
 						])
-					).map(payoutResponse);
+					).map((row) => payoutResponse(row));
 					const payoutCheck = earliestDue(
 						processingPayouts.flatMap((payout) => {
 							const pushedAt = isPayoutStatusCheckDue(payout)

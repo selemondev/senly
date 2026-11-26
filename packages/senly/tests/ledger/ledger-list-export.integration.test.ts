@@ -85,8 +85,8 @@ describe.skipIf(skip !== null)(
 			kit = await createTestDatabase();
 			// SAFETY: the two routes read only the adapter from the context.
 			context = {
-				options: { version: "2026-08-27" },
-				version: "2026-08-27",
+				options: { version: "2026-11-26" },
+				version: "2026-11-26",
 				appName: "test",
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
@@ -284,11 +284,11 @@ describe.skipIf(skip !== null)(
 
 			const byAccount = await list({
 				limit: 100,
-				account: "MPESA_CLEARING",
+				account: "PROVIDER_CLEARING",
 			});
 			expect(byAccount.data.map((entry) => entry.id)).toEqual(clearing);
 			expect(
-				byAccount.data.every((entry) => entry.account === "MPESA_CLEARING"),
+				byAccount.data.every((entry) => entry.account === "PROVIDER_CLEARING"),
 			).toBe(true);
 
 			const dayTwo = (BASE + 86_400_000) / 1000;
@@ -349,7 +349,7 @@ describe.skipIf(skip !== null)(
 			)!;
 			await expect(
 				list({
-					account: "MPESA_CLEARING",
+					account: "PROVIDER_CLEARING",
 					starting_after: publicId(revenueCursor.id),
 				}),
 			).rejects.toMatchObject({ cause: { statusCode: 400 } });
@@ -415,14 +415,14 @@ describe.skipIf(skip !== null)(
 			expect(csv.split("\r\n")).toHaveLength(2);
 		});
 
-		test("ledger balances on 2026-08-27 publish provider clearing as MPESA_CLEARING", async () => {
+		test("ledger balances on 2026-11-26 publish provider-neutral account names", async () => {
 			await entries25();
 			const body = BalancesBodySchema.parse(
 				await (await callRoute(balancesRoute, {})).json(),
 			);
 			expect(body.currency).toBe("KES");
 			expect(body.data.map((entry) => entry.account)).toEqual([
-				"MPESA_CLEARING",
+				"PROVIDER_CLEARING",
 				"CUSTOMER_RECEIVABLE",
 				"REVENUE",
 				"DEFERRED_REVENUE",
@@ -430,13 +430,13 @@ describe.skipIf(skip !== null)(
 				"CREDITS_LIABILITY",
 				"VAT_PAYABLE",
 				"CUSTOMER_BALANCE",
-				"MPESA_B2C_UTILITY",
+				"PROVIDER_PAYOUT_FLOAT",
 				"PAYOUTS_PAYABLE",
-				"MPESA_FEES",
+				"PROVIDER_FEES",
 				"ROUNDING_DIFFERENCES",
 			]);
 			expect(body.data[0]).toEqual({
-				account: "MPESA_CLEARING",
+				account: "PROVIDER_CLEARING",
 				debit: 1_300,
 				credit: 0,
 				net: -1_300,

@@ -59,7 +59,7 @@ const portalPaymentMethodView = (
 	id: method.id,
 	object: "payment_method",
 	provider: method.provider,
-	phone_number: method.phone_number ? maskPhoneNumber(method.phone_number) : "",
+	phone_number: method.payer?.display ?? "",
 	is_default: method.id === defaultId,
 });
 
@@ -276,17 +276,18 @@ export const payPortalInvoice = async (
 		throw error;
 	}
 
-	const defaultMethod = customer.default_payment_method
-		? await ctx.context.internalAdapter.findPaymentMethodById(
+	const defaultMethodPayer = customer.default_payment_method
+		? await ctx.context.internalAdapter.findPaymentMethodPayer(
 				customer.default_payment_method,
 			)
 		: null;
+	const defaultPhone =
+		defaultMethodPayer?.payer?.type === "phone"
+			? defaultMethodPayer.payer.value
+			: undefined;
 	const phoneNumber = requirePaymentPhoneNumber({
 		phone_number:
-			body.phone_number ??
-			(defaultMethod?.phone_number || undefined) ??
-			customer.phone_number ??
-			undefined,
+			body.phone_number ?? defaultPhone ?? customer.phone_number ?? undefined,
 	});
 
 	const attempt = await startInvoiceTokenPayment(ctx, invoice, phoneNumber, {
@@ -651,9 +652,7 @@ const makeDefaultPaymentMethod = async (
 				changes: {
 					after: {
 						id: method.id,
-						phone_number: method.phone_number
-							? maskPhoneNumber(method.phone_number)
-							: "",
+						phone_number: method.payer?.display ?? "",
 					},
 				},
 				portal_action: options.portalAction,

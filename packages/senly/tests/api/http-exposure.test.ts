@@ -58,7 +58,7 @@ const PUBLIC_ROUTES = [
 	"POST /test_clocks",
 	"POST /test_clocks/:id/advance",
 	"POST /test_clocks/:id/outcomes",
-	"POST /test_clocks/:id/paybill",
+	"POST /test_clocks/:id/transfers",
 ];
 
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -78,7 +78,7 @@ const plugins: SenlyPlugin[] = [
 
 // SAFETY: getRouterEndpoints reads only options and pluginNamespaces.
 const context = {
-	options: { appName: "Acme", version: "2026-08-27" },
+	options: { appName: "Acme", version: "2026-11-26" },
 	pluginNamespaces: Object.fromEntries(
 		plugins.map((plugin) => [
 			pluginIdToNamespace(plugin.id),

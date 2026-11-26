@@ -101,7 +101,7 @@ const call = async (
 	try {
 		const response = (await endpoint({
 			headers: new Headers(),
-			context: { options: { version: "2026-08-27" } },
+			context: { options: { version: "2026-11-26" } },
 			asResponse: true,
 		})) as Response;
 		// SAFETY: both endpoints answer `{ customer }` with a nullable customer.
@@ -240,7 +240,7 @@ describe("better-auth subject-updated webhook changes the email only when the bo
 		await endpoint({
 			body: { auth_subject_id: "auth_wanjiku", name: "Wanjiku", ...body },
 			headers: new Headers(),
-			context: { options: { version: "2026-08-27" } },
+			context: { options: { version: "2026-11-26" } },
 		});
 		const { syncSubject } = plugin.jobs(webhookCtx);
 		for (const payload of queued) {
