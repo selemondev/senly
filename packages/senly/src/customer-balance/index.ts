@@ -40,7 +40,10 @@ import {
 	withRoundingReturned,
 } from "@/core/ledger";
 import { ledgerNetwork } from "@/core/payments/ledger-network";
-import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
+import {
+	defaultAmountStep,
+	quantizeToAmountStep,
+} from "@/core/payments/money-scale";
 import type {
 	CustomerBalanceTransactionListResponse,
 	CustomerBalanceTransactionResponse,
@@ -110,6 +113,7 @@ export interface CreditBalanceInput {
 	metadata?: Metadata;
 	fundedByProvider?: LedgerNetwork;
 	effectiveAt?: Date | null;
+	settlementStep?: number;
 }
 
 export interface DebitBalanceInput {
@@ -697,18 +701,20 @@ const creditPosting = (
 					`A ${input.type} balance movement requires fundedByProvider.`,
 				);
 			}
-			return ({ currency }) =>
-				balanceFundedPosting({
+			return ({ currency }) => {
+				const step = input.settlementStep ?? defaultAmountStep(currency);
+				return balanceFundedPosting({
 					amount: input.amount,
 					currency,
 					network,
 					settlementExcess:
-						quantizeToShillingMinorUnits(input.amount) - input.amount,
+						quantizeToAmountStep(input.amount, step) - input.amount,
 					sourceId: paymentIntentId,
 					transactionId:
 						input.transactionId && stripPrefix(input.transactionId),
 					effectiveAt: input.effectiveAt,
 				});
+			};
 		}
 		case "ADJUSTMENT":
 			return ({ id, currency }) =>

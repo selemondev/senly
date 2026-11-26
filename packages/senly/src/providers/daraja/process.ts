@@ -42,19 +42,19 @@ import {
 	type ReceiptAdapterHint,
 	type ReceiptMatchStep,
 } from "@/core/payments/match-receipt";
-import {
-	isWholeShillingAmount,
-	KES_MINOR_UNITS_PER_SHILLING,
-	DARAJA_MAX_TRANSACTION_MINOR_UNITS,
-	minorUnitsToShillingText,
-	quantizeToShillingMinorUnits,
-} from "@/core/payments/money-scale";
 import { isUnverifiedPaymentReceipt } from "@/core/payments/payment-receipt-state";
 import {
 	providerCallbackIdField,
 	transactionStatusResultFields,
 } from "@/core/payments/provider-metadata";
 import { publishAccountBalanceUpdated } from "@/core/payouts/account-balance-event";
+import {
+	DARAJA_MAX_TRANSACTION_MINOR_UNITS,
+	isWholeShillingAmount,
+	KES_MINOR_UNITS_PER_SHILLING,
+	minorUnitsToShillingText,
+	quantizeToShillingMinorUnits,
+} from "@/core/providers/daraja/money-scale";
 import {
 	darajaOptions,
 	type DarajaOptions,
@@ -330,7 +330,9 @@ const isPayableC2BAmount = (
 ) =>
 	invoice.status === InvoiceStatus.OPEN &&
 	isWholeShillingAmount(amount) &&
-	checkInvoicePaymentAmount(context.options, invoice, amount).ok;
+	checkInvoicePaymentAmount(context.options, invoice, amount, {
+		step: KES_MINOR_UNITS_PER_SHILLING,
+	}).ok;
 
 const isPayableTopUpAmount = (amount: number) =>
 	isWholeShillingAmount(amount) &&

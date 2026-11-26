@@ -291,6 +291,10 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			instanceSecret: options.secret,
 			discountStacking: resolveDiscountStacking(options),
 			runningPaymentMode: () => ctx.paymentRegistry.activation?.mode ?? "none",
+			amountRules: (currency) =>
+				ctx.paymentRegistry.router().amountRules(currency),
+			amountRulesForProvider: (provider, currency) =>
+				ctx.paymentRegistry.router().amountRulesForProvider(provider, currency),
 			vatBasis: getVatBasis(options),
 		},
 	);

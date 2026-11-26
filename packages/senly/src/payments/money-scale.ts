@@ -1,56 +1,71 @@
 import { ApiError } from "@senly/errors";
-import { currencyExponent } from "@senly/shared";
+import {
+	currencyExponent,
+	formatMoney,
+	money,
+	parseCurrency,
+} from "@senly/shared";
+
+import { PUBLISHED_CURRENCY } from "@/core/schemas/versions/2026-08-27/api/published-currency";
 
 import { fromBaseUnits } from "./asset-amount";
 import type { ProviderAsset } from "./contract";
-import type { AmountRules } from "./payment-method-router";
+import type { AmountRules, PaymentMethodRouter } from "./payment-method-router";
 
-export const KES_MINOR_UNITS_PER_SHILLING = 100;
+export const defaultAmountStep = (currency: string): number =>
+	currency === PUBLISHED_CURRENCY ? 10 ** currencyExponent(currency) : 1;
 
-/** Rounds up so a sub-shilling remainder never requests less than is owed. */
-export const minorUnitsToShillings = (minorUnits: number): number =>
-	Math.ceil(minorUnits / KES_MINOR_UNITS_PER_SHILLING);
-
-export const shillingsToMinorUnits = (shillings: number): number =>
-	Math.round(shillings * KES_MINOR_UNITS_PER_SHILLING);
-
-export const isWholeShillingAmount = (minorUnits: number): boolean =>
-	Number.isInteger(minorUnits) &&
-	minorUnits % KES_MINOR_UNITS_PER_SHILLING === 0;
-
-export const minorUnitsToShillingText = (minorUnits: number): string =>
-	isWholeShillingAmount(minorUnits)
-		? String(minorUnits / KES_MINOR_UNITS_PER_SHILLING)
-		: (minorUnits / KES_MINOR_UNITS_PER_SHILLING).toFixed(2);
-
-export const quantizeToShillingMinorUnits = (minorUnits: number): number =>
-	shillingsToMinorUnits(minorUnitsToShillings(minorUnits));
-
-export const DARAJA_MAX_TRANSACTION_MINOR_UNITS =
-	250_000 * KES_MINOR_UNITS_PER_SHILLING;
-
-export const refuseAmountNotWholeShillings = (
-	minorUnits: number,
-	subject = "Amount",
-): void => {
-	if (!isWholeShillingAmount(minorUnits)) {
-		throw new ApiError(
-			`${subject} is ${minorUnits} minor units (KES ${minorUnitsToShillingText(minorUnits)}), but M-PESA charges whole shillings; use a multiple of ${KES_MINOR_UNITS_PER_SHILLING} minor units`,
-			"INVALID_AMOUNT",
-			400,
-			{ param: "amount", amount: minorUnits },
-		);
+export const providerAmountStep = (
+	router:
+		| Pick<PaymentMethodRouter, "amountRulesForProvider">
+		| null
+		| undefined,
+	provider: string | undefined,
+	currency: string | undefined,
+): number => {
+	if (!currency) return 100;
+	if (provider && router) {
+		const rules = router.amountRulesForProvider(provider, currency);
+		if (rules) return rules.step;
 	}
+	return defaultAmountStep(currency);
 };
+
+export const isOnAmountStep = (minorUnits: number, step: number): boolean =>
+	Number.isSafeInteger(minorUnits) &&
+	Number.isSafeInteger(step) &&
+	step > 0 &&
+	minorUnits % step === 0;
+
+export const minorUnitsToStepUnits = (
+	minorUnits: number,
+	step: number,
+): number => Math.ceil(minorUnits / step);
+
+export const stepUnitsToMinorUnits = (units: number, step: number): number =>
+	Math.round(units * step);
+
+export const quantizeToAmountStep = (
+	minorUnits: number,
+	step: number,
+): number =>
+	stepUnitsToMinorUnits(minorUnitsToStepUnits(minorUnits, step), step);
+
+export const floorToAmountStep = (minorUnits: number, step: number): number =>
+	Math.floor(minorUnits / step) * step;
 
 export const refuseAmountOffStep = (
 	minorUnits: number,
 	currency: string,
 	rules: AmountRules,
+	subject = "Amount",
 ): void => {
-	if (!Number.isSafeInteger(minorUnits) || minorUnits % rules.step !== 0) {
+	if (!isOnAmountStep(minorUnits, rules.step)) {
+		const formatted = Number.isSafeInteger(minorUnits)
+			? ` (${formatMoney(money(minorUnits, parseCurrency(currency)))})`
+			: "";
 		throw new ApiError(
-			`Amount is ${minorUnits} minor units, but payments in ${currency} take a multiple of ${rules.step} minor units`,
+			`${subject} is ${minorUnits} minor units${formatted}, but payments in ${currency} take a multiple of ${rules.step} minor units`,
 			"INVALID_AMOUNT",
 			400,
 			{ param: "amount", amount: minorUnits, step: rules.step },
@@ -102,9 +117,4 @@ export const refuseUnchargeableAmount = (
 			},
 		);
 	}
-};
-
-export const minorUnitsToWholeShillings = (minorUnits: number): number => {
-	refuseAmountNotWholeShillings(minorUnits);
-	return minorUnits / KES_MINOR_UNITS_PER_SHILLING;
 };

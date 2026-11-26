@@ -1,14 +1,19 @@
 import { ApiError } from "@senly/errors";
-import type { Currency } from "@senly/shared";
+import {
+	type Currency,
+	formatMoney,
+	money,
+	parseCurrency,
+} from "@senly/shared";
 
 import { moneyOptionForCurrency } from "@/core/init/money-options";
 import {
-	isWholeShillingAmount,
-	KES_MINOR_UNITS_PER_SHILLING,
-	minorUnitsToShillingText,
-	quantizeToShillingMinorUnits,
-	refuseAmountNotWholeShillings,
+	defaultAmountStep,
+	isOnAmountStep,
+	quantizeToAmountStep,
+	refuseAmountOffStep,
 } from "@/core/payments/money-scale";
+import type { AmountRules } from "@/core/payments/payment-method-router";
 import { PUBLISHED_CURRENCY } from "@/core/schemas/versions/2026-08-27/api/published-currency";
 import type { SenlyOptions } from "@/core/types/init";
 
@@ -29,6 +34,21 @@ export type InvoicePaymentAmountCheck =
 
 type PartialPaymentOptions = Pick<SenlyOptions, "invoices">;
 
+type PartialPaymentInvoice = {
+	amount_due: number;
+	currency?: Currency;
+	partial_payments: string | null;
+};
+
+const currencyOf = (
+	invoice: Pick<PartialPaymentInvoice, "currency">,
+): Currency => invoice.currency ?? PUBLISHED_CURRENCY;
+
+const rulesFor = (
+	invoice: Pick<PartialPaymentInvoice, "currency">,
+	rules?: AmountRules,
+): AmountRules => rules ?? { step: defaultAmountStep(currencyOf(invoice)) };
+
 export const partialPaymentsAllowed = (
 	options: PartialPaymentOptions,
 	invoice: { partial_payments: string | null },
@@ -40,42 +60,43 @@ export const partialPaymentsAllowed = (
 export const minimumPartialPayment = (
 	options: PartialPaymentOptions,
 	currency: Currency = PUBLISHED_CURRENCY,
+	rules?: AmountRules,
 ): number => {
 	const configured = moneyOptionForCurrency(
 		options.invoices?.minimumPartialPayment,
 		currency,
 	);
-	const floor =
-		currency === PUBLISHED_CURRENCY ? KES_MINOR_UNITS_PER_SHILLING : 1;
+	const floor = rules?.step ?? defaultAmountStep(currency);
 	return Math.max(configured ?? floor, floor);
 };
 
 export const minimumInvoicePayment = (
 	options: PartialPaymentOptions,
-	invoice: {
-		amount_due: number;
-		partial_payments: string | null;
-		currency?: Currency;
-	},
-): number =>
-	partialPaymentsAllowed(options, invoice)
+	invoice: PartialPaymentInvoice,
+	rules?: AmountRules,
+): number => {
+	const currency = currencyOf(invoice);
+	const resolvedRules = rulesFor(invoice, rules);
+	return partialPaymentsAllowed(options, invoice)
 		? Math.min(
-				minimumPartialPayment(options, invoice.currency ?? PUBLISHED_CURRENCY),
+				minimumPartialPayment(options, currency, resolvedRules),
 				invoice.amount_due,
 			)
 		: invoice.amount_due;
+};
 
 export const checkInvoicePaymentAmount = (
 	options: PartialPaymentOptions,
-	invoice: {
-		amount_due: number;
-		partial_payments: string | null;
-		currency?: Currency;
-	},
+	invoice: PartialPaymentInvoice,
 	amount: number,
+	rules?: AmountRules,
 ): InvoicePaymentAmountCheck => {
-	const currency = invoice.currency ?? PUBLISHED_CURRENCY;
-	const fullAmount = quantizeToShillingMinorUnits(invoice.amount_due);
+	const currency = currencyOf(invoice);
+	const resolvedRules = rulesFor(invoice, rules);
+	const fullAmount = quantizeToAmountStep(
+		invoice.amount_due,
+		resolvedRules.step,
+	);
 	if (amount === invoice.amount_due || amount === fullAmount) {
 		return { ok: true, partial: false };
 	}
@@ -85,10 +106,10 @@ export const checkInvoicePaymentAmount = (
 	if (!partialPaymentsAllowed(options, invoice)) {
 		return { ok: false, reason: "partial_payments_disallowed" };
 	}
-	if (!isWholeShillingAmount(amount)) {
+	if (!isOnAmountStep(amount, resolvedRules.step)) {
 		return { ok: false, reason: "not_whole_shillings" };
 	}
-	if (amount < minimumPartialPayment(options, currency)) {
+	if (amount < minimumPartialPayment(options, currency, resolvedRules)) {
 		return { ok: false, reason: "below_minimum" };
 	}
 	return { ok: true, partial: true };
@@ -97,7 +118,7 @@ export const checkInvoicePaymentAmount = (
 const AMOUNT_REFUSAL_MESSAGE: Record<InvoicePaymentAmountRefusal, string> = {
 	not_positive_integer: "is not a positive integer in minor units",
 	exceeds_amount_due: "is more than the invoice's amount_due",
-	not_whole_shillings: "is not a whole number of shillings",
+	not_whole_shillings: "is not a multiple of the currency's payment step",
 	below_minimum: "is below the smallest partial payment",
 	partial_payments_disallowed:
 		"is less than amount_due, and this invoice takes only full payments",
@@ -105,14 +126,10 @@ const AMOUNT_REFUSAL_MESSAGE: Record<InvoicePaymentAmountRefusal, string> = {
 
 const invoicePaymentAmountError = (
 	options: PartialPaymentOptions,
-	invoice: {
-		id: string;
-		amount_due: number;
-		partial_payments: string | null;
-		currency?: Currency;
-	},
+	invoice: { id: string } & PartialPaymentInvoice,
 	requested: unknown,
 	reason: InvoicePaymentAmountRefusal,
+	rules?: AmountRules,
 ) =>
 	new ApiError(
 		`Amount ${JSON.stringify(requested)} for invoice '${invoice.id}' ${AMOUNT_REFUSAL_MESSAGE[reason]}.`,
@@ -122,7 +139,7 @@ const invoicePaymentAmountError = (
 			reason,
 			amount: requested,
 			amount_due: invoice.amount_due,
-			minimum: minimumInvoicePayment(options, invoice),
+			minimum: minimumInvoicePayment(options, invoice, rules),
 			partial_payments: partialPaymentsAllowed(options, invoice)
 				? "allowed"
 				: "disallowed",
@@ -131,17 +148,17 @@ const invoicePaymentAmountError = (
 
 export const requireInvoicePaymentAmount = (
 	options: PartialPaymentOptions,
-	invoice: {
-		id: string;
-		amount_due: number;
-		partial_payments: string | null;
-		currency?: Currency;
-	},
+	invoice: { id: string } & PartialPaymentInvoice,
 	requested: unknown,
+	rules?: AmountRules,
 ): number => {
+	const currency = currencyOf(invoice);
+	const resolvedRules = rulesFor(invoice, rules);
 	if (requested === undefined || requested === null) {
-		refuseAmountNotWholeShillings(
+		refuseAmountOffStep(
 			invoice.amount_due,
+			currency,
+			resolvedRules,
 			`The amount due on invoice '${invoice.id}'`,
 		);
 		return invoice.amount_due;
@@ -156,11 +173,14 @@ export const requireInvoicePaymentAmount = (
 			invoice,
 			requested,
 			"not_positive_integer",
+			resolvedRules,
 		);
 	}
 	if (requested === invoice.amount_due) {
-		refuseAmountNotWholeShillings(
+		refuseAmountOffStep(
 			invoice.amount_due,
+			currency,
+			resolvedRules,
 			`The amount due on invoice '${invoice.id}'`,
 		);
 		return invoice.amount_due;
@@ -171,14 +191,20 @@ export const requireInvoicePaymentAmount = (
 			invoice,
 			requested,
 			"exceeds_amount_due",
+			resolvedRules,
 		);
 	}
-	const check = checkInvoicePaymentAmount(options, invoice, requested);
+	const check = checkInvoicePaymentAmount(
+		options,
+		invoice,
+		requested,
+		resolvedRules,
+	);
 	if (check.ok) {
 		const remainder = invoice.amount_due - requested;
-		if (!isWholeShillingAmount(remainder)) {
+		if (!isOnAmountStep(remainder, resolvedRules.step)) {
 			throw new ApiError(
-				`Paying ${requested} on invoice '${invoice.id}' leaves ${remainder} minor units (KES ${minorUnitsToShillingText(remainder)}) due, but M-PESA charges whole shillings; pay the whole amount due or an amount that leaves a multiple of ${KES_MINOR_UNITS_PER_SHILLING}`,
+				`Paying ${requested} on invoice '${invoice.id}' leaves ${remainder} minor units (${formatMoney(money(remainder, parseCurrency(currency)))}) due, which is not a multiple of ${resolvedRules.step}; pay the whole amount due or an amount that leaves a multiple of ${resolvedRules.step}`,
 				"INVALID_AMOUNT",
 				400,
 				{
@@ -191,5 +217,11 @@ export const requireInvoicePaymentAmount = (
 		}
 		return requested;
 	}
-	throw invoicePaymentAmountError(options, invoice, requested, check.reason);
+	throw invoicePaymentAmountError(
+		options,
+		invoice,
+		requested,
+		check.reason,
+		resolvedRules,
+	);
 };

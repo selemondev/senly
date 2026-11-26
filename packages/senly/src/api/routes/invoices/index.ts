@@ -230,7 +230,7 @@ const invoiceExample = {
 	amount_due: 250000,
 	amount_remaining: 250000,
 	partial_payments: null,
-	currency: "KES",
+	currency: PUBLISHED_CURRENCY,
 	customer_name: "Amina Wanjiru",
 	customer_email: "amina.wanjiru@example.co.ke",
 	customer_phone: "+254712345678",
@@ -243,7 +243,7 @@ const invoiceExample = {
 			quantity: 1,
 			unit_amount: 250000,
 			amount: 250000,
-			currency: "KES",
+			currency: PUBLISHED_CURRENCY,
 			period: {
 				start: 1756290000,
 				end: 1758968400,
@@ -1447,6 +1447,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					ctx.context.options,
 					existing,
 					amount,
+					ctx.context.paymentRegistry.router().amountRules(existing.currency),
 				);
 
 				const customer = await ctx.context.internalAdapter.findCustomerById(
@@ -1542,6 +1543,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 											apiVersion: ctx.context.version,
 											requestId: ctx.context.requestId ?? "",
 											refundUnapplied: false,
+											paymentRegistry: ctx.context.paymentRegistry,
 										},
 									),
 								{ requireTransaction: true },
@@ -1697,6 +1699,9 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 											ctx.context.options,
 											current,
 											amount,
+											ctx.context.paymentRegistry
+												.router()
+												.amountRules(current.currency),
 										);
 
 										const open = (

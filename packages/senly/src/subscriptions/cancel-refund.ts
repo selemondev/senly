@@ -1,7 +1,5 @@
 import { CodedError } from "@senly/errors";
 
-import { KES_MINOR_UNITS_PER_SHILLING } from "@/core/payments/money-scale";
-
 export const PRORATION_REFUND_NOT_AVAILABLE_MESSAGE =
 	"No payment for the current period has a refundable cash balance. Cancel with refund: false to credit the unused time to the customer balance.";
 
@@ -16,6 +14,7 @@ export interface CancelRefundSource {
 	provider: string;
 	refundable: number;
 	intentRemaining: number;
+	step?: number;
 }
 
 export interface CancelRefundSplit {
@@ -33,10 +32,11 @@ export const splitCancelCredit = (
 	for (const source of sources) {
 		if (remaining <= 0) break;
 		const wanted = Math.min(remaining, source.refundable);
+		const step = source.step ?? 100;
 		const amount =
 			wanted === source.intentRemaining || source.provider !== "DARAJA"
 				? wanted
-				: wanted - (wanted % KES_MINOR_UNITS_PER_SHILLING);
+				: wanted - (wanted % step);
 		if (amount <= 0) continue;
 		refunds.push({ paymentIntentId: source.paymentIntentId, amount });
 		remaining -= amount;

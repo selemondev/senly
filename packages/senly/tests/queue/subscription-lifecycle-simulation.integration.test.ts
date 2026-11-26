@@ -24,7 +24,7 @@ import {
 
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
+import { quantizeToShillingMinorUnits } from "@/core/providers/daraja/money-scale";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,

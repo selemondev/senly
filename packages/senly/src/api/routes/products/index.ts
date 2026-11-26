@@ -53,6 +53,7 @@ import {
 	productListRequestSchema,
 	productRetrieveRequestSchema,
 	productUpdateRequestSchema,
+	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import { validateDunningOverride } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
@@ -251,7 +252,10 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 													maximum: 2147483647,
 												},
 												meter_id: { type: "string" },
-												currency: { type: "string", enum: ["KES"] },
+												currency: {
+													type: "string",
+													enum: [PUBLISHED_CURRENCY],
+												},
 												type: {
 													type: "string",
 													enum: ["ONE_TIME", "RECURRING", "METERED"],
@@ -659,7 +663,10 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 													maximum: 2147483647,
 												},
 												meter_id: { type: "string" },
-												currency: { type: "string", enum: ["KES"] },
+												currency: {
+													type: "string",
+													enum: [PUBLISHED_CURRENCY],
+												},
 												type: {
 													type: "string",
 													enum: ["ONE_TIME", "RECURRING", "METERED"],

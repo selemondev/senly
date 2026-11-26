@@ -260,7 +260,8 @@ describe.skipIf(skip !== null)(
 			);
 			expect(prompts).toEqual([]);
 			expect(warnings).toContainEqual({
-				message: "Auto-charge refused: invoice amount is not whole shillings",
+				message:
+					"Auto-charge refused: invoice amount is not on the currency step",
 				detail: expect.objectContaining({
 					code: "invalid_amount",
 					amount_due: VAT_TOTAL,

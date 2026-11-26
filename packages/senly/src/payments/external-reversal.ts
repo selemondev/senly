@@ -28,7 +28,7 @@ import type {
 	TransactionResponse,
 } from "@/core/schemas";
 import { computeRefundableAmount } from "@/core/schemas";
-import type { InternalAdapter } from "@/core/types/context";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
 export type ExternalReversalInput = {
@@ -54,7 +54,11 @@ export const recordExternalReversal = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	input: ExternalReversalInput,
-	writer: { apiVersion: string; requestId?: string | null },
+	writer: {
+		apiVersion: string;
+		requestId?: string | null;
+		paymentRegistry?: PaymentContext["paymentRegistry"];
+	},
 ): Promise<ExternalReversal> =>
 	runWithTransaction(
 		adapter,
@@ -233,7 +237,13 @@ export const recordExternalReversal = async (
 						)
 					: null;
 
-			await postSettledRefund(adapter, internalAdapter, refund, fromBalance);
+			await postSettledRefund(
+				adapter,
+				internalAdapter,
+				refund,
+				fromBalance,
+				writer.paymentRegistry,
+			);
 
 			const requestId = writer.requestId ?? undefined;
 			const createdEvent = await internalAdapter.createEvent({

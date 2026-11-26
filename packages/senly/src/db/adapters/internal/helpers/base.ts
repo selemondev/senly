@@ -30,6 +30,11 @@ import {
 	type LineTaxCalculator,
 	type VatBasis,
 } from "@/core/ledger/tax-allocation";
+import { defaultAmountStep } from "@/core/payments/money-scale";
+import type {
+	AmountRules,
+	ProviderAmountRules,
+} from "@/core/payments/payment-method-router";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import type { InternalAdapter, SweepPage } from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
@@ -49,6 +54,11 @@ export type InternalAdapterOptions = {
 	instanceSecret?: string | undefined;
 	discountStacking?: DiscountStackingConfig | undefined;
 	runningPaymentMode?: () => "live" | "test" | "none";
+	amountRules?: (currency: string) => AmountRules;
+	amountRulesForProvider?: (
+		provider: string,
+		currency: string,
+	) => ProviderAmountRules | null;
 	vatBasis?: VatBasis;
 };
 
@@ -57,6 +67,17 @@ export const createBaseHelpers = (
 	options: InternalAdapterOptions,
 	internalAdapter: InternalAdapter,
 ) => {
+	const amountRules =
+		options.amountRules ??
+		((currency: string): AmountRules => ({
+			step: defaultAmountStep(currency),
+		}));
+
+	const amountRulesForProvider =
+		options.amountRulesForProvider ??
+		((_provider: string, _currency: string): ProviderAmountRules | null =>
+			null);
+
 	const defaultBillingTimeZone = resolveBillingTimeZone({
 		defaultTimeZone: options.defaultBillingTimeZone,
 	});
@@ -240,6 +261,8 @@ export const createBaseHelpers = (
 		INVOICE_LINE_BATCH,
 		adapter,
 		afterSweepCursor,
+		amountRules,
+		amountRulesForProvider,
 		billingThresholds,
 		count,
 		countBy,

@@ -28,7 +28,9 @@ import {
 	CheckoutSessionStatus,
 	CollectionMethod,
 	EventsEnum,
+	formatMoney,
 	InvoiceStatus,
+	money,
 	PaymentIntentStatus,
 	ProrationBehavior,
 	ProviderCallbackOutcome,
@@ -156,10 +158,11 @@ import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { recordCallbackOutcome } from "@/core/payments/inbound/callback-log";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
 import {
-	isWholeShillingAmount,
-	minorUnitsToShillingText,
-	quantizeToShillingMinorUnits,
-	shillingsToMinorUnits,
+	defaultAmountStep,
+	isOnAmountStep,
+	providerAmountStep,
+	quantizeToAmountStep,
+	stepUnitsToMinorUnits,
 } from "@/core/payments/money-scale";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import { isClaimableReceipt } from "@/core/payments/payment-receipt-state";
@@ -532,14 +535,31 @@ export const storedProviderPayload = async (
 	return serializeProviderPayload(stored?.body ?? summary);
 };
 
+const amountStepFor = (
+	registry: ProviderRegistry | undefined,
+	currency: string | undefined,
+): number =>
+	currency
+		? (registry?.router().amountRules(currency).step ??
+			defaultAmountStep(currency))
+		: 100;
+
 const recordVerifiedStkReceipt = (
 	internalAdapter: InternalAdapter,
 	paymentIntent: PaymentIntentResponse,
 	receiptNumber: string,
+	paymentRegistry?: ProviderRegistry,
 ) => {
 	const completedAt =
 		paymentIntent.completed_at ?? Math.floor(now().getTime() / 1000);
-	const charged = quantizeToShillingMinorUnits(paymentIntent.amount);
+	const charged = quantizeToAmountStep(
+		paymentIntent.amount,
+		providerAmountStep(
+			paymentRegistry?.router(),
+			paymentIntent.provider,
+			paymentIntent.currency,
+		),
+	);
 	return internalAdapter.recordPushPromptReceipt({
 		provider: "DARAJA",
 		provider_transaction_id: receiptNumber,
@@ -1322,7 +1342,12 @@ const storeVerifiedStkReceipt = async (
 					paymentIntent.id,
 					receipt,
 				);
-				await recordVerifiedStkReceipt(internalAdapter, updated, receipt);
+				await recordVerifiedStkReceipt(
+					internalAdapter,
+					updated,
+					receipt,
+					context.paymentRegistry,
+				);
 			}
 			return updated;
 		},
@@ -1794,11 +1819,19 @@ const STK_RECEIPT_LAG_SECONDS = 10 * 60;
 const lockBalanceCreditedStkReceipt = async (
 	internalAdapter: InternalAdapter,
 	paymentIntent: PaymentIntentResponse,
+	paymentRegistry?: ProviderRegistry,
 ) => {
 	const receipts = await internalAdapter.findPaymentReceiptsByReference({
 		provider: "DARAJA",
 		payment_reference: stkAccountReference(paymentIntent),
-		amount: quantizeToShillingMinorUnits(paymentIntent.amount),
+		amount: quantizeToAmountStep(
+			paymentIntent.amount,
+			providerAmountStep(
+				paymentRegistry?.router(),
+				paymentIntent.provider,
+				paymentIntent.currency,
+			),
+		),
 		recorded_from: paymentIntent.created_at - STK_RECEIPT_LEAD_SECONDS,
 		recorded_to: Math.floor(now().getTime() / 1000) + STK_RECEIPT_LAG_SECONDS,
 	});
@@ -1925,7 +1958,14 @@ const confirmStkCallbackWithDaraja = async (
 		provider_transaction_id: data.provider_transaction_id,
 		result_code: darajaSucceeded ? 0 : providerResultCode(resultCode),
 		result_description: queryResult.ResultDesc,
-		amount: quantizeToShillingMinorUnits(paymentIntent.amount),
+		amount: quantizeToAmountStep(
+			paymentIntent.amount,
+			providerAmountStep(
+				context.paymentRegistry?.router(),
+				paymentIntent.provider,
+				paymentIntent.currency,
+			),
+		),
 		provider_payload: { ...queryResult },
 	});
 	return false;
@@ -1948,7 +1988,15 @@ const settlePaymentCallback = async (
 
 	if (
 		success &&
-		!isCallbackAmountAcceptable(paymentIntent.amount, data.amount)
+		!isCallbackAmountAcceptable(
+			paymentIntent.amount,
+			data.amount,
+			providerAmountStep(
+				context.paymentRegistry?.router(),
+				paymentIntent.provider,
+				paymentIntent.currency,
+			),
+		)
 	) {
 		context.logger.warn(
 			"Refusing to settle STK callback: reported amount is missing or does not match the requested amount",
@@ -2026,6 +2074,7 @@ const settlePaymentCallback = async (
 							: await lockBalanceCreditedStkReceipt(
 									internalAdapter,
 									paymentIntent,
+									context.paymentRegistry,
 								);
 						if (paymentIntent.invoice_id) {
 							await internalAdapter.lockInvoiceWithOwners(
@@ -2191,6 +2240,7 @@ const settlePaymentCallback = async (
 									apiVersion,
 									requestId: `cb:${data.provider_transaction_id}`,
 									refundUnapplied: true,
+									paymentRegistry: context.paymentRegistry,
 								},
 							);
 						}
@@ -2462,6 +2512,7 @@ const settlePaymentCallback = async (
 							apiVersion,
 							requestId: `cb:${data.provider_transaction_id}`,
 							refundUnapplied: false,
+							paymentRegistry: context.paymentRegistry,
 						},
 					),
 				{ requireTransaction: true },
@@ -3299,6 +3350,11 @@ const checkPaymentStatus = async (
 			return;
 		}
 
+		const amountStep = providerAmountStep(
+			context.paymentRegistry?.router(),
+			paymentIntent.provider,
+			paymentIntent.currency,
+		);
 		if (resultCode === "0") {
 			emitVerified("succeeded");
 			await enqueueProviderPaymentResult(queues, {
@@ -3308,7 +3364,7 @@ const checkPaymentStatus = async (
 				provider_transaction_id: data.provider_transaction_id,
 				result_code: 0,
 				result_description: queryResult.ResultDesc,
-				amount: quantizeToShillingMinorUnits(paymentIntent.amount),
+				amount: quantizeToAmountStep(paymentIntent.amount, amountStep),
 				provider_payload: queryResult as unknown as Record<string, unknown>,
 			});
 			return;
@@ -3323,7 +3379,7 @@ const checkPaymentStatus = async (
 				provider_transaction_id: data.provider_transaction_id,
 				result_code: providerResultCode(resultCode),
 				result_description: queryResult.ResultDesc,
-				amount: quantizeToShillingMinorUnits(paymentIntent.amount),
+				amount: quantizeToAmountStep(paymentIntent.amount, amountStep),
 				provider_payload: queryResult as unknown as Record<string, unknown>,
 			});
 			return;
@@ -3417,7 +3473,8 @@ export const handlePaymentStatusCheck = async (
 	);
 
 export const resolveUnconfirmedPaymentInitiations = async (
-	_context: Pick<PaymentContext, "logger" | "adapter">,
+	context: Pick<PaymentContext, "logger" | "adapter"> &
+		Partial<Pick<PaymentContext, "paymentRegistry">>,
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	options: { before: Date; limit: number },
@@ -3438,7 +3495,14 @@ export const resolveUnconfirmedPaymentInitiations = async (
 			result_code: -1,
 			result_description:
 				"M-PESA never confirmed an STK prompt for this payment attempt.",
-			amount: quantizeToShillingMinorUnits(intent.amount),
+			amount: quantizeToAmountStep(
+				intent.amount,
+				providerAmountStep(
+					context.paymentRegistry?.router(),
+					intent.provider,
+					intent.currency,
+				),
+			),
 			provider_payload: {
 				payment_intent_id: intent.id,
 				initiation_attempt: currentPromptRound(round) ?? null,
@@ -3482,7 +3546,14 @@ export const handlePaymentStatusPoll = async (
 					state.providerReference ?? intent.provider_transaction_id ?? "",
 				result_code: resultCode,
 				result_description: description,
-				amount: quantizeToShillingMinorUnits(intent.amount),
+				amount: quantizeToAmountStep(
+					intent.amount,
+					providerAmountStep(
+						options.paymentRegistry?.router(),
+						intent.provider,
+						intent.currency,
+					),
+				),
 				provider_payload: state.raw as Record<string, unknown>,
 			});
 		try {
@@ -3766,10 +3837,16 @@ const reverseRefund = async (
 		refund.payment_intent_id,
 		refund.id,
 	);
+	const reversalStep = providerAmountStep(
+		context.paymentRegistry?.router(),
+		refund.provider,
+		refund.currency ?? paymentIntent.currency,
+	);
 	const reversalShillings = await resolveReversalShillings(
 		refund,
 		paymentIntent.amount,
 		internalAdapter,
+		reversalStep,
 	);
 	if (
 		refund.amount >
@@ -3930,7 +4007,7 @@ const reverseRefund = async (
 				darajaAdapter.directClient.reversalRequest(
 					{
 						transaction_id: providerTransactionId,
-						amount: shillingsToMinorUnits(reversalShillings),
+						amount: stepUnitsToMinorUnits(reversalShillings, reversalStep),
 						remarks: refund.description ?? undefined,
 					},
 					{ signal },
@@ -4013,7 +4090,7 @@ const reverseRefund = async (
 				originator_conversation_id: ack.OriginatorConversationID ?? null,
 				conversation_id: ack.ConversationID ?? null,
 				reversal_ack: reversalAckFields(ack),
-				reversal_amount: shillingsToMinorUnits(reversalShillings),
+				reversal_amount: stepUnitsToMinorUnits(reversalShillings, reversalStep),
 			},
 		},
 	);
@@ -4813,6 +4890,7 @@ const applyRefundResult = async (
 						internalAdapter,
 						refund,
 						fromBalance,
+						context.paymentRegistry,
 					);
 					const revokedGrants = await revokeBenefitsForRefundedPayment(
 						context,
@@ -5321,9 +5399,13 @@ const autoChargeInvoice = async (
 		return true;
 	};
 
-	if (!isWholeShillingAmount(invoice.amount_due)) {
+	const invoiceAmountStep = amountStepFor(
+		context.paymentRegistry,
+		invoice.currency,
+	);
+	if (!isOnAmountStep(invoice.amount_due, invoiceAmountStep)) {
 		context.logger.warn(
-			"Auto-charge refused: invoice amount is not whole shillings",
+			"Auto-charge refused: invoice amount is not on the currency step",
 			{
 				code: "invalid_amount",
 				invoice_id: invoice.id,
@@ -5338,7 +5420,7 @@ const autoChargeInvoice = async (
 					requestId: `job:${job.id}`,
 					error: {
 						code: "invalid_amount",
-						message: `Amount ${invoice.amount_due} is KES ${minorUnitsToShillingText(invoice.amount_due)}, but M-PESA charges whole shillings`,
+						message: `Amount ${invoice.amount_due} is ${formatMoney(money(invoice.amount_due, invoice.currency))}, but payments in ${invoice.currency} take a multiple of ${invoiceAmountStep} minor units`,
 					},
 					dunning: dunningPolicyOf(context),
 				}),
@@ -5369,6 +5451,7 @@ const autoChargeInvoice = async (
 						apiVersion: context.version,
 						requestId: `job:${job.id}`,
 						refundUnapplied: false,
+						paymentRegistry: context.paymentRegistry,
 					},
 				),
 			{ requireTransaction: true },

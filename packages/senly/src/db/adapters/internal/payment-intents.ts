@@ -22,7 +22,7 @@ import {
 	stkNotBefore,
 	stkSendPhase,
 } from "@/core/payments/attempts/attempt-rounds";
-import { refuseAmountNotWholeShillings } from "@/core/payments/money-scale";
+import { refuseAmountOffStep } from "@/core/payments/money-scale";
 import type {
 	PaymentIntentConfirmRequest,
 	PaymentIntentResponse as PublicPaymentIntentResponse,
@@ -62,6 +62,7 @@ export const createPaymentIntentsMethods = (
 ): Pick<InternalAdapter, PaymentIntentsMethodKeys> => {
 	const {
 		adapter,
+		amountRules,
 		create,
 		cursorPage,
 		customerTestClockId,
@@ -90,7 +91,7 @@ export const createPaymentIntentsMethods = (
 		) => {
 			const { currency, provider, ...rest } = intent;
 			if (!options?.receivedPayment) {
-				refuseAmountNotWholeShillings(intent.amount);
+				refuseAmountOffStep(intent.amount, currency, amountRules(currency));
 			}
 			const timestamps = createTimestampPair();
 

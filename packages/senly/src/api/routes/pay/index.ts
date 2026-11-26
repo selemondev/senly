@@ -538,6 +538,7 @@ export const startInvoiceTokenPayment = async (
 					ctx.context.options,
 					current,
 					options.amount,
+					ctx.context.paymentRegistry.router().amountRules(current.currency),
 				);
 
 				const open = (

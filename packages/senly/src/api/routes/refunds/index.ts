@@ -12,7 +12,9 @@ import {
 	AuditActor,
 	CreditNoteStatus,
 	EventsEnum,
+	formatMoney,
 	InvoiceStatus,
+	money,
 	PaymentIntentStatus,
 	RefundReason,
 	RefundStatus,
@@ -62,8 +64,8 @@ import {
 	violatesConstraint,
 } from "@/core/idempotency";
 import {
-	isWholeShillingAmount,
-	minorUnitsToShillingText,
+	isOnAmountStep,
+	providerAmountStep,
 } from "@/core/payments/money-scale";
 import { withServedPaymentError } from "@/core/payments/provider-errors";
 import { returnRefundBalance } from "@/core/payments/refund-balance";
@@ -563,13 +565,18 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											{ refundable_amount: refundable },
 										);
 									}
+									const step = providerAmountStep(
+										ctx.context.paymentRegistry.router(),
+										intent.provider,
+										intent.currency,
+									);
 									if (
 										intent.provider === "DARAJA" &&
 										requestedAmount !== refundable &&
-										!isWholeShillingAmount(requestedAmount)
+										!isOnAmountStep(requestedAmount, step)
 									) {
 										throw new ApiError(
-											`M-PESA reverses whole shillings only: refund amount ${requestedAmount} must be a multiple of 100, or the full refundable balance ${refundable}`,
+											`M-PESA reverses whole shillings only: refund amount ${requestedAmount} must be a multiple of ${step}, or the full refundable balance ${refundable}`,
 											"REFUND_AMOUNT_NOT_WHOLE_SHILLINGS",
 											400,
 										);
@@ -584,7 +591,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 										);
 										if (shortfall) {
 											throw new ApiError(
-												`The M-PESA ${shortfall.account} held KES ${minorUnitsToShillingText(shortfall.available)} when it was last read at ${new Date(shortfall.recorded_at).toISOString()}, which is less than the refund of KES ${minorUnitsToShillingText(requestedAmount)}`,
+												`The M-PESA ${shortfall.account} held ${formatMoney(money(shortfall.available, intent.currency))} when it was last read at ${new Date(shortfall.recorded_at).toISOString()}, which is less than the refund of ${formatMoney(money(requestedAmount, intent.currency))}`,
 												"REFUND_PROVIDER_BALANCE_INSUFFICIENT",
 												409,
 												{

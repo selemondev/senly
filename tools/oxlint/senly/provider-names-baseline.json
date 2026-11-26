@@ -83,7 +83,6 @@
   ],
   "packages/senly/src/init/base.ts": ["daraja", "stk"],
   "packages/senly/src/init/option-guard.ts": ["b2c", "daraja"],
-  "packages/senly/src/invoices/partial-payments.ts": ["mpesa"],
   "packages/senly/src/payments/attempts/attempt-rounds.ts": [
     "daraja",
     "mpesa",
@@ -99,7 +98,6 @@
     "stk"
   ],
   "packages/senly/src/payments/external-reversal.ts": ["mpesa"],
-  "packages/senly/src/payments/money-scale.ts": ["daraja", "mpesa"],
   "packages/senly/src/payments/payment-transaction.ts": ["daraja", "stk"],
   "packages/senly/src/payments/progress-events.ts": ["mpesa"],
   "packages/senly/src/payments/provider-metadata.ts": [

@@ -35,7 +35,7 @@ import {
 	invoiceArithmetic,
 	taxLiability,
 } from "@/core/invariants";
-import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
+import { quantizeToShillingMinorUnits } from "@/core/providers/daraja/money-scale";
 import {
 	handleInvoiceDunningSweep,
 	handlePaymentCallbackDurable,

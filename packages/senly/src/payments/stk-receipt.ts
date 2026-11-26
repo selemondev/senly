@@ -21,7 +21,7 @@ import {
 	announceLinkedPaymentReceipt,
 	type LinkedReceiptContext,
 } from "./linked-payment-receipt";
-import { quantizeToShillingMinorUnits } from "./money-scale";
+import { providerAmountStep, quantizeToAmountStep } from "./money-scale";
 import { isClaimableReceipt } from "./payment-receipt-state";
 import { adoptReceiptAsTransactionReference } from "./payment-transaction";
 import { wakeRefundsAwaitingReceipt } from "./refund-reversal-claim";
@@ -118,15 +118,23 @@ type ReversibleIntent = Pick<
 	| "provider_metadata"
 	| "created_at"
 	| "completed_at"
->;
+> &
+	Partial<Pick<PaymentIntentResponse, "currency" | "provider">>;
 
 const claimPulledReceipt = async (
-	context: LinkedReceiptContext & Pick<PaymentContext, "logger">,
+	context: LinkedReceiptContext &
+		Pick<PaymentContext, "logger"> &
+		Partial<Pick<PaymentContext, "paymentRegistry">>,
 	adapter: DBAdapter,
 	intent: ReversibleIntent,
 	writer: { apiVersion: string; requestId?: string | null },
 ) => {
 	const { internalAdapter } = context;
+	const step = providerAmountStep(
+		context.paymentRegistry?.router(),
+		intent.provider ?? "DARAJA",
+		intent.currency,
+	);
 	const siblingReceipts = new Set(
 		intent.invoice_id
 			? (await internalAdapter.findPaymentIntentsByInvoice(intent.invoice_id))
@@ -139,7 +147,7 @@ const claimPulledReceipt = async (
 			await internalAdapter.findUnclaimedPaymentReceipts({
 				provider: "DARAJA",
 				payment_reference: paymentReference,
-				amount: quantizeToShillingMinorUnits(intent.amount),
+				amount: quantizeToAmountStep(intent.amount, step),
 				recorded_from: intent.created_at - RECEIPT_WINDOW_BEFORE_SECONDS,
 				recorded_to:
 					(intent.completed_at ?? nowUnix()) + RECEIPT_WINDOW_AFTER_SECONDS,
@@ -207,6 +215,7 @@ export const findStkPromptReceipts = async (
 		payerPhone: string;
 		sentFrom: Date;
 		expiresAt: Date;
+		step?: number;
 	},
 ): Promise<PaymentReceiptRecord[]> => {
 	const { adapter, internalAdapter } = stores;
@@ -216,7 +225,7 @@ export const findStkPromptReceipts = async (
 			await internalAdapter.findUnclaimedPaymentReceipts({
 				provider: "DARAJA",
 				payment_reference: paymentReference,
-				amount: quantizeToShillingMinorUnits(prompt.amount),
+				amount: quantizeToAmountStep(prompt.amount, prompt.step ?? 100),
 				recorded_from:
 					Math.floor(prompt.sentFrom.getTime() / 1000) -
 					RECEIPT_WINDOW_BEFORE_SECONDS,

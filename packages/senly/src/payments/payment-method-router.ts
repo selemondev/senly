@@ -2,6 +2,8 @@ import { ApiError, SenlyError } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import { type Currency, currencyExponent } from "@senly/shared";
 
+import { PUBLISHED_CURRENCY } from "@/core/schemas/versions/2026-08-27/api/published-currency";
+
 import {
 	type AttemptFlow,
 	type InboundRoute,
@@ -51,6 +53,12 @@ export type PaymentScope = {
 
 export type AmountRules = { readonly step: number };
 
+export type ProviderAmountRules = {
+	readonly step: number;
+	readonly min: number;
+	readonly max: number | null;
+};
+
 export type NetworkOwner = {
 	readonly adapter: PaymentProviderAdapter;
 	readonly network: ProviderNetwork;
@@ -69,6 +77,10 @@ export interface PaymentMethodRouter {
 		intent: { currency: string; testClock: boolean },
 	): PaymentRoute;
 	amountRules(currency: string): AmountRules;
+	amountRulesForProvider(
+		provider: string,
+		currency: string,
+	): ProviderAmountRules | null;
 	byNetwork(network: string): NetworkOwner | null;
 	byInboundPath(
 		method: string,
@@ -179,6 +191,28 @@ const minorStep = (asset: ProviderAsset): number => {
 	return Math.max(1, Number(step));
 };
 
+const minorMin = (asset: ProviderAsset): number => {
+	const digits = asset.decimals - currencyExponent(asset.unit);
+	const min =
+		digits >= 0
+			? (asset.min + 10n ** BigInt(digits) - 1n) / 10n ** BigInt(digits)
+			: asset.min * 10n ** BigInt(-digits);
+	return Math.max(0, Number(min));
+};
+
+const minorMax = (asset: ProviderAsset): number | null => {
+	if (asset.max === null) return null;
+	const digits = asset.decimals - currencyExponent(asset.unit);
+	const max =
+		digits >= 0
+			? asset.max / 10n ** BigInt(digits)
+			: asset.max * 10n ** BigInt(-digits);
+	return Number(max);
+};
+
+const providerCurrencyKey = (provider: string, currency: string): string =>
+	`${provider}\u0000${currency}`;
+
 const inactive = (selection: PaymentSelection): ApiError =>
 	new ApiError(
 		SENLY_BASE_ERROR_CODES.PAYMENT_METHOD_INACTIVE.message,
@@ -285,6 +319,31 @@ export const createPaymentMethodRouter = (
 		steps.set(asset.unit, known === undefined ? step : gcd(known, step));
 	}
 
+	const providerRules = new Map<string, ProviderAmountRules>();
+	const retiredSelectables = selectables(retired, false);
+	for (const { adapter, asset } of [...retiredSelectables, ...live, ...twins]) {
+		const key = providerCurrencyKey(adapter.id, asset.unit);
+		const next: ProviderAmountRules = Object.freeze({
+			step: minorStep(asset),
+			min: minorMin(asset),
+			max: minorMax(asset),
+		});
+		const known = providerRules.get(key);
+		providerRules.set(
+			key,
+			known === undefined
+				? next
+				: Object.freeze({
+						step: gcd(known.step, next.step),
+						min: Math.min(known.min, next.min),
+						max:
+							known.max === null || next.max === null
+								? null
+								: Math.max(known.max, next.max),
+					}),
+		);
+	}
+
 	return Object.freeze({
 		options: (scope: PaymentScope) => {
 			const currencies = new Set([
@@ -325,8 +384,17 @@ export const createPaymentMethodRouter = (
 		},
 		amountRules: (currency: string): AmountRules =>
 			Object.freeze({
-				step: steps.get(currency) ?? 10 ** currencyExponent(currency),
+				step:
+					steps.get(currency) ??
+					(currency === PUBLISHED_CURRENCY
+						? 10 ** currencyExponent(currency)
+						: 1),
 			}),
+		amountRulesForProvider: (
+			provider: string,
+			currency: string,
+		): ProviderAmountRules | null =>
+			providerRules.get(providerCurrencyKey(provider, currency)) ?? null,
 		byNetwork: (network: string) => networks.get(network) ?? null,
 		byInboundPath: (
 			method: string,

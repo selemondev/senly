@@ -1,7 +1,6 @@
 import * as z from "zod";
 
 import { now } from "@/core/context/clock";
-import { minorUnitsToShillings } from "@/core/payments/money-scale";
 import type { TestClockOutcomeName } from "@/core/test-clocks/outcomes";
 import type { InternalAdapter } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
@@ -10,6 +9,7 @@ import type { RedisClient } from "@/core/types/redis";
 import type { DarajaFetchResponse } from "../client";
 import { c2bValidationResponseSchema } from "../contracts";
 import { findIssuedRequest } from "../issued-requests";
+import { minorUnitsToShillings } from "../money-scale";
 import { buildC2BConfirmationFromPull } from "../process";
 import { findIssuedTransactionStatusQuery } from "../status-query";
 import { formatDarajaTimestamp } from "../time";

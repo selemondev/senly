@@ -32,7 +32,10 @@ import {
 	postCreditNoteReduction,
 	postCreditNoteReductionVoided,
 } from "@/core/ledger/accrual";
-import { isWholeShillingAmount } from "@/core/payments/money-scale";
+import {
+	isOnAmountStep,
+	providerAmountStep,
+} from "@/core/payments/money-scale";
 import {
 	holdsRefundableAmount,
 	sumRefundAmountHeld,
@@ -51,7 +54,7 @@ import {
 	restoreSubscriptionAfterPayment,
 	type SubscriptionStatusChange,
 } from "@/core/subscriptions/dunning";
-import type { InternalAdapter } from "@/core/types/context";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
 import type { DbCreditNote, DbInvoice } from "@/core/types/db/schema/db";
 import type { Metadata } from "@/core/utils/metadata";
@@ -65,6 +68,7 @@ export const CREDITABLE_OPEN_INVOICE_STATUSES: InvoiceStatus[] = [
 export interface CreditNoteWriter {
 	apiVersion: string;
 	requestId?: string;
+	paymentRegistry?: PaymentContext["paymentRegistry"];
 	audit: {
 		actor_type: AuditActor;
 		ip_address?: string;
@@ -500,12 +504,17 @@ export const createCreditNote = async (
 						{ amount: amounts.amount, refundable },
 					);
 				}
+				const step = providerAmountStep(
+					writer.paymentRegistry?.router(),
+					paymentIntent.provider,
+					paymentIntent.currency,
+				);
 				if (
 					amounts.amount !== refundable &&
-					!isWholeShillingAmount(amounts.amount)
+					!isOnAmountStep(amounts.amount, step)
 				) {
 					throw new ApiError(
-						`M-PESA reverses whole shillings only: credit note amount ${amounts.amount} must be a multiple of 100, or the full refundable ${refundable}.`,
+						`M-PESA reverses whole shillings only: credit note amount ${amounts.amount} must be a multiple of ${step}, or the full refundable ${refundable}.`,
 						"REFUND_AMOUNT_NOT_WHOLE_SHILLINGS",
 						400,
 					);

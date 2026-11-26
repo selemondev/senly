@@ -8,12 +8,9 @@ import {
 	REDACTED,
 	SECRET_KEYS,
 } from "@/core/api/utils/redaction-keys";
-import {
-	isWholeShillingAmount,
-	shillingsToMinorUnits,
-} from "@/core/payments/money-scale";
 
 import { DARAJA_APPS } from "./apps";
+import { isWholeShillingAmount, shillingsToMinorUnits } from "./money-scale";
 import {
 	parseDarajaDateTime,
 	parseDarajaDottedDateTime,

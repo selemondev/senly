@@ -129,6 +129,7 @@ import {
 	paymentIntentListRequestSchema,
 	paymentIntentRetrieveRequestSchema,
 	paymentIntentUpdateRequestSchema,
+	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
@@ -150,7 +151,7 @@ const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		id: publicIdOpenApi("pi"),
 		object: { type: "string", enum: ["payment_intent"] },
 		amount: { type: "integer" },
-		currency: { type: "string", enum: ["KES"] },
+		currency: { type: "string", enum: [PUBLISHED_CURRENCY] },
 		customer_id: publicIdOpenApi("cus"),
 		phone_number: { type: "string" },
 		provider: { type: "string", enum: ["DARAJA"] },
@@ -465,7 +466,7 @@ const paymentIntentExample = {
 	id: "pi_01923f3a-7c2e-7000-8000-000000000050",
 	object: "payment_intent",
 	amount: 250000,
-	currency: "KES",
+	currency: PUBLISHED_CURRENCY,
 	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
 	phone_number: "+254712345678",
 	provider: "DARAJA",
@@ -522,8 +523,8 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 										},
 										currency: {
 											type: "string",
-											enum: ["KES"],
-											default: "KES",
+											enum: [PUBLISHED_CURRENCY],
+											default: PUBLISHED_CURRENCY,
 											description:
 												"Three-letter currency code. Currently only KES is supported.",
 										},
@@ -564,7 +565,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 								},
 								example: {
 									amount: 250000,
-									currency: "KES",
+									currency: PUBLISHED_CURRENCY,
 									phone_number: "+254712345678",
 									customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
 									provider: "DARAJA",
@@ -2227,7 +2228,7 @@ const externalReversalExample = {
 	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000003",
 	amount: 150000,
 	from_balance: false,
-	currency: "KES",
+	currency: PUBLISHED_CURRENCY,
 	reason: "EXTERNAL_REVERSAL",
 	status: "SUCCEEDED",
 	provider: "DARAJA",

@@ -6,8 +6,8 @@ import {
 import {
 	AuditAction,
 	AuditActor,
-	Currency,
 	EventsEnum,
+	formatMoney,
 	money,
 	PayoutStatus,
 } from "@senly/shared";
@@ -46,8 +46,8 @@ import { stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
 import { moneyOptionForCurrency } from "@/core/init/money-options";
 import {
-	isWholeShillingAmount,
-	minorUnitsToShillingText,
+	isOnAmountStep,
+	providerAmountStep,
 } from "@/core/payments/money-scale";
 import { withServedPaymentError } from "@/core/payments/provider-errors";
 import { authorizePayoutAction } from "@/core/payouts/actor";
@@ -80,6 +80,7 @@ import {
 	payoutListRequestSchema,
 	payoutProcessRequestSchema,
 	payoutRetrieveRequestSchema,
+	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
@@ -189,7 +190,7 @@ export const payoutResponseOpenApiSchema = {
 			description:
 				"Whether the payout pays out money the customer holds as balance",
 		},
-		currency: { type: "string", enum: ["KES"] },
+		currency: { type: "string", enum: [PUBLISHED_CURRENCY] },
 		status: {
 			type: "string",
 			enum: ["PENDING", "PROCESSING", "SUCCEEDED", "FAILED", "CANCELED"],
@@ -359,21 +360,26 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 				return ctx.json(replay.body, { status: replay.status ?? 201 });
 			}
 
-			if (!isWholeShillingAmount(amount)) {
+			const currency = PUBLISHED_CURRENCY;
+			const step = providerAmountStep(
+				ctx.context.paymentRegistry.router(),
+				"DARAJA",
+				currency,
+			);
+			if (!isOnAmountStep(amount, step)) {
 				throw new ApiError(
-					`M-PESA pays whole shillings only: payout amount ${amount} must be a multiple of 100`,
+					`M-PESA pays whole shillings only: payout amount ${amount} must be a multiple of ${step}`,
 					"PAYOUT_AMOUNT_NOT_WHOLE_SHILLINGS",
 					400,
 				);
 			}
-			const currency = Currency.KES;
 			const maxAmount = moneyOptionForCurrency(
 				ctx.context.options.payouts?.maxAmount,
 				currency,
 			);
 			if (maxAmount !== undefined && amount > maxAmount) {
 				throw new ApiError(
-					`Payout amount KES ${minorUnitsToShillingText(amount)} is above the largest single payout of KES ${minorUnitsToShillingText(maxAmount)}`,
+					`Payout amount ${formatMoney(money(amount, currency))} is above the largest single payout of ${formatMoney(money(maxAmount, currency))}`,
 					"PAYOUT_AMOUNT_ABOVE_LIMIT",
 					400,
 				);
@@ -445,7 +451,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 											);
 										if (committed + amount > dailyLimit) {
 											throw new ApiError(
-												`Payouts of the last 24 hours total KES ${minorUnitsToShillingText(committed)}; a payout of KES ${minorUnitsToShillingText(amount)} would exceed the daily limit of KES ${minorUnitsToShillingText(dailyLimit)}`,
+												`Payouts of the last 24 hours total ${formatMoney(money(committed, currency))}; a payout of ${formatMoney(money(amount, currency))} would exceed the daily limit of ${formatMoney(money(dailyLimit, currency))}`,
 												"PAYOUT_DAILY_LIMIT_EXCEEDED",
 												409,
 												{
@@ -692,7 +698,7 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 				);
 				if (shortfall) {
 					throw new ApiError(
-						`The M-PESA ${shortfall.account} held KES ${minorUnitsToShillingText(shortfall.available)} when it was last read at ${new Date(shortfall.recorded_at).toISOString()}, which is less than the payout of KES ${minorUnitsToShillingText(existing.amount)}`,
+						`The M-PESA ${shortfall.account} held ${formatMoney(money(shortfall.available, existing.currency))} when it was last read at ${new Date(shortfall.recorded_at).toISOString()}, which is less than the payout of ${formatMoney(money(existing.amount, existing.currency))}`,
 						"PAYOUT_MPESA_BALANCE_INSUFFICIENT",
 						409,
 						{

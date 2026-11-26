@@ -42,7 +42,7 @@ import {
 } from "@/core/discounts/currency-options";
 import { calculateDiscountAmount } from "@/core/discounts/stack";
 import { inclusiveLineTax } from "@/core/ledger/tax-allocation";
-import { KES_MINOR_UNITS_PER_SHILLING } from "@/core/payments/money-scale";
+import { defaultAmountStep } from "@/core/payments/money-scale";
 import type { SubscriptionProrationRefund } from "@/core/schemas";
 import {
 	computeRefundableAmount,
@@ -72,6 +72,8 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 	const {
 		INVOICE_LINE_BATCH,
 		adapter,
+		amountRules,
+		amountRulesForProvider,
 		create,
 		findAll,
 		findMany,
@@ -393,14 +395,13 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 			{ field: "id", value: invoiceId },
 		]);
 		if (!invoice) return null;
-		const part = invoice.amount_due % KES_MINOR_UNITS_PER_SHILLING;
+		const step = amountRules(invoice.currency).step;
+		const part = invoice.amount_due % step;
 		if (invoice.amount_due <= 0 || part === 0) {
 			return invoice;
 		}
-		const roundsUp = part * 2 >= KES_MINOR_UNITS_PER_SHILLING;
-		const netPart = roundsUp
-			? part - KES_MINOR_UNITS_PER_SHILLING
-			: Math.min(part, invoice.subtotal);
+		const roundsUp = part * 2 >= step;
+		const netPart = roundsUp ? part - step : Math.min(part, invoice.subtotal);
 		const taxPart = roundsUp ? 0 : part - netPart;
 		await create("invoice_line_items", {
 			invoice_id: invoice.id,
@@ -635,6 +636,9 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 				provider: intent.payment_provider,
 				refundable,
 				intentRemaining,
+				step:
+					amountRulesForProvider(intent.payment_provider, intent.currency)
+						?.step ?? defaultAmountStep(intent.currency),
 			});
 		}
 

@@ -28,7 +28,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
-import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
+import { quantizeToShillingMinorUnits } from "@/core/providers/daraja/money-scale";
 import {
 	handleRefundInitiation,
 	handleRefundResult,

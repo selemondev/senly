@@ -3,10 +3,10 @@ import {
 	type PayLinkUnavailableReason,
 	payLinkUnavailableGuidance,
 } from "@senly/errors";
+import type { Currency } from "@senly/shared";
 import {
 	AuditAction,
 	CollectionMethod,
-	Currency,
 	EventsEnum,
 	InvoiceStatus,
 	SubscriptionStatus,
@@ -35,6 +35,7 @@ import type {
 	PaymentMethodResponse,
 	SubscriptionResponse,
 } from "@/core/schemas";
+import { PUBLISHED_CURRENCY } from "@/core/schemas";
 import { promptOverdueInvoiceOnNewPaymentMethod } from "@/core/subscriptions/dunning";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
@@ -133,6 +134,7 @@ const portalSubscriptionView = async (
 const sumOpenInvoices = async (ctx: PortalRouteContext, customerId: string) => {
 	let count = 0;
 	let amountDue = 0;
+	let currency: Currency | null = null;
 	let startingAfter: string | undefined;
 	for (;;) {
 		const page = await ctx.context.internalAdapter.listInvoices(
@@ -145,9 +147,10 @@ const sumOpenInvoices = async (ctx: PortalRouteContext, customerId: string) => {
 			if (!isPayable(invoice)) continue;
 			count += 1;
 			amountDue += invoice.amount_due;
+			currency ??= invoice.currency;
 		}
 		const last = page.data.at(-1);
-		if (!page.has_more || !last) return { count, amountDue };
+		if (!page.has_more || !last) return { count, amountDue, currency };
 		startingAfter = last.id;
 	}
 };
@@ -183,7 +186,7 @@ export const portalSummary = async (
 		open_invoice_count: open.count,
 		amount_due: open.amountDue,
 		credit_balance: customer.balance,
-		currency: Currency.KES,
+		currency: open.currency ?? PUBLISHED_CURRENCY,
 		expires_at: portal.expiresAt,
 	};
 };
