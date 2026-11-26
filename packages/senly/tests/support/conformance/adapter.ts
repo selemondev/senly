@@ -1,6 +1,8 @@
 import { inspect } from "node:util";
 
 import { ProviderUnavailableError } from "@senly/errors";
+import { ProviderWatchCursorStatus } from "@senly/machines";
+import { isCurrency } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -9,6 +11,13 @@ import {
 	type ProviderCalls,
 	type ProviderCallSettings,
 } from "@/core/circuit-breaker/provider-call-policy";
+import { integerDecimal } from "@/core/db/adapters/internal/adapter-shared";
+import {
+	type ProviderWatchCursorKey,
+	providerWatchCursorRecord,
+	type ProviderWatchCursorRecord,
+} from "@/core/db/adapters/internal/provider-watch-cursors";
+import { assertInvariants, type Snapshot } from "@/core/invariants";
 import type {
 	CollectPort,
 	InboundRequest,
@@ -16,7 +25,10 @@ import type {
 	ProviderAsset,
 	ProviderNetwork,
 	ScanInput,
+	StoredFacts,
+	StreamPosition,
 } from "@/core/payments/contract";
+import { readWindowStream } from "@/core/payments/observe/window-stream";
 
 export type ProviderFault =
 	| "none"
@@ -24,6 +36,7 @@ export type ProviderFault =
 	| "lost_response"
 	| "hang"
 	| "server_error"
+	| "unknown_code"
 	| "unreadable";
 
 export const PROVIDER_FAULTS: readonly ProviderFault[] = [
@@ -32,6 +45,7 @@ export const PROVIDER_FAULTS: readonly ProviderFault[] = [
 	"lost_response",
 	"hang",
 	"server_error",
+	"unknown_code",
 	"unreadable",
 ];
 
@@ -41,6 +55,9 @@ export interface ConformanceProvider {
 	fault(fault: ProviderFault): void;
 	requests(): number;
 	effects(kind: EffectKind): number;
+	cacheLoads?(): number;
+	clearCache?(): void | Promise<void>;
+	snapshot?(): Snapshot | Promise<Snapshot>;
 }
 
 export interface ConformanceSamples {
@@ -50,6 +67,8 @@ export interface ConformanceSamples {
 	providerReference: string;
 	transaction: string;
 	inbound: readonly InboundRequest[];
+	unknownInbound?: InboundRequest;
+	failedEvents?: readonly StoredFacts[];
 	untrustedSourceIp: string;
 	scan?: Omit<ScanInput, "now">;
 }
@@ -578,12 +597,25 @@ const finish = async (context: CaseContext): Promise<void> => {
 	expect(
 		leakedOptionValues(context.harness.optionValues, outputsOf(context)),
 	).toEqual([]);
+	let totalEffects = 0;
 	for (const kind of ["collect", "refund", "payout"] as const) {
+		const count = context.provider.effects(kind);
+		totalEffects += count;
 		expect(
-			context.provider.effects(kind),
+			count,
 			`${kind} effects for ${context.references[kind].size} references`,
 		).toBeLessThanOrEqual(context.references[kind].size);
 	}
+	const snapshot: Snapshot = (await context.provider.snapshot?.()) ?? {};
+	if (totalEffects > 0 && context.provider.snapshot !== undefined) {
+		const recordedRows =
+			(snapshot.ledgerLegs?.length ?? 0) +
+			(snapshot.paymentIntents?.length ?? 0) +
+			(snapshot.refunds?.length ?? 0) +
+			(snapshot.payouts?.length ?? 0);
+		expect(recordedRows).toBeGreaterThan(0);
+	}
+	assertInvariants(snapshot);
 };
 
 const withContext =
@@ -593,12 +625,14 @@ const withContext =
 	) =>
 	async (): Promise<void> => {
 		const context = startContext(harness);
+		await context.provider.clearCache?.();
 		try {
 			await body(context);
+			await finish(context);
 		} finally {
 			context.provider.fault("none");
+			for (const session of context.sessions) session.calls.shutdown();
 		}
-		await finish(context);
 	};
 
 const directCallsCase = (context: CaseContext) => async () => {
@@ -877,6 +911,646 @@ const noLeakedOptionsCase = (context: CaseContext) => async () => {
 	).toEqual([]);
 };
 
+const descriptionAndTimingCase = (context: CaseContext) => async () => {
+	const session = openSession(context);
+	const description = session.calls.describe();
+	context.outcomes.push(description);
+	expect(description.networks.length).toBeGreaterThan(0);
+	for (const network of description.networks) {
+		expect(network.assets.length).toBeGreaterThan(0);
+		for (const asset of network.assets) {
+			expect(isCurrency(asset.unit), `${asset.id} unit ${asset.unit}`).toBe(
+				true,
+			);
+			expect(Number.isInteger(asset.decimals)).toBe(true);
+			expect(asset.decimals).toBeGreaterThanOrEqual(0);
+			expect(asset.decimals).toBeLessThanOrEqual(8);
+			expect(asset.step).toBeGreaterThanOrEqual(1n);
+			expect(asset.min).toBeGreaterThanOrEqual(1n);
+			if (asset.max !== null) {
+				expect(asset.max).toBeGreaterThanOrEqual(asset.min);
+			}
+		}
+	}
+	const { timing } = description;
+	expect(timing.checkEveryMs).toBeGreaterThan(0);
+	expect(timing.checksAfterMs.length).toBeGreaterThan(0);
+	expect(timing.checksAfterMs.every((ms) => ms > 0)).toBe(true);
+	if (description.networks.some((network) => network.flow === "PUSH_PROMPT")) {
+		expect(timing.promptExpiresAfterMs).not.toBeNull();
+		expect(timing.promptWatchAfterMs).not.toBeNull();
+		expect(timing.promptExpiresAfterMs ?? 0).toBeGreaterThan(0);
+		expect(timing.promptWatchAfterMs ?? 0).toBeGreaterThanOrEqual(
+			timing.promptExpiresAfterMs ?? 0,
+		);
+	}
+};
+
+const normalizePayerCase = (context: CaseContext) => async () => {
+	const { network, harness } = context;
+	const session = openSession(context);
+	const canonical = session.calls.normalizePayer(
+		network.id,
+		harness.samples.payer,
+	);
+	expect(canonical).not.toBeNull();
+	if (canonical === null) return;
+	expect(session.calls.normalizePayer(network.id, canonical)).toBe(canonical);
+	for (const invalid of ["", "   ", "not-a-valid-payer"]) {
+		expect(session.calls.normalizePayer(network.id, invalid)).toBeNull();
+	}
+};
+
+const prepareBoundsCase = (context: CaseContext) => async () => {
+	const { network, asset, provider } = context;
+	const session = openSession(context);
+	const requestsBefore = provider.requests();
+	const base = {
+		reference: "conformance-prepare-bounds",
+		network: network.id,
+		assetId: asset.id,
+		payer: payerFor(context),
+		offset: 0n,
+		entropy: new Uint8Array(32),
+	};
+
+	const belowMinAmount = asset.min > asset.step ? asset.min - asset.step : 0n;
+	const belowMin = session.calls.prepare({
+		...base,
+		expectedAmount: belowMinAmount,
+	});
+	context.outcomes.push(belowMin);
+	expect(belowMin.kind).toBe("refused");
+
+	if (asset.step > 1n) {
+		const offStep = session.calls.prepare({
+			...base,
+			expectedAmount: asset.min + 1n,
+		});
+		context.outcomes.push(offStep);
+		expect(offStep.kind).toBe("refused");
+	}
+
+	if (asset.max !== null) {
+		const aboveMax = session.calls.prepare({
+			...base,
+			expectedAmount: asset.max + asset.step,
+		});
+		context.outcomes.push(aboveMax);
+		expect(aboveMax.kind).toBe("refused");
+	}
+
+	const wrongAsset = session.calls.prepare({
+		...base,
+		assetId: "__UNSUPPORTED_ASSET__",
+		expectedAmount: asset.min,
+	});
+	const wrongNetwork = session.calls.prepare({
+		...base,
+		network: "__unsupported_network__",
+		expectedAmount: asset.min,
+	});
+	const valid = session.calls.prepare({
+		...base,
+		expectedAmount: asset.min,
+	});
+	context.outcomes.push(wrongAsset, wrongNetwork, valid);
+
+	expect(wrongAsset.kind).toBe("refused");
+	expect(wrongNetwork.kind).toBe("refused");
+	expect(valid.kind).toBe("prepared");
+	if (valid.kind === "prepared") {
+		expect(valid.amount).toBe(asset.min);
+	}
+	expect(provider.requests()).toBe(requestsBefore);
+};
+
+const inboundIdempotencyCase = (context: CaseContext) => async () => {
+	const { harness } = context;
+	const session = openSession(context);
+	for (const request of harness.samples.inbound) {
+		const verdict = await session.calls.verify(request);
+		context.outcomes.push(verdict);
+		expect(verdict).toEqual({ ok: true, value: "trusted" });
+
+		const first = await session.calls.handle(request);
+		const second = await session.calls.handle(request);
+		context.outcomes.push(first, second);
+		expect(first.ok).toBe(true);
+		expect(second).toEqual(first);
+		if (first.ok && first.value.kind === "accepted") {
+			for (const fact of first.value.facts) {
+				if (fact.kind !== "transfer") continue;
+				expect(fact.transaction.length).toBeGreaterThan(0);
+				expect(fact.receipt.length).toBeGreaterThan(0);
+				expect(fact.network.length).toBeGreaterThan(0);
+				expect(fact.assetId.length).toBeGreaterThan(0);
+				expect(fact.to.length).toBeGreaterThan(0);
+				expect(fact.amount).toBeGreaterThan(0n);
+				expect(fact.occurredAt instanceof Date).toBe(true);
+				expect(["seen", "final"]).toContain(fact.trust);
+			}
+		}
+
+		const broken = await session.calls.handle({
+			...request,
+			body: new TextEncoder().encode("{"),
+		});
+		context.outcomes.push(broken);
+		expect(broken.ok).toBe(true);
+		if (broken.ok) {
+			expect(broken.value.kind).toBe("unreadable");
+			if (broken.value.kind === "unreadable") {
+				expect(broken.value.bodyBytes).toBe(1);
+				expect(broken.value.bodySha256).toMatch(/^[0-9a-f]{64}$/);
+			}
+		}
+	}
+};
+
+const collectStoredEvents = async (
+	context: CaseContext,
+	session: Session,
+): Promise<StoredFacts[]> => {
+	if (context.adapter.inbound === undefined) return [];
+	const events: StoredFacts[] = [];
+	for (const request of context.harness.samples.inbound) {
+		const handled = await session.calls.handle(request);
+		context.outcomes.push(handled);
+		if (!handled.ok || handled.value.kind !== "accepted") continue;
+		for (const fact of handled.value.facts) {
+			if (fact.kind === "attempt_hint") {
+				events.push({
+					route: request.route,
+					receivedAt: NOW,
+					facts: fact.facts,
+				});
+			}
+		}
+	}
+	return events;
+};
+
+const queryAndLookupProgressionCase = (context: CaseContext) => async () => {
+	const { adapter, network, harness, provider } = context;
+	const session = openSession(context);
+	const reference = "conformance-query-lifecycle";
+
+	if (adapter.collect?.query !== undefined) {
+		const notFound = await session.calls.query({
+			reference,
+			network: network.id,
+			providerReference: null,
+			events: [],
+			now: NOW,
+		});
+		context.outcomes.push(notFound);
+		expect(notFound.ok).toBe(true);
+		if (notFound.ok) expect(notFound.value.status).toBe("not_found");
+
+		const pending = await session.calls.query({
+			reference,
+			network: network.id,
+			providerReference: harness.samples.providerReference,
+			events: [],
+			now: NOW,
+		});
+		context.outcomes.push(pending);
+		expect(pending.ok).toBe(true);
+		if (pending.ok) expect(pending.value.status).toBe("pending");
+	}
+
+	const lookupInitial = await session.calls.lookup({
+		network: network.id,
+		transaction: harness.samples.transaction,
+		purpose: "settle",
+		prior: null,
+		events: [],
+		now: NOW,
+	});
+	context.outcomes.push(lookupInitial);
+	expect(lookupInitial.ok).toBe(true);
+	if (lookupInitial.ok) {
+		expect(["pending", "not_found"]).toContain(lookupInitial.value.status);
+		if (lookupInitial.value.status === "pending") {
+			for (const transfer of lookupInitial.value.transfers) {
+				expect(transfer.trust).toBe("seen");
+				expect(transfer.transaction.length).toBeGreaterThan(0);
+			}
+		}
+	}
+
+	const storedEvents = await collectStoredEvents(context, session);
+	if (storedEvents.length > 0) {
+		const requestsBeforeStored = provider.requests();
+		if (adapter.collect?.query !== undefined) {
+			const confirmed = await session.calls.query({
+				reference,
+				network: network.id,
+				providerReference: harness.samples.providerReference,
+				events: storedEvents,
+				now: NOW,
+			});
+			context.outcomes.push(confirmed);
+			expect(confirmed.ok).toBe(true);
+			if (confirmed.ok) {
+				expect(confirmed.value.status).toBe("succeeded");
+				if (confirmed.value.status === "succeeded") {
+					expect(confirmed.value.receipt.length).toBeGreaterThan(0);
+					expect(confirmed.value.amount).toBeGreaterThan(0n);
+				}
+			}
+		}
+
+		const lookupConfirmed = await session.calls.lookup({
+			network: network.id,
+			transaction: harness.samples.transaction,
+			purpose: "settle",
+			prior: null,
+			events: storedEvents,
+			now: NOW,
+		});
+		context.outcomes.push(lookupConfirmed);
+		expect(lookupConfirmed.ok).toBe(true);
+		if (lookupConfirmed.ok) {
+			expect(lookupConfirmed.value.status).toBe("final");
+			if (lookupConfirmed.value.status === "final") {
+				expect(lookupConfirmed.value.transfers.length).toBeGreaterThan(0);
+				for (const transfer of lookupConfirmed.value.transfers) {
+					expect(transfer.transaction).toBe(harness.samples.transaction);
+					expect(transfer.trust).toBe("final");
+				}
+			}
+		}
+		expect(provider.requests()).toBe(requestsBeforeStored);
+	}
+
+	const failedEvents = harness.samples.failedEvents ?? [];
+	if (failedEvents.length > 0) {
+		const requestsBeforeFailed = provider.requests();
+		if (adapter.collect?.query !== undefined) {
+			const failedQuery = await session.calls.query({
+				reference,
+				network: network.id,
+				providerReference: harness.samples.providerReference,
+				events: failedEvents,
+				now: NOW,
+			});
+			context.outcomes.push(failedQuery);
+			expect(failedQuery.ok).toBe(true);
+			if (failedQuery.ok) expect(failedQuery.value.status).toBe("failed");
+		}
+		const failedLookup = await session.calls.lookup({
+			network: network.id,
+			transaction: harness.samples.transaction,
+			purpose: "settle",
+			prior: null,
+			events: failedEvents,
+			now: NOW,
+		});
+		context.outcomes.push(failedLookup);
+		expect(failedLookup.ok).toBe(true);
+		if (failedLookup.ok) expect(failedLookup.value.status).toBe("failed");
+		expect(provider.requests()).toBe(requestsBeforeFailed);
+	}
+};
+
+const createMemoryCursorStore = (initial: ProviderWatchCursorRecord | null) => {
+	let stored = initial;
+	const advances: StreamPosition[] = [];
+	const failures: StreamPosition[] = [];
+	const makeRecord = (
+		key: ProviderWatchCursorKey,
+		position: StreamPosition,
+		status: ProviderWatchCursorStatus,
+	): ProviderWatchCursorRecord =>
+		providerWatchCursorRecord({
+			id: "cur_conformance",
+			provider: key.provider,
+			network: key.network,
+			account: key.account,
+			stream: key.stream,
+			status,
+			position_order: position.order.toString(),
+			position_token: position.token,
+			created_at: NOW,
+			updated_at: NOW,
+		});
+	return {
+		advances,
+		failures,
+		current: () => stored,
+		cursors: {
+			findProviderWatchCursor: async () => stored,
+			advanceProviderWatchCursor: async (
+				key: ProviderWatchCursorKey,
+				position: StreamPosition,
+			) => {
+				advances.push(position);
+				stored = makeRecord(key, position, ProviderWatchCursorStatus.ACTIVE);
+				return stored;
+			},
+			failProviderWatchCursor: async (
+				key: ProviderWatchCursorKey,
+				position: StreamPosition,
+			) => {
+				failures.push(position);
+				stored = makeRecord(key, position, ProviderWatchCursorStatus.FAILING);
+				return stored;
+			},
+		},
+	};
+};
+
+const observeScanCase = (context: CaseContext) => async () => {
+	const { adapter, harness, provider } = context;
+	const stream = adapter.observe?.streams()[0];
+	const sample = harness.samples.scan;
+	if (stream === undefined || sample === undefined) {
+		throw new Error(`${harness.name} has an observe port and no scan sample.`);
+	}
+	const session = openSession(context);
+	const head = await session.calls.head(stream.id, NOW);
+	context.outcomes.push(head);
+	expect(head.ok).toBe(true);
+	if (!head.ok) return;
+	expect(head.value.headTime instanceof Date).toBe(true);
+
+	const scanned = await session.calls.scan({ ...sample, now: NOW });
+	context.outcomes.push(scanned);
+	expect(scanned.ok).toBe(true);
+	if (scanned.ok) {
+		expect(scanned.value.next.order).toBeGreaterThanOrEqual(sample.after.order);
+		expect(scanned.value.next.order).toBeLessThanOrEqual(sample.upTo.order);
+	}
+
+	const requestsBeforeEmpty = provider.requests();
+	const equalWindow = await session.calls.scan({
+		...sample,
+		after: sample.upTo,
+		upTo: sample.upTo,
+		now: NOW,
+	});
+	context.outcomes.push(equalWindow);
+	expect(equalWindow.ok).toBe(true);
+	if (equalWindow.ok) {
+		expect(equalWindow.value.facts).toEqual([]);
+		expect(equalWindow.value.next.order).toBe(sample.upTo.order);
+	}
+
+	const invertedWindow = await session.calls.scan({
+		...sample,
+		after: sample.upTo,
+		upTo: sample.after,
+		now: NOW,
+	});
+	context.outcomes.push(invertedWindow);
+	expect(invertedWindow.ok).toBe(true);
+	if (invertedWindow.ok) {
+		expect(invertedWindow.value.facts).toEqual([]);
+		expect(invertedWindow.value.next.order).toBe(sample.upTo.order);
+	}
+	expect(provider.requests()).toBe(requestsBeforeEmpty);
+
+	const account = context.network.accounts[0] ?? "conformance-account";
+	const aheadCursor: ProviderWatchCursorRecord = {
+		id: "cur_ahead",
+		provider: adapter.id,
+		network: stream.network,
+		account,
+		stream: stream.id,
+		status: ProviderWatchCursorStatus.ACTIVE,
+		position: { order: head.value.position.order + 1n, token: "ahead" },
+		created_at: NOW,
+		updated_at: NOW,
+	};
+	const aheadStore = createMemoryCursorStore(aheadCursor);
+	const scansBefore = countOf(session, "observe.scan");
+	const skipped = await readWindowStream({
+		provider: adapter.id,
+		stream,
+		account,
+		now: NOW,
+		head: (id, now) => session.calls.head(id, now),
+		scan: (input) => session.calls.scan(input),
+		storeFacts: async () => ({
+			transactions: 0,
+			recovered: 0,
+			duplicates: 0,
+			unmatched: 0,
+			errors: 0,
+		}),
+		cursors: aheadStore.cursors,
+	});
+	expect(skipped.status).toBe("skipped");
+	expect(countOf(session, "observe.scan")).toBe(scansBefore);
+
+	const startCursor: ProviderWatchCursorRecord = {
+		...aheadCursor,
+		id: "cur_start",
+		position: sample.after,
+	};
+	const advanceStore = createMemoryCursorStore(startCursor);
+	const advanced = await readWindowStream({
+		provider: adapter.id,
+		stream,
+		account,
+		now: NOW,
+		head: (id, now) => session.calls.head(id, now),
+		scan: (input) => session.calls.scan(input),
+		storeFacts: async (facts) => ({
+			transactions: facts.length,
+			recovered: facts.length,
+			duplicates: 0,
+			unmatched: 0,
+			errors: 0,
+		}),
+		cursors: advanceStore.cursors,
+	});
+	expect(advanced.status).toBe("advanced");
+	if (advanced.status === "advanced") {
+		expect(advanced.next.order).toBeGreaterThanOrEqual(sample.after.order);
+		expect(advanceStore.advances.length).toBeGreaterThan(0);
+	}
+
+	const backwardsStore = createMemoryCursorStore(startCursor);
+	const backwards = await readWindowStream({
+		provider: adapter.id,
+		stream,
+		account,
+		now: NOW,
+		head: (id, now) => session.calls.head(id, now),
+		scan: async (input) => ({
+			ok: true,
+			attempts: 1,
+			value: {
+				facts: [],
+				dropped: [],
+				next: { order: input.after.order - 1n, token: "backwards" },
+				nextTime: NOW,
+			},
+		}),
+		storeFacts: async () => ({
+			transactions: 0,
+			recovered: 0,
+			duplicates: 0,
+			unmatched: 0,
+			errors: 0,
+		}),
+		cursors: backwardsStore.cursors,
+	});
+	expect(backwards.status).toBe("failed");
+	if (backwards.status === "failed") {
+		expect(backwards.failure).toEqual({
+			kind: "defect",
+			errorClass: "BackwardsStreamPosition",
+		});
+	}
+	expect(backwardsStore.advances).toEqual([]);
+	expect(backwardsStore.current()?.position).toEqual(sample.after);
+
+	const hugeOrder = 1n << 70n;
+	const hugeTarget = hugeOrder + 5n;
+	expect(
+		integerDecimal(
+			"provider_watch_cursors",
+			"position_order",
+			hugeOrder.toString(),
+		),
+	).toBe(hugeOrder);
+	const hugeStart = providerWatchCursorRecord({
+		id: "cur_huge",
+		provider: adapter.id,
+		network: stream.network,
+		account,
+		stream: stream.id,
+		status: ProviderWatchCursorStatus.ACTIVE,
+		position_order: hugeOrder.toString(),
+		position_token: "huge-start",
+		created_at: NOW,
+		updated_at: NOW,
+	});
+	const hugeStore = createMemoryCursorStore(hugeStart);
+	const hugeAdvanced = await readWindowStream({
+		provider: adapter.id,
+		stream,
+		account,
+		now: NOW,
+		head: async () => ({
+			ok: true,
+			attempts: 1,
+			value: {
+				position: { order: hugeTarget, token: "huge-target" },
+				headTime: NOW,
+				latestTime: NOW,
+			},
+		}),
+		scan: async (input) => ({
+			ok: true,
+			attempts: 1,
+			value: {
+				facts: [],
+				dropped: [],
+				next: input.upTo,
+				nextTime: NOW,
+			},
+		}),
+		storeFacts: async () => ({
+			transactions: 0,
+			recovered: 0,
+			duplicates: 0,
+			unmatched: 0,
+			errors: 0,
+		}),
+		cursors: hugeStore.cursors,
+	});
+	expect(hugeAdvanced.status).toBe("advanced");
+	if (hugeAdvanced.status === "advanced") {
+		expect(hugeAdvanced.next.order).toBe(hugeTarget);
+		expect(hugeAdvanced.cursor.position.order).toBe(hugeTarget);
+		expect(hugeAdvanced.cursor.position.order - hugeOrder).toBe(5n);
+	}
+};
+
+const unknownCodesCase = (context: CaseContext) => async () => {
+	const { adapter, network, provider, harness } = context;
+	if (adapter.collect?.query !== undefined) {
+		const session = openSession(context);
+		provider.fault("unknown_code");
+		const outcome = await session.calls.query({
+			reference: "conformance-unknown-query",
+			network: network.id,
+			providerReference: harness.samples.providerReference,
+			events: [],
+			now: NOW,
+		});
+		provider.fault("none");
+		context.outcomes.push(outcome);
+		expect(outcome.ok).toBe(true);
+		if (outcome.ok) {
+			expect(outcome.value.status).toBe("pending");
+		}
+	}
+	for (const fault of ["unknown_code", "unreadable"] as const) {
+		for (const operation of readOperations(context)) {
+			const session = openSession(context);
+			provider.fault(fault);
+			const outcome = await operation.run(session.calls);
+			provider.fault("none");
+			context.outcomes.push(outcome);
+			if (!outcome.ok) {
+				expect(outcome.failure?.kind).not.toBe("defect");
+			}
+		}
+	}
+	if (adapter.inbound !== undefined && harness.samples.unknownInbound) {
+		const session = openSession(context);
+		const handled = await session.calls.handle(harness.samples.unknownInbound);
+		context.outcomes.push(handled);
+		expect(handled.ok).toBe(true);
+		if (handled.ok) {
+			expect(["accepted", "ignored"]).toContain(handled.value.kind);
+		}
+	}
+};
+
+const cacheClearRecoveryCase = (context: CaseContext) => async () => {
+	const { network, provider } = context;
+	const session = openSession(context);
+
+	const firstCheck = await session.calls.check({ network: network.id });
+	context.outcomes.push(firstCheck);
+	expect(firstCheck.ok).toBe(true);
+
+	const send = onceOperations(context).find(
+		(operation) => operation.method === "collect.send",
+	);
+	if (send !== undefined) {
+		const started = await send.run(session.calls, "conformance-cache-midflow");
+		context.outcomes.push(started);
+		expect(started.kind).toBe("started");
+	}
+
+	const loadsBeforeClear = provider.cacheLoads?.() ?? 0;
+	await provider.clearCache?.();
+
+	const secondCheck = await session.calls.check({ network: network.id });
+	context.outcomes.push(secondCheck);
+	expect(secondCheck).toEqual(firstCheck);
+
+	const query = readOperations(context).find(
+		(operation) => operation.method === "collect.query",
+	);
+	if (query !== undefined) {
+		const afterClear = await query.run(session.calls);
+		context.outcomes.push(afterClear);
+		expect(afterClear.ok).toBe(true);
+	}
+	if (provider.cacheLoads !== undefined) {
+		expect(provider.cacheLoads()).toBeGreaterThan(loadsBeforeClear);
+	}
+};
+
 export const adapterConformanceCases = (
 	harness: AdapterConformanceHarness,
 ): ConformanceCase[] => {
@@ -887,14 +1561,34 @@ export const adapterConformanceCases = (
 		body: (context: CaseContext) => () => Promise<void>;
 	}[] = [
 		{
+			name: "describe: assets declare valid Currency units, bounds, and positive prompt windows",
+			enabled: true,
+			body: descriptionAndTimingCase,
+		},
+		{
 			name: "call policy: describe, normalizePayer and prepare run directly with no breaker pass",
 			enabled: adapter.collect !== undefined,
 			body: directCallsCase,
 		},
 		{
+			name: "normalizePayer returns an idempotent canonical form and rejects invalid payers",
+			enabled: adapter.collect !== undefined,
+			body: normalizePayerCase,
+		},
+		{
+			name: "prepare refuses amounts outside step, min, max and unsupported assets or networks",
+			enabled: adapter.collect !== undefined,
+			body: prepareBoundsCase,
+		},
+		{
 			name: "call policy: verify, handle and check get a timeout only and leave the breaker closed",
 			enabled: true,
 			body: timeoutOnlyCase,
+		},
+		{
+			name: "inbound verify and handle are idempotent on duplicate delivery and classify unreadable bodies",
+			enabled: adapter.inbound !== undefined,
+			body: inboundIdempotencyCase,
 		},
 		{
 			name: "call policy: send, refund.start, payout.start and balance.request run exactly once",
@@ -911,6 +1605,18 @@ export const adapterConformanceCases = (
 			body: retryCase,
 		},
 		{
+			name: "query and lookup progress from not_found to pending to confirmed from stored events",
+			enabled:
+				adapter.collect?.query !== undefined ||
+				adapter.collect?.lookup !== undefined,
+			body: queryAndLookupProgressionCase,
+		},
+		{
+			name: "observe scan advances cursors monotonically, skips empty windows, rejects backwards positions and preserves 2^70 bigint orders",
+			enabled: adapter.observe !== undefined,
+			body: observeScanCase,
+		},
+		{
 			name: "an abort during send gives outcome_unknown and no second call",
 			enabled: adapter.collect?.send !== undefined,
 			body: abortDuringSendCase,
@@ -924,6 +1630,18 @@ export const adapterConformanceCases = (
 			name: "payout.start causes at most one provider effect per core reference",
 			enabled: adapter.payout !== undefined,
 			body: oneEffectPerReferenceCase("payout.start", "payout"),
+		},
+		{
+			name: "unknown and unparseable provider codes resolve safely without resending or crashing",
+			enabled:
+				adapter.collect?.send !== undefined ||
+				adapter.collect?.query !== undefined,
+			body: unknownCodesCase,
+		},
+		{
+			name: "clearing the adapter cache mid-flow recovers seamlessly",
+			enabled: true,
+			body: cacheClearRecoveryCase,
 		},
 		{
 			name: "error model: ProviderUnavailableError is the only throw under every provider fault",

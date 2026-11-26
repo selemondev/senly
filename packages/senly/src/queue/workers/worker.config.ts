@@ -68,6 +68,7 @@ import {
 import { networkCurrency } from "@/core/payments/contract";
 import { recordCallbackOutcome } from "@/core/payments/inbound/callback-log";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
+import { paymentLines } from "@/core/payments/payment-line";
 import {
 	recordC2BConfirmationVerificationOutcome,
 	sweepWindowStreamPull,
@@ -2019,12 +2020,16 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						});
 					try {
 						const timeZone = await dueDateTimeZone(job.data);
+						const resolvedJob = await resolveEmailJobPaymentLines(
+							deps,
+							job.data,
+						);
 						const { subject, html, text } = applyEmailBrand(
 							await writeEmailContent(
 								deps.context.options.emailWriters,
-								job.data,
+								resolvedJob,
 								timeZone,
-								buildEmailContent(type, data, timeZone),
+								buildEmailContent(resolvedJob.type, resolvedJob.data, timeZone),
 							),
 							emailAdapter.brand,
 						);
@@ -2173,6 +2178,41 @@ export const shutdownWorkers = async (
 	];
 
 	await Promise.allSettled(all.map((w) => w.close()));
+};
+
+export const resolveEmailJobPaymentLines = async (
+	deps: {
+		context: Pick<PaymentContext, "networkDirectory">;
+		internalAdapter: Pick<
+			InternalAdapter,
+			"findPaymentIntentsByInvoice" | "findLatestPaymentAttempts"
+		>;
+	},
+	jobData: EmailJobData,
+): Promise<EmailJobData> => {
+	if (
+		jobData.type !== "invoice.paid" ||
+		jobData.data.payment_lines !== undefined ||
+		deps.context.networkDirectory === undefined
+	) {
+		return jobData;
+	}
+	const lines = (
+		await paymentLines(
+			{
+				internalAdapter: deps.internalAdapter,
+				networkDirectory: deps.context.networkDirectory,
+			},
+			{ id: jobData.data.invoice_id },
+		)
+	).map((line) => line.text);
+	return {
+		...jobData,
+		data: {
+			...jobData.data,
+			payment_lines: lines,
+		},
+	};
 };
 
 const formatMinorUnits = (

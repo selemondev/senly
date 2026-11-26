@@ -569,6 +569,12 @@ export const createDarajaAdapter = (
 	const collect: CollectPort = {
 		normalizePayer: (_network, value) => tryNormalizePhoneNumber(value),
 		prepare: (prepare) => {
+			if (prepare.network !== DARAJA_NETWORK_ID || prepare.assetId !== KES.id) {
+				return {
+					kind: "refused",
+					code: "PAYMENT_METHOD_NOT_SUPPORTED_FOR_INVOICE",
+				};
+			}
 			const amount = prepare.expectedAmount + prepare.offset;
 			if (amount % KES.step !== 0n) {
 				return { kind: "refused", code: "INVALID_AMOUNT" };
@@ -791,14 +797,18 @@ export const createDarajaAdapter = (
 			}
 			const startMs = Number(input.after.order);
 			const endMs = Number(input.upTo.order);
-			if (
-				!Number.isSafeInteger(startMs) ||
-				!Number.isSafeInteger(endMs) ||
-				startMs > endMs
-			) {
+			if (!Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs)) {
 				throw new SenlyError(
 					`Daraja Pull window [${input.after.order}, ${input.upTo.order}] is invalid.`,
 				);
+			}
+			if (input.upTo.order <= input.after.order) {
+				return {
+					facts: [],
+					dropped: [],
+					next: input.after,
+					nextTime: new Date(startMs),
+				};
 			}
 			const windowEndMs = Math.min(endMs, startMs + DARAJA_PULL_MAX_WINDOW_MS);
 			const earliestSafeMs =

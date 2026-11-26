@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 
+import { createProviderCalls } from "@/core/circuit-breaker/provider-call-policy";
 import type {
 	CollectPort,
 	PaymentProviderAdapter,
@@ -107,5 +108,71 @@ describe("adapter conformance kit", () => {
 		await expect(
 			runCase(resendingUnder("server_error"), "call policy: send"),
 		).rejects.toThrow("collect.send under server_error");
+	});
+
+	test("counts a non-ProviderUnavailableError throw as a breaker failure", async () => {
+		const throwing = withCollect(() => ({
+			query: async () => {
+				throw new TypeError("unexpected transport bug");
+			},
+		}));
+		const { adapter } = throwing.create();
+		const network = adapter.describe().networks[0];
+		if (network === undefined) throw new Error("No network declared.");
+		const calls = createProviderCalls(adapter, {
+			settings: {
+				retries: 0,
+				breaker: { volumeThreshold: 1_000 },
+			},
+		});
+		try {
+			const outcome = await calls.query({
+				reference: "ref-defect",
+				network: network.id,
+				providerReference: "ws_CO_defect",
+				events: [],
+				now: new Date("2026-11-20T09:00:00.000Z"),
+			});
+			expect(outcome).toEqual({
+				ok: false,
+				attempts: 1,
+				failure: { kind: "defect", errorClass: "TypeError" },
+			});
+			expect(calls.breaker(network.id).stats.failures).toBe(1);
+		} finally {
+			calls.shutdown();
+		}
+	});
+
+	test("fails a conformance case when core invariants are violated at the end of a case", async () => {
+		const unbalanced: AdapterConformanceHarness = {
+			...darajaConformanceHarness,
+			create: () => {
+				const { adapter, provider } = darajaConformanceHarness.create();
+				return {
+					adapter,
+					provider: {
+						...provider,
+						snapshot: () => ({
+							ledgerLegs: [
+								{
+									entryGroupId: "grp_unbalanced",
+									account: "MPESA_CLEARING",
+									direction: "DEBIT",
+									amount: 1_000,
+									currency: "KES",
+									sourceType: "PAYMENT_INTENT",
+									sourceId: "pi_unbalanced",
+								},
+							],
+						}),
+					},
+				};
+			},
+		};
+
+		await expect(runCase(unbalanced, "describe:")).rejects.toThrow(
+			"I1_CONSERVATION",
+		);
 	});
 });
