@@ -205,6 +205,7 @@ export type CheckoutProps = {
 	paymentHeading?: ReactNode;
 	format?: AnimatedNumberFormat;
 	locales?: string;
+	nonce?: string;
 	className?: string;
 	/** Reads payment methods and the stablecoin attempt from the server; without it Checkout uses `paymentMethods`. */
 	client?: CheckoutClient;
@@ -567,6 +568,7 @@ export function Checkout({
 	paymentHeading = CHECKOUT_DEFAULTS.paymentHeading,
 	format,
 	locales,
+	nonce,
 	className,
 	client,
 	wallets = NO_WALLETS,
@@ -575,7 +577,12 @@ export function Checkout({
 }: CheckoutProps) {
 	const money = (value: ReactNode | number) =>
 		typeof value === "number" ? (
-			<AnimatedNumber value={value} format={format} locales={locales} />
+			<AnimatedNumber
+				value={value}
+				format={format}
+				locales={locales}
+				nonce={nonce}
+			/>
 		) : (
 			value
 		);
@@ -722,7 +729,10 @@ export function Checkout({
 	};
 	const [flowSnapshot, sendFlow] = useMachineActor(
 		checkoutFlowMachine,
-		(previous) => ({ status, request: previous?.context.request }),
+		(previous) => ({
+			status: client ? "idle" : status,
+			request: previous?.context.request,
+		}),
 		(event) => {
 			if (event.type === "retry") {
 				if (client && clientPay.current) {
@@ -757,8 +767,8 @@ export function Checkout({
 		},
 	);
 	useLayoutEffect(() => {
-		sendFlow(PAYMENT_FLOW_STATUS_EVENT[status]);
-	}, [status, sendFlow]);
+		if (!client) sendFlow(PAYMENT_FLOW_STATUS_EVENT[status]);
+	}, [client, status, sendFlow]);
 	const mobileAttempt =
 		clientSnapshot?.attempt?.type === "mobile_money"
 			? clientSnapshot.attempt
@@ -1266,6 +1276,7 @@ export function Checkout({
 					if (next) setNetworkId(next);
 				}}
 				disabled={locked}
+				nonce={nonce}
 			>
 				<SelectTrigger
 					id={networkTriggerId}
@@ -1297,7 +1308,7 @@ export function Checkout({
 	return (
 		<section
 			className={cn("senly-checkout", className)}
-			data-status={status}
+			data-status={flow.status}
 			aria-labelledby={titleId}
 		>
 			<div className="senly-checkout__layout">

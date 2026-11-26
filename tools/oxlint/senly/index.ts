@@ -4,6 +4,7 @@ import {
 	createCurrencyBoundaryRule,
 	loadCurrencyLiteralBaseline,
 } from "./rules/currency-boundary.ts";
+import { noCoreInClientEntryRule } from "./rules/no-core-in-client-entry.ts";
 import { noDirectTerminalDetectionRule } from "./rules/no-direct-terminal-detection.ts";
 import { noDirectTimeReadRule } from "./rules/no-direct-time-read.ts";
 import { noTestCodeInSourceRule } from "./rules/no-test-code-in-source.ts";
@@ -22,6 +23,7 @@ const senlyPlugin = eslintCompatPlugin({
 		"currency-boundary": createCurrencyBoundaryRule(
 			loadCurrencyLiteralBaseline(),
 		),
+		"no-core-in-client-entry": noCoreInClientEntryRule,
 		"no-direct-terminal-detection": noDirectTerminalDetectionRule,
 		"no-direct-time-read": noDirectTimeReadRule,
 		"no-test-code-in-source": noTestCodeInSourceRule,

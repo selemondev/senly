@@ -17,4 +17,21 @@ describe("AnimatedNumber server render (Svelte)", () => {
 		expect(body).toContain("&lt;img src=x onerror=alert(1)&gt;1,500");
 		expect(body).not.toContain("<img");
 	});
+
+	it("places the nonce on every rendered style tag", () => {
+		const { body } = render(AnimatedNumber, {
+			props: {
+				value: 1500,
+				locales: "en-KE",
+				nonce: "csp-svelte-nonce",
+			},
+		});
+
+		const styleTags = body.match(/<style\b[^>]*>/g) ?? [];
+		expect(styleTags.length).toBe(2);
+		for (const tag of styleTags) {
+			expect(tag).toBe('<style nonce="csp-svelte-nonce">');
+		}
+		expect(body).toContain('nonce="csp-svelte-nonce"');
+	});
 });

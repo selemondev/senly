@@ -128,6 +128,7 @@ export type CheckoutProps = {
 	paymentHeading?: RenderableNode;
 	format?: AnimatedNumberFormat;
 	locales?: string;
+	nonce?: string;
 	class?: string;
 	/** Reads payment methods and the stablecoin attempt from the server; without it Checkout uses `paymentMethods`. */
 	client?: CheckoutClient;

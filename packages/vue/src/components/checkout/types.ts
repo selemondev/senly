@@ -121,6 +121,7 @@ export interface CheckoutProps {
 	paymentHeading?: VNodeChild;
 	format?: AnimatedNumberFormat;
 	locales?: string;
+	nonce?: string;
 	/** Reads payment methods and the stablecoin attempt from the server; without it Checkout uses `paymentMethods`. */
 	client?: CheckoutClient;
 	/** Wallet entries per address family; without them stablecoins are paid by sending only. */

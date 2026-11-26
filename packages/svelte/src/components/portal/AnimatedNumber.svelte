@@ -15,6 +15,7 @@
 		format?: AnimatedNumberFormat;
 		prefix?: string;
 		suffix?: string;
+		nonce?: string;
 		class?: string;
 	};
 
@@ -35,7 +36,15 @@
 
 	import { cn } from "../../ui/cn.js";
 
-	let { value, locales, format, prefix, suffix, class: className }: AnimatedNumberProps = $props();
+	let {
+		value,
+		locales,
+		format,
+		prefix,
+		suffix,
+		nonce,
+		class: className,
+	}: AnimatedNumberProps = $props();
 
 	const data = $derived(formatToData(value, formatterFor(locales, format), prefix, suffix));
 
@@ -66,6 +75,7 @@
 <number-flow-svelte
 	bind:this={element}
 	class={cn("tabular-nums", className)}
+	{nonce}
 	{data}
-	>{@html BROWSER ? "" : renderInnerHTML(data, { elementSuffix: "-svelte" })}</number-flow-svelte
+	>{@html BROWSER ? "" : renderInnerHTML(data, { nonce, elementSuffix: "-svelte" })}</number-flow-svelte
 >

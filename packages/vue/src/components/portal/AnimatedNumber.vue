@@ -23,6 +23,7 @@ export type AnimatedNumberProps = {
 	format?: AnimatedNumberFormat;
 	prefix?: string;
 	suffix?: string;
+	nonce?: string;
 };
 
 const props = defineProps<AnimatedNumberProps>();
@@ -37,7 +38,12 @@ const data = computed(() => {
 });
 
 const serverHTML = computed(() =>
-	BROWSER ? undefined : renderInnerHTML(data.value, { elementSuffix: "-vue" }),
+	BROWSER
+		? undefined
+		: renderInnerHTML(data.value, {
+				nonce: props.nonce,
+				elementSuffix: "-vue",
+			}),
 );
 
 const element = ref<NumberFlowElement>();
@@ -64,6 +70,7 @@ onUpdated(() => {
 		is="number-flow-vue"
 		ref="element"
 		class="tabular-nums"
+		:nonce="props.nonce"
 		:innerHTML="serverHTML"
 		:data.prop="data"
 	/>
