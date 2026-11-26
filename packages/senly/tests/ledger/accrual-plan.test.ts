@@ -71,6 +71,7 @@ describe("planInvoiceRecognition", () => {
 				{
 					amount: 12_000_000,
 					discount_amount: 0,
+					currency: Currency.KES,
 					period_start: at("2026-01-01T00:00:00Z"),
 					period_end: at("2027-01-01T00:00:00Z"),
 					rounding: false,
@@ -85,7 +86,38 @@ describe("planInvoiceRecognition", () => {
 			deferred: 11_000_000,
 		});
 		expect(plan.slices).toHaveLength(11);
-		expect(plan.slices.every((slice) => slice.amount === 1_000_000)).toBe(true);
+		expect(
+			plan.slices.every(
+				(slice) =>
+					slice.amount === 1_000_000 && slice.currency === Currency.KES,
+			),
+		).toBe(true);
+	});
+
+	it("splits an indivisible USD schedule cleanly with applyRatio and subtractMoney", () => {
+		const plan = planInvoiceRecognition(
+			[
+				{
+					amount: 10_000,
+					discount_amount: 0,
+					currency: Currency.USD,
+					period_start: at("2026-01-01T00:00:00Z"),
+					period_end: at("2026-04-01T00:00:00Z"),
+					rounding: false,
+				},
+			],
+			finalizedAt,
+		);
+
+		expect(plan.receivable).toBe(10_000);
+		expect(plan.revenue + plan.deferred).toBe(10_000);
+		expect(plan.slices).toHaveLength(2);
+		expect(plan.slices.every((slice) => slice.currency === Currency.USD)).toBe(
+			true,
+		);
+		expect(plan.slices.reduce((sum, slice) => sum + slice.amount, 0)).toBe(
+			plan.deferred,
+		);
 	});
 
 	it("earns a line with no period at once", () => {
@@ -94,6 +126,7 @@ describe("planInvoiceRecognition", () => {
 				{
 					amount: 3_000_000,
 					discount_amount: 0,
+					currency: Currency.KES,
 					period_start: null,
 					period_end: null,
 					rounding: false,
@@ -117,6 +150,7 @@ describe("planInvoiceRecognition", () => {
 				{
 					amount: 13_000_000,
 					discount_amount: 1_000_000,
+					currency: Currency.KES,
 					period_start: at("2026-01-01T00:00:00Z"),
 					period_end: at("2027-01-01T00:00:00Z"),
 					rounding: false,
@@ -135,6 +169,7 @@ describe("planInvoiceRecognition", () => {
 				{
 					amount: 1_200_000,
 					discount_amount: 0,
+					currency: Currency.KES,
 					period_start: at("2026-02-01T00:00:00Z"),
 					period_end: at("2026-05-01T00:00:00Z"),
 					rounding: false,
@@ -142,6 +177,7 @@ describe("planInvoiceRecognition", () => {
 				{
 					amount: -300_000,
 					discount_amount: 0,
+					currency: Currency.KES,
 					period_start: null,
 					period_end: null,
 					rounding: false,
@@ -164,6 +200,7 @@ describe("planInvoiceRecognition", () => {
 					{
 						amount: 0,
 						discount_amount: 0,
+						currency: Currency.KES,
 						period_start: null,
 						period_end: null,
 						rounding: false,
@@ -186,6 +223,7 @@ describe("planInvoiceRecognition", () => {
 				{
 					amount: 1_200,
 					discount_amount: 0,
+					currency: Currency.KES,
 					period_start: at("2026-01-01T00:00:00Z"),
 					period_end: at("2026-04-01T00:00:00Z"),
 					rounding: false,
@@ -193,6 +231,7 @@ describe("planInvoiceRecognition", () => {
 				{
 					amount: 40,
 					discount_amount: 0,
+					currency: Currency.KES,
 					period_start: at("2026-01-01T00:00:00Z"),
 					period_end: at("2026-04-01T00:00:00Z"),
 					rounding: true,
@@ -207,8 +246,16 @@ describe("planInvoiceRecognition", () => {
 			deferred: 800,
 			rounding: 40,
 			slices: [
-				{ at: at("2026-02-01T00:00:00Z"), amount: 400 },
-				{ at: at("2026-03-01T00:00:00Z"), amount: 400 },
+				{
+					at: at("2026-02-01T00:00:00Z"),
+					amount: 400,
+					currency: Currency.KES,
+				},
+				{
+					at: at("2026-03-01T00:00:00Z"),
+					amount: 400,
+					currency: Currency.KES,
+				},
 			],
 		});
 	});

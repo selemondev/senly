@@ -1457,10 +1457,12 @@ create table "ledger_entries" (
   "transaction_id" uuid,
   "description" text collate pg_catalog.ucs_basic,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "effective_at" timestamp(6) with time zone,
   "provider" varchar(50) collate pg_catalog.ucs_basic,
   constraint "ledger_entries_amount_check" check ("amount" > 0),
   constraint "ledger_entries_provider_check" check (("account" not in ('PROVIDER_CLEARING', 'PROVIDER_PAYOUT_FLOAT', 'PROVIDER_FEES')) OR ("provider" is not null)),
   constraint "senly_domain_20c046e3" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_65770e34" check ("effective_at" is null or (isfinite("effective_at") and "effective_at" >= '1000-01-01 00:00:00.000000+00' and "effective_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "ledger_entries_currency_check" check ("currency" ~ '^[A-Z]{3}$')
 );
 

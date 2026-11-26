@@ -822,6 +822,7 @@ export const creditPaymentReceipt = async (
 					paymentIntentId: paymentIntent.id,
 					transactionId: transaction.id,
 					fundedByProvider: ledgerNetwork(paymentIntent.provider),
+					effectiveAt: row.occurred_at ?? row.provider_recorded_at,
 					description: `Paybill payment ${receiptNumber}`,
 				},
 				writer,

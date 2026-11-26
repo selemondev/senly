@@ -107,6 +107,7 @@ export interface CreditBalanceInput {
 	description?: string;
 	metadata?: Metadata;
 	fundedByProvider?: LedgerNetwork;
+	effectiveAt?: Date | null;
 }
 
 export interface DebitBalanceInput {
@@ -560,6 +561,7 @@ const creditPosting = (
 					sourceId: paymentIntentId,
 					transactionId:
 						input.transactionId && stripPrefix(input.transactionId),
+					effectiveAt: input.effectiveAt,
 				});
 		}
 		case "ADJUSTMENT":

@@ -4,13 +4,17 @@ import {
 	ALL_INVARIANTS,
 	assertInvariants,
 	checkInvariants,
+	perCurrencyConservation,
 } from "@/core/invariants/index";
 import type {
 	BenefitGrantIssue,
 	IdempotencyRow,
 	InvoiceRow,
 	LedgerLeg,
+	PaymentAttemptRow,
 	PaymentIntentRow,
+	PaymentReceiptRow,
+	RevenueRecognitionSliceRow,
 	SettlementRow,
 	Snapshot,
 	StatusTransition,
@@ -23,7 +27,7 @@ const validLedger: LedgerLeg[] = [
 		direction: "DEBIT",
 		amount: 1500,
 		currency: "KES",
-		sourceType: "payment",
+		sourceType: "payment_intent",
 		sourceId: "pi_1",
 	},
 	{
@@ -32,7 +36,7 @@ const validLedger: LedgerLeg[] = [
 		direction: "CREDIT",
 		amount: 1500,
 		currency: "KES",
-		sourceType: "payment",
+		sourceType: "payment_intent",
 		sourceId: "pi_1",
 	},
 ];
@@ -46,6 +50,7 @@ const validInvoices: InvoiceRow[] = [
 		amountPaid: 1100,
 		amountDue: 0,
 		status: "PAID",
+		currency: "KES",
 	},
 	{
 		id: "in_2",
@@ -56,6 +61,7 @@ const validInvoices: InvoiceRow[] = [
 		amountPaid: 500,
 		amountDue: 1500,
 		status: "OPEN",
+		currency: "USD",
 	},
 ];
 const validPaymentIntents: PaymentIntentRow[] = [
@@ -118,6 +124,26 @@ const validBenefits: BenefitGrantIssue[] = [
 	},
 ];
 
+const validPaymentAttempts: PaymentAttemptRow[] = [
+	{
+		id: "pat_1",
+		paymentIntentId: "pi_1",
+		status: "SUCCEEDED",
+		receiptId: "rcpt_1",
+	},
+];
+const validPaymentReceipts: PaymentReceiptRow[] = [
+	{
+		id: "rcpt_1",
+		paymentIntentId: "pi_1",
+		status: "SETTLED",
+	},
+];
+const validSlices: RevenueRecognitionSliceRow[] = [
+	{ id: "slice_1", invoiceId: "in_1", currency: "KES" },
+	{ id: "slice_2", invoiceId: "in_2", currency: "USD" },
+];
+
 const validSnapshot: Snapshot = {
 	ledgerLegs: validLedger,
 	invoices: validInvoices,
@@ -126,6 +152,10 @@ const validSnapshot: Snapshot = {
 	idempotency: validIdempotency,
 	transitions: validTransitions,
 	benefitGrants: validBenefits,
+	payoutPortProviders: new Set(["DARAJA"]),
+	paymentAttempts: validPaymentAttempts,
+	paymentReceipts: validPaymentReceipts,
+	revenueRecognitionSlices: validSlices,
 };
 
 describe("invariant spec", () => {
@@ -141,7 +171,10 @@ describe("invariant spec", () => {
 	it("exposes exactly the expected invariant ids", () => {
 		expect(ALL_INVARIANTS.map((i) => i.id).sort()).toEqual([
 			"I10_TAX_LIABILITY",
+			"I19_FEES_AND_FLOAT_NEED_PAYOUT_PORT",
 			"I1_CONSERVATION",
+			"I20_CLEARING_DEBIT_HAS_RECEIPT",
+			"I21_SLICE_CURRENCY_MATCHES_INVOICE",
 			"I2_ONE_TO_ONE_SETTLEMENT",
 			"I3_TERMINAL_MONOTONICITY",
 			"I4_IDEMPOTENCY",
@@ -628,5 +661,331 @@ describe("I10 — tax liability (VAT_PAYABLE is never revenue)", () => {
 		expect(taxViolations(legs).some((v) => v.detail.includes("negative"))).toBe(
 			true,
 		);
+	});
+});
+
+describe("I19 — feesAndFloatNeedPayoutPort", () => {
+	it("passes PROVIDER_FEES and PROVIDER_PAYOUT_FLOAT entries for a provider with a payout port", () => {
+		const legs: LedgerLeg[] = [
+			{
+				entryGroupId: "grp_fee",
+				account: "PROVIDER_FEES",
+				direction: "DEBIT",
+				amount: 250,
+				currency: "KES",
+				sourceType: "payout_fee",
+				sourceId: "po_1",
+				provider: "DARAJA",
+			},
+			{
+				entryGroupId: "grp_fee",
+				account: "PROVIDER_PAYOUT_FLOAT",
+				direction: "CREDIT",
+				amount: 250,
+				currency: "KES",
+				sourceType: "payout_fee",
+				sourceId: "po_1",
+				provider: "DARAJA",
+			},
+		];
+		expect(
+			checkInvariants({
+				ledgerLegs: legs,
+				payoutPortProviders: new Set(["DARAJA"]),
+			}),
+		).toEqual([]);
+	});
+
+	it("flags PROVIDER_FEES and PROVIDER_PAYOUT_FLOAT entries whose provider lacks a payout port", () => {
+		const legs: LedgerLeg[] = [
+			{
+				entryGroupId: "grp_fee",
+				account: "PROVIDER_FEES",
+				direction: "DEBIT",
+				amount: 250,
+				currency: "USD",
+				sourceType: "payout_fee",
+				sourceId: "po_2",
+				provider: "CHAIN_COLLECT_ONLY",
+			},
+			{
+				entryGroupId: "grp_fee",
+				account: "PROVIDER_PAYOUT_FLOAT",
+				direction: "CREDIT",
+				amount: 250,
+				currency: "USD",
+				sourceType: "payout_fee",
+				sourceId: "po_2",
+				provider: "CHAIN_COLLECT_ONLY",
+			},
+		];
+		const violations = checkInvariants({
+			ledgerLegs: legs,
+			payoutPortProviders: ["DARAJA"],
+		}).filter((v) => v.invariant === "I19_FEES_AND_FLOAT_NEED_PAYOUT_PORT");
+		expect(violations).toHaveLength(2);
+		expect(violations.map((v) => v.evidence.account)).toEqual([
+			"PROVIDER_FEES",
+			"PROVIDER_PAYOUT_FLOAT",
+		]);
+	});
+});
+
+describe("I20 — clearingDebitHasReceipt", () => {
+	const clearingGroup: LedgerLeg[] = [
+		{
+			entryGroupId: "grp_cap",
+			account: "PROVIDER_CLEARING",
+			direction: "DEBIT",
+			amount: 1500,
+			currency: "KES",
+			sourceType: "payment_intent",
+			sourceId: "pi_1",
+			provider: "DARAJA",
+		},
+		{
+			entryGroupId: "grp_cap",
+			account: "REVENUE",
+			direction: "CREDIT",
+			amount: 1500,
+			currency: "KES",
+			sourceType: "payment_intent",
+			sourceId: "pi_1",
+		},
+	];
+
+	it("passes when the intent's attempt references a SETTLED receipt", () => {
+		expect(
+			checkInvariants({
+				ledgerLegs: clearingGroup,
+				paymentAttempts: [
+					{
+						id: "pat_1",
+						paymentIntentId: "pi_1",
+						status: "SUCCEEDED",
+						receiptId: "rcpt_1",
+					},
+				],
+				paymentReceipts: [
+					{ id: "rcpt_1", paymentIntentId: "pi_1", status: "SETTLED" },
+				],
+			}),
+		).toEqual([]);
+	});
+
+	it("passes when a SUCCEEDED attempt has no receiptId and a SETTLED receipt links to the intent", () => {
+		expect(
+			checkInvariants({
+				ledgerLegs: clearingGroup,
+				paymentAttempts: [
+					{
+						id: "pat_1",
+						paymentIntentId: "pi_1",
+						status: "SUCCEEDED",
+						receiptId: null,
+					},
+				],
+				paymentReceipts: [
+					{ id: "rcpt_1", paymentIntentId: "pi_1", status: "SETTLED" },
+				],
+			}),
+		).toEqual([]);
+	});
+
+	it("flags a PROVIDER_CLEARING debit whose receipt is not SETTLED", () => {
+		const violations = checkInvariants({
+			ledgerLegs: clearingGroup,
+			paymentAttempts: [
+				{
+					id: "pat_1",
+					paymentIntentId: "pi_1",
+					status: "SUCCEEDED",
+					receiptId: "rcpt_1",
+				},
+			],
+			paymentReceipts: [
+				{ id: "rcpt_1", paymentIntentId: "pi_1", status: "DETECTED" },
+			],
+		}).filter((v) => v.invariant === "I20_CLEARING_DEBIT_HAS_RECEIPT");
+		expect(violations).toHaveLength(1);
+		expect(violations[0]!.evidence.sourceId).toBe("pi_1");
+	});
+
+	it("flags a PROVIDER_CLEARING debit with no attempt for its intent", () => {
+		const violations = checkInvariants({
+			ledgerLegs: clearingGroup,
+			paymentAttempts: [],
+			paymentReceipts: [
+				{ id: "rcpt_1", paymentIntentId: "pi_1", status: "SETTLED" },
+			],
+		}).filter((v) => v.invariant === "I20_CLEARING_DEBIT_HAS_RECEIPT");
+		expect(violations).toHaveLength(1);
+	});
+
+	it("skips customer_balance_transaction PROVIDER_CLEARING debits", () => {
+		const balanceAdjustment: LedgerLeg[] = [
+			{
+				entryGroupId: "grp_bal",
+				account: "PROVIDER_CLEARING",
+				direction: "DEBIT",
+				amount: 500,
+				currency: "KES",
+				sourceType: "customer_balance_transaction",
+				sourceId: "cbt_1",
+				provider: "DARAJA",
+			},
+			{
+				entryGroupId: "grp_bal",
+				account: "CUSTOMER_BALANCE",
+				direction: "CREDIT",
+				amount: 500,
+				currency: "KES",
+				sourceType: "customer_balance_transaction",
+				sourceId: "cbt_1",
+			},
+		];
+		expect(
+			checkInvariants({
+				ledgerLegs: balanceAdjustment,
+				paymentAttempts: [],
+				paymentReceipts: [],
+			}),
+		).toEqual([]);
+	});
+
+	it("flags a FAILED attempt or mismatched receipt intent even when the receipt is SETTLED", () => {
+		const failedAttempt = checkInvariants({
+			ledgerLegs: clearingGroup,
+			paymentAttempts: [
+				{
+					id: "pat_1",
+					paymentIntentId: "pi_1",
+					status: "FAILED",
+					receiptId: "rcpt_1",
+				},
+			],
+			paymentReceipts: [
+				{ id: "rcpt_1", paymentIntentId: "pi_1", status: "SETTLED" },
+			],
+		}).filter((v) => v.invariant === "I20_CLEARING_DEBIT_HAS_RECEIPT");
+		expect(failedAttempt).toHaveLength(1);
+
+		const wrongIntentReceipt = checkInvariants({
+			ledgerLegs: clearingGroup,
+			paymentAttempts: [
+				{
+					id: "pat_1",
+					paymentIntentId: "pi_1",
+					status: "SUCCEEDED",
+					receiptId: "rcpt_1",
+				},
+			],
+			paymentReceipts: [
+				{ id: "rcpt_1", paymentIntentId: "pi_other", status: "SETTLED" },
+			],
+		}).filter((v) => v.invariant === "I20_CLEARING_DEBIT_HAS_RECEIPT");
+		expect(wrongIntentReceipt).toHaveLength(1);
+
+		const wrongSourceType = checkInvariants({
+			ledgerLegs: clearingGroup.map((leg) => ({
+				...leg,
+				sourceType: "invoice",
+			})),
+			paymentAttempts: [
+				{
+					id: "pat_1",
+					paymentIntentId: "pi_1",
+					status: "SUCCEEDED",
+					receiptId: "rcpt_1",
+				},
+			],
+			paymentReceipts: [
+				{ id: "rcpt_1", paymentIntentId: "pi_1", status: "SETTLED" },
+			],
+		}).filter((v) => v.invariant === "I20_CLEARING_DEBIT_HAS_RECEIPT");
+		expect(wrongSourceType).toHaveLength(1);
+	});
+});
+
+describe("I21 — sliceCurrencyMatchesInvoice", () => {
+	it("passes when every slice matches its invoice currency", () => {
+		expect(
+			checkInvariants({
+				invoices: validInvoices,
+				revenueRecognitionSlices: validSlices,
+			}),
+		).toEqual([]);
+	});
+
+	it("flags a slice whose currency differs from its invoice", () => {
+		const violations = checkInvariants({
+			invoices: validInvoices,
+			revenueRecognitionSlices: [
+				{ id: "slice_bad", invoiceId: "in_1", currency: "USD" },
+			],
+		}).filter((v) => v.invariant === "I21_SLICE_CURRENCY_MATCHES_INVOICE");
+		expect(violations).toHaveLength(1);
+		expect(violations[0]!.evidence).toEqual({
+			sliceId: "slice_bad",
+			invoiceId: "in_1",
+			sliceCurrency: "USD",
+			invoiceCurrency: "KES",
+		});
+	});
+});
+
+describe("perCurrencyConservation", () => {
+	it("passes balanced multi-currency groups and flags cross-currency imbalance", () => {
+		const balanced: LedgerLeg[] = [
+			{
+				entryGroupId: "grp_kes",
+				account: "DEFERRED_REVENUE",
+				direction: "DEBIT",
+				amount: 1000,
+				currency: "KES",
+				sourceType: "revenue_recognition",
+				sourceId: "s_kes",
+			},
+			{
+				entryGroupId: "grp_kes",
+				account: "REVENUE",
+				direction: "CREDIT",
+				amount: 1000,
+				currency: "KES",
+				sourceType: "revenue_recognition",
+				sourceId: "s_kes",
+			},
+			{
+				entryGroupId: "grp_usd",
+				account: "DEFERRED_REVENUE",
+				direction: "DEBIT",
+				amount: 500,
+				currency: "USD",
+				sourceType: "revenue_recognition",
+				sourceId: "s_usd",
+			},
+			{
+				entryGroupId: "grp_usd",
+				account: "REVENUE",
+				direction: "CREDIT",
+				amount: 500,
+				currency: "USD",
+				sourceType: "revenue_recognition",
+				sourceId: "s_usd",
+			},
+		];
+		expect(
+			checkInvariants({ ledgerLegs: balanced }, [perCurrencyConservation]),
+		).toEqual([]);
+
+		const mixed: LedgerLeg[] = [
+			balanced[0]!,
+			{ ...balanced[1]!, currency: "USD" },
+		];
+		expect(
+			checkInvariants({ ledgerLegs: mixed }, [perCurrencyConservation]).some(
+				(v) => v.invariant === "PER_CURRENCY_CONSERVATION",
+			),
+		).toBe(true);
 	});
 });

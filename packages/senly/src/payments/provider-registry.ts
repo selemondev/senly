@@ -240,6 +240,20 @@ export class ProviderRegistry {
 		return [...this.adapters.keys()];
 	}
 
+	payoutPortProviders(): ReadonlySet<string> {
+		const providers = new Set<string>();
+		for (const adapter of this.adapters.values()) {
+			if (adapter.payout !== undefined) providers.add(adapter.id);
+		}
+		for (const adapter of this.twins.values()) {
+			if (adapter.payout !== undefined) providers.add(adapter.id);
+		}
+		for (const adapter of this.retired.values()) {
+			if (adapter.payout !== undefined) providers.add(adapter.id);
+		}
+		return providers;
+	}
+
 	adapter(
 		id: string,
 		testClockId: string | null = null,

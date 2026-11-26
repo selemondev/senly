@@ -11,6 +11,12 @@ export {
 	withRoundingReturned,
 } from "./accrual";
 export {
+	CHART_OF_ACCOUNTS,
+	type ChartOfAccountsEntry,
+	isChartAccount,
+	type LedgerAccountType,
+} from "./chart-of-accounts";
+export {
 	LedgerGroupInvalidError,
 	LedgerGroupUnbalancedError,
 } from "./ledger-error";

@@ -363,6 +363,194 @@ export const taxLiability: Invariant = {
 	},
 };
 
+const PAYOUT_PORT_ACCOUNTS: ReadonlySet<string> = new Set([
+	"PROVIDER_FEES",
+	"PROVIDER_PAYOUT_FLOAT",
+]);
+
+const SUCCEEDED_ATTEMPT_STATUSES: ReadonlySet<string> = new Set([
+	"SUCCEEDED",
+	"SUCCEEDED_LATE",
+]);
+
+export const feesAndFloatNeedPayoutPort: Invariant = {
+	id: "I19_FEES_AND_FLOAT_NEED_PAYOUT_PORT",
+	severity: "CRITICAL",
+	check: (snapshot) => {
+		const legs = snapshot.ledgerLegs;
+		const providers = snapshot.payoutPortProviders;
+		if (!legs || providers === undefined) return [];
+		const allowed =
+			providers instanceof Set ? providers : new Set<string>(providers);
+		const violations: Violation[] = [];
+		for (const leg of legs) {
+			if (!PAYOUT_PORT_ACCOUNTS.has(leg.account)) continue;
+			if (!leg.provider || !allowed.has(leg.provider)) {
+				violations.push({
+					invariant: "I19_FEES_AND_FLOAT_NEED_PAYOUT_PORT",
+					severity: "CRITICAL",
+					detail:
+						"PROVIDER_FEES or PROVIDER_PAYOUT_FLOAT entry names a provider without a payout port",
+					evidence: {
+						entryGroupId: leg.entryGroupId,
+						account: leg.account,
+						provider: leg.provider ?? null,
+						sourceType: leg.sourceType,
+						sourceId: leg.sourceId,
+					},
+				});
+			}
+		}
+		return violations;
+	},
+};
+
+export const clearingDebitHasReceipt: Invariant = {
+	id: "I20_CLEARING_DEBIT_HAS_RECEIPT",
+	severity: "CRITICAL",
+	check: (snapshot) => {
+		const legs = snapshot.ledgerLegs;
+		const attempts = snapshot.paymentAttempts;
+		const receipts = snapshot.paymentReceipts;
+		if (!legs || !attempts || !receipts) return [];
+		const receiptById = new Map(
+			receipts.map((receipt) => [receipt.id, receipt]),
+		);
+		const settledIntentIds = new Set(
+			receipts.flatMap((receipt) =>
+				receipt.status === "SETTLED" && receipt.paymentIntentId !== null
+					? [receipt.paymentIntentId]
+					: [],
+			),
+		);
+		const attemptsByIntent = new Map<
+			string,
+			NonNullable<Snapshot["paymentAttempts"]>[number][]
+		>();
+		for (const attempt of attempts) {
+			const bucket = attemptsByIntent.get(attempt.paymentIntentId);
+			if (bucket) bucket.push(attempt);
+			else attemptsByIntent.set(attempt.paymentIntentId, [attempt]);
+		}
+		const violations: Violation[] = [];
+		for (const leg of legs) {
+			if (leg.account !== "PROVIDER_CLEARING" || leg.direction !== "DEBIT") {
+				continue;
+			}
+			if (leg.sourceType === "customer_balance_transaction") {
+				continue;
+			}
+			const intentAttempts =
+				leg.sourceType === "payment_intent"
+					? (attemptsByIntent.get(leg.sourceId) ?? [])
+					: [];
+			const resolved = intentAttempts.some((attempt) => {
+				if (!SUCCEEDED_ATTEMPT_STATUSES.has(attempt.status)) {
+					return false;
+				}
+				if (attempt.receiptId !== null) {
+					const receipt = receiptById.get(attempt.receiptId);
+					return (
+						receipt?.status === "SETTLED" &&
+						(receipt.paymentIntentId === null ||
+							receipt.paymentIntentId === leg.sourceId)
+					);
+				}
+				return settledIntentIds.has(leg.sourceId);
+			});
+			if (!resolved) {
+				violations.push({
+					invariant: "I20_CLEARING_DEBIT_HAS_RECEIPT",
+					severity: "CRITICAL",
+					detail:
+						"PROVIDER_CLEARING debit does not resolve to a SETTLED receipt through its intent's attempt",
+					evidence: {
+						entryGroupId: leg.entryGroupId,
+						sourceType: leg.sourceType,
+						sourceId: leg.sourceId,
+						amount: leg.amount,
+						currency: leg.currency,
+					},
+				});
+			}
+		}
+		return violations;
+	},
+};
+
+export const sliceCurrencyMatchesInvoice: Invariant = {
+	id: "I21_SLICE_CURRENCY_MATCHES_INVOICE",
+	severity: "CRITICAL",
+	check: (snapshot) => {
+		const slices = snapshot.revenueRecognitionSlices;
+		const invoices = snapshot.invoices;
+		if (!slices || !invoices) return [];
+		const invoiceById = new Map(
+			invoices.map((invoice) => [invoice.id, invoice]),
+		);
+		const violations: Violation[] = [];
+		for (const slice of slices) {
+			const invoice = invoiceById.get(slice.invoiceId);
+			if (!invoice) {
+				violations.push({
+					invariant: "I21_SLICE_CURRENCY_MATCHES_INVOICE",
+					severity: "CRITICAL",
+					detail: "revenue recognition slice references a missing invoice",
+					evidence: {
+						sliceId: slice.id,
+						invoiceId: slice.invoiceId,
+						sliceCurrency: slice.currency,
+					},
+				});
+				continue;
+			}
+			if (invoice.currency !== slice.currency) {
+				violations.push({
+					invariant: "I21_SLICE_CURRENCY_MATCHES_INVOICE",
+					severity: "CRITICAL",
+					detail:
+						"revenue recognition slice currency does not match its invoice currency",
+					evidence: {
+						sliceId: slice.id,
+						invoiceId: slice.invoiceId,
+						sliceCurrency: slice.currency,
+						invoiceCurrency: invoice.currency ?? null,
+					},
+				});
+			}
+		}
+		return violations;
+	},
+};
+
+export const perCurrencyConservation: Invariant = {
+	id: "PER_CURRENCY_CONSERVATION",
+	severity: "CRITICAL",
+	check: (snapshot) => {
+		const legs = snapshot.ledgerLegs;
+		if (!legs) return [];
+		const violations: Violation[] = [...conservation.check(snapshot)];
+		const totals = new Map<string, { debit: number; credit: number }>();
+		for (const leg of legs) {
+			const bucket = totals.get(leg.currency) ?? { debit: 0, credit: 0 };
+			if (leg.direction === "DEBIT") bucket.debit += leg.amount;
+			else bucket.credit += leg.amount;
+			totals.set(leg.currency, bucket);
+		}
+		for (const [currency, { debit, credit }] of totals) {
+			if (debit !== credit) {
+				violations.push({
+					invariant: "PER_CURRENCY_CONSERVATION",
+					severity: "CRITICAL",
+					detail: "ledger debits and credits do not balance for currency",
+					evidence: { currency, debitTotal: debit, creditTotal: credit },
+				});
+			}
+		}
+		return violations;
+	},
+};
+
 export const ALL_INVARIANTS: readonly Invariant[] = [
 	conservation,
 	oneToOneSettlement,
@@ -372,6 +560,9 @@ export const ALL_INVARIANTS: readonly Invariant[] = [
 	invoiceArithmetic,
 	benefitNonDoubleIssue,
 	taxLiability,
+	feesAndFloatNeedPayoutPort,
+	clearingDebitHasReceipt,
+	sliceCurrencyMatchesInvoice,
 ];
 
 export const checkInvariants = (

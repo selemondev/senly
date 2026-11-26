@@ -43,6 +43,11 @@ export const ledgerEntrySchema: any = pgTable(
 		})
 			.notNull()
 			.defaultNow(),
+		effectiveAt: timestamp("effective_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		provider: varchar("provider", { length: 50 }),
 	},
 	(table) => [

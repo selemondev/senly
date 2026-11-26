@@ -1,9 +1,15 @@
-import type { Currency } from "@senly/shared";
+import type { Currency, Money } from "@senly/shared";
 import {
+	addMoney,
+	applyRatio,
 	currencyExponent,
 	LedgerAccount,
 	LedgerDirection,
+	money,
+	parseCurrency,
 	RefundStatus,
+	subtractMoney,
+	sumMoney,
 } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
@@ -11,6 +17,7 @@ import { INVOICE_ROUNDING_DESCRIPTION } from "@/core/db/adapters/internal/adapte
 import { getAdapterOperations } from "@/core/db/hooks";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 
+import { LedgerGroupInvalidError } from "./ledger-error";
 import {
 	type LedgerGroup,
 	type LedgerLeg,
@@ -23,7 +30,6 @@ import {
 	invoiceVoidedPosting,
 	revenueRecognizedPosting,
 } from "./postings";
-import { largestRemainderSplit } from "./tax-allocation";
 
 type LedgerAdapter = DBAdapter | DBTransactionAdapter;
 
@@ -74,6 +80,7 @@ export const recognitionSchedule = (
 export interface PlannedLine {
 	amount: number;
 	discount_amount: number;
+	currency: Currency;
 	period_start: Date | null;
 	period_end: Date | null;
 	rounding: boolean;
@@ -82,6 +89,7 @@ export interface PlannedLine {
 export interface RecognitionSlicePlan {
 	at: Date;
 	amount: number;
+	currency: Currency;
 }
 
 export interface InvoiceRecognitionPlan {
@@ -92,22 +100,50 @@ export interface InvoiceRecognitionPlan {
 	slices: RecognitionSlicePlan[];
 }
 
+const splitRecognitionSchedule = (
+	total: Money<Currency>,
+	parts: readonly RecognitionPart[],
+): Money<Currency>[] => {
+	if (parts.length === 0) return [];
+	let remaining = total;
+	let remainingWeight = parts.reduce((sum, part) => sum + part.weight, 0);
+	const amounts: Money<Currency>[] = [];
+	for (let index = 0; index < parts.length; index += 1) {
+		const part = parts[index]!;
+		const share =
+			index === parts.length - 1
+				? remaining
+				: applyRatio(remaining, part.weight, remainingWeight, "floor");
+		amounts.push(share);
+		remaining = subtractMoney(remaining, share);
+		remainingWeight -= part.weight;
+	}
+	return amounts;
+};
+
 export const planInvoiceRecognition = (
 	lines: readonly PlannedLine[],
 	finalizedAt: Date,
 ): InvoiceRecognitionPlan => {
-	let receivable = 0;
-	let rounding = 0;
+	if (lines.length === 0) {
+		return { receivable: 0, revenue: 0, deferred: 0, rounding: 0, slices: [] };
+	}
+	const currency = lines[0]!.currency;
+	let receivable = money(0, currency);
+	let rounding = money(0, currency);
 	const slices: RecognitionSlicePlan[] = [];
 	for (const line of lines) {
-		const net = line.amount - line.discount_amount;
-		receivable += net;
+		const net = subtractMoney(
+			money(line.amount, line.currency),
+			money(line.discount_amount, line.currency),
+		);
+		receivable = addMoney(receivable, net);
 		if (line.rounding) {
-			rounding += net;
+			rounding = addMoney(rounding, net);
 			continue;
 		}
 		if (
-			net <= 0 ||
+			net.amount <= 0 ||
 			!line.period_start ||
 			!line.period_end ||
 			line.period_end.getTime() <= line.period_start.getTime()
@@ -115,35 +151,50 @@ export const planInvoiceRecognition = (
 			continue;
 		}
 		const parts = recognitionSchedule(line.period_start, line.period_end);
-		const amounts = largestRemainderSplit(
-			net,
-			parts.map((part) => part.weight),
-		);
+		const amounts = splitRecognitionSchedule(net, parts);
 		parts.forEach((part, index) => {
-			const amount = amounts[index]!;
-			if (amount > 0 && part.at.getTime() > finalizedAt.getTime()) {
-				slices.push({ at: part.at, amount });
+			const share = amounts[index]!;
+			if (share.amount > 0 && part.at.getTime() > finalizedAt.getTime()) {
+				slices.push({
+					at: part.at,
+					amount: share.amount,
+					currency: share.currency,
+				});
 			}
 		});
 	}
-	if (receivable <= 0) {
+	if (receivable.amount <= 0) {
 		return { receivable: 0, revenue: 0, deferred: 0, rounding: 0, slices: [] };
 	}
-	const sales = receivable - rounding;
-	let deferred = slices.reduce((sum, slice) => sum + slice.amount, 0);
-	let excess = deferred - sales;
-	for (let index = slices.length - 1; excess > 0 && index >= 0; index -= 1) {
-		const take = Math.min(slices[index]!.amount, excess);
-		slices[index]!.amount -= take;
-		excess -= take;
+	const sales = subtractMoney(receivable, rounding);
+	let deferred = sumMoney(
+		currency,
+		slices.map((slice) => money(slice.amount, slice.currency)),
+	);
+	let excess = subtractMoney(deferred, sales);
+	for (
+		let index = slices.length - 1;
+		excess.amount > 0 && index >= 0;
+		index -= 1
+	) {
+		const slice = slices[index]!;
+		const take = money(Math.min(slice.amount, excess.amount), currency);
+		slice.amount = subtractMoney(
+			money(slice.amount, slice.currency),
+			take,
+		).amount;
+		excess = subtractMoney(excess, take);
 	}
 	const kept = slices.filter((slice) => slice.amount > 0);
-	deferred = kept.reduce((sum, slice) => sum + slice.amount, 0);
+	deferred = sumMoney(
+		currency,
+		kept.map((slice) => money(slice.amount, slice.currency)),
+	);
 	return {
-		receivable,
-		revenue: sales - deferred,
-		deferred,
-		rounding,
+		receivable: receivable.amount,
+		revenue: subtractMoney(sales, deferred).amount,
+		deferred: deferred.amount,
+		rounding: rounding.amount,
 		slices: kept,
 	};
 };
@@ -162,26 +213,34 @@ export const postInvoiceFinalized = async (
 		{ field: "invoice_id", value: invoice.id },
 	]);
 	const wholeUnit = 10 ** currencyExponent(invoice.currency);
-	const plan = planInvoiceRecognition(
-		lines.map((line) => ({
+	const plannedLines = lines.map((line) => {
+		const lineCurrency = parseCurrency(line.currency);
+		if (lineCurrency !== invoice.currency) {
+			throw new LedgerGroupInvalidError(
+				`Invoice ${invoice.id} line item currency ${lineCurrency} does not match invoice currency ${invoice.currency}.`,
+				{ sourceType: "invoice", sourceId: invoice.id },
+			);
+		}
+		return {
 			amount: Number(line.amount),
 			discount_amount: Number(line.discount_amount),
+			currency: lineCurrency,
 			period_start: line.period_start ?? null,
 			period_end: line.period_end ?? null,
 			rounding:
 				line.description === INVOICE_ROUNDING_DESCRIPTION &&
 				line.price_id == null &&
 				Math.abs(Number(line.amount)) < wholeUnit,
-		})),
-		finalizedAt,
-	);
+		};
+	});
+	const plan = planInvoiceRecognition(plannedLines, finalizedAt);
 	if (plan.receivable <= 0) return;
 	for (const slice of plan.slices) {
 		await ops.create("revenue_recognition_slices", {
 			invoice_id: invoice.id,
 			subscription_id: invoice.subscription_id,
 			recognize_at: slice.at,
-			currency: invoice.currency,
+			currency: slice.currency,
 			amount: slice.amount,
 			recognized_at: null,
 		});
@@ -208,12 +267,14 @@ const takeDeferred = async (
 	adapter: LedgerAdapter,
 	scope: DeferredScope,
 	wanted: number,
+	currency: Currency,
 ): Promise<number> => {
 	const ops = getAdapterOperations(adapter);
 	let taken = 0;
 	for (let attempt = 0; attempt < TAKE_ATTEMPTS; attempt += 1) {
 		const slices = await ops.findAll("revenue_recognition_slices", [
 			...scopeWhere(scope),
+			{ field: "currency", value: currency },
 			{ field: "recognized_at", value: null },
 			{ field: "amount", value: 0, operator: "gt" },
 		]);
@@ -254,7 +315,12 @@ export const withDeferredFirst = async (
 			leg.direction === LedgerDirection.DEBIT,
 	);
 	if (!revenueLeg) return group;
-	const taken = await takeDeferred(adapter, scope, revenueLeg.amount);
+	const taken = await takeDeferred(
+		adapter,
+		scope,
+		revenueLeg.amount,
+		revenueLeg.currency,
+	);
 	if (taken === 0) return group;
 	const legs = group.legs.flatMap((leg) => {
 		if (leg !== revenueLeg) return [leg];
@@ -289,49 +355,56 @@ export const recognizeDueRevenue = async (
 		],
 		{ limit, sortBy: { field: "recognize_at", direction: "asc" } },
 	);
-	let recognized = 0;
-	const currencies = new Map<string, Currency>();
-	const invoiceCurrency = async (invoiceId: string): Promise<Currency> => {
-		const known = currencies.get(invoiceId);
-		if (known) return known;
-		const invoice = await ops.findOne("invoices", [
-			{ field: "id", value: invoiceId },
-		]);
-		if (!invoice) {
-			throw new Error(
-				`Revenue recognition slice names invoice ${invoiceId}, which does not exist.`,
-			);
-		}
-		currencies.set(invoiceId, invoice.currency);
-		return invoice.currency;
-	};
+	const byCurrency = new Map<Currency, typeof due>();
 	for (const slice of due) {
-		const done = await runWithTransaction(
+		const currency = parseCurrency(slice.currency);
+		const bucket = byCurrency.get(currency);
+		if (bucket) bucket.push(slice);
+		else byCurrency.set(currency, [slice]);
+	}
+	let recognized = 0;
+	for (const currency of [...byCurrency.keys()].sort()) {
+		const slices = byCurrency.get(currency)!;
+		const count = await runWithTransaction(
 			adapter,
 			async () => {
-				const claimed = await ops.update(
-					"revenue_recognition_slices",
-					[
-						{ field: "id", value: slice.id },
-						{ field: "recognized_at", value: null },
-						{ field: "amount", value: Number(slice.amount) },
-					],
-					{ recognized_at: asOf },
+				const claimed: typeof slices = [];
+				for (const slice of slices) {
+					const updated = await ops.update(
+						"revenue_recognition_slices",
+						[
+							{ field: "id", value: slice.id },
+							{ field: "recognized_at", value: null },
+							{ field: "amount", value: Number(slice.amount) },
+						],
+						{ recognized_at: asOf },
+					);
+					if (updated) claimed.push(slice);
+				}
+				if (claimed.length === 0) return 0;
+				const total = sumMoney(
+					currency,
+					claimed.map((slice) =>
+						money(Number(slice.amount), parseCurrency(slice.currency)),
+					),
 				);
-				if (!claimed) return false;
+				const sourceId =
+					claimed.length === 1
+						? claimed[0]!.id
+						: `${asOf.toISOString()}:${currency}:${claimed[0]!.id}`;
 				await postLedgerGroup(
 					adapter,
 					revenueRecognizedPosting({
-						amount: Number(slice.amount),
-						currency: await invoiceCurrency(slice.invoice_id),
-						sourceId: slice.id,
+						amount: total.amount,
+						currency,
+						sourceId,
 					}),
 				);
-				return true;
+				return claimed.length;
 			},
 			{ requireTransaction: true },
 		);
-		if (done) recognized += 1;
+		recognized += count;
 	}
 	return recognized;
 };

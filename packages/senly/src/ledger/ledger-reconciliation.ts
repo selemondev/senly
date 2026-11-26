@@ -449,48 +449,48 @@ const checkPaymentPostings = async (
 const checkDeferredRevenue = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<Violation[]> => {
-	const { sumEach } = getAdapterOperations(adapter);
-	const deferredLeg = (direction: LedgerDirection) => ({
-		model: "ledger_entries" as const,
-		field: "amount",
-		where: [
-			{ field: "account", value: LedgerAccount.DEFERRED_REVENUE },
-			{ field: "direction", value: direction },
-		],
-	});
+	const { sumBy } = getAdapterOperations(adapter);
 	const deferred = await readBetweenEqualReads(
+		async () =>
+			toCurrencyTotals(
+				await sumBy("revenue_recognition_slices", "currency", "amount", [
+					{ field: "recognized_at", value: null },
+				]),
+			),
 		async () => {
-			const [scheduled = 0] = await sumEach([
-				{
-					model: "revenue_recognition_slices",
-					field: "amount",
-					where: [{ field: "recognized_at", value: null }],
-				},
+			const credited = await sumLedger(adapter, [
+				{ field: "account", value: LedgerAccount.DEFERRED_REVENUE },
+				{ field: "direction", value: LedgerDirection.CREDIT },
 			]);
-			return Number(scheduled);
-		},
-		async () => {
-			const [credited = 0, debited = 0] = await sumEach([
-				deferredLeg(LedgerDirection.CREDIT),
-				deferredLeg(LedgerDirection.DEBIT),
+			const debited = await sumLedger(adapter, [
+				{ field: "account", value: LedgerAccount.DEFERRED_REVENUE },
+				{ field: "direction", value: LedgerDirection.DEBIT },
 			]);
-			return Number(credited) - Number(debited);
+			return new Map(
+				[...new Set([...credited.keys(), ...debited.keys()])].map(
+					(currency) => [
+						currency,
+						(credited.get(currency) ?? 0) - (debited.get(currency) ?? 0),
+					],
+				),
+			);
 		},
+		sameCurrencyTotals,
 	);
 	if (!deferred) return [unstableReads("I14_DEFERRED_REVENUE_SCHEDULED")];
-	if (deferred.operational === deferred.posted) return [];
-	return [
-		{
+	return mismatchedCurrencies(deferred.operational, deferred.posted).map(
+		(mismatch) => ({
 			invariant: "I14_DEFERRED_REVENUE_SCHEDULED",
 			severity: "CRITICAL",
 			detail:
 				"the DEFERRED_REVENUE ledger account disagrees with the revenue still scheduled for recognition",
 			evidence: {
-				scheduledForRecognition: deferred.operational,
-				deferredRevenuePosted: deferred.posted,
+				currency: mismatch.currency,
+				scheduledForRecognition: mismatch.operational,
+				deferredRevenuePosted: mismatch.posted,
 			},
-		},
-	];
+		}),
+	);
 };
 
 const sumPaidPayouts = async (

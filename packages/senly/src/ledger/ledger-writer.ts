@@ -11,6 +11,7 @@ import { getAdapterOperations } from "@/core/db/hooks";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 import type { DbLedgerEntry } from "@/core/types/db/schema/db";
 
+import { isChartAccount } from "./chart-of-accounts";
 import {
 	LedgerGroupInvalidError,
 	LedgerGroupUnbalancedError,
@@ -35,6 +36,7 @@ export interface LedgerGroup {
 	sourceId: string;
 	transactionId?: string;
 	description?: string;
+	effectiveAt?: Date | null;
 	legs: LedgerLeg[];
 }
 
@@ -59,6 +61,17 @@ export const postLedgerGroup = async (
 	let creditTotal = 0;
 
 	for (const leg of legs) {
+		if (!isChartAccount(leg.account)) {
+			throw new LedgerGroupInvalidError(
+				"Every ledger leg must name an account in the chart of accounts.",
+				{
+					sourceType: group.sourceType,
+					sourceId: group.sourceId,
+					account: leg.account,
+				},
+			);
+		}
+
 		if (!isPositiveInteger(leg.amount)) {
 			throw new LedgerGroupInvalidError(
 				"Every ledger leg amount must be a positive integer in the smallest currency unit.",
@@ -119,6 +132,7 @@ export const postLedgerGroup = async (
 					source_id: group.sourceId,
 					transaction_id: group.transactionId ?? null,
 					description: group.description ?? null,
+					effective_at: group.effectiveAt ?? null,
 					provider: leg.provider ?? null,
 				}),
 			);
