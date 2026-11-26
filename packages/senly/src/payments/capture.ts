@@ -165,6 +165,7 @@ export const postPaymentCapture = async (
 		invoice_id?: string | null;
 		effective_at?: Date | null;
 	},
+	createdAt?: Date,
 ) => {
 	let applied: number | undefined;
 	let invoiceVatBasis: VatBasis | null = null;
@@ -196,33 +197,35 @@ export const postPaymentCapture = async (
 		paymentIntent.effective_at !== undefined
 			? paymentIntent.effective_at
 			: await resolveCaptureEffectiveAt(adapter, paymentIntent.id);
-	await postLedgerGroup(
-		adapter,
-		paymentCapturedPosting({
-			amount: paymentIntent.amount,
-			currency: paymentIntent.currency,
-			network: ledgerNetwork(paymentIntent.provider),
-			tax,
-			applied,
-			vatInvoice:
-				invoiceVatBasis !== null ? { vatBasis: invoiceVatBasis } : null,
-			settlementExcess:
-				quantizeToAmountStep(
-					paymentIntent.amount,
-					providerAmountStep(
-						context.paymentRegistry?.router(),
-						paymentIntent.provider,
-						paymentIntent.currency,
-					),
-				) - paymentIntent.amount,
-			sourceId: stripPrefix(paymentIntent.id),
-			transactionId: await findPaymentTransactionId(
-				internalAdapter,
-				paymentIntent.id,
+	const settlementExcess =
+		quantizeToAmountStep(
+			paymentIntent.amount,
+			providerAmountStep(
+				context.paymentRegistry?.router(),
+				paymentIntent.provider,
+				paymentIntent.currency,
 			),
-			effectiveAt,
-		}),
-	);
+		) - paymentIntent.amount;
+	const posting = paymentCapturedPosting({
+		amount: paymentIntent.amount,
+		currency: paymentIntent.currency,
+		network: ledgerNetwork(paymentIntent.provider),
+		tax,
+		applied,
+		vatInvoice: invoiceVatBasis !== null ? { vatBasis: invoiceVatBasis } : null,
+		settlementExcess,
+		sourceId: stripPrefix(paymentIntent.id),
+		transactionId: await findPaymentTransactionId(
+			internalAdapter,
+			paymentIntent.id,
+		),
+		effectiveAt,
+	});
+	if (createdAt) {
+		posting.createdAt = createdAt;
+	}
+	await postLedgerGroup(adapter, posting);
+	return { clearingAmount: paymentIntent.amount + settlementExcess };
 };
 
 export const postRefundableCapture = async (

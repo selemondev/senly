@@ -383,6 +383,8 @@ export interface PaymentReceiptRecord {
 	payer_identifier: string | null;
 	occurred_at: number;
 	settled_at: number | null;
+	settled_amount: number | null;
+	settled_currency: Currency | null;
 	review_reason: string | null;
 	raw_payload: Record<string, unknown>;
 	created_at: number;
@@ -1451,6 +1453,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		metadata?: Metadata;
 		from_balance?: boolean;
 		external_reversal?: { provider_reference: string; reversed_at: Date };
+		resolution_correction?: { succeeded_at: Date };
 	}): Promise<RefundResponse>;
 	findRefundById(refund_id: string): Promise<RefundResponse | null>;
 	findRefundByIdempotencyKey(key: string): Promise<RefundResponse | null>;
@@ -2331,7 +2334,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		data: PaymentReceiptInsert,
 	): Promise<PaymentReceiptRecord>;
 	recordPushPromptReceipt(
-		data: PaymentReceiptInsert & { payment_intent_id: string },
+		data: PaymentReceiptInsert & {
+			payment_intent_id: string;
+			settled_at?: Date;
+		},
 	): Promise<PaymentReceiptRecord>;
 	findPaymentReceiptByProviderTransactionId(
 		provider: string,
@@ -2428,6 +2434,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			payer_first_name?: string | null;
 			payer_middle_name?: string | null;
 			payer_last_name?: string | null;
+			settled_at?: Date;
 		},
 	): Promise<PaymentReceiptRecord>;
 	lockPaymentReceiptByProviderTransactionId(
@@ -2464,6 +2471,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	claimPaymentReceipt(
 		receipt_id: string,
 		payment_intent_id: string,
+		settled_at?: Date,
 	): Promise<PaymentReceiptRecord | null>;
 	reviewPaymentReceipt(
 		receipt_id: string,

@@ -22,7 +22,23 @@ export {
 	LedgerGroupUnbalancedError,
 } from "./ledger-error";
 export {
+	checkReceiptAllocationInvariants,
+	computeInflowReconciliation,
+	type InflowAllocationInput,
+	type InflowAttemptFallbackInput,
+	type InflowClearingEntryInput,
+	type InflowCorrectionRefundInput,
+	type InflowGroupTotal,
+	type InflowQueryFn,
+	type InflowQueryResult,
+	type InflowReceiptInput,
+	type InflowReconciliationRange,
+	type InflowReconciliationRow,
+	type InflowReconciliationSnapshot,
+	type InflowSuspenseTotal,
 	readVatTotalsByCurrencyAndBasis,
+	reconcileInflows,
+	reconcileInflowsWithQuery,
 	type VatTotalByCurrencyAndBasis,
 } from "./ledger-reconciliation";
 export {

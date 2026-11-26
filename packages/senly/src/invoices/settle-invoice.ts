@@ -248,6 +248,7 @@ export const createAutomaticRefund = async (
 		description: string;
 		metadata: Record<string, string>;
 		idempotencyKey?: string;
+		fromBalance?: boolean;
 	},
 ): Promise<{ refund: RefundResponse; event: EventResponse }> => {
 	const created = await internalAdapter.createRefund({
@@ -258,6 +259,7 @@ export const createAutomaticRefund = async (
 		reason: options.reason,
 		provider: paymentIntent.provider,
 		description: options.description,
+		from_balance: options.fromBalance,
 		idempotency_key:
 			options.idempotencyKey ?? automaticRefundIdempotencyKey(paymentIntent.id),
 		metadata: { automatic_refund: true, ...options.metadata },

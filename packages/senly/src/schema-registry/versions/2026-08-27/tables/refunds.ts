@@ -29,6 +29,8 @@ export const refundSchema = defineTable(
 					"FRAUDULENT",
 					"OTHER",
 					"EXTERNAL_REVERSAL",
+					"RESOLUTION_CORRECTION",
+					"TRANSFER_MISSING",
 				] as const,
 				{ enumName: "refund_reason" },
 			)

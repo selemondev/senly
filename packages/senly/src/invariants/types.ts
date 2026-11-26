@@ -58,6 +58,9 @@ export interface RefundRow {
 	readonly id: string;
 	readonly paymentIntentId: string;
 	readonly currency: string;
+	readonly status?: string;
+	readonly reason?: string;
+	readonly amount?: number;
 }
 
 export interface PayoutRow {
@@ -96,6 +99,23 @@ export interface PaymentReceiptRow {
 	readonly status: string;
 	readonly currency?: string;
 	readonly matchedInvoiceId?: string | null;
+	readonly settledAmount?: number | null;
+	readonly settledCurrency?: string | null;
+}
+
+export interface PaymentReceiptAllocationRow {
+	readonly receiptId: string;
+	readonly paymentIntentId: string;
+	readonly attemptId: string | null;
+	readonly amount: number;
+	readonly currency: string;
+}
+
+export interface CorrectionCreditRow {
+	readonly refundId: string;
+	readonly paymentIntentId: string;
+	readonly amount: number;
+	readonly currency: string;
 }
 
 export interface RevenueRecognitionSliceRow {
@@ -123,6 +143,7 @@ export interface PaymentIntentRow {
 	readonly amount: number;
 	readonly currency?: string;
 	readonly invoiceId?: string | null;
+	readonly kind?: string | null;
 }
 
 export interface SettlementRow {
@@ -178,6 +199,8 @@ export interface Snapshot {
 	readonly payoutPortProviders?: ReadonlySet<string> | readonly string[];
 	readonly paymentAttempts?: readonly PaymentAttemptRow[];
 	readonly paymentReceipts?: readonly PaymentReceiptRow[];
+	readonly paymentReceiptAllocations?: readonly PaymentReceiptAllocationRow[];
+	readonly correctionCredits?: readonly CorrectionCreditRow[];
 	readonly revenueRecognitionSlices?: readonly RevenueRecognitionSliceRow[];
 	readonly customerBalances?: readonly CustomerBalanceRow[];
 	readonly customerBalancePostings?: readonly CustomerBalancePosting[];

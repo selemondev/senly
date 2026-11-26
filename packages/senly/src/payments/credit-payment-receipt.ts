@@ -31,6 +31,7 @@ import {
 	quantizeToAmountStep,
 } from "@/core/payments/money-scale";
 import { isUnverifiedPaymentReceipt } from "@/core/payments/payment-receipt-state";
+import { recordReceiptAllocation } from "@/core/payments/receipt-allocations";
 import {
 	receiptPayerFitsIntentPhone,
 	receiptPayerPhoneDisplay,
@@ -55,6 +56,7 @@ import type {
 	PaymentReceiptRecord,
 } from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
+import type { DbPaymentReceipt } from "@/core/types/db/schema/db";
 import type { Metadata } from "@/core/utils/metadata";
 
 type BalanceWriter = {
@@ -389,12 +391,13 @@ const resolveReceiptLinks = async (
 
 export const describePaymentReceipt = async (
 	adapter: DBAdapter,
-	receipt: ReceiptFields,
+	receipt: ReceiptFields | DbPaymentReceipt,
 ): Promise<PaymentReceiptResponse> => {
-	const links = await resolveReceiptLinks(adapter, [receipt]);
+	const fields = asReceiptFields(receipt);
+	const links = await resolveReceiptLinks(adapter, [fields]);
 	return toPaymentReceiptResponse(
-		receipt,
-		links.get(receipt.id) ?? { fundsBalance: false, customerId: null },
+		fields,
+		links.get(fields.id) ?? { fundsBalance: false, customerId: null },
 	);
 };
 
@@ -812,7 +815,7 @@ export const creditPaymentReceipt = async (
 					`Balance-funding payment intent ${created.id} left REQUIRES_CONFIRMATION before it succeeded`,
 				);
 			}
-			await settleUnsolicitedAttempt(
+			const attempt = await settleUnsolicitedAttempt(
 				{ adapter, internalAdapter },
 				transitioned,
 				receiptNumber,
@@ -840,6 +843,7 @@ export const creditPaymentReceipt = async (
 				},
 			});
 
+			const settledAt = realClock.now();
 			const credit = await creditBalance(
 				internalAdapter,
 				adapter,
@@ -858,6 +862,7 @@ export const creditPaymentReceipt = async (
 						paymentIntent.currency,
 					),
 					effectiveAt: row.occurred_at ?? row.provider_recorded_at,
+					postedAt: settledAt,
 					description: `Paybill payment ${receiptNumber}`,
 				},
 				writer,
@@ -879,9 +884,18 @@ export const creditPaymentReceipt = async (
 			const record = await internalAdapter.updatePaymentReceipt(row.id, {
 				payment_intent_id: paymentIntent.id,
 				transaction_record_id: transaction.id,
+				settled_at: settledAt,
 				...(invoice && application && application.applied > 0
 					? { matched_invoice_id: invoice.id }
 					: {}),
+			});
+			await recordReceiptAllocation(adapter, {
+				receiptId: row.id,
+				paymentIntentId: paymentIntent.id,
+				attemptId: attempt?.id ?? null,
+				amount: row.amount,
+				currency: paymentIntent.currency,
+				settledAt,
 			});
 			const receipt = toPaymentReceiptResponse(record, {
 				fundsBalance: true,

@@ -1,10 +1,13 @@
 import {
+	and,
 	check,
 	column,
 	defineTable,
 	foreignKey,
 	index,
+	or,
 	positive,
+	positiveWhenPresent,
 	unique,
 } from "@senly/schema";
 
@@ -76,6 +79,8 @@ export const paymentReceiptSchema = defineTable(
 		account: column.string("account", { length: 128 }).notNull(),
 		occurredAt: column.timestamptz("occurred_at").notNull(),
 		settledAt: column.timestamptz("settled_at"),
+		settledAmount: column.bigint("settled_amount"),
+		settledCurrency: column.string("settled_currency", { length: 3 }),
 		reviewReason: column.string("review_reason", { length: 64 }),
 		raw: column.json("raw"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
@@ -108,6 +113,24 @@ export const paymentReceiptSchema = defineTable(
 		paymentReceiptsAmountCheck: positive(
 			"payment_receipts_amount_check",
 			table.amount,
+		),
+		paymentReceiptsSettledAmountCheck: positiveWhenPresent(
+			"payment_receipts_settled_amount_check",
+			table.settledAmount,
+		),
+		paymentReceiptsSettledCurrencyCheck: check(
+			"payment_receipts_settled_currency_check",
+			or(
+				table.settledCurrency.isNull(),
+				table.settledCurrency.matches("^[A-Z]{3}$"),
+			),
+		),
+		paymentReceiptsSettledPairCheck: check(
+			"payment_receipts_settled_pair_check",
+			or(
+				and(table.settledAmount.isNull(), table.settledCurrency.isNull()),
+				and(table.settledAmount.isNotNull(), table.settledCurrency.isNotNull()),
+			),
 		),
 		paymentReceiptsMatchedInvoiceIdInvoicesIdFk0ForeignKey: foreignKey(
 			"payment_receipts_matched_invoice_id_invoices_id_fk_0",

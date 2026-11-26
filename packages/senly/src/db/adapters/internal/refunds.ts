@@ -57,22 +57,39 @@ export const createRefundsMethods = (
 			metadata?: Metadata;
 			from_balance?: boolean;
 			external_reversal?: { provider_reference: string; reversed_at: Date };
+			resolution_correction?: { succeeded_at: Date };
 		}) => {
-			const { currency, provider, reason, external_reversal, ...rest } = refund;
+			const {
+				currency,
+				provider,
+				reason,
+				external_reversal,
+				resolution_correction,
+				...rest
+			} = refund;
 			const timestamps = createTimestampPair();
 
 			const result = await create("refunds", {
 				...rest,
 				test_clock_id: await customerTestClockId(refund.customer_id),
 				currency,
-				reason: external_reversal ? "EXTERNAL_REVERSAL" : (reason ?? "OTHER"),
+				reason: external_reversal
+					? "EXTERNAL_REVERSAL"
+					: resolution_correction
+						? "RESOLUTION_CORRECTION"
+						: (reason ?? "OTHER"),
 				...(external_reversal
 					? {
 							status: RefundStatus.SUCCEEDED,
 							provider_reference: external_reversal.provider_reference,
 							succeeded_at: external_reversal.reversed_at,
 						}
-					: { status: RefundStatus.PENDING }),
+					: resolution_correction
+						? {
+								status: RefundStatus.SUCCEEDED,
+								succeeded_at: resolution_correction.succeeded_at,
+							}
+						: { status: RefundStatus.PENDING }),
 				provider,
 				metadata: refund.metadata ?? {},
 				...timestamps,

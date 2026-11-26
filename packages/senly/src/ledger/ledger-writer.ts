@@ -37,6 +37,7 @@ export interface LedgerGroup {
 	transactionId?: string;
 	description?: string;
 	effectiveAt?: Date | null;
+	createdAt?: Date | null;
 	legs: LedgerLeg[];
 }
 
@@ -121,21 +122,23 @@ export const postLedgerGroup = async (
 	const insertLegs = async () => {
 		const inserted: DbLedgerEntry[] = [];
 		for (const leg of legs) {
-			inserted.push(
-				await create("ledger_entries", {
-					entry_group_id: entryGroupId,
-					account: leg.account,
-					direction: leg.direction,
-					amount: leg.amount,
-					currency: leg.currency,
-					source_type: group.sourceType,
-					source_id: group.sourceId,
-					transaction_id: group.transactionId ?? null,
-					description: group.description ?? null,
-					effective_at: group.effectiveAt ?? null,
-					provider: leg.provider ?? null,
-				}),
-			);
+			const entry: Parameters<typeof create<"ledger_entries">>[1] = {
+				entry_group_id: entryGroupId,
+				account: leg.account,
+				direction: leg.direction,
+				amount: leg.amount,
+				currency: leg.currency,
+				source_type: group.sourceType,
+				source_id: group.sourceId,
+				transaction_id: group.transactionId ?? null,
+				description: group.description ?? null,
+				effective_at: group.effectiveAt ?? null,
+				provider: leg.provider ?? null,
+			};
+			if (group.createdAt) {
+				entry.created_at = group.createdAt;
+			}
+			inserted.push(await create("ledger_entries", entry));
 		}
 		return inserted;
 	};

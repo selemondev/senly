@@ -172,6 +172,9 @@ export type DbRevenueRecognitionSlice = InferSelectModel<
 export type DbPaymentReceipt = InferSelectModel<
 	typeof schema.paymentReceiptSchema
 >;
+export type DbPaymentReceiptAllocation = WithCurrency<
+	InferSelectModel<typeof schema.paymentReceiptAllocationSchema>
+>;
 export type DbProviderCallback = {
 	id: string;
 	provider: string;
@@ -450,6 +453,9 @@ export type DbRevenueRecognitionSliceInsert = WithCurrency<
 >;
 export type DbPaymentReceiptInsert = WithCurrency<
 	InferInsertModel<typeof schema.paymentReceiptSchema>
+>;
+export type DbPaymentReceiptAllocationInsert = WithCurrency<
+	InferInsertModel<typeof schema.paymentReceiptAllocationSchema>
 >;
 export type DbProviderCallbackInsert = WithCurrency<
 	Omit<

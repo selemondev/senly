@@ -1,6 +1,10 @@
 import { runWithTransaction } from "@/core/context";
+import { realClock } from "@/core/context/clock";
+import { getAdapterOperations } from "@/core/db/hooks";
+import { stripPrefix } from "@/core/db/utils";
 import { applySucceededPaymentToInvoice } from "@/core/invoices/settle-invoice";
 import { postPaymentCapture } from "@/core/payments/capture";
+import { recordIntentReceiptAllocation } from "@/core/payments/receipt-allocations";
 import {
 	assertConfirmedSettleCheck,
 	type ConfirmedSettleCheck,
@@ -19,6 +23,8 @@ export const settleReceipt = (
 		paymentIntent: PaymentIntentResponse;
 		captured: boolean;
 		requestId: string;
+		receiptId?: string | null;
+		attemptId?: string | null;
 	},
 ) => {
 	assertConfirmedSettleCheck(input.check);
@@ -26,12 +32,32 @@ export const settleReceipt = (
 		context.adapter,
 		async () => {
 			if (input.captured) {
-				await postPaymentCapture(
+				let settledAt = realClock.now();
+				if (input.receiptId) {
+					const receiptRow = await getAdapterOperations(
+						context.adapter,
+					).findOne("payment_receipts", [
+						{ field: "id", value: stripPrefix(input.receiptId) },
+					]);
+					if (receiptRow?.settled_at) {
+						settledAt = receiptRow.settled_at;
+					}
+				}
+				const { clearingAmount } = await postPaymentCapture(
 					context.adapter,
 					context.internalAdapter,
 					context,
 					input.paymentIntent,
+					settledAt,
 				);
+				await recordIntentReceiptAllocation(context.adapter, {
+					paymentIntentId: input.paymentIntent.id,
+					receiptId: input.receiptId,
+					attemptId: input.attemptId,
+					amount: clearingAmount,
+					currency: input.paymentIntent.currency,
+					settledAt,
+				});
 			}
 			return applySucceededPaymentToInvoice(
 				context.internalAdapter,

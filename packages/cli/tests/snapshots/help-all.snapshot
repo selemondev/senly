@@ -512,6 +512,7 @@
                     "sharedEndpoints",
                     "instanceMode",
                     "providerReport",
+                    "receipts",
                     "tunnel",
                     "route"
                   ]

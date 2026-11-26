@@ -202,6 +202,8 @@ export const refundReason = pgEnum("refund_reason", [
 	"FRAUDULENT",
 	"OTHER",
 	"EXTERNAL_REVERSAL",
+	"RESOLUTION_CORRECTION",
+	"TRANSFER_MISSING",
 ]);
 
 export const refundStatus = pgEnum("refund_status", [

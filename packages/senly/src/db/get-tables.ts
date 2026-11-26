@@ -5318,6 +5318,26 @@ const getLegacyTables = (): SenlyDBSchema => {
 					},
 				},
 
+				settledAmount: {
+					type: "number",
+					fieldName: "settled_amount",
+					required: false,
+					validator: {
+						input: z.number().int().min(1).nullable().optional(),
+						output: z.number().int().nullable().optional(),
+					},
+				},
+
+				settledCurrency: {
+					type: "string",
+					fieldName: "settled_currency",
+					required: false,
+					validator: {
+						input: z.string().length(3).nullable().optional(),
+						output: z.string().length(3).nullable().optional(),
+					},
+				},
+
 				providerTransactionTime: {
 					type: "string",
 					fieldName: "provider_transaction_time",

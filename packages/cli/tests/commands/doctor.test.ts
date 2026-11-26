@@ -198,6 +198,7 @@ const IDS: CheckId[] = [
 	"sharedEndpoints",
 	"instanceMode",
 	"providerReport",
+	"receipts",
 	"tunnel",
 	"route",
 ];
@@ -261,7 +262,7 @@ describe("doctor", () => {
 		expect(text).toContain("Fix: add SENLY_WEBHOOK_SECRET to .env");
 		expect(text).toMatch(/[✓+] Runtime\s+/);
 		expect(text).toMatch(/! Routes\s+/);
-		expect(text).toMatch(/\d+ of 16 checks failed\./);
+		expect(text).toMatch(/\d+ of 17 checks failed\./);
 	});
 
 	it("writes the check document on stdout and the failure on stderr", async () => {
@@ -294,7 +295,7 @@ describe("doctor", () => {
 			reason: "checks_failed",
 			data: { outcome: "failed" },
 		});
-		expect(failure.message).toMatch(/^\d+ of 16 checks failed\./);
+		expect(failure.message).toMatch(/^\d+ of 17 checks failed\./);
 	});
 
 	it("fails on an op:// reference in an env file without printing it", async () => {
@@ -674,6 +675,165 @@ describe("doctor", () => {
 				message: expect.stringContaining("cus_cust-low"),
 			}),
 		]);
+	});
+
+	it("reports inflow_difference findings under receipts and passes when reassignment cancels out", async () => {
+		await billing(`{ database: {} }`);
+		const base = emptyPostgres();
+		const tableCols = (tableName: string, columnName: string) => ({
+			table_name: tableName,
+			column_name: columnName,
+			data_type: "uuid",
+			udt_name: "uuid",
+			character_maximum_length: null,
+			numeric_precision: null,
+			numeric_scale: null,
+			datetime_precision: null,
+			is_nullable: "NO",
+			column_default: null,
+		});
+		const makeQuery =
+			(includeCorrection: boolean): QueryFn =>
+			async (sql, params) => {
+				if (sql.includes("from information_schema.columns")) {
+					return {
+						rows: [
+							tableCols("payment_receipts", "id"),
+							tableCols("payment_receipt_allocations", "id"),
+							tableCols("payment_attempts", "id"),
+							tableCols("ledger_entries", "id"),
+							tableCols("refunds", "id"),
+						],
+					};
+				}
+				if (sql.includes("FROM ledger_entries")) {
+					return {
+						rows: [
+							{
+								id: "le-1",
+								direction: "DEBIT",
+								amount: "10000",
+								currency: "KES",
+								source_type: "payment_intent",
+								source_id: "pi-1",
+								provider: "DARAJA",
+								created_at: "2026-11-23T10:00:00.000Z",
+							},
+							{
+								id: "le-2",
+								direction: "DEBIT",
+								amount: "10000",
+								currency: "KES",
+								source_type: "payment_intent",
+								source_id: "pi-2",
+								provider: "DARAJA",
+								created_at: "2026-11-24T10:00:00.000Z",
+							},
+							...(includeCorrection
+								? [
+										{
+											id: "le-corr",
+											direction: "CREDIT",
+											amount: "10000",
+											currency: "KES",
+											source_type: "refund",
+											source_id: "ref-corr",
+											provider: "DARAJA",
+											created_at: "2026-11-24T10:00:00.000Z",
+										},
+									]
+								: []),
+						],
+					};
+				}
+				if (sql.includes("FROM refunds")) {
+					return {
+						rows: includeCorrection
+							? [{ id: "ref-corr", payment_intent_id: "pi-1" }]
+							: [],
+					};
+				}
+				if (sql.includes("FROM payment_receipts")) {
+					return {
+						rows: [
+							{
+								id: "rcpt-1",
+								provider: "DARAJA",
+								network: "mpesa",
+								asset_id: "KES",
+								asset_amount: "10000",
+								amount: "10000",
+								currency: "KES",
+								status: "SETTLED",
+								occurred_at: "2026-11-23T10:00:00.000Z",
+								settled_at: "2026-11-23T10:00:00.000Z",
+								settled_amount: "10000",
+								settled_currency: "KES",
+							},
+						],
+					};
+				}
+				if (sql.includes("FROM payment_receipt_allocations")) {
+					return {
+						rows: [
+							{
+								receipt_id: "rcpt-1",
+								payment_intent_id: "pi-1",
+								amount: "10000",
+								currency: "KES",
+							},
+							{
+								receipt_id: "rcpt-1",
+								payment_intent_id: "pi-2",
+								amount: "10000",
+								currency: "KES",
+							},
+						],
+					};
+				}
+				if (sql.includes("FROM payment_attempts")) {
+					return { rows: [] };
+				}
+				return base.query(sql, params);
+			};
+
+		const failQuery = makeQuery(false);
+		const failedChecks = await runChecks({
+			cwd: dir,
+			deps: {
+				now: new Date("2026-11-26T08:00:00.000Z"),
+				openDatabase: async () => ({
+					...base,
+					query: failQuery,
+					withConnection: (fn) => fn(failQuery),
+				}),
+			},
+		});
+		const failedReceipts = byId(failedChecks, "receipts");
+		expect(failedReceipts.status).toBe("fail");
+		expect(failedReceipts.findings).toEqual([
+			expect.objectContaining({
+				code: "inflow_difference",
+				status: "fail",
+				message: expect.stringContaining("2026-11-24"),
+			}),
+		]);
+
+		const passQuery = makeQuery(true);
+		const passedChecks = await runChecks({
+			cwd: dir,
+			deps: {
+				now: new Date("2026-11-26T08:00:00.000Z"),
+				openDatabase: async () => ({
+					...base,
+					query: passQuery,
+					withConnection: (fn) => fn(passQuery),
+				}),
+			},
+		});
+		const passedReceipts = byId(passedChecks, "receipts");
+		expect(passedReceipts.status).toBe("pass");
+		expect(passedReceipts.findings ?? []).toEqual([]);
 	});
 
 	it("fails the schema check with a migrate fix when the database is behind", async () => {

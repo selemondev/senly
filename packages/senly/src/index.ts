@@ -9,6 +9,14 @@ export const shared = sharedModule;
 export const webhooks = webhooksModule;
 
 export { SENLY_SCHEMA_VERSION } from "./db/schema";
+export {
+	type InflowQueryFn,
+	type InflowQueryResult,
+	type InflowReconciliationRange,
+	type InflowReconciliationRow,
+	reconcileInflows,
+	reconcileInflowsWithQuery,
+} from "./ledger/ledger-reconciliation";
 export { redactMaskedPayerPhone } from "./payments/receipt-payer-phone";
 export { describeProviders } from "./providers/catalog";
 export {

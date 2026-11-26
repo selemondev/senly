@@ -4,6 +4,12 @@ import {
 	type PaymentReceiptStatus,
 	transitionPaymentReceipt,
 } from "@senly/machines";
+import type { Currency } from "@senly/shared";
+import {
+	LedgerAccount,
+	LedgerDirection,
+	PaymentIntentStatus,
+} from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
@@ -13,10 +19,12 @@ import {
 	integerDecimalString,
 } from "@/core/db/adapters/internal/adapter-shared";
 import { paymentReceiptResponse } from "@/core/db/adapters/internal/responses/billing";
+import { stripPrefix } from "@/core/db/utils";
 import {
 	paymentReceiptStatusOf,
 	type ReceiptLinks,
 } from "@/core/payments/payment-receipt-state";
+import { recordReceiptAllocation } from "@/core/payments/receipt-allocations";
 import type {
 	InternalAdapter,
 	PaymentReceiptInsert,
@@ -45,6 +53,14 @@ interface PaymentReceiptStatusChange {
 	at: string;
 }
 
+interface PaymentReceiptStatusMove {
+	status?: PaymentReceiptStatus;
+	settled_at?: Date | null;
+	settled_amount?: number;
+	settled_currency?: string;
+	status_changes?: PaymentReceiptStatusChange[];
+}
+
 const MOVE_INTO: Partial<
 	Record<PaymentReceiptStatus, PaymentReceiptEvent["type"]>
 > = {
@@ -53,7 +69,11 @@ const MOVE_INTO: Partial<
 	NEEDS_REVIEW: "REVIEW",
 };
 
-const statusMove = (row: DbPaymentReceipt, target: PaymentReceiptStatus) => {
+const statusMove = (
+	row: DbPaymentReceipt,
+	target: PaymentReceiptStatus,
+	settledAt?: Date | null,
+): PaymentReceiptStatusMove => {
 	// SAFETY: the payment_receipt_status enum allows only PaymentReceiptStatus values.
 	const current = row.status as PaymentReceiptStatus;
 	const type = MOVE_INTO[target];
@@ -62,20 +82,29 @@ const statusMove = (row: DbPaymentReceipt, target: PaymentReceiptStatus) => {
 	}
 	const at = realClock.now();
 	const status = transitionPaymentReceipt(current, { type });
-	return {
+	const move: PaymentReceiptStatusMove = {
 		status,
-		settled_at: status === "SETTLED" ? at : row.settled_at,
+		settled_at:
+			status === "SETTLED"
+				? (row.settled_at ?? settledAt ?? at)
+				: row.settled_at,
 		status_changes: [
 			// SAFETY: payment_receipts.status_changes is a JSON array this adapter writes.
 			...(row.status_changes as PaymentReceiptStatusChange[]),
 			{ from: current, to: status, at: at.toISOString() },
 		],
 	};
+	if (status === "SETTLED" && row.settled_amount === null) {
+		move.settled_amount = Number(row.amount);
+		move.settled_currency = row.currency;
+	}
+	return move;
 };
 
 const settlement = (
 	row: DbPaymentReceipt,
 	change: { [K in keyof ReceiptLinks]?: ReceiptLinks[K] | undefined },
+	settledAt?: Date | null,
 ) =>
 	statusMove(
 		row,
@@ -91,6 +120,7 @@ const settlement = (
 			raw_payload:
 				change.raw_payload === undefined ? row.raw_payload : change.raw_payload,
 		}),
+		settledAt,
 	);
 
 interface CopiedColumns {
@@ -125,7 +155,22 @@ export const createPaymentReceiptsMethods = (
 		update,
 	} = ctx;
 
-	const insertReceipt = async (receipt: PaymentReceiptInsert) => {
+	const resolveIntentClearingCreatedAt = async (
+		paymentIntentId: string | null | undefined,
+	): Promise<Date | null> => {
+		if (!paymentIntentId) return null;
+		const clearingEntry = await findOne("ledger_entries", [
+			{ field: "account", value: LedgerAccount.PROVIDER_CLEARING },
+			{ field: "direction", value: LedgerDirection.DEBIT },
+			{ field: "source_type", value: "payment_intent" },
+			{ field: "source_id", value: stripPrefix(paymentIntentId) },
+		]);
+		return clearingEntry?.created_at ?? null;
+	};
+
+	const insertReceipt = async (
+		receipt: PaymentReceiptInsert & { settled_at?: Date },
+	) => {
 		if (!receipt.simulated) {
 			await guardPaymentInstanceMode(receipt.payment_intent_id, {
 				provider: receipt.provider,
@@ -139,6 +184,12 @@ export const createPaymentReceiptsMethods = (
 			payment_intent_id: receipt.payment_intent_id ?? null,
 			raw_payload: receipt.raw_payload,
 		});
+		const resolvedSettledAt =
+			status === "SETTLED"
+				? (receipt.settled_at ??
+					(await resolveIntentClearingCreatedAt(receipt.payment_intent_id)) ??
+					timestamps.created_at)
+				: null;
 		const result = await create("payment_receipts", {
 			provider: receipt.provider,
 			provider_transaction_id: receipt.provider_transaction_id,
@@ -175,10 +226,36 @@ export const createPaymentReceiptsMethods = (
 			payer_identifier: receipt.normalized_payer_phone_number ?? null,
 			account: receipt.receiver_account_id,
 			occurred_at: new Date(receipt.provider_recorded_at * 1000),
-			settled_at: status === "SETTLED" ? timestamps.created_at : null,
+			settled_at: resolvedSettledAt,
+			settled_amount: status === "SETTLED" ? receipt.amount : null,
+			settled_currency: status === "SETTLED" ? receipt.currency : null,
 			...timestamps,
 		});
+		if (status === "SETTLED" && receipt.payment_intent_id) {
+			await recordAllocationIfIntentSucceeded(
+				result,
+				receipt.payment_intent_id,
+			);
+		}
 		return paymentReceiptResponse(result);
+	};
+
+	const recordAllocationIfIntentSucceeded = async (
+		row: DbPaymentReceipt,
+		paymentIntentId: string,
+	) => {
+		const intent = await findOne("payment_intents", [
+			{ field: "id", value: stripPrefix(paymentIntentId) },
+		]);
+		if (intent?.status !== PaymentIntentStatus.SUCCEEDED) return;
+		await recordReceiptAllocation(adapter, {
+			receiptId: row.id,
+			paymentIntentId: intent.id,
+			amount: Number(row.settled_amount ?? row.amount),
+			// SAFETY: payment_receipts.settled_currency and currency store ISO-4217 Currency codes.
+			currency: (row.settled_currency ?? row.currency) as Currency,
+			settledAt: row.settled_at ?? row.updated_at,
+		});
 	};
 
 	return {
@@ -199,12 +276,32 @@ export const createPaymentReceiptsMethods = (
 					],
 					{ limit: 1, lock: "update" },
 				);
-				if (!row) return insertReceipt(receipt);
-				if (row.payment_intent_id) return paymentReceiptResponse(row);
+				if (!row) {
+					const created = await insertReceipt(receipt);
+					if (receipt.payment_intent_id) {
+						const stored = await findOne("payment_receipts", [
+							{ field: "id", value: created.id },
+						]);
+						if (stored) {
+							await recordAllocationIfIntentSucceeded(
+								stored,
+								receipt.payment_intent_id,
+							);
+						}
+					}
+					return created;
+				}
+				if (row.payment_intent_id) {
+					await recordAllocationIfIntentSucceeded(row, row.payment_intent_id);
+					return paymentReceiptResponse(row);
+				}
 				await checkPaymentInstanceMode(
 					async () => receipt.payment_intent_id,
 					async () => ({ provider: row.provider, network: row.network }),
 				);
+				const resolvedSettledAt =
+					receipt.settled_at ??
+					(await resolveIntentClearingCreatedAt(receipt.payment_intent_id));
 				const settled = await update(
 					"payment_receipts",
 					[
@@ -213,10 +310,17 @@ export const createPaymentReceiptsMethods = (
 					],
 					{
 						payment_intent_id: receipt.payment_intent_id,
-						...statusMove(row, "SETTLED"),
+						...statusMove(row, "SETTLED", resolvedSettledAt),
 					},
 				);
-				return paymentReceiptResponse(settled ?? row);
+				const finalRow = settled ?? row;
+				if (receipt.payment_intent_id) {
+					await recordAllocationIfIntentSucceeded(
+						finalRow,
+						receipt.payment_intent_id,
+					);
+				}
+				return paymentReceiptResponse(finalRow);
 			}),
 
 		findPaymentReceiptByProviderTransactionId: async (
@@ -245,10 +349,15 @@ export const createPaymentReceiptsMethods = (
 					async () => data.payment_intent_id ?? row.payment_intent_id,
 					async () => ({ provider: row.provider, network: row.network }),
 				);
+				const { settled_at: requestedSettledAt, ...updateFields } = data;
 				const result = await update(
 					"payment_receipts",
 					[{ field: "id", value: receiptId }],
-					{ ...data, ...copiedColumns(data), ...settlement(row, data) },
+					{
+						...updateFields,
+						...copiedColumns(updateFields),
+						...settlement(row, updateFields, requestedSettledAt),
+					},
 				);
 				if (!result) {
 					throw new Error(`Payment receipt ${receiptId} not found`);
@@ -349,7 +458,7 @@ export const createPaymentReceiptsMethods = (
 			return rows.map(paymentReceiptResponse);
 		},
 
-		claimPaymentReceipt: async (receiptId, paymentIntentId) =>
+		claimPaymentReceipt: async (receiptId, paymentIntentId, settledAt) =>
 			runWithTransaction(adapter, async () => {
 				const [row] = await findMany(
 					"payment_receipts",
@@ -364,6 +473,8 @@ export const createPaymentReceiptsMethods = (
 					async () => paymentIntentId,
 					async () => ({ provider: row.provider, network: row.network }),
 				);
+				const resolvedSettledAt =
+					settledAt ?? (await resolveIntentClearingCreatedAt(paymentIntentId));
 				const result = await update(
 					"payment_receipts",
 					[
@@ -372,9 +483,16 @@ export const createPaymentReceiptsMethods = (
 					],
 					{
 						payment_intent_id: paymentIntentId,
-						...settlement(row, { payment_intent_id: paymentIntentId }),
+						...settlement(
+							row,
+							{ payment_intent_id: paymentIntentId },
+							resolvedSettledAt,
+						),
 					},
 				);
+				if (result) {
+					await recordAllocationIfIntentSucceeded(result, paymentIntentId);
+				}
 				return result ? paymentReceiptResponse(result) : null;
 			}),
 

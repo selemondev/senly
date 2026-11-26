@@ -252,7 +252,7 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 
 		const reset = async () => {
 			const { rows: tableRows } = await pool.query<{ tablename: string }>(
-				"select tablename from pg_tables where schemaname = 'public' and tablename <> 'senly_migrations'",
+				"select tablename from pg_tables where schemaname = 'public' and tablename not in ('senly_migrations', 'senly_tables')",
 			);
 			if (tableRows.length === 0) return;
 			const { rows: triggerRows } = await pool.query<{

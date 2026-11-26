@@ -37,6 +37,7 @@ export default defineTableVersionManifest({
 		"payment_intents",
 		"transactions",
 		"payment_receipts",
+		"payment_receipt_allocations",
 		"provider_event_records",
 		"agent_quotes",
 		"agent_orders",

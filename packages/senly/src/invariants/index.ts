@@ -11,8 +11,10 @@ export {
 	integerMoney,
 	invoiceArithmetic,
 	noCrossCurrencyApplication,
+	oneCapturePerSource,
 	oneToOneSettlement,
 	perCurrencyConservation,
+	receiptAllocationsMatch,
 	sliceCurrencyMatchesInvoice,
 	taxLiability,
 	terminalMonotonicity,
@@ -22,6 +24,7 @@ export {
 } from "./invariants";
 export type {
 	BenefitGrantIssue,
+	CorrectionCreditRow,
 	CreditNoteRow,
 	CustomerBalancePosting,
 	CustomerBalanceRow,
@@ -35,6 +38,7 @@ export type {
 	MonotonicObjectType,
 	PaymentAttemptRow,
 	PaymentIntentRow,
+	PaymentReceiptAllocationRow,
 	PaymentReceiptRow,
 	PayoutRow,
 	RefundRow,
