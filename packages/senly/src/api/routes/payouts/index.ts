@@ -8,6 +8,7 @@ import {
 	AuditActor,
 	Currency,
 	EventsEnum,
+	money,
 	PayoutStatus,
 } from "@senly/shared";
 
@@ -43,6 +44,7 @@ import {
 } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
+import { moneyOptionForCurrency } from "@/core/init/money-options";
 import {
 	isWholeShillingAmount,
 	minorUnitsToShillingText,
@@ -364,7 +366,11 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 					400,
 				);
 			}
-			const maxAmount = ctx.context.options.payouts?.maxAmount;
+			const currency = Currency.KES;
+			const maxAmount = moneyOptionForCurrency(
+				ctx.context.options.payouts?.maxAmount,
+				currency,
+			);
 			if (maxAmount !== undefined && amount > maxAmount) {
 				throw new ApiError(
 					`Payout amount KES ${minorUnitsToShillingText(amount)} is above the largest single payout of KES ${minorUnitsToShillingText(maxAmount)}`,
@@ -394,7 +400,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 			await authorizePayoutAction(ctx.context.options, {
 				action: "create",
 				customerId: customer_id,
-				amount,
+				amount: money(amount, currency),
 			});
 
 			const idempotency = await claimRouteIdempotencyKey<PayoutResponse>(ctx, {
@@ -422,13 +428,20 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 							{
 								requireTransaction: true,
 								execute: async () => {
+									const dailyLimit = moneyOptionForCurrency(
+										ctx.context.options.payouts?.dailyLimit,
+										currency,
+									);
+									if (dailyLimit !== undefined) {
+										await ctx.context.internalAdapter.lockPayoutLimit(currency);
+									}
 									await lockCustomer(ctx.context.adapter, customer.id);
-									const dailyLimit = ctx.context.options.payouts?.dailyLimit;
 									if (dailyLimit !== undefined) {
 										const committed =
 											await ctx.context.internalAdapter.sumPayoutAmountSince(
 												new Date(now().getTime() - DAY_MS),
 												COMMITTED_PAYOUT_STATUSES,
+												currency,
 											);
 										if (committed + amount > dailyLimit) {
 											throw new ApiError(
@@ -446,7 +459,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 										{
 											customer_id: customer.id,
 											amount,
-											currency: Currency.KES,
+											currency,
 											recipient_identifier: phoneNumber,
 											originator_conversation_id: crypto.randomUUID(),
 											description,
@@ -694,7 +707,7 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 			await authorizePayoutAction(ctx.context.options, {
 				action: "process",
 				customerId: existing.customer_id,
-				amount: existing.amount,
+				amount: money(existing.amount, existing.currency),
 				payoutId: id,
 			});
 
@@ -866,7 +879,7 @@ export const cancelPayout = (rateLimiter: RateLimiters) =>
 			await authorizePayoutAction(ctx.context.options, {
 				action: "cancel",
 				customerId: existing.customer_id,
-				amount: existing.amount,
+				amount: money(existing.amount, existing.currency),
 				payoutId: id,
 			});
 

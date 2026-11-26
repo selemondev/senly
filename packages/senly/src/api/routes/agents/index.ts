@@ -1155,6 +1155,7 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
+										"AGENT_CURRENCY_NOT_AUTHORIZED",
 										"AGENT_POLICY_MAX_AMOUNT_EXCEEDED",
 										"REQUEST_ORIGIN_FORBIDDEN",
 									]),
@@ -1263,13 +1264,17 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 							ctx.body.line_items,
 						);
 
+						const policyLimits =
+							await ctx.context.internalAdapter.findAgentAuthorizationPolicyLimits(
+								stripPrefix(policy.id),
+							);
 						const policyDecision = evaluateAgentAuthorizationPolicy(
 							{
 								totalAmount: snapshot.totalAmount,
 								currency: snapshot.currency,
 								provider,
 							},
-							policy,
+							{ ...policy, limits: policyLimits },
 						);
 
 						const { result, event } = await atomicStateChange(
@@ -1707,6 +1712,7 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
+										"AGENT_CURRENCY_NOT_AUTHORIZED",
 										"AGENT_POLICY_MAX_AMOUNT_EXCEEDED",
 										"REQUEST_ORIGIN_FORBIDDEN",
 									]),
@@ -1905,13 +1911,17 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 										: { status: "NOT_FOUND" },
 								);
 							}
+							const orderPolicyLimits =
+								await ctx.context.internalAdapter.findAgentAuthorizationPolicyLimits(
+									stripPrefix(orderPolicy.id),
+								);
 							evaluateAgentAuthorizationPolicy(
 								{
 									totalAmount: quote.total_amount,
 									currency: quote.currency as Currency,
 									provider: quote.provider,
 								},
-								orderPolicy,
+								{ ...orderPolicy, limits: orderPolicyLimits },
 							);
 
 							const acceptedQuote =
@@ -3210,6 +3220,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
+										"AGENT_CURRENCY_NOT_AUTHORIZED",
 										"AGENT_POLICY_MAX_AMOUNT_EXCEEDED",
 										"REQUEST_ORIGIN_FORBIDDEN",
 									]),
@@ -3547,13 +3558,20 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 										stripPrefix(order.authorization_policy_id),
 									);
 
+								const orderPolicyLimits = orderPolicy
+									? await ctx.context.internalAdapter.findAgentAuthorizationPolicyLimits(
+											stripPrefix(orderPolicy.id),
+										)
+									: [];
 								evaluateAgentAuthorizationPolicy(
 									{
 										totalAmount: order.total_amount,
 										currency: order.currency as Currency,
 										provider: order.provider,
 									},
-									orderPolicy,
+									orderPolicy
+										? { ...orderPolicy, limits: orderPolicyLimits }
+										: null,
 								);
 								refuseAmountNotWholeShillings(order.total_amount);
 								if (order.mode !== CheckoutSessionMode.SUBSCRIPTION) {

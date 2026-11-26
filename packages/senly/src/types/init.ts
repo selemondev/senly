@@ -1,5 +1,6 @@
 import type { EmailAdapter } from "@senly/email";
 import type { LoggerOptions } from "@senly/logger";
+import type { Currency, Money } from "@senly/shared";
 import type { ConnectionOptions } from "bullmq";
 
 import type { EmailWriters } from "../emails/writers";
@@ -126,8 +127,8 @@ export type SenlyOptions = {
 				seller?: InvoiceSeller;
 				/** Whether an open invoice accepts payments smaller than its amount due; an invoice's own `partial_payments` wins. @default "allowed" */
 				partialPayments?: "allowed" | "disallowed";
-				/** Smallest partial payment in minor units; the final payment of a smaller remainder is always accepted. @default 100 */
-				minimumPartialPayment?: number;
+				/** Smallest partial payment per currency as `{ amount, currency }` entries, one per currency; the final payment of a smaller remainder is always accepted. @default [{ amount: 100, currency: "KES" }] */
+				minimumPartialPayment?: readonly Money<Currency>[];
 				/** Whether issuing a credit note emails the customer its amount, reason and a link to the PDF. @default true */
 				creditNoteEmail?: boolean;
 		  }
@@ -137,16 +138,16 @@ export type SenlyOptions = {
 	payouts?:
 		| {
 				/** M-PESA's charge in minor units for a payout of `amount`, booked to the PROVIDER_FEES ledger account when the payout succeeds; a whole number of 0 or more. @default no fee is booked */
-				fee?: (amount: number) => number;
-				/** Largest single payout in minor units; a larger request fails with PAYOUT_AMOUNT_ABOVE_LIMIT. @default no limit */
-				maxAmount?: number;
-				/** Largest total of payouts created in a rolling 24 hours, in minor units; a request over it fails with PAYOUT_DAILY_LIMIT_EXCEEDED. @default no limit */
-				dailyLimit?: number;
+				fee?: (amount: Money<Currency>) => number;
+				/** Largest single payout per currency as `{ amount, currency }` entries, one per currency; a larger request fails with PAYOUT_AMOUNT_ABOVE_LIMIT. @default no limit */
+				maxAmount?: readonly Money<Currency>[];
+				/** Largest total of payouts created in a rolling 24 hours per currency as `{ amount, currency }` entries, one per currency; a request over it fails with PAYOUT_DAILY_LIMIT_EXCEEDED. @default no limit */
+				dailyLimit?: readonly Money<Currency>[];
 				/** Runs before a payout is created, processed or canceled; a falsy result fails the request with PAYOUT_NOT_AUTHORIZED. */
 				authorize?: (request: {
 					action: "create" | "process" | "cancel";
 					customerId: string;
-					amount: number;
+					amount: Money<Currency>;
 					payoutId?: string;
 					actor: { type: string; id: string | null };
 				}) => boolean | Promise<boolean>;

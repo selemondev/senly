@@ -100,7 +100,7 @@ describe.skipIf(skip !== null)(
 			const {
 				rows: [balance],
 			} = await kit.pool.query<{ balance: string }>(
-				"select balance from customers where id = $1",
+				"select coalesce((select balance from customer_balances where customer_id = $1 and currency = 'KES'), 0)::text as balance",
 				[stripPrefix(customer.id)],
 			);
 			const { rows: transactions } = await kit.pool.query<{

@@ -20,10 +20,11 @@ import {
 } from "@/core/db/adapters/internal/responses/catalog";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import type {
-	CustomerDeleteResponse,
-	CustomerListResponse,
-	CustomerUpdate,
+import {
+	type CustomerDeleteResponse,
+	type CustomerListResponse,
+	type CustomerUpdate,
+	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
@@ -51,6 +52,7 @@ export const createCustomersMethods = (
 	const {
 		adapter,
 		admitTestClockCustomer,
+		count,
 		create,
 		creditNoteNumbers,
 		cursorPage,
@@ -61,6 +63,52 @@ export const createCustomersMethods = (
 		lockCustomer,
 		update,
 	} = ctx;
+
+	const kesBalanceOf = async (customerId: string): Promise<number> => {
+		const row = await findOne("customer_balances", [
+			{ field: "customer_id", value: customerId },
+			{ field: "currency", value: PUBLISHED_CURRENCY },
+		]);
+		return row ? Number(row.balance) : 0;
+	};
+
+	const kesBalancesOf = async (
+		customerIds: readonly string[],
+	): Promise<Map<string, number>> => {
+		const unique = [...new Set(customerIds)];
+		if (unique.length === 0) return new Map();
+		const rows = await findMany(
+			"customer_balances",
+			[
+				{ field: "customer_id", value: unique, operator: "in" },
+				{ field: "currency", value: PUBLISHED_CURRENCY },
+			],
+			{ limit: unique.length },
+		);
+		return new Map(rows.map((row) => [row.customer_id, Number(row.balance)]));
+	};
+
+	const withKesBalance = async (
+		customer: Awaited<ReturnType<typeof findOne<"customers">>>,
+	) =>
+		customer
+			? mapCustomerResponse(customer, await kesBalanceOf(customer.id))
+			: null;
+
+	const withKesBalances = async (
+		customers: Awaited<ReturnType<typeof findMany<"customers">>>,
+	) => {
+		const balances = await kesBalancesOf(
+			customers.map((customer) => customer.id),
+		);
+		return customers.map((customer) =>
+			customerResponse(
+				customer,
+				customer.payment_method_id ?? null,
+				balances.get(customer.id) ?? 0,
+			),
+		);
+	};
 
 	return {
 		createCustomer: async (
@@ -96,43 +144,39 @@ export const createCustomersMethods = (
 
 		findCustomerById: async (
 			customerId: string,
-		): Promise<CustomerResponse | null> => {
-			return mapCustomerResponse(
+		): Promise<CustomerResponse | null> =>
+			withKesBalance(
 				await findOne("customers", [
 					{ field: "id", value: customerId },
 					{ field: "deleted", value: false },
 				]),
-			);
-		},
+			),
 
-		findCustomersByEmail: async (email: string) => {
-			const customers = await findMany(
-				"customers",
-				[
-					{ field: "email", value: email.trim().toLowerCase() },
-					{ field: "deleted", value: false },
-				],
-				{ limit: 100, sortBy: { field: "created_at", direction: "asc" } },
-			);
-			return customers.map((customer) =>
-				customerResponse(customer, customer.payment_method_id ?? null),
-			);
-		},
+		findCustomersByEmail: async (email: string) =>
+			withKesBalances(
+				await findMany(
+					"customers",
+					[
+						{ field: "email", value: email.trim().toLowerCase() },
+						{ field: "deleted", value: false },
+					],
+					{ limit: 100, sortBy: { field: "created_at", direction: "asc" } },
+				),
+			),
 
-		findCustomerByExternalId: async (externalId: string) => {
-			return mapCustomerResponse(
+		findCustomerByExternalId: async (externalId: string) =>
+			withKesBalance(
 				await findOne("customers", [
 					{ field: "external_id", value: externalId },
 					{ field: "deleted", value: false },
 				]),
-			);
-		},
+			),
 
 		findCustomerByAccountReference: async (typed: string) => {
 			const reference = normalizeAccountReference(typed);
 			return reference === null
 				? null
-				: mapCustomerResponse(
+				: withKesBalance(
 						await findOne("customers", [
 							{ field: "account_reference", value: reference },
 							{ field: "deleted", value: false },
@@ -175,14 +219,13 @@ export const createCustomersMethods = (
 			return row ? row.state_version : null;
 		},
 
-		findCustomerByPhone: async (phoneNumber: string) => {
-			return mapCustomerResponse(
+		findCustomerByPhone: async (phoneNumber: string) =>
+			withKesBalance(
 				await findOne("customers", [
 					{ field: "phone_number", value: phoneNumber },
 					{ field: "deleted", value: false },
 				]),
-			);
-		},
+			),
 
 		updateCustomer: async (
 			customerId: string,
@@ -230,7 +273,11 @@ export const createCustomersMethods = (
 				);
 				if (!response) throw new Error("Customer not found");
 
-				return customerResponse(response, response.payment_method_id ?? null);
+				return customerResponse(
+					response,
+					response.payment_method_id ?? null,
+					await kesBalanceOf(response.id),
+				);
 			});
 		},
 
@@ -248,7 +295,17 @@ export const createCustomersMethods = (
 						updated_at: realClock.now(),
 					});
 					if (!locked) throw new Error("Customer not found");
-					const balance = Number(locked.balance);
+					const positiveBalances = await getAdapterOperations(adapter).findAll(
+						"customer_balances",
+						[
+							{ field: "customer_id", value: customerId },
+							{ field: "balance", value: 0, operator: "gt" },
+						],
+					);
+					const balance = positiveBalances.reduce(
+						(sum, row) => sum + Number(row.balance),
+						0,
+					);
 					const [held] = await getAdapterOperations(adapter).sumBy(
 						"refunds",
 						"customer_id",
@@ -337,12 +394,24 @@ export const createCustomersMethods = (
 				filters.push({ field: "phone_number", value: where.phone_number });
 			if (where?.external_id)
 				filters.push({ field: "external_id", value: where.external_id });
-			if (where?.balance_gt !== undefined)
-				filters.push({
-					field: "balance",
-					value: where.balance_gt,
-					operator: "gt",
+			if (where?.balance_gt !== undefined) {
+				const balanceWhere: Where[] = [
+					{ field: "currency", value: PUBLISHED_CURRENCY },
+					{ field: "balance", value: where.balance_gt, operator: "gt" },
+				];
+				const totalMatching = await count("customer_balances", balanceWhere);
+				if (totalMatching === 0) {
+					return { object: "list", data: [], has_more: false };
+				}
+				const matchingRows = await findMany("customer_balances", balanceWhere, {
+					limit: totalMatching,
 				});
+				filters.push({
+					field: "id",
+					value: matchingRows.map((row) => row.customer_id),
+					operator: "in",
+				});
+			}
 			if (where?.test_clock_id)
 				filters.push({
 					field: "test_clock_id",
@@ -356,7 +425,7 @@ export const createCustomersMethods = (
 
 			return {
 				object: "list",
-				data: data.map((c) => customerResponse(c, c.payment_method_id ?? null)),
+				data: await withKesBalances(data),
 				has_more: hasMore,
 			};
 		},
@@ -368,9 +437,7 @@ export const createCustomersMethods = (
 				{ field: "id", operator: "in", value: ids },
 			]);
 
-			return customers.map((customer) =>
-				customerResponse(customer, customer.payment_method_id ?? null),
-			);
+			return withKesBalances(customers);
 		},
 	};
 };

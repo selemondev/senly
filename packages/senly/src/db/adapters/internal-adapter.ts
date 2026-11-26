@@ -177,6 +177,7 @@ export const createInternalAdapter = (
 			ops: { create, findAll, findMany, findOne, update },
 		}),
 		...createPayoutMethods({
+			adapter,
 			ops: {
 				create,
 				findOne,

@@ -238,7 +238,7 @@ describe.skipIf(skip !== null)(
 				transactions: number;
 				debits: number;
 			}>(
-				`select c.balance::int as balance, c.deleted,
+				`select coalesce((select balance from customer_balances where customer_id = c.id and currency = 'KES'), 0)::int as balance, c.deleted,
 				        coalesce(sum(t.amount), 0)::int as ledger_sum,
 				        count(t.id)::int as transactions,
 				        count(t.id) filter (where t.amount < 0)::int as debits

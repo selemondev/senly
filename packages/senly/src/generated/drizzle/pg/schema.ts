@@ -3,6 +3,7 @@
 
 export * from "./enums";
 export * from "./tables/agent-authorization-policies";
+export * from "./tables/agent-authorization-policy-limits";
 export * from "./tables/agent-identities";
 export * from "./tables/agent-order-approvals";
 export * from "./tables/agent-orders";
@@ -17,6 +18,7 @@ export * from "./tables/benefits";
 export * from "./tables/checkout-session-line-items";
 export * from "./tables/checkout-sessions";
 export * from "./tables/credit-notes";
+export * from "./tables/customer-balances";
 export * from "./tables/customer-balance-transactions";
 export * from "./tables/customer-meter-credit-adjustments";
 export * from "./tables/customer-meter-credit-allocations";
@@ -53,6 +55,7 @@ export * from "./tables/payment-instance-state";
 export * from "./tables/payment-methods";
 export * from "./tables/payment-receipts";
 export * from "./tables/payment-reservation-groups";
+export * from "./tables/payout-limit-locks";
 export * from "./tables/payouts";
 export * from "./tables/plugin-hook-deliveries";
 export * from "./tables/price-tiers";

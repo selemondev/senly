@@ -12,6 +12,35 @@ export type DbAgentIdentity = InferSelectModel<
 export type DbAgentAuthorizationPolicy = InferSelectModel<
 	typeof schema.agentAuthorizationPolicySchema
 >;
+export type DbAgentAuthorizationPolicyLimit = WithCurrency<{
+	policy_id: string;
+	currency: string;
+	max_amount: number;
+	created_at: Date;
+	updated_at: Date;
+}>;
+export type DbAgentAuthorizationPolicyLimitInsert = Omit<
+	DbAgentAuthorizationPolicyLimit,
+	"created_at" | "updated_at"
+> &
+	Partial<Pick<DbAgentAuthorizationPolicyLimit, "created_at" | "updated_at">>;
+export type DbCustomerBalance = WithCurrency<{
+	customer_id: string;
+	currency: string;
+	balance: number;
+	updated_at: Date;
+}>;
+export type DbCustomerBalanceInsert = Omit<
+	DbCustomerBalance,
+	"balance" | "updated_at"
+> &
+	Partial<Pick<DbCustomerBalance, "balance" | "updated_at">>;
+export type DbPayoutLimitLock = WithCurrency<{
+	currency: string;
+	updated_at: Date;
+}>;
+export type DbPayoutLimitLockInsert = Omit<DbPayoutLimitLock, "updated_at"> &
+	Partial<Pick<DbPayoutLimitLock, "updated_at">>;
 export type DbAgentQuote = InferSelectModel<typeof schema.agentQuoteSchema>;
 export type DbAgentOrder = InferSelectModel<typeof schema.agentOrderSchema>;
 export type DbAgentOrderApproval = InferSelectModel<

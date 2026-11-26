@@ -135,7 +135,6 @@ create table "customers" (
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   "time_zone" varchar(64) collate pg_catalog.ucs_basic,
   "account_reference" varchar(20) collate pg_catalog.ucs_basic,
-  constraint "customers_balance_check" check ("balance" >= 0),
   constraint "senly_domain_4327a31b" check ("deleted_at" is null or (isfinite("deleted_at") and "deleted_at" >= '1000-01-01 00:00:00.000000+00' and "deleted_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_6ed987a8" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_556116d1" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
@@ -2550,3 +2549,38 @@ create table "reporting_values" (
 );
 
 create unique index "reporting_values_object_idx" on "reporting_values" ("object_type", "object_id");
+
+create table "customer_balances" (
+  "customer_id" uuid not null,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
+  "balance" bigint not null default 0,
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  primary key ("customer_id", "currency"),
+  constraint "customer_balances_currency_check" check ("currency" ~ '^[A-Z]{3}$'),
+  constraint "customer_balances_balance_check" check ("balance" >= 0),
+  constraint "senly_domain_bc80933e" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create table "agent_authorization_policy_limits" (
+  "policy_id" uuid not null,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
+  "max_amount" bigint not null,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  primary key ("policy_id", "currency"),
+  constraint "agent_auth_policy_limits_currency_check" check ("currency" ~ '^[A-Z]{3}$'),
+  constraint "agent_auth_policy_limits_max_amount_check" check ("max_amount" > 0),
+  constraint "senly_domain_c81d26fe" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_3cde808f" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create table "payout_limit_locks" (
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null primary key,
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "payout_limit_locks_currency_check" check ("currency" ~ '^[A-Z]{3}$'),
+  constraint "senly_domain_030eaae7" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+alter table "customer_balances" add constraint "customer_balances_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+
+alter table "agent_authorization_policy_limits" add constraint "agent_auth_policy_limits_policy_fk" foreign key ("policy_id") references "agent_authorization_policies" ("id") on delete cascade;

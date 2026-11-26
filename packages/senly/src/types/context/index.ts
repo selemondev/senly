@@ -753,6 +753,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findAgentAuthorizationPolicyById(
 		policy_id: string,
 	): Promise<AgentAuthorizationPolicyRecord | null>;
+	findAgentAuthorizationPolicyLimits(
+		policy_id: string,
+	): Promise<Array<{ currency: Currency; max_amount: number }>>;
 	updateAgentAuthorizationPolicy(
 		policy_id: string,
 		data: AgentAuthorizationPolicyUpdateRequest,
@@ -1589,7 +1592,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			created_lte?: Date;
 		},
 	): Promise<AdapterList<PayoutListResponse>>;
-	sumPayoutAmountSince(since: Date, statuses: PayoutStatus[]): Promise<number>;
+	lockPayoutLimit(currency: Currency): Promise<void>;
+	sumPayoutAmountSince(
+		since: Date,
+		statuses: PayoutStatus[],
+		currency: Currency,
+	): Promise<number>;
 
 	createBenefit(benefit: {
 		type: BenefitResponse["type"];

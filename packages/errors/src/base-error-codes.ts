@@ -59,6 +59,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	CUSTOMER_NOT_FOUND: "Customer not found",
 	CUSTOMER_HAS_BALANCE: "Customer has a balance above 0 and cannot be deleted",
 	CUSTOMER_BALANCE_INSUFFICIENT: "Debit is larger than the customer's balance",
+	CUSTOMER_BALANCE_DRIFT:
+		"Customer balance cache differs from the latest balance ledger entry",
 	CUSTOMER_BALANCE_TRANSACTION_NOT_FOUND:
 		"Customer balance transaction not found",
 	PRODUCT_NOT_FOUND: "Product not found",
@@ -238,6 +240,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Provider is not allowed by the agent authorization policy",
 	AGENT_POLICY_MAX_AMOUNT_EXCEEDED:
 		"Agent authorization policy max amount exceeded",
+	AGENT_CURRENCY_NOT_AUTHORIZED:
+		"Agent authorization policy does not authorize this currency",
 	AGENT_ORDER_INVALID_STATE_TRANSITION:
 		"Agent order cannot move to the requested status from its current status",
 	REQUEST_ORIGIN_FORBIDDEN: "Request origin is not allowed",

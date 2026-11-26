@@ -175,10 +175,10 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 
 		const balanceOf = async (backend: Backend, customerId: string) => {
 			const [row] = await backend.query(
-				"select balance from customers where id = $1",
+				"select balance from customer_balances where customer_id = $1 and currency = 'KES'",
 				[stripPrefix(customerId)],
 			);
-			return Number(row!.balance);
+			return Number(row?.balance ?? 0);
 		};
 
 		const movements = async (

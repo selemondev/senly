@@ -1,6 +1,7 @@
 export {
 	ALL_INVARIANTS,
 	assertInvariants,
+	balanceRederivation,
 	benefitNonDoubleIssue,
 	checkInvariants,
 	clearingDebitHasReceipt,
@@ -20,6 +21,8 @@ export {
 } from "./invariants";
 export type {
 	BenefitGrantIssue,
+	CustomerBalancePosting,
+	CustomerBalanceRow,
 	IdempotencyRow,
 	Invariant,
 	InvariantSeverity,

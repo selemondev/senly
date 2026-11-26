@@ -174,7 +174,7 @@ describe.skipIf(skip !== null)(
 				`select
 				   (select amount_paid::int from invoices where id = $1) as amount_paid,
 				   (select amount_due::int from invoices where id = $1) as amount_due,
-				   (select balance::int from customers where id = $2) as balance,
+				   coalesce((select balance::int from customer_balances where customer_id = $2 and currency = 'KES'), 0) as balance,
 				   (select count(*)::int from payment_receipts) as receipts,
 				   (select count(*)::int from customer_balance_transactions
 				      where type = 'PAYMENT_RECEIPT') as receipt_credits,

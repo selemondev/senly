@@ -1,4 +1,4 @@
-import { CollectionMethod, InvoiceStatus } from "@senly/shared";
+import { CollectionMethod, Currency, InvoiceStatus } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -36,7 +36,10 @@ describe.skipIf(skip !== null)(
 
 		const useInstance = (partialPayments: Setting, minimum = MINIMUM) => {
 			Object.assign(app.context.options, {
-				invoices: { partialPayments, minimumPartialPayment: minimum },
+				invoices: {
+					partialPayments,
+					minimumPartialPayment: [{ amount: minimum, currency: Currency.KES }],
+				},
 			});
 		};
 

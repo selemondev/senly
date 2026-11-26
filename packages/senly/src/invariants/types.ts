@@ -59,6 +59,19 @@ export interface RevenueRecognitionSliceRow {
 	readonly currency: string;
 }
 
+export interface CustomerBalanceRow {
+	readonly customerId: string;
+	readonly currency: string;
+	readonly balance: number;
+}
+
+export interface CustomerBalancePosting {
+	readonly customerId: string;
+	readonly currency: string;
+	readonly direction: "DEBIT" | "CREDIT";
+	readonly amount: number;
+}
+
 export interface PaymentIntentRow {
 	readonly id: string;
 	readonly status: string;
@@ -115,6 +128,9 @@ export interface Snapshot {
 	readonly paymentAttempts?: readonly PaymentAttemptRow[];
 	readonly paymentReceipts?: readonly PaymentReceiptRow[];
 	readonly revenueRecognitionSlices?: readonly RevenueRecognitionSliceRow[];
+	readonly customerBalances?: readonly CustomerBalanceRow[];
+	readonly customerBalancePostings?: readonly CustomerBalancePosting[];
+	readonly customerBalanceHolds?: readonly CustomerBalanceRow[];
 }
 
 export interface Invariant {

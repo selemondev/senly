@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { PayoutStatus } from "@senly/shared";
+import { Currency, PayoutStatus } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -69,7 +69,11 @@ describe.skipIf(skip !== null)("payout results (real PostgreSQL)", () => {
 
 	describe("a success Result", () => {
 		test("settles a PROCESSING payout, books the ledger and emits payout.succeeded", async () => {
-			h.setFee(() => FEE);
+			let feeInput: unknown;
+			h.setFee((amount) => {
+				feeInput = amount;
+				return FEE;
+			});
 			const payout = await h.seedPayout();
 			const job = h.resultJob(payout, {
 				provider_transaction_id: "QGR1A2B3C4",
@@ -77,6 +81,11 @@ describe.skipIf(skip !== null)("payout results (real PostgreSQL)", () => {
 			});
 
 			await deliver(job);
+
+			expect(feeInput).toEqual({
+				amount: PAYOUT_AMOUNT,
+				currency: Currency.KES,
+			});
 
 			const settled = await h.reload(payout.id);
 			expect(settled.status).toBe(PayoutStatus.SUCCEEDED);

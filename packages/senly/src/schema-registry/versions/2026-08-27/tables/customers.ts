@@ -4,7 +4,6 @@ import {
 	defineTable,
 	foreignKey,
 	index,
-	nonNegative,
 	unique,
 } from "@senly/schema";
 
@@ -47,10 +46,6 @@ export const customerSchema = defineTable(
 		customerExternalIdIdxUnique: unique("customer_external_id_idx")
 			.on(table.externalId)
 			.when(and(table.externalId.isNotNull(), table.deleted.eq(false))),
-		customersBalanceCheck: nonNegative(
-			"customers_balance_check",
-			table.balance,
-		),
 		customersTestClockIdxIndex: index("customers_test_clock_idx").on(
 			table.testClockId,
 		),

@@ -1,4 +1,5 @@
 import { agentAuthorizationPolicySchema } from "./agent-authorization-policies";
+import { agentAuthorizationPolicyLimitSchema } from "./agent-authorization-policy-limits";
 import { agentIdentitySchema } from "./agent-identities";
 import { agentOrderApprovalSchema } from "./agent-order-approvals";
 import { agentOrderSchema } from "./agent-orders";
@@ -14,6 +15,7 @@ import { checkoutSessionLineItemSchema } from "./checkout-session-line-items";
 import { checkoutSessionSchema } from "./checkout-sessions";
 import { creditNoteSchema } from "./credit-notes";
 import { customerBalanceTransactionSchema } from "./customer-balance-transactions";
+import { customerBalanceSchema } from "./customer-balances";
 import { customerMeterCreditAdjustmentSchema } from "./customer-meter-credit-adjustments";
 import { customerMeterCreditAllocationSchema } from "./customer-meter-credit-allocations";
 import { customerMeterCreditBalanceSchema } from "./customer-meter-credit-balances";
@@ -51,6 +53,7 @@ import { paymentLinkSchema } from "./payment-links";
 import { paymentMethodSchema } from "./payment-methods";
 import { paymentReceiptSchema } from "./payment-receipts";
 import { paymentReservationGroupSchema } from "./payment-reservation-groups";
+import { payoutLimitLockSchema } from "./payout-limit-locks";
 import { payoutSchema } from "./payouts";
 import { pluginHookDeliverySchema } from "./plugin-hook-deliveries";
 import { priceTierSchema } from "./price-tiers";
@@ -77,6 +80,7 @@ import { webhookDeliverySchema } from "./webhook-deliveries";
 import { webHookEndpointSchema } from "./webhook-endpoints";
 
 export { agentAuthorizationPolicySchema } from "./agent-authorization-policies";
+export { agentAuthorizationPolicyLimitSchema } from "./agent-authorization-policy-limits";
 export { agentIdentitySchema } from "./agent-identities";
 export { agentOrderApprovalSchema } from "./agent-order-approvals";
 export { agentOrderSchema } from "./agent-orders";
@@ -91,6 +95,7 @@ export { benefitSchema } from "./benefits";
 export { checkoutSessionLineItemSchema } from "./checkout-session-line-items";
 export { checkoutSessionSchema } from "./checkout-sessions";
 export { creditNoteSchema } from "./credit-notes";
+export { customerBalanceSchema } from "./customer-balances";
 export { customerBalanceTransactionSchema } from "./customer-balance-transactions";
 export { customerMeterCreditAdjustmentSchema } from "./customer-meter-credit-adjustments";
 export { customerMeterCreditAllocationSchema } from "./customer-meter-credit-allocations";
@@ -128,6 +133,7 @@ export { paymentIntentSchema } from "./payment-intents";
 export { paymentMethodSchema } from "./payment-methods";
 export { paymentReceiptSchema } from "./payment-receipts";
 export { paymentReservationGroupSchema } from "./payment-reservation-groups";
+export { payoutLimitLockSchema } from "./payout-limit-locks";
 export { payoutSchema } from "./payouts";
 export { pluginHookDeliverySchema } from "./plugin-hook-deliveries";
 export { priceTierSchema } from "./price-tiers";
@@ -156,9 +162,11 @@ export { webHookEndpointSchema } from "./webhook-endpoints";
 
 export const tables_2026_08_27 = {
 	customerSchema: customerSchema,
+	customerBalanceSchema: customerBalanceSchema,
 	customerBalanceTransactionSchema: customerBalanceTransactionSchema,
 	agentIdentitySchema: agentIdentitySchema,
 	agentAuthorizationPolicySchema: agentAuthorizationPolicySchema,
+	agentAuthorizationPolicyLimitSchema: agentAuthorizationPolicyLimitSchema,
 	productSchema: productSchema,
 	priceSchema: priceSchema,
 	priceTierSchema: priceTierSchema,
@@ -202,6 +210,7 @@ export const tables_2026_08_27 = {
 	reportingValueSchema: reportingValueSchema,
 	revenueRecognitionSliceSchema: revenueRecognitionSliceSchema,
 	payoutSchema: payoutSchema,
+	payoutLimitLockSchema: payoutLimitLockSchema,
 	ledgerEntrySchema: ledgerEntrySchema,
 	ledgerFindingSchema: ledgerFindingSchema,
 	benefitSchema: benefitSchema,

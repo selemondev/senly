@@ -8,8 +8,15 @@ import {
 } from "@senly/shared";
 
 import { getAdapterOperations } from "@/core/db/hooks";
-import type { InvoiceRow, LedgerLeg, Violation } from "@/core/invariants";
+import type {
+	CustomerBalancePosting,
+	CustomerBalanceRow,
+	InvoiceRow,
+	LedgerLeg,
+	Violation,
+} from "@/core/invariants";
 import {
+	balanceRederivation,
 	checkInvariants,
 	conservation,
 	integerMoney,
@@ -447,29 +454,150 @@ const checkSourcePostings = async (
 	return violations;
 };
 
+const customerOwners = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+	model:
+		| "customer_balance_transactions"
+		| "payment_intents"
+		| "refunds"
+		| "payouts",
+	ids: readonly string[],
+): Promise<Map<string, string>> => {
+	const { findMany } = getAdapterOperations(adapter);
+	const owners = new Map<string, string>();
+	const lookups = [...new Set(ids)].filter((id) => UUID_PATTERN.test(id));
+	for (let start = 0; start < lookups.length; start += PAYMENT_LOOKUP_BATCH) {
+		const batch = lookups.slice(start, start + PAYMENT_LOOKUP_BATCH);
+		const rows = await findMany(
+			model,
+			[{ field: "id", value: batch, operator: "in" }],
+			{ limit: batch.length },
+		);
+		for (const row of rows) {
+			if (row.customer_id) owners.set(String(row.id), String(row.customer_id));
+		}
+	}
+	return owners;
+};
+
+const readAllCustomerBalances = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+): Promise<CustomerBalanceRow[]> => {
+	const { count, findMany } = getAdapterOperations(adapter);
+	const total = await count("customer_balances");
+	if (total === 0) return [];
+	const rows = await findMany("customer_balances", [], { limit: total });
+	return rows.map((row) => ({
+		customerId: String(row.customer_id),
+		currency: String(row.currency),
+		balance: Number(row.balance),
+	}));
+};
+
 const checkCustomerBalancePostings = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<Violation[]> => {
-	const customerBalanceLeg = (direction: LedgerDirection) => ({
-		model: "ledger_entries" as const,
-		field: "amount",
-		where: [
+	const { findAll } = getAdapterOperations(adapter);
+	const readState = async () => {
+		const customerBalances = await readAllCustomerBalances(adapter);
+		const balanceLegs = await findAll("ledger_entries", [
 			{ field: "account", value: LedgerAccount.CUSTOMER_BALANCE },
-			{ field: "direction", value: direction },
-		],
-	});
-	const [
-		balances = 0,
-		reserved = 0,
-		reservedByPayouts = 0,
-		credited = 0,
-		debited = 0,
-	] = await getAdapterOperations(adapter).sumEach([
-		{ model: "customers", field: "balance" },
-		{
-			model: "refunds",
-			field: "amount",
-			where: [
+		]);
+		const sourceModels = [
+			["customer_balance_transaction", "customer_balance_transactions"],
+			["payment_intent", "payment_intents"],
+			["refund", "refunds"],
+			["payout", "payouts"],
+		] as const;
+		const ownersBySourceType = new Map<string, Map<string, string>>();
+		for (const [sourceType, model] of sourceModels) {
+			const ids = balanceLegs
+				.filter((leg) => leg.sourceType === sourceType)
+				.map((leg) => leg.sourceId);
+			ownersBySourceType.set(
+				sourceType,
+				ids.length > 0 ? await customerOwners(adapter, model, ids) : new Map(),
+			);
+		}
+		const customerBalancePostings: CustomerBalancePosting[] = [];
+		const unresolved: Violation[] = [];
+		for (const leg of balanceLegs) {
+			const customerId = ownersBySourceType
+				.get(leg.sourceType)
+				?.get(leg.sourceId);
+			if (!customerId) {
+				unresolved.push({
+					invariant: "I25_BALANCE_REDERIVATION",
+					severity: "CRITICAL",
+					detail:
+						"CUSTOMER_BALANCE ledger entry does not resolve to a customer",
+					evidence: {
+						entryGroupId: leg.entryGroupId,
+						sourceType: leg.sourceType,
+						sourceId: leg.sourceId,
+						currency: leg.currency,
+						amount: Number(leg.amount),
+					},
+				});
+				continue;
+			}
+			customerBalancePostings.push({
+				customerId,
+				currency: leg.currency,
+				direction: leg.direction,
+				amount: Number(leg.amount),
+			});
+		}
+		const inFlightRefunds = await findAll("refunds", [
+			{ field: "from_balance", value: true },
+			{
+				field: "status",
+				value: [
+					RefundStatus.PENDING,
+					RefundStatus.PROCESSING,
+					RefundStatus.FAILED,
+				],
+				operator: "in",
+			},
+		]);
+		const inFlightPayouts = await findAll("payouts", [
+			{ field: "from_balance", value: true },
+			{
+				field: "status",
+				value: [PayoutStatus.PENDING, PayoutStatus.PROCESSING],
+				operator: "in",
+			},
+		]);
+		const customerBalanceHolds: CustomerBalanceRow[] = [
+			...inFlightRefunds.map((refund) => ({
+				customerId: String(refund.customer_id),
+				currency: String(refund.currency),
+				balance: Number(refund.amount),
+			})),
+			...inFlightPayouts.map((payout) => ({
+				customerId: String(payout.customer_id),
+				currency: String(payout.currency),
+				balance: Number(payout.amount),
+			})),
+		];
+		return {
+			customerBalances,
+			customerBalancePostings,
+			customerBalanceHolds,
+			unresolved,
+		};
+	};
+
+	const signature = (rows: readonly CustomerBalanceRow[]) =>
+		rows
+			.map((row) => `${row.customerId}:${row.currency}:${row.balance}`)
+			.sort()
+			.join(",");
+
+	const readBalanceMarker = async () => {
+		const [balances, inFlightRefunds, inFlightPayouts] = await Promise.all([
+			readAllCustomerBalances(adapter),
+			findAll("refunds", [
 				{ field: "from_balance", value: true },
 				{
 					field: "status",
@@ -480,38 +608,50 @@ const checkCustomerBalancePostings = async (
 					],
 					operator: "in",
 				},
-			],
-		},
-		{
-			model: "payouts",
-			field: "amount",
-			where: [
+			]),
+			findAll("payouts", [
 				{ field: "from_balance", value: true },
 				{
 					field: "status",
 					value: [PayoutStatus.PENDING, PayoutStatus.PROCESSING],
 					operator: "in",
 				},
-			],
-		},
-		customerBalanceLeg(LedgerDirection.CREDIT),
-		customerBalanceLeg(LedgerDirection.DEBIT),
-	]);
-	const posted = credited - debited;
-	if (balances + reserved + reservedByPayouts === posted) return [];
+			]),
+		]);
+		return [
+			signature(balances),
+			signature(
+				inFlightRefunds.map((refund) => ({
+					customerId: String(refund.customer_id),
+					currency: String(refund.currency),
+					balance: Number(refund.amount),
+				})),
+			),
+			signature(
+				inFlightPayouts.map((payout) => ({
+					customerId: String(payout.customer_id),
+					currency: String(payout.currency),
+					balance: Number(payout.amount),
+				})),
+			),
+		].join("|");
+	};
+
+	const first = await readState();
+	const firstViolations = [
+		...first.unresolved,
+		...balanceRederivation.check(first),
+	];
+	if (firstViolations.length === 0) return [];
+
+	const stable = await readBetweenEqualReads(
+		() => readBalanceMarker(),
+		() => readState(),
+	);
+	if (!stable) return [unstableReads("I25_BALANCE_REDERIVATION")];
 	return [
-		{
-			invariant: "I13_CUSTOMER_BALANCE_POSTED",
-			severity: "CRITICAL",
-			detail:
-				"customer balances plus in-flight refunds and payouts from balance disagree with the CUSTOMER_BALANCE ledger account",
-			evidence: {
-				customerBalances: balances,
-				inFlightBalanceRefunds: reserved,
-				inFlightBalancePayouts: reservedByPayouts,
-				customerBalancePosted: posted,
-			},
-		},
+		...stable.posted.unresolved,
+		...balanceRederivation.check(stable.posted),
 	];
 };
 

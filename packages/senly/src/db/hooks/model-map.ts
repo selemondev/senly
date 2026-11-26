@@ -1,6 +1,8 @@
 import type {
 	DbAgentAuthorizationPolicy,
 	DbAgentAuthorizationPolicyInsert,
+	DbAgentAuthorizationPolicyLimit,
+	DbAgentAuthorizationPolicyLimitInsert,
 	DbAgentIdentity,
 	DbAgentIdentityInsert,
 	DbAgentOrder,
@@ -38,6 +40,8 @@ import type {
 	DbLimitUsageCounter,
 	DbLimitUsageCounterInsert,
 	DbCustomer,
+	DbCustomerBalance,
+	DbCustomerBalanceInsert,
 	DbCustomerBalanceTransaction,
 	DbCustomerBalanceTransactionInsert,
 	DbBenefitPortalSession,
@@ -107,6 +111,8 @@ import type {
 	DbPaymentReservationGroupInsert,
 	DbPayout,
 	DbPayoutInsert,
+	DbPayoutLimitLock,
+	DbPayoutLimitLockInsert,
 	DbPrice,
 	DbPriceInsert,
 	DbPriceTier,
@@ -168,6 +174,11 @@ export type ModelMap = {
 		insert: DbAgentAuthorizationPolicyInsert;
 		update: DefaultUpdate<DbAgentAuthorizationPolicyInsert>;
 	};
+	agent_authorization_policy_limits: {
+		select: DbAgentAuthorizationPolicyLimit;
+		insert: DbAgentAuthorizationPolicyLimitInsert;
+		update: DefaultUpdate<DbAgentAuthorizationPolicyLimitInsert>;
+	};
 	agent_quotes: {
 		select: DbAgentQuote;
 		insert: DbAgentQuoteInsert;
@@ -187,6 +198,11 @@ export type ModelMap = {
 		select: DbCustomer;
 		insert: DbCustomerInsert;
 		update: DefaultUpdate<DbCustomerInsert>;
+	};
+	customer_balances: {
+		select: DbCustomerBalance;
+		insert: DbCustomerBalanceInsert;
+		update: DefaultUpdate<DbCustomerBalanceInsert>;
 	};
 	customer_balance_transactions: {
 		select: DbCustomerBalanceTransaction;
@@ -402,6 +418,11 @@ export type ModelMap = {
 		select: DbPayout;
 		insert: DbPayoutInsert;
 		update: DefaultUpdate<DbPayoutInsert>;
+	};
+	payout_limit_locks: {
+		select: DbPayoutLimitLock;
+		insert: DbPayoutLimitLockInsert;
+		update: DefaultUpdate<DbPayoutLimitLockInsert>;
 	};
 	benefits: {
 		select: DbBenefit;

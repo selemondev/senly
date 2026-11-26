@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ApiError } from "@senly/errors";
-import { PayoutStatus } from "@senly/shared";
+import { Currency, PayoutStatus } from "@senly/shared";
 import {
 	afterAll,
 	afterEach,
@@ -522,7 +522,7 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 		});
 
 		test("maxAmount refuses a larger payout and accepts one equal to the limit", async () => {
-			configure({ maxAmount: 50_000 });
+			configure({ maxAmount: [{ amount: 50_000, currency: Currency.KES }] });
 			const customer = await seedCustomer();
 
 			const above = await expectApiError(() =>
@@ -582,7 +582,7 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			};
 
 			test("counts pending, processing and succeeded payouts of the last 24 hours and lets a payout that reaches the limit exactly through", async () => {
-				configure({ dailyLimit: 5_000 });
+				configure({ dailyLimit: [{ amount: 5_000, currency: Currency.KES }] });
 				const customer = await seedCustomer();
 				await seedCommitted(customer.id);
 
@@ -595,7 +595,7 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			});
 
 			test("refuses a payout that would pass the limit and creates nothing", async () => {
-				configure({ dailyLimit: 5_000 });
+				configure({ dailyLimit: [{ amount: 5_000, currency: Currency.KES }] });
 				const customer = await seedCustomer();
 				await seedCommitted(customer.id);
 				await create({ customer_id: customer.id, amount: 1_000 });
@@ -610,7 +610,7 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			});
 
 			test("counts payouts of every customer, not only the requested one", async () => {
-				configure({ dailyLimit: 5_000 });
+				configure({ dailyLimit: [{ amount: 5_000, currency: Currency.KES }] });
 				const other = await seedCustomer();
 				const customer = await seedCustomer();
 				await insertPayout({
@@ -654,7 +654,7 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 				expect(authorize).toHaveBeenCalledWith({
 					action: "create",
 					customerId: customer.id,
-					amount: 12_300,
+					amount: { amount: 12_300, currency: Currency.KES },
 					actor: { type: "api", id: null },
 				});
 			});
@@ -890,7 +890,7 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			expect(authorize).toHaveBeenCalledWith({
 				action: "process",
 				customerId: customer.id,
-				amount: 10_000,
+				amount: { amount: 10_000, currency: Currency.KES },
 				payoutId: payout.id,
 				actor: { type: "api", id: null },
 			});

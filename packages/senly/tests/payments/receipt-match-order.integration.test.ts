@@ -282,7 +282,7 @@ describe.skipIf(skip !== null)(
 
 		const customerBalance = async (rawCustomerId: string) => {
 			const { rows } = await kit.pool.query<{ balance: number }>(
-				"select balance::int from customers where id = $1",
+				"select coalesce((select balance from customer_balances where customer_id = $1 and currency = 'KES'), 0)::int as balance",
 				[rawCustomerId],
 			);
 			return rows[0]!.balance;

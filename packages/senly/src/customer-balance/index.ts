@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { createLogContext } from "@senly/logger";
 import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
 import type { Currency } from "@senly/shared";
 import {
@@ -461,6 +462,111 @@ const insertMovement = async (
 	}
 };
 
+export const readCustomerBalance = async (
+	ops: Pick<AdapterOperations, "findOne">,
+	customerId: string,
+	currency: Currency,
+): Promise<number> => {
+	const row = await ops.findOne("customer_balances", [
+		{ field: "customer_id", value: customerId },
+		{ field: "currency", value: currency },
+	]);
+	return row ? Number(row.balance) : 0;
+};
+
+const latestEndingBalance = async (
+	ops: Pick<AdapterOperations, "findMany">,
+	customerId: string,
+	currency: Currency,
+): Promise<number> => {
+	const [latest] = await ops.findMany(
+		"customer_balance_transactions",
+		[
+			{ field: "customer_id", value: customerId },
+			{ field: "currency", value: currency },
+		],
+		{ limit: 1, sortBy: { field: "created_at", direction: "desc" } },
+	);
+	return latest ? Number(latest.ending_balance) : 0;
+};
+
+const assertNoBalanceDrift = async (
+	ops: Pick<AdapterOperations, "findMany">,
+	customerId: string,
+	currency: Currency,
+	cachedBalance: number,
+	writer: CustomerBalanceWriter,
+	knownExpected?: number,
+): Promise<void> => {
+	const expectedBalance =
+		knownExpected ?? (await latestEndingBalance(ops, customerId, currency));
+	if (cachedBalance === expectedBalance) return;
+	const customerRef = addPrefix("customers", customerId);
+	const message = `Customer '${customerRef}' ${currency} balance cache (${cachedBalance}) differs from latest ending_balance (${expectedBalance}).`;
+	createLogContext({
+		domain: "customer_balance",
+		action: "debit",
+		outcome: "failed",
+		request: { requestId: writer.requestId ?? null },
+	}).error(new Error(message), {
+		details: {
+			code: "CUSTOMER_BALANCE_DRIFT",
+			customer_id: customerRef,
+			currency,
+			cached_balance: cachedBalance,
+			expected_balance: expectedBalance,
+		},
+	});
+	throw new ApiError(message, "CUSTOMER_BALANCE_DRIFT", 500, {
+		customer_id: customerRef,
+		currency,
+		cached_balance: cachedBalance,
+		expected_balance: expectedBalance,
+	});
+};
+
+const creditCustomerBalanceRow = async (
+	ops: AdapterOperations,
+	customerId: string,
+	currency: Currency,
+	amount: number,
+): Promise<number> => {
+	const incremented = await ops.increment(
+		"customer_balances",
+		[
+			{ field: "customer_id", value: customerId },
+			{ field: "currency", value: currency },
+		],
+		"balance",
+		amount,
+	);
+	if (incremented !== null) return incremented;
+	try {
+		const created = await runInSavepoint(() =>
+			ops.create("customer_balances", {
+				customer_id: customerId,
+				currency,
+				balance: amount,
+				updated_at: realClock.now(),
+			}),
+		);
+		return Number(created.balance);
+	} catch (error) {
+		if (!isUniqueConstraintViolation(error)) throw error;
+		const retried = await ops.increment(
+			"customer_balances",
+			[
+				{ field: "customer_id", value: customerId },
+				{ field: "currency", value: currency },
+			],
+			"balance",
+			amount,
+		);
+		if (retried === null) throw error;
+		return retried;
+	}
+};
+
 type MovementPosting = (row: {
 	id: string;
 	currency: Currency;
@@ -475,22 +581,61 @@ const recordMovement = async (
 	writer: CustomerBalanceWriter,
 ): Promise<CustomerBalanceMovement & { balance: number }> => {
 	const ops = getAdapterOperations(adapter);
-	const balance = Number(customer.balance);
+	const balance = await readCustomerBalance(
+		ops,
+		customer.id,
+		movement.currency,
+	);
+	const priorEnding = await latestEndingBalance(
+		ops,
+		customer.id,
+		movement.currency,
+	);
+	if (movement.amount < 0) {
+		await assertNoBalanceDrift(
+			ops,
+			customer.id,
+			movement.currency,
+			balance,
+			writer,
+			priorEnding,
+		);
+	}
 	const { row, created } = await insertMovement(
 		ops,
 		customer,
 		movement,
-		balance + movement.amount,
+		priorEnding + movement.amount,
 	);
 	const transaction = customerBalanceTransactionResponse(row);
 	if (!created) return { transaction, event: null, created, balance };
 
-	const updated = await ops.increment(
-		"customers",
-		[{ field: "id", value: customer.id }],
-		"balance",
-		movement.amount,
-	);
+	const updated =
+		movement.amount < 0
+			? await ops.increment(
+					"customer_balances",
+					[
+						{ field: "customer_id", value: customer.id },
+						{ field: "currency", value: movement.currency },
+						{ field: "balance", value: -movement.amount, operator: "gte" },
+					],
+					"balance",
+					movement.amount,
+				)
+			: await creditCustomerBalanceRow(
+					ops,
+					customer.id,
+					movement.currency,
+					movement.amount,
+				);
+	if (updated === null) {
+		throw new ApiError(
+			`The customer's balance is ${balance}, less than the debit of ${-movement.amount}.`,
+			"CUSTOMER_BALANCE_INSUFFICIENT",
+			409,
+			{ balance },
+		);
+	}
 	if (updated !== balance + movement.amount) {
 		throw new Error(
 			`Customer ${customer.id} balance moved outside its row lock: expected ${balance + movement.amount}, read ${updated}.`,
@@ -730,7 +875,18 @@ export const debitBalance = async (
 					created: false,
 				};
 			}
-			const balance = Number(customer.balance);
+			const balance = await readCustomerBalance(
+				ops,
+				customer.id,
+				input.currency,
+			);
+			await assertNoBalanceDrift(
+				ops,
+				customer.id,
+				input.currency,
+				balance,
+				writer,
+			);
 			if (balance < input.amount) {
 				throw new ApiError(
 					`The customer's balance is ${balance}, less than the debit of ${input.amount}.`,
@@ -804,7 +960,19 @@ export const reclaimReturnedRefundBalance = async (
 			};
 			const existing = await findExistingMovement(ops, customer.id, movement);
 			if (existing) return { reclaimed: -existing.amount, event: null };
-			const reclaimed = Math.min(input.amount, Number(customer.balance));
+			const balance = await readCustomerBalance(
+				ops,
+				customer.id,
+				input.currency,
+			);
+			await assertNoBalanceDrift(
+				ops,
+				customer.id,
+				input.currency,
+				balance,
+				writer,
+			);
+			const reclaimed = Math.min(input.amount, balance);
 			if (reclaimed <= 0) return { reclaimed: 0, event: null };
 			assertMovementAmount(reclaimed);
 			const { event } = await recordMovement(
@@ -852,7 +1020,19 @@ export const reclaimReturnedPayoutBalance = async (
 			};
 			const existing = await findExistingMovement(ops, customer.id, movement);
 			if (existing) return { reclaimed: -existing.amount, event: null };
-			const reclaimed = Math.min(input.amount, Number(customer.balance));
+			const balance = await readCustomerBalance(
+				ops,
+				customer.id,
+				input.currency,
+			);
+			await assertNoBalanceDrift(
+				ops,
+				customer.id,
+				input.currency,
+				balance,
+				writer,
+			);
+			const reclaimed = Math.min(input.amount, balance);
 			if (reclaimed <= 0) return { reclaimed: 0, event: null };
 			assertMovementAmount(reclaimed);
 			const { event } = await recordMovement(
@@ -938,7 +1118,8 @@ const applyToLockedInvoice = async (
 	},
 	writer: CustomerBalanceWriter,
 ): Promise<LockedApplication> => {
-	const balance = Number(customer.balance);
+	const ops = getAdapterOperations(adapter);
+	const balance = await readCustomerBalance(ops, customer.id, invoice.currency);
 	const unchanged: LockedApplication = {
 		applied: 0,
 		before: invoice,
@@ -950,7 +1131,6 @@ const applyToLockedInvoice = async (
 	};
 	if (!APPLICABLE_INVOICE_STATUSES.includes(invoice.status)) return unchanged;
 
-	const ops = getAdapterOperations(adapter);
 	const [inFlight] = await ops.findMany(
 		"payment_intents",
 		[
@@ -969,6 +1149,14 @@ const applyToLockedInvoice = async (
 			{ payment_intent_id: paymentIntentId },
 		);
 	}
+
+	await assertNoBalanceDrift(
+		ops,
+		customer.id,
+		invoice.currency,
+		balance,
+		writer,
+	);
 
 	const amountPaid = Number(invoice.amount_paid);
 	const total = Number(invoice.total) - Number(invoice.amount_credited);
@@ -1191,19 +1379,16 @@ export const applyBalanceToOpenInvoices = async (
 				adapter,
 				input,
 			);
-			let balance = Number(customer.balance);
 			const applications: CustomerBalanceApplication[] = [];
 			for (const invoice of invoices) {
-				if (balance <= 0) break;
 				const locked = await applyToLockedInvoice(
 					internalAdapter,
 					adapter,
-					{ ...customer, balance },
+					customer,
 					invoice,
 					{ onPaymentInProgress: "skip", settle: true },
 					writer,
 				);
-				balance = locked.balance;
 				if (locked.applied > 0) {
 					applications.push(
 						await completeApplication(internalAdapter, locked, writer),
@@ -1237,7 +1422,6 @@ export const applyBalanceOnFinalize = async (
 				adapter,
 				opened.id,
 			);
-			if (Number(customer.balance) <= 0) return null;
 			const locked = await applyToLockedInvoice(
 				internalAdapter,
 				adapter,
@@ -1456,7 +1640,6 @@ export const returnAppliedBalance = async (
 				);
 			}
 			const events: EventResponse[] = [];
-			let balance = Number(customer.balance);
 			const returnToBalance = async (
 				total: number,
 				totalTax: number,
@@ -1476,7 +1659,7 @@ export const returnAppliedBalance = async (
 					const recorded = await recordMovement(
 						internalAdapter,
 						adapter,
-						{ ...customer, balance },
+						customer,
 						{
 							type: "INVOICE_VOID_RETURNED",
 							amount,
@@ -1500,7 +1683,6 @@ export const returnAppliedBalance = async (
 							),
 						writer,
 					);
-					if (recorded.created) balance = recorded.balance;
 					if (recorded.event) events.push(recorded.event);
 				}
 			};

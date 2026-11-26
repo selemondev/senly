@@ -517,6 +517,9 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Debit at most `error.context.balance`.",
 		"Do not resend this amount; debit at most context.balance minor units, the customer's current balance.",
 	),
+	CUSTOMER_BALANCE_DRIFT: serverFault(
+		"Run senly doctor to inspect the customer balance drift and reconcile customer_balances against customer_balance_transactions before retrying debits.",
+	),
 	CUSTOMER_HAS_BALANCE: refusal(
 		"Refund or debit the customer's balance to 0 and let balance refunds succeed or cancel them, then delete the customer.",
 		"Do not retry the delete yet; bring context.balance to 0 with a refund or a negative POST /customers/:id/balance_transactions, and when context.in_flight_refunds is above 0 wait for those refunds to succeed or cancel them, then delete the customer.",
@@ -1504,6 +1507,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	AGENT_POLICY_MAX_AMOUNT_EXCEEDED: refusal(
 		"Raise max_amount on the policy with PATCH /agents/policies/:id, or quote a smaller total.",
 		"Do not retry this quote; quote a total at or below the policy's max_amount.",
+	),
+	AGENT_CURRENCY_NOT_AUTHORIZED: refusal(
+		"Add a limit for the order's currency to the agent authorization policy, or quote in an authorized currency.",
+		"Do not retry; this policy has no limit for context.currency.",
 	),
 	AGENT_POLICY_PROVIDER_NOT_ALLOWED: refusal(
 		"Add the provider to allowed_providers with PATCH /agents/policies/:id.",
