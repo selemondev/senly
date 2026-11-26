@@ -8,16 +8,20 @@ import {
 } from "@senly/shared";
 
 import { getAdapterOperations } from "@/core/db/hooks";
-import type { LedgerLeg, Violation } from "@/core/invariants";
+import type { InvoiceRow, LedgerLeg, Violation } from "@/core/invariants";
 import {
 	checkInvariants,
 	conservation,
 	integerMoney,
 	taxLiability,
+	vatBasisStamped,
+	vatConservationAccrual,
+	vatConservationCash,
 } from "@/core/invariants";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 
 import { PAYOUT_FEE_SOURCE, PAYOUT_SOURCE } from "./postings";
+import { parseVatBasis, type VatBasis } from "./tax-allocation";
 
 const findSuspectGroups = async (
 	adapter: DBAdapter | DBTransactionAdapter,
@@ -85,35 +89,188 @@ const readGroupLegs = async (
 	}));
 };
 
-const readVatTotalsBySource = async (
+export interface VatTotalByCurrencyAndBasis {
+	readonly currency: string;
+	readonly basis: VatBasis;
+	readonly credited: number;
+	readonly debited: number;
+	readonly balance: number;
+}
+
+const DIRECT_VAT_INVOICE_SOURCES: ReadonlySet<string> = new Set([
+	"invoice",
+	"invoice_tax_point",
+	"invoice_void",
+	"vat_bad_debt_relief",
+]);
+
+const ACCRUAL_ONLY_VAT_SOURCES: ReadonlySet<string> = new Set([
+	"invoice_tax_point",
+	"vat_bad_debt_relief",
+]);
+
+const refundInvoiceOwners = async (
 	adapter: DBAdapter | DBTransactionAdapter,
-): Promise<LedgerLeg[]> => {
-	const { countBy, sumBy } = getAdapterOperations(adapter);
-	const totals: LedgerLeg[] = [];
-	const currencies = await countBy("ledger_entries", "currency", [
-		{ field: "account", value: LedgerAccount.VAT_PAYABLE },
-	]);
-	for (const { key: currency } of currencies) {
-		for (const direction of [LedgerDirection.CREDIT, LedgerDirection.DEBIT]) {
-			const bySource = await sumBy("ledger_entries", "sourceType", "amount", [
-				{ field: "account", value: LedgerAccount.VAT_PAYABLE },
-				{ field: "currency", value: currency },
-				{ field: "direction", value: direction },
-			]);
-			for (const { key, sum } of bySource) {
-				totals.push({
-					entryGroupId: `${LedgerAccount.VAT_PAYABLE}:${currency}:${direction}:${key}`,
-					account: LedgerAccount.VAT_PAYABLE,
-					direction,
-					amount: sum,
-					currency: String(currency),
-					sourceType: String(key),
-					sourceId: "",
-				});
+	refundIds: readonly string[],
+): Promise<Map<string, string>> => {
+	const { findMany } = getAdapterOperations(adapter);
+	const lookups = [...new Set(refundIds)].filter((id) => UUID_PATTERN.test(id));
+	const refundToIntent = new Map<string, string>();
+	for (let start = 0; start < lookups.length; start += PAYMENT_LOOKUP_BATCH) {
+		const batch = lookups.slice(start, start + PAYMENT_LOOKUP_BATCH);
+		const rows = await findMany(
+			"refunds",
+			[{ field: "id", value: batch, operator: "in" }],
+			{ limit: batch.length },
+		);
+		for (const row of rows) {
+			if (row.payment_intent_id) {
+				refundToIntent.set(String(row.id), String(row.payment_intent_id));
 			}
 		}
 	}
-	return totals;
+	const intentToInvoice = await invoiceOwners(adapter, "payment_intents", [
+		...refundToIntent.values(),
+	]);
+	const owners = new Map<string, string>();
+	for (const [refundId, intentId] of refundToIntent) {
+		const invoiceId = intentToInvoice.get(intentId);
+		if (invoiceId) owners.set(refundId, invoiceId);
+	}
+	return owners;
+};
+
+const readVatReconciliationSnapshot = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+): Promise<{ ledgerLegs: LedgerLeg[]; invoices: InvoiceRow[] }> => {
+	const { findAll } = getAdapterOperations(adapter);
+	const [entries, invoices] = await Promise.all([
+		findAll("ledger_entries", [
+			{ field: "account", value: LedgerAccount.VAT_PAYABLE },
+		]),
+		findAll("invoices"),
+	]);
+
+	const intentIds: string[] = [];
+	const balanceIds: string[] = [];
+	const creditNoteIds: string[] = [];
+	const refundIds: string[] = [];
+	for (const entry of entries) {
+		const sourceType = String(entry.source_type);
+		const sourceId = String(entry.source_id);
+		if (sourceType === "payment_intent") intentIds.push(sourceId);
+		else if (sourceType === "customer_balance_transaction") {
+			balanceIds.push(sourceId);
+		} else if (sourceType === "credit_note") {
+			creditNoteIds.push(
+				sourceId.endsWith(CREDIT_NOTE_VOID_SUFFIX)
+					? sourceId.slice(0, -CREDIT_NOTE_VOID_SUFFIX.length)
+					: sourceId,
+			);
+		} else if (sourceType === "refund") {
+			refundIds.push(sourceId);
+		}
+	}
+
+	const [intentOwners, balanceOwners, creditNoteOwners, refundOwners] =
+		await Promise.all([
+			invoiceOwners(adapter, "payment_intents", intentIds),
+			invoiceOwners(adapter, "customer_balance_transactions", balanceIds),
+			invoiceOwners(adapter, "credit_notes", creditNoteIds),
+			refundInvoiceOwners(adapter, refundIds),
+		]);
+
+	const invoiceById = new Map(
+		invoices.map((invoice) => [String(invoice.id), invoice]),
+	);
+
+	const ledgerLegs: LedgerLeg[] = entries.map((entry) => {
+		const sourceType = String(entry.source_type);
+		const sourceId = String(entry.source_id);
+		let invoiceId: string | null = null;
+		if (DIRECT_VAT_INVOICE_SOURCES.has(sourceType)) {
+			invoiceId = UUID_PATTERN.test(sourceId) ? sourceId : null;
+		} else if (sourceType === "payment_intent") {
+			invoiceId = intentOwners.get(sourceId) ?? null;
+		} else if (sourceType === "customer_balance_transaction") {
+			invoiceId = balanceOwners.get(sourceId) ?? null;
+		} else if (sourceType === "credit_note") {
+			const noteId = sourceId.endsWith(CREDIT_NOTE_VOID_SUFFIX)
+				? sourceId.slice(0, -CREDIT_NOTE_VOID_SUFFIX.length)
+				: sourceId;
+			invoiceId = creditNoteOwners.get(noteId) ?? null;
+		} else if (sourceType === "refund") {
+			invoiceId = refundOwners.get(sourceId) ?? null;
+		}
+		const invoice = invoiceId ? invoiceById.get(invoiceId) : undefined;
+		const vatBasis: VatBasis =
+			parseVatBasis(invoice?.vat_basis) ??
+			(ACCRUAL_ONLY_VAT_SOURCES.has(sourceType) ? "accrual" : "cash");
+		return {
+			entryGroupId: String(entry.entry_group_id),
+			account: LedgerAccount.VAT_PAYABLE,
+			direction: entry.direction === LedgerDirection.DEBIT ? "DEBIT" : "CREDIT",
+			amount: Number(entry.amount),
+			currency: String(entry.currency),
+			sourceType,
+			sourceId,
+			invoiceId,
+			vatBasis,
+		};
+	});
+
+	const invoiceRows: InvoiceRow[] = invoices.map((row) => ({
+		id: String(row.id),
+		subtotal: Number(row.subtotal),
+		tax: Number(row.tax),
+		discount: Number(row.discount),
+		total: Number(row.total),
+		amountPaid: Number(row.amount_paid),
+		amountCredited: Number(row.amount_credited ?? 0),
+		taxCredited: Number(row.tax_credited ?? 0),
+		amountDue: Number(row.amount_due),
+		status: String(row.status),
+		currency: String(row.currency),
+		finalizedAt: row.finalized_at ?? null,
+		vatBasis: row.vat_basis ?? null,
+	}));
+
+	return { ledgerLegs, invoices: invoiceRows };
+};
+
+export const readVatTotalsByCurrencyAndBasis = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+): Promise<VatTotalByCurrencyAndBasis[]> => {
+	const { ledgerLegs } = await readVatReconciliationSnapshot(adapter);
+	const totals = new Map<
+		string,
+		{ currency: string; basis: VatBasis; credited: number; debited: number }
+	>();
+	for (const leg of ledgerLegs) {
+		const basis: VatBasis = leg.vatBasis ?? "cash";
+		const key = `${leg.currency}:${basis}`;
+		const bucket = totals.get(key) ?? {
+			currency: leg.currency,
+			basis,
+			credited: 0,
+			debited: 0,
+		};
+		totals.set(key, bucket);
+		if (leg.direction === "CREDIT") bucket.credited += leg.amount;
+		else bucket.debited += leg.amount;
+	}
+	return [...totals.values()]
+		.sort(
+			(a, b) =>
+				a.currency.localeCompare(b.currency) || a.basis.localeCompare(b.basis),
+		)
+		.map(({ currency, basis, credited, debited }) => ({
+			currency,
+			basis,
+			credited,
+			debited,
+			balance: credited - debited,
+		}));
 };
 
 type CurrencyTotals = ReadonlyMap<string, number>;
@@ -816,13 +973,17 @@ export const checkLedgerConservation = async (
 	for (const group of await findSuspectGroups(adapter)) {
 		suspectLegs.push(...(await readGroupLegs(adapter, group)));
 	}
+	const vatSnapshot = await readVatReconciliationSnapshot(adapter);
 	return [
 		...checkInvariants({ ledgerLegs: suspectLegs }, [
 			conservation,
 			integerMoney,
 		]),
-		...checkInvariants({ ledgerLegs: await readVatTotalsBySource(adapter) }, [
+		...checkInvariants(vatSnapshot, [
 			taxLiability,
+			vatBasisStamped,
+			vatConservationCash,
+			vatConservationAccrual,
 		]),
 		...(await checkSourcePostings(adapter)),
 		...(await checkPaymentPostings(adapter)),

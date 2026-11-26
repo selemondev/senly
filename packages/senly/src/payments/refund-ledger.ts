@@ -10,6 +10,7 @@ import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	largestRemainderSplit,
+	parseVatBasis,
 	postLedgerGroup,
 	refundSettledPosting,
 	refundTaxPortion,
@@ -222,6 +223,15 @@ export const postSettledRefund = async (
 		refund,
 		internalAdapter,
 	);
+	const invoiceId = paymentIntent?.invoice_id
+		? stripPrefix(paymentIntent.invoice_id)
+		: null;
+	const invoiceRow = invoiceId
+		? await getAdapterOperations(adapter).findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			])
+		: null;
+	const invoiceVatBasis = parseVatBasis(invoiceRow?.vat_basis);
 	const posting = refundSettledPosting({
 		amount: refund.amount,
 		currency: refund.currency,
@@ -230,15 +240,13 @@ export const postSettledRefund = async (
 		settlementExcess,
 		fromBalance,
 		fromUnapplied,
+		vatInvoice: invoiceVatBasis !== null ? { vatBasis: invoiceVatBasis } : null,
 		sourceId: refund.id,
 		transactionId: await findPaymentTransactionId(
 			internalAdapter,
 			refund.payment_intent_id,
 		),
 	});
-	const invoiceId = paymentIntent?.invoice_id
-		? stripPrefix(paymentIntent.invoice_id)
-		: null;
 	await postLedgerGroup(
 		adapter,
 		invoiceId

@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 
 import { LedgerGroupInvalidError } from "@/core/ledger/ledger-error";
 import {
+	balanceAppliedPosting,
+	balanceReturnedPosting,
 	paymentCapturedPosting,
+	prorationCreditedPosting,
 	refundSettledPosting,
 } from "@/core/ledger/postings";
 import { KES_MPESA, KES_DARAJA } from "@/test-support/ledger-network";
@@ -218,5 +221,177 @@ describe("assertTaxWithinGross — gross amount integrity (regression)", () => {
 				sourceId: "pi_neg",
 			}),
 		).toThrow();
+	});
+});
+
+describe("vatCollectionAccount routing in postings", () => {
+	it("posts identical KES 1,500 invoice capture legs on cash basis", () => {
+		const group = paymentCapturedPosting({
+			...KES_MPESA,
+			amount: 150_000,
+			applied: 150_000,
+			tax: 20_690,
+			vatInvoice: { vatBasis: "cash" },
+			sourceId: "pi_cash_1500",
+		});
+		expect(group.legs).toEqual([
+			{
+				account: LedgerAccount.PROVIDER_CLEARING,
+				direction: LedgerDirection.DEBIT,
+				amount: 150_000,
+				currency: KES_MPESA.currency,
+				provider: KES_MPESA.network.provider,
+			},
+			{
+				account: LedgerAccount.CUSTOMER_RECEIVABLE,
+				direction: LedgerDirection.CREDIT,
+				amount: 129_310,
+				currency: KES_MPESA.currency,
+			},
+			{
+				account: LedgerAccount.VAT_PAYABLE,
+				direction: LedgerDirection.CREDIT,
+				amount: 20_690,
+				currency: KES_MPESA.currency,
+			},
+		]);
+	});
+
+	it("routes accrual capture and balance application tax to CUSTOMER_RECEIVABLE when no relief is recorded, and back to VAT_PAYABLE with relief", () => {
+		const accrualCapture = paymentCapturedPosting({
+			...KES_MPESA,
+			amount: 150_000,
+			applied: 150_000,
+			tax: 20_690,
+			vatInvoice: { vatBasis: "accrual", hasRelief: false },
+			sourceId: "pi_accrual_no_relief",
+		});
+		expect(accrualCapture.legs).toEqual([
+			{
+				account: LedgerAccount.PROVIDER_CLEARING,
+				direction: LedgerDirection.DEBIT,
+				amount: 150_000,
+				currency: KES_MPESA.currency,
+				provider: KES_MPESA.network.provider,
+			},
+			{
+				account: LedgerAccount.CUSTOMER_RECEIVABLE,
+				direction: LedgerDirection.CREDIT,
+				amount: 150_000,
+				currency: KES_MPESA.currency,
+			},
+		]);
+
+		const reliefCapture = paymentCapturedPosting({
+			...KES_MPESA,
+			amount: 150_000,
+			applied: 150_000,
+			tax: 20_690,
+			vatInvoice: { vatBasis: "accrual", hasRelief: true },
+			sourceId: "pi_accrual_relief",
+		});
+		expect(legFor(reliefCapture, LedgerAccount.VAT_PAYABLE)).toMatchObject({
+			direction: LedgerDirection.CREDIT,
+			amount: 20_690,
+		});
+		expect(
+			legFor(reliefCapture, LedgerAccount.CUSTOMER_RECEIVABLE),
+		).toMatchObject({
+			direction: LedgerDirection.CREDIT,
+			amount: 129_310,
+		});
+
+		const accrualBalance = balanceAppliedPosting({
+			amount: 150_000,
+			currency: KES_MPESA.currency,
+			tax: 20_690,
+			vatInvoice: { vatBasis: "accrual" },
+			sourceId: "cbt_accrual",
+		});
+		expect(accrualBalance.legs).toEqual([
+			{
+				account: LedgerAccount.CUSTOMER_BALANCE,
+				direction: LedgerDirection.DEBIT,
+				amount: 150_000,
+				currency: KES_MPESA.currency,
+			},
+			{
+				account: LedgerAccount.CUSTOMER_RECEIVABLE,
+				direction: LedgerDirection.CREDIT,
+				amount: 150_000,
+				currency: KES_MPESA.currency,
+			},
+		]);
+
+		const accrualRefund = refundSettledPosting({
+			...KES_DARAJA,
+			amount: 150_000,
+			tax: 20_690,
+			vatInvoice: { vatBasis: "accrual" },
+			sourceId: "re_accrual",
+		});
+		expect(
+			accrualRefund.legs.some(
+				(leg) => leg.account === LedgerAccount.VAT_PAYABLE,
+			),
+		).toBe(false);
+		expect(
+			accrualRefund.legs.find(
+				(leg) => leg.account === LedgerAccount.CUSTOMER_RECEIVABLE,
+			),
+		).toMatchObject({ direction: LedgerDirection.DEBIT, amount: 20_690 });
+
+		const accrualReturned = balanceReturnedPosting({
+			amount: 150_000,
+			currency: KES_MPESA.currency,
+			tax: 20_690,
+			vatInvoice: { vatBasis: "accrual" },
+			sourceId: "cbt_ret_accrual",
+		});
+		expect(
+			accrualReturned.legs.find(
+				(leg) => leg.account === LedgerAccount.CUSTOMER_RECEIVABLE,
+			),
+		).toMatchObject({ direction: LedgerDirection.DEBIT, amount: 20_690 });
+
+		const accrualProration = prorationCreditedPosting({
+			amount: 150_000,
+			currency: KES_MPESA.currency,
+			tax: 20_690,
+			vatInvoice: { vatBasis: "accrual" },
+			sourceId: "cbt_pror_accrual",
+		});
+		expect(
+			accrualProration.legs.find(
+				(leg) => leg.account === LedgerAccount.CUSTOMER_RECEIVABLE,
+			),
+		).toMatchObject({ direction: LedgerDirection.DEBIT, amount: 20_690 });
+	});
+
+	it("posts no VAT on a held unapplied part payment", () => {
+		const held = paymentCapturedPosting({
+			...KES_MPESA,
+			amount: 50_000,
+			applied: 0,
+			tax: 0,
+			vatInvoice: { vatBasis: "cash" },
+			sourceId: "pi_held_part",
+		});
+		expect(held.legs).toEqual([
+			{
+				account: LedgerAccount.PROVIDER_CLEARING,
+				direction: LedgerDirection.DEBIT,
+				amount: 50_000,
+				currency: KES_MPESA.currency,
+				provider: KES_MPESA.network.provider,
+			},
+			{
+				account: LedgerAccount.REFUNDS_PAYABLE,
+				direction: LedgerDirection.CREDIT,
+				amount: 50_000,
+				currency: KES_MPESA.currency,
+			},
+		]);
+		expect(legFor(held, LedgerAccount.VAT_PAYABLE)).toBeUndefined();
 	});
 });

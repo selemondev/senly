@@ -86,6 +86,7 @@ export const createInvoicesMethods = (
 		roundInvoiceToWholeShilling,
 		sweepPageSize,
 		update,
+		vatBasis,
 		withoutPausedSubscriptions,
 		writeInvoiceFields,
 	} = ctx;
@@ -374,6 +375,7 @@ export const createInvoicesMethods = (
 							status: InvoiceStatus.OPEN,
 							number: await invoiceNumbers.allocate(),
 							finalized_at: finalizedAt,
+							vat_basis: vatBasis,
 							...(dueDate ? { due_date: dueDate } : {}),
 							...(data?.auto_advance !== undefined
 								? { auto_advance: data.auto_advance }

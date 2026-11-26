@@ -14,6 +14,9 @@ export {
 	sliceCurrencyMatchesInvoice,
 	taxLiability,
 	terminalMonotonicity,
+	vatBasisStamped,
+	vatConservationAccrual,
+	vatConservationCash,
 } from "./invariants";
 export type {
 	BenefitGrantIssue,

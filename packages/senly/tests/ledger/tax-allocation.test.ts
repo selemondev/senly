@@ -1,3 +1,4 @@
+import { LedgerAccount } from "@senly/shared";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
@@ -5,6 +6,7 @@ import {
 	captureTaxPortion,
 	largestRemainderSplit,
 	refundTaxPortion,
+	vatCollectionAccount,
 } from "@/core/ledger/tax-allocation";
 
 describe("largestRemainderSplit", () => {
@@ -177,5 +179,33 @@ describe("captureTaxPortion — malformed invoice", () => {
 		expect(() =>
 			captureTaxPortion({ gross: 50, invoiceTotal: 100, invoiceTax: 120 }),
 		).toThrow(/exceeds invoice total/);
+	});
+});
+
+describe("vatCollectionAccount", () => {
+	it("returns CUSTOMER_RECEIVABLE for an accrual invoice with no relief", () => {
+		expect(vatCollectionAccount({ vatBasis: "accrual" })).toBe(
+			LedgerAccount.CUSTOMER_RECEIVABLE,
+		);
+		expect(
+			vatCollectionAccount({ vatBasis: "accrual", hasRelief: false }),
+		).toBe(LedgerAccount.CUSTOMER_RECEIVABLE);
+	});
+
+	it("returns VAT_PAYABLE for an accrual invoice with relief, cash invoices, drafts, and non-invoice payments", () => {
+		expect(vatCollectionAccount({ vatBasis: "accrual", hasRelief: true })).toBe(
+			LedgerAccount.VAT_PAYABLE,
+		);
+		expect(vatCollectionAccount({ vatBasis: "cash" })).toBe(
+			LedgerAccount.VAT_PAYABLE,
+		);
+		expect(vatCollectionAccount({ vatBasis: "cash", hasRelief: false })).toBe(
+			LedgerAccount.VAT_PAYABLE,
+		);
+		expect(vatCollectionAccount({ vatBasis: null })).toBe(
+			LedgerAccount.VAT_PAYABLE,
+		);
+		expect(vatCollectionAccount(null)).toBe(LedgerAccount.VAT_PAYABLE);
+		expect(vatCollectionAccount()).toBe(LedgerAccount.VAT_PAYABLE);
 	});
 });

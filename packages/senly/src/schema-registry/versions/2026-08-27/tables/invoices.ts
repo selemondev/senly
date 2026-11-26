@@ -82,6 +82,7 @@ export const invoiceSchema = defineTable(
 		billingReason: column.enum("billing_reason", ["THRESHOLD"] as const, {
 			enumName: "invoice_billing_reason",
 		}),
+		vatBasis: column.string("vat_basis", { length: 10 }),
 	},
 	(table) => ({
 		invoicesCurrencyCheck: check(

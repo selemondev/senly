@@ -29,6 +29,7 @@ import {
 	creditsGrantedPosting,
 	type LedgerGroup,
 	type LedgerNetwork,
+	parseVatBasis,
 	postLedgerGroup,
 	providerCreditedToBalancePosting,
 	prorationCreditedPosting,
@@ -1004,13 +1005,20 @@ const applyToLockedInvoice = async (
 		applied,
 		null,
 	);
+	const vatBasis = parseVatBasis(invoice.vat_basis);
 	const recorded = await recordMovement(
 		internalAdapter,
 		adapter,
 		customer,
 		movement,
 		({ id, currency }) =>
-			balanceAppliedPosting({ amount: applied, currency, tax, sourceId: id }),
+			balanceAppliedPosting({
+				amount: applied,
+				currency,
+				tax,
+				vatInvoice: vatBasis !== null ? { vatBasis } : null,
+				sourceId: id,
+			}),
 		writer,
 	);
 	if (!recorded.created) {
@@ -1486,6 +1494,7 @@ export const returnAppliedBalance = async (
 									amount,
 									currency,
 									tax,
+									vatInvoice: { vatBasis: parseVatBasis(invoice.vat_basis) },
 									sourceId: id,
 								}),
 							),

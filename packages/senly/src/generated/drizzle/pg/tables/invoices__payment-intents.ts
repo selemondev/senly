@@ -140,6 +140,7 @@ export const invoiceSchema: any = pgTable(
 			.notNull()
 			.defaultNow(),
 		billingReason: invoiceBillingReason("billing_reason"),
+		vatBasis: varchar("vat_basis", { length: 10 }),
 	},
 	(table) => [
 		check("invoices_currency_check", sql.raw("\"currency\" ~ '^[A-Z]{3}$'")),

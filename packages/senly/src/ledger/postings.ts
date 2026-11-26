@@ -3,6 +3,10 @@ import { LedgerAccount, LedgerDirection } from "@senly/shared";
 
 import { LedgerGroupInvalidError } from "./ledger-error";
 import type { LedgerGroup } from "./ledger-writer";
+import {
+	type VatCollectionInvoice,
+	vatCollectionAccount,
+} from "./tax-allocation";
 
 export interface LedgerNetwork {
 	provider: string;
@@ -16,6 +20,7 @@ interface CapturedPostingInput {
 	tax?: number;
 	settlementExcess?: number;
 	applied?: number;
+	vatInvoice?: VatCollectionInvoice | null;
 	sourceId: string;
 	transactionId?: string;
 	effectiveAt?: Date | null;
@@ -29,6 +34,7 @@ interface RefundPostingInput {
 	settlementExcess?: number;
 	fromBalance?: number;
 	fromUnapplied?: number;
+	vatInvoice?: VatCollectionInvoice | null;
 	sourceId: string;
 	transactionId?: string;
 }
@@ -57,6 +63,7 @@ interface TaxedBalancePostingInput {
 	amount: number;
 	currency: Currency;
 	tax: number;
+	vatInvoice?: VatCollectionInvoice | null;
 	sourceId: string;
 }
 
@@ -97,6 +104,24 @@ const assertSettlementExcess = (
 	}
 };
 
+const pushOrMergeLeg = (
+	legs: LedgerGroup["legs"],
+	leg: Extract<LedgerGroup["legs"][number], { provider?: never }>,
+): void => {
+	const existing = legs.find(
+		(entry) =>
+			entry.account === leg.account &&
+			entry.direction === leg.direction &&
+			entry.currency === leg.currency &&
+			entry.provider === undefined,
+	);
+	if (existing) {
+		existing.amount += leg.amount;
+		return;
+	}
+	legs.push(leg);
+};
+
 export const paymentCapturedPosting = ({
 	amount,
 	currency,
@@ -104,6 +129,7 @@ export const paymentCapturedPosting = ({
 	tax = 0,
 	settlementExcess = 0,
 	applied,
+	vatInvoice,
 	sourceId,
 	transactionId,
 	effectiveAt,
@@ -131,7 +157,7 @@ export const paymentCapturedPosting = ({
 		},
 	];
 	if (net > 0) {
-		legs.push({
+		pushOrMergeLeg(legs, {
 			account:
 				applied === undefined
 					? LedgerAccount.REVENUE
@@ -150,8 +176,8 @@ export const paymentCapturedPosting = ({
 		});
 	}
 	if (tax > 0) {
-		legs.push({
-			account: LedgerAccount.VAT_PAYABLE,
+		pushOrMergeLeg(legs, {
+			account: vatCollectionAccount(vatInvoice),
 			direction: LedgerDirection.CREDIT,
 			amount: tax,
 			currency,
@@ -196,6 +222,7 @@ export const refundSettledPosting = ({
 	settlementExcess = 0,
 	fromBalance = 0,
 	fromUnapplied = 0,
+	vatInvoice,
 	sourceId,
 	transactionId,
 }: RefundPostingInput): LedgerGroup => {
@@ -250,7 +277,7 @@ export const refundSettledPosting = ({
 	}
 	if (tax > 0) {
 		legs.push({
-			account: LedgerAccount.VAT_PAYABLE,
+			account: vatCollectionAccount(vatInvoice),
 			direction: LedgerDirection.DEBIT,
 			amount: tax,
 			currency,
@@ -332,10 +359,11 @@ const revenueAndTaxLegs = (
 	currency: Currency,
 	direction: LedgerDirection,
 	netAccount: LedgerAccount.REVENUE | LedgerAccount.CUSTOMER_RECEIVABLE,
+	vatInvoice?: VatCollectionInvoice | null,
 ): LedgerGroup["legs"] => {
 	const legs: LedgerGroup["legs"] = [];
 	if (amount - tax > 0) {
-		legs.push({
+		pushOrMergeLeg(legs, {
 			account: netAccount,
 			direction,
 			amount: amount - tax,
@@ -343,8 +371,8 @@ const revenueAndTaxLegs = (
 		});
 	}
 	if (tax > 0) {
-		legs.push({
-			account: LedgerAccount.VAT_PAYABLE,
+		pushOrMergeLeg(legs, {
+			account: vatCollectionAccount(vatInvoice),
 			direction,
 			amount: tax,
 			currency,
@@ -354,7 +382,7 @@ const revenueAndTaxLegs = (
 };
 
 const taxedBalancePosting = (
-	{ amount, currency, tax, sourceId }: TaxedBalancePostingInput,
+	{ amount, currency, tax, vatInvoice, sourceId }: TaxedBalancePostingInput,
 	balanceDirection: LedgerDirection,
 	description: string,
 	netAccount:
@@ -378,6 +406,7 @@ const taxedBalancePosting = (
 			? LedgerDirection.DEBIT
 			: LedgerDirection.CREDIT,
 		netAccount,
+		vatInvoice,
 	);
 	return {
 		sourceType: CUSTOMER_BALANCE_SOURCE,
@@ -394,6 +423,7 @@ export const prorationCreditedPosting = ({
 	amount,
 	currency,
 	tax,
+	vatInvoice,
 	sourceId,
 }: TaxedBalancePostingInput): LedgerGroup => {
 	const context = { sourceType: CUSTOMER_BALANCE_SOURCE, sourceId };
@@ -407,7 +437,7 @@ export const prorationCreditedPosting = ({
 	const legs: LedgerGroup["legs"] = [];
 	for (const [account, signed] of [
 		[LedgerAccount.REVENUE, amount - tax],
-		[LedgerAccount.VAT_PAYABLE, tax],
+		[vatCollectionAccount(vatInvoice), tax],
 	] as const) {
 		if (signed !== 0) {
 			legs.push({

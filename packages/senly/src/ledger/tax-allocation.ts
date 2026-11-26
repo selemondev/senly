@@ -1,5 +1,5 @@
 import { ApiError } from "@senly/errors";
-import { TaxBehavior } from "@senly/shared";
+import { LedgerAccount, TaxBehavior } from "@senly/shared";
 
 import type { SenlyOptions } from "@/core/types/init";
 import {
@@ -8,7 +8,33 @@ import {
 	percentToBasisPoints,
 } from "@/core/utils/basis-points";
 
-export type VatBasis = "cash" | "accrual";
+export const VAT_BASES = ["cash", "accrual"] as const;
+
+export type VatBasis = (typeof VAT_BASES)[number];
+
+export const isVatBasis = (
+	value: string | null | undefined,
+): value is VatBasis => value === "cash" || value === "accrual";
+
+export const parseVatBasis = (
+	value: string | null | undefined,
+): VatBasis | null => (isVatBasis(value) ? value : null);
+
+export interface VatCollectionInvoice {
+	vatBasis?: VatBasis | null;
+	hasRelief?: boolean;
+}
+
+export type VatCollectionAccount =
+	| LedgerAccount.VAT_PAYABLE
+	| LedgerAccount.CUSTOMER_RECEIVABLE;
+
+export const vatCollectionAccount = (
+	invoice?: VatCollectionInvoice | null,
+): VatCollectionAccount =>
+	invoice?.vatBasis === "accrual" && !invoice.hasRelief
+		? LedgerAccount.CUSTOMER_RECEIVABLE
+		: LedgerAccount.VAT_PAYABLE;
 
 export const getVatBasis = (options: SenlyOptions): VatBasis =>
 	options.tax?.vatBasis ?? "cash";

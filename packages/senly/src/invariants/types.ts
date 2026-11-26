@@ -18,6 +18,8 @@ export interface LedgerLeg {
 	readonly sourceType: string;
 	readonly sourceId: string;
 	readonly provider?: string | null;
+	readonly invoiceId?: string | null;
+	readonly vatBasis?: "cash" | "accrual" | null;
 }
 
 export interface InvoiceRow {
@@ -28,9 +30,13 @@ export interface InvoiceRow {
 	readonly total: number;
 	readonly amountPaid: number;
 	readonly amountCredited?: number;
+	readonly taxCredited?: number;
 	readonly amountDue: number;
 	readonly status: string;
 	readonly currency?: string;
+	readonly finalizedAt?: Date | string | number | null;
+	readonly vatBasis?: string | null;
+	readonly vatBadDebtRelief?: number;
 }
 
 export interface PaymentAttemptRow {
@@ -56,6 +62,7 @@ export interface PaymentIntentRow {
 	readonly id: string;
 	readonly status: string;
 	readonly amount: number;
+	readonly invoiceId?: string | null;
 }
 
 export interface SettlementRow {
