@@ -42,12 +42,6 @@ const ENUM_COLUMNS = [
 	["agentOrderSchema", "agent_orders", "provider", released.provider],
 	["agentQuoteSchema", "agent_quotes", "provider", released.provider],
 	[
-		"paymentIntentSchema",
-		"payment_intents",
-		"payment_provider",
-		released.paymentProvider,
-	],
-	[
 		"paymentMethodSchema",
 		"payment_methods",
 		"payment_provider",
@@ -163,7 +157,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				id: ids.intent,
 				customer_id: ids.customer,
 				amount: 150_000,
-				phone_number: "254708374149",
 			});
 			await db.insert("transactions", {
 				currency: "KES",
@@ -271,7 +264,10 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 						query: db.query,
 						dialect,
 						steps: [providerTypeRetype, providerColumnNames],
-						schemaTables: new Set(ENUM_COLUMNS.map(([, table]) => table)),
+						schemaTables: new Set([
+							...ENUM_COLUMNS.map(([, table]) => table),
+							"payment_intents",
+						]),
 						rerun: "npx @senly/cli migrate",
 					},
 					"before_diff",
@@ -321,7 +317,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					[
 						["agent_orders", ids.order, "provider"],
 						["agent_quotes", ids.quote, "provider"],
-						["payment_intents", ids.intent, "payment_provider"],
 						["payment_methods", ids.method, "payment_provider"],
 						["payment_receipts", ids.receipt, "provider"],
 						["payouts", ids.payout, "provider"],
@@ -334,7 +329,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					return row?.[name];
 				}),
 			);
-			expect(stored).toEqual(Array.from({ length: 9 }, () => "DARAJA"));
+			expect(stored).toEqual(Array.from({ length: 8 }, () => "DARAJA"));
 			const [policy] = await db.select("agent_authorization_policies", {
 				id: ids.policy,
 			});
@@ -391,7 +386,6 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				id: ids.intent,
 				customer_id: ids.customer,
 				amount: 150_000,
-				phone_number: "254708374149",
 			});
 			await db.insert("transactions", {
 				currency: "KES",
@@ -415,7 +409,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 						query: db.query,
 						dialect: "postgres",
 						steps,
-						schemaTables: new Set(ENUM_COLUMNS.map(([, table]) => table)),
+						schemaTables: new Set([
+							...ENUM_COLUMNS.map(([, table]) => table),
+							"payment_intents",
+						]),
 						rerun: "npx @senly/cli migrate",
 					},
 					"before_diff",

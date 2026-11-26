@@ -41,17 +41,16 @@ describeIntegration("provider ids on write", () => {
 
 	const storedProviders = async (): Promise<string[]> => {
 		const { rows } = await database.pool.query<{ payment_provider: string }>(
-			"select payment_provider from payment_intents",
+			"select payment_provider from payment_methods",
 		);
 		return rows.map((row) => row.payment_provider);
 	};
 
 	it("stores a catalogue provider id as written", async () => {
-		await getAdapterOperations(database.adapter).create("payment_intents", {
-			currency: "KES",
+		await getAdapterOperations(database.adapter).create("payment_methods", {
 			customer_id: CUSTOMER,
-			amount: 1_000,
-			phone_number: "254700000000",
+			payer_type: "phone",
+			payer_identifier: "254700000000",
 			payment_provider: "DARAJA",
 		});
 
@@ -60,11 +59,10 @@ describeIntegration("provider ids on write", () => {
 
 	it("refuses to create a row for a provider outside the catalogue", async () => {
 		await expect(
-			getAdapterOperations(database.adapter).create("payment_intents", {
-				currency: "KES",
+			getAdapterOperations(database.adapter).create("payment_methods", {
 				customer_id: CUSTOMER,
-				amount: 1_000,
-				phone_number: "254700000000",
+				payer_type: "phone",
+				payer_identifier: "254700000000",
 				payment_provider: "STRIPE",
 			}),
 		).rejects.toMatchObject(refusal);
@@ -74,16 +72,15 @@ describeIntegration("provider ids on write", () => {
 
 	it("refuses to move a row to a provider outside the catalogue", async () => {
 		const ops = getAdapterOperations(database.adapter);
-		const intent = await ops.create("payment_intents", {
-			currency: "KES",
+		const method = await ops.create("payment_methods", {
 			customer_id: CUSTOMER,
-			amount: 1_000,
-			phone_number: "254700000000",
+			payer_type: "phone",
+			payer_identifier: "254700000000",
 			payment_provider: "DARAJA",
 		});
 
 		await expect(
-			ops.update("payment_intents", [{ field: "id", value: intent.id }], {
+			ops.update("payment_methods", [{ field: "id", value: method.id }], {
 				payment_provider: "STRIPE",
 			}),
 		).rejects.toMatchObject(refusal);

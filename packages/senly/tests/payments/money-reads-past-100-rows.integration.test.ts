@@ -131,8 +131,8 @@ describe.skipIf(skip !== null)(
 		}): Promise<string[]> => {
 			const { rows } = await kit.pool.query<{ id: string }>(
 				`insert into payment_intents
-				   (currency, id, customer_id, amount, phone_number, payment_provider, status, invoice_id, completed_at, canceled_at, updated_at)
-				 select 'KES', gen_random_uuid(), $1, $2, '+254700000001', 'DARAJA', $3::payment_intent_status, $4,
+				   (currency, id, customer_id, amount, status, invoice_id, completed_at, canceled_at, updated_at)
+				 select 'KES', gen_random_uuid(), $1, $2, $3::payment_intent_status, $4,
 				        case when $3 = 'SUCCEEDED' then now() end,
 				        case when $3 = 'CANCELED' then now() end, now()
 				 from generate_series(1, $5)

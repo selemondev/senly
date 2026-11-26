@@ -240,11 +240,13 @@ describe.skipIf(unavailable !== null)(
 			});
 			await database.pool.query(
 				`update payment_intents
-				   set status = 'SUCCEEDED', provider_transaction_id = 'SIMRCPT001',
-				       completed_at = now(), test_clock_id = $2
+				   set status = 'SUCCEEDED', completed_at = now(), test_clock_id = $2
 				 where id = $1`,
 				[stripPrefix(intent.id), stripPrefix(clock.id)],
 			);
+			await internalAdapter.updatePaymentIntent(intent.id, {
+				provider_transaction_id: "SIMRCPT001",
+			});
 			const refundId = randomUUID();
 			await database.pool.query(
 				`insert into refunds

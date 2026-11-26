@@ -111,9 +111,9 @@ describe.skipIf(skip !== null)(
 				const createdAt = at(index * HOUR);
 				await kit.pool.query(
 					`insert into payment_intents
-					 (id, customer_id, amount, currency, phone_number, payment_provider,
+					 (id, customer_id, amount, currency,
 					  status, description, completed_at, created_at, updated_at)
-					 values ($1, $2, $3, 'KES', '+254700000001', 'DARAJA', $4, $5, $6, $7, $7)`,
+					 values ($1, $2, $3, 'KES', $4, $5, $6, $7, $7)`,
 					[
 						id,
 						ownerUuid,
@@ -123,6 +123,24 @@ describe.skipIf(skip !== null)(
 						INTENT_STATUS[index] === "SUCCEEDED" ? createdAt : null,
 						createdAt,
 					],
+				);
+				await kit.pool.query(
+					`insert into payment_attempts
+					 (id, payment_intent_id, provider, network, account, flow, status,
+					  payer_type, payer_identifier, amount, currency,
+					  asset_id, asset_symbol, asset_decimals, asset_unit, asset_amount,
+					  created_at, updated_at)
+					 values ($1, $1, 'DARAJA', 'mpesa', '174379', 'PUSH_PROMPT',
+					  case when $2 = 'SUCCEEDED' then 'SUCCEEDED'::payment_attempt_status
+					       when $2 = 'PROCESSING' then 'PENDING'::payment_attempt_status
+					       else 'FAILED'::payment_attempt_status end,
+					  'phone', '+254700000001', $3::bigint, 'KES',
+					  'KES', 'KES', 2, 'KES', $3::bigint::numeric, $4, $4)`,
+					[id, INTENT_STATUS[index], INTENT_AMOUNT[index], createdAt],
+				);
+				await kit.pool.query(
+					`update payment_intents set latest_attempt_id = $1 where id = $1`,
+					[id],
 				);
 			}
 

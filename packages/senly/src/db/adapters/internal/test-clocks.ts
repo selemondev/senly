@@ -64,7 +64,7 @@ import {
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import type { InternalAdapter, TestClockDueEvent } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
-import type { DbInvoice } from "@/core/types/db/schema/db";
+import type { DbInvoice, DbPaymentIntent } from "@/core/types/db/schema/db";
 
 type TestClocksMethodKeys =
 	| "createTestClock"
@@ -91,6 +91,7 @@ export const createTestClocksMethods = (
 		create,
 		cursorPage,
 		defaultBillingTimeZone,
+		findAll,
 		findMany,
 		findOne,
 		liveTestClock,
@@ -786,29 +787,76 @@ export const createTestClocksMethods = (
 						},
 					);
 					if (pushed.length) {
-						const intents = await findMany("payment_intents", [
-							onClock,
-							{
-								field: "status",
-								value: NON_TERMINAL_PAYMENT_INTENT_STATUSES,
-								operator: "in",
-							},
-							{
-								field: "provider_transaction_id",
-								value: pushed,
-								operator: "in",
-							},
-						]);
-						const statusCheck = earliestDue(
-							intents
-								.map((row) => ({
-									row,
-									id: row.id,
-									at: checkAt(row.provider_transaction_id),
-								}))
-								.filter(
-									({ id, at }) => !isSkipped("payment_status_check", id, at),
+						const CHUNK = 500;
+						const intentIdSet = new Set<string>();
+						for (let offset = 0; offset < pushed.length; offset += CHUNK) {
+							const chunk = pushed.slice(offset, offset + CHUNK);
+							const matched = await findAll("payment_attempts", [
+								{
+									field: "provider_reference",
+									value: chunk,
+									operator: "in",
+								},
+							]);
+							for (const attempt of matched) {
+								intentIdSet.add(attempt.payment_intent_id);
+							}
+						}
+						const intentIds = [...intentIdSet];
+						const intents: DbPaymentIntent[] = [];
+						for (let offset = 0; offset < intentIds.length; offset += CHUNK) {
+							const chunk = intentIds.slice(offset, offset + CHUNK);
+							intents.push(
+								...(await findMany(
+									"payment_intents",
+									[
+										onClock,
+										{ field: "id", value: chunk, operator: "in" },
+										{
+											field: "status",
+											value: NON_TERMINAL_PAYMENT_INTENT_STATUSES,
+											operator: "in",
+										},
+									],
+									{ limit: chunk.length },
+								)),
+							);
+						}
+						const latestAttemptIds = [
+							...new Set(
+								intents.flatMap((row) =>
+									row.latest_attempt_id === null ? [] : [row.latest_attempt_id],
 								),
+							),
+						];
+						const refByIntent = new Map<string, string>();
+						for (
+							let offset = 0;
+							offset < latestAttemptIds.length;
+							offset += CHUNK
+						) {
+							const chunk = latestAttemptIds.slice(offset, offset + CHUNK);
+							const latestAttempts = await findMany(
+								"payment_attempts",
+								[{ field: "id", value: chunk, operator: "in" }],
+								{ limit: chunk.length },
+							);
+							for (const attempt of latestAttempts) {
+								if (attempt.provider_reference) {
+									refByIntent.set(
+										attempt.payment_intent_id,
+										attempt.provider_reference,
+									);
+								}
+							}
+						}
+						const statusCheck = earliestDue(
+							intents.flatMap((row) => {
+								const at = checkAt(refByIntent.get(row.id) ?? null);
+								return isSkipped("payment_status_check", row.id, at)
+									? []
+									: [{ row, id: row.id, at }];
+							}),
 							notAfter,
 						);
 						if (statusCheck) {

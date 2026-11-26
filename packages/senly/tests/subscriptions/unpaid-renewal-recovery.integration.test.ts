@@ -315,8 +315,8 @@ describe.skipIf(skip !== null)(
 					amount: number;
 					provider_transaction_id: string | null;
 				}>(
-					`select status, amount::int, provider_transaction_id
-					   from payment_intents where invoice_id = $1 order by created_at, id`,
+					`select pi.status, pi.amount::int, a.provider_reference as provider_transaction_id
+					   from payment_intents pi left join payment_attempts a on a.id = pi.latest_attempt_id where pi.invoice_id = $1 order by pi.created_at, pi.id`,
 					[invoiceId],
 				)
 			).rows;

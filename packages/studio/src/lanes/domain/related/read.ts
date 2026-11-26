@@ -232,7 +232,10 @@ export const readRelated = async <K extends RelatedKey>(
 		);
 	}
 	if (query.q !== undefined) {
-		const clauses = searchClauses(def.search, query.q, def.idSearch !== false);
+		const clauses = [
+			...searchClauses(def.search, query.q, def.idSearch !== false),
+			...(def.searchExtra ? await def.searchExtra(ctx, query.q, scope) : []),
+		];
 		if (clauses.length === 0) return { data: [], hasMore: false, total: 0 };
 		where.push(...clauses);
 	}

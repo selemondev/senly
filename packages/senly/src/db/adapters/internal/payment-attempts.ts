@@ -90,21 +90,35 @@ export const paymentAttemptRecord = (
 	updated_at: row.updated_at,
 });
 
+const ATTEMPT_LOOKUP_CHUNK = 500;
+
 export const latestAttemptsOf = async (
 	findMany: AdapterContext["findMany"],
 	intents: readonly DbPaymentIntent[],
 ): Promise<Map<string, PaymentAttemptRecord>> => {
 	const latest = new Map<string, PaymentAttemptRecord>();
-	const attemptIds = intents.flatMap((row) =>
-		row.latest_attempt_id === null ? [] : [row.latest_attempt_id],
-	);
-	if (attemptIds.length === 0) return latest;
-	const attempts = await findMany("payment_attempts", [
-		{ field: "id", value: attemptIds, operator: "in" },
-	]);
-	for (const row of attempts) {
-		const attempt = paymentAttemptRecord(row);
-		latest.set(attempt.payment_intent_id, attempt);
+	const attemptIds = [
+		...new Set(
+			intents.flatMap((row) =>
+				row.latest_attempt_id === null ? [] : [row.latest_attempt_id],
+			),
+		),
+	];
+	for (
+		let offset = 0;
+		offset < attemptIds.length;
+		offset += ATTEMPT_LOOKUP_CHUNK
+	) {
+		const chunk = attemptIds.slice(offset, offset + ATTEMPT_LOOKUP_CHUNK);
+		const attempts = await findMany(
+			"payment_attempts",
+			[{ field: "id", value: chunk, operator: "in" }],
+			{ limit: chunk.length },
+		);
+		for (const row of attempts) {
+			const attempt = paymentAttemptRecord(row);
+			latest.set(attempt.payment_intent_id, attempt);
+		}
 	}
 	return latest;
 };
@@ -220,12 +234,23 @@ export const createPaymentAttemptsMethods = (
 
 		findLatestPaymentAttempts: async (paymentIntentIds) => {
 			if (paymentIntentIds.length === 0) return new Map();
-			return latestAttemptsOf(
-				findMany,
-				await findMany("payment_intents", [
-					{ field: "id", value: paymentIntentIds, operator: "in" },
-				]),
-			);
+			const uniqueIds = [...new Set(paymentIntentIds)];
+			const intents: DbPaymentIntent[] = [];
+			for (
+				let offset = 0;
+				offset < uniqueIds.length;
+				offset += ATTEMPT_LOOKUP_CHUNK
+			) {
+				const chunk = uniqueIds.slice(offset, offset + ATTEMPT_LOOKUP_CHUNK);
+				intents.push(
+					...(await findMany(
+						"payment_intents",
+						[{ field: "id", value: chunk, operator: "in" }],
+						{ limit: chunk.length },
+					)),
+				);
+			}
+			return latestAttemptsOf(findMany, intents);
 		},
 
 		updatePaymentAttemptStatusIfCurrent: async (

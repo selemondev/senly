@@ -1,3 +1,4 @@
+import type { PaymentError } from "@senly/errors/types";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import {
 	CollectionMethod,
@@ -138,7 +139,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			storedPrompt = true,
 			confirmedAgain = false,
 		}: {
-			errorCode: string | null;
+			errorCode: PaymentError["code"] | null;
 			errorAgeMinutes: number;
 			promptAgeMinutes?: number;
 			providerTransactionId?: string | null;
@@ -176,9 +177,16 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				errorCode === null
 					? null
 					: {
-							type: "provider_error",
+							type: "provider_error" as const,
 							code: errorCode,
 							message: "M-PESA has not reported a final result.",
+							action: "",
+							agent: {
+								retry: "none" as const,
+								needs_customer: false,
+								instruction: "",
+							},
+							url: "",
 							provider_code: null,
 							timestamp: new Date(
 								Date.now() - errorAgeMinutes * MINUTE,
@@ -186,23 +194,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 						};
 			await kit.pool.query(
 				`update payment_intents
-				    set status = 'PROCESSING', provider_transaction_id = $2,
-				        provider_metadata = $3::jsonb, last_error = $4::jsonb,
+				    set status = 'PROCESSING',
 				        updated_at = now() - interval '30 minutes'
 				  where id = $1`,
-				[
-					intentId,
-					providerTransactionId,
-					JSON.stringify(
-						storedPrompt
-							? {
-									checkout_request_id: CHECKOUT,
-									merchant_request_id: "mr_ENDED_CHECKS",
-								}
-							: {},
-					),
-					lastError === null ? null : JSON.stringify(lastError),
-				],
+				[intentId],
 			);
 			const sentAt = async (attemptId: string, ageMinutes: number) => {
 				await kit.pool.query(
@@ -214,6 +209,28 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				const round = await seedStkRound(kit, intentId);
 				await seedStkPrompt(kit, intentId, CHECKOUT, { key: round });
 				await sentAt(round, promptAgeMinutes);
+				await kit.pool.query(
+					`update payment_attempts
+					   set raw = coalesce(raw, '{}'::jsonb) || $2::jsonb,
+					       last_error = $3::jsonb
+					 where id = $1`,
+					[
+						stripPrefix(round),
+						JSON.stringify({ merchant_request_id: "mr_ENDED_CHECKS" }),
+						lastError === null ? null : JSON.stringify(lastError),
+					],
+				);
+			} else if (providerTransactionId !== null || lastError !== null) {
+				const patch: Parameters<
+					typeof kit.internalAdapter.updatePaymentIntent
+				>[1] = {};
+				if (providerTransactionId !== null) {
+					patch.provider_transaction_id = providerTransactionId;
+				}
+				if (lastError !== null) {
+					patch.last_error = lastError;
+				}
+				await kit.internalAdapter.updatePaymentIntent(intentId, patch);
 			}
 			if (confirmedAgain) {
 				await sentAt(await seedStkRound(kit, intentId), 0);

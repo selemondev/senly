@@ -595,16 +595,16 @@ const recoverWorkerPaymentIntentInitiationFailure = async (
 			await internalAdapter.lockPaymentIntent(paymentIntentId);
 			const live = await internalAdapter.findPaymentIntentById(paymentIntentId);
 			if (!live || (await hasPromptSendClaim(internalAdapter, live.id))) return;
+			const paymentError = paymentErrorFor(
+				"payment_initiation_failed",
+				realClock.now(),
+				errorSource,
+			);
 			const requeued = await internalAdapter.updatePaymentIntentStatusIfCurrent(
 				paymentIntentId,
 				INITIATION_UNSENT_SOURCES,
 				{
 					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-					last_error: paymentErrorFor(
-						"payment_initiation_failed",
-						realClock.now(),
-						errorSource,
-					),
 				},
 			);
 			if (requeued) {
@@ -612,7 +612,7 @@ const recoverWorkerPaymentIntentInitiationFailure = async (
 					{ adapter, internalAdapter },
 					paymentIntentId,
 					"FAIL",
-					{ last_error: requeued.last_error },
+					{ last_error: paymentError },
 				);
 			}
 		},
@@ -1185,25 +1185,12 @@ const recordStkPrompt = (
 				});
 				return "superseded";
 			}
-			const change: Parameters<InternalAdapter["updatePaymentIntent"]>[1] = {
-				provider_transaction_id: prompt.checkoutRequestId,
-				provider_metadata: {
-					...providerMetadataRecord(current),
-					merchant_request_id: prompt.merchantRequestId,
-					checkout_request_id: prompt.checkoutRequestId,
-				},
-			};
-			if (current.last_error?.code === "provider_outcome_unknown") {
-				change.last_error = null;
-			}
-			const updated = await internalAdapter.updatePaymentIntent(
-				paymentIntentId,
-				change,
-			);
-			await recordStkAttemptPrompt(stores, updated, attempt, {
+			await recordStkAttemptPrompt(stores, current, attempt, {
 				...prompt,
 				phoneNumber,
 				superseded: false,
+				clearOutcomeUnknown:
+					current.last_error?.code === "provider_outcome_unknown",
 			});
 			return "prompt_stored";
 		},
@@ -1213,7 +1200,6 @@ const writeSentStkAttempt = (
 	context: Pick<PaymentContext, "adapter">,
 	internalAdapter: InternalAdapter,
 	data: PaymentInitiationJobData,
-	fields: { last_error?: PaymentError },
 	write: (current: PaymentIntentResponse) => Promise<void>,
 ) =>
 	inStkSendPhase(
@@ -1223,11 +1209,7 @@ const writeSentStkAttempt = (
 		data.initiation_attempt,
 		SENT_PHASES,
 		async (current) => {
-			const updated =
-				fields.last_error === undefined
-					? current
-					: await internalAdapter.updatePaymentIntent(current.id, fields);
-			await write(updated);
+			await write(current);
 			return true;
 		},
 	);
@@ -1239,15 +1221,18 @@ const releaseStkSend = (
 	data: PaymentInitiationJobData,
 	fields: { last_error?: PaymentError } = {},
 ) =>
-	writeSentStkAttempt(context, internalAdapter, data, fields, (updated) =>
+	writeSentStkAttempt(context, internalAdapter, data, (current) =>
 		releaseStkAttempt(
 			{
 				adapter: context.adapter,
 				internalAdapter,
 				paymentRegistry: context.paymentRegistry,
 			},
-			updated,
+			current,
 			data.initiation_attempt,
+			fields.last_error !== undefined
+				? { lastError: fields.last_error }
+				: undefined,
 		),
 	);
 
@@ -1267,16 +1252,16 @@ const recordUnknownInitiationOutcome = async (
 		context,
 		internalAdapter,
 		data,
-		{ last_error: lastError },
-		(updated) =>
+		(current) =>
 			markStkAttemptOutcomeUnknown(
 				{
 					adapter: context.adapter,
 					internalAdapter,
 					paymentRegistry: context.paymentRegistry,
 				},
-				updated,
+				current,
 				data.initiation_attempt,
+				{ lastError },
 			),
 	);
 	if (!marked) return;
@@ -2184,14 +2169,12 @@ const settlePaymentCallback = async (
 							};
 						}
 
-						const transitioned =
+						let transitioned =
 							await internalAdapter.updatePaymentIntentStatusIfCurrent(
 								data.payment_intent_id,
 								PAYMENT_SUCCEEDED_SOURCES,
 								{
 									status: PaymentIntentStatus.SUCCEEDED,
-									provider_transaction_id: data.provider_transaction_id,
-									provider_metadata: stkResultMetadata(data, merchantRequestId),
 									completed_at: now(),
 								},
 							);
@@ -2248,7 +2231,12 @@ const settlePaymentCallback = async (
 								},
 								transitioned,
 								data.provider_transaction_id,
+								{ result: stkResultMetadata(data, merchantRequestId) },
 							);
+							transitioned =
+								(await internalAdapter.findPaymentIntentById(
+									data.payment_intent_id,
+								)) ?? transitioned;
 							await recordStkPaymentTransaction(
 								internalAdapter,
 								paymentIntent,
@@ -3054,14 +3042,12 @@ const settlePaymentCallback = async (
 								status: ProviderEventRecordStatus.PROCESSING,
 							});
 
-						const transitioned =
+						let transitioned =
 							await internalAdapter.updatePaymentIntentStatusIfCurrent(
 								data.payment_intent_id,
 								PAYMENT_FAILED_SOURCES,
 								{
 									status: PaymentIntentStatus.FAILED,
-									provider_metadata: stkResultMetadata(data, merchantRequestId),
-									last_error: paymentError,
 								},
 							);
 
@@ -3079,7 +3065,15 @@ const settlePaymentCallback = async (
 								{ adapter, internalAdapter },
 								transitioned,
 								data.provider_transaction_id,
+								{
+									lastError: paymentError,
+									result: stkResultMetadata(data, merchantRequestId),
+								},
 							);
+							transitioned =
+								(await internalAdapter.findPaymentIntentById(
+									data.payment_intent_id,
+								)) ?? transitioned;
 							invoiceFailure = await recordInvoicePaymentFailure(
 								internalAdapter,
 								transitioned,
@@ -3320,18 +3314,10 @@ const checkPaymentStatus = async (
 	}
 
 	const recordFinalStatusCheckIssue = async (lastError: PaymentError) => {
-		await internalAdapter.updatePaymentIntentUnderLock(
+		await noteLiveStkAttempt(
+			{ adapter: context.adapter, internalAdapter },
 			data.payment_intent_id,
-			(current) => ({
-				provider_metadata: providerMetadataRecord(current),
-				last_error: lastError,
-			}),
-			(updated) =>
-				noteLiveStkAttempt(
-					{ adapter: context.adapter, internalAdapter },
-					updated.id,
-					{ last_error: updated.last_error },
-				),
+			{ last_error: lastError },
 		);
 	};
 	const emitVerified = (outcome: PaymentVerificationOutcome) =>

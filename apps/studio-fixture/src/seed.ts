@@ -91,6 +91,7 @@ const CHECKOUT_LINE = 22;
 const USAGE_EVENT = 23;
 const PAYMENT_METHOD = 24;
 const LEDGER_GROUP = 25;
+const PAYMENT_ATTEMPT = 26;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -108,6 +109,7 @@ export const SEEDED_TABLES = [
 	"subscription_seats",
 	"usage_events",
 	"payment_intents",
+	"payment_attempts",
 	"checkout_sessions",
 	"checkout_session_line_items",
 	"invoices",
@@ -2288,57 +2290,120 @@ const seedPaymentIntents = async () => {
 		"customer_id",
 		"amount",
 		"currency",
-		"phone_number",
-		"payment_provider",
 		"status",
 		"subscription_id",
-		"provider_transaction_id",
-		"provider_metadata",
 		"idempotency_key",
 		"description",
-		"last_error",
 		"metadata",
 		"completed_at",
 		"canceled_at",
 		"created_at",
 		"updated_at",
 	];
+	const attemptColumns = [
+		"id",
+		"payment_intent_id",
+		"provider",
+		"network",
+		"account",
+		"flow",
+		"status",
+		"provider_reference",
+		"payer_type",
+		"payer_identifier",
+		"payer_hash",
+		"amount",
+		"currency",
+		"asset_id",
+		"asset_symbol",
+		"asset_decimals",
+		"asset_unit",
+		"asset_amount",
+		"asset_offset",
+		"asset_amount_received",
+		"last_error",
+		"raw",
+		"created_at",
+		"updated_at",
+	];
 	const rows: unknown[][] = [];
+	const attemptRows: unknown[][] = [];
+	const signingSecret = resolveSigningSecret();
 	for (let i = 0; i < INTENTS.length; i += 1) {
 		const intent = INTENTS[i];
 		const { status, createdAt } = intent;
 		const phone = customerPhone(intent.customer);
+		const intentId = mintId(PAYMENT_INTENT, i, createdAt);
 		const providerMetadata = intentProviderMetadata(i, status, {
 			amount: intent.amount,
 			phone,
 			completedAt: createdAt + INTENT_COMPLETION_MS,
 		});
+		const baseMetadata = {
+			channel: intent.session === null ? "billing" : "checkout",
+			retryOf: null,
+		};
+		const metadata =
+			status === "REQUIRES_CONFIRMATION"
+				? {
+						...baseMetadata,
+						_senly_phone_number: phone,
+						_senly_provider: "DARAJA",
+					}
+				: baseMetadata;
+		if (status !== "REQUIRES_CONFIRMATION") {
+			attemptRows.push([
+				mintId(PAYMENT_ATTEMPT, i, createdAt),
+				intentId,
+				"DARAJA",
+				"mpesa",
+				"600984",
+				"PUSH_PROMPT",
+				status === "SUCCEEDED"
+					? "SUCCEEDED"
+					: status === "PROCESSING"
+						? "PENDING"
+						: "FAILED",
+				checkoutRequestFor(i),
+				"phone",
+				phone,
+				payerHashWithInstanceSecret(
+					{ type: "phone", value: phone },
+					signingSecret,
+				),
+				intent.amount,
+				"KES",
+				"KES",
+				"KES",
+				2,
+				"KES",
+				String(intent.amount),
+				"0",
+				status === "SUCCEEDED" ? String(intent.amount) : "0",
+				status === "FAILED"
+					? JSON.stringify({
+							code: "provider_declined",
+							message: "The subscriber has insufficient funds.",
+							provider: { resultCode: 1, resultDesc: "Insufficient balance" },
+						})
+					: null,
+				providerMetadata === null ? null : JSON.stringify(providerMetadata),
+				iso(createdAt),
+				iso(createdAt + 120_000),
+			]);
+		}
 		rows.push([
-			mintId(PAYMENT_INTENT, i, createdAt),
+			intentId,
 			uuidFor(CUSTOMER, intent.customer),
 			intent.amount,
 			"KES",
-			phone,
-			"DARAJA",
 			status,
 			intent.subscription === null
 				? null
 				: uuidFor(SUBSCRIPTION, intent.subscription),
-			status === "REQUIRES_CONFIRMATION" ? null : checkoutRequestFor(i),
-			providerMetadata === null ? null : JSON.stringify(providerMetadata),
 			`pi_idem_${i.toString().padStart(4, "0")}`,
 			intentDescription(intent),
-			status === "FAILED"
-				? JSON.stringify({
-						code: "provider_declined",
-						message: "The subscriber has insufficient funds.",
-						provider: { resultCode: 1, resultDesc: "Insufficient balance" },
-					})
-				: null,
-			JSON.stringify({
-				channel: intent.session === null ? "billing" : "checkout",
-				retryOf: null,
-			}),
+			JSON.stringify(metadata),
 			status === "SUCCEEDED" ? iso(createdAt + INTENT_COMPLETION_MS) : null,
 			status === "CANCELED" ? iso(createdAt + INTENT_CANCEL_MS) : null,
 			iso(createdAt),
@@ -2346,6 +2411,13 @@ const seedPaymentIntents = async () => {
 		]);
 	}
 	await insertRows("payment_intents", columns, rows);
+	await insertRows("payment_attempts", attemptColumns, attemptRows);
+	await pool.query(
+		`update payment_intents pi
+		set latest_attempt_id = a.id
+		from payment_attempts a
+		where a.payment_intent_id = pi.id`,
+	);
 };
 
 const SECOND_LINE_COUNT = 6;

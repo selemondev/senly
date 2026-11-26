@@ -2,7 +2,10 @@ import type { PaymentError } from "@senly/errors/types";
 
 import type { PaymentIntentResponse } from "@/core/schemas";
 import { lastErrorSchema } from "@/core/schemas/versions/2026-08-27/api/payment-intent.schema";
-import { publishedProviderSchema } from "@/core/schemas/versions/2026-08-27/api/published-provider";
+import {
+	PUBLISHED_PROVIDER,
+	publishedProviderSchema,
+} from "@/core/schemas/versions/2026-08-27/api/published-provider";
 import type {
 	InternalAdapter,
 	PaymentAttemptRecord,
@@ -17,6 +20,11 @@ import { isLivePaymentAttempt } from "./attempt-rounds";
 const isServedLastError = (value: unknown): value is PaymentError | null =>
 	value === null || lastErrorSchema.safeParse(value).success;
 
+const publishedProviderOf = (provider: string): string => {
+	const parsed = publishedProviderSchema.safeParse(provider);
+	return parsed.success ? parsed.data : PUBLISHED_PROVIDER;
+};
+
 type ServingContext = {
 	internalAdapter: Pick<InternalAdapter, "findLatestPaymentAttempts">;
 	paymentRegistry: PaymentErrorRegistry;
@@ -27,8 +35,15 @@ const servedFromAttempt = <T extends PaymentIntentResponse>(
 	intent: T,
 	attempt: PaymentAttemptRecord | undefined,
 ): T => {
+	const fallbackProvider = publishedProviderOf(intent.provider);
 	if (!attempt || !isLivePaymentAttempt(attempt)) {
-		return withServedPaymentError(paymentRegistry, intent);
+		return withServedPaymentError(
+			paymentRegistry,
+			{ ...intent, provider: fallbackProvider },
+			attempt
+				? { provider: attempt.provider, network: attempt.network }
+				: { provider: intent.provider },
+		);
 	}
 	const attemptError = isServedLastError(attempt.last_error)
 		? attempt.last_error
@@ -38,7 +53,7 @@ const servedFromAttempt = <T extends PaymentIntentResponse>(
 		paymentRegistry,
 		{
 			...intent,
-			provider: published.success ? published.data : intent.provider,
+			provider: published.success ? published.data : fallbackProvider,
 			phone_number: published.success
 				? (attempt.payer_identifier ?? intent.phone_number)
 				: intent.phone_number,

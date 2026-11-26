@@ -116,9 +116,15 @@ describe.skipIf(skip !== null)(
 			);
 			const stk = await createIntent();
 			await kit.pool.query(
+				"update payment_intents set status = 'PROCESSING' where id = $1",
+				[stripPrefix(stk.id)],
+			);
+			await kit.internalAdapter.updatePaymentIntent(stk.id, {
+				provider_transaction_id: "ws_CO_lost",
+			});
+			await kit.pool.query(
 				`update payment_intents
-				   set status = 'PROCESSING', provider_transaction_id = 'ws_CO_lost',
-				       updated_at = now() - interval '10 minutes'
+				   set updated_at = now() - interval '10 minutes'
 				 where id = $1`,
 				[stripPrefix(stk.id)],
 			);

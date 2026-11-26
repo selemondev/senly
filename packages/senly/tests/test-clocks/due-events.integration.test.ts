@@ -193,11 +193,10 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				provider: "DARAJA",
 			});
-			await set(
-				"payment_intents",
-				intent.id,
-				"status = 'PROCESSING', provider_transaction_id = 'ws_CO_due'",
-			);
+			await set("payment_intents", intent.id, "status = 'PROCESSING'");
+			await kit.internalAdapter.updatePaymentIntent(intent.id, {
+				provider_transaction_id: "ws_CO_due",
+			});
 			await kit.internalAdapter.recordSimulatedResult(
 				clock.id,
 				"ws_CO_due",

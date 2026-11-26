@@ -145,8 +145,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				id: ids.intent,
 				customer_id: ids.customer,
 				amount: 150_000,
-				phone_number: "254708374149",
-				payment_provider: "DARAJA",
 			});
 			await db.insert("transactions", {
 				currency: "KES",

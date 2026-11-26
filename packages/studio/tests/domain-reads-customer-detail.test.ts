@@ -63,9 +63,9 @@ describe.skipIf(skip !== null)(
 			for (const [index, id] of INTENT.entries()) {
 				await kit.pool.query(
 					`insert into payment_intents
-					 (id, customer_id, amount, currency, phone_number, payment_provider,
+					 (id, customer_id, amount, currency,
 					  status, completed_at, created_at, updated_at)
-					 values ($1, $2, $3, 'KES', '+254700000001', 'DARAJA', 'SUCCEEDED', $4, $4, $4)`,
+					 values ($1, $2, $3, 'KES', 'SUCCEEDED', $4, $4, $4)`,
 					[id, owner, TXN_AMOUNT[index], at(index * HOUR)],
 				);
 			}

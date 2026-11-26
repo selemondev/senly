@@ -241,18 +241,13 @@ export const paymentIntentSchema: any = pgTable(
 		customerId: uuid("customer_id").notNull(),
 		amount: bigint("amount", { mode: "number" }).notNull(),
 		currency: varchar("currency", { length: 3 }).notNull(),
-		phoneNumber: varchar("phone_number", { length: 20 }).notNull(),
-		paymentProvider: varchar("payment_provider", { length: 50 }).notNull(),
 		status: paymentIntentStatus("status")
 			.notNull()
 			.default("REQUIRES_CONFIRMATION"),
 		subscriptionId: uuid("subscription_id"),
 		invoiceId: uuid("invoice_id"),
-		providerTransactionId: varchar("provider_transaction_id", { length: 255 }),
-		providerMetadata: jsonb("provider_metadata"),
 		idempotencyKey: varchar("idempotency_key", { length: 255 }),
 		description: text("description"),
-		lastError: jsonb("last_error"),
 		metadata: jsonb("metadata"),
 		completedAt: timestamp("completed_at", {
 			precision: 6,
@@ -325,9 +320,6 @@ export const paymentIntentSchema: any = pgTable(
 		uniqueIndex("payment_intent_idempotency_key_idx")
 			.on(table.idempotencyKey)
 			.where(sql.raw('"idempotency_key" IS NOT NULL')),
-		uniqueIndex("payment_intent_provider_transaction_idx")
-			.on(table.providerTransactionId)
-			.where(sql.raw('"provider_transaction_id" IS NOT NULL')),
 		uniqueIndex("payment_intent_open_invoice_idx")
 			.on(table.invoiceId)
 			.where(

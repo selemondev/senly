@@ -137,8 +137,8 @@ describePostgres("mutation-guard triggers (real Postgres)", () => {
 		const terminalId = randomUUID();
 		await kit.pool.query(
 			`insert into "payment_intents"
-           ("currency", "id","customer_id","amount","phone_number","payment_provider","status","completed_at")
-         values ('KES', $1,$2,500,'254700000000','DARAJA','SUCCEEDED', now())`,
+           ("currency", "id","customer_id","amount","status","completed_at")
+         values ('KES', $1,$2,500,'SUCCEEDED', now())`,
 			[terminalId, customerId],
 		);
 
@@ -164,8 +164,8 @@ describePostgres("mutation-guard triggers (real Postgres)", () => {
 		const processingId = randomUUID();
 		await kit.pool.query(
 			`insert into "payment_intents"
-           ("currency", "id","customer_id","amount","phone_number","payment_provider","status")
-         values ('KES', $1,$2,500,'254700000000','DARAJA','PROCESSING')`,
+           ("currency", "id","customer_id","amount","status")
+         values ('KES', $1,$2,500,'PROCESSING')`,
 			[processingId, customerId],
 		);
 		await kit.pool.query(

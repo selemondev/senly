@@ -211,9 +211,9 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		]) {
 			await kit.pool.query(
 				`insert into payment_intents
-				 (id, customer_id, amount, currency, phone_number, payment_provider, status,
+				 (id, customer_id, amount, currency, status,
 				  completed_at, created_at, updated_at)
-				 values (gen_random_uuid(), $1, 2500, 'KES', '+254700000002', 'DARAJA', 'SUCCEEDED',
+				 values (gen_random_uuid(), $1, 2500, 'KES', 'SUCCEEDED',
 				         now() - $2::interval, now() - $2::interval, now())`,
 				[ownerUuid, age],
 			);

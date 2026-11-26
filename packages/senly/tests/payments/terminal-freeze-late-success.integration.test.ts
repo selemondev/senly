@@ -185,7 +185,7 @@ describe.skipIf(skip !== null)(
 				status: string;
 				provider_metadata: Record<string, unknown> | null;
 			}>(
-				"select status, provider_metadata from payment_intents where id = $1",
+				"select pi.status, a.raw as provider_metadata from payment_intents pi left join payment_attempts a on a.id = pi.latest_attempt_id where pi.id = $1",
 				[intentId],
 			);
 			return rows[0];

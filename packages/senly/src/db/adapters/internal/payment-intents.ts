@@ -14,22 +14,32 @@ import {
 } from "@/core/db/adapters/internal/adapter-statuses";
 import { latestAttemptsOf } from "@/core/db/adapters/internal/payment-attempts";
 import { paymentIntentResponse } from "@/core/db/adapters/internal/responses/billing";
+import {
+	mergeIntentUserMetadata,
+	withIntentPayerMetadata,
+} from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	claimStkSend,
 	openStkRound,
 	readAttemptRound,
+	stkAttemptReference,
 	stkNotBefore,
 	stkSendPhase,
+	writeDirectAttemptState,
 } from "@/core/payments/attempts/attempt-rounds";
 import { refuseAmountOffStep } from "@/core/payments/money-scale";
+import { assertCatalogProvider } from "@/core/payments/provider-registry";
 import type {
 	PaymentIntentConfirmRequest,
 	PaymentIntentResponse as PublicPaymentIntentResponse,
 } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
-import type { DbPaymentIntent } from "@/core/types/db/schema/db";
+import type {
+	DbPaymentIntent,
+	DbPaymentIntentInsert,
+} from "@/core/types/db/schema/db";
 import { type Metadata } from "@/core/utils/metadata";
 
 type PaymentIntentsMethodKeys =
@@ -57,6 +67,12 @@ type PaymentIntentsMethodKeys =
 	| "updatePaymentIntentUnderLock"
 	| "claimPaymentInitiationAttempt";
 
+const LIVE_ATTEMPT_STATUSES = [
+	"STARTED",
+	"PENDING",
+	"OUTCOME_UNKNOWN",
+] as const;
+
 export const createPaymentIntentsMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, PaymentIntentsMethodKeys> => {
@@ -74,6 +90,50 @@ export const createPaymentIntentsMethods = (
 		internalAdapter,
 		update,
 	} = ctx;
+
+	const hydrateMany = async (
+		rows: readonly DbPaymentIntent[],
+	): Promise<PublicPaymentIntentResponse[]> => {
+		if (rows.length === 0) return [];
+		const latest = await latestAttemptsOf(findMany, rows);
+		return rows.map((row) =>
+			paymentIntentResponse(
+				row,
+				latest.get(addPrefix("payment_intents", row.id)),
+			),
+		);
+	};
+
+	const hydrateOne = async (
+		row: DbPaymentIntent,
+	): Promise<PublicPaymentIntentResponse> => {
+		if (row.latest_attempt_id === null) {
+			return paymentIntentResponse(row);
+		}
+		const attempt = await internalAdapter.findPaymentAttempt(
+			addPrefix("payment_attempts", row.latest_attempt_id),
+		);
+		return paymentIntentResponse(row, attempt ?? undefined);
+	};
+
+	const buildNextMetadata = (
+		existingMetadata: DbPaymentIntent["metadata"],
+		userMetadata: Metadata | undefined,
+		phoneNumber: string | undefined,
+	): Metadata => {
+		const merged =
+			userMetadata !== undefined
+				? mergeIntentUserMetadata(existingMetadata, userMetadata)
+				: withIntentPayerMetadata(
+						// SAFETY: payment_intents.metadata is persisted as a JSON metadata object.
+						(existingMetadata ?? {}) as Metadata,
+						{},
+					);
+		return phoneNumber !== undefined
+			? withIntentPayerMetadata(merged, { phoneNumber })
+			: merged;
+	};
+
 	return {
 		createPaymentIntent: async (
 			intent: {
@@ -90,7 +150,8 @@ export const createPaymentIntentsMethods = (
 			},
 			options?: { receivedPayment?: boolean },
 		) => {
-			const { currency, provider, ...rest } = intent;
+			const { currency, provider, phone_number, metadata, ...rest } = intent;
+			assertCatalogProvider(provider);
 			if (!options?.receivedPayment) {
 				refuseAmountOffStep(intent.amount, currency, amountRules(currency));
 			}
@@ -100,8 +161,10 @@ export const createPaymentIntentsMethods = (
 				...rest,
 				test_clock_id: await customerTestClockId(intent.customer_id),
 				currency,
-				metadata: intent.metadata ?? {},
-				payment_provider: provider,
+				metadata: withIntentPayerMetadata(metadata ?? {}, {
+					phoneNumber: phone_number,
+					provider,
+				}),
 				...timestamps,
 			});
 			return paymentIntentResponse(result);
@@ -114,7 +177,7 @@ export const createPaymentIntentsMethods = (
 
 			if (!result) return null;
 
-			return paymentIntentResponse(result);
+			return hydrateOne(result);
 		},
 
 		findPaymentIntentByIdempotencyKey: async (key) => {
@@ -124,17 +187,19 @@ export const createPaymentIntentsMethods = (
 
 			if (!result) return null;
 
-			return paymentIntentResponse(result);
+			return hydrateOne(result);
 		},
 
 		findPaymentIntentByProviderTransactionId: async (transactionId) => {
-			const result = await findOne("payment_intents", [
-				{ field: "provider_transaction_id", value: transactionId },
+			const attempt = await findOne("payment_attempts", [
+				{ field: "provider_reference", value: transactionId },
 			]);
-
+			if (!attempt) return null;
+			const result = await findOne("payment_intents", [
+				{ field: "id", value: attempt.payment_intent_id },
+			]);
 			if (!result) return null;
-
-			return paymentIntentResponse(result);
+			return hydrateOne(result);
 		},
 
 		updatePaymentIntent: async (
@@ -152,15 +217,78 @@ export const createPaymentIntentsMethods = (
 				reconciliation_required_at?: Date | null;
 			},
 		) => {
-			const result = await update(
-				"payment_intents",
-				[{ field: "id", value: intentId }],
-				data,
-			);
-			if (!result) {
-				throw new Error(`Payment intent ${intentId} not found`);
-			}
-			return paymentIntentResponse(result);
+			const {
+				phone_number,
+				provider_transaction_id,
+				provider_metadata,
+				last_error,
+				metadata,
+				...intentFields
+			} = data;
+			const hasAttemptPatch =
+				provider_transaction_id !== undefined ||
+				provider_metadata !== undefined ||
+				last_error !== undefined;
+			const needsMetadata =
+				phone_number !== undefined || metadata !== undefined;
+
+			const applyUpdate = async () => {
+				const existing =
+					needsMetadata || hasAttemptPatch
+						? await findOne("payment_intents", [
+								{ field: "id", value: intentId },
+							])
+						: null;
+				if ((needsMetadata || hasAttemptPatch) && !existing) {
+					throw new Error(`Payment intent ${intentId} not found`);
+				}
+				const updateRow: Partial<DbPaymentIntentInsert> = { ...intentFields };
+				if (needsMetadata) {
+					updateRow.metadata = buildNextMetadata(
+						existing?.metadata,
+						metadata,
+						phone_number,
+					);
+				}
+				const hasIntentFields = Object.keys(updateRow).length > 0;
+				const updated = hasIntentFields
+					? await update(
+							"payment_intents",
+							[{ field: "id", value: intentId }],
+							updateRow,
+						)
+					: await update(
+							"payment_intents",
+							[{ field: "id", value: intentId }],
+							{ updated_at: realClock.now() },
+						);
+				if (!updated) {
+					throw new Error(`Payment intent ${intentId} not found`);
+				}
+				if (hasAttemptPatch) {
+					const hydrated = await hydrateOne(updated);
+					await writeDirectAttemptState(
+						{ adapter, internalAdapter },
+						hydrated,
+						{
+							provider_transaction_id,
+							provider_metadata,
+							last_error,
+							reconciliation_required_at:
+								intentFields.reconciliation_required_at,
+						},
+					);
+					const refreshed = await findOne("payment_intents", [
+						{ field: "id", value: intentId },
+					]);
+					return hydrateOne(refreshed ?? updated);
+				}
+				return hydrateOne(updated);
+			};
+
+			return hasAttemptPatch || needsMetadata
+				? runWithTransaction(adapter, applyUpdate)
+				: applyUpdate();
 		},
 
 		updatePaymentIntentIfUpdatable: async (
@@ -173,19 +301,58 @@ export const createPaymentIntentsMethods = (
 				provider_metadata?: Record<string, unknown>;
 			},
 		) => {
-			const result = await update(
-				"payment_intents",
-				[
-					{ field: "id", value: intentId },
-					{
-						field: "status",
-						value: UPDATABLE_PAYMENT_INTENT_STATUSES,
-						operator: "in",
-					},
-				],
-				data,
-			);
-			return result ? paymentIntentResponse(result) : null;
+			const { phone_number, provider_metadata, metadata, ...intentFields } =
+				data;
+			const hasAttemptPatch = provider_metadata !== undefined;
+			const needsMetadata =
+				phone_number !== undefined || metadata !== undefined;
+
+			const applyUpdate = async () => {
+				const existing = needsMetadata
+					? await findOne("payment_intents", [{ field: "id", value: intentId }])
+					: null;
+				if (needsMetadata && !existing) return null;
+				const updateRow: Partial<DbPaymentIntentInsert> = { ...intentFields };
+				if (needsMetadata) {
+					updateRow.metadata = buildNextMetadata(
+						existing?.metadata,
+						metadata,
+						phone_number,
+					);
+				}
+				const result = await update(
+					"payment_intents",
+					[
+						{ field: "id", value: intentId },
+						{
+							field: "status",
+							value: UPDATABLE_PAYMENT_INTENT_STATUSES,
+							operator: "in",
+						},
+					],
+					Object.keys(updateRow).length > 0
+						? updateRow
+						: { updated_at: realClock.now() },
+				);
+				if (!result) return null;
+				if (hasAttemptPatch) {
+					const hydrated = await hydrateOne(result);
+					await writeDirectAttemptState(
+						{ adapter, internalAdapter },
+						hydrated,
+						{ provider_metadata },
+					);
+					const refreshed = await findOne("payment_intents", [
+						{ field: "id", value: intentId },
+					]);
+					return hydrateOne(refreshed ?? result);
+				}
+				return hydrateOne(result);
+			};
+
+			return hasAttemptPatch || needsMetadata
+				? runWithTransaction(adapter, applyUpdate)
+				: applyUpdate();
 		},
 
 		listPaymentIntents: async (
@@ -223,7 +390,7 @@ export const createPaymentIntentsMethods = (
 
 			return {
 				object: "list" as const,
-				data: results.map(paymentIntentResponse),
+				data: await hydrateMany(results),
 				has_more: hasMore,
 			};
 		},
@@ -277,7 +444,7 @@ export const createPaymentIntentsMethods = (
 
 		confirmPaymentIntent: async (
 			paymentIntentId: string,
-			_data?: PaymentIntentConfirmRequest,
+			data?: PaymentIntentConfirmRequest,
 			options?: {
 				require_auto_advance?: boolean;
 				dunning_attempt?: number;
@@ -318,6 +485,16 @@ export const createPaymentIntentsMethods = (
 							return null;
 						}
 					}
+					const confirmUpdate: Partial<DbPaymentIntentInsert> = {
+						status: PaymentIntentStatus.PROCESSING,
+					};
+					if (data?.phone_number !== undefined) {
+						confirmUpdate.metadata = withIntentPayerMetadata(
+							// SAFETY: payment_intents.metadata is persisted as a JSON metadata object.
+							(intent.metadata ?? {}) as Metadata,
+							{ phoneNumber: data.phone_number },
+						);
+					}
 					const result = await update(
 						"payment_intents",
 						[
@@ -328,23 +505,26 @@ export const createPaymentIntentsMethods = (
 								operator: "in",
 							},
 						],
-						{ status: PaymentIntentStatus.PROCESSING },
+						confirmUpdate,
 					);
 					if (!result) return null;
-					const confirmed = paymentIntentResponse(result);
-					await openStkRound(
+					const beforeAttempt = await hydrateOne(result);
+					const attempt = await openStkRound(
 						{
 							adapter,
 							internalAdapter,
 							promptTiming: ctx.options.promptTiming,
 						},
-						confirmed,
+						beforeAttempt,
 						{
 							notBefore: options?.not_before,
 							dunningAttempt: options?.dunning_attempt ?? null,
 						},
 					);
-					return confirmed;
+					return paymentIntentResponse(
+						{ ...result, latest_attempt_id: stripPrefix(attempt.id) },
+						attempt,
+					);
 				},
 				{ requireTransaction: true },
 			),
@@ -353,7 +533,7 @@ export const createPaymentIntentsMethods = (
 			const filters: Where[] = [{ field: "customer_id", value: customerId }];
 			if (status) filters.push({ field: "status", value: status });
 			const results = await findMany("payment_intents", filters);
-			return results.map(paymentIntentResponse);
+			return hydrateMany(results);
 		},
 
 		findSucceededPaymentIntentsCompletedBetween: async (from, to) => {
@@ -362,7 +542,7 @@ export const createPaymentIntentsMethods = (
 				{ field: "completed_at", value: from, operator: "gte" },
 				{ field: "completed_at", value: to, operator: "lte" },
 			]);
-			return results.map(paymentIntentResponse);
+			return hydrateMany(results);
 		},
 
 		findStalePaymentIntents: async (before, limit) => {
@@ -381,7 +561,7 @@ export const createPaymentIntentsMethods = (
 							],
 							operator: "in",
 						},
-						{ field: "provider_transaction_id", value: null, operator: "ne" },
+						{ field: "latest_attempt_id", value: null, operator: "ne" },
 						{ field: "updated_at", value: before, operator: "lte" },
 						{ field: "test_clock_id", value: null },
 					],
@@ -390,7 +570,7 @@ export const createPaymentIntentsMethods = (
 					supersededOnly: true,
 					where: [
 						{ field: "status", value: PaymentIntentStatus.CANCELED },
-						{ field: "provider_transaction_id", value: null, operator: "ne" },
+						{ field: "latest_attempt_id", value: null, operator: "ne" },
 						{ field: "canceled_at", value: supersededSince, operator: "gte" },
 						{ field: "updated_at", value: before, operator: "lte" },
 						{ field: "test_clock_id", value: null },
@@ -398,8 +578,9 @@ export const createPaymentIntentsMethods = (
 				},
 			];
 			if (limit <= 0) return [];
-			const unchecked: DbPaymentIntent[] = [];
-			const checked: Array<{ row: DbPaymentIntent; at: number }> = [];
+			const unchecked: PublicPaymentIntentResponse[] = [];
+			const checked: Array<{ row: PublicPaymentIntentResponse; at: number }> =
+				[];
 			for (const source of sources) {
 				for (let offset = 0; ; offset += limit) {
 					const page = await findMany("payment_intents", source.where, {
@@ -414,11 +595,13 @@ export const createPaymentIntentsMethods = (
 					);
 					const latest = await latestAttemptsOf(findMany, rows);
 					for (const row of rows) {
-						const at = latest
-							.get(addPrefix("payment_intents", row.id))
-							?.checked_at?.getTime();
-						if (at === undefined) unchecked.push(row);
-						else if (at <= before.getTime()) checked.push({ row, at });
+						const attempt = latest.get(addPrefix("payment_intents", row.id));
+						if (!attempt || stkAttemptReference(attempt) === null) continue;
+						const hydrated = paymentIntentResponse(row, attempt);
+						const at = attempt.checked_at?.getTime();
+						if (at === undefined) unchecked.push(hydrated);
+						else if (at <= before.getTime())
+							checked.push({ row: hydrated, at });
 					}
 					if (page.length < limit) break;
 				}
@@ -426,9 +609,7 @@ export const createPaymentIntentsMethods = (
 			return [
 				...unchecked,
 				...checked.sort((a, b) => a.at - b.at).map(({ row }) => row),
-			]
-				.slice(0, limit)
-				.map(paymentIntentResponse);
+			].slice(0, limit);
 		},
 
 		markPaymentIntentsStatusChecked: async (paymentIntentIds) => {
@@ -461,33 +642,45 @@ export const createPaymentIntentsMethods = (
 			phoneNumbers: string[],
 			since: Date,
 		) => {
-			const payer = {
-				field: "phone_number",
+			if (phoneNumbers.length === 0) return [];
+			const payerFilter: Where = {
+				field: "payer_identifier",
 				value: phoneNumbers,
-				operator: "in" as const,
+				operator: "in",
 			};
-			const processing = await findAll("payment_intents", [
-				{ field: "status", value: PaymentIntentStatus.PROCESSING },
-				payer,
+			const [liveAttempts, recentAttempts] = await Promise.all([
+				findAll("payment_attempts", [
+					payerFilter,
+					{
+						field: "status",
+						value: [...LIVE_ATTEMPT_STATUSES],
+						operator: "in",
+					},
+				]),
+				findAll("payment_attempts", [
+					payerFilter,
+					{ field: "created_at", value: since, operator: "gte" },
+				]),
 			]);
-			const ended = [];
-			for (const status of [
-				PaymentIntentStatus.FAILED,
-				PaymentIntentStatus.CANCELED,
-			]) {
-				ended.push(
-					...(await findAll("payment_intents", [
-						{ field: "status", value: status },
-						{ field: "created_at", value: since, operator: "gte" },
-						payer,
-					])),
-				);
-			}
-			return [
-				...new Map(
-					[...processing, ...ended].map((intent) => [intent.id, intent]),
-				).values(),
-			].map(paymentIntentResponse);
+			const intentIds = [
+				...new Set(
+					[...liveAttempts, ...recentAttempts].map(
+						(attempt) => attempt.payment_intent_id,
+					),
+				),
+			];
+			if (intentIds.length === 0) return [];
+			const candidates = await findAll("payment_intents", [
+				{ field: "id", value: intentIds, operator: "in" },
+			]);
+			const matching = candidates.filter(
+				(intent) =>
+					intent.status === PaymentIntentStatus.PROCESSING ||
+					((intent.status === PaymentIntentStatus.FAILED ||
+						intent.status === PaymentIntentStatus.CANCELED) &&
+						intent.created_at.getTime() >= since.getTime()),
+			);
+			return hydrateMany(matching);
 		},
 
 		findLivePaymentIntentsInFlight: async (
@@ -495,22 +688,45 @@ export const createPaymentIntentsMethods = (
 			phoneNumber: string,
 		) => {
 			const inFlight = new Map<string, DbPaymentIntent>();
-			for (const owner of [
-				{ field: "customer_id", value: customerId },
-				{ field: "phone_number", value: phoneNumber },
-			]) {
-				const rows = await findMany(
+			const customerRows = await findMany(
+				"payment_intents",
+				[
+					{ field: "status", value: PaymentIntentStatus.PROCESSING },
+					{ field: "test_clock_id", value: null },
+					{ field: "customer_id", value: customerId },
+				],
+				{ sortBy: { field: "updated_at", direction: "desc" }, limit: 20 },
+			);
+			for (const row of customerRows) inFlight.set(row.id, row);
+
+			const phoneAttempts = await findMany(
+				"payment_attempts",
+				[
+					{ field: "payer_identifier", value: phoneNumber },
+					{
+						field: "status",
+						value: [...LIVE_ATTEMPT_STATUSES],
+						operator: "in",
+					},
+				],
+				{ sortBy: { field: "updated_at", direction: "desc" }, limit: 20 },
+			);
+			const phoneIntentIds = [
+				...new Set(phoneAttempts.map((attempt) => attempt.payment_intent_id)),
+			].filter((id) => !inFlight.has(id));
+			if (phoneIntentIds.length > 0) {
+				const phoneRows = await findMany(
 					"payment_intents",
 					[
+						{ field: "id", value: phoneIntentIds, operator: "in" },
 						{ field: "status", value: PaymentIntentStatus.PROCESSING },
 						{ field: "test_clock_id", value: null },
-						owner,
 					],
 					{ sortBy: { field: "updated_at", direction: "desc" }, limit: 20 },
 				);
-				for (const row of rows) inFlight.set(row.id, row);
+				for (const row of phoneRows) inFlight.set(row.id, row);
 			}
-			return [...inFlight.values()].map(paymentIntentResponse);
+			return hydrateMany([...inFlight.values()]);
 		},
 
 		findUnconfirmedPaymentInitiations: async (before: Date, limit: number) => {
@@ -520,23 +736,21 @@ export const createPaymentIntentsMethods = (
 					"payment_intents",
 					[
 						{ field: "status", value: PaymentIntentStatus.PROCESSING },
-						{ field: "provider_transaction_id", value: null },
 						{ field: "updated_at", value: before, operator: "lte" },
 						{ field: "test_clock_id", value: null },
 					],
 					{ limit, offset, sortBy: { field: "updated_at", direction: "asc" } },
 				);
-				const latest = await internalAdapter.findLatestPaymentAttempts(
-					page.map((row) => addPrefix("payment_intents", row.id)),
-				);
+				const latest = await latestAttemptsOf(findMany, page);
 				for (const row of page) {
 					const attempt = latest.get(addPrefix("payment_intents", row.id));
+					if (attempt && stkAttemptReference(attempt) !== null) continue;
 					const notBefore = stkNotBefore(attempt);
 					if (
 						(!notBefore || notBefore <= before) &&
 						(!attempt?.sent_at || attempt.sent_at <= before)
 					) {
-						due.push(paymentIntentResponse(row));
+						due.push(paymentIntentResponse(row, attempt));
 					}
 				}
 				if (page.length < limit) break;
@@ -558,15 +772,62 @@ export const createPaymentIntentsMethods = (
 				updated_at?: Date;
 			},
 		) => {
-			const result = await update(
-				"payment_intents",
-				[
-					{ field: "id", value: intentId },
-					{ field: "status", value: currentStatuses, operator: "in" },
-				],
-				data,
-			);
-			return result ? paymentIntentResponse(result) : null;
+			const {
+				provider_transaction_id,
+				provider_metadata,
+				last_error,
+				metadata,
+				...intentFields
+			} = data;
+			const hasAttemptPatch =
+				provider_transaction_id !== undefined ||
+				provider_metadata !== undefined ||
+				last_error !== undefined;
+			const needsMetadata = metadata !== undefined;
+
+			const applyUpdate = async () => {
+				const existing = needsMetadata
+					? await findOne("payment_intents", [{ field: "id", value: intentId }])
+					: null;
+				if (needsMetadata && !existing) return null;
+				const updateRow: Partial<DbPaymentIntentInsert> = { ...intentFields };
+				if (needsMetadata) {
+					updateRow.metadata = mergeIntentUserMetadata(
+						existing?.metadata,
+						metadata,
+					);
+				}
+				const result = await update(
+					"payment_intents",
+					[
+						{ field: "id", value: intentId },
+						{ field: "status", value: currentStatuses, operator: "in" },
+					],
+					updateRow,
+				);
+				if (!result) return null;
+				if (hasAttemptPatch) {
+					const hydrated = await hydrateOne(result);
+					await writeDirectAttemptState(
+						{ adapter, internalAdapter },
+						hydrated,
+						{
+							provider_transaction_id,
+							provider_metadata,
+							last_error,
+						},
+					);
+					const refreshed = await findOne("payment_intents", [
+						{ field: "id", value: intentId },
+					]);
+					return hydrateOne(refreshed ?? result);
+				}
+				return hydrateOne(result);
+			};
+
+			return hasAttemptPatch || needsMetadata
+				? runWithTransaction(adapter, applyUpdate)
+				: applyUpdate();
 		},
 
 		lockPaymentIntent: async (paymentIntentId) => {
@@ -585,15 +846,21 @@ export const createPaymentIntentsMethods = (
 					{ limit: 1, lock: "update" },
 				);
 				if (!row) return null;
-				const data = change(paymentIntentResponse(row));
+				const current = await hydrateOne(row);
+				const data = change(current);
 				if (!data) return null;
+				await writeDirectAttemptState({ adapter, internalAdapter }, current, {
+					provider_transaction_id: data.provider_transaction_id,
+					provider_metadata: data.provider_metadata,
+					last_error: data.last_error,
+				});
 				const updated = await update(
 					"payment_intents",
 					[{ field: "id", value: paymentIntentId }],
-					data,
+					{ updated_at: realClock.now() },
 				);
 				if (!updated) return null;
-				const response = paymentIntentResponse(updated);
+				const response = await hydrateOne(updated);
 				await written?.(response);
 				return response;
 			}),
@@ -615,7 +882,7 @@ export const createPaymentIntentsMethods = (
 						phase: "superseded" as const,
 					};
 				}
-				const paymentIntent = paymentIntentResponse(row);
+				const paymentIntent = await hydrateOne(row);
 				if (paymentIntent.status !== PaymentIntentStatus.PROCESSING) {
 					return {
 						claimed: false as const,

@@ -89,7 +89,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				[CUSTOMER],
 			);
 			await pool.query(
-				"insert into payment_intents (currency, id, customer_id, amount, phone_number, payment_provider) values ('KES', $1, $2, 150000, '254708374149', 'DARAJA')",
+				"insert into payment_intents (currency, id, customer_id, amount) values ('KES', $1, $2, 150000)",
 				[INTENT, CUSTOMER],
 			);
 			await pool.query(

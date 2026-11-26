@@ -201,10 +201,13 @@ describe.skipIf(skip !== null)(
 		};
 
 		const failProviderSide = async (intentId: string) => {
-			await kit.pool.query(
-				"update payment_intents set provider_transaction_id = $2 where id = $1 and provider_transaction_id is null",
-				[intentId, `ws_CO_${intentId}`],
-			);
+			const existing =
+				await kit.internalAdapter.findPaymentIntentById(intentId);
+			if (!existing?.provider_transaction_id) {
+				await kit.internalAdapter.updatePaymentIntent(intentId, {
+					provider_transaction_id: `ws_CO_${intentId}`,
+				});
+			}
 			await handlePaymentCallbackDurable(
 				{
 					provider: "DARAJA",
@@ -337,12 +340,8 @@ describe.skipIf(skip !== null)(
 					await seedStkPrompt(kit, intentId, `ws_CO_${intentId}`, { key });
 				}
 				await kit.pool.query(
-					"update payment_intents set status = $2, provider_transaction_id = $3 where id = $1",
-					[
-						intentId,
-						PaymentIntentStatus.FAILED,
-						delivered ? `ws_CO_${intentId}` : null,
-					],
+					"update payment_intents set status = $2 where id = $1",
+					[intentId, PaymentIntentStatus.FAILED],
 				);
 			}
 		};

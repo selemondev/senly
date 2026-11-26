@@ -130,9 +130,12 @@ describe.skipIf(skip !== null)(
 			});
 			const intentId = stripPrefix(intent.id);
 			await kit.pool.query(
-				"update payment_intents set status = 'PROCESSING', provider_transaction_id = $2 where id = $1",
-				[intentId, `ws_CO_${intentId}`],
+				"update payment_intents set status = 'PROCESSING' where id = $1",
+				[intentId],
 			);
+			await kit.internalAdapter.updatePaymentIntent(intentId, {
+				provider_transaction_id: `ws_CO_${intentId}`,
+			});
 			await kit.pool.query(
 				"update invoices set payment_intent_id = $2 where id = $1",
 				[invoiceId, intentId],

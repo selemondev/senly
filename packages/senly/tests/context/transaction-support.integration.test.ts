@@ -164,7 +164,7 @@ describe.skipIf(skip !== null)(
 				const customer = await seedCustomer(kit.internalAdapter, 1);
 				const intentId = "019a0000-0000-7000-8000-000000000001";
 				await kit.pool.query(
-					"insert into payment_intents (currency, id, customer_id, amount, phone_number, payment_provider) values ('KES', $1, $2, 150000, '254708374149', 'DARAJA')",
+					"insert into payment_intents (currency, id, customer_id, amount) values ('KES', $1, $2, 150000)",
 					[intentId, customer.id.replace(/^cus_/, "")],
 				);
 

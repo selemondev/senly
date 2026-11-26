@@ -180,13 +180,15 @@ describe.skipIf(skip !== null)(
 			});
 		};
 
-		const processWithPhone = (intentId: string, phone: string) =>
-			kit.pool.query(
-				`update payment_intents
-				   set status = 'PROCESSING', phone_number = $2
-				 where id = $1`,
-				[stripPrefix(intentId), phone],
+		const processWithPhone = async (intentId: string, phone: string) => {
+			await kit.pool.query(
+				"update payment_intents set status = 'PROCESSING' where id = $1",
+				[stripPrefix(intentId)],
 			);
+			await kit.internalAdapter.updatePaymentIntent(intentId, {
+				phone_number: phone,
+			});
+		};
 
 		const promptedIntent = async (options: {
 			label: string;
@@ -195,27 +197,25 @@ describe.skipIf(skip !== null)(
 			prompts: { reference: string; phone: string }[];
 		}) => {
 			const intent = await newIntent(options.label, options.prompts[0]!.phone);
+			let lastRound = "";
 			for (const prompt of options.prompts) {
 				await processWithPhone(intent.id, prompt.phone);
 				const round = await seedStkRound(stores(), intent.id);
 				await seedStkPrompt(stores(), intent.id, prompt.reference, {
 					key: round,
+					phoneNumber: prompt.phone,
 				});
+				lastRound = round;
 			}
-			const current = options.prompts.at(-1)!.reference;
 			await kit.pool.query(
-				`update payment_intents
-				   set status = $2, provider_transaction_id = $3,
-				       provider_metadata = $4::jsonb
-				 where id = $1`,
+				`update payment_intents set status = $2 where id = $1`,
+				[stripPrefix(intent.id), options.status],
+			);
+			await kit.pool.query(
+				`update payment_attempts set raw = coalesce(raw, '{}'::jsonb) || $2::jsonb where id = $1`,
 				[
-					stripPrefix(intent.id),
-					options.status,
-					current,
-					JSON.stringify({
-						merchant_request_id: options.merchantRequestId,
-						checkout_request_id: current,
-					}),
+					stripPrefix(lastRound),
+					JSON.stringify({ merchant_request_id: options.merchantRequestId }),
 				],
 			);
 			if (options.status === PaymentIntentStatus.FAILED) {

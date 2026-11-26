@@ -72,10 +72,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				await kit.pool.query(
 					`update payment_intents
 					   set status = 'PROCESSING',
-					       provider_transaction_id = $2,
-					       updated_at = now() - ($3 || ' minutes')::interval
+					       updated_at = now() - ($2 || ' minutes')::interval
 					 where id = $1`,
-					[id, reference, String(ageMinutes)],
+					[id, String(ageMinutes)],
 				);
 			}
 
@@ -137,10 +136,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				await kit.pool.query(
 					`update payment_intents
 					   set status = 'PROCESSING',
-					       provider_transaction_id = $2,
-					       updated_at = now() - ($3 || ' minutes')::interval
+					       updated_at = now() - ($2 || ' minutes')::interval
 					 where id = $1`,
-					[id, `ws_CO_page_${i}`, String(30 - i)],
+					[id, String(30 - i)],
 				);
 			}
 

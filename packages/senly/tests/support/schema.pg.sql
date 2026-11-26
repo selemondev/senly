@@ -1027,16 +1027,11 @@ create table "payment_intents" (
   "customer_id" uuid not null,
   "amount" bigint not null,
   "currency" varchar(3) collate pg_catalog.ucs_basic not null,
-  "phone_number" varchar(20) collate pg_catalog.ucs_basic not null,
-  "payment_provider" varchar(50) collate pg_catalog.ucs_basic not null,
   "status" "payment_intent_status" not null default 'REQUIRES_CONFIRMATION',
   "subscription_id" uuid,
   "invoice_id" uuid,
-  "provider_transaction_id" varchar(255) collate pg_catalog.ucs_basic,
-  "provider_metadata" jsonb,
   "idempotency_key" varchar(255) collate pg_catalog.ucs_basic,
   "description" text collate pg_catalog.ucs_basic,
-  "last_error" jsonb,
   "metadata" jsonb,
   "completed_at" timestamp(6) with time zone,
   "canceled_at" timestamp(6) with time zone,
@@ -1073,8 +1068,6 @@ create index "payment_intents_test_clock_idx" on "payment_intents" ("test_clock_
 create index "payment_intent_latest_attempt_idx" on "payment_intents" ("latest_attempt_id");
 
 create unique index "payment_intent_idempotency_key_idx" on "payment_intents" ("idempotency_key") where "idempotency_key" is not null;
-
-create unique index "payment_intent_provider_transaction_idx" on "payment_intents" ("provider_transaction_id") where "provider_transaction_id" is not null;
 
 create unique index "payment_intent_open_invoice_idx" on "payment_intents" ("invoice_id") where ("invoice_id" is not null) AND ("status" in ('REQUIRES_CONFIRMATION', 'PROCESSING', 'REQUIRES_ACTION'));
 

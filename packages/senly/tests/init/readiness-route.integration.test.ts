@@ -124,8 +124,8 @@ describe.skipIf(skip !== null)("readiness route (/ready)", () => {
 			[customerId, "Amina", `${customerId}@example.com`],
 		);
 		await kit.pool.query(
-			`insert into payment_intents (id, customer_id, amount, currency, phone_number, payment_provider) values ($1, $2, $3, $4, $5, $6)`,
-			[intentId, customerId, 150_000, "KES", "254708374149", "DARAJA"],
+			`insert into payment_intents (id, customer_id, amount, currency) values ($1, $2, $3, $4)`,
+			[intentId, customerId, 150_000, "KES"],
 		);
 		await kit.pool.query(
 			`insert into payment_attempts (id, payment_intent_id, provider, network, account, flow, status, amount, currency, asset_id, asset_symbol, asset_decimals, asset_unit, asset_amount, created_at, updated_at)

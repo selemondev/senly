@@ -19,6 +19,8 @@ import {
 	lockCustomer,
 	lockInvoiceForBalance,
 } from "@/core/customer-balance";
+import { latestAttemptsOf } from "@/core/db/adapters/internal/payment-attempts";
+import { paymentIntentResponse } from "@/core/db/adapters/internal/responses/billing";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import { settleUnsolicitedAttempt } from "@/core/payments/attempts/attempt-rounds";
@@ -155,6 +157,7 @@ export const findStkPaymentIntentForReceipt = async (
 			limit: STK_CANDIDATE_PAGE,
 			sortBy: { field: "id", direction: "asc" },
 		});
+		const pageAttempts = await latestAttemptsOf(findMany, page);
 		for (const candidate of page) {
 			if (
 				quantizeToAmountStep(
@@ -167,8 +170,12 @@ export const findStkPaymentIntentForReceipt = async (
 			) {
 				continue;
 			}
+			const hydrated = paymentIntentResponse(
+				candidate,
+				pageAttempts.get(addPrefix("payment_intents", candidate.id)),
+			);
 			const receiptNumber = stkReceiptNumber({
-				provider_metadata: candidate.provider_metadata,
+				provider_metadata: hydrated.provider_metadata,
 			});
 			const matched = receiptNumber
 				? receiptNumber === receipt.provider_transaction_id
@@ -178,14 +185,14 @@ export const findStkPaymentIntentForReceipt = async (
 					(candidate.completed_at ?? candidate.updated_at) >= lookbackFrom &&
 					receiptPayerFitsIntentPhone(
 						receipt,
-						candidate.phone_number,
+						hydrated.phone_number,
 						phoneMatch,
 					) &&
-					(!candidate.provider_transaction_id ||
+					(!hydrated.provider_transaction_id ||
 						(
 							await ownStkCallbackReceipts(adapter, {
 								id: String(candidate.id),
-								checkoutRequestId: String(candidate.provider_transaction_id),
+								checkoutRequestId: String(hydrated.provider_transaction_id),
 							})
 						).every((own) => own === receipt.provider_transaction_id));
 			if (matched) matches.push(String(candidate.id));
@@ -227,27 +234,36 @@ export const findStkPaymentIntentForReceipt = async (
 		value: [...statuses],
 		operator: "in",
 	};
-	const pendingOwners = [
-		...(reportedIds.length
-			? await findMany("payment_intents", [
-					{ field: "id", value: reportedIds, operator: "in" },
-					statusFilter,
-				])
-			: []),
-		...(reportedRefs.length
-			? await findMany("payment_intents", [
-					{
-						field: "provider_transaction_id",
-						value: reportedRefs,
-						operator: "in",
-					},
-					statusFilter,
-				])
-			: []),
-	];
+	const refIntentIds = reportedRefs.length
+		? [
+				...new Set(
+					(
+						await findMany("payment_attempts", [
+							{
+								field: "provider_reference",
+								value: reportedRefs,
+								operator: "in",
+							},
+						])
+					).map((attempt) => attempt.payment_intent_id),
+				),
+			]
+		: [];
+	const ownerIds = [...new Set([...reportedIds, ...refIntentIds])];
+	const pendingOwners = ownerIds.length
+		? await findMany("payment_intents", [
+				{ field: "id", value: ownerIds, operator: "in" },
+				statusFilter,
+			])
+		: [];
+	const ownerAttempts = await latestAttemptsOf(findMany, pendingOwners);
 	const ownedElsewhere = pendingOwners.some((owner) => {
+		const hydrated = paymentIntentResponse(
+			owner,
+			ownerAttempts.get(addPrefix("payment_intents", owner.id)),
+		);
 		const stored = stkReceiptNumber({
-			provider_metadata: owner.provider_metadata,
+			provider_metadata: hydrated.provider_metadata,
 		});
 		return (
 			(stored === null || stored === receipt.provider_transaction_id) &&
@@ -782,28 +798,30 @@ export const creditPaymentReceipt = async (
 				},
 				{ receivedPayment: true },
 			);
-			const paymentIntent =
+			const transitioned =
 				await internalAdapter.updatePaymentIntentStatusIfCurrent(
 					created.id,
 					BALANCE_FUNDING_SUCCEEDABLE_STATUSES,
 					{
 						status: PaymentIntentStatus.SUCCEEDED,
-						provider_transaction_id: receiptNumber,
-						provider_metadata: { payment_receipt_id: publicReceiptId },
 						completed_at: row.provider_recorded_at,
 					},
 				);
-			if (!paymentIntent) {
+			if (!transitioned) {
 				throw new Error(
 					`Balance-funding payment intent ${created.id} left REQUIRES_CONFIRMATION before it succeeded`,
 				);
 			}
 			await settleUnsolicitedAttempt(
 				{ adapter, internalAdapter },
-				paymentIntent,
+				transitioned,
 				receiptNumber,
 				publicReceiptId,
+				{ providerMetadata: { payment_receipt_id: publicReceiptId } },
 			);
+			const paymentIntent =
+				(await internalAdapter.findPaymentIntentById(created.id)) ??
+				transitioned;
 
 			const transaction = await internalAdapter.createTransaction({
 				customer_id: customerId,

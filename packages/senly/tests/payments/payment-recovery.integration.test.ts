@@ -480,9 +480,12 @@ describe.skipIf(skip !== null)(
 				{ payment_intent_id: first, net_amount: 0, tax_amount: 0 },
 			);
 			await kit.pool.query(
-				"update payment_intents set status = 'FAILED', provider_transaction_id = $2 where id = $1",
-				[first, `ws_CO_${first}`],
+				"update payment_intents set status = 'FAILED' where id = $1",
+				[first],
 			);
+			await kit.internalAdapter.updatePaymentIntent(first, {
+				provider_transaction_id: `ws_CO_${first}`,
+			});
 			expect(
 				await kit.internalAdapter.linkCheckoutSessionPaymentIntent(
 					sessionId,
@@ -497,9 +500,12 @@ describe.skipIf(skip !== null)(
 					?.metadata,
 			).toEqual(session.metadata);
 			await kit.pool.query(
-				"update payment_intents set status = 'PROCESSING', provider_transaction_id = $2 where id = $1",
-				[second, `ws_CO_${second}`],
+				"update payment_intents set status = 'PROCESSING' where id = $1",
+				[second],
 			);
+			await kit.internalAdapter.updatePaymentIntent(second, {
+				provider_transaction_id: `ws_CO_${second}`,
+			});
 
 			for (const intentId of [second, first, first]) {
 				await handlePaymentCallbackDurable(
@@ -621,9 +627,12 @@ describe.skipIf(skip !== null)(
 			});
 			const id = stripPrefix(intent.id);
 			await kit.pool.query(
-				"update payment_intents set status = 'PROCESSING', provider_transaction_id = $2 where id = $1",
-				[id, `ws_CO_${id}`],
+				"update payment_intents set status = 'PROCESSING' where id = $1",
+				[id],
 			);
+			await kit.internalAdapter.updatePaymentIntent(id, {
+				provider_transaction_id: `ws_CO_${id}`,
+			});
 			return id;
 		};
 

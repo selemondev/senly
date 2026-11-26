@@ -246,8 +246,8 @@ describe.skipIf(skip !== null)(
 			);
 			await kit.pool.query(
 				`insert into payment_intents
-				 (id, customer_id, amount, currency, phone_number, payment_provider, status, completed_at, updated_at)
-				 values ($1, $2, 1500, 'KES', '+254700000002', 'DARAJA', 'SUCCEEDED', now(), now())`,
+				 (id, customer_id, amount, currency, status, completed_at, updated_at)
+				 values ($1, $2, 1500, 'KES', 'SUCCEEDED', now(), now())`,
 				[PAYMENT_INTENT, bare(brian)],
 			);
 

@@ -11,7 +11,9 @@ import {
 	currentPromptRound,
 	failStkAttempt,
 	markStkAttemptOutcomeUnknown,
+	openStkRound,
 	readAttemptRound,
+	recordStkAttemptPrompt,
 	releaseStkAttempt,
 	settleStkAttempt,
 	stkSendPhase,
@@ -69,8 +71,10 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				id: intentId,
 				customer_id: customerId,
 				amount: 150_000,
-				phone_number: "254708374149",
-				payment_provider: "DARAJA",
+				metadata: JSON.stringify({
+					_senly_phone_number: "254708374149",
+					_senly_provider: "DARAJA",
+				}),
 			});
 			const id = `pi_${intentId}`;
 			await db.internal.confirmPaymentIntent(id);
@@ -85,10 +89,10 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			key: string | undefined,
 		) => {
 			await db.internal.claimPaymentInitiationAttempt(id, key);
-			const updated = await db.internal.updatePaymentIntent(id, {
-				last_error: UNKNOWN,
+			const intent = (await db.internal.findPaymentIntentById(id))!;
+			await markStkAttemptOutcomeUnknown(stores(), intent, key, {
+				lastError: UNKNOWN,
 			});
-			await markStkAttemptOutcomeUnknown(stores(), updated, key);
 		};
 
 		it("commits a definitive refusal by failing the unknown attempt and starting a new one in the same round", async () => {
@@ -102,10 +106,11 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				MPESA_ERROR_SOURCE,
 			).error;
 
-			const released = await db.internal.updatePaymentIntent(id, {
-				last_error: refusal,
+			const beforeRelease = (await db.internal.findPaymentIntentById(id))!;
+			await releaseStkAttempt(stores(), beforeRelease, key, {
+				lastError: refusal,
 			});
-			await releaseStkAttempt(stores(), released, key);
+			const released = (await db.internal.findPaymentIntentById(id))!;
 
 			expect(released.status).toBe(PaymentIntentStatus.PROCESSING);
 			expect({
@@ -143,29 +148,29 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const failed = await db.internal.updatePaymentIntentStatusIfCurrent(
 				id,
 				[PaymentIntentStatus.PROCESSING],
-				{ status: PaymentIntentStatus.FAILED, last_error: UNKNOWN },
+				{ status: PaymentIntentStatus.FAILED },
 			);
-			await failStkAttempt(stores(), failed!, "");
+			await failStkAttempt(stores(), failed!, "", { lastError: UNKNOWN });
 
 			const settled = await db.internal.updatePaymentIntentStatusIfCurrent(
 				id,
 				[PaymentIntentStatus.FAILED],
 				{
 					status: PaymentIntentStatus.SUCCEEDED,
-					provider_transaction_id: "ws_CO_late",
-					provider_metadata: stkResultMetadata(
-						{
-							provider_transaction_id: "ws_CO_late",
-							result_code: 0,
-							result_description: "Processed",
-							provider_callback_id: "pcb_ws_CO_late",
-						},
-						"m_ws_CO_late",
-					),
 					completed_at: AT,
 				},
 			);
-			await settleStkAttempt(stores(), settled!, "ws_CO_late");
+			await settleStkAttempt(stores(), settled!, "ws_CO_late", {
+				result: stkResultMetadata(
+					{
+						provider_transaction_id: "ws_CO_late",
+						result_code: 0,
+						result_description: "Processed",
+						provider_callback_id: "pcb_ws_CO_late",
+					},
+					"m_ws_CO_late",
+				),
+			});
 
 			expect(settled?.status).toBe(PaymentIntentStatus.SUCCEEDED);
 			expect(
@@ -187,6 +192,77 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				],
 			]);
 			expect(await phaseOf(id, key)).toBe("prompt_stored");
+		});
+
+		it("points latest_attempt_id to the earlier settled attempt when attempt 1 settles late after attempt 2 opened", async () => {
+			const { id, key: firstKey } = await confirmedIntent();
+			const firstIntent = (await db.internal.findPaymentIntentById(id))!;
+			await recordStkAttemptPrompt(stores(), firstIntent, firstKey, {
+				checkoutRequestId: "ws_CO_first",
+				merchantRequestId: "m_ws_CO_first",
+				phoneNumber: "254708374149",
+				superseded: false,
+			});
+			const failed = await db.internal.updatePaymentIntentStatusIfCurrent(
+				id,
+				[PaymentIntentStatus.PROCESSING],
+				{ status: PaymentIntentStatus.FAILED },
+			);
+			await failStkAttempt(stores(), failed!, "ws_CO_first");
+
+			const reopened = await db.internal.updatePaymentIntentStatusIfCurrent(
+				id,
+				[PaymentIntentStatus.FAILED],
+				{ status: PaymentIntentStatus.PROCESSING },
+			);
+			const secondAttempt = await openStkRound(stores(), reopened!, {
+				dunningAttempt: null,
+			});
+			await recordStkAttemptPrompt(stores(), reopened!, secondAttempt.id, {
+				checkoutRequestId: "ws_CO_second",
+				merchantRequestId: "m_ws_CO_second",
+				phoneNumber: "254708374149",
+				superseded: false,
+			});
+
+			const settled = await db.internal.updatePaymentIntentStatusIfCurrent(
+				id,
+				[PaymentIntentStatus.PROCESSING],
+				{ status: PaymentIntentStatus.SUCCEEDED, completed_at: AT },
+			);
+			await settleStkAttempt(stores(), settled!, "ws_CO_first", {
+				result: {
+					...stkResultMetadata(
+						{
+							provider_transaction_id: "ws_CO_first",
+							result_code: 0,
+							result_description: "Processed",
+							provider_callback_id: "pcb_ws_CO_first",
+						},
+						"m_ws_CO_first",
+					),
+					provider_receipt_number: "STKFIRST01",
+				},
+			});
+
+			expect(await db.internal.findPaymentIntentLatestAttemptId(id)).toBe(
+				firstKey,
+			);
+			const stored = await db.internal.findPaymentIntentById(id);
+			const served = await servePaymentIntent(
+				{
+					internalAdapter: db.internal,
+					paymentRegistry: createTestPaymentRegistry(),
+				},
+				stored!,
+			);
+			expect(served).toMatchObject({
+				provider_transaction_id: "ws_CO_first",
+				provider_metadata: expect.objectContaining({
+					checkout_request_id: "ws_CO_first",
+					provider_receipt_number: "STKFIRST01",
+				}),
+			});
 		});
 	},
 );

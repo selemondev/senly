@@ -427,23 +427,23 @@ const recoverSubscriptionPaymentIntentInitiationFailure = (
 			) {
 				return;
 			}
+			const paymentError = paymentErrorForOwner(
+				ctx.context.paymentRegistry,
+				{ provider: live.provider },
+				"payment_initiation_failed",
+				realClock.now(),
+			);
 			const requeued =
 				await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 					paymentIntentId,
 					INITIATION_UNSENT_SOURCES,
 					{
 						status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-						last_error: paymentErrorForOwner(
-							ctx.context.paymentRegistry,
-							{ provider: live.provider },
-							"payment_initiation_failed",
-							realClock.now(),
-						),
 					},
 				);
 			if (requeued) {
 				await closeLiveAttempts(ctx.context, paymentIntentId, "FAIL", {
-					last_error: requeued.last_error,
+					last_error: paymentError,
 				});
 			}
 		},

@@ -19,10 +19,6 @@ export const paymentIntentSchema = defineTable(
 		customerId: column.uuid("customer_id").notNull(),
 		amount: column.bigint("amount").notNull(),
 		currency: column.string("currency", { length: 3 }).notNull(),
-		phoneNumber: column.string("phone_number", { length: 20 }).notNull(),
-		paymentProvider: column
-			.string("payment_provider", { length: 50 })
-			.notNull(),
 		status: column
 			.enum(
 				"status",
@@ -40,13 +36,8 @@ export const paymentIntentSchema = defineTable(
 			.notNull(),
 		subscriptionId: column.uuid("subscription_id"),
 		invoiceId: column.uuid("invoice_id"),
-		providerTransactionId: column.string("provider_transaction_id", {
-			length: 255,
-		}),
-		providerMetadata: column.json("provider_metadata"),
 		idempotencyKey: column.string("idempotency_key", { length: 255 }),
 		description: column.text("description"),
-		lastError: column.json("last_error"),
 		metadata: column.json("metadata"),
 		completedAt: column.timestamptz("completed_at"),
 		canceledAt: column.timestamptz("canceled_at"),
@@ -87,11 +78,6 @@ export const paymentIntentSchema = defineTable(
 		)
 			.on(table.idempotencyKey)
 			.when(table.idempotencyKey.isNotNull()),
-		paymentIntentProviderTransactionIdxUnique: unique(
-			"payment_intent_provider_transaction_idx",
-		)
-			.on(table.providerTransactionId)
-			.when(table.providerTransactionId.isNotNull()),
 		paymentIntentOpenInvoiceIdxUnique: unique("payment_intent_open_invoice_idx")
 			.on(table.invoiceId)
 			.when(
@@ -139,13 +125,7 @@ export const paymentIntentSchema = defineTable(
 			.references((schema) => schema.invoiceSchema!.id!)
 			.onDelete("set_null"),
 		paymentIntentTerminalFreeze: freezeWhen(table.status, ["SUCCEEDED"], {
-			writable: [
-				table.providerMetadata,
-				table.lastError,
-				table.latestAttemptId,
-				table.amountReceived,
-				table.updatedAt,
-			],
+			writable: [table.latestAttemptId, table.amountReceived, table.updatedAt],
 		}),
 		paymentIntentsTestClockIdxIndex: index("payment_intents_test_clock_idx").on(
 			table.testClockId,

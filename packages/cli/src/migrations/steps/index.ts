@@ -17,6 +17,7 @@ import {
 } from "./2026-11-25-01-invoice-vat-basis";
 import { perCurrencyBalances } from "./2026-11-25-01-per-currency-balances";
 import { discountValueSplit } from "./2026-11-26-01-discount-value-split";
+import { dropIntentProviderColumns } from "./2026-11-26-02-drop-intent-provider-columns";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -35,4 +36,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	invoiceVatBasisClearDrafts,
 	perCurrencyBalances,
 	discountValueSplit,
+	dropIntentProviderColumns,
 ];

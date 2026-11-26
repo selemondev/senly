@@ -84,12 +84,16 @@ export const enqueueAttemptSendOrFail = async (
 					await context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 						paymentIntent.id,
 						UNSENT_INITIATION_FAILURE_SOURCES,
-						{ status: PaymentIntentStatus.FAILED, last_error: paymentError },
+						{ status: PaymentIntentStatus.FAILED },
 					);
 				if (failed) {
 					await closeLiveAttempts(context, failed.id, "FAIL", {
 						last_error: paymentError,
 					});
+					return (
+						(await context.internalAdapter.findPaymentIntentById(failed.id)) ??
+						failed
+					);
 				}
 				return failed;
 			},

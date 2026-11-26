@@ -23,7 +23,12 @@ import {
 } from "../read";
 import type { RelatedKey } from "./contract";
 import type { RawAdapter } from "./read";
-import { eventsOf, hydrate, ownedBy } from "./read-shared";
+import {
+	eventsOf,
+	hydrate,
+	ownedBy,
+	paymentIntentAttemptSearch,
+} from "./read-shared";
 import type { RawRow, RelationDef } from "./read-shared";
 
 const ID_BATCH = 1000;
@@ -120,7 +125,8 @@ export const BILLING_RELATIONS = {
 		model: "payment_intents",
 		scope: ownedBy("invoice_id"),
 		columns: AMOUNT_COLUMNS,
-		search: ["phone_number", "provider_transaction_id", "description"],
+		search: ["description"],
+		searchExtra: paymentIntentAttemptSearch,
 		filters: { status: "status" },
 		rows: paymentIntentRows,
 	},
@@ -181,7 +187,8 @@ export const BILLING_RELATIONS = {
 		model: "payment_intents",
 		scope: ownedBy("subscription_id"),
 		columns: AMOUNT_COLUMNS,
-		search: ["phone_number", "provider_transaction_id", "description"],
+		search: ["description"],
+		searchExtra: paymentIntentAttemptSearch,
 		filters: { status: "status" },
 		rows: paymentIntentRows,
 	},

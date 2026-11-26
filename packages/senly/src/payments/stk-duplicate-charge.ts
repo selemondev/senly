@@ -156,27 +156,28 @@ export const bookStkDuplicateCharge = async (
 		},
 		{ receivedPayment: true },
 	);
-	const paymentIntent =
-		await internalAdapter.updatePaymentIntentStatusIfCurrent(
-			created.id,
-			BALANCE_FUNDING_SUCCEEDABLE_STATUSES,
-			{
-				status: PaymentIntentStatus.SUCCEEDED,
-				provider_transaction_id: charge.receiptNumber,
-				provider_metadata: { provider_receipt_number: charge.receiptNumber },
-				completed_at: now(),
-			},
-		);
-	if (!paymentIntent) {
+	const transitioned = await internalAdapter.updatePaymentIntentStatusIfCurrent(
+		created.id,
+		BALANCE_FUNDING_SUCCEEDABLE_STATUSES,
+		{
+			status: PaymentIntentStatus.SUCCEEDED,
+			completed_at: now(),
+		},
+	);
+	if (!transitioned) {
 		throw new Error(
 			`Duplicate-charge payment intent ${created.id} left REQUIRES_CONFIRMATION before it succeeded`,
 		);
 	}
 	await settleUnsolicitedAttempt(
 		{ adapter, internalAdapter },
-		paymentIntent,
+		transitioned,
 		charge.receiptNumber,
+		undefined,
+		{ providerMetadata: { provider_receipt_number: charge.receiptNumber } },
 	);
+	const paymentIntent =
+		(await internalAdapter.findPaymentIntentById(created.id)) ?? transitioned;
 
 	const { transaction, event: transactionEvent } =
 		await createStkPaymentTransaction(

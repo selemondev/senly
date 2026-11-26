@@ -150,20 +150,19 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const intentId = stripPrefix(intent.id);
 			await kit.pool.query(
 				`update payment_intents
-				   set status = 'PROCESSING', provider_transaction_id = $2,
-				       provider_metadata = $3::jsonb, updated_at = now()
+				   set status = 'PROCESSING', updated_at = now()
 				 where id = $1`,
-				[
-					intentId,
-					CHECKOUT,
-					JSON.stringify({
-						checkout_request_id: CHECKOUT,
-						merchant_request_id: "mr_PENDING_24H",
-					}),
-				],
+				[intentId],
 			);
 			const round = await seedStkRound(kit, intentId);
 			await seedStkPrompt(kit, intentId, CHECKOUT, { key: round });
+			await kit.pool.query(
+				`update payment_attempts set raw = coalesce(raw, '{}'::jsonb) || $2::jsonb where id = $1`,
+				[
+					stripPrefix(round),
+					JSON.stringify({ merchant_request_id: "mr_PENDING_24H" }),
+				],
+			);
 			await kit.pool.query(
 				"update payment_attempts set sent_at = now() where id = $1",
 				[stripPrefix(round)],
