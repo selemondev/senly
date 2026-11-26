@@ -576,9 +576,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 					]);
 					expect(
 						add.mock.calls.flatMap(([, job]) =>
-							job.type === "payment_initiation"
-								? [job.data.payment_intent_id]
-								: [],
+							job.type === "attempt_send" ? [job.data.attempt_id] : [],
 						),
 					).toHaveLength(1);
 				} finally {

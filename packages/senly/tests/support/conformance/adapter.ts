@@ -828,6 +828,27 @@ const oneEffectPerReferenceCase =
 		expect(provider.effects(kind)).toBe(1);
 	};
 
+const unrecognisedRefundCodeCase = (context: CaseContext) => async () => {
+	const { provider } = context;
+	const operation = onceOperations(context).find(
+		(candidate) => candidate.method === "refund.start",
+	);
+	if (operation === undefined) {
+		throw new Error("The adapter has no refund.start.");
+	}
+	const session = openSession(context);
+	provider.fault("unknown_code");
+	const outcome = await operation.run(
+		session.calls,
+		"conformance-refund-unrecognised-code",
+	);
+	provider.fault("none");
+	context.outcomes.push(outcome);
+
+	expect(countOf(session, "refund.start")).toBe(1);
+	expect(outcome.kind).toBe("outcome_unknown");
+};
+
 const sweep = async (context: CaseContext): Promise<string[]> => {
 	const { provider, network, adapter, harness } = context;
 	const defects: string[] = [];
@@ -1625,6 +1646,11 @@ export const adapterConformanceCases = (
 			name: "refund.start causes at most one provider effect per core reference",
 			enabled: adapter.refund !== undefined,
 			body: oneEffectPerReferenceCase("refund.start", "refund"),
+		},
+		{
+			name: "refund.start reports outcome_unknown for an unrecognised provider acknowledgement code",
+			enabled: adapter.refund !== undefined,
+			body: unrecognisedRefundCodeCase,
 		},
 		{
 			name: "payout.start causes at most one provider effect per core reference",

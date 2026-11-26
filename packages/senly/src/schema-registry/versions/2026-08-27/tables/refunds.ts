@@ -45,7 +45,23 @@ export const refundSchema = defineTable(
 			.default("PENDING")
 			.notNull(),
 		provider: column.string("provider", { length: 50 }).notNull(),
+		reference: column.string("reference", { length: 100 }),
 		providerReference: column.string("provider_reference", { length: 255 }),
+		sendStatus: column
+			.enum(
+				"send_status",
+				[
+					"not_sent",
+					"sent",
+					"outcome_unknown",
+					"answered",
+					"exhausted",
+				] as const,
+				{ enumName: "provider_request_status" },
+			)
+			.default("not_sent")
+			.notNull(),
+		sentAt: column.timestamptz("sent_at"),
 		providerMetadata: column.json("provider_metadata"),
 		idempotencyKey: column.string("idempotency_key", { length: 255 }),
 		lastError: column.json("last_error"),
@@ -81,6 +97,9 @@ export const refundSchema = defineTable(
 		refundsIdempotencyKeyIdxUnique: unique("refunds_idempotency_key_idx")
 			.on(table.idempotencyKey)
 			.when(table.idempotencyKey.isNotNull()),
+		refundsReferenceIdxUnique: unique("refunds_reference_idx")
+			.on(table.reference)
+			.when(table.reference.isNotNull()),
 		refundsProviderReferenceIdxUnique: unique("refunds_provider_reference_idx")
 			.on(table.providerReference)
 			.when(table.providerReference.isNotNull()),

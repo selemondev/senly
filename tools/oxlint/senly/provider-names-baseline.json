@@ -151,7 +151,6 @@
   "packages/senly/src/providers/reasons.ts": ["daraja", "mpesa", "shortcode"],
   "packages/senly/src/providers/types.ts": ["daraja", "shortcode"],
   "packages/senly/src/queue/queues/jobs.ts": ["c2b", "daraja", "stk"],
-  "packages/senly/src/queue/scheduler.ts": ["daraja"],
   "packages/senly/src/queue/workers/callback-intake.ts": ["c2b", "daraja"],
   "packages/senly/src/queue/workers/worker.config.ts": [
     "c2b",

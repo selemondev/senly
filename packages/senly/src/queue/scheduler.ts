@@ -1,9 +1,15 @@
-import { PULL_RECOVERY_SWEEP_EVERY_MS } from "../payments/pull-sweeper";
-import { isDarajaPullConfigured } from "../providers/daraja/utils";
+import type { ProviderRegistry } from "../payments/provider-registry";
 import type { InternalQueues } from "../types/queues.interface";
-import { enqueueWebhookReconciliation } from "./queues/jobs";
+import { enqueueWebhookReconciliation, observeJobId } from "./queues/jobs";
+
+export const RETIRED_PAYMENT_SCHEDULERS = [
+	"payment-status-poll",
+	"pull-recovery-sweep",
+] as const;
+
 export const registerScheduledJobs = async (
 	queues: InternalQueues,
+	paymentRegistry?: ProviderRegistry,
 ): Promise<void> => {
 	await queues.webhook.upsertJobScheduler(
 		"webhook-reconcile-pending",
@@ -158,13 +164,13 @@ export const registerScheduledJobs = async (
 	);
 
 	await queues.payment.upsertJobScheduler(
-		"payment-status-poll",
+		"attempt-sweep",
 		{
 			every: 30_000,
 		},
 		{
-			name: "poll-stuck-payments",
-			data: { type: "status_poll" },
+			name: "sweep-live-attempts",
+			data: { type: "attempt_sweep" },
 			opts: {
 				removeOnComplete: true,
 				removeOnFail: { count: 100 },
@@ -202,21 +208,37 @@ export const registerScheduledJobs = async (
 		},
 	);
 
-	if (isDarajaPullConfigured()) {
-		await queues.payment.upsertJobScheduler(
-			"pull-recovery-sweep",
-			{
-				every: PULL_RECOVERY_SWEEP_EVERY_MS,
-			},
-			{
-				name: "sweep-pulled-transactions",
-				data: { type: "pull_recovery_sweep" },
-				opts: {
-					removeOnComplete: true,
-					removeOnFail: { count: 100 },
-				},
-			},
-		);
+	if (paymentRegistry) {
+		for (const providerId of paymentRegistry.ids()) {
+			const adapter = paymentRegistry.adapter(providerId);
+			for (const stream of adapter.observe?.streams() ?? []) {
+				await queues.payment.upsertJobScheduler(
+					observeJobId(adapter.id, stream.id),
+					{
+						every: stream.idleEveryMs,
+					},
+					{
+						name: `observe-${adapter.id.toLowerCase()}-${stream.id}`,
+						data: {
+							type: "observe",
+							data: {
+								provider: adapter.id,
+								stream: stream.id,
+								network: stream.network,
+							},
+						},
+						opts: {
+							removeOnComplete: true,
+							removeOnFail: { count: 100 },
+						},
+					},
+				);
+			}
+		}
+	}
+
+	for (const retiredId of RETIRED_PAYMENT_SCHEDULERS) {
+		await queues.payment.removeJobScheduler(retiredId).catch(() => null);
 	}
 
 	await queues.payment.upsertJobScheduler(
@@ -342,6 +364,7 @@ export const registerScheduledJobs = async (
 
 export const removeScheduledJobs = async (
 	queues: InternalQueues,
+	paymentRegistry?: ProviderRegistry,
 ): Promise<void> => {
 	await queues.webhook.removeJobScheduler("webhook-reconcile-pending");
 	await queues.subscription.removeJobScheduler("subscription-renewal-check");
@@ -357,10 +380,21 @@ export const removeScheduledJobs = async (
 	await queues.subscription.removeJobScheduler("benefit-grant-expiry-sweep");
 	await queues.invoice.removeJobScheduler("invoice-auto-finalize-check");
 	await queues.invoice.removeJobScheduler("invoice-dunning-sweep");
+	await queues.payment.removeJobScheduler("attempt-sweep");
 	await queues.payment.removeJobScheduler("payment-status-poll");
 	await queues.payment.removeJobScheduler("refund-status-sweep");
 	await queues.payment.removeJobScheduler("payout-status-sweep");
 	await queues.payment.removeJobScheduler("pull-recovery-sweep");
+	if (paymentRegistry) {
+		for (const providerId of paymentRegistry.ids()) {
+			const adapter = paymentRegistry.adapter(providerId);
+			for (const stream of adapter.observe?.streams() ?? []) {
+				await queues.payment.removeJobScheduler(
+					observeJobId(adapter.id, stream.id),
+				);
+			}
+		}
+	}
 	await queues.payment.removeJobScheduler("ledger-conservation-check");
 	await queues.payment.removeJobScheduler("revenue-recognition-sweep");
 	await queues.payment.removeJobScheduler("checkout-session-expiry-sweep");

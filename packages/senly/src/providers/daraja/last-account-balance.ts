@@ -26,7 +26,8 @@ const lastBalanceSchema = z.object({
 
 export type LastAccountBalance = z.infer<typeof lastBalanceSchema>;
 
-const lastBalanceKey = (app: DarajaApp) => `daraja:account_balance:${app}`;
+const lastBalanceKey = (app: DarajaApp) =>
+	`provider:daraja:account_balance:${app}`;
 
 export const recordLastAccountBalance = async (
 	redis: Pick<RedisClient, "set">,

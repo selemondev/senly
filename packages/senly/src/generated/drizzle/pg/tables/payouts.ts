@@ -19,7 +19,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { payoutStatus } from "../enums";
+import { payoutStatus, providerRequestStatus } from "../enums";
 import { customerSchema } from "./customers";
 import { testClockSchema } from "./test-clocks";
 
@@ -47,6 +47,14 @@ export const payoutSchema: any = pgTable(
 		}).notNull(),
 		conversationId: varchar("conversation_id", { length: 100 }),
 		providerReference: varchar("provider_reference", { length: 255 }),
+		sendStatus: providerRequestStatus("send_status")
+			.notNull()
+			.default("not_sent"),
+		sentAt: timestamp("sent_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		fee: bigint("fee", { mode: "number" }),
 		providerMetadata: jsonb("provider_metadata"),
 		idempotencyKey: varchar("idempotency_key", { length: 255 }),

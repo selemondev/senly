@@ -5,7 +5,7 @@ import { now } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import type { ProviderTiming } from "@/core/payments/contract";
 import type { ProviderRegistry } from "@/core/payments/provider-registry";
-import { enqueueStkPromptChargeCheck } from "@/core/queue/queues/jobs";
+import { enqueueAttemptCheckJob } from "@/core/queue/queues/jobs";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
@@ -98,13 +98,12 @@ export const scheduleStkPromptChargeChecks = async (
 			) ?? stkPromptTiming();
 		const window = stkPromptWindow(attempt, timing);
 		if (!window) continue;
-		await enqueueStkPromptChargeCheck(
+		await enqueueAttemptCheckJob(
 			stores.internalQueues,
 			{
-				payment_intent_id: paid.id,
-				checkout_request_id: attempt.provider_reference,
-				provider_account_id: providerAccountId,
+				attempt_id: attempt.id,
 				attempt: 0,
+				network: attempt.network,
 			},
 			{ delay: Math.max(0, window.expires_at.getTime() - now().getTime()) },
 		);

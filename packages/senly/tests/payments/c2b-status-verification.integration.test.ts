@@ -34,9 +34,14 @@ import {
 	isC2BContradicted,
 	issueTransactionStatusQuery,
 	isTransactionStatusQueryUnavailable,
+	protectC2BConfirmation,
 	restoreC2BConfirmation,
 } from "@/core/providers/daraja/status-query";
-import { enqueueC2BTransactionStatusVerification } from "@/core/queue/queues/jobs";
+import type { C2BCallbackBody } from "@/core/providers/daraja/types";
+import {
+	enqueueC2BTransactionStatusVerification,
+	receiptVerifyJobId,
+} from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
@@ -131,6 +136,7 @@ describe.skipIf(skip !== null)(
 
 		beforeEach(async () => {
 			warn.mockClear();
+			postedConfirmations.clear();
 			await kit.reset();
 			await Promise.all(
 				Object.values(queues).map((queue) => queue.obliterate({ force: true })),
@@ -165,6 +171,8 @@ describe.skipIf(skip !== null)(
 			return { id: stripPrefix(invoice.id), number: rows[0]!.number };
 		};
 
+		const postedConfirmations = new Map<string, C2BCallbackBody>();
+
 		const callRoute = (endpoint: unknown, path: string, body: unknown) =>
 			(endpoint as (input: unknown) => Promise<unknown>)({
 				context,
@@ -184,26 +192,31 @@ describe.skipIf(skip !== null)(
 			transId: string,
 			billRef: string,
 			shillings: number,
-		) =>
-			callRoute(
+		) => {
+			const body: C2BCallbackBody = {
+				TransactionType: "Pay Bill",
+				TransID: transId,
+				TransTime: "20261105120000",
+				TransAmount: String(shillings),
+				BusinessShortCode: "600000",
+				BillRefNumber: billRef,
+				InvoiceNumber: "",
+				OrgAccountBalance: "",
+				ThirdPartyTransID: "",
+				MSISDN: "254700000001",
+				FirstName: "Wanjiru",
+				MiddleName: "",
+				LastName: "",
+			};
+			if (!postedConfirmations.has(transId)) {
+				postedConfirmations.set(transId, body);
+			}
+			return callRoute(
 				receiveDarajaC2BConfirmation(),
 				"/providers/daraja/c2b/confirmation",
-				{
-					TransactionType: "Pay Bill",
-					TransID: transId,
-					TransTime: "20261105120000",
-					TransAmount: String(shillings),
-					BusinessShortCode: "600000",
-					BillRefNumber: billRef,
-					InvoiceNumber: "",
-					OrgAccountBalance: "",
-					ThirdPartyTransID: "",
-					MSISDN: "254700000001",
-					FirstName: "Wanjiru",
-					MiddleName: "",
-					LastName: "",
-				},
+				body,
 			);
+		};
 
 		const statusResult = (
 			originator: string,
@@ -232,10 +245,29 @@ describe.skipIf(skip !== null)(
 		const deliverResult = (body: unknown) =>
 			callRoute(receiveDarajaCallback(), "/payment_intents/callback", body);
 
-		const queuedVerification = async (transId: string) => {
-			const job = await queues.payment.getJob(`c2b-status-verify-${transId}-1`);
-			expect(job?.data.type).toBe("c2b_transaction_status_verification");
-			return job!.data.data as C2BTransactionStatusVerificationJobData;
+		const queuedVerification = async (
+			transId: string,
+		): Promise<C2BTransactionStatusVerificationJobData> => {
+			const receipt =
+				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					"DARAJA",
+					transId,
+				);
+			expect(receipt).not.toBeNull();
+			expect(receipt!.id).not.toBe(transId);
+			const job = await queues.payment.getJob(receiptVerifyJobId(receipt!.id));
+			expect(job?.data.type).toBe("receipt_verify");
+			if (job?.data.type !== "receipt_verify") {
+				throw new Error("expected receipt_verify job");
+			}
+			expect(job.data.data.receipt_id).toBe(receipt!.id);
+			const rawBody = postedConfirmations.get(transId);
+			expect(rawBody).toBeDefined();
+			return {
+				transaction_id: transId,
+				attempt: job.data.data.attempt ?? 1,
+				confirmation: protectC2BConfirmation(rawBody!, context.secret),
+			};
 		};
 
 		const verify = (
@@ -446,12 +478,31 @@ describe.skipIf(skip !== null)(
 
 			const response = await confirmPaybill("QKNOCRED06", invoice.number, 50);
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "senly-initiator");
+			const storedReceipt =
+				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					"DARAJA",
+					"QKNOCRED06",
+				);
+			expect(storedReceipt).not.toBeNull();
+			expect(storedReceipt!.id).not.toBe("QKNOCRED06");
 			const reviewJob = await queues.payment.getJob(
-				`c2b-status-verify-QKNOCRED06-${C2B_STATUS_QUERY_AT_MS.length}`,
+				receiptVerifyJobId(storedReceipt!.id),
 			);
+			expect(reviewJob?.data.type).toBe("receipt_verify");
+			const reviewAttempt =
+				reviewJob?.data.type === "receipt_verify"
+					? reviewJob.data.data.attempt
+					: undefined;
+			expect(reviewAttempt).toBe(C2B_STATUS_QUERY_AT_MS.length);
 			const reviewOutcome = await verify(
-				// SAFETY: this job id belongs to a c2b_transaction_status_verification job.
-				reviewJob!.data.data as C2BTransactionStatusVerificationJobData,
+				{
+					transaction_id: "QKNOCRED06",
+					attempt: C2B_STATUS_QUERY_AT_MS.length,
+					confirmation: protectC2BConfirmation(
+						postedConfirmations.get("QKNOCRED06")!,
+						context.secret,
+					),
+				},
 				async () => "oc_unused",
 			);
 
@@ -977,24 +1028,28 @@ describe.skipIf(skip !== null)(
 			debitParty: string,
 		) => {
 			const invoice = await seedOpenInvoice(5_000);
+			const body: C2BCallbackBody = {
+				TransactionType: "Pay Bill",
+				TransID: transId,
+				TransTime: "20261105120000",
+				TransAmount: "50",
+				BusinessShortCode: "600000",
+				BillRefNumber: "NO-SUCH-REF",
+				InvoiceNumber: "",
+				OrgAccountBalance: "",
+				ThirdPartyTransID: "",
+				MSISDN: HASHED_PAYER,
+				FirstName: "",
+				MiddleName: "",
+				LastName: "",
+			};
+			if (!postedConfirmations.has(transId)) {
+				postedConfirmations.set(transId, body);
+			}
 			await callRoute(
 				receiveDarajaC2BConfirmation(),
 				"/providers/daraja/c2b/confirmation",
-				{
-					TransactionType: "Pay Bill",
-					TransID: transId,
-					TransTime: "20261105120000",
-					TransAmount: "50",
-					BusinessShortCode: "600000",
-					BillRefNumber: "NO-SUCH-REF",
-					InvoiceNumber: "",
-					OrgAccountBalance: "",
-					ThirdPartyTransID: "",
-					MSISDN: HASHED_PAYER,
-					FirstName: "",
-					MiddleName: "",
-					LastName: "",
-				},
+				body,
 			);
 			const job = await queuedVerification(transId);
 			await verify(job, async () => `oc_${transId}`);

@@ -284,19 +284,17 @@ describe("Daraja callback routes over HTTP", () => {
 			"createPaymentReceipt",
 		]);
 		expect(add).toHaveBeenCalledWith(
-			"payment:c2b_status_verify:DARAJA",
+			"payment:receipt_verify",
 			{
-				type: "c2b_transaction_status_verification",
+				type: "receipt_verify",
 				data: {
-					transaction_id: "RKTQDM7W6S",
+					receipt_id: "RKTQDM7W6S",
 					attempt: 1,
-					confirmation: expect.objectContaining({
-						TransID: "RKTQDM7W6S",
-						BillRefNumber: "INV-0008",
-					}),
+					flow: "UNSOLICITED",
+					network: undefined,
 				},
 			},
-			{ jobId: "c2b-status-verify-RKTQDM7W6S-1", delay: 30_000 },
+			{ jobId: "receipt-verify-rktqdm7w6s", delay: 30_000 },
 		);
 	});
 
@@ -340,21 +338,20 @@ describe("Daraja callback routes over HTTP", () => {
 		expect(response.status).toBe(200);
 		expect(withoutCallbackLog(calls).map((call) => call.method)).toEqual([
 			"findProviderEventRecord",
+			"findPaymentReceiptByProviderTransactionId",
 		]);
 		expect(add).toHaveBeenCalledWith(
-			"payment:c2b_verify:DARAJA",
+			"payment:receipt_verify",
 			{
-				type: "c2b_confirmation_verification",
+				type: "receipt_verify",
 				data: {
-					transaction_id: "RKTQDM7W6S",
-					transaction_time: "20191122063845",
-					amount: 1000,
-					business_short_code: SHORT_CODE,
-					bill_ref_number: "INV-0008",
+					receipt_id: "RKTQDM7W6S",
 					attempt: 0,
+					flow: "UNSOLICITED",
+					network: undefined,
 				},
 			},
-			{ jobId: "c2b-verify-RKTQDM7W6S-0" },
+			{ jobId: "receipt-verify-rktqdm7w6s" },
 		);
 	});
 

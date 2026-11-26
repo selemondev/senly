@@ -8,7 +8,7 @@ import type { RedisClient } from "@/core/types/redis";
 const RETIRED_REVERSAL_REQUEST_TTL_MS = 90 * 24 * 60 * 60_000;
 
 const retiredReversalRequestKey = (originatorConversationId: string) =>
-	`daraja:retired_reversal_request:${originatorConversationId}`;
+	`provider:daraja:retired_reversal_request:${originatorConversationId}`;
 
 const reversalRequestSchema = z.object({
 	originator_conversation_id: z.string().min(1),

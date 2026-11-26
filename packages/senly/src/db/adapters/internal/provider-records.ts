@@ -7,6 +7,7 @@ import {
 	providerCallbackResponse,
 	providerEventRecordResponse,
 } from "@/core/db/adapters/internal/responses/delivery";
+import type { StoredFacts } from "@/core/payments/contract";
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 
@@ -18,6 +19,7 @@ type ProviderRecordsMethodKeys =
 	| "updateProviderCallback"
 	| "findProviderCallbackById"
 	| "listProviderCallbacks"
+	| "listProviderCallbackFacts"
 	| "findQueueDownStkCallbackReceipts"
 	| "deleteProviderCallbacksBefore";
 
@@ -108,6 +110,21 @@ export const createProviderRecordsMethods = (
 					field: "payment_intent_id",
 					value: where.payment_intent_id,
 				});
+			if (where?.provider_reference)
+				filters.push({
+					field: "provider_reference",
+					value: where.provider_reference,
+				});
+			if (where?.receipt_number)
+				filters.push({
+					field: "receipt_number",
+					value: where.receipt_number,
+				});
+			if (where?.refund_id)
+				filters.push({
+					field: "refund_id",
+					value: where.refund_id,
+				});
 			if (where?.created_gte)
 				filters.push({
 					field: "created_at",
@@ -135,6 +152,54 @@ export const createProviderRecordsMethods = (
 				data: results.map(providerCallbackResponse),
 				has_more: hasMore,
 			};
+		},
+
+		listProviderCallbackFacts: async (where): Promise<StoredFacts[]> => {
+			const filters: Where[] = [];
+			if (where.payment_intent_id)
+				filters.push({
+					field: "payment_intent_id",
+					value: where.payment_intent_id,
+				});
+			if (where.provider_reference)
+				filters.push({
+					field: "provider_reference",
+					value: where.provider_reference,
+				});
+			if (where.receipt_number)
+				filters.push({
+					field: "receipt_number",
+					value: where.receipt_number,
+				});
+			if (where.refund_id)
+				filters.push({
+					field: "refund_id",
+					value: where.refund_id,
+				});
+			if (where.created_gte)
+				filters.push({
+					field: "created_at",
+					operator: "gte",
+					value: where.created_gte,
+				});
+			const rows = await findMany("provider_callbacks", filters, {
+				limit: 50,
+				sortBy: { field: "created_at", direction: "asc" },
+			});
+			return rows.map((row) => {
+				const facts: StoredFacts["facts"] = {
+					callback_kind: row.kind ?? "unknown",
+					callback_outcome: row.outcome,
+				};
+				if (row.provider_code !== null) facts.provider_code = row.provider_code;
+				if (row.receipt_number !== null) facts.receipt = row.receipt_number;
+				if (row.amount !== null) facts.amount = row.amount;
+				return {
+					route: row.route,
+					receivedAt: row.created_at,
+					facts,
+				};
+			});
 		},
 
 		findQueueDownStkCallbackReceipts: async (checkoutRequestId) => {

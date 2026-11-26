@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { ApiError } from "@senly/errors";
+import { ApiError } from "@senly/errors";
 import { LedgerAccount, PayoutStatus } from "@senly/shared";
 import {
 	afterAll,
@@ -18,9 +18,12 @@ import { cancelPayout, createPayout } from "@/core/api/routes/payouts/index";
 import { creditBalance, debitBalance } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { markPayoutInitiationFailed } from "@/core/payouts/initiation";
 import { handlePayoutResult } from "@/core/payouts/result";
+import { handlePayoutSend } from "@/core/queue/workers/neutral-payment-jobs";
 import type { RateLimiters } from "@/core/types/redis";
+import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import type { PayoutHarness } from "@/test-support/payout-harness";
 import {
@@ -341,6 +344,41 @@ describe.skipIf(skip !== null)(
 
 				expect(await balanceOf(customer.id)).toBe(FUNDED);
 				expect(await movements(body.id)).toHaveLength(2);
+			});
+
+			test("returns the reserved balance and emits payout.failed when neutral handlePayoutSend is refused", async () => {
+				const customer = await fundedCustomer();
+				const { body } = await create(customer.id);
+				await process(body.id);
+				expect(await balanceOf(customer.id)).toBe(FUNDED - PAYOUT);
+
+				h.client.b2cPayment.mockRejectedValueOnce(
+					new ApiError("Invalid amount", "invalid_amount", 400, {
+						provider_code: "400.002.02",
+					}),
+				);
+				const outcome = await handlePayoutSend(
+					{ payout_id: body.id },
+					{
+						context: {
+							...h.context,
+							paymentRegistry: new ProviderRegistry().register(h.darajaAdapter),
+						},
+						adapter: h.kit.adapter,
+						internalAdapter: h.kit.internalAdapter,
+						apiVersion: DEFAULT_VERSION,
+					},
+				);
+
+				expect(outcome.status).toBe("refused");
+				expect((await h.reload(body.id)).status).toBe(PayoutStatus.FAILED);
+				expect(await balanceOf(customer.id)).toBe(FUNDED);
+				expect(await movements(body.id)).toEqual([
+					{ type: "PAYOUT", amount: -PAYOUT },
+					{ type: "PAYOUT_RETURNED", amount: PAYOUT },
+				]);
+				expect(await h.eventTypes(body.id)).toContain("payout.failed");
+				expect(await invariants()).toEqual([]);
 			});
 		});
 

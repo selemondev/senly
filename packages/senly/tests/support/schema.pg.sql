@@ -70,6 +70,8 @@ create type "refund_reason" as enum ('REQUESTED_BY_CUSTOMER', 'DUPLICATE', 'FRAU
 
 create type "refund_status" as enum ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED', 'CANCELED');
 
+create type "provider_request_status" as enum ('not_sent', 'sent', 'outcome_unknown', 'answered', 'exhausted');
+
 create type "payout_status" as enum ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED', 'CANCELED');
 
 create type "ledger_account" as enum ('PROVIDER_CLEARING', 'CUSTOMER_RECEIVABLE', 'REVENUE', 'DEFERRED_REVENUE', 'REFUNDS_PAYABLE', 'CREDITS_LIABILITY', 'VAT_PAYABLE', 'CUSTOMER_BALANCE', 'PROVIDER_PAYOUT_FLOAT', 'PAYOUTS_PAYABLE', 'PROVIDER_FEES', 'ROUNDING_DIFFERENCES');
@@ -1377,7 +1379,10 @@ create table "refunds" (
   "reason" "refund_reason" not null default 'OTHER',
   "status" "refund_status" not null default 'PENDING',
   "provider" varchar(50) collate pg_catalog.ucs_basic not null,
+  "reference" varchar(100) collate pg_catalog.ucs_basic,
   "provider_reference" varchar(255) collate pg_catalog.ucs_basic,
+  "send_status" "provider_request_status" not null default 'not_sent',
+  "sent_at" timestamp(6) with time zone,
   "provider_metadata" jsonb,
   "idempotency_key" varchar(255) collate pg_catalog.ucs_basic,
   "last_error" jsonb,
@@ -1394,6 +1399,7 @@ create table "refunds" (
   constraint "refunds_succeeded_at_check" check ((("status" = 'SUCCEEDED') != true) OR (("succeeded_at" is not null))),
   constraint "refunds_failed_at_check" check ((("status" = 'FAILED') != true) OR (("failed_at" is not null))),
   constraint "refunds_canceled_at_check" check ((("status" = 'CANCELED') != true) OR (("canceled_at" is not null))),
+  constraint "senly_domain_cae93f1c" check ("sent_at" is null or (isfinite("sent_at") and "sent_at" >= '1000-01-01 00:00:00.000000+00' and "sent_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_27cbbcd5" check ("succeeded_at" is null or (isfinite("succeeded_at") and "succeeded_at" >= '1000-01-01 00:00:00.000000+00' and "succeeded_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_de722941" check ("failed_at" is null or (isfinite("failed_at") and "failed_at" >= '1000-01-01 00:00:00.000000+00' and "failed_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_819677f3" check ("canceled_at" is null or (isfinite("canceled_at") and "canceled_at" >= '1000-01-01 00:00:00.000000+00' and "canceled_at" <= '9999-12-31 23:59:59.499999+00')),
@@ -1410,6 +1416,8 @@ create index "refunds_status_idx" on "refunds" ("status", "created_at");
 create index "refunds_test_clock_idx" on "refunds" ("test_clock_id");
 
 create unique index "refunds_idempotency_key_idx" on "refunds" ("idempotency_key") where "idempotency_key" is not null;
+
+create unique index "refunds_reference_idx" on "refunds" ("reference") where "reference" is not null;
 
 create unique index "refunds_provider_reference_idx" on "refunds" ("provider_reference") where "provider_reference" is not null;
 
@@ -1430,6 +1438,8 @@ create table "payouts" (
   "originator_conversation_id" varchar(100) collate pg_catalog.ucs_basic not null,
   "conversation_id" varchar(100) collate pg_catalog.ucs_basic,
   "provider_reference" varchar(255) collate pg_catalog.ucs_basic,
+  "send_status" "provider_request_status" not null default 'not_sent',
+  "sent_at" timestamp(6) with time zone,
   "fee" bigint,
   "provider_metadata" jsonb,
   "idempotency_key" varchar(255) collate pg_catalog.ucs_basic,
@@ -1448,6 +1458,7 @@ create table "payouts" (
   constraint "payouts_succeeded_at_check" check ((("status" = 'SUCCEEDED') != true) OR (("succeeded_at" is not null))),
   constraint "payouts_failed_at_check" check ((("status" = 'FAILED') != true) OR (("failed_at" is not null))),
   constraint "payouts_canceled_at_check" check ((("status" = 'CANCELED') != true) OR (("canceled_at" is not null))),
+  constraint "senly_domain_094d6910" check ("sent_at" is null or (isfinite("sent_at") and "sent_at" >= '1000-01-01 00:00:00.000000+00' and "sent_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_3430bec9" check ("succeeded_at" is null or (isfinite("succeeded_at") and "succeeded_at" >= '1000-01-01 00:00:00.000000+00' and "succeeded_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_15701d3d" check ("failed_at" is null or (isfinite("failed_at") and "failed_at" >= '1000-01-01 00:00:00.000000+00' and "failed_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_34c988d7" check ("canceled_at" is null or (isfinite("canceled_at") and "canceled_at" >= '1000-01-01 00:00:00.000000+00' and "canceled_at" <= '9999-12-31 23:59:59.499999+00')),

@@ -1,6 +1,7 @@
 import type { CreditNoteReason, Currency } from "@senly/shared";
 import type { ConnectionOptions, Queue } from "bullmq";
 
+import type { AttemptFlow } from "../payments/contract";
 import type { SettleCheckCounts } from "../payments/settle-check";
 import type { ProtectedC2BConfirmation } from "../providers/daraja/status-query";
 import type { RetryClass } from "../subscriptions/retry-policy";
@@ -151,7 +152,70 @@ export interface StkPromptChargeCheckJobData {
 	stk_query_retries?: number;
 }
 
+export interface AttemptSendJobData {
+	attempt_id: string;
+	payment_intent_id?: string;
+	network?: string;
+}
+
+export interface AttemptCheckJobData {
+	attempt_id: string;
+	attempt?: number;
+	network?: string;
+}
+
+export interface AttemptExpireJobData {
+	attempt_id: string;
+	network?: string;
+}
+
+export interface ReceiptVerifyJobData {
+	receipt_id: string;
+	attempt?: number;
+	flow?: AttemptFlow;
+	network?: string;
+	callback?: PaymentCallbackJobData;
+}
+
+export interface ObserveJobData {
+	provider: string;
+	stream: string;
+	network?: string;
+}
+
+export interface RefundSendJobData {
+	refund_id: string;
+	network?: string;
+}
+
+export interface RefundCheckJobData {
+	refund_id: string;
+	attempt?: number;
+	network?: string;
+}
+
+export interface PayoutSendJobData {
+	payout_id: string;
+	network?: string;
+}
+
+export interface PayoutCheckJobData {
+	payout_id: string;
+	attempt?: number;
+	network?: string;
+}
+
 export type PaymentJobData =
+	| { type: "attempt_send"; data: AttemptSendJobData }
+	| { type: "attempt_check"; data: AttemptCheckJobData }
+	| { type: "attempt_expire"; data: AttemptExpireJobData }
+	| { type: "attempt_sweep" }
+	| { type: "receipt_verify"; data: ReceiptVerifyJobData }
+	| { type: "observe"; data: ObserveJobData }
+	| { type: "refund_send"; data: RefundSendJobData }
+	| { type: "refund_check"; data: RefundCheckJobData }
+	| { type: "payout_send"; data: PayoutSendJobData }
+	| { type: "payout_check"; data: PayoutCheckJobData }
 	| { type: "payment_initiation"; data: PaymentInitiationJobData }
 	| { type: "callback"; data: PaymentCallbackJobData }
 	| { type: "status_check"; data: PaymentStatusCheckJobData }

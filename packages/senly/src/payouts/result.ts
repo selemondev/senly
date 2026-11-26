@@ -445,6 +445,45 @@ const applyPayoutResult = async (
 	);
 };
 
+export const applyPayoutCheckOutcome = (
+	input: {
+		payoutId: string;
+		provider: string;
+		account: string;
+		eventId: string;
+		eventPayloadHash: string;
+		outcome: "succeeded" | "failed" | "expired" | "canceled";
+		providerCode?: string;
+		receipt?: string | null;
+		amount?: number;
+	},
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: string,
+) =>
+	handlePayoutResult(
+		{
+			payout_id: input.payoutId,
+			provider: input.provider,
+			provider_account_id: input.account,
+			provider_event_id: input.eventId,
+			provider_event_payload_hash: input.eventPayloadHash,
+			source: "status",
+			result_code:
+				input.outcome === "succeeded"
+					? 0
+					: (input.providerCode ?? input.outcome),
+			result_description: `Payout ${input.outcome}`,
+			provider_transaction_id: input.receipt ?? undefined,
+			paid_amount: input.amount,
+		},
+		context,
+		internalAdapter,
+		adapter,
+		apiVersion,
+	);
+
 export const handlePayoutResult = async (
 	data: PayoutResultJobData,
 	context: PaymentContext,

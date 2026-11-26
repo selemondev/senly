@@ -19,7 +19,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { refundReason, refundStatus } from "../enums";
+import { providerRequestStatus, refundReason, refundStatus } from "../enums";
 import { customerSchema } from "./customers";
 import { paymentIntentSchema } from "./invoices__payment-intents";
 import { testClockSchema } from "./test-clocks";
@@ -41,7 +41,16 @@ export const refundSchema: any = pgTable(
 		reason: refundReason("reason").notNull().default("OTHER"),
 		status: refundStatus("status").notNull().default("PENDING"),
 		provider: varchar("provider", { length: 50 }).notNull(),
+		reference: varchar("reference", { length: 100 }),
 		providerReference: varchar("provider_reference", { length: 255 }),
+		sendStatus: providerRequestStatus("send_status")
+			.notNull()
+			.default("not_sent"),
+		sentAt: timestamp("sent_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		providerMetadata: jsonb("provider_metadata"),
 		idempotencyKey: varchar("idempotency_key", { length: 255 }),
 		lastError: jsonb("last_error"),
@@ -106,6 +115,9 @@ export const refundSchema: any = pgTable(
 		uniqueIndex("refunds_idempotency_key_idx")
 			.on(table.idempotencyKey)
 			.where(sql.raw('"idempotency_key" IS NOT NULL')),
+		uniqueIndex("refunds_reference_idx")
+			.on(table.reference)
+			.where(sql.raw('"reference" IS NOT NULL')),
 		uniqueIndex("refunds_provider_reference_idx")
 			.on(table.providerReference)
 			.where(sql.raw('"provider_reference" IS NOT NULL')),

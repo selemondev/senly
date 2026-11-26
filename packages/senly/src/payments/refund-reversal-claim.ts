@@ -1,9 +1,10 @@
+import {
+	canTransitionProviderRequest,
+	type ProviderRequestEvent,
+	ProviderRequestStatus,
+	transitionProviderRequest,
+} from "@senly/machines";
 import { refundLifecycle } from "@senly/machines/refund/refund.transition.machine";
-import type {
-	RefundReversalEvent,
-	RefundReversalState,
-} from "@senly/machines/refund_reversal/refund_reversal.machine";
-import { refundReversalLifecycle } from "@senly/machines/refund_reversal/refund_reversal.transition.machine";
 import { EventsEnum, RefundStatus } from "@senly/shared";
 import * as z from "zod";
 
@@ -227,6 +228,164 @@ const unconfirmedErrorSchema = z.object({
 	code: z.literal("reversal_unconfirmed"),
 });
 
+export type RefundReversalState =
+	| "not_processing"
+	| "unsent"
+	| "awaiting_receipt"
+	| "requested"
+	| "outcome_unknown"
+	| "unconfirmed"
+	| "acknowledged"
+	| "reconciliation_pending"
+	| "claimed_by_another_refund";
+
+export type RefundReversalEvent =
+	| { type: "PROCESS" }
+	| { type: "WAIT_FOR_RECEIPT" }
+	| { type: "REQUEST" }
+	| { type: "FAIL_UNSENT" }
+	| { type: "ACK" }
+	| { type: "REJECT" }
+	| { type: "RELEASE" }
+	| { type: "OUTCOME_UNKNOWN" }
+	| { type: "FLAG_UNCONFIRMED" }
+	| { type: "RESULT_NOT_RECEIVED" };
+
+const toProviderRequestStatus = (
+	state: RefundReversalState,
+): ProviderRequestStatus | null => {
+	switch (state) {
+		case "unsent":
+		case "awaiting_receipt":
+			return ProviderRequestStatus.NOT_SENT;
+		case "requested":
+			return ProviderRequestStatus.SENT;
+		case "outcome_unknown":
+		case "unconfirmed":
+			return ProviderRequestStatus.OUTCOME_UNKNOWN;
+		case "acknowledged":
+		case "reconciliation_pending":
+		case "claimed_by_another_refund":
+			return ProviderRequestStatus.ANSWERED;
+		case "not_processing":
+			return null;
+	}
+};
+
+const toProviderRequestEvent = (
+	event: RefundReversalEvent,
+): ProviderRequestEvent | null => {
+	switch (event.type) {
+		case "REQUEST":
+			return { type: "SEND" };
+		case "ACK":
+		case "REJECT":
+			return { type: "ANSWER" };
+		case "RELEASE":
+			return { type: "RELEASE" };
+		case "OUTCOME_UNKNOWN":
+			return { type: "OUTCOME_UNKNOWN" };
+		case "FAIL_UNSENT":
+			return { type: "EXHAUST" };
+		case "PROCESS":
+		case "WAIT_FOR_RECEIPT":
+		case "FLAG_UNCONFIRMED":
+		case "RESULT_NOT_RECEIVED":
+			return null;
+	}
+};
+
+export const canTransitionRefundReversalState = (
+	state: RefundReversalState,
+	event: RefundReversalEvent,
+): boolean => {
+	switch (event.type) {
+		case "PROCESS":
+			return state === "not_processing";
+		case "WAIT_FOR_RECEIPT":
+			return state === "unsent" || state === "awaiting_receipt";
+		case "FLAG_UNCONFIRMED":
+			return state === "requested" || state === "outcome_unknown";
+		case "RESULT_NOT_RECEIVED":
+			return (
+				state === "acknowledged" ||
+				state === "reconciliation_pending" ||
+				state === "claimed_by_another_refund"
+			);
+		case "RELEASE":
+			return state === "requested" || state === "unconfirmed";
+		default: {
+			const status = toProviderRequestStatus(state);
+			const mapped = toProviderRequestEvent(event);
+			if (status === null || mapped === null) return false;
+			return canTransitionProviderRequest(status, mapped);
+		}
+	}
+};
+
+const nextRefundReversalState = (
+	state: RefundReversalState,
+	event: RefundReversalEvent,
+): RefundReversalState => {
+	switch (event.type) {
+		case "PROCESS":
+		case "RELEASE":
+			return "unsent";
+		case "WAIT_FOR_RECEIPT":
+			return "awaiting_receipt";
+		case "REQUEST":
+			return "requested";
+		case "FAIL_UNSENT":
+		case "REJECT":
+			return "not_processing";
+		case "ACK":
+			return state === "unconfirmed"
+				? "reconciliation_pending"
+				: "acknowledged";
+		case "OUTCOME_UNKNOWN":
+			return "outcome_unknown";
+		case "FLAG_UNCONFIRMED":
+			return "unconfirmed";
+		case "RESULT_NOT_RECEIVED":
+			return state === "claimed_by_another_refund"
+				? "claimed_by_another_refund"
+				: "reconciliation_pending";
+	}
+};
+
+type ProviderRequestPatch = {
+	send_status?: ProviderRequestStatus;
+	sent_at?: Date | null;
+};
+
+const sendStatusPatchForReversalEvent = (
+	state: RefundReversalState,
+	event: RefundReversalEvent,
+): ProviderRequestPatch => {
+	const patch: ProviderRequestPatch = {};
+	const current = toProviderRequestStatus(state);
+	const mapped = toProviderRequestEvent(event);
+	if (
+		current !== null &&
+		mapped !== null &&
+		canTransitionProviderRequest(current, mapped)
+	) {
+		const next = transitionProviderRequest(current, mapped);
+		patch.send_status = next;
+		if (next === ProviderRequestStatus.SENT) {
+			patch.sent_at = realClock.now();
+		} else if (next === ProviderRequestStatus.NOT_SENT) {
+			patch.sent_at = null;
+		}
+		return patch;
+	}
+	if (event.type === "RELEASE" && state === "unconfirmed") {
+		patch.send_status = ProviderRequestStatus.NOT_SENT;
+		patch.sent_at = null;
+	}
+	return patch;
+};
+
 export const reversalSendState = (
 	refund: Pick<
 		RefundResponse,
@@ -285,12 +444,13 @@ export const changeReversalUnderLock = (
 				return null;
 			}
 			const state = reversalSendState(current);
-			if (!refundReversalLifecycle.can(state, event)) return null;
-			const data = change(
-				current,
-				refundReversalLifecycle.transition(state, event),
-			);
-			return data ? internalAdapter.updateRefund(refundId, data) : null;
+			if (!canTransitionRefundReversalState(state, event)) return null;
+			const data = change(current, nextRefundReversalState(state, event));
+			if (!data) return null;
+			return internalAdapter.updateRefund(refundId, {
+				...sendStatusPatchForReversalEvent(state, event),
+				...data,
+			});
 		},
 		{ requireTransaction: true },
 	);
@@ -464,6 +624,7 @@ export const failUnsentRefund = (
 				FAILABLE_REFUND_STATUSES,
 				{
 					status: RefundStatus.FAILED,
+					send_status: ProviderRequestStatus.EXHAUSTED,
 					failed_at: now(),
 					last_error: lastError,
 					provider_reference: options.provider_reference,
@@ -569,8 +730,10 @@ const isUnconfirmedReversal = (refund: RefundResponse, nowMs: number) => {
 	const requestedAt =
 		sendState(refund)[REVERSAL_REQUESTED_AT] ?? refund.created_at * 1000;
 	return (
-		refundReversalLifecycle.can(reversalSendState(refund), FLAG_UNCONFIRMED) &&
-		nowMs - requestedAt >= REVERSAL_UNCONFIRMED_AFTER_MS
+		canTransitionRefundReversalState(
+			reversalSendState(refund),
+			FLAG_UNCONFIRMED,
+		) && nowMs - requestedAt >= REVERSAL_UNCONFIRMED_AFTER_MS
 	);
 };
 

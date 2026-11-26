@@ -1,3 +1,8 @@
+import type { Currency } from "@senly/shared";
+import * as z from "zod";
+
+import { openSecret } from "@/core/security/secret-box";
+
 import { networkVariables } from "./activation";
 import type { createDarajaTwin, DarajaTwinInput } from "./daraja/twin";
 import { invalidVariable } from "./reasons";
@@ -328,6 +333,241 @@ export const RESERVED_PROVIDER_SLUGS: readonly string[] = [
 ];
 
 export const PROVIDER_CATALOG: Catalog = [darajaCatalogEntry];
+
+export type LegacyProviderJobRole =
+	| "confirmation_verify"
+	| "receipt_verify"
+	| "prompt_charge_check";
+
+export interface UnsealedConfirmation {
+	transactionId: string;
+	transactionTime: string;
+	recordedAtSeconds: number;
+	amount: number;
+	receiverAccountId: string;
+	paymentReference: string;
+	payerPhoneNumber: string | null;
+	payerFirstName: string | null;
+	payerMiddleName: string | null;
+	payerLastName: string | null;
+}
+
+export interface LegacyProviderQueueSpec {
+	readonly providerId: string;
+	readonly networkId: string;
+	readonly assetId: string;
+	readonly currency: Currency;
+	readonly jobRoles: Readonly<Record<string, LegacyProviderJobRole>>;
+	readonly redisScanPatterns: readonly string[];
+	readonly mapRedisKey: (key: string) => string | null;
+	readonly unsealConfirmation: (
+		rawPayloadJson: string,
+		instanceSecret: string,
+		fallbackNowMs: number,
+		logger?: {
+			warn: (
+				message: string,
+				fields?: { transactionId?: string; error?: { message: string } },
+			) => void;
+		},
+	) => UnsealedConfirmation | null;
+}
+
+const DARAJA_LEGACY_JOB_ROLES = {
+	c2b_confirmation_verification: "confirmation_verify",
+	c2b_transaction_status_verification: "confirmation_verify",
+	c2b_held_confirmation: "confirmation_verify",
+	stk_receipt_verification: "receipt_verify",
+	stk_prompt_charge_check: "prompt_charge_check",
+} as const satisfies Readonly<Record<string, LegacyProviderJobRole>>;
+
+const DARAJA_REDIS_COPY_PREFIXES = [
+	"daraja:issued_request:",
+	"daraja:txn_status_query:",
+	"daraja:retired_reversal_request:",
+	"daraja:stk_receipt_contradicted:",
+	"daraja:c2b_contradicted:",
+	"daraja:c2b_conflicting:",
+	"daraja:oauth:",
+	"daraja:account_balance:",
+] as const;
+
+const DARAJA_REDIS_SKIP_PREFIXES = [
+	"daraja:c2b_validation_binding:",
+	"daraja:c2b_confirmation_binding:",
+] as const;
+
+export const darajaCacheKeyForLegacy = (key: string): string | null => {
+	const prefixIdx = key.indexOf("daraja:");
+	if (prefixIdx === -1) return null;
+	const leading = key.slice(0, prefixIdx);
+	const bare = key.slice(prefixIdx);
+	if (DARAJA_REDIS_SKIP_PREFIXES.some((skipped) => bare.startsWith(skipped))) {
+		return null;
+	}
+	if (!DARAJA_REDIS_COPY_PREFIXES.some((allowed) => bare.startsWith(allowed))) {
+		return null;
+	}
+	return `${leading}provider:${bare}`;
+};
+
+const legacyAmountSchema = z.union([
+	z
+		.number()
+		.refine(Number.isFinite)
+		.transform((value) => Math.round(value)),
+	z
+		.string()
+		.transform((value) => Number(value))
+		.refine(Number.isFinite)
+		.transform((value) => Math.round(value * 100)),
+]);
+
+const parseLegacyAmountToMinor = (raw: number | string | undefined): number => {
+	const parsed = legacyAmountSchema.safeParse(raw);
+	return parsed.success ? parsed.data : 0;
+};
+
+const legacyConfirmationInnerSchema = z.object({
+	TransID: z.string().optional(),
+	TransTime: z.string().optional(),
+	TransAmount: z.union([z.number(), z.string()]).optional(),
+	BusinessShortCode: z.string().optional(),
+	BillRefNumber: z.string().optional(),
+	MSISDN: z.string().optional(),
+	msisdn_sealed: z.string().optional(),
+	FirstName: z.string().optional(),
+	MiddleName: z.string().optional(),
+	LastName: z.string().optional(),
+});
+
+const legacyConfirmationDataSchema = z.object({
+	confirmation: legacyConfirmationInnerSchema.optional(),
+	transaction_id: z.string().optional(),
+	transaction_time: z.string().optional(),
+	amount: z.union([z.number(), z.string()]).optional(),
+	business_short_code: z.string().optional(),
+	bill_ref_number: z.string().optional(),
+});
+
+const parseDarajaDigitsTimestamp = (timestamp: string): number | null => {
+	if (!/^\d{14}$/.test(timestamp)) return null;
+	const year = Number(timestamp.slice(0, 4));
+	const month = Number(timestamp.slice(4, 6)) - 1;
+	const day = Number(timestamp.slice(6, 8));
+	const hour = Number(timestamp.slice(8, 10));
+	const minute = Number(timestamp.slice(10, 12));
+	const second = Number(timestamp.slice(12, 14));
+	const ms = Date.UTC(year, month, day, hour - 3, minute, second);
+	return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+};
+
+const toLegacyRecordedSeconds = (
+	timestamp: string,
+	fallbackNowMs: number,
+): number => {
+	const digits = parseDarajaDigitsTimestamp(timestamp);
+	if (digits !== null) return digits;
+	const iso = Date.parse(timestamp);
+	if (Number.isFinite(iso)) return Math.floor(iso / 1000);
+	return Math.floor(fallbackNowMs / 1000);
+};
+
+const nonEmptyOrNull = (value: string | undefined): string | null =>
+	value && value !== "" ? value : null;
+
+const darajaLegacyQueueSpec: LegacyProviderQueueSpec = {
+	providerId: "DARAJA",
+	networkId: DARAJA_CATALOG_NETWORK.id,
+	assetId: "KES",
+	// SAFETY: Daraja catalog asset unit is always a supported Currency code.
+	currency: DARAJA_CATALOG_NETWORK.assets[0]!.unit as Currency,
+	jobRoles: DARAJA_LEGACY_JOB_ROLES,
+	redisScanPatterns: ["*daraja:*"],
+	mapRedisKey: darajaCacheKeyForLegacy,
+	unsealConfirmation: (
+		rawPayloadJson,
+		instanceSecret,
+		fallbackNowMs,
+		logger,
+	) => {
+		let decoded: ReturnType<typeof JSON.parse>;
+		try {
+			decoded = JSON.parse(rawPayloadJson);
+		} catch {
+			return null;
+		}
+		const parsed = legacyConfirmationDataSchema.safeParse(decoded);
+		if (!parsed.success) return null;
+		const payload = parsed.data;
+		const conf = payload.confirmation;
+		if (conf) {
+			let payerPhone = nonEmptyOrNull(conf.MSISDN);
+			if (conf.msisdn_sealed && conf.msisdn_sealed !== "") {
+				try {
+					payerPhone = openSecret(conf.msisdn_sealed, instanceSecret);
+				} catch (error) {
+					logger?.warn(
+						"Legacy confirmation payer could not be unsealed with the current instance secret",
+						{
+							transactionId: conf.TransID,
+							error: {
+								message: error instanceof Error ? error.message : String(error),
+							},
+						},
+					);
+					payerPhone = null;
+				}
+			}
+			const transactionId =
+				nonEmptyOrNull(payload.transaction_id) ?? nonEmptyOrNull(conf.TransID);
+			if (!transactionId) return null;
+			const transactionTime = conf.TransTime ?? "";
+			return {
+				transactionId,
+				transactionTime,
+				recordedAtSeconds: toLegacyRecordedSeconds(
+					transactionTime,
+					fallbackNowMs,
+				),
+				amount: parseLegacyAmountToMinor(conf.TransAmount),
+				receiverAccountId: conf.BusinessShortCode ?? "",
+				paymentReference: nonEmptyOrNull(conf.BillRefNumber) ?? transactionId,
+				payerPhoneNumber: payerPhone,
+				payerFirstName: nonEmptyOrNull(conf.FirstName),
+				payerMiddleName: nonEmptyOrNull(conf.MiddleName),
+				payerLastName: nonEmptyOrNull(conf.LastName),
+			};
+		}
+
+		const transactionId = nonEmptyOrNull(payload.transaction_id);
+		if (!transactionId) return null;
+		const transactionTime = payload.transaction_time ?? "";
+		return {
+			transactionId,
+			transactionTime,
+			recordedAtSeconds: toLegacyRecordedSeconds(
+				transactionTime,
+				fallbackNowMs,
+			),
+			amount: parseLegacyAmountToMinor(payload.amount),
+			receiverAccountId: payload.business_short_code ?? "",
+			paymentReference:
+				nonEmptyOrNull(payload.bill_ref_number) ?? transactionId,
+			payerPhoneNumber: null,
+			payerFirstName: null,
+			payerMiddleName: null,
+			payerLastName: null,
+		};
+	},
+};
+
+export const LEGACY_PROVIDER_QUEUE_SPECS: readonly LegacyProviderQueueSpec[] = [
+	darajaLegacyQueueSpec,
+];
+
+export const ALL_LEGACY_PROVIDER_JOB_TYPES: readonly string[] =
+	LEGACY_PROVIDER_QUEUE_SPECS.flatMap((spec) => Object.keys(spec.jobRoles));
 
 /** Lists every payment provider Senly can activate: its networks, environment variable names with their secret marks, and optional packages. */
 export const describeProviders = (): readonly ProviderDescription[] =>

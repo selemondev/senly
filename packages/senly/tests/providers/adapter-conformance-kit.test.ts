@@ -175,4 +175,37 @@ describe("adapter conformance kit", () => {
 			"I1_CONSERVATION",
 		);
 	});
+
+	test("fails an adapter that reports an unrecognised refund acknowledgement code as refused", async () => {
+		const refusingUnknown: AdapterConformanceHarness = {
+			...darajaConformanceHarness,
+			create: () => {
+				const { adapter, provider } = darajaConformanceHarness.create();
+				const refund = adapter.refund;
+				if (refund === undefined) {
+					throw new Error("The harness has no refund port.");
+				}
+				return {
+					adapter: {
+						...adapter,
+						refund: {
+							...refund,
+							start: async () => ({
+								kind: "refused",
+								providerCode: "99999",
+							}),
+						},
+					},
+					provider,
+				};
+			},
+		};
+
+		await expect(
+			runCase(
+				refusingUnknown,
+				"refund.start reports outcome_unknown for an unrecognised",
+			),
+		).rejects.toThrow();
+	});
 });

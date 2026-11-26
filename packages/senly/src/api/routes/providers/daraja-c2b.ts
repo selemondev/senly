@@ -143,11 +143,7 @@ import {
 	isDarajaPullConfigured,
 	isDarajaTransactionStatusConfigured,
 } from "@/core/providers/daraja/utils";
-import {
-	enqueueC2BConfirmationVerification,
-	enqueueC2BTransactionStatusVerification,
-	enqueueHeldC2BConfirmation,
-} from "@/core/queue/queues/jobs";
+import { enqueueReceiptVerifyJob } from "@/core/queue/queues/jobs";
 import type {
 	InvoiceResponse,
 	PaymentIntentResponse,
@@ -1848,36 +1844,63 @@ const relabelUnverifiedC2BReceipt = async (
 	);
 };
 
+const recordUnverifiedC2BConfirmationWithReceipt = async (
+	ctx: GenericEndpointContext,
+	body: C2BCallbackBody,
+	reason: UnverifiedC2BReason,
+	confirmations: C2BConflictEvidence[] = [],
+): Promise<{
+	status: "stored" | "duplicate";
+	receipt: PaymentReceiptRecord | null;
+}> => {
+	const result = await processC2BConfirmation(ctx.context, body, {
+		holdForVerification: true,
+	});
+	const receipt = buildC2BReceiptInput(ctx.context.secret, result, body);
+	try {
+		const change = await atomicStateChange(
+			ctx.context.adapter,
+			ctx.context.internalAdapter,
+			{
+				execute: () =>
+					ctx.context.internalAdapter.createPaymentReceipt({
+						...receipt,
+						raw_payload: {
+							...receipt.raw_payload,
+							verification: c2bVerificationMarker(reason, confirmations),
+						},
+					}),
+				event: () => null,
+			},
+		);
+		return { status: "stored", receipt: change.result };
+	} catch (error) {
+		if (!isUniqueConstraintViolation(error)) {
+			throw error;
+		}
+		await relabelUnverifiedC2BReceipt(ctx, body.TransID, reason, confirmations);
+		const existing =
+			await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
+				"DARAJA",
+				body.TransID,
+			);
+		return { status: "duplicate", receipt: existing };
+	}
+};
+
 export const recordUnverifiedC2BConfirmation = async (
 	ctx: GenericEndpointContext,
 	body: C2BCallbackBody,
 	reason: UnverifiedC2BReason,
 	confirmations: C2BConflictEvidence[] = [],
 ): Promise<"stored" | "duplicate"> => {
-	const result = await processC2BConfirmation(ctx.context, body, {
-		holdForVerification: true,
-	});
-	const receipt = buildC2BReceiptInput(ctx.context.secret, result, body);
-	try {
-		await atomicStateChange(ctx.context.adapter, ctx.context.internalAdapter, {
-			execute: () =>
-				ctx.context.internalAdapter.createPaymentReceipt({
-					...receipt,
-					raw_payload: {
-						...receipt.raw_payload,
-						verification: c2bVerificationMarker(reason, confirmations),
-					},
-				}),
-			event: () => null,
-		});
-	} catch (error) {
-		if (!isUniqueConstraintViolation(error)) {
-			throw error;
-		}
-		await relabelUnverifiedC2BReceipt(ctx, body.TransID, reason, confirmations);
-		return "duplicate";
-	}
-	return "stored";
+	const outcome = await recordUnverifiedC2BConfirmationWithReceipt(
+		ctx,
+		body,
+		reason,
+		confirmations,
+	);
+	return outcome.status;
 };
 
 export const isC2BReceiptSettled = async (
@@ -1905,20 +1928,29 @@ export const recoverPulledC2BTransaction = (
 		foldSettleChecks([{ source: "pull", outcome: "confirmed" }]),
 	);
 
-const scheduleUnverifiedReceiptReview = (
+const scheduleUnverifiedReceiptReview = async (
+	ctx: GenericEndpointContext,
 	queues: InternalQueues,
 	transactionId: string,
 	confirmation: ProtectedC2BConfirmation,
-) =>
-	enqueueC2BTransactionStatusVerification(
+) => {
+	const existing =
+		await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
+			"DARAJA",
+			transactionId,
+		);
+	const receiptId = existing?.id ?? transactionId;
+	return enqueueReceiptVerifyJob(
 		queues,
 		{
-			transaction_id: transactionId,
+			receipt_id: receiptId,
 			attempt: UNVERIFIED_REVIEW_ATTEMPT,
-			confirmation,
+			flow: "UNSOLICITED",
+			network: existing?.network,
 		},
 		{ delay: FINAL_CHECK_AT_MS },
 	);
+};
 
 export const settleHeldC2BConfirmation = async (
 	ctx: GenericEndpointContext,
@@ -1930,9 +1962,6 @@ export const settleHeldC2BConfirmation = async (
 		ctx.context.secret,
 		ctx.context.logger,
 	);
-	const providerCallbackField = held.provider_callback_id
-		? { provider_callback_id: held.provider_callback_id }
-		: {};
 	const callback = parseC2BCallbackBody(body);
 	if (callback.business_short_code !== darajaPaybillShortCode()) {
 		await recordCallbackOutcome(ctx.context, held.provider_callback_id, {
@@ -1955,29 +1984,35 @@ export const settleHeldC2BConfirmation = async (
 		});
 		return "duplicate";
 	}
+	const ensureReceiptId = async (): Promise<string> => {
+		if (receipt) return receipt.id;
+		const recorded = await recordUnverifiedC2BConfirmationWithReceipt(
+			ctx,
+			body,
+			"no_transaction_status_result",
+		);
+		return recorded.receipt?.id ?? held.transaction_id;
+	};
 	if (
 		c2bConfirmationVerification() === "pull" &&
 		!isBeyondPullLookback(callback.transaction_time, now().getTime())
 	) {
-		await enqueueC2BConfirmationVerification(queues, {
-			transaction_id: callback.transaction_id,
-			transaction_time: callback.transaction_time,
-			amount: callback.transaction_amount,
-			business_short_code: callback.business_short_code,
-			bill_ref_number: callback.bill_ref_number,
+		await enqueueReceiptVerifyJob(queues, {
+			receipt_id: await ensureReceiptId(),
 			attempt: 0,
-			...providerCallbackField,
+			flow: "UNSOLICITED",
+			network: receipt?.network,
 		});
 		return "verifying";
 	}
 	if (isDarajaTransactionStatusConfigured()) {
-		await enqueueC2BTransactionStatusVerification(
+		await enqueueReceiptVerifyJob(
 			queues,
 			{
-				transaction_id: held.transaction_id,
+				receipt_id: await ensureReceiptId(),
 				attempt: 1,
-				confirmation: held.confirmation,
-				...providerCallbackField,
+				flow: "UNSOLICITED",
+				network: receipt?.network,
 			},
 			{ delay: C2B_STATUS_QUERY_AT_MS[1] },
 		);
@@ -1985,6 +2020,7 @@ export const settleHeldC2BConfirmation = async (
 	}
 	await recordUnverifiedC2BConfirmation(ctx, body, "verification_unavailable");
 	await scheduleUnverifiedReceiptReview(
+		ctx,
 		queues,
 		held.transaction_id,
 		held.confirmation,
@@ -2442,13 +2478,11 @@ export const receiveDarajaC2BConfirmation = () =>
 								);
 							} else {
 								if (queues && receipt && !isReceiptSettled(receipt)) {
-									await enqueueHeldC2BConfirmation(queues, {
-										transaction_id: result.callback.transaction_id,
-										confirmation: protectC2BConfirmation(
-											confirmation,
-											ctx.context.secret,
-										),
-										...providerCallbackField,
+									await enqueueReceiptVerifyJob(queues, {
+										receipt_id: receipt.id,
+										attempt: 0,
+										flow: "UNSOLICITED",
+										network: receipt.network,
 									});
 								}
 								callbackOutcome = {
@@ -2475,19 +2509,33 @@ export const receiveDarajaC2BConfirmation = () =>
 									"Daraja C2B confirmation awaits Pull verification but no queue is configured; only the Pull sweep can settle it",
 								);
 							} else if (verifyWithPull && ctx.context.internalQueues) {
-								const queuedVerification =
-									await enqueueC2BConfirmationVerification(
-										ctx.context.internalQueues,
-										{
-											transaction_id: result.callback.transaction_id,
-											transaction_time: result.callback.transaction_time,
-											amount: result.callback.transaction_amount,
-											business_short_code: result.callback.business_short_code,
-											bill_ref_number: result.callback.bill_ref_number,
-											attempt: 0,
-											...providerCallbackField,
-										},
-									);
+								let pullReceipt = ctx.context.adapter
+									? await ctx.context.internalAdapter
+											.findPaymentReceiptByProviderTransactionId(
+												"DARAJA",
+												result.callback.transaction_id,
+											)
+											.catch(() => null)
+									: null;
+								if (!pullReceipt && ctx.context.adapter) {
+									const recorded =
+										await recordUnverifiedC2BConfirmationWithReceipt(
+											call,
+											c2bCallbackSchema.parse(body),
+											"no_transaction_status_result",
+										).catch(() => null);
+									pullReceipt = recorded?.receipt ?? null;
+								}
+								const queuedVerification = await enqueueReceiptVerifyJob(
+									ctx.context.internalQueues,
+									{
+										receipt_id:
+											pullReceipt?.id ?? result.callback.transaction_id,
+										attempt: 0,
+										flow: "UNSOLICITED",
+										network: pullReceipt?.network,
+									},
+								);
 								await recordRepeatedDelivery(
 									ctx.context,
 									ctx.context.internalQueues.payment,
@@ -2537,6 +2585,7 @@ export const receiveDarajaC2BConfirmation = () =>
 										"verification_unavailable",
 									);
 									await scheduleUnverifiedReceiptReview(
+										call,
 										ctx.context.internalQueues,
 										result.callback.transaction_id,
 										protectC2BConfirmation(
@@ -2580,29 +2629,27 @@ export const receiveDarajaC2BConfirmation = () =>
 											payment_intent_id: receipt.payment_intent_id ?? undefined,
 										};
 									}
-									if (!receipt) {
-										await recordUnverifiedC2BConfirmation(
-											call,
-											c2bCallbackSchema.parse(body),
-											"no_transaction_status_result",
-										);
+									let targetReceipt = receipt;
+									if (!targetReceipt) {
+										const recorded =
+											await recordUnverifiedC2BConfirmationWithReceipt(
+												call,
+												c2bCallbackSchema.parse(body),
+												"no_transaction_status_result",
+											);
+										targetReceipt = recorded.receipt;
 									}
-									const queuedStatusCheck =
-										await enqueueC2BTransactionStatusVerification(
-											ctx.context.internalQueues,
-											{
-												transaction_id: result.callback.transaction_id,
-												attempt: 1,
-												confirmation: protectC2BConfirmation(
-													c2bCallbackSchema.parse(body),
-													ctx.context.secret,
-												),
-												provider_callback_id: alreadySettled
-													? undefined
-													: (log.id ?? undefined),
-											},
-											{ delay: C2B_STATUS_QUERY_AT_MS[1] },
-										);
+									const queuedStatusCheck = await enqueueReceiptVerifyJob(
+										ctx.context.internalQueues,
+										{
+											receipt_id:
+												targetReceipt?.id ?? result.callback.transaction_id,
+											attempt: 1,
+											flow: "UNSOLICITED",
+											network: targetReceipt?.network,
+										},
+										{ delay: C2B_STATUS_QUERY_AT_MS[1] },
+									);
 									await recordRepeatedDelivery(
 										ctx.context,
 										ctx.context.internalQueues.payment,
@@ -2674,6 +2721,7 @@ export const receiveDarajaC2BConfirmation = () =>
 								);
 								if (ctx.context.internalQueues) {
 									await scheduleUnverifiedReceiptReview(
+										call,
 										ctx.context.internalQueues,
 										result.callback.transaction_id,
 										protectC2BConfirmation(

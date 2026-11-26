@@ -77,7 +77,7 @@ export type IssuedTransactionStatusQuery = {
 
 export const issuedTransactionStatusQueryKey = (
 	originatorConversationId: string,
-) => `daraja:txn_status_query:${originatorConversationId}`;
+) => `provider:daraja:txn_status_query:${originatorConversationId}`;
 
 export const issueTransactionStatusQuery = async (
 	client: Pick<DarajaClient, "transactionStatusQuery">,
@@ -120,7 +120,7 @@ export const findIssuedTransactionStatusQuery = (
 	);
 
 const stkReceiptContradictionKey = (paymentIntentId: string, receipt: string) =>
-	`daraja:stk_receipt_contradicted:${stripPrefix(paymentIntentId)}:${receipt}`;
+	`provider:daraja:stk_receipt_contradicted:${stripPrefix(paymentIntentId)}:${receipt}`;
 
 export const recordStkReceiptContradiction = (
 	redis: Pick<RedisClient, "set">,
@@ -143,7 +143,7 @@ export const isStkReceiptContradicted = async (
 	)) === true;
 
 const c2bContradictionKey = (transactionId: string) =>
-	`daraja:c2b_contradicted:${transactionId}`;
+	`provider:daraja:c2b_contradicted:${transactionId}`;
 
 export const recordC2BContradiction = (
 	redis: Pick<RedisClient, "set">,
@@ -301,7 +301,7 @@ const c2bConfirmationBindingKey = (transactionId: string) =>
 	`daraja:c2b_confirmation_binding:${transactionId}`;
 
 const c2bConflictKey = (transactionId: string) =>
-	`daraja:c2b_conflicting:${transactionId}`;
+	`provider:daraja:c2b_conflicting:${transactionId}`;
 
 export const recordC2BValidationBinding = async (
 	redis: Pick<RedisClient, "setIfAbsent">,

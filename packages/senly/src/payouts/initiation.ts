@@ -1,7 +1,6 @@
 import { ApiError } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
-import type { PayoutSendEvent } from "@senly/machines/payout_send/payout_send.machine";
-import { payoutSendLifecycle } from "@senly/machines/payout_send/payout_send.transition.machine";
+import { ProviderRequestStatus } from "@senly/machines";
 import { EventsEnum, PayoutStatus } from "@senly/shared";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
@@ -25,7 +24,7 @@ import {
 } from "@/core/providers/daraja/initiation-outcome";
 import { issueB2CPayment } from "@/core/providers/daraja/issued-requests";
 import type { B2CPaymentResponse } from "@/core/providers/daraja/types";
-import { enqueuePayoutStatusCheck } from "@/core/queue/queues/jobs";
+import { enqueuePayoutCheckJob } from "@/core/queue/queues/jobs";
 import {
 	callDarajaThroughBreaker,
 	holdOnUnreadableSendState,
@@ -46,11 +45,13 @@ import type { PayoutInitiationJobData } from "@/core/types/queues.interface";
 import { emitPayoutLifecycle } from "./lifecycle";
 import { returnPayoutBalance } from "./payout-balance";
 import {
+	canTransitionPayoutSendState,
 	changePayoutUnderLock,
 	claimPayoutRequest,
 	FAILABLE_PAYOUT_STATUSES,
 	holdPayoutSendState,
 	PAYOUT_REQUESTED_AT,
+	type PayoutSendEvent,
 	payoutSendState,
 } from "./send-state";
 
@@ -129,7 +130,7 @@ export const markPayoutInitiationFailed = async (
 			const current = await internalAdapter.lockPayout(payout.id);
 			if (
 				!current ||
-				!payoutSendLifecycle.can(payoutSendState(current), event)
+				!canTransitionPayoutSendState(payoutSendState(current), event)
 			) {
 				return null;
 			}
@@ -138,6 +139,10 @@ export const markPayoutInitiationFailed = async (
 				FAILABLE_PAYOUT_STATUSES,
 				{
 					status: PayoutStatus.FAILED,
+					send_status:
+						event.type === "REJECT"
+							? ProviderRequestStatus.ANSWERED
+							: ProviderRequestStatus.EXHAUSTED,
 					failed_at: now(),
 					last_error: lastError,
 					provider_metadata: {
@@ -278,7 +283,7 @@ const sendPayout = async (
 					context,
 					null,
 					"payout.status_check",
-					() => enqueuePayoutStatusCheck(queues, { payout_id: payout.id }),
+					() => enqueuePayoutCheckJob(queues, { payout_id: payout.id }),
 				);
 			}
 			return;

@@ -206,9 +206,9 @@ const sharedKeys = (app: DarajaApp): SharedKeys => {
 		.slice(0, 32);
 	return {
 		scope,
-		token: `daraja:oauth:${scope}:token`,
-		lease: `daraja:oauth:${scope}:refresh`,
-		failure: `daraja:oauth:${scope}:failure`,
+		token: `provider:daraja:oauth:${scope}:token`,
+		lease: `provider:daraja:oauth:${scope}:refresh`,
+		failure: `provider:daraja:oauth:${scope}:failure`,
 	};
 };
 

@@ -36,6 +36,8 @@ const retryingJobs = async (queue: Queue): Promise<Job[]> => {
 };
 
 const ROW_FIELDS = [
+	"attempt_id",
+	"receipt_id",
 	"payment_intent_id",
 	"refund_id",
 	"payout_id",
@@ -50,6 +52,22 @@ const findRowClockId = async (
 	id: string,
 ): Promise<string | null> => {
 	switch (field) {
+		case "attempt_id": {
+			const attempt = await internalAdapter.findPaymentAttempt(id);
+			if (!attempt) return null;
+			return (
+				(await internalAdapter.findPaymentIntentById(attempt.payment_intent_id))
+					?.test_clock_id ?? null
+			);
+		}
+		case "receipt_id": {
+			const receipt = await internalAdapter.findPaymentReceiptById(id);
+			if (!receipt?.payment_intent_id) return null;
+			return (
+				(await internalAdapter.findPaymentIntentById(receipt.payment_intent_id))
+					?.test_clock_id ?? null
+			);
+		}
 		case "payment_intent_id":
 			return (
 				(await internalAdapter.findPaymentIntentById(id))?.test_clock_id ?? null

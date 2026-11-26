@@ -192,10 +192,13 @@ const withAttemptStore = (fake: FakeInternalAdapter) => {
 	return fake;
 };
 
-const initiated: InitiationJob["data"][] = [];
+const initiated: Array<{ attempt_id?: string; payment_intent_id?: string }> =
+	[];
 const paymentQueue = {
 	async add(_name: string, job: InitiationJob) {
-		if (job.type === "payment_initiation") initiated.push(job.data);
+		if (job.type === "attempt_send" || job.type === "payment_initiation") {
+			initiated.push(job.data);
+		}
 	},
 };
 
@@ -285,9 +288,10 @@ describe("adding a number in the customer portal", () => {
 				}),
 			}),
 		]);
-		expect(initiated).toEqual([
-			expect.objectContaining({ payment_intent_id: "pi_1", amount: 100 }),
-		]);
+		expect(initiated).toHaveLength(1);
+		expect(initiated[0]).toEqual(
+			expect.objectContaining({ attempt_id: expect.any(String) }),
+		);
 		expect([...internalAdapter.paymentMethods.keys()]).toEqual(["pm_old"]);
 		expect(internalAdapter.customer.default_payment_method).toBe("pm_old");
 		expect(subscriptionMethod()).toBe("pm_old");

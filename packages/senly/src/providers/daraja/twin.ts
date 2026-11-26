@@ -11,4 +11,5 @@ export const createDarajaTwin = (input: DarajaTwinInput): DarajaAdapter =>
 	createDarajaAdapter({
 		client: createSimulatedDarajaClient(input),
 		settings: SIMULATOR_DARAJA_SETTINGS,
+		redis: input.redis,
 	});

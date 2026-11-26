@@ -3,6 +3,7 @@ import { EmailDeliveryError } from "@senly/email";
 import { WebhookDeliveryError } from "@senly/errors";
 import { createWorkerLog } from "@senly/logger";
 import {
+	ProviderRequestStatus,
 	transitionWebhookDelivery,
 	webhookDeliveryLifecycle,
 	webhookEndpointHealth,
@@ -179,8 +180,7 @@ import {
 	WEBHOOK_THROTTLE_STATUS_CODES,
 } from "../constant";
 import {
-	enqueueC2BConfirmationVerification,
-	enqueueC2BTransactionStatusVerification,
+	enqueueReceiptVerifyJob,
 	HELD_C2B_RECHECK_MS,
 	requeueRefundInitiation,
 	requeueRefundReceiptLookup,
@@ -193,6 +193,18 @@ import {
 import { replayCallbackIntake } from "./callback-intake";
 import { sendEmailOnce } from "./email-send-guard";
 import { reportLedgerConservation } from "./ledger-conservation-log";
+import {
+	handleAttemptCheck,
+	handleAttemptExpire,
+	handleAttemptSend,
+	handleAttemptSweep,
+	handleObserve,
+	handlePayoutCheck,
+	handlePayoutSend,
+	handleReceiptVerify,
+	handleRefundCheck,
+	handleRefundSend,
+} from "./neutral-payment-jobs";
 import {
 	enqueueDueSubscriptionReminders,
 	handleSubscriptionReminder,
@@ -445,41 +457,32 @@ export const workerOpts = (connection: ConnectionOptions, key: string) => {
 	};
 };
 
-export const UNKNOWN_JOB_DELAY_MS = 60_000;
-
-export const UNKNOWN_JOB_MAX_DELAYS = 10;
-
 export const failUnknownJob = async (
 	job: Pick<
 		Job,
 		"queueName" | "id" | "name" | "attemptsStarted" | "moveToDelayed"
 	>,
-	token: string | undefined,
-	data: never,
+	_token: string | undefined,
+	data: never | { type: never },
 ): Promise<never> => {
 	const { type }: { type: unknown } = data;
 	const message = `Unknown ${job.queueName} job type: ${String(type)}`;
-	if (job.attemptsStarted > UNKNOWN_JOB_MAX_DELAYS)
-		throw unrecoverableError(message);
+	const error = unrecoverableError(message);
 	createWorkerLog({
 		queue: {
 			queueName: job.queueName,
 			jobId: job.id ?? null,
 			workerName: `${job.queueName}-worker`,
 		},
-		outcome: "degraded",
-	}).warn(`${message}; job delayed`, {
+		outcome: "failed",
+	}).error(error, {
 		details: {
 			job_type: String(type),
 			job_name: job.name,
 			attempts_started: job.attemptsStarted,
 		},
 	});
-	await job.moveToDelayed(
-		realClock.now().getTime() + UNKNOWN_JOB_DELAY_MS,
-		token,
-	);
-	throw delayedError();
+	throw error;
 };
 
 export const STK_BREAKER_WAIT_CAP_MS = 10 * 60_000;
@@ -1215,13 +1218,64 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		settleFailedWebhookDeliveryJob(job, internalAdapter, err),
 	);
 
+	const paymentWorkerShutdown = new AbortController();
 	const paymentWorker = new BullWorker<PaymentJobData>(
 		getQueueName("QUEUE_PAYMENT", prefix),
 		traceJob(
 			tracing,
 			"payment",
 			async (job: Job<PaymentJobData>, token?: string) => {
+				const neutralDeps = {
+					context: deps.context,
+					adapter,
+					internalAdapter,
+					queues,
+					apiVersion,
+					job,
+					token,
+					signal: paymentWorkerShutdown.signal,
+					adapterFor: async (provider: string, testClockId: string | null) =>
+						testClockId && provider === darajaAdapter.id
+							? darajaAdapterFor(testClockId)
+							: null,
+					verifyReceiptCallback: (
+						input: Parameters<typeof handleStkReceiptVerification>[0],
+						scheduleNext?: Parameters<typeof handleStkReceiptVerification>[5],
+					) =>
+						handleStkReceiptVerification(
+							input,
+							deps.context,
+							internalAdapter,
+							queues,
+							darajaAdapterFor,
+							scheduleNext,
+						),
+				};
 				switch (job.data.type) {
+					case "attempt_send":
+						return handleAttemptSend(job.data.data, neutralDeps);
+					case "attempt_check":
+						return handleAttemptCheck(job.data.data, neutralDeps);
+					case "attempt_expire":
+						return handleAttemptExpire(job.data.data, neutralDeps);
+					case "attempt_sweep":
+						return handleAttemptSweep(
+							internalAdapter,
+							queues,
+							SCHEDULED_CHECK_BATCH_LIMIT,
+						);
+					case "receipt_verify":
+						return handleReceiptVerify(job.data.data, neutralDeps);
+					case "observe":
+						return handleObserve(job.data.data, neutralDeps);
+					case "refund_send":
+						return handleRefundSend(job.data.data, neutralDeps);
+					case "refund_check":
+						return handleRefundCheck(job.data.data, neutralDeps);
+					case "payout_send":
+						return handlePayoutSend(job.data.data, neutralDeps);
+					case "payout_check":
+						return handlePayoutCheck(job.data.data, neutralDeps);
 					case "payment_initiation":
 						return handlePaymentInitiation(
 							job.data.data,
@@ -1644,8 +1698,23 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 									)
 									.then(darajaClient.parsePullTransactions),
 							recover: (tx) => recoverPulledC2BTransaction(recoveryCtx, tx),
-							reschedule: (data, delay) =>
-								enqueueC2BConfirmationVerification(queues, data, { delay }),
+							reschedule: async (data, delay) => {
+								const storedReceipt =
+									await internalAdapter.findPaymentReceiptByProviderTransactionId(
+										"DARAJA",
+										data.transaction_id,
+									);
+								await enqueueReceiptVerifyJob(
+									queues,
+									{
+										receipt_id: storedReceipt?.id ?? data.transaction_id,
+										attempt: data.attempt,
+										flow: "UNSOLICITED",
+										network: "mpesa",
+									},
+									{ delay },
+								);
+							},
 						});
 						await recordC2BConfirmationVerificationOutcome(
 							deps.context,
@@ -1710,10 +1779,23 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 										c2bConfirmation: data.confirmation,
 									},
 								),
-							reschedule: (data, delay) =>
-								enqueueC2BTransactionStatusVerification(queues, data, {
-									delay,
-								}),
+							reschedule: async (data, delay) => {
+								const storedReceipt =
+									await internalAdapter.findPaymentReceiptByProviderTransactionId(
+										"DARAJA",
+										data.transaction_id,
+									);
+								await enqueueReceiptVerifyJob(
+									queues,
+									{
+										receipt_id: storedReceipt?.id ?? data.transaction_id,
+										attempt: data.attempt,
+										flow: "UNSOLICITED",
+										network: "mpesa",
+									},
+									{ delay },
+								);
+							},
 							isUnavailable: isTransactionStatusQueryUnavailable,
 							storeUnverified: (data, reason) =>
 								recordUnverifiedC2BConfirmation(
@@ -1745,9 +1827,17 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		),
 		workerOpts(connection, "payment"),
 	);
+	paymentWorker.on("closing", () => {
+		if (!paymentWorkerShutdown.signal.aborted) {
+			paymentWorkerShutdown.abort(new Error("Payment worker shutting down"));
+		}
+	});
 
 	onFinalFailure(paymentWorker, "payment_job_failed", async (job, err) => {
 		if (
+			job.data.type !== "attempt_send" &&
+			job.data.type !== "refund_send" &&
+			job.data.type !== "payout_send" &&
 			job.data.type !== "payment_initiation" &&
 			job.data.type !== "refund_initiation" &&
 			job.data.type !== "refund_result" &&
@@ -1765,6 +1855,95 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			typeof job.opts.attempts === "number" ? job.opts.attempts : 1;
 		const unrecoverable = isUnrecoverableError(err);
 		if (!unrecoverable && job.attemptsMade < maxAttempts) {
+			return;
+		}
+
+		if (job.data.type === "attempt_send") {
+			const attempt = await internalAdapter.findPaymentAttempt(
+				job.data.data.attempt_id,
+			);
+			if (attempt && attempt.status === "STARTED" && attempt.sent_at === null) {
+				const paymentError = paymentErrorFromCause(
+					deps.context,
+					{ provider: attempt.provider },
+					err,
+					now(),
+					"payment_initiation_failed",
+				);
+				await atomicStateChange(adapter, internalAdapter, {
+					requireTransaction: true,
+					execute: async () => {
+						await internalAdapter.lockPaymentIntent(attempt.payment_intent_id);
+						const moved =
+							await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+								attempt.id,
+								["STARTED"],
+								{ status: "FAILED", last_error: paymentError },
+							);
+						if (!moved) return null;
+						return internalAdapter.updatePaymentIntentStatusIfCurrent(
+							attempt.payment_intent_id,
+							PAYMENT_FAILED_SOURCES,
+							{
+								status: PaymentIntentStatus.FAILED,
+								last_error: paymentError,
+							},
+						);
+					},
+					event: (paymentIntent) =>
+						paymentIntent
+							? {
+									type: EventsEnum.PAYMENT_INTENT_FAILED,
+									data: {
+										payment_intent: paymentIntent,
+										error: paymentError,
+									},
+									object_type: "payment_intent",
+									object_id: paymentIntent.id,
+									api_version: apiVersion,
+									request_id: `job:${job.id}`,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.PAYMENT_INTENT_FAILED,
+										paymentIntent.id,
+									),
+								}
+							: null,
+				});
+			}
+			return;
+		}
+
+		if (job.data.type === "refund_send") {
+			const sendState = await internalAdapter.findRefundSendState(
+				job.data.data.refund_id,
+			);
+			if (sendState?.send_status === ProviderRequestStatus.NOT_SENT) {
+				await markRefundInitiationExhausted(
+					deps.context,
+					internalAdapter,
+					adapter,
+					apiVersion,
+					job.data.data.refund_id,
+					err,
+				);
+			}
+			return;
+		}
+
+		if (job.data.type === "payout_send") {
+			const sendState = await internalAdapter.findPayoutSendState(
+				job.data.data.payout_id,
+			);
+			if (sendState?.send_status === ProviderRequestStatus.NOT_SENT) {
+				await markPayoutInitiationExhausted(
+					deps.context,
+					internalAdapter,
+					adapter,
+					apiVersion,
+					job.data.data.payout_id,
+					err,
+				);
+			}
 			return;
 		}
 
@@ -1983,103 +2162,142 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 	const emailWorker = emailAdapter
 		? new BullWorker<EmailJobData>(
 				getQueueName("QUEUE_EMAIL", prefix),
-				traceJob(tracing, "email", async (job: Job<EmailJobData>) => {
-					const { type, to, data, customer_id } = job.data;
-					const customer = await getAdapterOperations(adapter).findOne(
-						"customers",
-						[{ field: "id", value: stripPrefix(customer_id) }],
-					);
-					if (customer?.test_clock_id) {
-						const testClockId = addPrefix(
-							"test_clocks",
-							customer.test_clock_id,
+				traceJob(
+					tracing,
+					"email",
+					async (job: Job<EmailJobData>, token?: string) => {
+						switch (job.data.type) {
+							case "invoice.finalized":
+							case "invoice.reminder":
+							case "invoice.paid":
+							case "credit_note.issued":
+							case "invoice.payment_failed":
+							case "invoice.payment_retry_upcoming":
+							case "subscription.unpaid":
+							case "invoice.upcoming":
+							case "subscription.trial_ending":
+							case "subscription.cancel_scheduled":
+							case "subscription.canceled":
+							case "benefits.ready":
+							case "usage_alert.threshold_reached":
+								break;
+							default:
+								return failUnknownJob(job, token, job.data);
+						}
+						const { type, to, data, customer_id } = job.data;
+						const customer = await getAdapterOperations(adapter).findOne(
+							"customers",
+							[{ field: "id", value: stripPrefix(customer_id) }],
 						);
-						const clockTime =
-							job.data.clock_time ??
-							(await deps.internalAdapter.findTestClockById(testClockId))
-								?.frozen_time;
-						if (clockTime !== undefined) {
-							await recordHeldEmail(deps.internalAdapter, deps.context.logger, {
+						if (customer?.test_clock_id) {
+							const testClockId = addPrefix(
+								"test_clocks",
+								customer.test_clock_id,
+							);
+							const clockTime =
+								job.data.clock_time ??
+								(await deps.internalAdapter.findTestClockById(testClockId))
+									?.frozen_time;
+							if (clockTime !== undefined) {
+								await recordHeldEmail(
+									deps.internalAdapter,
+									deps.context.logger,
+									{
+										customerId: customer_id,
+										type,
+										recipient: to,
+										testClockId,
+										data,
+										clockTime: new Date(clockTime * 1000),
+									},
+								);
+							}
+							return null;
+						}
+						const recordFailure = (message: string) =>
+							recordEmailDelivery(deps.internalAdapter, deps.context.logger, {
 								customerId: customer_id,
 								type,
 								recipient: to,
-								testClockId,
-								data,
-								clockTime: new Date(clockTime * 1000),
+								provider: emailAdapter.provider,
+								outcome: { sent: false, error: message },
 							});
-						}
-						return null;
-					}
-					const recordFailure = (message: string) =>
-						recordEmailDelivery(deps.internalAdapter, deps.context.logger, {
-							customerId: customer_id,
-							type,
-							recipient: to,
-							provider: emailAdapter.provider,
-							outcome: { sent: false, error: message },
-						});
-					try {
-						const timeZone = await dueDateTimeZone(job.data);
-						const resolvedJob = await resolveEmailJobPaymentLines(
-							deps,
-							job.data,
-						);
-						const { subject, html, text } = applyEmailBrand(
-							await writeEmailContent(
-								deps.context.options.emailWriters,
-								resolvedJob,
-								timeZone,
-								buildEmailContent(resolvedJob.type, resolvedJob.data, timeZone),
-							),
-							emailAdapter.brand,
-						);
-						const result = await sendEmailOnce(
-							{
-								redis: deps.context.options.redis,
-								logger: deps.context.logger,
-								jobId: job.id,
-							},
-							() => emailAdapter.send({ to, subject, html, text }),
-						);
-						if (result) {
-							await recordEmailDelivery(
-								deps.internalAdapter,
-								deps.context.logger,
-								{
-									customerId: customer_id,
-									type,
-									recipient: to,
-									provider: result.provider,
-									outcome: { sent: true, providerMessageId: result.id },
-								},
+						try {
+							const timeZone = await dueDateTimeZone(job.data);
+							const resolvedJob = await resolveEmailJobPaymentLines(
+								deps,
+								job.data,
 							);
+							const { subject, html, text } = applyEmailBrand(
+								await writeEmailContent(
+									deps.context.options.emailWriters,
+									resolvedJob,
+									timeZone,
+									buildEmailContent(
+										resolvedJob.type,
+										resolvedJob.data,
+										timeZone,
+									),
+								),
+								emailAdapter.brand,
+							);
+							const result = await sendEmailOnce(
+								{
+									redis: deps.context.options.redis,
+									logger: deps.context.logger,
+									jobId: job.id,
+								},
+								() => emailAdapter.send({ to, subject, html, text }),
+							);
+							if (result) {
+								await recordEmailDelivery(
+									deps.internalAdapter,
+									deps.context.logger,
+									{
+										customerId: customer_id,
+										type,
+										recipient: to,
+										provider: result.provider,
+										outcome: { sent: true, providerMessageId: result.id },
+									},
+								);
+							}
+							return result;
+						} catch (error) {
+							const message =
+								error instanceof Error ? error.message : String(error);
+							const permanent =
+								error instanceof EmailWriterOutputError ||
+								isUnrecoverableError(error) ||
+								(error instanceof EmailDeliveryError && !error.retryable);
+							if (permanent) {
+								await recordFailure(message);
+								throw unrecoverableError(message);
+							}
+							if (job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) {
+								await recordFailure(message);
+							}
+							throw error;
 						}
-						return result;
-					} catch (error) {
-						const message =
-							error instanceof Error ? error.message : String(error);
-						const permanent =
-							error instanceof EmailWriterOutputError ||
-							isUnrecoverableError(error) ||
-							(error instanceof EmailDeliveryError && !error.retryable);
-						if (permanent) {
-							await recordFailure(message);
-							throw unrecoverableError(message);
-						}
-						if (job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) {
-							await recordFailure(message);
-						}
-						throw error;
-					}
-				}),
+					},
+				),
 				workerOpts(connection, "email"),
 			)
 		: undefined;
 	const testClockWorker = queues.testClock
 		? new BullWorker<TestClockJobData>(
 				getQueueName("QUEUE_TEST_CLOCK", prefix),
-				traceJob(tracing, "test_clock", async (job: Job<TestClockJobData>) =>
-					runTestClockAdvance(deps, job.data.data.test_clock_id),
+				traceJob(
+					tracing,
+					"test_clock",
+					async (job: Job<TestClockJobData>, token?: string) => {
+						switch (job.data.type) {
+							case "test_clock_advance":
+								return runTestClockAdvance(deps, job.data.data.test_clock_id);
+							default:
+								return failUnknownJob(job, token, { type: job.data.type });
+						}
+					},
 				),
 				workerOpts(connection, "testClock"),
 			)

@@ -1,6 +1,7 @@
 import type { ProviderErrorContext, ProviderErrors } from "@senly/errors";
 
 import type {
+	Facts,
 	ProviderFact,
 	ProviderResult,
 	StartResult,
@@ -69,6 +70,7 @@ export interface SendInput {
 export type SendResult = StartResult<{
 	kind: "started";
 	providerReference: string;
+	providerFacts?: Facts;
 }>;
 
 export interface QueryInput {

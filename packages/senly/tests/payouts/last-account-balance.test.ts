@@ -30,7 +30,7 @@ const seed = (
 	recordedAt: number,
 	accounts: Array<{ name: string; currency: string; available: number }>,
 ) =>
-	store.set(`daraja:account_balance:${app}`, {
+	store.set(`provider:daraja:account_balance:${app}`, {
 		app,
 		recorded_at: recordedAt,
 		accounts,
@@ -90,7 +90,7 @@ describe("recordB2CAccountFunds", () => {
 	test("replaces a reported account and keeps the accounts the Result left out", async () => {
 		const { redis, store } = redisStub();
 		seed(store, "primary", NOW.getTime(), []);
-		store.set("daraja:account_balance:b2c", {
+		store.set("provider:daraja:account_balance:b2c", {
 			app: "b2c",
 			recorded_at: NOW.getTime() - 60_000,
 			accounts: [
