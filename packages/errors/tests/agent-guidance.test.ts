@@ -165,13 +165,13 @@ describe("error guidance", () => {
 		});
 	});
 
-	it("sends a payment link pay on a second phone to the status endpoint", () => {
+	it("sends a payment link pay on a second phone to the attempt endpoint", () => {
 		expect(PAY_LINK_PROMPT_PENDING_GUIDANCE.agent).toMatchObject({
 			retry: "after_wait",
 			wait_seconds: 60,
 		});
 		expect(PAY_LINK_PROMPT_PENDING_GUIDANCE.agent.instruction).toContain(
-			"GET /pay/:token/status",
+			"GET /pay/:token/attempt",
 		);
 	});
 });

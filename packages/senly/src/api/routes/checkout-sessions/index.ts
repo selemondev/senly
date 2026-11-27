@@ -126,6 +126,7 @@ import {
 import { findPriceAmountIn } from "@/core/prices/currency-options";
 import { currencySupportsPushPrompt } from "@/core/providers/catalog";
 import type {
+	BuyerReportTransactionRequest,
 	CheckoutSessionApplyDiscountRequest,
 	CheckoutSessionCreateRequest,
 	CheckoutSessionPublicResponse,
@@ -133,6 +134,7 @@ import type {
 	DiscountResponse,
 } from "@/core/schemas";
 import {
+	buyerReportTransactionRequestSchema,
 	CheckoutSessionApplyDiscountRequestSchema,
 	CheckoutSessionCreateRequestSchema,
 	CheckoutSessionExpireRequestSchema,
@@ -140,6 +142,7 @@ import {
 	CheckoutSessionRetrieveRequestSchema,
 	CheckoutSessionSwitchCurrencyRequestSchema,
 	checkoutSessionLineItemListRequestSchema,
+	MAX_CHECKOUT_SESSION_LINE_ITEMS,
 	PUBLISHED_CURRENCIES,
 	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
@@ -153,6 +156,17 @@ import type { RateLimiters } from "@/core/types/redis";
 import { subscriptionTrialDays } from "@/core/utils/trial";
 
 import { createPaymentEndpoint } from "../..";
+import {
+	buildBuyerPaymentOptions,
+	BUYER_ATTEMPT_POLL_LIMIT,
+	buyerAttemptResponse,
+	type BuyerPayRequestBody,
+	enforceAttemptRateLimit,
+	extractBuyerPayPhone,
+	hashBuyerToken,
+	latestBuyerAttemptForIntent,
+	reportBuyerTransaction,
+} from "../pay/buyer-views";
 import {
 	checkoutPaymentDescription,
 	isPaymentAttemptOpen,
@@ -582,6 +596,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 										line_items: {
 											type: "array",
 											minItems: 1,
+											maxItems: MAX_CHECKOUT_SESSION_LINE_ITEMS,
 											items: {
 												type: "object",
 												properties: {
@@ -1238,7 +1253,7 @@ export const retrieveCheckoutSessionByPublicToken = (
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/CheckoutSessionPublicResponse",
+										$ref: "#/components/schemas/CheckoutSessionPublicViewResponse",
 									},
 									example: checkoutSessionPublicExample,
 								},
@@ -1279,9 +1294,296 @@ export const retrieveCheckoutSessionByPublicToken = (
 				);
 			}
 
-			return ctx.json(await buildPublicSession(ctx.context, session), {
-				status: 200,
+			return await runWithClock(
+				await resolveRowClock(
+					ctx.context.internalAdapter,
+					session.test_clock_id,
+				),
+				async () => {
+					if (!isCheckoutSessionOpen(session)) {
+						return ctx.json(
+							{
+								object: "checkout_session" as const,
+								status:
+									session.status === CheckoutSessionStatus.COMPLETE
+										? ("COMPLETE" as const)
+										: ("EXPIRED" as const),
+							},
+							{ status: 200 },
+						);
+					}
+					return ctx.json(await buildPublicSession(ctx.context, session), {
+						status: 200,
+					});
+				},
+			);
+		},
+	);
+
+export const retrieveCheckoutSessionPaymentOptionsByPublicToken = (
+	rateLimiter: RateLimiters,
+) =>
+	createPaymentEndpoint(
+		"/checkout/sessions/public/:token/payment_options",
+		{
+			method: "GET",
+			operationId: "retrieveCheckoutSessionPaymentOptionsByToken",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				public: true,
+				$Infer: { body: {} },
+				openapi: openapi({
+					summary: "Retrieve payment options for a checkout session",
+					tags: ["Checkout Sessions"],
+					description:
+						"Return the buyer-safe payment methods available for an open checkout session along with its authoritative totals and currency.",
+					parameters: [
+						{
+							name: "token",
+							in: "path",
+							required: true,
+							schema: { type: "string" },
+						},
+					],
+					responses: {
+						"200": {
+							description: "Payment options retrieved successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										$ref: "#/components/schemas/BuyerPaymentOptionsResponse",
+									},
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": checkoutSessionErrorResponse("Checkout session not found", [
+							"CHECKOUT_SESSION_NOT_FOUND",
+						]),
+						"410": checkoutSessionErrorResponse(
+							"The session is already paid, expired or no longer open; context.reason names which",
+							["CHECKOUT_SESSION_NOT_PAYABLE"],
+							checkoutRefusalContextOpenApi,
+						),
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const session =
+				await ctx.context.internalAdapter.findCheckoutSessionByPublicToken(
+					ctx.params.token,
+				);
+			if (!session) {
+				throw new ApiError(
+					"No checkout session found for this link.",
+					"CHECKOUT_SESSION_NOT_FOUND",
+					404,
+				);
+			}
+			return await runWithClock(
+				await resolveRowClock(
+					ctx.context.internalAdapter,
+					session.test_clock_id,
+				),
+				async () => {
+					if (!isCheckoutSessionOpen(session)) {
+						throw closedSessionRefusal(session);
+					}
+					const { totals } = await priceSession(ctx.context, session);
+					const currency =
+						totals.lines[0]?.currency ?? session.currency ?? PUBLISHED_CURRENCY;
+					const options = buildBuyerPaymentOptions(
+						ctx.context.paymentRegistry.router(),
+						{
+							currency,
+							alternateCurrencies: session.alternate_currencies,
+							testClock: Boolean(session.test_clock_id),
+						},
+					);
+					return ctx.json(
+						{
+							object: "payment_options" as const,
+							currency,
+							amount_subtotal: totals.subtotal,
+							amount_discount: totals.discount,
+							amount_tax: totals.tax,
+							amount_total: totals.total,
+							line_items: totals.lines.map((line) => ({
+								description: line.description,
+								quantity: line.quantity,
+								unit_amount: line.unit_amount,
+								amount: line.amount,
+								discount_amount: line.discount_amount,
+								tax_amount: line.tax_amount,
+							})),
+							options,
+						},
+						{ status: 200 },
+					);
+				},
+			);
+		},
+	);
+
+export const retrieveCheckoutSessionAttemptByPublicToken = (
+	rateLimiter: RateLimiters,
+) =>
+	createPaymentEndpoint(
+		"/checkout/sessions/public/:token/attempt",
+		{
+			method: "GET",
+			operationId: "retrieveCheckoutSessionAttemptByToken",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				public: true,
+				$Infer: { body: {} },
+				openapi: openapi({
+					summary: "Retrieve the latest payment attempt for a checkout session",
+					tags: ["Checkout Sessions"],
+					description:
+						"Return the buyer-safe view of the latest payment attempt for a checkout session token. Sends an ETag header and answers 304 Not Modified when If-None-Match matches.",
+					parameters: [
+						{
+							name: "token",
+							in: "path",
+							required: true,
+							schema: { type: "string" },
+						},
+					],
+					responses: {
+						"200": {
+							description: "Payment attempt view retrieved successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										$ref: "#/components/schemas/BuyerAttemptViewResponse",
+									},
+								},
+							},
+						},
+						"304": {
+							description: "Attempt view has not changed since the ETag",
+							headers: { ...commonHeaders },
+						},
+						"403": originForbiddenResponse,
+						"404": checkoutSessionErrorResponse("Checkout session not found", [
+							"CHECKOUT_SESSION_NOT_FOUND",
+						]),
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const session =
+				await ctx.context.internalAdapter.findCheckoutSessionByPublicToken(
+					ctx.params.token,
+				);
+			if (!session) {
+				throw new ApiError(
+					"No checkout session found for this link.",
+					"CHECKOUT_SESSION_NOT_FOUND",
+					404,
+				);
+			}
+			return await runWithClock(
+				await resolveRowClock(
+					ctx.context.internalAdapter,
+					session.test_clock_id,
+				),
+				async () => {
+					const { record, view } = await latestBuyerAttemptForIntent(
+						ctx.context,
+						session.payment_intent_id,
+						{ testClock: Boolean(session.test_clock_id) },
+					);
+					await enforceAttemptRateLimit(
+						ctx,
+						"buyer_attempt_poll",
+						record?.id ?? `cs:${session.id}`,
+						BUYER_ATTEMPT_POLL_LIMIT,
+					);
+					return buyerAttemptResponse(ctx.request, view);
+				},
+			);
+		},
+	);
+
+export const reportCheckoutSessionTransactionByPublicToken = (
+	rateLimiter: RateLimiters,
+) =>
+	createPaymentEndpoint(
+		"/checkout/sessions/public/:token/attempt/report_transaction",
+		{
+			method: "POST",
+			operationId: "reportCheckoutSessionTransactionByToken",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			body: buyerReportTransactionRequestSchema,
+			metadata: {
+				public: true,
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
+				$Infer: { body: {} as BuyerReportTransactionRequest },
+				openapi: openapi({
+					summary:
+						"Report a transaction reference for a checkout session attempt",
+					tags: ["Checkout Sessions"],
+					description:
+						"Accept a buyer-supplied transaction reference to trigger verification against a live attempt. Always returns 202 without disclosing whether a transaction matched.",
+					parameters: [
+						{
+							name: "token",
+							in: "path",
+							required: true,
+							schema: { type: "string" },
+						},
+					],
+					responses: {
+						"202": {
+							description: "Transaction report accepted",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										$ref: "#/components/schemas/BuyerReportTransactionResponse",
+									},
+								},
+							},
+						},
+						"400": checkoutSessionErrorResponse("Invalid request body", [
+							"VALIDATION_ERROR",
+							"INVALID_JSON",
+						]),
+						"403": originForbiddenResponse,
+						"415": unsupportedMediaTypeResponse,
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const session =
+				await ctx.context.internalAdapter.findCheckoutSessionByPublicToken(
+					ctx.params.token,
+				);
+			const result = await reportBuyerTransaction(ctx, {
+				bucketKey: session
+					? `cs:${session.id}`
+					: `cs:tok:${hashBuyerToken(ctx.params.token)}`,
+				paymentIntentId: session?.payment_intent_id ?? null,
+				attemptId: ctx.body.attempt_id,
+				txId: ctx.body.tx_id,
 			});
+			return ctx.json(result, { status: 202 });
 		},
 	);
 
@@ -1295,7 +1597,8 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 			metadata: {
 				public: true,
 				$Infer: {
-					body: {} as { phone_number: string },
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
+					body: {} as BuyerPayRequestBody,
 				},
 				openapi: openapi({
 					summary: "Pay a session by token",
@@ -1411,13 +1714,14 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			const { token } = ctx.params;
+			const phonePayload = extractBuyerPayPhone(ctx.body);
 			const { internalAdapter } = ctx.context;
 
 			const session =
 				await internalAdapter.findCheckoutSessionByPublicToken(token);
 
 			if (!session) {
-				requirePaymentPhoneNumber(ctx.body);
+				requirePaymentPhoneNumber(phonePayload);
 				throw new ApiError(
 					"No checkout session found for this link.",
 					"CHECKOUT_SESSION_NOT_FOUND",
@@ -1429,7 +1733,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 				session.mode !== CheckoutSessionMode.SUBSCRIPTION ||
 				currencySupportsPushPrompt(session.currency);
 			const phoneNumber = pushPromptSession
-				? requirePaymentPhoneNumber(ctx.body)
+				? requirePaymentPhoneNumber(phonePayload)
 				: "";
 
 			if (await internalAdapter.findAgentOrderByCheckoutSessionId(session.id)) {
@@ -1572,15 +1876,22 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						assertDarajaActive();
 					}
 
-					const pendingResponse = () =>
-						ctx.json(
+					const pendingResponse = async (paymentIntentId: string | null) => {
+						const { view } = await latestBuyerAttemptForIntent(
+							ctx.context,
+							paymentIntentId,
+							{ testClock: Boolean(session.test_clock_id) },
+						);
+						return ctx.json(
 							{
 								object: "payment_attempt" as const,
 								status: "pending" as const,
 								checkout_session_status: "OPEN" as const,
+								payment_attempt: view,
 							},
 							{ status: 202 },
 						);
+					};
 
 					const existingPaymentIntent = session.payment_intent_id
 						? await internalAdapter.findPaymentIntentById(
@@ -1606,7 +1917,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								guidance: CHECKOUT_PROMPT_PENDING_GUIDANCE,
 							},
 						);
-						return pendingResponse();
+						return await pendingResponse(existingPaymentIntent.id);
 					}
 					if (
 						existingPaymentIntent &&
@@ -1700,7 +2011,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								if (discountStackKey(current) !== discountStackKey(session)) {
 									throw changedPromotionCodeRefusal();
 								}
-								return pendingResponse();
+								return await pendingResponse(current.payment_intent_id);
 							}
 						}
 						const startedSubscriptionId = subscriptionId;
@@ -2083,7 +2394,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								throw changedCurrencyRefusal();
 							}
 							refuseChangedPromotionCode(session, current);
-							return pendingResponse();
+							return await pendingResponse(current.payment_intent_id);
 						}
 						if (charge.kind !== "charge") {
 							throw new Error(`Checkout session ${session.id} has no charge`);
@@ -2315,7 +2626,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 									},
 								);
 							}
-							return pendingResponse();
+							return await pendingResponse(current.payment_intent_id);
 						}
 					}
 
@@ -2406,7 +2717,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						},
 					});
 
-					return pendingResponse();
+					return await pendingResponse(confirmedPaymentIntent.id);
 				},
 			);
 		},
@@ -2898,7 +3209,7 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/CheckoutSessionPublicResponse",
+										$ref: "#/components/schemas/CheckoutSessionPublicViewResponse",
 									},
 									example: checkoutSessionPublicExample,
 								},

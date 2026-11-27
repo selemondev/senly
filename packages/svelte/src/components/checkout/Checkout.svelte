@@ -11,6 +11,7 @@
 		checkoutFlowMachine,
 		checkoutPayment,
 		checkoutTermsText,
+		checkoutTotalsDisplay,
 		defaultCheckoutPaymentMethods,
 		fill,
 		hasCheckoutFieldErrors,
@@ -328,21 +329,51 @@
 	let shownError = $state(untrack(() => discountError));
 	type ClientPay = { key: string; input: Omit<CheckoutPayInput, "idempotencyKey"> };
 	let clientPay: ClientPay | null = null;
+	let clientPayController: AbortController | null = null;
+	let clientUnmounted = false;
+	let handledMobileAttemptId: string | null = null;
 	let stopClientPoll: (() => void) | null = null;
 	let clientReference = $state<string | null>(null);
-	onDestroy(() => stopClientPoll?.());
+	onDestroy(() => {
+		clientUnmounted = true;
+		clientPayController?.abort();
+		clientPayController = null;
+		stopClientPoll?.();
+		stopClientPoll = null;
+	});
+	$effect(() => {
+		void phoneNumber;
+		void selectedNetwork?.id;
+		void selectedMethod.id;
+		void sessionCurrency;
+		clientPay = null;
+	});
 	function submitClientPay(attempt: ClientPay) {
 		const current = client;
 		if (!current) return;
+		clientPayController?.abort();
+		const controller = new AbortController();
+		clientPayController = controller;
 		flowActor.send({ type: "HOST_PROCESSING" });
 		current.transport
-			.pay({ ...attempt.input, idempotencyKey: attempt.key }, new AbortController().signal)
+			.pay({ ...attempt.input, idempotencyKey: attempt.key }, controller.signal)
 			.then(
-				() => {
+				(result) => {
+					if (controller.signal.aborted || clientUnmounted) return;
+					if (result.nextAction.type === "complete") {
+						clientPay = null;
+						stopClientPoll?.();
+						stopClientPoll = null;
+						flowActor.send({ type: "HOST_SUCCEEDED" });
+						return;
+					}
 					stopClientPoll?.();
 					stopClientPoll = current.pollAttempt();
 				},
-				() => flowActor.send({ type: "HOST_FAILED" }),
+				() => {
+					if (controller.signal.aborted || clientUnmounted) return;
+					flowActor.send({ type: "HOST_FAILED" });
+				},
 			);
 	}
 	const flowActor = useMachineActor(
@@ -350,8 +381,12 @@
 		untrack(() => ({ status: client ? "idle" : status })),
 		(event) => {
 			if (event.type === "retry") {
-				if (client && clientPay) {
-					submitClientPay(clientPay);
+				if (client) {
+					if (clientPay) {
+						submitClientPay(clientPay);
+					} else {
+						submitCurrentForm();
+					}
 					return;
 				}
 				onRetry?.();
@@ -359,21 +394,31 @@
 			}
 			paidWith = selectedNetwork?.label ?? selectedMethod.label;
 			if (client && event.request.network) {
-				clientPay = {
-					key: newIdempotencyKey(),
-					input: {
-						selection: {
-							type: "mobile_money",
-							network: event.request.network,
-							channel: "prompt",
-							phone: event.request.phoneNumber,
-						},
-						customer: {
-							email: event.request.email,
-							firstName: event.request.firstName,
-							lastName: event.request.lastName,
-						},
+				const nextInput: Omit<CheckoutPayInput, "idempotencyKey"> = {
+					selection: {
+						type: "mobile_money",
+						network: event.request.network,
+						channel: "prompt",
+						phone: event.request.phoneNumber,
 					},
+					customer: {
+						email: event.request.email,
+						firstName: event.request.firstName,
+						lastName: event.request.lastName,
+					},
+				};
+				const prev = clientPay;
+				const sameRequest =
+					prev !== null &&
+					prev.input.selection.type === "mobile_money" &&
+					prev.input.selection.network === event.request.network &&
+					prev.input.selection.phone === event.request.phoneNumber &&
+					prev.input.customer?.email === event.request.email &&
+					prev.input.customer?.firstName === event.request.firstName &&
+					prev.input.customer?.lastName === event.request.lastName;
+				clientPay = {
+					key: sameRequest ? prev.key : newIdempotencyKey(),
+					input: nextInput,
 				};
 				submitClientPay(clientPay);
 				return;
@@ -392,6 +437,9 @@
 		if (!view) return;
 		untrack(() => {
 			if (!clientPay || view.stage === "awaiting_approval") return;
+			if (handledMobileAttemptId === view.id) return;
+			handledMobileAttemptId = view.id;
+			clientPay = null;
 			stopClientPoll?.();
 			stopClientPoll = null;
 			if (view.stage === "succeeded") {
@@ -504,8 +552,7 @@
 				: CHECKOUT_DEFAULTS.paymentSuccessTitle),
 	);
 
-	function handleSubmit(event: SubmitEvent) {
-		event.preventDefault();
+	function submitCurrentForm() {
 		if (locked || stablecoinSelected || switchingTo !== null) return;
 		const values = {
 			email,
@@ -542,6 +589,11 @@
 				network: selectedNetwork?.id ?? null,
 			}),
 		});
+	}
+
+	function handleSubmit(event: SubmitEvent) {
+		event.preventDefault();
+		submitCurrentForm();
 	}
 
 	function focusFirstInvalid() {
@@ -596,7 +648,10 @@
 
 	function retry() {
 		errors = NO_CHECKOUT_FIELD_ERRORS;
-		flowActor.send({ type: "RETRY", hostRetries: onRetry !== undefined });
+		flowActor.send({
+			type: "RETRY",
+			hostRetries: onRetry !== undefined || client !== undefined,
+		});
 	}
 
 	function applyDiscount() {
@@ -619,10 +674,22 @@
 		if (errors[key]) errors = { ...errors, [key]: null };
 	}
 
+	const serverDisplay = $derived(
+		client && clientSnapshot.current?.totals
+			? checkoutTotalsDisplay(clientSnapshot.current.totals)
+			: null,
+	);
+	const displayFormat = $derived(serverDisplay?.format ?? format);
+	const displayPrice = $derived(serverDisplay ? serverDisplay.price : price);
+	const displayTotal = $derived(serverDisplay ? serverDisplay.total : total);
+	const displayItems = $derived(
+		serverDisplay && serverDisplay.items.length > 0 ? serverDisplay.items : items,
+	);
+	const displaySummary = $derived(serverDisplay ? serverDisplay.summary : summary);
 	const hasDiscount = $derived(Boolean(onApplyDiscount || discount));
-	const discountAt = $derived(checkoutDiscountRowIndex(summary));
-	const rowsBefore = $derived(summary.slice(0, discountAt));
-	const rowsAfter = $derived(summary.slice(discountAt));
+	const discountAt = $derived(checkoutDiscountRowIndex(displaySummary));
+	const rowsBefore = $derived(displaySummary.slice(0, discountAt));
+	const rowsAfter = $derived(displaySummary.slice(discountAt));
 	const removeDiscountLabel = $derived(
 		fill(CHECKOUT_DEFAULTS.removeDiscountLabel, { code: visibleDiscount?.code ?? "" }),
 	);
@@ -783,7 +850,7 @@
 	{#each row as item, index (index)}<div
 			class="senly-checkout__row"
 			data-emphasis={item.emphasis ? "" : undefined}
-			><dt><RenderNode node={item.label} /></dt><dd><Money value={item.value} {format} {locales} {nonce} /></dd></div
+			><dt><RenderNode node={item.label} /></dt><dd><Money value={item.value} format={displayFormat} {locales} {nonce} /></dd></div
 		>{/each}
 {/snippet}
 
@@ -803,7 +870,7 @@
 					></header
 			><div
 				class="senly-checkout__summary"
-				data-thumbs={items.some((item) => item.image) ? "" : undefined}
+				data-thumbs={displayItems.some((item) => "image" in item && item.image) ? "" : undefined}
 				><div class="senly-checkout__headline"
 					><h2 id={titleId} class="senly-checkout__title"
 						>{#if subscription}Subscribe to <RenderNode node={product.name} />{:else}<RenderNode
@@ -811,31 +878,31 @@
 							/>{/if}</h2
 					><p class="senly-checkout__price"
 						><span class="senly-checkout__price-value"
-							><Money value={price} {format} {locales} {nonce} /></span
+							><Money value={displayPrice} format={displayFormat} {locales} {nonce} /></span
 						>{#if priceNote}<span class="senly-checkout__price-note"
 								><RenderNode node={priceNote} /></span
 							>{/if}</p
 					>{#if product.description}<p class="senly-checkout__description"
 							><RenderNode node={product.description} /></p
 						>{/if}</div
-				>{#if items.length > 0}<ul class="senly-checkout__items"
-						>{#each items as item, index (index)}<li class="senly-checkout__item"
-								>{#if item.image}<span class="senly-checkout__thumb"
+				>{#if displayItems.length > 0}<ul class="senly-checkout__items"
+						>{#each displayItems as item, index (index)}<li class="senly-checkout__item"
+								>{#if "image" in item && item.image}<span class="senly-checkout__thumb"
 										><RenderNode node={item.image} /></span
 									>{/if}<div class="senly-checkout__item-body"
 									><span class="senly-checkout__item-name"
 										><RenderNode node={item.name} /></span
-									>{#if item.description || item.quantity}<span class="senly-checkout__item-meta"
-											><RenderNode node={item.description} />{#if item.description && item.quantity}{" · "}{/if}{#if item.quantity}{fill(
+									>{#if ("description" in item && item.description) || item.quantity}<span class="senly-checkout__item-meta"
+											><RenderNode node={"description" in item ? item.description : undefined} />{#if "description" in item && item.description && item.quantity}{" · "}{/if}{#if item.quantity}{fill(
 													CHECKOUT_DEFAULTS.quantityLabel,
 													{ quantity: item.quantity },
 												)}{/if}</span
 										>{/if}</div
 								><span class="senly-checkout__item-amount"
-									><Money value={item.amount} {format} {locales} {nonce} /></span
+									><Money value={item.amount} format={displayFormat} {locales} {nonce} /></span
 								></li
 							>{/each}</ul
-					>{/if}{#if summary.length > 0 || hasDiscount}<div class="senly-checkout__totals"
+					>{/if}{#if displaySummary.length > 0 || hasDiscount}<div class="senly-checkout__totals"
 						>{#if rowsBefore.length > 0}<dl class="senly-checkout__rows"
 								>{@render summaryRow(rowsBefore)}</dl
 							>{/if}{#if hasDiscount}<div
@@ -971,7 +1038,7 @@
 												><span class="senly-checkout__discount-amount"
 													>{#if visibleDiscount}<Money
 															value={visibleDiscount.amount}
-															{format}
+															format={displayFormat}
 															{locales}
 															{nonce}
 														/>{/if}</span
@@ -1197,7 +1264,7 @@
 								><p class="senly-checkout__failed"
 									><span aria-hidden="true"
 										><RenderNode node={showFailure ? failureText : shownFailure} /></span
-									>{#if onRetry}<button type="button" class="senly-checkout__retry" onclick={retry}
+									>{#if onRetry || client}<button type="button" class="senly-checkout__retry" onclick={retry}
 											><RenderNode node={retryLabel} /></button
 										>{/if}</p
 								></div
@@ -1233,7 +1300,7 @@
 						><dl class="senly-checkout__details"
 							><div class="senly-checkout__detail"
 								><dt><RenderNode node={amountPaidLabel} /></dt><dd
-									><Money value={total} {format} {locales} {nonce} /></dd
+									><Money value={displayTotal} format={displayFormat} {locales} {nonce} /></dd
 								></div
 							><div class="senly-checkout__detail"
 								><dt>{CHECKOUT_DEFAULTS.paidWithLabel}</dt><dd

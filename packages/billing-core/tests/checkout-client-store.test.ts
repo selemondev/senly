@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { CHECKOUT_DEFAULTS } from "../src/checkout";
 import type {
 	CheckoutPaymentOption,
+	CheckoutSessionTotals,
 	CheckoutTransport,
 	StablecoinAttemptView,
 } from "../src/checkout-client";
@@ -72,6 +74,7 @@ describe("createCheckoutClient options", () => {
 		expect(client.getSnapshot()).toEqual({
 			options: { status: "loading", value: [] },
 			currency: null,
+			totals: null,
 			attempt: null,
 		});
 		await vi.advanceTimersByTimeAsync(0);
@@ -119,6 +122,7 @@ describe("createCheckoutClient options", () => {
 		expect(client.getSnapshot()).toEqual({
 			options: { status: "ready", value: OPTIONS },
 			currency: "KES",
+			totals: null,
 			attempt: null,
 		});
 		await vi.advanceTimersByTimeAsync(0);
@@ -211,13 +215,29 @@ describe("createCheckoutClient pollAttempt", () => {
 		client.destroy();
 	});
 
-	it("starts one poller however often it is asked", async () => {
-		const fake = transport();
+	it("starts one poller however often it is asked and stops only after every caller unsubscribes", async () => {
+		const attempt = vi.fn(
+			async (): Promise<StablecoinAttemptView | null> => ATTEMPT,
+		);
+		const fake = transport({ attempt });
 		const client = createCheckoutClient({ transport: fake });
-		client.pollAttempt();
-		client.pollAttempt();
+		const stopFirst = client.pollAttempt();
+		const stopSecond = client.pollAttempt();
 		await vi.advanceTimersByTimeAsync(CHECKOUT_POLL_FAST_MS);
-		expect(fake.attempt).toHaveBeenCalledTimes(2);
+		expect(attempt).toHaveBeenCalledTimes(2);
+
+		stopSecond();
+		await vi.advanceTimersByTimeAsync(CHECKOUT_POLL_FAST_MS);
+		expect(attempt).toHaveBeenCalledTimes(3);
+
+		stopSecond();
+		await vi.advanceTimersByTimeAsync(CHECKOUT_POLL_FAST_MS);
+		expect(attempt).toHaveBeenCalledTimes(4);
+
+		stopFirst();
+		const stoppedAt = attempt.mock.calls.length;
+		await vi.advanceTimersByTimeAsync(CHECKOUT_POLL_FAST_MS * 4);
+		expect(attempt).toHaveBeenCalledTimes(stoppedAt);
 		client.destroy();
 	});
 
@@ -359,5 +379,441 @@ describe("createCheckoutClient destroy", () => {
 		await vi.advanceTimersByTimeAsync(CHECKOUT_POLL_FAST_MS * 2);
 		expect(fake.attempt).not.toHaveBeenCalled();
 		expect(fake.switchCurrency).not.toHaveBeenCalled();
+	});
+
+	it("aborts in-flight pay and reportTransaction calls when destroyed", async () => {
+		const signals: AbortSignal[] = [];
+		const record = (signal: AbortSignal) => {
+			signals.push(signal);
+			return abortable(signal);
+		};
+		const fake = transport({
+			pay: vi.fn((_input, signal: AbortSignal) => record(signal)),
+			reportTransaction: vi.fn((_input, signal: AbortSignal) => record(signal)),
+		});
+		const client = createCheckoutClient({
+			transport: fake,
+			initialPaymentOptions: { currency: "KES", options: OPTIONS },
+		});
+		const paying = client.transport
+			.pay(
+				{
+					selection: {
+						type: "mobile_money",
+						network: "mpesa",
+						channel: "prompt",
+						phone: "0712345678",
+					},
+					idempotencyKey: "idem_destroy_1",
+				},
+				new AbortController().signal,
+			)
+			.then(
+				() => "resolved",
+				() => "rejected",
+			);
+		const reporting = client.transport
+			.reportTransaction(
+				{ attemptId: "att_1", txId: "0xabc" },
+				new AbortController().signal,
+			)
+			.then(
+				() => "resolved",
+				() => "rejected",
+			);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(signals).toHaveLength(2);
+		expect(signals.some((signal) => signal.aborted)).toBe(false);
+
+		client.destroy();
+		expect(signals.every((signal) => signal.aborted)).toBe(true);
+		expect(await Promise.all([paying, reporting])).toEqual([
+			"rejected",
+			"rejected",
+		]);
+	});
+});
+
+describe("createCheckoutClient HTTP buyer transport", () => {
+	const KES_TOTALS: CheckoutSessionTotals = {
+		currency: "KES",
+		subtotal: 150_000,
+		discount: 0,
+		tax: 0,
+		total: 150_000,
+		lineItems: [
+			{
+				description: "Pro Plan",
+				quantity: 1,
+				unitAmount: 150_000,
+				amount: 150_000,
+				discountAmount: 0,
+				taxAmount: 0,
+			},
+		],
+	};
+
+	const USD_TOTALS: CheckoutSessionTotals = {
+		currency: "USD",
+		subtotal: 1_150,
+		discount: 0,
+		tax: 0,
+		total: 1_150,
+		lineItems: [
+			{
+				description: "Pro Plan",
+				quantity: 1,
+				unitAmount: 1_150,
+				amount: 1_150,
+				discountAmount: 0,
+				taxAmount: 0,
+			},
+		],
+	};
+
+	it("calls only public buyer routes with credentials omit, ETag/304, Idempotency-Key, and updates totals on switch", async () => {
+		const requests: Array<{
+			url: string;
+			method: string;
+			credentials: RequestCredentials | undefined;
+			headers: Record<string, string>;
+		}> = [];
+		let attemptCalls = 0;
+
+		const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+			const headers = Object.fromEntries(new Headers(init?.headers).entries());
+			requests.push({
+				url,
+				method: init?.method ?? "GET",
+				credentials: init?.credentials,
+				headers,
+			});
+
+			if (url.endsWith("/payment_options")) {
+				return Response.json({
+					object: "payment_options",
+					currency: "KES",
+					amount_subtotal: KES_TOTALS.subtotal,
+					amount_discount: KES_TOTALS.discount,
+					amount_tax: KES_TOTALS.tax,
+					amount_total: KES_TOTALS.total,
+					line_items: [
+						{
+							description: "Pro Plan",
+							quantity: 1,
+							unit_amount: 150_000,
+							amount: 150_000,
+							discount_amount: 0,
+							tax_amount: 0,
+						},
+					],
+					options: OPTIONS,
+				});
+			}
+			if (url.endsWith("/currency")) {
+				return Response.json({
+					currency: "USD",
+					amount_subtotal: USD_TOTALS.subtotal,
+					amount_discount: USD_TOTALS.discount,
+					amount_tax: USD_TOTALS.tax,
+					amount_total: USD_TOTALS.total,
+					line_items: [
+						{
+							description: "Pro Plan",
+							quantity: 1,
+							unit_amount: 1_150,
+							amount: 1_150,
+							discount_amount: 0,
+							tax_amount: 0,
+						},
+					],
+				});
+			}
+			if (url.endsWith("/pay")) {
+				return Response.json(
+					{
+						object: "payment_attempt",
+						status: "pending",
+						payment_attempt: {
+							type: "mobile_money",
+							id: "att_mm_1",
+							stage: "awaiting_approval",
+							network: "mpesa",
+							reference: null,
+						},
+					},
+					{ status: 202 },
+				);
+			}
+			if (url.endsWith("/attempt")) {
+				attemptCalls += 1;
+				if (attemptCalls === 1) {
+					return Response.json(
+						{
+							object: "payment_attempt",
+							attempt: {
+								type: "mobile_money",
+								id: "att_mm_1",
+								stage: "awaiting_approval",
+								network: "mpesa",
+								reference: null,
+							},
+						},
+						{ headers: { ETag: 'W/"etag-1"' } },
+					);
+				}
+				if (attemptCalls === 2) {
+					expect(headers["if-none-match"]).toBe('W/"etag-1"');
+					return new Response(null, { status: 304 });
+				}
+				if (attemptCalls === 3) {
+					return new Response(null, { status: 429 });
+				}
+				return Response.json(
+					{
+						object: "payment_attempt",
+						attempt: {
+							type: "mobile_money",
+							id: "att_mm_1",
+							stage: "succeeded",
+							network: "mpesa",
+							reference: "MPESA1234",
+						},
+					},
+					{ headers: { ETag: 'W/"etag-2"' } },
+				);
+			}
+			return new Response("not found", { status: 404 });
+		});
+
+		const client = createCheckoutClient({
+			apiURL: "https://shop.example.test/api/billing/",
+			token: "cs_pub_tok123",
+			fetch: fetchMock,
+		});
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect("confirm" in client.transport).toBe(false);
+		expect("payWithPhone" in client.transport).toBe(false);
+		expect(client.getSnapshot().totals).toEqual(KES_TOTALS);
+
+		const listener = vi.fn();
+		client.subscribe(listener);
+
+		await client.transport.pay(
+			{
+				selection: {
+					type: "mobile_money",
+					network: "mpesa",
+					channel: "prompt",
+					phone: "0712345678",
+				},
+				idempotencyKey: "idem_press_1",
+			},
+			new AbortController().signal,
+		);
+		await client.transport.pay(
+			{
+				selection: {
+					type: "mobile_money",
+					network: "mpesa",
+					channel: "prompt",
+					phone: "0712345678",
+				},
+				idempotencyKey: "idem_press_1",
+			},
+			new AbortController().signal,
+		);
+
+		client.pollAttempt();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(listener).toHaveBeenCalledTimes(1);
+		const snapAfterFirst = client.getSnapshot();
+
+		await vi.advanceTimersByTimeAsync(CHECKOUT_POLL_FAST_MS);
+		expect(client.getSnapshot()).toBe(snapAfterFirst);
+		expect(listener).toHaveBeenCalledTimes(1);
+
+		await vi.advanceTimersByTimeAsync(CHECKOUT_POLL_FAST_MS);
+		expect(client.getSnapshot()).toBe(snapAfterFirst);
+		expect(listener).toHaveBeenCalledTimes(1);
+
+		await vi.advanceTimersByTimeAsync(CHECKOUT_POLL_FAST_MS);
+		expect(listener).toHaveBeenCalledTimes(2);
+		expect(client.getSnapshot().attempt).toEqual({
+			type: "mobile_money",
+			id: "att_mm_1",
+			stage: "succeeded",
+			network: "mpesa",
+			reference: "MPESA1234",
+		});
+
+		await client.switchCurrency("USD");
+		expect(client.getSnapshot().currency).toBe("USD");
+		expect(client.getSnapshot().totals).toEqual(USD_TOTALS);
+
+		expect(requests.every((req) => req.credentials === "omit")).toBe(true);
+		expect(
+			requests.every((req) =>
+				req.url.startsWith(
+					"https://shop.example.test/api/billing/checkout/sessions/public/cs_pub_tok123/",
+				),
+			),
+		).toBe(true);
+		const payRequests = requests.filter((req) => req.url.endsWith("/pay"));
+		expect(payRequests).toHaveLength(2);
+		expect(payRequests.map((req) => req.headers["idempotency-key"])).toEqual([
+			"idem_press_1",
+			"idem_press_1",
+		]);
+		client.destroy();
+	});
+
+	it("returns complete for zero-amount sessions, reads body.attempt, clears stale attempts, and rejects missing stablecoin attempts", async () => {
+		let payCall = 0;
+		const fetchMock = vi.fn(async (input: string) => {
+			const url = new URL(input);
+			if (url.pathname.endsWith("/payment_options")) {
+				return Response.json({ currency: "KES", options: OPTIONS });
+			}
+			if (url.pathname.endsWith("/pay")) {
+				payCall += 1;
+				if (payCall === 1) {
+					return Response.json({
+						attempt: {
+							type: "stablecoin",
+							id: "att_sc_1",
+							stage: "awaiting_transfer",
+							network: "base",
+							asset: "USDC",
+							amount: "1000000",
+							remaining: "1000000",
+							decimals: 6,
+							address: "0x8ba1f109551bD432803012645Ac136ddd64DBA72",
+							payment_uri: null,
+							expires_at: "2026-11-18T12:15:00.000Z",
+							server_time: "2026-11-18T12:00:00.000Z",
+							tx_id: null,
+							network_delayed: false,
+						},
+					});
+				}
+				if (payCall === 2) {
+					return Response.json({
+						status: "not_required",
+						checkout_session_status: "COMPLETE",
+					});
+				}
+				return Response.json({ status: "pending" });
+			}
+			if (url.pathname.endsWith("/attempt")) {
+				return new Response(null, { status: 304 });
+			}
+			return new Response("not found", { status: 404 });
+		});
+
+		const client = createCheckoutClient({
+			apiURL: "https://shop.example.test/api/billing",
+			token: "cs_pub_zero_1",
+			fetch: fetchMock,
+		});
+		await vi.advanceTimersByTimeAsync(0);
+
+		const scRes = await client.transport.pay(
+			{
+				selection: {
+					type: "stablecoin",
+					network: "base",
+					asset: "USDC",
+					channel: "manual",
+				},
+				idempotencyKey: "idem_sc_1",
+			},
+			new AbortController().signal,
+		);
+		expect(scRes.nextAction.type).toBe("send_transfer");
+
+		const zeroRes = await client.transport.pay(
+			{
+				selection: {
+					type: "mobile_money",
+					network: "mpesa",
+					channel: "prompt",
+					phone: "0712345678",
+				},
+				idempotencyKey: "idem_zero_1",
+			},
+			new AbortController().signal,
+		);
+		expect(zeroRes).toEqual({ nextAction: { type: "complete" } });
+		expect(
+			await client.transport.attempt(new AbortController().signal),
+		).toBeNull();
+
+		await expect(
+			client.transport.pay(
+				{
+					selection: {
+						type: "stablecoin",
+						network: "base",
+						asset: "USDC",
+						channel: "manual",
+					},
+					idempotencyKey: "idem_sc_bad",
+				},
+				new AbortController().signal,
+			),
+		).rejects.toThrow("Checkout pay did not return a stablecoin attempt.");
+
+		client.destroy();
+	});
+
+	it("preserves every CHECKOUT_DEFAULTS string unchanged", () => {
+		expect(CHECKOUT_DEFAULTS).toEqual({
+			amountPaidLabel: "Amount paid",
+			applyLabel: "Apply",
+			backLabel: "Back",
+			businessLabel: "I'm purchasing as a business",
+			contactHeading: "Contact information",
+			continueLabel: "Continue",
+			currencySwitchFailedMessage: "The payment method could not be changed.",
+			discountAppliedMessage: "Discount applied",
+			discountLabel: "Add discount code",
+			discountPlaceholder: "Discount code",
+			discountRemovedMessage: "Discount removed",
+			discountRowLabel: "Discount",
+			emailInvalidMessage: "Enter a valid email address.",
+			emailLabel: "Email",
+			emailPlaceholder: "you@example.com",
+			emailRequiredMessage: "Enter your email.",
+			failureMessage: "The payment did not go through.",
+			firstNameLabel: "First name",
+			firstNameRequiredMessage: "Enter your first name.",
+			invalidMessage: "Use digits, spaces and + only.",
+			kenyanPhoneMessage:
+				"Enter a Kenyan mobile number as +254 followed by 9 digits",
+			lastNameLabel: "Last name",
+			lastNameRequiredMessage: "Enter your last name.",
+			mobileMoneyLabel: "Mobile money",
+			networkLabel: "Network",
+			paidLabel: "Paid",
+			paidWithLabel: "Paid with",
+			payLabel: "Pay",
+			paymentHeading: "Payment method",
+			paymentMethodsLoadingMessage: "Loading payment methods.",
+			paymentSuccessTitle: "Payment successful",
+			paymentUnavailableMessage: "Payment is not available right now.",
+			pendingLabel: "Processing",
+			phoneLabel: "Phone number",
+			phonePlaceholder: "07XX XXX XXX",
+			quantityLabel: "Qty {quantity}",
+			referenceLabel: "Reference",
+			removeDiscountLabel: "Remove discount {code}",
+			requiredMessage: "Enter your phone number.",
+			retryLabel: "Try again",
+			stablecoinLabel: "Stablecoins",
+			subscribeLabel: "Subscribe",
+			subscriptionSuccessTitle: "Subscription started",
+		});
 	});
 });

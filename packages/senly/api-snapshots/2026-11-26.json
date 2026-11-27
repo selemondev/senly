@@ -1,4 +1,25 @@
 {
+	"CheckoutSessionClosedPublicResponseSchema": {
+		"additionalProperties": false,
+		"properties": {
+			"object": {
+				"const": "checkout_session",
+				"type": "string"
+			},
+			"status": {
+				"enum": [
+					"COMPLETE",
+					"EXPIRED"
+				],
+				"type": "string"
+			}
+		},
+		"required": [
+			"object",
+			"status"
+		],
+		"type": "object"
+	},
 	"CheckoutSessionListResponseSchema": {
 		"$defs": {
 			"__schema0": {
@@ -858,6 +879,483 @@
 			"payment"
 		],
 		"type": "object"
+	},
+	"CheckoutSessionPublicViewResponseSchema": {
+		"anyOf": [
+			{
+				"additionalProperties": false,
+				"properties": {
+					"allow_promotion_codes": {
+						"type": "boolean"
+					},
+					"alternate_currencies": {
+						"items": {
+							"enum": [
+								"KES",
+								"USD"
+							],
+							"type": "string"
+						},
+						"type": "array"
+					},
+					"amount_discount": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					"amount_subtotal": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					"amount_tax": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					"amount_total": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					"cancel_url": {
+						"anyOf": [
+							{
+								"minLength": 1,
+								"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"checkout_link": {
+						"anyOf": [
+							{
+								"additionalProperties": false,
+								"properties": {
+									"path": {
+										"type": "string"
+									},
+									"token": {
+										"type": "string"
+									},
+									"url": {
+										"format": "uri",
+										"type": "string"
+									}
+								},
+								"required": [
+									"token",
+									"path",
+									"url"
+								],
+								"type": "object"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"completed_at": {
+						"anyOf": [
+							{
+								"maximum": 9007199254740991,
+								"minimum": -9007199254740991,
+								"type": "integer"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"created_at": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					"currency": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"discount": {
+						"anyOf": [
+							{
+								"additionalProperties": false,
+								"properties": {
+									"amount_off": {
+										"anyOf": [
+											{
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"code": {
+										"type": "string"
+									},
+									"name": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"percent_off": {
+										"type": [
+											"number",
+											"null"
+										]
+									},
+									"type": {
+										"enum": [
+											"PERCENTAGE",
+											"FIXED_AMOUNT"
+										],
+										"type": "string"
+									}
+								},
+								"required": [
+									"code",
+									"name",
+									"type",
+									"percent_off",
+									"amount_off"
+								],
+								"type": "object"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"discounts": {
+						"items": {
+							"additionalProperties": false,
+							"properties": {
+								"amount": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								"amount_off": {
+									"anyOf": [
+										{
+											"maximum": 9007199254740991,
+											"minimum": -9007199254740991,
+											"type": "integer"
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"code": {
+									"type": "string"
+								},
+								"name": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"percent_off": {
+									"type": [
+										"number",
+										"null"
+									]
+								},
+								"type": {
+									"enum": [
+										"PERCENTAGE",
+										"FIXED_AMOUNT"
+									],
+									"type": "string"
+								}
+							},
+							"required": [
+								"code",
+								"name",
+								"type",
+								"percent_off",
+								"amount_off",
+								"amount"
+							],
+							"type": "object"
+						},
+						"type": "array"
+					},
+					"expires_at": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					"id": {
+						"pattern": "^cs_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+						"type": "string"
+					},
+					"line_items": {
+						"items": {
+							"additionalProperties": false,
+							"properties": {
+								"amount": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								"created_at": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								"description": {
+									"type": "string"
+								},
+								"discount_amount": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								"id": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								"object": {
+									"const": "checkout_session_line_item",
+									"type": "string"
+								},
+								"price_id": {
+									"pattern": "^price_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								"quantity": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								"session_id": {
+									"pattern": "^cs_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								"tax_amount": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								"unit_amount": {
+									"anyOf": [
+										{
+											"maximum": 9007199254740991,
+											"minimum": -9007199254740991,
+											"type": "integer"
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": [
+								"id",
+								"object",
+								"session_id",
+								"price_id",
+								"quantity",
+								"created_at",
+								"description",
+								"unit_amount",
+								"amount",
+								"discount_amount",
+								"tax_amount"
+							],
+							"type": "object"
+						},
+						"type": "array"
+					},
+					"mode": {
+						"enum": [
+							"PAYMENT",
+							"SUBSCRIPTION"
+						],
+						"type": "string"
+					},
+					"object": {
+						"const": "checkout_session",
+						"type": "string"
+					},
+					"payment": {
+						"anyOf": [
+							{
+								"additionalProperties": false,
+								"properties": {
+									"failure_code": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"failure_message": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"status": {
+										"enum": [
+											"REQUIRES_CONFIRMATION",
+											"PROCESSING",
+											"REQUIRES_ACTION",
+											"SUCCEEDED",
+											"FAILED",
+											"CANCELED"
+										],
+										"type": "string"
+									}
+								},
+								"required": [
+									"status",
+									"failure_code",
+									"failure_message"
+								],
+								"type": "object"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"public_token": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"status": {
+						"enum": [
+							"OPEN",
+							"COMPLETE",
+							"EXPIRED"
+						],
+						"type": "string"
+					},
+					"subscription_id": {
+						"anyOf": [
+							{
+								"pattern": "^sub_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"success_url": {
+						"anyOf": [
+							{
+								"minLength": 1,
+								"pattern": "^\\/(?![/\\\\])[^\\\\\\p{Cc}]*$",
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"trial_period_days": {
+						"anyOf": [
+							{
+								"maximum": 9007199254740991,
+								"minimum": -9007199254740991,
+								"type": "integer"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"updated_at": {
+						"anyOf": [
+							{
+								"maximum": 9007199254740991,
+								"minimum": -9007199254740991,
+								"type": "integer"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"url": {
+						"anyOf": [
+							{
+								"format": "uri",
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"required": [
+					"id",
+					"object",
+					"mode",
+					"currency",
+					"alternate_currencies",
+					"public_token",
+					"status",
+					"url",
+					"checkout_link",
+					"success_url",
+					"cancel_url",
+					"subscription_id",
+					"allow_promotion_codes",
+					"trial_period_days",
+					"expires_at",
+					"created_at",
+					"updated_at",
+					"completed_at",
+					"line_items",
+					"amount_subtotal",
+					"amount_discount",
+					"amount_tax",
+					"amount_total",
+					"discounts",
+					"discount",
+					"payment"
+				],
+				"type": "object"
+			},
+			{
+				"additionalProperties": false,
+				"properties": {
+					"object": {
+						"const": "checkout_session",
+						"type": "string"
+					},
+					"status": {
+						"enum": [
+							"COMPLETE",
+							"EXPIRED"
+						],
+						"type": "string"
+					}
+				},
+				"required": [
+					"object",
+					"status"
+				],
+				"type": "object"
+			}
+		]
 	},
 	"CheckoutSessionResponseSchema": {
 		"$defs": {
@@ -5016,6 +5514,409 @@
 			"metadata",
 			"created_at",
 			"updated_at"
+		],
+		"type": "object"
+	},
+	"buyerAttemptViewResponseSchema": {
+		"additionalProperties": false,
+		"properties": {
+			"object": {
+				"const": "payment_attempt_view",
+				"type": "string"
+			},
+			"payment_attempt": {
+				"anyOf": [
+					{
+						"oneOf": [
+							{
+								"additionalProperties": false,
+								"properties": {
+									"id": {
+										"type": "string"
+									},
+									"network": {
+										"type": "string"
+									},
+									"reference": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"stage": {
+										"enum": [
+											"awaiting_approval",
+											"succeeded",
+											"failed",
+											"expired"
+										],
+										"type": "string"
+									},
+									"type": {
+										"const": "mobile_money",
+										"type": "string"
+									}
+								},
+								"required": [
+									"type",
+									"id",
+									"stage",
+									"network",
+									"reference"
+								],
+								"type": "object"
+							},
+							{
+								"additionalProperties": false,
+								"properties": {
+									"address": {
+										"type": "string"
+									},
+									"amount": {
+										"type": "string"
+									},
+									"asset": {
+										"type": "string"
+									},
+									"decimals": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"expires_at": {
+										"type": "string"
+									},
+									"id": {
+										"type": "string"
+									},
+									"network": {
+										"type": "string"
+									},
+									"network_delayed": {
+										"type": "boolean"
+									},
+									"payment_uri": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"remaining": {
+										"type": "string"
+									},
+									"server_time": {
+										"type": "string"
+									},
+									"stage": {
+										"enum": [
+											"awaiting_transfer",
+											"partially_paid",
+											"detected",
+											"confirming",
+											"succeeded",
+											"failed",
+											"expired",
+											"under_review"
+										],
+										"type": "string"
+									},
+									"tx_id": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"type": {
+										"const": "stablecoin",
+										"type": "string"
+									}
+								},
+								"required": [
+									"type",
+									"id",
+									"stage",
+									"network",
+									"asset",
+									"amount",
+									"remaining",
+									"decimals",
+									"address",
+									"payment_uri",
+									"expires_at",
+									"server_time",
+									"tx_id",
+									"network_delayed"
+								],
+								"type": "object"
+							}
+						]
+					},
+					{
+						"type": "null"
+					}
+				]
+			}
+		},
+		"required": [
+			"object",
+			"payment_attempt"
+		],
+		"type": "object"
+	},
+	"buyerPaymentOptionsResponseSchema": {
+		"additionalProperties": false,
+		"properties": {
+			"amount_discount": {
+				"maximum": 9007199254740991,
+				"minimum": -9007199254740991,
+				"type": "integer"
+			},
+			"amount_subtotal": {
+				"maximum": 9007199254740991,
+				"minimum": -9007199254740991,
+				"type": "integer"
+			},
+			"amount_tax": {
+				"maximum": 9007199254740991,
+				"minimum": -9007199254740991,
+				"type": "integer"
+			},
+			"amount_total": {
+				"maximum": 9007199254740991,
+				"minimum": -9007199254740991,
+				"type": "integer"
+			},
+			"currency": {
+				"type": "string"
+			},
+			"line_items": {
+				"items": {
+					"additionalProperties": false,
+					"properties": {
+						"amount": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"description": {
+							"type": "string"
+						},
+						"discount_amount": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"quantity": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"tax_amount": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"unit_amount": {
+							"anyOf": [
+								{
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								{
+									"type": "null"
+								}
+							]
+						}
+					},
+					"required": [
+						"description",
+						"quantity",
+						"unit_amount",
+						"amount",
+						"discount_amount",
+						"tax_amount"
+					],
+					"type": "object"
+				},
+				"type": "array"
+			},
+			"object": {
+				"const": "payment_options",
+				"type": "string"
+			},
+			"options": {
+				"items": {
+					"oneOf": [
+						{
+							"additionalProperties": false,
+							"properties": {
+								"currency": {
+									"type": "string"
+								},
+								"networks": {
+									"items": {
+										"additionalProperties": false,
+										"properties": {
+											"id": {
+												"type": "string"
+											},
+											"name": {
+												"type": "string"
+											}
+										},
+										"required": [
+											"id",
+											"name"
+										],
+										"type": "object"
+									},
+									"type": "array"
+								},
+								"type": {
+									"const": "mobile_money",
+									"type": "string"
+								}
+							},
+							"required": [
+								"type",
+								"currency",
+								"networks"
+							],
+							"type": "object"
+						},
+						{
+							"additionalProperties": false,
+							"properties": {
+								"currency": {
+									"type": "string"
+								},
+								"networks": {
+									"items": {
+										"additionalProperties": false,
+										"properties": {
+											"assets": {
+												"items": {
+													"additionalProperties": false,
+													"properties": {
+														"asset_id": {
+															"type": "string"
+														},
+														"decimals": {
+															"maximum": 9007199254740991,
+															"minimum": -9007199254740991,
+															"type": "integer"
+														},
+														"symbol": {
+															"type": "string"
+														}
+													},
+													"required": [
+														"symbol",
+														"asset_id",
+														"decimals"
+													],
+													"type": "object"
+												},
+												"type": "array"
+											},
+											"chain_id": {
+												"type": "string"
+											},
+											"expected_wait_seconds": {
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											"explorer_name": {
+												"type": "string"
+											},
+											"explorer_tx_url": {
+												"type": "string"
+											},
+											"family": {
+												"type": "string"
+											},
+											"fee_asset": {
+												"type": "string"
+											},
+											"id": {
+												"type": "string"
+											},
+											"name": {
+												"type": "string"
+											},
+											"payment_uri_verified": {
+												"type": "boolean"
+											},
+											"wallet_connect_project_id": {
+												"type": [
+													"string",
+													"null"
+												]
+											}
+										},
+										"required": [
+											"id",
+											"family",
+											"chain_id",
+											"name",
+											"fee_asset",
+											"explorer_name",
+											"explorer_tx_url",
+											"expected_wait_seconds",
+											"payment_uri_verified",
+											"assets",
+											"wallet_connect_project_id"
+										],
+										"type": "object"
+									},
+									"type": "array"
+								},
+								"type": {
+									"const": "stablecoin",
+									"type": "string"
+								}
+							},
+							"required": [
+								"type",
+								"currency",
+								"networks"
+							],
+							"type": "object"
+						}
+					]
+				},
+				"type": "array"
+			}
+		},
+		"required": [
+			"object",
+			"currency",
+			"amount_subtotal",
+			"amount_discount",
+			"amount_tax",
+			"amount_total",
+			"line_items",
+			"options"
+		],
+		"type": "object"
+	},
+	"buyerReportTransactionResponseSchema": {
+		"additionalProperties": false,
+		"properties": {
+			"object": {
+				"const": "transaction_report",
+				"type": "string"
+			},
+			"status": {
+				"const": "accepted",
+				"type": "string"
+			}
+		},
+		"required": [
+			"object",
+			"status"
 		],
 		"type": "object"
 	},

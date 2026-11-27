@@ -241,7 +241,15 @@ describe.skipIf(skip !== null)(
 				object: "payment_attempt",
 				status: "pending",
 				checkout_session_status: "OPEN",
+				payment_attempt: {
+					type: "mobile_money",
+					id: expect.any(String),
+					stage: "awaiting_approval",
+					network: "mpesa",
+					reference: null,
+				},
 			});
+			expect(JSON.stringify(paid.json)).not.toContain(SUCCESS_PHONE.slice(3));
 
 			const completed = await app.waitFor(
 				async () =>
@@ -303,12 +311,31 @@ describe.skipIf(skip !== null)(
 			expect(hooks.length).toBeGreaterThan(0);
 
 			const view = await publicSession(session.public_token);
-			expect(view.payment).toEqual({
-				status: PaymentIntentStatus.SUCCEEDED,
-				failure_code: null,
-				failure_message: null,
+			expect(view).toEqual({
+				object: "checkout_session",
+				status: CheckoutSessionStatus.COMPLETE,
 			});
 			expect(JSON.stringify(view)).not.toContain(SUCCESS_PHONE.slice(3));
+
+			const attemptView = await app.request<{
+				object: string;
+				payment_attempt: {
+					type: string;
+					stage: string;
+					network: string;
+					reference: string | null;
+				} | null;
+			}>("GET", `/checkout/sessions/public/${session.public_token}/attempt`);
+			expect(attemptView.status).toBe(200);
+			expect(attemptView.json.payment_attempt).toMatchObject({
+				type: "mobile_money",
+				stage: "succeeded",
+				network: "mpesa",
+			});
+			expect(JSON.stringify(attemptView.json)).not.toContain(
+				SUCCESS_PHONE.slice(3),
+			);
+			expect(JSON.stringify(attemptView.json)).not.toContain('"payer"');
 
 			const again = await pay<ErrorBody>(session.public_token, {
 				phone_number: SUCCESS_PHONE,
@@ -462,12 +489,16 @@ describe.skipIf(skip !== null)(
 
 			const view = await publicSession(session.public_token);
 			expect(view).not.toHaveProperty("customer_id");
+			expect(view).not.toHaveProperty("customer_email");
+			expect(view).not.toHaveProperty("test_clock_id");
 			expect(view).not.toHaveProperty("payment_intent_id");
 			expect(view).not.toHaveProperty("metadata");
+			expect(view).not.toHaveProperty("payer");
 			const body = JSON.stringify(view);
 			expect(body).not.toContain(customer.id);
 			expect(body).not.toContain(String(payment_intent_id));
 			expect(body).not.toContain("_senly_");
+			expect(body).not.toContain("711000102");
 		}, 120_000);
 
 		it("books the VAT the buyer was charged when the product tax changes before the payment settles", async () => {
@@ -674,10 +705,12 @@ describe.skipIf(skip !== null)(
 				() => publicSession(session.public_token),
 				(row) => row.status === CheckoutSessionStatus.COMPLETE,
 			);
-			expect((await privateSession(session.id)).payment_intent_id).not.toBe(
-				firstIntentId,
-			);
-			expect(completed.payment?.status).toBe(PaymentIntentStatus.SUCCEEDED);
+			expect(completed).toEqual({
+				object: "checkout_session",
+				status: CheckoutSessionStatus.COMPLETE,
+			});
+			const finalSession = await privateSession(session.id);
+			expect(finalSession.payment_intent_id).not.toBe(firstIntentId);
 			expect(await intentsFor(stripPrefix(session.id))).toHaveLength(0);
 			expect(await intentsFor(session.id)).toHaveLength(2);
 		}, 120_000);
@@ -938,7 +971,19 @@ describe.skipIf(skip !== null)(
 				() => publicSession(session.public_token),
 				(row) => row.status === CheckoutSessionStatus.COMPLETE,
 			);
-			expect(completed.amount_total).toBe(40_000);
+			expect(completed).toEqual({
+				object: "checkout_session",
+				status: CheckoutSessionStatus.COMPLETE,
+			});
+			const settledSession = await privateSession(session.id);
+			expect(settledSession.payment_intent_id).toEqual(expect.any(String));
+			const settledIntent = (
+				await app.request<PaymentIntent>(
+					"GET",
+					`/payment_intents/${settledSession.payment_intent_id}`,
+				)
+			).json;
+			expect(settledIntent.amount).toBe(40_000);
 		}, 120_000);
 
 		it("retries a SUBSCRIPTION checkout session on the same invoice intent after a cancelled attempt", async () => {
