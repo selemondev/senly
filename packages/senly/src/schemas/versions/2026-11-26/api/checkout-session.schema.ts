@@ -66,6 +66,7 @@ export const CheckoutSessionCreateRequestSchema = z
 		metadata: MetadataSchema.optional(),
 		checkout: CheckoutLinkConfigSchema.optional(),
 		trial_period_days: z.number().int().min(1).max(730).optional(),
+		days_until_due: z.number().int().positive().optional(),
 		allow_promotion_codes: z.boolean().optional(),
 		expires_in_minutes: z.number().int().min(5).max(10080).optional(),
 		discounts: z
@@ -83,6 +84,10 @@ export const CheckoutSessionCreateRequestSchema = z
 
 export const CheckoutSessionApplyDiscountRequestSchema = z.object({
 	code: z.string().trim().min(1).max(50),
+});
+
+export const CheckoutSessionSwitchCurrencyRequestSchema = z.object({
+	currency: publishedCurrencySchema,
 });
 
 export const CheckoutSessionRetrieveRequestSchema =
@@ -108,6 +113,11 @@ export const CheckoutSessionResponseSchema = z.object({
 	object: z.literal("checkout_session"),
 	mode: CheckoutSessionModeSchema,
 	currency: publishedCurrencySchema,
+	alternate_currencies: z
+		.array(publishedCurrencySchema)
+		.describe(
+			"Other currencies in which every line item and applied discount is configured, sorted alphabetically.",
+		),
 	customer_id: CustomerIdSchema,
 	customer_email: z.email(),
 	public_token: z.string().nullable(),
@@ -253,6 +263,9 @@ export type CheckoutSessionCreateRequest = z.infer<
 >;
 export type CheckoutSessionApplyDiscountRequest = z.infer<
 	typeof CheckoutSessionApplyDiscountRequestSchema
+>;
+export type CheckoutSessionSwitchCurrencyRequest = z.infer<
+	typeof CheckoutSessionSwitchCurrencyRequestSchema
 >;
 export type CheckoutSessionRetrieveRequest = z.infer<
 	typeof CheckoutSessionRetrieveRequestSchema

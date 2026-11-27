@@ -975,6 +975,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Use prices and discounts configured for the target currency, or add currency_options for it.",
 		"Do not retry as is; match every price and discount to the target currency or configure currency_options for it.",
 	),
+	CURRENCY_SWITCH_LIMIT_EXCEEDED: refusal(
+		"Pay in the checkout session's current currency, or create a new checkout session with POST /checkout/sessions.",
+		"Do not retry switching currencies on this checkout session; pay in its current currency or open a new checkout session.",
+	),
 	INVALID_PRICING_MODEL: refusal(
 		"Add tiers only to prices whose pricing_model is TIERED or VOLUME.",
 		"Do not retry; this price's pricing model takes no tiers.",

@@ -16,7 +16,11 @@ export const assertDiscountAttachable = async (
 	>,
 	discount: DiscountResponse,
 	customerId: string,
-	held: { subscriptionId?: string; customerTrialHolds?: number } = {},
+	held: {
+		subscriptionId?: string;
+		customerTrialHolds?: number;
+		ownedRedemptions?: number;
+	} = {},
 ): Promise<void> => {
 	const availability = discountResponseAvailability(discount, now());
 	if (availability === "inactive") {
@@ -69,7 +73,8 @@ export const assertDiscountAttachable = async (
 		customerId,
 	);
 	if (
-		customerRedemptions + (held.customerTrialHolds ?? 0) >=
+		Math.max(0, customerRedemptions - (held.ownedRedemptions ?? 0)) +
+			(held.customerTrialHolds ?? 0) >=
 		discount.max_uses_per_customer
 	) {
 		throw new ApiError(

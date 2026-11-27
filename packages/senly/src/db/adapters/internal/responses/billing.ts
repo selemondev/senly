@@ -658,6 +658,7 @@ export const internalMetadataOf = (
 export const checkoutSessionResponse = (
 	result: DbCheckoutSession,
 	lineItems: DbCheckoutSessionLineItem[] = [],
+	alternateCurrencies: Currency[] = [],
 ) => {
 	const checkoutLink = result.public_token
 		? {
@@ -672,6 +673,7 @@ export const checkoutSessionResponse = (
 		object: "checkout_session" as const,
 		mode: result.mode,
 		currency: parseCurrency(result.currency),
+		alternate_currencies: alternateCurrencies,
 		customer_id: addPrefix("customers", result.customer_id),
 		customer_email: result.customer_email,
 		public_token: result.public_token,

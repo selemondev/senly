@@ -42,6 +42,7 @@ const PUBLIC_ROUTES = [
 	"POST /better-auth/customer/resolve",
 	"POST /better-auth/webhooks/subject-deleted",
 	"POST /better-auth/webhooks/subject-updated",
+	"POST /checkout/sessions/public/:token/currency",
 	"POST /checkout/sessions/public/:token/discount",
 	"POST /checkout/sessions/public/:token/pay",
 	"POST /customer_portal/:token/invoices/:id/pay",

@@ -16,6 +16,10 @@ import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webh
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
+import {
+	readCheckoutDaysUntilDue,
+	readTrackedDiscountRedemptionIds,
+} from "@/core/checkout/alternate-currencies";
 import { claimCheckoutDiscount } from "@/core/checkout/session-discount";
 import { now } from "@/core/context/clock";
 import { DEFAULT_DUE_DAYS } from "@/core/db/adapters/internal/adapter-constants";
@@ -99,11 +103,21 @@ export const startCheckoutSubscription = async (
 	const events: EventResponse[] = [];
 
 	await internalAdapter.lockCustomer(stripPrefix(session.customer_id));
+	const currentSession = await internalAdapter.findCheckoutSessionById(
+		session.id,
+	);
 	if (
-		(await internalAdapter.findCheckoutSessionById(session.id))?.subscription_id
+		!currentSession ||
+		currentSession.subscription_id ||
+		currentSession.currency !== session.currency
 	) {
 		throw new CheckoutSubscriptionSuperseded();
 	}
+	const ownedRedemptionIds = readTrackedDiscountRedemptionIds(
+		await internalAdapter.findCheckoutSessionInternalMetadata(
+			stripPrefix(session.id),
+		),
+	);
 	for (const entry of [...session.discounts].sort((a, b) =>
 		stripPrefix(a.discount_id).localeCompare(stripPrefix(b.discount_id)),
 	)) {
@@ -112,6 +126,7 @@ export const startCheckoutSubscription = async (
 				discount_id: entry.discount_id,
 				customer_id: session.customer_id,
 				discount_code_id: entry.discount_code_id,
+				owned_redemption_ids: ownedRedemptionIds,
 			}))
 		) {
 			throw new ApiError(
@@ -191,7 +206,12 @@ export const startCheckoutSubscription = async (
 	if (paymentMethodId !== undefined) {
 		createInput.payment_method_id = paymentMethodId;
 	} else {
-		createInput.days_until_due = DEFAULT_DUE_DAYS;
+		const sessionDaysUntilDue = readCheckoutDaysUntilDue(
+			await internalAdapter.findCheckoutSessionInternalMetadata(
+				stripPrefix(session.id),
+			),
+		);
+		createInput.days_until_due = sessionDaysUntilDue ?? DEFAULT_DUE_DAYS;
 	}
 
 	let created: SubscriptionResponse;
@@ -240,7 +260,14 @@ export const startCheckoutSubscription = async (
 		[
 			{ field: "id", value: stripPrefix(session.id) },
 			{ field: "status", value: CheckoutSessionStatus.OPEN },
+			{ field: "currency", value: session.currency },
 			{ field: "subscription_id", value: null },
+			{
+				field: "payment_intent_id",
+				value: session.payment_intent_id
+					? stripPrefix(session.payment_intent_id)
+					: null,
+			},
 			{
 				field: "discount_id",
 				value: session.discount_id ? stripPrefix(session.discount_id) : null,

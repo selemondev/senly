@@ -68,19 +68,26 @@ export const OPEN_PAYMENT_INTENT_STATUSES = new Set<string>([
 ]);
 
 export const isRetryableIntent = async (
-	reader: AttemptRoundReader,
+	reader: AttemptRoundReader &
+		Partial<Pick<InternalAdapter, "findPaymentIntentPayer">>,
 	intent: { id: string; status: string },
 ): Promise<boolean> => {
 	if (RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status)) return true;
 	if (intent.status !== PaymentIntentStatus.REQUIRES_CONFIRMATION) return false;
 	const round = await readAttemptRound(reader, intent.id);
-	return (
-		round.attempts.length > 0 && !round.attempts.some(isLivePaymentAttempt)
-	);
+	if (round.attempts.length === 0) {
+		if (!reader.findPaymentIntentPayer) return false;
+		const payer = await reader.findPaymentIntentPayer(intent.id);
+		return (
+			payer !== null && payer.phone_number === null && payer.provider === null
+		);
+	}
+	return !round.attempts.some(isLivePaymentAttempt);
 };
 
 export const isPaymentAttemptOpen = async (
-	reader: AttemptRoundReader,
+	reader: AttemptRoundReader &
+		Partial<Pick<InternalAdapter, "findPaymentIntentPayer">>,
 	intent: Pick<PaymentIntentResponse, "id" | "status">,
 	nowMs: number,
 ) =>
