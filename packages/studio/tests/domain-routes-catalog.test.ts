@@ -749,6 +749,7 @@ describe("studio domain discount state on the lane's clock", () => {
 			benefits: { create: unexpected, update: unexpected, delete: unexpected },
 		};
 		const ctx = {
+			adapter: { findMany: async () => [] },
 			internalAdapter: {
 				listDiscounts: async () => ({ data: [sdkDiscount], has_more: false }),
 				findDiscountById: async () => sdkDiscount,
@@ -787,7 +788,7 @@ describe("studio domain discount state on the lane's clock", () => {
 			await request("POST", "/discounts", {
 				code: "LAUNCH20",
 				type: "PERCENTAGE",
-				value: 20,
+				percent_off: 20,
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 			}),

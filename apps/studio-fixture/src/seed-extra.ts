@@ -38,7 +38,9 @@ export const SEEDED_EXTRA_TABLES = [
 	"benefit_oauth_links",
 	"benefit_fulfillments",
 	"payment_receipts",
+	"customer_balances",
 	"customer_balance_transactions",
+	"discount_currency_options",
 	"provider_event_records",
 	"idempotency_records",
 	"session_events",
@@ -91,6 +93,15 @@ const BALANCE_LEDGER = 130;
 const BALANCE_LEDGER_GROUP = 131;
 const REVERSAL_REFUND = 132;
 const REVERSAL_TRANSACTION = 133;
+const USD_PRICE = 210;
+const USD_DISCOUNT_OPTION = 211;
+const USD_INTENT = 212;
+const USD_ATTEMPT = 213;
+const USD_RECEIPT = 214;
+const USD_TRANSACTION = 215;
+const USD_LEDGER = 216;
+const USD_LEDGER_GROUP = 217;
+const USD_BALANCE_TX = 218;
 const CREDITED_RECEIPT_INDEX = 0xf00;
 const UNVERIFIED_RECEIPT_INDEX = 0xf01;
 
@@ -3948,11 +3959,409 @@ const seedCustomerBalance = async (core: Core) => {
 		`update "customers" set "balance" = $2 where "id" = $1`,
 		[customer.id, balance],
 	);
+	const usdBalance = 775;
+	const usdBalanceAt = debitedAt + MINUTE_MS;
+	const usdBalanceTxId = ctx.mintId(USD_BALANCE_TX, 0, usdBalanceAt);
+	const usdBalanceGroupId = ctx.mintId(USD_LEDGER_GROUP, 0, usdBalanceAt);
+	await ctx.insertRows(
+		"customer_balances",
+		["customer_id", "currency", "balance", "updated_at"],
+		[
+			[customer.id, "KES", balance, iso(debitedAt)],
+			[customer.id, "USD", usdBalance, iso(usdBalanceAt)],
+		],
+	);
+	await ctx.insertRows(
+		"customer_balance_transactions",
+		[
+			"id",
+			"customer_id",
+			"amount",
+			"ending_balance",
+			"type",
+			"currency",
+			"description",
+			"metadata",
+			"idempotency_key",
+			"invoice_id",
+			"subscription_id",
+			"payment_receipt_id",
+			"payment_intent_id",
+			"refund_id",
+			"created_at",
+		],
+		[
+			[
+				usdBalanceTxId,
+				customer.id,
+				usdBalance,
+				usdBalance,
+				"ADJUSTMENT",
+				"USD",
+				"USD goodwill credit",
+				JSON.stringify({}),
+				"studio-fixture-usd-goodwill",
+				null,
+				null,
+				null,
+				null,
+				null,
+				iso(usdBalanceAt),
+			],
+		],
+	);
+	await ctx.insertRows(
+		"ledger_entries",
+		[
+			"id",
+			"entry_group_id",
+			"account",
+			"direction",
+			"amount",
+			"currency",
+			"source_type",
+			"source_id",
+			"transaction_id",
+			"created_at",
+			"provider",
+		],
+		[
+			[
+				ctx.mintId(USD_LEDGER, 0, usdBalanceAt),
+				usdBalanceGroupId,
+				"REVENUE",
+				"DEBIT",
+				usdBalance,
+				"USD",
+				"customer_balance_transaction",
+				usdBalanceTxId,
+				null,
+				iso(usdBalanceAt),
+				null,
+			],
+			[
+				ctx.mintId(USD_LEDGER, 1, usdBalanceAt),
+				usdBalanceGroupId,
+				"CUSTOMER_BALANCE",
+				"CREDIT",
+				usdBalance,
+				"USD",
+				"customer_balance_transaction",
+				usdBalanceTxId,
+				null,
+				iso(usdBalanceAt),
+				null,
+			],
+		],
+	);
 	await ctx.pool.query(
 		`update "invoices" set "amount_paid" = "amount_paid" + $2, "amount_due" = "amount_due" - $2,
 			"balance_applied" = $2, "updated_at" = $3
 		where "id" = $1`,
 		[invoice.id, applied, iso(appliedAt)],
+	);
+};
+
+const seedUsdRows = async (core: Core) => {
+	const customer = core.liveCustomers[0];
+	const product = core.products[0];
+	if (customer === undefined || product === undefined) return;
+	const createdAt = EPOCH - 4 * DAY_MS;
+
+	await ctx.insertRows(
+		"prices",
+		[
+			"id",
+			"product_id",
+			"meter_id",
+			"unit_amount",
+			"currency",
+			"type",
+			"model",
+			"billing_interval",
+			"billing_interval_count",
+			"trial_period_days",
+			"usage_aggregation",
+			"transform_quantity_divide_by",
+			"transform_quantity_round",
+			"active",
+			"archived_at",
+			"metadata",
+			"created_at",
+			"updated_at",
+		],
+		[
+			[
+				ctx.mintId(USD_PRICE, 0, createdAt),
+				product.id,
+				null,
+				2_500,
+				"USD",
+				"RECURRING",
+				"FLAT",
+				"MONTH",
+				1,
+				null,
+				null,
+				null,
+				null,
+				true,
+				null,
+				JSON.stringify({ tier: "usd" }),
+				iso(createdAt),
+				iso(createdAt),
+			],
+		],
+	);
+
+	const fixedDiscount = await query<{ id: string }>(
+		`select id from discounts where type = 'FIXED_AMOUNT' order by created_at, id limit 1`,
+	);
+	if (fixedDiscount[0] !== undefined) {
+		await ctx.insertRows(
+			"discount_currency_options",
+			[
+				"id",
+				"discount_id",
+				"currency",
+				"amount_off",
+				"minimum_amount",
+				"maximum_discount_amount",
+				"created_at",
+				"updated_at",
+			],
+			[
+				[
+					ctx.mintId(USD_DISCOUNT_OPTION, 0, createdAt),
+					fixedDiscount[0].id,
+					"USD",
+					500,
+					1_000,
+					0,
+					iso(createdAt),
+					iso(createdAt),
+				],
+			],
+		);
+	}
+
+	const intentId = ctx.mintId(USD_INTENT, 0, createdAt);
+	const attemptId = ctx.mintId(USD_ATTEMPT, 0, createdAt);
+	const receiptId = ctx.mintId(USD_RECEIPT, 0, createdAt + MINUTE_MS);
+	const txId = ctx.mintId(USD_TRANSACTION, 0, createdAt + MINUTE_MS);
+	const groupId = ctx.mintId(USD_LEDGER_GROUP, 1, createdAt + MINUTE_MS);
+	const txHash =
+		"0x7f1a9c2b4e6d80123456789abcdef0123456789abcdef0123456789abcdef012";
+	const payerAddress = "0x1111111111111111111111111111111111111111";
+	const recipientAddress = "0x2222222222222222222222222222222222222222";
+
+	await ctx.insertRows(
+		"payment_intents",
+		[
+			"id",
+			"customer_id",
+			"amount",
+			"currency",
+			"status",
+			"description",
+			"metadata",
+			"completed_at",
+			"created_at",
+			"updated_at",
+		],
+		[
+			[
+				intentId,
+				customer.id,
+				1_500,
+				"USD",
+				"SUCCEEDED",
+				"USD stablecoin payment",
+				JSON.stringify({ source: "usd_fixture" }),
+				iso(createdAt + MINUTE_MS),
+				iso(createdAt),
+				iso(createdAt + MINUTE_MS),
+			],
+		],
+	);
+	await ctx.insertRows(
+		"payment_attempts",
+		[
+			"id",
+			"payment_intent_id",
+			"provider",
+			"network",
+			"account",
+			"flow",
+			"status",
+			"provider_reference",
+			"payer_type",
+			"payer_identifier",
+			"amount",
+			"currency",
+			"asset_id",
+			"asset_symbol",
+			"asset_decimals",
+			"asset_unit",
+			"asset_amount",
+			"asset_offset",
+			"asset_amount_received",
+			"raw",
+			"created_at",
+			"updated_at",
+		],
+		[
+			[
+				attemptId,
+				intentId,
+				"STABLECOIN",
+				"base",
+				recipientAddress,
+				"PAYER_TRANSFER",
+				"SUCCEEDED",
+				txHash,
+				"address",
+				payerAddress,
+				1_500,
+				"USD",
+				"USDC",
+				"USDC",
+				6,
+				"USD",
+				"15000000",
+				"0",
+				"15000000",
+				JSON.stringify({
+					payer_matches_sender: "claimed",
+					sender: payerAddress,
+					block_time: iso(createdAt + 45 * SECOND_MS),
+					exact_amount: "15000000",
+					tx_hash: txHash,
+				}),
+				iso(createdAt),
+				iso(createdAt + MINUTE_MS),
+			],
+		],
+	);
+	await ctx.pool.query(
+		`update payment_intents set latest_attempt_id = $2 where id = $1`,
+		[intentId, attemptId],
+	);
+	await ctx.insertRows(
+		"transactions",
+		[
+			"id",
+			"customer_id",
+			"payment_intent_id",
+			"amount",
+			"currency",
+			"type",
+			"status",
+			"provider",
+			"provider_reference",
+			"provider_metadata",
+			"description",
+			"metadata",
+			"created_at",
+			"updated_at",
+		],
+		[
+			[
+				txId,
+				customer.id,
+				intentId,
+				1_500,
+				"USD",
+				"PAYMENT",
+				"COMPLETED",
+				"STABLECOIN",
+				txHash,
+				JSON.stringify({ network: "base", asset: "USDC" }),
+				"USD stablecoin payment",
+				JSON.stringify({}),
+				iso(createdAt + MINUTE_MS),
+				iso(createdAt + MINUTE_MS),
+			],
+		],
+	);
+	await ctx.insertRows("payment_receipts", PAYMENT_RECEIPT_COLUMNS, [
+		[
+			receiptId,
+			"STABLECOIN",
+			txHash,
+			"USD-1001",
+			1_500,
+			"USD",
+			darajaTime(createdAt + 45 * SECOND_MS),
+			iso(createdAt + 45 * SECOND_MS),
+			recipientAddress,
+			"USD-1001",
+			null,
+			null,
+			payerAddress,
+			null,
+			false,
+			customer.first_name,
+			null,
+			customer.last_name,
+			null,
+			intentId,
+			txId,
+			JSON.stringify({ network: "base", asset: "USDC", tx_hash: txHash }),
+			iso(createdAt + MINUTE_MS),
+			iso(createdAt + MINUTE_MS),
+			"SETTLED",
+			"[]",
+			"base",
+			"USDC",
+			"15000000",
+			recipientAddress,
+			iso(createdAt + 45 * SECOND_MS),
+		],
+	]);
+	await ctx.insertRows(
+		"ledger_entries",
+		[
+			"id",
+			"entry_group_id",
+			"account",
+			"direction",
+			"amount",
+			"currency",
+			"source_type",
+			"source_id",
+			"transaction_id",
+			"created_at",
+			"provider",
+		],
+		[
+			[
+				ctx.mintId(USD_LEDGER, 2, createdAt + MINUTE_MS),
+				groupId,
+				"PROVIDER_CLEARING",
+				"DEBIT",
+				1_500,
+				"USD",
+				"payment_intent",
+				intentId,
+				txId,
+				iso(createdAt + MINUTE_MS),
+				"STABLECOIN",
+			],
+			[
+				ctx.mintId(USD_LEDGER, 3, createdAt + MINUTE_MS),
+				groupId,
+				"REVENUE",
+				"CREDIT",
+				1_500,
+				"USD",
+				"payment_intent",
+				intentId,
+				txId,
+				iso(createdAt + MINUTE_MS),
+				null,
+			],
+		],
 	);
 };
 
@@ -4608,6 +5017,7 @@ export const seedExtra = async (context: ExtraSeedContext): Promise<void> => {
 	await seedBenefitEvents(benefits, grants, fulfillments);
 	await seedPaymentReceipts(core);
 	await seedCustomerBalance(core);
+	await seedUsdRows(core);
 	await seedProviderEvents(core);
 	await seedIdempotencyRecords(core);
 	await seedSessionEvents(core);

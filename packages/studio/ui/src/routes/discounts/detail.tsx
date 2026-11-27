@@ -55,11 +55,7 @@ import "../domain.css";
 import { formatBilling, formatPriceAmount } from "../products/detail";
 import { initialDiscountsSearch } from "./search";
 import { DiscountDeleteDialog, DiscountEditSheet } from "./write";
-import {
-	DISCOUNT_CURRENCY,
-	discountValueLabel,
-	durationLabel,
-} from "./write-form";
+import { discountValueLabel, durationLabel } from "./write-form";
 
 const route = getRouteApi("/discounts/$id");
 
@@ -184,12 +180,22 @@ const AppliesTo = ({
 	</FieldGroup>
 );
 
-const amountOr = (minorUnits: number, none: string): string =>
-	minorUnits === 0 ? none : formatMoney(minorUnits, DISCOUNT_CURRENCY);
+const amountOr = (
+	minorUnits: number,
+	currency: string | null,
+	none: string,
+): string =>
+	minorUnits === 0
+		? none
+		: currency === null
+			? String(minorUnits)
+			: formatMoney(minorUnits, currency);
 
 type RedemptionRow = RelatedRow<"discounts.redemptions">;
 
-const REDEMPTION_COLUMNS: ReadonlyArray<RelatedColumn<RedemptionRow>> =
+const redemptionColumnsFor = (
+	currency: string | null,
+): ReadonlyArray<RelatedColumn<RedemptionRow>> =>
 	withIdColumn(
 		withSortKeys<RedemptionRow>(
 			[
@@ -211,12 +217,17 @@ const REDEMPTION_COLUMNS: ReadonlyArray<RelatedColumn<RedemptionRow>> =
 					header: "Discounted",
 					kind: "money",
 					priority: 1,
-					cell: (redemption) => (
-						<MoneyCell
-							amount={redemption.discountAmount}
-							currency={DISCOUNT_CURRENCY}
-						/>
-					),
+					cell: (redemption) =>
+						currency === null ? (
+							<span translate="no">
+								{COUNT.format(redemption.discountAmount)}
+							</span>
+						) : (
+							<MoneyCell
+								amount={redemption.discountAmount}
+								currency={currency}
+							/>
+						),
 				},
 				{
 					id: "invoice",
@@ -433,12 +444,51 @@ export const DiscountDetailPage = (): ReactElement => {
 					{ label: "Duration", value: durationLabel(discount) },
 					{
 						label: "Maximum discount",
-						value: amountOr(discount.maximumDiscountAmount, "No cap"),
+						value: amountOr(
+							discount.maximumDiscountAmount,
+							discount.currency,
+							"No cap",
+						),
+					},
+					{
+						label: "Currency",
+						value: discount.currency,
+						hideWhenNull: true,
 					},
 					{ label: "Name", value: discount.name },
 					{ label: "Description", value: discount.description },
 				]}
 			>
+				{Object.keys(discount.currencyOptions ?? {}).length === 0 ? null : (
+					<FieldGroup title="Currency options">
+						{Object.entries(discount.currencyOptions ?? {}).map(
+							([code, option]) => (
+								<Field
+									key={code}
+									label={code}
+									value={
+										[
+											option.amountOff !== undefined &&
+											option.amountOff !== null
+												? `${formatMoney(option.amountOff, code)} off`
+												: null,
+											option.minimumAmount !== undefined &&
+											option.minimumAmount !== null
+												? `Min ${formatMoney(option.minimumAmount, code)}`
+												: null,
+											option.maximumDiscountAmount !== undefined &&
+											option.maximumDiscountAmount !== null
+												? `Cap ${formatMoney(option.maximumDiscountAmount, code)}`
+												: null,
+										]
+											.filter((part): part is string => part !== null)
+											.join(" · ") || "Configured"
+									}
+								/>
+							),
+						)}
+					</FieldGroup>
+				)}
 				<FieldGroup title="Availability">
 					<Field
 						label="Starts"
@@ -466,7 +516,7 @@ export const DiscountDetailPage = (): ReactElement => {
 					/>
 					<Field
 						label="Minimum spend"
-						value={amountOr(discount.minimumAmount, "None")}
+						value={amountOr(discount.minimumAmount, discount.currency, "None")}
 					/>
 					<Field
 						label="First-time only"
@@ -485,7 +535,7 @@ export const DiscountDetailPage = (): ReactElement => {
 				parentId={discount.id}
 				title="Redemptions"
 				noun="redemptions"
-				columns={REDEMPTION_COLUMNS}
+				columns={redemptionColumnsFor(discount.currency)}
 			/>
 
 			<RelatedPagedTable

@@ -87,7 +87,7 @@ describe.skipIf(skip !== null)(
 
 			const created = await createInvoice(
 				senly.$api,
-				{ customer_id: ada },
+				{ customer_id: ada, currency: "KES" },
 				nameOf,
 			);
 
@@ -103,7 +103,7 @@ describe.skipIf(skip !== null)(
 
 			const outcome = await createInvoice(
 				senly.$api,
-				{ customer_id: ada },
+				{ customer_id: ada, currency: "KES" },
 				nameOf,
 			).catch((error: unknown) => error);
 

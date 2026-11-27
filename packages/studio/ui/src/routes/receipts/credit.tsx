@@ -27,7 +27,7 @@ const NO_INVOICE = "__none";
 
 const PICK_CUSTOMER = "Pick a customer";
 
-const UNVERIFIED_REASON = "Safaricom has not confirmed this payment yet.";
+const UNVERIFIED_REASON = "The provider has not confirmed this payment yet.";
 
 const InvoiceField = ({
 	customerId,

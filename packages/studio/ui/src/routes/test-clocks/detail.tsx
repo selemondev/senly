@@ -14,7 +14,12 @@ import type {
 	TestClockUpcoming,
 } from "../../../../src/lanes/domain/contract";
 import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
-import { LinkedRecordCell, MoneyCell, TextCell } from "../../components/cells";
+import {
+	EmptyCell,
+	LinkedRecordCell,
+	MoneyCell,
+	TextCell,
+} from "../../components/cells";
 import { CustomerCell } from "../../components/customer-cell";
 import { DetailActions } from "../../components/detail-actions";
 import {
@@ -148,12 +153,26 @@ const CUSTOMER_COLUMNS: ReadonlyArray<
 		kind: "money",
 		priority: 2,
 		hiddenByDefault: true,
-		cell: (customer) => (
-			<MoneyCell
-				amount={customer.totalPaid.amount}
-				currency={customer.totalPaid.currency}
-			/>
-		),
+		cell: (customer) =>
+			customer.totalPaid.length === 0 ? (
+				<EmptyCell />
+			) : (
+				<span
+					style={{
+						display: "inline-flex",
+						flexDirection: "column",
+						gap: "0.1rem",
+					}}
+				>
+					{customer.totalPaid.map((line) => (
+						<MoneyCell
+							key={line.currency}
+							amount={line.amount}
+							currency={line.currency}
+						/>
+					))}
+				</span>
+			),
 	},
 	{
 		id: "created",

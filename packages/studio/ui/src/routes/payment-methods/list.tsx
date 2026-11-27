@@ -34,7 +34,7 @@ import { StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { STATUS_FILTER_LABEL } from "../../lib/domain-labels";
+import { sentenceCase, STATUS_FILTER_LABEL } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { usePaymentMethodList } from "../../lib/queries";
@@ -75,7 +75,7 @@ const PAYMENT_METHOD_COLUMNS: ReadonlyArray<
 	idColumn((method) => method.id),
 	{
 		id: "phoneNumber",
-		header: "Phone",
+		header: "Identifier",
 		kind: "id",
 		priority: 1,
 		required: true,
@@ -94,6 +94,25 @@ const PAYMENT_METHOD_COLUMNS: ReadonlyArray<
 				<span className="domain-cell__clip">{method.phoneNumber}</span>
 			</Link>
 		),
+	},
+	{
+		id: "type",
+		header: "Type",
+		kind: "text",
+		priority: 1,
+		cell: (method) => sentenceCase(method.payerType),
+	},
+	{
+		id: "network",
+		header: "Network",
+		kind: "text",
+		priority: 1,
+		cell: (method) =>
+			method.network === null ? (
+				<EmptyCell />
+			) : (
+				<span translate="no">{method.network}</span>
+			),
 	},
 	{
 		id: "status",
@@ -362,7 +381,7 @@ export const PaymentMethodsListPage = (): ReactElement => {
 							filtered === null ? (
 								<DomainEmpty
 									title="No payment methods yet"
-									body="Payment methods appear here when the app adds an M-Pesa number to a customer."
+									body="Payment methods appear here when the app adds one to a customer."
 								/>
 							) : (
 								<DomainEmpty

@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
 	AMOUNT_FORMAT,
-	AMOUNT_NOT_WHOLE,
 	AMOUNT_REQUIRED,
 	AMOUNT_TOO_LARGE,
 	AMOUNT_ZERO,
+	CURRENCY_REQUIRED,
 	CUSTOMER_REQUIRED,
 	DESCRIPTION_LENGTH,
 	emptyPayoutForm,
@@ -17,16 +17,16 @@ import type { PayoutFormValues } from "../src/routes/payouts/form";
 const CUSTOMER = "cus_40010000-0000-4000-8000-000000000004";
 
 const form = (patch: Partial<PayoutFormValues>): PayoutFormValues => ({
-	...emptyPayoutForm(),
+	...emptyPayoutForm("KES"),
 	customerId: CUSTOMER,
 	...patch,
 });
 
 describe("validatePayout", () => {
-	it("turns whole shillings into minor units", () => {
+	it("turns major units into minor units with currency", () => {
 		expect(validatePayout(form({ amount: "1,500" }))).toEqual({
 			state: "ready",
-			input: { customerId: CUSTOMER, amount: 150_000 },
+			input: { customerId: CUSTOMER, currency: "KES", amount: 150_000 },
 		});
 	});
 
@@ -35,36 +35,43 @@ describe("validatePayout", () => {
 			validatePayout(form({ amount: "1,500", fromBalance: true })),
 		).toEqual({
 			state: "ready",
-			input: { customerId: CUSTOMER, amount: 150_000, fromBalance: true },
+			input: {
+				customerId: CUSTOMER,
+				currency: "KES",
+				amount: 150_000,
+				fromBalance: true,
+			},
 		});
 		expect(
 			validatePayout(form({ amount: "1,500", fromBalance: false })),
 		).toEqual({
 			state: "ready",
-			input: { customerId: CUSTOMER, amount: 150_000 },
+			input: { customerId: CUSTOMER, currency: "KES", amount: 150_000 },
 		});
 	});
 
-	it("accepts a trailing .00 and trims the description", () => {
+	it("accepts decimals and trims the description", () => {
 		expect(
-			validatePayout(form({ amount: "250.00", description: "  Refund  " })),
+			validatePayout(form({ amount: "250.50", description: "  Refund  " })),
 		).toEqual({
 			state: "ready",
-			input: { customerId: CUSTOMER, amount: 25_000, description: "Refund" },
+			input: {
+				customerId: CUSTOMER,
+				currency: "KES",
+				amount: 25_050,
+				description: "Refund",
+			},
 		});
 	});
 
-	it("asks for the customer and the amount when both are missing", () => {
+	it("asks for the customer, currency and amount when missing", () => {
 		expect(validatePayout(emptyPayoutForm())).toEqual({
 			state: "invalid",
-			errors: { customer: CUSTOMER_REQUIRED, amount: AMOUNT_REQUIRED },
-		});
-	});
-
-	it("refuses shillings with cents because M-PESA pays whole shillings", () => {
-		expect(validatePayout(form({ amount: "1,500.50" }))).toEqual({
-			state: "invalid",
-			errors: { amount: AMOUNT_NOT_WHOLE },
+			errors: {
+				customer: CUSTOMER_REQUIRED,
+				currency: CURRENCY_REQUIRED,
+				amount: AMOUNT_REQUIRED,
+			},
 		});
 	});
 
@@ -80,7 +87,7 @@ describe("validatePayout", () => {
 		});
 		expect(validatePayout(form({ amount: "21,474,836" }))).toEqual({
 			state: "ready",
-			input: { customerId: CUSTOMER, amount: 2_147_483_600 },
+			input: { customerId: CUSTOMER, currency: "KES", amount: 2_147_483_600 },
 		});
 	});
 
@@ -100,9 +107,13 @@ describe("validatePayout", () => {
 describe("payoutFormDirty", () => {
 	it("is clean until a customer, an amount or a description is set", () => {
 		expect(payoutFormDirty(emptyPayoutForm())).toBe(false);
-		expect(payoutFormDirty(form({ customerId: null, amount: " " }))).toBe(
-			false,
-		);
+		expect(
+			payoutFormDirty({
+				...emptyPayoutForm(),
+				customerId: null,
+				amount: " ",
+			}),
+		).toBe(false);
 		expect(payoutFormDirty(form({}))).toBe(true);
 		expect(payoutFormDirty(form({ customerId: null, amount: "5" }))).toBe(true);
 		expect(

@@ -220,7 +220,7 @@ describe("price form aggregations", () => {
 	it("sends a metered price with a UNIQUE_COUNT meter as UNIQUE_COUNT", () => {
 		const verdict = validatePriceCreate(
 			{
-				...emptyPriceForm(),
+				...emptyPriceForm("KES"),
 				billing: "METERED",
 				model: "PER_UNIT",
 				amount: "10",

@@ -162,12 +162,26 @@ const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 		kind: "money",
 		priority: 3,
 		hiddenByDefault: true,
-		cell: (customer) => (
-			<MoneyCell
-				amount={customer.totalPaid.amount}
-				currency={customer.totalPaid.currency}
-			/>
-		),
+		cell: (customer) =>
+			customer.totalPaid.length === 0 ? (
+				<EmptyCell />
+			) : (
+				<span
+					style={{
+						display: "inline-flex",
+						flexDirection: "column",
+						gap: "0.1rem",
+					}}
+				>
+					{customer.totalPaid.map((line) => (
+						<MoneyCell
+							key={line.currency}
+							amount={line.amount}
+							currency={line.currency}
+						/>
+					))}
+				</span>
+			),
 	},
 	{
 		id: "metadata",

@@ -65,17 +65,17 @@ const SEND: InvoiceEditValues = {
 const DAYS = "Enter a whole number of days, 1 or more";
 
 describe("validateInvoiceCreate", () => {
-	it("asks for a customer before anything is sent", () => {
+	it("asks for a customer and currency before anything is sent", () => {
 		expect(validateInvoiceCreate(emptyInvoiceForm())).toEqual({
 			state: "invalid",
-			errors: { customer: "Choose a customer" },
+			errors: { customer: "Choose a customer", currency: "Choose a currency" },
 		});
 	});
 
 	it("never sends the hidden days box with Charge automatically", () => {
 		expect(
 			validateInvoiceCreate({
-				...emptyInvoiceForm(),
+				...emptyInvoiceForm("KES"),
 				customerId: CUSTOMER,
 				daysUntilDue: "1.5",
 				description: "  ",
@@ -84,6 +84,7 @@ describe("validateInvoiceCreate", () => {
 			state: "ready",
 			input: {
 				customer_id: CUSTOMER,
+				currency: "KES",
 				collection_method: "CHARGE_AUTOMATICALLY",
 			},
 		});
@@ -91,7 +92,7 @@ describe("validateInvoiceCreate", () => {
 
 	it("sends whole days with Send invoice and refuses anything else", () => {
 		const values = {
-			...emptyInvoiceForm(),
+			...emptyInvoiceForm("KES"),
 			customerId: CUSTOMER,
 			collectionMethod: "SEND_INVOICE" as const,
 			description: " September ",
@@ -100,6 +101,7 @@ describe("validateInvoiceCreate", () => {
 			state: "ready",
 			input: {
 				customer_id: CUSTOMER,
+				currency: "KES",
 				collection_method: "SEND_INVOICE",
 				days_until_due: 14,
 				description: "September",
@@ -190,15 +192,23 @@ describe("line form", () => {
 
 	it("builds a free-text line without a price id", () => {
 		expect(
-			validateLineCreate({
-				priceId: null,
-				description: " Setup fee ",
-				quantity: "1",
-				unitAmount: "1,500.50",
-			}),
+			validateLineCreate(
+				{
+					priceId: null,
+					description: " Setup fee ",
+					quantity: "1",
+					unitAmount: "1,500.50",
+				},
+				"KES",
+			),
 		).toEqual({
 			state: "ready",
-			input: { description: "Setup fee", quantity: 1, unit_amount: 150_050 },
+			input: {
+				description: "Setup fee",
+				quantity: 1,
+				unit_amount: 150_050,
+				currency: "KES",
+			},
 		});
 	});
 
@@ -209,6 +219,7 @@ describe("line form", () => {
 					price: HARDWARE_PRICE,
 					productName: "Hardware Reader",
 				}),
+				"KES",
 			),
 		).toEqual({
 			state: "ready",
@@ -216,6 +227,7 @@ describe("line form", () => {
 				description: "Hardware Reader",
 				quantity: 1,
 				unit_amount: 850_000,
+				currency: "KES",
 				price_id: PRICE,
 			},
 		});
@@ -223,12 +235,15 @@ describe("line form", () => {
 
 	it("puts each refusal on the box that causes it", () => {
 		expect(
-			validateLineCreate({
-				priceId: null,
-				description: "  ",
-				quantity: "1.5",
-				unitAmount: "12.345",
-			}),
+			validateLineCreate(
+				{
+					priceId: null,
+					description: "  ",
+					quantity: "1.5",
+					unitAmount: "12.345",
+				},
+				"KES",
+			),
 		).toEqual({
 			state: "invalid",
 			errors: {
@@ -241,12 +256,15 @@ describe("line form", () => {
 
 	it("refuses a line whose amount would overflow its integer column", () => {
 		expect(
-			validateLineCreate({
-				priceId: null,
-				description: "Servers",
-				quantity: "3",
-				unitAmount: "10,000,000",
-			}),
+			validateLineCreate(
+				{
+					priceId: null,
+					description: "Servers",
+					quantity: "3",
+					unitAmount: "10,000,000",
+				},
+				"KES",
+			),
 		).toMatchObject({
 			state: "invalid",
 			errors: { quantity: expect.any(String) },

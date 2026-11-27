@@ -12,7 +12,8 @@ const BASELINE_FILE = fileURLToPath(
 	new URL("../currency-literal-baseline.json", import.meta.url),
 );
 
-const SOURCE_FILE = /(?:^|\/)(packages\/(?:senly|shared|errors)\/src\/.+)$/;
+const SOURCE_FILE =
+	/(?:^|\/)(packages\/(?:senly|shared|errors|studio|studio\/ui)\/src\/.+)$/;
 const LITERAL_ALLOWLIST: readonly RegExp[] = [
 	/^packages\/senly\/src\/providers\//,
 	/^packages\/shared\/src\/(?:currency|constants)\.ts$/,
@@ -21,6 +22,9 @@ const LITERAL_ALLOWLIST: readonly RegExp[] = [
 ];
 const CURRENCY_CODES: ReadonlySet<unknown> = new Set(
 	Object.keys(CURRENCY_EXPONENTS),
+);
+const EMBEDDED_CURRENCY_CODE = new RegExp(
+	`\\b(?:${Object.keys(CURRENCY_EXPONENTS).join("|")})\\b`,
 );
 const CURRENCY_NAMES = Object.keys(CURRENCY_EXPONENTS).map(
 	(code) => code[0] + code.slice(1).toLowerCase(),
@@ -116,13 +120,37 @@ type CurrencyLiteralNode =
 			quasis: readonly { value: { cooked: string | null } }[];
 	  };
 
-export const isCurrencyLiteral = (node: CurrencyLiteralNode): boolean => {
-	if (node.type === "Literal") return CURRENCY_CODES.has(node.value);
-	return (
+export const isCurrencyLiteral = (
+	node: CurrencyLiteralNode,
+	embedded = false,
+): boolean => {
+	if (node.type === "Literal") {
+		if (CURRENCY_CODES.has(node.value)) return true;
+		return (
+			embedded &&
+			node.value !== null &&
+			node.value !== undefined &&
+			EMBEDDED_CURRENCY_CODE.test(String(node.value))
+		);
+	}
+	if (
 		node.expressions.length === 0 &&
 		CURRENCY_CODES.has(node.quasis[0]?.value.cooked)
+	) {
+		return true;
+	}
+	return (
+		embedded &&
+		node.quasis.some(
+			(quasi) =>
+				quasi.value.cooked !== null &&
+				EMBEDDED_CURRENCY_CODE.test(quasi.value.cooked),
+		)
 	);
 };
+
+export const strictCurrencyLiterals = (file: string): boolean =>
+	file.startsWith("packages/studio/");
 
 type CurrencyMemberNode = {
 	computed: boolean;
@@ -302,10 +330,33 @@ export const createCurrencyBoundaryRule = (baseline: CurrencyLiteralBaseline) =>
 							data: { name: String(node.value) },
 						});
 					}
-					if (isCurrencyLiteral(node)) literals.push(node);
+					if (
+						isCurrencyLiteral(
+							node,
+							file !== null && strictCurrencyLiterals(file),
+						)
+					) {
+						literals.push(node);
+					}
 				},
 				TemplateLiteral(node) {
-					if (isCurrencyLiteral(node)) literals.push(node);
+					if (
+						isCurrencyLiteral(
+							node,
+							file !== null && strictCurrencyLiterals(file),
+						)
+					) {
+						literals.push(node);
+					}
+				},
+				JSXText(node) {
+					if (
+						file !== null &&
+						strictCurrencyLiterals(file) &&
+						EMBEDDED_CURRENCY_CODE.test(node.value)
+					) {
+						literals.push(node);
+					}
 				},
 				MemberExpression(node) {
 					if (isCurrencyMember(node)) literals.push(node);

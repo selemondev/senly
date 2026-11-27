@@ -131,6 +131,8 @@ export default defineConfig({
 				"packages/senly/src/**/*.ts",
 				"packages/shared/src/**/*.ts",
 				"packages/errors/src/**/*.ts",
+				"packages/studio/src/**/*.{ts,tsx}",
+				"packages/studio/ui/src/**/*.{ts,tsx}",
 			],
 			rules: {
 				"senly/currency-boundary": "error",

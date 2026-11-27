@@ -513,6 +513,7 @@
                     "instanceMode",
                     "providerReport",
                     "receipts",
+                    "vatBasis",
                     "tunnel",
                     "route"
                   ]
@@ -1407,6 +1408,28 @@
           "summary": "Write test records to an app on another host"
         },
         {
+          "name": "currency",
+          "short": null,
+          "type": "string",
+          "hint": "<CURRENCY>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Use this 3-letter ISO currency code"
+        },
+        {
+          "name": "network",
+          "short": null,
+          "type": "string",
+          "hint": "<NETWORK>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Use this payment network instead of the first active or simulated option"
+        },
+        {
           "name": "phone",
           "short": null,
           "type": "string",
@@ -1442,13 +1465,14 @@
       ],
       "commands": [],
       "examples": [
-        "npx @senly/cli trigger payment.succeeded --phone 0712345678",
-        "npx @senly/cli trigger payment.cancelled",
+        "npx @senly/cli trigger payment.succeeded --currency KES --phone 0712345678",
+        "npx @senly/cli trigger payment.cancelled --currency USD --network base-sepolia",
         "npx @senly/cli trigger customer.created --json"
       ],
       "notes": [
         "Events: customer.created, customer.updated, customer.deleted, product.created, price.created, payment_method.created, payment_intent.created, payment_intent.canceled, payment_intent.succeeded, payment_intent.failed, subscription.created, subscription.updated, subscription.canceled, invoice.created, invoice.finalized, invoice.paid, invoice.payment_failed, refund.created, refund.succeeded, payment.succeeded, payment.failed, payment.cancelled.",
-        "payment.succeeded and payment.failed send a payment prompt and need --phone.",
+        "When --network is omitted, trigger uses the first active or simulated option for --currency.",
+        "Push-prompt payment.succeeded and payment.failed events need --phone.",
         "Prints the event id, or the payment id for payment events."
       ],
       "result": {
@@ -1514,6 +1538,10 @@
                 "type": "string",
                 "description": "Payment currency"
               },
+              "network": {
+                "type": "string",
+                "description": "Payment network"
+              },
               "status": {
                 "type": "string",
                 "description": "Payment status"
@@ -1542,7 +1570,7 @@
       "path": [
         "clocks"
       ],
-      "summary": "Move test clock time forward and simulate M-PESA outcomes",
+      "summary": "Move test clock time forward and simulate payment outcomes",
       "group": "Test payments",
       "aliases": [
         "clock"
@@ -1575,12 +1603,12 @@
         },
         {
           "name": "outcomes",
-          "summary": "Queue M-PESA payment, refund and payout outcomes",
+          "summary": "Queue payment, refund and payout outcomes",
           "aliases": []
         },
         {
           "name": "pay",
-          "summary": "Simulate an M-PESA payment on a test clock",
+          "summary": "Simulate an inbound payment transfer on a test clock",
           "aliases": []
         },
         {
@@ -1730,7 +1758,7 @@
                   ],
                   "additionalProperties": false
                 },
-                "description": "Queued M-PESA outcomes, in order"
+                "description": "Queued payment outcomes, in order"
               },
               "created_at": {
                 "type": "integer"
@@ -1894,7 +1922,7 @@
                     ],
                     "additionalProperties": false
                   },
-                  "description": "Queued M-PESA outcomes, in order"
+                  "description": "Queued payment outcomes, in order"
                 },
                 "created_at": {
                   "type": "integer"
@@ -2069,7 +2097,7 @@
                   ],
                   "additionalProperties": false
                 },
-                "description": "Queued M-PESA outcomes, in order"
+                "description": "Queued payment outcomes, in order"
               },
               "created_at": {
                 "type": "integer"
@@ -2266,7 +2294,7 @@
                   ],
                   "additionalProperties": false
                 },
-                "description": "Queued M-PESA outcomes, in order"
+                "description": "Queued payment outcomes, in order"
               },
               "created_at": {
                 "type": "integer"
@@ -2308,7 +2336,7 @@
         "clocks",
         "outcomes"
       ],
-      "summary": "Queue M-PESA payment, refund and payout outcomes",
+      "summary": "Queue payment, refund and payout outcomes",
       "group": null,
       "aliases": [],
       "usage": "clocks outcomes <command> [options]",
@@ -2466,7 +2494,7 @@
                   ],
                   "additionalProperties": false
                 },
-                "description": "Queued M-PESA outcomes, in order"
+                "description": "Queued payment outcomes, in order"
               },
               "created_at": {
                 "type": "integer"
@@ -2507,7 +2535,7 @@
         "clocks",
         "pay"
       ],
-      "summary": "Simulate an M-PESA payment on a test clock",
+      "summary": "Simulate an inbound payment transfer on a test clock",
       "group": null,
       "aliases": [],
       "usage": "clocks pay <clock> [options]",
@@ -2521,17 +2549,6 @@
       ],
       "options": [
         {
-          "name": "account",
-          "short": null,
-          "type": "string",
-          "hint": "<VALUE>",
-          "default": null,
-          "negatable": false,
-          "negated": false,
-          "required": true,
-          "summary": "Set the account number the customer types, usually an invoice number"
-        },
-        {
           "name": "amount",
           "short": null,
           "type": "string",
@@ -2543,15 +2560,59 @@
           "summary": "Set the amount, in the currency's minor unit"
         },
         {
-          "name": "phone",
+          "name": "asset",
           "short": null,
           "type": "string",
-          "hint": "<PHONE>",
+          "hint": "<ASSET>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the asset symbol or ID when the network supports more than one"
+        },
+        {
+          "name": "attempt",
+          "short": null,
+          "type": "string",
+          "hint": "<ATTEMPT>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Attach this simulated transfer to a payment attempt ID"
+        },
+        {
+          "name": "network",
+          "short": null,
+          "type": "string",
+          "hint": "<NETWORK>",
           "default": null,
           "negatable": false,
           "negated": false,
           "required": true,
-          "summary": "Set the paying phone: 07..., 2547... or +2547..."
+          "summary": "Set the payment network, such as mpesa or base-sepolia"
+        },
+        {
+          "name": "payer",
+          "short": null,
+          "type": "string",
+          "hint": "<PAYER>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": true,
+          "summary": "Set the payer identifier, such as a phone number or wallet address"
+        },
+        {
+          "name": "reference",
+          "short": null,
+          "type": "string",
+          "hint": "<VALUE>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": true,
+          "summary": "Set the payment reference or account number, usually an invoice number"
         },
         {
           "name": "runtime",
@@ -2578,7 +2639,8 @@
       ],
       "commands": [],
       "examples": [
-        "npx @senly/cli clocks pay clock_1 --account INV-0001 --amount 2500 --phone 0708000001"
+        "npx @senly/cli clocks pay clock_1 --network mpesa --reference INV-0001 --amount 2500 --payer +254708000001",
+        "npx @senly/cli clocks pay clock_1 --network base-sepolia --asset USDC --reference INV-0001 --amount 1500 --payer 0x1111111111111111111111111111111111111111"
       ],
       "notes": [],
       "result": {
@@ -2587,20 +2649,24 @@
           "payment": {
             "type": "object",
             "properties": {
+              "network": {
+                "type": "string",
+                "description": "Payment network"
+              },
               "trans_id": {
                 "type": "string",
                 "description": "Simulated transaction ID"
               },
               "accepted": {
                 "type": "boolean",
-                "description": "Whether validation accepted the payment"
+                "description": "Whether validation accepted the transfer"
               },
-              "result_code": {
+              "provider_code": {
                 "type": "string"
               },
               "matched": {
                 "type": "boolean",
-                "description": "Whether an invoice matched the account"
+                "description": "Whether an invoice matched the reference"
               },
               "invoice_id": {
                 "anyOf": [
@@ -2614,9 +2680,10 @@
               }
             },
             "required": [
+              "network",
               "trans_id",
               "accepted",
-              "result_code",
+              "provider_code",
               "matched",
               "invoice_id"
             ],

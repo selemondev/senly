@@ -1,6 +1,9 @@
 import { TaxBehavior } from "@senly/shared";
 
-import { priceCreateInputSchema } from "../../../../src/lanes/domain/contract";
+import {
+	priceCreateInputSchema,
+	publishedCurrencySchema,
+} from "../../../../src/lanes/domain/contract";
 import type {
 	BillingInterval,
 	PriceCreateInput,
@@ -26,12 +29,12 @@ export const PRICING_MODELS = [
 	{
 		model: "PER_UNIT",
 		label: "Per unit",
-		description: "Charge for each unit used, like KES 5 per API call.",
+		description: "Charge for each unit used, like 5 per API call.",
 	},
 	{
 		model: "PACKAGE",
 		label: "Package",
-		description: "Charge per group of units, like KES 500 for every 10.",
+		description: "Charge per group of units, like 500 for every 10.",
 	},
 	{
 		model: "TIERED",
@@ -97,6 +100,7 @@ export type PriceTierRow = {
 };
 
 export type PriceFormValues = {
+	currency: string;
 	billing: PriceType;
 	model: PricingModel;
 	amount: string;
@@ -116,6 +120,7 @@ export type PriceFormValues = {
 };
 
 export type PriceField =
+	| "currency"
 	| "amount"
 	| "tiers"
 	| "aggregation"
@@ -132,7 +137,8 @@ const emptyTier = (): PriceTierRow => ({
 	flatAmount: "",
 });
 
-export const emptyPriceForm = (): PriceFormValues => ({
+export const emptyPriceForm = (currency = ""): PriceFormValues => ({
+	currency,
 	billing: "ONE_TIME",
 	model: "FLAT",
 	amount: "",
@@ -245,8 +251,9 @@ const isRounding = (value: string | null): value is QuantityRounding =>
 
 export const duplicatePriceForm = (detail: PriceDetail): PriceFormValues => {
 	const { price } = detail;
-	const empty = emptyPriceForm();
+	const empty = emptyPriceForm(price.currency);
 	return {
+		currency: price.currency,
 		billing: price.type,
 		model: price.model,
 		amount: price.unitAmount === null ? "" : majorText(price.unitAmount),
@@ -487,6 +494,9 @@ const issueErrors = (
 	for (const issue of issues) {
 		const [field, part, leaf] = issue.path;
 		switch (field) {
+			case "currency":
+				errors.currency ??= "Choose a currency";
+				break;
 			case "unit_amount":
 				errors.amount ??= AMOUNT_FORMAT;
 				break;
@@ -549,21 +559,31 @@ export const priceAggregation = (
 		: null;
 };
 
+type PriceCreateDraftBody = Omit<PriceCreateInputDraft, "currency"> & {
+	currency?: PriceCreateInputDraft["currency"];
+};
+
 export const validatePriceCreate = (
 	values: PriceFormValues,
 	productId: string,
 ): PriceCreateVerdict => {
 	const visible = visibleFields(values);
 	const errors: PriceFormErrors = {};
-	const body: PriceCreateInputDraft = {
+	const parsedCurrency = publishedCurrencySchema.safeParse(
+		values.currency.trim().toUpperCase(),
+	);
+	if (!parsedCurrency.success) {
+		errors.currency = "Choose a currency";
+	}
+	const body: PriceCreateDraftBody = {
 		product_id: productId,
-		currency: "KES",
 		type: values.billing,
 		pricing_model: values.model,
 		active: values.active,
 		tax_behavior: values.taxBehavior,
 		makeDefault: values.makeDefault,
 	};
+	if (parsedCurrency.success) body.currency = parsedCurrency.data;
 
 	if (visible.has("amount")) {
 		const amount = moneyFrom(values.amount);

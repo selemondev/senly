@@ -34,7 +34,7 @@ const PRODUCT_ID = "prod_40010000-000d-4000-8000-00000000b001";
 const METER_ID = "mtr_40010000-000d-4000-8000-00000000c001";
 
 const form = (patch: Partial<PriceFormValues>): PriceFormValues => ({
-	...emptyPriceForm(),
+	...emptyPriceForm("KES"),
 	...patch,
 });
 

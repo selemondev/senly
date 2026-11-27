@@ -20,7 +20,7 @@ export const paymentIntentStatusLabel = (status: string): string => {
 
 const visibleText = z.string().regex(/\S/).nullable().catch(null);
 
-const mpesaMetadataSchema = z
+const providerMetadataSchema = z
 	.object({
 		provider_receipt_number: visibleText,
 		checkout_request_id: visibleText,
@@ -32,25 +32,26 @@ const mpesaMetadataSchema = z
 	})
 	.transform((metadata) => ({
 		receipt: metadata.provider_receipt_number,
-		checkoutRequestId:
-			metadata.checkout_request_id ?? metadata.CheckoutRequestID,
+		requestId: metadata.checkout_request_id ?? metadata.CheckoutRequestID,
 		merchantRequestId:
 			metadata.merchant_request_id ?? metadata.MerchantRequestID,
 		result: metadata.ResultDesc ?? metadata.result_desc,
 	}));
 
-export type MpesaFields = z.infer<typeof mpesaMetadataSchema>;
+export type ProviderReferenceFields = z.infer<typeof providerMetadataSchema>;
 
-const NO_MPESA_FIELDS: MpesaFields = {
+const NO_PROVIDER_FIELDS: ProviderReferenceFields = {
 	receipt: null,
-	checkoutRequestId: null,
+	requestId: null,
 	merchantRequestId: null,
 	result: null,
 };
 
-export const mpesaFields = (providerMetadata: unknown): MpesaFields => {
-	const parsed = mpesaMetadataSchema.safeParse(providerMetadata);
-	return parsed.success ? parsed.data : NO_MPESA_FIELDS;
+export const providerReferenceFields = (
+	providerMetadata: unknown,
+): ProviderReferenceFields => {
+	const parsed = providerMetadataSchema.safeParse(providerMetadata);
+	return parsed.success ? parsed.data : NO_PROVIDER_FIELDS;
 };
 
 const transactionReceiptSchema = z.object({ receiptNumber: visibleText });

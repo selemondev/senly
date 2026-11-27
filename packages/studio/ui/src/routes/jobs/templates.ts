@@ -7,11 +7,15 @@ export type JobTemplate = {
 	readonly data: Readonly<Record<string, unknown>>;
 };
 
-const DARAJA = "DARAJA";
+const PROVIDER = "provider";
+const NETWORK = "network";
 const PROVIDER_ACCOUNT = "default";
+const CURRENCY = "CUR";
 
 const CUSTOMER = "cus_01a13337-e721-7650-a69e-0d37f2a74de4";
 const INTENT = "pi_01a13103-957e-7893-923f-0824128b2f33";
+const ATTEMPT = "pa_01a13104-957e-7893-923f-0824128b2f33";
+const RECEIPT_ID = "rcpt_01a13105-957e-7893-923f-0824128b2f33";
 const INITIATION_ATTEMPT =
 	"id of the first push attempt of the payment's current confirm";
 const INVOICE = "in_01a13161-78c0-70ee-9531-985d5d9dc9f8";
@@ -24,12 +28,9 @@ const DELIVERY = "whd_01a135ac-3719-7f2a-953f-48f1a09f76b5";
 const TEST_CLOCK = "clock_01a1311f-6307-765a-95e6-0af593bd04cf";
 const BENEFIT = "ben_01a13106-4094-70bc-b898-d190f9ebdacc";
 const BENEFIT_GRANT = "bgr_01a13514-be39-74a0-a217-beaddbc496cb";
-const CHECKOUT_REQUEST = "ws_CO_13102026101523456789";
-const RECEIPT = "TJD4K8L2QX";
+const PROVIDER_REQUEST = "req_13102026101523456789";
 const EMAIL = "amina.wanjiru@example.com";
-const PHONE = "254712345678";
-const PAYLOAD_HASH =
-	"9f2c4e1a7b3d5f6081a2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718";
+const PHONE = "+14155552671";
 const AUTH_SUBJECT = "Yq8nT2vLb3HcR6mWx0pK4sJd9fGa1eZu";
 
 export const WEBHOOK_TEMPLATES = [
@@ -55,57 +56,154 @@ export const WEBHOOK_TEMPLATES = [
 
 export const PAYMENT_TEMPLATES = [
 	{
-		id: "payment_initiation",
-		label: "Start M-Pesa payment",
-		name: `payment:initiate:${DARAJA}`,
+		id: "attempt_send",
+		label: "Send payment attempt",
+		name: `attempt:send:${NETWORK}`,
 		data: {
-			type: "payment_initiation",
+			type: "attempt_send",
 			data: {
+				attempt_id: ATTEMPT,
 				payment_intent_id: INTENT,
-				provider: DARAJA,
-				provider_account_id: PROVIDER_ACCOUNT,
-				amount: 1500,
-				currency: "KES",
-				description: "Pro plan, October",
-				account_reference: "INV-0042",
-				initiation_attempt: INITIATION_ATTEMPT,
+				network: NETWORK,
 			},
 		},
 	},
 	{
-		id: "callback",
-		label: "Process payment callback",
-		name: `payment:callback:${DARAJA}`,
+		id: "attempt_check",
+		label: "Check payment attempt",
+		name: `attempt:check:${NETWORK}`,
 		data: {
-			type: "callback",
+			type: "attempt_check",
 			data: {
-				provider: DARAJA,
-				provider_account_id: PROVIDER_ACCOUNT,
+				attempt_id: ATTEMPT,
+				attempt: 1,
+				network: NETWORK,
+			},
+		},
+	},
+	{
+		id: "attempt_expire",
+		label: "Expire payment attempt",
+		name: `attempt:expire:${NETWORK}`,
+		data: {
+			type: "attempt_expire",
+			data: {
+				attempt_id: ATTEMPT,
+				network: NETWORK,
+			},
+		},
+	},
+	{
+		id: "attempt_sweep",
+		label: "Sweep open payment attempts",
+		name: "sweep-open-attempts",
+		data: { type: "attempt_sweep" },
+	},
+	{
+		id: "receipt_verify",
+		label: "Verify payment receipt",
+		name: `receipt:verify:${NETWORK}`,
+		data: {
+			type: "receipt_verify",
+			data: {
+				receipt_id: RECEIPT_ID,
+				attempt: 0,
+				flow: "PAYER_TRANSFER",
+				network: NETWORK,
+			},
+		},
+	},
+	{
+		id: "observe",
+		label: "Observe provider stream",
+		name: `provider:observe:${PROVIDER}`,
+		data: {
+			type: "observe",
+			data: {
+				provider: PROVIDER,
+				stream: "transfers",
+				network: NETWORK,
+			},
+		},
+	},
+	{
+		id: "refund_send",
+		label: "Send provider refund",
+		name: `refund:send:${NETWORK}`,
+		data: {
+			type: "refund_send",
+			data: {
+				refund_id: REFUND,
+				network: NETWORK,
+			},
+		},
+	},
+	{
+		id: "refund_check",
+		label: "Check refund status",
+		name: `refund:check:${NETWORK}`,
+		data: {
+			type: "refund_check",
+			data: {
+				refund_id: REFUND,
+				attempt: 1,
+				network: NETWORK,
+			},
+		},
+	},
+	{
+		id: "payout_send",
+		label: "Send payout",
+		name: `payout:send:${NETWORK}`,
+		data: {
+			type: "payout_send",
+			data: {
+				payout_id: PAYOUT,
+				network: NETWORK,
+			},
+		},
+	},
+	{
+		id: "payout_check",
+		label: "Check payout status",
+		name: `payout:check:${NETWORK}`,
+		data: {
+			type: "payout_check",
+			data: {
+				payout_id: PAYOUT,
+				attempt: 1,
+				network: NETWORK,
+			},
+		},
+	},
+	{
+		id: "payment_initiation",
+		label: "Start payment",
+		name: `payment:initiate:${PROVIDER}`,
+		data: {
+			type: "payment_initiation",
+			data: {
 				payment_intent_id: INTENT,
-				provider_transaction_id: CHECKOUT_REQUEST,
-				provider_event_id: `${DARAJA}:${CHECKOUT_REQUEST}`,
-				provider_event_payload_hash: PAYLOAD_HASH,
-				merchant_request_id: "29115-34620561-1",
-				provider_receipt_number: RECEIPT,
+				provider: PROVIDER,
+				provider_account_id: PROVIDER_ACCOUNT,
 				amount: 1500,
-				phone_mismatch: false,
-				transaction_date: "20261013101523",
-				result_code: 0,
-				result_description: "The service request is processed successfully.",
+				currency: CURRENCY,
+				description: "Pro plan, October",
+				initiation_attempt: INITIATION_ATTEMPT,
 			},
 		},
 	},
 	{
 		id: "status_check",
 		label: "Check payment status",
-		name: `payment:status_check:${DARAJA}`,
+		name: `payment:status_check:${PROVIDER}`,
 		data: {
 			type: "status_check",
 			data: {
 				payment_intent_id: INTENT,
-				provider: DARAJA,
+				provider: PROVIDER,
 				provider_account_id: PROVIDER_ACCOUNT,
-				provider_transaction_id: CHECKOUT_REQUEST,
+				provider_transaction_id: PROVIDER_REQUEST,
 				initiation_attempt: INITIATION_ATTEMPT,
 				attempt: 1,
 				max_attempts: 5,
@@ -115,105 +213,13 @@ export const PAYMENT_TEMPLATES = [
 	{
 		id: "refund_initiation",
 		label: "Start refund",
-		name: `refund:initiate:${DARAJA}`,
+		name: `refund:initiate:${PROVIDER}`,
 		data: {
 			type: "refund_initiation",
 			data: {
 				refund_id: REFUND,
-				provider: DARAJA,
+				provider: PROVIDER,
 				provider_account_id: PROVIDER_ACCOUNT,
-			},
-		},
-	},
-	{
-		id: "refund_result",
-		label: "Process refund result",
-		name: `refund:result:${DARAJA}`,
-		data: {
-			type: "refund_result",
-			data: {
-				refund_id: REFUND,
-				provider: DARAJA,
-				provider_account_id: PROVIDER_ACCOUNT,
-				provider_event_id: `${DARAJA}:AG_20261013_00004a2b1c3d4e5f6a7b`,
-				provider_event_payload_hash: PAYLOAD_HASH,
-				result_code: 0,
-				result_description: "The service request is processed successfully.",
-				provider_transaction_id: "TJD4K9M3RY",
-			},
-		},
-	},
-	{
-		id: "c2b_confirmation_verification",
-		label: "Verify paybill payment",
-		name: `payment:c2b_verify:${DARAJA}`,
-		data: {
-			type: "c2b_confirmation_verification",
-			data: {
-				transaction_id: RECEIPT,
-				transaction_time: "20261013101523",
-				amount: 150_000,
-				business_short_code: "600000",
-				bill_ref_number: "INV-0042",
-				attempt: 0,
-			},
-		},
-	},
-	{
-		id: "c2b_transaction_status_verification",
-		label: "Check paybill payment status",
-		name: `payment:c2b_status_verify:${DARAJA}`,
-		data: {
-			type: "c2b_transaction_status_verification",
-			data: {
-				transaction_id: RECEIPT,
-				attempt: 0,
-				confirmation: {
-					TransactionType: "Pay Bill",
-					TransID: RECEIPT,
-					TransTime: "20261013101523",
-					TransAmount: "1500",
-					BusinessShortCode: "600000",
-					BillRefNumber: "INV-0042",
-					MSISDN: "2547 ***** 126",
-				},
-			},
-		},
-	},
-	{
-		id: "stk_receipt_verification",
-		label: "Check STK payment receipt",
-		name: `payment:stk_receipt_verify:${DARAJA}`,
-		data: {
-			type: "stk_receipt_verification",
-			data: {
-				attempt: 0,
-				callback: {
-					provider: DARAJA,
-					provider_account_id: PROVIDER_ACCOUNT,
-					payment_intent_id: INTENT,
-					provider_transaction_id: CHECKOUT_REQUEST,
-					provider_event_id: `${DARAJA}:${CHECKOUT_REQUEST}`,
-					provider_event_payload_hash: PAYLOAD_HASH,
-					provider_receipt_number: RECEIPT,
-					amount: 1500,
-					result_code: 0,
-					result_description: "The service request is processed successfully.",
-				},
-			},
-		},
-	},
-	{
-		id: "stk_prompt_charge_check",
-		label: "Check a lost STK prompt",
-		name: `payment:stk_prompt_charge_check:${DARAJA}`,
-		data: {
-			type: "stk_prompt_charge_check",
-			data: {
-				payment_intent_id: INTENT,
-				checkout_request_id: CHECKOUT_REQUEST,
-				provider_account_id: PROVIDER_ACCOUNT,
-				attempt: 0,
 			},
 		},
 	},
@@ -241,32 +247,13 @@ export const PAYMENT_TEMPLATES = [
 	{
 		id: "payout_initiation",
 		label: "Start payout",
-		name: `payout:initiate:${DARAJA}`,
+		name: `payout:initiate:${PROVIDER}`,
 		data: {
 			type: "payout_initiation",
 			data: {
 				payout_id: PAYOUT,
-				provider: DARAJA,
+				provider: PROVIDER,
 				provider_account_id: PROVIDER_ACCOUNT,
-			},
-		},
-	},
-	{
-		id: "payout_result",
-		label: "Process payout result",
-		name: `payout:result:${DARAJA}`,
-		data: {
-			type: "payout_result",
-			data: {
-				payout_id: PAYOUT,
-				provider: DARAJA,
-				provider_account_id: PROVIDER_ACCOUNT,
-				provider_event_id: `${DARAJA}:AG_20261013_00004a2b1c3d4e5f6a7c`,
-				provider_event_payload_hash: PAYLOAD_HASH,
-				source: "result",
-				result_code: 0,
-				result_description: "The service request is processed successfully.",
-				provider_transaction_id: "TJD4K9M3RZ",
 			},
 		},
 	},

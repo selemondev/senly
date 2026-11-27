@@ -150,22 +150,29 @@ const PAYOUT_COLUMNS: ReadonlyArray<DomainColumn<PayoutSummary>> = [
 		),
 	},
 	{
+		id: "account",
+		header: "Account",
+		kind: "text",
+		priority: 2,
+		cell: (payout) => <TextCell value={payout.account} clip />,
+	},
+	{
 		id: "receipt",
-		header: "M-PESA receipt",
+		header: "Receipt",
 		kind: "id",
 		priority: 3,
 		cell: (payout) => (
-			<IdCell value={payout.providerReference} subject="M-PESA receipt" />
+			<IdCell value={payout.providerReference} subject="receipt" />
 		),
 	},
 	{
 		id: "conversationId",
-		header: "Conversation ID",
+		header: "Reference ID",
 		kind: "id",
 		priority: 3,
 		hiddenByDefault: true,
 		cell: (payout) => (
-			<IdCell value={payout.conversationId} subject="conversation ID" />
+			<IdCell value={payout.conversationId} subject="reference ID" />
 		),
 	},
 	{
@@ -221,7 +228,7 @@ export const PayoutsListPage = (): ReactElement => {
 	if (committed !== "") {
 		filters.push({
 			kind: "term",
-			label: "phone, customer name or M-PESA receipt",
+			label: "recipient, customer name or receipt",
 			value: committed,
 		});
 	}
@@ -289,8 +296,8 @@ export const PayoutsListPage = (): ReactElement => {
 						<InputGroupInput
 							ref={searchInput}
 							value={box.term}
-							placeholder="Search phone, name or M-PESA receipt"
-							aria-label="Search payouts by phone, customer name or M-PESA receipt"
+							placeholder="Search recipient, name or receipt"
+							aria-label="Search payouts by recipient, customer name or receipt"
 							autoComplete="off"
 							spellCheck={false}
 							onChange={(event) => box.change(event.target.value)}
@@ -385,7 +392,7 @@ export const PayoutsListPage = (): ReactElement => {
 							filtered === null ? (
 								<DomainEmpty
 									title="No payouts yet"
-									body="Each payout lists its amount, status, failure reason, customer, phone and M-PESA receipt."
+									body="Each payout lists its amount, status, account, customer, recipient and receipt."
 								/>
 							) : (
 								<DomainEmpty

@@ -17,7 +17,9 @@ import { t } from "../framework/schema";
 import {
 	API_EVENTS,
 	isApiTriggerEvent,
+	normalizeCurrencyOption,
 	request,
+	resolveTriggerOption,
 	triggerApiEvent,
 } from "./trigger-events";
 
@@ -41,8 +43,6 @@ const TEST_CUSTOMER = {
 	last_name: "Test",
 };
 
-const SANDBOX_TEST_PHONE = "+254708374149";
-
 const TEST_AMOUNT = 100;
 
 const OUTCOME_STEPS: Record<
@@ -52,6 +52,14 @@ const OUTCOME_STEPS: Record<
 	"payment.succeeded": "Enter the PIN to approve.",
 	"payment.failed": "Tap Cancel on the prompt.",
 };
+
+interface TriggerPaymentIntentBody {
+	amount: number;
+	currency: string;
+	customer_id: string;
+	description: string;
+	phone_number?: string;
+}
 
 interface PaymentIntent {
 	id: string;
@@ -149,6 +157,17 @@ export default defineCommand({
 		},
 	},
 	options: {
+		network: {
+			type: "string",
+			hint: "<NETWORK>",
+			summary:
+				"Use this payment network instead of the first active or simulated option",
+		},
+		currency: {
+			type: "string",
+			hint: "<CURRENCY>",
+			summary: "Use this 3-letter ISO currency code",
+		},
 		phone: {
 			type: "string",
 			hint: "<PHONE>",
@@ -165,13 +184,14 @@ export default defineCommand({
 		},
 	},
 	examples: [
-		"npx @senly/cli trigger payment.succeeded --phone 0712345678",
-		"npx @senly/cli trigger payment.cancelled",
+		"npx @senly/cli trigger payment.succeeded --currency KES --phone 0712345678",
+		"npx @senly/cli trigger payment.cancelled --currency USD --network base-sepolia",
 		"npx @senly/cli trigger customer.created --json",
 	],
 	notes: [
 		`Events: ${[...API_EVENTS, ...EVENTS].join(", ")}.`,
-		"payment.succeeded and payment.failed send a payment prompt and need --phone.",
+		"When --network is omitted, trigger uses the first active or simulated option for --currency.",
+		"Push-prompt payment.succeeded and payment.failed events need --phone.",
 		"Prints the event id, or the payment id for payment events.",
 	],
 	context: ["billing-file", "app"],
@@ -190,6 +210,7 @@ export default defineCommand({
 			customerId: t.optional(t.string("Test customer id")),
 			amount: t.optional(t.integer("Payment amount in minor units")),
 			currency: t.optional(t.string("Payment currency")),
+			network: t.optional(t.string("Payment network")),
 			status: t.optional(t.string("Payment status")),
 		}),
 		outcome: t.enum(["accepted"], "What the app did with the request"),
@@ -206,6 +227,11 @@ export default defineCommand({
 			});
 		}
 		const rerun = cli("trigger", event);
+		const currency = normalizeCurrencyOption(options.currency, rerun);
+		const phone =
+			options.phone === undefined
+				? undefined
+				: parsePhone(options.phone, `${rerun} --phone 07XXXXXXXX`);
 
 		if (isApiTriggerEvent(event)) {
 			const loaded = await discoverConfig({ cwd, config: options.config });
@@ -214,25 +240,16 @@ export default defineCommand({
 			await requireMatchingCore(cwd, rerun);
 			requireAppSecret(app, rerun);
 			requireLocalApp(app, rerun, options["allow-remote"]);
-			return triggerApiEvent({ app, output, event, url: options.url });
-		}
-
-		let phone: string | undefined;
-		if (event !== "payment.cancelled") {
-			if (options.phone === undefined) {
-				throw new CliError({
-					reason: "missing_phone",
-					message: `Can't trigger ${event}. It needs --phone.`,
-					rows: [
-						[
-							"Why",
-							"the payment prompt goes to this phone, and the PIN or Cancel there decides the outcome",
-						],
-					],
-					fix: { text: "Run:", command: `${rerun} --phone 07XXXXXXXX` },
-				});
-			}
-			phone = parsePhone(options.phone, `${rerun} --phone 07XXXXXXXX`);
+			return triggerApiEvent({
+				app,
+				output,
+				event,
+				url: options.url,
+				baseURL: loaded.baseURL,
+				currency,
+				network: options.network,
+				phone,
+			});
 		}
 
 		const loaded = await discoverConfig({ cwd, config: options.config });
@@ -246,12 +263,49 @@ export default defineCommand({
 		await requireMatchingCore(cwd, paymentRerun);
 		requireAppSecret(app, paymentRerun);
 		requireLocalApp(app, paymentRerun, options["allow-remote"]);
-		await withSpinner(
-			output,
-			"Checking the tunnel",
-			() => requireConnectedTunnel(app),
-			() => "Tunnel connected",
-		);
+		let option: Awaited<ReturnType<typeof resolveTriggerOption>>;
+		if (event !== "payment.cancelled" && phone === undefined) {
+			option = await resolveTriggerOption({
+				app,
+				baseURL: loaded.baseURL,
+				currency,
+				network: options.network,
+				rerun: paymentRerun,
+			});
+			if (option.flow === "PUSH_PROMPT") {
+				throw new CliError({
+					reason: "missing_phone",
+					message: `Can't trigger ${event}. It needs --phone.`,
+					rows: [
+						[
+							"Why",
+							"the payment prompt goes to this phone, and the PIN or Cancel there decides the outcome",
+						],
+					],
+					fix: { text: "Run:", command: `${rerun} --phone 07XXXXXXXX` },
+				});
+			}
+			await withSpinner(
+				output,
+				"Checking the tunnel",
+				() => requireConnectedTunnel(app),
+				() => "Tunnel connected",
+			);
+		} else {
+			await withSpinner(
+				output,
+				"Checking the tunnel",
+				() => requireConnectedTunnel(app),
+				() => "Tunnel connected",
+			);
+			option = await resolveTriggerOption({
+				app,
+				baseURL: loaded.baseURL,
+				currency,
+				network: options.network,
+				rerun: paymentRerun,
+			});
+		}
 		output.info(
 			`Payment events show in ${cli("listen")} while it runs in another terminal.`,
 		);
@@ -261,18 +315,20 @@ export default defineCommand({
 			"Creating a test payment",
 			async () => {
 				const customer = await findOrCreateTestCustomer(app);
+				const intentBody: TriggerPaymentIntentBody = {
+					amount: TEST_AMOUNT,
+					currency: option.currency,
+					customer_id: customer,
+					description: `Test ${event} from npx @senly/cli trigger`,
+				};
+				if (phone !== undefined) intentBody.phone_number = phone;
 				const intent = await request<PaymentIntent>(
 					app,
 					"/payment_intents",
 					{
 						method: "POST",
 						headers: { "idempotency-key": randomUUID() },
-						body: {
-							amount: TEST_AMOUNT,
-							phone_number: phone ?? SANDBOX_TEST_PHONE,
-							customer_id: customer,
-							description: `Test ${event} from npx @senly/cli trigger`,
-						},
+						body: intentBody,
 					},
 					"Couldn't create the test payment",
 				);
@@ -300,9 +356,27 @@ export default defineCommand({
 				() => "Cancelled it",
 			);
 		} else {
+			const confirmPayload =
+				option.methodType === "stablecoin"
+					? {
+							payment_method: {
+								type: "stablecoin",
+								network: option.network,
+								asset: option.asset,
+							},
+						}
+					: {
+							payment_method: {
+								type: "mobile_money",
+								network: option.network,
+								phone,
+							},
+						};
 			outcome = await withSpinner(
 				output,
-				"Sending the payment prompt",
+				option.flow === "PAYER_TRANSFER"
+					? `Preparing ${option.network} transfer`
+					: "Sending the payment prompt",
 				() =>
 					request<PaymentIntent>(
 						app,
@@ -310,16 +384,23 @@ export default defineCommand({
 						{
 							method: "POST",
 							headers: { "idempotency-key": randomUUID() },
-							body: {},
+							body: confirmPayload,
 						},
-						"Couldn't send the payment prompt",
+						option.flow === "PAYER_TRANSFER"
+							? "Couldn't prepare the payment transfer"
+							: "Couldn't send the payment prompt",
 					),
-				() => `Sent the payment prompt to ${phone}`,
+				() =>
+					option.flow === "PAYER_TRANSFER"
+						? `Prepared ${option.network} transfer`
+						: `Sent the payment prompt to ${phone}`,
 			);
-			output.note(
-				`Open the payment prompt on ${phone}.\n${OUTCOME_STEPS[event]}`,
-				"On the phone",
-			);
+			if (option.flow === "PUSH_PROMPT" && phone !== undefined) {
+				output.note(
+					`Open the payment prompt on ${phone}.\n${OUTCOME_STEPS[event]}`,
+					"On the phone",
+				);
+			}
 		}
 		output.receipt("Triggered", event);
 		return {
@@ -330,6 +411,7 @@ export default defineCommand({
 					customerId,
 					amount: outcome.amount,
 					currency: outcome.currency,
+					network: option.network,
 					status: outcome.status,
 				},
 				outcome: "accepted",

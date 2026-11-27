@@ -74,7 +74,7 @@ const scheduleRows = (
 		.map((intent) => ({
 			id: intent.id,
 			at: intent.createdAt,
-			step: "M-PESA prompt sent",
+			step: "Payment prompt sent",
 			intent,
 		})),
 	...collection.plannedPrompts.map((iso, index) => ({
@@ -154,7 +154,10 @@ export const InvoiceCollectionCard = ({
 					label="Attempts"
 					value={attemptOf(collection.attemptCount, collection.maxAttempts)}
 				/>
-				<Field label="Next M-PESA prompt" value={nextPromptValue(collection)} />
+				<Field
+					label="Next payment prompt"
+					value={nextPromptValue(collection)}
+				/>
 				<Field
 					label="Stops collecting on"
 					hideWhenNull
@@ -177,7 +180,7 @@ export const InvoiceCollectionCard = ({
 			</FieldGrid>
 			{rows.length === 0 ? (
 				<p className="domain-related__empty">
-					No M-PESA prompts sent or scheduled yet.
+					No payment prompts sent or scheduled yet.
 				</p>
 			) : (
 				<RelatedTable
@@ -195,7 +198,7 @@ const RECEIPT_COLUMNS: ReadonlyArray<
 > = [
 	{
 		id: "receipt",
-		header: "M-PESA receipt",
+		header: "Receipt",
 		kind: "id",
 		priority: 1,
 		required: true,

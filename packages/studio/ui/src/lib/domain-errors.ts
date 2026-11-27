@@ -25,11 +25,23 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 	unknown_receipt: {
 		title: "No such receipt",
-		body: "This instance has no paybill receipt with that id; it may belong to another environment. Check the id, or find the receipt in the list.",
+		body: "This instance has no payment receipt with that id; it may belong to another environment. Check the id, or find the receipt in the list.",
 	},
 	unknown_refund: {
 		title: "No such refund",
 		body: "This instance has no refund with that id; it may belong to another environment. Check the id, or open the refund from its payment intent.",
+	},
+	refund_outcome_unknown: {
+		title: "Refund outcome is unknown",
+		body: "The provider start outcome for this refund is unknown, so it cannot be sent again. Reconcile the transfer with the provider before taking action.",
+	},
+	refund_awaiting_approval: {
+		title: "Waiting for second approver",
+		body: "This refund is awaiting approval and cannot attach a transaction until it is approved.",
+	},
+	refund_duplicate_reference: {
+		title: "Reference already has an unknown outcome",
+		body: "A refund with this reference already has an unknown start outcome, so a second start is refused.",
 	},
 	unknown_provider_callback: {
 		title: "No such callback",
@@ -96,8 +108,8 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		body: "The invoice has no successful payment with enough left to refund. Credit the customer balance instead.",
 	},
 	credit_note_refund_not_whole: {
-		title: "Refunds go back in whole shillings",
-		body: "Enter an amount in whole shillings, or the full amount left to refund.",
+		title: "Refunds go back in whole units",
+		body: "Enter an amount in whole currency units, or the full amount left to refund.",
 	},
 	unknown_payout: {
 		title: "No such payout",
@@ -105,27 +117,31 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 	payout_already_processing: {
 		title: "This payout is already being processed",
-		body: "M-PESA already holds the request, so the payout can be neither processed again nor canceled. The payout has been reloaded with its current status.",
+		body: "The provider already holds the request, so the payout can be neither processed again nor canceled. The payout has been reloaded with its current status.",
+	},
+	payout_outcome_unknown: {
+		title: "Payout outcome is unknown",
+		body: "The provider start outcome for this payout is unknown, so it cannot be sent again. Reconcile the transfer with the provider first.",
 	},
 	payout_status_changed: {
 		title: "The payout's status changed",
 		body: "Its status moved before this action reached the instance, so it no longer applies. The payout has been reloaded with the actions it allows now.",
 	},
 	payout_recipient_missing: {
-		title: "The customer has no phone number",
-		body: "A payout goes to the customer's phone number. Add a phone number to the customer, then create the payout again.",
+		title: "The customer has no recipient identifier",
+		body: "A payout requires a recipient phone or address on the customer. Add one to the customer, then create the payout again.",
 	},
 	payout_amount_not_whole: {
-		title: "Payouts go out in whole shillings",
-		body: "Enter an amount in whole shillings, like 1,500.",
+		title: "Payouts go out in whole units",
+		body: "Enter an amount in whole currency units, like 1,500.",
 	},
 	payout_initiator_not_configured: {
-		title: "B2C payouts are not set up",
-		body: "Set the Daraja B2C initiator name and security credential (the DARAJA_B2C_* variables, or the primary DARAJA_* variables) in the app, then try again.",
+		title: "Payouts are not set up",
+		body: "Configure the payout provider credentials in the app, then try again.",
 	},
 	payout_balance_insufficient: {
-		title: "The B2C balance is too low",
-		body: "M-PESA held less than the payout amount at the last balance read. Top up the B2C account, refresh the balance, then process the payout again.",
+		title: "The payout account balance is too low",
+		body: "The payout account held less than the payout amount at the last balance read. Top up the account, refresh the balance, then process the payout again.",
 	},
 	payout_not_authorized: {
 		title: "The payout was refused",
@@ -181,23 +197,23 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 	customer_has_balance: {
 		title: "This customer still has a balance",
-		body: "A customer with a balance cannot be deleted. Debit the balance to KES 0.00 first.",
+		body: "A customer with a balance cannot be deleted. Debit every currency balance to zero first.",
 	},
 	customer_has_balance_refund: {
 		title: "A balance refund is still open",
-		body: "A refund from this customer's balance has not succeeded or been canceled. Wait for it to succeed, or cancel it once M-PESA confirms the reversal failed, then delete the customer.",
+		body: "A refund from this customer's balance has not succeeded or been canceled. Wait for it to succeed, or cancel it once the provider confirms the reversal failed, then delete the customer.",
 	},
 	receipt_already_applied: {
 		title: "This receipt is already applied",
 		body: "An invoice or a customer balance already holds this payment. The receipt has been reloaded.",
 	},
 	receipt_unverified: {
-		title: "Safaricom has not confirmed this payment",
-		body: "The receipt can be credited once Safaricom confirms the payment. The receipt has been reloaded.",
+		title: "The provider has not confirmed this payment",
+		body: "The receipt can be credited once the provider confirms the payment. The receipt has been reloaded.",
 	},
 	receipt_conflicting: {
-		title: "Safaricom sent conflicting confirmations",
-		body: "The confirmations for this payment disagree on account, amount or payer. Check the transaction with Safaricom and record the payment by hand.",
+		title: "The provider sent conflicting confirmations",
+		body: "The confirmations for this payment disagree on account, amount or payer. Check the transaction with the provider and record the payment by hand.",
 	},
 	unknown_checkout_session: {
 		title: "No such checkout session",
@@ -221,7 +237,7 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 	payment_in_progress: {
 		title: "A payment is in progress",
-		body: "An M-Pesa payment here has not settled yet, so nothing was changed. This page has been reloaded; try again once the payment shows its result.",
+		body: "A payment here has not settled yet, so nothing was changed. This page has been reloaded; try again once the payment shows its result.",
 	},
 	payment_method_changed: {
 		title: "The payment method changed",
@@ -362,11 +378,21 @@ export const isStaleCreditNoteWrite = (error: Error): boolean =>
 
 const STALE_PAYOUT_CODES: Partial<Record<DomainErrorCode, true>> = {
 	payout_already_processing: true,
+	payout_outcome_unknown: true,
 	payout_status_changed: true,
 };
 
 export const isStalePayoutWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError && STALE_PAYOUT_CODES[error.code] === true;
+
+const STALE_REFUND_CODES: Partial<Record<DomainErrorCode, true>> = {
+	refund_outcome_unknown: true,
+	refund_awaiting_approval: true,
+	refund_duplicate_reference: true,
+};
+
+export const isStaleRefundWrite = (error: Error): boolean =>
+	error instanceof DomainLaneError && STALE_REFUND_CODES[error.code] === true;
 
 const STALE_SUBSCRIPTION_CODES: Partial<Record<DomainErrorCode, true>> = {
 	payment_in_progress: true,

@@ -68,7 +68,7 @@ export const IntentCallbackCell = ({
 		return (
 			<StatusBadge
 				tone="info"
-				title="The STK prompt went out under 45 seconds ago"
+				title="The payment request went out under 45 seconds ago"
 			>
 				{INTENT_CALLBACK_LABELS[state]}
 			</StatusBadge>
@@ -78,7 +78,7 @@ export const IntentCallbackCell = ({
 	return (
 		<StatusBadge
 			tone="warning"
-			title="No callback 45 seconds after the STK prompt; check that Daraja can reach the callback URL"
+			title="No callback 45 seconds after the payment request; check that the provider can reach the callback URL"
 		>
 			{INTENT_CALLBACK_LABELS[state]}
 		</StatusBadge>
@@ -101,7 +101,7 @@ export const PayoutCallbackCell = ({
 		return (
 			<StatusBadge
 				tone="warning"
-				title="M-PESA sent the queue timeout callback; the result callback has not arrived"
+				title="The provider sent the queue timeout callback; the result callback has not arrived"
 			>
 				{PAYOUT_CALLBACK_LABELS[state]}
 			</StatusBadge>
@@ -111,7 +111,7 @@ export const PayoutCallbackCell = ({
 		return (
 			<StatusBadge
 				tone="info"
-				title="The B2C request went out under 2 minutes ago"
+				title="The payout request went out under 2 minutes ago"
 			>
 				{PAYOUT_CALLBACK_LABELS[state]}
 			</StatusBadge>
@@ -121,7 +121,7 @@ export const PayoutCallbackCell = ({
 	return (
 		<StatusBadge
 			tone="warning"
-			title="No callback 2 minutes after the B2C request; check the result and queue timeout URLs"
+			title="No callback 2 minutes after the payout request; check the result and queue timeout URLs"
 		>
 			{PAYOUT_CALLBACK_LABELS[state]}
 		</StatusBadge>

@@ -85,7 +85,7 @@ describe("validateDiscountCreate", () => {
 			validateDiscountCreate(coded({ code: " KARIBU20 ", name: "  " })),
 		).toEqual({
 			state: "ready",
-			input: { code: "KARIBU20", value: 20, ...DEFAULTS },
+			input: { code: "KARIBU20", percent_off: 20, ...DEFAULTS },
 		});
 	});
 
@@ -98,19 +98,19 @@ describe("validateDiscountCreate", () => {
 	it("takes percentages from 0.01 to 100 with at most two decimals and nothing else", () => {
 		expect(validateDiscountCreate(coded({ value: "1" }))).toMatchObject({
 			state: "ready",
-			input: { value: 1 },
+			input: { percent_off: 1 },
 		});
 		expect(validateDiscountCreate(coded({ value: "100" }))).toMatchObject({
 			state: "ready",
-			input: { value: 100 },
+			input: { percent_off: 100 },
 		});
 		expect(validateDiscountCreate(coded({ value: "12.5" }))).toMatchObject({
 			state: "ready",
-			input: { value: 12.5 },
+			input: { percent_off: 12.5 },
 		});
 		expect(validateDiscountCreate(coded({ value: "0.01" }))).toMatchObject({
 			state: "ready",
-			input: { value: 0.01 },
+			input: { percent_off: 0.01 },
 		});
 		for (const value of ["0", "0.001", "101", "12.555", "-5", "ten"]) {
 			expect(errorsOf(coded({ value }))).toEqual({
@@ -122,16 +122,18 @@ describe("validateDiscountCreate", () => {
 
 	it("converts a fixed amount from major to minor units", () => {
 		expect(
-			validateDiscountCreate(coded({ type: "FIXED_AMOUNT", value: "1,500.5" })),
+			validateDiscountCreate(
+				coded({ type: "FIXED_AMOUNT", currency: "KES", value: "1,500.5" }),
+			),
 		).toMatchObject({
 			state: "ready",
-			input: { type: "FIXED_AMOUNT", value: 150050 },
+			input: { type: "FIXED_AMOUNT", amount_off: 150050, currency: "KES" },
 		});
 	});
 
 	it("names what is wrong with a fixed amount", () => {
 		const fixed = (value: string): DiscountFormErrors =>
-			errorsOf(coded({ type: "FIXED_AMOUNT", value }));
+			errorsOf(coded({ type: "FIXED_AMOUNT", currency: "KES", value }));
 		expect(fixed("")).toEqual({ value: "Enter an amount" });
 		expect(fixed("0")).toEqual({ value: "Enter an amount above 0" });
 		expect(fixed("-5")).toEqual({ value: "Enter an amount above 0" });
@@ -143,11 +145,19 @@ describe("validateDiscountCreate", () => {
 	it("converts minimum spend and the discount cap, an empty box being 0", () => {
 		expect(
 			validateDiscountCreate(
-				coded({ minimumAmount: "1,000", maximumDiscountAmount: "250.75" }),
+				coded({
+					currency: "KES",
+					minimumAmount: "1,000",
+					maximumDiscountAmount: "250.75",
+				}),
 			),
 		).toMatchObject({
 			state: "ready",
-			input: { minimum_amount: 100000, maximum_discount_amount: 25075 },
+			input: {
+				currency: "KES",
+				minimum_amount: 100000,
+				maximum_discount_amount: 25075,
+			},
 		});
 		expect(
 			errorsOf(coded({ minimumAmount: "-1", maximumDiscountAmount: "1.001" })),
@@ -336,6 +346,10 @@ const DISCOUNT: DiscountFull = {
 	name: "Karibu",
 	type: "PERCENTAGE",
 	value: 20,
+	percentOff: 20,
+	amountOff: null,
+	currency: null,
+	currencyOptions: {},
 	duration: "ONCE",
 	durationInMonths: null,
 	maxUses: 100,
@@ -458,10 +472,21 @@ const summary = (
 	patch: Partial<DiscountSummary>,
 ): Pick<
 	DiscountSummary,
-	"type" | "value" | "duration" | "durationInMonths"
+	| "type"
+	| "value"
+	| "percentOff"
+	| "amountOff"
+	| "currency"
+	| "currencyOptions"
+	| "duration"
+	| "durationInMonths"
 > => ({
 	type: "PERCENTAGE",
 	value: 20,
+	percentOff: 20,
+	amountOff: null,
+	currency: null,
+	currencyOptions: {},
 	duration: "ONCE",
 	durationInMonths: null,
 	...patch,
@@ -471,7 +496,15 @@ describe("discountValueLabel", () => {
 	it("gives a percentage its sign and a fixed amount its currency", () => {
 		expect(discountValueLabel(summary({}))).toBe("20%");
 		expect(
-			discountValueLabel(summary({ type: "FIXED_AMOUNT", value: 150050 })),
+			discountValueLabel(
+				summary({
+					type: "FIXED_AMOUNT",
+					value: 150050,
+					percentOff: null,
+					amountOff: 150050,
+					currency: "KES",
+				}),
+			),
 		).toBe(
 			new Intl.NumberFormat("en-US", {
 				style: "currency",

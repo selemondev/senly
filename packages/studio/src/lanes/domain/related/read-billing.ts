@@ -312,10 +312,7 @@ export const BILLING_RELATIONS = {
 			const reference = (found as Partial<PayoutRow> | undefined)
 				?.originator_conversation_id;
 			if (reference === undefined || reference === "") return null;
-			return [
-				{ field: "kind", value: "b2c_result" },
-				{ field: "provider_reference", value: reference },
-			];
+			return [{ field: "provider_reference", value: reference }];
 		},
 		columns: CALLBACK_COLUMNS,
 		search: CALLBACK_SEARCH,

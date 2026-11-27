@@ -1,4 +1,4 @@
-import type * as z from "zod";
+import * as z from "zod";
 
 import {
 	benefitGrantListQuerySchema,
@@ -27,6 +27,7 @@ import {
 	decodeProviderCallbackListQuery,
 	decodeCorrelationSearchQuery,
 	decodeReceiptListQuery,
+	decodeReportQuery,
 	decodeTransactionListQuery,
 	decodeUsageEventListQuery,
 	decodeTestClockListQuery,
@@ -48,6 +49,9 @@ import {
 	providerCallbackListQuerySchema,
 	correlationSearchQuerySchema,
 	receiptListQuerySchema,
+	refundAttachTransactionInputSchema,
+	refundCreateInputSchema,
+	reportQuerySchema,
 	transactionListQuerySchema,
 	usageEventListQuerySchema,
 	webhookEndpointListQuerySchema,
@@ -108,6 +112,7 @@ import type {
 	MeterListQueryInput,
 	MeterSummary,
 	MeterUsage,
+	MrrReport,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -134,10 +139,15 @@ import type {
 	ProviderCallbackDetail,
 	ProviderCallbackList,
 	ProviderCallbackListQueryInput,
+	ProvidersReportView,
 	CorrelationSearch,
 	CorrelationSearchQuery,
 	ReceiptDetail,
+	RefundAttachTransactionInput,
+	RefundCreateInput,
 	RefundDetail,
+	ReportQueryInput,
+	RevenueReport,
 	ReceiptList,
 	ReceiptListQueryInput,
 	SubscriptionCancelResult,
@@ -210,9 +220,11 @@ import {
 	readProviderCallbackDetail,
 	readCorrelationSearch,
 	readProviderCallbacks,
+	readProviderReport,
 	readReceiptDetail,
 	readRefundDetail,
 	readReceipts,
+	refundMetadataReferenceOf,
 	readSubscriptionDetail,
 	readSubscriptions,
 	readSubscriptionSummary,
@@ -239,6 +251,8 @@ import {
 	archivePrice,
 	attachBenefitProduct,
 	attachPaymentMethod,
+	attachRefundTransaction,
+	cancelRefund,
 	cancelSubscription,
 	createBenefit,
 	createCheckoutSession,
@@ -247,13 +261,17 @@ import {
 	createCustomer,
 	createCreditNote,
 	createCustomerBalanceTransaction,
+	createRefund,
 	creditReceipt,
 	voidCreditNote,
 	creditNotePdf,
 	createPayout,
 	processPayout,
+	processRefund,
 	cancelPayout,
 	readAccountBalance,
+	readMrrReport,
+	readRevenueReport,
 	requestAccountBalance,
 	customerState,
 	createInvoice,
@@ -352,6 +370,9 @@ export {
 
 export type DomainLane = {
 	overview(): Promise<DomainOverview>;
+	getProviderReport(): Promise<ProvidersReportView>;
+	getMrrReport(query: ReportQueryInput): Promise<MrrReport>;
+	getRevenueReport(query: ReportQueryInput): Promise<RevenueReport>;
 	listCustomers(query: CustomerListQueryInput): Promise<CustomerList>;
 	getCustomer(customerId: string): Promise<CustomerDetail>;
 	getCustomerState(customerId: string): Promise<CustomerState>;
@@ -375,6 +396,13 @@ export type DomainLane = {
 	listReceipts(query: ReceiptListQueryInput): Promise<ReceiptList>;
 	getReceipt(receiptId: string): Promise<ReceiptDetail>;
 	getRefund(refundId: string): Promise<RefundDetail>;
+	createRefund(input: RefundCreateInput): Promise<RefundDetail>;
+	processRefund(refundId: string): Promise<RefundDetail>;
+	cancelRefund(refundId: string): Promise<RefundDetail>;
+	attachRefundTransaction(
+		refundId: string,
+		input: RefundAttachTransactionInput,
+	): Promise<RefundDetail>;
 	listProviderCallbacks(
 		query: ProviderCallbackListQueryInput,
 	): Promise<ProviderCallbackList>;
@@ -482,8 +510,8 @@ export type DomainLane = {
 	createPayout(input: unknown): Promise<PayoutDetail>;
 	processPayout(payoutId: string): Promise<PayoutDetail>;
 	cancelPayout(payoutId: string): Promise<PayoutDetail>;
-	getAccountBalance(): Promise<AccountBalanceSnapshot>;
-	requestAccountBalance(): Promise<AccountBalanceRequested>;
+	getAccountBalance(app?: string): Promise<AccountBalanceSnapshot>;
+	requestAccountBalance(app?: string): Promise<AccountBalanceRequested>;
 	listSubscriptions(
 		query: SubscriptionListQueryInput,
 	): Promise<SubscriptionList>;
@@ -669,6 +697,31 @@ export const createDomainLane = (input: {
 				generatedAt: at.toISOString(),
 			};
 		},
+		getProviderReport: () => run(async (ctx) => readProviderReport(ctx)),
+		getMrrReport: (query) => {
+			const parsed = reportQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the MRR report query could not be parsed.",
+					),
+				);
+			}
+			return readMrrReport(callables(), parsed.data);
+		},
+		getRevenueReport: (query) => {
+			const parsed = reportQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the revenue report query could not be parsed.",
+					),
+				);
+			}
+			return readRevenueReport(callables(), parsed.data);
+		},
 		listCustomers: (query) => {
 			const parsed = customerListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -742,6 +795,44 @@ export const createDomainLane = (input: {
 		},
 		getReceipt: (receiptId) => run((ctx) => readReceiptDetail(ctx, receiptId)),
 		getRefund: (refundId) => run((ctx) => readRefundDetail(ctx, refundId)),
+		createRefund: async (payload) =>
+			createRefund(
+				callables(),
+				payload,
+				(id) => run((ctx) => readRefundDetail(ctx, id)),
+				async (reference, paymentIntentId) =>
+					run(async (ctx) => {
+						const physicalIntentId = paymentIntentId.startsWith("pi_")
+							? paymentIntentId.slice(3)
+							: paymentIntentId;
+						const existing = await ctx.adapter.findMany({
+							model: "refunds",
+							where: [{ field: "payment_intent_id", value: physicalIntentId }],
+							limit: 100,
+						});
+						return existing.some((row) => {
+							const rowReference =
+								row.reference ?? refundMetadataReferenceOf(row.metadata);
+							if (rowReference !== reference) return false;
+							return (
+								row.send_status === "outcome_unknown" ||
+								row.status?.toLowerCase() === "outcome_unknown"
+							);
+						});
+					}),
+			),
+		processRefund: async (refundId) =>
+			processRefund(callables(), refundId, (id) =>
+				run((ctx) => readRefundDetail(ctx, id)),
+			),
+		cancelRefund: async (refundId) =>
+			cancelRefund(callables(), refundId, (id) =>
+				run((ctx) => readRefundDetail(ctx, id)),
+			),
+		attachRefundTransaction: async (refundId, payload) =>
+			attachRefundTransaction(callables(), refundId, payload, (id) =>
+				run((ctx) => readRefundDetail(ctx, id)),
+			),
 		listProviderCallbacks: (query) => {
 			const parsed = providerCallbackListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -1026,8 +1117,9 @@ export const createDomainLane = (input: {
 			cancelPayout(callables(), payoutId, (id) =>
 				run((ctx) => readPayoutDetail(ctx, id)),
 			),
-		getAccountBalance: async () => readAccountBalance(callables()),
-		requestAccountBalance: async () => requestAccountBalance(callables()),
+		getAccountBalance: async (app) => readAccountBalance(callables(), app),
+		requestAccountBalance: async (app) =>
+			requestAccountBalance(callables(), app),
 		listSubscriptions: (query) => {
 			const parsed = subscriptionListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -1225,8 +1317,14 @@ const TRANSACTIONS_PATH = `${DOMAIN_LANE_BASE}/transactions`;
 const TRANSACTION_DETAIL_PATH = `${TRANSACTIONS_PATH}/${ID_SEGMENT}`;
 const RECEIPTS_PATH = `${DOMAIN_LANE_BASE}/receipts`;
 const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
+const PROVIDER_REPORT_PATH = `${DOMAIN_LANE_BASE}/provider_report`;
+const REPORTS_MRR_PATH = `${DOMAIN_LANE_BASE}/reports/mrr`;
+const REPORTS_REVENUE_PATH = `${DOMAIN_LANE_BASE}/reports/revenue`;
 const REFUNDS_PATH = `${DOMAIN_LANE_BASE}/refunds`;
 const REFUND_DETAIL_PATH = `${REFUNDS_PATH}/${ID_SEGMENT}`;
+const REFUND_PROCESS_PATH = `${REFUND_DETAIL_PATH}/process`;
+const REFUND_CANCEL_PATH = `${REFUND_DETAIL_PATH}/cancel`;
+const REFUND_ATTACH_PATH = `${REFUND_DETAIL_PATH}/attach`;
 const CALLBACKS_PATH = `${DOMAIN_LANE_BASE}/callbacks`;
 const CALLBACK_DETAIL_PATH = `${CALLBACKS_PATH}/${ID_SEGMENT}`;
 const SEARCH_PATH = `${DOMAIN_LANE_BASE}/search`;
@@ -1401,6 +1499,36 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 	},
 	{
 		method: "GET",
+		op: "provider_report.get",
+		path: PROVIDER_REPORT_PATH,
+		handle: () => answer(() => lane.getProviderReport()),
+	},
+	{
+		method: "GET",
+		op: "reports.mrr",
+		path: REPORTS_MRR_PATH,
+		handle: (url) =>
+			listing(
+				decodeReportQuery,
+				url,
+				"the MRR report query could not be parsed.",
+				(query) => lane.getMrrReport(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "reports.revenue",
+		path: REPORTS_REVENUE_PATH,
+		handle: (url) =>
+			listing(
+				decodeReportQuery,
+				url,
+				"the revenue report query could not be parsed.",
+				(query) => lane.getRevenueReport(query),
+			),
+	},
+	{
+		method: "GET",
 		op: "customers.list",
 		path: CUSTOMERS_PATH,
 		handle: (url) =>
@@ -1561,6 +1689,75 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		path: REFUND_DETAIL_PATH,
 		handle: (url) =>
 			byId(REFUNDS_PATH, url, "refund", (id) => lane.getRefund(id)),
+	},
+	{
+		method: "POST",
+		op: "refunds.create",
+		path: REFUNDS_PATH,
+		handle: (_url, body) => {
+			const parsed = refundCreateInputSchema.safeParse(body);
+			if (!parsed.success) {
+				return Promise.resolve({
+					status: 400,
+					body: {
+						code: "invalid_input",
+						message: parsed.error.issues[0]?.message ?? "invalid refund input.",
+					},
+				});
+			}
+			return answer(() => lane.createRefund(parsed.data), 201);
+		},
+	},
+	{
+		method: "POST",
+		op: "refunds.process",
+		path: REFUND_PROCESS_PATH,
+		handle: (url) =>
+			byId(
+				REFUNDS_PATH,
+				url,
+				"refund",
+				(id) => lane.processRefund(id),
+				"process",
+			),
+	},
+	{
+		method: "POST",
+		op: "refunds.cancel",
+		path: REFUND_CANCEL_PATH,
+		handle: (url) =>
+			byId(
+				REFUNDS_PATH,
+				url,
+				"refund",
+				(id) => lane.cancelRefund(id),
+				"cancel",
+			),
+	},
+	{
+		method: "POST",
+		op: "refunds.attach",
+		path: REFUND_ATTACH_PATH,
+		handle: (url, body) => {
+			const parsed = refundAttachTransactionInputSchema.safeParse(body);
+			if (!parsed.success) {
+				return Promise.resolve({
+					status: 400,
+					body: {
+						code: "invalid_input",
+						message:
+							parsed.error.issues[0]?.message ?? "invalid refund attach input.",
+					},
+				});
+			}
+			return byId(
+				REFUNDS_PATH,
+				url,
+				"refund",
+				(id) => lane.attachRefundTransaction(id, parsed.data),
+				"attach",
+			);
+		},
 	},
 	{
 		method: "POST",
@@ -2300,13 +2497,23 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "GET",
 		op: "payouts.balance",
 		path: PAYOUTS_BALANCE_PATH,
-		handle: () => answer(() => lane.getAccountBalance()),
+		handle: (url) =>
+			answer(() =>
+				lane.getAccountBalance(url.searchParams.get("app") ?? undefined),
+			),
 	},
 	{
 		method: "POST",
 		op: "payouts.request_balance",
 		path: PAYOUTS_BALANCE_PATH,
-		handle: () => answer(() => lane.requestAccountBalance(), 202),
+		handle: (url, body) => {
+			const parsed = z.object({ app: z.string().optional() }).safeParse(body);
+			const app =
+				parsed.success && parsed.data.app !== undefined
+					? parsed.data.app
+					: (url.searchParams.get("app") ?? undefined);
+			return answer(() => lane.requestAccountBalance(app), 202);
+		},
 	},
 	{
 		method: "GET",

@@ -33,8 +33,8 @@ import { Switch } from "@senly/ui/switch";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { Shuffle } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { Plus, Shuffle, X } from "lucide-react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import type {
@@ -56,6 +56,7 @@ import { keepNumberText } from "../../lib/number-text";
 import {
 	useCreateDiscount,
 	useDeleteDiscount,
+	useProviderReport,
 	useUpdateDiscount,
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
@@ -66,6 +67,7 @@ import {
 	useInvalidFocus,
 } from "../customers/write";
 import type { ForgetRowError } from "../customers/write";
+import { nextRowId } from "../customers/write-form";
 import {
 	createFormDirty,
 	deleteConfirmationTarget,
@@ -87,6 +89,7 @@ const CREATE_ORDER: readonly string[] = [
 	"code",
 	"name",
 	"description",
+	"currency",
 	"value",
 	"minimumAmount",
 	"maximumDiscountAmount",
@@ -335,6 +338,7 @@ const TargetPicker = ({
 const CreateFields = ({
 	values,
 	errors,
+	currencies,
 	disabled,
 	onChange,
 	onSubmit,
@@ -342,12 +346,17 @@ const CreateFields = ({
 }: {
 	values: DiscountFormValues;
 	errors: DiscountFormErrors;
+	currencies: readonly string[];
 	disabled: boolean;
 	onChange: Patch;
 	onSubmit: () => void;
 	onErrors: ForgetRowError;
 }): ReactElement => {
 	const percentage = values.type === "PERCENTAGE";
+	const currencySuffix =
+		values.currency.trim() === ""
+			? ""
+			: ` (${values.currency.trim().toUpperCase()})`;
 	return (
 		<>
 			<div className="customer-sheet__section">
@@ -402,9 +411,49 @@ const CreateFields = ({
 							</SelectContent>
 						</Select>
 					</Field>
+					<Field name="currency" invalid={errors.currency !== undefined}>
+						<FieldLabel>Currency</FieldLabel>
+						{currencies.length > 0 ? (
+							<Select
+								value={values.currency}
+								disabled={disabled}
+								onValueChange={(next) => {
+									if (next !== null) onChange({ currency: next });
+								}}
+							>
+								<SelectTrigger aria-label="Currency">
+									<SelectValue placeholder="Choose currency" />
+								</SelectTrigger>
+								<SelectContent>
+									{currencies.map((code) => (
+										<SelectItem key={code} value={code}>
+											{code}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						) : (
+							<FieldControl
+								name="currency"
+								value={values.currency}
+								placeholder="ISO currency code"
+								disabled={disabled}
+								autoComplete="off"
+								spellCheck={false}
+								onChange={(event: ChangeEvent<HTMLInputElement>) =>
+									onChange({ currency: event.target.value.toUpperCase() })
+								}
+							/>
+						)}
+						<FieldError match={errors.currency !== undefined}>
+							{errors.currency}
+						</FieldError>
+					</Field>
 					<TextField
 						name="value"
-						label={percentage ? "Percentage off" : "Amount off (KES)"}
+						label={
+							percentage ? "Percentage off" : `Amount off${currencySuffix}`
+						}
 						inputMode="decimal"
 						placeholder={percentage ? "20" : "0.00"}
 						value={values.value}
@@ -414,7 +463,7 @@ const CreateFields = ({
 					/>
 					<TextField
 						name="minimumAmount"
-						label="Minimum spend (KES)"
+						label={`Minimum spend${currencySuffix}`}
 						inputMode="decimal"
 						placeholder="None"
 						value={values.minimumAmount}
@@ -424,7 +473,7 @@ const CreateFields = ({
 					/>
 					<TextField
 						name="maximumDiscountAmount"
-						label="Maximum discount (KES)"
+						label={`Maximum discount${currencySuffix}`}
 						inputMode="decimal"
 						placeholder="No cap"
 						value={values.maximumDiscountAmount}
@@ -435,6 +484,89 @@ const CreateFields = ({
 						}
 					/>
 				</div>
+				<div className="customer-sheet__meta">
+					{values.currencyOptions.map((row) => (
+						<div key={row.id} className="customer-sheet__meta-row">
+							<FieldControl
+								value={row.currency}
+								aria-label="Additional currency code"
+								placeholder="Currency"
+								disabled={disabled}
+								onChange={(event: ChangeEvent<HTMLInputElement>) =>
+									onChange({
+										currencyOptions: values.currencyOptions.map((item) =>
+											item.id === row.id
+												? {
+														...item,
+														currency: event.target.value.toUpperCase(),
+													}
+												: item,
+										),
+									})
+								}
+							/>
+							<FieldControl
+								inputMode="decimal"
+								value={row.amountOff}
+								aria-label="Amount off"
+								placeholder="Amount off"
+								disabled={disabled}
+								onChange={(event: ChangeEvent<HTMLInputElement>) =>
+									onChange({
+										currencyOptions: values.currencyOptions.map((item) =>
+											item.id === row.id
+												? { ...item, amountOff: keepNumberText(event.target) }
+												: item,
+										),
+									})
+								}
+							/>
+							<Button
+								variant="ghost"
+								size="icon"
+								aria-label="Remove currency option"
+								disabled={disabled}
+								onClick={() =>
+									onChange({
+										currencyOptions: values.currencyOptions.filter(
+											(item) => item.id !== row.id,
+										),
+									})
+								}
+							>
+								<X aria-hidden="true" />
+							</Button>
+						</div>
+					))}
+					<Button
+						variant="outline"
+						size="sm"
+						className="customer-sheet__meta-add"
+						disabled={disabled}
+						onClick={() =>
+							onChange({
+								currencyOptions: [
+									...values.currencyOptions,
+									{
+										id: nextRowId(values.currencyOptions),
+										currency: "",
+										amountOff: "",
+										minimumAmount: "",
+										maximumDiscountAmount: "",
+									},
+								],
+							})
+						}
+					>
+						<Plus aria-hidden="true" data-icon="inline-start" />
+						Add currency option
+					</Button>
+				</div>
+				{errors.currencyOptions === undefined ? null : (
+					<Field name="currencyOptions" invalid>
+						<FieldError match>{errors.currencyOptions}</FieldError>
+					</Field>
+				)}
 			</div>
 
 			<div className="customer-sheet__section">
@@ -622,17 +754,30 @@ export const DiscountCreateSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
+	const report = useProviderReport(client);
+	const currencies = useMemo(
+		() => [...(report.data?.currencies ?? [])].sort(),
+		[report.data],
+	);
+	const defaultCurrency = currencies[0] ?? "";
 	const create = useCreateDiscount(client, open ? "inline" : "toast");
-	const [values, setValues] = useState<DiscountFormValues>(emptyDiscountForm);
+	const [values, setValues] = useState<DiscountFormValues>(() =>
+		emptyDiscountForm(defaultCurrency),
+	);
+	const effectiveValues =
+		values.currency === "" && defaultCurrency !== ""
+			? { ...values, currency: defaultCurrency }
+			: values;
 	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: createFormDirty(values),
-		values,
+		values: effectiveValues,
 		check: (next) => verdictErrors(validateDiscountCreate(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
-		clearForm: () => setValues(emptyDiscountForm()),
+		seed: () => setValues(emptyDiscountForm(defaultCurrency)),
+		clearForm: () => setValues(emptyDiscountForm(defaultCurrency)),
 	});
 	const { errors, setErrors, pending } = dialog;
 	const [body, focusInvalid] = useInvalidFocus(CREATE_ORDER);
@@ -645,7 +790,7 @@ export const DiscountCreateSheet = ({
 
 	const submit = (): void => {
 		if (pending) return;
-		const verdict = validateDiscountCreate(values);
+		const verdict = validateDiscountCreate(effectiveValues);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
 			focusInvalid(verdict.errors, values.metadata);
@@ -678,7 +823,8 @@ export const DiscountCreateSheet = ({
 				</SheetHeader>
 				<div className="customer-sheet__body" ref={body}>
 					<CreateFields
-						values={values}
+						values={effectiveValues}
+						currencies={currencies}
 						errors={
 							codeRefusal === undefined
 								? errors
