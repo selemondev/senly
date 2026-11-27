@@ -370,13 +370,21 @@ export const createPaymentAttemptsMethods = (
 							? { provider: existing.provider, network: existing.network }
 							: null,
 				);
+				const { asset_amount_received, ...restData } = data;
+				const dbPatch =
+					asset_amount_received !== undefined
+						? {
+								...restData,
+								asset_amount_received: asset_amount_received.toString(),
+							}
+						: restData;
 				const row = await update(
 					"payment_attempts",
 					[
 						{ field: "id", value: attemptId },
 						{ field: "status", value: currentStatuses, operator: "in" },
 					],
-					data,
+					dbPatch,
 				);
 				if (!row) return null;
 				const attempt = paymentAttemptRecord(row);

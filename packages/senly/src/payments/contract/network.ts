@@ -34,6 +34,7 @@ export interface PayerTransferWindow {
 	minExpiresAfterMs: number;
 	watchGraceMs: number;
 	minWatchGraceMs: number;
+	finalityBoundMs?: number;
 }
 
 export type ProviderNetwork =

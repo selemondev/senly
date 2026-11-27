@@ -28,8 +28,18 @@ import type {
 } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
+import {
+	allocateReservationOffset,
+	isReservationGroupCrowded,
+	summarizeGroupOffsets,
+} from "./offset-allocator";
 import { movePaymentAttempt } from "./status";
-import { promptWindowMs, stkPromptTiming, transferWindowMs } from "./windows";
+import {
+	promptWindowMs,
+	stablecoinWindowConfig,
+	stkPromptTiming,
+	transferWindowMs,
+} from "./windows";
 
 export type AttemptStores = {
 	adapter: DBAdapter;
@@ -359,6 +369,7 @@ const create = async (
 	attempts: readonly PaymentAttemptRecord[],
 	fields: Partial<PaymentAttemptInsert> & { status: PaymentAttemptStatus },
 	latest = true,
+	crowded = false,
 ) => {
 	const intentId = addPrefix("payment_intents", stripPrefix(intent.id));
 	const flow = fields.flow ?? "PUSH_PROMPT";
@@ -385,7 +396,13 @@ const create = async (
 		flow === "PUSH_PROMPT"
 			? promptWindowMs(timing)
 			: transferNetwork?.flow === "PAYER_TRANSFER"
-				? transferWindowMs(transferNetwork.window, false)
+				? transferWindowMs(
+						transferNetwork.window,
+						crowded,
+						transferNetwork.methodType === "stablecoin"
+							? stablecoinWindowConfig()
+							: undefined,
+					)
 				: null;
 	const payerIdentifier =
 		fields.payer_identifier !== undefined
@@ -472,16 +489,6 @@ export type PreparedAttemptData = {
 	match_keys?: readonly string[] | undefined;
 };
 
-const pickNextFreeOffset = (
-	used: ReadonlySet<bigint>,
-	step: bigint,
-): bigint | null => {
-	for (let candidate = 0n; candidate < step; candidate += 1n) {
-		if (!used.has(candidate)) return candidate;
-	}
-	return null;
-};
-
 export const openStkRound = (
 	stores: AttemptStores,
 	intent: StkAttemptIntent,
@@ -506,6 +513,7 @@ export const openStkRound = (
 		let matchKeysToPersist: readonly string[] = [];
 		let reservationGroupId: string | null = null;
 		let reservedOffset: bigint | null = null;
+		let crowded = false;
 
 		if (prepared) {
 			let assetAmount = prepared.asset_amount;
@@ -548,19 +556,27 @@ export const openStkRound = (
 						group.id,
 						now(),
 					);
-					const reserved =
-						await stores.internalAdapter.listReservedPaymentAttemptMatchKeysForGroup(
-							group.id,
-						);
-					const usedOffsets = new Set<bigint>();
-					for (const row of reserved) {
-						if (row.offset !== null) usedOffsets.add(row.offset);
-					}
-					const nextOffset = pickNextFreeOffset(usedOffsets, asset.step);
+					const groupKeys =
+						stores.internalAdapter.listPaymentAttemptMatchKeysForGroup !==
+						undefined
+							? await stores.internalAdapter.listPaymentAttemptMatchKeysForGroup(
+									group.id,
+								)
+							: await stores.internalAdapter.listReservedPaymentAttemptMatchKeysForGroup(
+									group.id,
+								);
+					const { reservedOffsets, lastReleasedAtByOffset } =
+						summarizeGroupOffsets(groupKeys);
+					crowded = isReservationGroupCrowded(reservedOffsets.size, asset.step);
+					const nextOffset = allocateReservationOffset({
+						step: asset.step,
+						reservedOffsets,
+						lastReleasedAtByOffset,
+					});
 					if (nextOffset === null) {
 						throw new ApiError(
-							`No payment reservation slot is available on ${owner.network.name} right now. Retry shortly.`,
-							"PAYMENT_NETWORK_UNAVAILABLE",
+							`All payment reservation slots for this amount on ${owner.network.name} are temporarily in use. Retry shortly or use a different amount.`,
+							"PAYMENT_RESERVATION_CAPACITY_EXHAUSTED",
 							503,
 							{ network: prepared.network, asset: prepared.asset_id },
 						);
@@ -608,7 +624,14 @@ export const openStkRound = (
 				? formatNextAction(nextAction, null)
 				: null;
 		}
-		const created = await create(stores, intent, attempts, fields);
+		const created = await create(
+			stores,
+			intent,
+			attempts,
+			fields,
+			true,
+			crowded,
+		);
 		if (
 			prepared &&
 			matchKeysToPersist.length > 0 &&

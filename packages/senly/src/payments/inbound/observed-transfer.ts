@@ -10,10 +10,11 @@ import * as z from "zod";
 import { runInSavepoint } from "@/core/context";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { fromBaseUnits } from "@/core/payments/asset-amount";
-import type {
-	ProviderAsset,
-	ProviderFact,
-	TransferFact,
+import {
+	type ProviderAsset,
+	type ProviderFact,
+	type TransferFact,
+	transferReceiptKey,
 } from "@/core/payments/contract";
 import type { WindowStreamStoreResult } from "@/core/payments/observe/window-stream";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
@@ -157,13 +158,14 @@ export const ingestObservedTransfers = async (
 				summary.duplicates += 1;
 				continue;
 			}
+			const receiptKey = transferReceiptKey(fact);
 			const isFinal = fact.trust !== "seen";
 			if (isFinal) {
 				const seen =
 					await input.context.internalAdapter.findProviderEventRecord(
 						input.provider,
 						INBOUND_EVENT_ACCOUNT,
-						fact.receipt,
+						receiptKey,
 					);
 				if (seen) {
 					summary.duplicates += 1;
@@ -187,11 +189,11 @@ export const ingestObservedTransfers = async (
 			const links = await receiptLinks(
 				input.context,
 				input.provider,
-				fact.receipt,
+				receiptKey,
 			);
 			const eventRecordId = await recordObservedEvent(input.context, {
 				provider: input.provider,
-				eventId: fact.receipt,
+				eventId: receiptKey,
 				redactedBody,
 				paymentIntentId: links.payment_intent_id ?? null,
 				now: input.now,
@@ -200,7 +202,7 @@ export const ingestObservedTransfers = async (
 				provider: input.provider,
 				kind: input.kind,
 				redactedBody,
-				receipt: fact.receipt,
+				receipt: receiptKey,
 				amount: minorAmount,
 				currency: input.currency,
 				outcome: OBSERVED_CALLBACK_OUTCOMES[outcome],

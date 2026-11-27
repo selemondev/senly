@@ -15,6 +15,8 @@ export interface TransferOrigin {
 	source: number;
 	sources: number;
 	blockId: string;
+	eventIndex?: number;
+	id?: string;
 }
 
 export interface TransferFact {
@@ -34,6 +36,32 @@ export interface TransferFact {
 	reviewReason?: string;
 	facts: Facts;
 }
+
+export const transferReceiptKey = (
+	fact: Pick<TransferFact, "transaction" | "origin" | "receipt" | "facts">,
+): string => {
+	if (fact.origin === null) return fact.receipt;
+	if (fact.origin.id !== undefined && fact.origin.id !== "") {
+		return `${fact.transaction}:${fact.origin.id}`;
+	}
+	if (fact.origin.eventIndex !== undefined) {
+		return `${fact.transaction}:${fact.origin.eventIndex}`;
+	}
+	const eventIndex = fact.facts.event_index;
+	if (
+		eventIndex !== undefined &&
+		eventIndex !== null &&
+		eventIndex !== false &&
+		eventIndex !== true &&
+		eventIndex !== ""
+	) {
+		return `${fact.transaction}:${String(eventIndex)}`;
+	}
+	if (fact.receipt !== "" && fact.receipt !== fact.transaction) {
+		return fact.receipt;
+	}
+	return `${fact.transaction}:${fact.origin.blockId}`;
+};
 
 export type ProviderFact =
 	| {

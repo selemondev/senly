@@ -12,7 +12,12 @@ export const paymentReceiptLifecycle = defineLifecycle<
 	machine: paymentReceiptMachine,
 	name: "payment receipt",
 	subject: "a payment receipt",
-	alsoCreatedIn: [PaymentReceiptStatus.SETTLED, PaymentReceiptStatus.UNMATCHED],
+	alsoCreatedIn: [
+		PaymentReceiptStatus.HELD,
+		PaymentReceiptStatus.IGNORED,
+		PaymentReceiptStatus.SETTLED,
+		PaymentReceiptStatus.UNMATCHED,
+	],
 });
 
 export const transitionPaymentReceipt = paymentReceiptLifecycle.transition;

@@ -72,6 +72,8 @@ interface PaymentReceiptStatusMove {
 const MOVE_INTO: Partial<
 	Record<PaymentReceiptStatus, PaymentReceiptEvent["type"]>
 > = {
+	HELD: "HOLD",
+	IGNORED: "IGNORE",
 	SETTLED: "SETTLE",
 	UNMATCHED: "NO_MATCH",
 	NEEDS_REVIEW: "REVIEW",
@@ -81,6 +83,7 @@ const statusMove = (
 	row: DbPaymentReceipt,
 	target: PaymentReceiptStatus,
 	settledAt?: Date | null,
+	settledAmount?: number,
 ): PaymentReceiptStatusMove => {
 	// SAFETY: the payment_receipt_status enum allows only PaymentReceiptStatus values.
 	const current = row.status as PaymentReceiptStatus;
@@ -102,8 +105,11 @@ const statusMove = (
 			{ from: current, to: status, at: at.toISOString() },
 		],
 	};
-	if (status === "SETTLED" && row.settled_amount === null) {
-		move.settled_amount = Number(row.amount);
+	if (
+		status === "SETTLED" &&
+		(row.settled_amount === null || settledAmount !== undefined)
+	) {
+		move.settled_amount = settledAmount ?? Number(row.amount);
 		move.settled_currency = row.currency;
 	}
 	return move;
@@ -113,6 +119,7 @@ const settlement = (
 	row: DbPaymentReceipt,
 	change: { [K in keyof ReceiptLinks]?: ReceiptLinks[K] | undefined },
 	settledAt?: Date | null,
+	settledAmount?: number,
 ) =>
 	statusMove(
 		row,
@@ -129,6 +136,7 @@ const settlement = (
 				change.raw_payload === undefined ? row.raw_payload : change.raw_payload,
 		}),
 		settledAt,
+		settledAmount,
 	);
 
 interface CopiedColumns {
@@ -169,6 +177,7 @@ export const createPaymentReceiptsMethods = (
 		row: DbPaymentReceipt,
 		status: PaymentReceiptStatus,
 	) => {
+		if (status === "IGNORED" || row.review_reason === "low_value") return;
 		const eventMap: Partial<
 			Record<
 				PaymentReceiptStatus,
@@ -307,6 +316,7 @@ export const createPaymentReceiptsMethods = (
 			settled_at: resolvedSettledAt,
 			settled_amount: status === "SETTLED" ? receipt.amount : null,
 			settled_currency: status === "SETTLED" ? receipt.currency : null,
+			review_reason: receipt.review_reason ?? null,
 			...timestamps,
 		});
 		if (status === "SETTLED" && receipt.payment_intent_id) {
@@ -452,18 +462,38 @@ export const createPaymentReceiptsMethods = (
 					async () => data.payment_intent_id ?? row.payment_intent_id,
 					async () => ({ provider: row.provider, network: row.network }),
 				);
-				const { settled_at: requestedSettledAt, ...updateFields } = data;
-				const patch =
-					updateFields.status === undefined
-						? {
-								...updateFields,
-								...copiedColumns(updateFields),
-								...settlement(row, updateFields, requestedSettledAt),
-							}
-						: {
-								...updateFields,
-								...copiedColumns(updateFields),
-							};
+				const {
+					settled_at: requestedSettledAt,
+					settled_amount: requestedSettledAmount,
+					status: requestedStatus,
+					...updateFields
+				} = data;
+				const move =
+					requestedStatus === undefined
+						? settlement(
+								row,
+								updateFields,
+								requestedSettledAt,
+								requestedSettledAmount,
+							)
+						: statusMove(
+								row,
+								requestedStatus,
+								requestedSettledAt,
+								requestedSettledAmount,
+							);
+				const patch: Parameters<typeof update<"payment_receipts">>[2] = {
+					...updateFields,
+					...copiedColumns(updateFields),
+				};
+				if (requestedStatus !== undefined && move.status === undefined) {
+					patch.status = requestedStatus;
+				} else {
+					Object.assign(patch, move);
+				}
+				if (requestedSettledAmount !== undefined) {
+					patch.settled_amount = requestedSettledAmount;
+				}
 				const result = await update(
 					"payment_receipts",
 					[{ field: "id", value: receiptId }],

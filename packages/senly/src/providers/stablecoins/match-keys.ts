@@ -1,20 +1,16 @@
-export interface AmountMatchKeyInput {
-	assetId: string;
-	recipient: string;
-	amount: bigint;
-}
+import {
+	type AmountMatchKeyInput,
+	amountMatchKey,
+	type ReferenceMatchKeyInput,
+	referenceMatchKey,
+} from "@/core/payments/match-keys";
 
-export interface ReferenceMatchKeyInput {
-	assetId: string;
-	recipient: string;
-	reference: string;
-}
-
-export const amountMatchKey = (input: AmountMatchKeyInput): string =>
-	`amt:${input.assetId}:${input.recipient}:${input.amount.toString()}`;
-
-export const referenceMatchKey = (input: ReferenceMatchKeyInput): string =>
-	`ref:${input.assetId}:${input.recipient}:${input.reference}`;
+export {
+	type AmountMatchKeyInput,
+	amountMatchKey,
+	type ReferenceMatchKeyInput,
+	referenceMatchKey,
+};
 
 export const matchKeysForAttempt = (input: {
 	assetId: string;

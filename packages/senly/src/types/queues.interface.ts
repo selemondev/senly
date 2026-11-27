@@ -169,6 +169,11 @@ export interface AttemptExpireJobData {
 	network?: string;
 }
 
+export interface AttemptRemainderJobData {
+	attempt_id: string;
+	network?: string;
+}
+
 export interface ReceiptVerifyJobData {
 	receipt_id: string;
 	attempt?: number;
@@ -223,6 +228,7 @@ export type PaymentJobData =
 	| { type: "attempt_send"; data: AttemptSendJobData }
 	| { type: "attempt_check"; data: AttemptCheckJobData }
 	| { type: "attempt_expire"; data: AttemptExpireJobData }
+	| { type: "attempt_remainder"; data: AttemptRemainderJobData }
 	| { type: "attempt_sweep" }
 	| { type: "receipt_verify"; data: ReceiptVerifyJobData }
 	| { type: "receipt_recheck"; data: ReceiptRecheckJobData }

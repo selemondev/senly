@@ -8,17 +8,24 @@ import {
 
 describe("paymentReceiptLifecycle", () => {
 	it.each([
+		["DETECTED", "HOLD", "HELD"],
+		["DETECTED", "IGNORE", "IGNORED"],
 		["DETECTED", "SETTLE", "SETTLED"],
 		["DETECTED", "NO_MATCH", "UNMATCHED"],
 		["DETECTED", "REVIEW", "NEEDS_REVIEW"],
+		["UNMATCHED", "HOLD", "HELD"],
+		["UNMATCHED", "IGNORE", "IGNORED"],
 		["UNMATCHED", "SETTLE", "SETTLED"],
+		["HELD", "SETTLE", "SETTLED"],
+		["HELD", "NO_MATCH", "UNMATCHED"],
 	] as const)("%s on %s gives %s", (status, type, expected) => {
 		expect(transitionPaymentReceipt(status, { type })).toBe(expected);
 	});
 
 	it.each(
 		Object.values(PaymentReceiptStatus).filter(
-			(status) => status !== "DETECTED" && status !== "UNMATCHED",
+			(status) =>
+				status !== "DETECTED" && status !== "UNMATCHED" && status !== "HELD",
 		),
 	)("refuses to settle a %s receipt", (status) => {
 		expect(() => transitionPaymentReceipt(status, { type: "SETTLE" })).toThrow(
@@ -36,15 +43,17 @@ describe("paymentReceiptLifecycle", () => {
 		);
 	});
 
-	it("leads only into SETTLED, UNMATCHED and NEEDS_REVIEW until a step writes the other statuses", () => {
+	it("leads into HELD, IGNORED, SETTLED, UNMATCHED and NEEDS_REVIEW", () => {
 		const targets = paymentReceiptLifecycle
 			.graph()
 			.states.flatMap((state) => state.on.map((edge) => edge.target));
 		expect(new Set(targets)).toEqual(
-			new Set(["SETTLED", "UNMATCHED", "NEEDS_REVIEW"]),
+			new Set(["HELD", "IGNORED", "SETTLED", "UNMATCHED", "NEEDS_REVIEW"]),
 		);
 		expect(paymentReceiptLifecycle.graph().createdIn).toEqual([
 			"DETECTED",
+			"HELD",
+			"IGNORED",
 			"SETTLED",
 			"UNMATCHED",
 		]);

@@ -724,6 +724,11 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Choose another payment method, or retry once the network is reachable again.",
 		"Do not retry on this network; confirm the payment again with another payment method once the buyer picks one.",
 	),
+	PAYMENT_RESERVATION_CAPACITY_EXHAUSTED: waitThen(
+		"Wait a minute for a reservation slot to free up, or choose another payment method or amount.",
+		60,
+		"send the same confirm request again, or choose another payment method.",
+	),
 	PAYMENT_PROMPT_FAILED: refusal(
 		"Check GET /payment_intents/:id for the outcome before starting a new payment.",
 		"Check GET /payment_intents/:id until it reaches a final state; start a new payment only after FAILED or CANCELED.",
