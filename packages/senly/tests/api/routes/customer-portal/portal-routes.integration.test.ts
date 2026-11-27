@@ -421,22 +421,32 @@ describe.skipIf(unavailable !== null)(
 			return invoice;
 		};
 
-		it("a customer pays an own open invoice from the portal, exactly one M-PESA prompt goes out and the invoice shows PAID", async () => {
+		it("a customer pays an own open invoice from the portal via its pay token, exactly one M-PESA prompt goes out and the invoice shows PAID", async () => {
 			const { clock, customer: payer } = await clockedCustomer();
 			await subscribed(payer.id, 12_500);
 			const portal = await portalFor(payer.id);
 			const invoice = await openInvoice(portal.token);
 
+			const payToken = await app.request<{
+				object: string;
+				token: string;
+				pay_url: string;
+				invoice_id: string;
+				invoice_status: string;
+				currency: string;
+				amount_due: number;
+			}>("POST", `/customer_portal/${portal.token}/invoices/${invoice.id}/pay`);
 			const paid = await app.request<{
 				object: string;
 				status: string;
-				invoice_id: string;
 				invoice_status: string;
-			}>(
-				"POST",
-				`/customer_portal/${portal.token}/invoices/${invoice.id}/pay`,
-				{ phone_number: SUCCESS_PHONE },
-			);
+			}>("POST", `/pay/${payToken.json.token}`, {
+				payment_method: {
+					type: "mobile_money",
+					network: "mpesa",
+					phone: SUCCESS_PHONE,
+				},
+			});
 			const settled = await app.waitFor(
 				() => openInvoice(portal.token),
 				(row) => row.status === "PAID",
@@ -444,12 +454,20 @@ describe.skipIf(unavailable !== null)(
 			const again = await app.request<ErrorBody>(
 				"POST",
 				`/customer_portal/${portal.token}/invoices/${invoice.id}/pay`,
-				{ phone_number: SUCCESS_PHONE },
 			);
 
 			expect({
 				before: [invoice.status, invoice.amount_due],
-				paid: [paid.status, paid.json],
+				payToken: [
+					payToken.status,
+					payToken.json.object,
+					payToken.json.invoice_id,
+					payToken.json.invoice_status,
+					payToken.json.currency,
+					payToken.json.amount_due,
+					payToken.json.token.length > 0,
+				],
+				paid: [paid.status, paid.json.object, paid.json.status],
 				after: [settled.status, settled.amount_due],
 				intents: await intentsOfInvoice(invoice.id),
 				prompts: await promptsOn(clock.id),
@@ -457,15 +475,16 @@ describe.skipIf(unavailable !== null)(
 				paidAgain: [again.status, again.json.error.code],
 			}).toEqual({
 				before: ["OPEN", 12_500],
-				paid: [
-					202,
-					{
-						object: "payment_attempt",
-						status: "pending",
-						invoice_id: invoice.id,
-						invoice_status: "OPEN",
-					},
+				payToken: [
+					200,
+					"invoice_pay_token",
+					invoice.id,
+					"OPEN",
+					"KES",
+					12_500,
+					true,
 				],
+				paid: [202, "payment_attempt", "pending"],
 				after: ["PAID", 0],
 				intents: [
 					{
@@ -485,13 +504,23 @@ describe.skipIf(unavailable !== null)(
 			await subscribed(payer.id, 12_500);
 			const portal = await portalFor(payer.id);
 			const invoice = await openInvoice(portal.token);
+			const payToken = await app.request<{ token: string }>(
+				"POST",
+				`/customer_portal/${portal.token}/invoices/${invoice.id}/pay`,
+			);
 
 			const answers = await Promise.all(
 				Array.from({ length: 3 }, () =>
 					app.request<{ status: string }>(
 						"POST",
-						`/customer_portal/${portal.token}/invoices/${invoice.id}/pay`,
-						{ phone_number: NO_RESPONSE_PHONE },
+						`/pay/${payToken.json.token}`,
+						{
+							payment_method: {
+								type: "mobile_money",
+								network: "mpesa",
+								phone: NO_RESPONSE_PHONE,
+							},
+						},
 					),
 				),
 			);

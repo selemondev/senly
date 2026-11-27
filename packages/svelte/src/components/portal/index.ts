@@ -5,9 +5,13 @@ export {
 } from "./AnimatedNumber.svelte";
 export {
 	default as CustomerPortal,
+	type CustomerPortalBalance,
+	type CustomerPortalBalanceLine,
+	type CustomerPortalBalancesInput,
 	type CustomerPortalBillingDetails,
 	type CustomerPortalCustomer,
 	type CustomerPortalInvoice,
+	type CustomerPortalInvoiceCheckout,
 	type CustomerPortalInvoiceStatus,
 	type CustomerPortalInvoiceSummary,
 	type CustomerPortalLabels,

@@ -31,7 +31,9 @@ export function recordingTransport(
 			return transport.switchCurrency(currency, signal);
 		},
 		pay: (input, signal) => {
-			order.push(`pay:${input.selection.type}`);
+			order.push(
+				`pay:${"type" in input.selection ? input.selection.type : "saved"}`,
+			);
 			return transport.pay(input, signal);
 		},
 		attempt: (signal) => transport.attempt(signal),

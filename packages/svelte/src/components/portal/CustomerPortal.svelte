@@ -1,9 +1,12 @@
 <script lang="ts" module>
 	import type {
 		AnimatedNumberFormat,
+		CheckoutClient,
+		CustomerPortalBalancesInput,
 		CustomerPortalBillingDetails,
 		CustomerPortalCustomer,
 		CustomerPortalInvoice as CoreCustomerPortalInvoice,
+		CustomerPortalInvoiceCheckout,
 		CustomerPortalInvoiceSummary as CoreCustomerPortalInvoiceSummary,
 		CustomerPortalLabels,
 		CustomerPortalNetwork as CoreCustomerPortalNetwork,
@@ -21,8 +24,12 @@
 	import type { RenderableNode } from "../../internal/RenderNode.svelte";
 
 	export type {
+		CustomerPortalBalance,
+		CustomerPortalBalanceLine,
+		CustomerPortalBalancesInput,
 		CustomerPortalBillingDetails,
 		CustomerPortalCustomer,
+		CustomerPortalInvoiceCheckout,
 		CustomerPortalInvoiceStatus,
 		CustomerPortalLabels,
 		CustomerPortalSection,
@@ -54,6 +61,10 @@
 		plansNote?: RenderableNode;
 		billingDetails?: CustomerPortalBillingDetails;
 		invoiceSummary?: CustomerPortalInvoiceSummary;
+		/** Per-currency customer credit balances, rendered one line per currency. */
+		balances?: CustomerPortalBalancesInput;
+		/** Resolves a `CheckoutClient` to pay an open invoice inline inside the portal. */
+		invoiceCheckout?: CustomerPortalInvoiceCheckout;
 		title?: RenderableNode;
 		description?: RenderableNode;
 		labels?: Partial<CustomerPortalLabels>;
@@ -93,10 +104,13 @@
 		isInvoicePayable,
 		meterView,
 		portalActiveNavItem,
+		portalBalanceLines,
 		portalBillingRows,
+		portalChargeableSavedMethods,
 		portalCheckoutPlanLabel,
 		portalCountNote,
 		portalCurrentPlanId,
+		portalCustomerNameParts,
 		portalInterval,
 		portalInvoiceFilters,
 		portalInvoiceStatus,
@@ -115,13 +129,14 @@
 		showsPricePeriod,
 	} from "@senly/billing-core";
 	import type { Snippet } from "svelte";
-	import { untrack } from "svelte";
+	import { onDestroy, untrack } from "svelte";
 
 	import RenderNode from "../../internal/RenderNode.svelte";
 	import Badge from "../../ui/badge.svelte";
 	import Button from "../../ui/button.svelte";
 	import { cn } from "../../ui/cn.js";
 	import Switch from "../../ui/switch.svelte";
+	import Checkout from "../checkout/Checkout.svelte";
 	import UsageChart from "../usage/UsageChart.svelte";
 	import UsageMeters from "../usage/UsageMeters.svelte";
 	import AnimatedNumber from "./AnimatedNumber.svelte";
@@ -146,6 +161,8 @@
 		plansNote,
 		billingDetails,
 		invoiceSummary,
+		balances,
+		invoiceCheckout,
 		title = CUSTOMER_PORTAL_DEFAULTS.title,
 		description = CUSTOMER_PORTAL_DEFAULTS.description,
 		labels: labelOverrides,
@@ -217,7 +234,63 @@
 
 	const checkoutPlan = $derived(plans?.find((plan) => plan.id === currentCheckoutId));
 	const drawerPlan = $derived(checkoutPlan ?? lastPlan);
-	const drawerOpen = $derived(checkoutPlan !== undefined);
+	let activeInvoiceId = $state<string | null>(null);
+	let invoiceClient = $state.raw<CheckoutClient | null>(null);
+	let invoiceSeq = 0;
+	let portalUnmounted = false;
+
+	onDestroy(() => {
+		portalUnmounted = true;
+		invoiceSeq += 1;
+		invoiceClient?.destroy();
+		invoiceClient = null;
+	});
+
+	function closeInvoiceCheckout() {
+		invoiceSeq += 1;
+		invoiceClient?.destroy();
+		invoiceClient = null;
+		activeInvoiceId = null;
+	}
+
+	function closeDrawer() {
+		setCheckoutPlanId(null);
+		closeInvoiceCheckout();
+	}
+
+	function handlePayInvoice(invoiceId: string) {
+		onPayInvoice?.(invoiceId);
+		if (!invoiceCheckout) return;
+		setCheckoutPlanId(null);
+		const seq = ++invoiceSeq;
+		invoiceClient?.destroy();
+		invoiceClient = null;
+		activeInvoiceId = invoiceId;
+		void invoiceCheckout(invoiceId).then(
+			(client) => {
+				if (portalUnmounted || invoiceSeq !== seq) {
+					client.destroy();
+					return;
+				}
+				invoiceClient = client;
+			},
+			() => {
+				if (portalUnmounted || invoiceSeq !== seq) return;
+				activeInvoiceId = null;
+			},
+		);
+	}
+
+	const payInvoiceAction = $derived(
+		invoiceCheckout || onPayInvoice ? handlePayInvoice : undefined,
+	);
+	const activeInvoice = $derived(
+		activeInvoiceId ? invoices.find((invoice) => invoice.id === activeInvoiceId) : undefined,
+	);
+	const chargeableSavedMethods = $derived(portalChargeableSavedMethods(methods));
+	const customerNameParts = $derived(portalCustomerNameParts(customer.name));
+	const balanceLines = $derived(portalBalanceLines(balances, locales));
+	const drawerOpen = $derived(checkoutPlan !== undefined || activeInvoiceId !== null);
 	const drawerPrice = $derived(drawerPlan ? portalPlanPrice(drawerPlan, interval) : undefined);
 
 	$effect.pre(() => {
@@ -293,7 +366,7 @@
 		onkeydown?.(event);
 		if (event.key === "Escape" && drawerOpen) {
 			event.stopPropagation();
-			setCheckoutPlanId(null);
+			closeDrawer();
 		}
 	}
 
@@ -396,11 +469,11 @@
 									<RenderNode node={invoice.amount} />
 								</td>
 								<td class="senly-customer-portal__invoice-action">
-									{#if isInvoicePayable(invoice.status) && onPayInvoice}
+									{#if isInvoicePayable(invoice.status) && payInvoiceAction}
 										<Button
 											size="sm"
 											aria-label={portalPayInvoiceLabel(labels, invoice.number)}
-											onclick={() => onPayInvoice(invoice.id)}
+											onclick={() => payInvoiceAction(invoice.id)}
 										>
 											{labels.payNow}
 										</Button>
@@ -553,6 +626,22 @@
 			</div>
 		{/if}
 	</section>
+
+	{#if balanceLines.length > 0}
+		<section class="senly-customer-portal__section" aria-labelledby={`${id}-balances`}>
+			<h4 id={`${id}-balances`} class="senly-customer-portal__label">
+				{labels.balances}
+			</h4>
+			<ul class="senly-customer-portal__balances">
+				{#each balanceLines as line (line.currency)}
+					<li class="senly-customer-portal__balance-row">
+						<span class="senly-customer-portal__balance-currency">{line.currency}</span>
+						<span class="senly-customer-portal__balance-amount">{line.formatted}</span>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
 
 	{#if upcomingInvoice}
 		<section class="senly-customer-portal__section" aria-labelledby={`${id}-upcoming`}>
@@ -920,13 +1009,16 @@
 		class="senly-customer-portal__scrim"
 		data-open={drawerOpen || undefined}
 		aria-hidden="true"
-		onclick={() => setCheckoutPlanId(null)}
+		onclick={closeDrawer}
 	></div>
 	<div
 		role="dialog"
 		aria-modal="true"
 		aria-labelledby={`${id}-checkout`}
-		class="senly-customer-portal__drawer"
+		class={cn(
+			"senly-customer-portal__drawer",
+			activeInvoiceId !== null && "senly-customer-portal__drawer--checkout",
+		)}
 		data-open={drawerOpen || undefined}
 		inert={!drawerOpen}
 	>
@@ -937,12 +1029,35 @@
 				type="button"
 				class="senly-customer-portal__back"
 				aria-label={labels.closeCheckout}
-				onclick={() => setCheckoutPlanId(null)}
+				onclick={closeDrawer}
 			>
 				<PortalIcon name="close" />
 			</button>
 		</header>
-		{#if drawerPlan && drawerPrice}
+		{#if activeInvoiceId !== null}
+			<div class="senly-customer-portal__drawer-checkout">
+				{#if invoiceClient}
+					<Checkout
+						merchant={{
+							name: typeof title === "string" ? title : CUSTOMER_PORTAL_DEFAULTS.title,
+						}}
+						product={{
+							name: activeInvoice ? activeInvoice.number : labels.checkout,
+						}}
+						price={activeInvoice?.amount ?? ""}
+						total={activeInvoice?.amount ?? ""}
+						client={invoiceClient}
+						savedMethods={chargeableSavedMethods}
+						defaultEmail={billingDetails?.email ?? customer.email}
+						defaultFirstName={customerNameParts.firstName}
+						defaultLastName={customerNameParts.lastName}
+						defaultPhoneNumber={billingDetails?.phone ?? ""}
+						{locales}
+						onContinue={closeDrawer}
+					/>
+				{/if}
+			</div>
+		{:else if drawerPlan && drawerPrice}
 			<div class="senly-customer-portal__drawer-body">
 				<dl class="senly-customer-portal__summary">
 					<div

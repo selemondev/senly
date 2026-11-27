@@ -57,12 +57,21 @@ export type CheckoutNetwork<Node = string> = {
 	logo?: Node;
 };
 
-export type CheckoutPaymentMethodKind = "mobile-money" | "stablecoin";
+export type CheckoutPaymentMethodKind = "saved" | "mobile-money" | "stablecoin";
+
+export type CheckoutSavedMethod<Node = string> = {
+	id: string;
+	label: Node;
+	detail?: string;
+	icon?: Node;
+	currency?: string;
+};
 
 export type CheckoutPaymentMethod<Node = string> = {
 	id: string;
 	kind: CheckoutPaymentMethodKind;
 	label: Node;
+	detail?: string;
 	icon?: Node;
 	networks?: CheckoutNetwork<Node>[];
 	currency?: string;
@@ -172,6 +181,21 @@ export function defaultCheckoutPaymentMethods<Node>(
 			networks,
 		},
 	];
+}
+
+/** Converts saved chargeable methods into leading checkout method rows. */
+export function savedCheckoutPaymentMethods<Node>(
+	savedMethods: readonly CheckoutSavedMethod<Node>[] | undefined,
+): CheckoutPaymentMethod<Node>[] {
+	if (!savedMethods?.length) return [];
+	return savedMethods.map((method) => ({
+		id: method.id,
+		kind: "saved",
+		label: method.label,
+		detail: method.detail,
+		icon: method.icon,
+		currency: method.currency,
+	}));
 }
 
 /** The option matching `id`, falling back to the first one. */

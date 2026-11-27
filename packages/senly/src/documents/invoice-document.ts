@@ -158,9 +158,10 @@ export const layoutInvoiceDocument = (
 	}
 
 	y -= 14;
+	const currency = invoice.currency;
 	if (kind === "receipt") {
 		text(
-			`${money(invoice.amount_paid)} paid${invoice.paid_at === null ? "" : ` on ${date(invoice.paid_at, timeZone)}`}`,
+			`${money(invoice.amount_paid, currency)} paid${invoice.paid_at === null ? "" : ` on ${date(invoice.paid_at, timeZone)}`}`,
 			LEFT,
 			13,
 			"bold",
@@ -168,7 +169,7 @@ export const layoutInvoiceDocument = (
 		y -= 28;
 	} else if (invoice.status === "OPEN" || invoice.status === "UNCOLLECTIBLE") {
 		text(
-			`${money(invoice.amount_due)} due${invoice.due_date === null ? "" : ` ${date(invoice.due_date, timeZone)}`}`,
+			`${money(invoice.amount_due, currency)} due${invoice.due_date === null ? "" : ` ${date(invoice.due_date, timeZone)}`}`,
 			LEFT,
 			13,
 			"bold",
@@ -185,8 +186,8 @@ export const layoutInvoiceDocument = (
 				: null;
 		ensure(rows.length * ROW + (period ? 12 : 0), true);
 		right(String(line.quantity), QTY_RIGHT);
-		right(money(line.unit_amount), UNIT_RIGHT);
-		right(money(line.amount), RIGHT);
+		right(money(line.unit_amount, currency), UNIT_RIGHT);
+		right(money(line.amount, currency), RIGHT);
 		for (const row of rows) {
 			text(row, LEFT);
 			y -= ROW;
@@ -202,27 +203,28 @@ export const layoutInvoiceDocument = (
 	y -= ROW + 2;
 
 	const totals: [string, string, PdfFont][] = [
-		["Subtotal", money(invoice.subtotal), "regular"],
+		["Subtotal", money(invoice.subtotal, currency), "regular"],
 	];
 	if (invoice.discount > 0) {
-		totals.push(["Discount", money(-invoice.discount), "regular"]);
+		totals.push(["Discount", money(-invoice.discount, currency), "regular"]);
 	}
-	if (invoice.tax > 0) totals.push(["Tax", money(invoice.tax), "regular"]);
-	totals.push(["Total", money(invoice.total), "bold"]);
+	if (invoice.tax > 0)
+		totals.push(["Tax", money(invoice.tax, currency), "regular"]);
+	totals.push(["Total", money(invoice.total, currency), "bold"]);
 	if (invoice.balance_applied > 0) {
 		totals.push([
 			"Customer balance applied",
-			money(-invoice.balance_applied),
+			money(-invoice.balance_applied, currency),
 			"regular",
 		]);
 	}
 	if (kind === "receipt") {
-		totals.push(["Amount paid", money(paidByPayments), "bold"]);
+		totals.push(["Amount paid", money(paidByPayments, currency), "bold"]);
 	} else {
 		if (paidByPayments > 0) {
-			totals.push(["Amount paid", money(-paidByPayments), "regular"]);
+			totals.push(["Amount paid", money(-paidByPayments, currency), "regular"]);
 		}
-		totals.push(["Amount due", money(invoice.amount_due), "bold"]);
+		totals.push(["Amount due", money(invoice.amount_due, currency), "bold"]);
 	}
 	for (const [label, value, font] of totals) {
 		ensure(ROW);

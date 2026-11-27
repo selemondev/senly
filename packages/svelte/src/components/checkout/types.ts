@@ -12,6 +12,7 @@ import type {
 	CheckoutPayment,
 	CheckoutPaymentMethod as CoreCheckoutPaymentMethod,
 	CheckoutProduct as CoreCheckoutProduct,
+	CheckoutSavedMethod as CoreCheckoutSavedMethod,
 	CheckoutStatus,
 	CheckoutSummaryRow as CoreCheckoutSummaryRow,
 	PrepaidCreditsLabels as CorePrepaidCreditsLabels,
@@ -41,6 +42,7 @@ export type CheckoutDiscount = CoreCheckoutDiscount<RenderableNode>;
 export type CheckoutNotice = CoreCheckoutNotice<RenderableNode>;
 export type CheckoutNetwork = CoreCheckoutNetwork<RenderableNode>;
 export type CheckoutPaymentMethod = CoreCheckoutPaymentMethod<RenderableNode>;
+export type CheckoutSavedMethod = CoreCheckoutSavedMethod<RenderableNode>;
 
 export type CheckoutProps = {
 	merchant: CheckoutMerchant;
@@ -91,6 +93,8 @@ export type CheckoutProps = {
 	phoneLabel?: RenderableNode;
 	phonePlaceholder?: string;
 	paymentMethods?: CheckoutPaymentMethod[];
+	/** Saved chargeable methods shown ahead of new payment methods. */
+	savedMethods?: readonly CheckoutSavedMethod[];
 	paymentMethod?: string;
 	defaultPaymentMethod?: string;
 	onPaymentMethodChange?: (id: string) => void;
@@ -173,6 +177,8 @@ export type PrepaidCreditsProps = {
 	reference?: string;
 	/** Recent top-ups, newest first. Omit to hide the list. */
 	history?: PrepaidCreditsTopUp[];
+	/** ISO 4217 currency code; when set, amounts are minor units formatted with `formatMoney`. */
+	currency?: string;
 	format?: AnimatedNumberFormat;
 	locales?: string;
 	labels?: Partial<PrepaidCreditsLabels>;

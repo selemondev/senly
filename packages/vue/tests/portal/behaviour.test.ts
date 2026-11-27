@@ -1,4 +1,4 @@
-import { HOLD_DEFAULTS } from "@senly/billing-core";
+import { createCheckoutClient, HOLD_DEFAULTS } from "@senly/billing-core";
 import NumberFlowLite from "@senly/billing-core/number-flow";
 import {
 	type DOMWrapper,
@@ -585,5 +585,69 @@ describe("CustomerPortal", () => {
 				wrapper.get(".senly-customer-portal__summary-row--plan dd"),
 			).exists(),
 		).toBe(false);
+	});
+
+	it("shows one balance line per currency and pays an invoice with a saved method as the first row via client.pay", async () => {
+		const pay = vi.fn(async () => ({
+			nextAction: { type: "approve_on_phone" as const },
+		}));
+		const client = createCheckoutClient({
+			initialPaymentOptions: {
+				currency: "KES",
+				options: [
+					{
+						type: "mobile_money",
+						currency: "KES",
+						networks: [{ id: "mpesa", name: "M-Pesa" }],
+					},
+				],
+			},
+			transport: {
+				paymentOptions: async () => ({ currency: "KES", options: [] }),
+				switchCurrency: async () => {},
+				pay,
+				attempt: async () => null,
+				reportTransaction: async () => {},
+			},
+		});
+		const invoiceCheckout = vi.fn(async () => client);
+		const wrapper = mountPortal({
+			balances: { KES: 150_000, USD: 2_500 },
+			invoiceCheckout,
+		});
+
+		const balanceRows = wrapper
+			.findAll(".senly-customer-portal__balance-row")
+			.map((row) => ({
+				currency: row.get(".senly-customer-portal__balance-currency").text(),
+				amount: row.get(".senly-customer-portal__balance-amount").text(),
+			}));
+		expect(balanceRows).toEqual([
+			{ currency: "KES", amount: "KES 1,500.00" },
+			{ currency: "USD", amount: "USD 25.00" },
+		]);
+
+		await wrapper
+			.get("[aria-label='Pay now, invoice INV-002']")
+			.trigger("click");
+		await flushPromises();
+		expect(invoiceCheckout).toHaveBeenCalledWith("in_2");
+
+		const radios = wrapper.findAll<HTMLInputElement>(
+			'.senly-checkout__methods input[type="radio"]',
+		);
+		expect(radios[0]?.element.value).toBe("pm_1");
+		expect(radios[0]?.element.checked).toBe(true);
+
+		const destroySpy = vi.spyOn(client, "destroy");
+		await wrapper.get(".senly-checkout form").trigger("submit");
+		await flushPromises();
+		expect(pay).toHaveBeenCalledWith(
+			expect.objectContaining({ selection: { id: "pm_1" } }),
+			expect.any(AbortSignal),
+		);
+		await wrapper.get("[aria-label='Close checkout']").trigger("click");
+		await flushPromises();
+		expect(destroySpy).toHaveBeenCalledTimes(1);
 	});
 });

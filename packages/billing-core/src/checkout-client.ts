@@ -64,7 +64,8 @@ export type CheckoutPaymentSelection =
 			network: string;
 			asset: string;
 			channel: "wallet" | "manual";
-	  };
+	  }
+	| { id: string };
 
 export type StablecoinAttemptStage =
 	| "awaiting_transfer"
@@ -266,8 +267,14 @@ type WireErrorEnvelope = {
 	};
 };
 
+type WirePayPaymentMethod =
+	| { type: "mobile_money"; network: string; phone: string }
+	| { type: "stablecoin"; network: string; asset: string }
+	| { id: string };
+
 type WirePayPayload = {
 	selection: CheckoutPaymentSelection;
+	payment_method?: WirePayPaymentMethod;
 	phone_number?: string;
 	customer?: CheckoutPayInput["customer"];
 };
@@ -512,8 +519,23 @@ export function createHttpCheckoutTransport({
 			const payload: WirePayPayload = {
 				selection: input.selection,
 			};
-			if (input.selection.type === "mobile_money") {
+			if ("id" in input.selection) {
+				payload.payment_method = { id: input.selection.id };
+			} else if (input.selection.type === "mobile_money") {
 				payload.phone_number = input.selection.phone;
+				if (resolvedKind === "pay") {
+					payload.payment_method = {
+						type: "mobile_money",
+						network: input.selection.network,
+						phone: input.selection.phone,
+					};
+				}
+			} else if (resolvedKind === "pay") {
+				payload.payment_method = {
+					type: "stablecoin",
+					network: input.selection.network,
+					asset: input.selection.asset,
+				};
 			}
 			if (input.customer) {
 				payload.customer = input.customer;
@@ -547,7 +569,7 @@ export function createHttpCheckoutTransport({
 				body?.attempt ?? body?.payment_attempt ?? null,
 			);
 			lastAttempt = attempt;
-			if (input.selection.type === "stablecoin") {
+			if ("type" in input.selection && input.selection.type === "stablecoin") {
 				if (attempt?.type === "stablecoin") {
 					return { nextAction: { type: "send_transfer", attempt } };
 				}

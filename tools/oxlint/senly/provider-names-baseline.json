@@ -14,7 +14,7 @@
   "packages/senly/src/api/routes/customer-portal/index.ts": ["mpesa", "stk"],
   "packages/senly/src/api/routes/invoices/documents.ts": ["mpesa"],
   "packages/senly/src/api/routes/invoices/index.ts": ["daraja", "mpesa", "stk"],
-  "packages/senly/src/api/routes/pay/index.ts": ["daraja", "mpesa", "stk"],
+  "packages/senly/src/api/routes/pay/index.ts": ["stk"],
   "packages/senly/src/api/routes/pay/link-payment.ts": ["mpesa", "stk"],
   "packages/senly/src/api/routes/pay/receipt.ts": ["mpesa"],
   "packages/senly/src/api/routes/payment-intents/index.ts": [

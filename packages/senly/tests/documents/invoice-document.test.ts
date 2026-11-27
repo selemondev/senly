@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { layoutInvoiceDocument } from "@/core/documents/invoice-document";
 import type { InvoiceResponse } from "@/core/schemas";
+import { partialFake } from "@/test-support/partial-fake";
 
 const unix = (iso: string) => Date.parse(iso) / 1000;
 
@@ -63,5 +64,20 @@ describe("invoice document dates", () => {
 
 		expect(nairobi).toContain("14 Nov 2026");
 		expect(nairobi.some((row) => row.includes("13 Nov 2026"))).toBe(false);
+	});
+
+	test("formats invoice amounts in the invoice currency", () => {
+		const usd = layoutInvoiceDocument({
+			kind: "invoice",
+			seller: { name: "Acme" },
+			invoice: partialFake<InvoiceResponse>({ ...invoice, currency: "USD" }),
+			payments: [],
+			timeZone: "Africa/Nairobi",
+		})
+			.pages.flat()
+			.flatMap((op) => (op.kind === "text" ? [op.text] : []));
+
+		expect(usd).toContain("USD 1,000.00");
+		expect(usd.some((row) => row.includes("KES"))).toBe(false);
 	});
 });

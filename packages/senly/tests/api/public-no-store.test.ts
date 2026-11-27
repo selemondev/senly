@@ -60,6 +60,8 @@ describe("public checkout, pay and payment link answers", () => {
 		expect(paths).toContain("/pay/:token/payment_options");
 		expect(paths).toContain("/pay/:token/attempt");
 		expect(paths).toContain("/pay/:token/attempt/report_transaction");
+		expect(paths).toContain("/pay/:token/receipt.pdf");
+		expect(paths).toContain("/pay/:token/credit_notes/:id/pdf");
 		expect(paths).toContain("/payment_links/public/:token");
 		expect(paths).toContain("/customer_portal/:token");
 		expect(paths).toContain("/benefits/portal/:token");
