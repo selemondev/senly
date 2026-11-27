@@ -9,6 +9,7 @@ import { runMain } from "../support/cli";
 import {
 	CONNECTED,
 	type DevApp,
+	type JsonValue,
 	json,
 	makeProject,
 	type RecordedRequest,
@@ -49,12 +50,22 @@ const INTENT = {
 
 const paymentsApp = (opts: {
 	existingCustomer?: boolean;
+	providerReport?: JsonValue;
 	onCreateIntent?: (response: ServerResponse) => void;
-}): Promise<DevApp> =>
-	startDevApp((request: RecordedRequest, response) => {
+}): Promise<DevApp> => {
+	let intentCurrency = INTENT.currency;
+	return startDevApp((request: RecordedRequest, response) => {
 		const route = `${request.method} ${request.path}`;
 		if (route === "GET /api/billing/tunnel/status")
 			return json(response, 200, CONNECTED);
+		if (route === "GET /api/billing/provider_report") {
+			if (opts.providerReport !== undefined) {
+				return json(response, 200, opts.providerReport);
+			}
+			return json(response, 404, {
+				error: { code: "NOT_FOUND", message: route },
+			});
+		}
 		if (
 			route ===
 			"GET /api/billing/customers?external_id=senly-cli-trigger&limit=1"
@@ -68,20 +79,43 @@ const paymentsApp = (opts: {
 			return json(response, 201, { id: "cus_new" });
 		if (route === "POST /api/billing/payment_intents") {
 			if (opts.onCreateIntent) return opts.onCreateIntent(response);
-			return json(response, 201, INTENT);
+			// SAFETY: mock server receives JSON-parsed payment_intents POST body from trigger.
+			const body = request.body as { currency?: string } | undefined;
+			intentCurrency = body?.currency ?? INTENT.currency;
+			return json(response, 201, {
+				...INTENT,
+				currency: intentCurrency,
+			});
 		}
 		if (route === "POST /api/billing/payment_intents/pi_019a/cancel")
-			return json(response, 200, { ...INTENT, status: "canceled" });
+			return json(response, 200, {
+				...INTENT,
+				currency: intentCurrency,
+				status: "canceled",
+			});
 		if (route === "POST /api/billing/payment_intents/pi_019a/confirm")
-			return json(response, 200, { ...INTENT, status: "processing" });
+			return json(response, 200, {
+				...INTENT,
+				currency: intentCurrency,
+				status: "processing",
+			});
 		if (route === "GET /api/billing/events?limit=1")
 			return json(response, 200, { data: [] });
 		if (route === "GET /api/billing/events?type=customer.created&limit=1")
 			return json(response, 200, {
 				data: [{ id: "evt_77", object_type: "customer", object_id: "cus_new" }],
 			});
+		if (route === "POST /api/billing/products")
+			return json(response, 201, { id: "prod_new" });
+		if (route === "POST /api/billing/prices")
+			return json(response, 201, { id: "price_new" });
+		if (route === "GET /api/billing/events?type=price.created&limit=1")
+			return json(response, 200, {
+				data: [{ id: "evt_78", object_type: "price", object_id: "price_new" }],
+			});
 		json(response, 404, { error: { code: "NOT_FOUND", message: route } });
 	});
+};
 
 const routes = (target: DevApp): string[] =>
 	target.requests.map((request) => `${request.method} ${request.path}`);
@@ -121,7 +155,63 @@ describe("trigger", () => {
 		expect(failed.stderr).toContain(
 			"npx @senly/cli trigger payment.failed --phone 07XXXXXXXX",
 		);
-		expect(app.requests).toEqual([]);
+		expect(
+			routes(app).filter(
+				(route) => route !== "GET /api/billing/provider_report",
+			),
+		).toEqual([]);
+	});
+
+	it("does not require --phone when the app only exposes a PAYER_TRANSFER network with string assets", async () => {
+		app = await paymentsApp({
+			existingCustomer: true,
+			providerReport: {
+				mode: "test",
+				storedMode: "test",
+				currencies: ["USD"],
+				providers: [
+					{
+						key: "evm",
+						name: "EVM",
+						adapterId: "EVM",
+						status: "active",
+						packages: [],
+						networks: [
+							{
+								id: "base-sepolia",
+								slug: "base-sepolia",
+								name: "Base Sepolia",
+								mode: "test",
+								assets: ["USDC"],
+								state: "active",
+								ports: ["collect"],
+								reasons: [],
+								warnings: [],
+							},
+						],
+					},
+				],
+			},
+		});
+
+		const result = await run("payment.succeeded", "--url", app.url, "--json");
+
+		expect(result.code).toBe(0);
+		expect(JSON.parse(result.stdout)).toMatchObject({
+			event: {
+				type: "payment.succeeded",
+				currency: "USD",
+				network: "base-sepolia",
+			},
+			outcome: "accepted",
+		});
+		expect(app.requests.at(-1)?.body).toEqual({
+			payment_method: {
+				type: "stablecoin",
+				network: "base-sepolia",
+				asset: "USDC",
+			},
+		});
 	});
 
 	it("reports a missing phone as a missing_phone error in --json", async () => {
@@ -296,18 +386,20 @@ describe("trigger", () => {
 		expect(result.stdout).toBe("pi_019a\n");
 		expect(routes(app)).toEqual([
 			"GET /api/billing/tunnel/status",
+			"GET /api/billing/provider_report",
 			"GET /api/billing/customers?external_id=senly-cli-trigger&limit=1",
 			"POST /api/billing/customers",
 			"POST /api/billing/payment_intents",
 			"POST /api/billing/payment_intents/pi_019a/cancel",
 		]);
-		const [, , customer, intent, cancel] = app.requests;
+		const [, , , customer, intent, cancel] = app.requests;
 		expect(customer?.body).toMatchObject({ external_id: "senly-cli-trigger" });
 		expect(intent?.body).toMatchObject({
 			amount: 100,
+			currency: "KES",
 			customer_id: "cus_new",
-			phone_number: "+254708374149",
 		});
+		expect(intent?.body).not.toHaveProperty("phone_number");
 		expect(intent?.headers["idempotency-key"]).toMatch(/\S+/);
 		expect(intent?.headers.authorization).toBe(
 			`Bearer ${tunnelEventsToken("s3cret")}`,
@@ -319,6 +411,80 @@ describe("trigger", () => {
 		expect(result.stderr).toContain("Triggered");
 	});
 
+	it("uses the first active or simulated option when --currency KES is passed without --network", async () => {
+		app = await paymentsApp({
+			existingCustomer: true,
+			providerReport: {
+				providers: [
+					{
+						id: "DARAJA",
+						name: "Daraja",
+						networks: [
+							{
+								id: "mpesa",
+								name: "M-Pesa",
+								flow: "PUSH_PROMPT",
+								state: "active",
+								assets: [{ id: "KES", symbol: "KES", unit: "KES" }],
+							},
+						],
+					},
+				],
+			},
+		});
+
+		const result = await run(
+			"payment.succeeded",
+			"--currency",
+			"KES",
+			"--phone",
+			"+254712345678",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(0);
+		expect(JSON.parse(result.stdout)).toMatchObject({
+			event: {
+				type: "payment.succeeded",
+				currency: "KES",
+				network: "mpesa",
+			},
+			outcome: "accepted",
+		});
+		expect(app.requests.at(-1)?.body).toEqual({
+			payment_method: {
+				type: "mobile_money",
+				network: "mpesa",
+				phone: "+254712345678",
+			},
+		});
+	});
+
+	it("falls back to the first simulated option for --currency KES when no active provider report exists", async () => {
+		app = await paymentsApp({ existingCustomer: true });
+
+		const result = await run(
+			"payment.cancelled",
+			"--currency",
+			"KES",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(0);
+		expect(JSON.parse(result.stdout)).toMatchObject({
+			event: {
+				type: "payment.cancelled",
+				currency: "KES",
+				network: "mpesa",
+			},
+			outcome: "accepted",
+		});
+	});
+
 	it("reuses the test customer", async () => {
 		app = await paymentsApp({ existingCustomer: true });
 
@@ -326,7 +492,7 @@ describe("trigger", () => {
 
 		expect(result.code).toBe(0);
 		expect(routes(app)).not.toContain("POST /api/billing/customers");
-		expect(app.requests[2]?.body).toMatchObject({
+		expect(app.requests[3]?.body).toMatchObject({
 			customer_id: "cus_existing",
 		});
 	});
@@ -390,6 +556,7 @@ describe("trigger", () => {
 				customerId: "cus_existing",
 				amount: 100,
 				currency: "KES",
+				network: "mpesa",
 				status: "canceled",
 			},
 			outcome: "accepted",

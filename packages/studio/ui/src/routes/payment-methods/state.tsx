@@ -36,7 +36,7 @@ export const PAYMENT_METHOD_STATE_FILTER_LABELS: Record<
 export const ALL_LIVE_LABEL = "All live";
 
 export const paymentMethodProviderLabel = (provider: string): string =>
-	provider.toUpperCase() === "DARAJA" ? "M-Pesa" : providerLabel(provider);
+	providerLabel(provider);
 
 export const PaymentMethodStateBadge = ({
 	state,

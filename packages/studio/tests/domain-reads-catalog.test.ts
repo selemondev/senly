@@ -136,7 +136,7 @@ describe.skipIf(skip !== null)(
 
 			const starter = await create("Starter kit", {
 				tax: 16,
-				default_price_data: { unit_amount: 1000 },
+				default_price_data: { unit_amount: 1000, currency: "KES" },
 			});
 			const pro = await create("Pro plan", {});
 			await create("Legacy bundle", { active: false });
@@ -145,14 +145,24 @@ describe.skipIf(skip !== null)(
 			const removed = await create("Removed kit", {});
 			prices.orphan = (
 				await senly.$api.prices.create({
-					body: { product_id: removed, unit_amount: 700, active: false },
+					body: {
+						product_id: removed,
+						unit_amount: 700,
+						currency: "KES",
+						active: false,
+					},
 				})
 			).id;
 			await senly.$api.products.delete({ params: { id: removed } });
 
 			const price = (body: Record<string, unknown>) =>
 				senly.$api.prices.create({
-					body: { product_id: starter, unit_amount: 2500, ...body },
+					body: {
+						product_id: starter,
+						unit_amount: 2500,
+						currency: "KES",
+						...body,
+					},
 				});
 			prices.active = (await price({})).id;
 			prices.inactive = (await price({ active: false })).id;
@@ -182,8 +192,11 @@ describe.skipIf(skip !== null)(
 			).id;
 
 			const proPrice = async (body: Record<string, unknown>) =>
-				(await senly.$api.prices.create({ body: { product_id: pro, ...body } }))
-					.id;
+				(
+					await senly.$api.prices.create({
+						body: { product_id: pro, currency: "KES", ...body },
+					})
+				).id;
 			prices.graduated = await proPrice({
 				pricing_model: "TIERED",
 				usage_aggregation: "SUM",
@@ -216,11 +229,12 @@ describe.skipIf(skip !== null)(
 			}
 
 			const discount = async (code: string, body: Record<string, unknown>) => {
+				const isFixed = body.type === "FIXED_AMOUNT";
 				const created = await senly.$api.discounts.create({
 					body: {
 						code,
 						type: "PERCENTAGE",
-						value: 10,
+						...(isFixed ? { currency: "KES" } : { percent_off: 10 }),
 						minimum_amount: 0,
 						maximum_discount_amount: 0,
 						...body,
@@ -231,10 +245,11 @@ describe.skipIf(skip !== null)(
 			};
 			const day = 24 * 60 * 60;
 			const nowSeconds = Math.floor(Date.now() / 1000);
-			await discount("WELCOME20", { value: 20 });
+			await discount("WELCOME20", { percent_off: 20 });
 			await discount("KES500OFF", {
 				type: "FIXED_AMOUNT",
-				value: 50_000,
+				amount_off: 50_000,
+				currency: "KES",
 				minimum_amount: 200_000,
 				duration: "FOREVER",
 			});
@@ -244,17 +259,18 @@ describe.skipIf(skip !== null)(
 				product_ids: [starter, ids["Travel Kit"]],
 			});
 			await discount("SUMMER", {
-				value: 15,
+				percent_off: 15,
 				starts_at: nowSeconds - 60 * day,
 				expires_at: nowSeconds - 30 * day,
 			});
 			const launch = await discount("LAUNCH100", {
 				type: "FIXED_AMOUNT",
-				value: 10_000,
+				amount_off: 10_000,
+				currency: "KES",
 				max_uses: 2,
 				max_uses_per_customer: 3,
 			});
-			const retired = await discount("RETIRED", { value: 5 });
+			const retired = await discount("RETIRED", { percent_off: 5 });
 			await senly.$api.discounts.delete({ params: { id: retired } });
 
 			for (let i = 0; i <= DOMAIN_LIST_LIMIT_DEFAULT; i += 1) {

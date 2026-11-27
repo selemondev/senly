@@ -85,6 +85,7 @@ import type {
 	MeterUpdateInput,
 	MeterUsage,
 	MeterUsageQuery,
+	MrrReport,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -118,11 +119,16 @@ import type {
 	ProviderCallbackDetail,
 	ProviderCallbackList,
 	ProviderCallbackListQueryInput,
+	ProvidersReportView,
 	ReceiptCreditInput,
 	ReceiptDetail,
+	RefundAttachTransactionInput,
+	RefundCreateInput,
 	RefundDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
+	ReportQueryInput,
+	RevenueReport,
 	SubscriptionCancelInput,
 	SubscriptionCancelResult,
 	SubscriptionDetail,
@@ -184,6 +190,7 @@ import {
 	isStalePaymentMethodWrite,
 	isStalePayoutWrite,
 	isStaleReceiptCredit,
+	isStaleRefundWrite,
 	isStaleSubscriptionWrite,
 } from "./domain-errors";
 import { download } from "./download";
@@ -213,6 +220,23 @@ export const studioQueryKeys = {
 	domain: {
 		all: (clientId: string): unknown[] => ["domain", clientId],
 		overview: (clientId: string): unknown[] => ["domain", clientId, "overview"],
+		providerReport: (clientId: string): unknown[] => [
+			"domain",
+			clientId,
+			"provider-report",
+		],
+		mrrReport: (clientId: string, query: ReportQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"mrr-report",
+			query,
+		],
+		revenueReport: (clientId: string, query: ReportQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"revenue-report",
+			query,
+		],
 		customers: (clientId: string, query: CustomerListQueryInput): unknown[] => [
 			"domain",
 			clientId,
@@ -627,6 +651,40 @@ export const useDomainOverview = (
 		retry: retryTransportOnly,
 	});
 
+export const useProviderReport = (
+	client: DomainClient,
+): UseQueryResult<ProvidersReportView, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.providerReport(client.id),
+		queryFn: ({ signal }) => client.getProviderReport(signal),
+		staleTime: 30_000,
+		retry: retryTransportOnly,
+	});
+
+export const useMrrReport = (
+	client: DomainClient,
+	query: ReportQueryInput,
+): UseQueryResult<MrrReport, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.mrrReport(client.id, query),
+		queryFn: ({ signal }) => client.getMrrReport(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 10_000,
+		retry: retryTransportOnly,
+	});
+
+export const useRevenueReport = (
+	client: DomainClient,
+	query: ReportQueryInput,
+): UseQueryResult<RevenueReport, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.revenueReport(client.id, query),
+		queryFn: ({ signal }) => client.getRevenueReport(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 10_000,
+		retry: retryTransportOnly,
+	});
+
 export const useCustomerList = (
 	client: DomainClient,
 	query: CustomerListQueryInput,
@@ -825,6 +883,52 @@ export const useRefund = (
 		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});
+
+export const useCreateRefund = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<RefundDetail, Error, RefundCreateInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: RefundCreateInput) => client.createRefund(input),
+		isStaleRefundWrite,
+	);
+
+export const useProcessRefund = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<RefundDetail, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.processRefund(id),
+		isStaleRefundWrite,
+	);
+
+export const useCancelRefund = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<RefundDetail, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.cancelRefund(id),
+		isStaleRefundWrite,
+	);
+
+export const useAttachRefundTransaction = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<RefundDetail, Error, RefundAttachTransactionInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: RefundAttachTransactionInput) =>
+			client.attachRefundTransaction(id, input),
+		isStaleRefundWrite,
+	);
 
 export const useProviderCallbackList = (
 	client: DomainClient,

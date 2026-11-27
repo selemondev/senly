@@ -34,7 +34,6 @@ import {
 import { PaymentErrorFields } from "../../components/payment-error";
 import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
-import { darajaResultMeaning } from "../../lib/daraja-results";
 import { callbackActivityRow } from "../../lib/detail-activity";
 import type { ActivityRow } from "../../lib/detail-activity";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -47,13 +46,14 @@ import {
 	CALLBACK_TABLE_COLUMNS,
 } from "../callbacks/related-columns";
 import {
-	CALLBACK_KIND_LABELS,
 	CALLBACK_OUTCOME_LABELS,
 	CALLBACK_OUTCOME_TONES,
+	callbackKindLabel,
 } from "../callbacks/search";
 import { useDomainClient } from "../customers/client";
 import {
 	cancelDisabledReason,
+	isPayoutOutcomeUnknown,
 	PAYOUT_STATUS_LABELS,
 	PAYOUT_STATUS_TONES,
 	payoutAmount,
@@ -115,15 +115,18 @@ export const PayoutDetailPage = (): ReactElement => {
 	const { payout, callbacks } = detail.data;
 	const amount = payoutAmount(payout);
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
-	const processReason = processDisabledReason(payout.status);
-	const cancelReason = cancelDisabledReason(payout.status);
+	const outcomeUnknown = isPayoutOutcomeUnknown(payout);
+	const processReason = processDisabledReason(payout.status, outcomeUnknown);
+	const cancelReason = cancelDisabledReason(payout.status, outcomeUnknown);
 
-	const process: DetailAction = {
-		id: "process",
-		label: "Process payout",
-		disabledReason: readOnly ?? processReason,
-		onSelect: () => setProcessing(true),
-	};
+	const process: DetailAction | undefined = outcomeUnknown
+		? undefined
+		: {
+				id: "process",
+				label: "Process payout",
+				disabledReason: readOnly ?? processReason,
+				onSelect: () => setProcessing(true),
+			};
 	const cancel: DetailMenuItem = {
 		id: "cancel",
 		label: "Cancel payout…",
@@ -133,14 +136,12 @@ export const PayoutDetailPage = (): ReactElement => {
 	};
 	const customerLabel = payout.customerName ?? shortId(payout.customerId);
 	const resultCallback = callbacks.find(
-		(callback) =>
-			callback.kind === "b2c_result" && callback.resultCode !== null,
+		(callback) => callback.providerCode !== null,
 	);
-	const resultCode = resultCallback?.resultCode ?? payout.providerCode;
-	const resultSentence = darajaResultMeaning("b2c", resultCode);
-	const failed = payout.status === "FAILED";
+	const providerCode = resultCallback?.providerCode ?? payout.providerCode;
+	const failed = payout.status === "FAILED" && !outcomeUnknown;
 	const reason = failed
-		? (resultSentence ?? payout.failureMessage ?? "No reason was recorded.")
+		? (payout.failureMessage ?? "No reason was recorded.")
 		: null;
 
 	const timelineRows: ActivityRow[] = payoutTimeline(payout).map((entry) => ({
@@ -159,8 +160,14 @@ export const PayoutDetailPage = (): ReactElement => {
 				title={amount}
 				kind="money"
 				status={
-					<StatusBadge tone={PAYOUT_STATUS_TONES[payout.status]}>
-						{PAYOUT_STATUS_LABELS[payout.status]}
+					<StatusBadge
+						tone={
+							outcomeUnknown ? "warning" : PAYOUT_STATUS_TONES[payout.status]
+						}
+					>
+						{outcomeUnknown
+							? "outcome_unknown"
+							: PAYOUT_STATUS_LABELS[payout.status]}
 					</StatusBadge>
 				}
 				meta={[
@@ -189,6 +196,13 @@ export const PayoutDetailPage = (): ReactElement => {
 				}
 			/>
 
+			{outcomeUnknown ? (
+				<AttentionBanner tone="warning" title="outcome_unknown">
+					The provider start outcome is unknown. Do not resend this payout;
+					reconcile the transfer with the provider first.
+				</AttentionBanner>
+			) : null}
+
 			{failed ? (
 				<AttentionBanner title="Payout failed">{reason}</AttentionBanner>
 			) : null}
@@ -211,23 +225,15 @@ export const PayoutDetailPage = (): ReactElement => {
 			)}
 
 			{(payout.error === null || payout.status === "SUCCEEDED") &&
-			resultCode === null ? null : (
+			providerCode === null ? null : (
 				<Card className="domain-card">
 					<h2 className="domain-card__title">Outcome</h2>
 					<FieldGrid>
 						<Field
-							label={DETAIL_LABELS.mpesaResult}
+							label={DETAIL_LABELS.providerResult}
 							hideWhenNull
-							value={
-								resultCode === null ? null : (
-									<>
-										<code translate="no">{resultCode}</code>
-										{resultSentence === null ? null : (
-											<span className="domain-note">{resultSentence}</span>
-										)}
-									</>
-								)
-							}
+							mono
+							value={providerCode}
 						/>
 					</FieldGrid>
 					{payout.error === null || payout.status === "SUCCEEDED" ? null : (
@@ -252,6 +258,17 @@ export const PayoutDetailPage = (): ReactElement => {
 							</Link>
 						),
 					},
+					{
+						label: "Account",
+						value: payout.account,
+						hideWhenNull: true,
+					},
+					{
+						label: "Send status",
+						mono: true,
+						value: payout.sendStatus,
+						hideWhenNull: true,
+					},
 					{ label: DETAIL_LABELS.phone, mono: true, value: payout.phoneNumber },
 					{
 						label: "Recipient name",
@@ -264,7 +281,7 @@ export const PayoutDetailPage = (): ReactElement => {
 						hideWhenNull: true,
 					},
 					{
-						label: DETAIL_LABELS.mpesaReceipt,
+						label: DETAIL_LABELS.providerReceipt,
 						mono: true,
 						value: payout.providerReference,
 						hideWhenNull: true,
@@ -283,12 +300,12 @@ export const PayoutDetailPage = (): ReactElement => {
 						hideWhenNull: true,
 					},
 					{
-						label: "Originator conversation ID",
+						label: "Request reference",
 						mono: true,
 						value: payout.originatorConversationId,
 					},
 					{
-						label: "Conversation ID",
+						label: "Provider reference",
 						mono: true,
 						value: payout.conversationId,
 						hideWhenNull: true,
@@ -312,7 +329,7 @@ export const PayoutDetailPage = (): ReactElement => {
 					...callbacks.map((callback) =>
 						callbackActivityRow(
 							callback,
-							`${CALLBACK_KIND_LABELS[callback.kind]} callback`,
+							`${callbackKindLabel(callback.kind)} callback`,
 							{
 								label: CALLBACK_OUTCOME_LABELS[callback.outcome],
 								tone: CALLBACK_OUTCOME_TONES[callback.outcome],
@@ -330,7 +347,7 @@ export const PayoutDetailPage = (): ReactElement => {
 				record={{ providerMetadata: payout.providerMetadata }}
 			/>
 
-			{processReason === null ? (
+			{processReason === null && !outcomeUnknown ? (
 				<PayoutProcessDialog
 					payout={payout}
 					open={processing}

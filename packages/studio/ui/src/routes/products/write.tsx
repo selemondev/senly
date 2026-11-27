@@ -58,6 +58,7 @@ import {
 	useCreatePrice,
 	useCreateProduct,
 	useDeleteProduct,
+	useProviderReport,
 	useUpdateProduct,
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
@@ -433,8 +434,6 @@ const ProductSheetBody = ({
 	);
 };
 
-const EMPTY_PRICE = JSON.stringify(emptyPriceForm());
-
 export const ProductCreateDialog = ({
 	open,
 	onOpenChange,
@@ -443,6 +442,16 @@ export const ProductCreateDialog = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
+	const report = useProviderReport(client);
+	const currencies = useMemo(
+		() => Object.keys(report.data?.currencies ?? {}),
+		[report.data],
+	);
+	const defaultCurrency = currencies[0] ?? "";
+	const emptyPriceTrace = useMemo(
+		() => JSON.stringify(emptyPriceForm(defaultCurrency)),
+		[defaultCurrency],
+	);
 	const navigate = useNavigate();
 	const create = useCreateProduct(client, open ? "inline" : "toast");
 	const createPrice = useCreatePrice(client, "inline");
@@ -454,7 +463,7 @@ export const ProductCreateDialog = ({
 		onOpenChange,
 		dirty:
 			createFormDirty(values) ||
-			(price !== null && JSON.stringify(price) !== EMPTY_PRICE),
+			(price !== null && JSON.stringify(price) !== emptyPriceTrace),
 		values: draft,
 		check: (next): { product: ProductFormErrors; price: PriceFormErrors } => {
 			const plan = productCreatePlan(next.values, next.price ?? undefined);
@@ -542,7 +551,7 @@ export const ProductCreateDialog = ({
 						checked={price !== null}
 						disabled={pending}
 						onCheckedChange={(next: boolean) => {
-							setPrice(next ? emptyPriceForm() : null);
+							setPrice(next ? emptyPriceForm(defaultCurrency) : null);
 							setErrors((current) => ({ ...current, price: {} }));
 						}}
 					/>
@@ -556,6 +565,7 @@ export const ProductCreateDialog = ({
 					disabled={pending}
 					lifecycle={false}
 					metadata={false}
+					currencies={currencies}
 					onChange={(patch) =>
 						setPrice((current) =>
 							current === null ? current : { ...current, ...patch },

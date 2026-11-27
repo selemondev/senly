@@ -12,7 +12,7 @@ import { usePayoutBalance, useRequestPayoutBalance } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
-import { payoutFloatOf } from "./format";
+import { payoutAccountsOf } from "./format";
 
 import "./payouts.css";
 
@@ -65,31 +65,45 @@ export const PayoutBalanceStrip = (): ReactElement => {
 		);
 	}
 
-	const account =
-		balance.data === undefined ? null : payoutFloatOf(balance.data);
+	const accounts =
+		balance.data === undefined ? [] : payoutAccountsOf(balance.data);
 	const message =
 		wait !== null
-			? "Waiting for M-PESA to answer…"
+			? "Waiting for provider to answer…"
 			: timedOut
-				? "M-PESA has not answered yet. Refresh again in a moment."
+				? "The provider has not answered yet. Refresh again in a moment."
 				: "";
 
 	return (
 		<Card className="domain-card payout-balance" aria-busy={balance.isPending}>
 			<div className="payout-balance__figure">
-				<h2 className="payout-balance__label">B2C balance</h2>
+				<h2 className="payout-balance__label">Account balances</h2>
 				{balance.isPending ? (
 					<Skeleton className="payout-balance__skeleton" />
+				) : accounts.length === 0 ? (
+					<p className="payout-balance__value">—</p>
 				) : (
-					<p className="payout-balance__value">
-						{account === null
-							? "—"
-							: formatMoney(account.available, account.currency)}
-					</p>
+					<div
+						className="domain-stack"
+						data-testid="payout-account-balances"
+						style={{ gap: "0.25rem" }}
+					>
+						{accounts.map((account) => (
+							<p
+								key={`${account.name}:${account.currency}`}
+								className="payout-balance__value"
+								data-account={account.name}
+								data-currency={account.currency}
+								translate="no"
+							>
+								{`${account.name}: ${formatMoney(account.available, account.currency)}`}
+							</p>
+						))}
+					</div>
 				)}
 			</div>
 			<p className="payout-balance__stamp">
-				{balance.isPending ? null : readAt === null || account === null ? (
+				{balance.isPending ? null : readAt === null || accounts.length === 0 ? (
 					"Not read yet"
 				) : (
 					<TimeCell iso={readAt} prefix="Read" />

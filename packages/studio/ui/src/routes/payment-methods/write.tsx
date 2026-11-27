@@ -8,13 +8,20 @@ import {
 	AlertDialogTitle,
 } from "@senly/ui/alert-dialog";
 import { Button } from "@senly/ui/button";
-import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
 import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupInput,
-	InputGroupText,
-} from "@senly/ui/input-group";
+	Field,
+	FieldControl,
+	FieldDescription,
+	FieldError,
+	FieldLabel,
+} from "@senly/ui/field";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@senly/ui/select";
 import {
 	Sheet,
 	SheetClose,
@@ -26,7 +33,7 @@ import {
 } from "@senly/ui/sheet";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, RefObject } from "react";
 
 import {
@@ -48,6 +55,7 @@ import {
 	useCreatePaymentMethod,
 	useDeletePaymentMethod,
 	useDetachPaymentMethod,
+	useProviderReport,
 	useUpdatePaymentMethod,
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
@@ -55,8 +63,7 @@ import {
 	ConfirmDeleteDialog,
 	DiscardGuard,
 	MetadataEditor,
-	PHONE_PREFIX,
-	phoneValue,
+	normalizePhoneInput,
 	useInvalidFocus,
 } from "../customers/write";
 import type { MetadataErrors } from "../customers/write";
@@ -71,82 +78,125 @@ const asSentence = (message: string): string =>
 const duplicatePhoneRefusal = (error: Error | null): string | undefined =>
 	error instanceof DomainLaneError &&
 	error.code === "invalid_input" &&
-	/phone number/i.test(error.message)
+	/phone number|identifier/i.test(error.message)
 		? asSentence(error.message)
 		: undefined;
 
-type CreateValues = { customerId: string | null; phoneNumber: string };
-type CreateErrors = { customer?: string; phone?: string };
+type PaymentMethodKind = "mobile_money" | "stablecoin";
+
+const METHOD_TYPE_ITEMS: Record<PaymentMethodKind, string> = {
+	mobile_money: "Mobile money",
+	stablecoin: "Stablecoin",
+};
+
+const isMethodKind = (value: unknown): value is PaymentMethodKind =>
+	value === "mobile_money" || value === "stablecoin";
+
+type CreateValues = {
+	customerId: string | null;
+	type: PaymentMethodKind;
+	network: string;
+	identifier: string;
+};
+type CreateErrors = {
+	customer?: string;
+	network?: string;
+	identifier?: string;
+};
 
 const validateCreate = (
 	values: CreateValues,
 ):
 	| { state: "invalid"; errors: CreateErrors }
 	| { state: "ready"; input: PaymentMethodCreateInput } => {
-	const parsed = paymentMethodCreateInputSchema.safeParse({
-		customer_id: values.customerId ?? undefined,
-		phone_number: values.phoneNumber,
-	});
-	if (parsed.success) {
-		return {
-			state: "ready",
-			input: {
-				customer_id: parsed.data.customer_id,
-				phone_number: parsed.data.phone_number,
-			},
-		};
+	const errors: CreateErrors = {};
+	if (values.customerId === null) errors.customer = PICK_CUSTOMER;
+	const network = values.network.trim();
+	if (network === "") errors.network = "Choose or enter a payment network.";
+	const identifier = values.identifier.trim();
+	if (identifier === "") {
+		errors.identifier =
+			values.type === "mobile_money"
+				? "Enter an E.164 phone number."
+				: "Enter a wallet address or payer identifier.";
 	}
-	const errors: CreateErrors =
-		values.customerId === null ? { customer: PICK_CUSTOMER } : {};
+	if (Object.keys(errors).length > 0) {
+		return { state: "invalid", errors };
+	}
+	const payload =
+		values.type === "mobile_money"
+			? {
+					customer_id: values.customerId ?? undefined,
+					type: "mobile_money" as const,
+					network,
+					phone_number: identifier,
+				}
+			: {
+					customer_id: values.customerId ?? undefined,
+					type: "stablecoin" as const,
+					network,
+					payer_identifier: identifier,
+				};
+	const parsed = paymentMethodCreateInputSchema.safeParse(payload);
+	if (parsed.success) {
+		return { state: "ready", input: parsed.data };
+	}
 	for (const issue of parsed.error.issues) {
 		if (issue.path[0] === "customer_id") errors.customer ??= issue.message;
-		if (issue.path[0] === "phone_number") {
-			errors.phone ??= asSentence(issue.message);
+		if (issue.path[0] === "network")
+			errors.network ??= asSentence(issue.message);
+		if (
+			issue.path[0] === "phone_number" ||
+			issue.path[0] === "payer_identifier"
+		) {
+			errors.identifier ??= asSentence(issue.message);
 		}
 	}
 	return { state: "invalid", errors };
 };
 
-const PhoneNumberField = ({
+const IdentifierField = ({
+	type,
 	value,
 	error,
 	disabled,
 	onChange,
 }: {
+	type: PaymentMethodKind;
 	value: string;
 	error: string | undefined;
 	disabled: boolean;
 	onChange: (value: string) => void;
-}): ReactElement => {
-	const digits = value.startsWith(PHONE_PREFIX)
-		? value.slice(PHONE_PREFIX.length)
-		: value;
-	return (
-		<Field name="phone_number" invalid={error !== undefined}>
-			<FieldLabel>Phone</FieldLabel>
-			<InputGroup>
-				<FieldControl
-					render={<InputGroupInput />}
-					type="tel"
-					inputMode="numeric"
-					value={digits}
-					placeholder="712345678"
-					disabled={disabled}
-					autoComplete="off"
-					spellCheck={false}
-					translate="no"
-					onChange={(event: ChangeEvent<HTMLInputElement>) =>
-						onChange(phoneValue(event.target.value))
-					}
-				/>
-				<InputGroupAddon>
-					<InputGroupText>{PHONE_PREFIX}</InputGroupText>
-				</InputGroupAddon>
-			</InputGroup>
-			<FieldError match={error !== undefined}>{error}</FieldError>
-		</Field>
-	);
-};
+}): ReactElement => (
+	<Field name="identifier" invalid={error !== undefined}>
+		<FieldLabel>
+			{type === "mobile_money" ? "Phone number" : "Payer address"}
+		</FieldLabel>
+		<FieldControl
+			type={type === "mobile_money" ? "tel" : "text"}
+			inputMode={type === "mobile_money" ? "tel" : "text"}
+			value={value}
+			placeholder={type === "mobile_money" ? "+14155552671" : "0x…"}
+			disabled={disabled}
+			autoComplete="off"
+			spellCheck={false}
+			translate="no"
+			onChange={(event: ChangeEvent<HTMLInputElement>) =>
+				onChange(
+					type === "mobile_money"
+						? normalizePhoneInput(event.target.value)
+						: event.target.value,
+				)
+			}
+		/>
+		<FieldDescription>
+			{type === "mobile_money"
+				? "International E.164 format, starting with +."
+				: "Wallet address or network account identifier."}
+		</FieldDescription>
+		<FieldError match={error !== undefined}>{error}</FieldError>
+	</Field>
+);
 
 const CustomerField = ({
 	value,
@@ -185,21 +235,38 @@ export const PaymentMethodCreateSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
+	const report = useProviderReport(client);
+	const networks = useMemo(
+		() =>
+			(report.data?.providers ?? []).flatMap((provider) =>
+				provider.networks.map((network) => ({
+					slug: network.slug,
+					name: network.name,
+				})),
+			),
+		[report.data],
+	);
+	const defaultNetwork = networks[0]?.slug ?? "";
 	const create = useCreatePaymentMethod(client, open ? "inline" : "toast");
 	const fresh = (): CreateValues => ({
 		customerId: customerId ?? null,
-		phoneNumber: "",
+		type: "mobile_money",
+		network: defaultNetwork,
+		identifier: "",
 	});
 	const [values, setValues] = useState<CreateValues>(fresh);
+	const activeNetwork = values.network === "" ? defaultNetwork : values.network;
+	const effectiveValues = { ...values, network: activeNetwork };
 	const locked = customerId !== undefined;
 	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
-		dirty: values.phoneNumber !== "" || (!locked && values.customerId !== null),
-		values,
+		dirty: values.identifier !== "" || (!locked && values.customerId !== null),
+		values: effectiveValues,
 		check: (next) => verdictErrors(validateCreate(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
+		seed: () => setValues(fresh()),
 		clearForm: () => setValues(fresh()),
 	});
 	const { errors, setErrors, pending } = dialog;
@@ -213,11 +280,15 @@ export const PaymentMethodCreateSheet = ({
 
 	const submit = (): void => {
 		if (pending) return;
-		const verdict = validateCreate(values);
+		const verdict = validateCreate(effectiveValues);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
 			const invalid =
-				verdict.errors.customer === undefined ? "phone_number" : "customer";
+				verdict.errors.customer !== undefined
+					? "customer"
+					: verdict.errors.network !== undefined
+						? "network"
+						: "identifier";
 			body.current?.querySelector<HTMLElement>(`[name="${invalid}"]`)?.focus();
 			return;
 		}
@@ -245,7 +316,7 @@ export const PaymentMethodCreateSheet = ({
 		});
 	};
 
-	const phoneRefusal = duplicatePhoneRefusal(create.error);
+	const identifierRefusal = duplicatePhoneRefusal(create.error);
 
 	return (
 		<Sheet {...dialog.sheet}>
@@ -253,7 +324,7 @@ export const PaymentMethodCreateSheet = ({
 				<SheetHeader>
 					<SheetTitle>Add payment method</SheetTitle>
 					<SheetDescription>
-						Adds an M-Pesa number that the customer pays with.
+						Adds a payment method by type and network for the customer.
 					</SheetDescription>
 				</SheetHeader>
 				<div className="customer-sheet__body" ref={body}>
@@ -266,18 +337,87 @@ export const PaymentMethodCreateSheet = ({
 								setValues((current) => ({ ...current, customerId: id }))
 							}
 						/>
-						<PhoneNumberField
-							value={values.phoneNumber}
-							error={errors.phone ?? phoneRefusal}
+						<Field name="type">
+							<FieldLabel>Type</FieldLabel>
+							<Select
+								items={METHOD_TYPE_ITEMS}
+								value={values.type}
+								disabled={pending}
+								onValueChange={(next) => {
+									if (isMethodKind(next)) {
+										setValues((current) => ({
+											...current,
+											type: next,
+											identifier: "",
+										}));
+									}
+								}}
+							>
+								<SelectTrigger aria-label="Payment method type">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="mobile_money">Mobile money</SelectItem>
+									<SelectItem value="stablecoin">Stablecoin</SelectItem>
+								</SelectContent>
+							</Select>
+						</Field>
+						<Field name="network" invalid={errors.network !== undefined}>
+							<FieldLabel>Network</FieldLabel>
+							{networks.length > 0 ? (
+								<Select
+									value={activeNetwork}
+									disabled={pending}
+									onValueChange={(next) => {
+										if (next !== null) {
+											setValues((current) => ({ ...current, network: next }));
+										}
+									}}
+								>
+									<SelectTrigger aria-label="Payment network">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{networks.map((network) => (
+											<SelectItem key={network.slug} value={network.slug}>
+												{network.name}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							) : (
+								<FieldControl
+									name="network"
+									value={activeNetwork}
+									placeholder="Network slug"
+									disabled={pending}
+									autoComplete="off"
+									spellCheck={false}
+									onChange={(event: ChangeEvent<HTMLInputElement>) =>
+										setValues((current) => ({
+											...current,
+											network: event.target.value,
+										}))
+									}
+								/>
+							)}
+							<FieldError match={errors.network !== undefined}>
+								{errors.network}
+							</FieldError>
+						</Field>
+						<IdentifierField
+							type={values.type}
+							value={values.identifier}
+							error={errors.identifier ?? identifierRefusal}
 							disabled={pending}
-							onChange={(phoneNumber) => {
-								if (phoneRefusal !== undefined) dialog.dismissFailure();
-								setValues((current) => ({ ...current, phoneNumber }));
+							onChange={(identifier) => {
+								if (identifierRefusal !== undefined) dialog.dismissFailure();
+								setValues((current) => ({ ...current, identifier }));
 							}}
 						/>
 					</div>
 					<SheetError
-						error={phoneRefusal === undefined ? create.error : null}
+						error={identifierRefusal === undefined ? create.error : null}
 					/>
 				</div>
 				<SheetFooter>

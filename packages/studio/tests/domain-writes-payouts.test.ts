@@ -50,6 +50,7 @@ describe("createPayout", () => {
 			apiWith({ create }),
 			{
 				customerId: CUSTOMER_ID,
+				currency: "KES",
 				amount: 150_000,
 				description: " Refund ",
 				idempotencyKey: "key-1",
@@ -60,6 +61,7 @@ describe("createPayout", () => {
 		expect(create).toHaveBeenCalledWith({
 			body: {
 				customer_id: CUSTOMER_ID,
+				currency: "KES",
 				amount: 150_000,
 				description: "Refund",
 			},
@@ -74,12 +76,18 @@ describe("createPayout", () => {
 
 		await createPayout(
 			apiWith({ create }),
-			{ customerId: CUSTOMER_ID, amount: 100, idempotencyKey: "key-2" },
+			{
+				customerId: CUSTOMER_ID,
+				currency: "KES",
+				amount: 100,
+				idempotencyKey: "key-2",
+			},
 			detailOf,
 		);
 
 		expect(create.mock.calls[0]?.[0].body).toEqual({
 			customer_id: CUSTOMER_ID,
+			currency: "KES",
 			amount: 100,
 		});
 	});
@@ -90,7 +98,12 @@ describe("createPayout", () => {
 		const error = await rejection(() =>
 			createPayout(
 				apiWith({ create }),
-				{ customerId: CUSTOMER_ID, amount: 0, idempotencyKey: "key-3" },
+				{
+					customerId: CUSTOMER_ID,
+					currency: "KES",
+					amount: 0,
+					idempotencyKey: "key-3",
+				},
 				detailOf,
 			),
 		);
@@ -114,7 +127,12 @@ describe("createPayout", () => {
 						throw sdkError(sdkCode);
 					},
 				}),
-				{ customerId: CUSTOMER_ID, amount: 100, idempotencyKey: "key-4" },
+				{
+					customerId: CUSTOMER_ID,
+					currency: "KES",
+					amount: 100,
+					idempotencyKey: "key-4",
+				},
 				detailOf,
 			),
 		);
@@ -126,7 +144,12 @@ describe("createPayout", () => {
 		const error = await rejection(() =>
 			createPayout(
 				{} as DomainWriteCallables,
-				{ customerId: CUSTOMER_ID, amount: 100, idempotencyKey: "key-5" },
+				{
+					customerId: CUSTOMER_ID,
+					currency: "KES",
+					amount: 100,
+					idempotencyKey: "key-5",
+				},
 				detailOf,
 			),
 		);
@@ -189,8 +212,8 @@ describe("processPayout and cancelPayout", () => {
 	});
 });
 
-describe("B2C account balance", () => {
-	it("reads the latest b2c balance with ISO times and minor-unit amounts", async () => {
+describe("provider account balance", () => {
+	it("reads the latest balance with ISO times and minor-unit amounts", async () => {
 		const latestAccountBalance = vi.fn<DomainWriteCallable>(async () => ({
 			object: "account_balance",
 			app: "b2c",
@@ -201,14 +224,16 @@ describe("B2C account balance", () => {
 			],
 		}));
 
-		const snapshot = await readAccountBalance({
-			latestAccountBalance,
-		} as unknown as DomainWriteCallables);
+		const snapshot = await readAccountBalance(
+			apiWith({}, { latestAccountBalance }),
+			"b2c",
+		);
 
 		expect(latestAccountBalance).toHaveBeenCalledWith({
 			query: { app: "b2c" },
 		});
 		expect(snapshot).toEqual({
+			app: "b2c",
 			readAt: "2026-11-06T21:20:00.000Z",
 			completedAt: "2026-11-06T21:19:50.000Z",
 			accounts: [
@@ -217,7 +242,7 @@ describe("B2C account balance", () => {
 		});
 	});
 
-	it("keeps null times when M-PESA has never answered", async () => {
+	it("keeps null times when no balance has been answered yet", async () => {
 		const snapshot = await readAccountBalance({
 			latestAccountBalance: async () => ({
 				read_at: null,
@@ -226,18 +251,24 @@ describe("B2C account balance", () => {
 			}),
 		} as unknown as DomainWriteCallables);
 
-		expect(snapshot).toEqual({ readAt: null, completedAt: null, accounts: [] });
+		expect(snapshot).toEqual({
+			app: null,
+			readAt: null,
+			completedAt: null,
+			accounts: [],
+		});
 	});
 
-	it("requests a fresh b2c balance", async () => {
+	it("requests a fresh balance for the chosen app", async () => {
 		const accountBalance = vi.fn<DomainWriteCallable>(async () => ({
 			object: "account_balance_request",
 			requested_at: 1_794_000_000,
 		}));
 
-		const requested = await requestAccountBalance({
-			accountBalance,
-		} as unknown as DomainWriteCallables);
+		const requested = await requestAccountBalance(
+			apiWith({}, { accountBalance }),
+			"b2c",
+		);
 
 		expect(accountBalance).toHaveBeenCalledWith({ body: { app: "b2c" } });
 		expect(requested).toEqual({ requestedAt: "2026-11-06T21:20:00.000Z" });

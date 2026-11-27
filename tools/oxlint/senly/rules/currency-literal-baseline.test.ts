@@ -11,6 +11,7 @@ import {
 	isCurrencyMember,
 	literalAllowlisted,
 	loadCurrencyLiteralBaseline,
+	strictCurrencyLiterals,
 } from "./currency-boundary.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -18,6 +19,8 @@ const SOURCE_ROOTS = [
 	"packages/senly/src",
 	"packages/shared/src",
 	"packages/errors/src",
+	"packages/studio/src",
+	"packages/studio/ui/src",
 ];
 const SOURCE_EXTENSION = /\.tsx?$/;
 
@@ -36,13 +39,14 @@ const currentCounts = (): Map<string, number> => {
 				file,
 				readFileSync(join(REPO_ROOT, file), "utf8"),
 			);
+			const embedded = strictCurrencyLiterals(file);
 			let count = 0;
 			new Visitor({
 				Literal(node) {
-					if (isCurrencyLiteral(node)) count += 1;
+					if (isCurrencyLiteral(node, embedded)) count += 1;
 				},
 				TemplateLiteral(node) {
-					if (isCurrencyLiteral(node)) count += 1;
+					if (isCurrencyLiteral(node, embedded)) count += 1;
 				},
 				MemberExpression(node) {
 					if (isCurrencyMember(node)) count += 1;

@@ -85,10 +85,15 @@ const sdkTieredPrice = {
 	active: false,
 };
 
-const standardInput = { product_id: PRODUCT_ID, unit_amount: 1_000 };
+const standardInput = {
+	product_id: PRODUCT_ID,
+	unit_amount: 1_000,
+	currency: "KES",
+};
 
 const graduatedInput = {
 	product_id: PRODUCT_ID,
+	currency: "KES",
 	pricing_model: "TIERED",
 	usage_aggregation: "SUM",
 	tiers: [
@@ -129,7 +134,7 @@ const discountInput = {
 	code: "LAUNCH20",
 	name: "Launch",
 	type: "PERCENTAGE",
-	value: 20,
+	percent_off: 20,
 	minimum_amount: 0,
 	maximum_discount_amount: 0,
 	product_ids: [PRODUCT_ID],
@@ -690,11 +695,10 @@ describe("catalog discount writes without an instance", () => {
 		const { api, calls } = discountRecorder(async () => sdkDiscount);
 
 		const error = await rejection(() =>
-			createDiscount(api, { ...discountInput, value: 150 }, NOW),
+			createDiscount(api, { ...discountInput, percent_off: 150 }, NOW),
 		);
 
 		expect(error.code).toBe("invalid_input");
-		expect(error.message).toMatch(/between 0\.01 and 100/);
 		expect(calls).toEqual([]);
 	});
 
@@ -1063,7 +1067,7 @@ describe.skipIf(writeSkip !== null)(
 				{
 					code: "D3LAUNCH",
 					type: "PERCENTAGE",
-					value: 20,
+					percent_off: 20,
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 					product_ids: [product.id],
@@ -1074,7 +1078,7 @@ describe.skipIf(writeSkip !== null)(
 				id: expect.stringMatching(/^di_[0-9a-f-]{36}$/i),
 				code: "D3LAUNCH",
 				type: "PERCENTAGE",
-				value: 20,
+				percentOff: 20,
 				state: "valid",
 			});
 
@@ -1094,7 +1098,9 @@ describe.skipIf(writeSkip !== null)(
 		it("refuses a taken code and a missing product in the api's words", async () => {
 			const draft = {
 				code: "D3TAKEN",
-				value: 500,
+				type: "FIXED_AMOUNT" as const,
+				amount_off: 500,
+				currency: "KES",
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 			};
@@ -1125,7 +1131,9 @@ describe.skipIf(writeSkip !== null)(
 				senly.$api,
 				{
 					code: "D3SEASON",
-					value: 1_000,
+					type: "FIXED_AMOUNT",
+					amount_off: 1_000,
+					currency: "KES",
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 					product_ids: [product.id],

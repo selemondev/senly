@@ -35,7 +35,9 @@ export const CHAIN_TERMS = [
 	"wagmi",
 ] as const;
 
-export type TermList = "daraja" | "chain";
+export const STUDIO_PROVIDER_TERMS = ["safaricom"] as const;
+
+export type TermList = "daraja" | "chain" | "studio";
 
 export interface TermHit {
 	list: TermList;
@@ -55,10 +57,12 @@ export const SOURCE_ROOTS = [
 	"packages/shared/src",
 	"packages/errors/src",
 	"packages/email/src",
+	"packages/studio/src",
+	"packages/studio/ui/src",
 ] as const;
 
 const SOURCE_FILE =
-	/(?:^|\/)(packages\/(?:senly|shared|errors|email)\/src)\/(.+\.tsx?)$/;
+	/(?:^|\/)(packages\/(?:senly|shared|errors|email|studio|studio\/ui)\/src)\/(.+\.tsx?)$/;
 
 const LOCKED_PATHS = [
 	"packages/senly/src/schema-registry/versions/",
@@ -75,12 +79,14 @@ const LIST_HOMES: Readonly<Record<TermList, readonly string[]>> = {
 		"packages/senly/src/providers/stablecoins/",
 		"packages/senly/src/providers/catalog.ts",
 	],
+	studio: [],
 };
 
 const TERMS = new Map<string, { list: TermList; term: string }>(
 	[
 		...DARAJA_TERMS.map((term) => ["daraja", term] as const),
 		...CHAIN_TERMS.map((term) => ["chain", term] as const),
+		...STUDIO_PROVIDER_TERMS.map((term) => ["studio", term] as const),
 	].map(([list, term]) => {
 		const key = term.replaceAll("-", "");
 		return [key, { list, term: key }] as const;
@@ -134,6 +140,7 @@ export const providerNamesFile = (filename: string): string | null => {
 };
 
 export const listApplies = (file: string, list: TermList): boolean =>
+	(list !== "studio" || file.startsWith("packages/studio/")) &&
 	!LOCKED_PATHS.some((path) => file.startsWith(path)) &&
 	!LIST_HOMES[list].some((path) => file.startsWith(path));
 

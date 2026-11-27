@@ -156,12 +156,10 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 	},
 	{
 		id: "receipt",
-		header: "M-PESA receipt",
+		header: "Receipt",
 		kind: "id",
 		priority: 3,
-		cell: (txn) => (
-			<IdCell value={txn.receiptNumber} subject="M-PESA receipt" />
-		),
+		cell: (txn) => <IdCell value={txn.receiptNumber} subject="receipt" />,
 	},
 	{
 		id: "paymentIntent",

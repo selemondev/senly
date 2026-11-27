@@ -7,11 +7,7 @@ import type {
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { formatListDate, formatMoneyCompact } from "../../lib/domain-format";
 import { DISCOUNT_STATES } from "./detail";
-import {
-	DISCOUNT_CURRENCY,
-	discountValueLabel,
-	durationLabel,
-} from "./write-form";
+import { discountValueLabel, durationLabel } from "./write-form";
 
 const COUNT = new Intl.NumberFormat("en-US");
 
@@ -56,15 +52,16 @@ export const DiscountStatusCell = ({
 export const termsText = (
 	discount: Pick<
 		DiscountListRow,
-		"type" | "value" | "duration" | "durationInMonths"
+		| "type"
+		| "value"
+		| "percentOff"
+		| "amountOff"
+		| "currency"
+		| "currencyOptions"
+		| "duration"
+		| "durationInMonths"
 	>,
-): string => {
-	const value =
-		discount.type === "PERCENTAGE"
-			? discountValueLabel(discount)
-			: formatMoneyCompact(discount.value, DISCOUNT_CURRENCY);
-	return `${value} off · ${durationLabel(discount)}`;
-};
+): string => `${discountValueLabel(discount)} off · ${durationLabel(discount)}`;
 
 export const redemptionsText = (
 	discount: Pick<DiscountListRow, "timesRedeemed" | "maxUses">,
@@ -101,14 +98,17 @@ export const appliesToText = (
 export const restrictionsText = (
 	discount: Pick<
 		DiscountListRow,
-		"firstTimeCustomerOnly" | "minimumAmount" | "maxUsesPerCustomer"
+		| "firstTimeCustomerOnly"
+		| "minimumAmount"
+		| "currency"
+		| "maxUsesPerCustomer"
 	>,
 ): string | null => {
 	const parts: string[] = [];
 	if (discount.firstTimeCustomerOnly) parts.push("First purchase only");
-	if (discount.minimumAmount > 0) {
+	if (discount.minimumAmount > 0 && discount.currency !== null) {
 		parts.push(
-			`Min ${formatMoneyCompact(discount.minimumAmount, DISCOUNT_CURRENCY)}`,
+			`Min ${formatMoneyCompact(discount.minimumAmount, discount.currency)}`,
 		);
 	}
 	if (discount.maxUsesPerCustomer > 0) {

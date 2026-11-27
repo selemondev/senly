@@ -4,15 +4,17 @@ import type {
 	PaymentIntentDetail,
 	ProviderCallbackSummary,
 } from "../../src/lanes/domain/contract";
-import { darajaResultMeaning } from "../src/lib/daraja-results";
 import { callbackCurl } from "../src/routes/callbacks/curl";
 import {
 	callbackHandling,
 	callbackOutcomeCodeSentence,
 } from "../src/routes/callbacks/handling";
 import {
-	intentResultSentence,
-	lifecycleSteps,
+	attemptStatusTone,
+	blockTimeDeltaText,
+	intentProviderCode,
+	PAYER_CLAIM_TEXT,
+	payerMatchLabel,
 } from "../src/routes/payment-intents/lifecycle";
 import {
 	ledgerTotals,
@@ -27,7 +29,7 @@ const callback = (
 	kind: "stk",
 	outcome: "processed",
 	outcomeCode: null,
-	resultCode: "0",
+	providerCode: "0",
 	amount: 1500,
 	currency: "KES",
 	providerReference: "ws_CO_1",
@@ -57,21 +59,22 @@ const detail = (
 		invoiceId: null,
 		subscriptionId: null,
 		failureMessage: null,
-		needsReconciliation: false,
 		description: null,
 		createdAt: "2026-11-13T12:00:00.000Z",
-		reconciliation: null,
 		providerTransactionId: null,
 		providerMetadata: null,
 		idempotencyKey: null,
-		lastError: null,
 		error: null,
 		metadata: null,
 		completedAt: null,
 		canceledAt: null,
 		updatedAt: "2026-11-13T12:00:05.000Z",
+		needsReconciliation: false,
+		reconciliation: null,
+		lastError: null,
 		...intent,
 	},
+	attempts: [],
 	events: [],
 	transactions: [],
 	refunds: [],
@@ -82,125 +85,51 @@ const detail = (
 	...rest,
 });
 
-const states = (input: PaymentIntentDetail): Record<string, string> =>
-	Object.fromEntries(
-		lifecycleSteps(input).map((step) => [step.id, step.state]),
-	);
-
-describe("darajaResultMeaning", () => {
-	it("explains an STK cancellation in plain English", () => {
-		expect(darajaResultMeaning("stk", "1032")).toBe(
-			"The customer cancelled the prompt.",
-		);
+describe("attempt timeline helpers", () => {
+	it("labels claimed payer match neutrally and omits none", () => {
+		expect(payerMatchLabel("claimed")).toBe(PAYER_CLAIM_TEXT);
+		expect(payerMatchLabel("none")).toBeNull();
 	});
 
-	it("reads a code per context and returns null for an unknown code", () => {
-		expect(darajaResultMeaning("b2c", "2040")).toBe(
-			"The recipient cannot receive this payout.",
-		);
-		expect(darajaResultMeaning("stk", "2040")).toBeNull();
-		expect(darajaResultMeaning("stk", "constructor")).toBeNull();
-		expect(darajaResultMeaning("stk", null)).toBeNull();
-	});
-});
-
-describe("lifecycleSteps", () => {
-	it("waits at the callback step for a prompt that was accepted", () => {
-		const steps = lifecycleSteps(detail());
-		expect(steps.map((step) => step.id)).toEqual([
-			"created",
-			"sent",
-			"accepted",
-			"callback",
-			"receipt",
-		]);
-		expect(states(detail())).toMatchObject({
-			created: "done",
-			sent: "done",
-			accepted: "done",
-			callback: "current",
-			receipt: "pending",
-		});
-		expect(steps.find((step) => step.id === "callback")?.waitingSince).toBe(
-			"2026-11-13T12:00:05.000Z",
-		);
-	});
-
-	it("stops at a failed receipt step with the customer's reason", () => {
-		const failed = detail(
-			{ status: "FAILED", callback: "received", providerCode: "1032" },
-			{ callbacks: [callback({ resultCode: "1032", outcome: "processed" })] },
-		);
-		expect(states(failed)).toMatchObject({
-			callback: "done",
-			receipt: "failed",
-		});
+	it("formats block time delta relative to attempt creation", () => {
 		expect(
-			lifecycleSteps(failed).find((step) => step.id === "callback")?.note,
-		).toBe("The customer cancelled the prompt.");
-		expect(intentResultSentence(failed)).toBe(
-			"The customer cancelled the prompt.",
-		);
+			blockTimeDeltaText(
+				"2026-11-13T12:00:45.000Z",
+				"2026-11-13T12:00:00.000Z",
+			),
+		).toBe("+45s vs attempt creation");
+		expect(
+			blockTimeDeltaText(
+				"2026-11-13T12:01:30.000Z",
+				"2026-11-13T12:00:00.000Z",
+			),
+		).toBe("+1m 30s vs attempt creation");
+		expect(blockTimeDeltaText(null, "2026-11-13T12:00:00.000Z")).toBeNull();
 	});
 
-	it("marks a rejected request as failed at the send step", () => {
-		const rejected = detail({
-			status: "FAILED",
-			checkoutRequestId: null,
-			callback: "none",
-			failureMessage: "Invalid access token",
-		});
-		const steps = lifecycleSteps(rejected);
-		expect(steps.find((step) => step.id === "sent")).toMatchObject({
-			state: "failed",
-			note: "Invalid access token",
-		});
-		expect(states(rejected).accepted).toBe("skipped");
+	it("reads providerCode from callback before falling back to intent", () => {
+		expect(
+			intentProviderCode(
+				detail(
+					{ providerCode: "1" },
+					{ callbacks: [callback({ providerCode: "1032" })] },
+				),
+			),
+		).toBe("1032");
+		expect(intentProviderCode(detail({ providerCode: "1" }))).toBe("1");
 	});
 
-	it("adds an invoice step that is done once the invoice is paid", () => {
-		const paid = detail(
-			{
-				status: "SUCCEEDED",
-				callback: "received",
-				receiptNumber: "SLK1234567",
-				completedAt: "2026-11-13T12:00:30.000Z",
-				invoiceId: "in_1",
-			},
-			{
-				callbacks: [callback()],
-				invoice: { status: "PAID", paidAt: "2026-11-13T12:00:31.000Z" },
-			},
-		);
-		const steps = lifecycleSteps(paid);
-		expect(steps.at(-1)).toMatchObject({
-			id: "invoice",
-			state: "done",
-			at: "2026-11-13T12:00:31.000Z",
-		});
-		expect(states(paid).receipt).toBe("done");
-	});
-
-	it("leaves a succeeded payment with an open invoice in progress", () => {
-		const open = detail(
-			{
-				status: "SUCCEEDED",
-				callback: "received",
-				receiptNumber: "SLK1234567",
-				invoiceId: "in_1",
-			},
-			{ callbacks: [callback()], invoice: { status: "OPEN", paidAt: null } },
-		);
-		expect(lifecycleSteps(open).at(-1)).toMatchObject({
-			state: "current",
-			note: null,
-		});
+	it("maps attempt statuses to semantic tones", () => {
+		expect(attemptStatusTone("SUCCEEDED")).toBe("positive");
+		expect(attemptStatusTone("FAILED")).toBe("negative");
+		expect(attemptStatusTone("PROCESSING")).toBe("info");
+		expect(attemptStatusTone("REQUIRES_ACTION")).toBe("warning");
 	});
 });
 
 describe("callbackHandling", () => {
 	const base = {
-		kind: "stk" as const,
+		kind: "stk",
 		outcomeCode: null,
 		httpStatus: 200,
 		durationMs: 4,
@@ -211,11 +140,11 @@ describe("callbackHandling", () => {
 			callbackHandling({
 				...base,
 				outcome: "unmatched",
-				outcomeCode: "unknown_checkout_request",
+				outcomeCode: "unknown_request",
 			}),
 		).toEqual({
 			headline: "Senly found no record for this callback and made no changes.",
-			reason: "No payment intent has this CheckoutRequestID.",
+			reason: "No payment intent matches this provider request reference.",
 			nothingChanged: true,
 		});
 	});
@@ -237,7 +166,7 @@ describe("callbackHandling", () => {
 
 	it("reads an interim result type", () => {
 		expect(callbackOutcomeCodeSentence("result_type_1")).toBe(
-			"M-PESA sent result type 1, which is not the final result.",
+			"The provider sent result type 1, which is not the final result.",
 		);
 	});
 });

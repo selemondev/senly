@@ -20,7 +20,7 @@ export const CREDIT_NOTE_STATUS_TONES: Record<CreditNoteStatus, StatusTone> = {
 
 export const CREDIT_NOTE_OUTCOME_LABELS: Record<CreditNoteOutcome, string> = {
 	REDUCE_AMOUNT_DUE: "Reduced amount due",
-	REFUND: "M-PESA refund",
+	REFUND: "Provider refund",
 	CUSTOMER_BALANCE: "Customer credit",
 };
 

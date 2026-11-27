@@ -25,6 +25,8 @@ const SUMMARY = {
 	id: METHOD_ID,
 	state: "default",
 	provider: "DARAJA",
+	payerType: "phone",
+	network: "mpesa",
 	phoneNumber: "+254712345678",
 	customerId: CUSTOMER_ID,
 	customerName: "Jane Wanjiru",

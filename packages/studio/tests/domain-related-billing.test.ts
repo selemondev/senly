@@ -1165,10 +1165,14 @@ describe.skipIf(skip !== null)(
 				const page = await read(key, `pi_${IA}`);
 				expect(ids(page)).toEqual([RF2, RF1]);
 				expect(page.total).toBe(2);
-				expect(page.data[1]).toEqual({
+				expect(page.data[1]).toMatchObject({
 					id: `ref_${RF1}`,
 					paymentIntentId: `pi_${IA}`,
+					provider: "DARAJA",
 					status: "SUCCEEDED",
+					sendStatus: "not_sent",
+					mode: "provider",
+					reference: null,
 					amount: 500,
 					currency: "KES",
 					reason: "OTHER",
@@ -1262,11 +1266,11 @@ describe.skipIf(skip !== null)(
 
 		describe("payouts.callbacks", () => {
 			const key = "payouts.callbacks";
-			it("lists the payout's result callbacks newest first", async () => {
+			it("lists the payout's callbacks newest first", async () => {
 				const page = await read(key, `po_${PO1}`);
-				expect(ids(page)).toEqual([C[10], C[9]]);
-				expect(page.total).toBe(2);
-				expect(page.data[1]?.object).toEqual({
+				expect(ids(page)).toEqual([C[11], C[10], C[9]]);
+				expect(page.total).toBe(3);
+				expect(page.data[2]?.object).toEqual({
 					type: "payout",
 					id: `po_${PO1}`,
 				});
@@ -1274,13 +1278,13 @@ describe.skipIf(skip !== null)(
 			it("sorts by outcome and created both ways", async () => {
 				expect(
 					ids(await read(key, `po_${PO1}`, { sort: "outcome", order: "asc" })),
-				).toEqual([C[9], C[10]]);
+				).toEqual([C[9], C[11], C[10]]);
 				expect(
 					ids(await read(key, `po_${PO1}`, { sort: "outcome", order: "desc" })),
-				).toEqual([C[10], C[9]]);
+				).toEqual([C[10], C[11], C[9]]);
 				expect(
 					ids(await read(key, `po_${PO1}`, { sort: "created", order: "asc" })),
-				).toEqual([C[9], C[10]]);
+				).toEqual([C[9], C[10], C[11]]);
 			});
 			it("filters by outcome", async () => {
 				expect(
@@ -1298,7 +1302,7 @@ describe.skipIf(skip !== null)(
 					[C[9]],
 				);
 				expect(
-					ids(await read(key, `po_${PO1}`, { q: `pcb_${C[11]}` })),
+					ids(await read(key, `po_${PO1}`, { q: `pcb_${C[12]}` })),
 				).toEqual([]);
 			});
 			it("is empty for a payout that does not exist", async () => {

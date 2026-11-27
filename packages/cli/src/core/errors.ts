@@ -56,6 +56,8 @@ export const REASON_CLASS = {
 	invalid_url: "usage",
 	invalid_time: "usage",
 	invalid_phone: "usage",
+	invalid_currency: "usage",
+	no_network_option: "usage",
 	invalid_amount: "usage",
 	invalid_limit: "usage",
 	invalid_duration: "usage",

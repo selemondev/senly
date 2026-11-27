@@ -5,7 +5,20 @@ import type { Locator, Screen } from "e2e";
 import { pairingFragment } from "./support";
 
 const STATUS = 2;
-const ACCOUNT = 4;
+const NETWORK = 3;
+
+const columnIndex = async (screen: Screen, header: string): Promise<number> => {
+	const headers = await screen
+		.getByRole("table", "Receipts")
+		.getByRole("columnheader")
+		.all();
+	for (let index = 0; index < headers.length; index += 1) {
+		if (((await headers[index]!.textContent()) ?? "").trim() === header) {
+			return index;
+		}
+	}
+	throw new Error(`Receipts table missing column "${header}"`);
+};
 
 const bodyRows = (screen: Screen): Locator =>
 	screen
@@ -23,7 +36,7 @@ const cellTexts = async (rows: Locator, column: number): Promise<string[]> =>
 	);
 
 describe("receipts", { tags: ["receipts"] }, () => {
-	test("the Receipts nav opens the list, led by the ID and M-PESA receipt columns", async ({
+	test("the Receipts nav opens the list, led by the ID, Receipt, Status and Network columns", async ({
 		app,
 		screen,
 		browser,
@@ -45,7 +58,9 @@ describe("receipts", { tags: ["receipts"] }, () => {
 			.getByRole("table", "Receipts")
 			.getByRole("columnheader");
 		await expect(headers.nth(0)).toHaveText("ID");
-		await expect(headers.nth(1)).toHaveText("M-PESA receipt");
+		await expect(headers.nth(1)).toHaveText("Receipt");
+		await expect(headers.nth(2)).toHaveText("Status");
+		await expect(headers.nth(3)).toHaveText("Network");
 	});
 
 	test("the Unmatched filter lists exactly the two fixture strays", async ({
@@ -61,13 +76,17 @@ describe("receipts", { tags: ["receipts"] }, () => {
 			"Unmatched",
 		);
 
+		const accountColumn = await columnIndex(screen, "Account number");
 		const rows = bodyRows(screen);
 		await expect
-			.poll(async () => (await cellTexts(rows, ACCOUNT)).sort(), {
+			.poll(async () => (await cellTexts(rows, accountColumn)).sort(), {
 				timeout: 15_000,
 			})
 			.toEqual(["ACME", "INV 1O17"]);
 		expect(await cellTexts(rows, STATUS)).toEqual(["Unmatched", "Unmatched"]);
+		for (const network of await cellTexts(rows, NETWORK)) {
+			expect(network.trim()).toMatch(/m-?pesa/i);
+		}
 	});
 
 	test("the ACME receipt opens on its unmatched note", async ({
@@ -105,12 +124,14 @@ describe("receipts", { tags: ["receipts"] }, () => {
 		await box.press("Enter");
 		await expect(browser).toHaveURL(/[?&]q=INV-1082(&|$)/);
 
+		const accountColumn = await columnIndex(screen, "Account number");
 		const rows = bodyRows(screen);
 		await expect
-			.poll(async () => cellTexts(rows, ACCOUNT), { timeout: 15_000 })
+			.poll(async () => cellTexts(rows, accountColumn), { timeout: 15_000 })
 			.toEqual(["INV-1082"]);
 		const row = rows.first();
 		await expect(row.getByRole("cell").nth(STATUS)).toHaveText("Matched");
+		await expect(row.getByRole("cell").nth(NETWORK)).toHaveText(/m-?pesa/i);
 
 		const invoicePath = "/invoices/in_019b76a3-b980-7051-9de9-6fc03c3390e8";
 		const invoice = row.getByRole("link", "INV-1082");

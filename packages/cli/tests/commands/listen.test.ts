@@ -473,15 +473,15 @@ describe("listen", () => {
 		);
 		const lines = [
 			`${clock("2026-10-31T13:20:30.000Z")}  Prompt requested     KES 1.00 to 07••••3813 · payment ${PI_FAILED} · checkout ${CHECKOUT}`,
-			`${clock("2026-10-31T13:20:31.000Z")}  Prompt accepted      M-PESA sent the prompt to the phone · pi_…5c6d`,
-			`${clock("2026-10-31T13:21:00.000Z")}  Verified             M-PESA has no final result yet · pi_…5c6d`,
+			`${clock("2026-10-31T13:20:31.000Z")}  Prompt accepted      Provider sent the payment prompt · pi_…5c6d`,
+			`${clock("2026-10-31T13:21:00.000Z")}  Verified             Provider has no final result yet · pi_…5c6d`,
 			`${clock("2026-10-31T13:21:01.000Z")}  Retry scheduled      Next status check at ${clock("2026-10-31T13:21:31.000Z")} (check 2 of 3) · pi_…5c6d`,
-			`${clock("2026-10-31T13:21:31.000Z")}  Verified             M-PESA reports the payment failed · pi_…5c6d`,
+			`${clock("2026-10-31T13:21:31.000Z")}  Verified             Provider reported the payment failed · pi_…5c6d`,
 			`${clock("2026-10-31T13:21:32.000Z")}  Payment failed       KES 1.00 · INSUFFICIENT_FUNDS: The M-PESA balance is too low for this payment. Top up the M-PESA account, then pay again. · pi_…5c6d`,
 			`${clock("2026-10-31T13:30:00.000Z")}  Prompt requested     KES 1,500.00 to 07••••4521 · payment ${PI_PAID}`,
-			`${clock("2026-10-31T13:30:01.000Z")}  Prompt accepted      M-PESA sent the prompt to the phone · pi_…3e4f`,
+			`${clock("2026-10-31T13:30:01.000Z")}  Prompt accepted      Provider sent the payment prompt · pi_…3e4f`,
 			`${clock("2026-10-31T13:30:13.000Z")}  Callback received    12.3s after the prompt · pi_…3e4f`,
-			`${clock("2026-10-31T13:30:14.000Z")}  Verified             M-PESA confirms the payment · pi_…3e4f`,
+			`${clock("2026-10-31T13:30:14.000Z")}  Verified             Provider confirmed the payment · pi_…3e4f`,
 			`${clock("2026-10-31T13:30:15.000Z")}  Payment succeeded    KES 1,500.00 · receipt TJ51ABCDEF · 15.0s · pi_…3e4f`,
 		];
 		for (const line of lines) expect(err).toContain(line);
@@ -556,7 +556,7 @@ describe("listen", () => {
 			`${clock("2026-10-31T13:21:00.000Z")}  Tunnel disconnected  Reconnecting in 2s`,
 			`${clock("2026-10-31T13:21:05.000Z")}  Prompt rejected      INVALID_PHONE: M-PESA rejected the phone number. · pi_…5c6d`,
 			`${clock("2026-10-31T13:21:06.000Z")}  Prompt unconfirmed   PROVIDER_TIMEOUT: M-PESA did not answer the prompt request. Senly checks the payment status in 30 seconds. · pi_…3e4f`,
-			`${clock("2026-10-31T13:21:07.000Z")}  Verified             M-PESA did not answer the status query · pi_…3e4f`,
+			`${clock("2026-10-31T13:21:07.000Z")}  Verified             Provider did not answer the status check · pi_…3e4f`,
 			`${clock("2026-10-31T13:21:08.000Z")}  Callback received    pi_…3e4f`,
 			`${clock("2026-10-31T13:21:09.000Z")}  Payment cancelled    KES 1.00 · CANCELLED_BY_USER · pi_…3e4f`,
 			`${clock("2026-10-31T13:21:10.000Z")}  refund.created`,
@@ -611,7 +611,7 @@ describe("listen", () => {
 		for (const line of [
 			`${clock("2026-11-13T09:15:02.000Z")}  Callback queued      /api/senly/payment_intents/callback · waiting for the app to start`,
 			`${clock("2026-11-13T09:16:30.000Z")}  Callback replayed    /api/senly/payment_intents/callback · first arrived ${clock("2026-11-13T09:15:02.000Z")}`,
-			`${clock("2026-11-13T09:17:00.000Z")}  Callback refused     from 203.0.113.5 · /api/senly/providers/daraja/c2b/confirmation · not a Safaricom IP`,
+			`${clock("2026-11-13T09:17:00.000Z")}  Callback refused     from 203.0.113.5 · /api/senly/providers/daraja/c2b/confirmation · source IP not allowed`,
 			`${clock("2026-11-13T09:18:00.000Z")}  Callback expired     /api/senly/payment_intents/callback · dropped after 7 days in the queue`,
 			`${clock("2026-11-13T09:18:30.000Z")}  Callback dropped     /api/senly/payment_intents/callback · dropped because the queue was full`,
 			`${clock("2026-11-13T09:19:00.000Z")}  Page while down      GET /pay/abc · the app was not running`,

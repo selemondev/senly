@@ -27,13 +27,22 @@ describe("--help --json", () => {
 
 		expect(doc).toMatchObject({
 			path: ["clocks", "pay"],
-			summary: "Simulate an M-PESA payment on a test clock",
+			summary: "Simulate an inbound payment transfer on a test clock",
 			usage: "clocks pay <clock> [options]",
 			arguments: [{ name: "clock", required: true, variadic: false }],
 			result: { type: "object" },
 		});
 		const names = (doc.options as { name: string }[]).map((o) => o.name);
-		expect(names).toEqual(["account", "amount", "phone", "runtime", "url"]);
+		expect(names).toEqual([
+			"amount",
+			"asset",
+			"attempt",
+			"network",
+			"payer",
+			"reference",
+			"runtime",
+			"url",
+		]);
 		expect(doc.options).toContainEqual({
 			name: "amount",
 			short: null,
@@ -110,7 +119,9 @@ describe("help --all --json", () => {
 		const result = await runMain(["help", "--all"]);
 
 		expect(result.code).toBe(0);
-		expect(result.stdout).toMatch(/^clocks pay\s+Simulate an M-PESA payment/m);
+		expect(result.stdout).toMatch(
+			/^clocks pay\s+Simulate an inbound payment transfer/m,
+		);
 	});
 });
 
@@ -234,7 +245,7 @@ describe("completion", () => {
 		const text = await script("fish");
 
 		expect(text).toContain(
-			"complete -c senly -n '__fish_use_subcommand' -a clocks -d 'Move test clock time forward and simulate M-PESA outcomes'",
+			"complete -c senly -n '__fish_use_subcommand' -a clocks -d 'Move test clock time forward and simulate payment outcomes'",
 		);
 		expect(text).toContain(
 			"-l dry-run -d 'Show the changes without making them'",

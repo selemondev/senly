@@ -751,7 +751,11 @@ describe.skipIf(writeSkip !== null)(
 			finalize = true,
 		) => {
 			const invoice = (await senly.$api.invoices.create({
-				body: { customer_id: ada, subscription_id: subscriptionId },
+				body: {
+					customer_id: ada,
+					subscription_id: subscriptionId,
+					currency: "KES",
+				},
 			})) as { id: string; number: string };
 			await senly.$api.invoiceItems.create({
 				body: {
@@ -759,6 +763,7 @@ describe.skipIf(writeSkip !== null)(
 					description: "Growth",
 					quantity: 1,
 					unit_amount: amount,
+					currency: "KES",
 				},
 			});
 			if (finalize) {
@@ -805,6 +810,7 @@ describe.skipIf(writeSkip !== null)(
 						product_id: product.id,
 						type: "RECURRING",
 						unit_amount: 2_500,
+						currency: "KES",
 						billing_interval: "MONTH",
 						billing_interval_count: 1,
 					},

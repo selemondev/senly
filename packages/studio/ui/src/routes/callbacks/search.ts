@@ -7,16 +7,17 @@ import {
 	providerCallbackOutcomeSchema,
 } from "../../../../src/lanes/domain/contract";
 import type {
-	ProviderCallbackKind,
 	ProviderCallbackListQueryInput,
 	ProviderCallbackOutcome,
 } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 import type { StatusTone } from "../../lib/domain-format";
+import { sentenceCase } from "../../lib/domain-labels";
 
 export const callbacksSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
+	provider: z.string().trim().min(1).max(60).optional().catch(undefined),
 	outcome: providerCallbackOutcomeSchema.optional().catch(undefined),
 	kind: providerCallbackKindSchema.optional().catch(undefined),
 	paymentIntent: paymentIntentIdSchema.optional().catch(undefined),
@@ -38,6 +39,7 @@ export const callbackQueryFromSearch = (
 		startingAfter: search.starting_after,
 		endingBefore: search.ending_before,
 	};
+	if (search.provider !== undefined) query.provider = search.provider;
 	if (search.outcome !== undefined) query.outcome = search.outcome;
 	if (search.kind !== undefined) query.kind = search.kind;
 	if (search.paymentIntent !== undefined) {
@@ -47,18 +49,9 @@ export const callbackQueryFromSearch = (
 	return query;
 };
 
-export const CALLBACK_KIND_LABELS: Record<ProviderCallbackKind, string> = {
-	stk: "STK",
-	transaction_status: "Transaction Status",
-	transaction_status_timeout: "Transaction Status timeout",
-	reversal: "Reversal",
-	b2c_result: "B2C Result",
-	account_balance_result: "Account Balance Result",
-	c2b_validation: "C2B validation",
-	c2b_confirmation: "C2B confirmation",
-	pull: "Pull",
-	unknown: "Unknown",
-};
+export const callbackKindLabel = (kind: string): string => sentenceCase(kind);
+
+export const CALLBACK_CORRELATION_LABEL = "Provider reference";
 
 export const CALLBACK_OUTCOME_LABELS: Record<ProviderCallbackOutcome, string> =
 	{
@@ -72,44 +65,31 @@ export const CALLBACK_OUTCOME_LABELS: Record<ProviderCallbackOutcome, string> =
 		interim_result: "Interim result",
 	};
 
-export const CALLBACK_CORRELATION_LABELS: Record<ProviderCallbackKind, string> =
-	{
-		stk: "CheckoutRequestID",
-		transaction_status: "OriginatorConversationID",
-		transaction_status_timeout: "OriginatorConversationID",
-		reversal: "OriginatorConversationID",
-		b2c_result: "OriginatorConversationID",
-		account_balance_result: "OriginatorConversationID",
-		c2b_validation: "TransID",
-		c2b_confirmation: "TransID",
-		pull: "Reference",
-		unknown: "Reference",
-	};
+export type ProviderCallbackResult = {
+	label: "Success" | "Failed";
+	tone: StatusTone;
+};
 
-export type MpesaResult = { label: "Success" | "Failed"; tone: StatusTone };
-
-export const mpesaResultOf = (
-	kind: ProviderCallbackKind,
-	resultCode: string | null,
-): MpesaResult | null => {
-	if (resultCode === null || kind === "c2b_validation") return null;
-	return resultCode === "0"
+export const providerResultOf = (
+	providerCode: string | null,
+): ProviderCallbackResult | null => {
+	if (providerCode === null) return null;
+	return providerCode === "0"
 		? { label: "Success", tone: "positive" }
 		: { label: "Failed", tone: "negative" };
 };
 
 export const callbackResponseOf = (callback: {
-	kind: ProviderCallbackKind;
-	resultCode: string | null;
+	providerCode: string | null;
 	httpStatus: number | null;
 }): { status: number; verdict: "Accepted" | "Rejected" | null } | null => {
 	if (callback.httpStatus === null) return null;
 	const verdict =
-		callback.kind === "c2b_validation" && callback.resultCode !== null
-			? callback.resultCode === "0"
+		callback.providerCode === null
+			? null
+			: callback.providerCode === "0"
 				? "Accepted"
-				: "Rejected"
-			: null;
+				: "Rejected";
 	return { status: callback.httpStatus, verdict };
 };
 

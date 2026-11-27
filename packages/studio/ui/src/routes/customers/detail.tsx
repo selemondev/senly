@@ -50,11 +50,7 @@ import { PAYMENT_INTENT_STATUS_LABELS } from "../payment-intents/format";
 import { PaymentMethodCreateSheet } from "../payment-methods/write";
 import { PAYOUT_STATUS_LABELS } from "../payouts/format";
 import { SUBSCRIPTION_STATUS_LABELS } from "../subscriptions/format";
-import {
-	BalanceAdjustSheet,
-	BalanceHistoryCard,
-	formatBalance,
-} from "./balance";
+import { BalanceAdjustSheet, BalanceHistoryCard } from "./balance";
 import { useDomainClient } from "./client";
 
 import "../domain.css";
@@ -131,7 +127,10 @@ export const CustomerDetailPage = (): ReactElement => {
 	const heading = useRef<HTMLHeadingElement>(null);
 	const writable =
 		detail.error === null && detail.data !== undefined && !handshake.readOnly;
-	const deletable = (detail.data?.customer.balance ?? 0) === 0;
+	const hasBalance = Object.values(detail.data?.customer.balances ?? {}).some(
+		(amount) => amount > 0,
+	);
+	const deletable = !hasBalance;
 	const actions = useMemo<StudioAction[]>(
 		() =>
 			writable
@@ -256,8 +255,8 @@ export const CustomerDetailPage = (): ReactElement => {
 								destructive: true,
 								disabledReason:
 									readOnly ??
-									(customer.balance > 0
-										? `A customer with a balance of ${formatBalance(customer.balance)} cannot be deleted. Debit the balance to ${formatBalance(0)} first.`
+									(hasBalance
+										? "A customer with a non-zero balance cannot be deleted. Debit every currency balance to zero first."
 										: null),
 								onSelect: () => setRemoving(true),
 							},
@@ -321,7 +320,7 @@ export const CustomerDetailPage = (): ReactElement => {
 			<BalanceHistoryCard
 				client={client}
 				customerId={customer.id}
-				balance={customer.balance}
+				balances={customer.balances}
 				enabled={!deleted}
 				actions={
 					<DetailActions
@@ -450,7 +449,7 @@ export const CustomerDetailPage = (): ReactElement => {
 			<BalanceAdjustSheet
 				customerId={customer.id}
 				customerName={name}
-				balance={customer.balance}
+				balances={customer.balances}
 				open={adjusting}
 				onOpenChange={setAdjusting}
 			/>

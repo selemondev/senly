@@ -188,11 +188,11 @@ export const PAYOUT_COLUMNS: ReadonlyArray<DomainColumn<PayoutSummary>> = [
 	},
 	{
 		id: "receipt",
-		header: "M-PESA receipt",
+		header: "Receipt",
 		kind: "id",
 		priority: 3,
 		cell: (payout) => (
-			<IdCell value={payout.providerReference} subject="M-PESA receipt" />
+			<IdCell value={payout.providerReference} subject="receipt" />
 		),
 	},
 	{

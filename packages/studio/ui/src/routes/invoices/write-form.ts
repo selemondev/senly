@@ -1,3 +1,4 @@
+import { publishedCurrencySchema } from "../../../../src/lanes/domain/contract";
 import type {
 	InvoiceCollectionMethod,
 	InvoiceCreateInputDraft,
@@ -50,9 +51,14 @@ export type InvoiceEditValues = {
 
 export type InvoiceFormValues = InvoiceEditValues & {
 	customerId: string | null;
+	currency: string;
 };
 
-export type InvoiceFormErrors = { customer?: string; daysUntilDue?: string };
+export type InvoiceFormErrors = {
+	customer?: string;
+	currency?: string;
+	daysUntilDue?: string;
+};
 
 export type InvoiceCreateVerdict =
 	| { state: "invalid"; errors: InvoiceFormErrors }
@@ -63,11 +69,12 @@ export type InvoiceUpdateVerdict =
 	| { state: "invalid"; errors: InvoiceFormErrors }
 	| { state: "ready"; input: InvoiceUpdateInput };
 
-export const emptyInvoiceForm = (): InvoiceFormValues => ({
+export const emptyInvoiceForm = (currency = ""): InvoiceFormValues => ({
 	collectionMethod: "CHARGE_AUTOMATICALLY",
 	daysUntilDue: DEFAULT_DAYS_UNTIL_DUE,
 	description: "",
 	customerId: null,
+	currency,
 });
 
 const numberOrText = (parsed: number | null, text: string): number | string =>
@@ -84,8 +91,14 @@ const invoiceTrace = (values: InvoiceEditValues): string =>
 
 const EMPTY_INVOICE_TRACE = invoiceTrace(emptyInvoiceForm());
 
-export const invoiceCreateDirty = (values: InvoiceFormValues): boolean =>
-	values.customerId !== null || invoiceTrace(values) !== EMPTY_INVOICE_TRACE;
+export const invoiceCreateDirty = (
+	values: InvoiceFormValues,
+	defaultCurrency = "",
+): boolean =>
+	values.customerId !== null ||
+	values.currency.trim().toUpperCase() !==
+		defaultCurrency.trim().toUpperCase() ||
+	invoiceTrace(values) !== EMPTY_INVOICE_TRACE;
 
 export const validateInvoiceCreate = (
 	values: InvoiceFormValues,
@@ -93,15 +106,23 @@ export const validateInvoiceCreate = (
 	const errors: InvoiceFormErrors = {};
 	const { customerId } = values;
 	if (customerId === null) errors.customer = CUSTOMER_REQUIRED;
+	const parsedCurrency = publishedCurrencySchema.safeParse(
+		values.currency.trim().toUpperCase(),
+	);
+	if (!parsedCurrency.success) errors.currency = "Choose a currency";
 	const sendInvoice = values.collectionMethod === "SEND_INVOICE";
 	const days = sendInvoice ? positiveWhole(values.daysUntilDue) : null;
 	if (sendInvoice && days === null) errors.daysUntilDue = DAYS;
-	if (customerId === null || errors.daysUntilDue !== undefined) {
+	if (
+		customerId === null ||
+		!parsedCurrency.success ||
+		errors.daysUntilDue !== undefined
+	) {
 		return { state: "invalid", errors };
 	}
 	const input: InvoiceCreateInputDraft = {
 		customer_id: customerId,
-		currency: "KES",
+		currency: parsedCurrency.data,
 		collection_method: values.collectionMethod,
 	};
 	if (days !== null) input.days_until_due = days;
@@ -260,14 +281,24 @@ const parseLine = (values: LineFormValues): ParsedLine => {
 
 export const validateLineCreate = (
 	values: LineFormValues,
+	currency: string,
 ): LineCreateVerdict => {
 	const parsed = parseLine(values);
 	if (parsed.state === "invalid") return parsed;
+	const parsedCurrency = publishedCurrencySchema.safeParse(
+		currency.trim().toUpperCase(),
+	);
+	if (!parsedCurrency.success) {
+		return {
+			state: "invalid",
+			errors: { description: "Choose a supported currency" },
+		};
+	}
 	const input: InvoiceLineCreateInputDraft = {
 		description: parsed.description,
 		quantity: parsed.quantity,
 		unit_amount: parsed.unitAmount,
-		currency: "KES",
+		currency: parsedCurrency.data,
 	};
 	if (values.priceId !== null) input.price_id = values.priceId;
 	return { state: "ready", input };

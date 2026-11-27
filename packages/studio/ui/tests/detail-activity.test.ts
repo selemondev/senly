@@ -134,15 +134,15 @@ describe("adapters", () => {
 				{
 					id: "cb_1",
 					createdAt: "2026-03-03T10:00:00.000Z",
-					resultCode: "1032",
+					providerCode: "1032",
 					providerReference: "ws_1",
 				},
-				"STK callback",
+				"Payment callback",
 				status,
 			),
 		).toMatchObject({
 			kind: "callback",
-			detail: "Result code 1032",
+			detail: "Provider code 1032",
 			link: { to: "/callbacks/$id" },
 		});
 	});

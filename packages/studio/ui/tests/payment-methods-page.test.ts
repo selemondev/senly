@@ -113,7 +113,7 @@ describe("payment method state display", () => {
 		expect(PAYMENT_METHOD_STATE_TONES.deleted).toBe("neutral");
 	});
 
-	it("names the Daraja provider M-Pesa", () => {
-		expect(paymentMethodProviderLabel("DARAJA")).toBe("M-Pesa");
+	it("humanizes provider ids from data without hardcoding provider names", () => {
+		expect(paymentMethodProviderLabel("DARAJA")).toBe("Daraja");
 	});
 });

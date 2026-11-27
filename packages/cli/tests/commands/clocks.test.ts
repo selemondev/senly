@@ -108,7 +108,7 @@ describe("clocks group", () => {
 		expect(result.code).toBe(0);
 		expect(result.stderr).toBe("");
 		expect(result.stdout).toContain(
-			"Move test clock time forward and simulate M-PESA outcomes",
+			"Move test clock time forward and simulate payment outcomes",
 		);
 		for (const name of [
 			"create",
@@ -1120,36 +1120,78 @@ describe("clocks outcomes add", () => {
 
 describe("clocks pay", () => {
 	const paid = {
+		network: "mpesa",
 		trans_id: "SIM123",
 		accepted: true,
-		result_code: "0",
+		provider_code: "0",
 		matched: true,
 		invoice_id: "in_1",
 	};
 	const args = [
 		"pay",
 		"clock_1",
-		"--account",
+		"--network",
+		"mpesa",
+		"--reference",
 		"INV-0001",
 		"--amount",
 		"2500",
-		"--phone",
-		"254708000001",
+		"--payer",
+		"+254708000001",
 	];
 
-	it("sends a paybill payment with a numeric amount", async () => {
+	it("posts a simulated transfer to /test_clocks/:id/transfers with numeric amount", async () => {
 		app = await clockApp(() => [200, paid]);
 
-		const result = await run(...args, "--url", app.url, "--json");
+		const result = await run(
+			...args,
+			"--asset",
+			"KES",
+			"--attempt",
+			"pat_1",
+			"--url",
+			app.url,
+			"--json",
+		);
 
 		expect(result.code).toBe(0);
+		expect(routes(app)).toEqual([
+			"POST /api/billing/test_clocks/clock_1/transfers",
+		]);
 		expect(app.requests[0]?.body).toEqual({
+			network: "mpesa",
 			account: "INV-0001",
 			amount: 2500,
-			phone: "+254708000001",
+			payer: "+254708000001",
+			asset: "KES",
+			attempt: "pat_1",
 		});
 		expect(stdoutJson(result)).toEqual({ payment: paid, outcome: "accepted" });
 		expect(result.stderr).toBe("");
+	});
+
+	it("rejects --phone as an unknown flag", async () => {
+		app = await clockApp(() => [200, paid]);
+
+		const result = await run(
+			"pay",
+			"clock_1",
+			"--network",
+			"mpesa",
+			"--reference",
+			"INV-0001",
+			"--amount",
+			"2500",
+			"--phone",
+			"+254708000001",
+			"--url",
+			app.url,
+		);
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain("Unknown option --phone");
+		expect(app.requests).toEqual([]);
 	});
 
 	it("prints the transaction id on stdout and the matched invoice on stderr", async () => {
@@ -1164,7 +1206,7 @@ describe("clocks pay", () => {
 	});
 
 	it("warns on stderr and reports rejected when validation rejects the payment", async () => {
-		const rejected = { ...paid, accepted: false, result_code: "C2B00012" };
+		const rejected = { ...paid, accepted: false, provider_code: "C2B00012" };
 		app = await clockApp(() => [200, rejected]);
 
 		const human = await run(...args, "--url", app.url);
@@ -1173,7 +1215,7 @@ describe("clocks pay", () => {
 		expect(human.code).toBe(0);
 		expect(human.stdout).toBe("SIM123\n");
 		expect(human.stderr).toContain(
-			"Validation rejected the payment with result code C2B00012. No confirmation was sent.",
+			"Validation rejected the transfer with provider code C2B00012. No confirmation was sent.",
 		);
 		expect(stdoutJson(asJson)).toMatchObject({
 			payment: rejected,
@@ -1188,12 +1230,14 @@ describe("clocks pay", () => {
 		const result = await run(
 			"pay",
 			"clock_1",
-			"--account",
+			"--network",
+			"mpesa",
+			"--reference",
 			"INV-0001",
 			"--amount",
 			"12.5",
-			"--phone",
-			"254708000001",
+			"--payer",
+			"+254708000001",
 			"--url",
 			app.url,
 			"--json",
@@ -1232,7 +1276,9 @@ describe("clocks pay", () => {
 		const result = await run("pay", "clock_1");
 
 		expect(result.code).toBe(2);
-		expect(result.stderr).toContain("Missing --account, --amount, --phone");
+		expect(result.stderr).toContain(
+			"Missing --network, --amount, --reference, --payer",
+		);
 	});
 });
 

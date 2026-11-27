@@ -191,12 +191,26 @@ export const NAV_GROUPS: NavGroup[] = [
 				goKey: "W",
 				alsoOwns: ["/webhook-deliveries"],
 			},
+			{
+				id: "reports",
+				label: "Reports",
+				icon: TrendingUpDownIcon,
+				to: "/reports",
+				goKey: "F",
+			},
 		],
 	},
 	{
 		id: "system",
 		label: "System",
 		items: [
+			{
+				id: "providers",
+				label: "Providers",
+				icon: GaugeIcon,
+				to: "/providers",
+				goKey: "H",
+			},
 			{ id: "logs", label: "Logs", icon: HistoryIcon, to: "/logs", goKey: "L" },
 			{
 				id: "test-clocks",

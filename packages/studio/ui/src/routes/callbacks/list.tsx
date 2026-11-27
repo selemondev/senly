@@ -19,10 +19,7 @@ import { RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import {
-	providerCallbackKindSchema,
-	providerCallbackOutcomeSchema,
-} from "../../../../src/lanes/domain/contract";
+import { providerCallbackOutcomeSchema } from "../../../../src/lanes/domain/contract";
 import type {
 	ProviderCallbackListRow,
 	ProviderCallbackObjectType,
@@ -55,6 +52,7 @@ import type { ListFilter } from "../../lib/empty-filter-copy";
 import {
 	useProviderCallback,
 	useProviderCallbackList,
+	useProviderReport,
 } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
@@ -65,13 +63,13 @@ import "./callbacks.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import {
-	CALLBACK_CORRELATION_LABELS,
-	CALLBACK_KIND_LABELS,
+	CALLBACK_CORRELATION_LABEL,
 	CALLBACK_OUTCOME_LABELS,
 	CALLBACK_OUTCOME_TONES,
+	callbackKindLabel,
 	callbackQueryFromSearch,
 	callbackResponseOf,
-	mpesaResultOf,
+	providerResultOf,
 } from "./search";
 import type { CallbacksSearch } from "./search";
 
@@ -79,14 +77,9 @@ const route = getRouteApi("/callbacks/");
 
 const ALL = "__all";
 
-const SEARCH_LABEL = "receipt, CheckoutRequestID or ConversationID";
+const SEARCH_LABEL = "receipt or provider reference";
 
-const SEARCH_PLACEHOLDER = "Receipt, CheckoutRequestID or ConversationID";
-
-const KIND_ITEMS: Record<string, string> = {
-	[ALL]: "All kinds",
-	...CALLBACK_KIND_LABELS,
-};
+const SEARCH_PLACEHOLDER = "Receipt or provider reference";
 
 const HANDLED_ITEMS: Record<string, string> = {
 	[ALL]: "All handled",
@@ -148,7 +141,13 @@ const ObjectCell = ({
 				/>
 			);
 		case "refund":
-			return <IdCell value={object.id} subject="refund" />;
+			return (
+				<LinkedRecordCell
+					link={{ to: "/refunds/$id", params: { id: object.id } }}
+					id={object.id}
+					label={label}
+				/>
+			);
 	}
 };
 
@@ -173,11 +172,18 @@ export const CALLBACK_COLUMNS: ReadonlyArray<
 		),
 	},
 	{
+		id: "provider",
+		header: "Provider",
+		kind: "text",
+		priority: 1,
+		cell: (callback) => providerLabel(callback.provider),
+	},
+	{
 		id: "kind",
 		header: "Kind",
 		kind: "text",
 		priority: 1,
-		cell: (callback) => CALLBACK_KIND_LABELS[callback.kind],
+		cell: (callback) => callbackKindLabel(callback.kind),
 	},
 	{
 		id: "outcome",
@@ -185,7 +191,7 @@ export const CALLBACK_COLUMNS: ReadonlyArray<
 		kind: "status",
 		priority: 1,
 		cell: (callback) => {
-			const result = mpesaResultOf(callback.kind, callback.resultCode);
+			const result = providerResultOf(callback.providerCode);
 			return result === null ? (
 				<EmptyCell />
 			) : (
@@ -201,23 +207,23 @@ export const CALLBACK_COLUMNS: ReadonlyArray<
 		},
 	},
 	{
-		id: "result",
-		header: "Result",
+		id: "providerCode",
+		header: "Provider code",
 		kind: "text",
 		priority: 2,
 		title: (callback) =>
-			[callback.resultCode, callback.resultDescription]
+			[callback.providerCode, callback.resultDescription]
 				.filter((part) => part !== null)
 				.join(" ") || undefined,
 		cell: (callback) =>
-			callback.resultCode === null && callback.resultDescription === null ? (
+			callback.providerCode === null && callback.resultDescription === null ? (
 				<EmptyCell />
 			) : (
 				<span className="domain-cell__clip">
-					{callback.resultCode === null ? null : (
-						<span translate="no">{callback.resultCode}</span>
+					{callback.providerCode === null ? null : (
+						<span translate="no">{callback.providerCode}</span>
 					)}
-					{callback.resultCode !== null && callback.resultDescription !== null
+					{callback.providerCode !== null && callback.resultDescription !== null
 						? " "
 						: null}
 					{callback.resultDescription}
@@ -269,13 +275,13 @@ export const CALLBACK_COLUMNS: ReadonlyArray<
 	},
 	{
 		id: "phone",
-		header: "Phone",
+		header: "Payer",
 		kind: "id",
 		priority: 3,
 		title: (callback) =>
 			callback.phone === null
 				? undefined
-				: "Stored masked: only the last 3 digits are kept",
+				: "Stored masked when the provider masks identifiers",
 		cell: (callback) => <TextCell value={callback.phone} identifier />,
 	},
 	{
@@ -287,32 +293,25 @@ export const CALLBACK_COLUMNS: ReadonlyArray<
 	},
 	{
 		id: "receipt",
-		header: "M-PESA receipt",
+		header: "Receipt",
 		kind: "id",
 		priority: 2,
 		cell: (callback) => (
-			<IdCell value={callback.receiptNumber} subject="M-PESA receipt" />
+			<IdCell value={callback.receiptNumber} subject="receipt" />
 		),
 	},
 	{
 		id: "correlation",
-		header: "Correlation ID",
+		header: "Reference",
 		kind: "id",
 		priority: 3,
-		title: (callback) => CALLBACK_CORRELATION_LABELS[callback.kind],
+		title: () => CALLBACK_CORRELATION_LABEL,
 		cell: (callback) => (
 			<IdCell
 				value={callback.providerReference}
-				subject={CALLBACK_CORRELATION_LABELS[callback.kind]}
+				subject={CALLBACK_CORRELATION_LABEL}
 			/>
 		),
-	},
-	{
-		id: "provider",
-		header: "Provider",
-		kind: "text",
-		priority: 3,
-		cell: (callback) => providerLabel(callback.provider),
 	},
 	{
 		id: "duration",
@@ -389,6 +388,7 @@ export const CallbacksListPage = (): ReactElement => {
 
 	const query = useMemo(() => callbackQueryFromSearch(search), [search]);
 	const list = useProviderCallbackList(client, query);
+	const report = useProviderReport(client);
 	const { refresh, refreshing } = useRefresh(list.refetch);
 
 	const setSearch = (patch: Partial<CallbacksSearch>): void => {
@@ -404,6 +404,28 @@ export const CallbacksListPage = (): ReactElement => {
 	const committed = (search.q ?? "").trim();
 
 	const rows = list.data?.data ?? [];
+	const providerOptions = useMemo(() => {
+		const seen = new Set<string>();
+		for (const entry of report.data?.providers ?? []) {
+			seen.add(entry.name.toUpperCase());
+		}
+		for (const row of rows) {
+			if (row.provider !== "") seen.add(row.provider.toUpperCase());
+		}
+		if (search.provider !== undefined) seen.add(search.provider.toUpperCase());
+		return [...seen].sort();
+	}, [report.data, rows, search.provider]);
+
+	const providerItems = useMemo<Record<string, string>>(
+		() => ({
+			[ALL]: "All providers",
+			...Object.fromEntries(
+				providerOptions.map((name) => [name, providerLabel(name)]),
+			),
+		}),
+		[providerOptions],
+	);
+
 	const pager = cursorPager(search, search.limit, list.data);
 	const rowsRef = useListHotkeys({
 		resource: "callbacks",
@@ -415,11 +437,18 @@ export const CallbacksListPage = (): ReactElement => {
 	if (committed !== "") {
 		filters.push({ kind: "term", label: SEARCH_LABEL, value: committed });
 	}
+	if (search.provider !== undefined) {
+		filters.push({
+			kind: "value",
+			label: "provider",
+			value: providerLabel(search.provider),
+		});
+	}
 	if (search.kind !== undefined) {
 		filters.push({
 			kind: "value",
 			label: "kind",
-			value: CALLBACK_KIND_LABELS[search.kind],
+			value: callbackKindLabel(search.kind),
 		});
 	}
 	if (search.outcome !== undefined) {
@@ -440,6 +469,7 @@ export const CallbacksListPage = (): ReactElement => {
 	const clearFilters = (): void => {
 		box.clear();
 		setSearch({
+			provider: undefined,
 			kind: undefined,
 			outcome: undefined,
 			paymentIntent: undefined,
@@ -508,30 +538,27 @@ export const CallbacksListPage = (): ReactElement => {
 						)}
 					</InputGroup>
 					<Select
-						items={KIND_ITEMS}
-						value={search.kind ?? ALL}
+						items={providerItems}
+						value={search.provider?.toUpperCase() ?? ALL}
 						onValueChange={(next: unknown) => {
 							const value = String(next);
 							setSearch({
-								kind:
-									value === ALL
-										? undefined
-										: providerCallbackKindSchema.parse(value),
+								provider: value === ALL ? undefined : value,
 								...firstPage,
 							});
 						}}
 					>
 						<SelectTrigger
 							className="domain-filter"
-							aria-label="Filter by kind"
+							aria-label="Filter by provider"
 						>
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value={ALL}>{KIND_ITEMS[ALL]}</SelectItem>
-							{providerCallbackKindSchema.options.map((kind) => (
-								<SelectItem key={kind} value={kind}>
-									{CALLBACK_KIND_LABELS[kind]}
+							<SelectItem value={ALL}>{providerItems[ALL]}</SelectItem>
+							{providerOptions.map((provider) => (
+								<SelectItem key={provider} value={provider}>
+									{providerLabel(provider)}
 								</SelectItem>
 							))}
 						</SelectContent>
@@ -650,7 +677,7 @@ export const CallbacksListPage = (): ReactElement => {
 							filtered === null ? (
 								<DomainEmpty
 									title="No callbacks yet"
-									body="STK, C2B, Transaction Status, B2C and Reversal callbacks from M-PESA appear here with their result and how Senly handled them."
+									body="Incoming provider callbacks appear here with their provider code and how Senly handled them."
 								/>
 							) : (
 								<DomainEmpty

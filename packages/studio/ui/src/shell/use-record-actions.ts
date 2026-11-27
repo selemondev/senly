@@ -14,7 +14,7 @@ import { SEARCH_WAIT_MS } from "../lib/search-term";
 import type { StudioAction } from "./action-registry";
 import { useSession } from "./session";
 
-export const RECORD_GROUP = "M-PESA records";
+export const RECORD_GROUP = "Provider records";
 
 const HIT_LABELS: Record<CorrelationHitType, string> = {
 	payment_intent: "Payment intent",
@@ -25,9 +25,9 @@ const HIT_LABELS: Record<CorrelationHitType, string> = {
 };
 
 const FIELD_LABELS: Record<CorrelationField, string> = {
-	checkout_request_id: "CheckoutRequestID",
-	conversation_id: "ConversationID",
-	mpesa_receipt: "M-PESA receipt",
+	checkout_request_id: "Request ID",
+	conversation_id: "Conversation ID",
+	provider_receipt: "Provider receipt",
 	linked: "Linked record",
 };
 

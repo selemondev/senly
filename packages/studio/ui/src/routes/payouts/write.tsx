@@ -22,6 +22,13 @@ import {
 	InputGroupText,
 } from "@senly/ui/input-group";
 import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@senly/ui/select";
+import {
 	Sheet,
 	SheetClose,
 	SheetContent,
@@ -33,11 +40,10 @@ import {
 import { Switch } from "@senly/ui/switch";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import {
-	CUSTOMER_BALANCE_CURRENCY,
 	PAYOUT_DESCRIPTION_MAX,
 	PAYOUT_DESCRIPTION_MIN,
 } from "../../../../src/lanes/domain/contract";
@@ -51,7 +57,9 @@ import { shortId } from "../../lib/domain-format";
 import {
 	useCancelPayout,
 	useCreatePayout,
+	usePayoutBalance,
 	useProcessPayout,
+	useProviderReport,
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
@@ -67,22 +75,52 @@ export const PayoutSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
+	const report = useProviderReport(client);
+	const balance = usePayoutBalance(client, false);
+	const currencies = useMemo(() => {
+		const seen = new Set<string>();
+		for (const currency of report.data?.currencies ?? []) {
+			seen.add(currency.toUpperCase());
+		}
+		for (const account of balance.data?.accounts ?? []) {
+			seen.add(account.currency.toUpperCase());
+		}
+		return [...seen].sort();
+	}, [report.data, balance.data]);
+	const accounts = useMemo(
+		() => [...new Set((balance.data?.accounts ?? []).map((a) => a.name))],
+		[balance.data],
+	);
+	const defaultCurrency = currencies[0] ?? "";
+	const defaultAccount = accounts[0] ?? "";
 	const create = useCreatePayout(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<PayoutFormValues>(() =>
-		emptyPayoutForm(),
+		emptyPayoutForm(defaultCurrency, defaultAccount),
 	);
+	const activeCurrency =
+		values.currency === "" ? defaultCurrency : values.currency;
+	const activeAccount = values.account === "" ? defaultAccount : values.account;
+	const effectiveValues = {
+		...values,
+		currency: activeCurrency,
+		account: activeAccount,
+	};
 	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty: payoutFormDirty(values),
-		values,
+		values: effectiveValues,
 		check: (next) => verdictErrors(validatePayout(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
-		clearForm: () => setValues(emptyPayoutForm()),
+		seed: () => setValues(emptyPayoutForm(defaultCurrency, defaultAccount)),
+		clearForm: () =>
+			setValues(emptyPayoutForm(defaultCurrency, defaultAccount)),
 	});
 	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
+	const currencyId = useId();
+	const accountId = useId();
 	const amountId = useId();
 	const descriptionId = useId();
 
@@ -94,15 +132,17 @@ export const PayoutSheet = ({
 
 	const submit = (): void => {
 		if (pending) return;
-		const verdict = validatePayout(values);
+		const verdict = validatePayout(effectiveValues);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
 			const invalid =
 				verdict.errors.customer !== undefined
 					? "customer"
-					: verdict.errors.amount !== undefined
-						? "amount"
-						: "description";
+					: verdict.errors.currency !== undefined
+						? "currency"
+						: verdict.errors.amount !== undefined
+							? "amount"
+							: "description";
 			body.current?.querySelector<HTMLElement>(`[name="${invalid}"]`)?.focus();
 			return;
 		}
@@ -129,8 +169,8 @@ export const PayoutSheet = ({
 				<SheetHeader>
 					<SheetTitle>Create payout</SheetTitle>
 					<SheetDescription>
-						Pays a customer's phone number from the M-PESA B2C account. The
-						payout stays pending until it is processed.
+						Pays a customer from the selected payout account. The payout stays
+						pending until it is processed.
 					</SheetDescription>
 				</SheetHeader>
 				<div className="customer-sheet__body" ref={body}>
@@ -150,6 +190,68 @@ export const PayoutSheet = ({
 								{errors.customer}
 							</FieldError>
 						</Field>
+						<Field name="currency" invalid={errors.currency !== undefined}>
+							<FieldLabel htmlFor={currencyId}>Currency</FieldLabel>
+							{currencies.length > 0 ? (
+								<Select
+									value={activeCurrency}
+									disabled={pending}
+									onValueChange={(next) => {
+										if (next !== null) update({ currency: next });
+									}}
+								>
+									<SelectTrigger id={currencyId} aria-label="Currency">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{currencies.map((code) => (
+											<SelectItem key={code} value={code}>
+												{code}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							) : (
+								<FieldControl
+									id={currencyId}
+									name="currency"
+									value={activeCurrency}
+									placeholder="ISO currency code"
+									disabled={pending}
+									autoComplete="off"
+									spellCheck={false}
+									onChange={(event: ChangeEvent<HTMLInputElement>) =>
+										update({ currency: event.target.value.toUpperCase() })
+									}
+								/>
+							)}
+							<FieldError match={errors.currency !== undefined}>
+								{errors.currency}
+							</FieldError>
+						</Field>
+						{accounts.length > 0 ? (
+							<Field name="account">
+								<FieldLabel htmlFor={accountId}>Account</FieldLabel>
+								<Select
+									value={activeAccount}
+									disabled={pending}
+									onValueChange={(next) => {
+										if (next !== null) update({ account: next });
+									}}
+								>
+									<SelectTrigger id={accountId} aria-label="Payout account">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{accounts.map((name) => (
+											<SelectItem key={name} value={name}>
+												{name}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</Field>
+						) : null}
 						<Field name="amount" invalid={errors.amount !== undefined}>
 							<FieldLabel htmlFor={amountId}>Amount</FieldLabel>
 							<InputGroup>
@@ -166,11 +268,15 @@ export const PayoutSheet = ({
 										update({ amount: event.target.value })
 									}
 								/>
-								<InputGroupAddon>
-									<InputGroupText>{CUSTOMER_BALANCE_CURRENCY}</InputGroupText>
-								</InputGroupAddon>
+								{activeCurrency === "" ? null : (
+									<InputGroupAddon>
+										<InputGroupText>{activeCurrency}</InputGroupText>
+									</InputGroupAddon>
+								)}
 							</InputGroup>
-							<FieldDescription>Whole shillings only.</FieldDescription>
+							<FieldDescription>
+								Enter the amount in major currency units.
+							</FieldDescription>
 							<FieldError match={errors.amount !== undefined}>
 								{errors.amount}
 							</FieldError>
@@ -274,8 +380,8 @@ export const PayoutProcessDialog = ({
 				<AlertDialogHeader>
 					<AlertDialogTitle>{`Send ${amount} to ${payout.phoneNumber}?`}</AlertDialogTitle>
 					<AlertDialogDescription>
-						M-PESA pays this amount from the B2C account to the phone number. A
-						processed payout can no longer be canceled.
+						The provider sends this amount from the payout account to the
+						recipient. A processed payout can no longer be canceled.
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>
