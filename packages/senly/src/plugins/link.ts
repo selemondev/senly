@@ -317,6 +317,7 @@ const buildPluginContext = <Options extends SenlyOptions>(
 		appName: ctx.appName,
 		baseURL: ctx.baseURL,
 		version: ctx.version,
+		secret: ctx.secret,
 		options: ctx.options,
 		adapter: ctx.adapter as unknown as DBAdapter,
 		internalAdapter: ctx.internalAdapter as unknown as InternalAdapter,

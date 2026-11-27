@@ -798,6 +798,44 @@
                   "additionalProperties": false
                 },
                 "description": "Files rewritten or to rewrite"
+              },
+              "notices": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "codemod": {
+                      "type": "string",
+                      "description": "Codemod ID"
+                    },
+                    "level": {
+                      "enum": [
+                        "info",
+                        "warn"
+                      ]
+                    },
+                    "file": {
+                      "type": "string",
+                      "description": "File path"
+                    },
+                    "line": {
+                      "type": "number",
+                      "description": "1-based line number"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "Follow-up instruction or warning"
+                    }
+                  },
+                  "required": [
+                    "codemod",
+                    "level",
+                    "file",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Follow-up instructions and warnings reported by codemods"
               }
             },
             "required": [
@@ -805,7 +843,8 @@
               "to",
               "dryRun",
               "releases",
-              "files"
+              "files",
+              "notices"
             ],
             "additionalProperties": false
           },

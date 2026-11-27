@@ -120,6 +120,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			queried.length = 0;
 			pullQueries.length = 0;
 			vi.stubEnv("NODE_ENV", "test");
+			vi.stubEnv("SENLY_WEBHOOK_SECRET", SECRET);
 			vi.stubEnv("SENLY_STUDIO", undefined);
 			stubDarajaCollectEnv(SHORT_CODE);
 			vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", TOKEN_SECRET);
@@ -170,7 +171,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const senly = createSenly({
 				appName: "inactive-callbacks",
 				baseURL: BASE_URL,
-				secret: SECRET,
 				database: () => h.db.adapter,
 				redis: ioRedisAdapter({ client: client as never }),
 				trustedIpHeaders: ["x-real-ip"],

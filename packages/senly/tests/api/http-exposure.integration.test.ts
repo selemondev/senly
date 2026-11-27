@@ -28,6 +28,7 @@ const DEV_BEARER = `Bearer ${tunnelEventsToken(SECRET)}`;
 const ENV_OVERRIDES: Record<string, string | undefined> = {
 	NODE_ENV: "test",
 	SENLY_STUDIO: undefined,
+	SENLY_WEBHOOK_SECRET: SECRET,
 	DARAJA_CONSUMER_KEY: "test-consumer-key",
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
@@ -62,7 +63,6 @@ describe.skipIf(unavailable !== null)(
 			senly = createSenly<SenlyOptions>({
 				appName: "http-exposure",
 				baseURL: BASE_URL,
-				secret: SECRET,
 				version: DEFAULT_VERSION,
 				database: () => database.adapter,
 				redis: ioRedisAdapter({ client }),

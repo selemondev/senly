@@ -1,9 +1,11 @@
 import { SecretInOptionsError } from "@senly/errors";
-import type { LogDrainRecord } from "@senly/logger";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { createPaymentContext } from "@/core/context/create-payment-context";
 import { initSenly } from "@/core/init/base";
+import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
+import { partialFake } from "@/test-support/partial-fake";
 
 const RUNTIME = Symbol.for("senly.runtime");
 const VALID_SECRET = `whsec_${Buffer.alloc(32, 7).toString("base64")}`;
@@ -155,23 +157,95 @@ describe("createSenly option guard", () => {
 		).not.toThrow();
 	});
 
-	test("the secret option starts and warns once with SENLY_WEBHOOK_SECRET", async () => {
+	test("the secret option is refused with SECRET_IN_OPTIONS naming SENLY_WEBHOOK_SECRET without printing its value", () => {
 		vi.stubEnv("SENLY_WEBHOOK_SECRET", "");
-		const records: LogDrainRecord[] = [];
-		const logger = {
-			drain: (batch: LogDrainRecord[]) => {
-				records.push(...batch);
-			},
-		};
-		start({ secret: VALID_SECRET, logger });
-		const billing = start({ secret: VALID_SECRET, logger });
-		await billing.logger.flush();
+		const error = refusalOf({ secret: "x" });
 
-		const warnings =
-			JSON.stringify(records.map((record) => record.event)).split(
-				"The secret option in createSenly is deprecated. Set SENLY_WEBHOOK_SECRET",
-			).length - 1;
-		expect(warnings).toBe(1);
+		expect(error.errorCode).toBe("SECRET_IN_OPTIONS");
+		expect(error.statusCode).toBe(500);
+		expect(error.details).toEqual({
+			path: "secret",
+			reason: "secret_name",
+			env: "SENLY_WEBHOOK_SECRET",
+		});
+		expect(error.context).toEqual({
+			path: "secret",
+			reason: "secret_name",
+			env: "SENLY_WEBHOOK_SECRET",
+		});
+		expect(error.message).toBe(
+			"The createSenly option secret holds a secret. Set SENLY_WEBHOOK_SECRET in the environment and remove secret from createSenly, then restart the server.",
+		);
+		expect(error.message).not.toContain('"x"');
+		expect(error.message).not.toMatch(/\bx\b/);
+		expect(JSON.stringify(error.context)).not.toContain("x");
+		expect(JSON.stringify(error.details)).not.toContain("x");
+	});
+
+	test.each([
+		["empty string", ""],
+		["undefined", undefined],
+	])(
+		"a secret option set to %s is also refused with SECRET_IN_OPTIONS",
+		(_label, value) => {
+			const error = refusalOf({ secret: value });
+
+			expect(error.errorCode).toBe("SECRET_IN_OPTIONS");
+			expect(error.details).toEqual({
+				path: "secret",
+				reason: "secret_name",
+				env: "SENLY_WEBHOOK_SECRET",
+			});
+			expect(error.context).toEqual(error.details);
+		},
+	);
+
+	test("createPaymentContext directly refuses options containing secret without printing its value", async () => {
+		const passedSecret = "whsec_direct_context_secret_never_print";
+		let caught: unknown;
+		try {
+			await createPaymentContext(
+				partialFake<DBAdapter<SenlyOptions>>({
+					id: "stub",
+					findMany: async () => [],
+				}),
+				Object.assign(
+					partialFake<SenlyOptions>({
+						database: partialFake<SenlyOptions["database"]>({}),
+						redis: partialFake<SenlyOptions["redis"]>({}),
+						baseURL: "http://localhost:3000",
+					}),
+					{ secret: passedSecret },
+				),
+			);
+		} catch (error) {
+			caught = error;
+		}
+		expect(caught).toBeInstanceOf(SecretInOptionsError);
+		if (!(caught instanceof SecretInOptionsError)) {
+			throw new Error("Expected SecretInOptionsError");
+		}
+		expect(caught.errorCode).toBe("SECRET_IN_OPTIONS");
+		expect(caught.details.env).toBe("SENLY_WEBHOOK_SECRET");
+		expect(caught.context).toEqual(caught.details);
+		expect(caught.message).not.toContain(passedSecret);
+	});
+
+	test("the secret option never leaks an arbitrary secret string in message or context", () => {
+		const passedSecret = "whsec_secret_value_should_never_appear_918273";
+		const error = refusalOf({ secret: passedSecret });
+
+		expect(error.errorCode).toBe("SECRET_IN_OPTIONS");
+		expect(error.details).toEqual({
+			path: "secret",
+			reason: "secret_name",
+			env: "SENLY_WEBHOOK_SECRET",
+		});
+		expect(error.context).toEqual(error.details);
+		expect(error.message).toContain("SENLY_WEBHOOK_SECRET");
+		expect(error.message).not.toContain(passedSecret);
+		expect(JSON.stringify(error.context)).not.toContain(passedSecret);
+		expect(JSON.stringify(error.details)).not.toContain(passedSecret);
 	});
 
 	test("accepts tax.vatBasis 'accrual' and 'cash' at startup", () => {

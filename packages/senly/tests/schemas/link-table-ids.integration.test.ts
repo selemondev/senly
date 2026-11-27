@@ -31,6 +31,7 @@ describeIntegration.each(bindings)(
 	(_binding, bind) => {
 		const savedStudio = process.env.SENLY_STUDIO;
 		const savedNodeEnv = process.env.NODE_ENV;
+		const savedSecret = process.env.SENLY_WEBHOOK_SECRET;
 
 		let database: TestDatabase;
 		let redis: TestRedis;
@@ -40,6 +41,8 @@ describeIntegration.each(bindings)(
 		beforeAll(async () => {
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
+			process.env.SENLY_WEBHOOK_SECRET =
+				"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
 
 			database = await createTestDatabase();
 			redis = await createTestRedis();
@@ -54,8 +57,6 @@ describeIntegration.each(bindings)(
 			senly = createSenly<SenlyOptions>({
 				appName: "link-table-ids-test",
 				baseURL: "http://127.0.0.1:0",
-				secret:
-					"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 				version: DEFAULT_VERSION,
 				database: bind(database),
 				// SAFETY: ioredis' overloaded signatures satisfy the adapter's
@@ -79,6 +80,8 @@ describeIntegration.each(bindings)(
 			else process.env.SENLY_STUDIO = savedStudio;
 			if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
 			else process.env.NODE_ENV = savedNodeEnv;
+			if (savedSecret === undefined) delete process.env.SENLY_WEBHOOK_SECRET;
+			else process.env.SENLY_WEBHOOK_SECRET = savedSecret;
 		}, 120_000);
 
 		beforeEach(async () => {

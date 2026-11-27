@@ -196,6 +196,10 @@ describe.skipIf(skipReason !== null)(
 		};
 
 		beforeAll(async () => {
+			vi.stubEnv(
+				"SENLY_WEBHOOK_SECRET",
+				"test-instance-secret-0123456789abcdef",
+			);
 			stubDarajaCollectEnv();
 			await loadBullmq();
 			database = await createTestDatabase();
@@ -239,7 +243,6 @@ describe.skipIf(skipReason !== null)(
 					baseURL: "https://api.acme.test",
 					basePath: "/api/billing",
 					version: DEFAULT_VERSION,
-					secret: "test-instance-secret-0123456789abcdef",
 					redis: ioRedisAdapter({ client: redisClient }),
 					testClocks: true,
 					rateLimit: { enabled: false },
@@ -840,7 +843,6 @@ describe.skipIf(skipReason !== null)(
 					baseURL: "https://api.acme.test",
 					basePath: "/api/billing",
 					version: DEFAULT_VERSION,
-					secret: "test-instance-secret-0123456789abcdef",
 					redis: ioRedisAdapter({ client: redisClient }),
 					rateLimit: { enabled: false },
 				}),

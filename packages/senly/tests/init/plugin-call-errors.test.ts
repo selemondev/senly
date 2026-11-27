@@ -20,6 +20,10 @@ const refund = createSenlyEndpoint(
 
 describe("plugin calls through the instance", () => {
 	beforeEach(() => {
+		vi.stubEnv(
+			"SENLY_WEBHOOK_SECRET",
+			"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
+		);
 		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
 		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
@@ -35,7 +39,6 @@ describe("plugin calls through the instance", () => {
 		const options = {
 			database: {},
 			redis: {},
-			secret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
 			baseURL: "http://localhost:3000",
 			plugins: [{ id: "shop", endpoints: () => ({}) }],
 		} as unknown as SenlyOptions;

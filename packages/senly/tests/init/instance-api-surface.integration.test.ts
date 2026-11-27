@@ -44,6 +44,10 @@ describeIntegration("instance in-process api surface", () => {
 	beforeAll(async () => {
 		process.env.SENLY_STUDIO = "1";
 		process.env.NODE_ENV = "development";
+		vi.stubEnv(
+			"SENLY_WEBHOOK_SECRET",
+			"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
+		);
 		stubDarajaCollectEnv();
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
@@ -61,8 +65,6 @@ describeIntegration("instance in-process api surface", () => {
 		senly = createSenly<SenlyOptions>({
 			appName: "instance-api-surface-test",
 			baseURL: "http://127.0.0.1:0",
-			secret:
-				"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 			version: DEFAULT_VERSION,
 			database: () => database.adapter,
 			redis: ioRedisAdapter({ client }),
