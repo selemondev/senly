@@ -4,7 +4,6 @@ import {
 	ApiError,
 	CHECKOUT_PROMPT_PENDING_GUIDANCE,
 	CHECKOUT_SESSION_NOT_PAYABLE_REASONS,
-	checkoutSessionNotPayableGuidance,
 	customerPaymentMessage,
 	IdempotencyKeyRequiredError,
 } from "@senly/errors";
@@ -50,7 +49,14 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { replayedBody } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { readTrackedDiscountRedemptionIds } from "@/core/checkout/alternate-currencies";
 import {
+	withCheckoutChargeSnapshot,
+	withoutCheckoutChargeSnapshot,
+} from "@/core/checkout/charge-snapshot";
+import {
+	checkoutRefusal,
+	closedSessionRefusal,
 	expireOpenCheckoutSession,
 	isCheckoutSessionOpen,
 } from "@/core/checkout/expire-session";
@@ -72,8 +78,11 @@ import {
 	runCheckoutSubscriptionEffects,
 	startCheckoutSubscription,
 } from "@/core/checkout/subscription-checkout";
+import { withSupersededPaymentIntent } from "@/core/checkout/superseded-payment-intents";
+import { switchCheckoutSessionCurrency } from "@/core/checkout/switch-currency";
 import { createCheckoutSessionRecord } from "@/core/checkout/visitor-session";
-import { now, nowUnix, runWithClock } from "@/core/context/clock";
+import { now, nowUnix, realClock, runWithClock } from "@/core/context/clock";
+import { internalMetadataOf } from "@/core/db/adapters/internal/responses/billing";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
@@ -129,7 +138,9 @@ import {
 	CheckoutSessionExpireRequestSchema,
 	CheckoutSessionListRequestSchema,
 	CheckoutSessionRetrieveRequestSchema,
+	CheckoutSessionSwitchCurrencyRequestSchema,
 	checkoutSessionLineItemListRequestSchema,
+	PUBLISHED_CURRENCIES,
 	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -158,6 +169,8 @@ const checkoutSessionExample = {
 	id: "cs_01923f3a-7c2e-7000-8000-000000000060",
 	object: "checkout_session",
 	mode: "PAYMENT",
+	currency: PUBLISHED_CURRENCY,
+	alternate_currencies: [],
 	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
 	customer_email: "amina.wanjiru@example.co.ke",
 	public_token: "cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE",
@@ -220,6 +233,7 @@ const checkoutSessionPublicExample = {
 		},
 	],
 	currency: PUBLISHED_CURRENCY,
+	alternate_currencies: [],
 	amount_subtotal: 300_000,
 	amount_tax: 48_000,
 	amount_total: 348_000,
@@ -274,6 +288,13 @@ const changedPromotionCodeRefusal = () =>
 		409,
 	);
 
+const changedCurrencyRefusal = () =>
+	new ApiError(
+		"The checkout session's currency changed while the payment was starting; read the session again and pay.",
+		"CHECKOUT_SESSION_CHANGED",
+		409,
+	);
+
 const discountStackKey = (
 	session: Pick<CheckoutSessionResponse, "discounts">,
 ) => session.discounts.map((entry) => entry.discount_id).join(",");
@@ -288,56 +309,6 @@ const refuseChangedPromotionCode = (
 	) {
 		throw changedPromotionCodeRefusal();
 	}
-};
-
-const checkoutRefusal = (
-	refused: Parameters<typeof checkoutSessionNotPayableGuidance>[0],
-	message: string,
-	status: 400 | 409 | 410,
-	code = "CHECKOUT_SESSION_NOT_PAYABLE",
-	extra: Record<string, unknown> = {},
-): ApiError => {
-	const error = new ApiError(message, code, status, {
-		reason: refused.reason,
-		...extra,
-	});
-	error.guidance = checkoutSessionNotPayableGuidance(refused);
-	return error;
-};
-
-const closedSessionRefusal = (
-	session: {
-		status: string;
-		expires_at: number;
-		updated_at: number | null;
-	} | null,
-): ApiError => {
-	if (session?.status === CheckoutSessionStatus.COMPLETE) {
-		return checkoutRefusal(
-			{ reason: "complete" },
-			"This checkout session is already paid.",
-			410,
-		);
-	}
-	if (session && !isCheckoutSessionOpen(session)) {
-		const expiredAt =
-			session.status === CheckoutSessionStatus.EXPIRED
-				? Math.min(session.updated_at ?? session.expires_at, session.expires_at)
-				: session.expires_at;
-		const at = new Date(expiredAt * 1000);
-		return checkoutRefusal(
-			{ reason: "expired", expiredAt: at },
-			`This checkout session expired at ${at.toISOString()}.`,
-			410,
-			"CHECKOUT_SESSION_NOT_PAYABLE",
-			{ expired_at: expiredAt },
-		);
-	}
-	return checkoutRefusal(
-		{ reason: "not_open" },
-		"This checkout session is no longer open.",
-		410,
-	);
 };
 
 const linesChargedAtCheckout = (
@@ -467,6 +438,7 @@ const buildPublicSession = async (
 			};
 		}),
 		currency,
+		alternate_currencies: session.alternate_currencies,
 		amount_subtotal: totals.subtotal,
 		amount_discount: totals.discount,
 		amount_tax: totals.tax,
@@ -574,6 +546,12 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											description:
 												"The mode of the checkout session. 'PAYMENT' for one-time purchases, 'SUBSCRIPTION' for recurring billing.",
 										},
+										currency: {
+											type: "string",
+											enum: [...PUBLISHED_CURRENCIES],
+											description:
+												"Optional currency for the checkout session. Defaults to the currency shared by all line item prices.",
+										},
 										customer_id: publicIdOpenApi("cus", {
 											description:
 												"The customer for this session. Pass exactly one of customer_id or customer_email.",
@@ -657,6 +635,12 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											description:
 												"Trial days for the subscription a SUBSCRIPTION session starts, in place of the first price's trial. A session with a trial completes without a payment.",
 										},
+										days_until_due: {
+											type: "integer",
+											minimum: 1,
+											description:
+												"Days until invoice due date for a SEND_INVOICE subscription started from a SUBSCRIPTION checkout session. Defaults to 7.",
+										},
 										allow_promotion_codes: {
 											type: "boolean",
 											description:
@@ -737,6 +721,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											"PRODUCT_NOT_ACTIVE",
 											"PRICE_TYPE_MISMATCH",
 											"PRICE_BILLING_INTERVAL_MISMATCH",
+											"CURRENCY_MISMATCH",
 											"CHECKOUT_SESSION_TRIAL_NOT_ALLOWED",
 											"CHECKOUT_SESSION_CUSTOMER_REQUIRED",
 										],
@@ -814,6 +799,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				metadata,
 				checkout,
 				trial_period_days,
+				days_until_due,
 				allow_promotion_codes,
 				expires_in_minutes,
 				discounts,
@@ -845,6 +831,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				metadata: metadata ?? null,
 				checkout: checkout ?? null,
 				trial_period_days: trial_period_days ?? null,
+				days_until_due: days_until_due ?? null,
 				allow_promotion_codes: allow_promotion_codes ?? false,
 				expires_in_minutes: expires_in_minutes ?? null,
 				discounts: discounts ?? null,
@@ -870,6 +857,17 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 					"CHECKOUT_SESSION_TRIAL_NOT_ALLOWED",
 					400,
 					{ param: "trial_period_days" },
+				);
+			}
+			if (
+				days_until_due !== undefined &&
+				mode !== CheckoutSessionMode.SUBSCRIPTION
+			) {
+				throw new ApiError(
+					"days_until_due applies only to SUBSCRIPTION checkout sessions",
+					"VALIDATION_ERROR",
+					400,
+					{ param: "days_until_due" },
 				);
 			}
 			if (payment_method_id && !customer_id) {
@@ -921,6 +919,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				async () => {
 					const subscriptionPrices = new Set<string>();
 					let subscriptionCadence: string | null = null;
+					let implicitCurrency: Currency | null = null;
 					let sessionCurrency: Currency | null = currency ?? null;
 					for (const item of line_items ?? []) {
 						const price = await ctx.context.internalAdapter.findPriceById(
@@ -983,6 +982,20 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 								);
 							}
 							subscriptionPrices.add(price.id);
+						}
+						if (currency === undefined) {
+							if (
+								implicitCurrency !== null &&
+								implicitCurrency !== price.currency
+							) {
+								throw new ApiError(
+									`Price '${item.price_id}' uses currency ${price.currency}, which does not match ${implicitCurrency}; pass currency explicitly or use prices in the same currency.`,
+									"CURRENCY_MISMATCH",
+									400,
+									{ param: "line_items", currency: price.currency },
+								);
+							}
+							implicitCurrency = price.currency;
 						}
 						const targetCurrency = sessionCurrency ?? price.currency;
 						sessionCurrency = targetCurrency;
@@ -1082,6 +1095,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							payment_method_id,
 							allow_promotion_codes: allow_promotion_codes ?? false,
 							trial_period_days: trial_period_days ?? null,
+							days_until_due: days_until_due ?? null,
 							expires_in_minutes: expires_in_minutes ?? null,
 							discount_id: presetDiscountIds[0] ?? null,
 							additional_discount_ids: presetDiscountIds.slice(1),
@@ -1465,6 +1479,11 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						internalAdapter,
 						session,
 					);
+					const ownedRedemptionIds = readTrackedDiscountRedemptionIds(
+						await internalAdapter.findCheckoutSessionInternalMetadata(
+							stripPrefix(session.id),
+						),
+					);
 					const stacking = resolveDiscountStacking(ctx.context.options);
 					const {
 						net: netAmount,
@@ -1481,6 +1500,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 									discounts: sessionDiscounts,
 									customer_id: session.customer_id,
 									subscription_id: session.subscription_id,
+									owned_redemption_ids: ownedRedemptionIds,
 									lines,
 									lineTax: lineTaxCalculator(ctx.context.options),
 									stacking,
@@ -1508,6 +1528,12 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							const current = await internalAdapter.findCheckoutSessionById(
 								session.id,
 							);
+							if (
+								current?.status === CheckoutSessionStatus.OPEN &&
+								current.currency !== session.currency
+							) {
+								throw changedCurrencyRefusal();
+							}
 							if (
 								current?.status === CheckoutSessionStatus.OPEN &&
 								discountStackKey(current) !== discountStackKey(session)
@@ -1668,6 +1694,9 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								if (current?.status !== CheckoutSessionStatus.OPEN) {
 									throw closedSessionRefusal(current);
 								}
+								if (current.currency !== session.currency) {
+									throw changedCurrencyRefusal();
+								}
 								if (discountStackKey(current) !== discountStackKey(session)) {
 									throw changedPromotionCodeRefusal();
 								}
@@ -1676,7 +1705,11 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						}
 						const startedSubscriptionId = subscriptionId;
 						type SubscriptionCharge =
-							| { kind: "complete"; session: CheckoutSessionResponse | null }
+							| {
+									kind: "complete";
+									session: CheckoutSessionResponse | null;
+									superseded: CanceledInvoicePaymentIntent[];
+							  }
 							| {
 									kind: "charge";
 									paymentIntent: typeof createdPaymentIntent;
@@ -1692,14 +1725,84 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								{
 									requireTransaction: true,
 									execute: async (): Promise<SubscriptionCharge> => {
+										const cancelUnconfirmedSwitchIntent = async (): Promise<
+											CanceledInvoicePaymentIntent[]
+										> => {
+											if (!session.payment_intent_id) return [];
+											const prior = await internalAdapter.findPaymentIntentById(
+												session.payment_intent_id,
+											);
+											if (
+												!prior ||
+												prior.invoice_id !== null ||
+												prior.status !==
+													PaymentIntentStatus.REQUIRES_CONFIRMATION
+											) {
+												return [];
+											}
+											const priorAttempts =
+												await internalAdapter.lockPaymentAttemptsForIntent(
+													prior.id,
+												);
+											const priorPayer =
+												await internalAdapter.findPaymentIntentPayer(prior.id);
+											if (
+												priorAttempts.length > 0 ||
+												priorPayer?.phone_number !== null ||
+												priorPayer?.provider !== null
+											) {
+												return [];
+											}
+											const canceled =
+												await cancelUnsentPaymentIntentInTransaction(
+													ctx.context,
+													prior,
+													{
+														apiVersion: ctx.context.version,
+														requestId: writer.requestId,
+														audit: {
+															actor_type: AuditActor.API,
+															metadata: { request_id: writer.requestId },
+														},
+													},
+													"payment_superseded",
+												);
+											if (!canceled) return [];
+											const priorMeta =
+												await internalAdapter.findCheckoutSessionInternalMetadata(
+													stripPrefix(session.id),
+												);
+											await getAdapterOperations(ctx.context.adapter).update(
+												"checkout_sessions",
+												[
+													{ field: "id", value: stripPrefix(session.id) },
+													{
+														field: "payment_intent_id",
+														value: stripPrefix(prior.id),
+													},
+												],
+												{
+													payment_intent_id: null,
+													internal_metadata: withoutCheckoutChargeSnapshot(
+														withSupersededPaymentIntent(priorMeta, prior.id),
+													),
+												},
+											);
+											return [canceled];
+										};
 										if (!pushPromptSession) {
+											const superseded = await cancelUnconfirmedSwitchIntent();
+											const done =
+												await internalAdapter.completeOpenCheckoutSession(
+													session.id,
+													nowUnix(),
+													undefined,
+													session.currency,
+												);
 											return {
 												kind: "complete",
-												session:
-													await internalAdapter.completeOpenCheckoutSession(
-														session.id,
-														nowUnix(),
-													),
+												session: done,
+												superseded,
 											};
 										}
 										const invoice = await findCheckoutSubscriptionInvoiceDue(
@@ -1721,13 +1824,17 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 													409,
 												);
 											}
+											const superseded = await cancelUnconfirmedSwitchIntent();
 											return {
 												kind: "complete",
 												session:
 													await internalAdapter.completeOpenCheckoutSession(
 														session.id,
 														nowUnix(),
+														undefined,
+														session.currency,
 													),
+												superseded,
 											};
 										}
 										await internalAdapter.lockInvoiceWithOwners(invoice.id);
@@ -1755,7 +1862,10 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 												PaymentIntentStatus.REQUIRES_CONFIRMATION,
 										);
 										let reusable: (typeof openIntents)[number] | undefined;
-										const superseded: CanceledInvoicePaymentIntent[] = [];
+										const superseded: CanceledInvoicePaymentIntent[] =
+											await cancelUnconfirmedSwitchIntent();
+										const expectedPaymentIntentId =
+											superseded.length > 0 ? null : session.payment_intent_id;
 										for (const candidate of openIntents) {
 											if (
 												!reusable &&
@@ -1790,11 +1900,11 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 											await internalAdapter.updatePaymentIntent(reusable.id, {
 												phone_number: phoneNumber,
 											});
-											if (session.payment_intent_id !== reusable.id) {
+											if (expectedPaymentIntentId !== reusable.id) {
 												const linked =
 													await internalAdapter.linkCheckoutSessionPaymentIntent(
 														session.id,
-														session.payment_intent_id,
+														expectedPaymentIntentId,
 														session.discounts.map((entry) => entry.discount_id),
 														reusable.id,
 														{
@@ -1803,6 +1913,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 															tax_amount: chargedTax,
 															discount_amount: invoice.discount,
 														},
+														session.currency,
 													);
 												if (!linked) throw new PaymentAttemptSuperseded();
 											} else {
@@ -1813,6 +1924,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 												if (
 													currentSession?.status !==
 														CheckoutSessionStatus.OPEN ||
+													currentSession.currency !== session.currency ||
 													discountStackKey(currentSession) !==
 														discountStackKey(session)
 												) {
@@ -1854,7 +1966,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 										const linked =
 											await internalAdapter.linkCheckoutSessionPaymentIntent(
 												session.id,
-												session.payment_intent_id,
+												expectedPaymentIntentId,
 												session.discounts.map((entry) => entry.discount_id),
 												paymentIntent.id,
 												{
@@ -1863,6 +1975,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 													tax_amount: chargedTax,
 													discount_amount: invoice.discount,
 												},
+												session.currency,
 											);
 										if (!linked) throw new PaymentAttemptSuperseded();
 										return {
@@ -1909,7 +2022,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								},
 							);
 							charge = result;
-							if (result.kind === "charge" && result.superseded.length > 0) {
+							if (result.superseded.length > 0) {
 								await runCanceledInvoicePaymentIntentEffects(
 									ctx.context,
 									result.superseded,
@@ -1918,9 +2031,16 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							}
 							if (result.kind === "complete") {
 								if (!result.session) {
-									throw closedSessionRefusal(
-										await internalAdapter.findCheckoutSessionById(session.id),
+									const current = await internalAdapter.findCheckoutSessionById(
+										session.id,
 									);
+									if (
+										current?.status === CheckoutSessionStatus.OPEN &&
+										current.currency !== session.currency
+									) {
+										throw changedCurrencyRefusal();
+									}
+									throw closedSessionRefusal(current);
 								}
 								const completedSession = result.session;
 								await runPostCommitEffects(ctx, {
@@ -1959,6 +2079,9 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							if (current?.status !== CheckoutSessionStatus.OPEN) {
 								throw closedSessionRefusal(current);
 							}
+							if (current.currency !== session.currency) {
+								throw changedCurrencyRefusal();
+							}
 							refuseChangedPromotionCode(session, current);
 							return pendingResponse();
 						}
@@ -1970,12 +2093,126 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 					} else {
 						const lineCurrency = parseCurrency(lines[0]?.currency ?? "");
 						paymentRoute = await confirmRoute(amount, lineCurrency);
+						const paymentRequestId =
+							ctx.context.requestId ?? `checkout:${session.id}`;
 						try {
 							const { result } = await atomicStateChange(
 								ctx.context.adapter,
 								internalAdapter,
 								{
-									execute: async () => {
+									execute: async (): Promise<{
+										paymentIntent: Awaited<
+											ReturnType<typeof internalAdapter.createPaymentIntent>
+										>;
+										created: boolean;
+										canceled: CanceledInvoicePaymentIntent | null;
+									}> => {
+										let canceledPrior: CanceledInvoicePaymentIntent | null =
+											null;
+										if (session.payment_intent_id) {
+											const prior = await internalAdapter.findPaymentIntentById(
+												session.payment_intent_id,
+											);
+											if (
+												prior?.status ===
+												PaymentIntentStatus.REQUIRES_CONFIRMATION
+											) {
+												await internalAdapter.lockPaymentIntent(prior.id);
+												const priorAttempts =
+													await internalAdapter.lockPaymentAttemptsForIntent(
+														prior.id,
+													);
+												const priorPayer =
+													await internalAdapter.findPaymentIntentPayer(
+														prior.id,
+													);
+												const lockedPrior =
+													await internalAdapter.findPaymentIntentById(prior.id);
+												const isUnconfirmedSwitchIntent =
+													lockedPrior?.status ===
+														PaymentIntentStatus.REQUIRES_CONFIRMATION &&
+													priorAttempts.length === 0 &&
+													priorPayer?.phone_number === null &&
+													priorPayer?.provider === null;
+												if (isUnconfirmedSwitchIntent && lockedPrior) {
+													if (
+														lockedPrior.amount === amount &&
+														lockedPrior.currency === lineCurrency
+													) {
+														await internalAdapter.updatePaymentIntent(
+															lockedPrior.id,
+															{ phone_number: phoneNumber },
+														);
+														const currentMeta =
+															await internalAdapter.findCheckoutSessionInternalMetadata(
+																stripPrefix(session.id),
+															);
+														const checked = await getAdapterOperations(
+															ctx.context.adapter,
+														).update(
+															"checkout_sessions",
+															[
+																{
+																	field: "id",
+																	value: stripPrefix(session.id),
+																},
+																{
+																	field: "status",
+																	value: CheckoutSessionStatus.OPEN,
+																},
+																{ field: "currency", value: lineCurrency },
+																{
+																	field: "payment_intent_id",
+																	value: stripPrefix(lockedPrior.id),
+																},
+																{
+																	field: "discount_id",
+																	value: session.discount_id
+																		? stripPrefix(session.discount_id)
+																		: null,
+																},
+															],
+															{
+																internal_metadata: withCheckoutChargeSnapshot(
+																	currentMeta,
+																	{
+																		payment_intent_id: lockedPrior.id,
+																		net_amount: netAmount,
+																		tax_amount: taxAmount,
+																		discount_amount: discountAmount,
+																		discounts: appliedDiscounts,
+																	},
+																),
+															},
+														);
+														if (!checked) throw new PaymentAttemptSuperseded();
+														const refreshed =
+															(await internalAdapter.findPaymentIntentById(
+																lockedPrior.id,
+															)) ?? lockedPrior;
+														return {
+															paymentIntent: refreshed,
+															created: false,
+															canceled: null,
+														};
+													}
+													canceledPrior =
+														await cancelUnsentPaymentIntentInTransaction(
+															ctx.context,
+															lockedPrior,
+															{
+																apiVersion: ctx.context.version,
+																requestId: paymentRequestId,
+																audit: {
+																	actor_type: AuditActor.API,
+																	metadata: { request_id: paymentRequestId },
+																},
+															},
+															"payment_superseded",
+														);
+												}
+											}
+										}
 										const paymentIntent =
 											await internalAdapter.createPaymentIntent({
 												amount,
@@ -2003,37 +2240,53 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 													discount_amount: discountAmount,
 													discounts: appliedDiscounts,
 												},
+												lineCurrency,
 											);
 										if (!linked) throw new PaymentAttemptSuperseded();
 
-										return paymentIntent;
+										return {
+											paymentIntent,
+											created: true,
+											canceled: canceledPrior,
+										};
 									},
-									event: (paymentIntent) => ({
-										type: EventsEnum.PAYMENT_INTENT_CREATED,
-										data: { payment_intent: paymentIntent },
-										object_type: "payment_intent",
-										object_id: paymentIntent.id,
-										api_version: ctx.context.version,
-										request_id: ctx.context.requestId,
-										idempotency_key: generateEventIdempotencyKey(
-											EventsEnum.PAYMENT_INTENT_CREATED,
-											paymentIntent.id,
-										),
-									}),
-									afterEvent: async ({ result: paymentIntent, event }) => {
+									event: (outcome) =>
+										outcome.created
+											? {
+													type: EventsEnum.PAYMENT_INTENT_CREATED,
+													data: { payment_intent: outcome.paymentIntent },
+													object_type: "payment_intent",
+													object_id: outcome.paymentIntent.id,
+													api_version: ctx.context.version,
+													request_id: ctx.context.requestId,
+													idempotency_key: generateEventIdempotencyKey(
+														EventsEnum.PAYMENT_INTENT_CREATED,
+														outcome.paymentIntent.id,
+													),
+												}
+											: null,
+									afterEvent: async ({ result: outcome, event }) => {
+										if (!outcome.created) return;
 										await internalAdapter.createAuditLog({
 											action: AuditAction.CREATE,
 											actor_type: AuditActor.API,
 											object_type: "payment_intent",
-											object_id: paymentIntent.id,
-											changes: { after: paymentIntent },
+											object_id: outcome.paymentIntent.id,
+											changes: { after: outcome.paymentIntent },
 											api_version: event.api_version,
 											metadata: { request_id: ctx.context.requestId },
 										});
 									},
 								},
 							);
-							createdPaymentIntent = result;
+							if (result.canceled) {
+								await runCanceledInvoicePaymentIntentEffects(
+									ctx.context,
+									[result.canceled],
+									"payment_superseded",
+								);
+							}
+							createdPaymentIntent = result.paymentIntent;
 						} catch (error) {
 							if (!(error instanceof PaymentAttemptSuperseded)) throw error;
 							const current = await internalAdapter.findCheckoutSessionById(
@@ -2041,6 +2294,9 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							);
 							if (current?.status !== CheckoutSessionStatus.OPEN) {
 								throw closedSessionRefusal(current);
+							}
+							if (current.currency !== session.currency) {
+								throw changedCurrencyRefusal();
 							}
 							refuseChangedPromotionCode(session, current);
 							const winner = current.payment_intent_id
@@ -2770,18 +3026,54 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 						...keptDiscounts,
 						{ discount, discount_code_id: discountCodeId },
 					];
+					const ownedRedemptionIds = readTrackedDiscountRedemptionIds(
+						await internalAdapter.findCheckoutSessionInternalMetadata(
+							stripPrefix(session.id),
+						),
+					);
+					const chargedLines = linesChargedAtCheckout(session, lines);
+					let discountedTotals: Awaited<
+						ReturnType<typeof resolveCheckoutDiscounts>
+					>;
 					try {
-						await resolveCheckoutDiscounts(
+						const validatedTotals = await resolveCheckoutDiscounts(
 							ctx.context.adapter,
 							internalAdapter,
 							{
 								discounts: nextDiscounts,
 								customer_id: session.customer_id,
 								subscription_id: session.subscription_id,
+								owned_redemption_ids: ownedRedemptionIds,
 								lines,
+								lineTax: lineTaxCalculator(ctx.context.options),
 								stacking,
 							},
 						);
+						discountedTotals = chargedLines.some(
+							(line) => line.price_amount > 0,
+						)
+							? await resolveCheckoutDiscounts(
+									ctx.context.adapter,
+									internalAdapter,
+									{
+										discounts: nextDiscounts,
+										customer_id: session.customer_id,
+										subscription_id: session.subscription_id,
+										owned_redemption_ids: ownedRedemptionIds,
+										lines: chargedLines,
+										lineTax: lineTaxCalculator(ctx.context.options),
+										stacking,
+									},
+								)
+							: {
+									...validatedTotals,
+									subtotal: 0,
+									discount: 0,
+									net: 0,
+									tax: 0,
+									total: 0,
+									discounts: [],
+								};
 					} catch (error) {
 						if (
 							error instanceof ApiError &&
@@ -2792,18 +3084,138 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 						throw error;
 					}
 
+					const discountRequestId =
+						ctx.context.requestId ?? `checkout:${session.id}`;
+					let canceledIntent: CanceledInvoicePaymentIntent | null = null;
 					const { result: updated, event } = await atomicStateChange(
 						ctx.context.adapter,
 						internalAdapter,
 						{
 							execute: async () => {
-								const changed = await getAdapterOperations(
-									ctx.context.adapter,
-								).update(
+								const ops = getAdapterOperations(ctx.context.adapter);
+								const rawSessionId = stripPrefix(session.id);
+								const [lockedSession] = await ops.findMany(
+									"checkout_sessions",
+									[{ field: "id", value: rawSessionId }],
+									{ limit: 1, lock: "update" },
+								);
+								if (
+									!lockedSession ||
+									lockedSession.status !== CheckoutSessionStatus.OPEN ||
+									lockedSession.currency !== session.currency ||
+									lockedSession.subscription_id !== null ||
+									(lockedSession.payment_intent_id ?? null) !==
+										(session.payment_intent_id
+											? stripPrefix(session.payment_intent_id)
+											: null)
+								) {
+									throw new ApiError(
+										"This checkout session changed while the code was applied; read it again and retry.",
+										"CHECKOUT_SESSION_CHANGED",
+										409,
+									);
+								}
+								let nextPaymentIntentId: string | null =
+									lockedSession.payment_intent_id;
+								let nextInternalMetadata = internalMetadataOf(lockedSession);
+								if (session.payment_intent_id) {
+									await internalAdapter.lockPaymentIntent(
+										session.payment_intent_id,
+									);
+									const attempts =
+										await internalAdapter.lockPaymentAttemptsForIntent(
+											session.payment_intent_id,
+										);
+									const lockedIntent =
+										await internalAdapter.findPaymentIntentById(
+											session.payment_intent_id,
+										);
+									const lockedPayer =
+										await internalAdapter.findPaymentIntentPayer(
+											session.payment_intent_id,
+										);
+									if (
+										lockedIntent &&
+										(await isPaymentAttemptOpen(
+											internalAdapter,
+											lockedIntent,
+											now().getTime(),
+										))
+									) {
+										throw new ApiError(
+											"A payment for this checkout session is in progress.",
+											"PAYMENT_IN_PROGRESS",
+											409,
+										);
+									}
+									const isUnconfirmedSwitchIntent =
+										lockedIntent?.status ===
+											PaymentIntentStatus.REQUIRES_CONFIRMATION &&
+										attempts.length === 0 &&
+										lockedPayer?.phone_number === null &&
+										lockedPayer?.provider === null;
+									if (isUnconfirmedSwitchIntent && lockedIntent) {
+										if (discountedTotals.total > 0) {
+											await ops.update(
+												"payment_intents",
+												[
+													{
+														field: "id",
+														value: stripPrefix(lockedIntent.id),
+													},
+													{
+														field: "status",
+														value: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+													},
+												],
+												{
+													amount: discountedTotals.total,
+													updated_at: realClock.now(),
+												},
+											);
+											nextInternalMetadata = withCheckoutChargeSnapshot(
+												nextInternalMetadata,
+												{
+													payment_intent_id: lockedIntent.id,
+													net_amount: discountedTotals.net,
+													tax_amount: discountedTotals.tax,
+													discount_amount: discountedTotals.discount,
+													discounts: discountedTotals.discounts.filter(
+														(entry) => entry.amount > 0,
+													),
+												},
+											);
+										} else {
+											canceledIntent =
+												await cancelUnsentPaymentIntentInTransaction(
+													ctx.context,
+													lockedIntent,
+													{
+														apiVersion: ctx.context.version,
+														requestId: discountRequestId,
+														audit: {
+															actor_type: AuditActor.API,
+															metadata: { request_id: discountRequestId },
+														},
+													},
+													"invoice_amount_reduced",
+												);
+											nextPaymentIntentId = null;
+											nextInternalMetadata = withoutCheckoutChargeSnapshot(
+												withSupersededPaymentIntent(
+													nextInternalMetadata,
+													lockedIntent.id,
+												),
+											);
+										}
+									}
+								}
+								const changed = await ops.update(
 									"checkout_sessions",
 									[
-										{ field: "id", value: stripPrefix(session.id) },
+										{ field: "id", value: rawSessionId },
 										{ field: "status", value: CheckoutSessionStatus.OPEN },
+										{ field: "currency", value: session.currency },
 										{
 											field: "payment_intent_id",
 											value: session.payment_intent_id
@@ -2823,6 +3235,8 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 												discount_code_id: entry.discount_code_id,
 											})),
 										),
+										payment_intent_id: nextPaymentIntentId,
+										internal_metadata: nextInternalMetadata,
 									},
 								);
 								const next = changed
@@ -2879,11 +3293,131 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 					);
 					await releasePromotionCodeAttempt(attempt, ctx.context.logger);
 
+					if (canceledIntent) {
+						await runCanceledInvoicePaymentIntentEffects(
+							ctx.context,
+							[canceledIntent],
+							"invoice_amount_reduced",
+						);
+					}
+
 					await runPostCommitEffects(ctx, {
 						event,
 						scope: "checkout.session.discount",
 					});
 
+					return ctx.json(await buildPublicSession(ctx.context, updated), {
+						status: 200,
+					});
+				},
+			);
+		},
+	);
+
+export const switchCheckoutSessionCurrencyByPublicToken = (
+	rateLimiter: RateLimiters,
+) =>
+	createPaymentEndpoint(
+		"/checkout/sessions/public/:token/currency",
+		{
+			method: "POST",
+			operationId: "switchCheckoutSessionCurrencyByToken",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			body: CheckoutSessionSwitchCurrencyRequestSchema,
+			metadata: {
+				public: true,
+				openapi: openapi({
+					summary: "Switch checkout session currency by token",
+					tags: ["Checkout Sessions"],
+					description:
+						"Switch an open checkout session to one of its alternate_currencies. Refuses once a payment receipt exists or a push prompt is in flight, caps switches at 4 per session, supersedes receipt-less payer transfers while keeping their match keys quarantined, cancels the previous unpaid intent and creates a new REQUIRES_CONFIRMATION payment intent in the target currency.",
+					parameters: [
+						{
+							name: "token",
+							in: "path",
+							required: true,
+							schema: { type: "string" },
+						},
+					],
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									properties: {
+										currency: {
+											type: "string",
+											description:
+												"Target 3-letter ISO currency code from alternate_currencies (or the current currency for a no-op).",
+										},
+									},
+									required: ["currency"],
+								},
+								example: { currency: PUBLISHED_CURRENCY },
+							},
+						},
+					},
+					responses: {
+						"200": {
+							description: "Checkout session currency updated",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										$ref: "#/components/schemas/CheckoutSessionPublicResponse",
+									},
+									example: checkoutSessionPublicExample,
+								},
+							},
+						},
+						"400": checkoutSessionErrorResponse(
+							"Invalid request body or target currency not offered in alternate_currencies",
+							["VALIDATION_ERROR", "INVALID_JSON", "CURRENCY_MISMATCH"],
+						),
+						"403": originForbiddenResponse,
+						"404": checkoutSessionErrorResponse("Checkout session not found", [
+							"CHECKOUT_SESSION_NOT_FOUND",
+						]),
+						"409": checkoutSessionErrorResponse(
+							"A payment is already in progress or has a receipt, or the session reached the 4-switch limit",
+							["transaction_in_progress", "CURRENCY_SWITCH_LIMIT_EXCEEDED"],
+						),
+						"410": checkoutSessionErrorResponse(
+							"The session is already paid, expired or no longer open; context.reason names which",
+							["CHECKOUT_SESSION_NOT_PAYABLE"],
+							checkoutRefusalContextOpenApi,
+						),
+						"415": unsupportedMediaTypeResponse,
+						"429": rateLimitResponse,
+						"500": transactionalInternalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const { token } = ctx.params;
+			const { internalAdapter } = ctx.context;
+			const session =
+				await internalAdapter.findCheckoutSessionByPublicToken(token);
+			if (!session) {
+				throw new ApiError(
+					"No checkout session found for this link.",
+					"CHECKOUT_SESSION_NOT_FOUND",
+					404,
+				);
+			}
+
+			return await runWithClock(
+				await resolveRowClock(internalAdapter, session.test_clock_id),
+				async () => {
+					const { session: updated } = await switchCheckoutSessionCurrency(
+						ctx,
+						{
+							sessionId: session.id,
+							targetCurrency: ctx.body.currency,
+						},
+					);
 					return ctx.json(await buildPublicSession(ctx.context, updated), {
 						status: 200,
 					});

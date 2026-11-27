@@ -47,6 +47,8 @@ import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import type { InvoicePaymentOutcome } from "@/core/invoices/settle-invoice";
 import {
+	findSupersededCheckoutSessionForIntent,
+	refundPaymentForSupersededCheckoutSession,
 	resumeAutomaticRefund,
 	runInvoicePaymentEffects,
 } from "@/core/invoices/settle-invoice";
@@ -1219,10 +1221,18 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 					};
 				}
 
+				const supersededCheckout =
+					paymentIntent.status === PaymentIntentStatus.CANCELED &&
+					(await findSupersededCheckoutSessionForIntent(
+						ctx.context.internalAdapter,
+						paymentIntent,
+					)) !== null;
+
 				if (
-					!C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES.includes(
+					(!C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES.includes(
 						paymentIntent.status,
-					) ||
+					) &&
+						!supersededCheckout) ||
 					!isOnAmountStep(result.callback.transaction_amount, step) ||
 					quantizeToAmountStep(paymentIntent.amount, step) !==
 						result.callback.transaction_amount
@@ -1253,7 +1263,9 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 				const transitioned =
 					await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 						paymentIntent.id,
-						C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES,
+						supersededCheckout
+							? [PaymentIntentStatus.CANCELED]
+							: C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES,
 						{
 							status: PaymentIntentStatus.SUCCEEDED,
 							completed_at: new Date(result.callback.transaction_at * 1000),
@@ -1541,6 +1553,18 @@ const settleMatchedDarajaC2BPayment = async (
 				DARAJA_PROVIDER_ACCOUNT_ID,
 			);
 		} else if (confirmation.paymentIntent) {
+			await refundPaymentForSupersededCheckoutSession(
+				ctx.context,
+				ctx.context.internalAdapter,
+				ctx.context.adapter,
+				confirmation.paymentIntent,
+				{
+					apiVersion: ctx.context.version,
+					requestId: `c2b:${result.callback.transaction_id}`,
+					providerAccountId: DARAJA_PROVIDER_ACCOUNT_ID,
+					provider: "DARAJA",
+				},
+			);
 			await resumeAutomaticRefund(
 				ctx.context,
 				ctx.context.internalAdapter,

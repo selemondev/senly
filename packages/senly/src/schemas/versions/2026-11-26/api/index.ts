@@ -153,6 +153,8 @@ export {
 	CheckoutSessionResponseSchema,
 	type CheckoutSessionRetrieveRequest,
 	CheckoutSessionRetrieveRequestSchema,
+	type CheckoutSessionSwitchCurrencyRequest,
+	CheckoutSessionSwitchCurrencyRequestSchema,
 } from "./checkout-session.schema";
 export {
 	type CheckoutSessionLineItemCreateRequest,

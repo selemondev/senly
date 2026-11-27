@@ -102,6 +102,7 @@ import {
 	payCheckoutSessionByPublicToken,
 	retrieveCheckoutSession,
 	retrieveCheckoutSessionByPublicToken,
+	switchCheckoutSessionCurrencyByPublicToken,
 } from "./routes/checkout-sessions";
 import {
 	createCreditNote,
@@ -583,6 +584,8 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 				retrieveByPublicToken:
 					retrieveCheckoutSessionByPublicToken(rateLimiters),
 				payByPublicToken: payCheckoutSessionByPublicToken(rateLimiters),
+				switchCurrencyByPublicToken:
+					switchCheckoutSessionCurrencyByPublicToken(rateLimiters),
 				applyDiscountByPublicToken:
 					applyCheckoutSessionDiscountByPublicToken(rateLimiters),
 				list: listCheckoutSessions(rateLimiters),

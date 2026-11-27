@@ -73,6 +73,7 @@ import {
 } from "@/core/benefits/grant-service";
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
+import { readTrackedDiscountRedemptionIds } from "@/core/checkout/alternate-currencies";
 import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { readCheckoutEntitledBenefits } from "@/core/checkout/entitled-benefits";
 import { findProductIdsForLineItems } from "@/core/checkout/line-item-products";
@@ -2892,12 +2893,16 @@ const settlePaymentCallback = async (
 					internalAdapter,
 					{
 						execute: async () => {
-							const chargeSnapshot = readCheckoutChargeSnapshot(
+							const internalMetadata =
 								await internalAdapter.findCheckoutSessionInternalMetadata(
 									stripPrefix(checkoutSession.id),
-								),
+								);
+							const chargeSnapshot = readCheckoutChargeSnapshot(
+								internalMetadata,
 								data.payment_intent_id,
 							);
+							const ownedRedemptionIds =
+								readTrackedDiscountRedemptionIds(internalMetadata);
 							const chargedDiscounts =
 								checkoutSession.mode === CheckoutSessionMode.PAYMENT
 									? (chargeSnapshot?.discounts ?? [])
@@ -2916,6 +2921,7 @@ const settlePaymentCallback = async (
 										discount_id: entry.discount_id,
 										customer_id: checkoutSession.customer_id,
 										discount_code_id: entry.discount_code_id,
+										owned_redemption_ids: ownedRedemptionIds,
 									});
 									if (!claimed) break;
 								}
@@ -2945,6 +2951,8 @@ const settlePaymentCallback = async (
 								await internalAdapter.completeOpenCheckoutSession(
 									stripPrefix(checkoutSession.id),
 									completedAt,
+									undefined,
+									checkoutSession.currency,
 								);
 							if (completed) {
 								for (const entry of chargedDiscounts) {
@@ -3288,6 +3296,7 @@ const settlePaymentCallback = async (
 					apiVersion,
 					requestId: `cb:${data.provider_transaction_id}`,
 					providerAccountId: data.provider_account_id,
+					provider: data.provider,
 				},
 			);
 		}

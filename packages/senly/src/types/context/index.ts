@@ -927,6 +927,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		expected_discount_ids: readonly string[],
 		payment_intent_id: string,
 		charge_snapshot: CheckoutChargeSnapshot,
+		expected_currency?: Currency,
 	): Promise<CheckoutSessionResponse | null>;
 	priceCheckoutSessionLineItems(
 		session_id: string,
@@ -938,6 +939,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		session_id: string,
 		completed_at: number,
 		expected_discount_ids?: readonly string[],
+		expected_currency?: Currency,
 	): Promise<CheckoutSessionResponse | null>;
 	recordCheckoutEntitledBenefits(
 		session_id: string,
