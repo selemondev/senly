@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { ApiError } from "@senly/errors";
 import { createWorkerLog } from "@senly/logger";
 import {
 	canTransitionProviderRequest,
@@ -10,17 +11,22 @@ import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_i
 import { payoutLifecycle } from "@senly/machines/payout/payout.transition.machine";
 import { refundLifecycle } from "@senly/machines/refund/refund.transition.machine";
 import {
+	AuditAction,
+	AuditActor,
 	EventsEnum,
 	money,
 	PaymentIntentStatus,
 	PayoutStatus,
 	RefundStatus,
+	Transaction,
+	TransactionStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
 import * as z from "zod";
 
 import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webhooks";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { PROVIDER_CALL_SETTINGS } from "@/core/circuit-breaker/provider-call-policy";
 import { runWithTransaction } from "@/core/context";
@@ -30,12 +36,30 @@ import {
 	realClock,
 	runWithClock,
 } from "@/core/context/clock";
-import { runCustomerBalanceEffects } from "@/core/customer-balance";
-import { stripPrefix } from "@/core/db/utils";
+import {
+	BALANCE_FUNDING_INTENT_KIND,
+	creditBalance,
+	lockCustomer,
+	runCustomerBalanceEffects,
+} from "@/core/customer-balance";
+import {
+	attemptNextAction,
+	formatNextAction,
+} from "@/core/db/adapters/internal/responses/billing";
+import { getAdapterOperations } from "@/core/db/hooks";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { refundPaymentForSupersededCheckoutSession } from "@/core/invoices/settle-invoice";
 import { fromBaseUnits, toBaseUnits } from "@/core/payments/asset-amount";
-import { isLivePaymentAttempt } from "@/core/payments/attempts/attempt-rounds";
+import {
+	isLivePaymentAttempt,
+	settleUnsolicitedAttempt,
+} from "@/core/payments/attempts/attempt-rounds";
+import {
+	allocateReservationOffset,
+	summarizeGroupOffsets,
+} from "@/core/payments/attempts/offset-allocator";
 import { movePaymentAttempt } from "@/core/payments/attempts/status";
+import { matchKeyQuarantineMs } from "@/core/payments/attempts/windows";
 import {
 	type AttemptFlow,
 	networkCurrency,
@@ -44,16 +68,23 @@ import {
 	type ProviderNetwork,
 	type StoredFacts,
 	type TransferFact,
+	transferReceiptKey,
 } from "@/core/payments/contract";
+import { BALANCE_FUNDING_SUCCEEDABLE_STATUSES } from "@/core/payments/credit-payment-receipt";
 import {
 	bookDuplicateSuccess,
 	runDuplicateSuccessEffects,
 } from "@/core/payments/duplicate-success";
 import { ingestObservedTransfers } from "@/core/payments/inbound/observed-transfer";
+import { ledgerNetwork } from "@/core/payments/ledger-network";
+import { amountMatchKey } from "@/core/payments/match-keys";
+import {
+	providerAmountStep,
+	quantizeToAmountStep,
+} from "@/core/payments/money-scale";
 import {
 	CURSOR_EXPIRY_LAG_MS,
 	DROPPED_RECEIPT_WATCH_GRACE_MS,
-	MATCH_KEY_QUARANTINE_MS,
 	NETWORK_CHECK_HEALTHY_EVERY_MS,
 	NETWORK_CHECK_UNHEALTHY_EVERY_MS,
 	RECEIPT_RECHECK_AFTER_MS,
@@ -63,11 +94,13 @@ import {
 	getOptionalRedis,
 	hasWorkerHeartbeat,
 } from "@/core/payments/observe/worker-heartbeat";
+import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
 import type { NetworkOwner } from "@/core/payments/payment-method-router";
 import {
 	paymentErrorForOwner,
 	providerResultError,
 } from "@/core/payments/provider-errors";
+import { recordReceiptAllocation } from "@/core/payments/receipt-allocations";
 import {
 	assertConfirmedSettleCheck,
 	countSettleCheck,
@@ -78,6 +111,7 @@ import { settleReceipt } from "@/core/payments/settle-receipt";
 import { emitPayoutLifecycle } from "@/core/payouts/lifecycle";
 import { returnPayoutBalance } from "@/core/payouts/payout-balance";
 import { applyPayoutCheckOutcome } from "@/core/payouts/result";
+import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import type { EventResponse, PaymentIntentResponse } from "@/core/schemas";
 import {
 	dunningPolicyOf,
@@ -95,6 +129,7 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type {
 	AttemptCheckJobData,
 	AttemptExpireJobData,
+	AttemptRemainderJobData,
 	AttemptSendJobData,
 	InternalQueues,
 	NetworkCheckJobData,
@@ -115,6 +150,7 @@ import { UNRESOLVABLE_NETWORK_DELAY_MS } from "../constant";
 import {
 	attemptCheckJobId,
 	enqueueAttemptCheckJob,
+	enqueueAttemptRemainderJob,
 	enqueueReceiptVerifyJob,
 	payoutCheckJobId,
 	receiptRecheckJobId,
@@ -163,6 +199,260 @@ const TERMINAL_PAYOUT_STATUSES: ReadonlySet<PayoutStatus> = new Set([
 ]);
 
 const MAX_CHECK_STEPS = 24;
+
+const heldReceiptIdsSchema = z
+	.looseObject({
+		held_receipt_ids: z.array(z.string().min(1)).catch([]),
+	})
+	.catch({ held_receipt_ids: [] });
+
+const rawMatchKeysSchema = z
+	.looseObject({
+		match_keys: z.array(z.string().min(1)).catch([]),
+	})
+	.catch({ match_keys: [] });
+
+const isSettledPaymentAttempt = (
+	attempt: Pick<PaymentAttemptRecord, "status">,
+): boolean =>
+	attempt.status === "SUCCEEDED" || attempt.status === "SUCCEEDED_LATE";
+
+const catalogProviderOrUndefined = (provider: string): string | undefined =>
+	PROVIDER_CATALOG.some((entry) => entry.adapterId === provider)
+		? provider
+		: undefined;
+
+const allocateCaptureAcrossReceipts = (
+	receipts: readonly Pick<PaymentReceiptRecord, "id" | "amount">[],
+	totalMinorAmount: number,
+): { receiptId: string; amount: number }[] => {
+	if (receipts.length === 0 || totalMinorAmount <= 0) return [];
+	const allocations: { receiptId: string; amount: number }[] = [];
+	let remaining = totalMinorAmount;
+	for (const receipt of receipts) {
+		if (remaining <= 0) break;
+		const share = Math.min(Number(receipt.amount), remaining);
+		if (share <= 0) continue;
+		allocations.push({ receiptId: receipt.id, amount: share });
+		remaining -= share;
+	}
+	if (remaining > 0 && allocations.length > 0) {
+		allocations[allocations.length - 1]!.amount += remaining;
+	}
+	return allocations;
+};
+
+const creditHeldReceiptToCustomerBalance = async (
+	deps: Pick<
+		NeutralJobDependencies,
+		"context" | "adapter" | "internalAdapter" | "apiVersion"
+	>,
+	input: {
+		receipt: PaymentReceiptRecord;
+		intent: PaymentIntentResponse;
+		attempt: PaymentAttemptRecord;
+		currentTime: Date;
+		requestId: string;
+	},
+): Promise<{
+	paymentIntent: PaymentIntentResponse;
+	events: readonly EventResponse[];
+} | null> => {
+	const { context, adapter, internalAdapter, apiVersion } = deps;
+	const { receipt, intent, attempt, currentTime, requestId } = input;
+	if (receipt.amount <= 0) return null;
+	return runWithTransaction(
+		adapter,
+		async () => {
+			const ops = getAdapterOperations(adapter);
+			const rawReceiptId = stripPrefix(receipt.id);
+			const [lockedRow] = await ops.findMany(
+				"payment_receipts",
+				[{ field: "id", value: rawReceiptId }],
+				{ limit: 1, lock: "update" },
+			);
+			if (
+				!lockedRow ||
+				lockedRow.status !== "HELD" ||
+				lockedRow.payment_intent_id !== null
+			) {
+				return null;
+			}
+			const lockedAmount = Number(lockedRow.amount);
+			if (lockedAmount <= 0) return null;
+			await lockCustomer(adapter, intent.customer_id);
+			const publicReceiptId = addPrefix("payment_receipts", lockedRow.id);
+			const created = await internalAdapter.createPaymentIntent(
+				{
+					amount: lockedAmount,
+					currency: intent.currency,
+					phone_number:
+						phoneNumberOfPayer(lockedRow) ??
+						lockedRow.normalized_payer_phone_number ??
+						undefined,
+					customer_id: intent.customer_id,
+					provider: catalogProviderOrUndefined(lockedRow.provider),
+					description: `Held part payment ${lockedRow.provider_transaction_id} kept as customer balance for expired payment intent ${intent.id}`,
+					metadata: {
+						kind: BALANCE_FUNDING_INTENT_KIND,
+						expired_payment_intent_id: intent.id,
+						expired_attempt_id: attempt.id,
+						payment_receipt_id: publicReceiptId,
+					},
+				},
+				{ receivedPayment: true },
+			);
+			const transitioned =
+				await internalAdapter.updatePaymentIntentStatusIfCurrent(
+					created.id,
+					BALANCE_FUNDING_SUCCEEDABLE_STATUSES,
+					{
+						status: PaymentIntentStatus.SUCCEEDED,
+						completed_at: currentTime,
+					},
+				);
+			if (!transitioned) {
+				throw new Error(
+					`Held-receipt balance-funding intent ${created.id} left REQUIRES_CONFIRMATION before succeeding`,
+				);
+			}
+			const assetAmountRaw = String(lockedRow.asset_amount ?? "");
+			const parsedAssetAmount = /^\d+$/.test(assetAmountRaw)
+				? BigInt(assetAmountRaw)
+				: undefined;
+			const fundingAttempt = await settleUnsolicitedAttempt(
+				{ adapter, internalAdapter },
+				transitioned,
+				lockedRow.provider_transaction_id,
+				publicReceiptId,
+				{
+					provider: lockedRow.provider,
+					network: lockedRow.network,
+					account: lockedRow.receiver_account_id,
+					assetId: lockedRow.asset_id,
+					assetSymbol: attempt.asset_symbol,
+					assetDecimals: attempt.asset_decimals,
+					assetAmount: parsedAssetAmount,
+					providerMetadata: {
+						provider_receipt_number: lockedRow.provider_transaction_id,
+						payment_receipt_id: publicReceiptId,
+					},
+				},
+			);
+			const paymentIntent =
+				(await internalAdapter.findPaymentIntentById(created.id)) ??
+				transitioned;
+			const transaction = await internalAdapter.createTransaction({
+				customer_id: paymentIntent.customer_id,
+				payment_intent_id: paymentIntent.id,
+				amount: paymentIntent.amount,
+				currency: paymentIntent.currency,
+				type: Transaction.PAYMENT,
+				status: TransactionStatus.COMPLETED,
+				provider: lockedRow.provider,
+				provider_reference: lockedRow.provider_transaction_id,
+				description: `Held part payment ${lockedRow.provider_transaction_id} for expired payment intent ${intent.id}`,
+			});
+			const transactionEvent = await internalAdapter.createEvent({
+				type: EventsEnum.TRANSACTION_CREATED,
+				data: { transaction },
+				object_type: "transaction",
+				object_id: transaction.id,
+				api_version: apiVersion,
+				request_id: requestId,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.TRANSACTION_CREATED,
+					`${lockedRow.provider}:${lockedRow.provider_transaction_id}`,
+				),
+			});
+			const step = providerAmountStep(
+				context.paymentRegistry?.router(),
+				lockedRow.provider,
+				paymentIntent.currency,
+			);
+			const clearingAmount = quantizeToAmountStep(paymentIntent.amount, step);
+			const occurredAt =
+				lockedRow.occurred_at instanceof Date
+					? lockedRow.occurred_at
+					: currentTime;
+			const credit = await creditBalance(
+				internalAdapter,
+				adapter,
+				{
+					customerId: paymentIntent.customer_id,
+					type: "PAYMENT_RECEIPT",
+					amount: paymentIntent.amount,
+					currency: paymentIntent.currency,
+					paymentReceiptId: publicReceiptId,
+					paymentIntentId: paymentIntent.id,
+					transactionId: transaction.id,
+					fundedByProvider: ledgerNetwork(lockedRow.provider),
+					settlementStep: step,
+					effectiveAt: occurredAt,
+					postedAt: currentTime,
+					description: `Held part payment ${lockedRow.provider_transaction_id} kept as customer balance`,
+				},
+				{ apiVersion, requestId },
+			);
+			await internalAdapter.updatePaymentReceipt(lockedRow.id, {
+				payment_intent_id: paymentIntent.id,
+				transaction_record_id: transaction.id,
+				settled_at: currentTime,
+				settled_amount: clearingAmount,
+				status: "SETTLED",
+			});
+			await recordReceiptAllocation(adapter, {
+				receiptId: lockedRow.id,
+				paymentIntentId: paymentIntent.id,
+				attemptId: fundingAttempt?.id ?? null,
+				amount: clearingAmount,
+				currency: paymentIntent.currency,
+				settledAt: currentTime,
+			});
+			const intentCreatedEvent = await internalAdapter.createEvent({
+				type: EventsEnum.PAYMENT_INTENT_CREATED,
+				data: { payment_intent: paymentIntent },
+				object_type: "payment_intent",
+				object_id: paymentIntent.id,
+				api_version: apiVersion,
+				request_id: requestId,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.PAYMENT_INTENT_CREATED,
+					paymentIntent.id,
+				),
+			});
+			const intentSucceededEvent = await internalAdapter.createEvent({
+				type: EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+				data: { payment_intent: paymentIntent },
+				object_type: "payment_intent",
+				object_id: paymentIntent.id,
+				api_version: apiVersion,
+				request_id: requestId,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+					paymentIntent.id,
+				),
+			});
+			await internalAdapter.createAuditLog({
+				action: AuditAction.CREATE,
+				actor_type: AuditActor.SYSTEM,
+				object_type: "payment_intent",
+				object_id: paymentIntent.id,
+				changes: { after: paymentIntent },
+				api_version: apiVersion,
+				metadata: { request_id: requestId, expired_attempt_id: attempt.id },
+			});
+			const events: EventResponse[] = [
+				intentCreatedEvent,
+				intentSucceededEvent,
+				transactionEvent,
+			];
+			if (credit.event) events.push(credit.event);
+			return { paymentIntent, events };
+		},
+		{ requireTransaction: true },
+	);
+};
 
 export type DelayableJob = Pick<
 	Job,
@@ -867,34 +1157,48 @@ const matchAndSettleVerifiedReceipt = async (
 	currentTime: Date,
 	requestId: string,
 	transaction?: string | null,
+	matchKeys?: readonly string[],
 ): Promise<{ matched: boolean; paymentIntentId: string | null }> => {
 	const { context, adapter, internalAdapter, apiVersion } = deps;
 	const existingRaw = { ...rawPayloadSchema.parse(receipt.raw_payload) };
 	delete existingRaw.verification;
 	const settledTransaction =
 		transaction?.trim() || extractTransactionId(receipt.raw_payload);
+	const asset = assetForNetwork(owner.network, receipt.asset_id);
 
 	let targetIntentId: string | null = receipt.payment_intent_id;
 	let matchedAttempt: PaymentAttemptRecord | null = null;
 	let matchedInvoiceId: string | null = receipt.matched_invoice_id;
 
 	if (!targetIntentId && internalAdapter.findHeldPaymentAttemptMatchKey) {
-		const heldKey = await internalAdapter.findHeldPaymentAttemptMatchKey(
-			receipt.provider,
-			receipt.network,
-			receipt.payment_reference,
-		);
-		if (heldKey) {
+		const candidateKeys = [
+			...new Set(
+				[
+					...(matchKeys ?? []),
+					...rawMatchKeysSchema.parse(receipt.raw_payload).match_keys,
+					receipt.payment_reference,
+				].filter((key) => key.trim() !== ""),
+			),
+		];
+		for (const key of candidateKeys) {
+			const heldKey = await internalAdapter.findHeldPaymentAttemptMatchKey(
+				receipt.provider,
+				receipt.network,
+				key,
+			);
+			if (!heldKey) continue;
 			const candidateAttempt = await internalAdapter.findPaymentAttempt(
 				heldKey.attempt_id,
 			);
 			if (
 				candidateAttempt &&
 				(isLivePaymentAttempt(candidateAttempt) ||
-					isLateSettleableAttempt(candidateAttempt))
+					isLateSettleableAttempt(candidateAttempt) ||
+					isSettledPaymentAttempt(candidateAttempt))
 			) {
 				matchedAttempt = candidateAttempt;
 				targetIntentId = candidateAttempt.payment_intent_id;
+				break;
 			}
 		}
 	}
@@ -937,6 +1241,23 @@ const matchAndSettleVerifiedReceipt = async (
 	}
 
 	if (!targetIntentId) {
+		const receiptBaseUnits = /^\d+$/.test(receipt.asset_amount)
+			? BigInt(receipt.asset_amount)
+			: null;
+		const isLowValue =
+			receipt.review_reason === "low_value" ||
+			(owner.network.flow === "PAYER_TRANSFER" &&
+				asset !== null &&
+				receiptBaseUnits !== null &&
+				receiptBaseUnits < asset.min);
+		if (isLowValue) {
+			await internalAdapter.updatePaymentReceipt(receipt.id, {
+				raw_payload: existingRaw,
+				status: "IGNORED",
+				review_reason: "low_value",
+			});
+			return { matched: false, paymentIntentId: null };
+		}
 		await internalAdapter.updatePaymentReceipt(receipt.id, {
 			raw_payload: existingRaw,
 			matched_invoice_id: matchedInvoiceId,
@@ -1004,6 +1325,12 @@ const matchAndSettleVerifiedReceipt = async (
 	}
 
 	let alreadySucceeded = false;
+	let invalidIncomingReceipt = false;
+	let heldAttempt: PaymentAttemptRecord | null = null;
+	let capturedReceipts: Pick<PaymentReceiptRecord, "id" | "amount">[] = [
+		receipt,
+	];
+	let settledAllocations: { receiptId: string; amount: number }[] = [];
 	const change = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
@@ -1021,11 +1348,148 @@ const matchAndSettleVerifiedReceipt = async (
 				(matchedAttempt
 					? attempts.find((row) => row.id === matchedAttempt?.id)
 					: attempts.find((row) => isLivePaymentAttempt(row))) ?? null;
+
+			if (
+				targetAttempt &&
+				targetAttempt.flow === "PAYER_TRANSFER" &&
+				isLivePaymentAttempt(targetAttempt)
+			) {
+				const attemptRaw = rawPayloadSchema.parse(targetAttempt.raw);
+				const prevHeldIds =
+					heldReceiptIdsSchema.parse(attemptRaw).held_receipt_ids;
+				if (prevHeldIds.includes(receipt.id)) {
+					heldAttempt = targetAttempt;
+					return null;
+				}
+				const incomingBase = /^\d+$/.test(receipt.asset_amount)
+					? BigInt(receipt.asset_amount)
+					: 0n;
+				if (incomingBase <= 0n) {
+					invalidIncomingReceipt = true;
+					return null;
+				}
+				const newReceivedBase =
+					targetAttempt.asset_amount_received + incomingBase;
+				const expectedBase =
+					targetAttempt.asset_amount - targetAttempt.asset_offset;
+				if (newReceivedBase < expectedBase) {
+					const updatedAttempt =
+						await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+							targetAttempt.id,
+							[targetAttempt.status],
+							{
+								status: targetAttempt.status,
+								asset_amount_received: newReceivedBase,
+								checked_at: currentTime,
+								raw: {
+									...attemptRaw,
+									held_receipt_ids: [...prevHeldIds, receipt.id],
+								},
+							},
+						);
+					await internalAdapter.updatePaymentReceipt(receipt.id, {
+						status: "HELD",
+						raw_payload: {
+							...existingRaw,
+							held_for_attempt_id: targetAttempt.id,
+							held_for_payment_intent_id: targetIntentId,
+						},
+					});
+					heldAttempt = updatedAttempt ?? targetAttempt;
+					return null;
+				}
+
+				const heldRows: PaymentReceiptRecord[] = [];
+				for (const heldId of prevHeldIds) {
+					const heldRow = await internalAdapter.findPaymentReceiptById(heldId);
+					if (!heldRow || heldRow.status !== "HELD") continue;
+					heldRows.push(heldRow);
+				}
+				capturedReceipts = [...heldRows, receipt];
+				const captureTargetAmount = lockedIntent
+					? quantizeToAmountStep(
+							lockedIntent.amount,
+							providerAmountStep(
+								context.paymentRegistry?.router(),
+								receipt.provider,
+								lockedIntent.currency,
+							),
+						)
+					: capturedReceipts.reduce(
+							(sum, item) => sum + Number(item.amount),
+							0,
+						);
+				settledAllocations = allocateCaptureAcrossReceipts(
+					capturedReceipts,
+					captureTargetAmount,
+				);
+				const allocationByReceiptId = new Map(
+					settledAllocations.map((entry) => [entry.receiptId, entry.amount]),
+				);
+				for (const heldRow of heldRows) {
+					await internalAdapter.updatePaymentReceipt(heldRow.id, {
+						payment_intent_id: targetIntentId,
+						matched_invoice_id: matchedInvoiceId,
+						settled_at: currentTime,
+						settled_amount: allocationByReceiptId.get(heldRow.id),
+						status: "SETTLED",
+					});
+				}
+				await internalAdapter.updatePaymentReceipt(receipt.id, {
+					raw_payload: existingRaw,
+					payment_intent_id: targetIntentId,
+					matched_invoice_id: matchedInvoiceId,
+					settled_at: currentTime,
+					settled_amount: allocationByReceiptId.get(receipt.id),
+				});
+				matchedAttempt = targetAttempt;
+				await movePaymentAttempt(
+					{ adapter, internalAdapter },
+					targetAttempt,
+					{ type: "SETTLE" },
+					{
+						receipt_id: receipt.id,
+						asset_amount_received: newReceivedBase,
+						checked_at: currentTime,
+						next_check_at: null,
+						raw: settledAttemptRaw(targetAttempt.raw, {
+							receipt: receipt.provider_transaction_id,
+							transaction: settledTransaction,
+						}),
+					},
+				);
+				if (internalAdapter.setPaymentIntentLatestAttempt) {
+					await internalAdapter.setPaymentIntentLatestAttempt(
+						targetIntentId,
+						targetAttempt.id,
+					);
+				}
+				return internalAdapter.updatePaymentIntentStatusIfCurrent(
+					targetIntentId,
+					PAYMENT_SUCCEEDED_SOURCES,
+					{
+						status: PaymentIntentStatus.SUCCEEDED,
+						completed_at: currentTime,
+					},
+				);
+			}
+
+			const singleSettledAmount = lockedIntent
+				? quantizeToAmountStep(
+						lockedIntent.amount,
+						providerAmountStep(
+							context.paymentRegistry?.router(),
+							receipt.provider,
+							lockedIntent.currency,
+						),
+					)
+				: undefined;
 			await internalAdapter.updatePaymentReceipt(receipt.id, {
 				raw_payload: existingRaw,
 				payment_intent_id: targetIntentId,
 				matched_invoice_id: matchedInvoiceId,
 				settled_at: currentTime,
+				settled_amount: singleSettledAmount,
 			});
 			if (
 				targetAttempt &&
@@ -1082,6 +1546,32 @@ const matchAndSettleVerifiedReceipt = async (
 				: null,
 	});
 
+	if (invalidIncomingReceipt) {
+		if (internalAdapter.reviewPaymentReceipt) {
+			await internalAdapter.reviewPaymentReceipt(receipt.id, "unverified");
+		}
+		return { matched: false, paymentIntentId: null };
+	}
+
+	if (heldAttempt) {
+		const remainderTarget: PaymentAttemptRecord = heldAttempt;
+		if (deps.queues) {
+			await enqueueAttemptRemainderJob(deps.queues, {
+				attempt_id: remainderTarget.id,
+				network: remainderTarget.network,
+			});
+		} else {
+			await handleAttemptRemainder(
+				{
+					attempt_id: remainderTarget.id,
+					network: remainderTarget.network,
+				},
+				deps,
+			);
+		}
+		return { matched: true, paymentIntentId: targetIntentId };
+	}
+
 	if (alreadySucceeded) {
 		return bookMatchedDuplicate();
 	}
@@ -1091,6 +1581,16 @@ const matchAndSettleVerifiedReceipt = async (
 			{ source: "lookup", outcome: "confirmed" },
 		]);
 		assertConfirmedSettleCheck(check);
+		const step = providerAmountStep(
+			context.paymentRegistry?.router(),
+			receipt.provider,
+			change.result.currency,
+		);
+		const clearingAmount = quantizeToAmountStep(change.result.amount, step);
+		const receiptAllocations =
+			settledAllocations.length > 0
+				? settledAllocations
+				: allocateCaptureAcrossReceipts(capturedReceipts, clearingAmount);
 		await settleReceipt(context, {
 			check,
 			paymentIntent: change.result,
@@ -1098,6 +1598,7 @@ const matchAndSettleVerifiedReceipt = async (
 			requestId,
 			receiptId: receipt.id,
 			attemptId: matchedAttempt?.id ?? null,
+			receiptAllocations,
 		});
 		await refundPaymentForSupersededCheckoutSession(
 			context,
@@ -1637,14 +2138,71 @@ export const handleAttemptExpire = async (
 				attemptId: attempt.id,
 			};
 		}
-
-		const quarantineUntil = new Date(
-			currentTime.getTime() + MATCH_KEY_QUARANTINE_MS,
-		);
-		if (isLivePaymentAttempt(attempt)) {
-			const hasHeld = relatedReceipts.some(
-				(receipt) => receipt.status === "HELD",
+		const attemptMatchKeys =
+			internalAdapter.listPaymentAttemptMatchKeysForAttempt !== undefined
+				? await internalAdapter.listPaymentAttemptMatchKeysForAttempt(
+						stripPrefix(attempt.id),
+					)
+				: [];
+		const activeMatchKeyValues = [
+			...new Set(
+				attemptMatchKeys
+					.filter((entry) => entry.active)
+					.map((entry) => entry.match_key),
+			),
+		];
+		if (
+			activeMatchKeyValues.length > 0 &&
+			deps.adapter.findMany !== undefined
+		) {
+			const detectedByMatchKey = await getAdapterOperations(
+				deps.adapter,
+			).findMany(
+				"payment_receipts",
+				[
+					{ field: "provider", value: attempt.provider },
+					{
+						field: "payment_reference",
+						value: activeMatchKeyValues,
+						operator: "in",
+					},
+					{ field: "status", value: "DETECTED" },
+				],
+				{ limit: 1 },
 			);
+			if (detectedByMatchKey.length > 0) {
+				return {
+					status: "held_by_detected_receipt" as const,
+					attemptId: attempt.id,
+				};
+			}
+		}
+
+		const loadHeldReceipts = async (
+			source: PaymentAttemptRecord,
+		): Promise<PaymentReceiptRecord[]> => {
+			const ids = heldReceiptIdsSchema.parse(
+				rawPayloadSchema.parse(source.raw),
+			).held_receipt_ids;
+			const rows: PaymentReceiptRecord[] = [];
+			for (const receiptId of ids) {
+				const found = await internalAdapter.findPaymentReceiptById(receiptId);
+				if (found && found.status === "HELD") {
+					rows.push(found);
+				}
+			}
+			return rows;
+		};
+
+		const initialHeldReceipts = await loadHeldReceipts(attempt);
+		const quarantineUntil = new Date(
+			currentTime.getTime() + matchKeyQuarantineMs(owner.network),
+		);
+		const isLiveAtStart = isLivePaymentAttempt(attempt);
+		if (isLiveAtStart) {
+			const hasHeld =
+				initialHeldReceipts.length > 0 ||
+				relatedReceipts.some((receipt) => receipt.status === "HELD");
 			const errorCode = hasHeld ? "transfer_underpaid" : "reservation_expired";
 			const paymentError = paymentErrorForOwner(
 				context.paymentRegistry,
@@ -1659,12 +2217,241 @@ export const handleAttemptExpire = async (
 				`attempt-expire:${attempt.id}`,
 			);
 		}
+		if ((isLiveAtStart || attempt.status === "FAILED") && intent?.customer_id) {
+			const refreshedAttempt =
+				(isLiveAtStart
+					? await internalAdapter.findPaymentAttempt(attempt.id)
+					: null) ?? attempt;
+			const heldReceipts = isLiveAtStart
+				? await loadHeldReceipts(refreshedAttempt)
+				: initialHeldReceipts;
+			for (const heldReceipt of heldReceipts) {
+				const credited = await creditHeldReceiptToCustomerBalance(deps, {
+					receipt: heldReceipt,
+					intent,
+					attempt: refreshedAttempt,
+					currentTime,
+					requestId: `attempt-expire:${attempt.id}:${heldReceipt.id}`,
+				});
+				if (credited && context.version && context.options) {
+					for (const event of credited.events) {
+						await runPostCommitEffects(
+							{ context },
+							{ event, scope: event.type },
+						);
+					}
+				}
+			}
+		}
 
 		await internalAdapter.releasePaymentAttemptMatchKeys(attempt.id, {
 			released_at: currentTime,
 			quarantine_until: quarantineUntil,
 		});
 		return { status: "expired" as const, attemptId: attempt.id };
+	});
+};
+
+export const handleAttemptRemainder = async (
+	data: AttemptRemainderJobData,
+	deps: NeutralJobDependencies,
+) => {
+	const { adapter, internalAdapter } = deps;
+	const attempt = await internalAdapter.findPaymentAttempt(data.attempt_id);
+	if (!attempt) return { status: "missing" as const };
+	const intent = internalAdapter.findPaymentIntentById
+		? await internalAdapter.findPaymentIntentById(attempt.payment_intent_id)
+		: null;
+	const testClockId = intent?.test_clock_id ?? null;
+	return runWithOptionalRowClock(internalAdapter, testClockId, async () => {
+		if (!isLivePaymentAttempt(attempt) || attempt.flow !== "PAYER_TRANSFER") {
+			return { status: "skipped" as const, attemptId: attempt.id };
+		}
+		const owner = await resolveNetworkOrDelay(
+			deps,
+			data.network ?? attempt.network,
+			attempt.provider,
+			testClockId,
+		);
+		const asset = assetForNetwork(owner.network, attempt.asset_id);
+		if (!asset) {
+			return { status: "skipped" as const, attemptId: attempt.id };
+		}
+		if (
+			!internalAdapter.lockPaymentReservationGroup ||
+			!internalAdapter.createPaymentAttemptMatchKey
+		) {
+			return { status: "skipped" as const, attemptId: attempt.id };
+		}
+		const currentTime = now();
+		const quarantineUntil = new Date(
+			currentTime.getTime() + matchKeyQuarantineMs(owner.network),
+		);
+		return runWithTransaction(
+			adapter,
+			async () => {
+				await internalAdapter.lockPaymentIntent(attempt.payment_intent_id);
+				const lockedAttempts =
+					await internalAdapter.lockPaymentAttemptsForIntent(
+						attempt.payment_intent_id,
+					);
+				const lockedAttempt =
+					lockedAttempts.find((row) => row.id === attempt.id) ?? null;
+				if (
+					!lockedAttempt ||
+					!isLivePaymentAttempt(lockedAttempt) ||
+					lockedAttempt.flow !== "PAYER_TRANSFER"
+				) {
+					return { status: "skipped" as const, attemptId: attempt.id };
+				}
+				const expectedStepAmount =
+					lockedAttempt.asset_amount - lockedAttempt.asset_offset;
+				const receivedWholeStep =
+					(lockedAttempt.asset_amount_received / asset.step) * asset.step;
+				const remainderStepAmount = expectedStepAmount - receivedWholeStep;
+				if (remainderStepAmount <= 0n) {
+					return { status: "satisfied" as const, attemptId: lockedAttempt.id };
+				}
+				const rawAttemptId = stripPrefix(lockedAttempt.id);
+				const existingKeys =
+					internalAdapter.listPaymentAttemptMatchKeysForAttempt !== undefined
+						? await internalAdapter.listPaymentAttemptMatchKeysForAttempt(
+								rawAttemptId,
+							)
+						: [];
+				const group = await internalAdapter.lockPaymentReservationGroup({
+					provider: lockedAttempt.provider,
+					network: lockedAttempt.network,
+					account: lockedAttempt.account,
+					asset_id: lockedAttempt.asset_id,
+					step_amount: remainderStepAmount,
+				});
+				const activeSameGroup = existingKeys.find(
+					(key) => key.active && key.group_id === group.id,
+				);
+				if (activeSameGroup) {
+					const existingOffset = activeSameGroup.offset ?? 0n;
+					return {
+						status: "already_reserved" as const,
+						attemptId: lockedAttempt.id,
+						matchKey: activeSameGroup.match_key,
+						amount: remainderStepAmount + existingOffset,
+						offset: existingOffset,
+					};
+				}
+				if (internalAdapter.releasePaymentAttemptMatchKeyById) {
+					for (const key of existingKeys) {
+						if (
+							key.active &&
+							key.group_id !== null &&
+							key.group_id !== group.id
+						) {
+							await internalAdapter.releasePaymentAttemptMatchKeyById(key.id, {
+								released_at: currentTime,
+								quarantine_until: quarantineUntil,
+							});
+						}
+					}
+				}
+				await internalAdapter.freePaymentAttemptMatchKeys(
+					group.id,
+					currentTime,
+				);
+				const groupKeys =
+					internalAdapter.listPaymentAttemptMatchKeysForGroup !== undefined
+						? await internalAdapter.listPaymentAttemptMatchKeysForGroup(
+								group.id,
+							)
+						: await internalAdapter.listReservedPaymentAttemptMatchKeysForGroup(
+								group.id,
+							);
+				const { reservedOffsets, lastReleasedAtByOffset } =
+					summarizeGroupOffsets(groupKeys);
+				const offset = allocateReservationOffset({
+					step: asset.step,
+					reservedOffsets,
+					lastReleasedAtByOffset,
+				});
+				if (offset === null) {
+					throw new ApiError(
+						`All payment reservation slots for the remainder on ${owner.network.name} are temporarily in use. Retry shortly.`,
+						"PAYMENT_RESERVATION_CAPACITY_EXHAUSTED",
+						503,
+						{ network: lockedAttempt.network, asset: lockedAttempt.asset_id },
+					);
+				}
+				const remainderAmount = remainderStepAmount + offset;
+				const matchKey = amountMatchKey({
+					recipient: lockedAttempt.account,
+					assetId: lockedAttempt.asset_id,
+					amount: remainderAmount,
+				});
+				await internalAdapter.createPaymentAttemptMatchKey({
+					attempt_id: rawAttemptId,
+					provider: lockedAttempt.provider,
+					network: lockedAttempt.network,
+					match_key: matchKey,
+					group_id: group.id,
+					offset,
+				});
+				const currentNextAction = attemptNextAction(lockedAttempt);
+				const updatedNextAction =
+					currentNextAction?.type === "send_transfer"
+						? formatNextAction(
+								{
+									type: "send_transfer",
+									network: currentNextAction.network,
+									assetId: currentNextAction.asset_id,
+									recipient: currentNextAction.recipient,
+									amount: remainderAmount,
+									paymentUri: null,
+									reference: currentNextAction.reference,
+								},
+								lockedAttempt.expires_at,
+							)
+						: formatNextAction(
+								{
+									type: "send_transfer",
+									network: lockedAttempt.network,
+									assetId: lockedAttempt.asset_id,
+									recipient: lockedAttempt.account,
+									amount: remainderAmount,
+									paymentUri: null,
+									reference: null,
+								},
+								lockedAttempt.expires_at,
+							);
+				const existingRaw = rawPayloadSchema.parse(lockedAttempt.raw);
+				const updatedAttempt =
+					await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+						lockedAttempt.id,
+						[lockedAttempt.status],
+						{
+							status: lockedAttempt.status,
+							next_action: updatedNextAction,
+							raw: {
+								...existingRaw,
+								remainder_amount: remainderAmount.toString(),
+								remainder_offset: offset.toString(),
+								remainder_match_key: matchKey,
+							},
+						},
+					);
+				if (!updatedAttempt) {
+					throw new Error(
+						`Payment attempt ${lockedAttempt.id} changed status before remainder reservation completed`,
+					);
+				}
+				return {
+					status: "reserved" as const,
+					attemptId: lockedAttempt.id,
+					matchKey,
+					amount: remainderAmount,
+					offset,
+				};
+			},
+			{ requireTransaction: true },
+		);
 	});
 };
 
@@ -1702,17 +2489,76 @@ const recordSeenTransferOnReceipt = async (
 	let stored = seenTransfers.length;
 	const currency = networkCurrency(owner.network);
 	for (const transfer of seenTransfers) {
-		if (transfer.receipt === receipt.provider_transaction_id) continue;
+		const receiptKey = transferReceiptKey(transfer);
+		if (receiptKey === receipt.provider_transaction_id) continue;
 		const existingOther =
 			await internalAdapter.findPaymentReceiptByProviderTransactionId(
 				receipt.provider,
-				transfer.receipt,
+				receiptKey,
 			);
 		if (existingOther) continue;
 		const asset = assetForNetwork(owner.network, transfer.assetId);
 		if (!asset || currency === null) continue;
 		const minorAmount = fromBaseUnits(transfer.amount, asset).value.amount;
 		if (minorAmount <= 0) continue;
+		let hasHeldMatch = false;
+		if (internalAdapter.findHeldPaymentAttemptMatchKey) {
+			for (const key of transfer.matchKeys) {
+				if (
+					await internalAdapter.findHeldPaymentAttemptMatchKey(
+						receipt.provider,
+						transfer.network,
+						key,
+					)
+				) {
+					hasHeldMatch = true;
+					break;
+				}
+			}
+		}
+		const isLowValue =
+			transfer.reviewReason === "low_value" ||
+			(owner.network.flow === "PAYER_TRANSFER" &&
+				transfer.amount < asset.min &&
+				!hasHeldMatch);
+		if (isLowValue) {
+			type LowValueSeenPayload = {
+				transaction: string;
+				origin?: TransferFact["origin"];
+				match_keys?: string[];
+				transfer_facts: TransferFact["facts"];
+			};
+			const lowValuePayload: LowValueSeenPayload = {
+				transaction: transfer.transaction,
+				transfer_facts: transfer.facts,
+			};
+			if (transfer.origin !== null) {
+				lowValuePayload.origin = transfer.origin;
+			}
+			if (transfer.matchKeys.length > 0) {
+				lowValuePayload.match_keys = [...transfer.matchKeys];
+			}
+			await internalAdapter.createPaymentReceipt({
+				provider: receipt.provider,
+				network: transfer.network,
+				asset_id: transfer.assetId,
+				asset_amount: transfer.amount.toString(),
+				provider_transaction_id: receiptKey,
+				payment_reference: transfer.matchKeys[0] ?? receiptKey,
+				amount: minorAmount,
+				currency,
+				provider_transaction_time: compactTimestamp(transfer.occurredAt),
+				provider_recorded_at: Math.floor(transfer.occurredAt.getTime() / 1000),
+				receiver_account_id: transfer.to,
+				...receiptPayerFields(owner.network, transfer.from),
+				payer_is_masked: false,
+				status: "IGNORED",
+				review_reason: "low_value",
+				raw_payload: lowValuePayload,
+			});
+			stored += 1;
+			continue;
+		}
 		const baseRawPayload = {
 			transaction: transfer.transaction,
 			verification: {
@@ -1731,7 +2577,7 @@ const recordSeenTransferOnReceipt = async (
 			network: transfer.network,
 			asset_id: transfer.assetId,
 			asset_amount: transfer.amount.toString(),
-			provider_transaction_id: transfer.receipt,
+			provider_transaction_id: receiptKey,
 			payment_reference: transfer.matchKeys[0] ?? receipt.payment_reference,
 			amount: minorAmount,
 			currency,
@@ -1929,7 +2775,8 @@ export const handleReceiptVerify = async (
 
 			const matchedTransfer = outcome.value.transfers.find(
 				(transfer) =>
-					transfer.receipt === receipt.provider_transaction_id &&
+					(transferReceiptKey(transfer) === receipt.provider_transaction_id ||
+						transfer.receipt === receipt.provider_transaction_id) &&
 					transfer.assetId === receipt.asset_id &&
 					transfer.amount.toString() === receipt.asset_amount,
 			);
@@ -1944,11 +2791,14 @@ export const handleReceiptVerify = async (
 			}
 			const settlement = await matchAndSettleVerifiedReceipt(
 				deps,
-				receipt,
+				matchedTransfer.reviewReason === "low_value"
+					? { ...receipt, review_reason: "low_value" }
+					: receipt,
 				owner,
 				currentTime,
 				`receipt-verify:${receipt.id}`,
 				matchedTransfer.transaction,
+				matchedTransfer.matchKeys,
 			);
 			return {
 				status: "final" as const,
@@ -2603,14 +3453,18 @@ export const handleObserve = async (
 				now: currentTime,
 				facts,
 				apply: async (fact) => {
+					const receiptKey = transferReceiptKey(fact);
 					const existing =
 						await internalAdapter.findPaymentReceiptByProviderTransactionId(
 							adapter.id,
-							fact.receipt,
+							receiptKey,
 						);
 					if (
 						existing &&
-						(existing.status === "SETTLED" || fact.trust === "seen")
+						(existing.status === "SETTLED" ||
+							existing.status === "HELD" ||
+							existing.status === "IGNORED" ||
+							fact.trust === "seen")
 					) {
 						return "duplicate";
 					}
@@ -2619,10 +3473,71 @@ export const handleObserve = async (
 					const minorAmount = fromBaseUnits(fact.amount, factAsset).value
 						.amount;
 					if (minorAmount <= 0) return "duplicate";
-					const observeBase =
-						fact.origin !== undefined
-							? { transaction: fact.transaction, origin: fact.origin }
-							: { transaction: fact.transaction };
+					let hasHeldMatch = false;
+					if (internalAdapter.findHeldPaymentAttemptMatchKey) {
+						for (const key of fact.matchKeys) {
+							if (
+								await internalAdapter.findHeldPaymentAttemptMatchKey(
+									adapter.id,
+									fact.network,
+									key,
+								)
+							) {
+								hasHeldMatch = true;
+								break;
+							}
+						}
+					}
+					const isLowValue =
+						fact.reviewReason === "low_value" ||
+						(owner.network.flow === "PAYER_TRANSFER" &&
+							fact.amount < factAsset.min &&
+							!hasHeldMatch);
+					type ObservedTransferRawPayload = {
+						transaction: string;
+						origin?: TransferFact["origin"];
+						match_keys?: string[];
+					};
+					const observeBase: ObservedTransferRawPayload = {
+						transaction: fact.transaction,
+					};
+					if (fact.origin !== null) {
+						observeBase.origin = fact.origin;
+					}
+					if (fact.matchKeys.length > 0) {
+						observeBase.match_keys = [...fact.matchKeys];
+					}
+					if (isLowValue) {
+						if (!existing) {
+							await internalAdapter.createPaymentReceipt({
+								provider: adapter.id,
+								network: fact.network,
+								asset_id: fact.assetId,
+								asset_amount: fact.amount.toString(),
+								provider_transaction_id: receiptKey,
+								payment_reference: fact.matchKeys[0] ?? receiptKey,
+								amount: minorAmount,
+								currency,
+								provider_transaction_time: compactTimestamp(fact.occurredAt),
+								provider_recorded_at: Math.floor(
+									fact.occurredAt.getTime() / 1000,
+								),
+								receiver_account_id: fact.to,
+								...receiptPayerFields(owner.network, fact.from),
+								payer_is_masked: false,
+								status: "IGNORED",
+								review_reason: "low_value",
+								raw_payload: observeBase,
+							});
+						} else if (existing.status === "DETECTED") {
+							await internalAdapter.updatePaymentReceipt(existing.id, {
+								status: "IGNORED",
+								review_reason: "low_value",
+								raw_payload: observeBase,
+							});
+						}
+						return "unmatched";
+					}
 					const observeRawPayload =
 						fact.trust === "seen"
 							? {
@@ -2641,8 +3556,8 @@ export const handleObserve = async (
 							network: fact.network,
 							asset_id: fact.assetId,
 							asset_amount: fact.amount.toString(),
-							provider_transaction_id: fact.receipt,
-							payment_reference: fact.matchKeys[0] ?? fact.receipt,
+							provider_transaction_id: receiptKey,
+							payment_reference: fact.matchKeys[0] ?? receiptKey,
 							amount: minorAmount,
 							currency,
 							provider_transaction_time: compactTimestamp(fact.occurredAt),
@@ -2671,8 +3586,9 @@ export const handleObserve = async (
 						receipt,
 						owner,
 						currentTime,
-						`observe:${adapter.id}:${stream.id}:${fact.receipt}`,
+						`observe:${adapter.id}:${stream.id}:${receiptKey}`,
 						fact.transaction,
+						fact.matchKeys,
 					);
 					return settled.matched ? "recovered" : "unmatched";
 				},

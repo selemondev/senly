@@ -113,6 +113,7 @@ import {
 	mayOwnUnrecordedStkPrompt,
 	processDarajaCallback,
 } from "@/core/providers/daraja/process";
+import { scheduleAttemptExpireJob } from "@/core/queue/queues/jobs";
 import type {
 	ExternalReversalCreateRequest,
 	PaymentIntentCancelRequest,
@@ -582,9 +583,31 @@ const revertUnsentConfirmation = (
 					},
 				);
 			if (reverted) {
+				const revertedAt = realClock.now();
+				const existingAttempts =
+					await ctx.context.internalAdapter.listPaymentAttemptsForIntent(
+						reverted.id,
+					);
 				await closeLiveAttempts(ctx.context, reverted.id, "FAIL", {
 					last_error: paymentError,
 				});
+				if (ctx.context.internalAdapter.releasePaymentAttemptMatchKeys) {
+					for (const candidate of existingAttempts) {
+						if (
+							candidate.status === "STARTED" ||
+							candidate.status === "PENDING" ||
+							candidate.status === "OUTCOME_UNKNOWN"
+						) {
+							await ctx.context.internalAdapter.releasePaymentAttemptMatchKeys(
+								candidate.id,
+								{
+									released_at: revertedAt,
+									quarantine_until: revertedAt,
+								},
+							);
+						}
+					}
+				}
 				return (
 					(await ctx.context.internalAdapter.findPaymentIntentById(
 						reverted.id,
@@ -1916,7 +1939,21 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						},
 						"429": paymentPromptLimitResponse,
 						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"503": {
+							...serviceUnavailableResponse,
+							description:
+								"Service temporarily unavailable or reservation capacity exhausted for this amount",
+							content: {
+								"application/json": {
+									schema: errorSchema("api_error", [
+										"SERVICE_UNAVAILABLE",
+										"DATABASE_UNAVAILABLE",
+										"DATABASE_LOCK_CONFLICT",
+										"PAYMENT_RESERVATION_CAPACITY_EXHAUSTED",
+									]),
+								},
+							},
+						},
 					},
 				}),
 			},
@@ -2143,6 +2180,25 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 							route,
 							result,
 						);
+					} else if (
+						route.flow === "PAYER_TRANSFER" &&
+						ctx.context.internalQueues &&
+						result.latest_attempt
+					) {
+						const storedAttempt =
+							await ctx.context.internalAdapter.findPaymentAttempt(
+								result.latest_attempt.id,
+							);
+						if (storedAttempt?.watch_until) {
+							await scheduleAttemptExpireJob(
+								ctx.context.internalQueues,
+								{
+									attempt_id: storedAttempt.id,
+									network: storedAttempt.network,
+								},
+								storedAttempt.watch_until,
+							);
+						}
 					}
 				} catch (error) {
 					const reverted = await revertUnsentConfirmation(ctx, existing);

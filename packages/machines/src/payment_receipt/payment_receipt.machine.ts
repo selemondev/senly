@@ -16,6 +16,8 @@ export type PaymentReceiptStatus =
 	(typeof PaymentReceiptStatus)[keyof typeof PaymentReceiptStatus];
 
 export type PaymentReceiptEvent =
+	| { type: "HOLD" }
+	| { type: "IGNORE" }
 	| { type: "SETTLE" }
 	| { type: "NO_MATCH" }
 	| { type: "REVIEW" };
@@ -33,6 +35,16 @@ export const paymentReceiptMachine = setup({
 	states: {
 		[PaymentReceiptStatus.DETECTED]: {
 			on: {
+				HOLD: {
+					target: PaymentReceiptStatus.HELD,
+					description:
+						"a short payment bound to a live attempt is held while waiting for the remainder",
+				},
+				IGNORE: {
+					target: PaymentReceiptStatus.IGNORED,
+					description:
+						"a low-value transfer is recorded quietly without emitting a webhook event",
+				},
 				SETTLE: {
 					target: PaymentReceiptStatus.SETTLED,
 					description:
@@ -51,11 +63,33 @@ export const paymentReceiptMachine = setup({
 			},
 		},
 		[PaymentReceiptStatus.FINAL]: {},
-		[PaymentReceiptStatus.HELD]: {},
+		[PaymentReceiptStatus.HELD]: {
+			on: {
+				SETTLE: {
+					target: PaymentReceiptStatus.SETTLED,
+					description:
+						"the held part payment completes its attempt or settles into customer balance on expiry",
+				},
+				NO_MATCH: {
+					target: PaymentReceiptStatus.UNMATCHED,
+					description: "the held payment is released without an intent match",
+				},
+			},
+		},
 		[PaymentReceiptStatus.SETTLED]: { type: "final" },
 		[PaymentReceiptStatus.NEEDS_REVIEW]: {},
 		[PaymentReceiptStatus.UNMATCHED]: {
 			on: {
+				HOLD: {
+					target: PaymentReceiptStatus.HELD,
+					description:
+						"a short final payment bound to a live attempt is held while waiting for the remainder",
+				},
+				IGNORE: {
+					target: PaymentReceiptStatus.IGNORED,
+					description:
+						"a low-value transfer is recorded quietly without emitting a webhook event",
+				},
 				SETTLE: {
 					target: PaymentReceiptStatus.SETTLED,
 					description:

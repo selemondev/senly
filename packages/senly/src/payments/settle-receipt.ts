@@ -4,7 +4,10 @@ import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { applySucceededPaymentToInvoice } from "@/core/invoices/settle-invoice";
 import { postPaymentCapture } from "@/core/payments/capture";
-import { recordIntentReceiptAllocation } from "@/core/payments/receipt-allocations";
+import {
+	recordIntentReceiptAllocation,
+	recordReceiptAllocation,
+} from "@/core/payments/receipt-allocations";
 import {
 	assertConfirmedSettleCheck,
 	type ConfirmedSettleCheck,
@@ -25,6 +28,7 @@ export const settleReceipt = (
 		requestId: string;
 		receiptId?: string | null;
 		attemptId?: string | null;
+		receiptAllocations?: readonly { receiptId: string; amount: number }[];
 	},
 ) => {
 	assertConfirmedSettleCheck(input.check);
@@ -33,11 +37,13 @@ export const settleReceipt = (
 		async () => {
 			if (input.captured) {
 				let settledAt = realClock.now();
-				if (input.receiptId) {
+				const firstReceiptId =
+					input.receiptAllocations?.[0]?.receiptId ?? input.receiptId;
+				if (firstReceiptId) {
 					const receiptRow = await getAdapterOperations(
 						context.adapter,
 					).findOne("payment_receipts", [
-						{ field: "id", value: stripPrefix(input.receiptId) },
+						{ field: "id", value: stripPrefix(firstReceiptId) },
 					]);
 					if (receiptRow?.settled_at) {
 						settledAt = receiptRow.settled_at;
@@ -50,14 +56,28 @@ export const settleReceipt = (
 					input.paymentIntent,
 					settledAt,
 				);
-				await recordIntentReceiptAllocation(context.adapter, {
-					paymentIntentId: input.paymentIntent.id,
-					receiptId: input.receiptId,
-					attemptId: input.attemptId,
-					amount: clearingAmount,
-					currency: input.paymentIntent.currency,
-					settledAt,
-				});
+				if (input.receiptAllocations && input.receiptAllocations.length > 0) {
+					for (const allocation of input.receiptAllocations) {
+						if (allocation.amount <= 0) continue;
+						await recordReceiptAllocation(context.adapter, {
+							receiptId: allocation.receiptId,
+							paymentIntentId: input.paymentIntent.id,
+							attemptId: input.attemptId,
+							amount: allocation.amount,
+							currency: input.paymentIntent.currency,
+							settledAt,
+						});
+					}
+				} else {
+					await recordIntentReceiptAllocation(context.adapter, {
+						paymentIntentId: input.paymentIntent.id,
+						receiptId: input.receiptId,
+						attemptId: input.attemptId,
+						amount: clearingAmount,
+						currency: input.paymentIntent.currency,
+						settledAt,
+					});
+				}
 			}
 			return applySucceededPaymentToInvoice(
 				context.internalAdapter,

@@ -486,10 +486,19 @@ describe("offset reservation and payment_attempt_match_keys persistence", () => 
 		const firstAttempt = await confirmOne("pi_usd_775_a");
 		const secondAttempt = await confirmOne("pi_usd_775_b");
 
-		expect(firstAttempt.asset_offset).toBe(0n);
-		expect(firstAttempt.asset_amount).toBe(7_750_000n);
-		expect(secondAttempt.asset_offset).toBe(1n);
-		expect(secondAttempt.asset_amount).toBe(7_750_001n);
+		expect(firstAttempt.asset_offset).toBeGreaterThanOrEqual(1n);
+		expect(firstAttempt.asset_offset).toBeLessThan(10_000n);
+		expect(firstAttempt.asset_offset % 10n).not.toBe(0n);
+		expect(firstAttempt.asset_amount).toBe(
+			7_750_000n + firstAttempt.asset_offset,
+		);
+		expect(secondAttempt.asset_offset).toBeGreaterThanOrEqual(1n);
+		expect(secondAttempt.asset_offset).toBeLessThan(10_000n);
+		expect(secondAttempt.asset_offset % 10n).not.toBe(0n);
+		expect(secondAttempt.asset_offset).not.toBe(firstAttempt.asset_offset);
+		expect(secondAttempt.asset_amount).toBe(
+			7_750_000n + secondAttempt.asset_offset,
+		);
 		expect(storedMatchKeys).toHaveLength(2);
 		expect(storedMatchKeys[0]!.match_key).not.toBe(
 			storedMatchKeys[1]!.match_key,
