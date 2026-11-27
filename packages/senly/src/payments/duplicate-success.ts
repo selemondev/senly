@@ -363,7 +363,11 @@ export const bookDuplicateSuccess = async (
 			}
 			if (stores.internalQueues) {
 				await announceLinkedPaymentReceipt(
-					{ internalAdapter, internalQueues: stores.internalQueues },
+					{
+						internalAdapter,
+						internalQueues: stores.internalQueues,
+						paymentRegistry: stores.paymentRegistry,
+					},
 					linked,
 					writer,
 				);

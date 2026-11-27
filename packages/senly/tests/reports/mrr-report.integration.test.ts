@@ -464,8 +464,8 @@ describe.skipIf(skip !== null)(
 
 		it("accepts exactly 366 periods and refuses 367 in every report", async () => {
 			await seedScenario();
-			const start = utc("2024-01-01T00:00:00Z");
-			const now = utc("2026-01-01T00:00:00Z");
+			const start = utc("2025-01-01T00:00:00Z");
+			const now = utc("2027-01-01T00:00:00Z");
 
 			const atLimit = await buildMrrReport(
 				kit.adapter,

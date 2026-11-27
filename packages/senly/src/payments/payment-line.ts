@@ -1,8 +1,9 @@
 import { type Money, PaymentIntentStatus } from "@senly/shared";
 import * as z from "zod";
 
+import { readNetworkDirectory } from "@/core/providers/load";
 import type { NetworkDirectory } from "@/core/providers/types";
-import type { InvoiceResponse } from "@/core/schemas";
+import type { InvoiceResponse, PaymentLineDisplay } from "@/core/schemas";
 import { PUBLISHED_PROVIDER } from "@/core/schemas/versions/2026-11-26/api/published-provider";
 import type {
 	InternalAdapter,
@@ -15,27 +16,147 @@ export interface PaymentLine {
 	paidAt: number | null;
 }
 
+export interface NetworkMeta {
+	name: string;
+	explorerTxTemplate: string | null;
+}
+
+export type NetworkMetaLookup = (
+	provider: string,
+	network: string,
+) => NetworkMeta | null;
+
+export interface PaymentLineOptions {
+	networkDirectory?: NetworkDirectory;
+	networkMeta?: NetworkMetaLookup;
+}
+
+const DEFAULT_NETWORK_DIRECTORY = readNetworkDirectory();
+
 const receiptMetadataSchema = z
 	.looseObject({
-		provider_receipt_number: z.string().min(1).optional().catch(undefined),
+		provider_receipt_number: z.string().optional().catch(undefined),
+		receipt: z.string().optional().catch(undefined),
+		transaction: z.string().optional().catch(undefined),
 	})
 	.catch({});
 
+const trimNonEmpty = (value: string | null | undefined): string | null => {
+	const trimmed = value?.trim();
+	return trimmed ? trimmed : null;
+};
+
+export const paymentLineOptionsFor = (
+	registry?: { networkMeta?: NetworkMetaLookup } | null,
+): PaymentLineOptions | undefined => {
+	const lookup = registry?.networkMeta;
+	if (!lookup) return undefined;
+	return {
+		networkMeta: (provider, network) =>
+			lookup.call(registry, provider, network),
+	};
+};
+
 const UNRESOLVED_NETWORK = "Payment network";
 
-const networkName = (
-	directory: NetworkDirectory,
+const SETTLED_ATTEMPT_STATUSES: ReadonlySet<string> = new Set([
+	"SUCCEEDED",
+	"SUCCEEDED_LATE",
+]);
+
+const formatExplorerUrl = (
+	template: string | null | undefined,
+	txId: string | null | undefined,
+): string | null => {
+	if (!template || !template.includes("{tx}") || !txId) return null;
+	let url: URL;
+	try {
+		url = new URL(template.replaceAll("{tx}", encodeURIComponent(txId)));
+	} catch {
+		return null;
+	}
+	return url.protocol === "https:" ? url.href : null;
+};
+
+const resolveNetworkMeta = (
 	provider: string,
-	attempt: PaymentAttemptRecord | undefined,
-): string => {
-	const stored = attempt?.status === "SUCCEEDED" ? attempt.network : null;
+	network: string | null,
+	options?: PaymentLineOptions,
+): NetworkMeta => {
+	if (network && options?.networkMeta) {
+		const resolved = options.networkMeta(provider, network);
+		if (resolved) return resolved;
+	}
+	const directory = options?.networkDirectory ?? DEFAULT_NETWORK_DIRECTORY;
 	const candidates =
-		stored === null
-			? directory.filter((network) => network.provider === provider)
-			: directory.filter((network) => network.id === stored);
-	return candidates.length === 1
-		? (candidates[0]?.name ?? UNRESOLVED_NETWORK)
-		: UNRESOLVED_NETWORK;
+		network === null || network === ""
+			? directory.filter((entry) => entry.provider === provider)
+			: directory.filter((entry) => entry.id === network);
+	if (candidates.length === 1 && candidates[0]) {
+		return {
+			name: candidates[0].name,
+			explorerTxTemplate: candidates[0].explorerTxTemplate ?? null,
+		};
+	}
+	return { name: UNRESOLVED_NETWORK, explorerTxTemplate: null };
+};
+
+export const paymentLineForReceipt = (
+	receipt: {
+		provider?: string | null;
+		network?: string | null;
+		provider_transaction_id?: string | null;
+		raw_payload?: unknown;
+	},
+	options?: PaymentLineOptions,
+): PaymentLineDisplay => {
+	const meta = resolveNetworkMeta(
+		receipt.provider || PUBLISHED_PROVIDER,
+		receipt.network || null,
+		options,
+	);
+	const reference = trimNonEmpty(receipt.provider_transaction_id);
+	const rawTx = trimNonEmpty(
+		receiptMetadataSchema.parse(receipt.raw_payload).transaction,
+	);
+	return {
+		text: reference ? `${meta.name} ${reference}` : meta.name,
+		explorer_url: formatExplorerUrl(
+			meta.explorerTxTemplate,
+			rawTx ?? reference,
+		),
+	};
+};
+
+export const paymentLineForAttempt = (
+	attempt: Pick<
+		PaymentAttemptRecord,
+		"status" | "provider" | "network" | "raw"
+	> &
+		Partial<Pick<PaymentAttemptRecord, "provider_reference" | "flow">>,
+	options?: PaymentLineOptions,
+): PaymentLineDisplay | null => {
+	if (!SETTLED_ATTEMPT_STATUSES.has(attempt.status)) return null;
+	const meta = resolveNetworkMeta(
+		attempt.provider || PUBLISHED_PROVIDER,
+		attempt.network || null,
+		options,
+	);
+	const parsed = receiptMetadataSchema.parse(attempt.raw);
+	const rawReceipt =
+		trimNonEmpty(parsed.provider_receipt_number) ??
+		trimNonEmpty(parsed.receipt);
+	const rawTx = trimNonEmpty(parsed.transaction);
+	const unsolicitedReference =
+		attempt.flow === "UNSOLICITED"
+			? trimNonEmpty(attempt.provider_reference)
+			: null;
+	const reference = rawReceipt ?? rawTx ?? unsolicitedReference;
+	const txId = rawTx ?? reference;
+	return {
+		text: reference ? `${meta.name} ${reference}` : meta.name,
+		explorer_url: formatExplorerUrl(meta.explorerTxTemplate, txId),
+	};
 };
 
 export const paymentLines = async (
@@ -58,16 +179,18 @@ export const paymentLines = async (
 	);
 	return settled.map((intent) => {
 		const attempt = attempts.get(intent.id);
-		const network = networkName(
-			context.networkDirectory,
+		const line = attempt
+			? paymentLineForAttempt(attempt, {
+					networkDirectory: context.networkDirectory,
+				})
+			: null;
+		const fallbackMeta = resolveNetworkMeta(
 			attempt?.provider ?? PUBLISHED_PROVIDER,
-			attempt,
+			null,
+			{ networkDirectory: context.networkDirectory },
 		);
-		const receipt = receiptMetadataSchema.parse(
-			attempt?.raw,
-		).provider_receipt_number;
 		return {
-			text: receipt ? `${network} ${receipt}` : network,
+			text: line?.text ?? fallbackMeta.name,
 			amount: { amount: intent.amount, currency: intent.currency },
 			paidAt: intent.completed_at,
 		};

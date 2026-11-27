@@ -100,6 +100,7 @@ export const createPaymentIntentsMethods = (
 	} = ctx;
 
 	const runningMode = ctx.options.runningPaymentMode;
+	const paymentRegistry = () => ctx.options.paymentErrorRegistry?.();
 
 	const hydrateMany = async (
 		rows: readonly DbPaymentIntent[],
@@ -113,12 +114,14 @@ export const createPaymentIntentsMethods = (
 				rows.map((row) => row.id),
 			),
 		]);
+		const registry = paymentRegistry();
 		return rows.map((row) =>
 			paymentIntentResponse(
 				row,
 				latest.get(addPrefix("payment_intents", row.id)),
 				runningMode,
 				reportingMap.get(row.id) ?? null,
+				registry,
 			),
 		);
 	};
@@ -139,6 +142,7 @@ export const createPaymentIntentsMethods = (
 			attempt ?? undefined,
 			runningMode,
 			reporting,
+			paymentRegistry(),
 		);
 	};
 
@@ -205,7 +209,13 @@ export const createPaymentIntentsMethods = (
 				metadata: withIntentPayerMetadata(metadata ?? {}, payerMeta),
 				...timestamps,
 			});
-			return paymentIntentResponse(result, undefined, runningMode);
+			return paymentIntentResponse(
+				result,
+				undefined,
+				runningMode,
+				null,
+				paymentRegistry(),
+			);
 		},
 
 		findPaymentIntentById: async (intentId) => {
@@ -601,6 +611,7 @@ export const createPaymentIntentsMethods = (
 						attempt,
 						runningMode,
 						beforeAttempt.reporting,
+						paymentRegistry(),
 					);
 				},
 				{ requireTransaction: true },
@@ -674,7 +685,13 @@ export const createPaymentIntentsMethods = (
 					for (const row of rows) {
 						const attempt = latest.get(addPrefix("payment_intents", row.id));
 						if (!attempt || stkAttemptReference(attempt) === null) continue;
-						const hydrated = paymentIntentResponse(row, attempt, runningMode);
+						const hydrated = paymentIntentResponse(
+							row,
+							attempt,
+							runningMode,
+							null,
+							paymentRegistry(),
+						);
 						const at = attempt.checked_at?.getTime();
 						if (at === undefined) unchecked.push(hydrated);
 						else if (at <= before.getTime())
@@ -832,7 +849,15 @@ export const createPaymentIntentsMethods = (
 						(!notBefore || notBefore <= before) &&
 						(!attempt?.sent_at || attempt.sent_at <= before)
 					) {
-						due.push(paymentIntentResponse(row, attempt, runningMode));
+						due.push(
+							paymentIntentResponse(
+								row,
+								attempt,
+								runningMode,
+								null,
+								paymentRegistry(),
+							),
+						);
 					}
 				}
 				if (page.length < limit) break;

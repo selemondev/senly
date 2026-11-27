@@ -13,6 +13,7 @@ import * as z from "zod";
 
 import { lastErrorSchema } from "@/core/schemas/versions/2026-11-26/api/payment-intent.schema";
 
+import type { NetworkMetaLookup } from "./payment-line";
 import type { PaymentRoute } from "./payment-method-router";
 
 export type PaymentErrorAdapter = {
@@ -22,6 +23,7 @@ export type PaymentErrorAdapter = {
 
 export type PaymentErrorRegistry = {
 	errorWording: (id: string) => PaymentErrorAdapter | undefined;
+	networkMeta?: NetworkMetaLookup;
 };
 
 export type PaymentErrorOwner = {

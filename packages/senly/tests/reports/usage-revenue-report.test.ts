@@ -16,22 +16,32 @@ const invoices = [
 	{
 		id: UUID(10),
 		status: "PAID",
+		currency: "KES",
 		finalized_at: new Date("2026-01-31T23:00:00Z"),
 	},
 	{
 		id: UUID(11),
 		status: "OPEN",
+		currency: "KES",
 		finalized_at: new Date("2026-01-15T09:00:00Z"),
 	},
 	{
 		id: UUID(12),
 		status: "VOID",
+		currency: "KES",
 		finalized_at: new Date("2026-01-20T09:00:00Z"),
 	},
 	{
 		id: UUID(13),
 		status: "PAID",
+		currency: "KES",
 		finalized_at: new Date("2026-02-02T09:00:00Z"),
+	},
+	{
+		id: UUID(14),
+		status: "PAID",
+		currency: "USD",
+		finalized_at: new Date("2026-01-18T09:00:00Z"),
 	},
 ];
 
@@ -42,6 +52,7 @@ const lines = [
 	{ invoice_id: UUID(11), meter_id: SMS, quantity: 50, amount: 7_500 },
 	{ invoice_id: UUID(12), meter_id: SMS, quantity: 999, amount: 99_999 },
 	{ invoice_id: UUID(13), meter_id: API, quantity: 10, amount: 100 },
+	{ invoice_id: UUID(14), meter_id: API, quantity: 400, amount: 800 },
 ];
 
 const matches = (row: Record<string, unknown>, clause: Clause) => {
@@ -111,18 +122,19 @@ const request = {
 const NOW = unix("2026-03-05T00:00:00Z");
 
 describe("buildUsageRevenueReport", () => {
-	it("lists billed units and amount for each period and meter", async () => {
+	it("lists billed units and amount per period, currency and meter without summing across currencies", async () => {
 		const report = await buildUsageRevenueReport(adapter, request, NOW);
 
 		expect(report).toMatchObject({
 			object: "usage_revenue_report",
-			currency: "KES",
 			interval: "month",
 		});
+		expect("currency" in report).toBe(false);
 		expect(report.data).toEqual([
 			{
 				period_start: unix("2026-01-01T00:00:00Z"),
 				period_end: unix("2026-02-01T00:00:00Z"),
+				currency: "KES",
 				meter_id: `mtr_${API}`,
 				meter_name: "API calls",
 				billed_units: 1_500,
@@ -131,14 +143,25 @@ describe("buildUsageRevenueReport", () => {
 			{
 				period_start: unix("2026-01-01T00:00:00Z"),
 				period_end: unix("2026-02-01T00:00:00Z"),
+				currency: "KES",
 				meter_id: `mtr_${SMS}`,
 				meter_name: "SMS sent",
 				billed_units: 50,
 				billed_amount: 7_500,
 			},
 			{
+				period_start: unix("2026-01-01T00:00:00Z"),
+				period_end: unix("2026-02-01T00:00:00Z"),
+				currency: "USD",
+				meter_id: `mtr_${API}`,
+				meter_name: "API calls",
+				billed_units: 400,
+				billed_amount: 800,
+			},
+			{
 				period_start: unix("2026-02-01T00:00:00Z"),
 				period_end: unix("2026-03-01T00:00:00Z"),
+				currency: "KES",
 				meter_id: `mtr_${API}`,
 				meter_name: "API calls",
 				billed_units: 10,
@@ -150,8 +173,14 @@ describe("buildUsageRevenueReport", () => {
 	it("skips void invoices and lines without a meter", async () => {
 		const report = await buildUsageRevenueReport(adapter, request, NOW);
 
-		const total = report.data.reduce((sum, row) => sum + row.billed_amount, 0);
-		expect(total).toBe(12_000 + 3_000 + 7_500 + 100);
+		const kesTotal = report.data
+			.filter((row) => row.currency === "KES")
+			.reduce((sum, row) => sum + row.billed_amount, 0);
+		const usdTotal = report.data
+			.filter((row) => row.currency === "USD")
+			.reduce((sum, row) => sum + row.billed_amount, 0);
+		expect(kesTotal).toBe(12_000 + 3_000 + 7_500 + 100);
+		expect(usdTotal).toBe(800);
 	});
 
 	it("returns no rows for a period without usage lines", async () => {

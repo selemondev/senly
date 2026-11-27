@@ -87,7 +87,7 @@ export const listLedgerEntries = (rateLimiter: RateLimiters) =>
 				openapi: openapi({
 					summary: "List ledger entries",
 					description:
-						"Double-entry ledger legs, newest first. Every money movement posts a balanced group of legs that share an entry_group_id. Amounts are KES minor units.",
+						"Double-entry ledger legs, newest first. Every money movement posts a balanced group of legs that share an entry_group_id. Amounts are minor units of each entry's currency.",
 					tags: ["Ledger"],
 					parameters: [
 						...filterParameters,
@@ -173,7 +173,7 @@ export const exportLedgerEntries = (rateLimiter: RateLimiters) =>
 				openapi: openapi({
 					summary: "Export ledger entries as CSV",
 					description:
-						"Every ledger entry that matches the filters, oldest first, as a CSV file with a header row. Amounts are KES minor units; created_at is ISO 8601 UTC.",
+						"Every ledger entry that matches the filters, oldest first, as a CSV file with a header row. Amounts are minor units of each entry's currency; created_at is ISO 8601 UTC.",
 					tags: ["Ledger"],
 					parameters: filterParameters,
 					responses: {
@@ -309,7 +309,7 @@ export const retrieveLedgerBalances = (rateLimiter: RateLimiters) =>
 				openapi: openapi({
 					summary: "Retrieve ledger balances",
 					description:
-						"The debit total, the credit total and the net amount of every ledger account for a range of entry creation times. net is credit minus debit. A range with no entries returns zero for every account. Amounts are KES minor units.",
+						"The debit total, the credit total and the net amount of every ledger account and currency for a range of entry creation times. net is credit minus debit. Amounts are minor units of each row's currency.",
 					tags: ["Ledger"],
 					parameters: [
 						{

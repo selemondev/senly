@@ -5,6 +5,10 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { queueAfterTransactionHook } from "@/core/context/transaction";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { toPaymentReceiptResponse } from "@/core/payments/credit-payment-receipt";
+import {
+	type NetworkMetaLookup,
+	paymentLineOptionsFor,
+} from "@/core/payments/payment-line";
 import type { EventResponse } from "@/core/schemas";
 import type {
 	PaymentContext,
@@ -17,7 +21,9 @@ export type LinkedReceiptContext = Pick<
 >;
 
 export const announceLinkedPaymentReceipt = async (
-	context: LinkedReceiptContext,
+	context: LinkedReceiptContext & {
+		paymentRegistry?: { networkMeta?: NetworkMetaLookup };
+	},
 	receipt: PaymentReceiptRecord,
 	writer: { apiVersion: string; requestId?: string | null },
 ): Promise<EventResponse | null> => {
@@ -34,10 +40,14 @@ export const announceLinkedPaymentReceipt = async (
 	const intent = await internalAdapter.findPaymentIntentById(
 		receipt.payment_intent_id,
 	);
-	const paymentReceipt = toPaymentReceiptResponse(receipt, {
-		fundsBalance: false,
-		customerId: intent?.customer_id ? stripPrefix(intent.customer_id) : null,
-	});
+	const paymentReceipt = toPaymentReceiptResponse(
+		receipt,
+		{
+			fundsBalance: false,
+			customerId: intent?.customer_id ? stripPrefix(intent.customer_id) : null,
+		},
+		paymentLineOptionsFor(context.paymentRegistry),
+	);
 	const idempotencyKey = generateEventIdempotencyKey(
 		EventsEnum.PAYMENT_RECEIPT_LINKED,
 		paymentReceipt.id,

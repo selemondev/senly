@@ -814,6 +814,14 @@ export const settleMatchedAttempt = (
 		return settled;
 	});
 
+const receiptReferenceRawSchema = z
+	.looseObject({
+		provider_receipt_number: z.string().optional().catch(undefined),
+		receipt: z.string().optional().catch(undefined),
+		transaction: z.string().optional().catch(undefined),
+	})
+	.catch({});
+
 export const settleUnsolicitedAttempt = (
 	stores: AttemptStores,
 	intent: StkAttemptIntent,
@@ -835,7 +843,18 @@ export const settleUnsolicitedAttempt = (
 		await closeLive(stores, attempts, SUPERSEDE);
 		const existing = attempts.find((attempt) => attempt.status === "SUCCEEDED");
 		if (existing) return existing;
-		const baseRaw = recordSchema.parse(options?.providerMetadata ?? {});
+		const parsedRaw = recordSchema.parse(options?.providerMetadata ?? {});
+		const parsedRefs = receiptReferenceRawSchema.parse(parsedRaw);
+		const trimmedReference = reference?.trim() ?? "";
+		const hasReceiptRef = Boolean(
+			parsedRefs.provider_receipt_number?.trim() ||
+			parsedRefs.receipt?.trim() ||
+			parsedRefs.transaction?.trim(),
+		);
+		const baseRaw =
+			trimmedReference !== "" && !hasReceiptRef
+				? { ...parsedRaw, provider_receipt_number: trimmedReference }
+				: parsedRaw;
 		const fields: Partial<PaymentAttemptInsert> & {
 			status: PaymentAttemptStatus;
 		} = { status: "SUCCEEDED", flow: "UNSOLICITED", raw: baseRaw };

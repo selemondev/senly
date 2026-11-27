@@ -32,6 +32,7 @@ import {
 	findPaymentReceipt,
 	listPaymentReceipts as readPaymentReceipts,
 } from "@/core/payments/credit-payment-receipt";
+import { paymentLineOptionsFor } from "@/core/payments/payment-line";
 import type {
 	PaymentReceiptCreditRequest,
 	PaymentReceiptListRequest,
@@ -140,6 +141,16 @@ const paymentReceiptOpenApiSchema: BetterCallOpenAPISchema = {
 			required: ["type", "display"],
 			description: "Masked payer identifier",
 		},
+		payment_line: {
+			type: "object",
+			nullable: true,
+			properties: {
+				text: { type: "string" },
+				explorer_url: { type: "string", nullable: true },
+			},
+			required: ["text", "explorer_url"],
+			description: "Human-readable network and receipt reference line",
+		},
 		status: {
 			type: "string",
 			enum: ["matched", "credited", "unmatched", "unverified"],
@@ -161,6 +172,19 @@ const paymentReceiptOpenApiSchema: BetterCallOpenAPISchema = {
 			nullable: true,
 			description: "Payment intent that records the money",
 		},
+		occurred_at: {
+			type: "integer",
+			description: "Unix timestamp when the payment occurred on the network",
+		},
+		recorded_at: {
+			type: "integer",
+			description: "Unix timestamp when Senly recorded the receipt",
+		},
+		settled_at: {
+			type: "integer",
+			nullable: true,
+			description: "Unix timestamp when the receipt settled, or null",
+		},
 		created_at: {
 			type: "integer",
 			description: "Unix timestamp",
@@ -175,10 +199,14 @@ const paymentReceiptOpenApiSchema: BetterCallOpenAPISchema = {
 		"payer_name",
 		"payer_phone_number",
 		"payer",
+		"payment_line",
 		"status",
 		"invoice_id",
 		"customer_id",
 		"payment_intent_id",
+		"occurred_at",
+		"recorded_at",
+		"settled_at",
 		"created_at",
 	],
 };
@@ -192,10 +220,14 @@ const paymentReceiptExample = {
 	payer_name: "Jane Wanjiru",
 	payer_phone_number: "07••••5678",
 	payer: { type: "phone", display: "+254•••5678" },
+	payment_line: { text: "M-PESA TK81AB2CDE", explorer_url: null },
 	status: "credited",
 	invoice_id: "in_01923f3a-7c2e-7000-8000-000000000042",
 	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
 	payment_intent_id: "pi_01923f3a-7c2e-7000-8000-000000000071",
+	occurred_at: 1756289990,
+	recorded_at: 1756290000,
+	settled_at: 1756290005,
 	created_at: 1756290000,
 };
 
@@ -344,6 +376,10 @@ export const listPaymentReceipts = (rateLimiter: RateLimiters) =>
 				const receipts = await readPaymentReceipts(
 					ctx.context.adapter,
 					ctx.query,
+					{
+						networkDirectory: ctx.context.networkDirectory,
+						...paymentLineOptionsFor(ctx.context.paymentRegistry),
+					},
 				);
 
 				emitEvent(ctx.context, {
@@ -438,7 +474,10 @@ export const retrievePaymentReceipt = (rateLimiter: RateLimiters) =>
 			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			try {
-				const receipt = await findPaymentReceipt(ctx.context.adapter, id);
+				const receipt = await findPaymentReceipt(ctx.context.adapter, id, {
+					networkDirectory: ctx.context.networkDirectory,
+					...paymentLineOptionsFor(ctx.context.paymentRegistry),
+				});
 				if (!receipt) {
 					throw new ApiError(
 						`No payment receipt found with id: '${id}'`,
@@ -647,6 +686,7 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 									{
 										apiVersion: ctx.context.version,
 										requestId: ctx.context.requestId,
+										paymentRegistry: ctx.context.paymentRegistry,
 									},
 								);
 								if (result.created) {
