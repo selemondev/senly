@@ -375,11 +375,13 @@ describe("provider loader", () => {
 			storedMode: null,
 		});
 
-		expect(report.providers.map((provider) => provider.status)).toEqual([
-			"active",
-			"inactive",
-		]);
-		expect(report.providers[1]?.networks[0]).toMatchObject({
+		const daraja = report.providers.find(
+			(provider) => provider.key === "daraja",
+		);
+		const coin = report.providers.find((provider) => provider.key === "coin");
+		expect(daraja?.status).toBe("active");
+		expect(coin?.status).toBe("inactive");
+		expect(coin?.networks[0]).toMatchObject({
 			state: "peer_missing",
 			reasons: [
 				{

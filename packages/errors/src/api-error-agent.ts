@@ -371,8 +371,8 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not confirm this payment intent again; GET /invoices/:id, then pay context.amount_due with POST /invoices/:id/pay.",
 	),
 	PAYMENT_AMOUNT_EXCEEDS_LIMIT: refusal(
-		"Collect at most KES 250,000 per payment; split a larger invoice into several invoices or collect it outside M-PESA.",
-		"Do not retry this amount; create payments of at most KES 250,000 (context.limit minor units) each.",
+		"Collect at most the payment method's maximum per payment; split a larger invoice into several invoices or collect it on another payment method.",
+		"Do not retry this amount; create payments of at most context.limit minor units each.",
 	),
 	TIMESTAMP_IN_FUTURE: refusal(
 		"Send the time the usage happened as the event timestamp, at most 5 minutes after the server's current time.",

@@ -5,7 +5,7 @@ import type { ProviderDescription } from "@/core/providers/types";
 
 import { providerTermsIn } from "../../../../tools/oxlint/senly/rules/provider-names";
 
-const UNLISTED_SLUGS = new Set(["base"]);
+const UNLISTED_COMMON_WORDS = new Set(["base"]);
 
 const uncoveredProviderNames = (
 	providers: readonly Pick<
@@ -27,7 +27,10 @@ const uncoveredProviderNames = (
 		.filter(
 			({ field, value }) =>
 				providerTermsIn(value).length === 0 &&
-				!(field === "network.slug" && UNLISTED_SLUGS.has(value)),
+				!(
+					field.startsWith("network.") &&
+					UNLISTED_COMMON_WORDS.has(value.toLowerCase())
+				),
 		);
 
 describe("provider name term lists", () => {

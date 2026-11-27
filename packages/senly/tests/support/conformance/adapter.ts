@@ -1305,7 +1305,7 @@ const observeScanCase = (context: CaseContext) => async () => {
 		expect(scanned.value.next.order).toBeLessThanOrEqual(sample.upTo.order);
 	}
 
-	const requestsBeforeEmpty = provider.requests();
+	const requestsBeforeEqual = provider.requests();
 	const equalWindow = await session.calls.scan({
 		...sample,
 		after: sample.upTo,
@@ -1315,10 +1315,21 @@ const observeScanCase = (context: CaseContext) => async () => {
 	context.outcomes.push(equalWindow);
 	expect(equalWindow.ok).toBe(true);
 	if (equalWindow.ok) {
-		expect(equalWindow.value.facts).toEqual([]);
 		expect(equalWindow.value.next.order).toBe(sample.upTo.order);
+		if (context.network.flow === "PAYER_TRANSFER") {
+			for (const fact of equalWindow.value.facts) {
+				expect(fact.kind).toBe("transfer");
+				if (fact.kind === "transfer") {
+					expect(fact.trust).toBe("seen");
+				}
+			}
+		} else {
+			expect(equalWindow.value.facts).toEqual([]);
+			expect(provider.requests()).toBe(requestsBeforeEqual);
+		}
 	}
 
+	const requestsBeforeInverted = provider.requests();
 	const invertedWindow = await session.calls.scan({
 		...sample,
 		after: sample.upTo,
@@ -1331,7 +1342,7 @@ const observeScanCase = (context: CaseContext) => async () => {
 		expect(invertedWindow.value.facts).toEqual([]);
 		expect(invertedWindow.value.next.order).toBe(sample.upTo.order);
 	}
-	expect(provider.requests()).toBe(requestsBeforeEmpty);
+	expect(provider.requests()).toBe(requestsBeforeInverted);
 
 	const account = context.network.accounts[0] ?? "conformance-account";
 	const aheadCursor: ProviderWatchCursorRecord = {

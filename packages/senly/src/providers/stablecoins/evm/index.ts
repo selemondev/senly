@@ -1,0 +1,103 @@
+import type { PaymentProviderAdapter } from "@/core/payments/contract";
+import type { EnvSnapshot, ProvidersReport } from "@/core/providers/types";
+
+import {
+	createChainAdapter,
+	type ConfiguredStablecoinNetwork,
+} from "../adapter";
+import type { SourcePoolOptions } from "../sources";
+import { createEvmFamily } from "./family";
+import {
+	EVM_PROVIDER_ID,
+	type EvmActiveNetworkConfig,
+	parseActiveEvmNetworks,
+} from "./settings";
+import type { ViemModule } from "./viem-types";
+
+export {
+	canonicalEvmAddress,
+	evmSimulatedAccount,
+	isValidConfiguredEvmAddress,
+	toEip55Address,
+} from "./address";
+export {
+	createEvmFamily,
+	type EvmFamilyAssetConfig,
+	type EvmFamilyInput,
+	type EvmFamilyNetworkConfig,
+} from "./family";
+export {
+	EVM_PROVIDER_ID,
+	type EvmActiveNetworkConfig,
+	type EvmNetworkVariables,
+	evmNetworkVariables,
+	isPublicRpcHost,
+	parseActiveEvmNetworks,
+	parseRpcUrls,
+	validateEvmNetwork,
+} from "./settings";
+export { createEvmTwin, type EvmTwinInput } from "./twin";
+export type { ViemModule } from "./viem-types";
+
+export interface CreateEvmAdapterInput {
+	readonly viem: ViemModule;
+	readonly networks: readonly EvmActiveNetworkConfig[];
+	readonly fetchFn?: (
+		input: string | URL | Request,
+		init?: RequestInit,
+	) => Promise<Response>;
+	readonly maxBlockRange?: bigint;
+	readonly sourcePoolOptions?: SourcePoolOptions;
+}
+
+export const createEvmAdapter = (
+	input: CreateEvmAdapterInput,
+): PaymentProviderAdapter => {
+	const family = createEvmFamily({
+		viem: input.viem,
+		networks: input.networks.map((item) => ({
+			id: item.network.id,
+			chainId: item.network.chainId,
+			rpcUrls: item.rpcUrls,
+			assets: item.assets.map((asset) => ({
+				id: asset.id,
+				canonicalAddress: asset.canonicalAddress,
+			})),
+		})),
+		fetchFn: input.fetchFn,
+		maxBlockRange: input.maxBlockRange,
+	});
+	const configured: ConfiguredStablecoinNetwork[] = input.networks.map(
+		(item) => ({
+			network: item.network,
+			receivingAccount: item.receivingAccount,
+			assets: item.assets,
+			sources: item.rpcUrls.length,
+		}),
+	);
+	return createChainAdapter({
+		id: EVM_PROVIDER_ID,
+		family,
+		networks: configured,
+		sourcePoolOptions: input.sourcePoolOptions,
+	});
+};
+
+export const createEvmAdapterFromEnv = (input: {
+	readonly env: EnvSnapshot;
+	readonly report: ProvidersReport;
+	readonly viem: ViemModule;
+	readonly fetchFn?: CreateEvmAdapterInput["fetchFn"];
+	readonly maxBlockRange?: bigint;
+	readonly sourcePoolOptions?: SourcePoolOptions;
+}): PaymentProviderAdapter | null => {
+	const networks = parseActiveEvmNetworks(input.env, input.report);
+	if (networks.length === 0) return null;
+	return createEvmAdapter({
+		viem: input.viem,
+		networks,
+		fetchFn: input.fetchFn,
+		maxBlockRange: input.maxBlockRange,
+		sourcePoolOptions: input.sourcePoolOptions,
+	});
+};
