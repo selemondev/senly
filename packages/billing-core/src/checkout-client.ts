@@ -1,3 +1,23 @@
+/** True when `error` is an `AbortError` from `Error`, `DOMException`, or a cross-realm rejection. */
+export function isAbortError(
+	error: unknown,
+): error is { readonly name: "AbortError" } {
+	if (error === null || error === undefined) return false;
+	if (error instanceof Error) return error.name === "AbortError";
+	if (
+		globalThis.DOMException !== undefined &&
+		error instanceof globalThis.DOMException
+	) {
+		return error.name === "AbortError";
+	}
+	const candidate: object = Object(error);
+	return (
+		candidate === error &&
+		"name" in candidate &&
+		candidate.name === "AbortError"
+	);
+}
+
 export type CheckoutOptionType = "mobile_money" | "stablecoin";
 
 export type StablecoinAssetOption = {

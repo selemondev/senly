@@ -135,6 +135,7 @@ type FakePaymentIntentRow = {
 	customer_id?: string;
 	invoice_id?: string;
 	description?: string;
+	latest_attempt?: { id: string };
 };
 
 type FakePriceRow = {
@@ -161,6 +162,8 @@ type FakePreparedAttempt = {
 	asset_unit?: string;
 	asset_amount?: bigint;
 	account?: string;
+	payer_type?: "phone" | "address" | null;
+	payer_identifier?: string | null;
 	next_action?: NextActionBody | null;
 };
 
@@ -235,7 +238,7 @@ class BuyerRouteFakeStore {
 	onConfirm?: (
 		intentId: string,
 		prepared?: FakePreparedAttempt,
-	) => Promise<void>;
+	) => Promise<string | void>;
 
 	constructor() {
 		const createdAt = Math.floor(Date.now() / 1000);
@@ -464,7 +467,7 @@ class BuyerRouteFakeStore {
 
 	async confirmPaymentIntent(
 		id: string,
-		_version?: string,
+		data?: { phone_number?: string },
 		options?: { prepared?: FakePreparedAttempt },
 	) {
 		const intent = this.paymentIntents.get(id);
@@ -473,8 +476,19 @@ class BuyerRouteFakeStore {
 			...intent,
 			status: PaymentIntentStatus.PROCESSING,
 		};
+		if (data?.phone_number !== undefined) {
+			confirmed.phone_number = data.phone_number;
+		} else if (
+			options?.prepared?.payer_type === "phone" &&
+			options.prepared.payer_identifier
+		) {
+			confirmed.phone_number = options.prepared.payer_identifier;
+		}
 		this.paymentIntents.set(id, confirmed);
-		await this.onConfirm?.(id, options?.prepared);
+		const attemptId = await this.onConfirm?.(id, options?.prepared);
+		if (attemptId) {
+			confirmed.latest_attempt = { id: attemptId };
+		}
 		return confirmed;
 	}
 
@@ -525,6 +539,127 @@ class BuyerRouteFakeStore {
 	async createAuditLog() {}
 }
 
+type MemoryIdempotencyRow = {
+	id: string;
+	scope: string;
+	key: string;
+	request_hash: string;
+	status: "pending" | "completed" | "failed";
+	response_body: unknown;
+	response_status: number | null;
+	locked_until: number;
+	expires_at: number;
+	created_at: number;
+};
+
+const createMemoryIdempotencyMethods = () => {
+	const records = new Map<string, MemoryIdempotencyRow>();
+	let nextId = 0;
+	const keyOf = (scope: string, key: string) => `${scope}\u0000${key}`;
+	const toUnixSeconds = (value: Date | number) =>
+		value instanceof Date
+			? Math.floor(value.getTime() / 1000)
+			: value > 10_000_000_000
+				? Math.floor(value / 1000)
+				: value;
+	return {
+		records,
+		async findIdempotencyRecord(scope: string, key: string) {
+			return records.get(keyOf(scope, key)) ?? null;
+		},
+		async createIdempotencyRecord(input: {
+			scope: string;
+			key: string;
+			request_hash: string;
+			status: "pending" | "completed" | "failed";
+			locked_until: Date | number;
+			expires_at: Date | number;
+		}) {
+			const k = keyOf(input.scope, input.key);
+			if (records.has(k)) {
+				const err = Object.assign(new Error("duplicate key value"), {
+					code: "23505",
+				});
+				throw err;
+			}
+			const lockedUntil =
+				input.locked_until instanceof Date
+					? input.locked_until.getTime()
+					: input.locked_until;
+			const expiresAt = toUnixSeconds(input.expires_at);
+			const row: MemoryIdempotencyRow = {
+				id: `idem_${++nextId}`,
+				scope: input.scope,
+				key: input.key,
+				request_hash: input.request_hash,
+				status: input.status,
+				response_body: null,
+				response_status: null,
+				locked_until: lockedUntil,
+				expires_at: expiresAt,
+				created_at: Math.floor(Date.now() / 1000),
+			};
+			records.set(k, row);
+			return row;
+		},
+		async updateIdempotencyRecordIfCurrent(
+			id: string,
+			expectedLockToken: Date | number,
+			patch: Partial<
+				Omit<MemoryIdempotencyRow, "locked_until" | "expires_at"> & {
+					locked_until?: Date | number | null;
+					expires_at?: Date | number;
+				}
+			>,
+		) {
+			const expectedMs =
+				expectedLockToken instanceof Date
+					? expectedLockToken.getTime()
+					: expectedLockToken;
+			for (const [k, row] of records) {
+				if (row.id === id && row.locked_until === expectedMs) {
+					const updated: MemoryIdempotencyRow = {
+						...row,
+						...patch,
+						locked_until:
+							patch.locked_until instanceof Date
+								? patch.locked_until.getTime()
+								: patch.locked_until === null
+									? 0
+									: (patch.locked_until ?? row.locked_until),
+						expires_at:
+							patch.expires_at !== undefined
+								? toUnixSeconds(patch.expires_at)
+								: row.expires_at,
+					};
+					records.set(k, updated);
+					return updated;
+				}
+			}
+			return null;
+		},
+		async deleteIdempotencyRecordIfCurrent(
+			id: string,
+			expectedLockToken: Date | number,
+		) {
+			const expectedMs =
+				expectedLockToken instanceof Date
+					? expectedLockToken.getTime()
+					: expectedLockToken;
+			for (const [k, row] of records) {
+				if (row.id === id && row.locked_until === expectedMs) {
+					records.delete(k);
+					return true;
+				}
+			}
+			return false;
+		},
+		async reclaimUnreplayableIdempotencyRecord() {
+			return null;
+		},
+	};
+};
+
 let store: BuyerRouteFakeStore;
 let memoryRedis: ReturnType<typeof createMemoryRedis>;
 let claimStore: ReturnType<typeof withInitiationClaim<BuyerRouteFakeStore>>;
@@ -543,7 +678,7 @@ beforeEach(() => {
 	);
 	claimStore.onConfirm = async (intentId: string, prepared) => {
 		if (prepared?.flow === "PAYER_TRANSFER") {
-			await claimStore.createPaymentAttempt({
+			const created = await claimStore.createPaymentAttempt({
 				payment_intent_id: intentId,
 				provider: String(prepared.provider ?? "evm"),
 				network: String(prepared.network ?? "base"),
@@ -557,6 +692,7 @@ beforeEach(() => {
 				asset_unit: String(prepared.asset_unit ?? "USD"),
 				asset_amount: prepared.asset_amount ?? 1_000_000n,
 				account: String(prepared.account ?? ""),
+				watch_until: new Date(Date.now() + 2_700_000),
 				next_action:
 					prepared.next_action?.type === "send_transfer"
 						? {
@@ -571,9 +707,10 @@ beforeEach(() => {
 							}
 						: null,
 			});
-			return;
+			return created.id;
 		}
 		await claimStore.openStkRound(intentId);
+		return claimStore.paymentAttempts.at(-1)?.id;
 	};
 
 	context = partialFake<PaymentContext>({
@@ -1832,5 +1969,1464 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			true,
 		);
 		client.destroy();
+	});
+
+	test("payment_options exposes server fee_asset, chain_id, payment_uri_verified, explorer template, and joins wallet_connect_project_id onto catalogue browserTransports", async () => {
+		const usdcAsset: ProviderAsset = {
+			id: "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+			symbol: "USDC",
+			decimals: 6,
+			unit: "USD",
+			step: 10_000n,
+			min: 1_000_000n,
+			max: 10_000_000_000n,
+		};
+		const evmBaseNetwork: ProviderNetwork = {
+			id: "base",
+			slug: "base",
+			name: "Base",
+			family: "evm",
+			methodType: "stablecoin",
+			flow: "PAYER_TRANSFER",
+			testnet: false,
+			payer: { type: "address" },
+			accounts: ["0x8ba1f109551bD432803012645Ac136ddd64DBA72"],
+			assets: [usdcAsset],
+			acceptsUnsolicited: true,
+			expectedWaitSeconds: { min: 60, max: 960 },
+			explorerName: "Basescan",
+			explorerTxTemplate: "https://basescan.org/tx/{tx}",
+			chainId: "8453",
+			feeAsset: "ETH",
+			paymentUriVerified: false,
+			window: {
+				expiresAfterMs: 900_000,
+				minExpiresAfterMs: 300_000,
+				watchGraceMs: 2_700_000,
+				minWatchGraceMs: 900_000,
+			},
+		};
+		const customNetwork: ProviderNetwork = {
+			...evmBaseNetwork,
+			id: "custom_chain",
+			slug: "custom_chain",
+			name: "Custom Chain",
+			family: "custom",
+			chainId: "custom-1",
+			feeAsset: "CUSTOM",
+		};
+		const makeStubAdapter = (
+			id: string,
+			network: ProviderNetwork,
+		): PaymentProviderAdapter => ({
+			id,
+			describe: () => ({
+				networks: [network],
+				refunds: "none",
+				partialRefunds: false,
+				timing: {
+					checksAfterMs: [],
+					checkEveryMs: 10_000,
+					hintChecksAfterMs: [],
+					unknownOutcomeFailAfterMs: null,
+					silentQueryAfterMs: null,
+					promptExpiresAfterMs: null,
+					promptWatchAfterMs: null,
+					receiptChecksAfterMs: {},
+				},
+			}),
+			collect: {
+				normalizePayer: () => null,
+				prepare: ({ expectedAmount }) => ({
+					kind: "prepared",
+					amount: expectedAmount,
+					account: network.accounts[0] ?? "",
+					matchKeys: [],
+					nextAction: {
+						type: "send_transfer",
+						network: network.id,
+						assetId: usdcAsset.id,
+						recipient: network.accounts[0] ?? "",
+						amount: expectedAmount,
+						paymentUri: null,
+						reference: null,
+					},
+				}),
+				lookup: async () => ({ status: "not_found" }),
+			},
+			observe: {
+				streams: () => [
+					{
+						id: network.id,
+						network: network.id,
+						activeEveryMs: 10_000,
+						idleEveryMs: 60_000,
+						historyMs: null,
+					},
+				],
+				head: async () => ({
+					position: { order: 0n, token: "0" },
+					headTime: new Date(),
+					latestTime: null,
+				}),
+				scan: async () => ({
+					facts: [],
+					dropped: [],
+					next: { order: 0n, token: "0" },
+					nextTime: null,
+				}),
+			},
+			errors: {
+				codes: {
+					collect: new Map(),
+					refund: new Map(),
+					payout: new Map(),
+					balance: new Map(),
+				},
+				fallback: "provider_error",
+			},
+			check: async () => ({
+				outcome: "passed",
+				code: null,
+				results: [],
+				latestTime: null,
+			}),
+		});
+
+		const session = store.sessions.get(SESSION_TOKEN)!;
+		session.alternate_currencies = [Currency.USD];
+		const optionsContext = {
+			...context,
+			internalAdapter: asInternalAdapter(
+				Object.assign(claimStore, {
+					findProviderNetworkHealth: async (
+						provider: string,
+						network: string,
+					) => ({
+						provider,
+						network,
+						status: "healthy" as const,
+						code: null,
+						checked_at: new Date(),
+						healthy_since: new Date(),
+						outage_started_at: null,
+						updated_at: new Date(),
+					}),
+				}),
+			),
+			redis: {
+				prefixKey: (key: string) => `senly:${key}`,
+				get: async <T>() => {
+					// SAFETY: heartbeat keys in this test store string worker ids.
+					return "worker-1" as T;
+				},
+				set: async () => {},
+				del: async () => {},
+				consume: async () => ({
+					admitted: true,
+					count: 1,
+					remaining: 99,
+					reset: Date.now() + 60_000,
+				}),
+				consumeAll: async () => [],
+				getRawClient: () => ({}),
+			},
+			paymentRegistry: new ProviderRegistry()
+				.register(createTestDarajaAdapter())
+				.register(makeStubAdapter("EVM", evmBaseNetwork))
+				.register(makeStubAdapter("CUSTOM_NO_WC", customNetwork)),
+			options: {
+				...context.options,
+				walletConnectProjectId: "wc_proj_live_123",
+			},
+		};
+		const optsHandler = router(optionsContext, {
+			routeServerOnly: "all",
+		}).handler;
+
+		const res = await optsHandler(
+			new Request(
+				`${BASE}/checkout/sessions/public/${SESSION_TOKEN}/payment_options`,
+			),
+		);
+		expect(res.status).toBe(200);
+		expect(res.headers.get("Cache-Control")).toContain("no-store");
+		// SAFETY: payment_options returns { options } matching the buyer payment options payload.
+		const json = (await res.json()) as {
+			options: Array<{
+				type: string;
+				networks: Array<{
+					id: string;
+					family?: string;
+					chain_id?: string | null;
+					name: string;
+					fee_asset?: string;
+					explorer_name?: string;
+					explorer_tx_url?: string;
+					expected_wait_seconds?: number;
+					payment_uri_verified?: boolean;
+					assets?: Array<{
+						symbol: string;
+						asset_id: string;
+						decimals: number;
+					}>;
+					wallet_connect_project_id?: string | null;
+				}>;
+			}>;
+		};
+		const stablecoin = json.options.find((opt) => opt.type === "stablecoin");
+		expect(stablecoin?.networks).toEqual([
+			{
+				id: "base",
+				family: "evm",
+				chain_id: "8453",
+				name: "Base",
+				fee_asset: "ETH",
+				explorer_name: "Basescan",
+				explorer_tx_url: "https://basescan.org/tx/{tx}",
+				expected_wait_seconds: 960,
+				payment_uri_verified: false,
+				assets: [
+					{
+						symbol: "USDC",
+						asset_id: usdcAsset.id,
+						decimals: 6,
+					},
+				],
+				wallet_connect_project_id: "wc_proj_live_123",
+			},
+			{
+				id: "custom_chain",
+				family: "custom",
+				chain_id: "custom-1",
+				name: "Custom Chain",
+				fee_asset: "CUSTOM",
+				explorer_name: "Basescan",
+				explorer_tx_url: "https://basescan.org/tx/{tx}",
+				expected_wait_seconds: 960,
+				payment_uri_verified: false,
+				assets: [
+					{
+						symbol: "USDC",
+						asset_id: usdcAsset.id,
+						decimals: 6,
+					},
+				],
+				wallet_connect_project_id: null,
+			},
+		]);
+	});
+
+	test("POST /checkout/sessions/public/:token/pay reserves a stablecoin transfer without phone, replays Idempotency-Key without creating a second attempt, ignores fake report_transaction hints in attempt view, and flags network_delayed during outages", async () => {
+		const usdcAsset: ProviderAsset = {
+			id: "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+			symbol: "USDC",
+			decimals: 6,
+			unit: "USD",
+			step: 10_000n,
+			min: 1_000_000n,
+			max: 10_000_000_000n,
+		};
+		const depositAddress = "0x8ba1f109551bD432803012645Ac136ddd64DBA72";
+		let prepareCalls = 0;
+		const baseNetwork: ProviderNetwork = {
+			id: "base",
+			slug: "base",
+			name: "Base",
+			family: "evm",
+			methodType: "stablecoin",
+			flow: "PAYER_TRANSFER",
+			testnet: false,
+			payer: { type: "address" },
+			accounts: [depositAddress],
+			assets: [usdcAsset],
+			acceptsUnsolicited: true,
+			expectedWaitSeconds: { min: 60, max: 960 },
+			explorerName: "Basescan",
+			explorerTxTemplate: "https://basescan.org/tx/{tx}",
+			chainId: "8453",
+			feeAsset: "ETH",
+			paymentUriVerified: false,
+			window: {
+				expiresAfterMs: 900_000,
+				minExpiresAfterMs: 300_000,
+				watchGraceMs: 2_700_000,
+				minWatchGraceMs: 900_000,
+			},
+		};
+		const evmAdapter: PaymentProviderAdapter = {
+			id: "EVM",
+			describe: () => ({
+				networks: [baseNetwork],
+				refunds: "none",
+				partialRefunds: false,
+				timing: {
+					checksAfterMs: [],
+					checkEveryMs: 10_000,
+					hintChecksAfterMs: [],
+					unknownOutcomeFailAfterMs: null,
+					silentQueryAfterMs: null,
+					promptExpiresAfterMs: null,
+					promptWatchAfterMs: null,
+					receiptChecksAfterMs: {},
+				},
+			}),
+			collect: {
+				normalizePayer: () => null,
+				prepare: ({ expectedAmount }) => {
+					prepareCalls += 1;
+					const reserved = expectedAmount + 4_213n;
+					return {
+						kind: "prepared",
+						amount: reserved,
+						account: depositAddress,
+						matchKeys: [],
+						nextAction: {
+							type: "send_transfer",
+							network: "base",
+							assetId: usdcAsset.id,
+							recipient: depositAddress,
+							amount: reserved,
+							paymentUri: null,
+							reference: null,
+						},
+					};
+				},
+				lookup: async () => ({ status: "not_found" }),
+			},
+			observe: {
+				streams: () => [
+					{
+						id: "base",
+						network: "base",
+						activeEveryMs: 10_000,
+						idleEveryMs: 60_000,
+						historyMs: null,
+					},
+				],
+				head: async () => ({
+					position: { order: 0n, token: "0" },
+					headTime: new Date(),
+					latestTime: null,
+				}),
+				scan: async () => ({
+					facts: [],
+					dropped: [],
+					next: { order: 0n, token: "0" },
+					nextTime: null,
+				}),
+			},
+			errors: {
+				codes: {
+					collect: new Map(),
+					refund: new Map(),
+					payout: new Map(),
+					balance: new Map(),
+				},
+				fallback: "provider_error",
+			},
+			check: async () => ({
+				outcome: "passed",
+				code: null,
+				results: [],
+				latestTime: null,
+			}),
+		};
+
+		const session = store.sessions.get(SESSION_TOKEN)!;
+		session.currency = Currency.USD;
+		session.amount_subtotal = 775;
+		session.amount_total = 775;
+		store.sessionCurrencyOverride.set(SESSION_ID, Currency.USD);
+		store.prices.set(PRICE_ID, {
+			id: PRICE_ID,
+			product_id: "prod_pro_1",
+			currency: Currency.USD,
+			unit_amount: 775,
+			type: Price.ONE_TIME,
+			active: true,
+			deleted: false,
+		});
+		claimStore.priceCheckoutSessionLineItems = async () => [
+			{
+				price_id: PRICE_ID,
+				product_id: "prod_pro_1",
+				description: "Pro Plan",
+				quantity: 1,
+				unit_amount: 775,
+				price_amount: 775,
+				amount: 775,
+				tax_amount: 0,
+				tax_rate: 0,
+				tax_behavior: "EXCLUSIVE",
+				currency: Currency.USD,
+				type: Price.ONE_TIME,
+				trial_period_days: null,
+			},
+		];
+
+		let networkOutage = false;
+		const idempotencyMethods = createMemoryIdempotencyMethods();
+		const scContext = {
+			...context,
+			internalQueues: undefined,
+			internalAdapter: asInternalAdapter(
+				Object.assign(claimStore, idempotencyMethods, {
+					findProviderNetworkHealth: async (
+						provider: string,
+						network: string,
+					) => ({
+						provider,
+						network,
+						status: networkOutage
+							? ("unhealthy" as const)
+							: ("healthy" as const),
+						code: networkOutage ? "RPC_STALLED" : null,
+						checked_at: new Date(),
+						healthy_since: networkOutage ? null : new Date(),
+						outage_started_at: networkOutage
+							? new Date(Date.now() - 60_000)
+							: null,
+						updated_at: new Date(),
+					}),
+				}),
+			),
+			redis: {
+				prefixKey: (key: string) => `senly:${key}`,
+				get: async <T>() => {
+					// SAFETY: heartbeat keys in this test store string worker ids.
+					return "worker-1" as T;
+				},
+				set: async () => {},
+				del: async () => {},
+				consume: async () => ({
+					admitted: true,
+					count: 1,
+					remaining: 99,
+					reset: Date.now() + 60_000,
+				}),
+				consumeAll: async () => [],
+				getRawClient: () => ({}),
+			},
+			paymentRegistry: new ProviderRegistry()
+				.register(createTestDarajaAdapter())
+				.register(evmAdapter),
+		};
+		const scHandler = router(scContext, { routeServerOnly: "all" }).handler;
+
+		const payBody = JSON.stringify({
+			selection: {
+				type: "stablecoin",
+				network: "base",
+				asset: "USDC",
+				channel: "manual",
+			},
+		});
+		const firstPay = await scHandler(
+			new Request(`${BASE}/checkout/sessions/public/${SESSION_TOKEN}/pay`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": "idem_sc_checkout_1",
+				},
+				body: payBody,
+			}),
+		);
+		expect(firstPay.status).toBe(202);
+		expect(firstPay.headers.get("Cache-Control")).toContain("no-store");
+		const firstText = await firstPay.text();
+		expect(firstText).not.toContain('"payer"');
+		// SAFETY: pay returns { payment_attempt } matching the buyer attempt response contract.
+		const firstJson = JSON.parse(firstText) as {
+			payment_attempt: {
+				id: string;
+				stage: string;
+				amount: string;
+				remaining: string;
+				decimals: number;
+				address: string;
+				tx_id: string | null;
+				network_delayed: boolean;
+			};
+		};
+		expect(firstJson.payment_attempt).toMatchObject({
+			type: "stablecoin",
+			stage: "awaiting_transfer",
+			network: "base",
+			asset: "USDC",
+			amount: "7754213",
+			remaining: "7754213",
+			decimals: 6,
+			address: depositAddress,
+			tx_id: null,
+			network_delayed: false,
+		});
+		expect(prepareCalls).toBe(1);
+		expect(claimStore.paymentAttempts).toHaveLength(1);
+
+		const replayPay = await scHandler(
+			new Request(`${BASE}/checkout/sessions/public/${SESSION_TOKEN}/pay`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": "idem_sc_checkout_1",
+				},
+				body: payBody,
+			}),
+		);
+		expect(replayPay.status).toBe(202);
+		expect(await replayPay.json()).toEqual(firstJson);
+		expect(prepareCalls).toBe(1);
+		expect(claimStore.paymentAttempts).toHaveLength(1);
+
+		const reportRes = await scHandler(
+			new Request(
+				`${BASE}/checkout/sessions/public/${SESSION_TOKEN}/attempt/report_transaction`,
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						attempt_id: firstJson.payment_attempt.id,
+						tx_id: "0xmade_up_fake_tx_id",
+					}),
+				},
+			),
+		);
+		expect(reportRes.status).toBe(202);
+
+		const attemptAfterFake = await scHandler(
+			new Request(`${BASE}/checkout/sessions/public/${SESSION_TOKEN}/attempt`),
+		);
+		expect(attemptAfterFake.status).toBe(200);
+		expect(attemptAfterFake.headers.get("Cache-Control")).toContain("no-store");
+		expect(await attemptAfterFake.json()).toMatchObject({
+			payment_attempt: {
+				id: firstJson.payment_attempt.id,
+				stage: "awaiting_transfer",
+				tx_id: null,
+				network_delayed: false,
+			},
+		});
+
+		networkOutage = true;
+		const delayedAttempt = await scHandler(
+			new Request(`${BASE}/checkout/sessions/public/${SESSION_TOKEN}/attempt`),
+		);
+		expect(delayedAttempt.status).toBe(200);
+		expect(await delayedAttempt.json()).toMatchObject({
+			payment_attempt: {
+				id: firstJson.payment_attempt.id,
+				stage: "awaiting_transfer",
+				network_delayed: true,
+			},
+		});
+	});
+
+	test("payment_options falls back to SENLY_WALLET_CONNECT_PROJECT_ID when options.walletConnectProjectId is unset", async () => {
+		const previous = process.env.SENLY_WALLET_CONNECT_PROJECT_ID;
+		process.env.SENLY_WALLET_CONNECT_PROJECT_ID = "wc_env_fallback_456";
+		try {
+			const usdcAsset: ProviderAsset = {
+				id: "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+				symbol: "USDC",
+				decimals: 6,
+				unit: "USD",
+				step: 10_000n,
+				min: 1_000_000n,
+				max: 10_000_000_000n,
+			};
+			const evmBaseNetwork: ProviderNetwork = {
+				id: "base",
+				slug: "base",
+				name: "Base",
+				family: "evm",
+				methodType: "stablecoin",
+				flow: "PAYER_TRANSFER",
+				testnet: false,
+				payer: { type: "address" },
+				accounts: ["0x8ba1f109551bD432803012645Ac136ddd64DBA72"],
+				assets: [usdcAsset],
+				acceptsUnsolicited: true,
+				expectedWaitSeconds: { min: 60, max: 960 },
+				explorerName: "Basescan",
+				explorerTxTemplate: "https://basescan.org/tx/{tx}",
+				chainId: "8453",
+				feeAsset: "ETH",
+				paymentUriVerified: false,
+				window: {
+					expiresAfterMs: 900_000,
+					minExpiresAfterMs: 300_000,
+					watchGraceMs: 2_700_000,
+					minWatchGraceMs: 900_000,
+				},
+			};
+			const stubAdapter: PaymentProviderAdapter = {
+				id: "EVM",
+				describe: () => ({
+					networks: [evmBaseNetwork],
+					refunds: "none",
+					partialRefunds: false,
+					timing: {
+						checksAfterMs: [],
+						checkEveryMs: 10_000,
+						hintChecksAfterMs: [],
+						unknownOutcomeFailAfterMs: null,
+						silentQueryAfterMs: null,
+						promptExpiresAfterMs: null,
+						promptWatchAfterMs: null,
+						receiptChecksAfterMs: {},
+					},
+				}),
+				collect: {
+					normalizePayer: () => null,
+					prepare: ({ expectedAmount }) => ({
+						kind: "prepared",
+						amount: expectedAmount,
+						account: evmBaseNetwork.accounts[0] ?? "",
+						matchKeys: [],
+						nextAction: {
+							type: "send_transfer",
+							network: evmBaseNetwork.id,
+							assetId: usdcAsset.id,
+							recipient: evmBaseNetwork.accounts[0] ?? "",
+							amount: expectedAmount,
+							paymentUri: null,
+							reference: null,
+						},
+					}),
+					lookup: async () => ({ status: "not_found" }),
+				},
+				observe: {
+					streams: () => [],
+					head: async () => ({
+						position: { order: 0n, token: "0" },
+						headTime: new Date(),
+						latestTime: null,
+					}),
+					scan: async () => ({
+						facts: [],
+						dropped: [],
+						next: { order: 0n, token: "0" },
+						nextTime: null,
+					}),
+				},
+				errors: {
+					codes: {
+						collect: new Map(),
+						refund: new Map(),
+						payout: new Map(),
+						balance: new Map(),
+					},
+					fallback: "provider_error",
+				},
+				check: async () => ({
+					outcome: "passed",
+					code: null,
+					results: [],
+					latestTime: null,
+				}),
+			};
+			const session = store.sessions.get(SESSION_TOKEN)!;
+			session.alternate_currencies = [Currency.USD];
+			const envContext = {
+				...context,
+				internalAdapter: asInternalAdapter(
+					Object.assign(claimStore, {
+						findProviderNetworkHealth: async (
+							provider: string,
+							network: string,
+						) => ({
+							provider,
+							network,
+							status: "healthy" as const,
+							code: null,
+							checked_at: new Date(),
+							healthy_since: new Date(),
+							outage_started_at: null,
+							updated_at: new Date(),
+						}),
+					}),
+				),
+				redis: {
+					prefixKey: (key: string) => `senly:${key}`,
+					get: async <T>() => {
+						// SAFETY: heartbeat keys in this test store string worker ids.
+						return "worker-1" as T;
+					},
+					set: async () => {},
+					del: async () => {},
+					consume: async () => ({
+						admitted: true,
+						count: 1,
+						remaining: 99,
+						reset: Date.now() + 60_000,
+					}),
+					consumeAll: async () => [],
+					getRawClient: () => ({}),
+				},
+				paymentRegistry: new ProviderRegistry()
+					.register(createTestDarajaAdapter())
+					.register(stubAdapter),
+			};
+			const envHandler = router(envContext, { routeServerOnly: "all" }).handler;
+
+			const res = await envHandler(
+				new Request(
+					`${BASE}/checkout/sessions/public/${SESSION_TOKEN}/payment_options`,
+				),
+			);
+			expect(res.status).toBe(200);
+			// SAFETY: payment_options returns { options } matching the buyer payment options payload.
+			const json = (await res.json()) as {
+				options: Array<{
+					type: string;
+					networks: Array<{
+						id: string;
+						wallet_connect_project_id?: string | null;
+					}>;
+				}>;
+			};
+			const stablecoin = json.options.find((opt) => opt.type === "stablecoin");
+			expect(stablecoin?.networks[0]?.wallet_connect_project_id).toBe(
+				"wc_env_fallback_456",
+			);
+		} finally {
+			if (previous === undefined) {
+				delete process.env.SENLY_WALLET_CONNECT_PROJECT_ID;
+			} else {
+				process.env.SENLY_WALLET_CONNECT_PROJECT_ID = previous;
+			}
+		}
+	});
+
+	test("POST /checkout/sessions/public/:token/pay accepts payment_method mobile_money, resolves saved method phone on one-time sessions, and refuses bypassing unpaid KES subscriptions", async () => {
+		const mmRes = await handler(
+			new Request(`${BASE}/checkout/sessions/public/${SESSION_TOKEN}/pay`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					payment_method: {
+						type: "mobile_money",
+						network: "mpesa",
+						phone: "0712345678",
+					},
+				}),
+			}),
+		);
+		expect(mmRes.status).toBe(202);
+		const createdMmIntent = [...store.paymentIntents.values()].at(-1);
+		expect(createdMmIntent?.phone_number).toBe(BUYER_PHONE);
+
+		const savedToken = "cs_pub_saved_onetime_token_01";
+		const savedSessionId = "cs_01923f3a-7c2e-7000-8000-000000000011";
+		store.sessions.set(savedToken, {
+			...store.sessions.get(SESSION_TOKEN)!,
+			id: savedSessionId,
+			payment_intent_id: null,
+			subscription_id: null,
+		});
+		store.paymentMethods.set("pm_saved_onetime", {
+			id: "pm_saved_onetime",
+			customer_id: "cus_secret_1",
+			provider: "DARAJA",
+			payer: { type: "phone", value: "0712345678", display: "07••••5678" },
+			deleted_at: null,
+		});
+		const savedRes = await handler(
+			new Request(`${BASE}/checkout/sessions/public/${savedToken}/pay`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					payment_method: { id: "pm_saved_onetime" },
+				}),
+			}),
+		);
+		expect(savedRes.status).toBe(202);
+		const savedIntent = [...store.paymentIntents.values()].at(-1);
+		expect(savedIntent?.phone_number).toBe(BUYER_PHONE);
+		const phoneLimitKeys = memoryRedis
+			.keys()
+			.filter((key) => key.startsWith("stk_prompts:phone:"));
+		expect(phoneLimitKeys).toHaveLength(1);
+		expect(store.queuedJobs.some((job) => job.type === "attempt_send")).toBe(
+			true,
+		);
+
+		const subToken = "cs_pub_kes_sub_bypass_token_01";
+		const subSessionId = "cs_01923f3a-7c2e-7000-8000-000000000022";
+		const subPriceId = "price_sub_recurring_1";
+		const subId = "sub_existing_unpaid_1";
+		const subInvoiceId = "in_sub_unpaid_1";
+		store.prices.set(subPriceId, {
+			id: subPriceId,
+			product_id: "prod_sub_1",
+			currency: Currency.KES,
+			unit_amount: 150_000,
+			type: Price.RECURRING,
+			active: true,
+			deleted: false,
+		});
+		store.sessions.set(subToken, {
+			...store.sessions.get(SESSION_TOKEN)!,
+			id: subSessionId,
+			mode: CheckoutSessionMode.SUBSCRIPTION,
+			currency: Currency.KES,
+			payment_intent_id: null,
+			subscription_id: subId,
+			line_items: [
+				{
+					id: 2,
+					object: "checkout_session_line_item",
+					session_id: subSessionId,
+					price_id: subPriceId,
+					quantity: 1,
+					created_at: Math.floor(Date.now() / 1000),
+				},
+			],
+		});
+		let completedOpenCalls = 0;
+		const subInvoice: FakeInvoiceRow = {
+			...store.invoices.get(INVOICE_TOKEN)!,
+			id: subInvoiceId,
+			subscription_id: subId,
+			status: InvoiceStatus.OPEN,
+			currency: Currency.KES,
+			amount_due: 150_000,
+			tax: 0,
+			discount: 0,
+			payment_intent_id: null,
+		};
+		store.invoices.set("inv_sub_token", subInvoice);
+		const subAdapter = partialFake<PaymentContext["adapter"]>({
+			...context.adapter,
+			update: async () => ({}),
+		});
+		subAdapter.transaction = async (callback) => callback(subAdapter);
+		const subHandler = router(
+			{
+				...context,
+				adapter: subAdapter,
+				internalAdapter: asInternalAdapter(
+					Object.assign(claimStore, {
+						priceCheckoutSessionLineItems: async (id: string) =>
+							id === subSessionId
+								? [
+										{
+											price_id: subPriceId,
+											product_id: "prod_sub_1",
+											description: "Monthly Plan",
+											quantity: 1,
+											unit_amount: 150_000,
+											price_amount: 150_000,
+											amount: 150_000,
+											tax_amount: 0,
+											tax_rate: 0,
+											tax_behavior: "EXCLUSIVE",
+											currency: Currency.KES,
+											type: Price.RECURRING,
+											trial_period_days: null,
+										},
+									]
+								: store.priceCheckoutSessionLineItems(),
+						findPendingSubscriptionInvoices: async (id: string) =>
+							id === subId || id === subId.replace(/^sub_/, "")
+								? [subInvoice]
+								: [],
+						findInvoiceById: async (id: string) =>
+							id === subInvoiceId ? subInvoice : null,
+						lockInvoiceWithOwners: async () => {},
+						completeOpenCheckoutSession: async () => {
+							completedOpenCalls += 1;
+							return null;
+						},
+					}),
+				),
+			},
+			{ routeServerOnly: "all" },
+		).handler;
+
+		const stablecoinBypassRes = await subHandler(
+			new Request(`${BASE}/checkout/sessions/public/${subToken}/pay`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					payment_method: {
+						type: "stablecoin",
+						network: "base",
+						asset: "USDC",
+					},
+				}),
+			}),
+		);
+		expect(stablecoinBypassRes.status).toBe(400);
+		expect(completedOpenCalls).toBe(0);
+		expect(store.sessions.get(subToken)?.status).toBe(
+			CheckoutSessionStatus.OPEN,
+		);
+
+		const unknownSavedRes = await subHandler(
+			new Request(`${BASE}/checkout/sessions/public/${subToken}/pay`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					payment_method: { id: "pm_does_not_exist" },
+				}),
+			}),
+		);
+		expect(unknownSavedRes.status).toBe(404);
+		expect(completedOpenCalls).toBe(0);
+		expect(store.sessions.get(subToken)?.status).toBe(
+			CheckoutSessionStatus.OPEN,
+		);
+
+		store.paymentMethods.set("pm_saved_sub", {
+			id: "pm_saved_sub",
+			customer_id: "cus_secret_1",
+			provider: "DARAJA",
+			payer: { type: "phone", value: "0722112233", display: "07••••2233" },
+			deleted_at: null,
+		});
+		const validSavedSubRes = await subHandler(
+			new Request(`${BASE}/checkout/sessions/public/${subToken}/pay`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					payment_method: { id: "pm_saved_sub" },
+				}),
+			}),
+		);
+		expect(validSavedSubRes.status).toBe(202);
+		expect(completedOpenCalls).toBe(0);
+		const subIntent = [...store.paymentIntents.values()].at(-1);
+		expect(subIntent?.phone_number).toBe("+254722112233");
+	});
+
+	test("POST /checkout/sessions/public/:token/pay schedules attempt_expire for stablecoin, refuses mobile-money against open PAYER_TRANSFER, and returns 409 on stablecoin race", async () => {
+		const usdcAsset: ProviderAsset = {
+			id: "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+			symbol: "USDC",
+			decimals: 6,
+			unit: "USD",
+			step: 10_000n,
+			min: 1_000_000n,
+			max: 10_000_000_000n,
+		};
+		const depositAddress = "0x8ba1f109551bD432803012645Ac136ddd64DBA72";
+		const baseNetwork: ProviderNetwork = {
+			id: "base",
+			slug: "base",
+			name: "Base",
+			family: "evm",
+			methodType: "stablecoin",
+			flow: "PAYER_TRANSFER",
+			testnet: false,
+			payer: { type: "address" },
+			accounts: [depositAddress],
+			assets: [usdcAsset],
+			acceptsUnsolicited: true,
+			expectedWaitSeconds: { min: 60, max: 960 },
+			explorerName: "Basescan",
+			explorerTxTemplate: "https://basescan.org/tx/{tx}",
+			chainId: "8453",
+			feeAsset: "ETH",
+			paymentUriVerified: false,
+			window: {
+				expiresAfterMs: 900_000,
+				minExpiresAfterMs: 300_000,
+				watchGraceMs: 2_700_000,
+				minWatchGraceMs: 900_000,
+			},
+		};
+		const evmAdapter: PaymentProviderAdapter = {
+			id: "EVM",
+			describe: () => ({
+				networks: [baseNetwork],
+				refunds: "none",
+				partialRefunds: false,
+				timing: {
+					checksAfterMs: [],
+					checkEveryMs: 10_000,
+					hintChecksAfterMs: [],
+					unknownOutcomeFailAfterMs: null,
+					silentQueryAfterMs: null,
+					promptExpiresAfterMs: null,
+					promptWatchAfterMs: null,
+					receiptChecksAfterMs: {},
+				},
+			}),
+			collect: {
+				normalizePayer: () => null,
+				prepare: ({ expectedAmount }) => ({
+					kind: "prepared",
+					amount: expectedAmount + 4213n,
+					expectedAmount,
+					offset: 4213n,
+					account: depositAddress,
+					matchKeys: [],
+					nextAction: {
+						type: "send_transfer",
+						network: "base",
+						assetId: usdcAsset.id,
+						recipient: depositAddress,
+						amount: expectedAmount + 4213n,
+						paymentUri: null,
+						reference: null,
+					},
+				}),
+				lookup: async () => ({ status: "not_found" }),
+			},
+			observe: {
+				streams: () => [
+					{
+						id: "base",
+						network: "base",
+						activeEveryMs: 10_000,
+						idleEveryMs: 60_000,
+						historyMs: null,
+					},
+				],
+				head: async () => ({
+					position: { order: 0n, token: "0" },
+					headTime: new Date(),
+					latestTime: null,
+				}),
+				scan: async () => ({
+					facts: [],
+					dropped: [],
+					next: { order: 0n, token: "0" },
+					nextTime: null,
+				}),
+			},
+			errors: {
+				codes: {
+					collect: new Map(),
+					refund: new Map(),
+					payout: new Map(),
+					balance: new Map(),
+				},
+				fallback: "provider_error",
+			},
+			check: async () => ({
+				outcome: "passed",
+				code: null,
+				results: [],
+				latestTime: null,
+			}),
+		};
+
+		const session = store.sessions.get(SESSION_TOKEN)!;
+		session.currency = Currency.USD;
+		session.amount_subtotal = 775;
+		session.amount_total = 775;
+		store.sessionCurrencyOverride.set(SESSION_ID, Currency.USD);
+		store.prices.set(PRICE_ID, {
+			id: PRICE_ID,
+			product_id: "prod_pro_1",
+			currency: Currency.USD,
+			unit_amount: 775,
+			type: Price.ONE_TIME,
+			active: true,
+			deleted: false,
+		});
+		claimStore.priceCheckoutSessionLineItems = async () => [
+			{
+				price_id: PRICE_ID,
+				product_id: "prod_pro_1",
+				description: "Pro Plan",
+				quantity: 1,
+				unit_amount: 775,
+				price_amount: 775,
+				amount: 775,
+				tax_amount: 0,
+				tax_rate: 0,
+				tax_behavior: "EXCLUSIVE",
+				currency: Currency.USD,
+				type: Price.ONE_TIME,
+				trial_period_days: null,
+			},
+		];
+
+		const scheduledJobs: Array<{
+			name: string;
+			data: { type?: string; data?: { attempt_id?: string; network?: string } };
+			opts?: { delay?: number };
+		}> = [];
+		let failLinkOnce = false;
+		const originalLink =
+			claimStore.linkCheckoutSessionPaymentIntent.bind(claimStore);
+		const raceContext = {
+			...context,
+			internalAdapter: asInternalAdapter(
+				Object.assign(claimStore, {
+					findPaymentAttempt: async (id: string) =>
+						claimStore.paymentAttempts.find((attempt) => attempt.id === id) ??
+						null,
+					findProviderNetworkHealth: async (
+						provider: string,
+						network: string,
+					) => ({
+						provider,
+						network,
+						status: "healthy" as const,
+						code: null,
+						checked_at: new Date(),
+						healthy_since: new Date(),
+						outage_started_at: null,
+						updated_at: new Date(),
+					}),
+					linkCheckoutSessionPaymentIntent: async (
+						...args: Parameters<
+							typeof claimStore.linkCheckoutSessionPaymentIntent
+						>
+					) => {
+						if (failLinkOnce) {
+							failLinkOnce = false;
+							return null;
+						}
+						return originalLink(...args);
+					},
+				}),
+			),
+			internalQueues: partialFake<PaymentContext["internalQueues"]>({
+				payment: {
+					async getJob() {
+						return undefined;
+					},
+					async add(
+						name: string,
+						data: {
+							type?: string;
+							data?: { attempt_id?: string; network?: string };
+						},
+						opts?: { delay?: number },
+					) {
+						scheduledJobs.push({ name, data, opts });
+						return {};
+					},
+				},
+			}),
+			redis: {
+				prefixKey: (key: string) => `senly:${key}`,
+				get: async <T>() => {
+					// SAFETY: heartbeat keys in this test store string worker ids.
+					return "worker-1" as T;
+				},
+				set: async () => {},
+				del: async () => {},
+				consume: async () => ({
+					admitted: true,
+					count: 1,
+					remaining: 99,
+					reset: Date.now() + 60_000,
+				}),
+				consumeAll: async () => [],
+				getRawClient: () => ({}),
+			},
+			paymentRegistry: new ProviderRegistry()
+				.register(createTestDarajaAdapter())
+				.register(evmAdapter),
+		};
+		const raceHandler = router(raceContext, { routeServerOnly: "all" }).handler;
+
+		const scPay = await raceHandler(
+			new Request(`${BASE}/checkout/sessions/public/${SESSION_TOKEN}/pay`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					selection: {
+						type: "stablecoin",
+						network: "base",
+						asset: "USDC",
+						channel: "manual",
+					},
+				}),
+			}),
+		);
+		expect(scPay.status).toBe(202);
+		expect(
+			scheduledJobs.some(
+				(job) =>
+					job.data.type === "attempt_expire" &&
+					job.data.data?.network === "base" &&
+					(job.opts?.delay ?? 0) > 0,
+			),
+		).toBe(true);
+
+		const mmConflictRes = await raceHandler(
+			new Request(`${BASE}/checkout/sessions/public/${SESSION_TOKEN}/pay`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ phone_number: "0712345678" }),
+			}),
+		);
+		expect(mmConflictRes.status).toBe(409);
+		// SAFETY: status 409 responses from the router follow the error envelope containing error.code.
+		const mmConflictJson = (await mmConflictRes.json()) as ErrorCodeEnvelope;
+		expect(mmConflictJson.error.code).toBe("PAYMENT_INTENT_ALREADY_PROCESSING");
+
+		const raceToken = "cs_pub_sc_race_token_01";
+		const raceSessionId = "cs_01923f3a-7c2e-7000-8000-000000000033";
+		store.sessions.set(raceToken, {
+			...session,
+			id: raceSessionId,
+			payment_intent_id: null,
+		});
+		store.sessionCurrencyOverride.set(raceSessionId, Currency.USD);
+		failLinkOnce = true;
+		const raceRes = await raceHandler(
+			new Request(`${BASE}/checkout/sessions/public/${raceToken}/pay`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					selection: {
+						type: "stablecoin",
+						network: "base",
+						asset: "USDC",
+						channel: "manual",
+					},
+				}),
+			}),
+		);
+		expect(raceRes.status).toBe(409);
+		// SAFETY: status 409 responses from the router follow the error envelope containing error.code.
+		const raceJson = (await raceRes.json()) as ErrorCodeEnvelope;
+		expect(raceJson.error.code).toBe("PAYMENT_INTENT_ALREADY_PROCESSING");
+	});
+
+	test("public buyer pay idempotency enforces key reuse, isolates scopes across tokens, reports in-progress 409, releases transient 409s, skips writes on unknown tokens, and replays POST /pay/:token", async () => {
+		const idempotencyMethods = createMemoryIdempotencyMethods();
+		const idemHandler = router(
+			{
+				...context,
+				internalAdapter: asInternalAdapter(
+					Object.assign(claimStore, idempotencyMethods),
+				),
+			},
+			{ routeServerOnly: "all" },
+		).handler;
+
+		const unknownRes = await idemHandler(
+			new Request(`${BASE}/checkout/sessions/public/cs_pub_missing_999/pay`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": "idem_unknown_tok",
+				},
+				body: JSON.stringify({ phone_number: "0712345678" }),
+			}),
+		);
+		expect(unknownRes.status).toBe(404);
+		expect(idempotencyMethods.records.size).toBe(0);
+
+		const unknownPayRes = await idemHandler(
+			new Request(`${BASE}/pay/pay_missing_999`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": "idem_unknown_pay_tok",
+				},
+				body: JSON.stringify({ phone_number: "0712345678" }),
+			}),
+		);
+		expect(unknownPayRes.status).toBe(404);
+		expect(idempotencyMethods.records.size).toBe(0);
+
+		const firstRes = await idemHandler(
+			new Request(`${BASE}/checkout/sessions/public/${SESSION_TOKEN}/pay`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": "idem_reuse_key",
+				},
+				body: JSON.stringify({ phone_number: "0712345678" }),
+			}),
+		);
+		expect(firstRes.status).toBe(202);
+
+		const reuseRes = await idemHandler(
+			new Request(`${BASE}/checkout/sessions/public/${SESSION_TOKEN}/pay`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": "idem_reuse_key",
+				},
+				body: JSON.stringify({ phone_number: "0799999999" }),
+			}),
+		);
+		expect(reuseRes.status).toBe(422);
+		// SAFETY: status 422 responses from the router follow the error envelope containing error.code.
+		const reuseJson = (await reuseRes.json()) as ErrorCodeEnvelope;
+		expect(reuseJson.error.code).toBe("IDEMPOTENCY_KEY_REUSE");
+
+		const secondToken = "cs_pub_second_scope_token_02";
+		const secondSessionId = "cs_01923f3a-7c2e-7000-8000-000000000044";
+		store.sessions.set(secondToken, {
+			...store.sessions.get(SESSION_TOKEN)!,
+			id: secondSessionId,
+			payment_intent_id: null,
+		});
+		const otherScopeRes = await idemHandler(
+			new Request(`${BASE}/checkout/sessions/public/${secondToken}/pay`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": "idem_reuse_key",
+				},
+				body: JSON.stringify({ phone_number: "0799999999" }),
+			}),
+		);
+		expect(otherScopeRes.status).toBe(202);
+
+		const thirdToken = "cs_pub_inflight_idem_token_03";
+		const thirdSessionId = "cs_01923f3a-7c2e-7000-8000-000000000055";
+		store.sessions.set(thirdToken, {
+			...store.sessions.get(SESSION_TOKEN)!,
+			id: thirdSessionId,
+			payment_intent_id: null,
+		});
+		let releaseInFlight: () => void = () => {};
+		const inFlightGate = new Promise<void>((resolve) => {
+			releaseInFlight = resolve;
+		});
+		let enteredInFlight = false;
+		const inFlightHandler = router(
+			{
+				...context,
+				internalAdapter: asInternalAdapter(
+					Object.assign(claimStore, idempotencyMethods, {
+						findAgentOrderByCheckoutSessionId: async (id: string) => {
+							if (id === thirdSessionId && !enteredInFlight) {
+								enteredInFlight = true;
+								await inFlightGate;
+							}
+							return null;
+						},
+					}),
+				),
+			},
+			{ routeServerOnly: "all" },
+		).handler;
+		const firstInFlightPromise = inFlightHandler(
+			new Request(`${BASE}/checkout/sessions/public/${thirdToken}/pay`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": "idem_in_flight_key",
+				},
+				body: JSON.stringify({ phone_number: "0712345678" }),
+			}),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 15));
+		const inProgressRes = await inFlightHandler(
+			new Request(`${BASE}/checkout/sessions/public/${thirdToken}/pay`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": "idem_in_flight_key",
+				},
+				body: JSON.stringify({ phone_number: "0712345678" }),
+			}),
+		);
+		expect(inProgressRes.status).toBe(409);
+		// SAFETY: status 409 responses from the router follow the error envelope containing error.code.
+		const inProgressJson = (await inProgressRes.json()) as ErrorCodeEnvelope;
+		expect(inProgressJson.error.code).toBe("IDEMPOTENCY_IN_PROGRESS");
+		releaseInFlight();
+		const firstInFlightRes = await firstInFlightPromise;
+		expect(firstInFlightRes.status).toBe(202);
+
+		const transientToken = "cs_pub_transient_409_token_04";
+		const transientSessionId = "cs_01923f3a-7c2e-7000-8000-000000000066";
+		store.sessions.set(transientToken, {
+			...store.sessions.get(SESSION_TOKEN)!,
+			id: transientSessionId,
+			payment_intent_id: null,
+		});
+		let blockAsAgentOrder = true;
+		const transientHandler = router(
+			{
+				...context,
+				internalAdapter: asInternalAdapter(
+					Object.assign(claimStore, idempotencyMethods, {
+						findAgentOrderByCheckoutSessionId: async (id: string) =>
+							id === transientSessionId && blockAsAgentOrder
+								? { id: "ao_1" }
+								: null,
+					}),
+				),
+			},
+			{ routeServerOnly: "all" },
+		).handler;
+		const transientFail = await transientHandler(
+			new Request(`${BASE}/checkout/sessions/public/${transientToken}/pay`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": "idem_transient_retry",
+				},
+				body: JSON.stringify({ phone_number: "0712345678" }),
+			}),
+		);
+		expect(transientFail.status).toBe(409);
+		blockAsAgentOrder = false;
+		const transientRetry = await transientHandler(
+			new Request(`${BASE}/checkout/sessions/public/${transientToken}/pay`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": "idem_transient_retry",
+				},
+				body: JSON.stringify({ phone_number: "0712345678" }),
+			}),
+		);
+		expect(transientRetry.status).toBe(202);
+
+		const payFirst = await idemHandler(
+			new Request(`${BASE}/pay/${INVOICE_TOKEN}`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": "idem_pay_token_replay",
+				},
+				body: JSON.stringify({ phone_number: "0722334455" }),
+			}),
+		);
+		expect(payFirst.status).toBe(202);
+		const payFirstBody = await payFirst.json();
+		const intentsAfterFirst = store.paymentIntents.size;
+
+		const payReplay = await idemHandler(
+			new Request(`${BASE}/pay/${INVOICE_TOKEN}`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": "idem_pay_token_replay",
+				},
+				body: JSON.stringify({ phone_number: "0722334455" }),
+			}),
+		);
+		expect(payReplay.status).toBe(202);
+		expect(await payReplay.json()).toEqual(payFirstBody);
+		expect(store.paymentIntents.size).toBe(intentsAfterFirst);
+
+		const closedToken = "cs_closed_no_idem_claim_token";
+		store.sessions.set(closedToken, {
+			...store.sessions.get(SESSION_TOKEN)!,
+			id: "cs_closed_no_idem_claim",
+			status: CheckoutSessionStatus.COMPLETE,
+		});
+		const recordsBeforeClosed = idempotencyMethods.records.size;
+		const closedRes = await idemHandler(
+			new Request(`${BASE}/checkout/sessions/public/${closedToken}/pay`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Idempotency-Key": "idem_closed_session_no_write",
+				},
+				body: JSON.stringify({ phone_number: "0712345678" }),
+			}),
+		);
+		expect(closedRes.status).toBe(410);
+		expect(idempotencyMethods.records.size).toBe(recordsBeforeClosed);
 	});
 });

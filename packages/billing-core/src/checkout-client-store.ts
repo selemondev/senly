@@ -6,6 +6,7 @@ import {
 	type CheckoutTokenKind,
 	type CheckoutTransport,
 	createHttpCheckoutTransport,
+	isAbortError,
 	type MobileMoneyAttemptView,
 	type StablecoinAttemptView,
 } from "./checkout-client";
@@ -235,8 +236,8 @@ export function createCheckoutClient(
 					totals: result.totals ?? null,
 				});
 			},
-			() => {
-				if (destroyed) return;
+			(error) => {
+				if (destroyed || isAbortError(error)) return;
 				update({ options: { status: "error", value: [] } });
 			},
 		);

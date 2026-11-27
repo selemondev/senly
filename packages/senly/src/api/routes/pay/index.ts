@@ -5,7 +5,6 @@ import {
 	type PayLinkUnavailableReason,
 	payLinkUnavailableGuidance,
 } from "@senly/errors";
-import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import {
 	AuditAction,
 	AuditActor,
@@ -23,6 +22,7 @@ import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import {
 	type BetterCallOpenAPISchema,
+	idempotencyKeyParameter,
 	openapi,
 	type SenlyOpenAPIMediaType,
 } from "@/core/api/utils/openapi";
@@ -73,7 +73,9 @@ import {
 	enforceAttemptRateLimit,
 	hashBuyerToken,
 	latestBuyerAttemptForIntent,
+	parseExplicitBuyerPaymentMethod,
 	reportBuyerTransaction,
+	runWithOptionalBuyerIdempotency,
 } from "./buyer-views";
 import {
 	isPromptInFlight,
@@ -414,11 +416,17 @@ export const retrievePaymentOptionsByToken = (rateLimiter: RateLimiters) =>
 			const options = await filterBuyerPaymentOptions(
 				ctx.context,
 				router,
-				buildBuyerPaymentOptions(router, {
-					currency: invoice.currency,
-					alternateCurrencies: [],
-					testClock,
-				}),
+				buildBuyerPaymentOptions(
+					router,
+					{
+						currency: invoice.currency,
+						alternateCurrencies: [],
+						testClock,
+					},
+					{
+						walletConnectProjectId: ctx.context.options.walletConnectProjectId,
+					},
+				),
 				{ testClock },
 			);
 			return ctx.json(
@@ -594,44 +602,13 @@ export const reportPaymentTransactionByToken = (rateLimiter: RateLimiters) =>
 		},
 	);
 
-const unavailablePaymentMethod = () =>
-	new ApiError(
-		SENLY_BASE_ERROR_CODES.PAYMENT_METHOD_INACTIVE.message,
-		"PAYMENT_METHOD_INACTIVE",
-		400,
-	);
-
-const buyerPaymentMethodSchema = z.union([
-	z.object({ id: z.string().trim().min(1) }),
-	z.object({
-		type: z.literal("mobile_money"),
-		network: z.string().trim().min(1),
-		phone: z.string(),
-	}),
-	z.object({
-		type: z.literal("stablecoin"),
-		network: z.string().trim().min(1),
-		asset: z.string().trim().optional().default(""),
-	}),
-]);
-
 const legacyPhoneInputSchema = z.string();
 
 const parseBuyerPaymentMethod = (
 	body: BuyerPayRequestBody | undefined,
 ): WirePaymentMethod => {
-	if (body?.payment_method !== undefined) {
-		const parsed = buyerPaymentMethodSchema.safeParse(body.payment_method);
-		if (!parsed.success) throw unavailablePaymentMethod();
-		return parsed.data;
-	}
-
-	if (body?.selection !== undefined) {
-		const parsed = buyerPaymentMethodSchema.safeParse(body.selection);
-		if (!parsed.success) throw unavailablePaymentMethod();
-		return parsed.data;
-	}
-
+	const explicit = parseExplicitBuyerPaymentMethod(body);
+	if (explicit !== null) return explicit;
 	const phone = requirePaymentPhoneNumber({ phone_number: body?.phone_number });
 	return { provider: PUBLISHED_PROVIDER, phone };
 };
@@ -661,6 +638,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 							required: true,
 							schema: { type: "string" },
 						},
+						idempotencyKeyParameter(false),
 					],
 					requestBody: payLinkRequestBody,
 					responses: {
@@ -737,15 +715,28 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const paymentMethod = parseBuyerPaymentMethod(ctx.body);
 			const invoice = await requirePayableInvoiceByToken(ctx, ctx.params.token);
-			return ctx.json(
-				await startInvoiceTokenPayment(ctx, invoice, paymentMethod, {
-					amount: ctx.body?.amount,
-					scope: "pay.token.initiate",
-				}),
-				{ status: 202 },
+			const outcome = await runWithOptionalBuyerIdempotency(
+				ctx,
+				{
+					scope: `pay.token:${invoice.id}`,
+					request: ctx.body ?? {},
+				},
+				async () => {
+					const paymentMethod = parseBuyerPaymentMethod(ctx.body);
+					const body = await startInvoiceTokenPayment(
+						ctx,
+						invoice,
+						paymentMethod,
+						{
+							amount: ctx.body?.amount,
+							scope: "pay.token.initiate",
+						},
+					);
+					return { body, status: 202 };
+				},
 			);
+			return ctx.json(outcome.body, { status: outcome.status });
 		},
 	);
 
@@ -1078,6 +1069,9 @@ export const startInvoiceTokenPayment = async (
 	);
 
 	if (attempt.kind === "conflict") {
+		if (!initialSendsPhonePrompt) {
+			throw paymentAttemptInProgress();
+		}
 		const intents = await internalAdapter.findPaymentIntentsByInvoice(
 			invoice.id,
 		);
