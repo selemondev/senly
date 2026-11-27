@@ -107,6 +107,8 @@ import type {
 	DbPaymentInstanceStateInsert,
 	DbProviderNetworkAccount,
 	DbProviderNetworkAccountInsert,
+	DbProviderNetworkHealth,
+	DbProviderNetworkHealthInsert,
 	DbPaymentIntent,
 	DbPaymentIntentInsert,
 	DbPaymentMethod,
@@ -442,6 +444,11 @@ export type ModelMap = {
 		select: DbProviderNetworkAccount;
 		insert: DbProviderNetworkAccountInsert;
 		update: DefaultUpdate<DbProviderNetworkAccountInsert>;
+	};
+	provider_network_health: {
+		select: DbProviderNetworkHealth;
+		insert: DbProviderNetworkHealthInsert;
+		update: DefaultUpdate<DbProviderNetworkHealthInsert>;
 	};
 	refunds: {
 		select: DbRefund;

@@ -1,5 +1,9 @@
-export const UNAVAILABLE_CHECKS_ALERT_AFTER_MS = 30 * 60_000;
-export const UNAVAILABLE_CHECK_RETRY_MS = 60_000;
+import {
+	UNAVAILABLE_CHECK_RETRY_MS,
+	UNAVAILABLE_CHECKS_ALERT_AFTER_MS,
+} from "./observe/thresholds";
+
+export { UNAVAILABLE_CHECK_RETRY_MS, UNAVAILABLE_CHECKS_ALERT_AFTER_MS };
 
 export type SourceCheckOutcome =
 	| "confirmed"

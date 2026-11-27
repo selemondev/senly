@@ -19,6 +19,10 @@ import type {
 	StreamHead,
 	TransferFact,
 } from "@/core/payments/contract";
+import {
+	STABLECOIN_OBSERVE_ACTIVE_EVERY_MS,
+	STABLECOIN_OBSERVE_IDLE_EVERY_MS,
+} from "@/core/payments/observe/thresholds";
 
 import { validateStablecoinPrepareAmount } from "./amount";
 import { STABLECOIN_PROVIDER_ERRORS } from "./errors";
@@ -43,8 +47,65 @@ export interface ChainAdapterInput {
 	readonly sourcePoolOptions?: SourcePoolOptions;
 }
 
-const OBSERVE_ACTIVE_EVERY_MS = 12_000;
-const OBSERVE_IDLE_EVERY_MS = 60_000;
+export type SourceCheckRun =
+	| {
+			readonly source: number;
+			readonly ok: true;
+			readonly results: readonly DoctorResult[];
+			readonly latestTime?: Date | null;
+	  }
+	| {
+			readonly source: number;
+			readonly ok: false;
+	  };
+
+export const foldSourceChecks = (
+	runs: readonly SourceCheckRun[],
+): NetworkCheck => {
+	const results: DoctorResult[] = [];
+	let latestTime: Date | null = null;
+	let hasInconclusive = runs.length === 0;
+	for (const run of runs) {
+		if (!run.ok) {
+			hasInconclusive = true;
+			continue;
+		}
+		results.push(...run.results);
+		if (
+			run.latestTime !== undefined &&
+			run.latestTime !== null &&
+			(latestTime === null || run.latestTime.getTime() > latestTime.getTime())
+		) {
+			latestTime = run.latestTime;
+		}
+	}
+	const failed = results.find((result) => result.status === "fail");
+	if (failed !== undefined) {
+		return {
+			outcome: "failed",
+			code: failed.code,
+			results,
+			latestTime,
+		};
+	}
+	if (hasInconclusive) {
+		return {
+			outcome: "inconclusive",
+			code: "PROVIDER_UNAVAILABLE",
+			results,
+			latestTime,
+		};
+	}
+	return {
+		outcome: "passed",
+		code: null,
+		results,
+		latestTime,
+	};
+};
+
+const OBSERVE_ACTIVE_EVERY_MS = STABLECOIN_OBSERVE_ACTIVE_EVERY_MS;
+const OBSERVE_IDLE_EVERY_MS = STABLECOIN_OBSERVE_IDLE_EVERY_MS;
 const CHECKS_AFTER_MS = [15_000, 30_000, 60_000, 120_000, 300_000] as const;
 const RECEIPT_VERIFY_SCHEDULE_MS = [
 	15_000, 30_000, 60_000, 120_000, 300_000, 600_000,
@@ -610,53 +671,42 @@ export const createChainAdapter = (
 				latestTime: null,
 			};
 		}
-		const results: DoctorResult[] = [];
-		let reachable = 0;
-		for (let source = 0; source < configured.sources; source += 1) {
-			try {
-				const sourceResults = await pool.request(
-					configured.network.id,
-					source,
-					(s) => family.check({ network: configured.network.id, source }, s),
-					signal,
-				);
-				reachable += 1;
-				results.push(...sourceResults);
-			} catch (error) {
-				if (error instanceof ProviderUnavailableError) {
-					results.push({
-						id: `source_${source}_reachable`,
-						status: "fail",
-						code: "STABLECOIN_RPC_UNREACHABLE",
-					});
-					continue;
-				}
-				throw new ProviderUnavailableError({ source });
-			}
-		}
-		if (reachable === 0) {
-			return {
-				outcome: "inconclusive",
-				code: "PROVIDER_UNAVAILABLE",
-				results,
-				latestTime: null,
-			};
-		}
-		const failed = results.find((result) => result.status === "fail");
-		if (failed !== undefined) {
-			return {
-				outcome: "failed",
-				code: failed.code,
-				results,
-				latestTime: null,
-			};
-		}
-		return {
-			outcome: "passed",
-			code: null,
-			results,
-			latestTime: null,
-		};
+		const runs: SourceCheckRun[] = await Promise.all(
+			Array.from(
+				{ length: configured.sources },
+				async (_, source): Promise<SourceCheckRun> => {
+					if (signal.aborted) {
+						return { source, ok: false };
+					}
+					try {
+						const sourceResults = await family.check(
+							{ network: configured.network.id, source },
+							signal,
+						);
+						let latestTime: Date | null = null;
+						for (const result of sourceResults) {
+							const candidate = result.latestBlockTime;
+							if (
+								candidate instanceof Date &&
+								(latestTime === null ||
+									candidate.getTime() > latestTime.getTime())
+							) {
+								latestTime = candidate;
+							}
+						}
+						return {
+							source,
+							ok: true,
+							results: sourceResults,
+							latestTime,
+						};
+					} catch {
+						return { source, ok: false };
+					}
+				},
+			),
+		);
+		return foldSourceChecks(runs);
 	};
 
 	return {

@@ -5,6 +5,10 @@ import type { JobsOptions, Queue } from "bullmq";
 
 import { currentClock, now, realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
+import {
+	NETWORK_CHECK_HEALTHY_EVERY_MS,
+	RECEIPT_RECHECK_AFTER_MS,
+} from "@/core/payments/observe/thresholds";
 import { hashProviderPayload } from "@/core/providers/provider-events";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
 import type {
@@ -21,6 +25,7 @@ import type {
 	InvoiceJobData,
 	InvoiceVoidJobData,
 	MeterUsageRebuildJobData,
+	NetworkCheckJobData,
 	ObserveJobData,
 	PaymentCallbackJobData,
 	PaymentInitiationJobData,
@@ -31,6 +36,7 @@ import type {
 	PayoutResultJobData,
 	PayoutSendJobData,
 	PayoutStatusCheckJobData,
+	ReceiptRecheckJobData,
 	ReceiptVerifyJobData,
 	RefundCheckJobData,
 	RefundInitiationJobData,
@@ -726,6 +732,12 @@ export const attemptExpireJobId = (attemptId: string) =>
 export const receiptVerifyJobId = (receiptId: string) =>
 	`receipt-verify-${toJobSlug(receiptId)}`;
 
+export const receiptRecheckJobId = (receiptId: string) =>
+	`receipt-recheck-${toJobSlug(receiptId)}`;
+
+export const networkCheckJobId = (provider: string, slug: string) =>
+	`network-check-${toJobSlug(provider)}-${toJobSlug(slug)}`;
+
 export const observeJobId = (provider: string, stream: string) =>
 	`observe-${toJobSlug(provider)}-${toJobSlug(stream)}`;
 
@@ -817,6 +829,51 @@ export const scheduleReceiptVerifyJob = async (
 	return enqueueReceiptVerifyJob(queues, data, {
 		delay: Math.max(0, Math.trunc(delayMs)),
 	});
+};
+
+export const scheduleReceiptRecheckJob = async (
+	queues: InternalQueues,
+	data: ReceiptRecheckJobData,
+	delayMs: number = RECEIPT_RECHECK_AFTER_MS,
+) => {
+	if (onTestClock()) return null;
+	const jobId = receiptRecheckJobId(data.receipt_id);
+	await releaseJobId(queues.payment, jobId, { replaceDelayed: true });
+	const jobData: PaymentJobData = { type: "receipt_recheck", data };
+	return queues.payment.add("payment:receipt_recheck", jobData, {
+		jobId,
+		delay: Math.max(0, Math.trunc(delayMs)),
+	});
+};
+
+export const upsertNetworkCheckScheduler = async (
+	queues: InternalQueues,
+	data: NetworkCheckJobData,
+	everyMs: number = NETWORK_CHECK_HEALTHY_EVERY_MS,
+) => {
+	const id = networkCheckJobId(data.provider, data.slug);
+	return queues.payment.upsertJobScheduler(
+		id,
+		{ every: Math.max(1_000, Math.trunc(everyMs)) },
+		{
+			name: id,
+			data: { type: "network_check", data },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+};
+
+export const enqueueNetworkCheckJob = async (
+	queues: InternalQueues,
+	data: NetworkCheckJobData,
+	opts?: JobsOptions,
+) => {
+	const jobData: PaymentJobData = { type: "network_check", data };
+	const id = networkCheckJobId(data.provider, data.slug);
+	return queues.payment.add(`payment:${id}`, jobData, queuedOnce(id, opts));
 };
 
 export const enqueueObserveJob = async (

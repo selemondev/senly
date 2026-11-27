@@ -163,6 +163,21 @@ export const paymentsEventDataSchemas = {
 	[EventsEnum.PAYMENT_RECEIPT_LINKED]: z.object({
 		payment_receipt: paymentReceiptResponseSchema,
 	}),
+	[EventsEnum.PROVIDER_NETWORK_UNHEALTHY]: z.object({
+		provider: z.string(),
+		network: z.string(),
+		code: z.string().nullable(),
+		checked_at: z.number(),
+		outage_started_at: z.number(),
+	}),
+	[EventsEnum.PROVIDER_NETWORK_RECOVERED]: z.object({
+		provider: z.string(),
+		network: z.string(),
+		checked_at: z.number(),
+		healthy_since: z.number(),
+		outage_started_at: z.number().nullable(),
+		outage_duration_ms: z.number(),
+	}),
 
 	[EventsEnum.PAYMENT_ATTEMPT_CREATED]: z.object({
 		payment_attempt: paymentAttemptResponseSchema,

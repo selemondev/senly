@@ -17,6 +17,7 @@ import {
 	LossyDecimalError,
 	SchemaIncompleteError,
 } from "@/core/context/schema-guard";
+import { READINESS_RECENT_ATTEMPT_WINDOW_MS } from "@/core/payments/observe/thresholds";
 import {
 	accountsMatch,
 	providerNetworkPinKey,
@@ -41,7 +42,6 @@ export type ServingState =
 	| { status: "not_ready"; reason: NotReadyReason };
 
 const INTAKE_RETRY_AFTER_SECONDS = 30;
-const RECENT_ATTEMPT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const evaluateReadinessBlockers = async (
 	ctx: Pick<PaymentContext, "paymentRegistry" | "internalAdapter">,
@@ -112,7 +112,7 @@ export const evaluateReadinessBlockers = async (
 		);
 		if (inactiveNetworks.length > 0) {
 			const since = new Date(
-				realClock.now().getTime() - RECENT_ATTEMPT_WINDOW_MS,
+				realClock.now().getTime() - READINESS_RECENT_ATTEMPT_WINDOW_MS,
 			);
 			if (
 				await ctx.internalAdapter.hasRecentProviderAttempts(
