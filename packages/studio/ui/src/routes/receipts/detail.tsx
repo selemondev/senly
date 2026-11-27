@@ -32,6 +32,10 @@ import {
 	listTimeTitle,
 	shortId,
 } from "../../lib/domain-format";
+import {
+	receiptReviewReasonLabel,
+	sentenceCase,
+} from "../../lib/domain-labels";
 import { useReceipt } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
@@ -48,7 +52,7 @@ const SECTION = "Receipts";
 const TABLE = "payment_receipts";
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Paybill payment", count: 8 },
+	{ kind: "fields", title: "Payment receipt", count: 8 },
 	{ kind: "fields", title: "Match", count: 2 },
 	{ kind: "fields", title: "Payer", count: 3 },
 	{ kind: "fields", title: "Matched to", count: 3 },
@@ -118,7 +122,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 			<DetailHeader
 				back={back}
 				headingRef={heading}
-				recordType="Paybill receipt"
+				recordType="Payment receipt"
 				title={amount}
 				kind="money"
 				status={<ReceiptMatchBadge match={receipt.match} />}
@@ -126,6 +130,11 @@ export const ReceiptDetailPage = (): ReactElement => {
 					<DetailStamp key="number">
 						<span translate="no">{receipt.receiptNumber}</span>
 					</DetailStamp>,
+					receipt.networkName === null && receipt.network === null ? null : (
+						<DetailStamp key="network">
+							<span>{receipt.networkName ?? receipt.network}</span>
+						</DetailStamp>
+					),
 				]}
 				createdAt={receipt.createdAt}
 				updatedAt={receipt.updatedAt}
@@ -144,23 +153,53 @@ export const ReceiptDetailPage = (): ReactElement => {
 					tone="warning"
 					title={
 						receipt.match === "unverified"
-							? "Waiting for Safaricom"
+							? "Waiting for provider"
 							: "No invoice matched this payment"
 					}
 				>
-					{receipt.matchReason === null
-						? null
-						: RECEIPT_MATCH_REASON_LABELS[receipt.matchReason]}
+					{receipt.reviewReason !== null
+						? receiptReviewReasonLabel(receipt.reviewReason)
+						: receipt.matchReason === null
+							? null
+							: RECEIPT_MATCH_REASON_LABELS[receipt.matchReason]}
 				</AttentionBanner>
 			) : null}
 
 			<KeyFacts
-				title="Paybill payment"
+				title="Payment details"
 				facts={[
 					{
-						label: DETAIL_LABELS.mpesaReceipt,
+						label: DETAIL_LABELS.providerReceipt,
 						value: receipt.receiptNumber,
 						mono: true,
+						hideWhenNull: true,
+					},
+					{
+						label: "Status",
+						value: sentenceCase(receipt.status),
+					},
+					{
+						label: "Network",
+						value: receipt.networkName ?? receipt.network,
+						hideWhenNull: true,
+					},
+					{
+						label: "Asset amount",
+						value:
+							receipt.assetAmount === null
+								? null
+								: receipt.assetId === null
+									? receipt.assetAmount
+									: `${receipt.assetAmount} ${receipt.assetId}`,
+						mono: true,
+						hideWhenNull: true,
+					},
+					{
+						label: "Review reason",
+						value:
+							receipt.reviewReason === null
+								? null
+								: receiptReviewReasonLabel(receipt.reviewReason),
 						hideWhenNull: true,
 					},
 					{
@@ -172,8 +211,22 @@ export const ReceiptDetailPage = (): ReactElement => {
 						hideWhenNull: true,
 					},
 					{
-						label: "Shortcode",
-						value: receipt.paybill,
+						label: "Payment line",
+						value:
+							receipt.paymentLine === null ? (
+								receipt.paybill || null
+							) : receipt.paymentLine.explorerUrl === null ? (
+								receipt.paymentLine.text
+							) : (
+								<a
+									className="domain-field__link"
+									href={receipt.paymentLine.explorerUrl}
+									target="_blank"
+									rel="noreferrer"
+								>
+									{receipt.paymentLine.text}
+								</a>
+							),
 						mono: true,
 						hideWhenNull: true,
 					},
@@ -189,7 +242,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 						),
 					},
 					{
-						label: "M-PESA time",
+						label: "Provider time",
 						value: formatProviderTime(receipt.providerTime),
 						title: receipt.providerTime,
 						mono: true,
@@ -258,16 +311,21 @@ export const ReceiptDetailPage = (): ReactElement => {
 				<FieldGrid>
 					<Field label={"Name"} value={receipt.payerName} />
 					<Field
-						label={DETAIL_LABELS.phone}
+						label={
+							receipt.payer === null || receipt.payer.type === "phone"
+								? DETAIL_LABELS.phone
+								: "Identifier"
+						}
 						mono
 						value={
-							receipt.payerPhoneMasked ? (
+							receipt.payerPhoneMasked &&
+							(receipt.payer === null || receipt.payer.type === "phone") ? (
 								<>
-									{receipt.payerPhone}
+									{receipt.payer?.display ?? receipt.payerPhone}
 									<span className="domain-note">Masked</span>
 								</>
 							) : (
-								receipt.payerPhone
+								(receipt.payer?.display ?? receipt.payerPhone)
 							)
 						}
 					/>

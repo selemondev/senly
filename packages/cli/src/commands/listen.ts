@@ -51,10 +51,13 @@ const LABELS = new Map([
 	["tunnel.callback_expired", "Callback expired"],
 	["tunnel.callback_dropped", "Callback dropped"],
 	["tunnel.page_while_down", "Page while down"],
+	["payment.attempt_started", "Attempt started"],
 	["payment.prompt_requested", "Prompt requested"],
 	["payment.prompt_accepted", "Prompt accepted"],
 	["payment.prompt_rejected", "Prompt rejected"],
 	["payment.prompt_unconfirmed", "Prompt unconfirmed"],
+	["payment.transfer_detected", "Transfer detected"],
+	["payment.transfer_confirmed", "Transfer confirmed"],
 	["payment.callback_received", "Callback received"],
 	["payment.verified", "Verified"],
 	["payment.retry_scheduled", "Retry scheduled"],
@@ -63,12 +66,31 @@ const LABELS = new Map([
 	["payment.cancelled", "Payment cancelled"],
 ]);
 
-const VERIFIED = new Map([
-	["succeeded", "M-PESA confirms the payment"],
-	["failed", "M-PESA reports the payment failed"],
-	["pending", "M-PESA has no final result yet"],
-	["unavailable", "M-PESA did not answer the status query"],
-]);
+const flowLabel = (event: string, fields: Fields): string => {
+	const flow = text(fields, "flow");
+	if (flow === "PAYER_TRANSFER") {
+		if (event === "payment.prompt_requested") return "Transfer requested";
+		if (event === "payment.prompt_accepted") return "Transfer ready";
+		if (event === "payment.prompt_rejected") return "Transfer rejected";
+		if (event === "payment.prompt_unconfirmed") return "Transfer unconfirmed";
+	}
+	return LABELS.get(event) ?? event;
+};
+
+const verifiedMessage = (outcome: string, source: string): string => {
+	switch (outcome) {
+		case "succeeded":
+			return `${source} confirmed the payment`;
+		case "failed":
+			return `${source} reported the payment failed`;
+		case "pending":
+			return `${source} has no final result yet`;
+		case "unavailable":
+			return `${source} did not answer the status check`;
+		default:
+			return `${source} returned the status ${outcome}`;
+	}
+};
 
 const text = (fields: Fields, key: string): string | undefined => {
 	const value = fields[key];
@@ -125,6 +147,9 @@ const describe = (event: string, fields: Fields): (string | undefined)[] => {
 			: formatAmount(amountValue, text(fields, "currency"));
 	const latencyMs = count(fields, "latencyMs");
 	const reference = text(fields, "reference");
+	const flow = text(fields, "flow");
+	const network = text(fields, "network") ?? text(fields, "provider");
+	const source = network ?? "Provider";
 	switch (event) {
 		case "tunnel.connected":
 			return [text(fields, "url")];
@@ -145,7 +170,8 @@ const describe = (event: string, fields: Fields): (string | undefined)[] => {
 			return [text(fields, "path"), "waiting for the app to start"];
 		case "tunnel.callback_refused": {
 			const ip = text(fields, "ip");
-			return [ip && `from ${ip}`, text(fields, "path"), "not a Safaricom IP"];
+			const reason = text(fields, "reason") ?? "source IP not allowed";
+			return [ip && `from ${ip}`, text(fields, "path"), reason];
 		}
 		case "tunnel.callback_expired":
 			return [text(fields, "path"), "dropped after 7 days in the queue"];
@@ -159,37 +185,65 @@ const describe = (event: string, fields: Fields): (string | undefined)[] => {
 				"the app was not running",
 			];
 		}
+		case "payment.attempt_started":
 		case "payment.prompt_requested": {
-			const phone = text(fields, "phone");
+			const payer = text(fields, "payer") ?? text(fields, "phone");
 			const paymentIntentId = text(fields, "paymentIntentId");
 			const checkoutSessionId = text(fields, "checkoutSessionId");
+			const target =
+				flow === "PAYER_TRANSFER"
+					? [amount, network && `on ${network}`, payer && `from ${payer}`]
+					: [amount, payer && `to ${payer}`, network && `on ${network}`];
 			return [
-				[amount, phone && `to ${phone}`].filter(Boolean).join(" ") || undefined,
+				target.filter(Boolean).join(" ") || undefined,
 				paymentIntentId && `payment ${paymentIntentId}`,
 				checkoutSessionId && `checkout ${checkoutSessionId}`,
 			];
 		}
 		case "payment.prompt_accepted":
-			return ["M-PESA sent the prompt to the phone"];
+			return [
+				flow === "PAYER_TRANSFER"
+					? `${source} transfer instructions ready`
+					: `${source} sent the payment prompt`,
+			];
 		case "payment.prompt_rejected":
-			return [describeError(fields.error) ?? "M-PESA did not send the prompt"];
+			return [
+				describeError(fields.error) ??
+					(flow === "PAYER_TRANSFER"
+						? `${source} could not prepare the transfer`
+						: `${source} did not send the payment prompt`),
+			];
 		case "payment.prompt_unconfirmed":
 			return [
 				describeError(fields.error) ??
-					"M-PESA did not confirm the prompt request",
+					(flow === "PAYER_TRANSFER"
+						? `${source} did not confirm the transfer request`
+						: `${source} did not confirm the prompt request`),
+			];
+		case "payment.transfer_detected":
+			return [
+				amount,
+				network && `on ${network}`,
+				reference && `ref ${reference}`,
+			];
+		case "payment.transfer_confirmed":
+			return [
+				amount,
+				network && `on ${network}`,
+				reference && `receipt ${reference}`,
 			];
 		case "payment.callback_received":
 			return [
 				latencyMs === undefined
 					? undefined
-					: `${formatLatency(latencyMs)} after the prompt`,
+					: flow === "PAYER_TRANSFER"
+						? `${formatLatency(latencyMs)} after the attempt started`
+						: `${formatLatency(latencyMs)} after the prompt`,
 			];
 		case "payment.verified": {
 			const outcome = text(fields, "outcome");
 			return [
-				outcome === undefined
-					? undefined
-					: (VERIFIED.get(outcome) ?? `M-PESA returned the status ${outcome}`),
+				outcome === undefined ? undefined : verifiedMessage(outcome, source),
 			];
 		}
 		case "payment.retry_scheduled": {
@@ -226,7 +280,7 @@ const formatEvent = (event: string, fields: Fields): string => {
 	if (paymentIntentId !== undefined && event !== "payment.prompt_requested")
 		parts.push(shorten(paymentIntentId, "pi_"));
 	const details = parts.filter((part) => part).join(" · ");
-	return `${formatTime(text(fields, "at"))}  ${(LABELS.get(event) ?? event).padEnd(LABEL_WIDTH)}  ${details}`.trimEnd();
+	return `${formatTime(text(fields, "at"))}  ${flowLabel(event, fields).padEnd(LABEL_WIDTH)}  ${details}`.trimEnd();
 };
 
 const rejectStatus = (app: DevApp, response: Response): void => {

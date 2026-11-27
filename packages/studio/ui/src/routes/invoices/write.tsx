@@ -28,7 +28,7 @@ import {
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, RefObject } from "react";
 
 import type {
@@ -53,6 +53,7 @@ import {
 	useMarkInvoiceUncollectible,
 	usePrice,
 	useProduct,
+	useProviderReport,
 	useUpdateInvoice,
 	useUpdateInvoiceLine,
 	useVoidInvoice,
@@ -83,7 +84,11 @@ import type {
 	LineFormValues,
 } from "./write-form";
 
-const CREATE_ORDER: readonly string[] = ["customer", "daysUntilDue"];
+const CREATE_ORDER: readonly string[] = [
+	"customer",
+	"currency",
+	"daysUntilDue",
+];
 const EDIT_ORDER: readonly string[] = ["daysUntilDue"];
 const LINE_ORDER: readonly string[] = ["description", "quantity", "unitAmount"];
 
@@ -229,18 +234,44 @@ export const InvoiceCreateSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
+	const report = useProviderReport(client);
+	const currencies = useMemo(
+		() => Object.keys(report.data?.currencies ?? {}),
+		[report.data],
+	);
+	const defaultCurrency = currencies[0] ?? "";
 	const navigate = useNavigate();
 	const create = useCreateInvoice(client, open ? "inline" : "toast");
-	const [values, setValues] = useState<InvoiceFormValues>(emptyInvoiceForm);
+	const [values, setValues] = useState<InvoiceFormValues>(() =>
+		emptyInvoiceForm(defaultCurrency),
+	);
+	useEffect(() => {
+		if (defaultCurrency === "") return;
+		setValues((current) =>
+			current.currency === ""
+				? { ...current, currency: defaultCurrency }
+				: current,
+		);
+	}, [defaultCurrency]);
+	const currencyOptions = useMemo(() => {
+		const set = new Set(currencies);
+		const current = values.currency.trim().toUpperCase();
+		if (current !== "") set.add(current);
+		return [...set];
+	}, [currencies, values.currency]);
+	const currencyItems = useMemo(
+		() => Object.fromEntries(currencyOptions.map((code) => [code, code])),
+		[currencyOptions],
+	);
 	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
-		dirty: invoiceCreateDirty(values),
+		dirty: invoiceCreateDirty(values, defaultCurrency),
 		values,
 		check: (next) => verdictErrors(validateInvoiceCreate(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
-		clearForm: () => setValues(emptyInvoiceForm()),
+		clearForm: () => setValues(emptyInvoiceForm(defaultCurrency)),
 	});
 	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
@@ -299,6 +330,44 @@ export const InvoiceCreateSheet = ({
 								/>
 								<FieldError match={errors.customer !== undefined}>
 									{errors.customer}
+								</FieldError>
+							</Field>
+							<Field name="currency" invalid={errors.currency !== undefined}>
+								<FieldLabel>Currency</FieldLabel>
+								{currencyOptions.length > 0 ? (
+									<Select
+										items={currencyItems}
+										value={values.currency}
+										disabled={pending}
+										onValueChange={(next) => {
+											if (next !== null) change({ currency: next });
+										}}
+									>
+										<SelectTrigger aria-label="Currency">
+											<SelectValue placeholder="Choose currency" />
+										</SelectTrigger>
+										<SelectContent>
+											{currencyOptions.map((code) => (
+												<SelectItem key={code} value={code}>
+													{code}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								) : (
+									<FieldControl
+										value={values.currency}
+										placeholder="3-letter ISO code"
+										disabled={pending}
+										autoComplete="off"
+										spellCheck={false}
+										onChange={(event: ChangeEvent<HTMLInputElement>) =>
+											change({ currency: event.target.value.toUpperCase() })
+										}
+									/>
+								)}
+								<FieldError match={errors.currency !== undefined}>
+									{errors.currency}
 								</FieldError>
 							</Field>
 							<MethodFields
@@ -510,7 +579,7 @@ export const InvoiceLineSheet = ({
 		check: (next) =>
 			verdictErrors(
 				line === null
-					? validateLineCreate(next.values)
+					? validateLineCreate(next.values, invoice.currency)
 					: lineUpdatePatch(next.shown, next.values),
 				{},
 			),
@@ -544,7 +613,7 @@ export const InvoiceLineSheet = ({
 	const submit = (): void => {
 		if (pending) return;
 		if (line === null) {
-			const verdict = validateLineCreate(form.values);
+			const verdict = validateLineCreate(form.values, invoice.currency);
 			if (verdict.state === "invalid") {
 				invalid(verdict.errors);
 				return;

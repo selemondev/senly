@@ -42,6 +42,7 @@ import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import {
 	ALL_STATUSES_LABEL,
+	receiptReviewReasonLabel,
 	STATUS_FILTER_LABEL,
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
@@ -88,23 +89,27 @@ export const ReceiptMatchBadge = ({
 );
 
 const MaskedNote = (): ReactElement => (
-	<span className="domain-note" title="M-Pesa hid part of this phone number">
+	<span
+		className="domain-note"
+		title="The provider masked part of this identifier"
+	>
 		Masked
 	</span>
 );
 
 const PayerCell = ({ receipt }: { receipt: ReceiptSummary }): ReactElement => {
 	const masked = receipt.payerPhoneMasked ? <MaskedNote /> : null;
-	const hasPhone = receipt.payerPhone !== "";
-	if (receipt.payerName === null && !hasPhone) return <EmptyCell />;
+	const identifier = receipt.payer?.display ?? receipt.payerPhone;
+	const hasIdentifier = identifier !== "";
+	if (receipt.payerName === null && !hasIdentifier) return <EmptyCell />;
 	return (
 		<span className="receipt-payer">
 			{receipt.payerName === null ? null : (
 				<span className="domain-cell__clip">{receipt.payerName}</span>
 			)}
-			{hasPhone ? (
+			{hasIdentifier ? (
 				<span className="domain-cell__clip" translate="no">
-					{receipt.payerPhone}
+					{identifier}
 				</span>
 			) : null}
 			{masked}
@@ -116,7 +121,7 @@ const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 	idColumn((receipt) => receipt.id),
 	{
 		id: "receiptNumber",
-		header: "M-PESA receipt",
+		header: "Receipt",
 		kind: "id",
 		priority: 1,
 		required: true,
@@ -141,14 +146,26 @@ const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 		cell: (receipt) => (
 			<StatusCell
 				note={
-					receipt.matchReason === null
-						? undefined
-						: RECEIPT_MATCH_REASON_LABELS[receipt.matchReason]
+					receipt.reviewReason !== null
+						? receiptReviewReasonLabel(receipt.reviewReason)
+						: receipt.matchReason === null
+							? undefined
+							: RECEIPT_MATCH_REASON_LABELS[receipt.matchReason]
 				}
 			>
 				<ReceiptMatchBadge match={receipt.match} />
 			</StatusCell>
 		),
+	},
+	{
+		id: "network",
+		header: "Network",
+		kind: "text",
+		priority: 1,
+		cell: (receipt) => {
+			const label = receipt.networkName ?? receipt.network;
+			return label === null ? <EmptyCell /> : <span>{label}</span>;
+		},
 	},
 	{
 		id: "amount",
@@ -158,6 +175,34 @@ const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 		cell: (receipt) => (
 			<MoneyCell amount={receipt.amount} currency={receipt.currency} />
 		),
+	},
+	{
+		id: "assetAmount",
+		header: "Asset amount",
+		kind: "text",
+		priority: 2,
+		cell: (receipt) =>
+			receipt.assetAmount === null ? (
+				<EmptyCell />
+			) : (
+				<span translate="no">
+					{receipt.assetId === null
+						? receipt.assetAmount
+						: `${receipt.assetAmount} ${receipt.assetId}`}
+				</span>
+			),
+	},
+	{
+		id: "reviewReason",
+		header: "Review reason",
+		kind: "text",
+		priority: 3,
+		cell: (receipt) =>
+			receipt.reviewReason === null ? (
+				<EmptyCell />
+			) : (
+				<span>{receiptReviewReasonLabel(receipt.reviewReason)}</span>
+			),
 	},
 	{
 		id: "unapplied",
@@ -181,7 +226,7 @@ const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 		kind: "id",
 		priority: 3,
 		title: (receipt) =>
-			`BillRefNumber, as typed by the payer: ${receipt.accountReference}`,
+			`Account reference entered by the payer: ${receipt.accountReference}`,
 		cell: (receipt) => (
 			<IdCell value={receipt.accountReference} subject="account number" />
 		),
@@ -228,11 +273,16 @@ const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 		),
 	},
 	{
-		id: "shortcode",
-		header: "Shortcode",
+		id: "paymentLine",
+		header: "Payment line",
 		kind: "id",
 		priority: 3,
-		cell: (receipt) => <IdCell value={receipt.paybill} subject="shortcode" />,
+		cell: (receipt) => (
+			<IdCell
+				value={receipt.paymentLine?.text ?? receipt.paybill}
+				subject="payment line"
+			/>
+		),
 	},
 	{
 		id: "received",
@@ -414,7 +464,7 @@ export const ReceiptsListPage = (): ReactElement => {
 							filtered === null ? (
 								<DomainEmpty
 									title="No receipts yet"
-									body="Paybill payments appear here when M-Pesa confirms them."
+									body="Incoming payments appear here when a provider confirms them."
 								/>
 							) : (
 								<DomainEmpty

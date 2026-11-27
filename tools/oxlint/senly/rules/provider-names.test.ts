@@ -176,5 +176,21 @@ tester.run("senly/provider-names", rule, {
 			code: 'const provider = z.literal("DARAJA");',
 			errors: [named("DARAJA", "daraja", "daraja")],
 		},
+		{
+			filename: "packages/studio/src/lanes/domain/read.ts",
+			code: 'const provider = "DARAJA"; const asset = "USDC";',
+			errors: [
+				named("DARAJA", "daraja", "daraja"),
+				named("USDC", "chain", "usdc"),
+			],
+		},
+		{
+			filename: "packages/studio/ui/src/routes/receipts/detail.tsx",
+			code: 'const note = "Waiting for Safaricom on polygon";',
+			errors: [
+				named("Safaricom", "studio", "safaricom"),
+				named("polygon", "chain", "polygon"),
+			],
+		},
 	],
 });

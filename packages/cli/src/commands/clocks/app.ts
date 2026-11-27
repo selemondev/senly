@@ -48,7 +48,7 @@ export const clockSchema = t.object({
 			kind: t.enum(["payment", "refund", "payout"]),
 			outcome: t.string(),
 		}),
-		"Queued M-PESA outcomes, in order",
+		"Queued payment outcomes, in order",
 	),
 	created_at: t.integer(),
 	updated_at: t.integer(),

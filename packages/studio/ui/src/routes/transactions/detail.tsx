@@ -300,7 +300,7 @@ export const TransactionDetailPage = (): ReactElement => {
 						truncate: true,
 					},
 					{
-						label: DETAIL_LABELS.mpesaReceipt,
+						label: DETAIL_LABELS.providerReceipt,
 						mono: true,
 						hideWhenNull: true,
 						value:

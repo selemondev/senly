@@ -279,7 +279,7 @@ describe("toTransactionSummary", () => {
 				failureCode: null,
 				failureMessage: null,
 				providerCode: null,
-				channel: "stk_push",
+				channel: "push_prompt",
 				phoneNumber: "+254715343819",
 				receiptNumber: "Q2Z7NH",
 				invoiceId: null,
@@ -289,7 +289,7 @@ describe("toTransactionSummary", () => {
 		).toMatchObject({
 			providerReference: "DAR700013",
 			customerName: null,
-			channel: "stk_push",
+			channel: "push_prompt",
 			receiptNumber: "Q2Z7NH",
 		});
 	});

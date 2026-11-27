@@ -148,10 +148,16 @@ export const CLI_ERROR_AGENT = {
 		"Run the command again with one of the events listed in why.",
 	),
 	missing_phone: none(
-		"Run the command again with --phone set to an M-Pesa number in the form 07XXXXXXXX, or run trigger payment.cancelled, which needs no phone.",
+		"Run the command again with --phone set to an E.164 phone number, or run trigger payment.cancelled, which needs no phone.",
 	),
 	invalid_phone: none(
-		"Run the command again with --phone in the form 07XXXXXXXX, 2547XXXXXXXX or +2547XXXXXXXX.",
+		"Run the command again with --phone in E.164 format such as +2547XXXXXXXX.",
+	),
+	invalid_currency: none(
+		"Run the command again with --currency set to a 3-letter ISO currency code such as KES or USD.",
+	),
+	no_network_option: none(
+		"Configure a provider for that currency or pass --network explicitly, then run the command again.",
 	),
 	app_secret_missing: none(
 		"Set SENLY_WEBHOOK_SECRET in .env to the secret the app runs with, start the app with NODE_ENV=development, then run the command again.",
@@ -212,7 +218,7 @@ export const CLI_ERROR_AGENT = {
 		"Run the command again with one of the outcomes listed in why.",
 	),
 	test_clock_account_not_on_clock: none(
-		"Run the command again with --account set to an invoice number from this clock's customers.",
+		"Run the command again with --reference set to an invoice number from this clock's customers.",
 	),
 	timeout_required: none(
 		"Run the command in fix, which sets --timeout, so the command stops by itself.",

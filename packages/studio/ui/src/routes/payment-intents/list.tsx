@@ -176,12 +176,10 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 	},
 	{
 		id: "receipt",
-		header: "M-PESA receipt",
+		header: "Receipt",
 		kind: "id",
 		priority: 3,
-		cell: (intent) => (
-			<IdCell value={intent.receiptNumber} subject="M-PESA receipt" />
-		),
+		cell: (intent) => <IdCell value={intent.receiptNumber} subject="receipt" />,
 	},
 	{
 		id: "source",

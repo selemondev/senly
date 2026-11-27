@@ -78,8 +78,8 @@ document, and `--help --json`, which prints its arguments, options and result.
 - `npx @senly/cli rehash`: Recompute payer hashes after the instance secret changes.
 - `npx @senly/cli listen`: Forward webhook events to the app. Options: `--forward-to <URL>`, `--secret <VALUE>`, `--timeout <DURATION>`, `--url <URL>`.
   Examples: `npx @senly/cli listen --forward-to http://localhost:3000/webhooks`, `npx @senly/cli listen --json --url http://localhost:3000`.
-- `npx @senly/cli trigger <event>`: Send a test event through the running app. Options: `--allow-remote`, `--phone <PHONE>`, `--url <URL>`.
-  Examples: `npx @senly/cli trigger payment.succeeded --phone 0712345678`, `npx @senly/cli trigger payment.cancelled`, `npx @senly/cli trigger customer.created --json`.
+- `npx @senly/cli trigger <event>`: Send a test event through the running app. Options: `--allow-remote`, `--currency <CURRENCY>`, `--network <NETWORK>`, `--phone <PHONE>`, `--url <URL>`.
+  Examples: `npx @senly/cli trigger payment.succeeded --currency KES --phone 0712345678`, `npx @senly/cli trigger payment.cancelled --currency USD --network base-sepolia`, `npx @senly/cli trigger customer.created --json`.
 - `npx @senly/cli clocks create`: Create a test clock. Options: `--name <NAME>`, `--time <TIME>`, `--url <URL>`.
   Examples: `npx @senly/cli clocks create --name Renewals --time 2030-01-31`.
 - `npx @senly/cli clocks list`: List test clocks. Options: `-n, --limit <NUMBER>`, `--url <URL>`.
@@ -90,8 +90,8 @@ document, and `--help --json`, which prints its arguments, options and result.
   Examples: `npx @senly/cli clocks advance clock_1 --to 30d`, `npx @senly/cli clocks advance clock_1 --to 2030-02-15 --wait --timeout 1m`.
 - `npx @senly/cli clocks outcomes add <clock> <outcomes>`: Queue outcomes for the next payments, refunds or payouts. Options: `--kind <NAME>`, `--url <URL>`.
   Examples: `npx @senly/cli clocks outcomes add clock_1 insufficient_funds,success`, `npx @senly/cli clocks outcomes add clock_1 success --kind refund`, `npx @senly/cli clocks outcomes add clock_1 insufficient_funds --kind payout`.
-- `npx @senly/cli clocks pay <clock>`: Simulate an M-PESA payment on a test clock. Options: `--account <VALUE>`, `--amount <AMOUNT>`, `--phone <PHONE>`, `--url <URL>`.
-  Examples: `npx @senly/cli clocks pay clock_1 --account INV-0001 --amount 2500 --phone 0708000001`.
+- `npx @senly/cli clocks pay <clock>`: Simulate an inbound payment transfer on a test clock. Options: `--amount <AMOUNT>`, `--asset <ASSET>`, `--attempt <ATTEMPT>`, `--network <NETWORK>`, `--payer <PAYER>`, `--reference <VALUE>`, `--url <URL>`.
+  Examples: `npx @senly/cli clocks pay clock_1 --network mpesa --reference INV-0001 --amount 2500 --payer +254708000001`, `npx @senly/cli clocks pay clock_1 --network base-sepolia --asset USDC --reference INV-0001 --amount 1500 --payer 0x1111111111111111111111111111111111111111`.
 - `npx @senly/cli clocks delete <clock>`: Delete a test clock and its customers. Options: `--url <URL>`, `-y, --yes`.
   Examples: `npx @senly/cli clocks delete clock_1`, `npx @senly/cli clocks delete clock_1 --yes`.
 - `npx @senly/cli agents add`: Add the Senly rules and skill to coding agent files. Options: `--agent <AGENT>`, `-y, --yes`.

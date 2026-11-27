@@ -9,6 +9,13 @@ import {
 } from "@senly/ui/input-group";
 import { RadioGroup, RadioGroupItem } from "@senly/ui/radio-group";
 import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@senly/ui/select";
+import {
 	Sheet,
 	SheetClose,
 	SheetContent,
@@ -21,13 +28,12 @@ import { Skeleton } from "@senly/ui/skeleton";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useId, useRef, useState } from "react";
+import { Fragment, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode } from "react";
 
 import {
 	BALANCE_TRANSACTION_AMOUNT_MAX,
 	BALANCE_TRANSACTION_DESCRIPTION_MAX,
-	CUSTOMER_BALANCE_CURRENCY,
 } from "../../../../src/lanes/domain/contract";
 import type {
 	CustomerBalanceTransaction,
@@ -49,6 +55,7 @@ import { BALANCE_TRANSACTION_TYPE_LABELS } from "../../lib/domain-labels";
 import {
 	useCreateCustomerBalanceTransaction,
 	useCustomerBalanceTransactions,
+	useProviderReport,
 } from "../../lib/queries";
 import { AMOUNT_TOO_LARGE, toMinorUnits } from "../prices/price-form";
 import { useDomainClient } from "./client";
@@ -63,8 +70,51 @@ const EMPTY = "No balance changes for this customer yet.";
 
 const muted = <span className="domain-cell--muted">—</span>;
 
-export const formatBalance = (minor: number): string =>
-	formatMoney(minor, CUSTOMER_BALANCE_CURRENCY);
+export type BalanceLine = { currency: string; amount: number };
+
+export const balanceLines = (
+	balances: Readonly<Record<string, number>>,
+): BalanceLine[] =>
+	Object.entries(balances)
+		.map(([currency, amount]) => ({
+			currency: currency.toUpperCase(),
+			amount,
+		}))
+		.sort((a, b) => a.currency.localeCompare(b.currency));
+
+export const CustomerBalanceLines = ({
+	balances,
+}: {
+	balances: Readonly<Record<string, number>>;
+}): ReactElement => {
+	const lines = balanceLines(balances);
+	if (lines.length === 0) {
+		return (
+			<span className="customer-balances" data-testid="customer-balances">
+				No balance recorded
+			</span>
+		);
+	}
+	return (
+		<span
+			className="customer-balances"
+			data-testid="customer-balances"
+			style={{ display: "inline-flex", flexDirection: "column", gap: "0.2rem" }}
+		>
+			{lines.map((line) => (
+				<span
+					key={line.currency}
+					className="customer-balances__line"
+					data-testid={`customer-balance-line-${line.currency}`}
+					data-currency={line.currency}
+					translate="no"
+				>
+					{`${line.currency}: ${formatMoney(line.amount, line.currency)}`}
+				</span>
+			))}
+		</span>
+	);
+};
 
 const RecordLink = ({
 	to,
@@ -214,13 +264,13 @@ const COLUMNS: ReadonlyArray<DomainColumn<CustomerBalanceTransaction>> = [
 export const BalanceHistoryCard = ({
 	client,
 	customerId,
-	balance,
+	balances,
 	enabled,
 	actions,
 }: {
 	client: DomainClient;
 	customerId: string;
-	balance: number;
+	balances: Readonly<Record<string, number>>;
 	enabled: boolean;
 	actions: ReactNode;
 }): ReactElement => {
@@ -249,7 +299,7 @@ export const BalanceHistoryCard = ({
 					<div className="domain-related__actions">{actions}</div>
 				</div>
 				<p className="domain-related__summary">
-					Current balance {formatBalance(balance)}
+					<CustomerBalanceLines balances={balances} />
 				</p>
 				{history.error === null ? (
 					<div className="domain-skeleton-rows" aria-hidden="true">
@@ -275,7 +325,7 @@ export const BalanceHistoryCard = ({
 			rows={history.data.data}
 			empty={EMPTY}
 			actions={actions}
-			summary={`Current balance ${formatBalance(balance)}`}
+			summary={<CustomerBalanceLines balances={balances} />}
 			busy={history.isFetching}
 			footer={
 				<>
@@ -310,18 +360,25 @@ const isDirection = (value: unknown): value is Direction =>
 
 type AdjustValues = {
 	direction: Direction;
+	currency: string;
 	amount: string;
 	description: string;
 };
 
-type AdjustErrors = { amount?: string; description?: string };
-
-const EMPTY_VALUES: AdjustValues = {
-	direction: "grant",
-	amount: "",
-	description: "",
+type AdjustErrors = {
+	currency?: string;
+	amount?: string;
+	description?: string;
 };
 
+const emptyAdjustValues = (currency: string): AdjustValues => ({
+	direction: "grant",
+	currency,
+	amount: "",
+	description: "",
+});
+
+const CURRENCY_REQUIRED = "Choose a currency";
 const AMOUNT_REQUIRED = "Enter an amount";
 const AMOUNT_FORMAT =
 	"Enter an amount with at most two decimals, like 1,500.50";
@@ -337,6 +394,8 @@ const validateAdjust = (
 			input: Omit<CustomerBalanceTransactionCreateInput, "idempotencyKey">;
 	  } => {
 	const errors: AdjustErrors = {};
+	const currency = values.currency.trim().toUpperCase();
+	if (!/^[A-Z]{3}$/.test(currency)) errors.currency = CURRENCY_REQUIRED;
 	const text = values.amount.trim();
 	const minor = toMinorUnits(text);
 	if (text === "") errors.amount = AMOUNT_REQUIRED;
@@ -351,6 +410,7 @@ const validateAdjust = (
 	}
 	if (
 		minor === null ||
+		errors.currency !== undefined ||
 		errors.amount !== undefined ||
 		errors.description !== undefined
 	) {
@@ -359,44 +419,66 @@ const validateAdjust = (
 	const amount = values.direction === "grant" ? minor : -minor;
 	return {
 		state: "ready",
-		input: description === "" ? { amount } : { amount, description },
+		input:
+			description === ""
+				? { amount, currency }
+				: { amount, currency, description },
 	};
 };
 
 export const BalanceAdjustSheet = ({
 	customerId,
 	customerName,
-	balance,
+	balances,
 	open,
 	onOpenChange,
 }: {
 	customerId: string;
 	customerName: string;
-	balance: number;
+	balances: Readonly<Record<string, number>>;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
+	const report = useProviderReport(client);
+	const currencies = useMemo(() => {
+		const set = new Set<string>();
+		for (const currency of Object.keys(balances)) {
+			set.add(currency.toUpperCase());
+		}
+		for (const currency of report.data?.currencies ?? []) {
+			set.add(currency.toUpperCase());
+		}
+		return [...set].sort();
+	}, [balances, report.data]);
+	const defaultCurrency = currencies[0] ?? "";
 	const create = useCreateCustomerBalanceTransaction(
 		client,
 		customerId,
 		open ? "inline" : "toast",
 	);
-	const [values, setValues] = useState<AdjustValues>(EMPTY_VALUES);
+	const [values, setValues] = useState<AdjustValues>(() =>
+		emptyAdjustValues(defaultCurrency),
+	);
+	const activeCurrency =
+		values.currency === "" ? defaultCurrency : values.currency;
+	const selectedBalance = balances[activeCurrency] ?? 0;
 	const dirty = values.amount !== "" || values.description !== "";
 	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
 		dirty,
-		values,
+		values: { ...values, currency: activeCurrency },
 		check: (next) => verdictErrors(validateAdjust(next), {}),
 		noErrors: {},
 		resetRequests: create.reset,
-		clearForm: () => setValues(EMPTY_VALUES),
+		seed: () => setValues(emptyAdjustValues(defaultCurrency)),
+		clearForm: () => setValues(emptyAdjustValues(defaultCurrency)),
 	});
 	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
 	const directionLabel = useId();
+	const currencyId = useId();
 	const amountId = useId();
 	const descriptionId = useId();
 
@@ -405,7 +487,9 @@ export const BalanceAdjustSheet = ({
 		create.error.code === "customer_balance_insufficient";
 	const amountError =
 		errors.amount ??
-		(insufficient ? `Debit at most ${formatBalance(balance)}` : undefined);
+		(insufficient && activeCurrency !== ""
+			? `Debit at most ${formatMoney(selectedBalance, activeCurrency)}`
+			: undefined);
 
 	const update = (patch: Partial<AdjustValues>): void => {
 		dialog.dismissFailure();
@@ -415,11 +499,15 @@ export const BalanceAdjustSheet = ({
 
 	const submit = (): void => {
 		if (pending) return;
-		const verdict = validateAdjust(values);
+		const verdict = validateAdjust({ ...values, currency: activeCurrency });
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
 			const invalid =
-				verdict.errors.amount === undefined ? "description" : "amount";
+				verdict.errors.currency !== undefined
+					? "currency"
+					: verdict.errors.amount !== undefined
+						? "amount"
+						: "description";
 			body.current?.querySelector<HTMLElement>(`[name="${invalid}"]`)?.focus();
 			return;
 		}
@@ -452,7 +540,9 @@ export const BalanceAdjustSheet = ({
 				<SheetHeader>
 					<SheetTitle>Grant or debit</SheetTitle>
 					<SheetDescription>
-						{`${customerName} has a balance of ${formatBalance(balance)}.`}
+						{activeCurrency === ""
+							? `Adjust a currency balance for ${customerName}.`
+							: `${customerName} has a ${activeCurrency} balance of ${formatMoney(selectedBalance, activeCurrency)}.`}
 					</SheetDescription>
 				</SheetHeader>
 				<div className="customer-sheet__body" ref={body}>
@@ -479,6 +569,45 @@ export const BalanceAdjustSheet = ({
 								</label>
 							</RadioGroup>
 						</div>
+						<Field name="currency" invalid={errors.currency !== undefined}>
+							<FieldLabel htmlFor={currencyId}>Currency</FieldLabel>
+							{currencies.length > 0 ? (
+								<Select
+									value={activeCurrency}
+									disabled={pending}
+									onValueChange={(next) => {
+										if (next !== null) update({ currency: next });
+									}}
+								>
+									<SelectTrigger id={currencyId} aria-label="Currency">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{currencies.map((code) => (
+											<SelectItem key={code} value={code}>
+												{code}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							) : (
+								<FieldControl
+									id={currencyId}
+									name="currency"
+									value={activeCurrency}
+									placeholder="ISO currency code"
+									disabled={pending}
+									autoComplete="off"
+									spellCheck={false}
+									onChange={(event: ChangeEvent<HTMLInputElement>) =>
+										update({ currency: event.target.value.toUpperCase() })
+									}
+								/>
+							)}
+							<FieldError match={errors.currency !== undefined}>
+								{errors.currency}
+							</FieldError>
+						</Field>
 						<Field name="amount" invalid={amountError !== undefined}>
 							<FieldLabel htmlFor={amountId}>Amount</FieldLabel>
 							<InputGroup>
@@ -495,9 +624,11 @@ export const BalanceAdjustSheet = ({
 										update({ amount: event.target.value })
 									}
 								/>
-								<InputGroupAddon>
-									<InputGroupText>{CUSTOMER_BALANCE_CURRENCY}</InputGroupText>
-								</InputGroupAddon>
+								{activeCurrency === "" ? null : (
+									<InputGroupAddon>
+										<InputGroupText>{activeCurrency}</InputGroupText>
+									</InputGroupAddon>
+								)}
 							</InputGroup>
 							<FieldError match={amountError !== undefined}>
 								{amountError}

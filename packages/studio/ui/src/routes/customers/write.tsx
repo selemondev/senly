@@ -24,12 +24,6 @@ import {
 	FieldLabel,
 } from "@senly/ui/field";
 import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupInput,
-	InputGroupText,
-} from "@senly/ui/input-group";
-import {
 	Sheet,
 	SheetClose,
 	SheetContent,
@@ -84,17 +78,11 @@ import type {
 	MetadataRow,
 } from "./write-form";
 
-export const PHONE_PREFIX = "+254";
-
-export const phoneValue = (typed: string): string => {
-	const digits = typed.replace(/\D/gu, "");
-	const national =
-		digits.length > 9 && digits.startsWith("254") ? digits.slice(3) : digits;
-	const local =
-		national.length === 10 && national.startsWith("0")
-			? national.slice(1)
-			: national;
-	return local === "" ? "" : `${PHONE_PREFIX}${local}`;
+export const normalizePhoneInput = (typed: string): string => {
+	const cleaned = typed.replace(/[^\d+]/gu, "");
+	if (cleaned === "") return "";
+	const digits = cleaned.replace(/\+/gu, "");
+	return digits === "" ? "+" : `+${digits}`;
 };
 
 const FIELD_ORDER: readonly CustomerTextField[] = [
@@ -302,40 +290,31 @@ const PhoneField = ({
 	error: string | undefined;
 	disabled: boolean;
 	onChange: (field: CustomerTextField, value: string) => void;
-}): ReactElement => {
-	const digits = value.startsWith(PHONE_PREFIX)
-		? value.slice(PHONE_PREFIX.length)
-		: value;
-
-	return (
-		<Field
-			name="phone_number"
-			className="customer-sheet__grid--full"
-			invalid={error !== undefined}
-		>
-			<FieldLabel>Phone</FieldLabel>
-			<InputGroup>
-				<FieldControl
-					render={<InputGroupInput />}
-					type="tel"
-					inputMode="numeric"
-					value={digits}
-					placeholder="712345678"
-					disabled={disabled}
-					autoComplete="off"
-					spellCheck={false}
-					onChange={(event: ChangeEvent<HTMLInputElement>) =>
-						onChange("phone_number", phoneValue(event.target.value))
-					}
-				/>
-				<InputGroupAddon>
-					<InputGroupText>{PHONE_PREFIX}</InputGroupText>
-				</InputGroupAddon>
-			</InputGroup>
-			<FieldError match={error !== undefined}>{error}</FieldError>
-		</Field>
-	);
-};
+}): ReactElement => (
+	<Field
+		name="phone_number"
+		className="customer-sheet__grid--full"
+		invalid={error !== undefined}
+	>
+		<FieldLabel>Phone</FieldLabel>
+		<FieldControl
+			type="tel"
+			inputMode="tel"
+			value={value}
+			placeholder="+14155552671"
+			disabled={disabled}
+			autoComplete="off"
+			spellCheck={false}
+			onChange={(event: ChangeEvent<HTMLInputElement>) =>
+				onChange("phone_number", normalizePhoneInput(event.target.value))
+			}
+		/>
+		<FieldDescription>
+			International E.164 format, starting with +.
+		</FieldDescription>
+		<FieldError match={error !== undefined}>{error}</FieldError>
+	</Field>
+);
 
 const TimeZoneField = ({
 	value,

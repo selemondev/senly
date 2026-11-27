@@ -1,4 +1,3 @@
-import { PAYOUT_FLOAT_ACCOUNT } from "../../../../src/lanes/domain/contract";
 import type {
 	AccountBalanceSnapshot,
 	PayoutNotice,
@@ -28,15 +27,21 @@ export const payoutAmount = (
 	payout: Pick<PayoutSummary, "amount" | "currency">,
 ): string => formatMoney(payout.amount, payout.currency);
 
-export const payoutFloatOf = (
+export const payoutAccountsOf = (
 	snapshot: AccountBalanceSnapshot,
-): AccountBalanceSnapshot["accounts"][number] | null =>
-	snapshot.accounts.find((account) => account.name === PAYOUT_FLOAT_ACCOUNT) ??
-	null;
+): AccountBalanceSnapshot["accounts"] => snapshot.accounts;
+
+export const isPayoutOutcomeUnknown = (payout: {
+	sendStatus?: string | null;
+	notices?: ReadonlyArray<PayoutNotice>;
+}): boolean =>
+	payout.sendStatus === "outcome_unknown" ||
+	(payout.notices?.some((notice) => notice.kind === "outcome_unknown") ??
+		false);
 
 export const payoutNoticeTitle = (notice: PayoutNotice): string =>
 	notice.kind === "outcome_unknown"
-		? "Outcome unknown"
+		? "outcome_unknown"
 		: "Reconciliation pending";
 
 export type PayoutTimelineEntry = {
@@ -74,12 +79,18 @@ export const payoutTimeline = (payout: {
 	return entries.sort((a, b) => a.iso.localeCompare(b.iso));
 };
 
-export const processDisabledReason = (status: PayoutStatus): string | null => {
+export const processDisabledReason = (
+	status: PayoutStatus,
+	outcomeUnknown = false,
+): string | null => {
+	if (outcomeUnknown) {
+		return "the start outcome is unknown, so this payout cannot be sent again";
+	}
 	switch (status) {
 		case "PENDING":
 			return null;
 		case "PROCESSING":
-			return "M-PESA is already processing this payout";
+			return "the provider is already processing this payout";
 		case "SUCCEEDED":
 			return "this payout already succeeded";
 		case "FAILED":
@@ -89,13 +100,19 @@ export const processDisabledReason = (status: PayoutStatus): string | null => {
 	}
 };
 
-export const cancelDisabledReason = (status: PayoutStatus): string | null => {
+export const cancelDisabledReason = (
+	status: PayoutStatus,
+	outcomeUnknown = false,
+): string | null => {
+	if (outcomeUnknown) {
+		return "reconcile the unknown start outcome before canceling";
+	}
 	switch (status) {
 		case "PENDING":
 		case "FAILED":
 			return null;
 		case "PROCESSING":
-			return "M-PESA is already processing this payout";
+			return "the provider is already processing this payout";
 		case "SUCCEEDED":
 			return "this payout already succeeded";
 		case "CANCELED":

@@ -2,7 +2,7 @@ import { defineCommand } from "../../framework/command";
 
 export default defineCommand({
 	name: "clocks",
-	summary: "Move test clock time forward and simulate M-PESA outcomes",
+	summary: "Move test clock time forward and simulate payment outcomes",
 	commands: {
 		create: {
 			summary: "Create a test clock",
@@ -22,11 +22,11 @@ export default defineCommand({
 			load: () => import("./advance").then((m) => m.default),
 		},
 		outcomes: {
-			summary: "Queue M-PESA payment, refund and payout outcomes",
+			summary: "Queue payment, refund and payout outcomes",
 			load: () => import("./outcomes").then((m) => m.default),
 		},
 		pay: {
-			summary: "Simulate an M-PESA payment on a test clock",
+			summary: "Simulate an inbound payment transfer on a test clock",
 			load: () => import("./pay").then((m) => m.default),
 		},
 		delete: {

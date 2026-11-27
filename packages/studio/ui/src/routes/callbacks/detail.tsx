@@ -26,10 +26,6 @@ import {
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
 import { RelatedPagedTable } from "../../components/related-table";
-import {
-	callbackResultContext,
-	darajaResultMeaning,
-} from "../../lib/daraja-results";
 import { jsonText } from "../../lib/detail-copy";
 import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import {
@@ -48,8 +44,8 @@ import {
 	SAME_REFERENCE_TABLE_COLUMNS,
 } from "./related-columns";
 import {
-	CALLBACK_CORRELATION_LABELS,
-	CALLBACK_KIND_LABELS,
+	CALLBACK_CORRELATION_LABEL,
+	callbackKindLabel,
 	callbackResponseOf,
 	initialCallbacksSearch,
 } from "./search";
@@ -62,7 +58,7 @@ const TABLE = "provider_callbacks";
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Summary", count: 6 },
-	{ kind: "fields", title: "M-PESA result", count: 6 },
+	{ kind: "fields", title: "Provider result", count: 6 },
 	{ kind: "fields", title: "What Senly did", count: 5 },
 	{ kind: "table", title: "Callbacks with the same reference", rows: 1 },
 	{ kind: "json", title: "Request payload" },
@@ -131,14 +127,10 @@ export const CallbackDetailPage = (): ReactElement => {
 	}
 
 	const { callback, headers, body, responseBody } = detail.data;
-	const title = `${CALLBACK_KIND_LABELS[callback.kind]} callback`;
+	const title = `${callbackKindLabel(callback.kind)} callback`;
 	const { paymentIntentId, paymentReceiptId, refundId } = callback;
 	const headerEntries = Object.entries(headers);
 	const handling = callbackHandling(callback);
-	const resultMeaning = darajaResultMeaning(
-		callbackResultContext(callback.kind),
-		callback.resultCode,
-	);
 	const response = callbackResponseOf(callback);
 	const payoutId =
 		callback.object?.type === "payout" ? callback.object.id : null;
@@ -245,7 +237,7 @@ export const CallbackDetailPage = (): ReactElement => {
 			<KeyFacts
 				title="Summary"
 				facts={[
-					{ label: "Kind", value: CALLBACK_KIND_LABELS[callback.kind] },
+					{ label: "Kind", value: callbackKindLabel(callback.kind) },
 					{ label: "Provider", value: providerLabel(callback.provider) },
 					{ label: "Received", value: timeValue(callback.createdAt) },
 					{
@@ -264,20 +256,13 @@ export const CallbackDetailPage = (): ReactElement => {
 			/>
 
 			<KeyFacts
-				title={DETAIL_LABELS.mpesaResult}
+				title={DETAIL_LABELS.providerResult}
 				facts={[
 					{
-						label: "Result code",
+						label: "Provider code",
 						hideWhenNull: true,
-						value:
-							callback.resultCode === null ? null : (
-								<>
-									<code translate="no">{callback.resultCode}</code>
-									{resultMeaning === null ? null : (
-										<span className="domain-note">{resultMeaning}</span>
-									)}
-								</>
-							),
+						mono: true,
+						value: callback.providerCode,
 					},
 					{
 						label: "Result description",
@@ -285,14 +270,14 @@ export const CallbackDetailPage = (): ReactElement => {
 						hideWhenNull: true,
 					},
 					{
-						label: CALLBACK_CORRELATION_LABELS[callback.kind],
+						label: CALLBACK_CORRELATION_LABEL,
 						value: callback.providerReference,
 						title: callback.providerReference ?? undefined,
 						mono: true,
 						truncate: true,
 					},
 					{
-						label: DETAIL_LABELS.mpesaReceipt,
+						label: DETAIL_LABELS.providerReceipt,
 						value: callback.receiptNumber,
 						mono: true,
 						hideWhenNull: true,
@@ -335,7 +320,7 @@ export const CallbackDetailPage = (): ReactElement => {
 						hideWhenNull
 					/>
 					<Field
-						label="Answered Daraja"
+						label="Answered provider"
 						hideWhenNull
 						value={
 							response === null

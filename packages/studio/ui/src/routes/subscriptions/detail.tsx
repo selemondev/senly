@@ -321,7 +321,7 @@ const PastDueSummary = ({
 	const { nextPromptAt } = collection;
 	return nextPromptAt !== null ? (
 		<>
-			{"Next M-PESA prompt "}
+			{"Next payment prompt "}
 			<ZonedTime iso={nextPromptAt} zone={collection.timeZone} />
 			{` · attempt ${attemptOf(
 				nextAttempt(collection),
@@ -556,7 +556,17 @@ export const SubscriptionDetailPage = (): ReactElement => {
 						value:
 							subscription.billingThresholdAmountGte === null
 								? null
-								: formatMoney(subscription.billingThresholdAmountGte, "KES"),
+								: subscription.plan?.currency !== undefined
+									? formatMoney(
+											subscription.billingThresholdAmountGte,
+											subscription.plan.currency,
+										)
+									: items[0]?.currency !== undefined
+										? formatMoney(
+												subscription.billingThresholdAmountGte,
+												items[0].currency,
+											)
+										: COUNT.format(subscription.billingThresholdAmountGte),
 					},
 					{
 						label: "Trial",

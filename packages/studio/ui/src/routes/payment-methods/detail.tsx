@@ -27,6 +27,7 @@ import { EVENT_TABLE_COLUMNS } from "../../components/related-cards";
 import { RelatedPagedTable } from "../../components/related-table";
 import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { shortId } from "../../lib/domain-format";
+import { sentenceCase } from "../../lib/domain-labels";
 import {
 	useMakeDefaultPaymentMethod,
 	usePaymentMethod,
@@ -337,6 +338,13 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Details</h2>
 				<FieldGrid>
+					<Field label="Type" value={sentenceCase(paymentMethod.payerType)} />
+					<Field
+						label="Network"
+						mono
+						hideWhenNull
+						value={paymentMethod.network}
+					/>
 					<Field
 						label="Provider"
 						value={paymentMethodProviderLabel(paymentMethod.provider)}

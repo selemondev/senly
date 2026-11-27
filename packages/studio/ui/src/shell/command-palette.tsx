@@ -39,9 +39,9 @@ const recordNoteFor = (
 	status: RecordSearchStatus,
 	term: string,
 ): string | null => {
-	if (status === "loading") return "Searching M-PESA records…";
-	if (status === "empty") return `No M-PESA record matches “${term}”.`;
-	if (status === "error") return "M-PESA record search failed.";
+	if (status === "loading") return "Searching provider records…";
+	if (status === "empty") return `No provider record matches “${term}”.`;
+	if (status === "error") return "Provider record search failed.";
 	return null;
 };
 
@@ -120,7 +120,7 @@ export const CommandPalette = ({
 				</DialogTitle>
 				<Input
 					ref={inputRef}
-					placeholder="Search actions or M-PESA IDs…"
+					placeholder="Search actions or provider IDs…"
 					value={query}
 					onChange={(event) => {
 						setQuery(event.target.value);
@@ -151,7 +151,7 @@ export const CommandPalette = ({
 					aria-activedescendant={
 						active === undefined ? undefined : `${listId}-${active.id}`
 					}
-					aria-label="Search actions and M-PESA IDs"
+					aria-label="Search actions and provider IDs"
 				/>
 				<div className="studio-palette__list" id={listId} role="listbox">
 					{visible.length === 0 ? (

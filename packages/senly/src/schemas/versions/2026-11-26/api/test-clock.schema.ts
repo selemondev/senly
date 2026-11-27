@@ -61,6 +61,7 @@ export const testClockTransferSchema = z.object({
 	amount: z.number().int().positive(),
 	payer: z.string().trim().min(1),
 	asset: z.string().trim().min(1).optional(),
+	attempt: z.string().trim().min(1).optional(),
 });
 
 const TestClockFailureSchema = z.object({

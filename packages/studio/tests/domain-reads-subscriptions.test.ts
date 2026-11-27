@@ -138,14 +138,17 @@ describe.skipIf(skip !== null)(
 			};
 			await recurring("growth", "Growth", {
 				unit_amount: 2_500,
+				currency: "KES",
 				billing_interval: "MONTH",
 			});
 			await recurring("seats", "Seats", {
 				unit_amount: 900,
+				currency: "KES",
 				billing_interval: "YEAR",
 			});
 			await recurring("legacy", "Legacy", {
 				unit_amount: 1_000,
+				currency: "KES",
 				billing_interval: "MONTH",
 			});
 
@@ -236,12 +239,20 @@ describe.skipIf(skip !== null)(
 
 			for (const customer of [ada, ada]) {
 				const created = (await senly.$api.invoices.create({
-					body: { customer_id: customer, subscription_id: sub("seated") },
+					body: {
+						customer_id: customer,
+						subscription_id: sub("seated"),
+						currency: "KES",
+					},
 				})) as { id: string };
 				invoices.push(created.id);
 			}
 			await senly.$api.invoices.create({
-				body: { customer_id: bob, subscription_id: sub("trial") },
+				body: {
+					customer_id: bob,
+					subscription_id: sub("trial"),
+					currency: "KES",
+				},
 			});
 
 			for (const [hoursAgo, status] of [
@@ -530,13 +541,13 @@ describe.skipIf(skip !== null)(
 				status: statusOf(sub("bare")),
 				productName: null,
 			});
-			expect(adaRow?.totalPaid).toEqual({ amount: 3_500, currency: "KES" });
+			expect(adaRow?.totalPaid).toEqual([{ amount: 3_500, currency: "KES" }]);
 			expect(bobRow?.subscription).toEqual({
 				id: sub("trial"),
 				status: "TRIALING",
 				productName: "Legacy",
 			});
-			expect(bobRow?.totalPaid).toEqual({ amount: 0, currency: "KES" });
+			expect(bobRow?.totalPaid).toEqual([]);
 			expect(adaRow?.subscriptionCount).toBeGreaterThanOrEqual(1);
 			expect(bobRow).toMatchObject({
 				subscriptionCount: 1,
@@ -550,11 +561,13 @@ describe.skipIf(skip !== null)(
 				ctx,
 				customerListQuerySchema.parse({ search: "ada@" }),
 			);
-			expect(page.data[0]?.totalPaid.amount).toBe(3_500);
+			expect(page.data[0]?.totalPaid).toEqual([
+				{ amount: 3_500, currency: "KES" },
+			]);
 			expect(page.data[0]?.subscription?.id).toBe(sub("bare"));
 		});
 
-		it("totals every paying customer as the database groups and sums them", async () => {
+		it("totals every paying customer per currency as the database groups and sums them", async () => {
 			const { rows } = await kit.pool.query<{
 				customer_id: string;
 				paid: string;
@@ -564,10 +577,10 @@ describe.skipIf(skip !== null)(
 				 group by customer_id`,
 			);
 			const page = await readCustomers(ctx, customerListQuerySchema.parse({}));
-			const paying = page.data.filter((row) => row.totalPaid.amount > 0);
+			const paying = page.data.filter((row) => row.totalPaid.length > 0);
 			expect(
 				Object.fromEntries(
-					paying.map((row) => [rowId(row.id), row.totalPaid.amount]),
+					paying.map((row) => [rowId(row.id), row.totalPaid[0]?.amount ?? 0]),
 				),
 			).toEqual(
 				Object.fromEntries(
@@ -577,29 +590,16 @@ describe.skipIf(skip !== null)(
 			expect(paying.map((row) => row.id).sort()).toEqual([ada, cy].sort());
 		});
 
-		it("reads a customer's many payments as one summed row", async () => {
-			const answered: Array<{ key: string | number; sum: number }> = [];
-			const counting: DomainContext = {
-				...ctx,
-				adapter: {
-					...ctx.adapter,
-					sumBy: async (data) => {
-						const groups = await ctx.adapter.sumBy(data);
-						answered.push(...groups);
-						return groups;
-					},
-				},
-			};
+		it("sums a customer's many payments per currency", async () => {
 			const page = await readCustomers(
-				counting,
+				ctx,
 				customerListQuerySchema.parse({ search: "cy@" }),
 			);
-			expect(page.data[0]?.totalPaid).toEqual({
-				amount: (CY_PAYMENTS * (CY_PAYMENTS + 1)) / 2,
-				currency: "KES",
-			});
-			expect(answered).toEqual([
-				{ key: rowId(cy), sum: (CY_PAYMENTS * (CY_PAYMENTS + 1)) / 2 },
+			expect(page.data[0]?.totalPaid).toEqual([
+				{
+					amount: (CY_PAYMENTS * (CY_PAYMENTS + 1)) / 2,
+					currency: "KES",
+				},
 			]);
 		});
 

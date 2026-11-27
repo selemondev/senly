@@ -203,7 +203,7 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceListRow>> = [
 		kind: "text",
 		priority: 3,
 		hiddenByDefault: true,
-		title: () => "BillRefNumber the payer types for paybill payments",
+		title: () => "Payment reference shown to the payer",
 		cell: (invoice) => <TextCell value={invoice.accountNumber} identifier />,
 	},
 	{

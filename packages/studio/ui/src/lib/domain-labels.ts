@@ -26,12 +26,8 @@ export const TRANSACTION_TYPE_LABELS: Record<TransactionType, string> = {
 	REFUND: "Refund",
 };
 
-export const PROVIDER_LABELS: Record<string, string> = {
-	DARAJA: "Daraja",
-};
-
 export const providerLabel = (provider: string): string =>
-	PROVIDER_LABELS[provider.toUpperCase()] ?? sentenceCase(provider);
+	sentenceCase(provider);
 
 export const DELIVERY_STATUS_LABELS: Record<DeliveryStatus, string> = {
 	PENDING: "Pending",
@@ -99,17 +95,20 @@ export const refundReasonLabel = (reason: string | null): string =>
 
 export const REFUND_REVIEW_LABELS: Record<string, string> = {
 	late_success_exceeds_refundable:
-		"M-PESA confirmed this refund after other refunds used the payment",
+		"The provider confirmed this refund after other refunds used the payment",
 };
 export const refundReviewLabel = (reason: string): string =>
 	REFUND_REVIEW_LABELS[reason] ?? sentenceCase(reason);
+
+export const receiptReviewReasonLabel = (reason: string | null): string =>
+	reason === null ? "—" : sentenceCase(reason);
 
 export const BALANCE_TRANSACTION_TYPE_LABELS: Record<
 	CustomerBalanceTransactionType,
 	string
 > = {
 	PRORATION_CREDIT: "Proration credit",
-	PAYMENT_RECEIPT: "Paybill payment",
+	PAYMENT_RECEIPT: "Payment receipt",
 	INVOICE_APPLIED: "Applied to invoice",
 	INVOICE_VOID_RETURNED: "Returned from void",
 	REFUND: "Refund",

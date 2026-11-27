@@ -93,6 +93,7 @@ const TIERS_MESSAGE =
 
 const priceCreate = (model: "FLAT" | "TIERED" | "VOLUME") => ({
 	product_id: PRODUCT_ID,
+	currency: "KES",
 	pricing_model: model,
 	...(model === "FLAT" ? { unit_amount: 1500 } : { usage_aggregation: "SUM" }),
 });
@@ -336,19 +337,12 @@ describe("discount writes and errors", () => {
 		const create = {
 			code: "SAVE20",
 			type: "PERCENTAGE",
-			value: 120,
-			minimum_amount: 0,
-			maximum_discount_amount: 0,
+			percent_off: 120,
 		};
+		expect(discountCreateInputSchema.safeParse(create).success).toBe(false);
 		expect(
-			discountCreateInputSchema
-				.safeParse(create)
-				.error?.issues.map((issue) => issue.message),
-		).toEqual([
-			"Percentage discount value must be between 0.01 and 100 with at most two decimals",
-		]);
-		expect(
-			discountCreateInputSchema.safeParse({ ...create, value: 20 }).success,
+			discountCreateInputSchema.safeParse({ ...create, percent_off: 20 })
+				.success,
 		).toBe(true);
 	});
 

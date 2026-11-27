@@ -50,6 +50,7 @@ import {
 	encodeProductListQuery,
 	encodeProviderCallbackListQuery,
 	encodeReceiptListQuery,
+	encodeReportQuery,
 	encodeSubscriptionListQuery,
 	encodeTransactionListQuery,
 	encodeUsageEventListQuery,
@@ -66,6 +67,7 @@ import {
 	meterListSchema,
 	meterSummarySchema,
 	meterUsageSchema,
+	mrrReportSchema,
 	paymentIntentDetailSchema,
 	paymentIntentListSchema,
 	paymentLinkListSchema,
@@ -86,9 +88,11 @@ import {
 	correlationSearchSchema,
 	providerCallbackDetailSchema,
 	providerCallbackListSchema,
+	providersReportSchema,
 	receiptDetailSchema,
 	refundDetailSchema,
 	receiptListSchema,
+	revenueReportSchema,
 	subscriptionCancelResultSchema,
 	subscriptionDetailSchema,
 	subscriptionListSchema,
@@ -178,6 +182,7 @@ import type {
 	MeterUpdateInput,
 	MeterUsage,
 	MeterUsageQuery,
+	MrrReport,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -211,11 +216,16 @@ import type {
 	ProviderCallbackDetail,
 	ProviderCallbackList,
 	ProviderCallbackListQueryInput,
+	ProvidersReportView,
 	ReceiptCreditInput,
 	ReceiptDetail,
+	RefundAttachTransactionInput,
+	RefundCreateInput,
 	RefundDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
+	ReportQueryInput,
+	RevenueReport,
 	SubscriptionCancelInput,
 	SubscriptionCancelResult,
 	SubscriptionDetail,
@@ -282,6 +292,15 @@ const PDF_FILENAME = /filename="([^"]+)"/;
 export type DomainClient = {
 	id: string;
 	fetchOverview(signal?: AbortSignal): Promise<DomainOverview>;
+	getProviderReport(signal?: AbortSignal): Promise<ProvidersReportView>;
+	getMrrReport(
+		query: ReportQueryInput,
+		signal?: AbortSignal,
+	): Promise<MrrReport>;
+	getRevenueReport(
+		query: ReportQueryInput,
+		signal?: AbortSignal,
+	): Promise<RevenueReport>;
 	fetchCustomers(
 		query: CustomerListQueryInput,
 		signal?: AbortSignal,
@@ -327,6 +346,17 @@ export type DomainClient = {
 	): Promise<ReceiptList>;
 	getReceipt(id: string, signal?: AbortSignal): Promise<ReceiptDetail>;
 	getRefund(id: string, signal?: AbortSignal): Promise<RefundDetail>;
+	createRefund(
+		input: RefundCreateInput,
+		signal?: AbortSignal,
+	): Promise<RefundDetail>;
+	processRefund(id: string, signal?: AbortSignal): Promise<RefundDetail>;
+	cancelRefund(id: string, signal?: AbortSignal): Promise<RefundDetail>;
+	attachRefundTransaction(
+		id: string,
+		input: RefundAttachTransactionInput,
+		signal?: AbortSignal,
+	): Promise<RefundDetail>;
 	listProviderCallbacks(
 		query: ProviderCallbackListQueryInput,
 		signal?: AbortSignal,
@@ -810,6 +840,28 @@ export const createDomainClient = (
 		id: client.id,
 		fetchOverview: (signal) =>
 			request(`${DOMAIN_LANE_BASE}/overview`, domainOverviewSchema, signal),
+		getProviderReport: (signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/provider_report`,
+				providersReportSchema,
+				signal,
+			),
+		getMrrReport: (query, signal) => {
+			const encoded = encodeReportQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/reports/mrr${encoded === "" ? "" : `?${encoded}`}`,
+				mrrReportSchema,
+				signal,
+			);
+		},
+		getRevenueReport: (query, signal) => {
+			const encoded = encodeReportQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/reports/revenue${encoded === "" ? "" : `?${encoded}`}`,
+				revenueReportSchema,
+				signal,
+			);
+		},
 		fetchCustomers: (query, signal) => {
 			const encoded = encodeCustomerListQuery(query);
 			return request(
@@ -911,6 +963,32 @@ export const createDomainClient = (
 				`${DOMAIN_LANE_BASE}/refunds/${encodeURIComponent(id)}`,
 				refundDetailSchema,
 				signal,
+			),
+		createRefund: (input, signal) =>
+			request(`${DOMAIN_LANE_BASE}/refunds`, refundDetailSchema, signal, {
+				method: "POST",
+				body: input,
+			}),
+		processRefund: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/refunds/${encodeURIComponent(id)}/process`,
+				refundDetailSchema,
+				signal,
+				{ method: "POST" },
+			),
+		cancelRefund: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/refunds/${encodeURIComponent(id)}/cancel`,
+				refundDetailSchema,
+				signal,
+				{ method: "POST" },
+			),
+		attachRefundTransaction: (id, input, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/refunds/${encodeURIComponent(id)}/attach`,
+				refundDetailSchema,
+				signal,
+				{ method: "POST", body: input },
 			),
 		listProviderCallbacks: (query, signal) => {
 			const encoded = encodeProviderCallbackListQuery(query);

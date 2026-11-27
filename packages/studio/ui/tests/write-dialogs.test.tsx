@@ -268,6 +268,7 @@ describe("write sheets", () => {
 		await open(true);
 		await type("name", PRODUCT.name);
 		await check("Add a first price");
+		await type("currency", "KES");
 		await pick("Pricing model", "Graduated");
 		await type("tierRows.0.unitAmount", "10");
 		await click("Create product");

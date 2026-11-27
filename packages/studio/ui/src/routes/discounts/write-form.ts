@@ -24,14 +24,24 @@ import {
 import type { MetadataRow } from "../customers/write-form";
 import { toMinorUnits } from "../prices/price-form";
 
+export type DiscountCurrencyOptionRow = {
+	id: string;
+	currency: string;
+	amountOff: string;
+	minimumAmount: string;
+	maximumDiscountAmount: string;
+};
+
 export type DiscountFormValues = {
 	code: string;
 	name: string;
 	description: string;
 	type: DiscountType;
 	value: string;
+	currency: string;
 	minimumAmount: string;
 	maximumDiscountAmount: string;
+	currencyOptions: DiscountCurrencyOptionRow[];
 	maxUses: string;
 	maxUsesPerCustomer: string;
 	duration: DiscountDuration;
@@ -48,14 +58,16 @@ export type DiscountFormValues = {
 	metadata: MetadataRow[];
 };
 
-export const emptyDiscountForm = (): DiscountFormValues => ({
+export const emptyDiscountForm = (currency = ""): DiscountFormValues => ({
 	code: "",
 	name: "",
 	description: "",
 	type: "PERCENTAGE",
 	value: "",
+	currency,
 	minimumAmount: "",
 	maximumDiscountAmount: "",
+	currencyOptions: [],
 	maxUses: "",
 	maxUsesPerCustomer: "1",
 	duration: "ONCE",
@@ -93,8 +105,10 @@ export type DiscountFormErrors = {
 	name?: string;
 	description?: string;
 	value?: string;
+	currency?: string;
 	minimumAmount?: string;
 	maximumDiscountAmount?: string;
+	currencyOptions?: string;
 	maxUses?: string;
 	maxUsesPerCustomer?: string;
 	durationInMonths?: string;
@@ -294,6 +308,12 @@ const discountValueFrom = (values: DiscountFormValues): Parsed<number> => {
 	return money;
 };
 
+type DiscountCurrencyOptionPayload = {
+	amount_off?: number;
+	minimum_amount?: number;
+	maximum_discount_amount?: number;
+};
+
 type CreateBody = { [Key in keyof DiscountCreateInputDraft]?: unknown };
 type UpdateBody = { [Key in keyof DiscountUpdateInput]?: unknown };
 
@@ -350,13 +370,16 @@ export const validateDiscountCreate = (
 	const description = blankToUndefined(values.description);
 	if (description !== undefined) body.description = description;
 
+	const currency = values.currency.trim().toUpperCase();
+	let needsCurrency = false;
+
 	const value = discountValueFrom(values);
 	if (value.state === "ok") {
 		if (values.type === "PERCENTAGE") {
 			body.percent_off = value.value;
 		} else {
 			body.amount_off = value.value;
-			body.currency = DISCOUNT_CURRENCY;
+			needsCurrency = true;
 		}
 	} else if (value.state === "invalid") {
 		errors.value = value.message;
@@ -370,7 +393,69 @@ export const validateDiscountCreate = (
 		if (money.state === "invalid") errors[field] = money.message;
 		const resolved = money.state === "ok" ? money.value : 0;
 		body[key] = resolved;
-		if (resolved > 0) body.currency = DISCOUNT_CURRENCY;
+		if (resolved > 0) needsCurrency = true;
+	}
+
+	if (needsCurrency) {
+		if (!/^[A-Z]{3}$/.test(currency)) {
+			errors.currency = "Choose a 3-letter ISO currency code";
+		} else {
+			body.currency = currency;
+		}
+	} else if (/^[A-Z]{3}$/.test(currency)) {
+		body.currency = currency;
+	}
+
+	if (values.currencyOptions.length > 0) {
+		const options: Record<
+			string,
+			{
+				amount_off?: number;
+				minimum_amount?: number;
+				maximum_discount_amount?: number;
+			}
+		> = {};
+		for (const row of values.currencyOptions) {
+			const codeKey = row.currency.trim().toUpperCase();
+			if (
+				codeKey === "" &&
+				row.amountOff.trim() === "" &&
+				row.minimumAmount.trim() === "" &&
+				row.maximumDiscountAmount.trim() === ""
+			) {
+				continue;
+			}
+			if (!/^[A-Z]{3}$/.test(codeKey)) {
+				errors.currencyOptions =
+					"Each currency option must use a 3-letter ISO currency code";
+				continue;
+			}
+			const entry: DiscountCurrencyOptionPayload = {};
+			const off = moneyFrom(row.amountOff, AMOUNT_POSITIVE);
+			if (off.state === "invalid") {
+				errors.currencyOptions = off.message;
+			} else if (off.state === "ok" && off.value > 0) {
+				entry.amount_off = off.value;
+			}
+			const min = moneyFrom(row.minimumAmount, AMOUNT_NON_NEGATIVE);
+			if (min.state === "invalid") {
+				errors.currencyOptions = min.message;
+			} else if (min.state === "ok" && min.value > 0) {
+				entry.minimum_amount = min.value;
+			}
+			const max = moneyFrom(row.maximumDiscountAmount, AMOUNT_NON_NEGATIVE);
+			if (max.state === "invalid") {
+				errors.currencyOptions = max.message;
+			} else if (max.state === "ok" && max.value > 0) {
+				entry.maximum_discount_amount = max.value;
+			}
+			if (Object.keys(entry).length > 0) {
+				options[codeKey] = entry;
+			}
+		}
+		if (Object.keys(options).length > 0) {
+			body.currency_options = options;
+		}
 	}
 
 	for (const [field, key, message] of [
@@ -467,8 +552,15 @@ const createTrace = (values: DiscountFormValues): string =>
 		values.description.trim(),
 		values.type,
 		values.value.trim(),
+		values.currency.trim().toUpperCase(),
 		values.minimumAmount.trim(),
 		values.maximumDiscountAmount.trim(),
+		values.currencyOptions.map((row) => [
+			row.currency.trim().toUpperCase(),
+			row.amountOff.trim(),
+			row.minimumAmount.trim(),
+			row.maximumDiscountAmount.trim(),
+		]),
 		values.maxUses.trim(),
 		values.maxUsesPerCustomer.trim(),
 		values.duration,
@@ -498,14 +590,37 @@ export const editFormDirty = (
 	values: DiscountEditValues,
 ): boolean => editTrace(values) !== editTrace(shown);
 
-export const DISCOUNT_CURRENCY = "KES";
-
 export const discountValueLabel = (
-	discount: Pick<DiscountSummary, "type" | "value">,
-): string =>
-	discount.type === "PERCENTAGE"
-		? `${discount.value}%`
-		: formatMoney(discount.value, DISCOUNT_CURRENCY);
+	discount: Pick<
+		DiscountSummary,
+		| "type"
+		| "value"
+		| "percentOff"
+		| "amountOff"
+		| "currency"
+		| "currencyOptions"
+	>,
+): string => {
+	if (discount.type === "PERCENTAGE") {
+		const percent = discount.percentOff ?? discount.value;
+		return `${percent}%`;
+	}
+	const amount = discount.amountOff ?? discount.value;
+	const primary =
+		discount.currency !== null && discount.currency !== undefined
+			? formatMoney(amount, discount.currency)
+			: String(amount);
+	const optionEntries = Object.entries(discount.currencyOptions ?? {});
+	if (optionEntries.length === 0) return primary;
+	const extras = optionEntries
+		.filter(([code]) => code !== discount.currency)
+		.flatMap(([code, entry]) =>
+			entry.amountOff !== undefined && entry.amountOff !== null
+				? [formatMoney(entry.amountOff, code)]
+				: [],
+		);
+	return extras.length === 0 ? primary : `${primary} · ${extras.join(" · ")}`;
+};
 
 export const durationLabel = (
 	discount: Pick<DiscountSummary, "duration" | "durationInMonths">,
