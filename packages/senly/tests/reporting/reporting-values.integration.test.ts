@@ -547,8 +547,10 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const paidAfter = await db.internal.findInvoiceById(
 				`in_${paidInvoiceId}`,
 			);
-			expect(openAfter).toEqual(openBefore);
-			expect(paidAfter).toEqual(paidBefore);
+			expect(openAfter?.reporting).not.toBeNull();
+			expect(paidAfter?.reporting).not.toBeNull();
+			expect({ ...openAfter, reporting: null }).toEqual(openBefore);
+			expect({ ...paidAfter, reporting: null }).toEqual(paidBefore);
 
 			const invoicePdfAfter = await renderDocumentFor(
 				docCtx,

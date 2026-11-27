@@ -242,7 +242,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Agent commerce currently supports one-time payment orders only",
 	AGENT_IDENTITY_NOT_FOUND: "Agent identity not found",
 	AGENT_IDENTITY_NOT_ACTIVE: "Agent identity is not active",
-	AGENT_COMMERCE_CURRENCY_NOT_SUPPORTED: "Agent commerce supports KES only",
+	COLLECTION_METHOD_NOT_AVAILABLE:
+		"Automatic collection is not available for this currency",
 	AGENT_AUTHORIZATION_POLICY_REQUIRED:
 		"Agent commerce requires an authorization policy",
 	AGENT_AUTHORIZATION_POLICY_INACTIVE: "Agent authorization policy is inactive",

@@ -1,3 +1,4 @@
+import { ApiError } from "@senly/errors";
 import {
 	CollectionMethod,
 	InvoiceBillingReason,
@@ -40,6 +41,7 @@ import {
 import { buildInvoiceResponseWithLines } from "@/core/db/adapters/internal/responses/billing";
 import { withIntentPayerMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { meteredRemainder } from "@/core/db/adapters/internal/usage-math";
+import { addPrefix } from "@/core/db/utils";
 import {
 	applyResolvedDiscountAmounts,
 	requireDiscountAmountsIn,
@@ -51,6 +53,7 @@ import {
 import { checkoutCodeForSubscriptionDiscount } from "@/core/discounts/trial-holds";
 import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
 import { assertCatalogProvider } from "@/core/payments/provider-registry";
+import { findPriceAmountIn } from "@/core/prices/currency-options";
 import {
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
@@ -134,11 +137,23 @@ export const createProrationHelpers = (
 					amount:
 						!price || price.type === "METERED"
 							? 0
-							: (await licensedLineAmount(price, item.quantity)).amount,
+							: (
+									await licensedLineAmount(
+										price,
+										item.quantity,
+										subscription.currency,
+									)
+								).amount,
 					taxRate: price ? (taxRates.get(price.product_id) ?? 0) : 0,
 					discountable: true,
 					...(price && { taxBehavior: price.tax_behavior }),
-					...(lineTax && price && { taxSubject: invoiceLineTaxSubject(price) }),
+					...(lineTax &&
+						price && {
+							taxSubject: {
+								...invoiceLineTaxSubject(price),
+								currency: subscription.currency,
+							},
+						}),
 				});
 			}
 			return { lines, prices };
@@ -435,7 +450,11 @@ export const createProrationHelpers = (
 						if (threshold) continue;
 						const quantity = item.quantity ?? 1;
 						if (licensed && !closing && !usageOnly && !item.ended_at) {
-							const licensed = await licensedLineAmount(price, quantity);
+							const licensed = await licensedLineAmount(
+								price,
+								quantity,
+								subscription.currency,
+							);
 							lineItemsData.push({
 								price_id: price.id,
 								description: `${price.id} × ${quantity}`,
@@ -459,7 +478,11 @@ export const createProrationHelpers = (
 						);
 						if (reported.readings === 0) continue;
 						const reportedUsage = reported.usage;
-						const usageLine = await licensedLineAmount(price, reportedUsage);
+						const usageLine = await licensedLineAmount(
+							price,
+							reportedUsage,
+							subscription.currency,
+						);
 						lineItemsData.push({
 							price_id: price.id,
 							description: `${price.id}: ${reportedUsage} reported units`,
@@ -517,11 +540,40 @@ export const createProrationHelpers = (
 									billedElsewhere,
 								)
 							: 0;
-					const tiers =
-						price.model === "TIERED" || price.model === "VOLUME"
-							? await findMany("price_tiers", [
-									{ field: "price_id", value: price.id },
-								])
+					const resolvedMetered = await findPriceAmountIn(
+						adapter,
+						price.id,
+						subscription.currency,
+					);
+					if (!resolvedMetered) {
+						throw new ApiError(
+							`Price '${addPrefix("prices", price.id)}' has no amount configured for currency ${subscription.currency}`,
+							"CURRENCY_MISMATCH",
+							400,
+							{ currency: subscription.currency },
+						);
+					}
+					const resolvedPrice: DbPrice =
+						resolvedMetered.kind === "unit"
+							? {
+									...price,
+									unit_amount: resolvedMetered.unit_amount,
+									currency: subscription.currency,
+								}
+							: {
+									...price,
+									currency: subscription.currency,
+								};
+					const tiers: DbPriceTier[] =
+						resolvedMetered.kind === "tiered"
+							? resolvedMetered.tiers.map((tier) => ({
+									id: tier.id,
+									price_id: price.id,
+									up_to: tier.up_to,
+									unit_amount: tier.unit_amount,
+									flat_amount: tier.flat_amount,
+									currency: subscription.currency,
+								}))
 							: [];
 					const priceWindow = covered(meterId, price.id, livePriceIds);
 					const meterCoverage = priceWindow.own;
@@ -530,7 +582,7 @@ export const createProrationHelpers = (
 						measuredUsage - priceWindow.coveredUsage,
 					);
 					const measuredLine = meteredRemainder(
-						price,
+						resolvedPrice,
 						tiers,
 						meterCoverage,
 						newUsage,
@@ -548,7 +600,7 @@ export const createProrationHelpers = (
 						measured_usage: newUsage,
 						late_usage: Math.min(lateUsage, newUsage),
 						covered: meterCoverage,
-						price,
+						price: resolvedPrice,
 						tiers,
 					});
 				}

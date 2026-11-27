@@ -30,6 +30,10 @@ import {
 	buildInvoiceResponseWithLines,
 	paymentIntentResponse,
 } from "@/core/db/adapters/internal/responses/billing";
+import {
+	hydrateReporting,
+	hydrateReportingMap,
+} from "@/core/db/adapters/internal/responses/reporting";
 import { addPrefix } from "@/core/db/utils";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import { postInvoiceFinalized, postInvoiceVoided } from "@/core/ledger/accrual";
@@ -95,6 +99,26 @@ export const createInvoicesMethods = (
 	} = ctx;
 	const runningMode = ctx.options.runningPaymentMode;
 
+	const hydrateInvoice = async (row: DbInvoice) =>
+		buildInvoiceResponseWithLines(
+			row,
+			findMany,
+			runningMode,
+			await hydrateReporting(adapter, "invoice", row.id),
+		);
+
+	const hydrateInvoices = async (rows: readonly DbInvoice[]) =>
+		buildInvoiceResponsesWithLines(
+			rows,
+			findMany,
+			runningMode,
+			await hydrateReportingMap(
+				adapter,
+				"invoice",
+				rows.map((row) => row.id),
+			),
+		);
+
 	return {
 		createInvoice: async (invoice) => {
 			const { days_until_due, ...rest } = invoice;
@@ -130,7 +154,7 @@ export const createInvoicesMethods = (
 				{ field: "id", value: invoiceId },
 			]);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany, runningMode);
+			return hydrateInvoice(result);
 		},
 
 		findInvoiceBillingTimeZone: async (invoiceId) => {
@@ -155,7 +179,7 @@ export const createInvoicesMethods = (
 				{ field: "number", value: number.trim().toUpperCase() },
 			]);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany, runningMode);
+			return hydrateInvoice(result);
 		},
 
 		findInvoicePaymentToken: async (invoiceId) => {
@@ -170,7 +194,7 @@ export const createInvoicesMethods = (
 				{ field: "payment_token", value: token },
 			]);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany, runningMode);
+			return hydrateInvoice(result);
 		},
 
 		updateInvoice: async (
@@ -188,7 +212,7 @@ export const createInvoicesMethods = (
 		) => {
 			const result = await writeInvoiceFields(invoiceId, data, []);
 			if (!result) throw new Error(`Invoice ${invoiceId} not found`);
-			return buildInvoiceResponseWithLines(result, findMany, runningMode);
+			return hydrateInvoice(result);
 		},
 
 		updateDraftInvoice: async (
@@ -205,9 +229,7 @@ export const createInvoicesMethods = (
 			const result = await writeInvoiceFields(invoiceId, data, [
 				{ field: "status", value: InvoiceStatus.DRAFT },
 			]);
-			return result
-				? buildInvoiceResponseWithLines(result, findMany, runningMode)
-				: null;
+			return result ? hydrateInvoice(result) : null;
 		},
 
 		listInvoices: async (limit, startingAfter, endingBefore, where) => {
@@ -229,11 +251,7 @@ export const createInvoicesMethods = (
 
 			return {
 				object: "list" as const,
-				data: await buildInvoiceResponsesWithLines(
-					results,
-					findMany,
-					runningMode,
-				),
+				data: await hydrateInvoices(results),
 				has_more: hasMore,
 			};
 		},
@@ -243,7 +261,7 @@ export const createInvoicesMethods = (
 				{ field: "due_date", value: before, operator: "lte" },
 				{ field: "status", value: "OPEN" },
 			]);
-			return buildInvoiceResponsesWithLines(results, findMany, runningMode);
+			return hydrateInvoices(results);
 		},
 
 		findInvoicesDueForAutoFinalize: async (before, page) => {
@@ -279,11 +297,7 @@ export const createInvoicesMethods = (
 				after = last.id;
 			}
 
-			return buildInvoiceResponsesWithLines(
-				due.slice(0, limit),
-				findMany,
-				runningMode,
-			);
+			return hydrateInvoices(due.slice(0, limit));
 		},
 
 		lockInvoice,
@@ -423,7 +437,7 @@ export const createInvoicesMethods = (
 						finalizedAt,
 					);
 					if (result.amount_due > 0) {
-						return buildInvoiceResponseWithLines(result, findMany, runningMode);
+						return hydrateInvoice(result);
 					}
 					const settled = await update(
 						"invoices",
@@ -442,11 +456,7 @@ export const createInvoicesMethods = (
 							paid_at: finalizedAt,
 						},
 					);
-					return buildInvoiceResponseWithLines(
-						settled ?? result,
-						findMany,
-						runningMode,
-					);
+					return hydrateInvoice(settled ?? result);
 				},
 				{ requireTransaction: true },
 			);
@@ -498,11 +508,7 @@ export const createInvoicesMethods = (
 			);
 			if (!result) return null;
 			return {
-				invoice: await buildInvoiceResponseWithLines(
-					result,
-					findMany,
-					runningMode,
-				),
+				invoice: await hydrateInvoice(result),
 				unapplied:
 					data.amount_paid - Math.max(0, amountPaid - invoice.amount_paid),
 			};
@@ -570,7 +576,7 @@ export const createInvoicesMethods = (
 						]);
 					}
 					await restoreMeterCreditsForInvoice(result.id);
-					return buildInvoiceResponseWithLines(result, findMany, runningMode);
+					return hydrateInvoice(result);
 				},
 				{ requireTransaction: true },
 			),
@@ -598,7 +604,7 @@ export const createInvoicesMethods = (
 				},
 			);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany, runningMode);
+			return hydrateInvoice(result);
 		},
 
 		stopOpenInvoiceAutoAdvance: async (invoiceId: string) => {
@@ -612,7 +618,7 @@ export const createInvoicesMethods = (
 				{ auto_advance: false },
 			);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany, runningMode);
+			return hydrateInvoice(result);
 		},
 
 		ensureInvoicePaymentToken: async (invoiceId: string) => {
@@ -634,12 +640,20 @@ export const createInvoicesMethods = (
 			const results = await findAll("payment_intents", [
 				{ field: "invoice_id", value: invoiceId },
 			]);
-			const latest = await latestAttemptsOf(findMany, results);
+			const [latest, reportingMap] = await Promise.all([
+				latestAttemptsOf(findMany, results),
+				hydrateReportingMap(
+					adapter,
+					"payment_intent",
+					results.map((row) => row.id),
+				),
+			]);
 			return results.map((row) =>
 				paymentIntentResponse(
 					row,
 					latest.get(addPrefix("payment_intents", row.id)),
 					runningMode,
+					reportingMap.get(row.id) ?? null,
 				),
 			);
 		},

@@ -7,9 +7,11 @@ import { createTimestampPair } from "@/core/db/adapters/internal/adapter-shared"
 import {
 	discountRedemptionResponse,
 	discountResponse,
+	formatDiscountCurrencyOptions,
 } from "@/core/db/adapters/internal/responses/catalog";
 import { addPrefix } from "@/core/db/utils";
 import { discountAvailability } from "@/core/discounts/availability";
+import { setDiscountCurrencyOption } from "@/core/discounts/currency-options";
 import type {
 	DiscountCreateRequest,
 	DiscountRedemptionListResponse,
@@ -58,6 +60,47 @@ export const createDiscountsMethods = (
 		update,
 	} = ctx;
 
+	const loadDiscountOptionsById = async (
+		discountIds: readonly string[],
+	): Promise<Map<string, DiscountResponse["currency_options"]>> => {
+		const unique = [...new Set(discountIds)];
+		if (unique.length === 0) return new Map();
+		const rows = await findMany("discount_currency_options", [
+			{ field: "discount_id", operator: "in", value: unique },
+		]);
+		const grouped = new Map<string, typeof rows>();
+		for (const row of rows) {
+			const list = grouped.get(row.discount_id) ?? [];
+			list.push(row);
+			grouped.set(row.discount_id, list);
+		}
+		return new Map(
+			[...grouped.entries()].map(([id, list]) => [
+				id,
+				formatDiscountCurrencyOptions(list),
+			]),
+		);
+	};
+
+	const writeDiscountCurrencyOptions = async (
+		discountId: string,
+		currencyOptions: DiscountCreateRequest["currency_options"],
+	): Promise<DiscountResponse["currency_options"]> => {
+		if (!currencyOptions) return {};
+		for (const [currency, option] of Object.entries(currencyOptions)) {
+			if (!option) continue;
+			await setDiscountCurrencyOption(adapter, {
+				discount_id: discountId,
+				currency,
+				amount_off: option.amount_off ?? null,
+				minimum_amount: option.minimum_amount ?? 0,
+				maximum_discount_amount: option.maximum_discount_amount ?? 0,
+			});
+		}
+		const loaded = await loadDiscountOptionsById([discountId]);
+		return loaded.get(discountId) ?? {};
+	};
+
 	return {
 		createDiscount: async (
 			discount: DiscountCreateRequest,
@@ -71,6 +114,7 @@ export const createDiscountsMethods = (
 					starts_at,
 					expires_at,
 					metadata,
+					currency_options,
 					...row
 				} = discount;
 
@@ -85,6 +129,11 @@ export const createDiscountsMethods = (
 					metadata: metadata ?? {},
 					...timestamps,
 				});
+
+				const storedOptions = await writeDiscountCurrencyOptions(
+					response.id,
+					currency_options,
+				);
 
 				for (const product_id of product_ids ?? []) {
 					await create("discount_products", {
@@ -106,11 +155,14 @@ export const createDiscountsMethods = (
 						customer_id,
 					});
 				}
-				return discountResponse({
-					...response,
-					valid: discountAvailability(response, now()) === "available",
-					times_redeemed: 0,
-				});
+				return discountResponse(
+					{
+						...response,
+						valid: discountAvailability(response, now()) === "available",
+						times_redeemed: 0,
+					},
+					storedOptions,
+				);
 			});
 		},
 
@@ -124,15 +176,21 @@ export const createDiscountsMethods = (
 
 			if (!response) return null;
 
-			const times_redeemed = await count("discount_redemptions", [
-				{ field: "discount_id", value: response.id },
+			const [times_redeemed, options] = await Promise.all([
+				count("discount_redemptions", [
+					{ field: "discount_id", value: response.id },
+				]),
+				loadDiscountOptionsById([response.id]),
 			]);
 
-			return discountResponse({
-				...response,
-				valid: discountAvailability(response, now()) === "available",
-				times_redeemed: times_redeemed,
-			});
+			return discountResponse(
+				{
+					...response,
+					valid: discountAvailability(response, now()) === "available",
+					times_redeemed,
+				},
+				options.get(response.id) ?? {},
+			);
 		},
 
 		findDiscountByCode: async (
@@ -145,57 +203,78 @@ export const createDiscountsMethods = (
 
 			if (!response) return null;
 
-			const times_redeemed = await count("discount_redemptions", [
-				{ field: "discount_id", value: response.id },
+			const [times_redeemed, options] = await Promise.all([
+				count("discount_redemptions", [
+					{ field: "discount_id", value: response.id },
+				]),
+				loadDiscountOptionsById([response.id]),
 			]);
 
-			return discountResponse({
-				...response,
-				valid: discountAvailability(response, now()) === "available",
-				times_redeemed: times_redeemed,
-			});
+			return discountResponse(
+				{
+					...response,
+					valid: discountAvailability(response, now()) === "available",
+					times_redeemed,
+				},
+				options.get(response.id) ?? {},
+			);
 		},
 
 		updateDiscount: async (
 			discountId: string,
 			data: DiscountUpdateRequest,
-		): Promise<DiscountResponse> => {
-			const patch: {
-				updated_at: Date;
-				name?: string | null;
-				description?: string | null;
-				active?: boolean;
-				metadata?: Metadata;
-			} = {
-				updated_at: realClock.now(),
-			};
+		): Promise<DiscountResponse> =>
+			runWithTransaction(adapter, async () => {
+				type DiscountPatch = {
+					updated_at: Date;
+					name?: string | null;
+					description?: string | null;
+					active?: boolean;
+					metadata?: Metadata;
+				};
+				const patch: DiscountPatch = {
+					updated_at: realClock.now(),
+				};
 
-			if (data.name !== undefined) patch.name = data.name ?? null;
-			if (data.description !== undefined)
-				patch.description = data.description ?? null;
-			if (data.active !== undefined) patch.active = data.active;
-			if (data.metadata !== undefined) patch.metadata = data.metadata;
+				if (data.name !== undefined) patch.name = data.name ?? null;
+				if (data.description !== undefined)
+					patch.description = data.description ?? null;
+				if (data.active !== undefined) patch.active = data.active;
+				if (data.metadata !== undefined) patch.metadata = data.metadata;
 
-			const response = await update(
-				"discounts",
-				[{ field: "id", value: discountId }],
-				patch,
-			);
+				const response = await update(
+					"discounts",
+					[{ field: "id", value: discountId }],
+					patch,
+				);
 
-			if (!response) {
-				throw new Error("Discount not found");
-			}
+				if (!response) {
+					throw new Error("Discount not found");
+				}
 
-			const times_redeemed = await count("discount_redemptions", [
-				{ field: "discount_id", value: response.id },
-			]);
+				if (data.currency_options) {
+					await writeDiscountCurrencyOptions(
+						response.id,
+						data.currency_options,
+					);
+				}
 
-			return discountResponse({
-				...response,
-				valid: discountAvailability(response, now()) === "available",
-				times_redeemed: times_redeemed,
-			});
-		},
+				const [times_redeemed, options] = await Promise.all([
+					count("discount_redemptions", [
+						{ field: "discount_id", value: response.id },
+					]),
+					loadDiscountOptionsById([response.id]),
+				]);
+
+				return discountResponse(
+					{
+						...response,
+						valid: discountAvailability(response, now()) === "available",
+						times_redeemed,
+					},
+					options.get(response.id) ?? {},
+				);
+			}),
 
 		deleteDiscount: async (
 			discountId: string,
@@ -263,16 +342,20 @@ export const createDiscountsMethods = (
 			const countsById = new Map(
 				redemptionCounts.map((r) => [String(r.key), r.count]),
 			);
+			const optionsById = await loadDiscountOptionsById(ids);
 
 			const at = now();
 
 			const data = rows.map(
 				(discount) =>
-					discountResponse({
-						...discount,
-						valid: discountAvailability(discount, at) === "available",
-						times_redeemed: countsById.get(discount.id) ?? 0,
-					}) satisfies DiscountResponse,
+					discountResponse(
+						{
+							...discount,
+							valid: discountAvailability(discount, at) === "available",
+							times_redeemed: countsById.get(discount.id) ?? 0,
+						},
+						optionsById.get(discount.id) ?? {},
+					) satisfies DiscountResponse,
 			);
 
 			return {

@@ -133,12 +133,12 @@ describe("discountCreateColumns", () => {
 	test("maps 2026-11-26 inputs to percent_off, amount_off and currency", () => {
 		expect(
 			discountCreateColumns({
-				type: "PERCENTAGE",
-				value: 10,
+				percent_off: 10,
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 			}),
 		).toEqual({
+			type: "PERCENTAGE",
 			value: 10,
 			percent_off: 10,
 			amount_off: null,
@@ -147,12 +147,13 @@ describe("discountCreateColumns", () => {
 		});
 		expect(
 			discountCreateColumns({
-				type: "PERCENTAGE",
-				value: 12.5,
+				percent_off: 12.5,
+				currency: "KES",
 				minimum_amount: 5_000,
 				maximum_discount_amount: 0,
 			}),
 		).toEqual({
+			type: "PERCENTAGE",
 			value: 13,
 			percent_off: 13,
 			amount_off: null,
@@ -161,12 +162,13 @@ describe("discountCreateColumns", () => {
 		});
 		expect(
 			discountCreateColumns({
-				type: "FIXED_AMOUNT",
-				value: 50_000,
+				amount_off: 50_000,
+				currency: "KES",
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 			}),
 		).toEqual({
+			type: "FIXED_AMOUNT",
 			value: 50_000,
 			percent_off: null,
 			amount_off: 50_000,

@@ -1,6 +1,11 @@
 import { ApiError } from "@senly/errors";
 import type { Currency } from "@senly/shared";
-import { AgentIdentityStatus, CheckoutSessionMode, Price } from "@senly/shared";
+import {
+	AgentIdentityStatus,
+	CheckoutSessionMode,
+	Model,
+	Price,
+} from "@senly/shared";
 
 import type { InvoicePricingLine } from "@/core/db/adapters/internal/adapter-types";
 import { priceInvoiceLines } from "@/core/db/adapters/internal/invoice-pricing";
@@ -11,6 +16,10 @@ import {
 	priceAvailability,
 	productNotActiveError,
 } from "@/core/prices/availability";
+import {
+	findPriceAmountIn,
+	priceAmountIn,
+} from "@/core/prices/currency-options";
 import { productTaxPercent } from "@/core/utils/basis-points";
 
 import { type AgentLineItemSnapshot, PUBLISHED_CURRENCY } from "../schemas";
@@ -19,6 +28,7 @@ import type { PaymentContext } from "../types/context";
 export const buildAgentQuoteSnapshot = async (
 	context: PaymentContext,
 	lineItems: Array<{ price_id: string; quantity: number }>,
+	currency?: Currency,
 ): Promise<{
 	mode: CheckoutSessionMode;
 	currency: Currency;
@@ -30,6 +40,7 @@ export const buildAgentQuoteSnapshot = async (
 	const cadences = new Set<string>();
 	const recurringPriceIds = new Set<string>();
 	const { findOne } = getAdapterOperations(context.adapter);
+	let quoteCurrency: Currency | null = currency ?? null;
 
 	for (const lineItem of lineItems) {
 		const price = await context.internalAdapter.findPriceById(
@@ -66,7 +77,51 @@ export const buildAgentQuoteSnapshot = async (
 			throw productNotActiveError(price.product_id);
 		}
 
-		if (price.unit_amount === null) {
+		if (
+			price.unit_amount === null ||
+			price.model === Model.TIERED ||
+			price.model === Model.VOLUME
+		) {
+			throw new ApiError(
+				`Price ${lineItem.price_id} cannot be quoted without a fixed unit amount`,
+				"PRICE_NOT_QUOTABLE",
+				400,
+			);
+		}
+
+		const resolvedCurrency = quoteCurrency ?? price.currency;
+		quoteCurrency = resolvedCurrency;
+		const currencyOptions = price.currency_options
+			? Object.entries(price.currency_options).map(([code, opt]) => ({
+					currency: code,
+					unit_amount: opt?.unit_amount ?? null,
+					billing_threshold_amount_gte:
+						opt?.billing_thresholds?.amount_gte ?? null,
+				}))
+			: undefined;
+		const resolvedAmount =
+			price.currency === resolvedCurrency || currencyOptions !== undefined
+				? priceAmountIn(
+						{
+							model: price.model ?? "STANDARD",
+							currency: price.currency,
+							unit_amount: price.unit_amount,
+							billing_threshold_amount_gte:
+								price.billing_thresholds?.amount_gte ?? null,
+							currency_options: currencyOptions,
+						},
+						resolvedCurrency,
+					)
+				: await findPriceAmountIn(context.adapter, price.id, resolvedCurrency);
+		if (!resolvedAmount) {
+			throw new ApiError(
+				`Price ${lineItem.price_id} has no amount configured for currency ${resolvedCurrency}`,
+				"CURRENCY_MISMATCH",
+				400,
+				{ currency: resolvedCurrency },
+			);
+		}
+		if (resolvedAmount.kind !== "unit") {
 			throw new ApiError(
 				`Price ${lineItem.price_id} cannot be quoted without a fixed unit amount`,
 				"PRICE_NOT_QUOTABLE",
@@ -105,23 +160,23 @@ export const buildAgentQuoteSnapshot = async (
 		}
 
 		pricingLines.push({
-			amount: price.unit_amount * lineItem.quantity,
+			amount: resolvedAmount.unit_amount * lineItem.quantity,
 			taxRate: productTaxPercent(product),
 			taxBehavior: price.tax_behavior,
 			discountable: false,
 			taxSubject: {
 				productId: addPrefix("products", stripPrefix(product.id)),
 				priceId: addPrefix("prices", stripPrefix(price.id)),
-				currency: price.currency,
+				currency: resolvedCurrency,
 			},
 		});
 		snapshots.push({
 			price_id: stripPrefix(price.id),
 			product_id: stripPrefix(product.id),
 			quantity: lineItem.quantity,
-			currency: price.currency,
-			unit_amount: price.unit_amount,
-			amount: price.unit_amount * lineItem.quantity,
+			currency: resolvedCurrency,
+			unit_amount: resolvedAmount.unit_amount,
+			amount: resolvedAmount.unit_amount * lineItem.quantity,
 			tax_amount: 0,
 			product_name: product.name,
 			product_type: product.type,
@@ -221,13 +276,6 @@ export const evaluateAgentAuthorizationPolicy = (
 		limits?: ReadonlyArray<{ currency: Currency; max_amount: number }>;
 	} | null,
 ) => {
-	if (input.currency !== PUBLISHED_CURRENCY) {
-		throw new ApiError(
-			"Agent commerce supports KES only",
-			"AGENT_COMMERCE_CURRENCY_NOT_SUPPORTED",
-			400,
-		);
-	}
 	if (!policy) {
 		throw new ApiError(
 			"Agent commerce requires an authorization policy",

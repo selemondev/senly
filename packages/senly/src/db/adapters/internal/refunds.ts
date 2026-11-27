@@ -10,6 +10,10 @@ import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context
 import { createTimestampPair } from "@/core/db/adapters/internal/adapter-shared";
 import type { RefundResponse } from "@/core/db/adapters/internal/adapter-types";
 import { refundResponse } from "@/core/db/adapters/internal/responses/billing";
+import {
+	hydrateReporting,
+	hydrateReportingMap,
+} from "@/core/db/adapters/internal/responses/reporting";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix } from "@/core/db/utils";
 import { minorUnitsToStepUnits } from "@/core/payments/money-scale";
@@ -50,6 +54,30 @@ export const createRefundsMethods = (
 
 	const toRefund = (row: Parameters<typeof refundResponse>[0]) =>
 		refundResponse(row, ctx.options.runningPaymentMode);
+
+	const hydrateOne = async (row: Parameters<typeof refundResponse>[0]) =>
+		refundResponse(
+			row,
+			ctx.options.runningPaymentMode,
+			await hydrateReporting(adapter, "refund", row.id),
+		);
+
+	const hydrateMany = async (
+		rows: readonly Parameters<typeof refundResponse>[0][],
+	) => {
+		const reportingMap = await hydrateReportingMap(
+			adapter,
+			"refund",
+			rows.map((row) => row.id),
+		);
+		return rows.map((row) =>
+			refundResponse(
+				row,
+				ctx.options.runningPaymentMode,
+				reportingMap.get(row.id) ?? null,
+			),
+		);
+	};
 
 	return {
 		createRefund: async (refund: {
@@ -135,7 +163,7 @@ export const createRefundsMethods = (
 				{ field: "id", value: refundId },
 			]);
 			if (!result) return null;
-			return toRefund(result);
+			return hydrateOne(result);
 		},
 
 		findRefundByIdempotencyKey: async (key: string) => {
@@ -143,7 +171,7 @@ export const createRefundsMethods = (
 				{ field: "idempotency_key", value: key },
 			]);
 			if (!result) return null;
-			return toRefund(result);
+			return hydrateOne(result);
 		},
 
 		findRefundByProviderReference: async (providerReference: string) => {
@@ -151,7 +179,7 @@ export const createRefundsMethods = (
 				{ field: "provider_reference", value: providerReference },
 			]);
 			if (!result) return null;
-			return toRefund(result);
+			return hydrateOne(result);
 		},
 
 		findRefundsByPaymentIntent: async (paymentIntentId: string) => {
@@ -166,7 +194,7 @@ export const createRefundsMethods = (
 						sortBy: { field: "id", direction: "asc" },
 					},
 				);
-				refunds.push(...page.map(toRefund));
+				refunds.push(...(await hydrateMany(page)));
 				if (page.length < REFUND_PAGE_SIZE) return refunds;
 			}
 		},
@@ -266,7 +294,7 @@ export const createRefundsMethods = (
 			if (!result) {
 				throw new Error(`Refund ${refundId} not found`);
 			}
-			return toRefund(result);
+			return hydrateOne(result);
 		},
 
 		updateRefundStatusIfCurrent: async (
@@ -293,7 +321,7 @@ export const createRefundsMethods = (
 				],
 				data,
 			);
-			return result ? toRefund(result) : null;
+			return result ? hydrateOne(result) : null;
 		},
 
 		listRefunds: async (
@@ -354,7 +382,7 @@ export const createRefundsMethods = (
 
 			return {
 				object: "list" as const,
-				data: results.map(toRefund),
+				data: await hydrateMany(results),
 				has_more: hasMore,
 			};
 		},

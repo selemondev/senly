@@ -12,10 +12,7 @@ import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
-import {
-	PUBLISHED_CURRENCY,
-	publishedCurrencySchema,
-} from "./published-currency";
+import { publishedCurrencySchema } from "./published-currency";
 
 const SenlyPriceIdSchema = publicIdSchema("price");
 const SenlyProductIdSchema = publicIdSchema("prod");
@@ -40,6 +37,8 @@ const UsageAggregationSchema = z.enum(
 );
 const PriceMetadataSchema = metadataSchema;
 const ColumnIntegerSchema = z.number().int().max(2_147_483_647);
+const NonNegativeAmountSchema = z.number().int().min(0);
+const PositiveAmountSchema = z.number().int().positive();
 const TransformQuantityCreateSchema = z.object({
 	divide_by: ColumnIntegerSchema.positive(),
 	round: QuantityRoundSchema.default(TransformQuantityRound.UP),
@@ -50,8 +49,28 @@ const TransformQuantityResponseSchema = z.object({
 });
 
 export const billingThresholdsSchema = z.object({
-	amount_gte: z.number().int().positive().max(2_147_483_647),
+	amount_gte: PositiveAmountSchema,
 });
+
+export const priceCurrencyOptionSchema = z.object({
+	unit_amount: NonNegativeAmountSchema.nullable().optional(),
+	billing_thresholds: billingThresholdsSchema.nullable().optional(),
+});
+
+export const priceCurrencyOptionsSchema = z.partialRecord(
+	publishedCurrencySchema,
+	priceCurrencyOptionSchema,
+);
+
+export const priceCurrencyOptionResponseSchema = z.object({
+	unit_amount: z.number().int().nullable(),
+	billing_thresholds: billingThresholdsSchema.nullable().optional(),
+});
+
+export const priceCurrencyOptionsResponseSchema = z.partialRecord(
+	publishedCurrencySchema,
+	priceCurrencyOptionResponseSchema,
+);
 
 export const taxBehaviorSchema = z.enum(TaxBehavior);
 
@@ -59,8 +78,9 @@ export const priceCreateSchema = z
 	.object({
 		product_id: SenlyProductIdSchema,
 		meter_id: SenlyMeterIdSchema.optional(),
-		unit_amount: ColumnIntegerSchema.min(0).optional(),
-		currency: publishedCurrencySchema.default(PUBLISHED_CURRENCY),
+		unit_amount: NonNegativeAmountSchema.optional(),
+		currency: publishedCurrencySchema,
+		currency_options: priceCurrencyOptionsSchema.optional(),
 		type: PriceTypeSchema.default(Price.ONE_TIME),
 		pricing_model: PricingModelSchema.default(Model.FLAT),
 		billing_interval: BillingIntervalSchema.optional(),
@@ -122,6 +142,53 @@ export const priceCreateSchema = z
 		(data) =>
 			data.billing_thresholds === undefined || data.type === Price.METERED,
 		{ message: "billing_thresholds is allowed only for METERED prices" },
+	)
+	.refine(
+		(data) =>
+			data.currency_options === undefined ||
+			!(data.currency in data.currency_options),
+		{
+			message: "currency_options cannot include the price's own currency",
+			path: ["currency_options"],
+		},
+	)
+	.refine(
+		(data) => {
+			if (!data.currency_options) return true;
+			const isTiered =
+				data.pricing_model === Model.TIERED ||
+				data.pricing_model === Model.VOLUME;
+			return Object.values(data.currency_options).every((option) => {
+				if (!option) return true;
+				if (isTiered) {
+					return (
+						option.unit_amount === undefined || option.unit_amount === null
+					);
+				}
+				return option.unit_amount !== undefined && option.unit_amount !== null;
+			});
+		},
+		{
+			message:
+				"currency_options must provide unit_amount for non-tiered prices and omit it for TIERED/VOLUME prices",
+			path: ["currency_options"],
+		},
+	)
+	.refine(
+		(data) =>
+			!data.currency_options ||
+			data.type === Price.METERED ||
+			Object.values(data.currency_options).every(
+				(option) =>
+					!option ||
+					option.billing_thresholds === undefined ||
+					option.billing_thresholds === null,
+			),
+		{
+			message:
+				"currency_options billing_thresholds is allowed only for METERED prices",
+			path: ["currency_options"],
+		},
 	);
 
 export const priceRetrieveSchema = z.object({
@@ -131,6 +198,7 @@ export const priceRetrieveSchema = z.object({
 export const priceUpdateSchema = z
 	.object({
 		active: z.boolean().optional(),
+		currency_options: priceCurrencyOptionsSchema.optional(),
 		metadata: PriceMetadataSchema.optional(),
 	})
 	.refine((data) => Object.values(data).some((val) => val !== undefined), {
@@ -163,6 +231,7 @@ export const priceResponseSchema = z.object({
 	meter_id: SenlyMeterIdSchema.nullable(),
 	unit_amount: z.number().int().nullable(),
 	currency: publishedCurrencySchema,
+	currency_options: priceCurrencyOptionsResponseSchema.default({}),
 	type: PriceTypeSchema,
 	pricing_model: PricingModelSchema,
 	model: PricingModelSchema,

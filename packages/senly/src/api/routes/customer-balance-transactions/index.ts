@@ -53,6 +53,7 @@ import {
 	customerBalanceTransactionListRequestSchema,
 	customerBalanceTransactionRetrieveRequestSchema,
 	customerRetrieveSchema,
+	PUBLISHED_CURRENCIES,
 	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -490,6 +491,11 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 											description:
 												"Non-zero amount in minor units. A positive amount grants credit; a negative amount debits credit the customer holds.",
 										},
+										currency: {
+											type: "string",
+											enum: [...PUBLISHED_CURRENCIES],
+											description: "Three-letter ISO currency code",
+										},
 										description: {
 											type: "string",
 											maxLength: 500,
@@ -504,10 +510,11 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 											description: "Arbitrary key-value pairs",
 										},
 									},
-									required: ["amount"],
+									required: ["amount", "currency"],
 								},
 								example: {
 									amount: 5000,
+									currency: PUBLISHED_CURRENCY,
 									description: "Goodwill credit for delayed onboarding",
 									metadata: {
 										ticket: "SUP-4821",
@@ -610,7 +617,7 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
-			const { amount, description, metadata } = ctx.body;
+			const { amount, currency, description, metadata } = ctx.body;
 			const idempotencyScope = `customer_balance_transaction.create:${id}`;
 			let claim: { recordId: string; lockToken: number } | null = null;
 
@@ -633,6 +640,7 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 				const requestHashes = idempotencyRequestHashes({
 					customer_id: id,
 					amount,
+					currency,
 					description: description ?? null,
 					metadata: metadata ?? null,
 				});
@@ -675,7 +683,7 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 												{
 													customerId: id,
 													type: "ADJUSTMENT",
-													currency: PUBLISHED_CURRENCY,
+													currency,
 													amount,
 													description,
 													metadata,
@@ -689,7 +697,7 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 												{
 													customerId: id,
 													type: "ADJUSTMENT",
-													currency: PUBLISHED_CURRENCY,
+													currency,
 													amount: Math.abs(amount),
 													description,
 													metadata,
@@ -703,6 +711,7 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 									if (
 										replayed.type !== "ADJUSTMENT" ||
 										replayed.amount !== amount ||
+										replayed.currency !== currency ||
 										replayed.description !== (description ?? null)
 									) {
 										throw new IdempotencyKeyReuseError(idempotencyScope);

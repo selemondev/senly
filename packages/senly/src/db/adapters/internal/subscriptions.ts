@@ -25,7 +25,10 @@ import {
 	priceInvoiceLines,
 	roundHalfAwayFromZero,
 } from "@/core/db/adapters/internal/invoice-pricing";
-import { subscriptionResponse } from "@/core/db/adapters/internal/responses/billing";
+import {
+	loadPriceCurrencyOptionsMap,
+	subscriptionResponse,
+} from "@/core/db/adapters/internal/responses/billing";
 import { withIntentPayerMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
@@ -35,12 +38,14 @@ import {
 import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
 import { assertCatalogProvider } from "@/core/payments/provider-registry";
 import { priceAvailability } from "@/core/prices/availability";
+import { findPriceAmountIn } from "@/core/prices/currency-options";
 import type {
 	SubscriptionCreateRequest,
 	SubscriptionListResponse,
 	SubscriptionUpdateRequest,
 } from "@/core/schemas";
 import { addBillingPeriods } from "@/core/subscriptions/billing-period";
+import { assertCollectionMethodAvailable } from "@/core/subscriptions/collection-method";
 import { SUBSCRIPTION_PAYMENT_SUCCEEDED_SOURCES } from "@/core/subscriptions/lifecycle";
 import {
 	addZonedDays,
@@ -123,7 +128,8 @@ export const createSubscriptionsMethods = (
 				const productMap = new Map<string, DbProduct>();
 				let billingInterval: string | null = null;
 				let billingIntervalCount: number | null = null;
-				let subscriptionCurrency: Currency | null = null;
+				let subscriptionCurrency: Currency | null =
+					subscription.currency ?? null;
 
 				for (const item of subscription.items) {
 					const price = await findOne("prices", [
@@ -170,10 +176,19 @@ export const createSubscriptionsMethods = (
 						);
 					}
 
-					subscriptionCurrency ??= price.currency;
-					if (price.currency !== subscriptionCurrency) {
-						throw new Error(
-							`All subscription items must share one currency. Expected ${subscriptionCurrency}, but price ${item.price_id} is in ${price.currency}`,
+					const resolvedCurrency = subscriptionCurrency ?? price.currency;
+					subscriptionCurrency = resolvedCurrency;
+					const resolved = await findPriceAmountIn(
+						adapter,
+						price.id,
+						resolvedCurrency,
+					);
+					if (!resolved) {
+						throw new ApiError(
+							`Price '${item.price_id}' has no amount configured for currency ${resolvedCurrency}`,
+							"CURRENCY_MISMATCH",
+							400,
+							{ currency: resolvedCurrency },
 						);
 					}
 
@@ -189,6 +204,11 @@ export const createSubscriptionsMethods = (
 						}
 					}
 				}
+
+				assertCollectionMethodAvailable(
+					subscription.collection_method,
+					subscriptionCurrency!,
+				);
 
 				const customer = await findOne("customers", [
 					{ field: "id", value: subscription.customer_id },
@@ -363,17 +383,23 @@ export const createSubscriptionsMethods = (
 
 				if (!trialEnd) {
 					const pricingLines: InvoicePricingLine[] = [];
+					const resolvedUnitAmounts: number[] = [];
 					for (const item of subscription.items) {
 						const price = priceMap.get(item.price_id)!;
+						const licensed =
+							price.type === "METERED"
+								? { unitAmount: 0, amount: 0 }
+								: await licensedLineAmount(price, item.quantity, sub.currency);
+						resolvedUnitAmounts.push(licensed.unitAmount);
 						pricingLines.push({
-							amount:
-								price.type === "METERED"
-									? 0
-									: (await licensedLineAmount(price, item.quantity)).amount,
+							amount: licensed.amount,
 							taxRate: productTaxPercent(productMap.get(price.product_id)),
 							taxBehavior: price.tax_behavior,
 							discountable: true,
-							taxSubject: invoiceLineTaxSubject(price),
+							taxSubject: {
+								...invoiceLineTaxSubject(price),
+								currency: sub.currency,
+							},
 						});
 					}
 					const resolvedDiscount = await resolveInvoiceDiscounts(
@@ -441,7 +467,7 @@ export const createSubscriptionsMethods = (
 								? `${product.name} (${billingInterval!.toLowerCase()}ly)`
 								: `Subscription item`,
 							quantity: item.quantity,
-							unit_amount: price.unit_amount ?? 0,
+							unit_amount: resolvedUnitAmounts[index] ?? 0,
 							amount: pricing.lines[index]!.amount,
 							discount_amount: pricing.lines[index]!.discount_amount,
 							tax_amount: pricing.lines[index]!.tax_amount,
@@ -521,7 +547,17 @@ export const createSubscriptionsMethods = (
 				}
 
 				const prices = [...priceMap.values()];
-				return subscriptionResponse(sub, items, prices, runningMode);
+				const priceOptions = await loadPriceCurrencyOptionsMap(
+					findMany,
+					prices.map((p) => p.id),
+				);
+				return subscriptionResponse(
+					sub,
+					items,
+					prices,
+					runningMode,
+					priceOptions,
+				);
 			});
 		},
 
@@ -548,7 +584,17 @@ export const createSubscriptionsMethods = (
 
 			const priceMap = new Map(allPrices.map((p) => [p.id, p]));
 			const prices = [...priceMap.values()];
-			return subscriptionResponse(subscription, items, prices, runningMode);
+			const priceOptions = await loadPriceCurrencyOptionsMap(
+				findMany,
+				priceIds,
+			);
+			return subscriptionResponse(
+				subscription,
+				items,
+				prices,
+				runningMode,
+				priceOptions,
+			);
 		},
 
 		updateSubscription: async (
@@ -620,6 +666,13 @@ export const createSubscriptionsMethods = (
 					data.collection_method ?? current.collection_method;
 				const effectivePaymentMethodId =
 					data.payment_method_id ?? current.payment_method_id;
+
+				if (data.collection_method !== undefined) {
+					assertCollectionMethodAvailable(
+						effectiveCollectionMethod,
+						current.currency,
+					);
+				}
 
 				if (
 					(data.payment_method_id !== undefined ||
@@ -701,6 +754,20 @@ export const createSubscriptionsMethods = (
 								`All subscription items must have the same billing interval. ` +
 									`Expected ${billingInterval} every ${billingIntervalCount}, ` +
 									`but price ${item.price_id} has ${price.billing_interval} every ${price.billing_interval_count ?? 1}`,
+							);
+						}
+
+						const resolved = await findPriceAmountIn(
+							adapter,
+							price.id,
+							current.currency,
+						);
+						if (!resolved) {
+							throw new ApiError(
+								`Price '${item.price_id}' has no amount configured for currency ${current.currency}`,
+								"CURRENCY_MISMATCH",
+								400,
+								{ currency: current.currency },
 							);
 						}
 
@@ -1053,11 +1120,16 @@ export const createSubscriptionsMethods = (
 					}
 				}
 
+				const nextPriceOptions = await loadPriceCurrencyOptionsMap(
+					findMany,
+					nextPrices.map((p) => p.id),
+				);
 				return subscriptionResponse(
 					updated,
 					nextItems,
 					nextPrices,
 					runningMode,
+					nextPriceOptions,
 				);
 			});
 		},
@@ -1114,9 +1186,19 @@ export const createSubscriptionsMethods = (
 				itemsBySubscription.set(item.subscription_id, existing);
 			}
 
+			const priceOptions = await loadPriceCurrencyOptionsMap(
+				findMany,
+				priceIds,
+			);
 			const subscriptions = data.map((sub) => {
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
-				return subscriptionResponse(sub, subItems, allPrices, runningMode);
+				return subscriptionResponse(
+					sub,
+					subItems,
+					allPrices,
+					runningMode,
+					priceOptions,
+				);
 			});
 
 			return {
@@ -1154,9 +1236,19 @@ export const createSubscriptionsMethods = (
 				itemsBySubscription.set(item.subscription_id, existing);
 			}
 
+			const priceOptions = await loadPriceCurrencyOptionsMap(
+				findMany,
+				priceIds,
+			);
 			return subscriptions.map((sub) => {
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
-				return subscriptionResponse(sub, subItems, prices, runningMode);
+				return subscriptionResponse(
+					sub,
+					subItems,
+					prices,
+					runningMode,
+					priceOptions,
+				);
 			});
 		},
 
@@ -1207,9 +1299,19 @@ export const createSubscriptionsMethods = (
 				itemsBySubscription.set(item.subscription_id, existing);
 			}
 
+			const priceOptions = await loadPriceCurrencyOptionsMap(
+				findMany,
+				priceIds,
+			);
 			return subscriptions.map((sub) => {
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
-				return subscriptionResponse(sub, subItems, prices, runningMode);
+				return subscriptionResponse(
+					sub,
+					subItems,
+					prices,
+					runningMode,
+					priceOptions,
+				);
 			});
 		},
 
@@ -1303,12 +1405,17 @@ export const createSubscriptionsMethods = (
 			const priceMap = new Map(allPrices.map((p) => [p.id, p]));
 
 			const prices = [...priceMap.values()];
+			const priceOptions = await loadPriceCurrencyOptionsMap(
+				findMany,
+				priceIds,
+			);
 
 			return subscriptionResponse(
 				updated,
 				subscriptionItems,
 				prices,
 				runningMode,
+				priceOptions,
 			);
 		},
 	};

@@ -10,6 +10,10 @@ import {
 	buildInvoiceResponsesWithLines,
 	buildInvoiceResponseWithLines,
 } from "@/core/db/adapters/internal/responses/billing";
+import {
+	hydrateReporting,
+	hydrateReportingMap,
+} from "@/core/db/adapters/internal/responses/reporting";
 import { addPrefix } from "@/core/db/utils";
 import {
 	applyDunningOverride,
@@ -37,6 +41,7 @@ export const createInvoiceDunningMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, InvoiceDunningMethodKeys> => {
 	const {
+		adapter,
 		anyDunningOverride,
 		findMany,
 		findOne,
@@ -46,13 +51,33 @@ export const createInvoiceDunningMethods = (
 	} = ctx;
 	const runningMode = ctx.options.runningPaymentMode;
 
+	const hydrateInvoice = async (row: DbInvoice) =>
+		buildInvoiceResponseWithLines(
+			row,
+			findMany,
+			runningMode,
+			await hydrateReporting(adapter, "invoice", row.id),
+		);
+
+	const hydrateInvoices = async (rows: readonly DbInvoice[]) =>
+		buildInvoiceResponsesWithLines(
+			rows,
+			findMany,
+			runningMode,
+			await hydrateReportingMap(
+				adapter,
+				"invoice",
+				rows.map((row) => row.id),
+			),
+		);
+
 	return {
 		findInvoicesForRetry: async (before) => {
 			const results = await findMany("invoices", [
 				{ field: "next_payment_attempt", value: before, operator: "lte" },
 				{ field: "status", value: "OPEN" },
 			]);
-			return buildInvoiceResponsesWithLines(results, findMany, runningMode);
+			return hydrateInvoices(results);
 		},
 
 		findInvoicesForDunning: async (before, limit) => {
@@ -91,11 +116,7 @@ export const createInvoiceDunningMethods = (
 				}
 				if (page.length < limit) break;
 			}
-			return buildInvoiceResponsesWithLines(
-				collectable.slice(0, limit),
-				findMany,
-				runningMode,
-			);
+			return hydrateInvoices(collectable.slice(0, limit));
 		},
 
 		updateInvoicePaymentAttempt: async (
@@ -116,7 +137,7 @@ export const createInvoiceDunningMethods = (
 				},
 			);
 			if (!result) throw new Error(`Invoice ${invoiceId} not found`);
-			return buildInvoiceResponseWithLines(result, findMany, runningMode);
+			return hydrateInvoice(result);
 		},
 
 		recordInvoiceFailureCode: async (invoiceId: string, code: string) => {
@@ -158,7 +179,7 @@ export const createInvoiceDunningMethods = (
 				},
 			);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany, runningMode);
+			return hydrateInvoice(result);
 		},
 
 		claimInvoiceDunningReminder: async (invoiceId: string, attempt: number) => {
@@ -177,7 +198,7 @@ export const createInvoiceDunningMethods = (
 				{ dunning_reminded_attempt: attempt },
 			);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany, runningMode);
+			return hydrateInvoice(result);
 		},
 
 		findInvoiceDunningState: async (invoiceId: string) => {

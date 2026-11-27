@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ApiError } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum, Model } from "@senly/shared";
 import * as z from "zod";
@@ -85,6 +87,17 @@ const priceTierResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			description:
 				"Fixed fee in the smallest currency unit for this tier. The first tier's fee is billed for a period with zero quantity or usage.",
 		},
+		currency_options: {
+			type: "object",
+			additionalProperties: {
+				type: "object",
+				properties: {
+					unit_amount: { type: "integer" },
+					flat_amount: { type: "integer" },
+				},
+				required: ["unit_amount", "flat_amount"],
+			},
+		},
 		created_at: {
 			type: "integer",
 			description: "Unix timestamp",
@@ -97,6 +110,7 @@ const priceTierResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		"up_to",
 		"unit_amount",
 		"flat_amount",
+		"currency_options",
 		"created_at",
 	],
 };
@@ -412,13 +426,29 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 													unit_amount: {
 														type: "integer",
 														minimum: 0,
-														maximum: 2147483647,
 													},
 													flat_amount: {
 														type: "integer",
 														minimum: 0,
-														maximum: 2147483647,
 														default: 0,
+													},
+													currency_options: {
+														type: "object",
+														additionalProperties: {
+															type: "object",
+															required: ["unit_amount"],
+															properties: {
+																unit_amount: {
+																	type: "integer",
+																	minimum: 0,
+																},
+																flat_amount: {
+																	type: "integer",
+																	minimum: 0,
+																	default: 0,
+																},
+															},
+														},
 													},
 												},
 											},
@@ -666,13 +696,29 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 													unit_amount: {
 														type: "integer",
 														minimum: 0,
-														maximum: 2147483647,
 													},
 													flat_amount: {
 														type: "integer",
 														minimum: 0,
-														maximum: 2147483647,
 														default: 0,
+													},
+													currency_options: {
+														type: "object",
+														additionalProperties: {
+															type: "object",
+															required: ["unit_amount"],
+															properties: {
+																unit_amount: {
+																	type: "integer",
+																	minimum: 0,
+																},
+																flat_amount: {
+																	type: "integer",
+																	minimum: 0,
+																	default: 0,
+																},
+															},
+														},
 													},
 												},
 											},
@@ -778,7 +824,11 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 											stored !== undefined &&
 											stored.up_to === tier.up_to &&
 											stored.unit_amount === tier.unit_amount &&
-											stored.flat_amount === tier.flat_amount
+											stored.flat_amount === tier.flat_amount &&
+											isDeepStrictEqual(
+												stored.currency_options ?? {},
+												tier.currency_options ?? {},
+											)
 										);
 									})
 								) {

@@ -10,6 +10,7 @@ import { metadataSchema } from "@/core/utils/metadata";
 import { prefixedIdSchema, publicIdSchema } from "@/core/utils/public-id";
 
 import { publishedCurrencySchema } from "./published-currency";
+import { reportingValueSchema } from "./reporting.schema";
 
 const CustomerIdSchema = publicIdSchema("cus");
 const SubscriptionIdSchema = publicIdSchema("sub");
@@ -46,6 +47,7 @@ export const invoiceRetrieveRequestSchema = z.object({
 export const invoiceCreateRequestSchema = z
 	.object({
 		customer_id: CustomerIdSchema,
+		currency: publishedCurrencySchema,
 		subscription_id: SubscriptionIdSchema.optional(),
 		collection_method: CollectionMethodSchema.default(
 			CollectionMethod.CHARGE_AUTOMATICALLY,
@@ -206,6 +208,7 @@ export const invoiceResponseSchema = z.object({
 	mode: z.enum(["live", "test"]),
 	test_clock_id: TestClockIdSchema.nullable(),
 	metadata: MetadataSchema.optional(),
+	reporting: reportingValueSchema.nullable(),
 	external_references: z.record(z.string(), invoiceExternalReferenceSchema),
 	created_at: z.number().int(),
 	updated_at: z.number().int().nullable(),

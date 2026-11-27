@@ -343,12 +343,23 @@ export const deleteReportingValue = async (
 ): Promise<boolean> => {
 	const validResource = parseResource(resource);
 	const objectId = parseObjectId(validResource, id);
-	const deleted = await getAdapterOperations(adapter).removeMany(
-		"reporting_values",
-		[
+	const target = RESOURCE_TARGETS[validResource];
+	const ops = getAdapterOperations(adapter);
+	const execute = async () => {
+		if (!(await targetObjectExists(ops, validResource, objectId))) {
+			throw new ApiError(
+				`No ${target.label} found with id: '${id}'`,
+				target.notFoundCode,
+				404,
+			);
+		}
+		const deleted = await ops.removeMany("reporting_values", [
 			{ field: "object_type", value: validResource },
 			{ field: "object_id", value: objectId },
-		],
-	);
-	return deleted > 0;
+		]);
+		return deleted > 0;
+	};
+	return "transaction" in adapter
+		? runWithTransaction(adapter, execute, { requireTransaction: true })
+		: execute();
 };

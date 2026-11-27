@@ -4,6 +4,7 @@ import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
 import { checkoutSessionLineItemCreateRequestSchema } from "./checkout-session-line-items.schema";
+import { publishedCurrencySchema } from "./published-currency";
 
 const PaymentLinkIdSchema = publicIdSchema("plink");
 const RedirectPathSchema = z
@@ -16,6 +17,7 @@ const RedirectPathSchema = z
 
 export const paymentLinkCreateRequestSchema = z.object({
 	line_items: z.array(checkoutSessionLineItemCreateRequestSchema).min(1),
+	currency: publishedCurrencySchema.optional(),
 	success_url: RedirectPathSchema,
 	cancel_url: RedirectPathSchema,
 	checkout: z.object({
@@ -71,6 +73,7 @@ export const paymentLinkResponseSchema = z.object({
 	id: PaymentLinkIdSchema,
 	object: z.literal("payment_link"),
 	mode: z.enum(["PAYMENT", "SUBSCRIPTION"]),
+	currency: publishedCurrencySchema,
 	active: z.boolean(),
 	token: z.string(),
 	url: z.url(),

@@ -143,17 +143,21 @@ describe.skipIf(skip !== null)(
 			...overrides,
 		});
 
-		const priceBodies: Record<string, (value: number) => Body> = {
-			unit_amount: (value) => recurring({ unit_amount: value }),
-			billing_interval_count: (value) =>
+		const priceInt32Bodies = {
+			billing_interval_count: (value: number) =>
 				recurring({ billing_interval_count: value }),
-			trial_period_days: (value) => recurring({ trial_period_days: value }),
-			"transform_quantity.divide_by": (value) =>
+			trial_period_days: (value: number) =>
+				recurring({ trial_period_days: value }),
+			"transform_quantity.divide_by": (value: number) =>
 				recurring({
 					pricing_model: Model.PACKAGE,
 					transform_quantity: { divide_by: value, round: "UP" },
 				}),
-			"billing_thresholds.amount_gte": (value) =>
+		} satisfies Record<string, (value: number) => Body>;
+
+		const priceBigintBodies = {
+			unit_amount: (value: number) => recurring({ unit_amount: value }),
+			"billing_thresholds.amount_gte": (value: number) =>
 				recurring({
 					type: Price.METERED,
 					meter_id: meterId,
@@ -161,26 +165,29 @@ describe.skipIf(skip !== null)(
 					usage_aggregation: UsageAggregation.SUM,
 					billing_thresholds: { amount_gte: value },
 				}),
-		};
+		} satisfies Record<string, (value: number) => Body>;
 
-		const productBodies: Record<string, (value: number) => Body> = {
-			unit_amount: (value) => ({ unit_amount: value }),
-			billing_interval_count: (value) => ({
+		const productInt32Bodies = {
+			billing_interval_count: (value: number) => ({
 				type: Price.RECURRING,
 				billing_interval: "MONTH",
 				billing_interval_count: value,
 			}),
-			trial_period_days: (value) => ({
+			trial_period_days: (value: number) => ({
 				type: Price.RECURRING,
 				billing_interval: "MONTH",
 				billing_interval_count: 1,
 				trial_period_days: value,
 			}),
-			"transform_quantity.divide_by": (value) => ({
+			"transform_quantity.divide_by": (value: number) => ({
 				pricing_model: Model.PACKAGE,
 				transform_quantity: { divide_by: value, round: "UP" },
 			}),
-		};
+		} satisfies Record<string, (value: number) => Body>;
+
+		const productBigintBodies = {
+			unit_amount: (value: number) => ({ unit_amount: value }),
+		} satisfies Record<string, (value: number) => Body>;
 
 		const productBody = (priceData: Body): Body => {
 			seq += 1;
@@ -195,11 +202,11 @@ describe.skipIf(skip !== null)(
 		};
 
 		describe("POST /prices", () => {
-			test.each(Object.keys(priceBodies))(
+			test.each(Object.entries(priceInt32Bodies))(
 				"%s at 2^31 is a 400",
-				async (field) => {
+				async (_field, buildBody) => {
 					const result = await send(createPrice(rateLimiters), {
-						body: priceBodies[field]!(INT32_MAX + 1),
+						body: buildBody(INT32_MAX + 1),
 					});
 
 					expect(result.status).toBe(400);
@@ -209,11 +216,23 @@ describe.skipIf(skip !== null)(
 				},
 			);
 
-			test.each(Object.keys(priceBodies))(
+			test.each(Object.entries(priceInt32Bodies))(
 				"%s at its largest accepted value creates the price",
-				async (field) => {
+				async (field, buildBody) => {
 					const result = await send(createPrice(rateLimiters), {
-						body: priceBodies[field]!(largestAccepted(field)),
+						body: buildBody(largestAccepted(field)),
+					});
+
+					expect(result.status).toBe(201);
+					expect(result.body).toMatchObject({ object: "price" });
+				},
+			);
+
+			test.each(Object.entries(priceBigintBodies))(
+				"%s above 2^31-1 creates the price",
+				async (_field, buildBody) => {
+					const result = await send(createPrice(rateLimiters), {
+						body: buildBody(INT32_MAX + 1),
 					});
 
 					expect(result.status).toBe(201);
@@ -223,7 +242,7 @@ describe.skipIf(skip !== null)(
 
 			test("transform_quantity.divide_by 2.5 is a 400", async () => {
 				const result = await send(createPrice(rateLimiters), {
-					body: priceBodies["transform_quantity.divide_by"]!(2.5),
+					body: priceInt32Bodies["transform_quantity.divide_by"](2.5),
 				});
 
 				expect(result.status).toBe(400);
@@ -231,11 +250,11 @@ describe.skipIf(skip !== null)(
 		});
 
 		describe("POST /products default_price_data", () => {
-			test.each(Object.keys(productBodies))(
+			test.each(Object.entries(productInt32Bodies))(
 				"%s at 2^31 is a 400",
-				async (field) => {
+				async (_field, buildBody) => {
 					const result = await send(createProduct(rateLimiters), {
-						body: productBody(productBodies[field]!(INT32_MAX + 1)),
+						body: productBody(buildBody(INT32_MAX + 1)),
 					});
 
 					expect(result.status).toBe(400);
@@ -245,11 +264,23 @@ describe.skipIf(skip !== null)(
 				},
 			);
 
-			test.each(Object.keys(productBodies))(
+			test.each(Object.entries(productInt32Bodies))(
 				"%s at its largest accepted value creates the product",
-				async (field) => {
+				async (field, buildBody) => {
 					const result = await send(createProduct(rateLimiters), {
-						body: productBody(productBodies[field]!(largestAccepted(field))),
+						body: productBody(buildBody(largestAccepted(field))),
+					});
+
+					expect(result.status).toBe(201);
+					expect(result.body).toMatchObject({ object: "product" });
+				},
+			);
+
+			test.each(Object.entries(productBigintBodies))(
+				"%s above 2^31-1 creates the product",
+				async (_field, buildBody) => {
+					const result = await send(createProduct(rateLimiters), {
+						body: productBody(buildBody(INT32_MAX + 1)),
 					});
 
 					expect(result.status).toBe(201);
@@ -260,7 +291,7 @@ describe.skipIf(skip !== null)(
 			test("transform_quantity.divide_by 2.5 is a 400", async () => {
 				const result = await send(createProduct(rateLimiters), {
 					body: productBody(
-						productBodies["transform_quantity.divide_by"]!(2.5),
+						productInt32Bodies["transform_quantity.divide_by"](2.5),
 					),
 				});
 
@@ -304,8 +335,25 @@ describe.skipIf(skip !== null)(
 			] as const;
 
 			describe.each(routes)("$name", ({ endpoint, seeded }) => {
-				test.each(["up_to", "unit_amount", "flat_amount"])(
-					"%s at 2^31 is a 400",
+				test("up_to at 2^31 is a 400", async () => {
+					const priceId = await seedTieredPrice(seeded);
+
+					const result = await send(endpoint(rateLimiters), {
+						params: { price_id: priceId },
+						body: { tiers: tiersWith("up_to", INT32_MAX + 1) },
+					});
+
+					expect(result.status).toBe(400);
+					expect(result.body).toMatchObject({
+						error: { code: "VALIDATION_ERROR" },
+					});
+					expect(
+						(await kit.internalAdapter.findPriceTiersByPrice(priceId)).data,
+					).toHaveLength(seeded ? 2 : 0);
+				});
+
+				test.each(["unit_amount", "flat_amount"] as const)(
+					"%s above 2^31-1 is stored",
 					async (field) => {
 						const priceId = await seedTieredPrice(seeded);
 
@@ -314,13 +362,11 @@ describe.skipIf(skip !== null)(
 							body: { tiers: tiersWith(field, INT32_MAX + 1) },
 						});
 
-						expect(result.status).toBe(400);
-						expect(result.body).toMatchObject({
-							error: { code: "VALIDATION_ERROR" },
-						});
-						expect(
-							(await kit.internalAdapter.findPriceTiersByPrice(priceId)).data,
-						).toHaveLength(seeded ? 2 : 0);
+						expect(result.status).toBeLessThan(300);
+						const stored = (
+							await kit.internalAdapter.findPriceTiersByPrice(priceId)
+						).data;
+						expect(stored[0]?.[field]).toBe(INT32_MAX + 1);
 					},
 				);
 

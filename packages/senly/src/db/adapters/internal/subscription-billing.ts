@@ -16,9 +16,11 @@ import {
 import { latestAttemptsOf } from "@/core/db/adapters/internal/payment-attempts";
 import {
 	buildInvoiceResponsesWithLines,
+	loadPriceCurrencyOptionsMap,
 	paymentIntentResponse,
 	subscriptionResponse,
 } from "@/core/db/adapters/internal/responses/billing";
+import { hydrateReportingMap } from "@/core/db/adapters/internal/responses/reporting";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { RENEWING_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/billing-period";
 import type { InternalAdapter } from "@/core/types/context";
@@ -324,9 +326,19 @@ export const createSubscriptionBillingMethods = (
 				itemsBySubscription.set(item.subscription_id, existing);
 			}
 
+			const priceOptions = await loadPriceCurrencyOptionsMap(
+				findMany,
+				priceIds,
+			);
 			return subscriptions.map((sub) => {
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
-				return subscriptionResponse(sub, subItems, prices, runningMode);
+				return subscriptionResponse(
+					sub,
+					subItems,
+					prices,
+					runningMode,
+					priceOptions,
+				);
 			});
 		},
 
@@ -356,11 +368,20 @@ export const createSubscriptionBillingMethods = (
 				if (!price || price.type === "METERED") continue;
 				linePrices.push(price);
 				lines.push({
-					amount: (await licensedLineAmount(price, item.quantity)).amount,
+					amount: (
+						await licensedLineAmount(
+							price,
+							item.quantity,
+							subscription.currency,
+						)
+					).amount,
 					taxRate: taxRates.get(price.product_id) ?? 0,
 					taxBehavior: price.tax_behavior,
 					discountable: true,
-					taxSubject: invoiceLineTaxSubject(price),
+					taxSubject: {
+						...invoiceLineTaxSubject(price),
+						currency: subscription.currency,
+					},
 				});
 			}
 			const discount = await resolveInvoiceDiscounts(
@@ -419,9 +440,19 @@ export const createSubscriptionBillingMethods = (
 				itemsBySubscription.set(item.subscription_id, existing);
 			}
 
+			const priceOptions = await loadPriceCurrencyOptionsMap(
+				findMany,
+				priceIds,
+			);
 			return subscriptions.map((sub) => {
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
-				return subscriptionResponse(sub, subItems, prices, runningMode);
+				return subscriptionResponse(
+					sub,
+					subItems,
+					prices,
+					runningMode,
+					priceOptions,
+				);
 			});
 		},
 
@@ -497,9 +528,19 @@ export const createSubscriptionBillingMethods = (
 				itemsBySubscription.set(item.subscription_id, existing);
 			}
 
+			const priceOptions = await loadPriceCurrencyOptionsMap(
+				findMany,
+				priceIds,
+			);
 			return subscriptions.map((sub) => {
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
-				return subscriptionResponse(sub, subItems, prices, runningMode);
+				return subscriptionResponse(
+					sub,
+					subItems,
+					prices,
+					runningMode,
+					priceOptions,
+				);
 			});
 		},
 
@@ -586,7 +627,16 @@ export const createSubscriptionBillingMethods = (
 				],
 				{ sortBy: { field: "created_at", direction: "asc" } },
 			);
-			return buildInvoiceResponsesWithLines(invoices, findMany, runningMode);
+			return buildInvoiceResponsesWithLines(
+				invoices,
+				findMany,
+				runningMode,
+				await hydrateReportingMap(
+					adapter,
+					"invoice",
+					invoices.map((row) => row.id),
+				),
+			);
 		},
 
 		findHeldSubscriptionCollection: async (subscriptionId, before) => {
@@ -612,16 +662,23 @@ export const createSubscriptionBillingMethods = (
 					invoice.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY &&
 					invoice.amount_due > 0,
 			);
+			const reportingMap = await hydrateReportingMap(
+				adapter,
+				"invoice",
+				invoices.map((row) => row.id),
+			);
 			return {
 				due_drafts: await buildInvoiceResponsesWithLines(
 					dueDrafts,
 					findMany,
 					runningMode,
+					reportingMap,
 				),
 				open_charges: await buildInvoiceResponsesWithLines(
 					openCharges,
 					findMany,
 					runningMode,
+					reportingMap,
 				),
 			};
 		},
@@ -639,12 +696,20 @@ export const createSubscriptionBillingMethods = (
 			const results = await findMany("payment_intents", [
 				{ field: "subscription_id", value: subscriptionId },
 			]);
-			const latest = await latestAttemptsOf(findMany, results);
+			const [latest, reportingMap] = await Promise.all([
+				latestAttemptsOf(findMany, results),
+				hydrateReportingMap(
+					adapter,
+					"payment_intent",
+					results.map((row) => row.id),
+				),
+			]);
 			return results.map((row) =>
 				paymentIntentResponse(
 					row,
 					latest.get(addPrefix("payment_intents", row.id)),
 					runningMode,
+					reportingMap.get(row.id) ?? null,
 				),
 			);
 		},

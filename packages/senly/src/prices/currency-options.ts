@@ -344,6 +344,35 @@ export const setPriceCurrencyOption = async (
 				{ param: "currency" },
 			);
 		}
+		if (isTieredModel(price.model)) {
+			if (input.unit_amount !== undefined && input.unit_amount !== null) {
+				throw new ApiError(
+					"unit_amount is not allowed in currency_options for TIERED/VOLUME prices",
+					"VALIDATION_ERROR",
+					400,
+					{ param: "currency_options" },
+				);
+			}
+		} else if (input.unit_amount === undefined || input.unit_amount === null) {
+			throw new ApiError(
+				"currency_options must provide unit_amount for non-tiered prices",
+				"VALIDATION_ERROR",
+				400,
+				{ param: "currency_options" },
+			);
+		}
+		if (
+			input.billing_threshold_amount_gte !== undefined &&
+			input.billing_threshold_amount_gte !== null &&
+			price.type !== "METERED"
+		) {
+			throw new ApiError(
+				"currency_options billing_thresholds is allowed only for METERED prices",
+				"VALIDATION_ERROR",
+				400,
+				{ param: "currency_options" },
+			);
+		}
 		const [existing] = await findMany(
 			"price_currency_options",
 			[

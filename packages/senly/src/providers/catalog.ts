@@ -282,6 +282,7 @@ export const DARAJA_CATALOG_NETWORK: CatalogNetwork = {
 	id: "mpesa",
 	slug: "mpesa",
 	name: "M-PESA",
+	flow: "PUSH_PROMPT",
 	assets: [{ symbol: "KES", unit: "KES" }],
 	assetSelection: false,
 	receivingAccountVariable: "DARAJA_BUSINESS_SHORT_CODE",
@@ -333,6 +334,18 @@ export const RESERVED_PROVIDER_SLUGS: readonly string[] = [
 ];
 
 export const PROVIDER_CATALOG: Catalog = [darajaCatalogEntry];
+
+export const currencySupportsPushPrompt = (
+	currency: string,
+	catalog: Catalog = PROVIDER_CATALOG,
+): boolean =>
+	catalog.some((entry) =>
+		entry.networks.some(
+			(network) =>
+				network.flow === "PUSH_PROMPT" &&
+				network.assets.some((asset) => asset.unit === currency),
+		),
+	);
 
 export type LegacyProviderJobRole =
 	| "confirmation_verify"

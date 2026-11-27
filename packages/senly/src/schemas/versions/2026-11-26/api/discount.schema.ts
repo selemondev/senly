@@ -9,7 +9,7 @@ import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
-import { PUBLISHED_CURRENCY } from "./published-currency";
+import { publishedCurrencySchema } from "./published-currency";
 
 const DiscountTypeSchema = z.enum(Discount);
 const DiscountDurationSchema = z.enum(DiscountDuration);
@@ -20,19 +20,54 @@ const PriceIdSchema = publicIdSchema("price");
 const CustomerIdSchema = publicIdSchema("cus");
 const TimestampSchema = z.number().int();
 const ColumnIntegerSchema = z.number().int().max(2_147_483_647);
+const NonNegativeAmountSchema = z.number().int().min(0);
+const PositiveAmountSchema = z.number().int().positive();
+const PercentOffSchema = z
+	.number()
+	.min(0.01)
+	.max(100)
+	.refine(hasAtMostTwoDecimals, {
+		message:
+			"percent_off must be between 0.01 and 100 with at most two decimals",
+	});
 const DiscountIdRequestSchema = z.object({
 	id: DiscountIdSchema,
 });
+
+export const discountCurrencyOptionSchema = z.object({
+	amount_off: PositiveAmountSchema.optional(),
+	minimum_amount: NonNegativeAmountSchema.default(0),
+	maximum_discount_amount: NonNegativeAmountSchema.default(0),
+});
+
+export const discountCurrencyOptionsSchema = z.partialRecord(
+	publishedCurrencySchema,
+	discountCurrencyOptionSchema,
+);
+
+export const discountCurrencyOptionResponseSchema = z.object({
+	amount_off: z.number().int().nullable(),
+	minimum_amount: z.number().int(),
+	maximum_discount_amount: z.number().int(),
+});
+
+export const discountCurrencyOptionsResponseSchema = z.partialRecord(
+	publishedCurrencySchema,
+	discountCurrencyOptionResponseSchema,
+);
 
 export const discountCreateRequestSchema = z
 	.object({
 		code: z.string().min(1).max(50),
 		name: z.string().max(255).optional(),
 		description: z.string().optional(),
-		type: DiscountTypeSchema.default(Discount.FIXED_AMOUNT),
-		value: z.number().positive().max(2_147_483_647),
-		minimum_amount: ColumnIntegerSchema.min(0),
-		maximum_discount_amount: ColumnIntegerSchema.min(0),
+		type: DiscountTypeSchema.optional(),
+		percent_off: PercentOffSchema.optional(),
+		amount_off: PositiveAmountSchema.optional(),
+		currency: publishedCurrencySchema.optional(),
+		minimum_amount: NonNegativeAmountSchema.default(0),
+		maximum_discount_amount: NonNegativeAmountSchema.default(0),
+		currency_options: discountCurrencyOptionsSchema.optional(),
 		max_uses: ColumnIntegerSchema.positive().optional(),
 		max_uses_per_customer: ColumnIntegerSchema.positive().default(1),
 		duration: DiscountDurationSchema.default(DiscountDuration.ONCE),
@@ -48,31 +83,100 @@ export const discountCreateRequestSchema = z
 		customer_ids: z.array(CustomerIdSchema).optional(),
 		metadata: MetadataSchema.optional(),
 	})
-	.refine(
-		(data) =>
-			data.type !== Discount.PERCENTAGE ||
-			(data.value >= 0.01 &&
-				data.value <= 100 &&
-				hasAtMostTwoDecimals(data.value)),
-		{
-			message:
-				"Percentage discount value must be between 0.01 and 100 with at most two decimals",
-		},
-	)
-	.refine(
-		(data) => data.type === Discount.PERCENTAGE || Number.isInteger(data.value),
-		{ message: "Fixed amount discount value must be a whole number" },
-	)
-	.refine(
-		(data) =>
-			data.duration !== DiscountDuration.REPEATING || data.duration_in_months,
-		{ message: "duration_in_months required when duration is REPEATING" },
-	)
-	.refine(
-		(data) =>
-			!data.starts_at || !data.expires_at || data.starts_at < data.expires_at,
-		{ message: "starts_at must be before expires_at" },
-	);
+	.superRefine((data, ctx) => {
+		const hasPercent = data.percent_off !== undefined;
+		const hasAmount = data.amount_off !== undefined;
+		if (hasPercent === hasAmount) {
+			ctx.addIssue({
+				code: "custom",
+				path: [hasPercent ? "amount_off" : "percent_off"],
+				message: "Provide exactly one of percent_off or amount_off",
+			});
+			return;
+		}
+		const effectiveType = hasPercent
+			? Discount.PERCENTAGE
+			: Discount.FIXED_AMOUNT;
+		if (data.type !== undefined && data.type !== effectiveType) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["type"],
+				message: `type '${data.type}' does not match ${hasPercent ? "percent_off" : "amount_off"}`,
+			});
+		}
+		if (hasAmount && data.currency === undefined) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["currency"],
+				message: "currency is required when amount_off is provided",
+			});
+		}
+		if (
+			(data.minimum_amount > 0 || data.maximum_discount_amount > 0) &&
+			data.currency === undefined
+		) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["currency"],
+				message:
+					"currency is required when minimum_amount or maximum_discount_amount is greater than 0",
+			});
+		}
+		if (data.currency_options) {
+			if (
+				data.currency !== undefined &&
+				data.currency in data.currency_options
+			) {
+				ctx.addIssue({
+					code: "custom",
+					path: ["currency_options", data.currency],
+					message:
+						"currency_options cannot include the discount's own currency",
+				});
+			}
+			for (const [currency, option] of Object.entries(data.currency_options)) {
+				if (!option) continue;
+				if (effectiveType === Discount.FIXED_AMOUNT) {
+					if (option.amount_off === undefined) {
+						ctx.addIssue({
+							code: "custom",
+							path: ["currency_options", currency, "amount_off"],
+							message:
+								"amount_off is required for FIXED_AMOUNT currency_options",
+						});
+					}
+				} else if (option.amount_off !== undefined) {
+					ctx.addIssue({
+						code: "custom",
+						path: ["currency_options", currency, "amount_off"],
+						message:
+							"amount_off is not allowed for PERCENTAGE currency_options",
+					});
+				}
+			}
+		}
+		if (
+			data.duration === DiscountDuration.REPEATING &&
+			!data.duration_in_months
+		) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["duration_in_months"],
+				message: "duration_in_months required when duration is REPEATING",
+			});
+		}
+		if (
+			data.starts_at !== undefined &&
+			data.expires_at !== undefined &&
+			data.starts_at >= data.expires_at
+		) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["expires_at"],
+				message: "starts_at must be before expires_at",
+			});
+		}
+	});
 
 export const discountRetrieveRequestSchema = DiscountIdRequestSchema;
 
@@ -81,6 +185,7 @@ export const discountUpdateRequestSchema = z
 		name: z.string().max(255).optional(),
 		description: z.string().nullable().optional(),
 		active: z.boolean().optional(),
+		currency_options: discountCurrencyOptionsSchema.optional(),
 		metadata: MetadataSchema.optional(),
 	})
 	.refine((data) => Object.values(data).some((val) => val !== undefined), {
@@ -108,9 +213,12 @@ export const discountResponseSchema = z.object({
 	name: z.string().nullable(),
 	description: z.string().nullable(),
 	type: DiscountTypeSchema,
-	value: z.number(),
+	percent_off: z.number().nullable(),
+	amount_off: z.number().int().nullable(),
+	currency: publishedCurrencySchema.nullable(),
 	minimum_amount: z.number().int(),
 	maximum_discount_amount: z.number().int(),
+	currency_options: discountCurrencyOptionsResponseSchema.default({}),
 	max_uses: z.number().int().nullable(),
 	max_uses_per_customer: z.number().int(),
 	times_redeemed: z.number().int(),
@@ -156,18 +264,27 @@ export type DiscountDeleteResponse = z.infer<
 >;
 
 export const discountCreateColumns = (input: {
-	type: string;
-	value: number;
+	type?: Discount;
+	percent_off?: number;
+	amount_off?: number;
+	currency?: z.infer<typeof publishedCurrencySchema>;
 	minimum_amount: number;
 	maximum_discount_amount: number;
 }) => {
-	const valueColumns = discountValueColumns(input.type, input.value);
+	const type =
+		input.percent_off !== undefined
+			? Discount.PERCENTAGE
+			: Discount.FIXED_AMOUNT;
+	const rawValue =
+		type === Discount.PERCENTAGE ? input.percent_off! : input.amount_off!;
+	const valueColumns = discountValueColumns(type, rawValue);
 	const holdsAmount =
-		input.type === Discount.FIXED_AMOUNT ||
+		type === Discount.FIXED_AMOUNT ||
 		input.minimum_amount > 0 ||
 		input.maximum_discount_amount > 0;
 	return {
+		type,
 		...valueColumns,
-		currency: holdsAmount ? PUBLISHED_CURRENCY : null,
+		currency: holdsAmount || input.currency ? (input.currency ?? null) : null,
 	};
 };

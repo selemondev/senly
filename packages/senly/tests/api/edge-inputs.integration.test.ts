@@ -104,6 +104,7 @@ describe.skipIf(unavailable !== null)(
 				product_id: product.id,
 				type: "RECURRING",
 				unit_amount: 100_000,
+				currency: "KES",
 				billing_interval: "MONTH",
 				billing_interval_count: 1,
 			});

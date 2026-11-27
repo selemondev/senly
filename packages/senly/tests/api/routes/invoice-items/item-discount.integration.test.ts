@@ -120,7 +120,7 @@ describe.skipIf(skip !== null)(
 				body: {
 					code: `ITEMOFF${seq}${Date.now()}`,
 					type: "PERCENTAGE",
-					value,
+					percent_off: value,
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 				},
@@ -140,6 +140,7 @@ describe.skipIf(skip !== null)(
 					description: "Line",
 					quantity: 1,
 					unit_amount: unitAmount,
+					currency: Currency.KES,
 					...(discountId && { discount_id: discountId }),
 				},
 			});

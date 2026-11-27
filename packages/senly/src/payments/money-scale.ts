@@ -1,19 +1,18 @@
 import { ApiError } from "@senly/errors";
 import {
 	currencyExponent,
+	DEFAULT_CURRENCY,
 	formatMoney,
 	money,
 	parseCurrency,
 } from "@senly/shared";
-
-import { PUBLISHED_CURRENCY } from "@/core/schemas/versions/2026-11-26/api/published-currency";
 
 import { fromBaseUnits } from "./asset-amount";
 import type { ProviderAsset } from "./contract";
 import type { AmountRules, PaymentMethodRouter } from "./payment-method-router";
 
 export const defaultAmountStep = (currency: string): number =>
-	currency === PUBLISHED_CURRENCY ? 10 ** currencyExponent(currency) : 1;
+	currency === DEFAULT_CURRENCY ? 10 ** currencyExponent(currency) : 1;
 
 export const providerAmountStep = (
 	router:

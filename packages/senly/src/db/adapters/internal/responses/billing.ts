@@ -1,6 +1,6 @@
 import type { PaymentReceiptStatus } from "@senly/machines";
 import type { Currency, SeatStatus } from "@senly/shared";
-import { RefundReason } from "@senly/shared";
+import { parseCurrency, RefundReason } from "@senly/shared";
 
 import { INVOICE_LINE_PAGE } from "@/core/db/adapters/internal/adapter-constants";
 import {
@@ -14,6 +14,7 @@ import type {
 	UnknownRecord,
 } from "@/core/db/adapters/internal/adapter-types";
 import {
+	formatPriceCurrencyOptions,
 	priceResponse,
 	storedDunning,
 } from "@/core/db/adapters/internal/responses/catalog";
@@ -21,6 +22,7 @@ import {
 	attemptLastError,
 	stripIntentInternalMetadata,
 } from "@/core/db/adapters/internal/responses/payment-intent-state";
+import type { ReportingValue } from "@/core/db/adapters/internal/responses/reporting";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import {
 	sessionDiscountRefs,
@@ -37,6 +39,7 @@ import {
 	type PaymentAttemptNextAction,
 	type PaymentAttemptResponse,
 	paymentAttemptNextActionSchema,
+	type PriceResponse,
 	type SubscriptionSeatResponse,
 } from "@/core/schemas";
 import type { PaymentAttemptRecord } from "@/core/types/context";
@@ -49,6 +52,7 @@ import type {
 	DbPaymentIntent,
 	DbPaymentReceipt,
 	DbPrice,
+	DbPriceCurrencyOption,
 	DbRefund,
 	DbSubscription,
 	DbSubscriptionItem,
@@ -57,14 +61,43 @@ import type {
 } from "@/core/types/db/schema/db";
 import { type Metadata, metadataSchema } from "@/core/utils/metadata";
 
+export type PriceCurrencyOptionsFinder = (
+	model: "price_currency_options",
+	where: Where[],
+) => Promise<DbPriceCurrencyOption[]>;
+
+export const loadPriceCurrencyOptionsMap = async (
+	findMany: PriceCurrencyOptionsFinder,
+	priceIds: readonly string[],
+): Promise<Map<string, PriceResponse["currency_options"]>> => {
+	const unique = [...new Set(priceIds)];
+	if (unique.length === 0) return new Map();
+	const rows = await findMany("price_currency_options", [
+		{ field: "price_id", operator: "in", value: unique },
+	]);
+	const grouped = new Map<string, DbPriceCurrencyOption[]>();
+	for (const row of rows) {
+		const list = grouped.get(row.price_id) ?? [];
+		list.push(row);
+		grouped.set(row.price_id, list);
+	}
+	return new Map(
+		[...grouped.entries()].map(([id, list]) => [
+			id,
+			formatPriceCurrencyOptions(list),
+		]),
+	);
+};
+
 const subscriptionItemResponse = (
 	result: DbSubscriptionItem,
 	price: DbPrice,
+	currencyOptions?: PriceResponse["currency_options"],
 ) => ({
 	id: addPrefix("subscription_items", result.id),
 	object: "subscription_item" as const,
 	subscription_id: addPrefix("subscriptions", result.subscription_id),
-	price: priceResponse(price),
+	price: priceResponse(price, currencyOptions ?? {}),
 	meter_id: result.meter_id ? addPrefix("meters", result.meter_id) : null,
 	quantity: result.quantity,
 	metadata: result.metadata as Metadata,
@@ -107,16 +140,29 @@ export const subscriptionResponse = (
 	items: DbSubscriptionItem[],
 	prices: DbPrice[],
 	runningMode?: () => "live" | "test" | "none",
+	priceOptionsByPriceId?: ReadonlyMap<
+		string,
+		PriceResponse["currency_options"]
+	>,
 ) => {
 	const itemResponses = items.flatMap((item) => {
 		const price = prices.find((p) => p.id === item.price_id);
-		return price ? [subscriptionItemResponse(item, price)] : [];
+		return price
+			? [
+					subscriptionItemResponse(
+						item,
+						price,
+						priceOptionsByPriceId?.get(price.id),
+					),
+				]
+			: [];
 	});
 
 	return {
 		id: addPrefix("subscriptions", result.id),
 		object: "subscription" as const,
 		customer_id: addPrefix("customers", result.customer_id),
+		currency: parseCurrency(result.currency),
 		payment_method_id: result.payment_method_id
 			? addPrefix("payment_methods", result.payment_method_id)
 			: null,
@@ -164,6 +210,7 @@ export const subscriptionResponse = (
 const invoiceResponse = (
 	result: DbInvoice,
 	runningMode?: () => "live" | "test" | "none",
+	reporting: ReportingValue | null = null,
 ) => ({
 	id: addPrefix("invoices", result.id),
 	object: "invoice" as const,
@@ -209,6 +256,7 @@ const invoiceResponse = (
 	customer_phone: result.customer_phone,
 	description: result.description,
 	metadata: result.metadata as Metadata,
+	reporting,
 	// SAFETY: setInvoiceExternalReference is the only writer and always stores a namespace-keyed map.
 	external_references: (result.external_references ?? {}) as Record<
 		string,
@@ -288,8 +336,9 @@ export const buildInvoiceResponseWithLines = async (
 	result: DbInvoice,
 	findManyFn: InvoiceLineItemFinder,
 	runningMode?: () => "live" | "test" | "none",
+	reporting: ReportingValue | null = null,
 ) => {
-	const invoice = invoiceResponse(result, runningMode);
+	const invoice = invoiceResponse(result, runningMode, reporting);
 	const lineItems = await findAllInvoiceLines(findManyFn, [
 		{ field: "invoice_id", value: result.id },
 	]);
@@ -301,9 +350,10 @@ export const buildInvoiceResponseWithLines = async (
 };
 
 export const buildInvoiceResponsesWithLines = async (
-	results: DbInvoice[],
+	results: readonly DbInvoice[],
 	findManyFn: InvoiceLineItemFinder,
 	runningMode?: () => "live" | "test" | "none",
+	reportingById?: ReadonlyMap<string, ReportingValue>,
 ) => {
 	if (results.length === 0) return [];
 
@@ -324,7 +374,11 @@ export const buildInvoiceResponsesWithLines = async (
 	}
 
 	return results.map((result) => ({
-		...invoiceResponse(result, runningMode),
+		...invoiceResponse(
+			result,
+			runningMode,
+			reportingById?.get(result.id) ?? null,
+		),
 		lines: lineItemsByInvoiceId.get(result.id) ?? [],
 	}));
 };
@@ -421,6 +475,7 @@ export const paymentIntentResponse = (
 	result: DbPaymentIntent,
 	attempt?: PaymentAttemptRecord,
 	runningMode?: () => "live" | "test" | "none",
+	reporting: ReportingValue | null = null,
 ) => {
 	const latestAttempt = attempt ? paymentAttemptResponse(attempt) : null;
 	const nextAction =
@@ -433,7 +488,7 @@ export const paymentIntentResponse = (
 		amount: result.amount,
 		amount_received: Number(result.amount_received ?? 0),
 		// SAFETY: payment_intents.currency is validated by the ISO-4217 check constraint.
-		currency: result.currency as Currency,
+		currency: parseCurrency(result.currency),
 		customer_id: addPrefix("customers", result.customer_id),
 		status: result.status,
 		latest_attempt: latestAttempt,
@@ -446,6 +501,7 @@ export const paymentIntentResponse = (
 			: null,
 		idempotency_key: result.idempotency_key,
 		description: result.description,
+		reporting,
 		metadata: stripIntentInternalMetadata(result.metadata),
 		completed_at: toUnix(result.completed_at),
 		canceled_at: toUnix(result.canceled_at),
@@ -474,6 +530,7 @@ const publishedRefundReason = (
 export const refundResponse = (
 	result: DbRefund,
 	runningMode?: () => "live" | "test" | "none",
+	reporting: ReportingValue | null = null,
 ): RefundResponse => ({
 	id: addPrefix("refunds", result.id),
 	object: "refund" as const,
@@ -493,6 +550,7 @@ export const refundResponse = (
 	idempotency_key: result.idempotency_key,
 	last_error: result.last_error,
 	description: result.description,
+	reporting,
 	metadata: (result.metadata ?? {}) as Metadata,
 	succeeded_at: toUnix(result.succeeded_at),
 	failed_at: toUnix(result.failed_at),
@@ -602,6 +660,7 @@ export const checkoutSessionResponse = (
 		id: addPrefix("checkout_sessions", result.id),
 		object: "checkout_session" as const,
 		mode: result.mode,
+		currency: parseCurrency(result.currency),
 		customer_id: addPrefix("customers", result.customer_id),
 		customer_email: result.customer_email,
 		public_token: result.public_token,

@@ -77,7 +77,7 @@ describeLive.each(DIALECTS)("discount redemption limits on %s", (dialect) => {
 		return created<{ id: string }>("/discounts", {
 			code: `SAVE10-${seq}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
 			type: "PERCENTAGE",
-			value: 10,
+			percent_off: 10,
 			minimum_amount: 0,
 			maximum_discount_amount: 0,
 			applies_to_all_products: true,
@@ -231,7 +231,7 @@ describeLive.each(DIALECTS)("discount redemption limits on %s", (dialect) => {
 	}, 180_000);
 
 	it("a 0.4% discount on Pro takes off KES 6", async () => {
-		const discount = await newDiscount({ value: 0.4 });
+		const discount = await newDiscount({ percent_off: 0.4 });
 
 		const subscription = await subscribe((await newCustomer()).id, discount.id);
 
@@ -246,7 +246,10 @@ describeLive.each(DIALECTS)("discount redemption limits on %s", (dialect) => {
 
 	it("a maximum discount of 0 takes KES 150 off Pro and a maximum of KES 100 takes KES 100 off", async () => {
 		const uncapped = await newDiscount({ maximum_discount_amount: 0 });
-		const capped = await newDiscount({ maximum_discount_amount: 10_000 });
+		const capped = await newDiscount({
+			currency: Currency.KES,
+			maximum_discount_amount: 10_000,
+		});
 
 		const withoutCap = await subscribe((await newCustomer()).id, uncapped.id);
 		const withCap = await subscribe((await newCustomer()).id, capped.id);

@@ -9,6 +9,7 @@ export const ledgerBalanceRequestSchema = z
 	.object({
 		created_gte: TimestampSchema.optional(),
 		created_lt: TimestampSchema.optional(),
+		currency: publishedCurrencySchema.optional(),
 	})
 	.refine(
 		(data) =>
@@ -24,6 +25,7 @@ export const ledgerBalanceRequestSchema = z
 
 export const ledgerAccountBalanceSchema = z.object({
 	account: z.enum(PUBLISHED_LEDGER_ACCOUNTS),
+	currency: publishedCurrencySchema,
 	debit: z.number().int().nonnegative(),
 	credit: z.number().int().nonnegative(),
 	net: z.number().int(),
@@ -31,7 +33,6 @@ export const ledgerAccountBalanceSchema = z.object({
 
 export const ledgerBalanceReportResponseSchema = z.object({
 	object: z.literal("ledger_balance_report"),
-	currency: publishedCurrencySchema,
 	created_gte: z.number().int().nullable(),
 	created_lt: z.number().int().nullable(),
 	data: z.array(ledgerAccountBalanceSchema),

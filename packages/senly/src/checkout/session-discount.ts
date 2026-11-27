@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { parseCurrency } from "@senly/shared";
 
 import { now, realClock } from "@/core/context/clock";
 import { priceInvoiceLines } from "@/core/db/adapters/internal/invoice-pricing";
@@ -28,7 +29,6 @@ import type {
 	InternalAdapter,
 } from "@/core/types/context";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
-import { discountValue } from "@/core/utils/basis-points";
 
 export type DiscountedCheckoutLine = CheckoutSessionLineAmount & {
 	discount_amount: number;
@@ -242,7 +242,9 @@ export const resolveCheckoutDiscounts = async (
 				);
 				effectiveDiscount = {
 					...discount,
-					value: discountValue(resolved),
+					percent_off: resolved.percent_off,
+					amount_off: resolved.amount_off,
+					currency: resolved.currency ? parseCurrency(resolved.currency) : null,
 					minimum_amount: resolved.minimum_amount,
 					maximum_discount_amount: resolved.maximum_discount_amount,
 				};

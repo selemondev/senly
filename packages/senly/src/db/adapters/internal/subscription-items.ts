@@ -16,6 +16,7 @@ import {
 import { usageRecordResponse } from "@/core/db/adapters/internal/responses/usage";
 import { carriesLastEverReading } from "@/core/db/adapters/internal/usage-math";
 import { addPrefix } from "@/core/db/utils";
+import { findPriceAmountIn } from "@/core/prices/currency-options";
 import type {
 	SubscriptionSeatListResponse,
 	SubscriptionSeatResponse,
@@ -76,6 +77,24 @@ export const createSubscriptionItemsMethods = (
 				]);
 				if (!price) throw new Error(`Price ${item.price_id} not found`);
 				await lockModifiableSubscription(item.subscription_id);
+				const subscription = await findOne("subscriptions", [
+					{ field: "id", value: item.subscription_id },
+				]);
+				if (subscription) {
+					const resolved = await findPriceAmountIn(
+						adapter,
+						price.id,
+						subscription.currency,
+					);
+					if (!resolved) {
+						throw new ApiError(
+							`Price '${item.price_id}' has no amount configured for currency ${subscription.currency}`,
+							"CURRENCY_MISMATCH",
+							400,
+							{ currency: subscription.currency },
+						);
+					}
+				}
 				await refuseLiveItemOnPrice(item.subscription_id, price.id, null);
 				await refuseIncompleteTierSets([price]);
 				await refuseSharedMeterItem(item.subscription_id, price.meter_id, true);
@@ -147,6 +166,24 @@ export const createSubscriptionItemsMethods = (
 					throw subscriptionItemGone(itemId);
 				}
 				if (price && price.id !== locked.price_id) {
+					const subscription = await findOne("subscriptions", [
+						{ field: "id", value: locked.subscription_id },
+					]);
+					if (subscription) {
+						const resolved = await findPriceAmountIn(
+							adapter,
+							price.id,
+							subscription.currency,
+						);
+						if (!resolved) {
+							throw new ApiError(
+								`Price '${data.price_id}' has no amount configured for currency ${subscription.currency}`,
+								"CURRENCY_MISMATCH",
+								400,
+								{ currency: subscription.currency },
+							);
+						}
+					}
 					await refuseLiveItemOnPrice(
 						locked.subscription_id,
 						price.id,

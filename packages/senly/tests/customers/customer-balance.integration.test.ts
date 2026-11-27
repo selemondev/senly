@@ -151,7 +151,11 @@ describe.skipIf(skip !== null)(
 			answer<BalanceTransactionBody>(
 				adjustEndpoint({
 					params: { id: customerId },
-					body: { amount, description: "Support adjustment" },
+					body: {
+						amount,
+						currency: Currency.KES,
+						description: "Support adjustment",
+					},
 					request: request("POST", key),
 					context,
 					asResponse: true,

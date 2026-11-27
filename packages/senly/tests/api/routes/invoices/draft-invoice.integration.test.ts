@@ -145,7 +145,7 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 	const createLine = (body: Record<string, unknown>) =>
 		invoke<InvoiceItemsResponse>(createInvoiceItem(rateLimiters), {
 			method: "POST",
-			body,
+			body: { currency: Currency.KES, ...body },
 		});
 	const updateLine = (id: string, body: Record<string, unknown>) =>
 		invoke<InvoiceItemsResponse>(updateInvoiceItem(rateLimiters), {

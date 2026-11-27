@@ -10,6 +10,7 @@ import {
 	lineItemResponse,
 } from "@/core/db/adapters/internal/responses/billing";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { findPriceAmountIn } from "@/core/prices/currency-options";
 import type {
 	InvoiceItemCreateRequest,
 	InvoiceItemUpdateRequest,
@@ -65,6 +66,31 @@ export const createInvoiceItemsMethods = (
 							{ param: "currency" },
 						);
 					}
+					if (item.price_id) {
+						const price = await findOne("prices", [
+							{ field: "id", value: stripPrefix(item.price_id) },
+						]);
+						if (!price) {
+							throw new ApiError(
+								`Price ${addPrefix("prices", item.price_id)} not found`,
+								"PRICE_NOT_FOUND",
+								404,
+							);
+						}
+						const resolved = await findPriceAmountIn(
+							adapter,
+							item.price_id,
+							invoice.currency,
+						);
+						if (!resolved) {
+							throw new ApiError(
+								`Price '${addPrefix("prices", item.price_id)}' has no amount configured for currency ${invoice.currency}`,
+								"CURRENCY_MISMATCH",
+								400,
+								{ param: "price_id", currency: invoice.currency },
+							);
+						}
+					}
 					const amount = item.quantity * item.unit_amount;
 					const discounted = item.discount_id
 						? await lineItemDiscount(item.discount_id, amount, invoice.currency)
@@ -118,6 +144,42 @@ export const createInvoiceItemsMethods = (
 				adapter,
 				async () => {
 					const { invoice, line: existing } = await lockInvoiceLine(itemId);
+					if (
+						data.currency !== undefined &&
+						data.currency !== invoice.currency
+					) {
+						throw new ApiError(
+							`Invoice item currency ${data.currency} does not match invoice currency ${invoice.currency}`,
+							"CURRENCY_MISMATCH",
+							400,
+							{ param: "currency" },
+						);
+					}
+					if (data.price_id) {
+						const price = await findOne("prices", [
+							{ field: "id", value: stripPrefix(data.price_id) },
+						]);
+						if (!price) {
+							throw new ApiError(
+								`Price ${addPrefix("prices", data.price_id)} not found`,
+								"PRICE_NOT_FOUND",
+								404,
+							);
+						}
+						const resolved = await findPriceAmountIn(
+							adapter,
+							data.price_id,
+							invoice.currency,
+						);
+						if (!resolved) {
+							throw new ApiError(
+								`Price '${addPrefix("prices", data.price_id)}' has no amount configured for currency ${invoice.currency}`,
+								"CURRENCY_MISMATCH",
+								400,
+								{ param: "price_id", currency: invoice.currency },
+							);
+						}
+					}
 					const wholeSeconds = (value: Date | null) =>
 						value === null ? null : Math.floor(value.getTime() / 1000);
 					const movesPeriod = (

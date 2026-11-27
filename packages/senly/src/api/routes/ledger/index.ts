@@ -21,10 +21,11 @@ import type {
 } from "@/core/schemas";
 import {
 	ledgerBalanceRequestSchema,
-	PUBLISHED_LEDGER_ACCOUNTS,
 	ledgerEntryExportRequestSchema,
 	ledgerEntryListRequestSchema,
 	ledgerFindingListRequestSchema,
+	PUBLISHED_CURRENCIES,
+	PUBLISHED_LEDGER_ACCOUNTS,
 } from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -326,6 +327,16 @@ export const retrieveLedgerBalances = (rateLimiter: RateLimiters) =>
 							schema: { type: "integer" },
 							description:
 								"Only entries created before this unix time. Defaults to now.",
+						},
+						{
+							name: "currency",
+							in: "query",
+							required: false,
+							schema: {
+								type: "string",
+								enum: [...PUBLISHED_CURRENCIES],
+							},
+							description: "Filter balances to a single currency.",
 						},
 					],
 					responses: {

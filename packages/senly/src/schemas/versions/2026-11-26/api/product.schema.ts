@@ -16,13 +16,11 @@ import { queryBooleanSchema } from "@/core/utils/query-boolean";
 import { dunningOverrideSchema } from "./dunning-override.schema";
 import {
 	billingThresholdsSchema,
+	priceCurrencyOptionsSchema,
 	priceResponseSchema,
 	taxBehaviorSchema,
 } from "./price.schema";
-import {
-	PUBLISHED_CURRENCY,
-	publishedCurrencySchema,
-} from "./published-currency";
+import { publishedCurrencySchema } from "./published-currency";
 
 const MetadataSchema = metadataSchema;
 const ColumnIntegerSchema = z.number().int().max(2_147_483_647);
@@ -71,8 +69,9 @@ const PackageDimensionsResponseSchema = z.object({
 
 export const defaultPriceDataSchema = z
 	.object({
-		unit_amount: ColumnIntegerSchema.min(0),
-		currency: publishedCurrencySchema.default(PUBLISHED_CURRENCY),
+		unit_amount: z.number().int().min(0),
+		currency: publishedCurrencySchema,
+		currency_options: priceCurrencyOptionsSchema.optional(),
 		type: PriceTypeSchema.default(Price.ONE_TIME),
 		pricing_model: PricingModelSchema.default(Model.FLAT),
 		meter_id: SenlyMeterIdSchema.optional(),
@@ -99,6 +98,53 @@ export const defaultPriceDataSchema = z
 		{
 			message:
 				"billing_interval and billing_interval_count required for recurring and metered prices",
+		},
+	)
+	.refine(
+		(data) =>
+			data.currency_options === undefined ||
+			!(data.currency in data.currency_options),
+		{
+			message: "currency_options cannot include the price's own currency",
+			path: ["currency_options"],
+		},
+	)
+	.refine(
+		(data) => {
+			if (!data.currency_options) return true;
+			const isTiered =
+				data.pricing_model === Model.TIERED ||
+				data.pricing_model === Model.VOLUME;
+			return Object.values(data.currency_options).every((option) => {
+				if (!option) return true;
+				if (isTiered) {
+					return (
+						option.unit_amount === undefined || option.unit_amount === null
+					);
+				}
+				return option.unit_amount !== undefined && option.unit_amount !== null;
+			});
+		},
+		{
+			message:
+				"currency_options must provide unit_amount for non-tiered prices and omit it for TIERED/VOLUME prices",
+			path: ["currency_options"],
+		},
+	)
+	.refine(
+		(data) =>
+			!data.currency_options ||
+			data.type === Price.METERED ||
+			Object.values(data.currency_options).every(
+				(option) =>
+					!option ||
+					option.billing_thresholds === undefined ||
+					option.billing_thresholds === null,
+			),
+		{
+			message:
+				"currency_options billing_thresholds is allowed only for METERED prices",
+			path: ["currency_options"],
 		},
 	);
 
