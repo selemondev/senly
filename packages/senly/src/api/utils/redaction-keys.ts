@@ -30,6 +30,12 @@ export const PHONE_KEYS = normalizedSet([
 	"normalized_msisdn",
 ]);
 
+export const PAYER_IDENTIFIER_KEYS = normalizedSet([
+	"payer_identifier",
+	"recipient_identifier",
+	"payer_address",
+]);
+
 export const NAME_KEYS = normalizedSet([
 	"FirstName",
 	"MiddleName",

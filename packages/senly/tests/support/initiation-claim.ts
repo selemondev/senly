@@ -129,6 +129,7 @@ export const withInitiationClaim = <A extends IntentStore>(adapter: A) => {
 				watch_until: null,
 				next_check_at: null,
 				...data,
+				payer_removed_at: data.payer_removed_at ?? null,
 				created_at: at,
 				updated_at: at,
 			};

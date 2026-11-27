@@ -386,6 +386,7 @@ export interface PaymentReceiptRecord {
 	account: string;
 	payer_type: string | null;
 	payer_identifier: string | null;
+	payer_removed_at: number | null;
 	occurred_at: number;
 	settled_at: number | null;
 	settled_amount: number | null;
@@ -422,6 +423,7 @@ export interface PaymentAttemptRecord {
 	payer_type: string | null;
 	payer_identifier: string | null;
 	payer_hash: string | null;
+	payer_removed_at: Date | null;
 	amount: number;
 	currency: string;
 	asset_id: string;
@@ -462,6 +464,16 @@ type PaymentAttemptRequiredField =
 	| "asset_unit"
 	| "asset_amount";
 
+export interface RefundPartyRecord {
+	id: string;
+	refund_id: string;
+	role: string;
+	payer_type: string;
+	payer_identifier: string;
+	payer_hash: string | null;
+	created_at: number;
+}
+
 export interface PaymentReceiptInsert {
 	provider: string;
 	provider_transaction_id: string;
@@ -478,6 +490,7 @@ export interface PaymentReceiptInsert {
 	normalized_payer_phone_number?: string;
 	payer_type?: string | null;
 	payer_identifier?: string | null;
+	payer_hash?: string | null;
 	payer_is_masked: boolean;
 	payer_first_name?: string;
 	payer_middle_name?: string;
@@ -2998,6 +3011,21 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<number>;
 	redactEventData(before: Date, limit: number, now: Date): Promise<number>;
 	deleteExpiredWebhookDeliveries(before: Date, limit: number): Promise<number>;
+	createRefundParty(input: {
+		refund_id: string;
+		role: string;
+		payer_type: string;
+		payer_identifier: string;
+		payer_hash?: string | null;
+	}): Promise<RefundPartyRecord>;
+	listRefundPartiesForRefunds(
+		refundIds: readonly string[],
+	): Promise<RefundPartyRecord[]>;
+	purgeExpiredPayerAddresses(
+		before: Date,
+		limit: number,
+		now: Date,
+	): Promise<number>;
 
 	createTestClock(input: {
 		name: string;

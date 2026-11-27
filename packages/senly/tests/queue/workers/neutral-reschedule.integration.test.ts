@@ -257,6 +257,7 @@ describe.skipIf(skipRedis !== null)(
 				payer_type: "phone",
 				payer_identifier: "254712345678",
 				payer_hash: null,
+				payer_removed_at: null,
 				amount: 10_000,
 				currency: "KES",
 				asset_id: "KES",

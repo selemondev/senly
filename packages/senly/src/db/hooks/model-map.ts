@@ -145,6 +145,8 @@ import type {
 	DbProviderWatchCursorInsert,
 	DbRefund,
 	DbRefundInsert,
+	DbRefundParty,
+	DbRefundPartyInsert,
 	DbReportingValue,
 	DbReportingValueInsert,
 	DbRevenueRecognitionSlice,
@@ -454,6 +456,11 @@ export type ModelMap = {
 		select: DbRefund;
 		insert: DbRefundInsert;
 		update: DefaultUpdate<DbRefundInsert>;
+	};
+	refund_parties: {
+		select: DbRefundParty;
+		insert: DbRefundPartyInsert;
+		update: DefaultUpdate<DbRefundPartyInsert>;
 	};
 	reporting_values: {
 		select: DbReportingValue;

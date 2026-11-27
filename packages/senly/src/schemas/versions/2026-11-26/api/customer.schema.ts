@@ -120,6 +120,146 @@ export const customerDeleteResponseSchema = z.object({
 	deleted: z.literal(true),
 });
 
+export const customerAnonymizeResponseSchema = z.object({
+	id: CustomerIdSchema,
+	object: z.literal("customer"),
+	anonymized: z.literal(true),
+	anonymized_at: z.number().int(),
+	removed: z.object({
+		payment_attempts: z.number().int().nonnegative(),
+		payment_receipts: z.number().int().nonnegative(),
+		refund_parties: z.number().int().nonnegative(),
+		payment_methods: z.number().int().nonnegative(),
+		events: z.number().int().nonnegative(),
+		webhook_deliveries: z.number().int().nonnegative(),
+	}),
+});
+
+export const customerExportResponseSchema = z.object({
+	object: z.literal("customer_export"),
+	exported_at: z.number().int(),
+	customer: z.object({
+		id: CustomerIdSchema,
+		email: z.string(),
+		first_name: z.string(),
+		last_name: z.string().nullable(),
+		phone_number: z.string().nullable(),
+		external_id: z.string().nullable(),
+		time_zone: z.string().nullable(),
+		account_reference: z.string().nullable(),
+		metadata: MetadataSchema,
+		deleted: z.boolean(),
+		deleted_at: z.number().int().nullable(),
+		created_at: z.number().int(),
+		updated_at: z.number().int().nullable(),
+	}),
+	payment_methods: z.array(
+		z.object({
+			id: PaymentMethodIdSchema,
+			provider: z.string(),
+			payer_type: z.string(),
+			payer_identifier: z.string(),
+			is_default: z.boolean(),
+			deleted: z.boolean(),
+			created_at: z.number().int(),
+		}),
+	),
+	payment_attempts: z.array(
+		z.object({
+			id: publicIdSchema("pat"),
+			payment_intent_id: publicIdSchema("pi"),
+			provider: z.string(),
+			network: z.string(),
+			flow: z.string(),
+			status: z.string(),
+			amount: z.number().int(),
+			currency: z.string(),
+			asset_id: z.string(),
+			asset_symbol: z.string(),
+			asset_amount: z.string(),
+			provider_reference: z.string().nullable(),
+			payer_type: z.string().nullable(),
+			payer_identifier: z.string().nullable(),
+			payer_removed_at: z.number().int().nullable(),
+			receipt_id: publicIdSchema("rcpt").nullable(),
+			created_at: z.number().int(),
+		}),
+	),
+	payment_receipts: z.array(
+		z.object({
+			id: publicIdSchema("rcpt"),
+			provider: z.string(),
+			network: z.string(),
+			provider_transaction_id: z.string(),
+			payment_reference: z.string(),
+			amount: z.number().int(),
+			currency: z.string(),
+			asset_id: z.string(),
+			asset_amount: z.string(),
+			status: z.string(),
+			payment_intent_id: publicIdSchema("pi").nullable(),
+			matched_invoice_id: publicIdSchema("in").nullable(),
+			transaction_record_id: publicIdSchema("txn").nullable(),
+			payer_type: z.string().nullable(),
+			payer_identifier: z.string().nullable(),
+			payer_phone_number: z.string(),
+			payer_removed_at: z.number().int().nullable(),
+			occurred_at: z.number().int(),
+			settled_at: z.number().int().nullable(),
+			created_at: z.number().int(),
+		}),
+	),
+	transactions: z.array(
+		z.object({
+			id: publicIdSchema("txn"),
+			payment_intent_id: publicIdSchema("pi"),
+			provider: z.string(),
+			provider_reference: z.string().nullable(),
+			type: z.string(),
+			status: z.string(),
+			amount: z.number().int(),
+			currency: z.string(),
+			created_at: z.number().int(),
+		}),
+	),
+	refunds: z.array(
+		z.object({
+			id: publicIdSchema("ref"),
+			payment_intent_id: publicIdSchema("pi"),
+			transaction_id: publicIdSchema("txn").nullable(),
+			provider: z.string(),
+			provider_reference: z.string().nullable(),
+			status: z.string(),
+			amount: z.number().int(),
+			currency: z.string(),
+			reason: z.string(),
+			created_at: z.number().int(),
+		}),
+	),
+	refund_parties: z.array(
+		z.object({
+			id: publicIdSchema("rfp"),
+			refund_id: publicIdSchema("ref"),
+			role: z.string(),
+			payer_type: z.string(),
+			payer_identifier: z.string(),
+			created_at: z.number().int(),
+		}),
+	),
+	payouts: z.array(
+		z.object({
+			id: publicIdSchema("po"),
+			provider: z.string(),
+			provider_reference: z.string().nullable(),
+			status: z.string(),
+			amount: z.number().int(),
+			currency: z.string(),
+			recipient_identifier: z.string(),
+			created_at: z.number().int(),
+		}),
+	),
+});
+
 export type CustomerCreate = z.infer<typeof customerCreateSchema>;
 export type CustomerRetrieve = z.infer<typeof customerRetrieveSchema>;
 export type CustomerUpdate = z.infer<typeof customerUpdateSchema>;
@@ -129,4 +269,10 @@ export type CustomerResponse = z.infer<typeof customerResponseSchema>;
 export type CustomerListResponse = z.infer<typeof customerListResponseSchema>;
 export type CustomerDeleteResponse = z.infer<
 	typeof customerDeleteResponseSchema
+>;
+export type CustomerAnonymizeResponse = z.infer<
+	typeof customerAnonymizeResponseSchema
+>;
+export type CustomerExportResponse = z.infer<
+	typeof customerExportResponseSchema
 >;

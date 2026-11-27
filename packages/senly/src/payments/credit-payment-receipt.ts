@@ -337,7 +337,12 @@ export const toPaymentReceiptResponse = (
 	links: ReceiptLinks,
 	lineOptions?: PaymentLineOptions,
 ): PaymentReceiptResponse => {
-	const displayPhone = receiptPayerPhoneDisplay(receipt);
+	const displayPhone =
+		receipt.payer_type === "address" ||
+		(receipt.payer_phone_number === "" &&
+			receipt.normalized_payer_phone_number === null)
+			? ""
+			: receiptPayerPhoneDisplay(receipt);
 	const payer =
 		payerDisplayOf(receipt) ??
 		(displayPhone ? { type: "phone" as const, display: displayPhone } : null);

@@ -6717,6 +6717,80 @@
 		],
 		"type": "object"
 	},
+	"customerAnonymizeResponseSchema": {
+		"additionalProperties": false,
+		"properties": {
+			"anonymized": {
+				"const": true,
+				"type": "boolean"
+			},
+			"anonymized_at": {
+				"maximum": 9007199254740991,
+				"minimum": -9007199254740991,
+				"type": "integer"
+			},
+			"id": {
+				"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+				"type": "string"
+			},
+			"object": {
+				"const": "customer",
+				"type": "string"
+			},
+			"removed": {
+				"additionalProperties": false,
+				"properties": {
+					"events": {
+						"maximum": 9007199254740991,
+						"minimum": 0,
+						"type": "integer"
+					},
+					"payment_attempts": {
+						"maximum": 9007199254740991,
+						"minimum": 0,
+						"type": "integer"
+					},
+					"payment_methods": {
+						"maximum": 9007199254740991,
+						"minimum": 0,
+						"type": "integer"
+					},
+					"payment_receipts": {
+						"maximum": 9007199254740991,
+						"minimum": 0,
+						"type": "integer"
+					},
+					"refund_parties": {
+						"maximum": 9007199254740991,
+						"minimum": 0,
+						"type": "integer"
+					},
+					"webhook_deliveries": {
+						"maximum": 9007199254740991,
+						"minimum": 0,
+						"type": "integer"
+					}
+				},
+				"required": [
+					"payment_attempts",
+					"payment_receipts",
+					"refund_parties",
+					"payment_methods",
+					"events",
+					"webhook_deliveries"
+				],
+				"type": "object"
+			}
+		},
+		"required": [
+			"id",
+			"object",
+			"anonymized",
+			"anonymized_at",
+			"removed"
+		],
+		"type": "object"
+	},
 	"customerBalanceTransactionListResponseSchema": {
 		"$defs": {
 			"__schema0": {
@@ -7142,6 +7216,681 @@
 			"id",
 			"object",
 			"deleted"
+		],
+		"type": "object"
+	},
+	"customerExportResponseSchema": {
+		"$defs": {
+			"__schema0": {
+				"anyOf": [
+					{
+						"type": "string"
+					},
+					{
+						"type": "number"
+					},
+					{
+						"type": "boolean"
+					},
+					{
+						"type": "null"
+					},
+					{
+						"items": {
+							"$ref": "#/$defs/__schema0"
+						},
+						"type": "array"
+					},
+					{
+						"additionalProperties": {
+							"$ref": "#/$defs/__schema0"
+						},
+						"propertyNames": {
+							"type": "string"
+						},
+						"type": "object"
+					}
+				]
+			}
+		},
+		"additionalProperties": false,
+		"properties": {
+			"customer": {
+				"additionalProperties": false,
+				"properties": {
+					"account_reference": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"created_at": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					"deleted": {
+						"type": "boolean"
+					},
+					"deleted_at": {
+						"anyOf": [
+							{
+								"maximum": 9007199254740991,
+								"minimum": -9007199254740991,
+								"type": "integer"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"email": {
+						"type": "string"
+					},
+					"external_id": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"first_name": {
+						"type": "string"
+					},
+					"id": {
+						"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+						"type": "string"
+					},
+					"last_name": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"metadata": {
+						"additionalProperties": {
+							"$ref": "#/$defs/__schema0"
+						},
+						"propertyNames": {
+							"type": "string"
+						},
+						"type": "object"
+					},
+					"phone_number": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"time_zone": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"updated_at": {
+						"anyOf": [
+							{
+								"maximum": 9007199254740991,
+								"minimum": -9007199254740991,
+								"type": "integer"
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"required": [
+					"id",
+					"email",
+					"first_name",
+					"last_name",
+					"phone_number",
+					"external_id",
+					"time_zone",
+					"account_reference",
+					"metadata",
+					"deleted",
+					"deleted_at",
+					"created_at",
+					"updated_at"
+				],
+				"type": "object"
+			},
+			"exported_at": {
+				"maximum": 9007199254740991,
+				"minimum": -9007199254740991,
+				"type": "integer"
+			},
+			"object": {
+				"const": "customer_export",
+				"type": "string"
+			},
+			"payment_attempts": {
+				"items": {
+					"additionalProperties": false,
+					"properties": {
+						"amount": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"asset_amount": {
+							"type": "string"
+						},
+						"asset_id": {
+							"type": "string"
+						},
+						"asset_symbol": {
+							"type": "string"
+						},
+						"created_at": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"currency": {
+							"type": "string"
+						},
+						"flow": {
+							"type": "string"
+						},
+						"id": {
+							"pattern": "^pat_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"network": {
+							"type": "string"
+						},
+						"payer_identifier": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
+						"payer_removed_at": {
+							"anyOf": [
+								{
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"payer_type": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
+						"payment_intent_id": {
+							"pattern": "^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"provider": {
+							"type": "string"
+						},
+						"provider_reference": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
+						"receipt_id": {
+							"anyOf": [
+								{
+									"pattern": "^rcpt_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"status": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id",
+						"payment_intent_id",
+						"provider",
+						"network",
+						"flow",
+						"status",
+						"amount",
+						"currency",
+						"asset_id",
+						"asset_symbol",
+						"asset_amount",
+						"provider_reference",
+						"payer_type",
+						"payer_identifier",
+						"payer_removed_at",
+						"receipt_id",
+						"created_at"
+					],
+					"type": "object"
+				},
+				"type": "array"
+			},
+			"payment_methods": {
+				"items": {
+					"additionalProperties": false,
+					"properties": {
+						"created_at": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"deleted": {
+							"type": "boolean"
+						},
+						"id": {
+							"pattern": "^pm_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"is_default": {
+							"type": "boolean"
+						},
+						"payer_identifier": {
+							"type": "string"
+						},
+						"payer_type": {
+							"type": "string"
+						},
+						"provider": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id",
+						"provider",
+						"payer_type",
+						"payer_identifier",
+						"is_default",
+						"deleted",
+						"created_at"
+					],
+					"type": "object"
+				},
+				"type": "array"
+			},
+			"payment_receipts": {
+				"items": {
+					"additionalProperties": false,
+					"properties": {
+						"amount": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"asset_amount": {
+							"type": "string"
+						},
+						"asset_id": {
+							"type": "string"
+						},
+						"created_at": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"currency": {
+							"type": "string"
+						},
+						"id": {
+							"pattern": "^rcpt_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"matched_invoice_id": {
+							"anyOf": [
+								{
+									"pattern": "^in_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"network": {
+							"type": "string"
+						},
+						"occurred_at": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"payer_identifier": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
+						"payer_phone_number": {
+							"type": "string"
+						},
+						"payer_removed_at": {
+							"anyOf": [
+								{
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"payer_type": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
+						"payment_intent_id": {
+							"anyOf": [
+								{
+									"pattern": "^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"payment_reference": {
+							"type": "string"
+						},
+						"provider": {
+							"type": "string"
+						},
+						"provider_transaction_id": {
+							"type": "string"
+						},
+						"settled_at": {
+							"anyOf": [
+								{
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"status": {
+							"type": "string"
+						},
+						"transaction_record_id": {
+							"anyOf": [
+								{
+									"pattern": "^txn_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								{
+									"type": "null"
+								}
+							]
+						}
+					},
+					"required": [
+						"id",
+						"provider",
+						"network",
+						"provider_transaction_id",
+						"payment_reference",
+						"amount",
+						"currency",
+						"asset_id",
+						"asset_amount",
+						"status",
+						"payment_intent_id",
+						"matched_invoice_id",
+						"transaction_record_id",
+						"payer_type",
+						"payer_identifier",
+						"payer_phone_number",
+						"payer_removed_at",
+						"occurred_at",
+						"settled_at",
+						"created_at"
+					],
+					"type": "object"
+				},
+				"type": "array"
+			},
+			"payouts": {
+				"items": {
+					"additionalProperties": false,
+					"properties": {
+						"amount": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"created_at": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"currency": {
+							"type": "string"
+						},
+						"id": {
+							"pattern": "^po_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"provider": {
+							"type": "string"
+						},
+						"provider_reference": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
+						"recipient_identifier": {
+							"type": "string"
+						},
+						"status": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id",
+						"provider",
+						"provider_reference",
+						"status",
+						"amount",
+						"currency",
+						"recipient_identifier",
+						"created_at"
+					],
+					"type": "object"
+				},
+				"type": "array"
+			},
+			"refund_parties": {
+				"items": {
+					"additionalProperties": false,
+					"properties": {
+						"created_at": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"id": {
+							"pattern": "^rfp_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"payer_identifier": {
+							"type": "string"
+						},
+						"payer_type": {
+							"type": "string"
+						},
+						"refund_id": {
+							"pattern": "^ref_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"role": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id",
+						"refund_id",
+						"role",
+						"payer_type",
+						"payer_identifier",
+						"created_at"
+					],
+					"type": "object"
+				},
+				"type": "array"
+			},
+			"refunds": {
+				"items": {
+					"additionalProperties": false,
+					"properties": {
+						"amount": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"created_at": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"currency": {
+							"type": "string"
+						},
+						"id": {
+							"pattern": "^ref_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"payment_intent_id": {
+							"pattern": "^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"provider": {
+							"type": "string"
+						},
+						"provider_reference": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
+						"reason": {
+							"type": "string"
+						},
+						"status": {
+							"type": "string"
+						},
+						"transaction_id": {
+							"anyOf": [
+								{
+									"pattern": "^txn_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								{
+									"type": "null"
+								}
+							]
+						}
+					},
+					"required": [
+						"id",
+						"payment_intent_id",
+						"transaction_id",
+						"provider",
+						"provider_reference",
+						"status",
+						"amount",
+						"currency",
+						"reason",
+						"created_at"
+					],
+					"type": "object"
+				},
+				"type": "array"
+			},
+			"transactions": {
+				"items": {
+					"additionalProperties": false,
+					"properties": {
+						"amount": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"created_at": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"currency": {
+							"type": "string"
+						},
+						"id": {
+							"pattern": "^txn_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"payment_intent_id": {
+							"pattern": "^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"provider": {
+							"type": "string"
+						},
+						"provider_reference": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
+						"status": {
+							"type": "string"
+						},
+						"type": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id",
+						"payment_intent_id",
+						"provider",
+						"provider_reference",
+						"type",
+						"status",
+						"amount",
+						"currency",
+						"created_at"
+					],
+					"type": "object"
+				},
+				"type": "array"
+			}
+		},
+		"required": [
+			"object",
+			"exported_at",
+			"customer",
+			"payment_methods",
+			"payment_attempts",
+			"payment_receipts",
+			"transactions",
+			"refunds",
+			"refund_parties",
+			"payouts"
 		],
 		"type": "object"
 	},

@@ -29,6 +29,7 @@ import {
 	type ReceiptLinks,
 } from "@/core/payments/payment-receipt-state";
 import { recordReceiptAllocation } from "@/core/payments/receipt-allocations";
+import { payerHash } from "@/core/security/instance-key";
 import type {
 	InternalAdapter,
 	PaymentReceiptInsert,
@@ -269,6 +270,28 @@ export const createPaymentReceiptsMethods = (
 					(await resolveIntentClearingCreatedAt(receipt.payment_intent_id)) ??
 					timestamps.created_at)
 				: null;
+		const resolvedPayerType =
+			receipt.payer_type !== undefined
+				? receipt.payer_type
+				: receipt.normalized_payer_phone_number
+					? "phone"
+					: null;
+		const resolvedPayerIdentifier =
+			receipt.payer_identifier !== undefined
+				? receipt.payer_identifier
+				: (receipt.normalized_payer_phone_number ?? null);
+		const resolvedPayerHash =
+			receipt.payer_hash !== undefined
+				? receipt.payer_hash
+				: adapterOptions.instanceSecret &&
+					  (resolvedPayerType === "phone" ||
+							resolvedPayerType === "address") &&
+					  resolvedPayerIdentifier
+					? payerHash(adapterOptions.instanceSecret, {
+							type: resolvedPayerType,
+							value: resolvedPayerIdentifier,
+						})
+					: null;
 		const result = await create("payment_receipts", {
 			provider: receipt.provider,
 			provider_transaction_id: receipt.provider_transaction_id,
@@ -301,16 +324,9 @@ export const createPaymentReceiptsMethods = (
 				"asset_amount",
 				receipt.asset_amount,
 			),
-			payer_type:
-				receipt.payer_type !== undefined
-					? receipt.payer_type
-					: receipt.normalized_payer_phone_number
-						? "phone"
-						: null,
-			payer_identifier:
-				receipt.payer_identifier !== undefined
-					? receipt.payer_identifier
-					: (receipt.normalized_payer_phone_number ?? null),
+			payer_type: resolvedPayerType,
+			payer_identifier: resolvedPayerIdentifier,
+			payer_hash: resolvedPayerHash,
 			account: receipt.receiver_account_id,
 			occurred_at: new Date(receipt.provider_recorded_at * 1000),
 			settled_at: resolvedSettledAt,
