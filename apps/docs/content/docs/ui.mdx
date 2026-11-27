@@ -115,7 +115,7 @@ export default defineConfig({
 
 ## Checkout
 
-`Checkout` takes a mobile money payment for a one-time purchase or a subscription. It reports the payment details on pay; the app starts the charge and sets `status` from the result, which moves the screen from the form to processing, then to the receipt or the failure message.
+`Checkout` accepts a buyer client created with `createCheckoutClient({ apiURL, token })`. The client loads the session's available payment methods, currencies and authoritative totals from the public buyer routes, starts the payment with an idempotency key, and polls the attempt status until the receipt or failure message appears. Fulfil orders from webhooks on your server rather than `onContinue` or `success_url`.
 
 Pass `nonce` to `Checkout` or `AnimatedNumber` when serving the checkout route under `script-src 'self' 'nonce-…'` and a `style-src` without `'unsafe-inline'`. See [Hardening the checkout route](/docs/checkout#hardening-the-checkout-route) for required CSP, `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, analytics token stripping and webhook-only fulfilment rules.
 

@@ -26,6 +26,7 @@ import {
 	type CheckoutStatus,
 	type CheckoutSummaryRow as CoreCheckoutSummaryRow,
 	checkoutTermsText,
+	checkoutTotalsDisplay,
 	defaultCheckoutPaymentMethods,
 	fill,
 	hasCheckoutFieldErrors,
@@ -67,17 +68,26 @@ import {
 	type StablecoinReceipt,
 } from "./internal/stablecoin/stablecoin-payment";
 
-export { createCheckoutClient } from "@senly/billing-core";
+export {
+	createCheckoutClient,
+	createHttpCheckoutTransport,
+} from "@senly/billing-core";
 export type {
 	CheckoutAttemptView,
 	CheckoutClient,
 	CheckoutClientSnapshot,
+	CheckoutFetch,
 	CheckoutNextAction,
 	CheckoutPayInput,
 	CheckoutPayResult,
 	CheckoutPaymentOption,
 	CheckoutPaymentSelection,
+	CheckoutSessionLineItemSummary,
+	CheckoutSessionTotals,
+	CheckoutTokenKind,
 	CheckoutTransport,
+	CreateCheckoutClientInput,
+	CreateHttpCheckoutTransportInput,
 	MobileMoneyAttemptStage,
 	MobileMoneyAttemptView,
 	MobileMoneyNetworkOption,
@@ -575,11 +585,33 @@ export function Checkout({
 	onCurrencyChange,
 	currencySwitchErrorMessage = CHECKOUT_DEFAULTS.currencySwitchFailedMessage,
 }: CheckoutProps) {
+	const clientSnapshot = useSyncExternalStore(
+		client?.subscribe ?? subscribeNothing,
+		client?.getSnapshot ?? noSnapshot,
+		client?.getSnapshot ?? noSnapshot,
+	);
+	const serverDisplay = useMemo(
+		() =>
+			client && clientSnapshot?.totals
+				? checkoutTotalsDisplay(clientSnapshot.totals)
+				: null,
+		[client, clientSnapshot?.totals],
+	);
+	const displayFormat = serverDisplay?.format ?? format;
+	const displayPrice = serverDisplay ? serverDisplay.price : price;
+	const displayTotal = serverDisplay ? serverDisplay.total : total;
+	const displayItems: CheckoutLineItem[] =
+		serverDisplay && serverDisplay.items.length > 0
+			? serverDisplay.items
+			: items;
+	const displaySummary: CheckoutSummaryRow[] = serverDisplay
+		? serverDisplay.summary
+		: summary;
 	const money = (value: ReactNode | number) =>
 		typeof value === "number" ? (
 			<AnimatedNumber
 				value={value}
-				format={format}
+				format={displayFormat}
 				locales={locales}
 				nonce={nonce}
 			/>
@@ -617,11 +649,6 @@ export function Checkout({
 		phoneNumber,
 		defaultPhoneNumber,
 		onPhoneNumberChange,
-	);
-	const clientSnapshot = useSyncExternalStore(
-		client?.subscribe ?? subscribeNothing,
-		client?.getSnapshot ?? noSnapshot,
-		client?.getSnapshot ?? noSnapshot,
 	);
 	const clientOptions = clientSnapshot?.options;
 	const clientMethods = useMemo(
@@ -705,26 +732,52 @@ export function Checkout({
 		key: string;
 		input: Omit<CheckoutPayInput, "idempotencyKey">;
 	} | null>(null);
+	const clientPayController = useRef<AbortController | null>(null);
+	const clientUnmounted = useRef(false);
+	const handledMobileAttemptId = useRef<string | null>(null);
 	const stopClientPoll = useRef<(() => void) | null>(null);
 	const [clientReference, setClientReference] = useState<string | null>(null);
-	useEffect(() => () => stopClientPoll.current?.(), []);
+	useEffect(() => {
+		clientUnmounted.current = false;
+		return () => {
+			clientUnmounted.current = true;
+			clientPayController.current?.abort();
+			clientPayController.current = null;
+			stopClientPoll.current?.();
+			stopClientPoll.current = null;
+		};
+	}, []);
+	useEffect(() => {
+		clientPay.current = null;
+	}, [phone, selectedNetwork?.id, selectedMethod.id, sessionCurrency]);
 	const submitClientPay = (attempt: {
 		key: string;
 		input: Omit<CheckoutPayInput, "idempotencyKey">;
 	}) => {
 		if (!client) return;
+		clientPayController.current?.abort();
+		const controller = new AbortController();
+		clientPayController.current = controller;
 		sendFlow({ type: "HOST_PROCESSING" });
 		client.transport
-			.pay(
-				{ ...attempt.input, idempotencyKey: attempt.key },
-				new AbortController().signal,
-			)
+			.pay({ ...attempt.input, idempotencyKey: attempt.key }, controller.signal)
 			.then(
-				() => {
+				(result) => {
+					if (controller.signal.aborted || clientUnmounted.current) return;
+					if (result.nextAction.type === "complete") {
+						clientPay.current = null;
+						stopClientPoll.current?.();
+						stopClientPoll.current = null;
+						sendFlow({ type: "HOST_SUCCEEDED" });
+						return;
+					}
 					stopClientPoll.current?.();
 					stopClientPoll.current = client.pollAttempt();
 				},
-				() => sendFlow({ type: "HOST_FAILED" }),
+				() => {
+					if (controller.signal.aborted || clientUnmounted.current) return;
+					sendFlow({ type: "HOST_FAILED" });
+				},
 			);
 	};
 	const [flowSnapshot, sendFlow] = useMachineActor(
@@ -735,8 +788,12 @@ export function Checkout({
 		}),
 		(event) => {
 			if (event.type === "retry") {
-				if (client && clientPay.current) {
-					submitClientPay(clientPay.current);
+				if (client) {
+					if (clientPay.current) {
+						submitClientPay(clientPay.current);
+					} else {
+						submitCurrentForm();
+					}
 					return;
 				}
 				onRetry?.();
@@ -744,21 +801,31 @@ export function Checkout({
 			}
 			setPaidWith(selectedNetwork?.label ?? selectedMethod.label);
 			if (client && event.request.network) {
-				clientPay.current = {
-					key: newIdempotencyKey(),
-					input: {
-						selection: {
-							type: "mobile_money",
-							network: event.request.network,
-							channel: "prompt",
-							phone: event.request.phoneNumber,
-						},
-						customer: {
-							email: event.request.email,
-							firstName: event.request.firstName,
-							lastName: event.request.lastName,
-						},
+				const nextInput: Omit<CheckoutPayInput, "idempotencyKey"> = {
+					selection: {
+						type: "mobile_money",
+						network: event.request.network,
+						channel: "prompt",
+						phone: event.request.phoneNumber,
 					},
+					customer: {
+						email: event.request.email,
+						firstName: event.request.firstName,
+						lastName: event.request.lastName,
+					},
+				};
+				const prev = clientPay.current;
+				const sameRequest =
+					prev !== null &&
+					prev.input.selection.type === "mobile_money" &&
+					prev.input.selection.network === event.request.network &&
+					prev.input.selection.phone === event.request.phoneNumber &&
+					prev.input.customer?.email === event.request.email &&
+					prev.input.customer?.firstName === event.request.firstName &&
+					prev.input.customer?.lastName === event.request.lastName;
+				clientPay.current = {
+					key: sameRequest ? prev.key : newIdempotencyKey(),
+					input: nextInput,
 				};
 				submitClientPay(clientPay.current);
 				return;
@@ -776,6 +843,9 @@ export function Checkout({
 	useEffect(() => {
 		if (!mobileAttempt || !clientPay.current) return;
 		if (mobileAttempt.stage === "awaiting_approval") return;
+		if (handledMobileAttemptId.current === mobileAttempt.id) return;
+		handledMobileAttemptId.current = mobileAttempt.id;
+		clientPay.current = null;
 		stopClientPoll.current?.();
 		stopClientPoll.current = null;
 		if (mobileAttempt.stage === "succeeded") {
@@ -900,8 +970,7 @@ export function Checkout({
 			? CHECKOUT_DEFAULTS.subscriptionSuccessTitle
 			: CHECKOUT_DEFAULTS.paymentSuccessTitle);
 
-	function handleSubmit(event: FormEvent<HTMLFormElement>) {
-		event.preventDefault();
+	function submitCurrentForm() {
 		if (locked || stablecoinSelected || switchingTo !== null) return;
 		const values = {
 			email: emailValue,
@@ -938,6 +1007,11 @@ export function Checkout({
 				network: selectedNetwork?.id ?? null,
 			}),
 		});
+	}
+
+	function handleSubmit(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		submitCurrentForm();
 	}
 
 	function validateContact(): CheckoutPayInput["customer"] | null {
@@ -1245,8 +1319,8 @@ export function Checkout({
 		</div>
 	) : null;
 
-	const discountAt = checkoutDiscountRowIndex(summary);
-	const rows = summary.map((row, index) => (
+	const discountAt = checkoutDiscountRowIndex(displaySummary);
+	const rows = displaySummary.map((row, index) => (
 		<div
 			key={index}
 			className="senly-checkout__row"
@@ -1337,7 +1411,9 @@ export function Checkout({
 
 					<div
 						className="senly-checkout__summary"
-						data-thumbs={items.some((item) => item.image) ? "" : undefined}
+						data-thumbs={
+							displayItems.some((item) => item.image) ? "" : undefined
+						}
 					>
 						<div className="senly-checkout__headline">
 							<h2 id={titleId} className="senly-checkout__title">
@@ -1345,7 +1421,7 @@ export function Checkout({
 							</h2>
 							<p className="senly-checkout__price">
 								<span className="senly-checkout__price-value">
-									{money(price)}
+									{money(displayPrice)}
 								</span>
 								{priceNote ? (
 									<span className="senly-checkout__price-note">
@@ -1360,9 +1436,9 @@ export function Checkout({
 							) : null}
 						</div>
 
-						{items.length > 0 ? (
+						{displayItems.length > 0 ? (
 							<ul className="senly-checkout__items">
-								{items.map((item, index) => (
+								{displayItems.map((item, index) => (
 									<li key={index} className="senly-checkout__item">
 										{item.image ? (
 											<span className="senly-checkout__thumb">
@@ -1393,7 +1469,7 @@ export function Checkout({
 							</ul>
 						) : null}
 
-						{summary.length > 0 || discountBlock ? (
+						{displaySummary.length > 0 || discountBlock ? (
 							<div className="senly-checkout__totals">
 								{rowsBefore.length > 0 ? (
 									<dl className="senly-checkout__rows">{rowsBefore}</dl>
@@ -1711,13 +1787,16 @@ export function Checkout({
 												<span aria-hidden="true">
 													{showFailure ? failureText : shownFailure}
 												</span>
-												{onRetry ? (
+												{onRetry || client ? (
 													<button
 														type="button"
 														className="senly-checkout__retry"
 														onClick={() => {
 															setErrors(NO_CHECKOUT_FIELD_ERRORS);
-															sendFlow({ type: "RETRY", hostRetries: true });
+															sendFlow({
+																type: "RETRY",
+																hostRetries: Boolean(onRetry || client),
+															});
 														}}
 													>
 														{retryLabel}
@@ -1786,7 +1865,7 @@ export function Checkout({
 								<dl className="senly-checkout__details">
 									<div className="senly-checkout__detail">
 										<dt>{amountPaidLabel}</dt>
-										<dd>{money(total)}</dd>
+										<dd>{money(displayTotal)}</dd>
 									</div>
 									<div className="senly-checkout__detail">
 										<dt>{CHECKOUT_DEFAULTS.paidWithLabel}</dt>

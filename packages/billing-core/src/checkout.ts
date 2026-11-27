@@ -1,5 +1,7 @@
-import { KENYAN_PHONE_MESSAGE } from "@senly/shared";
+import { currencyExponent, KENYAN_PHONE_MESSAGE } from "@senly/shared";
 
+import type { CheckoutSessionTotals } from "./checkout-client";
+import type { AnimatedNumberFormat } from "./format";
 import {
 	maskPhone,
 	mobileMoneyPhoneNumber,
@@ -274,6 +276,68 @@ export function checkoutDiscountRowIndex<Node>(
 ): number {
 	const totalIndex = summary.findIndex((row) => row.emphasis);
 	return totalIndex === -1 ? summary.length : totalIndex;
+}
+
+/** Converts minor units to major units for display using the currency's ISO exponent. */
+export function checkoutMajorAmount(amount: number, currency: string): number {
+	const digits = currencyExponent(currency);
+	return digits === 0 ? amount : amount / 10 ** digits;
+}
+
+/** Number format displaying a currency code alongside its standard fraction digits. */
+export function checkoutCurrencyFormat(currency: string): AnimatedNumberFormat {
+	const digits = currencyExponent(currency);
+	return {
+		style: "currency",
+		currency,
+		currencyDisplay: "code",
+		minimumFractionDigits: digits,
+		maximumFractionDigits: digits,
+	};
+}
+
+export type CheckoutTotalsDisplay = {
+	format: AnimatedNumberFormat;
+	price: number;
+	total: number;
+	items: CheckoutLineItem<string>[];
+	summary: CheckoutSummaryRow<string>[];
+};
+
+/** Derives server-authoritative order display values from a client totals snapshot. */
+export function checkoutTotalsDisplay(
+	totals: CheckoutSessionTotals,
+): CheckoutTotalsDisplay {
+	const { currency } = totals;
+	const major = (minor: number) => checkoutMajorAmount(minor, currency);
+	const items: CheckoutLineItem<string>[] = (totals.lineItems ?? []).map(
+		(line) => ({
+			name: line.description,
+			quantity: line.quantity,
+			amount: major(line.amount),
+		}),
+	);
+	const summary: CheckoutSummaryRow<string>[] = [
+		{ label: "Subtotal", value: major(totals.subtotal) },
+	];
+	if (totals.discount > 0) {
+		summary.push({
+			label: CHECKOUT_DEFAULTS.discountRowLabel,
+			value: -major(totals.discount),
+		});
+	}
+	if (totals.tax > 0) {
+		summary.push({ label: "Tax", value: major(totals.tax) });
+	}
+	summary.push({ label: "Total", value: major(totals.total), emphasis: true });
+	const total = major(totals.total);
+	return {
+		format: checkoutCurrencyFormat(currency),
+		price: total,
+		total,
+		items,
+		summary,
+	};
 }
 
 /** True when keyboard focus is on nothing, on `<body>`, or inside `form`, so the receipt heading should take it. */

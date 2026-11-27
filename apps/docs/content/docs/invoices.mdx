@@ -65,11 +65,11 @@ curl -o INV-000001-receipt.pdf http://localhost:3000/api/billing/pay/<token>/rec
 - The payments table lists each M-PESA receipt number.
 - The payment received email, sent once when an invoice is paid, links to the receipt.
 
-| Code                       | Status | Meaning                                                                                                  |
-| -------------------------- | ------ | -------------------------------------------------------------------------------------------------------- |
-| `PAYMENT_LINK_NOT_FOUND`   | 404    | No invoice matches the token.                                                                            |
-| `RECEIPT_NOT_AVAILABLE`    | 409    | The invoice is open or uncollectible and not paid yet. `GET /pay/:token/status` reports when it is paid. |
-| `PAYMENT_LINK_UNAVAILABLE` | 410    | The invoice is void or a draft. `context.reason` names which one.                                        |
+| Code                       | Status | Meaning                                                                                                   |
+| -------------------------- | ------ | --------------------------------------------------------------------------------------------------------- |
+| `PAYMENT_LINK_NOT_FOUND`   | 404    | No invoice matches the token.                                                                             |
+| `RECEIPT_NOT_AVAILABLE`    | 409    | The invoice is open or uncollectible and not paid yet. `GET /pay/:token/attempt` reports when it is paid. |
+| `PAYMENT_LINK_UNAVAILABLE` | 410    | The invoice is void or a draft. `context.reason` names which one.                                         |
 
 ## Seller details
 
