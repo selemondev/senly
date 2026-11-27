@@ -1,7 +1,11 @@
 export type {
 	AnimatedNumberFormat,
+	CustomerPortalBalance,
+	CustomerPortalBalanceLine,
+	CustomerPortalBalancesInput,
 	CustomerPortalBillingDetails,
 	CustomerPortalCustomer,
+	CustomerPortalInvoiceCheckout,
 	CustomerPortalInvoiceStatus,
 	CustomerPortalLabels,
 	CustomerPortalSection,

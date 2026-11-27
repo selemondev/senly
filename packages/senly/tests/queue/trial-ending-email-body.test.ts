@@ -17,7 +17,7 @@ const trialEnding = (data: Record<string, unknown>) =>
 	);
 
 describe("subscription.trial_ending email", () => {
-	test("names the M-PESA prompt amount for a subscription that charges automatically", () => {
+	test("names the payment request amount for a subscription that charges automatically", () => {
 		const content = trialEnding({
 			amount_due: 150_000,
 			charges_automatically: true,
@@ -25,7 +25,19 @@ describe("subscription.trial_ending email", () => {
 
 		expect(content.subject).toBe("Trial ends on 16 October 2026");
 		expect(content.text).toBe(
-			"The trial ends on 16 October 2026. An M-PESA prompt for KES 1,500.00 arrives that day.",
+			"The trial ends on 16 October 2026. A payment request for KES 1,500.00 arrives that day.",
+		);
+	});
+
+	test("formats non-KES trial ending amounts with formatMoney", () => {
+		const content = trialEnding({
+			amount_due: 2_500,
+			currency: "USD",
+			charges_automatically: true,
+		});
+
+		expect(content.text).toBe(
+			"The trial ends on 16 October 2026. A payment request for USD 25.00 arrives that day.",
 		);
 	});
 

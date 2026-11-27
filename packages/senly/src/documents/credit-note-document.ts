@@ -138,7 +138,8 @@ export const layoutCreditNoteDocument = (
 	}
 
 	y -= 14;
-	text(`${money(creditNote.amount)} credited`, LEFT, 13, "bold");
+	const currency = creditNote.currency ?? invoice.currency;
+	text(`${money(creditNote.amount, currency)} credited`, LEFT, 13, "bold");
 	y -= 28;
 
 	tableHeader();
@@ -157,7 +158,7 @@ export const layoutCreditNoteDocument = (
 	for (const line of lines) {
 		const rows = wrap(line.description, DESCRIPTION_WIDTH, BODY, "regular");
 		ensure(rows.length * ROW, true);
-		right(money(line.amount), RIGHT);
+		right(money(line.amount, currency), RIGHT);
 		for (const row of rows) {
 			text(row, LEFT);
 			y -= ROW;
@@ -168,10 +169,10 @@ export const layoutCreditNoteDocument = (
 	y -= ROW + 2;
 
 	const totals: [string, string, PdfFont][] = [
-		["Credit total", money(creditNote.amount), "bold"],
+		["Credit total", money(creditNote.amount, currency), "bold"],
 	];
 	if (creditNote.tax > 0) {
-		totals.push(["VAT included", money(creditNote.tax), "regular"]);
+		totals.push(["VAT included", money(creditNote.tax, currency), "regular"]);
 	}
 	for (const [label, value, font] of totals) {
 		ensure(ROW);

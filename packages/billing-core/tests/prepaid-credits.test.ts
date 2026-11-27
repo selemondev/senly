@@ -221,4 +221,16 @@ describe("createPrepaidMoneyFormat", () => {
 		expect(formatMoney(1234)).toBe("1,234");
 		expect(currency).toBeUndefined();
 	});
+
+	it("formats minor-unit packs with formatMoney when currency is given", () => {
+		const fmt = createPrepaidMoneyFormat(undefined, undefined, "KES");
+		expect(fmt.formatMoney(150_000)).toBe("KES 1,500.00");
+		expect(fmt.displayAmount(150_000)).toBe(1500);
+		expect(fmt.currency).toBe("KES");
+		expect(parsePrepaidAmount("1,500", "KES")).toBe(150_000);
+		expect(initialPrepaidCustomAmount([50_000], 150_000, "KES")).toBe("1500");
+		expect(
+			prepaidSelectedAmount(PREPAID_CUSTOM_AMOUNT, "1,500.50", "KES"),
+		).toBe(150_050);
+	});
 });

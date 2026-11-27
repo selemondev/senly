@@ -19,6 +19,13 @@ import {
 } from "@/core/api/routes/pay/buyer-views";
 import { renderCreditNoteDocument } from "@/core/documents/credit-note-document";
 import { renderInvoiceDocument } from "@/core/documents/invoice-document";
+import type {
+	NextActionBody,
+	PaymentProviderAdapter,
+	ProviderAsset,
+	ProviderNetwork,
+} from "@/core/payments/contract";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { initializeRedis, resetRedis } from "@/core/redis";
 import type { CreditNoteResponse, InvoiceResponse } from "@/core/schemas";
 import type {
@@ -26,6 +33,7 @@ import type {
 	PaymentContext,
 } from "@/core/types/context";
 import type { RedisClient } from "@/core/types/redis";
+import { createTestDarajaAdapter } from "@/test-support/daraja";
 import {
 	asInternalAdapter,
 	fakeTransactionAdapter,
@@ -143,8 +151,29 @@ type PayAttemptEnvelope = {
 	payment_attempt: { id: string };
 };
 
+type FakePreparedAttempt = {
+	provider?: string;
+	network?: string;
+	flow?: string;
+	asset_id?: string;
+	asset_symbol?: string;
+	asset_decimals?: number;
+	asset_unit?: string;
+	asset_amount?: bigint;
+	account?: string;
+	next_action?: NextActionBody | null;
+};
+
+type FakePaymentMethodPayer = {
+	id: string;
+	customer_id: string | null;
+	provider: string;
+	payer: { type: "phone" | "address"; value: string; display: string } | null;
+	deleted_at: number | null;
+};
+
 type ErrorCodeEnvelope = {
-	error: { code: string };
+	error: { code: string; message: string };
 };
 
 type RoutedEndpoint = {
@@ -196,13 +225,17 @@ class BuyerRouteFakeStore {
 	sessions = new Map<string, FakeSessionRow>();
 	invoices = new Map<string, FakeInvoiceRow>();
 	paymentIntents = new Map<string, FakePaymentIntentRow>();
+	paymentMethods = new Map<string, FakePaymentMethodPayer>();
 	prices = new Map<string, FakePriceRow>();
 	testClocks = new Map<string, { id: string; frozen_time: number }>();
 	priceCurrencyOptions: Array<{ price_id: string; currency: Currency }> = [];
 	sessionCurrencyOverride = new Map<string, Currency>();
 	queuedJobs: QueuedJob[] = [];
 	seq = 0;
-	onConfirm?: (intentId: string) => Promise<void>;
+	onConfirm?: (
+		intentId: string,
+		prepared?: FakePreparedAttempt,
+	) => Promise<void>;
 
 	constructor() {
 		const createdAt = Math.floor(Date.now() / 1000);
@@ -379,6 +412,14 @@ class BuyerRouteFakeStore {
 		return this.paymentIntents.get(id) ?? null;
 	}
 
+	async findPaymentMethodById(id: string) {
+		return this.paymentMethods.get(id) ?? null;
+	}
+
+	async findPaymentMethodPayer(id: string) {
+		return this.paymentMethods.get(id) ?? null;
+	}
+
 	async findPaymentIntentsByInvoice(invoiceId: string) {
 		return [...this.paymentIntents.values()].filter(
 			(intent) => intent.invoice_id === invoiceId,
@@ -421,7 +462,11 @@ class BuyerRouteFakeStore {
 		return updated;
 	}
 
-	async confirmPaymentIntent(id: string) {
+	async confirmPaymentIntent(
+		id: string,
+		_version?: string,
+		options?: { prepared?: FakePreparedAttempt },
+	) {
 		const intent = this.paymentIntents.get(id);
 		if (!intent) return null;
 		const confirmed: FakePaymentIntentRow = {
@@ -429,7 +474,7 @@ class BuyerRouteFakeStore {
 			status: PaymentIntentStatus.PROCESSING,
 		};
 		this.paymentIntents.set(id, confirmed);
-		await this.onConfirm?.(id);
+		await this.onConfirm?.(id, options?.prepared);
 		return confirmed;
 	}
 
@@ -496,7 +541,38 @@ beforeEach(() => {
 		withInitiationClaim(store),
 		BuyerRouteFakeStore.prototype,
 	);
-	claimStore.onConfirm = async (intentId: string) => {
+	claimStore.onConfirm = async (intentId: string, prepared) => {
+		if (prepared?.flow === "PAYER_TRANSFER") {
+			await claimStore.createPaymentAttempt({
+				payment_intent_id: intentId,
+				provider: String(prepared.provider ?? "evm"),
+				network: String(prepared.network ?? "base"),
+				flow: "PAYER_TRANSFER",
+				status: "PENDING",
+				amount: store.paymentIntents.get(intentId)?.amount ?? 150_000,
+				currency: store.paymentIntents.get(intentId)?.currency ?? Currency.USD,
+				asset_id: String(prepared.asset_id ?? "usdc"),
+				asset_symbol: String(prepared.asset_symbol ?? "USDC"),
+				asset_decimals: Number(prepared.asset_decimals ?? 6),
+				asset_unit: String(prepared.asset_unit ?? "USD"),
+				asset_amount: prepared.asset_amount ?? 1_000_000n,
+				account: String(prepared.account ?? ""),
+				next_action:
+					prepared.next_action?.type === "send_transfer"
+						? {
+								type: "send_transfer",
+								network: prepared.next_action.network,
+								asset_id: prepared.next_action.assetId,
+								recipient: prepared.next_action.recipient,
+								amount: prepared.next_action.amount.toString(),
+								payment_uri: prepared.next_action.paymentUri,
+								reference: prepared.next_action.reference,
+								expires_at: null,
+							}
+						: null,
+			});
+			return;
+		}
 		await claimStore.openStkRound(intentId);
 	};
 
@@ -1210,5 +1286,517 @@ describe("buyer token routes and checkout client end-to-end", () => {
 		expect(creditNotePdf).toContain("(07••••5678)");
 		expect(creditNotePdf).not.toContain(CUSTOMER_EMAIL);
 		expect(creditNotePdf).not.toContain("712345678");
+	});
+
+	test("GET /pay/:token omits phone fields and payer.value, carries currency beside every amount, includes payments, and sets Cache-Control: no-store", async () => {
+		const settledIntent = await store.createPaymentIntent({
+			invoice_id: "in_invoice_1",
+			status: PaymentIntentStatus.SUCCEEDED,
+			amount: 50_000,
+			currency: Currency.KES,
+			phone_number: BUYER_PHONE,
+		});
+		claimStore.paymentAttempts.push(
+			partialFake<PaymentAttemptRecord>({
+				id: "pat_settled_1",
+				payment_intent_id: settledIntent.id,
+				provider: "DARAJA",
+				network: "mpesa",
+				flow: "PUSH_PROMPT",
+				status: "SUCCEEDED",
+				payer_type: "phone",
+				payer_identifier: BUYER_PHONE,
+				raw: { provider_receipt_number: "SGH7X2K9QZ" },
+			}),
+		);
+
+		const res = await handler(new Request(`${BASE}/pay/${INVOICE_TOKEN}`));
+		expect(res.status).toBe(200);
+		expect(res.headers.get("Cache-Control")).toContain("no-store");
+		const text = await res.text();
+		expect(text).not.toContain("712345678");
+		expect(text).not.toContain("phone_number");
+		expect(text).not.toContain("customer_phone");
+		expect(text).not.toContain("payer_phone_number");
+		expect(text).not.toContain('"payer"');
+
+		expect(JSON.parse(text)).toEqual({
+			object: "payment_link",
+			invoice_number: "INV-000001",
+			amount_due: 150_000,
+			currency: "KES",
+			status: "OPEN",
+			merchant: { name: "Acme" },
+			payments: [
+				{
+					text: "M-PESA SGH7X2K9QZ",
+					amount: 50_000,
+					currency: "KES",
+					paid_at: null,
+				},
+			],
+		});
+	});
+
+	test("POST /pay/:token answers unknown network and unknown stream as unavailable method (4xx, never 500)", async () => {
+		const unknownMobileRes = await handler(
+			new Request(`${BASE}/pay/${INVOICE_TOKEN}`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					payment_method: {
+						type: "mobile_money",
+						network: "unknown_net",
+						phone: BUYER_PHONE,
+					},
+				}),
+			}),
+		);
+		expect(unknownMobileRes.status).toBe(400);
+		expect(unknownMobileRes.headers.get("Cache-Control")).toContain("no-store");
+		// SAFETY: status 400 responses from the router follow the error envelope containing error.code.
+		const unknownMobileJson =
+			(await unknownMobileRes.json()) as ErrorCodeEnvelope;
+		expect(unknownMobileJson.error.code).toBe("PAYMENT_METHOD_INACTIVE");
+
+		const unknownStablecoinRes = await handler(
+			new Request(`${BASE}/pay/${INVOICE_TOKEN}`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					payment_method: {
+						type: "stablecoin",
+						network: "unknown_chain",
+						asset: "USDC",
+					},
+				}),
+			}),
+		);
+		expect(unknownStablecoinRes.status).toBe(400);
+		expect(unknownStablecoinRes.headers.get("Cache-Control")).toContain(
+			"no-store",
+		);
+		// SAFETY: status 400 responses from the router follow the error envelope containing error.code.
+		const unknownStablecoinJson =
+			(await unknownStablecoinRes.json()) as ErrorCodeEnvelope;
+		expect(unknownStablecoinJson.error.code).toBe("PAYMENT_METHOD_INACTIVE");
+
+		const usdcAsset: ProviderAsset = {
+			id: "usdc",
+			symbol: "USDC",
+			decimals: 6,
+			unit: "USD",
+			step: 1n,
+			min: 1n,
+			max: 1_000_000_000n,
+		};
+		const brokenStreamNetwork: ProviderNetwork = {
+			id: "orphan_chain",
+			slug: "orphan_chain",
+			name: "Orphan Chain",
+			family: "evm",
+			methodType: "stablecoin",
+			flow: "PAYER_TRANSFER",
+			testnet: false,
+			payer: { type: "address" },
+			accounts: [],
+			assets: [usdcAsset],
+			acceptsUnsolicited: false,
+			expectedWaitSeconds: { min: 10, max: 60 },
+			explorerName: null,
+			explorerTxTemplate: null,
+			window: {
+				expiresAfterMs: 900_000,
+				minExpiresAfterMs: 60_000,
+				watchGraceMs: 60_000,
+				minWatchGraceMs: 10_000,
+			},
+		};
+		const brokenStreamAdapter: PaymentProviderAdapter = {
+			id: "ORPHAN_EVM",
+			describe: () => ({
+				networks: [brokenStreamNetwork],
+				refunds: "none",
+				partialRefunds: false,
+				timing: {
+					checksAfterMs: [],
+					checkEveryMs: 10_000,
+					hintChecksAfterMs: [],
+					unknownOutcomeFailAfterMs: null,
+					silentQueryAfterMs: null,
+					promptExpiresAfterMs: null,
+					promptWatchAfterMs: null,
+					receiptChecksAfterMs: {},
+				},
+			}),
+			collect: {
+				normalizePayer: () => null,
+				prepare: () => ({ kind: "refused", code: "UNSUPPORTED" }),
+				send: async () => ({ kind: "started", providerReference: "x" }),
+				query: async () => ({ status: "pending", raw: null }),
+				lookup: async () => ({ status: "not_found" }),
+			},
+			inbound: { routes: {}, verify: async () => "trusted" },
+			observe: {
+				streams: () => [],
+				head: async () => ({
+					position: { order: 0n, token: "0" },
+					headTime: new Date(),
+					latestTime: null,
+				}),
+				scan: async () => ({
+					facts: [],
+					dropped: [],
+					next: { order: 0n, token: "0" },
+					nextTime: null,
+				}),
+			},
+			errors: {
+				codes: {
+					collect: new Map(),
+					refund: new Map(),
+					payout: new Map(),
+					balance: new Map(),
+				},
+				fallback: "provider_error",
+			},
+			check: async () => ({
+				outcome: "passed",
+				code: null,
+				results: [],
+				latestTime: null,
+			}),
+		};
+		store.invoices.get(INVOICE_TOKEN)!.currency = Currency.USD;
+		context.paymentRegistry = new ProviderRegistry()
+			.register(createTestDarajaAdapter())
+			.register(brokenStreamAdapter);
+		handler = router(context, { routeServerOnly: "all" }).handler;
+
+		const unknownStreamRes = await handler(
+			new Request(`${BASE}/pay/${INVOICE_TOKEN}`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					payment_method: {
+						type: "stablecoin",
+						network: "orphan_chain",
+						asset: "USDC",
+					},
+				}),
+			}),
+		);
+		expect(unknownStreamRes.status).toBe(400);
+		expect(unknownStreamRes.headers.get("Cache-Control")).toContain("no-store");
+		// SAFETY: status 400 responses from the router follow the error envelope containing error.code.
+		const unknownStreamJson =
+			(await unknownStreamRes.json()) as ErrorCodeEnvelope;
+		expect(unknownStreamJson.error.code).toBe("PAYMENT_NETWORK_UNAVAILABLE");
+	});
+
+	test("POST /pay/:token answers malformed selection payloads with 400 unavailable method, never 500", async () => {
+		const malformedBodies = [
+			{ selection: null },
+			{ selection: "bad" },
+			{ selection: { id: 123 } },
+			{ selection: { type: "mobile_money", network: "mpesa" } },
+		];
+		for (const payload of malformedBodies) {
+			const res = await handler(
+				new Request(`${BASE}/pay/${INVOICE_TOKEN}`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(payload),
+				}),
+			);
+			expect(res.status).toBe(400);
+			expect(res.headers.get("Cache-Control")).toContain("no-store");
+			// SAFETY: status 400 responses from the router follow the error envelope containing error.code.
+			const json = (await res.json()) as ErrorCodeEnvelope;
+			expect(json.error.code).toBe("PAYMENT_METHOD_INACTIVE");
+		}
+	});
+
+	test("POST /pay/:token refuses another customer's saved method and detached saved methods with a uniform buyer-safe 404 containing no customer id", async () => {
+		store.paymentMethods.set("pm_other_customer", {
+			id: "pm_other_customer",
+			customer_id: "cus_someone_else",
+			provider: "DARAJA",
+			payer: { type: "phone", value: BUYER_PHONE, display: "07••••5678" },
+			deleted_at: null,
+		});
+		store.paymentMethods.set("pm_detached", {
+			id: "pm_detached",
+			customer_id: null,
+			provider: "DARAJA",
+			payer: { type: "phone", value: BUYER_PHONE, display: "07••••5678" },
+			deleted_at: null,
+		});
+
+		const results: Array<{ status: number; code: string; message: string }> =
+			[];
+		for (const id of ["pm_missing", "pm_other_customer", "pm_detached"]) {
+			const res = await handler(
+				new Request(`${BASE}/pay/${INVOICE_TOKEN}`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ payment_method: { id } }),
+				}),
+			);
+			expect(res.status).toBe(404);
+			expect(res.headers.get("Cache-Control")).toContain("no-store");
+			const text = await res.text();
+			expect(text).not.toContain("cus_");
+			expect(text).not.toContain(id);
+			// SAFETY: status 404 responses from the router follow the error envelope containing error.code and error.message.
+			const parsed = JSON.parse(text) as ErrorCodeEnvelope;
+			results.push({
+				status: res.status,
+				code: parsed.error.code,
+				message: parsed.error.message,
+			});
+		}
+
+		expect(results[0]).toEqual(results[1]);
+		expect(results[1]).toEqual(results[2]);
+		expect(results[0]?.code).toBe("PAYMENT_METHOD_NOT_FOUND");
+	});
+
+	test("POST /pay/:token prepares once without queueing a phone prompt for PAYER_TRANSFER, refuses to cancel an in-flight prompt, and pays with saved method { id }", async () => {
+		const usdcAsset: ProviderAsset = {
+			id: "usdc",
+			symbol: "USDC",
+			decimals: 6,
+			unit: "USD",
+			step: 1n,
+			min: 1n,
+			max: 1_000_000_000n,
+		};
+		const baseNetwork: ProviderNetwork = {
+			id: "base",
+			slug: "base",
+			name: "Base",
+			family: "evm",
+			methodType: "stablecoin",
+			flow: "PAYER_TRANSFER",
+			testnet: false,
+			payer: { type: "address" },
+			accounts: [],
+			assets: [usdcAsset],
+			acceptsUnsolicited: false,
+			expectedWaitSeconds: { min: 10, max: 60 },
+			explorerName: "Basescan",
+			explorerTxTemplate: "https://basescan.org/tx/{tx}",
+			window: {
+				expiresAfterMs: 900_000,
+				minExpiresAfterMs: 60_000,
+				watchGraceMs: 60_000,
+				minWatchGraceMs: 10_000,
+			},
+		};
+		let prepareCalls = 0;
+		const depositAddress = "0x8ba1f109551bD432803012645Ac136ddd64DBA72";
+		const depositUri = `ethereum:${depositAddress}?value=25000000`;
+		const evmAdapter: PaymentProviderAdapter = {
+			id: "EVM",
+			describe: () => ({
+				networks: [baseNetwork],
+				refunds: "none",
+				partialRefunds: false,
+				timing: {
+					checksAfterMs: [],
+					checkEveryMs: 10_000,
+					hintChecksAfterMs: [],
+					unknownOutcomeFailAfterMs: null,
+					silentQueryAfterMs: null,
+					promptExpiresAfterMs: null,
+					promptWatchAfterMs: null,
+					receiptChecksAfterMs: {},
+				},
+			}),
+			collect: {
+				normalizePayer: () => null,
+				prepare: ({ expectedAmount }) => {
+					prepareCalls += 1;
+					return {
+						kind: "prepared",
+						amount: expectedAmount,
+						account: depositAddress,
+						matchKeys: [],
+						nextAction: {
+							type: "send_transfer",
+							network: "base",
+							assetId: "usdc",
+							recipient: depositAddress,
+							amount: expectedAmount,
+							paymentUri: depositUri,
+							reference: null,
+						},
+					};
+				},
+				send: async () => ({ kind: "started", providerReference: "x" }),
+				query: async () => ({ status: "pending", raw: null }),
+				lookup: async () => ({ status: "not_found" }),
+			},
+			inbound: { routes: {}, verify: async () => "trusted" },
+			observe: {
+				streams: () => [
+					{
+						id: "base-usdc",
+						network: "base",
+						activeEveryMs: 10_000,
+						idleEveryMs: 60_000,
+						historyMs: null,
+					},
+				],
+				head: async () => ({
+					position: { order: 0n, token: "0" },
+					headTime: new Date(),
+					latestTime: null,
+				}),
+				scan: async () => ({
+					facts: [],
+					dropped: [],
+					next: { order: 0n, token: "0" },
+					nextTime: null,
+				}),
+			},
+			errors: {
+				codes: {
+					collect: new Map(),
+					refund: new Map(),
+					payout: new Map(),
+					balance: new Map(),
+				},
+				fallback: "provider_error",
+			},
+			check: async () => ({
+				outcome: "passed",
+				code: null,
+				results: [],
+				latestTime: null,
+			}),
+		};
+
+		const usdToken = "pay_usd_transfer_token";
+		store.invoices.set(usdToken, {
+			...store.invoices.get(INVOICE_TOKEN)!,
+			id: "in_invoice_usd",
+			number: "INV-000002",
+			currency: Currency.USD,
+			amount_due: 2_500,
+			payment_token: usdToken,
+		});
+		const transferContext = {
+			...context,
+			internalQueues: undefined,
+			paymentRegistry: new ProviderRegistry()
+				.register(createTestDarajaAdapter())
+				.register(evmAdapter),
+		};
+		const transferHandler = router(transferContext, {
+			routeServerOnly: "all",
+		}).handler;
+
+		const transferRes = await transferHandler(
+			new Request(`${BASE}/pay/${usdToken}`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					payment_method: {
+						type: "stablecoin",
+						network: "base",
+						asset: "USDC",
+					},
+				}),
+			}),
+		);
+		expect(transferRes.status).toBe(202);
+		expect(transferRes.headers.get("Cache-Control")).toContain("no-store");
+		expect(store.queuedJobs).toHaveLength(0);
+		expect(prepareCalls).toBe(1);
+		expect(await transferRes.json()).toMatchObject({
+			object: "payment_attempt",
+			status: "pending",
+			payment_attempt: {
+				type: "stablecoin",
+				stage: "awaiting_transfer",
+				network: "base",
+				asset: "USDC",
+				address: depositAddress,
+				payment_uri: depositUri,
+			},
+		});
+
+		const inFlightToken = "pay_inflight_conflict_token";
+		const inFlightIntent = await store.createPaymentIntent({
+			invoice_id: "in_inflight_1",
+			status: PaymentIntentStatus.PROCESSING,
+			amount: 2_500,
+			currency: Currency.USD,
+			phone_number: BUYER_PHONE,
+		});
+		await claimStore.openStkRound(inFlightIntent.id);
+		await claimStore.updatePaymentAttemptStatusIfCurrent(
+			claimStore.paymentAttempts.at(-1)!.id,
+			["STARTED"],
+			{ status: "PENDING", sent_at: new Date() },
+		);
+		store.invoices.set(inFlightToken, {
+			...store.invoices.get(INVOICE_TOKEN)!,
+			id: "in_inflight_1",
+			number: "INV-000003",
+			currency: Currency.USD,
+			amount_due: 2_500,
+			payment_intent_id: inFlightIntent.id,
+			payment_token: inFlightToken,
+		});
+		const conflictRes = await transferHandler(
+			new Request(`${BASE}/pay/${inFlightToken}`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					payment_method: {
+						type: "stablecoin",
+						network: "base",
+						asset: "USDC",
+					},
+				}),
+			}),
+		);
+		expect(conflictRes.status).toBe(409);
+		// SAFETY: status 409 responses from the router follow the error envelope containing error.code.
+		const conflictJson = (await conflictRes.json()) as ErrorCodeEnvelope;
+		expect(conflictJson.error.code).toBe("PAYMENT_INTENT_ALREADY_PROCESSING");
+		expect(store.paymentIntents.get(inFlightIntent.id)?.status).toBe(
+			PaymentIntentStatus.PROCESSING,
+		);
+
+		store.paymentMethods.set("pm_saved_1", {
+			id: "pm_saved_1",
+			customer_id: "cus_secret_1",
+			provider: "DARAJA",
+			payer: { type: "phone", value: BUYER_PHONE, display: "07••••5678" },
+			deleted_at: null,
+		});
+		const client = createCheckoutClient({
+			apiURL: BASE,
+			token: INVOICE_TOKEN,
+			kind: "pay",
+			fetch: (input, init) => handler(new Request(input, init)),
+		});
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		const savedPay = await client.transport.pay(
+			{
+				selection: { id: "pm_saved_1" },
+				idempotencyKey: "idem_saved_pay_1",
+			},
+			new AbortController().signal,
+		);
+		expect(savedPay).toEqual({ nextAction: { type: "approve_on_phone" } });
+		expect(store.queuedJobs.some((job) => job.type === "attempt_send")).toBe(
+			true,
+		);
+		client.destroy();
 	});
 });

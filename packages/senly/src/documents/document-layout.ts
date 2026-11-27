@@ -1,3 +1,10 @@
+import {
+	type Currency,
+	DEFAULT_CURRENCY,
+	formatMoney,
+	money as sharedMoney,
+} from "@senly/shared";
+
 import { PAGE_HEIGHT, PAGE_WIDTH, type PdfFont, textWidth } from "./pdf";
 
 export const LEFT = 50;
@@ -15,12 +22,6 @@ export const SMALL = 8.5;
 export const ROW = 14;
 
 const MILLISECONDS_PER_SECOND = 1000;
-const MINOR_UNITS_PER_SHILLING = 100;
-
-const amountFormat = new Intl.NumberFormat("en-KE", {
-	minimumFractionDigits: 2,
-	maximumFractionDigits: 2,
-});
 
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
 
@@ -38,8 +39,10 @@ const dateFormatFor = (timeZone: string): Intl.DateTimeFormat => {
 	return format;
 };
 
-export const money = (minorUnits: number): string =>
-	`${minorUnits < 0 ? "-" : ""}KES ${amountFormat.format(Math.abs(minorUnits) / MINOR_UNITS_PER_SHILLING)}`;
+export const money = (
+	minorUnits: number,
+	currency: Currency = DEFAULT_CURRENCY,
+): string => formatMoney(sharedMoney(minorUnits, currency));
 
 export const date = (unixSeconds: number, timeZone: string): string =>
 	dateFormatFor(timeZone).format(

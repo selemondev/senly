@@ -1,5 +1,13 @@
-import { KENYAN_PHONE_MESSAGE } from "@senly/shared";
+import {
+	currencyExponent,
+	formatMoney as formatSharedMoney,
+	KENYAN_PHONE_MESSAGE,
+	money as sharedMoney,
+	parseCurrency,
+} from "@senly/shared";
 
+import { checkoutCurrencyFormat, checkoutMajorAmount } from "./checkout";
+import type { AnimatedNumberFormat } from "./format";
 import { fill, plural } from "./template";
 import { WARNING_RATIO } from "./usage";
 import { maskPhone } from "./validation";
@@ -138,11 +146,19 @@ export const defaultPrepaidCreditsLabels: PrepaidCreditsLabels = {
 	topUpStatus: { succeeded: "Completed", pending: "Pending", failed: "Failed" },
 };
 
-/** Accepts spaces and thousands commas; null unless the rest is digits with at most two decimals. */
-export function parsePrepaidAmount(value: string): number | null {
+/** Accepts spaces and thousands commas; returns minor units when `currency` is given. */
+export function parsePrepaidAmount(
+	value: string,
+	currency?: string,
+): number | null {
 	const compact = value.replace(/[\s,]/g, "");
 	if (!PREPAID_AMOUNT_PATTERN.test(compact)) return null;
-	return Number(compact);
+	const numeric = Number(compact);
+	if (!currency) return numeric;
+	const exponent = currencyExponent(currency);
+	return exponent === 0
+		? Math.round(numeric)
+		: Math.round(numeric * 10 ** exponent);
 }
 
 /** A preset `defaultAmount` selects that preset; without one the second preset starts selected. */
@@ -164,18 +180,21 @@ export function initialPrepaidAmountChoice(
 export function initialPrepaidCustomAmount(
 	presets: readonly number[],
 	defaultAmount: number | undefined,
+	currency?: string,
 ): string {
-	return defaultAmount !== undefined && !presets.includes(defaultAmount)
-		? String(defaultAmount)
-		: "";
+	if (defaultAmount === undefined || presets.includes(defaultAmount)) return "";
+	return String(
+		currency ? checkoutMajorAmount(defaultAmount, currency) : defaultAmount,
+	);
 }
 
 export function prepaidSelectedAmount(
 	choice: string,
 	customValue: string,
+	currency?: string,
 ): number | null {
 	return choice === PREPAID_CUSTOM_AMOUNT
-		? parsePrepaidAmount(customValue)
+		? parsePrepaidAmount(customValue, currency)
 		: Number(choice);
 }
 
@@ -282,17 +301,34 @@ export function prepaidApproveText(
 
 export type PrepaidMoneyFormat = {
 	formatMoney: (value: number) => string;
+	/** Converts an amount to the value shown by `AnimatedNumber` (major units when `currency` is set). */
+	displayAmount: (value: number) => number;
+	/** `AnimatedNumber` format options derived from `currency` when `format` is omitted. */
+	numberFormat: AnimatedNumberFormat | undefined;
 	/** The currency symbol the format prints, for the custom amount field's prefix. */
 	currency: string | undefined;
 };
 
 export function createPrepaidMoneyFormat(
 	locales: string | undefined,
-	format: Intl.NumberFormatOptions | undefined,
+	format: AnimatedNumberFormat | undefined,
+	currency?: string,
 ): PrepaidMoneyFormat {
+	if (currency) {
+		const code = parseCurrency(currency);
+		return {
+			formatMoney: (value) =>
+				formatSharedMoney(sharedMoney(Math.round(value), code), locales),
+			displayAmount: (value) => checkoutMajorAmount(value, code),
+			numberFormat: format ?? checkoutCurrencyFormat(code),
+			currency: code,
+		};
+	}
 	const formatter = new Intl.NumberFormat(locales, format);
 	return {
 		formatMoney: (value) => formatter.format(value),
+		displayAmount: (value) => value,
+		numberFormat: format,
 		currency: formatter
 			.formatToParts(0)
 			.find((part) => part.type === "currency")?.value,

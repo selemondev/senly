@@ -165,7 +165,7 @@ export const paymentLines = async (
 			InternalAdapter,
 			"findPaymentIntentsByInvoice" | "findLatestPaymentAttempts"
 		>;
-		networkDirectory: NetworkDirectory;
+		networkDirectory?: NetworkDirectory;
 	},
 	invoice: Pick<InvoiceResponse, "id">,
 ): Promise<PaymentLine[]> => {
@@ -174,6 +174,9 @@ export const paymentLines = async (
 	)
 		.filter((intent) => intent.status === PaymentIntentStatus.SUCCEEDED)
 		.sort((a, b) => (a.completed_at ?? 0) - (b.completed_at ?? 0));
+	if (settled.length === 0) return [];
+	const networkDirectory =
+		context.networkDirectory ?? DEFAULT_NETWORK_DIRECTORY;
 	const attempts = await context.internalAdapter.findLatestPaymentAttempts(
 		settled.map((intent) => intent.id),
 	);
@@ -181,13 +184,13 @@ export const paymentLines = async (
 		const attempt = attempts.get(intent.id);
 		const line = attempt
 			? paymentLineForAttempt(attempt, {
-					networkDirectory: context.networkDirectory,
+					networkDirectory,
 				})
 			: null;
 		const fallbackMeta = resolveNetworkMeta(
 			attempt?.provider ?? PUBLISHED_PROVIDER,
 			null,
-			{ networkDirectory: context.networkDirectory },
+			{ networkDirectory },
 		);
 		return {
 			text: line?.text ?? fallbackMeta.name,

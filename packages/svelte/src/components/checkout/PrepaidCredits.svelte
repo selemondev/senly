@@ -65,6 +65,7 @@
 		error,
 		reference,
 		history,
+		currency: currencyProp,
 		format,
 		locales,
 		labels: labelsProp,
@@ -85,12 +86,15 @@
 	const networkLabelId = `${id}-network-label`;
 	const networkTriggerId = `${id}-network`;
 
-	const moneyFormat = $derived(createPrepaidMoneyFormat(locales, format));
+	const moneyFormat = $derived(createPrepaidMoneyFormat(locales, format, currencyProp));
 	const formatMoney = (value: number) => moneyFormat.formatMoney(value);
+	const displayAmount = (value: number) => moneyFormat.displayAmount(value);
 
 	let choice = $state(untrack(() => initialPrepaidAmountChoice(presets, defaultAmount)));
-	let customValue = $state(untrack(() => initialPrepaidCustomAmount(presets, defaultAmount)));
-	const amount = $derived(prepaidSelectedAmount(choice, customValue));
+	let customValue = $state(
+		untrack(() => initialPrepaidCustomAmount(presets, defaultAmount, currencyProp)),
+	);
+	const amount = $derived(prepaidSelectedAmount(choice, customValue, currencyProp));
 
 	const initial = untrack(() => ({ network: defaultNetwork, phoneNumber: defaultPhoneNumber }));
 	const network = $derived(networkProp ?? initial.network);
@@ -231,7 +235,7 @@
 		choice = PREPAID_CUSTOM_AMOUNT;
 		customValue = value;
 		amountError = null;
-		onAmountChange?.(parsePrepaidAmount(value));
+		onAmountChange?.(parsePrepaidAmount(value, currencyProp));
 	}
 </script>
 
@@ -300,7 +304,7 @@
 				><p id={balanceLabelId} class="senly-prepaid-credits__balance-label"
 					><RenderNode node={labels.balance} /></p
 				><p class="senly-prepaid-credits__amount"
-					><AnimatedNumber value={balance} {format} {locales} /></p
+					><AnimatedNumber value={displayAmount(balance)} format={moneyFormat.numberFormat} {locales} /></p
 				></div
 			>{#if showMeter && baseline !== undefined}<div class="senly-prepaid-credits__gauge"
 					><div
@@ -439,8 +443,8 @@
 							data-label="idle"
 							aria-hidden={phase !== "idle"}
 							><RenderNode node={labels.submit} />{#if amount !== null && amount > 0}{" "}<AnimatedNumber
-									value={amount}
-									{format}
+									value={displayAmount(amount)}
+									format={moneyFormat.numberFormat}
 									{locales}
 								/>{/if}</span
 						><span
@@ -498,7 +502,7 @@
 								></div
 							>{/if}<div class="senly-prepaid-credits__detail"
 							><dt><RenderNode node={labels.newBalance} /></dt><dd
-								><AnimatedNumber value={balance} {format} {locales} /></dd
+								><AnimatedNumber value={displayAmount(balance)} format={moneyFormat.numberFormat} {locales} /></dd
 							></div
 						>{#if submitted}<div class="senly-prepaid-credits__detail"
 								><dt><RenderNode node={labels.paidWith} /></dt><dd>{submitted.networkLabel}</dd

@@ -100,7 +100,7 @@ function createDemoTransport(): CheckoutTransport {
 		},
 		async pay(input) {
 			pollCount = 0;
-			if (input.selection.type === "stablecoin") {
+			if ("type" in input.selection && input.selection.type === "stablecoin") {
 				const attempt: CheckoutAttemptView = {
 					type: "stablecoin",
 					id: "att_demo_sc_1",
@@ -124,7 +124,7 @@ function createDemoTransport(): CheckoutTransport {
 				type: "mobile_money",
 				id: "att_demo_mm_1",
 				stage: "awaiting_approval",
-				network: input.selection.network,
+				network: "id" in input.selection ? "mpesa" : input.selection.network,
 				reference: null,
 			};
 			return { nextAction: { type: "approve_on_phone" } };

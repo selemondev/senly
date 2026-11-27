@@ -11,6 +11,7 @@ import type {
 	CheckoutPayment,
 	CheckoutPaymentMethod as CoreCheckoutPaymentMethod,
 	CheckoutProduct as CoreCheckoutProduct,
+	CheckoutSavedMethod as CoreCheckoutSavedMethod,
 	CheckoutStatus,
 	CheckoutSummaryRow as CoreCheckoutSummaryRow,
 	PrepaidCreditsLabels as CorePrepaidCreditsLabels,
@@ -40,6 +41,7 @@ export type CheckoutDiscount = CoreCheckoutDiscount<VNodeChild>;
 export type CheckoutNotice = CoreCheckoutNotice<VNodeChild>;
 export type CheckoutNetwork = CoreCheckoutNetwork<VNodeChild>;
 export type CheckoutPaymentMethod = CoreCheckoutPaymentMethod<VNodeChild>;
+export type CheckoutSavedMethod = CoreCheckoutSavedMethod<VNodeChild>;
 
 /**
  * Controlled props change only through `update:<prop>` and `<prop>-change` (`v-model:<prop>`); `default*` props seed them.
@@ -88,6 +90,8 @@ export interface CheckoutProps {
 	phoneLabel?: VNodeChild;
 	phonePlaceholder?: string;
 	paymentMethods?: CheckoutPaymentMethod[];
+	/** Saved chargeable methods shown ahead of new payment methods. */
+	savedMethods?: readonly CheckoutSavedMethod[];
 	paymentMethod?: string;
 	defaultPaymentMethod?: string;
 	network?: string;
@@ -162,6 +166,8 @@ export interface PrepaidCreditsProps {
 	reference?: string;
 	/** Recent top-ups, newest first. Omit to hide the list. */
 	history?: PrepaidCreditsTopUp[];
+	/** ISO 4217 currency code; when set, amounts are minor units formatted with `formatMoney`. */
+	currency?: string;
 	format?: AnimatedNumberFormat;
 	locales?: string;
 	labels?: Partial<PrepaidCreditsLabels>;

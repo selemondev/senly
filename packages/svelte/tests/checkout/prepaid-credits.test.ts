@@ -376,4 +376,31 @@ describe("PrepaidCredits controlled and uncontrolled pairs", () => {
 		await rerender({ network: "t-kash" });
 		expect(trigger.textContent).toBe("T-Kash");
 	});
+
+	it("formats a 150000 pack as KES 1,500.00 when currency='KES' and submits network slug and phone", async () => {
+		const onTopUp = vi.fn();
+		const { container } = render(PrepaidCredits, {
+			balance: 200_000,
+			currency: "KES",
+			presets: [50_000, 150_000],
+			defaultAmount: 150_000,
+			defaultNetwork: "mpesa",
+			defaultPhoneNumber: "0712345678",
+			onTopUp,
+		});
+		const presetLabels = [
+			...container.querySelectorAll(".senly-prepaid-credits__preset-text"),
+		].map((node) => node.textContent);
+		expect(presetLabels).toContain("KES 1,500.00");
+		await fireEvent.click(
+			container.querySelector<HTMLButtonElement>(
+				".senly-prepaid-credits__submit",
+			)!,
+		);
+		expect(onTopUp).toHaveBeenCalledWith({
+			amount: 150_000,
+			network: "mpesa",
+			phoneNumber: "+254712345678",
+		});
+	});
 });

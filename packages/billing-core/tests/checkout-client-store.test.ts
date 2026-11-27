@@ -816,4 +816,56 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 			subscriptionSuccessTitle: "Subscription started",
 		});
 	});
+
+	it("sends payment_method on kind='pay' including saved method { id }", async () => {
+		const postedBodies: unknown[] = [];
+		const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+			const url = new URL(input);
+			if (url.pathname.endsWith("/payment_options")) {
+				return Response.json({ currency: "KES", options: OPTIONS });
+			}
+			if (url.pathname === "/api/billing/pay/pay_tok_saved") {
+				postedBodies.push(JSON.parse(String(init?.body ?? "{}")));
+				return Response.json(
+					{
+						object: "payment_attempt",
+						status: "pending",
+						payment_attempt: {
+							type: "mobile_money",
+							id: "att_saved_1",
+							stage: "awaiting_approval",
+							network: "mpesa",
+							reference: null,
+						},
+					},
+					{ status: 202 },
+				);
+			}
+			return new Response("not found", { status: 404 });
+		});
+
+		const client = createCheckoutClient({
+			apiURL: "https://shop.example.test/api/billing",
+			token: "pay_tok_saved",
+			kind: "pay",
+			fetch: fetchMock,
+		});
+		await vi.advanceTimersByTimeAsync(0);
+
+		const res = await client.transport.pay(
+			{
+				selection: { id: "pm_saved_99" },
+				idempotencyKey: "idem_saved_1",
+			},
+			new AbortController().signal,
+		);
+		expect(res).toEqual({ nextAction: { type: "approve_on_phone" } });
+		expect(postedBodies).toEqual([
+			{
+				selection: { id: "pm_saved_99" },
+				payment_method: { id: "pm_saved_99" },
+			},
+		]);
+		client.destroy();
+	});
 });

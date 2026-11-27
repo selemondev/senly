@@ -44,6 +44,7 @@ export type ResolveConfirmInput = {
 	intent: ConfirmTarget;
 	paymentMethod: WirePaymentMethod;
 	audience?: RefusalAudience;
+	prepare?: boolean;
 };
 
 export type PreparedConfirm = PaymentRoute & {
@@ -120,23 +121,25 @@ const wireSelection = async (
 		const saved = await context.internalAdapter.findPaymentMethodPayer?.(
 			method.id,
 		);
-		if (!saved) {
-			throw new ApiError(
-				`Payment method ${method.id} not found`,
-				"PAYMENT_METHOD_NOT_FOUND",
-				404,
-			);
-		}
-		if (
-			input.intent.customer_id &&
-			saved.customer_id &&
-			stripPrefix(saved.customer_id) !== stripPrefix(input.intent.customer_id)
-		) {
-			throw new ApiError(
-				`Payment method ${method.id} does not belong to customer ${input.intent.customer_id}`,
-				"PAYMENT_METHOD_NOT_FOUND",
-				404,
-			);
+		const ownedByIntentCustomer =
+			saved !== null &&
+			saved !== undefined &&
+			Boolean(input.intent.customer_id) &&
+			Boolean(saved.customer_id) &&
+			stripPrefix(saved.customer_id!) ===
+				stripPrefix(input.intent.customer_id!);
+		if (!ownedByIntentCustomer) {
+			const message =
+				input.audience === "buyer"
+					? "Payment method not found"
+					: saved &&
+						  input.intent.customer_id &&
+						  saved.customer_id &&
+						  stripPrefix(saved.customer_id) !==
+								stripPrefix(input.intent.customer_id)
+						? `Payment method ${method.id} does not belong to customer ${input.intent.customer_id}`
+						: `Payment method ${method.id} not found`;
+			throw new ApiError(message, "PAYMENT_METHOD_NOT_FOUND", 404);
 		}
 		return legacySelection(context.paymentRegistry, {
 			provider: saved.provider,
@@ -166,19 +169,30 @@ const wireSelection = async (
 const refuseUnavailableNetwork = (
 	registry: ProviderRegistry,
 	selection: PaymentSelection,
+	testClock: boolean,
 ): void => {
-	const owner = registry.router().byNetwork(selection.network);
-	if (
-		owner?.network.flow === "PAYER_TRANSFER" &&
-		registry.has(owner.adapter.id) &&
-		registry.callsFor(owner.adapter).breaker(owner.network.id).opened
-	) {
-		throw new ApiError(
-			`${owner.network.name} is not reachable right now, so Senly cannot watch for the transfer. Choose another payment method.`,
-			"PAYMENT_NETWORK_UNAVAILABLE",
-			400,
-			{ network: owner.network.id },
-		);
+	const router = registry.router();
+	const owner = router.byNetwork(selection.network, { testClock });
+	if (owner?.network.flow === "PAYER_TRANSFER") {
+		const stream = owner.adapter.observe
+			?.streams()
+			.find((candidate) => candidate.network === owner.network.id);
+		const observable =
+			testClock ||
+			(stream !== undefined &&
+				router.byStream(owner.adapter.id, stream.id) !== null);
+		const breakerOpen =
+			!testClock &&
+			registry.has(owner.adapter.id) &&
+			registry.callsFor(owner.adapter).breaker(owner.network.id).opened;
+		if (!observable || breakerOpen) {
+			throw new ApiError(
+				`${owner.network.name} is not reachable right now, so Senly cannot watch for the transfer. Choose another payment method.`,
+				"PAYMENT_NETWORK_UNAVAILABLE",
+				400,
+				{ network: owner.network.id },
+			);
+		}
 	}
 };
 
@@ -203,52 +217,61 @@ const refuseLiveAttempt = async (
 	}
 };
 
+export const prepareConfirmRoute = (
+	route: PaymentRoute,
+	intent: Pick<ConfirmTarget, "id" | "amount" | "currency">,
+): PreparedConfirm["prepared"] => {
+	if (route.network.flow !== "PAYER_TRANSFER" || !route.adapter.collect) {
+		return null;
+	}
+	const expectedAmount = toBaseUnits(
+		money(intent.amount, parseCurrency(intent.currency)),
+		route.asset,
+	);
+	const offset = 0n;
+	const outcome = route.adapter.collect.prepare({
+		reference: intent.id ?? "",
+		network: route.network.id,
+		assetId: route.asset.id,
+		payer: route.payer,
+		expectedAmount,
+		offset,
+		entropy: randomBytes(16),
+	});
+	if (outcome.kind === "refused") {
+		throw new ApiError(
+			`Payment could not be prepared on ${route.network.name}`,
+			outcome.code,
+			400,
+			{ network: route.network.id, asset: route.asset.id },
+		);
+	}
+	return {
+		expectedAmount,
+		offset,
+		amount: outcome.amount,
+		account: outcome.account,
+		matchKeys: outcome.matchKeys,
+		nextAction: outcome.nextAction,
+	};
+};
+
 export const resolveConfirm = async (
 	context: ResolveConfirmContext,
 	input: ResolveConfirmInput,
 ): Promise<PreparedConfirm> => {
+	const testClock = Boolean(input.intent.test_clock_id);
 	const selection = await wireSelection(context, input);
-	refuseUnavailableNetwork(context.paymentRegistry, selection);
+	refuseUnavailableNetwork(context.paymentRegistry, selection, testClock);
 	const route = context.paymentRegistry.router().route(selection, {
 		currency: input.intent.currency,
-		testClock: Boolean(input.intent.test_clock_id),
+		testClock,
 	});
 	refuseUnchargeableAmount(input.intent.amount, route.asset);
 	if (input.intent.id !== null) {
 		await refuseLiveAttempt(context.internalAdapter, input.intent.id);
 	}
-	let prepared: PreparedConfirm["prepared"] = null;
-	if (route.network.flow === "PAYER_TRANSFER" && route.adapter.collect) {
-		const expectedAmount = toBaseUnits(
-			money(input.intent.amount, parseCurrency(input.intent.currency)),
-			route.asset,
-		);
-		const offset = 0n;
-		const outcome = route.adapter.collect.prepare({
-			reference: input.intent.id ?? "",
-			network: route.network.id,
-			assetId: route.asset.id,
-			payer: route.payer,
-			expectedAmount,
-			offset,
-			entropy: randomBytes(16),
-		});
-		if (outcome.kind === "refused") {
-			throw new ApiError(
-				`Payment could not be prepared on ${route.network.name}`,
-				outcome.code,
-				400,
-				{ network: route.network.id, asset: route.asset.id },
-			);
-		}
-		prepared = {
-			expectedAmount,
-			offset,
-			amount: outcome.amount,
-			account: outcome.account,
-			matchKeys: outcome.matchKeys,
-			nextAction: outcome.nextAction,
-		};
-	}
+	const prepared =
+		input.prepare !== false ? prepareConfirmRoute(route, input.intent) : null;
 	return Object.freeze({ ...route, prepared });
 };

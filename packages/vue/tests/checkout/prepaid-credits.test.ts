@@ -190,4 +190,26 @@ describe("PrepaidCredits", () => {
 			fill(labels.daysLeftOther, { count: 3 }),
 		);
 	});
+
+	it("formats a 150000 pack as KES 1,500.00 when currency='KES' and submits network slug and phone", async () => {
+		const wrapper = mount(PrepaidCredits, {
+			props: {
+				balance: 200_000,
+				currency: "KES",
+				presets: [50_000, 150_000],
+				defaultAmount: 150_000,
+				defaultNetwork: "mpesa",
+				defaultPhoneNumber: "0712345678",
+			},
+			attachTo: document.body,
+		});
+		const presetLabels = wrapper
+			.findAll(".senly-prepaid-credits__preset-text")
+			.map((node) => node.text());
+		expect(presetLabels).toContain("KES 1,500.00");
+		await wrapper.find("form").trigger("submit");
+		expect(wrapper.emitted("top-up")).toEqual([
+			[{ amount: 150_000, network: "mpesa", phoneNumber: "+254712345678" }],
+		]);
+	});
 });
