@@ -234,7 +234,7 @@ export const PAY_LINK_PROMPT_PENDING_GUIDANCE: ErrorGuidance = {
 		wait_seconds: 60,
 		needs_customer: false,
 		instruction:
-			"Wait 60 seconds, then send the same request again unless GET /pay/:token/status shows paid true.",
+			"Wait 60 seconds, then send the same request again unless GET /pay/:token/attempt shows stage succeeded.",
 	},
 };
 
@@ -1272,9 +1272,9 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Send the request again with customer_id, or without payment_method_id.",
 	),
 	RECEIPT_NOT_AVAILABLE: waitThen(
-		"Request the receipt after the invoice is paid; GET /pay/:token/status returns paid: true once it is.",
+		"Request the receipt after the invoice is paid; GET /pay/:token/attempt returns stage succeeded once it is.",
 		10,
-		"poll GET /pay/:token/status until paid is true and request the receipt again.",
+		"poll GET /pay/:token/attempt until stage is succeeded and request the receipt again.",
 	),
 	CHECKOUT_SUBSCRIPTION_NOT_STARTABLE: refusal(
 		"The message names the price, meter or limit that stops the subscription; change the session's prices or the customer's subscriptions.",

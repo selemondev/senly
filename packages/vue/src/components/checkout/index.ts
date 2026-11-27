@@ -1,14 +1,23 @@
-export { createCheckoutClient } from "@senly/billing-core";
+export {
+	createCheckoutClient,
+	createHttpCheckoutTransport,
+} from "@senly/billing-core";
 export type {
 	CheckoutAttemptView,
 	CheckoutClient,
 	CheckoutClientSnapshot,
+	CheckoutFetch,
 	CheckoutNextAction,
 	CheckoutPayInput,
 	CheckoutPayResult,
 	CheckoutPaymentOption,
 	CheckoutPaymentSelection,
+	CheckoutSessionLineItemSummary,
+	CheckoutSessionTotals,
+	CheckoutTokenKind,
 	CheckoutTransport,
+	CreateCheckoutClientInput,
+	CreateHttpCheckoutTransportInput,
 	MobileMoneyAttemptStage,
 	MobileMoneyAttemptView,
 	MobileMoneyNetworkOption,

@@ -2,9 +2,23 @@ export const PUBLIC_NO_STORE_PREFIXES = [
 	"/checkout/sessions/public/",
 	"/pay/",
 	"/payment_links/public/",
+	"/customer_portal/",
+	"/benefits/portal/",
+	"/benefits_portal/",
 ] as const;
 
+const SERVER_ONLY_PORTAL_PREFIXES = [
+	"/customer_portal/sessions",
+	"/benefits/portal/sessions",
+] as const;
+
+const isServerOnlyPortalPath = (path: string): boolean =>
+	SERVER_ONLY_PORTAL_PREFIXES.some(
+		(prefix) => path === prefix || path.startsWith(`${prefix}/`),
+	);
+
 export const isPublicNoStorePath = (path: string): boolean =>
+	!isServerOnlyPortalPath(path) &&
 	PUBLIC_NO_STORE_PREFIXES.some((prefix) => path.startsWith(prefix));
 
 const routePath = (request: Request, basePath: string): string => {

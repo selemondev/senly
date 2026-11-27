@@ -1,0 +1,35 @@
+@import "@senly/react/styles.css";
+
+body {
+	margin: 0;
+	font-family: system-ui, -apple-system, sans-serif;
+	background: #f8fafc;
+	color: #0f172a;
+}
+
+.fixture-shell {
+	max-width: 960px;
+	margin: 0 auto;
+	padding: 24px 16px 48px;
+}
+
+.fixture-nav {
+	display: flex;
+	gap: 8px;
+	margin-bottom: 24px;
+}
+
+.fixture-nav button {
+	padding: 8px 14px;
+	border: 1px solid #cbd5e1;
+	border-radius: 8px;
+	background: #ffffff;
+	cursor: pointer;
+	font-weight: 500;
+}
+
+.fixture-nav button[aria-pressed="true"] {
+	background: #0f172a;
+	border-color: #0f172a;
+	color: #ffffff;
+}

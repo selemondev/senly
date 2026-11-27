@@ -9,6 +9,7 @@
     "paths": {
       "@/core/*": ["./packages/senly/src/*"],
       "@/test-support/*": ["./packages/senly/tests/support/*"],
+      "@senly/billing-core": ["./packages/billing-core/src/index.ts"],
       "@senly/billing-core/test-support": [
         "./packages/billing-core/tests/support/wallet-simulation.ts"
       ],

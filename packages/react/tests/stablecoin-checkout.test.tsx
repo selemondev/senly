@@ -13,6 +13,7 @@ import {
 	type WalletInfo,
 	WalletConnectorError,
 } from "@senly/billing-core";
+import NumberFlowLite from "@senly/billing-core/number-flow";
 import {
 	SIMULATED_INJECTED_WALLET,
 	SIMULATED_NETWORKS,
@@ -245,6 +246,101 @@ describe("Checkout method rows from a client", () => {
 		expect(title(host)).toBe(C.chooseAssetTitle);
 		await press(host, C.continueLabel);
 		expect(order).toEqual(["switch:USD", "pay:stablecoin"]);
+	});
+
+	it("renders server-authoritative totals, switches to USD totals only, and ignores status=succeeded prop when client is passed", async () => {
+		const order: string[] = [];
+		const base = simulatedTransport({ options: TWO_CURRENCIES });
+		const authoritative: CheckoutTransport = {
+			paymentOptions: async (signal) => ({
+				...(await base.paymentOptions(signal)),
+				currency: "KES",
+				totals: {
+					currency: "KES",
+					subtotal: 150_000,
+					discount: 0,
+					tax: 0,
+					total: 150_000,
+					lineItems: [
+						{
+							description: "Server Plan",
+							quantity: 1,
+							unitAmount: 150_000,
+							amount: 150_000,
+							discountAmount: 0,
+							taxAmount: 0,
+						},
+					],
+				},
+			}),
+			switchCurrency: async (currency, signal) => {
+				order.push(`switch:${currency}`);
+				await base.switchCurrency(currency, signal);
+				return {
+					currency: "USD",
+					subtotal: 1_150,
+					discount: 0,
+					tax: 0,
+					total: 1_150,
+					lineItems: [
+						{
+							description: "Server Plan",
+							quantity: 1,
+							unitAmount: 1_150,
+							amount: 1_150,
+							discountAmount: 0,
+							taxAmount: 0,
+						},
+					],
+				};
+			},
+			pay: (input, signal) => {
+				order.push(`pay:${input.selection.type}`);
+				return base.pay(input, signal);
+			},
+			attempt: (signal) => base.attempt(signal),
+			reportTransaction: (input, signal) =>
+				base.reportTransaction(input, signal),
+		};
+
+		const setData = vi.spyOn(NumberFlowLite.prototype, "data", "set");
+		try {
+			const host = await renderCheckout(authoritative, {
+				status: "succeeded",
+				price: 1,
+				total: 1,
+				items: [{ name: "Spoofed Item", amount: 1 }],
+				locales: "en-US",
+			});
+
+			expect(host.querySelector(".senly-checkout__success")).toBeNull();
+			const kesOrderText =
+				host.querySelector(".senly-checkout__order")?.textContent ?? "";
+			const kesRendered = setData.mock.calls.map(
+				([arg]) => arg?.valueAsString ?? "",
+			);
+			expect(kesOrderText).toContain("Server Plan");
+			expect(kesOrderText).not.toContain("Spoofed Item");
+			expect(kesRendered.some((text) => text.includes("1,500"))).toBe(true);
+			expect(kesRendered.some((text) => text.includes("KES"))).toBe(true);
+
+			setData.mockClear();
+			act(() => methodRadio(host, "Stablecoins (USD)").click());
+			await flush(400);
+
+			const usdRendered = setData.mock.calls.map(
+				([arg]) => arg?.valueAsString ?? "",
+			);
+			expect(usdRendered.some((text) => text.includes("11.50"))).toBe(true);
+			expect(usdRendered.some((text) => text.includes("USD"))).toBe(true);
+			expect(usdRendered.some((text) => text.includes("KES"))).toBe(false);
+			expect(usdRendered.some((text) => text.includes("1,500"))).toBe(false);
+
+			await press(host, C.continueLabel);
+			expect(order).toEqual(["switch:USD", "pay:stablecoin"]);
+		} finally {
+			setData.mockRestore();
+		}
 	});
 
 	it("keeps the previous row and shows an inline error when the switch is refused", async () => {
@@ -732,5 +828,159 @@ describe("Checkout stablecoin panel lifecycle", () => {
 		});
 		await press(host, C.transactionIdSubmitLabel);
 		expect(document.activeElement?.textContent).toBe(C.transactionIdLabel);
+	});
+});
+
+describe("Checkout mobile-money client retry, zero-amount, and unmount", () => {
+	const MOBILE_OPTIONS: readonly CheckoutPaymentOption[] = [
+		{
+			type: "mobile_money",
+			currency: "KES",
+			networks: [
+				{ id: "mpesa", name: "M-Pesa" },
+				{ id: "mtn", name: "MTN MoMo" },
+			],
+		},
+	];
+
+	function setPhone(host: HTMLElement, value: string) {
+		const input = host.querySelector<HTMLInputElement>('input[type="tel"]');
+		expect(input).not.toBeNull();
+		act(() => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)?.set?.call(input, value);
+			input!.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	}
+
+	async function clickPay(host: HTMLElement) {
+		const button = payButton(host);
+		expect(button).toBeInstanceOf(HTMLButtonElement);
+		if (button instanceof HTMLButtonElement) {
+			act(() => button.click());
+		}
+		await flush();
+	}
+
+	it("shows retry without onRetry, reuses Idempotency-Key on transport failure, and rotates key on edit or terminal server failure", async () => {
+		const seenKeys: string[] = [];
+		let failTransport = true;
+		let serverAttempt: MobileMoneyAttemptView | null = null;
+		const transport: CheckoutTransport = {
+			paymentOptions: vi.fn(async () => ({
+				currency: "KES",
+				options: MOBILE_OPTIONS,
+			})),
+			switchCurrency: vi.fn(async () => {}),
+			pay: vi.fn(async (input) => {
+				seenKeys.push(input.idempotencyKey);
+				if (failTransport) throw new Error("network down");
+				return { nextAction: { type: "approve_on_phone" as const } };
+			}),
+			attempt: vi.fn(async () => serverAttempt),
+			reportTransaction: vi.fn(async () => {}),
+		};
+
+		const host = await renderCheckout(transport, {
+			defaultPhoneNumber: "+254712345678",
+		});
+		await clickPay(host);
+		expect(seenKeys).toHaveLength(1);
+		const retryButton = host.querySelector<HTMLButtonElement>(
+			".senly-checkout__retry",
+		);
+		expect(retryButton).not.toBeNull();
+
+		await press(host, CHECKOUT_DEFAULTS.retryLabel);
+		expect(seenKeys).toHaveLength(2);
+		expect(seenKeys[1]).toBe(seenKeys[0]);
+
+		setPhone(host, "+254799887766");
+		await flush();
+		await press(host, CHECKOUT_DEFAULTS.retryLabel);
+		expect(seenKeys).toHaveLength(3);
+		expect(seenKeys[2]).not.toBe(seenKeys[1]);
+
+		failTransport = false;
+		serverAttempt = {
+			type: "mobile_money",
+			id: "att_mm_fail_1",
+			stage: "failed",
+			network: "mpesa",
+			reference: null,
+		};
+		await press(host, CHECKOUT_DEFAULTS.retryLabel);
+		expect(seenKeys).toHaveLength(4);
+		expect(seenKeys[3]).toBe(seenKeys[2]);
+		await flush();
+
+		serverAttempt = {
+			type: "mobile_money",
+			id: "att_mm_ok_2",
+			stage: "succeeded",
+			network: "mpesa",
+			reference: "QAB999",
+		};
+		await press(host, CHECKOUT_DEFAULTS.retryLabel);
+		expect(seenKeys).toHaveLength(5);
+		expect(seenKeys[4]).not.toBe(seenKeys[3]);
+		await flush(1500);
+		expect(host.textContent).toContain("QAB999");
+	});
+
+	it("completes zero-amount sessions immediately without polling", async () => {
+		const attempt = vi.fn(async () => null);
+		const transport: CheckoutTransport = {
+			paymentOptions: vi.fn(async () => ({
+				currency: "KES",
+				options: MOBILE_OPTIONS,
+			})),
+			switchCurrency: vi.fn(async () => {}),
+			pay: vi.fn(async () => ({ nextAction: { type: "complete" as const } })),
+			attempt,
+			reportTransaction: vi.fn(async () => {}),
+		};
+		const host = await renderCheckout(transport, {
+			defaultPhoneNumber: "+254712345678",
+		});
+		await clickPay(host);
+		await flush(1500);
+		expect(attempt).not.toHaveBeenCalled();
+		expect(host.textContent).toContain(CHECKOUT_DEFAULTS.paymentSuccessTitle);
+	});
+
+	it("aborts in-flight pay on unmount and does not start polling", async () => {
+		const deferred = Promise.withResolvers<{
+			nextAction: { type: "approve_on_phone" };
+		}>();
+		let paySignal: AbortSignal | null = null;
+		const attempt = vi.fn(async () => null);
+		const transport: CheckoutTransport = {
+			paymentOptions: vi.fn(async () => ({
+				currency: "KES",
+				options: MOBILE_OPTIONS,
+			})),
+			switchCurrency: vi.fn(async () => {}),
+			pay: vi.fn((_input, signal) => {
+				paySignal = signal;
+				return deferred.promise;
+			}),
+			attempt,
+			reportTransaction: vi.fn(async () => {}),
+		};
+		const host = await renderCheckout(transport, {
+			defaultPhoneNumber: "+254712345678",
+		});
+		await clickPay(host);
+		expect(paySignal).not.toBeNull();
+		expect(paySignal!.aborted).toBe(false);
+		act(() => root?.unmount());
+		root = null;
+		expect(paySignal!.aborted).toBe(true);
+		deferred.resolve({ nextAction: { type: "approve_on_phone" } });
+		await flush(5000);
+		expect(attempt).not.toHaveBeenCalled();
 	});
 });
