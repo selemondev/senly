@@ -35,7 +35,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	INVALID_AMOUNT:
 		"Amount must be a positive integer in the smallest currency unit",
 	PAYMENT_AMOUNT_EXCEEDS_LIMIT:
-		"Amount is above the M-PESA limit of KES 250,000 per payment",
+		"Amount is above the maximum limit per payment for this payment method",
 	INVALID_PHONE_NUMBER: "Invalid phone number format",
 	PHONE_NUMBER_ALREADY_IN_USE:
 		"Phone number is already in use by another customer",

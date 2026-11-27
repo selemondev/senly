@@ -84,7 +84,11 @@
     "providers/daraja/callback-paths",
     "providers/daraja/utils"
   ],
-  "providers/catalog.ts": ["providers/daraja/twin"],
+  "providers/catalog.ts": [
+    "providers/daraja/twin",
+    "providers/stablecoins/catalog",
+    "providers/stablecoins/evm/twin"
+  ],
   "providers/daraja/process.ts": ["db/utils", "queue/queues/jobs"],
   "providers/daraja/simulator/deliver.ts": ["db/utils"],
   "providers/daraja/status-query.ts": ["db/utils"],

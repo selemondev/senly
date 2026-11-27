@@ -291,8 +291,16 @@ export const createPaymentReceiptsMethods = (
 				"asset_amount",
 				receipt.asset_amount,
 			),
-			payer_type: receipt.normalized_payer_phone_number ? "phone" : null,
-			payer_identifier: receipt.normalized_payer_phone_number ?? null,
+			payer_type:
+				receipt.payer_type !== undefined
+					? receipt.payer_type
+					: receipt.normalized_payer_phone_number
+						? "phone"
+						: null,
+			payer_identifier:
+				receipt.payer_identifier !== undefined
+					? receipt.payer_identifier
+					: (receipt.normalized_payer_phone_number ?? null),
 			account: receipt.receiver_account_id,
 			occurred_at: new Date(receipt.provider_recorded_at * 1000),
 			settled_at: resolvedSettledAt,

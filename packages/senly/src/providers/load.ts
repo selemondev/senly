@@ -47,6 +47,7 @@ export const readNetworkDirectory = (
 					id: network.id,
 					name: network.name,
 					provider: entry.adapterId,
+					explorerTxTemplate: network.explorerTxTemplate ?? null,
 				}),
 			),
 		),

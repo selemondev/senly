@@ -127,7 +127,7 @@ describeRedis("provider activation at startup", () => {
 	it("starts with only SENLY_WEBHOOK_SECRET and prints M-PESA inactive at error with the four collect variables", async () => {
 		const printed = vi.spyOn(console, "error").mockImplementation(() => {});
 		const message =
-			"Payment providers: M-PESA inactive (no variables set): missing_variable DARAJA_CONSUMER_KEY | missing_variable DARAJA_CONSUMER_SECRET | missing_variable DARAJA_BUSINESS_SHORT_CODE | missing_variable DARAJA_PASS_KEY.";
+			"Payment providers: M-PESA inactive (no variables set): missing_variable DARAJA_CONSUMER_KEY | missing_variable DARAJA_CONSUMER_SECRET | missing_variable DARAJA_BUSINESS_SHORT_CODE | missing_variable DARAJA_PASS_KEY; EVM inactive (no variables set).";
 
 		const { lines } = await start();
 

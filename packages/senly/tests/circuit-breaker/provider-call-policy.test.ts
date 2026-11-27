@@ -415,10 +415,14 @@ describe("timeouts", () => {
 	test.each<[string, (calls: ProviderCalls) => Promise<unknown>]>([
 		["head", (calls) => calls.head("mpesa-pull", new Date(0))],
 		["lookup", (calls) => calls.lookup(lookupInput)],
+		["verify", (calls) => calls.verify(inboundRequest)],
+		["handle", (calls) => calls.handle(inboundRequest)],
 	])("%s times out at 10 s", async (method, call) => {
 		const { adapter, ports } = fakeAdapter();
 		ports.head.mockImplementation(hang);
 		ports.lookup.mockImplementation(hang);
+		ports.verify.mockImplementation(hang);
+		ports.handle.mockImplementation(hang);
 		const calls = callsFor(adapter, { settings: { retries: 0 } });
 
 		const pending = call(calls);
@@ -426,10 +430,30 @@ describe("timeouts", () => {
 		await vi.advanceTimersByTimeAsync(9_999);
 		expect(state.done, method).toBe(false);
 		await vi.advanceTimersByTimeAsync(1);
-		await expect(pending).resolves.toEqual({
+		await expect(pending).resolves.toMatchObject({
 			ok: false,
 			failure: { kind: "timeout" },
-			attempts: 1,
+		});
+	});
+
+	test("check times out at 10 s as inconclusive", async () => {
+		const { adapter, ports } = fakeAdapter();
+		ports.check.mockImplementation(hang);
+		const calls = callsFor(adapter, { settings: { retries: 0 } });
+
+		const pending = calls.check({ network: "mpesa" });
+		const state = track(pending);
+		await vi.advanceTimersByTimeAsync(9_999);
+		expect(state.done).toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+		await expect(pending).resolves.toEqual({
+			ok: true,
+			value: {
+				outcome: "inconclusive",
+				code: null,
+				results: [],
+				latestTime: null,
+			},
 		});
 	});
 

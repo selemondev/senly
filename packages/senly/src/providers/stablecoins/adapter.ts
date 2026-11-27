@@ -1,0 +1,670 @@
+import { ProviderUnavailableError } from "@senly/errors";
+
+import type {
+	ChainFamily,
+	CollectPort,
+	DoctorResult,
+	LookupInput,
+	LookupResult,
+	NetworkCheck,
+	ObservedTransfer,
+	ObservePort,
+	ObserveStream,
+	PaymentProviderAdapter,
+	ProviderAsset,
+	ProviderDescription,
+	ProviderNetwork,
+	ScanInput,
+	ScanResult,
+	StreamHead,
+	TransferFact,
+} from "@/core/payments/contract";
+
+import { validateStablecoinPrepareAmount } from "./amount";
+import { STABLECOIN_PROVIDER_ERRORS } from "./errors";
+import { matchKeysForAttempt, matchKeysForTransfer } from "./match-keys";
+import type {
+	StablecoinRegistryAsset,
+	StablecoinRegistryNetwork,
+} from "./registry";
+import { SourcePool, type SourcePoolOptions } from "./sources";
+
+export interface ConfiguredStablecoinNetwork {
+	readonly network: StablecoinRegistryNetwork;
+	readonly receivingAccount: string;
+	readonly assets: readonly StablecoinRegistryAsset[];
+	readonly sources: number;
+}
+
+export interface ChainAdapterInput {
+	readonly id: string;
+	readonly family: ChainFamily;
+	readonly networks: readonly ConfiguredStablecoinNetwork[];
+	readonly sourcePoolOptions?: SourcePoolOptions;
+}
+
+const OBSERVE_ACTIVE_EVERY_MS = 12_000;
+const OBSERVE_IDLE_EVERY_MS = 60_000;
+const CHECKS_AFTER_MS = [15_000, 30_000, 60_000, 120_000, 300_000] as const;
+const RECEIPT_VERIFY_SCHEDULE_MS = [
+	15_000, 30_000, 60_000, 120_000, 300_000, 600_000,
+] as const;
+
+const toProviderAsset = (
+	asset: StablecoinRegistryAsset,
+): ProviderAsset & { reserveOffset?: boolean } => ({
+	id: asset.id,
+	symbol: asset.symbol,
+	decimals: asset.decimals,
+	unit: asset.unit,
+	step: asset.step,
+	min: asset.min,
+	max: asset.max_amount,
+	reserveOffset: asset.reserveOffset,
+});
+
+const toProviderNetwork = (
+	configured: ConfiguredStablecoinNetwork,
+): ProviderNetwork => ({
+	id: configured.network.id,
+	slug: configured.network.slug,
+	name: configured.network.name,
+	family: configured.network.family,
+	methodType: "stablecoin",
+	testnet: configured.network.testnet,
+	payer: { type: "address" },
+	accounts: [configured.receivingAccount],
+	acceptsUnsolicited: true,
+	expectedWaitSeconds: { ...configured.network.expected_wait_seconds },
+	explorerName: configured.network.explorer_name,
+	explorerTxTemplate: configured.network.explorer_tx_template,
+	flow: "PAYER_TRANSFER",
+	window: { ...configured.network.window },
+	assets: configured.assets.map(toProviderAsset),
+});
+
+const transferReceiptId = (transfer: ObservedTransfer): string =>
+	`${transfer.txId}:${transfer.eventIndex}`;
+
+const transferSignature = (transfer: ObservedTransfer): string =>
+	[
+		transfer.network,
+		transfer.assetId,
+		transfer.txId,
+		transfer.eventIndex,
+		transfer.from,
+		transfer.to,
+		transfer.amount.toString(),
+		transfer.blockRef.toString(),
+		transfer.blockId,
+		[...transfer.references].sort().join(","),
+	].join("|");
+
+const transfersMatch = (
+	left: readonly ObservedTransfer[],
+	right: readonly ObservedTransfer[],
+): boolean => {
+	if (left.length !== right.length) return false;
+	const counts = new Map<string, number>();
+	for (const transfer of left) {
+		const sig = transferSignature(transfer);
+		counts.set(sig, (counts.get(sig) ?? 0) + 1);
+	}
+	for (const transfer of right) {
+		const sig = transferSignature(transfer);
+		const remaining = counts.get(sig);
+		if (remaining === undefined || remaining <= 0) return false;
+		if (remaining === 1) counts.delete(sig);
+		else counts.set(sig, remaining - 1);
+	}
+	return counts.size === 0;
+};
+
+const toTransferFact = (
+	transfer: ObservedTransfer,
+	input: {
+		source: number;
+		sources: number;
+		trust: "seen" | "final";
+		finality?: { reached: bigint; target: bigint };
+	},
+): TransferFact => {
+	const fact: TransferFact = {
+		kind: "transfer",
+		transaction: transfer.txId,
+		origin: {
+			source: input.source,
+			sources: input.sources,
+			blockId: transfer.blockId,
+		},
+		network: transfer.network,
+		assetId: transfer.assetId,
+		receipt: transferReceiptId(transfer),
+		from: transfer.from,
+		to: transfer.to,
+		amount: transfer.amount,
+		matchKeys: matchKeysForTransfer({
+			assetId: transfer.assetId,
+			recipient: transfer.to,
+			amount: transfer.amount,
+			references: transfer.references,
+		}),
+		occurredAt: transfer.blockTime,
+		trust: input.trust,
+		facts: {
+			block_ref: transfer.blockRef.toString(),
+			block_id: transfer.blockId,
+			event_index: transfer.eventIndex,
+		},
+	};
+	if (input.finality !== undefined) {
+		fact.finality = input.finality;
+	}
+	return fact;
+};
+
+const filterRelevantTransfers = (
+	configured: ConfiguredStablecoinNetwork,
+	transfers: readonly ObservedTransfer[],
+): readonly ObservedTransfer[] => {
+	const assetsById = new Map(
+		configured.assets.map((asset) => [asset.id, asset]),
+	);
+	return transfers.filter((transfer) => {
+		const asset = assetsById.get(transfer.assetId);
+		return (
+			asset !== undefined &&
+			transfer.network === configured.network.id &&
+			transfer.to === configured.receivingAccount &&
+			transfer.amount >= asset.step
+		);
+	});
+};
+
+export const createChainAdapter = (
+	input: ChainAdapterInput,
+): PaymentProviderAdapter => {
+	const { id, family, networks } = input;
+	const byId = new Map(networks.map((item) => [item.network.id, item]));
+	const pool = new SourcePool(
+		networks.map((item) => ({
+			id: item.network.id,
+			sources: item.sources,
+			budget: item.network.request_budget,
+		})),
+		input.sourcePoolOptions,
+	);
+
+	const description: ProviderDescription = {
+		networks: networks.map(toProviderNetwork),
+		refunds: "none",
+		partialRefunds: false,
+		timing: {
+			checksAfterMs: CHECKS_AFTER_MS,
+			checkEveryMs: OBSERVE_ACTIVE_EVERY_MS,
+			hintChecksAfterMs: CHECKS_AFTER_MS,
+			unknownOutcomeFailAfterMs: null,
+			silentQueryAfterMs: null,
+			promptExpiresAfterMs: null,
+			promptWatchAfterMs: null,
+			receiptChecksAfterMs: {
+				PAYER_TRANSFER: RECEIPT_VERIFY_SCHEDULE_MS,
+				UNSOLICITED: RECEIPT_VERIFY_SCHEDULE_MS,
+			},
+		},
+	};
+
+	const streams: readonly ObserveStream[] = networks.map((item) =>
+		Object.freeze({
+			id: item.network.id,
+			network: item.network.id,
+			activeEveryMs: OBSERVE_ACTIVE_EVERY_MS,
+			idleEveryMs: OBSERVE_IDLE_EVERY_MS,
+			historyMs: null,
+		}),
+	);
+
+	const verifiedFinalHead = async (
+		configured: ConfiguredStablecoinNetwork,
+		now: Date,
+		signal: AbortSignal,
+	): Promise<StreamHead> => {
+		const networkId = configured.network.id;
+		const first = await pool.runAcrossSources(
+			networkId,
+			(source, s) => family.finalHead({ network: networkId, source }, s),
+			signal,
+		);
+		if (configured.sources < 2) {
+			return {
+				position: { order: first.value.height, token: first.value.position },
+				headTime: first.value.blockTime,
+				latestTime: now,
+			};
+		}
+		const second = await pool.runAcrossSources(
+			networkId,
+			(source, s) => family.finalHead({ network: networkId, source }, s),
+			signal,
+			first.source,
+		);
+		if (
+			first.value.height === second.value.height &&
+			first.value.blockId !== second.value.blockId
+		) {
+			throw new ProviderUnavailableError({ source: second.source });
+		}
+		const chosen =
+			first.value.height <= second.value.height ? first.value : second.value;
+		return {
+			position: { order: chosen.height, token: chosen.position },
+			headTime: chosen.blockTime,
+			latestTime: now,
+		};
+	};
+
+	const scanAssetVerified = async (
+		configured: ConfiguredStablecoinNetwork,
+		asset: StablecoinRegistryAsset,
+		after: string,
+		upTo: string,
+		signal: AbortSignal,
+	) => {
+		const networkId = configured.network.id;
+		const first = await pool.runAcrossSources(
+			networkId,
+			(source, s) =>
+				family.scan(
+					{
+						network: networkId,
+						asset: asset.id,
+						recipient: configured.receivingAccount,
+						after,
+						upTo,
+						source,
+					},
+					s,
+				),
+			signal,
+		);
+		if (configured.sources < 2) {
+			return first;
+		}
+		const second = await pool.runAcrossSources(
+			networkId,
+			(source, s) =>
+				family.scan(
+					{
+						network: networkId,
+						asset: asset.id,
+						recipient: configured.receivingAccount,
+						after,
+						upTo: first.value.next,
+						source,
+					},
+					s,
+				),
+			signal,
+			first.source,
+		);
+		if (
+			first.value.nextHeight !== second.value.nextHeight ||
+			first.value.upToBlockId !== second.value.upToBlockId ||
+			!transfersMatch(first.value.transfers, second.value.transfers)
+		) {
+			throw new ProviderUnavailableError({ source: second.source });
+		}
+		return first;
+	};
+
+	const lookup = async (
+		lookupInput: LookupInput,
+		signal: AbortSignal,
+	): Promise<LookupResult> => {
+		const configured = byId.get(lookupInput.network);
+		if (configured === undefined) return { status: "not_found" };
+		const excludeSource =
+			lookupInput.prior !== null && configured.sources >= 2
+				? lookupInput.prior.source
+				: undefined;
+		const first = await pool.runAcrossSources(
+			configured.network.id,
+			(source, s) =>
+				family.lookup(
+					{
+						network: configured.network.id,
+						txId: lookupInput.transaction,
+						source,
+					},
+					s,
+				),
+			signal,
+			excludeSource,
+		);
+		if (first.value.status === "not_found") return { status: "not_found" };
+		if (first.value.status === "reverted") {
+			return { status: "failed", providerCode: "reverted" };
+		}
+		const relevant = filterRelevantTransfers(configured, first.value.transfers);
+		if (first.value.status === "pending") {
+			return {
+				status: "pending",
+				transfers: relevant.map((transfer) => ({
+					...toTransferFact(transfer, {
+						source: first.source,
+						sources: configured.sources,
+						trust: "seen",
+					}),
+					trust: "seen" as const,
+				})),
+			};
+		}
+		if (configured.sources >= 2) {
+			const corroboration = await pool.runAcrossSources(
+				configured.network.id,
+				(source, s) =>
+					family.lookup(
+						{
+							network: configured.network.id,
+							txId: lookupInput.transaction,
+							source,
+						},
+						s,
+					),
+				signal,
+				first.source,
+			);
+			if (corroboration.value.status !== "final") {
+				return {
+					status: "pending",
+					transfers: relevant.map((transfer) => ({
+						...toTransferFact(transfer, {
+							source: first.source,
+							sources: configured.sources,
+							trust: "seen",
+						}),
+						trust: "seen" as const,
+					})),
+				};
+			}
+			const secondRelevant = filterRelevantTransfers(
+				configured,
+				corroboration.value.transfers,
+			);
+			if (!transfersMatch(relevant, secondRelevant)) {
+				throw new ProviderUnavailableError({ source: corroboration.source });
+			}
+		}
+		return {
+			status: "final",
+			transfers: relevant.map((transfer) =>
+				toTransferFact(transfer, {
+					source: first.source,
+					sources: configured.sources,
+					trust: "final",
+				}),
+			),
+		};
+	};
+
+	const collect: CollectPort = {
+		normalizePayer: (network, value) => {
+			if (!byId.has(network)) return null;
+			return family.canonicalAddress(network, value);
+		},
+		prepare: (prepareInput) => {
+			const configured = byId.get(prepareInput.network);
+			if (configured === undefined) {
+				return {
+					kind: "refused",
+					code: "PAYMENT_METHOD_NOT_SUPPORTED_FOR_INVOICE",
+				};
+			}
+			const asset = configured.assets.find(
+				(candidate) => candidate.id === prepareInput.assetId,
+			);
+			if (asset === undefined) {
+				return {
+					kind: "refused",
+					code: "PAYMENT_METHOD_NOT_SUPPORTED_FOR_INVOICE",
+				};
+			}
+			const amountError = validateStablecoinPrepareAmount(
+				prepareInput.expectedAmount,
+				prepareInput.offset,
+				{ step: asset.step, min: asset.min, max: asset.max_amount },
+			);
+			if (amountError !== null) {
+				return { kind: "refused", code: amountError };
+			}
+			const amount = prepareInput.expectedAmount + prepareInput.offset;
+			const reference = family.reference
+				? family.reference(prepareInput.entropy)
+				: undefined;
+			const nextAction =
+				reference !== undefined
+					? family.describePayment({
+							network: configured.network.id,
+							asset: asset.id,
+							recipient: configured.receivingAccount,
+							amount,
+							reference,
+						})
+					: family.describePayment({
+							network: configured.network.id,
+							asset: asset.id,
+							recipient: configured.receivingAccount,
+							amount,
+						});
+			return {
+				kind: "prepared",
+				amount,
+				account: configured.receivingAccount,
+				matchKeys: matchKeysForAttempt({
+					assetId: asset.id,
+					recipient: configured.receivingAccount,
+					amount,
+					reference: nextAction.reference,
+				}),
+				nextAction,
+			};
+		},
+		lookup,
+	};
+
+	const observe: ObservePort = {
+		streams: () => streams,
+		head: async (streamId, now, signal) => {
+			const configured = byId.get(streamId);
+			if (configured === undefined) {
+				throw new ProviderUnavailableError();
+			}
+			return verifiedFinalHead(configured, now, signal);
+		},
+		scan: async (
+			scanInput: ScanInput,
+			signal: AbortSignal,
+		): Promise<ScanResult> => {
+			const configured = byId.get(scanInput.stream);
+			if (configured === undefined) {
+				throw new ProviderUnavailableError();
+			}
+			if (scanInput.upTo.order < scanInput.after.order) {
+				return {
+					facts: [],
+					dropped: [],
+					next: scanInput.after,
+					nextTime: null,
+				};
+			}
+			const facts: TransferFact[] = [];
+			let lowestNextHeight: bigint | null = null;
+			let lowestNextToken = scanInput.after.token;
+			let nextTime: Date | null = null;
+
+			if (scanInput.upTo.order > scanInput.after.order) {
+				for (const asset of configured.assets) {
+					const scanned = await scanAssetVerified(
+						configured,
+						asset,
+						scanInput.after.token,
+						scanInput.upTo.token,
+						signal,
+					);
+					if (
+						lowestNextHeight === null ||
+						scanned.value.nextHeight < lowestNextHeight
+					) {
+						lowestNextHeight = scanned.value.nextHeight;
+						lowestNextToken = scanned.value.next;
+						nextTime = scanned.value.nextTime;
+					}
+					const relevant = filterRelevantTransfers(
+						configured,
+						scanned.value.transfers,
+					);
+					for (const transfer of relevant) {
+						facts.push(
+							toTransferFact(transfer, {
+								source: scanned.source,
+								sources: configured.sources,
+								trust: "final",
+							}),
+						);
+					}
+				}
+			}
+
+			const finalHeight = lowestNextHeight ?? scanInput.after.order;
+			const finalToken =
+				lowestNextHeight === null ? scanInput.after.token : lowestNextToken;
+
+			if (
+				family.scanUnfinal !== undefined &&
+				finalHeight >= scanInput.upTo.order
+			) {
+				const scanUnfinal = family.scanUnfinal.bind(family);
+				for (const asset of configured.assets) {
+					try {
+						const unfinal = await pool.runAcrossSources(
+							configured.network.id,
+							(source, s) =>
+								scanUnfinal(
+									{
+										network: configured.network.id,
+										asset: asset.id,
+										recipient: configured.receivingAccount,
+										after: finalToken,
+										source,
+									},
+									s,
+								),
+							signal,
+						);
+						const relevant = filterRelevantTransfers(
+							configured,
+							unfinal.value.transfers,
+						);
+						for (const transfer of relevant) {
+							facts.push(
+								toTransferFact(transfer, {
+									source: unfinal.source,
+									sources: configured.sources,
+									trust: "seen",
+									finality: {
+										reached: transfer.blockRef,
+										target: unfinal.value.target,
+									},
+								}),
+							);
+						}
+					} catch (error) {
+						if (signal.aborted) {
+							throw error instanceof ProviderUnavailableError
+								? error
+								: new ProviderUnavailableError();
+						}
+					}
+				}
+			}
+
+			return {
+				facts,
+				dropped: [],
+				next: { order: finalHeight, token: finalToken },
+				nextTime,
+			};
+		},
+	};
+
+	const check = async (
+		checkInput: { network: string },
+		signal: AbortSignal,
+	): Promise<NetworkCheck> => {
+		const configured = byId.get(checkInput.network);
+		if (configured === undefined) {
+			return {
+				outcome: "failed",
+				code: "STABLECOIN_NETWORK_UNCONFIGURED",
+				results: [],
+				latestTime: null,
+			};
+		}
+		const results: DoctorResult[] = [];
+		let reachable = 0;
+		for (let source = 0; source < configured.sources; source += 1) {
+			try {
+				const sourceResults = await pool.request(
+					configured.network.id,
+					source,
+					(s) => family.check({ network: configured.network.id, source }, s),
+					signal,
+				);
+				reachable += 1;
+				results.push(...sourceResults);
+			} catch (error) {
+				if (error instanceof ProviderUnavailableError) {
+					results.push({
+						id: `source_${source}_reachable`,
+						status: "fail",
+						code: "STABLECOIN_RPC_UNREACHABLE",
+					});
+					continue;
+				}
+				throw new ProviderUnavailableError({ source });
+			}
+		}
+		if (reachable === 0) {
+			return {
+				outcome: "inconclusive",
+				code: "PROVIDER_UNAVAILABLE",
+				results,
+				latestTime: null,
+			};
+		}
+		const failed = results.find((result) => result.status === "fail");
+		if (failed !== undefined) {
+			return {
+				outcome: "failed",
+				code: failed.code,
+				results,
+				latestTime: null,
+			};
+		}
+		return {
+			outcome: "passed",
+			code: null,
+			results,
+			latestTime: null,
+		};
+	};
+
+	return {
+		id,
+		describe: () => description,
+		collect,
+		observe,
+		errors: STABLECOIN_PROVIDER_ERRORS,
+		check,
+	};
+};

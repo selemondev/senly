@@ -55,7 +55,9 @@ export interface CatalogNetwork {
 	flow?: Exclude<AttemptFlow, "UNSOLICITED">;
 	assets: readonly CatalogAsset[];
 	assetSelection: boolean;
+	unissuedAssetCode?: InvalidVariableCode;
 	receivingAccountVariable: string | null;
+	explorerTxTemplate?: string | null;
 	mode: (env: EnvSnapshot) => InstanceMode;
 	required: VariableGroup;
 	optional: readonly VariableGroup[];
@@ -109,7 +111,11 @@ export type InvalidVariableCode =
 	| "ASSETS_UNKNOWN"
 	| "DARAJA_TRANSACTION_TYPE_UNKNOWN"
 	| "DARAJA_TILL_NUMBER_INVALID"
-	| "DARAJA_CALLBACK_SOURCE_IPS_INVALID";
+	| "DARAJA_CALLBACK_SOURCE_IPS_INVALID"
+	| "STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK"
+	| "STABLECOIN_RECEIVING_ADDRESS_INVALID"
+	| "STABLECOIN_RPC_URL_INVALID"
+	| "STABLECOIN_RPC_URL_PUBLIC";
 
 export type Reason =
 	| {
