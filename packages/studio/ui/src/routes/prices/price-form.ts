@@ -557,6 +557,7 @@ export const validatePriceCreate = (
 	const errors: PriceFormErrors = {};
 	const body: PriceCreateInputDraft = {
 		product_id: productId,
+		currency: "KES",
 		type: values.billing,
 		pricing_model: values.model,
 		active: values.active,

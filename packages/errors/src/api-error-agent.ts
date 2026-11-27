@@ -141,8 +141,8 @@ const CHECKOUT_SESSION_NOT_PAYABLE_GUIDANCE: Record<
 		"Do not pay this session through its public link; start the subscription with POST /subscriptions instead.",
 	),
 	unsupported_price: refusal(
-		"Build checkout sessions for the public pay link from one-time KES prices only.",
-		"Create a new checkout session with one-time KES prices only.",
+		"Build checkout sessions for the public pay link from one-time prices in PAYMENT mode or recurring/metered prices in SUBSCRIPTION mode.",
+		"Create a new checkout session whose price types match its mode.",
 	),
 	nothing_due: refusal(
 		"Skip the payment prompt; this checkout session totals KES 0.",
@@ -972,8 +972,8 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not retry; the subscription named in context.subscription_id still bills this price, so create a new price with the new tiers.",
 	),
 	CURRENCY_MISMATCH: refusal(
-		"Quote line items in one currency, KES.",
-		"Do not retry as is; quote KES prices only.",
+		"Use prices and discounts configured for the target currency, or add currency_options for it.",
+		"Do not retry as is; match every price and discount to the target currency or configure currency_options for it.",
 	),
 	INVALID_PRICING_MODEL: refusal(
 		"Add tiers only to prices whose pricing_model is TIERED or VOLUME.",
@@ -1529,9 +1529,9 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Add the provider to allowed_providers with PATCH /agents/policies/:id.",
 		"Do not retry; this policy does not allow the provider named in the message.",
 	),
-	AGENT_COMMERCE_CURRENCY_NOT_SUPPORTED: refusal(
-		"Quote KES prices only.",
-		"Do not retry; quote KES prices only.",
+	COLLECTION_METHOD_NOT_AVAILABLE: refusal(
+		"Use collection_method SEND_INVOICE with days_until_due for this currency.",
+		"Do not retry with CHARGE_AUTOMATICALLY; use SEND_INVOICE for context.currency.",
 	),
 	AGENT_COMMERCE_TRIAL_NOT_SUPPORTED: refusal(
 		"Quote recurring prices without a trial period; a trial starts a subscription with POST /subscriptions.",

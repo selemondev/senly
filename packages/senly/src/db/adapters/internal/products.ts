@@ -13,13 +13,20 @@ import { realClock } from "@/core/context/clock";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
 import { createTimestampPair } from "@/core/db/adapters/internal/adapter-shared";
 import {
+	formatPriceCurrencyOptions,
+	formatPriceTierCurrencyOptions,
 	priceResponse,
 	priceTierResponse,
 	productResponse,
 } from "@/core/db/adapters/internal/responses/catalog";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { availablePriceWhere } from "@/core/prices/availability";
+import {
+	setPriceCurrencyOption,
+	setPriceTierCurrencyOption,
+} from "@/core/prices/currency-options";
 import type {
+	PriceCreateRequest,
 	PriceDeleteResponse,
 	PriceListResponse,
 	PriceResponse,
@@ -80,6 +87,119 @@ export const createProductsMethods = (
 		validatePriceUsage,
 	} = ctx;
 
+	const loadPriceOptionsById = async (
+		priceIds: readonly string[],
+	): Promise<Map<string, PriceResponse["currency_options"]>> => {
+		const unique = [...new Set(priceIds)];
+		if (unique.length === 0) return new Map();
+		const rows = await findMany("price_currency_options", [
+			{ field: "price_id", operator: "in", value: unique },
+		]);
+		const grouped = new Map<string, typeof rows>();
+		for (const row of rows) {
+			const list = grouped.get(row.price_id) ?? [];
+			list.push(row);
+			grouped.set(row.price_id, list);
+		}
+		return new Map(
+			[...grouped.entries()].map(([id, list]) => [
+				id,
+				formatPriceCurrencyOptions(list),
+			]),
+		);
+	};
+
+	const hydratePrice = async (
+		row: Awaited<ReturnType<typeof findOne<"prices">>>,
+	): Promise<PriceResponse | null> => {
+		if (!row) return null;
+		const options = await loadPriceOptionsById([row.id]);
+		return priceResponse(row, options.get(row.id) ?? {});
+	};
+
+	const hydratePrices = async (
+		rows: Awaited<ReturnType<typeof findMany<"prices">>>,
+	): Promise<PriceResponse[]> => {
+		const options = await loadPriceOptionsById(rows.map((row) => row.id));
+		return rows.map((row) => priceResponse(row, options.get(row.id) ?? {}));
+	};
+
+	const hasOptionBillingThreshold = (
+		currencyOptions: PriceCreateRequest["currency_options"],
+	): boolean =>
+		currencyOptions !== undefined &&
+		Object.values(currencyOptions).some(
+			(option) =>
+				option?.billing_thresholds !== undefined &&
+				option.billing_thresholds !== null,
+		);
+
+	const writePriceCurrencyOptions = async (
+		priceId: string,
+		currencyOptions: PriceCreateRequest["currency_options"],
+	): Promise<PriceResponse["currency_options"]> => {
+		if (!currencyOptions) return {};
+		for (const [currency, option] of Object.entries(currencyOptions)) {
+			if (!option) continue;
+			await setPriceCurrencyOption(adapter, {
+				price_id: priceId,
+				currency,
+				unit_amount: option.unit_amount ?? null,
+				billing_threshold_amount_gte:
+					option.billing_thresholds?.amount_gte ?? null,
+			});
+		}
+		const loaded = await loadPriceOptionsById([priceId]);
+		return loaded.get(priceId) ?? {};
+	};
+
+	const loadTierOptionsById = async (
+		tierIds: readonly number[],
+	): Promise<Map<number, PriceTierResponse["currency_options"]>> => {
+		const unique = [...new Set(tierIds)];
+		if (unique.length === 0) return new Map();
+		const rows = await findMany("price_tier_currency_options", [
+			{ field: "price_tier_id", operator: "in", value: unique },
+		]);
+		const grouped = new Map<number, typeof rows>();
+		for (const row of rows) {
+			const list = grouped.get(row.price_tier_id) ?? [];
+			list.push(row);
+			grouped.set(row.price_tier_id, list);
+		}
+		return new Map(
+			[...grouped.entries()].map(([id, list]) => [
+				id,
+				formatPriceTierCurrencyOptions(list),
+			]),
+		);
+	};
+
+	const hydrateTiers = async (
+		rows: Awaited<ReturnType<typeof findMany<"price_tiers">>>,
+	): Promise<PriceTierResponse[]> => {
+		const options = await loadTierOptionsById(rows.map((row) => row.id));
+		return rows.map((row) => priceTierResponse(row, options.get(row.id) ?? {}));
+	};
+
+	const writeTierCurrencyOptions = async (
+		tierId: number,
+		currencyOptions: PriceTierCreateRequest["currency_options"],
+	): Promise<PriceTierResponse["currency_options"]> => {
+		if (!currencyOptions) return {};
+		for (const [currency, option] of Object.entries(currencyOptions)) {
+			if (!option) continue;
+			await setPriceTierCurrencyOption(adapter, {
+				price_tier_id: tierId,
+				currency,
+				unit_amount: option.unit_amount,
+				flat_amount: option.flat_amount ?? 0,
+			});
+		}
+		const loaded = await loadTierOptionsById([tierId]);
+		return loaded.get(tierId) ?? {};
+	};
+
 	return {
 		createProduct: async (
 			product: ProductCreateRequest,
@@ -111,7 +231,12 @@ export const createProductsMethods = (
 						product.default_price_data.usage_aggregation,
 						"default_price_data.usage_aggregation",
 					);
-					if (product.default_price_data.billing_thresholds) {
+					if (
+						product.default_price_data.billing_thresholds ||
+						hasOptionBillingThreshold(
+							product.default_price_data.currency_options,
+						)
+					) {
 						await billingThresholds.refuseUnsupportedPrice(
 							{
 								type: product.default_price_data.type,
@@ -149,7 +274,11 @@ export const createProductsMethods = (
 						...priceTimestamps,
 					});
 
-					defaultPrice = priceResponse(createdPrice);
+					const createdOptions = await writePriceCurrencyOptions(
+						createdPrice.id,
+						product.default_price_data.currency_options,
+					);
+					defaultPrice = priceResponse(createdPrice, createdOptions);
 					await update("products", [{ field: "id", value: createProduct.id }], {
 						default_price_id: createdPrice.id,
 					});
@@ -168,14 +297,16 @@ export const createProductsMethods = (
 				return null;
 			}
 
-			const price = await findOne("prices", [
-				{ field: "id", value: response.default_price_id },
-			]);
+			const price = response.default_price_id
+				? await findOne("prices", [
+						{ field: "id", value: response.default_price_id },
+					])
+				: null;
 			if (!price) {
 				return productResponse(response, null);
 			}
 
-			const defaultPrice = priceResponse(price);
+			const defaultPrice = await hydratePrice(price);
 
 			return productResponse(response, defaultPrice);
 		},
@@ -198,7 +329,7 @@ export const createProductsMethods = (
 					])
 				: null;
 
-			return productResponse(response, price ? priceResponse(price) : null);
+			return productResponse(response, await hydratePrice(price));
 		},
 
 		updateProduct: async (
@@ -251,7 +382,10 @@ export const createProductsMethods = (
 						data.default_price_data.usage_aggregation,
 						"default_price_data.usage_aggregation",
 					);
-					if (data.default_price_data.billing_thresholds) {
+					if (
+						data.default_price_data.billing_thresholds ||
+						hasOptionBillingThreshold(data.default_price_data.currency_options)
+					) {
 						await billingThresholds.refuseUnsupportedPrice(
 							{
 								type: data.default_price_data.type,
@@ -289,6 +423,10 @@ export const createProductsMethods = (
 						...priceTimestamps,
 					});
 
+					await writePriceCurrencyOptions(
+						createdPrice.id,
+						data.default_price_data.currency_options,
+					);
 					patch.default_price_id = createdPrice.id;
 				}
 
@@ -305,7 +443,7 @@ export const createProductsMethods = (
 					const price = await findOne("prices", [
 						{ field: "id", value: updated.default_price_id },
 					]);
-					if (price) defaultPrice = priceResponse(price);
+					if (price) defaultPrice = await hydratePrice(price);
 				}
 
 				return productResponse(updated, defaultPrice);
@@ -364,7 +502,15 @@ export const createProductsMethods = (
 					])
 				: [];
 
-			const priceMap = new Map(prices.map((p) => [p.id, priceResponse(p)]));
+			const priceOptions = await loadPriceOptionsById(
+				prices.map((price) => price.id),
+			);
+			const priceMap = new Map(
+				prices.map((p) => [
+					p.id,
+					priceResponse(p, priceOptions.get(p.id) ?? {}),
+				]),
+			);
 
 			return {
 				object: "list",
@@ -398,7 +544,15 @@ export const createProductsMethods = (
 					])
 				: [];
 
-			const priceMap = new Map(prices.map((p) => [p.id, priceResponse(p)]));
+			const priceOptions = await loadPriceOptionsById(
+				prices.map((price) => price.id),
+			);
+			const priceMap = new Map(
+				prices.map((p) => [
+					p.id,
+					priceResponse(p, priceOptions.get(p.id) ?? {}),
+				]),
+			);
 
 			return products.map((p) =>
 				productResponse(
@@ -410,52 +564,56 @@ export const createProductsMethods = (
 			);
 		},
 
-		createPrice: async (price) => {
-			const timestamps = createTimestampPair();
-			await validatePriceUsage(
-				price.type,
-				price.meter_id,
-				price.usage_aggregation,
-			);
-			if (price.billing_thresholds) {
-				await billingThresholds.refuseUnsupportedPrice(
-					{
-						type: price.type,
-						model: price.pricing_model ?? null,
-						meter_id: price.meter_id ?? null,
-					},
-					"this price",
+		createPrice: async (price) =>
+			runWithTransaction(adapter, async () => {
+				const timestamps = createTimestampPair();
+				await validatePriceUsage(
+					price.type,
+					price.meter_id,
+					price.usage_aggregation,
 				);
-			}
-			const response = await create("prices", {
-				product_id: price.product_id,
-				meter_id: price.meter_id ?? null,
-				currency: price.currency as Currency,
-				type: price.type as DbPriceInsert["type"],
-				model: (price.pricing_model ?? undefined) as
-					| DbPriceInsert["model"]
-					| undefined,
-				active: price.active,
-				unit_amount: price.unit_amount ?? 0,
-				billing_interval:
-					(price.billing_interval as BillingInterval) ?? undefined,
-				billing_interval_count: price.billing_interval_count ?? undefined,
-				trial_period_days: price.trial_period_days ?? null,
-				usage_aggregation: (price.usage_aggregation ?? null) as
-					| DbPriceInsert["usage_aggregation"]
-					| undefined,
-				transform_quantity_divide_by:
-					price.transform_quantity?.divide_by ?? null,
-				transform_quantity_round: price.transform_quantity?.round ?? null,
-				billing_threshold_amount_gte:
-					price.billing_thresholds?.amount_gte ?? null,
-				tax_behavior: price.tax_behavior,
-				metadata: price.metadata ?? {},
-				...timestamps,
-			});
+				if (
+					price.billing_thresholds ||
+					hasOptionBillingThreshold(price.currency_options)
+				) {
+					await billingThresholds.refuseUnsupportedPrice(
+						{
+							type: price.type,
+							model: price.pricing_model ?? null,
+							meter_id: price.meter_id ?? null,
+						},
+						"this price",
+					);
+				}
+				const response = await create("prices", {
+					product_id: price.product_id,
+					meter_id: price.meter_id ?? null,
+					currency: price.currency,
+					type: price.type,
+					model: price.pricing_model ?? undefined,
+					active: price.active,
+					unit_amount: price.unit_amount ?? 0,
+					billing_interval: price.billing_interval ?? undefined,
+					billing_interval_count: price.billing_interval_count ?? undefined,
+					trial_period_days: price.trial_period_days ?? null,
+					usage_aggregation: price.usage_aggregation ?? undefined,
+					transform_quantity_divide_by:
+						price.transform_quantity?.divide_by ?? null,
+					transform_quantity_round: price.transform_quantity?.round ?? null,
+					billing_threshold_amount_gte:
+						price.billing_thresholds?.amount_gte ?? null,
+					tax_behavior: price.tax_behavior,
+					metadata: price.metadata ?? {},
+					...timestamps,
+				});
 
-			return priceResponse(response);
-		},
+				const currencyOptions = await writePriceCurrencyOptions(
+					response.id,
+					price.currency_options,
+				);
+
+				return priceResponse(response, currencyOptions);
+			}),
 
 		findPriceById: async (
 			priceId: string,
@@ -473,30 +631,45 @@ export const createProductsMethods = (
 				return null;
 			}
 
-			return priceResponse(response);
+			return hydratePrice(response);
 		},
 
 		updatePrice: async (
 			priceId: string,
 			data: PriceUpdateRequest,
-		): Promise<PriceResponse> => {
-			const patch: Partial<DbPriceInsert> = {};
+		): Promise<PriceResponse> =>
+			runWithTransaction(adapter, async () => {
+				const patch: Partial<DbPriceInsert> = {};
 
-			if (data.active !== undefined) patch.active = data.active;
-			if (data.metadata !== undefined) patch.metadata = data.metadata;
+				if (data.active !== undefined) patch.active = data.active;
+				if (data.metadata !== undefined) patch.metadata = data.metadata;
 
-			const updated = await update(
-				"prices",
-				[{ field: "id", value: priceId }],
-				patch,
-			);
+				const updated =
+					Object.keys(patch).length > 0
+						? await update("prices", [{ field: "id", value: priceId }], patch)
+						: await findOne("prices", [{ field: "id", value: priceId }]);
 
-			if (!updated) {
-				throw new Error("Price not found");
-			}
+				if (!updated) {
+					throw new Error("Price not found");
+				}
 
-			return priceResponse(updated);
-		},
+				if (data.currency_options) {
+					if (hasOptionBillingThreshold(data.currency_options)) {
+						await billingThresholds.refuseUnsupportedPrice(
+							{
+								type: updated.type,
+								model: updated.model ?? null,
+								meter_id: updated.meter_id ?? null,
+							},
+							"this price",
+						);
+					}
+					await writePriceCurrencyOptions(updated.id, data.currency_options);
+				}
+
+				const loadedOptions = await loadPriceOptionsById([updated.id]);
+				return priceResponse(updated, loadedOptions.get(updated.id) ?? {});
+			}),
 
 		archivePrice: async (priceId: string): Promise<PriceDeleteResponse> => {
 			return runWithTransaction(adapter, async () => {
@@ -561,7 +734,7 @@ export const createProductsMethods = (
 
 			return {
 				object: "list",
-				data: rows.map((price) => priceResponse(price)),
+				data: await hydratePrices(rows),
 				has_more: hasMore,
 			};
 		},
@@ -574,7 +747,7 @@ export const createProductsMethods = (
 				{ field: "archived_at", value: null },
 			]);
 
-			return prices.map((price) => priceResponse(price));
+			return hydratePrices(prices);
 		},
 
 		findActivePricesByProduct: async (
@@ -585,7 +758,7 @@ export const createProductsMethods = (
 				...availablePriceWhere,
 			]);
 
-			return prices.map((price) => priceResponse(price));
+			return hydratePrices(prices);
 		},
 
 		findProductsByIds: async (ids: string[]): Promise<ProductResponse[]> => {
@@ -604,8 +777,14 @@ export const createProductsMethods = (
 						{ field: "id", operator: "in", value: priceIds },
 					])
 				: [];
+			const priceOptions = await loadPriceOptionsById(
+				prices.map((price) => price.id),
+			);
 			const priceMap = new Map(
-				prices.map((price) => [price.id, priceResponse(price)]),
+				prices.map((price) => [
+					price.id,
+					priceResponse(price, priceOptions.get(price.id) ?? {}),
+				]),
 			);
 
 			return products.map((product) =>
@@ -626,7 +805,7 @@ export const createProductsMethods = (
 				{ field: "archived_at", value: null },
 			]);
 
-			return prices.map((price) => priceResponse(price));
+			return hydratePrices(prices);
 		},
 
 		createPriceTiers: async (
@@ -687,7 +866,11 @@ export const createProductsMethods = (
 						flat_amount: tier.flat_amount ?? 0,
 					});
 
-					created.push(priceTierResponse(result));
+					const options = await writeTierCurrencyOptions(
+						result.id,
+						tier.currency_options,
+					);
+					created.push(priceTierResponse(result, options));
 				}
 
 				return created;
@@ -714,7 +897,7 @@ export const createProductsMethods = (
 
 			return {
 				object: "list" as const,
-				data: sortedData.map((tier) => priceTierResponse(tier)),
+				data: await hydrateTiers(sortedData),
 				price_id: priceId,
 				has_more: false,
 			};
@@ -757,10 +940,7 @@ export const createProductsMethods = (
 				);
 				return {
 					object: "list" as const,
-					data: rows
-						.slice(0, pageSize)
-						.reverse()
-						.map((tier) => priceTierResponse(tier)),
+					data: await hydrateTiers(rows.slice(0, pageSize).reverse()),
 					price_id: priceId,
 					has_more: rows.length > pageSize,
 				};
@@ -793,7 +973,7 @@ export const createProductsMethods = (
 			}
 			return {
 				object: "list" as const,
-				data: rows.slice(0, pageSize).map((tier) => priceTierResponse(tier)),
+				data: await hydrateTiers(rows.slice(0, pageSize)),
 				price_id: priceId,
 				has_more: rows.length > pageSize,
 			};
@@ -884,7 +1064,11 @@ export const createProductsMethods = (
 						unit_amount: tier.unit_amount,
 						flat_amount: tier.flat_amount ?? 0,
 					});
-					created.push(priceTierResponse(result));
+					const options = await writeTierCurrencyOptions(
+						result.id,
+						tier.currency_options,
+					);
+					created.push(priceTierResponse(result, options));
 				}
 				return created;
 			});

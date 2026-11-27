@@ -1132,7 +1132,6 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 											"IDEMPOTENCY_KEY_TOO_LONG",
 											"AGENT_AUTHORIZATION_POLICY_MISMATCH",
 											"AGENT_AUTHORIZATION_POLICY_REQUIRED",
-											"AGENT_COMMERCE_CURRENCY_NOT_SUPPORTED",
 											"AGENT_COMMERCE_TRIAL_NOT_SUPPORTED",
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"AGENT_POLICY_PROVIDER_NOT_ALLOWED",
@@ -1262,6 +1261,7 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 						const snapshot = await buildAgentQuoteSnapshot(
 							ctx.context,
 							ctx.body.line_items,
+							ctx.body.currency,
 						);
 
 						const policyLimits =
@@ -1697,7 +1697,6 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
 											"AGENT_AUTHORIZATION_POLICY_REQUIRED",
-											"AGENT_COMMERCE_CURRENCY_NOT_SUPPORTED",
 											"AGENT_POLICY_PROVIDER_NOT_ALLOWED",
 										],
 										{ includeParam: true },
@@ -3199,7 +3198,6 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
 											"AGENT_AUTHORIZATION_POLICY_REQUIRED",
-											"AGENT_COMMERCE_CURRENCY_NOT_SUPPORTED",
 											"AGENT_ORDER_PAYMENT_METHOD_REQUIRED",
 											"AGENT_ORDER_PROVIDER_MISMATCH",
 											"AGENT_POLICY_PROVIDER_NOT_ALLOWED",

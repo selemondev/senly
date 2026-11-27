@@ -98,11 +98,12 @@ describe("invoice item routes", () => {
 	test("a line without a quantity is written as one unit", async () => {
 		let received: unknown;
 		await createInvoiceItem(rateLimiters)({
-			// SAFETY: the schema defaults quantity and currency; the endpoint types the parsed body.
+			// SAFETY: the schema defaults quantity; the endpoint types the parsed body.
 			body: {
 				invoice_id: "in_01923f3a-7c2e-7000-8000-000000000001",
 				description: "Setup",
 				unit_amount: 10,
+				currency: Currency.KES,
 			} as InvoiceItemCreateRequest,
 			context: context({
 				createInvoiceItem: async (input) => {

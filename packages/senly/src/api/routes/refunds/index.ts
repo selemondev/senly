@@ -265,6 +265,7 @@ export const refundResponseOpenApiSchema = {
 			nullable: true,
 			description: "The test clock the customer is on, or null for real time",
 		},
+		reporting: { $ref: "#/components/schemas/ReportingValue", nullable: true },
 	},
 };
 

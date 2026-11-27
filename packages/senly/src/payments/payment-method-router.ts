@@ -1,8 +1,10 @@
 import { ApiError, SenlyError } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
-import { type Currency, currencyExponent } from "@senly/shared";
-
-import { PUBLISHED_CURRENCY } from "@/core/schemas/versions/2026-11-26/api/published-currency";
+import {
+	type Currency,
+	currencyExponent,
+	DEFAULT_CURRENCY,
+} from "@senly/shared";
 
 import {
 	type AttemptFlow,
@@ -400,7 +402,7 @@ export const createPaymentMethodRouter = (
 			Object.freeze({
 				step:
 					steps.get(currency) ??
-					(currency === PUBLISHED_CURRENCY
+					(currency === DEFAULT_CURRENCY
 						? 10 ** currencyExponent(currency)
 						: 1),
 			}),

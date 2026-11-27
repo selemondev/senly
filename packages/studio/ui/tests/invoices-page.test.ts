@@ -221,6 +221,7 @@ describe("domain client invoices", () => {
 			description: "Hardware Reader",
 			quantity: 1,
 			unit_amount: 850_000,
+			currency: "KES" as const,
 			price_id: LINE.priceId,
 		};
 

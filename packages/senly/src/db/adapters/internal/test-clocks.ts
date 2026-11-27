@@ -27,6 +27,7 @@ import {
 import type { DueRenewal } from "@/core/db/adapters/internal/adapter-types";
 import { payoutResponse } from "@/core/db/adapters/internal/payouts";
 import {
+	loadPriceCurrencyOptionsMap,
 	refundResponse,
 	subscriptionResponse,
 } from "@/core/db/adapters/internal/responses/billing";
@@ -237,7 +238,17 @@ export const createTestClocksMethods = (
 							},
 						])
 					: [];
-			return subscriptionResponse(result, items, prices);
+			const priceOptions = await loadPriceCurrencyOptionsMap(
+				findMany,
+				prices.map((p) => p.id),
+			);
+			return subscriptionResponse(
+				result,
+				items,
+				prices,
+				undefined,
+				priceOptions,
+			);
 		},
 
 		pushTestClockOutcomes: (id, outcomes) =>

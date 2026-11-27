@@ -53,7 +53,7 @@ import {
 	productListRequestSchema,
 	productRetrieveRequestSchema,
 	productUpdateRequestSchema,
-	PUBLISHED_CURRENCY,
+	PUBLISHED_CURRENCIES,
 } from "@/core/schemas";
 import { validateDunningOverride } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
@@ -249,12 +249,35 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 												unit_amount: {
 													type: "integer",
 													minimum: 0,
-													maximum: 2147483647,
 												},
 												meter_id: { type: "string" },
 												currency: {
 													type: "string",
-													enum: [PUBLISHED_CURRENCY],
+													enum: [...PUBLISHED_CURRENCIES],
+												},
+												currency_options: {
+													type: "object",
+													additionalProperties: {
+														type: "object",
+														properties: {
+															unit_amount: {
+																type: "integer",
+																minimum: 0,
+																nullable: true,
+															},
+															billing_thresholds: {
+																type: "object",
+																nullable: true,
+																required: ["amount_gte"],
+																properties: {
+																	amount_gte: {
+																		type: "integer",
+																		minimum: 1,
+																	},
+																},
+															},
+														},
+													},
 												},
 												type: {
 													type: "string",
@@ -310,7 +333,6 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 														amount_gte: {
 															type: "integer",
 															minimum: 1,
-															maximum: 2147483647,
 														},
 													},
 													description:
@@ -326,7 +348,7 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 													additionalProperties: { type: "string" },
 												},
 											},
-											required: ["unit_amount"],
+											required: ["unit_amount", "currency"],
 										},
 										tax: {
 											type: "number",
@@ -660,12 +682,35 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 												unit_amount: {
 													type: "integer",
 													minimum: 0,
-													maximum: 2147483647,
 												},
 												meter_id: { type: "string" },
 												currency: {
 													type: "string",
-													enum: [PUBLISHED_CURRENCY],
+													enum: [...PUBLISHED_CURRENCIES],
+												},
+												currency_options: {
+													type: "object",
+													additionalProperties: {
+														type: "object",
+														properties: {
+															unit_amount: {
+																type: "integer",
+																minimum: 0,
+																nullable: true,
+															},
+															billing_thresholds: {
+																type: "object",
+																nullable: true,
+																required: ["amount_gte"],
+																properties: {
+																	amount_gte: {
+																		type: "integer",
+																		minimum: 1,
+																	},
+																},
+															},
+														},
+													},
 												},
 												type: {
 													type: "string",
@@ -721,7 +766,6 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 														amount_gte: {
 															type: "integer",
 															minimum: 1,
-															maximum: 2147483647,
 														},
 													},
 													description:
@@ -737,7 +781,7 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 													additionalProperties: { type: "string" },
 												},
 											},
-											required: ["unit_amount"],
+											required: ["unit_amount", "currency"],
 										},
 										url: {
 											type: "string",

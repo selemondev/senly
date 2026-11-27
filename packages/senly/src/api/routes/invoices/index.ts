@@ -107,9 +107,11 @@ import {
 	invoiceRetrieveRequestSchema,
 	invoiceUpdateRequestSchema,
 	invoiceVatBadDebtReliefRequestSchema,
+	PUBLISHED_CURRENCIES,
 	PUBLISHED_CURRENCY,
 	vatBadDebtReliefResponseSchema,
 } from "@/core/schemas";
+import { assertCollectionMethodAvailable } from "@/core/subscriptions/collection-method";
 import { runSubscriptionRestoredEffects } from "@/core/subscriptions/dunning";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
@@ -286,6 +288,7 @@ const invoiceExample = {
 	description: "August subscription invoice",
 	test_clock_id: null,
 	metadata: {},
+	reporting: null,
 	external_references: {},
 	created_at: 1756290000,
 	updated_at: null,
@@ -322,6 +325,11 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 										customer_id: publicIdOpenApi("cus", {
 											description: "The customer this invoice is for.",
 										}),
+										currency: {
+											type: "string",
+											enum: [...PUBLISHED_CURRENCIES],
+											description: "Three-letter ISO currency code.",
+										},
 										subscription_id: publicIdOpenApi("sub", {
 											description:
 												"Optional subscription this invoice is associated with.",
@@ -349,10 +357,11 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 											additionalProperties: { type: "string" },
 										},
 									},
-									required: ["customer_id"],
+									required: ["customer_id", "currency"],
 								},
 								example: {
 									customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+									currency: PUBLISHED_CURRENCY,
 									subscription_id: "sub_01923f3a-7c2e-7000-8000-000000000030",
 									collection_method: "CHARGE_AUTOMATICALLY",
 									description: "August subscription invoice",
@@ -382,6 +391,8 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 										[
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
+											"COLLECTION_METHOD_NOT_AVAILABLE",
+											"CURRENCY_MISMATCH",
 											"SUBSCRIPTION_CUSTOMER_MISMATCH",
 										],
 										{ includeParam: true },
@@ -425,6 +436,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 			const startedAt = realClock.now().getTime();
 			const {
 				customer_id,
+				currency,
 				subscription_id,
 				collection_method,
 				days_until_due,
@@ -435,6 +447,8 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 			let idempotency: RouteIdempotency<InvoiceResponse> | undefined;
 
 			try {
+				assertCollectionMethodAvailable(collection_method, currency);
+
 				const idempotencyRequest = readIdempotencyKey(ctx)
 					? { scope: "invoice.create", request: ctx.body }
 					: null;
@@ -485,6 +499,15 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 									400,
 								);
 							}
+
+							if (subscription.currency !== currency) {
+								throw new ApiError(
+									`Invoice currency ${currency} does not match subscription currency ${subscription.currency}`,
+									"CURRENCY_MISMATCH",
+									400,
+									{ param: "currency", currency },
+								);
+							}
 						}
 
 						if (idempotencyRequest) {
@@ -506,7 +529,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 								execute: () => {
 									return ctx.context.internalAdapter.createInvoice({
 										customer_id,
-										currency: PUBLISHED_CURRENCY,
+										currency,
 										subscription_id,
 										collection_method,
 										days_until_due,
@@ -776,7 +799,11 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema(
 										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON"],
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"COLLECTION_METHOD_NOT_AVAILABLE",
+										],
 										{ includeParam: true },
 									),
 								},
@@ -847,6 +874,13 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 								"INVOICE_NOT_DRAFT",
 								409,
 								{ status: existing.status },
+							);
+						}
+
+						if (collection_method !== undefined) {
+							assertCollectionMethodAvailable(
+								collection_method,
+								existing.currency,
 							);
 						}
 

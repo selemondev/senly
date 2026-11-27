@@ -7,6 +7,7 @@ import { publicIdSchema } from "@/core/utils/public-id";
 import { lastErrorSchema } from "./payment-intent.schema";
 import { publishedCurrencySchema } from "./published-currency";
 import { publishedProviderSchema } from "./published-provider";
+import { reportingValueSchema } from "./reporting.schema";
 
 const PaymentProviderSchema = publishedProviderSchema;
 const RefundReasonSchema = z.enum([
@@ -94,6 +95,7 @@ export const refundResponseSchema = z.object({
 	description: z.string().nullable(),
 	mode: z.enum(["live", "test"]),
 	test_clock_id: TestClockIdSchema.nullable(),
+	reporting: reportingValueSchema.nullable(),
 	metadata: MetadataSchema.default({}),
 	succeeded_at: TimestampSchema.nullable(),
 	failed_at: TimestampSchema.nullable(),

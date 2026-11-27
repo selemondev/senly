@@ -1,4 +1,5 @@
 import type {
+	AttemptFlow,
 	PaymentProviderAdapter,
 	ProviderPortName,
 } from "@/core/payments/contract";
@@ -51,6 +52,7 @@ export interface CatalogNetwork {
 	id: string;
 	slug: string;
 	name: string;
+	flow?: Exclude<AttemptFlow, "UNSOLICITED">;
 	assets: readonly CatalogAsset[];
 	assetSelection: boolean;
 	receivingAccountVariable: string | null;

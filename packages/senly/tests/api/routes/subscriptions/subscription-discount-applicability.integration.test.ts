@@ -169,7 +169,7 @@ describe.skipIf(skip !== null)(
 				discountCreateRequestSchema.parse({
 					code: `RULES${Date.now()}${seq}`,
 					type: Discount.PERCENTAGE,
-					value: 100,
+					percent_off: 100,
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 					max_uses_per_customer: 10,
@@ -315,7 +315,7 @@ describe.skipIf(skip !== null)(
 				const customer = await seedCustomer();
 				const discount = await seedDiscount({
 					type: Discount.PERCENTAGE,
-					value: 50,
+					percent_off: 50,
 					product_ids: [plan.product.id],
 				});
 
@@ -333,7 +333,7 @@ describe.skipIf(skip !== null)(
 			test("a discount created with default scope applies to any product", async () => {
 				const plan = await seedPlan(10_000);
 				const customer = await seedCustomer();
-				const discount = await seedDiscount({ value: 50 });
+				const discount = await seedDiscount({ percent_off: 50 });
 
 				const subscription = await create({
 					customer_id: customer.id,
@@ -418,7 +418,7 @@ describe.skipIf(skip !== null)(
 				const planB = await seedPlan(4_000);
 				const customer = await seedCustomer();
 				const discount = await seedDiscount({
-					value: 50,
+					percent_off: 50,
 					product_ids: [planA.product.id],
 				});
 
@@ -474,7 +474,7 @@ describe.skipIf(skip !== null)(
 			test("an expired discount is refused on create and no subscription is written", async () => {
 				const plan = await seedPlan(20_000);
 				const customer = await seedCustomer();
-				const discount = await seedDiscount({ value: 50 });
+				const discount = await seedDiscount({ percent_off: 50 });
 				await setWindow(discount.id, {
 					expires_at: new Date(Date.now() - HOUR_MS),
 				});
@@ -492,7 +492,7 @@ describe.skipIf(skip !== null)(
 
 			test("a discount that expires in an hour still attaches", async () => {
 				const plan = await seedPlan(20_000);
-				const discount = await seedDiscount({ value: 50 });
+				const discount = await seedDiscount({ percent_off: 50 });
 				await setWindow(discount.id, {
 					expires_at: new Date(Date.now() + HOUR_MS),
 				});
@@ -508,7 +508,7 @@ describe.skipIf(skip !== null)(
 
 			test("a discount whose starts_at is in the future is refused on create", async () => {
 				const plan = await seedPlan(20_000);
-				const discount = await seedDiscount({ value: 50 });
+				const discount = await seedDiscount({ percent_off: 50 });
 				await setWindow(discount.id, {
 					starts_at: new Date(Date.now() + 30 * 24 * HOUR_MS),
 				});
@@ -525,7 +525,7 @@ describe.skipIf(skip !== null)(
 
 			test("a discount at its max_uses is refused on create", async () => {
 				const plan = await seedPlan(20_000);
-				const discount = await seedDiscount({ value: 50, max_uses: 1 });
+				const discount = await seedDiscount({ percent_off: 50, max_uses: 1 });
 				await create({
 					customer_id: (await seedCustomer()).id,
 					items: [{ price_id: plan.price.id }],
@@ -546,7 +546,7 @@ describe.skipIf(skip !== null)(
 				const plan = await seedPlan(20_000);
 				const customer = await seedCustomer();
 				const discount = await seedDiscount({
-					value: 50,
+					percent_off: 50,
 					max_uses_per_customer: 1,
 				});
 				await create({
@@ -567,7 +567,7 @@ describe.skipIf(skip !== null)(
 
 			test("attaching an expired discount on update is refused and the subscription keeps no discount", async () => {
 				const plan = await seedPlan(20_000);
-				const discount = await seedDiscount({ value: 50 });
+				const discount = await seedDiscount({ percent_off: 50 });
 				await setWindow(discount.id, {
 					expires_at: new Date(Date.now() - HOUR_MS),
 				});
@@ -590,7 +590,7 @@ describe.skipIf(skip !== null)(
 			test("resending the discount a subscription already redeemed is accepted on update", async () => {
 				const plan = await seedPlan(20_000);
 				const discount = await seedDiscount({
-					value: 50,
+					percent_off: 50,
 					max_uses: 1,
 					max_uses_per_customer: 1,
 				});
@@ -612,7 +612,7 @@ describe.skipIf(skip !== null)(
 			test("re-adding a discount the subscription already redeemed is accepted after it was removed", async () => {
 				const plan = await seedPlan(20_000);
 				const discount = await seedDiscount({
-					value: 50,
+					percent_off: 50,
 					max_uses: 1,
 					max_uses_per_customer: 1,
 				});
@@ -635,7 +635,7 @@ describe.skipIf(skip !== null)(
 
 			test("re-adding a discount the subscription already redeemed is refused once it expired", async () => {
 				const plan = await seedPlan(20_000);
-				const discount = await seedDiscount({ value: 50 });
+				const discount = await seedDiscount({ percent_off: 50 });
 				const subscription = await create({
 					customer_id: (await seedCustomer()).id,
 					items: [{ price_id: plan.price.id }],
@@ -656,7 +656,7 @@ describe.skipIf(skip !== null)(
 				const plan = await seedPlan(20_000);
 				const customer = await seedCustomer();
 				const discount = await seedDiscount({
-					value: 50,
+					percent_off: 50,
 					max_uses_per_customer: 1,
 				});
 				await create({
@@ -694,7 +694,7 @@ describe.skipIf(skip !== null)(
 
 			test("voiding the only invoice that redeemed a max_uses=1 discount frees it for the next customer", async () => {
 				const plan = await seedPlan(20_000);
-				const discount = await seedDiscount({ value: 50, max_uses: 1 });
+				const discount = await seedDiscount({ percent_off: 50, max_uses: 1 });
 				const first = await create({
 					customer_id: (await seedCustomer()).id,
 					items: [{ price_id: plan.price.id }],
@@ -719,7 +719,7 @@ describe.skipIf(skip !== null)(
 				const plan = await seedPlan(20_000);
 				const customer = await seedCustomer();
 				const discount = await seedDiscount({
-					value: 50,
+					percent_off: 50,
 					max_uses_per_customer: 1,
 				});
 				const first = await create({
@@ -745,7 +745,7 @@ describe.skipIf(skip !== null)(
 				const plan = await seedPlan(20_000);
 				const other = await seedPlan(5_000);
 				const customer = await seedCustomer();
-				const discount = await seedDiscount({ value: 50, max_uses: 1 });
+				const discount = await seedDiscount({ percent_off: 50, max_uses: 1 });
 				await create({
 					customer_id: customer.id,
 					items: [{ price_id: plan.price.id }],
@@ -774,7 +774,7 @@ describe.skipIf(skip !== null)(
 			test("voiding the first discounted invoice after a renewal used the discount keeps its duration and slot", async () => {
 				const plan = await seedPlan(10_000);
 				const discount = await seedDiscount({
-					value: 50,
+					percent_off: 50,
 					max_uses: 1,
 					duration: DiscountDuration.REPEATING,
 					duration_in_months: 2,
@@ -800,7 +800,7 @@ describe.skipIf(skip !== null)(
 			test("voiding every invoice that used a subscription's discount frees its slot", async () => {
 				const plan = await seedPlan(10_000);
 				const discount = await seedDiscount({
-					value: 50,
+					percent_off: 50,
 					max_uses: 1,
 					duration: DiscountDuration.FOREVER,
 				});

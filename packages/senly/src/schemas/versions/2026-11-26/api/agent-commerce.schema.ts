@@ -129,25 +129,42 @@ export const agentIdentityListResponseSchema = z.object({
 	url: z.string(),
 });
 
-export const agentAuthorizationPolicyCreateRequestSchema = z.object({
-	agent_identity_id: AgentIdentityIdSchema,
-	name: z.string().min(1).max(255),
-	active: z.boolean().optional(),
+export const agentAuthorizationPolicyLimitSchema = z.object({
+	currency: publishedCurrencySchema,
 	max_amount: PositiveIntegerSchema,
-	allowed_providers: z
-		.array(ProviderSchema)
-		.min(1)
-		.default([PUBLISHED_PROVIDER]),
-	required_approvals: PositiveIntegerSchema.max(10).default(1),
-	approval_window_minutes: PositiveIntegerSchema.max(10_080).default(1440),
-	metadata: MetadataSchema.optional(),
 });
+
+const uniqueCurrencyLimits = (
+	limits: readonly { currency: string }[] | undefined,
+): boolean => {
+	if (!limits) return true;
+	return new Set(limits.map((entry) => entry.currency)).size === limits.length;
+};
+
+export const agentAuthorizationPolicyCreateRequestSchema = z
+	.object({
+		agent_identity_id: AgentIdentityIdSchema,
+		name: z.string().min(1).max(255),
+		active: z.boolean().optional(),
+		limits: z.array(agentAuthorizationPolicyLimitSchema).min(1),
+		allowed_providers: z
+			.array(ProviderSchema)
+			.min(1)
+			.default([PUBLISHED_PROVIDER]),
+		required_approvals: PositiveIntegerSchema.max(10).default(1),
+		approval_window_minutes: PositiveIntegerSchema.max(10_080).default(1440),
+		metadata: MetadataSchema.optional(),
+	})
+	.refine((data) => uniqueCurrencyLimits(data.limits), {
+		message: "Each currency may appear at most once in limits",
+		path: ["limits"],
+	});
 
 export const agentAuthorizationPolicyUpdateRequestSchema = z
 	.object({
 		name: z.string().min(1).max(255).optional(),
 		active: z.boolean().optional(),
-		max_amount: PositiveIntegerSchema.optional(),
+		limits: z.array(agentAuthorizationPolicyLimitSchema).min(1).optional(),
 		allowed_providers: z.array(ProviderSchema).min(1).optional(),
 		required_approvals: PositiveIntegerSchema.max(10).optional(),
 		approval_window_minutes: PositiveIntegerSchema.max(10_080).optional(),
@@ -155,6 +172,10 @@ export const agentAuthorizationPolicyUpdateRequestSchema = z
 	})
 	.refine((data) => Object.values(data).some((value) => value !== undefined), {
 		message: "At least one field must be provided",
+	})
+	.refine((data) => uniqueCurrencyLimits(data.limits), {
+		message: "Each currency may appear at most once in limits",
+		path: ["limits"],
 	});
 
 export const agentAuthorizationPolicyResponseSchema = z.object({
@@ -163,7 +184,7 @@ export const agentAuthorizationPolicyResponseSchema = z.object({
 	agent_identity_id: AgentIdentityIdSchema,
 	name: z.string(),
 	active: z.boolean(),
-	max_amount: PositiveIntegerSchema,
+	limits: z.array(agentAuthorizationPolicyLimitSchema),
 	allowed_providers: z.array(ProviderSchema),
 	required_approvals: PositiveIntegerSchema.max(10),
 	approval_window_minutes: PositiveIntegerSchema.max(10_080),
@@ -195,6 +216,7 @@ export const agentQuoteCreateRequestSchema = z.object({
 	agent_identity_id: AgentIdentityIdSchema,
 	customer_id: CustomerIdSchema,
 	authorization_policy_id: AgentAuthorizationPolicyIdSchema,
+	currency: publishedCurrencySchema.optional(),
 	provider: ProviderSchema.default(PUBLISHED_PROVIDER),
 	line_items: z.array(agentLineItemRequestSchema).min(1),
 	expires_in_minutes: PositiveIntegerSchema.max(1440).default(30).optional(),

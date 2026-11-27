@@ -16,6 +16,7 @@ export async function setupApiBilling(productId: string) {
 		pricing_model: "PER_UNIT",
 		usage_aggregation: "COUNT",
 		unit_amount: 5,
+		currency: "KES",
 		billing_interval: "MONTH",
 		billing_interval_count: 1,
 	});

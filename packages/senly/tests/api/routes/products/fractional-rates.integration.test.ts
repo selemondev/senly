@@ -182,10 +182,10 @@ describe.skipIf(skip !== null)(
 		test("a 12.5% discount keeps its value and takes exactly 1,000 from an 8,000 line", async () => {
 			const discount = await post<DiscountResponse>(
 				createDiscount(rateLimiters),
-				discountBody({ value: 12.5 }),
+				discountBody({ percent_off: 12.5 }),
 			);
 
-			expect(discount.value).toBe(12.5);
+			expect(discount.percent_off).toBe(12.5);
 			const stored = await kit.pool.query<{
 				value: number;
 				percent_basis_points: number;
@@ -197,7 +197,7 @@ describe.skipIf(skip !== null)(
 				percent_basis_points: 1_250,
 			});
 			const found = await kit.internalAdapter.findDiscountById(discount.id);
-			expect(found?.value).toBe(12.5);
+			expect(found?.percent_off).toBe(12.5);
 			expect(calculateDiscountAmount(discount, 8_000)).toBe(1_000);
 		});
 
@@ -214,17 +214,21 @@ describe.skipIf(skip !== null)(
 				addPrefix("discounts", id),
 			);
 
-			expect(found?.value).toBe(10);
+			expect(found?.percent_off).toBe(10);
 			expect(calculateDiscountAmount(found!, 8_000)).toBe(800);
 		});
 
 		test("a fixed amount discount keeps its whole value and leaves basis points empty", async () => {
 			const discount = await post<DiscountResponse>(
 				createDiscount(rateLimiters),
-				discountBody({ type: "FIXED_AMOUNT", value: 500 }),
+				discountBody({
+					type: "FIXED_AMOUNT",
+					amount_off: 500,
+					currency: "KES",
+				}),
 			);
 
-			expect(discount.value).toBe(500);
+			expect(discount.amount_off).toBe(500);
 			const stored = await kit.pool.query<{
 				percent_basis_points: number | null;
 			}>("select percent_basis_points from discounts where id = $1", [
@@ -235,10 +239,10 @@ describe.skipIf(skip !== null)(
 
 		test("a discount rejects a fractional fixed amount and a percentage with more than two decimals", async () => {
 			for (const body of [
-				{ type: "FIXED_AMOUNT", value: 500.5 },
-				{ type: "PERCENTAGE", value: 12.555 },
-				{ type: "PERCENTAGE", value: 100.01 },
-				{ type: "PERCENTAGE", value: 0.001 },
+				{ type: "FIXED_AMOUNT", amount_off: 500.5, currency: "KES" },
+				{ type: "PERCENTAGE", percent_off: 12.555 },
+				{ type: "PERCENTAGE", percent_off: 100.01 },
+				{ type: "PERCENTAGE", percent_off: 0.001 },
 			]) {
 				const outcome = await (
 					createDiscount(rateLimiters) as unknown as DirectEndpoint

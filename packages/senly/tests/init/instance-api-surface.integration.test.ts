@@ -155,6 +155,7 @@ describeIntegration("instance in-process api surface", () => {
 		const price = await senly.prices.create({
 			product_id: product.id,
 			unit_amount: 30_000,
+			currency: "KES",
 		});
 		return {
 			mode: "PAYMENT" as const,
@@ -195,6 +196,7 @@ describeIntegration("instance in-process api surface", () => {
 		const error = await senly.paymentIntents
 			.create({
 				amount: 30_000,
+				currency: "KES",
 				phone_number: "+254700000001",
 				customer_id,
 			})
@@ -212,6 +214,7 @@ describeIntegration("instance in-process api surface", () => {
 		const intent = await senly.paymentIntents.create(
 			{
 				amount: 30_000,
+				currency: "KES",
 				phone_number: "+254700000001",
 				customer_id,
 			},

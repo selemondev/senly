@@ -7,6 +7,7 @@ declare const senly: Payment<SenlyOptions>;
 
 const createdIntent = await senly.paymentIntents.create({
 	amount: 100,
+	currency: "KES",
 	phone_number: "+254712345678",
 	customer_id: "cus_0192",
 });

@@ -80,7 +80,7 @@ import {
 	payoutListRequestSchema,
 	payoutProcessRequestSchema,
 	payoutRetrieveRequestSchema,
-	PUBLISHED_CURRENCY,
+	PUBLISHED_CURRENCIES,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
@@ -190,7 +190,7 @@ export const payoutResponseOpenApiSchema = {
 			description:
 				"Whether the payout pays out money the customer holds as balance",
 		},
-		currency: { type: "string", enum: [PUBLISHED_CURRENCY] },
+		currency: { type: "string", enum: [...PUBLISHED_CURRENCIES] },
 		status: {
 			type: "string",
 			enum: ["PENDING", "PROCESSING", "SUCCEEDED", "FAILED", "CANCELED"],
@@ -222,6 +222,7 @@ export const payoutResponseOpenApiSchema = {
 		idempotency_key: { type: "string", nullable: true },
 		last_error: lastErrorOpenApi("payout"),
 		description: { type: "string", nullable: true },
+		reporting: { $ref: "#/components/schemas/ReportingValue", nullable: true },
 		metadata: { type: "object" },
 		test_clock_id: {
 			type: "string",
@@ -341,12 +342,13 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
-			const { customer_id, amount, description, metadata } = ctx.body;
+			const { customer_id, amount, currency, description, metadata } = ctx.body;
 			const fromBalance = ctx.body.from_balance ?? false;
 			const idempotencyScope = `payout.create:${customer_id}`;
 			const idempotencyRequest = {
 				customer_id,
 				amount,
+				currency,
 				from_balance: fromBalance,
 				description: description ?? null,
 				metadata: metadata ?? null,
@@ -360,7 +362,6 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 				return ctx.json(replay.body, { status: replay.status ?? 201 });
 			}
 
-			const currency = PUBLISHED_CURRENCY;
 			const step = providerAmountStep(
 				ctx.context.paymentRegistry.router(),
 				"DARAJA",

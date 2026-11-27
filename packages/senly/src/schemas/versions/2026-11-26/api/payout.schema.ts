@@ -7,6 +7,7 @@ import { publicIdSchema } from "@/core/utils/public-id";
 import { lastErrorSchema } from "./payment-intent.schema";
 import { publishedCurrencySchema } from "./published-currency";
 import { publishedProviderSchema } from "./published-provider";
+import { reportingValueSchema } from "./reporting.schema";
 
 const PaymentProviderSchema = publishedProviderSchema;
 const PayoutStatusSchema = z.enum(PayoutStatus);
@@ -26,7 +27,8 @@ const AccountBalanceAppSchema = z.string().min(1);
 
 export const payoutCreateRequestSchema = z.object({
 	customer_id: CustomerIdSchema,
-	amount: z.number().int().positive().max(2_147_483_647),
+	amount: z.number().int().positive(),
+	currency: publishedCurrencySchema,
 	from_balance: z.boolean().optional(),
 	description: z.string().trim().min(2).max(100).optional(),
 	metadata: MetadataSchema.optional(),
@@ -79,6 +81,7 @@ export const payoutResponseSchema = z.object({
 	description: z.string().nullable(),
 	mode: z.enum(["live", "test"]),
 	test_clock_id: TestClockIdSchema.nullable(),
+	reporting: reportingValueSchema.nullable(),
 	metadata: MetadataSchema.default({}),
 	succeeded_at: TimestampSchema.nullable(),
 	failed_at: TimestampSchema.nullable(),

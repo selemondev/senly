@@ -224,7 +224,8 @@ describe.skipIf(skip !== null)(
 			);
 			const reversedMinorUnits = reverse.mock.calls[0]![0].amount;
 			const balance = Number(
-				(await kit.internalAdapter.findCustomerById(customer.id))?.balance,
+				(await kit.internalAdapter.findCustomerById(customer.id))?.balances
+					.KES ?? 0,
 			);
 
 			expect(refund.body.amount).toBe(650);

@@ -4,6 +4,11 @@ import { PayoutStatus } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
 import { objectMode } from "@/core/db/adapters/internal/adapter-shared";
+import {
+	hydrateReporting,
+	hydrateReportingMap,
+	type ReportingValue,
+} from "@/core/db/adapters/internal/responses/reporting";
 import type { AdapterOperations } from "@/core/db/hooks";
 import { addPrefix, toUnix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -44,6 +49,7 @@ export interface PayoutMethodDeps {
 export const payoutResponse = (
 	result: DbPayout,
 	runningMode?: () => "live" | "test" | "none",
+	reporting: ReportingValue | null = null,
 ): PayoutRecord => ({
 	id: addPrefix("payouts", result.id),
 	object: "payout" as const,
@@ -64,6 +70,7 @@ export const payoutResponse = (
 	last_error: result.last_error,
 	description: result.description,
 	metadata: (result.metadata ?? {}) as Metadata,
+	reporting,
 	succeeded_at: toUnix(result.succeeded_at),
 	failed_at: toUnix(result.failed_at),
 	canceled_at: toUnix(result.canceled_at),
@@ -82,6 +89,26 @@ export const createPayoutMethods = (
 	const cursorPage = createCursorPager(deps.ops);
 	const toPayout = (row: DbPayout) =>
 		payoutResponse(row, deps.runningPaymentMode);
+	const hydrateOne = async (row: DbPayout) =>
+		payoutResponse(
+			row,
+			deps.runningPaymentMode,
+			await hydrateReporting(deps.adapter, "payout", row.id),
+		);
+	const hydrateMany = async (rows: readonly DbPayout[]) => {
+		const reportingMap = await hydrateReportingMap(
+			deps.adapter,
+			"payout",
+			rows.map((row) => row.id),
+		);
+		return rows.map((row) =>
+			payoutResponse(
+				row,
+				deps.runningPaymentMode,
+				reportingMap.get(row.id) ?? null,
+			),
+		);
+	};
 
 	return {
 		createPayout: async (payout) => {
@@ -122,14 +149,14 @@ export const createPayoutMethods = (
 			const result = await findOne("payouts", [
 				{ field: "id", value: payoutId },
 			]);
-			return result ? toPayout(result) : null;
+			return result ? hydrateOne(result) : null;
 		},
 
 		findPayoutByIdempotencyKey: async (key) => {
 			const result = await findOne("payouts", [
 				{ field: "idempotency_key", value: key },
 			]);
-			return result ? toPayout(result) : null;
+			return result ? hydrateOne(result) : null;
 		},
 
 		findPayoutByOriginatorConversationId: async (originatorConversationId) => {
@@ -139,7 +166,7 @@ export const createPayoutMethods = (
 					value: originatorConversationId,
 				},
 			]);
-			return result ? toPayout(result) : null;
+			return result ? hydrateOne(result) : null;
 		},
 
 		lockPayout: async (payoutId) => {
@@ -148,7 +175,7 @@ export const createPayoutMethods = (
 				[{ field: "id", value: payoutId }],
 				{ limit: 1, lock: "update" },
 			);
-			return row ? toPayout(row) : null;
+			return row ? hydrateOne(row) : null;
 		},
 
 		lockPayoutLimit: async (currency) =>
@@ -218,7 +245,7 @@ export const createPayoutMethods = (
 				data,
 			);
 			if (!result) throw new Error(`Payout ${payoutId} not found`);
-			return toPayout(result);
+			return hydrateOne(result);
 		},
 
 		updatePayoutStatusIfCurrent: async (payoutId, currentStatuses, data) => {
@@ -230,7 +257,7 @@ export const createPayoutMethods = (
 				],
 				data,
 			);
-			return result ? toPayout(result) : null;
+			return result ? hydrateOne(result) : null;
 		},
 
 		listPayouts: async (limit, startingAfter, endingBefore, where) => {
@@ -259,7 +286,7 @@ export const createPayoutMethods = (
 			});
 			return {
 				object: "list" as const,
-				data: rows.map(toPayout),
+				data: await hydrateMany(rows),
 				has_more: hasMore,
 			};
 		},

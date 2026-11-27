@@ -107,6 +107,7 @@ import {
 	priceAvailability,
 	refuseUnsellablePrice,
 } from "@/core/prices/availability";
+import { findPriceAmountIn } from "@/core/prices/currency-options";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	enqueueInvoiceAutoCharge,
@@ -130,6 +131,7 @@ import type {
 	SubscriptionUpdateRequest,
 } from "@/core/schemas";
 import {
+	PUBLISHED_CURRENCIES,
 	PUBLISHED_CURRENCY,
 	subscriptionCancelRequestSchema,
 	subscriptionCreateRequestSchema,
@@ -139,6 +141,7 @@ import {
 	subscriptionRetrieveRequestSchema,
 	subscriptionUpdateRequestSchema,
 } from "@/core/schemas";
+import { assertCollectionMethodAvailable } from "@/core/subscriptions/collection-method";
 import { promptOverdueInvoiceOnNewPaymentMethod } from "@/core/subscriptions/dunning";
 import { SCHEDULED_CANCEL_SOURCES } from "@/core/subscriptions/lifecycle";
 import {
@@ -836,6 +839,12 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											},
 											description: "The subscription items (price + quantity).",
 										},
+										currency: {
+											type: "string",
+											enum: [...PUBLISHED_CURRENCIES],
+											description:
+												"Optional currency for the subscription. Defaults to the first item's price currency.",
+										},
 										payment_method_id: publicIdOpenApi("pm", {
 											description:
 												"The payment method to charge. Falls back to the customer's default.",
@@ -954,6 +963,8 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
 											"BILLING_THRESHOLDS_NOT_SUPPORTED",
+											"COLLECTION_METHOD_NOT_AVAILABLE",
+											"CURRENCY_MISMATCH",
 											"INVALID_DUNNING_OVERRIDE",
 											"DISCOUNT_CUSTOMER_LIMIT_REACHED",
 											"DISCOUNT_EXPIRED",
@@ -1038,6 +1049,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 			const {
 				customer_id,
 				items,
+				currency,
 				payment_method_id,
 				discount_id,
 				discounts,
@@ -1089,6 +1101,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 						const prices: SubscriptionResponse["items"][number]["price"][] = [];
 						let billingInterval: string | null = null;
 						let billingIntervalCount: number | null = null;
+						let subscriptionCurrency = currency ?? null;
 
 						for (const item of items) {
 							const price = await ctx.context.internalAdapter.findPriceById(
@@ -1140,7 +1153,30 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 								);
 							}
 
+							const targetCurrency = subscriptionCurrency ?? price.currency;
+							subscriptionCurrency = targetCurrency;
+							const resolved = await findPriceAmountIn(
+								ctx.context.adapter,
+								price.id,
+								targetCurrency,
+							);
+							if (!resolved) {
+								throw new ApiError(
+									`Price '${item.price_id}' has no amount configured for currency ${targetCurrency}`,
+									"CURRENCY_MISMATCH",
+									400,
+									{ param: "items", currency: targetCurrency },
+								);
+							}
+
 							prices.push(price);
+						}
+
+						if (subscriptionCurrency) {
+							assertCollectionMethodAvailable(
+								collection_method,
+								subscriptionCurrency,
+							);
 						}
 
 						const effectivePaymentMethodId =
@@ -1221,7 +1257,6 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 									400,
 								);
 							}
-							const subscriptionCurrency = prices[0]?.currency;
 							if (subscriptionCurrency) {
 								const storedDiscount = await getAdapterOperations(
 									ctx.context.adapter,
@@ -1305,6 +1340,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 										await ctx.context.internalAdapter.createSubscription({
 											customer_id,
 											items,
+											currency: subscriptionCurrency ?? undefined,
 											payment_method_id: effectivePaymentMethodId,
 											discount_id,
 											discounts,
@@ -1746,6 +1782,8 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
 											"BILLING_THRESHOLDS_NOT_SUPPORTED",
+											"COLLECTION_METHOD_NOT_AVAILABLE",
+											"CURRENCY_MISMATCH",
 											"INVALID_DUNNING_OVERRIDE",
 											"DAYS_UNTIL_DUE_REQUIRED",
 											"DISCOUNT_CUSTOMER_LIMIT_REACHED",
@@ -1854,6 +1892,10 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				}
 
 				ensureSubscriptionModifiable(existing);
+
+				if (collection_method !== undefined) {
+					assertCollectionMethodAvailable(collection_method, existing.currency);
+				}
 
 				if (
 					trial_end !== undefined &&
@@ -1968,6 +2010,20 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							);
 						}
 
+						const resolved = await findPriceAmountIn(
+							ctx.context.adapter,
+							price.id,
+							existing.currency,
+						);
+						if (!resolved) {
+							throw new ApiError(
+								`Price '${item.price_id}' has no amount configured for currency ${existing.currency}`,
+								"CURRENCY_MISMATCH",
+								400,
+								{ param: "items", currency: existing.currency },
+							);
+						}
+
 						nextPrices.push(price);
 					}
 
@@ -2065,10 +2121,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 								);
 							}
 
-							const targetCurrency =
-								items !== undefined
-									? nextPrices[0]?.currency
-									: existing.items[0]?.price.currency;
+							const targetCurrency = existing.currency;
 							if (targetCurrency) {
 								const storedDiscount = await getAdapterOperations(
 									ctx.context.adapter,

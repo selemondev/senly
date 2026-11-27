@@ -200,7 +200,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 					body: {
 						agent_identity_id: identity.id,
 						name: `Approval policy ${suffix}`,
-						max_amount: 1_000,
+						limits: [{ currency: Currency.KES, max_amount: 1_000 }],
 						required_approvals: options?.requiredApprovals ?? 1,
 						approval_window_minutes: options?.approvalWindowMinutes ?? 60,
 					},
@@ -358,7 +358,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 					body: {
 						agent_identity_id: identity.id,
 						name: "Purchase policy",
-						max_amount: 1_000,
+						limits: [{ currency: Currency.KES, max_amount: 1_000 }],
 					},
 				})
 			).json(),
@@ -506,6 +506,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			context,
 			{
 				params: { id: paymentIntentId },
+				query: {},
 				body: {},
 				headers: { "idempotency-key": `agent-confirm-${Date.now()}` },
 			},
@@ -1344,7 +1345,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		const policyBody = {
 			agent_identity_id: pending.identity.id,
 			name: "Retry policy",
-			max_amount: 1_000,
+			limits: [{ currency: Currency.KES, max_amount: 1_000 }],
 		};
 		const firstPolicy = await send(
 			createAgentAuthorizationPolicy(rateLimiters),
@@ -1677,7 +1678,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 					body: {
 						agent_identity_id: firstIdentity.id,
 						name: "Owner policy",
-						max_amount: 1_000,
+						limits: [{ currency: Currency.KES, max_amount: 1_000 }],
 					},
 				})
 			).json(),

@@ -146,6 +146,7 @@ describe.skipIf(skip !== null)(
 				mode === "PAYMENT"
 					? {
 							product_id: product.id,
+							currency: "KES",
 							unit_amount: unitAmount,
 							type: "ONE_TIME",
 							...(packageSize === undefined
@@ -157,6 +158,7 @@ describe.skipIf(skip !== null)(
 						}
 					: {
 							product_id: product.id,
+							currency: "KES",
 							unit_amount: unitAmount,
 							type: "RECURRING",
 							billing_interval: "MONTH",
@@ -584,7 +586,7 @@ describe.skipIf(skip !== null)(
 			const policy = await created("/agents/policies", {
 				agent_identity_id: identity.id,
 				name: "Up to KES 5,000",
-				max_amount: 500_000,
+				limits: [{ currency: "KES", max_amount: 500_000 }],
 			});
 			const quote = await created("/agents/quotes", {
 				agent_identity_id: identity.id,
@@ -905,7 +907,8 @@ describe.skipIf(skip !== null)(
 			await created("/discounts", {
 				code: promoCode,
 				type: "FIXED_AMOUNT",
-				value: 10_000,
+				amount_off: 10_000,
+				currency: "KES",
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 				applies_to_all_products: true,

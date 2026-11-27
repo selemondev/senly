@@ -16,6 +16,7 @@ export * from "./prices";
 export * from "./products";
 export * from "./provider-callbacks";
 export * from "./refunds";
+export * from "./reporting";
 export * from "./subscriptions";
 export * from "./test-clocks";
 export * from "./usage-records";

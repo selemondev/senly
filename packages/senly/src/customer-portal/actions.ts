@@ -169,6 +169,7 @@ export const portalSummary = async (
 		.filter(Boolean)
 		.join(" ");
 
+	const currency = open.currency ?? PUBLISHED_CURRENCY;
 	return {
 		object: "customer_portal" as const,
 		customer: {
@@ -185,8 +186,8 @@ export const portalSummary = async (
 			: null,
 		open_invoice_count: open.count,
 		amount_due: open.amountDue,
-		credit_balance: customer.balance,
-		currency: open.currency ?? PUBLISHED_CURRENCY,
+		credit_balance: customer.balances[currency] ?? 0,
+		currency,
 		expires_at: portal.expiresAt,
 	};
 };

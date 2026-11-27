@@ -259,7 +259,8 @@ export type SdkCustomer = {
 	metadata?: unknown;
 	test_clock_id?: string | null;
 	time_zone?: string | null;
-	balance: number;
+	balance?: number;
+	balances?: Partial<Record<string, number>>;
 	created_at: number;
 };
 
@@ -548,7 +549,10 @@ export type SdkDiscount = {
 	name: string | null;
 	description: string | null;
 	type: string;
-	value: number;
+	value?: number;
+	percent_off?: number | null;
+	amount_off?: number | null;
+	currency?: string | null;
 	minimum_amount: number;
 	maximum_discount_amount: number;
 	max_uses: number | null;
@@ -1931,7 +1935,11 @@ export const toDiscountSummary = (
 		code: discount.code,
 		name: discount.name,
 		type: discount.type as DiscountSummary["type"],
-		value: discount.value,
+		value:
+			discount.value ??
+			(discount.type === "PERCENTAGE"
+				? (discount.percent_off ?? 0)
+				: (discount.amount_off ?? 0)),
 		duration: discount.duration as DiscountSummary["duration"],
 		durationInMonths: discount.duration_in_months,
 		maxUses: discount.max_uses,
@@ -2379,7 +2387,11 @@ export const readCustomerDetail = async (
 			...toCustomerSummary(customer),
 			metadata: customer.metadata ?? null,
 			timeZone: customer.time_zone ?? null,
-			balance: customer.balance,
+			balance:
+				customer.balance ??
+				customer.balances?.KES ??
+				Object.values(customer.balances ?? {})[0] ??
+				0,
 		},
 		subscriptions: subscriptions.data.map(toSubscription),
 		paymentIntents: paymentIntents.data.map(toPaymentIntent),

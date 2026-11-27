@@ -40,7 +40,7 @@ const customer: CustomerResponse = {
 	default_payment_method: null,
 	mode: "test",
 	test_clock_id: null,
-	balance: 0,
+	balances: {},
 	deleted: false,
 	deleted_at: null,
 	metadata: {},

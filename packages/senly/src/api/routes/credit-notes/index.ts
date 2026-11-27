@@ -49,7 +49,7 @@ import {
 	creditNoteCreateRequestSchema,
 	creditNoteListRequestSchema,
 	creditNoteRetrieveRequestSchema,
-	PUBLISHED_CURRENCY,
+	PUBLISHED_CURRENCIES,
 } from "@/core/schemas";
 import { runSubscriptionRestoredEffects } from "@/core/subscriptions/dunning";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -155,7 +155,7 @@ const creditNoteOpenApiSchema: BetterCallOpenAPISchema = {
 			type: "integer",
 			description: "VAT inside the credited amount, in KES minor units",
 		},
-		currency: { type: "string", enum: [PUBLISHED_CURRENCY] },
+		currency: { type: "string", enum: [...PUBLISHED_CURRENCIES] },
 		lines: {
 			type: "array",
 			items: {
@@ -170,6 +170,7 @@ const creditNoteOpenApiSchema: BetterCallOpenAPISchema = {
 		},
 		refund_id: { type: "string", nullable: true },
 		memo: { type: "string", nullable: true },
+		reporting: { $ref: "#/components/schemas/ReportingValue", nullable: true },
 		metadata: { type: "object" },
 		voided_at: { type: "integer", nullable: true },
 		created_at: { type: "integer" },

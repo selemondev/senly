@@ -351,8 +351,16 @@ export const validateDiscountCreate = (
 	if (description !== undefined) body.description = description;
 
 	const value = discountValueFrom(values);
-	if (value.state === "ok") body.value = value.value;
-	else if (value.state === "invalid") errors.value = value.message;
+	if (value.state === "ok") {
+		if (values.type === "PERCENTAGE") {
+			body.percent_off = value.value;
+		} else {
+			body.amount_off = value.value;
+			body.currency = DISCOUNT_CURRENCY;
+		}
+	} else if (value.state === "invalid") {
+		errors.value = value.message;
+	}
 
 	for (const [field, key] of [
 		["minimumAmount", "minimum_amount"],
@@ -360,7 +368,9 @@ export const validateDiscountCreate = (
 	] as const) {
 		const money = moneyFrom(values[field], AMOUNT_NON_NEGATIVE);
 		if (money.state === "invalid") errors[field] = money.message;
-		body[key] = money.state === "ok" ? money.value : 0;
+		const resolved = money.state === "ok" ? money.value : 0;
+		body[key] = resolved;
+		if (resolved > 0) body.currency = DISCOUNT_CURRENCY;
 	}
 
 	for (const [field, key, message] of [

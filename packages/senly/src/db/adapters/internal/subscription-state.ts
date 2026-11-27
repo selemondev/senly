@@ -27,7 +27,10 @@ import {
 	checkedInvoiceTotals,
 	roundHalfAwayFromZero,
 } from "@/core/db/adapters/internal/invoice-pricing";
-import { subscriptionResponse } from "@/core/db/adapters/internal/responses/billing";
+import {
+	loadPriceCurrencyOptionsMap,
+	subscriptionResponse,
+} from "@/core/db/adapters/internal/responses/billing";
 import { withIntentPayerMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { addPrefix } from "@/core/db/utils";
 import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
@@ -432,8 +435,18 @@ export const createSubscriptionStateMethods = (
 				}
 			}
 
+			const priceOptions = await loadPriceCurrencyOptionsMap(
+				findMany,
+				prices.map((p) => p.id),
+			);
 			return {
-				...subscriptionResponse(result, items, prices, runningMode),
+				...subscriptionResponse(
+					result,
+					items,
+					prices,
+					runningMode,
+					priceOptions,
+				),
 				proration_credit: prorationCredit,
 				proration_refund: prorationRefund,
 				balance_effects: balanceEffects,
@@ -486,7 +499,17 @@ export const createSubscriptionStateMethods = (
 						])
 					: [];
 
-			return subscriptionResponse(result, items, prices, runningMode);
+			const priceOptions = await loadPriceCurrencyOptionsMap(
+				findMany,
+				priceIds,
+			);
+			return subscriptionResponse(
+				result,
+				items,
+				prices,
+				runningMode,
+				priceOptions,
+			);
 		},
 
 		resumeSubscription: async (
@@ -586,12 +609,17 @@ export const createSubscriptionStateMethods = (
 					current.trial_end !== null &&
 					current.current_period_start !== null &&
 					current.trial_end.getTime() > current.current_period_start.getTime();
+				const priceOptions = await loadPriceCurrencyOptionsMap(
+					findMany,
+					prices.map((p) => p.id),
+				);
 				return {
 					subscription: subscriptionResponse(
 						result,
 						items,
 						prices,
 						runningMode,
+						priceOptions,
 					),
 					period_restarted: true,
 					unbilled_usage_period: periodWasTrial
@@ -780,8 +808,18 @@ export const createSubscriptionStateMethods = (
 				}
 			}
 
+			const priceOptions = await loadPriceCurrencyOptionsMap(
+				findMany,
+				prices.map((p) => p.id),
+			);
 			return {
-				subscription: subscriptionResponse(result, items, prices, runningMode),
+				subscription: subscriptionResponse(
+					result,
+					items,
+					prices,
+					runningMode,
+					priceOptions,
+				),
 				period_restarted: false,
 				unbilled_usage_period: null,
 			};

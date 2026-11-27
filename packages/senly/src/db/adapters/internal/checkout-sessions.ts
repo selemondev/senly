@@ -315,6 +315,9 @@ export const createCheckoutSessionsMethods = (
 		},
 
 		priceCheckoutSessionLineItems: async (sessionId) => {
+			const session = await findOne("checkout_sessions", [
+				{ field: "id", value: sessionId },
+			]);
 			const priced: Array<{ price: DbPrice; quantity: number }> = [];
 			for (const item of await findCheckoutLineItems([sessionId])) {
 				const price = await findOne("prices", [
@@ -341,9 +344,11 @@ export const createCheckoutSessionsMethods = (
 			for (const { price, quantity } of priced) {
 				const product = products.get(price.product_id);
 				if (!product) throw new Error(`Product ${price.product_id} not found`);
+				const targetCurrency = session?.currency ?? price.currency;
 				const { unitAmount, amount } = await licensedLineAmount(
 					price,
 					quantity,
+					targetCurrency,
 				);
 				const line = calculateLineTax(
 					{
@@ -352,7 +357,7 @@ export const createCheckoutSessionsMethods = (
 						taxBehavior: price.tax_behavior,
 						productId: addPrefix("products", product.id),
 						priceId: addPrefix("prices", price.id),
-						currency: price.currency,
+						currency: targetCurrency,
 					},
 					options.calculateLineTax,
 				);
@@ -360,7 +365,7 @@ export const createCheckoutSessionsMethods = (
 					price_id: addPrefix("prices", price.id),
 					description: product.name,
 					type: price.type,
-					currency: price.currency,
+					currency: targetCurrency,
 					quantity,
 					unit_amount: unitAmount * quantity === amount ? unitAmount : null,
 					price_amount: amount,

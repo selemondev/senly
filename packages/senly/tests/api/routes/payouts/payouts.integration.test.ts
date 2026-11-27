@@ -171,11 +171,11 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 	});
 
 	const create = async (
-		body: PayoutCreateBody,
+		body: Omit<PayoutCreateBody, "currency"> & { currency?: Currency },
 		key: string | null = randomUUID(),
 	): Promise<{ status: number; body: PayoutBody }> => {
 		const response = await createPayout(rateLimiters)({
-			body,
+			body: { currency: Currency.KES, ...body },
 			context,
 			request: new Request("https://merchant.example.com", {
 				method: "POST",
