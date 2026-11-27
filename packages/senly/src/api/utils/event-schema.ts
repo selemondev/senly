@@ -4,6 +4,7 @@ import type { DatabaseDriverError } from "@senly/errors/types";
 import {
 	NAME_KEYS,
 	normalizeRedactionKey,
+	PAYER_IDENTIFIER_KEYS,
 	REDACTED,
 	SECRET_KEYS,
 } from "./redaction-keys";
@@ -177,6 +178,7 @@ const redactEventEntry = (key: string, value: unknown): unknown => {
 	if (
 		SECRET_KEYS.has(normalized) ||
 		EVENT_NAME_KEYS.has(normalized) ||
+		PAYER_IDENTIFIER_KEYS.has(normalized) ||
 		PERSON_NAME_SUFFIXES.some((suffix) => normalized.endsWith(suffix))
 	) {
 		return REDACTED;

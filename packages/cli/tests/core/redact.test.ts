@@ -33,6 +33,25 @@ describe("redact", () => {
 		);
 	});
 
+	it("hides payer and recipient identifiers by name", () => {
+		const wallet = "0x52908400098527886E0F7030069857D2E4169EE7";
+		expect(redact(`payer_identifier=${wallet}`)).toBe("payer_identifier=…");
+		expect(redact(`recipient_identifier="${wallet}"`)).not.toContain(wallet);
+		expect(redact(`payer_address: "${wallet}"`)).not.toContain(wallet);
+		expect(redact(JSON.stringify({ payer_identifier: wallet }))).not.toContain(
+			wallet,
+		);
+		expect(
+			redact(JSON.stringify({ recipient_identifier: wallet })),
+		).not.toContain(wallet);
+		expect(redact(JSON.stringify({ payer_address: wallet }))).not.toContain(
+			wallet,
+		);
+		expect(redact(JSON.stringify({ payerAddress: wallet }))).not.toContain(
+			wallet,
+		);
+	});
+
 	it("leaves ordinary text alone", () => {
 		expect(redact("Couldn't reach https://localhost:3000/api")).toBe(
 			"Couldn't reach https://localhost:3000/api",

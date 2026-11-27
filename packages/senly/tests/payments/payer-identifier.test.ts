@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { redactEventValue } from "@/core/api/utils/event-schema";
 import { paymentMethodResponse } from "@/core/db/adapters/internal/responses/catalog";
 import { resolvedIntentPhone } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { servePaymentIntent } from "@/core/payments/attempts/served-intent";
@@ -7,8 +8,11 @@ import {
 	maskPayer,
 	payerFits,
 	phoneNumberOfPayer,
+	scrubSensitiveText,
+	scrubSensitiveValues,
 } from "@/core/payments/payer-identifier";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
+import { resolveRetentionOptions } from "@/core/retention";
 import {
 	type PaymentIntentResponse,
 	paymentMethodResponseSchema,
@@ -192,5 +196,84 @@ describe("resolvedIntentPhone", () => {
 		);
 		expect(served.latest_attempt?.payer?.type).toBe("address");
 		expect(served.latest_attempt?.payer?.display).not.toBe(WALLET);
+	});
+});
+
+describe("payer scrubbing, event redaction, and retention options", () => {
+	it("scrubs hex addresses case-insensitively inside text and nested structures without corrupting numbers, booleans, or keys", () => {
+		const lower = WALLET.toLowerCase();
+		const upperPrefix = `0X${WALLET.slice(2)}`;
+		expect(scrubSensitiveText(`from ${lower} to merchant`, [WALLET])).toBe(
+			"from •••• to merchant",
+		);
+		expect(
+			scrubSensitiveText(`from ${upperPrefix} to merchant`, [WALLET]),
+		).toBe("from •••• to merchant");
+		const nested = {
+			id: "42",
+			amount: 25000,
+			paid: true,
+			external_id: "25000",
+			flag_str: "true",
+			note: "paid 25000 today",
+			from: lower,
+			items: [{ payer: upperPrefix, amount: 5000 }],
+			unchanged: "ok",
+		};
+		expect(
+			scrubSensitiveValues(nested, [WALLET, "id"], {
+				exactValues: ["25000", "true", "42"],
+			}),
+		).toEqual({
+			id: "••••",
+			amount: 25000,
+			paid: true,
+			external_id: "••••",
+			flag_str: "••••",
+			note: "paid 25000 today",
+			from: "••••",
+			items: [{ payer: "••••", amount: 5000 }],
+			unchanged: "ok",
+		});
+		const clean = { ok: true, count: 25000 };
+		expect(scrubSensitiveValues(clean, [WALLET])).toBe(clean);
+	});
+
+	it("redacts payer_identifier, recipient_identifier, and payer_address in event entries", () => {
+		const redacted = redactEventValue({
+			type: "payment_receipt.settled",
+			data: {
+				payer_identifier: WALLET,
+				recipient_identifier: WALLET,
+				payer_address: WALLET,
+				payer: { type: "address", display: "0x5290••••9EE7" },
+			},
+		});
+		expect(JSON.stringify(redacted)).not.toContain(WALLET);
+		expect(redacted.data).toEqual({
+			payer_identifier: "[redacted]",
+			recipient_identifier: "[redacted]",
+			payer_address: "[redacted]",
+			payer: { type: "address", display: "0x5290••••9EE7" },
+		});
+	});
+
+	it("resolves retention.payerAddressDays with 180 default, 30..3650 bounds, and false opt-out", () => {
+		expect(resolveRetentionOptions(undefined).payerAddressDays).toBe(180);
+		expect(
+			resolveRetentionOptions({ payerAddressDays: 30 }).payerAddressDays,
+		).toBe(30);
+		expect(
+			resolveRetentionOptions({ payerAddressDays: 3650 }).payerAddressDays,
+		).toBe(3650);
+		expect(
+			resolveRetentionOptions({ payerAddressDays: false }).payerAddressDays,
+		).toBe(false);
+
+		for (const invalid of [0, -1, 29, 3651, 180.5]) {
+			expect(() =>
+				resolveRetentionOptions({ payerAddressDays: invalid }),
+			).toThrow("retention.payerAddressDays");
+		}
 	});
 });

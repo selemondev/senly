@@ -200,17 +200,36 @@ describe("phone masking defaults", () => {
 		).toEqual({ phone: "0712345678", note: "ring 0712345678" });
 	});
 
-	it("still masks credentials when phone masking is off", () => {
+	it("still masks credentials and payer identifiers when phone masking is off", () => {
 		const settings = { redactPhoneNumbers: false };
+		const wallet = "0x52908400098527886E0F7030069857D2E4169EE7";
 
 		expect(redactStringValue("Bearer abcdefghijkl 0712345678", settings)).toBe(
 			"Bearer *** 0712345678",
 		);
 		expect(
-			redactLogValue({ password: "x", phone: "0712345678" }, settings),
+			redactLogValue(
+				{
+					password: "x",
+					phone: "0712345678",
+					payer_identifier: wallet,
+					payerIdentifier: wallet,
+					recipient_identifier: wallet,
+					recipientIdentifier: wallet,
+					payer_address: wallet,
+					payerAddress: wallet,
+				},
+				settings,
+			),
 		).toEqual({
 			password: "[redacted]",
 			phone: "0712345678",
+			payer_identifier: "[redacted]",
+			payerIdentifier: "[redacted]",
+			recipient_identifier: "[redacted]",
+			recipientIdentifier: "[redacted]",
+			payer_address: "[redacted]",
+			payerAddress: "[redacted]",
 		});
 	});
 });

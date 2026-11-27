@@ -1,4 +1,4 @@
-/* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
+/* Generated from Senly schema version 2026-11-26. DO NOT EDIT. */
 /* eslint-disable */
 /* source-hash payment_receipts: sha256:4a415604c55595fa */
 
@@ -79,6 +79,11 @@ export const paymentReceiptSchema: any = pgTable(
 		payerType: varchar("payer_type", { length: 32 }),
 		payerIdentifier: varchar("payer_identifier", { length: 255 }),
 		payerHash: varchar("payer_hash", { length: 64 }),
+		payerRemovedAt: timestamp("payer_removed_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		account: varchar("account", { length: 128 }).notNull(),
 		occurredAt: timestamp("occurred_at", {
 			precision: 6,
@@ -134,6 +139,16 @@ export const paymentReceiptSchema: any = pgTable(
 		index("payment_receipts_payment_intent_idx").on(table.paymentIntentId),
 		index("payment_receipts_transaction_record_idx").on(
 			table.transactionRecordId,
+		),
+		index("payment_receipts_payer_retention_idx").on(
+			table.payerType,
+			table.payerRemovedAt,
+			table.settledAt,
+		),
+		index("payment_receipts_payer_retention_updated_idx").on(
+			table.payerType,
+			table.payerRemovedAt,
+			table.updatedAt,
 		),
 		uniqueIndex("payment_receipts_provider_network_receipt_idx").on(
 			table.provider,

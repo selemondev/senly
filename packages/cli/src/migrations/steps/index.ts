@@ -23,6 +23,7 @@ import { providerRequestColumns } from "./2026-11-26-04-provider-request-columns
 import { eventSequence } from "./2026-11-26-05-event-sequence";
 import { vatBadDebtReliefs } from "./2026-11-26-06-vat-bad-debt-reliefs";
 import { providerNetworkHealth } from "./2026-11-26-07-provider-network-health";
+import { payerRetention } from "./2026-11-26-08-payer-retention";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -47,4 +48,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	eventSequence,
 	vatBadDebtReliefs,
 	providerNetworkHealth,
+	payerRetention,
 ];

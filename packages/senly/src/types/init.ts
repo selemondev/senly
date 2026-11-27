@@ -80,7 +80,7 @@ export type SenlyOptions = {
 	/** Webhook endpoint auto-disable; defaults to disabling after 120 hours and 10 failed attempts, `false` turns it off. */
 	webhooks?: { autoDisable?: WebhookAutoDisableOptions } | undefined;
 
-	/** Days kept before webhook payloads and event data are redacted (default 30), webhook delivery rows are deleted (default 90) and M-PESA callback log rows are deleted (default 90). */
+	/** Days kept before webhook payloads and event data are redacted (default 30), webhook delivery rows are deleted (default 90), M-PESA callback log rows are deleted (default 90) and wallet address payers are removed after final status (default 180, or false to disable). */
 	retention?: RetentionOptions | undefined;
 
 	email?: EmailAdapter;

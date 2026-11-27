@@ -1137,6 +1137,7 @@ create table "payment_receipts" (
   "payer_type" varchar(32) collate pg_catalog.ucs_basic,
   "payer_identifier" varchar(255) collate pg_catalog.ucs_basic,
   "payer_hash" varchar(64) collate pg_catalog.ucs_basic,
+  "payer_removed_at" timestamp(6) with time zone,
   "account" varchar(128) collate pg_catalog.ucs_basic not null,
   "occurred_at" timestamp(6) with time zone not null,
   "settled_at" timestamp(6) with time zone,
@@ -1152,6 +1153,7 @@ create table "payment_receipts" (
   constraint "payment_receipts_settled_currency_check" check (("settled_currency" is null) OR ("settled_currency" ~ '^[A-Z]{3}$')),
   constraint "payment_receipts_settled_pair_check" check ((("settled_amount" is null) AND ("settled_currency" is null)) OR (("settled_amount" is not null) AND ("settled_currency" is not null))),
   constraint "senly_domain_af6b3fcd" check ("provider_recorded_at" is null or (isfinite("provider_recorded_at") and "provider_recorded_at" >= '1000-01-01 00:00:00.000000+00' and "provider_recorded_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_30f04881" check ("payer_removed_at" is null or (isfinite("payer_removed_at") and "payer_removed_at" >= '1000-01-01 00:00:00.000000+00' and "payer_removed_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_bf50c3b8" check ("occurred_at" is null or (isfinite("occurred_at") and "occurred_at" >= '1000-01-01 00:00:00.000000+00' and "occurred_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_875dea44" check ("settled_at" is null or (isfinite("settled_at") and "settled_at" >= '1000-01-01 00:00:00.000000+00' and "settled_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_26cd898f" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
@@ -1165,6 +1167,10 @@ create index "payment_receipts_invoice_idx" on "payment_receipts" ("matched_invo
 create index "payment_receipts_payment_intent_idx" on "payment_receipts" ("payment_intent_id");
 
 create index "payment_receipts_transaction_record_idx" on "payment_receipts" ("transaction_record_id");
+
+create index "payment_receipts_payer_retention_idx" on "payment_receipts" ("payer_type", "payer_removed_at", "settled_at");
+
+create index "payment_receipts_payer_retention_updated_idx" on "payment_receipts" ("payer_type", "payer_removed_at", "updated_at");
 
 create unique index "payment_receipts_provider_network_receipt_idx" on "payment_receipts" ("provider", "network", "provider_transaction_id");
 
@@ -2185,6 +2191,7 @@ create table "payment_attempts" (
   "payer_type" varchar(32) collate pg_catalog.ucs_basic,
   "payer_identifier" varchar(255) collate pg_catalog.ucs_basic,
   "payer_hash" varchar(64) collate pg_catalog.ucs_basic,
+  "payer_removed_at" timestamp(6) with time zone,
   "amount" bigint not null,
   "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "asset_id" varchar(128) collate pg_catalog.ucs_basic not null,
@@ -2213,6 +2220,7 @@ create table "payment_attempts" (
   constraint "payment_attempt_currency_format_check" check ("currency" ~ '^[A-Z]{3}$'),
   constraint "payment_attempt_asset_unit_format_check" check ("asset_unit" ~ '^[A-Z]{3}$'),
   constraint "payment_attempt_dunning_attempt_check" check ("dunning_attempt" > 0),
+  constraint "senly_domain_1433a574" check ("payer_removed_at" is null or (isfinite("payer_removed_at") and "payer_removed_at" >= '1000-01-01 00:00:00.000000+00' and "payer_removed_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_d18870ab" check ("hint_checked_at" is null or (isfinite("hint_checked_at") and "hint_checked_at" >= '1000-01-01 00:00:00.000000+00' and "hint_checked_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_c2cead74" check ("sent_at" is null or (isfinite("sent_at") and "sent_at" >= '1000-01-01 00:00:00.000000+00' and "sent_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_a04ef249" check ("checked_at" is null or (isfinite("checked_at") and "checked_at" >= '1000-01-01 00:00:00.000000+00' and "checked_at" <= '9999-12-31 23:59:59.499999+00')),
@@ -2227,6 +2235,8 @@ create table "payment_attempts" (
 create index "payment_attempt_intent_idx" on "payment_attempts" ("payment_intent_id", "created_at");
 
 create index "payment_attempt_provider_created_at_idx" on "payment_attempts" ("provider", "created_at");
+
+create index "payment_attempt_payer_retention_idx" on "payment_attempts" ("payer_type", "payer_removed_at", "updated_at");
 
 create unique index "payment_attempt_provider_reference_idx" on "payment_attempts" ("provider", "provider_reference") where "provider_reference" is not null;
 
@@ -2404,6 +2414,23 @@ create table "provider_network_health" (
   constraint "senly_domain_5bdbd27d" check ("outage_started_at" is null or (isfinite("outage_started_at") and "outage_started_at" >= '1000-01-01 00:00:00.000000+00' and "outage_started_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_1777ec0b" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
 );
+
+create table "refund_parties" (
+  "id" uuid not null primary key,
+  "refund_id" uuid not null,
+  "role" varchar(32) collate pg_catalog.ucs_basic not null,
+  "payer_type" varchar(32) collate pg_catalog.ucs_basic not null,
+  "payer_identifier" varchar(255) collate pg_catalog.ucs_basic not null,
+  "payer_hash" varchar(64) collate pg_catalog.ucs_basic,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "senly_domain_3ce639ca" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "refund_parties_refund_idx" on "refund_parties" ("refund_id");
+
+create index "refund_parties_payer_type_idx" on "refund_parties" ("payer_type", "created_at");
+
+create unique index "refund_parties_refund_role_idx" on "refund_parties" ("refund_id", "role");
 
 create table "vat_bad_debt_reliefs" (
   "id" uuid not null primary key,
@@ -2747,6 +2774,8 @@ alter table "price_currency_options" add constraint "price_currency_options_pric
 
 alter table "price_tier_currency_options" add constraint "price_tier_currency_options_price_tier_id_price_tiers_id_fk_0" foreign key ("price_tier_id") references "price_tiers" ("id") on delete cascade;
 
+alter table "refund_parties" add constraint "refund_parties_refund_id_fk" foreign key ("refund_id") references "refunds" ("id") on delete restrict;
+
 alter table "vat_bad_debt_reliefs" add constraint "vat_bad_debt_reliefs_invoice_id_fk" foreign key ("invoice_id") references "invoices" ("id") on delete restrict;
 
 create table if not exists "senly_tables" ("table_name" varchar(64) not null, "owner" varchar(128) not null, primary key ("table_name"));
@@ -2924,5 +2953,7 @@ insert into "senly_tables" ("table_name", "owner") values ('price_tier_currency_
 insert into "senly_tables" ("table_name", "owner") values ('event_object_sequences', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('provider_network_health', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
+
+insert into "senly_tables" ("table_name", "owner") values ('refund_parties', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('vat_bad_debt_reliefs', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
