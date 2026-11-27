@@ -43484,6 +43484,72 @@
 				],
 				"type": "object"
 			},
+			"provider.network_recovered": {
+				"additionalProperties": false,
+				"properties": {
+					"checked_at": {
+						"type": "number"
+					},
+					"healthy_since": {
+						"type": "number"
+					},
+					"network": {
+						"type": "string"
+					},
+					"outage_duration_ms": {
+						"type": "number"
+					},
+					"outage_started_at": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"provider": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"provider",
+					"network",
+					"checked_at",
+					"healthy_since",
+					"outage_started_at",
+					"outage_duration_ms"
+				],
+				"type": "object"
+			},
+			"provider.network_unhealthy": {
+				"additionalProperties": false,
+				"properties": {
+					"checked_at": {
+						"type": "number"
+					},
+					"code": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"network": {
+						"type": "string"
+					},
+					"outage_started_at": {
+						"type": "number"
+					},
+					"provider": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"provider",
+					"network",
+					"code",
+					"checked_at",
+					"outage_started_at"
+				],
+				"type": "object"
+			},
 			"refund.canceled": {
 				"additionalProperties": false,
 				"properties": {
@@ -55049,6 +55115,8 @@
 			"payment_receipt.unmatched",
 			"payment_receipt.credited",
 			"payment_receipt.linked",
+			"provider.network_unhealthy",
+			"provider.network_recovered",
 			"payment_attempt.created",
 			"payment_attempt.succeeded",
 			"payment_attempt.failed",

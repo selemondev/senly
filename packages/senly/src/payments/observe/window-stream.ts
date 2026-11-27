@@ -69,6 +69,7 @@ export interface ReadWindowStreamInput {
 	storeFacts: (
 		facts: readonly ProviderFact[],
 	) => Promise<WindowStreamStoreResult>;
+	onDropped?: (dropped: readonly string[]) => Promise<void>;
 	cursors: Pick<
 		ProviderWatchCursorMethods,
 		| "findProviderWatchCursor"
@@ -180,7 +181,7 @@ export const readWindowStream = async (
 			return result;
 		}
 
-		const { facts, next } = scanOutcome.value;
+		const { facts, dropped, next } = scanOutcome.value;
 		if (next.order < current.order) {
 			const failed = await input.cursors.failProviderWatchCursor(key, current);
 			const result: Extract<WindowStreamReadResult, { status: "failed" }> = {
@@ -215,6 +216,10 @@ export const readWindowStream = async (
 			throw error;
 		}
 		mergeSummary(summary, chunkSummary);
+
+		if (dropped.length > 0 && input.onDropped) {
+			await input.onDropped(dropped);
+		}
 
 		if (chunkSummary.errors > 0) {
 			const failed = await input.cursors.failProviderWatchCursor(key, current);

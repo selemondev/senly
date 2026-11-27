@@ -589,9 +589,17 @@ const networkLabel = (row: NetworkCheckRow): string =>
 		? row.providerName
 		: `${row.providerName} ${row.networkName}`;
 
+export interface StoredNetworkHealthRow {
+	provider: string;
+	network: string;
+	status: string;
+	code: string | null;
+}
+
 export const checkProviderReport = (
 	report: ProvidersReport,
 	networks: readonly NetworkCheckRow[],
+	unhealthyNetworks: readonly StoredNetworkHealthRow[] = [],
 ): Check => {
 	const findings: Finding[] = [];
 	const active = report.providers.filter(
@@ -646,12 +654,38 @@ export const checkProviderReport = (
 		}
 	}
 	const fold = foldNetworkChecks(networks);
+	const failedKeys = new Set<string>();
 	for (const row of fold.failed) {
+		failedKeys.add(row.network.toLowerCase());
 		findings.push(
 			providerFinding({
 				code: "network_check_failed",
 				status: "fail",
 				message: `${networkLabel(row)} failed its check (${row.code ?? "no code"}).`,
+			}),
+		);
+	}
+	for (const row of unhealthyNetworks) {
+		if (row.status !== "unhealthy") continue;
+		if (failedKeys.has(row.network.toLowerCase())) continue;
+		const matchedProvider = report.providers.find(
+			(provider) =>
+				provider.adapterId.toLowerCase() === row.provider.toLowerCase() ||
+				provider.key.toLowerCase() === row.provider.toLowerCase(),
+		);
+		const matchedNetwork = matchedProvider?.networks.find(
+			(candidate) => candidate.id.toLowerCase() === row.network.toLowerCase(),
+		);
+		const label = matchedProvider
+			? matchedNetwork && matchedProvider.networks.length > 1
+				? `${matchedProvider.name} ${matchedNetwork.name}`
+				: (matchedNetwork?.name ?? matchedProvider.name)
+			: `${row.provider} ${row.network}`;
+		findings.push(
+			providerFinding({
+				code: "network_unhealthy",
+				status: "fail",
+				message: `${label} is unhealthy (${row.code ?? "no code"}).`,
 			}),
 		);
 	}
@@ -715,6 +749,27 @@ const readInstanceMode = async (
 	);
 	const mode = rows[0]?.mode;
 	return mode === "live" || mode === "test" ? mode : null;
+};
+
+const readUnhealthyNetworks = async (
+	database: Database,
+): Promise<StoredNetworkHealthRow[]> => {
+	const { rows } = await database.query(
+		"select provider, network, status, code from provider_network_health where status = 'unhealthy' order by provider, network",
+	);
+	const result: StoredNetworkHealthRow[] = [];
+	for (const row of rows) {
+		const provider = row.provider == null ? "" : String(row.provider).trim();
+		const network = row.network == null ? "" : String(row.network).trim();
+		if (provider.length === 0 || network.length === 0) continue;
+		const status =
+			row.status == null
+				? "unhealthy"
+				: String(row.status).trim() || "unhealthy";
+		const code = row.code == null ? null : String(row.code);
+		result.push({ provider, network, status, code });
+	}
+	return result;
 };
 
 const TUNNEL_TIMEOUT_MS = 2000;
@@ -1850,6 +1905,7 @@ const checkVatBasis = async (
 interface DatabaseChecks {
 	checks: [Check, Check, Check, Check, Check, Check, Check, Check];
 	storedMode: InstanceMode | null | undefined;
+	unhealthyNetworks: StoredNetworkHealthRow[];
 }
 
 const checkDatabase = async (
@@ -1868,6 +1924,7 @@ const checkDatabase = async (
 	} catch (error) {
 		return {
 			storedMode: undefined,
+			unhealthyNetworks: [],
 			checks: [
 				{
 					id: "database",
@@ -1924,6 +1981,7 @@ const checkDatabase = async (
 		database.close().catch(() => {});
 		return {
 			storedMode: undefined,
+			unhealthyNetworks: [],
 			checks: [
 				withTarget(
 					{
@@ -1987,6 +2045,9 @@ const checkDatabase = async (
 	);
 	const migration = await checkMigration(database, config);
 	const storedMode = await readInstanceMode(database).catch(() => undefined);
+	const unhealthyNetworks = await readUnhealthyNetworks(database).catch(
+		() => [],
+	);
 	const schemaFix = `fix the schema check, then rerun ${rerun()}`;
 	const schemaBehind: [Check, Check, Check, Check] = [
 		skipped("endpointSecrets", "the schema isn't up to date", schemaFix),
@@ -2004,6 +2065,7 @@ const checkDatabase = async (
 		if (plan.upToDate) {
 			return {
 				storedMode,
+				unhealthyNetworks,
 				checks: [
 					reached,
 					decimals,
@@ -2032,6 +2094,7 @@ const checkDatabase = async (
 		].filter(Boolean);
 		return {
 			storedMode,
+			unhealthyNetworks,
 			checks: [
 				reached,
 				decimals,
@@ -2048,6 +2111,7 @@ const checkDatabase = async (
 	} catch (error) {
 		return {
 			storedMode,
+			unhealthyNetworks,
 			checks: [
 				reached,
 				decimals,
@@ -2182,7 +2246,10 @@ export const runChecks = async (opts: {
 		deps,
 	);
 
-	const providers = async (storedMode: InstanceMode | null) => {
+	const providers = async (
+		storedMode: InstanceMode | null,
+		unhealthyNetworks: readonly StoredNetworkHealthRow[],
+	) => {
 		try {
 			const { report, networks } = await (
 				deps.checkProviderNetworks ?? checkProviderNetworks
@@ -2191,7 +2258,10 @@ export const runChecks = async (opts: {
 				baseURL: config?.baseURL ?? null,
 				timeoutMs: NETWORK_CHECK_TIMEOUT_MS,
 			});
-			return { report, check: checkProviderReport(report, networks) };
+			return {
+				report,
+				check: checkProviderReport(report, networks, unhealthyNetworks),
+			};
 		} catch (error) {
 			if (!(error instanceof SenlyEnvEncryptedError)) throw error;
 			const check: Check = {
@@ -2237,8 +2307,12 @@ export const runChecks = async (opts: {
 			vatBasis,
 		],
 		storedMode,
+		unhealthyNetworks,
 	} = await checkDatabase(config, shown, instanceSecret(env, config), deps);
-	const { report, check: providerReport } = await providers(storedMode ?? null);
+	const { report, check: providerReport } = await providers(
+		storedMode ?? null,
+		unhealthyNetworks,
+	);
 	checks.push(
 		database,
 		decimals,

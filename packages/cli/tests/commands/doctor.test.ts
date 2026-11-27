@@ -1324,6 +1324,54 @@ describe("doctor", () => {
 			expect(JSON.stringify(check)).not.toContain("revoked-secret-value");
 		});
 
+		it("fails and names the health code when provider_network_health marks a network unhealthy", async () => {
+			Object.assign(process.env, PROVIDER_ENV);
+			await billing(`{ database: {} }`);
+			const query: QueryFn = async (sql) => {
+				if (sql.includes("from provider_network_health")) {
+					return {
+						rows: [
+							{
+								provider: "EVM",
+								network: "base",
+								status: "unhealthy",
+								code: "STABLECOIN_CHAIN_MISMATCH",
+							},
+						],
+					};
+				}
+				if (sql.includes("current_schema() as name")) {
+					return { rows: [{ name: "public" }] };
+				}
+				return { rows: [] };
+			};
+
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						...reachable(),
+						openDatabase: async () => ({
+							...emptyPostgres(),
+							query,
+							withConnection: (fn) => fn(query),
+						}),
+						checkProviderNetworks: networkChecks([MPESA_CHECK("passed")]),
+					},
+				}),
+				"providerReport",
+			);
+
+			expect(check.status).toBe("fail");
+			expect(check.findings).toContainEqual(
+				expect.objectContaining({
+					code: "network_unhealthy",
+					status: "fail",
+					message: expect.stringContaining("STABLECOIN_CHAIN_MISMATCH"),
+				}),
+			);
+		});
+
 		it("fails the instance mode when the database holds the other mode", async () => {
 			Object.assign(process.env, PROVIDER_ENV);
 			await billing(`{ database: {} }`);

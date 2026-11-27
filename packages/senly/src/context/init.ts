@@ -13,6 +13,7 @@ import { getAdapter } from "@/core/db/adapters/get-adapter";
 import { createEndpointTree } from "../api";
 import { toPaymentEndpoints } from "../api/payment-endpoints";
 import { createProviderCircuitBreakers } from "../circuit-breaker";
+import { startWorkerHeartbeats } from "../payments/observe/worker-heartbeat";
 import { ProviderRegistry } from "../payments/provider-registry";
 import { startPluginHookReplay } from "../plugins/lifecycle";
 import { resolveSenlyPlugins } from "../plugins/runtime";
@@ -457,6 +458,12 @@ const startSenly = async <Options extends SenlyOptions>(
 			tracing,
 		});
 		running.own(() => shutdownWorkers(workers));
+		const stopHeartbeats = await startWorkerHeartbeats({
+			redis: redisConnection,
+			paymentRegistry: ctx.paymentRegistry,
+			logger: ctx.logger,
+		});
+		running.own(stopHeartbeats);
 		const stopHookReplay = startPluginHookReplay(
 			resolvedPlugins,
 			ctx.internalAdapter,

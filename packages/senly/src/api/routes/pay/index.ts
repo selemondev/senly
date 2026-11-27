@@ -50,6 +50,7 @@ import {
 	type WirePaymentMethod,
 } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
+import { filterBuyerPaymentOptions } from "@/core/payments/observe/network-availability";
 import { paymentLines } from "@/core/payments/payment-line";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import type {
@@ -407,13 +408,17 @@ export const retrievePaymentOptionsByToken = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			const invoice = await requirePayableInvoiceByToken(ctx, ctx.params.token);
-			const options = buildBuyerPaymentOptions(
-				ctx.context.paymentRegistry.router(),
-				{
+			const router = ctx.context.paymentRegistry.router();
+			const testClock = Boolean(invoice.test_clock_id);
+			const options = await filterBuyerPaymentOptions(
+				ctx.context,
+				router,
+				buildBuyerPaymentOptions(router, {
 					currency: invoice.currency,
 					alternateCurrencies: [],
-					testClock: Boolean(invoice.test_clock_id),
-				},
+					testClock,
+				}),
+				{ testClock },
 			);
 			return ctx.json(
 				{

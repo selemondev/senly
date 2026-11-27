@@ -557,6 +557,26 @@ export type DbProviderNetworkAccountInsert = Omit<
 	"accepted_at" | "accepted_by"
 > &
 	Partial<Pick<DbProviderNetworkAccount, "accepted_at" | "accepted_by">>;
+export type DbProviderNetworkHealth = {
+	provider: string;
+	network: string;
+	status: "healthy" | "unhealthy";
+	code: string | null;
+	checked_at: Date;
+	healthy_since: Date | null;
+	outage_started_at: Date | null;
+	updated_at: Date;
+};
+export type DbProviderNetworkHealthInsert = Omit<
+	DbProviderNetworkHealth,
+	"code" | "healthy_since" | "outage_started_at" | "updated_at"
+> &
+	Partial<
+		Pick<
+			DbProviderNetworkHealth,
+			"code" | "healthy_since" | "outage_started_at" | "updated_at"
+		>
+	>;
 export type DbProviderWatchCursorInsert = InferInsertModel<
 	typeof schema.providerWatchCursorSchema
 >;

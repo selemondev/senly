@@ -48,7 +48,8 @@ type PaymentReceiptsMethodKeys =
 	| "findPaymentReceiptsByReference"
 	| "claimPaymentReceipt"
 	| "recordPushPromptReceipt"
-	| "reviewPaymentReceipt";
+	| "reviewPaymentReceipt"
+	| "flagSettledPaymentReceiptNeedsReview";
 
 const referenceCases = (reference: string) => [
 	...new Set([reference, reference.toLowerCase(), reference.toUpperCase()]),
@@ -645,6 +646,51 @@ export const createPaymentReceiptsMethods = (
 					await emitReceiptLifecycleEvent(result, nextStatus);
 				}
 				return result ? paymentReceiptResponse(result) : null;
+			}),
+
+		flagSettledPaymentReceiptNeedsReview: async (receiptId, reason) =>
+			runWithTransaction(adapter, async () => {
+				const [row] = await findMany(
+					"payment_receipts",
+					[{ field: "id", value: receiptId }],
+					{ limit: 1, lock: "update" },
+				);
+				if (!row || row.status !== "SETTLED") return null;
+				await checkPaymentInstanceMode(
+					async () => row.payment_intent_id,
+					async () => ({ provider: row.provider, network: row.network }),
+				);
+				if (row.review_reason === reason) {
+					return paymentReceiptResponse(row);
+				}
+				const result = await update(
+					"payment_receipts",
+					[{ field: "id", value: receiptId }],
+					{ review_reason: reason },
+				);
+				if (!result) return null;
+				const receiptView = await describePaymentReceipt(
+					adapter,
+					result,
+					paymentLineOptionsFor(adapterOptions.paymentErrorRegistry?.()),
+				);
+				const apiVersion = adapterOptions.apiVersion ?? DEFAULT_VERSION;
+				const created = await internalAdapter.createEvent({
+					type: EventsEnum.PAYMENT_RECEIPT_NEEDS_REVIEW,
+					data: {
+						payment_receipt: receiptView,
+						review_reason: reason,
+					},
+					object_type: "payment_receipt",
+					object_id: addPrefix("payment_receipts", result.id),
+					api_version: apiVersion,
+					idempotency_key: generateEventIdempotencyKey(
+						EventsEnum.PAYMENT_RECEIPT_NEEDS_REVIEW,
+						`${stripPrefix(result.id)}:SETTLED:${reason}`,
+					),
+				});
+				await adapterOptions.onInternalEventCreated?.(created);
+				return paymentReceiptResponse(result);
 			}),
 	};
 };

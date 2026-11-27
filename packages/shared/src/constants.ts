@@ -177,6 +177,9 @@ export enum EventsEnum {
 	PAYMENT_RECEIPT_CREDITED = "payment_receipt.credited",
 	PAYMENT_RECEIPT_LINKED = "payment_receipt.linked",
 
+	PROVIDER_NETWORK_UNHEALTHY = "provider.network_unhealthy",
+	PROVIDER_NETWORK_RECOVERED = "provider.network_recovered",
+
 	TRANSACTION_CREATED = "transaction.created",
 	TRANSACTION_UPDATED = "transaction.updated",
 	TRANSACTION_SUCCEEDED = "transaction.succeeded",

@@ -14,6 +14,7 @@ import {
 	isLivePaymentAttempt,
 	readAttemptRound,
 } from "@/core/payments/attempts/attempt-rounds";
+import { findNetworkOutage } from "@/core/payments/observe/network-availability";
 import type {
 	PaymentMethodRouter,
 	PaymentScope,
@@ -231,6 +232,7 @@ const stablecoinStage = (
 	attempt: PaymentAttemptRecord,
 	receiptStatus: string | null,
 	currentTime: Date,
+	networkDelayed: boolean,
 ):
 	| "awaiting_transfer"
 	| "partially_paid"
@@ -255,6 +257,7 @@ const stablecoinStage = (
 	if (receiptStatus === "CONFIRMING") return "confirming";
 	if (receiptStatus === "DETECTED") return "detected";
 	if (
+		!networkDelayed &&
 		attempt.expires_at !== null &&
 		currentTime.getTime() >= attempt.expires_at.getTime()
 	) {
@@ -297,7 +300,23 @@ export const buildBuyerAttemptView = async (
 		};
 	}
 
-	const stage = stablecoinStage(attempt, receipt?.status ?? null, currentTime);
+	const outage = await findNetworkOutage(
+		context,
+		attempt.provider,
+		attempt.network,
+		{ testClock: options.testClock },
+	);
+	const networkDelayed =
+		outage !== null &&
+		(attempt.expires_at === null ||
+			outage.outage_started_at === null ||
+			attempt.expires_at.getTime() > outage.outage_started_at.getTime());
+	const stage = stablecoinStage(
+		attempt,
+		receipt?.status ?? null,
+		currentTime,
+		networkDelayed,
+	);
 	const remaining =
 		attempt.asset_amount > attempt.asset_amount_received
 			? attempt.asset_amount - attempt.asset_amount_received
@@ -325,7 +344,7 @@ export const buildBuyerAttemptView = async (
 			attempt.provider_reference ??
 			attempt.hint_reference ??
 			null,
-		network_delayed: false,
+		network_delayed: networkDelayed,
 	};
 };
 

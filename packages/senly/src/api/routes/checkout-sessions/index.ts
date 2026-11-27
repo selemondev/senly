@@ -111,6 +111,7 @@ import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
 import { refuseAmountOffStep } from "@/core/payments/money-scale";
+import { filterBuyerPaymentOptions } from "@/core/payments/observe/network-availability";
 import type { PaymentRoute } from "@/core/payments/payment-method-router";
 import {
 	paymentErrorSource,
@@ -1397,13 +1398,17 @@ export const retrieveCheckoutSessionPaymentOptionsByPublicToken = (
 					const { totals } = await priceSession(ctx.context, session);
 					const currency =
 						totals.lines[0]?.currency ?? session.currency ?? PUBLISHED_CURRENCY;
-					const options = buildBuyerPaymentOptions(
-						ctx.context.paymentRegistry.router(),
-						{
+					const router = ctx.context.paymentRegistry.router();
+					const testClock = Boolean(session.test_clock_id);
+					const options = await filterBuyerPaymentOptions(
+						ctx.context,
+						router,
+						buildBuyerPaymentOptions(router, {
 							currency,
 							alternateCurrencies: session.alternate_currencies,
-							testClock: Boolean(session.test_clock_id),
-						},
+							testClock,
+						}),
+						{ testClock },
 					);
 					return ctx.json(
 						{
