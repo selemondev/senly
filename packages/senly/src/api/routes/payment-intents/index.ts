@@ -2031,6 +2031,8 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 					asset_decimals: route.asset.decimals,
 					asset_unit: route.asset.unit,
 					asset_amount: route.prepared?.amount ?? BigInt(existing.amount),
+					expected_amount: route.prepared?.expectedAmount,
+					asset_offset: route.prepared?.offset ?? 0n,
 					account: route.prepared?.account ?? "",
 					payer_type:
 						route.payer !== null &&
@@ -2040,6 +2042,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 							: null,
 					payer_identifier: route.payer,
 					next_action: route.prepared?.nextAction ?? null,
+					match_keys: route.prepared?.matchKeys ?? [],
 				};
 
 				const { result, event } = await atomicStateChange(

@@ -128,6 +128,7 @@ export const catalogVariableNames = (catalog: Catalog): string[] => [
 const selectAssets = (
 	env: EnvSnapshot,
 	network: CatalogNetwork,
+	providerSymbols: ReadonlySet<string>,
 ): { assets: readonly string[]; invalid: VariableIssue | null } => {
 	const symbols = network.assets.map((asset) => asset.symbol);
 	const variable = assetsVariable(network);
@@ -146,7 +147,14 @@ const selectAssets = (
 	if (new Set(entries).size !== entries.length) {
 		return invalid("ASSETS_DUPLICATE");
 	}
-	if (entries.some((entry) => !symbols.includes(entry))) {
+	const unissued = entries.filter((entry) => !symbols.includes(entry));
+	if (unissued.length > 0) {
+		if (
+			network.unissuedAssetCode !== undefined &&
+			unissued.some((entry) => providerSymbols.has(entry))
+		) {
+			return invalid(network.unissuedAssetCode);
+		}
 		return invalid("ASSETS_UNKNOWN");
 	}
 	return { assets: entries, invalid: null };
@@ -158,9 +166,17 @@ interface NetworkVariables {
 	assets: readonly string[];
 }
 
+const entryAssetSymbols = (
+	networks: readonly CatalogNetwork[],
+): ReadonlySet<string> =>
+	new Set(
+		networks.flatMap((network) => network.assets.map((asset) => asset.symbol)),
+	);
+
 const readNetwork = (
 	input: Pick<ActivationInput, "env" | "baseURL">,
 	network: CatalogNetwork,
+	providerSymbols: ReadonlySet<string>,
 ): NetworkVariables => {
 	const { env } = input;
 	const set = networkVariables(network).some((name) =>
@@ -168,7 +184,7 @@ const readNetwork = (
 			? Object.hasOwn(env, name)
 			: isSet(env, name),
 	);
-	const selection = selectAssets(env, network);
+	const selection = selectAssets(env, network, providerSymbols);
 	return {
 		set,
 		issues: [
@@ -182,10 +198,13 @@ const readNetwork = (
 
 const instanceMode = (input: ActivationInput): InstanceMode | "none" => {
 	let mode: InstanceMode | "none" = "none";
-	for (const network of input.catalog.flatMap((entry) => entry.networks)) {
-		if (!readNetwork(input, network).set) continue;
-		if (network.mode(input.env) === "live") return "live";
-		mode = "test";
+	for (const entry of input.catalog) {
+		const symbols = entryAssetSymbols(entry.networks);
+		for (const network of entry.networks) {
+			if (!readNetwork(input, network, symbols).set) continue;
+			if (network.mode(input.env) === "live") return "live";
+			mode = "test";
+		}
 	}
 	return mode;
 };
@@ -212,8 +231,9 @@ const isReady = (
 	input: ActivationInput,
 	mode: InstanceMode | "none",
 	network: CatalogNetwork,
+	providerSymbols: ReadonlySet<string>,
 ): boolean => {
-	const variables = readNetwork(input, network);
+	const variables = readNetwork(input, network, providerSymbols);
 	return (
 		variables.set &&
 		variables.issues.length === 0 &&
@@ -224,11 +244,13 @@ const isReady = (
 export const peersToLoad = (input: ActivationInput): readonly string[] => {
 	const mode = instanceMode(input);
 	return input.catalog
-		.filter(
-			(entry) =>
-				entry.peers.length > 0 &&
-				entry.networks.some((network) => isReady(input, mode, network)),
-		)
+		.filter((entry) => {
+			if (entry.peers.length === 0) return false;
+			const symbols = entryAssetSymbols(entry.networks);
+			return entry.networks.some((network) =>
+				isReady(input, mode, network, symbols),
+			);
+		})
 		.map((entry) => entry.key);
 };
 
@@ -241,9 +263,10 @@ const networkReport = (
 	providerKey: string,
 	adapterId: string,
 	network: CatalogNetwork,
+	providerSymbols: ReadonlySet<string>,
 ): NetworkReport => {
 	const { env } = input;
-	const variables = readNetwork(input, network);
+	const variables = readNetwork(input, network, providerSymbols);
 	const base = {
 		id: network.id,
 		slug: network.slug,
@@ -322,6 +345,7 @@ export const activate = (
 		const peer = Object.hasOwn(input.peers, entry.key)
 			? input.peers[entry.key]
 			: undefined;
+		const symbols = entryAssetSymbols(entry.networks);
 		const networks = entry.networks.map((network) => {
 			const report = networkReport(
 				input,
@@ -329,6 +353,7 @@ export const activate = (
 				entry.key,
 				entry.adapterId,
 				network,
+				symbols,
 			);
 			if (report.state === "active") {
 				for (const asset of network.assets) {

@@ -1,11 +1,17 @@
 import type { Currency } from "@senly/shared";
 import * as z from "zod";
 
+import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import { openSecret } from "@/core/security/secret-box";
 
 import { networkVariables } from "./activation";
 import type { createDarajaTwin, DarajaTwinInput } from "./daraja/twin";
 import { invalidVariable } from "./reasons";
+import {
+	EVM_CATALOG_NETWORKS,
+	EVM_CATALOG_VARIABLES,
+} from "./stablecoins/catalog";
+import type { EvmTwinInput } from "./stablecoins/evm/twin";
 import type {
 	Catalog,
 	CatalogEntry,
@@ -316,6 +322,32 @@ export const darajaCatalogEntry: CatalogEntry<
 	},
 };
 
+export const evmCatalogEntry: CatalogEntry<
+	EvmTwinInput | undefined,
+	PaymentProviderAdapter
+> & {
+	readonly twin: (input?: EvmTwinInput) => Promise<PaymentProviderAdapter>;
+} = {
+	key: "evm",
+	name: "EVM",
+	adapterId: "EVM",
+	browserTransports: ["walletconnect"],
+	variables: EVM_CATALOG_VARIABLES,
+	peers: [
+		{
+			name: "viem",
+			range: "^2.58.0",
+			purpose: "EVM stablecoin payments",
+			load: () => import("viem"),
+		},
+	],
+	networks: EVM_CATALOG_NETWORKS,
+	twin: async (input) => {
+		const { createEvmTwin } = await import("./stablecoins/evm/twin");
+		return createEvmTwin(input);
+	},
+};
+
 export const RESERVED_PROVIDER_SLUGS: readonly string[] = [
 	"URL",
 	"TUNNEL",
@@ -333,7 +365,25 @@ export const RESERVED_PROVIDER_SLUGS: readonly string[] = [
 	"FX",
 ];
 
-export const PROVIDER_CATALOG: Catalog = [darajaCatalogEntry];
+export const PROVIDER_CATALOG: Catalog = [darajaCatalogEntry, evmCatalogEntry];
+
+export interface LoadedPeerModule {
+	readonly __loadedPeerModule?: never;
+}
+
+const peerModuleSchema = z.looseObject({});
+
+export const loadCatalogPeer = async (
+	providerKey: string,
+	catalog: Catalog = PROVIDER_CATALOG,
+): Promise<LoadedPeerModule | null> => {
+	const entry = catalog.find((candidate) => candidate.key === providerKey);
+	const peer = entry?.peers[0];
+	if (peer === undefined) return null;
+	const parsed = peerModuleSchema.safeParse(await peer.load());
+	// SAFETY: peerModuleSchema verified the loaded ESM namespace is a non-null object.
+	return parsed.success ? (parsed.data as LoadedPeerModule) : null;
+};
 
 export const currencySupportsPushPrompt = (
 	currency: string,

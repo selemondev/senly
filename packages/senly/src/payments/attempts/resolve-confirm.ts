@@ -48,6 +48,8 @@ export type ResolveConfirmInput = {
 
 export type PreparedConfirm = PaymentRoute & {
 	readonly prepared: {
+		readonly expectedAmount: bigint;
+		readonly offset: bigint;
 		readonly amount: bigint;
 		readonly account: string;
 		readonly matchKeys: readonly string[];
@@ -166,7 +168,11 @@ const refuseUnavailableNetwork = (
 	selection: PaymentSelection,
 ): void => {
 	const owner = registry.router().byNetwork(selection.network);
-	if (owner?.network.flow === "PAYER_TRANSFER") {
+	if (
+		owner?.network.flow === "PAYER_TRANSFER" &&
+		registry.has(owner.adapter.id) &&
+		registry.callsFor(owner.adapter).breaker(owner.network.id).opened
+	) {
 		throw new ApiError(
 			`${owner.network.name} is not reachable right now, so Senly cannot watch for the transfer. Choose another payment method.`,
 			"PAYMENT_NETWORK_UNAVAILABLE",
@@ -212,17 +218,19 @@ export const resolveConfirm = async (
 		await refuseLiveAttempt(context.internalAdapter, input.intent.id);
 	}
 	let prepared: PreparedConfirm["prepared"] = null;
-	if (route.adapter.collect) {
+	if (route.network.flow === "PAYER_TRANSFER" && route.adapter.collect) {
+		const expectedAmount = toBaseUnits(
+			money(input.intent.amount, parseCurrency(input.intent.currency)),
+			route.asset,
+		);
+		const offset = 0n;
 		const outcome = route.adapter.collect.prepare({
 			reference: input.intent.id ?? "",
 			network: route.network.id,
 			assetId: route.asset.id,
 			payer: route.payer,
-			expectedAmount: toBaseUnits(
-				money(input.intent.amount, parseCurrency(input.intent.currency)),
-				route.asset,
-			),
-			offset: 0n,
+			expectedAmount,
+			offset,
 			entropy: randomBytes(16),
 		});
 		if (outcome.kind === "refused") {
@@ -234,6 +242,8 @@ export const resolveConfirm = async (
 			);
 		}
 		prepared = {
+			expectedAmount,
+			offset,
 			amount: outcome.amount,
 			account: outcome.account,
 			matchKeys: outcome.matchKeys,

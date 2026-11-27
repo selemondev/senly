@@ -597,6 +597,7 @@ export const createPaymentIntentsMethods = (
 						{
 							adapter,
 							internalAdapter,
+							paymentRegistry: ctx.options.paymentRegistry?.(),
 							promptTiming: ctx.options.promptTiming,
 						},
 						attemptIntent(result, beforeAttempt),

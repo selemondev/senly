@@ -23,6 +23,14 @@ const FIXES: Record<InvalidVariableCode, (variable: string) => string> = {
 		`Set ${variable} to the 5 to 10 digit till number of the M-PESA Buy Goods account, or set DARAJA_TRANSACTION_TYPE to paybill.`,
 	DARAJA_CALLBACK_SOURCE_IPS_INVALID: (variable) =>
 		`Set ${variable} to at most 50 comma-separated IPv4 addresses, each four numbers from 0 to 255 separated by dots, such as 196.201.214.210.`,
+	STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK: (variable) =>
+		`Remove the asset symbol from ${variable} that is not issued on this network.`,
+	STABLECOIN_RECEIVING_ADDRESS_INVALID: (variable) =>
+		`Set ${variable} to a valid EIP-55 checksummed receiving address; do not pass an all-lower-case address or a name.`,
+	STABLECOIN_RPC_URL_INVALID: (variable) =>
+		`Set ${variable} to one or more comma-separated http:// or https:// RPC endpoint URLs.`,
+	STABLECOIN_RPC_URL_PUBLIC: (variable) =>
+		`Replace the shared public RPC host in ${variable} with a dedicated merchant RPC endpoint.`,
 };
 
 export const invalidVariable = (

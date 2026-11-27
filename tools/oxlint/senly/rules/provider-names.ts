@@ -100,11 +100,13 @@ const termFor = (joined: string) => {
 
 const WORD = /[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*/g;
 const PIECE = /[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+/g;
+const HEX_LITERAL = /^0x[0-9a-fA-F]+$/;
 
 export const providerTermsIn = (text: string): TermHit[] => {
 	const hits: TermHit[] = [];
 	for (const match of text.matchAll(WORD)) {
 		const word = match[0];
+		if (HEX_LITERAL.test(word)) continue;
 		const pieces = word
 			.split(/[-_]/)
 			.flatMap((part) => part.match(PIECE) ?? [])

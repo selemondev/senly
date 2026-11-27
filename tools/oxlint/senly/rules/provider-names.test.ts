@@ -30,7 +30,7 @@ tester.run("senly/provider-names", rule, {
 		},
 		{
 			filename: "packages/senly/src/providers/stablecoins/evm.ts",
-			code: 'import { createPublicClient } from "viem";',
+			code: 'import { createPublicClient } from "viem"; const optimismUsdc = "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85";',
 		},
 		{
 			filename: "packages/senly/src/providers/catalog.ts",

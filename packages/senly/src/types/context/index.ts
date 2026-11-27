@@ -472,6 +472,8 @@ export interface PaymentReceiptInsert {
 	external_reference?: string;
 	payer_phone_number: string;
 	normalized_payer_phone_number?: string;
+	payer_type?: string | null;
+	payer_identifier?: string | null;
 	payer_is_masked: boolean;
 	payer_first_name?: string;
 	payer_middle_name?: string;

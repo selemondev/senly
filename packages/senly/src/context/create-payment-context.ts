@@ -308,6 +308,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 				ctx.paymentRegistry.timing(provider, testClockId),
 			vatBasis: resolvedVatBasis,
 			paymentErrorRegistry: () => ctx.paymentRegistry,
+			paymentRegistry: () => ctx.paymentRegistry,
 			onInternalEventCreated: async (created) => {
 				await queuePluginLifecycleHookForEvent(
 					ctx.plugins,
