@@ -160,6 +160,7 @@ const closeInvoiceInTransaction = async (
 			| typeof EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE;
 		after: (invoice: InvoiceResponse) => Partial<InvoiceResponse>;
 		cancellationReason: InvoicePaymentCancellationReason;
+		cancelableStatuses?: readonly PaymentIntentStatus[];
 	},
 ): Promise<UncollectibleInvoice | null> => {
 	const before = await internalAdapter.findInvoiceById(invoiceId);
@@ -199,9 +200,11 @@ const closeInvoiceInTransaction = async (
 		...writer.audit,
 	});
 
+	const cancelableStatuses =
+		close.cancelableStatuses ?? CANCELABLE_PAYMENT_INTENT_STATUSES;
 	const paymentIntents: CanceledInvoicePaymentIntent[] = [];
 	for (const live of linked) {
-		if (!CANCELABLE_PAYMENT_INTENT_STATUSES.includes(live.status)) continue;
+		if (!cancelableStatuses.includes(live.status)) continue;
 
 		const canceled = await cancelPaymentIntentRow(
 			internalAdapter,
@@ -261,6 +264,7 @@ export const markInvoiceUncollectibleInTransaction = (
 			marked_uncollectible_at: invoice.marked_uncollectible_at,
 		}),
 		cancellationReason: "invoice_marked_uncollectible",
+		cancelableStatuses: [PaymentIntentStatus.REQUIRES_CONFIRMATION],
 	});
 
 export const BULK_VOIDABLE_INVOICE_STATUSES: InvoiceStatus[] = [

@@ -20,7 +20,9 @@ import {
 	runCanceledInvoicePaymentIntentEffects,
 } from "@/core/invoices/void-invoice";
 import {
+	isLivePaymentAttempt,
 	isUnsentPaymentIntent,
+	readAttemptRound,
 	type AttemptRoundReader,
 } from "@/core/payments/attempts/attempt-rounds";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
@@ -65,12 +67,24 @@ export const OPEN_PAYMENT_INTENT_STATUSES = new Set<string>([
 	PaymentIntentStatus.PROCESSING,
 ]);
 
+export const isRetryableIntent = async (
+	reader: AttemptRoundReader,
+	intent: { id: string; status: string },
+): Promise<boolean> => {
+	if (RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status)) return true;
+	if (intent.status !== PaymentIntentStatus.REQUIRES_CONFIRMATION) return false;
+	const round = await readAttemptRound(reader, intent.id);
+	return (
+		round.attempts.length > 0 && !round.attempts.some(isLivePaymentAttempt)
+	);
+};
+
 export const isPaymentAttemptOpen = async (
 	reader: AttemptRoundReader,
 	intent: Pick<PaymentIntentResponse, "id" | "status">,
 	nowMs: number,
 ) =>
-	!RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status) &&
+	!(await isRetryableIntent(reader, intent)) &&
 	!(await hasStkStatusCheckEnded(reader, intent, nowMs));
 
 export const isPromptInFlight = async (
@@ -133,14 +147,14 @@ export const supersedeEndedPrompt = async (
 
 /** Throws 409 `PAYMENT_IN_PROGRESS` when `intent`'s prompt is still open on a phone other than `phoneNumber`. */
 export const refusePromptOnOtherPhone = async (
-	reader: Pick<InternalAdapter, "findPaymentIntentPayer">,
+	reader: AttemptRoundReader & Pick<InternalAdapter, "findPaymentIntentPayer">,
 	intent: { id: string; status: string },
 	phoneNumber: string,
 	payable: { noun: string; guidance: ErrorGuidance },
 ) => {
 	if (
 		intent.status === PaymentIntentStatus.SUCCEEDED ||
-		RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status)
+		(await isRetryableIntent(reader, intent))
 	) {
 		return;
 	}

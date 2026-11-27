@@ -77,31 +77,37 @@ export const enqueueAttemptSendOrFail = async (
 					await context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 						paymentIntent.id,
 						UNSENT_INITIATION_FAILURE_SOURCES,
-						{ status: PaymentIntentStatus.FAILED },
+						{ status: PaymentIntentStatus.REQUIRES_CONFIRMATION },
 					);
 				if (failed) {
 					await closeLiveAttempts(context, failed.id, "FAIL", {
 						last_error: paymentError,
 					});
-					return (
+					const refreshed =
 						(await context.internalAdapter.findPaymentIntentById(failed.id)) ??
-						failed
-					);
+						failed;
+					return {
+						paymentIntent: refreshed,
+						attemptId: refreshed.latest_attempt?.id ?? live.latest_attempt?.id,
+					};
 				}
-				return failed;
+				return null;
 			},
-			event: (failed) =>
-				failed
+			event: (result) =>
+				result
 					? {
 							type: EventsEnum.PAYMENT_INTENT_FAILED,
-							data: { payment_intent: failed, error: paymentError },
+							data: {
+								payment_intent: result.paymentIntent,
+								error: paymentError,
+							},
 							object_type: "payment_intent",
-							object_id: failed.id,
+							object_id: result.paymentIntent.id,
 							api_version: context.version,
 							request_id: context.requestId,
 							idempotency_key: generateEventIdempotencyKey(
 								EventsEnum.PAYMENT_INTENT_FAILED,
-								failed.id,
+								`${result.paymentIntent.id}:${result.attemptId ?? context.requestId}`,
 							),
 						}
 					: null,

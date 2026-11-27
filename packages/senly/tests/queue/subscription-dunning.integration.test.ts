@@ -223,15 +223,20 @@ describe.skipIf(skip !== null)(
 			return stripPrefix(intent.id);
 		};
 
-		const callback = (intentId: string, resultCode: number) =>
-			handlePaymentCallbackDurable(
+		const callback = async (intentId: string, resultCode: number) => {
+			const attempts =
+				await kit.internalAdapter.listPaymentAttemptsForIntent(intentId);
+			const latest = attempts.at(-1);
+			const key = latest ? stripPrefix(latest.id) : intentId;
+			const checkoutRequestId = latest?.provider_reference ?? `ws_CO_${key}`;
+			return handlePaymentCallbackDurable(
 				{
 					provider: "DARAJA",
 					provider_account_id: "600000",
 					payment_intent_id: intentId,
-					provider_transaction_id: `ws_CO_${intentId}`,
-					provider_event_id: `EVT_${intentId}`,
-					provider_event_payload_hash: `hash_${intentId}`,
+					provider_transaction_id: checkoutRequestId,
+					provider_event_id: `EVT_${key}`,
+					provider_event_payload_hash: `hash_${key}`,
 					result_code: resultCode,
 					result_description:
 						resultCode === 0 ? "Success" : "Request cancelled",
@@ -242,6 +247,7 @@ describe.skipIf(skip !== null)(
 				kit.adapter,
 				DEFAULT_VERSION,
 			);
+		};
 
 		const runDunning = (
 			subscriptionId: string,
@@ -623,8 +629,11 @@ describe.skipIf(skip !== null)(
 
 			expect((await invoiceAttempt(seeded.invoiceId))?.attempt_count).toBe(3);
 			const prompted = await linkedIntent(seeded.invoiceId);
-			expect(prompted?.id).not.toBe(inFlight);
+			expect(prompted?.id).toBe(inFlight);
 			expect(prompted?.status).toBe(PaymentIntentStatus.PROCESSING);
+			expect(
+				await kit.internalAdapter.listPaymentAttemptsForIntent(inFlight),
+			).toHaveLength(1);
 			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
 				SubscriptionStatus.PAST_DUE,
 			);

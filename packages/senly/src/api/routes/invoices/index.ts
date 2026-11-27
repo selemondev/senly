@@ -1956,7 +1956,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 									request_id: ctx.context.requestId,
 									idempotency_key: generateEventIdempotencyKey(
 										EventsEnum.PAYMENT_INTENT_UPDATED,
-										confirmedPaymentIntent.id,
+										`${confirmedPaymentIntent.id}:confirmed:${confirmedPaymentIntent.latest_attempt?.id ?? ctx.context.requestId}`,
 									),
 								}),
 								afterEvent: async ({ result: { invoice }, event }) => {

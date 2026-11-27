@@ -9,8 +9,6 @@ import {
 import * as z from "zod";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
-import { runWithTransaction } from "@/core/context";
 import { now, realClock } from "@/core/context/clock";
 import {
 	BALANCE_FUNDING_INTENT_KIND,
@@ -25,9 +23,9 @@ import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	createAutomaticRefund,
 	receiptRefundIdempotencyKey,
-	runAutomaticRefundEffects,
 } from "@/core/invoices/settle-invoice";
 import { readIntentProviderState } from "@/core/payments/attempts/intent-provider-state";
+import type { ProviderRegistry } from "@/core/payments/provider-registry";
 import type {
 	EventResponse,
 	PaymentIntentResponse,
@@ -46,6 +44,12 @@ import {
 } from "./attempts/attempt-rounds";
 import { movePaymentAttempt } from "./attempts/status";
 import { BALANCE_FUNDING_SUCCEEDABLE_STATUSES } from "./credit-payment-receipt";
+import {
+	bookDuplicateSuccess,
+	type DuplicateSuccessBooking,
+	runDuplicateSuccessEffects,
+	shouldAutoRefundDuplicate,
+} from "./duplicate-success";
 import { ledgerNetwork } from "./ledger-network";
 import { announceLinkedPaymentReceipt } from "./linked-payment-receipt";
 import { providerAmountStep, quantizeToAmountStep } from "./money-scale";
@@ -55,24 +59,19 @@ import { createStkPaymentTransaction } from "./payment-transaction";
 import { recordReceiptAllocation } from "./receipt-allocations";
 import { stkReceiptNumber } from "./stk-receipt";
 
+export {
+	bookDuplicateSuccess,
+	type DuplicateSuccessBooking,
+	runDuplicateSuccessEffects,
+	shouldAutoRefundDuplicate,
+};
+
 const LEGACY_DUPLICATE_CHARGE_KIND = "duplicate_charge";
 
 const formatCompactUtcTimestamp = (at: Date): string =>
 	`${at.getUTCFullYear()}${String(at.getUTCMonth() + 1).padStart(2, "0")}${String(at.getUTCDate()).padStart(2, "0")}${String(at.getUTCHours()).padStart(2, "0")}${String(at.getUTCMinutes()).padStart(2, "0")}${String(at.getUTCSeconds()).padStart(2, "0")}`;
 
-export type StkDuplicateCharge = {
-	duplicateOf: string;
-	paymentIntent: PaymentIntentResponse;
-	events: EventResponse[];
-	refund: { refund: RefundResponse; event: EventResponse };
-};
-
-export type DuplicateSuccessBooking = {
-	duplicateOf: string;
-	paymentIntent: PaymentIntentResponse;
-	events: EventResponse[];
-	refund: { refund: RefundResponse; event: EventResponse } | null;
-};
+export type StkDuplicateCharge = DuplicateSuccessBooking;
 
 const duplicateChargeMetadataSchema = z
 	.object({
@@ -141,287 +140,6 @@ export const findBookedStkDuplicateCharge = async (
 		? holder
 		: null;
 };
-
-export const bookDuplicateSuccess = async (
-	stores: Partial<
-		Pick<PaymentContext, "internalQueues" | "paymentRegistry">
-	> & {
-		adapter: DBAdapter;
-		internalAdapter: InternalAdapter;
-	},
-	input: {
-		paymentIntentId: string;
-		receipt: PaymentReceiptRecord;
-		autoRefund: boolean;
-		checkoutRequestId?: string | null;
-	},
-	writer: { apiVersion: string; requestId: string },
-): Promise<DuplicateSuccessBooking | null> =>
-	runWithTransaction(
-		stores.adapter,
-		async () => {
-			const { adapter, internalAdapter } = stores;
-			const ops = getAdapterOperations(adapter);
-			const rawReceiptId = stripPrefix(input.receipt.id);
-			const [lockedReceipt] = await ops.findMany(
-				"payment_receipts",
-				[{ field: "id", value: rawReceiptId }],
-				{ limit: 1, lock: "update" },
-			);
-			if (
-				!lockedReceipt ||
-				!isClaimableReceipt({
-					payment_intent_id: lockedReceipt.payment_intent_id,
-					matched_invoice_id: lockedReceipt.matched_invoice_id,
-					raw_payload: lockedReceipt.raw_payload,
-				})
-			) {
-				return null;
-			}
-			const paid = await internalAdapter.findPaymentIntentById(
-				input.paymentIntentId,
-			);
-			if (paid?.status !== PaymentIntentStatus.SUCCEEDED) {
-				return null;
-			}
-			if (lockedReceipt.currency !== paid.currency) {
-				throw new ApiError(
-					`Payment receipt ${addPrefix("payment_receipts", lockedReceipt.id)} currency ${lockedReceipt.currency} does not match payment intent ${paid.id} currency ${paid.currency}`,
-					"CURRENCY_MISMATCH",
-					409,
-					{
-						receipt_currency: lockedReceipt.currency,
-						payment_intent_currency: paid.currency,
-					},
-				);
-			}
-			const paidState = await readIntentProviderState(internalAdapter, paid.id);
-			const receiptNumber = lockedReceipt.provider_transaction_id;
-			if (
-				stkReceiptNumber({ provider_metadata: paidState.provider_metadata }) ===
-					receiptNumber ||
-				paidState.provider_transaction_id === receiptNumber ||
-				(await internalAdapter.findPaymentIntentByProviderTransactionId(
-					receiptNumber,
-				)) ||
-				(await internalAdapter.findTransactionByProviderReference(
-					receiptNumber,
-				))
-			) {
-				return null;
-			}
-
-			await lockCustomer(adapter, paid.customer_id);
-			type DuplicateIntentMetadata = {
-				kind: string;
-				duplicate_of: string;
-				payment_receipt_id?: string;
-				checkout_request_id?: string;
-			};
-			const publicReceiptId = addPrefix("payment_receipts", lockedReceipt.id);
-			const intentMetadata: DuplicateIntentMetadata = {
-				kind: BALANCE_FUNDING_INTENT_KIND,
-				duplicate_of: paid.id,
-				payment_receipt_id: publicReceiptId,
-			};
-			if (input.checkoutRequestId) {
-				intentMetadata.checkout_request_id = input.checkoutRequestId;
-			}
-			const created = await internalAdapter.createPaymentIntent(
-				{
-					amount: Number(lockedReceipt.amount),
-					currency: paid.currency,
-					phone_number:
-						phoneNumberOfPayer(lockedReceipt) ??
-						lockedReceipt.normalized_payer_phone_number ??
-						paidState.phone_number,
-					customer_id: paid.customer_id,
-					provider: paidState.provider,
-					description: `Duplicate payment ${receiptNumber} for payment intent ${paid.id}`,
-					metadata: intentMetadata,
-				},
-				{ receivedPayment: true },
-			);
-			const settledAt = realClock.now();
-			const transitioned =
-				await internalAdapter.updatePaymentIntentStatusIfCurrent(
-					created.id,
-					BALANCE_FUNDING_SUCCEEDABLE_STATUSES,
-					{
-						status: PaymentIntentStatus.SUCCEEDED,
-						completed_at: now(),
-					},
-				);
-			if (!transitioned) {
-				throw new Error(
-					`Duplicate-success balance-funding intent ${created.id} left REQUIRES_CONFIRMATION before succeeding`,
-				);
-			}
-
-			const attempt = await settleUnsolicitedAttempt(
-				{ adapter, internalAdapter },
-				transitioned,
-				receiptNumber,
-				publicReceiptId,
-				{
-					providerMetadata: {
-						provider_receipt_number: receiptNumber,
-						payment_receipt_id: publicReceiptId,
-					},
-				},
-			);
-			const paymentIntent =
-				(await internalAdapter.findPaymentIntentById(created.id)) ??
-				transitioned;
-
-			const { transaction, event: transactionEvent } =
-				await createStkPaymentTransaction(
-					internalAdapter,
-					paymentIntent,
-					{
-						checkoutRequestId: input.checkoutRequestId ?? receiptNumber,
-						providerReference: receiptNumber,
-					},
-					writer,
-				);
-
-			const step = providerAmountStep(
-				stores.paymentRegistry?.router(),
-				paidState.provider,
-				paymentIntent.currency,
-			);
-			const clearingAmount = quantizeToAmountStep(paymentIntent.amount, step);
-			const receiptOccurredAt =
-				lockedReceipt.occurred_at ?? lockedReceipt.provider_recorded_at;
-			const credit = await creditBalance(
-				internalAdapter,
-				adapter,
-				{
-					customerId: paid.customer_id,
-					type: "PAYMENT_RECEIPT",
-					amount: paymentIntent.amount,
-					currency: paymentIntent.currency,
-					paymentReceiptId: publicReceiptId,
-					paymentIntentId: paymentIntent.id,
-					transactionId: transaction.id,
-					fundedByProvider: ledgerNetwork(paidState.provider),
-					settlementStep: step,
-					effectiveAt: receiptOccurredAt,
-					postedAt: settledAt,
-					description: `Duplicate payment ${receiptNumber} kept as customer balance`,
-				},
-				writer,
-			);
-
-			const linked = await internalAdapter.claimPaymentReceipt(
-				lockedReceipt.id,
-				paymentIntent.id,
-				settledAt,
-			);
-			if (!linked) {
-				throw new ApiError(
-					`Payment receipt ${publicReceiptId} was claimed concurrently before duplicate-success booking completed`,
-					"PAYMENT_RECEIPT_ALREADY_APPLIED",
-					409,
-				);
-			}
-			await recordReceiptAllocation(adapter, {
-				receiptId: lockedReceipt.id,
-				paymentIntentId: paymentIntent.id,
-				attemptId: attempt?.id ?? null,
-				amount: clearingAmount,
-				currency: paymentIntent.currency,
-				settledAt,
-			});
-			if (stores.internalQueues) {
-				await announceLinkedPaymentReceipt(
-					{ internalAdapter, internalQueues: stores.internalQueues },
-					linked,
-					writer,
-				);
-			}
-
-			const intentEvent = await internalAdapter.createEvent({
-				type: EventsEnum.PAYMENT_INTENT_CREATED,
-				data: { payment_intent: paymentIntent },
-				object_type: "payment_intent",
-				object_id: paymentIntent.id,
-				api_version: writer.apiVersion,
-				request_id: writer.requestId,
-				idempotency_key: generateEventIdempotencyKey(
-					EventsEnum.PAYMENT_INTENT_CREATED,
-					paymentIntent.id,
-				),
-			});
-			const succeededEvent = await internalAdapter.createEvent({
-				type: EventsEnum.PAYMENT_INTENT_SUCCEEDED,
-				data: { payment_intent: paymentIntent },
-				object_type: "payment_intent",
-				object_id: paymentIntent.id,
-				api_version: writer.apiVersion,
-				request_id: writer.requestId,
-				idempotency_key: generateEventIdempotencyKey(
-					EventsEnum.PAYMENT_INTENT_SUCCEEDED,
-					paymentIntent.id,
-				),
-			});
-			await internalAdapter.createAuditLog({
-				action: AuditAction.CREATE,
-				actor_type: AuditActor.SYSTEM,
-				object_type: "payment_intent",
-				object_id: paymentIntent.id,
-				changes: { after: paymentIntent },
-				api_version: writer.apiVersion,
-				metadata: { request_id: writer.requestId, duplicate_of: paid.id },
-			});
-
-			let refund: { refund: RefundResponse; event: EventResponse } | null =
-				null;
-			let debitEvent: EventResponse | null = null;
-			if (input.autoRefund) {
-				refund = await createAutomaticRefund(internalAdapter, paymentIntent, {
-					apiVersion: writer.apiVersion,
-					requestId: writer.requestId,
-					reason: RefundReason.DUPLICATE,
-					fromBalance: true,
-					description: `Automatic refund: payment ${receiptNumber} paid payment intent ${paid.id} a second time`,
-					metadata: {
-						duplicate_of: paid.id,
-						provider_receipt_number: receiptNumber,
-					},
-					idempotencyKey: receiptRefundIdempotencyKey(receiptNumber),
-				});
-				const debit = await debitBalance(
-					internalAdapter,
-					adapter,
-					{
-						customerId: paid.customer_id,
-						type: "REFUND",
-						amount: paymentIntent.amount,
-						currency: paymentIntent.currency,
-						refundId: refund.refund.id,
-						paymentIntentId: paymentIntent.id,
-					},
-					writer,
-				);
-				debitEvent = debit.event;
-			}
-
-			return {
-				duplicateOf: paid.id,
-				paymentIntent,
-				events: [
-					intentEvent,
-					succeededEvent,
-					transactionEvent,
-					...(credit.event ? [credit.event] : []),
-					...(debitEvent ? [debitEvent] : []),
-				],
-				refund,
-			};
-		},
-		{ requireTransaction: true },
-	);
 
 export const bookStkDuplicateCharge = async (
 	stores: Pick<PaymentContext, "internalQueues"> &
@@ -599,6 +317,9 @@ export const bookStkDuplicateCharge = async (
 		(recordedReceipt
 			? addPrefix("payment_receipts", recordedReceipt.id)
 			: undefined);
+	if (resolvedPublicReceiptId) {
+		providerMetadata.payment_receipt_id = resolvedPublicReceiptId;
+	}
 	const attempt = await settleUnsolicitedAttempt(
 		{ adapter, internalAdapter },
 		transitioned,
@@ -722,31 +443,41 @@ export const bookStkDuplicateCharge = async (
 		metadata: { request_id: writer.requestId, duplicate_of: paid.id },
 	});
 
-	const refund = await createAutomaticRefund(internalAdapter, paymentIntent, {
-		apiVersion: writer.apiVersion,
-		requestId: writer.requestId,
-		reason: RefundReason.DUPLICATE,
-		fromBalance: true,
-		description: `Automatic refund: M-PESA payment ${charge.receiptNumber} paid payment intent ${paid.id} a second time`,
-		metadata: {
-			duplicate_of: paid.id,
-			provider_receipt_number: charge.receiptNumber,
-		},
-		idempotencyKey: receiptRefundIdempotencyKey(charge.receiptNumber),
-	});
-	const debit = await debitBalance(
-		internalAdapter,
-		adapter,
-		{
-			customerId: paid.customer_id,
-			type: "REFUND",
-			amount: paymentIntent.amount,
-			currency: paymentIntent.currency,
-			refundId: refund.refund.id,
-			paymentIntentId: paymentIntent.id,
-		},
-		writer,
+	const autoRefund = shouldAutoRefundDuplicate(
+		stores.paymentRegistry,
+		prompt.provider,
+		paid.test_clock_id ?? null,
 	);
+	let refund: { refund: RefundResponse; event: EventResponse } | null = null;
+	let debitEvent: EventResponse | null = null;
+	if (autoRefund) {
+		refund = await createAutomaticRefund(internalAdapter, paymentIntent, {
+			apiVersion: writer.apiVersion,
+			requestId: writer.requestId,
+			reason: RefundReason.DUPLICATE,
+			fromBalance: true,
+			description: `Automatic refund: M-PESA payment ${charge.receiptNumber} paid payment intent ${paid.id} a second time`,
+			metadata: {
+				duplicate_of: paid.id,
+				provider_receipt_number: charge.receiptNumber,
+			},
+			idempotencyKey: receiptRefundIdempotencyKey(charge.receiptNumber),
+		});
+		const debit = await debitBalance(
+			internalAdapter,
+			adapter,
+			{
+				customerId: paid.customer_id,
+				type: "REFUND",
+				amount: paymentIntent.amount,
+				currency: paymentIntent.currency,
+				refundId: refund.refund.id,
+				paymentIntentId: paymentIntent.id,
+			},
+			writer,
+		);
+		debitEvent = debit.event;
+	}
 
 	return {
 		duplicateOf: paid.id,
@@ -756,7 +487,7 @@ export const bookStkDuplicateCharge = async (
 			succeededEvent,
 			transactionEvent,
 			...(credit.event ? [credit.event] : []),
-			...(debit.event ? [debit.event] : []),
+			...(debitEvent ? [debitEvent] : []),
 		],
 		refund,
 	};
@@ -766,11 +497,4 @@ export const runStkDuplicateChargeEffects = async (
 	context: PaymentContext,
 	charge: StkDuplicateCharge,
 	providerAccountId: string,
-) => {
-	for (const event of charge.events) {
-		await runPostCommitEffects({ context }, { event, scope: event.type });
-	}
-	await runAutomaticRefundEffects(context, charge.refund, providerAccountId, {
-		duplicate_of: charge.duplicateOf,
-	});
-};
+) => runDuplicateSuccessEffects(context, charge, providerAccountId);

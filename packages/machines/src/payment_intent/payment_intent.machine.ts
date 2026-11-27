@@ -8,8 +8,9 @@ const CANCELED =
 const UPDATED = "its amount, phone number, description or metadata changes";
 const SUCCEEDED = "M-PESA confirms the payment from the prompt or by paybill";
 const SUCCEEDED_LATE = "M-PESA later confirms the payment from the prompt";
-const FAILED =
-	"M-PESA reports the payment failed, or a checkout, invoice payment or payment link prompt cannot be sent";
+const FAILED = "dunning gives up on the payment intent or it fails permanently";
+const ATTEMPT_FAILED =
+	"a payment attempt fails, so the payment intent returns to confirmation for another attempt";
 
 export const paymentIntentMachine = setup({
 	types: {} as { events: PaymentIntentEvent },
@@ -53,6 +54,10 @@ export const paymentIntentMachine = setup({
 					target: PaymentIntentStatus.FAILED,
 					description: FAILED,
 				},
+				ATTEMPT_FAILED: {
+					target: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+					description: ATTEMPT_FAILED,
+				},
 				INITIATION_UNSENT: {
 					target: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 					description:
@@ -88,6 +93,10 @@ export const paymentIntentMachine = setup({
 				PAYMENT_FAILED: {
 					target: PaymentIntentStatus.FAILED,
 					description: FAILED,
+				},
+				ATTEMPT_FAILED: {
+					target: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+					description: ATTEMPT_FAILED,
 				},
 				TRANSFER_FAILED: {
 					target: PaymentIntentStatus.REQUIRES_CONFIRMATION,
@@ -131,6 +140,7 @@ export type PaymentIntentEvent =
 	| { type: "UPDATE" }
 	| { type: "PAYMENT_SUCCEEDED" }
 	| { type: "PAYMENT_FAILED" }
+	| { type: "ATTEMPT_FAILED" }
 	| { type: "INITIATION_UNSENT" }
 	| { type: "TRANSFER_INSTRUCTIONS_ISSUED" }
 	| { type: "TRANSFER_DROPPED" }

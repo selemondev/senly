@@ -229,8 +229,19 @@ export const isUnsentPaymentIntent = async (
 ) => {
 	if (intent.status !== PaymentIntentStatus.REQUIRES_CONFIRMATION) return false;
 	const round = await readAttemptRound(reader, intent.id);
-	if (round.latest && stkAttemptReference(round.latest) !== null) return false;
-	return !awaitsUnrecordedStkPrompt(round);
+	if (
+		round.latest &&
+		isLivePaymentAttempt(round.latest) &&
+		stkAttemptReference(round.latest) !== null
+	) {
+		return false;
+	}
+	return !round.attempts.some(
+		(attempt) =>
+			isLivePaymentAttempt(attempt) &&
+			attempt.flow === "PUSH_PROMPT" &&
+			(attempt.sent_at !== null || stkAttemptReference(attempt) !== null),
+	);
 };
 
 export const stkNotBefore = (
@@ -324,10 +335,11 @@ const naming = async (
 	intentId: string,
 	reference: string,
 	raw: AttemptRaw,
+	provider = "DARAJA",
 ): Promise<AttemptChange> => {
 	const holder =
 		await stores.internalAdapter.findPaymentAttemptByProviderReference(
-			"DARAJA",
+			provider,
 			reference,
 		);
 	return !holder ||
@@ -358,7 +370,10 @@ const create = async (
 	const payerIdentifier =
 		fields.payer_identifier !== undefined
 			? fields.payer_identifier
-			: (intent.phone_number ?? null);
+			: intent.phone_number !== undefined
+				? intent.phone_number
+				: ((await stores.internalAdapter.findPaymentIntentPayer?.(intentId))
+						?.phone_number ?? null);
 	const payerType =
 		fields.payer_type !== undefined
 			? fields.payer_type
@@ -716,6 +731,9 @@ export const failStkAttempt = (
 		const named = reference
 			? attempts.find((attempt) => stkAttemptReference(attempt) === reference)
 			: undefined;
+		if (named && !isLivePaymentAttempt(named)) {
+			return named;
+		}
 		const subject =
 			named ??
 			attempts.find(isLivePaymentAttempt) ??
@@ -726,6 +744,7 @@ export const failStkAttempt = (
 					? options.lastError
 					: (intent.last_error ?? null),
 		};
+		let failed = subject;
 		if (subject) {
 			const nameable =
 				reference !== "" && stkAttemptReference(subject) === null;
@@ -737,15 +756,16 @@ export const failStkAttempt = (
 				? await naming(stores, intent.id, reference, result)
 				: { raw: named ? result : rawOf(subject) };
 			if (isLivePaymentAttempt(subject)) {
-				await movePaymentAttempt(stores, subject, FAIL, {
+				failed = await movePaymentAttempt(stores, subject, FAIL, {
 					...failure,
 					...change,
 				});
 			} else if (nameable) {
-				await keep(stores, subject, change);
+				failed = await keep(stores, subject, change);
 			}
 		}
 		await closeLive(stores, attempts, FAIL, failure, subject);
+		return failed;
 	});
 
 export const settleMatchedAttempt = (
@@ -799,7 +819,16 @@ export const settleUnsolicitedAttempt = (
 	intent: StkAttemptIntent,
 	reference: string | null,
 	receiptId?: string,
-	options?: { providerMetadata?: PaymentAttemptRecord["raw"] },
+	options?: {
+		providerMetadata?: PaymentAttemptRecord["raw"];
+		provider?: string;
+		network?: string;
+		account?: string;
+		assetId?: string;
+		assetSymbol?: string;
+		assetDecimals?: number;
+		assetAmount?: bigint;
+	},
 ) =>
 	inTransaction(stores, async () => {
 		const attempts = await lockAttempts(stores, intent.id);
@@ -810,10 +839,29 @@ export const settleUnsolicitedAttempt = (
 		const fields: Partial<PaymentAttemptInsert> & {
 			status: PaymentAttemptStatus;
 		} = { status: "SUCCEEDED", flow: "UNSOLICITED", raw: baseRaw };
+		if (options?.provider !== undefined) fields.provider = options.provider;
+		if (options?.network !== undefined) fields.network = options.network;
+		if (options?.account !== undefined) fields.account = options.account;
+		if (options?.assetId !== undefined) fields.asset_id = options.assetId;
+		if (options?.assetSymbol !== undefined) {
+			fields.asset_symbol = options.assetSymbol;
+		}
+		if (options?.assetDecimals !== undefined) {
+			fields.asset_decimals = options.assetDecimals;
+		}
+		if (options?.assetAmount !== undefined) {
+			fields.asset_amount = options.assetAmount;
+		}
 		if (reference !== null) {
 			Object.assign(
 				fields,
-				await naming(stores, intent.id, reference, baseRaw),
+				await naming(
+					stores,
+					intent.id,
+					reference,
+					baseRaw,
+					options?.provider ?? intent.provider ?? "DARAJA",
+				),
 			);
 		}
 		if (receiptId !== undefined) fields.receipt_id = stripPrefix(receiptId);

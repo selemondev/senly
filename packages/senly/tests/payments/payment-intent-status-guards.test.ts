@@ -8,6 +8,7 @@ import { UNSENT_INTENT_STATUSES } from "@/core/customer-balance";
 import { CANCELABLE_PAYMENT_INTENT_STATUSES } from "@/core/invoices/void-invoice";
 import { UNSENT_INITIATION_FAILURE_SOURCES } from "@/core/payments/attempts/send-attempt";
 import { BALANCE_FUNDING_SUCCEEDABLE_STATUSES } from "@/core/payments/credit-payment-receipt";
+import { DUNNING_EXHAUSTED_FAILABLE_STATUSES } from "@/core/queue/workers/worker";
 
 const narrowerSets: [string, readonly string[], PaymentIntentEvent][] = [
 	[
@@ -39,6 +40,11 @@ const narrowerSets: [string, readonly string[], PaymentIntentEvent][] = [
 	[
 		"unsent initiation failure",
 		UNSENT_INITIATION_FAILURE_SOURCES,
+		{ type: "ATTEMPT_FAILED" },
+	],
+	[
+		"dunning exhausted intent failure",
+		DUNNING_EXHAUSTED_FAILABLE_STATUSES,
 		{ type: "PAYMENT_FAILED" },
 	],
 ];

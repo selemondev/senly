@@ -25,7 +25,7 @@ const START = new Date("2030-01-01T00:00:00Z");
 const FEB_1 = new Date("2030-02-01T00:00:00Z");
 
 type Subscription = { id: string; status: string };
-type Outcome = { kind: "payment"; outcome: string };
+type Outcome = { kind: "payment"; network?: string; outcome: string };
 
 describe.skipIf(skip !== null)(
 	"dunning on a test clock (real PostgreSQL + Redis + worker)",
@@ -74,7 +74,12 @@ describe.skipIf(skip !== null)(
 			const queued = await app.request(
 				"POST",
 				`/test_clocks/${clockId}/outcomes`,
-				{ outcomes },
+				{
+					outcomes: outcomes.map((entry) => ({
+						network: "mpesa",
+						...entry,
+					})),
+				},
 			);
 			expect(queued.status, JSON.stringify(queued.json)).toBe(200);
 		};
@@ -163,6 +168,18 @@ describe.skipIf(skip !== null)(
 			return rows.map((row) => row.status);
 		};
 
+		const attemptStatuses = async (invoiceId: string) => {
+			const { rows } = await app.database.pool.query<{ status: string }>(
+				`select pa.status
+				   from payment_attempts pa
+				   join payment_intents pi on pi.id = pa.payment_intent_id
+				  where pi.invoice_id = $1
+				  order by pa.created_at, pa.id`,
+				[invoiceId],
+			);
+			return rows.map((row) => row.status);
+		};
+
 		const failureEvents = async (invoiceId: string) =>
 			(await app.events("invoice.payment_failed")).filter(
 				(event) => stripPrefix(event.object_id ?? "") === invoiceId,
@@ -205,9 +222,12 @@ describe.skipIf(skip !== null)(
 				InvoiceStatus.PAID,
 			);
 			expect(await intentStatuses(invoice.id)).toEqual([
-				PaymentIntentStatus.FAILED,
-				PaymentIntentStatus.FAILED,
 				PaymentIntentStatus.SUCCEEDED,
+			]);
+			expect(await attemptStatuses(invoice.id)).toEqual([
+				"FAILED",
+				"FAILED",
+				"SUCCEEDED",
 			]);
 			expect(await failureEvents(invoice.id)).toHaveLength(2);
 			expect(await grantStatuses(subscription.id)).toEqual([
@@ -248,10 +268,13 @@ describe.skipIf(skip !== null)(
 				InvoiceStatus.UNCOLLECTIBLE,
 			);
 			expect(await intentStatuses(invoice.id)).toEqual([
-				PaymentIntentStatus.CANCELED,
-				PaymentIntentStatus.CANCELED,
-				PaymentIntentStatus.CANCELED,
-				PaymentIntentStatus.CANCELED,
+				PaymentIntentStatus.FAILED,
+			]);
+			expect(await attemptStatuses(invoice.id)).toEqual([
+				"FAILED",
+				"FAILED",
+				"FAILED",
+				"FAILED",
 			]);
 			expect(await failureEvents(invoice.id)).toHaveLength(4);
 			await app.waitFor(
