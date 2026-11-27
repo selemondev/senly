@@ -174,9 +174,8 @@ describe("createSenly option guard", () => {
 		expect(warnings).toBe(1);
 	});
 
-	test("refuses tax.vatBasis 'accrual' at startup with today's message", () => {
-		expect(() => start({ tax: { vatBasis: "accrual" } })).toThrow(
-			"tax.vatBasis 'accrual' is not supported: accrual VAT requires the finalization model. Use 'cash' (the default).",
-		);
+	test("accepts tax.vatBasis 'accrual' and 'cash' at startup", () => {
+		expect(() => start({ tax: { vatBasis: "accrual" } })).not.toThrow();
+		expect(() => start({ tax: { vatBasis: "cash" } })).not.toThrow();
 	});
 });

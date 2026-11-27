@@ -84,5 +84,6 @@ export * from "./tables/transactions";
 export * from "./tables/usage-alerts";
 export * from "./tables/usage-events";
 export * from "./tables/usage-records";
+export * from "./tables/vat-bad-debt-reliefs";
 export * from "./tables/webhook-deliveries";
 export * from "./tables/webhook-endpoints";

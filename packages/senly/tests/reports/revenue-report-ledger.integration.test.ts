@@ -368,8 +368,8 @@ describe.skipIf(skip !== null)(
 			);
 
 		const fromExport = (rows: LedgerRow[]): LedgerFigures => ({
-			payments_collected: signed(rows, "MPESA_CLEARING", "DEBIT"),
-			refunded: signed(rows, "MPESA_CLEARING", "CREDIT"),
+			payments_collected: signed(rows, "PROVIDER_CLEARING", "DEBIT"),
+			refunded: signed(rows, "PROVIDER_CLEARING", "CREDIT"),
 			net_revenue:
 				signed(rows, "REVENUE", "CREDIT") - signed(rows, "REVENUE", "DEBIT"),
 			vat_collected:
@@ -581,13 +581,18 @@ describe.skipIf(skip !== null)(
 							period,
 						),
 					);
+				const vatCollected =
+					(credits.VAT_PAYABLE ?? 0) - (debits.VAT_PAYABLE ?? 0);
 				rows.push({
 					period_start: period.start,
 					period_end: period.end,
 					payments_collected: debits.PROVIDER_CLEARING ?? 0,
 					refunded: credits.PROVIDER_CLEARING ?? 0,
 					net_revenue: (credits.REVENUE ?? 0) - (debits.REVENUE ?? 0),
-					vat_collected: (credits.VAT_PAYABLE ?? 0) - (debits.VAT_PAYABLE ?? 0),
+					vat_collected: vatCollected,
+					vat_due: vatCollected,
+					vat_due_cash: vatCollected,
+					vat_due_accrual: 0,
 					rounding_differences:
 						(credits.ROUNDING_DIFFERENCES ?? 0) -
 						(debits.ROUNDING_DIFFERENCES ?? 0),

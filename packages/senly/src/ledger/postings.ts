@@ -72,6 +72,7 @@ const INVOICE_SOURCE = "invoice";
 const INVOICE_VOID_SOURCE = "invoice_void";
 const REVENUE_RECOGNITION_SOURCE = "revenue_recognition";
 const CREDIT_NOTE_SOURCE = "credit_note";
+const VAT_BAD_DEBT_RELIEF_SOURCE = "vat_bad_debt_relief";
 
 const assertTaxWithinGross = (
 	amount: number,
@@ -589,6 +590,7 @@ interface InvoiceFinalizedPostingInput {
 	revenue: number;
 	deferred: number;
 	rounding: number;
+	tax?: number;
 	currency: Currency;
 	sourceId: string;
 }
@@ -599,11 +601,16 @@ interface InvoiceAmountPostingInput {
 	sourceId: string;
 }
 
+interface TaxedInvoiceAmountPostingInput extends InvoiceAmountPostingInput {
+	tax?: number;
+}
+
 export const invoiceFinalizedPosting = ({
 	receivable,
 	revenue,
 	deferred,
 	rounding,
+	tax = 0,
 	currency,
 	sourceId,
 }: InvoiceFinalizedPostingInput): LedgerGroup => {
@@ -613,12 +620,14 @@ export const invoiceFinalizedPosting = ({
 		!Number.isInteger(revenue) ||
 		!Number.isInteger(deferred) ||
 		!Number.isInteger(rounding) ||
+		!Number.isInteger(tax) ||
 		revenue < 0 ||
 		deferred < 0 ||
-		revenue + deferred + rounding !== receivable
+		tax < 0 ||
+		revenue + deferred + rounding + tax !== receivable
 	) {
 		throw new LedgerGroupInvalidError(
-			"Invoice revenue and deferred revenue must be non-negative integers that add up to the receivable less the rounding.",
+			"Invoice revenue, deferred revenue, and tax must be non-negative integers that add up to the receivable less the rounding.",
 			context,
 		);
 	}
@@ -651,6 +660,14 @@ export const invoiceFinalizedPosting = ({
 			account: LedgerAccount.ROUNDING_DIFFERENCES,
 			direction: rounding > 0 ? LedgerDirection.CREDIT : LedgerDirection.DEBIT,
 			amount: Math.abs(rounding),
+			currency,
+		});
+	}
+	if (tax > 0) {
+		legs.push({
+			account: LedgerAccount.VAT_PAYABLE,
+			direction: LedgerDirection.CREDIT,
+			amount: tax,
 			currency,
 		});
 	}
@@ -693,46 +710,80 @@ export const revenueRecognizedPosting = ({
 };
 
 const receivableAgainstRevenuePosting = (
-	{ amount, currency, sourceId }: InvoiceAmountPostingInput,
+	{ amount, tax = 0, currency, sourceId }: TaxedInvoiceAmountPostingInput,
 	sourceType: string,
 	description: string,
 	receivableDirection: LedgerDirection,
 ): LedgerGroup => {
-	assertPositiveAmount(amount, { sourceType, sourceId });
-	const revenueDirection =
+	const context = { sourceType, sourceId };
+	assertPositiveAmount(amount, context);
+	assertTaxWithinGross(amount, tax, context);
+	const counterDirection =
 		receivableDirection === LedgerDirection.CREDIT
 			? LedgerDirection.DEBIT
 			: LedgerDirection.CREDIT;
+	const net = amount - tax;
+	const legs: LedgerGroup["legs"] = [];
+	if (net > 0) {
+		legs.push({
+			account: LedgerAccount.REVENUE,
+			direction: counterDirection,
+			amount: net,
+			currency,
+		});
+	}
+	if (tax > 0) {
+		legs.push({
+			account: LedgerAccount.VAT_PAYABLE,
+			direction: counterDirection,
+			amount: tax,
+			currency,
+		});
+	}
+	legs.push({
+		account: LedgerAccount.CUSTOMER_RECEIVABLE,
+		direction: receivableDirection,
+		amount,
+		currency,
+	});
 	return {
 		sourceType,
 		sourceId,
 		description,
-		legs: [
-			{
-				account: LedgerAccount.REVENUE,
-				direction: revenueDirection,
-				amount,
-				currency,
-			},
-			{
-				account: LedgerAccount.CUSTOMER_RECEIVABLE,
-				direction: receivableDirection,
-				amount,
-				currency,
-			},
-		],
+		legs,
 	};
 };
 
 export const invoiceVoidedPosting = ({
 	amount,
 	rounding,
+	tax = 0,
 	currency,
 	sourceId,
-}: InvoiceAmountPostingInput & { rounding: number }): LedgerGroup => {
+}: InvoiceAmountPostingInput & {
+	rounding: number;
+	tax?: number;
+}): LedgerGroup => {
 	const context = { sourceType: INVOICE_VOID_SOURCE, sourceId };
-	assertPositiveAmount(amount, context);
-	const revenue = amount - rounding;
+	if (!Number.isInteger(amount) || amount < 0) {
+		throw new LedgerGroupInvalidError(
+			"Voided invoice receivable amount must be a non-negative integer (minor units).",
+			context,
+		);
+	}
+	if (!Number.isInteger(tax) || tax < 0) {
+		throw new LedgerGroupInvalidError(
+			"Voided invoice tax must be a non-negative integer (minor units).",
+			context,
+		);
+	}
+	if (amount === 0 && tax === 0) {
+		throw new LedgerGroupInvalidError(
+			"Voided invoice posting requires a positive receivable or tax amount.",
+			context,
+		);
+	}
+	const revenue = amount - rounding - tax;
 	if (!Number.isInteger(rounding)) {
 		throw new LedgerGroupInvalidError(
 			"A voided invoice's rounding must be an integer (minor units).",
@@ -748,6 +799,14 @@ export const invoiceVoidedPosting = ({
 			currency,
 		});
 	}
+	if (tax > 0) {
+		legs.push({
+			account: LedgerAccount.VAT_PAYABLE,
+			direction: LedgerDirection.DEBIT,
+			amount: tax,
+			currency,
+		});
+	}
 	if (rounding !== 0) {
 		legs.push({
 			account: LedgerAccount.ROUNDING_DIFFERENCES,
@@ -756,12 +815,14 @@ export const invoiceVoidedPosting = ({
 			currency,
 		});
 	}
-	legs.push({
-		account: LedgerAccount.CUSTOMER_RECEIVABLE,
-		direction: LedgerDirection.CREDIT,
-		amount,
-		currency,
-	});
+	if (amount > 0) {
+		legs.push({
+			account: LedgerAccount.CUSTOMER_RECEIVABLE,
+			direction: LedgerDirection.CREDIT,
+			amount,
+			currency,
+		});
+	}
 	return {
 		sourceType: INVOICE_VOID_SOURCE,
 		sourceId,
@@ -771,7 +832,7 @@ export const invoiceVoidedPosting = ({
 };
 
 export const creditNoteReducedPosting = (
-	input: InvoiceAmountPostingInput,
+	input: TaxedInvoiceAmountPostingInput,
 ): LedgerGroup =>
 	receivableAgainstRevenuePosting(
 		input,
@@ -781,7 +842,7 @@ export const creditNoteReducedPosting = (
 	);
 
 export const creditNoteReductionVoidedPosting = (
-	input: InvoiceAmountPostingInput,
+	input: TaxedInvoiceAmountPostingInput,
 ): LedgerGroup =>
 	receivableAgainstRevenuePosting(
 		input,
@@ -789,6 +850,63 @@ export const creditNoteReductionVoidedPosting = (
 		"Voided credit note restored the amount due",
 		LedgerDirection.DEBIT,
 	);
+
+export const creditNoteVatAdjustmentPosting = ({
+	amount,
+	currency,
+	sourceId,
+}: InvoiceAmountPostingInput): LedgerGroup => {
+	assertPositiveAmount(amount, { sourceType: CREDIT_NOTE_SOURCE, sourceId });
+	return {
+		sourceType: CREDIT_NOTE_SOURCE,
+		sourceId,
+		description: "Credit note reversed accrual VAT payable",
+		legs: [
+			{
+				account: LedgerAccount.VAT_PAYABLE,
+				direction: LedgerDirection.DEBIT,
+				amount,
+				currency,
+			},
+			{
+				account: LedgerAccount.REVENUE,
+				direction: LedgerDirection.CREDIT,
+				amount,
+				currency,
+			},
+		],
+	};
+};
+
+export const vatBadDebtReliefPosting = ({
+	amount,
+	currency,
+	sourceId,
+}: InvoiceAmountPostingInput): LedgerGroup => {
+	assertPositiveAmount(amount, {
+		sourceType: VAT_BAD_DEBT_RELIEF_SOURCE,
+		sourceId,
+	});
+	return {
+		sourceType: VAT_BAD_DEBT_RELIEF_SOURCE,
+		sourceId,
+		description: "Accrual VAT bad-debt relief recorded",
+		legs: [
+			{
+				account: LedgerAccount.VAT_PAYABLE,
+				direction: LedgerDirection.DEBIT,
+				amount,
+				currency,
+			},
+			{
+				account: LedgerAccount.CUSTOMER_RECEIVABLE,
+				direction: LedgerDirection.CREDIT,
+				amount,
+				currency,
+			},
+		],
+	};
+};
 
 export const PAYOUT_SOURCE = "payout";
 

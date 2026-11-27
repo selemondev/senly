@@ -26,10 +26,13 @@ import {
 import {
 	creditNoteReducedPosting,
 	creditNoteReductionVoidedPosting,
+	creditNoteVatAdjustmentPosting,
 	invoiceFinalizedPosting,
 	invoiceVoidedPosting,
 	revenueRecognizedPosting,
+	vatBadDebtReliefPosting,
 } from "./postings";
+import type { VatBasis } from "./tax-allocation";
 
 type LedgerAdapter = DBAdapter | DBTransactionAdapter;
 
@@ -205,6 +208,8 @@ export const postInvoiceFinalized = async (
 		id: string;
 		currency: Currency;
 		subscription_id: string | null;
+		tax?: number;
+		vat_basis?: VatBasis | null;
 	},
 	finalizedAt: Date,
 ): Promise<void> => {
@@ -234,7 +239,9 @@ export const postInvoiceFinalized = async (
 		};
 	});
 	const plan = planInvoiceRecognition(plannedLines, finalizedAt);
-	if (plan.receivable <= 0) return;
+	const tax =
+		invoice.vat_basis === "accrual" ? Math.max(0, Number(invoice.tax ?? 0)) : 0;
+	if (plan.receivable + tax <= 0) return;
 	for (const slice of plan.slices) {
 		await ops.create("revenue_recognition_slices", {
 			invoice_id: invoice.id,
@@ -245,17 +252,17 @@ export const postInvoiceFinalized = async (
 			recognized_at: null,
 		});
 	}
-	await postLedgerGroup(
-		adapter,
-		invoiceFinalizedPosting({
-			receivable: plan.receivable,
-			revenue: plan.revenue,
-			deferred: plan.deferred,
-			rounding: plan.rounding,
-			currency: invoice.currency,
-			sourceId: invoice.id,
-		}),
-	);
+	const posting = invoiceFinalizedPosting({
+		receivable: plan.receivable + tax,
+		revenue: plan.revenue,
+		deferred: plan.deferred,
+		rounding: plan.rounding,
+		tax,
+		currency: invoice.currency,
+		sourceId: invoice.id,
+	});
+	posting.createdAt = finalizedAt;
+	await postLedgerGroup(adapter, posting);
 };
 
 const scopeWhere = (scope: DeferredScope) =>
@@ -430,6 +437,57 @@ const sumReceivable = async (
 	return total(LedgerDirection.DEBIT) - total(LedgerDirection.CREDIT);
 };
 
+const sumVatPayable = async (
+	adapter: LedgerAdapter,
+	sourceType: string,
+	sourceIds: string[],
+): Promise<number> => {
+	if (sourceIds.length === 0) return 0;
+	const sums = await getAdapterOperations(adapter).sumBy(
+		"ledger_entries",
+		"direction",
+		"amount",
+		[
+			{ field: "account", value: LedgerAccount.VAT_PAYABLE },
+			{ field: "source_type", value: sourceType },
+			{ field: "source_id", value: sourceIds, operator: "in" },
+		],
+	);
+	const total = (direction: LedgerDirection) =>
+		Number(sums.find((group) => group.key === direction)?.sum ?? 0);
+	return total(LedgerDirection.CREDIT) - total(LedgerDirection.DEBIT);
+};
+
+export const invoiceOutstandingVat = async (
+	adapter: LedgerAdapter,
+	invoiceId: string,
+): Promise<number> => {
+	const ops = getAdapterOperations(adapter);
+	const [payments, movements, creditNotes] = await Promise.all([
+		ops.findAll("payment_intents", [{ field: "invoice_id", value: invoiceId }]),
+		ops.findAll("customer_balance_transactions", [
+			{ field: "invoice_id", value: invoiceId },
+		]),
+		ops.findAll("credit_notes", [{ field: "invoice_id", value: invoiceId }]),
+	]);
+	const ids = (rows: ReadonlyArray<{ id?: string }>) =>
+		rows.map((row) => String(row.id));
+	const parts = await Promise.all([
+		sumVatPayable(adapter, "invoice", [invoiceId]),
+		sumVatPayable(adapter, "invoice_tax_point", [invoiceId]),
+		sumVatPayable(adapter, "invoice_void", [invoiceId]),
+		sumVatPayable(adapter, "vat_bad_debt_relief", [invoiceId]),
+		sumVatPayable(adapter, "payment_intent", ids(payments)),
+		sumVatPayable(adapter, "customer_balance_transaction", ids(movements)),
+		sumVatPayable(
+			adapter,
+			"credit_note",
+			creditNotes.flatMap((note) => [note.id, `${note.id}:void`]),
+		),
+	]);
+	return parts.reduce((sum, part) => sum + part, 0);
+};
+
 export const invoiceReceivable = async (
 	adapter: LedgerAdapter,
 	invoiceId: string,
@@ -446,6 +504,7 @@ export const invoiceReceivable = async (
 		rows.map((row) => String(row.id));
 	const parts = await Promise.all([
 		sumReceivable(adapter, "invoice", [invoiceId]),
+		sumReceivable(adapter, "vat_bad_debt_relief", [invoiceId]),
 		sumReceivable(adapter, "payment_intent", ids(payments)),
 		sumReceivable(adapter, "customer_balance_transaction", ids(movements)),
 		sumReceivable(
@@ -568,7 +627,7 @@ export const withRoundingReturned = async (
 
 export const postInvoiceVoided = async (
 	adapter: LedgerAdapter,
-	invoice: { id: string; currency: Currency },
+	invoice: { id: string; currency: Currency; vat_basis?: VatBasis | null },
 ): Promise<void> => {
 	const ops = getAdapterOperations(adapter);
 	const finalized = await ops.count("ledger_entries", [
@@ -577,7 +636,11 @@ export const postInvoiceVoided = async (
 	]);
 	if (finalized === 0) return;
 	const remaining = await invoiceReceivable(adapter, invoice.id);
-	if (remaining <= 0) return;
+	const tax =
+		invoice.vat_basis === "accrual"
+			? Math.max(0, await invoiceOutstandingVat(adapter, invoice.id))
+			: 0;
+	if (remaining <= 0 && tax <= 0) return;
 	const rounding = await outstandingRounding(
 		adapter,
 		invoice.id,
@@ -589,8 +652,9 @@ export const postInvoiceVoided = async (
 			adapter,
 			{ invoiceId: invoice.id },
 			invoiceVoidedPosting({
-				amount: remaining,
+				amount: Math.max(0, remaining),
 				rounding,
+				tax,
 				currency: invoice.currency,
 				sourceId: invoice.id,
 			}),
@@ -606,10 +670,15 @@ export const postCreditNoteReduction = async (
 		amount: number;
 		tax: number;
 		currency: Currency;
+		vat_basis?: VatBasis | null;
 	},
 ): Promise<void> => {
-	const net = creditNote.amount - creditNote.tax;
-	if (net <= 0) return;
+	const isAccrual = creditNote.vat_basis === "accrual";
+	const vat = isAccrual ? creditNote.tax : 0;
+	const amount = isAccrual
+		? creditNote.amount
+		: creditNote.amount - creditNote.tax;
+	if (amount <= 0) return;
 	await postLedgerGroup(
 		adapter,
 		await withDeferredFirst(
@@ -619,13 +688,60 @@ export const postCreditNoteReduction = async (
 				adapter,
 				creditNote.invoice_id,
 				creditNoteReducedPosting({
-					amount: net,
+					amount,
+					tax: vat,
 					currency: creditNote.currency,
 					sourceId: creditNote.id,
 				}),
 			),
 		),
 	);
+};
+
+export const postCreditNoteVatAdjustment = async (
+	adapter: LedgerAdapter,
+	creditNote: {
+		id: string;
+		invoice_id: string;
+		tax: number;
+		currency: Currency;
+	},
+): Promise<void> => {
+	if (creditNote.tax <= 0) return;
+	const outstandingVat = await invoiceOutstandingVat(
+		adapter,
+		creditNote.invoice_id,
+	);
+	const amount = Math.min(creditNote.tax, Math.max(0, outstandingVat));
+	if (amount <= 0) return;
+	await postLedgerGroup(
+		adapter,
+		creditNoteVatAdjustmentPosting({
+			amount,
+			currency: creditNote.currency,
+			sourceId: creditNote.id,
+		}),
+	);
+};
+
+export const postVatBadDebtRelief = async (
+	adapter: LedgerAdapter,
+	relief: {
+		invoiceId: string;
+		amount: number;
+		currency: Currency;
+		createdAt?: Date;
+	},
+): Promise<void> => {
+	const posting = vatBadDebtReliefPosting({
+		amount: relief.amount,
+		currency: relief.currency,
+		sourceId: relief.invoiceId,
+	});
+	if (relief.createdAt) {
+		posting.createdAt = relief.createdAt;
+	}
+	await postLedgerGroup(adapter, posting);
 };
 
 export const withRoundingRestored = async (
@@ -676,17 +792,23 @@ export const postCreditNoteReductionVoided = async (
 		amount: number;
 		tax: number;
 		currency: Currency;
+		vat_basis?: VatBasis | null;
 	},
 ): Promise<void> => {
-	const net = creditNote.amount - creditNote.tax;
-	if (net <= 0) return;
+	const isAccrual = creditNote.vat_basis === "accrual";
+	const vat = isAccrual ? creditNote.tax : 0;
+	const amount = isAccrual
+		? creditNote.amount
+		: creditNote.amount - creditNote.tax;
+	if (amount <= 0) return;
 	await postLedgerGroup(
 		adapter,
 		await withRoundingRestored(
 			adapter,
 			creditNote.id,
 			creditNoteReductionVoidedPosting({
-				amount: net,
+				amount,
+				tax: vat,
 				currency: creditNote.currency,
 				sourceId: `${creditNote.id}:void`,
 			}),

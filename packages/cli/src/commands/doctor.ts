@@ -96,6 +96,7 @@ export const CHECK_IDS = [
 	"instanceMode",
 	"providerReport",
 	"receipts",
+	"vatBasis",
 	"tunnel",
 	"route",
 ] as const;
@@ -180,6 +181,7 @@ const TITLES = {
 	instanceMode: "Instance mode",
 	providerReport: "Providers",
 	receipts: "Receipts",
+	vatBasis: "VAT basis",
 	tunnel: "Tunnel",
 	route: "Routes",
 } satisfies Record<CheckId, string>;
@@ -1733,8 +1735,128 @@ const checkReceiptInflows = async (
 	}
 };
 
+const checkVatBasis = async (
+	database: Database,
+	live: LiveSchema,
+	config: LoadedConfig,
+): Promise<Check> => {
+	const configuredBasis = config.instance.options.tax?.vatBasis;
+	const invoicesTable = live.tables.find((table) => table.name === "invoices");
+	const hasVatBasisColumn = Boolean(
+		invoicesTable?.columns.some((column) => column.name === "vat_basis"),
+	);
+	if (!hasVatBasisColumn) {
+		return pass(
+			"vatBasis",
+			configuredBasis
+				? `Configured as '${configuredBasis}'`
+				: "Defaults to 'accrual' on a fresh database",
+		);
+	}
+	try {
+		const row = await within(
+			database.withConnection(
+				async (query) =>
+					(
+						await query(
+							`SELECT COALESCE(SUM(CASE WHEN finalized_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS finalized_count, COALESCE(SUM(CASE WHEN finalized_at IS NOT NULL AND (vat_basis IS NULL OR vat_basis NOT IN ('cash', 'accrual')) THEN 1 ELSE 0 END), 0) AS invalid_finalized_count, COALESCE(SUM(CASE WHEN status = 'OPEN' AND vat_basis = 'cash' THEN 1 ELSE 0 END), 0) AS open_cash_count, COALESCE(SUM(CASE WHEN status = 'OPEN' AND vat_basis = 'accrual' THEN 1 ELSE 0 END), 0) AS open_accrual_count, COALESCE(SUM(CASE WHEN vat_basis = 'cash' THEN 1 ELSE 0 END), 0) AS any_cash_count FROM invoices`,
+						)
+					).rows[0],
+			),
+			DATABASE_TIMEOUT_MS,
+			`No answer within ${DATABASE_TIMEOUT_MS / 1000}s`,
+		);
+		const finalizedCount = Number(row?.finalized_count ?? 0);
+		const invalidFinalizedCount = Number(row?.invalid_finalized_count ?? 0);
+		const openCashCount = Number(row?.open_cash_count ?? 0);
+		const openAccrualCount = Number(row?.open_accrual_count ?? 0);
+		const anyCashCount = Number(row?.any_cash_count ?? 0);
+
+		if (invalidFinalizedCount > 0) {
+			return {
+				id: "vatBasis",
+				status: "fail",
+				message: `${invalidFinalizedCount} finalized ${invalidFinalizedCount === 1 ? "invoice has" : "invoices have"} a null or invalid vat_basis`,
+				findings: [
+					{
+						code: "invalid_invoice_vat_basis",
+						status: "fail",
+						file: null,
+						line: null,
+						variables: [],
+						message: `${invalidFinalizedCount} finalized ${invalidFinalizedCount === 1 ? "invoice has" : "invoices have"} a null or invalid vat_basis (expected 'cash' or 'accrual').`,
+						next: [],
+						docs: null,
+						userActionRequired: true,
+					},
+				],
+				fix: `backfill vat_basis on finalized invoices or run ${cli("migrate")}, then rerun ${rerun()}`,
+			};
+		}
+
+		const warnings: Finding[] = [];
+		const resolved = configuredBasis ?? (anyCashCount > 0 ? "cash" : "accrual");
+		if (configuredBasis === undefined && finalizedCount > 0) {
+			warnings.push({
+				code: "vat_basis_implicit",
+				status: "warn",
+				file: null,
+				line: null,
+				variables: [],
+				message: `tax.vatBasis is not set while ${finalizedCount} finalized ${finalizedCount === 1 ? "invoice exists" : "invoices exist"}; Senly resolves it to '${resolved}' at startup.`,
+				next: [],
+				docs: null,
+				userActionRequired: false,
+			});
+		}
+		if (openCashCount > 0 && openAccrualCount > 0) {
+			warnings.push({
+				code: "mixed_open_vat_bases",
+				status: "warn",
+				file: null,
+				line: null,
+				variables: [],
+				message: `Open invoices span both VAT bases (${openCashCount} cash, ${openAccrualCount} accrual); each invoice keeps its stamped basis until settled.`,
+				next: [],
+				docs: null,
+				userActionRequired: false,
+			});
+		}
+
+		if (warnings.length > 0) {
+			return {
+				id: "vatBasis",
+				status: "warn",
+				message:
+					warnings.length === 1
+						? warnings[0]!.message
+						: `tax.vatBasis is implicit ('${resolved}') and open invoices span both VAT bases (${openCashCount} cash, ${openAccrualCount} accrual)`,
+				findings: warnings,
+				fix:
+					configuredBasis === undefined
+						? `set tax: { vatBasis: "${resolved}" } in createSenly, then rerun ${rerun()}`
+						: `settle or void open invoices from the prior VAT basis to complete the transition`,
+			};
+		}
+
+		return pass(
+			"vatBasis",
+			configuredBasis
+				? `Configured as '${configuredBasis}'`
+				: "Defaults to 'accrual' on a fresh database",
+		);
+	} catch (error) {
+		return {
+			id: "vatBasis",
+			status: "fail",
+			message: `Couldn't check invoice VAT bases: ${describeError(error)}`,
+			fix: `check the database connection, then rerun ${rerun()}`,
+		};
+	}
+};
+
 interface DatabaseChecks {
-	checks: [Check, Check, Check, Check, Check, Check, Check];
+	checks: [Check, Check, Check, Check, Check, Check, Check, Check];
 	storedMode: InstanceMode | null | undefined;
 }
 
@@ -1778,6 +1900,7 @@ const checkDatabase = async (
 					notConnected,
 				),
 				skipped("receipts", "the database isn't connected", notConnected),
+				skipped("vatBasis", "the database isn't connected", notConnected),
 			],
 		};
 	}
@@ -1833,6 +1956,7 @@ const checkDatabase = async (
 					notConnected,
 				),
 				skipped("receipts", "the database isn't connected", notConnected),
+				skipped("vatBasis", "the database isn't connected", notConnected),
 			],
 		};
 	}
@@ -1872,10 +1996,11 @@ const checkDatabase = async (
 	const migration = await checkMigration(database, config);
 	const storedMode = await readInstanceMode(database).catch(() => undefined);
 	const schemaFix = `fix the schema check, then rerun ${rerun()}`;
-	const schemaBehind: [Check, Check, Check] = [
+	const schemaBehind: [Check, Check, Check, Check] = [
 		skipped("endpointSecrets", "the schema isn't up to date", schemaFix),
 		skipped("sharedEndpoints", "the schema isn't up to date", schemaFix),
 		skipped("receipts", "the schema isn't up to date", schemaFix),
+		skipped("vatBasis", "the schema isn't up to date", schemaFix),
 	];
 	try {
 		const plan = diffSchema({
@@ -1901,6 +2026,7 @@ const checkDatabase = async (
 						: await checkEndpointSecrets(database, secret),
 					await checkSharedEndpoints(database),
 					await checkReceiptInflows(database, live, deps.now ?? new Date()),
+					await checkVatBasis(database, live, config),
 				],
 			};
 		}
@@ -2099,6 +2225,7 @@ export const runChecks = async (opts: {
 			skipped("instanceMode", "the config didn't load", fix),
 			skipped("providerReport", "the config didn't load", fix),
 			skipped("receipts", "the config didn't load", fix),
+			skipped("vatBasis", "the config didn't load", fix),
 			skipped("tunnel", "the config didn't load", fix),
 			skipped("route", "the config didn't load", fix),
 		);
@@ -2115,6 +2242,7 @@ export const runChecks = async (opts: {
 			endpointSecrets,
 			sharedEndpoints,
 			receipts,
+			vatBasis,
 		],
 		storedMode,
 	} = await checkDatabase(config, shown, instanceSecret(env, config), deps);
@@ -2140,6 +2268,7 @@ export const runChecks = async (opts: {
 			: checkInstanceMode(storedMode, report),
 		providerReport,
 		receipts,
+		vatBasis,
 		await checkTunnel(env, config, deps),
 		await checkRoute(config),
 	);

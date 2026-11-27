@@ -184,12 +184,21 @@ const readVatReconciliationSnapshot = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<{ ledgerLegs: LedgerLeg[]; invoices: InvoiceRow[] }> => {
 	const { findAll } = getAdapterOperations(adapter);
-	const [entries, invoices] = await Promise.all([
+	const [entries, invoices, reliefs] = await Promise.all([
 		findAll("ledger_entries", [
 			{ field: "account", value: LedgerAccount.VAT_PAYABLE },
 		]),
 		findAll("invoices"),
+		findAll("vat_bad_debt_reliefs"),
 	]);
+	const reliefByInvoice = new Map<string, number>();
+	for (const relief of reliefs) {
+		const id = String(relief.invoice_id);
+		reliefByInvoice.set(
+			id,
+			(reliefByInvoice.get(id) ?? 0) + Number(relief.amount),
+		);
+	}
 
 	const intentIds: string[] = [];
 	const balanceIds: string[] = [];
@@ -277,6 +286,7 @@ const readVatReconciliationSnapshot = async (
 		currency: String(row.currency),
 		finalizedAt: row.finalized_at ?? null,
 		vatBasis: row.vat_basis ?? null,
+		vatBadDebtRelief: reliefByInvoice.get(String(row.id)) ?? 0,
 	}));
 
 	return { ledgerLegs, invoices: invoiceRows };
@@ -966,6 +976,15 @@ const checkInvoiceReceivables = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<Violation[]> => {
 	const receivable = await receivableBySource(adapter, "invoice");
+	const reliefReceivable = await receivableBySource(
+		adapter,
+		"vat_bad_debt_relief",
+	);
+	for (const [invoiceId, amount] of reliefReceivable) {
+		if (receivable.has(invoiceId)) {
+			receivable.set(invoiceId, (receivable.get(invoiceId) ?? 0) + amount);
+		}
+	}
 	const addToInvoices = async (
 		sourceType: string,
 		model: "payment_intents" | "customer_balance_transactions" | "credit_notes",

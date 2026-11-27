@@ -114,6 +114,8 @@ import type {
 	DbPaymentReceipt,
 	DbPaymentReceiptAllocation,
 	DbPaymentReceiptAllocationInsert,
+	DbVatBadDebtRelief,
+	DbVatBadDebtReliefInsert,
 	DbPaymentReceiptInsert,
 	DbPaymentReservationGroup,
 	DbPaymentReservationGroupInsert,
@@ -580,6 +582,11 @@ export type ModelMap = {
 		select: DbPaymentReceiptAllocation;
 		insert: DbPaymentReceiptAllocationInsert;
 		update: DefaultUpdate<DbPaymentReceiptAllocationInsert>;
+	};
+	vat_bad_debt_reliefs: {
+		select: DbVatBadDebtRelief;
+		insert: DbVatBadDebtReliefInsert;
+		update: DefaultUpdate<DbVatBadDebtReliefInsert>;
 	};
 	provider_callbacks: {
 		select: DbProviderCallback;

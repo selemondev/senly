@@ -67,6 +67,7 @@ import type { LimitUsageMethods } from "@/core/db/adapters/internal/limit-usage"
 import type { ProviderWatchCursorMethods } from "@/core/db/adapters/internal/provider-watch-cursors";
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
+import type { VatBasis } from "@/core/ledger/tax-allocation";
 import type { MeterRollupRebuild } from "@/core/metering/rollups";
 import type { StkSendPhase } from "@/core/payments/attempts/attempt-rounds";
 import type { AttemptWindowMs } from "@/core/payments/attempts/windows";
@@ -3035,6 +3036,7 @@ export type InfoContext = {
 export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 	InfoContext & {
 		options: Options;
+		vatBasis?: VatBasis;
 		adapter: DBAdapter<Options>;
 		dunning: ResolvedDunningConfig;
 		internalAdapter: InternalAdapter<Options>;

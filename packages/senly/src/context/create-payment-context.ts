@@ -12,7 +12,10 @@ import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { getTables } from "@/core/db/get-tables";
 import { resolveDiscountStacking } from "@/core/discounts/stack";
 import { enqueueInvoicePaidEmail } from "@/core/invoices/paid-email";
-import { getVatBasis, lineTaxCalculator } from "@/core/ledger/tax-allocation";
+import {
+	lineTaxCalculator,
+	resolveVatBasis,
+} from "@/core/ledger/tax-allocation";
 import {
 	pluginsHandleEvent,
 	queuePluginLifecycleHookForEvent,
@@ -280,6 +283,8 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		);
 	}
 
+	const resolvedVatBasis = await resolveVatBasis(adapter, options);
+
 	const rawInternalAdapter = createInternalAdapter(
 		adapter as unknown as DBAdapter<SenlyOptions>,
 		{
@@ -301,7 +306,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 				ctx.paymentRegistry.networkAccount(provider, network),
 			promptTiming: (provider, testClockId) =>
 				ctx.paymentRegistry.timing(provider, testClockId),
-			vatBasis: getVatBasis(options),
+			vatBasis: resolvedVatBasis,
 			paymentErrorRegistry: () => ctx.paymentRegistry,
 			onInternalEventCreated: async (created) => {
 				await queuePluginLifecycleHookForEvent(
@@ -335,6 +340,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		tunnelURL: "",
 		version: options.version!,
 		options,
+		vatBasis: resolvedVatBasis,
 		dunning: resolveDunningConfig(options.dunning),
 		secret: options.secret!,
 		tables,

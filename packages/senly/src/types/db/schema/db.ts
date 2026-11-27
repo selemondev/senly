@@ -175,6 +175,9 @@ export type DbPaymentReceipt = InferSelectModel<
 export type DbPaymentReceiptAllocation = WithCurrency<
 	InferSelectModel<typeof schema.paymentReceiptAllocationSchema>
 >;
+export type DbVatBadDebtRelief = WithCurrency<
+	InferSelectModel<typeof schema.vatBadDebtReliefSchema>
+>;
 export type DbProviderCallback = {
 	id: string;
 	provider: string;
@@ -466,6 +469,9 @@ export type DbPaymentReceiptInsert = WithCurrency<
 >;
 export type DbPaymentReceiptAllocationInsert = WithCurrency<
 	InferInsertModel<typeof schema.paymentReceiptAllocationSchema>
+>;
+export type DbVatBadDebtReliefInsert = WithCurrency<
+	InferInsertModel<typeof schema.vatBadDebtReliefSchema>
 >;
 export type DbProviderCallbackInsert = WithCurrency<
 	Omit<

@@ -164,6 +164,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	CREDIT_NOTE_REFUND_UNAVAILABLE:
 		"The invoice has no M-PESA payment left to refund for this amount",
 	CREDIT_NOTE_NOT_VOIDABLE: "The credit note cannot be voided",
+	VAT_RELIEF_NOT_AVAILABLE:
+		"VAT bad-debt relief is only available once on an UNCOLLECTIBLE accrual-basis invoice with unpaid VAT",
 	REFUND_PROVIDER_REFERENCE_IN_USE:
 		"Another refund already holds this provider reference",
 	PAYMENT_METHOD_NOT_FOUND: "Payment method not found",
