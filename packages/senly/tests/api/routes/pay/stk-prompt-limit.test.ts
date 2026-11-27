@@ -13,8 +13,8 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
 	initiatePaymentByToken,
+	retrievePaymentAttemptByToken,
 	retrievePaymentByToken,
-	retrievePaymentStatusByToken,
 } from "@/core/api/routes/pay";
 import {
 	PAYMENT_PROMPT_LIMIT_EXCEEDED,
@@ -400,7 +400,7 @@ describe("STK prompt limits on /pay/:token", () => {
 		expect(redis.consumeCalls).toBe(1);
 	});
 
-	test("status and page reads never consume the prompt budget", async () => {
+	test("attempt and page reads never consume the prompt budget", async () => {
 		const read = (endpoint: unknown, path: string) =>
 			(endpoint as DirectEndpoint)({
 				method: "GET",
@@ -411,8 +411,8 @@ describe("STK prompt limits on /pay/:token", () => {
 			});
 		for (let poll = 0; poll < 20; poll++) {
 			await read(
-				retrievePaymentStatusByToken(rateLimiters),
-				"/pay/tokenA/status",
+				retrievePaymentAttemptByToken(rateLimiters),
+				"/pay/tokenA/attempt",
 			);
 			await read(retrievePaymentByToken(rateLimiters), "/pay/tokenA");
 		}
@@ -430,7 +430,7 @@ describe("STK prompt limits on /pay/:token", () => {
 			[...internalAdapter.paymentIntents.values()].map(
 				(intent) => intent.status,
 			),
-		).toEqual([PaymentIntentStatus.FAILED]);
+		).toEqual([PaymentIntentStatus.REQUIRES_CONFIRMATION]);
 	});
 
 	test("stores the payer's phone as +254… whatever spelling was sent", async () => {

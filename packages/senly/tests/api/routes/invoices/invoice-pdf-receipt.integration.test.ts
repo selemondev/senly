@@ -117,6 +117,7 @@ describe.skipIf(skip !== null)(
 			});
 			const invoice = await created<{ id: string }>("/invoices", {
 				customer_id: customer.id,
+				currency: Currency.KES,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 			});
@@ -201,6 +202,7 @@ describe.skipIf(skip !== null)(
 				cache: response.headers.get("cache-control"),
 				masked: text.includes("(07••••5678)"),
 				name: text.includes("(Wanjiku Kamau)"),
+				hasEmail: text.includes("@example.com"),
 				full: ["254712345678", "0712345678", "712345678", "2345678"].filter(
 					(digits) => text.includes(digits),
 				),
@@ -210,6 +212,7 @@ describe.skipIf(skip !== null)(
 				cache: "private, no-store",
 				masked: true,
 				name: true,
+				hasEmail: false,
 				full: [],
 			});
 		}, 120_000);

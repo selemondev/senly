@@ -11,6 +11,7 @@ import {
 	checkoutFlowMachine,
 	checkoutPayment,
 	checkoutTermsText,
+	checkoutTotalsDisplay,
 	defaultCheckoutPaymentMethods,
 	fill,
 	hasCheckoutFieldErrors,
@@ -167,7 +168,7 @@ function Money(moneyProps: { value: VNodeChild }) {
 	return typeof moneyProps.value === "number"
 		? h(AnimatedNumber, {
 				value: moneyProps.value,
-				format: props.format,
+				format: displayFormat.value,
 				locales: props.locales,
 				nonce: props.nonce,
 			})
@@ -385,9 +386,29 @@ type ClientPayAttempt = {
 	input: Omit<CheckoutPayInput, "idempotencyKey">;
 };
 let clientPay: ClientPayAttempt | null = null;
+let clientPayController: AbortController | null = null;
+let clientUnmounted = false;
+let handledMobileAttemptId: string | null = null;
 let stopClientPoll: (() => void) | null = null;
 const clientReference = ref<string | null>(null);
-onBeforeUnmount(() => stopClientPoll?.());
+onBeforeUnmount(() => {
+	clientUnmounted = true;
+	clientPayController?.abort();
+	clientPayController = null;
+	stopClientPoll?.();
+	stopClientPoll = null;
+});
+watch(
+	[
+		phone,
+		() => selectedNetwork.value?.id,
+		() => selectedMethod.value.id,
+		sessionCurrency,
+	],
+	() => {
+		clientPay = null;
+	},
+);
 
 function newIdempotencyKey(): string {
 	return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
@@ -396,18 +417,29 @@ function newIdempotencyKey(): string {
 function submitClientPay(attempt: ClientPayAttempt) {
 	const client = props.client;
 	if (!client) return;
+	clientPayController?.abort();
+	const controller = new AbortController();
+	clientPayController = controller;
 	flowActor.send({ type: "HOST_PROCESSING" });
 	client.transport
-		.pay(
-			{ ...attempt.input, idempotencyKey: attempt.key },
-			new AbortController().signal,
-		)
+		.pay({ ...attempt.input, idempotencyKey: attempt.key }, controller.signal)
 		.then(
-			() => {
+			(result) => {
+				if (controller.signal.aborted || clientUnmounted) return;
+				if (result.nextAction.type === "complete") {
+					clientPay = null;
+					stopClientPoll?.();
+					stopClientPoll = null;
+					flowActor.send({ type: "HOST_SUCCEEDED" });
+					return;
+				}
 				stopClientPoll?.();
 				stopClientPoll = client.pollAttempt();
 			},
-			() => flowActor.send({ type: "HOST_FAILED" }),
+			() => {
+				if (controller.signal.aborted || clientUnmounted) return;
+				flowActor.send({ type: "HOST_FAILED" });
+			},
 		);
 }
 
@@ -416,8 +448,12 @@ const flowActor = useMachineActor(
 	{ status: props.client ? "idle" : props.status },
 	(event) => {
 		if (event.type === "retry") {
-			if (props.client && clientPay) {
-				submitClientPay(clientPay);
+			if (props.client) {
+				if (clientPay) {
+					submitClientPay(clientPay);
+				} else {
+					submitCurrentForm();
+				}
 				return;
 			}
 			props.onRetry?.();
@@ -425,21 +461,31 @@ const flowActor = useMachineActor(
 		}
 		paidWith.value = selectedNetwork.value?.label ?? selectedMethod.value.label;
 		if (props.client && event.request.network) {
-			clientPay = {
-				key: newIdempotencyKey(),
-				input: {
-					selection: {
-						type: "mobile_money",
-						network: event.request.network,
-						channel: "prompt",
-						phone: event.request.phoneNumber,
-					},
-					customer: {
-						email: event.request.email,
-						firstName: event.request.firstName,
-						lastName: event.request.lastName,
-					},
+			const nextInput: Omit<CheckoutPayInput, "idempotencyKey"> = {
+				selection: {
+					type: "mobile_money",
+					network: event.request.network,
+					channel: "prompt",
+					phone: event.request.phoneNumber,
 				},
+				customer: {
+					email: event.request.email,
+					firstName: event.request.firstName,
+					lastName: event.request.lastName,
+				},
+			};
+			const prev = clientPay;
+			const sameRequest =
+				prev !== null &&
+				prev.input.selection.type === "mobile_money" &&
+				prev.input.selection.network === event.request.network &&
+				prev.input.selection.phone === event.request.phoneNumber &&
+				prev.input.customer?.email === event.request.email &&
+				prev.input.customer?.firstName === event.request.firstName &&
+				prev.input.customer?.lastName === event.request.lastName;
+			clientPay = {
+				key: sameRequest ? prev.key : newIdempotencyKey(),
+				input: nextInput,
 			};
 			submitClientPay(clientPay);
 			return;
@@ -462,6 +508,9 @@ const mobileAttempt = computed(() =>
 watch(mobileAttempt, (attempt) => {
 	if (!attempt || !clientPay) return;
 	if (attempt.stage === "awaiting_approval") return;
+	if (handledMobileAttemptId === attempt.id) return;
+	handledMobileAttemptId = attempt.id;
+	clientPay = null;
 	stopClientPoll?.();
 	stopClientPoll = null;
 	if (attempt.stage === "succeeded") {
@@ -611,8 +660,7 @@ const successText = computed(
 			: CHECKOUT_DEFAULTS.paymentSuccessTitle),
 );
 
-function handleSubmit(event: Event) {
-	event.preventDefault();
+function submitCurrentForm() {
 	if (locked.value || stablecoinSelected.value || switchingTo.value !== null)
 		return;
 	const values = {
@@ -650,6 +698,11 @@ function handleSubmit(event: Event) {
 			network: selectedNetwork.value?.id ?? null,
 		}),
 	});
+}
+
+function handleSubmit(event: Event) {
+	event.preventDefault();
+	submitCurrentForm();
 }
 
 function focusFirstError() {
@@ -704,7 +757,10 @@ function onStablecoinPaid(paid: StablecoinReceipt) {
 
 function retry() {
 	errors.value = NO_CHECKOUT_FIELD_ERRORS;
-	flowActor.send({ type: "RETRY", hostRetries: props.onRetry !== undefined });
+	flowActor.send({
+		type: "RETRY",
+		hostRetries: props.onRetry !== undefined || props.client !== undefined,
+	});
 }
 
 function applyDiscount() {
@@ -834,13 +890,41 @@ function onNetworkSelect(next: AcceptableValue) {
 	if (next) networkId.value = String(next);
 }
 
+const serverDisplay = computed(() =>
+	props.client && clientSnapshot.value?.totals
+		? checkoutTotalsDisplay(clientSnapshot.value.totals)
+		: null,
+);
+const displayFormat = computed(
+	() => serverDisplay.value?.format ?? props.format,
+);
+const displayPrice = computed(() =>
+	serverDisplay.value ? serverDisplay.value.price : props.price,
+);
+const displayTotal = computed(() =>
+	serverDisplay.value ? serverDisplay.value.total : props.total,
+);
+const displayItems = computed(() =>
+	serverDisplay.value && serverDisplay.value.items.length > 0
+		? serverDisplay.value.items
+		: props.items,
+);
+const displaySummary = computed(() =>
+	serverDisplay.value ? serverDisplay.value.summary : props.summary,
+);
 const hasDiscount = computed(() =>
 	Boolean(props.onApplyDiscount || props.discount),
 );
-const discountAt = computed(() => checkoutDiscountRowIndex(props.summary));
-const rowsBefore = computed(() => props.summary.slice(0, discountAt.value));
-const rowsAfter = computed(() => props.summary.slice(discountAt.value));
-const hasThumbs = computed(() => props.items.some((item) => item.image));
+const discountAt = computed(() =>
+	checkoutDiscountRowIndex(displaySummary.value),
+);
+const rowsBefore = computed(() =>
+	displaySummary.value.slice(0, discountAt.value),
+);
+const rowsAfter = computed(() => displaySummary.value.slice(discountAt.value));
+const hasThumbs = computed(() =>
+	displayItems.value.some((item) => "image" in item && Boolean(item.image)),
+);
 </script>
 
 <template>
@@ -882,7 +966,7 @@ const hasThumbs = computed(() => props.items.some((item) => item.image));
 						</h2>
 						<p class="senly-checkout__price">
 							<span class="senly-checkout__price-value">
-								<Money :value="price" />
+								<Money :value="displayPrice" />
 							</span>
 							<span v-if="priceNote" class="senly-checkout__price-note">
 								<RenderNode :node="priceNote" />
@@ -893,13 +977,16 @@ const hasThumbs = computed(() => props.items.some((item) => item.image));
 						</p>
 					</div>
 
-					<ul v-if="items.length > 0" class="senly-checkout__items">
+					<ul v-if="displayItems.length > 0" class="senly-checkout__items">
 						<li
-							v-for="(item, index) in items"
+							v-for="(item, index) in displayItems"
 							:key="index"
 							class="senly-checkout__item"
 						>
-							<span v-if="item.image" class="senly-checkout__thumb">
+							<span
+								v-if="'image' in item && item.image"
+								class="senly-checkout__thumb"
+							>
 								<RenderNode :node="item.image" />
 							</span>
 							<div class="senly-checkout__item-body">
@@ -907,10 +994,16 @@ const hasThumbs = computed(() => props.items.some((item) => item.image));
 									<RenderNode :node="item.name" />
 								</span>
 								<span
-									v-if="item.description || item.quantity"
+									v-if="
+										('description' in item && item.description) || item.quantity
+									"
 									class="senly-checkout__item-meta"
-									><RenderNode :node="item.description" /><template
-										v-if="item.description && item.quantity"
+									><RenderNode
+										:node="'description' in item ? item.description : undefined"
+									/><template
+										v-if="
+											'description' in item && item.description && item.quantity
+										"
 										>{{ " · " }}</template
 									><template v-if="item.quantity">{{
 										fill(CHECKOUT_DEFAULTS.quantityLabel, {
@@ -926,7 +1019,7 @@ const hasThumbs = computed(() => props.items.some((item) => item.image));
 					</ul>
 
 					<div
-						v-if="summary.length > 0 || hasDiscount"
+						v-if="displaySummary.length > 0 || hasDiscount"
 						class="senly-checkout__totals"
 					>
 						<dl v-if="rowsBefore.length > 0" class="senly-checkout__rows">
@@ -1482,7 +1575,7 @@ const hasThumbs = computed(() => props.items.some((item) => item.image));
 											/>
 										</span>
 										<button
-											v-if="onRetry"
+											v-if="onRetry || client"
 											type="button"
 											class="senly-checkout__retry"
 											@click="retry"
@@ -1545,7 +1638,7 @@ const hasThumbs = computed(() => props.items.some((item) => item.image));
 						<dl class="senly-checkout__details">
 							<div class="senly-checkout__detail">
 								<dt><RenderNode :node="amountPaidLabel" /></dt>
-								<dd><Money :value="total" /></dd>
+								<dd><Money :value="displayTotal" /></dd>
 							</div>
 							<div class="senly-checkout__detail">
 								<dt>{{ CHECKOUT_DEFAULTS.paidWithLabel }}</dt>

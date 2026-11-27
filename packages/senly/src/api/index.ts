@@ -100,8 +100,11 @@ import {
 	listCheckoutSessionLineItems,
 	listCheckoutSessions,
 	payCheckoutSessionByPublicToken,
+	reportCheckoutSessionTransactionByPublicToken,
 	retrieveCheckoutSession,
+	retrieveCheckoutSessionAttemptByPublicToken,
 	retrieveCheckoutSessionByPublicToken,
+	retrieveCheckoutSessionPaymentOptionsByPublicToken,
 	switchCheckoutSessionCurrencyByPublicToken,
 } from "./routes/checkout-sessions";
 import {
@@ -210,8 +213,10 @@ import {
 } from "./routes/meters";
 import {
 	initiatePaymentByToken,
+	reportPaymentTransactionByToken,
+	retrievePaymentAttemptByToken,
 	retrievePaymentByToken,
-	retrievePaymentStatusByToken,
+	retrievePaymentOptionsByToken,
 } from "./routes/pay";
 import { retrieveCreditNotePdfByToken } from "./routes/pay/credit-note";
 import { retrieveReceiptPdfByToken } from "./routes/pay/receipt";
@@ -583,6 +588,12 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 				retrieve: retrieveCheckoutSession(rateLimiters),
 				retrieveByPublicToken:
 					retrieveCheckoutSessionByPublicToken(rateLimiters),
+				paymentOptionsByPublicToken:
+					retrieveCheckoutSessionPaymentOptionsByPublicToken(rateLimiters),
+				attemptByPublicToken:
+					retrieveCheckoutSessionAttemptByPublicToken(rateLimiters),
+				reportTransactionByPublicToken:
+					reportCheckoutSessionTransactionByPublicToken(rateLimiters),
 				payByPublicToken: payCheckoutSessionByPublicToken(rateLimiters),
 				switchCurrencyByPublicToken:
 					switchCheckoutSessionCurrencyByPublicToken(rateLimiters),
@@ -758,7 +769,9 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 		},
 		pay: {
 			retrieve: retrievePaymentByToken(rateLimiters),
-			status: retrievePaymentStatusByToken(rateLimiters),
+			paymentOptions: retrievePaymentOptionsByToken(rateLimiters),
+			attempt: retrievePaymentAttemptByToken(rateLimiters),
+			reportTransaction: reportPaymentTransactionByToken(rateLimiters),
 			receipt: retrieveReceiptPdfByToken(rateLimiters),
 			creditNotePdf: retrieveCreditNotePdfByToken(rateLimiters),
 			initiate: initiatePaymentByToken(rateLimiters),
@@ -1065,11 +1078,18 @@ const methodNotAllowedResponse = (
 	if (response.status !== 404 || response.body !== null) return null;
 	const target = requestSegments(basePath, request);
 	if (!target) return null;
-	const { path, segments } = target;
+	const { segments } = target;
 	const allowed = new Set<string>();
+	let bestMatch: { path: string; literals: number } | null = null;
 	for (const endpoint of Object.values(endpoints)) {
 		if (!endpoint.path || endpoint.options.metadata?.SERVER_ONLY) continue;
 		if (!routeMatches(endpoint.path, segments)) continue;
+		const literals = endpoint.path
+			.split("/")
+			.filter((segment) => segment && !segment.startsWith(":")).length;
+		if (!bestMatch || literals > bestMatch.literals) {
+			bestMatch = { path: endpoint.path, literals };
+		}
 		for (const method of [endpoint.options.method].flat()) {
 			if (method !== "*") allowed.add(method);
 		}
@@ -1077,7 +1097,7 @@ const methodNotAllowedResponse = (
 	if (allowed.size === 0 || allowed.has(request.method)) return null;
 	const allow = [...allowed].sort().join(", ");
 	const error = new ApiError(
-		`${request.method} is not allowed on ${path}. Allowed methods: ${allow}.`,
+		`${request.method} is not allowed on ${bestMatch?.path ?? "(unmatched route)"}. Allowed methods: ${allow}.`,
 		"METHOD_NOT_ALLOWED",
 		405,
 	);
@@ -1176,9 +1196,7 @@ export const router = <O extends SenlyOptions>(
 			const response = errorResponse(thrown, requestId, {
 				omitGuidance: isPublicRoute,
 			});
-			const route = matched
-				? `${request.method} ${matched.path}`
-				: `${request.method} (unmatched route)`;
+			const route = loggedRoute(endpoints, basePath, request);
 			if (response.refusal) {
 				logPersistenceRefusal(ctx.logger, route, requestId, response.refusal);
 			}
@@ -1319,7 +1337,7 @@ export function createPaymentEndpoint<
 			return result;
 		} catch (error) {
 			throw new EndpointError(error, {
-				path: ctx.path,
+				path,
 				method: ctx.request?.method,
 				body: isRecord(ctx.body) ? ctx.body : undefined,
 				requestId: ctx.context.requestId,

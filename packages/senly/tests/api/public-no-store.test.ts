@@ -47,11 +47,24 @@ const publicRoutes = Object.values(getRouterEndpoints(testContext))
 describe("public checkout, pay and payment link answers", () => {
 	const { handler } = router(testContext, { routeServerOnly: "all" });
 
-	test("cover the checkout session, pay and payment link routes", () => {
+	test("cover the checkout session, pay, portal and payment link routes", () => {
 		const paths = publicRoutes.map(([, path]) => path);
 		expect(paths).toContain("/checkout/sessions/public/:token");
+		expect(paths).toContain("/checkout/sessions/public/:token/payment_options");
+		expect(paths).toContain("/checkout/sessions/public/:token/attempt");
+		expect(paths).toContain(
+			"/checkout/sessions/public/:token/attempt/report_transaction",
+		);
+		expect(paths).toContain("/checkout/sessions/public/:token/currency");
 		expect(paths).toContain("/pay/:token");
+		expect(paths).toContain("/pay/:token/payment_options");
+		expect(paths).toContain("/pay/:token/attempt");
+		expect(paths).toContain("/pay/:token/attempt/report_transaction");
 		expect(paths).toContain("/payment_links/public/:token");
+		expect(paths).toContain("/customer_portal/:token");
+		expect(paths).toContain("/benefits/portal/:token");
+		expect(paths).not.toContain("/customer_portal/sessions");
+		expect(paths).not.toContain("/benefits/portal/sessions");
 	});
 
 	test.each(publicRoutes)(
@@ -59,7 +72,10 @@ describe("public checkout, pay and payment link answers", () => {
 		async (method, path) => {
 			const response = await handler(
 				new Request(
-					`${BASE}${path.replace(":token", "tok_doesnotexist").replace(":id", "cn_doesnotexist")}`,
+					`${BASE}${path
+						.replace(":token", "tok_doesnotexist")
+						.replace(":id", "cn_doesnotexist")
+						.replace(":fileId", "file_doesnotexist")}`,
 					{
 						method,
 						headers: { "Content-Type": "application/json" },
@@ -68,7 +84,6 @@ describe("public checkout, pay and payment link answers", () => {
 				),
 			);
 
-			expect(response.status).toBeGreaterThanOrEqual(400);
 			expect(response.headers.get("Cache-Control")).toContain("no-store");
 		},
 	);

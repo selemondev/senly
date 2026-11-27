@@ -52,6 +52,8 @@ const CheckoutSessionIdRequestSchema = z.object({
 	id: CheckoutSessionIdSchema,
 });
 
+export const MAX_CHECKOUT_SESSION_LINE_ITEMS = 100;
+
 export const CheckoutSessionCreateRequestSchema = z
 	.object({
 		mode: CheckoutSessionModeSchema,
@@ -61,7 +63,10 @@ export const CheckoutSessionCreateRequestSchema = z
 		customer_name: z.string().trim().min(1).max(255).optional(),
 		success_url: RedirectPathSchema,
 		cancel_url: RedirectPathSchema,
-		line_items: z.array(checkoutSessionLineItemCreateRequestSchema).min(1),
+		line_items: z
+			.array(checkoutSessionLineItemCreateRequestSchema)
+			.min(1)
+			.max(MAX_CHECKOUT_SESSION_LINE_ITEMS),
 		payment_method_id: PaymentMethodIdSchema.optional(),
 		metadata: MetadataSchema.optional(),
 		checkout: CheckoutLinkConfigSchema.optional(),
@@ -251,12 +256,158 @@ export const CheckoutSessionPublicResponseSchema =
 		payment: CheckoutSessionPublicPaymentSchema.nullable(),
 	});
 
+export const CheckoutSessionClosedPublicResponseSchema = z.object({
+	object: z.literal("checkout_session"),
+	status: z.enum(["COMPLETE", "EXPIRED"]),
+});
+
+export const CheckoutSessionPublicViewResponseSchema = z.union([
+	CheckoutSessionPublicResponseSchema,
+	CheckoutSessionClosedPublicResponseSchema,
+]);
+
+export const buyerStablecoinAssetOptionSchema = z.object({
+	symbol: z.string(),
+	asset_id: z.string(),
+	decimals: z.number().int(),
+});
+
+export const buyerStablecoinNetworkOptionSchema = z.object({
+	id: z.string(),
+	family: z.string(),
+	chain_id: z.string(),
+	name: z.string(),
+	fee_asset: z.string(),
+	explorer_name: z.string(),
+	explorer_tx_url: z.string(),
+	expected_wait_seconds: z.number().int(),
+	payment_uri_verified: z.boolean(),
+	assets: z.array(buyerStablecoinAssetOptionSchema),
+	wallet_connect_project_id: z.string().nullable(),
+});
+
+export const buyerMobileMoneyNetworkOptionSchema = z.object({
+	id: z.string(),
+	name: z.string(),
+});
+
+export const buyerPaymentOptionSchema = z.discriminatedUnion("type", [
+	z.object({
+		type: z.literal("mobile_money"),
+		currency: z.string(),
+		networks: z.array(buyerMobileMoneyNetworkOptionSchema),
+	}),
+	z.object({
+		type: z.literal("stablecoin"),
+		currency: z.string(),
+		networks: z.array(buyerStablecoinNetworkOptionSchema),
+	}),
+]);
+
+export const buyerPaymentLineItemSchema = z.object({
+	description: z.string(),
+	quantity: z.number().int(),
+	unit_amount: z.number().int().nullable(),
+	amount: z.number().int(),
+	discount_amount: z.number().int(),
+	tax_amount: z.number().int(),
+});
+
+export const buyerPaymentOptionsResponseSchema = z.object({
+	object: z.literal("payment_options"),
+	currency: z.string(),
+	amount_subtotal: z.number().int(),
+	amount_discount: z.number().int(),
+	amount_tax: z.number().int(),
+	amount_total: z.number().int(),
+	line_items: z.array(buyerPaymentLineItemSchema),
+	options: z.array(buyerPaymentOptionSchema),
+});
+
+export const buyerMobileMoneyAttemptViewSchema = z.object({
+	type: z.literal("mobile_money"),
+	id: z.string(),
+	stage: z.enum(["awaiting_approval", "succeeded", "failed", "expired"]),
+	network: z.string(),
+	reference: z.string().nullable(),
+});
+
+export const buyerStablecoinAttemptViewSchema = z.object({
+	type: z.literal("stablecoin"),
+	id: z.string(),
+	stage: z.enum([
+		"awaiting_transfer",
+		"partially_paid",
+		"detected",
+		"confirming",
+		"succeeded",
+		"failed",
+		"expired",
+		"under_review",
+	]),
+	network: z.string(),
+	asset: z.string(),
+	amount: z.string(),
+	remaining: z.string(),
+	decimals: z.number().int(),
+	address: z.string(),
+	payment_uri: z.string().nullable(),
+	expires_at: z.string(),
+	server_time: z.string(),
+	tx_id: z.string().nullable(),
+	network_delayed: z.boolean(),
+});
+
+export const buyerAttemptViewSchema = z.discriminatedUnion("type", [
+	buyerMobileMoneyAttemptViewSchema,
+	buyerStablecoinAttemptViewSchema,
+]);
+
+export const buyerAttemptViewResponseSchema = z.object({
+	object: z.literal("payment_attempt_view"),
+	payment_attempt: buyerAttemptViewSchema.nullable(),
+});
+
+export const buyerReportTransactionRequestSchema = z.object({
+	attempt_id: z.string().trim().min(1).max(128).optional(),
+	tx_id: z.string().trim().min(1).max(255),
+});
+
+export const buyerReportTransactionResponseSchema = z.object({
+	object: z.literal("transaction_report"),
+	status: z.literal("accepted"),
+});
+
 export const CheckoutSessionListResponseSchema = z.object({
 	object: z.literal("list"),
 	data: z.array(CheckoutSessionResponseSchema),
 	has_more: z.boolean(),
 	url: z.string(),
 });
+
+export type CheckoutSessionClosedPublicResponse = z.infer<
+	typeof CheckoutSessionClosedPublicResponseSchema
+>;
+export type CheckoutSessionPublicViewResponse = z.infer<
+	typeof CheckoutSessionPublicViewResponseSchema
+>;
+export type BuyerStablecoinNetworkOption = z.infer<
+	typeof buyerStablecoinNetworkOptionSchema
+>;
+export type BuyerPaymentOption = z.infer<typeof buyerPaymentOptionSchema>;
+export type BuyerPaymentOptionsResponse = z.infer<
+	typeof buyerPaymentOptionsResponseSchema
+>;
+export type BuyerAttemptView = z.infer<typeof buyerAttemptViewSchema>;
+export type BuyerAttemptViewResponse = z.infer<
+	typeof buyerAttemptViewResponseSchema
+>;
+export type BuyerReportTransactionRequest = z.infer<
+	typeof buyerReportTransactionRequestSchema
+>;
+export type BuyerReportTransactionResponse = z.infer<
+	typeof buyerReportTransactionResponseSchema
+>;
 
 export type CheckoutSessionCreateRequest = z.infer<
 	typeof CheckoutSessionCreateRequestSchema
