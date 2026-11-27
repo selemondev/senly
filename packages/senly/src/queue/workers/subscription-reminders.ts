@@ -13,7 +13,6 @@ import {
 	enqueueEmail,
 	enqueueSubscriptionReminder,
 } from "@/core/queue/queues/jobs";
-import { PUBLISHED_CURRENCY } from "@/core/schemas";
 import {
 	claimReminder,
 	findDueReminders,
@@ -126,8 +125,7 @@ export const handleSubscriptionReminder = async (
 							`${subscriptionId}:${periodEndUnix}`,
 						),
 					};
-					const currency =
-						reminded.items[0]?.price.currency ?? PUBLISHED_CURRENCY;
+					const currency = reminded.currency;
 					return kind === "trial"
 						? {
 								type: EventsEnum.SUBSCRIPTION_TRIAL_WILL_END,

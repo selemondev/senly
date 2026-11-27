@@ -185,6 +185,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					body: {
 						customer_id: customerId,
 						amount: 3_000,
+						currency: Currency.KES,
 						from_balance: false,
 					},
 					request: new Request("https://example.com/payouts", {
@@ -515,7 +516,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const policy = await internalAdapter.createAgentAuthorizationPolicy({
 				agent_identity_id: identity.id,
 				name: "KES policy",
-				max_amount: 50_000,
+				limits: [{ currency: Currency.KES, max_amount: 50_000 }],
 				allowed_providers: ["DARAJA"],
 				required_approvals: 1,
 				approval_window_minutes: 60,

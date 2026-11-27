@@ -1,3 +1,5 @@
+import type { Currency } from "@senly/shared";
+
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import type {
 	AgentAuthorizationPolicyResponse,
@@ -31,13 +33,17 @@ export const agentIdentityResponse = (
 
 export const agentAuthorizationPolicyResponse = (
 	result: DbAgentAuthorizationPolicy,
+	limits: ReadonlyArray<{ currency: Currency; max_amount: number }> = [],
 ): AgentAuthorizationPolicyResponse => ({
 	id: addPrefix("agent_authorization_policies", result.id),
 	object: "agent_authorization_policy",
 	agent_identity_id: addPrefix("agent_identities", result.agent_identity_id),
 	name: result.name,
 	active: result.active,
-	max_amount: result.max_amount,
+	limits: limits.map((entry) => ({
+		currency: entry.currency,
+		max_amount: entry.max_amount,
+	})),
 	// SAFETY: the 2026-11-26 policy request schemas only accept published provider ids.
 	allowed_providers:
 		result.allowed_providers as AgentAuthorizationPolicyResponse["allowed_providers"],

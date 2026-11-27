@@ -40,7 +40,7 @@ const customer = (externalId: string | null = "clerk_user_123") => ({
 	default_payment_method: null,
 	mode: "test" as const,
 	test_clock_id: null,
-	balance: 0,
+	balances: {},
 	deleted: false,
 	deleted_at: null,
 	metadata: {},

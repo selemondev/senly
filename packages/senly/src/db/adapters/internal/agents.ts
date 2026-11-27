@@ -1,4 +1,4 @@
-import { AgentQuoteStatus } from "@senly/shared";
+import { AgentQuoteStatus, type Currency, parseCurrency } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
 import { now } from "@/core/context/clock";
@@ -18,10 +18,9 @@ import {
 	agentQuoteResponse,
 } from "@/core/db/adapters/internal/responses/agents";
 import { stripPrefix } from "@/core/db/utils";
-import {
-	type AgentIdentityCreateRequest,
-	type AgentOrderApprovalListResponse,
-	PUBLISHED_CURRENCY,
+import type {
+	AgentIdentityCreateRequest,
+	AgentOrderApprovalListResponse,
 } from "@/core/schemas";
 import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
@@ -66,8 +65,36 @@ export const createAgentsMethods = (
 		cursorPage,
 		findMany,
 		findOne,
+		removeMany,
 		update,
 	} = ctx;
+
+	const loadPolicyLimitsById = async (
+		policyIds: readonly string[],
+	): Promise<
+		Map<string, Array<{ currency: Currency; max_amount: number }>>
+	> => {
+		const unique = [...new Set(policyIds)];
+		if (unique.length === 0) return new Map();
+		const rows = await findMany(
+			"agent_authorization_policy_limits",
+			[{ field: "policy_id", operator: "in", value: unique }],
+			{ sortBy: { field: "currency", direction: "asc" } },
+		);
+		const map = new Map<
+			string,
+			Array<{ currency: Currency; max_amount: number }>
+		>();
+		for (const row of rows) {
+			const list = map.get(row.policy_id) ?? [];
+			list.push({
+				currency: parseCurrency(row.currency),
+				max_amount: Number(row.max_amount),
+			});
+			map.set(row.policy_id, list);
+		}
+		return map;
+	};
 
 	return {
 		createAgentIdentity: async (identity: AgentIdentityCreateRequest) => {
@@ -131,24 +158,29 @@ export const createAgentsMethods = (
 		createAgentAuthorizationPolicy: async (policy) =>
 			runWithTransaction(adapter, async () => {
 				const timestamps = createTimestampPair();
+				const sortedLimits = [...policy.limits].sort((a, b) =>
+					a.currency.localeCompare(b.currency),
+				);
 				const result = await create("agent_authorization_policies", {
 					agent_identity_id: stripPrefix(policy.agent_identity_id),
 					name: policy.name,
 					active: policy.active ?? true,
-					max_amount: policy.max_amount,
+					max_amount: sortedLimits[0]!.max_amount,
 					allowed_providers: policy.allowed_providers ?? ["DARAJA"],
 					required_approvals: policy.required_approvals ?? 1,
 					approval_window_minutes: policy.approval_window_minutes ?? 1440,
 					metadata: policy.metadata ?? {},
 					...timestamps,
 				});
-				await create("agent_authorization_policy_limits", {
-					policy_id: result.id,
-					currency: PUBLISHED_CURRENCY,
-					max_amount: policy.max_amount,
-					...timestamps,
-				});
-				return agentAuthorizationPolicyResponse(result);
+				for (const limit of sortedLimits) {
+					await create("agent_authorization_policy_limits", {
+						policy_id: result.id,
+						currency: limit.currency,
+						max_amount: limit.max_amount,
+						...timestamps,
+					});
+				}
+				return agentAuthorizationPolicyResponse(result, sortedLimits);
 			}),
 
 		findAgentAuthorizationPolicyById: async (policyId) => {
@@ -156,47 +188,59 @@ export const createAgentsMethods = (
 				{ field: "id", value: policyId },
 			]);
 			if (!result) return null;
-			return agentAuthorizationPolicyResponse(result);
+			const limits = await loadPolicyLimitsById([result.id]);
+			return agentAuthorizationPolicyResponse(
+				result,
+				limits.get(result.id) ?? [],
+			);
 		},
 
 		findAgentAuthorizationPolicyLimits: async (policyId) => {
-			const rows = await findMany("agent_authorization_policy_limits", [
-				{ field: "policy_id", value: policyId },
-			]);
+			const rows = await findMany(
+				"agent_authorization_policy_limits",
+				[{ field: "policy_id", value: policyId }],
+				{ sortBy: { field: "currency", direction: "asc" } },
+			);
 			return rows.map((row) => ({
-				currency: row.currency,
+				currency: parseCurrency(row.currency),
 				max_amount: Number(row.max_amount),
 			}));
 		},
 
 		updateAgentAuthorizationPolicy: async (policyId, data) =>
 			runWithTransaction(adapter, async () => {
+				const { limits, ...rest } = data;
+				const sortedLimits = limits
+					? [...limits].sort((a, b) => a.currency.localeCompare(b.currency))
+					: undefined;
+				const patch: typeof rest & { max_amount?: number } = { ...rest };
+				if (sortedLimits) patch.max_amount = sortedLimits[0]!.max_amount;
 				const result = await update(
 					"agent_authorization_policies",
 					[{ field: "id", value: policyId }],
-					data,
+					patch,
 				);
 				if (!result)
 					throw new Error(`Agent authorization policy ${policyId} not found`);
-				if (data.max_amount !== undefined) {
-					const updated = await update(
-						"agent_authorization_policy_limits",
-						[
-							{ field: "policy_id", value: result.id },
-							{ field: "currency", value: PUBLISHED_CURRENCY },
-						],
-						{ max_amount: data.max_amount },
-					);
-					if (!updated) {
+				if (sortedLimits) {
+					await removeMany("agent_authorization_policy_limits", [
+						{ field: "policy_id", value: result.id },
+					]);
+					const timestamps = createTimestampPair();
+					for (const limit of sortedLimits) {
 						await create("agent_authorization_policy_limits", {
 							policy_id: result.id,
-							currency: PUBLISHED_CURRENCY,
-							max_amount: data.max_amount,
-							...createTimestampPair(),
+							currency: limit.currency,
+							max_amount: limit.max_amount,
+							...timestamps,
 						});
 					}
 				}
-				return agentAuthorizationPolicyResponse(result);
+				const currentLimits =
+					sortedLimits ??
+					(await loadPolicyLimitsById([result.id])).get(result.id) ??
+					[];
+				return agentAuthorizationPolicyResponse(result, currentLimits);
 			}),
 
 		listAgentAuthorizationPolicies: async (
@@ -224,10 +268,18 @@ export const createAgentsMethods = (
 					endingBefore: ending_before,
 				},
 			);
+			const limitsByPolicy = await loadPolicyLimitsById(
+				results.map((policy) => policy.id),
+			);
 
 			return {
 				object: "list" as const,
-				data: results.map(agentAuthorizationPolicyResponse),
+				data: results.map((policy) =>
+					agentAuthorizationPolicyResponse(
+						policy,
+						limitsByPolicy.get(policy.id) ?? [],
+					),
+				),
 				has_more: hasMore,
 			};
 		},

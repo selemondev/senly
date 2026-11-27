@@ -50,6 +50,7 @@ export const customerBalanceTransactionCreateRequestSchema = z.object({
 		.refine((amount) => amount !== 0, {
 			message: "Amount must not be zero",
 		}),
+	currency: publishedCurrencySchema,
 	description: z.string().max(500).optional(),
 	metadata: MetadataSchema.optional(),
 });

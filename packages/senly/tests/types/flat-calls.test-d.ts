@@ -11,6 +11,7 @@ declare const client: Redis;
 expectTypeOf(senly.prices.create).toBeCallableWith({
 	product_id: "prod_0192",
 	unit_amount: 30_000,
+	currency: "KES",
 });
 
 expectTypeOf(senly.products.create).toBeCallableWith({ name: "Course" });

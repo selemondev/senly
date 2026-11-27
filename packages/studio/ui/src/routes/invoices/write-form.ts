@@ -101,6 +101,7 @@ export const validateInvoiceCreate = (
 	}
 	const input: InvoiceCreateInputDraft = {
 		customer_id: customerId,
+		currency: "KES",
 		collection_method: values.collectionMethod,
 	};
 	if (days !== null) input.days_until_due = days;
@@ -266,6 +267,7 @@ export const validateLineCreate = (
 		description: parsed.description,
 		quantity: parsed.quantity,
 		unit_amount: parsed.unitAmount,
+		currency: "KES",
 	};
 	if (values.priceId !== null) input.price_id = values.priceId;
 	return { state: "ready", input };

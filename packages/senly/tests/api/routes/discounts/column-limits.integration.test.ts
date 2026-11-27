@@ -41,9 +41,6 @@ type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 
 const INT32_MAX = 2_147_483_647;
 const FIELDS = [
-	"value",
-	"minimum_amount",
-	"maximum_discount_amount",
 	"max_uses",
 	"max_uses_per_customer",
 	"duration_in_months",
@@ -88,7 +85,8 @@ describe.skipIf(skip !== null)(
 			const body = {
 				code: `LIMIT${seq}`,
 				type: Discount.FIXED_AMOUNT,
-				value: 1_000,
+				amount_off: 1_000,
+				currency: "KES",
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 				duration: DiscountDuration.REPEATING,

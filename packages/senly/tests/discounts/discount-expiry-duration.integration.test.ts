@@ -81,7 +81,7 @@ describeLive(
 			return created<{ id: string }>("/discounts", {
 				code: `SAVE10-${seq}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
 				type: "PERCENTAGE",
-				value: 10,
+				percent_off: 10,
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 				applies_to_all_products: true,

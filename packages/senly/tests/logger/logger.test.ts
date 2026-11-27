@@ -707,6 +707,7 @@ describe("runtime logging", () => {
 				invoice_id: null,
 				mode: "test",
 				test_clock_id: null,
+				reporting: null,
 				metadata: {},
 				created_at: 1_700_000_000,
 				updated_at: null,

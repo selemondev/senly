@@ -114,11 +114,14 @@ import {
 	priceNotActiveError,
 	refuseUnsellablePrice,
 } from "@/core/prices/availability";
+import { findPriceAmountIn } from "@/core/prices/currency-options";
+import { currencySupportsPushPrompt } from "@/core/providers/catalog";
 import type {
 	CheckoutSessionApplyDiscountRequest,
 	CheckoutSessionCreateRequest,
 	CheckoutSessionPublicResponse,
 	CheckoutSessionResponse,
+	DiscountResponse,
 } from "@/core/schemas";
 import {
 	CheckoutSessionApplyDiscountRequestSchema,
@@ -136,7 +139,6 @@ import type {
 	PaymentContext,
 } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
-import { discountValue } from "@/core/utils/basis-points";
 import { subscriptionTrialDays } from "@/core/utils/trial";
 
 import { createPaymentEndpoint } from "../..";
@@ -390,7 +392,9 @@ const priceSession = async (
 				);
 				effectiveDiscount = {
 					...entry.discount,
-					value: discountValue(resolved),
+					percent_off: resolved.percent_off,
+					amount_off: resolved.amount_off,
+					currency: resolved.currency ? parseCurrency(resolved.currency) : null,
 					minimum_amount: resolved.minimum_amount,
 					maximum_discount_amount: resolved.maximum_discount_amount,
 				};
@@ -475,7 +479,8 @@ const buildPublicSession = async (
 							code: found.code,
 							name: found.name,
 							type: found.type,
-							value: found.value,
+							percent_off: found.percent_off,
+							amount_off: found.amount_off,
 							amount: applied.amount,
 						},
 					]
@@ -486,7 +491,8 @@ const buildPublicSession = async (
 					code: discounts[0].code,
 					name: discounts[0].name,
 					type: discounts[0].type,
-					value: discounts[0].value,
+					percent_off: discounts[0].percent_off,
+					amount_off: discounts[0].amount_off,
 				}
 			: null,
 		expires_at: session.expires_at,
@@ -797,6 +803,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const {
 				mode,
+				currency,
 				customer_id,
 				customer_email,
 				customer_name,
@@ -827,6 +834,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 
 			const requestHashes = idempotencyRequestHashes({
 				mode,
+				currency: currency ?? null,
 				customer_id: customer_id ?? null,
 				customer_email: customer_email ?? null,
 				customer_name: customer_name ?? null,
@@ -913,7 +921,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				async () => {
 					const subscriptionPrices = new Set<string>();
 					let subscriptionCadence: string | null = null;
-					let sessionCurrency: Currency | null = null;
+					let sessionCurrency: Currency | null = currency ?? null;
 					for (const item of line_items ?? []) {
 						const price = await ctx.context.internalAdapter.findPriceById(
 							item.price_id,
@@ -976,13 +984,19 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							}
 							subscriptionPrices.add(price.id);
 						}
-						sessionCurrency ??= price.currency;
-						if (price.currency !== sessionCurrency) {
+						const targetCurrency = sessionCurrency ?? price.currency;
+						sessionCurrency = targetCurrency;
+						const resolved = await findPriceAmountIn(
+							ctx.context.adapter,
+							price.id,
+							targetCurrency,
+						);
+						if (!resolved) {
 							throw new ApiError(
-								`All line items in a checkout session must share one currency. Expected ${sessionCurrency}, got ${price.currency}.`,
+								`Price '${item.price_id}' has no amount configured for currency ${targetCurrency}.`,
 								"CURRENCY_MISMATCH",
 								400,
-								{ param: "line_items" },
+								{ param: "line_items", currency: targetCurrency },
 							);
 						}
 					}
@@ -1383,19 +1397,26 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			const { token } = ctx.params;
-			const phoneNumber = requirePaymentPhoneNumber(ctx.body);
 			const { internalAdapter } = ctx.context;
 
 			const session =
 				await internalAdapter.findCheckoutSessionByPublicToken(token);
 
 			if (!session) {
+				requirePaymentPhoneNumber(ctx.body);
 				throw new ApiError(
 					"No checkout session found for this link.",
 					"CHECKOUT_SESSION_NOT_FOUND",
 					404,
 				);
 			}
+
+			const pushPromptSession =
+				session.mode !== CheckoutSessionMode.SUBSCRIPTION ||
+				currencySupportsPushPrompt(session.currency);
+			const phoneNumber = pushPromptSession
+				? requirePaymentPhoneNumber(ctx.body)
+				: "";
 
 			if (await internalAdapter.findAgentOrderByCheckoutSessionId(session.id)) {
 				throw checkoutRefusal(
@@ -1425,19 +1446,17 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 					const subscriptionMode =
 						session.mode === CheckoutSessionMode.SUBSCRIPTION;
 					if (
-						pricedLines.some(
-							(line) =>
-								line.currency !== PUBLISHED_CURRENCY ||
-								(subscriptionMode
-									? line.type === Price.ONE_TIME
-									: line.type !== Price.ONE_TIME),
+						pricedLines.some((line) =>
+							subscriptionMode
+								? line.type === Price.ONE_TIME
+								: line.type !== Price.ONE_TIME,
 						)
 					) {
 						throw checkoutRefusal(
 							{ reason: "unsupported_price" },
 							subscriptionMode
-								? "Only recurring and metered KES prices can start a subscription through a checkout link."
-								: "Only one-time KES prices can be paid through a checkout link.",
+								? "Only recurring and metered prices can start a subscription through a checkout link."
+								: "Only one-time prices can be paid through a checkout link.",
 							400,
 						);
 					}
@@ -1507,8 +1526,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						);
 					}
 
-					const checkoutCurrency =
-						pricedLines[0]?.currency ?? PUBLISHED_CURRENCY;
+					const checkoutCurrency = pricedLines[0]?.currency ?? session.currency;
 					if (!subscriptionMode) {
 						refuseAmountOffStep(
 							amount,
@@ -1524,7 +1542,9 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							"buyer",
 							session.test_clock_id,
 						);
-					if (!subscriptionMode || amount > 0) assertDarajaActive();
+					if (pushPromptSession && (!subscriptionMode || amount > 0)) {
+						assertDarajaActive();
+					}
 
 					const pendingResponse = () =>
 						ctx.json(
@@ -1619,6 +1639,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 												},
 											);
 											if (
+												pushPromptSession &&
 												!ctx.context.paymentRegistry.has(
 													"DARAJA",
 													session.test_clock_id,
@@ -1671,6 +1692,16 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								{
 									requireTransaction: true,
 									execute: async (): Promise<SubscriptionCharge> => {
+										if (!pushPromptSession) {
+											return {
+												kind: "complete",
+												session:
+													await internalAdapter.completeOpenCheckoutSession(
+														session.id,
+														nowUnix(),
+													),
+											};
+										}
 										const invoice = await findCheckoutSubscriptionInvoiceDue(
 											internalAdapter,
 											startedSubscriptionId,

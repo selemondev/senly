@@ -37,6 +37,7 @@ import {
 	discountListRequestSchema,
 	discountRetrieveRequestSchema,
 	discountUpdateRequestSchema,
+	PUBLISHED_CURRENCIES,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -162,30 +163,62 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 										type: {
 											type: "string",
 											enum: ["FIXED_AMOUNT", "PERCENTAGE"],
-											default: "FIXED_AMOUNT",
 											description:
-												"The type of discount. FIXED_AMOUNT subtracts a fixed value, PERCENTAGE subtracts a percentage.",
+												"Optional discount type matching percent_off (PERCENTAGE) or amount_off (FIXED_AMOUNT).",
 										},
-										value: {
+										percent_off: {
 											type: "number",
 											minimum: 0.01,
-											maximum: 2147483647,
+											maximum: 100,
 											description:
-												"The discount value. For FIXED_AMOUNT, this is a whole number in the smallest currency unit. For PERCENTAGE, this is a percent from 0.01 to 100 with at most two decimals, such as 12.5.",
+												"Percentage off from 0.01 to 100 with at most two decimals. Mutually exclusive with amount_off.",
+										},
+										amount_off: {
+											type: "integer",
+											minimum: 1,
+											description:
+												"Fixed amount off in the smallest currency unit. Requires currency. Mutually exclusive with percent_off.",
+										},
+										currency: {
+											type: "string",
+											enum: [...PUBLISHED_CURRENCIES],
+											description:
+												"Three-letter ISO currency code. Required when amount_off, minimum_amount > 0, or maximum_discount_amount > 0 is set.",
 										},
 										minimum_amount: {
 											type: "integer",
 											minimum: 0,
-											maximum: 2147483647,
+											default: 0,
 											description:
 												"Minimum order amount (in smallest currency unit) required to apply this discount.",
 										},
 										maximum_discount_amount: {
 											type: "integer",
 											minimum: 0,
-											maximum: 2147483647,
+											default: 0,
 											description:
 												"Maximum discount amount (in smallest currency unit). 0 means no limit. Useful for capping percentage discounts.",
+										},
+										currency_options: {
+											type: "object",
+											additionalProperties: {
+												type: "object",
+												properties: {
+													amount_off: { type: "integer", minimum: 1 },
+													minimum_amount: {
+														type: "integer",
+														minimum: 0,
+														default: 0,
+													},
+													maximum_discount_amount: {
+														type: "integer",
+														minimum: 0,
+														default: 0,
+													},
+												},
+											},
+											description:
+												"Per-currency discount amounts and thresholds keyed by ISO currency code.",
 										},
 										max_uses: {
 											type: "integer",
@@ -274,12 +307,7 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 											description: "Arbitrary key-value pairs.",
 										},
 									},
-									required: [
-										"code",
-										"value",
-										"minimum_amount",
-										"maximum_discount_amount",
-									],
+									required: ["code"],
 								},
 							},
 						},
@@ -302,9 +330,31 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 												type: "string",
 												enum: ["FIXED_AMOUNT", "PERCENTAGE"],
 											},
-											value: { type: "number" },
+											percent_off: { type: "number", nullable: true },
+											amount_off: { type: "integer", nullable: true },
+											currency: {
+												type: "string",
+												enum: [...PUBLISHED_CURRENCIES],
+												nullable: true,
+											},
 											minimum_amount: { type: "integer" },
 											maximum_discount_amount: { type: "integer" },
+											currency_options: {
+												type: "object",
+												additionalProperties: {
+													type: "object",
+													properties: {
+														amount_off: { type: "integer", nullable: true },
+														minimum_amount: { type: "integer" },
+														maximum_discount_amount: { type: "integer" },
+													},
+													required: [
+														"amount_off",
+														"minimum_amount",
+														"maximum_discount_amount",
+													],
+												},
+											},
 											max_uses: { type: "integer", nullable: true },
 											max_uses_per_customer: { type: "integer" },
 											duration: {
@@ -339,9 +389,12 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 											"object",
 											"code",
 											"type",
-											"value",
+											"percent_off",
+											"amount_off",
+											"currency",
 											"minimum_amount",
 											"maximum_discount_amount",
+											"currency_options",
 											"max_uses_per_customer",
 											"duration",
 											"applies_to_all_products",
@@ -410,9 +463,12 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 				name,
 				description,
 				type,
-				value,
+				percent_off,
+				amount_off,
+				currency,
 				minimum_amount,
 				maximum_discount_amount,
+				currency_options,
 				max_uses,
 				max_uses_per_customer,
 				duration,
@@ -523,9 +579,12 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 								name,
 								description,
 								type,
-								value,
+								percent_off,
+								amount_off,
+								currency,
 								minimum_amount,
 								maximum_discount_amount,
+								currency_options,
 								max_uses,
 								max_uses_per_customer,
 								duration,
@@ -610,10 +669,13 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 					input: {
 						code,
 						name: name ?? null,
-						type,
-						value,
+						type: type ?? null,
+						percent_off: percent_off ?? null,
+						amount_off: amount_off ?? null,
+						currency: currency ?? null,
 						minimum_amount,
 						maximum_discount_amount,
+						currency_options: currency_options ?? null,
 						product_ids: product_ids ?? [],
 						price_ids: price_ids ?? [],
 						customer_ids: customer_ids ?? [],
@@ -658,9 +720,31 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 												type: "string",
 												enum: ["FIXED_AMOUNT", "PERCENTAGE"],
 											},
-											value: { type: "number" },
+											percent_off: { type: "number", nullable: true },
+											amount_off: { type: "integer", nullable: true },
+											currency: {
+												type: "string",
+												enum: [...PUBLISHED_CURRENCIES],
+												nullable: true,
+											},
 											minimum_amount: { type: "integer" },
 											maximum_discount_amount: { type: "integer" },
+											currency_options: {
+												type: "object",
+												additionalProperties: {
+													type: "object",
+													properties: {
+														amount_off: { type: "integer", nullable: true },
+														minimum_amount: { type: "integer" },
+														maximum_discount_amount: { type: "integer" },
+													},
+													required: [
+														"amount_off",
+														"minimum_amount",
+														"maximum_discount_amount",
+													],
+												},
+											},
 											max_uses: { type: "integer", nullable: true },
 											max_uses_per_customer: { type: "integer" },
 											duration: {
@@ -707,9 +791,12 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 											"object",
 											"code",
 											"type",
-											"value",
+											"percent_off",
+											"amount_off",
+											"currency",
 											"minimum_amount",
 											"maximum_discount_amount",
+											"currency_options",
 											"max_uses_per_customer",
 											"duration",
 											"applies_to_all_products",
@@ -851,6 +938,27 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 											description:
 												"Whether the discount is currently active and can be redeemed.",
 										},
+										currency_options: {
+											type: "object",
+											additionalProperties: {
+												type: "object",
+												properties: {
+													amount_off: { type: "integer", minimum: 1 },
+													minimum_amount: {
+														type: "integer",
+														minimum: 0,
+														default: 0,
+													},
+													maximum_discount_amount: {
+														type: "integer",
+														minimum: 0,
+														default: 0,
+													},
+												},
+											},
+											description:
+												"Per-currency discount amounts and thresholds keyed by ISO currency code.",
+										},
 										metadata: {
 											type: "object",
 											additionalProperties: { type: "string" },
@@ -880,9 +988,31 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 												type: "string",
 												enum: ["FIXED_AMOUNT", "PERCENTAGE"],
 											},
-											value: { type: "number" },
+											percent_off: { type: "number", nullable: true },
+											amount_off: { type: "integer", nullable: true },
+											currency: {
+												type: "string",
+												enum: [...PUBLISHED_CURRENCIES],
+												nullable: true,
+											},
 											minimum_amount: { type: "integer" },
 											maximum_discount_amount: { type: "integer" },
+											currency_options: {
+												type: "object",
+												additionalProperties: {
+													type: "object",
+													properties: {
+														amount_off: { type: "integer", nullable: true },
+														minimum_amount: { type: "integer" },
+														maximum_discount_amount: { type: "integer" },
+													},
+													required: [
+														"amount_off",
+														"minimum_amount",
+														"maximum_discount_amount",
+													],
+												},
+											},
 											max_uses: { type: "integer", nullable: true },
 											max_uses_per_customer: { type: "integer" },
 											duration: {
@@ -917,9 +1047,12 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 											"object",
 											"code",
 											"type",
-											"value",
+											"percent_off",
+											"amount_off",
+											"currency",
 											"minimum_amount",
 											"maximum_discount_amount",
+											"currency_options",
 											"max_uses_per_customer",
 											"duration",
 											"applies_to_all_products",
@@ -970,7 +1103,8 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
-			const { name, description, active, metadata } = ctx.body;
+			const { name, description, active, currency_options, metadata } =
+				ctx.body;
 
 			try {
 				const existing = await ctx.context.internalAdapter.findDiscountById(id);
@@ -990,6 +1124,8 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 					previous_attributes.description = existing.description;
 				if (active !== undefined && active !== existing.active)
 					previous_attributes.active = existing.active;
+				if (currency_options !== undefined)
+					previous_attributes.currency_options = existing.currency_options;
 				if (metadata !== undefined)
 					previous_attributes.metadata = existing.metadata;
 
@@ -1002,6 +1138,7 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 								name,
 								description,
 								active,
+								currency_options,
 								metadata,
 							});
 						},
@@ -1360,9 +1497,34 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 															type: "string",
 															enum: ["FIXED_AMOUNT", "PERCENTAGE"],
 														},
-														value: { type: "number" },
+														percent_off: { type: "number", nullable: true },
+														amount_off: { type: "integer", nullable: true },
+														currency: {
+															type: "string",
+															enum: [...PUBLISHED_CURRENCIES],
+															nullable: true,
+														},
 														minimum_amount: { type: "integer" },
 														maximum_discount_amount: { type: "integer" },
+														currency_options: {
+															type: "object",
+															additionalProperties: {
+																type: "object",
+																properties: {
+																	amount_off: {
+																		type: "integer",
+																		nullable: true,
+																	},
+																	minimum_amount: { type: "integer" },
+																	maximum_discount_amount: { type: "integer" },
+																},
+																required: [
+																	"amount_off",
+																	"minimum_amount",
+																	"maximum_discount_amount",
+																],
+															},
+														},
 														max_uses: { type: "integer", nullable: true },
 														max_uses_per_customer: { type: "integer" },
 														duration: {
@@ -1400,9 +1562,12 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 														"object",
 														"code",
 														"type",
-														"value",
+														"percent_off",
+														"amount_off",
+														"currency",
 														"minimum_amount",
 														"maximum_discount_amount",
+														"currency_options",
 														"max_uses_per_customer",
 														"duration",
 														"applies_to_all_products",

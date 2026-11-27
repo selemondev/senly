@@ -4,10 +4,7 @@ import { INVOICE_ROUNDING_DESCRIPTION } from "@/core/db/adapters/internal/adapte
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
-import {
-	PUBLISHED_CURRENCY,
-	publishedCurrencySchema,
-} from "./published-currency";
+import { publishedCurrencySchema } from "./published-currency";
 
 const InvoiceIdSchema = publicIdSchema("in");
 const PriceIdSchema = publicIdSchema("price");
@@ -60,7 +57,7 @@ export const invoiceItemSchema = z.object({
 	unit_amount: NonNegativeIntegerSchema.default(0),
 	amount: NonNegativeIntegerSchema.default(0),
 
-	currency: publishedCurrencySchema.default(PUBLISHED_CURRENCY),
+	currency: publishedCurrencySchema,
 
 	invoice_period_start: z.coerce.date().optional(),
 	invoice_period_end: z.coerce.date().optional(),
@@ -78,7 +75,7 @@ export const invoiceItemCreateSchema = z
 		unit_amount: NonNegativeIntegerSchema,
 		price_id: PriceIdSchema.optional(),
 		discount_id: DiscountIdSchema.optional(),
-		currency: publishedCurrencySchema.default(PUBLISHED_CURRENCY),
+		currency: publishedCurrencySchema,
 		invoice_period_start: z.coerce.date().optional(),
 		invoice_period_end: z.coerce.date().optional(),
 		metadata: InvoiceItemMetadataSchema.optional(),

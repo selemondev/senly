@@ -20,6 +20,10 @@ import {
 	storedIntentProvider,
 	withIntentPayerMetadata,
 } from "@/core/db/adapters/internal/responses/payment-intent-state";
+import {
+	hydrateReporting,
+	hydrateReportingMap,
+} from "@/core/db/adapters/internal/responses/reporting";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	claimStkSend,
@@ -101,12 +105,20 @@ export const createPaymentIntentsMethods = (
 		rows: readonly DbPaymentIntent[],
 	): Promise<PublicPaymentIntentResponse[]> => {
 		if (rows.length === 0) return [];
-		const latest = await latestAttemptsOf(findMany, rows);
+		const [latest, reportingMap] = await Promise.all([
+			latestAttemptsOf(findMany, rows),
+			hydrateReportingMap(
+				adapter,
+				"payment_intent",
+				rows.map((row) => row.id),
+			),
+		]);
 		return rows.map((row) =>
 			paymentIntentResponse(
 				row,
 				latest.get(addPrefix("payment_intents", row.id)),
 				runningMode,
+				reportingMap.get(row.id) ?? null,
 			),
 		);
 	};
@@ -114,13 +126,20 @@ export const createPaymentIntentsMethods = (
 	const hydrateOne = async (
 		row: DbPaymentIntent,
 	): Promise<PublicPaymentIntentResponse> => {
-		if (row.latest_attempt_id === null) {
-			return paymentIntentResponse(row, undefined, runningMode);
-		}
-		const attempt = await internalAdapter.findPaymentAttempt(
-			addPrefix("payment_attempts", row.latest_attempt_id),
+		const [attempt, reporting] = await Promise.all([
+			row.latest_attempt_id === null
+				? Promise.resolve(null)
+				: internalAdapter.findPaymentAttempt(
+						addPrefix("payment_attempts", row.latest_attempt_id),
+					),
+			hydrateReporting(adapter, "payment_intent", row.id),
+		]);
+		return paymentIntentResponse(
+			row,
+			attempt ?? undefined,
+			runningMode,
+			reporting,
 		);
-		return paymentIntentResponse(row, attempt ?? undefined, runningMode);
 	};
 
 	const attemptIntent = (
@@ -581,6 +600,7 @@ export const createPaymentIntentsMethods = (
 						{ ...result, latest_attempt_id: stripPrefix(attempt.id) },
 						attempt,
 						runningMode,
+						beforeAttempt.reporting,
 					);
 				},
 				{ requireTransaction: true },

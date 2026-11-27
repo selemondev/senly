@@ -291,6 +291,18 @@ import {
 	retrieveRefund,
 } from "./routes/refunds";
 import {
+	deleteCreditNoteReporting,
+	deleteInvoiceReporting,
+	deletePaymentIntentReporting,
+	deletePayoutReporting,
+	deleteRefundReporting,
+	setCreditNoteReporting,
+	setInvoiceReporting,
+	setPaymentIntentReporting,
+	setPayoutReporting,
+	setRefundReporting,
+} from "./routes/reporting";
+import {
 	exportChurnReport,
 	exportMrrReport,
 	exportRevenueReport,
@@ -558,6 +570,10 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			pdf: retrieveCreditNotePdf(rateLimiters),
 			list: listCreditNotes(rateLimiters),
 			void: voidCreditNote(rateLimiters),
+			reporting: {
+				set: setCreditNoteReporting(rateLimiters),
+				delete: deleteCreditNoteReporting(rateLimiters),
+			},
 		},
 		checkout: {
 			sessions: {
@@ -724,6 +740,10 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			vatBadDebtRelief: recordVatBadDebtRelief(rateLimiters),
 			applyBalance: applyInvoiceBalance(rateLimiters),
 			list: listInvoices(rateLimiters),
+			reporting: {
+				set: setInvoiceReporting(rateLimiters),
+				delete: deleteInvoiceReporting(rateLimiters),
+			},
 		},
 		invoiceItems: {
 			create: createInvoiceItem(rateLimiters),
@@ -758,6 +778,10 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			externalReversals: {
 				create: createExternalReversal(rateLimiters),
 			},
+			reporting: {
+				set: setPaymentIntentReporting(rateLimiters),
+				delete: deletePaymentIntentReporting(rateLimiters),
+			},
 		},
 		paymentReceipts: {
 			list: listPaymentReceipts(rateLimiters),
@@ -770,6 +794,10 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			list: listRefunds(rateLimiters),
 			process: processRefund(rateLimiters),
 			cancel: cancelRefund(rateLimiters),
+			reporting: {
+				set: setRefundReporting(rateLimiters),
+				delete: deleteRefundReporting(rateLimiters),
+			},
 		},
 		payouts: {
 			create: createPayout(rateLimiters),
@@ -777,6 +805,10 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			list: listPayouts(rateLimiters),
 			process: processPayout(rateLimiters),
 			cancel: cancelPayout(rateLimiters),
+			reporting: {
+				set: setPayoutReporting(rateLimiters),
+				delete: deletePayoutReporting(rateLimiters),
+			},
 		},
 		accountBalance: requestAccountBalance(rateLimiters),
 		latestAccountBalance: retrieveLatestAccountBalance(rateLimiters),

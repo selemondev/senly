@@ -131,6 +131,7 @@ import {
 	paymentIntentRetrieveQuerySchema,
 	paymentIntentRetrieveRequestSchema,
 	paymentIntentUpdateRequestSchema,
+	PUBLISHED_CURRENCIES,
 	PUBLISHED_CURRENCY,
 	PUBLISHED_PROVIDER,
 } from "@/core/schemas";
@@ -272,7 +273,7 @@ const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		object: { type: "string", enum: ["payment_intent"] },
 		amount: { type: "integer" },
 		amount_received: { type: "integer" },
-		currency: { type: "string", enum: [PUBLISHED_CURRENCY] },
+		currency: { type: "string", enum: [...PUBLISHED_CURRENCIES] },
 		customer_id: publicIdOpenApi("cus"),
 		status: {
 			type: "string",
@@ -305,6 +306,7 @@ const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			nullable: true,
 			description: "The test clock the customer is on, or null for real time",
 		},
+		reporting: { $ref: "#/components/schemas/ReportingValue", nullable: true },
 		metadata: {
 			type: "object",
 			additionalProperties: { type: "string" },
@@ -651,7 +653,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 							"application/json": {
 								schema: {
 									type: "object",
-									required: ["amount", "customer_id"],
+									required: ["amount", "currency", "customer_id"],
 									properties: {
 										amount: {
 											type: "integer",
@@ -661,10 +663,8 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 										},
 										currency: {
 											type: "string",
-											enum: [PUBLISHED_CURRENCY],
-											default: PUBLISHED_CURRENCY,
-											description:
-												"Three-letter currency code. Currently only KES is supported.",
+											enum: [...PUBLISHED_CURRENCIES],
+											description: "Three-letter ISO currency code.",
 										},
 										phone_number: {
 											type: "string",

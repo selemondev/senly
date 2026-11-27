@@ -1,4 +1,4 @@
-import type { Discount } from "@senly/shared";
+import { type Currency, Discount, parseCurrency } from "@senly/shared";
 
 import {
 	objectMode,
@@ -11,23 +11,76 @@ import type {
 	DiscountResponse,
 	PaymentMethodResponse,
 	PriceResponse,
+	PriceTierResponse,
 } from "@/core/schemas";
 import { type DunningOverride } from "@/core/subscriptions/retry-policy";
 import type {
 	DbCustomer,
+	DbDiscountCurrencyOption,
 	DbDiscountRedemption,
 	DbPaymentMethod,
 	DbPrice,
+	DbPriceCurrencyOption,
 	DbPriceTier,
+	DbPriceTierCurrencyOption,
 	DbProduct,
 } from "@/core/types/db/schema/db";
-import { discountValue, productTaxPercent } from "@/core/utils/basis-points";
+import {
+	basisPointsToPercent,
+	productTaxPercent,
+} from "@/core/utils/basis-points";
 import { type Metadata } from "@/core/utils/metadata";
+
+export const formatPriceCurrencyOptions = (
+	rows: readonly DbPriceCurrencyOption[],
+): PriceResponse["currency_options"] => {
+	const options: PriceResponse["currency_options"] = {};
+	for (const row of rows) {
+		const currency = parseCurrency(row.currency);
+		const entry: NonNullable<PriceResponse["currency_options"][Currency]> = {
+			unit_amount: row.unit_amount === null ? null : Number(row.unit_amount),
+		};
+		if (row.billing_threshold_amount_gte !== null) {
+			entry.billing_thresholds = {
+				amount_gte: Number(row.billing_threshold_amount_gte),
+			};
+		}
+		options[currency] = entry;
+	}
+	return options;
+};
+
+export const formatPriceTierCurrencyOptions = (
+	rows: readonly DbPriceTierCurrencyOption[],
+): PriceTierResponse["currency_options"] => {
+	const options: PriceTierResponse["currency_options"] = {};
+	for (const row of rows) {
+		options[parseCurrency(row.currency)] = {
+			unit_amount: Number(row.unit_amount),
+			flat_amount: Number(row.flat_amount),
+		};
+	}
+	return options;
+};
+
+export const formatDiscountCurrencyOptions = (
+	rows: readonly DbDiscountCurrencyOption[],
+): DiscountResponse["currency_options"] => {
+	const options: DiscountResponse["currency_options"] = {};
+	for (const row of rows) {
+		options[parseCurrency(row.currency)] = {
+			amount_off: row.amount_off === null ? null : Number(row.amount_off),
+			minimum_amount: Number(row.minimum_amount ?? 0),
+			maximum_discount_amount: Number(row.maximum_discount_amount ?? 0),
+		};
+	}
+	return options;
+};
 
 export const customerResponse = (
 	result: DbCustomer,
 	defaultPaymentMethodId: string | null,
-	balance = 0,
+	balances: Partial<Record<Currency, number>> = {},
 	runningMode?: () => "live" | "test" | "none",
 ) => ({
 	id: addPrefix("customers", result.id),
@@ -42,7 +95,7 @@ export const customerResponse = (
 	default_payment_method: defaultPaymentMethodId
 		? addPrefix("payment_methods", defaultPaymentMethodId)
 		: null,
-	balance,
+	balances,
 	metadata: result.metadata as Metadata,
 	deleted: result.deleted,
 	deleted_at: toUnix(result.deleted_at),
@@ -54,14 +107,14 @@ export const customerResponse = (
 
 export const mapCustomerResponse = (
 	customer: DbCustomer | null,
-	balance = 0,
+	balances: Partial<Record<Currency, number>> = {},
 	runningMode?: () => "live" | "test" | "none",
 ) =>
 	customer
 		? customerResponse(
 				customer,
 				customer.payment_method_id ?? null,
-				balance,
+				balances,
 				runningMode,
 			)
 		: null;
@@ -97,13 +150,17 @@ export const productResponse = (
 	updated_at: toUnix(result.updated_at),
 });
 
-export const priceResponse = (result: DbPrice) => ({
+export const priceResponse = (
+	result: DbPrice,
+	currencyOptions: PriceResponse["currency_options"] = {},
+) => ({
 	id: addPrefix("prices", result.id),
 	object: "price" as const,
 	product_id: addPrefix("products", result.product_id),
 	meter_id: result.meter_id ? addPrefix("meters", result.meter_id) : null,
 	unit_amount: result.unit_amount,
 	currency: result.currency,
+	currency_options: currencyOptions,
 	model: result.model,
 	type: result.type,
 	pricing_model: result.model,
@@ -126,13 +183,17 @@ export const priceResponse = (result: DbPrice) => ({
 	updated_at: toUnix(result.updated_at),
 });
 
-export const priceTierResponse = (result: DbPriceTier) => ({
+export const priceTierResponse = (
+	result: DbPriceTier,
+	currencyOptions: PriceTierResponse["currency_options"] = {},
+) => ({
 	id: result.id,
 	object: "price_tier" as const,
 	price_id: addPrefix("prices", result.price_id),
 	up_to: result.up_to ?? null,
 	unit_amount: result.unit_amount,
 	flat_amount: result.flat_amount,
+	currency_options: currencyOptions,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 });
 
@@ -153,42 +214,57 @@ export const paymentMethodResponse = (result: DbPaymentMethod) => ({
 	updated_at: toUnix(result.updated_at),
 });
 
-export const discountResponse = (result: Discount_Response) => ({
-	id: addPrefix("discounts", result.id),
-	object: "discount" as const,
-	code: result.code,
-	name: result.name ?? null,
-	description: result.description ?? null,
-	type: result.type as Discount,
-	value: discountValue({
-		type: result.type,
-		percent_off: result.percent_off,
-		amount_off: result.amount_off,
-		percent_basis_points: result.percent_basis_points,
-	}),
-	minimum_amount: result.minimum_amount,
-	maximum_discount_amount: result.maximum_discount_amount,
-	max_uses: result.max_uses ?? null,
-	max_uses_per_customer: result.max_uses_per_customer,
-	times_redeemed: result.times_redeemed,
-	duration: result.duration,
-	duration_in_months: result.duration_in_months ?? null,
-	starts_at: result.starts_at
-		? Math.floor(result.starts_at.getTime() / 1000)
-		: null,
-	expires_at: result.expires_at
-		? Math.floor(result.expires_at.getTime() / 1000)
-		: null,
-	applies_to_all_products: result.applies_to_all_products,
-	applies_to_all_prices: result.applies_to_all_prices,
-	applies_to_all_customers: result.applies_to_all_customers,
-	first_time_customer_only: result.first_time_customer_only,
-	active: result.active,
-	valid: result.valid,
-	metadata: result.metadata as DiscountResponse["metadata"],
-	created_at: Math.floor(result.created_at.getTime() / 1000),
-	updated_at: toUnix(result.updated_at),
-});
+export const discountResponse = (
+	result: Discount_Response,
+	currencyOptions: DiscountResponse["currency_options"] = {},
+): DiscountResponse => {
+	const isPercentage = result.type === "PERCENTAGE";
+	const percentOff = isPercentage
+		? result.percent_basis_points != null
+			? basisPointsToPercent(result.percent_basis_points)
+			: (result.percent_off ?? null)
+		: null;
+	const amountOff = !isPercentage
+		? result.amount_off != null
+			? Number(result.amount_off)
+			: null
+		: null;
+	return {
+		id: addPrefix("discounts", result.id),
+		object: "discount" as const,
+		code: result.code,
+		name: result.name ?? null,
+		description: result.description ?? null,
+		type: isPercentage ? Discount.PERCENTAGE : Discount.FIXED_AMOUNT,
+		percent_off: percentOff,
+		amount_off: amountOff,
+		currency: result.currency ? parseCurrency(result.currency) : null,
+		minimum_amount: Number(result.minimum_amount ?? 0),
+		maximum_discount_amount: Number(result.maximum_discount_amount ?? 0),
+		currency_options: currencyOptions,
+		max_uses: result.max_uses ?? null,
+		max_uses_per_customer: result.max_uses_per_customer,
+		times_redeemed: result.times_redeemed,
+		duration: result.duration,
+		duration_in_months: result.duration_in_months ?? null,
+		starts_at: result.starts_at
+			? Math.floor(result.starts_at.getTime() / 1000)
+			: null,
+		expires_at: result.expires_at
+			? Math.floor(result.expires_at.getTime() / 1000)
+			: null,
+		applies_to_all_products: result.applies_to_all_products,
+		applies_to_all_prices: result.applies_to_all_prices,
+		applies_to_all_customers: result.applies_to_all_customers,
+		first_time_customer_only: result.first_time_customer_only,
+		active: result.active,
+		valid: result.valid,
+		// SAFETY: metadata is stored as a validated string-valued Metadata record.
+		metadata: result.metadata as DiscountResponse["metadata"],
+		created_at: Math.floor(result.created_at.getTime() / 1000),
+		updated_at: toUnix(result.updated_at),
+	};
+};
 
 export const discountRedemptionResponse = (result: DbDiscountRedemption) => ({
 	id: addPrefix("discount_redemptions", result.id),

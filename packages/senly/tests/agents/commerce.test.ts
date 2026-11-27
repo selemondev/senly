@@ -44,7 +44,7 @@ describe("agent authorization policy", () => {
 		const parsedPolicy = agentAuthorizationPolicyCreateRequestSchema.parse({
 			agent_identity_id: "agi_01923f3a-7c2e-7000-8000-000000000001",
 			name: "Purchasing limit",
-			max_amount: 10_000,
+			limits: [{ currency: Currency.KES, max_amount: 10_000 }],
 		});
 		const quote = agentQuoteCreateRequestSchema.parse({
 			agent_identity_id: "agi_01923f3a-7c2e-7000-8000-000000000001",
@@ -204,6 +204,35 @@ describe("agent authorization policy", () => {
 					{ price_id: "monthly", quantity: 1 },
 				]),
 			).toBe("SUBSCRIPTION_ITEM_DUPLICATE_PRICE");
+		});
+
+		test("refuses tiered and volume prices with PRICE_NOT_QUOTABLE, not CURRENCY_MISMATCH", async () => {
+			const tiered = recurringPrice("tiered", {
+				model: "TIERED",
+				unit_amount: 0,
+			});
+			const volume = recurringPrice("volume", {
+				model: "VOLUME",
+				unit_amount: 0,
+			});
+			const context = contextFor({ tiered, volume });
+			expect(
+				await refusal(context, [{ price_id: "tiered", quantity: 1 }]),
+			).toBe("PRICE_NOT_QUOTABLE");
+			expect(
+				await refusal(context, [{ price_id: "volume", quantity: 1 }]),
+			).toBe("PRICE_NOT_QUOTABLE");
+			let usdCode: string | undefined;
+			try {
+				await buildAgentQuoteSnapshot(
+					context,
+					[{ price_id: "tiered", quantity: 1 }],
+					Currency.USD,
+				);
+			} catch (error) {
+				usdCode = error instanceof ApiError ? error.errorCode : undefined;
+			}
+			expect(usdCode).toBe("PRICE_NOT_QUOTABLE");
 		});
 
 		test("refuses an archived price with PRICE_NOT_ACTIVE, not PRICE_NOT_FOUND", async () => {
@@ -414,19 +443,37 @@ describe("agent authorization policy", () => {
 		).toBe(false);
 	});
 
-	test("enforces KES, the provider allowlist, and max amount", () => {
+	test("enforces authorized currency limits, the provider allowlist, and max amount", () => {
 		expect(
 			errorCode(() =>
 				evaluateAgentAuthorizationPolicy(
 					{
 						totalAmount: 100,
-						currency: "USD" as Currency,
+						currency: Currency.USD,
 						provider: "DARAJA",
 					},
 					policy,
 				),
 			),
-		).toBe("AGENT_COMMERCE_CURRENCY_NOT_SUPPORTED");
+		).toBe("AGENT_CURRENCY_NOT_AUTHORIZED");
+
+		expect(
+			evaluateAgentAuthorizationPolicy(
+				{
+					totalAmount: 775,
+					currency: Currency.USD,
+					provider: "DARAJA",
+				},
+				{
+					active: true,
+					allowed_providers: ["DARAJA"],
+					limits: [
+						{ currency: Currency.KES, max_amount: 10_000 },
+						{ currency: Currency.USD, max_amount: 2_000 },
+					],
+				},
+			),
+		).toEqual({ approvalRequired: true });
 
 		expect(
 			errorCode(() =>

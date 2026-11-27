@@ -18,6 +18,7 @@ import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { claimCheckoutDiscount } from "@/core/checkout/session-discount";
 import { now } from "@/core/context/clock";
+import { DEFAULT_DUE_DAYS } from "@/core/db/adapters/internal/adapter-constants";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { sameDiscountStack } from "@/core/discounts/stored-stack";
@@ -34,10 +35,12 @@ import {
 } from "@/core/invoices/void-invoice";
 import { phonePayer } from "@/core/payments/payer-identifier";
 import type { PaymentRoute } from "@/core/payments/payment-method-router";
+import { currencySupportsPushPrompt } from "@/core/providers/catalog";
 import type {
 	CheckoutSessionResponse,
 	EventResponse,
 	InvoiceResponse,
+	SubscriptionCreateRequest,
 	SubscriptionResponse,
 } from "@/core/schemas";
 import { SUBSCRIPTION_EXPIRE_SOURCES } from "@/core/subscriptions/lifecycle";
@@ -120,65 +123,80 @@ export const startCheckoutSubscription = async (
 		}
 	}
 
-	if (!input.phoneNumber.trim()) {
-		throw new ApiError(
-			"A phone number is required to start this subscription checkout.",
-			"PAYMENT_PAYER_INVALID",
-			400,
-		);
-	}
+	const supportsPushPrompt = currencySupportsPushPrompt(session.currency);
+	let paymentMethodId: string | undefined;
 
-	let paymentMethod = await internalAdapter.findPaymentMethodByCustomerPayer(
-		stripPrefix(session.customer_id),
-		phonePayer(input.phoneNumber),
-	);
-	if (!paymentMethod) {
-		paymentMethod = await internalAdapter.createPaymentMethod({
-			customer_id: session.customer_id,
-			payer: phonePayer(input.phoneNumber),
-			provider: "DARAJA",
-			metadata: { checkout_session_id: session.id },
-		});
-		events.push(
-			await internalAdapter.createEvent({
-				type: EventsEnum.PAYMENT_METHOD_CREATED,
-				data: { payment_method: paymentMethod },
+	if (supportsPushPrompt) {
+		if (!input.phoneNumber.trim()) {
+			throw new ApiError(
+				"A phone number is required to start this subscription checkout.",
+				"PAYMENT_PAYER_INVALID",
+				400,
+			);
+		}
+
+		let paymentMethod = await internalAdapter.findPaymentMethodByCustomerPayer(
+			stripPrefix(session.customer_id),
+			phonePayer(input.phoneNumber),
+		);
+		if (!paymentMethod) {
+			paymentMethod = await internalAdapter.createPaymentMethod({
+				customer_id: session.customer_id,
+				payer: phonePayer(input.phoneNumber),
+				provider: "DARAJA",
+				metadata: { checkout_session_id: session.id },
+			});
+			events.push(
+				await internalAdapter.createEvent({
+					type: EventsEnum.PAYMENT_METHOD_CREATED,
+					data: { payment_method: paymentMethod },
+					object_type: "payment_method",
+					object_id: paymentMethod.id,
+					api_version: writer.apiVersion,
+					request_id: writer.requestId,
+					idempotency_key: generateEventIdempotencyKey(
+						EventsEnum.PAYMENT_METHOD_CREATED,
+						paymentMethod.id,
+					),
+				}),
+			);
+			await internalAdapter.createAuditLog({
+				action: AuditAction.CREATE,
 				object_type: "payment_method",
 				object_id: paymentMethod.id,
-				api_version: writer.apiVersion,
-				request_id: writer.requestId,
-				idempotency_key: generateEventIdempotencyKey(
-					EventsEnum.PAYMENT_METHOD_CREATED,
-					paymentMethod.id,
-				),
-			}),
-		);
-		await internalAdapter.createAuditLog({
-			action: AuditAction.CREATE,
-			object_type: "payment_method",
-			object_id: paymentMethod.id,
-			changes: { after: paymentMethod },
-			...audit,
-		});
+				changes: { after: paymentMethod },
+				...audit,
+			});
+		}
+		paymentMethodId = paymentMethod.id;
+	}
+
+	const createInput: SubscriptionCreateRequest = {
+		customer_id: session.customer_id,
+		currency: session.currency,
+		items: session.line_items.map((item) => ({
+			price_id: item.price_id,
+			quantity: item.quantity,
+		})),
+		discounts: session.discounts.map((entry) => ({
+			discount_id: entry.discount_id,
+		})),
+		trial_period_days: session.trial_period_days ?? undefined,
+		cancel_at_period_end: false,
+		collection_method: supportsPushPrompt
+			? CollectionMethod.CHARGE_AUTOMATICALLY
+			: CollectionMethod.SEND_INVOICE,
+		metadata: { checkout_session_id: session.id },
+	};
+	if (paymentMethodId !== undefined) {
+		createInput.payment_method_id = paymentMethodId;
+	} else {
+		createInput.days_until_due = DEFAULT_DUE_DAYS;
 	}
 
 	let created: SubscriptionResponse;
 	try {
-		created = await internalAdapter.createSubscription({
-			customer_id: session.customer_id,
-			items: session.line_items.map((item) => ({
-				price_id: item.price_id,
-				quantity: item.quantity,
-			})),
-			payment_method_id: paymentMethod.id,
-			discounts: session.discounts.map((entry) => ({
-				discount_id: entry.discount_id,
-			})),
-			trial_period_days: session.trial_period_days ?? undefined,
-			cancel_at_period_end: false,
-			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
-			metadata: { checkout_session_id: session.id },
-		});
+		created = await internalAdapter.createSubscription(createInput);
 	} catch (error) {
 		throw subscriptionRefusal(error);
 	}
@@ -246,7 +264,7 @@ export const startCheckoutSubscription = async (
 		)
 	).filter((invoice) => invoice.status === InvoiceStatus.DRAFT);
 	if (firstDraft) {
-		if (firstDraft.amount_due > 0) {
+		if (supportsPushPrompt && firstDraft.amount_due > 0) {
 			await input.refuseUnchargeable(
 				firstDraft.amount_due,
 				parseCurrency(firstDraft.currency),

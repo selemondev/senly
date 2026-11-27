@@ -5,6 +5,7 @@ import {
 	AuditAction,
 	AuditActor,
 	CheckoutSessionMode,
+	type Currency,
 	EventsEnum,
 	Price,
 } from "@senly/shared";
@@ -52,6 +53,7 @@ import {
 	priceAvailability,
 	refuseUnsellablePrice,
 } from "@/core/prices/availability";
+import { findPriceAmountIn } from "@/core/prices/currency-options";
 import type {
 	PaymentLinkPublicResponse,
 	PaymentLinkVisitResponse,
@@ -63,6 +65,7 @@ import {
 	paymentLinkTokenRequestSchema,
 	paymentLinkUpdateRequestSchema,
 	paymentLinkVisitRequestSchema,
+	PUBLISHED_CURRENCIES,
 	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
@@ -83,6 +86,7 @@ const paymentLinkExample = {
 	id: "plink_01923f3a-7c2e-7000-8000-000000000080",
 	object: "payment_link",
 	mode: "PAYMENT",
+	currency: PUBLISHED_CURRENCY,
 	active: true,
 	token: "plink_pub_Qx7mN2pV9kLr4TzB8cWd1HsYf3jA0eGu",
 	url: "https://shop.example.co.ke/buy/plink_pub_Qx7mN2pV9kLr4TzB8cWd1HsYf3jA0eGu",
@@ -138,6 +142,7 @@ const paymentLinkSchemaOpenApi: BetterCallOpenAPISchema = {
 		id: publicIdOpenApi("plink"),
 		object: { type: "string", enum: ["payment_link"] },
 		mode: { type: "string", enum: ["PAYMENT", "SUBSCRIPTION"] },
+		currency: { type: "string", enum: [...PUBLISHED_CURRENCIES] },
 		active: { type: "boolean" },
 		token: {
 			type: "string",
@@ -174,6 +179,7 @@ const paymentLinkSchemaOpenApi: BetterCallOpenAPISchema = {
 		"id",
 		"object",
 		"mode",
+		"currency",
 		"active",
 		"token",
 		"url",
@@ -273,12 +279,18 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 												type: "object",
 												properties: {
 													price_id: publicIdOpenApi("price", {
-														description: "Active KES price the link sells.",
+														description: "Active price the link sells.",
 													}),
 													quantity: { type: "integer", minimum: 1 },
 												},
 												required: ["price_id", "quantity"],
 											},
+										},
+										currency: {
+											type: "string",
+											enum: [...PUBLISHED_CURRENCIES],
+											description:
+												"Optional currency for the link. Defaults to the first price's currency.",
 										},
 										success_url: {
 											type: "string",
@@ -379,6 +391,7 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 											"IDEMPOTENCY_KEY_TOO_LONG",
 											"PRICE_NOT_ACTIVE",
 											"PRODUCT_NOT_ACTIVE",
+											"CURRENCY_MISMATCH",
 											"PAYMENT_LINK_PRICE_MIX",
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"PAYMENT_LINK_TRIAL_NOT_ALLOWED",
@@ -411,6 +424,7 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 			}
 			const requestHashes = idempotencyRequestHashes({
 				line_items: body.line_items,
+				currency: body.currency ?? null,
 				success_url: body.success_url,
 				cancel_url: body.cancel_url,
 				checkout: body.checkout,
@@ -432,7 +446,7 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 				});
 			}
 
-			const linkCurrency = PUBLISHED_CURRENCY;
+			let linkCurrency: Currency | null = body.currency ?? null;
 			const types = new Set<"ONE_TIME" | "RECURRING">();
 			const cadences = new Set<string>();
 			for (const item of body.line_items) {
@@ -446,17 +460,29 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
-				if (
-					priceAvailability(price) !== "available" ||
-					price.currency !== linkCurrency
-				) {
+				if (priceAvailability(price) !== "available") {
 					throw new ApiError(
-						`Price '${item.price_id}' is not an active KES price`,
+						`Price '${item.price_id}' is not active`,
 						"PRICE_NOT_ACTIVE",
 						400,
 					);
 				}
 				await refuseUnsellablePrice(internalAdapter, item.price_id, price);
+				const targetCurrency = linkCurrency ?? price.currency;
+				linkCurrency = targetCurrency;
+				const resolved = await findPriceAmountIn(
+					ctx.context.adapter,
+					price.id,
+					targetCurrency,
+				);
+				if (!resolved) {
+					throw new ApiError(
+						`Price '${item.price_id}' has no amount configured for currency ${targetCurrency}`,
+						"CURRENCY_MISMATCH",
+						400,
+						{ param: "line_items", currency: targetCurrency },
+					);
+				}
 				if (price.type === Price.ONE_TIME) {
 					types.add("ONE_TIME");
 				} else {
@@ -465,6 +491,14 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 						`${price.billing_interval}:${price.billing_interval_count ?? 1}`,
 					);
 				}
+			}
+			if (!linkCurrency) {
+				throw new ApiError(
+					"At least one line item is required",
+					"VALIDATION_ERROR",
+					400,
+					{ param: "line_items" },
+				);
 			}
 			if (types.size > 1) {
 				throw new ApiError(
@@ -1023,7 +1057,6 @@ export const retrievePaymentLinkByPublicToken = (rateLimiter: RateLimiters) =>
 			if (!link) throw linkNotFound(token);
 
 			const lineItems: PaymentLinkPublicResponse["line_items"] = [];
-			const currencies = new Set<string>();
 			for (const item of paymentLinkLineItems(link)) {
 				const price = await internalAdapter.findPriceById(item.price_id, {
 					includeArchived: true,
@@ -1041,7 +1074,13 @@ export const retrievePaymentLinkByPublicToken = (rateLimiter: RateLimiters) =>
 					);
 				}
 				const product = await internalAdapter.findProductById(price.product_id);
-				currencies.add(price.currency);
+				const resolved = await findPriceAmountIn(
+					ctx.context.adapter,
+					price.id,
+					link.currency,
+				);
+				const unitAmount =
+					resolved?.kind === "unit" ? resolved.unit_amount : null;
 				lineItems.push({
 					price_id: price.id,
 					quantity: item.quantity,
@@ -1049,11 +1088,8 @@ export const retrievePaymentLinkByPublicToken = (rateLimiter: RateLimiters) =>
 					type: price.type,
 					billing_interval: price.billing_interval,
 					billing_interval_count: price.billing_interval_count,
-					unit_amount: price.unit_amount,
-					amount:
-						price.unit_amount === null
-							? null
-							: price.unit_amount * item.quantity,
+					unit_amount: unitAmount,
+					amount: unitAmount === null ? null : unitAmount * item.quantity,
 				});
 			}
 			const amounts = lineItems.map((line) => line.amount);
@@ -1070,7 +1106,7 @@ export const retrievePaymentLinkByPublicToken = (rateLimiter: RateLimiters) =>
 					allow_promotion_codes: link.allow_promotion_codes,
 					trial_period_days: link.trial_period_days ?? null,
 					line_items: lineItems,
-					currency: currencies.size === 1 ? ([...currencies][0] ?? null) : null,
+					currency: link.currency,
 					amount_total: amountTotal,
 				} satisfies PaymentLinkPublicResponse,
 				{ status: 200 },

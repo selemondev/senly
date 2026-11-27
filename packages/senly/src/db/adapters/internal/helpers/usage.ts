@@ -1,5 +1,5 @@
 import { ApiError } from "@senly/errors";
-import { SubscriptionStatus } from "@senly/shared";
+import { parseCurrency, SubscriptionStatus } from "@senly/shared";
 
 import { DUE_RENEWAL_PAGE } from "@/core/db/adapters/internal/adapter-constants";
 import type {
@@ -15,12 +15,15 @@ import {
 	exactUsageAmount,
 	meteredLineAmount,
 } from "@/core/db/adapters/internal/usage-math";
+import { addPrefix } from "@/core/db/utils";
 import { measureMeterUsage, readMeterProperty } from "@/core/metering/rollups";
+import { findPriceAmountIn } from "@/core/prices/currency-options";
 import { RENEWING_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/billing-period";
 import type { Where } from "@/core/types/db/adapter";
 import type {
 	DbMeter,
 	DbPrice,
+	DbPriceTier,
 	DbSubscription,
 	DbSubscriptionItem,
 	DbUsageRecord,
@@ -28,6 +31,7 @@ import type {
 
 export const createUsageHelpers = (ctx: BaseHelpers) => {
 	const {
+		adapter,
 		create,
 		finalizationGraceMs,
 		findMany,
@@ -427,31 +431,46 @@ export const createUsageHelpers = (ctx: BaseHelpers) => {
 	const licensedLineAmount = async (
 		price: DbPrice,
 		quantity: number,
+		currency?: string,
 	): Promise<{ quantity: number; unitAmount: number; amount: number }> => {
-		if (
-			price.model !== "TIERED" &&
-			price.model !== "VOLUME" &&
-			price.model !== "PACKAGE"
-		) {
-			const unitAmount = price.unit_amount ?? 0;
-			return {
-				quantity,
-				unitAmount,
-				amount: exactUsageAmount(
-					unitAmount * quantity,
-					`Price ${price.id} line amount`,
-				),
-			};
+		const targetCurrency = currency ?? price.currency;
+		const resolved = await findPriceAmountIn(adapter, price.id, targetCurrency);
+		if (!resolved) {
+			throw new ApiError(
+				`Price '${addPrefix("prices", price.id)}' has no amount configured for currency ${targetCurrency}`,
+				"CURRENCY_MISMATCH",
+				400,
+				{ currency: targetCurrency },
+			);
 		}
-		return meteredLineAmount(
-			price,
+		const resolvedCurrency = parseCurrency(targetCurrency);
+		if (resolved.kind === "tiered") {
+			const tiers: DbPriceTier[] = resolved.tiers.map((tier) => ({
+				id: tier.id,
+				price_id: price.id,
+				up_to: tier.up_to,
+				unit_amount: tier.unit_amount,
+				flat_amount: tier.flat_amount,
+				currency: resolvedCurrency,
+			}));
+			return meteredLineAmount(price, quantity, tiers);
+		}
+		const resolvedPrice: DbPrice = {
+			...price,
+			unit_amount: resolved.unit_amount,
+			currency: resolvedCurrency,
+		};
+		if (price.model === "PACKAGE") {
+			return meteredLineAmount(resolvedPrice, quantity, []);
+		}
+		return {
 			quantity,
-			price.model === "PACKAGE"
-				? []
-				: await findMany("price_tiers", [
-						{ field: "price_id", value: price.id },
-					]),
-		);
+			unitAmount: resolved.unit_amount,
+			amount: exactUsageAmount(
+				resolved.unit_amount * quantity,
+				`Price ${price.id} line amount`,
+			),
+		};
 	};
 
 	const validatePriceUsage = async (

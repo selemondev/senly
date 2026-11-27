@@ -53,7 +53,7 @@ import {
 	priceListSchema,
 	priceRetrieveSchema,
 	priceUpdateSchema,
-	PUBLISHED_CURRENCY,
+	PUBLISHED_CURRENCIES,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -92,6 +92,24 @@ const priceResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		meter_id: { type: "string", nullable: true },
 		unit_amount: { type: "integer", nullable: true },
 		currency: { type: "string", enum: priceCurrencyEnum },
+		currency_options: {
+			type: "object",
+			additionalProperties: {
+				type: "object",
+				properties: {
+					unit_amount: { type: "integer", nullable: true },
+					billing_thresholds: {
+						type: "object",
+						nullable: true,
+						required: ["amount_gte"],
+						properties: {
+							amount_gte: { type: "integer", minimum: 1 },
+						},
+					},
+				},
+				required: ["unit_amount"],
+			},
+		},
 		type: { type: "string", enum: priceTypeEnum },
 		pricing_model: {
 			type: "string",
@@ -140,6 +158,7 @@ const priceResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		"meter_id",
 		"unit_amount",
 		"currency",
+		"currency_options",
 		"type",
 		"pricing_model",
 		"billing_interval",
@@ -287,12 +306,34 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 										unit_amount: {
 											type: "integer",
 											minimum: 0,
-											maximum: 2147483647,
 										},
 										currency: {
 											type: "string",
-											enum: priceCurrencyEnum,
-											default: PUBLISHED_CURRENCY,
+											enum: [...PUBLISHED_CURRENCIES],
+										},
+										currency_options: {
+											type: "object",
+											additionalProperties: {
+												type: "object",
+												properties: {
+													unit_amount: {
+														type: "integer",
+														minimum: 0,
+														nullable: true,
+													},
+													billing_thresholds: {
+														type: "object",
+														nullable: true,
+														required: ["amount_gte"],
+														properties: {
+															amount_gte: {
+																type: "integer",
+																minimum: 1,
+															},
+														},
+													},
+												},
+											},
 										},
 										type: {
 											type: "string",
@@ -346,7 +387,6 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 												amount_gte: {
 													type: "integer",
 													minimum: 1,
-													maximum: 2147483647,
 												},
 											},
 											description:
@@ -366,7 +406,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 											},
 										},
 									},
-									required: ["product_id"],
+									required: ["product_id", "currency"],
 								},
 							},
 						},
@@ -429,6 +469,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 				meter_id,
 				unit_amount,
 				currency,
+				currency_options,
 				type,
 				pricing_model,
 				billing_interval,
@@ -472,6 +513,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 								meter_id,
 								unit_amount,
 								currency,
+								currency_options,
 								type,
 								pricing_model,
 								billing_interval,
@@ -672,6 +714,30 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 									type: "object",
 									properties: {
 										active: { type: "boolean" },
+										currency_options: {
+											type: "object",
+											additionalProperties: {
+												type: "object",
+												properties: {
+													unit_amount: {
+														type: "integer",
+														minimum: 0,
+														nullable: true,
+													},
+													billing_thresholds: {
+														type: "object",
+														nullable: true,
+														required: ["amount_gte"],
+														properties: {
+															amount_gte: {
+																type: "integer",
+																minimum: 1,
+															},
+														},
+													},
+												},
+											},
+										},
 										metadata: {
 											type: "object",
 											additionalProperties: {
@@ -742,7 +808,7 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 			const startedAt = realClock.now().getTime();
 			const route = "/prices/:id";
 			const { id } = ctx.params;
-			const { active, metadata } = ctx.body;
+			const { active, currency_options, metadata } = ctx.body;
 
 			try {
 				const existing = await ctx.context.internalAdapter.findPriceById(id, {
@@ -790,6 +856,7 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 
 				if (
 					(active === undefined || active === existing.active) &&
+					currency_options === undefined &&
 					(metadata === undefined ||
 						isDeepStrictEqual(metadata, existing.metadata))
 				) {
@@ -799,6 +866,9 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 				const previousAttributes: Record<string, unknown> = {};
 				if (active !== undefined && active !== existing.active) {
 					previousAttributes.active = existing.active;
+				}
+				if (currency_options !== undefined) {
+					previousAttributes.currency_options = existing.currency_options;
 				}
 				if (metadata !== undefined) {
 					previousAttributes.metadata = existing.metadata;
@@ -811,6 +881,7 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 						execute: () =>
 							ctx.context.internalAdapter.updatePrice(id, {
 								active,
+								currency_options,
 								metadata,
 							}),
 						event: (price) => ({

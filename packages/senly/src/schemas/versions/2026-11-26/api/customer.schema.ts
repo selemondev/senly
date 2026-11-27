@@ -1,8 +1,10 @@
-import { KENYAN_PHONE_MESSAGE, KENYAN_PHONE_PATTERN } from "@senly/shared";
+import { E164_PHONE_MESSAGE, E164_PHONE_PATTERN } from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
+
+import { publishedCurrencySchema } from "./published-currency";
 
 export const MetadataSchema = metadataSchema;
 export type Metadata = z.infer<typeof MetadataSchema>;
@@ -13,7 +15,7 @@ const TestClockIdSchema = publicIdSchema("clock");
 
 const PhoneNumberSchema = z
 	.string()
-	.regex(KENYAN_PHONE_PATTERN, KENYAN_PHONE_MESSAGE);
+	.regex(E164_PHONE_PATTERN, E164_PHONE_MESSAGE);
 
 const ExternalIdSchema = z
 	.string()
@@ -75,6 +77,7 @@ export const customerListSchema = z
 			.min(0)
 			.max(Number.MAX_SAFE_INTEGER)
 			.optional(),
+		currency: publishedCurrencySchema.optional(),
 		test_clock_id: TestClockIdSchema.optional(),
 	})
 	.refine((data) => !(data.starting_after && data.ending_before), {
@@ -94,7 +97,9 @@ export const customerResponseSchema = z.object({
 	default_payment_method: PaymentMethodIdSchema.nullable(),
 	mode: z.enum(["live", "test"]),
 	test_clock_id: TestClockIdSchema.nullable(),
-	balance: z.number().int().nonnegative(),
+	balances: z
+		.partialRecord(publishedCurrencySchema, z.number().int().nonnegative())
+		.default({}),
 	deleted: z.boolean().default(false),
 	deleted_at: z.number().nullable(),
 	metadata: MetadataSchema.optional(),

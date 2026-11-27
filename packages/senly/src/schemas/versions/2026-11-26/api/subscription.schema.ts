@@ -13,6 +13,7 @@ import { publicIdSchema } from "@/core/utils/public-id";
 
 import { dunningOverrideSchema } from "./dunning-override.schema";
 import { billingThresholdsSchema, priceResponseSchema } from "./price.schema";
+import { publishedCurrencySchema } from "./published-currency";
 import { subscriptionScheduleResponseSchema } from "./subscription-schedule.schema";
 
 const MetadataSchema = metadataSchema;
@@ -66,6 +67,7 @@ export const subscriptionCreateRequestSchema = z
 	.object({
 		customer_id: CustomerIdSchema,
 		items: z.array(subscriptionItemRequestSchema).min(1),
+		currency: publishedCurrencySchema.optional(),
 		payment_method_id: PaymentMethodIdSchema.optional(),
 		discount_id: DiscountIdSchema.optional(),
 		discounts: DiscountListSchema.optional(),
@@ -253,6 +255,7 @@ export const subscriptionResponseSchema = z.object({
 	id: SubscriptionIdSchema,
 	object: z.literal("subscription"),
 	customer_id: CustomerIdSchema,
+	currency: publishedCurrencySchema,
 	payment_method_id: PaymentMethodIdSchema.nullable(),
 	discount_id: DiscountIdSchema.nullable(),
 	discounts: z

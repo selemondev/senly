@@ -89,36 +89,57 @@ const JANUARY = {
 };
 
 describe("buildLedgerBalances", () => {
-	it("returns debit, credit and net for each account in the range", async () => {
+	it("returns debit, credit and net per currency for each account in the range", async () => {
 		const report = await buildLedgerBalances(adapterOver(rows), JANUARY);
 
 		expect(report).toMatchObject({
 			object: "ledger_balance_report",
-			currency: "KES",
 			...JANUARY,
 		});
-		const vat = report.data.find((entry) => entry.account === "VAT_PAYABLE");
+		const vat = report.data.find(
+			(entry) => entry.currency === "KES" && entry.account === "VAT_PAYABLE",
+		);
 		expect(vat).toEqual({
+			currency: "KES",
 			account: "VAT_PAYABLE",
 			debit: 6_897,
 			credit: 20_690,
 			net: 13_793,
 		});
-		const clearing = report.data.find(
-			(entry) => entry.account === "PROVIDER_CLEARING",
+		const clearingKes = report.data.find(
+			(entry) =>
+				entry.currency === "KES" && entry.account === "PROVIDER_CLEARING",
 		);
-		expect(clearing).toEqual({
+		expect(clearingKes).toEqual({
+			currency: "KES",
 			account: "PROVIDER_CLEARING",
 			debit: 150_000,
 			credit: 50_000,
 			net: -100_000,
 		});
+		const clearingUsd = report.data.find(
+			(entry) =>
+				entry.currency === "USD" && entry.account === "PROVIDER_CLEARING",
+		);
+		expect(clearingUsd).toEqual({
+			currency: "USD",
+			account: "PROVIDER_CLEARING",
+			debit: 9_999,
+			credit: 0,
+			net: -9_999,
+		});
 	});
 
-	it("lists all twelve accounts", async () => {
+	it("lists all twelve accounts per currency", async () => {
 		const report = await buildLedgerBalances(adapterOver(rows), JANUARY);
 
-		expect(report.data.map((entry) => entry.account)).toEqual([
+		const kesAccounts = report.data
+			.filter((entry) => entry.currency === "KES")
+			.map((entry) => entry.account);
+		const usdAccounts = report.data
+			.filter((entry) => entry.currency === "USD")
+			.map((entry) => entry.account);
+		const expectedAccounts = [
 			"PROVIDER_CLEARING",
 			"CUSTOMER_RECEIVABLE",
 			"REVENUE",
@@ -131,11 +152,23 @@ describe("buildLedgerBalances", () => {
 			"PAYOUTS_PAYABLE",
 			"PROVIDER_FEES",
 			"ROUNDING_DIFFERENCES",
-		]);
+		];
+		expect(kesAccounts).toEqual(expectedAccounts);
+		expect(usdAccounts).toEqual(expectedAccounts);
 	});
 
-	it("returns zero for every account when the range has no entries", async () => {
+	it("returns empty data when the range has no entries and no currency filter is given", async () => {
 		const report = await buildLedgerBalances(adapterOver(rows), {
+			created_gte: unix("2025-01-01T00:00:00Z"),
+			created_lt: unix("2025-02-01T00:00:00Z"),
+		});
+
+		expect(report.data).toHaveLength(0);
+	});
+
+	it("returns zero for all twelve accounts when filtering to a currency with no entries in the range", async () => {
+		const report = await buildLedgerBalances(adapterOver(rows), {
+			currency: "USD",
 			created_gte: unix("2025-01-01T00:00:00Z"),
 			created_lt: unix("2025-02-01T00:00:00Z"),
 		});
@@ -143,7 +176,11 @@ describe("buildLedgerBalances", () => {
 		expect(report.data).toHaveLength(12);
 		expect(
 			report.data.every(
-				(entry) => entry.debit === 0 && entry.credit === 0 && entry.net === 0,
+				(entry) =>
+					entry.currency === "USD" &&
+					entry.debit === 0 &&
+					entry.credit === 0 &&
+					entry.net === 0,
 			),
 		).toBe(true);
 	});

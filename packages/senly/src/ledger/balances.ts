@@ -1,10 +1,15 @@
-import { LedgerAccount, LedgerDirection } from "@senly/shared";
+import {
+	type Currency,
+	isCurrency,
+	LedgerAccount,
+	LedgerDirection,
+	parseCurrency,
+} from "@senly/shared";
 
 import { getAdapterOperations } from "@/core/db/hooks";
 import {
 	type LedgerBalanceReportResponse,
 	type LedgerBalanceRequest,
-	PUBLISHED_CURRENCY,
 	publishedLedgerAccount,
 } from "@/core/schemas";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
@@ -32,6 +37,12 @@ const rangeWhere = (query: LedgerBalanceRequest): Where[] => {
 			operator: "lt",
 		});
 	}
+	if (query.currency !== undefined) {
+		where.push({
+			field: "currency",
+			value: query.currency,
+		});
+	}
 	return where;
 };
 
@@ -42,15 +53,17 @@ export const readLedgerBalances = async (
 	const { countBy, sumBy } = getAdapterOperations(adapter);
 	const range = rangeWhere(query);
 	const balances: LedgerBalance[] = [];
-	for (const { key } of await countBy("ledger_entries", "currency", range)) {
-		const currency = String(key);
+	const currencies = (await countBy("ledger_entries", "currency", range))
+		.map(({ key }) => String(key))
+		.sort();
+	for (const currency of currencies) {
 		const totals = async (direction: LedgerDirection) =>
 			new Map(
 				(
 					await sumBy("ledger_entries", "account", "amount", [
 						{ field: "currency", value: currency },
 						{ field: "direction", value: direction },
-						...range,
+						...range.filter((clause) => clause.field !== "currency"),
 					])
 				).map(({ key: account, sum }) => [String(account), Number(sum)]),
 			);
@@ -72,24 +85,35 @@ export const buildLedgerBalances = async (
 	adapter: DBAdapter,
 	query: LedgerBalanceRequest,
 ): Promise<LedgerBalanceReportResponse> => {
-	const published = (await readLedgerBalances(adapter, query)).filter(
-		(balance) => balance.currency === PUBLISHED_CURRENCY,
+	const rows = (await readLedgerBalances(adapter, query)).filter((balance) =>
+		isCurrency(balance.currency),
+	);
+	const currencies: Currency[] =
+		query.currency !== undefined
+			? [query.currency]
+			: [
+					...new Set(rows.map((balance) => parseCurrency(balance.currency))),
+				].sort();
+	const byCurrencyAccount = new Map(
+		rows.map((balance) => [`${balance.currency}:${balance.account}`, balance]),
 	);
 	return {
 		object: "ledger_balance_report",
-		currency: PUBLISHED_CURRENCY,
 		created_gte: query.created_gte ?? null,
 		created_lt: query.created_lt ?? null,
-		data: Object.values(LedgerAccount).map((account) => {
-			const balance = published.find((row) => row.account === account);
-			const debit = balance?.debit ?? 0;
-			const credit = balance?.credit ?? 0;
-			return {
-				account: publishedLedgerAccount(account),
-				debit,
-				credit,
-				net: credit - debit,
-			};
-		}),
+		data: currencies.flatMap((currency) =>
+			Object.values(LedgerAccount).map((account) => {
+				const balance = byCurrencyAccount.get(`${currency}:${account}`);
+				const debit = balance?.debit ?? 0;
+				const credit = balance?.credit ?? 0;
+				return {
+					account: publishedLedgerAccount(account),
+					currency,
+					debit,
+					credit,
+					net: credit - debit,
+				};
+			}),
+		),
 	};
 };

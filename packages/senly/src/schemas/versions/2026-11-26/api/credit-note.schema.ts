@@ -9,6 +9,7 @@ import { metadataSchema } from "@/core/utils/metadata";
 import { prefixedIdSchema, publicIdSchema } from "@/core/utils/public-id";
 
 import { publishedCurrencySchema } from "./published-currency";
+import { reportingValueSchema } from "./reporting.schema";
 
 const CreditNoteIdSchema = publicIdSchema("cn");
 const InvoiceIdSchema = publicIdSchema("in");
@@ -83,6 +84,7 @@ export const creditNoteResponseSchema = z.object({
 	lines: z.array(creditNoteLineResponseSchema),
 	refund_id: RefundIdSchema.nullable(),
 	memo: z.string().nullable(),
+	reporting: reportingValueSchema.nullable(),
 	metadata: metadataSchema.default({}),
 	voided_at: TimestampSchema.nullable(),
 	created_at: TimestampSchema,

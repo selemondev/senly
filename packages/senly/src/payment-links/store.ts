@@ -1,6 +1,9 @@
 import { ApiError } from "@senly/errors";
-import type { Currency } from "@senly/shared";
-import { CheckoutSessionStatus } from "@senly/shared";
+import {
+	CheckoutSessionStatus,
+	type Currency,
+	parseCurrency,
+} from "@senly/shared";
 
 import { createCheckoutSessionForVisitor } from "@/core/checkout/visitor-session";
 import { nowUnix, realClock } from "@/core/context/clock";
@@ -28,6 +31,7 @@ export const paymentLinkResponse = (
 	id: addPrefix("payment_links", row.id),
 	object: "payment_link",
 	mode: row.mode as PaymentLinkMode,
+	currency: parseCurrency(row.currency),
 	active: row.active,
 	token: row.public_token,
 	url: row.url,

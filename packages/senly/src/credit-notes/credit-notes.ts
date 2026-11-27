@@ -22,6 +22,11 @@ import {
 	lockInvoiceForBalance,
 } from "@/core/customer-balance";
 import { createCursorPager } from "@/core/db/adapters/internal/pagination";
+import {
+	hydrateReporting,
+	hydrateReportingMap,
+	type ReportingValue,
+} from "@/core/db/adapters/internal/responses/reporting";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
@@ -102,7 +107,10 @@ const REFUND_REASON_BY_CREDIT_NOTE_REASON: Record<
 	[CreditNoteReason.OTHER]: RefundReason.OTHER,
 };
 
-export const creditNoteResponse = (row: DbCreditNote): CreditNoteResponse => ({
+export const creditNoteResponse = (
+	row: DbCreditNote,
+	reporting: ReportingValue | null = null,
+): CreditNoteResponse => ({
 	id: addPrefix("credit_notes", row.id),
 	object: "credit_note",
 	number: row.number,
@@ -118,6 +126,7 @@ export const creditNoteResponse = (row: DbCreditNote): CreditNoteResponse => ({
 	refund_id: row.refund_id ? addPrefix("refunds", row.refund_id) : null,
 	memo: row.memo ?? null,
 	metadata: (row.metadata ?? {}) as Metadata,
+	reporting,
 	voided_at: row.voided_at ? Math.floor(row.voided_at.getTime() / 1000) : null,
 	created_at: Math.floor(row.created_at.getTime() / 1000),
 	updated_at: Math.floor(row.updated_at.getTime() / 1000),
@@ -140,7 +149,7 @@ const findIssuedCreditNotes = async (adapter: DBAdapter, invoiceId: string) =>
 			{ field: "invoice_id", value: stripPrefix(invoiceId) },
 			{ field: "status", value: CreditNoteStatus.ISSUED },
 		])
-	).map(creditNoteResponse);
+	).map((row) => creditNoteResponse(row));
 
 export const findCreditNote = async (
 	adapter: DBAdapter,
@@ -149,7 +158,11 @@ export const findCreditNote = async (
 	const row = await getAdapterOperations(adapter).findOne("credit_notes", [
 		{ field: "id", value: stripPrefix(id) },
 	]);
-	return row ? creditNoteResponse(row) : null;
+	if (!row) return null;
+	return creditNoteResponse(
+		row,
+		await hydrateReporting(adapter, "credit_note", row.id),
+	);
 };
 
 export const listCreditNotes = async (
@@ -176,9 +189,16 @@ export const listCreditNotes = async (
 		startingAfter: input.startingAfter && stripPrefix(input.startingAfter),
 		endingBefore: input.endingBefore && stripPrefix(input.endingBefore),
 	});
+	const reportingMap = await hydrateReportingMap(
+		adapter,
+		"credit_note",
+		rows.map((row) => row.id),
+	);
 	return {
 		object: "list",
-		data: rows.map(creditNoteResponse),
+		data: rows.map((row) =>
+			creditNoteResponse(row, reportingMap.get(row.id) ?? null),
+		),
 		has_more: hasMore,
 		url: "/credit_notes",
 	};
@@ -191,7 +211,11 @@ export const findCreditNoteByRefund = async (
 	const row = await getAdapterOperations(adapter).findOne("credit_notes", [
 		{ field: "refund_id", value: stripPrefix(refundId) },
 	]);
-	return row ? creditNoteResponse(row) : null;
+	if (!row) return null;
+	return creditNoteResponse(
+		row,
+		await hydrateReporting(adapter, "credit_note", row.id),
+	);
 };
 
 interface InvoiceCreditRoom {
@@ -823,8 +847,9 @@ export const voidCreditNote = async (
 				{ status: CreditNoteStatus.VOID, voided_at: now() },
 			);
 			if (!voided) throw notVoidable(existing, "it is already void.");
-			const before = creditNoteResponse(existing);
-			const creditNote = creditNoteResponse(voided);
+			const reporting = await hydrateReporting(adapter, "credit_note", id);
+			const before = creditNoteResponse(existing, reporting);
+			const creditNote = creditNoteResponse(voided, reporting);
 			const invoice = await internalAdapter.findInvoiceById(locked.id);
 			if (!invoice) throw new Error(`Invoice ${locked.id} not found`);
 			events.unshift(

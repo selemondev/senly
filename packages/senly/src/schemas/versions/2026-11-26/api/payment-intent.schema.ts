@@ -9,11 +9,9 @@ import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
-import {
-	PUBLISHED_CURRENCY,
-	publishedCurrencySchema,
-} from "./published-currency";
+import { publishedCurrencySchema } from "./published-currency";
 import { publishedProviderSchema } from "./published-provider";
+import { reportingValueSchema } from "./reporting.schema";
 
 const PaymentProviderSchema = publishedProviderSchema;
 const PaymentIntentStatusSchema = z.enum(PaymentIntentStatus);
@@ -138,7 +136,7 @@ export const confirmPaymentMethodSchema = z.union([
 
 export const paymentIntentCreateRequestSchema = z.object({
 	amount: z.number().int().positive(),
-	currency: publishedCurrencySchema.default(PUBLISHED_CURRENCY),
+	currency: publishedCurrencySchema,
 	phone_number: PhoneNumberSchema.optional(),
 	customer_id: CustomerIdSchema,
 	provider: PaymentProviderSchema.optional(),
@@ -208,6 +206,7 @@ export const paymentIntentResponseSchema = z.object({
 	invoice_id: InvoiceIdSchema.nullable(),
 	mode: ObjectModeSchema,
 	test_clock_id: TestClockIdSchema.nullable(),
+	reporting: reportingValueSchema.nullable(),
 	metadata: MetadataSchema,
 	created_at: TimestampSchema,
 	updated_at: TimestampSchema.nullable(),

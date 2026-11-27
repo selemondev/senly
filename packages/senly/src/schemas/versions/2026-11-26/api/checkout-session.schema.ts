@@ -13,6 +13,7 @@ import {
 	checkoutSessionLineItemCreateRequestSchema,
 	checkoutSessionLineItemResponseSchema,
 } from "./checkout-session-line-items.schema";
+import { publishedCurrencySchema } from "./published-currency";
 
 const MetadataSchema = metadataSchema;
 const RedirectPathSchema = z
@@ -54,6 +55,7 @@ const CheckoutSessionIdRequestSchema = z.object({
 export const CheckoutSessionCreateRequestSchema = z
 	.object({
 		mode: CheckoutSessionModeSchema,
+		currency: publishedCurrencySchema.optional(),
 		customer_id: CustomerIdSchema.optional(),
 		customer_email: z.email().max(255).optional(),
 		customer_name: z.string().trim().min(1).max(255).optional(),
@@ -105,6 +107,7 @@ export const CheckoutSessionResponseSchema = z.object({
 	id: CheckoutSessionIdSchema,
 	object: z.literal("checkout_session"),
 	mode: CheckoutSessionModeSchema,
+	currency: publishedCurrencySchema,
 	customer_id: CustomerIdSchema,
 	customer_email: z.email(),
 	public_token: z.string().nullable(),
@@ -212,7 +215,8 @@ export const CheckoutSessionPublicResponseSchema =
 					code: z.string(),
 					name: z.string().nullable(),
 					type: z.enum(["PERCENTAGE", "FIXED_AMOUNT"]),
-					value: z.number(),
+					percent_off: z.number().nullable(),
+					amount_off: z.number().int().nullable(),
 					amount: z
 						.number()
 						.int()
@@ -229,7 +233,8 @@ export const CheckoutSessionPublicResponseSchema =
 				code: z.string(),
 				name: z.string().nullable(),
 				type: z.enum(["PERCENTAGE", "FIXED_AMOUNT"]),
-				value: z.number(),
+				percent_off: z.number().nullable(),
+				amount_off: z.number().int().nullable(),
 			})
 			.nullable()
 			.describe("The first discount applied to the session, or null."),

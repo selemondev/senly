@@ -53,6 +53,8 @@ import {
 	customerListSchema,
 	customerRetrieveSchema,
 	customerUpdateSchema,
+	PUBLISHED_CURRENCIES,
+	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import { canApplySubscriptionEvent } from "@/core/subscriptions/lifecycle";
 import { canonicalTimeZone } from "@/core/subscriptions/zoned-time";
@@ -115,9 +117,11 @@ const customerResponseSchema: BetterCallOpenAPISchema = {
 			nullable: true,
 			description: "The test clock the customer is on, or null for real time",
 		},
-		balance: {
-			type: "integer",
-			description: "Credit the customer holds, in minor units",
+		balances: {
+			type: "object",
+			additionalProperties: { type: "integer" },
+			description:
+				"Credit the customer holds per ISO currency code, in minor units",
 		},
 		deleted: {
 			type: "boolean",
@@ -149,7 +153,7 @@ const customerResponseSchema: BetterCallOpenAPISchema = {
 		"first_name",
 		"default_payment_method",
 		"external_id",
-		"balance",
+		"balances",
 		"deleted",
 		"deleted_at",
 		"created_at",
@@ -239,7 +243,7 @@ const customerExample = {
 	account_reference: "ACC-7KQ4M2XD",
 	default_payment_method: null,
 	test_clock_id: null,
-	balance: 5000,
+	balances: { [PUBLISHED_CURRENCY]: 5000 },
 	deleted: false,
 	deleted_at: null,
 	metadata: {
@@ -1556,6 +1560,16 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 							},
 						},
 						{
+							name: "currency",
+							in: "query",
+							required: false,
+							schema: {
+								type: "string",
+								enum: [...PUBLISHED_CURRENCIES],
+								description: "Filter balance_gt to a single currency.",
+							},
+						},
+						{
 							name: "test_clock_id",
 							in: "query",
 							required: false,
@@ -1635,6 +1649,7 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 				phone_number,
 				external_id,
 				balance_gt,
+				currency,
 				test_clock_id,
 			} = ctx.query;
 
@@ -1648,6 +1663,7 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 						phone_number,
 						external_id,
 						balance_gt,
+						currency,
 						test_clock_id,
 					},
 				);
