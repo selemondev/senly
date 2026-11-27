@@ -55,4 +55,27 @@ describe("error logs for public checkout routes", () => {
 			"POST /checkout/sessions/public/:token/pay",
 		);
 	});
+
+	test("a 500 on POST /checkout/sessions/public/:token/currency logs the route template and never the token", async () => {
+		logged.length = 0;
+		const response = await handler(
+			new Request(`${BASE}/checkout/sessions/public/${TOKEN}/currency`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ currency: "USD" }),
+			}),
+		);
+
+		expect(response.status).toBe(500);
+		expect(logged.length).toBeGreaterThan(0);
+		const lines = logged.map((args) =>
+			JSON.stringify(args, (_key, value) =>
+				value instanceof Error ? `${value.message} ${value.stack}` : value,
+			),
+		);
+		expect(lines.some((line) => line.includes(TOKEN))).toBe(false);
+		expect(lines.join("\n")).toContain(
+			"POST /checkout/sessions/public/:token/currency",
+		);
+	});
 });

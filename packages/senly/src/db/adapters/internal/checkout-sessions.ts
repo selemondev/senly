@@ -2,6 +2,10 @@ import { ApiError } from "@senly/errors";
 import type { CheckoutSessionMode, Currency } from "@senly/shared";
 import { CheckoutSessionStatus } from "@senly/shared";
 
+import {
+	computeCheckoutAlternateCurrencies,
+	withCheckoutDaysUntilDue,
+} from "@/core/checkout/alternate-currencies";
 import { withCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { withCheckoutEntitledBenefits } from "@/core/checkout/entitled-benefits";
 import { withSupersededPaymentIntent } from "@/core/checkout/superseded-payment-intents";
@@ -70,6 +74,7 @@ export const createCheckoutSessionsMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, CheckoutSessionsMethodKeys> => {
 	const {
+		adapter,
 		create,
 		cursorPage,
 		customerTestClockId,
@@ -81,6 +86,16 @@ export const createCheckoutSessionsMethods = (
 		removeMany,
 		update,
 	} = ctx;
+
+	const hydrateSession = async (
+		session: Parameters<typeof checkoutSessionResponse>[0],
+		lineItems: DbCheckoutSessionLineItem[],
+	) =>
+		checkoutSessionResponse(
+			session,
+			lineItems,
+			await computeCheckoutAlternateCurrencies(adapter, session, lineItems),
+		);
 
 	return {
 		findAgentOrderByCheckoutSessionId: async (checkoutSessionId) => {
@@ -103,6 +118,7 @@ export const createCheckoutSessionsMethods = (
 			payment_method_id?: string;
 			metadata?: Metadata;
 			trial_period_days?: number;
+			days_until_due?: number;
 			expires_in_minutes?: number;
 			allow_promotion_codes?: boolean;
 			discount_id?: string | null;
@@ -149,6 +165,7 @@ export const createCheckoutSessionsMethods = (
 				checkout_url: checkoutUrl,
 				expires_at,
 				metadata: session.metadata ?? {},
+				internal_metadata: withCheckoutDaysUntilDue({}, session.days_until_due),
 				trial_period_days: session.trial_period_days ?? null,
 				allow_promotion_codes: session.allow_promotion_codes ?? false,
 				discount_id: session.discount_id
@@ -176,7 +193,7 @@ export const createCheckoutSessionsMethods = (
 				createdLineItems.push(lineItem);
 			}
 
-			return checkoutSessionResponse(result, createdLineItems);
+			return hydrateSession(result, createdLineItems);
 		},
 
 		findCheckoutSessionById: async (sessionId) => {
@@ -184,10 +201,7 @@ export const createCheckoutSessionsMethods = (
 				{ field: "id", value: sessionId },
 			]);
 			if (!result) return null;
-			return checkoutSessionResponse(
-				result,
-				await findCheckoutLineItems([result.id]),
-			);
+			return hydrateSession(result, await findCheckoutLineItems([result.id]));
 		},
 
 		findCheckoutSessionInternalMetadata: async (sessionId) => {
@@ -205,7 +219,7 @@ export const createCheckoutSessionsMethods = (
 
 			const lineItems = await findCheckoutLineItems([result.id]);
 
-			return checkoutSessionResponse(result, lineItems);
+			return hydrateSession(result, lineItems);
 		},
 
 		findCheckoutSessionByAgentOrderId: async (agentOrderId) => {
@@ -216,7 +230,7 @@ export const createCheckoutSessionsMethods = (
 
 			const lineItems = await findCheckoutLineItems([result.id]);
 
-			return checkoutSessionResponse(result, lineItems);
+			return hydrateSession(result, lineItems);
 		},
 
 		findCheckoutSessionByPublicToken: async (publicToken) => {
@@ -227,7 +241,7 @@ export const createCheckoutSessionsMethods = (
 
 			const lineItems = await findCheckoutLineItems([result.id]);
 
-			return checkoutSessionResponse(result, lineItems);
+			return hydrateSession(result, lineItems);
 		},
 
 		updateCheckoutSession: async (
@@ -263,7 +277,7 @@ export const createCheckoutSessionsMethods = (
 
 			const lineItems = await findCheckoutLineItems([sessionId]);
 
-			return checkoutSessionResponse(result, lineItems);
+			return hydrateSession(result, lineItems);
 		},
 
 		linkCheckoutSessionPaymentIntent: async (
@@ -272,6 +286,7 @@ export const createCheckoutSessionsMethods = (
 			expectedDiscountIds,
 			paymentIntentId,
 			chargeSnapshot,
+			expectedCurrency,
 		) => {
 			const current = await findOne("checkout_sessions", [
 				{ field: "id", value: sessionId },
@@ -281,37 +296,34 @@ export const createCheckoutSessionsMethods = (
 				internalMetadataOf(current),
 				chargeSnapshot,
 			);
-			const result = await update(
-				"checkout_sessions",
-				[
-					{ field: "id", value: sessionId },
-					{ field: "status", value: CheckoutSessionStatus.OPEN },
-					{ field: "payment_intent_id", value: expectedPaymentIntentId },
-					{
-						field: "discount_id",
-						value: expectedDiscountIds[0]
-							? stripPrefix(expectedDiscountIds[0])
-							: null,
-					},
-				],
+			const where: Where[] = [
+				{ field: "id", value: sessionId },
+				{ field: "status", value: CheckoutSessionStatus.OPEN },
+				{ field: "payment_intent_id", value: expectedPaymentIntentId },
 				{
-					payment_intent_id: paymentIntentId,
-					internal_metadata: expectedPaymentIntentId
-						? withSupersededPaymentIntent(
-								internalMetadata,
-								expectedPaymentIntentId,
-							)
-						: internalMetadata,
+					field: "discount_id",
+					value: expectedDiscountIds[0]
+						? stripPrefix(expectedDiscountIds[0])
+						: null,
 				},
-			);
+			];
+			if (expectedCurrency !== undefined) {
+				where.push({ field: "currency", value: expectedCurrency });
+			}
+			const result = await update("checkout_sessions", where, {
+				payment_intent_id: paymentIntentId,
+				internal_metadata: expectedPaymentIntentId
+					? withSupersededPaymentIntent(
+							internalMetadata,
+							expectedPaymentIntentId,
+						)
+					: internalMetadata,
+			});
 			if (!result || !sameDiscountStack(result, expectedDiscountIds)) {
 				return null;
 			}
 
-			return checkoutSessionResponse(
-				result,
-				await findCheckoutLineItems([result.id]),
-			);
+			return hydrateSession(result, await findCheckoutLineItems([result.id]));
 		},
 
 		priceCheckoutSessionLineItems: async (sessionId) => {
@@ -400,39 +412,38 @@ export const createCheckoutSessionsMethods = (
 
 			const lineItems = await findCheckoutLineItems([sessionId]);
 
-			return checkoutSessionResponse(result, lineItems);
+			return hydrateSession(result, lineItems);
 		},
 
 		completeOpenCheckoutSession: async (
 			sessionId: string,
 			completedAt: number,
 			expectedDiscountIds,
+			expectedCurrency,
 		) => {
-			const result = await update(
-				"checkout_sessions",
-				[
-					{ field: "id", value: sessionId },
-					{
-						field: "status",
-						value: COMPLETABLE_CHECKOUT_SESSION_STATUSES,
-						operator: "in",
-					},
-					...(expectedDiscountIds === undefined
-						? []
-						: [
-								{
-									field: "discount_id",
-									value: expectedDiscountIds[0]
-										? stripPrefix(expectedDiscountIds[0])
-										: null,
-								},
-							]),
-				],
+			const where: Where[] = [
+				{ field: "id", value: sessionId },
 				{
-					status: CheckoutSessionStatus.COMPLETE,
-					completed_at: new Date(completedAt * 1000),
+					field: "status",
+					value: COMPLETABLE_CHECKOUT_SESSION_STATUSES,
+					operator: "in",
 				},
-			);
+			];
+			if (expectedDiscountIds !== undefined) {
+				where.push({
+					field: "discount_id",
+					value: expectedDiscountIds[0]
+						? stripPrefix(expectedDiscountIds[0])
+						: null,
+				});
+			}
+			if (expectedCurrency !== undefined) {
+				where.push({ field: "currency", value: expectedCurrency });
+			}
+			const result = await update("checkout_sessions", where, {
+				status: CheckoutSessionStatus.COMPLETE,
+				completed_at: new Date(completedAt * 1000),
+			});
 
 			if (!result) return null;
 			if (
@@ -448,7 +459,7 @@ export const createCheckoutSessionsMethods = (
 
 			const lineItems = await findCheckoutLineItems([sessionId]);
 
-			return checkoutSessionResponse(result, lineItems);
+			return hydrateSession(result, lineItems);
 		},
 
 		recordCheckoutEntitledBenefits: async (sessionId, benefitIds) => {
@@ -505,8 +516,10 @@ export const createCheckoutSessionsMethods = (
 				{} as Record<string, DbCheckoutSessionLineItem[]>,
 			);
 
-			const data = results.map((session) =>
-				checkoutSessionResponse(session, lineItemsBySession[session.id] ?? []),
+			const data = await Promise.all(
+				results.map((session) =>
+					hydrateSession(session, lineItemsBySession[session.id] ?? []),
+				),
 			);
 
 			return {
@@ -538,10 +551,12 @@ export const createCheckoutSessionsMethods = (
 				lineItemsBySession.set(item.session_id, existing);
 			}
 
-			return sessions.map((session) => {
-				const items = lineItemsBySession.get(session.id) ?? [];
-				return checkoutSessionResponse(session, items);
-			});
+			return Promise.all(
+				sessions.map((session) => {
+					const items = lineItemsBySession.get(session.id) ?? [];
+					return hydrateSession(session, items);
+				}),
+			);
 		},
 
 		createCheckoutSessionLineItems: async (

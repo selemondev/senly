@@ -1,8 +1,10 @@
 import { ApiError } from "@senly/errors";
 import { parseCurrency } from "@senly/shared";
 
+import { readTrackedDiscountRedemptionIds } from "@/core/checkout/alternate-currencies";
 import { now, realClock } from "@/core/context/clock";
 import { priceInvoiceLines } from "@/core/db/adapters/internal/invoice-pricing";
+import { internalMetadataOf } from "@/core/db/adapters/internal/responses/billing";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
@@ -133,6 +135,34 @@ const notApplicable = (
 		...extra,
 	});
 
+const countOwnedRedemptions = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+	ownedRedemptionIds: readonly string[] | undefined,
+	filter: {
+		discountId: string;
+		customerId?: string;
+		discountCodeId?: string | null;
+	},
+): Promise<number> => {
+	if (!ownedRedemptionIds || ownedRedemptionIds.length === 0) return 0;
+	const { count } = getAdapterOperations(adapter);
+	const rawIds = ownedRedemptionIds.map(stripPrefix);
+	const where = [
+		{ field: "id", value: rawIds, operator: "in" as const },
+		{ field: "discount_id", value: stripPrefix(filter.discountId) },
+	];
+	if (filter.customerId !== undefined) {
+		where.push({ field: "customer_id", value: stripPrefix(filter.customerId) });
+	}
+	if (filter.discountCodeId !== undefined && filter.discountCodeId !== null) {
+		where.push({
+			field: "discount_code_id",
+			value: stripPrefix(filter.discountCodeId),
+		});
+	}
+	return count("discount_redemptions", where);
+};
+
 export const resolveCheckoutDiscounts = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 	internalAdapter: InternalAdapter,
@@ -140,6 +170,7 @@ export const resolveCheckoutDiscounts = async (
 		discounts: readonly CheckoutDiscountInput[];
 		customer_id: string;
 		subscription_id?: string | null;
+		owned_redemption_ids?: readonly string[];
 		lines: readonly CheckoutSessionLineAmount[];
 		lineTax?: LineTaxCalculator;
 		stacking: DiscountStackingConfig;
@@ -159,19 +190,28 @@ export const resolveCheckoutDiscounts = async (
 				"DISCOUNT_INACTIVE",
 			);
 		}
+		const ownedForDiscount = await countOwnedRedemptions(
+			adapter,
+			input.owned_redemption_ids,
+			{
+				discountId: discount.id,
+				customerId: input.customer_id,
+			},
+		);
 		try {
 			await assertDiscountAttachable(
 				internalAdapter,
 				{
 					...discount,
 					times_redeemed:
-						discount.times_redeemed +
+						Math.max(0, discount.times_redeemed - ownedForDiscount) +
 						(await countDiscountTrialHolders(adapter, discount.id, {
 							exceptSubscriptionId: input.subscription_id,
 						})),
 				},
 				input.customer_id,
 				{
+					ownedRedemptions: ownedForDiscount,
 					customerTrialHolds: await countDiscountTrialHolders(
 						adapter,
 						discount.id,
@@ -194,11 +234,23 @@ export const resolveCheckoutDiscounts = async (
 			const code = await findOne("discount_codes", [
 				{ field: "id", value: codeId },
 			]);
+			const ownedForCode = await countOwnedRedemptions(
+				adapter,
+				input.owned_redemption_ids,
+				{
+					discountId: discount.id,
+					customerId: input.customer_id,
+					discountCodeId: codeId,
+				},
+			);
 			if (
 				!code ||
-				(await count("discount_redemptions", [
-					{ field: "discount_code_id", value: codeId },
-				])) +
+				Math.max(
+					0,
+					(await count("discount_redemptions", [
+						{ field: "discount_code_id", value: codeId },
+					])) - ownedForCode,
+				) +
 					(await countCodeTrialHolders(
 						adapter,
 						discount.id,
@@ -283,6 +335,7 @@ export const claimCheckoutDiscount = async (
 		discount_id: string;
 		customer_id: string;
 		discount_code_id?: string | null;
+		owned_redemption_ids?: readonly string[];
 	},
 ): Promise<boolean> => {
 	const { findOne, update, count } = getAdapterOperations(adapter);
@@ -306,13 +359,25 @@ export const claimCheckoutDiscount = async (
 			[{ field: "id", value: codeId }],
 			{ updated_at: realClock.now() },
 		);
+		const ownedForCode = await countOwnedRedemptions(
+			adapter,
+			input.owned_redemption_ids,
+			{
+				discountId,
+				customerId,
+				discountCodeId: codeId,
+			},
+		);
 		if (
 			!code ||
 			code.discount_id !== discountId ||
 			(code.customer_id !== null && code.customer_id !== customerId) ||
-			(await count("discount_redemptions", [
-				{ field: "discount_code_id", value: codeId },
-			])) +
+			Math.max(
+				0,
+				(await count("discount_redemptions", [
+					{ field: "discount_code_id", value: codeId },
+				])) - ownedForCode,
+			) +
 				(await countCodeTrialHolders(adapter, discountId, codeId)) >=
 				code.max_uses
 		) {
@@ -321,24 +386,38 @@ export const claimCheckoutDiscount = async (
 	}
 	const at = now();
 	if (discountAvailability(discount, at) !== "available") return false;
+	const ownedForDiscount = await countOwnedRedemptions(
+		adapter,
+		input.owned_redemption_ids,
+		{
+			discountId,
+			customerId,
+		},
+	);
 	if (
 		discount.max_uses !== null &&
 		discountAvailability(
 			discount,
 			at,
-			(await count("discount_redemptions", [
-				{ field: "discount_id", value: discountId },
-			])) + (await countDiscountTrialHolders(adapter, discountId)),
+			Math.max(
+				0,
+				(await count("discount_redemptions", [
+					{ field: "discount_id", value: discountId },
+				])) - ownedForDiscount,
+			) + (await countDiscountTrialHolders(adapter, discountId)),
 		) === "used_up"
 	) {
 		return false;
 	}
 	return !(
 		discount.max_uses_per_customer !== null &&
-		(await count("discount_redemptions", [
-			{ field: "discount_id", value: discountId },
-			{ field: "customer_id", value: customerId },
-		])) +
+		Math.max(
+			0,
+			(await count("discount_redemptions", [
+				{ field: "discount_id", value: discountId },
+				{ field: "customer_id", value: customerId },
+			])) - ownedForDiscount,
+		) +
 			(await countDiscountTrialHolders(adapter, discountId, { customerId })) >=
 			discount.max_uses_per_customer
 	);
@@ -355,25 +434,53 @@ export const recordCheckoutDiscountRedemption = async (
 		discount_code_id?: string | null;
 	},
 ): Promise<void> => {
-	const { create, findOne } = getAdapterOperations(adapter);
+	const { create, findMany, findOne, update } = getAdapterOperations(adapter);
 	const session = await findOne("checkout_sessions", [
 		{ field: "id", value: stripPrefix(input.checkout_session_id) },
 	]);
 	if (!session) {
 		throw new Error(`Checkout session ${input.checkout_session_id} not found`);
 	}
+	const rawDiscountId = stripPrefix(input.discount_id);
+	const rawCustomerId = stripPrefix(input.customer_id);
+	const rawSubscriptionId = input.subscription_id
+		? stripPrefix(input.subscription_id)
+		: null;
+	const rawDiscountCodeId = input.discount_code_id
+		? stripPrefix(input.discount_code_id)
+		: null;
+	const ownedIds = readTrackedDiscountRedemptionIds(
+		internalMetadataOf(session),
+	);
+	if (ownedIds.length > 0) {
+		const existingOwned = await findMany(
+			"discount_redemptions",
+			[
+				{ field: "id", value: ownedIds, operator: "in" },
+				{ field: "discount_id", value: rawDiscountId },
+				{ field: "customer_id", value: rawCustomerId },
+			],
+			{ limit: 1 },
+		);
+		const owned = existingOwned[0];
+		if (owned) {
+			await update("discount_redemptions", [{ field: "id", value: owned.id }], {
+				subscription_id: rawSubscriptionId,
+				discount_amount: input.discount_amount,
+				currency: session.currency,
+				discount_code_id: rawDiscountCodeId ?? owned.discount_code_id,
+			});
+			return;
+		}
+	}
 	await create("discount_redemptions", {
-		discount_id: stripPrefix(input.discount_id),
-		customer_id: stripPrefix(input.customer_id),
+		discount_id: rawDiscountId,
+		customer_id: rawCustomerId,
 		invoice_id: null,
-		subscription_id: input.subscription_id
-			? stripPrefix(input.subscription_id)
-			: null,
+		subscription_id: rawSubscriptionId,
 		discount_amount: input.discount_amount,
 		currency: session.currency,
-		discount_code_id: input.discount_code_id
-			? stripPrefix(input.discount_code_id)
-			: null,
+		discount_code_id: rawDiscountCodeId,
 	});
 };
 

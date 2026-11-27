@@ -238,6 +238,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	PRICE_TYPE_MISMATCH:
 		"Agent commerce does not support mixed one-time and recurring quote items",
 	CURRENCY_MISMATCH: "Agent commerce line items must share the same currency",
+	CURRENCY_SWITCH_LIMIT_EXCEEDED:
+		"This checkout session has reached the maximum number of currency switches",
 	AGENT_COMMERCE_MODE_NOT_SUPPORTED:
 		"Agent commerce currently supports one-time payment orders only",
 	AGENT_IDENTITY_NOT_FOUND: "Agent identity not found",
