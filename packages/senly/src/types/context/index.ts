@@ -398,6 +398,7 @@ export interface PaymentReceiptRecord {
 
 export type PaymentReceiptReviewReason =
 	| "unverified"
+	| "low_value"
 	| "settled_transfer_missing";
 
 export type PaymentAttemptFlow =
@@ -490,6 +491,7 @@ export interface PaymentReceiptInsert {
 	asset_amount: string;
 	simulated?: boolean;
 	status?: PaymentReceiptStatus;
+	review_reason?: string | null;
 }
 
 export type PaymentAttemptInsert = Pick<
@@ -559,6 +561,7 @@ export type PaymentAttemptStatusChange = Pick<PaymentAttemptRecord, "status"> &
 			| "hint_reference"
 			| "hint_checked_at"
 			| "receipt_id"
+			| "asset_amount_received"
 			| "next_action"
 			| "last_error"
 			| "raw"
@@ -2446,8 +2449,15 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	listReservedPaymentAttemptMatchKeysForGroup(
 		group_id: string,
 	): Promise<PaymentAttemptMatchKeyRecord[]>;
+	listPaymentAttemptMatchKeysForGroup(
+		group_id: string,
+	): Promise<PaymentAttemptMatchKeyRecord[]>;
 	releasePaymentAttemptMatchKeys(
 		attempt_id: string,
+		release: { released_at: Date; quarantine_until: Date },
+	): Promise<number>;
+	releasePaymentAttemptMatchKeyById(
+		id: string,
 		release: { released_at: Date; quarantine_until: Date },
 	): Promise<number>;
 	freePaymentAttemptMatchKeys(group_id: string, now: Date): Promise<number>;
@@ -2517,7 +2527,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			payer_middle_name?: string | null;
 			payer_last_name?: string | null;
 			settled_at?: Date;
+			settled_amount?: number;
 			status?: PaymentReceiptStatus;
+			review_reason?: string | null;
 		},
 	): Promise<PaymentReceiptRecord>;
 	lockPaymentReceiptByProviderTransactionId(

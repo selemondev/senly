@@ -197,6 +197,7 @@ const toTransferFact = (
 			source: input.source,
 			sources: input.sources,
 			blockId: transfer.blockId,
+			eventIndex: transfer.eventIndex,
 		},
 		network: transfer.network,
 		assetId: transfer.assetId,

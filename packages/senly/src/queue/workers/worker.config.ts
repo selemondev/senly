@@ -198,6 +198,7 @@ import { reportLedgerConservation } from "./ledger-conservation-log";
 import {
 	handleAttemptCheck,
 	handleAttemptExpire,
+	handleAttemptRemainder,
 	handleAttemptSend,
 	handleAttemptSweep,
 	handleNetworkCheck,
@@ -1293,6 +1294,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						return handleAttemptCheck(job.data.data, neutralDeps);
 					case "attempt_expire":
 						return handleAttemptExpire(job.data.data, neutralDeps);
+					case "attempt_remainder":
+						return handleAttemptRemainder(job.data.data, neutralDeps);
 					case "attempt_sweep":
 						return handleAttemptSweep(
 							internalAdapter,

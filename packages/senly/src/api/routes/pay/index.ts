@@ -53,6 +53,7 @@ import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt"
 import { filterBuyerPaymentOptions } from "@/core/payments/observe/network-availability";
 import { paymentLines } from "@/core/payments/payment-line";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
+import { scheduleAttemptExpireJob } from "@/core/queue/queues/jobs";
 import type {
 	BuyerReportTransactionRequest,
 	InvoiceResponse,
@@ -1131,6 +1132,26 @@ export const startInvoiceTokenPayment = async (
 					: undefined,
 			},
 		);
+	} else if (
+		attempt.route.flow === "PAYER_TRANSFER" &&
+		confirmedPaymentIntent.latest_attempt
+	) {
+		const payQueues = queues ?? ctx.context.internalQueues;
+		if (payQueues) {
+			const storedAttempt = await internalAdapter.findPaymentAttempt(
+				confirmedPaymentIntent.latest_attempt.id,
+			);
+			if (storedAttempt?.watch_until) {
+				await scheduleAttemptExpireJob(
+					payQueues,
+					{
+						attempt_id: storedAttempt.id,
+						network: storedAttempt.network,
+					},
+					storedAttempt.watch_until,
+				);
+			}
+		}
 	}
 
 	await runPostCommitEffects(ctx, {

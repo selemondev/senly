@@ -68,8 +68,8 @@ export const STABLECOIN_HIGH_VALUE_FROM = 1_000_000_000n;
 const DEFAULT_TRANSFER_WINDOW: PayerTransferWindow = Object.freeze({
 	expiresAfterMs: 15 * 60_000,
 	minExpiresAfterMs: 5 * 60_000,
-	watchGraceMs: 45 * 60_000,
-	minWatchGraceMs: 15 * 60_000,
+	watchGraceMs: 60 * 60_000,
+	minWatchGraceMs: 10 * 60_000,
 });
 
 const evmAsset = (
@@ -135,7 +135,10 @@ const evmNetwork = (
 			(spec.id === "ethereum" || spec.id === "ethereum-sepolia"
 				? DEFAULT_STALL_AFTER_SECONDS
 				: L2_STALL_AFTER_SECONDS),
-		window: DEFAULT_TRANSFER_WINDOW,
+		window: Object.freeze({
+			...DEFAULT_TRANSFER_WINDOW,
+			finalityBoundMs: spec.expected_wait_seconds.max * 1000,
+		}),
 		source: pin.source,
 		checked: pin.checked,
 		assets: Object.freeze(
