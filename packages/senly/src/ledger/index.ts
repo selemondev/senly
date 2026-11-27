@@ -1,10 +1,13 @@
 export {
 	type DeferredScope,
+	invoiceOutstandingVat,
 	invoiceReceivable,
 	postCreditNoteReduction,
 	postCreditNoteReductionVoided,
+	postCreditNoteVatAdjustment,
 	postInvoiceFinalized,
 	postInvoiceVoided,
+	postVatBadDebtRelief,
 	recognizeDueRevenue,
 	withDeferredFirst,
 	withRoundingRestored,
@@ -51,6 +54,7 @@ export {
 	balanceFundedPosting,
 	balanceReturnedPosting,
 	creditNoteCreditedPosting,
+	creditNoteVatAdjustmentPosting,
 	creditNoteVoidedPosting,
 	creditsDebitedPosting,
 	creditsGrantedPosting,
@@ -64,6 +68,7 @@ export {
 	prorationCreditedPosting,
 	refundReclaimedPosting,
 	refundSettledPosting,
+	vatBadDebtReliefPosting,
 } from "./postings";
 export {
 	calculateLineTax,
@@ -78,6 +83,7 @@ export {
 	parseVatBasis,
 	productTaxAmount,
 	refundTaxPortion,
+	resolveVatBasis,
 	VAT_BASES,
 	type VatBasis,
 	type VatCollectionAccount,

@@ -33,6 +33,7 @@ import {
 import { addPrefix } from "@/core/db/utils";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import { postInvoiceFinalized, postInvoiceVoided } from "@/core/ledger/accrual";
+import { parseVatBasis } from "@/core/ledger/tax-allocation";
 import type { InvoiceCreateRequest } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
@@ -416,6 +417,8 @@ export const createInvoicesMethods = (
 							id: result.id,
 							currency: result.currency,
 							subscription_id: result.subscription_id ?? null,
+							tax: Number(result.tax),
+							vat_basis: parseVatBasis(result.vat_basis),
 						},
 						finalizedAt,
 					);
@@ -529,6 +532,7 @@ export const createInvoicesMethods = (
 					await postInvoiceVoided(adapter, {
 						id: result.id,
 						currency: result.currency,
+						vat_basis: parseVatBasis(result.vat_basis),
 					});
 					const voidedLines = await findAll("invoice_line_items", [
 						{ field: "invoice_id", value: result.id },

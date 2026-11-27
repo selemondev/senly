@@ -203,6 +203,7 @@ const IDS: CheckId[] = [
 	"instanceMode",
 	"providerReport",
 	"receipts",
+	"vatBasis",
 	"tunnel",
 	"route",
 ];
@@ -266,7 +267,7 @@ describe("doctor", () => {
 		expect(text).toContain("Fix: add SENLY_WEBHOOK_SECRET to .env");
 		expect(text).toMatch(/[✓+] Runtime\s+/);
 		expect(text).toMatch(/! Routes\s+/);
-		expect(text).toMatch(/\d+ of 17 checks failed\./);
+		expect(text).toMatch(/\d+ of 18 checks failed\./);
 	});
 
 	it("writes the check document on stdout and the failure on stderr", async () => {
@@ -299,7 +300,7 @@ describe("doctor", () => {
 			reason: "checks_failed",
 			data: { outcome: "failed" },
 		});
-		expect(failure.message).toMatch(/^\d+ of 17 checks failed\./);
+		expect(failure.message).toMatch(/^\d+ of 18 checks failed\./);
 	});
 
 	it("fails on an op:// reference in an env file without printing it", async () => {
@@ -1628,6 +1629,134 @@ describe("doctor", () => {
 			expect(check.message).toContain("status 503");
 			expect(check.message).toContain("Tunnel state unknown: the app has no");
 			expect(check.fix).toContain("when Cloudflare is reachable");
+		});
+	});
+
+	it("warns on vatBasis when tax.vatBasis is absent with finalized invoices or when both bases are open, and fails on invalid finalized vat_basis", async () => {
+		const base = emptyPostgres();
+		const invoicesColumn = {
+			table_name: "invoices",
+			column_name: "vat_basis",
+			data_type: "character varying",
+			udt_name: "varchar",
+			character_maximum_length: 16,
+			numeric_precision: null,
+			numeric_scale: null,
+			datetime_precision: null,
+			is_nullable: "YES",
+			column_default: null,
+		};
+		const makeDb = (counts: {
+			finalized_count: number;
+			invalid_finalized_count: number;
+			open_cash_count: number;
+			open_accrual_count: number;
+			any_cash_count: number;
+		}): Database => {
+			const query: QueryFn = async (sql, params) => {
+				if (sql.includes("from information_schema.columns")) {
+					return { rows: [invoicesColumn] };
+				}
+				if (sql.includes("AS invalid_finalized_count")) {
+					return { rows: [counts] };
+				}
+				return base.query(sql, params);
+			};
+			return {
+				...base,
+				query,
+				withConnection: (fn) => fn(query),
+			};
+		};
+
+		await billing(`{ database: {} }`);
+		const implicitChecks = await runChecks({
+			cwd: dir,
+			deps: {
+				openDatabase: async () =>
+					makeDb({
+						finalized_count: 2,
+						invalid_finalized_count: 0,
+						open_cash_count: 2,
+						open_accrual_count: 0,
+						any_cash_count: 2,
+					}),
+			},
+		});
+		expect(byId(implicitChecks, "vatBasis")).toMatchObject({
+			status: "warn",
+			findings: [
+				expect.objectContaining({
+					code: "vat_basis_implicit",
+					status: "warn",
+				}),
+			],
+		});
+		expect(byId(implicitChecks, "vatBasis").message).toContain("'cash'");
+
+		await billing(`{ database: {}, tax: { vatBasis: "accrual" } }`);
+		const mixedChecks = await runChecks({
+			cwd: dir,
+			deps: {
+				openDatabase: async () =>
+					makeDb({
+						finalized_count: 3,
+						invalid_finalized_count: 0,
+						open_cash_count: 1,
+						open_accrual_count: 2,
+						any_cash_count: 1,
+					}),
+			},
+		});
+		expect(byId(mixedChecks, "vatBasis")).toMatchObject({
+			status: "warn",
+			findings: [
+				expect.objectContaining({
+					code: "mixed_open_vat_bases",
+					status: "warn",
+				}),
+			],
+		});
+
+		const invalidChecks = await runChecks({
+			cwd: dir,
+			deps: {
+				openDatabase: async () =>
+					makeDb({
+						finalized_count: 1,
+						invalid_finalized_count: 1,
+						open_cash_count: 0,
+						open_accrual_count: 0,
+						any_cash_count: 0,
+					}),
+			},
+		});
+		expect(byId(invalidChecks, "vatBasis")).toMatchObject({
+			status: "fail",
+			findings: [
+				expect.objectContaining({
+					code: "invalid_invoice_vat_basis",
+					status: "fail",
+				}),
+			],
+		});
+
+		const cleanChecks = await runChecks({
+			cwd: dir,
+			deps: {
+				openDatabase: async () =>
+					makeDb({
+						finalized_count: 2,
+						invalid_finalized_count: 0,
+						open_cash_count: 0,
+						open_accrual_count: 2,
+						any_cash_count: 0,
+					}),
+			},
+		});
+		expect(byId(cleanChecks, "vatBasis")).toMatchObject({
+			status: "pass",
+			message: "Configured as 'accrual'",
 		});
 	});
 

@@ -7,7 +7,10 @@ import { auditLogResponseSchema } from "../audit-log.schema";
 import { CheckoutSessionResponseSchema } from "../checkout-session.schema";
 import { EventResponseSchema } from "../event.schema";
 import { invoiceItemsResponseSchema } from "../invoice-items.schema";
-import { invoiceResponseSchema } from "../invoice.schema";
+import {
+	invoiceResponseSchema,
+	vatBadDebtReliefResponseSchema,
+} from "../invoice.schema";
 import { ledgerFindingResponseSchema } from "../ledger-finding.schema";
 import { paymentLinkResponseSchema } from "../payment-link.schema";
 import { subscriptionResponseSchema } from "../subscription.schema";
@@ -78,6 +81,10 @@ export const billingEventDataSchemas = {
 	}),
 	[EventsEnum.INVOICE_VOIDED]: invoiceData,
 	[EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE]: invoiceData,
+	[EventsEnum.INVOICE_VAT_RELIEF_RECORDED]: z.object({
+		invoice: invoiceResponseSchema,
+		vat_bad_debt_relief: vatBadDebtReliefResponseSchema,
+	}),
 	[EventsEnum.INVOICE_SENT]: invoiceData,
 	[EventsEnum.INVOICE_UPCOMING]: z.object({
 		subscription: subscriptionResponseSchema,

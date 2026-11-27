@@ -32,6 +32,7 @@ import {
 	postCreditNoteReduction,
 	postCreditNoteReductionVoided,
 } from "@/core/ledger/accrual";
+import { parseVatBasis } from "@/core/ledger/tax-allocation";
 import {
 	isOnAmountStep,
 	providerAmountStep,
@@ -569,6 +570,7 @@ export const createCreditNote = async (
 					amount: amounts.amount,
 					tax: amounts.tax,
 					currency: row.currency,
+					vat_basis: parseVatBasis(locked.vat_basis),
 				});
 			} else if (request.outcome === CreditNoteOutcome.CUSTOMER_BALANCE) {
 				const movement = await creditBalance(
@@ -763,6 +765,7 @@ export const voidCreditNote = async (
 					amount: existing.amount,
 					tax: existing.tax,
 					currency: existing.currency,
+					vat_basis: parseVatBasis(locked.vat_basis),
 				});
 			} else {
 				const credited = await getAdapterOperations(adapter).findOne(

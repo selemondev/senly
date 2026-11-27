@@ -3,7 +3,10 @@ import type { Currency } from "@senly/shared";
 import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
-import { invoicePaymentTax } from "@/core/invoices/invoice-vat";
+import {
+	accrualRecoveryTaxPortion,
+	invoicePaymentTax,
+} from "@/core/invoices/invoice-vat";
 import { SETTLEABLE_INVOICE_STATUSES } from "@/core/invoices/settle-invoice";
 import {
 	captureTaxPortion,
@@ -21,18 +24,15 @@ import { ledgerNetwork } from "./ledger-network";
 import { providerAmountStep, quantizeToAmountStep } from "./money-scale";
 import { findPaymentTransactionId } from "./payment-transaction";
 
-const resolveCaptureTaxPortion = async (
+const resolveCaptureTax = async (
 	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	context: Pick<PaymentContext, "options" | "logger"> &
-		Partial<Pick<PaymentContext, "paymentRegistry">>,
+		Partial<Pick<PaymentContext, "paymentRegistry" | "vatBasis">>,
 	invoiceVatBasis: VatBasis | null = null,
-): Promise<number> => {
+): Promise<{ tax: number; hasRelief: boolean }> => {
 	if (!paymentIntent.invoice_id) {
-		if (getVatBasis(context.options) !== "cash") {
-			return 0;
-		}
 		const checkoutSession =
 			await internalAdapter.findCheckoutSessionByPaymentIntentId(
 				paymentIntent.id,
@@ -47,14 +47,17 @@ const resolveCaptureTaxPortion = async (
 			stripPrefix(agentOrder.payment_intent_id ?? "") ===
 				stripPrefix(paymentIntent.id)
 		) {
-			return captureTaxPortion({
-				gross: paymentIntent.amount,
-				invoiceTotal: agentOrder.total_amount,
-				invoiceTax: agentOrder.line_items.reduce(
-					(sum, lineItem) => sum + lineItem.tax_amount,
-					0,
-				),
-			});
+			return {
+				tax: captureTaxPortion({
+					gross: paymentIntent.amount,
+					invoiceTotal: agentOrder.total_amount,
+					invoiceTax: agentOrder.line_items.reduce(
+						(sum, lineItem) => sum + lineItem.tax_amount,
+						0,
+					),
+				}),
+				hasRelief: false,
+			};
 		}
 		const chargeSnapshot = checkoutSession
 			? readCheckoutChargeSnapshot(
@@ -65,21 +68,23 @@ const resolveCaptureTaxPortion = async (
 				)
 			: null;
 		if (chargeSnapshot) {
-			return captureTaxPortion({
-				gross: paymentIntent.amount,
-				invoiceTotal: chargeSnapshot.net_amount + chargeSnapshot.tax_amount,
-				invoiceTax: chargeSnapshot.tax_amount,
-			});
+			return {
+				tax: captureTaxPortion({
+					gross: paymentIntent.amount,
+					invoiceTotal: chargeSnapshot.net_amount + chargeSnapshot.tax_amount,
+					invoiceTax: chargeSnapshot.tax_amount,
+				}),
+				hasRelief: false,
+			};
 		}
 		context.logger.warn(
 			"Payment capture has no linked invoice; posting full gross to REVENUE — flag for review",
 			{ payment: { paymentIntentId: paymentIntent.id } },
 		);
-		return 0;
+		return { tax: 0, hasRelief: false };
 	}
-	if ((invoiceVatBasis ?? getVatBasis(context.options)) !== "cash") {
-		return 0;
-	}
+	const basis =
+		invoiceVatBasis ?? context.vatBasis ?? getVatBasis(context.options);
 	const invoice = await internalAdapter.findInvoiceById(
 		paymentIntent.invoice_id,
 	);
@@ -91,14 +96,25 @@ const resolveCaptureTaxPortion = async (
 				invoice: { invoiceId: paymentIntent.invoice_id },
 			},
 		);
-		return 0;
+		return { tax: 0, hasRelief: false };
 	}
-	return invoicePaymentTax(
-		adapter,
-		invoice,
-		paymentIntent.amount,
-		paymentIntent.id,
-	);
+	if (basis === "accrual") {
+		return accrualRecoveryTaxPortion(
+			adapter,
+			invoice,
+			paymentIntent.amount,
+			paymentIntent.id,
+		);
+	}
+	return {
+		tax: await invoicePaymentTax(
+			adapter,
+			invoice,
+			paymentIntent.amount,
+			paymentIntent.id,
+		),
+		hasRelief: false,
+	};
 };
 
 const latestOccurredAt = (
@@ -157,7 +173,7 @@ export const postPaymentCapture = async (
 	adapter: DBAdapter,
 	internalAdapter: InternalAdapter,
 	context: Pick<PaymentContext, "options" | "logger"> &
-		Partial<Pick<PaymentContext, "paymentRegistry">>,
+		Partial<Pick<PaymentContext, "paymentRegistry" | "vatBasis">>,
 	paymentIntent: {
 		id: string;
 		amount: number;
@@ -190,7 +206,7 @@ export const postPaymentCapture = async (
 				: 0;
 		}
 	}
-	const tax = await resolveCaptureTaxPortion(
+	const { tax, hasRelief } = await resolveCaptureTax(
 		{ ...paymentIntent, amount: applied ?? paymentIntent.amount },
 		internalAdapter,
 		adapter,
@@ -216,7 +232,10 @@ export const postPaymentCapture = async (
 		network: ledgerNetwork(provider),
 		tax,
 		applied,
-		vatInvoice: invoiceVatBasis !== null ? { vatBasis: invoiceVatBasis } : null,
+		vatInvoice:
+			invoiceVatBasis !== null
+				? { vatBasis: invoiceVatBasis, hasRelief }
+				: null,
 		settlementExcess,
 		sourceId: stripPrefix(paymentIntent.id),
 		transactionId: await findPaymentTransactionId(

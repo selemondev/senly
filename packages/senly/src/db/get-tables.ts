@@ -5759,6 +5759,89 @@ const getLegacyTables = (): SenlyDBSchema => {
 				],
 			},
 		},
+
+		vatBadDebtReliefs: {
+			modelName: "vat_bad_debt_reliefs",
+			order: 1,
+			fields: {
+				id: {
+					type: "uuid",
+					required: true,
+					input: false,
+					returned: true,
+					fieldName: "id",
+					unique: true,
+					validator: { output: z.uuid() },
+				},
+				invoiceId: {
+					type: "uuid",
+					required: true,
+					fieldName: "invoice_id",
+					references: { model: "invoices", field: "id", onDelete: "restrict" },
+					validator: { input: z.uuid(), output: z.uuid() },
+				},
+				currency: {
+					type: "string",
+					required: true,
+					fieldName: "currency",
+					validator: { input: z.string().length(3), output: z.string() },
+				},
+				amount: {
+					type: "number",
+					required: true,
+					bigint: true,
+					fieldName: "amount",
+					validator: { input: z.number().int().positive(), output: z.number() },
+				},
+				actor: {
+					type: "string",
+					required: true,
+					fieldName: "actor",
+					validator: { input: z.string().min(1).max(255), output: z.string() },
+				},
+				note: {
+					type: "string",
+					required: true,
+					fieldName: "note",
+					validator: { input: z.string().min(1), output: z.string() },
+				},
+				idempotencyKey: {
+					type: "string",
+					required: true,
+					fieldName: "idempotency_key",
+					unique: true,
+					validator: { input: z.string().min(1).max(255), output: z.string() },
+				},
+				recordedAt: {
+					type: "date",
+					required: true,
+					fieldName: "recorded_at",
+					validator: { input: z.date(), output: z.date() },
+				},
+				createdAt: {
+					type: "date",
+					required: true,
+					input: false,
+					returned: true,
+					fieldName: "created_at",
+					defaultValue: () => realClock.now(),
+					validator: dateOutputValidator,
+				},
+			},
+			constraints: {
+				indexes: [
+					{
+						name: "vat_bad_debt_reliefs_invoice_idx",
+						fields: ["invoiceId"],
+					},
+					{
+						name: "vat_bad_debt_reliefs_idempotency_key_idx",
+						unique: true,
+						fields: ["idempotencyKey"],
+					},
+				],
+			},
+		},
 	} satisfies SenlyDBSchema;
 };
 

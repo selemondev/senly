@@ -844,6 +844,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Leave the credit note in place; issue a new invoice item to charge the amount again if needed.",
 		"Do not retry the void.",
 	),
+	VAT_RELIEF_NOT_AVAILABLE: refusal(
+		"Record VAT bad-debt relief only once on an UNCOLLECTIBLE accrual-basis invoice that still has unpaid VAT.",
+		"Do not retry unless the invoice is accrual-basis, marked UNCOLLECTIBLE, and has unrelieved unpaid VAT.",
+	),
 	REFUND_ALREADY_IN_FLIGHT: refusal(
 		"Let the payment intent's PENDING or PROCESSING refund finish, or cancel it with POST /refunds/:id/cancel, before creating another.",
 		"Do not retry now; find the open refund with GET /refunds?payment_intent_id= and create another only after it is SUCCEEDED, FAILED or CANCELED.",

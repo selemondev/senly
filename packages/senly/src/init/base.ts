@@ -369,12 +369,6 @@ export const initSenly = <Options extends SenlyOptions>(
 		);
 	}
 
-	if (options.tax?.vatBasis === "accrual") {
-		throw new SenlyError(
-			"tax.vatBasis 'accrual' is not supported: accrual VAT requires the finalization model. Use 'cash' (the default).",
-		);
-	}
-
 	const providerEnvironment = readProviderEnvironment();
 	registerInstanceSecrets(
 		options.secret ?? environmentSecret ?? "",

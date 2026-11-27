@@ -20,6 +20,7 @@ export interface LoadedConfig {
 			database?: unknown;
 			plugins?: { id: string }[];
 			secret?: string;
+			tax?: { vatBasis?: "cash" | "accrual" };
 		};
 	};
 	basePath: string;
