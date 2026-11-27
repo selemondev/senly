@@ -2704,7 +2704,11 @@ const settlePaymentCallback = async (
 						);
 					}
 					await announceLinkedPaymentReceipt(
-						{ internalAdapter, internalQueues: context.internalQueues },
+						{
+							internalAdapter,
+							internalQueues: context.internalQueues,
+							paymentRegistry: context.paymentRegistry,
+						},
 						linked,
 						{
 							apiVersion,

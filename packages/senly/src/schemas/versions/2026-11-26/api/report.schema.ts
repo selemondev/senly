@@ -1,17 +1,17 @@
 import * as z from "zod";
 
-import { publishedCurrencySchema } from "./published-currency";
-
 const TimestampSchema = z.coerce.number().int().nonnegative();
 const AmountSchema = z.number().int();
 const RateSchema = z.number().min(0);
 const ReportIntervalSchema = z.enum(["day", "week", "month"]);
+const CurrencyCodeSchema = z.string().regex(/^[A-Z]{3}$/);
 
 export const reportRequestSchema = z
 	.object({
 		start: TimestampSchema.optional(),
 		end: TimestampSchema.optional(),
 		interval: ReportIntervalSchema.default("month"),
+		currency: CurrencyCodeSchema.optional(),
 	})
 	.refine(
 		(data) =>
@@ -24,12 +24,12 @@ export const reportRequestSchema = z
 const reportPeriodSchema = {
 	period_start: z.number().int(),
 	period_end: z.number().int(),
+	currency: CurrencyCodeSchema,
 };
 
 const reportEnvelope = <T extends z.ZodType>(object: string, period: T) =>
 	z.object({
 		object: z.literal(object),
-		currency: publishedCurrencySchema,
 		interval: ReportIntervalSchema,
 		start: z.number().int(),
 		end: z.number().int(),

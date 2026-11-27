@@ -20,7 +20,6 @@ import {
 	lockInvoiceForBalance,
 } from "@/core/customer-balance";
 import { latestAttemptsOf } from "@/core/db/adapters/internal/payment-attempts";
-import { paymentIntentResponse } from "@/core/db/adapters/internal/responses/billing";
 import {
 	attemptProviderMetadata,
 	attemptProviderTransactionId,
@@ -36,6 +35,11 @@ import {
 	quantizeToAmountStep,
 } from "@/core/payments/money-scale";
 import { payerDisplayOf } from "@/core/payments/payer-identifier";
+import {
+	type PaymentLineOptions,
+	paymentLineForReceipt,
+	paymentLineOptionsFor,
+} from "@/core/payments/payment-line";
 import { isUnverifiedPaymentReceipt } from "@/core/payments/payment-receipt-state";
 import { recordReceiptAllocation } from "@/core/payments/receipt-allocations";
 import {
@@ -75,6 +79,8 @@ type ReceiptFields = Pick<
 	PaymentReceiptRecord,
 	| "id"
 	| "amount"
+	| "provider"
+	| "network"
 	| "provider_transaction_id"
 	| "payment_reference"
 	| "payer_first_name"
@@ -87,7 +93,13 @@ type ReceiptFields = Pick<
 	| "payer_identifier"
 	| "matched_invoice_id"
 	| "payment_intent_id"
-> & { raw_payload: unknown; created_at: number | Date };
+> & {
+	raw_payload: unknown;
+	created_at: number | Date;
+	occurred_at?: number | Date;
+	provider_recorded_at?: number | Date;
+	settled_at?: number | Date | null;
+};
 
 // SAFETY: a payment_receipts row holds every ReceiptFields column; the model map types rows as an open record.
 const asReceiptFields = (row: Record<string, unknown>): ReceiptFields =>
@@ -313,14 +325,28 @@ const payerName = (receipt: ReceiptFields): string | null => {
 	return name === "" ? null : name;
 };
 
+const toUnixSeconds = (
+	value: number | Date | null | undefined,
+): number | null => {
+	if (value === null || value === undefined) return null;
+	return value instanceof Date ? toUnix(value) : value;
+};
+
 export const toPaymentReceiptResponse = (
 	receipt: ReceiptFields,
 	links: ReceiptLinks,
+	lineOptions?: PaymentLineOptions,
 ): PaymentReceiptResponse => {
 	const displayPhone = receiptPayerPhoneDisplay(receipt);
 	const payer =
 		payerDisplayOf(receipt) ??
 		(displayPhone ? { type: "phone" as const, display: displayPhone } : null);
+	const createdAt = toUnixSeconds(receipt.created_at) ?? 0;
+	const occurredAt =
+		toUnixSeconds(receipt.occurred_at) ??
+		toUnixSeconds(receipt.provider_recorded_at) ??
+		createdAt;
+	const settledAt = toUnixSeconds(receipt.settled_at);
 	return {
 		id: addPrefix("payment_receipts", receipt.id),
 		object: "payment_receipt",
@@ -330,6 +356,7 @@ export const toPaymentReceiptResponse = (
 		payer_name: payerName(receipt),
 		payer,
 		payer_phone_number: displayPhone,
+		payment_line: paymentLineForReceipt(receipt, lineOptions),
 		status: paymentReceiptStatus(receipt, links),
 		invoice_id: receipt.matched_invoice_id
 			? addPrefix("invoices", receipt.matched_invoice_id)
@@ -340,10 +367,10 @@ export const toPaymentReceiptResponse = (
 		payment_intent_id: receipt.payment_intent_id
 			? addPrefix("payment_intents", receipt.payment_intent_id)
 			: null,
-		created_at:
-			receipt.created_at instanceof Date
-				? (toUnix(receipt.created_at) ?? 0)
-				: receipt.created_at,
+		occurred_at: occurredAt,
+		recorded_at: createdAt,
+		settled_at: settledAt,
+		created_at: createdAt,
 	};
 };
 
@@ -411,23 +438,28 @@ const resolveReceiptLinks = async (
 export const describePaymentReceipt = async (
 	adapter: DBAdapter,
 	receipt: ReceiptFields | DbPaymentReceipt,
+	lineOptions?: PaymentLineOptions,
 ): Promise<PaymentReceiptResponse> => {
 	const fields = asReceiptFields(receipt);
 	const links = await resolveReceiptLinks(adapter, [fields]);
 	return toPaymentReceiptResponse(
 		fields,
 		links.get(fields.id) ?? { fundsBalance: false, customerId: null },
+		lineOptions,
 	);
 };
 
 export const findPaymentReceipt = async (
 	adapter: DBAdapter,
 	receiptId: string,
+	lineOptions?: PaymentLineOptions,
 ): Promise<PaymentReceiptResponse | null> => {
 	const row = await getAdapterOperations(adapter).findOne("payment_receipts", [
 		{ field: "id", value: receiptId },
 	]);
-	return row ? describePaymentReceipt(adapter, asReceiptFields(row)) : null;
+	return row
+		? describePaymentReceipt(adapter, asReceiptFields(row), lineOptions)
+		: null;
 };
 
 const receiptStatusFilters = (
@@ -480,6 +512,7 @@ const createdFilters = (query: PaymentReceiptListRequest): Where[] =>
 export const listPaymentReceipts = async (
 	adapter: DBAdapter,
 	query: PaymentReceiptListRequest,
+	lineOptions?: PaymentLineOptions,
 ): Promise<{
 	object: "list";
 	data: PaymentReceiptResponse[];
@@ -552,6 +585,7 @@ export const listPaymentReceipts = async (
 				const receipt = toPaymentReceiptResponse(
 					row,
 					links.get(row.id) ?? { fundsBalance: false, customerId: null },
+					lineOptions,
 				);
 				if (!query.status || receipt.status === query.status) {
 					collected.push(receipt);
@@ -675,10 +709,14 @@ export const creditPaymentReceipt = async (
 						row.provider_transaction_id,
 					);
 					return {
-						receipt: toPaymentReceiptResponse(record, {
-							fundsBalance: true,
-							customerId: linkedIntent.customer_id,
-						}),
+						receipt: toPaymentReceiptResponse(
+							record,
+							{
+								fundsBalance: true,
+								customerId: linkedIntent.customer_id,
+							},
+							paymentLineOptionsFor(writer.paymentRegistry),
+						),
 						record,
 						paymentIntent: linkedIntent,
 						transaction: row.transaction_record_id
@@ -839,7 +877,15 @@ export const creditPaymentReceipt = async (
 				transitioned,
 				receiptNumber,
 				publicReceiptId,
-				{ providerMetadata: { payment_receipt_id: publicReceiptId } },
+				{
+					provider: row.provider || undefined,
+					network: row.network || undefined,
+					account: row.receiver_account_id || undefined,
+					providerMetadata: {
+						payment_receipt_id: publicReceiptId,
+						provider_receipt_number: receiptNumber,
+					},
+				},
 			);
 			const paymentIntent =
 				(await internalAdapter.findPaymentIntentById(created.id)) ??
@@ -916,10 +962,14 @@ export const creditPaymentReceipt = async (
 				currency: paymentIntent.currency,
 				settledAt,
 			});
-			const receipt = toPaymentReceiptResponse(record, {
-				fundsBalance: true,
-				customerId,
-			});
+			const receipt = toPaymentReceiptResponse(
+				record,
+				{
+					fundsBalance: true,
+					customerId,
+				},
+				paymentLineOptionsFor(writer.paymentRegistry),
+			);
 
 			const requestId = writer.requestId ?? undefined;
 			const intentEvent = await internalAdapter.createEvent({

@@ -2,7 +2,7 @@ import * as z from "zod";
 
 import { publicIdSchema } from "@/core/utils/public-id";
 
-import { payerDisplaySchema } from "./payment-intent.schema";
+import { payerDisplaySchema, paymentLineSchema } from "./payment-intent.schema";
 
 const PaymentReceiptIdSchema = publicIdSchema("rcpt");
 const TimestampSchema = z.number().int();
@@ -26,10 +26,14 @@ export const paymentReceiptResponseSchema = z.object({
 	payer_name: z.string().nullable(),
 	payer: payerDisplaySchema.nullable(),
 	payer_phone_number: z.string(),
+	payment_line: paymentLineSchema.nullable(),
 	status: PaymentReceiptStatusSchema,
 	invoice_id: publicIdSchema("in").nullable(),
 	customer_id: publicIdSchema("cus").nullable(),
 	payment_intent_id: publicIdSchema("pi").nullable(),
+	occurred_at: TimestampSchema,
+	recorded_at: TimestampSchema,
+	settled_at: TimestampSchema.nullable(),
 	created_at: TimestampSchema,
 });
 

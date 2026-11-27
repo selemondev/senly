@@ -4,13 +4,24 @@ import {
 	type DocumentContext,
 	renderDocumentFor,
 } from "@/core/api/routes/invoices/documents";
+import {
+	paymentAttemptResponse,
+	paymentIntentResponse,
+} from "@/core/db/adapters/internal/responses/billing";
 import { applyEmailBrand } from "@/core/emails/brand";
 import { writeEmailContent } from "@/core/emails/writers";
 import {
 	enqueueInvoicePaidEmail,
 	type PaidEmailContext,
 } from "@/core/invoices/paid-email";
-import { paymentLines } from "@/core/payments/payment-line";
+import { toPaymentReceiptResponse } from "@/core/payments/credit-payment-receipt";
+import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
+import {
+	paymentLineForAttempt,
+	paymentLineForReceipt,
+	paymentLines,
+} from "@/core/payments/payment-line";
+import type { PaymentErrorRegistry } from "@/core/payments/provider-errors";
 import { readNetworkDirectory } from "@/core/providers/load";
 import {
 	buildEmailContent,
@@ -18,10 +29,16 @@ import {
 } from "@/core/queue/workers/worker.config";
 import type {
 	CustomerResponse,
+	EventResponse,
 	InvoiceResponse,
 	PaymentIntentResponse,
 } from "@/core/schemas";
-import type { PaymentAttemptRecord } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PaymentAttemptRecord,
+	PaymentReceiptRecord,
+} from "@/core/types/context";
+import type { DbPaymentIntent } from "@/core/types/db/schema/db";
 import type {
 	EmailJobData,
 	InternalQueues,
@@ -366,5 +383,295 @@ describe("paymentLines", () => {
 			unrelatedJob,
 		);
 		expect(findIntents).not.toHaveBeenCalled();
+	});
+});
+
+describe("receipt and attempt payment_line and timestamps", () => {
+	test("a KES 1,500 M-PESA receipt exposes payment_line.text equal to today's printed line and occurred_at/recorded_at/settled_at", () => {
+		const occurredAt = unix("2026-11-02T08:14:55Z");
+		const recordedAt = unix("2026-11-02T08:15:00Z");
+		const settledAt = unix("2026-11-02T08:15:02Z");
+		const receipt = toPaymentReceiptResponse(
+			{
+				id: "01939f2e-8c1d-7a3b-9d4e-0123456789aa",
+				amount: 150_000,
+				provider: "DARAJA",
+				network: "mpesa",
+				provider_transaction_id: "SGH7X2K9QZ",
+				payment_reference: "INV-000042",
+				payer_first_name: "Amina",
+				payer_middle_name: null,
+				payer_last_name: "Wanjiru",
+				payer_phone_number: "254712345678",
+				normalized_payer_phone_number: "254712345678",
+				payer_is_masked: false,
+				payer_type: "phone",
+				payer_identifier: "254712345678",
+				matched_invoice_id: "01939f2e-8c1d-7a3b-9d4e-0123456789ab",
+				payment_intent_id: "01939f2e-8c1d-7a3b-9d4e-0123456789ae",
+				raw_payload: {},
+				occurred_at: occurredAt,
+				settled_at: settledAt,
+				created_at: recordedAt,
+			},
+			{
+				fundsBalance: false,
+				customerId: "01939f2e-8c1d-7a3b-9d4e-0123456789ac",
+			},
+		);
+
+		expect(receipt.payment_line).toEqual({
+			text: "M-PESA SGH7X2K9QZ",
+			explorer_url: null,
+		});
+		expect(receipt.occurred_at).toBe(occurredAt);
+		expect(receipt.recorded_at).toBe(recordedAt);
+		expect(receipt.settled_at).toBe(settledAt);
+	});
+
+	test("paymentAttemptResponse populates payment_line on settled attempts and null while pending", () => {
+		const baseAttempt = partialFake<PaymentAttemptRecord>({
+			id: "pat_01939f2e-8c1d-7a3b-9d4e-0123456789b1",
+			payment_intent_id: paid.id,
+			provider: "DARAJA",
+			network: "mpesa",
+			flow: "PUSH_PROMPT",
+			status: "SUCCEEDED",
+			amount: 150_000,
+			currency: "KES",
+			asset_id: "KES",
+			asset_symbol: "KES",
+			asset_decimals: 2,
+			asset_amount: 150_000n,
+			payer_type: "phone",
+			payer_identifier: "+254712345678",
+			next_action: null,
+			last_error: null,
+			raw: { provider_receipt_number: "SGH7X2K9QZ" },
+			receipt_id: null,
+			expires_at: null,
+			created_at: new Date("2026-11-02T08:15:00Z"),
+			updated_at: new Date("2026-11-02T08:15:02Z"),
+		});
+
+		const settled = paymentAttemptResponse(baseAttempt);
+		expect(settled.payment_line).toEqual({
+			text: "M-PESA SGH7X2K9QZ",
+			explorer_url: null,
+		});
+
+		const pending = paymentAttemptResponse({
+			...baseAttempt,
+			status: "PENDING",
+			raw: null,
+		});
+		expect(pending.payment_line).toBeNull();
+	});
+
+	test("formats explorer_url for networks with an https explorer template and rejects unsafe schemes", () => {
+		const line = paymentLineForReceipt(
+			{
+				provider: "STABLECOIN",
+				network: "base",
+				provider_transaction_id: "0xabc123",
+			},
+			{
+				networkMeta: () => ({
+					name: "Base",
+					explorerTxTemplate: "https://basescan.org/tx/{tx}",
+				}),
+			},
+		);
+		expect(line).toEqual({
+			text: "Base 0xabc123",
+			explorer_url: "https://basescan.org/tx/0xabc123",
+		});
+
+		const unsafe = paymentLineForAttempt(
+			partialFake<PaymentAttemptRecord>({
+				status: "SUCCEEDED",
+				provider: "STABLECOIN",
+				network: "base",
+				raw: { transaction: "0xabc123" },
+			}),
+			{
+				networkMeta: () => ({
+					name: "Base",
+					explorerTxTemplate: "javascript:alert({tx})",
+				}),
+			},
+		);
+		expect(unsafe).toEqual({
+			text: "Base 0xabc123",
+			explorer_url: null,
+		});
+	});
+
+	test("paymentLineForAttempt trims whitespace references and falls back to provider_reference only on UNSOLICITED attempts", () => {
+		expect(
+			paymentLineForAttempt(
+				partialFake<PaymentAttemptRecord>({
+					status: "SUCCEEDED",
+					provider: "DARAJA",
+					network: "mpesa",
+					flow: "PUSH_PROMPT",
+					provider_reference: "ws_CO_should_not_print",
+					raw: { provider_receipt_number: "  SGH7X2K9QZ  " },
+				}),
+			),
+		).toEqual({
+			text: "M-PESA SGH7X2K9QZ",
+			explorer_url: null,
+		});
+
+		expect(
+			paymentLineForAttempt(
+				partialFake<PaymentAttemptRecord>({
+					status: "SUCCEEDED",
+					provider: "DARAJA",
+					network: "mpesa",
+					flow: "PUSH_PROMPT",
+					provider_reference: "ws_CO_should_not_print",
+					raw: { provider_receipt_number: "   " },
+				}),
+			),
+		).toEqual({
+			text: "M-PESA",
+			explorer_url: null,
+		});
+
+		expect(
+			paymentLineForAttempt(
+				partialFake<PaymentAttemptRecord>({
+					status: "SUCCEEDED",
+					provider: "DARAJA",
+					network: "mpesa",
+					flow: "UNSOLICITED",
+					provider_reference: "  C2B998877  ",
+					raw: { payment_receipt_id: "pr_1" },
+				}),
+			),
+		).toEqual({
+			text: "M-PESA C2B998877",
+			explorer_url: null,
+		});
+	});
+
+	test("paymentIntentResponse and announceLinkedPaymentReceipt thread networkMeta for custom network names and explorer_url", async () => {
+		const customRegistry: PaymentErrorRegistry = {
+			errorWording: () => undefined,
+			networkMeta: (provider, network) =>
+				provider === "STABLECOIN" && network === "base"
+					? {
+							name: "Base USDC",
+							explorerTxTemplate: "https://basescan.org/tx/{tx}",
+						}
+					: null,
+		};
+		const settledAttempt = partialFake<PaymentAttemptRecord>({
+			id: "pat_01939f2e-8c1d-7a3b-9d4e-0123456789b2",
+			payment_intent_id: paid.id,
+			provider: "STABLECOIN",
+			network: "base",
+			flow: "PAYER_TRANSFER",
+			status: "SUCCEEDED",
+			amount: 5_000,
+			currency: "USD",
+			asset_id: "usdc",
+			asset_symbol: "USDC",
+			asset_decimals: 6,
+			asset_amount: 50_000_000n,
+			payer_type: "address",
+			payer_identifier: "0x1111",
+			next_action: null,
+			last_error: null,
+			raw: { receipt: "0xhash99:0", transaction: "0xhash99" },
+			receipt_id: "pr_1",
+			expires_at: null,
+			created_at: new Date("2026-11-02T08:15:00Z"),
+			updated_at: new Date("2026-11-02T08:15:02Z"),
+		});
+		const intentRow = partialFake<DbPaymentIntent>({
+			id: "01939f2e-8c1d-7a3b-9d4e-0123456789ae",
+			amount: 5_000,
+			amount_received: 5_000,
+			currency: "USD",
+			customer_id: "01939f2e-8c1d-7a3b-9d4e-0123456789ac",
+			status: "SUCCEEDED",
+			subscription_id: null,
+			invoice_id: null,
+			idempotency_key: null,
+			description: null,
+			metadata: {},
+			completed_at: new Date("2026-11-02T08:15:02Z"),
+			canceled_at: null,
+			created_at: new Date("2026-11-02T08:15:00Z"),
+			updated_at: new Date("2026-11-02T08:15:02Z"),
+			test_clock_id: null,
+		});
+		const intentView = paymentIntentResponse(
+			intentRow,
+			settledAttempt,
+			undefined,
+			null,
+			customRegistry,
+		);
+		expect(intentView.latest_attempt?.payment_line).toEqual({
+			text: "Base USDC 0xhash99:0",
+			explorer_url: "https://basescan.org/tx/0xhash99",
+		});
+
+		const emitted: Array<Parameters<InternalAdapter["createEvent"]>[0]> = [];
+		const linkedEvent = await announceLinkedPaymentReceipt(
+			{
+				internalAdapter: partialFake<InternalAdapter>({
+					findEventByIdempotencyKey: async (key) =>
+						key.includes("unmatched")
+							? partialFake<EventResponse>({ id: "evt_unmatched" })
+							: null,
+					findPaymentIntentById: async () => paid,
+					findWebhookDeliveriesByEvent: async () => [],
+					createEvent: async (input) => {
+						emitted.push(input);
+						return partialFake<EventResponse>({ id: "evt_linked" });
+					},
+				}),
+				internalQueues: undefined,
+				paymentRegistry: customRegistry,
+			},
+			partialFake<PaymentReceiptRecord>({
+				id: "01939f2e-8c1d-7a3b-9d4e-0123456789c1",
+				amount: 5_000,
+				provider: "STABLECOIN",
+				network: "base",
+				provider_transaction_id: "0xhash99:0",
+				payment_reference: "INV-99",
+				payer_first_name: null,
+				payer_middle_name: null,
+				payer_last_name: null,
+				payer_phone_number: "",
+				normalized_payer_phone_number: null,
+				payer_is_masked: false,
+				payer_type: "address",
+				payer_identifier: "0x1111",
+				matched_invoice_id: null,
+				payment_intent_id: paid.id,
+				raw_payload: { transaction: "0xhash99" },
+				occurred_at: unix("2026-11-02T08:15:00Z"),
+				settled_at: unix("2026-11-02T08:15:02Z"),
+				created_at: unix("2026-11-02T08:15:01Z"),
+			}),
+			{ apiVersion: "2026-11-26" },
+		);
+		expect(linkedEvent?.id).toBe("evt_linked");
+		expect(emitted).toHaveLength(1);
+		expect(emitted[0]?.data).toMatchObject({
+			payment_receipt: {
+				payment_line: {
+					text: "Base USDC 0xhash99:0",
+					explorer_url: "https://basescan.org/tx/0xhash99",
+				},
+			},
+		});
 	});
 });

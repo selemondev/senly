@@ -493,6 +493,7 @@ export {
 export {
 	type ConfirmPaymentMethod,
 	type PayerDisplay,
+	type PaymentLineDisplay,
 	type PaymentAttemptNextAction,
 	type PaymentAttemptResponse,
 	type PaymentIntentCancelRequest,
@@ -506,6 +507,7 @@ export {
 	type PaymentIntentUpdateRequest,
 	confirmPaymentMethodSchema,
 	payerDisplaySchema,
+	paymentLineSchema,
 	paymentAttemptNextActionSchema,
 	paymentAttemptResponseSchema,
 	paymentIntentCancelRequestSchema,

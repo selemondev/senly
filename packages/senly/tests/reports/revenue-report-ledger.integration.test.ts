@@ -586,6 +586,7 @@ describe.skipIf(skip !== null)(
 				rows.push({
 					period_start: period.start,
 					period_end: period.end,
+					currency: "KES",
 					payments_collected: debits.PROVIDER_CLEARING ?? 0,
 					refunded: credits.PROVIDER_CLEARING ?? 0,
 					net_revenue: (credits.REVENUE ?? 0) - (debits.REVENUE ?? 0),
@@ -681,23 +682,10 @@ describe.skipIf(skip !== null)(
 			}
 		});
 
-		it("reports zero for every figure of a range without any ledger entry", async () => {
+		it("returns no rows for a range without any subscription, invoice or ledger entry", async () => {
 			const report = await revenueReport("month");
 
-			expect(report.data).toHaveLength(3);
-			for (const period of report.data) {
-				expect(period).toMatchObject({
-					payments_collected: 0,
-					refunded: 0,
-					net_revenue: 0,
-					vat_collected: 0,
-					invoiced: 0,
-					voided: 0,
-					credit_notes: 0,
-					net_invoiced: 0,
-					uncollectible: 0,
-				});
-			}
+			expect(report.data).toEqual([]);
 		});
 	},
 );

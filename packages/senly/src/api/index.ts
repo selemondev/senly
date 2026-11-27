@@ -306,6 +306,7 @@ import {
 	exportChurnReport,
 	exportMrrReport,
 	exportRevenueReport,
+	exportUsageRevenueReport,
 	retrieveChurnReport,
 	retrieveMrrReport,
 	retrieveRevenueReport,
@@ -859,6 +860,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			exportMrr: exportMrrReport(rateLimiters),
 			exportChurn: exportChurnReport(rateLimiters),
 			exportRevenue: exportRevenueReport(rateLimiters),
+			exportUsageRevenue: exportUsageRevenueReport(rateLimiters),
 		},
 		ledgerEntries: {
 			list: listLedgerEntries(rateLimiters),

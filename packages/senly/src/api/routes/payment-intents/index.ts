@@ -236,6 +236,15 @@ const paymentAttemptResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			},
 			required: ["type", "display"],
 		},
+		payment_line: {
+			type: "object",
+			nullable: true,
+			properties: {
+				text: { type: "string" },
+				explorer_url: { type: "string", nullable: true },
+			},
+			required: ["text", "explorer_url"],
+		},
 		next_action: paymentAttemptNextActionOpenApiSchema,
 		last_error: lastErrorOpenApi("payment"),
 		receipt_id: publicIdOpenApi("rcpt", { nullable: true }),
@@ -257,6 +266,7 @@ const paymentAttemptResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		"asset_decimals",
 		"asset_amount",
 		"payer",
+		"payment_line",
 		"next_action",
 		"last_error",
 		"receipt_id",

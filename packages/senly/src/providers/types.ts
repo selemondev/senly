@@ -92,6 +92,7 @@ export interface NetworkDirectoryEntry {
 	readonly id: string;
 	readonly name: string;
 	readonly provider: string;
+	readonly explorerTxTemplate?: string | null;
 }
 
 export type NetworkDirectory = readonly NetworkDirectoryEntry[];

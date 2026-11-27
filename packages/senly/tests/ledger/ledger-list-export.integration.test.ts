@@ -45,17 +45,22 @@ type Seed = {
 
 const ListBodySchema = z.object({
 	data: z.array(
-		z.object({ id: z.string(), account: z.string(), created_at: z.number() }),
+		z.object({
+			id: z.string(),
+			account: z.string(),
+			created_at: z.number(),
+			effective_at: z.number(),
+		}),
 	),
 	has_more: z.boolean(),
 });
 type ListBody = z.infer<typeof ListBodySchema>;
 
 const BalancesBodySchema = z.object({
-	currency: z.string(),
 	data: z.array(
 		z.object({
 			account: z.string(),
+			currency: z.string(),
 			debit: z.number(),
 			credit: z.number(),
 			net: z.number(),
@@ -415,12 +420,11 @@ describe.skipIf(skip !== null)(
 			expect(csv.split("\r\n")).toHaveLength(2);
 		});
 
-		test("ledger balances on 2026-11-26 publish provider-neutral account names", async () => {
+		test("ledger balances on 2026-11-26 publish provider-neutral account names per currency", async () => {
 			await entries25();
-			const body = BalancesBodySchema.parse(
-				await (await callRoute(balancesRoute, {})).json(),
-			);
-			expect(body.currency).toBe("KES");
+			const raw = await (await callRoute(balancesRoute, {})).json();
+			expect(raw).not.toHaveProperty("currency");
+			const body = BalancesBodySchema.parse(raw);
 			expect(body.data.map((entry) => entry.account)).toEqual([
 				"PROVIDER_CLEARING",
 				"CUSTOMER_RECEIVABLE",
@@ -437,6 +441,7 @@ describe.skipIf(skip !== null)(
 			]);
 			expect(body.data[0]).toEqual({
 				account: "PROVIDER_CLEARING",
+				currency: "KES",
 				debit: 1_300,
 				credit: 0,
 				net: -1_300,
