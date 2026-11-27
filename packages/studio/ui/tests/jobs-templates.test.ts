@@ -103,6 +103,17 @@ describe("job templates", () => {
 		}
 	});
 
+	const LEGACY_PROVIDER_PAYMENT_JOBS = new Set([
+		"callback",
+		"refund_result",
+		"payout_result",
+		"c2b_confirmation_verification",
+		"c2b_transaction_status_verification",
+		"c2b_held_confirmation",
+		"stk_receipt_verification",
+		"stk_prompt_charge_check",
+	]);
+
 	it.each(Object.entries(DISPATCHING_QUEUES))(
 		"matches %s payload types to %s",
 		(queue, alias) => {
@@ -119,8 +130,14 @@ describe("job templates", () => {
 					union.get(String(type)),
 				);
 			}
+			const expected =
+				queue === "payment"
+					? [...union.keys()].filter(
+							(key) => !LEGACY_PROVIDER_PAYMENT_JOBS.has(key),
+						)
+					: [...union.keys()];
 			expect(templates.map((template) => template.id).sort()).toEqual(
-				[...union.keys()].sort(),
+				expected.sort(),
 			);
 		},
 	);

@@ -343,7 +343,7 @@ describe("readPayoutDetail", () => {
 				id: `pcb_${uuid(601)}`,
 				kind: "b2c_result",
 				outcome: "processed",
-				resultCode: "0",
+				providerCode: "0",
 				providerReference: "orig-5",
 				createdAt: "2026-11-13T12:04:00.000Z",
 			}),

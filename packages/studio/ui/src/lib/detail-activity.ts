@@ -175,7 +175,7 @@ export const deliveryActivityRow = (
 export type CallbackActivitySource = {
 	id: string;
 	createdAt: string;
-	resultCode: string | null;
+	providerCode: string | null;
 	providerReference: string | null;
 };
 
@@ -189,9 +189,9 @@ export const callbackActivityRow = (
 	at: callback.createdAt,
 	title,
 	detail:
-		callback.resultCode === null
+		callback.providerCode === null
 			? callback.providerReference
-			: `Result code ${callback.resultCode}`,
+			: `Provider code ${callback.providerCode}`,
 	status,
 	link: { to: "/callbacks/$id", params: { id: callback.id } },
 });

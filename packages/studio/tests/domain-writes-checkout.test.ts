@@ -290,7 +290,12 @@ describe.skipIf(writeSkip !== null)(
 			);
 			oneTimePriceId = await createdId(
 				senly.$api.prices.create({
-					body: { product_id: setupId, type: "ONE_TIME", unit_amount: 1_500 },
+					body: {
+						product_id: setupId,
+						type: "ONE_TIME",
+						unit_amount: 1_500,
+						currency: "KES",
+					},
 				}),
 			);
 			recurringPriceId = await createdId(
@@ -299,6 +304,7 @@ describe.skipIf(writeSkip !== null)(
 						product_id: growthId,
 						type: "RECURRING",
 						unit_amount: 2_500,
+						currency: "KES",
 						billing_interval: "MONTH",
 						billing_interval_count: 1,
 					},

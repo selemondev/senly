@@ -102,19 +102,23 @@ describe("invoice write inputs", () => {
 		expect(
 			invoiceCreateInputSchema.safeParse({
 				customer_id: CUSTOMER_ID,
+				currency: "KES",
 				collection_method: "SEND_INVOICE",
 			}).success,
 		).toBe(false);
 		expect(
 			invoiceCreateInputSchema.safeParse({
 				customer_id: CUSTOMER_ID,
+				currency: "KES",
 				collection_method: "SEND_INVOICE",
 				days_until_due: 14,
 			}).success,
 		).toBe(true);
 		expect(
-			invoiceCreateInputSchema.parse({ customer_id: CUSTOMER_ID })
-				.collection_method,
+			invoiceCreateInputSchema.parse({
+				customer_id: CUSTOMER_ID,
+				currency: "KES",
+			}).collection_method,
 		).toBe("CHARGE_AUTOMATICALLY");
 	});
 
@@ -135,6 +139,7 @@ describe("invoice write inputs", () => {
 				invoice_id: OTHER_INVOICE_ID,
 				description: "Setup",
 				unit_amount: 5_000,
+				currency: "KES",
 			}),
 		).toEqual({
 			description: "Setup",

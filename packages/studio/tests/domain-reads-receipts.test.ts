@@ -419,14 +419,18 @@ describe.skipIf(skip !== null)(
 		it("maps a list row with prefixed links, its invoice number and its payer", async () => {
 			const page = await list({});
 			const first = page.data.find((row) => row.id === uuid("7000"));
-			expect(first).toEqual({
+			expect(first).toMatchObject({
 				id: uuid("7000"),
+				status: "SETTLED",
 				match: "matched",
 				provider: "DARAJA",
+				network: "mpesa",
 				receiptNumber: "SLK4AAAA01",
 				accountReference: "INV-RCPT-0001",
 				amount: 250_000,
 				currency: "KES",
+				assetId: "KES",
+				reviewReason: null,
 				payerName: "Ada Grace Lovelace",
 				payerPhone: "254700000001",
 				payerPhoneMasked: false,

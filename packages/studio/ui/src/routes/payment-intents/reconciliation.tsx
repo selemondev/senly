@@ -18,11 +18,7 @@ export const ReconciliationCard = ({
 		<Card className="domain-card">
 			<h2 className="domain-card__title">Reconciliation</h2>
 			<FieldGrid>
-				<Field
-					label="M-PESA receipt"
-					mono
-					value={reconciliation.receiptNumber}
-				/>
+				<Field label="Receipt" mono value={reconciliation.receiptNumber} />
 				<Field
 					label="Recorded on"
 					mono

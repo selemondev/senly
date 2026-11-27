@@ -56,7 +56,7 @@ export const RECEIPT_MATCH_TONES: Record<ReceiptMatch, StatusTone> = {
 };
 
 export const RECEIPT_MATCH_REASON_LABELS: Record<ReceiptMatchReason, string> = {
-	unverified: "Not verified with M-PESA",
+	unverified: "Not verified with provider",
 	unknown_account: "Unknown account number",
 	invoice_not_applied: "Invoice exists, not applied",
 };

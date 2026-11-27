@@ -159,7 +159,7 @@ describe("studio callback list rows", () => {
 			providerCallbackListQuerySchema.parse({}),
 		);
 		expect(data[0]).toMatchObject({
-			resultCode: "1032",
+			providerCode: "1032",
 			resultDescription: "Request cancelled by user",
 			phone: "****678",
 			httpStatus: 200,
@@ -355,9 +355,9 @@ describe("studio correlation search", () => {
 		});
 		const result = await readCorrelationSearch(ctx, { q: "slk4aaaa01" });
 		expect(result.hits.map((hit) => [hit.type, hit.matchedOn]).sort()).toEqual([
-			["callback", "mpesa_receipt"],
+			["callback", "provider_receipt"],
 			["payment_intent", "linked"],
-			["receipt", "mpesa_receipt"],
+			["receipt", "provider_receipt"],
 		]);
 	});
 

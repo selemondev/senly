@@ -51,7 +51,7 @@ const nextSteps = ({
 			steps.push({
 				key: "prompt",
 				at: collection.nextPromptAt,
-				label: "Next M-PESA prompt",
+				label: "Next payment prompt",
 				detail: `Invoice ${pastDue.invoiceNumber} · attempt ${attemptOf(
 					nextAttempt(collection),
 					collection.maxAttempts,

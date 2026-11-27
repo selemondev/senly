@@ -1,6 +1,7 @@
 import { Card } from "@senly/ui/card";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { useRef } from "react";
+import { RotateCcw } from "lucide-react";
+import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { IdCell } from "../../components/cells";
@@ -39,7 +40,7 @@ import {
 	callbackActivityRow,
 	eventActivityRow,
 } from "../../lib/detail-activity";
-import { physicalId } from "../../lib/detail-copy";
+import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import {
 	formatMoney,
@@ -48,20 +49,25 @@ import {
 } from "../../lib/domain-format";
 import { providerLabel } from "../../lib/domain-labels";
 import { usePaymentIntent } from "../../lib/queries";
+import { useConnection } from "../../shell/connection";
 import {
 	CALLBACK_FILTER_LABELS,
 	CALLBACK_TABLE_COLUMNS,
 } from "../callbacks/related-columns";
 import {
-	CALLBACK_KIND_LABELS,
 	CALLBACK_OUTCOME_LABELS,
 	CALLBACK_OUTCOME_TONES,
+	callbackKindLabel,
 } from "../callbacks/search";
 import { useDomainClient } from "../customers/client";
 import { initialEventsSearch } from "../events/search";
-import { mpesaFields, PAYMENT_INTENT_STATUS_LABELS } from "./format";
-import { intentResultCode, intentResultSentence } from "./lifecycle";
-import { LifecycleCard } from "./lifecycle-card";
+import { RefundCreateSheet } from "../refunds/write";
+import {
+	PAYMENT_INTENT_STATUS_LABELS,
+	providerReferenceFields,
+} from "./format";
+import { intentProviderCode } from "./lifecycle";
+import { AttemptTimelineCard } from "./lifecycle-card";
 import { ReconciliationCard } from "./reconciliation";
 import {
 	REFUND_TABLE_COLUMNS,
@@ -77,7 +83,7 @@ const TABLE = "payment_intents";
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 8 },
-	{ kind: "fields", title: "Lifecycle", count: 5 },
+	{ kind: "fields", title: "Attempt timeline", count: 3 },
 	{ kind: "table", title: "Callbacks", rows: 1 },
 	{ kind: "table", title: "Transactions", rows: 1 },
 	{ kind: "table", title: "Refunds", rows: 1 },
@@ -85,7 +91,7 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "json", title: "Raw data" },
 ];
 
-const mpesaReference = (
+const referenceCell = (
 	value: string | null,
 	subject: string,
 ): ReactElement | null =>
@@ -94,7 +100,9 @@ const mpesaReference = (
 export const PaymentIntentDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
+	const { handshake } = useConnection();
 	const detail = usePaymentIntent(client, id);
+	const [creatingRefund, setCreatingRefund] = useState(false);
 	const heading = useRef<HTMLHeadingElement>(null);
 	useOpenInDatabaseAction({
 		table: TABLE,
@@ -121,17 +129,23 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { intent, events, paybillReceiptId, callbacks, checkoutSessionId } =
-		detail.data;
+	const {
+		intent,
+		events,
+		paybillReceiptId,
+		callbacks,
+		refunds,
+		checkoutSessionId,
+	} = detail.data;
 	const amount = formatMoney(intent.amount, intent.currency);
-	const mpesa = mpesaFields(intent.providerMetadata);
+	const refs = providerReferenceFields(intent.providerMetadata);
 	const customerId = intent.customerId;
 	const customerLabel =
 		customerId === null ? null : (intent.customerName ?? shortId(customerId));
-	const resultCode = intentResultCode(detail.data);
-	const resultSentence = intentResultSentence(detail.data);
+	const providerCode = intentProviderCode(detail.data);
 	const failureReason =
-		resultSentence ?? intent.failureMessage ?? "No reason was recorded.";
+		intent.error?.message ?? intent.failureMessage ?? "No reason was recorded.";
+	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 
 	return (
 		<DetailPage title={amount} section={SECTION}>
@@ -165,6 +179,24 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 				actions={
 					<DetailActions
 						menuLabel="More payment intent actions"
+						secondary={
+							intent.status === "SUCCEEDED"
+								? [
+										{
+											id: "refund",
+											label: "Refund",
+											icon: (
+												<RotateCcw
+													aria-hidden="true"
+													data-icon="inline-start"
+												/>
+											),
+											disabledReason: readOnly,
+											onSelect: () => setCreatingRefund(true),
+										},
+									]
+								: []
+						}
 						menu={[openInDatabaseMenuItem({ table: TABLE, id })]}
 					/>
 				}
@@ -267,7 +299,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 					},
 				]}
 			>
-				<FieldGroup title="M-PESA references">
+				<FieldGroup title="Provider references">
 					<Field
 						label={DETAIL_LABELS.phone}
 						value={
@@ -277,11 +309,11 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 						}
 					/>
 					<Field
-						label={DETAIL_LABELS.mpesaReceipt}
+						label={DETAIL_LABELS.providerReceipt}
 						mono
 						value={
 							paybillReceiptId === null ? (
-								mpesaReference(mpesa.receipt, "M-PESA receipt")
+								referenceCell(refs.receipt, "receipt")
 							) : (
 								<Link
 									className="domain-field__link"
@@ -289,30 +321,24 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 									params={{ id: paybillReceiptId }}
 									title={paybillReceiptId}
 								>
-									{mpesa.receipt ?? shortId(paybillReceiptId)}
+									{refs.receipt ?? shortId(paybillReceiptId)}
 								</Link>
 							)
 						}
 					/>
 					<Field
-						label="Checkout request ID"
-						value={mpesaReference(
-							mpesa.checkoutRequestId,
-							"checkout request ID",
-						)}
+						label="Request ID"
+						value={referenceCell(refs.requestId, "request ID")}
 					/>
 					<Field
 						label="Merchant request ID"
-						value={mpesaReference(
-							mpesa.merchantRequestId,
-							"merchant request ID",
-						)}
+						value={referenceCell(refs.merchantRequestId, "merchant request ID")}
 					/>
-					{intent.providerTransactionId === mpesa.checkoutRequestId ? null : (
+					{intent.providerTransactionId === refs.requestId ? null : (
 						<Field
 							label="Provider transaction ID"
 							hideWhenNull
-							value={mpesaReference(
+							value={referenceCell(
 								intent.providerTransactionId,
 								"provider transaction ID",
 							)}
@@ -321,31 +347,23 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 				</FieldGroup>
 			</KeyFacts>
 
-			<LifecycleCard detail={detail.data} />
+			<AttemptTimelineCard detail={detail.data} />
 
 			{intent.error === null &&
-			resultCode === null &&
-			mpesa.result === null ? null : (
+			providerCode === null &&
+			refs.result === null ? null : (
 				<Card className="domain-card">
 					<h2 className="domain-card__title">Outcome</h2>
 					<FieldGrid>
 						<Field
-							label={DETAIL_LABELS.mpesaResult}
+							label={DETAIL_LABELS.providerResult}
 							hideWhenNull
-							value={
-								resultCode === null ? null : (
-									<>
-										<code translate="no">{resultCode}</code>
-										{resultSentence === null ? null : (
-											<span className="domain-note">{resultSentence}</span>
-										)}
-									</>
-								)
-							}
+							mono
+							value={providerCode}
 						/>
 						<Field
-							label="Daraja description"
-							value={mpesa.result}
+							label="Provider description"
+							value={refs.result}
 							hideWhenNull
 						/>
 					</FieldGrid>
@@ -390,7 +408,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 					...callbacks.map((callback) =>
 						callbackActivityRow(
 							callback,
-							`${CALLBACK_KIND_LABELS[callback.kind]} callback`,
+							`${callbackKindLabel(callback.kind)} callback`,
 							{
 								label: CALLBACK_OUTCOME_LABELS[callback.outcome],
 								tone: CALLBACK_OUTCOME_TONES[callback.outcome],
@@ -420,6 +438,15 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 					providerMetadata: intent.providerMetadata,
 					lastError: intent.lastError,
 				}}
+			/>
+
+			<RefundCreateSheet
+				paymentIntentId={intent.id}
+				maxAmount={intent.amount}
+				currency={intent.currency}
+				existingRefunds={refunds}
+				open={creatingRefund}
+				onOpenChange={setCreatingRefund}
 			/>
 		</DetailPage>
 	);

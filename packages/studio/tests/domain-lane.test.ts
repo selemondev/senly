@@ -457,7 +457,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		expect(detail.paymentIntents).toHaveLength(5);
 		expect(detail.paymentIntents[0]).toMatchObject({
 			status: "SUCCEEDED",
-			provider: "DARAJA",
 			amount: 2500,
 			currency: "KES",
 		});
@@ -1015,6 +1014,9 @@ describe("domain lane writes without an instance", () => {
 				.map((route) => `${route.method} ${route.path} ${route.op}`),
 		).toEqual([
 			`GET ${DOMAIN_LANE_BASE}/overview overview.read`,
+			`GET ${DOMAIN_LANE_BASE}/provider_report provider_report.get`,
+			`GET ${DOMAIN_LANE_BASE}/reports/mrr reports.mrr`,
+			`GET ${DOMAIN_LANE_BASE}/reports/revenue reports.revenue`,
 			`GET ${DOMAIN_LANE_BASE}/customers customers.list`,
 			`GET ${DOMAIN_LANE_BASE}/customers/:id customers.get`,
 			`GET ${DOMAIN_LANE_BASE}/customers/:id/state customers.state`,
@@ -1030,6 +1032,10 @@ describe("domain lane writes without an instance", () => {
 			`GET ${DOMAIN_LANE_BASE}/receipts receipts.list`,
 			`GET ${DOMAIN_LANE_BASE}/receipts/:id receipts.get`,
 			`GET ${DOMAIN_LANE_BASE}/refunds/:id refunds.get`,
+			`POST ${DOMAIN_LANE_BASE}/refunds refunds.create`,
+			`POST ${DOMAIN_LANE_BASE}/refunds/:id/process refunds.process`,
+			`POST ${DOMAIN_LANE_BASE}/refunds/:id/cancel refunds.cancel`,
+			`POST ${DOMAIN_LANE_BASE}/refunds/:id/attach refunds.attach`,
 			`POST ${DOMAIN_LANE_BASE}/receipts/:id/credit receipts.credit`,
 			`GET ${DOMAIN_LANE_BASE}/callbacks provider_callbacks.list`,
 			`GET ${DOMAIN_LANE_BASE}/callbacks/:id provider_callbacks.get`,

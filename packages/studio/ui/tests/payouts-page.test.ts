@@ -3,10 +3,11 @@ import { describe, expect, it } from "vitest";
 import { payoutStatusSchema } from "../../src/lanes/domain/contract";
 import {
 	cancelDisabledReason,
+	isPayoutOutcomeUnknown,
 	PAYOUT_STATUS_LABELS,
 	PAYOUT_STATUS_TONES,
+	payoutAccountsOf,
 	payoutAmount,
-	payoutFloatOf,
 	payoutNoticeTitle,
 	payoutTimeline,
 	processDisabledReason,
@@ -75,13 +76,14 @@ describe("payoutNoticeTitle", () => {
 			payoutNoticeTitle({ kind: "reconciliation_pending", reason: null }),
 		).toBe("Reconciliation pending");
 		expect(payoutNoticeTitle({ kind: "outcome_unknown", reason: null })).toBe(
-			"Outcome unknown",
+			"outcome_unknown",
 		);
 	});
 });
 
-describe("payoutFloatOf", () => {
+describe("payoutAccountsOf and unknown outcome guard", () => {
 	const snapshot = {
+		app: "b2c",
 		readAt: "2026-11-06T21:20:00.000Z",
 		completedAt: null,
 		accounts: [
@@ -90,12 +92,18 @@ describe("payoutFloatOf", () => {
 		],
 	};
 
-	it("picks the Utility Account as the payout float", () => {
-		expect(payoutFloatOf(snapshot)?.available).toBe(5_000_000);
+	it("returns every account reported by the balance response", () => {
+		expect(payoutAccountsOf(snapshot)).toEqual(snapshot.accounts);
+		expect(payoutAccountsOf({ ...snapshot, accounts: [] })).toEqual([]);
 	});
 
-	it("is null when M-PESA reported no Utility Account", () => {
-		expect(payoutFloatOf({ ...snapshot, accounts: [] })).toBe(null);
+	it("blocks processing when the start outcome is unknown", () => {
+		expect(isPayoutOutcomeUnknown({ sendStatus: "outcome_unknown" })).toBe(
+			true,
+		);
+		expect(processDisabledReason("PENDING", true)).toContain(
+			"start outcome is unknown",
+		);
 	});
 });
 

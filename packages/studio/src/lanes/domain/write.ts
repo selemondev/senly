@@ -39,6 +39,11 @@ import {
 	productCreateInputSchema,
 	productIdSchema,
 	productUpdateInputSchema,
+	refundAttachTransactionInputSchema,
+	refundCreateInputSchema,
+	refundIdSchema,
+	reportIntervalSchema,
+	reportQuerySchema,
 	subscriptionCancelChangeInputSchema,
 	subscriptionCancelInputSchema,
 	subscriptionIdSchema,
@@ -79,6 +84,7 @@ import type {
 	MeterSummary,
 	MeterUsage,
 	MeterUsageQuery,
+	MrrReport,
 	PaymentMethodDeleted,
 	PaymentMethodDetail,
 	PayoutDetail,
@@ -89,6 +95,9 @@ import type {
 	ProductSummary,
 	ProductUpdateInput,
 	ReceiptDetail,
+	RefundDetail,
+	ReportQuery,
+	RevenueReport,
 	SubscriptionCancelResult,
 	SubscriptionCredit,
 	SubscriptionPauseInput,
@@ -177,6 +186,21 @@ export type DomainWriteCallables = {
 		create: DomainWriteCallable;
 		process: DomainWriteCallable;
 		cancel: DomainWriteCallable;
+	};
+	refunds?: {
+		create: DomainWriteCallable;
+		process: DomainWriteCallable;
+		cancel: DomainWriteCallable;
+		attach?: DomainWriteCallable;
+	};
+	paymentIntents?: {
+		externalReversals?: {
+			create: DomainWriteCallable;
+		};
+	};
+	reports?: {
+		mrr: DomainWriteCallable;
+		revenue: DomainWriteCallable;
 	};
 	accountBalance?: DomainWriteCallable;
 	latestAccountBalance?: DomainWriteCallable;
@@ -700,7 +724,7 @@ export const createCustomerBalanceTransaction = async (
 	}
 	const parsed = customerBalanceTransactionCreateInputSchema.safeParse(input);
 	if (!parsed.success) throw invalidInput(parsed.error);
-	const { amount, description, idempotencyKey } = parsed.data;
+	const { amount, currency, description, idempotencyKey } = parsed.data;
 	const create = api.customers.balanceTransactions?.create;
 	if (create === undefined) {
 		throw new StudioDomainError(
@@ -713,7 +737,10 @@ export const createCustomerBalanceTransaction = async (
 	try {
 		raw = await create({
 			params: { id: customerId },
-			body: description === undefined ? { amount } : { amount, description },
+			body:
+				description === undefined
+					? { amount, currency }
+					: { amount, currency, description },
 			headers: { "idempotency-key": idempotencyKey },
 		});
 	} catch (error) {
@@ -873,6 +900,36 @@ const payoutIdOrThrow = (payoutId: string): void => {
 	}
 };
 
+type PayoutCreateBody = {
+	customer_id: string;
+	amount: number;
+	currency: string;
+	from_balance?: boolean;
+	description?: string;
+	metadata?: { account: string };
+};
+
+type ExternalReversalBody = {
+	amount?: number;
+	provider_reference?: string;
+	reversed_at?: number;
+};
+
+type RefundCreateBody = {
+	payment_intent_id: string;
+	amount?: number;
+	reason?: string;
+	description?: string;
+	metadata?: { reference: string };
+};
+
+type PaymentMethodTypedBody = {
+	customer_id: string;
+	phone_number?: string;
+	provider?: string;
+	metadata: Record<string, string>;
+};
+
 export const createPayout = async (
 	api: DomainWriteCallables,
 	input: unknown,
@@ -880,17 +937,27 @@ export const createPayout = async (
 ): Promise<PayoutDetail> => {
 	const parsed = payoutCreateInputSchema.safeParse(input);
 	if (!parsed.success) throw invalidInput(parsed.error);
-	const { customerId, amount, description, fromBalance, idempotencyKey } =
-		parsed.data;
+	const {
+		customerId,
+		amount,
+		currency,
+		account,
+		description,
+		fromBalance,
+		idempotencyKey,
+	} = parsed.data;
 	const payouts = payoutsOf(api);
+	const body: PayoutCreateBody = {
+		customer_id: customerId,
+		amount,
+		currency,
+	};
+	if (fromBalance === true) body.from_balance = true;
+	if (description !== undefined) body.description = description;
+	if (account !== undefined) body.metadata = { account };
 	const id = await payoutIdFrom(() =>
 		payouts.create({
-			body: {
-				customer_id: customerId,
-				amount,
-				...(fromBalance === true ? { from_balance: true } : {}),
-				...(description === undefined ? {} : { description }),
-			},
+			body,
 			headers: { "idempotency-key": idempotencyKey },
 		}),
 	);
@@ -903,6 +970,19 @@ export const processPayout = async (
 	detailOf: PayoutDetailOf,
 ): Promise<PayoutDetail> => {
 	payoutIdOrThrow(payoutId);
+	const before = await detailOf(payoutId).catch(() => null);
+	if (
+		before !== null &&
+		(before.payout.sendStatus === "outcome_unknown" ||
+			(before.payout.notices ?? []).some(
+				(notice) => notice.kind === "outcome_unknown",
+			))
+	) {
+		throw new StudioDomainError(
+			"payout_outcome_unknown",
+			"This payout's start outcome is unknown; Senly will not send a second start for the same reference.",
+		);
+	}
 	const payouts = payoutsOf(api);
 	const id = await payoutIdFrom(() =>
 		payouts.process({ params: { id: payoutId } }),
@@ -924,6 +1004,7 @@ export const cancelPayout = async (
 };
 
 const sdkLatestAccountBalanceSchema = z.object({
+	app: z.string().optional(),
 	read_at: z.number().int().nullable(),
 	completed_at: z.number().int().nullable(),
 	accounts: z.array(
@@ -947,7 +1028,7 @@ const accountBalanceCallable = (
 	if (callable === undefined) {
 		throw new StudioDomainError(
 			"invalid_input",
-			"This app's @senly/core is too old to read the M-PESA B2C balance. Upgrade @senly/core.",
+			"This app's @senly/core is too old to read provider account balances. Upgrade @senly/core.",
 		);
 	}
 	return callable;
@@ -955,11 +1036,12 @@ const accountBalanceCallable = (
 
 export const readAccountBalance = async (
 	api: DomainWriteCallables,
+	app?: string,
 ): Promise<AccountBalanceSnapshot> => {
 	const latest = accountBalanceCallable(api, "latestAccountBalance");
 	let raw: unknown;
 	try {
-		raw = await latest({ query: { app: "b2c" } });
+		raw = await latest({ query: app === undefined ? {} : { app } });
 	} catch (error) {
 		throw toPayoutDomainError(error);
 	}
@@ -971,6 +1053,7 @@ export const readAccountBalance = async (
 		);
 	}
 	return {
+		app: answer.data.app ?? app ?? null,
 		readAt: isoFromUnixOrNull(answer.data.read_at),
 		completedAt: isoFromUnixOrNull(answer.data.completed_at),
 		accounts: answer.data.accounts,
@@ -979,11 +1062,12 @@ export const readAccountBalance = async (
 
 export const requestAccountBalance = async (
 	api: DomainWriteCallables,
+	app?: string,
 ): Promise<AccountBalanceRequested> => {
 	const request = accountBalanceCallable(api, "accountBalance");
 	let raw: unknown;
 	try {
-		raw = await request({ body: { app: "b2c" } });
+		raw = await request({ body: app === undefined ? {} : { app } });
 	} catch (error) {
 		throw toPayoutDomainError(error);
 	}
@@ -995,6 +1079,348 @@ export const requestAccountBalance = async (
 		);
 	}
 	return { requestedAt: isoFromUnix(answer.data.requested_at) };
+};
+
+export type RefundDetailOf = (refundId: string) => Promise<RefundDetail>;
+
+const refundIdOrThrow = (refundId: string): void => {
+	if (!refundIdSchema.safeParse(refundId).success) {
+		throw new StudioDomainError(
+			"unknown_refund",
+			`"${refundId}" is not a refund id.`,
+		);
+	}
+};
+
+export const createRefund = async (
+	api: DomainWriteCallables,
+	input: unknown,
+	detailOf: RefundDetailOf,
+	existingUnknownReference?: (
+		reference: string,
+		paymentIntentId: string,
+	) => Promise<boolean>,
+): Promise<RefundDetail> => {
+	const parsed = refundCreateInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const data = parsed.data;
+	if (
+		data.mode === "provider" &&
+		data.reference !== undefined &&
+		existingUnknownReference !== undefined &&
+		(await existingUnknownReference(data.reference, data.paymentIntentId))
+	) {
+		throw new StudioDomainError(
+			"refund_duplicate_reference",
+			"A refund with this reference already has an unknown outcome; Senly will not submit a second start for the same reference.",
+		);
+	}
+	if (data.mode === "recorded") {
+		const record = api.paymentIntents?.externalReversals?.create;
+		if (record === undefined) {
+			throw new StudioDomainError(
+				"invalid_input",
+				"This app's @senly/core is too old to record an external refund. Upgrade @senly/core.",
+			);
+		}
+		let answer: unknown;
+		try {
+			const recordBody: ExternalReversalBody = {
+				provider_reference: data.providerReference,
+			};
+			if (data.amount !== undefined) recordBody.amount = data.amount;
+			if (data.reversedAt !== undefined)
+				recordBody.reversed_at = data.reversedAt;
+			const recordRequest: Parameters<DomainWriteCallable>[0] = {
+				params: { id: data.paymentIntentId },
+				body: recordBody,
+			};
+			if (data.idempotencyKey !== undefined) {
+				recordRequest.headers = { "idempotency-key": data.idempotencyKey };
+			}
+			answer = await record(recordRequest);
+		} catch (error) {
+			throw toDomainError(error, "write_failed");
+		}
+		if (!hasId(answer)) {
+			throw new StudioDomainError(
+				"write_failed",
+				"the instance answered a recorded refund write without an id.",
+			);
+		}
+		return detailOf(answer.id);
+	}
+	const create = api.refunds?.create;
+	if (create === undefined) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This app's @senly/core is too old to create refunds. Upgrade @senly/core.",
+		);
+	}
+	let answer: unknown;
+	try {
+		const refundBody: RefundCreateBody = {
+			payment_intent_id: data.paymentIntentId,
+		};
+		if (data.amount !== undefined) refundBody.amount = data.amount;
+		if (data.reason !== undefined) refundBody.reason = data.reason;
+		if (data.description !== undefined)
+			refundBody.description = data.description;
+		if (data.reference !== undefined) {
+			refundBody.metadata = { reference: data.reference };
+		}
+		const refundRequest: Parameters<DomainWriteCallable>[0] = {
+			body: refundBody,
+		};
+		if (data.idempotencyKey !== undefined) {
+			refundRequest.headers = { "idempotency-key": data.idempotencyKey };
+		}
+		answer = await create(refundRequest);
+	} catch (error) {
+		throw toDomainError(error, "write_failed");
+	}
+	if (!hasId(answer)) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a refund write without an id.",
+		);
+	}
+	return detailOf(answer.id);
+};
+
+export const processRefund = async (
+	api: DomainWriteCallables,
+	refundId: string,
+	detailOf: RefundDetailOf,
+): Promise<RefundDetail> => {
+	refundIdOrThrow(refundId);
+	const current = await detailOf(refundId);
+	if (
+		current.refund.sendStatus === "outcome_unknown" ||
+		current.refund.status.toLowerCase() === "outcome_unknown" ||
+		current.refund.error?.code === "reversal_outcome_unknown"
+	) {
+		throw new StudioDomainError(
+			"refund_outcome_unknown",
+			"This refund's start outcome is unknown; Senly will not send a second start for the same reference.",
+		);
+	}
+	const process = api.refunds?.process;
+	if (process === undefined) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This app's @senly/core is too old to process refunds. Upgrade @senly/core.",
+		);
+	}
+	try {
+		await process({ params: { id: refundId }, body: {} });
+	} catch (error) {
+		throw toDomainError(error, "write_failed");
+	}
+	return detailOf(refundId);
+};
+
+export const cancelRefund = async (
+	api: DomainWriteCallables,
+	refundId: string,
+	detailOf: RefundDetailOf,
+): Promise<RefundDetail> => {
+	refundIdOrThrow(refundId);
+	const cancel = api.refunds?.cancel;
+	if (cancel === undefined) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This app's @senly/core is too old to cancel refunds. Upgrade @senly/core.",
+		);
+	}
+	try {
+		await cancel({ params: { id: refundId }, body: {} });
+	} catch (error) {
+		throw toDomainError(error, "write_failed");
+	}
+	return detailOf(refundId);
+};
+
+export const attachRefundTransaction = async (
+	api: DomainWriteCallables,
+	refundId: string,
+	input: unknown,
+	detailOf: RefundDetailOf,
+): Promise<RefundDetail> => {
+	refundIdOrThrow(refundId);
+	const parsed = refundAttachTransactionInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const current = await detailOf(refundId);
+	if (current.refund.status.toLowerCase() === "awaiting_approval") {
+		throw new StudioDomainError(
+			"refund_awaiting_approval",
+			"This refund is waiting for a second approver and cannot have a transaction attached until it is approved.",
+		);
+	}
+	const attach = api.refunds?.attach;
+	if (attach === undefined) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This app's @senly/core does not support attaching a transaction to a refund.",
+		);
+	}
+	try {
+		await attach({
+			params: { id: refundId },
+			body: { provider_reference: parsed.data.providerReference },
+		});
+	} catch (error) {
+		throw toDomainError(error, "write_failed");
+	}
+	return detailOf(refundId);
+};
+
+const sdkMrrReportSchema = z.object({
+	interval: reportIntervalSchema,
+	start: z.number().int(),
+	end: z.number().int(),
+	data: z.array(
+		z.object({
+			period_start: z.number().int(),
+			period_end: z.number().int(),
+			currency: z.string(),
+			mrr: z.number().int(),
+			arr: z.number().int(),
+			starting_mrr: z.number().int(),
+			new_mrr: z.number().int(),
+			expansion_mrr: z.number().int(),
+			contraction_mrr: z.number().int(),
+			churned_mrr: z.number().int(),
+			net_new_mrr: z.number().int(),
+			active_customers: z.number().int(),
+			new_customers: z.number().int(),
+		}),
+	),
+});
+
+const sdkRevenueReportSchema = z.object({
+	interval: reportIntervalSchema,
+	start: z.number().int(),
+	end: z.number().int(),
+	data: z.array(
+		z.object({
+			period_start: z.number().int(),
+			period_end: z.number().int(),
+			currency: z.string(),
+			payments_collected: z.number().int(),
+			refunded: z.number().int(),
+			net_revenue: z.number().int(),
+			vat_collected: z.number().int(),
+			vat_due: z.number().int(),
+			vat_due_cash: z.number().int(),
+			vat_due_accrual: z.number().int(),
+			rounding_differences: z.number().int(),
+			invoiced: z.number().int(),
+			voided: z.number().int(),
+			credit_notes: z.number().int(),
+			net_invoiced: z.number().int(),
+			uncollectible: z.number().int(),
+		}),
+	),
+});
+
+export const readMrrReport = async (
+	api: DomainWriteCallables,
+	query: ReportQuery,
+): Promise<MrrReport> => {
+	const parsed = reportQuerySchema.safeParse(query);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const read = api.reports?.mrr;
+	if (read === undefined) {
+		throw new StudioDomainError(
+			"domain_unavailable",
+			"This app's @senly/core does not expose the MRR report endpoint.",
+		);
+	}
+	let raw: unknown;
+	try {
+		raw = await read({ query: parsed.data });
+	} catch (error) {
+		throw toDomainError(error, "domain_unavailable");
+	}
+	const answer = sdkMrrReportSchema.safeParse(raw);
+	if (!answer.success) {
+		throw new StudioDomainError(
+			"domain_unavailable",
+			"the instance answered an MRR report read with an unexpected shape.",
+		);
+	}
+	return {
+		interval: answer.data.interval,
+		start: isoFromUnix(answer.data.start),
+		end: isoFromUnix(answer.data.end),
+		data: answer.data.data.map((row) => ({
+			periodStart: isoFromUnix(row.period_start),
+			periodEnd: isoFromUnix(row.period_end),
+			currency: row.currency,
+			mrr: row.mrr,
+			arr: row.arr,
+			startingMrr: row.starting_mrr,
+			newMrr: row.new_mrr,
+			expansionMrr: row.expansion_mrr,
+			contractionMrr: row.contraction_mrr,
+			churnedMrr: row.churned_mrr,
+			netNewMrr: row.net_new_mrr,
+			activeCustomers: row.active_customers,
+			newCustomers: row.new_customers,
+		})),
+	};
+};
+
+export const readRevenueReport = async (
+	api: DomainWriteCallables,
+	query: ReportQuery,
+): Promise<RevenueReport> => {
+	const parsed = reportQuerySchema.safeParse(query);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const read = api.reports?.revenue;
+	if (read === undefined) {
+		throw new StudioDomainError(
+			"domain_unavailable",
+			"This app's @senly/core does not expose the revenue report endpoint.",
+		);
+	}
+	let raw: unknown;
+	try {
+		raw = await read({ query: parsed.data });
+	} catch (error) {
+		throw toDomainError(error, "domain_unavailable");
+	}
+	const answer = sdkRevenueReportSchema.safeParse(raw);
+	if (!answer.success) {
+		throw new StudioDomainError(
+			"domain_unavailable",
+			"the instance answered a revenue report read with an unexpected shape.",
+		);
+	}
+	return {
+		interval: answer.data.interval,
+		start: isoFromUnix(answer.data.start),
+		end: isoFromUnix(answer.data.end),
+		data: answer.data.data.map((row) => ({
+			periodStart: isoFromUnix(row.period_start),
+			periodEnd: isoFromUnix(row.period_end),
+			currency: row.currency,
+			paymentsCollected: row.payments_collected,
+			refunded: row.refunded,
+			netRevenue: row.net_revenue,
+			vatCollected: row.vat_collected,
+			vatDue: row.vat_due,
+			vatDueCash: row.vat_due_cash,
+			vatDueAccrual: row.vat_due_accrual,
+			roundingDifferences: row.rounding_differences,
+			invoiced: row.invoiced,
+			voided: row.voided,
+			creditNotes: row.credit_notes,
+			netInvoiced: row.net_invoiced,
+			uncollectible: row.uncollectible,
+		})),
+	};
 };
 
 export const creditReceipt = async (
@@ -1016,7 +1442,7 @@ export const creditReceipt = async (
 	if (credit === undefined) {
 		throw new StudioDomainError(
 			"invalid_input",
-			"This app's @senly/core is too old to credit a paybill receipt. Upgrade @senly/core.",
+			"This app's @senly/core is too old to credit a payment receipt. Upgrade @senly/core.",
 		);
 	}
 	try {
@@ -1585,7 +2011,11 @@ export const ATTACH_BEFORE_DEFAULT =
 const sdkPaymentMethodSchema = z.object({
 	id: z.string(),
 	customer_id: z.string().nullable(),
-	phone_number: z.string(),
+	phone_number: z.string().optional(),
+	payer: z
+		.object({ type: z.string(), display: z.string() })
+		.nullable()
+		.optional(),
 	provider: z.string(),
 	is_default: z.boolean(),
 	last_used_at: z.number().nullable(),
@@ -1600,6 +2030,13 @@ const detailFromAnswer = (answer: unknown): PaymentMethodDetail | null => {
 	const parsed = sdkPaymentMethodSchema.safeParse(answer);
 	if (!parsed.success) return null;
 	const method = parsed.data;
+	const metaParsed = z
+		.object({ network: z.string().optional() })
+		.safeParse(method.metadata);
+	const metaNetwork =
+		metaParsed.success && metaParsed.data.network !== undefined
+			? metaParsed.data.network
+			: null;
 	return {
 		paymentMethod: {
 			id: method.id,
@@ -1611,7 +2048,9 @@ const detailFromAnswer = (answer: unknown): PaymentMethodDetail | null => {
 						? "default"
 						: "attached",
 			provider: method.provider,
-			phoneNumber: method.phone_number,
+			payerType: method.payer?.type ?? "phone",
+			network: metaNetwork,
+			phoneNumber: method.phone_number ?? method.payer?.display ?? "",
 			customerId: method.customer_id,
 			customerName: null,
 			lastUsedAt: isoFromUnixOrNull(method.last_used_at),
@@ -1675,9 +2114,24 @@ export const createPaymentMethod = async (
 ): Promise<PaymentMethodDetail> => {
 	const parsed = paymentMethodCreateInputSchema.safeParse(input);
 	if (!parsed.success) throw invalidInput(parsed.error);
+	const raw = parsed.data;
+	let body: PaymentMethodTypedBody | typeof raw = raw;
+	if ("type" in raw) {
+		const created: PaymentMethodTypedBody = {
+			customer_id: raw.customer_id,
+			phone_number: raw.phone_number ?? raw.payer_identifier,
+			metadata: {
+				...(raw.metadata ?? {}),
+				type: raw.type,
+				network: raw.network,
+			},
+		};
+		if (raw.provider !== undefined) created.provider = raw.provider;
+		body = created;
+	}
 
 	const answer = await paymentMethodCall(
-		() => api.paymentMethods.create({ body: parsed.data }),
+		() => api.paymentMethods.create({ body }),
 		"invalid_input",
 	);
 	return detailAfterWrite(detailOf, answer);

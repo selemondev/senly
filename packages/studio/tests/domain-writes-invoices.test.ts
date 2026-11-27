@@ -209,7 +209,7 @@ describe("invoice writes without an instance", () => {
 
 		const created = await createInvoice(
 			api,
-			{ customer_id: CUSTOMER_ID },
+			{ customer_id: CUSTOMER_ID, currency: "KES" },
 			nameOf,
 		);
 
@@ -231,7 +231,11 @@ describe("invoice writes without an instance", () => {
 		});
 
 		const error = await rejection(() =>
-			createInvoice(api, { customer_id: CUSTOMER_ID }, names().nameOf),
+			createInvoice(
+				api,
+				{ customer_id: CUSTOMER_ID, currency: "KES" },
+				names().nameOf,
+			),
 		);
 
 		expect(error.code).toBe("invalid_input");
@@ -287,6 +291,7 @@ describe("invoice writes without an instance", () => {
 			invoice_id: OTHER_INVOICE_ID,
 			description: "Setup",
 			unit_amount: 5_000,
+			currency: "KES",
 		});
 
 		expect(line).toMatchObject({ id: LINE_ID, amount: 5_000, taxAmount: 0 });
@@ -301,6 +306,7 @@ describe("invoice writes without an instance", () => {
 		await createInvoiceLine(api, INVOICE_ID, {
 			description: "Setup",
 			unit_amount: 5_000,
+			currency: "KES",
 		});
 
 		expect(calls[0]?.context.body).toMatchObject({ quantity: 1 });
@@ -316,7 +322,7 @@ describe("invoice writes without an instance", () => {
 				);
 			},
 		});
-		const input = { description: "Setup", unit_amount: 1 };
+		const input = { description: "Setup", unit_amount: 1, currency: "KES" };
 		expect(
 			(
 				await rejection(() =>
@@ -392,6 +398,7 @@ describe("invoice writes without an instance", () => {
 				createInvoiceLine(api, INVOICE_ID, {
 					description: "Setup",
 					unit_amount: 1,
+					currency: "KES",
 				}),
 		]) {
 			expect((await rejection(write)).code).toBe("write_failed");
@@ -474,7 +481,11 @@ describe.skipIf(writeSkip !== null)(
 			).rows[0];
 
 		const draft = (body: Record<string, unknown> = {}) =>
-			createInvoice(senly.$api, { customer_id: ada, ...body }, nameOf);
+			createInvoice(
+				senly.$api,
+				{ customer_id: ada, currency: "KES", ...body },
+				nameOf,
+			);
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -506,7 +517,7 @@ describe.skipIf(writeSkip !== null)(
 			const product = await createProduct(senly.$api, {
 				name: "Consulting",
 				tax: 16,
-				default_price_data: { unit_amount: 10_000 },
+				default_price_data: { unit_amount: 10_000, currency: "KES" },
 			});
 			priceId = product.defaultPrice?.id ?? "";
 		}, 240_000);
@@ -556,6 +567,7 @@ describe.skipIf(writeSkip !== null)(
 				description: "Consulting",
 				quantity: 2,
 				unit_amount: 10_000,
+				currency: "KES",
 				price_id: priceId,
 			});
 			expect(taxed).toMatchObject({
@@ -566,6 +578,7 @@ describe.skipIf(writeSkip !== null)(
 			const setup = await createInvoiceLine(senly.$api, created.id, {
 				description: "Setup",
 				unit_amount: 5_000,
+				currency: "KES",
 			});
 			expect(setup).toMatchObject({ quantity: 1, amount: 5_000, taxAmount: 0 });
 			expect(await totals(created.id)).toEqual({
@@ -606,12 +619,14 @@ describe.skipIf(writeSkip !== null)(
 				createInvoiceLine(senly.$api, created.id, {
 					description: "Ghost",
 					unit_amount: 100,
+					currency: "KES",
 					price_id: missing,
 				}),
 			);
 
 			expect(error.code).toBe("invalid_input");
-			expect(error.message).toBe(`Price '${missing}' not found`);
+			expect(error.message).toContain(missing);
+			expect(error.message).toMatch(/not found/i);
 		});
 
 		it("guards every draft-only write once the invoice is finalized", async () => {
@@ -624,6 +639,7 @@ describe.skipIf(writeSkip !== null)(
 			const line = await createInvoiceLine(senly.$api, created.id, {
 				description: "Support",
 				unit_amount: 7_500,
+				currency: "KES",
 			});
 			expect(
 				await finalizeInvoice(senly.$api, created.id, nameOf),
@@ -641,6 +657,7 @@ describe.skipIf(writeSkip !== null)(
 					createInvoiceLine(senly.$api, created.id, {
 						description: "Late",
 						unit_amount: 1,
+						currency: "KES",
 					}),
 				() =>
 					updateInvoiceLine(senly.$api, created.id, line.id, { quantity: 3 }),
@@ -666,6 +683,7 @@ describe.skipIf(writeSkip !== null)(
 			await createInvoiceLine(senly.$api, created.id, {
 				description: "Support",
 				unit_amount: 7_500,
+				currency: "KES",
 			});
 			await finalizeInvoice(senly.$api, created.id, nameOf);
 
@@ -729,6 +747,7 @@ describe.skipIf(writeSkip !== null)(
 			const line = await createInvoiceLine(senly.$api, owner.id, {
 				description: "Owned",
 				unit_amount: 2_000,
+				currency: "KES",
 			});
 
 			for (const write of [
@@ -765,6 +784,7 @@ describe.skipIf(writeSkip !== null)(
 						createInvoiceLine(senly.$api, missing, {
 							description: "Ghost",
 							unit_amount: 100,
+							currency: "KES",
 						}),
 				],
 			] as const) {

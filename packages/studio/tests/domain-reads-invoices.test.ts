@@ -105,20 +105,20 @@ describe.skipIf(skip !== null)(
 				body: {
 					name: "Consulting",
 					tax: 16,
-					default_price_data: { unit_amount: 10_000 },
+					default_price_data: { unit_amount: 10_000, currency: "KES" },
 				},
 			})) as { default_price: { id: string } };
 			priceId = product.default_price.id;
 
 			const create = async (role: string, body: Record<string, unknown>) => {
 				invoices[role] = (await senly.$api.invoices.create({
-					body,
+					body: { currency: "KES", ...body },
 				})) as Created;
 				return invoice(role).id;
 			};
 			const line = (invoiceId: string, body: Record<string, unknown>) =>
 				senly.$api.invoiceItems.create({
-					body: { invoice_id: invoiceId, ...body },
+					body: { invoice_id: invoiceId, currency: "KES", ...body },
 				});
 			const finalize = (id: string) =>
 				senly.$api.invoices.finalize({ params: { id }, body: {} });
@@ -399,7 +399,7 @@ describe.skipIf(skip !== null)(
 				})
 			).id;
 			const created = (await senly.$api.invoices.create({
-				body: { customer_id: cleo },
+				body: { customer_id: cleo, currency: "KES" },
 			})) as Created;
 			await kit.internalAdapter.deleteCustomer(cleo);
 

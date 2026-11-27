@@ -236,7 +236,7 @@ describe("productCreatePlan without a price", () => {
 
 describe("productCreatePlan with a first price", () => {
 	const price = (patch: Partial<PriceFormValues>): PriceFormValues => ({
-		...emptyPriceForm(),
+		...emptyPriceForm("KES"),
 		...patch,
 	});
 

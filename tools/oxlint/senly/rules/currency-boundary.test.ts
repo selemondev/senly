@@ -226,5 +226,15 @@ tester.run("senly/currency-boundary", rule, {
 			code: 'const currency = "KES";',
 			errors: [currencyLiteral],
 		},
+		{
+			filename: "packages/studio/src/lanes/domain/contract.ts",
+			code: 'export const DEFAULT = "KES";',
+			errors: [currencyLiteral],
+		},
+		{
+			filename: "packages/studio/ui/src/routes/discounts/write.tsx",
+			code: 'const label = "Amount off (USD)";',
+			errors: [currencyLiteral],
+		},
 	],
 });

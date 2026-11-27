@@ -38,7 +38,14 @@ import { toast } from "@senly/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@senly/ui/toggle-group";
 import { Link } from "@tanstack/react-router";
 import { Plus, TriangleAlert, X } from "lucide-react";
-import { useCallback, useId, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import { priceUpdateInputSchema } from "../../../../src/lanes/domain/contract";
@@ -61,6 +68,7 @@ import {
 	useArchivePrice,
 	useCreatePrice,
 	usePrice,
+	useProviderReport,
 	useUpdatePrice,
 	useUpdateProduct,
 } from "../../lib/queries";
@@ -128,9 +136,14 @@ const INTERVAL_NAMES: Record<BillingInterval, [string, string]> = {
 };
 
 const AMOUNT_LABELS: Partial<Record<PricingModel, string>> = {
-	PER_UNIT: "Price per unit (KES)",
-	PACKAGE: "Price per package (KES)",
+	PER_UNIT: "Price per unit",
+	PACKAGE: "Price per package",
 };
+
+const withCurrency = (label: string, currency: string): string =>
+	currency.trim() === ""
+		? label
+		: `${label} (${currency.trim().toUpperCase()})`;
 
 const AGGREGATION_ITEMS: Record<string, string> = Object.fromEntries(
 	USAGE_AGGREGATIONS.map((option) => [option.aggregation, option.label]),
@@ -143,6 +156,7 @@ const ROUNDING_ITEMS: Record<string, string> = Object.fromEntries(
 const TIER_PARTS = ["upTo", "unitAmount", "flatAmount"] as const;
 
 export const priceFieldOrder = (tiers: readonly PriceTierRow[]): string[] => [
+	"currency",
 	"amount",
 	...tiers.flatMap((_, index) =>
 		TIER_PARTS.map((part) => `tierRows.${index}.${part}`),
@@ -240,137 +254,143 @@ const tierFrom = (tiers: readonly PriceTierRow[], index: number): string => {
 };
 
 const TierEditor = ({
+	currency,
 	tiers,
 	errors,
 	disabled,
 	onTiers,
 	onErrors,
 }: {
+	currency: string;
 	tiers: PriceTierRow[];
 	errors: PriceFormErrors;
 	disabled: boolean;
 	onTiers: (tiers: PriceTierRow[]) => void;
 	onErrors: (shift: (errors: PriceFormErrors) => PriceFormErrors) => void;
-}): ReactElement => (
-	<div className="price-sheet__tiers">
-		<div
-			className="price-sheet__tier-row price-sheet__tier-heads"
-			aria-hidden="true"
-		>
-			<span className="price-sheet__tier-head price-sheet__tier-from">
-				From
-			</span>
-			<span className="price-sheet__tier-head">Up to</span>
-			<span className="price-sheet__tier-head">Per unit (KES)</span>
-			<span className="price-sheet__tier-head">Flat fee (KES)</span>
-		</div>
-		{tiers.map((tier, index) => {
-			const rowErrors = errors.tierRows?.[index];
-			const range = tierRangeLabel(tiers, index);
-			const last = index === tiers.length - 1;
-			const named = `tier ${index + 1} (${range})`;
-			return (
-				<div key={index} className="price-sheet__tier-row">
-					<div className="price-sheet__tier-cell" data-cell="from">
-						<span className="price-sheet__tier-label" aria-hidden="true">
-							From
-						</span>
-						<span className="price-sheet__tier-from">
-							{tierFrom(tiers, index)}
-						</span>
-					</div>
-					<div className="price-sheet__tier-cell" data-cell="up-to">
-						<span className="price-sheet__tier-label" aria-hidden="true">
-							Up to
-						</span>
-						{last ? (
-							<span className="price-sheet__tier-open">and above</span>
-						) : (
+}): ReactElement => {
+	const unitLabel = withCurrency("Per unit", currency);
+	const flatLabel = withCurrency("Flat fee", currency);
+	return (
+		<div className="price-sheet__tiers">
+			<div
+				className="price-sheet__tier-row price-sheet__tier-heads"
+				aria-hidden="true"
+			>
+				<span className="price-sheet__tier-head price-sheet__tier-from">
+					From
+				</span>
+				<span className="price-sheet__tier-head">Up to</span>
+				<span className="price-sheet__tier-head">{unitLabel}</span>
+				<span className="price-sheet__tier-head">{flatLabel}</span>
+			</div>
+			{tiers.map((tier, index) => {
+				const rowErrors = errors.tierRows?.[index];
+				const range = tierRangeLabel(tiers, index);
+				const last = index === tiers.length - 1;
+				const named = `tier ${index + 1} (${range})`;
+				return (
+					<div key={index} className="price-sheet__tier-row">
+						<div className="price-sheet__tier-cell" data-cell="from">
+							<span className="price-sheet__tier-label" aria-hidden="true">
+								From
+							</span>
+							<span className="price-sheet__tier-from">
+								{tierFrom(tiers, index)}
+							</span>
+						</div>
+						<div className="price-sheet__tier-cell" data-cell="up-to">
+							<span className="price-sheet__tier-label" aria-hidden="true">
+								Up to
+							</span>
+							{last ? (
+								<span className="price-sheet__tier-open">and above</span>
+							) : (
+								<TierBox
+									name={`tierRows.${index}.upTo`}
+									label={`Up to, ${named}`}
+									value={tier.upTo}
+									error={rowErrors?.upTo}
+									disabled={disabled}
+									onChange={(upTo) => onTiers(editTier(tiers, index, { upTo }))}
+								/>
+							)}
+						</div>
+						<div className="price-sheet__tier-cell" data-cell="unit">
+							<span className="price-sheet__tier-label" aria-hidden="true">
+								{unitLabel}
+							</span>
 							<TierBox
-								name={`tierRows.${index}.upTo`}
-								label={`Up to, ${named}`}
-								value={tier.upTo}
-								error={rowErrors?.upTo}
+								name={`tierRows.${index}.unitAmount`}
+								label={`Per unit amount, ${named}`}
+								value={tier.unitAmount}
+								error={rowErrors?.unitAmount}
 								disabled={disabled}
-								onChange={(upTo) => onTiers(editTier(tiers, index, { upTo }))}
+								onChange={(unitAmount) =>
+									onTiers(editTier(tiers, index, { unitAmount }))
+								}
 							/>
-						)}
-					</div>
-					<div className="price-sheet__tier-cell" data-cell="unit">
-						<span className="price-sheet__tier-label" aria-hidden="true">
-							Per unit (KES)
-						</span>
-						<TierBox
-							name={`tierRows.${index}.unitAmount`}
-							label={`Per unit amount, ${named}`}
-							value={tier.unitAmount}
-							error={rowErrors?.unitAmount}
-							disabled={disabled}
-							onChange={(unitAmount) =>
-								onTiers(editTier(tiers, index, { unitAmount }))
+						</div>
+						<div className="price-sheet__tier-cell" data-cell="flat">
+							<span className="price-sheet__tier-label" aria-hidden="true">
+								{flatLabel}
+							</span>
+							<TierBox
+								name={`tierRows.${index}.flatAmount`}
+								label={`Flat fee, ${named}`}
+								value={tier.flatAmount}
+								error={rowErrors?.flatAmount}
+								disabled={disabled}
+								placeholder="None"
+								onChange={(flatAmount) =>
+									onTiers(editTier(tiers, index, { flatAmount }))
+								}
+							/>
+						</div>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="price-sheet__tier-remove"
+							aria-label={
+								tiers.length === 1
+									? "Remove tier — a table needs at least one"
+									: `Remove ${named}`
 							}
-						/>
+							disabled={disabled || tiers.length === 1}
+							focusableWhenDisabled
+							onClick={() => {
+								onTiers(removeTier(tiers, index));
+								onErrors((current) =>
+									tierErrorsAfterRemove(current, tiers.length, index),
+								);
+							}}
+						>
+							<X aria-hidden="true" />
+						</Button>
 					</div>
-					<div className="price-sheet__tier-cell" data-cell="flat">
-						<span className="price-sheet__tier-label" aria-hidden="true">
-							Flat fee (KES)
-						</span>
-						<TierBox
-							name={`tierRows.${index}.flatAmount`}
-							label={`Flat fee, ${named}`}
-							value={tier.flatAmount}
-							error={rowErrors?.flatAmount}
-							disabled={disabled}
-							placeholder="None"
-							onChange={(flatAmount) =>
-								onTiers(editTier(tiers, index, { flatAmount }))
-							}
-						/>
-					</div>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="price-sheet__tier-remove"
-						aria-label={
-							tiers.length === 1
-								? "Remove tier — a table needs at least one"
-								: `Remove ${named}`
-						}
-						disabled={disabled || tiers.length === 1}
-						focusableWhenDisabled
-						onClick={() => {
-							onTiers(removeTier(tiers, index));
-							onErrors((current) =>
-								tierErrorsAfterRemove(current, tiers.length, index),
-							);
-						}}
-					>
-						<X aria-hidden="true" />
-					</Button>
-				</div>
-			);
-		})}
-		<Button
-			variant="outline"
-			size="sm"
-			name="tiers"
-			className="customer-sheet__meta-add"
-			disabled={disabled}
-			onClick={() => {
-				onTiers(addTier(tiers));
-				onErrors((current) => tierErrorsAfterAdd(current, tiers.length));
-			}}
-		>
-			<Plus aria-hidden="true" data-icon="inline-start" />
-			Add tier
-		</Button>
-		{errors.tiers === undefined ? null : (
-			<Field name="tiers" invalid>
-				<FieldError match>{errors.tiers}</FieldError>
-			</Field>
-		)}
-	</div>
-);
+				);
+			})}
+			<Button
+				variant="outline"
+				size="sm"
+				name="tiers"
+				className="customer-sheet__meta-add"
+				disabled={disabled}
+				onClick={() => {
+					onTiers(addTier(tiers));
+					onErrors((current) => tierErrorsAfterAdd(current, tiers.length));
+				}}
+			>
+				<Plus aria-hidden="true" data-icon="inline-start" />
+				Add tier
+			</Button>
+			{errors.tiers === undefined ? null : (
+				<Field name="tiers" invalid>
+					<FieldError match>{errors.tiers}</FieldError>
+				</Field>
+			)}
+		</div>
+	);
+};
 
 export const PriceFormFields = ({
 	values,
@@ -378,6 +398,7 @@ export const PriceFormFields = ({
 	disabled,
 	lifecycle = true,
 	metadata = true,
+	currencies = [],
 	onChange,
 	onErrors,
 }: {
@@ -386,6 +407,7 @@ export const PriceFormFields = ({
 	disabled: boolean;
 	lifecycle?: boolean;
 	metadata?: boolean;
+	currencies?: readonly string[];
 	onChange: Patch;
 	onErrors: (shift: (errors: PriceFormErrors) => PriceFormErrors) => void;
 }): ReactElement => {
@@ -404,12 +426,61 @@ export const PriceFormFields = ({
 			plural ? many : one,
 		]),
 	);
+	const currencyOptions = useMemo(() => {
+		const set = new Set(currencies);
+		const current = values.currency.trim().toUpperCase();
+		if (current !== "") set.add(current);
+		return [...set];
+	}, [currencies, values.currency]);
+	const currencyItems = useMemo(
+		() => Object.fromEntries(currencyOptions.map((code) => [code, code])),
+		[currencyOptions],
+	);
 
 	return (
 		<>
 			<div className="customer-sheet__section">
 				<h3 className="customer-sheet__section-title">Price</h3>
 				<div className="customer-sheet__grid">
+					<Field name="currency" invalid={errors.currency !== undefined}>
+						<FieldLabel>Currency</FieldLabel>
+						{currencyOptions.length > 0 ? (
+							<Select
+								items={currencyItems}
+								value={values.currency}
+								disabled={disabled}
+								onValueChange={(next) => {
+									if (next !== null) onChange({ currency: next });
+								}}
+							>
+								<SelectTrigger aria-label="Currency">
+									<SelectValue placeholder="Choose currency" />
+								</SelectTrigger>
+								<SelectContent>
+									{currencyOptions.map((code) => (
+										<SelectItem key={code} value={code}>
+											{code}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						) : (
+							<FieldControl
+								value={values.currency}
+								placeholder="3-letter ISO code"
+								disabled={disabled}
+								autoComplete="off"
+								spellCheck={false}
+								onChange={(event: ChangeEvent<HTMLInputElement>) =>
+									onChange({ currency: event.target.value.toUpperCase() })
+								}
+							/>
+						)}
+						<FieldError match={errors.currency !== undefined}>
+							{errors.currency}
+						</FieldError>
+					</Field>
+
 					<Field name="billing">
 						<FieldLabel id={billingLabel}>Billing</FieldLabel>
 						<ToggleGroup
@@ -473,7 +544,10 @@ export const PriceFormFields = ({
 					{visible.has("amount") ? (
 						<TextField
 							name="amount"
-							label={AMOUNT_LABELS[values.model] ?? "Amount (KES)"}
+							label={withCurrency(
+								AMOUNT_LABELS[values.model] ?? "Amount",
+								values.currency,
+							)}
 							inputMode="decimal"
 							placeholder="0.00"
 							value={values.amount}
@@ -516,6 +590,7 @@ export const PriceFormFields = ({
 						<div className="price-sheet__block">
 							<span className="price-sheet__label">Tiers</span>
 							<TierEditor
+								currency={values.currency}
 								tiers={values.tiers}
 								errors={errors}
 								disabled={disabled}
@@ -754,8 +829,11 @@ export const PriceFormFields = ({
 
 type CreateForm = { shown: PriceFormValues; values: PriceFormValues };
 
-const createFormFor = (prefill: PriceFormValues | undefined): CreateForm => {
-	const shown = prefill ?? emptyPriceForm();
+const createFormFor = (
+	prefill: PriceFormValues | undefined,
+	defaultCurrency: string,
+): CreateForm => {
+	const shown = prefill ?? emptyPriceForm(defaultCurrency);
 	return { shown, values: shown };
 };
 
@@ -773,10 +851,29 @@ export const PriceCreateSheet = ({
 	onCreated: (result: PriceCreateResult, makeDefault: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
+	const report = useProviderReport(client);
+	const currencies = useMemo(
+		() => Object.keys(report.data?.currencies ?? {}),
+		[report.data],
+	);
+	const defaultCurrency = currencies[0] ?? "";
 	const source = prefill === undefined ? null : JSON.stringify(prefill);
-	const [form, setForm] = useState<CreateForm>(() => createFormFor(prefill));
+	const [form, setForm] = useState<CreateForm>(() =>
+		createFormFor(prefill, defaultCurrency),
+	);
 	const savedForm = useRef(form);
-	const reseed = (): void => setForm(createFormFor(prefill));
+	const reseed = (): void => setForm(createFormFor(prefill, defaultCurrency));
+	useEffect(() => {
+		if (prefill !== undefined || defaultCurrency === "") return;
+		setForm((current) =>
+			current.values.currency !== ""
+				? current
+				: {
+						shown: { ...current.shown, currency: defaultCurrency },
+						values: { ...current.values, currency: defaultCurrency },
+					},
+		);
+	}, [defaultCurrency, prefill]);
 	const dialog = useWriteDialog({
 		open,
 		onOpenChange,
@@ -849,6 +946,7 @@ export const PriceCreateSheet = ({
 						values={form.values}
 						errors={errors}
 						disabled={pending}
+						currencies={currencies}
 						onChange={(patch) =>
 							setForm((current) => ({
 								...current,

@@ -543,7 +543,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 			{invoice.status === "OPEN" &&
 			collection !== null &&
 			collection.lastFailureCode !== null ? (
-				<AttentionBanner tone="warning" title="Last M-PESA prompt failed">
+				<AttentionBanner tone="warning" title="Last payment prompt failed">
 					{`Error ${collection.lastFailureCode}.`}
 					{collection.promptsStopped ? " Prompts stopped." : null}
 				</AttentionBanner>

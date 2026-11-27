@@ -52,7 +52,7 @@ export const main = defineCommand({
 			load: () => import("./commands/trigger").then((m) => m.default),
 		},
 		clocks: {
-			summary: "Move test clock time forward and simulate M-PESA outcomes",
+			summary: "Move test clock time forward and simulate payment outcomes",
 			group: "Test payments",
 			aliases: ["clock"],
 			load: () => import("./commands/clocks").then((m) => m.default),

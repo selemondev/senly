@@ -168,14 +168,18 @@ describe.skipIf(skip !== null)(
 		it("sums what the customer paid and still owes, and finds the last payment", async () => {
 			const { summary } = await readCustomerDetail(ctx, ownerId);
 
-			expect(summary.totalPaid).toEqual({
-				amount: TXN_AMOUNT[0]! + TXN_AMOUNT[1]!,
-				currency: "KES",
-			});
-			expect(summary.amountOwed).toEqual({
-				amount: 7500 + 1500,
-				currency: "KES",
-			});
+			expect(summary.totalPaid).toEqual([
+				{
+					amount: TXN_AMOUNT[0]! + TXN_AMOUNT[1]!,
+					currency: "KES",
+				},
+			]);
+			expect(summary.amountOwed).toEqual([
+				{
+					amount: 7500 + 1500,
+					currency: "KES",
+				},
+			]);
 			expect(summary.activeSubscriptions).toBe(2);
 			expect(summary.lastPayment).toEqual({
 				transactionId: `txn_${TXN[1]}`,
@@ -226,8 +230,8 @@ describe.skipIf(skip !== null)(
 			const detail = await readCustomerDetail(ctx, emptyId);
 
 			expect(detail.summary).toEqual({
-				totalPaid: { amount: 0, currency: "KES" },
-				amountOwed: { amount: 0, currency: "KES" },
+				totalPaid: [],
+				amountOwed: [],
 				activeSubscriptions: 0,
 				lastPayment: null,
 			});

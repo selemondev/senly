@@ -148,7 +148,7 @@ const Check = ({
 );
 
 const CREDIT_LABEL = "Credit unused time to the latest unpaid invoice";
-const REFUND_LABEL = "Refund unused paid time to M-PESA";
+const REFUND_LABEL = "Refund unused paid time to payment provider";
 
 type CancelWhen = "period_end" | "now";
 
@@ -560,6 +560,7 @@ export const SubscriptionThresholdDialog = ({
 	const { moved, landed, failed } = useLanding(open, onOpenChange);
 	const amountId = useId();
 	const current = subscription.billingThresholdAmountGte;
+	const currency = subscription.plan?.currency ?? null;
 	const [amount, setAmount] = useState("");
 	const [error, setError] = useFieldErrors(
 		amount,
@@ -629,9 +630,11 @@ export const SubscriptionThresholdDialog = ({
 							setAmount(event.target.value)
 						}
 					/>
-					<InputGroupAddon>
-						<InputGroupText>KES</InputGroupText>
-					</InputGroupAddon>
+					{currency === null ? null : (
+						<InputGroupAddon>
+							<InputGroupText>{currency}</InputGroupText>
+						</InputGroupAddon>
+					)}
 				</InputGroup>
 				<FieldError match={error !== undefined}>{error}</FieldError>
 			</Field>

@@ -7,14 +7,12 @@ export const DETAIL_LABELS = {
 	completed: "Completed",
 	created: "Created",
 	updated: "Updated",
-	mpesaResult: "M-PESA result",
+	providerResult: "Provider result",
 	handling: "Handling",
-	mpesaReceipt: "M-PESA receipt",
+	providerReceipt: "Receipt",
 	phone: "Phone",
 	openInDatabase: "Open in database",
 } as const;
-
-export const MPESA = "M-PESA";
 
 export const RELATED_ROWS = 5;
 

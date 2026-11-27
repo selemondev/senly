@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-	mpesaFields,
 	paymentIntentStatusLabel,
+	providerReferenceFields,
 	transactionReceipt,
 } from "../src/routes/payment-intents/format";
 import {
@@ -79,10 +79,10 @@ describe("paymentIntentStatusLabel", () => {
 	});
 });
 
-describe("mpesaFields", () => {
-	it("reads Daraja's own keys on an intent the STK status query recovered", () => {
+describe("providerReferenceFields", () => {
+	it("reads provider keys on an intent recovered by status query", () => {
 		expect(
-			mpesaFields({
+			providerReferenceFields({
 				ResponseCode: "0",
 				ResponseDescription:
 					"The service request has been accepted successsfully",
@@ -94,21 +94,21 @@ describe("mpesaFields", () => {
 			}),
 		).toEqual({
 			receipt: null,
-			checkoutRequestId: "ws_CO_2600811",
+			requestId: "ws_CO_2600811",
 			merchantRequestId: "29115-34620561-1",
 			result: "The service request is processed successfully.",
 		});
 	});
-	it("falls back to Daraja's CheckoutRequestID and prefers the worker's keys", () => {
+	it("falls back to PascalCase request ids and prefers the worker's keys", () => {
 		expect(
-			mpesaFields({
+			providerReferenceFields({
 				MerchantRequestID: "daraja-merchant",
 				CheckoutRequestID: "ws_CO_daraja",
 				merchant_request_id: "worker-merchant",
 			}),
 		).toEqual({
 			receipt: null,
-			checkoutRequestId: "ws_CO_daraja",
+			requestId: "ws_CO_daraja",
 			merchantRequestId: "worker-merchant",
 			result: null,
 		});
@@ -116,16 +116,16 @@ describe("mpesaFields", () => {
 	it("answers nulls for metadata that is absent or not an object", () => {
 		const none = {
 			receipt: null,
-			checkoutRequestId: null,
+			requestId: null,
 			merchantRequestId: null,
 			result: null,
 		};
-		expect(mpesaFields(null)).toEqual(none);
-		expect(mpesaFields("x")).toEqual(none);
+		expect(providerReferenceFields(null)).toEqual(none);
+		expect(providerReferenceFields("x")).toEqual(none);
 	});
 	it("reads the result from a parsed callback's snake_case fields", () => {
 		expect(
-			mpesaFields({
+			providerReferenceFields({
 				merchant_request_id: "29115-34620561-1",
 				checkout_request_id: "ws_CO_2600811",
 				result_code: 0,
@@ -133,34 +133,24 @@ describe("mpesaFields", () => {
 				success: true,
 				amount: 987500,
 				provider_receipt_number: "Q2Z7NH",
-				callback: {
-					Body: {
-						stkCallback: {
-							MerchantRequestID: "29115-34620561-1",
-							CheckoutRequestID: "ws_CO_2600811",
-							ResultCode: 0,
-							ResultDesc: "The service request is processed successfully.",
-						},
-					},
-				},
 			}),
 		).toEqual({
 			receipt: "Q2Z7NH",
-			checkoutRequestId: "ws_CO_2600811",
+			requestId: "ws_CO_2600811",
 			merchantRequestId: "29115-34620561-1",
 			result: "The service request is processed successfully.",
 		});
 	});
 	it("keeps the fields it can read when others are missing, blank or mistyped", () => {
 		expect(
-			mpesaFields({
+			providerReferenceFields({
 				provider_receipt_number: "Q2Z7NH",
 				checkout_request_id: 42,
 				ResultDesc: "  ",
 			}),
 		).toEqual({
 			receipt: "Q2Z7NH",
-			checkoutRequestId: null,
+			requestId: null,
 			merchantRequestId: null,
 			result: null,
 		});
