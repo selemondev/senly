@@ -26,12 +26,13 @@ export const redactMaskedPayerPhone = (value: string): string =>
 	STAR_MASKED_PHONE.test(value) ? value : MASK;
 
 export const receiptPayerPhoneDisplay = (receipt: {
-	payer_phone_number: string;
+	payer_phone_number: string | null;
 	normalized_payer_phone_number: string | null;
 	payer_is_masked: boolean;
-}): string =>
-	receipt.payer_is_masked
-		? redactMaskedPayerPhone(receipt.payer_phone_number)
-		: maskPhoneNumber(
-				receipt.normalized_payer_phone_number ?? receipt.payer_phone_number,
-			);
+}): string => {
+	const raw = receipt.payer_phone_number ?? "";
+	if (raw === "" && !receipt.normalized_payer_phone_number) return "";
+	return receipt.payer_is_masked
+		? redactMaskedPayerPhone(raw)
+		: maskPhoneNumber(receipt.normalized_payer_phone_number ?? raw);
+};

@@ -14,6 +14,7 @@ import type { WebhookDeliveryResponse } from "@/core/schemas";
 import type {
 	AttemptCheckJobData,
 	AttemptExpireJobData,
+	AttemptRemainderJobData,
 	AttemptSendJobData,
 	C2BConfirmationVerificationJobData,
 	C2BHeldConfirmationJobData,
@@ -729,6 +730,9 @@ export const attemptCheckJobId = (attemptId: string) =>
 export const attemptExpireJobId = (attemptId: string) =>
 	`attempt-expire-${toJobSlug(attemptId)}`;
 
+export const attemptRemainderJobId = (attemptId: string) =>
+	`attempt-remainder-${toJobSlug(attemptId)}`;
+
 export const receiptVerifyJobId = (receiptId: string) =>
 	`receipt-verify-${toJobSlug(receiptId)}`;
 
@@ -803,6 +807,23 @@ export const scheduleAttemptExpireJob = async (
 	return queues.payment.add("payment:attempt_expire", jobData, {
 		jobId,
 		delay: Math.max(0, at.getTime() - now().getTime()),
+	});
+};
+
+export const enqueueAttemptRemainderJob = async (
+	queues: InternalQueues,
+	data: AttemptRemainderJobData,
+	opts?: JobsOptions,
+) => {
+	const dedupeId = attemptRemainderJobId(data.attempt_id);
+	const jobData: PaymentJobData = { type: "attempt_remainder", data };
+	return queues.payment.add("payment:attempt_remainder", jobData, {
+		...opts,
+		jobId: `${dedupeId}-${randomUUID()}`,
+		deduplication: {
+			id: dedupeId,
+			keepLastIfActive: true,
+		},
 	});
 };
 

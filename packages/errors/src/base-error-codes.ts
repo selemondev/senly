@@ -492,6 +492,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"The chosen payment method cannot pay an amount in this currency",
 	PAYMENT_NETWORK_UNAVAILABLE:
 		"The chosen payment network is not reachable right now. Another method can be chosen.",
+	PAYMENT_RESERVATION_CAPACITY_EXHAUSTED:
+		"All payment reservation slots for this amount are temporarily in use. Retry shortly or use a different amount.",
 	DISCORD_BENEFIT_MISSING_GUILD_ID: "Discord benefit is missing guild_id",
 	DISCORD_LINK_MISSING_TOKEN: "Discord OAuth link is missing an access token",
 	DISCORD_LINK_EXPIRED:
