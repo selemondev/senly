@@ -161,15 +161,23 @@ describe.skipIf(skip !== null)(
 			invoiceId: string,
 			resultCode: number,
 		) => {
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount: AMOUNT,
-				currency: Currency.KES,
-				phone_number: "+254700000123",
-				customer_id: customerId,
-				provider: "DARAJA",
-				invoice_id: invoiceId,
-				subscription_id: subscriptionId,
-			});
+			const existing = (
+				await kit.internalAdapter.findPaymentIntentsByInvoice(invoiceId)
+			).find(
+				(candidate) =>
+					candidate.status === PaymentIntentStatus.REQUIRES_CONFIRMATION,
+			);
+			const intent =
+				existing ??
+				(await kit.internalAdapter.createPaymentIntent({
+					amount: AMOUNT,
+					currency: Currency.KES,
+					phone_number: "+254700000123",
+					customer_id: customerId,
+					provider: "DARAJA",
+					invoice_id: invoiceId,
+					subscription_id: subscriptionId,
+				}));
 			const intentId = stripPrefix(intent.id);
 			await kit.pool.query(
 				"update payment_intents set status = $2 where id = $1",
@@ -179,14 +187,15 @@ describe.skipIf(skip !== null)(
 				"update invoices set payment_intent_id = $2 where id = $1",
 				[invoiceId, intentId],
 			);
+			const eventTag = `${intentId}_${resultCode}_${Date.now()}`;
 			await handlePaymentCallbackDurable(
 				{
 					provider: "DARAJA",
 					provider_account_id: "600000",
 					payment_intent_id: intentId,
-					provider_transaction_id: `ws_CO_${intentId}`,
-					provider_event_id: `EVT_${intentId}`,
-					provider_event_payload_hash: `hash_${intentId}`,
+					provider_transaction_id: `ws_CO_${eventTag}`,
+					provider_event_id: `EVT_${eventTag}`,
+					provider_event_payload_hash: `hash_${eventTag}`,
 					result_code: resultCode,
 					result_description: resultCode === 0 ? "Success" : "Cancelled",
 					amount: AMOUNT,

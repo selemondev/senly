@@ -42,6 +42,10 @@ import {
 	type StoredFacts,
 	type TransferFact,
 } from "@/core/payments/contract";
+import {
+	bookDuplicateSuccess,
+	runDuplicateSuccessEffects,
+} from "@/core/payments/duplicate-success";
 import { ingestObservedTransfers } from "@/core/payments/inbound/observed-transfer";
 import { readWindowStream } from "@/core/payments/observe/window-stream";
 import type { NetworkOwner } from "@/core/payments/payment-method-router";
@@ -58,6 +62,11 @@ import { emitPayoutLifecycle } from "@/core/payouts/lifecycle";
 import { returnPayoutBalance } from "@/core/payouts/payout-balance";
 import { applyPayoutCheckOutcome } from "@/core/payouts/result";
 import type { EventResponse } from "@/core/schemas";
+import {
+	dunningPolicyOf,
+	recordInvoicePaymentFailure,
+	runInvoicePaymentFailureEffects,
+} from "@/core/subscriptions/dunning";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type {
 	InternalAdapter,
@@ -98,13 +107,17 @@ import {
 } from "../queues/jobs";
 import { applyRefundCheckOutcome } from "./worker";
 
-const PAYMENT_FAILED_SOURCES = paymentIntentLifecycle.sources({
-	type: "PAYMENT_FAILED",
+const ATTEMPT_FAILED_SOURCES = paymentIntentLifecycle.sources({
+	type: "ATTEMPT_FAILED",
 });
 
 const PAYMENT_SUCCEEDED_SOURCES = paymentIntentLifecycle.sources({
 	type: "PAYMENT_SUCCEEDED",
 });
+
+const isLateSettleableAttempt = (
+	attempt: Pick<PaymentAttemptRecord, "status">,
+): boolean => attempt.status === "FAILED" || attempt.status === "SUPERSEDED";
 
 const REFUND_FAILED_SOURCES = refundLifecycle.sources({
 	type: "REFUND_FAILED",
@@ -365,34 +378,72 @@ const loadStoredFacts = async (
 const failAttemptAndIntent = async (
 	deps: Pick<
 		NeutralJobDependencies,
-		"adapter" | "internalAdapter" | "apiVersion"
+		"context" | "adapter" | "internalAdapter" | "apiVersion"
 	>,
 	attempt: PaymentAttemptRecord,
 	paymentError: ReturnType<typeof paymentErrorForOwner>,
 	requestId: string,
 ): Promise<void> => {
-	await atomicStateChange(deps.adapter, deps.internalAdapter, {
+	const existingIntent = deps.internalAdapter.findPaymentIntentById
+		? await deps.internalAdapter.findPaymentIntentById(
+				attempt.payment_intent_id,
+			)
+		: null;
+	const failed = await atomicStateChange(deps.adapter, deps.internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
+			if (
+				existingIntent?.invoice_id &&
+				deps.internalAdapter.lockInvoiceWithOwners
+			) {
+				await deps.internalAdapter.lockInvoiceWithOwners(
+					existingIntent.invoice_id,
+				);
+			}
 			await deps.internalAdapter.lockPaymentIntent(attempt.payment_intent_id);
 			const attempts = await deps.internalAdapter.lockPaymentAttemptsForIntent(
 				attempt.payment_intent_id,
 			);
 			const live = attempts.find((row) => row.id === attempt.id);
-			if (!live || !isLivePaymentAttempt(live)) return null;
+			if (!live || !isLivePaymentAttempt(live)) {
+				return { paymentIntent: null, invoiceFailure: null };
+			}
 			await movePaymentAttempt(
 				{ adapter: deps.adapter, internalAdapter: deps.internalAdapter },
 				live,
 				{ type: "FAIL" },
 				{ last_error: paymentError, next_check_at: null },
 			);
-			return deps.internalAdapter.updatePaymentIntentStatusIfCurrent(
-				attempt.payment_intent_id,
-				PAYMENT_FAILED_SOURCES,
-				{ status: PaymentIntentStatus.FAILED, last_error: paymentError },
-			);
+			const paymentIntent =
+				await deps.internalAdapter.updatePaymentIntentStatusIfCurrent(
+					attempt.payment_intent_id,
+					ATTEMPT_FAILED_SOURCES,
+					{ status: PaymentIntentStatus.REQUIRES_CONFIRMATION },
+				);
+			const refreshed =
+				paymentIntent && deps.internalAdapter.findPaymentIntentById
+					? ((await deps.internalAdapter.findPaymentIntentById(
+							attempt.payment_intent_id,
+						)) ?? paymentIntent)
+					: paymentIntent;
+			const invoiceFailure =
+				refreshed?.invoice_id &&
+				Boolean(deps.internalAdapter.findInvoiceById) &&
+				deps.context?.dunning
+					? await recordInvoicePaymentFailure(deps.internalAdapter, refreshed, {
+							apiVersion: deps.apiVersion,
+							requestId,
+							attemptId: live.id,
+							error: {
+								code: paymentError.code,
+								message: paymentError.message,
+							},
+							dunning: dunningPolicyOf(deps.context),
+						})
+					: null;
+			return { paymentIntent: refreshed, invoiceFailure };
 		},
-		event: (paymentIntent) =>
+		event: ({ paymentIntent }) =>
 			paymentIntent
 				? {
 						type: EventsEnum.PAYMENT_INTENT_FAILED,
@@ -403,11 +454,17 @@ const failAttemptAndIntent = async (
 						request_id: requestId,
 						idempotency_key: generateEventIdempotencyKey(
 							EventsEnum.PAYMENT_INTENT_FAILED,
-							paymentIntent.id,
+							`${paymentIntent.id}:${attempt.id}`,
 						),
 					}
 				: null,
 	});
+	if (failed.result.invoiceFailure) {
+		await runInvoicePaymentFailureEffects(
+			deps.context,
+			failed.result.invoiceFailure,
+		);
+	}
 };
 
 const assetForNetwork = (
@@ -446,6 +503,7 @@ const settleAttemptSuccess = async (
 		: attempt.amount;
 
 	let receiptId: string | null = attempt.receipt_id;
+	let duplicateReceipt: PaymentReceiptRecord | null = null;
 	const change = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
@@ -453,8 +511,77 @@ const settleAttemptSuccess = async (
 			const attempts = await internalAdapter.lockPaymentAttemptsForIntent(
 				attempt.payment_intent_id,
 			);
-			const live = attempts.find((row) => row.id === attempt.id);
-			if (!live || !isLivePaymentAttempt(live)) return null;
+			const target = attempts.find((row) => row.id === attempt.id);
+			if (
+				!target ||
+				(!isLivePaymentAttempt(target) && !isLateSettleableAttempt(target))
+			) {
+				return null;
+			}
+			const existingIntent = internalAdapter.findPaymentIntentById
+				? await internalAdapter.findPaymentIntentById(attempt.payment_intent_id)
+				: null;
+
+			if (existingIntent?.status === PaymentIntentStatus.SUCCEEDED) {
+				if (input.receiptCode) {
+					const existingReceipt =
+						await internalAdapter.findPaymentReceiptByProviderTransactionId(
+							attempt.provider,
+							input.receiptCode,
+						);
+					if (existingReceipt) {
+						receiptId = existingReceipt.id;
+						duplicateReceipt = existingReceipt;
+					} else if (currency !== null) {
+						const created = await internalAdapter.createPaymentReceipt({
+							provider: attempt.provider,
+							network: attempt.network,
+							asset_id: attempt.asset_id,
+							asset_amount: input.amountBaseUnits.toString(),
+							provider_transaction_id: input.receiptCode,
+							payment_reference: attempt.reference ?? attempt.payment_intent_id,
+							amount: minorAmount,
+							currency,
+							provider_transaction_time: compactTimestamp(input.currentTime),
+							provider_recorded_at: Math.floor(
+								input.currentTime.getTime() / 1000,
+							),
+							receiver_account_id: attempt.account,
+							payer_phone_number: input.payer ?? attempt.payer_identifier ?? "",
+							normalized_payer_phone_number:
+								input.payer ?? attempt.payer_identifier ?? undefined,
+							payer_is_masked: false,
+							raw_payload: {},
+						});
+						receiptId = created.id;
+						duplicateReceipt = created;
+					}
+				}
+				if (isLivePaymentAttempt(target)) {
+					const superseded = await movePaymentAttempt(
+						{ adapter, internalAdapter },
+						target,
+						{ type: "SUPERSEDE" },
+						{ checked_at: input.currentTime, next_check_at: null },
+					);
+					if (!duplicateReceipt) {
+						await movePaymentAttempt(
+							{ adapter, internalAdapter },
+							superseded,
+							{ type: "SETTLE_LATE" },
+							{ checked_at: input.currentTime, next_check_at: null },
+						);
+					}
+				} else if (!duplicateReceipt) {
+					await movePaymentAttempt(
+						{ adapter, internalAdapter },
+						target,
+						{ type: "SETTLE_LATE" },
+						{ checked_at: input.currentTime, next_check_at: null },
+					);
+				}
+				return null;
+			}
 
 			if (input.receiptCode) {
 				const existingReceipt =
@@ -498,14 +625,29 @@ const settleAttemptSuccess = async (
 
 			await movePaymentAttempt(
 				{ adapter, internalAdapter },
-				live,
-				{ type: "SETTLE" },
+				target,
+				isLivePaymentAttempt(target)
+					? { type: "SETTLE" }
+					: { type: "SETTLE_LATE" },
 				{
 					checked_at: input.currentTime,
 					next_check_at: null,
 					receipt_id: receiptId,
 				},
 			);
+			if (internalAdapter.setPaymentIntentLatestAttempt) {
+				await internalAdapter.setPaymentIntentLatestAttempt(
+					attempt.payment_intent_id,
+					target.id,
+				);
+			}
+			for (const other of attempts) {
+				if (other.id !== target.id && isLivePaymentAttempt(other)) {
+					await movePaymentAttempt({ adapter, internalAdapter }, other, {
+						type: "SUPERSEDE",
+					});
+				}
+			}
 			return internalAdapter.updatePaymentIntentStatusIfCurrent(
 				attempt.payment_intent_id,
 				PAYMENT_SUCCEEDED_SOURCES,
@@ -531,6 +673,29 @@ const settleAttemptSuccess = async (
 					}
 				: null,
 	});
+
+	if (duplicateReceipt) {
+		const booking = await bookDuplicateSuccess(
+			{
+				adapter,
+				internalAdapter,
+				internalQueues: deps.queues ?? context.internalQueues,
+				paymentRegistry: context.paymentRegistry,
+			},
+			{
+				paymentIntentId: attempt.payment_intent_id,
+				receipt: duplicateReceipt,
+				autoRefund: owner.adapter.describe().refunds === "provider",
+				checkoutRequestId: attempt.provider_reference,
+				attemptId: attempt.id,
+			},
+			{ apiVersion, requestId: input.requestId },
+		);
+		if (booking && context.version && context.options) {
+			await runDuplicateSuccessEffects(context, booking, attempt.account);
+		}
+		return { settled: booking !== null, receiptId };
+	}
 
 	if (change.result && context.version && context.options) {
 		const check = foldSettleChecks([{ source: "query", outcome: "confirmed" }]);
@@ -573,7 +738,11 @@ const matchAndSettleVerifiedReceipt = async (
 			const candidateAttempt = await internalAdapter.findPaymentAttempt(
 				heldKey.attempt_id,
 			);
-			if (candidateAttempt && isLivePaymentAttempt(candidateAttempt)) {
+			if (
+				candidateAttempt &&
+				(isLivePaymentAttempt(candidateAttempt) ||
+					isLateSettleableAttempt(candidateAttempt))
+			) {
 				matchedAttempt = candidateAttempt;
 				targetIntentId = candidateAttempt.payment_intent_id;
 			}
@@ -584,7 +753,11 @@ const matchAndSettleVerifiedReceipt = async (
 		const byRef = await internalAdapter
 			.findPaymentIntentById(receipt.payment_reference)
 			.catch(() => null);
-		if (byRef && PAYMENT_SUCCEEDED_SOURCES.includes(byRef.status)) {
+		if (
+			byRef &&
+			(PAYMENT_SUCCEEDED_SOURCES.includes(byRef.status) ||
+				byRef.status === PaymentIntentStatus.SUCCEEDED)
+		) {
 			targetIntentId = byRef.id;
 		}
 	}
@@ -621,13 +794,59 @@ const matchAndSettleVerifiedReceipt = async (
 		return { matched: false, paymentIntentId: null };
 	}
 
+	const bookMatchedDuplicate = async () => {
+		const cleanedReceipt = await internalAdapter.updatePaymentReceipt(
+			receipt.id,
+			{ raw_payload: existingRaw },
+		);
+		const booking = await bookDuplicateSuccess(
+			{
+				adapter,
+				internalAdapter,
+				internalQueues: deps.queues ?? context.internalQueues,
+				paymentRegistry: context.paymentRegistry,
+			},
+			{
+				paymentIntentId: targetIntentId,
+				receipt: cleanedReceipt,
+				autoRefund: owner.adapter.describe().refunds === "provider",
+				checkoutRequestId: matchedAttempt?.provider_reference ?? null,
+				attemptId: matchedAttempt?.id ?? null,
+			},
+			{ apiVersion, requestId },
+		);
+		if (booking && context.version && context.options) {
+			await runDuplicateSuccessEffects(
+				context,
+				booking,
+				receipt.receiver_account_id,
+			);
+		}
+		return { matched: true, paymentIntentId: targetIntentId };
+	};
+
+	const existingTarget = internalAdapter.findPaymentIntentById
+		? await internalAdapter.findPaymentIntentById(targetIntentId)
+		: null;
+	if (existingTarget?.status === PaymentIntentStatus.SUCCEEDED) {
+		return bookMatchedDuplicate();
+	}
+
+	let alreadySucceeded = false;
 	const change = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
 			await internalAdapter.lockPaymentIntent(targetIntentId);
+			const lockedIntent = internalAdapter.findPaymentIntentById
+				? await internalAdapter.findPaymentIntentById(targetIntentId)
+				: null;
+			if (lockedIntent?.status === PaymentIntentStatus.SUCCEEDED) {
+				alreadySucceeded = true;
+				return null;
+			}
 			const attempts =
 				await internalAdapter.lockPaymentAttemptsForIntent(targetIntentId);
-			const liveAttempt =
+			const targetAttempt =
 				(matchedAttempt
 					? attempts.find((row) => row.id === matchedAttempt?.id)
 					: attempts.find((row) => isLivePaymentAttempt(row))) ?? null;
@@ -637,12 +856,18 @@ const matchAndSettleVerifiedReceipt = async (
 				matched_invoice_id: matchedInvoiceId,
 				settled_at: currentTime,
 			});
-			if (liveAttempt && isLivePaymentAttempt(liveAttempt)) {
-				matchedAttempt = liveAttempt;
+			if (
+				targetAttempt &&
+				(isLivePaymentAttempt(targetAttempt) ||
+					isLateSettleableAttempt(targetAttempt))
+			) {
+				matchedAttempt = targetAttempt;
 				await movePaymentAttempt(
 					{ adapter, internalAdapter },
-					liveAttempt,
-					{ type: "SETTLE" },
+					targetAttempt,
+					isLivePaymentAttempt(targetAttempt)
+						? { type: "SETTLE" }
+						: { type: "SETTLE_LATE" },
 					{
 						receipt_id: receipt.id,
 						checked_at: currentTime,
@@ -675,6 +900,10 @@ const matchAndSettleVerifiedReceipt = async (
 					}
 				: null,
 	});
+
+	if (alreadySucceeded) {
+		return bookMatchedDuplicate();
+	}
 
 	if (change.result && context.version && context.options) {
 		const check = foldSettleChecks([
@@ -912,7 +1141,12 @@ export const handleAttemptCheck = async (
 ) => {
 	const { context, internalAdapter } = deps;
 	const attempt = await internalAdapter.findPaymentAttempt(data.attempt_id);
-	if (!attempt || !isLivePaymentAttempt(attempt)) {
+	const isLateCheck =
+		attempt !== null &&
+		!isLivePaymentAttempt(attempt) &&
+		isLateSettleableAttempt(attempt) &&
+		attempt.provider_reference !== null;
+	if (!attempt || (!isLivePaymentAttempt(attempt) && !isLateCheck)) {
 		return {
 			status: "closed" as const,
 			attemptStatus: attempt?.status ?? null,
@@ -1013,6 +1247,12 @@ export const handleAttemptCheck = async (
 		);
 
 		if (result.ok && result.value.status === "failed") {
+			if (isLateCheck) {
+				return {
+					status: "closed" as const,
+					attemptStatus: attempt.status,
+				};
+			}
 			const paymentError = providerResultError(
 				context,
 				{ provider: attempt.provider },
@@ -1042,6 +1282,13 @@ export const handleAttemptCheck = async (
 				attemptId: attempt.id,
 				settled: settled.settled,
 				receiptId: settled.receiptId,
+			};
+		}
+
+		if (isLateCheck) {
+			return {
+				status: "closed" as const,
+				attemptStatus: attempt.status,
 			};
 		}
 

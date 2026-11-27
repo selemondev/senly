@@ -136,7 +136,11 @@ describe.skipIf(skip !== null)(
 				"POST",
 				`/test_clocks/${clockId}/outcomes`,
 				{
-					outcomes: outcomes.map((outcome) => ({ kind: "payment", outcome })),
+					outcomes: outcomes.map((outcome) => ({
+						kind: "payment",
+						network: "mpesa",
+						outcome,
+					})),
 				},
 			);
 			expect(queued.status, JSON.stringify(queued.json)).toBe(200);
@@ -232,13 +236,16 @@ describe.skipIf(skip !== null)(
 		const dunningState = async (subscriptionId: string) => {
 			const invoice = await renewalInvoice(subscriptionId);
 			const { rows } = await app.database.pool.query<{ failed: number }>(
-				"select count(*)::int as failed from payment_intents where invoice_id = $1 and status = 'FAILED'",
+				`select count(*)::int as failed
+				   from payment_attempts pa
+				   join payment_intents pi on pi.id = pa.payment_intent_id
+				  where pi.invoice_id = $1 and pa.status = 'FAILED'`,
 				[invoice.id],
 			);
 			return {
 				attempt_count: invoice.attempt_count,
 				next_payment_attempt: invoice.next_payment_attempt,
-				failedIntents: rows[0]!.failed,
+				failedAttempts: rows[0]!.failed,
 			};
 		};
 
@@ -455,7 +462,7 @@ describe.skipIf(skip !== null)(
 			]);
 			await app.waitFor(
 				() => dunningState(subscription.id),
-				(state) => state.failedIntents === before.failedIntents + 1,
+				(state) => state.failedAttempts === before.failedAttempts + 1,
 			);
 			expect(await dunningState(subscription.id)).toMatchObject({
 				attempt_count: before.attempt_count,
@@ -505,7 +512,7 @@ describe.skipIf(skip !== null)(
 
 			await app.waitFor(
 				() => dunningState(subscription.id),
-				(state) => state.failedIntents === before.failedIntents + 1,
+				(state) => state.failedAttempts === before.failedAttempts + 1,
 				15_000,
 			);
 			expect(await dunningState(subscription.id)).toMatchObject({

@@ -121,12 +121,14 @@ describe.skipIf(skip !== null)(
 			unitAmount = UNIT_AMOUNT,
 			tax,
 			packageSize,
+			allowPromotionCodes,
 		}: {
 			mode?: "PAYMENT" | "SUBSCRIPTION";
 			quantity?: number;
 			unitAmount?: number;
 			tax?: number;
 			packageSize?: number;
+			allowPromotionCodes?: boolean;
 		} = {}) => {
 			seq += 1;
 			const clock = await app.clock(`checkout pay ${seq}`, START);
@@ -177,6 +179,7 @@ describe.skipIf(skip !== null)(
 				cancel_url: "/cancel",
 				line_items: [{ price_id: price.id, quantity }],
 				checkout: { base_url: "https://shop.example.co.ke" },
+				allow_promotion_codes: allowPromotionCodes ?? false,
 			});
 			expect(session.public_token).toEqual(expect.any(String));
 			return { clock, customer, product, benefit, session };
@@ -892,5 +895,106 @@ describe.skipIf(skip !== null)(
 			expect(fourth.status, JSON.stringify(fourth.json)).toBe(202);
 			expect(await intentsFor(session.id)).toHaveLength(4);
 		}, 180_000);
+
+		it("allows applying a promotion code and retrying payment after a cancelled attempt", async () => {
+			const { session } = await openSession({
+				quantity: 1,
+				allowPromotionCodes: true,
+			});
+			const promoCode = `RETRY20${seq}`;
+			await created("/discounts", {
+				code: promoCode,
+				type: "FIXED_AMOUNT",
+				value: 10_000,
+				minimum_amount: 0,
+				maximum_discount_amount: 0,
+				applies_to_all_products: true,
+				applies_to_all_prices: true,
+			});
+
+			const first = await pay(session.public_token, {
+				phone_number: CANCEL_PHONE,
+			});
+			expect(first.status, JSON.stringify(first.json)).toBe(202);
+			const failed = await waitForFailedPayment(session.public_token);
+			expect(failed.payment?.failure_code).toBe("transaction_cancelled");
+
+			const applied = await app.request<PublicSession>(
+				"POST",
+				`/checkout/sessions/public/${session.public_token}/discount`,
+				{ code: promoCode },
+			);
+			expect(applied.status, JSON.stringify(applied.json)).toBe(200);
+			expect(applied.json.amount_total).toBe(40_000);
+
+			const second = await pay(session.public_token, {
+				phone_number: SUCCESS_PHONE,
+			});
+			expect(second.status, JSON.stringify(second.json)).toBe(202);
+			const completed = await app.waitFor(
+				() => publicSession(session.public_token),
+				(row) => row.status === CheckoutSessionStatus.COMPLETE,
+			);
+			expect(completed.amount_total).toBe(40_000);
+		}, 120_000);
+
+		it("retries a SUBSCRIPTION checkout session on the same invoice intent after a cancelled attempt", async () => {
+			const { session } = await openSession({
+				mode: "SUBSCRIPTION",
+				quantity: 1,
+			});
+
+			const first = await pay(session.public_token, {
+				phone_number: CANCEL_PHONE,
+			});
+			expect(first.status, JSON.stringify(first.json)).toBe(202);
+			const failed = await waitForFailedPayment(session.public_token);
+			expect(failed.payment?.failure_code).toBe("transaction_cancelled");
+
+			const firstIntentId = (await privateSession(session.id))
+				.payment_intent_id;
+			if (!firstIntentId) {
+				throw new Error("expected subscription checkout payment intent");
+			}
+
+			const second = await pay(session.public_token, {
+				phone_number: SUCCESS_PHONE,
+			});
+			expect(second.status, JSON.stringify(second.json)).toBe(202);
+			const completed = await app.waitFor(
+				() =>
+					app.request<Session & { subscription_id: string | null }>(
+						"GET",
+						`/checkout/sessions/${session.id}`,
+					),
+				(result) => result.json.status === CheckoutSessionStatus.COMPLETE,
+			);
+			expect(completed.json.payment_intent_id).toBe(firstIntentId);
+			expect(
+				(await intentsFor(session.id)).filter(
+					(row) => row.status !== PaymentIntentStatus.CANCELED,
+				),
+			).toEqual([
+				{
+					id: stripPrefix(firstIntentId),
+					status: PaymentIntentStatus.SUCCEEDED,
+				},
+			]);
+			const { rows: attemptRows } = await app.database.pool.query<{
+				status: string;
+			}>(
+				"select status from payment_attempts where payment_intent_id = $1 order by created_at, id",
+				[stripPrefix(firstIntentId)],
+			);
+			expect(attemptRows.map((row) => row.status)).toEqual([
+				"FAILED",
+				"SUCCEEDED",
+			]);
+			const subscription = await app.request<{ status: string }>(
+				"GET",
+				`/subscriptions/${completed.json.subscription_id}`,
+			);
+			expect(subscription.json.status).toBe("ACTIVE");
+		}, 120_000);
 	},
 );

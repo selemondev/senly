@@ -372,7 +372,10 @@ describe.skipIf(skip !== null)(
 				resolved,
 				status: (await kit.internalAdapter.findPaymentIntentById(confirmed.id))
 					?.status,
-			}).toEqual({ resolved: 1, status: PaymentIntentStatus.FAILED });
+			}).toEqual({
+				resolved: 1,
+				status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+			});
 		});
 
 		const unrecordedPrompt = async (createdAgo: string) => {

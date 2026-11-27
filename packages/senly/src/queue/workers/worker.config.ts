@@ -261,8 +261,8 @@ import {
 	sweepDueRows,
 } from "./worker";
 
-const PAYMENT_FAILED_SOURCES = paymentIntentLifecycle.sources({
-	type: "PAYMENT_FAILED",
+const ATTEMPT_FAILED_INTENT_SOURCES = paymentIntentLifecycle.sources({
+	type: "ATTEMPT_FAILED",
 });
 
 export interface WorkerDependencies {
@@ -1896,52 +1896,103 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				job.data.data.attempt_id,
 			);
 			if (attempt && attempt.status === "STARTED" && attempt.sent_at === null) {
-				const paymentError = paymentErrorFromCause(
-					deps.context,
-					{ provider: attempt.provider },
-					err,
-					now(),
-					"payment_initiation_failed",
+				const existingIntent = await internalAdapter.findPaymentIntentById(
+					attempt.payment_intent_id,
 				);
-				await atomicStateChange(adapter, internalAdapter, {
-					requireTransaction: true,
-					execute: async () => {
-						await internalAdapter.lockPaymentIntent(attempt.payment_intent_id);
-						const moved =
-							await internalAdapter.updatePaymentAttemptStatusIfCurrent(
-								attempt.id,
-								["STARTED"],
-								{ status: "FAILED", last_error: paymentError },
-							);
-						if (!moved) return null;
-						return internalAdapter.updatePaymentIntentStatusIfCurrent(
-							attempt.payment_intent_id,
-							PAYMENT_FAILED_SOURCES,
-							{
-								status: PaymentIntentStatus.FAILED,
-								last_error: paymentError,
+				await runOnRowClock(
+					internalAdapter,
+					existingIntent?.test_clock_id ?? null,
+					async () => {
+						const paymentError = paymentErrorFromCause(
+							deps.context,
+							{ provider: attempt.provider },
+							err,
+							now(),
+							"payment_initiation_failed",
+						);
+						const failed = await atomicStateChange(adapter, internalAdapter, {
+							requireTransaction: true,
+							execute: async () => {
+								if (existingIntent?.invoice_id) {
+									await internalAdapter.lockInvoiceWithOwners(
+										existingIntent.invoice_id,
+									);
+								}
+								await internalAdapter.lockPaymentIntent(
+									attempt.payment_intent_id,
+								);
+								const attempts =
+									await internalAdapter.lockPaymentAttemptsForIntent(
+										attempt.payment_intent_id,
+									);
+								const current = attempts.find((row) => row.id === attempt.id);
+								if (
+									!current ||
+									current.status !== "STARTED" ||
+									current.sent_at !== null
+								) {
+									return { paymentIntent: null, invoiceFailure: null };
+								}
+								const moved =
+									await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+										attempt.id,
+										["STARTED"],
+										{ status: "FAILED", last_error: paymentError },
+									);
+								if (!moved) {
+									return { paymentIntent: null, invoiceFailure: null };
+								}
+								const paymentIntent =
+									await internalAdapter.updatePaymentIntentStatusIfCurrent(
+										attempt.payment_intent_id,
+										ATTEMPT_FAILED_INTENT_SOURCES,
+										{
+											status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+										},
+									);
+								const invoiceFailure = paymentIntent
+									? await recordInvoicePaymentFailure(
+											internalAdapter,
+											paymentIntent,
+											{
+												apiVersion,
+												requestId: `job:${job.id}`,
+												attemptId: attempt.id,
+												error: {
+													code: paymentError.code,
+													message: paymentError.message,
+												},
+												dunning: dunningPolicyOf(deps.context),
+											},
+										)
+									: null;
+								return { paymentIntent, invoiceFailure };
 							},
+							event: ({ paymentIntent }) =>
+								paymentIntent
+									? {
+											type: EventsEnum.PAYMENT_INTENT_FAILED,
+											data: {
+												payment_intent: paymentIntent,
+												error: paymentError,
+											},
+											object_type: "payment_intent",
+											object_id: paymentIntent.id,
+											api_version: apiVersion,
+											request_id: `job:${job.id}`,
+											idempotency_key: generateEventIdempotencyKey(
+												EventsEnum.PAYMENT_INTENT_FAILED,
+												`${paymentIntent.id}:${attempt.id}`,
+											),
+										}
+									: null,
+						});
+						await runInvoicePaymentFailureEffects(
+							deps.context,
+							failed.result.invoiceFailure,
 						);
 					},
-					event: (paymentIntent) =>
-						paymentIntent
-							? {
-									type: EventsEnum.PAYMENT_INTENT_FAILED,
-									data: {
-										payment_intent: paymentIntent,
-										error: paymentError,
-									},
-									object_type: "payment_intent",
-									object_id: paymentIntent.id,
-									api_version: apiVersion,
-									request_id: `job:${job.id}`,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.PAYMENT_INTENT_FAILED,
-										paymentIntent.id,
-									),
-								}
-							: null,
-				});
+				);
 			}
 			return;
 		}
@@ -2088,23 +2139,26 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						await internalAdapter.lockPaymentIntent(paymentIntentId);
 						const locked =
 							await internalAdapter.findPaymentIntentById(paymentIntentId);
-						if (
-							!locked ||
-							currentPromptRound(
-								await readAttemptRound(internalAdapter, paymentIntentId, {
-									lock: true,
-								}),
-							) !== jobAttempt
-						) {
-							return { paymentIntent: null, invoiceFailure: null };
+						const round = await readAttemptRound(
+							internalAdapter,
+							paymentIntentId,
+							{
+								lock: true,
+							},
+						);
+						if (!locked || currentPromptRound(round) !== jobAttempt) {
+							return {
+								paymentIntent: null,
+								invoiceFailure: null,
+								attemptId: null,
+							};
 						}
 						const paymentIntent =
 							await internalAdapter.updatePaymentIntentStatusIfCurrent(
 								paymentIntentId,
-								PAYMENT_FAILED_SOURCES,
+								ATTEMPT_FAILED_INTENT_SOURCES,
 								{
-									status: PaymentIntentStatus.FAILED,
-									last_error: paymentError,
+									status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 								},
 							);
 						if (paymentIntent) {
@@ -2115,24 +2169,28 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								{ last_error: paymentError },
 							);
 						}
-						const invoiceFailure = paymentIntent
-							? await recordInvoicePaymentFailure(
-									internalAdapter,
-									paymentIntent,
-									{
-										apiVersion,
-										requestId: `job:${job.id}`,
-										error: {
-											code: paymentError.code,
-											message: paymentError.message,
-										},
-										dunning: dunningPolicyOf(deps.context),
-									},
-								)
+						const refreshed = paymentIntent
+							? ((await internalAdapter.findPaymentIntentById(
+									paymentIntentId,
+								)) ?? paymentIntent)
 							: null;
-						return { paymentIntent, invoiceFailure };
+						const attemptId =
+							round.latest?.id ?? refreshed?.latest_attempt?.id ?? null;
+						const invoiceFailure = refreshed
+							? await recordInvoicePaymentFailure(internalAdapter, refreshed, {
+									apiVersion,
+									requestId: `job:${job.id}`,
+									attemptId,
+									error: {
+										code: paymentError.code,
+										message: paymentError.message,
+									},
+									dunning: dunningPolicyOf(deps.context),
+								})
+							: null;
+						return { paymentIntent: refreshed, invoiceFailure, attemptId };
 					},
-					event: ({ paymentIntent }) =>
+					event: ({ paymentIntent, attemptId }) =>
 						paymentIntent
 							? {
 									type: EventsEnum.PAYMENT_INTENT_FAILED,
@@ -2146,7 +2204,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 									request_id: `job:${job.id}`,
 									idempotency_key: generateEventIdempotencyKey(
 										EventsEnum.PAYMENT_INTENT_FAILED,
-										paymentIntentId,
+										`${paymentIntentId}:${attemptId ?? jobAttempt ?? job.id}`,
 									),
 								}
 							: null,

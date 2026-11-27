@@ -130,9 +130,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				kit.adapter,
 				DEFAULT_VERSION,
 			);
-			expect(
-				(await kit.internalAdapter.findPaymentIntentById(intentId))?.status,
-			).toBe(PaymentIntentStatus.FAILED);
+			const afterSweep =
+				await kit.internalAdapter.findPaymentIntentById(intentId);
+			expect(afterSweep?.status).toBe(
+				PaymentIntentStatus.REQUIRES_CONFIRMATION,
+			);
+			expect(afterSweep?.latest_attempt?.status).toBe("FAILED");
 			await queues.payment.obliterate({ force: true });
 
 			const result = await processStkCallback(

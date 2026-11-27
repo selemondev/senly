@@ -27,6 +27,13 @@ describe("transitionPaymentIntent", () => {
 		]);
 	});
 
+	it("returns to REQUIRES_CONFIRMATION on ATTEMPT_FAILED from PROCESSING and REQUIRES_ACTION", () => {
+		expect(paymentIntentLifecycle.sources({ type: "ATTEMPT_FAILED" })).toEqual([
+			PaymentIntentStatus.PROCESSING,
+			PaymentIntentStatus.REQUIRES_ACTION,
+		]);
+	});
+
 	it("returns an unsent prompt to REQUIRES_CONFIRMATION only from PROCESSING", () => {
 		expect(
 			paymentIntentLifecycle.sources({ type: "INITIATION_UNSENT" }),
@@ -114,6 +121,7 @@ describe("every payment intent (status, event) pair", () => {
 		"UPDATE",
 		"PAYMENT_SUCCEEDED",
 		"PAYMENT_FAILED",
+		"ATTEMPT_FAILED",
 		"INITIATION_UNSENT",
 		"TRANSFER_INSTRUCTIONS_ISSUED",
 		"TRANSFER_DROPPED",
@@ -135,6 +143,7 @@ describe("every payment intent (status, event) pair", () => {
 			CANCEL: S.CANCELED,
 			PAYMENT_SUCCEEDED: S.SUCCEEDED,
 			PAYMENT_FAILED: S.FAILED,
+			ATTEMPT_FAILED: S.REQUIRES_CONFIRMATION,
 			INITIATION_UNSENT: S.REQUIRES_CONFIRMATION,
 			TRANSFER_DROPPED: S.REQUIRES_ACTION,
 		},
@@ -144,6 +153,7 @@ describe("every payment intent (status, event) pair", () => {
 			UPDATE: S.REQUIRES_ACTION,
 			PAYMENT_SUCCEEDED: S.SUCCEEDED,
 			PAYMENT_FAILED: S.FAILED,
+			ATTEMPT_FAILED: S.REQUIRES_CONFIRMATION,
 			TRANSFER_FAILED: S.REQUIRES_CONFIRMATION,
 		},
 		[S.SUCCEEDED]: {},
