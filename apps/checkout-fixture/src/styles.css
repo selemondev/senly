@@ -1,5 +1,11 @@
 @import "@senly/react/styles.css";
 
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
 body {
 	margin: 0;
 	font-family: system-ui, -apple-system, sans-serif;
@@ -7,16 +13,24 @@ body {
 	color: #0f172a;
 }
 
+:where(.dark, [data-senly-theme="dark"]) body {
+	background: #09090b;
+	color: #fafafa;
+}
+
 .fixture-shell {
+	width: 100%;
 	max-width: 960px;
 	margin: 0 auto;
-	padding: 24px 16px 48px;
+	padding: 16px 12px 48px;
 }
 
 .fixture-nav {
 	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
 	gap: 8px;
-	margin-bottom: 24px;
+	margin-bottom: 20px;
 }
 
 .fixture-nav button {
@@ -24,6 +38,7 @@ body {
 	border: 1px solid #cbd5e1;
 	border-radius: 8px;
 	background: #ffffff;
+	color: #0f172a;
 	cursor: pointer;
 	font-weight: 500;
 }
@@ -32,4 +47,23 @@ body {
 	background: #0f172a;
 	border-color: #0f172a;
 	color: #ffffff;
+}
+
+:where(.dark, [data-senly-theme="dark"]) .fixture-nav button {
+	border-color: #27272a;
+	background: #18181b;
+	color: #fafafa;
+}
+
+:where(.dark, [data-senly-theme="dark"])
+	.fixture-nav
+	button[aria-pressed="true"] {
+	background: #fafafa;
+	border-color: #fafafa;
+	color: #09090b;
+}
+
+.fixture-stage {
+	width: 100%;
+	min-width: 0;
 }

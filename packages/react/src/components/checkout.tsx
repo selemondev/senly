@@ -34,6 +34,7 @@ import {
 	NO_CHECKOUT_FIELD_ERRORS,
 	PAYMENT_FLOW_STATUS_EVENT,
 	paymentFlowView,
+	isAbortError,
 	isSafeHref,
 	savedCheckoutPaymentMethods,
 	selectCheckoutOption,
@@ -1101,9 +1102,9 @@ export function Checkout({
 				setMethodId(method.id);
 				onCurrencyChange?.(currency);
 			},
-			() => {
+			(error) => {
 				setSwitchingTo(null);
-				setSwitchFailed(true);
+				if (!isAbortError(error)) setSwitchFailed(true);
 			},
 		);
 	}

@@ -848,6 +848,13 @@ describe("wallet flow", () => {
 			expect(flow.state()).toBe("submitted");
 		});
 
+		it("never enters expired while the network is delayed", async () => {
+			const flow = startFlow();
+			await toInstructions(flow);
+			flow.send(viewEvent(flow, { ...PAST_EXPIRY, networkDelayed: true }));
+			expect(flow.state()).toBe("showing_instructions");
+		});
+
 		it("enters expired from the states before the transfer once server time passes expires_at", async () => {
 			const ready = startFlow();
 			await toReady(ready);
@@ -1194,6 +1201,22 @@ describe("wallet flow", () => {
 			flow.actor.stop();
 			expect(signal?.aborted).toBe(true);
 		});
+
+		it("leaves the step unchanged when a transport call rejects through its AbortSignal", async () => {
+			const loading = startFlow({ networks: [] }, (sim) =>
+				sim.transport.gates.paymentOptions.failNext(simulatedAbortError()),
+			);
+			await flush();
+			expect(loading.step()).toBe("loading_options");
+
+			const reserving = startFlow({}, (sim) =>
+				sim.transport.gates.pay.failNext(simulatedAbortError()),
+			);
+			reserving.send({ type: "CHOOSE_ASSET", network: "base", asset: "USDC" });
+			await flush();
+			expect(reserving.step()).toBe("reserving");
+			expect(reserving.context().note).toBeNull();
+		});
 	});
 
 	describe("disconnect", () => {
@@ -1536,5 +1559,33 @@ describe("wallet sources", () => {
 				statement.entries.some((entry) => entry.moduleRequest !== null),
 			),
 		).toBe(false);
+	});
+
+	it("holds no hardcoded explorer URLs in billing-core, React, Vue or Svelte sources", () => {
+		const explorerHost =
+			/etherscan\.io|basescan\.org|arbiscan\.io|polygonscan\.com|solscan\.io|blockscout\.com/i;
+		for (const name of ["billing-core", "react", "vue", "svelte"]) {
+			const files = sourceFiles(join(packagesDir, name, "src"));
+			expect(files.length).toBeGreaterThan(0);
+			const offenders = files.filter((file) =>
+				explorerHost.test(readFileSync(file, "utf8")),
+			);
+			expect(offenders).toEqual([]);
+		}
+	});
+
+	it("never requests wallet message signing or shows exchange-rate quotes in Checkout sources", () => {
+		const forbidden =
+			/personal_sign|eth_sign\b|signMessage|Confirm the sending wallet|\bquote\b/i;
+		for (const name of ["billing-core", "react", "vue", "svelte"]) {
+			const files = sourceFiles(join(packagesDir, name, "src")).filter(
+				(file) => !file.includes("/vendor/"),
+			);
+			expect(files.length).toBeGreaterThan(0);
+			const offenders = files.filter((file) =>
+				forbidden.test(readFileSync(file, "utf8")),
+			);
+			expect(offenders).toEqual([]);
+		}
 	});
 });

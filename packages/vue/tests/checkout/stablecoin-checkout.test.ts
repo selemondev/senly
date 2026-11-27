@@ -591,6 +591,133 @@ describe("Checkout stablecoin manual path", () => {
 		expect(host.textContent).toContain(C.lookAlikeWarning);
 		expect(host.textContent).toContain("10.354213");
 	});
+
+	it.each(["de-DE", "fr-FR", "en-KE"])(
+		"copies 7.754213 with six decimals and a dot separator in locale %s",
+		async (locale) => {
+			const writeText = vi.fn(async () => undefined);
+			Object.defineProperty(navigator, "clipboard", {
+				value: { writeText },
+				configurable: true,
+			});
+			const transport = simulatedTransport({
+				networks: [POLYGON],
+				attempt: { amount: "7754213", remaining: "7754213" },
+			});
+			const host = await renderCheckout(transport, { locales: locale });
+			await press(host, C.continueLabel);
+			await press(host, C.copyAmountName);
+			expect(writeText).toHaveBeenCalledWith("7.754213");
+		},
+	);
+
+	it("changes no step, pill or progress stop when a made-up transaction ID is submitted", async () => {
+		const transport = simulatedTransport({
+			networks: [POLYGON],
+			attempt: { amount: "7754213", remaining: "7754213" },
+		});
+		const host = await renderCheckout(transport);
+		await press(host, C.continueLabel);
+		const stepBefore = host
+			.querySelector(".senly-checkout__stablecoin")
+			?.getAttribute("data-step");
+		const pillBefore = host.querySelector(
+			".senly-checkout__amount-card-countdown",
+		)?.textContent;
+		await press(host, C.transactionIdLabel);
+		const input = host.querySelector<HTMLInputElement>(
+			".senly-checkout__stablecoin-txid input",
+		)!;
+		input.value = "0xmadeup_fake_tx_id";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		await flush();
+		await press(host, C.transactionIdSubmitLabel);
+		expect(
+			host.querySelector(".senly-checkout__amount-card-countdown")?.textContent,
+		).toBe(pillBefore);
+		await flush(3000);
+		expect(transport.gates.reportTransaction.calls).toHaveLength(1);
+		expect(
+			host
+				.querySelector(".senly-checkout__stablecoin")
+				?.getAttribute("data-step"),
+		).toBe(stepBefore);
+		expect(host.querySelector(".senly-checkout__progress")).toBeNull();
+	});
+
+	it("pauses the countdown and shows the delayed note when networkDelayed is true, then builds the receipt link from the server template", async () => {
+		const customNetwork: StablecoinNetworkOption = {
+			...POLYGON,
+			explorerName: "CustomScan",
+			explorerTxUrl: "https://custom.explorer.test/tx/{tx}",
+		};
+		const transport = simulatedTransport({
+			networks: [customNetwork],
+			attempt: { amount: "7754213", remaining: "7754213" },
+		});
+		const host = await renderCheckout(transport, {
+			price: "USD 7.75",
+			total: "USD 7.75",
+		});
+		await press(host, C.continueLabel);
+		expect(host.textContent).not.toMatch(/\bquote\b|exchange rate|KES/i);
+		transport.update({ networkDelayed: true });
+		await flush(3000);
+		expect(host.textContent).toContain("Polygon is delayed");
+		const countdown = host.querySelector(
+			".senly-checkout__amount-card-countdown",
+		);
+		expect(countdown?.hasAttribute("data-paused")).toBe(true);
+		const frozenText = countdown?.textContent;
+		await flush(15_000);
+		expect(
+			host.querySelector(".senly-checkout__amount-card-countdown")?.textContent,
+		).toBe(frozenText);
+
+		const txId = `0x${"b".repeat(64)}`;
+		transport.update({ stage: "succeeded", txId, networkDelayed: false });
+		await flush(3000);
+		await flush(3000);
+		const explorer = control(host, "View on CustomScan");
+		expect(explorer.tagName).toBe("A");
+		expect(explorer.getAttribute("href")).toBe(
+			`https://custom.explorer.test/tx/${txId}`,
+		);
+	});
+
+	it("leaves the payment method unchanged with no switch error when switchCurrency aborts", async () => {
+		const transport = simulatedTransport({
+			options: TWO_CURRENCIES,
+		});
+		const switchCurrency = vi.fn(async () => {
+			throw new DOMException("aborted", "AbortError");
+		});
+		const client = createCheckoutClient({
+			transport: {
+				paymentOptions: async () => ({
+					currency: "KES",
+					options: TWO_CURRENCIES,
+				}),
+				switchCurrency,
+				pay: transport.pay,
+				attempt: transport.attempt,
+				reportTransaction: transport.reportTransaction,
+			},
+		});
+		const host = await renderCheckout(transport, { client });
+		await flush(100);
+		methodRadio(host, "Stablecoins (USD)").click();
+		await flush(100);
+		expect(switchCurrency).toHaveBeenCalledTimes(1);
+		expect(host.querySelector(".senly-checkout__field-error")).toBeNull();
+		expect(
+			[...host.querySelectorAll('[role="alert"]')].flatMap((el) => {
+				const text = el.textContent?.trim();
+				return text ? [text] : [];
+			}),
+		).toEqual([]);
+		expect(methodRadio(host, "Stablecoins (USD)").checked).toBe(false);
+	});
 });
 
 describe("Checkout stablecoin on a phone", () => {
