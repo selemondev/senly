@@ -45,6 +45,7 @@ import { createPaymentMethodsMethods } from "@/core/db/adapters/internal/payment
 import { createPaymentReceiptsMethods } from "@/core/db/adapters/internal/payment-receipts";
 import { createPayoutMethods } from "@/core/db/adapters/internal/payouts";
 import { createProductsMethods } from "@/core/db/adapters/internal/products";
+import { createProviderNetworkHealthMethods } from "@/core/db/adapters/internal/provider-network-health";
 import { createProviderRecordsMethods } from "@/core/db/adapters/internal/provider-records";
 import { createProviderWatchCursorMethods } from "@/core/db/adapters/internal/provider-watch-cursors";
 import { createRefundsMethods } from "@/core/db/adapters/internal/refunds";
@@ -142,6 +143,7 @@ export const createInternalAdapter = (
 		...createPaymentMethodsMethods(ctx),
 		...createPaymentReceiptsMethods(ctx),
 		...createProductsMethods(ctx),
+		...createProviderNetworkHealthMethods(ctx),
 		...createProviderRecordsMethods(ctx),
 		...createProviderWatchCursorMethods(ctx),
 		...createRefundsMethods(ctx),

@@ -1,3 +1,8 @@
+import {
+	HEARTBEAT_ACTIVE_SCRIPT,
+	HEARTBEAT_DEL_SCRIPT,
+	HEARTBEAT_SET_SCRIPT,
+} from "./heartbeat-script.js";
 import type {
 	RateLimitBucket,
 	RateLimitConsumeResult,
@@ -117,6 +122,33 @@ export const ioRedisAdapter = (
 		consumeAll,
 		async release(key: string, member: string): Promise<void> {
 			await client.eval(RATE_LIMIT_RELEASE_SCRIPT, 1, prefixKey(key), member);
+		},
+		async heartbeatSet(
+			key: string,
+			instanceId: string,
+			expiresAtMs: number,
+			ttlMs: number,
+		): Promise<void> {
+			await client.eval(
+				HEARTBEAT_SET_SCRIPT,
+				1,
+				prefixKey(key),
+				instanceId,
+				String(expiresAtMs),
+				String(ttlMs),
+			);
+		},
+		async heartbeatDel(key: string, instanceId: string): Promise<void> {
+			await client.eval(HEARTBEAT_DEL_SCRIPT, 1, prefixKey(key), instanceId);
+		},
+		async heartbeatActive(key: string, nowMs: number): Promise<boolean> {
+			const result = await client.eval(
+				HEARTBEAT_ACTIVE_SCRIPT,
+				1,
+				prefixKey(key),
+				String(nowMs),
+			);
+			return result === 1;
 		},
 		getRawClient: () => client,
 	};

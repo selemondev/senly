@@ -31,7 +31,9 @@ type PaymentAttemptsMethodKeys =
 	| "listPaymentAttemptsForIntent"
 	| "lockPaymentAttemptsForIntent"
 	| "findLatestPaymentAttempts"
-	| "updatePaymentAttemptStatusIfCurrent";
+	| "updatePaymentAttemptStatusIfCurrent"
+	| "extendLivePayerTransferAttemptsForNetwork"
+	| "extendAttemptWatchUntil";
 
 const byCreation = (a: PaymentAttemptRecord, b: PaymentAttemptRecord) =>
 	a.created_at.getTime() - b.created_at.getTime() ||
@@ -397,6 +399,99 @@ export const createPaymentAttemptsMethods = (
 					await stampTestOnTwinSettle(attempt.payment_intent_id);
 				}
 				return attempt;
+			}),
+
+		extendLivePayerTransferAttemptsForNetwork: async (
+			provider,
+			network,
+			durationMs,
+			createdBefore,
+		) => {
+			if (durationMs <= 0) return [];
+			return runWithTransaction(adapter, async () => {
+				const rows = await findAll(
+					"payment_attempts",
+					[
+						{ field: "provider", value: provider },
+						{ field: "network", value: network },
+						{ field: "flow", value: "PAYER_TRANSFER" },
+						{
+							field: "status",
+							value: ["STARTED", "PENDING", "OUTCOME_UNKNOWN"],
+							operator: "in",
+						},
+						{
+							field: "created_at",
+							value: createdBefore,
+							operator: "lte",
+						},
+					],
+					{ lock: "update" },
+				);
+				const updated: PaymentAttemptRecord[] = [];
+				for (const row of rows) {
+					const nextExpiresAt =
+						row.expires_at !== null
+							? new Date(row.expires_at.getTime() + durationMs)
+							: null;
+					const nextWatchUntil =
+						row.watch_until !== null
+							? new Date(row.watch_until.getTime() + durationMs)
+							: null;
+					const parsedNextAction = z
+						.looseObject({
+							expires_at: z.number().nullable().optional(),
+						})
+						.safeParse(row.next_action);
+					const nextAction =
+						parsedNextAction.success && nextExpiresAt !== null
+							? {
+									...parsedNextAction.data,
+									expires_at: Math.floor(nextExpiresAt.getTime() / 1000),
+								}
+							: row.next_action;
+					const saved = await update(
+						"payment_attempts",
+						[{ field: "id", value: row.id }],
+						{
+							expires_at: nextExpiresAt,
+							watch_until: nextWatchUntil,
+							next_action: nextAction,
+						},
+					);
+					if (saved) updated.push(paymentAttemptRecord(saved));
+				}
+				return updated;
+			});
+		},
+
+		extendAttemptWatchUntil: async (attemptId, minWatchUntil) =>
+			runWithTransaction(adapter, async () => {
+				const [row] = await findMany(
+					"payment_attempts",
+					[
+						{ field: "id", value: attemptId },
+						{
+							field: "status",
+							value: ["STARTED", "PENDING", "OUTCOME_UNKNOWN"],
+							operator: "in",
+						},
+					],
+					{ limit: 1, lock: "update" },
+				);
+				if (!row) return null;
+				if (
+					row.watch_until !== null &&
+					row.watch_until.getTime() >= minWatchUntil.getTime()
+				) {
+					return paymentAttemptRecord(row);
+				}
+				const saved = await update(
+					"payment_attempts",
+					[{ field: "id", value: row.id }],
+					{ watch_until: minWatchUntil },
+				);
+				return saved ? paymentAttemptRecord(saved) : null;
 			}),
 	};
 };

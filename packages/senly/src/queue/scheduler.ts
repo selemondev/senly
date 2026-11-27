@@ -1,6 +1,13 @@
+import { NETWORK_CHECK_HEALTHY_EVERY_MS } from "../payments/observe/thresholds";
 import type { ProviderRegistry } from "../payments/provider-registry";
 import type { InternalQueues } from "../types/queues.interface";
-import { enqueueWebhookReconciliation, observeJobId } from "./queues/jobs";
+import {
+	enqueueNetworkCheckJob,
+	enqueueWebhookReconciliation,
+	networkCheckJobId,
+	observeJobId,
+	upsertNetworkCheckScheduler,
+} from "./queues/jobs";
 
 export const RETIRED_PAYMENT_SCHEDULERS = [
 	"payment-status-poll",
@@ -211,6 +218,19 @@ export const registerScheduledJobs = async (
 	if (paymentRegistry) {
 		for (const providerId of paymentRegistry.ids()) {
 			const adapter = paymentRegistry.adapter(providerId);
+			for (const network of adapter.describe().networks) {
+				const checkData = {
+					provider: adapter.id,
+					network: network.id,
+					slug: network.slug,
+				};
+				await upsertNetworkCheckScheduler(
+					queues,
+					checkData,
+					NETWORK_CHECK_HEALTHY_EVERY_MS,
+				);
+				await enqueueNetworkCheckJob(queues, checkData).catch(() => null);
+			}
 			for (const stream of adapter.observe?.streams() ?? []) {
 				await queues.payment.upsertJobScheduler(
 					observeJobId(adapter.id, stream.id),
@@ -388,6 +408,11 @@ export const removeScheduledJobs = async (
 	if (paymentRegistry) {
 		for (const providerId of paymentRegistry.ids()) {
 			const adapter = paymentRegistry.adapter(providerId);
+			for (const network of adapter.describe().networks) {
+				await queues.payment.removeJobScheduler(
+					networkCheckJobId(adapter.id, network.slug),
+				);
+			}
 			for (const stream of adapter.observe?.streams() ?? []) {
 				await queues.payment.removeJobScheduler(
 					observeJobId(adapter.id, stream.id),

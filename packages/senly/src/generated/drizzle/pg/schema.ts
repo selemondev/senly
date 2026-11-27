@@ -69,6 +69,7 @@ export * from "./tables/product-benefits";
 export * from "./tables/provider-callbacks";
 export * from "./tables/provider-event-records";
 export * from "./tables/provider-network-accounts";
+export * from "./tables/provider-network-health";
 export * from "./tables/provider-watch-cursors";
 export * from "./tables/refunds";
 export * from "./tables/reporting-values";

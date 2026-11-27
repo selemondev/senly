@@ -175,6 +175,20 @@ export interface ReceiptVerifyJobData {
 	flow?: AttemptFlow;
 	network?: string;
 	callback?: PaymentCallbackJobData;
+	checks?: SettleCheckCounts;
+	retry?: boolean;
+}
+
+export interface ReceiptRecheckJobData {
+	receipt_id: string;
+	network?: string;
+	checks?: SettleCheckCounts;
+}
+
+export interface NetworkCheckJobData {
+	provider: string;
+	network: string;
+	slug: string;
 }
 
 export interface ObserveJobData {
@@ -211,6 +225,8 @@ export type PaymentJobData =
 	| { type: "attempt_expire"; data: AttemptExpireJobData }
 	| { type: "attempt_sweep" }
 	| { type: "receipt_verify"; data: ReceiptVerifyJobData }
+	| { type: "receipt_recheck"; data: ReceiptRecheckJobData }
+	| { type: "network_check"; data: NetworkCheckJobData }
 	| { type: "observe"; data: ObserveJobData }
 	| { type: "refund_send"; data: RefundSendJobData }
 	| { type: "refund_check"; data: RefundCheckJobData }

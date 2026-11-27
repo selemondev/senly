@@ -287,6 +287,7 @@ export interface DoctorResult {
 	id: string;
 	status: "pass" | "warn" | "fail";
 	code: string | null;
+	latestBlockTime?: Date | null;
 }
 
 export interface NetworkCheck {

@@ -358,6 +358,34 @@ describe("confirm amount limits and prepare purity", () => {
 		listPaymentAttemptsForIntent: async () => [],
 		lockPaymentAttemptsForIntent: async () => [],
 		findPaymentIntentLatestAttemptId: async () => null,
+		findProviderNetworkHealth: async (provider: string, network: string) => ({
+			provider,
+			network,
+			status: "healthy" as const,
+			code: null,
+			checked_at: new Date(),
+			healthy_since: new Date(),
+			outage_started_at: null,
+			updated_at: new Date(),
+		}),
+	};
+
+	const healthyRedis = {
+		prefixKey: (key: string) => `senly:${key}`,
+		get: async <T>() => {
+			// SAFETY: heartbeat keys in this test store string worker ids.
+			return "worker-1" as T;
+		},
+		set: async () => {},
+		del: async () => {},
+		consume: async () => ({
+			admitted: true,
+			count: 1,
+			remaining: 99,
+			reset: Date.now() + 60_000,
+		}),
+		consumeAll: async () => [],
+		getRawClient: () => ({}),
 	};
 
 	it("prepares a USD 10,000.00 intent and refuses USD 10,000.01 before calling prepare with PAYMENT_AMOUNT_EXCEEDS_LIMIT", async () => {
@@ -365,7 +393,11 @@ describe("confirm amount limits and prepare purity", () => {
 		const registry = createBaseRegistry(prepareSpy);
 
 		const prepared = await resolveConfirm(
-			{ paymentRegistry: registry, internalAdapter: emptyReader },
+			{
+				paymentRegistry: registry,
+				internalAdapter: emptyReader,
+				redis: healthyRedis,
+			},
 			{
 				intent: { id: "pi_ok", amount: 1_000_000, currency: "USD" },
 				paymentMethod: {
@@ -381,7 +413,11 @@ describe("confirm amount limits and prepare purity", () => {
 		prepareSpy.mockClear();
 		await expect(
 			resolveConfirm(
-				{ paymentRegistry: registry, internalAdapter: emptyReader },
+				{
+					paymentRegistry: registry,
+					internalAdapter: emptyReader,
+					redis: healthyRedis,
+				},
 				{
 					intent: { id: "pi_over", amount: 1_000_001, currency: "USD" },
 					paymentMethod: {

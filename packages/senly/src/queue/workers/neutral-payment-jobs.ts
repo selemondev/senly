@@ -19,6 +19,7 @@ import {
 import type { Job } from "bullmq";
 import * as z from "zod";
 
+import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webhooks";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { PROVIDER_CALL_SETTINGS } from "@/core/circuit-breaker/provider-call-policy";
@@ -49,7 +50,19 @@ import {
 	runDuplicateSuccessEffects,
 } from "@/core/payments/duplicate-success";
 import { ingestObservedTransfers } from "@/core/payments/inbound/observed-transfer";
+import {
+	CURSOR_EXPIRY_LAG_MS,
+	DROPPED_RECEIPT_WATCH_GRACE_MS,
+	MATCH_KEY_QUARANTINE_MS,
+	NETWORK_CHECK_HEALTHY_EVERY_MS,
+	NETWORK_CHECK_UNHEALTHY_EVERY_MS,
+	RECEIPT_RECHECK_AFTER_MS,
+} from "@/core/payments/observe/thresholds";
 import { readWindowStream } from "@/core/payments/observe/window-stream";
+import {
+	getOptionalRedis,
+	hasWorkerHeartbeat,
+} from "@/core/payments/observe/worker-heartbeat";
 import type { NetworkOwner } from "@/core/payments/payment-method-router";
 import {
 	paymentErrorForOwner,
@@ -57,7 +70,9 @@ import {
 } from "@/core/payments/provider-errors";
 import {
 	assertConfirmedSettleCheck,
+	countSettleCheck,
 	foldSettleChecks,
+	UNAVAILABLE_CHECK_RETRY_MS,
 } from "@/core/payments/settle-check";
 import { settleReceipt } from "@/core/payments/settle-receipt";
 import { emitPayoutLifecycle } from "@/core/payouts/lifecycle";
@@ -82,14 +97,17 @@ import type {
 	AttemptExpireJobData,
 	AttemptSendJobData,
 	InternalQueues,
+	NetworkCheckJobData,
 	ObserveJobData,
 	PaymentJobData,
 	PayoutCheckJobData,
 	PayoutSendJobData,
+	ReceiptRecheckJobData,
 	ReceiptVerifyJobData,
 	RefundCheckJobData,
 	RefundSendJobData,
 } from "@/core/types/queues.interface";
+import type { RedisClient } from "@/core/types/redis";
 import type { ApiVersion } from "@/core/utils/version";
 
 import { delayedError } from "../bullmq";
@@ -99,13 +117,16 @@ import {
 	enqueueAttemptCheckJob,
 	enqueueReceiptVerifyJob,
 	payoutCheckJobId,
+	receiptRecheckJobId,
 	receiptVerifyJobId,
 	refundCheckJobId,
 	scheduleAttemptCheckJob,
 	scheduleAttemptExpireJob,
 	schedulePayoutCheckJob,
+	scheduleReceiptRecheckJob,
 	scheduleReceiptVerifyJob,
 	scheduleRefundCheckJob,
+	upsertNetworkCheckScheduler,
 } from "../queues/jobs";
 import { applyRefundCheckOutcome } from "./worker";
 
@@ -141,8 +162,6 @@ const TERMINAL_PAYOUT_STATUSES: ReadonlySet<PayoutStatus> = new Set([
 	PayoutStatus.CANCELED,
 ]);
 
-const CURSOR_EXPIRY_LAG_MS = 120_000;
-const MATCH_KEY_QUARANTINE_MS = 60 * 60_000;
 const MAX_CHECK_STEPS = 24;
 
 export type DelayableJob = Pick<
@@ -157,6 +176,7 @@ export interface NeutralJobDependencies {
 	adapter: DBAdapter;
 	internalAdapter: InternalAdapter;
 	queues?: InternalQueues;
+	redis?: RedisClient | null;
 	apiVersion: ApiVersion;
 	job?: DelayableJob;
 	token?: string;
@@ -809,6 +829,18 @@ const settleAttemptSuccess = async (
 				refundMode: owner.adapter.describe().refunds,
 			},
 		);
+		const queues = deps.queues ?? context.internalQueues;
+		if (
+			owner.network.flow === "PAYER_TRANSFER" &&
+			receiptId !== null &&
+			queues
+		) {
+			await scheduleReceiptRecheckJob(
+				queues,
+				{ receipt_id: receiptId, network: attempt.network },
+				RECEIPT_RECHECK_AFTER_MS,
+			);
+		}
 	} else if (retrySucceededIntent && context.version && context.options) {
 		await refundPaymentForSupersededCheckoutSession(
 			context,
@@ -1080,6 +1112,14 @@ const matchAndSettleVerifiedReceipt = async (
 				refundMode: owner.adapter.describe().refunds,
 			},
 		);
+		const queues = deps.queues ?? context.internalQueues;
+		if (owner.network.flow === "PAYER_TRANSFER" && queues) {
+			await scheduleReceiptRecheckJob(
+				queues,
+				{ receipt_id: receipt.id, network: receipt.network },
+				RECEIPT_RECHECK_AFTER_MS,
+			);
+		}
 	}
 
 	return { matched: true, paymentIntentId: targetIntentId };
@@ -1514,6 +1554,44 @@ export const handleAttemptExpire = async (
 		);
 		const currentTime = now();
 
+		if (attempt.flow === "PAYER_TRANSFER" && !onTestClock()) {
+			const health = internalAdapter.findProviderNetworkHealth
+				? await internalAdapter.findProviderNetworkHealth(
+						attempt.provider,
+						attempt.network,
+					)
+				: null;
+			if (health?.status === "unhealthy") {
+				if (job) {
+					await job.moveToDelayed(
+						realClock.now().getTime() + NETWORK_CHECK_UNHEALTHY_EVERY_MS,
+						token,
+					);
+					throw delayedError();
+				}
+				return {
+					status: "delayed_for_outage" as const,
+					attemptId: attempt.id,
+				};
+			}
+			const holdUntil =
+				attempt.watch_until !== null &&
+				attempt.expires_at !== null &&
+				attempt.watch_until.getTime() > attempt.expires_at.getTime()
+					? attempt.watch_until
+					: (attempt.watch_until ?? attempt.expires_at);
+			if (holdUntil !== null && currentTime.getTime() < holdUntil.getTime()) {
+				if (job) {
+					await job.moveToDelayed(holdUntil.getTime(), token);
+					throw delayedError();
+				}
+				return {
+					status: "delayed_for_window" as const,
+					attemptId: attempt.id,
+				};
+			}
+		}
+
 		if (attempt.flow === "PAYER_TRANSFER" && attempt.watch_until !== null) {
 			const stream = owner.adapter.observe
 				?.streams()
@@ -1757,7 +1835,66 @@ export const handleReceiptVerify = async (
 			deps.signal,
 		);
 
-		if (outcome.ok && outcome.value.status === "final") {
+		if (!outcome.ok) {
+			const { counts, alert } = countSettleCheck(
+				data.checks,
+				foldSettleChecks([{ source: "lookup", outcome: "unavailable" }]),
+				currentTime.getTime(),
+			);
+			const unavailableSince =
+				counts.unavailable_since ?? counts.first_checked_at;
+			const unavailableDurationMs = Math.max(
+				0,
+				currentTime.getTime() - unavailableSince,
+			);
+			if (alert) {
+				context.logger.error(
+					"Settle checks for this receipt could not run for 30 minutes; the payment network is unreachable",
+					{
+						domain: "payment",
+						action: "receipt.verify_unavailable_alert",
+						outcome: "failed",
+						provider: { provider: receipt.provider },
+						details: {
+							code: "PAYMENT_NETWORK_CHECKS_UNAVAILABLE",
+							receipt_id: receipt.id,
+							network: receipt.network,
+							unavailable_checks: counts.unavailable_checks,
+							failed_checks: counts.failed_checks,
+							unavailable_since: new Date(unavailableSince).toISOString(),
+							unavailable_duration_ms: unavailableDurationMs,
+							failure_kind: outcome.failure.kind,
+						},
+					},
+				);
+			}
+			const nextData: ReceiptVerifyJobData = {
+				receipt_id: receipt.id,
+				attempt: step,
+				flow,
+				network: receipt.network,
+				checks: counts,
+				retry: true,
+			};
+			await rescheduleActiveOrEnqueue(
+				deps,
+				receiptVerifyJobId(receipt.id),
+				{ type: "receipt_verify", data: nextData },
+				UNAVAILABLE_CHECK_RETRY_MS,
+				async (queues, delay) => {
+					await scheduleReceiptVerifyJob(queues, nextData, delay);
+				},
+			);
+			return {
+				status: "unavailable_retry_scheduled" as const,
+				receiptId: receipt.id,
+				counts,
+				alert,
+				nextDelayMs: UNAVAILABLE_CHECK_RETRY_MS,
+			};
+		}
+
+		if (outcome.value.status === "final") {
 			if (receipt.status === "SETTLED" && receipt.payment_intent_id) {
 				const attempts = await internalAdapter.listPaymentAttemptsForIntent(
 					receipt.payment_intent_id,
@@ -1822,7 +1959,12 @@ export const handleReceiptVerify = async (
 			};
 		}
 
-		if (outcome.ok && outcome.value.status === "pending") {
+		if (outcome.value.status === "pending") {
+			const { counts } = countSettleCheck(
+				data.checks,
+				foldSettleChecks([{ source: "lookup", outcome: "inconclusive" }]),
+				currentTime.getTime(),
+			);
 			const seenTransfers = outcome.value.transfers.filter(
 				(transfer) => transfer.trust === "seen",
 			);
@@ -1842,6 +1984,8 @@ export const handleReceiptVerify = async (
 					attempt: step + 1,
 					flow,
 					network: receipt.network,
+					checks: counts,
+					retry: false,
 				};
 				await rescheduleActiveOrEnqueue(
 					deps,
@@ -1857,6 +2001,7 @@ export const handleReceiptVerify = async (
 					receiptId: receipt.id,
 					seenTransfers: seenTransfers.length,
 					settled: false,
+					counts,
 					nextDelayMs,
 				};
 			}
@@ -1866,9 +2011,27 @@ export const handleReceiptVerify = async (
 				receiptId: receipt.id,
 				seenTransfers: seenTransfers.length,
 				settled: false,
+				counts,
 			};
 		}
 
+		if (
+			owner.network.flow === "PAYER_TRANSFER" &&
+			receipt.status === "DETECTED"
+		) {
+			await applyDroppedReceiptGrace(
+				deps,
+				receipt.provider,
+				[receipt.provider_transaction_id],
+				currentTime,
+			);
+		}
+
+		const { counts } = countSettleCheck(
+			data.checks,
+			foldSettleChecks([{ source: "lookup", outcome: "failed" }]),
+			currentTime.getTime(),
+		);
 		if (step + 1 < schedule.length) {
 			const nextDelayMs = schedule[step + 1]!;
 			const nextData: ReceiptVerifyJobData = {
@@ -1876,6 +2039,8 @@ export const handleReceiptVerify = async (
 				attempt: step + 1,
 				flow,
 				network: receipt.network,
+				checks: counts,
+				retry: false,
 			};
 			await rescheduleActiveOrEnqueue(
 				deps,
@@ -1889,13 +2054,499 @@ export const handleReceiptVerify = async (
 			return {
 				status: "retry_scheduled" as const,
 				receiptId: receipt.id,
+				counts,
 				nextDelayMs,
 			};
 		}
 
 		await internalAdapter.reviewPaymentReceipt(receipt.id, "unverified");
-		return { status: "needs_review" as const, receiptId: receipt.id };
+		return { status: "needs_review" as const, receiptId: receipt.id, counts };
 	});
+};
+
+export const handleReceiptRecheck = async (
+	data: ReceiptRecheckJobData,
+	deps: NeutralJobDependencies,
+) => {
+	const { context, internalAdapter } = deps;
+	const receipt = await internalAdapter.findPaymentReceiptById(data.receipt_id);
+	if (!receipt) return { status: "missing" as const };
+	if (receipt.status !== "SETTLED") {
+		return { status: "skipped" as const, receiptId: receipt.id };
+	}
+
+	const intent =
+		receipt.payment_intent_id && internalAdapter.findPaymentIntentById
+			? await internalAdapter.findPaymentIntentById(receipt.payment_intent_id)
+			: null;
+	const testClockId = intent?.test_clock_id ?? null;
+
+	return runWithOptionalRowClock(internalAdapter, testClockId, async () => {
+		const owner = await resolveNetworkOrDelay(
+			deps,
+			data.network ?? receipt.network,
+			receipt.provider,
+			testClockId,
+		);
+		const currentTime = now();
+		const storedRaw = rawPayloadSchema.parse(receipt.raw_payload);
+		const storedTransaction = z
+			.string()
+			.min(1)
+			.safeParse(storedRaw.transaction);
+		const lookupTransaction = storedTransaction.success
+			? storedTransaction.data
+			: receipt.provider_transaction_id;
+		const storedOrigin = z
+			.object({
+				source: z.number(),
+				blockId: z.string(),
+			})
+			.safeParse(storedRaw.origin);
+		const storedEvents = await loadStoredFacts(internalAdapter, {
+			receipt_number: receipt.provider_transaction_id,
+		});
+		const calls = context.paymentRegistry.callsFor(owner.adapter);
+		const outcome = await calls.lookup(
+			{
+				network: receipt.network,
+				transaction: lookupTransaction,
+				purpose: "recheck",
+				prior: storedOrigin.success ? storedOrigin.data : null,
+				events: storedEvents,
+				now: currentTime,
+			},
+			deps.signal,
+		);
+
+		if (!outcome.ok) {
+			const { counts, alert } = countSettleCheck(
+				data.checks,
+				foldSettleChecks([{ source: "recheck", outcome: "unavailable" }]),
+				currentTime.getTime(),
+			);
+			const unavailableSince =
+				counts.unavailable_since ?? counts.first_checked_at;
+			const unavailableDurationMs = Math.max(
+				0,
+				currentTime.getTime() - unavailableSince,
+			);
+			if (alert) {
+				context.logger.error(
+					"Post-settle receipt rechecks could not run for 30 minutes; the payment network is unreachable",
+					{
+						domain: "payment",
+						action: "receipt.recheck_unavailable_alert",
+						outcome: "failed",
+						provider: { provider: receipt.provider },
+						details: {
+							code: "PAYMENT_NETWORK_CHECKS_UNAVAILABLE",
+							receipt_id: receipt.id,
+							network: receipt.network,
+							unavailable_checks: counts.unavailable_checks,
+							failed_checks: counts.failed_checks,
+							unavailable_since: new Date(unavailableSince).toISOString(),
+							unavailable_duration_ms: unavailableDurationMs,
+							failure_kind: outcome.failure.kind,
+						},
+					},
+				);
+			}
+			const nextData: ReceiptRecheckJobData = {
+				receipt_id: receipt.id,
+				network: receipt.network,
+				checks: counts,
+			};
+			await rescheduleActiveOrEnqueue(
+				deps,
+				receiptRecheckJobId(receipt.id),
+				{ type: "receipt_recheck", data: nextData },
+				UNAVAILABLE_CHECK_RETRY_MS,
+				async (queues, delay) => {
+					await scheduleReceiptRecheckJob(queues, nextData, delay);
+				},
+			);
+			return {
+				status: "unavailable" as const,
+				receiptId: receipt.id,
+				counts,
+				alert,
+			};
+		}
+
+		const verified =
+			outcome.value.status === "final" &&
+			outcome.value.transfers.some(
+				(transfer) =>
+					(transfer.receipt === receipt.provider_transaction_id ||
+						transfer.transaction === lookupTransaction) &&
+					transfer.assetId === receipt.asset_id &&
+					transfer.amount.toString() === receipt.asset_amount,
+			);
+
+		if (verified) {
+			context.logger.info("Post-settle 24-hour receipt recheck verified", {
+				domain: "payment",
+				action: "receipt.recheck",
+				outcome: "success",
+				provider: { provider: receipt.provider },
+				details: {
+					receipt_id: receipt.id,
+					network: receipt.network,
+					recheck_status: "verified",
+					prior_source: storedOrigin.success ? storedOrigin.data.source : null,
+				},
+			});
+			return { status: "verified" as const, receiptId: receipt.id };
+		}
+
+		await internalAdapter.flagSettledPaymentReceiptNeedsReview(
+			receipt.id,
+			"settled_transfer_missing",
+		);
+		if (receipt.payment_intent_id) {
+			const attempts = await internalAdapter.listPaymentAttemptsForIntent(
+				receipt.payment_intent_id,
+			);
+			const matched = attempts.find((row) => row.receipt_id === receipt.id);
+			if (matched) {
+				await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+					matched.id,
+					[matched.status],
+					{
+						status: matched.status,
+						reconciliation_required_at: currentTime,
+					},
+				);
+			}
+		}
+
+		context.logger.error(
+			"Post-settle 24-hour recheck did not find the settled transfer on chain; flagged for review without writing a ledger entry",
+			{
+				domain: "payment",
+				action: "receipt.recheck_missing",
+				outcome: "failed",
+				provider: { provider: receipt.provider },
+				details: {
+					receipt_id: receipt.id,
+					network: receipt.network,
+					review_reason: "settled_transfer_missing",
+					lookup_status: outcome.value.status,
+					prior_source: storedOrigin.success ? storedOrigin.data.source : null,
+				},
+			},
+		);
+
+		return {
+			status: "flagged_missing" as const,
+			receiptId: receipt.id,
+			reviewReason: "settled_transfer_missing" as const,
+		};
+	});
+};
+
+export const handleNetworkCheck = async (
+	data: NetworkCheckJobData,
+	deps: NeutralJobDependencies,
+) => {
+	const {
+		context,
+		adapter: dbAdapter,
+		internalAdapter,
+		queues,
+		apiVersion,
+	} = deps;
+	const hasProvider = context.paymentRegistry.has(data.provider);
+	const adapter = hasProvider
+		? context.paymentRegistry.adapter(data.provider)
+		: null;
+	const network =
+		adapter
+			?.describe()
+			.networks.find((candidate) => candidate.id === data.network) ?? null;
+	if (!adapter || !network) {
+		const redis = deps.redis !== undefined ? deps.redis : getOptionalRedis();
+		if (await hasWorkerHeartbeat(redis, data.provider, data.slug)) {
+			return delayUnresolvableNetwork(
+				deps.job,
+				deps.token,
+				data.network,
+				context,
+			);
+		}
+		return {
+			status: "skipped" as const,
+			reason: hasProvider
+				? ("network_inactive" as const)
+				: ("provider_inactive" as const),
+		};
+	}
+
+	const currentTime = now();
+	const calls = context.paymentRegistry.callsFor(adapter);
+	const checkOutcome = await calls.check(
+		{ network: data.network },
+		deps.signal,
+	);
+	const outcome = checkOutcome.ok ? checkOutcome.value.outcome : "inconclusive";
+	const code = checkOutcome.ok
+		? checkOutcome.value.code
+		: checkOutcome.failure.kind;
+	const results = checkOutcome.ok ? checkOutcome.value.results : [];
+	const latestTime = checkOutcome.ok ? checkOutcome.value.latestTime : null;
+
+	const recordAndExtend = async () => {
+		const transition = await internalAdapter.recordProviderNetworkHealth({
+			provider: data.provider,
+			network: data.network,
+			outcome,
+			code,
+			checkedAt: currentTime,
+		});
+		const extended =
+			transition.transition === "recovered" &&
+			transition.record &&
+			transition.outageDurationMs > 0
+				? await internalAdapter.extendLivePayerTransferAttemptsForNetwork(
+						data.provider,
+						data.network,
+						transition.outageDurationMs,
+						currentTime,
+					)
+				: [];
+		return { transition, extended };
+	};
+	const { transition, extended } = await runWithTransaction(
+		dbAdapter,
+		recordAndExtend,
+	);
+
+	const targetQueues = queues ?? context.internalQueues;
+	const dispatchContext =
+		targetQueues && !context.internalQueues
+			? { ...context, internalQueues: targetQueues }
+			: context;
+
+	const extendedAttempts = extended.length;
+	if (transition.transition === "became_unhealthy" && transition.record) {
+		const outageStartedAt = transition.record.outage_started_at ?? currentTime;
+		const event = await internalAdapter.createEvent({
+			type: EventsEnum.PROVIDER_NETWORK_UNHEALTHY,
+			data: {
+				provider: data.provider,
+				network: data.network,
+				code: transition.record.code,
+				checked_at: Math.floor(currentTime.getTime() / 1000),
+				outage_started_at: Math.floor(outageStartedAt.getTime() / 1000),
+			},
+			object_type: "provider_network",
+			object_id: `${data.provider}:${data.network}`,
+			api_version: apiVersion,
+			idempotency_key: generateEventIdempotencyKey(
+				EventsEnum.PROVIDER_NETWORK_UNHEALTHY,
+				`${data.provider}:${data.network}:${outageStartedAt.getTime()}`,
+			),
+		});
+		if (targetQueues) {
+			await enqueueWebhookDeliveriesForEvent(event, dispatchContext).catch(
+				(error) => {
+					context.logger.warn(
+						"Could not enqueue webhook deliveries for provider.network_unhealthy",
+						{
+							event: { id: event.id, type: event.type },
+							error,
+						},
+					);
+				},
+			);
+		}
+	} else if (transition.transition === "recovered" && transition.record) {
+		const healthySince = transition.record.healthy_since ?? currentTime;
+		if (targetQueues) {
+			for (const attempt of extended) {
+				const expireAt = attempt.watch_until ?? attempt.expires_at;
+				if (expireAt !== null) {
+					await scheduleAttemptExpireJob(
+						targetQueues,
+						{ attempt_id: attempt.id, network: attempt.network },
+						expireAt,
+					);
+				}
+			}
+		}
+		const event = await internalAdapter.createEvent({
+			type: EventsEnum.PROVIDER_NETWORK_RECOVERED,
+			data: {
+				provider: data.provider,
+				network: data.network,
+				checked_at: Math.floor(currentTime.getTime() / 1000),
+				healthy_since: Math.floor(healthySince.getTime() / 1000),
+				outage_started_at: transition.previousOutageStartedAt
+					? Math.floor(transition.previousOutageStartedAt.getTime() / 1000)
+					: null,
+				outage_duration_ms: transition.outageDurationMs,
+			},
+			object_type: "provider_network",
+			object_id: `${data.provider}:${data.network}`,
+			api_version: apiVersion,
+			idempotency_key: generateEventIdempotencyKey(
+				EventsEnum.PROVIDER_NETWORK_RECOVERED,
+				`${data.provider}:${data.network}:${healthySince.getTime()}`,
+			),
+		});
+		if (targetQueues) {
+			await enqueueWebhookDeliveriesForEvent(event, dispatchContext).catch(
+				(error) => {
+					context.logger.warn(
+						"Could not enqueue webhook deliveries for provider.network_recovered",
+						{
+							event: { id: event.id, type: event.type },
+							error,
+						},
+					);
+				},
+			);
+		}
+	}
+
+	const nextEveryMs =
+		transition.record?.status === "healthy"
+			? NETWORK_CHECK_HEALTHY_EVERY_MS
+			: NETWORK_CHECK_UNHEALTHY_EVERY_MS;
+	if (targetQueues) {
+		await upsertNetworkCheckScheduler(targetQueues, data, nextEveryMs).catch(
+			() => null,
+		);
+	}
+
+	const failedChecks = results.filter(
+		(entry) => entry.status === "fail",
+	).length;
+	const warnedChecks = results.filter(
+		(entry) => entry.status === "warn",
+	).length;
+	const latestBlockAgeSeconds =
+		latestTime !== null
+			? Math.floor((currentTime.getTime() - latestTime.getTime()) / 1000)
+			: null;
+	context.logger.info("Completed provider network health check", {
+		domain: "payment",
+		action: "provider.network_check",
+		outcome: outcome === "passed" ? "success" : "degraded",
+		provider: { provider: data.provider },
+		details: {
+			network: data.network,
+			slug: data.slug,
+			check_outcome: outcome,
+			health_status: transition.record?.status ?? "unchecked",
+			health_code: transition.record?.code ?? code,
+			transition: transition.transition,
+			outage_duration_ms: transition.outageDurationMs,
+			extended_attempts: extendedAttempts,
+			checks_total: results.length,
+			checks_failed: failedChecks,
+			checks_warned: warnedChecks,
+			latest_block_time: latestTime?.toISOString() ?? null,
+			latest_block_age_seconds: latestBlockAgeSeconds,
+			next_check_every_ms: nextEveryMs,
+		},
+	});
+
+	return {
+		status: transition.record?.status ?? ("unchecked" as const),
+		outcome,
+		code: transition.record?.code ?? code,
+		transition: transition.transition,
+		outageDurationMs: transition.outageDurationMs,
+		extendedAttempts,
+		nextEveryMs,
+		results,
+	};
+};
+
+export const applyDroppedReceiptGrace = async (
+	deps: Pick<NeutralJobDependencies, "internalAdapter" | "queues" | "context">,
+	provider: string,
+	droppedReceipts: readonly string[],
+	currentTime: Date,
+): Promise<number> => {
+	if (droppedReceipts.length === 0) return 0;
+	const { internalAdapter, context } = deps;
+	const queues = deps.queues ?? context.internalQueues;
+	const minWatchUntil = new Date(
+		currentTime.getTime() + DROPPED_RECEIPT_WATCH_GRACE_MS,
+	);
+	let extendedCount = 0;
+
+	for (const droppedId of droppedReceipts) {
+		const receipt =
+			(await internalAdapter.findPaymentReceiptByProviderTransactionId(
+				provider,
+				droppedId,
+			)) ?? (await internalAdapter.findPaymentReceiptById(droppedId));
+		if (!receipt) continue;
+
+		const candidateAttempts: PaymentAttemptRecord[] = [];
+		if (receipt.payment_intent_id) {
+			const attempts = await internalAdapter.listPaymentAttemptsForIntent(
+				receipt.payment_intent_id,
+			);
+			for (const attempt of attempts) {
+				if (
+					attempt.flow === "PAYER_TRANSFER" &&
+					attempt.network === receipt.network &&
+					isLivePaymentAttempt(attempt)
+				) {
+					candidateAttempts.push(attempt);
+				}
+			}
+		} else if (internalAdapter.findHeldPaymentAttemptMatchKey) {
+			const heldKey = await internalAdapter.findHeldPaymentAttemptMatchKey(
+				receipt.provider,
+				receipt.network,
+				receipt.payment_reference,
+			);
+			if (heldKey) {
+				const attempt = await internalAdapter.findPaymentAttempt(
+					heldKey.attempt_id,
+				);
+				if (
+					attempt &&
+					attempt.flow === "PAYER_TRANSFER" &&
+					attempt.network === receipt.network &&
+					isLivePaymentAttempt(attempt)
+				) {
+					candidateAttempts.push(attempt);
+				}
+			}
+		}
+
+		for (const attempt of candidateAttempts) {
+			const previousWatchUntilMs = attempt.watch_until?.getTime() ?? null;
+			const updated = await internalAdapter.extendAttemptWatchUntil(
+				attempt.id,
+				minWatchUntil,
+			);
+			const actuallyExtended =
+				updated !== null &&
+				updated.watch_until !== null &&
+				(previousWatchUntilMs === null ||
+					updated.watch_until.getTime() > previousWatchUntilMs);
+			if (actuallyExtended && updated.watch_until !== null) {
+				extendedCount += 1;
+				if (queues) {
+					await scheduleAttemptExpireJob(
+						queues,
+						{ attempt_id: updated.id, network: updated.network },
+						updated.watch_until,
+					);
+				}
+			}
+		}
+	}
+
+	return extendedCount;
 };
 
 export const handleObserve = async (
@@ -2004,11 +2655,12 @@ export const handleObserve = async (
 							raw_payload: observeRawPayload,
 						}));
 					if (fact.trust === "seen") {
-						if (queues) {
-							await enqueueReceiptVerifyJob(queues, {
+						const targetQueues = queues ?? context.internalQueues;
+						if (targetQueues) {
+							await enqueueReceiptVerifyJob(targetQueues, {
 								receipt_id: receipt.id,
 								attempt: 0,
-								flow: "UNSOLICITED",
+								flow: owner.network.flow,
 								network: fact.network,
 							});
 						}
@@ -2025,6 +2677,9 @@ export const handleObserve = async (
 					return settled.matched ? "recovered" : "unmatched";
 				},
 			}),
+		onDropped: async (dropped) => {
+			await applyDroppedReceiptGrace(deps, adapter.id, dropped, currentTime);
+		},
 		cursors: internalAdapter,
 		logger: context.logger,
 	});

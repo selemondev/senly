@@ -41,6 +41,17 @@ export interface RedisClient<TRaw = unknown> {
 	): Promise<RateLimitConsumeResult[]>;
 	/** Removes the attempt `member` names from the bucket at `key`, freeing its slot. */
 	release?(key: string, member: string): Promise<void>;
+	/** Records an instance heartbeat expiry in a shared hash and refreshes its TTL. */
+	heartbeatSet?(
+		key: string,
+		instanceId: string,
+		expiresAtMs: number,
+		ttlMs: number,
+	): Promise<void>;
+	/** Removes one instance from a heartbeat hash without disturbing other live instances. */
+	heartbeatDel?(key: string, instanceId: string): Promise<void>;
+	/** Returns true when at least one instance in the heartbeat hash has not expired. */
+	heartbeatActive?(key: string, nowMs: number): Promise<boolean>;
 	getRawClient(): TRaw;
 }
 

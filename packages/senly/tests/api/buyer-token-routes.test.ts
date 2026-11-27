@@ -1690,6 +1690,40 @@ describe("buyer token routes and checkout client end-to-end", () => {
 		const transferContext = {
 			...context,
 			internalQueues: undefined,
+			internalAdapter: asInternalAdapter(
+				Object.assign(claimStore, {
+					findProviderNetworkHealth: async (
+						provider: string,
+						network: string,
+					) => ({
+						provider,
+						network,
+						status: "healthy" as const,
+						code: null,
+						checked_at: new Date(),
+						healthy_since: new Date(),
+						outage_started_at: null,
+						updated_at: new Date(),
+					}),
+				}),
+			),
+			redis: {
+				prefixKey: (key: string) => `senly:${key}`,
+				get: async <T>() => {
+					// SAFETY: heartbeat keys in this test store string worker ids.
+					return "worker-1" as T;
+				},
+				set: async () => {},
+				del: async () => {},
+				consume: async () => ({
+					admitted: true,
+					count: 1,
+					remaining: 99,
+					reset: Date.now() + 60_000,
+				}),
+				consumeAll: async () => [],
+				getRawClient: () => ({}),
+			},
 			paymentRegistry: new ProviderRegistry()
 				.register(createTestDarajaAdapter())
 				.register(evmAdapter),

@@ -3,13 +3,17 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { ProviderUnavailableError } from "@senly/errors";
 import * as z from "zod";
 
-import { realClock } from "@/core/context/clock";
+import { now, realClock } from "@/core/context/clock";
 import type {
 	ChainFamily,
 	DoctorResult,
 	ObservedTransfer,
 	PaymentInstructions,
 } from "@/core/payments/contract";
+import {
+	DEFAULT_STALL_AFTER_SECONDS,
+	HISTORY_PROBE_DEPTH_BLOCKS,
+} from "@/core/payments/observe/thresholds";
 
 import { classifyTransportError } from "../errors";
 import { canonicalEvmAddress, evmSimulatedAccount } from "./address";
@@ -24,6 +28,8 @@ import type {
 export interface EvmFamilyAssetConfig {
 	readonly id: string;
 	readonly canonicalAddress: string;
+	readonly symbol?: "USDC" | "USDT";
+	readonly decimals?: number;
 }
 
 export interface EvmFamilyNetworkConfig {
@@ -31,6 +37,8 @@ export interface EvmFamilyNetworkConfig {
 	readonly chainId: number;
 	readonly rpcUrls: readonly string[];
 	readonly assets: readonly EvmFamilyAssetConfig[];
+	readonly receivingAccount?: string;
+	readonly stallAfterSeconds?: number;
 }
 
 export interface EvmFamilyInput {
@@ -41,12 +49,22 @@ export interface EvmFamilyInput {
 		init?: RequestInit,
 	) => Promise<Response>;
 	readonly maxBlockRange?: bigint;
+	readonly now?: () => Date;
 }
 
 const TX_HASH_PATTERN = /^0x[0-9a-fA-F]{64}$/;
 const DEFAULT_MAX_BLOCK_RANGE = 2_000n;
 const ERC20_TRANSFER_SIGNATURE =
 	"event Transfer(address indexed from, address indexed to, uint256 value)";
+const SELECTOR_DECIMALS: HexString = "0x313ce567";
+const SELECTOR_PAUSED: HexString = "0x5c975abb";
+const SELECTOR_USDC_BLACKLISTED = "0xfe575a87";
+const SELECTOR_USDT_BLACKLISTED = "0xe47d6060";
+const SELECTOR_USDT_BASIS_POINTS_RATE: HexString = "0xdd644f72";
+const EIP1967_IMPLEMENTATION_SLOT: HexString =
+	"0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
+const ZERO_STORAGE_WORD =
+	"0x0000000000000000000000000000000000000000000000000000000000000000";
 
 const toHex = (value: string): HexString =>
 	// SAFETY: callers only pass validated 0x-prefixed hex addresses or transaction hashes.
@@ -97,6 +115,63 @@ const isFinalizedTagUnsupportedError = (cause: unknown): boolean => {
 	return false;
 };
 
+const isHistoryUnavailableError = (cause: unknown): boolean => {
+	let current: unknown = cause;
+	const seen = new Set<unknown>();
+	while (current !== null && current !== undefined && !seen.has(current)) {
+		seen.add(current);
+		const parsed = errorRecordSchema.safeParse(current);
+		if (!parsed.success) break;
+		const message = `${parsed.data.message ?? ""} ${parsed.data.details ?? ""}`;
+		if (
+			parsed.data.name === "BlockNotFoundError" ||
+			/missing trie node|historical state|pruned|block not found|header not found|unknown block|ancient block|state.*not available/i.test(
+				message,
+			)
+		) {
+			return true;
+		}
+		current = parsed.data.cause;
+	}
+	return false;
+};
+
+const isContractRevertError = (cause: unknown): boolean => {
+	let current: unknown = cause;
+	const seen = new Set<unknown>();
+	while (current !== null && current !== undefined && !seen.has(current)) {
+		seen.add(current);
+		const parsed = errorRecordSchema.safeParse(current);
+		if (!parsed.success) break;
+		const message = `${parsed.data.message ?? ""} ${parsed.data.details ?? ""}`;
+		if (
+			parsed.data.name === "ContractFunctionExecutionError" ||
+			parsed.data.name === "ContractFunctionRevertedError" ||
+			parsed.data.name === "CallExecutionError" ||
+			/execution reverted|revert|invalid opcode|bad instruction/i.test(message)
+		) {
+			return true;
+		}
+		current = parsed.data.cause;
+	}
+	return false;
+};
+
+const encodeAddressCall = (selector: string, address: string): HexString => {
+	const cleaned = address.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+	return toHex(`${selector}${cleaned}`);
+};
+
+const decodeUint256 = (data: HexString | undefined): bigint | null => {
+	if (data === undefined || !/^0x[0-9a-fA-F]+$/.test(data)) return null;
+	if (data.length < 66) return null;
+	try {
+		return BigInt(data.slice(0, 66));
+	} catch {
+		return null;
+	}
+};
+
 const unavailableFor = (
 	cause: unknown,
 	source: number,
@@ -139,6 +214,8 @@ const combineSignals = (
 export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 	const { viem } = input;
 	const maxBlockRange = input.maxBlockRange ?? DEFAULT_MAX_BLOCK_RANGE;
+	const clockNow = input.now ?? (() => now());
+	const observedUsdcImplementation = new Map<string, string>();
 	const transferEvent = viem.parseAbiItem(ERC20_TRANSFER_SIGNATURE);
 	const transferAbi = [transferEvent] as const;
 	const signalStore = new AsyncLocalStorage<{
@@ -562,18 +639,18 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				id: `source_${source}_chain_id`,
 				status: chainId === entry.config.chainId ? "pass" : "fail",
 				code:
-					chainId === entry.config.chainId
-						? null
-						: "STABLECOIN_CHAIN_ID_MISMATCH",
+					chainId === entry.config.chainId ? null : "STABLECOIN_CHAIN_MISMATCH",
 			});
 			if (signal.aborted) {
 				throw new ProviderUnavailableError({ source });
 			}
+
+			let finalizedMeta: BlockMeta | null = null;
 			try {
 				const finalized = await signalStore.run({ signal, source }, () =>
 					client.getBlock({ blockTag: "finalized" }),
 				);
-				requireBlockMeta(finalized, source);
+				finalizedMeta = requireBlockMeta(finalized, source);
 				results.push({
 					id: `source_${source}_finalized_head`,
 					status: "pass",
@@ -592,9 +669,86 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 					throw unavailableFor(error, source);
 				}
 			}
+
+			const latestBlock = await callRpc(source, signal, () =>
+				client.getBlock({ blockTag: "latest" }),
+			);
+			const latestMeta = requireBlockMeta(latestBlock, source);
+			const stallAfterSeconds =
+				entry.config.stallAfterSeconds ?? DEFAULT_STALL_AFTER_SECONDS;
+			const latestAgeSeconds = Math.floor(
+				(clockNow().getTime() - latestMeta.time.getTime()) / 1000,
+			);
+			const stalled = latestAgeSeconds > stallAfterSeconds;
+			results.push({
+				id: `source_${source}_latest_head`,
+				status: stalled ? "fail" : "pass",
+				code: stalled ? "STABLECOIN_NETWORK_STALLED" : null,
+				latestBlockTime: latestMeta.time,
+			});
+
+			if (finalizedMeta !== null && finalizedMeta.number > 0n) {
+				const probeBlockNumber =
+					finalizedMeta.number > HISTORY_PROBE_DEPTH_BLOCKS
+						? finalizedMeta.number - HISTORY_PROBE_DEPTH_BLOCKS
+						: 0n;
+				try {
+					const probeBlock = await signalStore.run({ signal, source }, () =>
+						client.getBlock({ blockNumber: probeBlockNumber }),
+					);
+					const historyAvailable =
+						probeBlock.number !== null && probeBlock.hash !== null;
+					results.push({
+						id: `source_${source}_history`,
+						status: historyAvailable ? "pass" : "fail",
+						code: historyAvailable ? null : "STABLECOIN_HISTORY_UNAVAILABLE",
+					});
+				} catch (error) {
+					if (isHistoryUnavailableError(error)) {
+						results.push({
+							id: `source_${source}_history`,
+							status: "fail",
+							code: "STABLECOIN_HISTORY_UNAVAILABLE",
+						});
+					} else if (error instanceof ProviderUnavailableError) {
+						throw error;
+					} else {
+						throw unavailableFor(error, source);
+					}
+				}
+			}
+
+			const safeContractCall = async (
+				address: HexString,
+				data: HexString,
+			): Promise<
+				| { readonly ok: true; readonly data: HexString | undefined }
+				| { readonly ok: false }
+			> => {
+				if (signal.aborted) {
+					throw new ProviderUnavailableError({ source });
+				}
+				if (!client.call) {
+					return { ok: false };
+				}
+				try {
+					const reply = await signalStore.run({ signal, source }, () =>
+						client.call!({ to: address, data }),
+					);
+					return { ok: true, data: reply.data };
+				} catch (error) {
+					if (isContractRevertError(error)) {
+						return { ok: false };
+					}
+					if (error instanceof ProviderUnavailableError) throw error;
+					throw unavailableFor(error, source);
+				}
+			};
+
 			for (const asset of entry.config.assets) {
+				const tokenAddress = toHex(asset.canonicalAddress);
 				const code = await callRpc(source, signal, () =>
-					client.getCode({ address: toHex(asset.canonicalAddress) }),
+					client.getCode({ address: tokenAddress }),
 				);
 				const deployed = code !== undefined && code.length > 2 && code !== "0x";
 				results.push({
@@ -602,6 +756,116 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 					status: deployed ? "pass" : "fail",
 					code: deployed ? null : "STABLECOIN_CONTRACT_NOT_DEPLOYED",
 				});
+				if (!deployed) continue;
+
+				if (client.call) {
+					const expectedDecimals = asset.decimals;
+					if (expectedDecimals !== undefined) {
+						const decimalsCall = await safeContractCall(
+							tokenAddress,
+							SELECTOR_DECIMALS,
+						);
+						const decodedDecimals = decimalsCall.ok
+							? decodeUint256(decimalsCall.data)
+							: null;
+						const decimalsOk =
+							decodedDecimals !== null &&
+							decodedDecimals === BigInt(expectedDecimals);
+						results.push({
+							id: `source_${source}_decimals_${asset.id}`,
+							status: decimalsOk ? "pass" : "fail",
+							code: decimalsOk ? null : "STABLECOIN_DECIMALS_MISMATCH",
+						});
+					}
+
+					const pausedCall = await safeContractCall(
+						tokenAddress,
+						SELECTOR_PAUSED,
+					);
+					if (pausedCall.ok) {
+						const pausedValue = decodeUint256(pausedCall.data);
+						const isPaused = pausedValue !== null && pausedValue !== 0n;
+						results.push({
+							id: `source_${source}_paused_${asset.id}`,
+							status: isPaused ? "fail" : "pass",
+							code: isPaused ? "STABLECOIN_TOKEN_PAUSED" : null,
+						});
+					}
+
+					if (entry.config.receivingAccount !== undefined) {
+						const blacklistSelector =
+							asset.symbol === "USDT"
+								? SELECTOR_USDT_BLACKLISTED
+								: SELECTOR_USDC_BLACKLISTED;
+						const blacklistCall = await safeContractCall(
+							tokenAddress,
+							encodeAddressCall(
+								blacklistSelector,
+								entry.config.receivingAccount,
+							),
+						);
+						if (blacklistCall.ok) {
+							const blacklistedValue = decodeUint256(blacklistCall.data);
+							const isBlacklisted =
+								blacklistedValue !== null && blacklistedValue !== 0n;
+							results.push({
+								id: `source_${source}_blacklist_${asset.id}`,
+								status: isBlacklisted ? "fail" : "pass",
+								code: isBlacklisted ? "STABLECOIN_ADDRESS_BLACKLISTED" : null,
+							});
+						}
+					}
+
+					if (asset.symbol === "USDT") {
+						const feeCall = await safeContractCall(
+							tokenAddress,
+							SELECTOR_USDT_BASIS_POINTS_RATE,
+						);
+						const feeRate = feeCall.ok ? decodeUint256(feeCall.data) : null;
+						const feeZero = feeRate !== null && feeRate === 0n;
+						results.push({
+							id: `source_${source}_fee_rate_${asset.id}`,
+							status: feeZero ? "pass" : "fail",
+							code: feeZero ? null : "STABLECOIN_USDT_FEE_ENABLED",
+						});
+					}
+				}
+
+				if (asset.symbol === "USDC" && client.getStorageAt) {
+					const rawSlot = await callRpc(source, signal, () =>
+						client.getStorageAt!({
+							address: tokenAddress,
+							slot: EIP1967_IMPLEMENTATION_SLOT,
+						}),
+					);
+					const normalizedSlot = (rawSlot ?? ZERO_STORAGE_WORD).toLowerCase();
+					const implKey = `${network}:${asset.id}`;
+					const previousImpl = observedUsdcImplementation.get(implKey);
+					if (normalizedSlot === ZERO_STORAGE_WORD) {
+						results.push({
+							id: `source_${source}_eip1967_impl_${asset.id}`,
+							status: "warn",
+							code: "STABLECOIN_USDC_IMPLEMENTATION_UNSET",
+						});
+					} else if (
+						previousImpl !== undefined &&
+						previousImpl !== normalizedSlot
+					) {
+						observedUsdcImplementation.set(implKey, normalizedSlot);
+						results.push({
+							id: `source_${source}_eip1967_impl_${asset.id}`,
+							status: "warn",
+							code: "STABLECOIN_USDC_IMPLEMENTATION_CHANGED",
+						});
+					} else {
+						observedUsdcImplementation.set(implKey, normalizedSlot);
+						results.push({
+							id: `source_${source}_eip1967_impl_${asset.id}`,
+							status: "pass",
+							code: null,
+						});
+					}
+				}
 			}
 			return results;
 		},
