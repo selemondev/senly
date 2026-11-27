@@ -1,0 +1,46 @@
+import type { CatalogNetwork, CatalogVariable } from "@/core/providers/types";
+
+import { evmNetworkVariables, validateEvmNetwork } from "./evm/settings";
+import { EVM_NETWORKS } from "./registry";
+
+export const EVM_CATALOG_VARIABLES: readonly CatalogVariable[] = Object.freeze(
+	EVM_NETWORKS.flatMap((network) => {
+		const vars = evmNetworkVariables(network.slug);
+		return [
+			{ name: vars.address, secret: false },
+			{ name: vars.rpcUrls, secret: true },
+			{ name: vars.assets, secret: false },
+		];
+	}),
+);
+
+export const EVM_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
+	EVM_NETWORKS.map((network): CatalogNetwork => {
+		const vars = evmNetworkVariables(network.slug);
+		return {
+			id: network.id,
+			slug: network.slug,
+			name: network.name,
+			flow: "PAYER_TRANSFER",
+			assets: network.assets.map((asset) => ({
+				symbol: asset.symbol,
+				unit: asset.unit,
+			})),
+			assetSelection: true,
+			unissuedAssetCode: "STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK",
+			receivingAccountVariable: vars.address,
+			explorerTxTemplate: network.explorer_tx_template,
+			mode: () => (network.testnet ? "test" : "live"),
+			required: {
+				name: "collect",
+				port: "collect",
+				warnWhenUnset: false,
+				requirements: [
+					{ kind: "all", variables: [vars.address, vars.rpcUrls] },
+				],
+			},
+			optional: [],
+			validate: (env) => validateEvmNetwork(network, env),
+		};
+	}),
+);

@@ -107,9 +107,9 @@ export const readWindowStream = async (
 	input: ReadWindowStreamInput,
 ): Promise<WindowStreamReadResult> => {
 	const { stream } = input;
-	if (stream.historyMs === null || stream.historyMs <= 0) {
+	if (stream.historyMs !== null && stream.historyMs <= 0) {
 		throw new SenlyError(
-			`Observe stream ${input.provider}/${stream.id} is not a window stream (historyMs must be positive).`,
+			`Observe stream ${input.provider}/${stream.id} has a non-positive historyMs.`,
 		);
 	}
 	const key: ProviderWatchCursorKey = {
@@ -123,14 +123,16 @@ export const readWindowStream = async (
 		return { status: "paused", cursor };
 	}
 
-	const after = windowStartPosition(
-		cursor,
-		input.now.getTime(),
-		stream.historyMs,
-	);
 	const headOutcome = await input.head(stream.id, input.now);
 	if (!headOutcome.ok) {
-		const failed = await input.cursors.failProviderWatchCursor(key, after);
+		const fallbackAfter =
+			stream.historyMs !== null
+				? windowStartPosition(cursor, input.now.getTime(), stream.historyMs)
+				: (cursor?.position ?? { order: 0n, token: "0" });
+		const failed = await input.cursors.failProviderWatchCursor(
+			key,
+			fallbackAfter,
+		);
 		return {
 			status: "failed",
 			stage: "head",
@@ -140,6 +142,10 @@ export const readWindowStream = async (
 	}
 
 	const upTo = headOutcome.value.position;
+	const after =
+		stream.historyMs !== null
+			? windowStartPosition(cursor, input.now.getTime(), stream.historyMs)
+			: (cursor?.position ?? upTo);
 	if (upTo.order < after.order) {
 		return { status: "skipped", reason: "cursor_ahead_of_head", cursor };
 	}

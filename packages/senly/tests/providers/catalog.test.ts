@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	darajaCatalogEntry,
 	describeProviders,
+	evmCatalogEntry,
 	PROVIDER_CATALOG,
 	RESERVED_PROVIDER_SLUGS,
 } from "@/core/providers/catalog";
@@ -73,5 +74,20 @@ describe("catalogue twin factory and adapter ports", () => {
 		for (const adapter of [live, inactive, twin]) {
 			expect("simulation" in adapter).toBe(false);
 		}
+	});
+
+	it("obtains the EVM twin through evmCatalogEntry.twin() without loading viem and exposes no simulation port", async () => {
+		const entry = PROVIDER_CATALOG.find((item) => item.key === "evm");
+		expect(entry).toBe(evmCatalogEntry);
+		expect(evmCatalogEntry.adapterId).toBe("EVM");
+		expect(evmCatalogEntry.browserTransports).toContain("walletconnect");
+		expect(evmCatalogEntry.twin).toBeTypeOf("function");
+
+		const twin = await evmCatalogEntry.twin!();
+
+		expect(twin.id).toBe("EVM");
+		expect(twin.collect).toBeDefined();
+		expect(twin.observe).toBeDefined();
+		expect("simulation" in twin).toBe(false);
 	});
 });

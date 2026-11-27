@@ -31,8 +31,25 @@ export const providersStartupLine = (
 	let anyActive = false;
 	let anyReason = false;
 	let anyWarning = false;
-	const parts = report.providers.flatMap((provider) =>
-		provider.networks.map((network) => {
+	const anyConfigured = report.providers.some((provider) =>
+		provider.networks.some((network) => network.state !== "unset"),
+	);
+	const parts = report.providers.flatMap((provider) => {
+		if (
+			anyConfigured &&
+			provider.networks.every((network) => network.state === "unset")
+		) {
+			return [];
+		}
+		if (
+			!anyConfigured &&
+			provider.networks.length > 1 &&
+			provider.networks.every((network) => network.state === "unset")
+		) {
+			return [`${provider.name} inactive (no variables set)`];
+		}
+		return provider.networks.flatMap((network) => {
+			if (anyConfigured && network.state === "unset") return [];
 			const label =
 				provider.networks.length === 1
 					? provider.name
@@ -40,20 +57,27 @@ export const providersStartupLine = (
 			if (network.state === "active") {
 				anyActive = true;
 				const ports = `ports ${network.ports.join(", ")}`;
-				if (network.warnings.length === 0) return `${label} active (${ports})`;
+				if (network.warnings.length === 0)
+					return [`${label} active (${ports})`];
 				anyWarning = true;
-				return `${label} active (${ports}; warnings: ${network.warnings.map(reasonText).join(" | ")})`;
+				return [
+					`${label} active (${ports}; warnings: ${network.warnings.map(reasonText).join(" | ")})`,
+				];
 			}
-			anyReason ||= network.reasons.length > 0;
+			if (network.state !== "unset") {
+				anyReason ||= network.reasons.length > 0;
+			}
 			const state =
 				network.state === "unset"
 					? `${label} inactive (no variables set)`
 					: `${label} inactive`;
-			return network.reasons.length === 0
-				? state
-				: `${state}: ${network.reasons.map(reasonText).join(" | ")}`;
-		}),
-	);
+			return [
+				network.reasons.length === 0
+					? state
+					: `${state}: ${network.reasons.map(reasonText).join(" | ")}`,
+			];
+		});
+	});
 	const message = `Payment providers: ${parts.join("; ")}.`;
 	if (run.studio && !run.production) return { level: "info", message };
 	const level =

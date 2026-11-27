@@ -89,6 +89,9 @@ export interface IngestObservedTransfersInput {
 	provider: string;
 	kind: string;
 	asset: Pick<ProviderAsset, "decimals" | "step" | "unit">;
+	assetFor?: (
+		assetId: string,
+	) => Pick<ProviderAsset, "decimals" | "step" | "unit"> | null;
 	currency: Currency;
 	now: Date;
 	facts: readonly ProviderFact[];
@@ -148,14 +151,24 @@ export const ingestObservedTransfers = async (
 		if (fact.kind !== "transfer") continue;
 		summary.transactions += 1;
 		try {
-			const seen = await input.context.internalAdapter.findProviderEventRecord(
-				input.provider,
-				INBOUND_EVENT_ACCOUNT,
-				fact.transaction,
-			);
-			if (seen) {
+			const factAsset = input.assetFor?.(fact.assetId) ?? input.asset;
+			const minorAmount = fromBaseUnits(fact.amount, factAsset).value.amount;
+			if (minorAmount <= 0) {
 				summary.duplicates += 1;
 				continue;
+			}
+			const isFinal = fact.trust !== "seen";
+			if (isFinal) {
+				const seen =
+					await input.context.internalAdapter.findProviderEventRecord(
+						input.provider,
+						INBOUND_EVENT_ACCOUNT,
+						fact.receipt,
+					);
+				if (seen) {
+					summary.duplicates += 1;
+					continue;
+				}
 			}
 
 			const outcome = await input.apply(fact);
@@ -166,7 +179,10 @@ export const ingestObservedTransfers = async (
 			if (outcome === "recovered") summary.recovered += 1;
 			else summary.unmatched += 1;
 
-			const minorAmount = fromBaseUnits(fact.amount, input.asset).value.amount;
+			if (!isFinal) {
+				continue;
+			}
+
 			const redactedBody = redactedTransferBody(fact, minorAmount);
 			const links = await receiptLinks(
 				input.context,
@@ -175,7 +191,7 @@ export const ingestObservedTransfers = async (
 			);
 			const eventRecordId = await recordObservedEvent(input.context, {
 				provider: input.provider,
-				eventId: fact.transaction,
+				eventId: fact.receipt,
 				redactedBody,
 				paymentIntentId: links.payment_intent_id ?? null,
 				now: input.now,

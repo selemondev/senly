@@ -65,9 +65,9 @@ export interface ProviderCallSettings {
 
 export const PROVIDER_CALL_SETTINGS: ProviderCallSettings = {
 	timeoutMs: {
-		"inbound.verify": 30_000,
-		"inbound.handle": 30_000,
-		check: 30_000,
+		"inbound.verify": 10_000,
+		"inbound.handle": 10_000,
+		check: 10_000,
 		"collect.send": 30_000,
 		"refund.start": 30_000,
 		"payout.start": 30_000,

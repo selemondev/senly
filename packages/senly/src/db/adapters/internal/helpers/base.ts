@@ -37,6 +37,7 @@ import type {
 	ProviderAmountRules,
 } from "@/core/payments/payment-method-router";
 import type { PaymentErrorRegistry } from "@/core/payments/provider-errors";
+import type { ProviderRegistry } from "@/core/payments/provider-registry";
 import type { EventResponse } from "@/core/schemas";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import type { InternalAdapter, SweepPage } from "@/core/types/context";
@@ -73,6 +74,7 @@ export type InternalAdapterOptions = {
 	> | null;
 	vatBasis?: VatBasis;
 	paymentErrorRegistry?: () => PaymentErrorRegistry;
+	paymentRegistry?: () => Pick<ProviderRegistry, "timing" | "router">;
 	onInternalEventCreated?: (event: EventResponse) => Promise<void>;
 };
 

@@ -513,6 +513,27 @@ const compactTimestamp = (date: Date): string =>
 		.replace(/[-:T.Z]/g, "")
 		.slice(0, 14);
 
+const receiptPayerFields = (
+	network: ProviderNetwork,
+	payer: string | null | undefined,
+) => {
+	const value = payer?.trim() || null;
+	if (network.payer.type === "phone") {
+		return {
+			payer_phone_number: value ?? "",
+			normalized_payer_phone_number: value ?? undefined,
+			payer_type: value ? "phone" : null,
+			payer_identifier: value,
+		};
+	}
+	return {
+		payer_phone_number: value ?? "",
+		normalized_payer_phone_number: undefined,
+		payer_type: value ? network.payer.type : null,
+		payer_identifier: value,
+	};
+};
+
 const settleAttemptSuccess = async (
 	deps: NeutralJobDependencies,
 	attempt: PaymentAttemptRecord,
@@ -590,9 +611,10 @@ const settleAttemptSuccess = async (
 								input.currentTime.getTime() / 1000,
 							),
 							receiver_account_id: attempt.account,
-							payer_phone_number: input.payer ?? attempt.payer_identifier ?? "",
-							normalized_payer_phone_number:
-								input.payer ?? attempt.payer_identifier ?? undefined,
+							...receiptPayerFields(
+								owner.network,
+								input.payer ?? attempt.payer_identifier,
+							),
 							payer_is_masked: false,
 							raw_payload: input.transaction
 								? { transaction: input.transaction }
@@ -671,9 +693,10 @@ const settleAttemptSuccess = async (
 							input.currentTime.getTime() / 1000,
 						),
 						receiver_account_id: attempt.account,
-						payer_phone_number: input.payer ?? attempt.payer_identifier ?? "",
-						normalized_payer_phone_number:
-							input.payer ?? attempt.payer_identifier ?? undefined,
+						...receiptPayerFields(
+							owner.network,
+							input.payer ?? attempt.payer_identifier,
+						),
 						payer_is_masked: false,
 						payment_intent_id: attempt.payment_intent_id,
 						raw_payload: input.transaction
@@ -1611,6 +1634,20 @@ const recordSeenTransferOnReceipt = async (
 		const asset = assetForNetwork(owner.network, transfer.assetId);
 		if (!asset || currency === null) continue;
 		const minorAmount = fromBaseUnits(transfer.amount, asset).value.amount;
+		if (minorAmount <= 0) continue;
+		const baseRawPayload = {
+			transaction: transfer.transaction,
+			verification: {
+				status: "pending",
+				trust: "seen",
+				checked_at: checkedAt.toISOString(),
+			},
+			transfer_facts: transfer.facts,
+		};
+		const rawPayload =
+			transfer.origin !== undefined
+				? { ...baseRawPayload, origin: transfer.origin }
+				: baseRawPayload;
 		await internalAdapter.createPaymentReceipt({
 			provider: receipt.provider,
 			network: transfer.network,
@@ -1623,17 +1660,9 @@ const recordSeenTransferOnReceipt = async (
 			provider_transaction_time: compactTimestamp(transfer.occurredAt),
 			provider_recorded_at: Math.floor(transfer.occurredAt.getTime() / 1000),
 			receiver_account_id: transfer.to,
-			payer_phone_number: transfer.from ?? "",
-			normalized_payer_phone_number: transfer.from ?? undefined,
+			...receiptPayerFields(owner.network, transfer.from),
 			payer_is_masked: false,
-			raw_payload: {
-				verification: {
-					status: "pending",
-					trust: "seen",
-					checked_at: checkedAt.toISOString(),
-				},
-				transfer_facts: transfer.facts,
-			},
+			raw_payload: rawPayload,
 		});
 		stored += 1;
 	}
@@ -1698,6 +1727,20 @@ export const handleReceiptVerify = async (
 		const step = data.attempt ?? 0;
 		const currentTime = now();
 
+		const storedRaw = rawPayloadSchema.parse(receipt.raw_payload);
+		const storedTransaction = z
+			.string()
+			.min(1)
+			.safeParse(storedRaw.transaction);
+		const lookupTransaction = storedTransaction.success
+			? storedTransaction.data
+			: receipt.provider_transaction_id;
+		const storedOrigin = z
+			.object({
+				source: z.number(),
+				blockId: z.string(),
+			})
+			.safeParse(storedRaw.origin);
 		const storedEvents = await loadStoredFacts(internalAdapter, {
 			receipt_number: receipt.provider_transaction_id,
 		});
@@ -1705,9 +1748,9 @@ export const handleReceiptVerify = async (
 		const outcome = await calls.lookup(
 			{
 				network: receipt.network,
-				transaction: receipt.provider_transaction_id,
+				transaction: lookupTransaction,
 				purpose: receipt.status === "SETTLED" ? "recheck" : "settle",
-				prior: null,
+				prior: storedOrigin.success ? storedOrigin.data : null,
 				events: storedEvents,
 				now: currentTime,
 			},
@@ -1747,17 +1790,28 @@ export const handleReceiptVerify = async (
 				};
 			}
 
-			const matchedTransfer =
-				outcome.value.transfers.find(
-					(transfer) => transfer.receipt === receipt.provider_transaction_id,
-				) ?? outcome.value.transfers[0];
+			const matchedTransfer = outcome.value.transfers.find(
+				(transfer) =>
+					transfer.receipt === receipt.provider_transaction_id &&
+					transfer.assetId === receipt.asset_id &&
+					transfer.amount.toString() === receipt.asset_amount,
+			);
+			if (!matchedTransfer) {
+				await internalAdapter.reviewPaymentReceipt(receipt.id, "unverified");
+				return {
+					status: "needs_review" as const,
+					receiptId: receipt.id,
+					seenTransfers: 0,
+					settled: false,
+				};
+			}
 			const settlement = await matchAndSettleVerifiedReceipt(
 				deps,
 				receipt,
 				owner,
 				currentTime,
 				`receipt-verify:${receipt.id}`,
-				matchedTransfer?.transaction ?? null,
+				matchedTransfer.transaction,
 			);
 			return {
 				status: "final" as const,
@@ -1893,6 +1947,7 @@ export const handleObserve = async (
 				provider: adapter.id,
 				kind: stream.id,
 				asset,
+				assetFor: (assetId) => assetForNetwork(owner.network, assetId),
 				currency,
 				now: currentTime,
 				facts,
@@ -1902,8 +1957,32 @@ export const handleObserve = async (
 							adapter.id,
 							fact.receipt,
 						);
-					if (existing && existing.status === "SETTLED") return "duplicate";
-					const minorAmount = fromBaseUnits(fact.amount, asset).value.amount;
+					if (
+						existing &&
+						(existing.status === "SETTLED" || fact.trust === "seen")
+					) {
+						return "duplicate";
+					}
+					const factAsset =
+						assetForNetwork(owner.network, fact.assetId) ?? asset;
+					const minorAmount = fromBaseUnits(fact.amount, factAsset).value
+						.amount;
+					if (minorAmount <= 0) return "duplicate";
+					const observeBase =
+						fact.origin !== undefined
+							? { transaction: fact.transaction, origin: fact.origin }
+							: { transaction: fact.transaction };
+					const observeRawPayload =
+						fact.trust === "seen"
+							? {
+									...observeBase,
+									verification: {
+										status: "pending",
+										trust: "seen",
+										checked_at: currentTime.toISOString(),
+									},
+								}
+							: observeBase;
 					const receipt =
 						existing ??
 						(await internalAdapter.createPaymentReceipt({
@@ -1920,20 +1999,9 @@ export const handleObserve = async (
 								fact.occurredAt.getTime() / 1000,
 							),
 							receiver_account_id: fact.to,
-							payer_phone_number: fact.from ?? "",
-							normalized_payer_phone_number: fact.from ?? undefined,
+							...receiptPayerFields(owner.network, fact.from),
 							payer_is_masked: false,
-							raw_payload:
-								fact.trust === "seen"
-									? {
-											transaction: fact.transaction,
-											verification: {
-												status: "pending",
-												trust: "seen",
-												checked_at: currentTime.toISOString(),
-											},
-										}
-									: { transaction: fact.transaction },
+							raw_payload: observeRawPayload,
 						}));
 					if (fact.trust === "seen") {
 						if (queues) {

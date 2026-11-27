@@ -184,6 +184,7 @@
     "mysql2": "^3.24.6",
     "pg": "^8.23.1",
     "typescript": "7.0.2",
+    "viem": "2.58.8",
     "ws": "^8.23.0"
   },
   "peerDependencies": {
@@ -193,7 +194,8 @@
     "bullmq": "^6.7.0",
     "ioredis": "^6.0.0",
     "mysql2": "^3.24.6",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "viem": "^2.58.0"
   },
   "peerDependenciesMeta": {
     "@aws-sdk/client-s3": {
@@ -215,6 +217,9 @@
       "optional": true
     },
     "pg": {
+      "optional": true
+    },
+    "viem": {
       "optional": true
     }
   },

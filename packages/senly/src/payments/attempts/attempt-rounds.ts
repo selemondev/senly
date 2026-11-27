@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { ApiError } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import type { PaymentAttemptEvent } from "@senly/machines/payment_attempt/payment_attempt.machine";
@@ -5,7 +7,7 @@ import { PaymentIntentStatus } from "@senly/shared";
 import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
-import { realClock } from "@/core/context/clock";
+import { now, realClock } from "@/core/context/clock";
 import { formatNextAction } from "@/core/db/adapters/internal/responses/billing";
 import { mergeAttemptRawWithProviderMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
@@ -27,12 +29,15 @@ import type {
 import type { DBAdapter } from "@/core/types/db/adapter";
 
 import { movePaymentAttempt } from "./status";
-import { promptWindowMs, stkPromptTiming } from "./windows";
+import { promptWindowMs, stkPromptTiming, transferWindowMs } from "./windows";
 
 export type AttemptStores = {
 	adapter: DBAdapter;
 	internalAdapter: InternalAdapter;
-	paymentRegistry?: Pick<ProviderRegistry, "timing"> | undefined;
+	paymentRegistry?:
+		| Pick<ProviderRegistry, "timing" | "router">
+		| Pick<ProviderRegistry, "timing">
+		| undefined;
 	promptTiming?:
 		| ((
 				provider: string,
@@ -366,7 +371,22 @@ const create = async (
 		stores.paymentRegistry?.timing(provider, testClockId) ??
 		stores.promptTiming?.(provider, testClockId) ??
 		stkPromptTiming();
-	const window = flow === "PUSH_PROMPT" ? promptWindowMs(timing) : null;
+	const transferNetwork =
+		flow === "PAYER_TRANSFER" &&
+		fields.network !== undefined &&
+		stores.paymentRegistry !== undefined &&
+		"router" in stores.paymentRegistry
+			? stores.paymentRegistry
+					.router()
+					.byNetwork(fields.network, { testClock: testClockId !== null })
+					?.network
+			: undefined;
+	const window =
+		flow === "PUSH_PROMPT"
+			? promptWindowMs(timing)
+			: transferNetwork?.flow === "PAYER_TRANSFER"
+				? transferWindowMs(transferNetwork.window, false)
+				: null;
 	const payerIdentifier =
 		fields.payer_identifier !== undefined
 			? fields.payer_identifier
@@ -443,10 +463,23 @@ export type PreparedAttemptData = {
 	asset_decimals: number;
 	asset_unit: string;
 	asset_amount: bigint;
+	expected_amount?: bigint | undefined;
+	asset_offset?: bigint | undefined;
 	account: string;
 	payer_type: "phone" | "address" | null;
 	payer_identifier: string | null;
 	next_action: NextActionBody | null;
+	match_keys?: readonly string[] | undefined;
+};
+
+const pickNextFreeOffset = (
+	used: ReadonlySet<bigint>,
+	step: bigint,
+): bigint | null => {
+	for (let candidate = 0n; candidate < step; candidate += 1n) {
+		if (!used.has(candidate)) return candidate;
+	}
+	return null;
 };
 
 export const openStkRound = (
@@ -470,23 +503,139 @@ export const openStkRound = (
 			last_error: intent.last_error ?? null,
 			dunning_attempt: round.dunningAttempt,
 		};
+		let matchKeysToPersist: readonly string[] = [];
+		let reservationGroupId: string | null = null;
+		let reservedOffset: bigint | null = null;
+
 		if (prepared) {
+			let assetAmount = prepared.asset_amount;
+			let assetOffset = prepared.asset_offset ?? 0n;
+			let account = prepared.account;
+			let nextAction = prepared.next_action;
+			matchKeysToPersist = prepared.match_keys ?? [];
+
+			if (prepared.flow === "PAYER_TRANSFER") {
+				const owner =
+					stores.paymentRegistry && "router" in stores.paymentRegistry
+						? stores.paymentRegistry.router().byNetwork(prepared.network, {
+								testClock: Boolean(intent.test_clock_id),
+							})
+						: null;
+				const asset = owner?.network.assets.find(
+					(candidate) => candidate.id === prepared.asset_id,
+				);
+				const shouldReserveOffset =
+					asset !== undefined &&
+					"reserveOffset" in asset &&
+					asset.reserveOffset === true &&
+					owner?.adapter.collect !== undefined &&
+					stores.internalAdapter.lockPaymentReservationGroup !== undefined;
+
+				if (shouldReserveOffset && owner?.adapter.collect) {
+					const expectedAmount =
+						prepared.expected_amount ?? prepared.asset_amount;
+					const reservationAccount =
+						account !== "" ? account : (owner.network.accounts[0] ?? "");
+					const group =
+						await stores.internalAdapter.lockPaymentReservationGroup({
+							provider: prepared.provider,
+							network: prepared.network,
+							account: reservationAccount,
+							asset_id: prepared.asset_id,
+							step_amount: expectedAmount,
+						});
+					await stores.internalAdapter.freePaymentAttemptMatchKeys(
+						group.id,
+						now(),
+					);
+					const reserved =
+						await stores.internalAdapter.listReservedPaymentAttemptMatchKeysForGroup(
+							group.id,
+						);
+					const usedOffsets = new Set<bigint>();
+					for (const row of reserved) {
+						if (row.offset !== null) usedOffsets.add(row.offset);
+					}
+					const nextOffset = pickNextFreeOffset(usedOffsets, asset.step);
+					if (nextOffset === null) {
+						throw new ApiError(
+							`No payment reservation slot is available on ${owner.network.name} right now. Retry shortly.`,
+							"PAYMENT_NETWORK_UNAVAILABLE",
+							503,
+							{ network: prepared.network, asset: prepared.asset_id },
+						);
+					}
+					const outcome = owner.adapter.collect.prepare({
+						reference: intent.id,
+						network: prepared.network,
+						assetId: prepared.asset_id,
+						payer: prepared.payer_identifier,
+						expectedAmount,
+						offset: nextOffset,
+						entropy: randomBytes(16),
+					});
+					if (outcome.kind === "refused") {
+						throw new ApiError(
+							`Payment could not be prepared on ${owner.network.name}`,
+							outcome.code,
+							400,
+							{ network: prepared.network, asset: prepared.asset_id },
+						);
+					}
+					assetAmount = outcome.amount;
+					assetOffset = nextOffset;
+					account = outcome.account;
+					nextAction = outcome.nextAction;
+					matchKeysToPersist = outcome.matchKeys;
+					reservationGroupId = group.id;
+					reservedOffset = nextOffset;
+				}
+			}
+
 			fields.provider = prepared.provider;
 			fields.network = prepared.network;
 			fields.flow = prepared.flow;
-			fields.account = prepared.account;
+			fields.account = account;
 			fields.asset_id = prepared.asset_id;
 			fields.asset_symbol = prepared.asset_symbol;
 			fields.asset_decimals = prepared.asset_decimals;
 			fields.asset_unit = prepared.asset_unit;
-			fields.asset_amount = prepared.asset_amount;
+			fields.asset_amount = assetAmount;
+			fields.asset_offset = assetOffset;
 			fields.payer_type = prepared.payer_type;
 			fields.payer_identifier = prepared.payer_identifier;
-			fields.next_action = prepared.next_action
-				? formatNextAction(prepared.next_action, null)
+			fields.next_action = nextAction
+				? formatNextAction(nextAction, null)
 				: null;
 		}
-		return create(stores, intent, attempts, fields);
+		const created = await create(stores, intent, attempts, fields);
+		if (
+			prepared &&
+			matchKeysToPersist.length > 0 &&
+			stores.internalAdapter.createPaymentAttemptMatchKey !== undefined
+		) {
+			const attemptId = stripPrefix(created.id);
+			for (const matchKey of matchKeysToPersist) {
+				if (reservationGroupId !== null && reservedOffset !== null) {
+					await stores.internalAdapter.createPaymentAttemptMatchKey({
+						attempt_id: attemptId,
+						provider: prepared.provider,
+						network: prepared.network,
+						match_key: matchKey,
+						group_id: reservationGroupId,
+						offset: reservedOffset,
+					});
+				} else {
+					await stores.internalAdapter.createPaymentAttemptMatchKey({
+						attempt_id: attemptId,
+						provider: prepared.provider,
+						network: prepared.network,
+						match_key: matchKey,
+					});
+				}
+			}
+		}
+		return created;
 	});
 
 export const claimStkSend = (

@@ -18,7 +18,7 @@ import { startPluginHookReplay } from "../plugins/lifecycle";
 import { resolveSenlyPlugins } from "../plugins/runtime";
 import { trackTunnelURL } from "../plugins/tunnel/tunnel-url";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
-import { darajaCatalogEntry } from "../providers/catalog";
+import { darajaCatalogEntry, loadCatalogPeer } from "../providers/catalog";
 import { type NetworkCheckRow, runNetworkChecks } from "../providers/check";
 import {
 	BASE_URLS,
@@ -388,6 +388,23 @@ const startSenly = async <Options extends SenlyOptions>(
 			ctx.paymentRegistry.registerRetired(darajaAdapter);
 		}
 	}
+	const stablecoins = await import("../providers/stablecoins");
+	const stablecoinAdapters =
+		await stablecoins.createConfiguredStablecoinAdapters({
+			env: providerEnvironment,
+			report: providers,
+			loadPeer: (providerKey) => loadCatalogPeer(providerKey),
+			includeTwins: options.testClocks === true,
+		});
+	for (const adapter of stablecoinAdapters.wording) {
+		ctx.paymentRegistry.registerWording(adapter);
+	}
+	for (const adapter of stablecoinAdapters.live) {
+		ctx.paymentRegistry.register(adapter);
+	}
+	for (const twin of stablecoinAdapters.twins) {
+		ctx.paymentRegistry.registerTwin(twin);
+	}
 	ctx.paymentRegistry.router();
 	running.own(async () => ctx.paymentRegistry.shutdown());
 	const deliverSimulated = deliverToSenly(runtimeCtx);
@@ -527,12 +544,22 @@ export const checkProviderNetworks = async (
 		signal: options.signal,
 		adapterFor: async (adapterId) => {
 			const daraja = await import("../providers/daraja");
-			if (adapterId !== daraja.DARAJA_PROVIDER_ID) return null;
-			const parsed = parseDarajaSettings(env, { baseURL });
-			if (!parsed.ok) return null;
-			return daraja.createDarajaAdapter({
-				client: daraja.createDarajaClient({ settings: () => parsed.settings }),
-				settings: parsed.settings,
+			if (adapterId === daraja.DARAJA_PROVIDER_ID) {
+				const parsed = parseDarajaSettings(env, { baseURL });
+				if (!parsed.ok) return null;
+				return daraja.createDarajaAdapter({
+					client: daraja.createDarajaClient({
+						settings: () => parsed.settings,
+					}),
+					settings: parsed.settings,
+				});
+			}
+			const stablecoins = await import("../providers/stablecoins");
+			return stablecoins.createStablecoinAdapterForCheck({
+				adapterId,
+				env,
+				report,
+				loadPeer: (providerKey) => loadCatalogPeer(providerKey),
 			});
 		},
 	});
