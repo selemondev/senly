@@ -305,7 +305,7 @@ export function simulatedTransport(
 
 	const pay = (input: CheckoutPayInput): CheckoutPayResult => {
 		const { selection, idempotencyKey } = input;
-		if (selection.type !== "stablecoin")
+		if (!("type" in selection) || selection.type !== "stablecoin")
 			return { nextAction: { type: "approve_on_phone" } };
 		const known = byKey.get(idempotencyKey);
 		if (known) return { nextAction: { type: "send_transfer", attempt: known } };

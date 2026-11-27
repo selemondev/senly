@@ -92,6 +92,29 @@ describe("PrepaidCredits phone rule", () => {
 			phoneNumber: "0712 345 678",
 		});
 	});
+
+	it("formats a 150000 pack as KES 1,500.00 when currency='KES' and submits network slug and phone", () => {
+		const onTopUp = vi.fn();
+		const { host, submit } = renderPrepaid({
+			currency: "KES",
+			balance: 200_000,
+			presets: [50_000, 150_000],
+			defaultAmount: 150_000,
+			defaultNetwork: "mpesa",
+			defaultPhoneNumber: "0712345678",
+			onTopUp,
+		});
+		const labels = [
+			...host.querySelectorAll(".senly-prepaid-credits__preset-text"),
+		].map((node) => node.textContent);
+		expect(labels).toContain("KES 1,500.00");
+		submit();
+		expect(onTopUp).toHaveBeenCalledWith({
+			amount: 150_000,
+			network: "mpesa",
+			phoneNumber: "+254712345678",
+		});
+	});
 });
 
 describe("PrepaidCredits retry", () => {

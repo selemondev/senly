@@ -196,14 +196,14 @@ export function createDemoCheckout(getAmountCents: () => number = () => 1150): {
 			currency = next;
 		},
 		async pay({ selection }) {
-			if (selection.type === "mobile_money") {
+			if ("id" in selection || selection.type === "mobile_money") {
 				attempt = null;
 				mobileMoney = {
 					view: {
 						type: "mobile_money",
 						id: `att_demo_${Date.now()}`,
 						stage: "awaiting_approval",
-						network: selection.network,
+						network: "id" in selection ? "mpesa" : selection.network,
 						reference: null,
 					},
 					startedAt: Date.now(),

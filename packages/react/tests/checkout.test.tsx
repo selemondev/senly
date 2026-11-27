@@ -235,4 +235,32 @@ describe("Checkout payment flow", () => {
 		expect(host.querySelector(".senly-checkout__success")).toBeNull();
 		client.destroy();
 	});
+
+	it("renders only saved methods when a client returns empty options, without falling back to default M-PESA", () => {
+		const client = createCheckoutClient({
+			initialPaymentOptions: { currency: "KES", options: [] },
+			transport: {
+				paymentOptions: async () => ({ currency: "KES", options: [] }),
+				switchCurrency: async () => {},
+				pay: async () => ({ nextAction: { type: "approve_on_phone" } }),
+				attempt: async () => null,
+				reportTransaction: async () => {},
+			},
+		});
+		const { host } = renderCheckout({
+			...filled,
+			client,
+			paymentMethods: undefined,
+			savedMethods: [
+				{ id: "pm_saved_only", label: "M-Pesa", detail: "+254 •••• 678" },
+			],
+		});
+		const radios = [
+			...host.querySelectorAll<HTMLInputElement>(
+				'.senly-checkout__methods input[type="radio"]',
+			),
+		];
+		expect(radios.map((radio) => radio.value)).toEqual(["pm_saved_only"]);
+		client.destroy();
+	});
 });

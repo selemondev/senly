@@ -59,6 +59,7 @@ const props = withDefaults(defineProps<PrepaidCreditsProps>(), {
 	error: undefined,
 	reference: undefined,
 	history: undefined,
+	currency: undefined,
 	format: undefined,
 	locales: undefined,
 	labels: undefined,
@@ -94,18 +95,23 @@ const networkLabelId = `${id}-network-label`;
 const networkTriggerId = `${id}-network`;
 
 const moneyFormat = computed(() =>
-	createPrepaidMoneyFormat(props.locales, props.format),
+	createPrepaidMoneyFormat(props.locales, props.format, props.currency),
 );
 const formatMoney = (value: number) => moneyFormat.value.formatMoney(value);
+const displayAmount = (value: number) => moneyFormat.value.displayAmount(value);
 
 const choice = ref(
 	initialPrepaidAmountChoice(props.presets, props.defaultAmount),
 );
 const customValue = ref(
-	initialPrepaidCustomAmount(props.presets, props.defaultAmount),
+	initialPrepaidCustomAmount(
+		props.presets,
+		props.defaultAmount,
+		props.currency,
+	),
 );
 const amount = computed(() =>
-	prepaidSelectedAmount(choice.value, customValue.value),
+	prepaidSelectedAmount(choice.value, customValue.value, props.currency),
 );
 
 const fallbackNetworks = defaultNetworks();
@@ -283,7 +289,7 @@ function changeCustom(value: string) {
 	choice.value = PREPAID_CUSTOM_AMOUNT;
 	customValue.value = value;
 	amountError.value = null;
-	emit("amount-change", parsePrepaidAmount(value));
+	emit("amount-change", parsePrepaidAmount(value, props.currency));
 }
 
 function changePhone(event: Event) {
@@ -340,8 +346,8 @@ function onReceiptFocusOut(event: FocusEvent) {
 					</p>
 					<p class="senly-prepaid-credits__amount">
 						<AnimatedNumber
-							:value="balance"
-							:format="format"
+							:value="displayAmount(balance)"
+							:format="moneyFormat.numberFormat"
 							:locales="locales"
 						/>
 					</p>
@@ -546,8 +552,8 @@ function onReceiptFocusOut(event: FocusEvent) {
 									v-if="amount !== null && amount > 0"
 									>{{ " "
 									}}<AnimatedNumber
-										:value="amount"
-										:format="format"
+										:value="displayAmount(amount)"
+										:format="moneyFormat.numberFormat"
 										:locales="locales" /></template
 							></span>
 							<span
@@ -637,8 +643,8 @@ function onReceiptFocusOut(event: FocusEvent) {
 							<dt><RenderNode :node="labels.newBalance" /></dt>
 							<dd>
 								<AnimatedNumber
-									:value="balance"
-									:format="format"
+									:value="displayAmount(balance)"
+									:format="moneyFormat.numberFormat"
 									:locales="locales"
 								/>
 							</dd>

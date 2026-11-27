@@ -10,6 +10,7 @@ import {
 	renderCreditNoteDocument,
 } from "@/core/documents/credit-note-document";
 import type { CreditNoteResponse, InvoiceResponse } from "@/core/schemas";
+import { partialFake } from "@/test-support/partial-fake";
 
 const invoice = {
 	id: "in_01939f2e-8c1d-7a3b-9d4e-0123456789ab",
@@ -116,5 +117,20 @@ describe("credit note document", () => {
 		});
 
 		expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe("%PDF-");
+	});
+
+	test("formats credit note amounts in the credit note currency", () => {
+		const usdTexts = texts({
+			audience: "merchant",
+			seller: { name: "Acme" },
+			creditNote: creditNote({ currency: "USD" }),
+			invoice: partialFake<InvoiceResponse>({ ...invoice, currency: "USD" }),
+			timeZone: "Africa/Nairobi",
+		});
+
+		expect(usdTexts).toEqual(
+			expect.arrayContaining(["USD 580.00 credited", "USD 80.00"]),
+		);
+		expect(usdTexts.some((row) => row.includes("KES"))).toBe(false);
 	});
 });

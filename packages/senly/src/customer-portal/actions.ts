@@ -3,7 +3,6 @@ import {
 	type PayLinkUnavailableReason,
 	payLinkUnavailableGuidance,
 } from "@senly/errors";
-import type { Currency } from "@senly/shared";
 import {
 	AuditAction,
 	CollectionMethod,
@@ -12,8 +11,6 @@ import {
 	SubscriptionStatus,
 } from "@senly/shared";
 
-import { startInvoiceTokenPayment } from "@/core/api/routes/pay";
-import { requirePaymentPhoneNumber } from "@/core/api/routes/pay/link-payment";
 import { ensureSubscriptionModifiable } from "@/core/api/routes/subscriptions";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
@@ -133,8 +130,7 @@ const portalSubscriptionView = async (
 
 const sumOpenInvoices = async (ctx: PortalRouteContext, customerId: string) => {
 	let count = 0;
-	let amountDue = 0;
-	let currency: Currency | null = null;
+	const amountsDue: Record<string, number> = {};
 	let startingAfter: string | undefined;
 	for (;;) {
 		const page = await ctx.context.internalAdapter.listInvoices(
@@ -146,11 +142,11 @@ const sumOpenInvoices = async (ctx: PortalRouteContext, customerId: string) => {
 		for (const invoice of page.data) {
 			if (!isPayable(invoice)) continue;
 			count += 1;
-			amountDue += invoice.amount_due;
-			currency ??= invoice.currency;
+			amountsDue[invoice.currency] =
+				(amountsDue[invoice.currency] ?? 0) + invoice.amount_due;
 		}
 		const last = page.data.at(-1);
-		if (!page.has_more || !last) return { count, amountDue, currency };
+		if (!page.has_more || !last) return { count, amountsDue };
 		startingAfter = last.id;
 	}
 };
@@ -169,7 +165,20 @@ export const portalSummary = async (
 		.filter(Boolean)
 		.join(" ");
 
-	const currency = open.currency ?? PUBLISHED_CURRENCY;
+	const balances: Record<string, number> = Object.fromEntries(
+		Object.entries(customer.balances).filter(
+			(entry): entry is [string, number] => entry[1] !== undefined,
+		),
+	);
+	const balanceCurrencies = Object.entries(balances)
+		.filter(([, value]) => value !== 0)
+		.map(([code]) => code);
+	const dueCurrencies = Object.keys(open.amountsDue);
+	const activeCurrencies = [
+		...new Set([...dueCurrencies, ...balanceCurrencies]),
+	];
+	const primaryCurrency = activeCurrencies[0] ?? PUBLISHED_CURRENCY;
+
 	return {
 		object: "customer_portal" as const,
 		customer: {
@@ -185,9 +194,11 @@ export const portalSummary = async (
 			? portalPaymentMethodView(defaultMethod, defaultId)
 			: null,
 		open_invoice_count: open.count,
-		amount_due: open.amountDue,
-		credit_balance: customer.balances[currency] ?? 0,
-		currency,
+		amount_due: open.amountsDue[primaryCurrency] ?? 0,
+		credit_balance: balances[primaryCurrency] ?? 0,
+		currency: primaryCurrency,
+		amounts_due: open.amountsDue,
+		balances,
 		expires_at: portal.expiresAt,
 	};
 };
@@ -250,7 +261,6 @@ export const payPortalInvoice = async (
 	ctx: PortalRouteContext,
 	portal: PortalSession,
 	invoiceId: string,
-	body: { phone_number?: string },
 ) => {
 	const { customer } = portal;
 	const invoice = await ctx.context.internalAdapter.findInvoiceById(invoiceId);
@@ -261,53 +271,70 @@ export const payPortalInvoice = async (
 			404,
 		);
 	}
-	const refusal =
-		invoice.status === InvoiceStatus.OPEN ||
-		invoice.status === InvoiceStatus.UNCOLLECTIBLE
-			? null
-			: (UNPAYABLE_REASON.get(invoice.status) ??
-				UNPAYABLE_REASON.get(InvoiceStatus.DRAFT));
-	if (refusal) {
-		const [reason, message] = refusal;
-		const error = new ApiError(message, "INVOICE_NOT_PAYABLE", 409, {
-			reason,
-			status: invoice.status,
-		});
+	if (invoice.finalized_at === null || invoice.status === InvoiceStatus.DRAFT) {
+		const reason: PayLinkUnavailableReason = "draft";
+		const error = new ApiError(
+			"This invoice is not finalized yet.",
+			"INVOICE_NOT_PAYABLE",
+			409,
+			{ reason, status: invoice.status },
+		);
+		error.guidance = payLinkUnavailableGuidance(reason);
+		throw error;
+	}
+	if (invoice.status !== InvoiceStatus.OPEN) {
+		const unpayable = UNPAYABLE_REASON.get(invoice.status);
+		if (unpayable) {
+			const [reason, message] = unpayable;
+			const error = new ApiError(message, "INVOICE_NOT_PAYABLE", 409, {
+				reason,
+				status: invoice.status,
+			});
+			error.guidance = payLinkUnavailableGuidance(reason);
+			throw error;
+		}
+		throw new ApiError(
+			"This invoice is not open and cannot be paid.",
+			"INVOICE_NOT_PAYABLE",
+			409,
+			{ status: invoice.status },
+		);
+	}
+	if (invoice.amount_due <= 0) {
+		const reason: PayLinkUnavailableReason = "nothing_due";
+		const error = new ApiError(
+			"This invoice has nothing due.",
+			"INVOICE_NOT_PAYABLE",
+			409,
+			{ reason, status: invoice.status },
+		);
 		error.guidance = payLinkUnavailableGuidance(reason);
 		throw error;
 	}
 
-	const defaultMethodPayer = customer.default_payment_method
-		? await ctx.context.internalAdapter.findPaymentMethodPayer(
-				customer.default_payment_method,
-			)
-		: null;
-	const defaultPhone =
-		defaultMethodPayer?.payer?.type === "phone"
-			? defaultMethodPayer.payer.value
-			: undefined;
-	const phoneNumber = requirePaymentPhoneNumber({
-		phone_number:
-			body.phone_number ?? defaultPhone ?? customer.phone_number ?? undefined,
-	});
-
-	const attempt = await startInvoiceTokenPayment(ctx, invoice, phoneNumber, {
-		scope: "customer_portal.invoice.pay",
-		audit: {
-			actor_id: portal.sessionId,
-			metadata: {
-				request_id: ctx.context.requestId ?? null,
-				customer_id: customer.id,
-				customer_portal_action: "invoice.pay",
-			},
-		},
-	});
+	const token =
+		(await ctx.context.internalAdapter.findInvoicePaymentToken(invoice.id)) ??
+		(await ctx.context.internalAdapter.ensureInvoicePaymentToken(invoice.id));
+	if (!token) {
+		const reason: PayLinkUnavailableReason = "draft";
+		const error = new ApiError(
+			"This invoice cannot be paid right now.",
+			"INVOICE_NOT_PAYABLE",
+			409,
+			{ reason, status: invoice.status },
+		);
+		error.guidance = payLinkUnavailableGuidance(reason);
+		throw error;
+	}
 
 	return {
-		object: "payment_attempt" as const,
-		status: attempt.status,
+		object: "invoice_pay_token" as const,
+		token,
+		pay_url: buildInvoicePaymentUrl(ctx.context.baseURL, token),
 		invoice_id: invoice.id,
-		invoice_status: attempt.invoice_status,
+		invoice_status: invoice.status,
+		currency: invoice.currency,
+		amount_due: invoice.amount_due,
 	};
 };
 

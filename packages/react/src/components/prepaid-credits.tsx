@@ -84,6 +84,8 @@ export type PrepaidCreditsProps = {
 	reference?: string;
 	/** Recent top-ups, newest first. Omit to hide the list. */
 	history?: PrepaidCreditsTopUp[];
+	/** ISO 4217 currency code; when set, amounts are minor units formatted with `formatMoney`. */
+	currency?: string;
 	format?: AnimatedNumberFormat;
 	locales?: string;
 	labels?: Partial<PrepaidCreditsLabels>;
@@ -208,6 +210,7 @@ export function PrepaidCredits({
 	error,
 	reference,
 	history,
+	currency: currencyProp,
 	format,
 	locales,
 	labels: labelsProp,
@@ -227,18 +230,23 @@ export function PrepaidCredits({
 	const networkLabelId = `${id}-network-label`;
 	const networkTriggerId = `${id}-network`;
 
-	const { formatMoney, currency } = createPrepaidMoneyFormat(locales, format);
+	const { formatMoney, displayAmount, numberFormat, currency } =
+		createPrepaidMoneyFormat(locales, format, currencyProp);
 	const money = (value: number) => (
-		<AnimatedNumber value={value} format={format} locales={locales} />
+		<AnimatedNumber
+			value={displayAmount(value)}
+			format={numberFormat}
+			locales={locales}
+		/>
 	);
 
 	const [choice, setChoice] = useState(() =>
 		initialPrepaidAmountChoice(presets, defaultAmount),
 	);
 	const [customValue, setCustomValue] = useState(
-		initialPrepaidCustomAmount(presets, defaultAmount),
+		initialPrepaidCustomAmount(presets, defaultAmount, currencyProp),
 	);
-	const amount = prepaidSelectedAmount(choice, customValue);
+	const amount = prepaidSelectedAmount(choice, customValue, currencyProp);
 
 	const networks = networksProp?.length ? networksProp : DEFAULT_NETWORKS;
 	const [networkId, setNetworkId] = useControllable(
@@ -362,7 +370,7 @@ export function PrepaidCredits({
 		setChoice(PREPAID_CUSTOM_AMOUNT);
 		setCustomValue(value);
 		setAmountError(null);
-		onAmountChange?.(parsePrepaidAmount(value));
+		onAmountChange?.(parsePrepaidAmount(value, currencyProp));
 	}
 
 	return (

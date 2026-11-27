@@ -5,12 +5,15 @@ import {
 	type PayLinkUnavailableReason,
 	payLinkUnavailableGuidance,
 } from "@senly/errors";
+import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import {
 	AuditAction,
 	AuditActor,
 	EventsEnum,
 	InvoiceStatus,
+	toKenyanPhoneNumber,
 } from "@senly/shared";
+import * as z from "zod";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
@@ -21,6 +24,7 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import {
 	type BetterCallOpenAPISchema,
 	openapi,
+	type SenlyOpenAPIMediaType,
 } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
@@ -40,14 +44,20 @@ import {
 	cancelUnsentPaymentIntentInTransaction,
 	runCanceledInvoicePaymentIntentEffects,
 } from "@/core/invoices/void-invoice";
-import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import {
+	prepareConfirmRoute,
+	resolveConfirm,
+	type WirePaymentMethod,
+} from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
+import { paymentLines } from "@/core/payments/payment-line";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import type {
 	BuyerReportTransactionRequest,
 	InvoiceResponse,
 } from "@/core/schemas";
 import { buyerReportTransactionRequestSchema } from "@/core/schemas";
+import { PUBLISHED_PROVIDER } from "@/core/schemas/versions/2026-11-26/api/published-provider";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { RateLimiters } from "@/core/types/redis";
 import type { Metadata } from "@/core/utils/metadata";
@@ -59,7 +69,6 @@ import {
 	buyerAttemptResponse,
 	type BuyerPayRequestBody,
 	enforceAttemptRateLimit,
-	extractBuyerPayPhone,
 	hashBuyerToken,
 	latestBuyerAttemptForIntent,
 	reportBuyerTransaction,
@@ -68,7 +77,6 @@ import {
 	isPromptInFlight,
 	OPEN_PAYMENT_INTENT_STATUSES,
 	type PayRouteContext,
-	paymentPhoneNumberRequestBody,
 	paymentPromptLimitResponse,
 	refusePromptOnOtherPhone,
 	requirePaymentPhoneNumber,
@@ -79,21 +87,54 @@ const payLinkRequestBody = {
 	content: {
 		"application/json": {
 			schema: {
-				...paymentPhoneNumberRequestBody.content["application/json"].schema,
+				type: "object",
 				properties: {
-					...paymentPhoneNumberRequestBody.content["application/json"].schema
-						.properties,
+					payment_method: {
+						oneOf: [
+							{
+								type: "object",
+								properties: {
+									type: { type: "string", enum: ["mobile_money"] },
+									network: { type: "string" },
+									phone: { type: "string" },
+								},
+								required: ["type", "network", "phone"],
+							},
+							{
+								type: "object",
+								properties: {
+									type: { type: "string", enum: ["stablecoin"] },
+									network: { type: "string" },
+									asset: { type: "string" },
+								},
+								required: ["type", "network", "asset"],
+							},
+							{
+								type: "object",
+								properties: {
+									id: { type: "string" },
+								},
+								required: ["id"],
+							},
+						],
+						description: "Payment method selection for this invoice payment.",
+					},
+					phone_number: {
+						type: "string",
+						description:
+							"Legacy mobile money phone number when payment_method is omitted.",
+					},
 					amount: {
 						type: "integer",
 						minimum: 1,
 						description:
-							"Amount to pay in minor units, in whole shillings. Defaults to amount_due. A smaller amount pays part of the invoice.",
+							"Amount to pay in minor units. Defaults to amount_due. A smaller amount pays part of the invoice.",
 					},
 				},
 			},
 		},
 	},
-};
+} satisfies { content: { "application/json": SenlyOpenAPIMediaType } };
 
 export const payLinkErrorResponse = (
 	description: string,
@@ -254,6 +295,22 @@ export const retrievePaymentByToken = (rateLimiter: RateLimiters) =>
 												properties: { name: { type: "string" } },
 												required: ["name"],
 											},
+											payments: {
+												type: "array",
+												items: {
+													type: "object",
+													properties: {
+														text: { type: "string" },
+														amount: { type: "integer" },
+														currency: { type: "string" },
+														paid_at: {
+															type: "integer",
+															nullable: true,
+														},
+													},
+													required: ["text", "amount", "currency", "paid_at"],
+												},
+											},
 										},
 										required: [
 											"object",
@@ -262,6 +319,7 @@ export const retrievePaymentByToken = (rateLimiter: RateLimiters) =>
 											"currency",
 											"status",
 											"merchant",
+											"payments",
 										],
 									},
 								},
@@ -280,6 +338,7 @@ export const retrievePaymentByToken = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const { token } = ctx.params;
 			const invoice = await requirePayableInvoiceByToken(ctx, token);
+			const payments = await paymentLines(ctx.context, invoice);
 
 			return ctx.json(
 				{
@@ -289,6 +348,12 @@ export const retrievePaymentByToken = (rateLimiter: RateLimiters) =>
 					currency: invoice.currency,
 					status: invoice.status,
 					merchant: { name: ctx.context.appName },
+					payments: payments.map((line) => ({
+						text: line.text,
+						amount: line.amount.amount,
+						currency: line.amount.currency,
+						paid_at: line.paidAt ?? null,
+					})),
 				},
 				{ status: 200 },
 			);
@@ -523,6 +588,48 @@ export const reportPaymentTransactionByToken = (rateLimiter: RateLimiters) =>
 		},
 	);
 
+const unavailablePaymentMethod = () =>
+	new ApiError(
+		SENLY_BASE_ERROR_CODES.PAYMENT_METHOD_INACTIVE.message,
+		"PAYMENT_METHOD_INACTIVE",
+		400,
+	);
+
+const buyerPaymentMethodSchema = z.union([
+	z.object({ id: z.string().trim().min(1) }),
+	z.object({
+		type: z.literal("mobile_money"),
+		network: z.string().trim().min(1),
+		phone: z.string(),
+	}),
+	z.object({
+		type: z.literal("stablecoin"),
+		network: z.string().trim().min(1),
+		asset: z.string().trim().optional().default(""),
+	}),
+]);
+
+const legacyPhoneInputSchema = z.string();
+
+const parseBuyerPaymentMethod = (
+	body: BuyerPayRequestBody | undefined,
+): WirePaymentMethod => {
+	if (body?.payment_method !== undefined) {
+		const parsed = buyerPaymentMethodSchema.safeParse(body.payment_method);
+		if (!parsed.success) throw unavailablePaymentMethod();
+		return parsed.data;
+	}
+
+	if (body?.selection !== undefined) {
+		const parsed = buyerPaymentMethodSchema.safeParse(body.selection);
+		if (!parsed.success) throw unavailablePaymentMethod();
+		return parsed.data;
+	}
+
+	const phone = requirePaymentPhoneNumber({ phone_number: body?.phone_number });
+	return { provider: PUBLISHED_PROVIDER, phone };
+};
+
 export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/pay/:token",
@@ -540,7 +647,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 					summary: "Initiate a link payment",
 					tags: ["Pay"],
 					description:
-						"Initiate an M-PESA STK push for an open or uncollectible invoice by its public payment token. The supplied phone number is used only for this payment intent and is never saved to the customer profile.",
+						"Initiate a payment for an open or uncollectible invoice by its public payment token using the chosen payment_method.",
 					parameters: [
 						{
 							name: "token",
@@ -552,7 +659,8 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 					requestBody: payLinkRequestBody,
 					responses: {
 						"202": {
-							description: "STK push initiated; poll the status endpoint",
+							description:
+								"Payment attempt started; poll the attempt endpoint for status",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -565,14 +673,25 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 												type: "string",
 												enum: ["OPEN", "UNCOLLECTIBLE"],
 											},
+											payment_attempt: {
+												type: "object",
+												nullable: true,
+												description:
+													"Buyer-safe view of the latest payment attempt.",
+											},
 										},
-										required: ["object", "status", "invoice_status"],
+										required: [
+											"object",
+											"status",
+											"invoice_status",
+											"payment_attempt",
+										],
 									},
 								},
 							},
 						},
 						"400": payLinkErrorResponse(
-							"Invalid phone number, the invoice has nothing due, the amount is not in whole shillings or is above the M-PESA limit, amount is not a positive integer (INVOICE_PAYMENT_AMOUNT_INVALID with reason not_positive_integer), or the payment method is inactive on this server",
+							"Invalid payment details, the invoice has nothing due, the amount is not valid for the chosen payment method, or the payment method or network is unavailable",
 							[
 								"PHONE_NUMBER_REQUIRED",
 								"INVALID_PHONE_NUMBER",
@@ -581,11 +700,17 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 								"INVOICE_PAYMENT_AMOUNT_INVALID",
 								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 								"PAYMENT_METHOD_INACTIVE",
+								"PAYMENT_NETWORK_UNAVAILABLE",
+								"PAYMENT_METHOD_NOT_SUPPORTED_FOR_INVOICE",
+								"PAYMENT_PAYER_INVALID",
 							],
 							{ refusal: true },
 						),
 						"403": originForbiddenResponse,
-						"404": notFoundTokenResponse,
+						"404": payLinkErrorResponse(
+							"No invoice matches this payment token, or the saved payment method was not found",
+							["PAYMENT_LINK_NOT_FOUND", "PAYMENT_METHOD_NOT_FOUND"],
+						),
 						"409": payLinkErrorResponse(
 							"A prompt is already waiting on another phone, or the invoice changed while the payment was starting",
 							["PAYMENT_IN_PROGRESS", "PAYMENT_INTENT_ALREADY_PROCESSING"],
@@ -594,7 +719,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 						"410": unavailableTokenResponse,
 						"415": unsupportedMediaTypeResponse,
 						"422": payLinkErrorResponse(
-							"The amount is above amount_due (exceeds_amount_due), not in whole shillings (not_whole_shillings), below the minimum (below_minimum), or less than amount_due on an invoice that takes only full payments (partial_payments_disallowed); error.context holds reason, amount, amount_due, minimum and partial_payments",
+							"The amount is above amount_due, off the currency step, below the minimum, or less than amount_due on an invoice that takes only full payments",
 							["INVOICE_PAYMENT_AMOUNT_INVALID"],
 							{ refusal: true },
 						),
@@ -606,12 +731,10 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const phoneNumber = requirePaymentPhoneNumber(
-				extractBuyerPayPhone(ctx.body),
-			);
+			const paymentMethod = parseBuyerPaymentMethod(ctx.body);
 			const invoice = await requirePayableInvoiceByToken(ctx, ctx.params.token);
 			return ctx.json(
-				await startInvoiceTokenPayment(ctx, invoice, phoneNumber, {
+				await startInvoiceTokenPayment(ctx, invoice, paymentMethod, {
 					amount: ctx.body?.amount,
 					scope: "pay.token.initiate",
 				}),
@@ -620,24 +743,62 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 		},
 	);
 
+const normalizeStoredPhone = (
+	route: Awaited<ReturnType<typeof resolveConfirm>>,
+): string | null =>
+	route.network.payer.type === "phone" && route.payer !== null
+		? (toKenyanPhoneNumber(route.payer) ?? route.payer)
+		: null;
+
+const routeNextActionType = (
+	route: Awaited<ReturnType<typeof resolveConfirm>>,
+	nextAction?: { type: string } | null,
+): string | null =>
+	nextAction?.type ??
+	route.prepared?.nextAction.type ??
+	(route.flow === "PUSH_PROMPT" ? "approve_on_phone" : null);
+
 export const startInvoiceTokenPayment = async (
 	ctx: PayRouteContext,
 	invoice: InvoiceResponse,
-	phoneNumber: string,
+	paymentMethodInput: WirePaymentMethod | string,
 	options: {
 		amount?: unknown;
 		scope: string;
 		audit?: { actor_id: string; metadata: Metadata };
 	},
 ) => {
+	const legacyPhone = legacyPhoneInputSchema.safeParse(paymentMethodInput);
+	// SAFETY: legacyPhoneInputSchema.safeParse handles every string input, leaving only WirePaymentMethod.
+	const paymentMethod: WirePaymentMethod = legacyPhone.success
+		? { provider: PUBLISHED_PROVIDER, phone: legacyPhone.data }
+		: (paymentMethodInput as WirePaymentMethod);
+
 	if (invoice.amount_due <= 0) {
 		throw payLinkRefusal("nothing_due", "INVOICE_NOT_PAYABLE", 400);
 	}
-	ctx.context.paymentRegistry.assertActive(
-		"DARAJA",
-		"buyer",
-		invoice.test_clock_id,
+
+	const initialChargeAmount = requireInvoicePaymentAmount(
+		ctx.context.options,
+		invoice,
+		options.amount,
+		ctx.context.paymentRegistry.router().amountRules(invoice.currency),
 	);
+	const initialRoute = await resolveConfirm(ctx.context, {
+		intent: {
+			id: null,
+			customer_id: invoice.customer_id,
+			amount: initialChargeAmount,
+			currency: invoice.currency,
+			test_clock_id: invoice.test_clock_id,
+		},
+		paymentMethod,
+		audience: "buyer",
+		prepare: false,
+	});
+	const initialPromptPhone = normalizeStoredPhone(initialRoute);
+	const initialSendsPhonePrompt =
+		routeNextActionType(initialRoute) === "approve_on_phone";
 
 	const promptPending = {
 		noun: "invoice",
@@ -673,16 +834,21 @@ export const startInvoiceTokenPayment = async (
 			checkedAt,
 		))
 	) {
-		await refusePromptOnOtherPhone(
-			ctx.context.internalAdapter,
-			existingPaymentIntent,
-			phoneNumber,
-			promptPending,
-		);
+		if (!initialSendsPhonePrompt) {
+			throw paymentAttemptInProgress();
+		}
+		if (initialPromptPhone) {
+			await refusePromptOnOtherPhone(
+				ctx.context.internalAdapter,
+				existingPaymentIntent,
+				initialPromptPhone,
+				promptPending,
+			);
+		}
 		return pendingResponse(existingPaymentIntent.id);
 	}
 
-	const queues = requirePayQueues(ctx);
+	const queues = initialSendsPhonePrompt ? requirePayQueues(ctx) : null;
 	const { internalAdapter } = ctx.context;
 	const requestId = ctx.context.requestId;
 
@@ -726,6 +892,9 @@ export const startInvoiceTokenPayment = async (
 					}
 				}
 				if (inFlight) {
+					if (!initialSendsPhonePrompt) {
+						throw paymentAttemptInProgress();
+					}
 					return { kind: "pending" as const, intent: inFlight };
 				}
 
@@ -748,34 +917,75 @@ export const startInvoiceTokenPayment = async (
 					superseded.push(canceled);
 				}
 
-				const route = await resolveConfirm(ctx.context, {
-					intent: {
-						id: null,
-						amount: chargeAmount,
-						currency: current.currency,
-						test_clock_id: current.test_clock_id,
-					},
-					paymentMethod: {
-						provider: "DARAJA",
-						phone: phoneNumber,
-					},
-				});
-				const created = await internalAdapter.createPaymentIntent({
+				const route =
+					chargeAmount === initialChargeAmount &&
+					current.currency === invoice.currency &&
+					current.customer_id === invoice.customer_id &&
+					current.test_clock_id === invoice.test_clock_id
+						? initialRoute
+						: await resolveConfirm(ctx.context, {
+								intent: {
+									id: null,
+									customer_id: current.customer_id,
+									amount: chargeAmount,
+									currency: current.currency,
+									test_clock_id: current.test_clock_id,
+								},
+								paymentMethod,
+								audience: "buyer",
+								prepare: false,
+							});
+				const promptPhone = normalizeStoredPhone(route);
+				const intentInput: Parameters<
+					typeof internalAdapter.createPaymentIntent
+				>[0] = {
 					amount: chargeAmount,
 					currency: current.currency,
-					phone_number: phoneNumber,
 					customer_id: current.customer_id,
-					provider: "DARAJA",
+					provider: route.provider,
 					description:
 						current.description ?? `Payment for invoice ${current.number}`,
 					invoice_id: current.id,
 					subscription_id: current.subscription_id ?? undefined,
+				};
+				if (promptPhone) {
+					intentInput.phone_number = promptPhone;
+				}
+				const created = await internalAdapter.createPaymentIntent(intentInput);
+				const prepared = prepareConfirmRoute(route, {
+					id: created.id,
+					amount: chargeAmount,
+					currency: current.currency,
 				});
+				const preparedAttempt = {
+					provider: route.provider,
+					network: route.network.id,
+					flow: route.flow,
+					asset_id: route.asset.id,
+					asset_symbol: route.asset.symbol,
+					asset_decimals: route.asset.decimals,
+					asset_unit: route.asset.unit,
+					asset_amount: prepared?.amount ?? BigInt(chargeAmount),
+					expected_amount: prepared?.expectedAmount,
+					asset_offset: prepared?.offset,
+					account: prepared?.account ?? "",
+					payer_type:
+						route.payer !== null &&
+						(route.network.payer.type === "phone" ||
+							route.network.payer.type === "address")
+							? route.network.payer.type
+							: null,
+					payer_identifier: route.payer,
+					next_action: prepared?.nextAction ?? null,
+					match_keys: prepared?.matchKeys,
+				};
 				await internalAdapter.updateInvoice(current.id, {
 					payment_intent_id: created.id,
 				});
 				const confirmed = await internalAdapter.confirmPaymentIntent(
 					created.id,
+					undefined,
+					{ prepared: preparedAttempt },
 				);
 				if (!confirmed) throw paymentAttemptInProgress();
 
@@ -786,6 +996,8 @@ export const startInvoiceTokenPayment = async (
 					superseded,
 					previousPaymentIntentId: current.payment_intent_id,
 					route,
+					preparedAttempt,
+					promptPhone,
 				};
 			},
 			event: (result) =>
@@ -863,23 +1075,27 @@ export const startInvoiceTokenPayment = async (
 		const intents = await internalAdapter.findPaymentIntentsByInvoice(
 			invoice.id,
 		);
-		for (const intent of intents) {
-			await refusePromptOnOtherPhone(
-				internalAdapter,
-				intent,
-				phoneNumber,
-				promptPending,
-			);
+		if (initialPromptPhone) {
+			for (const intent of intents) {
+				await refusePromptOnOtherPhone(
+					internalAdapter,
+					intent,
+					initialPromptPhone,
+					promptPending,
+				);
+			}
 		}
 		return pendingResponse(intents.at(-1)?.id ?? invoice.payment_intent_id);
 	}
 	if (attempt.kind === "pending") {
-		await refusePromptOnOtherPhone(
-			internalAdapter,
-			attempt.intent,
-			phoneNumber,
-			promptPending,
-		);
+		if (initialPromptPhone) {
+			await refusePromptOnOtherPhone(
+				internalAdapter,
+				attempt.intent,
+				initialPromptPhone,
+				promptPending,
+			);
+		}
 		return pendingResponse(attempt.intent.id);
 	}
 	const confirmedPaymentIntent = attempt.confirmed;
@@ -890,20 +1106,27 @@ export const startInvoiceTokenPayment = async (
 		"payment_superseded",
 	);
 
-	await enqueueAttemptSendOrFail(
-		ctx.context,
-		queues,
-		attempt.route,
-		confirmedPaymentIntent,
-		{
-			beforeEnqueue: () =>
-				consumeStkPromptAllowance(ctx.context, {
-					paymentLinkId: invoice.id,
-					phoneNumber,
-					testClockId: invoice.test_clock_id,
-				}),
-		},
-	);
+	if (
+		routeNextActionType(attempt.route, attempt.preparedAttempt.next_action) ===
+		"approve_on_phone"
+	) {
+		await enqueueAttemptSendOrFail(
+			ctx.context,
+			queues ?? requirePayQueues(ctx),
+			attempt.route,
+			confirmedPaymentIntent,
+			{
+				beforeEnqueue: attempt.promptPhone
+					? () =>
+							consumeStkPromptAllowance(ctx.context, {
+								paymentLinkId: invoice.id,
+								phoneNumber: attempt.promptPhone!,
+								testClockId: invoice.test_clock_id,
+							})
+					: undefined,
+			},
+		);
+	}
 
 	await runPostCommitEffects(ctx, {
 		event: null,

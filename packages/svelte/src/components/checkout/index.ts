@@ -59,6 +59,7 @@ export type {
 	CheckoutPaymentMethod,
 	CheckoutProduct,
 	CheckoutProps,
+	CheckoutSavedMethod,
 	CheckoutStatus,
 	CheckoutSummaryRow,
 	PrepaidCreditsLabels,

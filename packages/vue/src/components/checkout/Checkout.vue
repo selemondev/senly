@@ -19,6 +19,7 @@ import {
 	PAYMENT_FLOW_STATUS_EVENT,
 	paymentFlowView,
 	isSafeHref,
+	savedCheckoutPaymentMethods,
 	selectCheckoutOption,
 	stablecoinAssetLogo,
 	validateCheckoutFields,
@@ -104,6 +105,7 @@ const props = withDefaults(defineProps<CheckoutProps>(), {
 	phoneLabel: CHECKOUT_DEFAULTS.phoneLabel,
 	phonePlaceholder: CHECKOUT_DEFAULTS.phonePlaceholder,
 	paymentMethods: undefined,
+	savedMethods: undefined,
 	defaultPaymentMethod: "",
 	defaultNetwork: "",
 	networkLabel: CHECKOUT_DEFAULTS.networkLabel,
@@ -286,6 +288,9 @@ const clientMethods = computed(() =>
 		? clientPaymentMethods(clientOptions.value.value)
 		: null,
 );
+const savedRows = computed(() =>
+	savedCheckoutPaymentMethods(props.savedMethods),
+);
 const optionsLoading = computed(
 	() => props.client !== undefined && clientOptions.value?.status === "loading",
 );
@@ -293,14 +298,20 @@ const optionsUnavailable = computed(
 	() =>
 		props.client !== undefined &&
 		!optionsLoading.value &&
-		!clientMethods.value?.length,
+		!clientMethods.value?.length &&
+		savedRows.value.length === 0,
 );
-const methods = computed<CheckoutPaymentMethod[]>(() =>
-	clientMethods.value?.length
-		? clientMethods.value
+const baseMethods = computed<CheckoutPaymentMethod[]>(() =>
+	props.client !== undefined
+		? (clientMethods.value ?? [])
 		: props.paymentMethods?.length
 			? props.paymentMethods
 			: fallbackMethods,
+);
+const methods = computed<CheckoutPaymentMethod[]>(() =>
+	savedRows.value.length > 0
+		? [...savedRows.value, ...baseMethods.value]
+		: baseMethods.value,
 );
 const methodId = useControllable(
 	() => props.paymentMethod,
@@ -318,10 +329,12 @@ const selectedMethod = computed(() => {
 				(method) => !method.currency || method.currency === currency,
 			)
 		: methods.value;
-	return selectCheckoutOption(
-		currencyMethods.length ? currencyMethods : methods.value,
-		methodId.value,
-	)!;
+	return (
+		selectCheckoutOption(
+			currencyMethods.length ? currencyMethods : methods.value,
+			methodId.value,
+		) ?? fallbackMethods[0]!
+	);
 });
 const switchingTo = ref<string | null>(null);
 const switchFailed = ref(false);
@@ -460,6 +473,30 @@ const flowActor = useMachineActor(
 			return;
 		}
 		paidWith.value = selectedNetwork.value?.label ?? selectedMethod.value.label;
+		if (props.client && selectedMethod.value.kind === "saved") {
+			const nextInput: Omit<CheckoutPayInput, "idempotencyKey"> = {
+				selection: { id: selectedMethod.value.id },
+				customer: {
+					email: event.request.email,
+					firstName: event.request.firstName,
+					lastName: event.request.lastName,
+				},
+			};
+			const prev = clientPay;
+			const sameRequest =
+				prev !== null &&
+				"id" in prev.input.selection &&
+				prev.input.selection.id === selectedMethod.value.id &&
+				prev.input.customer?.email === event.request.email &&
+				prev.input.customer?.firstName === event.request.firstName &&
+				prev.input.customer?.lastName === event.request.lastName;
+			clientPay = {
+				key: sameRequest ? prev.key : newIdempotencyKey(),
+				input: nextInput,
+			};
+			submitClientPay(clientPay);
+			return;
+		}
 		if (props.client && event.request.network) {
 			const nextInput: Omit<CheckoutPayInput, "idempotencyKey"> = {
 				selection: {
@@ -477,6 +514,7 @@ const flowActor = useMachineActor(
 			const prev = clientPay;
 			const sameRequest =
 				prev !== null &&
+				"type" in prev.input.selection &&
 				prev.input.selection.type === "mobile_money" &&
 				prev.input.selection.network === event.request.network &&
 				prev.input.selection.phone === event.request.phoneNumber &&
@@ -861,7 +899,7 @@ function updateField(key: keyof CheckoutFieldErrors, value: string) {
 function methodIcon(method: CheckoutPaymentMethod): VNodeChild {
 	return (
 		method.icon ??
-		(method.kind === "mobile-money"
+		(method.kind === "mobile-money" || method.kind === "saved"
 			? h(PhoneIcon)
 			: method.kind === "stablecoin"
 				? h(CoinIcon)
@@ -1380,6 +1418,12 @@ const hasThumbs = computed(() =>
 											<RenderNode :node="method.label" />
 										</span>
 										<span
+											v-if="method.detail"
+											class="senly-checkout__method-detail"
+										>
+											{{ method.detail }}
+										</span>
+										<span
 											v-if="switchingTo === method.id"
 											class="senly-checkout__spinner"
 											aria-hidden="true"
@@ -1398,7 +1442,8 @@ const hasThumbs = computed(() =>
 											</span>
 										</span>
 									</label>
-									<template v-if="method.kind === 'stablecoin'">
+									<template v-if="method.kind === 'saved'" />
+									<template v-else-if="method.kind === 'stablecoin'">
 										<MethodCollapse
 											v-if="client"
 											:open="

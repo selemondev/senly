@@ -3,10 +3,13 @@ import {
 	type AnimatedNumberFormat,
 	canCancelPortalSubscription,
 	canResumePortalSubscription,
+	type CheckoutClient,
 	CUSTOMER_PORTAL_DEFAULTS,
 	CUSTOMER_PORTAL_LIMITS,
+	type CustomerPortalBalancesInput,
 	type CustomerPortalBillingDetails,
 	type CustomerPortalCustomer,
+	type CustomerPortalInvoiceCheckout,
 	type CustomerPortalInvoiceFilter,
 	type CustomerPortalLabels,
 	type CustomerPortalSection,
@@ -15,10 +18,13 @@ import {
 	filterPortalInvoices,
 	hasYearlyPricing,
 	portalActiveNavItem,
+	portalBalanceLines,
 	portalBillingRows,
+	portalChargeableSavedMethods,
 	portalCheckoutPlanLabel,
 	portalCountNote,
 	portalCurrentPlanId,
+	portalCustomerNameParts,
 	portalInterval,
 	portalInvoiceFilters,
 	portalNav,
@@ -49,6 +55,7 @@ import {
 import RenderNode from "../../internal/RenderNode";
 import Button from "../../ui/Button.vue";
 import Switch from "../../ui/Switch.vue";
+import Checkout from "../checkout/Checkout.vue";
 import { UsageChart, UsageMeters } from "../usage";
 import AnimatedNumber from "./AnimatedNumber.vue";
 import {
@@ -94,6 +101,10 @@ export type CustomerPortalProps = {
 	plansNote?: VNodeChild;
 	billingDetails?: CustomerPortalBillingDetails;
 	invoiceSummary?: CustomerPortalInvoiceSummary;
+	/** Per-currency customer credit balances, rendered one line per currency. */
+	balances?: CustomerPortalBalancesInput;
+	/** Resolves a `CheckoutClient` to pay an open invoice inline inside the portal. */
+	invoiceCheckout?: CustomerPortalInvoiceCheckout;
 	title?: VNodeChild;
 	description?: VNodeChild;
 	labels?: Partial<CustomerPortalLabels>;
@@ -135,6 +146,8 @@ const props = withDefaults(defineProps<CustomerPortalProps>(), {
 	plansNote: undefined,
 	billingDetails: undefined,
 	invoiceSummary: undefined,
+	balances: undefined,
+	invoiceCheckout: undefined,
 	title: CUSTOMER_PORTAL_DEFAULTS.title,
 	description: CUSTOMER_PORTAL_DEFAULTS.description,
 	labels: undefined,
@@ -247,7 +260,66 @@ watch(
 	{ immediate: true },
 );
 const drawerPlan = computed(() => checkoutPlan.value ?? lastPlan.value);
-const drawerOpen = computed(() => checkoutPlan.value !== undefined);
+const activeInvoiceId = ref<string | null>(null);
+const invoiceClient = shallowRef<CheckoutClient | null>(null);
+let invoiceSeq = 0;
+let portalUnmounted = false;
+
+const closeInvoiceCheckout = () => {
+	invoiceSeq += 1;
+	invoiceClient.value?.destroy();
+	invoiceClient.value = null;
+	activeInvoiceId.value = null;
+};
+
+const closeDrawer = () => {
+	setCheckoutPlanId(null);
+	closeInvoiceCheckout();
+};
+
+const handlePayInvoice = (invoiceId: string) => {
+	props.onPayInvoice?.(invoiceId);
+	if (!props.invoiceCheckout) return;
+	setCheckoutPlanId(null);
+	const seq = ++invoiceSeq;
+	invoiceClient.value?.destroy();
+	invoiceClient.value = null;
+	activeInvoiceId.value = invoiceId;
+	void props.invoiceCheckout(invoiceId).then(
+		(client) => {
+			if (portalUnmounted || invoiceSeq !== seq) {
+				client.destroy();
+				return;
+			}
+			invoiceClient.value = client;
+		},
+		() => {
+			if (portalUnmounted || invoiceSeq !== seq) return;
+			activeInvoiceId.value = null;
+		},
+	);
+};
+
+const payInvoiceAction = computed(() =>
+	props.invoiceCheckout || props.onPayInvoice ? handlePayInvoice : undefined,
+);
+const activeInvoice = computed(() =>
+	activeInvoiceId.value
+		? props.invoices.find((invoice) => invoice.id === activeInvoiceId.value)
+		: undefined,
+);
+const chargeableSavedMethods = computed(() =>
+	portalChargeableSavedMethods(methods.value),
+);
+const customerNameParts = computed(() =>
+	portalCustomerNameParts(props.customer.name),
+);
+const balanceLines = computed(() =>
+	portalBalanceLines(props.balances, props.locales),
+);
+const drawerOpen = computed(
+	() => checkoutPlan.value !== undefined || activeInvoiceId.value !== null,
+);
 const drawerPrice = computed(() =>
 	drawerPlan.value
 		? portalPlanPrice(drawerPlan.value, interval.value)
@@ -303,7 +375,13 @@ onMounted(() => {
 	syncDrawerFocus();
 });
 
-onBeforeUnmount(() => pillObserver?.disconnect());
+onBeforeUnmount(() => {
+	portalUnmounted = true;
+	invoiceSeq += 1;
+	invoiceClient.value?.destroy();
+	invoiceClient.value = null;
+	pillObserver?.disconnect();
+});
 
 const openCheckout = (planId: string, event: MouseEvent) => {
 	if (event.currentTarget instanceof HTMLElement)
@@ -358,7 +436,7 @@ const invoiceFilters = computed(() => portalInvoiceFilters(labels.value));
 const onKeyDown = (event: KeyboardEvent) => {
 	if (event.key === "Escape" && drawerOpen.value) {
 		event.stopPropagation();
-		setCheckoutPlanId(null);
+		closeDrawer();
 	}
 };
 </script>
@@ -564,6 +642,30 @@ const onKeyDown = (event: KeyboardEvent) => {
 							</section>
 
 							<section
+								v-if="balanceLines.length > 0"
+								class="senly-customer-portal__section"
+								:aria-labelledby="`${id}-balances`"
+							>
+								<h4 :id="`${id}-balances`" class="senly-customer-portal__label">
+									{{ labels.balances }}
+								</h4>
+								<ul class="senly-customer-portal__balances">
+									<li
+										v-for="line in balanceLines"
+										:key="line.currency"
+										class="senly-customer-portal__balance-row"
+									>
+										<span class="senly-customer-portal__balance-currency">{{
+											line.currency
+										}}</span>
+										<span class="senly-customer-portal__balance-amount">{{
+											line.formatted
+										}}</span>
+									</li>
+								</ul>
+							</section>
+
+							<section
 								v-if="upcomingInvoice"
 								class="senly-customer-portal__section"
 								:aria-labelledby="`${id}-upcoming`"
@@ -678,7 +780,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 									"
 									:labels="labels"
 									:on-view-invoice="onViewInvoice"
-									:on-pay-invoice="onPayInvoice"
+									:on-pay-invoice="payInvoiceAction"
 								/>
 							</section>
 						</template>
@@ -874,7 +976,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 								:invoices="filteredInvoices"
 								:labels="labels"
 								:on-view-invoice="onViewInvoice"
-								:on-pay-invoice="onPayInvoice"
+								:on-pay-invoice="payInvoiceAction"
 							/>
 						</div>
 
@@ -918,13 +1020,16 @@ const onKeyDown = (event: KeyboardEvent) => {
 			class="senly-customer-portal__scrim"
 			:data-open="drawerOpen || undefined"
 			aria-hidden="true"
-			@click="setCheckoutPlanId(null)"
+			@click="closeDrawer"
 		/>
 		<div
 			role="dialog"
 			aria-modal="true"
 			:aria-labelledby="`${id}-checkout`"
-			class="senly-customer-portal__drawer"
+			:class="[
+				'senly-customer-portal__drawer',
+				activeInvoiceId !== null && 'senly-customer-portal__drawer--checkout',
+			]"
 			:data-open="drawerOpen || undefined"
 			:inert="!drawerOpen"
 		>
@@ -937,13 +1042,40 @@ const onKeyDown = (event: KeyboardEvent) => {
 					type="button"
 					class="senly-customer-portal__back"
 					:aria-label="labels.closeCheckout"
-					@click="setCheckoutPlanId(null)"
+					@click="closeDrawer"
 				>
 					<CloseIcon />
 				</button>
 			</header>
 			<div
-				v-if="drawerPlan && drawerPrice"
+				v-if="activeInvoiceId !== null"
+				class="senly-customer-portal__drawer-checkout"
+			>
+				<Checkout
+					v-if="invoiceClient"
+					:merchant="{
+						name:
+							typeof title === 'string'
+								? title
+								: CUSTOMER_PORTAL_DEFAULTS.title,
+					}"
+					:product="{
+						name: activeInvoice ? activeInvoice.number : labels.checkout,
+					}"
+					:price="activeInvoice?.amount ?? ''"
+					:total="activeInvoice?.amount ?? ''"
+					:client="invoiceClient"
+					:saved-methods="chargeableSavedMethods"
+					:default-email="billingDetails?.email ?? customer.email"
+					:default-first-name="customerNameParts.firstName"
+					:default-last-name="customerNameParts.lastName"
+					:default-phone-number="billingDetails?.phone ?? ''"
+					:locales="locales"
+					@continue="closeDrawer"
+				/>
+			</div>
+			<div
+				v-else-if="drawerPlan && drawerPrice"
 				class="senly-customer-portal__drawer-body"
 			>
 				<dl class="senly-customer-portal__summary">

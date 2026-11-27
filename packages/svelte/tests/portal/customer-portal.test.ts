@@ -1,3 +1,4 @@
+import { createCheckoutClient } from "@senly/billing-core";
 import {
 	CustomerPortal as ReactCustomerPortal,
 	type CustomerPortalSection,
@@ -395,5 +396,80 @@ describe("CustomerPortal behaviour", () => {
 				container.querySelector(".senly-customer-portal__summary-row--plan dd"),
 			),
 		).toBeUndefined();
+	});
+
+	it("shows one balance line per currency and pays an invoice with a saved method as the first row via client.pay", async () => {
+		const pay = vi.fn(async () => ({
+			nextAction: { type: "approve_on_phone" as const },
+		}));
+		const client = createCheckoutClient({
+			initialPaymentOptions: {
+				currency: "KES",
+				options: [
+					{
+						type: "mobile_money",
+						currency: "KES",
+						networks: [{ id: "mpesa", name: "M-Pesa" }],
+					},
+				],
+			},
+			transport: {
+				paymentOptions: async () => ({ currency: "KES", options: [] }),
+				switchCurrency: async () => {},
+				pay,
+				attempt: async () => null,
+				reportTransaction: async () => {},
+			},
+		});
+		const invoiceCheckout = vi.fn(async () => client);
+		const { container } = render(CustomerPortal, {
+			...fullProps,
+			balances: { KES: 150_000, USD: 2_500 },
+			invoiceCheckout,
+		});
+
+		const balanceRows = [
+			...container.querySelectorAll(".senly-customer-portal__balance-row"),
+		].map((row) => ({
+			currency: row.querySelector(".senly-customer-portal__balance-currency")
+				?.textContent,
+			amount: row.querySelector(".senly-customer-portal__balance-amount")
+				?.textContent,
+		}));
+		expect(balanceRows).toEqual([
+			{ currency: "KES", amount: "KES 1,500.00" },
+			{ currency: "USD", amount: "USD 25.00" },
+		]);
+
+		await fireEvent.click(
+			screen.getByRole("button", { name: "Pay now, invoice INV-002" }),
+		);
+		await tick();
+		await Promise.resolve();
+		await tick();
+		expect(invoiceCheckout).toHaveBeenCalledWith("in_2");
+
+		const radios = [
+			...container.querySelectorAll<HTMLInputElement>(
+				'.senly-checkout__methods input[type="radio"]',
+			),
+		];
+		expect(radios[0]?.value).toBe("pm_1");
+		expect(radios[0]?.checked).toBe(true);
+
+		const destroySpy = vi.spyOn(client, "destroy");
+		await fireEvent.submit(
+			container.querySelector<HTMLFormElement>(".senly-checkout form")!,
+		);
+		await tick();
+		expect(pay).toHaveBeenCalledWith(
+			expect.objectContaining({ selection: { id: "pm_1" } }),
+			expect.any(AbortSignal),
+		);
+		await fireEvent.click(
+			screen.getByRole("button", { name: "Close checkout" }),
+		);
+		await tick();
+		expect(destroySpy).toHaveBeenCalledTimes(1);
 	});
 });

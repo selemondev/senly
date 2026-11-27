@@ -2560,11 +2560,11 @@ const formatZonedDate = (unixSeconds: number, timeZone: string): string =>
 	}).format(new Date(unixSeconds * 1000));
 
 const RETRY_CLASS_REASONS: Record<RetryClass, string> = {
-	funds: "The M-PESA account had insufficient funds.",
-	unreachable: "The phone did not respond to the M-PESA prompt.",
-	declined: "The M-PESA prompt was cancelled or the PIN was wrong.",
-	provider: "M-PESA was unavailable.",
-	stop: "The M-PESA number on file cannot receive prompts.",
+	funds: "The payment account had insufficient funds.",
+	unreachable: "The payment request received no response.",
+	declined: "The payment was cancelled or declined.",
+	provider: "The payment network was unavailable.",
+	stop: "The saved payment method cannot receive automatic charges.",
 };
 
 const buildArrearsEmailBody = (args: {
@@ -2646,11 +2646,17 @@ const buildDunningEmailBody = (args: {
 	};
 };
 
+export type EmailContent = {
+	subject: string;
+	html: string;
+	text: string;
+};
+
 export const buildEmailContent = (
 	type: EmailJobData["type"],
 	data: EmailJobData["data"],
 	timeZone: string,
-): { subject: string; html: string; text: string } => {
+): EmailContent => {
 	switch (type) {
 		case "invoice.finalized": {
 			const payload = data as Extract<
@@ -2760,34 +2766,34 @@ export const buildEmailContent = (
 			if (payload.error_code === "invalid_amount") {
 				const body = buildDunningEmailBody({
 					intro:
-						"This invoice is not a whole number of shillings, and M-PESA charges whole shillings, so it cannot be charged automatically. Contact the merchant to arrange payment.",
+						"This invoice amount is not valid for automatic payment, so it cannot be charged automatically. Contact the merchant to arrange payment.",
 					amountDue: payload.amount_due,
 					currency: payload.currency,
 					paymentLink: payload.payment_link,
 					details: [],
 				});
-				return { subject: "Invoice not payable by M-PESA", ...body };
+				return { subject: "Invoice not payable automatically", ...body };
 			}
 			if (payload.error_code === "PAYMENT_AMOUNT_EXCEEDS_LIMIT") {
 				const body = buildDunningEmailBody({
 					intro:
-						"This invoice is above the M-PESA limit of KES 250,000 per payment and cannot be charged automatically. Contact the merchant to arrange payment.",
+						"This invoice is above the single-payment limit and cannot be charged automatically. Contact the merchant to arrange payment.",
 					amountDue: payload.amount_due,
 					currency: payload.currency,
 					paymentLink: payload.payment_link,
 					details: [],
 				});
-				return { subject: "Invoice above the M-PESA limit", ...body };
+				return { subject: "Invoice above the payment limit", ...body };
 			}
 			const endsOn = formatZonedDate(payload.episode_end, payload.time_zone);
 			const nextLine =
 				payload.next_attempt_at !== null
-					? `Next M-PESA prompt: ${formatZonedDateTime(payload.next_attempt_at, payload.time_zone)}.`
+					? `Next payment attempt: ${formatZonedDateTime(payload.next_attempt_at, payload.time_zone)}.`
 					: payload.payment_link
 						? `The invoice stays open until ${endsOn}; pay with the link below.`
 						: `The invoice stays open until ${endsOn}.`;
 			const body = buildDunningEmailBody({
-				intro: `The M-PESA payment for invoice #${payload.invoice_number} failed.`,
+				intro: `The payment for invoice #${payload.invoice_number} failed.`,
 				amountDue: payload.amount_due,
 				currency: payload.currency,
 				paymentLink: payload.payment_link,
@@ -2800,7 +2806,7 @@ export const buildEmailContent = (
 				],
 			});
 			return {
-				subject: `M-PESA payment failed — invoice #${payload.invoice_number}`,
+				subject: `Payment failed — invoice #${payload.invoice_number}`,
 				...body,
 			};
 		}
@@ -2833,16 +2839,16 @@ export const buildEmailContent = (
 				};
 			}
 			const body = buildDunningEmailBody({
-				intro: `An M-PESA prompt for ${amount} arrives on ${dateTime}.`,
+				intro: `A payment request for ${amount} arrives on ${dateTime}.`,
 				amountDue: payload.amount_due,
 				currency: payload.currency,
 				paymentLink: payload.payment_link,
 				details: payload.final_attempt
-					? ["After this prompt the subscription ends as unpaid."]
+					? ["After this attempt the subscription ends as unpaid."]
 					: [],
 			});
 			return {
-				subject: `${payload.final_attempt ? "Final M-PESA prompt" : "M-PESA prompt"} on ${date} — invoice #${payload.invoice_number}`,
+				subject: `${payload.final_attempt ? "Final payment attempt" : "Payment attempt"} on ${date} — invoice #${payload.invoice_number}`,
 				...body,
 			};
 		}
@@ -2853,7 +2859,7 @@ export const buildEmailContent = (
 			>["data"];
 			const amount = formatMinorUnits(payload.amount_due, payload.currency);
 			const body = buildDunningEmailBody({
-				intro: `The subscription is unpaid after ${payload.max_attempts} M-PESA attempts.`,
+				intro: `The subscription is unpaid after ${payload.max_attempts} payment attempts.`,
 				amountDue: payload.amount_due,
 				currency: payload.currency,
 				paymentLink: payload.payment_link,
@@ -2874,7 +2880,7 @@ export const buildEmailContent = (
 				{ type: "invoice.upcoming" }
 			>["data"];
 			const renewsOn = formatDueDate(payload.renews_at, payload.time_zone);
-			const line = `The subscription renews on ${renewsOn}. An M-PESA prompt for ${formatMinorUnits(payload.amount_due, payload.currency)} arrives that day.`;
+			const line = `The subscription renews on ${renewsOn}. A payment request for ${formatMinorUnits(payload.amount_due, payload.currency)} arrives that day.`;
 			return {
 				subject: `Subscription renews on ${renewsOn}`,
 				html: `<p>${line}</p>`,
@@ -2894,7 +2900,7 @@ export const buildEmailContent = (
 				if (amountDue <= 0) return "No payment is due that day.";
 				const amount = formatMinorUnits(amountDue, payload.currency);
 				return payload.charges_automatically
-					? `An M-PESA prompt for ${amount} arrives that day.`
+					? `A payment request for ${amount} arrives that day.`
 					: `The first payment of ${amount} is due that day.`;
 			})();
 			const line = payload.cancels_at_end
