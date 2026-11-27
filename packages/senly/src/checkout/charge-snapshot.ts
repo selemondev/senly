@@ -33,6 +33,12 @@ export const withCheckoutChargeSnapshot = (
 	snapshot: CheckoutChargeSnapshot,
 ): Metadata => ({ ...metadata, [CHARGE_SNAPSHOT_KEY]: snapshot });
 
+export const withoutCheckoutChargeSnapshot = (metadata: Metadata): Metadata => {
+	const next = { ...metadata };
+	delete next[CHARGE_SNAPSHOT_KEY];
+	return next;
+};
+
 /** The charge snapshot for this payment intent, or null when the session holds none for it. */
 export const readCheckoutChargeSnapshot = (
 	metadata: Metadata,

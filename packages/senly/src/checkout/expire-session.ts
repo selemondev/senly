@@ -1,4 +1,4 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, checkoutSessionNotPayableGuidance } from "@senly/errors";
 import {
 	AuditAction,
 	AuditActor,
@@ -39,6 +39,56 @@ export const isCheckoutSessionOpen = (session: {
 }): boolean =>
 	session.status === CheckoutSessionStatus.OPEN &&
 	session.expires_at > nowUnix();
+
+export const checkoutRefusal = (
+	refused: Parameters<typeof checkoutSessionNotPayableGuidance>[0],
+	message: string,
+	status: 400 | 409 | 410,
+	code = "CHECKOUT_SESSION_NOT_PAYABLE",
+	extra: { expired_at?: number } = {},
+): ApiError => {
+	const error = new ApiError(message, code, status, {
+		reason: refused.reason,
+		...extra,
+	});
+	error.guidance = checkoutSessionNotPayableGuidance(refused);
+	return error;
+};
+
+export const closedSessionRefusal = (
+	session: {
+		status: string;
+		expires_at: number;
+		updated_at: number | null;
+	} | null,
+): ApiError => {
+	if (session?.status === CheckoutSessionStatus.COMPLETE) {
+		return checkoutRefusal(
+			{ reason: "complete" },
+			"This checkout session is already paid.",
+			410,
+		);
+	}
+	if (session && !isCheckoutSessionOpen(session)) {
+		const expiredAt =
+			session.status === CheckoutSessionStatus.EXPIRED
+				? Math.min(session.updated_at ?? session.expires_at, session.expires_at)
+				: session.expires_at;
+		const at = new Date(expiredAt * 1000);
+		return checkoutRefusal(
+			{ reason: "expired", expiredAt: at },
+			`This checkout session expired at ${at.toISOString()}.`,
+			410,
+			"CHECKOUT_SESSION_NOT_PAYABLE",
+			{ expired_at: expiredAt },
+		);
+	}
+	return checkoutRefusal(
+		{ reason: "not_open" },
+		"This checkout session is no longer open.",
+		410,
+	);
+};
 
 type DeletedGuestCustomer = {
 	customer: CustomerResponse;

@@ -1,3 +1,4 @@
+import { ApiError } from "@senly/errors";
 import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
 import { refundLifecycle } from "@senly/machines/refund/refund.transition.machine";
 import {
@@ -17,6 +18,10 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { supersededCheckoutPaymentIntent } from "@/core/checkout/superseded-payment-intents";
 import { runWithTransaction } from "@/core/context";
+import {
+	creditBalance,
+	runCustomerBalanceEffects,
+} from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { providerOfIntent } from "@/core/payments/attempts/intent-provider-state";
@@ -438,7 +443,15 @@ const refundCheckoutPayment = async (
 	const existing = await internalAdapter.findRefundByIdempotencyKey(
 		automaticRefundIdempotencyKey(paymentIntent.id),
 	);
-	if (existing) return;
+	if (existing) {
+		await resumeAutomaticRefund(
+			context,
+			internalAdapter,
+			paymentIntent.id,
+			options.providerAccountId,
+		);
+		return;
+	}
 
 	let created: { refund: RefundResponse; event: EventResponse };
 	try {
@@ -458,7 +471,15 @@ const refundCheckoutPayment = async (
 			{ requireTransaction: true },
 		);
 	} catch (error) {
-		if (isUniqueConstraintViolation(error)) return;
+		if (isUniqueConstraintViolation(error)) {
+			await resumeAutomaticRefund(
+				context,
+				internalAdapter,
+				paymentIntent.id,
+				options.providerAccountId,
+			);
+			return;
+		}
 		throw error;
 	}
 	await runAutomaticRefundEffects(context, created, options.providerAccountId, {
@@ -489,36 +510,133 @@ export const refundPaymentForExpiredCheckoutSession = async (
 };
 
 const checkoutSessionMetadataSchema = z
-	.looseObject({ checkout_session_id: z.string().min(1).optional() })
+	.looseObject({
+		checkout_session_id: z.string().min(1).optional(),
+		cancellation_reason: z.string().min(1).optional(),
+	})
 	.catch({});
+
+export const findSupersededCheckoutSessionForIntent = async (
+	internalAdapter: Pick<
+		InternalAdapter,
+		"findCheckoutSessionById" | "findCheckoutSessionInternalMetadata"
+	>,
+	paymentIntent: Pick<PaymentIntentResponse, "id" | "metadata">,
+): Promise<CheckoutSessionResponse | null> => {
+	const parsed = checkoutSessionMetadataSchema.parse(
+		paymentIntent.metadata ?? {},
+	);
+	if (!parsed.checkout_session_id) return null;
+	const sessionId = stripPrefix(parsed.checkout_session_id);
+	if (!z.uuid().safeParse(sessionId).success) return null;
+	const session = await internalAdapter.findCheckoutSessionById(sessionId);
+	if (!session) return null;
+	const internalMetadata =
+		await internalAdapter.findCheckoutSessionInternalMetadata(sessionId);
+	if (
+		!supersededCheckoutPaymentIntent(internalMetadata, paymentIntent.id) &&
+		parsed.cancellation_reason !== "currency_switched"
+	) {
+		return null;
+	}
+	return session;
+};
 
 export const refundPaymentForSupersededCheckoutSession = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	paymentIntent: Pick<PaymentIntentResponse, "id" | "metadata">,
-	options: { apiVersion: string; requestId: string; providerAccountId: string },
+	options: {
+		apiVersion: string;
+		requestId: string;
+		providerAccountId: string;
+		provider?: string;
+		refundMode?: "provider" | "recorded" | "none";
+	},
 ) => {
-	const { checkout_session_id: sessionReference } =
-		checkoutSessionMetadataSchema.parse(paymentIntent.metadata ?? {});
-	if (!sessionReference) return;
-	const sessionId = stripPrefix(sessionReference);
-	if (!z.uuid().safeParse(sessionId).success) return;
-	const session = await internalAdapter.findCheckoutSessionById(sessionId);
-	if (
-		!session ||
-		!supersededCheckoutPaymentIntent(
-			await internalAdapter.findCheckoutSessionInternalMetadata(sessionId),
-			paymentIntent.id,
-		)
-	) {
+	const session = await findSupersededCheckoutSessionForIntent(
+		internalAdapter,
+		paymentIntent,
+	);
+	if (!session) return;
+	const currentIntent = await internalAdapter.findPaymentIntentById(
+		stripPrefix(paymentIntent.id),
+	);
+	if (currentIntent?.status !== PaymentIntentStatus.SUCCEEDED) return;
+
+	let refundMode = options.refundMode;
+	if (!refundMode) {
+		const provider =
+			options.provider ??
+			(await providerOfIntent(internalAdapter, currentIntent.id));
+		if (
+			provider &&
+			context.paymentRegistry?.has(
+				provider,
+				currentIntent.test_clock_id ?? null,
+			)
+		) {
+			refundMode = context.paymentRegistry
+				.adapter(provider, currentIntent.test_clock_id ?? null)
+				.describe().refunds;
+		} else {
+			refundMode = "provider";
+		}
+	}
+
+	if (refundMode === "recorded" || refundMode === "none") {
+		if (currentIntent.amount <= 0) return;
+		try {
+			const movement = await creditBalance(
+				internalAdapter,
+				adapter,
+				{
+					customerId: currentIntent.customer_id,
+					type: "ADJUSTMENT",
+					amount: currentIntent.amount,
+					currency: currentIntent.currency,
+					paymentIntentId: currentIntent.id,
+					idempotencyKey: `superseded_checkout:${currentIntent.id}`,
+					description: `Customer balance credit: checkout session ${session.id} had moved to another payment attempt when this payment succeeded`,
+					metadata: {
+						checkout_session_id: session.id,
+						checkout_session_status: session.status,
+					},
+				},
+				{
+					apiVersion: options.apiVersion,
+					requestId: options.requestId,
+				},
+			);
+			if (movement.event) {
+				await runCustomerBalanceEffects(context, { event: movement.event });
+			}
+		} catch (error) {
+			if (
+				error instanceof ApiError &&
+				error.errorCode === "CUSTOMER_NOT_FOUND"
+			) {
+				context.logger?.warn(
+					"Skipping balance credit for superseded checkout payment: customer not found",
+					{
+						checkoutSessionId: session.id,
+						paymentIntentId: currentIntent.id,
+						customerId: currentIntent.customer_id,
+					},
+				);
+				return;
+			}
+			throw error;
+		}
 		return;
 	}
+
 	await refundCheckoutPayment(
 		context,
 		internalAdapter,
 		adapter,
-		paymentIntent.id,
+		currentIntent.id,
 		session,
 		{
 			reason: RefundReason.DUPLICATE,

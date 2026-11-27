@@ -42,6 +42,16 @@
 						"allow_promotion_codes": {
 							"type": "boolean"
 						},
+						"alternate_currencies": {
+							"items": {
+								"enum": [
+									"KES",
+									"USD"
+								],
+								"type": "string"
+							},
+							"type": "array"
+						},
 						"cancel_url": {
 							"anyOf": [
 								{
@@ -349,6 +359,7 @@
 						"object",
 						"mode",
 						"currency",
+						"alternate_currencies",
 						"customer_id",
 						"customer_email",
 						"public_token",
@@ -401,6 +412,16 @@
 		"properties": {
 			"allow_promotion_codes": {
 				"type": "boolean"
+			},
+			"alternate_currencies": {
+				"items": {
+					"enum": [
+						"KES",
+						"USD"
+					],
+					"type": "string"
+				},
+				"type": "array"
 			},
 			"amount_discount": {
 				"maximum": 9007199254740991,
@@ -813,6 +834,7 @@
 			"object",
 			"mode",
 			"currency",
+			"alternate_currencies",
 			"public_token",
 			"status",
 			"url",
@@ -875,6 +897,16 @@
 		"properties": {
 			"allow_promotion_codes": {
 				"type": "boolean"
+			},
+			"alternate_currencies": {
+				"items": {
+					"enum": [
+						"KES",
+						"USD"
+					],
+					"type": "string"
+				},
+				"type": "array"
 			},
 			"cancel_url": {
 				"anyOf": [
@@ -1183,6 +1215,7 @@
 			"object",
 			"mode",
 			"currency",
+			"alternate_currencies",
 			"customer_id",
 			"customer_email",
 			"public_token",
@@ -13189,6 +13222,16 @@
 							"allow_promotion_codes": {
 								"type": "boolean"
 							},
+							"alternate_currencies": {
+								"items": {
+									"enum": [
+										"KES",
+										"USD"
+									],
+									"type": "string"
+								},
+								"type": "array"
+							},
 							"cancel_url": {
 								"anyOf": [
 									{
@@ -13496,6 +13539,7 @@
 							"object",
 							"mode",
 							"currency",
+							"alternate_currencies",
 							"customer_id",
 							"customer_email",
 							"public_token",
@@ -13537,6 +13581,16 @@
 							"allow_promotion_codes": {
 								"type": "boolean"
 							},
+							"alternate_currencies": {
+								"items": {
+									"enum": [
+										"KES",
+										"USD"
+									],
+									"type": "string"
+								},
+								"type": "array"
+							},
 							"cancel_url": {
 								"anyOf": [
 									{
@@ -13844,6 +13898,7 @@
 							"object",
 							"mode",
 							"currency",
+							"alternate_currencies",
 							"customer_id",
 							"customer_email",
 							"public_token",
@@ -13885,6 +13940,16 @@
 							"allow_promotion_codes": {
 								"type": "boolean"
 							},
+							"alternate_currencies": {
+								"items": {
+									"enum": [
+										"KES",
+										"USD"
+									],
+									"type": "string"
+								},
+								"type": "array"
+							},
 							"cancel_url": {
 								"anyOf": [
 									{
@@ -14192,6 +14257,7 @@
 							"object",
 							"mode",
 							"currency",
+							"alternate_currencies",
 							"customer_id",
 							"customer_email",
 							"public_token",
@@ -14233,6 +14299,16 @@
 							"allow_promotion_codes": {
 								"type": "boolean"
 							},
+							"alternate_currencies": {
+								"items": {
+									"enum": [
+										"KES",
+										"USD"
+									],
+									"type": "string"
+								},
+								"type": "array"
+							},
 							"cancel_url": {
 								"anyOf": [
 									{
@@ -14540,6 +14616,7 @@
 							"object",
 							"mode",
 							"currency",
+							"alternate_currencies",
 							"customer_id",
 							"customer_email",
 							"public_token",

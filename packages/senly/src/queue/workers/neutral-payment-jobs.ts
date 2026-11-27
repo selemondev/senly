@@ -30,6 +30,8 @@ import {
 	runWithClock,
 } from "@/core/context/clock";
 import { runCustomerBalanceEffects } from "@/core/customer-balance";
+import { stripPrefix } from "@/core/db/utils";
+import { refundPaymentForSupersededCheckoutSession } from "@/core/invoices/settle-invoice";
 import { fromBaseUnits, toBaseUnits } from "@/core/payments/asset-amount";
 import { isLivePaymentAttempt } from "@/core/payments/attempts/attempt-rounds";
 import { movePaymentAttempt } from "@/core/payments/attempts/status";
@@ -61,7 +63,7 @@ import { settleReceipt } from "@/core/payments/settle-receipt";
 import { emitPayoutLifecycle } from "@/core/payouts/lifecycle";
 import { returnPayoutBalance } from "@/core/payouts/payout-balance";
 import { applyPayoutCheckOutcome } from "@/core/payouts/result";
-import type { EventResponse } from "@/core/schemas";
+import type { EventResponse, PaymentIntentResponse } from "@/core/schemas";
 import {
 	dunningPolicyOf,
 	recordInvoicePaymentFailure,
@@ -533,6 +535,7 @@ const settleAttemptSuccess = async (
 
 	let receiptId: string | null = attempt.receipt_id;
 	let duplicateReceipt: PaymentReceiptRecord | null = null;
+	let retrySucceededIntent: PaymentIntentResponse | null = null;
 	const change = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
@@ -541,15 +544,18 @@ const settleAttemptSuccess = async (
 				attempt.payment_intent_id,
 			);
 			const target = attempts.find((row) => row.id === attempt.id);
+			const existingIntent = internalAdapter.findPaymentIntentById
+				? await internalAdapter.findPaymentIntentById(attempt.payment_intent_id)
+				: null;
 			if (
 				!target ||
 				(!isLivePaymentAttempt(target) && !isLateSettleableAttempt(target))
 			) {
+				if (existingIntent?.status === PaymentIntentStatus.SUCCEEDED) {
+					retrySucceededIntent = existingIntent;
+				}
 				return null;
 			}
-			const existingIntent = internalAdapter.findPaymentIntentById
-				? await internalAdapter.findPaymentIntentById(attempt.payment_intent_id)
-				: null;
 
 			if (existingIntent?.status === PaymentIntentStatus.SUCCEEDED) {
 				if (input.receiptCode) {
@@ -560,6 +566,14 @@ const settleAttemptSuccess = async (
 						);
 					if (existingReceipt) {
 						receiptId = existingReceipt.id;
+						if (
+							existingReceipt.payment_intent_id !== null &&
+							stripPrefix(existingReceipt.payment_intent_id) ===
+								stripPrefix(existingIntent.id)
+						) {
+							retrySucceededIntent = existingIntent;
+							return null;
+						}
 						duplicateReceipt = existingReceipt;
 					} else if (currency !== null) {
 						const created = await internalAdapter.createPaymentReceipt({
@@ -759,6 +773,33 @@ const settleAttemptSuccess = async (
 			receiptId,
 			attemptId: attempt.id,
 		});
+		await refundPaymentForSupersededCheckoutSession(
+			context,
+			internalAdapter,
+			adapter,
+			change.result,
+			{
+				apiVersion,
+				requestId: input.requestId,
+				providerAccountId: attempt.account,
+				provider: attempt.provider,
+				refundMode: owner.adapter.describe().refunds,
+			},
+		);
+	} else if (retrySucceededIntent && context.version && context.options) {
+		await refundPaymentForSupersededCheckoutSession(
+			context,
+			internalAdapter,
+			adapter,
+			retrySucceededIntent,
+			{
+				apiVersion,
+				requestId: input.requestId,
+				providerAccountId: attempt.account,
+				provider: attempt.provider,
+				refundMode: owner.adapter.describe().refunds,
+			},
+		);
 	}
 
 	return { settled: change.result !== null, receiptId };
@@ -883,6 +924,27 @@ const matchAndSettleVerifiedReceipt = async (
 		? await internalAdapter.findPaymentIntentById(targetIntentId)
 		: null;
 	if (existingTarget?.status === PaymentIntentStatus.SUCCEEDED) {
+		if (
+			receipt.payment_intent_id !== null &&
+			stripPrefix(receipt.payment_intent_id) === stripPrefix(existingTarget.id)
+		) {
+			if (context.version && context.options) {
+				await refundPaymentForSupersededCheckoutSession(
+					context,
+					internalAdapter,
+					adapter,
+					existingTarget,
+					{
+						apiVersion,
+						requestId,
+						providerAccountId: receipt.receiver_account_id,
+						provider: receipt.provider,
+						refundMode: owner.adapter.describe().refunds,
+					},
+				);
+			}
+			return { matched: true, paymentIntentId: targetIntentId };
+		}
 		return bookMatchedDuplicate();
 	}
 
@@ -982,6 +1044,19 @@ const matchAndSettleVerifiedReceipt = async (
 			receiptId: receipt.id,
 			attemptId: matchedAttempt?.id ?? null,
 		});
+		await refundPaymentForSupersededCheckoutSession(
+			context,
+			internalAdapter,
+			adapter,
+			change.result,
+			{
+				apiVersion,
+				requestId,
+				providerAccountId: receipt.receiver_account_id,
+				provider: receipt.provider,
+				refundMode: owner.adapter.describe().refunds,
+			},
+		);
 	}
 
 	return { matched: true, paymentIntentId: targetIntentId };
