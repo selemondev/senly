@@ -7343,6 +7343,47 @@
 		],
 		"type": "object"
 	},
+	"customerPortalInvoicePayResponseSchema": {
+		"additionalProperties": false,
+		"properties": {
+			"amount_due": {
+				"exclusiveMinimum": 0,
+				"maximum": 9007199254740991,
+				"type": "integer"
+			},
+			"currency": {
+				"type": "string"
+			},
+			"invoice_id": {
+				"pattern": "^in_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+				"type": "string"
+			},
+			"invoice_status": {
+				"const": "OPEN",
+				"type": "string"
+			},
+			"object": {
+				"const": "invoice_pay_token",
+				"type": "string"
+			},
+			"pay_url": {
+				"type": "string"
+			},
+			"token": {
+				"type": "string"
+			}
+		},
+		"required": [
+			"object",
+			"token",
+			"pay_url",
+			"invoice_id",
+			"invoice_status",
+			"currency",
+			"amount_due"
+		],
+		"type": "object"
+	},
 	"customerPortalInvoiceResponseSchema": {
 		"additionalProperties": false,
 		"properties": {
@@ -7946,6 +7987,28 @@
 				"minimum": 0,
 				"type": "integer"
 			},
+			"amounts_due": {
+				"additionalProperties": {
+					"maximum": 9007199254740991,
+					"minimum": 0,
+					"type": "integer"
+				},
+				"propertyNames": {
+					"type": "string"
+				},
+				"type": "object"
+			},
+			"balances": {
+				"additionalProperties": {
+					"maximum": 9007199254740991,
+					"minimum": -9007199254740991,
+					"type": "integer"
+				},
+				"propertyNames": {
+					"type": "string"
+				},
+				"type": "object"
+			},
 			"credit_balance": {
 				"maximum": 9007199254740991,
 				"minimum": 0,
@@ -8061,6 +8124,8 @@
 			"amount_due",
 			"credit_balance",
 			"currency",
+			"amounts_due",
+			"balances",
 			"expires_at"
 		],
 		"type": "object"

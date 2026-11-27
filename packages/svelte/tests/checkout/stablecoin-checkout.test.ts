@@ -215,7 +215,9 @@ describe("Checkout method rows from a client", () => {
 				};
 			},
 			pay: (input, signal) => {
-				order.push(`pay:${input.selection.type}`);
+				order.push(
+					`pay:${"type" in input.selection ? input.selection.type : "saved"}`,
+				);
 				return base.pay(input, signal);
 			},
 			attempt: (signal) => base.attempt(signal),

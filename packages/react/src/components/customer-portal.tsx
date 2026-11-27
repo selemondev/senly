@@ -3,12 +3,17 @@
 import {
 	canCancelPortalSubscription,
 	canResumePortalSubscription,
+	type CheckoutClient,
 	CUSTOMER_PORTAL_DEFAULTS,
 	CUSTOMER_PORTAL_LIMITS,
+	type CustomerPortalBalance,
+	type CustomerPortalBalanceLine,
+	type CustomerPortalBalancesInput,
 	type CustomerPortalBillingDetails,
 	type CustomerPortalCustomer,
 	type CustomerPortalUsageHistory,
 	type CustomerPortalInvoice as CoreCustomerPortalInvoice,
+	type CustomerPortalInvoiceCheckout,
 	type CustomerPortalInvoiceFilter,
 	type CustomerPortalInvoiceStatus,
 	type CustomerPortalInvoiceSummary as CoreCustomerPortalInvoiceSummary,
@@ -27,10 +32,13 @@ import {
 	isInvoicePayable,
 	meterView,
 	portalActiveNavItem,
+	portalBalanceLines,
 	portalBillingRows,
+	portalChargeableSavedMethods,
 	portalCheckoutPlanLabel,
 	portalCountNote,
 	portalCurrentPlanId,
+	portalCustomerNameParts,
 	portalInterval,
 	portalInvoiceFilters,
 	portalInvoiceStatus,
@@ -62,6 +70,7 @@ import type {
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
+import { Checkout } from "./checkout";
 import {
 	BackIcon,
 	CheckIcon,
@@ -115,6 +124,10 @@ type CustomerPortalProps = Omit<ComponentPropsWithoutRef<"div">, "title"> & {
 	plansNote?: ReactNode;
 	billingDetails?: CustomerPortalBillingDetails;
 	invoiceSummary?: CustomerPortalInvoiceSummary;
+	/** Per-currency customer credit balances, rendered one line per currency. */
+	balances?: CustomerPortalBalancesInput;
+	/** Resolves a `CheckoutClient` to pay an open invoice inline inside the portal. */
+	invoiceCheckout?: CustomerPortalInvoiceCheckout;
 	title?: ReactNode;
 	description?: ReactNode;
 	labels?: Partial<CustomerPortalLabels>;
@@ -524,6 +537,8 @@ function CustomerPortal({
 	plansNote,
 	billingDetails,
 	invoiceSummary,
+	balances,
+	invoiceCheckout,
 	title = CUSTOMER_PORTAL_DEFAULTS.title,
 	description = CUSTOMER_PORTAL_DEFAULTS.description,
 	labels: labelOverrides,
@@ -590,7 +605,67 @@ function CustomerPortal({
 	const checkoutPlan = plans?.find((plan) => plan.id === checkoutPlanId);
 	if (checkoutPlan) lastPlanRef.current = checkoutPlan;
 	const drawerPlan = checkoutPlan ?? lastPlanRef.current;
-	const drawerOpen = checkoutPlan !== undefined;
+	const [activeInvoiceId, setActiveInvoiceId] = useState<string | null>(null);
+	const [invoiceClient, setInvoiceClient] = useState<CheckoutClient | null>(
+		null,
+	);
+	const invoiceClientRef = useRef<CheckoutClient | null>(null);
+	const invoiceSeqRef = useRef(0);
+	const unmountedRef = useRef(false);
+	useEffect(() => {
+		unmountedRef.current = false;
+		return () => {
+			unmountedRef.current = true;
+			invoiceSeqRef.current += 1;
+			invoiceClientRef.current?.destroy();
+			invoiceClientRef.current = null;
+		};
+	}, []);
+	const closeInvoiceCheckout = () => {
+		invoiceSeqRef.current += 1;
+		invoiceClientRef.current?.destroy();
+		invoiceClientRef.current = null;
+		setInvoiceClient(null);
+		setActiveInvoiceId(null);
+	};
+	const closeDrawer = () => {
+		setCheckoutPlanId(null);
+		closeInvoiceCheckout();
+	};
+	const handlePayInvoice = (invoiceId: string) => {
+		onPayInvoice?.(invoiceId);
+		if (!invoiceCheckout) return;
+		setCheckoutPlanId(null);
+		const seq = invoiceSeqRef.current + 1;
+		invoiceSeqRef.current = seq;
+		invoiceClientRef.current?.destroy();
+		invoiceClientRef.current = null;
+		setInvoiceClient(null);
+		setActiveInvoiceId(invoiceId);
+		void invoiceCheckout(invoiceId).then(
+			(client) => {
+				if (unmountedRef.current || invoiceSeqRef.current !== seq) {
+					client.destroy();
+					return;
+				}
+				invoiceClientRef.current = client;
+				setInvoiceClient(client);
+			},
+			() => {
+				if (unmountedRef.current || invoiceSeqRef.current !== seq) return;
+				setActiveInvoiceId(null);
+			},
+		);
+	};
+	const payInvoiceAction =
+		invoiceCheckout || onPayInvoice ? handlePayInvoice : undefined;
+	const activeInvoice = activeInvoiceId
+		? invoices.find((invoice) => invoice.id === activeInvoiceId)
+		: undefined;
+	const chargeableSavedMethods = portalChargeableSavedMethods(methods);
+	const customerNameParts = portalCustomerNameParts(customer.name);
+	const balanceLines = portalBalanceLines(balances, locales);
+	const drawerOpen = checkoutPlan !== undefined || activeInvoiceId !== null;
 
 	useIsomorphicLayoutEffect(() => {
 		const list = navRef.current;
@@ -723,6 +798,32 @@ function CustomerPortal({
 				)}
 			</section>
 
+			{balanceLines.length > 0 ? (
+				<section
+					className="senly-customer-portal__section"
+					aria-labelledby={`${id}-balances`}
+				>
+					<h4 id={`${id}-balances`} className="senly-customer-portal__label">
+						{labels.balances}
+					</h4>
+					<ul className="senly-customer-portal__balances">
+						{balanceLines.map((line) => (
+							<li
+								key={line.currency}
+								className="senly-customer-portal__balance-row"
+							>
+								<span className="senly-customer-portal__balance-currency">
+									{line.currency}
+								</span>
+								<span className="senly-customer-portal__balance-amount">
+									{line.formatted}
+								</span>
+							</li>
+						))}
+					</ul>
+				</section>
+			) : null}
+
 			{upcomingInvoice ? (
 				<section
 					className="senly-customer-portal__section"
@@ -828,7 +929,7 @@ function CustomerPortal({
 					invoices={invoices.slice(0, CUSTOMER_PORTAL_LIMITS.recentInvoices)}
 					labels={labels}
 					onViewInvoice={onViewInvoice}
-					onPayInvoice={onPayInvoice}
+					onPayInvoice={payInvoiceAction}
 				/>
 			</section>
 		</>
@@ -1032,7 +1133,7 @@ function CustomerPortal({
 					invoices={filteredInvoices}
 					labels={labels}
 					onViewInvoice={onViewInvoice}
-					onPayInvoice={onPayInvoice}
+					onPayInvoice={payInvoiceAction}
 				/>
 			</div>
 		),
@@ -1082,7 +1183,7 @@ function CustomerPortal({
 				onKeyDown?.(event);
 				if (event.key === "Escape" && drawerOpen) {
 					event.stopPropagation();
-					setCheckoutPlanId(null);
+					closeDrawer();
 				}
 			}}
 			{...props}
@@ -1226,13 +1327,16 @@ function CustomerPortal({
 				className="senly-customer-portal__scrim"
 				data-open={drawerOpen || undefined}
 				aria-hidden="true"
-				onClick={() => setCheckoutPlanId(null)}
+				onClick={closeDrawer}
 			/>
 			<div
 				role="dialog"
 				aria-modal="true"
 				aria-labelledby={`${id}-checkout`}
-				className="senly-customer-portal__drawer"
+				className={cn(
+					"senly-customer-portal__drawer",
+					activeInvoiceId !== null && "senly-customer-portal__drawer--checkout",
+				)}
 				data-open={drawerOpen || undefined}
 				inert={!drawerOpen}
 			>
@@ -1248,12 +1352,39 @@ function CustomerPortal({
 						type="button"
 						className="senly-customer-portal__back"
 						aria-label={labels.closeCheckout}
-						onClick={() => setCheckoutPlanId(null)}
+						onClick={closeDrawer}
 					>
 						<CloseIcon />
 					</button>
 				</header>
-				{drawerPlan && drawerPrice ? (
+				{activeInvoiceId !== null ? (
+					<div className="senly-customer-portal__drawer-checkout">
+						{invoiceClient ? (
+							<Checkout
+								merchant={{
+									name:
+										// oxlint-disable-next-line anti-slop/no-runtime-typeof
+										typeof title === "string"
+											? title
+											: CUSTOMER_PORTAL_DEFAULTS.title,
+								}}
+								product={{
+									name: activeInvoice ? activeInvoice.number : labels.checkout,
+								}}
+								price={activeInvoice?.amount ?? ""}
+								total={activeInvoice?.amount ?? ""}
+								client={invoiceClient}
+								savedMethods={chargeableSavedMethods}
+								defaultEmail={billingDetails?.email ?? customer.email}
+								defaultFirstName={customerNameParts.firstName}
+								defaultLastName={customerNameParts.lastName}
+								defaultPhoneNumber={billingDetails?.phone ?? ""}
+								locales={locales}
+								onContinue={closeDrawer}
+							/>
+						) : null}
+					</div>
+				) : drawerPlan && drawerPrice ? (
 					<div className="senly-customer-portal__drawer-body">
 						<dl className="senly-customer-portal__summary">
 							<div className="senly-customer-portal__summary-row senly-customer-portal__summary-row--plan">
@@ -1304,9 +1435,13 @@ function CustomerPortal({
 }
 
 export type {
+	CustomerPortalBalance,
+	CustomerPortalBalanceLine,
+	CustomerPortalBalancesInput,
 	CustomerPortalBillingDetails,
 	CustomerPortalCustomer,
 	CustomerPortalInvoice,
+	CustomerPortalInvoiceCheckout,
 	CustomerPortalInvoiceStatus,
 	CustomerPortalInvoiceSummary,
 	CustomerPortalLabels,

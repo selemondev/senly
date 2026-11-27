@@ -472,15 +472,28 @@ export const reportBuyerTransaction = async (
 	return { object: "transaction_report", status: "accepted" };
 };
 
+export type BuyerPaySelection =
+	| {
+			type: "mobile_money";
+			network: string;
+			channel?: string;
+			phone: string;
+	  }
+	| {
+			type: "stablecoin";
+			network: string;
+			asset: string;
+			channel?: string;
+	  }
+	| {
+			id: string;
+	  };
+
 export type BuyerPayRequestBody = {
+	payment_method?: unknown;
 	phone_number?: string;
 	amount?: number;
-	selection?: {
-		type: "mobile_money";
-		network: string;
-		channel?: string;
-		phone: string;
-	};
+	selection?: BuyerPaySelection;
 };
 
 export type BuyerPhonePayload = {
@@ -490,7 +503,11 @@ export type BuyerPhonePayload = {
 export const extractBuyerPayPhone = (
 	body: BuyerPayRequestBody | undefined,
 ): BuyerPhonePayload => {
-	if (body?.selection?.type === "mobile_money") {
+	if (
+		body?.selection &&
+		"type" in body.selection &&
+		body.selection.type === "mobile_money"
+	) {
 		return { phone_number: body.selection.phone };
 	}
 	return { phone_number: body?.phone_number };

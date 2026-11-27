@@ -1,4 +1,8 @@
+import { formatMoney, money, parseCurrency } from "@senly/shared";
+
 import type { UsageChartDatum, UsageChartSeries } from "./chart/types";
+import type { CheckoutSavedMethod } from "./checkout";
+import type { CheckoutClient } from "./checkout-client-store";
 import type { PricingInterval, PricingPlan } from "./pricing-table";
 import { fill, plural } from "./template";
 
@@ -43,7 +47,29 @@ export type CustomerPortalPaymentMethod<Node = string> = {
 	network?: CustomerPortalNetwork<Node>;
 	detail?: string;
 	isDefault?: boolean;
+	chargeable?: boolean;
+	currency?: string;
 };
+
+export type CustomerPortalBalance = {
+	currency: string;
+	amount: number;
+};
+
+export type CustomerPortalBalancesInput =
+	| Readonly<Record<string, number>>
+	| readonly CustomerPortalBalance[];
+
+export type CustomerPortalBalanceLine = {
+	currency: string;
+	amount: number;
+	formatted: string;
+};
+
+/** Resolves a `CheckoutClient` for paying an open invoice in the portal. */
+export type CustomerPortalInvoiceCheckout = (
+	invoiceId: string,
+) => Promise<CheckoutClient>;
 
 export type CustomerPortalInvoice<Node = string> = {
 	id: string;
@@ -158,6 +184,7 @@ export type CustomerPortalLabels = {
 	billingPeriod: string;
 	usageHistory: string;
 	usageCharges: string;
+	balances: string;
 	poweredBy: string;
 };
 
@@ -238,6 +265,7 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	billingPeriod: "Billing period",
 	usageHistory: "Daily usage",
 	usageCharges: "Estimated usage charges",
+	balances: "Balances",
 	poweredBy: "Powered by",
 };
 
@@ -522,4 +550,68 @@ export function portalSubscribeLabel(
 
 export function portalCheckoutPlanLabel(planName: string): string {
 	return `${planName} plan`;
+}
+
+/** Formats per-currency customer balances as one line per currency without summing across currencies. */
+export function portalBalanceLines(
+	balances: CustomerPortalBalancesInput | undefined,
+	locales?: string,
+): CustomerPortalBalanceLine[] {
+	if (!balances) return [];
+	const entries: CustomerPortalBalance[] = Array.isArray(balances)
+		? [...balances]
+		: Object.entries(balances).map(([currency, amount]) => ({
+				currency,
+				amount,
+			}));
+	return entries.map(({ currency, amount }) => {
+		const code = currency.trim().toUpperCase();
+		let formatted: string;
+		try {
+			formatted = formatMoney(
+				money(Math.round(amount), parseCurrency(code)),
+				locales,
+			);
+		} catch {
+			formatted = `${code} ${amount}`;
+		}
+		return { currency: code, amount, formatted };
+	});
+}
+
+export type CustomerPortalNameParts = {
+	firstName: string;
+	lastName: string;
+};
+
+/** Splits a full customer name into first and last names for prefilling embedded checkout. */
+export function portalCustomerNameParts(name: string): CustomerPortalNameParts {
+	const parts = name.trim().split(/\s+/).filter(Boolean);
+	if (parts.length === 0) return { firstName: "", lastName: "" };
+	if (parts.length === 1) return { firstName: parts[0]!, lastName: parts[0]! };
+	return { firstName: parts[0]!, lastName: parts.slice(1).join(" ") };
+}
+
+/** Extracts chargeable saved methods (default first) for Checkout's leading saved-method rows. */
+export function portalChargeableSavedMethods<Node>(
+	methods: readonly CustomerPortalPaymentMethod<Node>[],
+): CheckoutSavedMethod<Node>[] {
+	const chargeable = methods.filter(
+		(method): method is CustomerPortalPaymentMethod<Node> & { id: string } =>
+			method.id !== undefined &&
+			method.id.trim().length > 0 &&
+			method.chargeable !== false,
+	);
+	const ordered = [
+		...chargeable.filter((method) => method.isDefault),
+		...chargeable.filter((method) => !method.isDefault),
+	];
+	return ordered.map((method) => ({
+		id: method.id,
+		// SAFETY: portalMethodLabel always returns a plain string, which every supported UI framework renders as a Node.
+		label: portalMethodLabel(method) as Node,
+		detail: method.detail,
+		icon: method.network?.logo,
+		currency: method.currency,
+	}));
 }

@@ -134,6 +134,8 @@ export const customerPortalSummaryResponseSchema = z.object({
 	amount_due: z.number().int().nonnegative(),
 	credit_balance: z.number().int().nonnegative(),
 	currency: z.string(),
+	amounts_due: z.record(z.string(), z.number().int().nonnegative()),
+	balances: z.record(z.string(), z.number().int()),
 	expires_at: TimestampSchema,
 });
 
@@ -159,6 +161,16 @@ const CustomerPortalInvoiceSchema = z.object({
 });
 
 export const customerPortalInvoiceResponseSchema = CustomerPortalInvoiceSchema;
+
+export const customerPortalInvoicePayResponseSchema = z.object({
+	object: z.literal("invoice_pay_token"),
+	token: z.string(),
+	pay_url: z.string(),
+	invoice_id: InvoiceIdSchema,
+	invoice_status: z.literal("OPEN"),
+	currency: z.string(),
+	amount_due: z.number().int().positive(),
+});
 
 export const customerPortalPaymentAttemptResponseSchema = z.object({
 	object: z.literal("payment_attempt"),
@@ -241,6 +253,9 @@ export type CustomerPortalPaymentMethodConfirmation = z.infer<
 >;
 export type CustomerPortalInvoice = z.infer<
 	typeof customerPortalInvoiceResponseSchema
+>;
+export type CustomerPortalInvoicePayResponse = z.infer<
+	typeof customerPortalInvoicePayResponseSchema
 >;
 export type CustomerPortalSubscription = z.infer<
 	typeof customerPortalSubscriptionResponseSchema

@@ -21,6 +21,7 @@ import {
 	type CheckoutPayment,
 	checkoutPayment,
 	type CheckoutPaymentMethod as CoreCheckoutPaymentMethod,
+	type CheckoutSavedMethod as CoreCheckoutSavedMethod,
 	checkoutFlowMachine,
 	type CheckoutProduct as CoreCheckoutProduct,
 	type CheckoutStatus,
@@ -34,6 +35,7 @@ import {
 	PAYMENT_FLOW_STATUS_EVENT,
 	paymentFlowView,
 	isSafeHref,
+	savedCheckoutPaymentMethods,
 	selectCheckoutOption,
 	stablecoinAssetLogo,
 	type StablecoinFamilyClient,
@@ -128,6 +130,7 @@ export type CheckoutDiscount = CoreCheckoutDiscount<ReactNode>;
 export type CheckoutNotice = CoreCheckoutNotice<ReactNode>;
 export type CheckoutNetwork = CoreCheckoutNetwork<ReactNode>;
 export type CheckoutPaymentMethod = CoreCheckoutPaymentMethod<ReactNode>;
+export type CheckoutSavedMethod = CoreCheckoutSavedMethod<ReactNode>;
 
 export type CheckoutProps = {
 	merchant: CheckoutMerchant;
@@ -178,6 +181,8 @@ export type CheckoutProps = {
 	phoneLabel?: ReactNode;
 	phonePlaceholder?: string;
 	paymentMethods?: CheckoutPaymentMethod[];
+	/** Saved chargeable methods shown ahead of new payment methods. */
+	savedMethods?: readonly CheckoutSavedMethod[];
 	paymentMethod?: string;
 	defaultPaymentMethod?: string;
 	onPaymentMethodChange?: (id: string) => void;
@@ -541,6 +546,7 @@ export function Checkout({
 	phoneLabel = CHECKOUT_DEFAULTS.phoneLabel,
 	phonePlaceholder = CHECKOUT_DEFAULTS.phonePlaceholder,
 	paymentMethods,
+	savedMethods,
 	paymentMethod,
 	defaultPaymentMethod = "",
 	onPaymentMethodChange,
@@ -658,15 +664,25 @@ export function Checkout({
 				: null,
 		[clientOptions],
 	);
+	const savedRows = useMemo(
+		() => savedCheckoutPaymentMethods(savedMethods),
+		[savedMethods],
+	);
 	const optionsLoading =
 		client !== undefined && clientOptions?.status === "loading";
 	const optionsUnavailable =
-		client !== undefined && !optionsLoading && !clientMethods?.length;
-	const methods = clientMethods?.length
-		? clientMethods
-		: paymentMethods?.length
-			? paymentMethods
-			: DEFAULT_PAYMENT_METHODS;
+		client !== undefined &&
+		!optionsLoading &&
+		!clientMethods?.length &&
+		savedRows.length === 0;
+	const baseMethods =
+		client !== undefined
+			? (clientMethods ?? [])
+			: paymentMethods?.length
+				? paymentMethods
+				: DEFAULT_PAYMENT_METHODS;
+	const methods =
+		savedRows.length > 0 ? [...savedRows, ...baseMethods] : baseMethods;
 	const [methodId, setMethodId] = useControllable(
 		paymentMethod,
 		defaultPaymentMethod,
@@ -678,10 +694,11 @@ export function Checkout({
 				(method) => !method.currency || method.currency === sessionCurrency,
 			)
 		: methods;
-	const selectedMethod = selectCheckoutOption(
-		currencyMethods.length ? currencyMethods : methods,
-		methodId,
-	)!;
+	const selectedMethod =
+		selectCheckoutOption(
+			currencyMethods.length ? currencyMethods : methods,
+			methodId,
+		) ?? DEFAULT_PAYMENT_METHODS[0]!;
 	const [switchingTo, setSwitchingTo] = useState<string | null>(null);
 	const [switchFailed, setSwitchFailed] = useState(false);
 	const [stablecoinLocked, setStablecoinLocked] = useState(false);
@@ -800,6 +817,30 @@ export function Checkout({
 				return;
 			}
 			setPaidWith(selectedNetwork?.label ?? selectedMethod.label);
+			if (client && selectedMethod.kind === "saved") {
+				const nextInput: Omit<CheckoutPayInput, "idempotencyKey"> = {
+					selection: { id: selectedMethod.id },
+					customer: {
+						email: event.request.email,
+						firstName: event.request.firstName,
+						lastName: event.request.lastName,
+					},
+				};
+				const prev = clientPay.current;
+				const sameRequest =
+					prev !== null &&
+					"id" in prev.input.selection &&
+					prev.input.selection.id === selectedMethod.id &&
+					prev.input.customer?.email === event.request.email &&
+					prev.input.customer?.firstName === event.request.firstName &&
+					prev.input.customer?.lastName === event.request.lastName;
+				clientPay.current = {
+					key: sameRequest ? prev.key : newIdempotencyKey(),
+					input: nextInput,
+				};
+				submitClientPay(clientPay.current);
+				return;
+			}
 			if (client && event.request.network) {
 				const nextInput: Omit<CheckoutPayInput, "idempotencyKey"> = {
 					selection: {
@@ -817,6 +858,7 @@ export function Checkout({
 				const prev = clientPay.current;
 				const sameRequest =
 					prev !== null &&
+					"type" in prev.input.selection &&
 					prev.input.selection.type === "mobile_money" &&
 					prev.input.selection.network === event.request.network &&
 					prev.input.selection.phone === event.request.phoneNumber &&
@@ -1600,7 +1642,8 @@ export function Checkout({
 												method.id === selectedMethod.id;
 											const icon =
 												method.icon ??
-												(method.kind === "mobile-money" ? (
+												(method.kind === "mobile-money" ||
+												method.kind === "saved" ? (
 													<PhoneIcon />
 												) : method.kind === "stablecoin" ? (
 													<CoinIcon />
@@ -1645,6 +1688,11 @@ export function Checkout({
 														<span className="senly-checkout__method-label">
 															{method.label}
 														</span>
+														{method.detail ? (
+															<span className="senly-checkout__method-detail">
+																{method.detail}
+															</span>
+														) : null}
 														{switchingTo === method.id ? (
 															<span
 																className="senly-checkout__spinner"
@@ -1666,7 +1714,8 @@ export function Checkout({
 															</span>
 														) : null}
 													</label>
-													{method.kind === "stablecoin" ? (
+													{method.kind === "saved" ? null : method.kind ===
+													  "stablecoin" ? (
 														client ? (
 															<MethodCollapse open={open}>
 																<div className="senly-checkout__method-body">

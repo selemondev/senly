@@ -19,6 +19,7 @@
 		PAYMENT_FLOW_STATUS_EVENT,
 		paymentFlowView,
 		isSafeHref,
+		savedCheckoutPaymentMethods,
 		selectCheckoutOption,
 		stablecoinAssetLogo,
 		validateCheckoutFields,
@@ -153,6 +154,7 @@
 		phoneLabel = CHECKOUT_DEFAULTS.phoneLabel,
 		phonePlaceholder = CHECKOUT_DEFAULTS.phonePlaceholder,
 		paymentMethods,
+		savedMethods,
 		defaultPaymentMethod = "",
 		paymentMethod: paymentMethodProp = $bindable(),
 		onPaymentMethodChange,
@@ -278,16 +280,20 @@
 	const clientMethods = $derived(
 		clientOptions?.status === "ready" ? clientPaymentMethods(clientOptions.value) : null,
 	);
+	const savedRows = $derived(savedCheckoutPaymentMethods(savedMethods));
 	const optionsLoading = $derived(client !== undefined && clientOptions?.status === "loading");
 	const optionsUnavailable = $derived(
-		client !== undefined && !optionsLoading && !clientMethods?.length,
+		client !== undefined && !optionsLoading && !clientMethods?.length && savedRows.length === 0,
 	);
-	const methods = $derived(
-		clientMethods?.length
-			? clientMethods
+	const baseMethods = $derived(
+		client !== undefined
+			? (clientMethods ?? [])
 			: paymentMethods?.length
 				? paymentMethods
 				: DEFAULT_PAYMENT_METHODS,
+	);
+	const methods = $derived(
+		savedRows.length > 0 ? [...savedRows, ...baseMethods] : baseMethods,
 	);
 	const sessionCurrency = $derived(clientSnapshot.current?.currency ?? null);
 	const currencyMethods = $derived(
@@ -296,7 +302,8 @@
 			: methods,
 	);
 	const selectedMethod = $derived(
-		selectCheckoutOption(currencyMethods.length ? currencyMethods : methods, paymentMethod)!,
+		selectCheckoutOption(currencyMethods.length ? currencyMethods : methods, paymentMethod) ??
+			DEFAULT_PAYMENT_METHODS[0]!,
 	);
 	let switchingTo = $state<string | null>(null);
 	let switchFailed = $state(false);
@@ -393,6 +400,30 @@
 				return;
 			}
 			paidWith = selectedNetwork?.label ?? selectedMethod.label;
+			if (client && selectedMethod.kind === "saved") {
+				const nextInput: Omit<CheckoutPayInput, "idempotencyKey"> = {
+					selection: { id: selectedMethod.id },
+					customer: {
+						email: event.request.email,
+						firstName: event.request.firstName,
+						lastName: event.request.lastName,
+					},
+				};
+				const prev = clientPay;
+				const sameRequest =
+					prev !== null &&
+					"id" in prev.input.selection &&
+					prev.input.selection.id === selectedMethod.id &&
+					prev.input.customer?.email === event.request.email &&
+					prev.input.customer?.firstName === event.request.firstName &&
+					prev.input.customer?.lastName === event.request.lastName;
+				clientPay = {
+					key: sameRequest ? prev.key : newIdempotencyKey(),
+					input: nextInput,
+				};
+				submitClientPay(clientPay);
+				return;
+			}
 			if (client && event.request.network) {
 				const nextInput: Omit<CheckoutPayInput, "idempotencyKey"> = {
 					selection: {
@@ -410,6 +441,7 @@
 				const prev = clientPay;
 				const sameRequest =
 					prev !== null &&
+					"type" in prev.input.selection &&
 					prev.input.selection.type === "mobile_money" &&
 					prev.input.selection.network === event.request.network &&
 					prev.input.selection.phone === event.request.phoneNumber &&
@@ -1124,7 +1156,7 @@
 										switchingTo === null &&
 										method.id === selectedMethod.id}{@const icon =
 										method.icon ??
-										(method.kind === "mobile-money"
+										(method.kind === "mobile-money" || method.kind === "saved"
 											? phoneIcon
 											: method.kind === "stablecoin"
 												? coinIcon
@@ -1148,7 +1180,9 @@
 													><RenderNode node={icon} /></span
 												>{/if}<span class="senly-checkout__method-label"
 												><RenderNode node={method.label} /></span
-											>{#if switchingTo === method.id}<span
+											>{#if method.detail}<span class="senly-checkout__method-detail"
+													>{method.detail}</span
+												>{/if}{#if switchingTo === method.id}<span
 													class="senly-checkout__spinner"
 													aria-hidden="true"
 												></span>{:else if method.kind === "stablecoin" && assetLogos.length > 0}<span
@@ -1165,7 +1199,7 @@
 															><RenderNode node={option.logo} /></span
 														>{/each}</span
 												>{/if}</label
-										>{#if method.kind === "stablecoin"}{#if client}<MethodCollapse {open}
+										>{#if method.kind === "saved"}{:else if method.kind === "stablecoin"}{#if client}<MethodCollapse {open}
 													><div class="senly-checkout__method-body"
 														><StablecoinPayment
 															{client}

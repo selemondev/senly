@@ -9,7 +9,9 @@ import {
 	filterPortalInvoices,
 	isPortalInvoiceOutstanding,
 	portalActiveNavItem,
+	portalBalanceLines,
 	portalBillingRows,
+	portalChargeableSavedMethods,
 	portalCheckoutPlanLabel,
 	portalCountNote,
 	portalCurrentPlanId,
@@ -374,5 +376,44 @@ describe("revealPortalNavItem", () => {
 		const fits = { scrollLeft: 0, scrollWidth: 300, clientWidth: 300 };
 		revealPortalNavItem(fits, item(400));
 		expect(fits.scrollLeft).toBe(0);
+	});
+});
+
+describe("portalBalanceLines and portalChargeableSavedMethods", () => {
+	it("formats one line per currency and never sums across currencies", () => {
+		expect(portalBalanceLines({ KES: 150_000, USD: 2_500 })).toEqual([
+			{ currency: "KES", amount: 150_000, formatted: "KES 1,500.00" },
+			{ currency: "USD", amount: 2_500, formatted: "USD 25.00" },
+		]);
+		expect(
+			portalBalanceLines([
+				{ currency: "KES", amount: 0 },
+				{ currency: "USD", amount: 500 },
+			]),
+		).toEqual([
+			{ currency: "KES", amount: 0, formatted: "KES 0.00" },
+			{ currency: "USD", amount: 500, formatted: "USD 5.00" },
+		]);
+	});
+
+	it("returns chargeable saved methods with the default first and skips non-chargeable ones", () => {
+		const methods = portalChargeableSavedMethods([
+			{ id: "pm_2", label: "Airtel", detail: "0733•••111" },
+			{ id: "pm_non", label: "Wallet", chargeable: false },
+			{
+				id: "pm_1",
+				label: "M-Pesa",
+				detail: "+254 •••• 678",
+				isDefault: true,
+			},
+		]);
+		expect(methods.map((method) => method.id)).toEqual(["pm_1", "pm_2"]);
+		expect(methods[0]).toEqual({
+			id: "pm_1",
+			label: "M-Pesa",
+			detail: "+254 •••• 678",
+			icon: undefined,
+			currency: undefined,
+		});
 	});
 });

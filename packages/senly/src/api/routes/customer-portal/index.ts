@@ -38,15 +38,13 @@ import {
 } from "@/core/customer-portal/session";
 import {
 	type CustomerPortalInvoiceListRequest,
-	type CustomerPortalInvoicePayRequest,
 	type CustomerPortalPaymentMethodCreateRequest,
 	type CustomerPortalSessionCreateRequest,
 	type CustomerPortalSessionListRequest,
 	type CustomerPortalSessionRevokeAllRequest,
 	customerPortalInvoiceListRequestSchema,
-	customerPortalInvoicePayRequestSchema,
+	customerPortalInvoicePayResponseSchema,
 	customerPortalInvoiceRequestSchema,
-	customerPortalPaymentAttemptResponseSchema,
 	customerPortalPaymentMethodConfirmationResponseSchema,
 	customerPortalPaymentMethodCreateRequestSchema,
 	customerPortalPaymentMethodRequestSchema,
@@ -316,7 +314,7 @@ export const retrieveCustomerPortal = (rateLimiter: RateLimiters) =>
 					summary: "Retrieve the customer portal summary",
 					tags: [TAG],
 					description:
-						"Retrieve the customer's name, masked phone, default M-PESA number, open invoice count, amount due and credit balance.",
+						"Retrieve the customer's name, masked phone, default payment method, open invoice count, per-currency amounts due and per-currency credit balances.",
 					parameters: [tokenParameter],
 					responses: {
 						"200": {
@@ -420,58 +418,38 @@ export const payCustomerPortalInvoice = (rateLimiter: RateLimiters) =>
 			operationId: "payCustomerPortalInvoice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			params: customerPortalInvoiceRequestSchema,
-			body: customerPortalInvoicePayRequestSchema,
 			metadata: {
 				public: true,
-				$Infer: { body: {} as CustomerPortalInvoicePayRequest },
 				openapi: openapi({
-					summary: "Pay an invoice from the portal",
+					summary: "Start checkout for an invoice from the portal",
 					tags: [TAG],
 					description:
-						"Send an M-PESA STK push for the amount due on one of the customer's open or uncollectible invoices. phone_number defaults to the customer's default M-PESA number, then the customer's phone. The invoice shows PAID in GET /customer_portal/:token/invoices once the payment completes.",
+						"Return the pay token and pay URL for one of the session customer's open or uncollectible finalized invoices. Refuses draft, paid, void, zero-due, or other customers' invoices.",
 					parameters: [tokenParameter],
 					responses: {
-						"202": {
-							description: "STK push sent",
+						"200": {
+							description: "Invoice pay token returned",
 							headers: { ...commonHeaders },
-							content: inline(customerPortalPaymentAttemptResponseSchema),
+							content: inline(customerPortalInvoicePayResponseSchema),
 						},
-						"400": errorResponse(
-							"No usable phone number, the invoice has nothing due, or M-PESA is inactive on this server",
-							[
-								"PHONE_NUMBER_REQUIRED",
-								"INVALID_PHONE_NUMBER",
-								"INVOICE_NOT_PAYABLE",
-								"PAYMENT_METHOD_INACTIVE",
-							],
-						),
 						...tokenErrors,
 						"404": errorResponse(
 							"No portal session matches this token, or the invoice belongs to another customer",
 							["CUSTOMER_PORTAL_SESSION_NOT_FOUND", "INVOICE_NOT_FOUND"],
 						),
 						"409": errorResponse(
-							"The invoice is paid, void or a draft, or a prompt for it is waiting on another phone",
-							[
-								"INVOICE_NOT_PAYABLE",
-								"PAYMENT_IN_PROGRESS",
-								"PAYMENT_INTENT_ALREADY_PROCESSING",
-							],
+							"The invoice is paid, void, a draft, or has nothing due",
+							["INVOICE_NOT_PAYABLE"],
 						),
-						"410": errorResponse("The invoice left OPEN during the request", [
-							"PAYMENT_LINK_UNAVAILABLE",
-						]),
-						"429": paymentPromptLimitResponse,
 					},
 				}),
 			},
 		},
 		async (ctx) => {
 			const portal = await requirePortalSession(ctx, ctx.params.token);
-			return ctx.json(
-				await payPortalInvoice(ctx, portal, ctx.params.id, ctx.body),
-				{ status: 202 },
-			);
+			return ctx.json(await payPortalInvoice(ctx, portal, ctx.params.id), {
+				status: 200,
+			});
 		},
 	);
 
