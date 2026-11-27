@@ -13,7 +13,15 @@ import {
 	PaymentIntentStatus,
 	RefundStatus,
 } from "@senly/shared";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 
 import { router } from "@/core/api";
 import { runWithTransaction } from "@/core/context";
@@ -196,10 +204,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let seq = 0;
 
 		beforeAll(async () => {
+			vi.stubEnv("SENLY_WEBHOOK_SECRET", TEST_SECRET);
 			db = await createTestDatabase();
 		}, 120_000);
 
 		afterAll(async () => {
+			vi.unstubAllEnvs();
 			await db?.teardown();
 		}, 60_000);
 
@@ -391,7 +401,6 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				db.adapter,
 				partialFake<SenlyOptions>({
 					version: "2026-11-26",
-					secret: TEST_SECRET,
 					baseURL: "http://localhost:3000",
 					redis: fakeRedis(),
 					tax: { vatBasis: "accrual" },
@@ -823,7 +832,6 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				db.adapter,
 				partialFake<SenlyOptions>({
 					version: "2026-11-26",
-					secret: TEST_SECRET,
 					baseURL: "http://localhost:3000",
 					redis: fakeRedis(),
 					tax: { vatBasis: "cash" },
@@ -841,7 +849,6 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				db.adapter,
 				partialFake<SenlyOptions>({
 					version: "2026-11-26",
-					secret: TEST_SECRET,
 					baseURL: "http://localhost:3000",
 					redis: fakeRedis(),
 					tax: { vatBasis: "accrual" },
@@ -904,7 +911,6 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				db.adapter,
 				partialFake<SenlyOptions>({
 					version: "2026-11-26",
-					secret: TEST_SECRET,
 					baseURL: "http://localhost:3000",
 					redis: fakeRedis(),
 					tax: { vatBasis: "cash" },
@@ -950,7 +956,6 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				db.adapter,
 				partialFake<SenlyOptions>({
 					version: "2026-11-26",
-					secret: TEST_SECRET,
 					baseURL: "http://localhost:3000",
 					redis: fakeRedis(),
 					tax: { vatBasis: "accrual" },
@@ -1057,7 +1062,6 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				db.adapter,
 				partialFake<SenlyOptions>({
 					version: "2026-11-26",
-					secret: TEST_SECRET,
 					baseURL: "http://localhost:3000",
 					redis: fakeRedis(),
 				}),
@@ -1091,7 +1095,6 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				db.adapter,
 				partialFake<SenlyOptions>({
 					version: "2026-11-26",
-					secret: TEST_SECRET,
 					baseURL: "http://localhost:3000",
 					redis: fakeRedis(),
 				}),

@@ -15,7 +15,6 @@ const failedStart = (baseURL: string) => {
 		{
 			database: {},
 			redis: {},
-			secret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
 			baseURL,
 			trustedIpHeaders: ["x-real-ip"],
 		} as unknown as SenlyOptions,
@@ -30,6 +29,10 @@ const request = () =>
 
 describe("requests after Senly failed to start", () => {
 	beforeEach(() => {
+		vi.stubEnv(
+			"SENLY_WEBHOOK_SECRET",
+			"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
+		);
 		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
 		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600123");

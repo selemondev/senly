@@ -299,7 +299,7 @@ export const initSenly = <Options extends SenlyOptions>(
 		providerEnvironment: EnvSnapshot,
 	) => Promise<PaymentContext<Options>>,
 ): Payment<Options> => {
-	const { secretOption } = guardSenlyOptions(options);
+	guardSenlyOptions(options);
 	assertSupportedApiVersion(options.version);
 	if (options.testClocks && !isDevelopment()) {
 		throw new TestClocksNotAllowedInProductionError(
@@ -340,38 +340,23 @@ export const initSenly = <Options extends SenlyOptions>(
 	}
 
 	const environmentSecret = getEnvVar("SENLY_WEBHOOK_SECRET");
-	if (!environmentSecret && !options.secret) {
+	if (!environmentSecret) {
 		throw new SenlyError(
-			"Webhook Secret is required. Provide a secret for signing webhook secrets",
+			"Webhook Secret is required. Set SENLY_WEBHOOK_SECRET in the environment.",
 		);
 	}
 
-	if (environmentSecret && options.secret) {
-		throw new SenlyError(
-			"Both 'SENLY_WEBHOOK_SECRET' env variable and 'secret' option are set. Please use only one to avoid conflicts.",
-		);
-	}
-
-	const secretProblem = findWebhookSecretProblem(
-		options.secret ?? environmentSecret ?? "",
-	);
+	const secretProblem = findWebhookSecretProblem(environmentSecret);
 	if (secretProblem !== undefined) {
 		throw new InvalidInstanceWebhookSecretError({
-			source: options.secret === undefined ? "SENLY_WEBHOOK_SECRET" : "secret",
+			source: "SENLY_WEBHOOK_SECRET",
 			problem: secretProblem,
 		});
-	}
-	if (secretOption) {
-		logStartupWarning(
-			logger,
-			"The secret option in createSenly is deprecated. Set SENLY_WEBHOOK_SECRET in the environment and remove secret from createSenly.",
-			{ action: "security.options.secret_in_code", outcome: "degraded" },
-		);
 	}
 
 	const providerEnvironment = readProviderEnvironment();
 	registerInstanceSecrets(
-		options.secret ?? environmentSecret ?? "",
+		environmentSecret,
 		providerEnvironment,
 		PROVIDER_CATALOG,
 	);

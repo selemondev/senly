@@ -691,13 +691,13 @@ describe.skipIf(writeSkip !== null)(
 
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
+			process.env.SENLY_WEBHOOK_SECRET =
+				"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
 			client = new Redis({ host: cache.host, port: cache.port });
 
 			senly = createSenly({
 				appName: "studio-retry-test",
 				baseURL: "http://127.0.0.1:4984",
-				secret:
-					"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 				database: kit.pool,
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;

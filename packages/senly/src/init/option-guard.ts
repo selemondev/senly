@@ -11,7 +11,6 @@ const KNOWN_OPTIONS = {
 	trustedOrigins: true,
 	rateLimit: true,
 	version: true,
-	secret: true,
 	logger: true,
 	plugins: true,
 	pluginHookTimeoutMs: true,
@@ -137,10 +136,16 @@ const inspectValue = (
 	}
 };
 
-export const guardSenlyOptions = (options: SenlyOptions) => {
+export const guardSenlyOptions = (options: SenlyOptions): void => {
 	const seen = new WeakSet<object>([options]);
-	let secretOption = false;
 	for (const [key, value] of Object.entries(options)) {
+		if (key === "secret") {
+			throw new SecretInOptionsError({
+				path: key,
+				reason: "secret_name",
+				env: "SENLY_WEBHOOK_SECRET",
+			});
+		}
 		if (key === "daraja") {
 			throw new SecretInOptionsError({
 				path: key,
@@ -160,12 +165,7 @@ export const guardSenlyOptions = (options: SenlyOptions) => {
 				env: secretName ? envNameFor([key]) : null,
 			});
 		}
-		if (key === "secret") {
-			secretOption = value !== undefined;
-			continue;
-		}
 		if (Object.hasOwn(MERCHANT_BUILT_OPTIONS, key)) continue;
 		inspectValue(value, { display: key, names: [key] }, seen);
 	}
-	return { secretOption };
 };

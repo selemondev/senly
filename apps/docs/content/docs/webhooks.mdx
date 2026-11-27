@@ -38,7 +38,7 @@ Every new endpoint signs its deliveries with a secret of its own, and a receiver
 
 An endpoint created before this default has no secret of its own. It keeps signing with `SENLY_WEBHOOK_SECRET` from `.env` and shows `shared_secret: true` until `POST /webhook-endpoints/:id/rotate_secret` gives it one. Receivers of such an endpoint verify with `SENLY_WEBHOOK_SECRET`; the rotation signs with both secrets for the overlap window.
 
-`SENLY_WEBHOOK_SECRET`, or the `secret` option in `createSenly`, is base64 or base64url of 24 to 64 bytes, with or without the `whsec_` prefix. Any other value stops the server at startup with `500 INVALID_INSTANCE_WEBHOOK_SECRET`; the error details name the source in `details.source`.
+`SENLY_WEBHOOK_SECRET` is base64 or base64url of 24 to 64 bytes, with or without the `whsec_` prefix. Any other value stops the server at startup with `500 INVALID_INSTANCE_WEBHOOK_SECRET`; the error details name the source in `details.source`.
 
 The secret of an endpoint comes from one of three sources:
 

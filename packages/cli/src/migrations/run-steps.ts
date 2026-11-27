@@ -317,7 +317,7 @@ export const missingInstanceSecret = (rerun: string): CliError =>
 		reason: "missing_secret",
 		message: "Can't hash payment method payers. No instance secret found.",
 		rows: [
-			["Looked in", "the secret option, SENLY_WEBHOOK_SECRET"],
+			["Looked in", "SENLY_WEBHOOK_SECRET"],
 			["State", "No payer hash was changed."],
 		],
 		fix: {

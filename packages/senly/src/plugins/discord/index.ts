@@ -116,7 +116,7 @@ export const discord = (options: DiscordPluginOptions) => {
 					use: [ctx.rateLimit({ max: 30, window: 60 })],
 				},
 				async ({ query }) => {
-					const secret = ctx.options.secret ?? "";
+					const secret = ctx.secret ?? "";
 					const customerId = await findBenefitPortalCustomerId(
 						{ secret, internalAdapter: ctx.internalAdapter },
 						query.token,
@@ -159,7 +159,7 @@ export const discord = (options: DiscordPluginOptions) => {
 					use: [ctx.rateLimit({ max: 30, window: 60 })],
 				},
 				async ({ query, headers }) => {
-					const secret = ctx.options.secret ?? "";
+					const secret = ctx.secret ?? "";
 					const nowSeconds = Math.floor(realClock.now().getTime() / 1000);
 					const clearNonce = clearOAuthNonceCookie(
 						PROVIDER,
@@ -292,7 +292,7 @@ export const discord = (options: DiscordPluginOptions) => {
 		jobs: () => ({
 			deliver: defineSenlyJob<DiscordJobPayload>({
 				handler: async (payload, jobCtx) => {
-					const secret = jobCtx.options.secret ?? "";
+					const secret = jobCtx.secret ?? "";
 					const benefit = await jobCtx.internalAdapter.findBenefitById(
 						payload.benefitId,
 					);
@@ -525,7 +525,7 @@ export const discord = (options: DiscordPluginOptions) => {
 					"discord plugin requires clientId, clientSecret and botToken.",
 				);
 			}
-			if (!ctx.options.secret) {
+			if (!ctx.secret) {
 				ctx.logger.warn(
 					"discord plugin: no instance secret configured; OAuth state signing and token sealing will fail.",
 				);

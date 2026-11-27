@@ -44,7 +44,6 @@ const startSenly = (
 	const fullOptions = {
 		database: {},
 		redis,
-		secret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
 		trustedIpHeaders: ["x-real-ip"],
 		...options,
 	} as unknown as SenlyOptions;
@@ -116,7 +115,10 @@ describe("callback base URL outside development and test", () => {
 		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600123");
 		vi.stubEnv("DARAJA_PASS_KEY", "pass");
-		vi.stubEnv("SENLY_WEBHOOK_SECRET", undefined);
+		vi.stubEnv(
+			"SENLY_WEBHOOK_SECRET",
+			"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
+		);
 		for (const name of [
 			"TEST",
 			"SENLY_URL",
@@ -138,7 +140,6 @@ describe("callback base URL outside development and test", () => {
 	const options = {
 		database: {},
 		redis: {},
-		secret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
 		trustedIpHeaders: ["x-real-ip"],
 	} as unknown as SenlyOptions;
 
@@ -219,6 +220,10 @@ describe("request body cap", () => {
 
 	beforeEach(() => {
 		process.env.SENLY_STUDIO = "1";
+		vi.stubEnv(
+			"SENLY_WEBHOOK_SECRET",
+			"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
+		);
 	});
 
 	afterEach(() => {

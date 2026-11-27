@@ -472,12 +472,15 @@ describe("doctor", () => {
 		expect(byId(checks, "secret")).toMatchObject({ status: "fail" });
 	});
 
-	it("accepts options.secret without the env variable", async () => {
+	it("fails when options.secret is set even without the env variable", async () => {
 		await billing(`{ secret: "${"s".repeat(64)}" }`);
 
 		const checks = await runChecks({ cwd: dir });
 
-		expect(byId(checks, "secret").status).toBe("pass");
+		expect(byId(checks, "secret")).toMatchObject({
+			status: "fail",
+			message: "The secret option in createSenly was removed",
+		});
 	});
 
 	it("fails the config check and skips what depends on it", async () => {

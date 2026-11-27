@@ -12,3 +12,5 @@ scope.Buffer ??= Buffer;
 scope.process ??= { env: {} };
 scope.process.env.SENLY_STUDIO = "1";
 scope.process.env.NODE_ENV = "development";
+scope.process.env.SENLY_WEBHOOK_SECRET =
+	"senly-studio-docs-demo-secret-not-used-for-anything";

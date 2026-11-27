@@ -218,6 +218,7 @@ export type SenlyPluginContext = {
 	appName: string;
 	baseURL: string;
 	version: string;
+	secret: string;
 	options: SenlyOptions;
 	adapter: DBAdapter;
 	internalAdapter: InternalAdapter;

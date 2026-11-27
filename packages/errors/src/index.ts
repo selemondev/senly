@@ -343,8 +343,16 @@ export type SecretInOptionsReason =
 	| "secret_name"
 	| "url_userinfo";
 
+export type SecretInOptionsDetails = Readonly<{
+	path: string;
+	reason: SecretInOptionsReason;
+	env: string | readonly string[] | null;
+}>;
+
 /** Thrown at startup when createSenly options hold an unknown option, a secret-named key or a URL with credentials. */
 export class SecretInOptionsError extends ApiError {
+	readonly details: SecretInOptionsDetails;
+
 	constructor(input: {
 		path: string;
 		reason: SecretInOptionsReason;
@@ -365,13 +373,19 @@ export class SecretInOptionsError extends ApiError {
 			variables === undefined
 				? `Remove ${input.path} from createSenly`
 				: `Set ${variables} in the environment and remove ${input.path} from createSenly`;
+		const details: SecretInOptionsDetails = Object.freeze({
+			path: input.path,
+			reason: input.reason,
+			env: input.env,
+		});
 		// SAFETY: 500 is a literal HTTP status that better-call's Status union lists.
 		super(
 			`${problem}. ${fix}, then restart the server.`,
 			"SECRET_IN_OPTIONS",
 			500 as Status,
-			{ path: input.path, reason: input.reason, env: input.env },
+			{ ...details },
 		);
+		this.details = details;
 		initializeError(this, "SecretInOptionsError");
 	}
 }

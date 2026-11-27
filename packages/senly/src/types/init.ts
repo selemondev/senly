@@ -43,8 +43,6 @@ export type SenlyOptions = {
 	rateLimit?: RateLimitOptions | undefined;
 
 	version?: ApiVersion;
-	/** Webhook signing secret; defaults to `SENLY_WEBHOOK_SECRET`. */
-	secret?: string | undefined;
 
 	/** Logger options, including a `drain` that receives redacted records. */
 	logger?: LoggerOptions | undefined;

@@ -201,7 +201,7 @@ export const github = (options: GithubPluginOptions) => {
 					use: [ctx.rateLimit({ max: 30, window: 60 })],
 				},
 				async ({ query }) => {
-					const secret = ctx.options.secret ?? "";
+					const secret = ctx.secret ?? "";
 					const customerId = await findBenefitPortalCustomerId(
 						{ secret, internalAdapter: ctx.internalAdapter },
 						query.token,
@@ -243,7 +243,7 @@ export const github = (options: GithubPluginOptions) => {
 					use: [ctx.rateLimit({ max: 30, window: 60 })],
 				},
 				async ({ query, headers }) => {
-					const secret = ctx.options.secret ?? "";
+					const secret = ctx.secret ?? "";
 					const nowSeconds = Math.floor(realClock.now().getTime() / 1000);
 					const clearNonce = clearOAuthNonceCookie(
 						PROVIDER,
@@ -764,7 +764,7 @@ export const github = (options: GithubPluginOptions) => {
 				);
 			}
 			getCredentials();
-			if (!ctx.options.secret) {
+			if (!ctx.secret) {
 				ctx.logger.warn(
 					"github plugin: no instance secret configured; OAuth state signing and token sealing will fail.",
 				);
