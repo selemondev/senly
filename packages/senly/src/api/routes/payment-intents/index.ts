@@ -595,7 +595,7 @@ const revertUnsentConfirmation = (
 						request_id: ctx.context.requestId,
 						idempotency_key: generateEventIdempotencyKey(
 							EventsEnum.PAYMENT_INTENT_UPDATED,
-							reverted.id,
+							`${reverted.id}:reverted:${reverted.latest_attempt?.id ?? ctx.context.requestId}`,
 						),
 					}
 				: null,
@@ -1487,7 +1487,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 							request_id: ctx.context.requestId,
 							idempotency_key: generateEventIdempotencyKey(
 								EventsEnum.PAYMENT_INTENT_UPDATED,
-								id,
+								`${id}:updated:${ctx.context.requestId}`,
 							),
 						}),
 						afterEvent: async ({ event }) => {
@@ -2092,7 +2092,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 							request_id: ctx.context.requestId,
 							idempotency_key: generateEventIdempotencyKey(
 								EventsEnum.PAYMENT_INTENT_UPDATED,
-								id,
+								`${id}:confirmed:${paymentIntent.latest_attempt?.id ?? ctx.context.requestId}`,
 							),
 						}),
 						afterEvent: async ({ result: paymentIntent, event }) => {

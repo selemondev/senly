@@ -730,7 +730,7 @@ describe("neutral payment job handlers", () => {
 		expect(atDeadline.status).toBe("failed_unknown_outcome");
 		expect(harness.attempts.get("pa_abort")?.status).toBe("FAILED");
 		expect(harness.intents.get("pi_abort")?.status).toBe(
-			PaymentIntentStatus.FAILED,
+			PaymentIntentStatus.REQUIRES_CONFIRMATION,
 		);
 	});
 

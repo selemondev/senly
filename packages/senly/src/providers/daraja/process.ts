@@ -471,6 +471,7 @@ export const findStkPromptOwner = async (
 };
 
 const ENDED_UNRECORDED_PROMPT_STATUSES = new Set<string>([
+	PaymentIntentStatus.REQUIRES_CONFIRMATION,
 	PaymentIntentStatus.FAILED,
 	PaymentIntentStatus.CANCELED,
 ]);

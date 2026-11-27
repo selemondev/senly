@@ -736,7 +736,8 @@ export const createPaymentIntentsMethods = (
 			const matching = candidates.filter(
 				(intent) =>
 					intent.status === PaymentIntentStatus.PROCESSING ||
-					((intent.status === PaymentIntentStatus.FAILED ||
+					((intent.status === PaymentIntentStatus.REQUIRES_CONFIRMATION ||
+						intent.status === PaymentIntentStatus.FAILED ||
 						intent.status === PaymentIntentStatus.CANCELED) &&
 						intent.created_at.getTime() >= since.getTime()),
 			);

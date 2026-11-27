@@ -17,7 +17,10 @@ import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { now } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
-import { wasStkPromptSent } from "@/core/payments/attempts/attempt-rounds";
+import {
+	stkAttemptReference,
+	wasStkPromptSent,
+} from "@/core/payments/attempts/attempt-rounds";
 import {
 	enqueueEmail,
 	enqueueInvoiceAutoCharge,
@@ -87,7 +90,24 @@ export const findSentPromptTimes = async (
 	for (const intent of await internalAdapter.findPaymentIntentsByInvoice(
 		invoiceId,
 	)) {
-		if (await wasStkPromptSent(internalAdapter, intent)) {
+		const attempts = await internalAdapter.listPaymentAttemptsForIntent(
+			intent.id,
+		);
+		let countedAttempt = false;
+		for (const attempt of attempts) {
+			if (
+				attempt.flow === "PUSH_PROMPT" &&
+				(attempt.sent_at !== null || stkAttemptReference(attempt) !== null)
+			) {
+				sent.push(attempt.sent_at ?? attempt.created_at);
+				countedAttempt = true;
+			}
+		}
+		if (
+			!countedAttempt &&
+			attempts.length === 0 &&
+			(await wasStkPromptSent(internalAdapter, intent))
+		) {
 			sent.push(new Date(intent.created_at * 1000));
 		}
 	}
@@ -283,6 +303,7 @@ type InvoiceFailureOptions = {
 	requestId: string;
 	error: { code: string; message: string };
 	dunning: DunningPolicy;
+	attemptId?: string | null;
 };
 
 const recordInvoiceChargeFailure = async (
@@ -484,12 +505,18 @@ export const recordInvoicePaymentFailure = async (
 	) {
 		return null;
 	}
+	const attemptKey = options.attemptId ?? paymentIntent.latest_attempt?.id;
+	const spentAttempt = options.attemptId
+		? ((await internalAdapter.findPaymentAttempt?.(options.attemptId))
+				?.dunning_attempt ??
+			(await internalAdapter.findPaymentIntentDunningAttempt(paymentIntent.id)))
+		: await internalAdapter.findPaymentIntentDunningAttempt(paymentIntent.id);
 	return recordInvoiceChargeFailure(internalAdapter, found, options, {
-		spentAttempt: await internalAdapter.findPaymentIntentDunningAttempt(
-			paymentIntent.id,
-		),
+		spentAttempt,
 		claimAttempt: false,
-		failureKey: stripPrefix(paymentIntent.id),
+		failureKey: attemptKey
+			? `${stripPrefix(paymentIntent.id)}:${stripPrefix(attemptKey)}`
+			: `${stripPrefix(paymentIntent.id)}:${options.requestId}`,
 	});
 };
 

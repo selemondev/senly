@@ -15,6 +15,7 @@ const PI_EVENTS = [
 	{ type: "UPDATE" },
 	{ type: "PAYMENT_SUCCEEDED" },
 	{ type: "PAYMENT_FAILED" },
+	{ type: "ATTEMPT_FAILED" },
 	{ type: "INITIATION_UNSENT" },
 ] as const;
 

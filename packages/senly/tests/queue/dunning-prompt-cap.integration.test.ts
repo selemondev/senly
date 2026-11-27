@@ -201,12 +201,15 @@ describe.skipIf(skip !== null)(
 		};
 
 		const failProviderSide = async (intentId: string) => {
-			const attempt = (
-				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
-			).get(intentId);
+			const attempts =
+				await kit.internalAdapter.listPaymentAttemptsForIntent(intentId);
+			const attempt = attempts.at(-1);
+			const refKey = attempt ? stripPrefix(attempt.id) : intentId;
+			const checkoutRequestId =
+				attempt?.provider_reference ?? `ws_CO_${refKey}`;
 			if (!attempt?.provider_reference) {
 				await kit.internalAdapter.updatePaymentIntent(intentId, {
-					provider_transaction_id: `ws_CO_${intentId}`,
+					provider_transaction_id: checkoutRequestId,
 				});
 			}
 			await handlePaymentCallbackDurable(
@@ -214,9 +217,9 @@ describe.skipIf(skip !== null)(
 					provider: "DARAJA",
 					provider_account_id: "600000",
 					payment_intent_id: intentId,
-					provider_transaction_id: `ws_CO_${intentId}`,
-					provider_event_id: `EVT_${intentId}`,
-					provider_event_payload_hash: `hash_${intentId}`,
+					provider_transaction_id: checkoutRequestId,
+					provider_event_id: `EVT_${refKey}`,
+					provider_event_payload_hash: `hash_${refKey}`,
 					result_code: PROVIDER_FAILURE_RESULT_CODE,
 					result_description: "The transaction is being processed",
 					amount: AMOUNT,
@@ -403,8 +406,19 @@ describe.skipIf(skip !== null)(
 				SubscriptionStatus.UNPAID,
 			);
 
-			const { rows: intents } = await kit.pool.query<{ created_at: Date }>(
-				"select created_at from payment_intents where invoice_id = $1 order by created_at",
+			const { rows: intents } = await kit.pool.query<{
+				id: string;
+				status: string;
+			}>(
+				"select id, status from payment_intents where invoice_id = $1 order by created_at",
+				[seeded.invoiceId],
+			);
+			const { rows: attempts } = await kit.pool.query<{ created_at: Date }>(
+				`select pa.created_at
+				   from payment_attempts pa
+				   join payment_intents pi on pi.id = pa.payment_intent_id
+				  where pi.invoice_id = $1
+				  order by pa.created_at`,
 				[seeded.invoiceId],
 			);
 			const { rows: events } = await kit.pool.query<{ created_at: Date }>(
@@ -422,13 +436,15 @@ describe.skipIf(skip !== null)(
 					MAX_DUNNING_PROMPTS_PER_DAY,
 				]),
 			);
-			expect(perDay(intents.map((row) => row.created_at))).toEqual(
+			expect(intents).toHaveLength(1);
+			expect(intents[0]?.status).toBe(PaymentIntentStatus.FAILED);
+			expect(perDay(attempts.map((row) => row.created_at))).toEqual(
 				expectedPerDay,
 			);
 			expect(perDay(events.map((row) => row.created_at))).toEqual(
 				expectedPerDay,
 			);
-			expect(intents).toHaveLength(EPISODE_DAYS * MAX_DUNNING_PROMPTS_PER_DAY);
+			expect(attempts).toHaveLength(EPISODE_DAYS * MAX_DUNNING_PROMPTS_PER_DAY);
 			expect(events).toHaveLength(EPISODE_DAYS * MAX_DUNNING_PROMPTS_PER_DAY);
 			expect(emails).toHaveLength(EPISODE_DAYS * MAX_DUNNING_PROMPTS_PER_DAY);
 		});

@@ -17,6 +17,7 @@ import {
 	type Currency,
 	EventsEnum,
 	parseCurrency,
+	PaymentIntentStatus,
 	Price,
 	SubscriptionStatus,
 } from "@senly/shared";
@@ -91,6 +92,12 @@ import {
 	readIdempotencyKey,
 	settleIdempotencyFailure,
 } from "@/core/idempotency";
+import {
+	type CanceledInvoicePaymentIntent,
+	cancelUnsentPaymentIntentInTransaction,
+	IN_FLIGHT_PAYMENT_INTENT_STATUSES,
+	runCanceledInvoicePaymentIntentEffects,
+} from "@/core/invoices/void-invoice";
 import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
@@ -502,7 +509,13 @@ const findPublicPayment = async (
 	if (!paymentIntentId) return null;
 	const intent = await internalAdapter.findPaymentIntentById(paymentIntentId);
 	if (!intent) return null;
-	if (!RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status)) {
+	const hasFailedAttempt =
+		intent.status === PaymentIntentStatus.REQUIRES_CONFIRMATION &&
+		intent.latest_attempt?.status === "FAILED";
+	if (
+		!RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status) &&
+		!hasFailedAttempt
+	) {
 		return { status: intent.status, failure_code: null, failure_message: null };
 	}
 	const failureCode = intent.latest_attempt?.last_error?.code ?? null;
@@ -510,7 +523,7 @@ const findPublicPayment = async (
 		(await internalAdapter.findPaymentIntentPayer(intent.id))?.provider ??
 		"DARAJA";
 	return {
-		status: intent.status,
+		status: hasFailedAttempt ? PaymentIntentStatus.FAILED : intent.status,
 		failure_code: failureCode,
 		failure_message:
 			failureCode === null
@@ -1647,6 +1660,8 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 									kind: "charge";
 									paymentIntent: typeof createdPaymentIntent;
 									route: PaymentRoute;
+									created: boolean;
+									superseded: CanceledInvoicePaymentIntent[];
 							  };
 						let charge: SubscriptionCharge;
 						try {
@@ -1684,11 +1699,106 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 													),
 											};
 										}
+										await internalAdapter.lockInvoiceWithOwners(invoice.id);
 										const invoiceCurrency = parseCurrency(invoice.currency);
 										const route = await confirmRoute(
 											invoice.amount_due,
 											invoiceCurrency,
 										);
+										const invoiceIntents =
+											await internalAdapter.findPaymentIntentsByInvoice(
+												invoice.id,
+											);
+										if (
+											invoiceIntents.some((candidate) =>
+												IN_FLIGHT_PAYMENT_INTENT_STATUSES.includes(
+													candidate.status,
+												),
+											)
+										) {
+											throw new PaymentAttemptSuperseded();
+										}
+										const openIntents = invoiceIntents.filter(
+											(candidate) =>
+												candidate.status ===
+												PaymentIntentStatus.REQUIRES_CONFIRMATION,
+										);
+										let reusable: (typeof openIntents)[number] | undefined;
+										const superseded: CanceledInvoicePaymentIntent[] = [];
+										for (const candidate of openIntents) {
+											if (
+												!reusable &&
+												candidate.amount === invoice.amount_due &&
+												candidate.currency === invoiceCurrency
+											) {
+												reusable = candidate;
+												continue;
+											}
+											const canceled =
+												await cancelUnsentPaymentIntentInTransaction(
+													ctx.context,
+													candidate,
+													{
+														apiVersion: ctx.context.version,
+														requestId: writer.requestId,
+														audit: {
+															actor_type: AuditActor.API,
+															metadata: { request_id: writer.requestId },
+														},
+													},
+													"payment_superseded",
+												);
+											if (!canceled) throw new PaymentAttemptSuperseded();
+											superseded.push(canceled);
+										}
+										const chargedTax = Math.min(
+											invoice.tax,
+											invoice.amount_due,
+										);
+										if (reusable) {
+											await internalAdapter.updatePaymentIntent(reusable.id, {
+												phone_number: phoneNumber,
+											});
+											if (session.payment_intent_id !== reusable.id) {
+												const linked =
+													await internalAdapter.linkCheckoutSessionPaymentIntent(
+														session.id,
+														session.payment_intent_id,
+														session.discounts.map((entry) => entry.discount_id),
+														reusable.id,
+														{
+															payment_intent_id: reusable.id,
+															net_amount: invoice.amount_due - chargedTax,
+															tax_amount: chargedTax,
+															discount_amount: invoice.discount,
+														},
+													);
+												if (!linked) throw new PaymentAttemptSuperseded();
+											} else {
+												const currentSession =
+													await internalAdapter.findCheckoutSessionById(
+														session.id,
+													);
+												if (
+													currentSession?.status !==
+														CheckoutSessionStatus.OPEN ||
+													discountStackKey(currentSession) !==
+														discountStackKey(session)
+												) {
+													throw new PaymentAttemptSuperseded();
+												}
+											}
+											return {
+												kind: "charge",
+												route,
+												created: false,
+												superseded,
+												paymentIntent:
+													(await internalAdapter.findPaymentIntentById(
+														reusable.id,
+													)) ?? reusable,
+											};
+										}
 										const paymentIntent =
 											await internalAdapter.createPaymentIntent({
 												amount: invoice.amount_due,
@@ -1710,10 +1820,6 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 												subscription_id: stripPrefix(startedSubscriptionId),
 											},
 										);
-										const chargedTax = Math.min(
-											invoice.tax,
-											invoice.amount_due,
-										);
 										const linked =
 											await internalAdapter.linkCheckoutSessionPaymentIntent(
 												session.id,
@@ -1731,6 +1837,8 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 										return {
 											kind: "charge",
 											route,
+											created: true,
+											superseded,
 											paymentIntent:
 												(await internalAdapter.findPaymentIntentById(
 													paymentIntent.id,
@@ -1739,18 +1847,20 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 									},
 									event: (outcome) =>
 										outcome.kind === "charge"
-											? {
-													type: EventsEnum.PAYMENT_INTENT_CREATED,
-													data: { payment_intent: outcome.paymentIntent },
-													object_type: "payment_intent",
-													object_id: outcome.paymentIntent.id,
-													api_version: ctx.context.version,
-													request_id: ctx.context.requestId,
-													idempotency_key: generateEventIdempotencyKey(
-														EventsEnum.PAYMENT_INTENT_CREATED,
-														outcome.paymentIntent.id,
-													),
-												}
+											? outcome.created
+												? {
+														type: EventsEnum.PAYMENT_INTENT_CREATED,
+														data: { payment_intent: outcome.paymentIntent },
+														object_type: "payment_intent",
+														object_id: outcome.paymentIntent.id,
+														api_version: ctx.context.version,
+														request_id: ctx.context.requestId,
+														idempotency_key: generateEventIdempotencyKey(
+															EventsEnum.PAYMENT_INTENT_CREATED,
+															outcome.paymentIntent.id,
+														),
+													}
+												: null
 											: outcome.session
 												? {
 														type: EventsEnum.CHECKOUT_SESSION_COMPLETED,
@@ -1768,6 +1878,13 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								},
 							);
 							charge = result;
+							if (result.kind === "charge" && result.superseded.length > 0) {
+								await runCanceledInvoicePaymentIntentEffects(
+									ctx.context,
+									result.superseded,
+									"payment_superseded",
+								);
+							}
 							if (result.kind === "complete") {
 								if (!result.session) {
 									throw closedSessionRefusal(
@@ -1922,6 +2039,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							execute: async () => {
 								const confirmed = await internalAdapter.confirmPaymentIntent(
 									createdPaymentIntent.id,
+									{ phone_number: phoneNumber },
 								);
 
 								if (!confirmed) {
@@ -1946,7 +2064,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								request_id: ctx.context.requestId,
 								idempotency_key: generateEventIdempotencyKey(
 									EventsEnum.PAYMENT_INTENT_UPDATED,
-									`${paymentIntent.id}:confirmed`,
+									`${paymentIntent.id}:confirmed:${paymentIntent.latest_attempt?.id ?? ctx.context.requestId}`,
 								),
 							}),
 							afterEvent: async ({ result: paymentIntent, event }) => {

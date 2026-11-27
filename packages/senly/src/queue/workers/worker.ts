@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import {
 	ApiError,
 	paymentErrorFor,
@@ -30,13 +32,13 @@ import {
 	formatMoney,
 	InvoiceStatus,
 	money,
+	parseCurrency,
 	PaymentIntentStatus,
 	ProrationBehavior,
 	ProviderCallbackOutcome,
 	RefundStatus,
 	SubscriptionStatus,
 	TrialMissingPaymentMethod,
-	toKenyanPhoneNumber,
 	Transaction,
 	TransactionStatus,
 } from "@senly/shared";
@@ -134,24 +136,27 @@ import {
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
+import { toBaseUnits } from "@/core/payments/asset-amount";
 import {
 	closeLiveAttempts,
 	currentPromptRound,
 	failStkAttempt,
 	hasPromptSendClaim,
+	isLivePaymentAttempt,
 	isUnsentPaymentIntent,
 	markStkAttemptOutcomeUnknown,
 	noteLiveStkAttempt,
+	type PreparedAttemptData,
 	readAttemptRound,
 	recordStkAttemptPrompt,
 	releaseStkAttempt,
 	settleStkAttempt,
 	stkAttemptAccount,
+	stkAttemptReference,
 	stkSendPhase,
 	type StkSendPhase,
 } from "@/core/payments/attempts/attempt-rounds";
 import { readIntentProviderState } from "@/core/payments/attempts/intent-provider-state";
-import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import { postPaymentCapture } from "@/core/payments/capture";
@@ -167,9 +172,14 @@ import {
 	isOnAmountStep,
 	providerAmountStep,
 	quantizeToAmountStep,
+	refuseUnchargeableAmount,
 	stepUnitsToMinorUnits,
 } from "@/core/payments/money-scale";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
+import type {
+	PaymentRoute,
+	PaymentSelection,
+} from "@/core/payments/payment-method-router";
 import { isClaimableReceipt } from "@/core/payments/payment-receipt-state";
 import {
 	adoptReceiptAsTransactionReference,
@@ -252,6 +262,7 @@ import {
 import { verifyStkReceipt } from "@/core/payments/stk-receipt-verification";
 import { flagStkReconciliation } from "@/core/payments/stk-reconciliation";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
+import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import {
 	DARAJA_NETWORK_ID,
 	DARAJA_PROVIDER_ID,
@@ -418,8 +429,11 @@ const INITIATION_UNSENT_SOURCES = paymentIntentLifecycle.sources({
 const PAYMENT_SUCCEEDED_SOURCES = paymentIntentLifecycle.sources({
 	type: "PAYMENT_SUCCEEDED",
 });
-const PAYMENT_FAILED_SOURCES = paymentIntentLifecycle.sources({
-	type: "PAYMENT_FAILED",
+export const DUNNING_EXHAUSTED_FAILABLE_STATUSES: PaymentIntentStatus[] = [
+	PaymentIntentStatus.REQUIRES_CONFIRMATION,
+];
+const ATTEMPT_FAILED_SOURCES = paymentIntentLifecycle.sources({
+	type: "ATTEMPT_FAILED",
 });
 
 const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
@@ -817,7 +831,7 @@ const requireCustomer = async (
 	return customer;
 };
 
-const findChargePhone = async (
+const resolveAutoChargeMethod = async (
 	internalAdapter: InternalAdapter,
 	invoice: InvoiceResponse,
 	customer: CustomerResponse,
@@ -826,18 +840,139 @@ const findChargePhone = async (
 		? ((await internalAdapter.findSubscriptionById(invoice.subscription_id))
 				?.payment_method_id ?? null)
 		: invoice.payment_method_id;
-	for (const methodId of [ownMethodId, customer.default_payment_method]) {
-		if (!methodId) continue;
-		const method = await internalAdapter.findPaymentMethodPayer(methodId);
-		if (
-			method &&
-			method.customer_id === customer.id &&
-			method.payer?.type === "phone"
-		) {
-			return method.payer.value || null;
+	if (ownMethodId) {
+		const own = await internalAdapter.findPaymentMethodPayer(ownMethodId);
+		if (own && own.customer_id === customer.id) {
+			return own;
+		}
+	}
+	if (customer.default_payment_method) {
+		const fallback = await internalAdapter.findPaymentMethodPayer(
+			customer.default_payment_method,
+		);
+		if (fallback && fallback.customer_id === customer.id) {
+			return fallback;
 		}
 	}
 	return null;
+};
+
+const resolveAutoChargeRoute = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	invoice: InvoiceResponse,
+	customer: CustomerResponse,
+): Promise<
+	{ kind: "no_payment_method" } | { kind: "routed"; route: PaymentRoute }
+> => {
+	const method = await resolveAutoChargeMethod(
+		internalAdapter,
+		invoice,
+		customer,
+	);
+	if (!method || !method.payer || !method.payer.value) {
+		return { kind: "no_payment_method" };
+	}
+	if (!context.paymentRegistry.has(method.provider, invoice.test_clock_id)) {
+		const refusal = context.paymentRegistry.refusal(
+			method.provider,
+			"operator",
+		);
+		throw Object.assign(unrecoverableError(refusal.message), {
+			cause: refusal,
+			errorCode: refusal.errorCode,
+		});
+	}
+	const providerAdapter = context.paymentRegistry.adapter(
+		method.provider,
+		invoice.test_clock_id,
+	);
+	const match = providerAdapter
+		.describe()
+		.networks.filter(
+			(candidate) =>
+				candidate.flow === "PUSH_PROMPT" &&
+				candidate.payer.type === method.payer?.type,
+		)
+		.flatMap((candidate) => {
+			const asset = candidate.assets.find(
+				(item) => item.unit === invoice.currency,
+			);
+			return asset ? [{ network: candidate, asset }] : [];
+		})[0];
+	if (!match) {
+		return { kind: "no_payment_method" };
+	}
+	const selection: PaymentSelection = {
+		type: match.network.methodType,
+		network: match.network.id,
+		asset: match.asset.id,
+		payer: method.payer.value,
+		channel: "checkout",
+	};
+	const route = context.paymentRegistry.router().route(selection, {
+		currency: invoice.currency,
+		testClock: Boolean(invoice.test_clock_id),
+	});
+	refuseUnchargeableAmount(invoice.amount_due, route.asset);
+	return { kind: "routed", route };
+};
+
+const prepareAutoChargeAttempt = (
+	route: PaymentRoute,
+	intent: Pick<PaymentIntentResponse, "id" | "amount" | "currency">,
+): PreparedAttemptData => {
+	let prepared: {
+		amount: bigint;
+		account: string;
+		nextAction: PreparedAttemptData["next_action"];
+	} | null = null;
+	if (route.adapter.collect) {
+		const outcome = route.adapter.collect.prepare({
+			reference: intent.id,
+			network: route.network.id,
+			assetId: route.asset.id,
+			payer: route.payer,
+			expectedAmount: toBaseUnits(
+				money(intent.amount, parseCurrency(intent.currency)),
+				route.asset,
+			),
+			offset: 0n,
+			entropy: randomBytes(16),
+		});
+		if (outcome.kind === "refused") {
+			throw new ApiError(
+				`Payment could not be prepared on ${route.network.name}`,
+				outcome.code,
+				400,
+				{ network: route.network.id, asset: route.asset.id },
+			);
+		}
+		prepared = {
+			amount: outcome.amount,
+			account: outcome.account,
+			nextAction: outcome.nextAction,
+		};
+	}
+	return {
+		provider: route.provider,
+		network: route.network.id,
+		flow: route.flow,
+		asset_id: route.asset.id,
+		asset_symbol: route.asset.symbol,
+		asset_decimals: route.asset.decimals,
+		asset_unit: route.asset.unit,
+		asset_amount: prepared?.amount ?? BigInt(intent.amount),
+		account: prepared?.account ?? "",
+		payer_type:
+			route.payer !== null &&
+			(route.network.payer.type === "phone" ||
+				route.network.payer.type === "address")
+				? route.network.payer.type
+				: null,
+		payer_identifier: route.payer,
+		next_action: prepared?.nextAction ?? null,
+	};
 };
 
 const isCollectionSuspended = async (
@@ -3182,16 +3317,42 @@ const settlePaymentCallback = async (
 								status: ProviderEventRecordStatus.PROCESSING,
 							});
 
-						let transitioned =
-							await internalAdapter.updatePaymentIntentStatusIfCurrent(
-								data.payment_intent_id,
-								PAYMENT_FAILED_SOURCES,
-								{
-									status: PaymentIntentStatus.FAILED,
-								},
-							);
+						const round = await readAttemptRound(
+							internalAdapter,
+							data.payment_intent_id,
+							{ lock: true },
+						);
+						const namedAttempt = data.provider_transaction_id
+							? round.attempts.find(
+									(attempt) =>
+										stkAttemptReference(attempt) ===
+										data.provider_transaction_id,
+								)
+							: undefined;
+						const hasLiveAttempt = round.attempts.some(isLivePaymentAttempt);
+						const staleFailure =
+							(namedAttempt !== undefined &&
+								!isLivePaymentAttempt(namedAttempt)) ||
+							(namedAttempt === undefined &&
+								hasLiveAttempt &&
+								!round.attempts.some(
+									(attempt) =>
+										isLivePaymentAttempt(attempt) &&
+										stkAttemptReference(attempt) === null,
+								));
+
+						let transitioned = staleFailure
+							? null
+							: await internalAdapter.updatePaymentIntentStatusIfCurrent(
+									data.payment_intent_id,
+									ATTEMPT_FAILED_SOURCES,
+									{
+										status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+									},
+								);
 
 						let invoiceFailure: InvoicePaymentFailure | null = null;
+						let attemptId: string | null = null;
 						if (!transitioned) {
 							await internalAdapter.updateProviderEventRecord(
 								providerEvent.id,
@@ -3201,7 +3362,7 @@ const settlePaymentCallback = async (
 								},
 							);
 						} else {
-							await failStkAttempt(
+							const failedAttempt = await failStkAttempt(
 								{ adapter, internalAdapter },
 								transitioned,
 								data.provider_transaction_id,
@@ -3214,12 +3375,15 @@ const settlePaymentCallback = async (
 								(await internalAdapter.findPaymentIntentById(
 									data.payment_intent_id,
 								)) ?? transitioned;
+							attemptId =
+								failedAttempt?.id ?? transitioned.latest_attempt?.id ?? null;
 							invoiceFailure = await recordInvoicePaymentFailure(
 								internalAdapter,
 								transitioned,
 								{
 									apiVersion,
 									requestId: `cb:${data.provider_transaction_id}`,
+									attemptId,
 									error: {
 										code: paymentError.code,
 										message: paymentError.message,
@@ -3233,6 +3397,7 @@ const settlePaymentCallback = async (
 							paymentIntent: transitioned,
 							providerEvent,
 							invoiceFailure,
+							attemptId,
 						};
 					},
 					event: (result) =>
@@ -3249,7 +3414,7 @@ const settlePaymentCallback = async (
 									request_id: `cb:${data.provider_transaction_id}`,
 									idempotency_key: generateEventIdempotencyKey(
 										EventsEnum.PAYMENT_INTENT_FAILED,
-										data.payment_intent_id,
+										`${data.payment_intent_id}:${result.attemptId ?? data.provider_transaction_id}`,
 									),
 								}
 							: null,
@@ -3289,6 +3454,7 @@ const settlePaymentCallback = async (
 							paymentIntent: null,
 							providerEvent: null,
 							invoiceFailure: null,
+							attemptId: null,
 						},
 						event: null,
 					};
@@ -5694,7 +5860,8 @@ const autoChargeInvoice = async (
 	if (
 		data.dunning_attempt !== undefined &&
 		invoice.subscription_id &&
-		paymentIntent?.status !== PaymentIntentStatus.PROCESSING
+		(!paymentIntent ||
+			!IN_FLIGHT_PAYMENT_INTENT_STATUSES.includes(paymentIntent.status))
 	) {
 		const at = now();
 		const state = await resolveInvoiceDunningState(
@@ -5745,13 +5912,53 @@ const autoChargeInvoice = async (
 			throw delayedError();
 		}
 	}
-	if (!context.paymentRegistry.has("DARAJA", invoice.test_clock_id)) {
-		const refusal = context.paymentRegistry.refusal("DARAJA", "operator");
-		throw Object.assign(unrecoverableError(refusal.message), {
-			cause: refusal,
-			errorCode: refusal.errorCode,
-		});
+	if (
+		paymentIntent &&
+		IN_FLIGHT_PAYMENT_INTENT_STATUSES.includes(paymentIntent.status)
+	) {
+		return;
 	}
+
+	const customer = await requireCustomer(internalAdapter, invoice.customer_id);
+	const routed = await resolveAutoChargeRoute(
+		context,
+		internalAdapter,
+		invoice,
+		customer,
+	).catch(async (cause: unknown) => {
+		if (await refusedForAmount(cause)) return null;
+		throw cause;
+	});
+	if (routed === null) return;
+	if (routed.kind === "no_payment_method") {
+		context.logger.warn("Auto-charge refused: no payment method to charge", {
+			code: "NO_PAYMENT_METHOD",
+			invoice_id: invoice.id,
+			customer_id: invoice.customer_id,
+		});
+		const refusal = await runWithTransaction(
+			adapter,
+			() =>
+				recordInvoiceAutoChargeRefusal(internalAdapter, invoice.id, {
+					apiVersion: context.version,
+					requestId: `job:${job.id}`,
+					error: {
+						code: "NO_PAYMENT_METHOD",
+						message: `Customer ${invoice.customer_id} has no payment method to charge for invoice ${invoice.id}`,
+					},
+					dunning: dunningPolicyOf(context),
+				}),
+			{ requireTransaction: true },
+		);
+		await runInvoicePaymentFailureEffects(context, refusal);
+		return;
+	}
+	const paymentRoute = routed.route;
+	const catalogProvider = PROVIDER_CATALOG.some(
+		(entry) => entry.adapterId === paymentRoute.provider,
+	)
+		? paymentRoute.provider
+		: undefined;
 
 	const shouldCreatePaymentIntent =
 		!paymentIntent ||
@@ -5762,61 +5969,6 @@ const autoChargeInvoice = async (
 		].includes(paymentIntent.status as PaymentIntentStatus);
 
 	if (shouldCreatePaymentIntent) {
-		const customer = await requireCustomer(
-			internalAdapter,
-			invoice.customer_id,
-		);
-		const phoneNumber = await findChargePhone(
-			internalAdapter,
-			invoice,
-			customer,
-		);
-		if (!phoneNumber) {
-			context.logger.warn("Auto-charge refused: no payment method to charge", {
-				code: "NO_PAYMENT_METHOD",
-				invoice_id: invoice.id,
-				customer_id: invoice.customer_id,
-			});
-			const refusal = await runWithTransaction(
-				adapter,
-				() =>
-					recordInvoiceAutoChargeRefusal(internalAdapter, invoice.id, {
-						apiVersion: context.version,
-						requestId: `job:${job.id}`,
-						error: {
-							code: "NO_PAYMENT_METHOD",
-							message: `Customer ${invoice.customer_id} has no payment method to charge for invoice ${invoice.id}`,
-						},
-						dunning: dunningPolicyOf(context),
-					}),
-				{ requireTransaction: true },
-			);
-			await runInvoicePaymentFailureEffects(context, refusal);
-			return;
-		}
-		const unchargeable = await resolveConfirm(
-			{ paymentRegistry: context.paymentRegistry, internalAdapter },
-			{
-				intent: {
-					id: null,
-					amount: invoice.amount_due,
-					currency: invoice.currency,
-					test_clock_id: invoice.test_clock_id,
-				},
-				paymentMethod: {
-					provider: "DARAJA",
-					phone: phoneNumber,
-				},
-				audience: "operator",
-			},
-		).then(
-			() => false,
-			async (cause: unknown) => {
-				if (await refusedForAmount(cause)) return true;
-				throw cause;
-			},
-		);
-		if (unchargeable) return;
 		const requestId = `job:${job.id}`;
 		const linked = await atomicStateChange(adapter, internalAdapter, {
 			requireTransaction: true,
@@ -5843,16 +5995,7 @@ const autoChargeInvoice = async (
 				}
 				if (!adopted) {
 					for (const intent of open) {
-						const intentPayer = await internalAdapter.findPaymentIntentPayer(
-							intent.id,
-						);
-						const intentPhone = intentPayer?.phone_number ?? "";
-						if (
-							!adopted &&
-							intent.amount === current.amount_due &&
-							(toKenyanPhoneNumber(intentPhone) ?? intentPhone) ===
-								(toKenyanPhoneNumber(phoneNumber) ?? phoneNumber)
-						) {
+						if (!adopted && intent.amount === current.amount_due) {
 							adopted = intent;
 							continue;
 						}
@@ -5882,9 +6025,9 @@ const autoChargeInvoice = async (
 					(await internalAdapter.createPaymentIntent({
 						amount: current.amount_due,
 						currency: current.currency,
-						phone_number: phoneNumber,
+						phone_number: paymentRoute.payer ?? undefined,
 						customer_id: invoice.customer_id,
-						provider: "DARAJA",
+						provider: catalogProvider,
 						invoice_id: data.invoice_id,
 						subscription_id: invoice.subscription_id ?? undefined,
 						description: `Payment for invoice ${invoice.number}`,
@@ -6002,31 +6145,14 @@ const autoChargeInvoice = async (
 		return;
 	}
 
-	if (paymentIntent.status === PaymentIntentStatus.PROCESSING) {
+	if (IN_FLIGHT_PAYMENT_INTENT_STATUSES.includes(paymentIntent.status)) {
 		return;
 	}
 
 	transitionPaymentIntent(paymentIntent.status as PaymentIntentStatus, {
 		type: "CONFIRM",
 	});
-	const autoChargePayer = await internalAdapter.findPaymentIntentPayer(
-		paymentIntent.id,
-	);
-	const paymentRoute = await resolveConfirm(
-		{ paymentRegistry: context.paymentRegistry, internalAdapter },
-		{
-			intent: paymentIntent,
-			paymentMethod: {
-				provider: autoChargePayer?.provider ?? "DARAJA",
-				phone: autoChargePayer?.phone_number ?? null,
-			},
-			audience: "operator",
-		},
-	).catch(async (cause: unknown) => {
-		if (await refusedForAmount(cause)) return null;
-		throw cause;
-	});
-	if (!paymentRoute) return;
+	const preparedAttempt = prepareAutoChargeAttempt(paymentRoute, paymentIntent);
 
 	const confirmRequestId = `job:${job.id}`;
 	let stoppedPaymentIntent: CanceledInvoicePaymentIntent | null = null;
@@ -6045,6 +6171,7 @@ const autoChargeInvoice = async (
 						dunning_attempt: data.payment_method_changed
 							? undefined
 							: (data.dunning_attempt ?? 1),
+						prepared: preparedAttempt,
 					},
 				);
 				if (!confirmed && shouldCreatePaymentIntent) {
@@ -6103,7 +6230,7 @@ const autoChargeInvoice = async (
 							request_id: `job:${job.id}`,
 							idempotency_key: generateEventIdempotencyKey(
 								EventsEnum.PAYMENT_INTENT_UPDATED,
-								`${paymentIntent.id}:confirmed`,
+								`${paymentIntent.id}:confirmed:${updatedPaymentIntent.latest_attempt?.id ?? job.id}`,
 							),
 						}
 					: null,
@@ -6230,26 +6357,45 @@ const settleExhaustedAutoCharge = async (
 				if (!(await isUnsentPaymentIntent(internalAdapter, linked))) {
 					return null;
 				}
-				const canceled = await cancelUnsentPaymentIntentInTransaction(
-					{ adapter, internalAdapter },
-					linked,
-					{
-						apiVersion: context.version,
-						requestId,
-						audit: {
-							actor_type: AuditActor.SYSTEM,
-							...getWorkerAuditMetadata(requestId),
+				const priorAttempts =
+					await internalAdapter.listPaymentAttemptsForIntent(linked.id);
+				if (priorAttempts.length === 0) {
+					const canceled = await cancelUnsentPaymentIntentInTransaction(
+						{ adapter, internalAdapter },
+						linked,
+						{
+							apiVersion: context.version,
+							requestId,
+							audit: {
+								actor_type: AuditActor.SYSTEM,
+								...getWorkerAuditMetadata(requestId),
+							},
 						},
-					},
-					"payment_initiation_failed",
-				);
-				if (!canceled) return null;
-				const failure = await recordInvoicePaymentFailure(
+						"payment_initiation_failed",
+					);
+					if (!canceled) return null;
+					const failure = await recordInvoicePaymentFailure(
+						internalAdapter,
+						canceled.paymentIntent,
+						failureOptions,
+					);
+					return { canceled, failure };
+				}
+				if (
+					data.payment_method_changed ||
+					!invoice.auto_advance ||
+					invoice.collection_method !== CollectionMethod.CHARGE_AUTOMATICALLY ||
+					invoice.amount_due <= 0
+				) {
+					return null;
+				}
+				const failure = await recordUnstartedInvoiceChargeFailure(
 					internalAdapter,
-					canceled.paymentIntent,
+					invoice,
+					data.dunning_attempt ?? 1,
 					failureOptions,
 				);
-				return { canceled, failure };
+				return { canceled: null, failure };
 			}
 			if (
 				data.payment_method_changed ||
@@ -6394,6 +6540,7 @@ export const runInvoiceDunningAction = async (
 	if (action.kind === "uncollectible") {
 		const requestId = "job:invoice_dunning_sweep";
 		let paymentInFlight = false;
+		const failedIntents: FailedDunningPaymentIntent[] = [];
 		const marked = await atomicStateChange(adapter, internalAdapter, {
 			requireTransaction: true,
 			execute: async () => {
@@ -6409,6 +6556,16 @@ export const runInvoiceDunningAction = async (
 					invoice.id,
 				);
 				if (!uncollectible) return null;
+				const exhaustedIntents = await failInvoiceOpenIntentsInTransaction(
+					{
+						adapter,
+						internalAdapter,
+						paymentRegistry: context.paymentRegistry,
+					},
+					invoice.id,
+					{ apiVersion, requestId },
+				);
+				failedIntents.push(...exhaustedIntents);
 				const before = uncollectible.subscription_id
 					? await internalAdapter.findSubscriptionById(
 							uncollectible.subscription_id,
@@ -6472,6 +6629,8 @@ export const runInvoiceDunningAction = async (
 
 		const marking = marked.result;
 		if (!marking) return "skipped";
+
+		await runDunningFailedIntentEffects(context, failedIntents);
 
 		await runWorkerResourceTransitionEffects({
 			context,
@@ -7644,10 +7803,29 @@ const retrySubscriptionPayment = async (
 			) {
 				return;
 			}
-			await internalAdapter.updateInvoicePaymentAttempt(data.invoice_id, {
-				attempt_count: Math.max(invoice.attempt_count, data.max_attempts),
-				next_payment_attempt: null,
-			});
+			const requestId = `job:${job.id}`;
+			const failedIntents = await runWithTransaction(
+				adapter,
+				async () => {
+					await internalAdapter.lockInvoiceWithOwners(data.invoice_id);
+					const exhausted = await failInvoiceOpenIntentsInTransaction(
+						{
+							adapter,
+							internalAdapter,
+							paymentRegistry: context.paymentRegistry,
+						},
+						data.invoice_id,
+						{ apiVersion, requestId },
+					);
+					await internalAdapter.updateInvoicePaymentAttempt(data.invoice_id, {
+						attempt_count: Math.max(invoice.attempt_count, data.max_attempts),
+						next_payment_attempt: null,
+					});
+					return exhausted;
+				},
+				{ requireTransaction: true },
+			);
+			await runDunningFailedIntentEffects(context, failedIntents);
 			return;
 		}
 		if (endAction === "CANCEL") {
@@ -7667,6 +7845,7 @@ const retrySubscriptionPayment = async (
 			MARK_UNPAID,
 		);
 		const uncollectible: UncollectibleInvoice[] = [];
+		const failedIntents: FailedDunningPaymentIntent[] = [];
 		const subscriptionUpdated = await atomicStateChange(
 			adapter,
 			internalAdapter,
@@ -7687,6 +7866,17 @@ const retrySubscriptionPayment = async (
 							job,
 							unpaid.customer_id,
 						);
+						await internalAdapter.lockInvoiceWithOwners(data.invoice_id);
+						const exhausted = await failInvoiceOpenIntentsInTransaction(
+							{
+								adapter,
+								internalAdapter,
+								paymentRegistry: context.paymentRegistry,
+							},
+							data.invoice_id,
+							{ apiVersion, requestId },
+						);
+						failedIntents.push(...exhausted);
 						const marked = await markInvoiceUncollectibleInTransaction(
 							internalAdapter,
 							data.invoice_id,
@@ -7740,6 +7930,7 @@ const retrySubscriptionPayment = async (
 			before: subscription,
 		});
 
+		await runDunningFailedIntentEffects(context, failedIntents);
 		await runDunningUncollectibleEffects(context, uncollectible);
 
 		await revokeBenefitsForScope(context, {
@@ -7866,6 +8057,117 @@ const retrySubscriptionPayment = async (
 	);
 };
 
+interface FailedDunningPaymentIntent {
+	paymentIntent: PaymentIntentResponse;
+	previousStatus: PaymentIntentStatus;
+	event: EventResponse;
+}
+
+const failInvoiceOpenIntentsInTransaction = async (
+	stores: {
+		adapter: DBAdapter;
+		internalAdapter: InternalAdapter;
+		paymentRegistry?: PaymentErrorRegistry;
+	},
+	invoiceId: string,
+	writer: { apiVersion: ApiVersion; requestId: string },
+): Promise<FailedDunningPaymentIntent[]> => {
+	const { adapter, internalAdapter } = stores;
+	const linked = await internalAdapter.findPaymentIntentsByInvoice(invoiceId);
+	if (
+		linked.some((intent) =>
+			IN_FLIGHT_PAYMENT_INTENT_STATUSES.includes(intent.status),
+		)
+	) {
+		return [];
+	}
+	const failedIntents: FailedDunningPaymentIntent[] = [];
+	for (const intent of linked) {
+		if (!DUNNING_EXHAUSTED_FAILABLE_STATUSES.includes(intent.status)) continue;
+		await internalAdapter.lockPaymentIntent(intent.id);
+		const failed = await internalAdapter.updatePaymentIntentStatusIfCurrent(
+			intent.id,
+			DUNNING_EXHAUSTED_FAILABLE_STATUSES,
+			{ status: PaymentIntentStatus.FAILED },
+		);
+		if (!failed) continue;
+		await closeLiveAttempts({ adapter, internalAdapter }, intent.id, "FAIL");
+		const refreshed =
+			(await internalAdapter.findPaymentIntentById(failed.id)) ?? failed;
+		const intentState = await readIntentProviderState(
+			internalAdapter,
+			refreshed.id,
+		);
+		const failureError =
+			intentState.last_error ??
+			paymentErrorForOwner(
+				stores.paymentRegistry ?? { errorWording: () => undefined },
+				{
+					provider: intentState.provider,
+					network: refreshed.latest_attempt?.network,
+				},
+				"unknown_error",
+				realClock.now(),
+			);
+		const event = await internalAdapter.createEvent({
+			type: EventsEnum.PAYMENT_INTENT_FAILED,
+			data: { payment_intent: refreshed, error: failureError },
+			object_type: "payment_intent",
+			object_id: refreshed.id,
+			api_version: writer.apiVersion,
+			request_id: writer.requestId,
+			idempotency_key: generateEventIdempotencyKey(
+				EventsEnum.PAYMENT_INTENT_FAILED,
+				`${refreshed.id}:dunning_exhausted`,
+			),
+		});
+		await internalAdapter.createAuditLog({
+			action: AuditAction.UPDATE,
+			actor_type: AuditActor.SYSTEM,
+			object_type: "payment_intent",
+			object_id: stripPrefix(refreshed.id),
+			changes: {
+				before: { status: intent.status },
+				after: { status: PaymentIntentStatus.FAILED },
+			},
+			api_version: writer.apiVersion,
+			...getWorkerAuditMetadata(writer.requestId),
+		});
+		failedIntents.push({
+			paymentIntent: refreshed,
+			previousStatus: intent.status,
+			event,
+		});
+	}
+	return failedIntents;
+};
+
+const runDunningFailedIntentEffects = async (
+	context: PaymentContext,
+	failedIntents: FailedDunningPaymentIntent[],
+) => {
+	for (const failed of failedIntents) {
+		await runWorkerPostCommitEffects(
+			context,
+			failed.event,
+			"payment_intent.failed.dunning",
+			async () => {
+				emitEvent(context, {
+					type: "payment_intent.failed",
+					data: buildEventData({
+						domain: "payment_intent",
+						action: "failed",
+						outcome: "failed",
+						resource: failed.paymentIntent,
+						apiEvent: getWorkerApiEventMeta(failed.event),
+						details: { previousStatus: failed.previousStatus },
+					}),
+				});
+			},
+		);
+	}
+};
+
 const runDunningUncollectibleEffects = async (
 	context: PaymentContext,
 	uncollectible: UncollectibleInvoice[],
@@ -7910,6 +8212,7 @@ const cancelSubscriptionAfterDunning = async (
 	>;
 	const requestId = `job:${job.id}`;
 	const uncollectible: UncollectibleInvoice[] = [];
+	const failedIntents: FailedDunningPaymentIntent[] = [];
 	let balanceEffects: CustomerBalanceEffectsInput[] = [];
 	let canceledSchedule: RecordedScheduleChange | null = null;
 
@@ -7949,6 +8252,17 @@ const cancelSubscriptionAfterDunning = async (
 					data.subscription_id,
 					{ apiVersion, requestId },
 				);
+				await internalAdapter.lockInvoiceWithOwners(data.invoice_id);
+				const exhausted = await failInvoiceOpenIntentsInTransaction(
+					{
+						adapter,
+						internalAdapter,
+						paymentRegistry: context.paymentRegistry,
+					},
+					data.invoice_id,
+					{ apiVersion, requestId },
+				);
+				failedIntents.push(...exhausted);
 				const marked = await markInvoiceUncollectibleInTransaction(
 					internalAdapter,
 					data.invoice_id,
@@ -8011,6 +8325,7 @@ const cancelSubscriptionAfterDunning = async (
 		});
 	}
 
+	await runDunningFailedIntentEffects(context, failedIntents);
 	await runDunningUncollectibleEffects(context, uncollectible);
 
 	await revokeBenefitsForScope(context, {
