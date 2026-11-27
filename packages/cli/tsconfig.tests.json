@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "include": ["./tests", "./src"],
+  "exclude": ["./tests/upgrade/fixtures"],
   "compilerOptions": {
     "composite": false,
     "declaration": false,

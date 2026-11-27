@@ -40,6 +40,7 @@ export type WebhookHit = {
 const ENV_OVERRIDES: Record<string, string | undefined> = {
 	NODE_ENV: "development",
 	SENLY_STUDIO: undefined,
+	SENLY_WEBHOOK_SECRET: SECRET,
 	DARAJA_CONSUMER_KEY: "test-consumer-key",
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
@@ -137,7 +138,6 @@ export const createTestClockApp = async ({
 	const senly: Payment<SenlyOptions> = createSenly<SenlyOptions>({
 		appName: "test-clock-features",
 		baseURL: BASE_URL,
-		secret: SECRET,
 		version: DEFAULT_VERSION,
 		database: binding === "pool" ? database.pool : () => database.adapter,
 		redis: ioRedisAdapter({ client }),

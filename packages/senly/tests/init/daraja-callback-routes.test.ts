@@ -78,7 +78,6 @@ const startSenly = (
 	const options = {
 		database: {},
 		redis: {},
-		secret: SECRET,
 		trustedIpHeaders: ["x-real-ip"],
 		...overrides,
 	} as unknown as SenlyOptions;
@@ -166,6 +165,7 @@ describe("Daraja callback routes over HTTP", () => {
 
 	beforeEach(() => {
 		process.env.SENLY_STUDIO = "1";
+		vi.stubEnv("SENLY_WEBHOOK_SECRET", SECRET);
 		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
 		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
 		vi.stubEnv("DARAJA_PASS_KEY", "pass");

@@ -13,7 +13,6 @@ const startWithLogger = (logger: LoggerOptions) =>
 		{
 			database: {},
 			redis: {},
-			secret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
 			baseURL: "http://localhost:3000",
 			logger,
 		} as unknown as SenlyOptions,
@@ -41,6 +40,10 @@ const drained = () => {
 
 describe("billing.logger", () => {
 	beforeEach(() => {
+		vi.stubEnv(
+			"SENLY_WEBHOOK_SECRET",
+			"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
+		);
 		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
 		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");

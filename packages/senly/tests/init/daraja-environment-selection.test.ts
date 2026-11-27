@@ -21,7 +21,6 @@ const neverInit = () => new Promise<never>(() => {});
 const options = {
 	database: {},
 	redis: {},
-	secret: `whsec_${Buffer.alloc(32, 7).toString("base64")}`,
 	trustedIpHeaders: ["x-real-ip"],
 } as unknown as SenlyOptions;
 
@@ -38,9 +37,12 @@ describe("Daraja environment selection at startup", () => {
 		vi.stubEnv("DARAJA_CONSUMER_SECRET", "cs_live_acme");
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600123");
 		vi.stubEnv("DARAJA_PASS_KEY", "pk_live_acme");
+		vi.stubEnv(
+			"SENLY_WEBHOOK_SECRET",
+			`whsec_${Buffer.alloc(32, 7).toString("base64")}`,
+		);
 		for (const name of [
 			"TEST",
-			"SENLY_WEBHOOK_SECRET",
 			"SENLY_URL",
 			"NEXT_PUBLIC_SENLY_URL",
 			"PUBLIC_SENLY_URL",

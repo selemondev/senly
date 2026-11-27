@@ -71,8 +71,6 @@ describeRedis("payment provider registry per Senly instance", () => {
 		const senly = createSenly({
 			appName: "registry-test",
 			baseURL,
-			secret:
-				"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 			database: emptyAdapterFactory,
 			redis: ioRedisAdapter({ client: client as never }),
 			telemetry: { enabled: false },
@@ -91,6 +89,10 @@ describeRedis("payment provider registry per Senly instance", () => {
 
 	beforeEach(() => {
 		vi.stubEnv("NODE_ENV", "test");
+		vi.stubEnv(
+			"SENLY_WEBHOOK_SECRET",
+			"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
+		);
 		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
 		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");

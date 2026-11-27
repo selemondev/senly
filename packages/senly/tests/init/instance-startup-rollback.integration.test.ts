@@ -76,6 +76,10 @@ describeRedis(
 
 		beforeEach(() => {
 			vi.stubEnv("NODE_ENV", "test");
+			vi.stubEnv(
+				"SENLY_WEBHOOK_SECRET",
+				"8f2c1d4e6a7b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d",
+			);
 			vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
 			vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
 			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
@@ -105,8 +109,6 @@ describeRedis(
 			const senly = createSenly({
 				appName: "instance-startup-rollback-test",
 				baseURL: "http://127.0.0.1:0",
-				secret:
-					"8f2c1d4e6a7b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d",
 				database: emptyAdapterFactory,
 				redis: ioRedisAdapter({ client: client as never }),
 				telemetry: { enabled: false },

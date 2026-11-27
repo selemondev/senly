@@ -105,11 +105,11 @@ export const bootDemo = async (
 	const [{ createSenly }, { tunnelEventsToken }, { createStudioHandler }] =
 		await modules;
 	const secret = "senly-studio-docs-demo-secret-not-used-for-anything";
+	process.env.SENLY_WEBHOOK_SECRET = secret;
 	const devAuthorization = `Bearer ${tunnelEventsToken(secret)}`;
 	const instance = createSenly({
 		appName: DEMO_APP_NAME,
 		baseURL: DEMO_API_ORIGIN,
-		secret,
 		database: createPglitePool(db) as never,
 		redis: createMemoryRedis(),
 		queueConnection: { host: "127.0.0.1", port: 6379, lazyConnect: true },

@@ -58,12 +58,12 @@ describe.skipIf(skip !== null)(
 			cache = await createTestRedis();
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
+			process.env.SENLY_WEBHOOK_SECRET = SECRET;
 			client = new Redis({ host: cache.host, port: cache.port });
 
 			senly = createSenly({
 				appName: "studio-draft-invoice-number-test",
 				baseURL: "http://127.0.0.1:4983",
-				secret: SECRET,
 				database: kit.pool,
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;

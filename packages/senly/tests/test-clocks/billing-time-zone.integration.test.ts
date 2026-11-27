@@ -40,6 +40,7 @@ const NEW_YORK = "America/New_York";
 const ENV_OVERRIDES: Record<string, string | undefined> = {
 	NODE_ENV: "development",
 	SENLY_STUDIO: undefined,
+	SENLY_WEBHOOK_SECRET: SECRET,
 	DARAJA_CONSUMER_KEY: "test-consumer-key",
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
@@ -98,7 +99,6 @@ describe.skipIf(unavailable !== null)(
 			senly = createSenly<SenlyOptions>({
 				appName: "billing-time-zone",
 				baseURL: BASE_URL,
-				secret: SECRET,
 				version: DEFAULT_VERSION,
 				database: () => database.adapter,
 				redis: ioRedisAdapter({ client }),

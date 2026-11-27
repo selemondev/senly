@@ -92,10 +92,14 @@ export const makeProject = async (
 ): Promise<TestProject> => {
 	const dir = await mkdtemp(join(tmpdir(), "senly-dev-app-"));
 	await mkdir(join(dir, "src"), { recursive: true });
+	const { secret, ...billingOptions } = options;
 	await writeFile(
 		join(dir, "src/billing.ts"),
-		`export const billing = { $schema: {}, options: ${JSON.stringify(options)} };\n`,
+		`export const billing = { $schema: {}, options: ${JSON.stringify(billingOptions)} };\n`,
 	);
+	if (secret !== undefined) {
+		await writeFile(join(dir, ".env"), `SENLY_WEBHOOK_SECRET=${secret}\n`);
+	}
 	return {
 		dir,
 		cleanup: () => rm(dir, { recursive: true, force: true }),

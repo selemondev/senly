@@ -22,8 +22,10 @@ useNpxRunner();
 let project: TestProject;
 let app: DevApp | undefined;
 const savedNodeEnv = process.env.NODE_ENV;
+const savedSecret = process.env.SENLY_WEBHOOK_SECRET;
 
 beforeEach(async () => {
+	delete process.env.SENLY_WEBHOOK_SECRET;
 	project = await makeProject({ basePath: "/api/billing", secret: "s3cret" });
 });
 
@@ -32,6 +34,8 @@ afterEach(async () => {
 	app = undefined;
 	await project.cleanup();
 	process.env.NODE_ENV = savedNodeEnv;
+	if (savedSecret === undefined) delete process.env.SENLY_WEBHOOK_SECRET;
+	else process.env.SENLY_WEBHOOK_SECRET = savedSecret;
 });
 
 const run = (...args: string[]) =>
