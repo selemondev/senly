@@ -24,6 +24,7 @@ import type {
 	ProviderNetwork,
 	ProviderTiming,
 } from "./contract";
+import type { NetworkMeta } from "./payment-line";
 import {
 	createPaymentMethodRouter,
 	inboundRouteCurrency,
@@ -276,6 +277,18 @@ export class ProviderRegistry {
 			adapter.describe().networks.find((item) => item.id === network)
 				?.accounts[0] ?? null
 		);
+	}
+
+	networkMeta(id: string, network: string): NetworkMeta | null {
+		const adapter =
+			this.adapters.get(id) ?? this.twins.get(id) ?? this.retired.get(id);
+		if (!adapter) return null;
+		const found = adapter
+			.describe()
+			.networks.find((item) => item.id === network);
+		return found
+			? { name: found.name, explorerTxTemplate: found.explorerTxTemplate }
+			: null;
 	}
 
 	calls(id: string): ProviderCalls {

@@ -7,20 +7,36 @@ import type { DBAdapter, Where } from "@/core/types/db/adapter";
 import { partialFake } from "@/test-support/partial-fake";
 
 type Row = {
+	id: string;
 	account: string;
 	direction: string;
 	amount: number;
 	currency: string;
+	source_type: string;
+	source_id: string;
 	created_at: Date;
 };
 
+let seq = 0;
 const row = (
 	account: string,
 	direction: string,
 	amount: number,
 	at: string,
 	currency = "KES",
-): Row => ({ account, direction, amount, currency, created_at: new Date(at) });
+): Row => {
+	seq += 1;
+	return {
+		id: `00000000-0000-4000-8000-${String(seq).padStart(12, "0")}`,
+		account,
+		direction,
+		amount,
+		currency,
+		source_type: "payment_intent",
+		source_id: `pi-${seq}`,
+		created_at: new Date(at),
+	};
+};
 
 const rows: Row[] = [
 	row("PROVIDER_CLEARING", "DEBIT", 150_000, "2026-01-10T08:00:00Z"),
@@ -34,6 +50,25 @@ const rows: Row[] = [
 	row("PROVIDER_CLEARING", "DEBIT", 9_999, "2026-01-12T08:00:00Z", "USD"),
 	row("REVENUE", "CREDIT", 9_999, "2026-01-12T08:00:00Z", "USD"),
 ];
+
+const matchesWhere = (entry: Row, where: Where[] | undefined): boolean => {
+	const fields = new Map<string, unknown>(Object.entries(entry));
+	return (where ?? []).every((clause) => {
+		const actual = fields.get(clause.field);
+		if (clause.operator === "gte" || clause.operator === "lt") {
+			if (!(actual instanceof Date) || !(clause.value instanceof Date)) {
+				return false;
+			}
+			return clause.operator === "gte"
+				? actual >= clause.value
+				: actual < clause.value;
+		}
+		if (clause.operator === "gt") {
+			return String(actual) > String(clause.value);
+		}
+		return actual === clause.value;
+	});
+};
 
 type GroupInput = {
 	model: string;
@@ -49,20 +84,8 @@ const groupOver = (
 	const totals = new Map<string, number>();
 	if (input.model !== "ledger_entries") return totals;
 	for (const entry of entries) {
+		if (!matchesWhere(entry, input.where)) continue;
 		const fields = new Map<string, unknown>(Object.entries(entry));
-		const matches = (input.where ?? []).every((clause) => {
-			const actual = fields.get(clause.field);
-			if (clause.operator === "gte" || clause.operator === "lt") {
-				if (!(actual instanceof Date) || !(clause.value instanceof Date)) {
-					return false;
-				}
-				return clause.operator === "gte"
-					? actual >= clause.value
-					: actual < clause.value;
-			}
-			return actual === clause.value;
-		});
-		if (!matches) continue;
 		const key = String(fields.get(input.groupBy));
 		totals.set(key, (totals.get(key) ?? 0) + add(entry));
 	}
@@ -71,6 +94,15 @@ const groupOver = (
 
 const adapterOver = (entries: Row[]) =>
 	partialFake<DBAdapter>({
+		findMany: async (input) => {
+			if (input.model !== "ledger_entries") return [];
+			const matched = entries
+				.filter((entry) => matchesWhere(entry, input.where))
+				.sort((a, b) => a.id.localeCompare(b.id))
+				.slice(0, input.limit);
+			// SAFETY: buildRevenueReport reads only the ledger entry fields populated on Row.
+			return matched as never;
+		},
 		sumBy: async (input) =>
 			[...groupOver(entries, input, (entry) => entry.amount)].map(
 				([key, sum]) => ({ key, sum }),
@@ -89,56 +121,50 @@ const JANUARY = {
 };
 
 describe("buildLedgerBalances", () => {
-	it("returns debit, credit and net per currency for each account in the range", async () => {
+	it("returns debit, credit and net per account and currency in the range", async () => {
 		const report = await buildLedgerBalances(adapterOver(rows), JANUARY);
 
 		expect(report).toMatchObject({
 			object: "ledger_balance_report",
 			...JANUARY,
 		});
-		const vat = report.data.find(
-			(entry) => entry.currency === "KES" && entry.account === "VAT_PAYABLE",
+		expect(report).not.toHaveProperty("currency");
+		const vatKes = report.data.find(
+			(entry) => entry.account === "VAT_PAYABLE" && entry.currency === "KES",
 		);
-		expect(vat).toEqual({
-			currency: "KES",
+		expect(vatKes).toEqual({
 			account: "VAT_PAYABLE",
+			currency: "KES",
 			debit: 6_897,
 			credit: 20_690,
 			net: 13_793,
 		});
 		const clearingKes = report.data.find(
 			(entry) =>
-				entry.currency === "KES" && entry.account === "PROVIDER_CLEARING",
+				entry.account === "PROVIDER_CLEARING" && entry.currency === "KES",
 		);
 		expect(clearingKes).toEqual({
-			currency: "KES",
 			account: "PROVIDER_CLEARING",
+			currency: "KES",
 			debit: 150_000,
 			credit: 50_000,
 			net: -100_000,
 		});
 		const clearingUsd = report.data.find(
 			(entry) =>
-				entry.currency === "USD" && entry.account === "PROVIDER_CLEARING",
+				entry.account === "PROVIDER_CLEARING" && entry.currency === "USD",
 		);
 		expect(clearingUsd).toEqual({
-			currency: "USD",
 			account: "PROVIDER_CLEARING",
+			currency: "USD",
 			debit: 9_999,
 			credit: 0,
 			net: -9_999,
 		});
 	});
 
-	it("lists all twelve accounts per currency", async () => {
+	it("lists all twelve accounts per currency sorted by currency", async () => {
 		const report = await buildLedgerBalances(adapterOver(rows), JANUARY);
-
-		const kesAccounts = report.data
-			.filter((entry) => entry.currency === "KES")
-			.map((entry) => entry.account);
-		const usdAccounts = report.data
-			.filter((entry) => entry.currency === "USD")
-			.map((entry) => entry.account);
 		const expectedAccounts = [
 			"PROVIDER_CLEARING",
 			"CUSTOMER_RECEIVABLE",
@@ -153,8 +179,18 @@ describe("buildLedgerBalances", () => {
 			"PROVIDER_FEES",
 			"ROUNDING_DIFFERENCES",
 		];
-		expect(kesAccounts).toEqual(expectedAccounts);
-		expect(usdAccounts).toEqual(expectedAccounts);
+
+		expect(report.data).toHaveLength(24);
+		expect(
+			report.data
+				.filter((entry) => entry.currency === "KES")
+				.map((entry) => entry.account),
+		).toEqual(expectedAccounts);
+		expect(
+			report.data
+				.filter((entry) => entry.currency === "USD")
+				.map((entry) => entry.account),
+		).toEqual(expectedAccounts);
 	});
 
 	it("returns empty data when the range has no entries and no currency filter is given", async () => {
@@ -163,7 +199,7 @@ describe("buildLedgerBalances", () => {
 			created_lt: unix("2025-02-01T00:00:00Z"),
 		});
 
-		expect(report.data).toHaveLength(0);
+		expect(report.data).toEqual([]);
 	});
 
 	it("returns zero for all twelve accounts when filtering to a currency with no entries in the range", async () => {
@@ -185,16 +221,25 @@ describe("buildLedgerBalances", () => {
 		).toBe(true);
 	});
 
-	it("sums every entry when no range is given", async () => {
+	it("sums every entry per currency when no range is given", async () => {
 		const report = await buildLedgerBalances(adapterOver(rows), {});
 
 		expect(report).toMatchObject({ created_gte: null, created_lt: null });
 		expect(
-			report.data.find((entry) => entry.account === "PROVIDER_CLEARING")?.debit,
+			report.data.find(
+				(entry) =>
+					entry.account === "PROVIDER_CLEARING" && entry.currency === "KES",
+			)?.debit,
 		).toBe(220_000);
+		expect(
+			report.data.find(
+				(entry) =>
+					entry.account === "PROVIDER_CLEARING" && entry.currency === "USD",
+			)?.debit,
+		).toBe(9_999);
 	});
 
-	it("matches payments_collected of the revenue report for the same range", async () => {
+	it("matches payments_collected of the revenue report for every currency in the same range", async () => {
 		const adapter = adapterOver(rows);
 		const balances = await buildLedgerBalances(adapter, JANUARY);
 		const revenue = await buildRevenueReport(
@@ -207,11 +252,19 @@ describe("buildLedgerBalances", () => {
 			unix("2026-03-01T00:00:00Z"),
 		);
 
-		expect(revenue.data).toHaveLength(1);
-		expect(
-			balances.data.find((entry) => entry.account === "PROVIDER_CLEARING")
-				?.debit,
-		).toBe(revenue.data[0]?.payments_collected);
+		expect(revenue.data).toHaveLength(2);
+		for (const currency of ["KES", "USD"]) {
+			expect(
+				balances.data.find(
+					(entry) =>
+						entry.account === "PROVIDER_CLEARING" &&
+						entry.currency === currency,
+				)?.debit,
+			).toBe(
+				revenue.data.find((row) => row.currency === currency)
+					?.payments_collected,
+			);
+		}
 	});
 });
 

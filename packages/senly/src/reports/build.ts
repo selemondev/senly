@@ -20,7 +20,6 @@ import { parseVatBasis, type VatBasis } from "@/core/ledger/tax-allocation";
 import {
 	type ChurnReportResponse,
 	type MrrReportResponse,
-	PUBLISHED_CURRENCY,
 	type ReportRequest,
 	type RevenueReportResponse,
 	type UsageRevenueReportResponse,
@@ -122,6 +121,7 @@ const toSeconds = (value: Date | null) =>
 
 type SubscriptionTimeline = {
 	customerId: string;
+	currency: string;
 	createdAt: number;
 	endedAt: number | null;
 	invoices: Array<{ id: string; periodStart: number; monthly: number }>;
@@ -251,10 +251,11 @@ const LINE_FIELDS = [
 	"amount",
 	"discount_amount",
 ];
-const INVOICE_FIELDS = ["id", "subscription_id", "period_start"];
+const INVOICE_FIELDS = ["id", "subscription_id", "period_start", "currency"];
 const SUBSCRIPTION_FIELDS = [
 	"id",
 	"customer_id",
+	"currency",
 	"status",
 	"created_at",
 	"ended_at",
@@ -385,6 +386,7 @@ const monthlyForInvoices = async (
 type CountedInvoice = {
 	id: string;
 	subscriptionId: string;
+	currency: string;
 	periodStart: number;
 	monthly: number;
 };
@@ -392,6 +394,7 @@ type CountedInvoice = {
 const latestInvoicesBefore = async (
 	ops: AdapterOperations,
 	subscriptionIds: readonly string[],
+	subscriptionCurrencies: ReadonlyMap<string, string>,
 	start: number,
 	prices: Map<string, RecurringPrice | null>,
 ): Promise<CountedInvoice[]> => {
@@ -430,7 +433,9 @@ const latestInvoicesBefore = async (
 					amount === undefined ||
 					!invoice.subscription_id ||
 					!invoice.period_start ||
-					!unresolved.has(invoice.subscription_id)
+					!unresolved.has(invoice.subscription_id) ||
+					String(invoice.currency) !==
+						subscriptionCurrencies.get(invoice.subscription_id)
 				) {
 					continue;
 				}
@@ -438,6 +443,7 @@ const latestInvoicesBefore = async (
 				found.push({
 					id: invoice.id,
 					subscriptionId: invoice.subscription_id,
+					currency: String(invoice.currency),
 					periodStart: toSeconds(invoice.period_start)!,
 					monthly: amount,
 				});
@@ -474,17 +480,22 @@ const loadSubscriptionTimelines = async (
 		)
 	).filter((row) => !NEVER_STARTED_STATUSES.has(row.status));
 	const subscriptionIds = subscriptions.map((row) => row.id);
+	const subscriptionCurrencies = new Map(
+		subscriptions.map((row) => [row.id, String(row.currency)]),
+	);
 	const prices = new Map<string, RecurringPrice | null>();
 
 	const counted = await latestInvoicesBefore(
 		ops,
 		subscriptionIds,
+		subscriptionCurrencies,
 		range.start,
 		prices,
 	);
 	const invoicesInRange: Array<{
 		id: string;
 		subscriptionId: string;
+		currency: string;
 		periodStart: number;
 	}> = [];
 	for (const ids of chunks(subscriptionIds)) {
@@ -508,10 +519,18 @@ const loadSubscriptionTimelines = async (
 			INVOICE_FIELDS,
 		);
 		for (const invoice of invoices) {
-			if (!invoice.subscription_id || !invoice.period_start) continue;
+			if (
+				!invoice.subscription_id ||
+				!invoice.period_start ||
+				String(invoice.currency) !==
+					subscriptionCurrencies.get(invoice.subscription_id)
+			) {
+				continue;
+			}
 			invoicesInRange.push({
 				id: invoice.id,
 				subscriptionId: invoice.subscription_id,
+				currency: String(invoice.currency),
 				periodStart: toSeconds(invoice.period_start)!,
 			});
 		}
@@ -558,6 +577,7 @@ const loadSubscriptionTimelines = async (
 		}
 		return {
 			customerId: row.customer_id,
+			currency: String(row.currency),
 			createdAt: toSeconds(row.created_at)!,
 			endedAt: toSeconds(row.ended_at),
 			invoices: (invoicesBySubscription.get(row.id) ?? []).sort(
@@ -569,11 +589,87 @@ const loadSubscriptionTimelines = async (
 	});
 };
 
+const EMPTY_CUSTOMER_MRR: ReadonlyMap<string, number> = new Map();
+
+const compareCurrency = (left: string, right: string) =>
+	left < right ? -1 : left > right ? 1 : 0;
+
+const rangeCurrencies = async (
+	ops: AdapterOperations,
+	range: Pick<ReportRange, "start" | "end">,
+	input: {
+		extras?: Iterable<string>;
+		filterCurrency?: string | undefined;
+		includeSubscriptions?: boolean;
+	} = {},
+): Promise<string[]> => {
+	const found = new Set<string>(input.extras);
+	const startDate = new Date(range.start * 1000);
+	const endDate = new Date(range.end * 1000);
+
+	const addFromCountBy = async (
+		model: "ledger_entries" | "invoices" | "credit_notes",
+		where: Where[],
+	) => {
+		for (const { key } of await ops.countBy(model, "currency", where)) {
+			if (key !== null && key !== undefined && String(key) !== "") {
+				found.add(String(key));
+			}
+		}
+	};
+
+	await addFromCountBy("ledger_entries", [
+		{ field: "created_at", value: startDate, operator: "gte" },
+		{ field: "created_at", value: endDate, operator: "lt" },
+	]);
+	await addFromCountBy("invoices", [
+		{ field: "finalized_at", value: startDate, operator: "gte" },
+		{ field: "finalized_at", value: endDate, operator: "lt" },
+	]);
+	await addFromCountBy("invoices", [
+		{ field: "voided_at", value: startDate, operator: "gte" },
+		{ field: "voided_at", value: endDate, operator: "lt" },
+		{ field: "finalized_at", value: null, operator: "ne" },
+	]);
+	await addFromCountBy("invoices", [
+		{ field: "marked_uncollectible_at", value: startDate, operator: "gte" },
+		{ field: "marked_uncollectible_at", value: endDate, operator: "lt" },
+	]);
+	await addFromCountBy("credit_notes", [
+		{ field: "created_at", value: startDate, operator: "gte" },
+		{ field: "created_at", value: endDate, operator: "lt" },
+	]);
+	await addFromCountBy("credit_notes", [
+		{ field: "voided_at", value: startDate, operator: "gte" },
+		{ field: "voided_at", value: endDate, operator: "lt" },
+	]);
+
+	if (input.includeSubscriptions) {
+		const subs = await findAll(
+			ops,
+			"subscriptions",
+			[{ field: "created_at", value: endDate, operator: "lte" }],
+			["id", "currency", "status", "ended_at"],
+		);
+		for (const row of subs) {
+			if (NEVER_STARTED_STATUSES.has(row.status)) continue;
+			const endedAt = toSeconds(row.ended_at);
+			if (endedAt !== null && endedAt <= range.start) continue;
+			found.add(String(row.currency));
+		}
+	}
+
+	if (input.filterCurrency !== undefined) {
+		return found.has(input.filterCurrency) ? [input.filterCurrency] : [];
+	}
+	return [...found].sort(compareCurrency);
+};
+
 const mrrByCustomerAt = (
 	timelines: readonly SubscriptionTimeline[],
 	at: number,
-): Map<string, number> => {
-	const totals = new Map<string, number>();
+): Map<string, Map<string, number>> => {
+	const totalsByCurrency = new Map<string, Map<string, number>>();
 	for (const timeline of timelines) {
 		if (
 			timeline.createdAt > at ||
@@ -589,15 +685,20 @@ const mrrByCustomerAt = (
 			(invoice) => invoice.periodStart <= at,
 		);
 		if (!current) continue;
+		const totals =
+			totalsByCurrency.get(timeline.currency) ?? new Map<string, number>();
 		totals.set(
 			timeline.customerId,
 			(totals.get(timeline.customerId) ?? 0) + current.monthly,
 		);
+		totalsByCurrency.set(timeline.currency, totals);
 	}
-	for (const [customerId, total] of totals) {
-		totals.set(customerId, Math.round(total));
+	for (const totals of totalsByCurrency.values()) {
+		for (const [customerId, total] of totals) {
+			totals.set(customerId, Math.round(total));
+		}
 	}
-	return totals;
+	return totalsByCurrency;
 };
 
 const movementsByPeriod = async (
@@ -606,21 +707,39 @@ const movementsByPeriod = async (
 	nowSeconds: number,
 ): Promise<{
 	range: ReportRange;
-	periods: Array<ReportPeriod & { movements: MrrMovements }>;
+	rows: Array<ReportPeriod & { currency: string; movements: MrrMovements }>;
 }> => {
 	const range = resolveRange(query, nowSeconds);
-	const timelines = await loadSubscriptionTimelines(
-		getAdapterOperations(adapter),
-		range,
-	);
+	const ops = getAdapterOperations(adapter);
+	const timelines = await loadSubscriptionTimelines(ops, range);
+	const subscriptionCurrencies = new Set<string>();
+	for (const timeline of timelines) {
+		if (timeline.endedAt !== null && timeline.endedAt <= range.start) continue;
+		subscriptionCurrencies.add(timeline.currency);
+	}
+	const currencies = await rangeCurrencies(ops, range, {
+		extras: subscriptionCurrencies,
+		filterCurrency: query.currency,
+	});
 	let before = mrrByCustomerAt(timelines, range.start);
-	const periods: Array<ReportPeriod & { movements: MrrMovements }> = [];
+	const rows: Array<
+		ReportPeriod & { currency: string; movements: MrrMovements }
+	> = [];
 	for (const period of range.periods) {
 		const after = mrrByCustomerAt(timelines, period.end);
-		periods.push({ ...period, movements: mrrMovements(before, after) });
+		for (const currency of currencies) {
+			rows.push({
+				...period,
+				currency,
+				movements: mrrMovements(
+					before.get(currency) ?? EMPTY_CUSTOMER_MRR,
+					after.get(currency) ?? EMPTY_CUSTOMER_MRR,
+				),
+			});
+		}
 		before = after;
 	}
-	return { range, periods };
+	return { range, rows };
 };
 
 export const buildMrrReport = async (
@@ -628,20 +747,16 @@ export const buildMrrReport = async (
 	query: ReportRequest,
 	nowSeconds: number,
 ): Promise<MrrReportResponse> => {
-	const { range, periods } = await movementsByPeriod(
-		adapter,
-		query,
-		nowSeconds,
-	);
+	const { range, rows } = await movementsByPeriod(adapter, query, nowSeconds);
 	return {
 		object: "mrr_report",
-		currency: PUBLISHED_CURRENCY,
 		interval: range.interval,
 		start: range.start,
 		end: range.end,
-		data: periods.map(({ start, end, movements }) => ({
+		data: rows.map(({ start, end, currency, movements }) => ({
 			period_start: start,
 			period_end: end,
+			currency,
 			mrr: movements.mrr,
 			arr: movements.mrr * 12,
 			starting_mrr: movements.starting_mrr,
@@ -663,20 +778,16 @@ export const buildChurnReport = async (
 	query: ReportRequest,
 	nowSeconds: number,
 ): Promise<ChurnReportResponse> => {
-	const { range, periods } = await movementsByPeriod(
-		adapter,
-		query,
-		nowSeconds,
-	);
+	const { range, rows } = await movementsByPeriod(adapter, query, nowSeconds);
 	return {
 		object: "churn_report",
-		currency: PUBLISHED_CURRENCY,
 		interval: range.interval,
 		start: range.start,
 		end: range.end,
-		data: periods.map(({ start, end, movements }) => ({
+		data: rows.map(({ start, end, currency, movements }) => ({
 			period_start: start,
 			period_end: end,
+			currency,
 			customers_at_start: movements.customers_at_start,
 			churned_customers: movements.churned_customers,
 			customer_churn_rate: rate(
@@ -744,9 +855,6 @@ const sumsByPeriod = async (
 	return sums;
 };
 
-const inReportCurrency = (sums: Map<string, number> | undefined): number =>
-	sums?.get(PUBLISHED_CURRENCY) ?? 0;
-
 const UUID_PATTERN =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DIRECT_VAT_INVOICE_SOURCES: ReadonlySet<string> = new Set([
@@ -764,18 +872,24 @@ const CREDIT_NOTE_VOID_SUFFIX = ":void";
 const vatDueByPeriodAndBasis = async (
 	ops: AdapterOperations,
 	range: ReportRange,
-): Promise<Array<{ cash: number; accrual: number }>> => {
-	const totals = range.periods.map(() => ({ cash: 0, accrual: 0 }));
-	const entries = await findAll(ops, "ledger_entries", [
+	filterCurrency?: string,
+): Promise<Array<Map<string, { cash: number; accrual: number }>>> => {
+	const totals = range.periods.map(
+		() => new Map<string, { cash: number; accrual: number }>(),
+	);
+	const where: Where[] = [
 		{ field: "account", value: LedgerAccount.VAT_PAYABLE },
-		{ field: "currency", value: PUBLISHED_CURRENCY },
 		{
 			field: "created_at",
 			value: new Date(range.start * 1000),
 			operator: "gte",
 		},
 		{ field: "created_at", value: new Date(range.end * 1000), operator: "lt" },
-	]);
+	];
+	if (filterCurrency !== undefined) {
+		where.push({ field: "currency", value: filterCurrency });
+	}
+	const entries = await findAll(ops, "ledger_entries", where);
 	if (entries.length === 0) return totals;
 
 	const intentIds: string[] = [];
@@ -913,7 +1027,11 @@ const vatDueByPeriodAndBasis = async (
 			entry.direction === LedgerDirection.CREDIT
 				? Number(entry.amount)
 				: -Number(entry.amount);
-		totals[index]![basis] += signed;
+		const entryCurrency = String(entry.currency);
+		const periodMap = totals[index]!;
+		const bucket = periodMap.get(entryCurrency) ?? { cash: 0, accrual: 0 };
+		bucket[basis] += signed;
+		periodMap.set(entryCurrency, bucket);
 	}
 	return totals;
 };
@@ -925,81 +1043,123 @@ export const buildRevenueReport = async (
 ): Promise<RevenueReportResponse> => {
 	const range = resolveRange(query, nowSeconds);
 	const ops = getAdapterOperations(adapter);
-	const ledger = (direction: LedgerDirection) =>
-		sumsByPeriod(ops, range, {
-			model: "ledger_entries",
-			groupBy: "account",
-			field: "amount",
-			at: "created_at",
-			where: [
-				{ field: "direction", value: direction },
-				{ field: "currency", value: PUBLISHED_CURRENCY },
-			],
-		});
-	const debits = await ledger(LedgerDirection.DEBIT);
-	const credits = await ledger(LedgerDirection.CREDIT);
-	const vatDue = await vatDueByPeriodAndBasis(ops, range);
+	const currencies = await rangeCurrencies(ops, range, {
+		filterCurrency: query.currency,
+		includeSubscriptions: true,
+	});
+	if (currencies.length === 0) {
+		return {
+			object: "revenue_report",
+			interval: range.interval,
+			start: range.start,
+			end: range.end,
+			data: [],
+		};
+	}
+	const debitsByCurrency = new Map<string, PeriodSums>();
+	const creditsByCurrency = new Map<string, PeriodSums>();
+	for (const currency of currencies) {
+		debitsByCurrency.set(
+			currency,
+			await sumsByPeriod(ops, range, {
+				model: "ledger_entries",
+				groupBy: "account",
+				field: "amount",
+				at: "created_at",
+				where: [
+					{ field: "direction", value: LedgerDirection.DEBIT },
+					{ field: "currency", value: currency },
+				],
+			}),
+		);
+		creditsByCurrency.set(
+			currency,
+			await sumsByPeriod(ops, range, {
+				model: "ledger_entries",
+				groupBy: "account",
+				field: "amount",
+				at: "created_at",
+				where: [
+					{ field: "direction", value: LedgerDirection.CREDIT },
+					{ field: "currency", value: currency },
+				],
+			}),
+		);
+	}
+	const vatDue = await vatDueByPeriodAndBasis(ops, range, query.currency);
+	const currencyFilter: Where[] =
+		query.currency !== undefined
+			? [{ field: "currency", value: query.currency }]
+			: [];
 	const invoiced = await sumsByPeriod(ops, range, {
 		model: "invoices",
 		groupBy: "currency",
 		field: "total",
 		at: "finalized_at",
-		where: [],
+		where: currencyFilter,
 	});
 	const voidedTotals = await sumsByPeriod(ops, range, {
 		model: "invoices",
 		groupBy: "currency",
 		field: "total",
 		at: "voided_at",
-		where: [{ field: "finalized_at", value: null, operator: "ne" }],
+		where: [
+			{ field: "finalized_at", value: null, operator: "ne" },
+			...currencyFilter,
+		],
 	});
 	const voidedCredited = await sumsByPeriod(ops, range, {
 		model: "invoices",
 		groupBy: "currency",
 		field: "amount_credited",
 		at: "voided_at",
-		where: [{ field: "finalized_at", value: null, operator: "ne" }],
+		where: [
+			{ field: "finalized_at", value: null, operator: "ne" },
+			...currencyFilter,
+		],
 	});
 	const creditNotesIssued = await sumsByPeriod(ops, range, {
 		model: "credit_notes",
 		groupBy: "currency",
 		field: "amount",
 		at: "created_at",
-		where: [],
+		where: currencyFilter,
 	});
 	const creditNotesVoided = await sumsByPeriod(ops, range, {
 		model: "credit_notes",
 		groupBy: "currency",
 		field: "amount",
 		at: "voided_at",
-		where: [],
+		where: currencyFilter,
 	});
 	const uncollectible = await sumsByPeriod(ops, range, {
 		model: "invoices",
 		groupBy: "currency",
 		field: "amount_due",
 		at: "marked_uncollectible_at",
-		where: [],
+		where: currencyFilter,
 	});
-	const data: RevenueReportResponse["data"] = range.periods.map(
-		(period, index) => {
-			const debit = (account: LedgerAccount) =>
-				debits[index]?.get(account) ?? 0;
-			const credit = (account: LedgerAccount) =>
-				credits[index]?.get(account) ?? 0;
+	const data: RevenueReportResponse["data"] = [];
+	for (const [index, period] of range.periods.entries()) {
+		for (const currency of currencies) {
+			const debits = debitsByCurrency.get(currency)?.[index];
+			const credits = creditsByCurrency.get(currency)?.[index];
+			const debit = (account: LedgerAccount) => debits?.get(account) ?? 0;
+			const credit = (account: LedgerAccount) => credits?.get(account) ?? 0;
 			const net = (account: LedgerAccount) => credit(account) - debit(account);
-			const periodInvoiced = inReportCurrency(invoiced[index]);
+			const periodInvoiced = invoiced[index]?.get(currency) ?? 0;
 			const periodVoided =
-				inReportCurrency(voidedTotals[index]) -
-				inReportCurrency(voidedCredited[index]);
+				(voidedTotals[index]?.get(currency) ?? 0) -
+				(voidedCredited[index]?.get(currency) ?? 0);
 			const creditNotes =
-				inReportCurrency(creditNotesIssued[index]) -
-				inReportCurrency(creditNotesVoided[index]);
+				(creditNotesIssued[index]?.get(currency) ?? 0) -
+				(creditNotesVoided[index]?.get(currency) ?? 0);
 			const vatCollected = net(LedgerAccount.VAT_PAYABLE);
-			const periodVat = vatDue[index] ?? { cash: 0, accrual: 0 };
-			return {
+			const periodVat = vatDue[index]?.get(currency) ?? { cash: 0, accrual: 0 };
+			data.push({
 				period_start: period.start,
 				period_end: period.end,
+				currency,
 				payments_collected: debit(LedgerAccount.PROVIDER_CLEARING),
 				refunded: credit(LedgerAccount.PROVIDER_CLEARING),
 				net_revenue: net(LedgerAccount.REVENUE),
@@ -1012,13 +1172,12 @@ export const buildRevenueReport = async (
 				voided: periodVoided,
 				credit_notes: creditNotes,
 				net_invoiced: periodInvoiced - periodVoided - creditNotes,
-				uncollectible: inReportCurrency(uncollectible[index]),
-			};
-		},
-	);
+				uncollectible: uncollectible[index]?.get(currency) ?? 0,
+			});
+		}
+	}
 	return {
 		object: "revenue_report",
-		currency: PUBLISHED_CURRENCY,
 		interval: range.interval,
 		start: range.start,
 		end: range.end,
@@ -1036,8 +1195,9 @@ export const buildUsageRevenueReport = async (
 	const range = resolveRange(query, nowSeconds);
 	const ops = getAdapterOperations(adapter);
 	const data: UsageRevenueReportResponse["data"] = [];
+	const names = new Map<string, string>();
 	for (const period of range.periods) {
-		const invoices = await ops.findAll("invoices", [
+		const invoiceWhere: Where[] = [
 			{ field: "status", value: COUNTED_INVOICE_STATUSES, operator: "in" },
 			{
 				field: "finalized_at",
@@ -1049,58 +1209,77 @@ export const buildUsageRevenueReport = async (
 				value: new Date(period.end * 1000),
 				operator: "lt",
 			},
-		]);
-		const units = new Map<string, number>();
-		const amounts = new Map<string, number>();
-		for (let at = 0; at < invoices.length; at += LINE_BATCH) {
-			const where: Where[] = [
-				{
-					field: "invoice_id",
-					value: invoices.slice(at, at + LINE_BATCH).map(({ id }) => id),
-					operator: "in",
-				},
-				{ field: "meter_id", value: null, operator: "ne" },
-			];
-			for (const [field, totals] of [
-				["quantity", units],
-				["amount", amounts],
-			] as const) {
-				for (const { key, sum } of await ops.sumBy(
-					"invoice_line_items",
-					"meter_id",
-					field,
-					where,
-				)) {
-					totals.set(String(key), (totals.get(String(key)) ?? 0) + Number(sum));
+		];
+		if (query.currency !== undefined) {
+			invoiceWhere.push({ field: "currency", value: query.currency });
+		}
+		const invoices = await ops.findAll("invoices", invoiceWhere);
+		const invoicesByCurrency = new Map<string, string[]>();
+		for (const invoice of invoices) {
+			const currency = String(invoice.currency);
+			const list = invoicesByCurrency.get(currency) ?? [];
+			list.push(invoice.id);
+			invoicesByCurrency.set(currency, list);
+		}
+		const periodCurrencies = [...invoicesByCurrency.keys()].sort(
+			compareCurrency,
+		);
+		for (const currency of periodCurrencies) {
+			const currencyInvoices = invoicesByCurrency.get(currency) ?? [];
+			const units = new Map<string, number>();
+			const amounts = new Map<string, number>();
+			for (let at = 0; at < currencyInvoices.length; at += LINE_BATCH) {
+				const where: Where[] = [
+					{
+						field: "invoice_id",
+						value: currencyInvoices.slice(at, at + LINE_BATCH),
+						operator: "in",
+					},
+					{ field: "meter_id", value: null, operator: "ne" },
+				];
+				for (const [field, totals] of [
+					["quantity", units],
+					["amount", amounts],
+				] as const) {
+					for (const { key, sum } of await ops.sumBy(
+						"invoice_line_items",
+						"meter_id",
+						field,
+						where,
+					)) {
+						totals.set(
+							String(key),
+							(totals.get(String(key)) ?? 0) + Number(sum),
+						);
+					}
 				}
 			}
-		}
-		const meterIds = [...units.keys()].sort();
-		const names = new Map(
-			meterIds.length === 0
-				? []
-				: (
-						await ops.findMany(
-							"meters",
-							[{ field: "id", value: meterIds, operator: "in" }],
-							{ limit: meterIds.length },
-						)
-					).map((meter) => [meter.id, meter.name]),
-		);
-		for (const meterId of meterIds) {
-			data.push({
-				period_start: period.start,
-				period_end: period.end,
-				meter_id: addPrefix("meters", meterId),
-				meter_name: names.get(meterId) ?? null,
-				billed_units: units.get(meterId) ?? 0,
-				billed_amount: amounts.get(meterId) ?? 0,
-			});
+			const meterIds = [...units.keys()].sort();
+			const unknownMeterIds = meterIds.filter((id) => !names.has(id));
+			if (unknownMeterIds.length > 0) {
+				for (const meter of await ops.findMany(
+					"meters",
+					[{ field: "id", value: unknownMeterIds, operator: "in" }],
+					{ limit: unknownMeterIds.length },
+				)) {
+					names.set(meter.id, meter.name);
+				}
+			}
+			for (const meterId of meterIds) {
+				data.push({
+					period_start: period.start,
+					period_end: period.end,
+					currency,
+					meter_id: addPrefix("meters", meterId),
+					meter_name: names.get(meterId) ?? null,
+					billed_units: units.get(meterId) ?? 0,
+					billed_amount: amounts.get(meterId) ?? 0,
+				});
+			}
 		}
 	}
 	return {
 		object: "usage_revenue_report",
-		currency: PUBLISHED_CURRENCY,
 		interval: range.interval,
 		start: range.start,
 		end: range.end,

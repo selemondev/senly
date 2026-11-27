@@ -83,6 +83,7 @@ import {
 	providerAmountStep,
 	quantizeToAmountStep,
 } from "@/core/payments/money-scale";
+import { paymentLineOptionsFor } from "@/core/payments/payment-line";
 import {
 	isClaimableReceipt,
 	isReceiptSettled,
@@ -562,7 +563,11 @@ const creditC2BPaymentToBalance = async (
 			bestEffort: true,
 			phoneNumber: toKenyanPhoneNumber(paymentPhoneNumber) ?? undefined,
 		},
-		{ apiVersion: ctx.context.version, requestId: ctx.context.requestId },
+		{
+			apiVersion: ctx.context.version,
+			requestId: ctx.context.requestId,
+			paymentRegistry: ctx.context.paymentRegistry,
+		},
 	);
 	return {
 		receipt: credit.record,
@@ -1594,10 +1599,14 @@ const unmatchedC2BReceiptEvent = (
 	ctx: GenericEndpointContext,
 	receipt: PaymentReceiptRecord,
 ): CreateEventInput<EventsEnum.PAYMENT_RECEIPT_UNMATCHED> => {
-	const paymentReceipt = toPaymentReceiptResponse(receipt, {
-		fundsBalance: false,
-		customerId: null,
-	});
+	const paymentReceipt = toPaymentReceiptResponse(
+		receipt,
+		{
+			fundsBalance: false,
+			customerId: null,
+		},
+		paymentLineOptionsFor(ctx.context.paymentRegistry),
+	);
 	return {
 		type: EventsEnum.PAYMENT_RECEIPT_UNMATCHED,
 		data: { payment_receipt: paymentReceipt },

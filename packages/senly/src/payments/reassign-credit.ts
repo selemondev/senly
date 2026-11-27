@@ -37,6 +37,7 @@ import {
 } from "./credit-payment-receipt";
 import { ledgerNetwork } from "./ledger-network";
 import { providerAmountStep } from "./money-scale";
+import { paymentLineOptionsFor } from "./payment-line";
 import {
 	listUncanceledReceiptAllocations,
 	recordReceiptAllocation,
@@ -160,7 +161,11 @@ export const reassignPaymentReceiptCredit = async (
 					);
 					if (replayed) {
 						return {
-							receipt: await describePaymentReceipt(adapter, receiptRow),
+							receipt: await describePaymentReceipt(
+								adapter,
+								receiptRow,
+								paymentLineOptionsFor(writer.paymentRegistry),
+							),
 							correctionRefund: existingRefund,
 							paymentIntent: replayed.paymentIntent,
 							allocation: replayed.allocation,
@@ -243,7 +248,11 @@ export const reassignPaymentReceiptCredit = async (
 					existingRefund,
 				);
 				return {
-					receipt: await describePaymentReceipt(adapter, receiptRow),
+					receipt: await describePaymentReceipt(
+						adapter,
+						receiptRow,
+						paymentLineOptionsFor(writer.paymentRegistry),
+					),
 					correctionRefund: existingRefund,
 					paymentIntent: replayed?.paymentIntent ?? sourceIntent,
 					allocation: replayed?.allocation ?? sourceAllocation,
@@ -367,9 +376,13 @@ export const reassignPaymentReceiptCredit = async (
 				null,
 				publicReceiptId,
 				{
+					provider: receiptRow.provider || undefined,
+					network: receiptRow.network || undefined,
+					account: receiptRow.receiver_account_id || undefined,
 					providerMetadata: {
 						payment_receipt_id: publicReceiptId,
 						reassigned_from_intent_id: sourceIntent.id,
+						provider_receipt_number: receiptRow.provider_transaction_id,
 					},
 				},
 			);
@@ -425,6 +438,7 @@ export const reassignPaymentReceiptCredit = async (
 			const receipt = await describePaymentReceipt(
 				adapter,
 				updatedReceipt ?? receiptRow,
+				paymentLineOptionsFor(writer.paymentRegistry),
 			);
 
 			const requestId = writer.requestId ?? undefined;

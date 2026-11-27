@@ -654,6 +654,7 @@ export const createInvoicesMethods = (
 					latest.get(addPrefix("payment_intents", row.id)),
 					runningMode,
 					reportingMap.get(row.id) ?? null,
+					ctx.options.paymentErrorRegistry?.(),
 				),
 			);
 		},

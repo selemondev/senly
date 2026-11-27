@@ -486,11 +486,12 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			expect(await checkLedgerConservation(db.adapter)).toEqual([]);
 
 			const after = await reports();
-			expect(
-				after.revenue.data.map((period) => period.rounding_differences),
-			).toEqual(
-				before.revenue.data.map((period) => period.rounding_differences + 40),
+			const afterKes = after.revenue.data.filter(
+				(period) => period.currency === "KES",
 			);
+			expect(afterKes).toHaveLength(1);
+			const beforeRounding = before.revenue.data[0]?.rounding_differences ?? 0;
+			expect(afterKes[0]!.rounding_differences).toBe(beforeRounding + 40);
 			expect(
 				reportCsv(REPORT_CSV_COLUMNS.revenue, after.revenue.data).split(
 					"\r\n",
@@ -498,9 +499,10 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			).toContain("rounding_differences");
 			expect(after.rounding).toEqual({
 				account: "ROUNDING_DIFFERENCES",
-				debit: before.rounding!.debit,
-				credit: before.rounding!.credit + 40,
-				net: before.rounding!.net + 40,
+				currency: "KES",
+				debit: before.rounding?.debit ?? 0,
+				credit: (before.rounding?.credit ?? 0) + 40,
+				net: (before.rounding?.net ?? 0) + 40,
 			});
 		});
 

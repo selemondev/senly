@@ -477,6 +477,34 @@ const assetForNetwork = (
 
 const rawPayloadSchema = z.looseObject({}).catch({});
 
+const rawTransactionSchema = z
+	.looseObject({
+		transaction: z.string().optional().catch(undefined),
+	})
+	.catch({});
+
+const extractTransactionId = (raw: unknown): string | null => {
+	const value = rawTransactionSchema.parse(raw).transaction?.trim();
+	return value ? value : null;
+};
+
+const settledAttemptRaw = (
+	existing: PaymentAttemptRecord["raw"],
+	input: { receipt?: string | null; transaction?: string | null },
+) => {
+	const next = { ...rawPayloadSchema.parse(existing) };
+	const receiptRef = input.receipt?.trim() || null;
+	const txRef = input.transaction?.trim() || null;
+	if (receiptRef) {
+		next.provider_receipt_number = receiptRef;
+		next.receipt = receiptRef;
+	}
+	if (txRef) {
+		next.transaction = txRef;
+	}
+	return next;
+};
+
 const compactTimestamp = (date: Date): string =>
 	date
 		.toISOString()
@@ -489,6 +517,7 @@ const settleAttemptSuccess = async (
 	owner: NetworkOwner,
 	input: {
 		receiptCode: string | null;
+		transaction?: string | null;
 		amountBaseUnits: bigint;
 		payer: string | null;
 		currentTime: Date;
@@ -551,7 +580,9 @@ const settleAttemptSuccess = async (
 							normalized_payer_phone_number:
 								input.payer ?? attempt.payer_identifier ?? undefined,
 							payer_is_masked: false,
-							raw_payload: {},
+							raw_payload: input.transaction
+								? { transaction: input.transaction }
+								: {},
 						});
 						receiptId = created.id;
 						duplicateReceipt = created;
@@ -569,7 +600,14 @@ const settleAttemptSuccess = async (
 							{ adapter, internalAdapter },
 							superseded,
 							{ type: "SETTLE_LATE" },
-							{ checked_at: input.currentTime, next_check_at: null },
+							{
+								checked_at: input.currentTime,
+								next_check_at: null,
+								raw: settledAttemptRaw(superseded.raw, {
+									receipt: input.receiptCode,
+									transaction: input.transaction,
+								}),
+							},
 						);
 					}
 				} else if (!duplicateReceipt) {
@@ -577,7 +615,14 @@ const settleAttemptSuccess = async (
 						{ adapter, internalAdapter },
 						target,
 						{ type: "SETTLE_LATE" },
-						{ checked_at: input.currentTime, next_check_at: null },
+						{
+							checked_at: input.currentTime,
+							next_check_at: null,
+							raw: settledAttemptRaw(target.raw, {
+								receipt: input.receiptCode,
+								transaction: input.transaction,
+							}),
+						},
 					);
 				}
 				return null;
@@ -617,7 +662,9 @@ const settleAttemptSuccess = async (
 							input.payer ?? attempt.payer_identifier ?? undefined,
 						payer_is_masked: false,
 						payment_intent_id: attempt.payment_intent_id,
-						raw_payload: {},
+						raw_payload: input.transaction
+							? { transaction: input.transaction }
+							: {},
 					});
 					receiptId = created.id;
 				}
@@ -633,6 +680,10 @@ const settleAttemptSuccess = async (
 					checked_at: input.currentTime,
 					next_check_at: null,
 					receipt_id: receiptId,
+					raw: settledAttemptRaw(target.raw, {
+						receipt: input.receiptCode,
+						transaction: input.transaction,
+					}),
 				},
 			);
 			if (internalAdapter.setPaymentIntentLatestAttempt) {
@@ -719,10 +770,13 @@ const matchAndSettleVerifiedReceipt = async (
 	owner: NetworkOwner,
 	currentTime: Date,
 	requestId: string,
+	transaction?: string | null,
 ): Promise<{ matched: boolean; paymentIntentId: string | null }> => {
 	const { context, adapter, internalAdapter, apiVersion } = deps;
 	const existingRaw = { ...rawPayloadSchema.parse(receipt.raw_payload) };
 	delete existingRaw.verification;
+	const settledTransaction =
+		transaction?.trim() || extractTransactionId(receipt.raw_payload);
 
 	let targetIntentId: string | null = receipt.payment_intent_id;
 	let matchedAttempt: PaymentAttemptRecord | null = null;
@@ -872,8 +926,18 @@ const matchAndSettleVerifiedReceipt = async (
 						receipt_id: receipt.id,
 						checked_at: currentTime,
 						next_check_at: null,
+						raw: settledAttemptRaw(targetAttempt.raw, {
+							receipt: receipt.provider_transaction_id,
+							transaction: settledTransaction,
+						}),
 					},
 				);
+				if (internalAdapter.setPaymentIntentLatestAttempt) {
+					await internalAdapter.setPaymentIntentLatestAttempt(
+						targetIntentId,
+						targetAttempt.id,
+					);
+				}
 			}
 			return internalAdapter.updatePaymentIntentStatusIfCurrent(
 				targetIntentId,
@@ -1272,6 +1336,7 @@ export const handleAttemptCheck = async (
 		if (result.ok && result.value.status === "succeeded") {
 			const settled = await settleAttemptSuccess(deps, attempt, owner, {
 				receiptCode: result.value.receipt,
+				transaction: extractTransactionId(result.value.raw),
 				amountBaseUnits: result.value.amount,
 				payer: result.value.payer,
 				currentTime,
@@ -1607,12 +1672,17 @@ export const handleReceiptVerify = async (
 				};
 			}
 
+			const matchedTransfer =
+				outcome.value.transfers.find(
+					(transfer) => transfer.receipt === receipt.provider_transaction_id,
+				) ?? outcome.value.transfers[0];
 			const settlement = await matchAndSettleVerifiedReceipt(
 				deps,
 				receipt,
 				owner,
 				currentTime,
 				`receipt-verify:${receipt.id}`,
+				matchedTransfer?.transaction ?? null,
 			);
 			return {
 				status: "final" as const,
@@ -1781,13 +1851,14 @@ export const handleObserve = async (
 							raw_payload:
 								fact.trust === "seen"
 									? {
+											transaction: fact.transaction,
 											verification: {
 												status: "pending",
 												trust: "seen",
 												checked_at: currentTime.toISOString(),
 											},
 										}
-									: {},
+									: { transaction: fact.transaction },
 						}));
 					if (fact.trust === "seen") {
 						if (queues) {
@@ -1806,6 +1877,7 @@ export const handleObserve = async (
 						owner,
 						currentTime,
 						`observe:${adapter.id}:${stream.id}:${fact.receipt}`,
+						fact.transaction,
 					);
 					return settled.matched ? "recovered" : "unmatched";
 				},

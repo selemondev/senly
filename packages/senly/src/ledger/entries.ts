@@ -67,6 +67,9 @@ export const ledgerEntryResponse = (
 		: null,
 	description: row.description,
 	created_at: Math.floor(row.created_at.getTime() / 1000),
+	effective_at: Math.floor(
+		(row.effective_at ?? row.created_at).getTime() / 1000,
+	),
 });
 
 export const listLedgerEntryPage = async (

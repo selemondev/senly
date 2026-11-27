@@ -1,7 +1,11 @@
 import { ProviderUnavailableError } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import { subscribeToLogs } from "@senly/logger";
-import { ProviderRequestStatus } from "@senly/machines";
+import {
+	ProviderEventRecordStatus,
+	ProviderRequestStatus,
+	ProviderWatchCursorStatus,
+} from "@senly/machines";
 import { PaymentIntentStatus, PayoutStatus, RefundStatus } from "@senly/shared";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import * as z from "zod";
@@ -13,6 +17,10 @@ import type {
 	RefundStartInput,
 	SendInput,
 } from "@/core/payments/contract";
+import {
+	paymentLineForAttempt,
+	paymentLineOptionsFor,
+} from "@/core/payments/payment-line";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { createDarajaAdapter } from "@/core/providers/daraja";
 import type { DarajaSettings } from "@/core/providers/daraja/settings";
@@ -25,6 +33,7 @@ import {
 	handleAttemptCheck,
 	handleAttemptExpire,
 	handleAttemptSend,
+	handleObserve,
 	handlePayoutSend,
 	handleReceiptVerify,
 	handleRefundSend,
@@ -1422,5 +1431,313 @@ describe("neutral payment job handlers", () => {
 		);
 		expect(verifiedRes.status).toBe("final");
 		expect(tsqCalls).toEqual(["STK_RCPT_UNVERIFIED"]);
+	});
+
+	test("neutral collect.query and observe/PAYER_TRANSFER settlements persist receipt and transaction in attempt.raw for payment_line and explorer_url", async () => {
+		const baseAdapter = createTestAdapter({
+			id: "CHAIN",
+			describe: () => ({
+				networks: [
+					{
+						id: "base",
+						slug: "base",
+						name: "Base USDC",
+						family: "evm",
+						methodType: "stablecoin",
+						testnet: true,
+						payer: { type: "address" },
+						accounts: ["0xmerchant"],
+						acceptsUnsolicited: true,
+						expectedWaitSeconds: { min: 5, max: 30 },
+						explorerName: "Basescan",
+						explorerTxTemplate: "https://basescan.org/tx/{tx}",
+						flow: "PAYER_TRANSFER",
+						window: {
+							expiresAfterMs: 300_000,
+							minExpiresAfterMs: 60_000,
+							watchGraceMs: 3_600_000,
+							minWatchGraceMs: 600_000,
+						},
+						assets: [
+							{
+								id: "usdc",
+								symbol: "USDC",
+								decimals: 6,
+								unit: "USD",
+								step: 10_000n,
+								min: 10_000n,
+								max: null,
+							},
+						],
+					},
+				],
+				refunds: "none",
+				partialRefunds: false,
+				timing: createTestAdapter().describe().timing,
+			}),
+			collect: {
+				normalizePayer: (_network, value) => value,
+				prepare: () => ({
+					kind: "prepared",
+					amount: 50_000_000n,
+					account: "0xmerchant",
+					matchKeys: ["ref_chain"],
+					nextAction: {
+						type: "send_transfer",
+						network: "base",
+						assetId: "usdc",
+						recipient: "0xmerchant",
+						amount: 50_000_000n,
+						paymentUri: null,
+						reference: "ref_chain",
+					},
+				}),
+				query: async () => ({
+					status: "succeeded",
+					amount: 50_000_000n,
+					receipt: "0xquerytx:0",
+					payer: "0xpayer",
+					raw: { transaction: "0xquerytx" },
+				}),
+				lookup: async () => ({ status: "not_found" }),
+			},
+			observe: {
+				streams: () => [
+					{
+						id: "base-usdc",
+						network: "base",
+						activeEveryMs: 5_000,
+						idleEveryMs: 30_000,
+						historyMs: 60_000,
+					},
+				],
+				head: async (_stream, at) => ({
+					position: {
+						order: BigInt(at.getTime()),
+						token: at.toISOString(),
+					},
+					headTime: at,
+					latestTime: at,
+				}),
+				scan: async (input) => ({
+					facts: [
+						{
+							kind: "transfer",
+							transaction: "0xobservetx",
+							origin: null,
+							network: "base",
+							assetId: "usdc",
+							receipt: "0xobservetx:1",
+							from: "0xpayer2",
+							to: "0xmerchant",
+							amount: 50_000_000n,
+							matchKeys: ["pi_obs_1"],
+							occurredAt: input.now,
+							trust: "final",
+							facts: {},
+						},
+					],
+					dropped: [],
+					next: input.upTo,
+					nextTime: input.now,
+				}),
+			},
+		});
+		const harness = createInMemoryHarness(baseAdapter);
+		const nowTime = new Date("2026-11-26T10:00:00Z");
+
+		harness.intents.set(
+			"pi_query_1",
+			makeStoredIntent("pi_query_1", PaymentIntentStatus.PROCESSING),
+		);
+		harness.attempts.set("pa_query_1", {
+			id: "pa_query_1",
+			payment_intent_id: "pi_query_1",
+			provider: "CHAIN",
+			network: "base",
+			account: "0xmerchant",
+			flow: "PUSH_PROMPT",
+			status: "PENDING",
+			reference: "ref_query",
+			provider_reference: "req_query_1",
+			link_reference: null,
+			payer_type: "address",
+			payer_identifier: "0xpayer",
+			payer_hash: null,
+			amount: 5_000,
+			currency: "USD",
+			asset_id: "usdc",
+			asset_symbol: "USDC",
+			asset_decimals: 6,
+			asset_unit: "USD",
+			asset_amount: 50_000_000n,
+			asset_offset: 0n,
+			asset_amount_received: 0n,
+			next_action: null,
+			last_error: null,
+			raw: {},
+			receipt_id: null,
+			dunning_attempt: null,
+			hint_reference: null,
+			hint_checked_at: null,
+			sent_at: nowTime,
+			checked_at: null,
+			next_check_at: nowTime,
+			expires_at: null,
+			watch_until: null,
+			reconciliation_required_at: null,
+			created_at: nowTime,
+			updated_at: nowTime,
+		});
+
+		const queryRes = await handleAttemptCheck(
+			{ attempt_id: "pa_query_1", attempt: 0, network: "base" },
+			{
+				context: harness.context,
+				adapter: harness.dbAdapter,
+				internalAdapter: harness.internalAdapter,
+				apiVersion: DEFAULT_VERSION,
+			},
+		);
+		expect(queryRes.status).toBe("succeeded");
+		const settledQueryAttempt = harness.attempts.get("pa_query_1");
+		expect(
+			paymentLineForAttempt(
+				settledQueryAttempt!,
+				paymentLineOptionsFor(harness.registry),
+			),
+		).toEqual({
+			text: "Base USDC 0xquerytx:0",
+			explorer_url: "https://basescan.org/tx/0xquerytx",
+		});
+
+		harness.intents.set(
+			"pi_obs_1",
+			makeStoredIntent("pi_obs_1", PaymentIntentStatus.REQUIRES_ACTION),
+		);
+		harness.attempts.set("pa_obs_1", {
+			id: "pa_obs_1",
+			payment_intent_id: "pi_obs_1",
+			provider: "CHAIN",
+			network: "base",
+			account: "0xmerchant",
+			flow: "PAYER_TRANSFER",
+			status: "PENDING",
+			reference: "pi_obs_1",
+			provider_reference: null,
+			link_reference: null,
+			payer_type: "address",
+			payer_identifier: "0xpayer2",
+			payer_hash: null,
+			amount: 5_000,
+			currency: "USD",
+			asset_id: "usdc",
+			asset_symbol: "USDC",
+			asset_decimals: 6,
+			asset_unit: "USD",
+			asset_amount: 50_000_000n,
+			asset_offset: 0n,
+			asset_amount_received: 0n,
+			next_action: null,
+			last_error: null,
+			raw: {},
+			receipt_id: null,
+			dunning_attempt: null,
+			hint_reference: null,
+			hint_checked_at: null,
+			sent_at: nowTime,
+			checked_at: null,
+			next_check_at: nowTime,
+			expires_at: null,
+			watch_until: null,
+			reconciliation_required_at: null,
+			created_at: nowTime,
+			updated_at: nowTime,
+		});
+
+		const observeAdapter: InternalAdapter = {
+			...harness.internalAdapter,
+			findPaymentIntentById: async (id) => harness.intents.get(id) ?? null,
+			setPaymentIntentLatestAttempt: async () => {},
+			findProviderEventRecord: async () => null,
+			createProviderEventRecord: async () => ({
+				id: "per_obs_1",
+				provider: "CHAIN",
+				provider_account_id: "default",
+				event_id: "evt_obs_1",
+				event_type: "transfer.observed",
+				raw_payload: "{}",
+				payload_hash: "hash",
+				status: ProviderEventRecordStatus.PROCESSED,
+				payment_intent_id: "pi_obs_1",
+				checkout_session_id: null,
+				processed_at: Math.floor(nowTime.getTime() / 1000),
+				created_at: Math.floor(nowTime.getTime() / 1000),
+				updated_at: Math.floor(nowTime.getTime() / 1000),
+			}),
+			createProviderCallback: async () => ({
+				id: "pcb_obs_1",
+				provider: "CHAIN",
+				kind: "base-usdc",
+				outcome: "PROCESSED",
+				provider_code: null,
+				provider_reference: null,
+				receipt_number: "0xobservetx:1",
+				payment_intent_id: "pi_obs_1",
+				invoice_id: null,
+				refund_id: null,
+				payout_id: null,
+				redacted_body: {},
+				raw_payload: {},
+				created_at: nowTime,
+			}),
+			findProviderWatchCursor: async () => null,
+			advanceProviderWatchCursor: async (_key, next) => ({
+				id: "pwc_1",
+				provider: "CHAIN",
+				network: "base",
+				account: "0xmerchant",
+				stream: "base-usdc",
+				status: ProviderWatchCursorStatus.ACTIVE,
+				position: next,
+				updated_at: nowTime,
+				created_at: nowTime,
+			}),
+			failProviderWatchCursor: async (_key, at) => ({
+				id: "pwc_1",
+				provider: "CHAIN",
+				network: "base",
+				account: "0xmerchant",
+				stream: "base-usdc",
+				status: ProviderWatchCursorStatus.FAILING,
+				position: at,
+				updated_at: nowTime,
+				created_at: nowTime,
+			}),
+		};
+		await handleObserve(
+			{ provider: "CHAIN", stream: "base-usdc", network: "base" },
+			{
+				context: {
+					...harness.context,
+					adapter: harness.dbAdapter,
+					internalAdapter: observeAdapter,
+				},
+				adapter: harness.dbAdapter,
+				internalAdapter: observeAdapter,
+				apiVersion: DEFAULT_VERSION,
+			},
+		);
+		const settledObserveAttempt = harness.attempts.get("pa_obs_1");
+		expect(settledObserveAttempt?.status).toBe("SUCCEEDED");
+		expect(
+			paymentLineForAttempt(
+				settledObserveAttempt!,
+				paymentLineOptionsFor(harness.registry),
+			),
+		).toEqual({
+			text: "Base USDC 0xobservetx:1",
+			explorer_url: "https://basescan.org/tx/0xobservetx",
+		});
 	});
 });

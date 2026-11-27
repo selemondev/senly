@@ -52,10 +52,13 @@ export const readLedgerBalances = async (
 ): Promise<LedgerBalance[]> => {
 	const { countBy, sumBy } = getAdapterOperations(adapter);
 	const range = rangeWhere(query);
-	const balances: LedgerBalance[] = [];
+	const rangeWithoutCurrency = range.filter(
+		(clause) => clause.field !== "currency",
+	);
 	const currencies = (await countBy("ledger_entries", "currency", range))
 		.map(({ key }) => String(key))
-		.sort();
+		.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+	const balances: LedgerBalance[] = [];
 	for (const currency of currencies) {
 		const totals = async (direction: LedgerDirection) =>
 			new Map(
@@ -63,7 +66,7 @@ export const readLedgerBalances = async (
 					await sumBy("ledger_entries", "account", "amount", [
 						{ field: "currency", value: currency },
 						{ field: "direction", value: direction },
-						...range.filter((clause) => clause.field !== "currency"),
+						...rangeWithoutCurrency,
 					])
 				).map(({ key: account, sum }) => [String(account), Number(sum)]),
 			);
