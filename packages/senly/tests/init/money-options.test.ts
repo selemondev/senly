@@ -1,6 +1,6 @@
 import { SenlyError } from "@senly/errors";
 import { Currency } from "@senly/shared";
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { createSenly } from "@/core/index";
 import {
@@ -14,11 +14,20 @@ const baseOptions = (): SenlyOptions =>
 	partialFake<SenlyOptions>({
 		database: partialFake<SenlyOptions["database"]>({}),
 		redis: partialFake<SenlyOptions["redis"]>({}),
-		secret: "whsec_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
 		baseURL: "https://example.com",
 	});
 
 describe("per-currency money options validation", () => {
+	beforeEach(() => {
+		vi.stubEnv(
+			"SENLY_WEBHOOK_SECRET",
+			"whsec_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		);
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
 	test("payouts: { maxAmount: 500000 } fails startup with a message showing [{ amount, currency }]", () => {
 		let thrown: unknown;
 		try {

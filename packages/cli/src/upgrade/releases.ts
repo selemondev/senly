@@ -1,9 +1,21 @@
+import { FLAG_PINNED_API_VERSION, REMOVE_OPTIONS_SECRET } from "./codemods";
 import { compareVersions, parseVersion } from "./version";
+
+export interface CodemodNotice {
+	codemod: string;
+	level: "info" | "warn";
+	file: string;
+	line?: number;
+	message: string;
+}
 
 export interface Codemod {
 	id: string;
 	summary: string;
 	transform(source: string, path: string): string;
+	redactBefore?(source: string): string;
+	redactDiff?(before: string, after: string): { before: string; after: string };
+	notices?(before: string, after: string, file: string): CodemodNotice[];
 }
 
 export interface Release {
@@ -12,7 +24,10 @@ export interface Release {
 }
 
 export const RELEASES: readonly Release[] = [
-	{ version: "2.0.0", codemods: [] },
+	{
+		version: "2.0.0",
+		codemods: [REMOVE_OPTIONS_SECRET, FLAG_PINNED_API_VERSION],
+	},
 ];
 
 export const GUIDE_FOLDER = "packages/cli/upgrades";

@@ -46,6 +46,7 @@ const studioAdapterFactory = () => ({
 describeRedis("studio-mode boot", () => {
 	const savedStudio = process.env.SENLY_STUDIO;
 	const savedNodeEnv = process.env.NODE_ENV;
+	const savedSecret = process.env.SENLY_WEBHOOK_SECRET;
 
 	let redis: TestRedis;
 	let client: Redis;
@@ -69,6 +70,8 @@ describeRedis("studio-mode boot", () => {
 	beforeEach(() => {
 		process.env.SENLY_STUDIO = "1";
 		process.env.NODE_ENV = "development";
+		process.env.SENLY_WEBHOOK_SECRET =
+			"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
 		resetRedis();
 	});
 
@@ -77,6 +80,8 @@ describeRedis("studio-mode boot", () => {
 		else process.env.SENLY_STUDIO = savedStudio;
 		if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
 		else process.env.NODE_ENV = savedNodeEnv;
+		if (savedSecret === undefined) delete process.env.SENLY_WEBHOOK_SECRET;
+		else process.env.SENLY_WEBHOOK_SECRET = savedSecret;
 
 		const queues = await senly?.$queues;
 		await Promise.allSettled(
@@ -90,8 +95,6 @@ describeRedis("studio-mode boot", () => {
 		senly = await createSenly<SenlyOptions>({
 			appName: "studio-boot-test",
 			baseURL: "http://127.0.0.1:0",
-			secret:
-				"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 			database: studioAdapterFactory,
 			redis: ioRedisAdapter({
 				// SAFETY: ioredis' overloaded signatures don't fit the adapter's structural client type, but the client is compatible.
@@ -118,8 +121,6 @@ describeRedis("studio-mode boot", () => {
 				createSenly<SenlyOptions>({
 					appName: "studio-boot-test",
 					baseURL: "https://billing.example.co.ke",
-					secret:
-						"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 					database: studioAdapterFactory,
 					redis: ioRedisAdapter({ client: client as never }),
 				} as never),

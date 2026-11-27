@@ -275,4 +275,108 @@ describe("upgrade", () => {
 		});
 		expect(createUpgrade.name).toBe("upgrade");
 	});
+
+	it("removes options.secret without printing its value and flags pinned 2026-08-27 on a fixture billing setup", async () => {
+		const leakedSecret = "whsec_never_print_this_secret_value_88421";
+		const fixture = [
+			'import { createSenly } from "@senly/core";',
+			"",
+			"export const billing = createSenly({",
+			'\tbaseURL: "https://billing.example.com",',
+			'\tversion: "2026-08-27",',
+			`\tsecret: "${leakedSecret}",`,
+			"\tdatabase: pool,",
+			"\tredis,",
+			"});",
+			"",
+		].join("\n");
+		const dir = await app("1.0.0", { "src/billing.ts": fixture });
+
+		const dryRun = await runMain([
+			"upgrade",
+			"--cwd",
+			dir,
+			"--from",
+			"1.0.0",
+			"--to",
+			"2.0.0",
+			"--dry-run",
+		]);
+		expect(dryRun.code).toBe(0);
+		const dryErr = stripVTControlCharacters(dryRun.stderr);
+		expect(dryErr).not.toContain(leakedSecret);
+		expect(dryRun.stdout).not.toContain(leakedSecret);
+		expect(dryErr).toContain('secret: "[redacted]"');
+		expect(dryErr).toContain("SENLY_WEBHOOK_SECRET");
+		expect(dryErr).toContain("2026-08-27");
+		expect(dryErr).toContain("2026-11-26");
+
+		const applied = await runMain([
+			"upgrade",
+			"--cwd",
+			dir,
+			"--from",
+			"1.0.0",
+			"--to",
+			"2.0.0",
+			"--yes",
+		]);
+		expect(applied.code).toBe(0);
+		const appliedErr = stripVTControlCharacters(applied.stderr);
+		expect(appliedErr).not.toContain(leakedSecret);
+		expect(applied.stdout).not.toContain(leakedSecret);
+		expect(appliedErr).toContain("SENLY_WEBHOOK_SECRET");
+		expect(appliedErr).toContain("2026-08-27");
+
+		const rewritten = await read(dir);
+		expect(rewritten).not.toContain("secret:");
+		expect(rewritten).not.toContain(leakedSecret);
+		expect(rewritten).toContain('TODO(senly 2.0.0): API version "2026-08-27"');
+		expect(rewritten).toContain('version: "2026-08-27"');
+	});
+
+	it("never leaks shorthand secret bindings in diff context and keeps notices from unchanged flagged files", async () => {
+		const leakedSecret = "whsec_shorthand_neighbor_secret_77331";
+		const dir = await app("1.0.0", {
+			"src/a.ts": [
+				'import { createSenly } from "@senly/core";',
+				`const secret = "${leakedSecret}";`,
+				"export const a = createSenly({",
+				"\tdatabase: pool,",
+				"\tredis,",
+				"\tsecret,",
+				"});",
+				"",
+			].join("\n"),
+			"src/b.ts": [
+				'import { createSenly } from "@senly/core";',
+				"export const b = createSenly({",
+				'\t// TODO(senly 2.0.0): API version "2026-08-27" was removed. Update to "2026-11-26" or remove version to use the current version.',
+				'\tversion: "2026-08-27",',
+				"\tdatabase: pool,",
+				"\tredis,",
+				"});",
+				"",
+			].join("\n"),
+		});
+
+		const dryRun = await runMain([
+			"upgrade",
+			"--cwd",
+			dir,
+			"--from",
+			"1.0.0",
+			"--to",
+			"2.0.0",
+			"--dry-run",
+		]);
+		expect(dryRun.code).toBe(0);
+		const err = stripVTControlCharacters(dryRun.stderr);
+		expect(err).not.toContain(leakedSecret);
+		expect(dryRun.stdout).not.toContain(leakedSecret);
+		expect(err).toContain("src/a.ts");
+		expect(err).toContain("SENLY_WEBHOOK_SECRET");
+		expect(err).toContain("src/b.ts");
+		expect(err).toContain("2026-08-27");
+	});
 });

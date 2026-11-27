@@ -1,4 +1,4 @@
-import { ApiError, SenlyError } from "@senly/errors";
+import { ApiError, SecretInOptionsError, SenlyError } from "@senly/errors";
 import { EventsEnum } from "@senly/shared";
 import { getEnvVar } from "@senly/std-env";
 import defu from "defu";
@@ -231,11 +231,18 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		false,
 	);
 
+	if ("secret" in options) {
+		throw new SecretInOptionsError({
+			path: "secret",
+			reason: "secret_name",
+			env: "SENLY_WEBHOOK_SECRET",
+		});
+	}
 	assertSupportedApiVersion(options.version);
+	const secret = getEnvVar("SENLY_WEBHOOK_SECRET");
 	options = {
 		...options,
 		version: options.version ?? DEFAULT_VERSION,
-		secret: options.secret ?? getEnvVar("SENLY_WEBHOOK_SECRET"),
 		baseURL: baseURL ? new URL(baseURL).origin : "",
 		basePath: options.basePath || "/api/billing",
 		trustedIpHeaders: normalizeTrustedIpHeaders(options.trustedIpHeaders),
@@ -295,7 +302,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			defaultBillingTimeZone: options.billingTimeZone,
 			finalizationGraceMs: resolveFinalizationGraceMs(options.metering),
 			calculateLineTax: lineTaxCalculator(options),
-			instanceSecret: options.secret,
+			instanceSecret: secret,
 			discountStacking: resolveDiscountStacking(options),
 			runningPaymentMode: () => ctx.paymentRegistry.activation?.mode ?? "none",
 			amountRules: (currency) =>
@@ -343,7 +350,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		options,
 		vatBasis: resolvedVatBasis,
 		dunning: resolveDunningConfig(options.dunning),
-		secret: options.secret!,
+		secret: secret!,
 		tables,
 		logger: appLogger,
 		storage: options.storage,

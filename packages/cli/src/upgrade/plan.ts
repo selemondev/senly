@@ -9,7 +9,7 @@ import {
 } from "node:fs/promises";
 import { dirname, extname, join, relative } from "node:path";
 
-import type { Release } from "./releases";
+import type { CodemodNotice, Release } from "./releases";
 
 const SOURCE_EXTENSIONS = new Set([
 	".ts",
@@ -56,6 +56,9 @@ export interface FileChange {
 	before: string;
 	after: string;
 	codemods: string[];
+	diffBefore?: string;
+	diffAfter?: string;
+	notices?: CodemodNotice[];
 }
 
 export const planUpgrade = async (
@@ -67,27 +70,67 @@ export const planUpgrade = async (
 	for (const path of paths) {
 		const before = await readFile(path, "utf8");
 		if (!before.includes("@senly/")) continue;
+		const file = relative(root, path) || path;
 		let after = before;
+		let diffBefore = before;
+		let diffAfter = before;
 		const applied: string[] = [];
+		const fileNotices: CodemodNotice[] = [];
 		for (const release of releases) {
 			for (const codemod of release.codemods) {
-				const next = codemod.transform(after, path);
-				if (next === after) continue;
+				const previous = after;
+				const next = codemod.transform(previous, path);
+				if (codemod.notices) {
+					fileNotices.push(...codemod.notices(previous, next, file));
+				}
+				if (next === previous) continue;
 				after = next;
 				applied.push(codemod.id);
+				diffAfter = codemod.transform(diffAfter, path);
+				if (codemod.redactDiff) {
+					const redacted = codemod.redactDiff(diffBefore, diffAfter);
+					diffBefore = redacted.before;
+					diffAfter = redacted.after;
+				} else if (codemod.redactBefore) {
+					diffBefore = codemod.redactBefore(diffBefore);
+				}
 			}
 		}
 		if (after !== before) {
-			changes.push({
+			const change: FileChange = {
 				path,
-				file: relative(root, path) || path,
+				file,
 				before,
 				after,
 				codemods: applied,
-			});
+			};
+			if (diffBefore !== before) change.diffBefore = diffBefore;
+			if (diffAfter !== after) change.diffAfter = diffAfter;
+			if (fileNotices.length > 0) change.notices = fileNotices;
+			changes.push(change);
 		}
 	}
 	return changes;
+};
+
+export const collectUpgradeNotices = async (
+	root: string,
+	paths: string[],
+	releases: readonly Release[],
+): Promise<CodemodNotice[]> => {
+	const notices: CodemodNotice[] = [];
+	for (const path of paths) {
+		const content = await readFile(path, "utf8");
+		if (!content.includes("@senly/")) continue;
+		const file = relative(root, path) || path;
+		for (const release of releases) {
+			for (const codemod of release.codemods) {
+				if (!codemod.notices) continue;
+				notices.push(...codemod.notices(content, content, file));
+			}
+		}
+	}
+	return notices;
 };
 
 export const writeChanges = async (changes: FileChange[]): Promise<void> => {

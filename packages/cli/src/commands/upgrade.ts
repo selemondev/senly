@@ -6,8 +6,14 @@ import { detectPackageManager } from "../core/project";
 import { cli } from "../core/runner";
 import { defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
-import { findSourceFiles, planUpgrade, writeChanges } from "../upgrade/plan";
 import {
+	collectUpgradeNotices,
+	findSourceFiles,
+	planUpgrade,
+	writeChanges,
+} from "../upgrade/plan";
+import {
+	type CodemodNotice,
 	guideUrl,
 	RELEASES,
 	type Release,
@@ -81,6 +87,16 @@ export const createUpgradeCommand = (releases: readonly Release[]) =>
 					}),
 					"Files rewritten or to rewrite",
 				),
+				notices: t.array(
+					t.object({
+						codemod: t.string("Codemod ID"),
+						level: t.enum(["info", "warn"]),
+						file: t.string("File path"),
+						line: t.optional(t.number("1-based line number")),
+						message: t.string("Follow-up instruction or warning"),
+					}),
+					"Follow-up instructions and warnings reported by codemods",
+				),
 			}),
 			outcome: t.enum(["upgraded", "unchanged", "planned"]),
 		}),
@@ -127,7 +143,10 @@ export const createUpgradeCommand = (releases: readonly Release[]) =>
 				compareVersions(lower, upper) < 0
 					? releasesBetween(releases, installed, target)
 					: [];
-			const document = (files: { path: string; codemods: string[] }[]) => ({
+			const document = (
+				files: { path: string; codemods: string[] }[],
+				notices: CodemodNotice[] = [],
+			) => ({
 				from: installed,
 				to: target,
 				dryRun,
@@ -137,7 +156,18 @@ export const createUpgradeCommand = (releases: readonly Release[]) =>
 					codemods: release.codemods.map((codemod) => codemod.id),
 				})),
 				files,
+				notices,
 			});
+			const emitNotices = (notices: readonly CodemodNotice[]): void => {
+				if (output.json) return;
+				for (const notice of notices) {
+					const location =
+						notice.line === undefined
+							? notice.file
+							: `${notice.file}:${notice.line}`;
+					output.warn(`${location}: ${notice.message}`);
+				}
+			};
 			const manager = (await detectPackageManager(cwd)) ?? "npm";
 			const install = nextStep(
 				"Install the new version",
@@ -152,26 +182,37 @@ export const createUpgradeCommand = (releases: readonly Release[]) =>
 			for (const release of pending) {
 				output.rows([[`Guide ${release.version}`, guideUrl(release.version)]]);
 			}
-			const changes = await planUpgrade(
-				cwd,
-				await findSourceFiles(cwd),
-				pending,
-			);
+			const sourceFiles = await findSourceFiles(cwd);
+			const changes = await planUpgrade(cwd, sourceFiles, pending);
 			const files = changes.map(({ file, codemods }) => ({
 				path: file,
 				codemods,
 			}));
+			const changedPaths = new Set(changes.map((change) => change.path));
+			const unchangedFiles = sourceFiles.filter(
+				(file) => !changedPaths.has(file),
+			);
+			const notices = [
+				...changes.flatMap((change) => change.notices ?? []),
+				...(await collectUpgradeNotices(cwd, unchangedFiles, pending)),
+			];
 			if (changes.length === 0) {
+				emitNotices(notices);
 				output.success("No file needs a rewrite");
 				return {
-					json: { upgrade: document([]), outcome: "unchanged" },
+					json: { upgrade: document([], notices), outcome: "unchanged" },
 					next: [install],
 				};
 			}
 
 			for (const change of changes) {
-				output.diff(change.file, change.before, change.after);
+				output.diff(
+					change.file,
+					change.diffBefore ?? change.before,
+					change.diffAfter ?? change.after,
+				);
 			}
+			emitNotices(notices);
 			const rerun = cli(
 				"upgrade",
 				...(options.from === undefined ? [] : ["--from", options.from]),
@@ -181,7 +222,7 @@ export const createUpgradeCommand = (releases: readonly Release[]) =>
 			if (dryRun) {
 				output.progress("Dry run. Nothing was changed.");
 				return {
-					json: { upgrade: document(files), outcome: "planned" },
+					json: { upgrade: document(files, notices), outcome: "planned" },
 					next: [nextStep("Rewrite the files", rerun)],
 				};
 			}
@@ -197,7 +238,7 @@ export const createUpgradeCommand = (releases: readonly Release[]) =>
 			await writeChanges(changes);
 			output.receipt("Rewrote", plural(changes.length, "file"));
 			return {
-				json: { upgrade: document(files), outcome: "upgraded" },
+				json: { upgrade: document(files, notices), outcome: "upgraded" },
 				next: [install],
 			};
 		},

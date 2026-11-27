@@ -19,7 +19,6 @@ export interface LoadedConfig {
 			billingTimeZone?: string;
 			database?: unknown;
 			plugins?: { id: string }[];
-			secret?: string;
 			tax?: { vatBasis?: "cash" | "accrual" };
 		};
 	};
@@ -30,9 +29,9 @@ export interface LoadedConfig {
 
 export const instanceSecret = (
 	env: Record<string, string | undefined>,
-	config: LoadedConfig,
+	_config?: LoadedConfig,
 ): string | null => {
-	return config.instance.options.secret || env.SENLY_WEBHOOK_SECRET || null;
+	return env.SENLY_WEBHOOK_SECRET || null;
 };
 
 export const CANDIDATES = BILLING_FILE_CANDIDATES;

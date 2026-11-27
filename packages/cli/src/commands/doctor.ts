@@ -319,16 +319,16 @@ export const checkPackages = async (
 const checkSecret = (env: Env, config: LoadedConfig | null): Check => {
 	const fromEnv = Boolean(env.SENLY_WEBHOOK_SECRET);
 	const options = config?.instance.options ?? {};
-	const fromOptions = "secret" in options && Boolean(options.secret);
-	if (fromEnv && fromOptions) {
+	const fromOptions = "secret" in options;
+	if (fromOptions) {
 		return {
 			id: "secret",
 			status: "fail",
-			message: "Both SENLY_WEBHOOK_SECRET and the secret option are set",
-			fix: "remove the secret option from the billing file, or unset SENLY_WEBHOOK_SECRET",
+			message: "The secret option in createSenly was removed",
+			fix: "remove secret from createSenly and set SENLY_WEBHOOK_SECRET in .env (or run `npx @senly/cli upgrade`)",
 		};
 	}
-	if (!fromEnv && !fromOptions) {
+	if (!fromEnv) {
 		return {
 			id: "secret",
 			status: "fail",
@@ -336,12 +336,7 @@ const checkSecret = (env: Env, config: LoadedConfig | null): Check => {
 			fix: "add SENLY_WEBHOOK_SECRET to .env (generate one with `openssl rand -hex 32`)",
 		};
 	}
-	const name = fromEnv ? "SENLY_WEBHOOK_SECRET" : "The secret option";
-	const value = fromEnv
-		? env.SENLY_WEBHOOK_SECRET
-		: "secret" in options
-			? options.secret
-			: undefined;
+	const value = env.SENLY_WEBHOOK_SECRET;
 	const problem =
 		typeof value === "string"
 			? findWebhookSecretProblem(value)
@@ -350,14 +345,11 @@ const checkSecret = (env: Env, config: LoadedConfig | null): Check => {
 		return {
 			id: "secret",
 			status: "fail",
-			message: `${name} ${problem}`,
+			message: `SENLY_WEBHOOK_SECRET ${problem}`,
 			fix: "replace it with the output of `openssl rand -hex 32`, then run rotate_secret on every endpoint that has its own secret",
 		};
 	}
-	return pass(
-		"secret",
-		fromEnv ? "SENLY_WEBHOOK_SECRET is set" : "Set with the secret option",
-	);
+	return pass("secret", "SENLY_WEBHOOK_SECRET is set");
 };
 
 const checkEndpointSecrets = async (

@@ -108,6 +108,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			await h.reset();
 			await intake.obliterate({ force: true });
 			vi.stubEnv("NODE_ENV", "test");
+			vi.stubEnv("SENLY_WEBHOOK_SECRET", SECRET);
 			vi.stubEnv("SENLY_STUDIO", undefined);
 			vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
 			vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
@@ -156,7 +157,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const senly = createSenly({
 				appName: "intake-mode",
 				baseURL: BASE_URL,
-				secret: SECRET,
 				database,
 				redis: ioRedisAdapter({ client: client as never }),
 				trustedIpHeaders: ["x-real-ip"],
