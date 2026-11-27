@@ -16,6 +16,7 @@ import {
 	type ModelMap,
 } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { parseVatBasis, type VatBasis } from "@/core/ledger/tax-allocation";
 import {
 	type ChurnReportResponse,
 	type MrrReportResponse,
@@ -746,6 +747,177 @@ const sumsByPeriod = async (
 const inReportCurrency = (sums: Map<string, number> | undefined): number =>
 	sums?.get(PUBLISHED_CURRENCY) ?? 0;
 
+const UUID_PATTERN =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DIRECT_VAT_INVOICE_SOURCES: ReadonlySet<string> = new Set([
+	"invoice",
+	"invoice_tax_point",
+	"invoice_void",
+	"vat_bad_debt_relief",
+]);
+const ACCRUAL_ONLY_VAT_SOURCES: ReadonlySet<string> = new Set([
+	"invoice_tax_point",
+	"vat_bad_debt_relief",
+]);
+const CREDIT_NOTE_VOID_SUFFIX = ":void";
+
+const vatDueByPeriodAndBasis = async (
+	ops: AdapterOperations,
+	range: ReportRange,
+): Promise<Array<{ cash: number; accrual: number }>> => {
+	const totals = range.periods.map(() => ({ cash: 0, accrual: 0 }));
+	const entries = await findAll(ops, "ledger_entries", [
+		{ field: "account", value: LedgerAccount.VAT_PAYABLE },
+		{ field: "currency", value: PUBLISHED_CURRENCY },
+		{
+			field: "created_at",
+			value: new Date(range.start * 1000),
+			operator: "gte",
+		},
+		{ field: "created_at", value: new Date(range.end * 1000), operator: "lt" },
+	]);
+	if (entries.length === 0) return totals;
+
+	const intentIds: string[] = [];
+	const balanceIds: string[] = [];
+	const creditNoteIds: string[] = [];
+	const refundIds: string[] = [];
+	for (const entry of entries) {
+		const sourceType = String(entry.source_type);
+		const sourceId = String(entry.source_id);
+		if (sourceType === "payment_intent") intentIds.push(sourceId);
+		else if (sourceType === "customer_balance_transaction") {
+			balanceIds.push(sourceId);
+		} else if (sourceType === "credit_note") {
+			creditNoteIds.push(
+				sourceId.endsWith(CREDIT_NOTE_VOID_SUFFIX)
+					? sourceId.slice(0, -CREDIT_NOTE_VOID_SUFFIX.length)
+					: sourceId,
+			);
+		} else if (sourceType === "refund") {
+			refundIds.push(sourceId);
+		}
+	}
+
+	const loadOwners = async (
+		model: "payment_intents" | "customer_balance_transactions" | "credit_notes",
+		rawIds: readonly string[],
+	): Promise<Map<string, string>> => {
+		const ids = [...new Set(rawIds)].filter((id) => UUID_PATTERN.test(id));
+		const map = new Map<string, string>();
+		for (const batch of chunks(ids)) {
+			const rows = await ops.findMany(
+				model,
+				[{ field: "id", value: batch, operator: "in" }],
+				{ limit: batch.length, select: ["id", "invoice_id"] },
+			);
+			for (const row of rows) {
+				if (row.invoice_id) map.set(String(row.id), String(row.invoice_id));
+			}
+		}
+		return map;
+	};
+
+	const refundToIntent = new Map<string, string>();
+	const validRefundIds = [...new Set(refundIds)].filter((id) =>
+		UUID_PATTERN.test(id),
+	);
+	for (const batch of chunks(validRefundIds)) {
+		const rows = await ops.findMany(
+			"refunds",
+			[{ field: "id", value: batch, operator: "in" }],
+			{ limit: batch.length, select: ["id", "payment_intent_id"] },
+		);
+		for (const row of rows) {
+			if (row.payment_intent_id) {
+				refundToIntent.set(String(row.id), String(row.payment_intent_id));
+			}
+		}
+	}
+
+	const [intentOwners, balanceOwners, creditNoteOwners] = await Promise.all([
+		loadOwners("payment_intents", [...intentIds, ...refundToIntent.values()]),
+		loadOwners("customer_balance_transactions", balanceIds),
+		loadOwners("credit_notes", creditNoteIds),
+	]);
+
+	const entryInvoiceIds: Array<string | null> = entries.map((entry) => {
+		const sourceType = String(entry.source_type);
+		const sourceId = String(entry.source_id);
+		if (DIRECT_VAT_INVOICE_SOURCES.has(sourceType)) {
+			return UUID_PATTERN.test(sourceId) ? sourceId : null;
+		}
+		if (sourceType === "payment_intent") {
+			return intentOwners.get(sourceId) ?? null;
+		}
+		if (sourceType === "customer_balance_transaction") {
+			return balanceOwners.get(sourceId) ?? null;
+		}
+		if (sourceType === "credit_note") {
+			const noteId = sourceId.endsWith(CREDIT_NOTE_VOID_SUFFIX)
+				? sourceId.slice(0, -CREDIT_NOTE_VOID_SUFFIX.length)
+				: sourceId;
+			return creditNoteOwners.get(noteId) ?? null;
+		}
+		if (sourceType === "refund") {
+			const intentId = refundToIntent.get(sourceId);
+			return intentId ? (intentOwners.get(intentId) ?? null) : null;
+		}
+		return null;
+	});
+
+	const invoiceIds = [
+		...new Set(
+			entryInvoiceIds.filter(
+				(id): id is string => id !== null && UUID_PATTERN.test(id),
+			),
+		),
+	];
+	const invoiceBasis = new Map<string, VatBasis | null>();
+	for (const batch of chunks(invoiceIds)) {
+		const rows = await ops.findMany(
+			"invoices",
+			[{ field: "id", value: batch, operator: "in" }],
+			{ limit: batch.length, select: ["id", "vat_basis"] },
+		);
+		for (const row of rows) {
+			invoiceBasis.set(String(row.id), parseVatBasis(row.vat_basis));
+		}
+	}
+
+	const periodIndexFor = (seconds: number): number => {
+		let lo = 0;
+		let hi = range.periods.length - 1;
+		while (lo <= hi) {
+			const mid = (lo + hi) >> 1;
+			const period = range.periods[mid]!;
+			if (seconds < period.start) hi = mid - 1;
+			else if (seconds >= period.end) lo = mid + 1;
+			else return mid;
+		}
+		return -1;
+	};
+
+	for (let i = 0; i < entries.length; i += 1) {
+		const entry = entries[i]!;
+		const sec = entry.created_at.getTime() / 1000;
+		const index = periodIndexFor(sec);
+		if (index === -1) continue;
+		const invoiceId = entryInvoiceIds[i] ?? null;
+		const basis: VatBasis =
+			(invoiceId ? invoiceBasis.get(invoiceId) : null) ??
+			(ACCRUAL_ONLY_VAT_SOURCES.has(String(entry.source_type))
+				? "accrual"
+				: "cash");
+		const signed =
+			entry.direction === LedgerDirection.CREDIT
+				? Number(entry.amount)
+				: -Number(entry.amount);
+		totals[index]![basis] += signed;
+	}
+	return totals;
+};
+
 export const buildRevenueReport = async (
 	adapter: DBAdapter,
 	query: ReportRequest,
@@ -766,6 +938,7 @@ export const buildRevenueReport = async (
 		});
 	const debits = await ledger(LedgerDirection.DEBIT);
 	const credits = await ledger(LedgerDirection.CREDIT);
+	const vatDue = await vatDueByPeriodAndBasis(ops, range);
 	const invoiced = await sumsByPeriod(ops, range, {
 		model: "invoices",
 		groupBy: "currency",
@@ -822,13 +995,18 @@ export const buildRevenueReport = async (
 			const creditNotes =
 				inReportCurrency(creditNotesIssued[index]) -
 				inReportCurrency(creditNotesVoided[index]);
+			const vatCollected = net(LedgerAccount.VAT_PAYABLE);
+			const periodVat = vatDue[index] ?? { cash: 0, accrual: 0 };
 			return {
 				period_start: period.start,
 				period_end: period.end,
 				payments_collected: debit(LedgerAccount.PROVIDER_CLEARING),
 				refunded: credit(LedgerAccount.PROVIDER_CLEARING),
 				net_revenue: net(LedgerAccount.REVENUE),
-				vat_collected: net(LedgerAccount.VAT_PAYABLE),
+				vat_collected: vatCollected,
+				vat_due: periodVat.cash + periodVat.accrual,
+				vat_due_cash: periodVat.cash,
+				vat_due_accrual: periodVat.accrual,
 				rounding_differences: net(LedgerAccount.ROUNDING_DIFFERENCES),
 				invoiced: periodInvoiced,
 				voided: periodVoided,

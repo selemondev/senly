@@ -349,6 +349,8 @@ export {
 	type InvoicePayRequest,
 	type InvoiceResponse,
 	type InvoiceUpdateRequest,
+	type InvoiceVatBadDebtReliefRequest,
+	type VatBadDebtReliefResponse,
 	invoiceCreateRequestSchema,
 	invoiceExternalReferenceInputSchema,
 	invoiceExternalReferenceSchema,
@@ -360,6 +362,8 @@ export {
 	invoiceResponseSchema,
 	invoiceRetrieveRequestSchema,
 	invoiceUpdateRequestSchema,
+	invoiceVatBadDebtReliefRequestSchema,
+	vatBadDebtReliefResponseSchema,
 } from "./invoice.schema";
 export {
 	type InvoiceItem,

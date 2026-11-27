@@ -95,3 +95,79 @@ export const invoicePaymentTax = async (
 	);
 	return Math.min(gross, Math.max(0, owed - booked));
 };
+
+export const invoiceTotalRelief = async (
+	adapter: DBAdapter,
+	invoiceId: string,
+): Promise<number> => {
+	const reliefs = await getAdapterOperations(adapter).findAll(
+		"vat_bad_debt_reliefs",
+		[{ field: "invoice_id", value: stripPrefix(invoiceId) }],
+	);
+	return reliefs.reduce((sum, row) => sum + Number(row.amount), 0);
+};
+
+export const invoiceUnrecoveredRelief = async (
+	adapter: DBAdapter,
+	invoiceId: string,
+	excludePaymentIntentId: string | null = null,
+): Promise<number> => {
+	const rawId = stripPrefix(invoiceId);
+	const totalRelief = await invoiceTotalRelief(adapter, rawId);
+	if (totalRelief <= 0) return 0;
+	const recovered = await invoiceVatBooked(
+		adapter,
+		rawId,
+		excludePaymentIntentId && stripPrefix(excludePaymentIntentId),
+	);
+	return Math.max(0, totalRelief - recovered);
+};
+
+export const accrualRecoveryTaxPortion = async (
+	adapter: DBAdapter,
+	invoice: PayableInvoice,
+	gross: number,
+	paymentIntentId: string | null,
+): Promise<{ tax: number; hasRelief: boolean }> => {
+	if (gross <= 0) return { tax: 0, hasRelief: false };
+	const unrecovered = await invoiceUnrecoveredRelief(
+		adapter,
+		invoice.id,
+		paymentIntentId,
+	);
+	if (unrecovered <= 0) return { tax: 0, hasRelief: false };
+	const invoiceTotal = Number(invoice.total) - Number(invoice.amount_credited);
+	const invoiceTax = Number(invoice.tax) - Number(invoice.tax_credited);
+	const paidBefore = Number(invoice.amount_paid);
+	if (paidBefore + gross >= invoiceTotal) {
+		return { tax: Math.min(gross, unrecovered), hasRelief: true };
+	}
+	const share = captureTaxPortion({
+		gross,
+		invoiceTotal,
+		invoiceTax,
+		paidBefore,
+	});
+	return {
+		tax: Math.min(gross, unrecovered, share),
+		hasRelief: true,
+	};
+};
+
+export const invoiceUnpaidTaxShare = (
+	invoice: Pick<
+		PayableInvoice,
+		"total" | "tax" | "amount_paid" | "amount_credited" | "tax_credited"
+	>,
+): number => {
+	const invoiceTotal = Number(invoice.total) - Number(invoice.amount_credited);
+	const invoiceTax = Number(invoice.tax) - Number(invoice.tax_credited);
+	if (invoiceTax <= 0 || invoiceTotal <= 0) return 0;
+	const paidTax = captureTaxPortion({
+		gross: Number(invoice.amount_paid),
+		invoiceTotal,
+		invoiceTax,
+		paidBefore: 0,
+	});
+	return Math.max(0, invoiceTax - paidTax);
+};

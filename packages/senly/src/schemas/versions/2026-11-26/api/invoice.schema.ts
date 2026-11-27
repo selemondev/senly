@@ -96,6 +96,23 @@ export const invoicePayRequestSchema = z.object({
 	amount: z.number().optional(),
 });
 
+export const invoiceVatBadDebtReliefRequestSchema = z.object({
+	actor: z.string().trim().min(1).max(255),
+	note: z.string().trim().min(1).max(2000),
+});
+
+export const vatBadDebtReliefResponseSchema = z.object({
+	id: publicIdSchema("vbdr"),
+	object: z.literal("vat_bad_debt_relief"),
+	invoice_id: InvoiceIdSchema,
+	currency: publishedCurrencySchema,
+	amount: z.number().int().positive(),
+	actor: z.string(),
+	note: z.string(),
+	recorded_at: z.number().int(),
+	created_at: z.number().int(),
+});
+
 export const invoiceListRequestSchema = z
 	.object({
 		customer_id: CustomerIdSchema.optional(),
@@ -211,6 +228,12 @@ export type InvoiceFinalizeRequest = z.infer<
 	typeof invoiceFinalizeRequestSchema
 >;
 export type InvoicePayRequest = z.infer<typeof invoicePayRequestSchema>;
+export type InvoiceVatBadDebtReliefRequest = z.infer<
+	typeof invoiceVatBadDebtReliefRequestSchema
+>;
+export type VatBadDebtReliefResponse = z.infer<
+	typeof vatBadDebtReliefResponseSchema
+>;
 export type InvoiceListRequest = z.infer<typeof invoiceListRequestSchema>;
 export type InvoiceItemResponse = z.infer<typeof invoiceItemResponseSchema>;
 export type InvoiceResponse = z.infer<typeof invoiceResponseSchema>;

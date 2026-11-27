@@ -19,7 +19,10 @@ import { createCursorPager } from "@/core/db/adapters/internal/pagination";
 import { type AdapterOperations, getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
-import { invoicePaymentTax } from "@/core/invoices/invoice-vat";
+import {
+	accrualRecoveryTaxPortion,
+	invoicePaymentTax,
+} from "@/core/invoices/invoice-vat";
 import {
 	balanceAppliedPosting,
 	balanceFundedPosting,
@@ -1191,20 +1194,38 @@ const applyToLockedInvoice = async (
 		};
 	}
 
-	const tax = await invoicePaymentTax(
-		adapter,
-		{
-			id: invoice.id,
-			total: invoice.total,
-			tax: invoice.tax,
-			amount_paid: amountPaid,
-			amount_credited: invoice.amount_credited,
-			tax_credited: invoice.tax_credited,
-		},
-		applied,
-		null,
-	);
 	const vatBasis = parseVatBasis(invoice.vat_basis);
+	const recovery =
+		vatBasis === "accrual"
+			? await accrualRecoveryTaxPortion(
+					adapter,
+					{
+						id: invoice.id,
+						total: invoice.total,
+						tax: invoice.tax,
+						amount_paid: amountPaid,
+						amount_credited: invoice.amount_credited,
+						tax_credited: invoice.tax_credited,
+					},
+					applied,
+					null,
+				)
+			: null;
+	const tax = recovery
+		? recovery.tax
+		: await invoicePaymentTax(
+				adapter,
+				{
+					id: invoice.id,
+					total: invoice.total,
+					tax: invoice.tax,
+					amount_paid: amountPaid,
+					amount_credited: invoice.amount_credited,
+					tax_credited: invoice.tax_credited,
+				},
+				applied,
+				null,
+			);
 	const recorded = await recordMovement(
 		internalAdapter,
 		adapter,
@@ -1215,7 +1236,10 @@ const applyToLockedInvoice = async (
 				amount: applied,
 				currency,
 				tax,
-				vatInvoice: vatBasis !== null ? { vatBasis } : null,
+				vatInvoice:
+					vatBasis !== null
+						? { vatBasis, hasRelief: recovery?.hasRelief ?? false }
+						: null,
 				sourceId: id,
 			}),
 		writer,
@@ -1697,11 +1721,14 @@ export const returnAppliedBalance = async (
 					if (recorded.event) events.push(recorded.event);
 				}
 			};
+			const invoiceVatBasis = parseVatBasis(invoice.vat_basis);
 			const applied = Number(invoice.balance_applied);
 			if (applied > 0) {
 				await returnToBalance(
 					applied,
-					await appliedVatForInvoice(ops, invoice.id),
+					invoiceVatBasis === "accrual"
+						? 0
+						: await appliedVatForInvoice(ops, invoice.id),
 					"invoice_void_returned",
 					`Returned from void invoice ${invoice.number}`,
 				);
@@ -1712,7 +1739,9 @@ export const returnAppliedBalance = async (
 				if (paid > 0) {
 					await returnToBalance(
 						paid,
-						Math.max(0, Math.min(captured.tax, paid)),
+						invoiceVatBasis === "accrual"
+							? 0
+							: Math.max(0, Math.min(captured.tax, paid)),
 						INVOICE_VOID_PAID_RETURNED_KEY,
 						`Paid on void invoice ${invoice.number}`,
 						{ payment_intent_ids: captured.paymentIntentIds.join(",") },

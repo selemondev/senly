@@ -1350,6 +1350,7 @@ export const vatConservationAccrual: Invariant = {
 				debited: number;
 				reliefDebited: number;
 				balanceCreditNoteDebited: number;
+				creditNoteDebited: number;
 				collectionCredited: LedgerLeg[];
 			}
 		>();
@@ -1404,6 +1405,7 @@ export const vatConservationAccrual: Invariant = {
 					debited: 0,
 					reliefDebited: 0,
 					balanceCreditNoteDebited: 0,
+					creditNoteDebited: 0,
 					collectionCredited: [],
 				};
 				byInvoice.set(invoiceId, invoiceTotals);
@@ -1426,6 +1428,9 @@ export const vatConservationAccrual: Invariant = {
 					}
 					if (leg.sourceType === "customer_balance_transaction") {
 						invoiceTotals.balanceCreditNoteDebited += leg.amount;
+					}
+					if (leg.sourceType === "credit_note") {
+						invoiceTotals.creditNoteDebited += leg.amount;
 					}
 				}
 			}
@@ -1454,6 +1459,7 @@ export const vatConservationAccrual: Invariant = {
 				debited: 0,
 				reliefDebited: 0,
 				balanceCreditNoteDebited: 0,
+				creditNoteDebited: 0,
 				collectionCredited: [],
 			};
 			const net = totals.credited - totals.debited;
@@ -1521,9 +1527,13 @@ export const vatConservationAccrual: Invariant = {
 					},
 				});
 			}
+			const hasPostPaymentCreditNoteDebit =
+				totals.balanceCreditNoteDebited > 0 ||
+				(inv.status === "PAID" &&
+					totals.creditNoteDebited > (inv.taxCredited ?? 0));
 			if (
 				(inv.status === "OPEN" || inv.status === "PAID") &&
-				totals.balanceCreditNoteDebited === 0 &&
+				!hasPostPaymentCreditNoteDebit &&
 				net !== taxTarget
 			) {
 				violations.push({

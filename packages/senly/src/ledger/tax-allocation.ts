@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { LedgerAccount, TaxBehavior } from "@senly/shared";
 
+import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import {
 	BASIS_POINTS_DENOMINATOR,
@@ -38,6 +39,25 @@ export const vatCollectionAccount = (
 
 export const getVatBasis = (options: SenlyOptions): VatBasis =>
 	options.tax?.vatBasis ?? "cash";
+
+export const resolveVatBasis = async (
+	adapter: Pick<DBAdapter, "findOne">,
+	options: Pick<SenlyOptions, "tax">,
+): Promise<VatBasis> => {
+	if (options.tax?.vatBasis !== undefined) {
+		return options.tax.vatBasis;
+	}
+	try {
+		const cashInvoice = await adapter.findOne({
+			model: "invoices",
+			where: [{ field: "vat_basis", value: "cash" }],
+			select: ["id"],
+		});
+		return cashInvoice ? "cash" : "accrual";
+	} catch {
+		return "cash";
+	}
+};
 
 export const productTaxAmount = (amount: number, taxRate: number): number =>
 	floorShareOfAmount(amount, taxRate);

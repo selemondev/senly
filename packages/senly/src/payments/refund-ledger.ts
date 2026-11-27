@@ -11,6 +11,7 @@ import { stripPrefix } from "@/core/db/utils";
 import {
 	largestRemainderSplit,
 	parseVatBasis,
+	postCreditNoteVatAdjustment,
 	postLedgerGroup,
 	refundSettledPosting,
 	refundTaxPortion,
@@ -214,21 +215,6 @@ export const postSettledRefund = async (
 		internalAdapter,
 		adapter,
 	);
-	const tax = await resolveRefundTaxPortion(
-		refund,
-		internalAdapter,
-		adapter,
-		fromUnapplied,
-	);
-	const settlementExcess = await resolveReturnedSettlementExcess(
-		refund,
-		internalAdapter,
-		providerAmountStep(
-			paymentRegistry?.router(),
-			refund.provider,
-			refund.currency,
-		),
-	);
 	const invoiceId = paymentIntent?.invoice_id
 		? stripPrefix(paymentIntent.invoice_id)
 		: null;
@@ -238,6 +224,24 @@ export const postSettledRefund = async (
 			])
 		: null;
 	const invoiceVatBasis = parseVatBasis(invoiceRow?.vat_basis);
+	const tax =
+		invoiceVatBasis === "accrual"
+			? 0
+			: await resolveRefundTaxPortion(
+					refund,
+					internalAdapter,
+					adapter,
+					fromUnapplied,
+				);
+	const settlementExcess = await resolveReturnedSettlementExcess(
+		refund,
+		internalAdapter,
+		providerAmountStep(
+			paymentRegistry?.router(),
+			refund.provider,
+			refund.currency,
+		),
+	);
 	const posting = refundSettledPosting({
 		amount: refund.amount,
 		currency: refund.currency,
@@ -268,6 +272,20 @@ export const postSettledRefund = async (
 				)
 			: posting,
 	);
+	if (invoiceVatBasis === "accrual" && invoiceId) {
+		const creditNote = await getAdapterOperations(adapter).findOne(
+			"credit_notes",
+			[{ field: "refund_id", value: stripPrefix(refund.id) }],
+		);
+		if (creditNote && Number(creditNote.tax) > 0) {
+			await postCreditNoteVatAdjustment(adapter, {
+				id: creditNote.id,
+				invoice_id: invoiceId,
+				tax: Number(creditNote.tax),
+				currency: refund.currency,
+			});
+		}
+	}
 };
 
 export const resolveReversalShillings = async (

@@ -61,6 +61,7 @@ export const PREFIXES = {
 	plugin_hook_deliveries: "phd",
 	entitlement_overrides: "eov",
 	payment_links: "plink",
+	vat_bad_debt_reliefs: "vbdr",
 } as const;
 
 const PREFIX_VALUES: ReadonlySet<string> = new Set(Object.values(PREFIXES));

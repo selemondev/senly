@@ -232,6 +232,7 @@ export enum EventsEnum {
 	INVOICE_PAYMENT_RETRY_UPCOMING = "invoice.payment_retry_upcoming",
 	INVOICE_VOIDED = "invoice.voided",
 	INVOICE_MARKED_UNCOLLECTIBLE = "invoice.marked_uncollectible",
+	INVOICE_VAT_RELIEF_RECORDED = "invoice.vat_relief_recorded",
 	INVOICE_SENT = "invoice.sent",
 	INVOICE_UPCOMING = "invoice.upcoming",
 	INVOICE_ITEM_CREATED = "invoice_item.created",

@@ -2388,6 +2388,26 @@ create table "event_object_sequences" (
   constraint "event_object_sequences_last_sequence_check" check ("last_sequence" >= 0)
 );
 
+create table "vat_bad_debt_reliefs" (
+  "id" uuid not null primary key,
+  "invoice_id" uuid not null,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
+  "amount" bigint not null,
+  "actor" varchar(255) collate pg_catalog.ucs_basic not null,
+  "note" text collate pg_catalog.ucs_basic not null,
+  "idempotency_key" varchar(255) collate pg_catalog.ucs_basic not null,
+  "recorded_at" timestamp(6) with time zone not null,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "vat_bad_debt_reliefs_amount_check" check ("amount" > 0),
+  constraint "vat_bad_debt_reliefs_currency_check" check ("currency" ~ '^[A-Z]{3}$'),
+  constraint "senly_domain_d232fa23" check ("recorded_at" is null or (isfinite("recorded_at") and "recorded_at" >= '1000-01-01 00:00:00.000000+00' and "recorded_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_8fafb935" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "vat_bad_debt_reliefs_invoice_idx" on "vat_bad_debt_reliefs" ("invoice_id");
+
+create unique index "vat_bad_debt_reliefs_idempotency_key_idx" on "vat_bad_debt_reliefs" ("idempotency_key");
+
 alter table "customers" add constraint "customers_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
 alter table "customer_balances" add constraint "customer_balances_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
@@ -2710,6 +2730,8 @@ alter table "price_currency_options" add constraint "price_currency_options_pric
 
 alter table "price_tier_currency_options" add constraint "price_tier_currency_options_price_tier_id_price_tiers_id_fk_0" foreign key ("price_tier_id") references "price_tiers" ("id") on delete cascade;
 
+alter table "vat_bad_debt_reliefs" add constraint "vat_bad_debt_reliefs_invoice_id_fk" foreign key ("invoice_id") references "invoices" ("id") on delete restrict;
+
 create table if not exists "senly_tables" ("table_name" varchar(64) not null, "owner" varchar(128) not null, primary key ("table_name"));
 
 insert into "senly_tables" ("table_name", "owner") values ('customers', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
@@ -2883,3 +2905,5 @@ insert into "senly_tables" ("table_name", "owner") values ('price_currency_optio
 insert into "senly_tables" ("table_name", "owner") values ('price_tier_currency_options', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('event_object_sequences', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
+
+insert into "senly_tables" ("table_name", "owner") values ('vat_bad_debt_reliefs', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";

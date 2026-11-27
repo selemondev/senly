@@ -1,4 +1,9 @@
-import { ApiError, IdempotencyOwnershipLostError } from "@senly/errors";
+import {
+	ApiError,
+	IdempotencyKeyRequiredError,
+	IdempotencyKeyReuseError,
+	IdempotencyOwnershipLostError,
+} from "@senly/errors";
 import { transitionInvoice } from "@senly/machines/invoice/invoice.transition.machine";
 import type { InvoiceStatus } from "@senly/shared";
 import {
@@ -52,12 +57,25 @@ import {
 	runCustomerBalanceEffects,
 	stalePaymentIntentAmount,
 } from "@/core/customer-balance";
-import { readIdempotencyKey, violatesConstraint } from "@/core/idempotency";
+import { getAdapterOperations } from "@/core/db/hooks";
+import { stripPrefix } from "@/core/db/utils";
+import {
+	claimIdempotencyRecord,
+	completeIdempotencyRecord,
+	idempotencyRequestHashes,
+	readIdempotencyKey,
+	settleIdempotencyFailure,
+	violatesConstraint,
+} from "@/core/idempotency";
 import { requireInvoicePaymentAmount } from "@/core/invoices/partial-payments";
 import {
 	applySucceededPaymentToInvoice,
 	runInvoicePaymentEffects,
 } from "@/core/invoices/settle-invoice";
+import {
+	recordVatBadDebtReliefInTransaction,
+	toVatBadDebtReliefResponse,
+} from "@/core/invoices/vat-bad-debt-relief";
 import type { CanceledInvoicePaymentIntent } from "@/core/invoices/void-invoice";
 import {
 	cancelUnsentPaymentIntentInTransaction,
@@ -78,6 +96,7 @@ import type {
 	InvoicePayRequest,
 	InvoiceResponse,
 	InvoiceUpdateRequest,
+	InvoiceVatBadDebtReliefRequest,
 	PaymentIntentResponse,
 } from "@/core/schemas";
 import {
@@ -87,7 +106,9 @@ import {
 	invoicePayRequestSchema,
 	invoiceRetrieveRequestSchema,
 	invoiceUpdateRequestSchema,
+	invoiceVatBadDebtReliefRequestSchema,
 	PUBLISHED_CURRENCY,
+	vatBadDebtReliefResponseSchema,
 } from "@/core/schemas";
 import { runSubscriptionRestoredEffects } from "@/core/subscriptions/dunning";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -2390,6 +2411,323 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 					invoiceId: id,
 				});
 				throw error;
+			}
+		},
+	);
+
+export const recordVatBadDebtRelief = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/invoices/:id/vat_bad_debt_relief",
+		{
+			method: "POST",
+			operationId: "recordInvoiceVatBadDebtRelief",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: invoiceRetrieveRequestSchema,
+			body: invoiceVatBadDebtReliefRequestSchema,
+			metadata: {
+				$Infer: {
+					body: {
+						actor: "",
+						note: "",
+					} satisfies InvoiceVatBadDebtReliefRequest,
+				},
+				openapi: openapi({
+					summary: "Record accrual VAT bad-debt relief",
+					tags: ["Invoices"],
+					description:
+						"Records VAT bad-debt relief once on an UNCOLLECTIBLE accrual-basis invoice with unpaid VAT. Requires an Idempotency-Key header.",
+					parameters: [idempotencyKeyParameter(true)],
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									required: ["actor", "note"],
+									properties: {
+										actor: { type: "string" },
+										note: { type: "string" },
+									},
+								},
+								example: {
+									actor: "finance@example.com",
+									note: "Customer written off after statutory relief period",
+								},
+							},
+						},
+					},
+					responses: {
+						"201": {
+							description: "VAT bad-debt relief recorded",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										type: "object",
+										required: [
+											"id",
+											"object",
+											"invoice_id",
+											"currency",
+											"amount",
+											"actor",
+											"note",
+											"recorded_at",
+											"created_at",
+										],
+										properties: {
+											id: publicIdOpenApi("vbdr"),
+											object: {
+												type: "string",
+												enum: ["vat_bad_debt_relief"],
+											},
+											invoice_id: publicIdOpenApi("in"),
+											currency: { type: "string", enum: [PUBLISHED_CURRENCY] },
+											amount: { type: "integer" },
+											actor: { type: "string" },
+											note: { type: "string" },
+											recorded_at: { type: "integer" },
+											created_at: { type: "integer" },
+										},
+									},
+								},
+							},
+						},
+						"400": {
+							description:
+								"Invalid request or Idempotency-Key, or VAT bad-debt relief is not available for this invoice",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"IDEMPOTENCY_KEY_REQUIRED",
+											"INVALID_IDEMPOTENCY_KEY",
+											"VAT_RELIEF_NOT_AVAILABLE",
+										],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Invoice not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVOICE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"A request with this Idempotency-Key is in progress, expired or lost its lock",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_IN_PROGRESS",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
+						"422": {
+							description: "The Idempotency-Key was used with a different body",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_KEY_REUSE",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": transactionalInternalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = realClock.now().getTime();
+			const { id } = ctx.params;
+			const body = ctx.body;
+			const scope = "invoice.vat_bad_debt_relief";
+			const idempotencyKey = readIdempotencyKey(ctx);
+			if (!idempotencyKey) throw new IdempotencyKeyRequiredError(scope);
+
+			const existing = await ctx.context.internalAdapter.findInvoiceById(id);
+			if (!existing) {
+				throw new ApiError(
+					`No invoice found with id: '${id}'`,
+					"INVOICE_NOT_FOUND",
+					404,
+				);
+			}
+
+			const idempotency = await claimIdempotencyRecord(ctx.context, {
+				scope,
+				key: idempotencyKey,
+				...idempotencyRequestHashes({ invoice_id: id, ...body }),
+			});
+			if (idempotency.kind === "replay") {
+				return ctx.json(
+					vatBadDebtReliefResponseSchema.parse(idempotency.response),
+					{
+						status: idempotency.responseStatus ?? 201,
+					},
+				);
+			}
+
+			let claim: { recordId: string; lockToken: number } | null = {
+				recordId: idempotency.recordId,
+				lockToken: idempotency.lockToken,
+			};
+
+			const lookupExistingRelief = async () =>
+				getAdapterOperations(ctx.context.adapter).findOne(
+					"vat_bad_debt_reliefs",
+					[{ field: "idempotency_key", value: idempotencyKey }],
+				);
+
+			const replayOrRejectExistingRelief = async (
+				existingRelief: Awaited<ReturnType<typeof lookupExistingRelief>>,
+			) => {
+				if (existingRelief === null) return null;
+				const sameRequest =
+					existingRelief.invoice_id === stripPrefix(id) &&
+					existingRelief.actor === body.actor &&
+					existingRelief.note === body.note;
+				if (!sameRequest) throw new IdempotencyKeyReuseError(scope);
+				const replayed = toVatBadDebtReliefResponse(existingRelief);
+				if (claim) {
+					await completeIdempotencyRecord(ctx.context, {
+						recordId: claim.recordId,
+						lockToken: claim.lockToken,
+						responseBody: replayed,
+						responseStatus: 201,
+					});
+					claim = null;
+				}
+				return ctx.json(replayed, { status: 201 });
+			};
+
+			try {
+				const priorReplay = await replayOrRejectExistingRelief(
+					await lookupExistingRelief(),
+				);
+				if (priorReplay !== null) return priorReplay;
+
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						existing.test_clock_id,
+					),
+					async () => {
+						const acquired = claim!;
+						const recorded = await runWithTransaction(
+							ctx.context.adapter,
+							async () => {
+								const result = await recordVatBadDebtReliefInTransaction(
+									ctx.context.internalAdapter,
+									ctx.context.adapter,
+									{
+										invoiceId: id,
+										actor: body.actor,
+										note: body.note,
+										idempotencyKey,
+									},
+									{
+										apiVersion: ctx.context.version,
+										requestId: ctx.context.requestId,
+										audit: {
+											actor_type: AuditActor.API,
+											...getInvoiceAuditContext(ctx),
+										},
+									},
+								);
+								await completeIdempotencyRecord(ctx.context, {
+									recordId: acquired.recordId,
+									lockToken: acquired.lockToken,
+									responseBody: result.relief,
+									responseStatus: 201,
+								});
+								return result;
+							},
+							{ requireTransaction: true },
+						);
+						claim = null;
+
+						const apiEvent = requireInvoiceApiEvent(
+							getInvoiceApiEventMeta(recorded.event),
+						);
+						await runPostCommitEffects(ctx, {
+							event: recorded.event,
+							scope: "invoice.vat_bad_debt_relief",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "invoice.vat_relief_recorded",
+									data: buildEventData({
+										domain: "invoice",
+										action: "vat_relief_recorded",
+										resource: recorded.invoice,
+										request: getInvoiceEventRequestMeta(
+											ctx,
+											"/invoices/:id/vat_bad_debt_relief",
+											startedAt,
+											201,
+										),
+										apiEvent,
+										details: {
+											vat_bad_debt_relief_id: recorded.relief.id,
+											amount: recorded.relief.amount,
+											actor: recorded.relief.actor,
+										},
+									}),
+								});
+							},
+						});
+
+						return ctx.json(recorded.relief, { status: 201 });
+					},
+				);
+			} catch (error) {
+				let refusal = error;
+				if (
+					violatesConstraint(error, "vat_bad_debt_reliefs_idempotency_key_idx")
+				) {
+					try {
+						const racedReplay = await replayOrRejectExistingRelief(
+							await lookupExistingRelief(),
+						);
+						if (racedReplay !== null) return racedReplay;
+						refusal = new IdempotencyKeyReuseError(scope);
+					} catch (reuseError) {
+						refusal = reuseError;
+					}
+				}
+				emitInvoiceFailure(ctx, {
+					type: "invoice.vat_relief_failed",
+					route: "/invoices/:id/vat_bad_debt_relief",
+					startedAt,
+					error: refusal,
+					invoiceId: id,
+				});
+				if (claim) {
+					throw await settleIdempotencyFailure(ctx.context, {
+						recordId: claim.recordId,
+						lockToken: claim.lockToken,
+						error: refusal,
+						requestId: ctx.context.requestId,
+					});
+				}
+				throw refusal;
 			}
 		},
 	);
