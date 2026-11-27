@@ -23,6 +23,7 @@ import {
 import { paymentReceiptResponse } from "@/core/db/adapters/internal/responses/billing";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { describePaymentReceipt } from "@/core/payments/credit-payment-receipt";
+import { paymentLineOptionsFor } from "@/core/payments/payment-line";
 import {
 	paymentReceiptStatusOf,
 	type ReceiptLinks,
@@ -185,7 +186,11 @@ export const createPaymentReceiptsMethods = (
 		};
 		const eventType = eventMap[status];
 		if (!eventType) return;
-		const receiptView = await describePaymentReceipt(adapter, row);
+		const receiptView = await describePaymentReceipt(
+			adapter,
+			row,
+			paymentLineOptionsFor(adapterOptions.paymentErrorRegistry?.()),
+		);
 		const apiVersion = adapterOptions.apiVersion ?? DEFAULT_VERSION;
 		const idempotencyKey = generateEventIdempotencyKey(
 			eventType,

@@ -49,6 +49,14 @@ const reportQueryParameters = [
 		description:
 			"Length of each period. A report holds at most 366 periods. A day is 86,400 seconds and a week is 604,800 seconds, counted from start. They do not follow UTC days or Monday weeks, so a report that starts at 10:00 gives day periods from 10:00 to 10:00. A month starts on the day and time of start.",
 	},
+	{
+		name: "currency",
+		in: "query",
+		required: false,
+		schema: { type: "string", pattern: "^[A-Z]{3}$" },
+		description:
+			"Optional 3-letter uppercase ISO currency code to limit rows to a single currency.",
+	},
 ];
 
 const reportEndpoint =
@@ -127,7 +135,7 @@ export const retrieveMrrReport = reportEndpoint({
 	operationId: "retrieveMrrReport",
 	summary: "Retrieve the MRR report",
 	description:
-		"Monthly recurring revenue at the end of each period, with ARR and the new, expansion, contraction and churned MRR inside it. Amounts are KES minor units.",
+		"Monthly recurring revenue at the end of each period and currency, with ARR and the new, expansion, contraction and churned MRR inside it. Amounts are minor units of each row's currency.",
 	component: "MrrReport",
 	build: buildMrrReport,
 });
@@ -137,7 +145,7 @@ export const retrieveChurnReport = reportEndpoint({
 	operationId: "retrieveChurnReport",
 	summary: "Retrieve the churn report",
 	description:
-		"Customer churn rate and MRR churn rate for each period. Rates are fractions of the customers or MRR at the period start.",
+		"Customer churn rate and MRR churn rate for each period and currency. Rates are fractions of the customers or MRR at the period start.",
 	component: "ChurnReport",
 	build: buildChurnReport,
 });
@@ -147,7 +155,7 @@ export const retrieveRevenueReport = reportEndpoint({
 	operationId: "retrieveRevenueReport",
 	summary: "Retrieve the revenue report",
 	description:
-		"Payments collected, refunds, net revenue and VAT collected from the ledger for each period. invoiced is the total of invoices finalized in the period, voided the uncredited total of finalized invoices voided in the period, credit_notes the credit notes issued in the period less those voided in it, net_invoiced is invoiced less voided and credit_notes, and uncollectible is the amount due of invoices marked uncollectible in the period. Amounts are KES minor units.",
+		"Payments collected, refunds, net revenue and VAT collected from the ledger for each period and currency. invoiced is the total of invoices finalized in the period, voided the uncredited total of finalized invoices voided in the period, credit_notes the credit notes issued in the period less those voided in it, net_invoiced is invoiced less voided and credit_notes, and uncollectible is the amount due of invoices marked uncollectible in the period. Amounts are minor units of each row's currency.",
 	component: "RevenueReport",
 	build: buildRevenueReport,
 });
@@ -163,7 +171,8 @@ const reportExportEndpoint =
 		build:
 			| typeof buildMrrReport
 			| typeof buildChurnReport
-			| typeof buildRevenueReport;
+			| typeof buildRevenueReport
+			| typeof buildUsageRevenueReport;
 	}) =>
 	(rateLimiter: RateLimiters) =>
 		createPaymentEndpoint(
@@ -182,7 +191,7 @@ const reportExportEndpoint =
 						parameters: reportQueryParameters,
 						responses: {
 							"200": {
-								description: "CSV file with one row for each period",
+								description: "CSV file with one row per period and currency",
 								headers: { ...commonHeaders },
 								content: { "text/csv": { schema: { type: "string" } } },
 							},
@@ -227,7 +236,7 @@ export const exportMrrReport = reportExportEndpoint({
 	operationId: "exportMrrReport",
 	summary: "Export the MRR report as CSV",
 	description:
-		"The MRR report as a CSV file with a header row and one row for each period. The columns are the fields of each period in the JSON report, in the same order. Amounts are KES minor units; times are unix seconds.",
+		"The MRR report as a CSV file with a header row and one row per period and currency. The columns are the fields of each row in the JSON report, in the same order. Amounts are minor units of each row's currency; times are unix seconds.",
 	filename: "mrr-report.csv",
 	columns: REPORT_CSV_COLUMNS.mrr,
 	build: buildMrrReport,
@@ -238,7 +247,7 @@ export const exportChurnReport = reportExportEndpoint({
 	operationId: "exportChurnReport",
 	summary: "Export the churn report as CSV",
 	description:
-		"The churn report as a CSV file with a header row and one row for each period. The columns are the fields of each period in the JSON report, in the same order. Rates are fractions; times are unix seconds.",
+		"The churn report as a CSV file with a header row and one row per period and currency. The columns are the fields of each row in the JSON report, in the same order. Rates are fractions; times are unix seconds.",
 	filename: "churn-report.csv",
 	columns: REPORT_CSV_COLUMNS.churn,
 	build: buildChurnReport,
@@ -249,10 +258,21 @@ export const exportRevenueReport = reportExportEndpoint({
 	operationId: "exportRevenueReport",
 	summary: "Export the revenue report as CSV",
 	description:
-		"The revenue report as a CSV file with a header row and one row for each period. The columns are the fields of each period in the JSON report, in the same order. Amounts are KES minor units; times are unix seconds.",
+		"The revenue report as a CSV file with a header row and one row per period and currency. The columns are the fields of each row in the JSON report, in the same order. Amounts are minor units of each row's currency; times are unix seconds.",
 	filename: "revenue-report.csv",
 	columns: REPORT_CSV_COLUMNS.revenue,
 	build: buildRevenueReport,
+});
+
+export const exportUsageRevenueReport = reportExportEndpoint({
+	path: "/reports/usage-revenue/export",
+	operationId: "exportUsageRevenueReport",
+	summary: "Export the usage revenue report as CSV",
+	description:
+		"The usage revenue report as a CSV file with a header row and one row per period, currency and meter. The columns are the fields of each row in the JSON report, in the same order. Amounts are minor units of each row's currency; times are unix seconds.",
+	filename: "usage-revenue-report.csv",
+	columns: REPORT_CSV_COLUMNS.usage_revenue,
+	build: buildUsageRevenueReport,
 });
 
 export const retrieveUsageRevenueReport = reportEndpoint({
@@ -260,7 +280,7 @@ export const retrieveUsageRevenueReport = reportEndpoint({
 	operationId: "retrieveUsageRevenueReport",
 	summary: "Retrieve the usage revenue report",
 	description:
-		"For each period and meter, the units and the amount billed on the usage lines of invoices finalized in the period, after credits. Threshold invoices and renewal invoices both count; void and draft invoices do not. Amounts are KES minor units before discounts and tax.",
+		"For each period, currency and meter, the units and the amount billed on the usage lines of invoices finalized in the period, after credits. Threshold invoices and renewal invoices both count; void and draft invoices do not. Amounts are minor units of each row's currency before discounts and tax.",
 	component: "UsageRevenueReport",
 	build: buildUsageRevenueReport,
 });

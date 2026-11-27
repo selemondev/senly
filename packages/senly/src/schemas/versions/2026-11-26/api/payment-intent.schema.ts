@@ -40,6 +40,11 @@ export const payerDisplaySchema = z.object({
 	display: z.string(),
 });
 
+export const paymentLineSchema = z.object({
+	text: z.string(),
+	explorer_url: z.string().nullable(),
+});
+
 export const agentGuidanceSchema = z.object({
 	retry: z.enum([
 		"same_request",
@@ -110,6 +115,7 @@ export const paymentAttemptResponseSchema = z.object({
 	asset_decimals: z.number().int(),
 	asset_amount: z.string(),
 	payer: payerDisplaySchema.nullable(),
+	payment_line: paymentLineSchema.nullable(),
 	next_action: paymentAttemptNextActionSchema.nullable(),
 	last_error: lastErrorSchema.nullable(),
 	receipt_id: PaymentReceiptIdSchema.nullable(),
@@ -222,6 +228,7 @@ export const paymentIntentListResponseSchema = z.object({
 });
 
 export type PayerDisplay = z.infer<typeof payerDisplaySchema>;
+export type PaymentLineDisplay = z.infer<typeof paymentLineSchema>;
 export type PaymentAttemptNextAction = z.infer<
 	typeof paymentAttemptNextActionSchema
 >;

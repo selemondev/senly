@@ -31,6 +31,10 @@ import {
 import type { NextActionBody } from "@/core/payments/contract";
 import { payerDisplayOf } from "@/core/payments/payer-identifier";
 import {
+	paymentLineForAttempt,
+	paymentLineOptionsFor,
+} from "@/core/payments/payment-line";
+import {
 	type PaymentErrorRegistry,
 	servedPaymentError,
 } from "@/core/payments/provider-errors";
@@ -462,6 +466,10 @@ export const paymentAttemptResponse = (
 		asset_decimals: attempt.asset_decimals,
 		asset_amount: attempt.asset_amount.toString(),
 		payer: payerDisplayOf(attempt),
+		payment_line: paymentLineForAttempt(
+			attempt,
+			paymentLineOptionsFor(paymentRegistry),
+		),
 		next_action: attemptNextAction(attempt),
 		last_error: lastError,
 		receipt_id: attempt.receipt_id,
@@ -476,8 +484,11 @@ export const paymentIntentResponse = (
 	attempt?: PaymentAttemptRecord,
 	runningMode?: () => "live" | "test" | "none",
 	reporting: ReportingValue | null = null,
+	paymentRegistry?: PaymentErrorRegistry,
 ) => {
-	const latestAttempt = attempt ? paymentAttemptResponse(attempt) : null;
+	const latestAttempt = attempt
+		? paymentAttemptResponse(attempt, paymentRegistry)
+		: null;
 	const nextAction =
 		attempt && LIVE_ATTEMPT_STATUSES.has(attempt.status)
 			? (latestAttempt?.next_action ?? null)

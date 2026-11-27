@@ -56,6 +56,7 @@ export const ledgerEntryResponseSchema = z.object({
 	transaction_id: TransactionIdSchema.nullable(),
 	description: z.string().nullable(),
 	created_at: z.number().int(),
+	effective_at: z.number().int(),
 });
 
 export const ledgerEntryListResponseSchema = z.object({
