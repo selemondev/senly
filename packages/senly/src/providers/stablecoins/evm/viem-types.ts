@@ -63,6 +63,14 @@ export interface ViemPublicClient {
 	getCode(args: {
 		readonly address: HexString;
 	}): Promise<HexString | undefined>;
+	call?(args: {
+		readonly to: HexString;
+		readonly data: HexString;
+	}): Promise<{ readonly data?: HexString }>;
+	getStorageAt?(args: {
+		readonly address: HexString;
+		readonly slot: HexString;
+	}): Promise<HexString | undefined>;
 }
 
 export interface ViemModule {

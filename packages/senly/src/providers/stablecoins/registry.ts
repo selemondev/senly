@@ -1,4 +1,8 @@
 import type { PayerTransferWindow } from "@/core/payments/contract";
+import {
+	DEFAULT_STALL_AFTER_SECONDS,
+	L2_STALL_AFTER_SECONDS,
+} from "@/core/payments/observe/thresholds";
 
 import {
 	evmAssetEvidence,
@@ -46,6 +50,7 @@ export interface StablecoinRegistryNetwork extends RegistryPin {
 	readonly request_budget: RequestBudget;
 	readonly payment_uri_verified: false;
 	readonly high_value_from: bigint;
+	readonly stall_after_seconds: number;
 	readonly window: PayerTransferWindow;
 	readonly assets: readonly StablecoinRegistryAsset[];
 }
@@ -101,11 +106,13 @@ const evmNetwork = (
 		| "request_budget"
 		| "payment_uri_verified"
 		| "high_value_from"
+		| "stall_after_seconds"
 		| "window"
 		| "source"
 		| "checked"
 		| "assets"
 	> & {
+		readonly stall_after_seconds?: number;
 		readonly contracts: readonly {
 			readonly symbol: "USDC" | "USDT";
 			readonly address: string;
@@ -116,13 +123,18 @@ const evmNetwork = (
 	if (pin === undefined) {
 		throw new Error(`Missing registry evidence for network ${spec.id}`);
 	}
-	const { contracts, ...rest } = spec;
+	const { contracts, stall_after_seconds, ...rest } = spec;
 	return Object.freeze({
 		...rest,
 		family: "evm",
 		request_budget: STABLECOIN_REQUEST_BUDGET,
 		payment_uri_verified: false,
 		high_value_from: STABLECOIN_HIGH_VALUE_FROM,
+		stall_after_seconds:
+			stall_after_seconds ??
+			(spec.id === "ethereum" || spec.id === "ethereum-sepolia"
+				? DEFAULT_STALL_AFTER_SECONDS
+				: L2_STALL_AFTER_SECONDS),
 		window: DEFAULT_TRANSFER_WINDOW,
 		source: pin.source,
 		checked: pin.checked,

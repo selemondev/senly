@@ -174,6 +174,7 @@ The handler serves the routes a buyer's browser, M-PESA or a buyer's software ca
 | Customer portal        | `/customer_portal/:token` and its invoices, payment methods, subscriptions and usage routes                                                                                       |
 | Benefits portal        | `GET /benefits/portal/:token`, `GET /benefits/portal/:token/files/:fileId`                                                                                                        |
 | License key validation | `POST /license_keys/validate`                                                                                                                                                     |
+| Readiness probe        | `GET /ready`                                                                                                                                                                      |
 | M-PESA callbacks       | `POST /payment_intents/callback`, `POST /providers/daraja/c2b/validation`, `POST /providers/daraja/c2b/confirmation`                                                              |
 | Plugin routes          | The Better Auth, GitHub, Discord and tunnel plugin routes                                                                                                                         |
 | Test clocks            | `/test_clocks` routes, in development only                                                                                                                                        |
@@ -317,6 +318,17 @@ bunx @dotenvx/dotenvx run -- bun src/server.ts
 A paybill payment names its invoice in the account reference. With C2B validation on, M-PESA refuses a payment that does not match an open invoice's exact amount due.
 
 With C2B validation off, a payment whose amount differs from an `OPEN` or `UNCOLLECTIBLE` invoice's amount due is credited to the customer's balance, then applied to that invoice; only a surplus stays as balance. Money that names a `PAID` or `VOID` invoice is refunded automatically. Money whose account reference names no invoice stays an unmatched receipt. The [Customer balance](/docs/customer-balance#paybill-money) page lists the receipt routes.
+
+## Readiness probe
+
+Point your orchestrator, load balancer, or platform readiness probe at `GET /api/billing/ready` (or `<basePath>/ready` when `basePath` is customized). Require this route to pass before sending traffic to a new instance.
+
+| Status | Response body                                 | Meaning                                                                                                                                                                                                |
+| ------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `200`  | `{"status":"ready"}` or `{"status":"intake"}` | Ready to serve traffic (or accepting M-PESA callbacks in intake mode during a migration).                                                                                                              |
+| `503`  | `{"status":"not_ready","reasons":[...]}`      | Not ready. Blocked by `schema_version_mismatch`, `migrating`, `mode_guard`, `account_guard`, `inactive_provider` (a provider with attempts in the last 7 days is inactive), or `database_unavailable`. |
+
+The response carries only status and reason codes — never configured values, URLs, receiving addresses, or secrets — and sets `Cache-Control: no-store`.
 
 ## Shut down
 

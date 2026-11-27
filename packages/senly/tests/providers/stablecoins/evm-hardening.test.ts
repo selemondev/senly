@@ -38,6 +38,7 @@ import type {
 	PaymentContext,
 } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import type { RedisClient } from "@/core/types/redis";
 import { partialFake } from "@/test-support/partial-fake";
 
 const RECEIVING_ADDRESS = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
@@ -408,6 +409,16 @@ describe("offset reservation and payment_attempt_match_keys persistence", () => 
 						row.active &&
 						row.reserved,
 				) ?? null,
+			findProviderNetworkHealth: async (provider, network) => ({
+				provider,
+				network,
+				status: "healthy",
+				code: null,
+				checked_at: new Date(),
+				healthy_since: new Date(),
+				outage_started_at: null,
+				updated_at: new Date(),
+			}),
 			createPaymentAttempt: async (data) => {
 				attemptSeq += 1;
 				return partialFake<PaymentAttemptRecord>({
@@ -428,9 +439,13 @@ describe("offset reservation and payment_attempt_match_keys persistence", () => 
 			transaction: async (fn) => fn(dbAdapter),
 		});
 
+		const heartbeatRedis = partialFake<RedisClient>({
+			get: async () => "worker-1",
+		});
+
 		const confirmOne = async (intentId: string) => {
 			const route = await resolveConfirm(
-				{ paymentRegistry: registry, internalAdapter },
+				{ paymentRegistry: registry, internalAdapter, redis: heartbeatRedis },
 				{
 					intent: { id: intentId, amount: 775, currency: "USD" },
 					paymentMethod: { type: "stablecoin", network: "base", asset: "USDC" },
@@ -601,7 +616,7 @@ describe("multi-source verification, check degradation, rate-limit caps, and EVM
 		).rejects.toBeInstanceOf(ProviderUnavailableError);
 	});
 
-	it("reports STABLECOIN_RPC_UNREACHABLE in check() when one of two configured RPC sources is unreachable", async () => {
+	it("returns inconclusive in check() when one of two configured RPC sources cannot answer", async () => {
 		const adapter = createChainAdapter({
 			id: EVM_PROVIDER_ID,
 			family: stubFamily({
@@ -625,13 +640,8 @@ describe("multi-source verification, check degradation, rate-limit caps, and EVM
 			{ network: "base" },
 			new AbortController().signal,
 		);
-		expect(check.outcome).toBe("failed");
-		expect(check.code).toBe("STABLECOIN_RPC_UNREACHABLE");
-		expect(check.results).toContainEqual({
-			id: "source_1_reachable",
-			status: "fail",
-			code: "STABLECOIN_RPC_UNREACHABLE",
-		});
+		expect(check.outcome).toBe("inconclusive");
+		expect(check.code).toBe("PROVIDER_UNAVAILABLE");
 	});
 
 	it("moves a DETECTED receipt to NEEDS_REVIEW when final lookup returns empty or mismatched transfers", async () => {
@@ -870,6 +880,7 @@ describe("multi-source verification, check degradation, rate-limit caps, and EVM
 		const family = createEvmFamily({
 			viem: fakeViem,
 			maxBlockRange: 5n,
+			now: () => new Date(1_700_000_020_000),
 			networks: [
 				{
 					id: "base",
@@ -894,12 +905,18 @@ describe("multi-source verification, check degradation, rate-limit caps, and EVM
 			{
 				id: "source_0_chain_id",
 				status: "fail",
-				code: "STABLECOIN_CHAIN_ID_MISMATCH",
+				code: "STABLECOIN_CHAIN_MISMATCH",
 			},
 			{
 				id: "source_0_finalized_head",
 				status: "fail",
 				code: "STABLECOIN_FINALIZED_TAG_UNSUPPORTED",
+			},
+			{
+				id: "source_0_latest_head",
+				status: "pass",
+				code: null,
+				latestBlockTime: new Date(1_700_000_105 * 1000),
 			},
 			{
 				id: `source_0_contract_${baseUsdc().id}`,

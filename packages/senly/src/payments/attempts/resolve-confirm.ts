@@ -7,10 +7,12 @@ import { money, parseCurrency } from "@senly/shared";
 import { stripPrefix } from "@/core/db/utils";
 import type { ConfirmPaymentMethod } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
+import type { RedisClient } from "@/core/types/redis";
 
 import { toBaseUnits } from "../asset-amount";
 import type { NextActionBody } from "../contract";
 import { refuseUnchargeableAmount } from "../money-scale";
+import { isNetworkAvailableForPayment } from "../observe/network-availability";
 import type { PaymentRoute, PaymentSelection } from "../payment-method-router";
 import type { ProviderRegistry, RefusalAudience } from "../provider-registry";
 import {
@@ -37,7 +39,13 @@ export type ConfirmTarget = {
 export type ResolveConfirmContext = {
 	paymentRegistry: ProviderRegistry;
 	internalAdapter: AttemptRoundReader &
-		Partial<Pick<InternalAdapter, "findPaymentMethodPayer">>;
+		Partial<
+			Pick<
+				InternalAdapter,
+				"findPaymentMethodPayer" | "findProviderNetworkHealth"
+			>
+		>;
+	redis?: RedisClient | null;
 };
 
 export type ResolveConfirmInput = {
@@ -166,11 +174,12 @@ const wireSelection = async (
 	};
 };
 
-const refuseUnavailableNetwork = (
-	registry: ProviderRegistry,
+const refuseUnavailableNetwork = async (
+	context: ResolveConfirmContext,
 	selection: PaymentSelection,
 	testClock: boolean,
-): void => {
+): Promise<void> => {
+	const registry = context.paymentRegistry;
 	const router = registry.router();
 	const owner = router.byNetwork(selection.network, { testClock });
 	if (owner?.network.flow === "PAYER_TRANSFER") {
@@ -185,7 +194,10 @@ const refuseUnavailableNetwork = (
 			!testClock &&
 			registry.has(owner.adapter.id) &&
 			registry.callsFor(owner.adapter).breaker(owner.network.id).opened;
-		if (!observable || breakerOpen) {
+		const available = await isNetworkAvailableForPayment(context, owner, {
+			testClock,
+		});
+		if (!observable || breakerOpen || !available) {
 			throw new ApiError(
 				`${owner.network.name} is not reachable right now, so Senly cannot watch for the transfer. Choose another payment method.`,
 				"PAYMENT_NETWORK_UNAVAILABLE",
@@ -262,7 +274,7 @@ export const resolveConfirm = async (
 ): Promise<PreparedConfirm> => {
 	const testClock = Boolean(input.intent.test_clock_id);
 	const selection = await wireSelection(context, input);
-	refuseUnavailableNetwork(context.paymentRegistry, selection, testClock);
+	await refuseUnavailableNetwork(context, selection, testClock);
 	const route = context.paymentRegistry.router().route(selection, {
 		currency: input.intent.currency,
 		testClock,

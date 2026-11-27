@@ -200,9 +200,11 @@ import {
 	handleAttemptExpire,
 	handleAttemptSend,
 	handleAttemptSweep,
+	handleNetworkCheck,
 	handleObserve,
 	handlePayoutCheck,
 	handlePayoutSend,
+	handleReceiptRecheck,
 	handleReceiptVerify,
 	handleRefundCheck,
 	handleRefundSend,
@@ -1299,6 +1301,10 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						);
 					case "receipt_verify":
 						return handleReceiptVerify(job.data.data, neutralDeps);
+					case "receipt_recheck":
+						return handleReceiptRecheck(job.data.data, neutralDeps);
+					case "network_check":
+						return handleNetworkCheck(job.data.data, neutralDeps);
 					case "observe":
 						return handleObserve(job.data.data, neutralDeps);
 					case "refund_send":

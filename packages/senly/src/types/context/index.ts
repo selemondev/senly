@@ -64,6 +64,7 @@ import type { CustomerPortalSessionMethods } from "@/core/db/adapters/internal/c
 import type { DiscountCodeMethods } from "@/core/db/adapters/internal/discount-codes";
 import type { GuestCustomerMethods } from "@/core/db/adapters/internal/guest-customers";
 import type { LimitUsageMethods } from "@/core/db/adapters/internal/limit-usage";
+import type { ProviderNetworkHealthMethods } from "@/core/db/adapters/internal/provider-network-health";
 import type { ProviderWatchCursorMethods } from "@/core/db/adapters/internal/provider-watch-cursors";
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
@@ -395,7 +396,9 @@ export interface PaymentReceiptRecord {
 	updated_at: number;
 }
 
-export type PaymentReceiptReviewReason = "unverified";
+export type PaymentReceiptReviewReason =
+	| "unverified"
+	| "settled_transfer_missing";
 
 export type PaymentAttemptFlow =
 	| "PUSH_PROMPT"
@@ -748,6 +751,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		DiscountCodeMethods,
 		GuestCustomerMethods,
 		LimitUsageMethods,
+		ProviderNetworkHealthMethods,
 		ProviderWatchCursorMethods {
 	createAgentIdentity(
 		identity: AgentIdentityCreateRequest,
@@ -2488,6 +2492,16 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		current_statuses: PaymentAttemptStatus[],
 		data: PaymentAttemptStatusChange,
 	): Promise<PaymentAttemptRecord | null>;
+	extendLivePayerTransferAttemptsForNetwork(
+		provider: string,
+		network: string,
+		durationMs: number,
+		createdBefore: Date,
+	): Promise<PaymentAttemptRecord[]>;
+	extendAttemptWatchUntil(
+		attempt_id: string,
+		minWatchUntil: Date,
+	): Promise<PaymentAttemptRecord | null>;
 	updatePaymentReceipt(
 		receipt_id: string,
 		data: {
@@ -2543,6 +2557,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		settled_at?: Date,
 	): Promise<PaymentReceiptRecord | null>;
 	reviewPaymentReceipt(
+		receipt_id: string,
+		reason: PaymentReceiptReviewReason,
+	): Promise<PaymentReceiptRecord | null>;
+	flagSettledPaymentReceiptNeedsReview(
 		receipt_id: string,
 		reason: PaymentReceiptReviewReason,
 	): Promise<PaymentReceiptRecord | null>;

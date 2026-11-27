@@ -2388,6 +2388,23 @@ create table "event_object_sequences" (
   constraint "event_object_sequences_last_sequence_check" check ("last_sequence" >= 0)
 );
 
+create table "provider_network_health" (
+  "provider" varchar(64) collate pg_catalog.ucs_basic not null,
+  "network" varchar(64) collate pg_catalog.ucs_basic not null,
+  "status" varchar(16) collate pg_catalog.ucs_basic not null,
+  "code" varchar(128) collate pg_catalog.ucs_basic,
+  "checked_at" timestamp(6) with time zone not null,
+  "healthy_since" timestamp(6) with time zone,
+  "outage_started_at" timestamp(6) with time zone,
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  primary key ("provider", "network"),
+  constraint "provider_network_health_status_check" check ("status" in ('healthy', 'unhealthy')),
+  constraint "senly_domain_1df31d55" check ("checked_at" is null or (isfinite("checked_at") and "checked_at" >= '1000-01-01 00:00:00.000000+00' and "checked_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_c6a3f3aa" check ("healthy_since" is null or (isfinite("healthy_since") and "healthy_since" >= '1000-01-01 00:00:00.000000+00' and "healthy_since" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_5bdbd27d" check ("outage_started_at" is null or (isfinite("outage_started_at") and "outage_started_at" >= '1000-01-01 00:00:00.000000+00' and "outage_started_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_1777ec0b" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
 create table "vat_bad_debt_reliefs" (
   "id" uuid not null primary key,
   "invoice_id" uuid not null,
@@ -2905,5 +2922,7 @@ insert into "senly_tables" ("table_name", "owner") values ('price_currency_optio
 insert into "senly_tables" ("table_name", "owner") values ('price_tier_currency_options', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('event_object_sequences', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
+
+insert into "senly_tables" ("table_name", "owner") values ('provider_network_health', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('vat_bad_debt_reliefs', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";

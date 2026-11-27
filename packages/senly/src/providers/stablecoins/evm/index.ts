@@ -59,9 +59,13 @@ export const createEvmAdapter = (
 			id: item.network.id,
 			chainId: item.network.chainId,
 			rpcUrls: item.rpcUrls,
+			receivingAccount: item.receivingAccount,
+			stallAfterSeconds: item.network.stall_after_seconds,
 			assets: item.assets.map((asset) => ({
 				id: asset.id,
 				canonicalAddress: asset.canonicalAddress,
+				symbol: asset.symbol,
+				decimals: asset.decimals,
 			})),
 		})),
 		fetchFn: input.fetchFn,
