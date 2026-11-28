@@ -35,7 +35,10 @@ import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { toPaymentReceiptResponse } from "@/core/payments/credit-payment-receipt";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
-import { webhookDeliveryJobData } from "@/core/queue/queues/jobs";
+import {
+	refundSendJobId,
+	webhookDeliveryJobData,
+} from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import { buildRevenueReport } from "@/core/reports/build";
@@ -1206,7 +1209,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			},
 		);
 		const job = await context.internalQueues?.payment.getJob(
-			`refund-init-${processed.id}`,
+			refundSendJobId(processed.id),
 		);
 		const stored = await internal.findPaymentIntentById(intent.id);
 		return {
@@ -1223,7 +1226,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		]);
 		expect(onPg).toEqual({
 			refund: "PROCESSING",
-			job: `refund:initiate:${"DARAJA"}`,
+			job: "payment:refund_send",
 			intent: PaymentIntentStatus.SUCCEEDED,
 		});
 		expect(onMysql).toEqual(onPg);
