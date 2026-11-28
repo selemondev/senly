@@ -163,6 +163,7 @@ describe.skipIf(skip !== null)(
 		const stores = () => ({
 			adapter: kit.adapter,
 			internalAdapter: kit.internalAdapter,
+			paymentRegistry: undefined,
 		});
 
 		const newIntent = async (label: string, phone: string) => {

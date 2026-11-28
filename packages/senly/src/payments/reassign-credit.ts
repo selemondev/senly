@@ -381,7 +381,7 @@ export const reassignPaymentReceiptCredit = async (
 				transitionedIntent.test_clock_id != null,
 			);
 			const attempt = await settleUnsolicitedAttempt(
-				{ adapter, internalAdapter },
+				{ adapter, internalAdapter, paymentRegistry: writer.paymentRegistry },
 				transitionedIntent,
 				null,
 				publicReceiptId,

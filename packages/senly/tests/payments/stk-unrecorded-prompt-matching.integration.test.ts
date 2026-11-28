@@ -92,6 +92,7 @@ describe.skipIf(skip !== null)(
 			const stores = {
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
+				paymentRegistry: undefined,
 			};
 			const round = await seedStkRound(stores, intent.id);
 			await claimStkSend(stores, intent.id, round, new Date());

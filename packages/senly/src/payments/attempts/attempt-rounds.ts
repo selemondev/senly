@@ -45,10 +45,7 @@ import {
 export type AttemptStores = {
 	adapter: DBAdapter;
 	internalAdapter: InternalAdapter;
-	paymentRegistry?:
-		| Pick<ProviderRegistry, "timing" | "router">
-		| Pick<ProviderRegistry, "timing">
-		| undefined;
+	paymentRegistry?: Pick<ProviderRegistry, "timing" | "router"> | undefined;
 	promptTiming?:
 		| ((
 				provider: string,
@@ -58,6 +55,10 @@ export type AttemptStores = {
 				"promptExpiresAfterMs" | "promptWatchAfterMs"
 		  > | null)
 		| undefined;
+};
+
+export type AttemptWriteStores = AttemptStores & {
+	paymentRegistry: Pick<ProviderRegistry, "timing" | "router"> | undefined;
 };
 
 export type StkAttemptIntent = {
@@ -365,7 +366,7 @@ const naming = async (
 };
 
 const create = async (
-	stores: AttemptStores,
+	stores: AttemptWriteStores,
 	intent: StkAttemptIntent,
 	attempts: readonly PaymentAttemptRecord[],
 	fields: Partial<PaymentAttemptInsert> & { status: PaymentAttemptStatus },
@@ -384,12 +385,9 @@ const create = async (
 		stores.promptTiming?.(provider, testClockId) ??
 		stkPromptTiming();
 	const transferNetwork =
-		flow === "PAYER_TRANSFER" &&
-		fields.network !== undefined &&
-		stores.paymentRegistry !== undefined &&
-		"router" in stores.paymentRegistry
+		flow === "PAYER_TRANSFER" && fields.network !== undefined
 			? stores.paymentRegistry
-					.router()
+					?.router()
 					.byNetwork(fields.network, { testClock: testClockId !== null })
 					?.network
 			: undefined;
@@ -405,7 +403,8 @@ const create = async (
 							: undefined,
 					)
 				: null;
-	const payerIdentifier =
+	const network = fields.network ?? "mpesa";
+	const givenPayer =
 		fields.payer_identifier !== undefined
 			? fields.payer_identifier
 			: intent.phone_number !== undefined
@@ -415,9 +414,15 @@ const create = async (
 	const payerType =
 		fields.payer_type !== undefined
 			? fields.payer_type
-			: payerIdentifier !== null
+			: givenPayer !== null
 				? "phone"
 				: null;
+	const payerIdentifier =
+		payerType === "phone" && givenPayer !== null && stores.paymentRegistry
+			? stores.paymentRegistry
+					.router()
+					.storedPayer(network, { type: "phone", value: givenPayer })
+			: givenPayer;
 	const defaultNextAction =
 		fields.next_action !== undefined
 			? fields.next_action
@@ -428,12 +433,11 @@ const create = async (
 		{
 			payment_intent_id: intentId,
 			provider,
-			network: "mpesa",
+			network,
 			account: stkAttemptAccount(),
 			flow,
 			reference: intentId,
 			payer_type: payerType,
-			payer_identifier: payerIdentifier,
 			amount: intent.amount,
 			currency: intent.currency,
 			asset_id: intent.currency,
@@ -444,6 +448,7 @@ const create = async (
 			next_action: defaultNextAction,
 			dunning_attempt: attempts.at(-1)?.dunning_attempt ?? null,
 			...fields,
+			payer_identifier: payerIdentifier,
 		},
 		window ? { window } : {},
 	);
@@ -457,7 +462,7 @@ const create = async (
 };
 
 const liveForKey = async (
-	stores: AttemptStores,
+	stores: AttemptWriteStores,
 	intent: StkAttemptIntent,
 	attempts: readonly PaymentAttemptRecord[],
 	key: string | undefined,
@@ -491,7 +496,7 @@ export type PreparedAttemptData = {
 };
 
 export const openStkRound = (
-	stores: AttemptStores,
+	stores: AttemptWriteStores,
 	intent: StkAttemptIntent,
 	round: {
 		notBefore?: Date | undefined;
@@ -525,11 +530,9 @@ export const openStkRound = (
 
 			if (prepared.flow === "PAYER_TRANSFER") {
 				const owner =
-					stores.paymentRegistry && "router" in stores.paymentRegistry
-						? stores.paymentRegistry.router().byNetwork(prepared.network, {
-								testClock: Boolean(intent.test_clock_id),
-							})
-						: null;
+					stores.paymentRegistry?.router().byNetwork(prepared.network, {
+						testClock: Boolean(intent.test_clock_id),
+					}) ?? null;
 				const asset = owner?.network.assets.find(
 					(candidate) => candidate.id === prepared.asset_id,
 				);
@@ -680,7 +683,7 @@ export const claimStkSend = (
 	});
 
 export const recordStkAttemptPrompt = (
-	stores: AttemptStores,
+	stores: AttemptWriteStores,
 	intent: StkAttemptIntent,
 	key: string | undefined,
 	prompt: {
@@ -759,7 +762,7 @@ export const recordStkAttemptPrompt = (
 	});
 
 export const markStkAttemptOutcomeUnknown = (
-	stores: AttemptStores,
+	stores: AttemptWriteStores,
 	intent: StkAttemptIntent,
 	key: string | undefined,
 	options?: { lastError?: PaymentError | null },
@@ -789,7 +792,7 @@ export const markStkAttemptOutcomeUnknown = (
 	});
 
 export const releaseStkAttempt = (
-	stores: AttemptStores,
+	stores: AttemptWriteStores,
 	intent: StkAttemptIntent,
 	key: string | undefined,
 	options?: { lastError?: PaymentError | null },
@@ -825,7 +828,7 @@ export const releaseStkAttempt = (
 	});
 
 export const settleStkAttempt = (
-	stores: AttemptStores,
+	stores: AttemptWriteStores,
 	intent: StkAttemptIntent,
 	reference: string,
 	options?: { result?: PaymentAttemptRecord["raw"] },
@@ -1024,7 +1027,7 @@ export const receiptPaidAsset = (
 };
 
 export const settleUnsolicitedAttempt = (
-	stores: AttemptStores,
+	stores: AttemptWriteStores,
 	intent: StkAttemptIntent,
 	reference: string | null,
 	receiptId?: string,
@@ -1102,7 +1105,7 @@ const attemptStatusForDirectWrite = (
 };
 
 export const writeDirectAttemptState = (
-	stores: AttemptStores,
+	stores: AttemptWriteStores,
 	intent: StkAttemptIntent,
 	patch: {
 		provider_transaction_id?: string;

@@ -697,7 +697,11 @@ export const resolvePaymentReceipt = async (
 					);
 				}
 				const attempt = await settleUnsolicitedAttempt(
-					{ adapter, internalAdapter },
+					{
+						adapter,
+						internalAdapter,
+						paymentRegistry: context.paymentRegistry,
+					},
 					transitionedIntent,
 					receiptNumber,
 					publicReceiptId,
