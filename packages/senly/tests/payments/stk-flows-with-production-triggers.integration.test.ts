@@ -500,6 +500,7 @@ describe.skipIf(skip !== null)(
 				provider_transaction_id: "QKHASHGD01",
 				payment_reference: stkAccountReference(intent),
 				amount: 2_600,
+				currency: Currency.KES,
 				provider_transaction_time: "",
 				provider_recorded_at: Math.floor(Date.now() / 1000),
 				receiver_account_id: "600000",
@@ -544,6 +545,7 @@ describe.skipIf(skip !== null)(
 				provider_transaction_id: "QKGUARD002",
 				payment_reference: stkAccountReference(intent),
 				amount: 2_600,
+				currency: Currency.KES,
 				provider_transaction_time: "",
 				provider_recorded_at: Math.floor(Date.now() / 1000),
 				receiver_account_id: "600000",
@@ -683,6 +685,7 @@ describe.skipIf(skip !== null)(
 				(confirmPaymentIntent(rateLimiters) as DirectEndpoint)({
 					method: "POST",
 					params: { id: intent.id },
+					query: {},
 					body: { phone_number: "+254799000111" },
 					headers: { "idempotency-key": randomUUID() },
 					context: { ...context, internalAdapter: cancelingAdapter },
