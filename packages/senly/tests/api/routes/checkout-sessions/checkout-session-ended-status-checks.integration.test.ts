@@ -147,6 +147,10 @@ describe.skipIf(skip !== null)(
 			await noteLiveStkAttempt(app.context, intentId, {
 				last_error: lastError,
 			});
+			await app.database.pool.query(
+				"update payment_attempts set sent_at = $2 where id = (select latest_attempt_id from payment_intents where id = $1)",
+				[intentId, new Date(endedAt.getTime() - MINUTE)],
+			);
 			if (options.confirmedAgain) {
 				const round = await seedStkRound(app.context, intentId);
 				await app.database.pool.query(
