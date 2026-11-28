@@ -1,5 +1,6 @@
 import {
 	CollectionMethod,
+	Currency,
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
@@ -50,12 +51,14 @@ describe.skipIf(skip !== null)(
 			const draft = await app.request<Invoice>("POST", "/invoices", {
 				customer_id: customer.id,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				currency: Currency.KES,
 			});
 			expect(draft.status, JSON.stringify(draft.json)).toBe(201);
 			const item = await app.request("POST", "/invoice_line_items", {
 				invoice_id: draft.json.id,
 				description: "Annual licence",
 				unit_amount: 25_000,
+				currency: Currency.KES,
 			});
 			expect(item.status, JSON.stringify(item.json)).toBe(201);
 			const open = await app.request<Invoice>(
@@ -100,8 +103,9 @@ describe.skipIf(skip !== null)(
 			const failed = await intentOf();
 			expect(failed).toMatchObject({
 				id: pushed?.id,
-				status: PaymentIntentStatus.FAILED,
+				status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 				latest_attempt: {
+					status: "FAILED",
 					last_error: {
 						type: "payment_error",
 						code: "customer_unreachable",
