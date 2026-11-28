@@ -7,6 +7,7 @@ import type { ZodType } from "zod";
 
 import type { SenlyEndpointTree } from "../api";
 import type { WrappedPaymentEndpoints } from "../api/payment-endpoints";
+import type { X402ProtectOptions } from "../payments/x402/protect";
 import type { PluginNamespacesFromPlugins } from "../plugins/types";
 import type { PaymentContext, TestClockResponse } from "./context";
 import type { SenlyOptions } from "./init";
@@ -80,5 +81,11 @@ export type Payment<Options extends SenlyOptions = SenlyOptions> = {
 		testClocks: {
 			/** Advances the clock to `to`, or to its next billing event with `next_event: true`, and resolves once it is READY; throws TEST_CLOCK_ADVANCE_FAILED when the advance fails or its job is lost, and TEST_CLOCK_WAIT_TIMEOUT when the clock is still advancing after `timeoutMs`. */
 			advanceAndWait: TestClockAdvanceAndWait;
+		};
+		x402: {
+			/** Wraps a route handler so each request pays the price over x402 before the handler's response is returned. */
+			protect: (
+				options: X402ProtectOptions,
+			) => (request: Request) => Promise<Response>;
 		};
 	} & PluginNamespacesFromPlugins<Options["plugins"]>;

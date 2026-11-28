@@ -23,6 +23,7 @@
   "claimPaymentInitiationAttempt",
   "claimPaymentReceipt",
   "claimPluginHookDelivery",
+  "claimX402Payment",
   "completeOpenCheckoutSession",
   "confirmPaymentIntent",
   "consumeMeterCredits",
