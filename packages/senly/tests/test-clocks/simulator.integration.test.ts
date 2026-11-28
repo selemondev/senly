@@ -64,9 +64,10 @@ describe.skipIf(unavailable !== null)(
 		let redis: TestRedis;
 		let client: Redis;
 		let senly: Payment<SenlyOptions>;
+		const realFetch = globalThis.fetch;
 		const fetchSpy = vi
 			.spyOn(globalThis, "fetch")
-			.mockImplementation(answerSafaricom(globalThis.fetch));
+			.mockImplementation(answerSafaricom(realFetch));
 
 		beforeAll(async () => {
 			for (const [key, value] of Object.entries(ENV_OVERRIDES)) {
