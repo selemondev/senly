@@ -5,6 +5,7 @@
 		type CheckoutPaymentOption,
 		checkoutMethodLabel,
 		checkoutApproveText,
+		type CheckoutMobileMoneyChannel,
 		checkoutDiscountRowIndex,
 		checkoutFocusLost,
 		type CheckoutFieldErrors,
@@ -47,6 +48,11 @@
 
 	const DEFAULT_PAYMENT_METHODS: CheckoutPaymentMethod[] =
 		defaultCheckoutPaymentMethods(DEFAULT_NETWORKS);
+
+	const CHANNEL_OPTIONS = [
+		["prompt", CHECKOUT_DEFAULTS.promptChannelLabel],
+		["paybill", CHECKOUT_DEFAULTS.paybillChannelLabel],
+	] as const;
 
 	function newIdempotencyKey(): string {
 		return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
@@ -101,6 +107,7 @@
 	import SelectTrigger from "../../ui/select-trigger.svelte";
 	import SelectValue from "../../ui/select-value.svelte";
 	import Money from "./Money.svelte";
+	import PaybillInstructions from "./PaybillInstructions.svelte";
 	import { useClientSnapshot } from "./stablecoin/client-snapshot.svelte.js";
 	import LogoMark from "./stablecoin/LogoMark.svelte";
 	import MethodCollapse from "./stablecoin/MethodCollapse.svelte";
@@ -324,6 +331,20 @@
 	});
 	const networks = $derived(selectedMethod.networks ?? []);
 	const selectedNetwork = $derived(selectCheckoutOption(networks, network));
+	let channel = $state<CheckoutMobileMoneyChannel>("prompt");
+	const paybillAvailable = $derived(
+		selectedMethod.kind === "mobile-money" &&
+			clientOptions?.status === "ready" &&
+			clientOptions.value.some(
+				(option) =>
+					option.type === "mobile_money" &&
+					option.networks.some(
+						(entry) => entry.id === selectedNetwork?.id && entry.payWithReference,
+					),
+			),
+	);
+	const paybillChannel = $derived(paybillAvailable && channel === "paybill");
+	let paybillExpired = $state(false);
 	const networkItems = $derived(
 		networks.map((option) => ({ value: option.id, label: option.label })),
 	);
@@ -351,6 +372,7 @@
 	});
 	$effect(() => {
 		void phoneNumber;
+		void channel;
 		void selectedNetwork?.id;
 		void selectedMethod.id;
 		void sessionCurrency;
@@ -363,6 +385,7 @@
 		const controller = new AbortController();
 		clientPayController = controller;
 		flowActor.send({ type: "HOST_PROCESSING" });
+		paybillExpired = false;
 		current.transport
 			.pay({ ...attempt.input, idempotencyKey: attempt.key }, controller.signal)
 			.then(
@@ -426,13 +449,16 @@
 				return;
 			}
 			if (client && event.request.network) {
+				const selection: CheckoutPayInput["selection"] = paybillChannel
+					? { type: "mobile_money", network: event.request.network, channel: "paybill" }
+					: {
+							type: "mobile_money",
+							network: event.request.network,
+							channel: "prompt",
+							phone: event.request.phoneNumber,
+						};
 				const nextInput: Omit<CheckoutPayInput, "idempotencyKey"> = {
-					selection: {
-						type: "mobile_money",
-						network: event.request.network,
-						channel: "prompt",
-						phone: event.request.phoneNumber,
-					},
+					selection,
 					customer: {
 						email: event.request.email,
 						firstName: event.request.firstName,
@@ -445,7 +471,10 @@
 					"type" in prev.input.selection &&
 					prev.input.selection.type === "mobile_money" &&
 					prev.input.selection.network === event.request.network &&
-					prev.input.selection.phone === event.request.phoneNumber &&
+					prev.input.selection.channel === selection.channel &&
+					(selection.channel === "paybill" ||
+						(prev.input.selection.channel === "prompt" &&
+							prev.input.selection.phone === event.request.phoneNumber)) &&
 					prev.input.customer?.email === event.request.email &&
 					prev.input.customer?.firstName === event.request.firstName &&
 					prev.input.customer?.lastName === event.request.lastName;
@@ -479,6 +508,7 @@
 				clientReference = view.reference;
 				flowActor.send({ type: "HOST_SUCCEEDED" });
 			} else {
+				paybillExpired = view.stage === "expired" && view.payWithReference !== null;
 				flowActor.send({ type: "HOST_FAILED" });
 			}
 		});
@@ -486,7 +516,10 @@
 	const flow = $derived(paymentFlowView(flowActor.snapshot));
 	const failed = $derived(flow.status === "failed");
 	const showFailure = $derived(flow.failureShown);
-	const failureText = $derived(error ?? CHECKOUT_DEFAULTS.failureMessage);
+	const failureText = $derived(
+		error ??
+			(paybillExpired ? CHECKOUT_DEFAULTS.paybillExpiredMessage : CHECKOUT_DEFAULTS.failureMessage),
+	);
 	let shownFailure = $state<RenderableNode>(untrack(() => failureText));
 	$effect(() => {
 		if (failed) shownFailure = failureText;
@@ -576,7 +609,15 @@
 	const payText = $derived(
 		payLabel ?? (subscription ? CHECKOUT_DEFAULTS.subscribeLabel : CHECKOUT_DEFAULTS.payLabel),
 	);
-	const approveText = $derived(processingLabel ?? checkoutApproveText(phoneNumber));
+	const paybillView = $derived(
+		processing && mobileAttempt?.stage === "awaiting_approval"
+			? mobileAttempt.payWithReference
+			: null,
+	);
+	const approveText = $derived(
+		processingLabel ??
+			(paybillChannel ? CHECKOUT_DEFAULTS.paybillWaitingLabel : checkoutApproveText(phoneNumber)),
+	);
 	const termsText = $derived(terms ?? checkoutTermsText(mode, merchant.name));
 	const successText = $derived(
 		successTitle ??
@@ -606,6 +647,7 @@
 			},
 			selectedMethod.kind,
 			selectedNetwork?.id ?? null,
+			paybillChannel ? "paybill" : "prompt",
 		);
 		const invalid = hasCheckoutFieldErrors(next);
 		errors = next;
@@ -1216,7 +1258,7 @@
 													></MethodCollapse
 												>{/if}{:else}<MethodCollapse {open}
 												><div class="senly-checkout__method-body"
-													>{#if selectedNetwork}<div class="senly-checkout__field"
+													>{#if paybillView}<PaybillInstructions view={paybillView} />{:else}{#if selectedNetwork}<div class="senly-checkout__field"
 															><label
 																id={networkLabelId}
 																for={networkTriggerId}
@@ -1247,14 +1289,33 @@
 																		>{/each}</SelectContent
 																></Select
 															></div
-														>{/if}{@render field("phone", phoneLabel, {
-														value: phoneNumber,
-														onChange: setPhone,
-														type: "tel",
-														inputmode: "tel",
-														autocomplete: "tel",
-														placeholder: phonePlaceholder,
-													})}</div
+														>{/if}{#if paybillAvailable}<fieldset class="senly-checkout__channels" disabled={locked}
+															><legend class="senly-checkout__sr-only">{CHECKOUT_DEFAULTS.channelLabel}</legend
+															>{#each CHANNEL_OPTIONS as [value, label] (value)}<label
+																	class="senly-checkout__channel"
+																	><input
+																		type="radio"
+																		name={`${id}-channel`}
+																		{value}
+																		checked={channel === value}
+																		onchange={() => {
+																			channel = value;
+																			errors = { ...errors, phone: null };
+																		}}
+																	/>{label}</label
+																>{/each}</fieldset
+														>{/if}{#if paybillChannel}<p class="senly-checkout__stablecoin-note"
+															>{fill(CHECKOUT_DEFAULTS.paybillNote, {
+																network: selectedNetwork?.label ?? "",
+															})}</p
+														>{:else}{@render field("phone", phoneLabel, {
+															value: phoneNumber,
+															onChange: setPhone,
+															type: "tel",
+															inputmode: "tel",
+															autocomplete: "tel",
+															placeholder: phonePlaceholder,
+														})}{/if}{/if}</div
 												></MethodCollapse
 											>{/if}</div
 									>{/each}</div

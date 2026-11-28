@@ -4,8 +4,6 @@ import { refundLifecycle } from "@senly/machines/refund/refund.transition.machin
 import {
 	AuditAction,
 	AuditActor,
-	CheckoutSessionMode,
-	CheckoutSessionStatus,
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
@@ -711,7 +709,7 @@ const refundCheckoutPayment = async (
 	});
 };
 
-type LateCheckoutOptions = {
+export type LateCheckoutOptions = {
 	apiVersion: string;
 	requestId: string;
 	providerAccountId: string;
@@ -921,46 +919,6 @@ export const refundPaymentForSupersededCheckoutSession = async (
 		},
 		options,
 	);
-};
-
-export const returnLateCheckoutPaymentForIntent = async (
-	context: PaymentContext,
-	internalAdapter: InternalAdapter,
-	adapter: DBAdapter,
-	paymentIntent: Pick<PaymentIntentResponse, "id" | "metadata">,
-	options: LateCheckoutOptions,
-) => {
-	if (
-		!checkoutSessionMetadataSchema.parse(paymentIntent.metadata ?? {})
-			.checkout_session_id
-	) {
-		return;
-	}
-	const session = await internalAdapter.findCheckoutSessionByPaymentIntentId(
-		stripPrefix(paymentIntent.id),
-	);
-	if (!session) {
-		await refundPaymentForSupersededCheckoutSession(
-			context,
-			internalAdapter,
-			adapter,
-			paymentIntent,
-			options,
-		);
-		return;
-	}
-	if (
-		session.status === CheckoutSessionStatus.EXPIRED &&
-		session.mode !== CheckoutSessionMode.SUBSCRIPTION
-	) {
-		await refundPaymentForExpiredCheckoutSession(
-			context,
-			internalAdapter,
-			adapter,
-			session,
-			options,
-		);
-	}
 };
 
 const resumeRefundByIdempotencyKey = async (

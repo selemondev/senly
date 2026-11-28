@@ -65,7 +65,7 @@ const STABLECOIN_OPTION: CheckoutPaymentOption = {
 const MOBILE_OPTION: CheckoutPaymentOption = {
 	type: "mobile_money",
 	currency: "KES",
-	networks: [{ id: "mpesa", name: "M-PESA" }],
+	networks: [{ id: "mpesa", name: "M-PESA", payWithReference: true }],
 };
 
 const DEMO_TOTALS = new Map<string, CheckoutSessionTotals>([
@@ -270,12 +270,38 @@ function createDemoTransport(
 				store();
 				return { nextAction: { type: "send_transfer", attempt } };
 			}
+			if (
+				"type" in input.selection &&
+				input.selection.type === "mobile_money" &&
+				input.selection.channel === "paybill"
+			) {
+				const total = DEMO_TOTALS.get(currentCurrency);
+				const attempt: CheckoutAttemptView = {
+					type: "mobile_money",
+					id: `att_demo_pb_${attemptsByKey.size + 1}`,
+					stage: "awaiting_approval",
+					network: input.selection.network,
+					reference: null,
+					payWithReference: {
+						account: "600000",
+						reference: "K7QM4XPA",
+						amount: total?.total ?? 0,
+						currency: currentCurrency,
+						expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+						serverTime: new Date().toISOString(),
+					},
+				};
+				attemptsByKey.set(input.idempotencyKey, attempt);
+				currentAttempt = attempt;
+				return { nextAction: { type: "pay_with_reference", attempt } };
+			}
 			const mobileAttempt: CheckoutAttemptView = {
 				type: "mobile_money",
 				id: `att_demo_mm_${attemptsByKey.size + 1}`,
 				stage: "awaiting_approval",
 				network: "id" in input.selection ? "mpesa" : input.selection.network,
 				reference: null,
+				payWithReference: null,
 			};
 			attemptsByKey.set(input.idempotencyKey, mobileAttempt);
 			currentAttempt = mobileAttempt;
@@ -284,7 +310,15 @@ function createDemoTransport(
 		async attempt() {
 			if (!currentAttempt) return null;
 			pollCount += 1;
-			if (currentAttempt.type === "mobile_money" && pollCount >= 2) {
+			const paybill =
+				currentAttempt.type === "mobile_money" &&
+				currentAttempt.payWithReference !== null;
+			if (
+				currentAttempt.type === "mobile_money" &&
+				(paybill
+					? scenario === "paybill-paid" && pollCount >= 3
+					: pollCount >= 2)
+			) {
 				currentAttempt = {
 					...currentAttempt,
 					stage: "succeeded",
