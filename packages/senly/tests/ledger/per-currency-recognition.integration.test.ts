@@ -211,7 +211,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 						"payment_intents",
 						"invoice_line_items",
 						"invoices",
-						"invoice_number_sequences",
+						"sequences",
 						"events",
 						"customers",
 					]) {

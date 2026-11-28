@@ -139,9 +139,6 @@ export type DbLimitUsageCounter = InferSelectModel<
 export type DbLimitUsageChange = InferSelectModel<
 	typeof schema.limitUsageChangeSchema
 >;
-export type DbInvoiceNumberSequence = InferSelectModel<
-	typeof schema.invoiceNumberSequenceSchema
->;
 export type DbPaymentAttempt = InferSelectModel<
 	typeof schema.paymentAttemptSchema
 >;
@@ -223,16 +220,13 @@ export type DbDiscountRedemption = InferSelectModel<
 	typeof schema.discountRedemptionSchema
 >;
 export type DbEvent = InferSelectModel<typeof schema.eventSchema>;
-export type DbEventObjectSequence = {
-	object_type: string;
-	object_id: string;
-	last_sequence: number;
+export type DbSequence = {
+	scope: string;
+	key: string;
+	last_value: number;
 };
-export type DbEventObjectSequenceInsert = Omit<
-	DbEventObjectSequence,
-	"last_sequence"
-> &
-	Partial<Pick<DbEventObjectSequence, "last_sequence">>;
+export type DbSequenceInsert = Omit<DbSequence, "last_value"> &
+	Partial<Pick<DbSequence, "last_value">>;
 export type DbIdempotencyRecord = InferSelectModel<
 	typeof schema.idempotencyRecordSchema
 >;
@@ -278,7 +272,6 @@ export type DbDiscountPrice = InferSelectModel<
 export type DbDiscountCustomer = InferSelectModel<
 	typeof schema.discountCustomerSchema
 >;
-export type DbSessionEvent = InferSelectModel<typeof schema.sessionEventSchema>;
 export type DbCustomerInsert = InferInsertModel<typeof schema.customerSchema>;
 export type DbCustomer = InferSelectModel<typeof schema.customerSchema>;
 export type DbCustomerBalanceTransaction = InferSelectModel<
@@ -429,9 +422,6 @@ export type DbLimitUsageChangeInsert = InferInsertModel<
 >;
 export type DbCreditNoteInsert = WithCurrency<
 	InferInsertModel<typeof schema.creditNoteSchema>
->;
-export type DbInvoiceNumberSequenceInsert = InferInsertModel<
-	typeof schema.invoiceNumberSequenceSchema
 >;
 export type DbPaymentAttemptInsert = InferInsertModel<
 	typeof schema.paymentAttemptSchema
@@ -721,7 +711,4 @@ export type DbDiscountPriceInsert = InferInsertModel<
 >;
 export type DbDiscountCustomerInsert = InferInsertModel<
 	typeof schema.discountCustomerSchema
->;
-export type DbSessionEventInsert = InferInsertModel<
-	typeof schema.sessionEventSchema
 >;

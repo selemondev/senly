@@ -1,7 +1,11 @@
 import { SenlyError } from "@senly/errors";
 
 import type { AdapterOperations } from "@/core/db/hooks";
-import { isUniqueConstraintViolation } from "@/core/idempotency";
+import {
+	ensureSequence,
+	INVOICE_NUMBER_SCOPE,
+	nextSequenceValue,
+} from "@/core/db/sequences";
 
 export const DEFAULT_INVOICE_NUMBER_PREFIX = "INV-";
 
@@ -48,37 +52,13 @@ export const createInvoiceNumberAllocator = (
 	numbered: "invoices" | "credit_notes" = "invoices",
 ) => {
 	if (numbered === "invoices") assertInvoiceNumberPrefix(prefix);
-	const where = [{ field: "prefix", value: prefix }];
-
-	const ensureSequence = async (): Promise<void> => {
-		try {
-			await operations.create("invoice_number_sequences", {
-				prefix,
-				last_value: 0,
-			});
-		} catch (error) {
-			if (!isUniqueConstraintViolation(error)) throw error;
-		}
-	};
-
-	const nextValue = async (): Promise<number> => {
-		const next = await operations.increment(
-			"invoice_number_sequences",
-			where,
-			"last_value",
-			1,
-		);
-		if (next !== null) return next;
-		await operations.create("invoice_number_sequences", {
-			prefix,
-			last_value: 1,
-		});
-		return 1;
-	};
 
 	const allocate = async (): Promise<string> => {
 		for (;;) {
-			const number = formatInvoiceNumber(prefix, await nextValue());
+			const number = formatInvoiceNumber(
+				prefix,
+				await nextSequenceValue(operations, INVOICE_NUMBER_SCOPE, prefix),
+			);
 			const taken = await operations.findOne(numbered, [
 				{ field: "number", value: number },
 			]);
@@ -86,5 +66,9 @@ export const createInvoiceNumberAllocator = (
 		}
 	};
 
-	return { allocate, ensureSequence };
+	return {
+		allocate,
+		ensureSequence: () =>
+			ensureSequence(operations, INVOICE_NUMBER_SCOPE, prefix),
+	};
 };
