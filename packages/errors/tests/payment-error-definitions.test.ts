@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
 	MPESA_ERROR_DEFINITIONS,
+	MPESA_PROVIDER_ERRORS,
 	PAYMENT_ERROR_DEFINITIONS,
 	type PaymentErrorCode,
 	type PaymentErrorDefinition,
@@ -36,6 +37,35 @@ const CORE_CODES: readonly PaymentErrorCode[] = [
 	"refund_transfer_reverted",
 	"refund_transfer_not_found",
 	"unknown_error",
+	"initiator_rejected",
+	"security_credential_locked",
+	"reversal_not_accepted",
+	"reversal_outcome_unknown",
+	"reversal_no_response",
+	"reversal_unconfirmed",
+	"reversal_result_unapplied",
+	"reversal_claimed_by_another_refund",
+	"reversal_settled_by_another_refund",
+	"reversal_late_success",
+	"reversal_amount_mismatch",
+	"reversal_missing_transaction",
+	"refund_exceeds_refundable",
+	"reversal_receipt_not_found",
+	"refund_initiation_failed",
+	"payout_initiator_rejected",
+	"payout_credential_locked",
+	"payout_not_accepted",
+	"payout_amount_rejected",
+	"payout_recipient_rejected",
+	"payout_initiation_failed",
+	"payout_outcome_unknown",
+	"payout_result_unapplied",
+	"payout_late_success",
+	"payout_amount_mismatch",
+	"payout_no_response",
+	"account_balance_initiator_rejected",
+	"account_balance_credential_locked",
+	"account_balance_not_accepted",
 ];
 
 describe("payment error definitions", () => {
@@ -75,6 +105,15 @@ describe("payment error definitions", () => {
 		];
 		expect(owned.sort()).toEqual(Object.keys(SERVED).sort());
 	});
+
+	it.each(["refund", "payout", "balance"] as const)(
+		"maps every M-PESA %s result to a core outcome code",
+		(context) => {
+			for (const code of MPESA_PROVIDER_ERRORS.codes[context].values()) {
+				expect(Object.hasOwn(PAYMENT_ERROR_DEFINITIONS, code)).toBe(true);
+			}
+		},
+	);
 
 	it("names a network in core wording only through {network}", () => {
 		const text = JSON.stringify(PAYMENT_ERROR_DEFINITIONS);

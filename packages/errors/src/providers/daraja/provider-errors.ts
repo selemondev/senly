@@ -62,6 +62,62 @@ export const MPESA_PROVIDER_ERRORS = {
 				"Check the consumer key, consumer secret, shortcode and passkey for this environment.",
 			agentInstruction: FIX_DARAJA_KEYS_INSTRUCTION,
 		},
+		initiator_rejected: {
+			action:
+				"Check the Daraja initiator name and security credential for this environment, then refund the payment again.",
+			agentInstruction:
+				"Do not retry; correct DARAJA_INITIATOR_NAME and DARAJA_SECURITY_CREDENTIAL, then retry the refund with POST /refunds/:id/process.",
+		},
+		security_credential_locked: {
+			action:
+				"Have Safaricom unlock the initiator, then refund the payment again.",
+			agentInstruction:
+				"Do not retry until Safaricom unlocks the initiator; then retry the refund with POST /refunds/:id/process.",
+		},
+		reversal_not_accepted: {
+			action:
+				"Look up provider_code in the Daraja result codes, then refund the payment again.",
+		},
+		payout_initiator_rejected: {
+			action:
+				"Check the Daraja B2C initiator name and security credential for this environment, then send the payout again.",
+			agentInstruction:
+				"Do not retry; correct DARAJA_B2C_INITIATOR_NAME and DARAJA_B2C_SECURITY_CREDENTIAL, then send the payout again.",
+		},
+		payout_credential_locked: {
+			action:
+				"Have Safaricom unlock the initiator, then send the payout again.",
+			agentInstruction:
+				"Do not retry until Safaricom unlocks the initiator; then send the payout again.",
+		},
+		payout_not_accepted: {
+			action:
+				"Look up provider_code in the Daraja B2C result codes, fix the cause, then send the payout again.",
+		},
+		payout_outcome_unknown: {
+			action:
+				"Wait for the Transaction Status check that Senly runs on the payout; check the M-PESA portal before paying the recipient again.",
+		},
+		payout_late_success: {
+			action:
+				"Find the payment in the M-PESA business portal; the ledger records the money that left the B2C account.",
+		},
+		account_balance_initiator_rejected: {
+			action:
+				"Check the Daraja initiator name and security credential for this environment, then query the balance again.",
+			agentInstruction:
+				"Do not retry; correct the Daraja initiator name and security credential, then query the balance again.",
+		},
+		account_balance_credential_locked: {
+			action:
+				"Have Safaricom unlock the initiator, then query the balance again.",
+			agentInstruction:
+				"Do not retry until Safaricom unlocks the initiator; then query the balance again.",
+		},
+		account_balance_not_accepted: {
+			action:
+				"Look up provider_code in the Daraja Account Balance result codes, fix the cause, then query the balance again.",
+		},
 		unknown_error: {
 			action:
 				"Look up provider_code in the Daraja result codes, then check the payment in the M-PESA portal before trying again.",
