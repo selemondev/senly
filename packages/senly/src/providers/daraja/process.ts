@@ -1733,7 +1733,12 @@ export const processC2BConfirmation = async (
 		},
 		matchKeys: [
 			...(options?.matchKeys ?? []),
-			...(callback.bill_ref_number ? [callback.bill_ref_number] : []),
+			...(callback.bill_ref_number
+				? [
+						callback.bill_ref_number,
+						callback.bill_ref_number.replace(/\s+/g, "").toUpperCase(),
+					]
+				: []),
 		],
 		invoiceReference: callback.invoice_number,
 		accountReference: callback.bill_ref_number,

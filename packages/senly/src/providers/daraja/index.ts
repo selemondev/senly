@@ -23,6 +23,7 @@ import {
 	type LookupResult,
 	type NetworkCheck,
 	type ObservePort,
+	type PayerTransferWindow,
 	type ObserveStream,
 	type PaymentProviderAdapter,
 	type PayoutPort,
@@ -451,6 +452,16 @@ const C2B_ACCEPTED = jsonResponse(
 	buildC2BValidationResponse({ accepted: true }),
 );
 
+const PAYBILL_REFERENCE_WINDOW: PayerTransferWindow = {
+	expiresAfterMs: 900_000,
+	minExpiresAfterMs: 300_000,
+	watchGraceMs: 3_600_000,
+	minWatchGraceMs: 600_000,
+};
+
+const PAYBILL_REFERENCE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const PAYBILL_REFERENCE_LENGTH = 8;
+
 const describeDaraja = (input: {
 	account: string | null;
 	testnet: boolean;
@@ -473,6 +484,8 @@ const describeDaraja = (input: {
 			explorerTxTemplate: null,
 			flow: "PUSH_PROMPT",
 			assets: [KES],
+			payWithReference:
+				input.account === null ? undefined : PAYBILL_REFERENCE_WINDOW,
 		},
 	],
 	refunds: input.refunds,
@@ -652,6 +665,29 @@ export const createDarajaAdapter = (
 			}
 			if (amount < KES.min || (KES.max !== null && amount > KES.max)) {
 				return { kind: "refused", code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT" };
+			}
+			if (prepare.payer === null) {
+				const reference = Array.from(
+					prepare.entropy.subarray(0, PAYBILL_REFERENCE_LENGTH),
+					(byte) =>
+						PAYBILL_REFERENCE_ALPHABET[
+							byte % PAYBILL_REFERENCE_ALPHABET.length
+						],
+				).join("");
+				return {
+					kind: "prepared",
+					amount,
+					account: shortCode,
+					matchKeys: [reference],
+					nextAction: {
+						type: "pay_with_reference",
+						network: DARAJA_NETWORK_ID,
+						account: shortCode,
+						reference,
+						amount: toSafeMinorUnits(amount, KES),
+						currency: KES.unit,
+					},
+				};
 			}
 			return {
 				kind: "prepared",
