@@ -87,6 +87,7 @@ describe.skipIf(unavailable !== null)(
 			const created = await app.request<Payout>("POST", "/payouts", {
 				customer_id: customerId,
 				amount: AMOUNT,
+				currency: Currency.KES,
 			});
 			expect(created.status, JSON.stringify(created.json)).toBe(201);
 			expect(created.json.status).toBe(PayoutStatus.PENDING);
@@ -397,8 +398,8 @@ describe.skipIf(unavailable !== null)(
 				clock.id,
 			);
 			expect(remaining?.outcome_queue).toEqual([
-				{ kind: "payment", outcome: "insufficient_funds" },
-				{ kind: "refund", outcome: "insufficient_funds" },
+				{ kind: "payment", network: "mpesa", outcome: "insufficient_funds" },
+				{ kind: "refund", network: "mpesa", outcome: "insufficient_funds" },
 			]);
 		}, 120_000);
 

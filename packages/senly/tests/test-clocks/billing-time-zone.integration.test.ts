@@ -412,7 +412,7 @@ describe.skipIf(unavailable !== null)(
 					discountCreateRequestSchema.parse({
 						code: `ZONE${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
 						type: Discount.PERCENTAGE,
-						value: 50,
+						percent_off: 50,
 						minimum_amount: 0,
 						maximum_discount_amount: 0,
 						duration: DiscountDuration.REPEATING,

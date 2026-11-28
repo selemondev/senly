@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createPaymentEndpoint } from "@/core/api";
 import { initSenly } from "@/core/init/base";
@@ -34,7 +34,6 @@ const startSenly = () => {
 	const options = {
 		database: {},
 		redis: {},
-		secret: "5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 		trustedIpHeaders: [],
 		rateLimit: { limits: { create: { maxRequests: 1, windowSeconds: 60 } } },
 	} as unknown as SenlyOptions;
@@ -81,11 +80,16 @@ describe("rate limiting for simulator callbacks", () => {
 
 	beforeEach(() => {
 		process.env.SENLY_STUDIO = "1";
+		vi.stubEnv(
+			"SENLY_WEBHOOK_SECRET",
+			"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
+		);
 		installCountingRedis();
 	});
 
 	afterEach(() => {
 		resetRedis();
+		vi.unstubAllEnvs();
 		if (savedStudio === undefined) delete process.env.SENLY_STUDIO;
 		else process.env.SENLY_STUDIO = savedStudio;
 	});

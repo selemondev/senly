@@ -104,7 +104,7 @@ describe.skipIf(skip !== null)("agent orders on a test clock", () => {
 		const policy = await ok("POST", "/agents/policies", {
 			agent_identity_id: identity.id,
 			name: "Up to KES 100",
-			max_amount: 10_000,
+			limits: [{ currency: Currency.KES, max_amount: 10_000 }],
 		});
 		const quote = await ok<Row & { total_amount: number }>(
 			"POST",
