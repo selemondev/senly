@@ -1607,6 +1607,7 @@ export const reportCheckoutSessionTransactionByPublicToken = (
 				paymentIntentId: session?.payment_intent_id ?? null,
 				attemptId: ctx.body.attempt_id,
 				txId: ctx.body.tx_id,
+				payerAddress: ctx.body.payer_address,
 			});
 			return ctx.json(result, { status: 202 });
 		},

@@ -28,6 +28,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
+import { operatorActorSchema } from "../../../../src/lanes/domain/contract";
 import type {
 	RefundCreateInput,
 	RefundMode,
@@ -50,6 +51,7 @@ export type RefundFormValues = {
 	amount: string;
 	reference: string;
 	providerReference: string;
+	actor: string;
 	description: string;
 };
 
@@ -57,6 +59,7 @@ export type RefundFormErrors = {
 	amount?: string;
 	reference?: string;
 	providerReference?: string;
+	actor?: string;
 };
 
 const EMPTY_VALUES: RefundFormValues = {
@@ -64,6 +67,7 @@ const EMPTY_VALUES: RefundFormValues = {
 	amount: "",
 	reference: "",
 	providerReference: "",
+	actor: "",
 	description: "",
 };
 
@@ -116,6 +120,12 @@ export const validateRefundForm = (
 		errors.providerReference =
 			"Enter the external provider reference for a recorded refund.";
 	}
+	const actor = operatorActorSchema.safeParse(values.actor);
+	if (values.mode === "recorded" && !actor.success) {
+		errors.actor =
+			actor.error.issues[0]?.message ??
+			"Enter the operator recording this refund.";
+	}
 	if (Object.keys(errors).length > 0) {
 		return { state: "invalid", errors };
 	}
@@ -127,6 +137,7 @@ export const validateRefundForm = (
 	if (amount !== undefined) input.amount = amount;
 	if (reference !== "") input.reference = reference;
 	if (values.mode === "recorded") input.providerReference = providerReference;
+	if (values.mode === "recorded" && actor.success) input.actor = actor.data;
 	if (description !== "") input.description = description;
 	return { state: "ready", input };
 };
@@ -156,6 +167,7 @@ export const RefundCreateSheet = ({
 		values.amount !== "" ||
 		values.reference !== "" ||
 		values.providerReference !== "" ||
+		values.actor !== "" ||
 		values.description !== "";
 	const check = useMemo(
 		() => (next: RefundFormValues) =>
@@ -181,6 +193,7 @@ export const RefundCreateSheet = ({
 	const amountId = useId();
 	const referenceId = useId();
 	const providerReferenceId = useId();
+	const actorId = useId();
 	const descriptionId = useId();
 
 	const update = (patch: Partial<RefundFormValues>): void => {
@@ -307,28 +320,51 @@ export const RefundCreateSheet = ({
 						</Field>
 
 						{values.mode === "recorded" ? (
-							<Field
-								name="providerReference"
-								invalid={errors.providerReference !== undefined}
-							>
-								<FieldLabel htmlFor={providerReferenceId}>
-									Provider reference
-								</FieldLabel>
-								<FieldControl
-									id={providerReferenceId}
-									value={values.providerReference}
-									placeholder="External refund receipt or hash"
-									disabled={pending}
-									autoComplete="off"
-									spellCheck={false}
-									onChange={(event: ChangeEvent<HTMLInputElement>) =>
-										update({ providerReference: event.target.value })
-									}
-								/>
-								<FieldError match={errors.providerReference !== undefined}>
-									{errors.providerReference}
-								</FieldError>
-							</Field>
+							<>
+								<Field
+									name="providerReference"
+									invalid={errors.providerReference !== undefined}
+								>
+									<FieldLabel htmlFor={providerReferenceId}>
+										Provider reference
+									</FieldLabel>
+									<FieldControl
+										id={providerReferenceId}
+										value={values.providerReference}
+										placeholder="External refund receipt or hash"
+										disabled={pending}
+										autoComplete="off"
+										spellCheck={false}
+										onChange={(event: ChangeEvent<HTMLInputElement>) =>
+											update({ providerReference: event.target.value })
+										}
+									/>
+									<FieldError match={errors.providerReference !== undefined}>
+										{errors.providerReference}
+									</FieldError>
+								</Field>
+								<Field name="actor" invalid={errors.actor !== undefined}>
+									<FieldLabel htmlFor={actorId}>Operator</FieldLabel>
+									<FieldControl
+										id={actorId}
+										value={values.actor}
+										placeholder="ops-wanjiku"
+										disabled={pending}
+										autoComplete="off"
+										spellCheck={false}
+										onChange={(event: ChangeEvent<HTMLInputElement>) =>
+											update({ actor: event.target.value })
+										}
+									/>
+									<FieldDescription>
+										Saved in the audit log. A refund at or above the high-value
+										limit waits for a second operator.
+									</FieldDescription>
+									<FieldError match={errors.actor !== undefined}>
+										{errors.actor}
+									</FieldError>
+								</Field>
+							</>
 						) : null}
 
 						<Field name="description">

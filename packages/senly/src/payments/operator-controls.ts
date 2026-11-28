@@ -1,0 +1,485 @@
+import { ApiError } from "@senly/errors";
+import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
+
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { runWithTransaction } from "@/core/context";
+import { realClock, runWithClock } from "@/core/context/clock";
+import { toUnix } from "@/core/db/utils";
+import { recordExternalReversal } from "@/core/payments/external-reversal";
+import { validateOperatorActor } from "@/core/payments/operator-actor";
+import type {
+	EventResponse,
+	OperatorApprovalReason,
+	OperatorApprovalRequest,
+	OperatorApprovalResponse,
+	OperatorApprovalResult,
+} from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
+import type {
+	InternalAdapter,
+	OperatorApprovalKind,
+	OperatorApprovalRecord,
+	PaymentContext,
+} from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
+import type { Metadata } from "@/core/utils/metadata";
+import { getAuditIpAddress } from "@/core/utils/request-ip";
+
+export const OPERATOR_SELF_APPROVAL_DELAY_MS = 24 * 60 * 60 * 1000;
+
+export type PayerMatchesSender = "claimed" | "none";
+
+export const payerMatchesSender = (
+	claimedPayer: string | null | undefined,
+): PayerMatchesSender =>
+	(claimedPayer ?? "").trim() === "" ? "none" : "claimed";
+
+export interface OperatorApprovalCheck {
+	overrideScreening?: boolean;
+	confirmCompetingHints?: boolean;
+	transferPredatesAttempt?: boolean;
+	destinationOverride?: boolean;
+	assetAmount: bigint | null;
+	highValueFrom: bigint | null;
+}
+
+export const assetHighValueFrom = (
+	registry: PaymentContext["paymentRegistry"],
+	network: string,
+	assetId: string,
+): bigint | null =>
+	registry
+		.router()
+		.byNetwork(network)
+		?.network.assets.find((asset) => asset.id === assetId)?.highValueFrom ??
+	null;
+
+export const reversalAssetAmount = async (
+	internalAdapter: InternalAdapter,
+	registry: PaymentContext["paymentRegistry"],
+	intent: { id: string; amount: number },
+	amount: number,
+): Promise<Pick<OperatorApprovalCheck, "assetAmount" | "highValueFrom">> => {
+	const paid = (
+		await internalAdapter.listPaymentAttemptsForIntent(intent.id)
+	).find((attempt) => attempt.status === "SUCCEEDED");
+	if (paid === undefined || intent.amount <= 0) {
+		return { assetAmount: null, highValueFrom: null };
+	}
+	return {
+		assetAmount: (paid.asset_amount * BigInt(amount)) / BigInt(intent.amount),
+		highValueFrom: assetHighValueFrom(registry, paid.network, paid.asset_id),
+	};
+};
+
+export const operatorApprovalReasons = (
+	check: OperatorApprovalCheck,
+): OperatorApprovalReason[] => {
+	const reasons: OperatorApprovalReason[] = [];
+	if (check.overrideScreening === true) reasons.push("override_screening");
+	if (check.confirmCompetingHints === true) {
+		reasons.push("confirm_competing_hints");
+	}
+	if (check.transferPredatesAttempt === true) {
+		reasons.push("transfer_predates_attempt");
+	}
+	if (check.destinationOverride === true) reasons.push("destination_override");
+	if (
+		check.assetAmount !== null &&
+		check.highValueFrom !== null &&
+		check.assetAmount >= check.highValueFrom
+	) {
+		reasons.push("high_value");
+	}
+	return reasons;
+};
+
+export const toOperatorApprovalResponse = (
+	record: OperatorApprovalRecord,
+): OperatorApprovalResponse => ({
+	id: record.id,
+	object: "operator_approval",
+	action: record.action,
+	payload: record.payload,
+	object_type: record.object_type,
+	object_id: record.object_id,
+	reasons: [...record.reasons],
+	amount: record.amount,
+	currency: record.currency,
+	status: record.status,
+	approval_kind: record.approval_kind,
+	requested_by: record.requested_by,
+	requested_at: Math.floor(record.requested_at.getTime() / 1000),
+	self_approve_after: Math.floor(record.self_approve_after.getTime() / 1000),
+	decided_by: record.decided_by,
+	decided_at: toUnix(record.decided_at),
+	result: record.result,
+	created_at: Math.floor(record.created_at.getTime() / 1000),
+	updated_at: Math.floor(record.updated_at.getTime() / 1000),
+});
+
+export interface OperatorWriter {
+	apiVersion: string;
+	requestId: string | null;
+	ipAddress: string | undefined;
+	userAgent: string | undefined;
+	paymentRegistry: PaymentContext["paymentRegistry"];
+}
+
+type OperatorRouteContext = {
+	context: PaymentContext & { requestId?: string };
+	request?: Request;
+};
+
+export const operatorWriterOf = (
+	ctx: OperatorRouteContext,
+): OperatorWriter => ({
+	apiVersion: ctx.context.version,
+	requestId: ctx.context.requestId ?? null,
+	ipAddress: getAuditIpAddress(ctx.request, ctx.context.options),
+	userAgent: ctx.request?.headers.get("user-agent") ?? undefined,
+	paymentRegistry: ctx.context.paymentRegistry,
+});
+
+const auditMetadata = (writer: OperatorWriter, fields: Metadata): Metadata => {
+	const metadata: Metadata = { ...fields };
+	if (writer.requestId !== null) metadata.request_id = writer.requestId;
+	return metadata;
+};
+
+const recordApprovalEvent = (
+	internalAdapter: InternalAdapter,
+	writer: OperatorWriter,
+	type:
+		| EventsEnum.OPERATOR_APPROVAL_CREATED
+		| EventsEnum.OPERATOR_APPROVAL_APPROVED
+		| EventsEnum.OPERATOR_APPROVAL_CANCELED,
+	approval: OperatorApprovalResponse,
+) =>
+	internalAdapter.createEvent({
+		type,
+		data: { operator_approval: approval },
+		object_type: "operator_approval",
+		object_id: approval.id,
+		api_version: writer.apiVersion,
+		request_id: writer.requestId ?? undefined,
+		idempotency_key: generateEventIdempotencyKey(type, approval.id),
+	});
+
+export interface OperatorApprovalHold {
+	request: OperatorApprovalRequest;
+	reasons: readonly OperatorApprovalReason[];
+	objectType: string;
+	objectId: string;
+	amount: number;
+	currency: string;
+	actor: string;
+}
+
+export const requestOperatorApproval = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	hold: OperatorApprovalHold,
+	writer: OperatorWriter,
+): Promise<{ approval: OperatorApprovalResponse; event: EventResponse }> => {
+	const actor = validateOperatorActor(hold.actor);
+	return runWithTransaction(
+		adapter,
+		async () => {
+			const requestedAt = realClock.now();
+			const created = await internalAdapter.createOperatorApproval({
+				...hold.request,
+				object_type: hold.objectType,
+				object_id: hold.objectId,
+				reasons: hold.reasons,
+				amount: hold.amount,
+				currency: hold.currency,
+				requested_by: actor,
+				requested_at: requestedAt,
+				self_approve_after: new Date(
+					requestedAt.getTime() + OPERATOR_SELF_APPROVAL_DELAY_MS,
+				),
+			});
+			const approval = toOperatorApprovalResponse(created);
+			const event = await recordApprovalEvent(
+				internalAdapter,
+				writer,
+				EventsEnum.OPERATOR_APPROVAL_CREATED,
+				approval,
+			);
+			await internalAdapter.createAuditLog({
+				action: AuditAction.CREATE,
+				actor_type: AuditActor.API,
+				actor_id: actor,
+				object_type: "operator_approval",
+				object_id: created.id,
+				changes: { after: approval },
+				api_version: writer.apiVersion,
+				ip_address: writer.ipAddress,
+				user_agent: writer.userAgent,
+				metadata: auditMetadata(writer, {
+					action: hold.request.action,
+					target_object_type: hold.objectType,
+					target_object_id: hold.objectId,
+					reasons: [...hold.reasons],
+				}),
+			});
+			return { approval, event };
+		},
+		{ requireTransaction: true },
+	);
+};
+
+export const holdForOperatorApproval = async (
+	ctx: OperatorRouteContext,
+	hold: OperatorApprovalHold,
+): Promise<OperatorApprovalResponse | null> => {
+	if (hold.reasons.length === 0) return null;
+	const pending = await requestOperatorApproval(
+		ctx.context.internalAdapter,
+		ctx.context.adapter,
+		hold,
+		operatorWriterOf(ctx),
+	);
+	await runPostCommitEffects(ctx, {
+		event: pending.event,
+		scope: `${hold.request.action}.approval_requested`,
+	});
+	return pending.approval;
+};
+
+interface ExecutedOperatorAction {
+	result: OperatorApprovalResult;
+	events: EventResponse[];
+}
+
+const executeOperatorAction = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	approval: OperatorApprovalRecord,
+	approver: string,
+	approvalKind: OperatorApprovalKind,
+	writer: OperatorWriter,
+): Promise<ExecutedOperatorAction> => {
+	const intent = await internalAdapter.findPaymentIntentById(
+		approval.object_id,
+	);
+	const { payload } = approval;
+	const reversal = await runWithClock(
+		await resolveRowClock(internalAdapter, intent?.test_clock_id ?? null),
+		() =>
+			recordExternalReversal(
+				internalAdapter,
+				adapter,
+				{
+					paymentIntentId: approval.object_id,
+					providerReference: payload.provider_reference,
+					amount: payload.amount,
+					reversedAt:
+						payload.reversed_at === undefined
+							? undefined
+							: new Date(payload.reversed_at * 1000),
+				},
+				writer,
+			),
+	);
+	if (reversal.created) {
+		await internalAdapter.createAuditLog({
+			action: AuditAction.CREATE,
+			actor_type: AuditActor.API,
+			actor_id: approver,
+			object_type: "refund",
+			object_id: reversal.refund.id,
+			changes: { after: reversal.refund },
+			api_version: writer.apiVersion,
+			ip_address: writer.ipAddress,
+			user_agent: writer.userAgent,
+			metadata: auditMetadata(writer, {
+				operator_approval_id: approval.id,
+				approval_kind: approvalKind,
+				requested_by: approval.requested_by,
+			}),
+		});
+	}
+	return {
+		result: { object: "refund", id: reversal.refund.id },
+		events: reversal.events,
+	};
+};
+
+const lockPendingApproval = async (
+	internalAdapter: InternalAdapter,
+	approvalId: string,
+): Promise<OperatorApprovalRecord> => {
+	const locked = await internalAdapter.lockOperatorApproval(approvalId);
+	if (!locked) {
+		throw new ApiError(
+			`Operator approval ${approvalId} not found`,
+			"OPERATOR_APPROVAL_NOT_FOUND",
+			404,
+		);
+	}
+	if (locked.status !== "pending") {
+		throw new ApiError(
+			`Operator approval ${locked.id} is already ${locked.status}`,
+			"OPERATOR_APPROVAL_NOT_PENDING",
+			409,
+			{ status: locked.status },
+		);
+	}
+	return locked;
+};
+
+const approvalKindFor = (
+	approval: OperatorApprovalRecord,
+	actor: string,
+	decidedAt: Date,
+): OperatorApprovalKind => {
+	if (actor !== approval.requested_by) return "second_actor";
+	if (decidedAt.getTime() >= approval.self_approve_after.getTime()) {
+		return "timed_self";
+	}
+	throw new ApiError(
+		`The requesting actor '${actor}' can approve this request only after ${approval.self_approve_after.toISOString()}; another operator can approve it now.`,
+		"OPERATOR_APPROVAL_SELF_TOO_EARLY",
+		409,
+		{
+			self_approve_after: Math.floor(
+				approval.self_approve_after.getTime() / 1000,
+			),
+		},
+	);
+};
+
+const storeDecision = async (
+	internalAdapter: InternalAdapter,
+	approvalId: string,
+	patch: Parameters<InternalAdapter["updateOperatorApproval"]>[1],
+): Promise<OperatorApprovalResponse> => {
+	const updated = await internalAdapter.updateOperatorApproval(
+		approvalId,
+		patch,
+	);
+	if (!updated) {
+		throw new ApiError(
+			`Operator approval ${approvalId} not found`,
+			"OPERATOR_APPROVAL_NOT_FOUND",
+			404,
+		);
+	}
+	return toOperatorApprovalResponse(updated);
+};
+
+export const approveOperatorApproval = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	input: { approvalId: string; actor: string },
+	writer: OperatorWriter,
+): Promise<{ approval: OperatorApprovalResponse; events: EventResponse[] }> => {
+	const actor = validateOperatorActor(input.actor);
+	return runWithTransaction(
+		adapter,
+		async () => {
+			const locked = await lockPendingApproval(
+				internalAdapter,
+				input.approvalId,
+			);
+			const decidedAt = realClock.now();
+			const approvalKind = approvalKindFor(locked, actor, decidedAt);
+			const executed = await executeOperatorAction(
+				internalAdapter,
+				adapter,
+				locked,
+				actor,
+				approvalKind,
+				writer,
+			);
+			const approval = await storeDecision(internalAdapter, locked.id, {
+				status: "approved",
+				approval_kind: approvalKind,
+				decided_by: actor,
+				decided_at: decidedAt,
+				result: executed.result,
+			});
+			const approvedEvent = await recordApprovalEvent(
+				internalAdapter,
+				writer,
+				EventsEnum.OPERATOR_APPROVAL_APPROVED,
+				approval,
+			);
+			await internalAdapter.createAuditLog({
+				action: AuditAction.UPDATE,
+				actor_type: AuditActor.API,
+				actor_id: actor,
+				object_type: "operator_approval",
+				object_id: approval.id,
+				changes: {
+					before: { status: "pending" },
+					after: {
+						status: "approved",
+						approval_kind: approvalKind,
+						decided_by: actor,
+					},
+				},
+				api_version: writer.apiVersion,
+				ip_address: writer.ipAddress,
+				user_agent: writer.userAgent,
+				metadata: auditMetadata(writer, {
+					requested_by: locked.requested_by,
+					approval_kind: approvalKind,
+				}),
+			});
+			return { approval, events: [...executed.events, approvedEvent] };
+		},
+		{ requireTransaction: true },
+	);
+};
+
+export const cancelOperatorApproval = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	input: { approvalId: string; actor: string },
+	writer: OperatorWriter,
+): Promise<{ approval: OperatorApprovalResponse; event: EventResponse }> => {
+	const actor = validateOperatorActor(input.actor);
+	return runWithTransaction(
+		adapter,
+		async () => {
+			const locked = await lockPendingApproval(
+				internalAdapter,
+				input.approvalId,
+			);
+			const approval = await storeDecision(internalAdapter, locked.id, {
+				status: "canceled",
+				approval_kind: null,
+				decided_by: actor,
+				decided_at: realClock.now(),
+				result: null,
+			});
+			const event = await recordApprovalEvent(
+				internalAdapter,
+				writer,
+				EventsEnum.OPERATOR_APPROVAL_CANCELED,
+				approval,
+			);
+			await internalAdapter.createAuditLog({
+				action: AuditAction.CANCEL,
+				actor_type: AuditActor.API,
+				actor_id: actor,
+				object_type: "operator_approval",
+				object_id: approval.id,
+				changes: {
+					before: { status: "pending" },
+					after: { status: "canceled", decided_by: actor },
+				},
+				api_version: writer.apiVersion,
+				ip_address: writer.ipAddress,
+				user_agent: writer.userAgent,
+				metadata: auditMetadata(writer, {}),
+			});
+			return { approval, event };
+		},
+		{ requireTransaction: true },
+	);
+};

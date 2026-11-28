@@ -7,6 +7,7 @@ export * from "./events";
 export * from "./invoice-items";
 export * from "./invoices";
 export * from "./meters";
+export * from "./operator-approvals";
 export * from "./pay";
 export * from "./payment-intents";
 export * from "./payment-methods";

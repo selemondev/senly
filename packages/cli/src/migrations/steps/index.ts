@@ -24,6 +24,7 @@ import { eventSequence } from "./2026-11-26-05-event-sequence";
 import { vatBadDebtReliefs } from "./2026-11-26-06-vat-bad-debt-reliefs";
 import { providerNetworkHealth } from "./2026-11-26-07-provider-network-health";
 import { payerRetention } from "./2026-11-26-08-payer-retention";
+import { operatorControls } from "./2026-11-26-09-operator-controls";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -49,4 +50,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	vatBadDebtReliefs,
 	providerNetworkHealth,
 	payerRetention,
+	operatorControls,
 ];

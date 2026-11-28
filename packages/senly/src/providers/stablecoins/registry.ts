@@ -29,6 +29,7 @@ export interface StablecoinRegistryAsset extends RegistryPin {
 	readonly step: bigint;
 	readonly min: bigint;
 	readonly max_amount: bigint;
+	readonly high_value_from: bigint;
 	readonly reserveOffset: boolean;
 }
 
@@ -100,6 +101,7 @@ const evmAsset = (
 		step: STABLECOIN_ASSET_STEP,
 		min: STABLECOIN_ASSET_MIN,
 		max_amount: STABLECOIN_ASSET_MAX,
+		high_value_from: STABLECOIN_HIGH_VALUE_FROM,
 		reserveOffset: true,
 		source: pin.source,
 		checked: pin.checked,

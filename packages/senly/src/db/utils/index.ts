@@ -63,6 +63,7 @@ export const PREFIXES = {
 	payment_links: "plink",
 	refund_parties: "rfp",
 	vat_bad_debt_reliefs: "vbdr",
+	operator_approvals: "oap",
 } as const;
 
 const PREFIX_VALUES: ReadonlySet<string> = new Set(Object.values(PREFIXES));

@@ -266,6 +266,7 @@ export const removePayer = async (
 			for (const row of rows) {
 				const scrubValues = [
 					...(row.payer_identifier ? [String(row.payer_identifier)] : []),
+					...(row.claimed_payer ? [String(row.claimed_payer)] : []),
 					...extraScrub,
 				];
 				const scrubOpts: ScrubOptions = { exactValues: exactScrub };
@@ -285,7 +286,8 @@ export const removePayer = async (
 				const needsPayerClear =
 					row.payer_removed_at === null ||
 					row.payer_identifier !== null ||
-					row.payer_hash !== null;
+					row.payer_hash !== null ||
+					row.claimed_payer !== null;
 				const needsJsonScrub =
 					scrubbedRaw !== row.raw ||
 					scrubbedNextAction !== row.next_action ||
@@ -295,6 +297,7 @@ export const removePayer = async (
 				const patch: ModelMap["payment_attempts"]["update"] = {
 					payer_identifier: null,
 					payer_hash: null,
+					claimed_payer: null,
 					payer_removed_at: row.payer_removed_at ?? now,
 				};
 				if (scrubbedRaw !== row.raw) patch.raw = scrubbedRaw;

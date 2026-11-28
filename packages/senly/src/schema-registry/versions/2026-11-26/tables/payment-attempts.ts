@@ -49,6 +49,7 @@ export const paymentAttemptSchema = defineTable(
 		payerType: column.string("payer_type", { length: 32 }),
 		payerIdentifier: column.string("payer_identifier", { length: 255 }),
 		payerHash: column.string("payer_hash", { length: 64 }),
+		claimedPayer: column.string("claimed_payer", { length: 255 }),
 		payerRemovedAt: column.timestamptz("payer_removed_at"),
 		amount: column.bigint("amount").notNull(),
 		currency: column.string("currency", { length: 3 }).notNull(),

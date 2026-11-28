@@ -98,6 +98,8 @@ import type {
 	DbMeter,
 	DbMeterInsert,
 	DbMeterUsageRollup,
+	DbOperatorApproval,
+	DbOperatorApprovalInsert,
 	DbMeterUsageRollupInsert,
 	DbPaymentAttempt,
 	DbPaymentAttemptInsert,
@@ -451,6 +453,11 @@ export type ModelMap = {
 		select: DbProviderNetworkHealth;
 		insert: DbProviderNetworkHealthInsert;
 		update: DefaultUpdate<DbProviderNetworkHealthInsert>;
+	};
+	operator_approvals: {
+		select: DbOperatorApproval;
+		insert: DbOperatorApprovalInsert;
+		update: DefaultUpdate<DbOperatorApprovalInsert>;
 	};
 	refunds: {
 		select: DbRefund;

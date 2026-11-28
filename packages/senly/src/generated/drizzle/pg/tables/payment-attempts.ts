@@ -42,6 +42,7 @@ export const paymentAttemptSchema: any = pgTable(
 		payerType: varchar("payer_type", { length: 32 }),
 		payerIdentifier: varchar("payer_identifier", { length: 255 }),
 		payerHash: varchar("payer_hash", { length: 64 }),
+		claimedPayer: varchar("claimed_payer", { length: 255 }),
 		payerRemovedAt: timestamp("payer_removed_at", {
 			precision: 6,
 			withTimezone: true,

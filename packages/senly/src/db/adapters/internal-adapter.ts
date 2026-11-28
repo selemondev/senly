@@ -37,6 +37,7 @@ import { createLimitUsageMethods } from "@/core/db/adapters/internal/limit-usage
 import { createMeterCreditsMethods } from "@/core/db/adapters/internal/meter-credits";
 import { createMetersMethods } from "@/core/db/adapters/internal/meters";
 import { createNullMethods } from "@/core/db/adapters/internal/null";
+import { createOperatorApprovalsMethods } from "@/core/db/adapters/internal/operator-approvals";
 import { createPayerRetentionMethods } from "@/core/db/adapters/internal/payer-retention";
 import { createPaymentAttemptMatchKeysMethods } from "@/core/db/adapters/internal/payment-attempt-match-keys";
 import { createPaymentAttemptsMethods } from "@/core/db/adapters/internal/payment-attempts";
@@ -137,6 +138,7 @@ export const createInternalAdapter = (
 		...createMeterCreditsMethods(ctx),
 		...createMetersMethods(ctx),
 		...createNullMethods(ctx),
+		...createOperatorApprovalsMethods(ctx),
 		...createPayerRetentionMethods(ctx),
 		...createPaymentAttemptMatchKeysMethods(ctx),
 		...createPaymentAttemptsMethods(ctx),

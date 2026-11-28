@@ -11,6 +11,7 @@ import {
 	EVM_PROVIDER_ID,
 	type EvmActiveNetworkConfig,
 	parseActiveEvmNetworks,
+	parseWatchOnlyEvmNetworks,
 } from "./settings";
 import type { ViemModule } from "./viem-types";
 
@@ -34,6 +35,7 @@ export {
 	isPublicRpcHost,
 	parseActiveEvmNetworks,
 	parseRpcUrls,
+	parseWatchOnlyEvmNetworks,
 	validateEvmNetwork,
 } from "./settings";
 export { createEvmTwin, type EvmTwinInput } from "./twin";
@@ -48,6 +50,7 @@ export interface CreateEvmAdapterInput {
 	) => Promise<Response>;
 	readonly maxBlockRange?: bigint;
 	readonly sourcePoolOptions?: SourcePoolOptions;
+	readonly watchOnly?: boolean;
 }
 
 export const createEvmAdapter = (
@@ -85,6 +88,32 @@ export const createEvmAdapter = (
 		family,
 		networks: configured,
 		sourcePoolOptions: input.sourcePoolOptions,
+		watchOnly: input.watchOnly,
+	});
+};
+
+export const createWatchOnlyEvmAdapterFromEnv = (input: {
+	readonly env: EnvSnapshot;
+	readonly report: ProvidersReport;
+	readonly pins: Readonly<Record<string, string>> | undefined;
+	readonly viem: ViemModule;
+	readonly fetchFn?: CreateEvmAdapterInput["fetchFn"];
+	readonly maxBlockRange?: bigint;
+	readonly sourcePoolOptions?: SourcePoolOptions;
+}): PaymentProviderAdapter | null => {
+	const networks = parseWatchOnlyEvmNetworks(
+		input.env,
+		input.report,
+		input.pins,
+	);
+	if (networks.length === 0) return null;
+	return createEvmAdapter({
+		viem: input.viem,
+		networks,
+		fetchFn: input.fetchFn,
+		maxBlockRange: input.maxBlockRange,
+		sourcePoolOptions: input.sourcePoolOptions,
+		watchOnly: true,
 	});
 };
 

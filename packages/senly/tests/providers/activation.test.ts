@@ -548,3 +548,64 @@ describe("provider loader", () => {
 		}
 	});
 });
+
+describe("receiving account pins", () => {
+	const PINNED = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+	const CHANGED = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
+
+	const baseSepolia = (
+		address: string,
+		pins: Readonly<Record<string, string>>,
+	): NetworkReport | undefined =>
+		activate({
+			catalog: PROVIDER_CATALOG,
+			env: Object.freeze({
+				NODE_ENV: "test",
+				SENLY_BASE_SEPOLIA_ADDRESS: address,
+				SENLY_BASE_SEPOLIA_RPC_URLS: "https://rpc.example.com",
+			}),
+			baseURL: null,
+			storedMode: null,
+			peers: NO_PEERS,
+			pins,
+		})
+			.providers.flatMap((provider) => provider.networks)
+			.find((network) => network.id === "base-sepolia");
+
+	it("activates the network when the environment address is the pinned one", () => {
+		expect(baseSepolia(PINNED, { "EVM:base-sepolia": PINNED })).toMatchObject({
+			state: "active",
+			reasons: [],
+		});
+	});
+
+	it("reports only receiving_account_changed, with no ports or warnings, when the environment address differs from the pin", () => {
+		expect(baseSepolia(CHANGED, { "EVM:base-sepolia": PINNED })).toEqual(
+			expect.objectContaining({
+				state: "account_pending",
+				ports: [],
+				reasons: [{ kind: "receiving_account_changed" }],
+				warnings: [],
+			}),
+		);
+	});
+
+	it("treats an address that differs from the pin only in letter case as the same account", () => {
+		expect(
+			baseSepolia(PINNED, { "EVM:base-sepolia": PINNED.toLowerCase() }),
+		).toMatchObject({ state: "active" });
+		expect(
+			baseSepolia(PINNED, {
+				"EVM:base-sepolia": PINNED.toUpperCase().replace("0X", "0x"),
+			}),
+		).toMatchObject({ state: "active" });
+	});
+
+	it("activates the changed address once accept-account has pinned it", () => {
+		expect(baseSepolia(CHANGED, { "EVM:base-sepolia": CHANGED })).toMatchObject(
+			{
+				state: "active",
+			},
+		);
+	});
+});
