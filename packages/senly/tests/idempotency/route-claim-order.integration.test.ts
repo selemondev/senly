@@ -1164,7 +1164,7 @@ describe.skipIf(skip !== null)(
 					discountCreateRequestSchema.parse({
 						code: `CLAIM${Date.now()}`,
 						type: Discount.PERCENTAGE,
-						value: 10,
+						percent_off: 10,
 						minimum_amount: 0,
 						maximum_discount_amount: 0,
 						max_uses_per_customer: 10,
