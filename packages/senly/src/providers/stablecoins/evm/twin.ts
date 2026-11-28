@@ -2,7 +2,11 @@ import type { PaymentProviderAdapter } from "@/core/payments/contract";
 
 import { EVM_NETWORKS, type StablecoinRegistryNetwork } from "../registry";
 import { createStablecoinTwin, type StablecoinTwinTransfer } from "../twin";
-import { canonicalEvmAddress, evmSimulatedAccount } from "./address";
+import {
+	canonicalEvmAddress,
+	canonicalEvmTransaction,
+	evmSimulatedAccount,
+} from "./address";
 import { EVM_PROVIDER_ID } from "./settings";
 
 export interface EvmTwinInput {
@@ -21,6 +25,7 @@ export const createEvmTwin = (
 		networks: input.networks ?? EVM_NETWORKS,
 		simulatedAccount: evmSimulatedAccount,
 		canonicalAddress: (_network, value) => canonicalEvmAddress(value),
+		canonicalTransaction: (_network, value) => canonicalEvmTransaction(value),
 		seed: input.seed,
 		initialHeight: input.initialHeight,
 		transfers: input.transfers,

@@ -4,6 +4,7 @@ import type {
 	PaymentAttemptStatus,
 	PaymentReceiptStatus,
 	ProviderRequestStatus,
+	RefundTransferState,
 	IdempotencyRecordStatus as WrittenIdempotencyRecordStatus,
 	ProviderEventRecordStatus as WrittenProviderEventRecordStatus,
 } from "@senly/machines";
@@ -571,6 +572,17 @@ export interface ProviderNetworkAccountRecord {
 }
 
 export type OperatorApprovalStatus = "pending" | "approved" | "canceled";
+
+export interface RefundTransferUpdate {
+	transfer_status?: RefundTransferState;
+	network?: string | null;
+	provider_receipt?: string | null;
+	source_override?: boolean;
+	sent_from?: string | null;
+	review_required_at?: Date | null;
+	review_reason?: string | null;
+}
+
 export type OperatorApprovalKind = "second_actor" | "timed_self";
 
 export type OperatorApprovalRecord = OperatorApprovalRequest & {
@@ -1551,6 +1563,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		from_balance?: boolean;
 		external_reversal?: { provider_reference: string; reversed_at: Date };
 		resolution_correction?: { succeeded_at: Date };
+		recorded?: {
+			destination: string;
+			destination_override: boolean;
+			transfer_status: RefundTransferState;
+		};
 	}): Promise<RefundResponse>;
 	findRefundSendState(refund_id: string): Promise<{
 		send_status: ProviderRequestStatus;
@@ -1622,7 +1639,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	updateRefundStatusIfCurrent(
 		refund_id: string,
 		current_statuses: RefundStatus[],
-		data: {
+		data: RefundTransferUpdate & {
 			status: RefundStatus;
 			reference?: string | null;
 			provider_reference?: string | null;

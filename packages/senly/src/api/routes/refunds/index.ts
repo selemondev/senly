@@ -3,7 +3,10 @@ import {
 	IdempotencyKeyRequiredError,
 	IdempotencyKeyReuseError,
 } from "@senly/errors";
-import { ProviderRequestStatus } from "@senly/machines";
+import {
+	ProviderRequestStatus,
+	transitionRefundTransfer,
+} from "@senly/machines";
 import {
 	refundLifecycle,
 	transitionRefund,
@@ -68,7 +71,20 @@ import {
 	isOnAmountStep,
 	providerAmountStep,
 } from "@/core/payments/money-scale";
+import {
+	operatorApprovalReasons,
+	operatorWriterOf,
+	requestOperatorApproval,
+	reversalAssetAmount,
+	withdrawRefundTransferApprovals,
+} from "@/core/payments/operator-controls";
 import { withServedPaymentError } from "@/core/payments/provider-errors";
+import {
+	maskRefundAddress,
+	REFUND_DESTINATION_ROLE,
+	recordedRefundRequest,
+	refundModeOf,
+} from "@/core/payments/recorded-refund";
 import { returnRefundBalance } from "@/core/payments/refund-balance";
 import {
 	failUnsentRefund,
@@ -97,6 +113,7 @@ import type {
 	RefundCancelRequest,
 	RefundCreateRequest,
 	RefundListRequest,
+	RefundProcessRequest,
 	RefundResponse,
 } from "@/core/schemas";
 import {
@@ -265,6 +282,44 @@ export const refundResponseOpenApiSchema = {
 			nullable: true,
 			description: "The test clock the customer is on, or null for real time",
 		},
+		transfer_status: {
+			type: "string",
+			nullable: true,
+			enum: [
+				"awaiting_approval",
+				"awaiting_transfer",
+				"checking",
+				"verified",
+				"rejected",
+				"missing",
+			],
+			description:
+				"Where a recorded refund's merchant transfer stands; null for refunds the provider sends",
+		},
+		network: {
+			type: "string",
+			nullable: true,
+			description: "The network of the attached transfer",
+		},
+		provider_receipt: {
+			type: "string",
+			nullable: true,
+			description: "The transaction reference of the attached transfer",
+		},
+		destination: {
+			type: "string",
+			nullable: true,
+			description: "The masked address the merchant sends the refund to",
+		},
+		destination_override: { type: "boolean" },
+		source_override: { type: "boolean" },
+		sent_from: {
+			type: "string",
+			nullable: true,
+			description: "The masked address the verified transfer came from",
+		},
+		review_required_at: { type: "integer", nullable: true },
+		review_reason: { type: "string", nullable: true },
 		reporting: { $ref: "#/components/schemas/ReportingValue", nullable: true },
 	},
 };
@@ -294,7 +349,15 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						"returns 409 CUSTOMER_BALANCE_INSUFFICIENT. A failed refund with " +
 						"from_balance keeps the debit until it is retried or canceled; a " +
 						"canceled one returns its amount to the balance. The " +
-						"EXTERNAL_REVERSAL reason is reserved for external reversals.",
+						"EXTERNAL_REVERSAL reason is reserved for external reversals. " +
+						"On a network whose refunds are recorded, such as a stablecoin " +
+						"network, the merchant sends the refund: actor, reason and " +
+						"destination are required, and the refund starts with " +
+						"transfer_status awaiting_transfer. A refund at or above the " +
+						"asset's high_value_from, or with destination_override, answers " +
+						"202 with transfer_status awaiting_approval and a pending " +
+						"refund.transfer operator approval; it holds the refundable amount " +
+						"and the in-flight slot while it waits.",
 					parameters: [idempotencyKeyParameter(true)],
 					responses: {
 						"201": {
@@ -304,9 +367,17 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: refundResponseOpenApiSchema },
 							},
 						},
+						"202": {
+							description:
+								"Recorded refund created and waiting for operator approval",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": { schema: refundResponseOpenApiSchema },
+							},
+						},
 						"400": {
 							description:
-								"Invalid request or Idempotency-Key, the payment intent has not succeeded, or a partial M-PESA amount is not in whole shillings",
+								"Invalid request or Idempotency-Key, the payment intent has not succeeded, a partial M-PESA amount is not in whole shillings, or a recorded refund has no valid actor, reason or destination",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -317,6 +388,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											"INVALID_JSON",
 											"IDEMPOTENCY_KEY_REQUIRED",
 											"IDEMPOTENCY_KEY_TOO_LONG",
+											"OPERATOR_ACTOR_INVALID",
 											"REFUND_AMOUNT_OFF_STEP",
 											"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
 										],
@@ -412,8 +484,16 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
-			const { payment_intent_id, amount, reason, description, metadata } =
-				ctx.body;
+			const {
+				payment_intent_id,
+				amount,
+				reason,
+				description,
+				metadata,
+				actor,
+				destination,
+				destination_override,
+			} = ctx.body;
 			let acquiredIdempotencyRecordId: string | null = null;
 			let acquiredIdempotencyLockToken: number | null = null;
 			let idempotencyKey = "";
@@ -431,6 +511,9 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 					reason: reason ?? null,
 					description: description ?? null,
 					metadata: metadata ?? null,
+					actor: actor ?? null,
+					destination: destination ?? null,
+					destination_override: destination_override ?? false,
 				});
 
 				const replay = await findIdempotencyReplay(ctx.context, {
@@ -474,6 +557,14 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 									intent.id,
 								)
 							)?.provider ?? "DARAJA";
+						const recorded =
+							refundModeOf(
+								ctx.context.paymentRegistry,
+								intentProvider,
+								intent.test_clock_id ?? null,
+							) === "recorded"
+								? recordedRefundRequest(ctx.body)
+								: null;
 						if (
 							intentProvider === "DARAJA" &&
 							!intent.test_clock_id &&
@@ -608,6 +699,18 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											);
 										}
 									}
+									const approvalReasons =
+										recorded === null
+											? []
+											: operatorApprovalReasons({
+													destinationOverride: recorded.destinationOverride,
+													...(await reversalAssetAmount(
+														ctx.context.internalAdapter,
+														ctx.context.paymentRegistry,
+														intent,
+														requestedAmount,
+													)),
+												});
 									const refund = await ctx.context.internalAdapter.createRefund(
 										{
 											payment_intent_id,
@@ -620,8 +723,55 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											idempotency_key: idempotencyKey,
 											metadata,
 											from_balance: fromBalance,
+											recorded:
+												recorded === null
+													? undefined
+													: {
+															destination: maskRefundAddress(
+																recorded.destination,
+															),
+															destination_override:
+																recorded.destinationOverride,
+															transfer_status:
+																approvalReasons.length > 0
+																	? "awaiting_approval"
+																	: "awaiting_transfer",
+														},
 										},
 									);
+									if (recorded !== null) {
+										await ctx.context.internalAdapter.createRefundParty({
+											refund_id: refund.id,
+											role: REFUND_DESTINATION_ROLE,
+											payer_type: "address",
+											payer_identifier: recorded.destination,
+										});
+									}
+									const approval =
+										recorded !== null && approvalReasons.length > 0
+											? await requestOperatorApproval(
+													ctx.context.internalAdapter,
+													ctx.context.adapter,
+													{
+														request: {
+															action: "refund.transfer",
+															payload: {
+																amount: refund.amount,
+																destination: refund.destination ?? "",
+																destination_override:
+																	refund.destination_override,
+															},
+														},
+														reasons: approvalReasons,
+														objectType: "refund",
+														objectId: refund.id,
+														amount: refund.amount,
+														currency: refund.currency,
+														actor: recorded.actor,
+													},
+													operatorWriterOf(ctx),
+												)
+											: null;
 									const debit = fromBalance
 										? await debitBalance(
 												ctx.context.internalAdapter,
@@ -640,7 +790,11 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 												},
 											)
 										: null;
-									return { refund, balanceEvent: debit?.event ?? null };
+									return {
+										refund,
+										balanceEvent: debit?.event ?? null,
+										approvalEvent: approval?.event ?? null,
+									};
 								},
 								event: ({ refund }) => ({
 									type: EventsEnum.REFUND_CREATED,
@@ -654,10 +808,14 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 										refund.id,
 									),
 								}),
-								afterEvent: async ({ result: { refund }, event }) => {
+								afterEvent: async ({
+									result: { refund, approvalEvent },
+									event,
+								}) => {
 									await ctx.context.internalAdapter.createAuditLog({
 										action: AuditAction.CREATE,
 										actor_type: AuditActor.API,
+										actor_id: recorded?.actor,
 										object_type: "refund",
 										object_id: refund.id,
 										changes: { after: refund },
@@ -667,7 +825,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 										recordId: acquiredIdempotencyRecordId!,
 										lockToken: acquiredIdempotencyLockToken!,
 										responseBody: refund,
-										responseStatus: 201,
+										responseStatus: approvalEvent === null ? 201 : 202,
 									});
 								},
 							},
@@ -675,6 +833,10 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						acquiredIdempotencyRecordId = null;
 						acquiredIdempotencyLockToken = null;
 
+						await runPostCommitEffects(ctx, {
+							event: result.approvalEvent,
+							scope: "refund.transfer.approval_requested",
+						});
 						await runPostCommitEffects(ctx, {
 							event,
 							scope: "refund.create",
@@ -700,7 +862,9 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 							},
 						});
 
-						return ctx.json(result.refund, { status: 201 });
+						return ctx.json(result.refund, {
+							status: result.approvalEvent === null ? 201 : 202,
+						});
 					},
 				);
 			} catch (error) {
@@ -760,6 +924,175 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 		},
 	);
 
+const attachRecordedRefundTransfer = async (
+	ctx: RefundRouteContext,
+	existing: RefundResponse,
+	body: NonNullable<RefundProcessRequest>,
+) => {
+	const { internalAdapter, adapter, paymentRegistry } = ctx.context;
+	const previousStatus = existing.status;
+	const refundEvent =
+		previousStatus === RefundStatus.FAILED
+			? ({ type: "RETRY" } as const)
+			: ({ type: "PROCESS" } as const);
+	transitionRefund(previousStatus, refundEvent);
+	const transferStatus = transitionRefundTransfer(
+		existing.transfer_status ?? "awaiting_transfer",
+		{ type: "ATTACH" },
+	);
+	const transfer = body.external_transfer;
+	if (transfer === undefined) {
+		throw new ApiError(
+			`Refund ${existing.id} is sent by the merchant; attach the transfer that sent it as external_transfer`,
+			"REFUND_TRANSFER_REQUIRED",
+			400,
+			{ param: "external_transfer", location: "body" },
+		);
+	}
+	const owner = paymentRegistry.router().byNetwork(transfer.network);
+	if (!owner || owner.adapter.id !== existing.provider) {
+		throw new ApiError(
+			`Network ${transfer.network} is not served for ${existing.provider} refunds on this server`,
+			"VALIDATION_ERROR",
+			400,
+			{ param: "external_transfer.network", location: "body" },
+		);
+	}
+	const reference =
+		owner.adapter.collect?.normalizeTransaction?.(
+			transfer.network,
+			transfer.reference,
+		) ?? null;
+	if (reference === null) {
+		throw new ApiError(
+			`${transfer.reference} is not a transaction reference on ${transfer.network}`,
+			"VALIDATION_ERROR",
+			400,
+			{ param: "external_transfer.reference", location: "body" },
+		);
+	}
+	return atomicStateChange(adapter, internalAdapter, {
+		requireTransaction: true,
+		execute: async () => {
+			const refundedIntent = await internalAdapter.findPaymentIntentById(
+				existing.payment_intent_id,
+			);
+			if (refundedIntent?.invoice_id) {
+				await internalAdapter.lockInvoiceWithOwners(refundedIntent.invoice_id);
+				await refuseRefundOfVoidPaidReturned(
+					adapter,
+					refundedIntent,
+					(await internalAdapter.findInvoiceById(refundedIntent.invoice_id))
+						?.status,
+				);
+			}
+			await internalAdapter.lockPaymentIntent(existing.payment_intent_id);
+			const locked = await internalAdapter.lockRefund(existing.id);
+			if (!locked) {
+				throw new ApiError(
+					`Refund ${existing.id} not found`,
+					"REFUND_NOT_FOUND",
+					404,
+				);
+			}
+			transitionRefund(locked.status, refundEvent);
+			transitionRefundTransfer(locked.transfer_status ?? "awaiting_transfer", {
+				type: "ATTACH",
+			});
+			const transitioned = await internalAdapter.updateRefundStatusIfCurrent(
+				existing.id,
+				[previousStatus],
+				{
+					status: RefundStatus.PROCESSING,
+					transfer_status: transferStatus,
+					network: transfer.network,
+					provider_receipt: reference,
+					source_override: body.source_override === true,
+					sent_from: null,
+					last_error: null,
+				},
+			);
+			if (!transitioned) {
+				throw new ApiError(
+					`Refund ${existing.id} can no longer be processed`,
+					"REFUND_ALREADY_PROCESSING",
+					409,
+				);
+			}
+			const intent = await internalAdapter.findPaymentIntentById(
+				transitioned.payment_intent_id,
+			);
+			const refundable = intent
+				? await creditableOnPayment(
+						internalAdapter,
+						adapter,
+						intent,
+						transitioned.id,
+					)
+				: 0;
+			if (transitioned.amount > refundable) {
+				throw new ApiError(
+					`Refund ${existing.id} amount ${transitioned.amount} exceeds the refundable balance ${refundable} for payment intent ${transitioned.payment_intent_id}`,
+					"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+					409,
+					{ refundable_amount: refundable },
+				);
+			}
+			return transitioned;
+		},
+		event: (refund) => ({
+			type: EventsEnum.REFUND_PROCESSING,
+			data: { refund, previous_attributes: { status: previousStatus } },
+			object_type: "refund",
+			object_id: refund.id,
+			api_version: ctx.context.version,
+			request_id: ctx.context.requestId,
+			idempotency_key: generateEventIdempotencyKey(
+				EventsEnum.REFUND_PROCESSING,
+				`${refund.id}:${transfer.network}:${reference}`,
+			),
+		}),
+		afterEvent: async ({ result, event }) => {
+			await internalAdapter.createAuditLog({
+				action: AuditAction.UPDATE,
+				actor_type: AuditActor.API,
+				object_type: "refund",
+				object_id: result.id,
+				changes: {
+					before: {
+						status: previousStatus,
+						transfer_status: existing.transfer_status,
+					},
+					after: {
+						status: result.status,
+						transfer_status: result.transfer_status,
+						network: result.network,
+						provider_receipt: result.provider_receipt,
+					},
+				},
+				...getRefundAuditContext(ctx, event.api_version),
+			});
+		},
+	}).catch((error) => {
+		if (violatesConstraint(error, "refunds_provider_receipt_idx")) {
+			throw new ApiError(
+				`Transfer ${reference} on ${transfer.network} is already attached to another refund`,
+				"PAYMENT_RECEIPT_ALREADY_USED",
+				409,
+				{ param: "external_transfer.reference", location: "body" },
+			);
+		}
+		if (violatesConstraint(error, "refunds_in_flight_idx")) {
+			throw new ApiError(
+				`A refund is already in flight for payment intent ${existing.payment_intent_id}`,
+				"REFUND_ALREADY_IN_FLIGHT",
+				409,
+			);
+		}
+		throw error;
+	});
+};
+
 export const processRefund = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/refunds/:id/process",
@@ -779,7 +1112,12 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 						"refund whose reversal request reached M-PESA is refused with 409 " +
 						"REFUND_REVERSAL_UNCONFIRMED until M-PESA Transaction Status confirms " +
 						"the reversal failed; the refusal queues that status check. A FAILED " +
-						"refund with from_balance is retried with its balance debit still held.",
+						"refund with from_balance is retried with its balance debit still held. " +
+						"A recorded refund takes external_transfer (network and reference) " +
+						"of the transfer the merchant sent, and optional source_override; " +
+						"it moves to PROCESSING with transfer_status checking. A recorded " +
+						"refund in awaiting_approval is refused with 409 " +
+						"REFUND_AWAITING_APPROVAL and nothing is written.",
 					responses: {
 						"200": {
 							description: "Refund processing started",
@@ -804,6 +1142,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 											"REFUND_ALREADY_SUCCEEDED",
 											"REFUND_NOT_FAILED",
 											"PAYMENT_METHOD_INACTIVE",
+											"REFUND_TRANSFER_REQUIRED",
 										],
 										{ includeParam: true },
 									),
@@ -824,7 +1163,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"The refund changed status, another refund on the payment intent is in flight, or the amount exceeds the refundable balance",
+								"The refund changed status, another refund on the payment intent is in flight, the amount exceeds the refundable balance, the recorded refund waits for approval, or the transfer is attached to another refund",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -832,6 +1171,8 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 										"REFUND_ALREADY_IN_FLIGHT",
 										"REFUND_ALREADY_PROCESSING",
 										"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+										"REFUND_AWAITING_APPROVAL",
+										"PAYMENT_RECEIPT_ALREADY_USED",
 									]),
 								},
 							},
@@ -851,6 +1192,35 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 			const existing = await ctx.context.internalAdapter.findRefundById(id);
 			if (!existing) {
 				throw new ApiError(`Refund ${id} not found`, "REFUND_NOT_FOUND", 404);
+			}
+			if (existing.transfer_status !== null) {
+				const attached = await attachRecordedRefundTransfer(
+					ctx,
+					existing,
+					ctx.body ?? {},
+				);
+				await runPostCommitEffects(ctx, {
+					event: attached.event,
+					scope: "refund.processing",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "refund.processing",
+							data: buildEventData({
+								domain: "refund",
+								action: "processing",
+								resource: attached.result,
+								request: getRefundRequestMeta(
+									ctx,
+									"/refunds/:id/process",
+									startedAt,
+									200,
+								),
+								details: { previousStatus: existing.status },
+							}),
+						});
+					},
+				});
+				return ctx.json(attached.result, { status: 200 });
 			}
 
 			const previousStatus = existing.status;
@@ -1222,8 +1592,17 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 										requestId: ctx.context.requestId,
 									},
 								);
+								const withdrawnApprovals =
+									canceled.transfer_status === "awaiting_approval"
+										? await withdrawRefundTransferApprovals(
+												ctx.context.internalAdapter,
+												canceled.id,
+												operatorWriterOf(ctx),
+											)
+										: [];
 								return {
 									refund: canceled,
+									withdrawnApprovals,
 									flaggedRefunds: await findRefundsFlaggedAgainst(
 										ctx.context.internalAdapter,
 										canceled,
@@ -1289,6 +1668,12 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 						},
 					});
 
+					for (const withdrawn of result.withdrawnApprovals) {
+						await runPostCommitEffects(ctx, {
+							event: withdrawn,
+							scope: "refund.transfer.approval_withdrawn",
+						});
+					}
 					for (const flagged of result.flaggedRefunds) {
 						await runPostCommitEffects(ctx, {
 							scope: "refund.recheck",

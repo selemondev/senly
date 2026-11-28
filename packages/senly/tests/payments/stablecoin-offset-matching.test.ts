@@ -738,6 +738,7 @@ describe("core-computed stablecoin windows, high occupancy, and quarantine", () 
 				family: "evm",
 				networks: () => [{ id: "base", sources: 1 }],
 				canonicalAddress: (_n, v) => v.toLowerCase(),
+				canonicalTransaction: (_n, v) => v.toLowerCase(),
 				simulatedAccount: () => receivingAccount,
 				describePayment: (p) => ({
 					type: "send_transfer",
@@ -1022,6 +1023,7 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 			family: "solana",
 			networks: () => [{ id: "solana", sources: 1 }],
 			canonicalAddress: (_n, v) => v,
+			canonicalTransaction: (_n, v) => v,
 			simulatedAccount: () => input.recipient,
 			reference: (entropy) =>
 				`solref_${Buffer.from(entropy).toString("hex").slice(0, 16)}`,
@@ -2341,6 +2343,7 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 				family: "evm",
 				networks: () => [{ id: "base", sources: 1 }],
 				canonicalAddress: (_n, v) => v.toLowerCase(),
+				canonicalTransaction: (_n, v) => v.toLowerCase(),
 				simulatedAccount: () => recipient,
 				describePayment: (p) => ({
 					type: "send_transfer",
@@ -2511,6 +2514,7 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 				family: "evm",
 				networks: () => [{ id: "base", sources: 1 }],
 				canonicalAddress: (_n, v) => v.toLowerCase(),
+				canonicalTransaction: (_n, v) => v.toLowerCase(),
 				simulatedAccount: () => recipient,
 				describePayment: (p) => ({
 					type: "send_transfer",

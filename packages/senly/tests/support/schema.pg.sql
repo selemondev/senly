@@ -72,6 +72,8 @@ create type "refund_status" as enum ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAIL
 
 create type "provider_request_status" as enum ('not_sent', 'sent', 'outcome_unknown', 'answered', 'exhausted');
 
+create type "refund_transfer_status" as enum ('awaiting_approval', 'awaiting_transfer', 'checking', 'verified', 'rejected', 'missing');
+
 create type "payout_status" as enum ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED', 'CANCELED');
 
 create type "ledger_account" as enum ('PROVIDER_CLEARING', 'CUSTOMER_RECEIVABLE', 'REVENUE', 'DEFERRED_REVENUE', 'REFUNDS_PAYABLE', 'CREDITS_LIABILITY', 'VAT_PAYABLE', 'CUSTOMER_BALANCE', 'PROVIDER_PAYOUT_FLOAT', 'PAYOUTS_PAYABLE', 'PROVIDER_FEES', 'ROUNDING_DIFFERENCES');
@@ -1405,6 +1407,15 @@ create table "refunds" (
   "failed_at" timestamp(6) with time zone,
   "canceled_at" timestamp(6) with time zone,
   "test_clock_id" uuid,
+  "network" varchar(64) collate pg_catalog.ucs_basic,
+  "provider_receipt" varchar(255) collate pg_catalog.ucs_basic,
+  "destination" varchar(255) collate pg_catalog.ucs_basic,
+  "destination_override" boolean not null default false,
+  "source_override" boolean not null default false,
+  "sent_from" varchar(255) collate pg_catalog.ucs_basic,
+  "review_required_at" timestamp(6) with time zone,
+  "review_reason" varchar(64) collate pg_catalog.ucs_basic,
+  "transfer_status" "refund_transfer_status",
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "refunds_currency_check" check ("currency" ~ '^[A-Z]{3}$'),
@@ -1416,6 +1427,7 @@ create table "refunds" (
   constraint "senly_domain_27cbbcd5" check ("succeeded_at" is null or (isfinite("succeeded_at") and "succeeded_at" >= '1000-01-01 00:00:00.000000+00' and "succeeded_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_de722941" check ("failed_at" is null or (isfinite("failed_at") and "failed_at" >= '1000-01-01 00:00:00.000000+00' and "failed_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_819677f3" check ("canceled_at" is null or (isfinite("canceled_at") and "canceled_at" >= '1000-01-01 00:00:00.000000+00' and "canceled_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_96b66a32" check ("review_required_at" is null or (isfinite("review_required_at") and "review_required_at" >= '1000-01-01 00:00:00.000000+00' and "review_required_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_d50eeb96" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_c9d793e7" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
 );
@@ -1437,6 +1449,8 @@ create unique index "refunds_provider_reference_idx" on "refunds" ("provider_ref
 create unique index "refunds_external_reversal_reference_idx" on "refunds" ("provider_reference") where "reason" = 'EXTERNAL_REVERSAL';
 
 create unique index "refunds_in_flight_idx" on "refunds" ("payment_intent_id") where "status" in ('PENDING', 'PROCESSING');
+
+create unique index "refunds_provider_receipt_idx" on "refunds" ("provider", "network", "provider_receipt") where "status" not in ('FAILED', 'CANCELED');
 
 create table "payouts" (
   "id" uuid not null primary key,
