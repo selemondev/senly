@@ -230,6 +230,8 @@ import type {
 	WebhookEndpointListResponse,
 	WebhookEndpointResponse,
 	WebhookEndpointUpdateRequest,
+	X402PaymentListResponse,
+	X402PaymentResponse,
 } from "@/core/schemas";
 import type { ReminderLeadDays } from "@/core/subscriptions/reminders";
 import type {
@@ -2717,6 +2719,15 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		paymentId: string,
 		claim: { now: Date; until: Date },
 	): Promise<X402PaymentRecord | null>;
+	describeX402Payments(
+		payments: readonly X402PaymentRecord[],
+	): Promise<X402PaymentResponse[]>;
+	listX402Payments(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: { status?: X402PaymentState },
+	): Promise<AdapterList<X402PaymentListResponse>>;
 	updatePaymentAttemptStatusIfCurrent(
 		attempt_id: string,
 		current_statuses: PaymentAttemptStatus[],

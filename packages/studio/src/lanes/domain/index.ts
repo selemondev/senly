@@ -22,6 +22,7 @@ import {
 	decodePaymentLinkListQuery,
 	decodePaymentMethodListQuery,
 	decodePayoutListQuery,
+	decodeX402PaymentListQuery,
 	decodePriceListQuery,
 	decodeProductListQuery,
 	decodeProviderCallbackListQuery,
@@ -43,6 +44,8 @@ import {
 	paymentLinkListQuerySchema,
 	paymentMethodListQuerySchema,
 	payoutListQuerySchema,
+	x402PaymentListQuerySchema,
+	x402PaymentKeepInputSchema,
 	priceIdSchema,
 	priceListQuerySchema,
 	priceUpdateInputSchema,
@@ -131,6 +134,11 @@ import type {
 	PayoutDetail,
 	PayoutList,
 	PayoutListQueryInput,
+	X402FacilitatorView,
+	X402PaymentDetail,
+	X402PaymentList,
+	X402PaymentListQueryInput,
+	X402PaymentKeep,
 	PriceArchived,
 	PriceCreateResult,
 	PriceDetail,
@@ -338,6 +346,12 @@ import type {
 	DomainWriteCallables,
 	PaymentMethodDetailOf,
 } from "./write";
+import {
+	keepX402Payment,
+	readX402Facilitator,
+	readX402Payment,
+	readX402Payments,
+} from "./x402";
 
 export type { CountableModel, DomainContext, DomainWhere } from "./read";
 export type {
@@ -382,6 +396,13 @@ export {
 export type DomainLane = {
 	overview(): Promise<DomainOverview>;
 	getProviderReport(): Promise<ProvidersReportView>;
+	getX402Facilitator(): Promise<X402FacilitatorView>;
+	listX402Payments(query: X402PaymentListQueryInput): Promise<X402PaymentList>;
+	getX402Payment(paymentId: string): Promise<X402PaymentDetail>;
+	keepX402Payment(
+		paymentId: string,
+		input: X402PaymentKeep,
+	): Promise<X402PaymentDetail>;
 	getMrrReport(query: ReportQueryInput): Promise<MrrReport>;
 	getRevenueReport(query: ReportQueryInput): Promise<RevenueReport>;
 	getInflowReconciliation(
@@ -720,6 +741,31 @@ export const createDomainLane = (input: {
 			};
 		},
 		getProviderReport: () => run(async (ctx) => readProviderReport(ctx)),
+		getX402Facilitator: () => run((ctx) => readX402Facilitator(ctx)),
+		listX402Payments: async (query) => {
+			const parsed = x402PaymentListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				throw invalidQuery(
+					parsed.error,
+					"the x402 payment query could not be parsed.",
+				);
+			}
+			const ctx = await context();
+			return readX402Payments(callables(), ctx.paymentRegistry, parsed.data);
+		},
+		getX402Payment: async (paymentId) =>
+			readX402Payment(
+				callables(),
+				(await context()).paymentRegistry,
+				paymentId,
+			),
+		keepX402Payment: async (paymentId, payload) =>
+			keepX402Payment(
+				callables(),
+				(await context()).paymentRegistry,
+				paymentId,
+				payload,
+			),
 		getMrrReport: (query) => {
 			const parsed = reportQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -1427,6 +1473,10 @@ const PAYOUTS_BALANCE_PATH = `${PAYOUTS_PATH}/balance`;
 const PAYOUT_DETAIL_PATH = `${PAYOUTS_PATH}/${ID_SEGMENT}`;
 const PAYOUT_PROCESS_PATH = `${PAYOUT_DETAIL_PATH}/process`;
 const PAYOUT_CANCEL_PATH = `${PAYOUT_DETAIL_PATH}/cancel`;
+const X402_PAYMENTS_PATH = `${DOMAIN_LANE_BASE}/x402-payments`;
+const X402_PAYMENT_DETAIL_PATH = `${X402_PAYMENTS_PATH}/${ID_SEGMENT}`;
+const X402_PAYMENT_KEEP_PATH = `${X402_PAYMENT_DETAIL_PATH}/keep`;
+const X402_FACILITATOR_PATH = `${DOMAIN_LANE_BASE}/x402-facilitator`;
 const SUBSCRIPTIONS_PATH = `${DOMAIN_LANE_BASE}/subscriptions`;
 const SUBSCRIPTION_DETAIL_PATH = `${SUBSCRIPTIONS_PATH}/${ID_SEGMENT}`;
 const CHECKOUT_SESSIONS_PATH = `${DOMAIN_LANE_BASE}/checkout-sessions`;
@@ -1547,6 +1597,12 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		op: "provider_report.get",
 		path: PROVIDER_REPORT_PATH,
 		handle: () => answer(() => lane.getProviderReport()),
+	},
+	{
+		method: "GET",
+		op: "x402_facilitator.get",
+		path: X402_FACILITATOR_PATH,
+		handle: () => answer(() => lane.getX402Facilitator()),
 	},
 	{
 		method: "GET",
@@ -2674,6 +2730,45 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				(id) => lane.cancelPayout(id),
 				"cancel",
 			),
+	},
+	{
+		method: "GET",
+		op: "x402_payments.list",
+		path: X402_PAYMENTS_PATH,
+		handle: (url) =>
+			listing(
+				decodeX402PaymentListQuery,
+				url,
+				"the x402 payment query could not be parsed.",
+				(query) => lane.listX402Payments(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "x402_payments.retrieve",
+		path: X402_PAYMENT_DETAIL_PATH,
+		handle: (url) =>
+			byId(X402_PAYMENTS_PATH, url, "x402 payment", (id) =>
+				lane.getX402Payment(id),
+			),
+	},
+	{
+		method: "POST",
+		op: "x402_payments.keep",
+		path: X402_PAYMENT_KEEP_PATH,
+		handle: (url, body) => {
+			const parsed = x402PaymentKeepInputSchema.safeParse(body);
+			if (!parsed.success) {
+				return Promise.resolve(failure(invalidInput(parsed.error)));
+			}
+			return byId(
+				X402_PAYMENTS_PATH,
+				url,
+				"x402 payment",
+				(id) => lane.keepX402Payment(id, parsed.data),
+				"keep",
+			);
+		},
 	},
 	{
 		method: "GET",

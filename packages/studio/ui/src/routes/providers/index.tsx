@@ -16,7 +16,7 @@ import { DomainEmpty } from "../../components/domain-list-table";
 import { StatusBadge } from "../../components/status-badge";
 import type { StatusTone } from "../../lib/domain-format";
 import { providerLabel, sentenceCase } from "../../lib/domain-labels";
-import { useProviderReport } from "../../lib/queries";
+import { useProviderReport, useX402Facilitator } from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
@@ -159,6 +159,97 @@ export const ProviderCard = ({
 	);
 };
 
+const X402_KIND_LIMIT = 50;
+
+export const X402FacilitatorCard = (): ReactElement => {
+	const client = useDomainClient();
+	const facilitator = useX402Facilitator(client);
+	const view = facilitator.data;
+	return (
+		<Card
+			className="domain-card"
+			data-testid="x402-facilitator"
+			aria-busy={view === undefined && facilitator.error === null}
+		>
+			<div className="domain-related__head">
+				<h2 className="domain-card__title">x402 facilitator</h2>
+				{view === undefined || view.answering === null ? null : (
+					<div className="domain-related__actions">
+						<StatusBadge tone={view.answering ? "positive" : "negative"}>
+							{view.answering ? "Answering" : "Not answering"}
+						</StatusBadge>
+					</div>
+				)}
+			</div>
+			{facilitator.error !== null ? (
+				<DomainErrorPanel
+					error={facilitator.error}
+					onRetry={() => {
+						void facilitator.refetch();
+					}}
+				/>
+			) : view === undefined ? (
+				<div className="domain-skeleton-rows" aria-hidden="true">
+					<Skeleton className="domain-line domain-line--row" />
+					<Skeleton className="domain-line domain-line--row" />
+				</div>
+			) : view.state === "unset" ? (
+				<p className="domain-related__empty">
+					Set SENLY_X402_FACILITATOR_URL to charge agents per call with
+					senly.x402.protect. The facilitator's origin, health and supported
+					kinds appear here.
+				</p>
+			) : (
+				<FieldGrid>
+					<Field label="Origin" mono hideWhenNull value={view.origin} />
+					<Field
+						label="Reasons"
+						hideWhenNull
+						value={
+							view.reasons.length === 0
+								? null
+								: view.reasons.map(formatProviderReason).join("; ")
+						}
+					/>
+					<Field
+						label="Supported kinds"
+						mono
+						hideWhenNull={view.answering !== true}
+						value={
+							view.kinds.length === 0
+								? view.answering === true
+									? "None listed"
+									: null
+								: view.kinds
+										.slice(0, X402_KIND_LIMIT)
+										.map(
+											(kind) =>
+												`${kind.scheme} v${kind.x402Version} on ${kind.network}`,
+										)
+										.join(", ")
+						}
+					/>
+					<Field
+						label="Network checks"
+						mono
+						hideWhenNull
+						value={
+							view.networks.length === 0
+								? null
+								: view.networks
+										.map(
+											(network) =>
+												`${network.network}: ${network.status}${network.code === null ? "" : ` (${network.code})`}`,
+										)
+										.join(", ")
+						}
+					/>
+				</FieldGrid>
+			)}
+		</Card>
+	);
+};
+
 export const ProvidersPage = (): ReactElement => {
 	const client = useDomainClient();
 	const report = useProviderReport(client);
@@ -221,6 +312,8 @@ export const ProvidersPage = (): ReactElement => {
 							/>
 						</FieldGrid>
 					</Card>
+
+					<X402FacilitatorCard />
 
 					{report.data.providers.length === 0 ? (
 						<DomainEmpty
