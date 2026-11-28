@@ -21,6 +21,7 @@ import {
 	scrubSensitiveValues,
 } from "@/core/payments/payer-identifier";
 import { isReversalFailureUnconfirmed } from "@/core/payments/refund-reversal-claim";
+import { isRemovedX402Payer } from "@/core/payments/x402/payment-keys";
 import type {
 	CustomerAnonymizeResponse,
 	CustomerExportResponse,
@@ -54,6 +55,7 @@ import type {
 	DbTransaction,
 	DbUsageAlert,
 	DbVatBadDebtRelief,
+	DbX402Payment,
 	DbWebhookDelivery,
 } from "@/core/types/db/schema/db";
 import type { Metadata } from "@/core/utils/metadata";
@@ -145,6 +147,7 @@ interface CustomerLinkedRecords {
 	agentQuotes: DbAgentQuote[];
 	usageAlerts: DbUsageAlert[];
 	vatBadDebtReliefs: DbVatBadDebtRelief[];
+	x402Payments: DbX402Payment[];
 }
 
 const loadCustomerRecords = async (
@@ -280,6 +283,11 @@ const loadCustomerRecords = async (
 			{ field: "invoice_id", value: chunk, operator: "in" },
 		]),
 	);
+	const x402Payments = await findInChunks(intentIds, (chunk) =>
+		findAll("x402_payments", [
+			{ field: "payment_intent_id", value: chunk, operator: "in" },
+		]),
+	);
 
 	const receiptMap = new Map<string, DbPaymentReceipt>();
 	for (const row of [
@@ -316,6 +324,7 @@ const loadCustomerRecords = async (
 		agentQuotes,
 		usageAlerts,
 		vatBadDebtReliefs,
+		x402Payments,
 	};
 };
 
@@ -370,6 +379,11 @@ const collectScrubTargets = (
 	for (const party of records.refundParties) {
 		addNonEmpty(substrings, party.payer_identifier);
 	}
+	for (const payment of records.x402Payments) {
+		if (!isRemovedX402Payer(payment.payer)) {
+			addNonEmpty(substrings, payment.payer);
+		}
+	}
 	for (const payout of records.payouts) {
 		addNonEmpty(substrings, payout.recipient_identifier);
 		addNonEmpty(substrings, payout.receiver_party_public_name);
@@ -397,7 +411,8 @@ type PrefixedModel =
 	| "agent_orders"
 	| "agent_quotes"
 	| "usage_alerts"
-	| "vat_bad_debt_reliefs";
+	| "vat_bad_debt_reliefs"
+	| "x402_payments";
 
 const collectRelatedEventKeysByType = (
 	records: CustomerLinkedRecords,
@@ -484,6 +499,9 @@ const collectRelatedEventKeysByType = (
 	}
 	for (const row of records.vatBadDebtReliefs) {
 		addTyped("vat_bad_debt_relief", row.id, "vat_bad_debt_reliefs");
+	}
+	for (const row of records.x402Payments) {
+		addTyped("x402_payment", row.id, "x402_payments");
 	}
 
 	const result = new Map<string, string[]>();
