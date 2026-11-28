@@ -71,12 +71,20 @@ const createStore = (): StoreKit => {
 			row.claimed_at = new Date();
 			return true;
 		},
-		settlePluginHookDelivery: async (
-			id: string,
-			outcome: { status: PluginHookDeliveryStatus; error: string | null },
-		) => {
-			const row = deliveries.find((entry) => entry.id === id);
-			if (row) Object.assign(row, outcome);
+		completePluginHookDelivery: async (id: string) => {
+			const index = deliveries.findIndex(
+				(entry) =>
+					entry.id === id && entry.status === PluginHookDeliveryStatus.PENDING,
+			);
+			if (index !== -1) deliveries.splice(index, 1);
+		},
+		failPluginHookDelivery: async (id: string, error: string) => {
+			const row = deliveries.find(
+				(entry) =>
+					entry.id === id && entry.status === PluginHookDeliveryStatus.PENDING,
+			);
+			if (row)
+				Object.assign(row, { status: PluginHookDeliveryStatus.FAILED, error });
 		},
 		listPendingPluginHookDeliveries: async ({
 			after,
@@ -366,7 +374,7 @@ describe("plugin lifecycle bridge", () => {
 			]);
 		});
 
-		test("runs a hook that never started after a restart, and only once", async () => {
+		test("runs a hook that never started after a restart, only once, and leaves no row", async () => {
 			const kit = createStore();
 			const calls: string[] = [];
 			await commitThenCrash(
@@ -379,15 +387,13 @@ describe("plugin lifecycle bridge", () => {
 			const restarted = [resolvedPlugin(calls)];
 			expect(await replayPluginHookDeliveries(restarted, kit.store)).toBe(1);
 			expect(calls).toEqual(["customer:cus_restart"]);
-			expect(kit.deliveries[0]?.status).toBe(
-				PluginHookDeliveryStatus.COMPLETED,
-			);
+			expect(kit.deliveries).toEqual([]);
 
 			expect(await replayPluginHookDeliveries(restarted, kit.store)).toBe(0);
 			expect(calls).toEqual(["customer:cus_restart"]);
 		});
 
-		test("never runs a hook again once it finished for the event", async () => {
+		test("deletes the delivery row once its hook finishes and never runs it again", async () => {
 			const kit = createStore();
 			const calls: string[] = [];
 			const plugins = [resolvedPlugin(calls)];
@@ -396,17 +402,13 @@ describe("plugin lifecycle bridge", () => {
 
 			await queueEvent(plugins, kit.store, event);
 			await vi.waitFor(() => expect(calls).toEqual(["customer:cus_done"]));
-			await vi.waitFor(() =>
-				expect(kit.deliveries[0]?.status).toBe(
-					PluginHookDeliveryStatus.COMPLETED,
-				),
-			);
+			await vi.waitFor(() => expect(kit.deliveries).toEqual([]));
 
 			expect(await replayPluginHookDeliveries(plugins, kit.store)).toBe(0);
 			expect(calls).toEqual(["customer:cus_done"]);
 		});
 
-		test("marks a hook that throws as failed and does not replay it", async () => {
+		test("keeps one failed row with the error for a hook that throws, and does not replay it", async () => {
 			const kit = createStore();
 			const throwing = {
 				id: "thrower",
@@ -425,10 +427,14 @@ describe("plugin lifecycle bridge", () => {
 
 			await queueEvent([throwing], kit.store, event);
 			await vi.waitFor(() =>
-				expect(kit.deliveries[0]).toMatchObject({
-					status: PluginHookDeliveryStatus.FAILED,
-					error: "tax authority unreachable",
-				}),
+				expect(
+					kit.deliveries.map(({ status, error }) => ({ status, error })),
+				).toEqual([
+					{
+						status: PluginHookDeliveryStatus.FAILED,
+						error: "tax authority unreachable",
+					},
+				]),
 			);
 
 			expect(await replayPluginHookDeliveries([throwing], kit.store)).toBe(0);

@@ -36,6 +36,7 @@ import { captureSourceIds } from "./2026-11-28-05-capture-source-ids";
 import { promptGiveUpTimes } from "./2026-11-28-06-prompt-give-up-times";
 import { networkHoldSettlement } from "./2026-11-28-07-network-hold-settlement";
 import { dropEmailDeliveries } from "./2026-11-28-08-drop-email-deliveries";
+import { dropCompletedPluginHooks } from "./2026-11-28-09-drop-completed-plugin-hooks";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -73,4 +74,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	promptGiveUpTimes,
 	networkHoldSettlement,
 	dropEmailDeliveries,
+	dropCompletedPluginHooks,
 ];
