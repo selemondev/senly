@@ -3,6 +3,8 @@ import * as z from "zod";
 
 import { publicIdSchema } from "@/core/utils/public-id";
 
+import { publishedCurrencySchema } from "./published-currency";
+
 const X402PaymentIdSchema = publicIdSchema("x402");
 const TimestampSchema = z.number().int();
 
@@ -17,7 +19,10 @@ export const x402PaymentResponseSchema = z.object({
 	status: x402PaymentStatusSchema,
 	network: z.string(),
 	asset_id: z.string(),
-	payer: z.string(),
+	payer: z.object({ type: z.literal("address"), display: z.string() }),
+	amount: z.number().int(),
+	currency: publishedCurrencySchema,
+	agent_identity_id: publicIdSchema("agi").nullable(),
 	resource_url: z.string(),
 	method: z.string(),
 	facilitator_transaction: z.string().nullable(),
@@ -31,6 +36,24 @@ export const x402PaymentRetrieveRequestSchema = z.object({
 	id: X402PaymentIdSchema,
 });
 
+export const x402PaymentListRequestSchema = z
+	.object({
+		status: x402PaymentStatusSchema.optional(),
+		limit: z.coerce.number().int().positive().max(100).default(10),
+		starting_after: X402PaymentIdSchema.optional(),
+		ending_before: X402PaymentIdSchema.optional(),
+	})
+	.refine((data) => !(data.starting_after && data.ending_before), {
+		message: "starting_after and ending_before are mutually exclusive",
+	});
+
+export const x402PaymentListResponseSchema = z.object({
+	object: z.literal("list"),
+	data: z.array(x402PaymentResponseSchema),
+	has_more: z.boolean(),
+	url: z.string(),
+});
+
 export const x402PaymentKeepRequestSchema = z.object({
 	actor: z.string(),
 	note: z.string().trim().min(1, "note is required").max(1000),
@@ -39,4 +62,10 @@ export const x402PaymentKeepRequestSchema = z.object({
 export type X402PaymentResponse = z.infer<typeof x402PaymentResponseSchema>;
 export type X402PaymentKeepRequest = z.infer<
 	typeof x402PaymentKeepRequestSchema
+>;
+export type X402PaymentListRequest = z.infer<
+	typeof x402PaymentListRequestSchema
+>;
+export type X402PaymentListResponse = z.infer<
+	typeof x402PaymentListResponseSchema
 >;

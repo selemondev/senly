@@ -58,6 +58,14 @@ export { inspectProviders } from "./providers/load";
 export { BUILT_IN_ASSETS } from "./providers/stablecoins/registry";
 export type { InstanceMode, ProvidersReport } from "./providers/types";
 export { checkProviderNetworks } from "./context/init";
+export {
+	supportsExactV2,
+	x402SupportedSchema,
+} from "./payments/x402/facilitator";
+export {
+	readX402FacilitatorSettings,
+	X402_FACILITATOR_URL_VARIABLE,
+} from "./payments/x402/facilitator-settings";
 export { LossyDecimalError, refuseLossyDecimals } from "./context/schema-guard";
 export { openPoolReader } from "./db/adapters/get-adapter";
 export { createSenly, createSenlyEndpoint } from "./init";

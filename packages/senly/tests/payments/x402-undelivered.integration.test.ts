@@ -441,5 +441,101 @@ describe.skipIf(testClockUnavailable() !== null)(
 			]);
 			expect(await app.ledgerViolations()).toEqual([]);
 		}, 120_000);
+
+		type Listed = {
+			id: string;
+			status: string;
+			payer: { type: string; display: string };
+			amount: number;
+			currency: string;
+		};
+		type ListPage = { object: "list"; data: Listed[]; has_more: boolean };
+
+		const listAll = async (query: string): Promise<Listed[]> => {
+			const rows: Listed[] = [];
+			let after: string | undefined;
+			for (;;) {
+				const page = await app.request<ListPage>(
+					"GET",
+					`/x402_payments?limit=100&${query}${after === undefined ? "" : `&starting_after=${after}`}`,
+					undefined,
+					null,
+				);
+				expect(page.status, JSON.stringify(page.json)).toBe(200);
+				rows.push(...page.json.data);
+				if (!page.json.has_more) return rows;
+				after = page.json.data.at(-1)?.id;
+			}
+		};
+
+		it("lists exactly the UNDELIVERED payments under status=UNDELIVERED with a masked payer and no secrets", async () => {
+			const delivered = await x402Payment("DELIVERED");
+			const verified = await x402Payment("VERIFIED");
+			const first = await undeliveredPayment();
+			const second = await undeliveredPayment();
+
+			const undelivered = await listAll("status=UNDELIVERED");
+			const ids = undelivered.map((row) => row.id);
+			expect(ids).toContain(first.payment.id);
+			expect(ids).toContain(second.payment.id);
+			expect(ids).not.toContain(delivered.payment.id);
+			expect(ids).not.toContain(verified.payment.id);
+			expect(undelivered.every((row) => row.status === "UNDELIVERED")).toBe(
+				true,
+			);
+			const all = await listAll("");
+			expect(ids.sort()).toEqual(
+				all
+					.filter((row) => row.status === "UNDELIVERED")
+					.map((row) => row.id)
+					.sort(),
+			);
+
+			const listed = undelivered.find((row) => row.id === first.payment.id);
+			expect(listed).toMatchObject({
+				payer: { type: "address", display: "0x2222••••2222" },
+				amount: 5,
+				currency: "USD",
+			});
+			const serialized = JSON.stringify(all);
+			expect(serialized).not.toContain(PAYER);
+			expect(serialized).not.toContain(first.payment.nonce);
+			expect(serialized).not.toContain("b".repeat(64));
+			expect(serialized).not.toMatch(/"(signature|nonce|request_fingerprint)"/);
+
+			const retrieved = await app.request<Listed>(
+				"GET",
+				`/x402_payments/${first.payment.id}`,
+				undefined,
+				null,
+			);
+			expect(retrieved.status).toBe(200);
+			expect(retrieved.json).toMatchObject({
+				id: first.payment.id,
+				payer: { display: "0x2222••••2222" },
+			});
+			expect(JSON.stringify(retrieved.json)).not.toContain(PAYER);
+		}, 120_000);
+
+		it("pages newest first by keyset cursor without repeating a row", async () => {
+			await x402Payment("VERIFIED");
+			await x402Payment("VERIFIED");
+			const seen: string[] = [];
+			let after: string | undefined;
+			for (let page = 0; page < 3; page += 1) {
+				const result = await app.request<ListPage>(
+					"GET",
+					`/x402_payments?limit=1${after === undefined ? "" : `&starting_after=${after}`}`,
+					undefined,
+					null,
+				);
+				expect(result.status).toBe(200);
+				expect(result.json.data).toHaveLength(1);
+				after = result.json.data[0]?.id;
+				if (after !== undefined) seen.push(after);
+			}
+			expect(new Set(seen).size).toBe(3);
+			expect([...seen].sort().reverse()).toEqual(seen);
+		}, 120_000);
 	},
 );

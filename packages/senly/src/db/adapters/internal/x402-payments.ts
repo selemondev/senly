@@ -18,6 +18,7 @@ import {
 	removedX402Payer,
 	resourceUrlHash,
 } from "@/core/payments/x402/payment-keys";
+import type { X402PaymentResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
 	X402AuthorizationKey,
@@ -36,7 +37,9 @@ type X402PaymentsMethodKeys =
 	| "lockX402PaymentByIntent"
 	| "moveX402Payment"
 	| "keepX402Payment"
-	| "claimX402Payment";
+	| "claimX402Payment"
+	| "describeX402Payments"
+	| "listX402Payments";
 
 const LIFECYCLE_EVENTS: Partial<
 	Record<
@@ -88,6 +91,7 @@ export const createX402PaymentsMethods = (
 	const {
 		adapter,
 		create,
+		cursorPage,
 		findMany,
 		findOne,
 		internalAdapter,
@@ -95,12 +99,41 @@ export const createX402PaymentsMethods = (
 		update,
 	} = ctx;
 
+	const describe = async (
+		payments: readonly X402PaymentRecord[],
+	): Promise<X402PaymentResponse[]> => {
+		if (payments.length === 0) return [];
+		const intentIds = [
+			...new Set(payments.map((p) => stripPrefix(p.payment_intent_id))),
+		];
+		const intents = await findMany("payment_intents", [
+			{ field: "id", value: intentIds, operator: "in" },
+		]);
+		const charges = new Map(
+			intents.map((intent) => [
+				addPrefix("payment_intents", intent.id),
+				{ amount: Number(intent.amount), currency: intent.currency },
+			]),
+		);
+		return payments.map((payment) => {
+			const charge = charges.get(payment.payment_intent_id);
+			if (!charge) {
+				throw new SenlyError(
+					`x402 payment ${payment.id} has no payment intent ${payment.payment_intent_id}.`,
+				);
+			}
+			return x402PaymentResponse(payment, charge);
+		});
+	};
+
 	const emitLifecycleEvent = async (payment: X402PaymentRecord) => {
 		const type = LIFECYCLE_EVENTS[payment.status];
 		if (type === undefined) return;
+		const [x402_payment] = await describe([payment]);
+		if (x402_payment === undefined) return;
 		const created = await internalAdapter.createEvent({
 			type,
-			data: { x402_payment: x402PaymentResponse(payment) },
+			data: { x402_payment },
 			object_type: "x402_payment",
 			object_id: payment.id,
 			api_version: options.apiVersion ?? DEFAULT_VERSION,
@@ -336,6 +369,25 @@ export const createX402PaymentsMethods = (
 				{ claimed_until: until, updated_at: now },
 			);
 			return lapsed ? x402PaymentRecord(lapsed) : null;
+		},
+
+		describeX402Payments: describe,
+
+		listX402Payments: async (limit, starting_after, ending_before, where) => {
+			const { rows, hasMore } = await cursorPage(
+				"x402_payments",
+				where?.status ? [{ field: "status", value: where.status }] : [],
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
+			return {
+				object: "list" as const,
+				data: await describe(rows.map(x402PaymentRecord)),
+				has_more: hasMore,
+			};
 		},
 	};
 };

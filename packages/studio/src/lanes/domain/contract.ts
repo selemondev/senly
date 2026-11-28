@@ -21,6 +21,7 @@ import {
 	taxBehaviorSchema,
 } from "@senly/core/schemas";
 import { REFUND_TRANSFER_STATES } from "@senly/machines/refund_transfer/refund_transfer.machine";
+import { X402_PAYMENT_STATES } from "@senly/machines/x402_payment/x402_payment.machine";
 import * as z from "zod";
 
 export { publishedCurrencySchema };
@@ -76,6 +77,8 @@ export const domainErrorCodeSchema = z.enum([
 	"credit_note_refund_unavailable",
 	"credit_note_refund_not_whole",
 	"unknown_payout",
+	"unknown_x402_payment",
+	"x402_payment_not_keepable",
 	"payout_already_processing",
 	"payout_outcome_unknown",
 	"payout_status_changed",
@@ -4870,6 +4873,138 @@ export const providersReportSchema = z.object({
 });
 export type ProvidersReportView = z.infer<typeof providersReportSchema>;
 
+export const x402PaymentIdSchema = z
+	.string()
+	.regex(
+		/^x402_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected an x402 payment id of the form x402_<uuid>",
+	);
+
+export const x402PaymentStatusSchema = z.enum(X402_PAYMENT_STATES);
+export type X402PaymentStatus = z.infer<typeof x402PaymentStatusSchema>;
+
+export const x402PaymentSummarySchema = z.object({
+	id: z.string(),
+	paymentIntentId: z.string(),
+	status: x402PaymentStatusSchema,
+	network: z.string(),
+	networkName: z.string(),
+	resourceUrl: z.string(),
+	method: z.string(),
+	payer: z.string(),
+	amount: z.number().int(),
+	currency: z.string(),
+	transaction: z.string().nullable(),
+	transactionUrl: z.string().nullable(),
+	agentIdentityId: z.string().nullable(),
+	customerId: z.string().nullable(),
+	deliveredAt: z.string().nullable(),
+	keptAt: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type X402PaymentSummary = z.infer<typeof x402PaymentSummarySchema>;
+
+export const x402PaymentListSchema = z.object({
+	data: z.array(x402PaymentSummarySchema),
+	hasMore: z.boolean(),
+});
+export type X402PaymentList = z.infer<typeof x402PaymentListSchema>;
+
+export const x402PaymentDetailSchema = z.object({
+	payment: x402PaymentSummarySchema,
+});
+export type X402PaymentDetail = z.infer<typeof x402PaymentDetailSchema>;
+
+export const x402PaymentListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: x402PaymentIdSchema.optional(),
+		endingBefore: x402PaymentIdSchema.optional(),
+		status: x402PaymentStatusSchema.optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+export type X402PaymentListQuery = z.infer<typeof x402PaymentListQuerySchema>;
+export type X402PaymentListQueryInput = z.input<
+	typeof x402PaymentListQuerySchema
+>;
+
+export const encodeX402PaymentListQuery = (
+	query: X402PaymentListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.status !== undefined) params.set("status", query.status);
+	return params.toString();
+};
+
+export const decodeX402PaymentListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<X402PaymentListQuery> => {
+	const limit = params.get("limit");
+	return x402PaymentListQuerySchema.safeParse({
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		status: params.get("status") ?? undefined,
+	});
+};
+
+export const X402_KEEP_NOTE_MAX = 1000;
+
+export const x402PaymentKeepInputSchema = z.object({
+	actor: operatorActorSchema,
+	note: z
+		.string()
+		.trim()
+		.min(1, "Enter why the payment is kept")
+		.max(X402_KEEP_NOTE_MAX, `Enter at most ${X402_KEEP_NOTE_MAX} characters`),
+	idempotencyKey: z.string().trim().min(1).max(255),
+});
+export type X402PaymentKeepInput = z.input<typeof x402PaymentKeepInputSchema>;
+export type X402PaymentKeep = z.output<typeof x402PaymentKeepInputSchema>;
+
+export const x402FacilitatorKindSchema = z.object({
+	x402Version: z.number().int(),
+	scheme: z.string(),
+	network: z.string(),
+});
+export type X402FacilitatorKind = z.infer<typeof x402FacilitatorKindSchema>;
+
+export const x402FacilitatorNetworkSchema = z.object({
+	network: z.string(),
+	status: z.string(),
+	code: z.string().nullable(),
+	checkedAt: z.string(),
+});
+export type X402FacilitatorNetwork = z.infer<
+	typeof x402FacilitatorNetworkSchema
+>;
+
+export const x402FacilitatorViewSchema = z.object({
+	state: z.enum(["unset", "invalid", "configured"]),
+	origin: z.string().nullable(),
+	reasons: z.array(providerReasonSchema),
+	answering: z.boolean().nullable(),
+	kinds: z.array(x402FacilitatorKindSchema),
+	networks: z.array(x402FacilitatorNetworkSchema),
+});
+export type X402FacilitatorView = z.infer<typeof x402FacilitatorViewSchema>;
+
 export const reportIntervalSchema = z.enum(["day", "week", "month"]);
 export type ReportInterval = z.infer<typeof reportIntervalSchema>;
 
@@ -5040,6 +5175,7 @@ export type InflowReconciliation = z.infer<typeof inflowReconciliationSchema>;
 export const domainOpSchema = z.enum([
 	"overview.read",
 	"provider_report.get",
+	"x402_facilitator.get",
 	"reports.mrr",
 	"reports.revenue",
 	"reconciliation.inflows",
@@ -5143,6 +5279,9 @@ export const domainOpSchema = z.enum([
 	"payouts.create",
 	"payouts.process",
 	"payouts.cancel",
+	"x402_payments.list",
+	"x402_payments.retrieve",
+	"x402_payments.keep",
 	"subscriptions.list",
 	"subscriptions.get",
 	"subscriptions.cancel",

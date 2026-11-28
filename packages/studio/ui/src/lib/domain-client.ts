@@ -46,6 +46,7 @@ import {
 	encodePaymentLinkListQuery,
 	encodePaymentMethodListQuery,
 	encodePayoutListQuery,
+	encodeX402PaymentListQuery,
 	encodePriceListQuery,
 	encodeProductListQuery,
 	encodeProviderCallbackListQuery,
@@ -78,6 +79,9 @@ import {
 	paymentMethodListSchema,
 	payoutDetailSchema,
 	payoutListSchema,
+	x402FacilitatorViewSchema,
+	x402PaymentDetailSchema,
+	x402PaymentListSchema,
 	priceArchivedSchema,
 	priceCreateResultSchema,
 	priceDetailSchema,
@@ -199,6 +203,11 @@ import type {
 	PayoutDetail,
 	PayoutList,
 	PayoutListQueryInput,
+	X402FacilitatorView,
+	X402PaymentDetail,
+	X402PaymentKeepInput,
+	X402PaymentList,
+	X402PaymentListQueryInput,
 	PriceArchived,
 	PriceCreateInputDraft,
 	PriceCreateResult,
@@ -299,6 +308,17 @@ export type DomainClient = {
 	id: string;
 	fetchOverview(signal?: AbortSignal): Promise<DomainOverview>;
 	getProviderReport(signal?: AbortSignal): Promise<ProvidersReportView>;
+	getX402Facilitator(signal?: AbortSignal): Promise<X402FacilitatorView>;
+	listX402Payments(
+		query: X402PaymentListQueryInput,
+		signal?: AbortSignal,
+	): Promise<X402PaymentList>;
+	getX402Payment(id: string, signal?: AbortSignal): Promise<X402PaymentDetail>;
+	keepX402Payment(
+		id: string,
+		input: X402PaymentKeepInput,
+		signal?: AbortSignal,
+	): Promise<X402PaymentDetail>;
 	getMrrReport(
 		query: ReportQueryInput,
 		signal?: AbortSignal,
@@ -865,6 +885,33 @@ export const createDomainClient = (
 				`${DOMAIN_LANE_BASE}/provider_report`,
 				providersReportSchema,
 				signal,
+			),
+		getX402Facilitator: (signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/x402-facilitator`,
+				x402FacilitatorViewSchema,
+				signal,
+			),
+		listX402Payments: (query, signal) => {
+			const encoded = encodeX402PaymentListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/x402-payments${encoded === "" ? "" : `?${encoded}`}`,
+				x402PaymentListSchema,
+				signal,
+			);
+		},
+		getX402Payment: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/x402-payments/${encodeURIComponent(id)}`,
+				x402PaymentDetailSchema,
+				signal,
+			),
+		keepX402Payment: (id, input, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/x402-payments/${encodeURIComponent(id)}/keep`,
+				x402PaymentDetailSchema,
+				signal,
+				{ method: "POST", body: input },
 			),
 		getMrrReport: (query, signal) => {
 			const encoded = encodeReportQuery(query);

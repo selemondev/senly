@@ -119,6 +119,14 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "No such payout",
 		body: "This instance has no payout with that id; it may belong to another environment. Check the id, or find the payout in the list.",
 	},
+	unknown_x402_payment: {
+		title: "No such x402 payment",
+		body: "This instance has no x402 payment with that id; it may belong to another environment. Check the id, or find the payment in the list.",
+	},
+	x402_payment_not_keepable: {
+		title: "This payment can't be kept",
+		body: "Only a payment that was paid but not delivered, with no open refund, can be kept. The payment has been reloaded with its current status.",
+	},
 	payout_already_processing: {
 		title: "This payout is already being processed",
 		body: "The provider already holds the request, so the payout can be neither processed again nor canceled. The payout has been reloaded with its current status.",
@@ -431,6 +439,10 @@ const STALE_REFUND_CODES: Partial<Record<DomainErrorCode, true>> = {
 	refund_awaiting_approval: true,
 	refund_duplicate_reference: true,
 };
+
+export const isStaleX402Keep = (error: Error): boolean =>
+	error instanceof DomainLaneError &&
+	error.code === "x402_payment_not_keepable";
 
 export const isStaleRefundWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError && STALE_REFUND_CODES[error.code] === true;

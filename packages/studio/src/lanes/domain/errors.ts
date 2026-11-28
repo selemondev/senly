@@ -39,6 +39,8 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	credit_note_refund_unavailable: 409,
 	credit_note_refund_not_whole: 400,
 	unknown_payout: 404,
+	unknown_x402_payment: 404,
+	x402_payment_not_keepable: 409,
 	payout_already_processing: 409,
 	payout_outcome_unknown: 409,
 	payout_status_changed: 409,
@@ -388,6 +390,16 @@ export const PAYOUT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 
 export const toPayoutDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, PAYOUT_ERROR_CODES);
+
+const X402_PAYMENT_ERROR_CODES = {
+	X402_PAYMENT_NOT_FOUND: "unknown_x402_payment",
+	X402_PAYMENT_NOT_UNDELIVERED: "x402_payment_not_keepable",
+	X402_PAYMENT_ALREADY_KEPT: "x402_payment_not_keepable",
+	X402_PAYMENT_REFUNDED: "x402_payment_not_keepable",
+} as const satisfies Readonly<Record<string, DomainErrorCode>>;
+
+export const toX402PaymentDomainError = (cause: unknown): StudioDomainError =>
+	recodeBySdkCode(cause, X402_PAYMENT_ERROR_CODES);
 
 export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
 	Record<string, DomainErrorCode>

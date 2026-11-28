@@ -64176,6 +64176,22 @@
 					"x402_payment": {
 						"additionalProperties": false,
 						"properties": {
+							"agent_identity_id": {
+								"anyOf": [
+									{
+										"pattern": "^agi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"amount": {
+								"maximum": 9007199254740991,
+								"minimum": -9007199254740991,
+								"type": "integer"
+							},
 							"asset_id": {
 								"type": "string"
 							},
@@ -64183,6 +64199,13 @@
 								"maximum": 9007199254740991,
 								"minimum": -9007199254740991,
 								"type": "integer"
+							},
+							"currency": {
+								"enum": [
+									"KES",
+									"USD"
+								],
+								"type": "string"
 							},
 							"customer_id": {
 								"anyOf": [
@@ -64240,7 +64263,21 @@
 								"type": "string"
 							},
 							"payer": {
-								"type": "string"
+								"additionalProperties": false,
+								"properties": {
+									"display": {
+										"type": "string"
+									},
+									"type": {
+										"const": "address",
+										"type": "string"
+									}
+								},
+								"required": [
+									"type",
+									"display"
+								],
+								"type": "object"
 							},
 							"payment_attempt_id": {
 								"pattern": "^pat_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
@@ -64282,6 +64319,9 @@
 							"network",
 							"asset_id",
 							"payer",
+							"amount",
+							"currency",
+							"agent_identity_id",
 							"resource_url",
 							"method",
 							"facilitator_transaction",
@@ -64304,6 +64344,22 @@
 					"x402_payment": {
 						"additionalProperties": false,
 						"properties": {
+							"agent_identity_id": {
+								"anyOf": [
+									{
+										"pattern": "^agi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"amount": {
+								"maximum": 9007199254740991,
+								"minimum": -9007199254740991,
+								"type": "integer"
+							},
 							"asset_id": {
 								"type": "string"
 							},
@@ -64311,6 +64367,13 @@
 								"maximum": 9007199254740991,
 								"minimum": -9007199254740991,
 								"type": "integer"
+							},
+							"currency": {
+								"enum": [
+									"KES",
+									"USD"
+								],
+								"type": "string"
 							},
 							"customer_id": {
 								"anyOf": [
@@ -64368,7 +64431,21 @@
 								"type": "string"
 							},
 							"payer": {
-								"type": "string"
+								"additionalProperties": false,
+								"properties": {
+									"display": {
+										"type": "string"
+									},
+									"type": {
+										"const": "address",
+										"type": "string"
+									}
+								},
+								"required": [
+									"type",
+									"display"
+								],
+								"type": "object"
 							},
 							"payment_attempt_id": {
 								"pattern": "^pat_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
@@ -64410,6 +64487,9 @@
 							"network",
 							"asset_id",
 							"payer",
+							"amount",
+							"currency",
+							"agent_identity_id",
 							"resource_url",
 							"method",
 							"facilitator_transaction",
@@ -88611,9 +88691,209 @@
 		],
 		"type": "object"
 	},
+	"x402PaymentListResponseSchema": {
+		"additionalProperties": false,
+		"properties": {
+			"data": {
+				"items": {
+					"additionalProperties": false,
+					"properties": {
+						"agent_identity_id": {
+							"anyOf": [
+								{
+									"pattern": "^agi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"amount": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"asset_id": {
+							"type": "string"
+						},
+						"created_at": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"currency": {
+							"enum": [
+								"KES",
+								"USD"
+							],
+							"type": "string"
+						},
+						"customer_id": {
+							"anyOf": [
+								{
+									"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"delivered_at": {
+							"anyOf": [
+								{
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"facilitator_transaction": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
+						"id": {
+							"pattern": "^x402_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"kept_at": {
+							"anyOf": [
+								{
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"method": {
+							"type": "string"
+						},
+						"network": {
+							"type": "string"
+						},
+						"object": {
+							"const": "x402_payment",
+							"type": "string"
+						},
+						"payer": {
+							"additionalProperties": false,
+							"properties": {
+								"display": {
+									"type": "string"
+								},
+								"type": {
+									"const": "address",
+									"type": "string"
+								}
+							},
+							"required": [
+								"type",
+								"display"
+							],
+							"type": "object"
+						},
+						"payment_attempt_id": {
+							"pattern": "^pat_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"payment_intent_id": {
+							"pattern": "^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"resource_url": {
+							"type": "string"
+						},
+						"status": {
+							"enum": [
+								"VERIFIED",
+								"CLAIMED",
+								"SETTLING",
+								"DELIVERED",
+								"UNCONFIRMED",
+								"UNDELIVERED",
+								"VOIDED",
+								"DELIVERY_LOST"
+							],
+							"type": "string"
+						},
+						"updated_at": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						}
+					},
+					"required": [
+						"id",
+						"object",
+						"payment_intent_id",
+						"payment_attempt_id",
+						"customer_id",
+						"status",
+						"network",
+						"asset_id",
+						"payer",
+						"amount",
+						"currency",
+						"agent_identity_id",
+						"resource_url",
+						"method",
+						"facilitator_transaction",
+						"delivered_at",
+						"kept_at",
+						"created_at",
+						"updated_at"
+					],
+					"type": "object"
+				},
+				"type": "array"
+			},
+			"has_more": {
+				"type": "boolean"
+			},
+			"object": {
+				"const": "list",
+				"type": "string"
+			},
+			"url": {
+				"type": "string"
+			}
+		},
+		"required": [
+			"object",
+			"data",
+			"has_more",
+			"url"
+		],
+		"type": "object"
+	},
 	"x402PaymentResponseSchema": {
 		"additionalProperties": false,
 		"properties": {
+			"agent_identity_id": {
+				"anyOf": [
+					{
+						"pattern": "^agi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+						"type": "string"
+					},
+					{
+						"type": "null"
+					}
+				]
+			},
+			"amount": {
+				"maximum": 9007199254740991,
+				"minimum": -9007199254740991,
+				"type": "integer"
+			},
 			"asset_id": {
 				"type": "string"
 			},
@@ -88621,6 +88901,13 @@
 				"maximum": 9007199254740991,
 				"minimum": -9007199254740991,
 				"type": "integer"
+			},
+			"currency": {
+				"enum": [
+					"KES",
+					"USD"
+				],
+				"type": "string"
 			},
 			"customer_id": {
 				"anyOf": [
@@ -88678,7 +88965,21 @@
 				"type": "string"
 			},
 			"payer": {
-				"type": "string"
+				"additionalProperties": false,
+				"properties": {
+					"display": {
+						"type": "string"
+					},
+					"type": {
+						"const": "address",
+						"type": "string"
+					}
+				},
+				"required": [
+					"type",
+					"display"
+				],
+				"type": "object"
 			},
 			"payment_attempt_id": {
 				"pattern": "^pat_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
@@ -88720,6 +89021,9 @@
 			"network",
 			"asset_id",
 			"payer",
+			"amount",
+			"currency",
+			"agent_identity_id",
 			"resource_url",
 			"method",
 			"facilitator_transaction",

@@ -75,6 +75,7 @@ const EVM_INIT_KEYS: readonly EnvKey[] = [
 	{ key: "SENLY_EVM_LOCAL_RPC_URLS", value: ANVIL_DEFAULT_RPC_URL },
 	{ key: "SENLY_BASE_ADDRESS", value: "" },
 	{ key: "SENLY_BASE_RPC_URLS", value: "" },
+	{ key: "SENLY_X402_FACILITATOR_URL", value: "" },
 ];
 
 const SOLANA_INIT_KEYS: readonly EnvKey[] = [

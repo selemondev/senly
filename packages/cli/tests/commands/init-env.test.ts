@@ -121,6 +121,7 @@ describe("appendEnv with provider blocks", () => {
 			"SENLY_EVM_LOCAL_RPC_URLS",
 			"SENLY_BASE_ADDRESS",
 			"SENLY_BASE_RPC_URLS",
+			"SENLY_X402_FACILITATOR_URL",
 		]);
 		const rendered = appendEnv("", [], {}, providerBlocks()).content;
 		expect(rendered).toContain("# EVM\n");
@@ -130,6 +131,7 @@ describe("appendEnv with provider blocks", () => {
 		);
 		expect(rendered).toMatch(/^# SENLY_BASE_ADDRESS=$/m);
 		expect(rendered).toMatch(/^# SENLY_BASE_RPC_URLS=$/m);
+		expect(rendered).toMatch(/^# SENLY_X402_FACILITATOR_URL=$/m);
 		expect(rendered).not.toMatch(/^SENLY_EVM_LOCAL_/m);
 		expect(rendered).not.toMatch(/^SENLY_BASE_/m);
 	});
