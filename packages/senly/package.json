@@ -173,6 +173,8 @@
     "@cloudflare/workers-types": "^5.20261104.1",
     "@opentelemetry/api": "^1.10.0",
     "@senly/billing-core": "workspace:*",
+    "@solana-program/token": "0.18.0",
+    "@solana/kit": "8.6.0",
     "@types/bun": "^1.4.4",
     "@types/opossum": "^8.1.9",
     "@types/pg": "^8.23.1",
@@ -191,6 +193,8 @@
     "@aws-sdk/client-s3": "^3.1162.0",
     "@aws-sdk/s3-request-presigner": "^3.1162.0",
     "@opentelemetry/api": "^1.9.0",
+    "@solana-program/token": "^0.18.0",
+    "@solana/kit": "^8.6.0",
     "bullmq": "^6.7.0",
     "ioredis": "^6.0.0",
     "mysql2": "^3.24.6",
@@ -205,6 +209,12 @@
       "optional": true
     },
     "@opentelemetry/api": {
+      "optional": true
+    },
+    "@solana-program/token": {
+      "optional": true
+    },
+    "@solana/kit": {
       "optional": true
     },
     "bullmq": {

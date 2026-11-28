@@ -78,7 +78,7 @@ const baseRegistryNetwork = () => {
 
 describe("stablecoin registry and evidence pins", () => {
 	it("registers five mainnets and five testnets with pinned source and checked metadata, and USD 1,000 as high_value_from on every asset row", () => {
-		expect(FAMILIES).toEqual(["evm"]);
+		expect(FAMILIES).toEqual(["evm", "solana"]);
 		expect(EVM_MAINNET_NETWORKS.map((network) => network.id)).toEqual([
 			"ethereum",
 			"base",

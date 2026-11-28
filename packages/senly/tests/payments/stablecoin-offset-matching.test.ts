@@ -47,6 +47,7 @@ import {
 	EVM_PROVIDER_ID,
 	findEvmNetworkById,
 	referenceMatchKey,
+	solanaReference,
 } from "@/core/providers/stablecoins";
 import { attemptRemainderJobId } from "@/core/queue/queues/jobs";
 import {
@@ -996,8 +997,8 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 			id: "solana",
 			slug: "solana",
 			name: "Solana",
-			family: "evm" as const,
-			chainId: 0,
+			family: "solana" as const,
+			genesisHash: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
 			testnet: true,
 			fee_asset: "SOL",
 			expected_wait_seconds: { min: 2, max: 30 },
@@ -1071,403 +1072,343 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 		});
 	};
 
-	it("holds a USD 5.00 transfer against a USD 7.75 Solana-style attempt, reserves remainder via attempt-remainder, and settles both receipts in one capture", async () => {
-		const recipient = "MerchantSolAddr1111111111111111111111111111";
-		const assetId = "solana:mainnet/spl:usdc";
-		const solRef = "solref_abcd1234";
-		let currentTransfers: ObservedTransfer[] = [];
-		const adapter = createSolanaStyleAdapter({
-			recipient,
-			getTransfers: () => currentTransfers,
-		});
-		const registry = new ProviderRegistry().register(adapter);
-
-		const matchKeys: PaymentAttemptMatchKeyRecord[] = [
-			{
-				id: "pamk_sol_ref",
-				attempt_id: "pat_sol_1",
-				provider: "SOLANA",
-				network: "solana",
-				match_key: referenceMatchKey({
-					recipient,
-					assetId,
-					reference: solRef,
-				}),
-				group_id: null,
-				offset: null,
-				active: true,
-				reserved: true,
-				released_at: null,
-				quarantine_until: null,
-				created_at: T0,
-				updated_at: T0,
-			},
-		];
-		let attemptRecord = partialFake<PaymentAttemptRecord>({
-			id: "pat_sol_1",
-			payment_intent_id: "pi_sol_1",
-			provider: "SOLANA",
-			network: "solana",
-			account: recipient,
-			flow: "PAYER_TRANSFER",
-			status: "STARTED",
-			reference: "pi_sol_1",
-			amount: 775,
-			currency: Currency.USD,
-			asset_id: assetId,
-			asset_symbol: "USDC",
-			asset_decimals: 6,
-			asset_unit: Currency.USD,
-			asset_amount: 7_750_000n,
-			asset_offset: 0n,
-			asset_amount_received: 0n,
-			next_action: {
-				type: "send_transfer",
-				network: "solana",
-				asset_id: assetId,
+	it.each([
+		{
+			label: "a USD 5.00 transfer against a USD 7.75 Solana-style attempt",
+			cents: 775,
+			partCents: 500,
+			solRef: "solref_abcd1234",
+		},
+		{
+			label:
+				"a USD 10.30 exchange withdrawal against a USD 10.35 attempt bound by the Solana family's entropy reference",
+			cents: 1035,
+			partCents: 1030,
+			solRef: solanaReference(new Uint8Array(16).fill(42)),
+		},
+	])(
+		"holds $label, reserves remainder via attempt-remainder, and settles both receipts in one capture",
+		async ({ cents, partCents, solRef }) => {
+			const recipient = "MerchantSolAddr1111111111111111111111111111";
+			const assetId = "solana:mainnet/spl:usdc";
+			const assetAmount = BigInt(cents) * 10_000n;
+			const partAmount = BigInt(partCents) * 10_000n;
+			let currentTransfers: ObservedTransfer[] = [];
+			const adapter = createSolanaStyleAdapter({
 				recipient,
-				amount: "7750000",
-				payment_uri: null,
-				reference: solRef,
-				expires_at: Math.floor((T0.getTime() + 900_000) / 1000),
-			},
-			raw: {},
-			created_at: T0,
-			expires_at: new Date(T0.getTime() + 900_000),
-			watch_until: new Date(T0.getTime() + 4_500_000),
-		});
-		let intentRecord = partialFake<PaymentIntentResponse>({
-			id: "pi_sol_1",
-			customer_id: "cus_sol_1",
-			status: PaymentIntentStatus.PROCESSING,
-			amount: 775,
-			currency: Currency.USD,
-			invoice_id: null,
-			metadata: {},
-			test_clock_id: null,
-		});
-		const receipts = new Map<string, PaymentReceiptRecord>();
-		const allocations: TestAllocationRow[] = [];
-		const ledgerEntries: TestLedgerRow[] = [];
-		const queuedJobs: {
-			name: string;
-			data: PaymentJobData;
-			opts?: {
-				jobId?: string;
-				deduplication?: { id: string; keepLastIfActive?: boolean };
-			};
-		}[] = [];
-		const mockQueues = partialFake<InternalQueues>({
-			payment: partialFake({
-				add: vi.fn(
-					async (
-						name: string,
-						data: PaymentJobData,
-						opts?: {
-							jobId?: string;
-							deduplication?: { id: string; keepLastIfActive?: boolean };
-						},
-					) => {
-						queuedJobs.push({ name, data, opts });
-						return partialFake({});
-					},
-				),
-			}),
-		});
+				getTransfers: () => currentTransfers,
+			});
+			const registry = new ProviderRegistry().register(adapter);
 
-		const toDbReceiptRow = (rec: PaymentReceiptRecord) => ({
-			...rec,
-			occurred_at: new Date(
-				(rec.occurred_at ?? Math.floor(T0.getTime() / 1000)) * 1000,
-			),
-			settled_at:
-				rec.settled_at !== null ? new Date(rec.settled_at * 1000) : null,
-		});
-		const dbAdapter: DBAdapter = partialFake<DBAdapter>({
-			transaction: async (fn) => fn(dbAdapter),
-			findOne: async ({ model, where }) => {
-				if (model === "payment_receipt_allocations") {
-					return (
-						allocations.find((row) =>
-							where.every((w) => row[w.field] === w.value),
-						) ?? null
-					);
-				}
-				if (model === "payment_receipts") {
-					const id = where.find((w) => w.field === "id")?.value;
-					const found = receipts.get(String(id));
-					return found ? toDbReceiptRow(found) : null;
-				}
-				return null;
-			},
-			findMany: async ({ model }) => {
-				if (model === "payment_attempts") return [attemptRecord];
-				if (model === "payment_receipts") {
-					return [...receipts.values()].map(toDbReceiptRow);
-				}
-				if (model === "ledger_entries") return ledgerEntries;
-				return [];
-			},
-			create: async ({ model, data }) => {
-				const fields = new Map(Object.entries(data));
-				if (model === "payment_receipt_allocations") {
-					const row: TestAllocationRow = {
-						id: `alloc_${allocations.length + 1}`,
-						receipt_id: String(fields.get("receipt_id") ?? ""),
-						payment_intent_id: String(fields.get("payment_intent_id") ?? ""),
-						amount: Number(fields.get("amount") ?? 0),
-						currency: String(fields.get("currency") ?? ""),
-					};
-					allocations.push(row);
-					return row;
-				}
-				if (model === "ledger_entries") {
-					const row: TestLedgerRow = {
-						id: `le_${ledgerEntries.length + 1}`,
-						account: String(fields.get("account") ?? ""),
-						direction: String(fields.get("direction") ?? ""),
-						amount: Number(fields.get("amount") ?? 0),
-						currency: String(fields.get("currency") ?? ""),
-					};
-					ledgerEntries.push(row);
-					return row;
-				}
-				return data;
-			},
-			update: async ({ model, update }) => {
-				if (model === "payment_receipts") return update;
-				return null;
-			},
-		});
-
-		const cursor = createCursorStore({
-			provider: "SOLANA",
-			network: "solana",
-			account: recipient,
-			stream: "solana",
-			order: 40n,
-			updatedAt: T0,
-		});
-		const internalAdapter = partialFake<InternalAdapter>({
-			findProviderWatchCursor: cursor.findProviderWatchCursor,
-			advanceProviderWatchCursor: cursor.advanceProviderWatchCursor,
-			failProviderWatchCursor: cursor.failProviderWatchCursor,
-			findProviderEventRecord: async () => null,
-			createProviderEventRecord: async () => partialFake({ id: "per_sol" }),
-			createProviderCallback: async () => partialFake({ id: "cb_sol" }),
-			updateProviderCallback: async () => true,
-			findHeldPaymentAttemptMatchKey: async (provider, network, key) =>
-				matchKeys.find(
-					(row) =>
-						row.provider === provider &&
-						row.network === network &&
-						row.match_key === key &&
-						row.active &&
-						row.reserved,
-				) ?? null,
-			listPaymentAttemptMatchKeysForAttempt: async (attemptId) =>
-				matchKeys.filter(
-					(row) =>
-						row.attempt_id === attemptId ||
-						row.attempt_id === `pat_${attemptId}`,
-				),
-			lockPaymentReservationGroup: async (group) => ({
-				id: `prg_${group.step_amount.toString()}`,
-				...group,
-				created_at: T0,
-			}),
-			freePaymentAttemptMatchKeys: async () => 0,
-			listPaymentAttemptMatchKeysForGroup: async (groupId) =>
-				matchKeys.filter((row) => row.group_id === groupId),
-			createPaymentAttemptMatchKey: async (data) => {
-				const rec: PaymentAttemptMatchKeyRecord = {
-					id: `pamk_${matchKeys.length + 1}`,
-					attempt_id: data.attempt_id.startsWith("pat_")
-						? data.attempt_id
-						: `pat_${data.attempt_id}`,
-					provider: data.provider,
-					network: data.network,
-					match_key: data.match_key,
-					group_id: data.group_id ?? null,
-					offset: data.offset ?? null,
+			const matchKeys: PaymentAttemptMatchKeyRecord[] = [
+				{
+					id: "pamk_sol_ref",
+					attempt_id: "pat_sol_1",
+					provider: "SOLANA",
+					network: "solana",
+					match_key: referenceMatchKey({
+						recipient,
+						assetId,
+						reference: solRef,
+					}),
+					group_id: null,
+					offset: null,
 					active: true,
 					reserved: true,
 					released_at: null,
 					quarantine_until: null,
 					created_at: T0,
 					updated_at: T0,
-				};
-				matchKeys.push(rec);
-				return rec;
-			},
-			findPaymentAttempt: async (id) =>
-				id === attemptRecord.id || `pat_${id}` === attemptRecord.id
-					? attemptRecord
-					: null,
-			findLatestPaymentAttempts: async () =>
-				new Map([["pi_sol_1", attemptRecord]]),
-			findPaymentIntentPayer: async () => ({
-				phone_number: null,
+				},
+			];
+			let attemptRecord = partialFake<PaymentAttemptRecord>({
+				id: "pat_sol_1",
+				payment_intent_id: "pi_sol_1",
 				provider: "SOLANA",
-			}),
-			listPaymentAttemptsForIntent: async () => [attemptRecord],
-			lockPaymentAttemptsForIntent: async () => [attemptRecord],
-			lockPaymentIntent: async () => {},
-			findPaymentIntentById: async (id) =>
-				id === "pi_sol_1" ? intentRecord : null,
-			findCheckoutSessionByPaymentIntentId: async () => null,
-			findTransactionsByPaymentIntent: async () => [],
-			setPaymentIntentLatestAttempt: async () => {},
-			updatePaymentAttemptStatusIfCurrent: async (_id, statuses, data) => {
-				if (!statuses.includes(attemptRecord.status)) return null;
-				attemptRecord = { ...attemptRecord, ...data };
-				return attemptRecord;
-			},
-			updatePaymentIntentStatusIfCurrent: async (_id, statuses, data) => {
-				if (!statuses.includes(intentRecord.status)) return null;
-				intentRecord = { ...intentRecord, status: data.status };
-				return intentRecord;
-			},
-			createEvent: async () => partialFake({ id: "evt_sol" }),
-			findPaymentReceiptById: async (id) => receipts.get(id) ?? null,
-			findPaymentReceiptByProviderTransactionId: async (provider, txId) =>
-				[...receipts.values()].find(
-					(r) => r.provider === provider && r.provider_transaction_id === txId,
-				) ?? null,
-			createPaymentReceipt: async (data) => {
-				const rec = partialFake<PaymentReceiptRecord>({
-					id: `rcpt_sol_${receipts.size + 1}`,
-					provider: data.provider,
-					network: data.network,
-					asset_id: data.asset_id,
-					asset_amount: data.asset_amount,
-					provider_transaction_id: data.provider_transaction_id,
-					payment_reference: data.payment_reference,
-					amount: data.amount,
-					status: data.status ?? "UNMATCHED",
-					payment_intent_id: null,
-					matched_invoice_id: null,
-					review_reason: data.review_reason ?? null,
-					receiver_account_id: data.receiver_account_id,
-					raw_payload: data.raw_payload,
-					occurred_at: data.provider_recorded_at,
-					settled_at: null,
-				});
-				receipts.set(rec.id, rec);
-				return rec;
-			},
-			updatePaymentReceipt: async (id, patch) => {
-				const next = applyReceiptPatch(receipts.get(id)!, patch);
-				receipts.set(id, next);
-				return next;
-			},
-		});
-
-		const context = partialFake<PaymentContext>({
-			paymentRegistry: registry,
-			internalAdapter,
-			adapter: dbAdapter,
-			logger: silentLogger,
-			options: partialFake({}),
-			version: "2026-11-26",
-		});
-
-		currentTransfers = [
-			{
 				network: "solana",
-				assetId,
-				txId: "sol_tx_part_1",
-				eventIndex: 0,
-				from: "BuyerSolWallet11111111111111111111111111111",
-				to: recipient,
-				amount: 5_000_000n,
-				references: [solRef],
-				blockRef: 45n,
-				blockId: "slot_45",
-				blockTime: T0,
-			},
-		];
-
-		await runWithClock(fixedClock(T0), async () => {
-			await handleObserve(
-				{ provider: "SOLANA", stream: "solana", network: "solana" },
-				{
-					context,
-					adapter: dbAdapter,
-					internalAdapter,
-					queues: mockQueues,
-					apiVersion: "2026-11-26",
+				account: recipient,
+				flow: "PAYER_TRANSFER",
+				status: "STARTED",
+				reference: "pi_sol_1",
+				amount: cents,
+				currency: Currency.USD,
+				asset_id: assetId,
+				asset_symbol: "USDC",
+				asset_decimals: 6,
+				asset_unit: Currency.USD,
+				asset_amount: assetAmount,
+				asset_offset: 0n,
+				asset_amount_received: 0n,
+				next_action: {
+					type: "send_transfer",
+					network: "solana",
+					asset_id: assetId,
+					recipient,
+					amount: assetAmount.toString(),
+					payment_uri: null,
+					reference: solRef,
+					expires_at: Math.floor((T0.getTime() + 900_000) / 1000),
 				},
-			);
-		});
+				raw: {},
+				created_at: T0,
+				expires_at: new Date(T0.getTime() + 900_000),
+				watch_until: new Date(T0.getTime() + 4_500_000),
+			});
+			let intentRecord = partialFake<PaymentIntentResponse>({
+				id: "pi_sol_1",
+				customer_id: "cus_sol_1",
+				status: PaymentIntentStatus.PROCESSING,
+				amount: cents,
+				currency: Currency.USD,
+				invoice_id: null,
+				metadata: {},
+				test_clock_id: null,
+			});
+			const receipts = new Map<string, PaymentReceiptRecord>();
+			const allocations: TestAllocationRow[] = [];
+			const ledgerEntries: TestLedgerRow[] = [];
+			const queuedJobs: {
+				name: string;
+				data: PaymentJobData;
+				opts?: {
+					jobId?: string;
+					deduplication?: { id: string; keepLastIfActive?: boolean };
+				};
+			}[] = [];
+			const mockQueues = partialFake<InternalQueues>({
+				payment: partialFake({
+					add: vi.fn(
+						async (
+							name: string,
+							data: PaymentJobData,
+							opts?: {
+								jobId?: string;
+								deduplication?: { id: string; keepLastIfActive?: boolean };
+							},
+						) => {
+							queuedJobs.push({ name, data, opts });
+							return partialFake({});
+						},
+					),
+				}),
+			});
 
-		const firstReceipt = [...receipts.values()][0]!;
-		expect(firstReceipt.status).toBe("HELD");
-		expect(firstReceipt.amount).toBe(500);
-		expect(intentRecord.status).toBe(PaymentIntentStatus.PROCESSING);
-		expect(attemptRecord.asset_amount_received).toBe(5_000_000n);
-		expect(queuedJobs).toHaveLength(1);
-		expect(queuedJobs[0]!.opts).toMatchObject({
-			deduplication: {
-				id: attemptRemainderJobId("pat_sol_1"),
-				keepLastIfActive: true,
-			},
-		});
-
-		const remainderResult = await runWithClock(fixedClock(T0), () =>
-			handleAttemptRemainder(
-				{ attempt_id: "pat_sol_1", network: "solana" },
-				{
-					context,
-					adapter: dbAdapter,
-					internalAdapter,
-					apiVersion: "2026-11-26",
+			const toDbReceiptRow = (rec: PaymentReceiptRecord) => ({
+				...rec,
+				occurred_at: new Date(
+					(rec.occurred_at ?? Math.floor(T0.getTime() / 1000)) * 1000,
+				),
+				settled_at:
+					rec.settled_at !== null ? new Date(rec.settled_at * 1000) : null,
+			});
+			const dbAdapter: DBAdapter = partialFake<DBAdapter>({
+				transaction: async (fn) => fn(dbAdapter),
+				findOne: async ({ model, where }) => {
+					if (model === "payment_receipt_allocations") {
+						return (
+							allocations.find((row) =>
+								where.every((w) => row[w.field] === w.value),
+							) ?? null
+						);
+					}
+					if (model === "payment_receipts") {
+						const id = where.find((w) => w.field === "id")?.value;
+						const found = receipts.get(String(id));
+						return found ? toDbReceiptRow(found) : null;
+					}
+					return null;
 				},
-			),
-		);
-		expect(remainderResult.status).toBe("reserved");
-		if (remainderResult.status !== "reserved") {
-			throw new Error("expected reserved remainder");
-		}
-		expect(
-			remainderResult.offset >= 1n && remainderResult.offset <= 9999n,
-		).toBe(true);
-		expect(remainderResult.offset % 10n).not.toBe(0n);
-		expect(remainderResult.amount).toBe(2_750_000n + remainderResult.offset);
-		expect(remainderResult.matchKey).toBe(
-			amountMatchKey({
-				recipient,
-				assetId,
-				amount: remainderResult.amount,
-			}),
-		);
-		expect(attemptRecord.next_action).toMatchObject({
-			type: "send_transfer",
-			amount: remainderResult.amount.toString(),
-			reference: solRef,
-		});
+				findMany: async ({ model }) => {
+					if (model === "payment_attempts") return [attemptRecord];
+					if (model === "payment_receipts") {
+						return [...receipts.values()].map(toDbReceiptRow);
+					}
+					if (model === "ledger_entries") return ledgerEntries;
+					return [];
+				},
+				create: async ({ model, data }) => {
+					const fields = new Map(Object.entries(data));
+					if (model === "payment_receipt_allocations") {
+						const row: TestAllocationRow = {
+							id: `alloc_${allocations.length + 1}`,
+							receipt_id: String(fields.get("receipt_id") ?? ""),
+							payment_intent_id: String(fields.get("payment_intent_id") ?? ""),
+							amount: Number(fields.get("amount") ?? 0),
+							currency: String(fields.get("currency") ?? ""),
+						};
+						allocations.push(row);
+						return row;
+					}
+					if (model === "ledger_entries") {
+						const row: TestLedgerRow = {
+							id: `le_${ledgerEntries.length + 1}`,
+							account: String(fields.get("account") ?? ""),
+							direction: String(fields.get("direction") ?? ""),
+							amount: Number(fields.get("amount") ?? 0),
+							currency: String(fields.get("currency") ?? ""),
+						};
+						ledgerEntries.push(row);
+						return row;
+					}
+					return data;
+				},
+				update: async ({ model, update }) => {
+					if (model === "payment_receipts") return update;
+					return null;
+				},
+			});
 
-		cursor.setOrder(45n);
-		currentTransfers = [
-			{
+			const cursor = createCursorStore({
+				provider: "SOLANA",
 				network: "solana",
-				assetId,
-				txId: "sol_tx_topup_2",
-				eventIndex: 0,
-				from: "BuyerSolWallet11111111111111111111111111111",
-				to: recipient,
-				amount: remainderResult.amount,
-				references: [],
-				blockRef: 48n,
-				blockId: "slot_48",
-				blockTime: new Date(T0.getTime() + 60_000),
-			},
-		];
+				account: recipient,
+				stream: "solana",
+				order: 40n,
+				updatedAt: T0,
+			});
+			const internalAdapter = partialFake<InternalAdapter>({
+				findProviderWatchCursor: cursor.findProviderWatchCursor,
+				advanceProviderWatchCursor: cursor.advanceProviderWatchCursor,
+				failProviderWatchCursor: cursor.failProviderWatchCursor,
+				findProviderEventRecord: async () => null,
+				createProviderEventRecord: async () => partialFake({ id: "per_sol" }),
+				createProviderCallback: async () => partialFake({ id: "cb_sol" }),
+				updateProviderCallback: async () => true,
+				findHeldPaymentAttemptMatchKey: async (provider, network, key) =>
+					matchKeys.find(
+						(row) =>
+							row.provider === provider &&
+							row.network === network &&
+							row.match_key === key &&
+							row.active &&
+							row.reserved,
+					) ?? null,
+				listPaymentAttemptMatchKeysForAttempt: async (attemptId) =>
+					matchKeys.filter(
+						(row) =>
+							row.attempt_id === attemptId ||
+							row.attempt_id === `pat_${attemptId}`,
+					),
+				lockPaymentReservationGroup: async (group) => ({
+					id: `prg_${group.step_amount.toString()}`,
+					...group,
+					created_at: T0,
+				}),
+				freePaymentAttemptMatchKeys: async () => 0,
+				listPaymentAttemptMatchKeysForGroup: async (groupId) =>
+					matchKeys.filter((row) => row.group_id === groupId),
+				createPaymentAttemptMatchKey: async (data) => {
+					const rec: PaymentAttemptMatchKeyRecord = {
+						id: `pamk_${matchKeys.length + 1}`,
+						attempt_id: data.attempt_id.startsWith("pat_")
+							? data.attempt_id
+							: `pat_${data.attempt_id}`,
+						provider: data.provider,
+						network: data.network,
+						match_key: data.match_key,
+						group_id: data.group_id ?? null,
+						offset: data.offset ?? null,
+						active: true,
+						reserved: true,
+						released_at: null,
+						quarantine_until: null,
+						created_at: T0,
+						updated_at: T0,
+					};
+					matchKeys.push(rec);
+					return rec;
+				},
+				findPaymentAttempt: async (id) =>
+					id === attemptRecord.id || `pat_${id}` === attemptRecord.id
+						? attemptRecord
+						: null,
+				findLatestPaymentAttempts: async () =>
+					new Map([["pi_sol_1", attemptRecord]]),
+				findPaymentIntentPayer: async () => ({
+					phone_number: null,
+					provider: "SOLANA",
+				}),
+				listPaymentAttemptsForIntent: async () => [attemptRecord],
+				lockPaymentAttemptsForIntent: async () => [attemptRecord],
+				lockPaymentIntent: async () => {},
+				findPaymentIntentById: async (id) =>
+					id === "pi_sol_1" ? intentRecord : null,
+				findCheckoutSessionByPaymentIntentId: async () => null,
+				findTransactionsByPaymentIntent: async () => [],
+				setPaymentIntentLatestAttempt: async () => {},
+				updatePaymentAttemptStatusIfCurrent: async (_id, statuses, data) => {
+					if (!statuses.includes(attemptRecord.status)) return null;
+					attemptRecord = { ...attemptRecord, ...data };
+					return attemptRecord;
+				},
+				updatePaymentIntentStatusIfCurrent: async (_id, statuses, data) => {
+					if (!statuses.includes(intentRecord.status)) return null;
+					intentRecord = { ...intentRecord, status: data.status };
+					return intentRecord;
+				},
+				createEvent: async () => partialFake({ id: "evt_sol" }),
+				findPaymentReceiptById: async (id) => receipts.get(id) ?? null,
+				findPaymentReceiptByProviderTransactionId: async (provider, txId) =>
+					[...receipts.values()].find(
+						(r) =>
+							r.provider === provider && r.provider_transaction_id === txId,
+					) ?? null,
+				createPaymentReceipt: async (data) => {
+					const rec = partialFake<PaymentReceiptRecord>({
+						id: `rcpt_sol_${receipts.size + 1}`,
+						provider: data.provider,
+						network: data.network,
+						asset_id: data.asset_id,
+						asset_amount: data.asset_amount,
+						provider_transaction_id: data.provider_transaction_id,
+						payment_reference: data.payment_reference,
+						amount: data.amount,
+						status: data.status ?? "UNMATCHED",
+						payment_intent_id: null,
+						matched_invoice_id: null,
+						review_reason: data.review_reason ?? null,
+						receiver_account_id: data.receiver_account_id,
+						raw_payload: data.raw_payload,
+						occurred_at: data.provider_recorded_at,
+						settled_at: null,
+					});
+					receipts.set(rec.id, rec);
+					return rec;
+				},
+				updatePaymentReceipt: async (id, patch) => {
+					const next = applyReceiptPatch(receipts.get(id)!, patch);
+					receipts.set(id, next);
+					return next;
+				},
+			});
 
-		await runWithClock(
-			fixedClock(new Date(T0.getTime() + 60_000)),
-			async () => {
-				const topupObserved = await handleObserve(
+			const context = partialFake<PaymentContext>({
+				paymentRegistry: registry,
+				internalAdapter,
+				adapter: dbAdapter,
+				logger: silentLogger,
+				options: partialFake({}),
+				version: "2026-11-26",
+			});
+
+			currentTransfers = [
+				{
+					network: "solana",
+					assetId,
+					txId: "sol_tx_part_1",
+					eventIndex: 0,
+					from: "BuyerSolWallet11111111111111111111111111111",
+					to: recipient,
+					amount: partAmount,
+					references: [solRef],
+					blockRef: 45n,
+					blockId: "slot_45",
+					blockTime: T0,
+				},
+			];
+
+			await runWithClock(fixedClock(T0), async () => {
+				await handleObserve(
 					{ provider: "SOLANA", stream: "solana", network: "solana" },
 					{
 						context,
@@ -1477,34 +1418,120 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 						apiVersion: "2026-11-26",
 					},
 				);
-				expect(topupObserved).toMatchObject({
-					status: "advanced",
-					summary: { recovered: 1, errors: 0 },
-				});
-			},
-		);
+			});
 
-		expect(intentRecord.status).toBe(PaymentIntentStatus.SUCCEEDED);
-		expect(attemptRecord.status).toBe("SUCCEEDED");
-		const allReceipts = [...receipts.values()];
-		expect(allReceipts).toHaveLength(2);
-		expect(allReceipts.every((r) => r.status === "SETTLED")).toBe(true);
+			const firstReceipt = [...receipts.values()][0]!;
+			expect(firstReceipt.status).toBe("HELD");
+			expect(firstReceipt.amount).toBe(partCents);
+			expect(intentRecord.status).toBe(PaymentIntentStatus.PROCESSING);
+			expect(attemptRecord.asset_amount_received).toBe(partAmount);
+			expect(queuedJobs).toHaveLength(1);
+			expect(queuedJobs[0]!.opts).toMatchObject({
+				deduplication: {
+					id: attemptRemainderJobId("pat_sol_1"),
+					keepLastIfActive: true,
+				},
+			});
 
-		const captureDebits = ledgerEntries.filter(
-			(e) =>
-				e.account === LedgerAccount.PROVIDER_CLEARING &&
-				e.direction === LedgerDirection.DEBIT,
-		);
-		expect(captureDebits).toHaveLength(1);
-		expect(captureDebits[0]!.amount).toBe(775);
+			const remainderResult = await runWithClock(fixedClock(T0), () =>
+				handleAttemptRemainder(
+					{ attempt_id: "pat_sol_1", network: "solana" },
+					{
+						context,
+						adapter: dbAdapter,
+						internalAdapter,
+						apiVersion: "2026-11-26",
+					},
+				),
+			);
+			expect(remainderResult.status).toBe("reserved");
+			if (remainderResult.status !== "reserved") {
+				throw new Error("expected reserved remainder");
+			}
+			expect(
+				remainderResult.offset >= 1n && remainderResult.offset <= 9999n,
+			).toBe(true);
+			expect(remainderResult.offset % 10n).not.toBe(0n);
+			expect(remainderResult.amount).toBe(
+				assetAmount - partAmount + remainderResult.offset,
+			);
+			expect(remainderResult.matchKey).toBe(
+				amountMatchKey({
+					recipient,
+					assetId,
+					amount: remainderResult.amount,
+				}),
+			);
+			expect(attemptRecord.next_action).toMatchObject({
+				type: "send_transfer",
+				amount: remainderResult.amount.toString(),
+				reference: solRef,
+			});
 
-		expect(allocations).toHaveLength(2);
-		expect(allocations.map((a) => a.amount)).toEqual([500, 275]);
-		expect(allocations.reduce((sum, a) => sum + Number(a.amount), 0)).toBe(775);
-		expect(new Set(allocations.map((a) => a.receipt_id))).toEqual(
-			new Set([allReceipts[0]!.id, allReceipts[1]!.id]),
-		);
-	});
+			cursor.setOrder(45n);
+			currentTransfers = [
+				{
+					network: "solana",
+					assetId,
+					txId: "sol_tx_topup_2",
+					eventIndex: 0,
+					from: "BuyerSolWallet11111111111111111111111111111",
+					to: recipient,
+					amount: remainderResult.amount,
+					references: [],
+					blockRef: 48n,
+					blockId: "slot_48",
+					blockTime: new Date(T0.getTime() + 60_000),
+				},
+			];
+
+			await runWithClock(
+				fixedClock(new Date(T0.getTime() + 60_000)),
+				async () => {
+					const topupObserved = await handleObserve(
+						{ provider: "SOLANA", stream: "solana", network: "solana" },
+						{
+							context,
+							adapter: dbAdapter,
+							internalAdapter,
+							queues: mockQueues,
+							apiVersion: "2026-11-26",
+						},
+					);
+					expect(topupObserved).toMatchObject({
+						status: "advanced",
+						summary: { recovered: 1, errors: 0 },
+					});
+				},
+			);
+
+			expect(intentRecord.status).toBe(PaymentIntentStatus.SUCCEEDED);
+			expect(attemptRecord.status).toBe("SUCCEEDED");
+			const allReceipts = [...receipts.values()];
+			expect(allReceipts).toHaveLength(2);
+			expect(allReceipts.every((r) => r.status === "SETTLED")).toBe(true);
+
+			const captureDebits = ledgerEntries.filter(
+				(e) =>
+					e.account === LedgerAccount.PROVIDER_CLEARING &&
+					e.direction === LedgerDirection.DEBIT,
+			);
+			expect(captureDebits).toHaveLength(1);
+			expect(captureDebits[0]!.amount).toBe(cents);
+
+			expect(allocations).toHaveLength(2);
+			expect(allocations.map((a) => a.amount)).toEqual([
+				partCents,
+				cents - partCents,
+			]);
+			expect(allocations.reduce((sum, a) => sum + Number(a.amount), 0)).toBe(
+				cents,
+			);
+			expect(new Set(allocations.map((a) => a.receipt_id))).toEqual(
+				new Set([allReceipts[0]!.id, allReceipts[1]!.id]),
+			);
+		},
+	);
 
 	it("keeps held part payment whole cents as USD balance through a balance-funding intent when the live attempt expires", async () => {
 		const recipient = "MerchantSolAddr2222222222222222222222222222";
