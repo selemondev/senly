@@ -71,6 +71,25 @@ const unrecordedSteps = async ({
 	return steps.filter((step) => !applied.has(step.id));
 };
 
+export class UndeclaredStepTablesError extends CliError {
+	readonly step: string;
+	readonly tables: string[];
+
+	constructor(step: string, tables: string[]) {
+		super({
+			reason: "internal_error",
+			message: `Can't run the migration step ${step}. It names tables the billing file does not declare.`,
+			rows: [
+				["Undeclared", tables.join(", ")],
+				["State", "Nothing was changed."],
+			],
+			data: { step, tables },
+		});
+		this.step = step;
+		this.tables = tables;
+	}
+}
+
 export const pendingSteps = async (run: StepRun): Promise<MigrationStep[]> => {
 	const pending: MigrationStep[] = [];
 	for (const step of await unrecordedSteps(run)) {
@@ -79,15 +98,7 @@ export const pendingSteps = async (run: StepRun): Promise<MigrationStep[]> => {
 		);
 		if (undeclared.length === step.tables.length) continue;
 		if (undeclared.length > 0) {
-			throw new CliError({
-				reason: "internal_error",
-				message: `Can't run the migration step ${step.id}. It names tables the billing file does not declare.`,
-				rows: [
-					["Undeclared", undeclared.join(", ")],
-					["State", "Nothing was changed."],
-				],
-				data: { step: step.id, tables: undeclared },
-			});
+			throw new UndeclaredStepTablesError(step.id, undeclared);
 		}
 		pending.push(step);
 	}

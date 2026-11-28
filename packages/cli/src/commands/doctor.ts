@@ -75,7 +75,11 @@ import type { ResolvedRuntime } from "../core/runtime";
 import { noteRun } from "../core/telemetry";
 import { defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
-import { pendingSteps, retiringTables } from "../migrations/run-steps";
+import {
+	pendingSteps,
+	retiringTables,
+	UndeclaredStepTablesError,
+} from "../migrations/run-steps";
 import { readMigrationState } from "../migrations/state";
 import { MIGRATION_STEPS } from "../migrations/steps";
 import { type Database, openDatabase } from "./database";
@@ -1990,6 +1994,14 @@ const checkMigration = async (
 			...detail,
 		};
 	} catch (error) {
+		if (error instanceof UndeclaredStepTablesError) {
+			return {
+				id: "migration",
+				status: "fail",
+				message: `The migration step ${error.step} names ${error.tables.length === 1 ? "a table" : "tables"} the billing file does not declare: ${error.tables.join(", ")}`,
+				fix: `declare ${error.tables.join(", ")} in the billing file, then rerun ${rerun()}`,
+			};
+		}
 		return {
 			id: "migration",
 			status: "fail",
@@ -2319,6 +2331,9 @@ const checkDatabase = async (
 					steps: MIGRATION_STEPS,
 					schemaTables: declaredTables(config),
 					rerun: cli("migrate"),
+				}).catch((error: Error) => {
+					if (error instanceof UndeclaredStepTablesError) return [];
+					throw error;
 				}),
 			})),
 			DATABASE_TIMEOUT_MS,
