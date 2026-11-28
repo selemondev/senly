@@ -295,6 +295,21 @@ const idGeneratorsOf = (schema: SenlyDBSchema): Map<string, IdGenerator> => {
 	return generators;
 };
 
+const modelsWithIdBySchema = new WeakMap<SenlyDBSchema, Set<string>>();
+
+const modelsWithIdOf = (schema: SenlyDBSchema): Set<string> => {
+	const cached = modelsWithIdBySchema.get(schema);
+	if (cached) return cached;
+	const models = new Set<string>();
+	for (const [key, table] of Object.entries(schema)) {
+		if (!table.fields.id) continue;
+		models.add(key);
+		models.add(table.modelName);
+	}
+	modelsWithIdBySchema.set(schema, models);
+	return models;
+};
+
 type OnUpdateField = { column: string; onUpdate: () => DBPrimitive };
 
 const onUpdateFieldsBySchema = new WeakMap<
@@ -336,6 +351,7 @@ export const kyselyAdapter = (
 			const bigintFields = bigintFieldsOf(schema);
 			const propertyAliases = propertyAliasesOf(schema);
 			const idGenerators = idGeneratorsOf(schema);
+			const modelsWithId = modelsWithIdOf(schema);
 			const onUpdateFields = onUpdateFieldsOf(schema);
 
 			const stampOnUpdate = (
@@ -429,7 +445,7 @@ export const kyselyAdapter = (
 						const sortColumn = getFieldName({ model, field: sortBy.field });
 						const idColumn = getFieldName({ model, field: "id" });
 						query = query.orderBy(sortColumn, sortBy.direction);
-						if (sortColumn !== idColumn) {
+						if (sortColumn !== idColumn && modelsWithId.has(model)) {
 							query = query.orderBy(idColumn, sortBy.direction);
 						}
 					}
@@ -486,11 +502,9 @@ export const kyselyAdapter = (
 						getFieldName,
 					);
 					const res = await query
-						.select(db.fn.count("id").as("count"))
+						.select(db.fn.countAll().as("count"))
 						.executeTakeFirstOrThrow();
-					return typeof res.count === "bigint"
-						? Number(res.count)
-						: Number(res.count);
+					return Number(res.count);
 				},
 
 				async countBy({ model, where, groupBy }) {
