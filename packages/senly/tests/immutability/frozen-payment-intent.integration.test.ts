@@ -184,7 +184,7 @@ describe.skipIf(skip !== null)(
 			).json()) as RefundBody;
 
 			expect(processed.status).toBe(RefundStatus.PROCESSING);
-			expect(enqueuedJobs).toEqual([`refund:initiate:${PROVIDER}`]);
+			expect(enqueuedJobs).toEqual(["payment:refund_send"]);
 			const stored = await kit.internalAdapter.findPaymentIntentById(intent.id);
 			expect(stored?.status).toBe(PaymentIntentStatus.SUCCEEDED);
 		});
