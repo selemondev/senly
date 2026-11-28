@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { ApiError, rateLimitGuidance } from "@senly/errors";
+import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import {
 	type Currency,
 	EventsEnum,
@@ -24,6 +25,7 @@ import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { fromBaseUnits } from "@/core/payments/asset-amount";
+import { isLivePaymentAttempt } from "@/core/payments/attempts/attempt-rounds";
 import type {
 	AuthorizationPort,
 	LookupResult,
@@ -71,6 +73,10 @@ export const X402_MAX_VALIDITY_MS = 120_000;
 export const X402_LOOKUP_AT_MS = [0, 1_000, 2_000, 4_000] as const;
 export const X402_ROUTE_REQUESTS_PER_MINUTE = 300;
 export const X402_PAYER_PAYMENTS_PER_MINUTE = 60;
+
+const INTENT_CANCEL_SOURCES = paymentIntentLifecycle.sources({
+	type: "CANCEL",
+});
 
 const PAYMENT_SIGNATURE = "payment-signature";
 const PAYMENT_REQUIRED = "PAYMENT-REQUIRED";
@@ -660,7 +666,7 @@ export const voidX402Payment = async (
 			requireTransaction: true,
 			execute: async () => {
 				await internalAdapter.lockPaymentIntent(payment.payment_intent_id);
-				await internalAdapter.lockPaymentAttemptsForIntent(
+				const attempts = await internalAdapter.lockPaymentAttemptsForIntent(
 					payment.payment_intent_id,
 				);
 				const locked = await internalAdapter.lockX402PaymentByIntent(
@@ -683,15 +689,20 @@ export const voidX402Payment = async (
 					["STARTED", "PENDING"],
 					{ status: "FAILED" },
 				);
-				const canceled =
-					await internalAdapter.updatePaymentIntentStatusIfCurrent(
-						payment.payment_intent_id,
-						[PaymentIntentStatus.PROCESSING],
-						{
-							status: PaymentIntentStatus.CANCELED,
-							canceled_at: realClock.now(),
-						},
-					);
+				const otherAttemptLive = attempts.some(
+					(attempt) =>
+						attempt.id !== payment.attempt_id && isLivePaymentAttempt(attempt),
+				);
+				const canceled = otherAttemptLive
+					? null
+					: await internalAdapter.updatePaymentIntentStatusIfCurrent(
+							payment.payment_intent_id,
+							INTENT_CANCEL_SOURCES,
+							{
+								status: PaymentIntentStatus.CANCELED,
+								canceled_at: realClock.now(),
+							},
+						);
 				return { voided, canceled };
 			},
 			event: ({ canceled }) =>

@@ -100,6 +100,12 @@ export const PAYMENT_TEMPLATES = [
 		data: { type: "attempt_sweep" },
 	},
 	{
+		id: "x402_lapsed_sweep",
+		label: "Void lapsed x402 payments",
+		name: "void-lapsed-x402-payments",
+		data: { type: "x402_lapsed_sweep" },
+	},
+	{
 		id: "receipt_verify",
 		label: "Verify payment receipt",
 		name: `receipt:verify:${NETWORK}`,

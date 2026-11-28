@@ -59,6 +59,8 @@ The payment's attempt expires after its `validBefore`. At that point Senly reads
 
 A payment whose authorization was used, or whose transfer Senly has seen, is never voided. A payment that a request holds with a live claim is never voided either; a claim that lapsed, for example after a crash, no longer protects it. If the contract cannot be read, the expiry tries again 60 seconds later.
 
+Every 5 minutes Senly also checks payments that the expiry left open: a payment still `VERIFIED`, `UNCONFIRMED`, `CLAIMED` or `SETTLING` whose attempt is closed and whose watch window has passed. This covers a payment whose claim was live at expiry and a payment left `CLAIMED` or `SETTLING` by a crash after its claim lapsed. The check applies the same rules and voids the payment the same way, with one `payment_intent.canceled`. Running it again changes nothing, and a payment whose contract cannot be read is checked again on the next run.
+
 ## Time budget
 
 The handler has until the earlier of these two times:

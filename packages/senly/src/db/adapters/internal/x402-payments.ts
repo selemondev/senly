@@ -10,9 +10,11 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
+import { paymentAttemptRecord } from "@/core/db/adapters/internal/payment-attempts";
 import { x402PaymentResponse } from "@/core/db/adapters/internal/responses/x402-payments";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import { isLivePaymentAttempt } from "@/core/payments/attempts/attempt-rounds";
 import { authorizationMatchKey } from "@/core/payments/match-keys";
 import {
 	removedX402Payer,
@@ -22,6 +24,7 @@ import type { X402PaymentResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
 	X402AuthorizationKey,
+	X402LapsedPayment,
 	X402PaymentRecord,
 	X402PaymentSave,
 	X402PaymentSaved,
@@ -34,6 +37,7 @@ type X402PaymentsMethodKeys =
 	| "findX402PaymentById"
 	| "findX402PaymentByAuthorization"
 	| "findX402PaymentByAttempt"
+	| "findLapsedX402Payments"
 	| "lockX402PaymentByIntent"
 	| "moveX402Payment"
 	| "keepX402Payment"
@@ -51,6 +55,8 @@ const LIFECYCLE_EVENTS: Partial<
 	UNDELIVERED: EventsEnum.X402_PAYMENT_UNDELIVERED,
 	DELIVERY_LOST: EventsEnum.X402_PAYMENT_DELIVERY_LOST,
 };
+
+const VOIDABLE_STATUSES = x402PaymentLifecycle.sources({ type: "VOID" });
 
 export const x402PaymentRecord = (row: DbX402Payment): X402PaymentRecord => ({
 	id: addPrefix("x402_payments", row.id),
@@ -90,6 +96,7 @@ export const createX402PaymentsMethods = (
 ): Pick<InternalAdapter, X402PaymentsMethodKeys> => {
 	const {
 		adapter,
+		afterSweepCursor,
 		create,
 		cursorPage,
 		findMany,
@@ -293,6 +300,68 @@ export const createX402PaymentsMethods = (
 				{ field: "attempt_id", value: stripPrefix(attemptId) },
 			]);
 			return row ? x402PaymentRecord(row) : null;
+		},
+
+		findLapsedX402Payments: async (asOf, page) => {
+			const lapsed: X402LapsedPayment[] = [];
+			let after = page.after;
+			while (lapsed.length < page.limit) {
+				const rows = await findMany(
+					"x402_payments",
+					[
+						{ field: "status", value: VOIDABLE_STATUSES, operator: "in" },
+						...afterSweepCursor(after),
+					],
+					{ limit: page.limit, sortBy: { field: "id", direction: "asc" } },
+				);
+				if (rows.length === 0) break;
+				const attempts = new Map(
+					(
+						await findMany(
+							"payment_attempts",
+							[
+								{
+									field: "id",
+									value: rows.map((row) => row.attempt_id),
+									operator: "in",
+								},
+								{ field: "watch_until", value: asOf, operator: "lte" },
+							],
+							{ limit: rows.length },
+						)
+					)
+						.map(paymentAttemptRecord)
+						.filter((attempt) => !isLivePaymentAttempt(attempt))
+						.map((attempt) => [stripPrefix(attempt.id), attempt]),
+				);
+				const clocked = new Set(
+					(
+						await findMany(
+							"payment_intents",
+							[
+								{
+									field: "id",
+									value: rows.map((row) => row.payment_intent_id),
+									operator: "in",
+								},
+								{ field: "test_clock_id", value: null, operator: "ne" },
+							],
+							{ limit: rows.length },
+						)
+					).map((intent) => intent.id),
+				);
+				for (const row of rows) {
+					const attempt = attempts.get(row.attempt_id);
+					if (attempt === undefined || clocked.has(row.payment_intent_id)) {
+						continue;
+					}
+					lapsed.push({ payment: x402PaymentRecord(row), attempt });
+					if (lapsed.length === page.limit) break;
+				}
+				if (rows.length < page.limit) break;
+				after = rows[rows.length - 1]!.id;
+			}
+			return lapsed;
 		},
 
 		lockX402PaymentByIntent: async (paymentIntentId) => {
