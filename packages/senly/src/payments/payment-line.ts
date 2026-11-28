@@ -14,6 +14,7 @@ export interface PaymentLine {
 	text: string;
 	amount: Money;
 	paidAt: number | null;
+	recipient: string | null;
 }
 
 export interface NetworkMeta {
@@ -40,6 +41,11 @@ const receiptMetadataSchema = z
 		transaction: z.string().optional().catch(undefined),
 	})
 	.catch({});
+
+const sendTransferActionSchema = z.object({
+	type: z.literal("send_transfer"),
+	recipient: z.string().min(1),
+});
 
 const trimNonEmpty = (value: string | null | undefined): string | null => {
 	const trimmed = value?.trim();
@@ -196,6 +202,20 @@ export const paymentLines = async (
 			text: line?.text ?? fallbackMeta.name,
 			amount: { amount: intent.amount, currency: intent.currency },
 			paidAt: intent.completed_at,
+			recipient: attempt
+				? (sendTransferActionSchema.safeParse(attempt.next_action).data
+						?.recipient ?? null)
+				: null,
 		};
 	});
 };
+
+export const emailPaymentLines = async (
+	context: Parameters<typeof paymentLines>[0],
+	invoice: Pick<InvoiceResponse, "id">,
+): Promise<string[]> =>
+	(await paymentLines(context, invoice)).map((line) =>
+		line.recipient === null
+			? line.text
+			: `${line.text}, sent to ${line.recipient}`,
+	);

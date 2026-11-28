@@ -1,7 +1,7 @@
 import { InvoiceStatus } from "@senly/shared";
 
 import { stripPrefix } from "@/core/db/utils";
-import { paymentLines } from "@/core/payments/payment-line";
+import { emailPaymentLines } from "@/core/payments/payment-line";
 import { enqueueEmail } from "@/core/queue/queues/jobs";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { EmailJobData } from "@/core/types/queues.interface";
@@ -40,7 +40,7 @@ export const enqueueInvoicePaidEmail = async (
 				stripPrefix(invoice.id),
 			)
 		: null;
-	const lines = (await paymentLines(context, invoice)).map((line) => line.text);
+	const lines = await emailPaymentLines(context, invoice);
 	const data: Extract<EmailJobData, { type: "invoice.paid" }>["data"] = {
 		invoice_id: invoice.id,
 		invoice_number: invoice.number,

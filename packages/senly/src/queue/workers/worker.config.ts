@@ -45,7 +45,7 @@ import { now, realClock } from "@/core/context/clock";
 import { CREDIT_NOTE_REASON_LABEL } from "@/core/credit-notes/labels";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import { applyEmailBrand } from "@/core/emails/brand";
+import { applyEmailBrand, escapeHtml } from "@/core/emails/brand";
 import {
 	recordEmailDelivery,
 	recordHeldEmail,
@@ -71,7 +71,7 @@ import {
 import { networkCurrency } from "@/core/payments/contract";
 import { recordCallbackOutcome } from "@/core/payments/inbound/callback-log";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
-import { paymentLines } from "@/core/payments/payment-line";
+import { emailPaymentLines } from "@/core/payments/payment-line";
 import {
 	recordC2BConfirmationVerificationOutcome,
 	sweepWindowStreamPull,
@@ -2539,15 +2539,13 @@ export const resolveEmailJobPaymentLines = async (
 	) {
 		return jobData;
 	}
-	const lines = (
-		await paymentLines(
-			{
-				internalAdapter: deps.internalAdapter,
-				networkDirectory: deps.context.networkDirectory,
-			},
-			{ id: jobData.data.invoice_id },
-		)
-	).map((line) => line.text);
+	const lines = await emailPaymentLines(
+		{
+			internalAdapter: deps.internalAdapter,
+			networkDirectory: deps.context.networkDirectory,
+		},
+		{ id: jobData.data.invoice_id },
+	);
 	return {
 		...jobData,
 		data: {
@@ -2754,18 +2752,25 @@ export const buildEmailContent = (
 				EmailJobData,
 				{ type: "invoice.paid" }
 			>["data"];
-			const paidLine = `Payment of ${formatMinorUnits(payload.amount_paid, payload.currency)} received for invoice #${payload.invoice_number}.`;
+			const paidLines = [
+				`Payment of ${formatMinorUnits(payload.amount_paid, payload.currency)} received for invoice #${payload.invoice_number}.`,
+				...(payload.payment_lines ?? []).map((line) => `Paid with ${line}.`),
+			];
+			const paidHtml = paidLines
+				.map((line) => `<p>${escapeHtml(line)}</p>`)
+				.join("");
+			const paidText = paidLines.join("\n");
 			if (!payload.receipt_link) {
 				return {
 					subject: `Payment received — Invoice #${payload.invoice_number}`,
-					html: `<p>${paidLine}</p>`,
-					text: paidLine,
+					html: paidHtml,
+					text: paidText,
 				};
 			}
 			return {
 				subject: `Payment received — Invoice #${payload.invoice_number}`,
-				html: `<p>${paidLine}</p><p><a href="${payload.receipt_link}">Download the receipt</a></p>`,
-				text: `${paidLine}\nReceipt: ${payload.receipt_link}`,
+				html: `${paidHtml}<p><a href="${payload.receipt_link}">Download the receipt</a></p>`,
+				text: `${paidText}\nReceipt: ${payload.receipt_link}`,
 			};
 		}
 		case "credit_note.issued": {

@@ -22,6 +22,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Operator approval is no longer pending and cannot be changed",
 	OPERATOR_APPROVAL_SELF_TOO_EARLY:
 		"The requesting actor cannot self-approve before 24 hours have elapsed",
+	OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED:
+		"The requesting actor can never approve this request; another operator must approve it",
 	REQUEST_BODY_TOO_LARGE: "Request body is larger than the route accepts",
 	RATE_LIMIT_EXCEEDED: "Rate limit exceeded. Retry after the indicated time",
 	INVALID_JSON: "Request body contains invalid JSON",

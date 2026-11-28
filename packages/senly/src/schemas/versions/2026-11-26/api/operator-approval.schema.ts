@@ -36,6 +36,7 @@ export const OPERATOR_APPROVAL_REASONS = [
 	"override_screening",
 	"confirm_competing_hints",
 	"transfer_predates_attempt",
+	"buyer_claim",
 	"destination_override",
 	"high_value",
 	"screening_review",

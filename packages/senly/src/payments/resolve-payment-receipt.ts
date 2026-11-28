@@ -77,6 +77,7 @@ import { settleReceipt } from "@/core/payments/settle-receipt";
 import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import type {
 	EventResponse,
+	PaymentReceiptCandidateAttempt,
 	PaymentReceiptRemainder,
 	PaymentReceiptResolution,
 	PaymentReceiptResolutionAction,
@@ -421,6 +422,47 @@ export type ResolvePaymentReceiptContext = Pick<
 		requestId?: string;
 	};
 
+export const checkReceiptResolvable = async (
+	context: Pick<ResolvePaymentReceiptContext, "adapter" | "paymentRegistry">,
+	receiptRow: DbPaymentReceipt,
+	input: Pick<
+		ResolvePaymentReceiptInput,
+		"action" | "overrideScreening" | "confirmCompetingHints"
+	>,
+): Promise<PaymentReceiptCandidateAttempt[]> => {
+	const publicReceiptId = addPrefix("payment_receipts", receiptRow.id);
+	const receiptReviewSource = asReceiptReviewSource(receiptRow);
+	if (
+		input.action !== "ignore" &&
+		isReceiptScreeningBlocked(receiptReviewSource) &&
+		input.overrideScreening !== true
+	) {
+		throw new ApiError(
+			`Payment receipt ${publicReceiptId} failed screening; pass override_screening: true to resolve it`,
+			"PAYMENT_RECEIPT_SCREENING_BLOCKED",
+			409,
+			{ review_reason: receiptRow.review_reason },
+		);
+	}
+	const hintingAttempts = await findHintingAttempts(
+		context.adapter,
+		receiptReviewSource,
+		registryPayerCanonicalizer(context.paymentRegistry),
+	);
+	if (hintingAttempts.length >= 2 && input.confirmCompetingHints !== true) {
+		throw new ApiError(
+			`Payment receipt ${publicReceiptId} has ${hintingAttempts.length} competing hinting attempts; pass confirm_competing_hints: true to confirm`,
+			"PAYMENT_RECEIPT_COMPETING_HINTS",
+			409,
+			{
+				count: hintingAttempts.length,
+				hinting_attempt_ids: hintingAttempts.map((item) => item.attempt_id),
+			},
+		);
+	}
+	return hintingAttempts;
+};
+
 export const resolvePaymentReceipt = async (
 	context: ResolvePaymentReceiptContext,
 	input: ResolvePaymentReceiptInput,
@@ -488,37 +530,7 @@ export const resolvePaymentReceipt = async (
 				);
 			}
 
-			const receiptReviewSource = asReceiptReviewSource(receiptRow);
-
-			if (
-				input.action !== "ignore" &&
-				isReceiptScreeningBlocked(receiptReviewSource) &&
-				input.overrideScreening !== true
-			) {
-				throw new ApiError(
-					`Payment receipt ${publicReceiptId} failed screening; pass override_screening: true to resolve it`,
-					"PAYMENT_RECEIPT_SCREENING_BLOCKED",
-					409,
-					{ review_reason: receiptRow.review_reason },
-				);
-			}
-
-			const hintingAttempts = await findHintingAttempts(
-				adapter,
-				receiptReviewSource,
-				registryPayerCanonicalizer(context.paymentRegistry),
-			);
-			if (hintingAttempts.length >= 2 && input.confirmCompetingHints !== true) {
-				throw new ApiError(
-					`Payment receipt ${publicReceiptId} has ${hintingAttempts.length} competing hinting attempts; pass confirm_competing_hints: true to confirm`,
-					"PAYMENT_RECEIPT_COMPETING_HINTS",
-					409,
-					{
-						count: hintingAttempts.length,
-						hinting_attempt_ids: hintingAttempts.map((item) => item.attempt_id),
-					},
-				);
-			}
+			await checkReceiptResolvable(context, receiptRow, input);
 
 			const existingRaw = rawObjectSchema.parse(receiptRow.raw_payload);
 			const prevStatus = receiptRow.status;
