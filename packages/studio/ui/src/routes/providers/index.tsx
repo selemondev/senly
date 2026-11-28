@@ -195,9 +195,7 @@ export const X402FacilitatorCard = (): ReactElement => {
 				</div>
 			) : view.state === "unset" ? (
 				<p className="domain-related__empty">
-					Set SENLY_X402_FACILITATOR_URL to charge agents per call with
-					senly.x402.protect. The facilitator's origin, health and supported
-					kinds appear here.
+					SENLY_X402_FACILITATOR_URL isn't set.
 				</p>
 			) : (
 				<FieldGrid>

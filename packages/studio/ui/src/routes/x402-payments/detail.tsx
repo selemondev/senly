@@ -11,7 +11,7 @@ import type {
 	DetailAction,
 	DetailMenuItem,
 } from "../../components/detail-actions";
-import { AttentionBanner, KeyFacts } from "../../components/detail-layout";
+import { KeyFacts } from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailError,
@@ -189,14 +189,6 @@ export const X402PaymentDetailPage = (): ReactElement => {
 					/>
 				}
 			/>
-
-			{settleable ? (
-				<AttentionBanner tone="warning" title="Paid, not delivered">
-					The transfer settled, but the response never reached the agent. The
-					money is held as a liability until you refund it or keep it as
-					revenue.
-				</AttentionBanner>
-			) : null}
 
 			<KeyFacts
 				facts={[

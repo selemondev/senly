@@ -120,9 +120,7 @@ export const X402KeepSheet = ({
 				<SheetHeader>
 					<SheetTitle>Keep payment</SheetTitle>
 					<SheetDescription>
-						Book {money} as revenue instead of refunding it. The agent paid, but
-						the response never reached it. A kept payment can't be refunded
-						later.
+						Book {money} as revenue. A kept payment can't be refunded.
 					</SheetDescription>
 				</SheetHeader>
 				<div className="customer-sheet__body">
@@ -158,10 +156,6 @@ export const X402KeepSheet = ({
 										submit();
 								}}
 							/>
-							<FieldDescription>
-								Why the payment is kept, for example: the agent confirmed it
-								received the quote.
-							</FieldDescription>
 							<FieldError match={errors.note !== undefined}>
 								{errors.note}
 							</FieldError>
