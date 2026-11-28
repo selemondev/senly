@@ -19,6 +19,7 @@ import {
 	RATE_LIMIT_REDIS_RETRY_MS,
 	RATE_LIMIT_REDIS_TIMEOUT_MS,
 } from "@/core/redis/store";
+import { tunnelEventsToken } from "@/core/security/instance-key";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
@@ -29,6 +30,7 @@ const SAFARICOM_IP = "196.201.214.200";
 const CLIENT_A = "203.0.113.1";
 const CLIENT_B = "203.0.113.2";
 const CUSTOMER = { email: "customer@example.com" };
+const INSTANCE_SECRET = "rate-limit-instance-test-secret";
 
 type Consumed = { key: string; maxRequests: number; windowSeconds: number };
 
@@ -73,6 +75,7 @@ const fakeContext = (
 			version: options.version ?? DEFAULT_VERSION,
 		},
 		baseURL: "http://localhost/api/billing",
+		secret: INSTANCE_SECRET,
 		pluginNamespaces,
 		paymentRegistry: createDarajaRegistry(),
 		adapter: {},
@@ -94,17 +97,19 @@ const post = (
 	senly: ReturnType<typeof startSenly>,
 	path: string,
 	clientIp?: string,
-) =>
-	senly.handler(
+	authorization?: string,
+) => {
+	const headers = new Headers({ "content-type": "application/json" });
+	if (clientIp) headers.set("x-real-ip", clientIp);
+	if (authorization) headers.set("authorization", authorization);
+	return senly.handler(
 		new Request(`http://localhost/api/billing${path}`, {
 			method: "POST",
-			headers: {
-				"content-type": "application/json",
-				...(clientIp ? { "x-real-ip": clientIp } : {}),
-			},
+			headers,
 			body: JSON.stringify(CUSTOMER),
 		}),
 	);
+};
 
 const probeRoutes = (options: SenlyOptions) => ({
 	probe: {
@@ -114,6 +119,14 @@ const probeRoutes = (options: SenlyOptions) => ({
 				method: "POST",
 				use: [createRateLimiters(options).create],
 				metadata: { public: true },
+			},
+			async () => ({ ok: true }),
+		),
+		privateProbe: createPaymentEndpoint(
+			"/private-probe",
+			{
+				method: "POST",
+				use: [createRateLimiters(options).create],
 			},
 			async () => ({ ok: true }),
 		),
@@ -498,6 +511,47 @@ describe("instance rate limiting", () => {
 		const reset = Number(rejected.headers.get("X-RateLimit-Reset"));
 		expect(reset).toBeGreaterThanOrEqual(nowSeconds + 59);
 		expect(reset).toBeLessThanOrEqual(nowSeconds + 61);
+		const retryAfter = Number(rejected.headers.get("Retry-After"));
+		expect(retryAfter).toBeGreaterThanOrEqual(1);
+		expect(retryAfter).toBeLessThanOrEqual(61);
+		const body = await rejected.json();
+		expect(body).toMatchObject({
+			error: {
+				code: "RATE_LIMIT_EXCEEDED",
+				status: 429,
+				context: {
+					limit: 1,
+					remaining: 0,
+					reset,
+					retry_after: retryAfter,
+					category: "create",
+				},
+			},
+		});
+		expect(body.error).not.toHaveProperty("action");
+		expect(body.error).not.toHaveProperty("agent");
+	});
+
+	it("tells a rejected server caller of a non-public route how to retry", async () => {
+		vi.stubEnv("NODE_ENV", "development");
+		const options = baseOptions({
+			trustedIpHeaders: ["x-real-ip"],
+			rateLimit: ONE_CREATE_PER_MINUTE,
+		});
+		const senly = startSenly(options, probeRoutes(options));
+		const authorization = `Bearer ${tunnelEventsToken(INSTANCE_SECRET)}`;
+
+		expect(
+			(await post(senly, "/private-probe", CLIENT_A, authorization)).status,
+		).toBe(200);
+		const rejected = await post(
+			senly,
+			"/private-probe",
+			CLIENT_A,
+			authorization,
+		);
+
+		expect(rejected.status).toBe(429);
 		const retryAfter = Number(rejected.headers.get("Retry-After"));
 		expect(retryAfter).toBeGreaterThanOrEqual(1);
 		expect(retryAfter).toBeLessThanOrEqual(61);
