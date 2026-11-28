@@ -26,7 +26,8 @@ type X402PaymentsMethodKeys =
 	| "findX402PaymentByAuthorization"
 	| "findX402PaymentByAttempt"
 	| "lockX402PaymentByIntent"
-	| "moveX402Payment";
+	| "moveX402Payment"
+	| "claimX402Payment";
 
 export const x402PaymentRecord = (row: DbX402Payment): X402PaymentRecord => ({
 	id: addPrefix("x402_payments", row.id),
@@ -228,7 +229,7 @@ export const createX402PaymentsMethods = (
 			return row ? x402PaymentRecord(row) : null;
 		},
 
-		moveX402Payment: async (paymentId, event, patch = {}) => {
+		moveX402Payment: async (paymentId, event, patch = {}, claim) => {
 			const sources = x402PaymentLifecycle.sources(event);
 			const [source] = sources;
 			if (source === undefined) return null;
@@ -237,6 +238,9 @@ export const createX402PaymentsMethods = (
 				[
 					{ field: "id", value: stripPrefix(paymentId) },
 					{ field: "status", value: sources, operator: "in" },
+					...(claim === undefined
+						? []
+						: [{ field: "claimed_until", value: claim.claimed_until }]),
 				],
 				{
 					...patch,
@@ -245,6 +249,33 @@ export const createX402PaymentsMethods = (
 				},
 			);
 			return row ? x402PaymentRecord(row) : null;
+		},
+
+		claimX402Payment: async (paymentId, { now, until }) => {
+			const id = { field: "id", value: stripPrefix(paymentId) } as const;
+			const claimable = x402PaymentLifecycle.sources({ type: "CLAIM" });
+			const claimed = await update(
+				"x402_payments",
+				[id, { field: "status", value: claimable, operator: "in" }],
+				{
+					status: x402PaymentLifecycle.transition("VERIFIED", {
+						type: "CLAIM",
+					}),
+					claimed_until: until,
+					updated_at: now,
+				},
+			);
+			if (claimed) return x402PaymentRecord(claimed);
+			const lapsed = await update(
+				"x402_payments",
+				[
+					id,
+					{ field: "status", value: "CLAIMED" },
+					{ field: "claimed_until", value: now, operator: "lte" },
+				],
+				{ claimed_until: until, updated_at: now },
+			);
+			return lapsed ? x402PaymentRecord(lapsed) : null;
 		},
 	};
 };

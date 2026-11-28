@@ -490,6 +490,7 @@ export type PreparedAttemptData = {
 	payer_identifier: string | null;
 	next_action: NextActionBody | null;
 	match_keys?: readonly string[] | undefined;
+	exact_amount?: true | undefined;
 };
 
 export const openStkRound = (
@@ -534,6 +535,7 @@ export const openStkRound = (
 					(candidate) => candidate.id === prepared.asset_id,
 				);
 				const shouldReserveOffset =
+					prepared.exact_amount !== true &&
 					asset !== undefined &&
 					"reserveOffset" in asset &&
 					asset.reserveOffset === true &&
