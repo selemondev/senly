@@ -808,7 +808,6 @@ describe.skipIf(skip !== null)(
 				"credit_notes",
 				"invoices",
 				"checkout_sessions",
-				"email_deliveries",
 				"provider_callbacks",
 				"provider_event_records",
 				"events",

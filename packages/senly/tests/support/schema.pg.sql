@@ -104,8 +104,6 @@ create type "credit_note_outcome" as enum ('REDUCE_AMOUNT_DUE', 'REFUND', 'CUSTO
 
 create type "credit_note_reason" as enum ('DUPLICATE', 'FRAUDULENT', 'ORDER_CHANGE', 'PRODUCT_UNSATISFACTORY', 'OTHER');
 
-create type "email_delivery_status" as enum ('sent', 'failed', 'held');
-
 create type "limit_usage_operation" as enum ('add', 'set');
 
 create type "plugin_hook_delivery_status" as enum ('pending', 'completed', 'failed');
@@ -2133,27 +2131,6 @@ create unique index "credit_notes_number_idx" on "credit_notes" ("number");
 
 create unique index "credit_notes_refund_idx" on "credit_notes" ("refund_id") where "refund_id" is not null;
 
-create table "email_deliveries" (
-  "id" uuid not null primary key,
-  "customer_id" uuid not null,
-  "type" varchar(64) collate pg_catalog.ucs_basic not null,
-  "recipient" varchar(320) collate pg_catalog.ucs_basic not null,
-  "provider" varchar(64) collate pg_catalog.ucs_basic,
-  "provider_message_id" varchar(255) collate pg_catalog.ucs_basic,
-  "status" "email_delivery_status" not null,
-  "error" text collate pg_catalog.ucs_basic,
-  "test_clock_id" uuid,
-  "data" jsonb,
-  "clock_time" timestamp(6) with time zone,
-  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
-  constraint "senly_domain_906cc43c" check ("clock_time" is null or (isfinite("clock_time") and "clock_time" >= '1000-01-01 00:00:00.000000+00' and "clock_time" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_0a381706" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
-);
-
-create index "email_deliveries_customer_idx" on "email_deliveries" ("customer_id", "created_at");
-
-create index "email_deliveries_test_clock_idx" on "email_deliveries" ("test_clock_id", "created_at");
-
 create table "limit_usage_counters" (
   "id" uuid not null primary key,
   "customer_id" uuid not null,
@@ -2852,10 +2829,6 @@ alter table "credit_notes" add constraint "credit_notes_customer_fk" foreign key
 
 alter table "credit_notes" add constraint "credit_notes_refund_fk" foreign key ("refund_id") references "refunds" ("id") on delete restrict;
 
-alter table "email_deliveries" add constraint "email_deliveries_test_clock_fk" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
-
-alter table "email_deliveries" add constraint "email_deliveries_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
-
 alter table "limit_usage_counters" add constraint "limit_usage_counters_customer_id_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
 alter table "limit_usage_changes" add constraint "limit_usage_changes_customer_id_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
@@ -3033,8 +3006,6 @@ insert into "senly_tables" ("table_name", "owner") values ('usage_alerts', 'app'
 insert into "senly_tables" ("table_name", "owner") values ('payment_links', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('credit_notes', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
-
-insert into "senly_tables" ("table_name", "owner") values ('email_deliveries', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('limit_usage_counters', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 

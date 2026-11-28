@@ -9,7 +9,6 @@ import {
 
 export const SEEDED_OPS_TABLES = [
 	"test_clocks",
-	"email_deliveries",
 	"payouts",
 	"ledger_findings",
 	"limit_usage_counters",
@@ -35,7 +34,6 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
 const TEST_CLOCK = 140;
-const EMAIL_DELIVERY = 141;
 const PAYOUT = 142;
 const PAYOUT_LEDGER_GROUP = 143;
 const PAYOUT_LEDGER = 144;
@@ -774,153 +772,6 @@ interface InvoiceRow {
 	paid_at: Date | null;
 	created_at: Date;
 }
-
-const seedEmailDeliveries = async (
-	live: CustomerRow[],
-	clocks: { ids: string[] },
-	invoices: InvoiceRow[],
-) => {
-	const rows: unknown[][] = [];
-	const add = (
-		customer: CustomerRow,
-		type: string,
-		at: number,
-		outcome:
-			| { kind: "sent" }
-			| { kind: "failed"; error: string }
-			| { kind: "held"; clockId: string; clockTime: number },
-		data: Record<string, unknown> | null,
-	) => {
-		const id = ctx.mintId(EMAIL_DELIVERY, rows.length, at);
-		rows.push([
-			id,
-			customer.id,
-			type,
-			customer.email,
-			outcome.kind === "held" ? null : "studio-fixture",
-			outcome.kind === "sent" ? `msg_${token(`${id}:m`, 18)}` : null,
-			outcome.kind,
-			outcome.kind === "failed" ? outcome.error : null,
-			outcome.kind === "held" ? outcome.clockId : null,
-			data === null ? null : JSON.stringify(data),
-			outcome.kind === "held" ? iso(outcome.clockTime) : null,
-			iso(at),
-		]);
-	};
-
-	const paid = invoices.filter((invoice) => invoice.status === "PAID");
-	const customerOf = (customerId: string) =>
-		live.find((customer) => customer.id === customerId);
-	let sentSeed = 0;
-	for (const invoice of paid.slice(-6)) {
-		const customer = customerOf(invoice.customer_id);
-		if (customer === undefined) continue;
-		add(
-			customer,
-			"invoice.paid",
-			toMs(invoice.paid_at ?? invoice.created_at) + 30 * SECOND_MS,
-			{ kind: "sent" },
-			null,
-		);
-		sentSeed += 1;
-	}
-	const open = invoices.filter((invoice) => invoice.status === "OPEN");
-	for (const invoice of open.slice(0, 3)) {
-		const customer = customerOf(invoice.customer_id);
-		if (customer === undefined) continue;
-		add(
-			customer,
-			"invoice.payment_failed",
-			toMs(invoice.created_at) + 2 * HOUR_MS,
-			{
-				kind: "failed",
-				error:
-					sentSeed % 2 === 0
-						? "Resend API error 422: the recipient address is not valid"
-						: "connect ETIMEDOUT 76.76.21.21:443",
-			},
-			null,
-		);
-		sentSeed += 1;
-	}
-	add(
-		pick(live, 0, "customer"),
-		"benefits.ready",
-		EPOCH - 3 * DAY_MS,
-		{ kind: "sent" },
-		null,
-	);
-	add(
-		pick(live, 1, "customer"),
-		"subscription.canceled",
-		EPOCH - 5 * DAY_MS,
-		{
-			kind: "failed",
-			error: "Email adapter rejected the message: mailbox full",
-		},
-		null,
-	);
-
-	const clockA = pick(clocks.ids, 0, "test clock");
-	const clockB = pick(clocks.ids, 1, "test clock");
-	const heldCustomers = [
-		{ customer: pick(live, 28, "customer"), clockId: clockA, day: 3 },
-		{ customer: pick(live, 29, "customer"), clockId: clockA, day: 4 },
-		{ customer: pick(live, 30, "customer"), clockId: clockB, day: 12 },
-	];
-	for (const held of heldCustomers) {
-		const subs = await query<{ id: string }>(
-			`select id from subscriptions where customer_id = $1 order by created_at limit 1`,
-			[held.customer.id],
-		);
-		const subscriptionId = subs[0] === undefined ? null : `sub_${subs[0].id}`;
-		const clockTime = EPOCH + held.day * DAY_MS;
-		add(
-			held.customer,
-			"invoice.upcoming",
-			EPOCH - HOUR_MS,
-			{ kind: "held", clockId: held.clockId, clockTime },
-			{
-				subscription_id: subscriptionId,
-				amount_due: 150_000,
-				renews_at: unix(clockTime),
-				time_zone: "Africa/Nairobi",
-			},
-		);
-	}
-	add(
-		pick(live, 30, "customer"),
-		"subscription.trial_ending",
-		EPOCH - 30 * MINUTE_MS,
-		{ kind: "held", clockId: clockB, clockTime: EPOCH + 2 * DAY_MS },
-		{
-			subscription_id: null,
-			trial_end: unix(EPOCH + 2 * DAY_MS),
-			charges_automatically: true,
-			amount_due: 150_000,
-			time_zone: "Africa/Nairobi",
-		},
-	);
-
-	await ctx.insertRows(
-		"email_deliveries",
-		[
-			"id",
-			"customer_id",
-			"type",
-			"recipient",
-			"provider",
-			"provider_message_id",
-			"status",
-			"error",
-			"test_clock_id",
-			"data",
-			"clock_time",
-			"created_at",
-		],
-		rows,
-	);
-};
 
 const seedLedgerFindings = async (invoices: InvoiceRow[]) => {
 	const groups = await query<{ entry_group_id: string }>(
@@ -2516,9 +2367,8 @@ export const seedOps = async (context: ExtraSeedContext): Promise<void> => {
 		from invoices where number is not null order by created_at, id`,
 	);
 
-	const clocks = await seedTestClocks(live);
+	await seedTestClocks(live);
 	await seedPayoutsAndBalances(live);
-	await seedEmailDeliveries(live, clocks, invoices);
 	await seedRevenueRecognition(invoices);
 	await seedLedgerFindings(invoices);
 	await seedLimitUsage(live);
