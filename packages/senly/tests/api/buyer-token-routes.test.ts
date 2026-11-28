@@ -900,6 +900,29 @@ describe("buyer token routes and checkout client end-to-end", () => {
 		expect(response.headers.get("Cache-Control")).toContain("no-store");
 	});
 
+	test("answers 404 to every prove_payer path on the pay token and checkout session routes", async () => {
+		const paths = [
+			`/pay/${INVOICE_TOKEN}/prove_payer`,
+			`/pay/${INVOICE_TOKEN}/attempt/prove_payer`,
+			`/checkout/sessions/public/${SESSION_TOKEN}/prove_payer`,
+			`/checkout/sessions/public/${SESSION_TOKEN}/attempt/prove_payer`,
+		];
+		for (const path of paths) {
+			const read = await handler(
+				new Request(`${BASE}${path}`, { method: "GET" }),
+			);
+			expect(read.status, `GET ${path}`).toBe(404);
+			const write = await handler(
+				new Request(`${BASE}${path}`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ signature: "0x00", message: "x" }),
+				}),
+			);
+			expect(write.status, `POST ${path}`).toBe(404);
+		}
+	});
+
 	test("returns ETag, 304 Not Modified on matching If-None-Match, enforces per-attempt poll limit, and omits payer.value", async () => {
 		const paid = await handler(
 			new Request(`${BASE}/pay/${INVOICE_TOKEN}`, {
