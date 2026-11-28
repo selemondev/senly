@@ -3,12 +3,15 @@ import type { E2EConfig } from "e2e";
 
 import { agents } from "../../tools/e2e/agents";
 
-const forwardedEnv = Object.fromEntries(
-	["DATABASE_URL", "REDIS_URL"].flatMap((name) => {
-		const value = process.env[name];
-		return value === undefined ? [] : [[name, value] as const];
-	}),
-);
+const forwardedEnv = {
+	NODE_ENV: process.env.NODE_ENV ?? "development",
+	...Object.fromEntries(
+		["DATABASE_URL", "REDIS_URL"].flatMap((name) => {
+			const value = process.env[name];
+			return value === undefined ? [] : [[name, value] as const];
+		}),
+	),
+};
 
 export default {
 	tests: "e2e/**/*.e2e.ts",

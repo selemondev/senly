@@ -13,9 +13,91 @@ export const PAYMENT_RECEIPT_STATUSES = [
 	"credited",
 	"unmatched",
 	"unverified",
+	"held",
+	"needs_review",
+	"ignored",
+	"dropped",
 ] as const;
 
 const PaymentReceiptStatusSchema = z.enum(PAYMENT_RECEIPT_STATUSES);
+
+export const PAYMENT_RECEIPT_LIFECYCLE_STATUSES = [
+	"DETECTED",
+	"FINAL",
+	"HELD",
+	"SETTLED",
+	"NEEDS_REVIEW",
+	"UNMATCHED",
+	"IGNORED",
+	"DROPPED",
+] as const;
+
+export const paymentReceiptLifecycleStatusSchema = z.enum(
+	PAYMENT_RECEIPT_LIFECYCLE_STATUSES,
+);
+
+export const paymentReceiptPayerClaimSchema = z.enum(["claimed", "none"]);
+
+export const paymentReceiptScreeningSchema = z.object({
+	status: z.enum(["clear", "flagged", "blocked", "unknown"]),
+	reason: z.string().nullable(),
+	provider: z.string().nullable(),
+	checked_at: TimestampSchema.nullable(),
+});
+
+export const paymentReceiptResolutionActionSchema = z.enum([
+	"apply_to_attempt",
+	"credit_customer",
+	"ignore",
+]);
+
+export const paymentReceiptResolutionSchema = z.object({
+	action: paymentReceiptResolutionActionSchema,
+	actor: z.string(),
+	note: z.string(),
+	resolved_at: TimestampSchema,
+	payment_attempt_id: publicIdSchema("pat").nullable(),
+	customer_id: publicIdSchema("cus").nullable(),
+	override_screening: z.boolean().optional(),
+	confirm_competing_hints: z.boolean().optional(),
+	transfer_predates_attempt: z.boolean().optional(),
+});
+
+export const paymentReceiptCandidateAttemptSchema = z.object({
+	attempt_id: publicIdSchema("pat"),
+	payment_intent_id: publicIdSchema("pi"),
+	customer_id: publicIdSchema("cus").nullable(),
+	invoice_id: publicIdSchema("in").nullable(),
+	status: z.string(),
+	flow: z.string(),
+	amount: z.number().int(),
+	currency: z.string(),
+	asset_id: z.string(),
+	asset_symbol: z.string(),
+	asset_decimals: z.number().int(),
+	asset_amount: z.string(),
+	asset_amount_received: z.string(),
+	shortfall_base_units: z.string(),
+	shortfall_display: z.string().nullable(),
+	hint_reference: z.string().nullable(),
+	payer_identifier: z.string().nullable(),
+	payer_matches_sender: paymentReceiptPayerClaimSchema,
+	predates_attempt: z.boolean(),
+	created_at: TimestampSchema,
+	expires_at: TimestampSchema.nullable(),
+});
+
+export const paymentReceiptSuggestedMatchesSchema = z.object({
+	late: z.array(paymentReceiptCandidateAttemptSchema),
+	short: z.array(paymentReceiptCandidateAttemptSchema),
+});
+
+export const paymentReceiptRemainderSchema = z.object({
+	attempt_id: publicIdSchema("pat"),
+	amount: z.string(),
+	offset: z.string(),
+	match_key: z.string(),
+});
 
 export const paymentReceiptResponseSchema = z.object({
 	id: PaymentReceiptIdSchema,
@@ -35,6 +117,19 @@ export const paymentReceiptResponseSchema = z.object({
 	recorded_at: TimestampSchema,
 	settled_at: TimestampSchema.nullable(),
 	created_at: TimestampSchema,
+	lifecycle_status: paymentReceiptLifecycleStatusSchema.optional(),
+	currency: z.string().optional(),
+	network: z.string().optional(),
+	asset_id: z.string().optional(),
+	asset_amount: z.string().optional(),
+	payer_identifier: z.string().nullable().optional(),
+	review_reason: z.string().nullable().optional(),
+	screening: paymentReceiptScreeningSchema.nullable().optional(),
+	resolution: paymentReceiptResolutionSchema.nullable().optional(),
+	hinting_attempts: z.array(paymentReceiptCandidateAttemptSchema).optional(),
+	suggested_matches: paymentReceiptSuggestedMatchesSchema.optional(),
+	remainder: paymentReceiptRemainderSchema.nullable().optional(),
+	correction_refund_id: publicIdSchema("ref").nullable().optional(),
 });
 
 export const paymentReceiptListResponseSchema = z.object({
@@ -52,6 +147,7 @@ export const paymentReceiptListRequestSchema = z
 	.object({
 		status: PaymentReceiptStatusSchema.optional(),
 		customer: publicIdSchema("cus").optional(),
+		review_reason: z.string().trim().min(1).max(64).optional(),
 		created_gt: QueryTimestampSchema.optional(),
 		created_gte: QueryTimestampSchema.optional(),
 		created_lt: QueryTimestampSchema.optional(),
@@ -69,7 +165,75 @@ export const paymentReceiptCreditRequestSchema = z.object({
 	apply_to_invoice: publicIdSchema("in").optional(),
 });
 
+export const receiptOperatorActorSchema = z
+	.string()
+	.trim()
+	.min(3, "actor must be between 3 and 64 characters")
+	.max(64, "actor must be between 3 and 64 characters")
+	.refine((value) => !value.toLowerCase().startsWith("studio:"), {
+		message: "actor must identify an operator and cannot start with 'studio:'",
+	});
+
+export const paymentReceiptResolveRequestSchema = z
+	.object({
+		actor: receiptOperatorActorSchema,
+		action: paymentReceiptResolutionActionSchema,
+		note: z.string().trim().min(1, "note is required").max(1000),
+		payment_attempt: publicIdSchema("pat").optional(),
+		customer: publicIdSchema("cus").optional(),
+		apply_to_invoice: publicIdSchema("in").optional(),
+		override_screening: z.boolean().optional(),
+		confirm_competing_hints: z.boolean().optional(),
+		transfer_predates_attempt: z.boolean().optional(),
+	})
+	.superRefine((data, ctx) => {
+		if (data.action === "apply_to_attempt" && !data.payment_attempt) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["payment_attempt"],
+				message: "payment_attempt is required when action is apply_to_attempt",
+			});
+		}
+		if (data.action === "credit_customer" && !data.customer) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["customer"],
+				message: "customer is required when action is credit_customer",
+			});
+		}
+	});
+
+export const paymentReceiptReassignCreditRequestSchema = z.object({
+	actor: receiptOperatorActorSchema,
+	note: z.string().trim().min(1, "note is required").max(1000),
+	customer: publicIdSchema("cus"),
+});
+
 export type PaymentReceiptStatus = z.infer<typeof PaymentReceiptStatusSchema>;
+export type PaymentReceiptLifecycleStatus = z.infer<
+	typeof paymentReceiptLifecycleStatusSchema
+>;
+export type PaymentReceiptPayerClaim = z.infer<
+	typeof paymentReceiptPayerClaimSchema
+>;
+export type PaymentReceiptScreening = z.infer<
+	typeof paymentReceiptScreeningSchema
+>;
+export type PaymentReceiptResolutionAction = z.infer<
+	typeof paymentReceiptResolutionActionSchema
+>;
+export type PaymentReceiptResolution = z.infer<
+	typeof paymentReceiptResolutionSchema
+>;
+export type PaymentReceiptCandidateAttempt = z.infer<
+	typeof paymentReceiptCandidateAttemptSchema
+>;
+export type PaymentReceiptSuggestedMatches = z.infer<
+	typeof paymentReceiptSuggestedMatchesSchema
+>;
+export type PaymentReceiptRemainder = z.infer<
+	typeof paymentReceiptRemainderSchema
+>;
 export type PaymentReceiptResponse = z.infer<
 	typeof paymentReceiptResponseSchema
 >;
@@ -84,4 +248,10 @@ export type PaymentReceiptListRequest = z.infer<
 >;
 export type PaymentReceiptCreditRequest = z.infer<
 	typeof paymentReceiptCreditRequestSchema
+>;
+export type PaymentReceiptResolveRequest = z.infer<
+	typeof paymentReceiptResolveRequestSchema
+>;
+export type PaymentReceiptReassignCreditRequest = z.infer<
+	typeof paymentReceiptReassignCreditRequestSchema
 >;

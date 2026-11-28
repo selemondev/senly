@@ -16,6 +16,9 @@ describe("paymentReceiptLifecycle", () => {
 		["UNMATCHED", "HOLD", "HELD"],
 		["UNMATCHED", "IGNORE", "IGNORED"],
 		["UNMATCHED", "SETTLE", "SETTLED"],
+		["NEEDS_REVIEW", "HOLD", "HELD"],
+		["NEEDS_REVIEW", "IGNORE", "IGNORED"],
+		["NEEDS_REVIEW", "SETTLE", "SETTLED"],
 		["HELD", "SETTLE", "SETTLED"],
 		["HELD", "NO_MATCH", "UNMATCHED"],
 	] as const)("%s on %s gives %s", (status, type, expected) => {
@@ -25,7 +28,10 @@ describe("paymentReceiptLifecycle", () => {
 	it.each(
 		Object.values(PaymentReceiptStatus).filter(
 			(status) =>
-				status !== "DETECTED" && status !== "UNMATCHED" && status !== "HELD",
+				status !== "DETECTED" &&
+				status !== "UNMATCHED" &&
+				status !== "NEEDS_REVIEW" &&
+				status !== "HELD",
 		),
 	)("refuses to settle a %s receipt", (status) => {
 		expect(() => transitionPaymentReceipt(status, { type: "SETTLE" })).toThrow(

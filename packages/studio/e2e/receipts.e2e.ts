@@ -61,6 +61,15 @@ describe("receipts", { tags: ["receipts"] }, () => {
 		await expect(headers.nth(1)).toHaveText("Receipt");
 		await expect(headers.nth(2)).toHaveText("Status");
 		await expect(headers.nth(3)).toHaveText("Network");
+		const headerTexts = await Promise.all(
+			(await headers.all()).map(async (header) =>
+				((await header.textContent()) ?? "").trim(),
+			),
+		);
+		expect(headerTexts).toContain("Receipt");
+		expect(headerTexts.some((text) => /m-?pesa receipt/i.test(text))).toBe(
+			false,
+		);
 	});
 
 	test("the Unmatched filter lists exactly the two fixture strays", async ({
@@ -83,13 +92,15 @@ describe("receipts", { tags: ["receipts"] }, () => {
 				timeout: 15_000,
 			})
 			.toEqual(["ACME", "INV 1O17"]);
-		expect(await cellTexts(rows, STATUS)).toEqual(["Unmatched", "Unmatched"]);
+		for (const status of await cellTexts(rows, STATUS)) {
+			expect(status.trim()).toMatch(/^Unmatched\b/);
+		}
 		for (const network of await cellTexts(rows, NETWORK)) {
 			expect(network.trim()).toMatch(/m-?pesa/i);
 		}
 	});
 
-	test("the ACME receipt opens on its unmatched note", async ({
+	test("the ACME receipt opens on its unmatched banner and resolve card", async ({
 		app,
 		screen,
 		browser,
@@ -102,12 +113,33 @@ describe("receipts", { tags: ["receipts"] }, () => {
 		await row.getByRole("cell").nth(1).getByRole("link").tap();
 
 		await expect(browser).toHaveURL(/\/receipts\/[0-9a-f-]{36}$/);
-		await expect(screen.getByRole("heading", "Matched to")).toBeVisible({
+		await expect(screen.getByRole("heading", "Resolve receipt")).toBeVisible({
 			timeout: 15_000,
 		});
 		await expect(
-			screen.getByText("No invoice or payment intent claims this receipt."),
+			screen.getByText(/Resolving a receipt cannot be undone/i),
 		).toBeVisible();
+	});
+
+	test("a review receipt with a claimed payer reads Claimed, not proven and shows its shortfall", async ({
+		app,
+		screen,
+		browser,
+	}) => {
+		await app.open(`/receipts?match=needs_review${pairingFragment()}`);
+		const row = screen
+			.getByRole("table", "Receipts")
+			.getByRole("row", /\bUSD-REVIEW-770\b/);
+		await expect(row).toBeVisible({ timeout: 15_000 });
+		await row.getByRole("cell").nth(1).getByRole("link").tap();
+
+		await expect(browser).toHaveURL(/\/receipts\/[0-9a-f-]{36}$/);
+		await expect(
+			screen.getByRole("heading", /Hinting attempts \(1\)/),
+		).toBeVisible({ timeout: 15_000 });
+		const hinting = screen.getByTestId("receipt-hinting-attempts");
+		await expect(hinting.getByText("Claimed, not proven")).toBeVisible();
+		await expect(hinting.getByText(/Short by 0\.05 USDC/)).toBeVisible();
 	});
 
 	test("searching INV-1082 lists its matched receipt, linked to that invoice", async ({

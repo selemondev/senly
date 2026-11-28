@@ -77,7 +77,25 @@ export const paymentReceiptMachine = setup({
 			},
 		},
 		[PaymentReceiptStatus.SETTLED]: { type: "final" },
-		[PaymentReceiptStatus.NEEDS_REVIEW]: {},
+		[PaymentReceiptStatus.NEEDS_REVIEW]: {
+			on: {
+				HOLD: {
+					target: PaymentReceiptStatus.HELD,
+					description:
+						"a reviewed short payment bound to a live attempt is held while waiting for the remainder",
+				},
+				IGNORE: {
+					target: PaymentReceiptStatus.IGNORED,
+					description:
+						"a reviewed receipt is explicitly ignored by an operator",
+				},
+				SETTLE: {
+					target: PaymentReceiptStatus.SETTLED,
+					description:
+						"a reviewed receipt is applied to an attempt or credited to a customer balance",
+				},
+			},
+		},
 		[PaymentReceiptStatus.UNMATCHED]: {
 			on: {
 				HOLD: {

@@ -99,7 +99,8 @@ const MaskedNote = (): ReactElement => (
 
 const PayerCell = ({ receipt }: { receipt: ReceiptSummary }): ReactElement => {
 	const masked = receipt.payerPhoneMasked ? <MaskedNote /> : null;
-	const identifier = receipt.payer?.display ?? receipt.payerPhone;
+	const identifier =
+		receipt.payerIdentifier ?? receipt.payer?.display ?? receipt.payerPhone;
 	const hasIdentifier = identifier !== "";
 	if (receipt.payerName === null && !hasIdentifier) return <EmptyCell />;
 	return (
@@ -108,7 +109,7 @@ const PayerCell = ({ receipt }: { receipt: ReceiptSummary }): ReactElement => {
 				<span className="domain-cell__clip">{receipt.payerName}</span>
 			)}
 			{hasIdentifier ? (
-				<span className="domain-cell__clip" translate="no">
+				<span className="domain-cell__clip" translate="no" title={identifier}>
 					{identifier}
 				</span>
 			) : null}
@@ -116,6 +117,13 @@ const PayerCell = ({ receipt }: { receipt: ReceiptSummary }): ReactElement => {
 		</span>
 	);
 };
+
+const SCREENING_TONES = {
+	clear: "positive",
+	flagged: "warning",
+	blocked: "negative",
+	unknown: "neutral",
+} as const;
 
 const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 	idColumn((receipt) => receipt.id),
@@ -202,6 +210,22 @@ const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 				<EmptyCell />
 			) : (
 				<span>{receiptReviewReasonLabel(receipt.reviewReason)}</span>
+			),
+	},
+	{
+		id: "screening",
+		header: "Screening",
+		kind: "status",
+		priority: 3,
+		cell: (receipt) =>
+			receipt.screening === null ? (
+				<EmptyCell />
+			) : (
+				<StatusBadge
+					tone={SCREENING_TONES[receipt.screening.status] ?? "neutral"}
+				>
+					{receiptReviewReasonLabel(receipt.screening.status)}
+				</StatusBadge>
 			),
 	},
 	{
@@ -332,10 +356,17 @@ export const ReceiptsListPage = (): ReactElement => {
 			value: RECEIPT_MATCH_LABELS[search.match],
 		});
 	}
+	if (search.review_reason !== undefined) {
+		filters.push({
+			kind: "value",
+			label: "review reason",
+			value: receiptReviewReasonLabel(search.review_reason),
+		});
+	}
 	const filtered = emptyFilterCopy("receipts", filters);
 	const clearFilters = (): void => {
 		box.clear();
-		setSearch({ match: undefined, ...firstPage });
+		setSearch({ match: undefined, review_reason: undefined, ...firstPage });
 	};
 
 	return (
@@ -417,6 +448,23 @@ export const ReceiptsListPage = (): ReactElement => {
 							}
 						>
 							Unmatched
+						</Button>
+						<Button
+							variant={
+								search.review_reason === "low_value" ? "secondary" : "outline"
+							}
+							aria-pressed={search.review_reason === "low_value"}
+							onClick={() =>
+								setSearch({
+									review_reason:
+										search.review_reason === "low_value"
+											? undefined
+											: "low_value",
+									...firstPage,
+								})
+							}
+						>
+							Low value
 						</Button>
 						<Button
 							variant="ghost"

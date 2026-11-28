@@ -1,4 +1,4 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, IdempotencyKeyRequiredError } from "@senly/errors";
 import { AuditAction, AuditActor } from "@senly/shared";
 
 import {
@@ -27,19 +27,39 @@ import { getDurationMs } from "@/core/api/utils/request-timing";
 import { runWithTransaction } from "@/core/context";
 import { realClock, runWithClock } from "@/core/context/clock";
 import { runCustomerBalanceEffects } from "@/core/customer-balance";
+import { getAdapterOperations } from "@/core/db/hooks";
+import { stripPrefix } from "@/core/db/utils";
+import {
+	claimIdempotencyRecord,
+	completeIdempotencyRecord,
+	idempotencyRequestHashes,
+	readIdempotencyKey,
+	settleIdempotencyFailure,
+} from "@/core/idempotency";
 import {
 	creditPaymentReceipt as creditReceiptToBalance,
-	findPaymentReceipt,
+	describePaymentReceipt,
 	listPaymentReceipts as readPaymentReceipts,
 } from "@/core/payments/credit-payment-receipt";
 import { paymentLineOptionsFor } from "@/core/payments/payment-line";
+import { reassignPaymentReceiptCredit as reassignReceiptCredit } from "@/core/payments/reassign-credit";
+import {
+	asReceiptReviewSource,
+	readPaymentReceiptReviewContext,
+} from "@/core/payments/receipt-review";
+import { resolvePaymentReceipt as resolveReceipt } from "@/core/payments/resolve-payment-receipt";
 import type {
 	PaymentReceiptCreditRequest,
 	PaymentReceiptListRequest,
+	PaymentReceiptReassignCreditRequest,
+	PaymentReceiptResolveRequest,
+	PaymentReceiptResponse,
 } from "@/core/schemas";
 import {
 	paymentReceiptCreditRequestSchema,
 	paymentReceiptListRequestSchema,
+	paymentReceiptReassignCreditRequestSchema,
+	paymentReceiptResolveRequestSchema,
 	paymentReceiptRetrieveRequestSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -153,9 +173,152 @@ const paymentReceiptOpenApiSchema: BetterCallOpenAPISchema = {
 		},
 		status: {
 			type: "string",
-			enum: ["matched", "credited", "unmatched", "unverified"],
+			enum: [
+				"matched",
+				"credited",
+				"unmatched",
+				"unverified",
+				"held",
+				"needs_review",
+				"ignored",
+				"dropped",
+			],
 			description:
-				"matched: paid an invoice. credited: added to a customer balance. unmatched: names no invoice and waits to be credited. unverified: not yet confirmed with Safaricom.",
+				"matched: paid an invoice. credited: added to a customer balance. unmatched: names no invoice and waits to be resolved. unverified: not yet confirmed with the provider. held: part payment awaiting remainder. needs_review: flagged for operator review. ignored: resolved as ignored. dropped: unconfirmed and dropped.",
+		},
+		lifecycle_status: {
+			type: "string",
+			enum: [
+				"DETECTED",
+				"FINAL",
+				"HELD",
+				"SETTLED",
+				"NEEDS_REVIEW",
+				"UNMATCHED",
+				"IGNORED",
+				"DROPPED",
+			],
+			description: "Underlying receipt lifecycle state",
+		},
+		currency: {
+			type: "string",
+			description: "Three-letter ISO currency code",
+		},
+		network: {
+			type: "string",
+			description: "Payment network identifier",
+		},
+		asset_id: {
+			type: "string",
+			description: "Asset identifier on the network",
+		},
+		asset_amount: {
+			type: "string",
+			description: "Amount received in asset base units",
+		},
+		payer_identifier: {
+			type: "string",
+			nullable: true,
+			description: "Full sender identifier recorded on the receipt",
+		},
+		review_reason: {
+			type: "string",
+			nullable: true,
+			description: "Reason this receipt requires operator review, if any",
+		},
+		screening: {
+			type: "object",
+			nullable: true,
+			properties: {
+				status: {
+					type: "string",
+					enum: ["clear", "flagged", "blocked", "unknown"],
+				},
+				reason: { type: "string", nullable: true },
+				provider: { type: "string", nullable: true },
+				checked_at: { type: "integer", nullable: true },
+			},
+			required: ["status", "reason", "provider", "checked_at"],
+		},
+		resolution: {
+			type: "object",
+			nullable: true,
+			properties: {
+				action: {
+					type: "string",
+					enum: ["apply_to_attempt", "credit_customer", "ignore"],
+				},
+				actor: { type: "string" },
+				note: { type: "string" },
+				resolved_at: { type: "integer" },
+				payment_attempt_id: { type: "string", nullable: true },
+				customer_id: { type: "string", nullable: true },
+				override_screening: { type: "boolean" },
+				confirm_competing_hints: { type: "boolean" },
+				transfer_predates_attempt: { type: "boolean" },
+			},
+			required: [
+				"action",
+				"actor",
+				"note",
+				"resolved_at",
+				"payment_attempt_id",
+				"customer_id",
+			],
+		},
+		hinting_attempts: {
+			type: "array",
+			description:
+				"Payment attempts whose buyer-submitted hint reference matches this receipt",
+			items: {
+				type: "object",
+				properties: {
+					attempt_id: { type: "string" },
+					payment_intent_id: { type: "string" },
+					customer_id: { type: "string", nullable: true },
+					invoice_id: { type: "string", nullable: true },
+					status: { type: "string" },
+					flow: { type: "string" },
+					amount: { type: "integer" },
+					currency: { type: "string" },
+					asset_id: { type: "string" },
+					asset_symbol: { type: "string" },
+					asset_decimals: { type: "integer" },
+					asset_amount: { type: "string" },
+					asset_amount_received: { type: "string" },
+					shortfall_base_units: { type: "string" },
+					shortfall_display: { type: "string", nullable: true },
+					hint_reference: { type: "string", nullable: true },
+					payer_identifier: { type: "string", nullable: true },
+					payer_matches_sender: { type: "string", enum: ["claimed", "none"] },
+					predates_attempt: { type: "boolean" },
+					created_at: { type: "integer" },
+					expires_at: { type: "integer", nullable: true },
+				},
+			},
+		},
+		suggested_matches: {
+			type: "object",
+			description: "Candidate late and short payment attempts for review",
+			properties: {
+				late: { type: "array", items: { type: "object" } },
+				short: { type: "array", items: { type: "object" } },
+			},
+		},
+		remainder: {
+			type: "object",
+			nullable: true,
+			properties: {
+				attempt_id: { type: "string" },
+				amount: { type: "string" },
+				offset: { type: "string" },
+				match_key: { type: "string" },
+			},
+		},
+		correction_refund_id: {
+			type: "string",
+			nullable: true,
+			description: "Resolution correction refund ID when credit was reassigned",
 		},
 		invoice_id: {
 			type: "string",
@@ -262,9 +425,25 @@ export const listPaymentReceipts = (rateLimiter: RateLimiters) =>
 							required: false,
 							schema: {
 								type: "string",
-								enum: ["matched", "credited", "unmatched", "unverified"],
+								enum: [
+									"matched",
+									"credited",
+									"unmatched",
+									"unverified",
+									"held",
+									"needs_review",
+									"ignored",
+									"dropped",
+								],
 							},
 							description: "Only receipts with this status",
+						},
+						{
+							name: "review_reason",
+							in: "query",
+							required: false,
+							schema: { type: "string" },
+							description: "Only receipts with this review_reason",
 						},
 						{
 							name: "customer",
@@ -474,17 +653,33 @@ export const retrievePaymentReceipt = (rateLimiter: RateLimiters) =>
 			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			try {
-				const receipt = await findPaymentReceipt(ctx.context.adapter, id, {
-					networkDirectory: ctx.context.networkDirectory,
-					...paymentLineOptionsFor(ctx.context.paymentRegistry),
-				});
-				if (!receipt) {
+				const rawId = stripPrefix(id);
+				const row = await getAdapterOperations(ctx.context.adapter).findOne(
+					"payment_receipts",
+					[{ field: "id", value: rawId }],
+				);
+				if (!row) {
 					throw new ApiError(
 						`No payment receipt found with id: '${id}'`,
 						"PAYMENT_RECEIPT_NOT_FOUND",
 						404,
 					);
 				}
+				const [described, review] = await Promise.all([
+					describePaymentReceipt(ctx.context.adapter, row, {
+						networkDirectory: ctx.context.networkDirectory,
+						...paymentLineOptionsFor(ctx.context.paymentRegistry),
+					}),
+					readPaymentReceiptReviewContext(
+						ctx.context.adapter,
+						asReceiptReviewSource(row),
+					),
+				]);
+				const receipt = {
+					...described,
+					hinting_attempts: review.hintingAttempts,
+					suggested_matches: review.suggestedMatches,
+				};
 
 				emitEvent(ctx.context, {
 					type: "payment_receipt.retrieved",
@@ -762,6 +957,620 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 					receiptId: id,
 				});
 				throw error;
+			}
+		},
+	);
+
+export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/payment_receipts/:id/resolve",
+		{
+			method: "POST",
+			operationId: "resolvePaymentReceipt",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: paymentReceiptRetrieveRequestSchema,
+			body: paymentReceiptResolveRequestSchema,
+			metadata: {
+				$Infer: {
+					// SAFETY: better-call $Infer marker is never read at runtime and carries only the body request type.
+					body: {} as PaymentReceiptResolveRequest,
+				},
+				openapi: openapi({
+					summary: "Resolve a payment receipt",
+					tags: ["Payment Receipts"],
+					description:
+						"Resolve an UNMATCHED or NEEDS_REVIEW payment receipt by applying it to an attempt, crediting a customer balance, or ignoring it. Requires an Idempotency-Key header. A retry with the same key and body returns the first response with no second effect.",
+					parameters: [receiptIdParameter],
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									properties: {
+										actor: {
+											type: "string",
+											minLength: 3,
+											maxLength: 64,
+											description:
+												"Operator identifier (3-64 characters, cannot start with 'studio:')",
+										},
+										action: {
+											type: "string",
+											enum: ["apply_to_attempt", "credit_customer", "ignore"],
+											description: "Resolution action to apply",
+										},
+										note: {
+											type: "string",
+											minLength: 1,
+											maxLength: 1000,
+											description: "Required operator audit note",
+										},
+										payment_attempt: {
+											type: "string",
+											description:
+												"Target payment attempt ID (required when action is apply_to_attempt)",
+										},
+										customer: {
+											type: "string",
+											description:
+												"Target customer ID (required when action is credit_customer)",
+										},
+										apply_to_invoice: {
+											type: "string",
+											description:
+												"Optional OPEN or UNCOLLECTIBLE invoice of that customer when action is credit_customer",
+										},
+										override_screening: {
+											type: "boolean",
+											description:
+												"Required to resolve a receipt that failed screening",
+										},
+										confirm_competing_hints: {
+											type: "boolean",
+											description:
+												"Required when two or more payment attempts hint at this receipt",
+										},
+										transfer_predates_attempt: {
+											type: "boolean",
+											description:
+												"Required when applying a transfer that occurred before the target attempt was created",
+										},
+									},
+									required: ["actor", "action", "note"],
+								},
+								example: {
+									actor: "ops@example.com",
+									action: "apply_to_attempt",
+									note: "Exchange deducted transfer fee; hold partial transfer and await remainder",
+									payment_attempt: "pat_01923f3a-7c2e-7000-8000-000000000072",
+								},
+							},
+						},
+					},
+					responses: {
+						"200": {
+							description: "Payment receipt resolved",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: paymentReceiptOpenApiSchema,
+									example: paymentReceiptExample,
+								},
+							},
+						},
+						"400": {
+							description:
+								"Invalid request body, missing note/actor, or missing/invalid Idempotency-Key",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"INVALID_JSON",
+											"INVALID_FIELD_TYPE",
+											"VALIDATION_ERROR",
+											"IDEMPOTENCY_KEY_REQUIRED",
+											"IDEMPOTENCY_KEY_TOO_LONG",
+											"INVOICE_CUSTOMER_MISMATCH",
+										],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description:
+								"Payment receipt, payment attempt, customer or invoice not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_RECEIPT_NOT_FOUND",
+										"PAYMENT_ATTEMPT_NOT_FOUND",
+										"CUSTOMER_NOT_FOUND",
+										"INVOICE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"Receipt is not reviewable, safety confirmation flag is missing, target attempt is not applicable, or idempotency conflict",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_RECEIPT_NOT_REVIEWABLE",
+										"PAYMENT_RECEIPT_COMPETING_HINTS",
+										"PAYMENT_RECEIPT_SCREENING_BLOCKED",
+										"PAYMENT_RECEIPT_PREDATES_ATTEMPT",
+										"PAYMENT_ATTEMPT_NOT_APPLICABLE",
+										"INVOICE_NOT_OPEN",
+										"INVOICE_PAYMENT_IN_PROGRESS",
+										"IDEMPOTENCY_IN_PROGRESS",
+										"IDEMPOTENCY_OWNERSHIP_LOST",
+										"IDEMPOTENCY_RECORD_EXPIRED",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
+						"422": {
+							description: "Idempotency key reused with a different request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_KEY_REUSE",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": transactionalInternalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = realClock.now().getTime();
+			const { id } = ctx.params;
+			const body = ctx.body;
+			const idempotencyScope = `payment_receipt.resolve:${id}`;
+			let claim: { recordId: string; lockToken: number } | null = null;
+
+			try {
+				const idempotencyKey = readIdempotencyKey(ctx);
+				if (!idempotencyKey) {
+					throw new IdempotencyKeyRequiredError(idempotencyScope);
+				}
+
+				const requestHashes = idempotencyRequestHashes({
+					receipt_id: id,
+					actor: body.actor,
+					action: body.action,
+					note: body.note,
+					payment_attempt: body.payment_attempt ?? null,
+					customer: body.customer ?? null,
+					apply_to_invoice: body.apply_to_invoice ?? null,
+					override_screening: body.override_screening ?? false,
+					confirm_competing_hints: body.confirm_competing_hints ?? false,
+					transfer_predates_attempt: body.transfer_predates_attempt ?? false,
+				});
+
+				const idempotency = await claimIdempotencyRecord(ctx.context, {
+					scope: idempotencyScope,
+					key: idempotencyKey,
+					...requestHashes,
+				});
+
+				if (idempotency.kind === "replay") {
+					// SAFETY: idempotency records for payment_receipt.resolve store serialized PaymentReceiptResponse payloads.
+					return ctx.json(idempotency.response as PaymentReceiptResponse, {
+						status: idempotency.responseStatus ?? 200,
+					});
+				}
+				const acquired = {
+					recordId: idempotency.recordId,
+					lockToken: idempotency.lockToken,
+				};
+				claim = acquired;
+
+				let clockId: string | null = null;
+				if (body.customer) {
+					const customer = await ctx.context.internalAdapter.findCustomerById(
+						body.customer,
+					);
+					clockId = customer?.test_clock_id ?? null;
+				} else if (body.payment_attempt) {
+					const attempt = await ctx.context.internalAdapter.findPaymentAttempt(
+						body.payment_attempt,
+					);
+					if (attempt) {
+						const intent =
+							await ctx.context.internalAdapter.findPaymentIntentById(
+								attempt.payment_intent_id,
+							);
+						clockId = intent?.test_clock_id ?? null;
+					}
+				}
+
+				return await runWithClock(
+					await resolveRowClock(ctx.context.internalAdapter, clockId),
+					async () => {
+						const resolved = await runWithTransaction(
+							ctx.context.adapter,
+							async () => {
+								const result = await resolveReceipt(
+									ctx.context,
+									{
+										receiptId: id,
+										actor: body.actor,
+										action: body.action,
+										note: body.note,
+										paymentAttemptId: body.payment_attempt,
+										customerId: body.customer,
+										applyToInvoiceId: body.apply_to_invoice,
+										overrideScreening: body.override_screening,
+										confirmCompetingHints: body.confirm_competing_hints,
+										transferPredatesAttempt: body.transfer_predates_attempt,
+									},
+									{
+										ipAddress: getAuditIpAddress(
+											ctx.request,
+											ctx.context.options,
+										),
+										userAgent:
+											ctx.request?.headers.get("user-agent") ?? undefined,
+									},
+								);
+
+								await completeIdempotencyRecord(ctx.context, {
+									recordId: acquired.recordId,
+									lockToken: acquired.lockToken,
+									responseBody: result.receipt,
+									responseStatus: 200,
+								});
+								return result;
+							},
+							{ requireTransaction: true },
+						);
+						claim = null;
+
+						await runPostCommitEffects(ctx, {
+							event: null,
+							scope: "payment_receipt.resolve",
+							task: async () => {
+								await runCustomerBalanceEffects(ctx.context, {
+									events: resolved.events,
+									applications: resolved.application
+										? [resolved.application]
+										: [],
+								});
+								emitEvent(ctx.context, {
+									type: "payment_receipt.resolved",
+									data: buildEventData({
+										domain: "payment_receipt",
+										action: "resolved",
+										resource: resolved.receipt,
+										request: getReceiptRequestMeta(
+											ctx,
+											"/payment_receipts/:id/resolve",
+											startedAt,
+											200,
+										),
+										details: {
+											action: body.action,
+											actor: body.actor,
+										},
+									}),
+								});
+							},
+						});
+
+						return ctx.json(resolved.receipt, { status: 200 });
+					},
+				);
+			} catch (error) {
+				let thrown = error;
+				if (claim) {
+					thrown = await settleIdempotencyFailure(ctx.context, {
+						recordId: claim.recordId,
+						lockToken: claim.lockToken,
+						error,
+						requestId: ctx.context.requestId,
+					});
+				}
+				emitReceiptFailure(ctx, {
+					action: "resolve_failed",
+					route: "/payment_receipts/:id/resolve",
+					startedAt,
+					error: thrown,
+					receiptId: id,
+				});
+				throw thrown;
+			}
+		},
+	);
+
+export const reassignPaymentReceiptCredit = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/payment_receipts/:id/reassign_credit",
+		{
+			method: "POST",
+			operationId: "reassignPaymentReceiptCredit",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: paymentReceiptRetrieveRequestSchema,
+			body: paymentReceiptReassignCreditRequestSchema,
+			metadata: {
+				$Infer: {
+					// SAFETY: better-call $Infer marker is never read at runtime and carries only the body request type.
+					body: {} as PaymentReceiptReassignCreditRequest,
+				},
+				openapi: openapi({
+					summary: "Reassign a credited payment receipt",
+					tags: ["Payment Receipts"],
+					description:
+						"Move a settled balance-funded receipt credit from its current customer to another customer, posting a resolution correction refund and new allocation so reconciliation reports zero difference. Requires an Idempotency-Key header.",
+					parameters: [receiptIdParameter],
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									properties: {
+										actor: {
+											type: "string",
+											minLength: 3,
+											maxLength: 64,
+											description:
+												"Operator identifier (3-64 characters, cannot start with 'studio:')",
+										},
+										note: {
+											type: "string",
+											minLength: 1,
+											maxLength: 1000,
+											description: "Required operator audit note",
+										},
+										customer: {
+											type: "string",
+											description: "Target customer ID receiving the credit",
+										},
+									},
+									required: ["actor", "note", "customer"],
+								},
+								example: {
+									actor: "ops@example.com",
+									note: "Credited wrong customer account reference",
+									customer: "cus_01923f3a-7c2e-7000-8000-000000000002",
+								},
+							},
+						},
+					},
+					responses: {
+						"200": {
+							description: "Payment receipt credit reassigned",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: paymentReceiptOpenApiSchema,
+									example: paymentReceiptExample,
+								},
+							},
+						},
+						"400": {
+							description:
+								"Invalid request body, same customer, or missing/invalid Idempotency-Key",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"INVALID_JSON",
+											"INVALID_FIELD_TYPE",
+											"VALIDATION_ERROR",
+											"IDEMPOTENCY_KEY_REQUIRED",
+											"IDEMPOTENCY_KEY_TOO_LONG",
+											"PAYMENT_RECEIPT_SAME_CUSTOMER",
+										],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Payment receipt or target customer not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_RECEIPT_NOT_FOUND",
+										"CUSTOMER_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"Receipt is not settled, not balance-funded, source balance is insufficient, or idempotency conflict",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_RECEIPT_NOT_SETTLED",
+										"PAYMENT_RECEIPT_NOT_BALANCE_FUNDED",
+										"CUSTOMER_BALANCE_INSUFFICIENT",
+										"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+										"IDEMPOTENCY_IN_PROGRESS",
+										"IDEMPOTENCY_OWNERSHIP_LOST",
+										"IDEMPOTENCY_RECORD_EXPIRED",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
+						"422": {
+							description: "Idempotency key reused with a different request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_KEY_REUSE",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": transactionalInternalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = realClock.now().getTime();
+			const { id } = ctx.params;
+			const { actor, note, customer: customerId } = ctx.body;
+			const idempotencyScope = `payment_receipt.reassign_credit:${id}`;
+			let claim: { recordId: string; lockToken: number } | null = null;
+
+			try {
+				const idempotencyKey = readIdempotencyKey(ctx);
+				if (!idempotencyKey) {
+					throw new IdempotencyKeyRequiredError(idempotencyScope);
+				}
+
+				const requestHashes = idempotencyRequestHashes({
+					receipt_id: id,
+					actor,
+					note,
+					customer: customerId,
+				});
+
+				const idempotency = await claimIdempotencyRecord(ctx.context, {
+					scope: idempotencyScope,
+					key: idempotencyKey,
+					...requestHashes,
+				});
+
+				if (idempotency.kind === "replay") {
+					// SAFETY: idempotency records for payment_receipt.resolve store serialized PaymentReceiptResponse payloads.
+					return ctx.json(idempotency.response as PaymentReceiptResponse, {
+						status: idempotency.responseStatus ?? 200,
+					});
+				}
+				const acquired = {
+					recordId: idempotency.recordId,
+					lockToken: idempotency.lockToken,
+				};
+				claim = acquired;
+
+				const targetCustomer =
+					await ctx.context.internalAdapter.findCustomerById(customerId);
+				if (!targetCustomer || targetCustomer.deleted) {
+					throw new ApiError(
+						`No customer found with id: '${customerId}'`,
+						"CUSTOMER_NOT_FOUND",
+						404,
+					);
+				}
+
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						targetCustomer.test_clock_id,
+					),
+					async () => {
+						const result = await runWithTransaction(
+							ctx.context.adapter,
+							async () => {
+								const reassigned = await reassignReceiptCredit(
+									ctx.context.internalAdapter,
+									ctx.context.adapter,
+									{
+										receiptId: id,
+										customerId,
+										actor,
+										note,
+										idempotencyKey,
+									},
+									{
+										apiVersion: ctx.context.version,
+										requestId: ctx.context.requestId,
+										paymentRegistry: ctx.context.paymentRegistry,
+									},
+								);
+								const responseBody = {
+									...reassigned.receipt,
+									correction_refund_id: reassigned.correctionRefund.id,
+								};
+								await completeIdempotencyRecord(ctx.context, {
+									recordId: acquired.recordId,
+									lockToken: acquired.lockToken,
+									responseBody,
+									responseStatus: 200,
+								});
+								return { ...reassigned, responseBody };
+							},
+							{ requireTransaction: true },
+						);
+						claim = null;
+
+						await runPostCommitEffects(ctx, {
+							event: null,
+							scope: "payment_receipt.reassign_credit",
+							task: async () => {
+								await runCustomerBalanceEffects(ctx.context, {
+									events: result.events,
+									applications: [],
+								});
+								emitEvent(ctx.context, {
+									type: "payment_receipt.credit_reassigned",
+									data: buildEventData({
+										domain: "payment_receipt",
+										action: "credit_reassigned",
+										resource: result.responseBody,
+										request: getReceiptRequestMeta(
+											ctx,
+											"/payment_receipts/:id/reassign_credit",
+											startedAt,
+											200,
+										),
+										details: {
+											actor,
+											correction_refund_id: result.correctionRefund.id,
+										},
+									}),
+								});
+							},
+						});
+
+						return ctx.json(result.responseBody, { status: 200 });
+					},
+				);
+			} catch (error) {
+				let thrown = error;
+				if (claim) {
+					thrown = await settleIdempotencyFailure(ctx.context, {
+						recordId: claim.recordId,
+						lockToken: claim.lockToken,
+						error,
+						requestId: ctx.context.requestId,
+					});
+				}
+				emitReceiptFailure(ctx, {
+					action: "reassign_credit_failed",
+					route: "/payment_receipts/:id/reassign_credit",
+					startedAt,
+					error: thrown,
+					receiptId: id,
+				});
+				throw thrown;
 			}
 		},
 	);
