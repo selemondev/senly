@@ -5,6 +5,8 @@ import { createStablecoinTwin, type StablecoinTwinTransfer } from "../twin";
 import {
 	canonicalEvmAddress,
 	canonicalEvmTransaction,
+	evmAddressBody,
+	evmDestinationProblem,
 	evmSimulatedAccount,
 } from "./address";
 import { EVM_PROVIDER_ID } from "./settings";
@@ -25,6 +27,8 @@ export const createEvmTwin = (
 		networks: input.networks ?? EVM_NETWORKS,
 		simulatedAccount: evmSimulatedAccount,
 		canonicalAddress: (_network, value) => canonicalEvmAddress(value),
+		addressBody: (_network, canonical) => evmAddressBody(canonical),
+		destinationProblem: (_network, value) => evmDestinationProblem(value),
 		canonicalTransaction: (_network, value) => canonicalEvmTransaction(value),
 		seed: input.seed,
 		initialHeight: input.initialHeight,

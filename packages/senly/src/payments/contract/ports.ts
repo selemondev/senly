@@ -99,6 +99,24 @@ export type LookupResult =
 	| { status: "failed"; providerCode: string }
 	| { status: "not_found" };
 
+export type RefundDestinationRefusal =
+	| "invalid"
+	| "checksum"
+	| "zero_address"
+	| "token_contract"
+	| "receiving_account"
+	| "look_alike";
+
+export type RefundDestinationCheck =
+	| { kind: "accepted"; address: string; matchesPayer: boolean }
+	| { kind: "refused"; reason: RefundDestinationRefusal };
+
+export interface RefundDestinationInput {
+	network: string;
+	destination: string;
+	payer: string | null;
+}
+
 export interface CollectPort {
 	normalizePayer: (network: string, value: string) => string | null;
 	normalizeTransaction?: (network: string, value: string) => string | null;
@@ -106,6 +124,7 @@ export interface CollectPort {
 	send?: (input: SendInput, signal: AbortSignal) => Promise<SendResult>;
 	query?: (input: QueryInput, signal: AbortSignal) => Promise<ProviderResult>;
 	lookup: (input: LookupInput, signal: AbortSignal) => Promise<LookupResult>;
+	refundDestination?: (input: RefundDestinationInput) => RefundDestinationCheck;
 }
 
 export interface InboundRequest {

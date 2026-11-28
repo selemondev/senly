@@ -33,6 +33,8 @@ export interface StablecoinTwinInput {
 	readonly networks: readonly StablecoinRegistryNetwork[];
 	readonly simulatedAccount: (seed: Uint8Array) => string;
 	readonly canonicalAddress: (network: string, value: string) => string | null;
+	readonly addressBody: ChainFamily["addressBody"];
+	readonly destinationProblem: ChainFamily["destinationProblem"];
 	readonly canonicalTransaction: (
 		network: string,
 		value: string,
@@ -100,6 +102,8 @@ export const createStablecoinTwin = (
 				sources: item.sources,
 			})),
 		canonicalAddress: input.canonicalAddress,
+		addressBody: input.addressBody,
+		destinationProblem: input.destinationProblem,
 		canonicalTransaction: input.canonicalTransaction,
 		simulatedAccount: input.simulatedAccount,
 		describePayment:

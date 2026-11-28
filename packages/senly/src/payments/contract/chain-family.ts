@@ -1,4 +1,8 @@
-import type { DoctorResult, NextActionBody } from "./ports";
+import type {
+	DoctorResult,
+	NextActionBody,
+	RefundDestinationRefusal,
+} from "./ports";
 
 export type NetworkId = string;
 
@@ -34,6 +38,14 @@ export interface ChainFamily {
 	family: string;
 	networks(): readonly ConfiguredNetwork[];
 	canonicalAddress(network: NetworkId, value: string): string | null;
+	addressBody(network: NetworkId, canonical: string): string;
+	destinationProblem(
+		network: NetworkId,
+		value: string,
+	): Extract<
+		RefundDestinationRefusal,
+		"invalid" | "checksum" | "zero_address"
+	> | null;
 	canonicalTransaction(network: NetworkId, value: string): string | null;
 	simulatedAccount(seed: Uint8Array): string;
 	reference?(entropy: Uint8Array): string;

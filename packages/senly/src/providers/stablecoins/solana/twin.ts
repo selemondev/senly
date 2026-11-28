@@ -5,6 +5,7 @@ import { createStablecoinTwin, type StablecoinTwinTransfer } from "../twin";
 import {
 	canonicalSolanaAddress,
 	canonicalSolanaTransaction,
+	solanaDestinationProblem,
 	solanaSimulatedAccount,
 } from "./address";
 import { SOLANA_PROVIDER_ID } from "./settings";
@@ -25,6 +26,8 @@ export const createSolanaTwin = (
 		networks: input.networks ?? SOLANA_NETWORKS,
 		simulatedAccount: solanaSimulatedAccount,
 		canonicalAddress: (_network, value) => canonicalSolanaAddress(value),
+		addressBody: (_network, canonical) => canonical,
+		destinationProblem: (_network, value) => solanaDestinationProblem(value),
 		canonicalTransaction: (_network, value) =>
 			canonicalSolanaTransaction(value),
 		seed: input.seed,

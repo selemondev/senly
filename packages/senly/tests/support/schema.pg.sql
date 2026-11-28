@@ -1418,6 +1418,8 @@ create table "refunds" (
   "transfer_status" "refund_transfer_status",
   "transfer_not_found_since" timestamp(6) with time zone,
   "transfer_checked_at" timestamp(6) with time zone,
+  "screening_result" varchar(32) collate pg_catalog.ucs_basic,
+  "screened_at" timestamp(6) with time zone,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "refunds_currency_check" check ("currency" ~ '^[A-Z]{3}$'),
@@ -1432,6 +1434,7 @@ create table "refunds" (
   constraint "senly_domain_96b66a32" check ("review_required_at" is null or (isfinite("review_required_at") and "review_required_at" >= '1000-01-01 00:00:00.000000+00' and "review_required_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_3a733ad1" check ("transfer_not_found_since" is null or (isfinite("transfer_not_found_since") and "transfer_not_found_since" >= '1000-01-01 00:00:00.000000+00' and "transfer_not_found_since" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_65c94311" check ("transfer_checked_at" is null or (isfinite("transfer_checked_at") and "transfer_checked_at" >= '1000-01-01 00:00:00.000000+00' and "transfer_checked_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_678fd905" check ("screened_at" is null or (isfinite("screened_at") and "screened_at" >= '1000-01-01 00:00:00.000000+00' and "screened_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_d50eeb96" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_c9d793e7" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
 );

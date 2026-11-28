@@ -36,6 +36,17 @@ export const canonicalEvmAddress = (value: string): string | null => {
 	return trimmed.toLowerCase();
 };
 
+export const evmAddressBody = (canonical: string): string => canonical.slice(2);
+
+export const evmDestinationProblem = (
+	value: string,
+): "invalid" | "checksum" | "zero_address" | null => {
+	const trimmed = value.trim();
+	if (!EVM_HEX_ADDRESS.test(trimmed)) return "invalid";
+	if (trimmed.toLowerCase() === ZERO_ADDRESS) return "zero_address";
+	return trimmed === toEip55Address(trimmed) ? null : "checksum";
+};
+
 export const canonicalEvmTransaction = (value: string): string | null => {
 	const trimmed = value.trim();
 	return EVM_TX_HASH.test(trimmed) ? trimmed.toLowerCase() : null;

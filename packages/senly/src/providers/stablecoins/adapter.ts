@@ -19,6 +19,7 @@ import type {
 	StreamHead,
 	TransferFact,
 } from "@/core/payments/contract";
+import { isLookAlikeAddress } from "@/core/payments/look-alike-address";
 import {
 	STABLECOIN_OBSERVE_ACTIVE_EVERY_MS,
 	STABLECOIN_OBSERVE_IDLE_EVERY_MS,
@@ -554,6 +555,42 @@ export const createChainAdapter = (
 			};
 		},
 		lookup,
+		refundDestination: ({ network, destination, payer }) => {
+			const configured = byId.get(network);
+			if (configured === undefined)
+				return { kind: "refused", reason: "invalid" };
+			const problem = family.destinationProblem(network, destination);
+			if (problem !== null) return { kind: "refused", reason: problem };
+			const address = family.canonicalAddress(network, destination);
+			if (address === null) return { kind: "refused", reason: "invalid" };
+			const canonical = (value: string) =>
+				family.canonicalAddress(network, value);
+			if (
+				configured.assets.some(
+					(asset) => canonical(asset.canonicalAddress) === address,
+				)
+			) {
+				return { kind: "refused", reason: "token_contract" };
+			}
+			if (canonical(configured.receivingAccount) === address) {
+				return { kind: "refused", reason: "receiving_account" };
+			}
+			const payerAddress = payer === null ? null : canonical(payer);
+			if (
+				payerAddress !== null &&
+				isLookAlikeAddress(
+					family.addressBody(network, address),
+					family.addressBody(network, payerAddress),
+				)
+			) {
+				return { kind: "refused", reason: "look_alike" };
+			}
+			return {
+				kind: "accepted",
+				address,
+				matchesPayer: payerAddress === address,
+			};
+		},
 	};
 
 	const observe: ObservePort = {
