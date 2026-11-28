@@ -209,15 +209,24 @@ function chainIdOf(value: string): string {
 	return Number.isSafeInteger(parsed) ? String(parsed) : raw;
 }
 
+const ERC20_ASSET_ID = /^eip155:(\d+)\/erc20:(0x[0-9a-fA-F]{40})$/;
+
+function tokenContract(network: WalletNetwork, assetId: string): Address {
+	const caip = ERC20_ASSET_ID.exec(assetId);
+	if (caip && caip[1] !== network.chainId)
+		throw new WalletConnectorError("wallet_unavailable");
+	return getAddress(caip?.[2] ?? assetId);
+}
+
 function transferCalldata(
 	network: WalletNetwork,
-	assetId: string,
+	token: Address,
 	to: string,
 	amount: string,
 ): Hex {
 	const args = [getAddress(to), BigInt(amount)] as const;
 	return NO_OUTPUT_TRANSFER_TOKENS.has(
-		`${network.chainId}:${assetId.toLowerCase()}`,
+		`${network.chainId}:${token.toLowerCase()}`,
 	)
 		? encodeFunctionData({
 				abi: NO_OUTPUT_TRANSFER_ABI,
@@ -470,9 +479,10 @@ export function evmWallets(
 		send: async ({ session, network, assetId, to, amount }, signal) => {
 			signal.throwIfAborted();
 			const current = linkFor(session);
-			const data = transferCalldata(network, assetId, to, amount);
 			let handed = false;
 			try {
+				const token = tokenContract(network, assetId);
+				const data = transferCalldata(network, token, to, amount);
 				if (current.kind === "walletconnect") {
 					const from = accountOnChain(current.session, network);
 					if (from === null)
@@ -482,7 +492,7 @@ export function evmWallets(
 						{
 							chain: caipChain(network),
 							method: "eth_sendTransaction",
-							params: [{ from, to: assetId, data }],
+							params: [{ from, to: token, data }],
 						},
 						signal,
 					);
@@ -496,9 +506,7 @@ export function evmWallets(
 					current.client.request(
 						{
 							method: "eth_sendTransaction",
-							params: [
-								{ from: current.account, to: getAddress(assetId), data },
-							],
+							params: [{ from: current.account, to: token, data }],
 						},
 						{ retryCount: 0 },
 					),

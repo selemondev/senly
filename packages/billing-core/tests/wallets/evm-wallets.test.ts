@@ -183,6 +183,14 @@ describe.skipIf(unavailable !== null)(
 		it.each([
 			["USDC", USDC.assetId],
 			["the USDT-style token with no transfer output", USDT.assetId],
+			[
+				"USDC by the server's CAIP-19 asset id",
+				`eip155:1/erc20:${USDC.assetId.toLowerCase()}`,
+			],
+			[
+				"the USDT-style token by the server's CAIP-19 asset id",
+				`eip155:1/erc20:${USDT.assetId.toLowerCase()}`,
+			],
 		])(
 			"completes connect, ensureNetwork and send for %s",
 			async (_label, assetId) => {
@@ -215,7 +223,9 @@ describe.skipIf(unavailable !== null)(
 					return mined;
 				});
 				expect(receipt.status).toBe("0x1");
-				expect(receipt.to.toLowerCase()).toBe(assetId.toLowerCase());
+				expect(receipt.to.toLowerCase()).toBe(
+					assetId.split(":").at(-1)?.toLowerCase(),
+				);
 				expect(receipt.logs[0]?.topics[0]).toBe(TRANSFER_TOPIC);
 				expect(wallet.sendRequests).toBe(1);
 				const sent = wallet.requests.find(
@@ -519,6 +529,60 @@ describe("evmWallets through WalletConnect", () => {
 		]);
 		expect(request?.params[0]?.data?.startsWith("0xa9059cbb")).toBe(true);
 	});
+
+	it("sends to the token contract named in the server's CAIP-19 asset id", async () => {
+		const { walletConnect, client, session } = await connected();
+		const asset = BASE.assets[0];
+		if (!asset) throw new Error("fixture asset missing");
+		const signal = new AbortController().signal;
+		await client.connector.ensureNetwork({ session, network: base }, signal);
+		await client.connector.send(
+			{
+				session,
+				network: base,
+				assetId: `eip155:8453/erc20:${asset.assetId.toLowerCase()}`,
+				to: SIMULATED_RECIPIENT,
+				amount: AMOUNT,
+			},
+			signal,
+		);
+		expect(walletConnect.requests.calls[0]?.args[0].params[0]?.to).toBe(
+			asset.assetId,
+		);
+	});
+
+	it.each([
+		[
+			"names another chain",
+			`eip155:1/erc20:${(BASE.assets[0]?.assetId ?? "").toLowerCase()}`,
+		],
+		[
+			"holds a malformed contract address",
+			"eip155:8453/erc20:0xnot-an-address",
+		],
+	])(
+		"rejects with wallet_unavailable and never asks the wallet when the asset id %s",
+		async (_label, assetId) => {
+			const { walletConnect, client, session } = await connected();
+			const signal = new AbortController().signal;
+			await client.connector.ensureNetwork({ session, network: base }, signal);
+			expect(
+				await rejection(
+					client.connector.send(
+						{
+							session,
+							network: base,
+							assetId,
+							to: SIMULATED_RECIPIENT,
+							amount: AMOUNT,
+						},
+						signal,
+					),
+				),
+			).toBe("wallet_unavailable");
+			expect(walletConnect.requests.calls).toHaveLength(0);
+		},
+	);
 
 	it("rejects ensureNetwork and send with network_not_supported when the session holds no account on the chain", async () => {
 		const { walletConnect, client, session } = await connected();

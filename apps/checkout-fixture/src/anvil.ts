@@ -56,7 +56,9 @@ export async function transferLanded(input: {
 	const recipient = input.to.slice(2).toLowerCase().padStart(64, "0");
 	return receipt.logs.some(
 		(log) =>
-			log.address.toLowerCase() === input.assetId.toLowerCase() &&
+			input.assetId
+				.toLowerCase()
+				.endsWith(`/erc20:${log.address.toLowerCase()}`) &&
 			log.topics[0] === TRANSFER_TOPIC &&
 			log.topics[2]?.slice(2).toLowerCase() === recipient &&
 			BigInt(log.data) === BigInt(input.amount),
