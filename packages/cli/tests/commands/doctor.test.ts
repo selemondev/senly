@@ -2056,6 +2056,7 @@ describe("doctor", () => {
 			mode: "live",
 			storedMode: "live",
 			currencies: ["USD"],
+			x402: { state: "unset", origin: null, reasons: [] },
 			providers: [
 				{
 					key: "evm",

@@ -33,6 +33,12 @@ const FIXES: Record<InvalidVariableCode, (variable: string) => string> = {
 		`Replace the shared public RPC host in ${variable} with a dedicated merchant RPC endpoint.`,
 	STABLECOIN_REFUND_SOURCES_INVALID: (variable) =>
 		`Set ${variable} to comma-separated EIP-55 checksummed addresses the merchant sends refunds from, or remove it.`,
+	X402_FACILITATOR_URL_INVALID: (variable) =>
+		`Set ${variable} to the facilitator's base URL, such as https://facilitator.example.com, with no user name, password, query or fragment. Put an access token in SENLY_X402_FACILITATOR_TOKEN.`,
+	X402_FACILITATOR_URL_NOT_HTTPS: (variable) =>
+		`Set ${variable} to an https:// URL. A live instance or NODE_ENV production accepts only an https facilitator.`,
+	X402_FACILITATOR_TOKEN_INVALID: (variable) =>
+		`Set ${variable} to the facilitator token exactly as issued: printable ASCII with no spaces, line breaks, smart quotes or invisible characters.`,
 };
 
 export const invalidVariable = (
