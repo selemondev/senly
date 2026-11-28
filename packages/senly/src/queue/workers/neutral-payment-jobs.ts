@@ -29,6 +29,7 @@ import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webh
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { settleCheckoutForCheckoutIntent } from "@/core/checkout/settle-paid-checkout";
 import { PROVIDER_CALL_SETTINGS } from "@/core/circuit-breaker/provider-call-policy";
 import { runWithTransaction } from "@/core/context";
 import {
@@ -38,6 +39,7 @@ import {
 	runWithClock,
 } from "@/core/context/clock";
 import {
+	applyBalanceToInvoice,
 	BALANCE_FUNDING_INTENT_KIND,
 	creditBalance,
 	lockCustomer,
@@ -49,7 +51,6 @@ import {
 } from "@/core/db/adapters/internal/responses/billing";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import { returnLateCheckoutPaymentForIntent } from "@/core/invoices/settle-invoice";
 import { fromBaseUnits, toBaseUnits } from "@/core/payments/asset-amount";
 import {
 	isLivePaymentAttempt,
@@ -1256,7 +1257,7 @@ const settleAttemptSuccess = async (
 			receiptId,
 			attemptId: attempt.id,
 		});
-		await returnLateCheckoutPaymentForIntent(
+		await settleCheckoutForCheckoutIntent(
 			context,
 			internalAdapter,
 			adapter,
@@ -1282,7 +1283,7 @@ const settleAttemptSuccess = async (
 			);
 		}
 	} else if (retrySucceededIntent && context.version && context.options) {
-		await returnLateCheckoutPaymentForIntent(
+		await settleCheckoutForCheckoutIntent(
 			context,
 			internalAdapter,
 			adapter,
@@ -1478,7 +1479,7 @@ const matchAndSettleVerifiedReceipt = async (
 			stripPrefix(receipt.payment_intent_id) === stripPrefix(existingTarget.id)
 		) {
 			if (context.version && context.options) {
-				await returnLateCheckoutPaymentForIntent(
+				await settleCheckoutForCheckoutIntent(
 					context,
 					internalAdapter,
 					adapter,
@@ -1773,7 +1774,7 @@ const matchAndSettleVerifiedReceipt = async (
 			attemptId: matchedAttempt?.id ?? null,
 			receiptAllocations,
 		});
-		await returnLateCheckoutPaymentForIntent(
+		await settleCheckoutForCheckoutIntent(
 			context,
 			internalAdapter,
 			adapter,
@@ -2538,6 +2539,23 @@ export const handleAttemptExpire = async (
 						);
 					}
 				}
+			}
+		}
+		if ((isLiveAtStart || attempt.status === "FAILED") && intent?.invoice_id) {
+			const application = await applyBalanceToInvoice(
+				internalAdapter,
+				deps.adapter,
+				{ invoiceId: intent.invoice_id, onPaymentInProgress: "skip" },
+				{
+					apiVersion: deps.apiVersion,
+					requestId: `attempt-expire:${attempt.id}`,
+				},
+			);
+			if (application.applied > 0 && context.version && context.options) {
+				await runCustomerBalanceEffects(context, {
+					events: application.events,
+					applications: [application],
+				});
 			}
 		}
 

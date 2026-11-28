@@ -247,6 +247,7 @@ describe.skipIf(skip !== null)(
 					stage: "awaiting_approval",
 					network: "mpesa",
 					reference: null,
+					pay_with_reference: null,
 				},
 			});
 			expect(JSON.stringify(paid.json)).not.toContain(SUCCESS_PHONE.slice(3));

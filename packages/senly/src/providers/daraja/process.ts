@@ -23,6 +23,7 @@ import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { checkInvoicePaymentAmount } from "@/core/invoices/partial-payments";
 import {
 	awaitsUnrecordedStkPrompt,
+	isLivePaymentAttempt,
 	readAttemptRound,
 	type AttemptRoundReader,
 } from "@/core/payments/attempts/attempt-rounds";
@@ -368,6 +369,32 @@ const evaluateC2BValidation = async (
 				accepted: false,
 				result_code: "C2B00012",
 			}),
+		};
+	}
+
+	for (const key of new Set([
+		callback.bill_ref_number,
+		callback.bill_ref_number.replace(/\s+/g, "").toUpperCase(),
+	])) {
+		const matchKey =
+			await context.internalAdapter.findHeldPaymentAttemptMatchKey(
+				DARAJA_PROVIDER_ID,
+				DARAJA_NETWORK_ID,
+				key,
+			);
+		if (!matchKey) continue;
+		const attempt = await context.internalAdapter.findPaymentAttempt(
+			matchKey.attempt_id,
+		);
+		return {
+			validation_enabled: true,
+			validation_response: buildC2BValidationResponse(
+				!attempt || !isLivePaymentAttempt(attempt)
+					? { accepted: false, result_code: "C2B00014" }
+					: callback.transaction_amount !== attempt.amount
+						? { accepted: false, result_code: "C2B00013" }
+						: { accepted: true },
+			),
 		};
 	}
 

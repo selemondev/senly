@@ -289,6 +289,11 @@ export const buyerStablecoinNetworkOptionSchema = z.object({
 export const buyerMobileMoneyNetworkOptionSchema = z.object({
 	id: z.string(),
 	name: z.string(),
+	pay_with_reference: z
+		.boolean()
+		.describe(
+			"True when the buyer can pay without a phone prompt, by sending the amount to an account with a one-off reference.",
+		),
 });
 
 export const buyerPaymentOptionSchema = z.discriminatedUnion("type", [
@@ -324,12 +329,37 @@ export const buyerPaymentOptionsResponseSchema = z.object({
 	options: z.array(buyerPaymentOptionSchema),
 });
 
+export const buyerPayWithReferenceViewSchema = z.object({
+	account: z
+		.string()
+		.describe("Account the buyer pays into, such as a paybill number."),
+	reference: z
+		.string()
+		.describe(
+			"Reference the buyer enters with the payment, such as the paybill account number.",
+		),
+	amount: z
+		.number()
+		.int()
+		.describe(
+			"Exact amount to pay, in the currency's minor units. Any other amount goes to review.",
+		),
+	currency: z.string(),
+	expires_at: z.string(),
+	server_time: z.string(),
+});
+
 export const buyerMobileMoneyAttemptViewSchema = z.object({
 	type: z.literal("mobile_money"),
 	id: z.string(),
 	stage: z.enum(["awaiting_approval", "succeeded", "failed", "expired"]),
 	network: z.string(),
 	reference: z.string().nullable(),
+	pay_with_reference: buyerPayWithReferenceViewSchema
+		.nullable()
+		.describe(
+			"Paybill instructions when the buyer chose to pay without a phone prompt, or null.",
+		),
 });
 
 export const buyerStablecoinAttemptViewSchema = z.object({

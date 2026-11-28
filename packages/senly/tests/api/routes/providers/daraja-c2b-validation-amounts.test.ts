@@ -31,9 +31,10 @@ const validation = (transAmount: string) => ({
 	LastName: "",
 });
 
-// SAFETY: processC2BValidation reads only findInvoiceByNumber, options.redis, options.invoices and secret.
+// SAFETY: processC2BValidation reads only findHeldPaymentAttemptMatchKey, findInvoiceByNumber, options.redis, options.invoices and secret.
 const context = {
 	internalAdapter: {
+		findHeldPaymentAttemptMatchKey: async () => null,
 		findInvoiceByNumber: async (number: string) =>
 			number === invoice.number ? invoice : null,
 	},

@@ -825,7 +825,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			{
 				type: "mobile_money",
 				currency: "KES",
-				networks: [{ id: "mpesa", name: "M-PESA" }],
+				networks: [{ id: "mpesa", name: "M-PESA", payWithReference: true }],
 			},
 		]);
 
@@ -875,6 +875,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			stage: "succeeded",
 			network: "mpesa",
 			reference: "QAB1234567",
+			payWithReference: null,
 		});
 
 		expect(requestLog.length).toBeGreaterThanOrEqual(4);
@@ -1659,7 +1660,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			{ selection: null },
 			{ selection: "bad" },
 			{ selection: { id: 123 } },
-			{ selection: { type: "mobile_money", network: "mpesa" } },
+			{ selection: { type: "mobile_money", network: "mpesa", phone: 123 } },
 		];
 		for (const payload of malformedBodies) {
 			const res = await handler(

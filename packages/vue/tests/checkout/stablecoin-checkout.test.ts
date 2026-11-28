@@ -41,7 +41,7 @@ const TWO_CURRENCIES: readonly CheckoutPaymentOption[] = [
 	{
 		type: "mobile_money",
 		currency: "KES",
-		networks: [{ id: "mpesa", name: "M-Pesa" }],
+		networks: [{ id: "mpesa", name: "M-Pesa", payWithReference: false }],
 	},
 	{ type: "stablecoin", currency: "USD", networks: SIMULATED_NETWORKS },
 ];
@@ -196,7 +196,9 @@ describe("Checkout method rows from a client", () => {
 					{
 						type: "mobile_money",
 						currency: "USD",
-						networks: [{ id: "mpesa", name: "M-Pesa" }],
+						networks: [
+							{ id: "mpesa", name: "M-Pesa", payWithReference: false },
+						],
 					},
 					{ type: "stablecoin", currency: "USD", networks: SIMULATED_NETWORKS },
 				],
@@ -373,10 +375,11 @@ describe("Checkout mobile money through a client", () => {
 		stage: "awaiting_approval",
 		network: "mpesa",
 		reference: null,
+		payWithReference: null,
 	};
 
-	function mobileMoneyTransport() {
-		const transport = simulatedTransport({ options: TWO_CURRENCIES });
+	function mobileMoneyTransport(options = TWO_CURRENCIES) {
+		const transport = simulatedTransport({ options });
 		let view: MobileMoneyAttemptView | null = null;
 		const polls: number[] = [];
 		const wrapped: CheckoutTransport = {
@@ -436,6 +439,142 @@ describe("Checkout mobile money through a client", () => {
 		const polled = mm.polls.length;
 		await flush(30_000);
 		expect(mm.polls).toHaveLength(polled);
+	});
+
+	it("pays by paybill without a phone and shows the paybill instructions", async () => {
+		const mm = mobileMoneyTransport([
+			{
+				type: "mobile_money",
+				currency: "KES",
+				networks: [{ id: "mpesa", name: "M-Pesa", payWithReference: true }],
+			},
+			{ type: "stablecoin", currency: "USD", networks: SIMULATED_NETWORKS },
+		]);
+		const host = await renderCheckout(mm.wrapped);
+		const channels = host.querySelectorAll<HTMLInputElement>(
+			".senly-checkout__channel input",
+		);
+		expect(channels).toHaveLength(2);
+		channels[1]?.click();
+		await flush();
+		expect(host.querySelector('input[type="tel"]')).toBeNull();
+		await payByPhone(host);
+		const selection = mm.transport.gates.pay.calls[0]?.args[0].selection;
+		expect(selection).toEqual({
+			type: "mobile_money",
+			network: "mpesa",
+			channel: "paybill",
+		});
+		const now = Date.now();
+		mm.set({
+			...APPROVING,
+			payWithReference: {
+				account: "247247",
+				reference: "SNL4K2",
+				amount: 150000,
+				currency: "KES",
+				expiresAt: new Date(now + 600_000).toISOString(),
+				serverTime: new Date(now).toISOString(),
+			},
+		});
+		await flush(3_000);
+		const values = [
+			...host.querySelectorAll(
+				".senly-checkout__paybill .senly-checkout__stablecoin-value",
+			),
+		].map((node) => node.textContent);
+		expect(values.slice(0, 2)).toEqual(["247247", "SNL4K2"]);
+		expect(host.textContent).toContain(CHECKOUT_DEFAULTS.paybillWaitingLabel);
+	});
+
+	function paybillView() {
+		const now = Date.now();
+		return {
+			account: "247247",
+			reference: "SNL4K2",
+			amount: 150000,
+			currency: "KES",
+			expiresAt: new Date(now + 600_000).toISOString(),
+			serverTime: new Date(now).toISOString(),
+		};
+	}
+
+	async function startPaybill(props: Partial<CheckoutProps> = {}) {
+		const mm = mobileMoneyTransport([
+			{
+				type: "mobile_money",
+				currency: "KES",
+				networks: [{ id: "mpesa", name: "M-Pesa", payWithReference: true }],
+			},
+			{ type: "stablecoin", currency: "USD", networks: SIMULATED_NETWORKS },
+		]);
+		const host = await renderCheckout(mm.wrapped, props);
+		host
+			.querySelectorAll<HTMLInputElement>(".senly-checkout__channel input")[1]
+			?.click();
+		await flush();
+		await payByPhone(host);
+		mm.set({ ...APPROVING, payWithReference: paybillView() });
+		await flush(3_000);
+		return { mm, host };
+	}
+
+	it("switches from the paybill instructions back to a phone prompt with a fresh request", async () => {
+		const { mm, host } = await startPaybill({
+			defaultPhoneNumber: "0712 345 678",
+		});
+		await press(host, CHECKOUT_DEFAULTS.usePhonePromptLabel);
+		const switched = {
+			paybillShown: host.querySelector(".senly-checkout__paybill") !== null,
+			phoneShown: host.querySelector('input[type="tel"]') !== null,
+			payLocked: payButton(host)?.getAttribute("aria-disabled") ?? null,
+		};
+		await payByPhone(host);
+		const [paybillCall, promptCall] = mm.transport.gates.pay.calls;
+
+		expect({
+			switched,
+			paybillShownWhilePrompting:
+				host.querySelector(".senly-checkout__paybill") !== null,
+			selection: promptCall?.args[0].selection,
+			freshKey:
+				promptCall?.args[0].idempotencyKey !==
+				paybillCall?.args[0].idempotencyKey,
+		}).toEqual({
+			switched: { paybillShown: false, phoneShown: true, payLocked: null },
+			paybillShownWhilePrompting: false,
+			selection: {
+				type: "mobile_money",
+				network: "mpesa",
+				channel: "prompt",
+				phone: "+254712345678",
+			},
+			freshKey: true,
+		});
+	});
+
+	it("handles a retried paybill attempt that comes back with the expired attempt's id", async () => {
+		const { mm, host } = await startPaybill();
+		mm.set({ ...APPROVING, stage: "expired", payWithReference: paybillView() });
+		await flush(3_000);
+		const failure = host.querySelector('[role="alert"]')?.textContent;
+		await press(host, CHECKOUT_DEFAULTS.retryLabel);
+		mm.set({ ...APPROVING, payWithReference: paybillView() });
+		await flush(3_000);
+		const instructionsShown =
+			host.querySelector(".senly-checkout__paybill") !== null;
+		mm.set({ ...APPROVING, stage: "succeeded", reference: "SKI7F3K2QX" });
+		await flush(3_000 + 1_400);
+
+		expect({
+			failure,
+			instructionsShown,
+			reference: host.querySelector(".senly-checkout__mono")?.textContent,
+		}).toEqual({
+			failure: CHECKOUT_DEFAULTS.paybillExpiredMessage,
+			instructionsShown: true,
+			reference: "SKI7F3K2QX",
+		});
 	});
 });
 
@@ -1014,8 +1153,8 @@ describe("Checkout mobile-money client retry, zero-amount, and unmount", () => {
 			type: "mobile_money",
 			currency: "KES",
 			networks: [
-				{ id: "mpesa", name: "M-Pesa" },
-				{ id: "mtn", name: "MTN MoMo" },
+				{ id: "mpesa", name: "M-Pesa", payWithReference: false },
+				{ id: "mtn", name: "MTN MoMo", payWithReference: false },
 			],
 		},
 	];
@@ -1079,6 +1218,7 @@ describe("Checkout mobile-money client retry, zero-amount, and unmount", () => {
 			stage: "failed",
 			network: "mpesa",
 			reference: null,
+			payWithReference: null,
 		};
 		await press(host, CHECKOUT_DEFAULTS.retryLabel);
 		expect(seenKeys).toHaveLength(4);
@@ -1091,6 +1231,7 @@ describe("Checkout mobile-money client retry, zero-amount, and unmount", () => {
 			stage: "succeeded",
 			network: "mpesa",
 			reference: "QAB999",
+			payWithReference: null,
 		};
 		await press(host, CHECKOUT_DEFAULTS.retryLabel);
 		expect(seenKeys).toHaveLength(5);
