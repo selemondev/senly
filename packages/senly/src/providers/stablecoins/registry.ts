@@ -117,13 +117,6 @@ export const EVM_LOCAL_CHAIN_ID = 31337 as const;
 export const EVM_LOCAL_USDC_ADDRESS =
 	"0x5FbDB2315678afecb367f032d93F642f64180aa3" as const;
 
-const DEFAULT_TRANSFER_WINDOW: PayerTransferWindow = Object.freeze({
-	expiresAfterMs: 15 * 60_000,
-	minExpiresAfterMs: 5 * 60_000,
-	watchGraceMs: 60 * 60_000,
-	minWatchGraceMs: 10 * 60_000,
-});
-
 export const X402_ASSET_MIN = 10_000n;
 export const X402_ASSET_MAX = 10_000_000n;
 
@@ -207,7 +200,6 @@ const evmNetwork = (
 		| "payment_uri_verified"
 		| "high_value_from"
 		| "stall_after_seconds"
-		| "window"
 		| "source"
 		| "checked"
 		| "assets"
@@ -232,10 +224,7 @@ const evmNetwork = (
 			(spec.id === "ethereum" || spec.id === "ethereum-sepolia"
 				? DEFAULT_STALL_AFTER_SECONDS
 				: L2_STALL_AFTER_SECONDS),
-		window: Object.freeze({
-			...DEFAULT_TRANSFER_WINDOW,
-			finalityBoundMs: spec.expected_wait_seconds.max * 1000,
-		}),
+		window: Object.freeze({ ...spec.window }),
 		source: pin.source,
 		checked: pin.checked,
 		assets: Object.freeze(
@@ -256,6 +245,13 @@ export const EVM_NETWORKS: readonly EvmRegistryNetwork[] = Object.freeze([
 		testnet: false,
 		fee_asset: "ETH",
 		expected_wait_seconds: { min: 780, max: 960 },
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 960_000,
+		},
 		explorer_name: "Etherscan",
 		explorer_tx_template: "https://etherscan.io/tx/{tx}",
 		public_rpc_hosts: [
@@ -287,6 +283,13 @@ export const EVM_NETWORKS: readonly EvmRegistryNetwork[] = Object.freeze([
 		testnet: false,
 		fee_asset: "ETH",
 		expected_wait_seconds: { min: 60, max: 960 },
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 960_000,
+		},
 		explorer_name: "Basescan",
 		explorer_tx_template: "https://basescan.org/tx/{tx}",
 		public_rpc_hosts: [
@@ -314,6 +317,13 @@ export const EVM_NETWORKS: readonly EvmRegistryNetwork[] = Object.freeze([
 		testnet: false,
 		fee_asset: "ETH",
 		expected_wait_seconds: { min: 60, max: 960 },
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 960_000,
+		},
 		explorer_name: "Arbiscan",
 		explorer_tx_template: "https://arbiscan.io/tx/{tx}",
 		public_rpc_hosts: [
@@ -339,6 +349,13 @@ export const EVM_NETWORKS: readonly EvmRegistryNetwork[] = Object.freeze([
 		testnet: false,
 		fee_asset: "ETH",
 		expected_wait_seconds: { min: 60, max: 960 },
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 960_000,
+		},
 		explorer_name: "OP Mainnet Etherscan",
 		explorer_tx_template: "https://optimistic.etherscan.io/tx/{tx}",
 		public_rpc_hosts: [
@@ -364,6 +381,13 @@ export const EVM_NETWORKS: readonly EvmRegistryNetwork[] = Object.freeze([
 		testnet: false,
 		fee_asset: "POL",
 		expected_wait_seconds: { min: 60, max: 300 },
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 300_000,
+		},
 		explorer_name: "Polygonscan",
 		explorer_tx_template: "https://polygonscan.com/tx/{tx}",
 		public_rpc_hosts: [
@@ -389,6 +413,13 @@ export const EVM_NETWORKS: readonly EvmRegistryNetwork[] = Object.freeze([
 		testnet: true,
 		fee_asset: "ETH",
 		expected_wait_seconds: { min: 780, max: 960 },
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 960_000,
+		},
 		explorer_name: "Sepolia Etherscan",
 		explorer_tx_template: "https://sepolia.etherscan.io/tx/{tx}",
 		public_rpc_hosts: [
@@ -412,6 +443,13 @@ export const EVM_NETWORKS: readonly EvmRegistryNetwork[] = Object.freeze([
 		testnet: true,
 		fee_asset: "ETH",
 		expected_wait_seconds: { min: 60, max: 960 },
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 960_000,
+		},
 		explorer_name: "Base Sepolia Basescan",
 		explorer_tx_template: "https://sepolia.basescan.org/tx/{tx}",
 		public_rpc_hosts: [
@@ -435,6 +473,13 @@ export const EVM_NETWORKS: readonly EvmRegistryNetwork[] = Object.freeze([
 		testnet: true,
 		fee_asset: "ETH",
 		expected_wait_seconds: { min: 60, max: 960 },
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 960_000,
+		},
 		explorer_name: "Arbitrum Sepolia Arbiscan",
 		explorer_tx_template: "https://sepolia.arbiscan.io/tx/{tx}",
 		public_rpc_hosts: [
@@ -457,6 +502,13 @@ export const EVM_NETWORKS: readonly EvmRegistryNetwork[] = Object.freeze([
 		testnet: true,
 		fee_asset: "ETH",
 		expected_wait_seconds: { min: 60, max: 960 },
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 960_000,
+		},
 		explorer_name: "OP Sepolia Etherscan",
 		explorer_tx_template: "https://sepolia-optimism.etherscan.io/tx/{tx}",
 		public_rpc_hosts: [
@@ -479,6 +531,13 @@ export const EVM_NETWORKS: readonly EvmRegistryNetwork[] = Object.freeze([
 		testnet: true,
 		fee_asset: "POL",
 		expected_wait_seconds: { min: 60, max: 300 },
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 300_000,
+		},
 		explorer_name: "Amoy Polygonscan",
 		explorer_tx_template: "https://amoy.polygonscan.com/tx/{tx}",
 		public_rpc_hosts: [
@@ -503,6 +562,13 @@ export const EVM_NETWORKS: readonly EvmRegistryNetwork[] = Object.freeze([
 		local: true,
 		fee_asset: "ETH",
 		expected_wait_seconds: { min: 1, max: 5 },
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 5_000,
+		},
 		explorer_name: "Local EVM",
 		explorer_tx_template: "",
 		public_rpc_hosts: [],
@@ -570,6 +636,7 @@ const solanaNetwork = (spec: {
 	readonly explorer_tx_template: string;
 	readonly public_rpc_hosts: readonly string[];
 	readonly faucets: readonly string[];
+	readonly window: PayerTransferWindow;
 	readonly mints: readonly {
 		readonly symbol: "USDC" | "USDT";
 		readonly mint: string;
@@ -591,10 +658,7 @@ const solanaNetwork = (spec: {
 		payment_uri_verified: false,
 		high_value_from: STABLECOIN_HIGH_VALUE_FROM,
 		stall_after_seconds: L2_STALL_AFTER_SECONDS,
-		window: Object.freeze({
-			...DEFAULT_TRANSFER_WINDOW,
-			finalityBoundMs: 60_000,
-		}),
+		window: Object.freeze({ ...spec.window }),
 		source: pin.source,
 		checked: pin.checked,
 		assets: Object.freeze(
@@ -642,6 +706,13 @@ export const SOLANA_NETWORKS: readonly SolanaRegistryNetwork[] = Object.freeze([
 			"solana.drpc.org",
 		],
 		faucets: [],
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 60_000,
+		},
 		mints: [
 			{ symbol: "USDC", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
 			{ symbol: "USDT", mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB" },
@@ -656,6 +727,13 @@ export const SOLANA_NETWORKS: readonly SolanaRegistryNetwork[] = Object.freeze([
 		explorer_tx_template: "https://explorer.solana.com/tx/{tx}?cluster=devnet",
 		public_rpc_hosts: ["api.devnet.solana.com", "rpc.ankr.com"],
 		faucets: ["https://faucet.solana.com", "https://faucet.circle.com"],
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 60_000,
+		},
 		mints: [
 			{ symbol: "USDC", mint: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU" },
 		],
@@ -670,6 +748,13 @@ export const SOLANA_NETWORKS: readonly SolanaRegistryNetwork[] = Object.freeze([
 		explorer_tx_template: "",
 		public_rpc_hosts: [],
 		faucets: [],
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 60_000,
+		},
 		mints: [{ symbol: "USDC", mint: SOLANA_LOCAL_USDC_MINT }],
 	}),
 ]);
@@ -733,6 +818,7 @@ const tronNetwork = (spec: {
 	readonly api_url: string;
 	readonly explorer_tx_template: string;
 	readonly faucets: readonly string[];
+	readonly window: PayerTransferWindow;
 	readonly contracts: readonly {
 		readonly symbol: "USDT";
 		readonly contract: string;
@@ -755,10 +841,7 @@ const tronNetwork = (spec: {
 		payment_uri_verified: false,
 		high_value_from: STABLECOIN_HIGH_VALUE_FROM,
 		stall_after_seconds: L2_STALL_AFTER_SECONDS,
-		window: Object.freeze({
-			...DEFAULT_TRANSFER_WINDOW,
-			finalityBoundMs: 90_000,
-		}),
+		window: Object.freeze({ ...spec.window }),
 		source: pin.source,
 		checked: pin.checked,
 		assets: Object.freeze(
@@ -799,6 +882,13 @@ export const TRON_NETWORKS: readonly TronRegistryNetwork[] = Object.freeze([
 		api_url: "https://api.trongrid.io",
 		explorer_tx_template: "https://tronscan.org/#/transaction/{tx}",
 		faucets: [],
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 90_000,
+		},
 		contracts: [
 			{ symbol: "USDT", contract: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t" },
 		],
@@ -811,6 +901,13 @@ export const TRON_NETWORKS: readonly TronRegistryNetwork[] = Object.freeze([
 		api_url: "https://nile.trongrid.io",
 		explorer_tx_template: "https://nile.tronscan.org/#/transaction/{tx}",
 		faucets: ["https://nileex.io/join/getJoinPage"],
+		window: {
+			expiresAfterMs: 15 * 60_000,
+			minExpiresAfterMs: 5 * 60_000,
+			watchGraceMs: 60 * 60_000,
+			minWatchGraceMs: 10 * 60_000,
+			finalityBoundMs: 90_000,
+		},
 		contracts: [
 			{ symbol: "USDT", contract: "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf" },
 		],
