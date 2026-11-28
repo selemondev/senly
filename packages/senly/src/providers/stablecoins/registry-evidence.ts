@@ -14,6 +14,65 @@ export const TETHER_USDT_ADDRESSES_SOURCE =
 export const SOLANA_CLUSTERS_SOURCE =
 	"https://solana.com/docs/references/clusters";
 
+export const TRON_NETWORKS_SOURCE =
+	"https://developers.tron.network/docs/networks";
+
+export const TRON_CREDITS_SOURCE =
+	"https://www.trongrid.io/changeLog/v1-12-0 (announced 2026-11-23; Free plan 500 Credits/s and 3M Credits/day per account)";
+
+export const TRON_CHECKED_DATE = "2026-11-28" as const;
+
+export interface TronNetworkPin extends RegistryPin {
+	readonly genesisBlockId: string;
+	readonly genesisBlockIdSource: string;
+	readonly request_budget: {
+		readonly requestsPerSecond: number;
+		readonly burst: number;
+	};
+	readonly requestBudgetSource: string;
+}
+
+export const TRON_NETWORK_EVIDENCE = {
+	"tron:728126428": {
+		source: TRON_NETWORKS_SOURCE,
+		checked: TRON_CHECKED_DATE,
+		genesisBlockId:
+			"00000000000000001ebf88508a03865c71d452e25f4d51194196a1d22b6653dc",
+		genesisBlockIdSource:
+			"wallet/getblockbynum num 0 result from https://api.trongrid.io",
+		request_budget: { requestsPerSecond: 1, burst: 1 },
+		requestBudgetSource: TRON_CREDITS_SOURCE,
+	},
+	"tron:3448148188": {
+		source: TRON_NETWORKS_SOURCE,
+		checked: TRON_CHECKED_DATE,
+		genesisBlockId:
+			"0000000000000000d698d4192c56cb6be724a558448e2684802de4d6cd8690dc",
+		genesisBlockIdSource:
+			"wallet/getblockbynum num 0 result from https://nile.trongrid.io",
+		request_budget: { requestsPerSecond: 1, burst: 1 },
+		requestBudgetSource: TRON_CREDITS_SOURCE,
+	},
+} as const satisfies Readonly<Record<string, TronNetworkPin>>;
+
+export const TRON_ASSET_EVIDENCE = {
+	"tron:728126428": {
+		USDT: {
+			source: `${TETHER_USDT_ADDRESSES_SOURCE}; decimals() = 6 via wallet/triggerconstantcontract on https://api.trongrid.io`,
+			checked: TRON_CHECKED_DATE,
+		},
+	},
+	"tron:3448148188": {
+		USDT: {
+			source:
+				"Nile test token, not issued by Tether; decimals() = 6 via wallet/triggerconstantcontract on https://nile.trongrid.io",
+			checked: TRON_CHECKED_DATE,
+		},
+	},
+} as const satisfies Readonly<
+	Record<string, Readonly<Record<string, RegistryPin>>>
+>;
+
 export interface SolanaNetworkPin extends RegistryPin {
 	readonly genesisHash: string | null;
 	readonly genesisHashSource: string;
@@ -241,6 +300,26 @@ export const solanaAssetEvidence = (
 	// SAFETY: Object.hasOwn verified networkId is a key of SOLANA_ASSET_EVIDENCE.
 	const bySymbol = SOLANA_ASSET_EVIDENCE[
 		networkId as keyof typeof SOLANA_ASSET_EVIDENCE
+	] as Readonly<Record<string, RegistryPin>>;
+	return Object.hasOwn(bySymbol, symbol) ? bySymbol[symbol] : undefined;
+};
+
+export const tronNetworkEvidence = (
+	networkId: string,
+): TronNetworkPin | undefined =>
+	Object.hasOwn(TRON_NETWORK_EVIDENCE, networkId)
+		? // SAFETY: Object.hasOwn verified networkId is a key of TRON_NETWORK_EVIDENCE.
+			TRON_NETWORK_EVIDENCE[networkId as keyof typeof TRON_NETWORK_EVIDENCE]
+		: undefined;
+
+export const tronAssetEvidence = (
+	networkId: string,
+	symbol: "USDC" | "USDT",
+): RegistryPin | undefined => {
+	if (!Object.hasOwn(TRON_ASSET_EVIDENCE, networkId)) return undefined;
+	// SAFETY: Object.hasOwn verified networkId is a key of TRON_ASSET_EVIDENCE.
+	const bySymbol = TRON_ASSET_EVIDENCE[
+		networkId as keyof typeof TRON_ASSET_EVIDENCE
 	] as Readonly<Record<string, RegistryPin>>;
 	return Object.hasOwn(bySymbol, symbol) ? bySymbol[symbol] : undefined;
 };

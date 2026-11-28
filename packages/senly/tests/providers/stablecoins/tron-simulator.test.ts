@@ -8,6 +8,7 @@ import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import {
 	createTronAdapter,
 	createTronFamily,
+	TRON_NETWORK_EVIDENCE,
 } from "@/core/providers/stablecoins";
 import {
 	adapterConformanceCases,
@@ -66,6 +67,7 @@ const createFamily = () =>
 				sources: simulator.sources,
 				receivingAccount: NILE_RECORDED.merchant,
 				assets: [{ id: nileAsset.id, contract: NILE_USDT, decimals: 6 }],
+				requestBudget: nileNetwork.request_budget,
 			},
 		],
 		fetchFn: simulator.fetchFn,
@@ -251,4 +253,42 @@ describe("Tron HTTP simulator", () => {
 		).toEqual([]);
 		expect(simulator.unmatched).toEqual([]);
 	});
+});
+
+describe("Tron request pacing", () => {
+	test("one observe tick at the pinned budget sends at most one request per second per source", async () => {
+		reset();
+		const budget = TRON_NETWORK_EVIDENCE[NILE_ID].request_budget;
+		expect(budget).toEqual({ requestsPerSecond: 1, burst: 1 });
+		const sent: { source: string; at: number }[] = [];
+		const adapter = createTronAdapter({
+			networks: [
+				{
+					network: { ...nileNetwork, request_budget: budget },
+					receivingAccount: NILE_RECORDED.merchant,
+					sources: simulator.sources,
+					assets: [nileAsset],
+				},
+			],
+			fetchFn: (input, init) => {
+				sent.push({
+					source: /\/s(\d+)\//.exec(new URL(String(input)).pathname)?.[1] ?? "",
+					at: performance.now(),
+				});
+				return simulator.fetchFn(input, init);
+			},
+			now: () => NILE_CHECKED_AT,
+		});
+		await adapter.observe!.head(NILE_ID, NILE_CHECKED_AT, signal());
+		await adapter.observe!.scan(scanInput, signal());
+		expect(sent.length).toBeGreaterThan(2);
+		for (const source of new Set(sent.map((entry) => entry.source))) {
+			const times = sent.flatMap((entry) =>
+				entry.source === source ? [entry.at] : [],
+			);
+			for (let index = 1; index < times.length; index += 1) {
+				expect(times[index]! - times[index - 1]!).toBeGreaterThanOrEqual(990);
+			}
+		}
+	}, 120_000);
 });

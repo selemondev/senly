@@ -1,7 +1,12 @@
 import { describe, expect, test } from "vitest";
 
 import { createTronFamily } from "@/core/providers/stablecoins";
-import { NILE_ID, NILE_USDT, nileAsset } from "@/test-support/tron/conformance";
+import {
+	NILE_ID,
+	NILE_USDT,
+	nileAsset,
+	nileNetwork,
+} from "@/test-support/tron/conformance";
 import { NILE_RECORDED } from "@/test-support/tron/recorded-http";
 
 const live = process.env.SENLY_TRON_NILE_LIVE === "1";
@@ -20,6 +25,7 @@ describe.skipIf(!live)("Tron family on live Nile", () => {
 				],
 				receivingAccount: NILE_RECORDED.merchant,
 				assets: [{ id: nileAsset.id, contract: NILE_USDT, decimals: 6 }],
+				requestBudget: nileNetwork.request_budget,
 			},
 		],
 		fetchFn: fetch,

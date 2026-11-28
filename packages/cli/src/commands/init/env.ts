@@ -86,9 +86,17 @@ const SOLANA_INIT_KEYS: readonly EnvKey[] = [
 	{ key: "SENLY_SOLANA_RPC_URLS", value: "" },
 ];
 
+const TRON_INIT_KEYS: readonly EnvKey[] = [
+	{ key: "SENLY_TRON_NILE_ADDRESS", value: "" },
+	{ key: "SENLY_TRON_NILE_API_KEY", value: "" },
+	{ key: "SENLY_TRON_ADDRESS", value: "" },
+	{ key: "SENLY_TRON_API_KEY", value: "" },
+];
+
 const FIXED_INIT_KEYS: ReadonlyMap<string, readonly EnvKey[]> = new Map([
 	["evm", EVM_INIT_KEYS],
 	["solana", SOLANA_INIT_KEYS],
+	["tron", TRON_INIT_KEYS],
 ]);
 
 export const providerBlocks = (): EnvBlock[] =>

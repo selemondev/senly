@@ -58,6 +58,7 @@ export interface CatalogNetwork {
 	assets: readonly CatalogAsset[];
 	assetSelection: boolean;
 	unissuedAssetCode?: InvalidVariableCode;
+	unissuedAssetSymbols?: readonly string[];
 	receivingAccountVariable: string | null;
 	canonicalAccount?: (value: string) => string | null;
 	explorerTxTemplate?: string | null;

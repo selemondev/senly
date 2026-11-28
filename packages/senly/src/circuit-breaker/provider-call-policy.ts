@@ -263,6 +263,15 @@ export const createProviderCalls = (
 			...options.settings?.breaker,
 		},
 	};
+	let checkTimeoutMs: number | undefined;
+	const timeoutFor = (method: ProviderCallMethod): number => {
+		if (method !== "check") return settings.timeoutMs[method];
+		checkTimeoutMs ??= Math.max(
+			settings.timeoutMs.check,
+			adapter.describe().timing.checkTimeoutMs ?? 0,
+		);
+		return checkTimeoutMs;
+	};
 	const breakers = new Map<string, CircuitBreaker>();
 	let slugs: ReadonlyMap<string, string> | undefined;
 	const breakerFor = (network: string): CircuitBreaker => {
@@ -349,10 +358,7 @@ export const createProviderCalls = (
 		outer: AbortSignal | undefined,
 	): Promise<TimedOutcome<T>> => {
 		const deadline = new AbortController();
-		const timer = setTimeout(
-			() => deadline.abort(),
-			settings.timeoutMs[method],
-		);
+		const timer = setTimeout(() => deadline.abort(), timeoutFor(method));
 		const signal = outer
 			? AbortSignal.any([deadline.signal, outer])
 			: deadline.signal;

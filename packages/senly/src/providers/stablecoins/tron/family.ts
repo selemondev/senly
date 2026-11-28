@@ -14,6 +14,8 @@ import {
 
 import { parseRetryAfterMs } from "../errors";
 import { bytesToHex, keccak256 } from "../evm/keccak";
+import type { RequestBudget } from "../registry";
+import { SourcePool, type SourcePoolOptions } from "../sources";
 import {
 	canonicalTronAddress,
 	canonicalTronTransaction,
@@ -42,6 +44,7 @@ export interface TronFamilyNetworkConfig {
 	readonly assets: readonly TronFamilyAssetConfig[];
 	readonly receivingAccount?: string;
 	readonly stallAfterSeconds?: number;
+	readonly requestBudget: RequestBudget;
 }
 
 export interface TronFamilyInput {
@@ -52,11 +55,17 @@ export interface TronFamilyInput {
 	) => Promise<Response>;
 	readonly maxScanTransactions?: number;
 	readonly now?: () => Date;
+	readonly sourcePoolOptions?: SourcePoolOptions;
 }
+
+export const tronCheckRequestCount = (assets: number): number => 6 + 6 * assets;
+export const TRON_SCAN_FIXED_REQUESTS = 4;
+export const TRON_SCAN_REQUESTS_PER_TRANSACTION = 2;
 
 type Body = string | number | boolean | { readonly [key: string]: Body };
 
 interface Target {
+	readonly network: string;
 	readonly source: number;
 	readonly url: string;
 	readonly apiKey: string | null;
@@ -144,6 +153,14 @@ const addressWord = (address: string): string =>
 export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 	const baseFetch = input.fetchFn ?? globalThis.fetch;
 	const clockNow = input.now ?? (() => now());
+	const pacer = new SourcePool(
+		input.networks.map((config) => ({
+			id: config.id,
+			sources: config.sources.length,
+			budget: config.requestBudget,
+		})),
+		input.sourcePoolOptions,
+	);
 	const maxScanTransactions =
 		input.maxScanTransactions ?? DEFAULT_MAX_SCAN_TRANSACTIONS;
 
@@ -170,6 +187,7 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 			throw new ProviderUnavailableError({ source });
 		}
 		const target: Target = {
+			network,
 			source,
 			url: sourceConfig.url.replace(/\/+$/, ""),
 			apiKey: sourceConfig.apiKey,
@@ -186,6 +204,7 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 	): Promise<T> => {
 		const { source } = target;
 		if (signal.aborted) throw new ProviderUnavailableError({ source });
+		await pacer.acquire(target.network, source, signal);
 		const headers = new Headers({ accept: "application/json" });
 		if (target.apiKey !== null) headers.set("TRON-PRO-API-KEY", target.apiKey);
 		if (body !== null) headers.set("content-type", "application/json");
