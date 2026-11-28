@@ -256,12 +256,13 @@ const heldOnlyByBalanceRefunds = (cause: unknown): boolean => {
 			"context" in current &&
 			typeof current.context === "object" &&
 			current.context !== null &&
-			"balance" in current.context &&
-			current.context.balance === 0 &&
+			"balances" in current.context &&
+			Array.isArray(current.context.balances) &&
+			current.context.balances.length === 0 &&
 			"in_flight_refunds" in current.context &&
-			typeof current.context.in_flight_refunds === "number"
+			Array.isArray(current.context.in_flight_refunds)
 		) {
-			return current.context.in_flight_refunds > 0;
+			return current.context.in_flight_refunds.length > 0;
 		}
 		current = "cause" in current ? current.cause : null;
 	}
