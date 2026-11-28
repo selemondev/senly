@@ -257,13 +257,35 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				},
 				stored!,
 			);
-			expect(served).toMatchObject({
-				provider_transaction_id: "ws_CO_first",
-				provider_metadata: expect.objectContaining({
-					checkout_request_id: "ws_CO_first",
-					provider_receipt_number: "STKFIRST01",
-				}),
+			expect(served.latest_attempt).toMatchObject({
+				id: firstKey,
+				status: "SUCCEEDED_LATE",
+				payment_line: { text: "M-PESA STKFIRST01" },
 			});
+			expect(
+				(await db.internal.listPaymentAttemptsForIntent(id)).map((row) => [
+					row.id,
+					row.status,
+					row.provider_reference,
+					row.raw,
+				]),
+			).toEqual([
+				[
+					firstKey,
+					"SUCCEEDED_LATE",
+					"ws_CO_first",
+					expect.objectContaining({
+						merchant_request_id: "m_ws_CO_first",
+						provider_receipt_number: "STKFIRST01",
+					}),
+				],
+				[
+					secondAttempt.id,
+					"SUPERSEDED",
+					"ws_CO_second",
+					expect.objectContaining({ merchant_request_id: "m_ws_CO_second" }),
+				],
+			]);
 		});
 	},
 );
