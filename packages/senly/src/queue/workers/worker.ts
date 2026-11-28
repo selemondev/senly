@@ -371,6 +371,7 @@ import {
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type {
 	InternalAdapter,
+	PaymentAttemptRecord,
 	PaymentContext,
 	SweepPage,
 	TestClockRef,
@@ -1682,22 +1683,19 @@ export const handleStkReceiptVerification = async (
 	);
 };
 
-type StkPromptChargeCheckOutcome =
-	| "settled"
-	| "unpaid"
-	| "rechecking"
-	| "unresolved"
-	| "booked";
+export type LatePromptCheck =
+	| { outcome: "settled" | "unpaid" | "unresolved" | "booked" }
+	| { outcome: "rechecking"; delayMs: number };
 
 const checkStkPromptCharge = async (
-	data: StkPromptChargeCheckJobData,
+	check: { checkoutRequestId: string; step: number },
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
-	verifier: StkCallbackVerifier,
+	verifier: Pick<StkCallbackVerifier, "breakers" | "darajaAdapterFor">,
 	paid: PaymentIntentResponse,
-): Promise<StkPromptChargeCheckOutcome> => {
+): Promise<LatePromptCheck> => {
 	const stores = {
 		adapter,
 		internalAdapter,
@@ -1706,9 +1704,9 @@ const checkStkPromptCharge = async (
 	const prompt = await findUnreportedStkPrompt(
 		stores,
 		paid,
-		data.checkout_request_id,
+		check.checkoutRequestId,
 	);
-	if (!prompt) return "settled";
+	if (!prompt) return { outcome: "settled" };
 	const window = stkPromptWindow(
 		prompt,
 		context.paymentRegistry.timing(
@@ -1720,103 +1718,82 @@ const checkStkPromptCharge = async (
 		payment: { paymentIntentId: paid.id },
 		provider: {
 			provider: "DARAJA",
-			providerTransactionId: data.checkout_request_id,
+			providerTransactionId: check.checkoutRequestId,
 		},
-		details: { operation: "stk_prompt_charge_check", attempt: data.attempt },
+		details: { operation: "attempt_check", attempt: check.step },
 	};
-	const unresolved = (reason: string): StkPromptChargeCheckOutcome => {
+	const unresolved = (reason: string): LatePromptCheck => {
 		context.logger.error(
 			new Error(
-				`M-PESA prompt ${data.checkout_request_id} on paid payment intent ${paid.id} is unresolved: ${reason}`,
+				`M-PESA prompt ${check.checkoutRequestId} on paid payment intent ${paid.id} is unresolved: ${reason}`,
 			),
 			fields,
 		);
-		return "unresolved";
+		return { outcome: "unresolved" };
 	};
-	const checkAgain = async (
+	const checkAgain = (
 		reason: string,
-		next: Pick<
-			StkPromptChargeCheckJobData,
-			"provider_confirmed_paid" | "stk_query_retries"
-		> = {},
-		delay: number = PULL_RECOVERY_SWEEP_EVERY_MS,
-	): Promise<StkPromptChargeCheckOutcome> => {
-		if (!window || now().getTime() >= window.watch_until.getTime()) {
-			return unresolved(reason);
-		}
-		await enqueueAttemptCheckJob(
-			verifier.queues,
-			{
-				attempt_id: prompt.id,
-				attempt: data.attempt + 1,
-				network: prompt.network,
-			},
-			{ delay },
-		);
-		return "rechecking";
-	};
-	const queryAgain = (reason: string) => {
-		const retries = data.stk_query_retries ?? 0;
-		const delay = STK_CALLBACK_VERIFY_DELAYS_MS[retries];
-		return delay === undefined
+		delayMs: number = PULL_RECOVERY_SWEEP_EVERY_MS,
+	): LatePromptCheck =>
+		!window || now().getTime() >= window.watch_until.getTime()
 			? unresolved(reason)
-			: checkAgain(reason, { stk_query_retries: retries + 1 }, delay);
+			: { outcome: "rechecking", delayMs };
+	const queryAgain = (reason: string) => {
+		const delay = STK_CALLBACK_VERIFY_DELAYS_MS[check.step];
+		return delay === undefined ? unresolved(reason) : checkAgain(reason, delay);
 	};
 
-	if (!data.provider_confirmed_paid) {
-		const darajaAdapter = await resolveRowDarajaAdapter(
-			verifier.darajaAdapterFor,
+	const darajaAdapter = await resolveRowDarajaAdapter(
+		verifier.darajaAdapterFor,
+		paid.test_clock_id,
+	);
+	let query: STKQueryResponse;
+	try {
+		query = await callDarajaThroughBreaker(
+			verifier.breakers,
 			paid.test_clock_id,
+			"collect.query",
+			(signal) =>
+				darajaAdapter.directClient.stkQuery(
+					{ checkout_request_id: check.checkoutRequestId },
+					{ signal },
+				),
 		);
-		let query: STKQueryResponse;
-		try {
-			query = await callDarajaThroughBreaker(
-				verifier.breakers,
-				paid.test_clock_id,
-				"collect.query",
-				(signal) =>
-					darajaAdapter.directClient.stkQuery(
-						{ checkout_request_id: data.checkout_request_id },
-						{ signal },
-					),
-			);
-		} catch (error) {
-			return checkAgain(
-				`Daraja did not answer the STK query: ${error instanceof Error ? error.message : String(error)}`,
-			);
-		}
-		if (query.ResponseCode !== "0") {
+	} catch (error) {
+		return checkAgain(
+			`Daraja did not answer the STK query: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	}
+	if (query.ResponseCode !== "0") {
+		return queryAgain(
+			`Daraja refused the STK query (${query.ResponseCode}): ${query.ResponseDescription}`,
+		);
+	}
+	if (query.ResultCode !== "0") {
+		if (!DARAJA_STK_FINAL_FAILURE_CODES.has(query.ResultCode)) {
 			return queryAgain(
-				`Daraja refused the STK query (${query.ResponseCode}): ${query.ResponseDescription}`,
+				`the STK query result is not final (${query.ResultCode}): ${query.ResultDesc}`,
 			);
 		}
-		if (query.ResultCode !== "0") {
-			if (!DARAJA_STK_FINAL_FAILURE_CODES.has(query.ResultCode)) {
-				return queryAgain(
-					`the STK query result is not final (${query.ResultCode}): ${query.ResultDesc}`,
-				);
-			}
-			await internalAdapter.updatePaymentAttemptStatusIfCurrent(
-				prompt.id,
-				[prompt.status],
-				{
-					status: prompt.status,
-					last_error: providerResultError(
-						context,
-						{ provider: prompt.provider, network: prompt.network },
-						"collect",
-						providerResultCode(query.ResultCode),
-						now(),
-					),
-					checked_at: now(),
-				},
-			);
-			return "unpaid";
-		}
+		await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+			prompt.id,
+			[prompt.status],
+			{
+				status: prompt.status,
+				last_error: providerResultError(
+					context,
+					{ provider: prompt.provider, network: prompt.network },
+					"collect",
+					providerResultCode(query.ResultCode),
+					now(),
+				),
+				checked_at: now(),
+			},
+		);
+		return { outcome: "unpaid" };
 	}
 
 	if (!window) return unresolved("its prompt has no expiry window");
-	const paidAgain = { provider_confirmed_paid: true };
 	if (!isDarajaPullConfigured()) {
 		return unresolved(
 			"Daraja reports it paid, but Pull is not configured, so its M-PESA receipt cannot be found and the charge is not refunded",
@@ -1825,7 +1802,6 @@ const checkStkPromptCharge = async (
 	if (!(await isPaidReceiptKnown(stores, paid))) {
 		return checkAgain(
 			`Daraja reports it paid, but the M-PESA receipt of the payment that settled ${paid.id} was not identified by ${window.watch_until.toISOString()}; the charge is not refunded`,
-			paidAgain,
 		);
 	}
 	const paidPayer = await internalAdapter.findPaymentIntentPayer(paid.id);
@@ -1840,7 +1816,6 @@ const checkStkPromptCharge = async (
 			receipts.length === 0
 				? `Daraja reports it paid, but no M-PESA receipt matched it by ${window.watch_until.toISOString()}; the charge is not refunded`
 				: `Daraja reports it paid and ${receipts.length} unmatched M-PESA receipts fit it (${receipts.map((receipt) => receipt.provider_transaction_id).join(", ")}); none is refunded automatically`,
-			paidAgain,
 		);
 	}
 	const charge = await bookStkPromptCharge(
@@ -1848,33 +1823,41 @@ const checkStkPromptCharge = async (
 		paid,
 		prompt,
 		receipts[0]!.provider_transaction_id,
-		{ apiVersion, requestId: `stk-prompt-check:${data.checkout_request_id}` },
+		{ apiVersion, requestId: `stk-prompt-check:${check.checkoutRequestId}` },
 	);
 	if (!charge) {
 		return checkAgain(
 			`Daraja reports it paid, but every M-PESA receipt that fit it was claimed elsewhere by ${window.watch_until.toISOString()}; the charge is not refunded`,
-			paidAgain,
 		);
 	}
-	await runStkDuplicateChargeEffects(context, charge, data.provider_account_id);
-	return "booked";
+	await runStkDuplicateChargeEffects(
+		context,
+		charge,
+		DARAJA_PROVIDER_ACCOUNT_ID,
+	);
+	return { outcome: "booked" };
 };
 
-export const handleStkPromptChargeCheck = async (
-	data: StkPromptChargeCheckJobData,
+const checkLateStkPrompt = async (
+	prompt: Pick<
+		PaymentAttemptRecord,
+		"payment_intent_id" | "provider_reference"
+	>,
+	step: number,
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
-	verifier: StkCallbackVerifier,
-): Promise<StkPromptChargeCheckOutcome> => {
+	verifier: Pick<StkCallbackVerifier, "breakers" | "darajaAdapterFor">,
+): Promise<LatePromptCheck> => {
 	const paid = await internalAdapter.findPaymentIntentById(
-		data.payment_intent_id,
+		prompt.payment_intent_id,
 	);
-	if (!paid) return "settled";
+	const checkoutRequestId = prompt.provider_reference;
+	if (!paid || checkoutRequestId === null) return { outcome: "settled" };
 	return runOnRowClock(internalAdapter, paid.test_clock_id, () =>
 		checkStkPromptCharge(
-			data,
+			{ checkoutRequestId, step },
 			context,
 			internalAdapter,
 			adapter,
@@ -1883,6 +1866,66 @@ export const handleStkPromptChargeCheck = async (
 			paid,
 		),
 	);
+};
+
+export const lateStkPromptChecker =
+	(
+		context: PaymentContext,
+		internalAdapter: InternalAdapter,
+		adapter: DBAdapter,
+		apiVersion: ApiVersion,
+		verifier: Pick<StkCallbackVerifier, "breakers" | "darajaAdapterFor">,
+	) =>
+	(
+		attempt: PaymentAttemptRecord,
+		step: number,
+	): Promise<LatePromptCheck | null> =>
+		attempt.provider === DARAJA_PROVIDER_ID && attempt.flow === "PUSH_PROMPT"
+			? checkLateStkPrompt(
+					attempt,
+					step,
+					context,
+					internalAdapter,
+					adapter,
+					apiVersion,
+					verifier,
+				)
+			: Promise.resolve(null);
+
+export const handleStkPromptChargeCheck = async (
+	data: StkPromptChargeCheckJobData,
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	verifier: StkCallbackVerifier,
+): Promise<LatePromptCheck["outcome"]> => {
+	const prompt = await internalAdapter.findPaymentAttemptByProviderReference(
+		"DARAJA",
+		data.checkout_request_id,
+	);
+	if (!prompt) return "settled";
+	const result = await checkLateStkPrompt(
+		prompt,
+		data.attempt,
+		context,
+		internalAdapter,
+		adapter,
+		apiVersion,
+		verifier,
+	);
+	if (result.outcome === "rechecking") {
+		await enqueueAttemptCheckJob(
+			verifier.queues,
+			{
+				attempt_id: prompt.id,
+				attempt: data.attempt + 1,
+				network: prompt.network,
+			},
+			{ delay: result.delayMs },
+		);
+	}
+	return result.outcome;
 };
 
 export const handlePaymentCallbackDurable = async (

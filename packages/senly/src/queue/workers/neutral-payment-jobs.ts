@@ -173,7 +173,7 @@ import {
 	scheduleRefundCheckJob,
 	upsertNetworkCheckScheduler,
 } from "../queues/jobs";
-import { applyRefundCheckOutcome } from "./worker";
+import { applyRefundCheckOutcome, type LatePromptCheck } from "./worker";
 
 const ATTEMPT_FAILED_SOURCES = paymentIntentLifecycle.sources({
 	type: "ATTEMPT_FAILED",
@@ -487,6 +487,10 @@ export interface NeutralJobDependencies {
 		provider: string,
 		testClockId: string | null,
 	) => Promise<PaymentProviderAdapter | null>;
+	checkLatePrompt?: (
+		attempt: PaymentAttemptRecord,
+		step: number,
+	) => Promise<LatePromptCheck | null>;
 	verifyReceiptCallback?: (
 		input: {
 			attempt: number;
@@ -1948,6 +1952,35 @@ export const handleAttemptCheck = async (
 						provider_reference: attempt.provider_reference,
 					})
 				: [];
+
+		if (
+			isLateCheck &&
+			storedEvents.length === 0 &&
+			intent?.status === PaymentIntentStatus.SUCCEEDED &&
+			deps.checkLatePrompt
+		) {
+			const step = data.attempt ?? 0;
+			const late = await deps.checkLatePrompt(attempt, step);
+			if (late !== null) {
+				if (late.outcome === "rechecking") {
+					const nextData: AttemptCheckJobData = {
+						attempt_id: attempt.id,
+						attempt: step + 1,
+						network: attempt.network,
+					};
+					await rescheduleActiveOrEnqueue(
+						deps,
+						attemptCheckJobId(attempt.id),
+						{ type: "attempt_check", data: nextData },
+						late.delayMs,
+						async (queues, delay) => {
+							await scheduleAttemptCheckJob(queues, nextData, delay);
+						},
+					);
+				}
+				return { status: late.outcome, attemptId: attempt.id };
+			}
+		}
 		const calls = context.paymentRegistry.callsFor(owner.adapter);
 		const result = await calls.query(
 			{
