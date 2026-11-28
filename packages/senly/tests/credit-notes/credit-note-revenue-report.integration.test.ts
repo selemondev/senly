@@ -1,6 +1,7 @@
 import {
 	CollectionMethod,
 	CreditNoteOutcome,
+	Currency,
 	InvoiceStatus,
 	Product,
 } from "@senly/shared";
@@ -66,10 +67,12 @@ describe.skipIf(skip !== null)(
 			const price = await app.request<{ id: string }>("POST", "/prices", {
 				product_id: product.json.id,
 				unit_amount: PRO_AMOUNT,
+				currency: Currency.KES,
 				type: "ONE_TIME",
 			});
 			const draft = await app.request<{ id: string }>("POST", "/invoices", {
 				customer_id: customer.id,
+				currency: Currency.KES,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 			});
@@ -79,6 +82,7 @@ describe.skipIf(skip !== null)(
 				description: "Pro",
 				quantity: 1,
 				unit_amount: PRO_AMOUNT,
+				currency: Currency.KES,
 			});
 			await app.request("POST", `/invoices/${draft.json.id}/finalize`, {
 				auto_advance: false,
