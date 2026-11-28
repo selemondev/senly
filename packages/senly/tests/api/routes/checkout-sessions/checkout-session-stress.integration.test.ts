@@ -419,6 +419,7 @@ describe.skipIf(skip !== null)(
 			expect(await intentStatus(intentId)).toBe(PaymentIntentStatus.CANCELED);
 			const confirmError = await call(confirmPaymentIntent(rateLimiters), {
 				params: { id: addPrefix("payment_intents", intentId) },
+				query: {},
 				body: {},
 				headers: { "idempotency-key": randomUUID() },
 			}).then(() => null, apiErrorOf);
