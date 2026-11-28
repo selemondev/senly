@@ -404,3 +404,12 @@ export const operatorApprovalKind = pgEnum("operator_approval_kind", [
 	"second_actor",
 	"timed_self",
 ]);
+
+export const refundTransferStatus = pgEnum("refund_transfer_status", [
+	"awaiting_approval",
+	"awaiting_transfer",
+	"checking",
+	"verified",
+	"rejected",
+	"missing",
+]);

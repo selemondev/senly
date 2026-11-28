@@ -1,3 +1,4 @@
+import { REFUND_TRANSFER_STATES } from "@senly/machines";
 import { RefundReason, RefundStatus } from "@senly/shared";
 import * as z from "zod";
 
@@ -42,6 +43,9 @@ export const refundCreateRequestSchema = z.object({
 	]).optional(),
 	description: z.string().optional(),
 	metadata: MetadataSchema.optional(),
+	actor: operatorActorSchema.optional(),
+	destination: z.string().trim().min(1).max(255).optional(),
+	destination_override: z.boolean().optional(),
 });
 
 export const externalReversalCreateRequestSchema = z.object({
@@ -55,7 +59,17 @@ export const refundRetrieveRequestSchema = z.object({
 	id: RefundIdSchema,
 });
 
-export const refundProcessRequestSchema = z.object({}).optional();
+export const refundProcessRequestSchema = z
+	.object({
+		external_transfer: z
+			.object({
+				network: z.string().trim().min(1).max(64),
+				reference: z.string().trim().min(1).max(255),
+			})
+			.optional(),
+		source_override: z.boolean().optional(),
+	})
+	.optional();
 
 export const refundCancelRequestSchema = z.object({
 	cancellation_reason: z.string().optional(),
@@ -104,6 +118,15 @@ export const refundResponseSchema = z.object({
 	canceled_at: TimestampSchema.nullable(),
 	created_at: TimestampSchema,
 	updated_at: TimestampSchema.nullable(),
+	transfer_status: z.enum(REFUND_TRANSFER_STATES).nullable(),
+	network: z.string().nullable(),
+	provider_receipt: z.string().nullable(),
+	destination: z.string().nullable(),
+	destination_override: z.boolean(),
+	source_override: z.boolean(),
+	sent_from: z.string().nullable(),
+	review_required_at: TimestampSchema.nullable(),
+	review_reason: z.string().nullable(),
 });
 
 export const refundListResponseSchema = z.object({
@@ -119,6 +142,7 @@ export type ExternalReversalCreateRequest = z.infer<
 >;
 export type RefundRetrieveRequest = z.infer<typeof refundRetrieveRequestSchema>;
 export type RefundCancelRequest = z.infer<typeof refundCancelRequestSchema>;
+export type RefundProcessRequest = z.infer<typeof refundProcessRequestSchema>;
 export type RefundListRequest = z.infer<typeof refundListRequestSchema>;
 export type RefundResponse = z.infer<typeof refundResponseSchema>;
 export type RefundListResponse = z.infer<typeof refundListResponseSchema>;

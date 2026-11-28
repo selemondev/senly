@@ -41,6 +41,8 @@ export * from "./provider_watch_cursor/provider_watch_cursor.machine";
 export * from "./provider_watch_cursor/provider_watch_cursor.transition.machine";
 export * from "./refund/refund.machine";
 export * from "./refund/refund.transition.machine";
+export * from "./refund_transfer/refund_transfer.machine";
+export * from "./refund_transfer/refund_transfer.transition.machine";
 export * from "./registry";
 export * from "./seat/seat.machine";
 export * from "./seat/seat.transition.machine";

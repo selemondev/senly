@@ -34,6 +34,7 @@ export interface ChainFamily {
 	family: string;
 	networks(): readonly ConfiguredNetwork[];
 	canonicalAddress(network: NetworkId, value: string): string | null;
+	canonicalTransaction(network: NetworkId, value: string): string | null;
 	simulatedAccount(seed: Uint8Array): string;
 	reference?(entropy: Uint8Array): string;
 	describePayment(input: {

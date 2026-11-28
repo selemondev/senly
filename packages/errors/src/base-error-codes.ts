@@ -412,6 +412,14 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"A refund is already in flight for this payment intent",
 	REFUND_NOT_FOUND: "Refund not found",
 	REFUND_ALREADY_PROCESSING: "Refund can no longer be processed",
+	REFUND_AWAITING_APPROVAL:
+		"The refund is waiting for operator approval before a transfer can be attached",
+	REFUND_NOT_AWAITING_APPROVAL:
+		"The refund is not waiting for operator approval",
+	REFUND_TRANSFER_REQUIRED:
+		"A recorded refund needs the external transfer that sent it",
+	PAYMENT_RECEIPT_ALREADY_USED:
+		"The transfer is already attached to another refund",
 	PAYOUT_NOT_FOUND: "Payout not found",
 	PAYOUT_ALREADY_PROCESSING: "Payout can no longer be processed or canceled",
 	PAYOUT_ALREADY_SUCCEEDED: "Payout has already succeeded",

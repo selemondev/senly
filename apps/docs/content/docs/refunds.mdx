@@ -1,6 +1,6 @@
 ---
 title: Refunds
-description: Refund creation, processing, retries, cancellation, partial refunds, statuses, events and limits.
+description: Refund creation, processing, recorded chain refunds, retries, cancellation, partial refunds, statuses, events and limits.
 ---
 
 A refund returns all or part of a succeeded M-PESA payment to the payer as an M-PESA reversal, in two steps: create, then process.
@@ -57,6 +57,52 @@ await billing.refunds.process({
 - Processing a refund that is `PROCESSING`, `SUCCEEDED` or `CANCELED` returns `REFUND_ALREADY_PROCESSING`, `REFUND_ALREADY_SUCCEEDED` or `REFUND_ALREADY_CANCELED`.
 - Canceling a refund that is `PROCESSING`, `SUCCEEDED` or `CANCELED` returns the same three codes.
 
+## Recorded refunds
+
+A stablecoin network records refunds: the merchant sends the transfer, and Senly records it. Chain adapters declare `refunds: "recorded"`.
+
+```ts title="src/refund.ts"
+const refund = await billing.refunds.create(
+	{
+		payment_intent_id: "pi_01923f3a-7c2e-7000-8000-000000000003",
+		amount: 775,
+		reason: "REQUESTED_BY_CUSTOMER",
+		actor: "ops-wanjiku",
+		destination: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+	},
+	{ idempotencyKey: "refund-pro-plan-0007" },
+);
+```
+
+| Body field             | Value                                                                    |
+| ---------------------- | ------------------------------------------------------------------------ |
+| `actor`                | The operator who asks for the refund, 3 to 64 characters. Required.      |
+| `reason`               | Required on a recorded refund.                                           |
+| `destination`          | The address the merchant sends the refund to. Required, never defaulted. |
+| `destination_override` | `true` sends the refund to an address other than the payer's.            |
+
+- `POST /refunds` stores the refund as `PENDING`, with `transfer_status` set to `awaiting_transfer`. A refund without `destination` or `reason` returns `400 VALIDATION_ERROR`.
+- A refund at or above the asset's `high_value_from`, or with `destination_override`, answers `202` with `transfer_status` set to `awaiting_approval` and a pending `refund.transfer` operator approval. `POST /operator_approvals/:id/approve` by another operator, or by the same operator after 24 hours, moves it to `awaiting_transfer`.
+- A refund awaiting approval holds the refundable amount and the in-flight slot of its payment intent.
+- The refund stores a masked `destination`; the full address stays in `refund_parties`.
+- A refund of a balance-funding payment intent debits the customer's USD balance and returns `409 CUSTOMER_BALANCE_INSUFFICIENT` when the balance is lower than the amount.
+
+`POST /refunds/:id/process` attaches the transfer the merchant sent. The body field `external_transfer` holds the `network` and the transaction `reference`; `source_override` marks a transfer sent from another address. The refund moves to `PROCESSING`, with `transfer_status` set to `checking`.
+
+```ts title="src/refund.ts"
+await billing.refunds.process({
+	id: "ref_01923f3a-7c2e-7000-8000-000000000004",
+	external_transfer: { network: "base", reference: "0x9f2c…41ab" },
+});
+```
+
+- A refund in `awaiting_approval` returns `409 REFUND_AWAITING_APPROVAL` and stores nothing.
+- `reference` is stored in the network's canonical form; EVM hashes are stored in lower case. A reference that is not a transaction hash of the network returns `400 VALIDATION_ERROR`.
+- A transfer already attached to another refund that is not `FAILED` or `CANCELED` returns `409 PAYMENT_RECEIPT_ALREADY_USED`.
+- Canceling a refund in `awaiting_approval` cancels its pending `refund.transfer` approval.
+- A missing `external_transfer` returns `400 REFUND_TRANSFER_REQUIRED`.
+- A verified transfer moves the refund to `SUCCEEDED` with `transfer_status` set to `verified` and revokes the one-time benefit grants of a fully refunded payment; a rejected or missing transfer moves it to `FAILED`. A `SUCCEEDED` refund row takes no further writes.
+
 ## Partial refunds
 
 An `amount` below the remaining refundable balance makes a partial refund. One payment can take several partial refunds, one after another.
@@ -94,4 +140,4 @@ These webhook events follow a refund:
 - One payment intent holds at most one `PENDING` or `PROCESSING` refund. A second `POST /refunds` returns `409 REFUND_ALREADY_IN_FLIGHT` until the first refund succeeds, fails or is canceled.
 - While M-PESA has not confirmed that a `FAILED` refund's reversal failed, `POST /refunds` on the same payment returns `409 REFUND_REVERSAL_UNCONFIRMED`.
 - M-PESA reverses whole shillings only. A partial `amount` is a multiple of `100` minor units; any other value returns `400 REFUND_AMOUNT_NOT_WHOLE_SHILLINGS`. An `amount` equal to the full remaining balance is accepted as is.
-- Refunds are in KES, the currency of the payment.
+- M-PESA refunds are in KES and stablecoin refunds in USD, the currency of the payment.

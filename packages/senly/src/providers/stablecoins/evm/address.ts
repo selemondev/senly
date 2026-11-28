@@ -1,6 +1,7 @@
 import { bytesToHex, keccak256 } from "./keccak";
 
 const EVM_HEX_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const EVM_TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 export const toEip55Address = (address: string): string => {
@@ -33,6 +34,11 @@ export const canonicalEvmAddress = (value: string): string | null => {
 		return null;
 	}
 	return trimmed.toLowerCase();
+};
+
+export const canonicalEvmTransaction = (value: string): string | null => {
+	const trimmed = value.trim();
+	return EVM_TX_HASH.test(trimmed) ? trimmed.toLowerCase() : null;
 };
 
 export const evmSimulatedAccount = (seed: Uint8Array): string =>

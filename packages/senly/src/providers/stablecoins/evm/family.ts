@@ -16,7 +16,11 @@ import {
 } from "@/core/payments/observe/thresholds";
 
 import { classifyTransportError } from "../errors";
-import { canonicalEvmAddress, evmSimulatedAccount } from "./address";
+import {
+	canonicalEvmAddress,
+	canonicalEvmTransaction,
+	evmSimulatedAccount,
+} from "./address";
 import type {
 	HexString,
 	ViemBlock,
@@ -53,7 +57,6 @@ export interface EvmFamilyInput {
 	readonly now?: () => Date;
 }
 
-const TX_HASH_PATTERN = /^0x[0-9a-fA-F]{64}$/;
 const DEFAULT_MAX_BLOCK_RANGE = 2_000n;
 const ERC20_TRANSFER_SIGNATURE =
 	"event Transfer(address indexed from, address indexed to, uint256 value)";
@@ -427,6 +430,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				sources: config.rpcUrls.length,
 			})),
 		canonicalAddress: (_network, value) => canonicalEvmAddress(value),
+		canonicalTransaction: (_network, value) => canonicalEvmTransaction(value),
 		simulatedAccount: evmSimulatedAccount,
 		describePayment: ({
 			network,
@@ -570,14 +574,14 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 		},
 		lookup: async ({ network, txId, source }, signal) => {
 			const { entry, client } = requireClient(network, source);
-			const trimmed = txId.trim();
-			if (!TX_HASH_PATTERN.test(trimmed)) {
+			const canonical = canonicalEvmTransaction(txId);
+			if (canonical === null) {
 				return { status: "not_found" };
 			}
 			if (signal.aborted) {
 				throw new ProviderUnavailableError({ source });
 			}
-			const hash = toHex(trimmed.toLowerCase());
+			const hash = toHex(canonical);
 			let receipt;
 			try {
 				receipt = await signalStore.run({ signal, source }, () =>

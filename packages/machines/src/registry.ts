@@ -18,6 +18,7 @@ import { providerCallbackOutcomeLifecycle } from "./provider_callback_outcome/pr
 import { providerRequestLifecycle } from "./provider_request/provider_request.transition.machine";
 import { providerWatchCursorLifecycle } from "./provider_watch_cursor/provider_watch_cursor.transition.machine";
 import { refundLifecycle } from "./refund/refund.transition.machine";
+import { refundTransferLifecycle } from "./refund_transfer/refund_transfer.transition.machine";
 import { seatLifecycle } from "./seat/seat.transition.machine";
 import { subscriptionLifecycle } from "./subscription/subscription.transition.machine";
 import { subscriptionScheduleLifecycle } from "./subscription_schedule/subscription_schedule.transition.machine";
@@ -57,4 +58,5 @@ export const internalLifecycles = {
 	payment_instance_mode: paymentInstanceModeLifecycle,
 	provider_request: providerRequestLifecycle,
 	provider_watch_cursor: providerWatchCursorLifecycle,
+	refund_transfer: refundTransferLifecycle,
 } as const;
