@@ -876,6 +876,52 @@ describe("doctor", () => {
 		});
 	});
 
+	it("names the step and the table when a migration step names a table the billing file does not declare", async () => {
+		await put(
+			"src/billing.ts",
+			[
+				`import { column, defineTable } from ${JSON.stringify(SCHEMA_ENTRY)};`,
+				`const payment_receipts = defineTable("payment_receipts", { id: column.id() });`,
+				"export const billing = { $schema: { payment_receipts }, options: { database: {} } };",
+			].join("\n"),
+		);
+
+		const checks = await runChecks({
+			cwd: dir,
+			deps: { openDatabase: async () => emptyPostgres() },
+		});
+
+		expect(byId(checks, "database").status).toBe("pass");
+		const migration = byId(checks, "migration");
+		expect(migration.status).toBe("fail");
+		expect(migration.message).toContain("2026-11-22-03-provider-type-retype");
+		expect(migration.message).toContain("payment_intents");
+		expect(JSON.stringify(checks)).not.toContain("Couldn't reach the database");
+	});
+
+	it("reports a real connection failure as an unreachable database", async () => {
+		await billing(`{ database: {} }`);
+		const refused = Object.assign(new Error("connect ECONNREFUSED"), {
+			code: "ECONNREFUSED",
+		});
+
+		const checks = await runChecks({
+			cwd: dir,
+			deps: {
+				openDatabase: async () => ({
+					...emptyPostgres(),
+					withConnection: async () => {
+						throw refused;
+					},
+				}),
+			},
+		});
+
+		expect(byId(checks, "database").message).toContain(
+			"Couldn't reach the database",
+		);
+	});
+
 	it("names each missing provider variable", async () => {
 		process.env.DARAJA_CONSUMER_KEY = "key";
 		await billing(`{}`);
