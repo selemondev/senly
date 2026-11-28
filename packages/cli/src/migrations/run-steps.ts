@@ -162,6 +162,7 @@ const runStatements = async (
 					await query(statement.sql, statement.params ?? []);
 				},
 			})),
+			...(step.writes?.(run.dialect, window) ?? []),
 			...(run.instanceSecret === undefined
 				? []
 				: (step.keyedWrites?.(run.dialect, window, run.instanceSecret) ?? [])),

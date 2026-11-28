@@ -30,7 +30,10 @@ import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { DbPaymentReceiptAllocation } from "@/core/types/db/schema/db";
 
-import { settleUnsolicitedAttempt } from "./attempts/attempt-rounds";
+import {
+	receiptPaidAsset,
+	settleUnsolicitedAttempt,
+} from "./attempts/attempt-rounds";
 import {
 	BALANCE_FUNDING_SUCCEEDABLE_STATUSES,
 	describePaymentReceipt,
@@ -372,6 +375,11 @@ export const reassignPaymentReceiptCredit = async (
 				);
 			}
 
+			const receiptAsset = receiptPaidAsset(
+				writer.paymentRegistry,
+				receiptRow,
+				transitionedIntent.test_clock_id != null,
+			);
 			const attempt = await settleUnsolicitedAttempt(
 				{ adapter, internalAdapter },
 				transitionedIntent,
@@ -379,8 +387,15 @@ export const reassignPaymentReceiptCredit = async (
 				publicReceiptId,
 				{
 					provider: receiptRow.provider || undefined,
-					network: receiptRow.network || undefined,
 					account: receiptRow.receiver_account_id || undefined,
+					paid: {
+						...receiptAsset,
+						amount:
+							receiptAsset.amount === undefined || receiptRow.amount <= 0
+								? undefined
+								: (receiptAsset.amount * BigInt(allocationAmount)) /
+									BigInt(receiptRow.amount),
+					},
 					providerMetadata: {
 						payment_receipt_id: publicReceiptId,
 						reassigned_from_intent_id: sourceIntent.id,

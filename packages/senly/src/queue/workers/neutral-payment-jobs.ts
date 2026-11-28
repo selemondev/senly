@@ -326,9 +326,6 @@ const creditHeldReceiptToCustomerBalance = async (
 				);
 			}
 			const assetAmountRaw = String(lockedRow.asset_amount ?? "");
-			const parsedAssetAmount = /^\d+$/.test(assetAmountRaw)
-				? BigInt(assetAmountRaw)
-				: undefined;
 			const fundingAttempt = await settleUnsolicitedAttempt(
 				{ adapter, internalAdapter },
 				transitioned,
@@ -336,12 +333,17 @@ const creditHeldReceiptToCustomerBalance = async (
 				publicReceiptId,
 				{
 					provider: lockedRow.provider,
-					network: lockedRow.network,
 					account: lockedRow.receiver_account_id,
-					assetId: lockedRow.asset_id,
-					assetSymbol: attempt.asset_symbol,
-					assetDecimals: attempt.asset_decimals,
-					assetAmount: parsedAssetAmount,
+					paid: {
+						network: lockedRow.network,
+						id: lockedRow.asset_id,
+						symbol: attempt.asset_symbol,
+						decimals: attempt.asset_decimals,
+						unit: attempt.asset_unit,
+						amount: /^\d+$/.test(assetAmountRaw)
+							? BigInt(assetAmountRaw)
+							: undefined,
+					},
 					providerMetadata: {
 						provider_receipt_number: lockedRow.provider_transaction_id,
 						payment_receipt_id: publicReceiptId,
