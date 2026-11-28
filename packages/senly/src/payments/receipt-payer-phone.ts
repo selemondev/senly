@@ -1,6 +1,8 @@
 import { MASK, maskPhoneNumber } from "@/core/payments/progress-events";
 import { tryNormalizePhoneNumber } from "@/core/providers/daraja/utils";
 
+export { tryNormalizePhoneNumber };
+
 type ReceiptPayerPhone = {
 	normalized_payer_phone_number: string | null;
 	payer_is_masked: boolean;

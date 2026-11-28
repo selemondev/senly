@@ -1,3 +1,5 @@
+import { tryNormalizePhoneNumber } from "@senly/core";
+
 import { elapsedSince, encodeCell } from "./cells";
 import { ROWS_LIMIT_MAX, UNARY_OPERATORS } from "./contract";
 import type {
@@ -142,8 +144,15 @@ const buildWhere = (
 			);
 		}
 
+		const value =
+			table.senlyOwned &&
+			table.name.endsWith("payment_attempts") &&
+			column.name === "payer_identifier"
+				? (tryNormalizePhoneNumber(filter.value) ?? filter.value)
+				: filter.value;
+
 		if (filter.operator === "contains" || filter.operator === "starts_with") {
-			const pattern = escapeLike(filter.value, flavor.likeEscape);
+			const pattern = escapeLike(value, flavor.likeEscape);
 			params.push(
 				filter.operator === "contains" ? `%${pattern}%` : `${pattern}%`,
 			);
@@ -158,7 +167,7 @@ const buildWhere = (
 				`unsupported filter operator "${filter.operator}".`,
 			);
 		}
-		params.push(filter.value);
+		params.push(value);
 		clauses.push(
 			flavor.equals(
 				target,

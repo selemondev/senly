@@ -26,7 +26,10 @@ export {
 	parseLegacyJobType,
 } from "./queue/convert-legacy-jobs";
 export { isValidOperatorActor } from "./payments/operator-actor";
-export { redactMaskedPayerPhone } from "./payments/receipt-payer-phone";
+export {
+	redactMaskedPayerPhone,
+	tryNormalizePhoneNumber,
+} from "./payments/receipt-payer-phone";
 export {
 	asReceiptReviewSource,
 	canReassignReceiptCredit,
