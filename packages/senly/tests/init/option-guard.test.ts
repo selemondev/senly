@@ -79,7 +79,7 @@ describe("createSenly option guard", () => {
 		[
 			{ logger: { enrichers: [{ facilitatorUrl: "u" }] } },
 			"logger.enrichers[0].facilitatorUrl",
-			null,
+			"SENLY_X402_FACILITATOR_URL",
 		],
 	])("a nested secret-named key is refused at %#", (options, path, env) => {
 		expect(refusalOf(options).context).toEqual({
@@ -135,6 +135,35 @@ describe("createSenly option guard", () => {
 			"The createSenly option consumerKey holds a secret. Set DARAJA_CONSUMER_KEY in the environment and remove consumerKey from createSenly, then restart the server.",
 		);
 	});
+
+	test.each([
+		[
+			{ facilitatorUrl: "https://f.example.com/k_92" },
+			"facilitatorUrl",
+			"SENLY_X402_FACILITATOR_URL",
+		],
+		[
+			{ x402: { facilitatorUrl: "https://f.example.com/k_92" } },
+			"x402.facilitatorUrl",
+			"SENLY_X402_FACILITATOR_URL",
+		],
+		[
+			{ x402: { protect: { facilitator_token: "tok_k_92" } } },
+			"x402.protect.facilitator_token",
+			"SENLY_X402_FACILITATOR_TOKEN",
+		],
+	])(
+		"a facilitator URL or token passed to createSenly fails startup with SECRET_IN_OPTIONS at %#",
+		(options, path, env) => {
+			const error = refusalOf(options);
+
+			expect(error.errorCode).toBe("SECRET_IN_OPTIONS");
+			expect(error.context).toEqual({ path, reason: "secret_name", env });
+			expect(error.message).toContain(env);
+			expect(error.message).not.toContain("k_92");
+			expect(JSON.stringify(error.context)).not.toContain("k_92");
+		},
+	);
 
 	test("merchant-built objects and class instances are not inspected", () => {
 		class Tracer {

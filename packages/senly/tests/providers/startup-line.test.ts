@@ -27,6 +27,7 @@ const report = (...networks: NetworkReport[]): ProvidersReport => ({
 	mode: "test",
 	storedMode: null,
 	currencies: [],
+	x402: { state: "unset", origin: null, reasons: [] },
 	providers: networks.map((entry, index) => ({
 		key: `provider_${index}`,
 		name: `Provider ${index}`,

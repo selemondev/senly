@@ -119,6 +119,7 @@ import {
 } from "@/core/payments/settle-check";
 import { settleReceipt } from "@/core/payments/settle-receipt";
 import {
+	checkX402Facilitator,
 	X402_CHECK_TIMEOUT_MS,
 	X402_HEALTH_PROVIDER,
 } from "@/core/payments/x402/network-health";
@@ -3211,16 +3212,25 @@ const checkX402Network = async (
 	deps: NeutralJobDependencies,
 	currentTime: Date,
 ) => {
-	if (adapter.x402Check === undefined) return null;
+	const facilitator = deps.context.x402Facilitator ?? null;
+	if (adapter.x402Check === undefined || facilitator === null) return null;
 	const timeout = AbortSignal.timeout(X402_CHECK_TIMEOUT_MS);
-	const checked = await adapter.x402Check(
-		{ network: data.network },
+	const signal =
 		deps.signal === undefined
 			? timeout
-			: AbortSignal.any([deps.signal, timeout]),
-	);
+			: AbortSignal.any([deps.signal, timeout]);
+	const checked = await adapter.x402Check({ network: data.network }, signal);
 	if (checked === null) return null;
-	const { network, check } = checked;
+	const { network } = checked;
+	const check =
+		checked.check.outcome === "passed"
+			? await checkX402Facilitator(
+					facilitator,
+					network,
+					data.x402_origin ?? null,
+					deps.signal,
+				)
+			: checked.check;
 	const transition = await deps.internalAdapter.recordProviderNetworkHealth({
 		provider: X402_HEALTH_PROVIDER,
 		network,
@@ -3270,6 +3280,10 @@ const checkX402Network = async (
 		status: transition.record?.status ?? ("unchecked" as const),
 		counts,
 		alert,
+		origin:
+			check.outcome === "passed"
+				? facilitator.origin
+				: (data.x402_origin ?? null),
 	};
 };
 
@@ -3446,7 +3460,9 @@ export const handleNetworkCheck = async (
 	if (targetQueues) {
 		await upsertNetworkCheckScheduler(
 			targetQueues,
-			x402 === null ? data : { ...data, x402_checks: x402.counts },
+			x402 === null
+				? data
+				: { ...data, x402_checks: x402.counts, x402_origin: x402.origin },
 			nextEveryMs,
 		).catch(() => null);
 	}
