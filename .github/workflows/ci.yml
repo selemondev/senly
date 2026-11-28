@@ -359,6 +359,92 @@ jobs:
           bunx @dotenvx/dotenvx@2.38.2 run -f .env.ci -- \
             bun test packages/senly/tests/providers/stablecoins/tron-nile-live.integration.test.ts
 
+  test-mysql:
+    name: Test on MySQL ${{ matrix.mysql.version }}
+    needs: build-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mysql:
+          - version: "8.0"
+            image: mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+          - version: "8.4"
+            image: mysql:8.4@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
+          - version: "9.7"
+            image: mysql:9.7@sha256:1f2ca53a9e94ff9f1f313099fa7dc7fb2f72e180ca5b2ef83574031e451bbbf1
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_PASSWORD: senly
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
+      mysql:
+        image: ${{ matrix.mysql.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: senly
+        ports:
+          - 127.0.0.1:3306:3306
+        options: >-
+          --tmpfs /var/lib/mysql
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -psenly"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 90
+    env:
+      SENLY_TEST_MYSQL_VERSION: ${{ matrix.mysql.version }}
+      SENLY_TEST_POSTGRES_URL: postgres://postgres:senly@127.0.0.1:5432/postgres
+    steps:
+      - name: Raise the MySQL connection limit
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          docker exec "$MYSQL_CONTAINER" mysql -h127.0.0.1 -uroot -psenly \
+            -e "set global max_connections = 500; select version();"
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
+
+      - name: Download package builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
+      - name: Test generated-column swaps, races and partial unique indexes
+        run: |
+          export "SENLY_TEST_MYSQL_URL_${SENLY_TEST_MYSQL_VERSION//./_}=mysql://root:senly@127.0.0.1:3306"
+          bun test --parallel \
+            packages/cli/tests/migrations/capture-source-ids.integration.test.ts \
+            packages/cli/tests/migrations/discount-value-split.integration.test.ts \
+            packages/cli/tests/migrations/payer-identifiers.integration.test.ts \
+            packages/cli/tests/migrations/provider-ledger-accounts.integration.test.ts \
+            packages/cli/tests/migrations/reverse-provider-ledger-accounts.integration.test.ts \
+            packages/cli/tests/commands/migrate-lock.integration.test.ts \
+            packages/senly/tests/payments/settle-expiry-recovery-race.integration.test.ts \
+            packages/senly/tests/idempotency/released-key-race-dialects.integration.test.ts \
+            packages/senly/tests/db/deadlock-retry.integration.test.ts \
+            packages/senly/tests/db/dialect-deadlock-and-lock-wait.integration.test.ts \
+            packages/cli/tests/migrations/x402-payments.integration.test.ts \
+            packages/senly/tests/schemas/unique-key-lengths.integration.test.ts \
+            packages/senly/tests/db/mysql-partial-unique-and-guards.integration.test.ts \
+            packages/senly/tests/db/mysql-parity.integration.test.ts
+
   timings:
     name: Merge recorded test durations
     needs: test
@@ -515,6 +601,7 @@ jobs:
         test,
         test-frameworks,
         test-chain-nodes,
+        test-mysql,
         timings,
         cli-runtimes,
         commitlint,
