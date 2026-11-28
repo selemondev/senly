@@ -38,6 +38,7 @@ import {
 	operatorApprovalListRequestSchema,
 	operatorApprovalRetrieveRequestSchema,
 } from "@/core/schemas";
+import { runSubscriptionRestoredEffects } from "@/core/subscriptions/dunning";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -69,15 +70,39 @@ export const operatorApprovalOpenApiSchema: BetterCallOpenAPISchema = {
 	properties: {
 		id: { type: "string" },
 		object: { type: "string", enum: ["operator_approval"] },
-		action: { type: "string", enum: ["payment_intent.external_reversal"] },
+		action: {
+			type: "string",
+			enum: ["payment_intent.external_reversal", "payment_receipt.resolve"],
+		},
 		payload: {
-			type: "object",
-			properties: {
-				provider_reference: { type: "string" },
-				amount: { type: "integer" },
-				reversed_at: { type: "integer" },
-			},
-			required: ["provider_reference"],
+			oneOf: [
+				{
+					type: "object",
+					properties: {
+						provider_reference: { type: "string" },
+						amount: { type: "integer" },
+						reversed_at: { type: "integer" },
+					},
+					required: ["provider_reference"],
+				},
+				{
+					type: "object",
+					properties: {
+						action: {
+							type: "string",
+							enum: ["apply_to_attempt", "credit_customer", "ignore"],
+						},
+						note: { type: "string" },
+						payment_attempt: { type: "string" },
+						customer: { type: "string" },
+						apply_to_invoice: { type: "string" },
+						override_screening: { type: "boolean" },
+						confirm_competing_hints: { type: "boolean" },
+						transfer_predates_attempt: { type: "boolean" },
+					},
+					required: ["action", "note"],
+				},
+			],
 		},
 		object_type: { type: "string" },
 		object_id: { type: "string" },
@@ -401,13 +426,17 @@ export const approveOperatorApproval = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Approval is no longer pending or requesting actor tried to self-approve before 24 hours",
+								"Approval is no longer pending, the requesting actor tried to self-approve before 24 hours, or the held receipt resolution can no longer run",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"OPERATOR_APPROVAL_NOT_PENDING",
 										"OPERATOR_APPROVAL_SELF_TOO_EARLY",
+										"PAYMENT_RECEIPT_NOT_REVIEWABLE",
+										"PAYMENT_ATTEMPT_NOT_APPLICABLE",
+										"INVOICE_NOT_OPEN",
+										"INVOICE_PAYMENT_IN_PROGRESS",
 									]),
 								},
 							},
@@ -423,8 +452,7 @@ export const approveOperatorApproval = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const approved = await runApproveOperatorApproval(
-				ctx.context.internalAdapter,
-				ctx.context.adapter,
+				ctx.context,
 				{ approvalId: ctx.params.id, actor: ctx.body.actor },
 				operatorWriterOf(ctx),
 			);
@@ -433,6 +461,9 @@ export const approveOperatorApproval = (rateLimiter: RateLimiters) =>
 					event,
 					scope: "operator_approval.approve",
 				});
+			}
+			for (const application of approved.applications) {
+				await runSubscriptionRestoredEffects(ctx.context, application.restored);
 			}
 			emitEvent(ctx.context, {
 				type: "operator_approval.approved",

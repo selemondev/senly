@@ -26,6 +26,21 @@ export {
 } from "./queue/convert-legacy-jobs";
 export { isValidOperatorActor } from "./payments/operator-actor";
 export { redactMaskedPayerPhone } from "./payments/receipt-payer-phone";
+export {
+	asReceiptReviewSource,
+	canReassignReceiptCredit,
+	extractReceiptResolution,
+	extractReceiptScreening,
+	findHintingAttempts,
+	findSuggestedMatches,
+	formatAssetUnits,
+	isReceiptReviewableStatus,
+	isReceiptScreeningBlocked,
+	isReceiptUnresolvedOver7Days,
+	type PaymentReceiptReviewContext,
+	readPaymentReceiptReviewContext,
+	receiptHintReferences,
+} from "./payments/receipt-review";
 export { accountsMatch } from "./providers/account-match";
 export { describeProviders, PROVIDER_CATALOG } from "./providers/catalog";
 export {

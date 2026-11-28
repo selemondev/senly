@@ -341,7 +341,9 @@ export const reassignPaymentReceiptCredit = async (
 				{
 					amount: allocationAmount,
 					currency,
-					phone_number: targetCustomer.phone_number ?? sourcePhone,
+					phone_number:
+						targetCustomer.phone_number ??
+						(sourcePhone !== "" ? sourcePhone : undefined),
 					customer_id: targetCustomerId,
 					provider: sourceProvider,
 					description: `Reassigned balance credit from receipt ${receiptRow.provider_transaction_id}`,
@@ -525,6 +527,7 @@ export const reassignPaymentReceiptCredit = async (
 			await internalAdapter.createAuditLog({
 				action: AuditAction.UPDATE,
 				actor_type: AuditActor.API,
+				actor_id: input.actor,
 				object_type: "payment_receipt",
 				object_id: publicReceiptId,
 				changes: {

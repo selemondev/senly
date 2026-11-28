@@ -16,6 +16,7 @@ export const receiptsSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
 	match: receiptMatchSchema.optional().catch(undefined),
+	review_reason: z.string().trim().min(1).max(64).optional().catch(undefined),
 	q: z.string().trim().min(1).max(100).optional().catch(undefined),
 });
 
@@ -35,6 +36,9 @@ export const receiptQueryFromSearch = (
 		endingBefore: search.ending_before,
 	};
 	if (search.match !== undefined) query.match = search.match;
+	if (search.review_reason !== undefined) {
+		query.reviewReason = search.review_reason;
+	}
 	if (term !== "") query.search = term;
 	return query;
 };
@@ -45,6 +49,9 @@ export const RECEIPT_MATCH_LABELS: Record<ReceiptMatch, string> = {
 	claimed: "Claimed",
 	unmatched: "Unmatched",
 	unverified: "Unverified",
+	held: "Held",
+	needs_review: "Needs review",
+	ignored: "Ignored",
 };
 
 export const RECEIPT_MATCH_TONES: Record<ReceiptMatch, StatusTone> = {
@@ -53,6 +60,9 @@ export const RECEIPT_MATCH_TONES: Record<ReceiptMatch, StatusTone> = {
 	claimed: "info",
 	unmatched: "warning",
 	unverified: "neutral",
+	held: "info",
+	needs_review: "warning",
+	ignored: "neutral",
 };
 
 export const RECEIPT_MATCH_REASON_LABELS: Record<ReceiptMatchReason, string> = {

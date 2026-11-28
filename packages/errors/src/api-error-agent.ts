@@ -564,6 +564,39 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Leave the receipt as it is; it already paid the invoice in context.invoice_id or credited the customer in context.customer_id.",
 		"Do not credit this receipt again; GET /payment_receipts/:id shows the invoice or customer it went to.",
 	),
+	PAYMENT_RECEIPT_NOT_REVIEWABLE: settled(
+		"Read the receipt with GET /payment_receipts/:id; only UNMATCHED or NEEDS_REVIEW receipts can be resolved.",
+		"/payment_receipts/:id",
+	),
+	PAYMENT_RECEIPT_COMPETING_HINTS: refusal(
+		"Inspect hinting_attempts on GET /payment_receipts/:id to confirm the rightful attempt, then retry with confirm_competing_hints: true.",
+		"Do not retry without verifying ownership; inspect hinting_attempts on GET /payment_receipts/:id, then resend with confirm_competing_hints: true.",
+	),
+	PAYMENT_RECEIPT_SCREENING_BLOCKED: refusal(
+		"Review the receipt's screening result before overriding; retry with override_screening: true only after compliance approval.",
+		"Do not retry without approval; inspect screening on GET /payment_receipts/:id and resend with override_screening: true only if approved.",
+	),
+	PAYMENT_RECEIPT_PREDATES_ATTEMPT: refusal(
+		"Verify that this earlier transfer genuinely belongs to the attempt, then retry with transfer_predates_attempt: true.",
+		"Do not retry automatically; verify the timestamps on GET /payment_receipts/:id and resend with transfer_predates_attempt: true only if confirmed.",
+	),
+	PAYMENT_ATTEMPT_NOT_FOUND: notFound("payment intents", "/payment_intents"),
+	PAYMENT_ATTEMPT_NOT_APPLICABLE: refusal(
+		"Choose a compatible open or late payment attempt for the same network, asset and currency.",
+		"Do not retry with this payment_attempt; inspect suggested_matches on GET /payment_receipts/:id.",
+	),
+	PAYMENT_RECEIPT_NOT_SETTLED: settled(
+		"Only SETTLED balance-funded receipts can have their credit reassigned.",
+		"/payment_receipts/:id",
+	),
+	PAYMENT_RECEIPT_NOT_BALANCE_FUNDED: refusal(
+		"Only receipts that funded a customer balance can be reassigned with reassign_credit.",
+		"Do not retry; this receipt did not fund an active customer balance.",
+	),
+	PAYMENT_RECEIPT_SAME_CUSTOMER: refusal(
+		"Choose a different customer id than the customer who currently holds this receipt's credit.",
+		"Do not resend the same customer id; pass the target customer's id instead.",
+	),
 	PAYMENT_RECEIPT_UNVERIFIED: {
 		action:
 			"Credit the receipt after the verification sweep confirms it with Safaricom.",

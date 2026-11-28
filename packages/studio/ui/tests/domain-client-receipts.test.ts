@@ -32,6 +32,7 @@ const RECEIPT = {
 	assetAmount: "150000",
 	reviewReason: null,
 	payer: { type: "phone", display: "254712***678" },
+	payerIdentifier: "254712***678",
 	paymentLine: { text: "M-Pesa TJK4H7Q2XP", explorerUrl: null },
 	payerName: "Jane Wanjiru",
 	payerPhone: "254712***678",
@@ -45,8 +46,10 @@ const RECEIPT = {
 	customerId: "cus_0199a0a0-0000-7000-8000-000000000044",
 	customerName: "Jane Wanjiru",
 	matchReason: null,
+	screening: null,
 	unappliedAmount: 0,
 	callbackId: null,
+	occurredAt: "2026-09-01T09:30:00.000Z",
 	receivedAt: "2026-09-01T09:30:00.000Z",
 	createdAt: "2026-09-01T09:30:02.000Z",
 };
@@ -147,6 +150,11 @@ describe("domain client receipts", () => {
 				providerTime: "20260901123000",
 				updatedAt: "2026-09-01T09:30:05.000Z",
 			},
+			hintingAttempts: [],
+			suggestedMatches: { late: [], short: [] },
+			resolution: null,
+			canReassignCredit: false,
+			unresolvedOver7Days: false,
 			rawPayload: { callback: {}, payload: { TransID: "TJK4H7Q2XP" } },
 		};
 		const calls = stubFetch(answer(detail));
@@ -155,6 +163,74 @@ describe("domain client receipts", () => {
 		await expect(client.getReceipt(RECEIPT_ID)).resolves.toEqual(detail);
 		const [url] = onlyCall(calls);
 		expect(url).toBe(`${BASE}/${encodeURIComponent(RECEIPT_ID)}`);
+	});
+
+	it("encodes review_reason and posts resolve and reassign_credit mutations", async () => {
+		const listCalls = stubFetch(answer({ data: [], hasMore: false }));
+		const client = createDomainClient(CONNECTOR, PAIRING);
+		await client.listReceipts({ reviewReason: "low_value" });
+		const [listUrl] = onlyCall(listCalls);
+		expect(new URL(listUrl).searchParams.get("review_reason")).toBe(
+			"low_value",
+		);
+
+		const detail = {
+			receipt: {
+				...RECEIPT,
+				status: "IGNORED",
+				match: "ignored",
+				receiverReference: null,
+				externalReference: null,
+				balanceAfter: null,
+				providerTime: "20260901123000",
+				updatedAt: "2026-09-01T09:30:05.000Z",
+			},
+			hintingAttempts: [],
+			suggestedMatches: { late: [], short: [] },
+			resolution: {
+				action: "ignore",
+				actor: "ops@example.com",
+				note: "Dust transfer",
+				resolvedAt: "2026-09-01T09:30:05.000Z",
+				paymentAttemptId: null,
+				customerId: null,
+				overrideScreening: false,
+				confirmCompetingHints: false,
+				transferPredatesAttempt: false,
+			},
+			canReassignCredit: false,
+			unresolvedOver7Days: false,
+			rawPayload: {},
+		};
+		const resolveCalls = stubFetch(answer(detail));
+		await expect(
+			client.resolveReceipt(RECEIPT_ID, {
+				idempotencyKey: "studio-resolve-1",
+				actor: "ops@example.com",
+				action: "ignore",
+				note: "Dust transfer",
+			}),
+		).resolves.toEqual(detail);
+		const [resolveUrl, resolveInit] = onlyCall(resolveCalls);
+		expect(resolveUrl).toBe(
+			`${BASE}/${encodeURIComponent(RECEIPT_ID)}/resolve`,
+		);
+		expect(resolveInit.method).toBe("POST");
+
+		const reassignCalls = stubFetch(answer(detail));
+		await expect(
+			client.reassignReceiptCredit(RECEIPT_ID, {
+				idempotencyKey: "studio-reassign-1",
+				actor: "ops@example.com",
+				note: "Wrong customer",
+				customerId: "cus_0199a0a0-0000-7000-8000-000000000099",
+			}),
+		).resolves.toEqual(detail);
+		const [reassignUrl, reassignInit] = onlyCall(reassignCalls);
+		expect(reassignUrl).toBe(
+			`${BASE}/${encodeURIComponent(RECEIPT_ID)}/reassign_credit`,
+		);
+		expect(reassignInit.method).toBe("POST");
 	});
 
 	it("explains a missing receipt as not found", async () => {

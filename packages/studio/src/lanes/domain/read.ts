@@ -1,8 +1,13 @@
 import {
 	DEFAULT_DUNNING_CONFIG,
 	dunningEpisodeEnd,
+	extractReceiptResolution,
+	extractReceiptScreening,
+	formatAssetUnits,
+	isReceiptUnresolvedOver7Days,
 	maxDunningAttempts,
 	plannedDunningRetries,
+	receiptHintReferences,
 	redactMaskedPayerPhone,
 	resolveBillingTimeZone,
 } from "@senly/core";
@@ -191,11 +196,15 @@ import type {
 	ProviderCallbackSummary,
 	ProviderRequestStatus,
 	ProvidersReportView,
+	ReceiptCandidateAttempt,
 	ReceiptDetail,
 	ReceiptList,
 	ReceiptListQuery,
 	ReceiptMatch,
 	ReceiptMatchReason,
+	ReceiptResolution,
+	ReceiptScreening,
+	ReceiptSuggestedMatches,
 	ReceiptSummary,
 	RefundDetail,
 	RefundMode,
@@ -765,6 +774,7 @@ export type PaymentReceiptRow = {
 	review_reason?: string | null;
 	payer_type?: string | null;
 	payer_identifier?: string | null;
+	payer_hash?: string | null;
 	account?: string;
 	provider_transaction_id: string;
 	payment_reference: string;
@@ -772,6 +782,8 @@ export type PaymentReceiptRow = {
 	currency: string;
 	provider_transaction_time: string;
 	provider_recorded_at: Date;
+	occurred_at?: Date | null;
+	settled_at?: Date | null;
 	receiver_account_id: string;
 	receiver_reference: string | null;
 	account_balance_snapshot: string | null;
@@ -786,6 +798,7 @@ export type PaymentReceiptRow = {
 	payment_intent_id: string | null;
 	transaction_record_id: string | null;
 	raw_payload: unknown;
+	raw?: unknown;
 	created_at: Date;
 	updated_at: Date;
 };
@@ -1099,13 +1112,16 @@ export type PaymentAttemptRow = {
 	payer_type: string | null;
 	payer_identifier: string | null;
 	claimed_payer: string | null;
+	payer_hash?: string | null;
 	amount: number;
 	currency: string;
 	asset_id: string;
 	asset_symbol: string;
 	asset_decimals: number;
 	asset_amount: string;
+	asset_offset?: string;
 	asset_amount_received: string;
+	hint_reference?: string | null;
 	next_action: unknown;
 	last_error: unknown;
 	raw: unknown;
@@ -1237,6 +1253,23 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<PaymentReceiptRow>>>;
+		findMany(data: {
+			model: "payment_receipt_allocations";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<
+			Array<
+				Partial<{
+					id: string;
+					receipt_id: string;
+					payment_intent_id: string;
+					attempt_id: string | null;
+					amount: number;
+					currency: string;
+				}>
+			>
+		>;
 		findMany(data: {
 			model: "provider_callbacks";
 			where?: DomainWhere[];
@@ -3522,6 +3555,9 @@ const RECEIPT_MATCH_WHERE: Record<ReceiptMatch, DomainWhere[]> = {
 	claimed: INTENT_ONLY_RECEIPT,
 	unmatched: UNLINKED_RECEIPT,
 	unverified: UNLINKED_RECEIPT,
+	held: [{ field: "status", value: "HELD" }],
+	needs_review: [{ field: "status", value: "NEEDS_REVIEW" }],
+	ignored: [{ field: "status", value: "IGNORED" }],
 };
 
 const balanceFundingMetadataSchema = z.object({
@@ -3540,7 +3576,7 @@ const isUnverifiedReceipt = (
 const receiptMatchOf = (
 	row: Pick<
 		PaymentReceiptRow,
-		"matched_invoice_id" | "payment_intent_id" | "raw_payload"
+		"matched_invoice_id" | "payment_intent_id" | "raw_payload" | "status"
 	>,
 	fundingIntentIds: ReadonlySet<string>,
 ): ReceiptMatch => {
@@ -3548,7 +3584,11 @@ const receiptMatchOf = (
 	if (row.payment_intent_id !== null) {
 		return fundingIntentIds.has(row.payment_intent_id) ? "credited" : "claimed";
 	}
-	return isUnverifiedReceipt(row) ? "unverified" : "unmatched";
+	if (isUnverifiedReceipt(row)) return "unverified";
+	if (row.status === "HELD") return "held";
+	if (row.status === "IGNORED") return "ignored";
+	if (row.status === "NEEDS_REVIEW") return "needs_review";
+	return "unmatched";
 };
 
 export const readFundingIntentIds = async (
@@ -3797,6 +3837,24 @@ const toReceiptSummary = (
 		meta?.explorerTxTemplate && row.provider_transaction_id
 			? meta.explorerTxTemplate.replace("{tx}", row.provider_transaction_id)
 			: null;
+	const screeningCore = extractReceiptScreening({
+		review_reason: row.review_reason ?? null,
+		raw_payload: row.raw_payload,
+		raw: row.raw ?? null,
+	});
+	const screening: ReceiptScreening | null =
+		screeningCore === null
+			? null
+			: {
+					status: screeningCore.status,
+					reason: screeningCore.reason,
+					provider: screeningCore.provider,
+					checkedAt:
+						screeningCore.checked_at === null
+							? null
+							: isoFromUnix(screeningCore.checked_at),
+				};
+	const occurredAtDate = row.occurred_at ?? row.provider_recorded_at;
 	return {
 		...links,
 		id: row.id,
@@ -3816,6 +3874,11 @@ const toReceiptSummary = (
 			payerDisplay === null
 				? null
 				: { type: row.payer_type ?? "phone", display: payerDisplay },
+		payerIdentifier:
+			row.payer_identifier ??
+			row.normalized_payer_phone_number ??
+			(payerPhone !== "" ? payerPhone : null),
+		screening,
 		paymentLine: {
 			text: `${networkName} ${row.provider_transaction_id}`.trim(),
 			explorerUrl,
@@ -3838,6 +3901,7 @@ const toReceiptSummary = (
 			row.transaction_record_id === null
 				? null
 				: `${TRANSACTION_ID_PREFIX}${row.transaction_record_id}`,
+		occurredAt: isoFromUnix(unixFromDate(occurredAtDate)),
 		receivedAt: isoFromUnix(unixFromDate(row.provider_recorded_at)),
 		createdAt: isoFromUnix(unixFromDate(row.created_at)),
 	};
@@ -3868,17 +3932,431 @@ export const toReceiptSummaries = async (
 	);
 };
 
+const RECEIPT_CANDIDATE_SCAN_LIMIT = 200;
+const RECEIPT_SUGGESTED_LIMIT = 5;
+const RECEIPT_SUGGESTED_LATE_MS = 7 * 86_400_000;
+const RECEIPT_SUGGESTED_SHORT_MAX_MAJOR = 50n;
+
+const LIVE_RECEIPT_ATTEMPT_STATUSES = new Set([
+	"STARTED",
+	"PENDING",
+	"OUTCOME_UNKNOWN",
+]);
+const RELEASED_RECEIPT_ATTEMPT_STATUSES = new Set(["FAILED", "SUPERSEDED"]);
+
+const bigintSchema = z.bigint();
+const safeIntegerSchema = z.number().int().safe();
+const stringSchema = z.string();
+const integerTextSchema = z.string().regex(/^-?\d+$/);
+
+const parseBigIntSafe = (
+	value: bigint | number | string | null | undefined,
+): bigint => {
+	const asBig = bigintSchema.safeParse(value);
+	if (asBig.success) return asBig.data;
+	const asInt = safeIntegerSchema.safeParse(value);
+	if (asInt.success) return BigInt(asInt.data);
+	const asStr = stringSchema.safeParse(value);
+	if (asStr.success) {
+		const trimmed = asStr.data.trim();
+		if (integerTextSchema.safeParse(trimmed).success) {
+			return BigInt(trimmed);
+		}
+	}
+	return 0n;
+};
+
+const normalizedIdText = (value: string | null | undefined): string | null => {
+	if (!value) return null;
+	const trimmed = value.trim().toLowerCase();
+	return trimmed === "" ? null : trimmed;
+};
+
+const candidateShortfall = (
+	attempt: Partial<PaymentAttemptRow>,
+	receiptUnits: bigint,
+): bigint => {
+	const attemptUnits = parseBigIntSafe(attempt.asset_amount);
+	const offsetUnits = parseBigIntSafe(attempt.asset_offset);
+	const receivedUnits = parseBigIntSafe(attempt.asset_amount_received);
+	const expectedUnits =
+		attemptUnits > offsetUnits ? attemptUnits - offsetUnits : attemptUnits;
+	const remainingExpected =
+		expectedUnits > receivedUnits ? expectedUnits - receivedUnits : 0n;
+	if (remainingExpected > receiptUnits) return remainingExpected - receiptUnits;
+	const remainingReserved =
+		attemptUnits > receivedUnits ? attemptUnits - receivedUnits : 0n;
+	return remainingReserved > receiptUnits
+		? remainingReserved - receiptUnits
+		: 0n;
+};
+
+const candidatePayerClaim = (
+	attempt: Partial<PaymentAttemptRow>,
+	receipt: PaymentReceiptRow,
+): PayerMatchesSender => {
+	const parsed = attemptRawSchema.safeParse(attempt.raw);
+	if (parsed.success && parsed.data.payer_matches_sender === "claimed") {
+		return "claimed";
+	}
+	if (
+		attempt.payer_hash &&
+		receipt.payer_hash &&
+		attempt.payer_hash === receipt.payer_hash
+	) {
+		return "claimed";
+	}
+	const aPayer = normalizedIdText(attempt.payer_identifier);
+	const rPayer =
+		normalizedIdText(receipt.payer_identifier) ??
+		normalizedIdText(receipt.normalized_payer_phone_number);
+	if (aPayer !== null && rPayer !== null && aPayer === rPayer) return "claimed";
+	return "none";
+};
+
+const readReceiptReviewExtras = async (
+	ctx: DomainContext,
+	row: PaymentReceiptRow,
+): Promise<{
+	hintingAttempts: ReceiptCandidateAttempt[];
+	suggestedMatches: ReceiptSuggestedMatches;
+	resolution: ReceiptResolution | null;
+	canReassignCredit: boolean;
+	unresolvedOver7Days: boolean;
+}> => {
+	const occurredAt = row.occurred_at ?? row.provider_recorded_at;
+	const unresolvedOver7Days = isReceiptUnresolvedOver7Days({
+		status: row.status ?? "UNMATCHED",
+		occurred_at: occurredAt,
+	});
+	const coreResolution = extractReceiptResolution({
+		raw_payload: row.raw_payload,
+		raw: row.raw ?? null,
+	});
+	let resolution: ReceiptResolution | null = null;
+	if (coreResolution !== null) {
+		resolution = {
+			action: coreResolution.action,
+			actor: coreResolution.actor,
+			note: coreResolution.note,
+			resolvedAt: isoFromUnix(coreResolution.resolved_at),
+			paymentAttemptId: coreResolution.payment_attempt_id,
+			customerId: coreResolution.customer_id,
+		};
+		if (coreResolution.override_screening !== undefined) {
+			resolution.overrideScreening = coreResolution.override_screening;
+		}
+		if (coreResolution.confirm_competing_hints !== undefined) {
+			resolution.confirmCompetingHints = coreResolution.confirm_competing_hints;
+		}
+		if (coreResolution.transfer_predates_attempt !== undefined) {
+			resolution.transferPredatesAttempt =
+				coreResolution.transfer_predates_attempt;
+		}
+	}
+
+	const network = row.network ?? "";
+	const refs = receiptHintReferences({
+		provider_transaction_id: row.provider_transaction_id,
+		external_reference: row.external_reference,
+		raw_payload: row.raw_payload,
+		raw: row.raw ?? null,
+	});
+	const emptyAttempts = (): Array<Partial<PaymentAttemptRow>> => [];
+	const [hintCandidateRows, openCandidateRows, allocationRows] =
+		await Promise.all([
+			refs.size === 0 || network === ""
+				? Promise.resolve(emptyAttempts())
+				: ctx.adapter
+						.findMany({
+							model: "payment_attempts",
+							where: [
+								{ field: "provider", value: row.provider },
+								{ field: "network", value: network },
+								{ field: "hint_reference", value: null, operator: "ne" },
+							],
+							limit: RECEIPT_CANDIDATE_SCAN_LIMIT,
+						})
+						.catch(emptyAttempts),
+			network === "" || !row.asset_id
+				? Promise.resolve(emptyAttempts())
+				: ctx.adapter
+						.findMany({
+							model: "payment_attempts",
+							where: [
+								{ field: "provider", value: row.provider },
+								{ field: "network", value: network },
+								{ field: "asset_id", value: row.asset_id },
+								{
+									field: "status",
+									value: [
+										...LIVE_RECEIPT_ATTEMPT_STATUSES,
+										...RELEASED_RECEIPT_ATTEMPT_STATUSES,
+									],
+									operator: "in",
+								},
+							],
+							limit: RECEIPT_CANDIDATE_SCAN_LIMIT,
+						})
+						.catch(emptyAttempts),
+			row.status === "SETTLED"
+				? ctx.adapter
+						.findMany({
+							model: "payment_receipt_allocations",
+							where: [{ field: "receipt_id", value: row.id }],
+							limit: 20,
+						})
+						.catch(() => [])
+				: Promise.resolve([]),
+		]);
+
+	const matchedHints = hintCandidateRows.filter((attempt) => {
+		const hint = attempt.hint_reference?.trim().toLowerCase();
+		if (!hint) return false;
+		if (refs.has(hint)) return true;
+		const colonIdx = hint.indexOf(":");
+		return colonIdx > 0 && refs.has(hint.slice(0, colonIdx).trim());
+	});
+
+	const allAttempts = [...matchedHints, ...openCandidateRows];
+	const intentIds = uniqueIds(
+		allAttempts.map((attempt) => attempt.payment_intent_id ?? null),
+	);
+	const allocationIntentIds = uniqueIds(
+		allocationRows.map((alloc) => alloc.payment_intent_id ?? null),
+	);
+	const lookupIntentIds = uniqueIds([...intentIds, ...allocationIntentIds]);
+	const intents =
+		lookupIntentIds.length === 0
+			? []
+			: await ctx.adapter
+					.findMany({
+						model: "payment_intents",
+						where: [{ field: "id", value: lookupIntentIds, operator: "in" }],
+						limit: lookupIntentIds.length,
+					})
+					.catch(() => []);
+	type IntentMetaRow = {
+		id: string;
+		status?: string;
+		customer_id?: string | null;
+		invoice_id?: string | null;
+		metadata?: unknown;
+	};
+	const intentById = new Map<string, IntentMetaRow>();
+	for (const intent of intents) {
+		if (intent.id !== undefined) {
+			intentById.set(intent.id, { ...intent, id: intent.id });
+		}
+	}
+
+	const customerIds = uniqueIds(
+		[...intentById.values()].map((intent) =>
+			intent.customer_id ? `${CUSTOMER_ID_PREFIX}${intent.customer_id}` : null,
+		),
+	);
+	const invoiceIds = uniqueIds(
+		[...intentById.values()].map((intent) => intent.invoice_id ?? null),
+	);
+	const [customerNames, invoiceNumbers] = await Promise.all([
+		customerIds.length === 0
+			? Promise.resolve(new Map<string, string>())
+			: readCustomerNames(ctx, customerIds),
+		invoiceIds.length === 0
+			? Promise.resolve(new Map<string, string>())
+			: readInvoiceNumbers(ctx, invoiceIds),
+	]);
+
+	const receiptUnits = parseBigIntSafe(row.asset_amount ?? row.amount);
+
+	const toCandidate = (
+		attempt: Partial<PaymentAttemptRow>,
+	): ReceiptCandidateAttempt | null => {
+		if (!attempt.id || !attempt.payment_intent_id || !attempt.created_at) {
+			return null;
+		}
+		const intent = intentById.get(attempt.payment_intent_id);
+		const customerId = intent?.customer_id
+			? `${CUSTOMER_ID_PREFIX}${intent.customer_id}`
+			: null;
+		const invoiceId = intent?.invoice_id
+			? `${INVOICE_ID_PREFIX}${intent.invoice_id}`
+			: null;
+		const decimals = attempt.asset_decimals ?? 2;
+		const shortfall = candidateShortfall(attempt, receiptUnits);
+		const createdAtDate = attempt.created_at;
+		return {
+			attemptId: attempt.id.startsWith(ATTEMPT_ID_PREFIX)
+				? attempt.id
+				: `${ATTEMPT_ID_PREFIX}${attempt.id}`,
+			paymentIntentId: `${INTENT_ID_PREFIX}${attempt.payment_intent_id}`,
+			customerId,
+			customerName:
+				customerId === null ? null : (customerNames.get(customerId) ?? null),
+			invoiceId,
+			invoiceNumber:
+				intent?.invoice_id == null
+					? null
+					: (invoiceNumbers.get(intent.invoice_id) ?? null),
+			status: attempt.status ?? "PENDING",
+			flow: attempt.flow ?? "PAYER_TRANSFER",
+			amount: Number(attempt.amount ?? 0),
+			currency: attempt.currency ?? row.currency,
+			assetId: attempt.asset_id ?? row.asset_id ?? row.currency,
+			assetSymbol: attempt.asset_symbol ?? row.currency,
+			assetDecimals: decimals,
+			assetAmount: String(attempt.asset_amount ?? "0"),
+			assetAmountReceived: String(attempt.asset_amount_received ?? "0"),
+			shortfallBaseUnits: shortfall.toString(),
+			shortfallDisplay:
+				shortfall > 0n ? formatAssetUnits(shortfall, decimals) : null,
+			hintReference: attempt.hint_reference ?? null,
+			payerIdentifier: attempt.payer_identifier ?? null,
+			payerMatchesSender: candidatePayerClaim(attempt, row),
+			predatesAttempt: occurredAt.getTime() < createdAtDate.getTime(),
+			createdAt: isoFromUnix(unixFromDate(createdAtDate)),
+			expiresAt:
+				attempt.expires_at == null
+					? null
+					: isoFromUnix(unixFromDate(attempt.expires_at)),
+		};
+	};
+
+	const hintingAttempts = matchedHints
+		.sort(
+			(a, b) => (b.created_at?.getTime() ?? 0) - (a.created_at?.getTime() ?? 0),
+		)
+		.map(toCandidate)
+		.filter((item): item is ReceiptCandidateAttempt => item !== null);
+
+	const nowMs = Date.now();
+	const lateCutoffMs =
+		Math.min(nowMs, occurredAt.getTime()) - RECEIPT_SUGGESTED_LATE_MS;
+	const openAttempts = openCandidateRows.filter((attempt) => {
+		const intent = attempt.payment_intent_id
+			? intentById.get(attempt.payment_intent_id)
+			: undefined;
+		if (!intent) return false;
+		if (intent.status === "SUCCEEDED" || intent.status === "CANCELED") {
+			return false;
+		}
+		return attempt.currency === row.currency;
+	});
+
+	const late = openAttempts
+		.filter((attempt) => {
+			if (!RELEASED_RECEIPT_ATTEMPT_STATUSES.has(attempt.status ?? "")) {
+				return false;
+			}
+			const releasedMs = (
+				attempt.expires_at ??
+				attempt.updated_at ??
+				attempt.created_at
+			)?.getTime();
+			return releasedMs !== undefined && releasedMs >= lateCutoffMs;
+		})
+		.map((attempt) => {
+			const attemptUnits = parseBigIntSafe(attempt.asset_amount);
+			const offsetUnits = parseBigIntSafe(attempt.asset_offset);
+			const expectedUnits =
+				attemptUnits > offsetUnits ? attemptUnits - offsetUnits : attemptUnits;
+			const exact =
+				attemptUnits === receiptUnits || expectedUnits === receiptUnits;
+			const diff =
+				expectedUnits >= receiptUnits
+					? expectedUnits - receiptUnits
+					: receiptUnits - expectedUnits;
+			const releasedMs =
+				(
+					attempt.expires_at ??
+					attempt.updated_at ??
+					attempt.created_at
+				)?.getTime() ?? 0;
+			return { attempt, exact, diff, releasedMs };
+		})
+		.sort((a, b) => {
+			if (a.exact !== b.exact) return a.exact ? -1 : 1;
+			if (a.diff !== b.diff) return a.diff < b.diff ? -1 : 1;
+			return b.releasedMs - a.releasedMs;
+		})
+		.slice(0, RECEIPT_SUGGESTED_LIMIT)
+		.map(({ attempt }) => toCandidate(attempt))
+		.filter((item): item is ReceiptCandidateAttempt => item !== null);
+
+	const short = openAttempts
+		.filter((attempt) => {
+			const isLive = LIVE_RECEIPT_ATTEMPT_STATUSES.has(attempt.status ?? "");
+			const isRecent =
+				(attempt.created_at?.getTime() ?? 0) >= lateCutoffMs ||
+				(attempt.updated_at?.getTime() ?? 0) >= lateCutoffMs;
+			if (!isLive && !isRecent) return false;
+			const shortfall = candidateShortfall(attempt, receiptUnits);
+			if (shortfall <= 0n) return false;
+			const maxShortfall =
+				RECEIPT_SUGGESTED_SHORT_MAX_MAJOR *
+				10n ** BigInt(Math.max(0, attempt.asset_decimals ?? 2));
+			return shortfall <= maxShortfall;
+		})
+		.map((attempt) => ({
+			attempt,
+			isLive: LIVE_RECEIPT_ATTEMPT_STATUSES.has(attempt.status ?? ""),
+			shortfall: candidateShortfall(attempt, receiptUnits),
+		}))
+		.sort((a, b) => {
+			if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
+			if (a.shortfall !== b.shortfall)
+				return a.shortfall < b.shortfall ? -1 : 1;
+			return (
+				(b.attempt.created_at?.getTime() ?? 0) -
+				(a.attempt.created_at?.getTime() ?? 0)
+			);
+		})
+		.slice(0, RECEIPT_SUGGESTED_LIMIT)
+		.map(({ attempt }) => toCandidate(attempt))
+		.filter((item): item is ReceiptCandidateAttempt => item !== null);
+
+	let canReassignCredit = false;
+	if (row.status === "SETTLED" && allocationRows.length > 0) {
+		const hasBalanceIntent = allocationRows.some((alloc) => {
+			const intent = alloc.payment_intent_id
+				? intentById.get(alloc.payment_intent_id)
+				: undefined;
+			return (
+				intent !== undefined &&
+				balanceFundingMetadataSchema.safeParse(intent.metadata).success
+			);
+		});
+		canReassignCredit = hasBalanceIntent;
+	}
+
+	return {
+		hintingAttempts,
+		suggestedMatches: { late, short },
+		resolution,
+		canReassignCredit,
+		unresolvedOver7Days,
+	};
+};
+
 export const readReceipts = async (
 	ctx: DomainContext,
 	query: ReceiptListQuery,
 ): Promise<ReceiptList> => {
 	const { direction, bound: start } = cursorWindow(query, "");
 	const match = query.match;
-	const filters = match === undefined ? [] : RECEIPT_MATCH_WHERE[match];
+	const reviewReason = query.reviewReason;
+	const filters: DomainWhere[] = [
+		...(match === undefined ? [] : RECEIPT_MATCH_WHERE[match]),
+		...(reviewReason === undefined
+			? []
+			: [{ field: "review_reason", value: reviewReason }]),
+	];
 	const term = query.search;
 	const or = term === undefined ? [] : receiptSearchClauses(term);
 	const scans =
-		term !== undefined || (match !== undefined && match !== "matched");
+		term !== undefined ||
+		reviewReason !== undefined ||
+		(match !== undefined && match !== "matched");
 	const batch = scans ? SEARCH_SCAN_BATCH : query.limit + 1;
 
 	let bound = start;
@@ -3902,6 +4380,7 @@ export const readReceipts = async (
 		for (const row of rows) {
 			if (
 				(term === undefined || receiptMatchesTerm(row, term)) &&
+				(reviewReason === undefined || row.review_reason === reviewReason) &&
 				(match === undefined || receiptMatchOf(row, fundingIntentIds) === match)
 			) {
 				kept.push(row);
@@ -3961,7 +4440,10 @@ export const readReceiptDetail = async (
 			? [row.payment_intent_id]
 			: [],
 	);
-	const links = await readReceiptLinks(ctx, [row], fundingIntentIds);
+	const [links, reviewExtras] = await Promise.all([
+		readReceiptLinks(ctx, [row], fundingIntentIds),
+		readReceiptReviewExtras(ctx, row),
+	]);
 
 	return {
 		receipt: {
@@ -3978,6 +4460,11 @@ export const readReceiptDetail = async (
 			providerTime: row.provider_transaction_time,
 			updatedAt: isoFromUnix(unixFromDate(row.updated_at)),
 		},
+		hintingAttempts: reviewExtras.hintingAttempts,
+		suggestedMatches: reviewExtras.suggestedMatches,
+		resolution: reviewExtras.resolution,
+		canReassignCredit: reviewExtras.canReassignCredit,
+		unresolvedOver7Days: reviewExtras.unresolvedOver7Days,
 		rawPayload: row.raw_payload,
 	};
 };
