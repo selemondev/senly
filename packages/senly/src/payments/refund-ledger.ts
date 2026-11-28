@@ -101,6 +101,29 @@ const refundTaxBasis = async (
 		previouslyRefundedGross =
 			previouslyRefundedTax + sumNetRevenue(priorDebits);
 	}
+	const { findAll, sumBy } = getAdapterOperations(adapter);
+	const adjustmentIds = (
+		await findAll("customer_balance_transactions", [
+			{ field: "payment_intent_id", value: stripPrefix(paymentIntentId) },
+			{ field: "type", value: CustomerBalanceTransactionType.ADJUSTMENT },
+		])
+	).map((movement) => movement.id);
+	if (adjustmentIds.length > 0) {
+		const adjustmentLegs = (direction: LedgerDirection) =>
+			sumBy("ledger_entries", "account", "amount", [
+				{ field: "source_type", value: "customer_balance_transaction" },
+				{ field: "source_id", value: adjustmentIds, operator: "in" },
+				{ field: "direction", value: direction },
+			]);
+		const returned = await adjustmentLegs(LedgerDirection.DEBIT);
+		const restored = await adjustmentLegs(LedgerDirection.CREDIT);
+		const returnedTax =
+			sumForAccount(returned, LedgerAccount.VAT_PAYABLE) -
+			sumForAccount(restored, LedgerAccount.VAT_PAYABLE);
+		previouslyRefundedTax += returnedTax;
+		previouslyRefundedGross +=
+			returnedTax + sumNetRevenue(returned) - sumNetRevenue(restored);
+	}
 	return {
 		capturedTax,
 		capturedGross,

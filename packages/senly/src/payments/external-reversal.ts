@@ -2,6 +2,8 @@ import { ApiError } from "@senly/errors";
 import { transactionLifecycle } from "@senly/machines/transaction/transaction.transition.machine";
 import {
 	EventsEnum,
+	LedgerAccount,
+	LedgerDirection,
 	PaymentIntentStatus,
 	RefundReason,
 	RefundStatus,
@@ -10,7 +12,10 @@ import {
 } from "@senly/shared";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { lateCheckoutCreditTotal } from "@/core/checkout/late-payment-credit";
+import {
+	findLateCheckoutCredits,
+	lateCheckoutCreditTotal,
+} from "@/core/checkout/late-payment-credit";
 import { runWithTransaction } from "@/core/context";
 import { now, nowUnix } from "@/core/context/clock";
 import {
@@ -21,17 +26,120 @@ import {
 } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
+import { refundTaxPortion } from "@/core/ledger";
 import { providerOfIntent } from "@/core/payments/attempts/intent-provider-state";
 import { postSettledRefund } from "@/core/payments/refund-ledger";
 import { sumRefundAmountHeld } from "@/core/payments/refund-reversal-claim";
 import type {
 	EventResponse,
+	PaymentIntentResponse,
 	RefundResponse,
 	TransactionResponse,
 } from "@/core/schemas";
 import { computeRefundableAmount } from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
+
+export const LATE_CREDIT_SPENT_REVIEW_REASON = "late_credit_already_spent";
+
+type LateCreditTakeBack = {
+	credited: number;
+	creditedTax: number;
+	reclaimed: number;
+};
+
+const planLateCreditTakeBack = async (
+	adapter: DBAdapter,
+	intent: PaymentIntentResponse,
+): Promise<LateCreditTakeBack | null> => {
+	const credits = await findLateCheckoutCredits(adapter, intent);
+	const credited = credits.reduce(
+		(sum, credit) => sum + Number(credit.amount),
+		0,
+	);
+	if (credited <= 0) return null;
+	const ops = getAdapterOperations(adapter);
+	const creditedTax =
+		(
+			await ops.sumBy("ledger_entries", "account", "amount", [
+				{ field: "source_type", value: "customer_balance_transaction" },
+				{
+					field: "source_id",
+					value: credits.map((credit) => credit.id),
+					operator: "in",
+				},
+				{ field: "direction", value: LedgerDirection.DEBIT },
+			])
+		).find((group) => group.key === LedgerAccount.VAT_PAYABLE)?.sum ?? 0;
+	const reclaimed = Math.min(
+		credited,
+		await readCustomerBalance(
+			ops,
+			stripPrefix(intent.customer_id),
+			intent.currency,
+		),
+	);
+	return { credited, creditedTax, reclaimed };
+};
+
+const takeBackLateCredit = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	intent: PaymentIntentResponse,
+	refund: RefundResponse,
+	takeBack: LateCreditTakeBack,
+	writer: { apiVersion: string; requestId?: string | null },
+): Promise<EventResponse[]> => {
+	const events: EventResponse[] = [];
+	if (takeBack.reclaimed > 0) {
+		const debit = await debitBalance(
+			internalAdapter,
+			adapter,
+			{
+				customerId: intent.customer_id,
+				type: "ADJUSTMENT",
+				amount: takeBack.reclaimed,
+				currency: intent.currency,
+				tax: refundTaxPortion({
+					refundAmount: takeBack.reclaimed,
+					capturedGross: takeBack.credited,
+					capturedTax: takeBack.creditedTax,
+					previouslyRefundedGross: 0,
+					previouslyRefundedTax: 0,
+				}),
+				paymentIntentId: intent.id,
+				idempotencyKey: `transfer_missing:${refund.id}`,
+				description: `Taken back: the late-payment credit for payment intent ${intent.id}, whose settled transfer is missing from the chain`,
+			},
+			writer,
+		);
+		if (debit.event) events.push(debit.event);
+	}
+	if (takeBack.reclaimed < takeBack.credited) {
+		events.push(
+			await internalAdapter.createEvent({
+				type: EventsEnum.REFUND_REVIEW_REQUIRED,
+				data: {
+					refund,
+					review: {
+						reason: LATE_CREDIT_SPENT_REVIEW_REASON,
+						refund_amount: takeBack.credited,
+						refundable_amount: takeBack.reclaimed,
+					},
+				},
+				object_type: "refund",
+				object_id: refund.id,
+				api_version: writer.apiVersion,
+				request_id: writer.requestId ?? undefined,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.REFUND_REVIEW_REQUIRED,
+					refund.id,
+				),
+			}),
+		);
+	}
+	return events;
+};
 
 export type ExternalReversalInput = {
 	paymentIntentId: string;
@@ -73,6 +181,9 @@ export const recordExternalReversal = async (
 				target && isBalanceFundingIntent(target)
 					? await lockCustomer(adapter, target.customer_id)
 					: null;
+			if (target && customer === null && input.reason === "TRANSFER_MISSING") {
+				await lockCustomer(adapter, target.customer_id);
+			}
 			await internalAdapter.lockPaymentIntent(input.paymentIntentId);
 
 			const existing = await internalAdapter.findRefundByProviderReference(
@@ -184,6 +295,12 @@ export const recordExternalReversal = async (
 						);
 
 			const intentProvider = await providerOfIntent(internalAdapter, intent.id);
+			const takeBack =
+				input.reason === "TRANSFER_MISSING"
+					? await planLateCreditTakeBack(adapter, intent)
+					: null;
+			const creditSpent =
+				takeBack !== null && takeBack.reclaimed < takeBack.credited;
 			const refund = await internalAdapter.createRefund({
 				payment_intent_id: intent.id,
 				customer_id: intent.customer_id,
@@ -200,6 +317,8 @@ export const recordExternalReversal = async (
 					reversed_at: input.reversedAt ?? now(),
 					reason: input.reason,
 				},
+				review_reason: creditSpent ? LATE_CREDIT_SPENT_REVIEW_REASON : null,
+				review_required_at: creditSpent ? now() : null,
 			});
 
 			const payment = (
@@ -250,6 +369,17 @@ export const recordExternalReversal = async (
 						)
 					: null;
 
+			const takenBackEvents =
+				takeBack === null
+					? []
+					: await takeBackLateCredit(
+							internalAdapter,
+							adapter,
+							intent,
+							refund,
+							takeBack,
+							writer,
+						);
 			await postSettledRefund(
 				adapter,
 				internalAdapter,
@@ -306,6 +436,7 @@ export const recordExternalReversal = async (
 					succeededEvent,
 					...(debit?.event ? [debit.event] : []),
 					...(reversedEvent ? [reversedEvent] : []),
+					...takenBackEvents,
 				],
 				created: true,
 			};
