@@ -27,6 +27,7 @@ import {
 	createTestRedis,
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
+import { answerSafaricom, callsSafaricomApi } from "@/test-support/safaricom";
 
 const unavailable = integrationUnavailableReason() ?? redisUnavailableReason();
 const BASE_URL = "http://localhost:3000";
@@ -63,7 +64,9 @@ describe.skipIf(unavailable !== null)(
 		let redis: TestRedis;
 		let client: Redis;
 		let senly: Payment<SenlyOptions>;
-		const fetchSpy = vi.spyOn(globalThis, "fetch");
+		const fetchSpy = vi
+			.spyOn(globalThis, "fetch")
+			.mockImplementation(answerSafaricom(globalThis.fetch));
 
 		beforeAll(async () => {
 			for (const [key, value] of Object.entries(ENV_OVERRIDES)) {
@@ -167,8 +170,9 @@ describe.skipIf(unavailable !== null)(
 
 			const failed = await waitFor(
 				() => intentFor(invoice.id),
-				(intent) => intent?.status === PaymentIntentStatus.FAILED,
+				(intent) => intent?.latest_attempt?.status === "FAILED",
 			);
+			expect(failed?.status).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
 			expect(failed?.test_clock_id).toBe(clock.id);
 			expect(failed?.latest_attempt?.last_error).toMatchObject({
 				type: "payment_error",
@@ -200,9 +204,7 @@ describe.skipIf(unavailable !== null)(
 			});
 
 			const safaricomCalls = fetchSpy.mock.calls.filter(([input]) =>
-				String(input instanceof Request ? input.url : input).includes(
-					"safaricom.co.ke",
-				),
+				callsSafaricomApi(input),
 			);
 			expect(safaricomCalls).toHaveLength(0);
 		}, 90_000);

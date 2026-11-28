@@ -3,6 +3,7 @@ import {
 	CheckoutSessionStatus,
 	EventsEnum,
 	PaymentIntentStatus,
+	Currency,
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -63,6 +64,7 @@ describe.skipIf(skip !== null)(
 			const price = await created("/prices", {
 				product_id: product.id,
 				unit_amount: PRICE,
+				currency: Currency.KES,
 				type: "ONE_TIME",
 			});
 			const benefit = await created("/benefits", {

@@ -212,7 +212,10 @@ describe.skipIf(skip !== null)(
 			path: string,
 			body: Record<
 				string,
-				string | number | { price_id: string; quantity: number }[]
+				| string
+				| number
+				| { price_id: string; quantity: number }[]
+				| { currency: string; max_amount: number }[]
 			>,
 		): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
@@ -267,7 +270,7 @@ describe.skipIf(skip !== null)(
 			const policy = await created<{ id: string }>("/agents/policies", {
 				agent_identity_id: identity.id,
 				name: "Inactive policy",
-				max_amount: 1_000_000,
+				limits: [{ currency: Currency.KES, max_amount: 1_000_000 }],
 			});
 			const quote = await created<{ id: string }>("/agents/quotes", {
 				agent_identity_id: identity.id,
@@ -397,6 +400,7 @@ describe.skipIf(skip !== null)(
 				created<{ id: string }>("/payouts", {
 					customer_id: customerId,
 					amount: 25_000,
+					currency: Currency.KES,
 				});
 
 			const sent = await payout(clocked.id);

@@ -138,7 +138,7 @@ describe.skipIf(unavailable !== null)(
 			const policy = await created<{ id: string }>("/agents/policies", {
 				agent_identity_id: identity.id,
 				name: "credits policy",
-				max_amount: 1_000_000,
+				limits: [{ currency: Currency.KES, max_amount: 1_000_000 }],
 			});
 			const quote = await created<{ id: string }>("/agents/quotes", {
 				agent_identity_id: identity.id,
