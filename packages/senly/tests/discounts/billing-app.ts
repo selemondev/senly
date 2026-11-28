@@ -111,10 +111,7 @@ const startMysql = async (
 	let senly: Payment<SenlyOptions> | undefined;
 	let pool: Pool | undefined;
 	const stop = async () => {
-		const queues = await senly?.$queues;
-		await Promise.allSettled(
-			Object.values(queues ?? {}).map((queue) => queue.close()),
-		);
+		await senly?.close();
 		resetRedis();
 		client?.disconnect();
 		await redisHandle?.teardown().catch(() => {});
