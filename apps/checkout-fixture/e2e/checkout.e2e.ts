@@ -18,7 +18,7 @@ describe("Checkout stablecoin manual pay flow", () => {
 			screen,
 		}) => {
 			await browser.setViewport({ width: 1440, height: 900 });
-			await app.open(`/${framework}`);
+			await app.open(`/${framework}?wallets=none`);
 
 			await expect(screen.getByText("Mobile money (KES)")).toBeVisible();
 			await expect(screen.getByText("Stablecoins (USD)")).toBeVisible();
@@ -50,14 +50,14 @@ describe("Checkout stablecoin manual pay flow", () => {
 
 			await screen.getByRole("button", "Continue").tap();
 			await expect(
-				screen.getByRole("heading", "Send 7.754213 USDC"),
+				screen.getByRole("heading", "Send 10.354213 USDC"),
 			).toBeVisible();
 			await expect(
 				browser.locator(".senly-checkout__amount-card-value"),
-			).toHaveText("7.754213 USDC");
+			).toHaveText("10.354213 USDC");
 			await expect(
 				browser.locator(".senly-checkout__amount-card-fiat"),
-			).toHaveText("USD 7.75");
+			).toHaveText("USD 10.35");
 			await expect(
 				browser.locator(".senly-checkout__amount-card-countdown"),
 			).toContainText("Amount reserved for");
@@ -80,7 +80,7 @@ describe("Checkout stablecoin manual pay flow", () => {
 			await screen.getByRole("button", "Submit").tap();
 
 			await expect(
-				screen.getByRole("heading", "Send 7.754213 USDC"),
+				screen.getByRole("heading", "Send 10.354213 USDC"),
 			).toBeVisible();
 			const progressCount = await browser.evaluate(
 				() => document.querySelectorAll(".senly-checkout__progress").length,
@@ -151,7 +151,9 @@ describe("Checkout responsive layout without horizontal scroll", () => {
 				browser,
 				screen,
 			}) => {
-				await app.open(`/${framework}?scenario=usd&theme=${theme}`);
+				await app.open(
+					`/${framework}?scenario=usd&theme=${theme}&wallets=none`,
+				);
 				await expect(
 					screen.getByRole("heading", "Choose token and network"),
 				).toBeVisible();
@@ -173,7 +175,7 @@ describe("Checkout responsive layout without horizontal scroll", () => {
 					.fill("Lovelace");
 				await screen.getByRole("button", "Continue").tap();
 				await expect(
-					screen.getByRole("heading", "Send 7.754213 USDC"),
+					screen.getByRole("heading", "Send 10.354213 USDC"),
 				).toBeVisible();
 
 				for (const width of WIDTHS) {

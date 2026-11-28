@@ -96,6 +96,62 @@ describe("wallet entries stay out of the main entries", () => {
 	});
 });
 
+const RE_EXPORT = /export\s+(?:\*|\{[^}]*\})\s+from\s+["']([^"']+)["']/g;
+const SFC_COMPONENT =
+	/export\s+\{\s*default\s+as\s+(\w+)\s*\}\s+from\s+["'][^"']+\.(?:vue|svelte)["']/g;
+const TSX_COMPONENT = /export\s+(?:function|const)\s+([A-Z]\w*)/g;
+
+function exportedComponents(entry: string): string[] {
+	const components: string[] = [];
+	const seen = new Set<string>();
+	const queue = [entry];
+	while (queue.length > 0) {
+		const file = queue.pop();
+		if (file === undefined || seen.has(file)) continue;
+		seen.add(file);
+		const source = readFileSync(file, "utf8");
+		for (const match of source.matchAll(SFC_COMPONENT))
+			components.push(match[1]!);
+		if (file.endsWith(".tsx"))
+			for (const match of source.matchAll(TSX_COMPONENT))
+				components.push(match[1]!);
+		for (const [, specifier] of source.matchAll(RE_EXPORT)) {
+			if (specifier === undefined || /\.(vue|svelte)$/.test(specifier))
+				continue;
+			const next = specifier.startsWith("@senly/billing-core/")
+				? sourceFile(
+						join(billingCore, "src", "index.ts"),
+						`./${specifier.slice("@senly/billing-core/".length)}`,
+					)
+				: specifier.startsWith(".")
+					? sourceFile(file, specifier)
+					: null;
+			if (next !== null) queue.push(next);
+		}
+	}
+	return components;
+}
+
+describe("wallet connection exists only inside Checkout", () => {
+	it.each(["react", "vue", "svelte"])(
+		"@senly/%s exports Checkout and no component that connects a wallet",
+		(dir) => {
+			const entries = [
+				"index.ts",
+				"wallets/evm.ts",
+				"wallets/walletconnect.ts",
+			];
+			const components = entries.flatMap((entry) =>
+				exportedComponents(join(packagesRoot, dir, "src", entry)),
+			);
+			expect(components).toContain("Checkout");
+			expect(components.filter((name) => /wallet|connect/i.test(name))).toEqual(
+				[],
+			);
+		},
+	);
+});
+
 describe("wallet packaging", () => {
 	const manifests = ["senly", "billing-core", "react", "vue", "svelte"].map(
 		manifestOf,

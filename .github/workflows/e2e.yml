@@ -166,6 +166,9 @@ jobs:
       - name: Build Checkout dependencies
         run: bunx turbo run build --filter='@senly/checkout-fixture^...'
 
+      - name: Install anvil
+        uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+
       - name: Resolve Playwright version
         id: playwright
         run: echo "version=$(jq -r '.dependencies["playwright-core"]' node_modules/@e2e-dev/web/package.json)" >> "$GITHUB_OUTPUT"
