@@ -158,7 +158,8 @@ describe.skipIf(unavailable !== null)(
 			await created("/discounts", {
 				code,
 				type: Discount.FIXED_AMOUNT,
-				value: 15_000,
+				amount_off: 15_000,
+				currency: Currency.KES,
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 				applies_to_all_products: true,
@@ -234,6 +235,7 @@ describe.skipIf(unavailable !== null)(
 			const monthly = await monthlyPrice(product.id);
 			await created(`/customers/${victim.id}/balance_transactions`, {
 				amount: 4_000,
+				currency: Currency.KES,
 				description: "Goodwill credit",
 			});
 
@@ -266,10 +268,13 @@ describe.skipIf(unavailable !== null)(
 
 			const method = await app.request<{
 				customer_id: string;
-				phone_number: string;
+				payer: { type: string; display: string } | null;
 			}>("GET", `/payment_methods/${subscription?.payment_method_id}`);
 			expect(method.json.customer_id).toBe(victim.id);
-			expect(method.json.phone_number).toContain("708000003");
+			expect(method.json.payer).toEqual({
+				type: "phone",
+				display: "07••••0003",
+			});
 
 			const invoices = await app.request<{
 				data: { amount_due: number; status: string }[];

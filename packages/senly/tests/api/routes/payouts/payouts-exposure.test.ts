@@ -48,6 +48,7 @@ describe("payout route exposure", () => {
 				)
 				.sort(),
 		).toEqual([
+			"DELETE /payouts/:id/reporting",
 			"GET /account_balance",
 			"GET /payouts",
 			"GET /payouts/:id",
@@ -55,6 +56,7 @@ describe("payout route exposure", () => {
 			"POST /payouts",
 			"POST /payouts/:id/cancel",
 			"POST /payouts/:id/process",
+			"PUT /payouts/:id/reporting",
 		]);
 	});
 
@@ -66,13 +68,18 @@ describe("payout route exposure", () => {
 		expect(reachable.map((endpoint) => endpoint.path)).toEqual([]);
 	});
 
-	test("hides create and process from the API reference", () => {
+	test("hides create, process and the reporting routes from the API reference", () => {
 		const hidden = payoutEndpoints
 			.filter((endpoint) => isHiddenFromReference(endpoint.options.metadata))
 			.map((endpoint) => endpoint.options.operationId)
 			.sort();
 
-		expect(hidden).toEqual(["createPayout", "processPayout"]);
+		expect(hidden).toEqual([
+			"createPayout",
+			"deletePayoutReporting",
+			"processPayout",
+			"setPayoutReporting",
+		]);
 	});
 
 	test("documents retrieve, list, cancel and the account balance routes", () => {
