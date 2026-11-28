@@ -620,9 +620,7 @@ export const openStkRound = (
 			fields.asset_offset = assetOffset;
 			fields.payer_type = prepared.payer_type;
 			fields.payer_identifier = prepared.payer_identifier;
-			fields.next_action = nextAction
-				? formatNextAction(nextAction, null)
-				: null;
+			if (nextAction) fields.next_action = formatNextAction(nextAction, null);
 		}
 		const created = await create(
 			stores,
