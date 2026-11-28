@@ -581,6 +581,56 @@ export type DbProviderNetworkHealthInsert = Omit<
 			"code" | "healthy_since" | "outage_started_at" | "updated_at"
 		>
 	>;
+export type DbOperatorApproval = {
+	id: string;
+	action: string;
+	object_type: string;
+	object_id: string;
+	reasons: unknown;
+	payload: unknown;
+	amount: number | null;
+	currency: string | null;
+	status: "pending" | "approved" | "canceled";
+	approval_kind: "second_actor" | "timed_self" | null;
+	requested_by: string;
+	requested_at: Date;
+	self_approve_after: Date;
+	decided_by: string | null;
+	decided_at: Date | null;
+	result: unknown;
+	created_at: Date;
+	updated_at: Date;
+};
+export type DbOperatorApprovalInsert = Omit<
+	DbOperatorApproval,
+	| "id"
+	| "amount"
+	| "currency"
+	| "status"
+	| "approval_kind"
+	| "requested_at"
+	| "decided_by"
+	| "decided_at"
+	| "result"
+	| "created_at"
+	| "updated_at"
+> &
+	Partial<
+		Pick<
+			DbOperatorApproval,
+			| "id"
+			| "amount"
+			| "currency"
+			| "status"
+			| "approval_kind"
+			| "requested_at"
+			| "decided_by"
+			| "decided_at"
+			| "result"
+			| "created_at"
+			| "updated_at"
+		>
+	>;
 export type DbProviderWatchCursorInsert = InferInsertModel<
 	typeof schema.providerWatchCursorSchema
 >;

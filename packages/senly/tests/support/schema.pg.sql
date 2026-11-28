@@ -118,6 +118,10 @@ create type "provider_watch_cursor_status" as enum ('ACTIVE', 'PAUSED', 'FAILING
 
 create type "reporting_object_type" as enum ('invoice', 'credit_note', 'payment_intent', 'refund', 'payout');
 
+create type "operator_approval_status" as enum ('pending', 'approved', 'canceled');
+
+create type "operator_approval_kind" as enum ('second_actor', 'timed_self');
+
 create table "customers" (
   "id" uuid not null primary key,
   "payment_method_id" text collate pg_catalog.ucs_basic,
@@ -2191,6 +2195,7 @@ create table "payment_attempts" (
   "payer_type" varchar(32) collate pg_catalog.ucs_basic,
   "payer_identifier" varchar(255) collate pg_catalog.ucs_basic,
   "payer_hash" varchar(64) collate pg_catalog.ucs_basic,
+  "claimed_payer" varchar(255) collate pg_catalog.ucs_basic,
   "payer_removed_at" timestamp(6) with time zone,
   "amount" bigint not null,
   "currency" varchar(3) collate pg_catalog.ucs_basic not null,
@@ -2397,6 +2402,38 @@ create table "event_object_sequences" (
   primary key ("object_type", "object_id"),
   constraint "event_object_sequences_last_sequence_check" check ("last_sequence" >= 0)
 );
+
+create table "operator_approvals" (
+  "id" uuid not null primary key,
+  "action" varchar(64) collate pg_catalog.ucs_basic not null,
+  "object_type" varchar(64) collate pg_catalog.ucs_basic not null,
+  "object_id" varchar(128) collate pg_catalog.ucs_basic not null,
+  "reasons" jsonb not null,
+  "payload" jsonb not null,
+  "amount" bigint,
+  "currency" varchar(3) collate pg_catalog.ucs_basic,
+  "status" "operator_approval_status" not null default 'pending',
+  "approval_kind" "operator_approval_kind",
+  "requested_by" varchar(64) collate pg_catalog.ucs_basic not null,
+  "requested_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "self_approve_after" timestamp(6) with time zone not null,
+  "decided_by" varchar(64) collate pg_catalog.ucs_basic,
+  "decided_at" timestamp(6) with time zone,
+  "result" jsonb,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "operator_approvals_currency_check" check (("currency" is null) OR ("currency" ~ '^[A-Z]{3}$')),
+  constraint "operator_approvals_approved_fields_check" check (("status" != 'approved') OR (("approval_kind" is not null) AND ("decided_by" is not null) AND ("decided_at" is not null))),
+  constraint "senly_domain_0802e474" check ("requested_at" is null or (isfinite("requested_at") and "requested_at" >= '1000-01-01 00:00:00.000000+00' and "requested_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_d289b40d" check ("self_approve_after" is null or (isfinite("self_approve_after") and "self_approve_after" >= '1000-01-01 00:00:00.000000+00' and "self_approve_after" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_1e8cd7a0" check ("decided_at" is null or (isfinite("decided_at") and "decided_at" >= '1000-01-01 00:00:00.000000+00' and "decided_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_b32ba8fc" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_9305ec7d" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "operator_approvals_status_requested_at_idx" on "operator_approvals" ("status", "requested_at");
+
+create index "operator_approvals_object_idx" on "operator_approvals" ("object_type", "object_id", "status");
 
 create table "provider_network_health" (
   "provider" varchar(64) collate pg_catalog.ucs_basic not null,
@@ -2951,6 +2988,8 @@ insert into "senly_tables" ("table_name", "owner") values ('price_currency_optio
 insert into "senly_tables" ("table_name", "owner") values ('price_tier_currency_options', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('event_object_sequences', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
+
+insert into "senly_tables" ("table_name", "owner") values ('operator_approvals', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('provider_network_health', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 

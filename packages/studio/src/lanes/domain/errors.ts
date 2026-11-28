@@ -19,6 +19,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_refund: 404,
 	refund_outcome_unknown: 409,
 	refund_awaiting_approval: 409,
+	operator_approval_pending: 409,
 	refund_duplicate_reference: 409,
 	unknown_provider_callback: 404,
 	unknown_payment_method: 404,

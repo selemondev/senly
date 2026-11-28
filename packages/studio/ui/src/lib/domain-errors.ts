@@ -39,6 +39,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "Waiting for second approver",
 		body: "This refund is awaiting approval and cannot attach a transaction until it is approved.",
 	},
+	operator_approval_pending: {
+		title: "Waiting for a second operator",
+		body: "This refund is at or above the high-value limit of the stablecoin it was paid in, so a second operator must approve it. Nothing is recorded until another operator approves it, or you approve it yourself after 24 hours.",
+	},
 	refund_duplicate_reference: {
 		title: "Reference already has an unknown outcome",
 		body: "A refund with this reference already has an unknown start outcome, so a second start is refused.",

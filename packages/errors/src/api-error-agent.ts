@@ -286,6 +286,22 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		60,
 		"send the same request again with the same Idempotency-Key.",
 	),
+	OPERATOR_ACTOR_INVALID: refusal(
+		"Send actor as a trimmed 3 to 64 character operator identifier that does not start with studio:.",
+		"Do not resend this actor value; supply a valid operator actor identifier.",
+	),
+	OPERATOR_APPROVAL_NOT_FOUND: refusal(
+		"Check the operator approval id with GET /operator_approvals before retrying.",
+		"Do not retry with this approval id.",
+	),
+	OPERATOR_APPROVAL_NOT_PENDING: refusal(
+		"Read the operator approval with GET /operator_approvals/:id to inspect its final status.",
+		"Do not approve or cancel an operator approval that is already decided.",
+	),
+	OPERATOR_APPROVAL_SELF_TOO_EARLY: refusal(
+		"Have a different operator approve the request now, or wait until self_approve_after (24 hours after request) before self-approving.",
+		"Do not retry self-approval before self_approve_after; ask another operator to approve instead.",
+	),
 	INTERNAL_SERVER_ERROR: refusal(
 		"Find the request_id in the server log and fix the error recorded there.",
 		"Do not repeat the request; report its request_id to the app's engineers.",

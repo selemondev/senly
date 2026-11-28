@@ -99,6 +99,7 @@ export type RouterMembers = {
 	live: readonly PaymentProviderAdapter[];
 	twins: readonly PaymentProviderAdapter[];
 	retired?: readonly PaymentProviderAdapter[];
+	watchOnly?: readonly PaymentProviderAdapter[];
 };
 
 type Selectable = {
@@ -293,6 +294,13 @@ export const createPaymentMethodRouter = (
 		}
 		for (const stream of adapter.observe?.streams() ?? []) {
 			streams.set(streamKey(adapter.id, stream.id), adapter);
+		}
+	}
+	for (const adapter of members.watchOnly ?? []) {
+		for (const stream of adapter.observe?.streams() ?? []) {
+			if (!streams.has(streamKey(adapter.id, stream.id))) {
+				streams.set(streamKey(adapter.id, stream.id), adapter);
+			}
 		}
 	}
 	for (const adapter of members.twins) {

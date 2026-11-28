@@ -45,6 +45,7 @@ export interface ChainAdapterInput {
 	readonly family: ChainFamily;
 	readonly networks: readonly ConfiguredStablecoinNetwork[];
 	readonly sourcePoolOptions?: SourcePoolOptions;
+	readonly watchOnly?: boolean;
 }
 
 export type SourceCheckRun =
@@ -121,6 +122,7 @@ const toProviderAsset = (
 	step: asset.step,
 	min: asset.min,
 	max: asset.max_amount,
+	highValueFrom: asset.high_value_from,
 	reserveOffset: asset.reserveOffset,
 });
 
@@ -713,12 +715,13 @@ export const createChainAdapter = (
 		return foldSourceChecks(runs);
 	};
 
-	return {
+	const adapter: PaymentProviderAdapter = {
 		id,
 		describe: () => description,
-		collect,
 		observe,
 		errors: STABLECOIN_PROVIDER_ERRORS,
 		check,
 	};
+	if (input.watchOnly !== true) adapter.collect = collect;
+	return adapter;
 };

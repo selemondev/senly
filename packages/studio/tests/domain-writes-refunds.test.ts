@@ -149,16 +149,60 @@ describe("refund domain writes", () => {
 				mode: "recorded",
 				amount: 50_000,
 				providerReference: "EXT-REF-9",
+				actor: "ops-wanjiku",
 			},
 			detailOf,
 		);
 		expect(recordExternal).toHaveBeenCalledWith({
 			params: { id: INTENT_ID },
 			body: {
+				actor: "ops-wanjiku",
 				amount: 50_000,
 				provider_reference: "EXT-REF-9",
 			},
 		});
+	});
+
+	it("refuses a recorded refund without an operator and calls nothing", async () => {
+		const { api, recordExternal } = refundApi();
+		const error = await rejection(() =>
+			createRefund(
+				api,
+				{
+					paymentIntentId: INTENT_ID,
+					mode: "recorded",
+					providerReference: "EXT-REF-9",
+				},
+				async () => makeDetail(),
+			),
+		);
+		expect(error.code).toBe("invalid_input");
+		expect(recordExternal).not.toHaveBeenCalled();
+	});
+
+	it("reports a recorded refund stored for a second operator as operator_approval_pending", async () => {
+		const { api } = refundApi();
+		api.paymentIntents = {
+			externalReversals: {
+				create: vi.fn(async () => ({
+					object: "operator_approval",
+					id: "oap_01937a00000070008000000000000001",
+				})),
+			},
+		};
+		const error = await rejection(() =>
+			createRefund(
+				api,
+				{
+					paymentIntentId: INTENT_ID,
+					mode: "recorded",
+					providerReference: "EXT-REF-9",
+					actor: "ops-wanjiku",
+				},
+				async () => makeDetail(),
+			),
+		);
+		expect(error.code).toBe("operator_approval_pending");
 	});
 
 	it("refuses starting a duplicate provider refund when the reference is outcome_unknown", async () => {

@@ -316,7 +316,11 @@ const networkReport = (
 	if (
 		pin !== undefined &&
 		network.receivingAccountVariable !== null &&
-		!accountsMatch(pin, env[network.receivingAccountVariable] ?? "")
+		!accountsMatch(
+			pin,
+			env[network.receivingAccountVariable] ?? "",
+			network.canonicalAccount,
+		)
 	) {
 		return inactive("account_pending", [{ kind: "receiving_account_changed" }]);
 	}
