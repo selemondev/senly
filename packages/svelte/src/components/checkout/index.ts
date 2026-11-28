@@ -21,6 +21,7 @@ export type {
 	MobileMoneyAttemptStage,
 	MobileMoneyAttemptView,
 	MobileMoneyNetworkOption,
+	PayWithReferenceView,
 	StablecoinAssetOption,
 	StablecoinAttemptStage,
 	StablecoinAttemptView,

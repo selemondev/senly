@@ -28,6 +28,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { settleCheckoutForCheckoutIntent } from "@/core/checkout/settle-paid-checkout";
 import { runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
 import {
@@ -49,7 +50,6 @@ import type { InvoicePaymentOutcome } from "@/core/invoices/settle-invoice";
 import {
 	findSupersededCheckoutSessionForIntent,
 	resumeAutomaticRefund,
-	returnLateCheckoutPaymentForIntent,
 	runInvoicePaymentEffects,
 } from "@/core/invoices/settle-invoice";
 import {
@@ -1596,7 +1596,7 @@ const settleMatchedDarajaC2BPayment = async (
 				DARAJA_PROVIDER_ACCOUNT_ID,
 			);
 		} else if (confirmation.paymentIntent) {
-			await returnLateCheckoutPaymentForIntent(
+			await settleCheckoutForCheckoutIntent(
 				ctx.context,
 				ctx.context.internalAdapter,
 				ctx.context.adapter,

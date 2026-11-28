@@ -85,7 +85,10 @@ import { withSupersededPaymentIntent } from "@/core/checkout/superseded-payment-
 import { switchCheckoutSessionCurrency } from "@/core/checkout/switch-currency";
 import { createCheckoutSessionRecord } from "@/core/checkout/visitor-session";
 import { now, nowUnix, realClock, runWithClock } from "@/core/context/clock";
-import { internalMetadataOf } from "@/core/db/adapters/internal/responses/billing";
+import {
+	attemptNextAction,
+	internalMetadataOf,
+} from "@/core/db/adapters/internal/responses/billing";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
@@ -1427,6 +1430,8 @@ export const retrieveCheckoutSessionPaymentOptionsByPublicToken = (
 							{
 								walletConnectProjectId:
 									ctx.context.options.walletConnectProjectId,
+								payWithReference:
+									session.mode !== CheckoutSessionMode.SUBSCRIPTION,
 							},
 						),
 						{ testClock },
@@ -1626,9 +1631,13 @@ const buyerPaymentMethodOpenApiSchema = {
 			properties: {
 				type: { type: "string", enum: ["mobile_money"] },
 				network: { type: "string" },
-				phone: { type: "string" },
+				phone: {
+					type: "string",
+					description:
+						"Payer's phone number for an approval prompt. Leave it out to pay by paybill instead: payment_attempt.pay_with_reference then holds the paybill number, the account reference, the amount and the expiry. A subscription session needs a phone.",
+				},
 			},
-			required: ["type", "network", "phone"],
+			required: ["type", "network"],
 		},
 		{
 			type: "object",
@@ -1821,6 +1830,11 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 				explicitMethod.type === "stablecoin";
 			const isSavedSelection =
 				explicitMethod !== null && "id" in explicitMethod;
+			const payByReference =
+				explicitMethod !== null &&
+				"type" in explicitMethod &&
+				explicitMethod.type === "mobile_money" &&
+				explicitMethod.phone === undefined;
 			const phonePayload = extractBuyerPayPhone(ctx.body);
 			const { internalAdapter } = ctx.context;
 
@@ -1828,7 +1842,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 				await internalAdapter.findCheckoutSessionByPublicToken(token);
 
 			if (!session) {
-				if (!isStablecoinSelection && !isSavedSelection) {
+				if (!isStablecoinSelection && !isSavedSelection && !payByReference) {
 					requirePaymentPhoneNumber(phonePayload);
 				}
 				throw new ApiError(
@@ -1878,8 +1892,9 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						const requiresRawPhone =
 							!isStablecoinSelection &&
 							!isSavedSelection &&
-							(session.mode !== CheckoutSessionMode.SUBSCRIPTION ||
-								subscriptionUsesPushPrompt);
+							(session.mode === CheckoutSessionMode.SUBSCRIPTION
+								? subscriptionUsesPushPrompt
+								: !payByReference);
 						const phoneNumber = requiresRawPhone
 							? requirePaymentPhoneNumber(phonePayload)
 							: "";
@@ -2071,8 +2086,17 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								openRound.attempts.find(isLivePaymentAttempt) ??
 								null;
 							if (
+								payByReference &&
+								openAttempt !== null &&
+								isLivePaymentAttempt(openAttempt) &&
+								attemptNextAction(openAttempt)?.type === "pay_with_reference"
+							) {
+								return await pendingResponse(existingPaymentIntent.id);
+							}
+							if (
 								isStablecoinSelection ||
 								isSavedSelection ||
+								payByReference ||
 								(openAttempt?.flow === "PAYER_TRANSFER" &&
 									isLivePaymentAttempt(openAttempt))
 							) {
@@ -2110,7 +2134,8 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							const paymentMethod: WirePaymentMethod =
 								explicitMethod !== null
 									? "type" in explicitMethod &&
-										explicitMethod.type === "mobile_money"
+										explicitMethod.type === "mobile_money" &&
+										!payByReference
 										? { ...explicitMethod, phone: phoneNumber }
 										: explicitMethod
 									: { provider: "DARAJA", phone: phoneNumber };
@@ -2125,6 +2150,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								paymentMethod,
 								audience: "buyer",
 								prepare: false,
+								payWithReference: payByReference,
 							});
 						};
 						let paymentRoute: PaymentRoute;
