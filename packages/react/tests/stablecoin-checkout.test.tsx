@@ -44,7 +44,7 @@ const TWO_CURRENCIES: readonly CheckoutPaymentOption[] = [
 	{
 		type: "mobile_money",
 		currency: "KES",
-		networks: [{ id: "mpesa", name: "M-Pesa" }],
+		networks: [{ id: "mpesa", name: "M-Pesa", payWithReference: false }],
 	},
 	{ type: "stablecoin", currency: "USD", networks: SIMULATED_NETWORKS },
 ];
@@ -211,7 +211,9 @@ describe("Checkout method rows from a client", () => {
 					{
 						type: "mobile_money",
 						currency: "USD",
-						networks: [{ id: "mpesa", name: "M-Pesa" }],
+						networks: [
+							{ id: "mpesa", name: "M-Pesa", payWithReference: false },
+						],
 					},
 					{ type: "stablecoin", currency: "USD", networks: SIMULATED_NETWORKS },
 				],
@@ -388,6 +390,7 @@ describe("Checkout mobile money through a client", () => {
 		stage: "awaiting_approval",
 		network: "mpesa",
 		reference: null,
+		payWithReference: null,
 	};
 
 	function mobileMoneyTransport() {
@@ -1069,8 +1072,8 @@ describe("Checkout mobile-money client retry, zero-amount, and unmount", () => {
 			type: "mobile_money",
 			currency: "KES",
 			networks: [
-				{ id: "mpesa", name: "M-Pesa" },
-				{ id: "mtn", name: "MTN MoMo" },
+				{ id: "mpesa", name: "M-Pesa", payWithReference: false },
+				{ id: "mtn", name: "MTN MoMo", payWithReference: false },
 			],
 		},
 	];
@@ -1142,6 +1145,7 @@ describe("Checkout mobile-money client retry, zero-amount, and unmount", () => {
 			stage: "failed",
 			network: "mpesa",
 			reference: null,
+			payWithReference: null,
 		};
 		await press(host, CHECKOUT_DEFAULTS.retryLabel);
 		expect(seenKeys).toHaveLength(4);
@@ -1154,6 +1158,7 @@ describe("Checkout mobile-money client retry, zero-amount, and unmount", () => {
 			stage: "succeeded",
 			network: "mpesa",
 			reference: "QAB999",
+			payWithReference: null,
 		};
 		await press(host, CHECKOUT_DEFAULTS.retryLabel);
 		expect(seenKeys).toHaveLength(5);

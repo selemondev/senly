@@ -46,6 +46,7 @@ export type PaymentOption = {
 	readonly currency: string;
 	readonly payer: ProviderPayer["type"];
 	readonly flow: Exclude<AttemptFlow, "UNSOLICITED">;
+	readonly payWithReference: boolean;
 };
 
 export type PaymentScope = {
@@ -151,6 +152,8 @@ const optionOf = (
 		currency: asset.unit,
 		payer: network.payer.type,
 		flow: network.flow,
+		payWithReference:
+			network.flow === "PUSH_PROMPT" && network.payWithReference !== undefined,
 	});
 
 const selectables = (

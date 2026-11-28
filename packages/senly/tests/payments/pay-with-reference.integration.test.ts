@@ -1,5 +1,5 @@
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { Currency } from "@senly/shared";
+import { CheckoutSessionMode, Currency, Price, Product } from "@senly/shared";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -11,32 +11,61 @@ import {
 	test,
 	vi,
 } from "vitest";
+import * as z from "zod";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import {
+	createCheckoutSession,
+	payCheckoutSessionByPublicToken,
+} from "@/core/api/routes/checkout-sessions/index";
 import {
 	confirmPaymentIntent,
 	receiveDarajaCallback,
 } from "@/core/api/routes/payment-intents/index";
-import { receiveDarajaC2BConfirmation } from "@/core/api/routes/providers/daraja-c2b";
+import {
+	receiveDarajaC2BConfirmation,
+	recoverPulledC2BTransaction,
+} from "@/core/api/routes/providers/daraja-c2b";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
+import { networkCurrency } from "@/core/payments/contract";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
+import { sweepWindowStreamPull } from "@/core/payments/pull-sweeper";
 import {
 	issueTransactionStatusQuery,
 	protectC2BConfirmation,
 } from "@/core/providers/daraja/status-query";
-import type { C2BCallbackBody } from "@/core/providers/daraja/types";
+import { formatDarajaPullWindowDate } from "@/core/providers/daraja/time";
+import type {
+	C2BCallbackBody,
+	PullTransactionsRequest,
+	PullTransactionsResponse,
+} from "@/core/providers/daraja/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import { handleAttemptExpire } from "@/core/queue/workers/neutral-payment-jobs";
 import {
+	buyerAttemptViewSchema,
 	type PaymentIntentResponse,
 	paymentIntentResponseSchema,
 	type PaymentIntentConfirmRequest,
+	priceCreateSchema,
+	productCreateRequestSchema,
 } from "@/core/schemas";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	GenericEndpointContext,
+	PaymentContext,
+} from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
-import { createPaybillRegistry, NO_CANCEL } from "@/test-support/daraja";
+import {
+	createPaybillRegistry,
+	createTestDarajaAdapter,
+	NO_CANCEL,
+	TEST_DARAJA_SETTINGS,
+} from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -52,6 +81,8 @@ import {
 const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 const SAFARICOM_IP = "196.201.214.200";
 const PAYBILL = "600000";
+const PAYER_PHONE = "254700000001";
+const INSTANCE_SECRET = "pg-harness-instance-secret-0123456789abcdef";
 
 const passthrough = createPaymentMiddleware(async () => ({}));
 const rateLimiters = partialFake<RateLimiters>({
@@ -71,6 +102,41 @@ describe.skipIf(skip !== null)(
 		let redisClient: RedisClient;
 		let queues: InternalQueues;
 		let context: PaymentContext;
+		let pullContext: PaymentContext;
+		let pullRegistry: ProviderRegistry;
+		let pullRows: (
+			request: PullTransactionsRequest,
+		) => PullTransactionsResponse = () => emptyPullResponse();
+
+		const contextFor = (registry: ProviderRegistry) =>
+			partialFake<PaymentContext>({
+				options: {
+					version: "2026-11-26",
+					trustedIpHeaders: ["x-real-ip"],
+					redis: redisClient,
+				},
+				secret: "pay-with-reference-instance-secret-0123",
+				dunning: DEFAULT_DUNNING_CONFIG,
+				version: "2026-11-26",
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: createInternalAdapter(kit.adapter, {
+					instanceSecret: INSTANCE_SECRET,
+					paymentRegistry: () => registry,
+				}),
+				internalQueues: queues,
+				paymentRegistry: registry,
+				runtimeEvents: { emit: <T>(value: T) => value },
+				plugins: [],
+				pluginEvents: {},
+				logger: {
+					info: () => {},
+					warn: () => {},
+					error: () => {},
+				},
+			});
 
 		beforeAll(async () => {
 			stubDarajaCollectEnv(PAYBILL);
@@ -95,39 +161,28 @@ describe.skipIf(skip !== null)(
 				client: raw,
 				keyPrefix: `pay-with-reference-${Date.now()}:`,
 			});
-			const registry = createPaybillRegistry(PAYBILL);
-			context = partialFake<PaymentContext>({
-				options: {
-					version: "2026-11-26",
-					trustedIpHeaders: ["x-real-ip"],
-					redis: redisClient,
-				},
-				secret: "pay-with-reference-instance-secret-0123",
-				dunning: DEFAULT_DUNNING_CONFIG,
-				version: "2026-11-26",
-				appName: "test",
-				baseURL: "https://merchant.example.com",
-				tunnelURL: "",
-				adapter: kit.adapter,
-				internalAdapter: createInternalAdapter(kit.adapter, {
-					instanceSecret: "pg-harness-instance-secret-0123456789abcdef",
-					paymentRegistry: () => registry,
-				}),
-				internalQueues: queues,
-				paymentRegistry: registry,
-				runtimeEvents: { emit: <T>(value: T) => value },
-				plugins: [],
-				pluginEvents: {},
-				logger: {
-					info: () => {},
-					warn: () => {},
-					error: () => {},
-				},
-			});
+			context = contextFor(createPaybillRegistry(PAYBILL));
+			pullRegistry = new ProviderRegistry(null, {
+				settings: { retries: 1, retryBaseDelayMs: 1, retryMaxDelayMs: 5 },
+			}).register(
+				createTestDarajaAdapter(
+					{ pullTransactions: async (request) => pullRows(request) },
+					{
+						...TEST_DARAJA_SETTINGS,
+						collect: {
+							...TEST_DARAJA_SETTINGS.collect,
+							businessShortCode: PAYBILL,
+						},
+						pull: { nominatedNumber: "254700000099", lookbackHours: 2 },
+					},
+				),
+			);
+			pullContext = contextFor(pullRegistry);
 		}, 180_000);
 
 		afterAll(async () => {
 			vi.unstubAllEnvs();
+			pullRegistry?.shutdown();
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);
@@ -137,9 +192,17 @@ describe.skipIf(skip !== null)(
 
 		beforeEach(async () => {
 			await kit.reset();
+			pullRows = () => emptyPullResponse();
 			await Promise.all(
 				Object.values(queues).map((queue) => queue.obliterate({ force: true })),
 			);
+		});
+
+		const emptyPullResponse = (): PullTransactionsResponse => ({
+			ResponseRefID: "pull-empty",
+			ResponseCode: "1001",
+			ResponseMessage: "No transactions",
+			Response: "[[]]",
 		});
 
 		let seq = 0;
@@ -404,6 +467,322 @@ describe.skipIf(skip !== null)(
 				flow: "PUSH_PROMPT",
 				type: "approve_on_phone",
 				jobs: ["payment:attempt_send"],
+			});
+		});
+
+		const callEndpoint = async (
+			endpoint: DirectEndpoint,
+			input: { body: unknown; params?: unknown; context: PaymentContext },
+			key: string,
+		) => {
+			// SAFETY: asResponse makes a better-call endpoint resolve to the Response it built.
+			const response = (await endpoint({
+				...input,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+					headers: { "idempotency-key": key },
+				}),
+				asResponse: true,
+			})) as Response;
+			const json: unknown = await response.json();
+			return { status: response.status, json };
+		};
+
+		const seedCheckoutSession = async (target: PaymentContext) => {
+			seq += 1;
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `pay-ref-checkout-${seq}@example.com`,
+				first_name: "Wanjiru",
+			});
+			const product = await kit.internalAdapter.createProduct(
+				productCreateRequestSchema.parse({
+					name: `Course ${seq}`,
+					type: Product.SERVICE,
+				}),
+			);
+			const price = await kit.internalAdapter.createPrice(
+				priceCreateSchema.parse({
+					product_id: product.id,
+					unit_amount: 10_000,
+					currency: Currency.KES,
+					type: Price.ONE_TIME,
+				}),
+			);
+			const created = await callEndpoint(
+				// SAFETY: better-call endpoints accept a direct { body, context, request } object in tests.
+				createCheckoutSession(rateLimiters) as DirectEndpoint,
+				{
+					body: {
+						mode: CheckoutSessionMode.PAYMENT,
+						customer_id: customer.id,
+						success_url: "/billing/success",
+						cancel_url: "/billing/cancel",
+						line_items: [{ price_id: price.id, quantity: 1 }],
+						checkout: { base_url: "https://shop.example.com" },
+					},
+					context: target,
+				},
+				`checkout-setup-${seq}`,
+			);
+			expect(created.status, JSON.stringify(created.json)).toBe(201);
+			const sessionId = z.object({ id: z.string() }).parse(created.json).id;
+			const { rows } = await kit.pool.query<{ public_token: string }>(
+				"select public_token from checkout_sessions where id = $1",
+				[stripPrefix(sessionId)],
+			);
+			return { sessionId, token: rows[0]!.public_token };
+		};
+
+		const payCheckoutByPaybill = async (
+			target: PaymentContext,
+			token: string,
+		) => {
+			seq += 1;
+			const paid = await callEndpoint(
+				// SAFETY: better-call endpoints accept a direct { body, params, context, request } object in tests.
+				payCheckoutSessionByPublicToken(rateLimiters) as DirectEndpoint,
+				{
+					params: { token },
+					body: { payment_method: { type: "mobile_money", network: "mpesa" } },
+					context: target,
+				},
+				`checkout-pay-${seq}`,
+			);
+			expect(paid.status, JSON.stringify(paid.json)).toBe(202);
+			const view = z
+				.object({ payment_attempt: buyerAttemptViewSchema })
+				.parse(paid.json).payment_attempt;
+			if (view.type !== "mobile_money" || view.pay_with_reference === null) {
+				throw new Error("expected paybill instructions");
+			}
+			return view.pay_with_reference;
+		};
+
+		const sessionLedger = async (sessionId: string) => {
+			const { rows } = await kit.pool.query<{
+				session: string;
+				intent: string;
+				attempt: string;
+				receipts: number;
+				transactions: number;
+			}>(
+				`select
+				   s.status as session,
+				   (select status from payment_intents where id = s.payment_intent_id) as intent,
+				   (select status from payment_attempts
+				      where payment_intent_id = s.payment_intent_id
+				      order by created_at desc limit 1) as attempt,
+				   (select count(*)::int from payment_receipts) as receipts,
+				   (select count(*)::int from transactions) as transactions
+				 from checkout_sessions s where s.id = $1`,
+				[stripPrefix(sessionId)],
+			);
+			return rows[0]!;
+		};
+
+		test("Checkout without a phone shows the paybill instructions, repeats them on a second click, and a C2B payment completes the session once", async () => {
+			const { sessionId, token } = await seedCheckoutSession(context);
+
+			const instructions = await payCheckoutByPaybill(context, token);
+			const again = await payCheckoutByPaybill(context, token);
+			const jobs = await queuedJobs();
+			await payPaybill("QKCHK00001", instructions.reference, 100);
+			const first = await sessionLedger(sessionId);
+			await payPaybill("QKCHK00001", instructions.reference, 100);
+
+			expect({
+				instructions,
+				again: again.reference,
+				jobs,
+				first,
+				replay: await sessionLedger(sessionId),
+			}).toEqual({
+				instructions: {
+					account: PAYBILL,
+					reference: expect.stringMatching(/^[A-HJ-NP-Z2-9]{8}$/),
+					amount: 10_000,
+					currency: "KES",
+					expires_at: expect.any(String),
+					server_time: expect.any(String),
+				},
+				again: instructions.reference,
+				jobs: ["payment:attempt_expire"],
+				first: {
+					session: "COMPLETE",
+					intent: "SUCCEEDED",
+					attempt: "SUCCEEDED",
+					receipts: 1,
+					transactions: 1,
+				},
+				replay: {
+					session: "COMPLETE",
+					intent: "SUCCEEDED",
+					attempt: "SUCCEEDED",
+					receipts: 1,
+					transactions: 1,
+				},
+			});
+			const window =
+				Date.parse(instructions.expires_at) -
+				Date.parse(instructions.server_time);
+			expect(window > 890_000 && window <= 900_000).toBe(true);
+		});
+
+		test("a Daraja Pull sweep that lists the paybill transfer settles the Checkout session once", async () => {
+			const { sessionId, token } = await seedCheckoutSession(pullContext);
+			const instructions = await payCheckoutByPaybill(pullContext, token);
+			const nowMs = Date.now();
+			const lastChunkEnd = formatDarajaPullWindowDate(nowMs);
+			pullRows = (request) =>
+				request.end_date === lastChunkEnd && (request.offset ?? 0) === 0
+					? {
+							ResponseRefID: "pull-rows",
+							ResponseCode: "1000",
+							ResponseMessage: "Success",
+							Response: [
+								[
+									{
+										transactionId: "QKPULL0001",
+										trxDate: new Date(nowMs - 60_000)
+											.toISOString()
+											.replace(/\.\d{3}Z$/, "Z"),
+										msisdn: PAYER_PHONE,
+										sender: "Wanjiru",
+										transactiontype: "c2b-pay-bill-debit",
+										billreference: instructions.reference.toLowerCase(),
+										amount: "100.00",
+										organizationname: "Senly Test Ltd",
+									},
+								],
+							],
+						}
+					: emptyPullResponse();
+			const adapter = pullRegistry.adapter("DARAJA", null);
+			const network = adapter.describe().networks[0]!;
+			const endpointContext = partialFake<GenericEndpointContext>({
+				context: pullContext,
+			});
+			const sweep = () =>
+				sweepWindowStreamPull({
+					context: pullContext,
+					provider: adapter.id,
+					stream: adapter.observe!.streams()[0]!,
+					account: network.accounts[0]!,
+					asset: network.assets[0]!,
+					currency: networkCurrency(network)!,
+					now: new Date(nowMs),
+					calls: pullRegistry.callsFor(adapter),
+					recover: (tx) => recoverPulledC2BTransaction(endpointContext, tx),
+				});
+
+			const firstSweep = await sweep();
+			const first = await sessionLedger(sessionId);
+			const secondSweep = await sweep();
+
+			expect({
+				firstSweep: firstSweep.status,
+				first,
+				secondSweep: secondSweep.status,
+				after: await sessionLedger(sessionId),
+			}).toEqual({
+				firstSweep: "advanced",
+				first: {
+					session: "COMPLETE",
+					intent: "SUCCEEDED",
+					attempt: "SUCCEEDED",
+					receipts: 1,
+					transactions: 1,
+				},
+				secondSweep: "advanced",
+				after: {
+					session: "COMPLETE",
+					intent: "SUCCEEDED",
+					attempt: "SUCCEEDED",
+					receipts: 1,
+					transactions: 1,
+				},
+			});
+		});
+
+		const moveWindow = (
+			intentId: string,
+			window: { expiresAgoMs: number; watchUntilFromNowMs: number },
+		) =>
+			kit.pool.query(
+				`update payment_attempts
+				    set expires_at = now() - ($2 || ' milliseconds')::interval,
+				        watch_until = now() + ($3 || ' milliseconds')::interval
+				  where payment_intent_id = $1`,
+				[
+					stripPrefix(intentId),
+					String(window.expiresAgoMs),
+					String(window.watchUntilFromNowMs),
+				],
+			);
+
+		test("a paybill payment after expires_at but before watch_until still settles the intent once", async () => {
+			const intent = await seedIntent();
+			const confirmed = await confirm(intent.id, {});
+			const nextAction = confirmed.next_action;
+			if (nextAction?.type !== "pay_with_reference") {
+				throw new Error("expected pay_with_reference");
+			}
+			await moveWindow(intent.id, {
+				expiresAgoMs: 60_000,
+				watchUntilFromNowMs: 600_000,
+			});
+
+			await payPaybill("QKLATE0001", nextAction.reference, 100);
+
+			expect(await ledger(intent.id)).toEqual({
+				intent: "SUCCEEDED",
+				attempt: "SUCCEEDED",
+				receipts: 1,
+				transactions: 1,
+			});
+		});
+
+		test("a paybill payment after watch_until never pays the expired intent and stays an unmatched receipt", async () => {
+			const intent = await seedIntent();
+			const confirmed = await confirm(intent.id, {});
+			const nextAction = confirmed.next_action;
+			if (nextAction?.type !== "pay_with_reference") {
+				throw new Error("expected pay_with_reference");
+			}
+			await moveWindow(intent.id, {
+				expiresAgoMs: 3_600_000,
+				watchUntilFromNowMs: -60_000,
+			});
+			const attemptId = confirmed.latest_attempt!.id;
+			const expired = await handleAttemptExpire(
+				{ attempt_id: attemptId, network: "mpesa" },
+				{
+					context,
+					adapter: kit.adapter,
+					internalAdapter: context.internalAdapter,
+					apiVersion: "2026-11-26",
+				},
+			);
+
+			await payPaybill("QKLATE0002", nextAction.reference, 100);
+
+			expect({
+				expired: expired.status,
+				ledger: await ledger(intent.id),
+				receipt: await receipt("QKLATE0002"),
+			}).toEqual({
+				expired: "expired",
+				ledger: {
+					intent: "REQUIRES_CONFIRMATION",
+					attempt: "FAILED",
+					receipts: 1,
+					transactions: 0,
+				},
+				receipt: {
+					status: "UNMATCHED",
+					review_reason: null,
+					review_events: 0,
+				},
 			});
 		});
 	},
