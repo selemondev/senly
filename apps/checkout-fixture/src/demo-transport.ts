@@ -32,7 +32,8 @@ const STABLECOIN_OPTION: CheckoutPaymentOption = {
 			assets: [
 				{
 					symbol: "USDC",
-					assetId: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+					assetId:
+						"eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
 					decimals: 6,
 				},
 			],
@@ -51,7 +52,8 @@ const STABLECOIN_OPTION: CheckoutPaymentOption = {
 			assets: [
 				{
 					symbol: "USDC",
-					assetId: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+					assetId:
+						"eip155:137/erc20:0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
 					decimals: 6,
 				},
 			],
