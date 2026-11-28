@@ -3,7 +3,6 @@ import {
 	CheckoutSessionStatus,
 	CollectionMethod,
 	Currency,
-	Discount,
 	InvoiceStatus,
 	PaymentIntentStatus,
 	Price,
@@ -575,8 +574,7 @@ describe.skipIf(skip !== null)(
 			const discount = await kit.internalAdapter.createDiscount(
 				discountCreateRequestSchema.parse({
 					code: `LATE${Date.now()}`,
-					type: Discount.PERCENTAGE,
-					value: 50,
+					percent_off: 50,
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 					max_uses_per_customer: 10,
