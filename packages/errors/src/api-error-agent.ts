@@ -1661,8 +1661,8 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not retry this quote; create a new quote with POST /agents/quotes and an authorization_policy_id of this agent identity from GET /agents/policies.",
 	),
 	AGENT_POLICY_MAX_AMOUNT_EXCEEDED: refusal(
-		"Raise max_amount on the policy with PATCH /agents/policies/:id, or quote a smaller total.",
-		"Do not retry this quote; quote a total at or below the policy's max_amount.",
+		"Raise max_amount in the policy's limit for the order's currency with PATCH /agents/policies/:id, or quote a smaller total.",
+		"Do not retry this quote; quote a total at or below max_amount in the policy's limit for the order's currency.",
 	),
 	AGENT_CURRENCY_NOT_AUTHORIZED: refusal(
 		"Add a limit for the order's currency to the agent authorization policy, or quote in an authorized currency.",

@@ -20,11 +20,17 @@ export interface StepWindow {
 	upTo: string;
 }
 
+export interface StepColumn {
+	table: string;
+	column: string;
+}
+
 export interface MigrationStep {
 	id: string;
 	position: StepPosition;
 	tables: readonly string[];
 	retires?: readonly string[];
+	retiresColumns?: readonly StepColumn[];
 	window?: { table: string; size: number };
 	statements(dialect: SqlDialect, window: StepWindow | null): StepStatement[];
 	writes?(dialect: SqlDialect, window: StepWindow | null): StepWrite[];

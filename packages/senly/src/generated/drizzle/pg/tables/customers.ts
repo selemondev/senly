@@ -4,7 +4,6 @@
 
 import { sql } from "drizzle-orm";
 import {
-	bigint,
 	boolean,
 	foreignKey,
 	index,
@@ -39,7 +38,6 @@ export const customerSchema: any = pgTable(
 		}),
 		testClockId: uuid("test_clock_id"),
 		stateVersion: integer("state_version").notNull().default(0),
-		balance: bigint("balance", { mode: "number" }).notNull().default(0),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,

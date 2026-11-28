@@ -17,6 +17,7 @@ export interface ExtraSeedContext {
 export const SEEDED_EXTRA_TABLES = [
 	"agent_identities",
 	"agent_authorization_policies",
+	"agent_authorization_policy_limits",
 	"agent_quotes",
 	"agent_orders",
 	"agent_order_approvals",
@@ -43,7 +44,6 @@ export const SEEDED_EXTRA_TABLES = [
 	"discount_currency_options",
 	"provider_event_records",
 	"idempotency_records",
-	"session_events",
 	"audit_logs",
 ];
 
@@ -63,7 +63,6 @@ const AGENT_ORDER = 103;
 const AGENT_APPROVAL = 104;
 const USAGE_RECORD = 105;
 const IDEMPOTENCY_RECORD = 106;
-const SESSION_EVENT = 107;
 const PAYMENT_RECEIPT = 108;
 const PROVIDER_EVENT = 109;
 const AUDIT_LOG = 110;
@@ -2472,6 +2471,7 @@ const seedAgents = async (core: Core) => {
 
 	const policyIds: string[] = [];
 	const policyRows: unknown[][] = [];
+	const limitRows: unknown[][] = [];
 	for (let i = 0; i < POLICY_SPECS.length; i += 1) {
 		const spec = POLICY_SPECS[i];
 		const createdAt =
@@ -2487,7 +2487,7 @@ const seedAgents = async (core: Core) => {
 			changes: {
 				after: {
 					name: spec.name,
-					max_amount: spec.maxAmount,
+					limits: [{ currency: "KES", max_amount: spec.maxAmount }],
 					required_approvals: spec.requiredApprovals,
 				},
 			},
@@ -2497,7 +2497,6 @@ const seedAgents = async (core: Core) => {
 			agentIds[spec.agent],
 			spec.name,
 			spec.active,
-			spec.maxAmount,
 			JSON.stringify(["DARAJA"]),
 			spec.requiredApprovals,
 			spec.windowMinutes,
@@ -2505,6 +2504,7 @@ const seedAgents = async (core: Core) => {
 			iso(createdAt),
 			iso(spec.active ? createdAt : EPOCH - 30 * DAY_MS),
 		]);
+		limitRows.push([id, spec.maxAmount, iso(createdAt), iso(createdAt)]);
 	}
 	await ctx.insertRows(
 		"agent_authorization_policies",
@@ -2513,7 +2513,6 @@ const seedAgents = async (core: Core) => {
 			"agent_identity_id",
 			"name",
 			"active",
-			"max_amount",
 			"allowed_providers",
 			"required_approvals",
 			"approval_window_minutes",
@@ -2522,6 +2521,11 @@ const seedAgents = async (core: Core) => {
 			"updated_at",
 		],
 		policyRows,
+	);
+	await ctx.insertRows(
+		"agent_authorization_policy_limits",
+		["policy_id", "max_amount", "created_at", "updated_at"],
+		limitRows,
 	);
 
 	const reader = oneTimePrice(core, /Reader/);
@@ -3955,10 +3959,6 @@ const seedCustomerBalance = async (core: Core) => {
 		],
 		ledgerRows,
 	);
-	await ctx.pool.query(
-		`update "customers" set "balance" = $2 where "id" = $1`,
-		[customer.id, balance],
-	);
 	const usdBalance = 775;
 	const usdBalanceAt = debitedAt + MINUTE_MS;
 	const usdBalanceTxId = ctx.mintId(USD_BALANCE_TX, 0, usdBalanceAt);
@@ -4910,33 +4910,6 @@ const seedIdempotencyRecords = async (core: Core) => {
 	);
 };
 
-const seedSessionEvents = async (core: Core) => {
-	const rows: unknown[][] = [];
-	for (const session of core.sessions) {
-		for (const event of core.events) {
-			if (
-				event.object_id !== session.id &&
-				(session.payment_intent_id === null ||
-					event.object_id !== session.payment_intent_id)
-			) {
-				continue;
-			}
-			const createdAt = toMs(event.created_at);
-			rows.push([
-				ctx.mintId(SESSION_EVENT, rows.length, createdAt),
-				session.id,
-				event.id,
-				iso(createdAt),
-			]);
-		}
-	}
-	await ctx.insertRows(
-		"session_events",
-		["id", "session_id", "event_id", "created_at"],
-		rows,
-	);
-};
-
 interface AuditEntry {
 	at: number;
 	action: "CREATE" | "UPDATE" | "DELETE" | "CANCEL";
@@ -5176,7 +5149,6 @@ export const seedExtra = async (context: ExtraSeedContext): Promise<void> => {
 	await seedUsdRows(core);
 	await seedProviderEvents(core);
 	await seedIdempotencyRecords(core);
-	await seedSessionEvents(core);
 	await seedAuditLogs();
 
 	for (const table of [

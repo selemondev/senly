@@ -323,7 +323,7 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 		const { invoice: firstDraft } = await seedDraft([1_000]);
 		const first = await kit.internalAdapter.finalizeInvoice(firstDraft.id);
 		await kit.pool.query(
-			"update invoice_number_sequences set last_value = last_value - 1 where prefix = 'INV-'",
+			"update sequences set last_value = last_value - 1 where scope = 'invoice_number' and key = 'INV-'",
 		);
 		const { invoice: secondDraft } = await seedDraft([1_000]);
 

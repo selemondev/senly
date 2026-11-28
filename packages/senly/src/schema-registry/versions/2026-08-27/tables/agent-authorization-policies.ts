@@ -12,7 +12,6 @@ export const agentAuthorizationPolicySchema = defineTable(
 		agentIdentityId: column.uuid("agent_identity_id").notNull(),
 		name: column.string("name", { length: 255 }).notNull(),
 		active: column.boolean("active").default(true).notNull(),
-		maxAmount: column.bigint("max_amount").notNull(),
 		allowedProviders: column.json("allowed_providers").notNull(),
 		requiredApprovals: column
 			.integer("required_approvals")
@@ -37,10 +36,6 @@ export const agentAuthorizationPolicySchema = defineTable(
 		agentAuthorizationPoliciesActiveIdxIndex: index(
 			"agent_authorization_policies_active_idx",
 		).on(table.active),
-		agentAuthorizationPoliciesMaxAmountCheck: positive(
-			"agent_authorization_policies_max_amount_check",
-			table.maxAmount,
-		),
 		agentAuthorizationPoliciesRequiredApprovalsCheck: positive(
 			"agent_auth_policies_required_approvals_check",
 			table.requiredApprovals,

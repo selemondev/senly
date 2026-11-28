@@ -22,7 +22,6 @@ export const customerSchema = defineTable(
 		deletedAt: column.timestamptz("deleted_at"),
 		testClockId: column.uuid("test_clock_id"),
 		stateVersion: column.integer("state_version").default(0).notNull(),
-		balance: column.bigint("balance").default(0n).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")
