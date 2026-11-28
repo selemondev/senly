@@ -39,6 +39,7 @@ export {
 	type StablecoinErrorCode,
 } from "./errors";
 export * from "./evm";
+export { SOLANA_CATALOG_PEERS } from "./catalog";
 export {
 	amountMatchKey,
 	matchKeysForAttempt,
@@ -64,7 +65,9 @@ export {
 	STABLECOIN_ASSET_STEP,
 	STABLECOIN_HIGH_VALUE_FROM,
 	STABLECOIN_REQUEST_BUDGET,
+	type EvmRegistryNetwork,
 	type RequestBudget,
+	type SolanaRegistryNetwork,
 	type StablecoinFamily,
 	type StablecoinRegistryAsset,
 	type StablecoinRegistryNetwork,
@@ -78,6 +81,7 @@ export {
 	type RegistryPin,
 } from "./registry-evidence";
 export { SourcePool, type SourcePoolOptions } from "./sources";
+export * from "./solana";
 export {
 	createStablecoinTwin,
 	type StablecoinTwinInput,

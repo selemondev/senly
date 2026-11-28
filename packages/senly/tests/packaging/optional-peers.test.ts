@@ -20,6 +20,8 @@ const OPTIONAL_PEERS = [
 	"@aws-sdk/client-s3",
 	"@aws-sdk/s3-request-presigner",
 	"viem",
+	"@solana/kit",
+	"@solana-program/token",
 ];
 
 const sourceFiles = (dir: string): string[] =>
