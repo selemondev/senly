@@ -565,6 +565,13 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"The x402 payment is not confirmed on chain yet, so the response was withheld.",
 	X402_PRICE_NOT_SUPPORTED:
 		"This price cannot be charged over x402. Use a one-off, untiered, tax-free price.",
+	X402_PAYMENT_NOT_FOUND: "x402 payment not found",
+	X402_PAYMENT_NOT_UNDELIVERED: "Only an UNDELIVERED x402 payment can be kept.",
+	X402_PAYMENT_ALREADY_KEPT: "This x402 payment was already kept.",
+	X402_PAYMENT_REFUNDED:
+		"This x402 payment has a refund that did not fail, so it cannot be kept.",
+	REFUND_X402_PAYMENT_KEPT:
+		"This payment intent pays for a kept x402 payment, so it cannot be refunded.",
 	IDEMPOTENCY_IN_PROGRESS:
 		"A request with this idempotency key is already being processed.",
 	IDEMPOTENCY_REQUEST_FAILED:

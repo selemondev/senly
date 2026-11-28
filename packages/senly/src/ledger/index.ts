@@ -69,6 +69,7 @@ export {
 	refundReclaimedPosting,
 	refundSettledPosting,
 	vatBadDebtReliefPosting,
+	x402KeptPosting,
 } from "./postings";
 export {
 	calculateLineTax,

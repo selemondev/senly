@@ -11,7 +11,7 @@ import {
 
 import { isBalanceFundingIntent } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import type {
 	CustomerBalancePosting,
 	CustomerBalanceRow,
@@ -388,6 +388,34 @@ const unstableReads = (check: string): Violation => ({
 	evidence: { check, attempts: STABLE_READ_ATTEMPTS },
 });
 
+const refundedX402Liability = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+): Promise<CurrencyTotals> => {
+	const { findAll } = getAdapterOperations(adapter);
+	const held = await findAll("x402_payments", [
+		{ field: "status", value: "UNDELIVERED" },
+		{ field: "kept_at", value: null },
+	]);
+	if (held.length === 0) return new Map();
+	const refundIds = (
+		await findAll("refunds", [
+			{
+				field: "payment_intent_id",
+				value: held.map((payment) => payment.payment_intent_id),
+				operator: "in",
+			},
+			{ field: "status", value: RefundStatus.SUCCEEDED },
+		])
+	).flatMap((refund) => [refund.id, addPrefix("refunds", refund.id)]);
+	if (refundIds.length === 0) return new Map();
+	return sumLedger(adapter, [
+		{ field: "sourceType", value: "refund" },
+		{ field: "source_id", value: refundIds, operator: "in" },
+		{ field: "direction", value: LedgerDirection.DEBIT },
+		{ field: "account", value: LedgerAccount.CREDITS_LIABILITY },
+	]);
+};
+
 const checkSourcePostings = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<Violation[]> => {
@@ -442,11 +470,16 @@ const checkSourcePostings = async (
 				{ field: "direction", value: LedgerDirection.CREDIT },
 				{ field: "account", value: LedgerAccount.ROUNDING_DIFFERENCES },
 			]);
+			const liabilityDebited = await refundedX402Liability(adapter);
 			return new Map(
-				[...debited].map(([currency, amount]) => [
-					currency,
-					amount - (roundingCredited.get(currency) ?? 0),
-				]),
+				[...new Set([...debited.keys(), ...liabilityDebited.keys()])].map(
+					(currency) => [
+						currency,
+						(debited.get(currency) ?? 0) +
+							(liabilityDebited.get(currency) ?? 0) -
+							(roundingCredited.get(currency) ?? 0),
+					],
+				),
 			);
 		},
 		sameCurrencyTotals,
