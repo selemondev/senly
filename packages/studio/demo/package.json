@@ -15,7 +15,7 @@
     "check-types": "tsc --noEmit --project tsconfig.json"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.5.8",
+    "@electric-sql/pglite": "0.5.17",
     "@noble/ciphers": "^2.4.0",
     "@noble/hashes": "^2.4.0",
     "@senly/studio": "workspace:*",
