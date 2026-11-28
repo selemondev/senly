@@ -5,6 +5,11 @@ import { buildSchema } from "@senly/schema/engine";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { SENLY_TABLES_VERSION } from "@/core/db/schema";
+import {
+	attemptLastError,
+	attemptProviderMetadata,
+	attemptProviderTransactionId,
+} from "@/core/payments/attempts/intent-provider-state";
 import { servePaymentIntent } from "@/core/payments/attempts/served-intent";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
@@ -386,15 +391,29 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 		it("preserves payer and provider data and serves KES 1,500 intents with DARAJA and phone_number", async () => {
 			const serve = async (id: string) => {
-				const found = await db.internal.findPaymentIntentById(`pi_${id}`);
+				const intentId = `pi_${id}`;
+				const found = await db.internal.findPaymentIntentById(intentId);
 				expect(found).not.toBeNull();
-				return servePaymentIntent(
+				const served = await servePaymentIntent(
 					{
 						internalAdapter: db.internal,
 						paymentRegistry: createTestPaymentRegistry(),
 					},
 					found!,
 				);
+				const payer = await db.internal.findPaymentIntentPayer(intentId);
+				const attempt = (
+					await db.internal.findLatestPaymentAttempts([intentId])
+				).get(intentId);
+				return {
+					amount: served.amount,
+					metadata: served.metadata,
+					provider: payer?.provider,
+					phone_number: payer?.phone_number,
+					provider_transaction_id: attemptProviderTransactionId(attempt),
+					provider_metadata: attemptProviderMetadata(attempt),
+					last_error: attemptLastError(attempt),
+				};
 			};
 
 			expect(await serve(ids.unconfirmed)).toMatchObject({
