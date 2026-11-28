@@ -38,6 +38,14 @@ interface RefundPostingInput {
 	vatInvoice?: VatCollectionInvoice | null;
 	sourceId: string;
 	transactionId?: string;
+	heldAsLiability?: boolean;
+}
+
+interface X402KeptPostingInput {
+	amount: number;
+	currency: Currency;
+	sourceId: string;
+	transactionId?: string;
 }
 
 interface BalanceFundedPostingInput {
@@ -74,6 +82,7 @@ const INVOICE_VOID_SOURCE = "invoice_void";
 const REVENUE_RECOGNITION_SOURCE = "revenue_recognition";
 const CREDIT_NOTE_SOURCE = "credit_note";
 const VAT_BAD_DEBT_RELIEF_SOURCE = "vat_bad_debt_relief";
+const X402_KEPT_SOURCE = "x402_payment";
 
 const assertTaxWithinGross = (
 	amount: number,
@@ -206,6 +215,35 @@ export const paymentCapturedPosting = ({
 	return group;
 };
 
+export const x402KeptPosting = ({
+	amount,
+	currency,
+	sourceId,
+	transactionId,
+}: X402KeptPostingInput): LedgerGroup => {
+	assertPositiveAmount(amount, { sourceType: X402_KEPT_SOURCE, sourceId });
+	return {
+		sourceType: X402_KEPT_SOURCE,
+		sourceId,
+		transactionId,
+		description: "Undelivered x402 payment kept",
+		legs: [
+			{
+				account: LedgerAccount.CREDITS_LIABILITY,
+				direction: LedgerDirection.DEBIT,
+				amount,
+				currency,
+			},
+			{
+				account: LedgerAccount.REVENUE,
+				direction: LedgerDirection.CREDIT,
+				amount,
+				currency,
+			},
+		],
+	};
+};
+
 const assertPositiveAmount = (
 	amount: number,
 	context: { sourceType: string; sourceId: string },
@@ -229,6 +267,7 @@ export const refundSettledPosting = ({
 	vatInvoice,
 	sourceId,
 	transactionId,
+	heldAsLiability = false,
 }: RefundPostingInput): LedgerGroup => {
 	const context = { sourceType: "refund", sourceId };
 	if (
@@ -273,7 +312,9 @@ export const refundSettledPosting = ({
 	}
 	if (net > 0) {
 		legs.push({
-			account: LedgerAccount.REVENUE,
+			account: heldAsLiability
+				? LedgerAccount.CREDITS_LIABILITY
+				: LedgerAccount.REVENUE,
 			direction: LedgerDirection.DEBIT,
 			amount: net,
 			currency,

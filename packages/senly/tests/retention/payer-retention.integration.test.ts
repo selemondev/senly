@@ -710,6 +710,47 @@ describe.skipIf(skip !== null)(
 					priorRemovedAt,
 				],
 			);
+			const x402PaymentId = randomUUID();
+			await database.pool.query(
+				`insert into x402_payments (
+					id, payment_intent_id, attempt_id, network, asset_id, payer, nonce,
+					resource_url, resource_url_hash, method, request_fingerprint,
+					status, send_status, created_at, updated_at
+				) values (
+					$1, $2, $3, 'base', 'usdc', $4, $5,
+					'https://api.example.com/quote', $6, 'GET', $6,
+					'UNDELIVERED', 'answered', $7, $7
+				)`,
+				[
+					x402PaymentId,
+					seeded.intentId,
+					seeded.attemptId,
+					WALLET.toLowerCase(),
+					`0x${"ab".repeat(32)}`,
+					"c".repeat(64),
+					priorRemovedAt,
+				],
+			);
+			const x402EventId = randomUUID();
+			await database.pool.query(
+				`insert into events (
+					id, type, data, object_type, object_id, api_version, idempotency_key, created_at
+				) values ($1, $2, $3::jsonb, 'x402_payment', $4, $5, $6, $7)`,
+				[
+					x402EventId,
+					EventsEnum.X402_PAYMENT_UNDELIVERED,
+					JSON.stringify({
+						x402_payment: {
+							id: `x402_${x402PaymentId}`,
+							payer: WALLET.toLowerCase(),
+						},
+					}),
+					`x402_${x402PaymentId}`,
+					DEFAULT_VERSION,
+					`evt_idem_${x402EventId}`,
+					priorRemovedAt,
+				],
+			);
 
 			const exportedBefore = await senly.customers.export({
 				id: seeded.customer.id,
@@ -812,6 +853,14 @@ describe.skipIf(skip !== null)(
 				expect(row.data).toEqual({});
 				expect(row.data_redacted_at).not.toBeNull();
 			}
+			const x402Event = (
+				await database.pool.query("select data from events where id = $1", [
+					x402EventId,
+				])
+			).rows[0]!;
+			expect(x402Event.data).toEqual({
+				x402_payment: { id: `x402_${x402PaymentId}`, payer: "••••" },
+			});
 
 			const exportedAfter = await senly.customers.export({
 				id: seeded.customer.id,

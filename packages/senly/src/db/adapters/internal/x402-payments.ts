@@ -1,9 +1,16 @@
 import { ApiError, SenlyError } from "@senly/errors";
-import { x402PaymentInsertState, x402PaymentLifecycle } from "@senly/machines";
+import {
+	type X402PaymentState,
+	x402PaymentInsertState,
+	x402PaymentLifecycle,
+} from "@senly/machines";
+import { EventsEnum } from "@senly/shared";
 
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
+import { x402PaymentResponse } from "@/core/db/adapters/internal/responses/x402-payments";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { authorizationMatchKey } from "@/core/payments/match-keys";
@@ -19,6 +26,7 @@ import type {
 	X402PaymentSaved,
 } from "@/core/types/context";
 import type { DbX402Payment } from "@/core/types/db/schema/db";
+import { DEFAULT_VERSION } from "@/core/utils/version";
 
 type X402PaymentsMethodKeys =
 	| "saveX402Payment"
@@ -27,7 +35,19 @@ type X402PaymentsMethodKeys =
 	| "findX402PaymentByAttempt"
 	| "lockX402PaymentByIntent"
 	| "moveX402Payment"
+	| "keepX402Payment"
 	| "claimX402Payment";
+
+const LIFECYCLE_EVENTS: Partial<
+	Record<
+		X402PaymentState,
+		| typeof EventsEnum.X402_PAYMENT_UNDELIVERED
+		| typeof EventsEnum.X402_PAYMENT_DELIVERY_LOST
+	>
+> = {
+	UNDELIVERED: EventsEnum.X402_PAYMENT_UNDELIVERED,
+	DELIVERY_LOST: EventsEnum.X402_PAYMENT_DELIVERY_LOST,
+};
 
 export const x402PaymentRecord = (row: DbX402Payment): X402PaymentRecord => ({
 	id: addPrefix("x402_payments", row.id),
@@ -65,7 +85,29 @@ export const x402PaymentRecord = (row: DbX402Payment): X402PaymentRecord => ({
 export const createX402PaymentsMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, X402PaymentsMethodKeys> => {
-	const { adapter, create, findMany, findOne, options, update } = ctx;
+	const {
+		adapter,
+		create,
+		findMany,
+		findOne,
+		internalAdapter,
+		options,
+		update,
+	} = ctx;
+
+	const emitLifecycleEvent = async (payment: X402PaymentRecord) => {
+		const type = LIFECYCLE_EVENTS[payment.status];
+		if (type === undefined) return;
+		const created = await internalAdapter.createEvent({
+			type,
+			data: { x402_payment: x402PaymentResponse(payment) },
+			object_type: "x402_payment",
+			object_id: payment.id,
+			api_version: options.apiVersion ?? DEFAULT_VERSION,
+			idempotency_key: generateEventIdempotencyKey(type, payment.id),
+		});
+		await options.onInternalEventCreated?.(created);
+	};
 
 	const byAuthorization = async (key: X402AuthorizationKey) => {
 		const payer = key.payer.toLowerCase();
@@ -233,20 +275,38 @@ export const createX402PaymentsMethods = (
 			const sources = x402PaymentLifecycle.sources(event);
 			const [source] = sources;
 			if (source === undefined) return null;
+			return runWithTransaction(adapter, async () => {
+				const row = await update(
+					"x402_payments",
+					[
+						{ field: "id", value: stripPrefix(paymentId) },
+						{ field: "status", value: sources, operator: "in" },
+						...(claim === undefined
+							? []
+							: [{ field: "claimed_until", value: claim.claimed_until }]),
+					],
+					{
+						...patch,
+						status: x402PaymentLifecycle.transition(source, event),
+						updated_at: realClock.now(),
+					},
+				);
+				if (!row) return null;
+				const moved = x402PaymentRecord(row);
+				await emitLifecycleEvent(moved);
+				return moved;
+			});
+		},
+
+		keepX402Payment: async (paymentId, keptAt) => {
 			const row = await update(
 				"x402_payments",
 				[
 					{ field: "id", value: stripPrefix(paymentId) },
-					{ field: "status", value: sources, operator: "in" },
-					...(claim === undefined
-						? []
-						: [{ field: "claimed_until", value: claim.claimed_until }]),
+					{ field: "status", value: "UNDELIVERED" },
+					{ field: "kept_at", value: null },
 				],
-				{
-					...patch,
-					status: x402PaymentLifecycle.transition(source, event),
-					updated_at: realClock.now(),
-				},
+				{ kept_at: keptAt, updated_at: realClock.now() },
 			);
 			return row ? x402PaymentRecord(row) : null;
 		},

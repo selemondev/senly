@@ -326,6 +326,14 @@ export const postSettledRefund = async (
 			refund.currency,
 		),
 	);
+	const x402Payment = invoiceId
+		? null
+		: await getAdapterOperations(adapter).findOne("x402_payments", [
+				{
+					field: "payment_intent_id",
+					value: stripPrefix(refund.payment_intent_id),
+				},
+			]);
 	const posting = refundSettledPosting({
 		amount: refund.amount,
 		currency: refund.currency,
@@ -340,6 +348,8 @@ export const postSettledRefund = async (
 			internalAdapter,
 			refund.payment_intent_id,
 		),
+		heldAsLiability:
+			x402Payment?.status === "UNDELIVERED" && x402Payment.kept_at === null,
 	});
 	await postLedgerGroup(
 		adapter,

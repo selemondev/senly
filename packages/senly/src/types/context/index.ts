@@ -2709,6 +2709,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		patch?: X402PaymentPatch,
 		claim?: { claimed_until: Date },
 	): Promise<X402PaymentRecord | null>;
+	keepX402Payment(
+		paymentId: string,
+		keptAt: Date,
+	): Promise<X402PaymentRecord | null>;
 	claimX402Payment(
 		paymentId: string,
 		claim: { now: Date; until: Date },
