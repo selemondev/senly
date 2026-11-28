@@ -2541,7 +2541,7 @@ export const handleAttemptExpire = async (
 				}
 			}
 		}
-		if (isLiveAtStart && intent?.invoice_id) {
+		if ((isLiveAtStart || attempt.status === "FAILED") && intent?.invoice_id) {
 			const application = await applyBalanceToInvoice(
 				internalAdapter,
 				deps.adapter,
