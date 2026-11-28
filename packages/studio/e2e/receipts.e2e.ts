@@ -121,7 +121,7 @@ describe("receipts", { tags: ["receipts"] }, () => {
 		).toBeVisible();
 	});
 
-	test("a review receipt with a claimed payer reads Claimed, not proven and shows its shortfall", async ({
+	test("a review receipt with a claimed payer reads Claimed, not proven and shows its shortfall and chain facts", async ({
 		app,
 		screen,
 		browser,
@@ -140,6 +140,11 @@ describe("receipts", { tags: ["receipts"] }, () => {
 		const hinting = screen.getByTestId("receipt-hinting-attempts");
 		await expect(hinting.getByText("Claimed, not proven")).toBeVisible();
 		await expect(hinting.getByText(/Short by 0\.05 USDC/)).toBeVisible();
+		await expect(hinting.getByText("Chain sender")).toBeVisible();
+		await expect(
+			hinting.getByText(/\+1m 0s vs attempt creation/),
+		).toBeVisible();
+		await expect(hinting.getByText("7.700000 USDC")).toBeVisible();
 	});
 
 	test("searching INV-1082 lists its matched receipt, linked to that invoice", async ({

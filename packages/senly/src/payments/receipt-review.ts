@@ -12,6 +12,7 @@ import type {
 	PaymentReceiptScreening,
 	PaymentReceiptSuggestedMatches,
 } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type {
 	DbPaymentAttempt,
@@ -289,36 +290,31 @@ export const receiptHintReferences = (
 	return refs;
 };
 
-const normalizedPayer = (value: string | null | undefined): string | null => {
-	if (!value) return null;
-	const trimmed = value.trim();
-	return trimmed === "" ? null : trimmed.toLowerCase();
-};
+export type PayerCanonicalizer = (
+	network: string,
+	value: string,
+) => string | null;
+
+export const registryPayerCanonicalizer =
+	(
+		registry: PaymentContext["paymentRegistry"] | undefined,
+	): PayerCanonicalizer =>
+	(network, value) => {
+		const collect = registry?.router().byNetwork(network)?.adapter.collect;
+		if (collect !== undefined) return collect.normalizePayer(network, value);
+		const trimmed = value.trim();
+		return trimmed === "" ? null : trimmed.toLowerCase();
+	};
 
 const attemptPayerClaim = (
 	attempt: DbPaymentAttempt,
-	receipt: Pick<
-		ReceiptReviewSource,
-		"payer_identifier" | "payer_hash" | "normalized_payer_phone_number"
-	>,
+	receipt: Pick<ReceiptReviewSource, "network" | "payer_identifier">,
+	canonicalPayer: PayerCanonicalizer,
 ): PaymentReceiptPayerClaim => {
-	const raw = rawRecordSchema.parse(attempt.raw);
-	if (raw.payer_matches_sender === "claimed") return "claimed";
-	if (
-		attempt.payer_hash &&
-		receipt.payer_hash &&
-		attempt.payer_hash === receipt.payer_hash
-	) {
-		return "claimed";
-	}
-	const attemptPayer = normalizedPayer(attempt.payer_identifier);
-	const receiptPayer =
-		normalizedPayer(receipt.payer_identifier) ??
-		normalizedPayer(receipt.normalized_payer_phone_number);
-	if (attemptPayer && receiptPayer && attemptPayer === receiptPayer) {
-		return "claimed";
-	}
-	return "none";
+	if (!attempt.claimed_payer || !receipt.payer_identifier) return "none";
+	const claim = canonicalPayer(attempt.network, attempt.claimed_payer);
+	const sender = canonicalPayer(receipt.network, receipt.payer_identifier);
+	return claim !== null && claim === sender ? "claimed" : "none";
 };
 
 const shortfallForAttempt = (
@@ -347,6 +343,7 @@ const toCandidateAttempt = (
 	intent: DbPaymentIntent | undefined,
 	receipt: ReceiptReviewSource,
 	receiptUnits: bigint,
+	canonicalPayer: PayerCanonicalizer,
 ): PaymentReceiptCandidateAttempt => {
 	const shortfall = shortfallForAttempt(attempt, receiptUnits);
 	return {
@@ -374,7 +371,7 @@ const toCandidateAttempt = (
 				: null,
 		hint_reference: attempt.hint_reference ?? null,
 		payer_identifier: attempt.payer_identifier ?? null,
-		payer_matches_sender: attemptPayerClaim(attempt, receipt),
+		payer_matches_sender: attemptPayerClaim(attempt, receipt, canonicalPayer),
 		predates_attempt:
 			receipt.occurred_at.getTime() < attempt.created_at.getTime(),
 		created_at: toUnix(attempt.created_at) ?? 0,
@@ -401,6 +398,7 @@ const loadIntentsMap = async (
 export const findHintingAttempts = async (
 	adapter: DBAdapter,
 	receipt: ReceiptReviewSource,
+	canonicalPayer: PayerCanonicalizer,
 ): Promise<PaymentReceiptCandidateAttempt[]> => {
 	const refs = receiptHintReferences(receipt);
 	if (refs.size === 0) return [];
@@ -432,6 +430,7 @@ export const findHintingAttempts = async (
 				intents.get(attempt.payment_intent_id),
 				receipt,
 				receiptUnits,
+				canonicalPayer,
 			),
 		);
 };
@@ -439,6 +438,7 @@ export const findHintingAttempts = async (
 export const findSuggestedMatches = async (
 	adapter: DBAdapter,
 	receipt: ReceiptReviewSource,
+	canonicalPayer: PayerCanonicalizer,
 	referenceNow: Date = now(),
 ): Promise<PaymentReceiptSuggestedMatches> => {
 	const ops = getAdapterOperations(adapter);
@@ -505,6 +505,7 @@ export const findSuggestedMatches = async (
 				intents.get(attempt.payment_intent_id),
 				receipt,
 				receiptUnits,
+				canonicalPayer,
 			),
 		);
 
@@ -540,6 +541,7 @@ export const findSuggestedMatches = async (
 				intents.get(attempt.payment_intent_id),
 				receipt,
 				receiptUnits,
+				canonicalPayer,
 			),
 		);
 
@@ -587,11 +589,12 @@ export interface PaymentReceiptReviewContext {
 export const readPaymentReceiptReviewContext = async (
 	adapter: DBAdapter,
 	receipt: ReceiptReviewSource,
+	canonicalPayer: PayerCanonicalizer,
 	referenceNow: Date = now(),
 ): Promise<PaymentReceiptReviewContext> => {
 	const [hintingAttempts, suggestedMatches, reassignable] = await Promise.all([
-		findHintingAttempts(adapter, receipt),
-		findSuggestedMatches(adapter, receipt, referenceNow),
+		findHintingAttempts(adapter, receipt, canonicalPayer),
+		findSuggestedMatches(adapter, receipt, canonicalPayer, referenceNow),
 		canReassignReceiptCredit(adapter, receipt),
 	]);
 	return {

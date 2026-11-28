@@ -54,6 +54,7 @@ import {
 	asReceiptReviewSource,
 	isReceiptReviewableStatus,
 	readPaymentReceiptReviewContext,
+	registryPayerCanonicalizer,
 } from "@/core/payments/receipt-review";
 import {
 	resolvePaymentReceipt as resolveReceipt,
@@ -686,6 +687,7 @@ export const retrievePaymentReceipt = (rateLimiter: RateLimiters) =>
 					readPaymentReceiptReviewContext(
 						ctx.context.adapter,
 						asReceiptReviewSource(row),
+						registryPayerCanonicalizer(ctx.context.paymentRegistry),
 					),
 				]);
 				const receipt = {
