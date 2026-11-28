@@ -366,6 +366,7 @@ export interface PaymentProviderAdapter<
 	) => Promise<X402NetworkCheck | null>;
 	authorization?: AuthorizationPort;
 	testTransfers?: TestTransferPort;
+	readsRetried?: boolean;
 }
 
 export interface X402NetworkCheck {

@@ -449,6 +449,7 @@ export const createProviderCalls = (
 	): Promise<ReadOutcome<T>> => {
 		const breaker = breakerFor(network);
 		const outer = outerSignal(caller);
+		const retries = adapter.readsRetried === true ? 0 : settings.retries;
 		for (let attempts = 1; ; attempts += 1) {
 			if (outer?.aborted) {
 				return {
@@ -462,7 +463,7 @@ export const createProviderCalls = (
 			const failure = result.failure;
 			if (
 				(failure.kind !== "unavailable" && failure.kind !== "timeout") ||
-				attempts > settings.retries
+				attempts > retries
 			) {
 				return { ok: false, failure, attempts };
 			}

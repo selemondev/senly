@@ -42,7 +42,11 @@ const adapterWith = (
 			{ network, receivingAccount: MERCHANT, rpcUrls, assets: [asset] },
 		],
 		fetchFn,
-		sourcePoolOptions: { baseBackoffMs: 60_000, maxBackoffMs: 60_000 },
+		sourcePoolOptions: {
+			baseBackoffMs: 60_000,
+			maxBackoffMs: 60_000,
+			retryDelayMs: 1,
+		},
 	});
 
 const prepareInput = (entropy: Uint8Array): PrepareInput => ({
@@ -113,7 +117,7 @@ describe("Solana chain family", () => {
 		expect("verifyOwnership" in adapter.collect!).toBe(false);
 	});
 
-	it("counts a 403 as a source failure without rate-limit back-off, while a 429 backs the source off", async () => {
+	it("counts a 403 as a source failure retried once on the only source, while a 429 backs the source off without a retry", async () => {
 		let status = 403;
 		let requests = 0;
 		const adapter = adapterWith(async () => {
@@ -135,8 +139,9 @@ describe("Solana chain family", () => {
 			throw new Error("a 403 must surface as ProviderUnavailableError");
 		}
 		expect(forbidden.retryAfterMs).toBeNull();
-		await head().catch(() => null);
 		expect(requests).toBe(2);
+		await head().catch(() => null);
+		expect(requests).toBe(4);
 
 		status = 429;
 		const limited = await head().catch((error: Error) => error);
@@ -144,8 +149,9 @@ describe("Solana chain family", () => {
 			throw new Error("a 429 must surface as ProviderUnavailableError");
 		}
 		expect(limited.retryAfterMs).toBeGreaterThan(0);
+		expect(requests).toBe(5);
 		await head().catch(() => null);
-		expect(requests).toBe(3);
+		expect(requests).toBe(5);
 	});
 
 	it("gives inconclusive, not STABLECOIN_CHAIN_MISMATCH, when a source times out during check", async () => {
