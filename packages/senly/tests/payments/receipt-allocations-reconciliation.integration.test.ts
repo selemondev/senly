@@ -262,7 +262,11 @@ describe.skipIf(skip !== null)(
 				settledCurrency: Currency.KES,
 			});
 			const attempt = await settleUnsolicitedAttempt(
-				{ adapter: kit.adapter, internalAdapter: kit.internalAdapter },
+				{
+					adapter: kit.adapter,
+					internalAdapter: kit.internalAdapter,
+					paymentRegistry: undefined,
+				},
 				succeeded!,
 				"RCPT-SETTLE-1",
 				receipt.id,
@@ -706,7 +710,11 @@ describe.skipIf(skip !== null)(
 				settledCurrency: Currency.KES,
 			});
 			const realAttempt = await settleUnsolicitedAttempt(
-				{ adapter: kit.adapter, internalAdapter: kit.internalAdapter },
+				{
+					adapter: kit.adapter,
+					internalAdapter: kit.internalAdapter,
+					paymentRegistry: undefined,
+				},
 				paidIntent!,
 				"ws_CO_REAL_1",
 				realReceipt.id,
@@ -926,7 +934,11 @@ describe.skipIf(skip !== null)(
 				settledCurrency: Currency.KES,
 			});
 			const realAttempt = await settleUnsolicitedAttempt(
-				{ adapter: kit.adapter, internalAdapter: kit.internalAdapter },
+				{
+					adapter: kit.adapter,
+					internalAdapter: kit.internalAdapter,
+					paymentRegistry: undefined,
+				},
 				paidIntent!,
 				"RCPT-REAL-1",
 				realReceipt.id,

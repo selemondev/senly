@@ -9,7 +9,10 @@ import { type Connection, createPool } from "mysql2/promise";
 import { Pool, types } from "pg";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
-import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
+import {
+	createInternalAdapter,
+	type InternalAdapterOptions,
+} from "@/core/db/adapters/internal-adapter";
 import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { SENLY_TABLES_VERSION, senlySchema } from "@/core/db/schema";
@@ -134,6 +137,7 @@ const fullSchema = buildSchema({
 
 const internalAdapterOn = async (
 	runtime: Parameters<typeof drizzleAdapter>[0],
+	internalOptions: InternalAdapterOptions,
 ) => {
 	// SAFETY: the internal methods these tests call read no other option.
 	const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
@@ -143,6 +147,7 @@ const internalAdapterOn = async (
 		adapter,
 		internal: createInternalAdapter(adapter, {
 			instanceSecret: "migrated-database-instance-secret-0123456789",
+			...internalOptions,
 		}),
 	};
 };
@@ -166,7 +171,10 @@ const migrateWith = (dialect: "postgres" | "mysql", query: QueryFn) => {
 	return { plan, apply };
 };
 
-const startPostgres = async (before: SchemaIR): Promise<MigratedDatabase> => {
+const startPostgres = async (
+	before: SchemaIR,
+	internalOptions: InternalAdapterOptions,
+): Promise<MigratedDatabase> => {
 	const database = await createTestDatabase();
 	const connectionString =
 		await database.createSiblingDatabase("senly_migrated");
@@ -188,6 +196,7 @@ const startPostgres = async (before: SchemaIR): Promise<MigratedDatabase> => {
 	return {
 		...(await internalAdapterOn(
 			await createPostgresRuntime(pool, { portableSchema: senlySchema }),
+			internalOptions,
 		)),
 		dialect: "postgres",
 		pool,
@@ -258,6 +267,7 @@ const startPostgres = async (before: SchemaIR): Promise<MigratedDatabase> => {
 const startMySql = async (
 	image: string,
 	before: SchemaIR,
+	internalOptions: InternalAdapterOptions,
 ): Promise<MigratedDatabase> => {
 	const harness = await createMySQLHarness(image);
 	const queryOn =
@@ -282,6 +292,7 @@ const startMySql = async (
 			await createMySqlRuntime(harness.pool as unknown as MySqlPool, {
 				portableSchema: senlySchema,
 			}),
+			internalOptions,
 		)),
 		dialect: "mysql",
 		// SAFETY: mysql2's promise pool has the shape MySqlPool describes.
@@ -341,7 +352,8 @@ const startMySql = async (
 export const startMigratedDatabase = async (
 	engine: MigratedEngine,
 	before: SchemaIR,
+	internalOptions: InternalAdapterOptions = {},
 ): Promise<MigratedDatabase> =>
 	engine === "postgres:16"
-		? await startPostgres(before)
-		: await startMySql(engine, before);
+		? await startPostgres(before, internalOptions)
+		: await startMySql(engine, before, internalOptions);

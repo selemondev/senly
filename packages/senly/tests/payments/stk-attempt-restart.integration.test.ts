@@ -53,6 +53,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		const stores = () => ({
 			adapter: db.adapter,
 			internalAdapter: db.internal,
+			paymentRegistry: undefined,
 		});
 
 		const phaseOf = async (id: string, key: string | undefined) =>

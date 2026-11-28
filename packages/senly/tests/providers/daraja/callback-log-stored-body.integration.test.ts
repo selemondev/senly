@@ -181,7 +181,11 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				[stripPrefix(intent.id)],
 			);
 			await recordStkAttemptPrompt(
-				{ adapter: kit.adapter, internalAdapter: kit.internalAdapter },
+				{
+					adapter: kit.adapter,
+					internalAdapter: kit.internalAdapter,
+					paymentRegistry: undefined,
+				},
 				{ ...intent, status: PaymentIntentStatus.PROCESSING },
 				undefined,
 				{

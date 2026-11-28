@@ -207,6 +207,7 @@ export const withInitiationClaim = <A extends IntentStore>(adapter: A) => {
 	const stores = () => ({
 		adapter: fakeTransactionAdapter,
 		internalAdapter: store as never,
+		paymentRegistry: undefined,
 	});
 	return store;
 };
