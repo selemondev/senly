@@ -7,6 +7,7 @@ import type {
 } from "@/core/providers/types";
 
 import {
+	type EvmRegistryNetwork,
 	EVM_NETWORKS,
 	type StablecoinRegistryAsset,
 	type StablecoinRegistryNetwork,
@@ -77,7 +78,7 @@ export const isPublicRpcHost = (
 };
 
 export const validateEvmNetwork = (
-	network: StablecoinRegistryNetwork,
+	network: EvmRegistryNetwork,
 	env: EnvSnapshot,
 ): VariableIssue[] => {
 	const vars = evmNetworkVariables(network.slug);
@@ -104,7 +105,7 @@ export const validateEvmNetwork = (
 };
 
 export interface EvmActiveNetworkConfig {
-	readonly network: StablecoinRegistryNetwork;
+	readonly network: EvmRegistryNetwork;
 	readonly receivingAccount: string;
 	readonly rpcUrls: readonly string[];
 	readonly assets: readonly StablecoinRegistryAsset[];
