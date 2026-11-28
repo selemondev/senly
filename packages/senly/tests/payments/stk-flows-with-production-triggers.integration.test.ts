@@ -109,6 +109,7 @@ describe.skipIf(skip !== null)(
 				options: {
 					version: DEFAULT_VERSION,
 					redis: {
+						get: async () => null,
 						consumeAll: async (buckets: unknown[]) =>
 							buckets.map(() => ({
 								admitted: true,
