@@ -10,6 +10,7 @@ import type {
 	ObservedTransfer,
 	PaymentInstructions,
 } from "@/core/payments/contract";
+import { PAYMENT_NETWORK_STALLED } from "@/core/payments/contract";
 import {
 	DEFAULT_STALL_AFTER_SECONDS,
 	HISTORY_PROBE_DEPTH_BLOCKS,
@@ -802,7 +803,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				results.push({
 					id: `source_${source}_latest_head`,
 					status: stalled ? "fail" : "pass",
-					code: stalled ? "STABLECOIN_NETWORK_STALLED" : null,
+					code: stalled ? PAYMENT_NETWORK_STALLED : null,
 					latestBlockTime: latestMeta.time,
 				});
 			}

@@ -304,11 +304,14 @@ export interface BalancePort {
 
 export type { ProviderErrorContext, ProviderErrors };
 
+export const PAYMENT_NETWORK_STALLED = "PAYMENT_NETWORK_STALLED";
+
 export interface DoctorResult {
 	id: string;
 	status: "pass" | "warn" | "fail";
 	code: string | null;
 	latestBlockTime?: Date | null;
+	holdSettlement?: boolean;
 }
 
 export interface NetworkCheck {
@@ -316,6 +319,7 @@ export interface NetworkCheck {
 	code: string | null;
 	results: readonly DoctorResult[];
 	latestTime: Date | null;
+	holdSettlement?: boolean;
 }
 
 export interface ProviderPorts {

@@ -102,12 +102,14 @@ bunx @senly/cli dev --only solana
 | Code                                     | Meaning                                                                   |
 | ---------------------------------------- | ------------------------------------------------------------------------- |
 | `STABLECOIN_CHAIN_MISMATCH`              | The RPC URL serves another cluster than the network's genesis hash.       |
-| `STABLECOIN_NETWORK_STALLED`             | The latest block is too old. Local Solana skips this check.               |
+| `PAYMENT_NETWORK_STALLED`                | The latest block is too old. Local Solana skips this check.               |
 | `STABLECOIN_HISTORY_UNAVAILABLE`         | The RPC URL does not serve transaction history.                           |
 | `STABLECOIN_CONTRACT_NOT_DEPLOYED`       | The mint account is missing on this cluster.                              |
 | `STABLECOIN_DECIMALS_MISMATCH`           | The mint does not use 6 decimals.                                         |
 | `STABLECOIN_RECEIVING_ACCOUNT_NOT_READY` | The address is a token account, or a token account for a mint is missing. |
 | `STABLECOIN_RECEIVING_ADDRESS_BLOCKED`   | The token account for a mint is frozen.                                   |
+
+A check that fails with `STABLECOIN_RECEIVING_ADDRESS_BLOCKED` holds settlement on the network. Senly does not settle a transfer that arrives while the hold lasts. It moves the receipt to `NEEDS_REVIEW` with `review_reason` `settlement_held`. The hold ends when a check passes. Senly then matches each held receipt again. A receipt whose payment attempt is still live settles against it. Any other held receipt stays in `NEEDS_REVIEW` for an operator.
 
 ## Browser wallets
 
