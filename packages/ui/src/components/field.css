@@ -23,8 +23,18 @@
 }
 
 :where(.senly-field__error) {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.25rem;
 	color: var(--senly-color-destructive-subtle-foreground, #c12633);
 	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 400;
 	line-height: var(--senly-leading-sm, 1rem);
+}
+
+:where(.senly-field__error-icon) {
+	flex-shrink: 0;
+	width: 0.875rem;
+	height: 0.875rem;
+	margin-top: 0.0625rem;
 }

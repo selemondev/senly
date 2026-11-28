@@ -5,6 +5,7 @@ import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
 
 import { cn } from "../lib/utils";
+import { ErrorIcon } from "./icons";
 
 const Field = forwardRef<
 	HTMLDivElement,
@@ -65,14 +66,21 @@ const FieldDescription = forwardRef<
 const FieldError = forwardRef<
 	HTMLDivElement,
 	ComponentPropsWithoutRef<typeof FieldPrimitive.Error>
->(function FieldError({ className, ...props }, ref) {
+>(function FieldError({ className, children, ...props }, ref) {
 	return (
 		<FieldPrimitive.Error
 			ref={ref}
 			data-slot="field-error"
 			className={cn("senly-field__error", className)}
 			{...props}
-		/>
+		>
+			{children === undefined ? undefined : (
+				<>
+					<ErrorIcon className="senly-field__error-icon" />
+					<span>{children}</span>
+				</>
+			)}
+		</FieldPrimitive.Error>
 	);
 });
 
