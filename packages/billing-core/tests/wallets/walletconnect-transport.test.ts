@@ -8,6 +8,7 @@ import {
 	type WalletConnectProviderEvent,
 	type WalletConnectProviderConnect,
 	type WalletConnectProviderInit,
+	type WalletConnectProviderRequest,
 	type WalletConnectProviderSession,
 } from "../../src/wallets/walletconnect-transport";
 import {
@@ -274,6 +275,37 @@ describe("walletConnect transport", () => {
 		controller.abort();
 		await expect(connecting).rejects.toThrow();
 		expect(aborted).toBe(1);
+	});
+
+	it("passes an object of params through and reads the transaction id from the named result field", async () => {
+		const simulated = simulatedProvider();
+		const sent: WalletConnectProviderRequest[] = [];
+		simulated.provider.request = async (request) => {
+			sent.push(request);
+			return { signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnb" };
+		};
+		const { transport } = transportWith(simulated.provider);
+		const session = await transport.connect(
+			PAIR,
+			() => undefined,
+			new AbortController().signal,
+		);
+		const txId = await session.request(
+			{
+				chain: "eip155:8453",
+				method: "solana_signAndSendTransaction",
+				params: { transaction: "AQAB" },
+				resultField: "signature",
+			},
+			new AbortController().signal,
+		);
+		expect(txId).toBe("5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnb");
+		expect(sent).toEqual([
+			{
+				method: "solana_signAndSendTransaction",
+				params: { transaction: "AQAB" },
+			},
+		]);
 	});
 
 	it("keeps the code of a plain JSON-RPC rejection from a request", async () => {

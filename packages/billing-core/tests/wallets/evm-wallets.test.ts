@@ -206,6 +206,8 @@ describe.skipIf(unavailable !== null)(
 						assetId,
 						to: ANVIL_DEFAULT_RECIPIENT,
 						amount: AMOUNT,
+						decimals: 6,
+						paymentUri: null,
 					},
 					signal,
 				);
@@ -250,6 +252,8 @@ describe.skipIf(unavailable !== null)(
 						assetId: USDC.assetId,
 						to: ANVIL_DEFAULT_RECIPIENT,
 						amount: AMOUNT,
+						decimals: 6,
+						paymentUri: null,
 					},
 					signal,
 				),
@@ -269,6 +273,8 @@ describe.skipIf(unavailable !== null)(
 						assetId: USDC.assetId,
 						to: ANVIL_DEFAULT_RECIPIENT,
 						amount: AMOUNT,
+						decimals: 6,
+						paymentUri: null,
 					},
 					signal,
 				),
@@ -289,6 +295,8 @@ describe.skipIf(unavailable !== null)(
 						assetId: USDC.assetId,
 						to: ANVIL_DEFAULT_RECIPIENT,
 						amount: AMOUNT,
+						decimals: 6,
+						paymentUri: null,
 					},
 					controller.signal,
 				),
@@ -414,6 +422,8 @@ describe("evmWallets discovery", () => {
 				assetId: USDC.assetId,
 				to: SIMULATED_RECIPIENT,
 				amount: AMOUNT,
+				decimals: 6,
+				paymentUri: null,
 			},
 			signal,
 		);
@@ -513,6 +523,8 @@ describe("evmWallets through WalletConnect", () => {
 				assetId: asset.assetId,
 				to: SIMULATED_RECIPIENT,
 				amount: AMOUNT,
+				decimals: 6,
+				paymentUri: null,
 			},
 			signal,
 		);
@@ -521,13 +533,10 @@ describe("evmWallets through WalletConnect", () => {
 		const request = walletConnect.requests.calls[0]?.args[0];
 		expect(request?.chain).toBe("eip155:8453");
 		expect(request?.method).toBe("eth_sendTransaction");
-		expect(request?.params).toHaveLength(1);
-		expect(Object.keys(request?.params[0] ?? {}).sort()).toEqual([
-			"data",
-			"from",
-			"to",
-		]);
-		expect(request?.params[0]?.data?.startsWith("0xa9059cbb")).toBe(true);
+		const params = [request?.params ?? []].flat();
+		expect(params).toHaveLength(1);
+		expect(Object.keys(params[0] ?? {}).sort()).toEqual(["data", "from", "to"]);
+		expect(params[0]?.data?.startsWith("0xa9059cbb")).toBe(true);
 	});
 
 	it("sends to the token contract named in the server's CAIP-19 asset id", async () => {
@@ -543,12 +552,14 @@ describe("evmWallets through WalletConnect", () => {
 				assetId: `eip155:8453/erc20:${asset.assetId.toLowerCase()}`,
 				to: SIMULATED_RECIPIENT,
 				amount: AMOUNT,
+				decimals: 6,
+				paymentUri: null,
 			},
 			signal,
 		);
-		expect(walletConnect.requests.calls[0]?.args[0].params[0]?.to).toBe(
-			asset.assetId,
-		);
+		expect(
+			[walletConnect.requests.calls[0]?.args[0].params ?? []].flat()[0]?.to,
+		).toBe(asset.assetId);
 	});
 
 	it.each([
@@ -575,6 +586,8 @@ describe("evmWallets through WalletConnect", () => {
 							assetId,
 							to: SIMULATED_RECIPIENT,
 							amount: AMOUNT,
+							decimals: 6,
+							paymentUri: null,
 						},
 						signal,
 					),
@@ -604,6 +617,8 @@ describe("evmWallets through WalletConnect", () => {
 						assetId: BASE.assets[0]?.assetId ?? "",
 						to: SIMULATED_RECIPIENT,
 						amount: AMOUNT,
+						decimals: 6,
+						paymentUri: null,
 					},
 					signal,
 				),
@@ -624,6 +639,8 @@ describe("evmWallets through WalletConnect", () => {
 						assetId: BASE.assets[0]?.assetId ?? "",
 						to: SIMULATED_RECIPIENT,
 						amount: AMOUNT,
+						decimals: 6,
+						paymentUri: null,
 					},
 					new AbortController().signal,
 				),
@@ -644,6 +661,8 @@ describe("evmWallets through WalletConnect", () => {
 					assetId: BASE.assets[0]?.assetId ?? "",
 					to: SIMULATED_RECIPIENT,
 					amount: AMOUNT,
+					decimals: 6,
+					paymentUri: null,
 				},
 				controller.signal,
 			),
