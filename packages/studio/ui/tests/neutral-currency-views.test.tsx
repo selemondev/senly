@@ -346,6 +346,7 @@ describe("provider-neutral per-currency Studio views", () => {
 						display: "0xabc0000000000000000000000000000000000001",
 					},
 					payerMatchesSender: "claimed",
+					transactionHash: "0xtxhash0001",
 					paymentLine: {
 						text: "0xtxhash0001",
 						explorerUrl: "https://basescan.org/tx/0xtxhash0001",
@@ -413,6 +414,7 @@ describe("provider-neutral per-currency Studio views", () => {
 						display: "0xabc0000000000000000000000000000000000001",
 					},
 					payerMatchesSender: "none",
+					transactionHash: null,
 					paymentLine: null,
 					error: null,
 					receiptId: null,

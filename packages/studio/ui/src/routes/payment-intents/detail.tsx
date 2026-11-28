@@ -5,9 +5,8 @@ import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { RefundFull } from "../../../../src/lanes/domain/contract";
-import { IdCell } from "../../components/cells";
 import { DetailActions } from "../../components/detail-actions";
-import { Field, FieldGrid, FieldGroup } from "../../components/detail-fields";
+import { Field, FieldGrid } from "../../components/detail-fields";
 import {
 	ActivityCard,
 	AttentionBanner,
@@ -69,6 +68,7 @@ import {
 } from "./format";
 import { intentProviderCode } from "./lifecycle";
 import { AttemptTimelineCard } from "./lifecycle-card";
+import { ProviderReferences } from "./provider-references";
 import { ReconciliationCard } from "./reconciliation";
 import {
 	REFUND_TABLE_COLUMNS,
@@ -91,12 +91,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "table", title: "Activity", rows: 2 },
 	{ kind: "json", title: "Raw data" },
 ];
-
-const referenceCell = (
-	value: string | null,
-	subject: string,
-): ReactElement | null =>
-	value === null ? null : <IdCell value={value} subject={subject} />;
 
 export const PaymentIntentDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -134,7 +128,6 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 	const {
 		intent,
 		events,
-		paybillReceiptId,
 		callbacks,
 		refunds,
 		refundTarget,
@@ -316,52 +309,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 					},
 				]}
 			>
-				<FieldGroup title="Provider references">
-					<Field
-						label={DETAIL_LABELS.phone}
-						value={
-							intent.phoneNumber === null ? null : (
-								<span translate="no">{intent.phoneNumber}</span>
-							)
-						}
-					/>
-					<Field
-						label={DETAIL_LABELS.providerReceipt}
-						mono
-						value={
-							paybillReceiptId === null ? (
-								referenceCell(refs.receipt, "receipt")
-							) : (
-								<Link
-									className="domain-field__link"
-									to="/receipts/$id"
-									params={{ id: paybillReceiptId }}
-									title={paybillReceiptId}
-								>
-									{refs.receipt ?? shortId(paybillReceiptId)}
-								</Link>
-							)
-						}
-					/>
-					<Field
-						label="Request ID"
-						value={referenceCell(refs.requestId, "request ID")}
-					/>
-					<Field
-						label="Merchant request ID"
-						value={referenceCell(refs.merchantRequestId, "merchant request ID")}
-					/>
-					{intent.providerTransactionId === refs.requestId ? null : (
-						<Field
-							label="Provider transaction ID"
-							hideWhenNull
-							value={referenceCell(
-								intent.providerTransactionId,
-								"provider transaction ID",
-							)}
-						/>
-					)}
-				</FieldGroup>
+				<ProviderReferences detail={detail.data} />
 			</KeyFacts>
 
 			<AttemptTimelineCard detail={detail.data} />

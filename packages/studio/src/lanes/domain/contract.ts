@@ -2108,6 +2108,7 @@ export const paymentAttemptSummarySchema = z.object({
 	payerMatchesSender: payerMatchesSenderSchema.default("none"),
 	disputeFacts: paymentAttemptDisputeFactsSchema.nullable().default(null),
 	paymentLine: paymentLineSchema.nullable().default(null),
+	transactionHash: z.string().nullable().default(null),
 	error: paymentErrorSchema.nullable().default(null),
 	receiptId: z.string().nullable().default(null),
 	expiresAt: z.string().nullable().default(null),
