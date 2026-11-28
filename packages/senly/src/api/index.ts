@@ -398,6 +398,7 @@ import {
 	sendWebhookEndpointTest,
 	updateWebhookEndpoint,
 } from "./routes/webhooks";
+import { keepX402Payment } from "./routes/x402-payments";
 import {
 	type InputLocation,
 	rejectRouterValidation,
@@ -834,6 +835,9 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 				set: setRefundReporting(rateLimiters),
 				delete: deleteRefundReporting(rateLimiters),
 			},
+		},
+		x402Payments: {
+			keep: keepX402Payment(rateLimiters),
 		},
 		payouts: {
 			create: createPayout(rateLimiters),
