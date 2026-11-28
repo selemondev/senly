@@ -2105,6 +2105,7 @@ export const paymentAttemptSummarySchema = z.object({
 	assetAmount: z.string().nullable().default(null),
 	assetAmountReceived: z.string().nullable().default(null),
 	payer: receiptPayerSchema.nullable().default(null),
+	receivingAddress: z.string().nullable().default(null),
 	payerMatchesSender: payerMatchesSenderSchema.default("none"),
 	disputeFacts: paymentAttemptDisputeFactsSchema.nullable().default(null),
 	paymentLine: paymentLineSchema.nullable().default(null),

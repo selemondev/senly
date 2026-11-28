@@ -521,7 +521,7 @@ describe("Checkout stablecoin wallet path", () => {
 });
 
 describe("Checkout stablecoin manual path", () => {
-	it("encodes the bare address in the QR on a network whose payment link is unverified", async () => {
+	it("encodes the bare address in the QR on a network whose payment link is unverified, emphasises its first and last six characters and asks to compare it in the wallet", async () => {
 		const networks: readonly StablecoinNetworkOption[] = [POLYGON];
 		const transport = simulatedTransport({
 			networks,
@@ -536,6 +536,15 @@ describe("Checkout stablecoin manual path", () => {
 		);
 		expect(decodeQr(svg!)).toBe(SIMULATED_RECIPIENT);
 		expect(host.textContent).toContain(C.lookAlikeWarning);
+		const block = host.querySelector(
+			".senly-checkout__stablecoin-address-block",
+		);
+		expect(block?.textContent).toBe(SIMULATED_RECIPIENT);
+		expect(
+			[...(block?.querySelectorAll(".senly-checkout__address-edge") ?? [])].map(
+				(edge) => edge.textContent,
+			),
+		).toEqual(["0x8ba1", "4DBA72"]);
 		expect(host.textContent).toContain("10.354213");
 	});
 
@@ -759,6 +768,32 @@ describe("Checkout stablecoin on a phone", () => {
 			"Copy amount and address",
 			"Pay from another device",
 		]);
+	});
+
+	it("warns on both rows when two installed wallets announce the same name", async () => {
+		const connector = simulatedConnector({
+			wallets: [
+				SIMULATED_INJECTED_WALLET,
+				{ ...SIMULATED_INJECTED_WALLET, id: "injected-2", icon: null },
+			],
+		});
+		const host = await renderCheckout(simulatedTransport(), {
+			wallets: [simulatedFamilyClient(connector)],
+		});
+		await press(host, C.continueLabel);
+		await press(host, "Connect wallet");
+		await flush(400);
+		expect(walletRows(host).slice(0, 2)).toEqual([
+			"MetaMask, installed. Two wallets use this name",
+			"MetaMask, installed. Two wallets use this name",
+		]);
+		expect(
+			[
+				...host.querySelectorAll(
+					'.senly-checkout__wallet-row-detail[data-tone="warning"]',
+				),
+			].map((detail) => detail.textContent),
+		).toEqual([C.sharedNameLabel, C.sharedNameLabel]);
 	});
 
 	it("lists an on-phone wallet ahead of the payment link and WalletConnect", async () => {

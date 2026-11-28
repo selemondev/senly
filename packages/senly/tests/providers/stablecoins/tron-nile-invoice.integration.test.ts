@@ -607,7 +607,7 @@ describe.skipIf(skip !== null)(
 				client.connector.discover((wallets) => {
 					found.splice(0, found.length, ...wallets.map((entry) => entry.id));
 				})();
-				expect(found).toEqual([TRONLINK_ID]);
+				expect(found).toEqual(["injected-1"]);
 				const walletNetwork = {
 					id: network.id,
 					chainId: network.chainId,
@@ -615,14 +615,14 @@ describe.skipIf(skip !== null)(
 				};
 				const session = await client.connector.connect(
 					{
-						walletId: TRONLINK_ID,
+						walletId: "injected-1",
 						network: walletNetwork,
 						walletConnectProjectId: null,
 					},
 					signal,
 				);
 				expect(session).toEqual({
-					walletId: TRONLINK_ID,
+					walletId: "injected-1",
 					account: PAYER,
 					chainId: NILE.id,
 				});

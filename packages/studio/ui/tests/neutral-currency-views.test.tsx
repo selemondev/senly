@@ -324,7 +324,7 @@ describe("provider-neutral per-currency Studio views", () => {
 		expect(rejected.textContent).toContain("destination");
 	});
 
-	it('renders "Claimed, not proven" without any match indicator and displays dispute chain facts', async () => {
+	it('renders "Claimed, not proven" without any match indicator and displays dispute chain facts and the receiving address', async () => {
 		const detail = baseIntentDetail({
 			attempts: [
 				{
@@ -345,6 +345,7 @@ describe("provider-neutral per-currency Studio views", () => {
 						type: "address",
 						display: "0xabc0000000000000000000000000000000000001",
 					},
+					receivingAddress: "0x8ba1f109551bD432803012645Ac136ddd64DBA72",
 					payerMatchesSender: "claimed",
 					transactionHash: "0xtxhash0001",
 					paymentLine: {
@@ -383,6 +384,13 @@ describe("provider-neutral per-currency Studio views", () => {
 		const dispute = host.querySelector(
 			'[data-testid="attempt-dispute-facts-att_01"]',
 		);
+		expect(
+			host
+				.querySelector('[data-testid="attempt-timeline-item-att_01"]')
+				?.querySelector(
+					'[aria-label="Copy receiving address 0x8ba1f109551bD432803012645Ac136ddd64DBA72"]',
+				),
+		).not.toBeNull();
 		expect(dispute?.textContent).toContain("Dispute chain facts");
 		expect(dispute?.innerHTML).toContain(
 			"0xdef0000000000000000000000000000000000002",
@@ -413,6 +421,7 @@ describe("provider-neutral per-currency Studio views", () => {
 						type: "address",
 						display: "0xabc0000000000000000000000000000000000001",
 					},
+					receivingAddress: null,
 					payerMatchesSender: "none",
 					transactionHash: null,
 					paymentLine: null,

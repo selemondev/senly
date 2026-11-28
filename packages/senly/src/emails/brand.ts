@@ -6,7 +6,7 @@ export interface EmailContent {
 	text: string;
 }
 
-const escapeHtml = (value: string): string =>
+export const escapeHtml = (value: string): string =>
 	value
 		.replaceAll("&", "&amp;")
 		.replaceAll("<", "&lt;")
