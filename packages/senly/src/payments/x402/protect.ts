@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { ApiError, rateLimitGuidance } from "@senly/errors";
 import {
 	type Currency,
+	EventsEnum,
 	Model,
 	parseCurrency,
 	PaymentIntentStatus,
@@ -16,6 +17,9 @@ import {
 } from "@/core/agents/commerce";
 import { errorResponse } from "@/core/api/error-response";
 import { requestIdFor } from "@/core/api/middlewares/request-id";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
@@ -37,7 +41,11 @@ import {
 	scheduleAttemptExpireJob,
 } from "@/core/queue/queues/jobs";
 import { RateLimitStore } from "@/core/redis/store";
-import type { PaymentContext, X402PaymentRecord } from "@/core/types/context";
+import type {
+	PaymentContext,
+	X402PaymentPatch,
+	X402PaymentRecord,
+} from "@/core/types/context";
 import { productTaxPercent } from "@/core/utils/basis-points";
 import { getRateLimitClientId } from "@/core/utils/request-ip";
 
@@ -638,43 +646,79 @@ const detectedSafely = async (
 	}
 };
 
-const voidRejected = async (
-	context: PaymentContext,
+export const voidX402Payment = async (
+	context: PaymentContext & { requestId?: string },
 	payment: X402PaymentRecord,
-	claim: { claimed_until: Date },
-	transaction: string | null,
-) =>
-	runWithTransaction(
+	claimedUntil: Date | null,
+	patch: X402PaymentPatch,
+) => {
+	const { internalAdapter } = context;
+	const { result, event } = await atomicStateChange(
 		context.adapter,
-		async () => {
-			const { internalAdapter } = context;
-			const voided = await internalAdapter.moveX402Payment(
-				payment.id,
-				{ type: "VOID" },
-				{
-					claimed_until: null,
-					send_status: "answered",
-					facilitator_transaction: transaction,
-				},
-				claim,
-			);
-			if (voided === null) return;
-			await internalAdapter.updatePaymentAttemptStatusIfCurrent(
-				payment.attempt_id,
-				["STARTED", "PENDING"],
-				{ status: "FAILED" },
-			);
-			await internalAdapter.updatePaymentIntentStatusIfCurrent(
-				payment.payment_intent_id,
-				[PaymentIntentStatus.PROCESSING],
-				{
-					status: PaymentIntentStatus.CANCELED,
-					canceled_at: realClock.now(),
-				},
-			);
+		internalAdapter,
+		{
+			requireTransaction: true,
+			execute: async () => {
+				await internalAdapter.lockPaymentIntent(payment.payment_intent_id);
+				await internalAdapter.lockPaymentAttemptsForIntent(
+					payment.payment_intent_id,
+				);
+				const locked = await internalAdapter.lockX402PaymentByIntent(
+					payment.payment_intent_id,
+				);
+				if (
+					locked?.id !== payment.id ||
+					locked.claimed_until?.getTime() !== claimedUntil?.getTime()
+				) {
+					return { voided: null, canceled: null };
+				}
+				const voided = await internalAdapter.moveX402Payment(
+					payment.id,
+					{ type: "VOID" },
+					{ ...patch, claimed_until: null },
+				);
+				if (voided === null) return { voided: null, canceled: null };
+				await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+					payment.attempt_id,
+					["STARTED", "PENDING"],
+					{ status: "FAILED" },
+				);
+				const canceled =
+					await internalAdapter.updatePaymentIntentStatusIfCurrent(
+						payment.payment_intent_id,
+						[PaymentIntentStatus.PROCESSING],
+						{
+							status: PaymentIntentStatus.CANCELED,
+							canceled_at: realClock.now(),
+						},
+					);
+				return { voided, canceled };
+			},
+			event: ({ canceled }) =>
+				canceled === null
+					? null
+					: {
+							type: EventsEnum.PAYMENT_INTENT_CANCELED,
+							data: { payment_intent: canceled },
+							object_type: "payment_intent",
+							object_id: stripPrefix(canceled.id),
+							api_version: context.version,
+							request_id: context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.PAYMENT_INTENT_CANCELED,
+								canceled.id,
+							),
+						},
 		},
-		{ requireTransaction: true },
 	);
+	if (event !== null) {
+		await runPostCommitEffects(
+			{ context },
+			{ event, scope: "payment_intent.cancel" },
+		);
+	}
+	return result.voided;
+};
 
 const deadlineFor = (
 	payment: X402PaymentRecord,
@@ -818,7 +862,10 @@ const settleClaimed = async (input: {
 				!settled.value.success &&
 				settled.value.errorReason !== "settlement_pending"
 			) {
-				await voidRejected(context, claimed, claim, transaction);
+				await voidX402Payment(context, claimed, claim.claimed_until, {
+					send_status: "answered",
+					facilitator_transaction: transaction,
+				});
 				const error = new ApiError(
 					"The x402 facilitator rejected this payment.",
 					"X402_PAYMENT_REJECTED",
