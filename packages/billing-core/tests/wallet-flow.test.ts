@@ -1588,4 +1588,14 @@ describe("wallet sources", () => {
 			expect(offenders).toEqual([]);
 		}
 	});
+
+	it("keeps payer proofs out of the server: no prove_payer route, payer proof table or ownership check", () => {
+		const forbidden = /prove_payer|payer_proofs|verifyOwnership|signMessage/;
+		const files = sourceFiles(join(packagesDir, "senly", "src"));
+		expect(files.length).toBeGreaterThan(0);
+		const offenders = files.filter((file) =>
+			forbidden.test(readFileSync(file, "utf8")),
+		);
+		expect(offenders).toEqual([]);
+	});
 });

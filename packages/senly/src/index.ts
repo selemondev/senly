@@ -39,8 +39,10 @@ export {
 	isReceiptScreeningBlocked,
 	isReceiptUnresolvedOver7Days,
 	type PaymentReceiptReviewContext,
+	type PayerCanonicalizer,
 	readPaymentReceiptReviewContext,
 	receiptHintReferences,
+	registryPayerCanonicalizer,
 } from "./payments/receipt-review";
 export { accountsMatch } from "./providers/account-match";
 export { describeProviders, PROVIDER_CATALOG } from "./providers/catalog";

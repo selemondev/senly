@@ -31,6 +31,7 @@ import { StatusBadge } from "../../components/status-badge";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import {
+	formatAssetUnits,
 	formatDateTime,
 	formatMoney,
 	listTimeTitle,
@@ -43,7 +44,10 @@ import {
 import { useReceipt } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
-import { PAYER_CLAIM_TEXT } from "../payment-intents/lifecycle";
+import {
+	blockTimeDeltaText,
+	PAYER_CLAIM_TEXT,
+} from "../payment-intents/lifecycle";
 import { ReceiptMatchBadge } from "./list";
 import { ReceiptReassignCard, ReceiptResolveCard } from "./resolve";
 import { initialReceiptsSearch, RECEIPT_MATCH_REASON_LABELS } from "./search";
@@ -84,13 +88,36 @@ const formatBalance = (raw: string, currency: string): string => {
 	}
 };
 
-const CandidateAttemptRow = ({
+interface ReceiptChainFacts {
+	sender: string | null;
+	blockTime: string | null;
+	assetId: string | null;
+	assetAmount: string | null;
+}
+
+const exactAmountText = (
+	facts: ReceiptChainFacts,
+	candidate: ReceiptCandidateAttempt,
+): string | null => {
+	if (facts.assetAmount === null) return null;
+	if (facts.assetId === candidate.assetId) {
+		const units = formatAssetUnits(facts.assetAmount, candidate.assetDecimals);
+		if (units !== null) return `${units} ${candidate.assetSymbol}`;
+	}
+	return facts.assetId === null
+		? facts.assetAmount
+		: `${facts.assetAmount} ${facts.assetId}`;
+};
+
+export const CandidateAttemptRow = ({
 	candidate,
+	chainFacts,
 	selectable,
 	selected,
 	onSelect,
 }: {
 	candidate: ReceiptCandidateAttempt;
+	chainFacts: ReceiptChainFacts;
 	selectable: boolean;
 	selected: boolean;
 	onSelect: () => void;
@@ -99,6 +126,11 @@ const CandidateAttemptRow = ({
 		candidate.shortfallDisplay === null
 			? null
 			: `Short by ${candidate.shortfallDisplay} ${candidate.assetSymbol}`;
+	const blockDelta = blockTimeDeltaText(
+		chainFacts.blockTime,
+		candidate.createdAt,
+	);
+	const exactAmount = exactAmountText(chainFacts, candidate);
 
 	return (
 		<div
@@ -197,6 +229,46 @@ const CandidateAttemptRow = ({
 					}
 				/>
 				<Field
+					label="Chain sender"
+					mono
+					value={
+						chainFacts.sender === null ? null : (
+							<span data-testid={`receipt-chain-sender-${candidate.attemptId}`}>
+								<IdCell value={chainFacts.sender} subject="chain sender" />
+							</span>
+						)
+					}
+				/>
+				<Field
+					label="Block time"
+					value={
+						chainFacts.blockTime === null ? null : (
+							<span data-testid={`receipt-block-time-${candidate.attemptId}`}>
+								<time
+									dateTime={chainFacts.blockTime}
+									title={listTimeTitle(chainFacts.blockTime)}
+								>
+									{formatDateTime(chainFacts.blockTime)}
+								</time>
+								{blockDelta === null ? null : (
+									<span className="domain-note">{` (${blockDelta})`}</span>
+								)}
+							</span>
+						)
+					}
+				/>
+				<Field
+					label="Exact amount"
+					mono
+					value={
+						exactAmount === null ? null : (
+							<span data-testid={`receipt-exact-amount-${candidate.attemptId}`}>
+								{exactAmount}
+							</span>
+						)
+					}
+				/>
+				<Field
 					label="Attempt created"
 					value={
 						<time
@@ -270,6 +342,12 @@ export const ReceiptDetailPage = (): ReactElement => {
 		receipt.match !== "ignored";
 	const fullSender =
 		receipt.payerIdentifier ?? receipt.payer?.display ?? receipt.payerPhone;
+	const chainFacts: ReceiptChainFacts = {
+		sender: receipt.payerIdentifier,
+		blockTime: receipt.occurredAt,
+		assetId: receipt.assetId,
+		assetAmount: receipt.assetAmount,
+	};
 	const hasSuggestedMatches =
 		suggestedMatches.short.length > 0 || suggestedMatches.late.length > 0;
 
@@ -546,6 +624,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 						{hintingAttempts.map((candidate) => (
 							<CandidateAttemptRow
 								key={candidate.attemptId}
+								chainFacts={chainFacts}
 								candidate={candidate}
 								selectable={open}
 								selected={selectedAttemptId === candidate.attemptId}
@@ -565,6 +644,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 							{suggestedMatches.short.map((candidate) => (
 								<CandidateAttemptRow
 									key={candidate.attemptId}
+									chainFacts={chainFacts}
 									candidate={candidate}
 									selectable={open}
 									selected={selectedAttemptId === candidate.attemptId}
@@ -581,6 +661,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 							{suggestedMatches.late.map((candidate) => (
 								<CandidateAttemptRow
 									key={candidate.attemptId}
+									chainFacts={chainFacts}
 									candidate={candidate}
 									selectable={open}
 									selected={selectedAttemptId === candidate.attemptId}

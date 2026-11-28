@@ -1217,6 +1217,15 @@ export type DomainPaymentRegistry = PaymentErrorRegistry & {
 		network: string,
 	) => { name: string; explorerTxTemplate: string | null } | null;
 	ids?: () => readonly string[];
+	router?: () => {
+		byNetwork(network: string): {
+			adapter: {
+				collect?: {
+					normalizePayer(network: string, value: string): string | null;
+				};
+			};
+		} | null;
+	};
 };
 
 export type DomainContext = {
@@ -3970,10 +3979,15 @@ const parseBigIntSafe = (
 	return 0n;
 };
 
-const normalizedIdText = (value: string | null | undefined): string | null => {
-	if (!value) return null;
-	const trimmed = value.trim().toLowerCase();
-	return trimmed === "" ? null : trimmed;
+const canonicalPayer = (
+	registry: DomainPaymentRegistry,
+	network: string,
+	value: string,
+): string | null => {
+	const collect = registry.router?.().byNetwork(network)?.adapter.collect;
+	if (collect !== undefined) return collect.normalizePayer(network, value);
+	const trimmed = value.trim();
+	return trimmed === "" ? null : trimmed.toLowerCase();
 };
 
 const candidateShortfall = (
@@ -3996,26 +4010,19 @@ const candidateShortfall = (
 };
 
 const candidatePayerClaim = (
+	registry: DomainPaymentRegistry,
 	attempt: Partial<PaymentAttemptRow>,
 	receipt: PaymentReceiptRow,
 ): PayerMatchesSender => {
-	const parsed = attemptRawSchema.safeParse(attempt.raw);
-	if (parsed.success && parsed.data.payer_matches_sender === "claimed") {
-		return "claimed";
-	}
-	if (
-		attempt.payer_hash &&
-		receipt.payer_hash &&
-		attempt.payer_hash === receipt.payer_hash
-	) {
-		return "claimed";
-	}
-	const aPayer = normalizedIdText(attempt.payer_identifier);
-	const rPayer =
-		normalizedIdText(receipt.payer_identifier) ??
-		normalizedIdText(receipt.normalized_payer_phone_number);
-	if (aPayer !== null && rPayer !== null && aPayer === rPayer) return "claimed";
-	return "none";
+	if (!attempt.claimed_payer || !receipt.payer_identifier) return "none";
+	const network = receipt.network ?? "";
+	const claim = canonicalPayer(
+		registry,
+		attempt.network ?? network,
+		attempt.claimed_payer,
+	);
+	const sender = canonicalPayer(registry, network, receipt.payer_identifier);
+	return claim !== null && claim === sender ? "claimed" : "none";
 };
 
 const readReceiptReviewExtras = async (
@@ -4216,7 +4223,11 @@ const readReceiptReviewExtras = async (
 				shortfall > 0n ? formatAssetUnits(shortfall, decimals) : null,
 			hintReference: attempt.hint_reference ?? null,
 			payerIdentifier: attempt.payer_identifier ?? null,
-			payerMatchesSender: candidatePayerClaim(attempt, row),
+			payerMatchesSender: candidatePayerClaim(
+				ctx.paymentRegistry,
+				attempt,
+				row,
+			),
 			predatesAttempt: occurredAt.getTime() < createdAtDate.getTime(),
 			createdAt: isoFromUnix(unixFromDate(createdAtDate)),
 			expiresAt:
