@@ -9,7 +9,6 @@ import {
 	findAssociatedTokenPda,
 	getCreateAssociatedTokenIdempotentInstructionAsync,
 	getFreezeAccountInstruction,
-	getMintEncoder,
 	getMintToCheckedInstruction,
 	getTransferCheckedInstruction,
 	TOKEN_PROGRAM_ADDRESS,
@@ -35,8 +34,9 @@ import {
 	setTransactionMessageLifetimeUsingBlockhash,
 	signTransactionMessageWithSigners,
 	signature as toSignature,
-	some,
 } from "@solana/kit";
+
+import { solanaMintAccountFile } from "@/core/providers/stablecoins/solana/local";
 
 const AGAVE_BIN = join(
 	homedir(),
@@ -93,29 +93,14 @@ export const createSolanaValidatorHarness =
 		const mintAddress = (await generateKeyPairSigner()).address;
 		const secondMint = (await generateKeyPairSigner()).address;
 		const dir = await mkdtemp(join(tmpdir(), "senly-solana-validator-"));
-		const mintData = getMintEncoder().encode({
-			mintAuthority: some(authority.address),
-			supply: 0n,
-			decimals: 6,
-			isInitialized: true,
-			freezeAuthority: some(authority.address),
-		});
 		const accountArgs: string[] = [];
 		for (const mint of [mintAddress, secondMint]) {
 			const mintFile = join(dir, `${mint}.json`);
 			await writeFile(
 				mintFile,
-				JSON.stringify({
-					pubkey: mint,
-					account: {
-						lamports: 1_461_600,
-						data: [Buffer.from(mintData).toString("base64"), "base64"],
-						owner: TOKEN_PROGRAM_ADDRESS,
-						executable: false,
-						rentEpoch: 0,
-						space: mintData.length,
-					},
-				}),
+				JSON.stringify(
+					solanaMintAccountFile({ mint, authority: authority.address }),
+				),
 			);
 			accountArgs.push("--account", mint, mintFile);
 		}

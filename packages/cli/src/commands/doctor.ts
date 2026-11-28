@@ -22,7 +22,10 @@ import {
 	refuseLossyDecimals,
 	type SenlyOptions,
 } from "@senly/core";
-import { SenlyEnvEncryptedError } from "@senly/core/errors";
+import {
+	OptionalPackageMissingError,
+	SenlyEnvEncryptedError,
+} from "@senly/core/errors";
 import { checkTunnelPermission } from "@senly/core/plugins";
 import {
 	checkWebhookEndpointSecrets,
@@ -77,6 +80,7 @@ import { readMigrationState } from "../migrations/state";
 import { MIGRATION_STEPS } from "../migrations/steps";
 import { type Database, openDatabase } from "./database";
 import { parseHttpRpcUrls, readChainHeadNumber } from "./dev/rpc";
+import { readSolanaSlot } from "./dev/solana-rpc";
 import { detectRedis } from "./init/detect-stack";
 import { readDependencies } from "./init/plan";
 import { REDIS_LABELS, type RedisId } from "./init/stack";
@@ -147,11 +151,17 @@ const withTarget = (check: Check, target: DatabaseTarget): Check => {
 	};
 };
 
+type LocalChainFamily = "evm" | "solana";
+
 export interface DoctorDeps {
 	openDatabase?: typeof openDatabase;
 	checkTunnelPermission?: typeof checkTunnelPermission;
 	checkProviderNetworks?: typeof checkProviderNetworks;
-	readLocalChainHead?: (rpcUrl: string) => Promise<bigint>;
+	resolveProjectPackage?: (name: string) => boolean;
+	readLocalChainHead?: (
+		rpcUrl: string,
+		family: LocalChainFamily,
+	) => Promise<bigint>;
 	pingRedis?: (input: RedisPingInput) => Promise<RedisProbeResult | void>;
 	findLegacyJobs?: (input: RedisPingInput) => Promise<LegacyQueueJobSummary[]>;
 	fetch?: Fetcher;
@@ -619,6 +629,58 @@ export interface StoredNetworkHealthRow {
 	code: string | null;
 }
 
+export const projectResolvesPackage =
+	(cwd: string) =>
+	(name: string): boolean => {
+		const projectRequire = createRequire(join(cwd, "package.json"));
+		for (const specifier of [name, `${name}/package.json`]) {
+			try {
+				projectRequire.resolve(specifier);
+				return true;
+			} catch {
+				continue;
+			}
+		}
+		return false;
+	};
+
+export const requireProjectPackages = (
+	report: ProvidersReport,
+	resolves: (name: string) => boolean,
+): ProvidersReport => ({
+	...report,
+	providers: report.providers.map((provider) => {
+		const missing = provider.packages.find(
+			(entry) => entry.loaded && !resolves(entry.name),
+		);
+		if (missing === undefined) return provider;
+		const reason = {
+			kind: "missing_package" as const,
+			package: missing.name,
+			install: {
+				...new OptionalPackageMissingError(missing.name, provider.name)
+					.installCommands,
+			},
+		};
+		return {
+			...provider,
+			status: "inactive" as const,
+			packages: provider.packages.map((entry) =>
+				entry.name === missing.name ? { ...entry, loaded: false } : entry,
+			),
+			networks: provider.networks.map((network) =>
+				network.state === "unset"
+					? network
+					: {
+							...network,
+							state: "peer_missing" as const,
+							reasons: [reason],
+						},
+			),
+		};
+	}),
+});
+
 export const checkProviderReport = (
 	report: ProvidersReport,
 	networks: readonly NetworkCheckRow[],
@@ -850,11 +912,12 @@ export const checkLocalChains = async (input: {
 		id: string;
 		slug: string;
 		name: string;
+		family: LocalChainFamily;
 		rpcUrl: string | null;
 		cursors: StoredWatchCursorRow[];
 	}[] = [];
 
-	for (const { network } of localNetworks) {
+	for (const { provider, network } of localNetworks) {
 		const rpcVarName = network.variables.find((name) =>
 			name.endsWith("_RPC_URLS"),
 		);
@@ -877,6 +940,7 @@ export const checkLocalChains = async (input: {
 				id: network.id,
 				slug: network.slug,
 				name: network.name,
+				family: provider.adapterId === "SOLANA" ? "solana" : "evm",
 				rpcUrl,
 				cursors: matchingCursors,
 			});
@@ -890,11 +954,15 @@ export const checkLocalChains = async (input: {
 	const findings: Finding[] = [];
 	const readHead =
 		input.deps?.readLocalChainHead ??
-		((url: string) =>
-			readChainHeadNumber(url, {
+		((url: string, family: LocalChainFamily) => {
+			const opts = {
 				fetchFn: input.deps?.fetch,
 				signal: AbortSignal.timeout(NETWORK_CHECK_TIMEOUT_MS),
-			}));
+			};
+			return family === "solana"
+				? readSolanaSlot(url, opts)
+				: readChainHeadNumber(url, opts);
+		});
 
 	for (const local of configuredLocal) {
 		if (local.rpcUrl === null) {
@@ -912,13 +980,13 @@ export const checkLocalChains = async (input: {
 		}
 		let head: bigint;
 		try {
-			head = await readHead(local.rpcUrl);
+			head = await readHead(local.rpcUrl, local.family);
 		} catch (error) {
 			findings.push(
 				providerFinding({
 					code: "local_chain_unreachable",
 					status: "warn",
-					message: `Couldn't read ${local.name} head at ${local.rpcUrl}: ${describeError(error)}.`,
+					message: `Couldn't read ${local.name} head at ${local.rpcUrl}: ${describeError(error)}. Start it with ${cli("dev")}.`,
 					userActionRequired: false,
 				}),
 			);
@@ -2540,13 +2608,27 @@ export const runChecks = async (opts: {
 		unhealthyNetworks: readonly StoredNetworkHealthRow[],
 	) => {
 		try {
-			const { report, networks } = await (
+			const checked = await (
 				deps.checkProviderNetworks ?? checkProviderNetworks
 			)({
 				storedMode,
 				baseURL: config?.baseURL ?? null,
 				timeoutMs: NETWORK_CHECK_TIMEOUT_MS,
 			});
+			const report = requireProjectPackages(
+				checked.report,
+				deps.resolveProjectPackage ?? projectResolvesPackage(opts.cwd),
+			);
+			const missingPackages = new Set(
+				report.providers.flatMap((provider, index) =>
+					provider === checked.report.providers[index]
+						? []
+						: [provider.key, provider.name],
+				),
+			);
+			const networks = checked.networks.filter(
+				(row) => !missingPackages.has(row.provider),
+			);
 			return {
 				report,
 				check: checkProviderReport(report, networks, unhealthyNetworks),

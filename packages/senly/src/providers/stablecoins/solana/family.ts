@@ -47,7 +47,7 @@ export interface SolanaFamilyAssetConfig {
 
 export interface SolanaFamilyNetworkConfig {
 	readonly id: string;
-	readonly genesisHash: string;
+	readonly genesisHash: string | null;
 	readonly rpcUrls: readonly string[];
 	readonly assets: readonly SolanaFamilyAssetConfig[];
 	readonly receivingAccount?: string;
@@ -721,19 +721,21 @@ export const createSolanaFamily = (input: SolanaFamilyInput): ChainFamily => {
 			const { config } = entry;
 			const results: DoctorResult[] = [];
 
-			const genesisHash = await call(
-				target,
-				signal,
-				stringSchema,
-				"getGenesisHash",
-				[],
-			);
-			const sameChain = genesisHash === config.genesisHash;
-			results.push({
-				id: `source_${source}_genesis_hash`,
-				status: sameChain ? "pass" : "fail",
-				code: sameChain ? null : "STABLECOIN_CHAIN_MISMATCH",
-			});
+			if (config.genesisHash !== null) {
+				const genesisHash = await call(
+					target,
+					signal,
+					stringSchema,
+					"getGenesisHash",
+					[],
+				);
+				const sameChain = genesisHash === config.genesisHash;
+				results.push({
+					id: `source_${source}_genesis_hash`,
+					status: sameChain ? "pass" : "fail",
+					code: sameChain ? null : "STABLECOIN_CHAIN_MISMATCH",
+				});
+			}
 
 			let finalized: BlockMeta | null = null;
 			try {
