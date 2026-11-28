@@ -3,6 +3,12 @@ import { randomUUID } from "node:crypto";
 import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { stripPrefix } from "@/core/db/utils";
+import {
+	paymentCapturedPosting,
+	postLedgerGroup,
+	refundSettledPosting,
+} from "@/core/ledger";
 import { authorizationMatchKey } from "@/core/payments/match-keys";
 import { postSettledRefund } from "@/core/payments/refund-ledger";
 import { handleAttemptExpire } from "@/core/queue/workers/neutral-payment-jobs";
@@ -224,7 +230,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 			await app.context.internalAdapter.updateRefundStatusIfCurrent(
 				pending.id,
 				[RefundStatus.PENDING],
-				{ status: RefundStatus.CANCELED },
+				{ status: RefundStatus.CANCELED, canceled_at: new Date() },
 			);
 			const kept = await keep(payment.id, randomUUID());
 			expect(kept.status, JSON.stringify(kept.json)).toBe(200);
@@ -273,6 +279,123 @@ describe.skipIf(testClockUnavailable() !== null)(
 			]);
 			const refused = await keep(payment.id, randomUUID());
 			expect(refused.json.error.code).toBe("X402_PAYMENT_REFUNDED");
+			expect(await app.ledgerViolations()).toEqual([]);
+		}, 120_000);
+
+		it("refuses a keep that reuses an Idempotency-Key with a different body", async () => {
+			const { payment } = await undeliveredPayment();
+			const key = randomUUID();
+			expect((await keep(payment.id, key)).status).toBe(200);
+
+			const reused = await app.request<ApiError>(
+				"POST",
+				`/x402_payments/${payment.id}/keep`,
+				{ actor: "ops@example.com", note: "A different note." },
+				key,
+			);
+			expect(reused.status).toBe(422);
+			expect(reused.json.error.code).toBe("IDEMPOTENCY_KEY_REUSE");
+			expect(await app.ledgerViolations()).toEqual([]);
+		}, 120_000);
+
+		it("refuses to keep a delivered payment", async () => {
+			const { payment, matchKey } = await x402Payment("DELIVERED");
+			await landTransfer(app, matchKey, PRICE_BASE_UNITS);
+
+			const refused = await keep(payment.id, randomUUID());
+			expect(refused.status).toBe(409);
+			expect(refused.json.error.code).toBe("X402_PAYMENT_NOT_UNDELIVERED");
+			expect(await ledgerLegs(app, "x402_payment", payment.id)).toEqual([]);
+			expect(await app.ledgerViolations()).toEqual([]);
+		}, 120_000);
+
+		it("refuses to keep a payment with a partial refund that succeeded", async () => {
+			const { intent, payment } = await undeliveredPayment();
+			const { internalAdapter } = app.context;
+			const created = await internalAdapter.createRefund({
+				payment_intent_id: intent.id,
+				customer_id: customerId,
+				amount: 2,
+				currency: Currency.USD,
+				provider: PROVIDER,
+				idempotency_key: randomUUID(),
+			});
+			await internalAdapter.updateRefundStatusIfCurrent(
+				created.id,
+				[RefundStatus.PENDING],
+				{ status: RefundStatus.PROCESSING },
+			);
+			const succeeded = await internalAdapter.updateRefundStatusIfCurrent(
+				created.id,
+				[RefundStatus.PROCESSING],
+				{ status: RefundStatus.SUCCEEDED, succeeded_at: new Date() },
+			);
+			await postSettledRefund(
+				app.context.adapter,
+				internalAdapter,
+				succeeded!,
+				0,
+			);
+
+			const refused = await keep(payment.id, randomUUID());
+			expect(refused.status).toBe(409);
+			expect(refused.json.error.code).toBe("X402_PAYMENT_REFUNDED");
+			expect(await ledgerLegs(app, "x402_payment", payment.id)).toEqual([]);
+			expect(await app.ledgerViolations()).toEqual([]);
+		}, 120_000);
+
+		it("does not count a returned settlement excess as a refunded liability", async () => {
+			const { intent, payment } = await x402Payment("VERIFIED");
+			const { adapter, internalAdapter } = app.context;
+			await internalAdapter.moveX402Payment(payment.id, {
+				type: "SETTLED_UNDELIVERED",
+			});
+			await internalAdapter.updatePaymentIntentStatusIfCurrent(
+				intent.id,
+				[PaymentIntentStatus.PROCESSING],
+				{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
+			);
+			await postLedgerGroup(
+				adapter,
+				paymentCapturedPosting({
+					amount: 5,
+					currency: Currency.USD,
+					network: { provider: PROVIDER, name: "Base Sepolia" },
+					settlementExcess: 1,
+					sourceId: stripPrefix(intent.id),
+					undelivered: true,
+				}),
+			);
+			const created = await internalAdapter.createRefund({
+				payment_intent_id: intent.id,
+				customer_id: customerId,
+				amount: 5,
+				currency: Currency.USD,
+				provider: PROVIDER,
+				idempotency_key: randomUUID(),
+			});
+			await internalAdapter.updateRefundStatusIfCurrent(
+				created.id,
+				[RefundStatus.PENDING],
+				{ status: RefundStatus.PROCESSING },
+			);
+			await internalAdapter.updateRefundStatusIfCurrent(
+				created.id,
+				[RefundStatus.PROCESSING],
+				{ status: RefundStatus.SUCCEEDED, succeeded_at: new Date() },
+			);
+			await postLedgerGroup(
+				adapter,
+				refundSettledPosting({
+					amount: 5,
+					currency: Currency.USD,
+					provider: PROVIDER,
+					settlementExcess: 1,
+					sourceId: created.id,
+					heldAsLiability: true,
+				}),
+			);
+
 			expect(await app.ledgerViolations()).toEqual([]);
 		}, 120_000);
 

@@ -36,6 +36,7 @@ import {
 	vatConservationCash,
 } from "@/core/invariants";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
+import type { DbRefund } from "@/core/types/db/schema/db";
 
 import { PAYOUT_FEE_SOURCE, PAYOUT_SOURCE } from "./postings";
 import { parseVatBasis, type VatBasis } from "./tax-allocation";
@@ -391,29 +392,118 @@ const unstableReads = (check: string): Violation => ({
 const refundedX402Liability = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<CurrencyTotals> => {
-	const { findAll } = getAdapterOperations(adapter);
+	const { findAll, sumBy } = getAdapterOperations(adapter);
 	const held = await findAll("x402_payments", [
 		{ field: "status", value: "UNDELIVERED" },
 		{ field: "kept_at", value: null },
 	]);
-	if (held.length === 0) return new Map();
-	const refundIds = (
-		await findAll("refunds", [
-			{
-				field: "payment_intent_id",
-				value: held.map((payment) => payment.payment_intent_id),
-				operator: "in",
-			},
-			{ field: "status", value: RefundStatus.SUCCEEDED },
-		])
-	).flatMap((refund) => [refund.id, addPrefix("refunds", refund.id)]);
-	if (refundIds.length === 0) return new Map();
-	return sumLedger(adapter, [
-		{ field: "sourceType", value: "refund" },
-		{ field: "source_id", value: refundIds, operator: "in" },
-		{ field: "direction", value: LedgerDirection.DEBIT },
-		{ field: "account", value: LedgerAccount.CREDITS_LIABILITY },
-	]);
+	const refunds: DbRefund[] = [];
+	for (const batch of chunkIds(
+		held.map((payment) => payment.payment_intent_id),
+	)) {
+		refunds.push(
+			...(await findAll("refunds", [
+				{ field: "payment_intent_id", value: batch, operator: "in" },
+				{ field: "status", value: RefundStatus.SUCCEEDED },
+			])),
+		);
+	}
+	const totals = new Map<string, number>();
+	if (refunds.length === 0) return totals;
+	const sumBySource = async (
+		sourceType: string,
+		ids: readonly string[],
+		account: LedgerAccount,
+		direction: LedgerDirection,
+	) => {
+		const sums = new Map<string, number>();
+		for (const batch of chunkIds(
+			ids.flatMap((id) => [
+				id,
+				addPrefix(sourceType === "refund" ? "refunds" : "payment_intents", id),
+			]),
+		)) {
+			for (const { key, sum } of await sumBy(
+				"ledger_entries",
+				"source_id",
+				"amount",
+				[
+					{ field: "source_type", value: sourceType },
+					{ field: "source_id", value: batch, operator: "in" },
+					{ field: "account", value: account },
+					{ field: "direction", value: direction },
+				],
+			)) {
+				const id = stripPrefix(String(key));
+				sums.set(id, (sums.get(id) ?? 0) + Number(sum));
+			}
+		}
+		return sums;
+	};
+	const refundIds = refunds.map((refund) => String(refund.id));
+	const intentIds = [
+		...new Set(refunds.map((refund) => String(refund.payment_intent_id))),
+	];
+	const liabilityDebits = await sumBySource(
+		"refund",
+		refundIds,
+		LedgerAccount.CREDITS_LIABILITY,
+		LedgerDirection.DEBIT,
+	);
+	const clearingCredits = await sumBySource(
+		"refund",
+		refundIds,
+		LedgerAccount.PROVIDER_CLEARING,
+		LedgerDirection.CREDIT,
+	);
+	const capturedClearing = await sumBySource(
+		"payment_intent",
+		intentIds,
+		LedgerAccount.PROVIDER_CLEARING,
+		LedgerDirection.DEBIT,
+	);
+	const intentAmounts = new Map<string, number>();
+	for (const batch of chunkIds(intentIds)) {
+		for (const intent of await findAll("payment_intents", [
+			{ field: "id", value: batch, operator: "in" },
+		])) {
+			intentAmounts.set(String(intent.id), Number(intent.amount));
+		}
+	}
+	const byIntent = new Map<
+		string,
+		{ currency: string; amount: number; debited: number; cleared: number }
+	>();
+	for (const refund of refunds) {
+		const intentId = String(refund.payment_intent_id);
+		const id = String(refund.id);
+		const entry = byIntent.get(intentId) ?? {
+			currency: String(refund.currency),
+			amount: 0,
+			debited: 0,
+			cleared: 0,
+		};
+		entry.amount += Number(refund.amount);
+		entry.debited += liabilityDebits.get(id) ?? 0;
+		entry.cleared += clearingCredits.get(id) ?? 0;
+		byIntent.set(intentId, entry);
+	}
+	for (const [intentId, entry] of byIntent) {
+		const capturedExcess = Math.max(
+			0,
+			(capturedClearing.get(intentId) ?? 0) -
+				(intentAmounts.get(intentId) ?? 0),
+		);
+		const returnedExcess = Math.max(
+			0,
+			Math.min(capturedExcess, entry.cleared - entry.amount),
+		);
+		totals.set(
+			entry.currency,
+			(totals.get(entry.currency) ?? 0) + entry.debited - returnedExcess,
+		);
+	}
+	return totals;
 };
 
 const checkSourcePostings = async (
