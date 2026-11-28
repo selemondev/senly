@@ -332,7 +332,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "table", title: "Advance history", rows: 2 },
 	{ kind: "table", title: "Customers on this clock", rows: 3 },
 	{ kind: "table", title: "Subscriptions on this clock", rows: 3 },
-	{ kind: "table", title: "Emails not sent", rows: 2 },
 	{ kind: "table", title: "Activity", rows: 3 },
 ];
 
