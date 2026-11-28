@@ -29,6 +29,7 @@ export interface ObservedTransfer {
 	to: string;
 	amount: bigint;
 	references: readonly string[];
+	authorizationNonce?: string;
 	blockRef: bigint;
 	blockId: string;
 	blockTime: Date;
@@ -109,4 +110,14 @@ export interface ChainFamily {
 		input: { network: NetworkId; source: number },
 		signal: AbortSignal,
 	): Promise<readonly DoctorResult[]>;
+	authorizationState?(
+		input: {
+			network: NetworkId;
+			asset: AssetId;
+			authorizer: string;
+			nonce: string;
+			source: number;
+		},
+		signal: AbortSignal,
+	): Promise<boolean>;
 }

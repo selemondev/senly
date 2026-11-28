@@ -15,3 +15,14 @@ export const amountMatchKey = (input: AmountMatchKeyInput): string =>
 
 export const referenceMatchKey = (input: ReferenceMatchKeyInput): string =>
 	`ref:${input.recipient}:${input.assetId}:${input.reference}`;
+
+export interface AuthorizationMatchKeyInput {
+	assetId: string;
+	payer: string;
+	nonce: string;
+}
+
+export const authorizationMatchKey = (
+	input: AuthorizationMatchKeyInput,
+): string =>
+	`ref:auth:${input.assetId}:${input.payer.toLowerCase()}:${input.nonce.toLowerCase()}`;

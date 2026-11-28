@@ -70,7 +70,14 @@ export const createEvmAdapter = (
 				canonicalAddress: asset.canonicalAddress,
 				symbol: asset.symbol,
 				decimals: asset.decimals,
-				x402: asset.x402?.domain,
+				x402:
+					asset.x402 === undefined
+						? undefined
+						: {
+								...asset.x402.domain,
+								min: asset.x402.min,
+								max: asset.x402.max,
+							},
 			})),
 		})),
 		fetchFn: input.fetchFn,
