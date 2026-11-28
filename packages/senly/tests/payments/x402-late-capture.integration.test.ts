@@ -1,141 +1,28 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { Currency, PaymentIntentStatus } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { stripPrefix } from "@/core/db/utils";
 import { postPaymentCapture } from "@/core/payments/capture";
-import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import { authorizationMatchKey } from "@/core/payments/match-keys";
-import { ProviderRegistry } from "@/core/payments/provider-registry";
-import { handleReceiptVerify } from "@/core/queue/workers/neutral-payment-jobs";
-import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
 	testClockUnavailable,
 } from "@/test-support/test-clock-harness";
-
-const PROVIDER = "EVM";
-const NETWORK = "base-sepolia";
-const ASSET = "usdc";
-const RECEIVING = "0x1111111111111111111111111111111111111111";
-const PAYER = "0x2222222222222222222222222222222222222222";
-const PRICE_BASE_UNITS = 50_000n;
-const START = new Date("2030-01-01T00:00:00Z");
-
-const lateTransferAdapter = (transfer: {
-	transaction: string;
-	amount: bigint;
-	matchKey: string;
-}): PaymentProviderAdapter => ({
-	id: PROVIDER,
-	describe: () => ({
-		networks: [
-			{
-				id: NETWORK,
-				slug: NETWORK,
-				name: "Base Sepolia",
-				family: "evm",
-				methodType: "stablecoin",
-				testnet: true,
-				payer: { type: "address" },
-				accounts: [RECEIVING],
-				acceptsUnsolicited: true,
-				expectedWaitSeconds: { min: 2, max: 60 },
-				explorerName: null,
-				explorerTxTemplate: null,
-				flow: "PAYER_TRANSFER",
-				window: {
-					expiresAfterMs: 120_000,
-					minExpiresAfterMs: 60_000,
-					watchGraceMs: 60_000,
-					minWatchGraceMs: 60_000,
-				},
-				assets: [
-					{
-						id: ASSET,
-						symbol: "USDC",
-						decimals: 6,
-						unit: Currency.USD,
-						min: 10_000n,
-						max: 10_000_000n,
-						step: 10_000n,
-					},
-				],
-			},
-		],
-		refunds: "recorded",
-		partialRefunds: true,
-		timing: {
-			checksAfterMs: [2_000],
-			checkEveryMs: 60_000,
-			hintChecksAfterMs: [2_000],
-			unknownOutcomeFailAfterMs: 300_000,
-			silentQueryAfterMs: 1_800_000,
-			promptExpiresAfterMs: 300_000,
-			promptWatchAfterMs: 86_400_000,
-			receiptChecksAfterMs: { UNSOLICITED: [0, 30_000] },
-		},
-	}),
-	errors: {
-		codes: {
-			collect: new Map<string, string>(),
-			refund: new Map<string, string>(),
-			payout: new Map<string, string>(),
-			balance: new Map<string, string>(),
-		},
-		fallback: "payment_initiation_failed",
-	},
-	check: async () => ({
-		outcome: "passed",
-		code: null,
-		results: [],
-		latestTime: null,
-	}),
-	collect: {
-		normalizePayer: (_network, value) => value,
-		prepare: ({ expectedAmount }) => ({
-			kind: "prepared",
-			amount: expectedAmount,
-			account: RECEIVING,
-			matchKeys: [],
-			nextAction: { type: "approve_on_phone" },
-		}),
-		send: async () => ({ kind: "started", providerReference: "unused" }),
-		query: async () => ({ status: "pending", raw: {} }),
-		lookup: async () => ({
-			status: "final",
-			transfers: [
-				{
-					kind: "transfer",
-					transaction: transfer.transaction,
-					origin: null,
-					receipt: transfer.transaction,
-					network: NETWORK,
-					assetId: ASSET,
-					from: PAYER,
-					to: RECEIVING,
-					amount: transfer.amount,
-					matchKeys: [transfer.matchKey],
-					occurredAt: START,
-					trust: "final",
-					facts: {},
-				},
-			],
-		}),
-	},
-	inbound: { routes: {}, verify: async () => "trusted" },
-	observe: {
-		streams: () => [],
-		head: async () => {
-			throw new Error("the late-transfer adapter never scans");
-		},
-		scan: async () => {
-			throw new Error("the late-transfer adapter never scans");
-		},
-	},
-});
+import {
+	ASSET,
+	eventTypes,
+	landTransfer,
+	ledgerLegs,
+	NETWORK,
+	PAYER,
+	PRICE_BASE_UNITS,
+	PROVIDER,
+	RECEIVING,
+	randomHash,
+	START,
+} from "@/test-support/x402-late-transfer";
 
 describe.skipIf(testClockUnavailable() !== null)(
 	"a late x402 transfer after its attempt was voided",
@@ -180,7 +67,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 				asset_unit: Currency.USD,
 				asset_amount: PRICE_BASE_UNITS,
 			});
-			const nonce = `0x${createHash("sha256").update(randomUUID()).digest("hex")}`;
+			const nonce = randomHash();
 			const { payment } = await internalAdapter.saveX402Payment({
 				verification: { isValid: true },
 				provider: PROVIDER,
@@ -226,61 +113,6 @@ describe.skipIf(testClockUnavailable() !== null)(
 			};
 		};
 
-		const lateTransfer = async (matchKey: string, amount: bigint) => {
-			const transaction = `0x${createHash("sha256").update(randomUUID()).digest("hex")}`;
-			const receipt = await app.context.internalAdapter.createPaymentReceipt({
-				provider: PROVIDER,
-				network: NETWORK,
-				asset_id: ASSET,
-				asset_amount: amount.toString(),
-				provider_transaction_id: transaction,
-				payment_reference: transaction,
-				amount: Number(amount / 10_000n),
-				currency: Currency.USD,
-				provider_transaction_time: "20300101000500",
-				provider_recorded_at: Math.floor(START.getTime() / 1000) + 300,
-				receiver_account_id: RECEIVING,
-				payer_phone_number: "",
-				payer_type: "address",
-				payer_identifier: PAYER,
-				payer_is_masked: false,
-				raw_payload: { transaction, match_keys: [matchKey] },
-			});
-			const registry = new ProviderRegistry();
-			registry.register(lateTransferAdapter({ transaction, amount, matchKey }));
-			const result = await handleReceiptVerify(
-				{ receipt_id: receipt.id, network: NETWORK },
-				{
-					context: { ...app.context, paymentRegistry: registry },
-					adapter: app.context.adapter,
-					internalAdapter: app.context.internalAdapter,
-					queues: app.context.internalQueues,
-					apiVersion: DEFAULT_VERSION,
-				},
-			);
-			return { receipt, result };
-		};
-
-		const legsFor = async (intentId: string) =>
-			(
-				await app.database.pool.query<{
-					account: string;
-					direction: string;
-					amount: string;
-					currency: string;
-				}>(
-					`select account, direction, amount::text as amount, currency from ledger_entries
-					  where source_type = 'payment_intent' and source_id in ($1, $2)
-					  order by account, direction`,
-					[intentId, stripPrefix(intentId)],
-				)
-			).rows.map((leg) => [
-				leg.account,
-				leg.direction,
-				Number(leg.amount),
-				leg.currency,
-			]);
-
 		it("settles, moves the row VOIDED → UNDELIVERED and credits CREDITS_LIABILITY without revenue", async () => {
 			const { intent, attempt, payment, matchKey } = await voidedPayment();
 			expect(
@@ -291,7 +123,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 				),
 			).not.toBeNull();
 
-			const { result } = await lateTransfer(matchKey, PRICE_BASE_UNITS);
+			const { result } = await landTransfer(app, matchKey, PRICE_BASE_UNITS);
 			expect(result).toMatchObject({
 				status: "final",
 				matched: true,
@@ -310,9 +142,12 @@ describe.skipIf(testClockUnavailable() !== null)(
 				(await app.context.internalAdapter.findPaymentAttempt(attempt.id))
 					?.status,
 			).toBe("SUCCEEDED_LATE");
-			expect(await legsFor(intent.id)).toEqual([
+			expect(await ledgerLegs(app, "payment_intent", intent.id)).toEqual([
 				["PROVIDER_CLEARING", "DEBIT", 5, "USD"],
 				["CREDITS_LIABILITY", "CREDIT", 5, "USD"],
+			]);
+			expect(await eventTypes(app, payment.id)).toEqual([
+				"x402_payment.undelivered",
 			]);
 			expect(await app.ledgerViolations()).toEqual([]);
 		}, 120_000);
@@ -343,7 +178,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 				app.context,
 				{ ...spoofed, provider: PROVIDER },
 			);
-			expect(await legsFor(spoofed.id)).toEqual([
+			expect(await ledgerLegs(app, "payment_intent", spoofed.id)).toEqual([
 				["PROVIDER_CLEARING", "DEBIT", 500, "USD"],
 				["REVENUE", "CREDIT", 500, "USD"],
 			]);
@@ -352,7 +187,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 		it("does not bind a transfer whose amount differs from the attempt, even with a held ref:auth key", async () => {
 			const { intent, payment, matchKey } = await voidedPayment();
 
-			const { result } = await lateTransfer(matchKey, 40_000n);
+			const { result } = await landTransfer(app, matchKey, 40_000n);
 			expect(result).toMatchObject({ matched: false });
 			expect(
 				(await app.context.internalAdapter.findX402PaymentById(payment.id))
@@ -362,7 +197,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 				(await app.context.internalAdapter.findPaymentIntentById(intent.id))
 					?.status,
 			).toBe("CANCELED");
-			expect(await legsFor(intent.id)).toEqual([]);
+			expect(await ledgerLegs(app, "payment_intent", intent.id)).toEqual([]);
 		}, 120_000);
 	},
 );

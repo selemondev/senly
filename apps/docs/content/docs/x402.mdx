@@ -68,7 +68,38 @@ Senly accepts the `payment-identifier` extension. It forwards the identifier to 
 
 ## Money
 
-The capture is booked once, when the transfer is final. A delivered payment is booked as revenue. A payment whose response was never delivered is booked to `CREDITS_LIABILITY`.
+The capture is booked once, when the transfer is final. The x402 payment's status, read under a row lock, picks the credit leg:
+
+| Status at capture                                 | Credit leg          | Payment becomes | Event                      |
+| ------------------------------------------------- | ------------------- | --------------- | -------------------------- |
+| `DELIVERED`                                       | `REVENUE`           | `DELIVERED`     | none                       |
+| Any other, including `VOIDED` and `DELIVERY_LOST` | `CREDITS_LIABILITY` | `UNDELIVERED`   | `x402_payment.undelivered` |
+
+An `UNDELIVERED` payment stays in `CREDITS_LIABILITY` until an operator refunds it or keeps it. A refund of it debits `CREDITS_LIABILITY`.
+
+### Keep an undelivered payment
+
+```http
+POST /x402_payments/x402_01J8…/keep
+Idempotency-Key: 6f1c2d3e-…
+Content-Type: application/json
+
+{ "actor": "ops@example.com", "note": "The agent confirmed it received the quote." }
+```
+
+The keep posts one ledger group, DR `CREDITS_LIABILITY` and CR `REVENUE`, and sets `kept_at`. The same `Idempotency-Key` returns the first answer again.
+
+| Refusal                        | Status | When                                                                   |
+| ------------------------------ | ------ | ---------------------------------------------------------------------- |
+| `X402_PAYMENT_NOT_FOUND`       | 404    | No x402 payment has this id.                                           |
+| `X402_PAYMENT_NOT_UNDELIVERED` | 409    | The payment is not `UNDELIVERED`.                                      |
+| `X402_PAYMENT_ALREADY_KEPT`    | 409    | The payment was already kept.                                          |
+| `X402_PAYMENT_REFUNDED`        | 409    | A refund of the payment is `PENDING`, `PROCESSING` or `SUCCEEDED`.     |
+| `REFUND_X402_PAYMENT_KEPT`     | 409    | A refund is created, processed or retried for a payment that was kept. |
+
+### Dropped transfers
+
+When the attempt of a `DELIVERED` payment expires because its transfer dropped before it was final, the payment becomes `DELIVERY_LOST` and `x402_payment.delivery_lost` is written. No ledger entry is made, because nothing was captured. A transfer that lands again later, for example after a reorg, is captured as an undelivered payment: the payment becomes `UNDELIVERED` and the capture credits `CREDITS_LIABILITY`.
 
 ## Errors
 

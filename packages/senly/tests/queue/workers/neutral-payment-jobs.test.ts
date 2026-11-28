@@ -342,6 +342,7 @@ const createInMemoryHarness = (adapterInstance?: PaymentProviderAdapter) => {
 				(row) => row.payment_intent_id === intentId,
 			),
 		lockPaymentIntent: async () => {},
+		findX402PaymentByAttempt: async () => null,
 		updatePaymentAttemptStatusIfCurrent: async (id, statuses, data) => {
 			const row = attempts.get(id);
 			if (!row || !statuses.includes(row.status)) return null;
