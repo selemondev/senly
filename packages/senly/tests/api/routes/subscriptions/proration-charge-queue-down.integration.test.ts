@@ -259,12 +259,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					add: async (
 						_name: string,
 						job: {
-							data: { payment_intent_id: string; initiation_attempt?: string };
+							data: { payment_intent_id: string; attempt_id: string };
 						},
 					) => {
 						await kit.internalAdapter.claimPaymentInitiationAttempt(
 							job.data.payment_intent_id,
-							job.data.initiation_attempt,
+							job.data.attempt_id,
 						);
 						throw new Error("Command timed out");
 					},

@@ -44,7 +44,7 @@ const prompt = (status: string, reference: string | null, phone = PHONE) => ({
 	status,
 	flow: "PUSH_PROMPT",
 	provider_reference: reference,
-	payer_identifier: phone,
+	payer_identifier: phone.replace(/^\+/, ""),
 });
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
@@ -130,7 +130,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			});
 		});
 
-		test("a prompt job that cannot be queued fails the payment and its unsent attempt", async () => {
+		test("a prompt job that cannot be queued returns the payment to REQUIRES_CONFIRMATION and fails its unsent attempt", async () => {
 			const id = await h.createIntent(PHONE);
 			const confirmed = await h.db.internal.confirmPaymentIntent(id);
 			if (!confirmed) throw new Error("the intent could not be confirmed");
@@ -148,8 +148,8 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				status: (await h.intentOf(id)).status,
 				attempts: (await h.attemptsOf(id)).map(rowOf),
 			}).toEqual({
-				status: PaymentIntentStatus.FAILED,
-				attempts: [prompt("FAILED", null)],
+				status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+				attempts: [{ ...prompt("FAILED", null), payer_identifier: PHONE }],
 			});
 		});
 
@@ -172,6 +172,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				attempts: [
 					{
 						...prompt("PENDING", null),
+						payer_identifier: PHONE,
 						raw: {
 							initiation_attempt: key,
 							merchant_request_id: "mr_ws_CO_HELD_1",
