@@ -37,6 +37,7 @@ export type ExternalReversalInput = {
 	providerReference: string;
 	amount?: number;
 	reversedAt?: Date;
+	reason?: "TRANSFER_MISSING";
 	transactionMetadata?: Record<string, unknown>;
 };
 
@@ -78,6 +79,7 @@ export const recordExternalReversal = async (
 			);
 			if (existing) {
 				if (
+					input.reason === undefined &&
 					existing.reason === RefundReason.EXTERNAL_REVERSAL &&
 					stripPrefix(existing.payment_intent_id) ===
 						stripPrefix(input.paymentIntentId) &&
@@ -137,7 +139,8 @@ export const recordExternalReversal = async (
 					await internalAdapter.findRefundsByPaymentIntent(intent.id)
 				).find(
 					(refund) =>
-						refund.reason === RefundReason.EXTERNAL_REVERSAL &&
+						(refund.reason === RefundReason.EXTERNAL_REVERSAL ||
+							refund.reason === RefundReason.TRANSFER_MISSING) &&
 						refund.status === RefundStatus.SUCCEEDED,
 				);
 				if (reversal) {
@@ -184,10 +187,14 @@ export const recordExternalReversal = async (
 				currency: intent.currency,
 				provider: intentProvider,
 				from_balance: fromBalance > 0,
-				description: "M-PESA reversal made outside Senly",
+				description:
+					input.reason === undefined
+						? "M-PESA reversal made outside Senly"
+						: "Settled transfer found missing from the chain",
 				external_reversal: {
 					provider_reference: input.providerReference,
 					reversed_at: input.reversedAt ?? now(),
+					reason: input.reason,
 				},
 			});
 

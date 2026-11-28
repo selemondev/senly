@@ -18,6 +18,7 @@ const RefundReasonSchema = z.enum([
 	RefundReason.FRAUDULENT,
 	RefundReason.OTHER,
 	RefundReason.EXTERNAL_REVERSAL,
+	RefundReason.TRANSFER_MISSING,
 ]);
 const RefundStatusSchema = z.enum(RefundStatus);
 const RefundIdSchema = publicIdSchema("ref");
@@ -40,6 +41,7 @@ export const refundCreateRequestSchema = z.object({
 	amount: z.number().int().positive().optional(),
 	reason: RefundReasonSchema.exclude([
 		RefundReason.EXTERNAL_REVERSAL,
+		RefundReason.TRANSFER_MISSING,
 	]).optional(),
 	description: z.string().optional(),
 	metadata: MetadataSchema.optional(),
@@ -51,8 +53,9 @@ export const refundCreateRequestSchema = z.object({
 export const externalReversalCreateRequestSchema = z.object({
 	actor: operatorActorSchema,
 	amount: z.number().int().positive().max(2_147_483_647).optional(),
-	provider_reference: z.string().trim().min(1).max(255),
+	provider_reference: z.string().trim().min(1).max(255).optional(),
 	reversed_at: TimestampSchema.nonnegative().optional(),
+	note: z.string().trim().min(1).max(1000).optional(),
 });
 
 export const refundRetrieveRequestSchema = z.object({

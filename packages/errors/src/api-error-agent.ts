@@ -612,6 +612,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Check the transaction with Safaricom and record the payment by hand; Senly never credits a receipt with conflicting confirmations.",
 		"Do not retry; a person must resolve this receipt with Safaricom.",
 	),
+	EXTERNAL_REVERSAL_TRANSFER_NOT_MISSING: refusal(
+		"Leave the payment as it is; its transfer is on the chain, so there is nothing to reverse. Refund it with POST /refunds instead.",
+		"Do not retry until the 24-hour recheck flags the payment's receipt with review_reason settled_transfer_missing.",
+	),
 	PAYMENT_INTENT_ALREADY_REVERSED: refusal(
 		"Leave the payment as it is; refunds and reversals already cover all of it, and context.refund_id names an external reversal recorded on it.",
 		"Do not retry; GET /refunds?payment_intent_id= shows the refunds and reversals that cover the payment, including context.refund_id.",

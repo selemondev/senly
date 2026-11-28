@@ -106,7 +106,7 @@ export const createRefundsMethods = (
 				currency,
 				reference: reference ?? addPrefix("refunds", id),
 				reason: external_reversal
-					? "EXTERNAL_REVERSAL"
+					? (external_reversal.reason ?? "EXTERNAL_REVERSAL")
 					: resolution_correction
 						? "RESOLUTION_CORRECTION"
 						: (reason ?? "OTHER"),
