@@ -39,6 +39,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { networkCurrency } from "@/core/payments/contract";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { sweepWindowStreamPull } from "@/core/payments/pull-sweeper";
+import { processC2BValidation } from "@/core/providers/daraja/process";
 import {
 	issueTransactionStatusQuery,
 	protectC2BConfirmation,
@@ -985,6 +986,115 @@ describe.skipIf(skip !== null)(
 				first: { session: "EXPIRED", returned: 1, grants: 0 },
 				replay: { session: "EXPIRED", returned: 1, grants: 0 },
 			});
+		});
+
+		test("a payment to a superseded pay-link reference is credited once and the new reference pays the invoice once", async () => {
+			const { invoice, token } = await seedPayLinkInvoice();
+			const first = await payLinkByPaybill(token);
+			const firstIntent = (await kit.internalAdapter.findInvoiceById(
+				invoice.id,
+			))!.payment_intent_id!;
+			await moveWindow(firstIntent, {
+				expiresAgoMs: 60_000,
+				watchUntilFromNowMs: 600_000,
+			});
+			const renewed = await payLinkByPaybill(token);
+
+			const books = async () => {
+				const current = (await kit.internalAdapter.findInvoiceById(
+					invoice.id,
+				))!;
+				const { rows } = await kit.pool.query<{
+					credits: number;
+					balance: number;
+					receipts: number;
+					paid_events: number;
+				}>(
+					`select
+					   (select count(*)::int from customer_balance_transactions
+					      where amount > 0) as credits,
+					   (select coalesce(sum(balance), 0)::int from customer_balances
+					      where customer_id = $1) as balance,
+					   (select count(*)::int from payment_receipts) as receipts,
+					   (select count(*)::int from events where type = 'invoice.paid') as paid_events`,
+					[stripPrefix(invoice.customer_id)],
+				);
+				return {
+					status: current.status,
+					amountPaid: current.amount_paid,
+					amountDue: current.amount_due,
+					...rows[0]!,
+				};
+			};
+
+			await payPaybill("QKSUPER001", first.reference, 100);
+			const afterOld = await books();
+			await payPaybill("QKSUPER001", first.reference, 100);
+			const afterReplay = await books();
+			await payPaybill("QKSUPER002", renewed.reference, 100);
+
+			expect({ afterOld, afterReplay, final: await books() }).toEqual({
+				afterOld: {
+					status: "OPEN",
+					amountPaid: 0,
+					amountDue: 10_000,
+					credits: 1,
+					balance: 10_000,
+					receipts: 1,
+					paid_events: 0,
+				},
+				afterReplay: {
+					status: "OPEN",
+					amountPaid: 0,
+					amountDue: 10_000,
+					credits: 1,
+					balance: 10_000,
+					receipts: 1,
+					paid_events: 0,
+				},
+				final: {
+					status: "PAID",
+					amountPaid: 10_000,
+					amountDue: 0,
+					credits: 1,
+					balance: 10_000,
+					receipts: 2,
+					paid_events: 1,
+				},
+			});
+		});
+
+		test("C2B validation accepts a paybill reference in any letter case and refuses an unknown one", async () => {
+			const intent = await seedIntent();
+			const confirmed = await confirm(intent.id, {});
+			const nextAction = confirmed.next_action;
+			if (nextAction?.type !== "pay_with_reference") {
+				throw new Error("expected pay_with_reference");
+			}
+			const validate = (billRef: string) =>
+				processC2BValidation(context, {
+					TransactionType: "Pay Bill",
+					TransID: `QKVAL${billRef}`,
+					TransTime: "20261128120000",
+					TransAmount: "100",
+					BusinessShortCode: PAYBILL,
+					BillRefNumber: billRef,
+					InvoiceNumber: "",
+					OrgAccountBalance: "",
+					ThirdPartyTransID: "",
+					MSISDN: PAYER_PHONE,
+					FirstName: "Wanjiru",
+					MiddleName: "",
+					LastName: "",
+				});
+
+			const accepted = await validate(nextAction.reference.toLowerCase());
+			const refused = await validate("ZZZZ9999");
+
+			expect({
+				accepted: accepted.validation_response.ResultCode,
+				refused: refused.validation_response.ResultCode,
+			}).toEqual({ accepted: "0", refused: "C2B00012" });
 		});
 
 		const moveWindow = (

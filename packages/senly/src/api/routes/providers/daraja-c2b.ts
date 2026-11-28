@@ -1258,6 +1258,23 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 					};
 				}
 
+				if (
+					paymentIntent.status === PaymentIntentStatus.CANCELED &&
+					paymentIntent.metadata?.cancellation_reason ===
+						"payment_superseded" &&
+					paymentIntent.invoice_id &&
+					result.match_step === "attempt_match_key"
+				) {
+					return creditC2BPaymentToBalance(
+						ctx,
+						result,
+						{ customerId: paymentIntent.customer_id, invoice },
+						existingReceipt,
+						result.callback.normalized_msisdn ?? result.callback.msisdn,
+						check,
+					);
+				}
+
 				const supersededCheckout =
 					paymentIntent.status === PaymentIntentStatus.CANCELED &&
 					(await findSupersededCheckoutSessionForIntent(
