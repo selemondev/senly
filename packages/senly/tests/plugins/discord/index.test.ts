@@ -108,7 +108,7 @@ const buildCtx = (
 	let stateVersion = 0;
 
 	const internalAdapter = {
-		findBenefitPortalSessionById: async (id: string) =>
+		findPortalSessionById: async (_kind: string, id: string) =>
 			id === PORTAL_SESSION_ID
 				? {
 						id,

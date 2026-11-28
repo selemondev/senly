@@ -233,6 +233,8 @@ The routes under `/customer_portal/:token` serve the portal page:
 
 A new default M-PESA number also becomes the payment method of every subscription charged automatically. `GET /customer_portal/sessions/:id` returns a session without its token, and `POST /customer_portal/sessions/:id/revoke` ends it early. An expired or revoked token answers `401 CUSTOMER_PORTAL_SESSION_EXPIRED`. Every change through a token writes an audit log entry with the session id as the actor.
 
+Customer portal sessions (`cps_`) and benefits portal sessions (`bps_`, from `POST /benefits/portal/sessions`) are separate. A benefits link does not open the customer portal, and a customer portal link does not open the benefits page. `POST /customer_portal/sessions/revoke_all` ends only customer portal sessions, so the customer's benefits links keep working.
+
 <include meta='title="src/billing-page.tsx"'>../../snippets/ui/react/customer-portal-api.tsx</include>
 
 ## Components
