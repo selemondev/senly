@@ -39,11 +39,12 @@ import {
 	readCustomerBalance,
 } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { REFUND_CANCELED_DECIDER } from "@/core/payments/operator-controls";
 import { paymentErrorForOwner } from "@/core/payments/provider-errors";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { recordRefundTransferOutcome } from "@/core/payments/recorded-refund";
+import { resolvePaymentReceipt } from "@/core/payments/resolve-payment-receipt";
 import {
 	createEvmTwin,
 	findEvmNetworkById,
@@ -1071,6 +1072,79 @@ describe.skipIf(skip !== null)(
 					},
 				]);
 				expect(await pendingApprovalFor(created.body?.id ?? "")).toEqual([]);
+			});
+
+			test("holds a USD 1,000 refund of an intent paid through a resolved receipt for approval and screens the paid asset", async () => {
+				const usdc = findEvmNetworkById("base")?.assets[0];
+				if (usdc === undefined)
+					throw new Error("the registry has no Base USDC");
+				const customer = await kit.internalAdapter.createCustomer({
+					email: `resolved-${randomUUID()}@example.com`,
+					first_name: "Achieng",
+				});
+				const hash = txHash();
+				const receipt = await kit.internalAdapter.createPaymentReceipt({
+					provider: "EVM",
+					network: "base",
+					asset_id: usdc.id,
+					asset_amount: "1002250000",
+					provider_transaction_id: hash,
+					payment_reference: hash,
+					amount: 100_225,
+					currency: Currency.USD,
+					provider_transaction_time: "20261128000000",
+					provider_recorded_at: Math.floor(Date.now() / 1000),
+					receiver_account_id: PAYER,
+					payer_phone_number: "",
+					payer_type: "address",
+					payer_identifier: DESTINATION.toLowerCase(),
+					payer_is_masked: false,
+					status: "UNMATCHED",
+					raw_payload: {},
+				});
+				await resolvePaymentReceipt(context, {
+					receiptId: receipt.id,
+					actor: "ops-otieno",
+					action: "credit_customer",
+					customerId: customer.id,
+					note: "Transfer matched to the customer's support ticket",
+				});
+				const { rows } = await kit.pool.query<{
+					payment_intent_id: string;
+				}>(
+					"select payment_intent_id from payment_attempts where receipt_id = $1",
+					[stripPrefix(receipt.id)],
+				);
+				const intentId = addPrefix(
+					"payment_intents",
+					rows[0]?.payment_intent_id ?? "",
+				);
+				const calls: Parameters<
+					NonNullable<SenlyOptions["screenTransfer"]>
+				>[0][] = [];
+
+				const held = await refund(
+					refundRequest(intentId, { amount: 100_000 }),
+					screenedBy((input) => {
+						calls.push(input);
+						return "clear";
+					}),
+				);
+
+				expect(held.status).toBe(202);
+				expect(held.body).toMatchObject({
+					status: "PENDING",
+					transfer_status: "awaiting_approval",
+				});
+				expect(await pendingApprovalFor(held.body?.id ?? "")).toEqual([
+					expect.objectContaining({
+						action: "refund.transfer",
+						reasons: ["high_value"],
+					}),
+				]);
+				expect(calls).toEqual([
+					expect.objectContaining({ network: "base", assetId: usdc.id }),
+				]);
 			});
 
 			test("holds a refund with a review verdict in awaiting_approval until another operator approves it", async () => {

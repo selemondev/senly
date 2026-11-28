@@ -42,7 +42,10 @@ import type {
 } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
-import { settleUnsolicitedAttempt } from "./attempts/attempt-rounds";
+import {
+	receiptPaidAsset,
+	settleUnsolicitedAttempt,
+} from "./attempts/attempt-rounds";
 import { movePaymentAttempt } from "./attempts/status";
 import { BALANCE_FUNDING_SUCCEEDABLE_STATUSES } from "./credit-payment-receipt";
 import { ledgerNetwork } from "./ledger-network";
@@ -245,21 +248,6 @@ export const bookDuplicateSuccess = async (
 				);
 			}
 
-			const registeredAsset =
-				lockedReceipt.network &&
-				stores.paymentRegistry?.has(receiptProvider, paid.test_clock_id ?? null)
-					? stores.paymentRegistry
-							.adapter(receiptProvider, paid.test_clock_id ?? null)
-							.describe()
-							.networks.find((item) => item.id === lockedReceipt.network)
-							?.assets.find((item) => item.id === lockedReceipt.asset_id)
-					: undefined;
-			const parsedAssetAmount =
-				lockedReceipt.asset_amount !== undefined &&
-				lockedReceipt.asset_amount !== null &&
-				/^\d+$/.test(String(lockedReceipt.asset_amount))
-					? BigInt(lockedReceipt.asset_amount)
-					: undefined;
 			const attempt = await settleUnsolicitedAttempt(
 				{ adapter, internalAdapter },
 				transitioned,
@@ -267,12 +255,12 @@ export const bookDuplicateSuccess = async (
 				publicReceiptId,
 				{
 					provider: receiptProvider,
-					network: lockedReceipt.network || undefined,
 					account: lockedReceipt.receiver_account_id || undefined,
-					assetId: lockedReceipt.asset_id || undefined,
-					assetSymbol: registeredAsset?.symbol,
-					assetDecimals: registeredAsset?.decimals,
-					assetAmount: parsedAssetAmount,
+					paid: receiptPaidAsset(
+						stores.paymentRegistry,
+						lockedReceipt,
+						paid.test_clock_id != null,
+					),
 					providerMetadata: {
 						provider_receipt_number: receiptNumber,
 						payment_receipt_id: publicReceiptId,
