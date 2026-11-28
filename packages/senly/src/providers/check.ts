@@ -13,6 +13,7 @@ export interface NetworkCheckRow {
 	networkName: string;
 	outcome: NetworkCheck["outcome"];
 	code: string | null;
+	warnings: readonly string[];
 }
 
 export interface NetworkCheckFold {
@@ -58,7 +59,10 @@ export const runNetworkChecks = async (input: {
 		try {
 			for (const network of provider.networks) {
 				if (network.state !== "active") continue;
-				const result = await calls.check({ network: network.id }, input.signal);
+				const result = await calls.check(
+					{ network: network.id, doctor: true },
+					input.signal,
+				);
 				rows.push({
 					provider: provider.key,
 					providerName: provider.name,
@@ -70,6 +74,17 @@ export const runNetworkChecks = async (input: {
 							? "failed"
 							: "inconclusive",
 					code: result.ok ? result.value.code : result.failure.kind,
+					warnings: result.ok
+						? [
+								...new Set(
+									result.value.results.flatMap((check) =>
+										check.status === "warn" && check.code !== null
+											? [check.code]
+											: [],
+									),
+								),
+							]
+						: [],
 				});
 			}
 		} finally {

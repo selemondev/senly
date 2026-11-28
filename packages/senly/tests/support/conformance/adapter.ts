@@ -110,6 +110,13 @@ interface CaseContext {
 	sessions: Session[];
 	outcomes: unknown[];
 	references: Record<EffectKind, Set<string>>;
+	providerRequests: ProviderRequestCount[];
+}
+
+export interface ProviderRequestCount {
+	method: ProviderCallMethod;
+	fault: ProviderFault;
+	requests: number;
 }
 
 const RETRIES = 2;
@@ -243,6 +250,9 @@ const recordAdapter = (
 		check: (input, signal) =>
 			track("check", signal, () => adapter.check(input, signal)),
 	};
+	if (adapter.readsRetried !== undefined) {
+		recorded.readsRetried = adapter.readsRetried;
+	}
 	const { collect, inbound, observe, refund, payout, balance } = adapter;
 	if (collect !== undefined) {
 		const { send, query } = collect;
@@ -351,6 +361,7 @@ const startContext = (harness: AdapterConformanceHarness): CaseContext => {
 		sessions: [],
 		outcomes: [],
 		references: { collect: new Set(), refund: new Set(), payout: new Set() },
+		providerRequests: [],
 	};
 };
 
@@ -743,21 +754,34 @@ const exactlyOnceCase = (context: CaseContext) => async () => {
 };
 
 const retryCase = (context: CaseContext) => async () => {
-	const { provider } = context;
+	const { adapter, provider } = context;
+	const retries = adapter.readsRetried === true ? 0 : RETRIES;
 	for (const operation of readOperations(context)) {
 		const healthy = openSession(context);
+		const healthyRequestsBefore = provider.requests();
 		const answered = await operation.run(healthy.calls);
 		context.outcomes.push(answered);
 		expect(answered.ok, `${operation.method} with the provider up`).toBe(true);
 		expect(countOf(healthy, operation.method)).toBe(1);
 		expect(breakerStats(healthy, operation.network).fires).toBe(1);
+		context.providerRequests.push({
+			method: operation.method,
+			fault: "none",
+			requests: provider.requests() - healthyRequestsBefore,
+		});
 
 		const down = openSession(context);
+		const downRequestsBefore = provider.requests();
 		provider.fault("unreachable");
 		const failed = await operation.run(down.calls);
 		provider.fault("none");
 		context.outcomes.push(failed);
-		const expected = failed.ok ? 1 : RETRIES + 1;
+		context.providerRequests.push({
+			method: operation.method,
+			fault: "unreachable",
+			requests: provider.requests() - downRequestsBefore,
+		});
+		const expected = failed.ok ? 1 : retries + 1;
 		const stats = breakerStats(down, operation.network);
 		expect(
 			[
@@ -768,6 +792,11 @@ const retryCase = (context: CaseContext) => async () => {
 			],
 			`${operation.method} with the provider down`,
 		).toEqual([expected, expected, expected, failed.ok ? 0 : expected]);
+		const [downCount] = context.providerRequests.slice(-1);
+		expect(
+			downCount?.requests,
+			`${operation.method} provider requests for one core call with the provider down`,
+		).toBeGreaterThanOrEqual(failed.ok ? 0 : expected);
 	}
 };
 

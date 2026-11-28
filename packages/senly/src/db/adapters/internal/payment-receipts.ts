@@ -47,6 +47,7 @@ type PaymentReceiptsMethodKeys =
 	| "updatePaymentReceiptUnderLock"
 	| "findUnclaimedPaymentReceipts"
 	| "findPaymentReceiptsByReference"
+	| "listPaymentReceiptsInReview"
 	| "claimPaymentReceipt"
 	| "recordPushPromptReceipt"
 	| "reviewPaymentReceipt"
@@ -593,6 +594,23 @@ export const createPaymentReceiptsMethods = (
 					},
 				],
 				{ limit: 10 },
+			);
+			return rows.map(paymentReceiptResponse);
+		},
+
+		listPaymentReceiptsInReview: async (query) => {
+			const rows = await findMany(
+				"payment_receipts",
+				[
+					{ field: "provider", value: query.provider },
+					{ field: "network", value: query.network },
+					{ field: "status", value: "NEEDS_REVIEW" },
+					{ field: "review_reason", value: query.review_reason },
+				],
+				{
+					limit: query.limit,
+					sortBy: { field: "created_at", direction: "asc" },
+				},
 			);
 			return rows.map(paymentReceiptResponse);
 		},

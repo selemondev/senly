@@ -103,7 +103,7 @@ export interface ChainFamily {
 		| { status: "not_found" }
 	>;
 	check(
-		input: { network: NetworkId; source: number },
+		input: { network: NetworkId; source: number; doctor?: boolean },
 		signal: AbortSignal,
 	): Promise<readonly DoctorResult[]>;
 	checkX402?(

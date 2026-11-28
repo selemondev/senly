@@ -584,6 +584,53 @@ describe("stablecoin SourcePool, rate-limit isolation and verified reads", () =>
 		expect(pool.orderedSources("base")).toEqual([0, 1]);
 	});
 
+	it("retries the only source of a network once and never repeats a source when another exists", async () => {
+		const signal = new AbortController().signal;
+		const flaky = () => {
+			const calls: number[] = [];
+			return {
+				calls,
+				run: async (source: number) => {
+					calls.push(source);
+					if (calls.length === 1) throw new Error("socket hang up");
+					return `ok-${source}`;
+				},
+			};
+		};
+		const single = new SourcePool(
+			[{ id: "base", sources: 1, budget: { requestsPerSecond: 5, burst: 10 } }],
+			{ retryDelayMs: 1 },
+		);
+		const once = flaky();
+		await expect(
+			single.runAcrossSources("base", once.run, signal),
+		).resolves.toEqual({ source: 0, value: "ok-0" });
+		expect(once.calls).toEqual([0, 0]);
+
+		const down: number[] = [];
+		await expect(
+			single.runAcrossSources(
+				"base",
+				async (source) => {
+					down.push(source);
+					throw new Error("socket hang up");
+				},
+				signal,
+			),
+		).rejects.toBeInstanceOf(ProviderUnavailableError);
+		expect(down).toEqual([0, 0]);
+
+		const pair = new SourcePool(
+			[{ id: "base", sources: 2, budget: { requestsPerSecond: 5, burst: 10 } }],
+			{ retryDelayMs: 1 },
+		);
+		const twice = flaky();
+		await expect(
+			pair.runAcrossSources("base", twice.run, signal),
+		).resolves.toEqual({ source: 1, value: "ok-1" });
+		expect(twice.calls).toEqual([0, 1]);
+	});
+
 	it("aborts signal-aware token bucket acquire cleanly with ProviderUnavailableError", async () => {
 		let nowMs = 1_000;
 		const pool = new SourcePool(

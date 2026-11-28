@@ -409,7 +409,8 @@ export interface PaymentReceiptRecord {
 export type PaymentReceiptReviewReason =
 	| "unverified"
 	| "low_value"
-	| "settled_transfer_missing";
+	| "settled_transfer_missing"
+	| "settlement_held";
 
 export type PaymentAttemptFlow =
 	| "PUSH_PROMPT"
@@ -2781,6 +2782,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		receipt_id: string,
 		reason: PaymentReceiptReviewReason,
 	): Promise<PaymentReceiptRecord | null>;
+	listPaymentReceiptsInReview(query: {
+		provider: string;
+		network: string;
+		review_reason: PaymentReceiptReviewReason;
+		limit: number;
+	}): Promise<PaymentReceiptRecord[]>;
 	flagSettledPaymentReceiptNeedsReview(
 		receipt_id: string,
 		reason: PaymentReceiptReviewReason,
