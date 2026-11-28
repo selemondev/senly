@@ -47,6 +47,22 @@ const sumNetRevenue = (
 	sumForAccount(sums, LedgerAccount.REVENUE) +
 	sumForAccount(sums, LedgerAccount.DEFERRED_REVENUE);
 
+const capturedPaymentCredits = (adapter: DBAdapter, paymentIntentId: string) =>
+	getAdapterOperations(adapter).sumBy("ledger_entries", "account", "amount", [
+		{ field: "source_type", value: "payment_intent" },
+		{ field: "source_id", value: stripPrefix(paymentIntentId) },
+		{ field: "direction", value: LedgerDirection.CREDIT },
+	]);
+
+export const capturedPaymentTax = async (
+	adapter: DBAdapter,
+	paymentIntentId: string,
+): Promise<number> =>
+	sumForAccount(
+		await capturedPaymentCredits(adapter, paymentIntentId),
+		LedgerAccount.VAT_PAYABLE,
+	);
+
 export const resolveRefundTaxPortion = async (
 	refund: LedgerRefund,
 	internalAdapter: InternalAdapter,
@@ -54,11 +70,10 @@ export const resolveRefundTaxPortion = async (
 	fromUnapplied = 0,
 ): Promise<number> => {
 	const { sumBy, findAll, findOne } = getAdapterOperations(adapter);
-	const capturedCredits = await sumBy("ledger_entries", "account", "amount", [
-		{ field: "source_type", value: "payment_intent" },
-		{ field: "source_id", value: refund.payment_intent_id },
-		{ field: "direction", value: LedgerDirection.CREDIT },
-	]);
+	const capturedCredits = await capturedPaymentCredits(
+		adapter,
+		refund.payment_intent_id,
+	);
 	const capturedTax = sumForAccount(capturedCredits, LedgerAccount.VAT_PAYABLE);
 	if (capturedTax <= 0) {
 		return 0;

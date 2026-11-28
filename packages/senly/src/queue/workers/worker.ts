@@ -3150,6 +3150,7 @@ const settlePaymentCallback = async (
 								apiVersion,
 								requestId: `cb:${data.provider_transaction_id}`,
 								providerAccountId: data.provider_account_id,
+								provider: data.provider,
 							},
 						);
 					}
