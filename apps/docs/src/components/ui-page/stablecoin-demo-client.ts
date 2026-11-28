@@ -87,7 +87,7 @@ const OPTIONS: readonly CheckoutPaymentOption[] = [
 	{
 		type: "mobile_money",
 		currency: "KES",
-		networks: [{ id: "mpesa", name: "M-Pesa" }],
+		networks: [{ id: "mpesa", name: "M-Pesa", payWithReference: false }],
 	},
 	{
 		type: "stablecoin",
@@ -204,6 +204,7 @@ export function createDemoCheckout(getAmountCents: () => number = () => 1150): {
 						id: `att_demo_${Date.now()}`,
 						stage: "awaiting_approval",
 						network: "id" in selection ? "mpesa" : selection.network,
+						payWithReference: null,
 						reference: null,
 					},
 					startedAt: Date.now(),
