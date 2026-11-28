@@ -128,7 +128,7 @@ export const customerAnonymizeResponseSchema = z.object({
 	removed: z.object({
 		payment_attempts: z.number().int().nonnegative(),
 		payment_receipts: z.number().int().nonnegative(),
-		refund_parties: z.number().int().nonnegative(),
+		refunds: z.number().int().nonnegative(),
 		payment_methods: z.number().int().nonnegative(),
 		events: z.number().int().nonnegative(),
 		webhook_deliveries: z.number().int().nonnegative(),
@@ -233,16 +233,9 @@ export const customerExportResponseSchema = z.object({
 			amount: z.number().int(),
 			currency: z.string(),
 			reason: z.string(),
-			created_at: z.number().int(),
-		}),
-	),
-	refund_parties: z.array(
-		z.object({
-			id: publicIdSchema("rfp"),
-			refund_id: publicIdSchema("ref"),
-			role: z.string(),
-			payer_type: z.string(),
-			payer_identifier: z.string(),
+			payer_type: z.string().nullable(),
+			payer_identifier: z.string().nullable(),
+			payer_removed_at: z.number().int().nullable(),
 			created_at: z.number().int(),
 		}),
 	),

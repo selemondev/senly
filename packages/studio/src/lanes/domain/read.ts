@@ -859,12 +859,8 @@ export type RefundRow = {
 	transfer_not_found_since?: Date | null;
 	screening_result?: string | null;
 	screened_at?: Date | null;
-};
-
-export type RefundPartyRow = {
-	refund_id: string;
-	role: string;
-	payer_identifier: string;
+	payer_type?: string | null;
+	payer_identifier?: string | null;
 };
 
 export type OperatorApprovalRow = {
@@ -1501,12 +1497,6 @@ export type DomainContext = {
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<RefundRow>>>;
 		findMany(data: {
-			model: "refund_parties";
-			where?: DomainWhere[];
-			limit?: number;
-			sortBy?: { field: string; direction: "asc" | "desc" };
-		}): Promise<Array<Partial<RefundPartyRow>>>;
-		findMany(data: {
 			model: "operator_approvals";
 			where?: DomainWhere[];
 			limit?: number;
@@ -2120,32 +2110,32 @@ export const toRefundSummary = (
 const physicalRefundId = (id: string): string =>
 	id.startsWith(REFUND_ID_PREFIX) ? id.slice(REFUND_ID_PREFIX.length) : id;
 
-const REFUND_DESTINATION_ROLE = "destination";
 const REFUND_TRANSFER_NOT_FOUND_AFTER_MS = 24 * 60 * 60 * 1000;
+
+const refundDestinationOf = (row: Partial<RefundRow>): string | null =>
+	row.payer_type === "address" ? (row.payer_identifier ?? null) : null;
 
 const refundDestinationsOf = async (
 	ctx: DomainContext,
 	refundIds: readonly string[],
 ): Promise<Map<string, string>> => {
 	if (refundIds.length === 0) return new Map();
-	const parties = await ctx.adapter
-		.findMany({
-			model: "refund_parties",
-			where: [
-				{
-					field: "refund_id",
-					value: refundIds.map(physicalRefundId),
-					operator: "in",
-				},
-				{ field: "role", value: REFUND_DESTINATION_ROLE },
-			],
-		})
-		.catch((): Array<Partial<RefundPartyRow>> => []);
+	const rows = await ctx.adapter.findMany({
+		model: "refunds",
+		where: [
+			{
+				field: "id",
+				value: refundIds.map(physicalRefundId),
+				operator: "in",
+			},
+		],
+		limit: refundIds.length,
+	});
 	const destinations = new Map<string, string>();
-	for (const party of parties) {
-		if (party.refund_id === undefined || party.payer_identifier === undefined)
-			continue;
-		destinations.set(physicalRefundId(party.refund_id), party.payer_identifier);
+	for (const row of rows) {
+		const destination = refundDestinationOf(row);
+		if (row.id === undefined || destination === null) continue;
+		destinations.set(physicalRefundId(row.id), destination);
 	}
 	return destinations;
 };
@@ -3691,7 +3681,7 @@ export const readRefundDetail = async (
 	}
 	const row = found as RefundRow;
 	const customerId = `${CUSTOMER_ID_PREFIX}${row.customer_id}`;
-	const [names, events, callbackRows, destinations, approvalId, paidNetwork] =
+	const [names, events, callbackRows, approvalId, paidNetwork] =
 		await Promise.all([
 			readCustomerNames(ctx, [customerId]),
 			ctx.internalAdapter.listEvents(
@@ -3709,9 +3699,6 @@ export const readRefundDetail = async (
 				limit: DETAIL_RELATED_LIMIT,
 				sortBy: { field: "id", direction: "desc" },
 			}),
-			row.destination === null || row.destination === undefined
-				? new Map<string, string>()
-				: refundDestinationsOf(ctx, [physicalId]),
 			row.transfer_status === "awaiting_approval"
 				? pendingRefundApprovalId(ctx, refundId)
 				: null,
@@ -3762,7 +3749,7 @@ export const readRefundDetail = async (
 			),
 			review: refundReviewOf(row.provider_metadata),
 			transferStatus: row.transfer_status ?? null,
-			destination: destinations.get(physicalId) ?? row.destination ?? null,
+			destination: refundDestinationOf(row) ?? row.destination ?? null,
 			createdAt: isoFromUnix(unixFromDate(row.created_at)),
 			customerId,
 			customerName: names.get(customerId) ?? null,

@@ -98,6 +98,10 @@ export const refundSchema = defineTable(
 		transferCheckedAt: column.timestamptz("transfer_checked_at"),
 		screeningResult: column.string("screening_result", { length: 32 }),
 		screenedAt: column.timestamptz("screened_at"),
+		payerType: column.string("payer_type", { length: 32 }),
+		payerIdentifier: column.string("payer_identifier", { length: 255 }),
+		payerHash: column.string("payer_hash", { length: 64 }),
+		payerRemovedAt: column.timestamptz("payer_removed_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")
@@ -172,7 +176,15 @@ export const refundSchema = defineTable(
 			.columns(table.customerId)
 			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
-		refundsSucceededFreeze: freezeWhen(table.status, ["SUCCEEDED"]),
+		refundsSucceededFreeze: freezeWhen(table.status, ["SUCCEEDED"], {
+			writable: [
+				table.payerType,
+				table.payerIdentifier,
+				table.payerHash,
+				table.payerRemovedAt,
+				table.updatedAt,
+			],
+		}),
 		refundsTestClockIdxIndex: index("refunds_test_clock_idx").on(
 			table.testClockId,
 		),
@@ -182,5 +194,10 @@ export const refundSchema = defineTable(
 			.columns(table.testClockId)
 			.references((schema) => schema.testClockSchema!.id!)
 			.onDelete("restrict"),
+		refundsPayerRetentionIdx: index("refund_payer_retention_idx").on(
+			table.payerType,
+			table.payerRemovedAt,
+			table.updatedAt,
+		),
 	}),
 );

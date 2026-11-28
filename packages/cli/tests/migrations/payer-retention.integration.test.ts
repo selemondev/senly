@@ -7,7 +7,6 @@ import { SENLY_TABLES_VERSION } from "@/core/db/schema";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
-	classifyRefusal,
 	MIGRATED_ENGINES,
 	startMigratedDatabase,
 } from "@/test-support/migrated-database";
@@ -28,7 +27,6 @@ const beforeTables: Record<
 	(typeof currentTables)[keyof typeof currentTables]
 > = {};
 for (const [key, table] of Object.entries(currentTables)) {
-	if (table.name === "refund_parties") continue;
 	if (table.name === "payment_attempts") {
 		beforeTables[key] = previousTables.paymentAttemptSchema!;
 	} else if (table.name === "payment_receipts") {
@@ -58,7 +56,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			await db?.teardown();
 		}, 60_000);
 
-		it("adds payer_removed_at columns and indexes to payment_attempts and payment_receipts, creates refund_parties, records 2026-11-26-08-payer-retention, and plans nothing on a second migrate", async () => {
+		it("adds payer_removed_at columns and indexes to payment_attempts and payment_receipts, records 2026-11-26-08-payer-retention, and plans nothing on a second migrate", async () => {
 			const preCustomerId = randomUUID();
 			const preIntentId = randomUUID();
 			const preAttemptId = randomUUID();
@@ -168,52 +166,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				await db.select("payment_receipts", { id: preReceiptId })
 			)[0];
 			expect(existingReceipt?.payer_removed_at).toBeNull();
-
-			const refundId = randomUUID();
-			const wallet = "0x52908400098527886E0F7030069857D2E4169EE7";
-			await db.insert("refunds", {
-				id: refundId,
-				payment_intent_id: preIntentId,
-				customer_id: preCustomerId,
-				provider: "DARAJA",
-				amount: 10_000,
-				currency: "USD",
-				status: "SUCCEEDED",
-				succeeded_at: new Date("2026-11-26T10:00:00Z"),
-				reason: "REQUESTED_BY_CUSTOMER",
-				idempotency_key: `ref-${refundId}`,
-			});
-
-			const partyId = randomUUID();
-			await db.insert("refund_parties", {
-				id: partyId,
-				refund_id: refundId,
-				role: "destination",
-				payer_type: "address",
-				payer_identifier: wallet,
-				payer_hash: "a".repeat(64),
-			});
-
-			await expect(
-				db
-					.insert("refund_parties", {
-						id: randomUUID(),
-						refund_id: refundId,
-						role: "destination",
-						payer_type: "address",
-						payer_identifier: wallet,
-					})
-					.catch((error) => {
-						throw classifyRefusal(error).kind;
-					}),
-			).rejects.toBe("unique");
-
-			await db.withConnection(async (query) => {
-				const placeholder = db.dialect === "postgres" ? "$1" : "?";
-				await query(`delete from refund_parties where id = ${placeholder}`, [
-					partyId,
-				]);
-			});
 		}, 120_000);
 	},
 );

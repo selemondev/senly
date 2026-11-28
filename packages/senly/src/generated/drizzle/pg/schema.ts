@@ -69,7 +69,6 @@ export * from "./tables/provider-event-records";
 export * from "./tables/provider-network-accounts";
 export * from "./tables/provider-network-health";
 export * from "./tables/provider-watch-cursors";
-export * from "./tables/refund-parties";
 export * from "./tables/refunds";
 export * from "./tables/reporting-values";
 export * from "./tables/revenue-recognition-slices";
