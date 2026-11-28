@@ -25,9 +25,9 @@ import {
 import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {
+	AttemptSendJobData,
 	InternalQueues,
 	PaymentCallbackJobData,
-	PaymentInitiationJobData,
 	PaymentStatusCheckJobData,
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
@@ -248,12 +248,25 @@ export const startStkHarness = async (
 		}>[];
 
 	const runInitiations = async () => {
-		for (const job of await jobsOf<PaymentInitiationJobData>(
-			"payment_initiation",
-		)) {
+		for (const job of await jobsOf<AttemptSendJobData>("attempt_send")) {
 			await job.remove();
+			const attempt = await db.internal.findPaymentAttempt(
+				job.data.data.attempt_id,
+			);
+			if (!attempt) continue;
+			const intent = await db.internal.findPaymentIntentById(
+				attempt.payment_intent_id,
+			);
+			if (!intent) continue;
 			await handlePaymentInitiation(
-				job.data.data,
+				{
+					payment_intent_id: intent.id,
+					provider: attempt.provider,
+					provider_account_id: attempt.account,
+					amount: attempt.amount,
+					currency: intent.currency,
+					initiation_attempt: attempt.id,
+				},
 				context,
 				db.internal,
 				queues,
