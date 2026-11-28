@@ -37,7 +37,11 @@ import {
 	scheduleAttemptExpireJob,
 } from "@/core/queue/queues/jobs";
 import { RateLimitStore } from "@/core/redis/store";
-import type { PaymentContext, X402PaymentRecord } from "@/core/types/context";
+import type {
+	PaymentContext,
+	X402PaymentPatch,
+	X402PaymentRecord,
+} from "@/core/types/context";
 import { productTaxPercent } from "@/core/utils/basis-points";
 import { getRateLimitClientId } from "@/core/utils/request-ip";
 
@@ -638,27 +642,35 @@ const detectedSafely = async (
 	}
 };
 
-const voidRejected = async (
-	context: PaymentContext,
+export const voidX402Payment = (
+	context: Pick<PaymentContext, "adapter" | "internalAdapter">,
 	payment: X402PaymentRecord,
-	claim: { claimed_until: Date },
-	transaction: string | null,
+	claimedUntil: Date | null,
+	patch: X402PaymentPatch,
 ) =>
 	runWithTransaction(
 		context.adapter,
 		async () => {
 			const { internalAdapter } = context;
+			await internalAdapter.lockPaymentIntent(payment.payment_intent_id);
+			await internalAdapter.lockPaymentAttemptsForIntent(
+				payment.payment_intent_id,
+			);
+			const locked = await internalAdapter.lockX402PaymentByIntent(
+				payment.payment_intent_id,
+			);
+			if (
+				locked?.id !== payment.id ||
+				locked.claimed_until?.getTime() !== claimedUntil?.getTime()
+			) {
+				return null;
+			}
 			const voided = await internalAdapter.moveX402Payment(
 				payment.id,
 				{ type: "VOID" },
-				{
-					claimed_until: null,
-					send_status: "answered",
-					facilitator_transaction: transaction,
-				},
-				claim,
+				{ ...patch, claimed_until: null },
 			);
-			if (voided === null) return;
+			if (voided === null) return null;
 			await internalAdapter.updatePaymentAttemptStatusIfCurrent(
 				payment.attempt_id,
 				["STARTED", "PENDING"],
@@ -672,6 +684,7 @@ const voidRejected = async (
 					canceled_at: realClock.now(),
 				},
 			);
+			return voided;
 		},
 		{ requireTransaction: true },
 	);
@@ -818,7 +831,10 @@ const settleClaimed = async (input: {
 				!settled.value.success &&
 				settled.value.errorReason !== "settlement_pending"
 			) {
-				await voidRejected(context, claimed, claim, transaction);
+				await voidX402Payment(context, claimed, claim.claimed_until, {
+					send_status: "answered",
+					facilitator_transaction: transaction,
+				});
 				const error = new ApiError(
 					"The x402 facilitator rejected this payment.",
 					"X402_PAYMENT_REJECTED",
