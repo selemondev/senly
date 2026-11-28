@@ -477,6 +477,7 @@ describe("senly doctor with env file problems", () => {
 				"sharedEndpoints",
 				"instanceMode",
 				"providerReport",
+				"paybillUrls",
 				"localChains",
 				"receipts",
 				"goLive",

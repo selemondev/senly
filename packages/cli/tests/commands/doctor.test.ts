@@ -194,6 +194,26 @@ const emptyPostgres = (): Database => {
 	};
 };
 
+const registeredFor = (baseURL: string | null): Database => {
+	const empty = emptyPostgres();
+	const query: QueryFn = async (sql, params) =>
+		sql.includes("from audit_logs")
+			? {
+					rows:
+						baseURL === null
+							? []
+							: [
+									{
+										object_id: "174379",
+										base_url: baseURL,
+										created_at: new Date("2026-11-20T08:00:00Z"),
+									},
+								],
+				}
+			: empty.query(sql, params);
+	return { ...empty, query, withConnection: (fn) => fn(query) };
+};
+
 const IDS: CheckId[] = [
 	"runtime",
 	"envFiles",
@@ -210,6 +230,7 @@ const IDS: CheckId[] = [
 	"sharedEndpoints",
 	"instanceMode",
 	"providerReport",
+	"paybillUrls",
 	"localChains",
 	"receipts",
 	"goLive",
@@ -277,7 +298,7 @@ describe("doctor", () => {
 		expect(text).toContain("Fix: add SENLY_WEBHOOK_SECRET to .env");
 		expect(text).toMatch(/[✓+] Runtime\s+/);
 		expect(text).toMatch(/! Routes\s+/);
-		expect(text).toMatch(/\d+ of 21 checks failed\./);
+		expect(text).toMatch(/\d+ of 22 checks failed\./);
 	});
 
 	it("writes the check document on stdout and the failure on stderr", async () => {
@@ -310,7 +331,7 @@ describe("doctor", () => {
 			reason: "checks_failed",
 			data: { outcome: "failed" },
 		});
-		expect(failure.message).toMatch(/^\d+ of 21 checks failed\./);
+		expect(failure.message).toMatch(/^\d+ of 22 checks failed\./);
 	});
 
 	it("fails on an op:// reference in an env file without printing it", async () => {
@@ -427,11 +448,15 @@ describe("doctor", () => {
 			SENLY_WEBHOOK_SECRET: "s".repeat(64),
 			REDIS_URL: "redis://localhost:6379",
 		});
-		await billing(`{ baseURL: "${(await serve(200)).url}", database: {} }`);
+		const app = await serve(200);
+		await billing(`{ baseURL: "${app.url}", database: {} }`);
 
 		const checks = await runChecks({
 			cwd: dir,
-			deps: { openDatabase: async () => emptyPostgres(), ...reachable() },
+			deps: {
+				openDatabase: async () => registeredFor(`${app.url}/api/billing`),
+				...reachable(),
+			},
 		});
 
 		expect(checks.map((check) => [check.id, check.status])).toEqual(
@@ -2159,6 +2184,81 @@ describe("doctor", () => {
 		expect(byId(checks, "localChains")).toMatchObject({
 			id: "localChains",
 			status: "skip",
+		});
+	});
+});
+
+describe("paybill URLs", () => {
+	const paybillCheck = async (
+		baseURL: string,
+		registered: string | null,
+	): Promise<Check> => {
+		Object.assign(process.env, PROVIDER_ENV);
+		await billing(`{ baseURL: "${baseURL}", database: {} }`);
+		return byId(
+			await runChecks({
+				cwd: dir,
+				deps: {
+					...reachable(),
+					resolveProjectPackage: () => true,
+					openDatabase: async () => registeredFor(registered),
+				},
+			}),
+			"paybillUrls",
+		);
+	};
+
+	it("warns when paybill register-urls never ran for the short code", async () => {
+		const check = await paybillCheck("https://shop.example.co.ke", null);
+
+		expect(check).toMatchObject({
+			status: "warn",
+			message: "paybill register-urls has never run for short code 174379",
+			fix: "npx @senly/cli paybill register-urls",
+		});
+	});
+
+	it("warns when the app's address changed after register-urls ran", async () => {
+		const check = await paybillCheck(
+			"https://new.example.co.ke",
+			"https://shop.example.co.ke/api/billing",
+		);
+
+		expect(check).toMatchObject({
+			status: "warn",
+			message:
+				"The paybill URLs were registered for https://shop.example.co.ke/api/billing, and the app's address is now https://new.example.co.ke/api/billing",
+			fix: "npx @senly/cli paybill register-urls",
+		});
+	});
+
+	it("passes when register-urls ran with the app's current address", async () => {
+		const check = await paybillCheck(
+			"https://shop.example.co.ke",
+			"https://shop.example.co.ke/api/billing",
+		);
+
+		expect(check).toMatchObject({
+			status: "pass",
+			message:
+				"Registered for https://shop.example.co.ke/api/billing on 2026-11-20",
+		});
+	});
+
+	it("passes when M-PESA isn't active, even with no registration", async () => {
+		await billing(`{ database: {} }`);
+
+		const check = byId(
+			await runChecks({
+				cwd: dir,
+				deps: { openDatabase: async () => registeredFor(null) },
+			}),
+			"paybillUrls",
+		);
+
+		expect(check).toMatchObject({
+			status: "pass",
+			message: "M-PESA isn't active",
 		});
 	});
 });

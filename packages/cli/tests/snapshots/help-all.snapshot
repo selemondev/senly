@@ -513,6 +513,7 @@
                     "sharedEndpoints",
                     "instanceMode",
                     "providerReport",
+                    "paybillUrls",
                     "localChains",
                     "receipts",
                     "goLive",
@@ -3829,7 +3830,8 @@
       "notes": [
         "The URLs come from baseURL and basePath in the billing file, or SENLY_URL; M-PESA accepts only public https addresses.",
         "The response type is what M-PESA does when the validation URL does not answer.",
-        "M-PESA keeps one registration per short code; a second run reports that the URLs are already registered."
+        "M-PESA keeps one registration per short code; a second run reports that the URLs are already registered.",
+        "Each run that M-PESA answers is saved in audit_logs, and doctor warns when the app's address changes after it."
       ],
       "result": {
         "type": "object",
@@ -3852,6 +3854,10 @@
                   "Completed",
                   "Cancelled"
                 ]
+              },
+              "base_url": {
+                "type": "string",
+                "description": "App address the URLs were built from"
               },
               "confirmation_url": {
                 "type": "string",
@@ -3888,6 +3894,7 @@
               "status",
               "short_code",
               "response_type",
+              "base_url",
               "confirmation_url",
               "validation_url",
               "response_code",
