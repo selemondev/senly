@@ -13,12 +13,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
-import {
-	currentPromptRound,
-	readAttemptRound,
-} from "@/core/payments/attempts/attempt-rounds";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
+import {
+	attemptSendJobId,
+	enqueueRefundInitiation,
+} from "@/core/queue/queues/jobs";
 import { resetRedis } from "@/core/redis";
 import { tunnelEventsToken } from "@/core/security";
 import type { SenlyOptions } from "@/core/types/init";
@@ -34,6 +33,7 @@ import {
 	createTestRedis,
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
+import { answerSafaricom, callsSafaricomApi } from "@/test-support/safaricom";
 
 const unavailable = integrationUnavailableReason() ?? redisUnavailableReason();
 const BASE_URL = "http://localhost:3000";
@@ -49,9 +49,6 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 	DARAJA_PASS_KEY: "test-pass-key",
 };
 
-const urlOf = (input: Parameters<typeof fetch>[0]) =>
-	String(input instanceof Request ? input.url : input);
-
 describe.skipIf(unavailable !== null)(
 	"clocked payment in a process without test clocks (real PostgreSQL + Redis + worker)",
 	() => {
@@ -60,14 +57,9 @@ describe.skipIf(unavailable !== null)(
 		let redis: TestRedis;
 		let client: Redis;
 		let senly: Payment<SenlyOptions>;
-		const realFetch = globalThis.fetch;
 		const fetchSpy = vi
 			.spyOn(globalThis, "fetch")
-			.mockImplementation(async (input, init) =>
-				urlOf(input).includes("safaricom.co.ke")
-					? new Response("{}", { status: 500 })
-					: realFetch(input, init),
-			);
+			.mockImplementation(answerSafaricom(globalThis.fetch));
 
 		beforeAll(async () => {
 			for (const [key, value] of Object.entries(ENV_OVERRIDES)) {
@@ -114,9 +106,7 @@ describe.skipIf(unavailable !== null)(
 		}, 120_000);
 
 		const safaricomCalls = () =>
-			fetchSpy.mock.calls.filter(([input]) =>
-				urlOf(input).includes("safaricom.co.ke"),
-			);
+			fetchSpy.mock.calls.filter(([input]) => callsSafaricomApi(input));
 
 		const eventsFor = async (type: string, objectId: string) => {
 			const { rows } = await database.pool.query<{ id: string }>(
@@ -145,7 +135,7 @@ describe.skipIf(unavailable !== null)(
 			expect((await queues.payment.getJob(jobId))?.attemptsMade).toBe(1);
 		};
 
-		it("fails the STK job without retries, fails the intent once, and never calls Safaricom", async () => {
+		it("fails the STK job without retries, fails the attempt once, and never calls Safaricom", async () => {
 			const internalAdapter = database.internalAdapter;
 			const clock = await internalAdapter.createTestClock({
 				name: "left on",
@@ -194,13 +184,16 @@ describe.skipIf(unavailable !== null)(
 					const found = row?.payment_intent_id
 						? await internalAdapter.findPaymentIntentById(row.payment_intent_id)
 						: null;
-					if (found?.status !== PaymentIntentStatus.FAILED) {
-						throw new Error(`Intent not failed yet: ${found?.status}`);
+					if (found?.latest_attempt?.status !== "FAILED") {
+						throw new Error(
+							`Attempt not failed yet: ${found?.latest_attempt?.status}`,
+						);
 					}
 					return found;
 				},
 				{ timeout: 30_000, interval: 100 },
 			);
+			expect(intent.status).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
 			expect(intent.test_clock_id).toBe(clock.id);
 			expect(intent.latest_attempt?.last_error).toMatchObject({
 				type: "invalid_request_error",
@@ -213,9 +206,7 @@ describe.skipIf(unavailable !== null)(
 				await eventsFor(EventsEnum.PAYMENT_INTENT_FAILED, intent.id),
 			).toHaveLength(1);
 
-			await expectFailedOnce(
-				`pay-init-${intent.id}-${currentPromptRound(await readAttemptRound(internalAdapter, intent.id))}`,
-			);
+			await expectFailedOnce(attemptSendJobId(intent.latest_attempt?.id ?? ""));
 			expect(safaricomCalls()).toHaveLength(0);
 		}, 90_000);
 

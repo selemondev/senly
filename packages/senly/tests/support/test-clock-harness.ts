@@ -23,6 +23,7 @@ import {
 	createTestRedis,
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
+import { answerSafaricom, callsSafaricomApi } from "@/test-support/safaricom";
 
 export const testClockUnavailable = (): string | null =>
 	integrationUnavailableReason() ?? redisUnavailableReason();
@@ -113,7 +114,10 @@ export const createTestClockApp = async ({
 	const savedEnv: Record<string, string | undefined> = {};
 	for (const [key, value] of Object.entries(ENV_OVERRIDES)) {
 		savedEnv[key] = process.env[key];
-		if (value === undefined || (mpesa === "inactive" && key !== "NODE_ENV")) {
+		if (
+			value === undefined ||
+			(mpesa === "inactive" && key.startsWith("DARAJA_"))
+		) {
 			delete process.env[key];
 		} else process.env[key] = value;
 	}
@@ -133,7 +137,9 @@ export const createTestClockApp = async ({
 			webhookHits.push({ type: String(body.type), body });
 			return new Response("ok", { status: 200 });
 		});
-	const fetchSpy = vi.spyOn(globalThis, "fetch");
+	const fetchSpy = vi
+		.spyOn(globalThis, "fetch")
+		.mockImplementation(answerSafaricom(globalThis.fetch));
 	const database: TestDatabase = sharedDatabase ?? (await createTestDatabase());
 	const redis: TestRedis = await createTestRedis();
 	const client = new Redis({
@@ -255,11 +261,7 @@ export const createTestClockApp = async ({
 	const ledgerBalanced = async () => (await ledgerViolations()).length === 0;
 
 	const safaricomCalls = () =>
-		fetchSpy.mock.calls.filter(([input]) =>
-			String(input instanceof Request ? input.url : input).includes(
-				"safaricom.co.ke",
-			),
-		);
+		fetchSpy.mock.calls.filter(([input]) => callsSafaricomApi(input));
 
 	const teardown = async () => {
 		webhookSpy.mockRestore();

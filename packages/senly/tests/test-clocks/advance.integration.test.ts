@@ -538,6 +538,7 @@ describe.skipIf(unavailable !== null)(
 			};
 			const intent = await post("/payment_intents", {
 				amount: 25_000,
+				currency: Currency.KES,
 				phone_number: "+254711088801",
 				customer_id: customer.id,
 			});
