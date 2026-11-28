@@ -27,6 +27,7 @@ import type {
 	PaymentAttemptStatusChange,
 } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import type { DbPaymentReceipt } from "@/core/types/db/schema/db";
 
 import {
 	allocateReservationOffset,
@@ -992,6 +993,36 @@ const receiptReferenceRawSchema = z
 	})
 	.catch({});
 
+export type PaidAsset = {
+	network: string;
+	id: string;
+	symbol?: string | undefined;
+	decimals?: number | undefined;
+	unit?: string | undefined;
+	amount?: bigint | undefined;
+};
+
+export const receiptPaidAsset = (
+	registry: Pick<ProviderRegistry, "router"> | undefined,
+	receipt: DbPaymentReceipt,
+	testClock: boolean,
+): PaidAsset => {
+	const asset = registry
+		?.router()
+		.byNetwork(receipt.network, { testClock })
+		?.network.assets.find((item) => item.id === receipt.asset_id);
+	return {
+		network: receipt.network,
+		id: receipt.asset_id,
+		symbol: asset?.symbol,
+		decimals: asset?.decimals,
+		unit: asset?.unit,
+		amount: /^\d+$/.test(receipt.asset_amount)
+			? BigInt(receipt.asset_amount)
+			: undefined,
+	};
+};
+
 export const settleUnsolicitedAttempt = (
 	stores: AttemptStores,
 	intent: StkAttemptIntent,
@@ -1000,12 +1031,8 @@ export const settleUnsolicitedAttempt = (
 	options?: {
 		providerMetadata?: PaymentAttemptRecord["raw"];
 		provider?: string;
-		network?: string;
 		account?: string;
-		assetId?: string;
-		assetSymbol?: string;
-		assetDecimals?: number;
-		assetAmount?: bigint;
+		paid?: PaidAsset;
 	},
 ) =>
 	inTransaction(stores, async () => {
@@ -1029,17 +1056,15 @@ export const settleUnsolicitedAttempt = (
 			status: PaymentAttemptStatus;
 		} = { status: "SUCCEEDED", flow: "UNSOLICITED", raw: baseRaw };
 		if (options?.provider !== undefined) fields.provider = options.provider;
-		if (options?.network !== undefined) fields.network = options.network;
 		if (options?.account !== undefined) fields.account = options.account;
-		if (options?.assetId !== undefined) fields.asset_id = options.assetId;
-		if (options?.assetSymbol !== undefined) {
-			fields.asset_symbol = options.assetSymbol;
-		}
-		if (options?.assetDecimals !== undefined) {
-			fields.asset_decimals = options.assetDecimals;
-		}
-		if (options?.assetAmount !== undefined) {
-			fields.asset_amount = options.assetAmount;
+		const paid = options?.paid;
+		if (paid !== undefined) {
+			fields.network = paid.network;
+			fields.asset_id = paid.id;
+			if (paid.symbol !== undefined) fields.asset_symbol = paid.symbol;
+			if (paid.decimals !== undefined) fields.asset_decimals = paid.decimals;
+			if (paid.unit !== undefined) fields.asset_unit = paid.unit;
+			if (paid.amount !== undefined) fields.asset_amount = paid.amount;
 		}
 		if (reference !== null) {
 			Object.assign(

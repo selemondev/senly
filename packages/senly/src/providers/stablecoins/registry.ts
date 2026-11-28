@@ -609,3 +609,15 @@ export const findSolanaNetworkById = (
 	id: string,
 ): SolanaRegistryNetwork | undefined =>
 	SOLANA_NETWORKS.find((network) => network.id === id);
+
+export const BUILT_IN_ASSETS = Object.freeze(
+	[...EVM_NETWORKS, ...SOLANA_NETWORKS].flatMap((network) =>
+		network.assets.map((asset) => ({
+			network: network.id,
+			id: asset.id,
+			symbol: asset.symbol,
+			decimals: asset.decimals,
+			unit: asset.unit,
+		})),
+	),
+);
