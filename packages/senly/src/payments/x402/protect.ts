@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { ApiError, rateLimitGuidance } from "@senly/errors";
 import {
 	type Currency,
+	EventsEnum,
 	Model,
 	parseCurrency,
 	PaymentIntentStatus,
@@ -16,6 +17,9 @@ import {
 } from "@/core/agents/commerce";
 import { errorResponse } from "@/core/api/error-response";
 import { requestIdFor } from "@/core/api/middlewares/request-id";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
@@ -642,52 +646,79 @@ const detectedSafely = async (
 	}
 };
 
-export const voidX402Payment = (
-	context: Pick<PaymentContext, "adapter" | "internalAdapter">,
+export const voidX402Payment = async (
+	context: PaymentContext & { requestId?: string },
 	payment: X402PaymentRecord,
 	claimedUntil: Date | null,
 	patch: X402PaymentPatch,
-) =>
-	runWithTransaction(
+) => {
+	const { internalAdapter } = context;
+	const { result, event } = await atomicStateChange(
 		context.adapter,
-		async () => {
-			const { internalAdapter } = context;
-			await internalAdapter.lockPaymentIntent(payment.payment_intent_id);
-			await internalAdapter.lockPaymentAttemptsForIntent(
-				payment.payment_intent_id,
-			);
-			const locked = await internalAdapter.lockX402PaymentByIntent(
-				payment.payment_intent_id,
-			);
-			if (
-				locked?.id !== payment.id ||
-				locked.claimed_until?.getTime() !== claimedUntil?.getTime()
-			) {
-				return null;
-			}
-			const voided = await internalAdapter.moveX402Payment(
-				payment.id,
-				{ type: "VOID" },
-				{ ...patch, claimed_until: null },
-			);
-			if (voided === null) return null;
-			await internalAdapter.updatePaymentAttemptStatusIfCurrent(
-				payment.attempt_id,
-				["STARTED", "PENDING"],
-				{ status: "FAILED" },
-			);
-			await internalAdapter.updatePaymentIntentStatusIfCurrent(
-				payment.payment_intent_id,
-				[PaymentIntentStatus.PROCESSING],
-				{
-					status: PaymentIntentStatus.CANCELED,
-					canceled_at: realClock.now(),
-				},
-			);
-			return voided;
+		internalAdapter,
+		{
+			requireTransaction: true,
+			execute: async () => {
+				await internalAdapter.lockPaymentIntent(payment.payment_intent_id);
+				await internalAdapter.lockPaymentAttemptsForIntent(
+					payment.payment_intent_id,
+				);
+				const locked = await internalAdapter.lockX402PaymentByIntent(
+					payment.payment_intent_id,
+				);
+				if (
+					locked?.id !== payment.id ||
+					locked.claimed_until?.getTime() !== claimedUntil?.getTime()
+				) {
+					return { voided: null, canceled: null };
+				}
+				const voided = await internalAdapter.moveX402Payment(
+					payment.id,
+					{ type: "VOID" },
+					{ ...patch, claimed_until: null },
+				);
+				if (voided === null) return { voided: null, canceled: null };
+				await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+					payment.attempt_id,
+					["STARTED", "PENDING"],
+					{ status: "FAILED" },
+				);
+				const canceled =
+					await internalAdapter.updatePaymentIntentStatusIfCurrent(
+						payment.payment_intent_id,
+						[PaymentIntentStatus.PROCESSING],
+						{
+							status: PaymentIntentStatus.CANCELED,
+							canceled_at: realClock.now(),
+						},
+					);
+				return { voided, canceled };
+			},
+			event: ({ canceled }) =>
+				canceled === null
+					? null
+					: {
+							type: EventsEnum.PAYMENT_INTENT_CANCELED,
+							data: { payment_intent: canceled },
+							object_type: "payment_intent",
+							object_id: stripPrefix(canceled.id),
+							api_version: context.version,
+							request_id: context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.PAYMENT_INTENT_CANCELED,
+								canceled.id,
+							),
+						},
 		},
-		{ requireTransaction: true },
 	);
+	if (event !== null) {
+		await runPostCommitEffects(
+			{ context },
+			{ event, scope: "payment_intent.cancel" },
+		);
+	}
+	return result.voided;
+};
 
 const deadlineFor = (
 	payment: X402PaymentRecord,
