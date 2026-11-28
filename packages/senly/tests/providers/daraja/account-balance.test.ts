@@ -708,7 +708,7 @@ describe("Account Balance Results on the shared callback route", () => {
 			kind: "account_balance_result",
 			outcome: "processed",
 			provider_reference: "515-5258085-1",
-			result_code: 0,
+			provider_code: 0,
 		});
 	});
 

@@ -1,4 +1,9 @@
-import { CollectionMethod, InvoiceStatus, Product } from "@senly/shared";
+import {
+	CollectionMethod,
+	Currency,
+	InvoiceStatus,
+	Product,
+} from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { TestClockApp } from "@/test-support/test-clock-harness";
@@ -48,7 +53,11 @@ describe.skipIf(skip !== null)(
 			const granted = await app.request(
 				"POST",
 				`/customers/${customer.id}/balance_transactions`,
-				{ amount: 74_000, description: "Goodwill credit" },
+				{
+					amount: 74_000,
+					currency: Currency.KES,
+					description: "Goodwill credit",
+				},
 			);
 			expect(granted.status, JSON.stringify(granted.json)).toBe(201);
 			const product = await app.request<{ id: string }>("POST", "/products", {
@@ -59,10 +68,12 @@ describe.skipIf(skip !== null)(
 			const price = await app.request<{ id: string }>("POST", "/prices", {
 				product_id: product.json.id,
 				unit_amount: 150_000,
+				currency: Currency.KES,
 				type: "ONE_TIME",
 			});
 			const draft = await app.request<{ id: string }>("POST", "/invoices", {
 				customer_id: customer.id,
+				currency: Currency.KES,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 			});
@@ -72,6 +83,7 @@ describe.skipIf(skip !== null)(
 				description: "Pro",
 				quantity: 1,
 				unit_amount: 150_000,
+				currency: Currency.KES,
 			});
 			const finalized = await app.request<Invoice>(
 				"POST",

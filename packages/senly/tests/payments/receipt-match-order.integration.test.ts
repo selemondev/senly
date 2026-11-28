@@ -32,6 +32,7 @@ import type {
 } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -79,6 +80,7 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				runtimeEvents: { emit: <T>(value: T) => value },
+				paymentRegistry: createTestPaymentRegistry(),
 				plugins: [],
 				pluginEvents: {},
 				requestId: "req_match_order",
@@ -129,7 +131,7 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				`update invoices
 				   set status = 'OPEN', subtotal = $1, total = $1, amount_due = $1,
-				       number = $3, finalized_at = now(), updated_at = now()
+				       vat_basis = 'cash', number = $3, finalized_at = now(), updated_at = now()
 				 where id = $2`,
 				[amount, stripPrefix(invoice.id), number],
 			);

@@ -103,6 +103,7 @@ describe.skipIf(skip !== null)(
 				body: {
 					customer_id: customerId,
 					amount: PAYOUT,
+					currency: "KES",
 					from_balance: true,
 					...body,
 				},
@@ -221,6 +222,7 @@ describe.skipIf(skip !== null)(
 						body: {
 							customer_id: customer.id,
 							amount: PAYOUT,
+							currency: "KES",
 							from_balance: true,
 						},
 						context: h.context,
