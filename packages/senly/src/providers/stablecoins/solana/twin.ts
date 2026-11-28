@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
 
 import { SOLANA_NETWORKS, type StablecoinRegistryNetwork } from "../registry";
@@ -5,6 +7,7 @@ import { createStablecoinTwin, type StablecoinTwinTransfer } from "../twin";
 import {
 	canonicalSolanaAddress,
 	canonicalSolanaTransaction,
+	encodeBase58,
 	solanaDestinationProblem,
 	solanaSimulatedAccount,
 } from "./address";
@@ -30,6 +33,8 @@ export const createSolanaTwin = (
 		destinationProblem: (_network, value) => solanaDestinationProblem(value),
 		canonicalTransaction: (_network, value) =>
 			canonicalSolanaTransaction(value),
+		simulatedTransaction: (entropy) =>
+			encodeBase58(createHash("sha512").update(entropy).digest()),
 		seed: input.seed,
 		initialHeight: input.initialHeight,
 		transfers: input.transfers,
