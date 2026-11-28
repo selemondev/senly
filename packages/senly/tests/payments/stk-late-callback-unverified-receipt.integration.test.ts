@@ -17,7 +17,7 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	currentPromptRound,
 	readAttemptRound,
@@ -318,7 +318,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		const receiptOf = async (intentId: string) =>
 			stkReceiptNumber(
 				(await kit.internalAdapter.findLatestPaymentAttempts([intentId])).get(
-					intentId,
+					addPrefix("payment_intents", intentId),
 				)!,
 			);
 

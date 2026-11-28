@@ -24,7 +24,7 @@ import {
 	confirmMatchedDarajaC2BPayment,
 	recoverPulledC2BTransaction,
 } from "@/core/api/routes/providers/daraja-c2b";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import {
 	currentPromptRound,
@@ -1170,7 +1170,7 @@ describe.skipIf(skip !== null)(
 			const paid = await kit.internalAdapter.findPaymentIntentById(stk.id);
 			const paidAttempt = (
 				await kit.internalAdapter.findLatestPaymentAttempts([stk.id])
-			).get(stk.id);
+			).get(addPrefix("payment_intents", stk.id));
 			expect({
 				status: paid?.status,
 				reference: paidAttempt?.provider_reference ?? null,
@@ -1352,7 +1352,7 @@ describe.skipIf(skip !== null)(
 				expect(
 					stkReceiptNumber(
 						(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
-							stk.id,
+							addPrefix("payment_intents", stk.id),
 						)!,
 					),
 				).toBe("QKSTK00041");
@@ -1459,7 +1459,7 @@ describe.skipIf(skip !== null)(
 				expect(
 					stkReceiptNumber(
 						(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
-							stk.id,
+							addPrefix("payment_intents", stk.id),
 						)!,
 					),
 				).toBe(paidReceiptStored ? "QKSTK00051" : null);
@@ -2513,7 +2513,7 @@ describe.skipIf(skip !== null)(
 			expect(
 				stkReceiptNumber(
 					(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
-						stk.id,
+						addPrefix("payment_intents", stk.id),
 					)!,
 				),
 			).toBe("QKPULLED01");

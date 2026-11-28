@@ -24,7 +24,7 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
 import { senlySchema } from "@/core/db/schema";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	currentPromptRound,
 	readAttemptRound,
@@ -275,7 +275,7 @@ describe.skipIf(skip !== null)(
 			const intent = await kit.internalAdapter.findPaymentIntentById(stk.id);
 			const attempt = (
 				await kit.internalAdapter.findLatestPaymentAttempts([stk.id])
-			).get(stk.id);
+			).get(addPrefix("payment_intents", stk.id));
 			expect(intent?.status).toBe(PaymentIntentStatus.SUCCEEDED);
 			expect(stkReceiptNumber(attempt!)).toBeNull();
 			return intent!;
@@ -321,7 +321,7 @@ describe.skipIf(skip !== null)(
 				receipts: rows.map((row) => row.payment_intent_id),
 				receiptOnIntent: stkReceiptNumber(
 					(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
-						stk.id,
+						addPrefix("payment_intents", stk.id),
 					)!,
 				),
 			}).toEqual({
@@ -358,7 +358,7 @@ describe.skipIf(skip !== null)(
 				receipts: rows.map((row) => row.payment_intent_id),
 				receiptOnIntent: stkReceiptNumber(
 					(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
-						stk.id,
+						addPrefix("payment_intents", stk.id),
 					)!,
 				),
 			}).toEqual({ receipts: [stk.id], receiptOnIntent: "QKUPPER001" });
@@ -445,7 +445,7 @@ describe.skipIf(skip !== null)(
 					receipts: rows.map((row) => row.payment_intent_id),
 					receiptOnIntent: stkReceiptNumber(
 						(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
-							stk.id,
+							addPrefix("payment_intents", stk.id),
 						)!,
 					),
 				}).toEqual(
