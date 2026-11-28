@@ -274,6 +274,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 						description: `Line ${index}`,
 						unit_amount: amount,
 						quantity: 1,
+						currency: Currency.KES,
 					}),
 				),
 			);
@@ -449,7 +450,8 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 				discountCreateRequestSchema.parse({
 					code: `PARITY${dialect.toUpperCase()}${seq}`,
 					type: Discount.PERCENTAGE,
-					value: 50,
+					percent_off: 50,
+					currency: Currency.KES,
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 					max_uses_per_customer: 10,
@@ -650,6 +652,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 				unit_amount: 30_000,
 				quantity: 2,
 				price_id: price.id,
+				currency: Currency.KES,
 			}),
 		);
 		const finalized = await internal.finalizeInvoice(invoice.id);
@@ -779,7 +782,8 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			discountCreateRequestSchema.parse({
 				code: `PARITY${seq}`,
 				type: Discount.PERCENTAGE,
-				value: rates.discountPercent,
+				percent_off: rates.discountPercent,
+				currency: Currency.KES,
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 				duration: DiscountDuration.REPEATING,
