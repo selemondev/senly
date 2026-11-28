@@ -18,7 +18,6 @@ export type AttemptWindow = {
 
 export type StablecoinWindowConfig = {
 	reservationMs: number;
-	watchGraceMs: number;
 };
 
 const STK_PROMPT_EXPIRES_AFTER_MS = 5 * 60_000;
@@ -27,9 +26,6 @@ const STK_PROMPT_WATCH_AFTER_MS = 24 * 60 * 60_000;
 export const STABLECOIN_RESERVATION_DEFAULT_SECONDS = 900;
 export const STABLECOIN_RESERVATION_MIN_SECONDS = 300;
 export const STABLECOIN_RESERVATION_MAX_SECONDS = 3600;
-export const STABLECOIN_WATCH_GRACE_DEFAULT_SECONDS = 3600;
-export const STABLECOIN_WATCH_GRACE_MIN_SECONDS = 600;
-export const STABLECOIN_WATCH_GRACE_MAX_SECONDS = 86_400;
 export const CROWDED_RESERVATION_MS = 300_000;
 export const CROWDED_WATCH_GRACE_MS = 600_000;
 export const MATCH_KEY_QUARANTINE_BUFFER_MS = 120_000;
@@ -59,15 +55,6 @@ export const stablecoinWindowConfig = (
 			STABLECOIN_RESERVATION_DEFAULT_SECONDS,
 			STABLECOIN_RESERVATION_MIN_SECONDS,
 			STABLECOIN_RESERVATION_MAX_SECONDS,
-		) * 1000,
-	watchGraceMs:
-		parseClampedSeconds(
-			env
-				? env.SENLY_STABLECOIN_WATCH_GRACE_SECONDS
-				: getEnvVar("SENLY_STABLECOIN_WATCH_GRACE_SECONDS"),
-			STABLECOIN_WATCH_GRACE_DEFAULT_SECONDS,
-			STABLECOIN_WATCH_GRACE_MIN_SECONDS,
-			STABLECOIN_WATCH_GRACE_MAX_SECONDS,
 		) * 1000,
 });
 
@@ -103,10 +90,7 @@ export const transferWindowMs = (
 			);
 	const graceMs = crowded
 		? Math.max(CROWDED_WATCH_GRACE_MS, window.minWatchGraceMs)
-		: Math.max(
-				configured?.watchGraceMs ?? window.watchGraceMs,
-				window.minWatchGraceMs,
-			);
+		: Math.max(window.watchGraceMs, window.minWatchGraceMs);
 	return { expiresAfterMs, watchAfterMs: expiresAfterMs + graceMs };
 };
 
