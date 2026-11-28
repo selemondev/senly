@@ -23,6 +23,7 @@ type Session = Resource & {
 	payment_intent_id: string | null;
 };
 type Invoice = Resource & { amount_due: number };
+type Intent = Resource & { latest_attempt: { status: string } | null };
 
 describe.skipIf(skip !== null)(
 	"subscription session created with an existing customer's customer_id (real PostgreSQL + Redis + worker)",
@@ -86,18 +87,17 @@ describe.skipIf(skip !== null)(
 						.json,
 				(row) => row.subscription_id !== null && row.payment_intent_id !== null,
 			);
-			await app.waitFor(
+			const declined = await app.waitFor(
 				async () =>
 					(
-						await app.request<Resource>(
+						await app.request<Intent>(
 							"GET",
 							`/payment_intents/${session.payment_intent_id}`,
 						)
-					).json.status,
-				(status) =>
-					status === PaymentIntentStatus.FAILED ||
-					status === PaymentIntentStatus.CANCELED,
+					).json,
+				(intent) => intent.latest_attempt?.status === "FAILED",
 			);
+			expect(declined.status).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
 
 			const expired = await app.request<Session>(
 				"POST",
