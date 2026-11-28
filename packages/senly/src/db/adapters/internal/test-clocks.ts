@@ -44,6 +44,7 @@ import {
 	isReversalRecheckDue,
 	REFUND_STATUS_STALE_AFTER_MS,
 } from "@/core/payments/refund-reversal-claim";
+import { testClockRefundTransferCheckAt } from "@/core/payments/refund-transfer-clock";
 import {
 	isPayoutStatusCheckDue,
 	PAYOUT_STATUS_STALE_AFTER_MS,
@@ -914,6 +915,35 @@ export const createTestClocksMethods = (
 							type: "refund_status_check",
 							at: refundCheck.at,
 							refund_id: refundCheck.row.id,
+						});
+					}
+
+					const transferCheck = earliestDue(
+						(
+							await findMany("refunds", [
+								onClock,
+								{ field: "status", value: RefundStatus.PROCESSING },
+								{ field: "transfer_status", value: "checking" },
+							])
+						).flatMap((row) => {
+							const at = testClockRefundTransferCheckAt(
+								{
+									not_found_since: row.transfer_not_found_since ?? null,
+									checked_at: row.transfer_checked_at ?? null,
+								},
+								row.created_at,
+							);
+							return isSkipped("refund_transfer_check", row.id, at)
+								? []
+								: [{ row, id: row.id, at }];
+						}),
+						notAfter,
+					);
+					if (transferCheck) {
+						candidates.push({
+							type: "refund_transfer_check",
+							at: transferCheck.at,
+							refund_id: addPrefix("refunds", transferCheck.row.id),
 						});
 					}
 

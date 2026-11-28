@@ -26,6 +26,7 @@ import { providerNetworkHealth } from "./2026-11-26-07-provider-network-health";
 import { payerRetention } from "./2026-11-26-08-payer-retention";
 import { operatorControls } from "./2026-11-26-09-operator-controls";
 import { recordedRefunds } from "./2026-11-26-10-recorded-refunds";
+import { refundTransferClock } from "./2026-11-26-11-refund-transfer-clock";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -53,4 +54,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	payerRetention,
 	operatorControls,
 	recordedRefunds,
+	refundTransferClock,
 ];

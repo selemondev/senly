@@ -32,6 +32,9 @@ type RefundsMethodKeys =
 	| "sumReversedShillingsByPaymentIntent"
 	| "lockRefund"
 	| "findStaleProcessingRefunds"
+	| "findCheckingRecordedRefunds"
+	| "findRefundTransferClock"
+	| "setRefundTransferClock"
 	| "touchProcessingRefunds"
 	| "updateRefund"
 	| "updateRefundStatusIfCurrent"
@@ -251,6 +254,47 @@ export const createRefundsMethods = (
 			);
 			return results.map(toRefund);
 		},
+
+		findCheckingRecordedRefunds: async (limit) => {
+			const results = await findMany(
+				"refunds",
+				[
+					{ field: "status", value: RefundStatus.PROCESSING },
+					{ field: "transfer_status", value: "checking" },
+					{ field: "test_clock_id", value: null },
+				],
+				{
+					limit,
+					sortBy: { field: "updated_at", direction: "asc" },
+				},
+			);
+			return results.map(toRefund);
+		},
+
+		findRefundTransferClock: async (refundId) => {
+			const result = await findOne("refunds", [
+				{ field: "id", value: refundId },
+			]);
+			if (!result) return null;
+			return {
+				not_found_since: result.transfer_not_found_since ?? null,
+				checked_at: result.transfer_checked_at ?? null,
+			};
+		},
+
+		setRefundTransferClock: async (refundId, clock) =>
+			(await updateMany(
+				"refunds",
+				[
+					{ field: "id", value: refundId },
+					{ field: "status", value: RefundStatus.PROCESSING },
+					{ field: "transfer_status", value: "checking" },
+				],
+				{
+					transfer_not_found_since: clock.not_found_since,
+					transfer_checked_at: clock.checked_at,
+				},
+			)) > 0,
 
 		touchProcessingRefunds: async (refundIds) => {
 			if (refundIds.length === 0) return 0;

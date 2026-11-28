@@ -108,6 +108,7 @@ export type PaymentError = {
 	url: string;
 	provider_code: string | null;
 	timestamp: string;
+	details?: { field: string };
 };
 
 export type PersistenceErrorRequestContext = {

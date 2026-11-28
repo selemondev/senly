@@ -41,5 +41,6 @@ export const TEST_CLOCK_EVENT_ORDER: readonly TestClockDueEvent["type"][] = [
 	"payment_status_check",
 	"refund_recheck",
 	"refund_status_check",
+	"refund_transfer_check",
 	"payout_status_check",
 ];

@@ -209,6 +209,7 @@ import {
 	handleReceiptVerify,
 	handleRefundCheck,
 	handleRefundSend,
+	requeueRecordedRefundChecks,
 } from "./neutral-payment-jobs";
 import {
 	enqueueDueSubscriptionReminders,
@@ -1663,6 +1664,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								.map((refund) => refund.id)
 								.filter((refundId) => !written.has(refundId)),
 						);
+						const recordedRequeued = await requeueRecordedRefundChecks(
+							{ context: deps.context, internalAdapter },
+							queues,
+							SCHEDULED_CHECK_BATCH_LIMIT,
+						);
 
 						return {
 							candidates: candidates.length,
@@ -1673,6 +1679,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							unconfirmed,
 							rechecked,
 							receiptRequeued,
+							recordedRequeued,
 						};
 					}
 					case "pull_recovery_sweep": {

@@ -11,6 +11,7 @@ import {
 	Transaction,
 	TransactionStatus,
 } from "@senly/shared";
+import type { Job } from "bullmq";
 import {
 	afterAll,
 	beforeAll,
@@ -49,6 +50,7 @@ import {
 } from "@/core/providers/stablecoins";
 import type { RefundCreateRequest, RefundProcessRequest } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
+import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import type {
 	DirectEndpoint,
@@ -135,6 +137,11 @@ describe.skipIf(skip !== null)(
 					error: () => {},
 				}),
 				paymentRegistry: new ProviderRegistry().register(createEvmTwin()),
+				internalQueues: partialFake<InternalQueues>({
+					payment: partialFake<InternalQueues["payment"]>({
+						add: async () => partialFake<Job>({}),
+					}),
+				}),
 			});
 		}, 120_000);
 
@@ -282,6 +289,14 @@ describe.skipIf(skip !== null)(
 				[stripPrefix(refundId)],
 			);
 			return rows[0];
+		};
+
+		const attachedReference = async (refundId: string): Promise<string> => {
+			const { rows } = await kit.pool.query<{ provider_receipt: string }>(
+				"select provider_receipt from refunds where id = $1",
+				[stripPrefix(refundId)],
+			);
+			return rows[0]?.provider_receipt ?? "";
 		};
 
 		const refundCount = async (intentId: string) => {
@@ -526,7 +541,11 @@ describe.skipIf(skip !== null)(
 
 			const settled = await recordRefundTransferOutcome(
 				context,
-				{ refundId, outcome: { kind: "verified", sentFrom: PAYER } },
+				{
+					refundId,
+					reference: await attachedReference(refundId),
+					outcome: { kind: "verified", sentFrom: PAYER },
+				},
 				{ apiVersion: VERSION },
 			);
 			expect(settled.refund).toMatchObject({
@@ -543,7 +562,11 @@ describe.skipIf(skip !== null)(
 			await expect(
 				recordRefundTransferOutcome(
 					context,
-					{ refundId, outcome: { kind: "verified", sentFrom: PAYER } },
+					{
+						refundId,
+						reference: await attachedReference(refundId),
+						outcome: { kind: "verified", sentFrom: PAYER },
+					},
 					{ apiVersion: VERSION },
 				),
 			).rejects.toMatchObject({ statusCode: expect.anything() });
@@ -569,11 +592,12 @@ describe.skipIf(skip !== null)(
 				},
 			);
 
-		const reject = (refundId: string) =>
+		const reject = async (refundId: string) =>
 			recordRefundTransferOutcome(
 				context,
 				{
 					refundId,
+					reference: await attachedReference(refundId),
 					outcome: {
 						kind: "rejected",
 						error: paymentErrorForOwner(
@@ -776,7 +800,11 @@ describe.skipIf(skip !== null)(
 
 			const settled = await recordRefundTransferOutcome(
 				context,
-				{ refundId, outcome: { kind: "verified", sentFrom: PAYER } },
+				{
+					refundId,
+					reference: await attachedReference(refundId),
+					outcome: { kind: "verified", sentFrom: PAYER },
+				},
 				{ apiVersion: VERSION },
 			);
 
@@ -801,6 +829,7 @@ describe.skipIf(skip !== null)(
 				context,
 				{
 					refundId: first.refundId,
+					reference: await attachedReference(first.refundId),
 					outcome: { kind: "verified", sentFrom: PAYER },
 				},
 				{ apiVersion: VERSION },
@@ -810,6 +839,30 @@ describe.skipIf(skip !== null)(
 				status: "SUCCEEDED",
 				failed_at: null,
 			});
+		});
+
+		test("ignores a result for the old reference of a re-attached refund", async () => {
+			const oldReference = txHash();
+			const first = await attachedRefund(oldReference);
+			await reject(first.refundId);
+			await attach(first.refundId, {
+				external_transfer: { network: "base", reference: txHash() },
+			});
+			const before = await refundRow(first.refundId);
+
+			await expect(
+				recordRefundTransferOutcome(
+					context,
+					{
+						refundId: first.refundId,
+						reference: oldReference,
+						outcome: { kind: "verified", sentFrom: PAYER },
+					},
+					{ apiVersion: VERSION },
+				),
+			).rejects.toMatchObject({ errorCode: "REFUND_ALREADY_PROCESSING" });
+
+			expect(await refundRow(first.refundId)).toEqual(before);
 		});
 
 		test("leaves recorded refunds that wait on a transfer check out of the refund status sweep", async () => {
