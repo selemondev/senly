@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { withSupersededChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { stripPrefix } from "@/core/db/utils";
 import type { Metadata } from "@/core/utils/metadata";
 
@@ -19,7 +20,7 @@ export const withSupersededPaymentIntent = (
 	const ids = supersededIds(metadata);
 	const id = stripPrefix(paymentIntentId);
 	return {
-		...metadata,
+		...withSupersededChargeSnapshot(metadata, id),
 		[SUPERSEDED_KEY]: ids.includes(id) ? ids : [...ids, id],
 	};
 };

@@ -292,8 +292,14 @@ export const createCheckoutSessionsMethods = (
 				{ field: "id", value: sessionId },
 			]);
 			if (!current) return null;
+			const currentMetadata = internalMetadataOf(current);
 			const internalMetadata = withCheckoutChargeSnapshot(
-				internalMetadataOf(current),
+				expectedPaymentIntentId
+					? withSupersededPaymentIntent(
+							currentMetadata,
+							expectedPaymentIntentId,
+						)
+					: currentMetadata,
 				chargeSnapshot,
 			);
 			const where: Where[] = [
@@ -312,12 +318,7 @@ export const createCheckoutSessionsMethods = (
 			}
 			const result = await update("checkout_sessions", where, {
 				payment_intent_id: paymentIntentId,
-				internal_metadata: expectedPaymentIntentId
-					? withSupersededPaymentIntent(
-							internalMetadata,
-							expectedPaymentIntentId,
-						)
-					: internalMetadata,
+				internal_metadata: internalMetadata,
 			});
 			if (!result || !sameDiscountStack(result, expectedDiscountIds)) {
 				return null;
