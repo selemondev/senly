@@ -995,8 +995,12 @@ export {
 } from "./credit-note.schema";
 export {
 	type X402PaymentKeepRequest,
+	type X402PaymentListRequest,
+	type X402PaymentListResponse,
 	type X402PaymentResponse,
 	x402PaymentKeepRequestSchema,
+	x402PaymentListRequestSchema,
+	x402PaymentListResponseSchema,
 	x402PaymentResponseSchema,
 	x402PaymentRetrieveRequestSchema,
 	x402PaymentStatusSchema,

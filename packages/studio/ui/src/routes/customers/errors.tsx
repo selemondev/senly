@@ -25,6 +25,7 @@ import { initialReceiptsSearch } from "../receipts/search";
 import { initialSubscriptionsSearch } from "../subscriptions/search";
 import { initialTransactionsSearch } from "../transactions/search";
 import { initialWebhooksSearch } from "../webhooks/search";
+import { initialX402PaymentsSearch } from "../x402-payments/format";
 import { initialCustomersSearch } from "./search";
 
 const LINK_CLASS = buttonVariants({ variant: "outline", size: "sm" });
@@ -224,6 +225,16 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 					className={LINK_CLASS}
 				>
 					Back to payouts
+				</Link>
+			);
+		case "unknown_x402_payment":
+			return (
+				<Link
+					to="/x402-payments"
+					search={initialX402PaymentsSearch}
+					className={LINK_CLASS}
+				>
+					Back to x402 payments
 				</Link>
 			);
 		default:

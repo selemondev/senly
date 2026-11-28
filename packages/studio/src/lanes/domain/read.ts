@@ -1242,6 +1242,11 @@ export type DomainPaymentRegistry = PaymentErrorRegistry & {
 				readonly warnings: readonly unknown[];
 			}[];
 		}[];
+		readonly x402?: {
+			readonly state: "unset" | "invalid" | "configured";
+			readonly origin: string | null;
+			readonly reasons: readonly unknown[];
+		};
 	} | null;
 	networkMeta?: (
 		provider: string,
@@ -1277,8 +1282,24 @@ export type DomainPaymentRegistry = PaymentErrorRegistry & {
 	};
 };
 
+export type DomainX402Facilitator = {
+	readonly origin: string;
+	supported(signal?: AbortSignal): Promise<
+		| {
+				readonly ok: true;
+				readonly value: readonly {
+					readonly x402Version: number;
+					readonly scheme: string;
+					readonly network: string;
+				}[];
+		  }
+		| { readonly ok: false }
+	>;
+};
+
 export type DomainContext = {
 	paymentRegistry: DomainPaymentRegistry;
+	x402Facilitator?: DomainX402Facilitator | null;
 	adapter: {
 		count(data: {
 			model: CountableModel;
@@ -1570,6 +1591,15 @@ export type DomainContext = {
 	};
 	internalAdapter: {
 		findCustomerById(customerId: string): Promise<SdkCustomer | null>;
+		listProviderNetworkHealth?(): Promise<
+			Array<{
+				provider: string;
+				network: string;
+				status: string;
+				code: string | null;
+				checked_at: Date;
+			}>
+		>;
 		listCustomers(
 			limit?: number,
 			startingAfter?: string,

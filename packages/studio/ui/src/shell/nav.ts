@@ -9,6 +9,7 @@ import type {
 import { BadgePercentIcon } from "../icons/badge-percent";
 import { BanknoteArrowUpIcon } from "../icons/banknote-arrow-up";
 import { BookTextIcon } from "../icons/book-text";
+import { BotIcon } from "../icons/bot";
 import { BoxIcon } from "../icons/box";
 import { CartIcon } from "../icons/cart";
 import { ClockIcon } from "../icons/clock";
@@ -151,6 +152,12 @@ export const NAV_GROUPS: NavGroup[] = [
 				icon: BanknoteArrowUpIcon,
 				to: "/payouts",
 				goKey: "Z",
+			},
+			{
+				id: "x402-payments",
+				label: "x402 payments",
+				icon: BotIcon,
+				to: "/x402-payments",
 			},
 			{
 				id: "checkout",

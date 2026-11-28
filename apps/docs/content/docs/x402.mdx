@@ -105,6 +105,49 @@ The keep posts one ledger group, DR `CREDITS_LIABILITY` and CR `REVENUE`, and se
 | `X402_PAYMENT_REFUNDED`        | 409    | A refund of the payment is `PENDING`, `PROCESSING` or `SUCCEEDED`.     |
 | `REFUND_X402_PAYMENT_KEPT`     | 409    | A refund is created, processed or retried for a payment that was kept. |
 
+### List x402 payments
+
+`GET /x402_payments` lists x402 payments newest first, 10 per page by default and up to 100, paged with `starting_after` or `ending_before`. `status=UNDELIVERED` lists the payments that were paid but not delivered. `GET /x402_payments/{id}` returns one payment. Both need a server key.
+
+```bash title="Terminal"
+curl "https://example.com/api/billing/x402_payments?status=UNDELIVERED&limit=25" \
+  -H "Authorization: Bearer $SENLY_SECRET_KEY"
+```
+
+```json title="Response"
+{
+	"object": "list",
+	"data": [
+		{
+			"id": "x402_01J8…",
+			"object": "x402_payment",
+			"status": "UNDELIVERED",
+			"resource_url": "https://api.example.com/v1/market-data/quote",
+			"method": "GET",
+			"payer": { "type": "address", "display": "0x2222••••2222" },
+			"amount": 5,
+			"currency": "USD",
+			"network": "base",
+			"agent_identity_id": null,
+			"facilitator_transaction": "0x9f2c…",
+			"kept_at": null
+		}
+	],
+	"has_more": false,
+	"url": "/x402_payments"
+}
+```
+
+`amount` is in minor units of `currency`. `payer.display` is the masked address. The full address, the signature, the nonce and the request fingerprint are never returned.
+
+### Studio
+
+**x402 payments** in Studio lists each payment with its resource, method, masked payer, amount, transaction link and agent identity. **Paid, not delivered** filters the list to `UNDELIVERED` payments. An undelivered payment's page offers **Keep payment**, which asks for the operator name and a note, and **Refund payment**, which opens the recorded-refund form. **Providers** shows the facilitator's origin, whether it answers and the kinds it lists.
+
+### Check the facilitator
+
+When `SENLY_X402_FACILITATOR_URL` is set, [`senly doctor`](/docs/cli#doctor) runs the `x402` check. It fails when the URL is not https in production, when `GET /supported` does not answer, or when the facilitator lists no `exact` kind for an active network that has x402 payments. The check prints the facilitator's origin only, never its path, query or credentials, and a failure makes `doctor` exit with `1`.
+
 ### Dropped transfers
 
 When the attempt of a `DELIVERED` payment expires because its transfer dropped before it was final, the payment becomes `DELIVERY_LOST` and `x402_payment.delivery_lost` is written. No ledger entry is made, because nothing was captured. A transfer that lands again later, for example after a reorg, is captured as an undelivered payment: the payment becomes `UNDELIVERED` and the capture credits `CREDITS_LIABILITY`.
