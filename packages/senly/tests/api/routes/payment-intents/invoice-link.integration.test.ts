@@ -376,6 +376,7 @@ describe.skipIf(skip !== null)(
 			const outcome = await invoke(confirmPaymentIntent(rateLimiters), {
 				method: "POST",
 				params: { id },
+				query: {},
 				body: {},
 				context: { ...context, internalQueues: recordingQueues },
 			});
