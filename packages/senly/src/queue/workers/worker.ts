@@ -1483,9 +1483,7 @@ const storeVerifiedStkReceipt = async (
 		);
 		return;
 	}
-	const previous: { metadata: Record<string, unknown> | null } = {
-		metadata: null,
-	};
+	let previousLatestAttempt: PaymentIntentResponse["latest_attempt"] = null;
 	const stored = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
@@ -1496,16 +1494,14 @@ const storeVerifiedStkReceipt = async (
 			const lockedMetadata = attemptProviderMetadata(lockedAttempt);
 			const updated = await internalAdapter.updatePaymentIntentUnderLock(
 				paymentIntent.id,
-				() => {
+				(current) => {
 					if (stkReceiptNumber({ provider_metadata: lockedMetadata })) {
 						return null;
 					}
-					previous.metadata = providerMetadataRecord({
-						provider_metadata: lockedMetadata,
-					});
+					previousLatestAttempt = current.latest_attempt;
 					return {
 						provider_metadata: {
-							...previous.metadata,
+							...providerMetadataRecord({ provider_metadata: lockedMetadata }),
 							provider_receipt_number: receipt,
 						},
 					};
@@ -1532,7 +1528,7 @@ const storeVerifiedStkReceipt = async (
 						type: EventsEnum.PAYMENT_INTENT_UPDATED,
 						data: {
 							payment_intent: updated,
-							previous_attributes: { provider_metadata: previous.metadata },
+							previous_attributes: { latest_attempt: previousLatestAttempt },
 						},
 						object_type: "payment_intent",
 						object_id: paymentIntent.id,
@@ -1560,7 +1556,7 @@ const storeVerifiedStkReceipt = async (
 					resource: updatedPaymentIntent,
 					apiEvent: getWorkerApiEventMeta(stored.event),
 					details: {
-						previousAttributes: { provider_metadata: previous.metadata },
+						previousAttributes: { latest_attempt: previousLatestAttempt },
 					},
 				}),
 			});
