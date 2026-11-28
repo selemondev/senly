@@ -1,4 +1,3 @@
-import { KENYAN_PHONE_PATTERN } from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -14,6 +13,7 @@ import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -62,7 +62,7 @@ describe.skipIf(skip !== null)(
 			await kit.reset();
 		});
 
-		test("a paybill receipt credited to a customer's balance stores the payer phone as +254 followed by 9 digits", async () => {
+		test("a paybill receipt credited to a customer's balance stores the payer phone as +254 followed by 9 digits on the payment and as the router writes it on its attempt", async () => {
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `balance-phone-${Date.now()}@example.com`,
 				first_name: "Akinyi",
@@ -80,18 +80,30 @@ describe.skipIf(skip !== null)(
 				"select id from payment_receipts where provider_transaction_id = $1",
 				["QKPHONE001"],
 			);
-
 			const credit = await creditPaymentReceipt(
 				kit.internalAdapter,
 				kit.adapter,
 				{ receiptId: rows[0]!.id, customerId: customer.id },
-				{ apiVersion: DEFAULT_VERSION, requestId: "req_credit" },
+				{
+					apiVersion: DEFAULT_VERSION,
+					requestId: "req_credit",
+					paymentRegistry: createTestPaymentRegistry(),
+				},
 			);
 
 			const payer = await kit.internalAdapter.findPaymentIntentPayer(
 				credit.paymentIntent.id,
 			);
-			expect(payer?.phone_number).toMatch(KENYAN_PHONE_PATTERN);
+			const attempts = await kit.internalAdapter.listPaymentAttemptsForIntent(
+				credit.paymentIntent.id,
+			);
+			expect({
+				intentPhone: payer?.phone_number,
+				attemptPayers: attempts.map((attempt) => attempt.payer_identifier),
+			}).toEqual({
+				intentPhone: "+254712345678",
+				attemptPayers: ["254712345678"],
+			});
 		});
 	},
 );

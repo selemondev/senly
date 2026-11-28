@@ -321,7 +321,7 @@ export const bookStkDuplicateCharge = async (
 		providerMetadata.payment_receipt_id = resolvedPublicReceiptId;
 	}
 	const attempt = await settleUnsolicitedAttempt(
-		{ adapter, internalAdapter },
+		{ adapter, internalAdapter, paymentRegistry: stores.paymentRegistry },
 		transitioned,
 		charge.receiptNumber,
 		resolvedPublicReceiptId,

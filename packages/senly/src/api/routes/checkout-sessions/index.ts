@@ -2928,7 +2928,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 									paymentRoute.network.payer.type === "address")
 									? paymentRoute.network.payer.type
 									: null,
-							payer_identifier: resolvedPhone ?? paymentRoute.payer,
+							payer_identifier: paymentRoute.payer,
 							next_action: prepared?.nextAction ?? null,
 							match_keys: prepared?.matchKeys,
 						};

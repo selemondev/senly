@@ -87,6 +87,10 @@ export interface PaymentMethodRouter {
 		network: string,
 		scope?: { testClock?: boolean },
 	): NetworkOwner | null;
+	storedPayer(
+		network: string,
+		payer: { type: ProviderPayer["type"]; value: string },
+	): string;
 	byInboundPath(
 		method: string,
 		path: string,
@@ -335,6 +339,14 @@ export const createPaymentMethodRouter = (
 		...members.live,
 		...members.twins.filter(({ id }) => !liveIds.has(id)),
 	]);
+	const payerNetworks = new Map(testClockNetworks);
+	for (const adapter of retired) {
+		for (const network of adapter.describe().networks) {
+			if (!payerNetworks.has(network.id)) {
+				payerNetworks.set(network.id, Object.freeze({ adapter, network }));
+			}
+		}
+	}
 
 	const steps = new Map<string, number>();
 	for (const { asset } of [...live, ...twins]) {
@@ -421,6 +433,16 @@ export const createPaymentMethodRouter = (
 			providerRules.get(providerCurrencyKey(provider, currency)) ?? null,
 		byNetwork: (network: string, scope?: { testClock?: boolean }) =>
 			(scope?.testClock ? testClockNetworks : networks).get(network) ?? null,
+		storedPayer: (
+			network: string,
+			payer: { type: ProviderPayer["type"]; value: string },
+		) => {
+			const owner = payerNetworks.get(network);
+			return owner?.network.payer.type === payer.type
+				? (owner.adapter.collect?.normalizePayer(network, payer.value) ??
+						payer.value)
+				: payer.value;
+		},
 		byInboundPath: (
 			method: string,
 			path: string,

@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 
 import { ApiError } from "@senly/errors";
-import { Currency } from "@senly/shared";
+import { CollectionMethod, Currency } from "@senly/shared";
 import type { Job } from "bullmq";
 import { vi } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import { finalizeInvoice, payInvoice } from "@/core/api/routes/invoices/index";
 import {
 	cancelPaymentIntent,
 	confirmPaymentIntent,
@@ -127,12 +128,14 @@ export const startStkHarness = async (
 	engine: MigratedEngine,
 	label: string,
 ) => {
+	stubDarajaCollectEnv(SHORT_CODE);
+	const paymentRegistry = createTestPaymentRegistry();
 	const db: MigratedDatabase = await startMigratedDatabase(
 		engine,
 		schemaWithout([]),
+		{ paymentRegistry: () => paymentRegistry },
 	);
 	const redis: TestRedis = await createTestRedis();
-	stubDarajaCollectEnv(SHORT_CODE);
 	const queues: InternalQueues = createQueues({
 		connection: redis.connection,
 		prefix: `${label}-${engine.replace(/\W/g, "")}-${Math.trunc(process.hrtime()[1]).toString(36)}`,
@@ -163,7 +166,7 @@ export const startStkHarness = async (
 		adapter: db.adapter,
 		internalAdapter: db.internal,
 		internalQueues: queues,
-		paymentRegistry: createTestPaymentRegistry(),
+		paymentRegistry,
 		runtimeEvents: { emit: <T>(value: T) => value },
 		plugins: [],
 		pluginEvents: {},
@@ -314,6 +317,43 @@ export const startStkHarness = async (
 		});
 	};
 
+	const openInvoice = async (phone: string) => {
+		const customer = await createCustomer(phone);
+		const method = await db.internal.createPaymentMethod({
+			customer_id: customer.id,
+			payer: { type: "phone", value: phone },
+			provider: "DARAJA",
+		});
+		const draft = await db.internal.createInvoice({
+			currency: Currency.KES,
+			customer_id: customer.id,
+			collection_method: CollectionMethod.SEND_INVOICE,
+			days_until_due: 7,
+		});
+		await db.internal.createInvoiceItem({
+			invoice_id: draft.id,
+			description: "Consulting",
+			quantity: 1,
+			unit_amount: AMOUNT,
+			currency: Currency.KES,
+		});
+		await callRoute(finalizeInvoice(rateLimiters), {
+			method: "POST",
+			params: { id: draft.id },
+			body: {},
+			headers: { "idempotency-key": randomUUID() },
+		});
+		return { invoiceId: draft.id, methodId: method.id };
+	};
+
+	const payOpenInvoice = (invoiceId: string, methodId: string) =>
+		callRoute(payInvoice(rateLimiters), {
+			method: "POST",
+			params: { id: invoiceId },
+			body: { payment_method_id: methodId },
+			headers: { "idempotency-key": randomUUID() },
+		});
+
 	const createIntent = async (phone: string) => {
 		const customer = await createCustomer();
 		const intent = await db.internal.createPaymentIntent({
@@ -420,6 +460,8 @@ export const startStkHarness = async (
 		runStatusChecks,
 		createCustomer,
 		createIntent,
+		openInvoice,
+		payOpenInvoice,
 		confirm,
 		cancel,
 		retrieve,

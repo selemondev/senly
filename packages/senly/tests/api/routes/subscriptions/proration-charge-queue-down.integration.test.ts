@@ -12,7 +12,12 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { startSubscriptionProrationAutoCharge } from "@/core/api/routes/subscriptions/index";
+import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
+import {
+	createInactiveDarajaAdapter,
+	DARAJA_PROVIDER_ID,
+} from "@/core/providers/daraja";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	priceCreateSchema,
@@ -26,6 +31,7 @@ import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
 } from "@/test-support/inactive-payment-registry";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -249,6 +255,64 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					},
 				},
 			]);
+		});
+
+		it("stores the proration refusal attempt's payer as the router writes it while a retired M-PESA still holds payments", async () => {
+			const subscription = await seedProrationInvoice();
+			const registry = createInactivePaymentRegistry();
+			registry.registerRetired(
+				createInactiveDarajaAdapter(() =>
+					registry.refusal(DARAJA_PROVIDER_ID, "operator"),
+				),
+			);
+			const noop = () => {};
+			const context = partialFake<PaymentContext & { requestId: string }>({
+				options: { version: "2026-11-26" },
+				version: "2026-11-26",
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: createInternalAdapter(kit.adapter, {
+					instanceSecret: "pg-harness-instance-secret-0123456789abcdef",
+					paymentRegistry: () => registry,
+				}),
+				internalQueues: { payment: { add: vi.fn() } },
+				paymentRegistry: registry,
+				runtimeEvents: { emit: <T>(value: T) => value },
+				requestId: "proration-retired-test",
+				plugins: [],
+				pluginEvents: {},
+				logger: { info: noop, warn: noop, error: noop },
+			});
+
+			const refusal = await inactiveRefusal(() =>
+				startSubscriptionProrationAutoCharge(
+					{ context },
+					subscription.id,
+					new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+				),
+			);
+			const { rows } = await kit.pool.query<{
+				payer_identifier: string | null;
+				phone_number: string | null;
+			}>(
+				"select a.payer_identifier, c.phone_number from invoices i join payment_intents pi on pi.id = i.payment_intent_id join payment_attempts a on a.id = pi.latest_attempt_id join customers c on c.id = i.customer_id where i.subscription_id = $1 and i.description = 'Proration adjustment'",
+				[stripPrefix(subscription.id)],
+			);
+
+			expect({
+				code: refusal?.code,
+				attempts: rows.length,
+				payer: rows[0]?.payer_identifier,
+				isCustomerPhoneWithoutPlus:
+					`+${rows[0]?.payer_identifier}` === rows[0]?.phone_number,
+			}).toEqual({
+				code: "PAYMENT_METHOD_INACTIVE",
+				attempts: 1,
+				payer: expect.stringMatching(/^2547\d{8}$/),
+				isCustomerPhoneWithoutPlus: true,
+			});
 		});
 
 		it("keeps an intent PROCESSING when a worker claimed its prompt before the enqueue call failed", async () => {
