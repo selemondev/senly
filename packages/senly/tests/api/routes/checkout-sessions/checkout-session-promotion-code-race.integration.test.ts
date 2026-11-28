@@ -1,4 +1,4 @@
-import { CheckoutSessionStatus, Product } from "@senly/shared";
+import { CheckoutSessionStatus, Currency, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -55,6 +55,7 @@ describe.skipIf(skip !== null)(
 			const price = await created<{ id: string }>("/prices", {
 				product_id: product.id,
 				unit_amount: UNIT_AMOUNT,
+				currency: Currency.KES,
 				type: "RECURRING",
 				billing_interval: "MONTH",
 				billing_interval_count: 1,
@@ -63,7 +64,8 @@ describe.skipIf(skip !== null)(
 			const discount = await created<{ id: string }>("/discounts", {
 				code,
 				type: "FIXED_AMOUNT",
-				value: DISCOUNT_VALUE,
+				amount_off: DISCOUNT_VALUE,
+				currency: Currency.KES,
 				duration: "FOREVER",
 				minimum_amount: 0,
 				maximum_discount_amount: 0,

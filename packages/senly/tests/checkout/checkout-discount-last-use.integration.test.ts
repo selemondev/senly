@@ -237,7 +237,7 @@ describeLive.each(DIALECTS)(
 				discountCreateRequestSchema.parse({
 					code: `LAUNCH${seq}`,
 					type: Discount.PERCENTAGE,
-					value: percent,
+					percent_off: percent,
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 					max_uses: 1,
