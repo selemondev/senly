@@ -6,7 +6,6 @@ export const toUnix = (d: Date | null) =>
 export const PREFIXES = {
 	customers: "cus",
 	customer_balance_transactions: "cbt",
-	customer_portal_sessions: "cps",
 	credit_notes: "cn",
 	agent_identities: "agi",
 	agent_authorization_policies: "agp",
@@ -49,7 +48,6 @@ export const PREFIXES = {
 	benefit_grants: "bgr",
 	benefit_fulfillments: "bfl",
 	benefit_oauth_links: "bol",
-	benefit_portal_sessions: "bps",
 	benefit_files: "bfi",
 	license_keys: "lk",
 	license_key_activations: "lka",
@@ -65,7 +63,23 @@ export const PREFIXES = {
 	x402_payments: "x402",
 } as const;
 
-const PREFIX_VALUES: ReadonlySet<string> = new Set(Object.values(PREFIXES));
+export const PORTAL_SESSION_PREFIXES = {
+	billing: "cps",
+	benefits: "bps",
+} as const;
+
+export type PortalSessionKind = keyof typeof PORTAL_SESSION_PREFIXES;
+
+export type PublicIdPrefix =
+	| (typeof PREFIXES)[keyof typeof PREFIXES]
+	| (typeof PORTAL_SESSION_PREFIXES)[PortalSessionKind];
+
+export const PUBLIC_ID_PREFIXES: readonly PublicIdPrefix[] = [
+	...Object.values(PREFIXES),
+	...Object.values(PORTAL_SESSION_PREFIXES),
+];
+
+const PREFIX_VALUES: ReadonlySet<string> = new Set(PUBLIC_ID_PREFIXES);
 export const UUID_RE =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const POSITIVE_INTEGER_RE = /^[1-9]\d*$/;
@@ -122,8 +136,13 @@ export const stripWhereIds = (model: string, where: Where[]): Where[] => {
 		return w;
 	}) as Where[];
 };
-export const addPrefix = (model: keyof typeof PREFIXES, id: string): string => {
-	const prefix = PREFIXES[model];
-	if (id.startsWith(`${prefix}_`)) return id;
-	return `${prefix}_${id}`;
-};
+const withPrefix = (prefix: PublicIdPrefix, id: string): string =>
+	id.startsWith(`${prefix}_`) ? id : `${prefix}_${id}`;
+
+export const addPrefix = (model: keyof typeof PREFIXES, id: string): string =>
+	withPrefix(PREFIXES[model], id);
+
+export const addPortalSessionPrefix = (
+	kind: PortalSessionKind,
+	id: string,
+): string => withPrefix(PORTAL_SESSION_PREFIXES[kind], id);
