@@ -1997,3 +1997,22 @@
 	justify-content: space-between;
 	gap: 8px;
 }
+
+.reconciliation {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.reconciliation__summary {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+	gap: 16px;
+}
+
+.reconciliation__cell {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+}
