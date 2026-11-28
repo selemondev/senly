@@ -923,6 +923,8 @@ export const walletFlowMachine = setup({
 							assetId: requireValue(context.asset, "asset").assetId,
 							to: attempt.address,
 							amount: attempt.remaining,
+							decimals: attempt.decimals,
+							paymentUri: attempt.paymentUri,
 						},
 					};
 				},

@@ -6,6 +6,7 @@ import { defineConfig } from "vite";
 const WALLET_SUBPATHS = [
 	"@senly/billing-core/wallets/evm",
 	"@senly/billing-core/wallets/walletconnect",
+	"@senly/billing-core/wallets/solana",
 ];
 
 export default defineConfig({
@@ -22,6 +23,9 @@ export default defineConfig({
 				),
 				"wallets/walletconnect": fileURLToPath(
 					new URL("./src/wallets/walletconnect.ts", import.meta.url),
+				),
+				"wallets/solana": fileURLToPath(
+					new URL("./src/wallets/solana.ts", import.meta.url),
 				),
 			},
 			formats: ["es"],

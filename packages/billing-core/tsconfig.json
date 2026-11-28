@@ -4,7 +4,10 @@
     "./src",
     "./tests",
     "../senly/tests/support/docker-container.ts",
-    "../senly/tests/support/evm/anvil-harness.ts"
+    "../senly/tests/support/evm/anvil-harness.ts",
+    "../senly/tests/support/solana/validator-harness.ts",
+    "../senly/src/providers/stablecoins/solana/local.ts",
+    "../senly/src/providers/stablecoins/solana/address.ts"
   ],
   "compilerOptions": {
     "rootDir": "../.."

@@ -53,6 +53,9 @@ export type WalletSendInput = {
 	assetId: string;
 	to: string;
 	amount: string;
+	decimals: number;
+	/** The attempt's payment URI; a Solana Pay URI carries the attempt's reference key. */
+	paymentUri: string | null;
 };
 
 export type WalletSendResult = {
@@ -145,7 +148,9 @@ export type WalletConnectRequestParam = Readonly<Record<string, string>>;
 export type WalletConnectRequest = {
 	chain: string;
 	method: string;
-	params: readonly WalletConnectRequestParam[];
+	params: WalletConnectRequestParam | readonly WalletConnectRequestParam[];
+	/** The field of an object answer that holds the transaction id; a string answer is the id itself. */
+	resultField?: string;
 };
 
 export type WalletConnectSessionEvent =

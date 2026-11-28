@@ -6,5 +6,9 @@
   "wallets/walletconnect": {
     "minified": 483425,
     "gzipped": 147652
+  },
+  "wallets/solana": {
+    "minified": 275219,
+    "gzipped": 88099
   }
 }

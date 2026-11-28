@@ -96,7 +96,7 @@ function simulatedWalletConnectOnAnvil(
 				disconnect: () => session.disconnect(),
 				request(request: WalletConnectRequest) {
 					log.walletConnectRequests.push(request.method);
-					return send(request.method, request.params);
+					return send(request.method, [request.params].flat());
 				},
 			};
 		},
