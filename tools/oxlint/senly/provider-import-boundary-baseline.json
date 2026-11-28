@@ -87,7 +87,8 @@
   "providers/catalog.ts": [
     "providers/daraja/twin",
     "providers/stablecoins/catalog",
-    "providers/stablecoins/evm/twin"
+    "providers/stablecoins/evm/twin",
+    "providers/stablecoins/solana/twin"
   ],
   "providers/daraja/process.ts": ["db/utils", "queue/queues/jobs"],
   "providers/daraja/simulator/deliver.ts": ["db/utils"],
