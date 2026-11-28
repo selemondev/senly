@@ -159,7 +159,7 @@ const exchange: X402FacilitatorRequest = {
 			extra: { name: "USD Coin", version: "2" },
 		},
 		payload: {
-			signature: "0xsig",
+			signature: `0x${"cd".repeat(65)}`,
 			authorization: {
 				from: "0x2222222222222222222222222222222222222222",
 				to: RECEIVING_ADDRESS,
@@ -507,6 +507,104 @@ describe("x402 facilitator client (#1608)", () => {
 		});
 		expect(JSON.stringify(settled)).not.toContain(FACILITATOR_PATH);
 	});
+
+	it.each([
+		[
+			"a payload whose authorization pays another address",
+			{
+				...exchange,
+				paymentPayload: {
+					...exchange.paymentPayload,
+					payload: {
+						...exchange.paymentPayload.payload,
+						authorization: {
+							...exchange.paymentPayload.payload.authorization,
+							to: "0x3333333333333333333333333333333333333333",
+						},
+					},
+				},
+			},
+		],
+		[
+			"a payload whose value differs from the price",
+			{
+				...exchange,
+				paymentPayload: {
+					...exchange.paymentPayload,
+					payload: {
+						...exchange.paymentPayload.payload,
+						authorization: {
+							...exchange.paymentPayload.payload.authorization,
+							value: "1",
+						},
+					},
+				},
+			},
+		],
+		[
+			"a payload with a malformed nonce",
+			{
+				...exchange,
+				paymentPayload: {
+					...exchange.paymentPayload,
+					payload: {
+						...exchange.paymentPayload.payload,
+						authorization: {
+							...exchange.paymentPayload.payload.authorization,
+							nonce: "0x01",
+						},
+					},
+				},
+			},
+		],
+		[
+			"a payload with a malformed signature",
+			{
+				...exchange,
+				paymentPayload: {
+					...exchange.paymentPayload,
+					payload: {
+						...exchange.paymentPayload.payload,
+						signature: "0xsig",
+					},
+				},
+			},
+		],
+	] as const)(
+		"refuses %s before any request, so the breaker never counts it",
+		async (_label, request) => {
+			let calls = 0;
+			const { facilitator, lines } = facilitatorFor(
+				settingsFor(`https://facilitator.example.com${FACILITATOR_PATH}`),
+				{
+					fetch: async () => {
+						calls += 1;
+						return Response.json({ isValid: true });
+					},
+				},
+			);
+
+			for (let attempt = 0; attempt < 6; attempt += 1) {
+				await expect(facilitator.verify(request)).resolves.toEqual({
+					ok: false,
+					failure: { kind: "invalid_request", status: null },
+				});
+				await expect(facilitator.settle(request)).resolves.toEqual({
+					ok: false,
+					failure: { kind: "invalid_request", status: null },
+				});
+			}
+			expect(calls).toBe(0);
+			expect(facilitator.breaker.opened).toBe(false);
+			await expect(facilitator.verify(exchange)).resolves.toEqual({
+				ok: true,
+				value: { isValid: true, invalidReason: null, payer: null },
+			});
+			expect(JSON.stringify(lines)).not.toContain(
+				request.paymentPayload.payload.signature,
+			);
+		},
+	);
 });
 
 const abiString = (value: string): HexString => {

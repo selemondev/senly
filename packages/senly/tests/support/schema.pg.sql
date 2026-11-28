@@ -124,6 +124,8 @@ create type "operator_approval_status" as enum ('pending', 'approved', 'canceled
 
 create type "operator_approval_kind" as enum ('second_actor', 'timed_self');
 
+create type "x402_payment_status" as enum ('VERIFIED', 'CLAIMED', 'SETTLING', 'DELIVERED', 'UNCONFIRMED', 'UNDELIVERED', 'VOIDED', 'DELIVERY_LOST');
+
 create table "customers" (
   "id" uuid not null primary key,
   "payment_method_id" text collate pg_catalog.ucs_basic,
@@ -2510,6 +2512,47 @@ create index "vat_bad_debt_reliefs_invoice_idx" on "vat_bad_debt_reliefs" ("invo
 
 create unique index "vat_bad_debt_reliefs_idempotency_key_idx" on "vat_bad_debt_reliefs" ("idempotency_key");
 
+create table "x402_payments" (
+  "id" uuid not null primary key,
+  "payment_intent_id" uuid not null,
+  "attempt_id" uuid not null,
+  "network" varchar(64) collate pg_catalog.ucs_basic not null,
+  "asset_id" varchar(128) collate pg_catalog.ucs_basic not null,
+  "payer" varchar(128) collate pg_catalog.ucs_basic not null,
+  "nonce" varchar(66) collate pg_catalog.ucs_basic not null,
+  "resource_url" text collate pg_catalog.ucs_basic not null,
+  "resource_url_hash" varchar(64) collate pg_catalog.ucs_basic not null,
+  "method" varchar(16) collate pg_catalog.ucs_basic not null,
+  "payment_identifier" varchar(128) collate pg_catalog.ucs_basic,
+  "request_fingerprint" varchar(64) collate pg_catalog.ucs_basic not null,
+  "facilitator_transaction" varchar(128) collate pg_catalog.ucs_basic,
+  "status" "x402_payment_status" not null default 'VERIFIED',
+  "send_status" "provider_request_status" not null default 'not_sent',
+  "claimed_until" timestamp(6) with time zone,
+  "delivered_at" timestamp(6) with time zone,
+  "kept_at" timestamp(6) with time zone,
+  "customer_id" uuid,
+  "agent_identity_id" uuid,
+  "authorization_policy_id" uuid,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "senly_domain_f3accd77" check ("claimed_until" is null or (isfinite("claimed_until") and "claimed_until" >= '1000-01-01 00:00:00.000000+00' and "claimed_until" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_dd447e63" check ("delivered_at" is null or (isfinite("delivered_at") and "delivered_at" >= '1000-01-01 00:00:00.000000+00' and "delivered_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_de53d599" check ("kept_at" is null or (isfinite("kept_at") and "kept_at" >= '1000-01-01 00:00:00.000000+00' and "kept_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_368299ff" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_6cdfbee2" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "x402_payments_intent_idx" on "x402_payments" ("payment_intent_id");
+
+create index "x402_payments_status_idx" on "x402_payments" ("status", "created_at");
+
+create unique index "x402_payments_authorization_key" on "x402_payments" ("network", "asset_id", "payer", "nonce");
+
+create unique index "x402_payments_identifier_key" on "x402_payments" ("resource_url_hash", "payment_identifier") where "payment_identifier" is not null;
+
+create unique index "x402_payments_attempt_key" on "x402_payments" ("attempt_id");
+
 alter table "customers" add constraint "customers_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
 alter table "customer_balances" add constraint "customer_balances_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
@@ -2836,6 +2879,16 @@ alter table "refund_parties" add constraint "refund_parties_refund_id_fk" foreig
 
 alter table "vat_bad_debt_reliefs" add constraint "vat_bad_debt_reliefs_invoice_id_fk" foreign key ("invoice_id") references "invoices" ("id") on delete restrict;
 
+alter table "x402_payments" add constraint "x402_payments_intent_fk" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
+
+alter table "x402_payments" add constraint "x402_payments_attempt_fk" foreign key ("attempt_id") references "payment_attempts" ("id") on delete restrict;
+
+alter table "x402_payments" add constraint "x402_payments_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete set null;
+
+alter table "x402_payments" add constraint "x402_payments_agent_identity_fk" foreign key ("agent_identity_id") references "agent_identities" ("id") on delete set null;
+
+alter table "x402_payments" add constraint "x402_payments_authorization_policy_fk" foreign key ("authorization_policy_id") references "agent_authorization_policies" ("id") on delete set null;
+
 create table if not exists "senly_tables" ("table_name" varchar(64) not null, "owner" varchar(128) not null, primary key ("table_name"));
 
 insert into "senly_tables" ("table_name", "owner") values ('customers', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
@@ -3017,3 +3070,5 @@ insert into "senly_tables" ("table_name", "owner") values ('provider_network_hea
 insert into "senly_tables" ("table_name", "owner") values ('refund_parties', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('vat_bad_debt_reliefs', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
+
+insert into "senly_tables" ("table_name", "owner") values ('x402_payments', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";

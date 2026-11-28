@@ -49,6 +49,66 @@ export interface X402FacilitatorRequest {
 	readonly paymentRequirements: X402PaymentRequirements;
 }
 
+const accountAddress = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
+const baseUnits = z.string().regex(/^[1-9][0-9]{0,77}$/);
+const unixSeconds = z.string().regex(/^[0-9]{1,20}$/);
+
+const requirementsSchema = z.strictObject({
+	scheme: z.literal("exact"),
+	network: z.string().min(1).max(64),
+	amount: baseUnits,
+	asset: accountAddress,
+	payTo: accountAddress,
+	maxTimeoutSeconds: z.number().int().positive(),
+	extra: z.strictObject({
+		name: z.string().min(1).max(64),
+		version: z.string().min(1).max(16),
+	}),
+});
+
+const sameAddress = (left: string, right: string) =>
+	left.toLowerCase() === right.toLowerCase();
+
+const requestSchema = z
+	.strictObject({
+		paymentRequirements: requirementsSchema,
+		paymentPayload: z.strictObject({
+			x402Version: z.literal(X402_VERSION),
+			resource: z
+				.strictObject({
+					url: z.string().min(1),
+					description: z.string().optional(),
+					mimeType: z.string().optional(),
+				})
+				.optional(),
+			accepted: requirementsSchema,
+			payload: z.strictObject({
+				signature: z.string().regex(/^0x(?:[0-9a-fA-F]{2}){65,4096}$/),
+				authorization: z.strictObject({
+					from: accountAddress,
+					to: accountAddress,
+					value: baseUnits,
+					validAfter: unixSeconds,
+					validBefore: unixSeconds,
+					nonce: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+				}),
+			}),
+		}),
+	})
+	.refine(({ paymentRequirements: required, paymentPayload }) => {
+		const { accepted } = paymentPayload;
+		const { authorization } = paymentPayload.payload;
+		return (
+			accepted.network === required.network &&
+			accepted.amount === required.amount &&
+			sameAddress(accepted.asset, required.asset) &&
+			sameAddress(accepted.payTo, required.payTo) &&
+			sameAddress(authorization.to, required.payTo) &&
+			authorization.value === required.amount &&
+			BigInt(authorization.validAfter) < BigInt(authorization.validBefore)
+		);
+	});
+
 const supportedSchema = z.object({
 	kinds: z.array(
 		z.looseObject({
@@ -102,7 +162,8 @@ export type X402FacilitatorFailure = {
 		| "redirected"
 		| "server_error"
 		| "bad_response"
-		| "circuit_open";
+		| "circuit_open"
+		| "invalid_request";
 	readonly status: number | null;
 };
 
@@ -301,12 +362,19 @@ export const createX402Facilitator = (input: {
 		return { ok: true, value: outcome.value };
 	};
 
-	const exchange = (request: X402FacilitatorRequest) =>
-		JSON.stringify({
-			x402Version: X402_VERSION,
-			paymentPayload: request.paymentPayload,
-			paymentRequirements: request.paymentRequirements,
-		});
+	const exchange = (request: X402FacilitatorRequest): string | null =>
+		requestSchema.safeParse(request).success
+			? JSON.stringify({
+					x402Version: X402_VERSION,
+					paymentPayload: request.paymentPayload,
+					paymentRequirements: request.paymentRequirements,
+				})
+			: null;
+
+	const invalidRequest = {
+		ok: false,
+		failure: { kind: "invalid_request", status: null },
+	} as const;
 
 	return {
 		origin: settings.origin,
@@ -336,10 +404,12 @@ export const createX402Facilitator = (input: {
 				},
 				signal,
 			),
-		verify: (body, signal) =>
-			call(
+		verify: async (request, signal) => {
+			const body = exchange(request);
+			if (body === null) return invalidRequest;
+			return call(
 				"/verify",
-				exchange(body),
+				body,
 				X402_VERIFY_TIMEOUT_MS,
 				(_status, json) => {
 					if (!json.ok) return null;
@@ -353,11 +423,14 @@ export const createX402Facilitator = (input: {
 						: null;
 				},
 				signal,
-			),
-		settle: (body, signal) =>
-			call(
+			);
+		},
+		settle: async (request, signal) => {
+			const body = exchange(request);
+			if (body === null) return invalidRequest;
+			return call(
 				"/settle",
-				exchange(body),
+				body,
 				X402_SETTLE_TIMEOUT_MS,
 				(_status, json) => {
 					if (!json.ok) return null;
@@ -374,7 +447,8 @@ export const createX402Facilitator = (input: {
 						: null;
 				},
 				signal,
-			),
+			);
+		},
 		shutdown: () => breaker.shutdown(),
 	};
 };

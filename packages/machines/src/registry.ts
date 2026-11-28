@@ -25,6 +25,7 @@ import { subscriptionScheduleLifecycle } from "./subscription_schedule/subscript
 import { testClockLifecycle } from "./test_clock/test_clock.transition.machine";
 import { transactionLifecycle } from "./transaction/transaction.transition.machine";
 import { webhookDeliveryLifecycle } from "./webhook_delivery/webhook_delivery.transition.machine";
+import { x402PaymentLifecycle } from "./x402_payment/x402_payment.transition.machine";
 
 /** Every lifecycle of a public API resource, keyed by resource; each lifecycle's `name` is its public label. */
 export const lifecycles = {
@@ -59,4 +60,5 @@ export const internalLifecycles = {
 	provider_request: providerRequestLifecycle,
 	provider_watch_cursor: providerWatchCursorLifecycle,
 	refund_transfer: refundTransferLifecycle,
+	x402_payment: x402PaymentLifecycle,
 } as const;
