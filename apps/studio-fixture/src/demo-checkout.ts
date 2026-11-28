@@ -365,14 +365,17 @@ if (import.meta.main) {
 		},
 		checkoutSessions: {
 			create: async (input) => {
-				const created = await senly.checkout.sessions.create({
-					mode: shared.CheckoutSessionMode.PAYMENT,
-					customer_email: input.customer_email,
-					customer_name: input.customer_name,
-					line_items: [...input.line_items],
-					success_url: input.success_url,
-					cancel_url: input.cancel_url,
-				});
+				const created = await senly.checkout.sessions.create(
+					{
+						mode: shared.CheckoutSessionMode.PAYMENT,
+						customer_email: input.customer_email,
+						customer_name: input.customer_name,
+						line_items: [...input.line_items],
+						success_url: input.success_url,
+						cancel_url: input.cancel_url,
+					},
+					{ idempotencyKey: crypto.randomUUID() },
+				);
 				return {
 					id: created.id,
 					public_token: created.public_token ?? null,

@@ -21,5 +21,13 @@
       ]
     }
   },
-  "include": ["src", "e2e", "scripts", "e2e.config.ts", "vite.config.ts"]
+  "include": [
+    "src",
+    "e2e",
+    "e2e-server",
+    "scripts",
+    "e2e.config.ts",
+    "e2e.server.config.ts",
+    "vite.config.ts"
+  ]
 }
