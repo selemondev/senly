@@ -10,6 +10,8 @@ import { DARAJA_PROVIDER_ID } from "./provider-id";
 import type { C2BRegisterUrlsResponse } from "./types";
 import { configuredDarajaShortCode, resolveC2BUrls } from "./utils";
 
+export { DARAJA_PROVIDER_ID };
+
 /** Thrown when the app has no public https address to register. */
 export class PaybillUrlError extends Error {
 	constructor(message: string) {
@@ -29,6 +31,7 @@ export type PaybillRegistration = {
 	status: "registered" | "already_registered";
 	short_code: string;
 	response_type: PaybillResponseType;
+	base_url: string;
 	confirmation_url: string;
 	validation_url: string;
 	response_code: string | null;
@@ -48,13 +51,17 @@ type RegisterClient = {
 
 const DEFAULT_BASE_PATH = "/api/billing";
 
-const publicHttpsBase = (options: PaybillAddressOptions) => {
-	const base = getBaseURL(
+/** The app address the paybill URLs are built from: `baseURL` and `basePath`, or `SENLY_URL`; `null` when neither is set. */
+export const paybillBaseURL = (options: PaybillAddressOptions): string | null =>
+	getBaseURL(
 		options.baseURL || baseURLFromEnvironment(providerEnvironment()),
 		options.basePath || DEFAULT_BASE_PATH,
 		undefined,
 		false,
-	);
+	) ?? null;
+
+const publicHttpsBase = (options: PaybillAddressOptions) => {
+	const base = paybillBaseURL(options);
 	if (!base) {
 		throw new PaybillUrlError(
 			"Paybill registration needs the app's public address. Set baseURL in createSenly or SENLY_URL in the environment, such as https://shop.example.co.ke.",
@@ -80,7 +87,8 @@ export const registerPaybillUrls = async (input: {
 	responseType: PaybillResponseType;
 	client?: RegisterClient;
 }): Promise<PaybillRegistration> => {
-	const urls = resolveC2BUrls(publicHttpsBase(input.options));
+	const base = publicHttpsBase(input.options);
+	const urls = resolveC2BUrls(base);
 	if (!input.client) {
 		const registry = new ProviderRegistry(
 			await inspectProviders({ baseURL: input.options.baseURL ?? null }),
@@ -99,6 +107,7 @@ export const registerPaybillUrls = async (input: {
 	const registration = {
 		short_code: configuredDarajaShortCode(),
 		response_type: input.responseType,
+		base_url: base,
 		confirmation_url: urls.confirmation_url,
 		validation_url: urls.validation_url,
 	};

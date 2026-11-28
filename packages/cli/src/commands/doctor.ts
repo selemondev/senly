@@ -22,6 +22,7 @@ import {
 	refuseLossyDecimals,
 	type SenlyOptions,
 } from "@senly/core";
+import { DARAJA_PROVIDER_ID, paybillBaseURL } from "@senly/core/daraja";
 import {
 	OptionalPackageMissingError,
 	SenlyEnvEncryptedError,
@@ -89,6 +90,10 @@ import { detectRedis } from "./init/detect-stack";
 import { readDependencies } from "./init/plan";
 import { REDIS_LABELS, type RedisId } from "./init/stack";
 import { countChanges } from "./migration";
+import {
+	readPaybillRegistration,
+	type StoredPaybillRegistration,
+} from "./paybill-registration";
 
 export type CheckStatus = "pass" | "warn" | "fail" | "skip";
 
@@ -108,6 +113,7 @@ export const CHECK_IDS = [
 	"sharedEndpoints",
 	"instanceMode",
 	"providerReport",
+	"paybillUrls",
 	"localChains",
 	"receipts",
 	"goLive",
@@ -203,6 +209,7 @@ const TITLES = {
 	sharedEndpoints: "Shared endpoint secrets",
 	instanceMode: "Instance mode",
 	providerReport: "Providers",
+	paybillUrls: "Paybill URLs",
 	localChains: "Local chains",
 	receipts: "Receipts",
 	goLive: "Go live",
@@ -828,6 +835,58 @@ export const checkInstanceMode = (
 			}),
 		],
 	};
+};
+
+export const checkPaybillUrls = (input: {
+	report: ProvidersReport | null;
+	shortCode: string | null;
+	baseURL: string | null;
+	stored: StoredPaybillRegistration | null | undefined;
+}): Check => {
+	if (input.report === null) {
+		return skipped(
+			"paybillUrls",
+			"the provider env values couldn't be read",
+			`fix the providerReport check, then rerun ${rerun()}`,
+		);
+	}
+	const daraja = input.report.providers.find(
+		(provider) => provider.adapterId === DARAJA_PROVIDER_ID,
+	);
+	if (daraja?.status !== "active") {
+		return pass("paybillUrls", "M-PESA isn't active");
+	}
+	if (input.stored === undefined) {
+		return skipped(
+			"paybillUrls",
+			"the database or schema check didn't pass",
+			`fix the database and schema checks, then rerun ${rerun()}`,
+		);
+	}
+	const registerUrls = cli("paybill", "register-urls");
+	if (input.stored === null || input.stored.shortCode !== input.shortCode) {
+		return {
+			id: "paybillUrls",
+			status: "warn",
+			message: `paybill register-urls has never run for short code ${input.shortCode ?? "(unset)"}`,
+			detail:
+				"M-PESA sends paybill payments only to the URLs registered for the short code.",
+			fix: registerUrls,
+		};
+	}
+	if (input.stored.baseURL !== input.baseURL) {
+		return {
+			id: "paybillUrls",
+			status: "warn",
+			message: `The paybill URLs were registered for ${input.stored.baseURL ?? "an unknown address"}, and the app's address is now ${input.baseURL ?? "unset"}`,
+			detail: "M-PESA still sends paybill payments to the old URLs.",
+			fix: registerUrls,
+		};
+	}
+	return pass(
+		"paybillUrls",
+		`Registered for ${input.baseURL} on ${input.stored.recordedAt.toISOString().slice(0, 10)}`,
+	);
 };
 
 const readInstanceMode = async (
@@ -2263,6 +2322,7 @@ interface DatabaseChecks {
 	unhealthyNetworks: StoredNetworkHealthRow[];
 	watchCursors: StoredWatchCursorRow[];
 	goLiveRows: GoLiveRows | null;
+	paybillRegistration: StoredPaybillRegistration | null | undefined;
 }
 
 const checkDatabase = async (
@@ -2284,6 +2344,7 @@ const checkDatabase = async (
 			unhealthyNetworks: [],
 			watchCursors: [],
 			goLiveRows: null,
+			paybillRegistration: undefined,
 			checks: [
 				{
 					id: "database",
@@ -2346,6 +2407,7 @@ const checkDatabase = async (
 			unhealthyNetworks: [],
 			watchCursors: [],
 			goLiveRows: null,
+			paybillRegistration: undefined,
 			checks: [
 				withTarget(
 					{
@@ -2414,6 +2476,9 @@ const checkDatabase = async (
 	);
 	const watchCursors = await readWatchCursors(database).catch(() => []);
 	const goLiveRows = await readGoLiveRows(database).catch(() => null);
+	const paybillRegistration = await readPaybillRegistration(database).catch(
+		() => undefined,
+	);
 	const schemaFix = `fix the schema check, then rerun ${rerun()}`;
 	const schemaBehind: [Check, Check, Check, Check] = [
 		skipped("endpointSecrets", "the schema isn't up to date", schemaFix),
@@ -2434,6 +2499,7 @@ const checkDatabase = async (
 				unhealthyNetworks,
 				watchCursors,
 				goLiveRows,
+				paybillRegistration,
 				checks: [
 					reached,
 					decimals,
@@ -2465,6 +2531,7 @@ const checkDatabase = async (
 			unhealthyNetworks,
 			watchCursors,
 			goLiveRows,
+			paybillRegistration,
 			checks: [
 				reached,
 				decimals,
@@ -2484,6 +2551,7 @@ const checkDatabase = async (
 			unhealthyNetworks,
 			watchCursors,
 			goLiveRows,
+			paybillRegistration,
 			checks: [
 				reached,
 				decimals,
@@ -2672,6 +2740,7 @@ export const runChecks = async (opts: {
 			skipped("sharedEndpoints", "the config didn't load", fix),
 			skipped("instanceMode", "the config didn't load", fix),
 			skipped("providerReport", "the config didn't load", fix),
+			skipped("paybillUrls", "the config didn't load", fix),
 			skipped("localChains", "the config didn't load", fix),
 			skipped("receipts", "the config didn't load", fix),
 			skipped("goLive", "the config didn't load", fix),
@@ -2698,6 +2767,7 @@ export const runChecks = async (opts: {
 		unhealthyNetworks,
 		watchCursors,
 		goLiveRows,
+		paybillRegistration,
 	} = await checkDatabase(config, shown, instanceSecret(env, config), deps);
 	const { report, check: providerReport } = await providers(
 		storedMode ?? null,
@@ -2763,6 +2833,15 @@ export const runChecks = async (opts: {
 				)
 			: checkInstanceMode(storedMode, report),
 		providerReport,
+		checkPaybillUrls({
+			report,
+			shortCode: env.DARAJA_BUSINESS_SHORT_CODE?.trim() || null,
+			baseURL: paybillBaseURL({
+				baseURL: config.instance.options.baseURL,
+				basePath: config.instance.options.basePath,
+			}),
+			stored: paybillRegistration,
+		}),
 		localChains,
 		receipts,
 		goLive,
