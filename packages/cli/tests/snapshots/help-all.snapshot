@@ -502,6 +502,7 @@
                     "envFiles",
                     "config",
                     "secret",
+                    "walletConnect",
                     "packages",
                     "database",
                     "decimals",
@@ -514,6 +515,7 @@
                     "providerReport",
                     "localChains",
                     "receipts",
+                    "goLive",
                     "vatBasis",
                     "tunnel",
                     "route"
@@ -2848,7 +2850,7 @@
       "path": [
         "dev"
       ],
-      "summary": "Run a local EVM chain and pay local attempts",
+      "summary": "Run local EVM and Solana chains and pay local attempts",
       "group": "Test payments",
       "aliases": [],
       "usage": "dev [command] [options]",
@@ -2863,7 +2865,18 @@
           "negatable": false,
           "negated": false,
           "required": false,
-          "summary": "Host interface for anvil (default 127.0.0.1)"
+          "summary": "Host interface for both chains (default 127.0.0.1)"
+        },
+        {
+          "name": "only",
+          "short": null,
+          "type": "string",
+          "hint": "<CHAIN>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Start only one chain: evm or solana"
         },
         {
           "name": "port",
@@ -2885,84 +2898,168 @@
           "negatable": false,
           "negated": false,
           "required": false,
-          "summary": "Wipe saved .senly/dev chain state before starting anvil"
+          "summary": "Wipe saved .senly/dev chain state before starting"
+        },
+        {
+          "name": "solana-port",
+          "short": null,
+          "type": "string",
+          "hint": "<PORT>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "RPC port for solana-test-validator (default 8899)"
         }
       ],
       "commands": [
         {
           "name": "fund",
-          "summary": "Mint local test USDC to an EVM address",
+          "summary": "Mint local test USDC to an EVM or Solana address",
           "aliases": []
         },
         {
           "name": "pay",
-          "summary": "Send a local EVM test USDC transfer for a payment attempt",
+          "summary": "Send a local test USDC transfer for a payment attempt",
           "aliases": []
         }
       ],
       "examples": [
         "npx @senly/cli dev",
+        "npx @senly/cli dev --only solana",
         "npx @senly/cli dev --reset",
         "npx @senly/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "npx @senly/cli dev fund 6gb8RfLNmBn3dqKPJYS1mAFhgzVmsJLkTXXgGKH4n5aD",
         "npx @senly/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001"
       ],
       "notes": [
-        "Runs anvil from PATH in the foreground; never downloads binaries, uses Docker, or writes .env.",
-        "State persists in .senly/dev; pass --reset to start from a clean chain."
+        "Runs anvil and solana-test-validator from PATH in the foreground; never downloads binaries, uses Docker, or writes .env.",
+        "A missing binary skips its chain with its install page; the other chain still starts.",
+        "State persists in .senly/dev; pass --reset to start from clean chains."
       ],
       "result": {
         "type": "object",
         "properties": {
-          "rpcUrl": {
-            "type": "string",
-            "description": "Local EVM RPC URL"
+          "evm": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "rpcUrl": {
+                    "type": "string",
+                    "description": "Local EVM RPC URL"
+                  },
+                  "chainId": {
+                    "type": "integer",
+                    "description": "EVM chain ID"
+                  },
+                  "network": {
+                    "type": "string",
+                    "description": "Network ID"
+                  },
+                  "tokenAddress": {
+                    "type": "string",
+                    "description": "Test USDC contract address"
+                  },
+                  "merchantAddress": {
+                    "type": "string",
+                    "description": "Default merchant receiving address"
+                  },
+                  "buyerAccounts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Deterministic funded buyer accounts"
+                  },
+                  "stateDir": {
+                    "type": "string",
+                    "description": "Directory storing local chain state"
+                  },
+                  "reset": {
+                    "type": "boolean",
+                    "description": "Whether .senly/dev state was wiped before start"
+                  },
+                  "installed": {
+                    "type": "boolean",
+                    "description": "Whether test USDC was freshly installed"
+                  }
+                },
+                "required": [
+                  "rpcUrl",
+                  "chainId",
+                  "network",
+                  "tokenAddress",
+                  "merchantAddress",
+                  "buyerAccounts",
+                  "stateDir",
+                  "reset",
+                  "installed"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "chainId": {
-            "type": "integer",
-            "description": "EVM chain ID"
-          },
-          "network": {
-            "type": "string",
-            "description": "Network ID"
-          },
-          "tokenAddress": {
-            "type": "string",
-            "description": "Test USDC contract address"
-          },
-          "merchantAddress": {
-            "type": "string",
-            "description": "Default merchant receiving address"
-          },
-          "buyerAccounts": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Deterministic funded buyer accounts"
-          },
-          "stateDir": {
-            "type": "string",
-            "description": "Directory storing local chain state"
-          },
-          "reset": {
-            "type": "boolean",
-            "description": "Whether .senly/dev state was wiped before start"
-          },
-          "installed": {
-            "type": "boolean",
-            "description": "Whether test USDC was freshly installed"
+          "solana": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "rpcUrl": {
+                    "type": "string",
+                    "description": "Local Solana RPC URL"
+                  },
+                  "network": {
+                    "type": "string",
+                    "description": "Network ID"
+                  },
+                  "mint": {
+                    "type": "string",
+                    "description": "Test USDC mint address"
+                  },
+                  "merchantAddress": {
+                    "type": "string",
+                    "description": "Default merchant receiving address"
+                  },
+                  "buyerAccounts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Deterministic funded buyer accounts"
+                  },
+                  "ledgerDir": {
+                    "type": "string",
+                    "description": "Directory storing the validator ledger"
+                  },
+                  "installed": {
+                    "type": "boolean",
+                    "description": "Whether buyers were freshly funded"
+                  }
+                },
+                "required": [
+                  "rpcUrl",
+                  "network",
+                  "mint",
+                  "merchantAddress",
+                  "buyerAccounts",
+                  "ledgerDir",
+                  "installed"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
-          "rpcUrl",
-          "chainId",
-          "network",
-          "tokenAddress",
-          "merchantAddress",
-          "buyerAccounts",
-          "stateDir",
-          "reset",
-          "installed"
+          "evm",
+          "solana"
         ],
         "additionalProperties": false
       }
@@ -2972,14 +3069,14 @@
         "dev",
         "fund"
       ],
-      "summary": "Mint local test USDC to an EVM address",
+      "summary": "Mint local test USDC to an EVM or Solana address",
       "group": null,
       "aliases": [],
       "usage": "dev fund <address> [options]",
       "arguments": [
         {
           "name": "address",
-          "summary": "Recipient EVM address (0x...)",
+          "summary": "Recipient EVM address (0x...) or Solana address",
           "required": true,
           "variadic": false
         }
@@ -3016,13 +3113,14 @@
           "negatable": false,
           "negated": false,
           "required": false,
-          "summary": "Local EVM RPC URL (default SENLY_EVM_LOCAL_RPC_URLS or http://127.0.0.1:8545)"
+          "summary": "Local RPC URL (default SENLY_EVM_LOCAL_RPC_URLS or http://127.0.0.1:8545; for a Solana address SENLY_SOLANA_LOCAL_RPC_URLS or http://127.0.0.1:8899)"
         }
       ],
       "commands": [],
       "examples": [
         "npx @senly/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-        "npx @senly/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250"
+        "npx @senly/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250",
+        "npx @senly/cli dev fund 6gb8RfLNmBn3dqKPJYS1mAFhgzVmsJLkTXXgGKH4n5aD --amount 250"
       ],
       "notes": [],
       "result": {
@@ -3030,11 +3128,11 @@
         "properties": {
           "address": {
             "type": "string",
-            "description": "Funded EVM address"
+            "description": "Funded EVM or Solana address"
           },
           "token": {
             "type": "string",
-            "description": "Local test USDC contract address"
+            "description": "Local test USDC contract or mint address"
           },
           "amountBaseUnits": {
             "type": "string",
@@ -3054,11 +3152,11 @@
           },
           "txHash": {
             "type": "string",
-            "description": "Transaction hash"
+            "description": "Transaction hash or signature"
           },
           "rpcUrl": {
             "type": "string",
-            "description": "Local EVM RPC URL"
+            "description": "Local RPC URL"
           }
         },
         "required": [
@@ -3079,7 +3177,7 @@
         "dev",
         "pay"
       ],
-      "summary": "Send a local EVM test USDC transfer for a payment attempt",
+      "summary": "Send a local test USDC transfer for a payment attempt",
       "group": null,
       "aliases": [],
       "usage": "dev pay <attempt> [options]",
@@ -3112,7 +3210,7 @@
           "negatable": false,
           "negated": false,
           "required": false,
-          "summary": "Funded buyer EVM address on anvil"
+          "summary": "Funded buyer address on anvil or the local Solana validator"
         },
         {
           "name": "rpc-url",
@@ -3123,7 +3221,7 @@
           "negatable": false,
           "negated": false,
           "required": false,
-          "summary": "Local EVM RPC URL (default SENLY_EVM_LOCAL_RPC_URLS or http://127.0.0.1:8545)"
+          "summary": "Local RPC URL (default SENLY_EVM_LOCAL_RPC_URLS or http://127.0.0.1:8545; on Local Solana SENLY_SOLANA_LOCAL_RPC_URLS or http://127.0.0.1:8899)"
         },
         {
           "name": "runtime",
@@ -3167,15 +3265,15 @@
           },
           "token": {
             "type": "string",
-            "description": "Test USDC contract address"
+            "description": "Test USDC contract or mint address"
           },
           "from": {
             "type": "string",
-            "description": "Sender buyer EVM address"
+            "description": "Sender buyer address"
           },
           "recipient": {
             "type": "string",
-            "description": "Merchant receiving EVM address"
+            "description": "Merchant receiving address"
           },
           "amountBaseUnits": {
             "type": "string",
@@ -3187,15 +3285,15 @@
           },
           "txHash": {
             "type": "string",
-            "description": "Transaction hash"
+            "description": "Transaction hash or signature"
           },
           "blockNumber": {
             "type": "string",
-            "description": "Local chain head after mining"
+            "description": "Block number or slot of the transfer"
           },
           "rpcUrl": {
             "type": "string",
-            "description": "Local EVM RPC URL"
+            "description": "Local RPC URL"
           }
         },
         "required": [
@@ -3800,6 +3898,161 @@
         },
         "required": [
           "registration"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "providers"
+      ],
+      "summary": "Manage provider receiving account pins",
+      "group": "Set up",
+      "aliases": [],
+      "usage": "providers <command> [options]",
+      "arguments": [],
+      "options": [],
+      "commands": [
+        {
+          "name": "accept-account",
+          "summary": "Accept a changed receiving account for a provider network",
+          "aliases": []
+        }
+      ],
+      "examples": [],
+      "notes": [],
+      "result": null
+    },
+    {
+      "path": [
+        "providers",
+        "accept-account"
+      ],
+      "summary": "Accept a changed receiving account for a provider network",
+      "group": null,
+      "aliases": [],
+      "usage": "providers accept-account <slug> [options]",
+      "arguments": [
+        {
+          "name": "slug",
+          "summary": "Network slug whose receiving account changed, such as base",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "name": "account",
+          "short": null,
+          "type": "string",
+          "hint": "<ADDRESS>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "New receiving account address (required with --yes for non-interactive use)"
+        },
+        {
+          "name": "actor",
+          "short": null,
+          "type": "string",
+          "hint": "<ID>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": true,
+          "summary": "Operator identifier recording the change (3-64 characters, not starting with studio:)"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "yes",
+          "short": "y",
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Accept without prompting (requires --account <ADDRESS>)"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli providers accept-account base --actor alice",
+        "npx @senly/cli providers accept-account base --actor alice --yes --account 0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+      ],
+      "notes": [
+        "Prints the current pinned account and the new environment account before updating provider_network_accounts.",
+        "Interactive runs require typing the last 6 characters of the new address. Non-interactive runs require both --yes and --account.",
+        "Emits a provider.account_changed event, writes an audit log entry, and logs an error-level record. Restart the server afterward."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "Provider adapter ID"
+          },
+          "network": {
+            "type": "string",
+            "description": "Network ID"
+          },
+          "slug": {
+            "type": "string",
+            "description": "Network slug"
+          },
+          "previousAccount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "Previously pinned receiving account"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "newAccount": {
+            "type": "string",
+            "description": "Newly accepted receiving account"
+          },
+          "actor": {
+            "type": "string",
+            "description": "Operator actor who accepted the account"
+          },
+          "acceptedAt": {
+            "type": "string",
+            "description": "ISO timestamp when the account was accepted"
+          },
+          "eventId": {
+            "type": "string",
+            "description": "ID of the emitted provider.account_changed event"
+          },
+          "auditLogId": {
+            "type": "string",
+            "description": "ID of the written audit log entry"
+          }
+        },
+        "required": [
+          "provider",
+          "network",
+          "slug",
+          "previousAccount",
+          "newAccount",
+          "actor",
+          "acceptedAt",
+          "eventId",
+          "auditLogId"
         ],
         "additionalProperties": false
       }

@@ -11,6 +11,11 @@ import {
 	solanaAssetEvidence,
 	solanaNetworkEvidence,
 } from "./registry-evidence";
+import {
+	SOLANA_LOCAL_NETWORK_ID,
+	SOLANA_LOCAL_NETWORK_SLUG,
+	SOLANA_LOCAL_USDC_MINT,
+} from "./solana/local";
 
 export const FAMILIES = ["evm", "solana"] as const;
 
@@ -46,7 +51,7 @@ interface StablecoinRegistryNetworkBase extends RegistryPin {
 		readonly min: number;
 		readonly max: number;
 	};
-	readonly explorer_name: string;
+	readonly explorer_name: string | null;
 	readonly explorer_tx_template: string;
 	readonly public_rpc_hosts: readonly string[];
 	readonly request_budget: RequestBudget;
@@ -60,11 +65,12 @@ interface StablecoinRegistryNetworkBase extends RegistryPin {
 export interface EvmRegistryNetwork extends StablecoinRegistryNetworkBase {
 	readonly family: "evm";
 	readonly chainId: number;
+	readonly explorer_name: string;
 }
 
 export interface SolanaRegistryNetwork extends StablecoinRegistryNetworkBase {
 	readonly family: "solana";
-	readonly genesisHash: string;
+	readonly genesisHash: string | null;
 	readonly tx_id_pattern: RegExp;
 	readonly faucets: readonly string[];
 }
@@ -490,6 +496,8 @@ const solanaNetwork = (spec: {
 	readonly slug: string;
 	readonly name: string;
 	readonly testnet: boolean;
+	readonly local?: true;
+	readonly explorer_name: string | null;
 	readonly explorer_tx_template: string;
 	readonly public_rpc_hosts: readonly string[];
 	readonly faucets: readonly string[];
@@ -509,7 +517,6 @@ const solanaNetwork = (spec: {
 		genesisHash: pin.genesisHash,
 		fee_asset: "SOL",
 		expected_wait_seconds: { min: SOLANA_FINALITY_SECONDS, max: 60 },
-		explorer_name: "Solana Explorer",
 		tx_id_pattern: SOLANA_TX_ID_PATTERN,
 		request_budget: Object.freeze({ ...pin.request_budget }),
 		payment_uri_verified: false,
@@ -556,6 +563,7 @@ export const SOLANA_NETWORKS: readonly SolanaRegistryNetwork[] = Object.freeze([
 		slug: "solana",
 		name: "Solana",
 		testnet: false,
+		explorer_name: "Solana Explorer",
 		explorer_tx_template: "https://explorer.solana.com/tx/{tx}",
 		public_rpc_hosts: [
 			"api.mainnet.solana.com",
@@ -575,12 +583,25 @@ export const SOLANA_NETWORKS: readonly SolanaRegistryNetwork[] = Object.freeze([
 		slug: "solana_devnet",
 		name: "Solana Devnet",
 		testnet: true,
+		explorer_name: "Solana Explorer",
 		explorer_tx_template: "https://explorer.solana.com/tx/{tx}?cluster=devnet",
 		public_rpc_hosts: ["api.devnet.solana.com", "rpc.ankr.com"],
 		faucets: ["https://faucet.solana.com", "https://faucet.circle.com"],
 		mints: [
 			{ symbol: "USDC", mint: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU" },
 		],
+	}),
+	solanaNetwork({
+		id: SOLANA_LOCAL_NETWORK_ID,
+		slug: SOLANA_LOCAL_NETWORK_SLUG,
+		name: "Local Solana",
+		testnet: true,
+		local: true,
+		explorer_name: null,
+		explorer_tx_template: "",
+		public_rpc_hosts: [],
+		faucets: [],
+		mints: [{ symbol: "USDC", mint: SOLANA_LOCAL_USDC_MINT }],
 	}),
 ]);
 

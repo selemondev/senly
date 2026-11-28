@@ -206,6 +206,8 @@
         "@senly/shared": "workspace:*",
         "@senly/telemetry": "workspace:*",
         "@senly/webhooks": "workspace:*",
+        "@solana-program/token": "^0.18.0",
+        "@solana/kit": "^8.6.0",
         "jiti": "^2.7.0",
       },
       "devDependencies": {

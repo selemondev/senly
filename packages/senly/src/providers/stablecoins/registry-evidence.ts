@@ -15,7 +15,7 @@ export const SOLANA_CLUSTERS_SOURCE =
 	"https://solana.com/docs/references/clusters";
 
 export interface SolanaNetworkPin extends RegistryPin {
-	readonly genesisHash: string;
+	readonly genesisHash: string | null;
 	readonly genesisHashSource: string;
 	readonly request_budget: {
 		readonly requestsPerSecond: number;
@@ -40,6 +40,13 @@ export const SOLANA_NETWORK_EVIDENCE = {
 			"getGenesisHash JSON-RPC result from https://api.devnet.solana.com",
 		request_budget: { requestsPerSecond: 4, burst: 40 },
 	},
+	"solana:localnet": {
+		source: "senly dev",
+		checked: REGISTRY_CHECKED_DATE,
+		genesisHash: null,
+		genesisHashSource: "solana-test-validator creates a new genesis on reset",
+		request_budget: { requestsPerSecond: 50, burst: 100 },
+	},
 } as const satisfies Readonly<Record<string, SolanaNetworkPin>>;
 
 export const SOLANA_ASSET_EVIDENCE = {
@@ -56,6 +63,12 @@ export const SOLANA_ASSET_EVIDENCE = {
 	"solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1": {
 		USDC: {
 			source: CIRCLE_USDC_ADDRESSES_SOURCE,
+			checked: REGISTRY_CHECKED_DATE,
+		},
+	},
+	"solana:localnet": {
+		USDC: {
+			source: "senly dev",
 			checked: REGISTRY_CHECKED_DATE,
 		},
 	},
