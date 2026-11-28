@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, describe, expect, it } from "vitest";
 
 import {
 	type Commit,
@@ -6,6 +11,7 @@ import {
 	fromMerge,
 	guideProblems,
 	isBreaking,
+	previousTag,
 } from "./check-breaking-changes.ts";
 
 const commit = (subject: string, body = ""): Commit => ({
@@ -130,5 +136,38 @@ describe("fromMerge", () => {
 		const plain = commit("feat: add", "body");
 
 		expect(fromMerge(plain)).toBe(plain);
+	});
+});
+
+describe("previousTag", () => {
+	const repo = mkdtempSync(join(tmpdir(), "senly-release-tags-"));
+	const git = (...args: string[]) =>
+		execFileSync(
+			"git",
+			["-c", "user.name=Senly", "-c", "user.email=release@senly.test", ...args],
+			{ cwd: repo, stdio: "ignore" },
+		);
+	const release = (tag: string) => {
+		git("commit", "--allow-empty", "-m", `chore: release ${tag}`);
+		git("tag", tag);
+	};
+	git("init", "-q");
+	release("@senly/core@1.0.0");
+	release("@senly/react@3.0.0");
+	release("@senly/core-extra@9.0.0");
+	release("@senly/core@1.1.0");
+
+	afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+	it("skips the tag being released and other packages' tags", () => {
+		expect(previousTag("@senly/core", "1.1.0", repo)).toBe("@senly/core@1.0.0");
+	});
+
+	it("returns the latest tag of the package when the release is not tagged yet", () => {
+		expect(previousTag("@senly/core", "1.2.0", repo)).toBe("@senly/core@1.1.0");
+	});
+
+	it("returns null on the first release of a package", () => {
+		expect(previousTag("@senly/vue", "0.1.0", repo)).toBeNull();
 	});
 });
