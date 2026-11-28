@@ -39,6 +39,7 @@ export default defineConfig({
 		fs: { allow: [workspaceRoot] },
 		proxy: {
 			"/api/billing": { target: billingOrigin, changeOrigin: true },
+			"/e2e": { target: billingOrigin, changeOrigin: true },
 			"/anvil": {
 				target:
 					process.env.CHECKOUT_FIXTURE_ANVIL_URL ?? "http://127.0.0.1:8545",

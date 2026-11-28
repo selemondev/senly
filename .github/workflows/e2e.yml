@@ -164,7 +164,7 @@ jobs:
           node-version: 24
 
       - name: Build Checkout dependencies
-        run: bunx turbo run build --filter='@senly/checkout-fixture^...'
+        run: bunx turbo run build --filter='@senly/checkout-fixture^...' --filter='@senly/studio-fixture^...'
 
       - name: Install anvil
         uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
@@ -185,6 +185,16 @@ jobs:
       - name: Run checkout e2e suite
         working-directory: apps/checkout-fixture
         run: npx e2e run --reporter list,junit
+
+      - name: Start Postgres and Redis
+        if: ${{ matrix.browser == 'chromium' }}
+        working-directory: apps/studio-fixture
+        run: bun run up
+
+      - name: Run checkout e2e against a real Senly server
+        if: ${{ matrix.browser == 'chromium' }}
+        working-directory: apps/checkout-fixture
+        run: npx e2e run --config e2e.server.config.ts --reporter list
 
       - name: Upload report
         if: ${{ !cancelled() }}

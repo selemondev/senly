@@ -105,6 +105,7 @@ function simulatedWalletConnectOnAnvil(
 
 function announceSimulatedWallets(
 	count: number,
+	chainId: number,
 	log: FixtureWalletLog,
 	failure: FixtureSendFailure | null,
 ): readonly SimulatedEip1193[] {
@@ -113,9 +114,9 @@ function announceSimulatedWallets(
 		wallet,
 		simulated: simulatedEip1193({
 			account: ANVIL_SENDER,
-			chainId: BASE_CHAIN_ID,
-			knownChains: [BASE_CHAIN_ID, POLYGON_CHAIN_ID],
-			rpcChainId: BASE_CHAIN_ID,
+			chainId,
+			knownChains: [chainId, BASE_CHAIN_ID, POLYGON_CHAIN_ID],
+			rpcChainId: chainId,
 			rpc: (method, params) => {
 				log.walletRequests.push(method);
 				return send(method, params);
@@ -154,7 +155,12 @@ export function createFixtureWallets(search: string): FixtureWallets {
 		Number(params.get("injected") ?? "0") || 0,
 		SIMULATED_WALLETS.length,
 	);
-	const providers = announceSimulatedWallets(injected, log, failure);
+	const providers = announceSimulatedWallets(
+		injected,
+		Number(params.get("chain") ?? BASE_CHAIN_ID) || BASE_CHAIN_ID,
+		log,
+		failure,
+	);
 	log.openWalletListeners = () =>
 		providers.reduce((sum, provider) => sum + provider.openListeners, 0);
 
