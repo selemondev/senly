@@ -1,9 +1,5 @@
 import { createLogContext } from "@senly/logger";
-import {
-	EventsEnum,
-	PaymentIntentStatus,
-	PluginHookDeliveryStatus,
-} from "@senly/shared";
+import { EventsEnum, PaymentIntentStatus } from "@senly/shared";
 
 import { queueAfterTransactionHook } from "@/core/context";
 import { realClock } from "@/core/context/clock";
@@ -155,7 +151,8 @@ export type PluginHookDeliveryStore = Pick<
 	InternalAdapter,
 	| "createPluginHookDeliveries"
 	| "claimPluginHookDelivery"
-	| "settlePluginHookDelivery"
+	| "completePluginHookDelivery"
+	| "failPluginHookDelivery"
 	| "listPendingPluginHookDeliveries"
 	| "findEventById"
 >;
@@ -196,23 +193,19 @@ const logFailure = (
 const settle = async (
 	store: PluginHookDeliveryStore,
 	delivery: PluginHookDeliveryRecord,
-	outcome: Parameters<PluginHookDeliveryStore["settlePluginHookDelivery"]>[1],
+	error: string | null,
 ): Promise<void> => {
 	try {
-		await store.settlePluginHookDelivery(delivery.id, outcome);
-	} catch (error) {
-		logFailure("lifecycle.settle", error, {
+		if (error === null) await store.completePluginHookDelivery(delivery.id);
+		else await store.failPluginHookDelivery(delivery.id, error);
+	} catch (cause) {
+		logFailure("lifecycle.settle", cause, {
 			hook: delivery.hook,
 			plugin_id: delivery.plugin_id,
 			event_id: delivery.event_id,
 		});
 	}
 };
-
-const failure = (error: string) => ({
-	status: PluginHookDeliveryStatus.FAILED as const,
-	error,
-});
 
 const deliverRecorded = async (
 	plugins: readonly ResolvedSenlyPlugin[] | undefined,
@@ -230,9 +223,7 @@ const deliverRecorded = async (
 			await settle(
 				store,
 				delivery,
-				failure(
-					`Plugin '${delivery.plugin_id}' no longer registers '${delivery.hook}'.`,
-				),
+				`Plugin '${delivery.plugin_id}' no longer registers '${delivery.hook}'.`,
 			);
 			continue;
 		}
@@ -252,7 +243,7 @@ const deliverRecorded = async (
 			await settle(
 				store,
 				delivery,
-				failure("The record for this hook no longer exists."),
+				"The record for this hook no longer exists.",
 			);
 			continue;
 		}
@@ -265,9 +256,7 @@ const deliverRecorded = async (
 		await settle(
 			store,
 			delivery,
-			outcome.status === "completed"
-				? { status: PluginHookDeliveryStatus.COMPLETED, error: null }
-				: failure(outcome.error),
+			outcome.status === "completed" ? null : outcome.error,
 		);
 	}
 };
@@ -341,7 +330,7 @@ const replayEvent = async (
 			await settle(
 				store,
 				delivery,
-				failure("The event no longer maps to a plugin hook."),
+				"The event no longer maps to a plugin hook.",
 			);
 		}
 		return;
