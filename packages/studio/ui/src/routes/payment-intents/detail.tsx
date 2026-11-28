@@ -4,6 +4,7 @@ import { RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
+import type { RefundFull } from "../../../../src/lanes/domain/contract";
 import { IdCell } from "../../components/cells";
 import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGrid, FieldGroup } from "../../components/detail-fields";
@@ -61,7 +62,7 @@ import {
 } from "../callbacks/search";
 import { useDomainClient } from "../customers/client";
 import { initialEventsSearch } from "../events/search";
-import { RefundCreateSheet } from "../refunds/write";
+import { RefundCreateSheet, RefundTransferSheet } from "../refunds/write";
 import {
 	PAYMENT_INTENT_STATUS_LABELS,
 	providerReferenceFields,
@@ -103,6 +104,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 	const { handshake } = useConnection();
 	const detail = usePaymentIntent(client, id);
 	const [creatingRefund, setCreatingRefund] = useState(false);
+	const [recordedRefund, setRecordedRefund] = useState<RefundFull | null>(null);
 	const heading = useRef<HTMLHeadingElement>(null);
 	useOpenInDatabaseAction({
 		table: TABLE,
@@ -135,8 +137,17 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 		paybillReceiptId,
 		callbacks,
 		refunds,
+		refundTarget,
 		checkoutSessionId,
 	} = detail.data;
+	const target = refundTarget ?? {
+		mode: "provider" as const,
+		network: null,
+		networkName: null,
+		payer: null,
+		step: 1,
+		refundable: intent.amount,
+	};
 	const amount = formatMoney(intent.amount, intent.currency);
 	const refs = providerReferenceFields(intent.providerMetadata);
 	const customerId = intent.customerId;
@@ -191,7 +202,13 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 													data-icon="inline-start"
 												/>
 											),
-											disabledReason: readOnly,
+											disabledReason:
+												readOnly ??
+												(target.mode === "none"
+													? "This network does not take refunds"
+													: target.refundable === 0
+														? "This payment is fully refunded"
+														: null),
 											onSelect: () => setCreatingRefund(true),
 										},
 									]
@@ -442,12 +459,23 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 
 			<RefundCreateSheet
 				paymentIntentId={intent.id}
-				maxAmount={intent.amount}
 				currency={intent.currency}
+				target={target}
 				existingRefunds={refunds}
 				open={creatingRefund}
 				onOpenChange={setCreatingRefund}
+				onRecorded={setRecordedRefund}
 			/>
+			{recordedRefund === null ? null : (
+				<RefundTransferSheet
+					refund={recordedRefund}
+					step
+					open
+					onOpenChange={(open) => {
+						if (!open) setRecordedRefund(null);
+					}}
+				/>
+			)}
 		</DetailPage>
 	);
 };

@@ -196,7 +196,6 @@ export type DomainWriteCallables = {
 		create: DomainWriteCallable;
 		process: DomainWriteCallable;
 		cancel: DomainWriteCallable;
-		attach?: DomainWriteCallable;
 	};
 	paymentIntents?: {
 		externalReversals?: {
@@ -940,6 +939,15 @@ type RefundCreateBody = {
 	reason?: string;
 	description?: string;
 	metadata?: { reference: string };
+	actor?: string;
+	destination?: string;
+	destination_override?: boolean;
+};
+
+type RefundProcessBody = {
+	external_transfer: { network: string; reference: string };
+	source_override?: boolean;
+	transfer_predates_refund?: boolean;
 };
 
 type PaymentMethodTypedBody = {
@@ -1134,7 +1142,7 @@ export const createRefund = async (
 			"A refund with this reference already has an unknown outcome; Senly will not submit a second start for the same reference.",
 		);
 	}
-	if (data.mode === "recorded") {
+	if (data.mode === "external_reversal") {
 		const record = api.paymentIntents?.externalReversals?.create;
 		if (record === undefined) {
 			throw new StudioDomainError(
@@ -1199,8 +1207,13 @@ export const createRefund = async (
 		if (data.reason !== undefined) refundBody.reason = data.reason;
 		if (data.description !== undefined)
 			refundBody.description = data.description;
-		if (data.reference !== undefined) {
+		if (data.reference !== undefined && data.mode === "provider") {
 			refundBody.metadata = { reference: data.reference };
+		}
+		if (data.mode === "recorded") {
+			refundBody.actor = data.actor;
+			refundBody.destination = data.destination;
+			refundBody.destination_override = data.destinationOverride === true;
 		}
 		const refundRequest: Parameters<DomainWriteCallable>[0] = {
 			body: refundBody,
@@ -1284,24 +1297,35 @@ export const attachRefundTransaction = async (
 	const parsed = refundAttachTransactionInputSchema.safeParse(input);
 	if (!parsed.success) throw invalidInput(parsed.error);
 	const current = await detailOf(refundId);
-	if (current.refund.status.toLowerCase() === "awaiting_approval") {
+	if (current.refund.transferStatus === "awaiting_approval") {
 		throw new StudioDomainError(
 			"refund_awaiting_approval",
-			"This refund is waiting for a second approver and cannot have a transaction attached until it is approved.",
+			"This refund is waiting for a second approver and cannot have a transfer attached until it is approved.",
 		);
 	}
-	const attach = api.refunds?.attach;
-	if (attach === undefined) {
+	const network = current.refund.network;
+	if (network === null) {
 		throw new StudioDomainError(
 			"invalid_input",
-			"This app's @senly/core does not support attaching a transaction to a refund.",
+			"This refund is not on a network that records refunds, so it takes no transfer.",
 		);
 	}
+	const process = api.refunds?.process;
+	if (process === undefined) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This app's @senly/core is too old to process refunds. Upgrade @senly/core.",
+		);
+	}
+	const body: RefundProcessBody = {
+		external_transfer: { network, reference: parsed.data.reference },
+	};
+	if (parsed.data.sourceOverride === true) body.source_override = true;
+	if (parsed.data.transferPredatesRefund === true) {
+		body.transfer_predates_refund = true;
+	}
 	try {
-		await attach({
-			params: { id: refundId },
-			body: { provider_reference: parsed.data.providerReference },
-		});
+		await process({ params: { id: refundId }, body });
 	} catch (error) {
 		throw toDomainError(error, "write_failed");
 	}
