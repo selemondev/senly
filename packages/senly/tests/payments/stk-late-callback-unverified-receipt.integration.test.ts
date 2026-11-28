@@ -588,7 +588,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			},
 		);
 
-		test("storing a confirmed receipt emits payment_intent.updated with the previous provider_metadata", async () => {
+		test("storing a confirmed receipt emits payment_intent.updated with the previous latest_attempt and no provider data or phone", async () => {
 			const { intentId, checkout, merchant } =
 				await onTimeSuccessCallback("TKEVENT001");
 			const { rows: before } = await kit.pool.query(
@@ -598,7 +598,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await runQueued(checkout, merchant);
 			const { rows } = await kit.pool.query<{
 				data: {
-					previous_attributes: { provider_metadata: Record<string, unknown> };
+					payment_intent: {
+						latest_attempt: { payment_line: { text: string } | null };
+					};
+					previous_attributes: {
+						latest_attempt: { payment_line: { text: string } | null };
+					};
 				};
 				object_id: string;
 			}>(
@@ -609,9 +614,19 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(rows).toHaveLength(1);
 			expect(stripPrefix(rows[0]!.object_id)).toBe(intentId);
 			expect(await receiptOf(intentId)).toBe("TKEVENT001");
+			const { data } = rows[0]!;
+			expect(Object.keys(data.previous_attributes)).toEqual(["latest_attempt"]);
+			expect(data.payment_intent.latest_attempt.payment_line?.text).toContain(
+				"TKEVENT001",
+			);
 			expect(
-				rows[0]!.data.previous_attributes.provider_metadata,
-			).not.toHaveProperty("provider_receipt_number");
+				data.previous_attributes.latest_attempt.payment_line?.text ?? "",
+			).not.toContain("TKEVENT001");
+			const payload = JSON.stringify(data);
+			expect(payload).not.toContain("provider_metadata");
+			expect(payload).not.toContain("provider_receipt_number");
+			expect(payload).not.toContain("checkout_request_id");
+			expect(payload).not.toContain(PHONE.slice(3));
 		});
 
 		test("without a Transaction Status initiator the receipt stays null and no query or retry is queued", async () => {
