@@ -123,7 +123,7 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				`update invoices
 				   set status = 'OPEN', subtotal = $1, total = $1, amount_due = $1,
-				       number = $3, finalized_at = now(), updated_at = now()
+				       vat_basis = 'cash', number = $3, finalized_at = now(), updated_at = now()
 				 where id = $2`,
 				[total, stripPrefix(invoice.id), number],
 			);
