@@ -24,6 +24,7 @@ import {
 	confirmMatchedDarajaC2BPayment,
 	recoverPulledC2BTransaction,
 } from "@/core/api/routes/providers/daraja-c2b";
+import { BALANCE_FUNDING_INTENT_KIND } from "@/core/customer-balance";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import {
@@ -47,27 +48,36 @@ import {
 	requireDarajaSettings,
 } from "@/core/providers/daraja/settings";
 import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
-import type { ReversalRequest } from "@/core/providers/daraja/types";
+import type {
+	DarajaClient,
+	ReversalRequest,
+} from "@/core/providers/daraja/types";
 import { readProviderEnvironment } from "@/core/providers/load";
+import { refundSendJobId } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import {
+	handleAttemptCheck,
+	handleRefundSend,
+} from "@/core/queue/workers/neutral-payment-jobs";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
 	handlePaymentStatusPoll,
 	handlePaymentInitiation,
 	handleRefundInitiation,
-	handleStkPromptChargeCheck,
+	lateStkPromptChecker,
 } from "@/core/queue/workers/worker";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {
+	AttemptCheckJobData,
 	InternalQueues,
 	PaymentCallbackJobData,
 	PaymentJobData,
-	StkPromptChargeCheckJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
+	createDarajaRegistry,
 	createPassThroughBreakers,
 	createTestDarajaAdapter,
 	stubDarajaReversal,
@@ -590,6 +600,35 @@ describe.skipIf(skip !== null)(
 				breakers,
 				{} as never,
 			);
+
+		const sendRefund = (
+			refundId: string,
+			reverse: DarajaClient["reversalRequest"],
+		) =>
+			handleRefundSend(
+				{ refund_id: refundId },
+				{
+					context: {
+						...context,
+						paymentRegistry: createDarajaRegistry(
+							createTestDarajaAdapter({ reversalRequest: reverse }),
+						),
+					},
+					adapter: kit.adapter,
+					internalAdapter: kit.internalAdapter,
+					queues,
+					apiVersion: DEFAULT_VERSION,
+				},
+			);
+
+		const queuedRefundSends = async () =>
+			(await queues.payment.getJobs(["waiting", "delayed", "prioritized"]))
+				.flatMap((job) =>
+					job?.data.type === "refund_send"
+						? [stripPrefix(job.data.data.refund_id)]
+						: [],
+				)
+				.toSorted();
 
 		const refundRow = async (refundId: string) => {
 			const { rows } = await kit.pool.query<{
@@ -1588,14 +1627,7 @@ describe.skipIf(skip !== null)(
 			expect(refunds.map(({ id: _id, ...refund }) => refund)).toEqual([
 				{ amount: 20_000, status: RefundStatus.PROCESSING },
 			]);
-			const queuedRefunds = (
-				await queues.payment.getJobs(["waiting", "delayed", "prioritized"])
-			).flatMap((job) =>
-				job?.data.type === "refund_initiation"
-					? [stripPrefix(job.data.data.refund_id)]
-					: [],
-			);
-			expect(queuedRefunds).toEqual([refunds[0]!.id]);
+			expect(await queuedRefundSends()).toEqual([refunds[0]!.id]);
 			expect(await refundsFor(stk.id)).toEqual([]);
 			expect((await capturedMinor()) - capturedBefore).toBe(20_000);
 		});
@@ -1725,29 +1757,37 @@ describe.skipIf(skip !== null)(
 		const promptChecks = async () => {
 			const checks: {
 				job: Job<PaymentJobData>;
-				data: StkPromptChargeCheckJobData;
+				data: AttemptCheckJobData;
 			}[] = [];
 			for (const job of await queues.payment.getJobs([
 				"waiting",
 				"delayed",
 				"prioritized",
 			])) {
-				if (job?.data.type === "stk_prompt_charge_check") {
+				if (job?.data.type === "attempt_check") {
 					checks.push({ job, data: job.data.data });
 				}
 			}
 			return checks;
 		};
 
-		const runCheck = (data: StkPromptChargeCheckJobData) =>
-			handleStkPromptChargeCheck(
-				data,
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-				{ queues, breakers, darajaAdapterFor: stkQueryClient },
-			);
+		const runCheck = async (data: AttemptCheckJobData) =>
+			(
+				await handleAttemptCheck(data, {
+					context,
+					adapter: kit.adapter,
+					internalAdapter: kit.internalAdapter,
+					queues,
+					apiVersion: DEFAULT_VERSION,
+					checkLatePrompt: lateStkPromptChecker(
+						context,
+						kit.internalAdapter,
+						kit.adapter,
+						DEFAULT_VERSION,
+						{ breakers, darajaAdapterFor: stkQueryClient },
+					),
+				})
+			).status;
 
 		const runQueuedCheck = async () => {
 			const checks = await promptChecks();
@@ -1801,17 +1841,27 @@ describe.skipIf(skip !== null)(
 
 		const promptAttempt = async (intentId: string, reference: string) => {
 			const { rows } = await kit.pool.query<{
+				id: string;
 				status: string;
 				last_error: { provider_code: string | null } | null;
 				checked_at: Date | null;
 				expires_at: Date;
 			}>(
-				`select status, last_error, checked_at, expires_at from payment_attempts
+				`select id, status, last_error, checked_at, expires_at from payment_attempts
 				  where payment_intent_id = $1 and provider_reference = $2`,
 				[intentId, reference],
 			);
 			return rows[0]!;
 		};
+
+		const recheckOf = async (intentId: string, reference: string) =>
+			expect.objectContaining({
+				attempt_id: addPrefix(
+					"payment_attempts",
+					(await promptAttempt(intentId, reference)).id,
+				),
+				attempt: 1,
+			});
 
 		test.each(["before the first check", "after the first check"])(
 			"a second approved prompt whose callback never arrives is booked from its receipt pulled %s and refunded in full",
@@ -1823,20 +1873,17 @@ describe.skipIf(skip !== null)(
 				);
 				const capturedBefore = await capturedMinor();
 
+				const prompt = await promptAttempt(stk.id, earlier);
 				const [scheduled] = await promptChecks();
 				expect(scheduled?.data).toMatchObject({
-					payment_intent_id: expect.stringContaining(stk.id),
-					checkout_request_id: earlier,
+					attempt_id: addPrefix("payment_attempts", prompt.id),
 					attempt: 0,
 				});
 				const runsAt =
 					(scheduled?.job.timestamp ?? 0) + (scheduled?.job.opts.delay ?? 0);
-				expect(
-					Math.abs(
-						runsAt -
-							(await promptAttempt(stk.id, earlier)).expires_at.getTime(),
-					),
-				).toBeLessThan(5_000);
+				expect(Math.abs(runsAt - prompt.expires_at.getTime())).toBeLessThan(
+					5_000,
+				);
 
 				darajaStkOutcome.set(earlier, "0");
 				const pullSecondReceipt = () =>
@@ -1881,6 +1928,37 @@ describe.skipIf(skip !== null)(
 				});
 				expect((await capturedMinor()) - capturedBefore).toBe(20_000);
 				expect(await promptChecks()).toEqual([]);
+
+				const { rows: duplicateIntent } = await kit.pool.query<{
+					kind: string | null;
+				}>(
+					"select metadata->>'kind' as kind from payment_intents where id = $1",
+					[stripPrefix(duplicateId)],
+				);
+				expect(duplicateIntent).toEqual([
+					{ kind: BALANCE_FUNDING_INTENT_KIND },
+				]);
+				const { rows: autoRefunds } = await kit.pool.query<{
+					id: string;
+					idempotency_key: string | null;
+				}>(
+					"select id, idempotency_key from refunds where payment_intent_id = $1",
+					[stripPrefix(duplicateId)],
+				);
+				expect(autoRefunds.map((refund) => refund.idempotency_key)).toEqual([
+					"auto_refund_QKSTK00062",
+				]);
+				const autoRefundId = autoRefunds[0]!.id;
+				expect(await queuedRefundSends()).toEqual([autoRefundId]);
+				const reverse = stubReverse();
+				await sendRefund(autoRefundId, reverse);
+				await sendRefund(autoRefundId, reverse);
+				expect(
+					reverse.mock.calls.map(([input]) => input.transaction_id),
+				).toEqual(["QKSTK00062"]);
+				expect((await refundRow(autoRefundId)).provider_reference).toBe(
+					"oc_QKSTK00062",
+				);
 			},
 		);
 
@@ -1930,11 +2008,7 @@ describe.skipIf(skip !== null)(
 			expect((await promptAttempt(stk.id, earlier)).status).toBe("SUPERSEDED");
 			const recheck = await promptChecks();
 			expect(recheck.map(({ data }) => data)).toEqual([
-				expect.objectContaining({
-					checkout_request_id: earlier,
-					attempt: 1,
-					provider_confirmed_paid: true,
-				}),
+				await recheckOf(stk.id, earlier),
 			]);
 			expect(await capturedMinor()).toBe(capturedBefore);
 		});
@@ -1954,7 +2028,7 @@ describe.skipIf(skip !== null)(
 			expect(await duplicateCharges(stk.id)).toEqual([]);
 
 			await deliverStk(stkBody(earlier, 0, 20_000, "QKSTK00101"));
-			expect((await withPull(runQueuedCheck)).outcome).toBe("settled");
+			expect((await withPull(runQueuedCheck)).outcome).toBe("closed");
 
 			const duplicates = await duplicateCharges(stk.id);
 			expect(duplicates.map(({ id: _id, ...duplicate }) => duplicate)).toEqual([
@@ -2042,12 +2116,42 @@ describe.skipIf(skip !== null)(
 
 			expect(await duplicateCharges(stk.id)).toEqual([]);
 			expect((await promptChecks()).map(({ data }) => data)).toEqual([
-				expect.objectContaining({
-					checkout_request_id: earlier,
-					attempt: 1,
-					provider_confirmed_paid: true,
-				}),
+				await recheckOf(stk.id, earlier),
 			]);
+		});
+
+		test("a paid second prompt whose receipt lands after 40 minutes of checks, with a non-final answer in between, is still booked", async () => {
+			const { stk, earlier, phone, billRef } = await seedTwoPromptIntent();
+			await deliverStk(stkBody(stk.checkoutRequestId, 0, 20_000, "QKSTK00131"));
+			darajaStkOutcome.set(earlier, "0");
+
+			await withPull(async () => {
+				for (let check = 0; check < 4; check++) {
+					expect((await runQueuedCheck()).outcome).toBe("rechecking");
+				}
+				darajaStkOutcome.set(earlier, "4999");
+				const nonFinal = await runQueuedCheck();
+				expect(nonFinal).toMatchObject({
+					outcome: "rechecking",
+					data: { attempt: 4 },
+				});
+				darajaStkOutcome.set(earlier, "0");
+				await recordPulled({
+					transId: "QKSTK00132",
+					billRef,
+					amountMinor: 20_000,
+					msisdn: phone,
+				});
+				expect((await runQueuedCheck()).outcome).toBe("booked");
+			});
+
+			const duplicates = await duplicateCharges(stk.id);
+			expect(duplicates).toHaveLength(1);
+			expect(await receiptHolder("QKSTK00132")).toBe(duplicates[0]!.id);
+			expect((await promptAttempt(stk.id, earlier)).status).toBe(
+				"SUCCEEDED_LATE",
+			);
+			expect(await promptChecks()).toEqual([]);
 		});
 
 		test("a second prompt's callback that arrives after its pulled receipt was booked books nothing more", async () => {
@@ -2067,7 +2171,7 @@ describe.skipIf(skip !== null)(
 
 			await deliverStk(stkBody(earlier, 0, 20_000, "QKSTK00092"));
 			await deliverStk(stkBody(earlier, 0, 20_000, "QKSTK00092"));
-			expect(await withPull(() => runCheck(data))).toBe("settled");
+			expect(await withPull(() => runCheck(data))).toBe("closed");
 
 			const duplicates = await duplicateCharges(stk.id);
 			expect(duplicates).toHaveLength(1);
@@ -2571,24 +2675,19 @@ describe.skipIf(skip !== null)(
 			const refundId = await startRefund(stk.id, customer.id, 4_000);
 			const reverse = stubReverse();
 
-			await initiateRefund(refundId);
-			await initiateRefund(refundId);
+			await sendRefund(refundId, reverse);
+			await sendRefund(refundId, reverse);
 
 			expect(reverse).not.toHaveBeenCalled();
 			const waiting = await refundRow(refundId);
 			expect(waiting.status).toBe(RefundStatus.PROCESSING);
 			expect(waiting.provider_metadata?.awaiting_receipt).toBe(true);
-			const retries = (await queues.payment.getJobs(["delayed"])).filter(
-				(job) => String(job?.id).startsWith(`refund-init-${refundId}-receipt-`),
-			);
-			expect(retries.length).toBeGreaterThan(0);
-			expect(retries.every((job) => (job?.opts.delay ?? 0) >= 60_000)).toBe(
-				true,
-			);
+			expect(await queuedRefundSends()).toEqual([]);
 
 			await deliverStk(stkBody(stk.checkoutRequestId, 0, 4_000, "QKLATECB01"));
 			expect(transactionStatusQueries).toEqual(["QKLATECB01"]);
-			await initiateRefund(refundId);
+			expect(await queuedRefundSends()).toEqual([]);
+			await sendRefund(refundId, reverse);
 			expect(reverse).not.toHaveBeenCalled();
 
 			const confirmed = await confirmReceiptByTransactionStatus(
@@ -2597,7 +2696,8 @@ describe.skipIf(skip !== null)(
 				customer.phone_number!.replace("+", ""),
 			);
 			expect(confirmed.matched).toBe(true);
-			await initiateRefund(refundId);
+			expect(await queuedRefundSends()).toEqual([stripPrefix(refundId)]);
+			await sendRefund(refundId, reverse);
 
 			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
 				["QKLATECB01"],
@@ -2614,26 +2714,26 @@ describe.skipIf(skip !== null)(
 			await settleByStatusQuery(stk);
 			const refundId = await startRefund(stk.id, customer.id, 4_200);
 			const reverse = stubReverse();
-			await initiateRefund(refundId);
-			const lookupJob = `refund-init-${refundId}-receipt-1`;
-			expect(await queues.payment.getJobState(lookupJob)).toBe("delayed");
+			await sendRefund(refundId, reverse);
+			const parked = refundSendJobId(refundId);
+			expect(await queues.payment.getJobState(parked)).toBe("unknown");
 
 			await deliverStk(stkBody(stk.checkoutRequestId, 0, 4_200, "QKWAKE0001"));
-			expect(await queues.payment.getJobState(lookupJob)).toBe("delayed");
+			expect(await queues.payment.getJobState(parked)).toBe("unknown");
 			await confirmReceiptByTransactionStatus(
 				"QKWAKE0001",
 				4_200,
 				customer.phone_number!.replace("+", ""),
 			);
 
-			expect(await queues.payment.getJobState(lookupJob)).toBe("waiting");
-			const woken = await queues.payment.getJob(lookupJob);
+			expect(await queues.payment.getJobState(parked)).toBe("waiting");
+			const woken = await queues.payment.getJob(parked);
 			expect(woken?.data).toMatchObject({
-				type: "refund_initiation",
+				type: "refund_send",
 				data: { refund_id: refundId },
 			});
-			await initiateRefund(refundId);
-			await initiateRefund(refundId);
+			await sendRefund(refundId, reverse);
+			await sendRefund(refundId, reverse);
 
 			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
 				["QKWAKE0001"],
@@ -2650,9 +2750,9 @@ describe.skipIf(skip !== null)(
 			await settleByStatusQuery(stk);
 			const refundId = await startRefund(stk.id, customer.id, 4_300);
 			const reverse = stubReverse();
-			await initiateRefund(refundId);
-			const lookupJob = `refund-init-${refundId}-receipt-1`;
-			expect(await queues.payment.getJobState(lookupJob)).toBe("delayed");
+			await sendRefund(refundId, reverse);
+			const parked = refundSendJobId(refundId);
+			expect(await queues.payment.getJobState(parked)).toBe("unknown");
 
 			await recordPulled({
 				transId: "QKWAKE0002",
@@ -2662,50 +2762,53 @@ describe.skipIf(skip !== null)(
 			});
 
 			expect(await receiptHolder("QKWAKE0002")).toBe(stk.id);
-			expect(await queues.payment.getJobState(lookupJob)).toBe("waiting");
-			await initiateRefund(refundId);
-			await initiateRefund(refundId);
+			expect(await queues.payment.getJobState(parked)).toBe("waiting");
+			await sendRefund(refundId, reverse);
+			await sendRefund(refundId, reverse);
 
 			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
 				["QKWAKE0002"],
 			);
 		});
 
-		test("a receipt stored while the refund looks for it starts the refund's retry at once", async () => {
+		test("a receipt stored while the refund looks for it starts the refund at once", async () => {
 			const customer = await seedCustomer();
 			const invoice = await seedOpenInvoice(customer.id, 4_400);
 			const stk = await seedStkIntent(customer, invoice.id, 4_400);
 			await settleByStatusQuery(stk);
 			const refundId = await startRefund(stk.id, customer.id, 4_400);
 			const reverse = stubReverse();
-			const lookup = kit.internalAdapter.findUnclaimedPaymentReceipts.bind(
-				kit.internalAdapter,
-			);
+			const lookup =
+				kit.internalAdapter.findSettledReceiptForPaymentIntent!.bind(
+					kit.internalAdapter,
+				);
 			const spy = vi
-				.spyOn(kit.internalAdapter, "findUnclaimedPaymentReceipts")
-				.mockImplementationOnce(async (query) => {
-					await kit.internalAdapter.updatePaymentIntent(stk.id, {
-						provider_metadata: {
-							merchant_request_id: `mr_${stk.checkoutRequestId}`,
-							checkout_request_id: stk.checkoutRequestId,
-							provider_receipt_number: "QKWAKE0003",
-						},
+				.spyOn(kit.internalAdapter, "findSettledReceiptForPaymentIntent")
+				.mockImplementationOnce(async (paymentIntentId) => {
+					const before = await lookup(paymentIntentId);
+					await recordPulled({
+						transId: "QKWAKE0003",
+						billRef: stkAccountReference({ id: stk.id }),
+						amountMinor: 4_400,
+						msisdn: stkPhone.get(stk.checkoutRequestId) ?? "",
 					});
-					return lookup(query);
+					return before;
 				});
 			try {
-				await initiateRefund(refundId);
+				await sendRefund(refundId, reverse);
 			} finally {
 				spy.mockRestore();
 			}
 
-			const lookupJob = `refund-init-${refundId}-receipt-1`;
-			expect(await queues.payment.getJobState(lookupJob)).toBe("waiting");
-			await initiateRefund(refundId);
-
+			expect(await receiptHolder("QKWAKE0003")).toBe(stk.id);
 			expect(reverse.mock.calls.map(([input]) => input.transaction_id)).toEqual(
 				["QKWAKE0003"],
 			);
+			await sendRefund(refundId, reverse);
+			expect(reverse).toHaveBeenCalledTimes(1);
+			expect(
+				(await refundRow(refundId)).provider_metadata?.awaiting_receipt,
+			).toBeUndefined();
 		});
 
 		test("a refund whose receipt never appears within 48 hours fails with a clear reason", async () => {
