@@ -716,7 +716,7 @@ const loadStoredFacts = async (
 	return internalAdapter.listProviderCallbackFacts(where);
 };
 
-const failAttemptAndIntent = async (
+export const failAttemptAndIntent = async (
 	deps: Pick<
 		NeutralJobDependencies,
 		"context" | "adapter" | "internalAdapter" | "apiVersion"
@@ -724,7 +724,8 @@ const failAttemptAndIntent = async (
 	attempt: PaymentAttemptRecord,
 	paymentError: ReturnType<typeof paymentErrorForOwner>,
 	requestId: string,
-): Promise<void> => {
+	expiresBy?: Date,
+): Promise<{ heldUntil: Date | null }> => {
 	const existingIntent = deps.internalAdapter.findPaymentIntentById
 		? await deps.internalAdapter.findPaymentIntentById(
 				attempt.payment_intent_id,
@@ -747,7 +748,19 @@ const failAttemptAndIntent = async (
 			);
 			const live = attempts.find((row) => row.id === attempt.id);
 			if (!live || !isLivePaymentAttempt(live)) {
-				return { paymentIntent: null, invoiceFailure: null };
+				return { paymentIntent: null, invoiceFailure: null, heldUntil: null };
+			}
+			const holdUntil = attemptHoldUntil(live);
+			if (
+				expiresBy !== undefined &&
+				holdUntil !== null &&
+				holdUntil.getTime() > expiresBy.getTime()
+			) {
+				return {
+					paymentIntent: null,
+					invoiceFailure: null,
+					heldUntil: holdUntil,
+				};
 			}
 			await movePaymentAttempt(
 				{ adapter: deps.adapter, internalAdapter: deps.internalAdapter },
@@ -782,7 +795,7 @@ const failAttemptAndIntent = async (
 							dunning: dunningPolicyOf(deps.context),
 						})
 					: null;
-			return { paymentIntent: refreshed, invoiceFailure };
+			return { paymentIntent: refreshed, invoiceFailure, heldUntil: null };
 		},
 		event: ({ paymentIntent }) =>
 			paymentIntent
@@ -806,7 +819,15 @@ const failAttemptAndIntent = async (
 			failed.result.invoiceFailure,
 		);
 	}
+	return { heldUntil: failed.result.heldUntil };
 };
+
+const attemptHoldUntil = (attempt: PaymentAttemptRecord): Date | null =>
+	attempt.watch_until !== null &&
+	attempt.expires_at !== null &&
+	attempt.watch_until.getTime() > attempt.expires_at.getTime()
+		? attempt.watch_until
+		: (attempt.watch_until ?? attempt.expires_at);
 
 const assetForNetwork = (
 	network: ProviderNetwork,
@@ -2140,6 +2161,15 @@ export const handleAttemptCheck = async (
 					await scheduleAttemptCheckJob(queues, nextData, delay);
 				},
 			);
+		} else if (attempt.watch_until !== null) {
+			const queues = deps.queues ?? context.internalQueues;
+			if (queues) {
+				await scheduleAttemptExpireJob(
+					queues,
+					{ attempt_id: attempt.id, network: attempt.network },
+					attempt.watch_until,
+				);
+			}
 		}
 		return {
 			status: result.ok ? result.value.status : "retry_scheduled",
@@ -2189,12 +2219,7 @@ export const handleAttemptExpire = async (
 					attemptId: attempt.id,
 				};
 			}
-			const holdUntil =
-				attempt.watch_until !== null &&
-				attempt.expires_at !== null &&
-				attempt.watch_until.getTime() > attempt.expires_at.getTime()
-					? attempt.watch_until
-					: (attempt.watch_until ?? attempt.expires_at);
+			const holdUntil = attemptHoldUntil(attempt);
 			if (holdUntil !== null && currentTime.getTime() < holdUntil.getTime()) {
 				if (job) {
 					await job.moveToDelayed(holdUntil.getTime(), token);
@@ -2324,12 +2349,25 @@ export const handleAttemptExpire = async (
 				errorCode,
 				currentTime,
 			);
-			await failAttemptAndIntent(
+			const { heldUntil } = await failAttemptAndIntent(
 				deps,
 				attempt,
 				paymentError,
 				`attempt-expire:${attempt.id}`,
+				attempt.flow === "PAYER_TRANSFER" && !onTestClock()
+					? currentTime
+					: undefined,
 			);
+			if (heldUntil !== null) {
+				if (job) {
+					await job.moveToDelayed(heldUntil.getTime(), token);
+					throw delayedError();
+				}
+				return {
+					status: "delayed_for_window" as const,
+					attemptId: attempt.id,
+				};
+			}
 		}
 		if ((isLiveAtStart || attempt.status === "FAILED") && intent?.customer_id) {
 			const refreshedAttempt =
