@@ -339,6 +339,15 @@ export interface PaymentProviderAdapter<
 		input: { network: string },
 		signal: AbortSignal,
 	) => Promise<NetworkCheck>;
+	x402Check?: (
+		input: { network: string },
+		signal: AbortSignal,
+	) => Promise<X402NetworkCheck | null>;
+}
+
+export interface X402NetworkCheck {
+	network: string;
+	check: NetworkCheck;
 }
 
 export type AdapterWith<P extends ProviderPortName> = PaymentProviderAdapter & {
