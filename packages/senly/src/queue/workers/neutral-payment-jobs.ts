@@ -732,8 +732,9 @@ export const failAttemptAndIntent = async (
 	attempt: PaymentAttemptRecord,
 	paymentError: ReturnType<typeof paymentErrorForOwner>,
 	requestId: string,
-	expiresBy?: Date,
+	options: { expiresBy?: Date; invoiceFailure?: "record" | "defer" } = {},
 ): Promise<{ heldUntil: Date | null }> => {
+	const { expiresBy, invoiceFailure: invoiceFailureMode = "record" } = options;
 	const existingIntent = deps.internalAdapter.findPaymentIntentById
 		? await deps.internalAdapter.findPaymentIntentById(
 				attempt.payment_intent_id,
@@ -770,11 +771,22 @@ export const failAttemptAndIntent = async (
 					heldUntil: holdUntil,
 				};
 			}
+			const deferInvoiceFailure =
+				invoiceFailureMode === "defer" && Boolean(existingIntent?.invoice_id);
 			await movePaymentAttempt(
 				{ adapter: deps.adapter, internalAdapter: deps.internalAdapter },
 				live,
 				{ type: "FAIL" },
-				{ last_error: paymentError, next_check_at: null },
+				{
+					last_error: paymentError,
+					next_check_at: null,
+					raw: deferInvoiceFailure
+						? {
+								...rawPayloadSchema.parse(live.raw),
+								pending_invoice_failure: paymentError.code,
+							}
+						: live.raw,
+				},
 			);
 			const paymentIntent =
 				await deps.internalAdapter.updatePaymentIntentStatusIfCurrent(
@@ -789,6 +801,7 @@ export const failAttemptAndIntent = async (
 						)) ?? paymentIntent)
 					: paymentIntent;
 			const invoiceFailure =
+				!deferInvoiceFailure &&
 				refreshed?.invoice_id &&
 				Boolean(deps.internalAdapter.findInvoiceById) &&
 				deps.context?.dunning
@@ -828,6 +841,94 @@ export const failAttemptAndIntent = async (
 		);
 	}
 	return { heldUntil: failed.result.heldUntil };
+};
+
+const pendingInvoiceFailureSchema = z
+	.looseObject({
+		pending_invoice_failure: z.string().min(1).nullable().catch(null),
+	})
+	.catch({ pending_invoice_failure: null });
+
+const applyBalanceThenRecordInvoiceFailure = async (
+	deps: Pick<
+		NeutralJobDependencies,
+		"context" | "adapter" | "internalAdapter" | "apiVersion"
+	>,
+	input: {
+		attemptId: string;
+		paymentIntentId: string;
+		invoiceId: string;
+		currentTime: Date;
+	},
+) => {
+	const { context, adapter, internalAdapter, apiVersion } = deps;
+	const requestId = `attempt-expire:${input.attemptId}`;
+	const { application, invoiceFailure } = await runWithTransaction(
+		adapter,
+		async () => {
+			await internalAdapter.lockInvoiceWithOwners(input.invoiceId);
+			await internalAdapter.lockPaymentIntent(input.paymentIntentId);
+			const attempts = await internalAdapter.lockPaymentAttemptsForIntent(
+				input.paymentIntentId,
+			);
+			const application = await applyBalanceToInvoice(
+				internalAdapter,
+				adapter,
+				{ invoiceId: input.invoiceId, onPaymentInProgress: "skip" },
+				{ apiVersion, requestId },
+			);
+			const attempt = attempts.find((row) => row.id === input.attemptId);
+			const attemptRaw = rawPayloadSchema.parse(attempt?.raw);
+			const pendingCode =
+				attempt?.status === "FAILED"
+					? pendingInvoiceFailureSchema.parse(attemptRaw)
+							.pending_invoice_failure
+					: null;
+			if (!attempt || pendingCode === null) {
+				return { application, invoiceFailure: null };
+			}
+			await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+				attempt.id,
+				[attempt.status],
+				{
+					status: attempt.status,
+					raw: { ...attemptRaw, pending_invoice_failure: null },
+				},
+			);
+			if (attempts.some(isLivePaymentAttempt) || !context.dunning) {
+				return { application, invoiceFailure: null };
+			}
+			const paymentIntent = await internalAdapter.findPaymentIntentById(
+				input.paymentIntentId,
+			);
+			const paymentError = paymentErrorForOwner(
+				context.paymentRegistry,
+				{ provider: attempt.provider },
+				pendingCode,
+				input.currentTime,
+			);
+			return {
+				application,
+				invoiceFailure: paymentIntent
+					? await recordInvoicePaymentFailure(internalAdapter, paymentIntent, {
+							apiVersion,
+							requestId,
+							attemptId: attempt.id,
+							error: { code: paymentError.code, message: paymentError.message },
+							dunning: dunningPolicyOf(context),
+						})
+					: null,
+			};
+		},
+		{ requireTransaction: true },
+	);
+	if (application.applied > 0 && context.version && context.options) {
+		await runCustomerBalanceEffects(context, {
+			events: application.events,
+			applications: [application],
+		});
+	}
+	await runInvoicePaymentFailureEffects(context, invoiceFailure);
 };
 
 const loseDroppedX402Delivery = (
@@ -2509,9 +2610,13 @@ export const handleAttemptExpire = async (
 				attempt,
 				paymentError,
 				`attempt-expire:${attempt.id}`,
-				attempt.flow === "PAYER_TRANSFER" && !onTestClock()
-					? currentTime
-					: undefined,
+				{
+					expiresBy:
+						attempt.flow === "PAYER_TRANSFER" && !onTestClock()
+							? currentTime
+							: undefined,
+					invoiceFailure: "defer",
+				},
 			);
 			if (heldUntil !== null) {
 				if (job) {
@@ -2558,21 +2663,12 @@ export const handleAttemptExpire = async (
 			}
 		}
 		if ((isLiveAtStart || attempt.status === "FAILED") && intent?.invoice_id) {
-			const application = await applyBalanceToInvoice(
-				internalAdapter,
-				deps.adapter,
-				{ invoiceId: intent.invoice_id, onPaymentInProgress: "skip" },
-				{
-					apiVersion: deps.apiVersion,
-					requestId: `attempt-expire:${attempt.id}`,
-				},
-			);
-			if (application.applied > 0 && context.version && context.options) {
-				await runCustomerBalanceEffects(context, {
-					events: application.events,
-					applications: [application],
-				});
-			}
+			await applyBalanceThenRecordInvoiceFailure(deps, {
+				attemptId: attempt.id,
+				paymentIntentId: attempt.payment_intent_id,
+				invoiceId: intent.invoice_id,
+				currentTime,
+			});
 		}
 
 		await internalAdapter.releasePaymentAttemptMatchKeys(attempt.id, {

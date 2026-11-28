@@ -34,9 +34,12 @@ import {
 	recoverPulledC2BTransaction,
 } from "@/core/api/routes/providers/daraja-c2b";
 import * as settlePaidCheckout from "@/core/checkout/settle-paid-checkout";
+import { creditBalance } from "@/core/customer-balance";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
+import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { networkCurrency } from "@/core/payments/contract";
+import { paymentErrorForOwner } from "@/core/payments/provider-errors";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { sweepWindowStreamPull } from "@/core/payments/pull-sweeper";
 import { processC2BValidation } from "@/core/providers/daraja/process";
@@ -51,7 +54,10 @@ import type {
 	PullTransactionsResponse,
 } from "@/core/providers/daraja/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handleAttemptExpire } from "@/core/queue/workers/neutral-payment-jobs";
+import {
+	failAttemptAndIntent,
+	handleAttemptExpire,
+} from "@/core/queue/workers/neutral-payment-jobs";
 import {
 	buyerAttemptViewSchema,
 	type PaymentIntentResponse,
@@ -713,7 +719,12 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
-		const seedPayLinkInvoice = async () => {
+		const seedPayLinkInvoice = async (
+			options: {
+				partialPayments?: "disallowed";
+				balanceBeforeFinalize?: number;
+			} = {},
+		) => {
 			seq += 1;
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `pay-ref-link-${seq}@example.com`,
@@ -724,6 +735,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
+				partial_payments: options.partialPayments,
 			});
 			await kit.internalAdapter.createInvoiceItem({
 				invoice_id: draft.id,
@@ -732,6 +744,9 @@ describe.skipIf(skip !== null)(
 				unit_amount: 10_000,
 				currency: Currency.KES,
 			});
+			if (options.balanceBeforeFinalize) {
+				await grantBalance(customer.id, options.balanceBeforeFinalize);
+			}
 			const invoice = (await kit.internalAdapter.finalizeInvoice(draft.id))!;
 			const { rows } = await kit.pool.query<{ payment_token: string }>(
 				"select payment_token from invoices where id = $1",
@@ -1119,7 +1134,7 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
-		test("an unpaid renewed pay-link reference that expires applies the old reference's credit to the invoice once", async () => {
+		test("an unpaid renewed pay-link reference that expires applies the old reference's credit to the invoice once and never reports it failed", async () => {
 			const { invoice, token } = await seedPayLinkInvoice();
 			const first = await payLinkByPaybill(token);
 			const firstIntent = (await kit.internalAdapter.findInvoiceById(
@@ -1134,54 +1149,347 @@ describe.skipIf(skip !== null)(
 				invoice.id,
 			))!.payment_intent_id!;
 			await payPaybill("QKAPPLY001", first.reference, 100);
-			await moveWindow(renewedIntent, {
-				expiresAgoMs: 3_600_000,
-				watchUntilFromNowMs: -60_000,
-			});
-			const { rows: attempts } = await kit.pool.query<{ id: string }>(
-				"select id from payment_attempts where payment_intent_id = $1",
-				[stripPrefix(renewedIntent)],
-			);
-			const expired = await handleAttemptExpire(
-				{ attempt_id: attempts[0]!.id, network: "mpesa" },
-				{
-					context,
-					adapter: kit.adapter,
-					internalAdapter: context.internalAdapter,
-					apiVersion: "2026-11-26",
-				},
-			);
-			const current = (await kit.internalAdapter.findInvoiceById(invoice.id))!;
+			const expired = await expireAttempt(renewedIntent);
 			const { rows } = await kit.pool.query<{
 				credits: number;
 				balance: number;
-				paid_events: number;
 			}>(
 				`select
 				   (select count(*)::int from customer_balance_transactions
 				      where amount > 0) as credits,
 				   (select coalesce(sum(balance), 0)::int from customer_balances
-				      where customer_id = $1) as balance,
-				   (select count(*)::int from events where type = 'invoice.paid') as paid_events`,
+				      where customer_id = $1) as balance`,
 				[stripPrefix(invoice.customer_id)],
 			);
 
 			expect({
 				expired: expired.status,
+				invoice: await invoiceOutcome(invoice.id),
+				...rows[0]!,
+				violations: await checkLedgerConservation(kit.adapter),
+			}).toEqual({
+				expired: "expired",
+				invoice: {
+					status: "PAID",
+					amountPaid: 10_000,
+					amountDue: 0,
+					balanceApplied: 10_000,
+					paid: 1,
+					paymentFailed: 0,
+				},
+				credits: 1,
+				balance: 0,
+				violations: [],
+			});
+		});
+
+		test("an expired subscription invoice payment that the balance covers pays the invoice and never puts the subscription past due", async () => {
+			const { invoiceId, subscriptionId, intentId, customerId } =
+				await seedSubscriptionInvoice();
+			await grantBalance(customerId, 10_000);
+			const expired = await expireAttempt(intentId);
+			const { rows } = await kit.pool.query<{
+				status: string;
+				subscription_events: number;
+			}>(
+				`select status,
+				   (select count(*)::int from events
+				      where object_id = $1 and type like '%subscription%') as subscription_events
+				 from subscriptions where id::text = $1`,
+				[subscriptionId],
+			);
+
+			expect({
+				expired: expired.status,
+				invoice: await invoiceOutcome(invoiceId),
+				subscription: rows[0],
+				violations: await checkLedgerConservation(kit.adapter),
+			}).toEqual({
+				expired: "expired",
+				invoice: {
+					status: "PAID",
+					amountPaid: 10_000,
+					amountDue: 0,
+					balanceApplied: 10_000,
+					paid: 1,
+					paymentFailed: 0,
+				},
+				subscription: { status: "ACTIVE", subscription_events: 0 },
+				violations: [],
+			});
+		});
+
+		test("an expiry with no balance writes invoice.payment_failed once, a repeated expire job included", async () => {
+			const { invoice, token } = await seedPayLinkInvoice();
+			await payLinkByPaybill(token);
+			const intentId = (await kit.internalAdapter.findInvoiceById(invoice.id))!
+				.payment_intent_id!;
+			const first = await expireAttempt(intentId);
+			const repeated = await expireAttempt(intentId);
+
+			expect({
+				first: first.status,
+				repeated: repeated.status,
+				invoice: await invoiceOutcome(invoice.id),
+				violations: await checkLedgerConservation(kit.adapter),
+			}).toEqual({
+				first: "expired",
+				repeated: "expired",
+				invoice: {
+					status: "OPEN",
+					amountPaid: 0,
+					amountDue: 10_000,
+					balanceApplied: 0,
+					paid: 0,
+					paymentFailed: 1,
+				},
+				violations: [],
+			});
+		});
+
+		test("an expiry applies a balance smaller than the amount due as finalization does, even on an invoice that takes only full payments", async () => {
+			const { invoice, token } = await seedPayLinkInvoice({
+				partialPayments: "disallowed",
+				balanceBeforeFinalize: 3_000,
+			});
+			const afterFinalize = await invoiceOutcome(invoice.id);
+			await payLinkByPaybill(token);
+			const intentId = (await kit.internalAdapter.findInvoiceById(invoice.id))!
+				.payment_intent_id!;
+			await grantBalance(invoice.customer_id, 2_000);
+			await expireAttempt(intentId);
+
+			expect({
+				afterFinalize,
+				afterExpiry: await invoiceOutcome(invoice.id),
+				violations: await checkLedgerConservation(kit.adapter),
+			}).toEqual({
+				afterFinalize: {
+					status: "OPEN",
+					amountPaid: 3_000,
+					amountDue: 7_000,
+					balanceApplied: 3_000,
+					paid: 0,
+					paymentFailed: 0,
+				},
+				afterExpiry: {
+					status: "OPEN",
+					amountPaid: 5_000,
+					amountDue: 5_000,
+					balanceApplied: 5_000,
+					paid: 0,
+					paymentFailed: 1,
+				},
+				violations: [],
+			});
+		});
+
+		test.each([
+			{
+				balance: 10_000,
+				settled: { status: "PAID", amountDue: 0, paid: 1, paymentFailed: 0 },
+			},
+			{
+				balance: 0,
+				settled: {
+					status: "OPEN",
+					amountDue: 10_000,
+					paid: 0,
+					paymentFailed: 1,
+				},
+			},
+		])(
+			"an expire job retried after a crash between failing the attempt and settling the invoice decides the outcome once (balance $balance)",
+			async ({ balance, settled }) => {
+				const { invoice, token } = await seedPayLinkInvoice();
+				await payLinkByPaybill(token);
+				const intentId = (await kit.internalAdapter.findInvoiceById(
+					invoice.id,
+				))!.payment_intent_id!;
+				if (balance > 0) await grantBalance(invoice.customer_id, balance);
+				const attempt = (await kit.internalAdapter.findPaymentAttempt(
+					await attemptIdOf(intentId),
+				))!;
+				await failAttemptAndIntent(
+					expireDeps(),
+					attempt,
+					paymentErrorForOwner(
+						context.paymentRegistry,
+						{ provider: attempt.provider },
+						"reservation_expired",
+						new Date(),
+					),
+					`attempt-expire:${attempt.id}`,
+					{ invoiceFailure: "defer" },
+				);
+				const afterCrash = await invoiceOutcome(invoice.id);
+				const retried = await expireAttempt(intentId);
+				const repeated = await expireAttempt(intentId);
+				const after = await invoiceOutcome(invoice.id);
+
+				expect({
+					afterCrash,
+					retried: retried.status,
+					repeated: repeated.status,
+					after: {
+						status: after.status,
+						amountDue: after.amountDue,
+						paid: after.paid,
+						paymentFailed: after.paymentFailed,
+					},
+					violations: await checkLedgerConservation(kit.adapter),
+				}).toEqual({
+					afterCrash: {
+						status: "OPEN",
+						amountPaid: 0,
+						amountDue: 10_000,
+						balanceApplied: 0,
+						paid: 0,
+						paymentFailed: 0,
+					},
+					retried: "expired",
+					repeated: "expired",
+					after: settled,
+					violations: [],
+				});
+			},
+		);
+
+		const expireDeps = () => ({
+			context,
+			adapter: kit.adapter,
+			internalAdapter: context.internalAdapter,
+			apiVersion: "2026-11-26" as const,
+		});
+
+		const attemptIdOf = async (intentId: string) => {
+			const { rows } = await kit.pool.query<{ id: string }>(
+				"select id from payment_attempts where payment_intent_id = $1",
+				[stripPrefix(intentId)],
+			);
+			return rows[0]!.id;
+		};
+
+		const expireAttempt = async (intentId: string) => {
+			await moveWindow(intentId, {
+				expiresAgoMs: 3_600_000,
+				watchUntilFromNowMs: -60_000,
+			});
+			return handleAttemptExpire(
+				{ attempt_id: await attemptIdOf(intentId), network: "mpesa" },
+				expireDeps(),
+			);
+		};
+
+		const grantBalance = (customerId: string, amount: number) =>
+			creditBalance(
+				kit.internalAdapter,
+				kit.adapter,
+				{
+					customerId: stripPrefix(customerId),
+					type: "ADJUSTMENT",
+					amount,
+					currency: Currency.KES,
+					idempotencyKey: `grant-${customerId}-${amount}`,
+				},
+				{ apiVersion: "2026-11-26" },
+			);
+
+		const invoiceOutcome = async (invoiceId: string) => {
+			const current = (await kit.internalAdapter.findInvoiceById(invoiceId))!;
+			const { rows } = await kit.pool.query<{
+				paid: number;
+				payment_failed: number;
+			}>(
+				`select
+				   count(*) filter (where type = 'invoice.paid')::int as paid,
+				   count(*) filter (where type = 'invoice.payment_failed')::int as payment_failed
+				 from events where object_id = $1`,
+				[stripPrefix(invoiceId)],
+			);
+			return {
 				status: current.status,
 				amountPaid: current.amount_paid,
 				amountDue: current.amount_due,
-				...rows[0]!,
-			}).toEqual({
-				expired: "expired",
-				status: "PAID",
-				amountPaid: 10_000,
-				amountDue: 0,
-				credits: 1,
-				balance: 0,
-				paid_events: 1,
+				balanceApplied: current.balance_applied,
+				paid: rows[0]!.paid,
+				paymentFailed: rows[0]!.payment_failed,
+			};
+		};
+
+		const seedSubscriptionInvoice = async () => {
+			seq += 1;
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `pay-ref-sub-${seq}@example.com`,
+				first_name: "Wanjiru",
 			});
-		});
+			const product = await kit.internalAdapter.createProduct(
+				productCreateRequestSchema.parse({
+					name: `Plan ${seq}`,
+					type: Product.SERVICE,
+				}),
+			);
+			const price = await kit.internalAdapter.createPrice(
+				priceCreateSchema.parse({
+					product_id: product.id,
+					unit_amount: 10_000,
+					currency: Currency.KES,
+					type: Price.RECURRING,
+					billing_interval: "MONTH",
+					billing_interval_count: 1,
+				}),
+			);
+			const method = await kit.internalAdapter.createPaymentMethod({
+				customer_id: customer.id,
+				payer: { type: "phone", value: PAYER_PHONE },
+				provider: "DARAJA",
+			});
+			const subscription = await kit.internalAdapter.createSubscription({
+				customer_id: customer.id,
+				payment_method_id: stripPrefix(method.id),
+				items: [{ price_id: price.id, quantity: 1 }],
+				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				cancel_at_period_end: false,
+			});
+			const subscriptionId = stripPrefix(subscription.id);
+			const { rows } = await kit.pool.query<{ id: string }>(
+				"select id from invoices where subscription_id = $1",
+				[subscriptionId],
+			);
+			const invoiceId = rows[0]!.id;
+			await kit.pool.query(
+				"update invoices set payment_intent_id = null where id = $1",
+				[invoiceId],
+			);
+			await kit.pool.query(
+				"delete from payment_intents where invoice_id = $1",
+				[invoiceId],
+			);
+			await kit.pool.query(
+				"update subscriptions set status = 'ACTIVE' where id = $1",
+				[subscriptionId],
+			);
+			await kit.internalAdapter.finalizeInvoice(invoiceId);
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 10_000,
+				currency: Currency.KES,
+				customer_id: customer.id,
+				provider: "DARAJA",
+				invoice_id: invoiceId,
+			});
+			await kit.pool.query(
+				"update invoices set payment_intent_id = $2 where id = $1",
+				[invoiceId, stripPrefix(intent.id)],
+			);
+			const confirmed = await confirm(intent.id, {});
+			expect(confirmed.next_action?.type).toBe("pay_with_reference");
+			return {
+				invoiceId,
+				subscriptionId,
+				intentId: intent.id,
+				customerId: customer.id,
+			};
+		};
 
 		const moveWindow = (
 			intentId: string,
