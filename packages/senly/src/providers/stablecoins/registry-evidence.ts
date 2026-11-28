@@ -260,6 +260,86 @@ export const EVM_ASSET_EVIDENCE = {
 	Record<string, Readonly<Record<string, RegistryPin>>>
 >;
 
+export const X402_CHECKED_DATE = "2026-11-28" as const;
+
+export const X402_EXACT_EVM_SCHEME_SOURCE =
+	"https://github.com/coinbase/x402/blob/main/specs/schemes/exact/scheme_exact_evm.md";
+
+export const X402_DEFAULT_ASSETS_SOURCE =
+	"https://github.com/coinbase/x402/blob/main/typescript/packages/mechanisms/evm/src/defaultAssets.ts";
+
+export const CIRCLE_EIP3009_SOURCE =
+	"https://developers.circle.com/stablecoins/evm-smart-contracts";
+
+export interface X402ValuePin<Value> extends RegistryPin {
+	readonly value: Value;
+}
+
+export interface X402AssetPin {
+	readonly transferMethod: X402ValuePin<"eip3009">;
+	readonly domainName: X402ValuePin<string>;
+	readonly domainVersion: X402ValuePin<string>;
+	readonly amount: X402ValuePin<{ readonly min: bigint; readonly max: bigint }>;
+}
+
+const X402_AMOUNT_PIN = {
+	value: { min: 10_000n, max: 10_000_000n },
+	source: "https://github.com/selemondev/senly/issues/1607",
+	checked: X402_CHECKED_DATE,
+} as const;
+
+const X402_TRANSFER_METHOD_PIN = {
+	value: "eip3009",
+	source: `${X402_EXACT_EVM_SCHEME_SOURCE}; ${CIRCLE_EIP3009_SOURCE}`,
+	checked: X402_CHECKED_DATE,
+} as const;
+
+export const EVM_X402_EVIDENCE = {
+	base: {
+		USDC: {
+			transferMethod: X402_TRANSFER_METHOD_PIN,
+			domainName: {
+				value: "USD Coin",
+				source: `name() via eth_call on https://mainnet.base.org; ${X402_DEFAULT_ASSETS_SOURCE}`,
+				checked: X402_CHECKED_DATE,
+			},
+			domainVersion: {
+				value: "2",
+				source: `version() via eth_call on https://mainnet.base.org, DOMAIN_SEPARATOR() 0x02fa7265e7c5d81118673727957699e4d68f74cd74b7db77da710fe8a2c7834f; ${X402_DEFAULT_ASSETS_SOURCE}`,
+				checked: X402_CHECKED_DATE,
+			},
+			amount: X402_AMOUNT_PIN,
+		},
+	},
+	"base-sepolia": {
+		USDC: {
+			transferMethod: X402_TRANSFER_METHOD_PIN,
+			domainName: {
+				value: "USDC",
+				source: `name() via eth_call on https://sepolia.base.org; ${X402_DEFAULT_ASSETS_SOURCE}`,
+				checked: X402_CHECKED_DATE,
+			},
+			domainVersion: {
+				value: "2",
+				source: `version() via eth_call on https://sepolia.base.org, DOMAIN_SEPARATOR() 0x71f17a3b2ff373b803d70a5a07c046c1a2bc8e89c09ef722fcb047abe94c9818; ${X402_DEFAULT_ASSETS_SOURCE}`,
+				checked: X402_CHECKED_DATE,
+			},
+			amount: X402_AMOUNT_PIN,
+		},
+	},
+} as const satisfies Readonly<Record<string, { readonly USDC: X402AssetPin }>>;
+
+export const evmX402Evidence = (
+	networkId: string,
+	symbol: "USDC" | "USDT",
+): X402AssetPin | undefined => {
+	if (symbol !== "USDC" || !Object.hasOwn(EVM_X402_EVIDENCE, networkId)) {
+		return undefined;
+	}
+	// SAFETY: Object.hasOwn verified networkId is a key of EVM_X402_EVIDENCE.
+	return EVM_X402_EVIDENCE[networkId as keyof typeof EVM_X402_EVIDENCE].USDC;
+};
+
 export const evmNetworkEvidence = (
 	networkId: string,
 ): RegistryPin | undefined =>

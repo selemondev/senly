@@ -7,6 +7,7 @@ import {
 import {
 	evmAssetEvidence,
 	evmNetworkEvidence,
+	evmX402Evidence,
 	type RegistryPin,
 	solanaAssetEvidence,
 	solanaNetworkEvidence,
@@ -31,6 +32,13 @@ export interface RequestBudget {
 	readonly burst: number;
 }
 
+export interface StablecoinX402Data {
+	readonly transferMethod: "eip3009";
+	readonly domain: { readonly name: string; readonly version: string };
+	readonly min: bigint;
+	readonly max: bigint;
+}
+
 export interface StablecoinRegistryAsset extends RegistryPin {
 	readonly id: string;
 	readonly symbol: "USDC" | "USDT";
@@ -43,6 +51,7 @@ export interface StablecoinRegistryAsset extends RegistryPin {
 	readonly max_amount: bigint;
 	readonly high_value_from: bigint;
 	readonly reserveOffset: boolean;
+	readonly x402?: StablecoinX402Data;
 }
 
 interface StablecoinRegistryNetworkBase extends RegistryPin {
@@ -115,18 +124,55 @@ const DEFAULT_TRANSFER_WINDOW: PayerTransferWindow = Object.freeze({
 	minWatchGraceMs: 10 * 60_000,
 });
 
+export const X402_ASSET_MIN = 10_000n;
+export const X402_ASSET_MAX = 10_000_000n;
+
+export const checkEvmX402Row = (
+	network: Pick<EvmRegistryNetwork, "id" | "assets">,
+): readonly string[] => {
+	const problems: string[] = [];
+	for (const asset of network.assets) {
+		if (asset.x402 === undefined) continue;
+		const pin = evmX402Evidence(network.id, asset.symbol);
+		if (pin === undefined) {
+			problems.push(`${asset.id}: x402 data has no evidence entry`);
+			continue;
+		}
+		const pinned = [
+			["transfer method", asset.x402.transferMethod, pin.transferMethod],
+			["domain name", asset.x402.domain.name, pin.domainName],
+			["domain version", asset.x402.domain.version, pin.domainVersion],
+			["min", asset.x402.min, { ...pin.amount, value: pin.amount.value.min }],
+			["max", asset.x402.max, { ...pin.amount, value: pin.amount.value.max }],
+		] as const;
+		for (const [label, value, evidence] of pinned) {
+			if (evidence.source === "" || evidence.checked === "") {
+				problems.push(`${asset.id}: x402 ${label} has no source or date`);
+			} else if (evidence.value !== value) {
+				problems.push(`${asset.id}: x402 ${label} differs from evidence`);
+			}
+		}
+	}
+	return problems;
+};
+
+interface EvmRegistryContract {
+	readonly symbol: "USDC" | "USDT";
+	readonly address: string;
+	readonly x402?: StablecoinX402Data["domain"];
+}
+
 const evmAsset = (
 	networkId: string,
 	chainId: number,
-	symbol: "USDC" | "USDT",
-	address: string,
+	{ symbol, address, x402 }: EvmRegistryContract,
 ): StablecoinRegistryAsset => {
 	const pin = evmAssetEvidence(networkId, symbol);
 	if (pin === undefined) {
 		throw new Error(`Missing registry evidence for ${networkId}/${symbol}`);
 	}
 	const canonicalAddress = address.toLowerCase();
-	return Object.freeze({
+	const asset: StablecoinRegistryAsset = {
 		id: `eip155:${chainId}/erc20:${canonicalAddress}`,
 		symbol,
 		address,
@@ -140,6 +186,16 @@ const evmAsset = (
 		reserveOffset: true,
 		source: pin.source,
 		checked: pin.checked,
+	};
+	if (x402 === undefined) return Object.freeze(asset);
+	return Object.freeze({
+		...asset,
+		x402: Object.freeze({
+			transferMethod: "eip3009",
+			domain: Object.freeze({ ...x402 }),
+			min: X402_ASSET_MIN,
+			max: X402_ASSET_MAX,
+		}),
 	});
 };
 
@@ -157,10 +213,7 @@ const evmNetwork = (
 		| "assets"
 	> & {
 		readonly stall_after_seconds?: number;
-		readonly contracts: readonly {
-			readonly symbol: "USDC" | "USDT";
-			readonly address: string;
-		}[];
+		readonly contracts: readonly EvmRegistryContract[];
 	},
 ): EvmRegistryNetwork => {
 	const pin = evmNetworkEvidence(spec.id);
@@ -168,7 +221,7 @@ const evmNetwork = (
 		throw new Error(`Missing registry evidence for network ${spec.id}`);
 	}
 	const { contracts, stall_after_seconds, ...rest } = spec;
-	return Object.freeze({
+	const network: EvmRegistryNetwork = Object.freeze({
 		...rest,
 		family: "evm",
 		request_budget: STABLECOIN_REQUEST_BUDGET,
@@ -186,11 +239,12 @@ const evmNetwork = (
 		source: pin.source,
 		checked: pin.checked,
 		assets: Object.freeze(
-			contracts.map(({ symbol, address }) =>
-				evmAsset(spec.id, spec.chainId, symbol, address),
-			),
+			contracts.map((contract) => evmAsset(spec.id, spec.chainId, contract)),
 		),
 	});
+	const problems = checkEvmX402Row(network);
+	if (problems.length > 0) throw new Error(problems.join("; "));
+	return network;
 };
 
 export const EVM_NETWORKS: readonly EvmRegistryNetwork[] = Object.freeze([
@@ -248,6 +302,7 @@ export const EVM_NETWORKS: readonly EvmRegistryNetwork[] = Object.freeze([
 			{
 				symbol: "USDC",
 				address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+				x402: { name: "USD Coin", version: "2" },
 			},
 		],
 	}),
@@ -368,6 +423,7 @@ export const EVM_NETWORKS: readonly EvmRegistryNetwork[] = Object.freeze([
 			{
 				symbol: "USDC",
 				address: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+				x402: { name: "USDC", version: "2" },
 			},
 		],
 	}),

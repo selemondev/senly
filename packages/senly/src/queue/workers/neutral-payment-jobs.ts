@@ -118,6 +118,10 @@ import {
 	UNAVAILABLE_CHECK_RETRY_MS,
 } from "@/core/payments/settle-check";
 import { settleReceipt } from "@/core/payments/settle-receipt";
+import {
+	X402_CHECK_TIMEOUT_MS,
+	X402_HEALTH_PROVIDER,
+} from "@/core/payments/x402/network-health";
 import { emitPayoutLifecycle } from "@/core/payouts/lifecycle";
 import { returnPayoutBalance } from "@/core/payouts/payout-balance";
 import { applyPayoutCheckOutcome } from "@/core/payouts/result";
@@ -3201,6 +3205,74 @@ export const handleReceiptRecheck = async (
 	});
 };
 
+const checkX402Network = async (
+	adapter: PaymentProviderAdapter,
+	data: NetworkCheckJobData,
+	deps: NeutralJobDependencies,
+	currentTime: Date,
+) => {
+	if (adapter.x402Check === undefined) return null;
+	const timeout = AbortSignal.timeout(X402_CHECK_TIMEOUT_MS);
+	const checked = await adapter.x402Check(
+		{ network: data.network },
+		deps.signal === undefined
+			? timeout
+			: AbortSignal.any([deps.signal, timeout]),
+	);
+	if (checked === null) return null;
+	const { network, check } = checked;
+	const transition = await deps.internalAdapter.recordProviderNetworkHealth({
+		provider: X402_HEALTH_PROVIDER,
+		network,
+		outcome: check.outcome,
+		code: check.code,
+		checkedAt: currentTime,
+	});
+	const { counts, alert } = countSettleCheck(
+		data.x402_checks,
+		foldSettleChecks([
+			{
+				source: "x402",
+				outcome:
+					check.outcome === "passed"
+						? "confirmed"
+						: check.outcome === "failed"
+							? "failed"
+							: "unavailable",
+			},
+		]),
+		currentTime.getTime(),
+	);
+	if (alert) {
+		const unavailableSince = counts.unavailable_since ?? currentTime.getTime();
+		deps.context.logger.error(
+			"x402 token checks could not run for 30 minutes; no source answered",
+			{
+				domain: "payment",
+				action: "x402.network_check_unavailable_alert",
+				outcome: "failed",
+				provider: { provider: data.provider },
+				details: {
+					code: "PAYMENT_NETWORK_CHECKS_UNAVAILABLE",
+					network,
+					unavailable_checks: counts.unavailable_checks,
+					failed_checks: counts.failed_checks,
+					unavailable_since: new Date(unavailableSince).toISOString(),
+					unavailable_duration_ms: currentTime.getTime() - unavailableSince,
+				},
+			},
+		);
+	}
+	return {
+		network,
+		outcome: check.outcome,
+		code: check.code,
+		status: transition.record?.status ?? ("unchecked" as const),
+		counts,
+		alert,
+	};
+};
+
 export const handleNetworkCheck = async (
 	data: NetworkCheckJobData,
 	deps: NeutralJobDependencies,
@@ -3365,14 +3437,18 @@ export const handleNetworkCheck = async (
 		}
 	}
 
+	const x402 = await checkX402Network(adapter, data, deps, currentTime);
+
 	const nextEveryMs =
 		transition.record?.status === "healthy"
 			? NETWORK_CHECK_HEALTHY_EVERY_MS
 			: NETWORK_CHECK_UNHEALTHY_EVERY_MS;
 	if (targetQueues) {
-		await upsertNetworkCheckScheduler(targetQueues, data, nextEveryMs).catch(
-			() => null,
-		);
+		await upsertNetworkCheckScheduler(
+			targetQueues,
+			x402 === null ? data : { ...data, x402_checks: x402.counts },
+			nextEveryMs,
+		).catch(() => null);
 	}
 
 	const failedChecks = results.filter(
@@ -3417,6 +3493,7 @@ export const handleNetworkCheck = async (
 		extendedAttempts,
 		nextEveryMs,
 		results,
+		x402,
 	};
 };
 

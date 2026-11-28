@@ -36,6 +36,7 @@ export interface EvmFamilyAssetConfig {
 	readonly canonicalAddress: string;
 	readonly symbol?: "USDC" | "USDT";
 	readonly decimals?: number;
+	readonly x402?: { readonly name: string; readonly version: string };
 }
 
 export interface EvmFamilyNetworkConfig {
@@ -63,6 +64,8 @@ const DEFAULT_MAX_BLOCK_RANGE = 2_000n;
 const ERC20_TRANSFER_SIGNATURE =
 	"event Transfer(address indexed from, address indexed to, uint256 value)";
 const SELECTOR_DECIMALS: HexString = "0x313ce567";
+const SELECTOR_NAME: HexString = "0x06fdde03";
+const SELECTOR_VERSION: HexString = "0x54fd4d50";
 const SELECTOR_PAUSED: HexString = "0x5c975abb";
 const SELECTOR_USDC_BLACKLISTED = "0xfe575a87";
 const SELECTOR_USDT_BLACKLISTED = "0xe47d6060";
@@ -173,6 +176,31 @@ const decodeUint256 = (data: HexString | undefined): bigint | null => {
 	if (data.length < 66) return null;
 	try {
 		return BigInt(data.slice(0, 66));
+	} catch {
+		return null;
+	}
+};
+
+const decodeAbiString = (data: HexString | undefined): string | null => {
+	if (data === undefined || !/^0x([0-9a-fA-F]{2})*$/.test(data)) return null;
+	const body = data.slice(2);
+	if (body.length < 128) return null;
+	const offset = Number.parseInt(body.slice(0, 64), 16) * 2;
+	if (!Number.isSafeInteger(offset) || offset + 64 > body.length) return null;
+	const length = Number.parseInt(body.slice(offset, offset + 64), 16) * 2;
+	const start = offset + 64;
+	if (!Number.isSafeInteger(length) || start + length > body.length) {
+		return null;
+	}
+	const bytes = new Uint8Array(length / 2);
+	for (let index = 0; index < bytes.length; index += 1) {
+		bytes[index] = Number.parseInt(
+			body.slice(start + index * 2, start + index * 2 + 2),
+			16,
+		);
+	}
+	try {
+		return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 	} catch {
 		return null;
 	}
@@ -884,6 +912,45 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 						});
 					}
 				}
+			}
+			return results;
+		},
+		checkX402: async ({ network, source }, signal) => {
+			const { entry, client } = requireClient(network, source);
+			const call = client.call;
+			if (call === undefined) {
+				throw new ProviderUnavailableError({ source });
+			}
+			const read = async (address: HexString, data: HexString) => {
+				if (signal.aborted) {
+					throw new ProviderUnavailableError({ source });
+				}
+				try {
+					const reply = await signalStore.run({ signal, source }, () =>
+						call({ to: address, data }),
+					);
+					return reply.data;
+				} catch (error) {
+					if (isContractRevertError(error)) return undefined;
+					if (error instanceof ProviderUnavailableError) throw error;
+					throw unavailableFor(error, source);
+				}
+			};
+			const results: DoctorResult[] = [];
+			for (const asset of entry.config.assets) {
+				if (asset.x402 === undefined) continue;
+				const tokenAddress = toHex(asset.canonicalAddress);
+				const name = decodeAbiString(await read(tokenAddress, SELECTOR_NAME));
+				const version = decodeAbiString(
+					await read(tokenAddress, SELECTOR_VERSION),
+				);
+				const matches =
+					name === asset.x402.name && version === asset.x402.version;
+				results.push({
+					id: `source_${source}_x402_domain_${asset.id}`,
+					status: matches ? "pass" : "fail",
+					code: matches ? null : "X402_DOMAIN_MISMATCH",
+				});
 			}
 			return results;
 		},
