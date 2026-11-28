@@ -1015,6 +1015,7 @@ describe("domain lane writes without an instance", () => {
 		).toEqual([
 			`GET ${DOMAIN_LANE_BASE}/overview overview.read`,
 			`GET ${DOMAIN_LANE_BASE}/provider_report provider_report.get`,
+			`GET ${DOMAIN_LANE_BASE}/x402-facilitator x402_facilitator.get`,
 			`GET ${DOMAIN_LANE_BASE}/reports/mrr reports.mrr`,
 			`GET ${DOMAIN_LANE_BASE}/reports/revenue reports.revenue`,
 			`GET ${DOMAIN_LANE_BASE}/reconciliation/inflows reconciliation.inflows`,
@@ -1119,6 +1120,9 @@ describe("domain lane writes without an instance", () => {
 			`POST ${DOMAIN_LANE_BASE}/payouts payouts.create`,
 			`POST ${DOMAIN_LANE_BASE}/payouts/:id/process payouts.process`,
 			`POST ${DOMAIN_LANE_BASE}/payouts/:id/cancel payouts.cancel`,
+			`GET ${DOMAIN_LANE_BASE}/x402-payments x402_payments.list`,
+			`GET ${DOMAIN_LANE_BASE}/x402-payments/:id x402_payments.retrieve`,
+			`POST ${DOMAIN_LANE_BASE}/x402-payments/:id/keep x402_payments.keep`,
 			`GET ${DOMAIN_LANE_BASE}/subscriptions subscriptions.list`,
 			`GET ${DOMAIN_LANE_BASE}/subscriptions/:id subscriptions.get`,
 			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/cancel subscriptions.cancel`,

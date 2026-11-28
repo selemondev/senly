@@ -197,6 +197,11 @@ export type DomainWriteCallables = {
 		process: DomainWriteCallable;
 		cancel: DomainWriteCallable;
 	};
+	x402Payments?: {
+		list: DomainWriteCallable;
+		retrieve: DomainWriteCallable;
+		keep: DomainWriteCallable;
+	};
 	paymentIntents?: {
 		externalReversals?: {
 			create: DomainWriteCallable;
