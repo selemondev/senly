@@ -87,6 +87,15 @@
       "import": "./dist/wallets/solana.js",
       "default": "./dist/wallets/solana.js"
     },
+    "./wallets/tron": {
+      "dev-source": {
+        "types": "./src/wallets/tron.ts",
+        "default": "./src/wallets/tron.ts"
+      },
+      "types": "./dist/wallets/tron.d.ts",
+      "import": "./dist/wallets/tron.js",
+      "default": "./dist/wallets/tron.js"
+    },
     "./styles.css": {
       "dev-source": "./src/styles.css",
       "default": "./dist/styles.css"

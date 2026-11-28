@@ -10,5 +10,9 @@
   "wallets/solana": {
     "minified": 275219,
     "gzipped": 88099
+  },
+  "wallets/tron": {
+    "minified": 17346,
+    "gzipped": 10474
   }
 }

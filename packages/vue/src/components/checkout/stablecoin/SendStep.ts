@@ -30,6 +30,11 @@ export default defineComponent({
 		},
 		paymentUriVerified: { type: Boolean, required: true },
 		qrShown: { type: Boolean, required: true },
+		feeNote: {
+			// SAFETY: Vue checks the runtime String type; null is the declared default for families with no Send step fee line.
+			type: String as PropType<string | null>,
+			default: null,
+		},
 		amountCard: {
 			type: null as unknown as PropType<VNodeChild>,
 			default: null,
@@ -148,6 +153,9 @@ export default defineComponent({
 						]),
 					]),
 				]),
+				props.feeNote
+					? h("p", { class: "senly-checkout__stablecoin-fee" }, props.feeNote)
+					: null,
 				h("p", { class: "senly-checkout__stablecoin-address-block" }, [
 					h(AddressText, { address: attempt.address }),
 				]),

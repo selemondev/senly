@@ -13,6 +13,8 @@ import {
 	readEnvironment,
 	splitAddress,
 	STABLECOIN_CHECKOUT_DEFAULTS,
+	stablecoinFeeNote,
+	stablecoinSendFeeNote,
 	type StablecoinAttemptView,
 	type StablecoinFamilyClient,
 	type StablecoinNetworkOption,
@@ -1038,6 +1040,7 @@ export function StablecoinPayment({
 					asset={asset}
 					networkName={networkName}
 					networkLogo={networkLogo}
+					feeNote={network ? stablecoinSendFeeNote(network, asset) : null}
 					paymentUriVerified={network?.paymentUriVerified === true}
 					qrShown={context.qrShown}
 					amountCard={amountCard}
@@ -1237,7 +1240,7 @@ function AssetChoice({ id, networks, note, onContinue }: AssetChoiceProps) {
 			</fieldset>
 			{chosen ? (
 				<p className="senly-checkout__stablecoin-fee">
-					{fill(C.networkFeeNote, { fee_asset: chosen.feeAsset })}
+					{stablecoinFeeNote(chosen, token)}
 				</p>
 			) : null}
 			{note}
@@ -1266,6 +1269,7 @@ type SendStepProps = {
 	networkLogo: NetworkLogo | null;
 	paymentUriVerified: boolean;
 	qrShown: boolean;
+	feeNote: string | null;
 	amountCard: ReactNode;
 	notes: ReactNode;
 	onShowQr: () => void;
@@ -1281,6 +1285,7 @@ function SendStep({
 	networkLogo,
 	paymentUriVerified,
 	qrShown,
+	feeNote,
 	amountCard,
 	notes,
 	onShowQr,
@@ -1381,6 +1386,9 @@ function SendStep({
 					</dd>
 				</div>
 			</dl>
+			{feeNote ? (
+				<p className="senly-checkout__stablecoin-fee">{feeNote}</p>
+			) : null}
 			<p className="senly-checkout__stablecoin-address-block">
 				<AddressText address={attempt.address} />
 			</p>
