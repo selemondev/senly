@@ -7,7 +7,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
-import { inspectProviders, type NetworkCheckRow } from "@senly/core";
+import {
+	inspectProviders,
+	type NetworkCheckRow,
+	type ProvidersReport,
+} from "@senly/core";
 import { SenlyEnvEncryptedError } from "@senly/core/errors";
 import type { QueryFn } from "@senly/schema/engine";
 import type { CliCommandProperties } from "@senly/telemetry";
@@ -17,6 +21,7 @@ import type { Database } from "../../src/commands/database";
 import {
 	type Check,
 	type CheckId,
+	checkGoLive,
 	checkLocalChains,
 	checkRuntime,
 	type DoctorDeps,
@@ -205,6 +210,7 @@ const IDS: CheckId[] = [
 	"providerReport",
 	"localChains",
 	"receipts",
+	"goLive",
 	"vatBasis",
 	"tunnel",
 	"route",
@@ -269,7 +275,7 @@ describe("doctor", () => {
 		expect(text).toContain("Fix: add SENLY_WEBHOOK_SECRET to .env");
 		expect(text).toMatch(/[✓+] Runtime\s+/);
 		expect(text).toMatch(/! Routes\s+/);
-		expect(text).toMatch(/\d+ of 19 checks failed\./);
+		expect(text).toMatch(/\d+ of 20 checks failed\./);
 	});
 
 	it("writes the check document on stdout and the failure on stderr", async () => {
@@ -302,7 +308,7 @@ describe("doctor", () => {
 			reason: "checks_failed",
 			data: { outcome: "failed" },
 		});
-		expect(failure.message).toMatch(/^\d+ of 19 checks failed\./);
+		expect(failure.message).toMatch(/^\d+ of 20 checks failed\./);
 	});
 
 	it("fails on an op:// reference in an env file without printing it", async () => {
@@ -1993,6 +1999,94 @@ describe("doctor", () => {
 			status: "pass",
 			message: "Local EVM RPC reachable; no watch cursors recorded yet",
 		});
+	});
+
+	it("warns on goLive for Base until one USD 1.00 payment settles on its pinned account", () => {
+		const report: ProvidersReport = {
+			mode: "live",
+			storedMode: "live",
+			currencies: ["USD"],
+			providers: [
+				{
+					key: "evm",
+					name: "EVM",
+					adapterId: "EVM",
+					status: "active",
+					packages: [],
+					networks: [
+						{
+							id: "base",
+							slug: "base",
+							name: "Base",
+							mode: "live",
+							assets: ["USDC"],
+							state: "active",
+							ports: [],
+							reasons: [],
+							warnings: [],
+						},
+						{
+							id: "base-sepolia",
+							slug: "base-sepolia",
+							name: "Base Sepolia",
+							mode: "test",
+							assets: ["USDC"],
+							state: "active",
+							ports: [],
+							reasons: [],
+							warnings: [],
+						},
+					],
+				},
+			],
+		};
+		const pins = [
+			{
+				provider: "EVM",
+				network: "base",
+				account: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+			},
+		];
+
+		const unproven = checkGoLive({ report, pins, settled: [] });
+		expect(unproven).toMatchObject({
+			id: "goLive",
+			status: "warn",
+			findings: [
+				expect.objectContaining({
+					code: "go_live_unproven",
+					status: "warn",
+					message: expect.stringContaining("Base has no settled receipt"),
+				}),
+			],
+		});
+		expect(unproven.findings).toHaveLength(1);
+
+		const otherAccount = checkGoLive({
+			report,
+			pins,
+			settled: [
+				{
+					provider: "EVM",
+					network: "base",
+					account: "0x0000000000000000000000000000000000000001",
+				},
+			],
+		});
+		expect(otherAccount.status).toBe("warn");
+
+		const settled = checkGoLive({
+			report,
+			pins,
+			settled: [
+				{
+					provider: "EVM",
+					network: "base",
+					account: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+				},
+			],
+		});
+		expect(settled).toMatchObject({ id: "goLive", status: "pass" });
 	});
 
 	it("skips localChains when the database check fails", async () => {
