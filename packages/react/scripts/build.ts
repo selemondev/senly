@@ -22,6 +22,7 @@ const js = await Bun.build({
 		`${root}src/wallets/evm.ts`,
 		`${root}src/wallets/walletconnect.ts`,
 		`${root}src/wallets/solana.ts`,
+		`${root}src/wallets/tron.ts`,
 	],
 	outdir: `${root}dist`,
 	root: `${root}src`,

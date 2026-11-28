@@ -112,6 +112,12 @@ describe("wallet entries stay out of the main entries", () => {
 		];
 		expect(imports.sort()).toEqual([...SOLANA_LIBRARIES].sort());
 	});
+
+	it("the Tron entry imports no package at all", () => {
+		expect([
+			...bareImports(join(billingCore, "src/wallets/tron.ts")).keys(),
+		]).toEqual([]);
+	});
 });
 
 const RE_EXPORT = /export\s+(?:\*|\{[^}]*\})\s+from\s+["']([^"']+)["']/g;
@@ -159,6 +165,7 @@ describe("wallet connection exists only inside Checkout", () => {
 				"wallets/evm.ts",
 				"wallets/walletconnect.ts",
 				"wallets/solana.ts",
+				"wallets/tron.ts",
 			];
 			const components = entries.flatMap((entry) =>
 				exportedComponents(join(packagesRoot, dir, "src", entry)),
@@ -207,6 +214,13 @@ describe("wallet packaging", () => {
 				expect(manifest.peerDependenciesMeta?.[library]?.optional).toBe(true);
 			}
 		}
+	});
+
+	it("adds no peer for the Tron entry: every peer is a framework or a library another wallet entry imports", () => {
+		const frameworks = ["react", "vue", "svelte"];
+		for (const manifest of manifests.slice(1))
+			for (const peer of Object.keys(manifest.peerDependencies ?? {}))
+				expect([...OPTIONAL_PEERS, ...frameworks]).toContain(peer);
 	});
 
 	it.each(Object.entries(entrySizes()))(

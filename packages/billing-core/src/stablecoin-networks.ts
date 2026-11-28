@@ -331,4 +331,9 @@ export const STABLECOIN_LOGO_SOURCES: readonly {
 		url: "https://mintcdn.com/phantom-e50e2e68/tU9g5MXFXgx4l6Em/resources/images/Phantom_SVG_Icon.svg",
 		checked: "2026-11-28",
 	},
+	{
+		mark: "TronLink",
+		url: "https://github.com/tronweb3/tronwallet-adapter/blob/main/packages/adapters/tronlink/src/adapter.ts",
+		checked: "2026-11-28",
+	},
 ];

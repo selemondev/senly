@@ -1,6 +1,6 @@
 <script lang="ts">
 	import {
-		fill,
+		stablecoinFeeNote,
 		STABLECOIN_CHECKOUT_DEFAULTS as C,
 		type StablecoinNetworkOption,
 		stablecoinAssetColor,
@@ -75,7 +75,7 @@
 			>{/each}</div
 	></fieldset
 >{#if chosen}<p class="senly-checkout__stablecoin-fee"
-		>{fill(C.networkFeeNote, { fee_asset: chosen.feeAsset })}</p
+		>{stablecoinFeeNote(chosen, token)}</p
 	>{/if}{#if note}<Note tone="error" text={note} />{/if}<div
 	class="senly-checkout__stablecoin-actions"
 	><button

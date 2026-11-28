@@ -19,6 +19,7 @@ import {
 	SIMULATED_NETWORKS,
 	SIMULATED_PAIRING_URI,
 	SIMULATED_RECIPIENT,
+	SIMULATED_TRON_NETWORK,
 	type SimulatedTransport,
 	simulatedConnector,
 	simulatedFamilyClient,
@@ -1116,5 +1117,29 @@ describe("Checkout mobile-money client retry, zero-amount, and unmount", () => {
 		deferred.resolve({ nextAction: { type: "approve_on_phone" } });
 		await flush(5000);
 		expect(attempt).not.toHaveBeenCalled();
+	});
+});
+
+describe("Checkout stablecoin fee line on Tron", () => {
+	const LEAVING_STEP =
+		'[aria-hidden="true"], .senly-checkout__stablecoin-body--leaving';
+	it("explains energy and bandwidth on the Tron network row and on the Send step", async () => {
+		const transport = simulatedTransport({
+			networks: [SIMULATED_TRON_NETWORK],
+		});
+		const host = await renderCheckout(transport);
+		const feeLine =
+			"Network fee paid in TRX. Sending USDT on Tron uses energy and bandwidth, which cost TRX.";
+		const feeLines = () =>
+			[...host.querySelectorAll(".senly-checkout__stablecoin-fee")].flatMap(
+				(element) =>
+					element.closest(LEAVING_STEP) === null
+						? [element.textContent?.trim()]
+						: [],
+			);
+		expect(feeLines()).toEqual([feeLine]);
+		await press(host, C.continueLabel);
+		expect(title(host)).toBe("Send 10.354213 USDT");
+		expect(feeLines()).toEqual([feeLine]);
 	});
 });
