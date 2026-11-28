@@ -152,6 +152,18 @@ The intent moves to `PROCESSING`, and its `next_action` holds the instructions:
 - `expires_at` is 15 minutes after the confirmation. A payment with the reference still settles the intent for 60 minutes after that, 75 minutes in total. The reference ignores letter case and spaces.
 - A request with `phone` in `payment_method` sends an M-PESA prompt. A request with no `payment_method` sends a prompt when it has `phone_number` or a phone number stored on the intent. A request with `payment_method` and no `phone` always gets a reference, even when a phone number is stored on the intent.
 
+### Checkout, pay links and invoice pay
+
+Checkout, `POST /pay/:token` and `POST /invoices/:id/pay` offer the same paybill instructions.
+
+- Checkout shows a **Phone prompt** and **Paybill** choice for M-PESA. Paybill shows the paybill number, the account number and the amount, each with a copy button, and a countdown to `expires_at`.
+- `POST /checkout/sessions/public/:token/pay` and `POST /pay/:token` with `{"payment_method": {"type": "mobile_money", "network": "mpesa"}}` return the instructions in `payment_attempt.pay_with_reference`. `GET .../attempt` returns them while the attempt waits.
+- `payment_options` marks each mobile money network with `pay_with_reference: true` when it takes paybill payments.
+- `POST /invoices/:id/pay` with a saved payment method that holds no phone number gives the invoice's payment intent a `pay_with_reference` `next_action`.
+- A C2B confirmation or a Pull sweep that finds the payment completes the checkout session once.
+- A payment that arrives after `watch_until` pays nothing. Its receipt stays `UNMATCHED`.
+- Subscription checkouts still need a phone number.
+
 ## Part payments
 
 An open invoice accepts payments smaller than its `amount_due`. Each payment lowers `amount_due`, raises `amount_paid` and leaves the invoice `OPEN` until the last shilling is paid.
