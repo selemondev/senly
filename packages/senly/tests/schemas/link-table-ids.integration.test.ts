@@ -67,10 +67,7 @@ describeIntegration.each(bindings)(
 		}, 120_000);
 
 		afterAll(async () => {
-			const queues = await senly?.$queues;
-			await Promise.allSettled(
-				Object.values(queues ?? {}).map((queue) => queue.close()),
-			);
+			await senly?.close();
 			resetRedis();
 			client?.disconnect();
 			await redis?.teardown();
