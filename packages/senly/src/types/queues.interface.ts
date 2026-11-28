@@ -162,6 +162,7 @@ export interface AttemptCheckJobData {
 	attempt_id: string;
 	attempt?: number;
 	network?: string;
+	provider_reference?: string;
 }
 
 export interface AttemptExpireJobData {
