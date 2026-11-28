@@ -1,4 +1,4 @@
-import { Product } from "@senly/shared";
+import { Currency, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
@@ -57,6 +57,7 @@ describe.skipIf(skip !== null)(
 			const price = await created<{ id: string }>("/prices", {
 				product_id: product.id,
 				unit_amount: PRO_MONTHLY,
+				currency: Currency.KES,
 				type: "RECURRING",
 				billing_interval: "MONTH",
 				billing_interval_count: 1,
@@ -66,7 +67,7 @@ describe.skipIf(skip !== null)(
 				{
 					code: `SAVE10T${seq}${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
 					type: "PERCENTAGE",
-					value: 10,
+					percent_off: 10,
 					duration: "FOREVER",
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
@@ -176,6 +177,7 @@ describe.skipIf(skip !== null)(
 			const fee = await created<{ id: string }>("/prices", {
 				product_id: product.id,
 				unit_amount: PRO_MONTHLY,
+				currency: Currency.KES,
 				type: "ONE_TIME",
 			});
 

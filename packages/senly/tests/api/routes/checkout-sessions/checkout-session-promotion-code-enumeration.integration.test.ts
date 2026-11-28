@@ -1,4 +1,4 @@
-import { Product } from "@senly/shared";
+import { Currency, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { TestClockApp } from "@/test-support/test-clock-harness";
@@ -55,13 +55,15 @@ describe.skipIf(skip !== null)(
 			const price = await created("/prices", {
 				product_id: product.id,
 				unit_amount: 50_000,
+				currency: Currency.KES,
 				type: "ONE_TIME",
 			});
 			const expiredCode = `OLD${seq}${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
 			await created("/discounts", {
 				code: expiredCode,
 				type: "FIXED_AMOUNT",
-				value: 10_000,
+				amount_off: 10_000,
+				currency: Currency.KES,
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 				applies_to_all_products: true,
