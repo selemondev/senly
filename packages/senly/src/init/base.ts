@@ -33,6 +33,10 @@ import {
 import { validateDiscountStacking } from "../discounts/stack";
 import type { ApiErrorEnvelope } from "../errors";
 import { resolveStkPromptLimits } from "../payments/stk-prompt-limit";
+import {
+	createX402Protect,
+	type X402ProtectOptions,
+} from "../payments/x402/protect";
 import { pluginIdToNamespace } from "../plugins/runtime";
 import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
 import type { SenlyWrappedEndpoint } from "../plugins/types";
@@ -564,6 +568,15 @@ export const initSenly = <Options extends SenlyOptions>(
 		},
 		...wrappedApi,
 		testClocks,
+		x402: {
+			protect: (protectOptions: X402ProtectOptions) =>
+				createX402Protect(
+					// SAFETY: Options only narrows the caller's option types, which protect never reads.
+					// oxlint-disable-next-line anti-slop/no-chained-type-assertions -- PaymentContext<Options> and PaymentContext differ only in the caller's option types.
+					loadContext as unknown as () => Promise<PaymentContext>,
+					protectOptions,
+				),
+		},
 		...pluginNamespaces,
 	} as unknown as Payment<Options>;
 };

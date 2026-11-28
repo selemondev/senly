@@ -28,6 +28,7 @@
     "mpesa-callbacks",
     "solana",
     "tron",
+    "x402",
     "refunds",
     "customer-balance",
     "credit-notes",

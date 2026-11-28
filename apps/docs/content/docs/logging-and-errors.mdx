@@ -169,11 +169,17 @@ Webhook endpoints and deliveries add these codes:
 | `WEBHOOK_ENDPOINT_DISABLED`          | 409    | A replay names a delivery whose endpoint is disabled.                            | Enable the endpoint with `PUT /webhook-endpoints/:id` and `is_active: true`, then replay the delivery.                                   |
 | `WEBHOOK_DELIVERY_PAYLOAD_REDACTED`  | 409    | The delivery's payload was removed after `retention.webhookPayloadDays` days.    | Read the current object with `GET` on the delivery's `object_type` and `object_id`.                                                      |
 
-Paid x402 routes add this code:
+Paid x402 routes add these codes. See [x402 paid routes](/docs/x402).
 
-| Code                            | Status | Meaning                                                                            | Fix                                                                |
-| ------------------------------- | ------ | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `X402_PAYMENT_IDENTIFIER_REUSE` | 409    | The payment identifier was already used on this resource with a different request. | Sign a new payment with a new payment identifier for each request. |
+| Code                            | Status | Meaning                                                                            | Fix                                                                         |
+| ------------------------------- | ------ | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `X402_PAYMENT_IDENTIFIER_REUSE` | 409    | The payment identifier was already used on this resource with a different request. | Sign a new payment with a new payment identifier for each request.          |
+| `X402_PAYMENT_REQUIRED`         | 402    | The request has no `PAYMENT-SIGNATURE` header.                                     | Sign one entry of the `PAYMENT-REQUIRED` header and send the request again. |
+| `X402_PAYMENT_INVALID`          | 400    | The payment does not match the price, or its window is wrong.                      | Sign a new payment that is valid now and expires within 120 seconds.        |
+| `X402_PAYMENT_REJECTED`         | 402    | The facilitator's `/verify` refused the payment.                                   | Check the payer's balance and key, then sign a new payment.                 |
+| `X402_PAYMENT_ALREADY_USED`     | 409    | The payment was delivered, or it belongs to another request.                       | Sign a new payment with a new nonce.                                        |
+| `X402_SETTLEMENT_UNCONFIRMED`   | 503    | The transfer was not seen in time, or another request holds the payment.           | Wait 5 seconds and send the same request with the same payment.             |
+| `X402_PRICE_NOT_SUPPORTED`      | 400    | The price is recurring, tiered or taxed, or outside USD 0.01 to USD 10.00.         | Protect the route with a one-off, untiered, tax-free USD price.             |
 
 ### Idempotency keys
 

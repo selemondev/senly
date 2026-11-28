@@ -23,6 +23,25 @@ export interface X402PaymentRequirements {
 	readonly extra: { readonly name: string; readonly version: string };
 }
 
+export const X402_PAYMENT_IDENTIFIER = "payment-identifier";
+
+export const X402_PAYMENT_IDENTIFIER_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
+
+export const X402_PAYMENT_IDENTIFIER_SCHEMA = {
+	$schema: "https://json-schema.org/draft/2020-12/schema",
+	type: "object",
+	properties: {
+		required: { type: "boolean" },
+		id: { type: "string", minLength: 16, maxLength: 128 },
+	},
+	required: ["required"],
+} as const;
+
+export interface X402PaymentIdentifierExtension {
+	readonly info: { readonly required: boolean; readonly id: string };
+	readonly schema: typeof X402_PAYMENT_IDENTIFIER_SCHEMA;
+}
+
 export interface X402PaymentPayload {
 	readonly x402Version: 2;
 	readonly resource?: {
@@ -41,6 +60,9 @@ export interface X402PaymentPayload {
 			readonly validBefore: string;
 			readonly nonce: string;
 		};
+	};
+	readonly extensions?: {
+		readonly [X402_PAYMENT_IDENTIFIER]: X402PaymentIdentifierExtension;
 	};
 }
 
@@ -93,6 +115,17 @@ const requestSchema = z
 					nonce: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
 				}),
 			}),
+			extensions: z
+				.strictObject({
+					[X402_PAYMENT_IDENTIFIER]: z.strictObject({
+						info: z.strictObject({
+							required: z.boolean(),
+							id: z.string().regex(X402_PAYMENT_IDENTIFIER_PATTERN),
+						}),
+						schema: z.looseObject({}),
+					}),
+				})
+				.optional(),
 		}),
 	})
 	.refine(({ paymentRequirements: required, paymentPayload }) => {

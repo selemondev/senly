@@ -554,6 +554,17 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"This idempotency key was already used with a different request.",
 	X402_PAYMENT_IDENTIFIER_REUSE:
 		"This x402 payment identifier was already used on this resource with a different request.",
+	X402_PAYMENT_REQUIRED:
+		"This resource needs an x402 payment. Pay as the PAYMENT-REQUIRED header describes.",
+	X402_PAYMENT_INVALID:
+		"The x402 payment in the PAYMENT-SIGNATURE header is not valid for this resource.",
+	X402_PAYMENT_REJECTED: "The x402 facilitator rejected this payment.",
+	X402_PAYMENT_ALREADY_USED:
+		"This x402 payment was already used for a delivered or different request.",
+	X402_SETTLEMENT_UNCONFIRMED:
+		"The x402 payment is not confirmed on chain yet, so the response was withheld.",
+	X402_PRICE_NOT_SUPPORTED:
+		"This price cannot be charged over x402. Use a one-off, untiered, tax-free price.",
 	IDEMPOTENCY_IN_PROGRESS:
 		"A request with this idempotency key is already being processed.",
 	IDEMPOTENCY_REQUEST_FAILED:
