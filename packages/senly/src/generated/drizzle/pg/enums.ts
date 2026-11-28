@@ -393,3 +393,14 @@ export const providerRequestStatus = pgEnum("provider_request_status", [
 	"answered",
 	"exhausted",
 ]);
+
+export const operatorApprovalStatus = pgEnum("operator_approval_status", [
+	"pending",
+	"approved",
+	"canceled",
+]);
+
+export const operatorApprovalKind = pgEnum("operator_approval_kind", [
+	"second_actor",
+	"timed_self",
+]);

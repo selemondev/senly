@@ -910,10 +910,16 @@ type PayoutCreateBody = {
 };
 
 type ExternalReversalBody = {
+	actor: string;
 	amount?: number;
 	provider_reference?: string;
 	reversed_at?: number;
 };
+
+const operatorApprovalAnswerSchema = z.object({
+	object: z.literal("operator_approval"),
+	id: z.string(),
+});
 
 type RefundCreateBody = {
 	payment_intent_id: string;
@@ -1123,9 +1129,16 @@ export const createRefund = async (
 				"This app's @senly/core is too old to record an external refund. Upgrade @senly/core.",
 			);
 		}
+		if (data.actor === undefined) {
+			throw new StudioDomainError(
+				"invalid_input",
+				"Enter the operator recording this refund.",
+			);
+		}
 		let answer: unknown;
 		try {
 			const recordBody: ExternalReversalBody = {
+				actor: data.actor,
 				provider_reference: data.providerReference,
 			};
 			if (data.amount !== undefined) recordBody.amount = data.amount;
@@ -1141,6 +1154,13 @@ export const createRefund = async (
 			answer = await record(recordRequest);
 		} catch (error) {
 			throw toDomainError(error, "write_failed");
+		}
+		const pending = operatorApprovalAnswerSchema.safeParse(answer);
+		if (pending.success) {
+			throw new StudioDomainError(
+				"operator_approval_pending",
+				`Stored as operator approval ${pending.data.id}. Nothing is recorded until another operator approves it, or you approve it yourself after 24 hours.`,
+			);
 		}
 		if (!hasId(answer)) {
 			throw new StudioDomainError(

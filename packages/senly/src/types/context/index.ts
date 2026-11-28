@@ -176,6 +176,9 @@ import type {
 	ProductBenefitListResponse,
 	ProductBenefitResponse,
 	ProductCreateRequest,
+	OperatorApprovalReason,
+	OperatorApprovalRequest,
+	OperatorApprovalResult,
 	PayoutListResponse,
 	PayoutResponse as PublicPayoutResponse,
 	ProductDeleteResponse,
@@ -423,6 +426,7 @@ export interface PaymentAttemptRecord {
 	payer_type: string | null;
 	payer_identifier: string | null;
 	payer_hash: string | null;
+	claimed_payer?: string | null;
 	payer_removed_at: Date | null;
 	amount: number;
 	currency: string;
@@ -566,6 +570,47 @@ export interface ProviderNetworkAccountRecord {
 	accepted_by: string | null;
 }
 
+export type OperatorApprovalStatus = "pending" | "approved" | "canceled";
+export type OperatorApprovalKind = "second_actor" | "timed_self";
+
+export type OperatorApprovalRecord = OperatorApprovalRequest & {
+	id: string;
+	object_type: string;
+	object_id: string;
+	reasons: OperatorApprovalReason[];
+	amount: number | null;
+	currency: string | null;
+	status: OperatorApprovalStatus;
+	approval_kind: OperatorApprovalKind | null;
+	requested_by: string;
+	requested_at: Date;
+	self_approve_after: Date;
+	decided_by: string | null;
+	decided_at: Date | null;
+	result: OperatorApprovalResult | null;
+	created_at: Date;
+	updated_at: Date;
+};
+
+export type OperatorApprovalInsert = OperatorApprovalRequest & {
+	object_type: string;
+	object_id: string;
+	reasons: readonly OperatorApprovalReason[];
+	amount: number | null;
+	currency: string | null;
+	requested_by: string;
+	requested_at: Date;
+	self_approve_after: Date;
+};
+
+export interface OperatorApprovalUpdate {
+	status: Exclude<OperatorApprovalStatus, "pending">;
+	approval_kind: OperatorApprovalKind | null;
+	decided_by: string;
+	decided_at: Date;
+	result: OperatorApprovalResult | null;
+}
+
 export type PaymentAttemptStatusChange = Pick<PaymentAttemptRecord, "status"> &
 	Partial<
 		Pick<
@@ -573,6 +618,7 @@ export type PaymentAttemptStatusChange = Pick<PaymentAttemptRecord, "status"> &
 			| "provider_reference"
 			| "hint_reference"
 			| "hint_checked_at"
+			| "claimed_payer"
 			| "receipt_id"
 			| "asset_amount_received"
 			| "next_action"
@@ -2510,6 +2556,33 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		account: string;
 		accepted_by?: string | null;
 	}): Promise<ProviderNetworkAccountRecord>;
+	createOperatorApproval(
+		input: OperatorApprovalInsert,
+	): Promise<OperatorApprovalRecord>;
+	findOperatorApprovalById(
+		approvalId: string,
+	): Promise<OperatorApprovalRecord | null>;
+	lockOperatorApproval(
+		approvalId: string,
+	): Promise<OperatorApprovalRecord | null>;
+	listOperatorApprovals(
+		limit?: number,
+		startingAfter?: string,
+		endingBefore?: string,
+		where?: {
+			status?: OperatorApprovalStatus;
+			object_type?: string;
+			object_id?: string;
+		},
+	): Promise<{
+		object: "list";
+		data: OperatorApprovalRecord[];
+		has_more: boolean;
+	}>;
+	updateOperatorApproval(
+		approvalId: string,
+		patch: OperatorApprovalUpdate,
+	): Promise<OperatorApprovalRecord | null>;
 	updatePaymentAttemptStatusIfCurrent(
 		attempt_id: string,
 		current_statuses: PaymentAttemptStatus[],

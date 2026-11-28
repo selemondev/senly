@@ -50,7 +50,7 @@ describe("the running pin", () => {
 });
 
 describe("the 2026-11-26 release layer", () => {
-	it("records events, event_object_sequences, payment_attempts, payment_receipts, provider_network_health, refund_parties, and vat_bad_debt_reliefs from 2026-11-26 and unchanged tables from 2026-08-27", () => {
+	it("records events, event_object_sequences, operator_approvals, payment_attempts, payment_receipts, provider_network_health, refund_parties, and vat_bad_debt_reliefs from 2026-11-26 and unchanged tables from 2026-08-27", () => {
 		const resolved = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION);
 		for (const [tableName, sourceVersion] of Object.entries(
 			resolved.sourceVersionByTableName,
@@ -58,6 +58,7 @@ describe("the 2026-11-26 release layer", () => {
 			if (
 				tableName === "events" ||
 				tableName === "event_object_sequences" ||
+				tableName === "operator_approvals" ||
 				tableName === "payment_attempts" ||
 				tableName === "payment_receipts" ||
 				tableName === "provider_network_health" ||

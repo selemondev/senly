@@ -194,6 +194,7 @@ describe("provider-neutral per-currency Studio views", () => {
 				reference: "dup-ref-42",
 				providerReference: "",
 				description: "",
+				actor: "",
 			},
 			refund.paymentIntentId,
 			[refund],

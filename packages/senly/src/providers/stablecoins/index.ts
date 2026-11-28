@@ -5,6 +5,7 @@ import type { EnvSnapshot, ProvidersReport } from "@/core/providers/types";
 import {
 	createEvmAdapterFromEnv,
 	createEvmTwin,
+	createWatchOnlyEvmAdapterFromEnv,
 	EVM_PROVIDER_ID,
 	type ViemModule,
 } from "./evm";
@@ -92,6 +93,7 @@ const isViemModule = (value: LoadedPeerModule | null): value is ViemModule =>
 
 export interface ConfiguredStablecoinAdapters {
 	readonly live: readonly PaymentProviderAdapter[];
+	readonly watchOnly: readonly PaymentProviderAdapter[];
 	readonly twins: readonly PaymentProviderAdapter[];
 	readonly wording: readonly PaymentProviderAdapter[];
 }
@@ -99,10 +101,12 @@ export interface ConfiguredStablecoinAdapters {
 export const createConfiguredStablecoinAdapters = async (input: {
 	readonly env: EnvSnapshot;
 	readonly report: ProvidersReport;
+	readonly pins?: Readonly<Record<string, string>>;
 	readonly loadPeer: (providerKey: string) => Promise<LoadedPeerModule | null>;
 	readonly includeTwins: boolean;
 }): Promise<ConfiguredStablecoinAdapters> => {
 	const live: PaymentProviderAdapter[] = [];
+	const watchOnly: PaymentProviderAdapter[] = [];
 	const twins: PaymentProviderAdapter[] = [];
 	const wording: PaymentProviderAdapter[] = [];
 
@@ -112,21 +116,41 @@ export const createConfiguredStablecoinAdapters = async (input: {
 	const evmTwin = createEvmTwin();
 	wording.push(evmTwin);
 
-	if (evmReport?.status === "active") {
+	const hasWatchOnlyNetwork =
+		evmReport?.networks.some(
+			(network) =>
+				network.state === "account_pending" &&
+				network.reasons.some(
+					(reason) => reason.kind === "receiving_account_changed",
+				),
+		) ?? false;
+
+	if (evmReport && (evmReport.status === "active" || hasWatchOnlyNetwork)) {
 		const loaded = await input.loadPeer(evmReport.key);
 		if (isViemModule(loaded)) {
-			const adapter = createEvmAdapterFromEnv({
-				env: input.env,
-				report: input.report,
-				viem: loaded,
-			});
-			if (adapter !== null) live.push(adapter);
+			if (evmReport.status === "active") {
+				const adapter = createEvmAdapterFromEnv({
+					env: input.env,
+					report: input.report,
+					viem: loaded,
+				});
+				if (adapter !== null) live.push(adapter);
+			}
+			if (hasWatchOnlyNetwork) {
+				const watcher = createWatchOnlyEvmAdapterFromEnv({
+					env: input.env,
+					report: input.report,
+					pins: input.pins,
+					viem: loaded,
+				});
+				if (watcher !== null) watchOnly.push(watcher);
+			}
 		}
 	} else if (input.includeTwins) {
 		twins.push(evmTwin);
 	}
 
-	return { live, twins, wording };
+	return { live, watchOnly, twins, wording };
 };
 
 export const createStablecoinAdapterForCheck = async (input: {

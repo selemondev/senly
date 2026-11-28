@@ -371,6 +371,7 @@ export const buyerAttemptViewResponseSchema = z.object({
 export const buyerReportTransactionRequestSchema = z.object({
 	attempt_id: z.string().trim().min(1).max(128).optional(),
 	tx_id: z.string().trim().min(1).max(255),
+	payer_address: z.string().trim().min(1).max(255).optional(),
 });
 
 export const buyerReportTransactionResponseSchema = z.object({

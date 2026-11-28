@@ -115,6 +115,7 @@ export const paymentAttemptResponseSchema = z.object({
 	asset_decimals: z.number().int(),
 	asset_amount: z.string(),
 	payer: payerDisplaySchema.nullable(),
+	payer_matches_sender: z.enum(["claimed", "none"]),
 	payment_line: paymentLineSchema.nullable(),
 	next_action: paymentAttemptNextActionSchema.nullable(),
 	last_error: lastErrorSchema.nullable(),

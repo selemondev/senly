@@ -72,6 +72,11 @@ export const main = defineCommand({
 			group: "Set up",
 			load: () => import("./commands/paybill").then((m) => m.default),
 		},
+		providers: {
+			summary: "Manage provider receiving account pins",
+			group: "Set up",
+			load: () => import("./commands/providers").then((m) => m.default),
+		},
 		telemetry: {
 			summary: "Show, turn on or turn off usage telemetry",
 			group: "Settings",

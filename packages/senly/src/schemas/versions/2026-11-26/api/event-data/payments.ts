@@ -16,6 +16,7 @@ import { customerResponseSchema } from "../customer.schema";
 import { discountRedemptionResponseSchema } from "../discount-redemption.schema";
 import { discountResponseSchema } from "../discount.schema";
 import { invoiceResponseSchema } from "../invoice.schema";
+import { operatorApprovalResponseSchema } from "../operator-approval.schema";
 import {
 	agentGuidanceSchema,
 	paymentAttemptResponseSchema,
@@ -177,6 +178,24 @@ export const paymentsEventDataSchemas = {
 		healthy_since: z.number(),
 		outage_started_at: z.number().nullable(),
 		outage_duration_ms: z.number(),
+	}),
+	[EventsEnum.PROVIDER_ACCOUNT_CHANGED]: z.object({
+		provider: z.string(),
+		network: z.string(),
+		slug: z.string(),
+		previous_account: z.string().nullable(),
+		new_account: z.string(),
+		actor: z.string(),
+		accepted_at: z.number(),
+	}),
+	[EventsEnum.OPERATOR_APPROVAL_CREATED]: z.object({
+		operator_approval: operatorApprovalResponseSchema,
+	}),
+	[EventsEnum.OPERATOR_APPROVAL_APPROVED]: z.object({
+		operator_approval: operatorApprovalResponseSchema,
+	}),
+	[EventsEnum.OPERATOR_APPROVAL_CANCELED]: z.object({
+		operator_approval: operatorApprovalResponseSchema,
 	}),
 
 	[EventsEnum.PAYMENT_ATTEMPT_CREATED]: z.object({

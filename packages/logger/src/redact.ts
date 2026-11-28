@@ -51,6 +51,8 @@ const DEFAULT_REDACTED_KEYS = normalizedSet([
 	"recipientIdentifier",
 	"payer_address",
 	"payerAddress",
+	"claimed_payer",
+	"claimedPayer",
 ]);
 
 const PHONE_KEYS = normalizedSet([

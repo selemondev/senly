@@ -4,6 +4,7 @@ import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
+import { operatorActorSchema } from "./operator-approval.schema";
 import { lastErrorSchema } from "./payment-intent.schema";
 import { publishedCurrencySchema } from "./published-currency";
 import { publishedProviderSchema } from "./published-provider";
@@ -44,6 +45,7 @@ export const refundCreateRequestSchema = z.object({
 });
 
 export const externalReversalCreateRequestSchema = z.object({
+	actor: operatorActorSchema,
 	amount: z.number().int().positive().max(2_147_483_647).optional(),
 	provider_reference: z.string().trim().min(1).max(255),
 	reversed_at: TimestampSchema.nonnegative().optional(),

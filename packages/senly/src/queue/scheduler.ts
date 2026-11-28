@@ -255,6 +255,31 @@ export const registerScheduledJobs = async (
 				);
 			}
 		}
+		for (const adapter of paymentRegistry.watchOnlyAdapters()) {
+			for (const stream of adapter.observe?.streams() ?? []) {
+				await queues.payment.upsertJobScheduler(
+					observeJobId(adapter.id, stream.id),
+					{
+						every: stream.idleEveryMs,
+					},
+					{
+						name: `observe-${adapter.id.toLowerCase()}-${stream.id}`,
+						data: {
+							type: "observe",
+							data: {
+								provider: adapter.id,
+								stream: stream.id,
+								network: stream.network,
+							},
+						},
+						opts: {
+							removeOnComplete: true,
+							removeOnFail: { count: 100 },
+						},
+					},
+				);
+			}
+		}
 	}
 
 	for (const retiredId of RETIRED_PAYMENT_SCHEDULERS) {
@@ -413,6 +438,13 @@ export const removeScheduledJobs = async (
 					networkCheckJobId(adapter.id, network.slug),
 				);
 			}
+			for (const stream of adapter.observe?.streams() ?? []) {
+				await queues.payment.removeJobScheduler(
+					observeJobId(adapter.id, stream.id),
+				);
+			}
+		}
+		for (const adapter of paymentRegistry.watchOnlyAdapters()) {
 			for (const stream of adapter.observe?.streams() ?? []) {
 				await queues.payment.removeJobScheduler(
 					observeJobId(adapter.id, stream.id),

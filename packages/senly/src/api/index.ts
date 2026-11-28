@@ -213,6 +213,12 @@ import {
 	updateMeter,
 } from "./routes/meters";
 import {
+	approveOperatorApproval,
+	cancelOperatorApproval,
+	listOperatorApprovals,
+	retrieveOperatorApproval,
+} from "./routes/operator-approvals";
+import {
 	initiatePaymentByToken,
 	reportPaymentTransactionByToken,
 	retrievePaymentAttemptByToken,
@@ -807,6 +813,12 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			list: listPaymentReceipts(rateLimiters),
 			retrieve: retrievePaymentReceipt(rateLimiters),
 			credit: creditPaymentReceipt(rateLimiters),
+		},
+		operatorApprovals: {
+			list: listOperatorApprovals(rateLimiters),
+			retrieve: retrieveOperatorApproval(rateLimiters),
+			approve: approveOperatorApproval(rateLimiters),
+			cancel: cancelOperatorApproval(rateLimiters),
 		},
 		refunds: {
 			create: createRefund(rateLimiters),

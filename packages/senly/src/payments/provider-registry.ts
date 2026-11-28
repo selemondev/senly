@@ -181,6 +181,7 @@ export class ProviderRegistry {
 	private readonly adapters = new Map<string, PaymentProviderAdapter>();
 	private readonly twins = new Map<string, PaymentProviderAdapter>();
 	private readonly retired = new Map<string, PaymentProviderAdapter>();
+	private readonly watchOnly = new Map<string, PaymentProviderAdapter>();
 	private readonly wording = new Map<string, PaymentErrorAdapter>();
 	private readonly providerCalls = new Map<
 		PaymentProviderAdapter,
@@ -219,6 +220,18 @@ export class ProviderRegistry {
 		this.retired.set(adapter.id, adapter);
 		this.registerWording(adapter);
 		return this;
+	}
+
+	registerWatchOnly(adapter: PaymentProviderAdapter): this {
+		this.assertOpen(adapter.id);
+		this.watchOnly.set(adapter.id, adapter);
+		this.registerWording(adapter);
+		this.callsFor(adapter);
+		return this;
+	}
+
+	watchOnlyAdapters(): readonly PaymentProviderAdapter[] {
+		return [...this.watchOnly.values()];
 	}
 
 	registerWording(adapter: PaymentErrorAdapter & { id: string }): this {
@@ -271,24 +284,37 @@ export class ProviderRegistry {
 		network: string,
 		testClockId: string | null = null,
 	): string | null {
-		const adapter = this.find(id, testClockId) ?? this.retired.get(id);
-		if (!adapter) return null;
-		return (
-			adapter.describe().networks.find((item) => item.id === network)
-				?.accounts[0] ?? null
-		);
+		for (const candidate of [
+			this.find(id, testClockId),
+			this.watchOnly.get(id),
+			this.retired.get(id),
+		]) {
+			const account = candidate
+				?.describe()
+				.networks.find((item) => item.id === network)?.accounts[0];
+			if (account !== undefined) return account;
+		}
+		return null;
 	}
 
 	networkMeta(id: string, network: string): NetworkMeta | null {
-		const adapter =
-			this.adapters.get(id) ?? this.twins.get(id) ?? this.retired.get(id);
-		if (!adapter) return null;
-		const found = adapter
-			.describe()
-			.networks.find((item) => item.id === network);
-		return found
-			? { name: found.name, explorerTxTemplate: found.explorerTxTemplate }
-			: null;
+		for (const candidate of [
+			this.adapters.get(id),
+			this.watchOnly.get(id),
+			this.twins.get(id),
+			this.retired.get(id),
+		]) {
+			const found = candidate
+				?.describe()
+				.networks.find((item) => item.id === network);
+			if (found) {
+				return {
+					name: found.name,
+					explorerTxTemplate: found.explorerTxTemplate,
+				};
+			}
+		}
+		return null;
 	}
 
 	calls(id: string): ProviderCalls {
@@ -334,6 +360,7 @@ export class ProviderRegistry {
 			live: [...this.adapters.values()],
 			twins: [...this.twins.values()],
 			retired: [...this.retired.values()],
+			watchOnly: [...this.watchOnly.values()],
 		});
 		return this.sealed;
 	}

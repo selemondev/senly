@@ -77,7 +77,7 @@ const baseRegistryNetwork = () => {
 };
 
 describe("stablecoin registry and evidence pins", () => {
-	it("registers five mainnets and five testnets with pinned source and checked metadata", () => {
+	it("registers five mainnets and five testnets with pinned source and checked metadata, and USD 1,000 as high_value_from on every asset row", () => {
 		expect(FAMILIES).toEqual(["evm"]);
 		expect(EVM_MAINNET_NETWORKS.map((network) => network.id)).toEqual([
 			"ethereum",
@@ -124,6 +124,10 @@ describe("stablecoin registry and evidence pins", () => {
 				expect(asset.step).toBe(STABLECOIN_ASSET_STEP);
 				expect(asset.min).toBe(STABLECOIN_ASSET_MIN);
 				expect(asset.max_amount).toBe(STABLECOIN_ASSET_MAX);
+				expect(Object.hasOwn(asset, "high_value_from")).toBe(true);
+				expect(asset.high_value_from).toBe(
+					1_000n * 10n ** BigInt(asset.decimals),
+				);
 				expect(asset.source.length).toBeGreaterThan(0);
 				expect(asset.checked).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 				expect(toEip55Address(asset.address)).toBe(asset.address);

@@ -8,6 +8,7 @@ export interface ProviderAsset {
 	step: bigint;
 	min: bigint;
 	max: bigint | null;
+	highValueFrom?: bigint;
 }
 
 export type ProviderPayer =
