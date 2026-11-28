@@ -7408,6 +7408,208 @@
 				"minimum": -9007199254740991,
 				"type": "integer"
 			},
+			"limit_usage_counters": {
+				"items": {
+					"additionalProperties": false,
+					"properties": {
+						"changes": {
+							"items": {
+								"additionalProperties": false,
+								"properties": {
+									"amount": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"created_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"operation": {
+										"enum": [
+											"add",
+											"set"
+										],
+										"type": "string"
+									},
+									"used_after": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									}
+								},
+								"required": [
+									"operation",
+									"amount",
+									"used_after",
+									"created_at"
+								],
+								"type": "object"
+							},
+							"type": "array"
+						},
+						"counter_key": {
+							"type": "string"
+						},
+						"created_at": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"updated_at": {
+							"anyOf": [
+								{
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"used": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						}
+					},
+					"required": [
+						"counter_key",
+						"used",
+						"created_at",
+						"updated_at",
+						"changes"
+					],
+					"type": "object"
+				},
+				"type": "array"
+			},
+			"meter_credits": {
+				"items": {
+					"additionalProperties": false,
+					"properties": {
+						"adjustments": {
+							"items": {
+								"additionalProperties": false,
+								"properties": {
+									"amount": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"created_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"id": {
+										"pattern": "^cmca_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									"reason": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"id",
+									"amount",
+									"reason",
+									"created_at"
+								],
+								"type": "object"
+							},
+							"type": "array"
+						},
+						"amount": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"benefit_grant_id": {
+							"anyOf": [
+								{
+									"pattern": "^bgr_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"created_at": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"description": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
+						"expires_at": {
+							"anyOf": [
+								{
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"id": {
+							"pattern": "^cmc_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"meter_id": {
+							"pattern": "^mtr_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"remaining": {
+							"anyOf": [
+								{
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"revoked": {
+							"anyOf": [
+								{
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								{
+									"type": "null"
+								}
+							]
+						}
+					},
+					"required": [
+						"id",
+						"meter_id",
+						"amount",
+						"remaining",
+						"revoked",
+						"benefit_grant_id",
+						"description",
+						"expires_at",
+						"created_at",
+						"adjustments"
+					],
+					"type": "object"
+				},
+				"type": "array"
+			},
 			"object": {
 				"const": "customer_export",
 				"type": "string"
@@ -7936,7 +8138,9 @@
 			"transactions",
 			"refunds",
 			"refund_parties",
-			"payouts"
+			"payouts",
+			"meter_credits",
+			"limit_usage_counters"
 		],
 		"type": "object"
 	},

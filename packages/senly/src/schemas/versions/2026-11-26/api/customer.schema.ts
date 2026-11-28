@@ -258,6 +258,43 @@ export const customerExportResponseSchema = z.object({
 			created_at: z.number().int(),
 		}),
 	),
+	meter_credits: z.array(
+		z.object({
+			id: publicIdSchema("cmc"),
+			meter_id: publicIdSchema("mtr"),
+			amount: z.number().int(),
+			remaining: z.number().int().nullable(),
+			revoked: z.number().int().nullable(),
+			benefit_grant_id: publicIdSchema("bgr").nullable(),
+			description: z.string().nullable(),
+			expires_at: z.number().int().nullable(),
+			created_at: z.number().int(),
+			adjustments: z.array(
+				z.object({
+					id: publicIdSchema("cmca"),
+					amount: z.number().int(),
+					reason: z.string(),
+					created_at: z.number().int(),
+				}),
+			),
+		}),
+	),
+	limit_usage_counters: z.array(
+		z.object({
+			counter_key: z.string(),
+			used: z.number().int(),
+			created_at: z.number().int(),
+			updated_at: z.number().int().nullable(),
+			changes: z.array(
+				z.object({
+					operation: z.enum(["add", "set"]),
+					amount: z.number().int(),
+					used_after: z.number().int(),
+					created_at: z.number().int(),
+				}),
+			),
+		}),
+	),
 });
 
 export type CustomerCreate = z.infer<typeof customerCreateSchema>;
