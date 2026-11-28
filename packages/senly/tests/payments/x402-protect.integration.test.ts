@@ -76,7 +76,11 @@ const paymentRequiredSchema = z.object({
 });
 
 const envelopeSchema = z.object({
-	error: z.object({ code: z.string(), status: z.number() }),
+	error: z.object({
+		code: z.string(),
+		status: z.number(),
+		context: z.object({ reason: z.string().nullable().optional() }).optional(),
+	}),
 });
 
 const settleResponseSchema = z.object({
@@ -110,12 +114,12 @@ describe.skipIf(unavailable !== null)(
 		let priceId: string;
 		type FacilitatorMode = {
 			valid: boolean;
-			settle: "chain" | "made_up" | "other_transfer";
+			settle: "chain" | "made_up" | "other_transfer" | "rejected" | "pending";
 			onSettle: (() => Promise<void>) | null;
 		};
 		let accepted: z.infer<typeof requirementsSchema>;
 
-		const lookups = { pending: false };
+		const lookups = { pending: false, hidden: false };
 		const facilitatorMode: FacilitatorMode = {
 			valid: true,
 			settle: "chain",
@@ -180,7 +184,33 @@ describe.skipIf(unavailable !== null)(
 			settle: async (request) => {
 				calls.settle += 1;
 				await facilitatorMode.onSettle?.();
+				if (facilitatorMode.settle === "rejected") {
+					return {
+						ok: true,
+						value: {
+							success: false,
+							errorReason: "invalid_exact_evm_payload_signature",
+							payer: request.paymentPayload.payload.authorization.from,
+							transaction: "",
+							network: request.paymentRequirements.network,
+							amount: null,
+						},
+					};
+				}
 				const real = await submit(request);
+				if (facilitatorMode.settle === "pending") {
+					return {
+						ok: true,
+						value: {
+							success: false,
+							errorReason: "settlement_pending",
+							payer: request.paymentPayload.payload.authorization.from,
+							transaction: real,
+							network: request.paymentRequirements.network,
+							amount: null,
+						},
+					};
+				}
 				const transaction =
 					facilitatorMode.settle === "chain"
 						? real
@@ -213,11 +243,13 @@ describe.skipIf(unavailable !== null)(
 			overrides: Partial<X402ProtectOptions> & {
 				policy?: string;
 				facilitator?: X402Facilitator | null;
+				internalAdapter?: PaymentContext["internalAdapter"];
 			} = {},
 		) =>
 			createX402Protect(
 				async () => ({
 					...context,
+					internalAdapter: overrides.internalAdapter ?? context.internalAdapter,
 					x402Facilitator:
 						overrides.facilitator === undefined
 							? facilitator
@@ -243,6 +275,7 @@ describe.skipIf(unavailable !== null)(
 		const sign = async (window: {
 			validBefore: number;
 			validAfter?: number;
+			identifier?: string;
 		}) => {
 			const nonce: Hex = `0x${randomBytes(32).toString("hex")}`;
 			const message = {
@@ -288,12 +321,24 @@ describe.skipIf(unavailable !== null)(
 					},
 				},
 			};
+			const presented =
+				window.identifier === undefined
+					? payload
+					: {
+							...payload,
+							extensions: {
+								"payment-identifier": {
+									info: { required: false, id: window.identifier },
+									schema: {},
+								},
+							},
+						};
 			return {
 				nonce,
-				header: Buffer.from(JSON.stringify(payload)).toString("base64"),
+				header: Buffer.from(JSON.stringify(presented)).toString("base64"),
 				expired: Buffer.from(
 					JSON.stringify({
-						...payload,
+						...presented,
 						payload: {
 							...payload.payload,
 							authorization: {
@@ -321,6 +366,9 @@ describe.skipIf(unavailable !== null)(
 
 		const codeOf = async (response: Response) =>
 			envelopeSchema.parse(await response.json()).error.code;
+
+		const reasonOf = async (response: Response) =>
+			envelopeSchema.parse(await response.json()).error.context?.reason;
 
 		const rowFor = async (nonce: string) =>
 			(
@@ -381,6 +429,7 @@ describe.skipIf(unavailable !== null)(
 					...collect,
 					lookup: async (input, signal): Promise<LookupResult> => {
 						const result = await collect.lookup(input, signal);
+						if (lookups.hidden) return { status: "not_found" };
 						if (!lookups.pending || result.status !== "final") return result;
 						return {
 							status: "pending",
@@ -565,7 +614,7 @@ describe.skipIf(unavailable !== null)(
 			expect(await codeOf(late)).toBe("X402_PAYMENT_ALREADY_USED");
 		}, 120_000);
 
-		test("a made-up /settle transaction answers 503, discards the output, and a known nonce outside its window reaches the claim", async () => {
+		test("a made-up /settle transaction answers 503 and discards the output, and a retry that confirms nothing does not rerun the handler", async () => {
 			facilitatorMode.settle = "made_up";
 			try {
 				const { nonce, header, expired } = await sign({
@@ -583,12 +632,123 @@ describe.skipIf(unavailable !== null)(
 				const settlesBefore = calls.settle;
 				const retried = await present(protect(), expired);
 				expect(retried.status).toBe(503);
-				expect(await codeOf(retried)).toBe("X402_SETTLEMENT_UNCONFIRMED");
-				expect(handled.count).toBe(handledBefore + 2);
+				expect(await reasonOf(retried)).toBe("not_detected");
+				expect(handled.count).toBe(handledBefore + 1);
 				expect(calls.settle).toBe(settlesBefore);
 			} finally {
 				facilitatorMode.settle = "chain";
 			}
+		}, 120_000);
+
+		test("after a lookup that found nothing, a retry of the same payload looks the transfer up first and delivers once", async () => {
+			const { nonce, header } = await sign({ validBefore: nowSeconds() + 90 });
+			const handledBefore = handled.count;
+			lookups.hidden = true;
+			try {
+				const first = await present(protect(), header);
+				expect(first.status).toBe(503);
+				expect((await rowFor(nonce))[0]).toMatchObject({
+					status: "UNCONFIRMED",
+					send_status: "answered",
+				});
+			} finally {
+				lookups.hidden = false;
+			}
+			const settlesBefore = calls.settle;
+			const retried = await present(protect(), header);
+			expect(retried.status).toBe(200);
+			expect(calls.settle).toBe(settlesBefore);
+			expect(handled.count).toBe(handledBefore + 2);
+			expect((await rowFor(nonce))[0]?.status).toBe("DELIVERED");
+		}, 120_000);
+
+		test("/settle answering success false closes the payment, answers 402 and never reruns the handler", async () => {
+			facilitatorMode.settle = "rejected";
+			try {
+				const { nonce, header } = await sign({
+					validBefore: nowSeconds() + 90,
+				});
+				const handledBefore = handled.count;
+				const response = await present(protect(), header);
+				expect(response.status).toBe(402);
+				expect(response.headers.get("PAYMENT-REQUIRED")).not.toBeNull();
+				expect(await codeOf(response)).toBe("X402_PAYMENT_REJECTED");
+				const [row] = await rowFor(nonce);
+				expect(row?.status).toBe("VOIDED");
+				expect(
+					await app.context.internalAdapter.findPaymentIntentById(
+						addPrefix("payment_intents", row!.payment_intent_id),
+					),
+				).toMatchObject({ status: "CANCELED" });
+				const retried = await present(protect(), header);
+				expect(retried.status).toBe(409);
+				expect(await codeOf(retried)).toBe("X402_PAYMENT_ALREADY_USED");
+				expect(handled.count).toBe(handledBefore + 1);
+			} finally {
+				facilitatorMode.settle = "chain";
+			}
+		}, 120_000);
+
+		test("/settle answering settlement_pending with a landed transfer is not voided, and a retry delivers once", async () => {
+			facilitatorMode.settle = "pending";
+			lookups.hidden = true;
+			const { nonce, header } = await sign({ validBefore: nowSeconds() + 90 });
+			const handledBefore = handled.count;
+			try {
+				const first = await present(protect(), header);
+				expect(first.status).toBe(503);
+				expect((await rowFor(nonce))[0]).toMatchObject({
+					status: "UNCONFIRMED",
+					send_status: "answered",
+				});
+			} finally {
+				facilitatorMode.settle = "chain";
+				lookups.hidden = false;
+			}
+			const settlesBefore = calls.settle;
+			const retried = await present(protect(), header);
+			expect(retried.status).toBe(200);
+			expect(calls.settle).toBe(settlesBefore);
+			expect(handled.count).toBe(handledBefore + 2);
+			expect((await rowFor(nonce))[0]?.status).toBe("DELIVERED");
+		}, 120_000);
+
+		test("a lookup that throws after /settle leaves the payment UNCONFIRMED with its transaction", async () => {
+			const failing: PaymentContext["internalAdapter"] = {
+				...context.internalAdapter,
+				createPaymentReceipt: async () => {
+					throw new Error("receipt unique key race");
+				},
+			};
+			const { nonce, header } = await sign({ validBefore: nowSeconds() + 90 });
+			const response = await present(
+				protect({ internalAdapter: failing }),
+				header,
+			);
+			expect(response.status).toBe(503);
+			expect(await reasonOf(response)).toBe("not_detected");
+			const [row] = await rowFor(nonce);
+			expect(row).toMatchObject({ status: "UNCONFIRMED", claimed_until: null });
+			expect(row?.facilitator_transaction).toMatch(/^0x[0-9a-f]{64}$/);
+		}, 120_000);
+
+		test("a reused payment identifier with a fresh authorization answers 409 X402_PAYMENT_IDENTIFIER_REUSE and never settles", async () => {
+			const identifier = `pay_${randomBytes(12).toString("hex")}`;
+			const first = await sign({ validBefore: nowSeconds() + 90, identifier });
+			const refused = await present(
+				protect({ handler: async () => new Response("bad", { status: 400 }) }),
+				first.header,
+			);
+			expect(refused.status).toBe(400);
+			const second = await sign({ validBefore: nowSeconds() + 90, identifier });
+			const settlesBefore = calls.settle;
+			const handledBefore = handled.count;
+			const reused = await present(protect(), second.header);
+			expect(reused.status).toBe(409);
+			expect(await codeOf(reused)).toBe("X402_PAYMENT_IDENTIFIER_REUSE");
+			expect(calls.settle).toBe(settlesBefore);
+			expect(handled.count).toBe(handledBefore);
+			expect(await rowFor(second.nonce)).toEqual([]);
 		}, 120_000);
 
 		test("a lookup that stays pending with a seen transfer not bound to the payment answers 503 and does not deliver", async () => {
@@ -631,7 +791,9 @@ describe.skipIf(unavailable !== null)(
 		}, 120_000);
 
 		test("a handler that answers 500 triggers no /settle and the buyer is not charged", async () => {
-			const { nonce, header } = await sign({ validBefore: nowSeconds() + 90 });
+			const { nonce, header, expired } = await sign({
+				validBefore: nowSeconds() + 90,
+			});
 			const settlesBefore = calls.settle;
 			const response = await present(
 				protect({ handler: async () => new Response("boom", { status: 500 }) }),
@@ -642,6 +804,16 @@ describe.skipIf(unavailable !== null)(
 			expect((await rowFor(nonce))[0]).toMatchObject({
 				status: "VERIFIED",
 				send_status: "not_sent",
+				claimed_until: null,
+			});
+			const late = await present(
+				protect({ handler: async () => new Response("boom", { status: 500 }) }),
+				expired,
+			);
+			expect(late.status).toBe(503);
+			expect(await reasonOf(late)).toBe("handler_deadline");
+			expect((await rowFor(nonce))[0]).toMatchObject({
+				status: "VERIFIED",
 				claimed_until: null,
 			});
 			expect(
