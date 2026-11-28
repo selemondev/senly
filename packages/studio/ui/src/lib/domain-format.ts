@@ -59,14 +59,37 @@ export const formatMoneyCompact = (
 export const moneyTitle = (minorUnits: number, currency: string): string =>
 	`Stored as ${minorUnits} (${currency.toUpperCase()} minor units)`;
 
-export const formatAssetUnits = (
+const MIN_ASSET_FRACTION_DIGITS = 2;
+
+const formatAssetUnits = (
 	baseUnits: string,
 	decimals: number,
 ): string | null => {
-	if (!/^\d+$/.test(baseUnits)) return null;
-	if (decimals <= 0) return baseUnits;
+	if (!/^\d+$/.test(baseUnits) || !Number.isInteger(decimals) || decimals < 0) {
+		return null;
+	}
 	const padded = baseUnits.padStart(decimals + 1, "0");
-	return `${padded.slice(0, -decimals)}.${padded.slice(-decimals)}`;
+	const cut = padded.length - decimals;
+	const whole = padded
+		.slice(0, cut)
+		.replace(/^0+(?=\d)/, "")
+		.replace(/\B(?=(\d{3})+$)/g, ",");
+	const fraction = padded
+		.slice(cut)
+		.replace(/0+$/, "")
+		.padEnd(Math.min(MIN_ASSET_FRACTION_DIGITS, decimals), "0");
+	return fraction === "" ? whole : `${whole}.${fraction}`;
+};
+
+export const formatAssetAmount = (
+	baseUnits: string,
+	symbol: string | null,
+	decimals: number | null,
+): string => {
+	const units =
+		(decimals === null ? null : formatAssetUnits(baseUnits, decimals)) ??
+		baseUnits;
+	return symbol === null ? units : `${units} ${symbol}`;
 };
 
 const DATE_TIME = new Intl.DateTimeFormat("en-US", {
