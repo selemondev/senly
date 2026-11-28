@@ -347,6 +347,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 	const ctx: PaymentContext<Options> = {
 		paymentRegistry: new ProviderRegistry(),
 		networkDirectory: readNetworkDirectory(),
+		x402Facilitator: null,
 		appName: options.appName || "Senly",
 		baseURL: baseURL || "",
 		tunnelURL: "",

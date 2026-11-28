@@ -120,7 +120,10 @@ export type InvalidVariableCode =
 	| "STABLECOIN_RECEIVING_ADDRESS_INVALID"
 	| "STABLECOIN_RPC_URL_INVALID"
 	| "STABLECOIN_RPC_URL_PUBLIC"
-	| "STABLECOIN_REFUND_SOURCES_INVALID";
+	| "STABLECOIN_REFUND_SOURCES_INVALID"
+	| "X402_FACILITATOR_URL_INVALID"
+	| "X402_FACILITATOR_URL_NOT_HTTPS"
+	| "X402_FACILITATOR_TOKEN_INVALID";
 
 export type Reason =
 	| {
@@ -184,7 +187,13 @@ export interface ProvidersReport {
 	storedMode: InstanceMode | null;
 	currencies: readonly string[];
 	providers: readonly ProviderReport[];
+	x402: X402Report;
 }
+
+export type X402Report =
+	| { state: "unset"; origin: null; reasons: readonly [] }
+	| { state: "invalid"; origin: null; reasons: readonly [VariableIssue] }
+	| { state: "configured"; origin: string; reasons: readonly [] };
 
 export interface ProviderDescription {
 	key: string;

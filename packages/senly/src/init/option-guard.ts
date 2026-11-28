@@ -82,6 +82,8 @@ const ENV_FOR_SECRET_NAME = new Map([
 	["securitycredential", "DARAJA_B2C_SECURITY_CREDENTIAL"],
 	["initiatorpassword", "DARAJA_B2C_INITIATOR_PASSWORD"],
 	["webhooksecret", "SENLY_WEBHOOK_SECRET"],
+	["facilitatorurl", "SENLY_X402_FACILITATOR_URL"],
+	["facilitatortoken", "SENLY_X402_FACILITATOR_TOKEN"],
 ]);
 
 const envNameFor = (names: readonly string[]) =>
@@ -161,6 +163,8 @@ export const guardSenlyOptions = (options: SenlyOptions): void => {
 		}
 		if (!Object.hasOwn(KNOWN_OPTIONS, key)) {
 			const secretName = isSecretName(key);
+			if (!secretName)
+				inspectValue(value, { display: key, names: [key] }, seen);
 			throw new SecretInOptionsError({
 				path: key,
 				reason: secretName ? "secret_name" : "unknown_option",

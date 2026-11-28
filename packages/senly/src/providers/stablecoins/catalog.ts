@@ -1,3 +1,7 @@
+import {
+	X402_FACILITATOR_TOKEN_VARIABLE,
+	X402_FACILITATOR_URL_VARIABLE,
+} from "@/core/payments/x402/facilitator-settings";
 import type {
 	CatalogNetwork,
 	CatalogPeer,
@@ -35,8 +39,8 @@ export const SOLANA_CATALOG_PEERS: readonly CatalogPeer[] = Object.freeze([
 	},
 ]);
 
-export const EVM_CATALOG_VARIABLES: readonly CatalogVariable[] = Object.freeze(
-	EVM_NETWORKS.flatMap((network) => {
+export const EVM_CATALOG_VARIABLES: readonly CatalogVariable[] = Object.freeze([
+	...EVM_NETWORKS.flatMap((network) => {
 		const vars = evmNetworkVariables(network.slug);
 		return [
 			{ name: vars.address, secret: false },
@@ -45,7 +49,18 @@ export const EVM_CATALOG_VARIABLES: readonly CatalogVariable[] = Object.freeze(
 			{ name: vars.refundSources, secret: false },
 		];
 	}),
-);
+	{
+		name: X402_FACILITATOR_URL_VARIABLE,
+		secret: true,
+		summary:
+			"Base URL of the x402 facilitator that verifies and settles paid HTTP requests; https on a live instance. Unset turns x402 off.",
+	},
+	{
+		name: X402_FACILITATOR_TOKEN_VARIABLE,
+		secret: true,
+		summary: "Optional bearer token sent to the x402 facilitator.",
+	},
+]);
 
 export const EVM_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
 	EVM_NETWORKS.map((network): CatalogNetwork => {

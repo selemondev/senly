@@ -239,6 +239,7 @@ import type { Tracing } from "@/core/tracing";
 import type { Metadata } from "@/core/utils/metadata";
 
 import type { ProviderRegistry } from "../../payments/provider-registry";
+import type { X402Facilitator } from "../../payments/x402/facilitator";
 import type { NetworkDirectory } from "../../providers/types";
 import type { DBAdapter, DBTransactionAdapter } from "../db/adapter";
 import type { SenlyDBSchema } from "../db/db.interface";
@@ -3226,6 +3227,7 @@ export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 		internalQueues?: InternalQueues;
 		paymentRegistry: ProviderRegistry;
 		networkDirectory: NetworkDirectory;
+		x402Facilitator: X402Facilitator | null;
 		/** Storage for FILE_DOWNLOADS benefit files. */
 		storage?: StorageAdapter;
 		runtimeEvents: SenlyRuntimeEvents;

@@ -9,6 +9,7 @@ import type {
 } from "@/core/db/adapters/internal/provider-network-health";
 import { UNAVAILABLE_CHECKS_ALERT_AFTER_MS } from "@/core/payments/observe/thresholds";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
+import type { X402Facilitator } from "@/core/payments/x402/facilitator";
 import {
 	assertX402NetworkHealthy,
 	X402_HEALTH_PROVIDER,
@@ -159,6 +160,12 @@ const setup = (clients: readonly ViemPublicClient[]) => {
 				settings: { retries: 0 },
 			}).register(adapter),
 			logger,
+			x402Facilitator: partialFake<X402Facilitator>({
+				supported: async () => ({
+					ok: true,
+					value: [{ x402Version: 2, scheme: "exact", network: BASE_CAIP2 }],
+				}),
+			}),
 		}),
 		adapter: partialFake<DBAdapter>({
 			transaction: async (callback) =>
