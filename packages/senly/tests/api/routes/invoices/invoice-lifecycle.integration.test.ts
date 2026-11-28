@@ -309,9 +309,14 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 			(await kit.internalAdapter.findPaymentIntentById(stale.id))?.status,
 		).toBe(PaymentIntentStatus.CANCELED);
 		expect(paymentJobs).toHaveBeenCalledTimes(1);
-		expect(paymentJobs.mock.calls[0]?.[1]).toMatchObject({
-			data: { payment_intent_id: charged?.id, amount: 1_000 },
+		const job = paymentJobs.mock.calls[0]?.[1];
+		expect(job).toMatchObject({
+			type: "attempt_send",
+			data: { payment_intent_id: charged?.id },
 		});
+		expect(
+			await kit.internalAdapter.findPaymentAttempt(job.data.attempt_id),
+		).toMatchObject({ payment_intent_id: charged?.id, amount: 1_000 });
 	});
 
 	test("a number already taken does not fail invoice finalization", async () => {
