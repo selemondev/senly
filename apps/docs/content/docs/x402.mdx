@@ -49,7 +49,7 @@ The policy must list `EVM` in `allowed_providers` and have a USD limit that cove
 
 If the transfer is not seen in time, the route answers 503 `X402_SETTLEMENT_UNCONFIRMED`. The agent sends the same request with the same payment again. Senly never charges a payment twice.
 
-A payment that Senly already recorded goes straight to step 5, even after its `validBefore`. A delivered payment answers 409 `X402_PAYMENT_ALREADY_USED`.
+A payment that Senly already recorded skips the window check, even after its `validBefore`. If it was already sent to `/settle`, Senly first looks up its transaction and answers 503 again until the transfer is seen, so the handler does not run for an unconfirmed payment. A delivered payment answers 409 `X402_PAYMENT_ALREADY_USED`.
 
 ## Time budget
 
@@ -76,7 +76,7 @@ The capture is booked once, when the transfer is final. A delivered payment is b
 | ----------------------------- | ------ | -------------------------------------------------------------------------- |
 | `X402_PAYMENT_REQUIRED`       | 402    | The request has no payment.                                                |
 | `X402_PAYMENT_INVALID`        | 400    | The payment does not match the price, or its window is wrong.              |
-| `X402_PAYMENT_REJECTED`       | 402    | The facilitator's `/verify` refused the payment.                           |
+| `X402_PAYMENT_REJECTED`       | 402    | The facilitator's `/verify` or `/settle` refused the payment.              |
 | `X402_PAYMENT_ALREADY_USED`   | 409    | The payment was delivered, or it belongs to another request.               |
 | `X402_SETTLEMENT_UNCONFIRMED` | 503    | The transfer was not seen in time, or another request holds the payment.   |
 | `X402_PRICE_NOT_SUPPORTED`    | 400    | The price is recurring, tiered or taxed, or outside USD 0.01 to USD 10.00. |
