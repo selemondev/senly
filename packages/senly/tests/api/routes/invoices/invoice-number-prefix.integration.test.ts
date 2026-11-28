@@ -85,10 +85,7 @@ describe.skipIf(skip !== null)(
 		};
 
 		const stopOf = (senly: Payment<SenlyOptions>) => async () => {
-			const queues = await senly.$queues;
-			await Promise.allSettled(
-				Object.values(queues ?? {}).map((queue) => queue.close()),
-			);
+			await senly.close();
 		};
 
 		const start = async (numberPrefix: string): Promise<Running> => {

@@ -236,10 +236,7 @@ describe.skipIf(skip !== null)(
 					await redis.start();
 				} catch {}
 				await Promise.race([Promise.allSettled(pending), delay(30_000)]);
-				const senlyQueues = await senly?.$queues;
-				await Promise.allSettled(
-					Object.values(senlyQueues ?? {}).map((queue) => queue.close()),
-				);
+				await senly?.close();
 				resetRedis();
 				client?.disconnect();
 			}, 120_000);

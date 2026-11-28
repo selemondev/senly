@@ -113,9 +113,7 @@ describe.skipIf(unavailable !== null)(
 		}, 120_000);
 
 		afterAll(async () => {
-			await Promise.allSettled(
-				Object.values(queues ?? {}).map((queue) => queue.close()),
-			);
+			await senly?.close();
 			resetRedis();
 			client?.disconnect();
 			await redis?.teardown();

@@ -83,10 +83,7 @@ describeRedis("studio-mode boot", () => {
 		if (savedSecret === undefined) delete process.env.SENLY_WEBHOOK_SECRET;
 		else process.env.SENLY_WEBHOOK_SECRET = savedSecret;
 
-		const queues = await senly?.$queues;
-		await Promise.allSettled(
-			Object.values(queues ?? {}).map((queue) => queue.close()),
-		);
+		await senly?.close();
 		resetRedis();
 	});
 
