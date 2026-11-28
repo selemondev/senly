@@ -282,7 +282,7 @@ describe.skipIf(skip !== null)(
 			}).toEqual({
 				firstOk: false,
 				secondOk: true,
-				intents: [PaymentIntentStatus.FAILED, PaymentIntentStatus.PROCESSING],
+				intents: [PaymentIntentStatus.CANCELED, PaymentIntentStatus.PROCESSING],
 				queuedPrompts: 1,
 			});
 		});
@@ -321,7 +321,7 @@ describe.skipIf(skip !== null)(
 			}).toEqual({
 				firstOk: false,
 				secondOk: true,
-				intents: [PaymentIntentStatus.FAILED, PaymentIntentStatus.PROCESSING],
+				intents: [PaymentIntentStatus.CANCELED, PaymentIntentStatus.PROCESSING],
 				queuedPrompts: 1,
 			});
 		});
