@@ -641,11 +641,15 @@ export const describeProviders = (): readonly ProviderDescription[] =>
 		browserTransports: [...entry.browserTransports],
 		variables: entry.variables.map(({ name, secret }) => ({ name, secret })),
 		packages: entry.peers.map(({ name, range }) => ({ name, range })),
-		networks: entry.networks.map((network) => ({
-			id: network.id,
-			slug: network.slug,
-			name: network.name,
-			assets: network.assets.map(({ symbol, unit }) => ({ symbol, unit })),
-			variables: [...new Set(networkVariables(network))],
-		})),
+		networks: entry.networks.map((network) => {
+			const described: ProviderDescription["networks"][number] = {
+				id: network.id,
+				slug: network.slug,
+				name: network.name,
+				assets: network.assets.map(({ symbol, unit }) => ({ symbol, unit })),
+				variables: [...new Set(networkVariables(network))],
+			};
+			if (network.local === true) described.local = true;
+			return described;
+		}),
 	}));

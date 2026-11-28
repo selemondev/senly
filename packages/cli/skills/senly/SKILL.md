@@ -94,6 +94,10 @@ document, and `--help --json`, which prints its arguments, options and result.
   Examples: `npx @senly/cli clocks pay clock_1 --network mpesa --reference INV-0001 --amount 2500 --payer +254708000001`, `npx @senly/cli clocks pay clock_1 --network base-sepolia --asset USDC --reference INV-0001 --amount 1500 --payer 0x1111111111111111111111111111111111111111`.
 - `npx @senly/cli clocks delete <clock>`: Delete a test clock and its customers. Options: `--url <URL>`, `-y, --yes`.
   Examples: `npx @senly/cli clocks delete clock_1`, `npx @senly/cli clocks delete clock_1 --yes`.
+- `npx @senly/cli dev fund <address>`: Mint local test USDC to an EVM address. Options: `--amount <USDC>`, `--amount-base-units <UNITS>`, `--rpc-url <URL>`.
+  Examples: `npx @senly/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266`, `npx @senly/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250`.
+- `npx @senly/cli dev pay <attempt>`: Send a local EVM test USDC transfer for a payment attempt. Options: `--amount-base-units <UNITS>`, `--from <ADDRESS>`, `--rpc-url <URL>`, `--url <URL>`.
+  Examples: `npx @senly/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001`, `npx @senly/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001 --amount-base-units 5000000`.
 - `npx @senly/cli agents add`: Add the Senly rules and skill to coding agent files. Options: `--agent <AGENT>`, `-y, --yes`.
   Examples: `npx @senly/cli agents add --agent claude,codex --yes`.
 - `npx @senly/cli agents list`: List coding agents and whether the project has Senly rules for them.

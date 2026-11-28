@@ -57,6 +57,11 @@ export const main = defineCommand({
 			aliases: ["clock"],
 			load: () => import("./commands/clocks").then((m) => m.default),
 		},
+		dev: {
+			summary: "Run a local EVM chain and pay local attempts",
+			group: "Test payments",
+			load: () => import("./commands/dev").then((m) => m.default),
+		},
 		agents: {
 			summary: "Teach coding agents to use Senly and hand them billing tasks",
 			group: "Coding agents",

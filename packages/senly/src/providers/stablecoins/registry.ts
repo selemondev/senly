@@ -39,6 +39,7 @@ export interface StablecoinRegistryNetwork extends RegistryPin {
 	readonly family: StablecoinFamily;
 	readonly chainId: number;
 	readonly testnet: boolean;
+	readonly local?: boolean;
 	readonly fee_asset: string;
 	readonly expected_wait_seconds: {
 		readonly min: number;
@@ -64,6 +65,12 @@ export const STABLECOIN_ASSET_STEP = 10_000n;
 export const STABLECOIN_ASSET_MIN = 1_000_000n;
 export const STABLECOIN_ASSET_MAX = 10_000_000_000n;
 export const STABLECOIN_HIGH_VALUE_FROM = 1_000_000_000n;
+
+export const EVM_LOCAL_NETWORK_ID = "eip155:31337" as const;
+export const EVM_LOCAL_NETWORK_SLUG = "evm_local" as const;
+export const EVM_LOCAL_CHAIN_ID = 31337 as const;
+export const EVM_LOCAL_USDC_ADDRESS =
+	"0x5FbDB2315678afecb367f032d93F642f64180aa3" as const;
 
 const DEFAULT_TRANSFER_WINDOW: PayerTransferWindow = Object.freeze({
 	expiresAfterMs: 15 * 60_000,
@@ -394,6 +401,26 @@ export const EVM_NETWORKS: readonly StablecoinRegistryNetwork[] = Object.freeze(
 				},
 			],
 		}),
+		// Local Anvil nodes mine on demand, so local rows skip the latest-block stall check.
+		evmNetwork({
+			id: EVM_LOCAL_NETWORK_ID,
+			slug: EVM_LOCAL_NETWORK_SLUG,
+			name: "Local EVM",
+			chainId: EVM_LOCAL_CHAIN_ID,
+			testnet: true,
+			local: true,
+			fee_asset: "ETH",
+			expected_wait_seconds: { min: 1, max: 5 },
+			explorer_name: "Local EVM",
+			explorer_tx_template: "",
+			public_rpc_hosts: [],
+			contracts: [
+				{
+					symbol: "USDC",
+					address: EVM_LOCAL_USDC_ADDRESS,
+				},
+			],
+		}),
 	],
 );
 
@@ -403,6 +430,10 @@ export const EVM_MAINNET_NETWORKS = Object.freeze(
 
 export const EVM_TESTNET_NETWORKS = Object.freeze(
 	EVM_NETWORKS.filter((network) => network.testnet),
+);
+
+export const EVM_LOCAL_NETWORKS = Object.freeze(
+	EVM_NETWORKS.filter((network) => network.local === true),
 );
 
 export const findEvmNetworkById = (

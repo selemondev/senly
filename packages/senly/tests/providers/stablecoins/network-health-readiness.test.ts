@@ -1972,4 +1972,156 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 			expect(duringOutageView.network_delayed).toBe(true);
 		}
 	});
+
+	it("keeps local evm_local healthy and selectable at checkout after more than five idle minutes while non-local networks still fail STABLECOIN_NETWORK_STALLED", async () => {
+		const localNet = findEvmNetworkById("eip155:31337");
+		if (!localNet) throw new Error("eip155:31337 missing from registry");
+		const baseNet = baseNetwork();
+		const nowMs = 1_760_000_000_000;
+		const nowSec = BigInt(Math.floor(nowMs / 1000));
+		const idleSeconds = 600n;
+
+		const idleLocalClient = createHealthyEvmClient({
+			chainId: localNet.chainId,
+			finalizedTimestamp: nowSec - idleSeconds,
+			latestTimestamp: nowSec - idleSeconds,
+		});
+		const idleBaseClient = createHealthyEvmClient({
+			chainId: baseNet.chainId,
+			finalizedTimestamp: nowSec - idleSeconds,
+			latestTimestamp: nowSec - idleSeconds,
+		});
+
+		const localFamily = createEvmFamily({
+			viem: createFakeViemForClients([idleLocalClient]),
+			now: () => new Date(nowMs),
+			networks: [
+				{
+					id: localNet.id,
+					chainId: localNet.chainId,
+					rpcUrls: ["http://127.0.0.1:8545"],
+					receivingAccount: RECEIVING_ADDRESS,
+					stallAfterSeconds: localNet.stall_after_seconds,
+					local: localNet.local,
+					assets: localNet.assets.map((asset) => ({
+						id: asset.id,
+						canonicalAddress: asset.canonicalAddress,
+						symbol: asset.symbol,
+						decimals: asset.decimals,
+					})),
+				},
+			],
+		});
+		const localResults = await localFamily.check(
+			{ network: localNet.id, source: 0 },
+			new AbortController().signal,
+		);
+		expect(
+			localResults.find((row) => row.id === "source_0_latest_head"),
+		).toMatchObject({
+			status: "pass",
+			code: null,
+		});
+
+		const baseFamily = createEvmFamily({
+			viem: createFakeViemForClients([idleBaseClient]),
+			now: () => new Date(nowMs),
+			networks: [
+				{
+					id: baseNet.id,
+					chainId: baseNet.chainId,
+					rpcUrls: ["https://rpc-base.internal"],
+					receivingAccount: RECEIVING_ADDRESS,
+					stallAfterSeconds: baseNet.stall_after_seconds,
+					local: baseNet.local,
+					assets: baseNet.assets.map((asset) => ({
+						id: asset.id,
+						canonicalAddress: asset.canonicalAddress,
+						symbol: asset.symbol,
+						decimals: asset.decimals,
+					})),
+				},
+			],
+		});
+		const baseResults = await baseFamily.check(
+			{ network: baseNet.id, source: 0 },
+			new AbortController().signal,
+		);
+		expect(
+			baseResults.find((row) => row.id === "source_0_latest_head"),
+		).toMatchObject({
+			status: "fail",
+			code: "STABLECOIN_NETWORK_STALLED",
+		});
+
+		const adapter = createEvmAdapter({
+			viem: createFakeViemForClients([idleLocalClient]),
+			networks: [
+				{
+					network: localNet,
+					receivingAccount: RECEIVING_ADDRESS,
+					rpcUrls: ["http://127.0.0.1:8545"],
+					assets: localNet.assets,
+				},
+			],
+		});
+		const registry = new ProviderRegistry().register(adapter);
+		const healthStore = createHealthStore();
+		const { logger } = createCapturingLogger();
+		const internalAdapter = partialFake<InternalAdapter>({
+			...healthStore,
+			createEvent: vi.fn(),
+		});
+		const deps: NeutralJobDependencies = {
+			context: partialFake<PaymentContext>({
+				paymentRegistry: registry,
+				logger,
+			}),
+			adapter: createTransactionalDbAdapter(),
+			internalAdapter,
+			apiVersion: DEFAULT_VERSION,
+		};
+
+		const checked = await handleNetworkCheck(
+			{ provider: EVM_PROVIDER_ID, network: localNet.id, slug: localNet.slug },
+			deps,
+		);
+		expect(checked.outcome).toBe("passed");
+		expect(checked.code).toBeNull();
+
+		const memory = createMemoryRedis();
+		const stopHeartbeat = await startWorkerHeartbeats({
+			redis: memory.redis,
+			paymentRegistry: registry,
+			ttlMs: WORKER_HEARTBEAT_TTL_MS,
+			refreshMs: 60_000,
+		});
+		try {
+			const router = registry.router();
+			const rawOptions = buildBuyerPaymentOptions(router, {
+				currency: Currency.USD,
+				alternateCurrencies: [],
+				testClock: false,
+			});
+			const offered = await filterBuyerPaymentOptions(
+				{ internalAdapter, redis: memory.redis },
+				router,
+				rawOptions,
+				{ testClock: false },
+			);
+			expect(offered).toHaveLength(1);
+			expect(offered[0]).toMatchObject({
+				type: "stablecoin",
+				currency: Currency.USD,
+				networks: [
+					expect.objectContaining({
+						id: "eip155:31337",
+						name: "Local EVM",
+					}),
+				],
+			});
+		} finally {
+			await stopHeartbeat();
+		}
+	});
 });

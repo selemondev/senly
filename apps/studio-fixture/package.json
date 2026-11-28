@@ -9,10 +9,12 @@
     "down": "bun src/containers.ts down",
     "seed": "bun src/seed.ts",
     "seed:jobs": "bun src/seed-jobs.ts",
+    "demo": "bun src/demo-checkout.ts",
     "check-types": "tsc --noEmit --project tsconfig.json",
     "lint": "oxlint ."
   },
   "dependencies": {
+    "@senly/billing-core": "workspace:*",
     "@senly/core": "workspace:*",
     "@senly/redis": "workspace:*",
     "bullmq": "^6.7.0",

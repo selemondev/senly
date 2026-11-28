@@ -92,6 +92,7 @@ describe("stablecoin registry and evidence pins", () => {
 			"arbitrum-sepolia",
 			"optimism-sepolia",
 			"polygon-amoy",
+			"eip155:31337",
 		]);
 
 		for (const network of EVM_NETWORKS) {
@@ -106,8 +107,16 @@ describe("stablecoin registry and evidence pins", () => {
 			expect(network.high_value_from).toBe(STABLECOIN_HIGH_VALUE_FROM);
 			expect(network.fee_asset.length).toBeGreaterThan(0);
 			expect(network.explorer_name.length).toBeGreaterThan(0);
-			expect(network.explorer_tx_template).toContain("{tx}");
-			expect(network.public_rpc_hosts.length).toBeGreaterThan(0);
+			if (network.local === true) {
+				expect(network.testnet).toBe(true);
+				expect(network.slug).toBe("evm_local");
+				expect(network.chainId).toBe(31337);
+				expect(network.explorer_tx_template).toBe("");
+				expect(network.public_rpc_hosts).toEqual([]);
+			} else {
+				expect(network.explorer_tx_template).toContain("{tx}");
+				expect(network.public_rpc_hosts.length).toBeGreaterThan(0);
+			}
 
 			for (const asset of network.assets) {
 				expect(asset.decimals).toBe(6);
@@ -174,10 +183,65 @@ describe("EVM provider activation and configuration validation", () => {
 		const others = (evm?.networks ?? []).filter(
 			(network) => network.id !== "base",
 		);
-		expect(others).toHaveLength(9);
+		expect(others).toHaveLength(10);
 		for (const network of others) {
 			expect(network.state).toBe("unset");
 		}
+	});
+
+	it("activates evm_local with localhost HTTP RPC in test mode and blocks it on a live instance", () => {
+		const localReport = activateEvm({
+			SENLY_EVM_LOCAL_ADDRESS: VALID_RECEIVING_ADDRESS,
+			SENLY_EVM_LOCAL_RPC_URLS: "http://127.0.0.1:8545",
+		});
+		const localNet = localReport.providers[0]?.networks.find(
+			(network) => network.id === "eip155:31337",
+		);
+		expect(localNet).toMatchObject({
+			id: "eip155:31337",
+			slug: "evm_local",
+			name: "Local EVM",
+			mode: "test",
+			state: "active",
+			assets: ["USDC"],
+		});
+
+		const blockedByStoredLive = activate({
+			catalog: [evmCatalogEntry],
+			// SAFETY: test env fixture contains only string variables.
+			env: {
+				NODE_ENV: "production",
+				SENLY_EVM_LOCAL_ADDRESS: VALID_RECEIVING_ADDRESS,
+				SENLY_EVM_LOCAL_RPC_URLS: "http://127.0.0.1:8545",
+			} as EnvSnapshot,
+			baseURL: null,
+			storedMode: "live",
+			peers: {},
+			pins: {},
+		});
+		expect(
+			blockedByStoredLive.providers[0]?.networks.find(
+				(network) => network.id === "eip155:31337",
+			),
+		).toMatchObject({
+			state: "mode_blocked",
+			reasons: [{ kind: "instance_mode_changed", stored: "live" }],
+		});
+
+		const blockedByLiveNetwork = activateEvm({
+			SENLY_BASE_ADDRESS: VALID_RECEIVING_ADDRESS,
+			SENLY_BASE_RPC_URLS: PRIVATE_BASE_RPC,
+			SENLY_EVM_LOCAL_ADDRESS: VALID_RECEIVING_ADDRESS,
+			SENLY_EVM_LOCAL_RPC_URLS: "http://127.0.0.1:8545",
+		});
+		expect(
+			blockedByLiveNetwork.providers[0]?.networks.find(
+				(network) => network.id === "eip155:31337",
+			),
+		).toMatchObject({
+			state: "mode_blocked",
+			reasons: [{ kind: "test_network_on_live_instance" }],
+		});
 	});
 
 	it("starts with Base inactive as missing_package and emits npm, pnpm, yarn and bun install lines when viem is absent", async () => {

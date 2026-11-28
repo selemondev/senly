@@ -39,6 +39,7 @@ export interface EvmFamilyNetworkConfig {
 	readonly assets: readonly EvmFamilyAssetConfig[];
 	readonly receivingAccount?: string;
 	readonly stallAfterSeconds?: number;
+	readonly local?: boolean;
 }
 
 export interface EvmFamilyInput {
@@ -674,18 +675,27 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				client.getBlock({ blockTag: "latest" }),
 			);
 			const latestMeta = requireBlockMeta(latestBlock, source);
-			const stallAfterSeconds =
-				entry.config.stallAfterSeconds ?? DEFAULT_STALL_AFTER_SECONDS;
-			const latestAgeSeconds = Math.floor(
-				(clockNow().getTime() - latestMeta.time.getTime()) / 1000,
-			);
-			const stalled = latestAgeSeconds > stallAfterSeconds;
-			results.push({
-				id: `source_${source}_latest_head`,
-				status: stalled ? "fail" : "pass",
-				code: stalled ? "STABLECOIN_NETWORK_STALLED" : null,
-				latestBlockTime: latestMeta.time,
-			});
+			if (entry.config.local === true) {
+				results.push({
+					id: `source_${source}_latest_head`,
+					status: "pass",
+					code: null,
+					latestBlockTime: latestMeta.time,
+				});
+			} else {
+				const stallAfterSeconds =
+					entry.config.stallAfterSeconds ?? DEFAULT_STALL_AFTER_SECONDS;
+				const latestAgeSeconds = Math.floor(
+					(clockNow().getTime() - latestMeta.time.getTime()) / 1000,
+				);
+				const stalled = latestAgeSeconds > stallAfterSeconds;
+				results.push({
+					id: `source_${source}_latest_head`,
+					status: stalled ? "fail" : "pass",
+					code: stalled ? "STABLECOIN_NETWORK_STALLED" : null,
+					latestBlockTime: latestMeta.time,
+				});
+			}
 
 			if (finalizedMeta !== null && finalizedMeta.number > 0n) {
 				const probeBlockNumber =

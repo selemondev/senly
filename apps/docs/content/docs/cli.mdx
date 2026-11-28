@@ -37,6 +37,7 @@ The CLI runs on Node 24 or later and on Bun. Add `--help` to any command to list
 | [`listen`](#listen)     | Streams your dev server's payment events as they happen         |
 | [`trigger`](#trigger)   | Runs a test payment through your dev server                     |
 | [`clock`](#clock)       | Moves billing time forward for test customers                   |
+| [`dev`](#dev)           | Runs a local EVM chain (`anvil`) and pays local attempts        |
 | [`agents`](#agents)     | Teaches your coding agents how to use Senly in this project     |
 | [`ai`](#ai)             | Hands a billing task to your coding agent, with Senly context   |
 
@@ -946,6 +947,34 @@ bunx @senly/cli clock advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30
 Each subcommand also takes `--url <url>`, the running app's URL, which defaults to `baseURL` in the billing file, then `SENLY_URL`. The outcomes are `success`, `insufficient_funds`, `no_response`, `cancelled` and `wrong_pin`. A month (`1m`) counts on the calendar of the billing file's `billingTimeZone` (`Africa/Nairobi` when unset) and keeps the day of the month, so January 31 moves to the last day of February. Studio's "+1 month" button counts the same way.
 
 `clock` refuses with exit code `3` when `NODE_ENV` is not `development` or `dev` (an unset `NODE_ENV` is refused) or the app runs without `testClocks: true`. An advance past the limit exits with `2`, and its fix advances to the latest allowed time. When `--wait` sees the clock fail, `clock` exits with `1`, names the event that failed, and prints the command that resumes the advance. `--wait` gives up after `--timeout` seconds, 120 by default, and exits with `1`; a clock that stays `ADVANCING` usually means no worker is processing the `test-clock-advance` queue. With `--json`, `data` is the clock, the list, the deletion or the paybill result, and errors carry the same `code` as the API.
+
+## dev
+
+Runs a local EVM chain (`anvil` from [Foundry](https://book.getfoundry.sh/getting-started/installation)) in the foreground for testing stablecoin payments against `evm_local` (`eip155:31337`). `dev` never downloads binaries, never uses Docker, and never edits `.env`; if `anvil` is not on `PATH`, it prints the Foundry install URL and exits non-zero.
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli dev
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli dev
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli dev
+```
+
+```bash tab="bun"
+bunx @senly/cli dev
+```
+
+| Subcommand or flag                                              | What it does                                                                                                                                                                                                                                                            |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dev [--reset] [--host <host>] [--port <port>]`                 | Starts `anvil` on chain `31337` with state in `.senly/dev`, installs the 6-decimal open-`mint` test USDC contract, mints `1,000` test USDC to each deterministic buyer account, and prints the `.env` lines to uncomment. `--reset` wipes `.senly/dev` before starting. |
+| `dev fund <address> [--amount <usdc>]`                          | Mints test USDC (`1,000` by default) to `<address>` on the running local chain.                                                                                                                                                                                         |
+| `dev pay <attempt> [--amount-base-units <units>] [--url <url>]` | Reads the `pat_…` attempt from the running local app and sends the ERC-20 transfer on `evm_local` so Senly observes and settles the invoice.                                                                                                                            |
+
+If you wipe `.senly/dev` with `--reset` while your database still holds a higher `provider_watch_cursors` block number for `eip155:31337`, [`doctor`](#doctor) reports a `localChains` warning naming the cursor and the current local chain head.
 
 ## agents
 

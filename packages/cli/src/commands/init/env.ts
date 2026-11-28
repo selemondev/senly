@@ -3,6 +3,10 @@ import { randomBytes } from "node:crypto";
 import { describeProviders } from "@senly/core";
 
 import { parseEnv } from "../../core/project";
+import {
+	ANVIL_DEFAULT_RPC_URL,
+	ANVIL_MERCHANT_ADDRESS,
+} from "../dev/test-usdc";
 import type { DatabaseId, RedisId } from "./stack";
 
 export interface EnvKey {
@@ -62,16 +66,34 @@ export const envKeys = (input: {
 	...(input.tunnel ? TUNNEL_KEYS.map((key) => ({ key, value: "" })) : []),
 ];
 
+const EVM_INIT_KEYS: readonly EnvKey[] = [
+	{ key: "SENLY_EVM_LOCAL_ADDRESS", value: ANVIL_MERCHANT_ADDRESS },
+	{ key: "SENLY_EVM_LOCAL_RPC_URLS", value: ANVIL_DEFAULT_RPC_URL },
+	{ key: "SENLY_BASE_ADDRESS", value: "" },
+	{ key: "SENLY_BASE_RPC_URLS", value: "" },
+];
+
 export const providerBlocks = (): EnvBlock[] =>
-	describeProviders().map((provider) => ({
-		title: provider.name,
-		keys: provider.variables
-			.filter(({ name }) => !name.startsWith("SENLY_"))
-			.map(({ name }) => ({
-				key: name,
-				value: SANDBOX_VALUES.get(name) ?? "",
-			})),
-	}));
+	describeProviders().map((provider) => {
+		if (provider.key === "evm") {
+			return {
+				title: provider.name,
+				keys: EVM_INIT_KEYS.map((entry) => ({ ...entry })),
+			};
+		}
+		const keys: EnvKey[] = [];
+		for (const variable of provider.variables) {
+			if (variable.name.startsWith("SENLY_")) continue;
+			keys.push({
+				key: variable.name,
+				value: SANDBOX_VALUES.get(variable.name) ?? "",
+			});
+		}
+		return {
+			title: provider.name,
+			keys,
+		};
+	});
 
 export const namesOnly = (keys: readonly EnvKey[]): EnvKey[] =>
 	keys.map(({ key }) => ({ key, value: "" }));

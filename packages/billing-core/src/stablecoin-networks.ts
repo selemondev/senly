@@ -190,6 +190,7 @@ export type StablecoinNetworkLogoId =
 	| "arbitrum-sepolia"
 	| "optimism-sepolia"
 	| "polygon-amoy"
+	| "eip155:31337"
 	| "solana";
 
 /** Brand marks for each stablecoin network; testnets share their mainnet mark. */
@@ -207,6 +208,7 @@ export const STABLECOIN_NETWORK_LOGOS: Record<
 	"arbitrum-sepolia": ARBITRUM_MARK,
 	"optimism-sepolia": OPTIMISM_MARK,
 	"polygon-amoy": POLYGON_MARK,
+	"eip155:31337": ETHEREUM_MARK,
 	solana: SOLANA_MARK,
 };
 
@@ -243,6 +245,7 @@ const NETWORK_COLOR_BY_ID = new Map<string, string>([
 	["arbitrum-sepolia", "#28A0F0"],
 	["optimism-sepolia", "#FF0420"],
 	["polygon-amoy", "#7B3FE4"],
+	["eip155:31337", "#627EEA"],
 ]);
 
 const ASSET_COLOR_BY_SYMBOL = new Map<string, string>([
