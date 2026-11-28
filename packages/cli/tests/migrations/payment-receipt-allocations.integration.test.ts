@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { diffSchema, introspect } from "@senly/schema/engine";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { senlySchema } from "@/core/db/schema";
+import { SENLY_TABLES_VERSION, senlySchema } from "@/core/db/schema";
 import { reconcileInflowsWithQuery } from "@/core/ledger/ledger-reconciliation";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
@@ -418,7 +418,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				try {
 					await writeFile(
 						join(dir, "billing.ts"),
-						`import { compileSenlySchemaAtVersion } from ${JSON.stringify(registryModule)};\nexport const billing = { $schema: compileSenlySchemaAtVersion("2026-08-27"), options: { database: {} } };\n`,
+						`import { compileSenlySchemaAtVersion } from ${JSON.stringify(registryModule)};\nexport const billing = { $schema: compileSenlySchemaAtVersion(${JSON.stringify(SENLY_TABLES_VERSION)}), options: { database: {} } };\n`,
 					);
 					const database: Database = {
 						dialect: db.dialect,

@@ -123,8 +123,8 @@ describe("handlePaymentInitiation ambiguity", () => {
 			testDarajaAdapterFor(darajaClient as never),
 		);
 
-		expect(adapter.updates).toHaveLength(1);
-		expect(adapter.updates.at(-1)!.last_error).toEqual({
+		expect(adapter.updates).toEqual([]);
+		expect(adapter.paymentAttempts.at(-1)!.last_error).toEqual({
 			type: "provider_error",
 			code: "provider_outcome_unknown",
 			message:
@@ -190,15 +190,20 @@ describe("handlePaymentInitiation ambiguity", () => {
 			),
 		).rejects.toBeInstanceOf(UnrecoverableError);
 
-		expect(adapter.updates.at(-1)!.last_error).toMatchObject({
+		expect(adapter.paymentAttempts.at(-1)!.last_error).toMatchObject({
 			type: "invalid_request_error",
 			code: "invalid_phone_number",
 			message: "M-PESA rejected the phone number.",
 			provider_code: "400.002.02",
 		});
-		expect(JSON.stringify(adapter.updates)).not.toContain(
-			"Invalid PhoneNumber",
-		);
+		expect(
+			JSON.stringify(
+				adapter.paymentAttempts.map(({ last_error, raw }) => ({
+					last_error,
+					raw,
+				})),
+			),
+		).not.toContain("Invalid PhoneNumber");
 	});
 
 	describe("with an unreadable STK push acknowledgement", () => {
@@ -246,14 +251,11 @@ describe("handlePaymentInitiation ambiguity", () => {
 			);
 
 			expect(queueAccess).toEqual([]);
-			expect(adapter.updates).toHaveLength(1);
-			expect(adapter.updates.at(-1)).not.toHaveProperty(
-				"provider_transaction_id",
-			);
-			expect(adapter.updates.at(-1)!.provider_metadata).not.toHaveProperty(
+			expect(adapter.updates).toEqual([]);
+			expect(adapter.paymentAttempts.at(-1)!.raw).not.toHaveProperty(
 				"checkout_request_id",
 			);
-			expect(adapter.updates.at(-1)!.last_error).toMatchObject({
+			expect(adapter.paymentAttempts.at(-1)!.last_error).toMatchObject({
 				code: "provider_outcome_unknown",
 			});
 			expect(
@@ -285,8 +287,21 @@ describe("handleRefundInitiation ambiguity", () => {
 			findPaymentIntentById: async () => ({
 				id: "pi_1",
 				amount: 100,
-				provider_transaction_id: "ws_CO_1",
 			}),
+			findPaymentIntentPayer: async () => null,
+			findLatestPaymentAttempts: async () =>
+				new Map([
+					[
+						"pi_1",
+						{
+							provider: "DARAJA",
+							flow: "PUSH_PROMPT",
+							provider_reference: "ws_CO_1",
+							raw: { provider_receipt_number: "RCP0000001" },
+							last_error: null,
+						},
+					],
+				]),
 			findRefundsByPaymentIntent: async () => [],
 			sumReversedShillingsByPaymentIntent: async () => 0,
 			updateRefund: async (_id: string, data: Record<string, unknown>) => {

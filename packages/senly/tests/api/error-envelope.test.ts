@@ -94,7 +94,7 @@ const DRIVER_ERRORS = {
 const logged = vi.fn();
 const warned = vi.fn();
 
-// SAFETY: with rate limiting off, these routes fail before anything reads the database or Redis.
+// SAFETY: with rate limiting off, these routes fail before Redis or any lookup beyond a checkout token that matches no session.
 const testContext = {
 	logger: { error: logged, warn: warned },
 	appName: "Acme",
@@ -229,6 +229,7 @@ const testContext = {
 		rateLimit: { enabled: false },
 	},
 	paymentRegistry: createInactivePaymentRegistry(),
+	internalAdapter: { findCheckoutSessionByPublicToken: async () => null },
 } as unknown as PaymentContext;
 
 const { handler } = router(testContext, { routeServerOnly: "all" });

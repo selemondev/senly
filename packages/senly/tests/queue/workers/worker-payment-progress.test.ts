@@ -183,9 +183,11 @@ describe("payment progress events", () => {
 			"payment_intent.prompt_requested",
 			"payment_intent.prompt_rejected",
 		]);
-		const lastError = adapter.updates.at(-1)?.last_error as { code: string };
 		const rejected = events[1]?.data as ProgressData | undefined;
-		expect(rejected?.resource.last_error?.code).toBe(lastError.code);
+		expect(rejected?.resource.last_error?.code).toEqual(expect.any(String));
+		expect(adapter.paymentAttempts.at(-1)?.last_error).toMatchObject({
+			code: rejected?.resource.last_error?.code,
+		});
 	});
 
 	test("a prompt with no answer from M-PESA emits prompt_unconfirmed", async () => {

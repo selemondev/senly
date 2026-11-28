@@ -435,6 +435,9 @@ const applyTableCheckConstraints = (table: TableIR, row: RowMap): void => {
 		case "payment_instance_state":
 			row.singleton = true;
 			break;
+		case "provider_network_health":
+			row.status = "healthy";
+			break;
 		default:
 			break;
 	}
