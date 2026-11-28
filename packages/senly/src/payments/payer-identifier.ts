@@ -27,7 +27,6 @@ export interface RemovePayerTarget {
 	attemptIds?: readonly string[];
 	receiptIds?: readonly string[];
 	refundIds?: readonly string[];
-	refundPartyIds?: readonly string[];
 	extraScrubValues?: readonly string[];
 	exactScrubValues?: readonly string[];
 	includeAlreadyRemoved?: boolean;
@@ -37,7 +36,7 @@ export interface RemovePayerTarget {
 export interface RemovePayerResult {
 	attempts: number;
 	receipts: number;
-	refundParties: number;
+	refunds: number;
 }
 
 const ADDRESS_HEAD = 6;
@@ -231,7 +230,7 @@ export const scrubSensitiveValues = <T>(
 const uniqueStripped = (ids: readonly string[] | undefined): string[] =>
 	ids ? [...new Set(ids.map(stripPrefix))] : [];
 
-/** Nulls stored payer identifiers and hashes, stamps `payer_removed_at`, and deletes `refund_parties` rows. */
+/** Nulls stored payer identifiers and hashes and stamps `payer_removed_at`. */
 export const removePayer = async (
 	adapter: DBAdapter,
 	target: RemovePayerTarget,
@@ -240,7 +239,6 @@ export const removePayer = async (
 	const attemptIds = uniqueStripped(target.attemptIds);
 	const receiptIds = uniqueStripped(target.receiptIds);
 	const refundIds = uniqueStripped(target.refundIds);
-	const refundPartyIds = uniqueStripped(target.refundPartyIds);
 	const extraScrub = target.extraScrubValues ?? [];
 	const exactScrub = target.exactScrubValues ?? [];
 	const includeAlreadyRemoved = target.includeAlreadyRemoved === true;
@@ -248,17 +246,16 @@ export const removePayer = async (
 	if (
 		attemptIds.length === 0 &&
 		receiptIds.length === 0 &&
-		refundIds.length === 0 &&
-		refundPartyIds.length === 0
+		refundIds.length === 0
 	) {
-		return { attempts: 0, receipts: 0, refundParties: 0 };
+		return { attempts: 0, receipts: 0, refunds: 0 };
 	}
 
 	return runWithTransaction(adapter, async () => {
-		const { findMany, removeMany, update } = getAdapterOperations(adapter);
+		const { findMany, update } = getAdapterOperations(adapter);
 		let attempts = 0;
 		let receipts = 0;
-		let refundParties = 0;
+		let refunds = 0;
 
 		for (let at = 0; at < attemptIds.length; at += REMOVE_PAYER_CHUNK) {
 			const chunk = attemptIds.slice(at, at + REMOVE_PAYER_CHUNK);
@@ -451,18 +448,35 @@ export const removePayer = async (
 
 		for (let at = 0; at < refundIds.length; at += REMOVE_PAYER_CHUNK) {
 			const chunk = refundIds.slice(at, at + REMOVE_PAYER_CHUNK);
-			refundParties += await removeMany("refund_parties", [
-				{ field: "refund_id", value: chunk, operator: "in" },
-			]);
+			const where = includeAlreadyRemoved
+				? [{ field: "id", value: chunk, operator: "in" as const }]
+				: [
+						{ field: "id", value: chunk, operator: "in" as const },
+						{ field: "payer_removed_at", value: null },
+					];
+			const rows = await findMany("refunds", where, { limit: chunk.length });
+			for (const row of rows) {
+				if (row.payer_type === null) continue;
+				if (
+					row.payer_removed_at !== null &&
+					row.payer_identifier === null &&
+					row.payer_hash === null
+				) {
+					continue;
+				}
+				const updated = await update(
+					"refunds",
+					[{ field: "id", value: row.id }],
+					{
+						payer_identifier: null,
+						payer_hash: null,
+						payer_removed_at: row.payer_removed_at ?? now,
+					},
+				);
+				if (updated) refunds += 1;
+			}
 		}
 
-		for (let at = 0; at < refundPartyIds.length; at += REMOVE_PAYER_CHUNK) {
-			const chunk = refundPartyIds.slice(at, at + REMOVE_PAYER_CHUNK);
-			refundParties += await removeMany("refund_parties", [
-				{ field: "id", value: chunk, operator: "in" },
-			]);
-		}
-
-		return { attempts, receipts, refundParties };
+		return { attempts, receipts, refunds };
 	});
 };

@@ -42,10 +42,7 @@ import {
 	requestOperatorApproval,
 	reversalAssetAmount,
 } from "@/core/payments/operator-controls";
-import {
-	maskRefundAddress,
-	REFUND_DESTINATION_ROLE,
-} from "@/core/payments/recorded-refund";
+import { maskRefundAddress } from "@/core/payments/recorded-refund";
 import {
 	type RefundDestinationTarget,
 	screenRefundDestination,
@@ -568,6 +565,7 @@ const holdRefundForMerchant = async (
 								? undefined
 								: {
 										destination: maskRefundAddress(target.address),
+										payer_identifier: target.address,
 										destination_override: false,
 										transfer_status:
 											approvalReasons.length > 0
@@ -579,12 +577,6 @@ const holdRefundForMerchant = async (
 					},
 				);
 				if (target === null) return { ...created, approvalEvent: null };
-				await internalAdapter.createRefundParty({
-					refund_id: created.refund.id,
-					role: REFUND_DESTINATION_ROLE,
-					payer_type: "address",
-					payer_identifier: target.address,
-				});
 				const approval =
 					approvalReasons.length === 0
 						? null

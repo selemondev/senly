@@ -48,7 +48,6 @@ import type {
 	DbProviderCallback,
 	DbProviderEventRecord,
 	DbRefund,
-	DbRefundParty,
 	DbSubscription,
 	DbSubscriptionSchedule,
 	DbTransaction,
@@ -133,7 +132,6 @@ interface CustomerLinkedRecords {
 	transactions: DbTransaction[];
 	balanceTransactions: DbCustomerBalanceTransaction[];
 	refunds: DbRefund[];
-	refundParties: DbRefundParty[];
 	payouts: DbPayout[];
 	subscriptions: DbSubscription[];
 	subscriptionSchedules: DbSubscriptionSchedule[];
@@ -263,11 +261,6 @@ const loadCustomerRecords = async (
 		]),
 	);
 
-	const refundParties = await findInChunks(refundIds, (chunk) =>
-		findAll("refund_parties", [
-			{ field: "refund_id", value: chunk, operator: "in" },
-		]),
-	);
 	const subscriptionSchedules = await findInChunks(subscriptionIds, (chunk) =>
 		findAll("subscription_schedules", [
 			{ field: "subscription_id", value: chunk, operator: "in" },
@@ -306,7 +299,6 @@ const loadCustomerRecords = async (
 		transactions,
 		balanceTransactions,
 		refunds,
-		refundParties,
 		payouts,
 		subscriptions,
 		subscriptionSchedules,
@@ -370,8 +362,8 @@ const collectScrubTargets = (
 		addNonEmpty(substrings, receipt.payer_phone_number);
 		addNonEmpty(substrings, receipt.normalized_payer_phone_number);
 	}
-	for (const party of records.refundParties) {
-		addNonEmpty(substrings, party.payer_identifier);
+	for (const refund of records.refunds) {
+		addNonEmpty(substrings, refund.payer_identifier);
 	}
 	for (const payment of records.x402Payments) {
 		if (!isRemovedX402Payer(payment.payer)) {
@@ -679,14 +671,9 @@ export const exportCustomerData = async (
 			amount: row.amount,
 			currency: row.currency,
 			reason: row.reason,
-			created_at: Math.floor(row.created_at.getTime() / 1000),
-		})),
-		refund_parties: byCreatedAtAsc(records.refundParties).map((row) => ({
-			id: addPrefix("refund_parties", row.id),
-			refund_id: addPrefix("refunds", row.refund_id),
-			role: row.role,
 			payer_type: row.payer_type,
 			payer_identifier: row.payer_identifier,
+			payer_removed_at: toUnix(row.payer_removed_at),
 			created_at: Math.floor(row.created_at.getTime() / 1000),
 		})),
 		payouts: byCreatedAtAsc(records.payouts).map((row) => ({
@@ -762,7 +749,6 @@ export const exportCustomerData = async (
 				payment_receipts: payload.payment_receipts.length,
 				transactions: payload.transactions.length,
 				refunds: payload.refunds.length,
-				refund_parties: payload.refund_parties.length,
 				payouts: payload.payouts.length,
 				meter_credits: payload.meter_credits.length,
 				limit_usage_counters: payload.limit_usage_counters.length,
@@ -1460,7 +1446,7 @@ export const anonymizeCustomerData = async (
 			const removed = {
 				payment_attempts: payerRemoval.attempts,
 				payment_receipts: payerRemoval.receipts,
-				refund_parties: payerRemoval.refundParties,
+				refunds: payerRemoval.refunds,
 				payment_methods: removedMethods,
 				events: scrubbedEvents,
 				webhook_deliveries: scrubbedDeliveries,
