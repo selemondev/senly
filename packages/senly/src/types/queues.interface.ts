@@ -233,6 +233,7 @@ export type PaymentJobData =
 	| { type: "attempt_expire"; data: AttemptExpireJobData }
 	| { type: "attempt_remainder"; data: AttemptRemainderJobData }
 	| { type: "attempt_sweep" }
+	| { type: "x402_lapsed_sweep" }
 	| { type: "receipt_verify"; data: ReceiptVerifyJobData }
 	| { type: "receipt_recheck"; data: ReceiptRecheckJobData }
 	| { type: "network_check"; data: NetworkCheckJobData }

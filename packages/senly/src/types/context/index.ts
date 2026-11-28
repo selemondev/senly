@@ -689,6 +689,11 @@ export type X402PaymentSaved =
 	| { kind: "saved"; payment: X402PaymentRecord }
 	| { kind: "existing"; payment: X402PaymentRecord };
 
+export type X402LapsedPayment = {
+	payment: X402PaymentRecord;
+	attempt: PaymentAttemptRecord;
+};
+
 export type X402PaymentPatch = Partial<
 	Pick<
 		X402PaymentRecord,
@@ -2702,6 +2707,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findX402PaymentByAttempt(
 		attemptId: string,
 	): Promise<X402PaymentRecord | null>;
+	findLapsedX402Payments(
+		asOf: Date,
+		page: SweepPage,
+	): Promise<X402LapsedPayment[]>;
 	lockX402PaymentByIntent(
 		paymentIntentId: string,
 	): Promise<X402PaymentRecord | null>;
