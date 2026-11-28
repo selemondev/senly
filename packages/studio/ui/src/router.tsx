@@ -38,6 +38,7 @@ import { testClocksSearchSchema } from "./routes/test-clocks/search";
 import { transactionsSearchSchema } from "./routes/transactions/search";
 import { usageEventsSearchSchema } from "./routes/usage-events/search";
 import { webhooksSearchSchema } from "./routes/webhooks/search";
+import { x402PaymentsSearchSchema } from "./routes/x402-payments/format";
 import { NotFoundPage } from "./shell/not-found";
 import { RouteError } from "./shell/route-error";
 
@@ -255,6 +256,30 @@ const payoutDetailRoute = createRoute({
 	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"PayoutDetailPage",
+	),
+});
+
+const x402PaymentsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/x402-payments",
+});
+
+const x402PaymentsListRoute = createRoute({
+	getParentRoute: () => x402PaymentsRoute,
+	path: "/",
+	validateSearch: x402PaymentsSearchSchema,
+	component: lazyRoute(
+		() => import("./router-domain.lazy"),
+		"X402PaymentsListPage",
+	),
+});
+
+const x402PaymentDetailRoute = createRoute({
+	getParentRoute: () => x402PaymentsRoute,
+	path: "$id",
+	component: lazyRoute(
+		() => import("./router-domain.lazy"),
+		"X402PaymentDetailPage",
 	),
 });
 
@@ -718,6 +743,10 @@ const routeTree = rootRoute.addChildren([
 	invoicesRoute.addChildren([invoicesListRoute, invoiceDetailRoute]),
 	creditNotesRoute.addChildren([creditNotesListRoute, creditNoteDetailRoute]),
 	payoutsRoute.addChildren([payoutsListRoute, payoutDetailRoute]),
+	x402PaymentsRoute.addChildren([
+		x402PaymentsListRoute,
+		x402PaymentDetailRoute,
+	]),
 	subscriptionsRoute.addChildren([
 		subscriptionsListRoute,
 		subscriptionDetailRoute,

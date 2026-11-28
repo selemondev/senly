@@ -46,3 +46,5 @@ export { UsageEventsListPage } from "./routes/usage-events/list";
 export { WebhookDeliveryDetailPage } from "./routes/webhook-deliveries/detail";
 export { WebhookEndpointDetailPage } from "./routes/webhooks/detail";
 export { WebhooksListPage } from "./routes/webhooks/list";
+export { X402PaymentDetailPage } from "./routes/x402-payments/detail";
+export { X402PaymentsListPage } from "./routes/x402-payments/list";

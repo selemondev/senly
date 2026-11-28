@@ -19,8 +19,12 @@ import {
 	type InflowQueryResult,
 	type ProvidersReport,
 	reconcileInflowsWithQuery,
+	readX402FacilitatorSettings,
 	refuseLossyDecimals,
 	type SenlyOptions,
+	supportsExactV2,
+	X402_FACILITATOR_URL_VARIABLE,
+	x402SupportedSchema,
 } from "@senly/core";
 import { DARAJA_PROVIDER_ID, paybillBaseURL } from "@senly/core/daraja";
 import {
@@ -115,6 +119,7 @@ export const CHECK_IDS = [
 	"providerReport",
 	"paybillUrls",
 	"localChains",
+	"x402",
 	"receipts",
 	"goLive",
 	"vatBasis",
@@ -211,6 +216,7 @@ const TITLES = {
 	providerReport: "Providers",
 	paybillUrls: "Paybill URLs",
 	localChains: "Local chains",
+	x402: "x402 facilitator",
 	receipts: "Receipts",
 	goLive: "Go live",
 	vatBasis: "VAT basis",
@@ -896,6 +902,144 @@ export const checkPaybillUrls = (input: {
 	return pass(
 		"paybillUrls",
 		`Registered for ${input.baseURL} on ${input.stored.recordedAt.toISOString().slice(0, 10)}`,
+	);
+};
+
+export interface X402NetworkRow {
+	network: string;
+	kind: string;
+}
+
+export const readX402Networks = async (
+	database: Database,
+): Promise<X402NetworkRow[]> => {
+	const { rows } = await database.query(
+		"select distinct network, asset_id from x402_payments",
+	);
+	return rows.flatMap((row) => {
+		const assetId = row.asset_id == null ? "" : String(row.asset_id);
+		const slash = assetId.indexOf("/");
+		return row.network == null || slash <= 0
+			? []
+			: [{ network: String(row.network), kind: assetId.slice(0, slash) }];
+	});
+};
+
+export const activeX402Networks = (
+	rows: readonly X402NetworkRow[],
+	report: {
+		providers: readonly {
+			networks: readonly { id: string; state: string }[];
+		}[];
+	},
+): string[] => {
+	const active = new Set(
+		report.providers.flatMap((provider) =>
+			provider.networks.flatMap((network) =>
+				network.state === "active" ? [network.id] : [],
+			),
+		),
+	);
+	return [
+		...new Set(
+			rows.flatMap((row) => (active.has(row.network) ? [row.kind] : [])),
+		),
+	].sort();
+};
+
+const X402_SUPPORTED_TIMEOUT_MS = 5000;
+
+export const checkX402 = async (input: {
+	env: Env;
+	storedMode: InstanceMode | null;
+	networks: readonly string[] | undefined;
+	deps?: DoctorDeps;
+}): Promise<Check> => {
+	const settings = readX402FacilitatorSettings(
+		Object.fromEntries(
+			Object.entries(input.env).filter(
+				(entry): entry is [string, string] => entry[1] !== undefined,
+			),
+		),
+		{ mode: "none", storedMode: input.storedMode },
+	);
+	if (settings.state === "unset") {
+		return pass("x402", `${X402_FACILITATOR_URL_VARIABLE} isn't set`);
+	}
+	const fixUrl = `set ${X402_FACILITATOR_URL_VARIABLE} to the facilitator's https URL, then rerun ${rerun()}`;
+	if (settings.state === "invalid") {
+		return {
+			id: "x402",
+			status: "fail",
+			message:
+				settings.issue.kind !== "invalid_variable"
+					? `${X402_FACILITATOR_URL_VARIABLE} is invalid`
+					: settings.issue.code === "X402_FACILITATOR_URL_NOT_HTTPS"
+						? `${X402_FACILITATOR_URL_VARIABLE} must use https outside development and test`
+						: settings.issue.code === "X402_FACILITATOR_TOKEN_INVALID"
+							? "SENLY_X402_FACILITATOR_TOKEN must hold printable characters only"
+							: `${X402_FACILITATOR_URL_VARIABLE} must be an http or https URL with no credentials, query or fragment`,
+			fix: fixUrl,
+		};
+	}
+	const { origin } = settings;
+	const unanswered = (why: string): Check => ({
+		id: "x402",
+		status: "fail",
+		message: `The facilitator at ${origin} didn't answer GET /supported: ${why}`,
+		fix: `start the facilitator or fix ${X402_FACILITATOR_URL_VARIABLE}, then rerun ${rerun()}`,
+	});
+	const headers = new Headers({ accept: "application/json" });
+	if (settings.token !== null) {
+		headers.set("authorization", `Bearer ${settings.token}`);
+	}
+	let response: Response;
+	try {
+		response = await (input.deps?.fetch ?? fetch)(`${settings.url}/supported`, {
+			headers,
+			redirect: "error",
+			signal: AbortSignal.timeout(X402_SUPPORTED_TIMEOUT_MS),
+		});
+	} catch (error) {
+		return unanswered(
+			error instanceof Error && error.name === "TimeoutError"
+				? `no answer within ${X402_SUPPORTED_TIMEOUT_MS / 1000}s`
+				: "the connection failed",
+		);
+	}
+	if (!response.ok) {
+		await response.body?.cancel();
+		return unanswered(`it answered ${response.status}`);
+	}
+	const parsed = x402SupportedSchema.safeParse(
+		await response.json().catch(() => null),
+	);
+	if (!parsed.success) return unanswered("the answer has no kinds list");
+	const { kinds } = parsed.data;
+	if (input.networks === undefined) {
+		return {
+			id: "x402",
+			status: "warn",
+			message: `The facilitator at ${origin} answers with ${kinds.length} kind${kinds.length === 1 ? "" : "s"}, and the networks with x402 payments couldn't be read`,
+			fix: `fix the database and schema checks, then rerun ${rerun()}`,
+		};
+	}
+	const missing = input.networks.filter(
+		(network) => !supportsExactV2(kinds, network),
+	);
+	if (missing.length > 0) {
+		return {
+			id: "x402",
+			status: "fail",
+			message: `The facilitator at ${origin} lists no exact kind for ${missing.join(", ")}, which ${missing.length === 1 ? "is" : "are"} active and ${missing.length === 1 ? "has" : "have"} x402 payments`,
+			fix: `point ${X402_FACILITATOR_URL_VARIABLE} at a facilitator that supports ${missing.join(", ")}, then rerun ${rerun()}`,
+		};
+	}
+	return pass(
+		"x402",
+		input.networks.length === 0
+			? `The facilitator at ${origin} answers with ${kinds.length} kind${kinds.length === 1 ? "" : "s"}`
+			: `The facilitator at ${origin} supports exact on ${input.networks.join(", ")}`,
 	);
 };
 
@@ -2333,6 +2477,7 @@ interface DatabaseChecks {
 	watchCursors: StoredWatchCursorRow[];
 	goLiveRows: GoLiveRows | null;
 	paybillRegistration: StoredPaybillRegistration | null | undefined;
+	x402Networks: X402NetworkRow[] | undefined;
 }
 
 const checkDatabase = async (
@@ -2355,6 +2500,7 @@ const checkDatabase = async (
 			watchCursors: [],
 			goLiveRows: null,
 			paybillRegistration: undefined,
+			x402Networks: undefined,
 			checks: [
 				{
 					id: "database",
@@ -2418,6 +2564,7 @@ const checkDatabase = async (
 			watchCursors: [],
 			goLiveRows: null,
 			paybillRegistration: undefined,
+			x402Networks: undefined,
 			checks: [
 				withTarget(
 					{
@@ -2489,6 +2636,7 @@ const checkDatabase = async (
 	const paybillRegistration = await readPaybillRegistration(database).catch(
 		() => undefined,
 	);
+	const x402Networks = await readX402Networks(database).catch(() => undefined);
 	const schemaFix = `fix the schema check, then rerun ${rerun()}`;
 	const schemaBehind: [Check, Check, Check, Check] = [
 		skipped("endpointSecrets", "the schema isn't up to date", schemaFix),
@@ -2510,6 +2658,7 @@ const checkDatabase = async (
 				watchCursors,
 				goLiveRows,
 				paybillRegistration,
+				x402Networks,
 				checks: [
 					reached,
 					decimals,
@@ -2542,6 +2691,7 @@ const checkDatabase = async (
 			watchCursors,
 			goLiveRows,
 			paybillRegistration,
+			x402Networks,
 			checks: [
 				reached,
 				decimals,
@@ -2562,6 +2712,7 @@ const checkDatabase = async (
 			watchCursors,
 			goLiveRows,
 			paybillRegistration,
+			x402Networks,
 			checks: [
 				reached,
 				decimals,
@@ -2752,6 +2903,7 @@ export const runChecks = async (opts: {
 			skipped("providerReport", "the config didn't load", fix),
 			skipped("paybillUrls", "the config didn't load", fix),
 			skipped("localChains", "the config didn't load", fix),
+			await checkX402({ env, storedMode: null, networks: undefined, deps }),
 			skipped("receipts", "the config didn't load", fix),
 			skipped("goLive", "the config didn't load", fix),
 			skipped("vatBasis", "the config didn't load", fix),
@@ -2778,6 +2930,7 @@ export const runChecks = async (opts: {
 		watchCursors,
 		goLiveRows,
 		paybillRegistration,
+		x402Networks,
 	} = await checkDatabase(config, shown, instanceSecret(env, config), deps);
 	const { report, check: providerReport } = await providers(
 		storedMode ?? null,
@@ -2853,6 +3006,17 @@ export const runChecks = async (opts: {
 			stored: paybillRegistration,
 		}),
 		localChains,
+		await checkX402({
+			env,
+			storedMode: storedMode ?? null,
+			networks:
+				schema.status === "pass" &&
+				x402Networks !== undefined &&
+				report !== null
+					? activeX402Networks(x402Networks, report)
+					: undefined,
+			deps,
+		}),
 		receipts,
 		goLive,
 		vatBasis,

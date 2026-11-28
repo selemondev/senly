@@ -102,6 +102,11 @@ import type {
 	PayoutDetail,
 	PayoutList,
 	PayoutListQueryInput,
+	X402FacilitatorView,
+	X402PaymentDetail,
+	X402PaymentKeepInput,
+	X402PaymentList,
+	X402PaymentListQueryInput,
 	PriceArchived,
 	PriceCreateInputDraft,
 	PriceCreateResult,
@@ -193,6 +198,7 @@ import {
 	isStaleInvoiceWrite,
 	isStalePaymentMethodWrite,
 	isStalePayoutWrite,
+	isStaleX402Keep,
 	isStaleReceiptCredit,
 	isStaleRefundWrite,
 	isStaleSubscriptionWrite,
@@ -472,6 +478,21 @@ export const studioQueryKeys = {
 			clientId,
 			"payout",
 			id,
+		],
+		x402Payments: (
+			clientId: string,
+			query: X402PaymentListQueryInput,
+		): unknown[] => ["domain", clientId, "x402Payments", query],
+		x402Payment: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"x402Payment",
+			id,
+		],
+		x402Facilitator: (clientId: string): unknown[] => [
+			"domain",
+			clientId,
+			"x402-facilitator",
 		],
 		payoutBalance: (clientId: string): unknown[] => [
 			"domain",
@@ -1883,6 +1904,51 @@ export const useCreatePayout = (
 		(input: PayoutCreateInput) => client.createPayout(input),
 		isStalePayoutWrite,
 	);
+
+export const useX402PaymentList = (
+	client: DomainClient,
+	query: X402PaymentListQueryInput,
+): UseQueryResult<X402PaymentList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.x402Payments(client.id, query),
+		queryFn: ({ signal }) => client.listX402Payments(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useX402Payment = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<X402PaymentDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.x402Payment(client.id, id),
+		queryFn: ({ signal }) => client.getX402Payment(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useKeepX402Payment = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<X402PaymentDetail, Error, X402PaymentKeepInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: X402PaymentKeepInput) => client.keepX402Payment(id, input),
+		isStaleX402Keep,
+	);
+
+export const useX402Facilitator = (
+	client: DomainClient,
+): UseQueryResult<X402FacilitatorView, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.x402Facilitator(client.id),
+		queryFn: ({ signal }) => client.getX402Facilitator(signal),
+		staleTime: 30_000,
+		retry: retryTransportOnly,
+	});
 
 export const useProcessPayout = (
 	client: DomainClient,
