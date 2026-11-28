@@ -914,6 +914,22 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Read the refund with GET /refunds/:id; it is already processing or past it.",
 		"/refunds/:id",
 	),
+	REFUND_AWAITING_APPROVAL: refusal(
+		"Have another operator approve the refund's operator approval with POST /operator_approvals/:id/approve, then attach the transfer.",
+		"Do not attach the transfer again until the refund's transfer_status is awaiting_transfer.",
+	),
+	REFUND_NOT_AWAITING_APPROVAL: settled(
+		"Read the refund with GET /refunds/:id; it is no longer waiting for approval.",
+		"/refunds/:id",
+	),
+	REFUND_TRANSFER_REQUIRED: refusal(
+		"Send external_transfer with the network and transaction reference of the merchant's transfer to the refund destination.",
+		"Do not resend without external_transfer.",
+	),
+	PAYMENT_RECEIPT_ALREADY_USED: refusal(
+		"Attach the merchant's own transfer for this refund; this transfer already belongs to another refund.",
+		"Do not resend this transfer reference unless the other refund failed.",
+	),
 	REFUND_IN_PROGRESS: refusal(
 		"Wait for the invoice's open refunds to succeed or fail, then void the invoice again.",
 		"Check GET /refunds/:id for each refund on the invoice's payments until none is PENDING or PROCESSING, then resend.",

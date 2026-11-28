@@ -101,6 +101,7 @@ export type LookupResult =
 
 export interface CollectPort {
 	normalizePayer: (network: string, value: string) => string | null;
+	normalizeTransaction?: (network: string, value: string) => string | null;
 	prepare: (input: PrepareInput) => PrepareResult;
 	send?: (input: SendInput, signal: AbortSignal) => Promise<SendResult>;
 	query?: (input: QueryInput, signal: AbortSignal) => Promise<ProviderResult>;

@@ -67,9 +67,19 @@ export const paymentReceiptResolveApprovalRequestSchema = z.object({
 	}),
 });
 
+export const refundTransferApprovalRequestSchema = z.object({
+	action: z.literal("refund.transfer"),
+	payload: z.object({
+		amount: z.number().int().positive(),
+		destination: z.string(),
+		destination_override: z.boolean(),
+	}),
+});
+
 export const operatorApprovalRequestSchema = z.discriminatedUnion("action", [
 	externalReversalApprovalRequestSchema,
 	paymentReceiptResolveApprovalRequestSchema,
+	refundTransferApprovalRequestSchema,
 ]);
 
 export const operatorApprovalResultSchema = z.object({
@@ -121,6 +131,7 @@ const operatorApprovalFields = {
 export const operatorApprovalResponseSchema = z.discriminatedUnion("action", [
 	externalReversalApprovalRequestSchema.extend(operatorApprovalFields),
 	paymentReceiptResolveApprovalRequestSchema.extend(operatorApprovalFields),
+	refundTransferApprovalRequestSchema.extend(operatorApprovalFields),
 ]);
 
 export const operatorApprovalListResponseSchema = z.object({

@@ -72,7 +72,11 @@ export const operatorApprovalOpenApiSchema: BetterCallOpenAPISchema = {
 		object: { type: "string", enum: ["operator_approval"] },
 		action: {
 			type: "string",
-			enum: ["payment_intent.external_reversal", "payment_receipt.resolve"],
+			enum: [
+				"payment_intent.external_reversal",
+				"payment_receipt.resolve",
+				"refund.transfer",
+			],
 		},
 		payload: {
 			oneOf: [
@@ -101,6 +105,18 @@ export const operatorApprovalOpenApiSchema: BetterCallOpenAPISchema = {
 						transfer_predates_attempt: { type: "boolean" },
 					},
 					required: ["action", "note"],
+				},
+				{
+					type: "object",
+					properties: {
+						amount: { type: "integer" },
+						destination: {
+							type: "string",
+							description: "The masked refund destination",
+						},
+						destination_override: { type: "boolean" },
+					},
+					required: ["amount", "destination", "destination_override"],
 				},
 			],
 		},
@@ -426,7 +442,7 @@ export const approveOperatorApproval = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Approval is no longer pending, the requesting actor tried to self-approve before 24 hours, or the held receipt resolution can no longer run",
+								"Approval is no longer pending, the requesting actor tried to self-approve before 24 hours, the held receipt resolution can no longer run, or the held refund is no longer waiting for approval",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -437,6 +453,7 @@ export const approveOperatorApproval = (rateLimiter: RateLimiters) =>
 										"PAYMENT_ATTEMPT_NOT_APPLICABLE",
 										"INVOICE_NOT_OPEN",
 										"INVOICE_PAYMENT_IN_PROGRESS",
+										"REFUND_NOT_AWAITING_APPROVAL",
 									]),
 								},
 							},

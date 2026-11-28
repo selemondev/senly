@@ -264,7 +264,7 @@ export const createChainAdapter = (
 
 	const description: ProviderDescription = {
 		networks: networks.map(toProviderNetwork),
-		refunds: "none",
+		refunds: "recorded",
 		partialRefunds: false,
 		timing: {
 			checksAfterMs: CHECKS_AFTER_MS,
@@ -478,6 +478,10 @@ export const createChainAdapter = (
 		normalizePayer: (network, value) => {
 			if (!byId.has(network)) return null;
 			return family.canonicalAddress(network, value);
+		},
+		normalizeTransaction: (network, value) => {
+			if (!byId.has(network)) return null;
+			return family.canonicalTransaction(network, value);
 		},
 		prepare: (prepareInput) => {
 			const configured = byId.get(prepareInput.network);
