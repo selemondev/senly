@@ -1,5 +1,4 @@
 import type {
-	EmailDeliveryStatus,
 	ProviderCallbackOutcome,
 	WebhookEndpointDisabledReason,
 } from "@senly/shared";
@@ -11,14 +10,9 @@ import type {
 	EventResponse,
 	EventType,
 } from "@/core/db/adapters/internal/adapter-event-types";
-import {
-	objectMode,
-	testClockRef,
-} from "@/core/db/adapters/internal/adapter-shared";
 import type { UnknownRecord } from "@/core/db/adapters/internal/adapter-types";
 import { addPrefix, toUnix } from "@/core/db/utils";
 import type {
-	EmailDeliveryResponse,
 	ProviderCallbackResponse,
 	WebhookDeliveryResponse,
 } from "@/core/schemas";
@@ -29,7 +23,6 @@ import type {
 } from "@/core/types/context";
 import type {
 	DbAuditLog,
-	DbEmailDelivery,
 	DbEvent,
 	DbIdempotencyRecord,
 	DbPluginHookDelivery,
@@ -236,29 +229,6 @@ export const webhookEndpointSigningState = (
 	failing_since: result.failing_since ?? null,
 	consecutive_failures: result.consecutive_failures ?? 0,
 	throttled_until: result.throttled_until ?? null,
-});
-
-export const emailDeliveryResponse = (
-	result: DbEmailDelivery,
-	runningMode?: () => "live" | "test" | "none",
-): EmailDeliveryResponse => ({
-	id: addPrefix("email_deliveries", result.id),
-	object: "email_delivery" as const,
-	customer_id: addPrefix("customers", result.customer_id),
-	type: result.type,
-	recipient: result.recipient,
-	provider: result.provider,
-	provider_message_id: result.provider_message_id,
-	status: result.status as EmailDeliveryStatus,
-	error: result.error,
-	mode: objectMode(result.test_clock_id, runningMode),
-	test_clock_id: testClockRef(result.test_clock_id),
-	// SAFETY: data is written only by recordEmailDelivery, as the object payload of the held email job.
-	data: (result.data ?? null) as UnknownRecord | null,
-	clock_time: result.clock_time
-		? Math.floor(result.clock_time.getTime() / 1000)
-		: null,
-	created_at: Math.floor(result.created_at.getTime() / 1000),
 });
 
 export const webhookDeliveryResponse = (result: DbWebhookDelivery) => ({

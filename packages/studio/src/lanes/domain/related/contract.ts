@@ -16,7 +16,6 @@ import {
 	discountRedemptionSchema,
 	DOMAIN_LANE_BASE,
 	eventListRowSchema,
-	heldEmailSummarySchema,
 	invoiceListRowSchema,
 	invoiceStatusSchema,
 	paymentIntentStatusSchema,
@@ -471,13 +470,6 @@ export const RELATED = {
 		row: testClockSubscriptionSchema,
 		sorts: ["created", "periodEnd", "status"],
 		filters: { status: subscriptionStatusSchema.options },
-	}),
-	"test-clocks.held-emails": relation({
-		parent: "test-clocks",
-		segment: "held-emails",
-		row: heldEmailSummarySchema,
-		sorts: ["clockTime", "type"],
-		filters: {},
 	}),
 
 	"callbacks.same-reference": relation({

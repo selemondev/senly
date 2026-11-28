@@ -144,7 +144,6 @@ The operations tables (`src/seed-ops.ts`) cover the newer screens:
   `PAYOUT`, `PAYOUT_RETURNED` and 2 `ADJUSTMENT` credits from repeated M-PESA
   receipts.
 - 7 ledger findings: 6 open (4 critical, 2 high) and 1 resolved.
-- 15 email deliveries: 7 sent, 4 failed and 4 held on test clocks.
 - 4 test clocks (ready, advancing, failed and a deleted one) with 4 customers
   attached.
 - 4 processing payment intents flagged `reconciliation_required_at` after a

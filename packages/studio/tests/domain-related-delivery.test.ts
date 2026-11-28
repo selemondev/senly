@@ -198,30 +198,6 @@ describe.skipIf(skip !== null)(
 					OTHER_CLOCK,
 				],
 			);
-
-			const emails = [
-				["invoice.created", "ada@example.com", "held", CLOCK, 3 * MINUTE],
-				["trial.ending", "brian@example.com", "held", CLOCK, MINUTE],
-				["receipt", "ada@example.com", "held", CLOCK, 2 * MINUTE],
-				["welcome", "ada@example.com", "sent", CLOCK, 4 * MINUTE],
-				["receipt", "dan@example.com", "held", OTHER_CLOCK, 5 * MINUTE],
-			] as const;
-			for (const [index, row] of emails.entries()) {
-				await kit.pool.query(
-					`insert into email_deliveries
-					 (id, customer_id, type, recipient, status, test_clock_id, data, clock_time, created_at)
-					 values ($1, $2, $3, $4, $5, $6, '{"k":1}'::jsonb, $7, $7)`,
-					[
-						uuid(String(500 + index)),
-						(customers[0] ?? "").slice("cus_".length),
-						row[0],
-						row[1],
-						row[2],
-						row[3],
-						at(row[4]),
-					],
-				);
-			}
 		}, 180_000);
 
 		afterAll(async () => {
@@ -481,61 +457,6 @@ describe.skipIf(skip !== null)(
 					q: "active",
 				});
 				expect(text).toEqual({ data: [], hasMore: false, total: 0 });
-			});
-		});
-
-		describe("test-clocks.held-emails", () => {
-			const parent = `clock_${CLOCK}`;
-			const id = (n: number) => `emd_${uuid(String(500 + n))}`;
-
-			it("lists only held emails on the clock, highest id first", async () => {
-				const page = await read("test-clocks.held-emails", parent);
-				expect(page.total).toBe(3);
-				expect(page.data.map((row) => row.id)).toEqual([id(2), id(1), id(0)]);
-				expect(page.data[2]).toEqual({
-					id: id(0),
-					type: "invoice.created",
-					recipient: "ada@example.com",
-					data: { k: 1 },
-					clockTime: at(3 * MINUTE).toISOString(),
-				});
-			});
-
-			it("sorts by clock time and type in both directions", async () => {
-				const asc = await read("test-clocks.held-emails", parent, {
-					sort: "clockTime",
-					order: "asc",
-				});
-				expect(asc.data.map((row) => row.id)).toEqual([id(1), id(2), id(0)]);
-				const type = await read("test-clocks.held-emails", parent, {
-					sort: "type",
-					order: "asc",
-				});
-				expect(type.data.map((row) => row.type)).toEqual([
-					"invoice.created",
-					"receipt",
-					"trial.ending",
-				]);
-				const typeDesc = await read("test-clocks.held-emails", parent, {
-					sort: "type",
-					order: "desc",
-				});
-				expect(typeDesc.data[0]?.type).toBe("trial.ending");
-			});
-
-			it("searches type, recipient and id", async () => {
-				const type = await read("test-clocks.held-emails", parent, {
-					q: "trial",
-				});
-				expect(type.data.map((row) => row.id)).toEqual([id(1)]);
-				const recipient = await read("test-clocks.held-emails", parent, {
-					q: "ADA@",
-				});
-				expect(recipient.total).toBe(2);
-				const byId = await read("test-clocks.held-emails", parent, {
-					q: id(2),
-				});
-				expect(byId.data.map((row) => row.id)).toEqual([id(2)]);
 			});
 		});
 	},

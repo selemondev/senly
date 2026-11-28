@@ -130,9 +130,6 @@ export type DbInvoiceLineItem = InferSelectModel<
 	typeof schema.invoiceLineItemSchema
 >;
 export type DbCreditNote = InferSelectModel<typeof schema.creditNoteSchema>;
-export type DbEmailDelivery = InferSelectModel<
-	typeof schema.emailDeliverySchema
->;
 export type DbPluginHookDelivery = InferSelectModel<
 	typeof schema.pluginHookDeliverySchema
 >;
@@ -420,9 +417,6 @@ export type DbInvoiceInsert = WithCurrency<
 >;
 export type DbInvoiceLineItemInsert = WithCurrency<
 	InferInsertModel<typeof schema.invoiceLineItemSchema>
->;
-export type DbEmailDeliveryInsert = InferInsertModel<
-	typeof schema.emailDeliverySchema
 >;
 export type DbPluginHookDeliveryInsert = InferInsertModel<
 	typeof schema.pluginHookDeliverySchema

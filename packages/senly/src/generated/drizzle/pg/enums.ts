@@ -319,12 +319,6 @@ export const creditNoteReason = pgEnum("credit_note_reason", [
 	"OTHER",
 ]);
 
-export const emailDeliveryStatus = pgEnum("email_delivery_status", [
-	"sent",
-	"failed",
-	"held",
-]);
-
 export const limitUsageOperation = pgEnum("limit_usage_operation", [
 	"add",
 	"set",
