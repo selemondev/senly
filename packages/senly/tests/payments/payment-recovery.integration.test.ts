@@ -3,7 +3,6 @@ import {
 	CheckoutSessionStatus,
 	CollectionMethod,
 	Currency,
-	Discount,
 	InvoiceStatus,
 	PaymentIntentStatus,
 	Price,
@@ -283,7 +282,7 @@ describe.skipIf(skip !== null)(
 			}).toEqual({
 				firstOk: false,
 				secondOk: true,
-				intents: [PaymentIntentStatus.FAILED, PaymentIntentStatus.PROCESSING],
+				intents: [PaymentIntentStatus.CANCELED, PaymentIntentStatus.PROCESSING],
 				queuedPrompts: 1,
 			});
 		});
@@ -322,7 +321,7 @@ describe.skipIf(skip !== null)(
 			}).toEqual({
 				firstOk: false,
 				secondOk: true,
-				intents: [PaymentIntentStatus.FAILED, PaymentIntentStatus.PROCESSING],
+				intents: [PaymentIntentStatus.CANCELED, PaymentIntentStatus.PROCESSING],
 				queuedPrompts: 1,
 			});
 		});
@@ -339,6 +338,7 @@ describe.skipIf(skip !== null)(
 			const confirm = (key: string) =>
 				callRoute(confirmPaymentIntent(rateLimiters), {
 					params: { id: intent.id },
+					query: {},
 					body: {},
 					headers: { "idempotency-key": key },
 				});
@@ -575,8 +575,7 @@ describe.skipIf(skip !== null)(
 			const discount = await kit.internalAdapter.createDiscount(
 				discountCreateRequestSchema.parse({
 					code: `LATE${Date.now()}`,
-					type: Discount.PERCENTAGE,
-					value: 50,
+					percent_off: 50,
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 					max_uses_per_customer: 10,

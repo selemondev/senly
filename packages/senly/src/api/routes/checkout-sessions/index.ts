@@ -2697,8 +2697,17 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 														priorAttempts.length === 0 &&
 														priorPayer?.phone_number === null &&
 														priorPayer?.provider === null;
-													if (isUnconfirmedSwitchIntent && lockedPrior) {
+													const hasOnlyEndedAttempts =
+														lockedPrior?.status ===
+															PaymentIntentStatus.REQUIRES_CONFIRMATION &&
+														priorAttempts.length > 0 &&
+														!priorAttempts.some(isLivePaymentAttempt);
+													if (
+														lockedPrior &&
+														(isUnconfirmedSwitchIntent || hasOnlyEndedAttempts)
+													) {
 														if (
+															isUnconfirmedSwitchIntent &&
 															lockedPrior.amount === amount &&
 															lockedPrior.currency === lineCurrency
 														) {
