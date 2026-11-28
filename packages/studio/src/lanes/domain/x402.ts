@@ -73,6 +73,19 @@ const networkMetaOf = (
 	return null;
 };
 
+const networkNameOf = (
+	registry: DomainPaymentRegistry | undefined,
+	network: string,
+): string | null => {
+	for (const provider of registry?.activation?.providers ?? []) {
+		const found = provider.networks.find(
+			(item) => item.slug === network || item.id === network,
+		);
+		if (found !== undefined) return found.name;
+	}
+	return null;
+};
+
 export const toX402PaymentSummary = (
 	payment: SdkX402Payment,
 	registry: DomainPaymentRegistry | undefined,
@@ -84,7 +97,8 @@ export const toX402PaymentSummary = (
 		paymentIntentId: payment.payment_intent_id,
 		status: payment.status,
 		network: payment.network,
-		networkName: meta?.name ?? payment.network,
+		networkName:
+			meta?.name ?? networkNameOf(registry, payment.network) ?? payment.network,
 		resourceUrl: payment.resource_url,
 		method: payment.method,
 		payer: payment.payer.display,
@@ -93,7 +107,10 @@ export const toX402PaymentSummary = (
 		transaction,
 		transactionUrl:
 			transaction !== null && meta?.explorerTxTemplate
-				? meta.explorerTxTemplate.replace("{tx}", transaction)
+				? meta.explorerTxTemplate.replace(
+						"{tx}",
+						encodeURIComponent(transaction),
+					)
 				: null,
 		agentIdentityId: payment.agent_identity_id,
 		customerId: payment.customer_id,
