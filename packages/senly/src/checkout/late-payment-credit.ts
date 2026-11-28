@@ -16,23 +16,30 @@ export const lateCheckoutCreditKey = (
 	paymentIntentId: string,
 ) => `${kind}:${addPrefix("payment_intents", paymentIntentId)}`;
 
+export const findLateCheckoutCredits = (
+	adapter: DBAdapter,
+	paymentIntent: { id: string; currency: Currency },
+) =>
+	getAdapterOperations(adapter).findMany(
+		"customer_balance_transactions",
+		[
+			{
+				field: "idempotency_key",
+				value: LATE_CHECKOUT_CREDIT_KINDS.map((kind) =>
+					lateCheckoutCreditKey(kind, paymentIntent.id),
+				),
+				operator: "in",
+			},
+			{ field: "currency", value: paymentIntent.currency },
+		],
+		{ limit: LATE_CHECKOUT_CREDIT_KINDS.length },
+	);
+
 export const lateCheckoutCreditTotal = async (
 	adapter: DBAdapter,
 	paymentIntent: { id: string; currency: Currency },
 ): Promise<number> =>
-	(
-		await getAdapterOperations(adapter).findMany(
-			"customer_balance_transactions",
-			[
-				{
-					field: "idempotency_key",
-					value: LATE_CHECKOUT_CREDIT_KINDS.map((kind) =>
-						lateCheckoutCreditKey(kind, paymentIntent.id),
-					),
-					operator: "in",
-				},
-				{ field: "currency", value: paymentIntent.currency },
-			],
-			{ limit: LATE_CHECKOUT_CREDIT_KINDS.length },
-		)
-	).reduce((sum, credit) => sum + Number(credit.amount), 0);
+	(await findLateCheckoutCredits(adapter, paymentIntent)).reduce(
+		(sum, credit) => sum + Number(credit.amount),
+		0,
+	);

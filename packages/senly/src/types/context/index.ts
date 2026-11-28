@@ -1576,6 +1576,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			reason?: "TRANSFER_MISSING";
 		};
 		resolution_correction?: { succeeded_at: Date };
+		review_reason?: string | null;
+		review_required_at?: Date | null;
 		recorded?: {
 			destination: string;
 			destination_override: boolean;

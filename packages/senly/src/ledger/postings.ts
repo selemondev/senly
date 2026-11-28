@@ -546,10 +546,11 @@ export const providerCreditedToBalancePosting = ({
 export const creditsDebitedPosting = ({
 	amount,
 	currency,
+	tax = 0,
 	sourceId,
-}: GrantPostingInput): LedgerGroup =>
+}: GrantPostingInput & { tax?: number }): LedgerGroup =>
 	taxedBalancePosting(
-		{ amount, currency, tax: 0, sourceId },
+		{ amount, currency, tax, sourceId },
 		LedgerDirection.DEBIT,
 		"Customer balance debited",
 	);
