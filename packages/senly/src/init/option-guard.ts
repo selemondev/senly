@@ -35,6 +35,7 @@ const KNOWN_OPTIONS = {
 	dunning: true,
 	telemetry: true,
 	tracing: true,
+	walletConnectProjectId: true,
 } as const satisfies Record<keyof SenlyOptions, true>;
 
 const MERCHANT_BUILT_OPTIONS: Partial<Record<keyof SenlyOptions, true>> = {

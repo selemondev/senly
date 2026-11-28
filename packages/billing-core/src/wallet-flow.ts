@@ -10,13 +10,14 @@ import {
 	stateIn,
 } from "xstate";
 
-import type {
-	CheckoutPayInput,
-	CheckoutTransport,
-	StablecoinAssetOption,
-	StablecoinAttemptStage,
-	StablecoinAttemptView,
-	StablecoinNetworkOption,
+import {
+	type CheckoutPayInput,
+	type CheckoutTransport,
+	isAbortError,
+	type StablecoinAssetOption,
+	type StablecoinAttemptStage,
+	type StablecoinAttemptView,
+	type StablecoinNetworkOption,
 } from "./checkout-client";
 import {
 	isWalletConnectorError,
@@ -208,6 +209,7 @@ function familyClient(
 function attemptExpired(view: StablecoinAttemptView | null): boolean {
 	if (view === null) return false;
 	if (view.stage === "expired") return true;
+	if (view.networkDelayed) return false;
 	const now = Date.parse(view.serverTime);
 	const end = Date.parse(view.expiresAt);
 	return Number.isFinite(now) && Number.isFinite(end) && now >= end;
@@ -260,8 +262,7 @@ function resumeRoute(
 
 function connectorErrorCode(error: unknown): WalletConnectorErrorCode {
 	if (isWalletConnectorError(error)) return error.code;
-	if (error instanceof Error && error.name === "AbortError")
-		return "outcome_unknown";
+	if (isAbortError(error)) return "outcome_unknown";
 	return "unknown";
 }
 
@@ -684,7 +685,10 @@ export const walletFlowMachine = setup({
 							},
 							{ target: "failed" },
 						],
-						onError: "failed",
+						onError: [
+							{ guard: ({ event }) => isAbortError(event.error) },
+							{ target: "failed" },
+						],
 					},
 				},
 				failed: { on: { CHECK_AGAIN: "fetching" } },
@@ -745,10 +749,13 @@ export const walletFlowMachine = setup({
 						}),
 					},
 				],
-				onError: {
-					target: "choosing_asset",
-					actions: note("reserve_failed"),
-				},
+				onError: [
+					{ guard: ({ event }) => isAbortError(event.error) },
+					{
+						target: "choosing_asset",
+						actions: note("reserve_failed"),
+					},
+				],
 			},
 		},
 		discovery: {
@@ -1076,7 +1083,10 @@ export const walletFlowMachine = setup({
 						),
 					},
 				],
-				onError: "loading_options",
+				onError: [
+					{ guard: ({ event }) => isAbortError(event.error) },
+					{ target: "loading_options" },
+				],
 			},
 		},
 	},

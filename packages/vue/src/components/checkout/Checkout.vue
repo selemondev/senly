@@ -18,6 +18,7 @@ import {
 	NO_CHECKOUT_FIELD_ERRORS,
 	PAYMENT_FLOW_STATUS_EVENT,
 	paymentFlowView,
+	isAbortError,
 	isSafeHref,
 	savedCheckoutPaymentMethods,
 	selectCheckoutOption,
@@ -853,9 +854,9 @@ function chooseMethod(method: CheckoutPaymentMethod) {
 			props.onCurrencyChange?.(currency);
 			void syncMethodRadios();
 		},
-		() => {
+		(error) => {
 			switchingTo.value = null;
-			switchFailed.value = true;
+			if (!isAbortError(error)) switchFailed.value = true;
 			void syncMethodRadios();
 		},
 	);
