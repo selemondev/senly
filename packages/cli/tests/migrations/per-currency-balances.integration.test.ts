@@ -20,6 +20,14 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 		beforeAll(async () => {
 			db = await startMigratedDatabase(engine, schemaWithout([]));
+			const q = (name: string) =>
+				db.dialect === "postgres" ? `"${name}"` : `\`${name}\``;
+			await db.query(
+				`alter table ${q("customers")} add column ${q("balance")} bigint not null default 0`,
+			);
+			await db.query(
+				`alter table ${q("agent_authorization_policies")} add column ${q("max_amount")} bigint not null default 0`,
+			);
 		}, 300_000);
 
 		afterAll(async () => {

@@ -75,16 +75,12 @@ import type {
 	DbDiscountRedemptionInsert,
 	DbEvent,
 	DbEventInsert,
-	DbEventObjectSequence,
-	DbEventObjectSequenceInsert,
 	DbIdempotencyRecord,
 	DbIdempotencyRecordInsert,
 	DbInvoice,
 	DbInvoiceInsert,
 	DbInvoiceLineItem,
 	DbInvoiceLineItemInsert,
-	DbInvoiceNumberSequence,
-	DbInvoiceNumberSequenceInsert,
 	DbLedgerEntry,
 	DbLedgerEntryInsert,
 	DbLedgerFinding,
@@ -151,8 +147,8 @@ import type {
 	DbReportingValueInsert,
 	DbRevenueRecognitionSlice,
 	DbRevenueRecognitionSliceInsert,
-	DbSessionEvent,
-	DbSessionEventInsert,
+	DbSequence,
+	DbSequenceInsert,
 	DbSubscription,
 	DbSubscriptionInsert,
 	DbSubscriptionItem,
@@ -359,20 +355,15 @@ export type ModelMap = {
 		insert: DbLimitUsageChangeInsert;
 		update: DefaultUpdate<DbLimitUsageChangeInsert>;
 	};
-	invoice_number_sequences: {
-		select: DbInvoiceNumberSequence;
-		insert: DbInvoiceNumberSequenceInsert;
-		update: DefaultUpdate<DbInvoiceNumberSequenceInsert>;
-	};
 	events: {
 		select: DbEvent;
 		insert: DbEventInsert;
 		update: DefaultUpdate<DbEventInsert>;
 	};
-	event_object_sequences: {
-		select: DbEventObjectSequence;
-		insert: DbEventObjectSequenceInsert;
-		update: DefaultUpdate<DbEventObjectSequenceInsert>;
+	sequences: {
+		select: DbSequence;
+		insert: DbSequenceInsert;
+		update: DefaultUpdate<DbSequenceInsert>;
 	};
 	idempotency_records: {
 		select: DbIdempotencyRecord;
@@ -408,11 +399,6 @@ export type ModelMap = {
 		select: DbCheckoutSessionLineItem;
 		insert: DbCheckoutSessionLineItemInsert;
 		update: DefaultUpdate<DbCheckoutSessionLineItemInsert>;
-	};
-	session_events: {
-		select: DbSessionEvent;
-		insert: DbSessionEventInsert;
-		update: DefaultUpdate<DbSessionEventInsert>;
 	};
 	payment_intents: {
 		select: DbPaymentIntent;

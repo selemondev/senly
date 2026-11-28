@@ -35,7 +35,6 @@ import { entitlementOverrideSchema } from "./entitlement-overrides";
 import { eventSchema } from "./events";
 import { idempotencyRecordSchema } from "./idempotency-records";
 import { invoiceLineItemSchema } from "./invoice-line-items";
-import { invoiceNumberSequenceSchema } from "./invoice-number-sequences";
 import { invoiceSchema } from "./invoices";
 import { ledgerEntrySchema } from "./ledger-entries";
 import { ledgerFindingSchema } from "./ledger-findings";
@@ -70,7 +69,6 @@ import { providerWatchCursorSchema } from "./provider-watch-cursors";
 import { refundSchema } from "./refunds";
 import { reportingValueSchema } from "./reporting-values";
 import { revenueRecognitionSliceSchema } from "./revenue-recognition-slices";
-import { sessionEventSchema } from "./session-events";
 import { subscriptionItemSchema } from "./subscription-items";
 import { subscriptionScheduleSchema } from "./subscription-schedules";
 import { subscriptionSeatSchema } from "./subscription-seats";
@@ -120,7 +118,6 @@ export { discountSchema } from "./discounts";
 export { eventSchema } from "./events";
 export { idempotencyRecordSchema } from "./idempotency-records";
 export { invoiceLineItemSchema } from "./invoice-line-items";
-export { invoiceNumberSequenceSchema } from "./invoice-number-sequences";
 export { invoiceSchema } from "./invoices";
 export { ledgerEntrySchema } from "./ledger-entries";
 export { ledgerFindingSchema } from "./ledger-findings";
@@ -154,7 +151,6 @@ export { providerWatchCursorSchema } from "./provider-watch-cursors";
 export { refundSchema } from "./refunds";
 export { reportingValueSchema } from "./reporting-values";
 export { revenueRecognitionSliceSchema } from "./revenue-recognition-slices";
-export { sessionEventSchema } from "./session-events";
 export { subscriptionItemSchema } from "./subscription-items";
 export { subscriptionScheduleSchema } from "./subscription-schedules";
 export { subscriptionSeatSchema } from "./subscription-seats";
@@ -202,7 +198,6 @@ export const tables_2026_08_27 = {
 	webhookDeliverySchema: webhookDeliverySchema,
 	checkoutSessionSchema: checkoutSessionSchema,
 	checkoutSessionLineItemSchema: checkoutSessionLineItemSchema,
-	sessionEventSchema: sessionEventSchema,
 	paymentIntentSchema: paymentIntentSchema,
 	paymentAttemptSchema: paymentAttemptSchema,
 	paymentReservationGroupSchema: paymentReservationGroupSchema,
@@ -243,7 +238,6 @@ export const tables_2026_08_27 = {
 	benefitFileSchema: benefitFileSchema,
 	testClockSchema: testClockSchema,
 	providerCallbackSchema: providerCallbackSchema,
-	invoiceNumberSequenceSchema: invoiceNumberSequenceSchema,
 	entitlementOverrideSchema: entitlementOverrideSchema,
 	customerPortalSessionSchema: customerPortalSessionSchema,
 	usageAlertSchema: usageAlertSchema,

@@ -47,7 +47,6 @@ const ADDED = [
 
 const WIDENED = new Map(
 	Object.entries({
-		agent_authorization_policies: ["max_amount"],
 		agent_orders: ["total_amount"],
 		agent_quotes: ["total_amount"],
 		credit_notes: ["amount", "tax"],
@@ -325,7 +324,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 						id: ids.policy,
 						agent_identity_id: ids.identity,
 						name: "Up to KES 1,500",
-						max_amount: 150_000,
 						allowed_providers: JSON.stringify(["DARAJA"]),
 					},
 				],

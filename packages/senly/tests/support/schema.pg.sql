@@ -137,7 +137,6 @@ create table "customers" (
   "deleted_at" timestamp(6) with time zone,
   "test_clock_id" uuid,
   "state_version" integer not null default 0,
-  "balance" bigint not null default 0,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   "time_zone" varchar(64) collate pg_catalog.ucs_basic,
@@ -236,14 +235,12 @@ create table "agent_authorization_policies" (
   "agent_identity_id" uuid not null,
   "name" varchar(255) collate pg_catalog.ucs_basic not null,
   "active" boolean not null default true,
-  "max_amount" bigint not null,
   "allowed_providers" jsonb not null,
   "required_approvals" integer not null default 1,
   "approval_window_minutes" integer not null default 1440,
   "metadata" jsonb not null default '{}'::jsonb,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
-  constraint "agent_authorization_policies_max_amount_check" check ("max_amount" > 0),
   constraint "agent_auth_policies_required_approvals_check" check ("required_approvals" > 0),
   constraint "agent_auth_policies_approval_window_check" check ("approval_window_minutes" > 0),
   constraint "senly_domain_ad6571cf" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
@@ -1016,20 +1013,6 @@ create table "checkout_session_line_items" (
 create index "checkout_session_line_item_session_idx" on "checkout_session_line_items" ("session_id");
 
 create index "checkout_session_line_item_price_idx" on "checkout_session_line_items" ("price_id");
-
-create table "session_events" (
-  "id" uuid not null primary key,
-  "session_id" uuid not null,
-  "event_id" uuid not null,
-  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
-  constraint "senly_domain_e64c588d" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
-);
-
-create index "session_event_session_idx" on "session_events" ("session_id");
-
-create index "session_event_event_idx" on "session_events" ("event_id");
-
-create unique index "session_event_session_event_idx" on "session_events" ("session_id", "event_id");
 
 create table "payment_intents" (
   "id" uuid not null primary key,
@@ -1988,15 +1971,6 @@ create index "provider_callbacks_provider_reference_idx" on "provider_callbacks"
 
 create index "provider_callbacks_payment_intent_idx" on "provider_callbacks" ("payment_intent_id");
 
-create table "invoice_number_sequences" (
-  "id" uuid not null primary key,
-  "prefix" varchar(20) collate pg_catalog.ucs_basic not null,
-  "last_value" integer not null default 0,
-  constraint "invoice_number_sequences_last_value_check" check ("last_value" >= 0)
-);
-
-create unique index "invoice_number_sequences_prefix_idx" on "invoice_number_sequences" ("prefix");
-
 create table "entitlement_overrides" (
   "id" uuid not null primary key,
   "subscription_id" uuid not null,
@@ -2395,12 +2369,12 @@ create table "price_tier_currency_options" (
 
 create unique index "price_tier_currency_options_tier_currency_idx" on "price_tier_currency_options" ("price_tier_id", "currency");
 
-create table "event_object_sequences" (
-  "object_type" varchar(50) collate pg_catalog.ucs_basic not null,
-  "object_id" varchar(255) collate pg_catalog.ucs_basic not null,
-  "last_sequence" integer not null default 0,
-  primary key ("object_type", "object_id"),
-  constraint "event_object_sequences_last_sequence_check" check ("last_sequence" >= 0)
+create table "sequences" (
+  "scope" varchar(64) collate pg_catalog.ucs_basic not null,
+  "key" varchar(255) collate pg_catalog.ucs_basic not null,
+  "last_value" integer not null default 0,
+  primary key ("scope", "key"),
+  constraint "sequences_last_value_check" check ("last_value" >= 0)
 );
 
 create table "operator_approvals" (
@@ -2658,10 +2632,6 @@ alter table "checkout_sessions" add constraint "checkout_sessions_test_clock_id_
 alter table "checkout_session_line_items" add constraint "checkout_session_line_items_session_id_fk" foreign key ("session_id") references "checkout_sessions" ("id") on delete cascade;
 
 alter table "checkout_session_line_items" add constraint "checkout_session_line_items_price_id_prices_id_fk_1" foreign key ("price_id") references "prices" ("id") on delete restrict;
-
-alter table "session_events" add constraint "session_events_session_id_checkout_sessions_id_fk_0" foreign key ("session_id") references "checkout_sessions" ("id") on delete cascade;
-
-alter table "session_events" add constraint "session_events_event_id_events_id_fk_1" foreign key ("event_id") references "events" ("id") on delete cascade;
 
 alter table "payment_intents" add constraint "payment_intents_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
@@ -2925,8 +2895,6 @@ insert into "senly_tables" ("table_name", "owner") values ('checkout_sessions', 
 
 insert into "senly_tables" ("table_name", "owner") values ('checkout_session_line_items', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
-insert into "senly_tables" ("table_name", "owner") values ('session_events', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
-
 insert into "senly_tables" ("table_name", "owner") values ('payment_intents', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('transactions', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
@@ -2993,8 +2961,6 @@ insert into "senly_tables" ("table_name", "owner") values ('test_clocks', 'app')
 
 insert into "senly_tables" ("table_name", "owner") values ('provider_callbacks', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
-insert into "senly_tables" ("table_name", "owner") values ('invoice_number_sequences', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
-
 insert into "senly_tables" ("table_name", "owner") values ('entitlement_overrides', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('customer_portal_sessions', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
@@ -3033,7 +2999,7 @@ insert into "senly_tables" ("table_name", "owner") values ('price_currency_optio
 
 insert into "senly_tables" ("table_name", "owner") values ('price_tier_currency_options', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
-insert into "senly_tables" ("table_name", "owner") values ('event_object_sequences', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
+insert into "senly_tables" ("table_name", "owner") values ('sequences', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('operator_approvals', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 

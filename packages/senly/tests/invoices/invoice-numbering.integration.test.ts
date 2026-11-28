@@ -109,7 +109,7 @@ describeLive.each(DIALECTS)("invoice numbers on %s", (dialect) => {
 
 	const sequenceValue = async () => {
 		const [row] = await app.rows<{ last_value: number | string }>(
-			"select s.last_value from invoice_number_sequences s where s.prefix = ?",
+			"select s.last_value from sequences s where s.scope = 'invoice_number' and s.key = ?",
 			[PREFIX],
 		);
 		return Number(row?.last_value ?? 0);

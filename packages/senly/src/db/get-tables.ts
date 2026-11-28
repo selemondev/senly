@@ -149,15 +149,6 @@ const getLegacyTables = (): SenlyDBSchema => {
 					},
 					index: true,
 				},
-				maxAmount: {
-					type: "number",
-					required: true,
-					fieldName: "max_amount",
-					validator: {
-						input: z.number().int().positive(),
-						output: z.number().int(),
-					},
-				},
 				allowedProviders: {
 					type: "json",
 					required: true,
@@ -3874,11 +3865,6 @@ const getLegacyTables = (): SenlyDBSchema => {
 					model: "webhook_delivery",
 					foreignKey: "eventId",
 				},
-				sessionEvents: {
-					kind: "many",
-					model: "sessions",
-					foreignKey: "eventId",
-				},
 			},
 		},
 
@@ -4801,80 +4787,6 @@ const getLegacyTables = (): SenlyDBSchema => {
 					model: "prices",
 					foreignKey: "priceId",
 				},
-			},
-		},
-
-		sessionEvents: {
-			modelName: "session_events",
-			order: 2,
-			fields: {
-				id: {
-					type: "uuid",
-					fieldName: "id",
-					required: true,
-					input: false,
-					returned: true,
-					unique: true,
-					validator: { output: z.uuid() },
-				},
-
-				sessionId: {
-					type: "uuid",
-					fieldName: "session_id",
-					required: true,
-					references: {
-						model: "checkout_sessions",
-						field: "id",
-						onDelete: "cascade",
-					},
-					validator: { input: z.uuid(), output: z.uuid() },
-					index: true,
-				},
-
-				eventId: {
-					type: "uuid",
-					fieldName: "event_id",
-					required: true,
-					references: {
-						model: "event",
-						field: "id",
-						onDelete: "cascade",
-					},
-					validator: { input: z.uuid(), output: z.uuid() },
-					index: true,
-				},
-
-				createdAt: {
-					type: "date",
-					fieldName: "created_at",
-					required: true,
-					input: false,
-					returned: true,
-					defaultValue: () => realClock.now(),
-					validator: { output: z.date() },
-				},
-			},
-
-			constraints: {
-				unique: [
-					{
-						name: "session_event_session_event_idx",
-						fields: ["sessionId", "eventId"],
-					},
-				],
-				indexes: [
-					{ name: "session_event_session_idx", fields: ["sessionId"] },
-					{ name: "session_event_event_idx", fields: ["eventId"] },
-				],
-			},
-
-			relations: {
-				session: {
-					kind: "one",
-					model: "checkout_sessions",
-					foreignKey: "sessionId",
-				},
-				event: { kind: "one", model: "event", foreignKey: "eventId" },
 			},
 		},
 

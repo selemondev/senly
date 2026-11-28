@@ -73,6 +73,8 @@ export interface DiffSchemaInput {
 	renames?: ReadonlyArray<{ from: string; to: string }>;
 	/** Undeclared tables a migration step drops after this plan, which the plan never reads as the old name of a new table. */
 	retiring?: ReadonlyArray<string>;
+	/** Undeclared columns a migration step reads and then drops after this plan, which the plan leaves in place. */
+	retiringColumns?: ReadonlyArray<{ table: string; column: string }>;
 }
 
 /** A rename pair that matches none of the renames a plan refuses. */
@@ -1009,8 +1011,14 @@ const planDiff = (input: DiffSchemaInput): MigrationPlan => {
 			),
 			...rendered.columns.map((column) => column.name),
 		]);
+		const retiringColumns = new Set(
+			input.retiringColumns
+				?.filter((entry) => truncateIdentifier(entry.table) === name)
+				.map((entry) => truncateIdentifier(entry.column)),
+		);
 		for (const column of live.columns) {
-			if (expected.has(column.name)) continue;
+			if (expected.has(column.name) || retiringColumns.has(column.name))
+				continue;
 			if (!acceptDataLoss && !column.name.startsWith("senly_")) {
 				refusals.push({
 					table: name,

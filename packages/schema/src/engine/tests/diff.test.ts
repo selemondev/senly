@@ -1289,6 +1289,28 @@ describe("diffSchema", () => {
 			]);
 		});
 
+		it("leaves a live column a migration step retires for that step to drop", () => {
+			const live = mysql(
+				{
+					...ownersLive(),
+					columns: [col("id", "bigint"), col("legacy_total", "bigint", true)],
+				},
+				petsLive(),
+			);
+			expect(
+				diffSchema({ schema: related, live, dialect: "mysql" }).refusals,
+			).toHaveLength(1);
+
+			const plan = diffSchema({
+				schema: related,
+				live,
+				dialect: "mysql",
+				retiringColumns: [{ table: "owners", column: "legacy_total" }],
+			});
+			expect(plan.refusals).toEqual([]);
+			expect(ddl(plan)).toEqual([]);
+		});
+
 		it("plans a changed default with one modify statement", () => {
 			const plan = diffSchema({
 				schema,
