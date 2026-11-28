@@ -96,6 +96,8 @@ export const refundSchema = defineTable(
 		),
 		transferNotFoundSince: column.timestamptz("transfer_not_found_since"),
 		transferCheckedAt: column.timestamptz("transfer_checked_at"),
+		screeningResult: column.string("screening_result", { length: 32 }),
+		screenedAt: column.timestamptz("screened_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")

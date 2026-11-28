@@ -57,6 +57,16 @@ export const canonicalSolanaAddress = (value: string): string | null => {
 	return decodesTo(trimmed, ADDRESS_BYTES) ? trimmed : null;
 };
 
+const ZERO_ADDRESS = encodeBase58(new Uint8Array(ADDRESS_BYTES));
+
+export const solanaDestinationProblem = (
+	value: string,
+): "invalid" | "zero_address" | null => {
+	const address = canonicalSolanaAddress(value);
+	if (address === null) return "invalid";
+	return address === ZERO_ADDRESS ? "zero_address" : null;
+};
+
 export const isSolanaSignature = (value: string): boolean =>
 	decodesTo(value, SIGNATURE_BYTES);
 

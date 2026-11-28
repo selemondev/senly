@@ -152,6 +152,14 @@ export type SenlyOptions = {
 		  }
 		| undefined;
 
+	/** Screens a chain address before Senly sends value to it; a `review` verdict, a throw or no answer within 5 s holds the refund for operator approval. @default no screening */
+	screenTransfer?:
+		| ((
+				input: ScreenTransferInput,
+				signal: AbortSignal,
+		  ) => ScreenTransferVerdict | Promise<ScreenTransferVerdict>)
+		| undefined;
+
 	/** Enables test clocks and the M-PESA simulator; not allowed when NODE_ENV is production. */
 	testClocks?: boolean | undefined;
 
@@ -212,6 +220,18 @@ export type SenlyOptions = {
 	/** WalletConnect project id exposed on browser-transport payment options; falls back to `SENLY_WALLETCONNECT_PROJECT_ID`. */
 	walletConnectProjectId?: string | undefined;
 };
+
+/** The address Senly asks `screenTransfer` to screen. */
+export type ScreenTransferInput = {
+	kind: "refund_destination";
+	network: string;
+	assetId: string;
+	address: string;
+	paymentIntentId: string;
+};
+
+/** `clear` lets the transfer proceed; `review` holds it for operator approval. */
+export type ScreenTransferVerdict = "clear" | "review";
 
 export type InvoiceSeller = {
 	name: string;

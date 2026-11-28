@@ -102,6 +102,12 @@ export const refundSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		screeningResult: varchar("screening_result", { length: 32 }),
+		screenedAt: timestamp("screened_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,

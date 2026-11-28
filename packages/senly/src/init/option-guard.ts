@@ -28,6 +28,7 @@ const KNOWN_OPTIONS = {
 	metering: true,
 	invoices: true,
 	payouts: true,
+	screenTransfer: true,
 	testClocks: true,
 	billingTimeZone: true,
 	subscriptions: true,

@@ -926,6 +926,14 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Send external_transfer with the network and transaction reference of the merchant's transfer to the refund destination.",
 		"Do not resend without external_transfer.",
 	),
+	REFUND_DESTINATION_REFUSED: refusal(
+		"Send the address exactly as the customer's wallet shows it, with its checksum; error.context.reason names the rule the refused address broke.",
+		"Do not resend the same destination.",
+	),
+	REFUND_DESTINATION_OVERRIDE_REQUIRED: refusal(
+		"Confirm the destination with the customer, then send the request again with destination_override: true; another operator approves it before the transfer is attached.",
+		"Do not resend without destination_override.",
+	),
 	PAYMENT_RECEIPT_ALREADY_USED: refusal(
 		"Attach the merchant's own transfer for this refund; this transfer already belongs to another refund.",
 		"Do not resend this transfer reference unless the other refund failed.",

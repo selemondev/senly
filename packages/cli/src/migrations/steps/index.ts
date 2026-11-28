@@ -27,6 +27,7 @@ import { payerRetention } from "./2026-11-26-08-payer-retention";
 import { operatorControls } from "./2026-11-26-09-operator-controls";
 import { recordedRefunds } from "./2026-11-26-10-recorded-refunds";
 import { refundTransferClock } from "./2026-11-26-11-refund-transfer-clock";
+import { refundScreening } from "./2026-11-26-12-refund-screening";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -55,4 +56,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	operatorControls,
 	recordedRefunds,
 	refundTransferClock,
+	refundScreening,
 ];
