@@ -3,6 +3,7 @@
   "include": [
     "./src",
     "./tests",
+    "../senly/tests/support/chain-nodes.ts",
     "../senly/tests/support/docker-container.ts",
     "../senly/tests/support/evm/anvil-harness.ts",
     "../senly/tests/support/solana/validator-harness.ts",

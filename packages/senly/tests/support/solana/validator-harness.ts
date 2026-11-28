@@ -37,20 +37,23 @@ import {
 } from "@solana/kit";
 
 import { solanaMintAccountFile } from "../../../src/providers/stablecoins/solana/local";
+import { chainNodeUnavailable } from "../chain-nodes";
 
 const AGAVE_BIN = join(
 	homedir(),
 	".local/share/solana/install/active_release/bin/solana-test-validator",
 );
 
-const validatorBinary = (): string | null => {
+export const solanaValidatorBinary = (): string | null => {
 	const onPath = spawnSync("solana-test-validator", ["--version"]);
 	if (onPath.status === 0) return "solana-test-validator";
 	return existsSync(AGAVE_BIN) ? AGAVE_BIN : null;
 };
 
 export const solanaValidatorUnavailableReason = (): string | null =>
-	validatorBinary() === null ? "solana-test-validator is not installed" : null;
+	solanaValidatorBinary() === null
+		? chainNodeUnavailable("solana-test-validator is not installed")
+		: null;
 
 const sleep = (ms: number): Promise<void> => setTimeout(ms);
 
@@ -87,7 +90,7 @@ export interface SolanaValidatorHarness {
 
 export const createSolanaValidatorHarness =
 	async (): Promise<SolanaValidatorHarness> => {
-		const binary = validatorBinary();
+		const binary = solanaValidatorBinary();
 		if (binary === null) throw new Error("solana-test-validator is missing");
 		const authority = await generateKeyPairSigner();
 		const mintAddress = (await generateKeyPairSigner()).address;
