@@ -63,7 +63,12 @@ const REGISTRY = {
 			: null,
 };
 
-const laneOver = () => {
+const laneOver = (
+	options: {
+		keep?: DomainWriteCallable;
+		registry?: DomainContext["paymentRegistry"];
+	} = {},
+) => {
 	const queries: unknown[] = [];
 	const list: DomainWriteCallable = async ({ query }) => {
 		queries.push(query);
@@ -83,13 +88,13 @@ const laneOver = () => {
 	const lane = createDomainLane({
 		// SAFETY: the x402 list route reads only paymentRegistry from the context.
 		ctxPromise: Promise.resolve<DomainContext>({
-			paymentRegistry: REGISTRY,
+			paymentRegistry: options.registry ?? REGISTRY,
 			adapter: {} as DomainContext["adapter"],
 			internalAdapter: {} as DomainContext["internalAdapter"],
 		}),
-		// SAFETY: the x402 list route calls only x402Payments.list.
+		// SAFETY: the x402 routes call only x402Payments.list and x402Payments.keep.
 		api: {
-			x402Payments: { list, retrieve: unused, keep: unused },
+			x402Payments: { list, retrieve: unused, keep: options.keep ?? unused },
 		} as DomainWriteCallables,
 	});
 	return { lane, queries };
@@ -140,6 +145,77 @@ describe("x402 payments in Studio", () => {
 			currency: "USD",
 			transactionUrl: `https://basescan.org/tx/0x${"2".repeat(64)}`,
 		});
+	});
+
+	it("names the network from the activation report when no active adapter describes it", async () => {
+		const { lane } = laneOver({
+			registry: {
+				...MPESA_REGISTRY,
+				ids: () => [],
+				activation: {
+					mode: "test",
+					storedMode: null,
+					currencies: [],
+					providers: [
+						{
+							key: "evm",
+							name: "EVM",
+							adapterId: "EVM",
+							status: "inactive",
+							packages: [],
+							networks: [
+								{
+									id: "base",
+									slug: "base",
+									name: "Base",
+									mode: "live",
+									assets: [],
+									state: "unset",
+									ports: [],
+									reasons: [],
+									warnings: [],
+								},
+							],
+						},
+					],
+				},
+			},
+		});
+		const { data } = await lane.listX402Payments({ limit: 10 });
+		expect(data[0]).toMatchObject({
+			network: "base",
+			networkName: "Base",
+			transactionUrl: null,
+		});
+	});
+
+	it("forwards the Idempotency-Key and the note when keeping a payment", async () => {
+		const calls: unknown[] = [];
+		const keep: DomainWriteCallable = async (request) => {
+			calls.push(request);
+			return { ...sdkPayment(2, "UNDELIVERED"), kept_at: 1_795_000_100 };
+		};
+		const { lane } = laneOver({ keep });
+		const url = new URL(
+			`http://127.0.0.1${DOMAIN_LANE_BASE}/x402-payments/x402_${uuid(2)}/keep`,
+		);
+		const match = matchDomainRoute(domainRoutes(lane), url, "POST");
+		if (!match.ok) throw new Error("expected the x402 keep route to match");
+
+		const result = await match.route.handle(url, {
+			actor: "ops-alice",
+			note: "Delivered by email",
+			idempotencyKey: "keep-x402-2",
+		});
+
+		expect(result.status).toBe(200);
+		expect(calls).toEqual([
+			{
+				params: { id: `x402_${uuid(2)}` },
+				body: { actor: "ops-alice", note: "Delivered by email" },
+				headers: { "idempotency-key": "keep-x402-2" },
+			},
+		]);
 	});
 
 	it("shows the facilitator origin, whether it answers and the kinds it lists", async () => {

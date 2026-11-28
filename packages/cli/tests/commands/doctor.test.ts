@@ -2347,6 +2347,7 @@ describe("x402 facilitator", () => {
 		const fetch = vi.fn<Fetcher>();
 		const check = await checkX402({
 			env: {},
+			mode: "none",
 			storedMode: null,
 			networks: ["eip155:8453"],
 			deps: { fetch },
@@ -2362,6 +2363,7 @@ describe("x402 facilitator", () => {
 				NODE_ENV: "production",
 				SENLY_X402_FACILITATOR_URL: "http://facilitator.example.com",
 			},
+			mode: "none",
 			storedMode: null,
 			networks: [],
 			deps: { fetch },
@@ -2370,6 +2372,47 @@ describe("x402 facilitator", () => {
 			status: "fail",
 			message:
 				"SENLY_X402_FACILITATOR_URL must use https outside development and test",
+		});
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("fails an http URL when the configured mode is live, even in development", async () => {
+		const fetch = vi.fn<Fetcher>();
+		const check = await checkX402({
+			env: {
+				NODE_ENV: "development",
+				SENLY_X402_FACILITATOR_URL: "http://facilitator.example.com",
+			},
+			mode: "live",
+			storedMode: null,
+			networks: [],
+			deps: { fetch },
+		});
+		expect(check).toMatchObject({
+			status: "fail",
+			message:
+				"SENLY_X402_FACILITATOR_URL must use https outside development and test",
+		});
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("names the token when SENLY_X402_FACILITATOR_TOKEN is invalid", async () => {
+		const fetch = vi.fn<Fetcher>();
+		const check = await checkX402({
+			env: {
+				SENLY_X402_FACILITATOR_URL: "https://facilitator.example.com",
+				SENLY_X402_FACILITATOR_TOKEN: "two words",
+			},
+			mode: "none",
+			storedMode: null,
+			networks: [],
+			deps: { fetch },
+		});
+		expect(check).toMatchObject({
+			status: "fail",
+			message:
+				"SENLY_X402_FACILITATOR_TOKEN must hold printable characters only, with no spaces",
+			fix: expect.stringContaining("set SENLY_X402_FACILITATOR_TOKEN"),
 		});
 		expect(fetch).not.toHaveBeenCalled();
 	});
@@ -2383,6 +2426,7 @@ describe("x402 facilitator", () => {
 
 		const check = await checkX402({
 			env,
+			mode: "none",
 			storedMode: "live",
 			networks: ["eip155:8453"],
 			deps: { fetch },
@@ -2405,6 +2449,7 @@ describe("x402 facilitator", () => {
 		};
 		const down = await checkX402({
 			env,
+			mode: "none",
 			storedMode: null,
 			networks: [],
 			deps: { fetch: async () => new Response("no", { status: 503 }) },
@@ -2417,6 +2462,7 @@ describe("x402 facilitator", () => {
 
 		const up = await checkX402({
 			env,
+			mode: "none",
 			storedMode: null,
 			networks: ["eip155:8453"],
 			deps: { fetch: async () => kinds("eip155:8453") },
