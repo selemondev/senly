@@ -245,7 +245,7 @@ describeLive.each(DIALECTS)("VAT-inclusive prices on %s", (dialect) => {
 		const policy = await created<Created>("/agents/policies", {
 			agent_identity_id: identity.id,
 			name: `Policy ${seq}`,
-			max_amount: 1_000_000,
+			limits: [{ currency: Currency.KES, max_amount: 1_000_000 }],
 		});
 		const quote = await created<Quote>("/agents/quotes", {
 			agent_identity_id: identity.id,
