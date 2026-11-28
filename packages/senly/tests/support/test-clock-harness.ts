@@ -137,9 +137,10 @@ export const createTestClockApp = async ({
 			webhookHits.push({ type: String(body.type), body });
 			return new Response("ok", { status: 200 });
 		});
+	const realFetch = globalThis.fetch;
 	const fetchSpy = vi
 		.spyOn(globalThis, "fetch")
-		.mockImplementation(answerSafaricom(globalThis.fetch));
+		.mockImplementation(answerSafaricom(realFetch));
 	const database: TestDatabase = sharedDatabase ?? (await createTestDatabase());
 	const redis: TestRedis = await createTestRedis();
 	const client = new Redis({
