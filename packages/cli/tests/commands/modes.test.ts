@@ -13,6 +13,10 @@ import { type Command, defineCommand } from "../../src/framework/command";
 import { useNpxRunner } from "../npx-runner";
 import { runMain } from "../support/cli";
 import {
+	useMigrationSteps,
+	useShippedMigrationSteps,
+} from "../support/migration-steps";
+import {
 	MODES,
 	type ModeCase,
 	type ModeRun,
@@ -187,11 +191,13 @@ const databaseCase =
 		const data = await temp(`${name}-db`);
 		vi.stubEnv("SENLY_FIXTURE_DATA_DIR", data);
 		vi.stubEnv("SENLY_FIXTURE_BETTER_AUTH", "");
+		useMigrationSteps([]);
 		const built = await build(dir, data);
 		return {
 			...built,
 			cleanup: async () => {
 				vi.unstubAllEnvs();
+				useShippedMigrationSteps();
 				await rm(dir, { recursive: true, force: true });
 				await rm(data, { recursive: true, force: true });
 			},
