@@ -1,7 +1,13 @@
 import { createHash } from "node:crypto";
 
 import { ApiError, rateLimitGuidance } from "@senly/errors";
-import { type Currency, Model, parseCurrency, Price } from "@senly/shared";
+import {
+	type Currency,
+	Model,
+	parseCurrency,
+	PaymentIntentStatus,
+	Price,
+} from "@senly/shared";
 import * as z from "zod";
 
 import {
@@ -444,7 +450,13 @@ const facilitatorRequest = (
 	};
 };
 
-const fingerprint = (offer: Offer, method: string, resourceUrl: string) =>
+const fingerprint = (
+	offer: Offer,
+	method: string,
+	resourceUrl: string,
+	payer: string,
+	nonce: string,
+) =>
 	createHash("sha256")
 		.update(
 			JSON.stringify([
@@ -455,6 +467,8 @@ const fingerprint = (offer: Offer, method: string, resourceUrl: string) =>
 				offer.requirements.payTo.toLowerCase(),
 				method.toUpperCase(),
 				resourceUrl,
+				payer.toLowerCase(),
+				nonce.toLowerCase(),
 			]),
 			"utf8",
 		)
@@ -601,6 +615,67 @@ const awaitDetected = async (
 	return false;
 };
 
+const detectedSafely = async (
+	context: PaymentContext,
+	offer: Offer,
+	payment: X402PaymentRecord,
+	transaction: string,
+): Promise<boolean> => {
+	try {
+		return await awaitDetected(context, offer, payment, transaction);
+	} catch (error) {
+		context.logger.warn("x402 transfer lookup failed after /settle", {
+			domain: "payment",
+			action: "x402.detect_failed",
+			outcome: "failed",
+			details: {
+				x402_payment_id: payment.id,
+				transaction,
+				error: error instanceof Error ? error.name : "unknown",
+			},
+		});
+		return false;
+	}
+};
+
+const voidRejected = async (
+	context: PaymentContext,
+	payment: X402PaymentRecord,
+	claim: { claimed_until: Date },
+	transaction: string | null,
+) =>
+	runWithTransaction(
+		context.adapter,
+		async () => {
+			const { internalAdapter } = context;
+			const voided = await internalAdapter.moveX402Payment(
+				payment.id,
+				{ type: "VOID" },
+				{
+					claimed_until: null,
+					send_status: "answered",
+					facilitator_transaction: transaction,
+				},
+				claim,
+			);
+			if (voided === null) return;
+			await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+				payment.attempt_id,
+				["STARTED", "PENDING"],
+				{ status: "FAILED" },
+			);
+			await internalAdapter.updatePaymentIntentStatusIfCurrent(
+				payment.payment_intent_id,
+				[PaymentIntentStatus.PROCESSING],
+				{
+					status: PaymentIntentStatus.CANCELED,
+					canceled_at: realClock.now(),
+				},
+			);
+		},
+		{ requireTransaction: true },
+	);
+
 const deadlineFor = (
 	payment: X402PaymentRecord,
 	claimedUntil: Date,
@@ -652,6 +727,14 @@ const settleClaimed = async (input: {
 }): Promise<Response> => {
 	const { context, offer, presented, request, resourceUrl } = input;
 	const { internalAdapter } = context;
+	const retry = input.payment.send_status !== "not_sent";
+	if (retry) {
+		const transaction = input.payment.facilitator_transaction;
+		if (transaction === null) throw unconfirmed("no_transaction");
+		if (!(await detectedSafely(context, offer, input.payment, transaction))) {
+			throw unconfirmed("not_detected");
+		}
+	}
 	const now = realClock.now();
 	const claimed = await internalAdapter.claimX402Payment(input.payment.id, {
 		now,
@@ -668,6 +751,10 @@ const settleClaimed = async (input: {
 			{ claimed_until: null },
 			claim,
 		);
+	if ((claimed.send_status !== "not_sent") !== retry) {
+		await release();
+		throw unconfirmed("claimed");
+	}
 	let response: Response | null;
 	try {
 		response = await runHandler(
@@ -699,13 +786,12 @@ const settleClaimed = async (input: {
 		await release();
 		return response;
 	}
-	const firstSettle = claimed.send_status === "not_sent";
 	const renewed = await internalAdapter.moveX402Payment(
 		claimed.id,
 		{ type: "REQUEST_SETTLE" },
 		{
 			claimed_until: new Date(realClock.now().getTime() + X402_CLAIM_MS),
-			send_status: firstSettle ? "sent" : claimed.send_status,
+			send_status: retry ? claimed.send_status : "sent",
 		},
 		claim,
 	);
@@ -715,7 +801,7 @@ const settleClaimed = async (input: {
 	claim = { claimed_until: renewed.claimed_until };
 	let transaction = claimed.facilitator_transaction;
 	let sendStatus = claimed.send_status;
-	if (firstSettle) {
+	if (!retry) {
 		const facilitator = context.x402Facilitator;
 		const settled =
 			facilitator === null
@@ -728,13 +814,35 @@ const settleClaimed = async (input: {
 			if (settled.value.transaction !== "") {
 				transaction = settled.value.transaction;
 			}
+			if (
+				!settled.value.success &&
+				settled.value.errorReason !== "settlement_pending"
+			) {
+				await voidRejected(context, claimed, claim, transaction);
+				const error = new ApiError(
+					"The x402 facilitator rejected this payment.",
+					"X402_PAYMENT_REJECTED",
+					402,
+					{ reason: settled.value.errorReason },
+				);
+				error.headers = {
+					[PAYMENT_REQUIRED]: paymentRequired(
+						[offer],
+						resourceUrl,
+						error.message,
+					),
+					"Cache-Control": "no-store",
+				};
+				throw error;
+			}
 		} else {
 			sendStatus = "outcome_unknown";
 		}
 	}
 	const detected =
-		transaction !== null &&
-		(await awaitDetected(context, offer, claimed, transaction));
+		retry ||
+		(transaction !== null &&
+			(await detectedSafely(context, offer, claimed, transaction)));
 	if (!detected) {
 		await internalAdapter.moveX402Payment(
 			claimed.id,
@@ -853,6 +961,8 @@ const saveVerified = async (input: {
 						offer,
 						input.method,
 						input.resourceUrl,
+						input.payer,
+						input.nonce,
 					),
 					customer_id: identity.customer_id,
 					agent_identity_id: identity.agent_identity_id,
@@ -1064,6 +1174,19 @@ const serve = async (
 		resourceUrl,
 		identifier,
 	});
+	if (
+		payment.payer.toLowerCase() !== inspected.payer.toLowerCase() ||
+		payment.nonce.toLowerCase() !== inspected.nonce.toLowerCase() ||
+		payment.resource_url_hash !== resourceUrlHash(resourceUrl) ||
+		payment.method !== method
+	) {
+		throw new ApiError(
+			"This x402 payment identifier was already used on this resource with a different request.",
+			"X402_PAYMENT_IDENTIFIER_REUSE",
+			409,
+			{ param: "payment_identifier" },
+		);
+	}
 	if (Object.hasOwn(CLOSED_STATES, payment.status)) {
 		throw alreadyUsed(payment.status === "DELIVERED" ? "delivered" : "closed");
 	}
