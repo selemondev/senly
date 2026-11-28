@@ -7,6 +7,7 @@ import {
 	ProviderWatchCursorStatus,
 } from "@senly/machines";
 import { PaymentIntentStatus, PayoutStatus, RefundStatus } from "@senly/shared";
+import type { JobsOptions } from "bullmq";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import * as z from "zod";
 
@@ -29,6 +30,10 @@ import type { DarajaClient } from "@/core/providers/daraja/types";
 import { loadBullmq } from "@/core/queue/bullmq";
 import { UNRESOLVABLE_NETWORK_DELAY_MS } from "@/core/queue/constant";
 import {
+	attemptCheckJobId,
+	enqueueAttemptCheckJob,
+} from "@/core/queue/queues/jobs";
+import {
 	type DelayableJob,
 	handleAttemptCheck,
 	handleAttemptExpire,
@@ -45,6 +50,11 @@ import type {
 	PaymentReceiptRecord,
 } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import type {
+	AttemptCheckJobData,
+	InternalQueues,
+	PaymentJobData,
+} from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
 const createTestLogger = (): PaymentContext["logger"] => ({
@@ -547,6 +557,60 @@ const sampleAttempt = (
 	updated_at: new Date("2026-11-26T10:00:00.000Z"),
 	...overrides,
 });
+
+const recordingPaymentQueue = () => {
+	const jobs = new Map<
+		string,
+		{ data: PaymentJobData; state: "waiting" | "delayed" }
+	>();
+	const payment = {
+		add: async (_name: string, data: PaymentJobData, opts?: JobsOptions) => {
+			const jobId = String(opts?.jobId);
+			if (!jobs.has(jobId)) {
+				jobs.set(jobId, {
+					data,
+					state: (opts?.delay ?? 0) > 0 ? "delayed" : "waiting",
+				});
+			}
+			return {};
+		},
+		getJob: async (jobId: string) => jobs.get(jobId),
+		getJobState: async (jobId: string) => jobs.get(jobId)?.state ?? "unknown",
+		remove: async (jobId: string) => {
+			jobs.delete(jobId);
+			return 1;
+		},
+	};
+	// SAFETY: neutral attempt handlers only call add, getJob, getJobState and remove on the payment queue.
+	const queues: InternalQueues = { payment } as never;
+	const checkData = (attemptId: string): AttemptCheckJobData => {
+		const job = jobs.get(attemptCheckJobId(attemptId))?.data;
+		if (job?.type !== "attempt_check") {
+			throw new Error(`No attempt_check job queued for ${attemptId}`);
+		}
+		return job.data;
+	};
+	return { jobs, queues, checkData };
+};
+
+const failFirstReferenceWrite = (internalAdapter: InternalAdapter) => {
+	let failed = false;
+	const extended: InternalAdapter = {
+		...internalAdapter,
+		updatePaymentAttemptStatusIfCurrent: async (id, statuses, data) => {
+			if (!failed && data.provider_reference) {
+				failed = true;
+				throw new Error("connection reset while saving provider_reference");
+			}
+			return internalAdapter.updatePaymentAttemptStatusIfCurrent(
+				id,
+				statuses,
+				data,
+			);
+		},
+	};
+	return extended;
+};
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -1742,6 +1806,143 @@ describe("neutral payment job handlers", () => {
 		).toEqual({
 			text: "Base USDC 0xobservetx:1",
 			explorer_url: "https://basescan.org/tx/0xobservetx",
+		});
+	});
+
+	describe("a prompt whose provider reference failed to save", () => {
+		const sentAt = new Date("2026-11-26T10:00:00.000Z");
+		const paid = {
+			status: "succeeded" as const,
+			amount: 10_000n,
+			receipt: "RCPT_LOST_1",
+			payer: "254712345678",
+			raw: { transaction: "RCPT_LOST_1" },
+		};
+
+		const sendWithFailedReferenceWrite = async (
+			query: NonNullable<PaymentProviderAdapter["collect"]>["query"],
+			callbackFacts: { provider_reference: string; result_code: number }[],
+		) => {
+			const adapter = createTestAdapter({
+				collect: {
+					...createTestAdapter().collect!,
+					send: async () => ({
+						kind: "started",
+						providerReference: "ws_CO_lost",
+					}),
+					query,
+				},
+			});
+			const harness = createInMemoryHarness(adapter);
+			harness.intents.set(
+				"pi_1",
+				makeStoredIntent("pi_1", PaymentIntentStatus.PROCESSING),
+			);
+			harness.attempts.set("pa_1", sampleAttempt());
+			const internalAdapter: InternalAdapter = {
+				...failFirstReferenceWrite(harness.internalAdapter),
+				listProviderCallbackFacts: async (where) =>
+					callbackFacts.flatMap((entry) =>
+						entry.provider_reference === where.provider_reference
+							? [
+									{
+										route: "/providers/daraja/stk/callback",
+										receivedAt: sentAt,
+										facts: { result_code: entry.result_code },
+									},
+								]
+							: [],
+					),
+			};
+			const recorded = recordingPaymentQueue();
+			const deps = {
+				context: { ...harness.context, internalAdapter },
+				adapter: harness.dbAdapter,
+				internalAdapter,
+				apiVersion: DEFAULT_VERSION,
+				queues: recorded.queues,
+			};
+			const sent = await runWithClock(
+				{ testClockId: null, now: () => sentAt },
+				() => handleAttemptSend({ attempt_id: "pa_1" }, deps),
+			);
+			return { harness, deps, recorded, sent };
+		};
+
+		const checkAt = (
+			deps: Parameters<typeof handleAttemptCheck>[1],
+			data: AttemptCheckJobData,
+		) =>
+			runWithClock(
+				{ testClockId: null, now: () => new Date(sentAt.getTime() + 1_000) },
+				() => handleAttemptCheck(data, deps),
+			);
+
+		test("settles once from its stored callback", async () => {
+			const queried: (string | null)[] = [];
+			const { harness, deps, recorded, sent } =
+				await sendWithFailedReferenceWrite(
+					async (input) => {
+						queried.push(input.providerReference);
+						return input.events.some((event) => event.facts.result_code === 0)
+							? paid
+							: { status: "pending", raw: {} };
+					},
+					[{ provider_reference: "ws_CO_lost", result_code: 0 }],
+				);
+
+			expect(sent.status).toBe("reference_unsaved");
+			expect(harness.attempts.get("pa_1")?.provider_reference).toBeNull();
+			const data = recorded.checkData("pa_1");
+			expect(data.provider_reference).toBe("ws_CO_lost");
+			expect(recorded.jobs.get(attemptCheckJobId("pa_1"))?.state).toBe(
+				"waiting",
+			);
+
+			const first = await checkAt(deps, data);
+			const second = await checkAt(deps, data);
+
+			expect(first.status).toBe("succeeded");
+			expect(second.status).toBe("closed");
+			expect(queried).toEqual(["ws_CO_lost"]);
+			expect(harness.attempts.get("pa_1")).toMatchObject({
+				status: "SUCCEEDED",
+				provider_reference: "ws_CO_lost",
+			});
+			expect(harness.receipts.size).toBe(1);
+		});
+
+		test("settles once from its status check, and a sweep keeps the reference on the queued check", async () => {
+			const queried: (string | null)[] = [];
+			const { harness, deps, recorded, sent } =
+				await sendWithFailedReferenceWrite(async (input) => {
+					queried.push(input.providerReference);
+					return input.providerReference === "ws_CO_lost"
+						? paid
+						: { status: "pending", raw: {} };
+				}, []);
+
+			expect(sent.status).toBe("reference_unsaved");
+			const queued = recorded.jobs.get(attemptCheckJobId("pa_1"));
+			if (queued) queued.state = "delayed";
+			await enqueueAttemptCheckJob(recorded.queues, {
+				attempt_id: "pa_1",
+				network: TEST_NETWORK,
+			});
+			const data = recorded.checkData("pa_1");
+			expect(data.provider_reference).toBe("ws_CO_lost");
+
+			const first = await checkAt(deps, data);
+			const second = await checkAt(deps, data);
+
+			expect(first.status).toBe("succeeded");
+			expect(second.status).toBe("closed");
+			expect(queried).toEqual(["ws_CO_lost"]);
+			expect(harness.attempts.get("pa_1")).toMatchObject({
+				status: "SUCCEEDED",
+				provider_reference: "ws_CO_lost",
+			});
+			expect(harness.receipts.size).toBe(1);
 		});
 	});
 });

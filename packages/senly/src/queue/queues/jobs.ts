@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { TestClocksDisabledError } from "@senly/errors";
 import type { JobsOptions, Queue } from "bullmq";
+import * as z from "zod";
 
 import { currentClock, now, realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
@@ -770,14 +771,34 @@ export const enqueueAttemptSendJob = async (
 	});
 };
 
+const carriedReferenceSchema = z.object({
+	data: z.object({ provider_reference: z.string().min(1) }),
+});
+
+const carriedProviderReference = async (queue: Queue, jobId: string) => {
+	if (!queue.getJob) return undefined;
+	const job = await queue.getJob(jobId);
+	return carriedReferenceSchema.safeParse(job?.data).data?.data
+		.provider_reference;
+};
+
 export const enqueueAttemptCheckJob = async (
 	queues: InternalQueues,
 	data: AttemptCheckJobData,
 	opts?: JobsOptions,
 ) => {
 	const jobId = attemptCheckJobId(data.attempt_id);
+	const providerReference =
+		data.provider_reference ??
+		(await carriedProviderReference(queues.payment, jobId));
 	await releaseJobId(queues.payment, jobId, { replaceDelayed: true });
-	const jobData: PaymentJobData = { type: "attempt_check", data };
+	const jobData: PaymentJobData = {
+		type: "attempt_check",
+		data:
+			providerReference === undefined
+				? data
+				: { ...data, provider_reference: providerReference },
+	};
 	return queues.payment.add("payment:attempt_check", jobData, {
 		jobId,
 		...opts,

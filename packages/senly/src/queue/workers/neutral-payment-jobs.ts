@@ -1831,17 +1831,41 @@ export const handleAttemptSend = async (
 				...outcome.value.providerFacts,
 			};
 		}
-		await movePaymentAttempt(
-			{ adapter, internalAdapter },
-			claimed,
-			{ type: "ISSUE" },
-			issuePatch,
-		);
+		const providerReference = outcome.value.providerReference;
+		let referenceSaved = true;
+		try {
+			await movePaymentAttempt(
+				{ adapter, internalAdapter },
+				claimed,
+				{ type: "ISSUE" },
+				issuePatch,
+			);
+		} catch (error) {
+			if (!queues || onTestClock()) throw error;
+			referenceSaved = false;
+			context.logger.error(error instanceof Error ? error : String(error), {
+				domain: "payment",
+				action: "attempt.reference_unsaved",
+				outcome: "failed",
+				provider: { provider: claimed.provider },
+				details: {
+					attempt_id: claimed.id,
+					provider_reference: providerReference,
+				},
+			});
+		}
 		if (queues) {
 			await scheduleAttemptCheckJob(
 				queues,
-				{ attempt_id: claimed.id, attempt: 0, network: claimed.network },
-				firstCheckMs,
+				referenceSaved
+					? { attempt_id: claimed.id, attempt: 0, network: claimed.network }
+					: {
+							attempt_id: claimed.id,
+							attempt: 0,
+							network: claimed.network,
+							provider_reference: providerReference,
+						},
+				referenceSaved ? firstCheckMs : 0,
 			);
 			if (claimed.watch_until !== null) {
 				await scheduleAttemptExpireJob(
@@ -1852,11 +1876,37 @@ export const handleAttemptSend = async (
 			}
 		}
 		return {
-			status: "started" as const,
+			status: referenceSaved
+				? ("started" as const)
+				: ("reference_unsaved" as const),
 			attemptId: claimed.id,
-			providerReference: outcome.value.providerReference,
+			providerReference,
 		};
 	});
+};
+
+const saveCarriedReference = async (
+	deps: Pick<NeutralJobDependencies, "adapter" | "internalAdapter">,
+	attempt: PaymentAttemptRecord,
+	providerReference: string,
+): Promise<PaymentAttemptRecord> => {
+	if (attempt.provider_reference !== null) return attempt;
+	const change = { provider_reference: providerReference };
+	if (attempt.status === "STARTED" || attempt.status === "OUTCOME_UNKNOWN") {
+		return movePaymentAttempt(
+			deps,
+			attempt,
+			{ type: attempt.status === "STARTED" ? "ISSUE" : "REFERENCE_FOUND" },
+			change,
+		);
+	}
+	return (
+		(await deps.internalAdapter.updatePaymentAttemptStatusIfCurrent(
+			attempt.id,
+			[attempt.status],
+			{ ...change, status: attempt.status },
+		)) ?? attempt
+	);
 };
 
 export const handleAttemptCheck = async (
@@ -1864,7 +1914,11 @@ export const handleAttemptCheck = async (
 	deps: NeutralJobDependencies,
 ) => {
 	const { context, internalAdapter } = deps;
-	const attempt = await internalAdapter.findPaymentAttempt(data.attempt_id);
+	const found = await internalAdapter.findPaymentAttempt(data.attempt_id);
+	const attempt =
+		found && data.provider_reference
+			? await saveCarriedReference(deps, found, data.provider_reference)
+			: found;
 	const isLateCheck =
 		attempt !== null &&
 		!isLivePaymentAttempt(attempt) &&
