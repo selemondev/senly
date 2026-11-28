@@ -7,6 +7,8 @@ import {
 	retrieveBenefitPortalFileDownload,
 } from "@/core/api/routes/benefits-portal/index";
 import { signBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
+import type { PortalSessionKind } from "@/core/db/utils";
+import type { BenefitPortalSessionResponse } from "@/core/schemas";
 import { memoryStorageAdapter } from "@/core/storage/memory-storage-adapter";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -31,14 +33,21 @@ const stubRateLimiters = {
 	delete: passthrough,
 } as unknown as RateLimiters;
 
-type AdapterOverrides = Partial<PaymentContext["internalAdapter"]>;
+type AdapterOverrides = Partial<
+	Omit<PaymentContext["internalAdapter"], "findPortalSessionById">
+> & {
+	findPortalSessionById?: (
+		kind: PortalSessionKind,
+		id: string,
+	) => Promise<BenefitPortalSessionResponse | null>;
+};
 
 const tokenFor = (sessionId: string, expiresAt = EXPIRES_AT) =>
 	signBenefitPortalToken({ sessionId, expiresAt }, SECRET);
 
 const buildInternalAdapter = (overrides: AdapterOverrides = {}) =>
 	({
-		findBenefitPortalSessionById: async (id: string) => {
+		findPortalSessionById: async (_kind: string, id: string) => {
 			const customerId =
 				id === SESSION_ID
 					? CUSTOMER_ID
@@ -231,7 +240,7 @@ describe("GET /benefits/:token (portal summary)", () => {
 				context: buildContext({
 					storage: memoryStorageAdapter(),
 					internalAdapter: buildInternalAdapter({
-						findBenefitPortalSessionById: async (id: string) => ({
+						findPortalSessionById: async (_kind: string, id: string) => ({
 							id,
 							object: "benefit_portal_session" as const,
 							customer_id: CUSTOMER_ID,

@@ -33,6 +33,8 @@ import type {
 	DbCreditNoteInsert,
 	DbPluginHookDelivery,
 	DbPluginHookDeliveryInsert,
+	DbPortalSession,
+	DbPortalSessionInsert,
 	DbLimitUsageChange,
 	DbLimitUsageChangeInsert,
 	DbLimitUsageCounter,
@@ -42,10 +44,6 @@ import type {
 	DbCustomerBalanceInsert,
 	DbCustomerBalanceTransaction,
 	DbCustomerBalanceTransactionInsert,
-	DbBenefitPortalSession,
-	DbBenefitPortalSessionInsert,
-	DbCustomerPortalSession,
-	DbCustomerPortalSessionInsert,
 	DbCustomerInsert,
 	DbCustomerMeterCredit,
 	DbCustomerMeterCreditBalance,
@@ -223,15 +221,10 @@ export type ModelMap = {
 		insert: DbCustomerBalanceTransactionInsert;
 		update: DefaultUpdate<DbCustomerBalanceTransactionInsert>;
 	};
-	benefit_portal_sessions: {
-		select: DbBenefitPortalSession;
-		insert: DbBenefitPortalSessionInsert;
-		update: DefaultUpdate<DbBenefitPortalSessionInsert>;
-	};
-	customer_portal_sessions: {
-		select: DbCustomerPortalSession;
-		insert: DbCustomerPortalSessionInsert;
-		update: DefaultUpdate<DbCustomerPortalSessionInsert>;
+	portal_sessions: {
+		select: DbPortalSession;
+		insert: DbPortalSessionInsert;
+		update: DefaultUpdate<DbPortalSessionInsert>;
 	};
 	products: {
 		select: DbProduct;

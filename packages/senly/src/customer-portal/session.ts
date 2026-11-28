@@ -111,11 +111,13 @@ export const createPortalSession = async (
 		realClock.now().getTime() + input.expires_in * 1000,
 	);
 	const session = await runWithTransaction(ctx.context.adapter, async () => {
-		const created =
-			await ctx.context.internalAdapter.createCustomerPortalSession({
+		const created = await ctx.context.internalAdapter.createPortalSession(
+			"billing",
+			{
 				customer_id: customer.id,
 				expires_at: expiresAt,
-			});
+			},
+		);
 		await auditPortalAction(
 			ctx,
 			{ sessionId: created.id, customerId: customer.id },
@@ -156,8 +158,10 @@ export const retrievePortalSession = async (
 	ctx: PortalRouteContext,
 	sessionId: string,
 ): Promise<CustomerPortalSessionResponse> => {
-	const session =
-		await ctx.context.internalAdapter.findCustomerPortalSessionById(sessionId);
+	const session = await ctx.context.internalAdapter.findPortalSessionById(
+		"billing",
+		sessionId,
+	);
 	if (!session) throw sessionNotFound(sessionId);
 	return session;
 };
@@ -167,8 +171,10 @@ export const revokePortalSession = async (
 	sessionId: string,
 ): Promise<CustomerPortalSessionResponse> =>
 	runWithTransaction(ctx.context.adapter, async () => {
-		const outcome =
-			await ctx.context.internalAdapter.revokeCustomerPortalSession(sessionId);
+		const outcome = await ctx.context.internalAdapter.revokePortalSession(
+			"billing",
+			sessionId,
+		);
 		if (!outcome) throw sessionNotFound(sessionId);
 		const { session, revoked } = outcome;
 		if (revoked) {
@@ -198,7 +204,8 @@ export const listPortalSessions = async (
 		query.customer_id,
 	);
 	if (!customer) throw customerNotFound(query.customer_id);
-	return ctx.context.internalAdapter.listCustomerPortalSessions(
+	return ctx.context.internalAdapter.listPortalSessions(
+		"billing",
 		customer.id,
 		query,
 	);
@@ -212,10 +219,10 @@ export const revokeAllPortalSessions = async (
 		await ctx.context.internalAdapter.findCustomerById(customerId);
 	if (!customer) throw customerNotFound(customerId);
 	const revoked = await runWithTransaction(ctx.context.adapter, async () => {
-		const sessions =
-			await ctx.context.internalAdapter.revokeLiveCustomerPortalSessions(
-				customer.id,
-			);
+		const sessions = await ctx.context.internalAdapter.revokeLivePortalSessions(
+			"billing",
+			customer.id,
+		);
 		for (const session of sessions) {
 			await auditPortalAction(
 				ctx,
@@ -266,10 +273,10 @@ export const requirePortalSession = async (
 		throw expiredLink(claims.expiresAt);
 	}
 
-	const session =
-		await ctx.context.internalAdapter.findCustomerPortalSessionById(
-			claims.sessionId,
-		);
+	const session = await ctx.context.internalAdapter.findPortalSessionById(
+		"billing",
+		claims.sessionId,
+	);
 	if (
 		!session ||
 		session.customer_id !== claims.customerId ||
