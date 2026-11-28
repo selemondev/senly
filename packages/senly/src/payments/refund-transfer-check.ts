@@ -14,7 +14,6 @@ import { paymentErrorForOwner } from "@/core/payments/provider-errors";
 import {
 	type RecordedRefundTransferResult,
 	recordRefundTransferOutcome,
-	REFUND_DESTINATION_ROLE,
 	type RefundTransferOutcome,
 } from "@/core/payments/recorded-refund";
 import {
@@ -331,11 +330,8 @@ export const checkRecordedRefundTransfer = async (
 			break;
 		case "final": {
 			const attempt = await settledAttemptOf(context, refund.payment_intent_id);
-			const parties = await internalAdapter.listRefundPartiesForRefunds([
+			const destination = await internalAdapter.findRefundDestination(
 				refund.id,
-			]);
-			const destination = parties.find(
-				(party) => party.role === REFUND_DESTINATION_ROLE,
 			);
 			const canonicalAddress = (value: string) =>
 				collect.normalizePayer(network, value);
@@ -360,9 +356,9 @@ export const checkRecordedRefundTransfer = async (
 							amount: refund.amount,
 							currency: refund.currency,
 							destination:
-								destination === undefined
+								destination === null
 									? ""
-									: (canonicalAddress(destination.payer_identifier) ?? ""),
+									: (canonicalAddress(destination) ?? ""),
 							sources,
 							sentAfter:
 								metadata.transfer_predates_refund === true

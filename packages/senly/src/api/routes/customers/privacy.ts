@@ -33,7 +33,7 @@ const customerAnonymizeOpenApiSchema: BetterCallOpenAPISchema = {
 			properties: {
 				payment_attempts: { type: "integer", minimum: 0 },
 				payment_receipts: { type: "integer", minimum: 0 },
-				refund_parties: { type: "integer", minimum: 0 },
+				refunds: { type: "integer", minimum: 0 },
 				payment_methods: { type: "integer", minimum: 0 },
 				events: { type: "integer", minimum: 0 },
 				webhook_deliveries: { type: "integer", minimum: 0 },
@@ -41,7 +41,7 @@ const customerAnonymizeOpenApiSchema: BetterCallOpenAPISchema = {
 			required: [
 				"payment_attempts",
 				"payment_receipts",
-				"refund_parties",
+				"refunds",
 				"payment_methods",
 				"events",
 				"webhook_deliveries",
@@ -62,7 +62,6 @@ const customerExportOpenApiSchema: BetterCallOpenAPISchema = {
 		payment_receipts: { type: "array", items: { type: "object" } },
 		transactions: { type: "array", items: { type: "object" } },
 		refunds: { type: "array", items: { type: "object" } },
-		refund_parties: { type: "array", items: { type: "object" } },
 		payouts: { type: "array", items: { type: "object" } },
 		meter_credits: { type: "array", items: { type: "object" } },
 		limit_usage_counters: { type: "array", items: { type: "object" } },
@@ -76,7 +75,6 @@ const customerExportOpenApiSchema: BetterCallOpenAPISchema = {
 		"payment_receipts",
 		"transactions",
 		"refunds",
-		"refund_parties",
 		"payouts",
 		"meter_credits",
 		"limit_usage_counters",

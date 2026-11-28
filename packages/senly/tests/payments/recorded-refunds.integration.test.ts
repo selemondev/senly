@@ -396,11 +396,21 @@ describe.skipIf(skip !== null)(
 				provider_receipt: null,
 			});
 			expect(created.body?.destination).not.toBe(DESTINATION);
-			const { rows } = await kit.pool.query<{ payer_identifier: string }>(
-				"select payer_identifier from refund_parties where refund_id = $1 and role = 'destination'",
+			const { rows } = await kit.pool.query<{
+				payer_type: string;
+				payer_identifier: string;
+				payer_hash: string | null;
+			}>(
+				"select payer_type, payer_identifier, payer_hash from refunds where id = $1",
 				[stripPrefix(created.body?.id ?? "")],
 			);
-			expect(rows.map((row) => row.payer_identifier)).toEqual([DESTINATION]);
+			expect(rows).toEqual([
+				{
+					payer_type: "address",
+					payer_identifier: DESTINATION,
+					payer_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+				},
+			]);
 			const { rows: audits } = await kit.pool.query<{ actor_id: string }>(
 				"select actor_id from audit_logs where object_type = 'refund'",
 			);
