@@ -22,14 +22,17 @@ A plugin adds behaviour to Senly without changes to core. It reacts to billing h
 - In `onInvoiceFinalized`, `invoice` is the invoice at finalization. A zero-total invoice, or one the customer balance covers in full, is paid at finalization: it arrives with `status: "PAID"`, and `onInvoicePaid` runs after it.
 - In `onRefundSucceeded`, `invoice` is `null` when the refunded payment has no invoice, for example a one-time checkout.
 - Every finalization runs `onInvoiceFinalized`: `POST /invoices/:id/finalize`, the scheduled finalize job, and a subscription create, change, resume or renewal that opens an invoice.
-- Hooks run once per transition, one at a time, in the order the transitions committed in that process.
+- Hooks run one at a time, in the order the transitions committed in that process.
 - A slow hook never delays the `invoice.*` and `refund.*` webhooks or the M-PESA auto-charge.
 - A hook that throws is logged and skipped. Senly does not run it again, and keeps its error on a failed delivery row for `retention.pluginHookFailureDays` days, default `90`.
 
 <Callout title="Hooks after a restart">
 	Senly records each hook call in the same transaction as the change. When the
-	process stops between the commit and the hook, the next start runs the hook
-	once. A hook that finishes leaves no record.
+	process stops between the commit and the hook, the next start runs the hook. A
+	process that stops while a hook runs, or just after it returns, runs that hook
+	again after its lease ends, so make each hook idempotent: use the invoice or
+	refund ID as the key for anything it creates. A hook that finishes leaves no
+	record.
 </Callout>
 
 ## External references
