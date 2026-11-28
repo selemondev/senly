@@ -646,6 +646,7 @@ export const describeProviders = (): readonly ProviderDescription[] =>
 				id: network.id,
 				slug: network.slug,
 				name: network.name,
+				receivingAccountVariable: network.receivingAccountVariable,
 				assets: network.assets.map(({ symbol, unit }) => ({ symbol, unit })),
 				variables: [...new Set(networkVariables(network))],
 			};

@@ -33,6 +33,7 @@ export { ProductsListPage } from "./routes/products/list";
 export { ProvidersPage } from "./routes/providers/index";
 export { ReceiptDetailPage } from "./routes/receipts/detail";
 export { ReceiptsListPage } from "./routes/receipts/list";
+export { ReconciliationPage } from "./routes/reconciliation/index";
 export { RefundDetailPage } from "./routes/refunds/detail";
 export { ReportsPage } from "./routes/reports/index";
 export { SubscriptionDetailPage } from "./routes/subscriptions/detail";

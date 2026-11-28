@@ -195,6 +195,7 @@ export interface ProviderDescription {
 		slug: string;
 		name: string;
 		local?: boolean;
+		receivingAccountVariable?: string | null;
 		assets: readonly CatalogAsset[];
 		variables: readonly string[];
 	}[];
