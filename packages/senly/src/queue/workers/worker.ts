@@ -148,13 +148,15 @@ import {
 	recordStkAttemptPrompt,
 	releaseStkAttempt,
 	settleStkAttempt,
-	stkAttemptAccount,
 	stkAttemptReference,
 	stkSendPhase,
 	type StkSendPhase,
 } from "@/core/payments/attempts/attempt-rounds";
 import { readIntentProviderState } from "@/core/payments/attempts/intent-provider-state";
-import { prepareConfirmRoute } from "@/core/payments/attempts/resolve-confirm";
+import {
+	confirmAccount,
+	prepareConfirmRoute,
+} from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import { postPaymentCapture } from "@/core/payments/capture";
@@ -610,7 +612,10 @@ const recordVerifiedStkReceipt = async (
 		currency: paymentIntent.currency,
 		provider_transaction_time: formatDarajaTimestamp(completedAt * 1000),
 		provider_recorded_at: completedAt,
-		receiver_account_id: stkAttemptAccount(),
+		receiver_account_id:
+			paymentRegistry?.router().byNetwork(DARAJA_NETWORK_ID, {
+				testClock: Boolean(paymentIntent.test_clock_id),
+			})?.network.accounts[0] ?? "",
 		payer_phone_number: state.phone_number,
 		normalized_payer_phone_number: state.phone_number,
 		payer_is_masked: false,
@@ -932,7 +937,7 @@ const prepareAutoChargeAttempt = (
 		asset_decimals: route.asset.decimals,
 		asset_unit: route.asset.unit,
 		asset_amount: prepared?.amount ?? BigInt(intent.amount),
-		account: prepared?.account ?? "",
+		account: confirmAccount(route, prepared),
 		payer_type:
 			route.payer !== null &&
 			(route.network.payer.type === "phone" ||

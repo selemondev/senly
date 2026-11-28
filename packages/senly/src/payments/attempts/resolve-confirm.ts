@@ -268,6 +268,11 @@ export const prepareConfirmRoute = (
 	};
 };
 
+export const confirmAccount = (
+	route: PaymentRoute,
+	prepared: PreparedConfirm["prepared"],
+): string => prepared?.account ?? route.network.accounts[0] ?? "";
+
 export const resolveConfirm = async (
 	context: ResolveConfirmContext,
 	input: ResolveConfirmInput,
