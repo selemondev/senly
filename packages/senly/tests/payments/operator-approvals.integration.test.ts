@@ -163,6 +163,28 @@ describe.skipIf(skip !== null)(
 					completed_at: new Date(),
 				},
 			);
+			const receipt = await kit.internalAdapter.createPaymentReceipt({
+				provider: "EVM",
+				network: "base",
+				asset_id: usdc.id,
+				asset_amount: (BigInt(amount) * 10_000n).toString(),
+				provider_transaction_id: txHash,
+				payment_reference: intent.id,
+				amount,
+				currency: Currency.USD,
+				provider_transaction_time: "20261128000000",
+				provider_recorded_at: Math.floor(Date.now() / 1000),
+				receiver_account_id: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+				payer_phone_number: "",
+				payer_is_masked: false,
+				payment_intent_id: intent.id,
+				status: "SETTLED",
+				raw_payload: {},
+			});
+			await kit.internalAdapter.flagSettledPaymentReceiptNeedsReview(
+				receipt.id,
+				"settled_transfer_missing",
+			);
 			await kit.internalAdapter.createTransaction({
 				currency: Currency.USD,
 				customer_id: customer.id,
@@ -176,16 +198,14 @@ describe.skipIf(skip !== null)(
 			return intent;
 		};
 
-		const reverse = (
-			intentId: string,
-			body: { actor: string; provider_reference: string },
-		) =>
+		const reverse = (intentId: string, actor: string) =>
 			settle(
 				// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
 				createExternalReversal(rateLimiters) as DirectEndpoint,
 				{
-					body,
+					body: { actor, note: "Recheck found the transfer missing" },
 					params: { id: intentId },
+					headers: { "idempotency-key": randomUUID() },
 					context,
 					request: new Request("https://merchant.example.com", {
 						method: "POST",
@@ -230,17 +250,14 @@ describe.skipIf(skip !== null)(
 		test("answers a 1,000 USDC reversal with 202 and records nothing until another operator approves it", async () => {
 			const intent = await seedPaidUsdcIntent(100_000);
 
-			const held = await reverse(intent.id, {
-				actor: "ops-wanjiku",
-				provider_reference: "RVS_HIGH",
-			});
+			const held = await reverse(intent.id, "ops-wanjiku");
 
 			expect(held.status).toBe(202);
 			expect(held.body).toMatchObject({
 				object: "operator_approval",
 				action: "payment_intent.external_reversal",
 				status: "pending",
-				reasons: ["high_value"],
+				reasons: ["transfer_missing", "high_value"],
 				requested_by: "ops-wanjiku",
 				amount: 100_000,
 				currency: "USD",
@@ -262,10 +279,7 @@ describe.skipIf(skip !== null)(
 
 		test("refuses approval by the requesting actor before 24 hours and stores timed_self after", async () => {
 			const intent = await seedPaidUsdcIntent(250_000);
-			const held = await reverse(intent.id, {
-				actor: "ops-wanjiku",
-				provider_reference: "RVS_SELF",
-			});
+			const held = await reverse(intent.id, "ops-wanjiku");
 			const approvalId = approvalIdOf(held);
 
 			const early = await approve(approvalId, "ops-wanjiku");
@@ -297,20 +311,16 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
-		test("records a 999.99 USDC reversal immediately with the actor in the audit log", async () => {
+		test("holds a 999.99 USDC reversal for approval with transfer_missing as its only reason", async () => {
 			const intent = await seedPaidUsdcIntent(99_999);
 
-			const recorded = await reverse(intent.id, {
-				actor: "ops-wanjiku",
-				provider_reference: "RVS_LOW",
-			});
+			const held = await reverse(intent.id, "ops-wanjiku");
 
-			expect(recorded.status).toBe(201);
-			expect(await refundCount(intent.id)).toBe(1);
-			const { rows } = await kit.pool.query<{ actor_id: string }>(
-				"select actor_id from audit_logs where object_type = 'refund'",
-			);
-			expect(rows.map((row) => row.actor_id)).toEqual(["ops-wanjiku"]);
+			expect(held).toMatchObject({
+				status: 202,
+				body: { reasons: ["transfer_missing"], requested_by: "ops-wanjiku" },
+			});
+			expect(await refundCount(intent.id)).toBe(0);
 		});
 
 		test.each([["ab"], ["studio:dashboard"], ["x".repeat(65)]])(
@@ -318,9 +328,9 @@ describe.skipIf(skip !== null)(
 			async (actor) => {
 				const intent = await seedPaidUsdcIntent(99_999);
 
-				await expect(
-					reverse(intent.id, { actor, provider_reference: "RVS_ACTOR" }),
-				).rejects.toMatchObject({ statusCode: 400 });
+				await expect(reverse(intent.id, actor)).rejects.toMatchObject({
+					statusCode: 400,
+				});
 				expect(await refundCount(intent.id)).toBe(0);
 			},
 		);

@@ -301,11 +301,18 @@ const executeExternalReversal = async (
 						payload.reversed_at === undefined
 							? undefined
 							: new Date(payload.reversed_at * 1000),
+					reason: payload.reason,
 				},
 				writer,
 			),
 	);
 	if (reversal.created) {
+		const fields: Metadata = {
+			operator_approval_id: approval.id,
+			approval_kind: approvalKind,
+			requested_by: approval.requested_by,
+		};
+		if (payload.note !== undefined) fields.note = payload.note;
 		await internalAdapter.createAuditLog({
 			action: AuditAction.CREATE,
 			actor_type: AuditActor.API,
@@ -316,11 +323,7 @@ const executeExternalReversal = async (
 			api_version: writer.apiVersion,
 			ip_address: writer.ipAddress,
 			user_agent: writer.userAgent,
-			metadata: auditMetadata(writer, {
-				operator_approval_id: approval.id,
-				approval_kind: approvalKind,
-				requested_by: approval.requested_by,
-			}),
+			metadata: auditMetadata(writer, fields),
 		});
 	}
 	return {

@@ -535,6 +535,7 @@ const publishedRefundReason = (
 		case RefundReason.FRAUDULENT:
 		case RefundReason.OTHER:
 		case RefundReason.EXTERNAL_REVERSAL:
+		case RefundReason.TRANSFER_MISSING:
 			return reason;
 		default:
 			return RefundReason.OTHER;

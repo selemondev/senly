@@ -40,6 +40,7 @@ export const OPERATOR_APPROVAL_REASONS = [
 	"high_value",
 	"screening_review",
 	"screening_unavailable",
+	"transfer_missing",
 ] as const;
 
 export const operatorApprovalStatusSchema = z.enum(OPERATOR_APPROVAL_STATUSES);
@@ -52,6 +53,8 @@ export const externalReversalApprovalRequestSchema = z.object({
 		provider_reference: z.string(),
 		amount: z.number().int().positive().optional(),
 		reversed_at: TimestampSchema.nonnegative().optional(),
+		note: z.string().optional(),
+		reason: z.literal("TRANSFER_MISSING").optional(),
 	}),
 });
 

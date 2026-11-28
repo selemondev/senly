@@ -1570,7 +1570,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		idempotency_key?: string;
 		metadata?: Metadata;
 		from_balance?: boolean;
-		external_reversal?: { provider_reference: string; reversed_at: Date };
+		external_reversal?: {
+			provider_reference: string;
+			reversed_at: Date;
+			reason?: "TRANSFER_MISSING";
+		};
 		resolution_correction?: { succeeded_at: Date };
 		recorded?: {
 			destination: string;

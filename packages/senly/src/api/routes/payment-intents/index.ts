@@ -89,6 +89,8 @@ import { validateOperatorActor } from "@/core/payments/operator-actor";
 import {
 	holdForOperatorApproval,
 	operatorApprovalReasons,
+	operatorWriterOf,
+	requestOperatorApproval,
 	reversalAssetAmount,
 } from "@/core/payments/operator-controls";
 import {
@@ -101,6 +103,7 @@ import {
 	withServedPaymentError,
 } from "@/core/payments/provider-errors";
 import { PULLED_RECOVERY_OUTCOMES } from "@/core/payments/pull-sweeper";
+import { refundModeOf } from "@/core/payments/recorded-refund";
 import { foldSettleChecks } from "@/core/payments/settle-check";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import { callbackReceivedAt } from "@/core/providers/daraja/callback-replay";
@@ -123,6 +126,7 @@ import { scheduleAttemptExpireJob } from "@/core/queue/queues/jobs";
 import type {
 	ExternalReversalCreateRequest,
 	OperatorApprovalRequest,
+	OperatorApprovalResponse,
 	PaymentIntentCancelRequest,
 	PaymentIntentConfirmRequest,
 	PaymentIntentCreateRequest,
@@ -2595,13 +2599,20 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 						"to 0. The paid invoice stays PAID. The provider_reference " +
 						"identifies the reversal: sending it again for the same payment " +
 						"intent and amount returns the recorded refund with status 200 and " +
-						"changes nothing.",
+						"changes nothing. On a chain network with recorded refunds, the " +
+						"request is accepted only when the 24-hour recheck found the " +
+						"payment's settled transfer missing from the chain. It needs note " +
+						"and an Idempotency-Key header, takes no provider_reference, and " +
+						"always answers 202 with a pending operator approval. After a " +
+						"second approval Senly records a SUCCEEDED refund with reason " +
+						"TRANSFER_MISSING whose provider_reference is the receipt id, once " +
+						"per receipt.",
 					requestBody: {
 						content: {
 							"application/json": {
 								schema: {
 									type: "object",
-									required: ["actor", "provider_reference"],
+									required: ["actor"],
 									properties: {
 										actor: {
 											type: "string",
@@ -2620,13 +2631,21 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 											type: "string",
 											minLength: 1,
 											maxLength: 255,
-											description: "The M-PESA receipt number of the reversal",
+											description:
+												"The M-PESA receipt number of the reversal. Required except on chain networks, where the missing receipt is the reference.",
 										},
 										reversed_at: {
 											type: "integer",
 											minimum: 0,
 											description:
 												"When Safaricom reversed the payment, in epoch seconds. Defaults to the time of the request.",
+										},
+										note: {
+											type: "string",
+											minLength: 1,
+											maxLength: 1000,
+											description:
+												"Why the reversal is recorded. Required on chain networks; kept on the audit log.",
 										},
 									},
 								},
@@ -2662,7 +2681,7 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 						},
 						"202": {
 							description:
-								"The reversed asset amount is at or above the paid asset's high_value_from, so the reversal is stored as a pending operator approval and nothing is recorded until another operator approves it, or the same operator approves it after 24 hours",
+								"The reversal is stored as a pending operator approval and nothing is recorded until another operator approves it, or the same operator approves it after 24 hours. A chain reversal of a missing transfer always takes this path; any other reversal takes it when the reversed asset amount is at or above the paid asset's high_value_from",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": { schema: operatorApprovalOpenApiSchema },
@@ -2680,6 +2699,7 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 											"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
 											"VALIDATION_ERROR",
 											"OPERATOR_ACTOR_INVALID",
+											"IDEMPOTENCY_KEY_REQUIRED",
 										],
 										{ includeParam: true },
 									),
@@ -2700,7 +2720,7 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"A refund of another payment intent, or one with a different amount, already holds this provider_reference, the amount is above what remains refundable, or the payment intent has nothing left to reverse and an external reversal is recorded on it",
+								"A refund of another payment intent, or one with a different amount, already holds this provider_reference, the amount is above what remains refundable, the payment intent has nothing left to reverse and an external reversal is recorded on it, or a chain payment has no receipt that the recheck found missing",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -2710,6 +2730,8 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 											"REFUND_PROVIDER_REFERENCE_IN_USE",
 											"REFUND_AMOUNT_EXCEEDS_PAYMENT",
 											"PAYMENT_INTENT_ALREADY_REVERSED",
+											"EXTERNAL_REVERSAL_TRANSFER_NOT_MISSING",
+											"PAYMENT_CAPABILITY_UNSUPPORTED",
 										],
 										{
 											context: {
@@ -2748,7 +2770,9 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 				amount,
 				provider_reference,
 				reversed_at,
+				note,
 			} = ctx.body;
+			let claim: { recordId: string; lockToken: number } | null = null;
 
 			try {
 				const actor = validateOperatorActor(rawActor);
@@ -2763,6 +2787,163 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 				}
 
 				const reversalAmount = amount ?? intent.amount;
+				const intentProvider =
+					(await ctx.context.internalAdapter.findPaymentIntentPayer(intent.id))
+						?.provider ?? "DARAJA";
+				const chainPaid =
+					intentProvider !== "DARAJA" ||
+					(
+						await ctx.context.internalAdapter.listPaymentAttemptsForIntent(
+							intent.id,
+						)
+					).some(
+						(attempt) =>
+							attempt.status === "SUCCEEDED" && attempt.network !== "mpesa",
+					);
+				if (chainPaid) {
+					if (
+						refundModeOf(
+							ctx.context.paymentRegistry,
+							intentProvider,
+							intent.test_clock_id ?? null,
+						) !== "recorded"
+					) {
+						throw new ApiError(
+							`Payment intent ${intent.id} was paid on a chain network whose provider does not record refunds`,
+							"PAYMENT_CAPABILITY_UNSUPPORTED",
+							409,
+						);
+					}
+					if (amount !== undefined) {
+						throw new ApiError(
+							"A reversal of a missing chain transfer reverses what is left of the payment and takes no amount",
+							"VALIDATION_ERROR",
+							400,
+							{ param: "amount", location: "body" },
+						);
+					}
+					if (note === undefined) {
+						throw new ApiError(
+							"A reversal of a chain payment needs note",
+							"VALIDATION_ERROR",
+							400,
+							{ param: "note", location: "body" },
+						);
+					}
+					const idempotencyScope = `payment_intent.external_reversal:${intent.id}`;
+					const idempotencyKey = readIdempotencyKey(ctx);
+					if (!idempotencyKey) {
+						throw new IdempotencyKeyRequiredError(idempotencyScope);
+					}
+					const idempotency = await claimIdempotencyRecord(ctx.context, {
+						scope: idempotencyScope,
+						key: idempotencyKey,
+						...idempotencyRequestHashes({
+							payment_intent_id: intent.id,
+							actor,
+							note,
+							amount: amount ?? null,
+							reversed_at: reversed_at ?? null,
+						}),
+					});
+					if (idempotency.kind === "replay") {
+						return ctx.json(
+							replayedBody<OperatorApprovalResponse>(idempotency.response),
+							{ status: idempotency.responseStatus ?? 202 },
+						);
+					}
+					const acquired = {
+						recordId: idempotency.recordId,
+						lockToken: idempotency.lockToken,
+					};
+					claim = acquired;
+
+					const receipt =
+						await ctx.context.internalAdapter.findSettledReceiptForPaymentIntent(
+							intent.id,
+						);
+					if (receipt?.review_reason !== "settled_transfer_missing") {
+						throw new ApiError(
+							`Payment intent ${intent.id} has no settled receipt that the recheck found missing from the chain`,
+							"EXTERNAL_REVERSAL_TRANSFER_NOT_MISSING",
+							409,
+						);
+					}
+					const reversed =
+						await ctx.context.internalAdapter.findRefundByProviderReference(
+							receipt.id,
+						);
+					if (reversed) {
+						throw new ApiError(
+							`Receipt ${receipt.id} is already reversed by refund ${reversed.id}`,
+							"REFUND_PROVIDER_REFERENCE_IN_USE",
+							409,
+							{ refund_id: reversed.id },
+						);
+					}
+
+					const missing: OperatorApprovalRequest = {
+						action: "payment_intent.external_reversal",
+						payload: {
+							provider_reference: receipt.id,
+							note,
+							reason: "TRANSFER_MISSING",
+						},
+					};
+					if (reversed_at !== undefined) {
+						missing.payload.reversed_at = reversed_at;
+					}
+					const reasons = operatorApprovalReasons(
+						await reversalAssetAmount(
+							ctx.context.internalAdapter,
+							ctx.context.paymentRegistry,
+							intent,
+							reversalAmount,
+						),
+					);
+					const pending = await runWithTransaction(
+						ctx.context.adapter,
+						async () => {
+							const requested = await requestOperatorApproval(
+								ctx.context.internalAdapter,
+								ctx.context.adapter,
+								{
+									request: missing,
+									reasons: ["transfer_missing", ...reasons],
+									objectType: "payment_intent",
+									objectId: intent.id,
+									amount: reversalAmount,
+									currency: intent.currency,
+									actor,
+								},
+								operatorWriterOf(ctx),
+							);
+							await completeIdempotencyRecord(ctx.context, {
+								recordId: acquired.recordId,
+								lockToken: acquired.lockToken,
+								responseBody: requested.approval,
+								responseStatus: 202,
+							});
+							return requested;
+						},
+						{ requireTransaction: true },
+					);
+					claim = null;
+					await runPostCommitEffects(ctx, {
+						event: pending.event,
+						scope: "payment_intent.external_reversal.approval_requested",
+					});
+					return ctx.json(pending.approval, { status: 202 });
+				}
+				if (provider_reference === undefined) {
+					throw new ApiError(
+						"An external reversal needs provider_reference",
+						"VALIDATION_ERROR",
+						400,
+						{ param: "provider_reference", location: "body" },
+					);
+				}
+
 				const request: OperatorApprovalRequest = {
 					action: "payment_intent.external_reversal",
 					payload: { provider_reference },
@@ -2884,19 +3065,28 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 					{ status },
 				);
 			} catch (error) {
+				let thrown = error;
+				if (claim) {
+					thrown = await settleIdempotencyFailure(ctx.context, {
+						recordId: claim.recordId,
+						lockToken: claim.lockToken,
+						error,
+						requestId: ctx.context.requestId,
+					});
+				}
 				emitPaymentIntentFailure(ctx, {
 					type: "payment_intent.external_reversal_failed",
 					route: "/payment_intents/:id/external_reversals",
 					startedAt,
-					error,
+					error: thrown,
 					paymentIntentId: id,
 					input: {
 						amount: amount ?? null,
-						provider_reference,
+						provider_reference: provider_reference ?? null,
 						reversed_at: reversed_at ?? null,
 					},
 				});
-				throw error;
+				throw thrown;
 			}
 		},
 	);
