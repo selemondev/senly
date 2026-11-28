@@ -218,7 +218,7 @@ describe.skipIf(skip !== null)(
 					body: {
 						agent_identity_id: identity.id,
 						name: "Tax policy",
-						max_amount: maxAmount,
+						limits: [{ currency: "KES", max_amount: maxAmount }],
 					},
 				}),
 			);
