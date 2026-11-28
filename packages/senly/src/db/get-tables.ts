@@ -5842,6 +5842,82 @@ const getLegacyTables = (): SenlyDBSchema => {
 				],
 			},
 		},
+
+		refundParties: {
+			modelName: "refund_parties",
+			order: 1,
+			fields: {
+				id: {
+					type: "uuid",
+					required: true,
+					input: false,
+					returned: true,
+					fieldName: "id",
+					unique: true,
+					validator: { output: z.uuid() },
+				},
+				refundId: {
+					type: "uuid",
+					required: true,
+					fieldName: "refund_id",
+					references: { model: "refunds", field: "id", onDelete: "restrict" },
+					validator: { input: z.uuid(), output: z.uuid() },
+				},
+				role: {
+					type: "string",
+					required: true,
+					fieldName: "role",
+					validator: { input: z.string().min(1).max(32), output: z.string() },
+				},
+				payerType: {
+					type: "string",
+					required: true,
+					fieldName: "payer_type",
+					validator: { input: z.string().min(1).max(32), output: z.string() },
+				},
+				payerIdentifier: {
+					type: "string",
+					required: true,
+					fieldName: "payer_identifier",
+					validator: { input: z.string().min(1).max(255), output: z.string() },
+				},
+				payerHash: {
+					type: "string",
+					required: false,
+					fieldName: "payer_hash",
+					validator: {
+						input: z.string().max(64).nullable().optional(),
+						output: z.string().nullable(),
+					},
+				},
+				createdAt: {
+					type: "date",
+					required: true,
+					input: false,
+					returned: true,
+					fieldName: "created_at",
+					defaultValue: () => realClock.now(),
+					validator: dateOutputValidator,
+				},
+			},
+			constraints: {
+				indexes: [
+					{
+						name: "refund_parties_refund_idx",
+						fields: ["refundId"],
+					},
+					{
+						name: "refund_parties_refund_role_idx",
+						unique: true,
+						fields: ["refundId", "role"],
+					},
+					{
+						name: "refund_parties_payer_type_idx",
+						fields: ["payerType", "createdAt"],
+					},
+				],
+			},
+		},
 	} satisfies SenlyDBSchema;
 };
 

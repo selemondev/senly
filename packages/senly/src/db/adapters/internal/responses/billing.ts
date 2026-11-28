@@ -623,6 +623,7 @@ export const paymentReceiptResponse = (result: DbPaymentReceipt) => ({
 	account: result.account,
 	payer_type: result.payer_type,
 	payer_identifier: result.payer_identifier,
+	payer_removed_at: toUnix(result.payer_removed_at),
 	occurred_at: toUnix(result.occurred_at)!,
 	settled_at: toUnix(result.settled_at),
 	settled_amount:

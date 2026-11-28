@@ -1,9 +1,46 @@
 import type { AuditAction, AuditActor } from "@senly/shared";
 
+import {
+	normalizeRedactionKey,
+	PAYER_IDENTIFIER_KEYS,
+	REDACTED,
+} from "@/core/api/utils/redaction-keys";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
 import { auditLogResponse } from "@/core/db/adapters/internal/responses/delivery";
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
+
+const redactAuditPayerFields = <T>(node: T): T => {
+	if (Array.isArray(node)) {
+		let changed = false;
+		const next = node.map((item) => {
+			const scrubbed = redactAuditPayerFields(item);
+			if (scrubbed !== item) changed = true;
+			return scrubbed;
+		});
+		// SAFETY: Array.isArray confirms `node` is an array; mapping leaves preserves T.
+		return (changed ? next : node) as T;
+	}
+	if (
+		node !== null &&
+		node !== undefined &&
+		Object.prototype.toString.call(node) === "[object Object]"
+	) {
+		let changed = false;
+		const entries = Object.entries(node).map(([key, value]) => {
+			if (PAYER_IDENTIFIER_KEYS.has(normalizeRedactionKey(key))) {
+				changed = true;
+				return [key, REDACTED] as const;
+			}
+			const scrubbed = redactAuditPayerFields(value);
+			if (scrubbed !== value) changed = true;
+			return [key, scrubbed] as const;
+		});
+		// SAFETY: tag check confirms `node` is a plain object; redacting payer key leaves preserves T.
+		return (changed ? Object.fromEntries(entries) : node) as T;
+	}
+	return node;
+};
 
 type AuditLogsMethodKeys =
 	| "createAuditLog"
@@ -23,11 +60,14 @@ export const createAuditLogsMethods = (
 				actor_id: log.actor_id,
 				object_type: log.object_type,
 				object_id: log.object_id,
-				changes: log.changes,
+				changes:
+					log.changes !== undefined
+						? redactAuditPayerFields(log.changes)
+						: undefined,
 				ip_address: log.ip_address,
 				user_agent: log.user_agent,
 				api_version: log.api_version,
-				metadata: log.metadata ?? {},
+				metadata: redactAuditPayerFields(log.metadata ?? {}),
 			});
 			return auditLogResponse(result);
 		},

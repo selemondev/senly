@@ -1,4 +1,4 @@
-/* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
+/* Generated from Senly schema version 2026-11-26. DO NOT EDIT. */
 /* eslint-disable */
 
 import { sql } from "drizzle-orm";
@@ -42,6 +42,11 @@ export const paymentAttemptSchema: any = pgTable(
 		payerType: varchar("payer_type", { length: 32 }),
 		payerIdentifier: varchar("payer_identifier", { length: 255 }),
 		payerHash: varchar("payer_hash", { length: 64 }),
+		payerRemovedAt: timestamp("payer_removed_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		amount: bigint("amount", { mode: "number" }).notNull(),
 		currency: varchar("currency", { length: 3 }).notNull(),
 		assetId: varchar("asset_id", { length: 128 }).notNull(),
@@ -139,6 +144,11 @@ export const paymentAttemptSchema: any = pgTable(
 		index("payment_attempt_provider_created_at_idx").on(
 			table.provider,
 			table.createdAt,
+		),
+		index("payment_attempt_payer_retention_idx").on(
+			table.payerType,
+			table.payerRemovedAt,
+			table.updatedAt,
 		),
 		uniqueIndex("payment_attempt_provider_reference_idx")
 			.on(table.provider, table.providerReference)
