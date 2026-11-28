@@ -61,6 +61,15 @@
       "import": "./dist/wallets/walletconnect.js",
       "default": "./dist/wallets/walletconnect.js"
     },
+    "./wallets/solana": {
+      "dev-source": {
+        "types": "./src/wallets/solana.ts",
+        "default": "./src/wallets/solana.ts"
+      },
+      "types": "./dist/wallets/solana.d.ts",
+      "import": "./dist/wallets/solana.js",
+      "default": "./dist/wallets/solana.js"
+    },
     "./styles.css": {
       "dev-source": "./src/styles.css",
       "default": "./dist/styles.css"
@@ -97,11 +106,31 @@
     "typescript": "7.0.2"
   },
   "peerDependencies": {
+    "@solana-mobile/wallet-standard-mobile": "^0.7.1",
+    "@solana-program/token": "^0.18.0",
+    "@solana/kit": "^8.6.0",
+    "@solana/wallet-standard-features": "^1.5.0",
+    "@wallet-standard/app": "^1.1.1",
     "@walletconnect/universal-provider": "^2.26.0",
     "react": ">=18.2.0",
     "viem": "^2.58.0"
   },
   "peerDependenciesMeta": {
+    "@solana-mobile/wallet-standard-mobile": {
+      "optional": true
+    },
+    "@solana-program/token": {
+      "optional": true
+    },
+    "@solana/kit": {
+      "optional": true
+    },
+    "@solana/wallet-standard-features": {
+      "optional": true
+    },
+    "@wallet-standard/app": {
+      "optional": true
+    },
     "@walletconnect/universal-provider": {
       "optional": true
     },
