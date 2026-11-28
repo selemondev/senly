@@ -7,6 +7,7 @@ import type {
 	LookupInput,
 	LookupResult,
 	NetworkCheck,
+	NetworkCheckInput,
 	ObservedTransfer,
 	ObservePort,
 	ObserveStream,
@@ -98,10 +99,11 @@ export const foldSourceChecks = (
 			holdSettlement,
 		};
 	}
-	if (hasInconclusive) {
+	const unanswered = results.find((result) => result.status === "inconclusive");
+	if (hasInconclusive || unanswered !== undefined) {
 		return {
 			outcome: "inconclusive",
-			code: "PROVIDER_UNAVAILABLE",
+			code: unanswered?.code ?? "PROVIDER_UNAVAILABLE",
 			results,
 			latestTime,
 			holdSettlement,
@@ -771,7 +773,7 @@ export const createChainAdapter = (
 	};
 
 	const check = async (
-		checkInput: { network: string },
+		checkInput: NetworkCheckInput,
 		signal: AbortSignal,
 	): Promise<NetworkCheck> => {
 		const configured = byId.get(checkInput.network);
@@ -788,7 +790,14 @@ export const createChainAdapter = (
 			configured,
 			signal,
 			(source) =>
-				family.check({ network: configured.network.id, source }, signal),
+				family.check(
+					{
+						network: configured.network.id,
+						source,
+						doctor: checkInput.doctor === true,
+					},
+					signal,
+				),
 		);
 		return foldSourceChecks(runs);
 	};
