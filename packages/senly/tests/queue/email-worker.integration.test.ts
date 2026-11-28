@@ -2,7 +2,6 @@ import { EmailDeliveryError } from "@senly/email";
 import type { EmailAdapter, SendParams } from "@senly/email";
 import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
 import type { LogDrainRecord } from "@senly/logger";
-import { EmailDeliveryStatus } from "@senly/shared";
 import type { Job } from "bullmq";
 import {
 	afterAll,
@@ -210,35 +209,30 @@ describe.skipIf(redisUnavailableReason() !== null)(
 			expect(sent).toHaveLength(1);
 		});
 
-		test("retries an unknown email type and records one failed delivery once retries run out", async () => {
+		test("fails an unknown email type on its first attempt without sending or recording a delivery", async () => {
 			const job = await queues.email?.add(
 				"email",
 				Object.assign({ ...INVOICE_PAID }, { type: "invoice.newer_type" }),
 				{ attempts: 2, backoff: { type: "fixed", delay: 50 } },
 			);
+			const message = `Unknown ${queues.email?.name} job type: invoice.newer_type`;
 
-			expect(await settle(job ?? null)).toBe("delayed");
-			expect(createEmailDelivery).not.toHaveBeenCalled();
-			await vi.waitFor(
-				async () => {
-					expect(await job?.getState()).toBe("failed");
-				},
-				{ timeout: 15_000, interval: 50 },
-			);
+			expect(await settle(job ?? null)).toBe("failed");
+			await flushRuntimeLogs();
 
+			const failed = await queues.email?.getJob(job?.id ?? "");
+			expect(failed?.attemptsMade).toBe(1);
+			expect(failed?.failedReason).toBe(message);
 			expect(sent).toHaveLength(0);
-			expect(createEmailDelivery).toHaveBeenCalledExactlyOnceWith({
-				customer_id: "01a1c1d5-0000-7000-8000-000000000001",
-				type: "invoice.newer_type",
-				recipient: "wanjiku@example.com",
-				provider: null,
-				provider_message_id: null,
-				status: EmailDeliveryStatus.FAILED,
-				error: "Unknown email type: invoice.newer_type",
-				test_clock_id: null,
-				data: null,
-				clock_time: null,
+			expect(createEmailDelivery).not.toHaveBeenCalled();
+			const lines = logged.filter((record) => {
+				const event = JSON.stringify(record.event);
+				return (
+					event.includes(message) &&
+					event.includes('"job_type":"invoice.newer_type"')
+				);
 			});
+			expect(lines).toHaveLength(1);
 		});
 	},
 );
