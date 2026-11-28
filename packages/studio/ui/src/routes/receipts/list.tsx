@@ -55,6 +55,7 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
+import { receiptAssetAmount } from "./format";
 import {
 	RECEIPT_MATCH_LABELS,
 	RECEIPT_MATCH_REASON_LABELS,
@@ -125,7 +126,7 @@ const SCREENING_TONES = {
 	unknown: "neutral",
 } as const;
 
-const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
+export const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 	idColumn((receipt) => receipt.id),
 	{
 		id: "receiptNumber",
@@ -187,18 +188,16 @@ const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 	{
 		id: "assetAmount",
 		header: "Asset amount",
-		kind: "text",
+		kind: "money",
 		priority: 2,
-		cell: (receipt) =>
-			receipt.assetAmount === null ? (
+		cell: (receipt) => {
+			const amount = receiptAssetAmount(receipt);
+			return amount === null ? (
 				<EmptyCell />
 			) : (
-				<span translate="no">
-					{receipt.assetId === null
-						? receipt.assetAmount
-						: `${receipt.assetAmount} ${receipt.assetId}`}
-				</span>
-			),
+				<span translate="no">{amount}</span>
+			);
+		},
 	},
 	{
 		id: "reviewReason",
