@@ -6,6 +6,7 @@ import {
 	canTransitionProviderRequest,
 	ProviderRequestStatus,
 	transitionProviderRequest,
+	x402PaymentLifecycle,
 } from "@senly/machines";
 import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { payoutLifecycle } from "@senly/machines/payout/payout.transition.machine";
@@ -79,6 +80,7 @@ import { ingestObservedTransfers } from "@/core/payments/inbound/observed-transf
 import { ledgerNetwork } from "@/core/payments/ledger-network";
 import {
 	amountMatchKey,
+	authorizationMatchKey,
 	isAuthorizationMatchKey,
 } from "@/core/payments/match-keys";
 import {
@@ -126,6 +128,11 @@ import {
 	X402_CHECK_TIMEOUT_MS,
 	X402_HEALTH_PROVIDER,
 } from "@/core/payments/x402/network-health";
+import { isRemovedX402Payer } from "@/core/payments/x402/payment-keys";
+import {
+	voidX402Payment,
+	X402_MAX_VALIDITY_MS,
+} from "@/core/payments/x402/protect";
 import { emitPayoutLifecycle } from "@/core/payouts/lifecycle";
 import { returnPayoutBalance } from "@/core/payouts/payout-balance";
 import { applyPayoutCheckOutcome } from "@/core/payouts/result";
@@ -842,6 +849,78 @@ const loseDroppedX402Delivery = (
 		},
 		{ requireTransaction: true },
 	);
+
+const voidLapsedX402Payment = async (
+	deps: NeutralJobDependencies,
+	adapter: PaymentProviderAdapter,
+	attempt: PaymentAttemptRecord,
+): Promise<"voided" | "kept" | "unavailable"> => {
+	const payment = await deps.internalAdapter.findX402PaymentByAttempt(
+		attempt.id,
+	);
+	const port = adapter.authorization;
+	const realNow = realClock.now().getTime();
+	if (
+		payment === null ||
+		port === undefined ||
+		(payment.claimed_until !== null &&
+			payment.claimed_until.getTime() > realNow) ||
+		!x402PaymentLifecycle.can(payment.status, { type: "VOID" }) ||
+		isRemovedX402Payer(payment.payer) ||
+		payment.created_at.getTime() + X402_MAX_VALIDITY_MS > realNow
+	) {
+		return "kept";
+	}
+	const authorization = {
+		assetId: payment.asset_id,
+		payer: payment.payer,
+		nonce: payment.nonce,
+	};
+	const [seen] = await getAdapterOperations(deps.adapter).findMany(
+		"payment_receipts",
+		[
+			{ field: "provider", value: attempt.provider },
+			{
+				field: "payment_reference",
+				value: authorizationMatchKey(authorization),
+			},
+			{ field: "status", value: ["IGNORED", "DROPPED"], operator: "not_in" },
+		],
+		{ limit: 1 },
+	);
+	if (seen !== undefined) return "kept";
+	let used: boolean;
+	try {
+		used = await port.used(
+			{ network: payment.network, ...authorization },
+			AbortSignal.timeout(X402_CHECK_TIMEOUT_MS),
+		);
+	} catch (error) {
+		deps.context.logger.warn("x402 authorization state could not be read", {
+			domain: "payment",
+			action: "x402.authorization_state_unavailable",
+			outcome: "failed",
+			details: {
+				x402_payment_id: payment.id,
+				network: payment.network,
+				error: error instanceof Error ? error.name : "unknown",
+			},
+		});
+		return "unavailable";
+	}
+	if (used) return "kept";
+	const voided = await voidX402Payment(
+		{
+			...deps.context,
+			adapter: deps.adapter,
+			internalAdapter: deps.internalAdapter,
+		},
+		payment,
+		payment.claimed_until,
+		{},
+	);
+	return voided === null ? "kept" : "voided";
+};
 
 const attemptHoldUntil = (attempt: PaymentAttemptRecord): Date | null =>
 	attempt.watch_until !== null &&
@@ -2380,6 +2459,23 @@ export const handleAttemptExpire = async (
 			currentTime.getTime() + matchKeyQuarantineMs(owner.network),
 		);
 		const isLiveAtStart = isLivePaymentAttempt(attempt);
+		if (
+			isLiveAtStart &&
+			(await voidLapsedX402Payment(deps, owner.adapter, attempt)) ===
+				"unavailable"
+		) {
+			if (job) {
+				await job.moveToDelayed(
+					realClock.now().getTime() + UNAVAILABLE_CHECK_RETRY_MS,
+					token,
+				);
+				throw delayedError();
+			}
+			return {
+				status: "delayed_for_authorization" as const,
+				attemptId: attempt.id,
+			};
+		}
 		if (isLiveAtStart) {
 			const hasHeld =
 				initialHeldReceipts.length > 0 ||

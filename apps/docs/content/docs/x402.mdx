@@ -51,6 +51,14 @@ If the transfer is not seen in time, the route answers 503 `X402_SETTLEMENT_UNCO
 
 A payment that Senly already recorded skips the window check, even after its `validBefore`. If it was already sent to `/settle`, Senly first looks up its transaction and answers 503 again until the transfer is seen, so the handler does not run for an unconfirmed payment. A delivered payment answers 409 `X402_PAYMENT_ALREADY_USED`.
 
+### Payments that never settle
+
+A payment can stay unsettled. When `/settle` does not answer, Senly has no transaction to look up, and every retry answers 503 with reason `no_transaction`. When `/settle` answers with a transaction that never lands, every retry answers 503 with reason `not_detected`. When the handler fails and the agent never retries, `/settle` never runs.
+
+The payment's attempt expires after its `validBefore`. At that point Senly reads the token contract's `authorizationState` for the payer and nonce. If the authorization was never used and Senly holds no transfer bound by it, Senly voids the payment: the payment becomes `VOIDED`, its attempt `FAILED` and its payment intent `CANCELED`, and `payment_intent.canceled` is written once. A retry with the same payment then answers 409 `X402_PAYMENT_ALREADY_USED`, and the agent signs a new payment. A payment that `/settle` rejects is voided the same way.
+
+A payment whose authorization was used, or whose transfer Senly has seen, is never voided. A payment that a request holds with a live claim is never voided either; a claim that lapsed, for example after a crash, no longer protects it. If the contract cannot be read, the expiry tries again 60 seconds later.
+
 ## Time budget
 
 The handler has until the earlier of these two times:
@@ -108,6 +116,6 @@ When the attempt of a `DELIVERED` payment expires because its transfer dropped b
 | `X402_PAYMENT_REQUIRED`       | 402    | The request has no payment.                                                |
 | `X402_PAYMENT_INVALID`        | 400    | The payment does not match the price, or its window is wrong.              |
 | `X402_PAYMENT_REJECTED`       | 402    | The facilitator's `/verify` or `/settle` refused the payment.              |
-| `X402_PAYMENT_ALREADY_USED`   | 409    | The payment was delivered, or it belongs to another request.               |
+| `X402_PAYMENT_ALREADY_USED`   | 409    | The payment was delivered or voided, or it belongs to another request.     |
 | `X402_SETTLEMENT_UNCONFIRMED` | 503    | The transfer was not seen in time, or another request holds the payment.   |
 | `X402_PRICE_NOT_SUPPORTED`    | 400    | The price is recurring, tiered or taxed, or outside USD 0.01 to USD 10.00. |
