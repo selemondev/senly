@@ -3766,7 +3766,7 @@ export const handleRefundSend = async (
 			);
 			if (!asset) return { status: "unsupported" as const };
 
-			const settledReceiptTxId = await resolveSettledReceiptIdForRefund(
+			let settledReceiptTxId = await resolveSettledReceiptIdForRefund(
 				internalAdapter,
 				refund.payment_intent_id,
 				latestAttempt,
@@ -3778,15 +3778,23 @@ export const handleRefundSend = async (
 				.object({ awaiting_receipt: z.boolean().optional() })
 				.safeParse(existingRefundMetadata).data?.awaiting_receipt;
 			if (settledReceiptTxId === null) {
-				if (awaitingReceipt !== true) {
-					await internalAdapter.updateRefund(refund.id, {
-						provider_metadata: {
-							...existingRefundMetadata,
-							awaiting_receipt: true,
-						},
-					});
+				if (awaitingReceipt === true) {
+					return { status: "awaiting_receipt" as const, refundId: refund.id };
 				}
-				return { status: "awaiting_receipt" as const, refundId: refund.id };
+				await internalAdapter.updateRefund(refund.id, {
+					provider_metadata: {
+						...existingRefundMetadata,
+						awaiting_receipt: true,
+					},
+				});
+				settledReceiptTxId = await resolveSettledReceiptIdForRefund(
+					internalAdapter,
+					refund.payment_intent_id,
+					latestAttempt,
+				);
+				if (settledReceiptTxId === null) {
+					return { status: "awaiting_receipt" as const, refundId: refund.id };
+				}
 			}
 
 			const sendTime = now();
@@ -3808,10 +3816,16 @@ export const handleRefundSend = async (
 						type: "SEND",
 					});
 					if (nextStatus === null) return null;
-					await internalAdapter.updateRefund(refund.id, {
+					const { awaiting_receipt: wasAwaitingReceipt, ...lockedMetadata } =
+						rawPayloadSchema.parse(locked.provider_metadata);
+					const sendUpdate: Parameters<InternalAdapter["updateRefund"]>[1] = {
 						send_status: nextStatus,
 						sent_at: sendTime,
-					});
+					};
+					if (wasAwaitingReceipt !== undefined) {
+						sendUpdate.provider_metadata = lockedMetadata;
+					}
+					await internalAdapter.updateRefund(refund.id, sendUpdate);
 					return lockedState;
 				},
 				{ requireTransaction: true },
