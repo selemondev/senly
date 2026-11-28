@@ -86,9 +86,22 @@ const makeRefundAdapter = (testClockId: string | null) => {
 		findPaymentIntentById: async () => ({
 			id: "pi_1",
 			amount: 100,
-			provider_transaction_id: "SIM0000001",
 			test_clock_id: testClockId,
 		}),
+		findPaymentIntentPayer: async () => null,
+		findLatestPaymentAttempts: async () =>
+			new Map([
+				[
+					"pi_1",
+					{
+						provider: "DARAJA",
+						flow: "PUSH_PROMPT",
+						provider_reference: "ws_CO_1",
+						raw: { provider_receipt_number: "SIM0000001" },
+						last_error: null,
+					},
+				],
+			]),
 		findTestClockById: async () => ({
 			id: CLOCK_ID,
 			frozen_time: 1_893_456_000,
