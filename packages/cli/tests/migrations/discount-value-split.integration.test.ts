@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { and, check, column, defineTable, or } from "@senly/schema";
-import type { TableIR } from "@senly/schema/engine";
+import type { ColumnIR, TableIR } from "@senly/schema/engine";
 import { buildSchema } from "@senly/schema/engine";
 import { CollectionMethod, Currency, TaxBehavior } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -25,6 +25,7 @@ import { integrationUnavailableReason } from "@/test-support/mysql-harness";
 import { PRO_PLAN_KES_SAVE10_VECTOR } from "@/test-support/pricing-order-vectors";
 
 import { runPendingSteps } from "../../src/migrations/run-steps";
+import { currencyColumns } from "../../src/migrations/steps/2026-11-24-07-currency-columns";
 import { discountValueSplit } from "../../src/migrations/steps/2026-11-26-01-discount-value-split";
 
 const NEW_TABLES = new Set([
@@ -38,6 +39,20 @@ const NEW_DISCOUNT_CHECKS = new Set([
 	"discounts_value_by_type_check",
 	"discounts_currency_required_for_amounts_check",
 ]);
+const RELEASED_KES_ONLY = new Set([
+	"prices",
+	"price_tiers",
+	"invoices",
+	"invoice_line_items",
+	"discount_redemptions",
+]);
+
+const releasedCurrency: ColumnIR = defineTable("before", {
+	currency: column
+		.enum("currency", ["KES"] as const, { enumName: "currency_type" })
+		.default("KES")
+		.notNull(),
+}).columns.currency;
 
 const current = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION).tables;
 
@@ -82,6 +97,25 @@ const releasedDiscounts = (table: TableIR): TableIR => {
 	};
 };
 
+const releasedKesOnly = (table: TableIR): TableIR => ({
+	...table,
+	columns: Object.fromEntries(
+		Object.entries(table.columns).map(([field, entry]) => [
+			field,
+			entry.name === "currency" ? releasedCurrency : entry,
+		]),
+	),
+	checks: table.checks.filter(
+		({ name }) => name !== `${table.name}_currency_check`,
+	),
+});
+
+const released = (table: TableIR): TableIR => {
+	if (table.name === "discounts") return releasedDiscounts(table);
+	if (RELEASED_KES_ONLY.has(table.name)) return releasedKesOnly(table);
+	return table;
+};
+
 const releasedSchema = buildSchema({
 	schemaVersion: SENLY_TABLES_VERSION,
 	tables: Object.fromEntries(
@@ -89,8 +123,7 @@ const releasedSchema = buildSchema({
 			.filter(([, builder]) => !NEW_TABLES.has(builder.name))
 			.map(([key, builder]) => {
 				if (!("$ir" in builder)) return [key, builder];
-				const ir = builder.$ir();
-				return [key, ir.name === "discounts" ? releasedDiscounts(ir) : ir];
+				return [key, released(builder.$ir())];
 			}),
 	),
 	plugins: [],
@@ -106,7 +139,47 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			percentCapped: randomUUID(),
 			percentFractional: randomUUID(),
 			fixedKes500: randomUUID(),
+			customer: randomUUID(),
+			product: randomUUID(),
+			price: randomUUID(),
+			invoice: randomUUID(),
 		};
+		const releasedMoneyRows = (
+			currency: string,
+		): Parameters<MigratedDatabase["insert"]>[] => [
+			[
+				"prices",
+				{
+					id: randomUUID(),
+					product_id: ids.product,
+					unit_amount: 1_500,
+					currency,
+				},
+			],
+			["price_tiers", { price_id: ids.price, unit_amount: 1_500, currency }],
+			["invoices", { id: randomUUID(), customer_id: ids.customer, currency }],
+			[
+				"invoice_line_items",
+				{
+					invoice_id: ids.invoice,
+					description: "Pro plan",
+					quantity: 1,
+					unit_amount: 1_500,
+					amount: 1_500,
+					currency,
+				},
+			],
+			[
+				"discount_redemptions",
+				{
+					id: randomUUID(),
+					discount_id: ids.fixedKes500,
+					customer_id: ids.customer,
+					discount_amount: 1_500,
+					currency,
+				},
+			],
+		];
 
 		beforeAll(async () => {
 			db = await startMigratedDatabase(engine, releasedSchema);
@@ -178,6 +251,48 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		afterAll(async () => {
 			await db?.teardown();
 		}, 60_000);
+
+		it("refuses USD on every released price, tier, invoice and redemption, so a fixed-amount discount could only move KES", async () => {
+			const parents: Parameters<MigratedDatabase["insert"]>[] = [
+				[
+					"customers",
+					{
+						id: ids.customer,
+						first_name: "Amina",
+						email: `${ids.customer}@example.com`,
+					},
+				],
+				["products", { id: ids.product, name: "Pro", normalized_name: "pro" }],
+				[
+					"prices",
+					{ id: ids.price, product_id: ids.product, unit_amount: 150_000 },
+				],
+				["invoices", { id: ids.invoice, customer_id: ids.customer }],
+			];
+			for (const [table, row] of parents) await db.insert(table, row);
+
+			for (const [table, row] of releasedMoneyRows(Currency.USD)) {
+				expect((await refusalOf(db.insert(table, row))).text, table).toMatch(
+					/currency/,
+				);
+			}
+			for (const [table, row] of releasedMoneyRows(Currency.KES)) {
+				await db.insert(table, row);
+			}
+
+			expect(
+				await runPendingSteps(
+					{
+						query: db.query,
+						dialect,
+						steps: [currencyColumns],
+						schemaTables: new Set(currencyColumns.tables),
+						rerun: "npx @senly/cli migrate",
+					},
+					"before_diff",
+				),
+			).toEqual([currencyColumns.id]);
+		}, 120_000);
 
 		it("survives a kill after each statement, backfills by type and serves identical discount reads", async () => {
 			const statements = discountValueSplit.statements(dialect, null);
