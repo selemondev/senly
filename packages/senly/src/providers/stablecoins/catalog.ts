@@ -1,8 +1,27 @@
-import type { CatalogNetwork, CatalogVariable } from "@/core/providers/types";
+import type {
+	CatalogNetwork,
+	CatalogPeer,
+	CatalogVariable,
+} from "@/core/providers/types";
 
 import { canonicalEvmAddress } from "./evm/address";
 import { evmNetworkVariables, validateEvmNetwork } from "./evm/settings";
 import { EVM_NETWORKS } from "./registry";
+
+export const SOLANA_CATALOG_PEERS: readonly CatalogPeer[] = Object.freeze([
+	{
+		name: "@solana/kit",
+		range: "^8.6.0",
+		purpose: "Solana stablecoin payments",
+		load: () => import("@solana/kit"),
+	},
+	{
+		name: "@solana-program/token",
+		range: "^0.18.0",
+		purpose: "Solana stablecoin payments",
+		load: () => import("@solana-program/token"),
+	},
+]);
 
 export const EVM_CATALOG_VARIABLES: readonly CatalogVariable[] = Object.freeze(
 	EVM_NETWORKS.flatMap((network) => {

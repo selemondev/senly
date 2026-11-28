@@ -141,7 +141,10 @@ const toProviderNetwork = (
 	expectedWaitSeconds: { ...configured.network.expected_wait_seconds },
 	explorerName: configured.network.explorer_name,
 	explorerTxTemplate: configured.network.explorer_tx_template || null,
-	chainId: String(configured.network.chainId),
+	chainId:
+		configured.network.family === "evm"
+			? String(configured.network.chainId)
+			: null,
 	feeAsset: configured.network.fee_asset,
 	paymentUriVerified: configured.network.payment_uri_verified,
 	flow: "PAYER_TRANSFER",

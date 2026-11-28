@@ -10,7 +10,7 @@ import {
 	type RegistryPin,
 } from "./registry-evidence";
 
-export const FAMILIES = ["evm"] as const;
+export const FAMILIES = ["evm", "solana"] as const;
 
 export type StablecoinFamily = (typeof FAMILIES)[number];
 
@@ -33,12 +33,10 @@ export interface StablecoinRegistryAsset extends RegistryPin {
 	readonly reserveOffset: boolean;
 }
 
-export interface StablecoinRegistryNetwork extends RegistryPin {
+interface StablecoinRegistryNetworkBase extends RegistryPin {
 	readonly id: string;
 	readonly slug: string;
 	readonly name: string;
-	readonly family: StablecoinFamily;
-	readonly chainId: number;
 	readonly testnet: boolean;
 	readonly local?: boolean;
 	readonly fee_asset: string;
@@ -56,6 +54,20 @@ export interface StablecoinRegistryNetwork extends RegistryPin {
 	readonly window: PayerTransferWindow;
 	readonly assets: readonly StablecoinRegistryAsset[];
 }
+
+export interface EvmRegistryNetwork extends StablecoinRegistryNetworkBase {
+	readonly family: "evm";
+	readonly chainId: number;
+}
+
+export interface SolanaRegistryNetwork extends StablecoinRegistryNetworkBase {
+	readonly family: "solana";
+	readonly genesisHash: string;
+}
+
+export type StablecoinRegistryNetwork =
+	| EvmRegistryNetwork
+	| SolanaRegistryNetwork;
 
 export const STABLECOIN_REQUEST_BUDGET: RequestBudget = Object.freeze({
 	requestsPerSecond: 5,
@@ -110,7 +122,7 @@ const evmAsset = (
 
 const evmNetwork = (
 	spec: Omit<
-		StablecoinRegistryNetwork,
+		EvmRegistryNetwork,
 		| "family"
 		| "request_budget"
 		| "payment_uri_verified"
@@ -127,7 +139,7 @@ const evmNetwork = (
 			readonly address: string;
 		}[];
 	},
-): StablecoinRegistryNetwork => {
+): EvmRegistryNetwork => {
 	const pin = evmNetworkEvidence(spec.id);
 	if (pin === undefined) {
 		throw new Error(`Missing registry evidence for network ${spec.id}`);
@@ -158,273 +170,271 @@ const evmNetwork = (
 	});
 };
 
-export const EVM_NETWORKS: readonly StablecoinRegistryNetwork[] = Object.freeze(
-	[
-		evmNetwork({
-			id: "ethereum",
-			slug: "ethereum",
-			name: "Ethereum",
-			chainId: 1,
-			testnet: false,
-			fee_asset: "ETH",
-			expected_wait_seconds: { min: 780, max: 960 },
-			explorer_name: "Etherscan",
-			explorer_tx_template: "https://etherscan.io/tx/{tx}",
-			public_rpc_hosts: [
-				"eth.llamarpc.com",
-				"ethereum-rpc.publicnode.com",
-				"rpc.ankr.com",
-				"cloudflare-eth.com",
-				"rpc.flashbots.net",
-				"1rpc.io",
-				"eth.drpc.org",
-				"eth.merkle.io",
-			],
-			contracts: [
-				{
-					symbol: "USDC",
-					address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-				},
-				{
-					symbol: "USDT",
-					address: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-				},
-			],
-		}),
-		evmNetwork({
-			id: "base",
-			slug: "base",
-			name: "Base",
-			chainId: 8453,
-			testnet: false,
-			fee_asset: "ETH",
-			expected_wait_seconds: { min: 60, max: 960 },
-			explorer_name: "Basescan",
-			explorer_tx_template: "https://basescan.org/tx/{tx}",
-			public_rpc_hosts: [
-				"mainnet.base.org",
-				"base-rpc.publicnode.com",
-				"base.llamarpc.com",
-				"rpc.ankr.com",
-				"1rpc.io",
-				"base.drpc.org",
-				"base.meowrpc.com",
-			],
-			contracts: [
-				{
-					symbol: "USDC",
-					address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-				},
-			],
-		}),
-		evmNetwork({
-			id: "arbitrum",
-			slug: "arbitrum",
-			name: "Arbitrum",
-			chainId: 42161,
-			testnet: false,
-			fee_asset: "ETH",
-			expected_wait_seconds: { min: 60, max: 960 },
-			explorer_name: "Arbiscan",
-			explorer_tx_template: "https://arbiscan.io/tx/{tx}",
-			public_rpc_hosts: [
-				"arb1.arbitrum.io",
-				"arbitrum-one-rpc.publicnode.com",
-				"arbitrum.llamarpc.com",
-				"rpc.ankr.com",
-				"1rpc.io",
-				"arbitrum.drpc.org",
-			],
-			contracts: [
-				{
-					symbol: "USDC",
-					address: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-				},
-			],
-		}),
-		evmNetwork({
-			id: "optimism",
-			slug: "optimism",
-			name: "Optimism",
-			chainId: 10,
-			testnet: false,
-			fee_asset: "ETH",
-			expected_wait_seconds: { min: 60, max: 960 },
-			explorer_name: "OP Mainnet Etherscan",
-			explorer_tx_template: "https://optimistic.etherscan.io/tx/{tx}",
-			public_rpc_hosts: [
-				"mainnet.optimism.io",
-				"optimism-rpc.publicnode.com",
-				"optimism.llamarpc.com",
-				"rpc.ankr.com",
-				"1rpc.io",
-				"optimism.drpc.org",
-			],
-			contracts: [
-				{
-					symbol: "USDC",
-					address: "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
-				},
-			],
-		}),
-		evmNetwork({
-			id: "polygon",
-			slug: "polygon",
-			name: "Polygon",
-			chainId: 137,
-			testnet: false,
-			fee_asset: "POL",
-			expected_wait_seconds: { min: 60, max: 300 },
-			explorer_name: "Polygonscan",
-			explorer_tx_template: "https://polygonscan.com/tx/{tx}",
-			public_rpc_hosts: [
-				"polygon-rpc.com",
-				"polygon-bor-rpc.publicnode.com",
-				"polygon.llamarpc.com",
-				"rpc.ankr.com",
-				"1rpc.io",
-				"polygon.drpc.org",
-			],
-			contracts: [
-				{
-					symbol: "USDC",
-					address: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
-				},
-			],
-		}),
-		evmNetwork({
-			id: "ethereum-sepolia",
-			slug: "sepolia",
-			name: "Ethereum Sepolia",
-			chainId: 11155111,
-			testnet: true,
-			fee_asset: "ETH",
-			expected_wait_seconds: { min: 780, max: 960 },
-			explorer_name: "Sepolia Etherscan",
-			explorer_tx_template: "https://sepolia.etherscan.io/tx/{tx}",
-			public_rpc_hosts: [
-				"rpc.sepolia.org",
-				"ethereum-sepolia-rpc.publicnode.com",
-				"rpc.ankr.com",
-				"1rpc.io",
-			],
-			contracts: [
-				{
-					symbol: "USDC",
-					address: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
-				},
-			],
-		}),
-		evmNetwork({
-			id: "base-sepolia",
-			slug: "base_sepolia",
-			name: "Base Sepolia",
-			chainId: 84532,
-			testnet: true,
-			fee_asset: "ETH",
-			expected_wait_seconds: { min: 60, max: 960 },
-			explorer_name: "Base Sepolia Basescan",
-			explorer_tx_template: "https://sepolia.basescan.org/tx/{tx}",
-			public_rpc_hosts: [
-				"sepolia.base.org",
-				"base-sepolia-rpc.publicnode.com",
-				"rpc.ankr.com",
-			],
-			contracts: [
-				{
-					symbol: "USDC",
-					address: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
-				},
-			],
-		}),
-		evmNetwork({
-			id: "arbitrum-sepolia",
-			slug: "arbitrum_sepolia",
-			name: "Arbitrum Sepolia",
-			chainId: 421614,
-			testnet: true,
-			fee_asset: "ETH",
-			expected_wait_seconds: { min: 60, max: 960 },
-			explorer_name: "Arbitrum Sepolia Arbiscan",
-			explorer_tx_template: "https://sepolia.arbiscan.io/tx/{tx}",
-			public_rpc_hosts: [
-				"sepolia-rollup.arbitrum.io",
-				"arbitrum-sepolia-rpc.publicnode.com",
-				"rpc.ankr.com",
-			],
-			contracts: [
-				{
-					symbol: "USDC",
-					address: "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d",
-				},
-			],
-		}),
-		evmNetwork({
-			id: "optimism-sepolia",
-			slug: "optimism_sepolia",
-			name: "Optimism Sepolia",
-			chainId: 11155420,
-			testnet: true,
-			fee_asset: "ETH",
-			expected_wait_seconds: { min: 60, max: 960 },
-			explorer_name: "OP Sepolia Etherscan",
-			explorer_tx_template: "https://sepolia-optimism.etherscan.io/tx/{tx}",
-			public_rpc_hosts: [
-				"sepolia.optimism.io",
-				"optimism-sepolia-rpc.publicnode.com",
-				"rpc.ankr.com",
-			],
-			contracts: [
-				{
-					symbol: "USDC",
-					address: "0x5fd84259d66Cd46123540766Be93DFE6D43130D7",
-				},
-			],
-		}),
-		evmNetwork({
-			id: "polygon-amoy",
-			slug: "polygon_amoy",
-			name: "Polygon Amoy",
-			chainId: 80002,
-			testnet: true,
-			fee_asset: "POL",
-			expected_wait_seconds: { min: 60, max: 300 },
-			explorer_name: "Amoy Polygonscan",
-			explorer_tx_template: "https://amoy.polygonscan.com/tx/{tx}",
-			public_rpc_hosts: [
-				"rpc-amoy.polygon.technology",
-				"polygon-amoy-bor-rpc.publicnode.com",
-				"rpc.ankr.com",
-			],
-			contracts: [
-				{
-					symbol: "USDC",
-					address: "0x41E94Eb019C0762f9Bfcf9Fb1E58725BfB0e7582",
-				},
-			],
-		}),
-		// Local Anvil nodes mine on demand, so local rows skip the latest-block stall check.
-		evmNetwork({
-			id: EVM_LOCAL_NETWORK_ID,
-			slug: EVM_LOCAL_NETWORK_SLUG,
-			name: "Local EVM",
-			chainId: EVM_LOCAL_CHAIN_ID,
-			testnet: true,
-			local: true,
-			fee_asset: "ETH",
-			expected_wait_seconds: { min: 1, max: 5 },
-			explorer_name: "Local EVM",
-			explorer_tx_template: "",
-			public_rpc_hosts: [],
-			contracts: [
-				{
-					symbol: "USDC",
-					address: EVM_LOCAL_USDC_ADDRESS,
-				},
-			],
-		}),
-	],
-);
+export const EVM_NETWORKS: readonly EvmRegistryNetwork[] = Object.freeze([
+	evmNetwork({
+		id: "ethereum",
+		slug: "ethereum",
+		name: "Ethereum",
+		chainId: 1,
+		testnet: false,
+		fee_asset: "ETH",
+		expected_wait_seconds: { min: 780, max: 960 },
+		explorer_name: "Etherscan",
+		explorer_tx_template: "https://etherscan.io/tx/{tx}",
+		public_rpc_hosts: [
+			"eth.llamarpc.com",
+			"ethereum-rpc.publicnode.com",
+			"rpc.ankr.com",
+			"cloudflare-eth.com",
+			"rpc.flashbots.net",
+			"1rpc.io",
+			"eth.drpc.org",
+			"eth.merkle.io",
+		],
+		contracts: [
+			{
+				symbol: "USDC",
+				address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+			},
+			{
+				symbol: "USDT",
+				address: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+			},
+		],
+	}),
+	evmNetwork({
+		id: "base",
+		slug: "base",
+		name: "Base",
+		chainId: 8453,
+		testnet: false,
+		fee_asset: "ETH",
+		expected_wait_seconds: { min: 60, max: 960 },
+		explorer_name: "Basescan",
+		explorer_tx_template: "https://basescan.org/tx/{tx}",
+		public_rpc_hosts: [
+			"mainnet.base.org",
+			"base-rpc.publicnode.com",
+			"base.llamarpc.com",
+			"rpc.ankr.com",
+			"1rpc.io",
+			"base.drpc.org",
+			"base.meowrpc.com",
+		],
+		contracts: [
+			{
+				symbol: "USDC",
+				address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+			},
+		],
+	}),
+	evmNetwork({
+		id: "arbitrum",
+		slug: "arbitrum",
+		name: "Arbitrum",
+		chainId: 42161,
+		testnet: false,
+		fee_asset: "ETH",
+		expected_wait_seconds: { min: 60, max: 960 },
+		explorer_name: "Arbiscan",
+		explorer_tx_template: "https://arbiscan.io/tx/{tx}",
+		public_rpc_hosts: [
+			"arb1.arbitrum.io",
+			"arbitrum-one-rpc.publicnode.com",
+			"arbitrum.llamarpc.com",
+			"rpc.ankr.com",
+			"1rpc.io",
+			"arbitrum.drpc.org",
+		],
+		contracts: [
+			{
+				symbol: "USDC",
+				address: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+			},
+		],
+	}),
+	evmNetwork({
+		id: "optimism",
+		slug: "optimism",
+		name: "Optimism",
+		chainId: 10,
+		testnet: false,
+		fee_asset: "ETH",
+		expected_wait_seconds: { min: 60, max: 960 },
+		explorer_name: "OP Mainnet Etherscan",
+		explorer_tx_template: "https://optimistic.etherscan.io/tx/{tx}",
+		public_rpc_hosts: [
+			"mainnet.optimism.io",
+			"optimism-rpc.publicnode.com",
+			"optimism.llamarpc.com",
+			"rpc.ankr.com",
+			"1rpc.io",
+			"optimism.drpc.org",
+		],
+		contracts: [
+			{
+				symbol: "USDC",
+				address: "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+			},
+		],
+	}),
+	evmNetwork({
+		id: "polygon",
+		slug: "polygon",
+		name: "Polygon",
+		chainId: 137,
+		testnet: false,
+		fee_asset: "POL",
+		expected_wait_seconds: { min: 60, max: 300 },
+		explorer_name: "Polygonscan",
+		explorer_tx_template: "https://polygonscan.com/tx/{tx}",
+		public_rpc_hosts: [
+			"polygon-rpc.com",
+			"polygon-bor-rpc.publicnode.com",
+			"polygon.llamarpc.com",
+			"rpc.ankr.com",
+			"1rpc.io",
+			"polygon.drpc.org",
+		],
+		contracts: [
+			{
+				symbol: "USDC",
+				address: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+			},
+		],
+	}),
+	evmNetwork({
+		id: "ethereum-sepolia",
+		slug: "sepolia",
+		name: "Ethereum Sepolia",
+		chainId: 11155111,
+		testnet: true,
+		fee_asset: "ETH",
+		expected_wait_seconds: { min: 780, max: 960 },
+		explorer_name: "Sepolia Etherscan",
+		explorer_tx_template: "https://sepolia.etherscan.io/tx/{tx}",
+		public_rpc_hosts: [
+			"rpc.sepolia.org",
+			"ethereum-sepolia-rpc.publicnode.com",
+			"rpc.ankr.com",
+			"1rpc.io",
+		],
+		contracts: [
+			{
+				symbol: "USDC",
+				address: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+			},
+		],
+	}),
+	evmNetwork({
+		id: "base-sepolia",
+		slug: "base_sepolia",
+		name: "Base Sepolia",
+		chainId: 84532,
+		testnet: true,
+		fee_asset: "ETH",
+		expected_wait_seconds: { min: 60, max: 960 },
+		explorer_name: "Base Sepolia Basescan",
+		explorer_tx_template: "https://sepolia.basescan.org/tx/{tx}",
+		public_rpc_hosts: [
+			"sepolia.base.org",
+			"base-sepolia-rpc.publicnode.com",
+			"rpc.ankr.com",
+		],
+		contracts: [
+			{
+				symbol: "USDC",
+				address: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+			},
+		],
+	}),
+	evmNetwork({
+		id: "arbitrum-sepolia",
+		slug: "arbitrum_sepolia",
+		name: "Arbitrum Sepolia",
+		chainId: 421614,
+		testnet: true,
+		fee_asset: "ETH",
+		expected_wait_seconds: { min: 60, max: 960 },
+		explorer_name: "Arbitrum Sepolia Arbiscan",
+		explorer_tx_template: "https://sepolia.arbiscan.io/tx/{tx}",
+		public_rpc_hosts: [
+			"sepolia-rollup.arbitrum.io",
+			"arbitrum-sepolia-rpc.publicnode.com",
+			"rpc.ankr.com",
+		],
+		contracts: [
+			{
+				symbol: "USDC",
+				address: "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d",
+			},
+		],
+	}),
+	evmNetwork({
+		id: "optimism-sepolia",
+		slug: "optimism_sepolia",
+		name: "Optimism Sepolia",
+		chainId: 11155420,
+		testnet: true,
+		fee_asset: "ETH",
+		expected_wait_seconds: { min: 60, max: 960 },
+		explorer_name: "OP Sepolia Etherscan",
+		explorer_tx_template: "https://sepolia-optimism.etherscan.io/tx/{tx}",
+		public_rpc_hosts: [
+			"sepolia.optimism.io",
+			"optimism-sepolia-rpc.publicnode.com",
+			"rpc.ankr.com",
+		],
+		contracts: [
+			{
+				symbol: "USDC",
+				address: "0x5fd84259d66Cd46123540766Be93DFE6D43130D7",
+			},
+		],
+	}),
+	evmNetwork({
+		id: "polygon-amoy",
+		slug: "polygon_amoy",
+		name: "Polygon Amoy",
+		chainId: 80002,
+		testnet: true,
+		fee_asset: "POL",
+		expected_wait_seconds: { min: 60, max: 300 },
+		explorer_name: "Amoy Polygonscan",
+		explorer_tx_template: "https://amoy.polygonscan.com/tx/{tx}",
+		public_rpc_hosts: [
+			"rpc-amoy.polygon.technology",
+			"polygon-amoy-bor-rpc.publicnode.com",
+			"rpc.ankr.com",
+		],
+		contracts: [
+			{
+				symbol: "USDC",
+				address: "0x41E94Eb019C0762f9Bfcf9Fb1E58725BfB0e7582",
+			},
+		],
+	}),
+	// Local Anvil nodes mine on demand, so local rows skip the latest-block stall check.
+	evmNetwork({
+		id: EVM_LOCAL_NETWORK_ID,
+		slug: EVM_LOCAL_NETWORK_SLUG,
+		name: "Local EVM",
+		chainId: EVM_LOCAL_CHAIN_ID,
+		testnet: true,
+		local: true,
+		fee_asset: "ETH",
+		expected_wait_seconds: { min: 1, max: 5 },
+		explorer_name: "Local EVM",
+		explorer_tx_template: "",
+		public_rpc_hosts: [],
+		contracts: [
+			{
+				symbol: "USDC",
+				address: EVM_LOCAL_USDC_ADDRESS,
+			},
+		],
+	}),
+]);
 
 export const EVM_MAINNET_NETWORKS = Object.freeze(
 	EVM_NETWORKS.filter((network) => !network.testnet),
@@ -440,10 +450,10 @@ export const EVM_LOCAL_NETWORKS = Object.freeze(
 
 export const findEvmNetworkById = (
 	id: string,
-): StablecoinRegistryNetwork | undefined =>
+): EvmRegistryNetwork | undefined =>
 	EVM_NETWORKS.find((network) => network.id === id);
 
 export const findEvmNetworkBySlug = (
 	slug: string,
-): StablecoinRegistryNetwork | undefined =>
+): EvmRegistryNetwork | undefined =>
 	EVM_NETWORKS.find((network) => network.slug === slug);
