@@ -1,6 +1,5 @@
 import type { CustomerRow } from "../read";
 import {
-	HELD_EMAIL_ID_PREFIX,
 	rowToCustomerSummary,
 	toDeliverySummary,
 	withSnapshots,
@@ -27,15 +26,6 @@ const deliveries: RelationDef<"webhooks.deliveries" | "events.deliveries"> = {
 				ctx.internalAdapter.findWebhookDeliveryById(id),
 			)
 		).map(toDeliverySummary),
-};
-
-type HeldEmailRow = {
-	id: string;
-	type: string;
-	recipient: string;
-	data: Record<string, unknown> | null;
-	clock_time: Date | null;
-	created_at: Date;
 };
 
 export const DELIVERY_RELATIONS = {
@@ -69,27 +59,6 @@ export const DELIVERY_RELATIONS = {
 				clockSubscriptions(
 					raw as unknown as Parameters<typeof clockSubscriptions>[0],
 				),
-			),
-	},
-	"test-clocks.held-emails": {
-		model: "email_deliveries",
-		scope: (_ctx, parentId) =>
-			Promise.resolve([
-				{ field: "test_clock_id", value: parentId },
-				{ field: "status", value: "held" },
-			]),
-		columns: { clockTime: "clock_time", type: "type" },
-		search: ["type", "recipient"],
-		filters: {},
-		rows: (_ctx, raw) =>
-			Promise.resolve(
-				(raw as unknown as HeldEmailRow[]).map((row) => ({
-					id: `${HELD_EMAIL_ID_PREFIX}${row.id}`,
-					type: row.type,
-					recipient: row.recipient,
-					data: row.data ?? {},
-					clockTime: (row.clock_time ?? row.created_at).toISOString(),
-				})),
 			),
 	},
 } satisfies {

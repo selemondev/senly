@@ -31,7 +31,6 @@ import { discountPriceSchema } from "./discount-prices";
 import { discountProductSchema } from "./discount-products";
 import { discountRedemptionSchema } from "./discount-redemptions";
 import { discountSchema } from "./discounts";
-import { emailDeliverySchema } from "./email-deliveries";
 import { entitlementOverrideSchema } from "./entitlement-overrides";
 import { eventSchema } from "./events";
 import { idempotencyRecordSchema } from "./idempotency-records";
@@ -111,7 +110,6 @@ export { customerMeterCreditSchema } from "./customer-meter-credits";
 export { customerPortalSessionSchema } from "./customer-portal-sessions";
 export { customerSchema } from "./customers";
 export { discountCustomerSchema } from "./discount-customers";
-export { emailDeliverySchema } from "./email-deliveries";
 export { entitlementOverrideSchema } from "./entitlement-overrides";
 export { discountPriceSchema } from "./discount-prices";
 export { discountProductSchema } from "./discount-products";
@@ -251,7 +249,6 @@ export const tables_2026_08_27 = {
 	usageAlertSchema: usageAlertSchema,
 	paymentLinkSchema: paymentLinkSchema,
 	creditNoteSchema: creditNoteSchema,
-	emailDeliverySchema: emailDeliverySchema,
 	pluginHookDeliverySchema: pluginHookDeliverySchema,
 	benefitPortalSessionSchema: benefitPortalSessionSchema,
 	limitUsageCounterSchema: limitUsageCounterSchema,

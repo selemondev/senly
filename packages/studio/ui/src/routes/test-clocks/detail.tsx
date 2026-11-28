@@ -9,7 +9,6 @@ import {
 	TEST_CLOCK_TIMELINE_LIMIT,
 } from "../../../../src/lanes/domain/contract";
 import type {
-	HeldEmailSummary,
 	TestClockAdvanceRecord,
 	TestClockUpcoming,
 } from "../../../../src/lanes/domain/contract";
@@ -79,48 +78,6 @@ const TABLE = "test_clocks";
 const SUBSCRIPTION_FILTER_LABELS = {
 	status: SUBSCRIPTION_STATUS_LABELS,
 };
-
-const HELD_EMAIL_COLUMNS: ReadonlyArray<DomainColumn<HeldEmailSummary>> = [
-	{
-		id: "type",
-		header: "Email",
-		kind: "id",
-		priority: 1,
-		required: true,
-		cell: (email) => email.type,
-	},
-	{
-		id: "recipient",
-		header: "Recipient",
-		kind: "text",
-		priority: 1,
-		cell: (email) => email.recipient,
-	},
-	{
-		id: "clockTime",
-		header: "Clock time",
-		kind: "datetime",
-		priority: 1,
-		cell: (email) => <StreamTimeCell iso={email.clockTime} />,
-	},
-	{
-		id: "data",
-		header: "Data",
-		kind: "id",
-		priority: 2,
-		className: "test-clock-email__data",
-		cell: (email) => JSON.stringify(email.data),
-		title: (email) => JSON.stringify(email.data, null, 2),
-	},
-];
-
-const HELD_EMAIL_TABLE_COLUMNS: RelatedColumn<
-	RelatedRow<"test-clocks.held-emails">
->[] = withIdColumn(
-	withSortKeys(HELD_EMAIL_COLUMNS, { type: "type", clockTime: "clockTime" }),
-	(email) => email.id,
-	false,
-);
 
 const CUSTOMER_COLUMNS: ReadonlyArray<
 	DomainColumn<RelatedRow<"test-clocks.customers">>
@@ -375,7 +332,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "table", title: "Advance history", rows: 2 },
 	{ kind: "table", title: "Customers on this clock", rows: 3 },
 	{ kind: "table", title: "Subscriptions on this clock", rows: 3 },
-	{ kind: "table", title: "Emails not sent", rows: 2 },
 	{ kind: "table", title: "Activity", rows: 3 },
 ];
 
@@ -530,14 +486,6 @@ export const TestClockDetailPage = (): ReactElement => {
 				noun="subscriptions"
 				columns={SUBSCRIPTION_TABLE_COLUMNS}
 				filterLabels={SUBSCRIPTION_FILTER_LABELS}
-			/>
-
-			<RelatedPagedTable
-				relation="test-clocks.held-emails"
-				parentId={clock.id}
-				title="Emails not sent"
-				noun="held emails"
-				columns={HELD_EMAIL_TABLE_COLUMNS}
 			/>
 
 			<ActivityCard

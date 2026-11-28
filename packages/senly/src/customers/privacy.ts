@@ -36,7 +36,6 @@ import type {
 	DbCreditNote,
 	DbCustomer,
 	DbCustomerBalanceTransaction,
-	DbEmailDelivery,
 	DbEvent,
 	DbInvoice,
 	DbLicenseKey,
@@ -140,7 +139,6 @@ interface CustomerLinkedRecords {
 	subscriptionSchedules: DbSubscriptionSchedule[];
 	checkoutSessions: DbCheckoutSession[];
 	creditNotes: DbCreditNote[];
-	emailDeliveries: DbEmailDelivery[];
 	benefitGrants: DbBenefitGrant[];
 	licenseKeys: DbLicenseKey[];
 	agentOrders: DbAgentOrder[];
@@ -185,9 +183,6 @@ const loadCustomerRecords = async (
 		{ field: "customer_id", value: customerId },
 	]);
 	const creditNotes = await findAll("credit_notes", [
-		{ field: "customer_id", value: customerId },
-	]);
-	const emailDeliveries = await findAll("email_deliveries", [
 		{ field: "customer_id", value: customerId },
 	]);
 	const benefitGrants = await findAll("benefit_grants", [
@@ -317,7 +312,6 @@ const loadCustomerRecords = async (
 		subscriptionSchedules,
 		checkoutSessions,
 		creditNotes,
-		emailDeliveries,
 		benefitGrants,
 		licenseKeys,
 		agentOrders,
@@ -913,29 +907,6 @@ export const anonymizeCustomerData = async (
 						"checkout_sessions",
 						[{ field: "id", value: session.id }],
 						sessionPatch,
-					);
-				}
-			}
-
-			for (const delivery of records.emailDeliveries) {
-				const scrubbedData =
-					delivery.data && hasScrubTargets
-						? scrubSensitiveValues(delivery.data, substrings, scrubOpts)
-						: delivery.data;
-				if (
-					delivery.recipient !== anonymizedEmail ||
-					scrubbedData !== delivery.data
-				) {
-					const emailPatch: ModelMap["email_deliveries"]["update"] = {
-						recipient: anonymizedEmail,
-					};
-					if (scrubbedData !== delivery.data) {
-						emailPatch.data = scrubbedData;
-					}
-					await update(
-						"email_deliveries",
-						[{ field: "id", value: delivery.id }],
-						emailPatch,
 					);
 				}
 			}
