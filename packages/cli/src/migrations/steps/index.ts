@@ -34,6 +34,7 @@ import { attemptReceivingAccounts } from "./2026-11-28-03-attempt-receiving-acco
 import { x402Payments } from "./2026-11-28-04-x402-payments";
 import { captureSourceIds } from "./2026-11-28-05-capture-source-ids";
 import { promptGiveUpTimes } from "./2026-11-28-06-prompt-give-up-times";
+import { networkHoldSettlement } from "./2026-11-28-07-network-hold-settlement";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -69,4 +70,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	x402Payments,
 	captureSourceIds,
 	promptGiveUpTimes,
+	networkHoldSettlement,
 ];

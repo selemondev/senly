@@ -9,6 +9,7 @@ export interface SourcePoolOptions {
 	readonly clock?: () => number;
 	readonly baseBackoffMs?: number;
 	readonly maxBackoffMs?: number;
+	readonly retryDelayMs?: number;
 }
 
 interface SourceState {
@@ -21,6 +22,7 @@ interface SourceState {
 
 const DEFAULT_BASE_BACKOFF_MS = 1_000;
 const DEFAULT_MAX_BACKOFF_MS = 30_000;
+const DEFAULT_RETRY_DELAY_MS = 1_000;
 
 const waitWithSignal = (ms: number, signal: AbortSignal): Promise<void> => {
 	if (signal.aborted) {
@@ -43,6 +45,7 @@ export class SourcePool {
 	private readonly clock: () => number;
 	private readonly baseBackoffMs: number;
 	private readonly maxBackoffMs: number;
+	private readonly retryDelayMs: number;
 	private readonly networks = new Map<string, SourceState[]>();
 
 	constructor(
@@ -56,6 +59,7 @@ export class SourcePool {
 		this.clock = options.clock ?? (() => realClock.now().getTime());
 		this.baseBackoffMs = options.baseBackoffMs ?? DEFAULT_BASE_BACKOFF_MS;
 		this.maxBackoffMs = options.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
+		this.retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
 		const nowMs = this.clock();
 		for (const network of networks) {
 			const states: SourceState[] = [];
@@ -192,8 +196,19 @@ export class SourcePool {
 		excludeSource?: number,
 	): Promise<{ source: number; value: T }> {
 		const order = this.orderedSources(network, excludeSource);
+		const onlySource =
+			excludeSource === undefined &&
+			this.networks.get(network)?.length === 1 &&
+			order.length === 1;
+		const tries = onlySource ? [order[0]!, order[0]!] : order;
 		let lastError: ProviderUnavailableError | null = null;
-		for (const source of order) {
+		for (const source of tries) {
+			if (onlySource && lastError !== null) {
+				if (lastError.retryAfterMs !== null) break;
+				await waitWithSignal(this.retryDelayMs, signal).catch(() => {
+					throw new ProviderUnavailableError({ source });
+				});
+			}
 			try {
 				const value = await this.request(
 					network,

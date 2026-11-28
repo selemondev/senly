@@ -7,6 +7,7 @@ import type {
 	LookupInput,
 	LookupResult,
 	NetworkCheck,
+	NetworkCheckInput,
 	ObservedTransfer,
 	ObservePort,
 	ObserveStream,
@@ -86,20 +87,26 @@ export const foldSourceChecks = (
 		}
 	}
 	const failed = results.find((result) => result.status === "fail");
+	const holdSettlement = results.some(
+		(result) => result.status === "fail" && result.holdSettlement === true,
+	);
 	if (failed !== undefined) {
 		return {
 			outcome: "failed",
 			code: failed.code,
 			results,
 			latestTime,
+			holdSettlement,
 		};
 	}
-	if (hasInconclusive) {
+	const unanswered = results.find((result) => result.status === "inconclusive");
+	if (hasInconclusive || unanswered !== undefined) {
 		return {
 			outcome: "inconclusive",
-			code: "PROVIDER_UNAVAILABLE",
+			code: unanswered?.code ?? "PROVIDER_UNAVAILABLE",
 			results,
 			latestTime,
+			holdSettlement,
 		};
 	}
 	return {
@@ -107,6 +114,7 @@ export const foldSourceChecks = (
 		code: null,
 		results,
 		latestTime,
+		holdSettlement,
 	};
 };
 
@@ -765,7 +773,7 @@ export const createChainAdapter = (
 	};
 
 	const check = async (
-		checkInput: { network: string },
+		checkInput: NetworkCheckInput,
 		signal: AbortSignal,
 	): Promise<NetworkCheck> => {
 		const configured = byId.get(checkInput.network);
@@ -775,13 +783,21 @@ export const createChainAdapter = (
 				code: "STABLECOIN_NETWORK_UNCONFIGURED",
 				results: [],
 				latestTime: null,
+				holdSettlement: false,
 			};
 		}
 		const runs: SourceCheckRun[] = await runSourceChecks(
 			configured,
 			signal,
 			(source) =>
-				family.check({ network: configured.network.id, source }, signal),
+				family.check(
+					{
+						network: configured.network.id,
+						source,
+						doctor: checkInput.doctor === true,
+					},
+					signal,
+				),
 		);
 		return foldSourceChecks(runs);
 	};
@@ -817,6 +833,7 @@ export const createChainAdapter = (
 		errors: STABLECOIN_PROVIDER_ERRORS,
 		check,
 		x402Check,
+		readsRetried: true,
 	};
 	if (input.watchOnly !== true) {
 		adapter.collect = collect;

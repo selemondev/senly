@@ -12,6 +12,7 @@ import {
 	type LookupInput,
 	type LookupResult,
 	type NetworkCheck,
+	type NetworkCheckInput,
 	type PaymentProviderAdapter,
 	type PayoutQueryInput,
 	type PayoutStartInput,
@@ -133,7 +134,7 @@ export interface ProviderCalls {
 		signal?: AbortSignal,
 	): Promise<TimedOutcome<InboundResult>>;
 	check(
-		input: { network: string },
+		input: NetworkCheckInput,
 		signal?: AbortSignal,
 	): Promise<TimedOutcome<NetworkCheck>>;
 	send(
@@ -449,6 +450,7 @@ export const createProviderCalls = (
 	): Promise<ReadOutcome<T>> => {
 		const breaker = breakerFor(network);
 		const outer = outerSignal(caller);
+		const retries = adapter.readsRetried === true ? 0 : settings.retries;
 		for (let attempts = 1; ; attempts += 1) {
 			if (outer?.aborted) {
 				return {
@@ -462,7 +464,7 @@ export const createProviderCalls = (
 			const failure = result.failure;
 			if (
 				(failure.kind !== "unavailable" && failure.kind !== "timeout") ||
-				attempts > settings.retries
+				attempts > retries
 			) {
 				return { ok: false, failure, attempts };
 			}

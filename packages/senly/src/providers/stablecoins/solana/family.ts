@@ -8,6 +8,7 @@ import type {
 	ObservedTransfer,
 	PaymentInstructions,
 } from "@/core/payments/contract";
+import { PAYMENT_NETWORK_STALLED } from "@/core/payments/contract";
 import {
 	DEFAULT_STALL_AFTER_SECONDS,
 	HISTORY_PROBE_DEPTH_BLOCKS,
@@ -782,7 +783,7 @@ export const createSolanaFamily = (input: SolanaFamilyInput): ChainFamily => {
 			results.push({
 				id: `source_${source}_latest_head`,
 				status: stalled ? "fail" : "pass",
-				code: stalled ? "STABLECOIN_NETWORK_STALLED" : null,
+				code: stalled ? PAYMENT_NETWORK_STALLED : null,
 				latestBlockTime,
 			});
 
@@ -871,6 +872,7 @@ export const createSolanaFamily = (input: SolanaFamilyInput): ChainFamily => {
 							id: `source_${source}_token_account_${asset.id}`,
 							status: code === null ? "pass" : "fail",
 							code,
+							holdSettlement: code === "STABLECOIN_RECEIVING_ADDRESS_BLOCKED",
 						});
 					}
 				}

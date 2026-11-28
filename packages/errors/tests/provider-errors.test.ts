@@ -84,15 +84,15 @@ describe("provider result codes", () => {
 		).toBe("account_balance_initiator_rejected");
 	});
 
-	it("words core errors for another network and leaves out M-PESA's own codes", () => {
+	it("words core outcome codes for another network and leaves out M-PESA's own codes", () => {
 		const otherNetwork: PaymentErrorSource = {
 			networkName: "Airtel Money",
 			errors: {
 				codes: {
 					collect: new Map([["E1", "insufficient_funds"]]),
-					refund: new Map(),
-					payout: new Map(),
-					balance: new Map(),
+					refund: new Map([["R1", "reversal_not_accepted"]]),
+					payout: new Map([["P1", "payout_recipient_rejected"]]),
+					balance: new Map([["B1", "account_balance_not_accepted"]]),
 				},
 				fallback: "unknown_error",
 			},
@@ -105,7 +105,18 @@ describe("provider result codes", () => {
 			"The Airtel Money balance is too low for this payment. Top up Airtel Money, then try again.",
 		);
 		expect(
-			paymentErrorFor("reversal_not_accepted", AT, otherNetwork),
+			providerPaymentError("refund", "R1", AT, otherNetwork).error.message,
+		).toBe("Airtel Money did not accept the reversal request.");
+		expect(
+			providerPaymentError("payout", "P1", AT, otherNetwork).error.message,
+		).toBe(
+			"Airtel Money rejected the phone number that should receive the payout.",
+		);
+		expect(
+			providerPaymentError("balance", "B1", AT, otherNetwork).error.code,
+		).toBe("account_balance_not_accepted");
+		expect(
+			paymentErrorFor("invalid_request_payload", AT, otherNetwork),
 		).toMatchObject({
 			code: "unknown_error",
 			message: "Airtel Money returned a result code Senly does not recognise.",

@@ -13,6 +13,7 @@ export interface ProviderNetworkHealthRecord {
 	network: string;
 	status: ProviderNetworkHealthStatus;
 	code: string | null;
+	hold_settlement?: boolean;
 	checked_at: Date;
 	healthy_since: Date | null;
 	outage_started_at: Date | null;
@@ -24,6 +25,7 @@ export interface RecordProviderNetworkHealthInput {
 	network: string;
 	outcome: "passed" | "failed" | "inconclusive";
 	code: string | null;
+	holdSettlement?: boolean;
 	checkedAt: Date;
 }
 
@@ -58,6 +60,7 @@ const toRecord = (
 	network: row.network,
 	status: row.status,
 	code: row.code,
+	hold_settlement: row.hold_settlement,
 	checked_at: row.checked_at,
 	healthy_since: row.healthy_since,
 	outage_started_at: row.outage_started_at,
@@ -163,6 +166,7 @@ export const createProviderNetworkHealthMethods = (
 										network: input.network,
 										status: "healthy" as const,
 										code: null,
+										hold_settlement: false,
 										checked_at: input.checkedAt,
 										healthy_since: input.checkedAt,
 										outage_started_at: null,
@@ -173,6 +177,7 @@ export const createProviderNetworkHealthMethods = (
 										network: input.network,
 										status: "unhealthy" as const,
 										code: input.code,
+										hold_settlement: input.holdSettlement ?? false,
 										checked_at: input.checkedAt,
 										healthy_since: null,
 										outage_started_at: input.checkedAt,
@@ -217,6 +222,7 @@ export const createProviderNetworkHealthMethods = (
 							{
 								status: "healthy",
 								code: null,
+								hold_settlement: false,
 								checked_at: input.checkedAt,
 								healthy_since: wasUnhealthy
 									? input.checkedAt
@@ -246,6 +252,7 @@ export const createProviderNetworkHealthMethods = (
 						{
 							status: "unhealthy",
 							code: input.code,
+							hold_settlement: input.holdSettlement ?? false,
 							checked_at: input.checkedAt,
 							healthy_since: null,
 							outage_started_at: wasHealthy

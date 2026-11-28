@@ -540,29 +540,20 @@ describe("reserved sub-cent suffix allocator (0001-9999, never ending in 0)", ()
 });
 
 describe("core-computed stablecoin windows, high occupancy, and quarantine", () => {
-	it("clamps SENLY_STABLECOIN_* env settings and enforces network minimum windows", () => {
-		expect(stablecoinWindowConfig({})).toEqual({
-			reservationMs: 900_000,
-			watchGraceMs: 3_600_000,
-		});
+	it("clamps the reservation setting, ignores a watch-grace setting, and enforces network minimum windows", () => {
+		expect(stablecoinWindowConfig({})).toEqual({ reservationMs: 900_000 });
 		expect(
 			stablecoinWindowConfig({
 				SENLY_STABLECOIN_RESERVATION_SECONDS: "10",
 				SENLY_STABLECOIN_WATCH_GRACE_SECONDS: "10",
 			}),
-		).toEqual({
-			reservationMs: 300_000,
-			watchGraceMs: 600_000,
-		});
+		).toEqual({ reservationMs: 300_000 });
 		expect(
 			stablecoinWindowConfig({
 				SENLY_STABLECOIN_RESERVATION_SECONDS: "999999",
 				SENLY_STABLECOIN_WATCH_GRACE_SECONDS: "999999",
 			}),
-		).toEqual({
-			reservationMs: 3_600_000,
-			watchGraceMs: 86_400_000,
-		});
+		).toEqual({ reservationMs: 3_600_000 });
 
 		const slowNetworkWindow = {
 			expiresAfterMs: 900_000,
@@ -571,13 +562,10 @@ describe("core-computed stablecoin windows, high occupancy, and quarantine", () 
 			minWatchGraceMs: 1_800_000,
 		};
 		expect(
-			transferWindowMs(slowNetworkWindow, false, {
-				reservationMs: 300_000,
-				watchGraceMs: 600_000,
-			}),
+			transferWindowMs(slowNetworkWindow, false, { reservationMs: 300_000 }),
 		).toEqual({
 			expiresAfterMs: 1_200_000,
-			watchAfterMs: 3_000_000,
+			watchAfterMs: 4_800_000,
 		});
 		expect(transferWindowMs(slowNetworkWindow, true)).toEqual({
 			expiresAfterMs: 1_200_000,
