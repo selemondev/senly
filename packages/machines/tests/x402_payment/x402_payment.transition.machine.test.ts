@@ -54,7 +54,7 @@ const MOVES: Record<
 	DELIVERED: { LOSE: "DELIVERY_LOST" },
 	VOIDED: { SETTLED_UNDELIVERED: "UNDELIVERED" },
 	UNDELIVERED: {},
-	DELIVERY_LOST: {},
+	DELIVERY_LOST: { SETTLED_UNDELIVERED: "UNDELIVERED" },
 };
 
 const pairs = X402_PAYMENT_STATES.flatMap((state) =>
@@ -92,10 +92,23 @@ describe("x402PaymentLifecycle", () => {
 		).toBe("UNDELIVERED");
 	});
 
-	it("allows SETTLED_UNDELIVERED from every state that is not delivered or final", () => {
+	it("moves a lost delivery to UNDELIVERED when its transfer lands again after a reorg", () => {
+		expect(
+			transitionX402Payment("DELIVERY_LOST", { type: "SETTLED_UNDELIVERED" }),
+		).toBe("UNDELIVERED");
+	});
+
+	it("allows SETTLED_UNDELIVERED from every state that is not delivered or undelivered", () => {
 		expect(
 			x402PaymentLifecycle.sources({ type: "SETTLED_UNDELIVERED" }),
-		).toEqual(["VERIFIED", "CLAIMED", "SETTLING", "UNCONFIRMED", "VOIDED"]);
+		).toEqual([
+			"VERIFIED",
+			"CLAIMED",
+			"SETTLING",
+			"UNCONFIRMED",
+			"VOIDED",
+			"DELIVERY_LOST",
+		]);
 	});
 
 	it("saves a new payment as VERIFIED", () => {

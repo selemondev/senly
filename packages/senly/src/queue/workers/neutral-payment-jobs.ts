@@ -822,6 +822,27 @@ export const failAttemptAndIntent = async (
 	return { heldUntil: failed.result.heldUntil };
 };
 
+const loseDroppedX402Delivery = (
+	deps: Pick<NeutralJobDependencies, "adapter" | "internalAdapter">,
+	attemptId: string,
+	paymentIntentId: string,
+) =>
+	runWithTransaction(
+		deps.adapter,
+		async () => {
+			await deps.internalAdapter.lockPaymentIntent(paymentIntentId);
+			const attempt = await deps.internalAdapter.findPaymentAttempt(attemptId);
+			if (attempt?.status !== "FAILED") return null;
+			const payment =
+				await deps.internalAdapter.findX402PaymentByAttempt(attemptId);
+			if (payment?.status !== "DELIVERED") return null;
+			return deps.internalAdapter.moveX402Payment(payment.id, {
+				type: "LOSE",
+			});
+		},
+		{ requireTransaction: true },
+	);
+
 const attemptHoldUntil = (attempt: PaymentAttemptRecord): Date | null =>
 	attempt.watch_until !== null &&
 	attempt.expires_at !== null &&
@@ -2389,6 +2410,13 @@ export const handleAttemptExpire = async (
 					attemptId: attempt.id,
 				};
 			}
+		}
+		if (isLiveAtStart || attempt.status === "FAILED") {
+			await loseDroppedX402Delivery(
+				deps,
+				attempt.id,
+				attempt.payment_intent_id,
+			);
 		}
 		if ((isLiveAtStart || attempt.status === "FAILED") && intent?.customer_id) {
 			const refreshedAttempt =
