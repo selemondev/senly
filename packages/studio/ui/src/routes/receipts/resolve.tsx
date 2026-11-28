@@ -15,8 +15,8 @@ import type { ChangeEvent, ReactElement } from "react";
 
 import {
 	DOMAIN_LIST_LIMIT_MAX,
+	operatorActorSchema,
 	paymentAttemptIdSchema,
-	receiptOperatorActorSchema,
 } from "../../../../src/lanes/domain/contract";
 import type {
 	ReceiptCandidateAttempt,
@@ -239,10 +239,10 @@ export const ReceiptResolveCard = ({
 
 	const submit = (): void => {
 		if (pending || blocked !== null) return;
-		const actorCheck = receiptOperatorActorSchema.safeParse(actor);
+		const actorCheck = operatorActorSchema.safeParse(actor);
 		if (!actorCheck.success) {
 			setFieldError(
-				actorCheck.error.issues[0]?.message ?? "Enter a valid operator actor.",
+				`Operator actor: ${actorCheck.error.issues[0]?.message ?? "Enter a valid operator actor."}`,
 			);
 			return;
 		}
@@ -563,10 +563,10 @@ export const ReceiptReassignCard = ({
 			setFieldError("Pick the target customer to receive this credit.");
 			return;
 		}
-		const actorCheck = receiptOperatorActorSchema.safeParse(actor);
+		const actorCheck = operatorActorSchema.safeParse(actor);
 		if (!actorCheck.success) {
 			setFieldError(
-				actorCheck.error.issues[0]?.message ?? "Enter a valid operator actor.",
+				`Operator actor: ${actorCheck.error.issues[0]?.message ?? "Enter a valid operator actor."}`,
 			);
 			return;
 		}

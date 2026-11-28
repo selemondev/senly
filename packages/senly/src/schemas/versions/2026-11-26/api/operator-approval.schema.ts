@@ -9,6 +9,8 @@ import {
 } from "@/core/payments/operator-actor";
 import { publicIdSchema } from "@/core/utils/public-id";
 
+import { paymentReceiptResolutionActionSchema } from "./payment-receipt.schema";
+
 const OperatorApprovalIdSchema = publicIdSchema("oap");
 const TimestampSchema = z.number().int();
 
@@ -51,8 +53,23 @@ export const externalReversalApprovalRequestSchema = z.object({
 	}),
 });
 
+export const paymentReceiptResolveApprovalRequestSchema = z.object({
+	action: z.literal("payment_receipt.resolve"),
+	payload: z.object({
+		action: paymentReceiptResolutionActionSchema,
+		note: z.string(),
+		payment_attempt: z.string().optional(),
+		customer: z.string().optional(),
+		apply_to_invoice: z.string().optional(),
+		override_screening: z.boolean().optional(),
+		confirm_competing_hints: z.boolean().optional(),
+		transfer_predates_attempt: z.boolean().optional(),
+	}),
+});
+
 export const operatorApprovalRequestSchema = z.discriminatedUnion("action", [
 	externalReversalApprovalRequestSchema,
+	paymentReceiptResolveApprovalRequestSchema,
 ]);
 
 export const operatorApprovalResultSchema = z.object({
@@ -103,6 +120,7 @@ const operatorApprovalFields = {
 
 export const operatorApprovalResponseSchema = z.discriminatedUnion("action", [
 	externalReversalApprovalRequestSchema.extend(operatorApprovalFields),
+	paymentReceiptResolveApprovalRequestSchema.extend(operatorApprovalFields),
 ]);
 
 export const operatorApprovalListResponseSchema = z.object({

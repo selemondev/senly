@@ -4664,15 +4664,6 @@ export const paymentAttemptIdSchema = z
 		"Expected a payment attempt id of the form pat_<uuid>",
 	);
 
-export const receiptOperatorActorSchema = z
-	.string()
-	.trim()
-	.min(3, "Operator actor must be between 3 and 64 characters")
-	.max(64, "Operator actor must be between 3 and 64 characters")
-	.refine((value) => !value.toLowerCase().startsWith("studio:"), {
-		message: "Operator actor cannot start with 'studio:'",
-	});
-
 export const receiptCreditInputSchema = z.object({
 	customerId: customerIdSchema,
 	invoiceId: invoiceIdSchema.optional(),
@@ -4681,7 +4672,7 @@ export type ReceiptCreditInput = z.input<typeof receiptCreditInputSchema>;
 
 export const receiptResolveInputSchema = z
 	.object({
-		actor: receiptOperatorActorSchema,
+		actor: operatorActorSchema,
 		action: receiptResolutionActionSchema,
 		note: z.string().trim().min(1, "A resolution note is required").max(1000),
 		paymentAttemptId: paymentAttemptIdSchema.optional(),
@@ -4711,7 +4702,7 @@ export const receiptResolveInputSchema = z
 export type ReceiptResolveInput = z.input<typeof receiptResolveInputSchema>;
 
 export const receiptReassignCreditInputSchema = z.object({
-	actor: receiptOperatorActorSchema,
+	actor: operatorActorSchema,
 	note: z.string().trim().min(1, "A reassignment note is required").max(1000),
 	customerId: customerIdSchema,
 	idempotencyKey: z.string().trim().min(1).max(255),

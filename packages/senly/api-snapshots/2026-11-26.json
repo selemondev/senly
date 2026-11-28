@@ -29863,6 +29863,207 @@
 									"updated_at"
 								],
 								"type": "object"
+							},
+							{
+								"additionalProperties": false,
+								"properties": {
+									"action": {
+										"const": "payment_receipt.resolve",
+										"type": "string"
+									},
+									"amount": {
+										"anyOf": [
+											{
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"approval_kind": {
+										"anyOf": [
+											{
+												"enum": [
+													"second_actor",
+													"timed_self"
+												],
+												"type": "string"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"created_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"currency": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"decided_at": {
+										"anyOf": [
+											{
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"decided_by": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"id": {
+										"pattern": "^oap_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									"object": {
+										"const": "operator_approval",
+										"type": "string"
+									},
+									"object_id": {
+										"type": "string"
+									},
+									"object_type": {
+										"type": "string"
+									},
+									"payload": {
+										"additionalProperties": false,
+										"properties": {
+											"action": {
+												"enum": [
+													"apply_to_attempt",
+													"credit_customer",
+													"ignore"
+												],
+												"type": "string"
+											},
+											"apply_to_invoice": {
+												"type": "string"
+											},
+											"confirm_competing_hints": {
+												"type": "boolean"
+											},
+											"customer": {
+												"type": "string"
+											},
+											"note": {
+												"type": "string"
+											},
+											"override_screening": {
+												"type": "boolean"
+											},
+											"payment_attempt": {
+												"type": "string"
+											},
+											"transfer_predates_attempt": {
+												"type": "boolean"
+											}
+										},
+										"required": [
+											"action",
+											"note"
+										],
+										"type": "object"
+									},
+									"reasons": {
+										"items": {
+											"enum": [
+												"override_screening",
+												"confirm_competing_hints",
+												"transfer_predates_attempt",
+												"destination_override",
+												"high_value"
+											],
+											"type": "string"
+										},
+										"type": "array"
+									},
+									"requested_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"requested_by": {
+										"type": "string"
+									},
+									"result": {
+										"anyOf": [
+											{
+												"additionalProperties": false,
+												"properties": {
+													"id": {
+														"type": "string"
+													},
+													"object": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"object",
+													"id"
+												],
+												"type": "object"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"self_approve_after": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"status": {
+										"enum": [
+											"pending",
+											"approved",
+											"canceled"
+										],
+										"type": "string"
+									},
+									"updated_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									}
+								},
+								"required": [
+									"action",
+									"payload",
+									"id",
+									"object",
+									"object_type",
+									"object_id",
+									"reasons",
+									"amount",
+									"currency",
+									"status",
+									"approval_kind",
+									"requested_by",
+									"requested_at",
+									"self_approve_after",
+									"decided_by",
+									"decided_at",
+									"result",
+									"created_at",
+									"updated_at"
+								],
+								"type": "object"
 							}
 						]
 					}
@@ -30060,6 +30261,207 @@
 									"updated_at"
 								],
 								"type": "object"
+							},
+							{
+								"additionalProperties": false,
+								"properties": {
+									"action": {
+										"const": "payment_receipt.resolve",
+										"type": "string"
+									},
+									"amount": {
+										"anyOf": [
+											{
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"approval_kind": {
+										"anyOf": [
+											{
+												"enum": [
+													"second_actor",
+													"timed_self"
+												],
+												"type": "string"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"created_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"currency": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"decided_at": {
+										"anyOf": [
+											{
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"decided_by": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"id": {
+										"pattern": "^oap_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									"object": {
+										"const": "operator_approval",
+										"type": "string"
+									},
+									"object_id": {
+										"type": "string"
+									},
+									"object_type": {
+										"type": "string"
+									},
+									"payload": {
+										"additionalProperties": false,
+										"properties": {
+											"action": {
+												"enum": [
+													"apply_to_attempt",
+													"credit_customer",
+													"ignore"
+												],
+												"type": "string"
+											},
+											"apply_to_invoice": {
+												"type": "string"
+											},
+											"confirm_competing_hints": {
+												"type": "boolean"
+											},
+											"customer": {
+												"type": "string"
+											},
+											"note": {
+												"type": "string"
+											},
+											"override_screening": {
+												"type": "boolean"
+											},
+											"payment_attempt": {
+												"type": "string"
+											},
+											"transfer_predates_attempt": {
+												"type": "boolean"
+											}
+										},
+										"required": [
+											"action",
+											"note"
+										],
+										"type": "object"
+									},
+									"reasons": {
+										"items": {
+											"enum": [
+												"override_screening",
+												"confirm_competing_hints",
+												"transfer_predates_attempt",
+												"destination_override",
+												"high_value"
+											],
+											"type": "string"
+										},
+										"type": "array"
+									},
+									"requested_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"requested_by": {
+										"type": "string"
+									},
+									"result": {
+										"anyOf": [
+											{
+												"additionalProperties": false,
+												"properties": {
+													"id": {
+														"type": "string"
+													},
+													"object": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"object",
+													"id"
+												],
+												"type": "object"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"self_approve_after": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"status": {
+										"enum": [
+											"pending",
+											"approved",
+											"canceled"
+										],
+										"type": "string"
+									},
+									"updated_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									}
+								},
+								"required": [
+									"action",
+									"payload",
+									"id",
+									"object",
+									"object_type",
+									"object_id",
+									"reasons",
+									"amount",
+									"currency",
+									"status",
+									"approval_kind",
+									"requested_by",
+									"requested_at",
+									"self_approve_after",
+									"decided_by",
+									"decided_at",
+									"result",
+									"created_at",
+									"updated_at"
+								],
+								"type": "object"
 							}
 						]
 					}
@@ -30169,6 +30571,207 @@
 										},
 										"required": [
 											"provider_reference"
+										],
+										"type": "object"
+									},
+									"reasons": {
+										"items": {
+											"enum": [
+												"override_screening",
+												"confirm_competing_hints",
+												"transfer_predates_attempt",
+												"destination_override",
+												"high_value"
+											],
+											"type": "string"
+										},
+										"type": "array"
+									},
+									"requested_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"requested_by": {
+										"type": "string"
+									},
+									"result": {
+										"anyOf": [
+											{
+												"additionalProperties": false,
+												"properties": {
+													"id": {
+														"type": "string"
+													},
+													"object": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"object",
+													"id"
+												],
+												"type": "object"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"self_approve_after": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"status": {
+										"enum": [
+											"pending",
+											"approved",
+											"canceled"
+										],
+										"type": "string"
+									},
+									"updated_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									}
+								},
+								"required": [
+									"action",
+									"payload",
+									"id",
+									"object",
+									"object_type",
+									"object_id",
+									"reasons",
+									"amount",
+									"currency",
+									"status",
+									"approval_kind",
+									"requested_by",
+									"requested_at",
+									"self_approve_after",
+									"decided_by",
+									"decided_at",
+									"result",
+									"created_at",
+									"updated_at"
+								],
+								"type": "object"
+							},
+							{
+								"additionalProperties": false,
+								"properties": {
+									"action": {
+										"const": "payment_receipt.resolve",
+										"type": "string"
+									},
+									"amount": {
+										"anyOf": [
+											{
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"approval_kind": {
+										"anyOf": [
+											{
+												"enum": [
+													"second_actor",
+													"timed_self"
+												],
+												"type": "string"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"created_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"currency": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"decided_at": {
+										"anyOf": [
+											{
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"decided_by": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"id": {
+										"pattern": "^oap_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									"object": {
+										"const": "operator_approval",
+										"type": "string"
+									},
+									"object_id": {
+										"type": "string"
+									},
+									"object_type": {
+										"type": "string"
+									},
+									"payload": {
+										"additionalProperties": false,
+										"properties": {
+											"action": {
+												"enum": [
+													"apply_to_attempt",
+													"credit_customer",
+													"ignore"
+												],
+												"type": "string"
+											},
+											"apply_to_invoice": {
+												"type": "string"
+											},
+											"confirm_competing_hints": {
+												"type": "boolean"
+											},
+											"customer": {
+												"type": "string"
+											},
+											"note": {
+												"type": "string"
+											},
+											"override_screening": {
+												"type": "boolean"
+											},
+											"payment_attempt": {
+												"type": "string"
+											},
+											"transfer_predates_attempt": {
+												"type": "boolean"
+											}
+										},
+										"required": [
+											"action",
+											"note"
 										],
 										"type": "object"
 									},
@@ -65872,6 +66475,207 @@
 								"updated_at"
 							],
 							"type": "object"
+						},
+						{
+							"additionalProperties": false,
+							"properties": {
+								"action": {
+									"const": "payment_receipt.resolve",
+									"type": "string"
+								},
+								"amount": {
+									"anyOf": [
+										{
+											"maximum": 9007199254740991,
+											"minimum": -9007199254740991,
+											"type": "integer"
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"approval_kind": {
+									"anyOf": [
+										{
+											"enum": [
+												"second_actor",
+												"timed_self"
+											],
+											"type": "string"
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"created_at": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								"currency": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"decided_at": {
+									"anyOf": [
+										{
+											"maximum": 9007199254740991,
+											"minimum": -9007199254740991,
+											"type": "integer"
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"decided_by": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"id": {
+									"pattern": "^oap_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								"object": {
+									"const": "operator_approval",
+									"type": "string"
+								},
+								"object_id": {
+									"type": "string"
+								},
+								"object_type": {
+									"type": "string"
+								},
+								"payload": {
+									"additionalProperties": false,
+									"properties": {
+										"action": {
+											"enum": [
+												"apply_to_attempt",
+												"credit_customer",
+												"ignore"
+											],
+											"type": "string"
+										},
+										"apply_to_invoice": {
+											"type": "string"
+										},
+										"confirm_competing_hints": {
+											"type": "boolean"
+										},
+										"customer": {
+											"type": "string"
+										},
+										"note": {
+											"type": "string"
+										},
+										"override_screening": {
+											"type": "boolean"
+										},
+										"payment_attempt": {
+											"type": "string"
+										},
+										"transfer_predates_attempt": {
+											"type": "boolean"
+										}
+									},
+									"required": [
+										"action",
+										"note"
+									],
+									"type": "object"
+								},
+								"reasons": {
+									"items": {
+										"enum": [
+											"override_screening",
+											"confirm_competing_hints",
+											"transfer_predates_attempt",
+											"destination_override",
+											"high_value"
+										],
+										"type": "string"
+									},
+									"type": "array"
+								},
+								"requested_at": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								"requested_by": {
+									"type": "string"
+								},
+								"result": {
+									"anyOf": [
+										{
+											"additionalProperties": false,
+											"properties": {
+												"id": {
+													"type": "string"
+												},
+												"object": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"object",
+												"id"
+											],
+											"type": "object"
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"self_approve_after": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								"status": {
+									"enum": [
+										"pending",
+										"approved",
+										"canceled"
+									],
+									"type": "string"
+								},
+								"updated_at": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								}
+							},
+							"required": [
+								"action",
+								"payload",
+								"id",
+								"object",
+								"object_type",
+								"object_id",
+								"reasons",
+								"amount",
+								"currency",
+								"status",
+								"approval_kind",
+								"requested_by",
+								"requested_at",
+								"self_approve_after",
+								"decided_by",
+								"decided_at",
+								"result",
+								"created_at",
+								"updated_at"
+							],
+							"type": "object"
 						}
 					]
 				},
@@ -65993,6 +66797,207 @@
 						},
 						"required": [
 							"provider_reference"
+						],
+						"type": "object"
+					},
+					"reasons": {
+						"items": {
+							"enum": [
+								"override_screening",
+								"confirm_competing_hints",
+								"transfer_predates_attempt",
+								"destination_override",
+								"high_value"
+							],
+							"type": "string"
+						},
+						"type": "array"
+					},
+					"requested_at": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					"requested_by": {
+						"type": "string"
+					},
+					"result": {
+						"anyOf": [
+							{
+								"additionalProperties": false,
+								"properties": {
+									"id": {
+										"type": "string"
+									},
+									"object": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"object",
+									"id"
+								],
+								"type": "object"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"self_approve_after": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					"status": {
+						"enum": [
+							"pending",
+							"approved",
+							"canceled"
+						],
+						"type": "string"
+					},
+					"updated_at": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					}
+				},
+				"required": [
+					"action",
+					"payload",
+					"id",
+					"object",
+					"object_type",
+					"object_id",
+					"reasons",
+					"amount",
+					"currency",
+					"status",
+					"approval_kind",
+					"requested_by",
+					"requested_at",
+					"self_approve_after",
+					"decided_by",
+					"decided_at",
+					"result",
+					"created_at",
+					"updated_at"
+				],
+				"type": "object"
+			},
+			{
+				"additionalProperties": false,
+				"properties": {
+					"action": {
+						"const": "payment_receipt.resolve",
+						"type": "string"
+					},
+					"amount": {
+						"anyOf": [
+							{
+								"maximum": 9007199254740991,
+								"minimum": -9007199254740991,
+								"type": "integer"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"approval_kind": {
+						"anyOf": [
+							{
+								"enum": [
+									"second_actor",
+									"timed_self"
+								],
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"created_at": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					"currency": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"decided_at": {
+						"anyOf": [
+							{
+								"maximum": 9007199254740991,
+								"minimum": -9007199254740991,
+								"type": "integer"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"decided_by": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"id": {
+						"pattern": "^oap_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+						"type": "string"
+					},
+					"object": {
+						"const": "operator_approval",
+						"type": "string"
+					},
+					"object_id": {
+						"type": "string"
+					},
+					"object_type": {
+						"type": "string"
+					},
+					"payload": {
+						"additionalProperties": false,
+						"properties": {
+							"action": {
+								"enum": [
+									"apply_to_attempt",
+									"credit_customer",
+									"ignore"
+								],
+								"type": "string"
+							},
+							"apply_to_invoice": {
+								"type": "string"
+							},
+							"confirm_competing_hints": {
+								"type": "boolean"
+							},
+							"customer": {
+								"type": "string"
+							},
+							"note": {
+								"type": "string"
+							},
+							"override_screening": {
+								"type": "boolean"
+							},
+							"payment_attempt": {
+								"type": "string"
+							},
+							"transfer_predates_attempt": {
+								"type": "boolean"
+							}
+						},
+						"required": [
+							"action",
+							"note"
 						],
 						"type": "object"
 					},

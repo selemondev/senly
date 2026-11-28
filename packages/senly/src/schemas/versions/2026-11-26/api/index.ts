@@ -649,7 +649,6 @@ export {
 	paymentReceiptRetrieveRequestSchema,
 	paymentReceiptScreeningSchema,
 	paymentReceiptSuggestedMatchesSchema,
-	receiptOperatorActorSchema,
 } from "./payment-receipt.schema";
 export {
 	type PriceCreateRequest,

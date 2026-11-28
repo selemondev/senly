@@ -924,7 +924,15 @@ type ExternalReversalBody = {
 const operatorApprovalAnswerSchema = z.object({
 	object: z.literal("operator_approval"),
 	id: z.string(),
+	reasons: z.array(z.string()).default([]),
 });
+
+const RESOLVE_APPROVAL_REASON_TEXT = new Map([
+	["override_screening", "it overrides a failed screening"],
+	["confirm_competing_hints", "it picks one of several hinting attempts"],
+	["transfer_predates_attempt", "the transfer is older than the attempt"],
+	["high_value", "the amount is at or above the asset's high-value limit"],
+]);
 
 type RefundCreateBody = {
 	payment_intent_id: string;
@@ -1164,7 +1172,7 @@ export const createRefund = async (
 		if (pending.success) {
 			throw new StudioDomainError(
 				"operator_approval_pending",
-				`Stored as operator approval ${pending.data.id}. Nothing is recorded until another operator approves it, or you approve it yourself after 24 hours.`,
+				`This refund is at or above the high-value limit of the stablecoin it was paid in, so it is stored as operator approval ${pending.data.id}. Nothing is recorded until another operator approves it, or you approve it yourself after 24 hours.`,
 			);
 		}
 		if (!hasId(answer)) {
@@ -1541,14 +1549,25 @@ export const resolveReceipt = async (
 	if (data.transferPredatesAttempt === true) {
 		body.transfer_predates_attempt = true;
 	}
+	let answer: unknown;
 	try {
-		await resolve({
+		answer = await resolve({
 			params: { id: `${RECEIPT_ID_PREFIX}${receiptId}` },
 			headers: { "idempotency-key": data.idempotencyKey },
 			body,
 		});
 	} catch (error) {
 		throw toReceiptDomainError(error);
+	}
+	const pending = operatorApprovalAnswerSchema.safeParse(answer);
+	if (pending.success) {
+		const because = pending.data.reasons
+			.map((reason) => RESOLVE_APPROVAL_REASON_TEXT.get(reason) ?? reason)
+			.join(", and ");
+		throw new StudioDomainError(
+			"operator_approval_pending",
+			`Stored as operator approval ${pending.data.id} because ${because}. The receipt does not change until another operator approves it, or you approve it yourself after 24 hours.`,
+		);
 	}
 	return detailOf(receiptId);
 };
