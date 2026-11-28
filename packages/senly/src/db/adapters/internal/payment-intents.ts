@@ -146,6 +146,52 @@ export const createPaymentIntentsMethods = (
 		);
 	};
 
+	const sameAttemptState = (read: DbPaymentIntent, current: DbPaymentIntent) =>
+		read.status === current.status &&
+		read.latest_attempt_id === current.latest_attempt_id;
+
+	// Re-reading the row instead of share-locking it costs one query per read but never blocks the writers that lock the intent.
+	const hydrateSettled = async (
+		row: DbPaymentIntent,
+	): Promise<PublicPaymentIntentResponse> => {
+		const hydrated = await hydrateOne(row);
+		if (row.latest_attempt_id === null) return hydrated;
+		const current = await findOne("payment_intents", [
+			{ field: "id", value: row.id },
+		]);
+		return current && !sameAttemptState(row, current)
+			? hydrateSettled(current)
+			: hydrated;
+	};
+
+	const hydrateManySettled = async (
+		rows: readonly DbPaymentIntent[],
+	): Promise<PublicPaymentIntentResponse[]> => {
+		const hydrated = await hydrateMany(rows);
+		const tracked = rows.flatMap((row) =>
+			row.latest_attempt_id === null ? [] : [row.id],
+		);
+		if (tracked.length === 0) return hydrated;
+		const current = new Map(
+			(
+				await findMany(
+					"payment_intents",
+					[{ field: "id", value: tracked, operator: "in" }],
+					{ limit: tracked.length },
+				)
+			).map((row) => [row.id, row]),
+		);
+		const moved = rows.flatMap((row) => {
+			const now = current.get(row.id);
+			return now && !sameAttemptState(row, now) ? [now] : [];
+		});
+		if (moved.length === 0) return hydrated;
+		const settled = new Map(
+			(await hydrateManySettled(moved)).map((intent) => [intent.id, intent]),
+		);
+		return hydrated.map((intent) => settled.get(intent.id) ?? intent);
+	};
+
 	const attemptIntent = (
 		row: DbPaymentIntent,
 		hydrated: PublicPaymentIntentResponse,
@@ -225,7 +271,7 @@ export const createPaymentIntentsMethods = (
 
 			if (!result) return null;
 
-			return hydrateOne(result);
+			return hydrateSettled(result);
 		},
 
 		findPaymentIntentPayer: async (intentId) => {
@@ -261,7 +307,7 @@ export const createPaymentIntentsMethods = (
 
 			if (!result) return null;
 
-			return hydrateOne(result);
+			return hydrateSettled(result);
 		},
 
 		findPaymentIntentByProviderTransactionId: async (transactionId) => {
@@ -472,7 +518,7 @@ export const createPaymentIntentsMethods = (
 
 			return {
 				object: "list" as const,
-				data: await hydrateMany(results),
+				data: await hydrateManySettled(results),
 				has_more: hasMore,
 			};
 		},

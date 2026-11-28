@@ -338,11 +338,12 @@ describeLive(
 					async () =>
 						(
 							await app.request<{
-								provider_metadata: { provider_receipt_number?: string } | null;
+								latest_attempt: {
+									payment_line: { text: string } | null;
+								} | null;
 							}>("GET", `/payment_intents/${intentId}`)
 						).json,
-					(intent) =>
-						Boolean(intent.provider_metadata?.provider_receipt_number),
+					(intent) => Boolean(intent.latest_attempt?.payment_line?.text),
 				);
 				const pending = await created<{ id: string }>("/refunds", {
 					payment_intent_id: intentId,

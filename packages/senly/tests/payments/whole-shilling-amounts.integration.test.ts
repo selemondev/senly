@@ -220,6 +220,7 @@ describe.skipIf(skip !== null)(
 				tax: 16,
 			});
 			const price = await app.request<{ id: string }>("POST", "/prices", {
+				currency: Currency.KES,
 				product_id: product.json.id,
 				unit_amount: 999,
 				type: "ONE_TIME",
@@ -231,12 +232,14 @@ describe.skipIf(skip !== null)(
 		test("refuses to pay an invoice whose amount due is 3477 with VAT, and refuses the same amount sent as the amount to pay", async () => {
 			const price = await seedVatPrice();
 			const draft = await app.request<{ id: string }>("POST", "/invoices", {
+				currency: Currency.KES,
 				customer_id: customerId,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 			});
 			expect([200, 201], JSON.stringify(draft.json)).toContain(draft.status);
 			const line = await app.request("POST", "/invoice_line_items", {
+				currency: Currency.KES,
 				invoice_id: draft.json.id,
 				price_id: price.id,
 				description: "Field notebook",
@@ -296,11 +299,13 @@ describe.skipIf(skip !== null)(
 		test("refuses a part payment of 3400 on the 3477 invoice because 77 would stay due", async () => {
 			const price = await seedVatPrice();
 			const draft = await app.request<{ id: string }>("POST", "/invoices", {
+				currency: Currency.KES,
 				customer_id: customerId,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 			});
 			await app.request("POST", "/invoice_line_items", {
+				currency: Currency.KES,
 				invoice_id: draft.json.id,
 				price_id: price.id,
 				description: "Field notebook",
@@ -330,11 +335,13 @@ describe.skipIf(skip !== null)(
 
 		test("pays a part of a whole-shilling invoice for KES 30 and leaves KES 70 due", async () => {
 			const draft = await app.request<{ id: string }>("POST", "/invoices", {
+				currency: Currency.KES,
 				customer_id: customerId,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 			});
 			await app.request("POST", "/invoice_line_items", {
+				currency: Currency.KES,
 				invoice_id: draft.json.id,
 				description: "Consulting",
 				unit_amount: 10_000,
@@ -425,6 +432,7 @@ describe.skipIf(skip !== null)(
 				product.status,
 			);
 			const price = await app.request<{ id: string }>("POST", "/prices", {
+				currency: Currency.KES,
 				product_id: product.json.id,
 				unit_amount: aboveMpesaMax,
 				type: "ONE_TIME",
@@ -448,12 +456,14 @@ describe.skipIf(skip !== null)(
 			);
 
 			const draft = await app.request<{ id: string }>("POST", "/invoices", {
+				currency: Currency.KES,
 				customer_id: customerId,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 			});
 			expect([200, 201], JSON.stringify(draft.json)).toContain(draft.status);
 			const line = await app.request("POST", "/invoice_line_items", {
+				currency: Currency.KES,
 				invoice_id: draft.json.id,
 				description: "Enterprise seat",
 				unit_amount: aboveMpesaMax,

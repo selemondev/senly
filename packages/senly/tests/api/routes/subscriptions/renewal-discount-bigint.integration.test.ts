@@ -121,7 +121,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				discountCreateRequestSchema.parse({
 					code: `BIG${Date.now()}${seq}`,
 					type: Discount.PERCENTAGE,
-					value: 100,
+					percent_off: 100,
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 					max_uses_per_customer: 10,

@@ -301,6 +301,9 @@ describe.skipIf(skip !== null)(
 			const [intent] = await kit.internalAdapter.findPaymentIntentsByInvoice(
 				invoice.id,
 			);
+			const attempts = await kit.internalAdapter.listPaymentAttemptsForIntent(
+				intent!.id,
+			);
 
 			expect(second).toMatchObject({
 				ok: false,
@@ -313,7 +316,8 @@ describe.skipIf(skip !== null)(
 				status: 409,
 				code: "IDEMPOTENCY_OWNERSHIP_LOST",
 			});
-			expect(intent!.status).toBe(PaymentIntentStatus.FAILED);
+			expect(intent!.status).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
+			expect(attempts.map((attempt) => attempt.status)).toEqual(["FAILED"]);
 		}, 60_000);
 		test("POST /payment_intents/:id/confirm sends no prompt from a first request that stalls before confirming and loses the key to a second request", async () => {
 			const customer = await kit.internalAdapter.createCustomer({
@@ -332,7 +336,7 @@ describe.skipIf(skip !== null)(
 			const confirm = () =>
 				invoke(
 					confirmPaymentIntent(rateLimiters),
-					{ params: { id: intent.id }, body: {}, context },
+					{ params: { id: intent.id }, query: {}, body: {}, context },
 					key,
 				);
 			allowanceGate = deferred();

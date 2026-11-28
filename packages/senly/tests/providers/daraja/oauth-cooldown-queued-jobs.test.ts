@@ -168,7 +168,7 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 	});
 
 	test("a job retried after the 30-second cooldown requests a new token once and sends its prompt", async () => {
-		const { breakers, initiate, intents } = await setup();
+		const { adapter, breakers, initiate } = await setup();
 		await initiate("pi_1");
 		await initiate("pi_2");
 		expect(oauthRequests).toBe(1);
@@ -182,8 +182,9 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 		expect({ retried, second }).toEqual({ retried: null, second: null });
 		expect(oauthRequests).toBe(2);
 		expect(stkRequests).toBe(2);
-		expect(intents.get("pi_3")?.provider_transaction_id).toBe(
-			"ws_CO_191220191020363925",
-		);
+		expect(
+			(await adapter.findLatestPaymentAttempts(["pi_3"])).get("pi_3")
+				?.provider_reference,
+		).toBe("ws_CO_191220191020363925");
 	});
 });

@@ -71,6 +71,7 @@ describe.skipIf(skip !== null)(
 
 		const openInvoice = async (partialPayments?: Setting) => {
 			const draft = await app.request<{ id: string }>("POST", "/invoices", {
+				currency: Currency.KES,
 				customer_id: customerId,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
@@ -78,6 +79,7 @@ describe.skipIf(skip !== null)(
 			});
 			expect([200, 201], JSON.stringify(draft.json)).toContain(draft.status);
 			const line = await app.request("POST", "/invoice_line_items", {
+				currency: Currency.KES,
 				invoice_id: draft.json.id,
 				description: "Consulting",
 				unit_amount: AMOUNT_DUE,

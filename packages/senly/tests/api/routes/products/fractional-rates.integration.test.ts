@@ -117,6 +117,7 @@ describe.skipIf(skip !== null)(
 				description: "Line",
 				quantity: 1,
 				unit_amount: unitAmount,
+				currency: "KES",
 			});
 		};
 

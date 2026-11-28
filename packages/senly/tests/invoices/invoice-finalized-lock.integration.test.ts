@@ -72,11 +72,13 @@ describeLive("a finalized invoice stays as it was (PostgreSQL)", () => {
 		const invoice = await created<Invoice>("/invoices", {
 			customer_id: customer.id,
 			collection_method: "SEND_INVOICE",
+			currency: Currency.KES,
 			days_until_due: 7,
 		});
 		await created("/invoice_line_items", {
 			invoice_id: invoice.id,
 			description: "Consulting",
+			currency: Currency.KES,
 			quantity: 1,
 			unit_amount: KES_1_500,
 		});
@@ -97,6 +99,7 @@ describeLive("a finalized invoice stays as it was (PostgreSQL)", () => {
 			app.request<ApiFailure>("POST", "/invoice_line_items", {
 				invoice_id: open.id,
 				description: "Added after finalization",
+				currency: Currency.KES,
 				quantity: 1,
 				unit_amount: 10_000,
 			}),
@@ -217,6 +220,7 @@ describeLive("a finalized invoice stays as it was (PostgreSQL)", () => {
 		const body = {
 			customer_id: customer.id,
 			collection_method: "SEND_INVOICE",
+			currency: Currency.KES,
 			days_until_due: 7,
 		};
 
@@ -243,6 +247,7 @@ describeLive("a finalized invoice stays as it was (PostgreSQL)", () => {
 			{
 				customer_id: customer.id,
 				collection_method: "SEND_INVOICE",
+				currency: Currency.KES,
 				days_until_due: 7,
 			},
 			key,
@@ -253,6 +258,7 @@ describeLive("a finalized invoice stays as it was (PostgreSQL)", () => {
 			{
 				customer_id: customer.id,
 				collection_method: "SEND_INVOICE",
+				currency: Currency.KES,
 				days_until_due: 14,
 			},
 			key,
@@ -273,7 +279,11 @@ describeLive("a finalized invoice stays as it was (PostgreSQL)", () => {
 		const first = await newCustomer();
 		const second = await newCustomer();
 		const key = crypto.randomUUID();
-		const body = { collection_method: "SEND_INVOICE", days_until_due: 7 };
+		const body = {
+			collection_method: "SEND_INVOICE",
+			currency: Currency.KES,
+			days_until_due: 7,
+		};
 		const created = await app.request<Invoice>(
 			"POST",
 			"/invoices",

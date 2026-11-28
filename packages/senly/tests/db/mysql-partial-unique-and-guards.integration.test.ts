@@ -45,6 +45,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					payment_intent_id: uuidv7(),
 					customer_id: uuidv7(),
 					amount: 100,
+					currency: "KES",
 					provider: "DARAJA",
 					...fields,
 				};
@@ -64,6 +65,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 						entry_group_id: uuidv7(),
 						direction: "DEBIT",
 						amount: 100,
+						currency: "KES",
 						...fields,
 					},
 				]);
