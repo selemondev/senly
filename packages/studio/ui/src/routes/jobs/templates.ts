@@ -120,6 +120,43 @@ export const PAYMENT_TEMPLATES = [
 		},
 	},
 	{
+		id: "attempt_remainder",
+		label: "Open payment remainder attempt",
+		name: "payment:attempt_remainder",
+		data: {
+			type: "attempt_remainder",
+			data: {
+				attempt_id: ATTEMPT,
+				network: NETWORK,
+			},
+		},
+	},
+	{
+		id: "receipt_recheck",
+		label: "Recheck payment receipt",
+		name: "payment:receipt_recheck",
+		data: {
+			type: "receipt_recheck",
+			data: {
+				receipt_id: RECEIPT_ID,
+				network: NETWORK,
+			},
+		},
+	},
+	{
+		id: "network_check",
+		label: "Check provider network",
+		name: `payment:network-check-${PROVIDER}-${NETWORK}`,
+		data: {
+			type: "network_check",
+			data: {
+				provider: PROVIDER,
+				network: NETWORK,
+				slug: NETWORK,
+			},
+		},
+	},
+	{
 		id: "observe",
 		label: "Observe provider stream",
 		name: `provider:observe:${PROVIDER}`,
