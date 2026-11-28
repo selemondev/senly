@@ -537,5 +537,16 @@ describe.skipIf(testClockUnavailable() !== null)(
 			expect(new Set(seen).size).toBe(3);
 			expect([...seen].sort().reverse()).toEqual(seen);
 		}, 120_000);
+
+		it("hides the x402 payment routes from a caller without the server credential", async () => {
+			const { payment } = await x402Payment("VERIFIED");
+			for (const path of ["/x402_payments", `/x402_payments/${payment.id}`]) {
+				const response = await app.senly.handler(
+					new Request(`http://localhost:3000/api/billing${path}`),
+				);
+				expect(response.status).toBe(404);
+				expect(await response.text()).toBe("");
+			}
+		}, 60_000);
 	},
 );

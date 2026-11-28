@@ -220,20 +220,6 @@ export const X402PaymentsListPage = (): ReactElement => {
 						</SelectContent>
 					</Select>
 					<Button
-						variant={search.status === "UNDELIVERED" ? "secondary" : "outline"}
-						size="sm"
-						aria-pressed={search.status === "UNDELIVERED"}
-						onClick={() =>
-							setSearch({
-								status:
-									search.status === "UNDELIVERED" ? undefined : "UNDELIVERED",
-								...firstPage,
-							})
-						}
-					>
-						Paid, not delivered
-					</Button>
-					<Button
 						variant="ghost"
 						size="icon"
 						aria-label="Refresh x402 payments"
@@ -278,7 +264,7 @@ export const X402PaymentsListPage = (): ReactElement => {
 							filtered === null ? (
 								<DomainEmpty
 									title="No x402 payments yet"
-									body="Each call an agent pays for through senly.x402.protect appears here with its resource, payer, amount and transaction."
+									body="Each paid agent call lists its resource, payer, amount and transaction."
 								/>
 							) : (
 								<DomainEmpty
