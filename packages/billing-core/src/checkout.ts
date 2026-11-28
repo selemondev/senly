@@ -178,6 +178,7 @@ export const CHECKOUT_DEFAULTS = {
 	paybillNumberCopiedMessage: "Paybill number copied",
 	accountNumberCopiedMessage: "Account number copied",
 	amountCopiedMessage: "Amount copied",
+	usePhonePromptLabel: "Use a phone prompt instead",
 } as const;
 
 export const NO_CHECKOUT_FIELD_ERRORS: CheckoutFieldErrors = {

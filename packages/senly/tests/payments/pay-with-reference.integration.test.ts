@@ -33,6 +33,7 @@ import {
 	receiveDarajaC2BConfirmation,
 	recoverPulledC2BTransaction,
 } from "@/core/api/routes/providers/daraja-c2b";
+import * as settlePaidCheckout from "@/core/checkout/settle-paid-checkout";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
 import { networkCurrency } from "@/core/payments/contract";
@@ -711,7 +712,7 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
-		test("a pay link without a phone returns paybill instructions and a C2B payment pays the invoice once", async () => {
+		const seedPayLinkInvoice = async () => {
 			seq += 1;
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `pay-ref-link-${seq}@example.com`,
@@ -735,12 +736,16 @@ describe.skipIf(skip !== null)(
 				"select payment_token from invoices where id = $1",
 				[stripPrefix(invoice.id)],
 			);
+			return { invoice, token: rows[0]!.payment_token };
+		};
 
+		const payLinkByPaybill = async (token: string) => {
+			seq += 1;
 			const paid = await callEndpoint(
 				// SAFETY: better-call endpoints accept a direct { body, params, context, request } object in tests.
 				initiatePaymentByToken(rateLimiters) as DirectEndpoint,
 				{
-					params: { token: rows[0]!.payment_token },
+					params: { token },
 					body: { payment_method: { type: "mobile_money", network: "mpesa" } },
 					context,
 				},
@@ -753,10 +758,16 @@ describe.skipIf(skip !== null)(
 			if (view.type !== "mobile_money" || view.pay_with_reference === null) {
 				throw new Error("expected paybill instructions");
 			}
+			return view.pay_with_reference;
+		};
+
+		test("a pay link without a phone returns paybill instructions and a C2B payment pays the invoice once", async () => {
+			const { invoice, token } = await seedPayLinkInvoice();
+			const instructions = await payLinkByPaybill(token);
 			const jobs = await queuedJobs();
-			await payPaybill("QKLINK0001", view.pay_with_reference.reference, 100);
+			await payPaybill("QKLINK0001", instructions.reference, 100);
 			const first = await kit.internalAdapter.findInvoiceById(invoice.id);
-			await payPaybill("QKLINK0001", view.pay_with_reference.reference, 100);
+			await payPaybill("QKLINK0001", instructions.reference, 100);
 			const counts = await kit.pool.query<{
 				receipts: number;
 				transactions: number;
@@ -766,7 +777,7 @@ describe.skipIf(skip !== null)(
 			);
 
 			expect({
-				instructions: view.pay_with_reference,
+				instructions,
 				jobs,
 				first: first?.status,
 				after: (await kit.internalAdapter.findInvoiceById(invoice.id))?.status,
@@ -784,6 +795,195 @@ describe.skipIf(skip !== null)(
 				first: "PAID",
 				after: "PAID",
 				counts: { receipts: 1, transactions: 1 },
+			});
+		});
+
+		const sessionIntent = async (sessionId: string) =>
+			(await kit.internalAdapter.findCheckoutSessionById(sessionId))!
+				.payment_intent_id!;
+
+		const intentStatus = async (intentId: string) =>
+			(await kit.internalAdapter.findPaymentIntentById(intentId))!.status;
+
+		const returnedPayments = async () => {
+			const { rows } = await kit.pool.query<{ returned: number }>(
+				`select (select count(*)::int from refunds)
+				      + (select count(*)::int from customer_balance_transactions
+				           where amount > 0) as returned`,
+			);
+			return rows[0]!.returned;
+		};
+
+		const benefitGrants = async () => {
+			const { rows } = await kit.pool.query<{ grants: number }>(
+				"select count(*)::int as grants from benefit_grants",
+			);
+			return rows[0]!.grants;
+		};
+
+		test("Checkout gives a new reference after the old one expires, and a payment to the old reference inside watch_until is returned once", async () => {
+			const { sessionId, token } = await seedCheckoutSession(context);
+			const first = await payCheckoutByPaybill(context, token);
+			const firstIntent = await sessionIntent(sessionId);
+			await moveWindow(firstIntent, {
+				expiresAgoMs: 60_000,
+				watchUntilFromNowMs: 600_000,
+			});
+			const second = await payCheckoutByPaybill(context, token);
+			const secondIntent = await sessionIntent(sessionId);
+
+			await payPaybill("QKOLDREF01", first.reference, 100);
+			const afterOld = {
+				session: (await sessionLedger(sessionId)).session,
+				oldIntent: await intentStatus(firstIntent),
+				returned: await returnedPayments(),
+			};
+			await payPaybill("QKOLDREF01", first.reference, 100);
+			const replayReturned = await returnedPayments();
+			await payPaybill("QKNEWREF01", second.reference, 100);
+
+			expect({
+				newReference: second.reference !== first.reference,
+				newIntent: secondIntent !== firstIntent,
+				afterOld,
+				replayReturned,
+				final: (await sessionLedger(sessionId)).session,
+				newIntentStatus: await intentStatus(secondIntent),
+			}).toEqual({
+				newReference: true,
+				newIntent: true,
+				afterOld: { session: "OPEN", oldIntent: "SUCCEEDED", returned: 1 },
+				replayReturned: 1,
+				final: "COMPLETE",
+				newIntentStatus: "SUCCEEDED",
+			});
+		});
+
+		test("Checkout sends a phone prompt after an unpaid paybill reference", async () => {
+			const { sessionId, token } = await seedCheckoutSession(context);
+			await payCheckoutByPaybill(context, token);
+			const referenceIntent = await sessionIntent(sessionId);
+			seq += 1;
+			const prompted = await callEndpoint(
+				// SAFETY: better-call endpoints accept a direct { body, params, context, request } object in tests.
+				payCheckoutSessionByPublicToken(rateLimiters) as DirectEndpoint,
+				{
+					params: { token },
+					body: {
+						payment_method: {
+							type: "mobile_money",
+							network: "mpesa",
+							phone: "0712345678",
+						},
+					},
+					context,
+				},
+				`checkout-prompt-${seq}`,
+			);
+
+			expect({
+				status: prompted.status,
+				newIntent: (await sessionIntent(sessionId)) !== referenceIntent,
+				jobs: (await queuedJobs()).sort(),
+			}).toEqual({
+				status: 202,
+				newIntent: true,
+				jobs: ["payment:attempt_expire", "payment:attempt_send"],
+			});
+		});
+
+		test("a pay link returns the live paybill instructions to a second request and a new reference once they expire", async () => {
+			const { invoice, token } = await seedPayLinkInvoice();
+			const first = await payLinkByPaybill(token);
+			const again = await payLinkByPaybill(token);
+			const firstIntent = (await kit.internalAdapter.findInvoiceById(
+				invoice.id,
+			))!.payment_intent_id!;
+			await moveWindow(firstIntent, {
+				expiresAgoMs: 60_000,
+				watchUntilFromNowMs: 600_000,
+			});
+			const renewed = await payLinkByPaybill(token);
+			await payPaybill("QKLINKNEW1", renewed.reference, 100);
+
+			expect({
+				again: again.reference,
+				renewed: renewed.reference !== first.reference,
+				oldIntent: await intentStatus(firstIntent),
+				invoice: (await kit.internalAdapter.findInvoiceById(invoice.id))
+					?.status,
+			}).toEqual({
+				again: first.reference,
+				renewed: true,
+				oldIntent: "CANCELED",
+				invoice: "PAID",
+			});
+		});
+
+		test("a Pull recovery of a settled paybill payment completes a Checkout session whose completion was lost after the payment committed", async () => {
+			const { sessionId, token } = await seedCheckoutSession(context);
+			const instructions = await payCheckoutByPaybill(context, token);
+			const skipped = vi
+				.spyOn(settlePaidCheckout, "settleCheckoutForCheckoutIntent")
+				.mockResolvedValueOnce(undefined);
+			await payPaybill("QKREPAIR01", instructions.reference, 100);
+			const afterSkipped = (await sessionLedger(sessionId)).session;
+			skipped.mockRestore();
+			await recoverPulledC2BTransaction(
+				partialFake<GenericEndpointContext>({ context }),
+				{
+					transaction_id: "QKREPAIR01",
+					trx_date: new Date().toISOString(),
+					transaction_at: Date.now(),
+					msisdn: PAYER_PHONE,
+					transaction_type: "c2b-pay-bill-debit",
+					bill_ref_number: instructions.reference,
+					amount: 10_000,
+				},
+			);
+			const { rows } = await kit.pool.query<{ completed: number }>(
+				"select count(*)::int as completed from events where type = 'checkout_session.completed'",
+			);
+
+			expect({
+				afterSkipped,
+				ledger: await sessionLedger(sessionId),
+				completedEvents: rows[0]!.completed,
+			}).toEqual({
+				afterSkipped: "OPEN",
+				ledger: {
+					session: "COMPLETE",
+					intent: "SUCCEEDED",
+					attempt: "SUCCEEDED",
+					receipts: 1,
+					transactions: 1,
+				},
+				completedEvents: 1,
+			});
+		});
+
+		test("a paybill payment to an expired Checkout session inside watch_until is returned once and grants nothing", async () => {
+			const { sessionId, token } = await seedCheckoutSession(context);
+			const instructions = await payCheckoutByPaybill(context, token);
+			await kit.internalAdapter.expireCheckoutSession(stripPrefix(sessionId));
+			await payPaybill("QKLATECS01", instructions.reference, 100);
+			const first = {
+				session: (await sessionLedger(sessionId)).session,
+				returned: await returnedPayments(),
+				grants: await benefitGrants(),
+			};
+			await payPaybill("QKLATECS01", instructions.reference, 100);
+
+			expect({
+				first,
+				replay: {
+					session: (await sessionLedger(sessionId)).session,
+					returned: await returnedPayments(),
+					grants: await benefitGrants(),
+				},
+			}).toEqual({
+				first: { session: "EXPIRED", returned: 1, grants: 0 },
+				replay: { session: "EXPIRED", returned: 1, grants: 0 },
 			});
 		});
 

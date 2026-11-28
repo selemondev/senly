@@ -80,6 +80,7 @@ import {
 } from "./buyer-views";
 import {
 	isPromptInFlight,
+	liveReferenceState,
 	OPEN_PAYMENT_INTENT_STATUSES,
 	type PayRouteContext,
 	paymentPromptLimitResponse,
@@ -821,8 +822,26 @@ export const startInvoiceTokenPayment = async (
 		: null;
 
 	const checkedAt = now().getTime();
+	const initialByReference =
+		initialRoute.flow === "PAYER_TRANSFER" &&
+		initialRoute.network.flow === "PUSH_PROMPT";
+	const existingReference = existingPaymentIntent
+		? await liveReferenceState(
+				ctx.context.internalAdapter,
+				existingPaymentIntent.id,
+				checkedAt,
+			)
+		: null;
 	if (
 		existingPaymentIntent &&
+		initialByReference &&
+		existingReference === "usable"
+	) {
+		return pendingResponse(existingPaymentIntent.id);
+	}
+	if (
+		existingPaymentIntent &&
+		existingReference === null &&
 		(await isPromptInFlight(
 			ctx.context.internalAdapter,
 			existingPaymentIntent,
@@ -881,7 +900,18 @@ export const startInvoiceTokenPayment = async (
 				).filter((intent) => OPEN_PAYMENT_INTENT_STATUSES.has(intent.status));
 				let inFlight: (typeof open)[number] | undefined;
 				for (const intent of open) {
-					if (await isPromptInFlight(internalAdapter, intent, checkedAt)) {
+					const reference = await liveReferenceState(
+						internalAdapter,
+						intent.id,
+						checkedAt,
+					);
+					if (reference === "usable" && initialByReference) {
+						return { kind: "pending" as const, intent };
+					}
+					if (
+						reference === null &&
+						(await isPromptInFlight(internalAdapter, intent, checkedAt))
+					) {
 						inFlight = intent;
 						break;
 					}

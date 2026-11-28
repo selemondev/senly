@@ -85,10 +85,7 @@ import { withSupersededPaymentIntent } from "@/core/checkout/superseded-payment-
 import { switchCheckoutSessionCurrency } from "@/core/checkout/switch-currency";
 import { createCheckoutSessionRecord } from "@/core/checkout/visitor-session";
 import { now, nowUnix, realClock, runWithClock } from "@/core/context/clock";
-import {
-	attemptNextAction,
-	internalMetadataOf,
-} from "@/core/db/adapters/internal/responses/billing";
+import { internalMetadataOf } from "@/core/db/adapters/internal/responses/billing";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
@@ -189,6 +186,7 @@ import {
 import {
 	checkoutPaymentDescription,
 	isPaymentAttemptOpen,
+	liveReferenceState,
 	paymentPromptLimitResponse,
 	refusePromptOnOtherPhone,
 	requirePaymentPhoneNumber,
@@ -2069,8 +2067,23 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							: null;
 
 						const checkedAt = now().getTime();
+						const referenceState = existingPaymentIntent
+							? await liveReferenceState(
+									internalAdapter,
+									existingPaymentIntent.id,
+									checkedAt,
+								)
+							: null;
 						if (
 							existingPaymentIntent &&
+							payByReference &&
+							referenceState === "usable"
+						) {
+							return await pendingResponse(existingPaymentIntent.id);
+						}
+						if (
+							existingPaymentIntent &&
+							referenceState === null &&
 							(await isPaymentAttemptOpen(
 								internalAdapter,
 								existingPaymentIntent,
@@ -2085,14 +2098,6 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								openRound.latest ??
 								openRound.attempts.find(isLivePaymentAttempt) ??
 								null;
-							if (
-								payByReference &&
-								openAttempt !== null &&
-								isLivePaymentAttempt(openAttempt) &&
-								attemptNextAction(openAttempt)?.type === "pay_with_reference"
-							) {
-								return await pendingResponse(existingPaymentIntent.id);
-							}
 							if (
 								isStablecoinSelection ||
 								isSavedSelection ||
