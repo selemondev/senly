@@ -270,7 +270,7 @@ jobs:
         run: bun run --cwd packages/svelte test
 
   test-chain-nodes:
-    name: Test against anvil and solana-test-validator
+    name: Test against anvil, solana-test-validator and the Tron simulator
     needs: build-packages
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -344,10 +344,20 @@ jobs:
           bun test --parallel \
             packages/senly/tests/providers/stablecoins/evm-anvil-conformance.integration.test.ts \
             packages/senly/tests/providers/stablecoins/solana-validator-conformance.integration.test.ts \
+            packages/senly/tests/providers/stablecoins/tron-simulator.test.ts \
             packages/cli/tests/commands/dev-anvil.integration.test.ts \
             packages/cli/tests/commands/dev-solana.integration.test.ts \
             packages/billing-core/tests/wallets/evm-wallets.test.ts \
             packages/billing-core/tests/wallets/solana-wallets.test.ts
+
+      - name: Test against live Tron Nile
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          SENLY_TRON_NILE_LIVE: "1"
+          DOTENV_PRIVATE_KEY_CI: ${{ secrets.DOTENV_PRIVATE_KEY_CI }}
+        run: |
+          bunx @dotenvx/dotenvx@2.38.2 run -f .env.ci -- \
+            bun test packages/senly/tests/providers/stablecoins/tron-nile-live.integration.test.ts
 
   timings:
     name: Merge recorded test durations
