@@ -122,7 +122,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 							recoveredAt,
 						),
 						`attempt-expire:${attempt.id}`,
-						recoveredAt,
+						{ expiresBy: recoveredAt },
 					);
 				const recover = () =>
 					runWithTransaction(db.adapter, async () => {
