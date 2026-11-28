@@ -1,0 +1,38 @@
+import type { Currency } from "@senly/shared";
+
+import { getAdapterOperations } from "@/core/db/hooks";
+import { addPrefix } from "@/core/db/utils";
+import type { DBAdapter } from "@/core/types/db/adapter";
+
+export type LateCheckoutCreditKind = "expired_checkout" | "superseded_checkout";
+
+const LATE_CHECKOUT_CREDIT_KINDS: readonly LateCheckoutCreditKind[] = [
+	"expired_checkout",
+	"superseded_checkout",
+];
+
+export const lateCheckoutCreditKey = (
+	kind: LateCheckoutCreditKind,
+	paymentIntentId: string,
+) => `${kind}:${addPrefix("payment_intents", paymentIntentId)}`;
+
+export const lateCheckoutCreditTotal = async (
+	adapter: DBAdapter,
+	paymentIntent: { id: string; currency: Currency },
+): Promise<number> =>
+	(
+		await getAdapterOperations(adapter).findMany(
+			"customer_balance_transactions",
+			[
+				{
+					field: "idempotency_key",
+					value: LATE_CHECKOUT_CREDIT_KINDS.map((kind) =>
+						lateCheckoutCreditKey(kind, paymentIntent.id),
+					),
+					operator: "in",
+				},
+				{ field: "currency", value: paymentIntent.currency },
+			],
+			{ limit: LATE_CHECKOUT_CREDIT_KINDS.length },
+		)
+	).reduce((sum, credit) => sum + Number(credit.amount), 0);

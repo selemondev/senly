@@ -10,6 +10,7 @@ import {
 } from "@senly/shared";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { lateCheckoutCreditTotal } from "@/core/checkout/late-payment-credit";
 import { runWithTransaction } from "@/core/context";
 import { now, nowUnix } from "@/core/context/clock";
 import {
@@ -132,7 +133,10 @@ export const recordExternalReversal = async (
 
 			const refundable = computeRefundableAmount(
 				intent.amount,
-				await sumRefundAmountHeld(internalAdapter, intent.id),
+				(await sumRefundAmountHeld(internalAdapter, intent.id)) +
+					(input.reason === undefined
+						? await lateCheckoutCreditTotal(adapter, intent)
+						: 0),
 			);
 			if (refundable <= 0) {
 				const reversal = (

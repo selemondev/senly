@@ -25,6 +25,7 @@ import {
 	stepUnitsToMinorUnits,
 } from "@/core/payments/money-scale";
 import { findPaymentTransactionId } from "@/core/payments/payment-transaction";
+import { sumRefundAmountHeld } from "@/core/payments/refund-reversal-claim";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
@@ -54,14 +55,86 @@ const capturedPaymentCredits = (adapter: DBAdapter, paymentIntentId: string) =>
 		{ field: "direction", value: LedgerDirection.CREDIT },
 	]);
 
-export const capturedPaymentTax = async (
+const refundTaxBasis = async (
+	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	paymentIntentId: string,
-): Promise<number> =>
-	sumForAccount(
-		await capturedPaymentCredits(adapter, paymentIntentId),
-		LedgerAccount.VAT_PAYABLE,
+	excludeRefundId?: string,
+) => {
+	const capturedCredits = await capturedPaymentCredits(
+		adapter,
+		paymentIntentId,
 	);
+	const capturedTax = sumForAccount(capturedCredits, LedgerAccount.VAT_PAYABLE);
+	const capturedGross =
+		capturedTax +
+		sumForAccount(capturedCredits, LedgerAccount.REVENUE) +
+		sumForAccount(capturedCredits, LedgerAccount.CUSTOMER_RECEIVABLE);
+	const succeeded = (
+		await internalAdapter.findRefundsByPaymentIntent(paymentIntentId)
+	).filter(
+		(sibling) =>
+			sibling.status === RefundStatus.SUCCEEDED &&
+			sibling.id !== excludeRefundId,
+	);
+	let previouslyRefundedTax = 0;
+	let previouslyRefundedGross = 0;
+	if (succeeded.length > 0) {
+		const priorDebits = await getAdapterOperations(adapter).sumBy(
+			"ledger_entries",
+			"account",
+			"amount",
+			[
+				{ field: "source_type", value: "refund" },
+				{
+					field: "source_id",
+					value: succeeded.map((sibling) => sibling.id),
+					operator: "in",
+				},
+				{ field: "direction", value: LedgerDirection.DEBIT },
+			],
+		);
+		previouslyRefundedTax = sumForAccount(
+			priorDebits,
+			LedgerAccount.VAT_PAYABLE,
+		);
+		previouslyRefundedGross =
+			previouslyRefundedTax + sumNetRevenue(priorDebits);
+	}
+	return {
+		capturedTax,
+		capturedGross,
+		previouslyRefundedTax,
+		previouslyRefundedGross,
+		succeededAmount: succeeded.reduce(
+			(sum, sibling) => sum + sibling.amount,
+			0,
+		),
+	};
+};
+
+export const lateCreditTax = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	paymentIntentId: string,
+	creditAmount: number,
+): Promise<number> => {
+	const basis = await refundTaxBasis(internalAdapter, adapter, paymentIntentId);
+	if (basis.capturedTax <= 0) return 0;
+	const inFlightTax = refundTaxPortion({
+		refundAmount:
+			(await sumRefundAmountHeld(internalAdapter, paymentIntentId)) -
+			basis.succeededAmount,
+		capturedGross: basis.capturedGross,
+		capturedTax: basis.capturedTax,
+		previouslyRefundedGross: basis.previouslyRefundedGross,
+		previouslyRefundedTax: basis.previouslyRefundedTax,
+	});
+	return Math.min(
+		creditAmount,
+		Math.max(0, basis.capturedTax - basis.previouslyRefundedTax - inFlightTax),
+	);
+};
 
 export const resolveRefundTaxPortion = async (
 	refund: LedgerRefund,
@@ -70,44 +143,17 @@ export const resolveRefundTaxPortion = async (
 	fromUnapplied = 0,
 ): Promise<number> => {
 	const { sumBy, findAll, findOne } = getAdapterOperations(adapter);
-	const capturedCredits = await capturedPaymentCredits(
+	const basis = await refundTaxBasis(
+		internalAdapter,
 		adapter,
 		refund.payment_intent_id,
+		refund.id,
 	);
-	const capturedTax = sumForAccount(capturedCredits, LedgerAccount.VAT_PAYABLE);
+	const { capturedTax, capturedGross } = basis;
 	if (capturedTax <= 0) {
 		return 0;
 	}
-	const capturedGross =
-		capturedTax +
-		sumForAccount(capturedCredits, LedgerAccount.REVENUE) +
-		sumForAccount(capturedCredits, LedgerAccount.CUSTOMER_RECEIVABLE);
-
-	const siblingRefunds = await internalAdapter.findRefundsByPaymentIntent(
-		refund.payment_intent_id,
-	);
-	const priorRefundIds = siblingRefunds
-		.filter(
-			(sibling) =>
-				sibling.status === RefundStatus.SUCCEEDED && sibling.id !== refund.id,
-		)
-		.map((sibling) => sibling.id);
-
-	let previouslyRefundedTax = 0;
-	let previouslyRefundedGross = 0;
-	if (priorRefundIds.length > 0) {
-		const priorDebits = await sumBy("ledger_entries", "account", "amount", [
-			{ field: "source_type", value: "refund" },
-			{ field: "source_id", value: priorRefundIds, operator: "in" },
-			{ field: "direction", value: LedgerDirection.DEBIT },
-		]);
-		previouslyRefundedTax = sumForAccount(
-			priorDebits,
-			LedgerAccount.VAT_PAYABLE,
-		);
-		previouslyRefundedGross =
-			previouslyRefundedTax + sumNetRevenue(priorDebits);
-	}
+	let { previouslyRefundedTax, previouslyRefundedGross } = basis;
 
 	const paymentIntent = await internalAdapter.findPaymentIntentById(
 		refund.payment_intent_id,

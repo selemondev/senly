@@ -7,6 +7,7 @@ import {
 } from "@senly/errors";
 import {
 	BenefitGrantStatus,
+	CheckoutSessionStatus,
 	BenefitType,
 	Currency,
 	PaymentIntentStatus,
@@ -37,6 +38,7 @@ import {
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
+import { refundPaymentForExpiredCheckoutSession } from "@/core/invoices/settle-invoice";
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { REFUND_TRANSFER_NOT_FOUND_AFTER_MS } from "@/core/payments/refund-transfer-clock";
@@ -51,7 +53,11 @@ import {
 	handleRefundCheck,
 	requeueRecordedRefundChecks,
 } from "@/core/queue/workers/neutral-payment-jobs";
-import type { RefundCreateRequest, RefundProcessRequest } from "@/core/schemas";
+import type {
+	CheckoutSessionResponse,
+	RefundCreateRequest,
+	RefundProcessRequest,
+} from "@/core/schemas";
 import {
 	runTestClockAdvance,
 	type TestClockAdvanceDeps,
@@ -444,6 +450,49 @@ describe.skipIf(skip !== null)(
 			expect(emitted).toEqual(
 				expect.arrayContaining(["refund.processing", "refund.succeeded"]),
 			);
+		});
+
+		test("holds a late payment of a removed guest as a recorded refund that a transfer to the paying address settles", async () => {
+			const intent = await seedPaidUsdcIntent(775);
+			await kit.pool.query(
+				"update customers set deleted = true where id = $1",
+				[stripPrefix(intent.customer_id)],
+			);
+
+			await refundPaymentForExpiredCheckoutSession(
+				context,
+				kit.internalAdapter,
+				kit.adapter,
+				partialFake<CheckoutSessionResponse>({
+					id: `cs_${randomUUID()}`,
+					status: CheckoutSessionStatus.EXPIRED,
+					payment_intent_id: intent.id,
+				}),
+				{
+					apiVersion: VERSION,
+					requestId: "late-guest",
+					providerAccountId: PAYER,
+				},
+			);
+
+			const [held] = await kit.internalAdapter.findRefundsByPaymentIntent(
+				intent.id,
+			);
+			expect(held).toMatchObject({
+				amount: 775,
+				status: "PENDING",
+				transfer_status: "awaiting_transfer",
+			});
+
+			const reference = mine({ amount: 7_750_000n });
+			const processed = await attach(held?.id ?? "", reference);
+
+			expect(processed.status).toBe(200);
+			expect(processed.body).toMatchObject({
+				status: "SUCCEEDED",
+				transfer_status: "verified",
+				provider_receipt: reference,
+			});
 		});
 
 		test("announces each benefit grant the verified refund revokes", async () => {
