@@ -39,6 +39,7 @@ import {
 	handleAttemptCheck,
 	handleAttemptExpire,
 	handleAttemptSend,
+	handleNetworkCheck,
 	handleObserve,
 	handlePayoutSend,
 	handleReceiptVerify,
@@ -199,6 +200,65 @@ const createTestAdapter = (
 	},
 	...overrides,
 });
+
+const heldNetworkAdapter = (): PaymentProviderAdapter => {
+	const base = createTestAdapter();
+	const [network] = base.describe().networks;
+	return createTestAdapter({
+		describe: () => ({
+			...base.describe(),
+			networks: [
+				{
+					...network!,
+					flow: "PAYER_TRANSFER",
+					window: {
+						expiresAfterMs: 300_000,
+						minExpiresAfterMs: 60_000,
+						watchGraceMs: 3_600_000,
+						minWatchGraceMs: 600_000,
+					},
+				},
+			],
+		}),
+		collect: {
+			...base.collect!,
+			lookup: async () => ({
+				status: "final",
+				transfers: [
+					{
+						kind: "transfer",
+						transaction: "TX_HELD_1",
+						origin: null,
+						network: TEST_NETWORK,
+						assetId: TEST_ASSET,
+						receipt: "TX_HELD_1",
+						from: "254712345678",
+						to: "174379",
+						amount: 10_000n,
+						matchKeys: ["INV-1"],
+						occurredAt: new Date("2026-11-26T10:02:00.000Z"),
+						trust: "final",
+						facts: {},
+					},
+				],
+			}),
+		},
+		observe: {
+			streams: () => [],
+			head: async (_stream, at) => ({
+				position: { order: 0n, token: "" },
+				headTime: at,
+				latestTime: at,
+			}),
+			scan: async (input) => ({
+				facts: [],
+				dropped: [],
+				next: input.upTo,
+				nextTime: input.now,
+			}),
+		},
+	});
+};
 
 const makeStoredIntent = (
 	id: string,
@@ -1016,6 +1076,159 @@ describe("neutral payment job handlers", () => {
 		expect(verification?.trust).toBe("seen");
 		expect(verification?.seen_transfers).toHaveLength(1);
 		expect(harness.attempts.get("pa_seen")?.status).toBe("PENDING");
+	});
+
+	test("a final transfer on a network whose check holds settlement goes to review instead of settling", async () => {
+		const adapter = heldNetworkAdapter();
+		const harness = createInMemoryHarness(adapter);
+		harness.receipts.set(
+			"rcpt_held",
+			makeStoredReceipt({
+				id: "rcpt_held",
+				provider: TEST_PROVIDER,
+				network: TEST_NETWORK,
+				asset_id: TEST_ASSET,
+				asset_amount: "10000",
+				provider_transaction_id: "TX_HELD_1",
+				payment_reference: "INV-1",
+				amount: 10_000,
+				status: "DETECTED",
+				payment_intent_id: null,
+				matched_invoice_id: null,
+				raw_payload: {},
+			}),
+		);
+		const checkedAt = new Date("2026-11-26T10:00:00.000Z");
+
+		const res = await handleReceiptVerify(
+			{ receipt_id: "rcpt_held", attempt: 0, flow: "PAYER_TRANSFER" },
+			{
+				context: harness.context,
+				adapter: harness.dbAdapter,
+				internalAdapter: {
+					...harness.internalAdapter,
+					findProviderNetworkHealth: async () => ({
+						provider: TEST_PROVIDER,
+						network: TEST_NETWORK,
+						status: "unhealthy",
+						code: "ASSET_HELD_BY_ISSUER",
+						hold_settlement: true,
+						checked_at: checkedAt,
+						healthy_since: null,
+						outage_started_at: checkedAt,
+						updated_at: checkedAt,
+					}),
+				},
+				apiVersion: DEFAULT_VERSION,
+			},
+		);
+
+		expect(res).toMatchObject({ status: "final", matched: false });
+		expect(harness.receipts.get("rcpt_held")).toMatchObject({
+			status: "NEEDS_REVIEW",
+			review_reason: "settlement_held",
+			payment_intent_id: null,
+		});
+	});
+
+	test("a network recovering from a settlement hold settles held receipts whose attempts are live and leaves the rest in review", async () => {
+		const harness = createInMemoryHarness(heldNetworkAdapter());
+		const recoveredAt = new Date("2026-11-26T11:00:00.000Z");
+		harness.intents.set(
+			"pi_held",
+			makeStoredIntent("pi_held", PaymentIntentStatus.REQUIRES_ACTION),
+		);
+		harness.attempts.set(
+			"pa_held",
+			sampleAttempt({
+				id: "pa_held",
+				payment_intent_id: "pi_held",
+				reference: "pi_held",
+				flow: "PAYER_TRANSFER",
+				status: "PENDING",
+			}),
+		);
+		const heldReceipt = (id: string, reference: string) =>
+			makeStoredReceipt({
+				id,
+				provider: TEST_PROVIDER,
+				network: TEST_NETWORK,
+				asset_id: TEST_ASSET,
+				asset_amount: "10000",
+				provider_transaction_id: `TX_${id}`,
+				payment_reference: reference,
+				amount: 10_000,
+				status: "NEEDS_REVIEW",
+				review_reason: "settlement_held",
+				payment_intent_id: null,
+				matched_invoice_id: null,
+				raw_payload: { transaction: `TX_${id}` },
+			});
+		harness.receipts.set("rcpt_live", heldReceipt("rcpt_live", "pi_held"));
+		harness.receipts.set("rcpt_orphan", heldReceipt("rcpt_orphan", "nobody"));
+		const internalAdapter: InternalAdapter = {
+			...harness.internalAdapter,
+			findPaymentIntentById: async (id) => harness.intents.get(id) ?? null,
+			setPaymentIntentLatestAttempt: async () => {},
+			findProviderNetworkHealth: async () => null,
+			extendLivePayerTransferAttemptsForNetwork: async () => [],
+			recordProviderNetworkHealth: async () => ({
+				record: {
+					provider: TEST_PROVIDER,
+					network: TEST_NETWORK,
+					status: "healthy",
+					code: null,
+					hold_settlement: false,
+					checked_at: recoveredAt,
+					healthy_since: recoveredAt,
+					outage_started_at: null,
+					updated_at: recoveredAt,
+				},
+				previousStatus: "unhealthy",
+				previousOutageStartedAt: new Date("2026-11-26T10:00:00.000Z"),
+				transition: "recovered",
+				outageDurationMs: 3_600_000,
+			}),
+			listPaymentReceiptsInReview: async (query) =>
+				[...harness.receipts.values()].filter(
+					(row) =>
+						row.provider === query.provider &&
+						row.network === query.network &&
+						row.status === "NEEDS_REVIEW" &&
+						row.review_reason === query.review_reason,
+				),
+		};
+
+		const res = await runWithClock(
+			{ testClockId: null, now: () => recoveredAt },
+			() =>
+				handleNetworkCheck(
+					{
+						provider: TEST_PROVIDER,
+						network: TEST_NETWORK,
+						slug: TEST_NETWORK,
+					},
+					{
+						context: { ...harness.context, internalAdapter },
+						adapter: harness.dbAdapter,
+						internalAdapter,
+						apiVersion: DEFAULT_VERSION,
+					},
+				),
+		);
+
+		expect(res).toMatchObject({
+			transition: "recovered",
+			heldReleased: { released: 2, settled: 1 },
+		});
+		expect(harness.receipts.get("rcpt_live")?.payment_intent_id).toBe(
+			"pi_held",
+		);
+		expect(harness.attempts.get("pa_held")?.status).toBe("SUCCEEDED");
+		expect(harness.receipts.get("rcpt_orphan")).toMatchObject({
+			status: "NEEDS_REVIEW",
+			review_reason: "settlement_held",
+		});
 	});
 
 	test("a job for an unresolvable network is delayed by 60 s without consuming a retry and logs at error", async () => {

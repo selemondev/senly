@@ -7,6 +7,7 @@ export const providerNetworkHealthSchema = defineTable(
 		network: column.string("network", { length: 64 }).primaryKey(),
 		status: column.string("status", { length: 16 }).notNull(),
 		code: column.string("code", { length: 128 }),
+		holdSettlement: column.boolean("hold_settlement").default(false).notNull(),
 		checkedAt: column.timestamptz("checked_at").notNull(),
 		healthySince: column.timestamptz("healthy_since"),
 		outageStartedAt: column.timestamptz("outage_started_at"),
