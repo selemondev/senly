@@ -110,7 +110,8 @@ describe("Solana registry rows", () => {
 		for (const network of SOLANA_NETWORKS) {
 			expect(checkSolanaRegistryRow(network)).toEqual([]);
 			expect(network.id.startsWith("solana:")).toBe(true);
-			expect(network.id).toBe(`solana:${network.genesisHash.slice(0, 32)}`);
+			if (network.local === true) continue;
+			expect(network.id).toBe(`solana:${network.genesisHash?.slice(0, 32)}`);
 			for (const asset of network.assets) {
 				expect(asset.high_value_from).toBe(1_000_000_000n);
 				expect(asset.source).toMatch(/^https:\/\//);
@@ -211,6 +212,7 @@ describe("solana catalogue entry", () => {
 		expect(twin.describe().networks.map((network) => network.id)).toEqual([
 			MAINNET,
 			DEVNET,
+			"solana:localnet",
 		]);
 	});
 
@@ -224,6 +226,9 @@ describe("solana catalogue entry", () => {
 				["SENLY_SOLANA_DEVNET_ADDRESS", false],
 				["SENLY_SOLANA_DEVNET_RPC_URLS", true],
 				["SENLY_SOLANA_DEVNET_ASSETS", false],
+				["SENLY_SOLANA_LOCAL_ADDRESS", false],
+				["SENLY_SOLANA_LOCAL_RPC_URLS", true],
+				["SENLY_SOLANA_LOCAL_ASSETS", false],
 			],
 		);
 		for (const variable of solana?.variables ?? []) {

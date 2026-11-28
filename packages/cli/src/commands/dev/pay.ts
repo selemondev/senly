@@ -1,3 +1,8 @@
+import {
+	SOLANA_LOCAL_NETWORK_ID,
+	SOLANA_LOCAL_USDC_MINT,
+} from "@senly/core/dev-chains";
+
 import { discoverConfig } from "../../core/config";
 import {
 	apiErrorMessage,
@@ -18,6 +23,12 @@ import {
 	sendTestUsdcTransfer,
 } from "./rpc";
 import {
+	isSolanaAddress,
+	resolveSolanaRpcUrl,
+	sendSolanaTestUsdcTransfer,
+} from "./solana";
+import { buyerSecretFor, SOLANA_LOCAL_BUYERS } from "./solana-accounts";
+import {
 	ANVIL_BUYER_ACCOUNTS,
 	EVM_LOCAL_NETWORK_ID,
 	EVM_LOCAL_USDC_ADDRESS,
@@ -32,6 +43,7 @@ interface AttemptNextAction {
 	asset_id?: string;
 	recipient?: string;
 	amount?: string;
+	reference?: string | null;
 }
 
 interface AttemptSummary {
@@ -218,16 +230,6 @@ export const runDevPay = async (
 		});
 	}
 
-	const from = input.from?.trim() || ANVIL_BUYER_ACCOUNTS[0];
-	if (!isEvmAddress(from)) {
-		throw new CliError({
-			reason: "invalid_arguments",
-			message: `Can't use --from ${from}. It isn't a valid 0x EVM address.`,
-			rows: [["Expected", "a 42-character 0x-prefixed hex address"]],
-			data: { from },
-		});
-	}
-
 	let overrideAmount: bigint | undefined;
 	if (input.amountBaseUnits !== undefined) {
 		const parsed = parseBaseUnits(input.amountBaseUnits);
@@ -284,16 +286,20 @@ export const runDevPay = async (
 		});
 	}
 
-	if (attempt.network !== EVM_LOCAL_NETWORK_ID) {
+	const solana = attempt.network === SOLANA_LOCAL_NETWORK_ID;
+	if (!solana && attempt.network !== EVM_LOCAL_NETWORK_ID) {
 		throw new CliError({
 			reason: "invalid_arguments",
-			message: `Attempt ${attemptId} is on ${attempt.network ?? "unknown"}, not ${EVM_LOCAL_NETWORK_ID}.`,
+			message: `Attempt ${attemptId} is on ${attempt.network ?? "unknown"}, not ${EVM_LOCAL_NETWORK_ID} or ${SOLANA_LOCAL_NETWORK_ID}.`,
 			rows: [
 				["Network", attempt.network ?? "unknown"],
-				["Expected", `${EVM_LOCAL_NETWORK_ID} (evm_local)`],
+				[
+					"Expected",
+					`${EVM_LOCAL_NETWORK_ID} (evm_local) or ${SOLANA_LOCAL_NETWORK_ID} (solana_local)`,
+				],
 			],
 			fix: {
-				text: "Create a payment attempt on Local EVM, then run:",
+				text: "Create a payment attempt on Local EVM or Local Solana, then run:",
 				command: app.rerun,
 			},
 			data: { attemptId, network: attempt.network ?? null },
@@ -302,7 +308,7 @@ export const runDevPay = async (
 
 	const nextAction = attempt.next_action;
 	const recipient = nextAction?.recipient?.trim() ?? "";
-	if (!isEvmAddress(recipient)) {
+	if (solana ? !isSolanaAddress(recipient) : !isEvmAddress(recipient)) {
 		throw new CliError({
 			reason: "api_error",
 			message: `Attempt ${attemptId} has no send_transfer recipient address.`,
@@ -318,6 +324,57 @@ export const runDevPay = async (
 			reason: "api_error",
 			message: `Attempt ${attemptId} has no valid reserved asset amount.`,
 			data: { attemptId },
+		});
+	}
+
+	if (solana) {
+		const from = input.from?.trim() || SOLANA_LOCAL_BUYERS[0].address;
+		const fromSecret = buyerSecretFor(from);
+		if (fromSecret === null) {
+			throw new CliError({
+				reason: "invalid_arguments",
+				message: `Can't use --from ${from}. It isn't one of the funded Local Solana buyers.`,
+				rows: [
+					[
+						"Expected",
+						SOLANA_LOCAL_BUYERS.map((buyer) => buyer.address).join(", "),
+					],
+				],
+				data: { from },
+			});
+		}
+		const rpcUrl = await resolveSolanaRpcUrl(input.cwd, input.rpcUrl);
+		const sent = await sendSolanaTestUsdcTransfer(
+			rpcUrl,
+			{
+				fromSecret,
+				to: recipient,
+				amountBaseUnits,
+				reference: nextAction?.reference ?? null,
+			},
+			{ fetchFn: deps.fetchFn, signal: input.signal },
+		);
+		return {
+			attemptId,
+			network: SOLANA_LOCAL_NETWORK_ID,
+			token: SOLANA_LOCAL_USDC_MINT,
+			from,
+			recipient,
+			amountBaseUnits: amountBaseUnits.toString(),
+			amountFormatted: formatUsdcBaseUnits(amountBaseUnits),
+			txHash: sent.signature,
+			blockNumber: sent.slot.toString(),
+			rpcUrl,
+		};
+	}
+
+	const from = input.from?.trim() || ANVIL_BUYER_ACCOUNTS[0];
+	if (!isEvmAddress(from)) {
+		throw new CliError({
+			reason: "invalid_arguments",
+			message: `Can't use --from ${from}. It isn't a valid 0x EVM address.`,
+			rows: [["Expected", "a 42-character 0x-prefixed hex address"]],
+			data: { from },
 		});
 	}
 
@@ -350,7 +407,7 @@ export const runDevPay = async (
 
 export default defineCommand({
 	name: "pay",
-	summary: "Send a local EVM test USDC transfer for a payment attempt",
+	summary: "Send a local test USDC transfer for a payment attempt",
 	args: {
 		attempt: {
 			summary: "Payment attempt ID (pat_...)",
@@ -367,7 +424,7 @@ export default defineCommand({
 		from: {
 			type: "string",
 			hint: "<ADDRESS>",
-			summary: "Funded buyer EVM address on anvil",
+			summary: "Funded buyer address on anvil or the local Solana validator",
 		},
 		url: {
 			type: "string",
@@ -379,7 +436,7 @@ export default defineCommand({
 			type: "string",
 			hint: "<URL>",
 			summary:
-				"Local EVM RPC URL (default SENLY_EVM_LOCAL_RPC_URLS or http://127.0.0.1:8545)",
+				"Local RPC URL (default SENLY_EVM_LOCAL_RPC_URLS or http://127.0.0.1:8545; on Local Solana SENLY_SOLANA_LOCAL_RPC_URLS or http://127.0.0.1:8899)",
 		},
 	},
 	examples: [
@@ -390,14 +447,14 @@ export default defineCommand({
 	result: t.object({
 		attemptId: t.string("Payment attempt ID"),
 		network: t.string("Network ID"),
-		token: t.string("Test USDC contract address"),
-		from: t.string("Sender buyer EVM address"),
-		recipient: t.string("Merchant receiving EVM address"),
+		token: t.string("Test USDC contract or mint address"),
+		from: t.string("Sender buyer address"),
+		recipient: t.string("Merchant receiving address"),
 		amountBaseUnits: t.string("Transferred amount in base units"),
 		amountFormatted: t.string("Transferred amount in USDC"),
-		txHash: t.string("Transaction hash"),
-		blockNumber: t.string("Local chain head after mining"),
-		rpcUrl: t.string("Local EVM RPC URL"),
+		txHash: t.string("Transaction hash or signature"),
+		blockNumber: t.string("Block number or slot of the transfer"),
+		rpcUrl: t.string("Local RPC URL"),
 	}),
 	run: async ({ args, options, cwd, output, signal }) => {
 		const paid = await runDevPay({

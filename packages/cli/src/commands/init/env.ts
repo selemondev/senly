@@ -4,6 +4,10 @@ import { describeProviders } from "@senly/core";
 
 import { parseEnv } from "../../core/project";
 import {
+	SOLANA_DEFAULT_RPC_URL,
+	SOLANA_LOCAL_MERCHANT_ADDRESS,
+} from "../dev/solana-accounts";
+import {
 	ANVIL_DEFAULT_RPC_URL,
 	ANVIL_MERCHANT_ADDRESS,
 } from "../dev/test-usdc";
@@ -74,6 +78,8 @@ const EVM_INIT_KEYS: readonly EnvKey[] = [
 ];
 
 const SOLANA_INIT_KEYS: readonly EnvKey[] = [
+	{ key: "SENLY_SOLANA_LOCAL_ADDRESS", value: SOLANA_LOCAL_MERCHANT_ADDRESS },
+	{ key: "SENLY_SOLANA_LOCAL_RPC_URLS", value: SOLANA_DEFAULT_RPC_URL },
 	{ key: "SENLY_SOLANA_DEVNET_ADDRESS", value: "" },
 	{ key: "SENLY_SOLANA_DEVNET_RPC_URLS", value: "" },
 	{ key: "SENLY_SOLANA_ADDRESS", value: "" },

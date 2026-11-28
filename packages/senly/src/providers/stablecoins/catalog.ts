@@ -101,7 +101,7 @@ export const SOLANA_CATALOG_VARIABLES: readonly CatalogVariable[] =
 export const SOLANA_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
 	SOLANA_NETWORKS.map((network): CatalogNetwork => {
 		const vars = solanaNetworkVariables(network.slug);
-		return {
+		const entry: CatalogNetwork = {
 			id: network.id,
 			slug: network.slug,
 			name: network.name,
@@ -127,5 +127,7 @@ export const SOLANA_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
 			optional: [],
 			validate: (env) => validateSolanaNetwork(network, env),
 		};
+		if (network.local === true) entry.local = true;
+		return entry;
 	}),
 );

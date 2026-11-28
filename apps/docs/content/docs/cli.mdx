@@ -37,7 +37,7 @@ The CLI runs on Node 24 or later and on Bun. Add `--help` to any command to list
 | [`listen`](#listen)     | Streams your dev server's payment events as they happen         |
 | [`trigger`](#trigger)   | Runs a test payment through your dev server                     |
 | [`clock`](#clock)       | Moves billing time forward for test customers                   |
-| [`dev`](#dev)           | Runs a local EVM chain (`anvil`) and pays local attempts        |
+| [`dev`](#dev)           | Runs local EVM and Solana chains and pays local attempts        |
 | [`agents`](#agents)     | Teaches your coding agents how to use Senly in this project     |
 | [`ai`](#ai)             | Hands a billing task to your coding agent, with Senly context   |
 
@@ -950,7 +950,12 @@ Each subcommand also takes `--url <url>`, the running app's URL, which defaults 
 
 ## dev
 
-Runs a local EVM chain (`anvil` from [Foundry](https://book.getfoundry.sh/getting-started/installation)) in the foreground for testing stablecoin payments against `evm_local` (`eip155:31337`). `dev` never downloads binaries, never uses Docker, and never edits `.env`; if `anvil` is not on `PATH`, it prints the Foundry install URL and exits non-zero.
+Runs two local chains in the foreground for testing stablecoin payments:
+
+- a local EVM chain (`anvil` from [Foundry](https://book.getfoundry.sh/getting-started/installation)) for `evm_local` (`eip155:31337`);
+- a local Solana chain (`solana-test-validator` from the [Agave CLI](https://docs.anza.xyz/cli/install)) for `solana_local` (`solana:localnet`).
+
+`dev` never downloads binaries, never uses Docker, and never edits `.env`. If one binary is not on `PATH`, `dev` prints its install page and starts the other chain. If neither is on `PATH`, it prints both install pages and exits non-zero. Install the Agave CLI with `sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"`.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli dev
@@ -968,13 +973,18 @@ yarn dlx @senly/cli dev
 bunx @senly/cli dev
 ```
 
-| Subcommand or flag                                              | What it does                                                                                                                                                                                                                                                            |
-| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dev [--reset] [--host <host>] [--port <port>]`                 | Starts `anvil` on chain `31337` with state in `.senly/dev`, installs the 6-decimal open-`mint` test USDC contract, mints `1,000` test USDC to each deterministic buyer account, and prints the `.env` lines to uncomment. `--reset` wipes `.senly/dev` before starting. |
-| `dev fund <address> [--amount <usdc>]`                          | Mints test USDC (`1,000` by default) to `<address>` on the running local chain.                                                                                                                                                                                         |
-| `dev pay <attempt> [--amount-base-units <units>] [--url <url>]` | Reads the `pat_…` attempt from the running local app and sends the ERC-20 transfer on `evm_local` so Senly observes and settles the invoice.                                                                                                                            |
+| Subcommand or flag                                              | What it does                                                                                                                                                                                                                                                                                        |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dev [--reset] [--host <host>] [--port <port>]`                 | Starts `anvil` on chain `31337` with state in `.senly/dev`, installs the 6-decimal open-`mint` test USDC contract, mints `1,000` test USDC to each deterministic buyer account, and prints the `.env` lines to uncomment.                                                                           |
+| `dev [--solana-port <port>]`                                    | Starts `solana-test-validator` on port `8899` with its ledger in `.senly/dev/solana-ledger`, loads the 6-decimal test USDC mint at its pinned address, mints `1,000` test USDC to each deterministic buyer account, and prints the receiving address, the buyers and the `.env` lines to uncomment. |
+| `dev --only <evm\|solana>`                                      | Starts only that chain.                                                                                                                                                                                                                                                                             |
+| `dev --reset`                                                   | Wipes the saved state of each chain it starts before starting it.                                                                                                                                                                                                                                   |
+| `dev fund <address> [--amount <usdc>]`                          | Mints test USDC (`1,000` by default) to `<address>` on the running local chain. A `0x` address is funded on `evm_local`; a Solana address on `solana_local`.                                                                                                                                        |
+| `dev pay <attempt> [--amount-base-units <units>] [--url <url>]` | Reads the `pat_…` attempt from the running local app and sends the test USDC transfer on its chain (`evm_local` or `solana_local`) so Senly observes and settles the invoice. On `solana_local` the transfer carries the attempt's reference.                                                       |
 
-If you wipe `.senly/dev` with `--reset` while your database still holds a higher `provider_watch_cursors` block number for `eip155:31337`, [`doctor`](#doctor) reports a `localChains` warning naming the cursor and the current local chain head.
+The Solana test USDC mint and its mint authority are published development keys. Never use them outside your machine. `solana_local` is a test network, so it stays inactive on a live instance.
+
+If you wipe `.senly/dev` with `--reset` while your database still holds a higher `provider_watch_cursors` position for a local chain, [`doctor`](#doctor) reports a `localChains` warning naming the cursor and the current local chain head. When a local chain's RPC refuses the connection, `doctor` reports it under `localChains` and tells you to start `dev`.
 
 ## agents
 

@@ -1285,6 +1285,7 @@ describe("doctor", () => {
 				await runChecks({
 					cwd: dir,
 					deps: {
+						resolveProjectPackage: () => true,
 						checkProviderNetworks: networkChecks([
 							MPESA_CHECK("inconclusive", "timeout"),
 						]),
@@ -1315,6 +1316,7 @@ describe("doctor", () => {
 				await runChecks({
 					cwd: dir,
 					deps: {
+						resolveProjectPackage: () => true,
 						checkProviderNetworks: networkChecks([
 							MPESA_CHECK("failed", "DARAJA_CREDENTIALS_REJECTED"),
 						]),
