@@ -1,5 +1,3 @@
-import { randomBytes } from "node:crypto";
-
 import {
 	ApiError,
 	paymentErrorFor,
@@ -32,7 +30,6 @@ import {
 	formatMoney,
 	InvoiceStatus,
 	money,
-	parseCurrency,
 	PaymentIntentStatus,
 	ProrationBehavior,
 	ProviderCallbackOutcome,
@@ -137,7 +134,6 @@ import {
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
-import { toBaseUnits } from "@/core/payments/asset-amount";
 import {
 	closeLiveAttempts,
 	currentPromptRound,
@@ -158,6 +154,7 @@ import {
 	type StkSendPhase,
 } from "@/core/payments/attempts/attempt-rounds";
 import { readIntentProviderState } from "@/core/payments/attempts/intent-provider-state";
+import { prepareConfirmRoute } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import { postPaymentCapture } from "@/core/payments/capture";
@@ -924,38 +921,7 @@ const prepareAutoChargeAttempt = (
 	route: PaymentRoute,
 	intent: Pick<PaymentIntentResponse, "id" | "amount" | "currency">,
 ): PreparedAttemptData => {
-	let prepared: {
-		amount: bigint;
-		account: string;
-		nextAction: PreparedAttemptData["next_action"];
-	} | null = null;
-	if (route.adapter.collect) {
-		const outcome = route.adapter.collect.prepare({
-			reference: intent.id,
-			network: route.network.id,
-			assetId: route.asset.id,
-			payer: route.payer,
-			expectedAmount: toBaseUnits(
-				money(intent.amount, parseCurrency(intent.currency)),
-				route.asset,
-			),
-			offset: 0n,
-			entropy: randomBytes(16),
-		});
-		if (outcome.kind === "refused") {
-			throw new ApiError(
-				`Payment could not be prepared on ${route.network.name}`,
-				outcome.code,
-				400,
-				{ network: route.network.id, asset: route.asset.id },
-			);
-		}
-		prepared = {
-			amount: outcome.amount,
-			account: outcome.account,
-			nextAction: outcome.nextAction,
-		};
-	}
+	const prepared = prepareConfirmRoute(route, intent);
 	return {
 		provider: route.provider,
 		network: route.network.id,
