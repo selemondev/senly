@@ -3,6 +3,7 @@ import { createLogContext } from "@senly/logger";
 
 import type { InternalAdapter } from "../types/context";
 import { providerCallbacksStep } from "./callback-log-retention";
+import { payerAddressesStep } from "./payer-retention";
 import {
 	eventDataStep,
 	webhookDeliveriesStep,
@@ -16,12 +17,15 @@ export type RetentionOptions = {
 	webhookDeliveryDays?: number;
 	/** Days M-PESA callback log rows are kept; a whole number of at least 1, default 90. */
 	callbackLogDays?: number;
+	/** Days after a row's final status before wallet address payers are removed; a whole number from 30 to 3650, or false to disable; default 180. */
+	payerAddressDays?: number | false;
 };
 
 export type ResolvedRetentionOptions = {
 	webhookPayloadDays: number;
 	webhookDeliveryDays: number;
 	callbackLogDays: number;
+	payerAddressDays: number | false;
 };
 
 export type RetentionPurgeStep = {
@@ -40,6 +44,9 @@ export type RetentionPurgeStep = {
 const DEFAULT_WEBHOOK_PAYLOAD_DAYS = 30;
 const DEFAULT_WEBHOOK_DELIVERY_DAYS = 90;
 const DEFAULT_CALLBACK_LOG_DAYS = 90;
+export const DEFAULT_PAYER_ADDRESS_DAYS = 180;
+export const MIN_PAYER_ADDRESS_DAYS = 30;
+export const MAX_PAYER_ADDRESS_DAYS = 3650;
 
 const positiveIntegerDays = (
 	option: keyof RetentionOptions,
@@ -51,6 +58,23 @@ const positiveIntegerDays = (
 		throw new SenlyError(
 			`retention.${option} is ${days}. Set it to a whole number of days of at least 1, or remove it to use ${defaultDays}.`,
 		);
+	return days;
+};
+
+const payerAddressRetentionDays = (
+	value: number | false | undefined,
+): number | false => {
+	if (value === false) return false;
+	const days = value ?? DEFAULT_PAYER_ADDRESS_DAYS;
+	if (
+		!Number.isInteger(days) ||
+		days < MIN_PAYER_ADDRESS_DAYS ||
+		days > MAX_PAYER_ADDRESS_DAYS
+	) {
+		throw new SenlyError(
+			`retention.payerAddressDays is ${String(value)}. Set it to a whole number of days from ${MIN_PAYER_ADDRESS_DAYS} to ${MAX_PAYER_ADDRESS_DAYS}, false to disable it, or remove it to use ${DEFAULT_PAYER_ADDRESS_DAYS}.`,
+		);
+	}
 	return days;
 };
 
@@ -72,6 +96,7 @@ export const resolveRetentionOptions = (
 		options?.callbackLogDays,
 		DEFAULT_CALLBACK_LOG_DAYS,
 	),
+	payerAddressDays: payerAddressRetentionDays(options?.payerAddressDays),
 });
 
 export const RETENTION_PURGE_STEPS: readonly RetentionPurgeStep[] = [
@@ -79,6 +104,7 @@ export const RETENTION_PURGE_STEPS: readonly RetentionPurgeStep[] = [
 	eventDataStep,
 	webhookDeliveriesStep,
 	providerCallbacksStep,
+	payerAddressesStep,
 ];
 
 export const runRetentionPurge = async (

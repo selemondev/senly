@@ -837,7 +837,7 @@ const receiptPayerFields = (
 		};
 	}
 	return {
-		payer_phone_number: value ?? "",
+		payer_phone_number: "",
 		normalized_payer_phone_number: undefined,
 		payer_type: value ? network.payer.type : null,
 		payer_identifier: value,

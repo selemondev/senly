@@ -8,7 +8,7 @@ const PATTERNS: [RegExp, string][] = [
 	[/\bwhsec_[A-Za-z0-9+/=_-]+/g, "whsec_…"],
 	[/\b(Bearer|Basic)\s+[A-Za-z0-9+/=._~-]{8,}/gi, "$1 …"],
 	[
-		/\b((?:DARAJA|MPESA)_[A-Z_]*|consumer[_ -]?(?:key|secret)|pass[_ -]?key|initiator[_ -]?password)(\s*[=:]\s*)["']?[^\s"',;]+["']?/gi,
+		/\b((?:DARAJA|MPESA)_[A-Z_]*|consumer[_ -]?(?:key|secret)|pass[_ -]?key|initiator[_ -]?password|payer[_ -]?(?:identifier|address)|recipient[_ -]?identifier)(["']?\s*[=:]\s*)["']?[^\s"',;}\]]+["']?/gi,
 		"$1$2…",
 	],
 ];

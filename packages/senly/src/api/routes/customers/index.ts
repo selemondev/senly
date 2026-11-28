@@ -376,6 +376,8 @@ const decodePathParam = (value: string): string => {
 	}
 };
 
+export { anonymizeCustomer, exportCustomer } from "./privacy";
+
 export const createCustomer = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/customers",

@@ -147,6 +147,7 @@ import {
 	updateCustomer,
 } from "./routes/customers";
 import { changeLimitUsage } from "./routes/customers/limit-usage";
+import { anonymizeCustomer, exportCustomer } from "./routes/customers/privacy";
 import {
 	createDiscountCodes,
 	listDiscountCodes,
@@ -559,6 +560,8 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			retrieve: retrieveCustomer(rateLimiters),
 			update: updateCustomer(rateLimiters),
 			delete: deleteCustomer(rateLimiters),
+			anonymize: anonymizeCustomer(rateLimiters),
+			export: exportCustomer(rateLimiters),
 			list: listCustomers(rateLimiters),
 			state: retrieveCustomerState(rateLimiters),
 			stateByExternalId: retrieveCustomerStateByExternalId(rateLimiters),

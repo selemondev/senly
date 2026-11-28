@@ -60,6 +60,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Usage record falls in a billing period that is already invoiced",
 	CUSTOMER_NOT_FOUND: "Customer not found",
 	CUSTOMER_HAS_BALANCE: "Customer has a balance above 0 and cannot be deleted",
+	CUSTOMER_HAS_OPEN_PAYMENTS:
+		"Customer has open payments, receipts, refunds or payouts and cannot be anonymized",
 	CUSTOMER_BALANCE_INSUFFICIENT: "Debit is larger than the customer's balance",
 	CUSTOMER_BALANCE_DRIFT:
 		"Customer balance cache differs from the latest balance ledger entry",

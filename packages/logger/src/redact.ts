@@ -45,6 +45,12 @@ const DEFAULT_REDACTED_KEYS = normalizedSet([
 	"securityCredential",
 	"webhook_secret",
 	"webhookSecret",
+	"payer_identifier",
+	"payerIdentifier",
+	"recipient_identifier",
+	"recipientIdentifier",
+	"payer_address",
+	"payerAddress",
 ]);
 
 const PHONE_KEYS = normalizedSet([
