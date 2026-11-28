@@ -17,6 +17,7 @@ import type { Database } from "../../src/commands/database";
 import {
 	type Check,
 	type CheckId,
+	checkLocalChains,
 	checkRuntime,
 	type DoctorDeps,
 	type Fetcher,
@@ -202,6 +203,7 @@ const IDS: CheckId[] = [
 	"sharedEndpoints",
 	"instanceMode",
 	"providerReport",
+	"localChains",
 	"receipts",
 	"vatBasis",
 	"tunnel",
@@ -267,7 +269,7 @@ describe("doctor", () => {
 		expect(text).toContain("Fix: add SENLY_WEBHOOK_SECRET to .env");
 		expect(text).toMatch(/[✓+] Runtime\s+/);
 		expect(text).toMatch(/! Routes\s+/);
-		expect(text).toMatch(/\d+ of 18 checks failed\./);
+		expect(text).toMatch(/\d+ of 19 checks failed\./);
 	});
 
 	it("writes the check document on stdout and the failure on stderr", async () => {
@@ -300,7 +302,7 @@ describe("doctor", () => {
 			reason: "checks_failed",
 			data: { outcome: "failed" },
 		});
-		expect(failure.message).toMatch(/^\d+ of 18 checks failed\./);
+		expect(failure.message).toMatch(/^\d+ of 19 checks failed\./);
 	});
 
 	it("fails on an op:// reference in an env file without printing it", async () => {
@@ -1881,5 +1883,137 @@ describe("doctor", () => {
 				errorCode: "CHECKS_FAILED",
 			}),
 		]);
+	});
+
+	it("warns on localChains when a local watch cursor is ahead of the local chain head", async () => {
+		const ahead = await checkLocalChains({
+			env: {
+				SENLY_EVM_LOCAL_ADDRESS: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+				SENLY_EVM_LOCAL_RPC_URLS: "http://127.0.0.1:8545",
+			},
+			report: null,
+			cursors: [
+				{
+					provider: "EVM",
+					network: "eip155:31337",
+					account: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+					stream: "eip155:31337",
+					positionOrder: 42n,
+				},
+			],
+			deps: {
+				readLocalChainHead: async () => 2n,
+			},
+		});
+		expect(ahead).toMatchObject({
+			id: "localChains",
+			status: "warn",
+			findings: [
+				expect.objectContaining({
+					code: "local_cursor_ahead_of_head",
+					status: "warn",
+				}),
+			],
+		});
+		expect(ahead.message).toContain("42");
+		expect(ahead.message).toContain("2");
+
+		const synced = await checkLocalChains({
+			env: {
+				SENLY_EVM_LOCAL_ADDRESS: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+				SENLY_EVM_LOCAL_RPC_URLS: "http://127.0.0.1:8545",
+			},
+			report: null,
+			cursors: [
+				{
+					provider: "EVM",
+					network: "eip155:31337",
+					account: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+					stream: "eip155:31337",
+					positionOrder: 2n,
+				},
+			],
+			deps: {
+				readLocalChainHead: async () => 5n,
+			},
+		});
+		expect(synced).toMatchObject({
+			id: "localChains",
+			status: "pass",
+		});
+
+		const unconfigured = await checkLocalChains({
+			env: {},
+			report: null,
+			cursors: [],
+		});
+		expect(unconfigured).toMatchObject({
+			id: "localChains",
+			status: "pass",
+			message: "No local chains configured",
+		});
+
+		const cursorsWithoutRpc = await checkLocalChains({
+			env: {},
+			report: null,
+			cursors: [
+				{
+					provider: "EVM",
+					network: "eip155:31337",
+					account: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+					stream: "eip155:31337",
+					positionOrder: 12n,
+				},
+			],
+		});
+		expect(cursorsWithoutRpc).toMatchObject({
+			id: "localChains",
+			status: "warn",
+			findings: [
+				expect.objectContaining({
+					code: "local_rpc_unconfigured",
+					status: "warn",
+				}),
+			],
+		});
+
+		const rpcWithoutCursors = await checkLocalChains({
+			env: {
+				SENLY_EVM_LOCAL_ADDRESS: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+				SENLY_EVM_LOCAL_RPC_URLS: "http://127.0.0.1:8545",
+			},
+			report: null,
+			cursors: [],
+			deps: {
+				readLocalChainHead: async () => 5n,
+			},
+		});
+		expect(rpcWithoutCursors).toMatchObject({
+			id: "localChains",
+			status: "pass",
+			message: "Local EVM RPC reachable; no watch cursors recorded yet",
+		});
+	});
+
+	it("skips localChains when the database check fails", async () => {
+		await billing(`{ database: {} }`);
+
+		const checks = await runChecks({
+			cwd: dir,
+			deps: {
+				openDatabase: async () => ({
+					...emptyPostgres(),
+					withConnection: async () => {
+						throw new Error("connect ECONNREFUSED 127.0.0.1:5432");
+					},
+				}),
+			},
+		});
+
+		expect(byId(checks, "database").status).toBe("fail");
+		expect(byId(checks, "localChains")).toMatchObject({
+			id: "localChains",
+			status: "skip",
+		});
 	});
 });

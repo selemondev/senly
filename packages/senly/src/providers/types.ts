@@ -52,6 +52,7 @@ export interface CatalogNetwork {
 	id: string;
 	slug: string;
 	name: string;
+	local?: boolean;
 	flow?: Exclude<AttemptFlow, "UNSOLICITED">;
 	assets: readonly CatalogAsset[];
 	assetSelection: boolean;
@@ -192,6 +193,7 @@ export interface ProviderDescription {
 		id: string;
 		slug: string;
 		name: string;
+		local?: boolean;
 		assets: readonly CatalogAsset[];
 		variables: readonly string[];
 	}[];

@@ -17,7 +17,7 @@ export const EVM_CATALOG_VARIABLES: readonly CatalogVariable[] = Object.freeze(
 export const EVM_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
 	EVM_NETWORKS.map((network): CatalogNetwork => {
 		const vars = evmNetworkVariables(network.slug);
-		return {
+		const entry: CatalogNetwork = {
 			id: network.id,
 			slug: network.slug,
 			name: network.name,
@@ -29,7 +29,7 @@ export const EVM_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
 			assetSelection: true,
 			unissuedAssetCode: "STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK",
 			receivingAccountVariable: vars.address,
-			explorerTxTemplate: network.explorer_tx_template,
+			explorerTxTemplate: network.explorer_tx_template || null,
 			mode: () => (network.testnet ? "test" : "live"),
 			required: {
 				name: "collect",
@@ -42,5 +42,7 @@ export const EVM_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
 			optional: [],
 			validate: (env) => validateEvmNetwork(network, env),
 		};
+		if (network.local === true) entry.local = true;
+		return entry;
 	}),
 );

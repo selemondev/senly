@@ -4,6 +4,7 @@ import {
 	appendEnv,
 	databaseUrlPlaceholder,
 	envKeys,
+	providerBlocks,
 } from "../../src/commands/init/env";
 import type { DatabaseId, RedisId } from "../../src/commands/init/stack";
 
@@ -110,5 +111,26 @@ describe("appendEnv with provider blocks", () => {
 			appendEnv("", [], { DARAJA_BUSINESS_SHORT_CODE: "600000" }, blocks)
 				.content,
 		).toBe("");
+	});
+
+	it("includes the EVM block with local and Base variables commented out", () => {
+		const evmBlock = providerBlocks().find((block) => block.title === "EVM");
+		expect(evmBlock).toBeDefined();
+		expect(evmBlock?.keys.map((entry) => entry.key)).toEqual([
+			"SENLY_EVM_LOCAL_ADDRESS",
+			"SENLY_EVM_LOCAL_RPC_URLS",
+			"SENLY_BASE_ADDRESS",
+			"SENLY_BASE_RPC_URLS",
+		]);
+		const rendered = appendEnv("", [], {}, providerBlocks()).content;
+		expect(rendered).toContain("# EVM\n");
+		expect(rendered).toMatch(/^# SENLY_EVM_LOCAL_ADDRESS=0x[0-9a-fA-F]{40}$/m);
+		expect(rendered).toMatch(
+			/^# SENLY_EVM_LOCAL_RPC_URLS=http:\/\/127\.0\.0\.1:8545$/m,
+		);
+		expect(rendered).toMatch(/^# SENLY_BASE_ADDRESS=$/m);
+		expect(rendered).toMatch(/^# SENLY_BASE_RPC_URLS=$/m);
+		expect(rendered).not.toMatch(/^SENLY_EVM_LOCAL_/m);
+		expect(rendered).not.toMatch(/^SENLY_BASE_/m);
 	});
 });

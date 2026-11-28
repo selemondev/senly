@@ -61,6 +61,7 @@ export const createEvmAdapter = (
 			rpcUrls: item.rpcUrls,
 			receivingAccount: item.receivingAccount,
 			stallAfterSeconds: item.network.stall_after_seconds,
+			local: item.network.local === true,
 			assets: item.assets.map((asset) => ({
 				id: asset.id,
 				canonicalAddress: asset.canonicalAddress,
