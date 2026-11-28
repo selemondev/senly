@@ -1,5 +1,11 @@
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { CheckoutSessionMode, Currency, Price, Product } from "@senly/shared";
+import {
+	CheckoutSessionMode,
+	CollectionMethod,
+	Currency,
+	Price,
+	Product,
+} from "@senly/shared";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -18,6 +24,7 @@ import {
 	createCheckoutSession,
 	payCheckoutSessionByPublicToken,
 } from "@/core/api/routes/checkout-sessions/index";
+import { initiatePaymentByToken } from "@/core/api/routes/pay";
 import {
 	confirmPaymentIntent,
 	receiveDarajaCallback,
@@ -701,6 +708,82 @@ describe.skipIf(skip !== null)(
 					receipts: 1,
 					transactions: 1,
 				},
+			});
+		});
+
+		test("a pay link without a phone returns paybill instructions and a C2B payment pays the invoice once", async () => {
+			seq += 1;
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `pay-ref-link-${seq}@example.com`,
+				first_name: "Wanjiru",
+			});
+			const draft = await kit.internalAdapter.createInvoice({
+				currency: Currency.KES,
+				customer_id: customer.id,
+				collection_method: CollectionMethod.SEND_INVOICE,
+				days_until_due: 7,
+			});
+			await kit.internalAdapter.createInvoiceItem({
+				invoice_id: draft.id,
+				description: "Consulting",
+				quantity: 1,
+				unit_amount: 10_000,
+				currency: Currency.KES,
+			});
+			const invoice = (await kit.internalAdapter.finalizeInvoice(draft.id))!;
+			const { rows } = await kit.pool.query<{ payment_token: string }>(
+				"select payment_token from invoices where id = $1",
+				[stripPrefix(invoice.id)],
+			);
+
+			const paid = await callEndpoint(
+				// SAFETY: better-call endpoints accept a direct { body, params, context, request } object in tests.
+				initiatePaymentByToken(rateLimiters) as DirectEndpoint,
+				{
+					params: { token: rows[0]!.payment_token },
+					body: { payment_method: { type: "mobile_money", network: "mpesa" } },
+					context,
+				},
+				`pay-link-${seq}`,
+			);
+			expect(paid.status, JSON.stringify(paid.json)).toBe(202);
+			const view = z
+				.object({ payment_attempt: buyerAttemptViewSchema })
+				.parse(paid.json).payment_attempt;
+			if (view.type !== "mobile_money" || view.pay_with_reference === null) {
+				throw new Error("expected paybill instructions");
+			}
+			const jobs = await queuedJobs();
+			await payPaybill("QKLINK0001", view.pay_with_reference.reference, 100);
+			const first = await kit.internalAdapter.findInvoiceById(invoice.id);
+			await payPaybill("QKLINK0001", view.pay_with_reference.reference, 100);
+			const counts = await kit.pool.query<{
+				receipts: number;
+				transactions: number;
+			}>(
+				`select (select count(*)::int from payment_receipts) as receipts,
+				        (select count(*)::int from transactions) as transactions`,
+			);
+
+			expect({
+				instructions: view.pay_with_reference,
+				jobs,
+				first: first?.status,
+				after: (await kit.internalAdapter.findInvoiceById(invoice.id))?.status,
+				counts: counts.rows[0],
+			}).toEqual({
+				instructions: {
+					account: PAYBILL,
+					reference: expect.stringMatching(/^[A-HJ-NP-Z2-9]{8}$/),
+					amount: 10_000,
+					currency: "KES",
+					expires_at: expect.any(String),
+					server_time: expect.any(String),
+				},
+				jobs: ["payment:attempt_expire"],
+				first: "PAID",
+				after: "PAID",
+				counts: { receipts: 1, transactions: 1 },
 			});
 		});
 
