@@ -188,6 +188,14 @@ describe.skipIf(unavailable !== null)(
 				where: [{ field: "payment_intent_id", value: stripPrefix(intentId) }],
 			})) as Array<{ event_id: string; status: string }>;
 
+		const attemptsFor = async (intentId: string) =>
+			(await internal.listPaymentAttemptsForIntent(intentId)).map(
+				(attempt) => ({
+					status: attempt.status,
+					provider_reference: attempt.provider_reference,
+				}),
+			);
+
 		test("25 duplicate success callbacks settle one intent with one balanced ledger group", async () => {
 			const intent = await requestedIntent(12_500);
 			const callback = callbackFor(intent, 0);
@@ -210,17 +218,27 @@ describe.skipIf(unavailable !== null)(
 			expect(await checkLedgerConservation(adapter)).toEqual([]);
 		});
 
-		test("a customer-cancelled callback (1032) fails the intent, and a repeat changes nothing", async () => {
+		test("a customer-cancelled callback (1032) fails the attempt, reopens the intent, and a repeat changes nothing", async () => {
 			const intent = await requestedIntent(4_000);
 			const callback = callbackFor(intent, 1032);
 
 			await deliver(callback);
 			const afterFirst = await internal.findPaymentIntentById(intent.id);
+			const attemptsAfterFirst = await attemptsFor(intent.id);
 			await Promise.all(Array.from({ length: 10 }, () => deliver(callback)));
 			const afterRepeats = await internal.findPaymentIntentById(intent.id);
 
-			expect(afterFirst?.status).toBe(PaymentIntentStatus.FAILED);
+			expect(afterFirst?.status).toBe(
+				PaymentIntentStatus.REQUIRES_CONFIRMATION,
+			);
+			expect(attemptsAfterFirst).toEqual([
+				{
+					status: "FAILED",
+					provider_reference: callback.provider_transaction_id,
+				},
+			]);
 			expect(afterRepeats).toEqual(afterFirst);
+			expect(await attemptsFor(intent.id)).toEqual(attemptsAfterFirst);
 			expect(await ledgerLegsFor(intent.id)).toEqual([]);
 		});
 
@@ -243,8 +261,17 @@ describe.skipIf(unavailable !== null)(
 
 		test("a success callback arriving after a failure callback settles the intent once", async () => {
 			const intent = await requestedIntent(2_500);
-			await deliver(callbackFor(intent, 1032));
-			expect(await statusOf(intent.id)).toBe(PaymentIntentStatus.FAILED);
+			const failure = callbackFor(intent, 1032);
+			await deliver(failure);
+			expect(await statusOf(intent.id)).toBe(
+				PaymentIntentStatus.REQUIRES_CONFIRMATION,
+			);
+			expect(await attemptsFor(intent.id)).toEqual([
+				{
+					status: "FAILED",
+					provider_reference: failure.provider_transaction_id,
+				},
+			]);
 
 			await Promise.all(
 				Array.from({ length: 5 }, () => deliver(callbackFor(intent, 0))),
