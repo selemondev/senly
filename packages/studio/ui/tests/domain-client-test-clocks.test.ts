@@ -81,7 +81,6 @@ describe("domain client test clocks", () => {
 		const detail = {
 			clock: CLOCK,
 			customers: [],
-			heldEmails: [],
 			timeline: [],
 			subscriptions: [],
 			advances: [],

@@ -21,7 +21,6 @@ import type {
 	CheckoutSessionMode,
 	CheckoutSessionStatus,
 	Currency,
-	EmailDeliveryStatus,
 	InvoiceStatus,
 	LicenseKeyStatus,
 	Model,
@@ -132,7 +131,6 @@ import type {
 	DiscountRedemptionResponse,
 	DiscountResponse,
 	DiscountUpdateRequest,
-	EmailDeliveryResponse,
 	EntitlementOverrideResponse,
 	EventListResponse,
 	EventResponse,
@@ -3124,33 +3122,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		before: Date,
 		limit: number,
 	): Promise<WebhookDeliveryResponse[]>;
-	createEmailDelivery(input: {
-		customer_id: string;
-		type: string;
-		recipient: string;
-		provider: string | null;
-		provider_message_id: string | null;
-		status: EmailDeliveryStatus;
-		error: string | null;
-		test_clock_id: string | null;
-		data: Record<string, unknown> | null;
-		clock_time: Date | null;
-	}): Promise<EmailDeliveryResponse>;
-	listEmailDeliveries(
-		limit: number | undefined,
-		starting_after: string | undefined,
-		ending_before: string | undefined,
-		where?: {
-			customer_id?: string;
-			test_clock_id?: string;
-			type?: string;
-			status?: EmailDeliveryStatus;
-		},
-	): Promise<{
-		object: "list";
-		data: EmailDeliveryResponse[];
-		has_more: boolean;
-	}>;
 	createPluginHookDeliveries(
 		eventId: string,
 		entries: readonly { plugin_id: string; hook: string }[],
