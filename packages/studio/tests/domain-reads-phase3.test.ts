@@ -596,6 +596,67 @@ describe.skipIf(skip !== null)(
 			expect(detail.checkoutSessionId).toBeNull();
 		});
 
+		it("reads a chain attempt's transaction hash and links it to the network's explorer", async () => {
+			const chainIntent = uuid("1900");
+			const hash = `0x${"ab".repeat(32)}`;
+			const createdAt = at(5 * HOUR);
+			const payer = await kit.internalAdapter.createCustomer({
+				email: "chain@example.com",
+				first_name: "Chain",
+				last_name: "Payer",
+			});
+			await kit.pool.query(
+				`insert into payment_intents
+				 (id, customer_id, amount, currency, status, description, completed_at, created_at, updated_at)
+				 values ($1, $2, 770, 'USD', 'SUCCEEDED', 'chain intent', $3, $3, $3)`,
+				[chainIntent, payer.id.slice("cus_".length), createdAt],
+			);
+			await kit.pool.query(
+				`insert into payment_attempts
+				 (id, payment_intent_id, provider, network, account, flow, status,
+				  payer_type, payer_identifier, amount, currency,
+				  asset_id, asset_symbol, asset_decimals, asset_unit, asset_amount,
+				  raw, created_at, updated_at)
+				 values ($1, $1, 'EVM', 'base', '0x2222222222222222222222222222222222222222',
+				  'PAYER_TRANSFER', 'SUCCEEDED', 'address',
+				  '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', 770, 'USD',
+				  'eip155:8453/erc20:0xusdc', 'USDC', 6, 'USD', 7700000,
+				  $2::jsonb, $3, $3)`,
+				[
+					chainIntent,
+					JSON.stringify({ receipt: `${hash}:0`, transaction: hash }),
+					createdAt,
+				],
+			);
+			const detail = await readPaymentIntentDetail(
+				{
+					...ctx,
+					paymentRegistry: {
+						...MPESA_REGISTRY,
+						networkMeta: (_provider, network) =>
+							network === "base"
+								? {
+										name: "Base",
+										explorerTxTemplate: "https://basescan.org/tx/{tx}",
+									}
+								: null,
+					},
+				},
+				`pi_${chainIntent}`,
+			);
+			expect(detail.attempts[0]).toMatchObject({
+				payer: {
+					type: "address",
+					display: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+				},
+				transactionHash: hash,
+				paymentLine: {
+					text: `Base ${hash}`,
+					explorerUrl: `https://basescan.org/tx/${hash}`,
+				},
+			});
+		});
+
 		it("answers the transaction detail with one balanced ledger group", async () => {
 			const detail = await readTransactionDetail(ctx, `txn_${TXN[0]}`);
 

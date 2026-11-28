@@ -3391,6 +3391,7 @@ const attemptRawSchema = z
 		exact_amount: z.string().nullable().optional(),
 		explorer_url: z.string().nullable().optional(),
 		tx_hash: z.string().nullable().optional(),
+		transaction: z.string().nullable().optional().catch(undefined),
 	})
 	.passthrough();
 
@@ -3434,6 +3435,7 @@ const toPaymentAttemptSummary = (
 	);
 	const exactAmount =
 		raw?.exact_amount ?? row.asset_amount_received ?? row.asset_amount ?? null;
+	const transactionHash = raw?.transaction ?? raw?.tx_hash ?? null;
 	const hasDisputeFacts =
 		sender !== null ||
 		blockTime !== null ||
@@ -3450,11 +3452,12 @@ const toPaymentAttemptSummary = (
 				assetSymbol: row.asset_symbol ?? null,
 				currency: row.currency ?? "",
 				amount: Number(row.amount ?? 0),
-				transactionHash: raw?.tx_hash ?? null,
+				transactionHash,
 			}
 		: null;
 	const meta = registry.networkMeta?.(provider, network) ?? null;
-	const txRef = raw?.tx_hash ?? row.provider_reference ?? row.reference ?? null;
+	const txRef =
+		transactionHash ?? row.provider_reference ?? row.reference ?? null;
 	const explorerUrl =
 		raw?.explorer_url ??
 		(meta?.explorerTxTemplate && txRef
@@ -3485,6 +3488,7 @@ const toPaymentAttemptSummary = (
 				: null,
 		payerMatchesSender,
 		disputeFacts,
+		transactionHash,
 		paymentLine:
 			txRef !== null
 				? { text: `${networkName} ${txRef}`.trim(), explorerUrl }
