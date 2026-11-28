@@ -27,7 +27,10 @@ import {
 } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
-import { settleUnsolicitedAttempt } from "@/core/payments/attempts/attempt-rounds";
+import {
+	receiptPaidAsset,
+	settleUnsolicitedAttempt,
+} from "@/core/payments/attempts/attempt-rounds";
 import { ledgerNetwork } from "@/core/payments/ledger-network";
 import {
 	defaultAmountStep,
@@ -947,8 +950,12 @@ export const creditPaymentReceipt = async (
 				publicReceiptId,
 				{
 					provider: row.provider || undefined,
-					network: row.network || undefined,
 					account: row.receiver_account_id || undefined,
+					paid: receiptPaidAsset(
+						writer.paymentRegistry,
+						row,
+						transitioned.test_clock_id != null,
+					),
 					providerMetadata: {
 						payment_receipt_id: publicReceiptId,
 						provider_receipt_number: receiptNumber,

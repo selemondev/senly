@@ -52,6 +52,7 @@ export {
 	type NetworkCheckRow,
 } from "./providers/check";
 export { inspectProviders } from "./providers/load";
+export { BUILT_IN_ASSETS } from "./providers/stablecoins/registry";
 export type { InstanceMode, ProvidersReport } from "./providers/types";
 export { checkProviderNetworks } from "./context/init";
 export { LossyDecimalError, refuseLossyDecimals } from "./context/schema-guard";

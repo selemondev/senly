@@ -37,6 +37,7 @@ import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import {
 	isLivePaymentAttempt,
+	receiptPaidAsset,
 	settleUnsolicitedAttempt,
 } from "@/core/payments/attempts/attempt-rounds";
 import {
@@ -702,8 +703,12 @@ export const resolvePaymentReceipt = async (
 					publicReceiptId,
 					{
 						provider: receiptRow.provider || undefined,
-						network: receiptRow.network || undefined,
 						account: receiptRow.receiver_account_id || undefined,
+						paid: receiptPaidAsset(
+							context.paymentRegistry,
+							receiptRow,
+							transitionedIntent.test_clock_id != null,
+						),
 						providerMetadata: {
 							payment_receipt_id: publicReceiptId,
 							provider_receipt_number: receiptNumber,

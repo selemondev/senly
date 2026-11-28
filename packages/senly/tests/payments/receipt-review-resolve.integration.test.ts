@@ -693,6 +693,61 @@ describe.skipIf(skip !== null)(
 			expect(resolved.resolution?.customer_id).toBe(customer.id);
 		});
 
+		test("credit_customer and reassign_credit store the receipt's network, asset and base amount on the attempts they create", async () => {
+			const usdc = findEvmNetworkById("base")?.assets[0];
+			if (usdc === undefined) throw new Error("the registry has no Base USDC");
+			const customerA = await createCustomer("paid-asset-from");
+			const customerB = await createCustomer("paid-asset-to");
+			const receipt = await insertReceipt({
+				amount: 2_500,
+				assetId: usdc.id,
+				assetAmount: "25000000",
+			});
+			const receiptId = addPrefix("payment_receipts", receipt.id);
+
+			const credited = await apiRequest(
+				"POST",
+				`/payment_receipts/${receiptId}/resolve`,
+				{
+					idempotencyKey: "paid-asset-credit",
+					body: {
+						actor: "ops@example.com",
+						action: "credit_customer",
+						customer: customerA.id,
+						note: "Matched to customer A",
+					},
+				},
+			);
+			expect(credited.status).toBe(200);
+			const reassigned = await apiRequest(
+				"POST",
+				`/payment_receipts/${receiptId}/reassign_credit`,
+				{
+					idempotencyKey: "paid-asset-reassign",
+					body: {
+						actor: "ops@example.com",
+						customer: customerB.id,
+						note: "Customer A confirmed the transfer belonged to customer B",
+					},
+				},
+			);
+			expect(reassigned.status).toBe(200);
+
+			const { rows } = await kit.pool.query(
+				"select network, asset_id, asset_symbol, asset_decimals, asset_unit, asset_amount from payment_attempts where receipt_id = $1",
+				[receipt.id],
+			);
+			const paidAsset = {
+				network: "base",
+				asset_id: usdc.id,
+				asset_symbol: usdc.symbol,
+				asset_decimals: usdc.decimals,
+				asset_unit: usdc.unit,
+				asset_amount: "25000000",
+			};
+			expect(rows).toEqual([paidAsset, paidAsset]);
+		});
+
 		test("applying a USD 7.70 transfer to a live USD 7.754213 attempt makes the receipt HELD and reserves the remainder", async () => {
 			const customer = await createCustomer("short-transfer");
 			const occurredAt = new Date("2026-11-26T10:00:00.000Z");

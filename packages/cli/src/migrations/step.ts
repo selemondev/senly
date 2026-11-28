@@ -27,6 +27,7 @@ export interface MigrationStep {
 	retires?: readonly string[];
 	window?: { table: string; size: number };
 	statements(dialect: SqlDialect, window: StepWindow | null): StepStatement[];
+	writes?(dialect: SqlDialect, window: StepWindow | null): StepWrite[];
 	keyedWrites?(
 		dialect: SqlDialect,
 		window: StepWindow | null,
