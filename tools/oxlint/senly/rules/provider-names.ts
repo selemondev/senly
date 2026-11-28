@@ -75,6 +75,7 @@ const LIST_HOMES: Readonly<Record<TermList, readonly string[]>> = {
 		"packages/senly/src/providers/daraja/",
 		"packages/errors/src/providers/daraja/",
 		"packages/senly/src/providers/catalog.ts",
+		"packages/senly/src/providers/published-provider.ts",
 	],
 	chain: [
 		"packages/senly/src/providers/stablecoins/",
