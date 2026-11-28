@@ -4,6 +4,7 @@ import {
 	type WalletConnectProposal,
 	type WalletConnectSession,
 	type WalletConnectSessionEvent,
+	type WalletConnectRequestParam,
 	type WalletConnectTransport,
 	WalletConnectorError,
 	type WalletDeepLink,
@@ -65,8 +66,10 @@ export type WalletConnectProviderEvent = {
 
 export type WalletConnectProviderRequest = {
 	method: string;
-	params: Readonly<Record<string, string>>[];
+	params: WalletConnectRequestParam | readonly WalletConnectRequestParam[];
 };
+
+export type WalletConnectProviderAnswer = string | WalletConnectRequestParam;
 
 export type WalletConnectProviderConnect = {
 	optionalNamespaces: Record<string, WalletConnectProviderNamespace>;
@@ -80,7 +83,7 @@ export interface WalletConnectProvider {
 	request(
 		request: WalletConnectProviderRequest,
 		chain: string,
-	): Promise<string>;
+	): Promise<WalletConnectProviderAnswer>;
 	disconnect(): Promise<void>;
 	abortPairingAttempt(): void;
 	on(event: "display_uri", listener: (uri: string) => void): void;
@@ -168,6 +171,20 @@ function pageMetadata(
 	};
 }
 
+function answerValue(
+	answer: WalletConnectProviderAnswer,
+	field: string | undefined,
+): string {
+	if (!(answer instanceof Object)) return answer;
+	const value = field === undefined ? undefined : answer[field];
+	if (value === undefined)
+		throw new WalletConnectorError(
+			"outcome_unknown",
+			"The wallet answered without a transaction id.",
+		);
+	return value;
+}
+
 function connectedSession(
 	provider: WalletConnectProvider,
 	input: WalletConnectPairInput,
@@ -185,9 +202,10 @@ function connectedSession(
 			untilAborted(
 				provider
 					.request(
-						{ method: request.method, params: [...request.params] },
+						{ method: request.method, params: request.params },
 						request.chain,
 					)
+					.then((answer) => answerValue(answer, request.resultField))
 					.catch((cause) => {
 						throw walletFailure(cause);
 					}),

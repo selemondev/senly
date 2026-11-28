@@ -305,10 +305,11 @@ describe("a TypeScript consumer of the tarballs", () => {
 });
 
 describe("wallet subpaths in a Node consumer of the tarballs", () => {
-	test("each framework package resolves its EVM and WalletConnect wallet entries without the optional peers installed", async () => {
+	test("each framework package resolves its EVM, WalletConnect and Solana wallet entries without the optional peers installed", async () => {
 		const specifiers = ["react", "vue", "svelte"].flatMap((framework) => [
 			`@senly/${framework}/wallets/evm`,
 			`@senly/${framework}/wallets/walletconnect`,
+			`@senly/${framework}/wallets/solana`,
 		]);
 		const { stdout } = await run(
 			"node",
@@ -323,9 +324,14 @@ describe("wallet subpaths in a Node consumer of the tarballs", () => {
 		expect(resolved).toHaveLength(specifiers.length);
 		for (const url of resolved) {
 			await access(new URL(url));
-			expect(url).toMatch(/\/dist\/wallets\/(evm|walletconnect)\.js$/);
+			expect(url).toMatch(/\/dist\/wallets\/(evm|walletconnect|solana)\.js$/);
 		}
-		for (const name of ["viem", "@walletconnect/universal-provider"]) {
+		for (const name of [
+			"viem",
+			"@walletconnect/universal-provider",
+			"@wallet-standard/app",
+			"@solana-mobile/wallet-standard-mobile",
+		]) {
 			await expect(
 				access(join(consumer, "node_modules", name)),
 			).rejects.toThrow();

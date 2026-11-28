@@ -36,7 +36,7 @@ import {
 	signature as toSignature,
 } from "@solana/kit";
 
-import { solanaMintAccountFile } from "@/core/providers/stablecoins/solana/local";
+import { solanaMintAccountFile } from "../../../src/providers/stablecoins/solana/local";
 
 const AGAVE_BIN = join(
 	homedir(),

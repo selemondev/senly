@@ -7,7 +7,21 @@ import { describe, expect, it } from "vitest";
 const packagesRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const billingCore = join(packagesRoot, "billing-core");
 
-const WALLET_LIBRARIES = /^(viem|@walletconnect\/universal-provider)(\/|$)/;
+const SOLANA_LIBRARIES = [
+	"@solana/kit",
+	"@solana-program/token",
+	"@wallet-standard/app",
+	"@solana/wallet-standard-features",
+	"@solana-mobile/wallet-standard-mobile",
+];
+const OPTIONAL_PEERS = [
+	"viem",
+	"@walletconnect/universal-provider",
+	...SOLANA_LIBRARIES,
+];
+const WALLET_LIBRARIES = new RegExp(
+	`^(${OPTIONAL_PEERS.map((name) => name.replace("/", "\\/")).join("|")})(\\/|$)`,
+);
 const WALLET_SUBPATHS = /^@senly\/billing-core\/wallets\//;
 const SPECIFIER =
 	/(?:import|export)\s+(?:type\s+)?(?:[^'"`;]*?\s+from\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
@@ -72,18 +86,15 @@ describe("wallet entries stay out of the main entries", () => {
 		["@senly/react", "react/src/index.ts"],
 		["@senly/vue", "vue/src/index.ts"],
 		["@senly/svelte", "svelte/src/index.ts"],
-	])(
-		"%s main entry imports neither viem nor @walletconnect/universal-provider",
-		(_name, entry) => {
-			const imports = bareImports(join(packagesRoot, entry));
-			expect(imports.size).toBeGreaterThan(0);
-			const offending = [...imports].filter(
-				([specifier]) =>
-					WALLET_LIBRARIES.test(specifier) || WALLET_SUBPATHS.test(specifier),
-			);
-			expect(offending).toEqual([]);
-		},
-	);
+	])("%s main entry imports none of the wallet libraries", (_name, entry) => {
+		const imports = bareImports(join(packagesRoot, entry));
+		expect(imports.size).toBeGreaterThan(0);
+		const offending = [...imports].filter(
+			([specifier]) =>
+				WALLET_LIBRARIES.test(specifier) || WALLET_SUBPATHS.test(specifier),
+		);
+		expect(offending).toEqual([]);
+	});
 
 	it("the EVM entry does not import the WalletConnect library", () => {
 		const imports = [
@@ -93,6 +104,13 @@ describe("wallet entries stay out of the main entries", () => {
 		expect(
 			imports.filter((specifier) => specifier.startsWith("@walletconnect/")),
 		).toEqual([]);
+	});
+
+	it("the Solana entry imports the five Solana libraries and not the WalletConnect library or viem", () => {
+		const imports = [
+			...bareImports(join(billingCore, "src/wallets/solana.ts")).keys(),
+		];
+		expect(imports.sort()).toEqual([...SOLANA_LIBRARIES].sort());
 	});
 });
 
@@ -140,6 +158,7 @@ describe("wallet connection exists only inside Checkout", () => {
 				"index.ts",
 				"wallets/evm.ts",
 				"wallets/walletconnect.ts",
+				"wallets/solana.ts",
 			];
 			const components = entries.flatMap((entry) =>
 				exportedComponents(join(packagesRoot, dir, "src", entry)),
@@ -176,13 +195,13 @@ describe("wallet packaging", () => {
 				: [],
 		);
 		expect(mismatched).toEqual([]);
-		for (const library of ["viem", "@walletconnect/universal-provider"])
+		for (const library of OPTIONAL_PEERS)
 			expect(ranges.get(library)?.size ?? 0).toBeGreaterThanOrEqual(4);
 	});
 
-	it("keeps viem and the WalletConnect library optional peers, never dependencies", () => {
+	it("keeps viem, the WalletConnect library and the Solana libraries optional peers, never dependencies", () => {
 		for (const manifest of manifests.slice(1)) {
-			for (const library of ["viem", "@walletconnect/universal-provider"]) {
+			for (const library of OPTIONAL_PEERS) {
 				expect(manifest.dependencies?.[library]).toBeUndefined();
 				expect(manifest.peerDependencies?.[library]).toBeDefined();
 				expect(manifest.peerDependenciesMeta?.[library]?.optional).toBe(true);

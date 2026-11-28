@@ -147,7 +147,7 @@ const toProviderNetwork = (
 	chainId:
 		configured.network.family === "evm"
 			? String(configured.network.chainId)
-			: null,
+			: configured.network.id,
 	feeAsset: configured.network.fee_asset,
 	paymentUriVerified: configured.network.payment_uri_verified,
 	flow: "PAYER_TRANSFER",

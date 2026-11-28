@@ -178,6 +178,18 @@ export const WALLETCONNECT_LOGO: NetworkLogo = {
 	],
 };
 
+export const PHANTOM_LOGO: NetworkLogo = {
+	viewBox: "0 0 128 128",
+	paths: [
+		{ fill: "#ab9ff2", d: "M0 0h128v128H0z" },
+		{
+			fill: "#fffdf8",
+			fillRule: "evenodd",
+			d: "M55.6416 82.1477C50.8744 89.4525 42.8862 98.6966 32.2568 98.6966C27.232 98.6966 22.4004 96.628 22.4004 87.6424C22.4004 64.7584 53.6445 29.3335 82.6339 29.3335C99.1257 29.3335 105.697 40.7755 105.697 53.7689C105.697 70.4471 94.8739 89.5171 84.1156 89.5171C80.7013 89.5171 79.0264 87.6424 79.0264 84.6688C79.0264 83.8931 79.1552 83.0527 79.4129 82.1477C75.7409 88.4182 68.6546 94.2361 62.0192 94.2361C57.1877 94.2361 54.7397 91.1979 54.7397 86.9314C54.7397 85.3799 55.0618 83.7638 55.6416 82.1477ZM80.6133 53.3182C80.6133 57.1044 78.3795 58.9975 75.8806 58.9975C73.3438 58.9975 71.1479 57.1044 71.1479 53.3182C71.1479 49.532 73.3438 47.6389 75.8806 47.6389C78.3795 47.6389 80.6133 49.532 80.6133 53.3182ZM94.8102 53.3184C94.8102 57.1046 92.5763 58.9977 90.0775 58.9977C87.5407 58.9977 85.3447 57.1046 85.3447 53.3184C85.3447 49.5323 87.5407 47.6392 90.0775 47.6392C92.5763 47.6392 94.8102 49.5323 94.8102 53.3184Z",
+		},
+	],
+};
+
 /** Network ids that have a stablecoin network mark. */
 export type StablecoinNetworkLogoId =
 	| "ethereum"
@@ -267,7 +279,7 @@ export function stablecoinAssetColor(symbol: string): string {
 export const STABLECOIN_LOGO_SOURCES: readonly {
 	mark: string;
 	url: string;
-	checked: "2026-11-18";
+	checked: string;
 }[] = [
 	{
 		mark: "ethereum",
@@ -313,5 +325,10 @@ export const STABLECOIN_LOGO_SOURCES: readonly {
 		mark: "WalletConnect",
 		url: "https://raw.githubusercontent.com/WalletConnect/walletconnect-assets/master/Icon/Blue%20(Default)/Icon.svg",
 		checked: "2026-11-18",
+	},
+	{
+		mark: "Phantom",
+		url: "https://mintcdn.com/phantom-e50e2e68/tU9g5MXFXgx4l6Em/resources/images/Phantom_SVG_Icon.svg",
+		checked: "2026-11-28",
 	},
 ];
