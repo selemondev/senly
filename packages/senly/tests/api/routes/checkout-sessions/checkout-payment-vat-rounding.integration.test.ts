@@ -1,4 +1,4 @@
-import { Product } from "@senly/shared";
+import { Currency, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import type { TestClockApp } from "@/test-support/test-clock-harness";
@@ -54,11 +54,13 @@ describe.skipIf(skip !== null)(
 			const price = await created<{ id: string }>("/prices", {
 				product_id: product.id,
 				unit_amount: 999,
+				currency: Currency.KES,
 				type: "ONE_TIME",
 			});
 
 			const invoice = await created<{ id: string }>("/invoices", {
 				customer_id: customer.id,
+				currency: Currency.KES,
 				collection_method: "SEND_INVOICE",
 				days_until_due: 7,
 			});
@@ -68,6 +70,7 @@ describe.skipIf(skip !== null)(
 				description: "Field notebook",
 				quantity: 3,
 				unit_amount: 999,
+				currency: Currency.KES,
 			});
 			const invoiceTotals = (
 				await app.request<{ tax: number; total: number }>(
