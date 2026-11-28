@@ -1427,7 +1427,11 @@ describe.skipIf(skip !== null)(
 				paidReceiptStored: true,
 				pulledAgoMs: 0,
 				pullOutcome: "unmatched",
-				events: ["payment_receipt.unmatched", "payment_receipt.linked"],
+				events: [
+					"payment_receipt.unmatched",
+					"payment_receipt.settled",
+					"payment_receipt.linked",
+				],
 			},
 			{
 				order:
@@ -1436,7 +1440,7 @@ describe.skipIf(skip !== null)(
 				paidReceiptStored: false,
 				pulledAgoMs: 0,
 				pullOutcome: "recovered",
-				events: [],
+				events: ["payment_receipt.settled"],
 			},
 			{
 				order:
@@ -1445,7 +1449,7 @@ describe.skipIf(skip !== null)(
 				paidReceiptStored: true,
 				pulledAgoMs: 5 * 60_000,
 				pullOutcome: "recovered",
-				events: [],
+				events: ["payment_receipt.settled"],
 			},
 		])(
 			"a duplicate charge's receipt $order is linked to the duplicate charge",
