@@ -60,11 +60,10 @@ import type {
 	EventDataFor,
 	EventType as CoreEventTypeArg,
 } from "@/core/db/adapters/internal/adapter-event-types";
-import type { BenefitPortalSessionMethods } from "@/core/db/adapters/internal/benefit-portal-sessions";
-import type { CustomerPortalSessionMethods } from "@/core/db/adapters/internal/customer-portal-sessions";
 import type { DiscountCodeMethods } from "@/core/db/adapters/internal/discount-codes";
 import type { GuestCustomerMethods } from "@/core/db/adapters/internal/guest-customers";
 import type { LimitUsageMethods } from "@/core/db/adapters/internal/limit-usage";
+import type { PortalSessionMethods } from "@/core/db/adapters/internal/portal-sessions";
 import type { ProviderNetworkHealthMethods } from "@/core/db/adapters/internal/provider-network-health";
 import type { ProviderWatchCursorMethods } from "@/core/db/adapters/internal/provider-watch-cursors";
 import type { AsyncLocalStorage } from "@/core/hooks";
@@ -889,8 +888,7 @@ export type PluginHookDeliveryRecord = {
 
 export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	extends
-		CustomerPortalSessionMethods,
-		BenefitPortalSessionMethods,
+		PortalSessionMethods,
 		DiscountCodeMethods,
 		GuestCustomerMethods,
 		LimitUsageMethods,

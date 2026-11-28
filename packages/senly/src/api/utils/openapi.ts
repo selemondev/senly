@@ -1,6 +1,6 @@
 import type { EndpointOptions } from "better-call";
 
-import type { PREFIXES } from "@/core/db/utils";
+import type { PublicIdPrefix } from "@/core/db/utils";
 import { publicIdPattern } from "@/core/utils/public-id";
 
 export type BetterCallOpenAPI = NonNullable<
@@ -53,7 +53,7 @@ export const openapi = (schema: SenlyOpenAPI): BetterCallOpenAPI =>
 const EXAMPLE_UUID = "0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e";
 
 export const publicIdOpenApi = (
-	prefix: (typeof PREFIXES)[keyof typeof PREFIXES],
+	prefix: PublicIdPrefix,
 	options: { description?: string; nullable?: boolean } = {},
 ) => ({
 	type: "string" as const,

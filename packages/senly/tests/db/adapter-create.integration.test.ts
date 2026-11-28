@@ -320,8 +320,8 @@ describeIntegration("adapter create", () => {
 			expect(tables).toEqual(
 				expect.arrayContaining([
 					"credit_notes",
-					"customer_portal_sessions",
 					"entitlement_overrides",
+					"portal_sessions",
 					"usage_alerts",
 				]),
 			);
@@ -369,8 +369,8 @@ describeIntegration("adapter create", () => {
 			expect(verified).toEqual(
 				expect.arrayContaining([
 					"credit_notes",
-					"customer_portal_sessions",
 					"entitlement_overrides",
+					"portal_sessions",
 					"usage_alerts",
 				]),
 			);

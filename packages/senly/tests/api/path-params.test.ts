@@ -2,7 +2,13 @@ import { describe, expect, test } from "vitest";
 import type * as z from "zod";
 
 import { createPaymentEndpoint, getRouterEndpoints, router } from "@/core/api";
-import { addPrefix, PREFIXES, stripPrefix } from "@/core/db/utils";
+import {
+	addPortalSessionPrefix,
+	addPrefix,
+	PREFIXES,
+	PUBLIC_ID_PREFIXES,
+	stripPrefix,
+} from "@/core/db/utils";
 import { paymentIntentRetrieveRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import { publicIdSchema } from "@/core/utils/public-id";
@@ -124,6 +130,20 @@ const RESOURCE_BY_SEGMENT: Record<string, keyof typeof PREFIXES> = {
 const isResource = (segment: string): segment is keyof typeof PREFIXES =>
 	segment in PREFIXES;
 
+const sampleIdOf = (segments: string[], index: number): string | null => {
+	const owner = segments[index - 1] ?? "";
+	const portal = owner === "sessions" ? segments[index - 2] : undefined;
+	if (portal === "customer_portal") {
+		return addPortalSessionPrefix("billing", UUID);
+	}
+	if (portal === "portal") return addPortalSessionPrefix("benefits", UUID);
+	const resource = RESOURCE_BY_SEGMENT[owner] ?? owner;
+	if (!isResource(resource)) return null;
+	return resource === "invoice_line_items"
+		? addPrefix(resource, "1")
+		: addPrefix(resource, UUID);
+};
+
 describe("mounted routes", () => {
 	const endpoints = Object.values(getRouterEndpoints(testContext)).filter(
 		(value): value is RouterEndpoint =>
@@ -131,7 +151,7 @@ describe("mounted routes", () => {
 	);
 	const idParams: {
 		route: string;
-		resource: string;
+		sampleId: string | null;
 		schema: z.ZodType | undefined;
 	}[] = [];
 	for (const endpoint of endpoints) {
@@ -139,15 +159,9 @@ describe("mounted routes", () => {
 		for (const [index, segment] of segments.entries()) {
 			const name = segment.startsWith(":") ? segment.slice(1) : undefined;
 			if (!name || NON_SENLY_ID_PARAMS[name]) continue;
-			const owner = segments[index - 1] ?? "";
 			idParams.push({
 				route: `${String(endpoint.options.method)} ${endpoint.path} :${name}`,
-				resource:
-					owner === "sessions" && segments[index - 2] === "customer_portal"
-						? "customer_portal_sessions"
-						: owner === "sessions" && segments[index - 2] === "portal"
-							? "benefit_portal_sessions"
-							: (RESOURCE_BY_SEGMENT[owner] ?? owner),
+				sampleId: sampleIdOf(segments, index),
 				schema: endpoint.options.params?.shape[name],
 			});
 		}
@@ -161,7 +175,7 @@ describe("mounted routes", () => {
 
 	test("reject a known prefix followed by anything but a uuid", () => {
 		const accepted = idParams.flatMap(({ route, schema }) =>
-			Object.values(PREFIXES).flatMap((prefix) =>
+			PUBLIC_ID_PREFIXES.flatMap((prefix) =>
 				schema?.safeParse(`${prefix}_dead`).success
 					? [`${route} accepts ${prefix}_dead`]
 					: [],
@@ -172,15 +186,11 @@ describe("mounted routes", () => {
 	});
 
 	test("accept an id of the resource the path names", () => {
-		const rejected = idParams.flatMap(({ route, resource, schema }) => {
-			if (!resource || !isResource(resource)) {
-				return [`${route} names no known resource (${resource})`];
-			}
-			const id =
-				resource === "invoice_line_items"
-					? addPrefix(resource, "1")
-					: addPrefix(resource, UUID);
-			return schema?.safeParse(id).success ? [] : [`${route} rejects ${id}`];
+		const rejected = idParams.flatMap(({ route, sampleId, schema }) => {
+			if (sampleId === null) return [`${route} names no known resource`];
+			return schema?.safeParse(sampleId).success
+				? []
+				: [`${route} rejects ${sampleId}`];
 		});
 
 		expect(rejected).toEqual([]);
@@ -197,7 +207,7 @@ describe("publicIdSchema", () => {
 	});
 
 	test.each(
-		Object.values(PREFIXES).filter(
+		PUBLIC_ID_PREFIXES.filter(
 			(prefix) => prefix !== PREFIXES.invoice_line_items,
 		),
 	)("accepts only %s ids the database layer can strip to a uuid", (prefix) => {
