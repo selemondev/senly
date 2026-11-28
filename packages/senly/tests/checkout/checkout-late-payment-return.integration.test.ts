@@ -11,7 +11,10 @@ import { addPrefix, stripPrefix } from "@/core/db/utils";
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import {
+	handlePaymentCallbackDurable,
+	handleRefundResult,
+} from "@/core/queue/workers/worker";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
@@ -244,11 +247,13 @@ describe.skipIf(unavailable !== null).each([
 			customerId: string,
 		): Promise<Returned> => {
 			const { rows: refundRows } = await app.database.pool.query<{
+				id: string;
 				amount: number;
 				status: string;
-			}>("select amount, status from refunds where payment_intent_id = $1", [
-				stripPrefix(intentId),
-			]);
+			}>(
+				"select id, amount, status from refunds where payment_intent_id = $1",
+				[stripPrefix(intentId)],
+			);
 			const { rows: credits } = await app.database.pool.query<{
 				id: string;
 				amount: number;
@@ -261,8 +266,13 @@ describe.skipIf(unavailable !== null).each([
 				`select source_type, account, direction, amount from ledger_entries
 				  where account in ('REVENUE', 'VAT_PAYABLE')
 				    and ((source_type = 'payment_intent' and source_id = $1)
-				      or (source_type = 'customer_balance_transaction' and source_id = any($2::text[])))`,
-				[stripPrefix(intentId), credits.map((credit) => credit.id)],
+				      or (source_type = 'customer_balance_transaction' and source_id = any($2::text[]))
+				      or (source_type = 'refund' and source_id = any($3::text[])))`,
+				[
+					stripPrefix(intentId),
+					credits.map((credit) => credit.id),
+					refundRows.map((refund) => refund.id),
+				],
 			);
 			const left = (account: string) =>
 				legs
@@ -344,7 +354,7 @@ describe.skipIf(unavailable !== null).each([
 			);
 		}, 180_000);
 
-		it(`${refunds ? "refunds" : "credits"} KES 1,740 once when a replaced intent's payment succeeds after the session completed`, async () => {
+		it(`${refunds ? "refunds" : "credits"} KES 1,740 with its VAT once when a replaced intent's payment succeeds after the session completed`, async () => {
 			const { session, declined } = await declinedFirstAttempt();
 			await pay(session.public_token, SUCCESS_PHONE);
 			await app.waitFor(
@@ -355,8 +365,36 @@ describe.skipIf(unavailable !== null).each([
 			await deliverCallbackTwice(declined);
 
 			expect(await returnedFor(declined.id, session.customer_id)).toEqual(
-				expected("superseded_checkout", declined.id, 0),
+				expected("superseded_checkout", declined.id, VAT),
 			);
+
+			if (refunds) {
+				const {
+					rows: [refund],
+				} = await app.database.pool.query<{ id: string }>(
+					"select id from refunds where payment_intent_id = $1",
+					[stripPrefix(declined.id)],
+				);
+				if (!refund) throw new Error("the late payment made no refund");
+				await handleRefundResult(
+					{
+						refund_id: refund.id,
+						provider: "DARAJA",
+						provider_account_id: "600000",
+						provider_event_id: `reversal_${refund.id}`,
+						provider_event_payload_hash: `hash_reversal_${refund.id}`,
+						result_code: 0,
+						result_description: "Reversal accepted",
+					},
+					app.context,
+					app.context.internalAdapter,
+					app.context.adapter,
+					DEFAULT_VERSION,
+				);
+				expect(
+					(await returnedFor(declined.id, session.customer_id)).ledger,
+				).toEqual({ capturedVat: VAT, revenueLeft: 0, vatLeft: 0 });
+			}
 		}, 180_000);
 
 		it(`${refunds ? "refunds" : "credits"} KES 1,740 once when the status check finds the payment succeeded after its session expired`, async () => {

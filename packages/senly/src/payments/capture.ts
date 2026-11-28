@@ -1,4 +1,5 @@
 import type { Currency } from "@senly/shared";
+import * as z from "zod";
 
 import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { getAdapterOperations } from "@/core/db/hooks";
@@ -18,14 +19,24 @@ import {
 } from "@/core/ledger";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import type { Metadata } from "@/core/utils/metadata";
 
 import { providerOfIntent } from "./attempts/intent-provider-state";
 import { ledgerNetwork } from "./ledger-network";
 import { providerAmountStep, quantizeToAmountStep } from "./money-scale";
 import { findPaymentTransactionId } from "./payment-transaction";
 
+const intentCheckoutSessionSchema = z.object({
+	checkout_session_id: z.string().transform(stripPrefix).pipe(z.uuid()),
+});
+
 const resolveCaptureTax = async (
-	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
+	paymentIntent: {
+		id: string;
+		amount: number;
+		invoice_id?: string | null;
+		metadata?: Metadata | null;
+	},
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	context: Pick<PaymentContext, "options" | "logger"> &
@@ -59,10 +70,14 @@ const resolveCaptureTax = async (
 				hasRelief: false,
 			};
 		}
-		const chargeSnapshot = checkoutSession
+		const checkoutSessionId = checkoutSession
+			? stripPrefix(checkoutSession.id)
+			: intentCheckoutSessionSchema.safeParse(paymentIntent.metadata).data
+					?.checkout_session_id;
+		const chargeSnapshot = checkoutSessionId
 			? readCheckoutChargeSnapshot(
 					await internalAdapter.findCheckoutSessionInternalMetadata(
-						stripPrefix(checkoutSession.id),
+						checkoutSessionId,
 					),
 					paymentIntent.id,
 				)
@@ -180,6 +195,7 @@ export const postPaymentCapture = async (
 		currency: Currency;
 		provider?: string;
 		invoice_id?: string | null;
+		metadata?: Metadata | null;
 		effective_at?: Date | null;
 	},
 	createdAt?: Date,
