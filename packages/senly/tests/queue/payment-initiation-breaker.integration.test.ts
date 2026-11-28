@@ -283,7 +283,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(emitted).not.toContain(PaymentProgress.PROMPT_REJECTED);
 		});
 
-		test("an STK job older than its breaker wait cap uses an attempt and fails the payment and its released attempt with provider_unavailable", async () => {
+		test("an STK job older than its breaker wait cap uses an attempt, fails its released attempt with provider_unavailable and returns the payment for confirmation", async () => {
 			breaker.open();
 			stkPush.mockClear();
 			const { intent, round } = await createProcessingIntent();
@@ -298,7 +298,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const stored = await kit.internalAdapter.findPaymentIntentById(intent.id);
 			expect(failed?.attemptsMade).toBe(1);
 			expect(stkPush).not.toHaveBeenCalled();
-			expect(stored?.status).toBe(PaymentIntentStatus.FAILED);
+			expect(stored?.status).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
 			expect(stored?.latest_attempt?.last_error?.code).toBe(
 				"provider_unavailable",
 			);
