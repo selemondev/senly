@@ -195,6 +195,7 @@ export interface NetworkCheckJobData {
 	provider: string;
 	network: string;
 	slug: string;
+	x402_checks?: SettleCheckCounts;
 }
 
 export interface ObserveJobData {

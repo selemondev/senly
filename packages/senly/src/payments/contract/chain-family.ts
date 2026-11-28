@@ -105,4 +105,8 @@ export interface ChainFamily {
 		input: { network: NetworkId; source: number },
 		signal: AbortSignal,
 	): Promise<readonly DoctorResult[]>;
+	checkX402?(
+		input: { network: NetworkId; source: number },
+		signal: AbortSignal,
+	): Promise<readonly DoctorResult[]>;
 }

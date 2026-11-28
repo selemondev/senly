@@ -70,6 +70,7 @@ export const createEvmAdapter = (
 				canonicalAddress: asset.canonicalAddress,
 				symbol: asset.symbol,
 				decimals: asset.decimals,
+				x402: asset.x402?.domain,
 			})),
 		})),
 		fetchFn: input.fetchFn,

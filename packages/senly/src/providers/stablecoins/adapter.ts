@@ -18,6 +18,7 @@ import type {
 	ScanResult,
 	StreamHead,
 	TransferFact,
+	X402NetworkCheck,
 } from "@/core/payments/contract";
 import { isLookAlikeAddress } from "@/core/payments/look-alike-address";
 import {
@@ -257,6 +258,39 @@ const filterRelevantTransfers = (
 		);
 	});
 };
+
+const runSourceChecks = (
+	configured: ConfiguredStablecoinNetwork,
+	signal: AbortSignal,
+	run: (source: number) => Promise<readonly DoctorResult[]>,
+): Promise<SourceCheckRun[]> =>
+	Promise.all(
+		Array.from(
+			{ length: configured.sources },
+			async (_, source): Promise<SourceCheckRun> => {
+				if (signal.aborted) {
+					return { source, ok: false };
+				}
+				try {
+					const sourceResults = await run(source);
+					let latestTime: Date | null = null;
+					for (const result of sourceResults) {
+						const candidate = result.latestBlockTime;
+						if (
+							candidate instanceof Date &&
+							(latestTime === null ||
+								candidate.getTime() > latestTime.getTime())
+						) {
+							latestTime = candidate;
+						}
+					}
+					return { source, ok: true, results: sourceResults, latestTime };
+				} catch {
+					return { source, ok: false };
+				}
+			},
+		),
+	);
 
 export const createChainAdapter = (
 	input: ChainAdapterInput,
@@ -735,42 +769,37 @@ export const createChainAdapter = (
 				latestTime: null,
 			};
 		}
-		const runs: SourceCheckRun[] = await Promise.all(
-			Array.from(
-				{ length: configured.sources },
-				async (_, source): Promise<SourceCheckRun> => {
-					if (signal.aborted) {
-						return { source, ok: false };
-					}
-					try {
-						const sourceResults = await family.check(
-							{ network: configured.network.id, source },
-							signal,
-						);
-						let latestTime: Date | null = null;
-						for (const result of sourceResults) {
-							const candidate = result.latestBlockTime;
-							if (
-								candidate instanceof Date &&
-								(latestTime === null ||
-									candidate.getTime() > latestTime.getTime())
-							) {
-								latestTime = candidate;
-							}
-						}
-						return {
-							source,
-							ok: true,
-							results: sourceResults,
-							latestTime,
-						};
-					} catch {
-						return { source, ok: false };
-					}
-				},
-			),
+		const runs: SourceCheckRun[] = await runSourceChecks(
+			configured,
+			signal,
+			(source) =>
+				family.check({ network: configured.network.id, source }, signal),
 		);
 		return foldSourceChecks(runs);
+	};
+
+	const x402Check = async (
+		checkInput: { network: string },
+		signal: AbortSignal,
+	): Promise<X402NetworkCheck | null> => {
+		const configured = byId.get(checkInput.network);
+		const checkX402 = family.checkX402?.bind(family);
+		const [x402Asset] =
+			configured?.assets.filter((asset) => asset.x402 !== undefined) ?? [];
+		if (
+			configured === undefined ||
+			checkX402 === undefined ||
+			x402Asset === undefined
+		) {
+			return null;
+		}
+		const runs = await runSourceChecks(configured, signal, (source) =>
+			checkX402({ network: configured.network.id, source }, signal),
+		);
+		return {
+			network: x402Asset.id.slice(0, x402Asset.id.indexOf("/")),
+			check: foldSourceChecks(runs),
+		};
 	};
 
 	const adapter: PaymentProviderAdapter = {
@@ -779,6 +808,7 @@ export const createChainAdapter = (
 		observe,
 		errors: STABLECOIN_PROVIDER_ERRORS,
 		check,
+		x402Check,
 	};
 	if (input.watchOnly !== true) adapter.collect = collect;
 	return adapter;
