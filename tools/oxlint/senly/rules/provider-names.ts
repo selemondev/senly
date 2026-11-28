@@ -33,6 +33,7 @@ export const CHAIN_TERMS = [
 	"tronweb",
 	"trongrid",
 	"wagmi",
+	"eip155",
 ] as const;
 
 export const STUDIO_PROVIDER_TERMS = ["safaricom"] as const;
