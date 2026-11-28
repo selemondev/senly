@@ -25,6 +25,9 @@ import {
 	checkLocalChains,
 	checkRuntime,
 	checkWalletConnect,
+	checkX402,
+	readX402Networks,
+	activeX402Networks,
 	type DoctorDeps,
 	type Fetcher,
 	parseRedisConfigGetValue,
@@ -60,6 +63,7 @@ const ENV_KEYS = [
 	"DARAJA_SECURITY_CREDENTIAL",
 	"DARAJA_INITIATOR_PASSWORD",
 	"SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID",
+	"SENLY_X402_FACILITATOR_URL",
 	"SENLY_TUNNEL_CLOUDFLARE_TOKEN",
 	"SENLY_TUNNEL_CLOUDFLARE_HOSTNAME",
 	"REDIS_URL",
@@ -232,6 +236,7 @@ const IDS: CheckId[] = [
 	"providerReport",
 	"paybillUrls",
 	"localChains",
+	"x402",
 	"receipts",
 	"goLive",
 	"vatBasis",
@@ -299,7 +304,7 @@ describe("doctor", () => {
 		expect(text).toContain("Fix: add SENLY_WEBHOOK_SECRET to .env");
 		expect(text).toMatch(/[✓+] Runtime\s+/);
 		expect(text).toMatch(/! Routes\s+/);
-		expect(text).toMatch(/\d+ of 22 checks failed\./);
+		expect(text).toMatch(/\d+ of 23 checks failed\./);
 	});
 
 	it("writes the check document on stdout and the failure on stderr", async () => {
@@ -332,7 +337,7 @@ describe("doctor", () => {
 			reason: "checks_failed",
 			data: { outcome: "failed" },
 		});
-		expect(failure.message).toMatch(/^\d+ of 22 checks failed\./);
+		expect(failure.message).toMatch(/^\d+ of 23 checks failed\./);
 	});
 
 	it("fails on an op:// reference in an env file without printing it", async () => {
@@ -2313,5 +2318,193 @@ describe("checkWalletConnect", () => {
 				status: "pass",
 				message: "not set",
 			});
+	});
+});
+
+describe("x402 facilitator", () => {
+	const kinds = (network: string, scheme = "exact") =>
+		Response.json({ kinds: [{ x402Version: 2, scheme, network }] });
+
+	it("exits 1 with x402 failed when the facilitator doesn't answer, and prints the origin only", async () => {
+		const origin = await closedPort();
+		process.env.SENLY_X402_FACILITATOR_URL = `${origin}/secret-path/facilitator`;
+		await billing(`{ baseURL: "${await closedPort()}" }`);
+
+		const code = await run("--json");
+
+		expect(code).toBe(1);
+		const document = JSON.parse(stdout.join(""));
+		const x402 = document.checks.find((check: Check) => check.id === "x402");
+		expect(x402).toMatchObject({
+			status: "fail",
+			message: `The facilitator at ${origin} didn't answer GET /supported: the connection failed`,
+		});
+		const printed = stdout.join("") + stderr.join("");
+		expect(printed).not.toContain("secret-path");
+	});
+
+	it("passes and reads nothing when SENLY_X402_FACILITATOR_URL isn't set", async () => {
+		const fetch = vi.fn<Fetcher>();
+		const check = await checkX402({
+			env: {},
+			mode: "none",
+			storedMode: null,
+			networks: ["eip155:8453"],
+			deps: { fetch },
+		});
+		expect(check).toMatchObject({ id: "x402", status: "pass" });
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("fails an http URL in production before calling it", async () => {
+		const fetch = vi.fn<Fetcher>();
+		const check = await checkX402({
+			env: {
+				NODE_ENV: "production",
+				SENLY_X402_FACILITATOR_URL: "http://facilitator.example.com",
+			},
+			mode: "none",
+			storedMode: null,
+			networks: [],
+			deps: { fetch },
+		});
+		expect(check).toMatchObject({
+			status: "fail",
+			message:
+				"SENLY_X402_FACILITATOR_URL must use https outside development and test",
+		});
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("fails an http URL when the configured mode is live, even in development", async () => {
+		const fetch = vi.fn<Fetcher>();
+		const check = await checkX402({
+			env: {
+				NODE_ENV: "development",
+				SENLY_X402_FACILITATOR_URL: "http://facilitator.example.com",
+			},
+			mode: "live",
+			storedMode: null,
+			networks: [],
+			deps: { fetch },
+		});
+		expect(check).toMatchObject({
+			status: "fail",
+			message:
+				"SENLY_X402_FACILITATOR_URL must use https outside development and test",
+		});
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("names the token when SENLY_X402_FACILITATOR_TOKEN is invalid", async () => {
+		const fetch = vi.fn<Fetcher>();
+		const check = await checkX402({
+			env: {
+				SENLY_X402_FACILITATOR_URL: "https://facilitator.example.com",
+				SENLY_X402_FACILITATOR_TOKEN: "two words",
+			},
+			mode: "none",
+			storedMode: null,
+			networks: [],
+			deps: { fetch },
+		});
+		expect(check).toMatchObject({
+			status: "fail",
+			message:
+				"SENLY_X402_FACILITATOR_TOKEN must hold printable characters only, with no spaces",
+			fix: expect.stringContaining("set SENLY_X402_FACILITATOR_TOKEN"),
+		});
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("fails when no exact kind is listed for a network with x402 payments", async () => {
+		const env = {
+			NODE_ENV: "production",
+			SENLY_X402_FACILITATOR_URL: "https://facilitator.example.com/v2/",
+		};
+		const fetch = vi.fn<Fetcher>(async () => kinds("eip155:84532"));
+
+		const check = await checkX402({
+			env,
+			mode: "none",
+			storedMode: "live",
+			networks: ["eip155:8453"],
+			deps: { fetch },
+		});
+
+		expect(fetch).toHaveBeenCalledWith(
+			"https://facilitator.example.com/v2/supported",
+			expect.objectContaining({ redirect: "error" }),
+		);
+		expect(check).toMatchObject({
+			status: "fail",
+			message:
+				"The facilitator at https://facilitator.example.com lists no exact kind for eip155:8453, which is active and has x402 payments",
+		});
+	});
+
+	it("fails a non-2xx answer and passes when every network with x402 payments has an exact kind", async () => {
+		const env = {
+			SENLY_X402_FACILITATOR_URL: "https://facilitator.example.com",
+		};
+		const down = await checkX402({
+			env,
+			mode: "none",
+			storedMode: null,
+			networks: [],
+			deps: { fetch: async () => new Response("no", { status: 503 }) },
+		});
+		expect(down).toMatchObject({
+			status: "fail",
+			message:
+				"The facilitator at https://facilitator.example.com didn't answer GET /supported: it answered 503",
+		});
+
+		const up = await checkX402({
+			env,
+			mode: "none",
+			storedMode: null,
+			networks: ["eip155:8453"],
+			deps: { fetch: async () => kinds("eip155:8453") },
+		});
+		expect(up).toEqual({
+			id: "x402",
+			status: "pass",
+			message:
+				"The facilitator at https://facilitator.example.com supports exact on eip155:8453",
+		});
+	});
+
+	it("checks the CAIP-2 network of every asset with x402 payments on an active network only", async () => {
+		const database = emptyPostgres();
+		const query: QueryFn = async (sql) =>
+			sql.includes("from x402_payments")
+				? {
+						rows: [
+							{ network: "base", asset_id: "eip155:8453/erc20:0xusdc" },
+							{ network: "base", asset_id: "eip155:8453/erc20:0xeurc" },
+							{
+								network: "base-sepolia",
+								asset_id: "eip155:84532/erc20:0xusdc",
+							},
+						],
+					}
+				: { rows: [] };
+		const rows = await readX402Networks({ ...database, query });
+		const report = (sepolia: string) => ({
+			providers: [
+				{
+					networks: [
+						{ id: "base", state: "active" },
+						{ id: "base-sepolia", state: sepolia },
+					],
+				},
+			],
+		});
+		expect(activeX402Networks(rows, report("active"))).toEqual([
+			"eip155:8453",
+			"eip155:84532",
+		]);
+		expect(activeX402Networks(rows, report("unset"))).toEqual(["eip155:8453"]);
 	});
 });

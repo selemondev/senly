@@ -142,7 +142,7 @@ const requestSchema = z
 		);
 	});
 
-const supportedSchema = z.object({
+export const x402SupportedSchema = z.object({
 	kinds: z.array(
 		z.looseObject({
 			x402Version: z.number(),
@@ -426,7 +426,7 @@ export const createX402Facilitator = (input: {
 				X402_SUPPORTED_TIMEOUT_MS,
 				(status, json) => {
 					if (status < 200 || status > 299 || !json.ok) return null;
-					const parsed = supportedSchema.safeParse(json.value);
+					const parsed = x402SupportedSchema.safeParse(json.value);
 					return parsed.success
 						? parsed.data.kinds.map(({ x402Version, scheme, network }) => ({
 								x402Version,
