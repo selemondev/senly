@@ -15,6 +15,7 @@ import {
 } from "vitest";
 import * as z from "zod";
 
+import { runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	assertInvariants,
@@ -28,6 +29,8 @@ import type {
 } from "@/core/invariants/types";
 import { fromBaseUnits } from "@/core/payments/asset-amount";
 import { transferReceiptKey } from "@/core/payments/contract";
+import { authorizationMatchKey } from "@/core/payments/match-keys";
+import { CURSOR_EXPIRY_LAG_MS } from "@/core/payments/observe/thresholds";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import {
 	createX402Facilitator,
@@ -44,7 +47,10 @@ import {
 	EVM_NETWORKS,
 	type ViemModule,
 } from "@/core/providers/stablecoins";
-import { handleReceiptVerify } from "@/core/queue/workers/neutral-payment-jobs";
+import {
+	handleAttemptExpire,
+	handleReceiptVerify,
+} from "@/core/queue/workers/neutral-payment-jobs";
 import {
 	agentAuthorizationPolicyCreateRequestSchema,
 	priceCreateSchema,
@@ -268,6 +274,7 @@ describe.skipIf(unavailable !== null)(
 					status: string;
 					send_status: string;
 					payment_intent_id: string;
+					attempt_id: string;
 					facilitator_transaction: string | null;
 					claimed_until: Date | null;
 				}>("select * from x402_payments where nonce = $1", [
@@ -315,6 +322,59 @@ describe.skipIf(unavailable !== null)(
 					apiVersion: DEFAULT_VERSION,
 				},
 			);
+
+		const expireAttempt = async (attemptId: string) => {
+			const { internalAdapter } = app.context;
+			const { pool } = app.database;
+			const [window] = (
+				await pool.query<{ account: string; watch_until: Date }>(
+					`update payment_attempts
+					    set expires_at = created_at + interval '15 minutes',
+					        watch_until = created_at + interval '25 minutes'
+					  where id = $1
+					  returning account, watch_until`,
+					[stripPrefix(attemptId)],
+				)
+			).rows;
+			if (window === undefined) throw new Error(`no attempt ${attemptId}`);
+			const at = new Date(
+				window.watch_until.getTime() + CURSOR_EXPIRY_LAG_MS + 60_000,
+			);
+			await pool.query(
+				`insert into provider_watch_cursors
+				   (id, provider, network, account, stream, position_order, position_token, updated_at)
+				 values ($1, 'EVM', $2, $3, $2, 1, '1', $4)
+				 on conflict (provider, network, account, stream)
+				 do update set updated_at = excluded.updated_at`,
+				[randomUUID(), network.id, window.account, at],
+			);
+			return runWithClock({ now: () => at, testClockId: null }, () =>
+				handleAttemptExpire(
+					{ attempt_id: attemptId, network: network.id },
+					{
+						context,
+						adapter: app.context.adapter,
+						internalAdapter,
+						queues: app.context.internalQueues,
+						apiVersion: DEFAULT_VERSION,
+					},
+				),
+			);
+		};
+
+		const statusesFor = async (row: {
+			attempt_id: string;
+			payment_intent_id: string;
+		}) => {
+			const { internalAdapter } = app.context;
+			return {
+				attempt: (await internalAdapter.findPaymentAttempt(row.attempt_id))
+					?.status,
+				intent: (
+					await internalAdapter.findPaymentIntentById(row.payment_intent_id)
+				)?.status,
+			};
+		};
 
 		const verifyDetected = async (transaction: string) => {
 			const receipts = (
@@ -593,7 +653,7 @@ describe.skipIf(unavailable !== null)(
 			await assertMoneyInvariants();
 		}, 120_000);
 
-		test("a handler error answers unpaid and never calls /settle", async () => {
+		test("a handler error answers unpaid and never calls /settle, and the payment is voided when its attempt expires", async () => {
 			const { nonce, header } = await sign(nowSeconds() + 90);
 			const settles = twin.calls.settle;
 			const landed = twin.landed.length;
@@ -609,10 +669,22 @@ describe.skipIf(unavailable !== null)(
 				send_status: "not_sent",
 				claimed_until: null,
 			});
+			const [row] = await rowFor(nonce);
+			expect(await expireAttempt(row!.attempt_id)).toMatchObject({
+				status: "expired",
+			});
+			expect((await rowFor(nonce))[0]).toMatchObject({
+				status: "VOIDED",
+				send_status: "not_sent",
+			});
+			expect(await statusesFor(row!)).toEqual({
+				attempt: "FAILED",
+				intent: "CANCELED",
+			});
 			await assertMoneyInvariants();
 		}, 120_000);
 
-		test("a made-up /settle transaction delivers nothing, and a retry neither reruns the handler nor settles again", async () => {
+		test("a made-up /settle transaction delivers nothing, a retry neither reruns the handler nor settles again, and the expired attempt voids the payment", async () => {
 			twin.faults.broadcast = "none";
 			const { nonce, header } = await sign(nowSeconds() + 90);
 			const handledBefore = handled.count;
@@ -631,10 +703,22 @@ describe.skipIf(unavailable !== null)(
 			expect(handled.count).toBe(handledBefore + 1);
 			expect(twin.calls.settle).toBe(settles);
 			expect(await legsFor(row!.payment_intent_id)).toEqual([]);
+
+			expect(await expireAttempt(row!.attempt_id)).toMatchObject({
+				status: "expired",
+			});
+			expect((await rowFor(nonce))[0]).toMatchObject({
+				status: "VOIDED",
+				send_status: "answered",
+			});
+			const closed = await present(protect(), header);
+			expect(closed.status).toBe(409);
+			expect((await errorOf(closed)).code).toBe("X402_PAYMENT_ALREADY_USED");
+			expect(handled.count).toBe(handledBefore + 1);
 			await assertMoneyInvariants();
 		}, 120_000);
 
-		test("a /settle timeout whose transfer lands never delivers (#2013): the retry answers 503 no_transaction, and the landed transfer is captured once as CREDITS_LIABILITY", async () => {
+		test("a /settle timeout whose transfer lands is never voided (#2013): the retry answers 503 no_transaction, the expired attempt keeps the payment, and the landed transfer is captured once as CREDITS_LIABILITY", async () => {
 			twin.faults.answer = "timeout";
 			const { nonce, header } = await sign(nowSeconds() + 90);
 			const handledBefore = handled.count;
@@ -658,6 +742,15 @@ describe.skipIf(unavailable !== null)(
 			expect(handled.count).toBe(handledBefore + 1);
 			expect(twin.calls.settle).toBe(settles);
 
+			expect(await expireAttempt(row!.attempt_id)).toMatchObject({
+				status: "expired",
+			});
+			expect((await rowFor(nonce))[0]).toMatchObject({
+				status: "UNCONFIRMED",
+				send_status: "outcome_unknown",
+			});
+			expect((await statusesFor(row!)).intent).not.toBe("CANCELED");
+
 			expect(await observeLanded(twin.landed.at(-1)!)).toMatchObject({
 				status: "final",
 				matched: true,
@@ -672,6 +765,105 @@ describe.skipIf(unavailable !== null)(
 			expect(closed.status).toBe(409);
 			expect((await errorOf(closed)).code).toBe("X402_PAYMENT_ALREADY_USED");
 			expect(handled.count).toBe(handledBefore + 1);
+			await assertMoneyInvariants();
+		}, 120_000);
+
+		test("a /settle timeout whose transfer never lands is voided when its attempt expires after validBefore (#2013): the retry answers 409, and a transfer landing later is captured as CREDITS_LIABILITY", async () => {
+			twin.faults.answer = "timeout";
+			twin.faults.broadcast = "held";
+			const { nonce, header } = await sign(nowSeconds() + 90);
+			const handledBefore = handled.count;
+			const landed = twin.landed.length;
+			const first = await present(protect(), header);
+			expect(first.status).toBe(503);
+			expect((await errorOf(first)).context?.reason).toBe("no_transaction");
+			expect(twin.landed).toHaveLength(landed);
+			const [row] = await rowFor(nonce);
+			expect(row).toMatchObject({
+				status: "UNCONFIRMED",
+				send_status: "outcome_unknown",
+				facilitator_transaction: null,
+			});
+
+			expect(await expireAttempt(row!.attempt_id)).toMatchObject({
+				status: "expired",
+			});
+			expect((await rowFor(nonce))[0]).toMatchObject({
+				status: "VOIDED",
+				send_status: "outcome_unknown",
+				facilitator_transaction: null,
+				claimed_until: null,
+			});
+			expect(await statusesFor(row!)).toEqual({
+				attempt: "FAILED",
+				intent: "CANCELED",
+			});
+
+			const settles = twin.calls.settle;
+			const retried = await present(protect(), header);
+			expect(retried.status).toBe(409);
+			expect(await errorOf(retried)).toMatchObject({
+				code: "X402_PAYMENT_ALREADY_USED",
+				context: { reason: "closed" },
+			});
+			expect(handled.count).toBe(handledBefore + 1);
+			expect(twin.calls.settle).toBe(settles);
+			expect(await legsFor(row!.payment_intent_id)).toEqual([]);
+
+			const [transaction] = await twin.broadcastHeld();
+			expect(await observeLanded(transaction!)).toMatchObject({
+				status: "final",
+				matched: true,
+			});
+			expect((await rowFor(nonce))[0]?.status).toBe("UNDELIVERED");
+			expect(await legsFor(row!.payment_intent_id)).toEqual([
+				["PROVIDER_CLEARING", "DEBIT", PRICE_MINOR, "USD"],
+				["CREDITS_LIABILITY", "CREDIT", PRICE_MINOR, "USD"],
+			]);
+			await assertMoneyInvariants();
+		}, 120_000);
+
+		test("an expired /settle timeout is never voided while Senly holds a receipt bound by its authorization, even when the chain reads it unused", async () => {
+			twin.faults.answer = "timeout";
+			twin.faults.broadcast = "held";
+			const { nonce, header } = await sign(nowSeconds() + 90);
+			expect((await present(protect(), header)).status).toBe(503);
+			const [row] = await rowFor(nonce);
+			const seen = await app.context.internalAdapter.createPaymentReceipt({
+				provider: "EVM",
+				network: network.id,
+				asset_id: usdc.id,
+				asset_amount: accepted.amount,
+				provider_transaction_id: `0x${randomBytes(32).toString("hex")}:0`,
+				payment_reference: authorizationMatchKey({
+					assetId: usdc.id,
+					payer: payer.address,
+					nonce,
+				}),
+				amount: PRICE_MINOR,
+				currency: Currency.USD,
+				provider_transaction_time: "20260101000000",
+				provider_recorded_at: nowSeconds(),
+				receiver_account_id: receiving,
+				payer_phone_number: "",
+				payer_type: "address",
+				payer_identifier: payer.address.toLowerCase(),
+				payer_is_masked: false,
+				raw_payload: {},
+			});
+			await app.database.pool.query(
+				"update payment_receipts set status = 'NEEDS_REVIEW' where id = $1",
+				[stripPrefix(seen.id)],
+			);
+
+			expect(await expireAttempt(row!.attempt_id)).toMatchObject({
+				status: "expired",
+			});
+			expect((await rowFor(nonce))[0]).toMatchObject({
+				status: "UNCONFIRMED",
+				send_status: "outcome_unknown",
+			});
+			expect((await statusesFor(row!)).intent).not.toBe("CANCELED");
 			await assertMoneyInvariants();
 		}, 120_000);
 
