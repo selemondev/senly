@@ -360,12 +360,105 @@ export interface PaymentProviderAdapter<
 		input: { network: string },
 		signal: AbortSignal,
 	) => Promise<X402NetworkCheck | null>;
+	authorization?: AuthorizationPort;
 	testTransfers?: TestTransferPort;
 }
 
 export interface X402NetworkCheck {
 	network: string;
 	check: NetworkCheck;
+}
+
+export interface X402Requirements {
+	scheme: "exact";
+	network: string;
+	amount: bigint;
+	asset: string;
+	payTo: string;
+	maxTimeoutSeconds: number;
+	extra: { name: string; version: string };
+}
+
+export interface X402RequirementsInput {
+	network: string;
+	assetId: string;
+	amount: bigint;
+}
+
+export type X402RequirementsResult =
+	| { kind: "required"; requirements: X402Requirements }
+	| {
+			kind: "refused";
+			code:
+				| "PAYMENT_METHOD_NOT_SUPPORTED_FOR_INVOICE"
+				| "INVALID_AMOUNT"
+				| "PAYMENT_AMOUNT_EXCEEDS_LIMIT";
+	  };
+
+export interface Eip3009Authorization {
+	from: string;
+	to: string;
+	value: string;
+	validAfter: string;
+	validBefore: string;
+	nonce: string;
+}
+
+export interface X402ExactPayload {
+	x402Version: number;
+	accepted: {
+		scheme: string;
+		network: string;
+		asset: string;
+	};
+	payload: {
+		signature: string;
+		authorization: Eip3009Authorization;
+	};
+}
+
+export type X402InspectRefusal =
+	| "X402_VERSION_UNSUPPORTED"
+	| "X402_SCHEME_MISMATCH"
+	| "X402_NETWORK_MISMATCH"
+	| "X402_ASSET_MISMATCH"
+	| "X402_RECIPIENT_MISMATCH"
+	| "X402_AMOUNT_MISMATCH"
+	| "X402_PAYER_INVALID"
+	| "X402_NONCE_INVALID"
+	| "X402_NOT_YET_VALID"
+	| "X402_WINDOW_INVALID"
+	| "X402_EXPIRED";
+
+export type X402InspectResult =
+	| {
+			kind: "accepted";
+			payer: string;
+			nonce: string;
+			validAfter: Date;
+			validBefore: Date;
+			matchKey: string;
+	  }
+	| { kind: "refused"; code: X402InspectRefusal };
+
+export interface AuthorizationStateInput {
+	network: string;
+	assetId: string;
+	payer: string;
+	nonce: string;
+}
+
+export interface AuthorizationPort {
+	requirements: (input: X402RequirementsInput) => X402RequirementsResult;
+	inspect: (
+		payload: X402ExactPayload,
+		expected: X402Requirements,
+		now: Date,
+	) => X402InspectResult;
+	used: (
+		input: AuthorizationStateInput,
+		signal: AbortSignal,
+	) => Promise<boolean>;
 }
 
 export type AdapterWith<P extends ProviderPortName> = PaymentProviderAdapter & {
