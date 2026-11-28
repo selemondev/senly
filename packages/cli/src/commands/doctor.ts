@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import {
+	accountsMatch,
 	checkProviderNetworks,
 	describeProviders,
 	foldNetworkChecks,
@@ -15,6 +16,7 @@ import {
 	LossyDecimalError,
 	openPoolReader,
 	parseLegacyJobType,
+	type InflowQueryResult,
 	type ProvidersReport,
 	reconcileInflowsWithQuery,
 	refuseLossyDecimals,
@@ -99,6 +101,7 @@ export const CHECK_IDS = [
 	"providerReport",
 	"localChains",
 	"receipts",
+	"goLive",
 	"vatBasis",
 	"tunnel",
 	"route",
@@ -186,6 +189,7 @@ const TITLES = {
 	providerReport: "Providers",
 	localChains: "Local chains",
 	receipts: "Receipts",
+	goLive: "Go live",
 	vatBasis: "VAT basis",
 	tunnel: "Tunnel",
 	route: "Routes",
@@ -940,6 +944,92 @@ export const checkLocalChains = async (input: {
 		hasCursors
 			? `${names} cursors match the local chain head`
 			: `${names} RPC reachable; no watch cursors recorded yet`,
+	);
+};
+
+export interface NetworkAccountRow {
+	provider: string;
+	network: string;
+	account: string;
+}
+
+export interface GoLiveRows {
+	pins: NetworkAccountRow[];
+	settled: NetworkAccountRow[];
+}
+
+const networkAccountRows = (result: InflowQueryResult): NetworkAccountRow[] =>
+	result.rows.map((row) => ({
+		provider: row.provider == null ? "" : String(row.provider).trim(),
+		network: row.network == null ? "" : String(row.network).trim(),
+		account: row.account == null ? "" : String(row.account).trim(),
+	}));
+
+const readGoLiveRows = async (database: Database): Promise<GoLiveRows> => {
+	const [pins, settled] = await Promise.all([
+		database.query(
+			"select provider, network, account from provider_network_accounts",
+		),
+		database.query(
+			"select provider, network, receiver_account_id as account from payment_receipts where status = 'SETTLED' group by provider, network, receiver_account_id",
+		),
+	]);
+	return {
+		pins: networkAccountRows(pins),
+		settled: networkAccountRows(settled),
+	};
+};
+
+export const checkGoLive = (input: {
+	report: ProvidersReport;
+	pins: readonly NetworkAccountRow[];
+	settled: readonly NetworkAccountRow[];
+}): Check => {
+	const findings: Finding[] = [];
+	let liveNetworks = 0;
+	for (const provider of input.report.providers) {
+		for (const network of provider.networks) {
+			if (network.mode !== "live" || network.state !== "active") continue;
+			liveNetworks += 1;
+			const pin = input.pins.find(
+				(row) =>
+					row.provider === provider.adapterId && row.network === network.id,
+			);
+			const settled =
+				pin !== undefined &&
+				input.settled.some(
+					(row) =>
+						row.provider === provider.adapterId &&
+						row.network === network.id &&
+						accountsMatch(row.account, pin.account),
+				);
+			if (settled) continue;
+			findings.push(
+				providerFinding({
+					code: "go_live_unproven",
+					status: "warn",
+					message:
+						pin === undefined
+							? `${network.name} has no pinned receiving account and no settled receipt yet.`
+							: `${network.name} has no settled receipt on its pinned account ${pin.account} yet.`,
+				}),
+			);
+		}
+	}
+	if (findings.length > 0) {
+		return {
+			id: "goLive",
+			status: "warn",
+			message: `${findings.length} live ${findings.length === 1 ? "network has" : "networks have"} no settled receipt on the pinned account`,
+			findings,
+			fix: "settle one small live payment on each named network",
+		};
+	}
+	return pass(
+		"goLive",
+		liveNetworks === 0
+			? "No live networks active"
+			: "Every live network has a settled receipt on its pinned account",
 	);
 };
 
@@ -2078,6 +2168,7 @@ interface DatabaseChecks {
 	storedMode: InstanceMode | null | undefined;
 	unhealthyNetworks: StoredNetworkHealthRow[];
 	watchCursors: StoredWatchCursorRow[];
+	goLiveRows: GoLiveRows | null;
 }
 
 const checkDatabase = async (
@@ -2098,6 +2189,7 @@ const checkDatabase = async (
 			storedMode: undefined,
 			unhealthyNetworks: [],
 			watchCursors: [],
+			goLiveRows: null,
 			checks: [
 				{
 					id: "database",
@@ -2156,6 +2248,7 @@ const checkDatabase = async (
 			storedMode: undefined,
 			unhealthyNetworks: [],
 			watchCursors: [],
+			goLiveRows: null,
 			checks: [
 				withTarget(
 					{
@@ -2223,6 +2316,7 @@ const checkDatabase = async (
 		() => [],
 	);
 	const watchCursors = await readWatchCursors(database).catch(() => []);
+	const goLiveRows = await readGoLiveRows(database).catch(() => null);
 	const schemaFix = `fix the schema check, then rerun ${rerun()}`;
 	const schemaBehind: [Check, Check, Check, Check] = [
 		skipped("endpointSecrets", "the schema isn't up to date", schemaFix),
@@ -2242,6 +2336,7 @@ const checkDatabase = async (
 				storedMode,
 				unhealthyNetworks,
 				watchCursors,
+				goLiveRows,
 				checks: [
 					reached,
 					decimals,
@@ -2272,6 +2367,7 @@ const checkDatabase = async (
 			storedMode,
 			unhealthyNetworks,
 			watchCursors,
+			goLiveRows,
 			checks: [
 				reached,
 				decimals,
@@ -2290,6 +2386,7 @@ const checkDatabase = async (
 			storedMode,
 			unhealthyNetworks,
 			watchCursors,
+			goLiveRows,
 			checks: [
 				reached,
 				decimals,
@@ -2466,6 +2563,7 @@ export const runChecks = async (opts: {
 			skipped("providerReport", "the config didn't load", fix),
 			skipped("localChains", "the config didn't load", fix),
 			skipped("receipts", "the config didn't load", fix),
+			skipped("goLive", "the config didn't load", fix),
 			skipped("vatBasis", "the config didn't load", fix),
 			skipped("tunnel", "the config didn't load", fix),
 			skipped("route", "the config didn't load", fix),
@@ -2488,6 +2586,7 @@ export const runChecks = async (opts: {
 		storedMode,
 		unhealthyNetworks,
 		watchCursors,
+		goLiveRows,
 	} = await checkDatabase(config, shown, instanceSecret(env, config), deps);
 	const { report, check: providerReport } = await providers(
 		storedMode ?? null,
@@ -2512,6 +2611,27 @@ export const runChecks = async (opts: {
 						cursors: watchCursors,
 						deps,
 					});
+	const goLive =
+		database.status !== "pass" || schema.status !== "pass"
+			? skipped(
+					"goLive",
+					"the database or schema check didn't pass",
+					`fix the database and schema checks, then rerun ${rerun()}`,
+				)
+			: report === null
+				? skipped(
+						"goLive",
+						"the provider env values couldn't be read",
+						`fix the providerReport check, then rerun ${rerun()}`,
+					)
+				: goLiveRows === null
+					? {
+							id: "goLive" as const,
+							status: "fail" as const,
+							message: "Couldn't read pinned accounts or settled receipts",
+							fix: `check the database connection, then rerun ${rerun()}`,
+						}
+					: checkGoLive({ report, ...goLiveRows });
 	checks.push(
 		database,
 		decimals,
@@ -2534,6 +2654,7 @@ export const runChecks = async (opts: {
 		providerReport,
 		localChains,
 		receipts,
+		goLive,
 		vatBasis,
 		await checkTunnel(env, config, deps),
 		await checkRoute(config),
