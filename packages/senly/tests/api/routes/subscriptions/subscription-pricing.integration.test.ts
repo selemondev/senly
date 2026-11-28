@@ -148,8 +148,9 @@ describe.skipIf(skip !== null)(
 			kit.internalAdapter.createDiscount(
 				discountCreateRequestSchema.parse({
 					code: `CODE${next().replace("-", "")}`,
-					type: options.type,
-					value: options.value,
+					...(options.type === Discount.PERCENTAGE
+						? { percent_off: options.value }
+						: { amount_off: options.value, currency: Currency.KES }),
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 					duration: options.duration,

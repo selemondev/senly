@@ -285,7 +285,9 @@ describe.skipIf(skip !== null)(
 					discountCreateRequestSchema.parse({
 						code: `SIM${seed}${Date.now()}`,
 						type,
-						value,
+						...(type === Discount.PERCENTAGE
+							? { percent_off: value }
+							: { amount_off: value, currency: Currency.KES }),
 						minimum_amount: 0,
 						maximum_discount_amount: 0,
 						duration,

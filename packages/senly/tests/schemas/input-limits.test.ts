@@ -38,6 +38,7 @@ describe("trial length", () => {
 		unit_amount: 1000,
 		billing_interval: "MONTH",
 		billing_interval_count: 1,
+		currency: "KES",
 	};
 
 	test("a subscription trial of 730 days is accepted and 731 is refused", () => {

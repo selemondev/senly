@@ -1,4 +1,5 @@
 import { ApiError, EndpointError } from "@senly/errors";
+import { Currency } from "@senly/shared";
 import {
 	afterAll,
 	afterEach,
@@ -131,7 +132,11 @@ describe.skipIf(skip !== null)(
 						send(
 							{
 								params: { id: customer.id },
-								body: { amount: -500, description: "Correction" },
+								body: {
+									amount: -500,
+									currency: Currency.KES,
+									description: "Correction",
+								},
 								context,
 							},
 							`debit-${round}`,

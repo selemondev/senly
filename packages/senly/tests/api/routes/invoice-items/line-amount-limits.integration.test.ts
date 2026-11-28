@@ -127,6 +127,7 @@ describe.skipIf(skip !== null)(
 				body: {
 					invoice_id: invoiceId,
 					description: "Bulk licence",
+					currency: "KES",
 					...extra,
 				},
 			});

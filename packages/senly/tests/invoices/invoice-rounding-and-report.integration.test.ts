@@ -225,10 +225,12 @@ describeLive(
 			const invoice = await created<Invoice>("/invoices", {
 				customer_id: customer.id,
 				collection_method: "CHARGE_AUTOMATICALLY",
+				currency: Currency.KES,
 			});
 			await created("/invoice_line_items", {
 				invoice_id: invoice.id,
 				description: "Free month",
+				currency: Currency.KES,
 				quantity: 1,
 				unit_amount: 0,
 			});
@@ -271,11 +273,13 @@ describeLive(
 				customer_id: customer.id,
 				subscription_id: subscription.id,
 				collection_method: "CHARGE_AUTOMATICALLY",
+				currency: Currency.KES,
 			});
 			await created("/invoice_line_items", {
 				invoice_id: manual.id,
 				price_id: price.id,
 				description: "Extra seat",
+				currency: Currency.KES,
 				quantity: 1,
 				unit_amount: 50,
 			});
@@ -312,12 +316,14 @@ describeLive(
 			const invoice = await created<Invoice>("/invoices", {
 				customer_id: customer.id,
 				collection_method: "SEND_INVOICE",
+				currency: Currency.KES,
 				days_until_due: 30,
 			});
 			await created("/invoice_line_items", {
 				invoice_id: invoice.id,
 				price_id: price.id,
 				description: "Consulting",
+				currency: Currency.KES,
 				quantity: 1,
 				unit_amount: 150_000,
 			});

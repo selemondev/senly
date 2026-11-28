@@ -245,7 +245,7 @@ describe.skipIf(skip !== null)(
 				discountCreateRequestSchema.parse({
 					code: `FREE${Date.now()}`,
 					type: Discount.PERCENTAGE,
-					value: 100,
+					percent_off: 100,
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 					duration: DiscountDuration.ONCE,
