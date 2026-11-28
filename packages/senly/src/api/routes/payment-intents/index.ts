@@ -2469,7 +2469,10 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 							}
 
 							await closeLiveAttempts(ctx.context, id, "SUPERSEDE");
-							return canceled;
+							return (
+								(await ctx.context.internalAdapter.findPaymentIntentById(id)) ??
+								canceled
+							);
 						},
 						event: (paymentIntent) => ({
 							type: EventsEnum.PAYMENT_INTENT_CANCELED,
