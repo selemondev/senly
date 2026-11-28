@@ -34,13 +34,12 @@ const intent = {
 	test_clock_id: null,
 };
 
-const storedPrompt = async (
-	updatePaymentIntent: (id: string, patch: IntentPatch) => Promise<void>,
-) => {
+const storedPrompt = async () => {
+	const intentPatches: IntentPatch[] = [];
 	const store = withInitiationClaim({
 		findPaymentIntentById: async () => structuredClone(intent),
-		updatePaymentIntent: async (id: string, patch: IntentPatch) => {
-			await updatePaymentIntent(id, patch);
+		updatePaymentIntent: async (_id: string, patch: IntentPatch) => {
+			intentPatches.push(patch);
 			return { ...structuredClone(intent), ...patch };
 		},
 	});
@@ -50,7 +49,7 @@ const storedPrompt = async (
 		provider_reference: "ws_CO_1",
 		sent_at: new Date(),
 	});
-	return { store, round };
+	return { store, round, intentPatches };
 };
 
 const FINAL_FAILURE_CODES = [
@@ -71,8 +70,13 @@ const FINAL_FAILURE_CODES = [
 ];
 
 const runStatusCheck = async (resultCode: string) => {
-	const add = vi.fn(async (_name: string, _job: unknown) => ({}));
-	const { store, round } = await storedPrompt(async () => {});
+	const add = vi.fn(
+		async (
+			_name: string,
+			_job: { type: string; data: { attempt_id?: string } },
+		) => ({}),
+	);
+	const { store, round } = await storedPrompt();
 
 	await handlePaymentStatusCheck(
 		{
@@ -101,15 +105,12 @@ const runStatusCheck = async (resultCode: string) => {
 		}),
 	);
 
-	return add.mock.calls.map(
-		([name, job]) =>
-			[name, job] as [string, { type: string; data: Record<string, unknown> }],
-	);
+	return { round, jobs: add.mock.calls };
 };
 
 describe("STK status check", () => {
 	test("ResultCode 1037 fails the intent", async () => {
-		const jobs = await runStatusCheck("1037");
+		const { jobs } = await runStatusCheck("1037");
 
 		expect(jobs).toHaveLength(1);
 		expect(jobs[0]![1]).toMatchObject({
@@ -120,7 +121,7 @@ describe("STK status check", () => {
 
 	test("every final ResultCode settles instead of re-querying", async () => {
 		for (const code of FINAL_FAILURE_CODES) {
-			const jobs = await runStatusCheck(code);
+			const { jobs } = await runStatusCheck(code);
 
 			expect(
 				jobs.map(([, job]) => job.type),
@@ -130,16 +131,17 @@ describe("STK status check", () => {
 	});
 
 	test("ResultCode 4999 re-queries instead of settling", async () => {
-		const jobs = await runStatusCheck("4999");
+		const { round, jobs } = await runStatusCheck("4999");
 
-		expect(jobs.map(([, job]) => job.type)).toEqual(["status_check"]);
+		expect(jobs.map(([, job]) => [job.type, job.data.attempt_id])).toEqual([
+			["attempt_check", round],
+		]);
 	});
 });
 
 const runFinalStatusCheck = async (stkQuery: DarajaClient["stkQuery"]) => {
-	const updatePaymentIntent = vi.fn(async (_id: string, _patch: unknown) => {});
 	const add = vi.fn(async () => ({}));
-	const { store, round } = await storedPrompt(updatePaymentIntent);
+	const { store, round, intentPatches } = await storedPrompt();
 
 	await handlePaymentStatusCheck(
 		{
@@ -152,21 +154,18 @@ const runFinalStatusCheck = async (stkQuery: DarajaClient["stkQuery"]) => {
 			max_attempts: 3,
 		} as never,
 		workerContext,
-		// SAFETY: a final status check reads the intent and writes it under lock, both of which the fake provides.
-		store as never,
+		asInternalAdapter(store),
 		{ payment: { add } } as never,
 		createProviderCircuitBreakers(),
 		testDarajaAdapterFor({ stkQuery }),
 	);
 
 	expect(add).not.toHaveBeenCalled();
-	expect(updatePaymentIntent).toHaveBeenCalledTimes(1);
-	const patch = updatePaymentIntent.mock.calls[0]![1] as Record<
-		string,
-		unknown
-	>;
-	expect(patch).not.toHaveProperty("status");
-	return patch.last_error as Record<string, unknown>;
+	expect(intentPatches).toEqual([]);
+	expect(store.paymentAttempts.map((attempt) => attempt.status)).toEqual([
+		"PENDING",
+	]);
+	return store.paymentAttempts.at(-1)?.last_error;
 };
 
 describe("STK status check that runs out of attempts", () => {
