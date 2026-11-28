@@ -26,7 +26,7 @@ import type { Prompts } from "../core/prompt";
 import { plain } from "../core/redact";
 import { cli, quote } from "../core/runner";
 import type { Warning } from "../framework/command";
-import { retiringTables, schemaTablesOf } from "../migrations/run-steps";
+import { retiringOf, schemaTablesOf } from "../migrations/run-steps";
 import { type MigratingRun, withMigratingRow } from "../migrations/state";
 import { MIGRATION_STEPS } from "../migrations/steps";
 import { type Database, openDatabase, type SqlDialect } from "./database";
@@ -428,7 +428,7 @@ export const withMigrationPlan = async <T>(
 			});
 		});
 		reading.stop("Read the database");
-		const retiring = await retiringTables({
+		const retiring = await retiringOf({
 			...context,
 			steps: MIGRATION_STEPS,
 			schemaTables: schemaTablesOf(loaded),
@@ -441,7 +441,7 @@ export const withMigrationPlan = async <T>(
 					dialect: database.dialect,
 					acceptDataLoss,
 					renames,
-					retiring,
+					...retiring,
 				});
 			} catch (error) {
 				if (!(error instanceof RenameError)) throw error;
