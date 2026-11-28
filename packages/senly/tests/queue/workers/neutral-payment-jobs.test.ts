@@ -31,6 +31,7 @@ import { loadBullmq } from "@/core/queue/bullmq";
 import { UNRESOLVABLE_NETWORK_DELAY_MS } from "@/core/queue/constant";
 import {
 	attemptCheckJobId,
+	attemptExpireJobId,
 	enqueueAttemptCheckJob,
 } from "@/core/queue/queues/jobs";
 import {
@@ -1158,6 +1159,157 @@ describe("neutral payment job handlers", () => {
 		expect(res.status).toBe("expired");
 		expect(released).toBe(true);
 		expect(harness.attempts.get("pa_block_exp")?.status).toBe("FAILED");
+	});
+
+	test("an expire job whose attempt network recovery extended mid-run is delayed to the new hold time, then expires it", async () => {
+		await loadBullmq();
+		const oldHold = new Date("2026-11-26T10:00:00.000Z");
+		const newHold = new Date("2026-11-26T10:10:00.000Z");
+		const harness = createInMemoryHarness(createTestAdapter());
+		harness.intents.set(
+			"pi_extended",
+			makeStoredIntent("pi_extended", PaymentIntentStatus.PROCESSING),
+		);
+		const stale = sampleAttempt({
+			id: "pa_extended",
+			payment_intent_id: "pi_extended",
+			flow: "PAYER_TRANSFER",
+			status: "PENDING",
+			expires_at: oldHold,
+			watch_until: oldHold,
+		});
+		harness.attempts.set("pa_extended", {
+			...stale,
+			expires_at: newHold,
+			watch_until: newHold,
+		});
+		const base: Partial<InternalAdapter> = {
+			...harness.internalAdapter,
+			findPaymentReceiptsByReference: async () => [],
+			releasePaymentAttemptMatchKeys: async () => 0,
+		};
+		let reads = 0;
+		const extendedMidRun: Partial<InternalAdapter> = {
+			...base,
+			findPaymentAttempt: async (id) => {
+				reads += 1;
+				return reads === 1 ? stale : (harness.attempts.get(id) ?? null);
+			},
+		};
+		const moveToDelayed = vi.fn<DelayableJob["moveToDelayed"]>(async () => {});
+		const job: DelayableJob = {
+			queueName: "senly-payment-process",
+			id: attemptExpireJobId("pa_extended"),
+			name: "payment:attempt_expire",
+			moveToDelayed,
+		};
+		const deps = (internalAdapter: Partial<InternalAdapter>) => ({
+			context: harness.context,
+			adapter: harness.dbAdapter,
+			// SAFETY: extends the harness internalAdapter with the reads attempt expiry makes.
+			internalAdapter: internalAdapter as InternalAdapter,
+			apiVersion: DEFAULT_VERSION,
+			job,
+			token: "tok-extended",
+		});
+
+		const error = await runWithClock(
+			{ testClockId: null, now: () => new Date(oldHold.getTime() + 60_000) },
+			() =>
+				handleAttemptExpire(
+					{ attempt_id: "pa_extended", network: TEST_NETWORK },
+					deps(extendedMidRun),
+				),
+		).catch((caught: Error) => caught);
+
+		expect(error instanceof Error ? error.name : "").toBe("DelayedError");
+		expect(moveToDelayed).toHaveBeenCalledWith(
+			newHold.getTime(),
+			"tok-extended",
+		);
+		expect(harness.attempts.get("pa_extended")?.status).toBe("PENDING");
+
+		const res = await runWithClock(
+			{ testClockId: null, now: () => new Date(newHold.getTime() + 60_000) },
+			() =>
+				handleAttemptExpire(
+					{ attempt_id: "pa_extended", network: TEST_NETWORK },
+					deps(base),
+				),
+		);
+		expect(res.status).toBe("expired");
+		expect(harness.attempts.get("pa_extended")?.status).toBe("FAILED");
+	});
+
+	test("a backfilled prompt attempt that outlives its give-up time gets an expire job and is expired", async () => {
+		const createdAt = new Date("2026-11-25T08:00:00.000Z");
+		const giveUpAt = new Date(createdAt.getTime() + 86_400_000);
+		const checkedAt = new Date(giveUpAt.getTime() + 3_600_000);
+		const adapter = createTestAdapter({
+			collect: {
+				...createTestAdapter().collect!,
+				query: async () => ({ status: "pending", raw: {} }),
+			},
+		});
+		const harness = createInMemoryHarness(adapter);
+		harness.intents.set(
+			"pi_backfilled",
+			makeStoredIntent("pi_backfilled", PaymentIntentStatus.PROCESSING),
+		);
+		harness.attempts.set(
+			"pa_backfilled",
+			sampleAttempt({
+				id: "pa_backfilled",
+				payment_intent_id: "pi_backfilled",
+				flow: "PUSH_PROMPT",
+				status: "PENDING",
+				provider_reference: "ws_CO_backfilled",
+				created_at: createdAt,
+				expires_at: new Date(createdAt.getTime() + 300_000),
+				watch_until: giveUpAt,
+			}),
+		);
+		const extendedInternal: Partial<InternalAdapter> = {
+			...harness.internalAdapter,
+			listProviderCallbackFacts: async () => [],
+			findPaymentReceiptsByReference: async () => [],
+			releasePaymentAttemptMatchKeys: async () => 0,
+		};
+		// SAFETY: extends the harness internalAdapter with the reads attempt check and expiry make.
+		const internalAdapter = extendedInternal as InternalAdapter;
+		const { jobs, queues } = recordingPaymentQueue();
+		const deps = {
+			context: harness.context,
+			adapter: harness.dbAdapter,
+			internalAdapter,
+			queues,
+			apiVersion: DEFAULT_VERSION,
+		};
+
+		await runWithClock({ testClockId: null, now: () => checkedAt }, () =>
+			handleAttemptCheck(
+				{ attempt_id: "pa_backfilled", attempt: 4, network: TEST_NETWORK },
+				deps,
+			),
+		);
+
+		expect(jobs.get(attemptCheckJobId("pa_backfilled"))).toBeUndefined();
+		const expireJob = jobs.get(attemptExpireJobId("pa_backfilled"))?.data;
+		expect(expireJob).toEqual({
+			type: "attempt_expire",
+			data: { attempt_id: "pa_backfilled", network: TEST_NETWORK },
+		});
+
+		const res = await runWithClock(
+			{ testClockId: null, now: () => checkedAt },
+			() =>
+				handleAttemptExpire(
+					{ attempt_id: "pa_backfilled", network: TEST_NETWORK },
+					deps,
+				),
+		);
+		expect(res.status).toBe("expired");
+		expect(harness.attempts.get("pa_backfilled")?.status).toBe("FAILED");
 	});
 
 	test("handleRefundSend passes settled receipt provider_transaction_id rather than attempt CheckoutRequestID", async () => {
