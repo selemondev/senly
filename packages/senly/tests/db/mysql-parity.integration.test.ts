@@ -35,7 +35,10 @@ import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { toPaymentReceiptResponse } from "@/core/payments/credit-payment-receipt";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
-import { webhookDeliveryJobData } from "@/core/queue/queues/jobs";
+import {
+	refundSendJobId,
+	webhookDeliveryJobData,
+} from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import { buildRevenueReport } from "@/core/reports/build";
@@ -274,6 +277,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 						description: `Line ${index}`,
 						unit_amount: amount,
 						quantity: 1,
+						currency: Currency.KES,
 					}),
 				),
 			);
@@ -449,7 +453,8 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 				discountCreateRequestSchema.parse({
 					code: `PARITY${dialect.toUpperCase()}${seq}`,
 					type: Discount.PERCENTAGE,
-					value: 50,
+					percent_off: 50,
+					currency: Currency.KES,
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 					max_uses_per_customer: 10,
@@ -650,6 +655,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 				unit_amount: 30_000,
 				quantity: 2,
 				price_id: price.id,
+				currency: Currency.KES,
 			}),
 		);
 		const finalized = await internal.finalizeInvoice(invoice.id);
@@ -779,7 +785,8 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			discountCreateRequestSchema.parse({
 				code: `PARITY${seq}`,
 				type: Discount.PERCENTAGE,
-				value: rates.discountPercent,
+				percent_off: rates.discountPercent,
+				currency: Currency.KES,
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 				duration: DiscountDuration.REPEATING,
@@ -1033,6 +1040,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		})) as Array<{ id: string; amount: number }>;
 		if (!intent) throw new Error("subscription invoice has no payment intent");
 		await internal.updateInvoice(draft.id, { payment_intent_id: intent.id });
+		await internal.confirmPaymentIntent(intent.id);
 		const failure = {
 			...success(stripPrefix(intent.id), intent.amount),
 			result_code: 1032,
@@ -1072,9 +1080,9 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		]);
 		expect(onPg).toMatchObject({
 			rejected: [],
-			intent: PaymentIntentStatus.FAILED,
+			intent: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 			subscription: SubscriptionStatus.PAST_DUE,
-			invoice: { status: InvoiceStatus.OPEN },
+			invoice: { status: InvoiceStatus.OPEN, attempt_count: 1 },
 		});
 		expect(onMysql).toEqual(onPg);
 	}, 60_000);
@@ -1201,7 +1209,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			},
 		);
 		const job = await context.internalQueues?.payment.getJob(
-			`refund-init-${processed.id}`,
+			refundSendJobId(processed.id),
 		);
 		const stored = await internal.findPaymentIntentById(intent.id);
 		return {
@@ -1218,7 +1226,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		]);
 		expect(onPg).toEqual({
 			refund: "PROCESSING",
-			job: `refund:initiate:${"DARAJA"}`,
+			job: "payment:refund_send",
 			intent: PaymentIntentStatus.SUCCEEDED,
 		});
 		expect(onMysql).toEqual(onPg);
