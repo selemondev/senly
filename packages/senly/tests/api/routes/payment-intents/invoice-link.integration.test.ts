@@ -452,5 +452,36 @@ describe.skipIf(skip !== null)(
 			).rows[0]?.n;
 			expect(eventsAfterNoop).toBe(eventsBeforeNoop);
 		});
+
+		test("payment_intent.updated after a phone change lists only intent fields and never the phone", async () => {
+			const customer = await seedCustomer();
+			const created = await create({
+				amount: 50_000,
+				customer_id: customer.id,
+				provider: "DARAJA",
+				description: "Before",
+			});
+			const id = String(created.body?.id);
+
+			const updated = await invoke(updatePaymentIntent(rateLimiters), {
+				method: "PUT",
+				params: { id },
+				body: { phone_number: "+254798765432", description: "After" },
+			});
+
+			expect(updated.status).toBe(200);
+			const { rows } = await kit.pool.query<{
+				data: { previous_attributes: Record<string, string | null> };
+			}>(
+				"select data from events where type = 'payment_intent.updated' and object_id = $1",
+				[stripPrefix(id)],
+			);
+			const payload = JSON.stringify(rows.map((row) => row.data));
+			expect(rows.map((row) => row.data.previous_attributes)).toEqual([
+				{ description: "Before" },
+			]);
+			expect(payload).not.toContain("712345678");
+			expect(payload).not.toContain("798765432");
+		});
 	},
 );

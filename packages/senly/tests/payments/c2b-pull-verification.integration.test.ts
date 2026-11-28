@@ -268,6 +268,41 @@ describe.skipIf(skip !== null)(
 			expect(await settledCounts()).toEqual({ receipts: 1, transactions: 1 });
 		});
 
+		test("payment_intent.updated for the invoice's open intent never carries the previous phone", async () => {
+			const invoice = await seedOpenInvoice(5_000);
+			const { rows: owners } = await kit.pool.query<{ customer_id: string }>(
+				"select customer_id from invoices where id = $1",
+				[invoice.id],
+			);
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 100,
+				currency: "KES",
+				phone_number: "+254711111111",
+				customer_id: owners[0]!.customer_id,
+				provider: "DARAJA",
+				description: "Old",
+				invoice_id: invoice.id,
+			});
+			await kit.pool.query(
+				"update invoices set payment_intent_id = $1 where id = $2",
+				[stripPrefix(intent.id), invoice.id],
+			);
+			const genuine = pulledRow("QKPHONE001", invoice.number, 5_000);
+
+			expect(await verify(await receiveLive(genuine), [genuine])).toBe(
+				"recovered",
+			);
+			const { rows } = await kit.pool.query<{
+				data: { previous_attributes: Record<string, string | number> };
+			}>(
+				"select data from events where type = 'payment_intent.updated' and idempotency_key like '%c2b-safe-update%'",
+			);
+			expect(rows.map((row) => row.data.previous_attributes)).toEqual([
+				{ amount: 100, description: "Old" },
+			]);
+			expect(JSON.stringify(rows)).not.toContain("711111111");
+		});
+
 		test("a forged payload holding a genuine TransID records the Pull row's amount, not its own", async () => {
 			const invoice = await seedOpenInvoice(5_000);
 			const job = await receiveLive(

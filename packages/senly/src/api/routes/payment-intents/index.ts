@@ -1428,12 +1428,17 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 
 				const previousAttributes: Record<string, unknown> = {};
 				if (amount !== undefined) previousAttributes.amount = existing.amount;
-				if (phone_number !== undefined)
-					previousAttributes.phone_number = existingPayer?.phone_number ?? null;
 				if (description !== undefined)
 					previousAttributes.description = existing.description;
 				if (sanitizedMetadata !== undefined)
 					previousAttributes.metadata = existing.metadata;
+				const auditBefore =
+					phone_number !== undefined
+						? {
+								...previousAttributes,
+								phone_number: existingPayer?.phone_number ?? null,
+							}
+						: previousAttributes;
 
 				const { result, event } = await atomicStateChange(
 					ctx.context.adapter,
@@ -1538,7 +1543,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 								object_type: "payment_intent",
 								object_id: id,
 								changes: {
-									before: previousAttributes,
+									before: auditBefore,
 									after: updateData,
 								},
 								...getPaymentIntentAuditContext(ctx, event.api_version),

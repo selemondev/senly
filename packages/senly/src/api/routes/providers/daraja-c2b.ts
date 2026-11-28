@@ -210,7 +210,6 @@ type InvoicePaymentIntentEnsureResult = {
 	created: boolean;
 	updated: boolean;
 	previousPaymentIntent?: PaymentIntentResponse;
-	previousPhoneNumber?: string;
 	canceledPaymentIntent?: PaymentIntentResponse;
 };
 
@@ -266,7 +265,6 @@ export const ensureInvoicePaymentIntent = async (
 				created: false,
 				updated: true,
 				previousPaymentIntent: existingPaymentIntent,
-				previousPhoneNumber: existingState.phone_number,
 			};
 		}
 	}
@@ -756,7 +754,6 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 							payment_intent: paymentIntent,
 							previous_attributes: {
 								amount: ensureResult.previousPaymentIntent?.amount,
-								phone_number: ensureResult.previousPhoneNumber,
 								description: ensureResult.previousPaymentIntent?.description,
 							},
 						},
