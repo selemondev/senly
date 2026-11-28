@@ -4363,6 +4363,160 @@ const seedUsdRows = async (core: Core) => {
 			],
 		],
 	);
+
+	const reviewIntentId = ctx.mintId(USD_INTENT, 1, createdAt + 2 * MINUTE_MS);
+	const reviewAttemptId = ctx.mintId(USD_ATTEMPT, 1, createdAt + 2 * MINUTE_MS);
+	const reviewReceiptId = ctx.mintId(USD_RECEIPT, 1, createdAt + 3 * MINUTE_MS);
+	const reviewTxHash =
+		"0x8a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
+	const reviewPayerAddress = "0x3333333333333333333333333333333333333333";
+
+	await ctx.insertRows(
+		"payment_intents",
+		[
+			"id",
+			"customer_id",
+			"amount",
+			"currency",
+			"status",
+			"description",
+			"metadata",
+			"completed_at",
+			"created_at",
+			"updated_at",
+		],
+		[
+			[
+				reviewIntentId,
+				customer.id,
+				775,
+				"USD",
+				"PROCESSING",
+				"Pro plan USD transfer",
+				JSON.stringify({ source: "usd_review_fixture" }),
+				null,
+				iso(createdAt + 2 * MINUTE_MS),
+				iso(createdAt + 2 * MINUTE_MS),
+			],
+		],
+	);
+	await ctx.insertRows(
+		"payment_attempts",
+		[
+			"id",
+			"payment_intent_id",
+			"provider",
+			"network",
+			"account",
+			"flow",
+			"status",
+			"hint_reference",
+			"payer_type",
+			"payer_identifier",
+			"amount",
+			"currency",
+			"asset_id",
+			"asset_symbol",
+			"asset_decimals",
+			"asset_unit",
+			"asset_amount",
+			"asset_offset",
+			"asset_amount_received",
+			"raw",
+			"created_at",
+			"updated_at",
+		],
+		[
+			[
+				reviewAttemptId,
+				reviewIntentId,
+				"STABLECOIN",
+				"base",
+				recipientAddress,
+				"PAYER_TRANSFER",
+				"PENDING",
+				reviewTxHash,
+				"address",
+				reviewPayerAddress,
+				775,
+				"USD",
+				"USDC",
+				"USDC",
+				6,
+				"USD",
+				"7754213",
+				"4213",
+				"0",
+				JSON.stringify({
+					payer_matches_sender: "claimed",
+					sender: reviewPayerAddress,
+					tx_hash: reviewTxHash,
+				}),
+				iso(createdAt + 2 * MINUTE_MS),
+				iso(createdAt + 2 * MINUTE_MS),
+			],
+		],
+	);
+	await ctx.pool.query(
+		`update payment_intents set latest_attempt_id = $2 where id = $1`,
+		[reviewIntentId, reviewAttemptId],
+	);
+	await ctx.insertRows(
+		"payment_receipts",
+		[
+			...PAYMENT_RECEIPT_COLUMNS,
+			"review_reason",
+			"payer_type",
+			"payer_identifier",
+			"raw",
+		],
+		[
+			[
+				reviewReceiptId,
+				"STABLECOIN",
+				reviewTxHash,
+				"USD-REVIEW-770",
+				770,
+				"USD",
+				darajaTime(createdAt + 3 * MINUTE_MS),
+				iso(createdAt + 3 * MINUTE_MS),
+				recipientAddress,
+				"USD-REVIEW-770",
+				null,
+				reviewTxHash,
+				"",
+				null,
+				false,
+				customer.first_name,
+				null,
+				customer.last_name,
+				null,
+				null,
+				null,
+				JSON.stringify({
+					network: "base",
+					asset: "USDC",
+					tx_hash: reviewTxHash,
+				}),
+				iso(createdAt + 3 * MINUTE_MS),
+				iso(createdAt + 3 * MINUTE_MS),
+				"NEEDS_REVIEW",
+				"[]",
+				"base",
+				"USDC",
+				"7700000",
+				recipientAddress,
+				iso(createdAt + 3 * MINUTE_MS),
+				"short_transfer",
+				"address",
+				reviewPayerAddress,
+				JSON.stringify({
+					screening: { status: "clear" },
+					tx_hash: reviewTxHash,
+				}),
+			],
+		],
+	);
 };
 
 const seedProviderEvents = async (core: Core) => {

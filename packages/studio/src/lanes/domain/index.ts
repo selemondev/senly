@@ -58,6 +58,8 @@ import {
 	decodeInvoiceListQuery,
 	invoiceListQuerySchema,
 	decodeSubscriptionListQuery,
+	receiptReassignCreditInputSchema,
+	receiptResolveInputSchema,
 	testClockListQuerySchema,
 	subscriptionListQuerySchema,
 } from "./contract";
@@ -143,6 +145,8 @@ import type {
 	CorrelationSearch,
 	CorrelationSearchQuery,
 	ReceiptDetail,
+	ReceiptReassignCreditInput,
+	ReceiptResolveInput,
 	RefundAttachTransactionInput,
 	RefundCreateInput,
 	RefundDetail,
@@ -263,6 +267,8 @@ import {
 	createCustomerBalanceTransaction,
 	createRefund,
 	creditReceipt,
+	reassignReceiptCredit,
+	resolveReceipt,
 	voidCreditNote,
 	creditNotePdf,
 	createPayout,
@@ -409,6 +415,14 @@ export type DomainLane = {
 	getProviderCallback(callbackId: string): Promise<ProviderCallbackDetail>;
 	searchCorrelation(query: CorrelationSearchQuery): Promise<CorrelationSearch>;
 	creditReceipt(receiptId: string, input: unknown): Promise<ReceiptDetail>;
+	resolveReceipt(
+		receiptId: string,
+		input: ReceiptResolveInput,
+	): Promise<ReceiptDetail>;
+	reassignReceiptCredit(
+		receiptId: string,
+		input: ReceiptReassignCreditInput,
+	): Promise<ReceiptDetail>;
 	listPaymentMethods(
 		query: PaymentMethodListQueryInput,
 	): Promise<PaymentMethodList>;
@@ -855,6 +869,14 @@ export const createDomainLane = (input: {
 		},
 		creditReceipt: async (receiptId, payload) =>
 			creditReceipt(callables(), receiptId, payload, (id) =>
+				run((ctx) => readReceiptDetail(ctx, id)),
+			),
+		resolveReceipt: async (receiptId, payload) =>
+			resolveReceipt(callables(), receiptId, payload, (id) =>
+				run((ctx) => readReceiptDetail(ctx, id)),
+			),
+		reassignReceiptCredit: async (receiptId, payload) =>
+			reassignReceiptCredit(callables(), receiptId, payload, (id) =>
 				run((ctx) => readReceiptDetail(ctx, id)),
 			),
 		listPaymentMethods: (query) => {
@@ -1329,6 +1351,8 @@ const CALLBACKS_PATH = `${DOMAIN_LANE_BASE}/callbacks`;
 const CALLBACK_DETAIL_PATH = `${CALLBACKS_PATH}/${ID_SEGMENT}`;
 const SEARCH_PATH = `${DOMAIN_LANE_BASE}/search`;
 const RECEIPT_CREDIT_PATH = `${RECEIPT_DETAIL_PATH}/credit`;
+const RECEIPT_RESOLVE_PATH = `${RECEIPT_DETAIL_PATH}/resolve`;
+const RECEIPT_REASSIGN_CREDIT_PATH = `${RECEIPT_DETAIL_PATH}/reassign_credit`;
 const PAYMENT_METHODS_PATH = `${DOMAIN_LANE_BASE}/payment-methods`;
 const PAYMENT_METHOD_DETAIL_PATH = `${PAYMENT_METHODS_PATH}/${ID_SEGMENT}`;
 const PAYMENT_METHOD_ATTACH_PATH = `${PAYMENT_METHOD_DETAIL_PATH}/attach`;
@@ -1771,6 +1795,58 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				(id) => lane.creditReceipt(id, body),
 				"credit",
 			),
+	},
+	{
+		method: "POST",
+		op: "receipts.resolve",
+		path: RECEIPT_RESOLVE_PATH,
+		handle: (url, body) => {
+			const parsed = receiptResolveInputSchema.safeParse(body);
+			if (!parsed.success) {
+				return Promise.resolve({
+					status: 400,
+					body: {
+						code: "invalid_input",
+						message:
+							parsed.error.issues[0]?.message ??
+							"invalid receipt resolve input.",
+					},
+				});
+			}
+			return byId(
+				RECEIPTS_PATH,
+				url,
+				"receipt",
+				(id) => lane.resolveReceipt(id, parsed.data),
+				"resolve",
+			);
+		},
+	},
+	{
+		method: "POST",
+		op: "receipts.reassign_credit",
+		path: RECEIPT_REASSIGN_CREDIT_PATH,
+		handle: (url, body) => {
+			const parsed = receiptReassignCreditInputSchema.safeParse(body);
+			if (!parsed.success) {
+				return Promise.resolve({
+					status: 400,
+					body: {
+						code: "invalid_input",
+						message:
+							parsed.error.issues[0]?.message ??
+							"invalid receipt reassign_credit input.",
+					},
+				});
+			}
+			return byId(
+				RECEIPTS_PATH,
+				url,
+				"receipt",
+				(id) => lane.reassignReceiptCredit(id, parsed.data),
+				"reassign_credit",
+			);
+		},
 	},
 	{
 		method: "GET",

@@ -41,7 +41,7 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 	operator_approval_pending: {
 		title: "Waiting for a second operator",
-		body: "This refund is at or above the high-value limit of the stablecoin it was paid in, so a second operator must approve it. Nothing is recorded until another operator approves it, or you approve it yourself after 24 hours.",
+		body: "A second operator must approve this action. Nothing changes until another operator approves it, or you approve it yourself after 24 hours.",
 	},
 	refund_duplicate_reference: {
 		title: "Reference already has an unknown outcome",
@@ -219,6 +219,42 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "The provider sent conflicting confirmations",
 		body: "The confirmations for this payment disagree on account, amount or payer. Check the transaction with the provider and record the payment by hand.",
 	},
+	receipt_not_reviewable: {
+		title: "This receipt is no longer reviewable",
+		body: "Another operator or background job already resolved or settled this receipt. The receipt has been reloaded with its current status.",
+	},
+	receipt_competing_hints: {
+		title: "Competing payment attempt hints",
+		body: "More than one payment attempt hints at this receipt. Verify which attempt owns the transfer and tick the competing-hints confirmation before resolving.",
+	},
+	receipt_screening_blocked: {
+		title: "Screening check blocked this receipt",
+		body: "This receipt failed screening. Tick the screening override confirmation only after compliance approval.",
+	},
+	receipt_predates_attempt: {
+		title: "Transfer occurred before the attempt",
+		body: "The transfer timestamp is earlier than the target payment attempt's creation time. Confirm that it still belongs to this attempt before applying.",
+	},
+	receipt_not_settled: {
+		title: "This receipt is not settled",
+		body: "Only settled balance-funded receipts can have their credit reassigned to another customer.",
+	},
+	receipt_not_balance_funded: {
+		title: "No customer balance credit to reassign",
+		body: "This receipt does not hold an active customer balance credit that can be moved to another customer.",
+	},
+	receipt_same_customer: {
+		title: "Receipt already belongs to this customer",
+		body: "Choose a different customer to move this receipt's balance credit to.",
+	},
+	unknown_payment_attempt: {
+		title: "No such payment attempt",
+		body: "This instance has no payment attempt with that id. Check the attempt id or pick one from the suggested matches.",
+	},
+	payment_attempt_not_applicable: {
+		title: "Attempt cannot accept this receipt",
+		body: "The selected payment attempt is already settled, canceled, or does not match the receipt's network, asset, and currency.",
+	},
 	unknown_checkout_session: {
 		title: "No such checkout session",
 		body: "This instance has no checkout session with that id; it may belong to another environment. Check the id, or find the session in the list.",
@@ -330,6 +366,7 @@ const API_MESSAGE_CODES: Partial<Record<DomainErrorCode, true>> = {
 	test_clocks_disabled: true,
 	github_repositories_unavailable: true,
 	customer_state_unavailable: true,
+	operator_approval_pending: true,
 };
 
 export const UNEXPLAINED_FAILURE_COPY: LaneCopy = {
@@ -439,6 +476,9 @@ const STALE_RECEIPT_CREDIT_CODES: Partial<Record<DomainErrorCode, true>> = {
 	receipt_already_applied: true,
 	receipt_unverified: true,
 	receipt_conflicting: true,
+	receipt_not_reviewable: true,
+	receipt_not_settled: true,
+	receipt_not_balance_funded: true,
 };
 
 export const isStaleReceiptCredit = (error: Error): boolean =>

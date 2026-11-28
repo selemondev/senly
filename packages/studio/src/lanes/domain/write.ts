@@ -21,6 +21,8 @@ import {
 	invoiceIdSchema,
 	receiptCreditInputSchema,
 	receiptIdSchema,
+	receiptReassignCreditInputSchema,
+	receiptResolveInputSchema,
 	meterCreateInputSchema,
 	meterIdSchema,
 	meterUpdateInputSchema,
@@ -95,6 +97,7 @@ import type {
 	ProductSummary,
 	ProductUpdateInput,
 	ReceiptDetail,
+	ReceiptResolveInput,
 	RefundDetail,
 	ReportQuery,
 	RevenueReport,
@@ -176,6 +179,8 @@ export type DomainWriteCallables = {
 	};
 	paymentReceipts?: {
 		credit: DomainWriteCallable;
+		resolve?: DomainWriteCallable;
+		reassignCredit?: DomainWriteCallable;
 	};
 	creditNotes?: {
 		create: DomainWriteCallable;
@@ -919,7 +924,15 @@ type ExternalReversalBody = {
 const operatorApprovalAnswerSchema = z.object({
 	object: z.literal("operator_approval"),
 	id: z.string(),
+	reasons: z.array(z.string()).default([]),
 });
+
+const RESOLVE_APPROVAL_REASON_TEXT = new Map([
+	["override_screening", "it overrides a failed screening"],
+	["confirm_competing_hints", "it picks one of several hinting attempts"],
+	["transfer_predates_attempt", "the transfer is older than the attempt"],
+	["high_value", "the amount is at or above the asset's high-value limit"],
+]);
 
 type RefundCreateBody = {
 	payment_intent_id: string;
@@ -1159,7 +1172,7 @@ export const createRefund = async (
 		if (pending.success) {
 			throw new StudioDomainError(
 				"operator_approval_pending",
-				`Stored as operator approval ${pending.data.id}. Nothing is recorded until another operator approves it, or you approve it yourself after 24 hours.`,
+				`This refund is at or above the high-value limit of the stablecoin it was paid in, so it is stored as operator approval ${pending.data.id}. Nothing is recorded until another operator approves it, or you approve it yourself after 24 hours.`,
 			);
 		}
 		if (!hasId(answer)) {
@@ -1472,6 +1485,124 @@ export const creditReceipt = async (
 				invoiceId === undefined
 					? { customer: customerId }
 					: { customer: customerId, apply_to_invoice: invoiceId },
+		});
+	} catch (error) {
+		throw toReceiptDomainError(error);
+	}
+	return detailOf(receiptId);
+};
+
+type ReceiptResolveApiBody = {
+	actor: string;
+	action: ReceiptResolveInput["action"];
+	note: string;
+	payment_attempt?: string;
+	customer?: string;
+	apply_to_invoice?: string;
+	override_screening?: boolean;
+	confirm_competing_hints?: boolean;
+	transfer_predates_attempt?: boolean;
+};
+
+export const resolveReceipt = async (
+	api: DomainWriteCallables,
+	receiptId: string,
+	input: unknown,
+	detailOf: (receiptId: string) => Promise<ReceiptDetail>,
+): Promise<ReceiptDetail> => {
+	if (!receiptIdSchema.safeParse(receiptId).success) {
+		throw new StudioDomainError(
+			"unknown_receipt",
+			`"${receiptId}" is not a receipt id.`,
+		);
+	}
+	const parsed = receiptResolveInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const resolve = api.paymentReceipts?.resolve;
+	if (resolve === undefined) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This app's @senly/core is too old to resolve a payment receipt. Upgrade @senly/core.",
+		);
+	}
+	const data = parsed.data;
+	const body: ReceiptResolveApiBody = {
+		actor: data.actor,
+		action: data.action,
+		note: data.note,
+	};
+	if (data.paymentAttemptId !== undefined) {
+		body.payment_attempt = data.paymentAttemptId;
+	}
+	if (data.customerId !== undefined) {
+		body.customer = data.customerId;
+	}
+	if (data.invoiceId !== undefined) {
+		body.apply_to_invoice = data.invoiceId;
+	}
+	if (data.overrideScreening === true) {
+		body.override_screening = true;
+	}
+	if (data.confirmCompetingHints === true) {
+		body.confirm_competing_hints = true;
+	}
+	if (data.transferPredatesAttempt === true) {
+		body.transfer_predates_attempt = true;
+	}
+	let answer: unknown;
+	try {
+		answer = await resolve({
+			params: { id: `${RECEIPT_ID_PREFIX}${receiptId}` },
+			headers: { "idempotency-key": data.idempotencyKey },
+			body,
+		});
+	} catch (error) {
+		throw toReceiptDomainError(error);
+	}
+	const pending = operatorApprovalAnswerSchema.safeParse(answer);
+	if (pending.success) {
+		const because = pending.data.reasons
+			.map((reason) => RESOLVE_APPROVAL_REASON_TEXT.get(reason) ?? reason)
+			.join(", and ");
+		throw new StudioDomainError(
+			"operator_approval_pending",
+			`Stored as operator approval ${pending.data.id} because ${because}. The receipt does not change until another operator approves it, or you approve it yourself after 24 hours.`,
+		);
+	}
+	return detailOf(receiptId);
+};
+
+export const reassignReceiptCredit = async (
+	api: DomainWriteCallables,
+	receiptId: string,
+	input: unknown,
+	detailOf: (receiptId: string) => Promise<ReceiptDetail>,
+): Promise<ReceiptDetail> => {
+	if (!receiptIdSchema.safeParse(receiptId).success) {
+		throw new StudioDomainError(
+			"unknown_receipt",
+			`"${receiptId}" is not a receipt id.`,
+		);
+	}
+	const parsed = receiptReassignCreditInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const reassign = api.paymentReceipts?.reassignCredit;
+	if (reassign === undefined) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This app's @senly/core is too old to reassign receipt credit. Upgrade @senly/core.",
+		);
+	}
+	const data = parsed.data;
+	try {
+		await reassign({
+			params: { id: `${RECEIPT_ID_PREFIX}${receiptId}` },
+			headers: { "idempotency-key": data.idempotencyKey },
+			body: {
+				actor: data.actor,
+				note: data.note,
+				customer: data.customerId,
+			},
 		});
 	} catch (error) {
 		throw toReceiptDomainError(error);

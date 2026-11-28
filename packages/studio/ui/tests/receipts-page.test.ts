@@ -15,19 +15,25 @@ describe("receiptQueryFromSearch", () => {
 		).toMatchObject({ limit: 50, startingAfter: CURSOR });
 	});
 
-	it("forwards the match filter and the trimmed search term when set", () => {
+	it("forwards the match filter, review reason and trimmed search term when set", () => {
 		expect(
 			receiptQueryFromSearch({
 				...initialReceiptsSearch,
 				match: "unmatched",
+				review_reason: "low_value",
 				q: "  TJD4K8L2QX ",
 			}),
-		).toMatchObject({ match: "unmatched", search: "TJD4K8L2QX" });
+		).toMatchObject({
+			match: "unmatched",
+			reviewReason: "low_value",
+			search: "TJD4K8L2QX",
+		});
 	});
 
 	it("omits the filter and the search when they are absent", () => {
 		const query = receiptQueryFromSearch(initialReceiptsSearch);
 		expect(query.match).toBeUndefined();
+		expect(query.reviewReason).toBeUndefined();
 		expect(query.search).toBeUndefined();
 	});
 });
