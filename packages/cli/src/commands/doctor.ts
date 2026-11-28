@@ -796,6 +796,16 @@ export const checkProviderReport = (
 			}),
 		);
 	}
+	for (const row of networks) {
+		if (row.warnings.length === 0) continue;
+		findings.push(
+			providerFinding({
+				code: "network_check_warning",
+				status: "warn",
+				message: `${networkLabel(row)} has check warnings: ${row.warnings.join(", ")}.`,
+			}),
+		);
+	}
 	const counts = `${fold.passed.length} passed, ${fold.failed.length} failed, ${fold.inconclusive.length} inconclusive`;
 	return {
 		id: "providerReport",

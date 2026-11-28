@@ -12,6 +12,7 @@ import {
 	type LookupInput,
 	type LookupResult,
 	type NetworkCheck,
+	type NetworkCheckInput,
 	type PaymentProviderAdapter,
 	type PayoutQueryInput,
 	type PayoutStartInput,
@@ -133,7 +134,7 @@ export interface ProviderCalls {
 		signal?: AbortSignal,
 	): Promise<TimedOutcome<InboundResult>>;
 	check(
-		input: { network: string },
+		input: NetworkCheckInput,
 		signal?: AbortSignal,
 	): Promise<TimedOutcome<NetworkCheck>>;
 	send(

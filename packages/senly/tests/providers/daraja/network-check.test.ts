@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import { describe, expect, it } from "vitest";
 
 import { createProviderCalls } from "@/core/circuit-breaker/provider-call-policy";
+import type { NetworkCheckInput } from "@/core/payments/contract";
 import {
 	foldNetworkChecks,
 	type NetworkCheckRow,
@@ -135,6 +136,7 @@ const row = (
 	networkName: network,
 	outcome,
 	code: null,
+	warnings: [],
 });
 
 describe("foldNetworkChecks", () => {
@@ -218,9 +220,28 @@ describe("runNetworkChecks", () => {
 				networkName: "M-PESA",
 				outcome: "passed",
 				code: null,
+				warnings: [],
 			},
 		]);
 		expect(inactive).toEqual([]);
 		expect(asked).toEqual(["DARAJA"]);
+	});
+
+	it("runs each network's check with the doctor-only probes", async () => {
+		const inputs: NetworkCheckInput[] = [];
+		const base = adapterWith(async () => Response.json({ access_token: "t" }));
+		await runNetworkChecks({
+			report: report("active"),
+			adapterFor: async () => ({
+				...base,
+				check: async (input, signal) => {
+					inputs.push(input);
+					return base.check(input, signal);
+				},
+			}),
+			timeoutMs: 200,
+		});
+
+		expect(inputs).toEqual([{ network: DARAJA_NETWORK_ID, doctor: true }]);
 	});
 });
