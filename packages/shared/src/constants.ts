@@ -352,7 +352,6 @@ export enum ProviderCallbackOutcome {
 
 export enum PluginHookDeliveryStatus {
 	PENDING = "pending",
-	COMPLETED = "completed",
 	FAILED = "failed",
 }
 

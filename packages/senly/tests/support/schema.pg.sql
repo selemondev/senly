@@ -106,7 +106,7 @@ create type "credit_note_reason" as enum ('DUPLICATE', 'FRAUDULENT', 'ORDER_CHAN
 
 create type "limit_usage_operation" as enum ('add', 'set');
 
-create type "plugin_hook_delivery_status" as enum ('pending', 'completed', 'failed');
+create type "plugin_hook_delivery_status" as enum ('pending', 'failed');
 
 create type "payment_attempt_flow" as enum ('PUSH_PROMPT', 'PAYER_TRANSFER', 'UNSOLICITED');
 

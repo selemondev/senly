@@ -193,8 +193,9 @@ Senly removes stored payload and delivery data after a set number of days.
 - Each window counts from its record's `created_at`, the delivery's or the event's, and the purge runs once an hour.
 - A replay of a delivery whose payload was removed returns `409 WEBHOOK_DELIVERY_PAYLOAD_REDACTED`.
 
-| Option                          | Value                                                                                     |
-| ------------------------------- | ----------------------------------------------------------------------------------------- |
-| `retention.webhookPayloadDays`  | Days a finished delivery keeps its payload, response body and event data. Default `30`.   |
-| `retention.webhookDeliveryDays` | Days a finished delivery row is kept. Default `90`.                                       |
-| `retention.callbackLogDays`     | Days an [M-PESA callback](/docs/mpesa-callbacks#retention) log row is kept. Default `90`. |
+| Option                            | Value                                                                                          |
+| --------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `retention.webhookPayloadDays`    | Days a finished delivery keeps its payload, response body and event data. Default `30`.        |
+| `retention.webhookDeliveryDays`   | Days a finished delivery row is kept. Default `90`.                                            |
+| `retention.callbackLogDays`       | Days an [M-PESA callback](/docs/mpesa-callbacks#retention) log row is kept. Default `90`.      |
+| `retention.pluginHookFailureDays` | Days a failed [plugin hook](/docs/plugins#invoice-and-refund-hooks) row is kept. Default `90`. |
