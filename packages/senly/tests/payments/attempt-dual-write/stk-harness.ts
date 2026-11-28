@@ -14,6 +14,7 @@ import {
 	updatePaymentIntent,
 } from "@/core/api/routes/payment-intents/index";
 import { stripPrefix } from "@/core/db/utils";
+import type { ProviderRegistry } from "@/core/payments/provider-registry";
 import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
 import { processStkCallback } from "@/core/providers/daraja/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
@@ -127,9 +128,9 @@ export const stkCallbackBody = (
 export const startStkHarness = async (
 	engine: MigratedEngine,
 	label: string,
+	paymentRegistry: ProviderRegistry = createTestPaymentRegistry(),
 ) => {
 	stubDarajaCollectEnv(SHORT_CODE);
-	const paymentRegistry = createTestPaymentRegistry();
 	const db: MigratedDatabase = await startMigratedDatabase(
 		engine,
 		schemaWithout([]),

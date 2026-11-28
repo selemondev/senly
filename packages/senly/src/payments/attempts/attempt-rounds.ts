@@ -13,10 +13,6 @@ import { mergeAttemptRawWithProviderMetadata } from "@/core/db/adapters/internal
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import type { NextActionBody, ProviderTiming } from "@/core/payments/contract";
 import type { ProviderRegistry } from "@/core/payments/provider-registry";
-import {
-	darajaOptions,
-	darajaSettings,
-} from "@/core/providers/daraja/settings";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
@@ -297,13 +293,6 @@ const resultFields = (
 	);
 };
 
-export const stkAttemptAccount = () => {
-	const stk = darajaOptions();
-	return stk.transactionType === "till"
-		? stk.tillNumber.trim()
-		: (darajaSettings()?.collect.businessShortCode ?? "");
-};
-
 const inTransaction = async <R>(
 	stores: AttemptStores,
 	write: () => Promise<R>,
@@ -434,7 +423,11 @@ const create = async (
 			payment_intent_id: intentId,
 			provider,
 			network,
-			account: stkAttemptAccount(),
+			account:
+				stores.paymentRegistry
+					?.router()
+					.byNetwork(network, { testClock: testClockId !== null })?.network
+					.accounts[0] ?? "",
 			flow,
 			reference: intentId,
 			payer_type: payerType,

@@ -69,7 +69,10 @@ import {
 	closeLiveAttempts,
 	hasPromptSendClaim,
 } from "@/core/payments/attempts/attempt-rounds";
-import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import {
+	confirmAccount,
+	resolveConfirm,
+} from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import {
 	servePaymentIntent,
@@ -2087,7 +2090,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 					asset_amount: route.prepared?.amount ?? BigInt(existing.amount),
 					expected_amount: route.prepared?.expectedAmount,
 					asset_offset: route.prepared?.offset ?? 0n,
-					account: route.prepared?.account ?? "",
+					account: confirmAccount(route, route.prepared),
 					payer_type:
 						route.payer !== null &&
 						(route.network.payer.type === "phone" ||
