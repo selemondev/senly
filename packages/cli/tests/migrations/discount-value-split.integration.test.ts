@@ -241,7 +241,9 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			expect(await db.internal.findDiscountById(ids.save10)).toMatchObject({
 				code: "SAVE10",
 				type: "PERCENTAGE",
-				value: 10,
+				percent_off: 10,
+				amount_off: null,
+				currency: null,
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 			});
@@ -250,7 +252,9 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			).toMatchObject({
 				code: "CAPPED20",
 				type: "PERCENTAGE",
-				value: 20,
+				percent_off: 20,
+				amount_off: null,
+				currency: "KES",
 				minimum_amount: 10_000,
 				maximum_discount_amount: 25_000,
 			});
@@ -259,7 +263,9 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			).toMatchObject({
 				code: "FRAC125",
 				type: "PERCENTAGE",
-				value: 12.5,
+				percent_off: 12.5,
+				amount_off: null,
+				currency: "KES",
 				minimum_amount: 0,
 				maximum_discount_amount: 5_000,
 			});
@@ -267,7 +273,9 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				{
 					code: "KES500",
 					type: "FIXED_AMOUNT",
-					value: 50_000,
+					percent_off: null,
+					amount_off: 50_000,
+					currency: "KES",
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 				},
@@ -275,7 +283,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 			await db.update("discounts", { value: 1 }, { id: ids.fixedKes500 });
 			expect(await db.internal.findDiscountById(ids.fixedKes500)).toMatchObject(
-				{ value: 50_000 },
+				{ amount_off: 50_000 },
 			);
 			await db.update("discounts", { value: 50_000 }, { id: ids.fixedKes500 });
 		}, 600_000);
