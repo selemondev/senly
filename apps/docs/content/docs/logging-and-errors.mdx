@@ -169,6 +169,12 @@ Webhook endpoints and deliveries add these codes:
 | `WEBHOOK_ENDPOINT_DISABLED`          | 409    | A replay names a delivery whose endpoint is disabled.                            | Enable the endpoint with `PUT /webhook-endpoints/:id` and `is_active: true`, then replay the delivery.                                   |
 | `WEBHOOK_DELIVERY_PAYLOAD_REDACTED`  | 409    | The delivery's payload was removed after `retention.webhookPayloadDays` days.    | Read the current object with `GET` on the delivery's `object_type` and `object_id`.                                                      |
 
+Paid x402 routes add this code:
+
+| Code                            | Status | Meaning                                                                            | Fix                                                                |
+| ------------------------------- | ------ | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `X402_PAYMENT_IDENTIFIER_REUSE` | 409    | The payment identifier was already used on this resource with a different request. | Sign a new payment with a new payment identifier for each request. |
+
 ### Idempotency keys
 
 A request with an `Idempotency-Key` header runs once; a repeat with the same key returns the stored result.

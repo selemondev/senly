@@ -92,6 +92,16 @@ export const stripIntentInternalMetadata = (
 	return result;
 };
 
+export const callerIntentMetadata = (metadata: Metadata): Metadata => {
+	const result: Metadata = {};
+	for (const [key, value] of Object.entries(metadata)) {
+		if (key.startsWith("_senly_")) continue;
+		if (key === "kind" && value === "x402") continue;
+		result[key] = value;
+	}
+	return result;
+};
+
 export {
 	attemptLastError,
 	attemptProviderMetadata,

@@ -242,6 +242,16 @@ export const postPaymentCapture = async (
 				paymentIntent.currency,
 			),
 		) - paymentIntent.amount;
+	const x402Payment = paymentIntent.invoice_id
+		? null
+		: await internalAdapter.lockX402PaymentByIntent(paymentIntent.id);
+	const undelivered =
+		x402Payment !== null && x402Payment.status !== "DELIVERED";
+	if (x402Payment !== null && undelivered) {
+		await internalAdapter.moveX402Payment(x402Payment.id, {
+			type: "SETTLED_UNDELIVERED",
+		});
+	}
 	const posting = paymentCapturedPosting({
 		amount: paymentIntent.amount,
 		currency: paymentIntent.currency,
@@ -259,6 +269,7 @@ export const postPaymentCapture = async (
 			paymentIntent.id,
 		),
 		effectiveAt,
+		undelivered,
 	});
 	if (createdAt) {
 		posting.createdAt = createdAt;

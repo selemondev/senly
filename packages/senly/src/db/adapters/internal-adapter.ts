@@ -66,6 +66,7 @@ import { createUsageEventsMethods } from "@/core/db/adapters/internal/usage-even
 import { createUsageRecordsMethods } from "@/core/db/adapters/internal/usage-records";
 import { createWebhookDeliveriesMethods } from "@/core/db/adapters/internal/webhook-deliveries";
 import { createWebhookEndpointsMethods } from "@/core/db/adapters/internal/webhook-endpoints";
+import { createX402PaymentsMethods } from "@/core/db/adapters/internal/x402-payments";
 import { getAdapterOperations } from "@/core/db/hooks";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
@@ -160,6 +161,7 @@ export const createInternalAdapter = (
 		...createUsageRecordsMethods(ctx),
 		...createWebhookDeliveriesMethods(ctx),
 		...createWebhookEndpointsMethods(ctx),
+		...createX402PaymentsMethods(ctx),
 		...createCustomerPortalSessionMethods({
 			create,
 			cursorPage,

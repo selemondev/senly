@@ -1,3 +1,4 @@
+import type { ProviderRequestStatus, X402PaymentState } from "@senly/machines";
 import type { Currency, TestClockStatus } from "@senly/shared";
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 
@@ -631,6 +632,47 @@ export type DbOperatorApprovalInsert = Omit<
 			| "updated_at"
 		>
 	>;
+export type DbX402Payment = {
+	id: string;
+	payment_intent_id: string;
+	attempt_id: string;
+	network: string;
+	asset_id: string;
+	payer: string;
+	nonce: string;
+	resource_url: string;
+	resource_url_hash: string;
+	method: string;
+	payment_identifier: string | null;
+	request_fingerprint: string;
+	facilitator_transaction: string | null;
+	status: X402PaymentState;
+	send_status: ProviderRequestStatus;
+	claimed_until: Date | null;
+	delivered_at: Date | null;
+	kept_at: Date | null;
+	customer_id: string | null;
+	agent_identity_id: string | null;
+	authorization_policy_id: string | null;
+	created_at: Date;
+	updated_at: Date;
+};
+type DbX402PaymentOptional =
+	| "id"
+	| "payment_identifier"
+	| "facilitator_transaction"
+	| "status"
+	| "send_status"
+	| "claimed_until"
+	| "delivered_at"
+	| "kept_at"
+	| "customer_id"
+	| "agent_identity_id"
+	| "authorization_policy_id"
+	| "created_at"
+	| "updated_at";
+export type DbX402PaymentInsert = Omit<DbX402Payment, DbX402PaymentOptional> &
+	Partial<Pick<DbX402Payment, DbX402PaymentOptional>>;
 export type DbProviderWatchCursorInsert = InferInsertModel<
 	typeof schema.providerWatchCursorSchema
 >;

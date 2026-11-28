@@ -166,6 +166,7 @@ export const anonymizeCustomer = (rateLimiter: RateLimiters) =>
 					requestId: ctx.context.requestId,
 					ipAddress: getAuditIpAddress(ctx.request, ctx.context.options),
 					userAgent: ctx.request?.headers.get("user-agent") ?? undefined,
+					instanceSecret: ctx.context.secret,
 				},
 			);
 			return ctx.json(result, { status: 200 });

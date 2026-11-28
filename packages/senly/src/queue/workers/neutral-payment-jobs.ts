@@ -77,7 +77,10 @@ import {
 } from "@/core/payments/duplicate-success";
 import { ingestObservedTransfers } from "@/core/payments/inbound/observed-transfer";
 import { ledgerNetwork } from "@/core/payments/ledger-network";
-import { amountMatchKey } from "@/core/payments/match-keys";
+import {
+	amountMatchKey,
+	isAuthorizationMatchKey,
+} from "@/core/payments/match-keys";
 import {
 	providerAmountStep,
 	quantizeToAmountStep,
@@ -1218,6 +1221,8 @@ const matchAndSettleVerifiedReceipt = async (
 			);
 			if (
 				candidateAttempt &&
+				(!isAuthorizationMatchKey(key) ||
+					receipt.asset_amount === candidateAttempt.asset_amount.toString()) &&
 				(isLivePaymentAttempt(candidateAttempt) ||
 					isLateSettleableAttempt(candidateAttempt) ||
 					isSettledPaymentAttempt(candidateAttempt))
