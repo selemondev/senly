@@ -338,6 +338,7 @@ describe.skipIf(skip !== null)(
 			const confirm = (key: string) =>
 				callRoute(confirmPaymentIntent(rateLimiters), {
 					params: { id: intent.id },
+					query: {},
 					body: {},
 					headers: { "idempotency-key": key },
 				});
