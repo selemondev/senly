@@ -457,6 +457,28 @@ describe("timeouts", () => {
 		});
 	});
 
+	test("an adapter's checkTimeoutMs raises a shorter caller check timeout", async () => {
+		const { adapter, ports } = fakeAdapter();
+		ports.describe.mockReturnValue({
+			...description,
+			timing: { ...description.timing, checkTimeoutMs: 16_000 },
+		});
+		ports.check.mockImplementation(hang);
+		const calls = callsFor(adapter, {
+			settings: { retries: 0, timeoutMs: { check: 5_000 } },
+		});
+
+		const pending = calls.check({ network: "mpesa" });
+		const state = track(pending);
+		await vi.advanceTimersByTimeAsync(15_999);
+		expect(state.done).toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+		await expect(pending).resolves.toMatchObject({
+			ok: true,
+			value: { outcome: "inconclusive" },
+		});
+	});
+
 	test.each<[string, (calls: ProviderCalls) => Promise<{ ok: boolean }>]>([
 		["query", (calls) => calls.query(queryInput)],
 		["scan", (calls) => calls.scan(scanInput)],

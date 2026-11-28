@@ -10,16 +10,21 @@ import {
 	type RegistryPin,
 	solanaAssetEvidence,
 	solanaNetworkEvidence,
+	tronAssetEvidence,
+	tronNetworkEvidence,
 } from "./registry-evidence";
 import {
 	SOLANA_LOCAL_NETWORK_ID,
 	SOLANA_LOCAL_NETWORK_SLUG,
 	SOLANA_LOCAL_USDC_MINT,
 } from "./solana/local";
+import { canonicalTronAddress, tronChainReference } from "./tron/address";
 
 export const FAMILIES = ["evm", "solana", "tron"] as const;
 
 export type StablecoinFamily = (typeof FAMILIES)[number];
+
+export const STABLECOIN_SYMBOLS = ["USDC", "USDT"] as const;
 
 export interface RequestBudget {
 	readonly requestsPerSecond: number;
@@ -618,8 +623,155 @@ export const findSolanaNetworkById = (
 ): SolanaRegistryNetwork | undefined =>
 	SOLANA_NETWORKS.find((network) => network.id === id);
 
+export const TRON_TX_ID_PATTERN = /^[0-9a-f]{64}$/;
+export const TRON_SOLIDIFIED_SECONDS = 57;
+
+const TRON_NAMESPACE = "tron:";
+
+export const tronHexNetworkId = (id: string): string | null => {
+	if (!id.startsWith(TRON_NAMESPACE)) return null;
+	const reference = id.slice(TRON_NAMESPACE.length);
+	if (!/^[1-9][0-9]*$/.test(reference)) return null;
+	return `${TRON_NAMESPACE}0x${BigInt(reference).toString(16)}`;
+};
+
+export const normalizeTronNetworkId = (id: string): string | null => {
+	if (!id.startsWith(TRON_NAMESPACE)) return null;
+	const reference = id.slice(TRON_NAMESPACE.length).toLowerCase();
+	if (/^0x[0-9a-f]{1,8}$/.test(reference)) {
+		return `${TRON_NAMESPACE}${BigInt(reference).toString()}`;
+	}
+	return /^[1-9][0-9]*$/.test(reference) ? id : null;
+};
+
+export const checkTronRegistryRow = (
+	network: TronRegistryNetwork,
+): readonly string[] => {
+	const problems: string[] = [];
+	const pin = tronNetworkEvidence(network.id);
+	if (pin === undefined) problems.push(`${network.id}: no evidence entry`);
+	else if (
+		`${TRON_NAMESPACE}${tronChainReference(pin.genesisBlockId)}` !== network.id
+	) {
+		problems.push(`${network.id}: genesis block id differs from evidence`);
+	}
+	for (const asset of network.assets) {
+		if (tronAssetEvidence(network.id, asset.symbol) === undefined) {
+			problems.push(`${asset.id}: no evidence entry`);
+		}
+		if (canonicalTronAddress(asset.address) !== asset.address) {
+			problems.push(`${asset.id}: contract is not a canonical Tron address`);
+		}
+		if (!(asset.high_value_from > 0n)) {
+			problems.push(`${asset.id}: no high_value_from`);
+		}
+	}
+	return problems;
+};
+
+const tronNetwork = (spec: {
+	readonly id: string;
+	readonly slug: string;
+	readonly name: string;
+	readonly testnet: boolean;
+	readonly api_url: string;
+	readonly explorer_tx_template: string;
+	readonly faucets: readonly string[];
+	readonly contracts: readonly {
+		readonly symbol: "USDT";
+		readonly contract: string;
+	}[];
+}): TronRegistryNetwork => {
+	const pin = tronNetworkEvidence(spec.id);
+	if (pin === undefined) {
+		throw new Error(`Missing registry evidence for network ${spec.id}`);
+	}
+	const { contracts, ...rest } = spec;
+	const network: TronRegistryNetwork = Object.freeze({
+		...rest,
+		family: "tron",
+		fee_asset: "TRX",
+		expected_wait_seconds: { min: TRON_SOLIDIFIED_SECONDS, max: 90 },
+		explorer_name: "Tronscan",
+		public_rpc_hosts: [],
+		tx_id_pattern: TRON_TX_ID_PATTERN,
+		request_budget: Object.freeze({ ...pin.request_budget }),
+		payment_uri_verified: false,
+		high_value_from: STABLECOIN_HIGH_VALUE_FROM,
+		stall_after_seconds: L2_STALL_AFTER_SECONDS,
+		window: Object.freeze({
+			...DEFAULT_TRANSFER_WINDOW,
+			finalityBoundMs: 90_000,
+		}),
+		source: pin.source,
+		checked: pin.checked,
+		assets: Object.freeze(
+			contracts.map(({ symbol, contract }): StablecoinRegistryAsset => {
+				const assetPin = tronAssetEvidence(spec.id, symbol);
+				if (assetPin === undefined) {
+					throw new Error(`Missing registry evidence for ${spec.id}/${symbol}`);
+				}
+				return Object.freeze({
+					id: `${spec.id}/trc20:${contract}`,
+					symbol,
+					address: contract,
+					canonicalAddress: contract,
+					decimals: 6,
+					unit: "USD",
+					step: STABLECOIN_ASSET_STEP,
+					min: STABLECOIN_ASSET_MIN,
+					max_amount: STABLECOIN_ASSET_MAX,
+					high_value_from: STABLECOIN_HIGH_VALUE_FROM,
+					reserveOffset: true,
+					source: assetPin.source,
+					checked: assetPin.checked,
+				});
+			}),
+		),
+	});
+	const problems = checkTronRegistryRow(network);
+	if (problems.length > 0) throw new Error(problems.join("; "));
+	return network;
+};
+
+export const TRON_NETWORKS: readonly TronRegistryNetwork[] = Object.freeze([
+	tronNetwork({
+		id: "tron:728126428",
+		slug: "tron",
+		name: "Tron",
+		testnet: false,
+		api_url: "https://api.trongrid.io",
+		explorer_tx_template: "https://tronscan.org/#/transaction/{tx}",
+		faucets: [],
+		contracts: [
+			{ symbol: "USDT", contract: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t" },
+		],
+	}),
+	tronNetwork({
+		id: "tron:3448148188",
+		slug: "tron_nile",
+		name: "Tron Nile",
+		testnet: true,
+		api_url: "https://nile.trongrid.io",
+		explorer_tx_template: "https://nile.tronscan.org/#/transaction/{tx}",
+		faucets: ["https://nileex.io/join/getJoinPage"],
+		contracts: [
+			{ symbol: "USDT", contract: "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf" },
+		],
+	}),
+]);
+
+export const findTronNetworkById = (
+	id: string,
+): TronRegistryNetwork | undefined => {
+	const normalized = normalizeTronNetworkId(id);
+	return normalized === null
+		? undefined
+		: TRON_NETWORKS.find((network) => network.id === normalized);
+};
+
 export const BUILT_IN_ASSETS = Object.freeze(
-	[...EVM_NETWORKS, ...SOLANA_NETWORKS].flatMap((network) =>
+	[...EVM_NETWORKS, ...SOLANA_NETWORKS, ...TRON_NETWORKS].flatMap((network) =>
 		network.assets.map((asset) => ({
 			network: network.id,
 			id: asset.id,

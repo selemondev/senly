@@ -6,13 +6,16 @@ import { activate } from "@/core/providers/activation";
 import {
 	canonicalTronAddress,
 	canonicalTronTransaction,
+	createTronAdapter,
 	createTronFamily,
 	FAMILIES,
 	STABLECOIN_PROVIDER_ERRORS,
+	TRON_NETWORK_EVIDENCE,
 	TRON_ZERO_ADDRESS,
 	tronAddressBody,
 	tronAddressFromBody,
 	tronChainReference,
+	tronMaxScanTransactions,
 	tronNetworkVariables,
 	tronSimulatedAccount,
 	tronSources,
@@ -28,6 +31,7 @@ import {
 	NILE_FINAL_TX,
 	NILE_ID,
 	nileAsset,
+	nileNetwork,
 } from "@/test-support/tron/conformance";
 import {
 	NILE_RECORDED,
@@ -441,6 +445,7 @@ describe("Tron family on recorded Nile responses", () => {
 					chainReference: "728126428",
 					sources: [{ url: NILE_BASE, apiKey: null }],
 					assets: [],
+					requestBudget: nileNetwork.request_budget,
 				},
 			],
 			fetchFn: replay.fetchFn,
@@ -650,5 +655,144 @@ describe("Tron adapter", () => {
 				reference: null,
 			},
 		});
+	});
+});
+
+describe("Tron scan cap", () => {
+	const pinned = {
+		...nileNetwork,
+		request_budget: TRON_NETWORK_EVIDENCE[NILE_ID].request_budget,
+	};
+	const oneSource = [{ url: "https://tron.test", apiKey: null }];
+
+	it("caps a scan at 10 transactions with one source and 4 with two at the pinned budget", () => {
+		expect(
+			tronMaxScanTransactions([
+				{ network: pinned, sources: oneSource, assets: [nileAsset] },
+			]),
+		).toBe(10);
+		expect(
+			tronMaxScanTransactions([
+				{
+					network: pinned,
+					sources: [...oneSource, { url: "https://verify.test", apiKey: null }],
+					assets: [nileAsset],
+				},
+			]),
+		).toBe(4);
+	});
+
+	it("scans a window of 30 matching transfers across successive capped scans, storing each once", async () => {
+		const merchant = tronSimulatedAccount(new TextEncoder().encode("busy"));
+		const payer = tronSimulatedAccount(new TextEncoder().encode("payer"));
+		const word = (address: string) =>
+			tronAddressBody(address).padStart(64, "0");
+		const blockTime = (number: number) => 1_700_000_000_000 + number * 3_000;
+		const transfers = Array.from({ length: 30 }, (_, index) => ({
+			txId: (0xabc000 + index).toString(16).padStart(64, "0"),
+			block: 100 + 2 * index,
+		}));
+		const fetchFn = async (
+			input: string | URL | Request,
+			init?: RequestInit,
+		) => {
+			const url = new URL(String(input));
+			const body = init?.body ? JSON.parse(String(init.body)) : {};
+			if (url.pathname === "/walletsolidity/getblock") {
+				const number = Number(body.id_or_num ?? 200);
+				return Response.json({
+					blockID: number.toString(16).padStart(64, "0"),
+					block_header: {
+						raw_data: { number, timestamp: blockTime(number) },
+					},
+				});
+			}
+			if (url.pathname.endsWith("/events")) {
+				return Response.json({
+					success: true,
+					data: [{ block_timestamp: blockTime(1_000) }],
+				});
+			}
+			if (url.pathname.endsWith("/transactions/trc20")) {
+				const min = Number(url.searchParams.get("min_timestamp"));
+				const max = Number(url.searchParams.get("max_timestamp"));
+				return Response.json({
+					success: true,
+					data: transfers.flatMap((transfer) => {
+						const time = blockTime(transfer.block);
+						return time >= min && time <= max
+							? [
+									{
+										transaction_id: transfer.txId,
+										block_timestamp: time,
+										type: "Transfer",
+									},
+								]
+							: [];
+					}),
+				});
+			}
+			if (url.pathname === "/walletsolidity/gettransactioninfobyid") {
+				const transfer = transfers.find((item) => item.txId === body.value);
+				return Response.json({
+					id: transfer?.txId,
+					blockNumber: transfer?.block,
+					receipt: { result: "SUCCESS" },
+					log: [
+						{
+							address: tronAddressBody(nileAsset.canonicalAddress),
+							topics: [
+								"ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+								word(payer),
+								word(merchant),
+							],
+							data: (1_000_000).toString(16).padStart(64, "0"),
+						},
+					],
+				});
+			}
+			return Response.json({}, { status: 404 });
+		};
+		const adapter = createTronAdapter({
+			networks: [
+				{
+					network: nileNetwork,
+					receivingAccount: merchant,
+					sources: oneSource,
+					assets: [nileAsset],
+				},
+			],
+			fetchFn,
+			maxScanTransactions: tronMaxScanTransactions([
+				{ network: pinned, sources: oneSource, assets: [nileAsset] },
+			]),
+		});
+		const upTo = { order: 200n, token: "200" };
+		let after = { order: 99n, token: "99" };
+		const stored: string[] = [];
+		let scans = 0;
+		while (after.order < upTo.order) {
+			scans += 1;
+			expect(scans).toBeLessThanOrEqual(10);
+			const scanned = await adapter.observe!.scan(
+				{ stream: NILE_ID, after, upTo, pending: [], now: new Date() },
+				signal(),
+			);
+			expect(scanned.next.order).toBeGreaterThan(after.order);
+			expect(scanned.facts.every((fact) => fact.kind === "transfer")).toBe(
+				true,
+			);
+			stored.push(
+				...scanned.facts.flatMap((fact) =>
+					fact.kind === "transfer" ? [fact.transaction] : [],
+				),
+			);
+			after = scanned.next;
+		}
+		expect(scans).toBeGreaterThanOrEqual(3);
+		expect(stored).toHaveLength(30);
+		expect(new Set(stored)).toEqual(
+			new Set(transfers.map((transfer) => transfer.txId)),
+		);
 	});
 });

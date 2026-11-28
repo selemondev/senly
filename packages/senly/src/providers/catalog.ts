@@ -13,9 +13,12 @@ import {
 	SOLANA_CATALOG_NETWORKS,
 	SOLANA_CATALOG_PEERS,
 	SOLANA_CATALOG_VARIABLES,
+	TRON_CATALOG_NETWORKS,
+	TRON_CATALOG_VARIABLES,
 } from "./stablecoins/catalog";
 import type { EvmTwinInput } from "./stablecoins/evm/twin";
 import type { SolanaTwinInput } from "./stablecoins/solana/twin";
+import type { TronTwinInput } from "./stablecoins/tron/twin";
 import type {
 	Catalog,
 	CatalogEntry,
@@ -371,6 +374,25 @@ export const solanaCatalogEntry: CatalogEntry<
 	},
 };
 
+export const tronCatalogEntry: CatalogEntry<
+	TronTwinInput | undefined,
+	PaymentProviderAdapter
+> & {
+	readonly twin: (input?: TronTwinInput) => Promise<PaymentProviderAdapter>;
+} = {
+	key: "tron",
+	name: "Tron",
+	adapterId: "TRON",
+	browserTransports: [],
+	variables: TRON_CATALOG_VARIABLES,
+	peers: [],
+	networks: TRON_CATALOG_NETWORKS,
+	twin: async (input) => {
+		const { createTronTwin } = await import("./stablecoins/tron/twin");
+		return createTronTwin(input);
+	},
+};
+
 export const RESERVED_PROVIDER_SLUGS: readonly string[] = [
 	"URL",
 	"TUNNEL",
@@ -392,6 +414,7 @@ export const PROVIDER_CATALOG: Catalog = [
 	darajaCatalogEntry,
 	evmCatalogEntry,
 	solanaCatalogEntry,
+	tronCatalogEntry,
 ];
 
 export interface LoadedPeerModule {

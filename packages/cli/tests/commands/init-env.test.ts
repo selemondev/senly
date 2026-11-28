@@ -154,4 +154,18 @@ describe("appendEnv with provider blocks", () => {
 		);
 		expect(rendered).not.toMatch(/^SENLY_SOLANA_/m);
 	});
+
+	it("includes the Tron block with Nile and mainnet variables commented out", () => {
+		const tronBlock = providerBlocks().find((block) => block.title === "Tron");
+		expect(tronBlock?.keys.map((entry) => entry.key)).toEqual([
+			"SENLY_TRON_NILE_ADDRESS",
+			"SENLY_TRON_NILE_API_KEY",
+			"SENLY_TRON_ADDRESS",
+			"SENLY_TRON_API_KEY",
+		]);
+		const rendered = appendEnv("", [], {}, providerBlocks()).content;
+		expect(rendered).toContain("# Tron\n");
+		expect(rendered).toMatch(/^# SENLY_TRON_ADDRESS=$/m);
+		expect(rendered).not.toMatch(/^SENLY_TRON_/m);
+	});
 });

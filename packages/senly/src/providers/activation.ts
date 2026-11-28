@@ -151,7 +151,11 @@ const selectAssets = (
 	if (unissued.length > 0) {
 		if (
 			network.unissuedAssetCode !== undefined &&
-			unissued.some((entry) => providerSymbols.has(entry))
+			unissued.some(
+				(entry) =>
+					providerSymbols.has(entry) ||
+					(network.unissuedAssetSymbols?.includes(entry) ?? false),
+			)
 		) {
 			return invalid(network.unissuedAssetCode);
 		}

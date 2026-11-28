@@ -1,8 +1,16 @@
+import { providerNetworkPinKey } from "@/core/providers/account-match";
 import { invalidVariable } from "@/core/providers/reasons";
-import type { EnvSnapshot, VariableIssue } from "@/core/providers/types";
+import type {
+	EnvSnapshot,
+	NetworkReport,
+	ProvidersReport,
+	VariableIssue,
+} from "@/core/providers/types";
 
+import { TRON_NETWORKS, type TronRegistryNetwork } from "../registry";
 import { canonicalTronAddress } from "./address";
 import type { TronFamilySource } from "./family";
+import type { TronActiveNetworkConfig } from "./index";
 
 export const TRON_PROVIDER_ID = "TRON" as const;
 
@@ -74,4 +82,87 @@ export const tronSources = (
 	];
 	if (verifyUrl !== "") sources.push({ url: verifyUrl, apiKey: null });
 	return sources;
+};
+
+const tronConfig = (
+	env: EnvSnapshot,
+	network: TronRegistryNetwork,
+	networkReport: NetworkReport,
+	receivingAccount: string | null,
+): TronActiveNetworkConfig | null => {
+	if (receivingAccount === null) return null;
+	const selected = new Set(networkReport.assets);
+	const assets = network.assets.filter((asset) => selected.has(asset.symbol));
+	if (assets.length === 0) return null;
+	return {
+		network,
+		receivingAccount,
+		sources: tronSources(network, env),
+		assets,
+	};
+};
+
+export const parseActiveTronNetworks = (
+	env: EnvSnapshot,
+	report: ProvidersReport,
+): readonly TronActiveNetworkConfig[] => {
+	const provider = report.providers.find(
+		(entry) => entry.adapterId === TRON_PROVIDER_ID,
+	);
+	if (provider === undefined || provider.status !== "active") return [];
+	const active: TronActiveNetworkConfig[] = [];
+	for (const networkReport of provider.networks) {
+		if (networkReport.state !== "active") continue;
+		const network = TRON_NETWORKS.find((item) => item.id === networkReport.id);
+		if (network === undefined) continue;
+		const vars = tronNetworkVariables(network.slug);
+		const config = tronConfig(
+			env,
+			network,
+			networkReport,
+			canonicalTronAddress(env[vars.address] ?? ""),
+		);
+		if (config !== null) active.push(config);
+	}
+	return active;
+};
+
+export const parseWatchOnlyTronNetworks = (
+	env: EnvSnapshot,
+	report: ProvidersReport,
+	pins: Readonly<Record<string, string>> | undefined,
+): readonly TronActiveNetworkConfig[] => {
+	if (pins === undefined) return [];
+	const provider = report.providers.find(
+		(entry) => entry.adapterId === TRON_PROVIDER_ID,
+	);
+	if (provider === undefined) return [];
+	const watchOnly: TronActiveNetworkConfig[] = [];
+	for (const networkReport of provider.networks) {
+		if (
+			networkReport.state !== "account_pending" ||
+			!networkReport.reasons.some(
+				(reason) => reason.kind === "receiving_account_changed",
+			)
+		) {
+			continue;
+		}
+		const network = TRON_NETWORKS.find((item) => item.id === networkReport.id);
+		if (network === undefined) continue;
+		const pinKey = providerNetworkPinKey(TRON_PROVIDER_ID, network.id);
+		const rawPin = Object.hasOwn(pins, pinKey)
+			? pins[pinKey]
+			: Object.hasOwn(pins, network.id)
+				? pins[network.id]
+				: undefined;
+		if (rawPin === undefined) continue;
+		const config = tronConfig(
+			env,
+			network,
+			networkReport,
+			canonicalTronAddress(rawPin),
+		);
+		if (config !== null) watchOnly.push(config);
+	}
+	return watchOnly;
 };
