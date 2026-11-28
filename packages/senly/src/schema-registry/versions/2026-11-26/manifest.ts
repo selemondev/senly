@@ -9,5 +9,6 @@ export default defineTableVersionManifest({
 		"provider_network_health",
 		"refund_parties",
 		"vat_bad_debt_reliefs",
+		"x402_payments",
 	],
 });
