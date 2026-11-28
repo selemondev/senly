@@ -32,7 +32,11 @@ import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import type { CheckoutSessionResponse } from "@/core/schemas";
-import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import {
+	MAX_CHECKOUT_SESSION_LINE_ITEMS,
+	priceCreateSchema,
+	productCreateRequestSchema,
+} from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -336,20 +340,22 @@ describe.skipIf(skip !== null)(
 			expect(replay.id).toBe(first.id);
 		});
 
-		test("a session with 150 line items keeps all of them on retrieve", async () => {
+		test(`a session with ${MAX_CHECKOUT_SESSION_LINE_ITEMS} line items keeps all of them on retrieve`, async () => {
 			const customer = await seedCustomer();
-			const prices = await seedPrices(150);
+			const prices = await seedPrices(MAX_CHECKOUT_SESSION_LINE_ITEMS);
 			const created = await create(
 				bodyFor(
 					customer.id,
 					prices.map((price) => price.id),
 				),
 			);
-			expect(created.line_items).toHaveLength(150);
+			expect(created.line_items).toHaveLength(MAX_CHECKOUT_SESSION_LINE_ITEMS);
 			const retrieved = (await call(retrieveCheckoutSession(rateLimiters), {
 				params: { id: created.id },
 			})) as CheckoutSessionResponse;
-			expect(retrieved.line_items).toHaveLength(150);
+			expect(retrieved.line_items).toHaveLength(
+				MAX_CHECKOUT_SESSION_LINE_ITEMS,
+			);
 		});
 
 		test("a list page returns every line item of every session", async () => {
