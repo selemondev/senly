@@ -18,6 +18,13 @@ import {
 	SOLANA_PROVIDER_ID,
 	type SolanaFamilyInput,
 } from "./solana";
+import {
+	createTronAdapter,
+	createTronTwin,
+	parseActiveTronNetworks,
+	parseWatchOnlyTronNetworks,
+	TRON_PROVIDER_ID,
+} from "./tron";
 
 const SOLANA_TOKEN_PEER = "@solana-program/token";
 
@@ -83,9 +90,16 @@ export {
 	findEvmNetworkById,
 	findEvmNetworkBySlug,
 	findSolanaNetworkById,
+	findTronNetworkById,
+	normalizeTronNetworkId,
 	SOLANA_NETWORKS,
 	SOLANA_TX_ID_PATTERN,
+	STABLECOIN_SYMBOLS,
 	checkSolanaRegistryRow,
+	checkTronRegistryRow,
+	TRON_NETWORKS,
+	TRON_TX_ID_PATTERN,
+	tronHexNetworkId,
 	STABLECOIN_ASSET_MAX,
 	STABLECOIN_ASSET_MIN,
 	STABLECOIN_ASSET_STEP,
@@ -105,6 +119,8 @@ export {
 	EVM_NETWORK_EVIDENCE,
 	SOLANA_ASSET_EVIDENCE,
 	SOLANA_NETWORK_EVIDENCE,
+	TRON_ASSET_EVIDENCE,
+	TRON_NETWORK_EVIDENCE,
 	REGISTRY_CHECKED_DATE,
 	TETHER_USDT_ADDRESSES_SOURCE,
 	type RegistryPin,
@@ -220,6 +236,27 @@ export const createConfiguredStablecoinAdapters = async (input: {
 		twins.push(solanaTwin);
 	}
 
+	const tronReport = input.report.providers.find(
+		(provider) => provider.adapterId === TRON_PROVIDER_ID,
+	);
+	const tronTwin = createTronTwin();
+	wording.push(tronTwin);
+	const tronWatchOnly = hasChangedAccount(tronReport);
+	if (tronReport && (tronReport.status === "active" || tronWatchOnly)) {
+		const networks = parseActiveTronNetworks(input.env, input.report);
+		if (networks.length > 0) live.push(createTronAdapter({ networks }));
+		const watched = parseWatchOnlyTronNetworks(
+			input.env,
+			input.report,
+			input.pins,
+		);
+		if (watched.length > 0) {
+			watchOnly.push(createTronAdapter({ networks: watched, watchOnly: true }));
+		}
+	} else if (input.includeTwins) {
+		twins.push(tronTwin);
+	}
+
 	return { live, watchOnly, twins, wording };
 };
 
@@ -233,6 +270,12 @@ export const createStablecoinAdapterForCheck = async (input: {
 	) => Promise<LoadedPeerModule | null>;
 	readonly fetchFn?: SolanaFamilyInput["fetchFn"];
 }): Promise<PaymentProviderAdapter | null> => {
+	if (input.adapterId === TRON_PROVIDER_ID) {
+		const networks = parseActiveTronNetworks(input.env, input.report);
+		return networks.length === 0
+			? null
+			: createTronAdapter({ networks, fetchFn: input.fetchFn });
+	}
 	if (input.adapterId === SOLANA_PROVIDER_ID) {
 		const solanaReport = input.report.providers.find(
 			(provider) => provider.adapterId === SOLANA_PROVIDER_ID,

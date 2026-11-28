@@ -315,6 +315,25 @@ Solana mainnet (`solana`) is active once `SENLY_SOLANA_ADDRESS` and `SENLY_SOLAN
 
 `solana_devnet` is blocked on a live instance with `test_network_on_live_instance`.
 
+## Tron variables
+
+Tron mainnet (`tron`) is active once `SENLY_TRON_ADDRESS` and `SENLY_TRON_API_KEY` are set. It needs no package. Tron Nile (`tron_nile`) uses the same names with `_NILE_`. Tron accepts USDT only.
+
+| Variable                     | Secret | Meaning                                                                                                                                                                                                                      |
+| ---------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SENLY_TRON_ADDRESS`         | No     | The base58 address (starts with `T`) that receives payments.                                                                                                                                                                 |
+| `SENLY_TRON_API_KEY`         | Yes    | Your TronGrid API key. Senly sends it as `TRON-PRO-API-KEY`.                                                                                                                                                                 |
+| `SENLY_TRON_API_URL`         | Yes    | Optional HTTP API base URL. The default is `https://api.trongrid.io`.                                                                                                                                                        |
+| `SENLY_TRON_VERIFY_URL`      | Yes    | Optional second HTTP API base URL that confirms each payment. It must differ from the API URL and serve TronGrid's `/v1` routes, such as `/v1/contracts/{address}/events`. Hosts like publicnode return 404 on those routes. |
+| `SENLY_TRON_ASSETS`          | No     | `USDT`. When set, it must not be empty. `USDC` is refused because it is not issued on Tron.                                                                                                                                  |
+| `SENLY_TRON_NILE_ADDRESS`    | No     | The Nile wallet address.                                                                                                                                                                                                     |
+| `SENLY_TRON_NILE_API_KEY`    | Yes    | Your TronGrid API key for Nile.                                                                                                                                                                                              |
+| `SENLY_TRON_NILE_API_URL`    | Yes    | Optional Nile HTTP API base URL. The default is `https://nile.trongrid.io`.                                                                                                                                                  |
+| `SENLY_TRON_NILE_VERIFY_URL` | Yes    | Optional second Nile HTTP API base URL.                                                                                                                                                                                      |
+| `SENLY_TRON_NILE_ASSETS`     | No     | `USDT`. When set, it must not be empty.                                                                                                                                                                                      |
+
+The Nile USDT token is a test token. Tether does not issue it. `tron_nile` is blocked on a live instance with `test_network_on_live_instance`.
+
 ## Encrypted values
 
 `createSenly` stops at startup with `SenlyEnvEncryptedError` (code `SENLY_ENV_ENCRYPTED`) when a variable it reads still holds dotenvx ciphertext or an unresolved secret reference. The message names the variable and never prints the value.
