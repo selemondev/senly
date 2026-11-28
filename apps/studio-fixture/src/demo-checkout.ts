@@ -152,7 +152,11 @@ const escapeHtml = (value: string): string =>
 		.replaceAll(">", "&gt;")
 		.replaceAll('"', "&quot;");
 
-const renderDemoHtml = (scenarios: readonly DemoCheckoutScenario[]): string => {
+const renderDemoHtml = (
+	scenarios: readonly DemoCheckoutScenario[],
+	checkoutURL: string,
+	basePath: string,
+): string => {
 	const cards = scenarios
 		.map((scenario) => {
 			const rows = scenario.methodLabels
@@ -165,6 +169,7 @@ const renderDemoHtml = (scenarios: readonly DemoCheckoutScenario[]): string => {
 	<h2>${escapeHtml(scenario.title)}</h2>
 	<p>Session: <code>${escapeHtml(scenario.publicToken)}</code> (${escapeHtml(scenario.currency)})</p>
 	<ul class="senly-checkout__methods">${rows}</ul>
+	<a href="${escapeHtml(`${checkoutURL}/react?${new URLSearchParams({ apiURL: basePath, token: scenario.publicToken })}`)}">Pay in Checkout</a>
 </section>`;
 		})
 		.join("\n");
@@ -204,8 +209,13 @@ export const createDemoCheckoutHandler = (input: {
 	readonly billing: DemoBillingSurface;
 	readonly basePath?: string;
 	readonly seededPrices?: SeededDemoPrices;
+	readonly checkoutURL?: string;
 }): ((request: Request) => Promise<Response>) => {
 	const basePath = (input.basePath ?? "/api/billing").replace(/\/+$/, "");
+	const checkoutURL = (input.checkoutURL ?? "http://127.0.0.1:4310").replace(
+		/\/+$/,
+		"",
+	);
 	let pricesPromise: Promise<SeededDemoPrices> | null = input.seededPrices
 		? Promise.resolve(input.seededPrices)
 		: null;
@@ -288,7 +298,7 @@ export const createDemoCheckoutHandler = (input: {
 			if (url.pathname === "/demo/checkout/sessions") {
 				return Response.json({ scenarios });
 			}
-			return new Response(renderDemoHtml(scenarios), {
+			return new Response(renderDemoHtml(scenarios, checkoutURL, basePath), {
 				status: 200,
 				headers: {
 					"content-type": "text/html; charset=utf-8",
@@ -355,14 +365,17 @@ if (import.meta.main) {
 		},
 		checkoutSessions: {
 			create: async (input) => {
-				const created = await senly.checkout.sessions.create({
-					mode: shared.CheckoutSessionMode.PAYMENT,
-					customer_email: input.customer_email,
-					customer_name: input.customer_name,
-					line_items: [...input.line_items],
-					success_url: input.success_url,
-					cancel_url: input.cancel_url,
-				});
+				const created = await senly.checkout.sessions.create(
+					{
+						mode: shared.CheckoutSessionMode.PAYMENT,
+						customer_email: input.customer_email,
+						customer_name: input.customer_name,
+						line_items: [...input.line_items],
+						success_url: input.success_url,
+						cancel_url: input.cancel_url,
+					},
+					{ idempotencyKey: crypto.randomUUID() },
+				);
 				return {
 					id: created.id,
 					public_token: created.public_token ?? null,
@@ -373,7 +386,10 @@ if (import.meta.main) {
 		},
 		handler: (request) => senly.handler(request),
 	};
-	const handler = createDemoCheckoutHandler({ billing });
+	const handler = createDemoCheckoutHandler({
+		billing,
+		checkoutURL: process.env.SENLY_CHECKOUT_FIXTURE_URL,
+	});
 	const server = createServer(async (req, res) => {
 		try {
 			const host = req.headers.host ?? `127.0.0.1:${port}`;

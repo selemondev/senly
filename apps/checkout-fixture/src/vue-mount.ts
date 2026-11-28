@@ -1,10 +1,14 @@
-import type { CheckoutClient } from "@senly/billing-core";
+import type {
+	CheckoutClient,
+	StablecoinFamilyClient,
+} from "@senly/billing-core";
 import { Checkout } from "@senly/vue";
 import { createApp, h } from "vue";
 
 export function mountVueCheckout(
 	target: HTMLElement,
 	client: CheckoutClient,
+	wallets: readonly StablecoinFamilyClient[],
 ): () => void {
 	const app = createApp({
 		render() {
@@ -20,6 +24,7 @@ export function mountVueCheckout(
 					maximumFractionDigits: 0,
 				},
 				locales: "en-KE",
+				wallets,
 			});
 		},
 	});

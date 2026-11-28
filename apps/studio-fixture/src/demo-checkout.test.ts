@@ -117,6 +117,9 @@ describe("studio-fixture /demo/checkout", () => {
 		expect(html).toContain(">Stablecoins<");
 		expect(html).toContain(">Stablecoins (USD)<");
 		expect(html).toContain(">Mobile money (KES)<");
+		expect(html).toContain(
+			'<a href="http://127.0.0.1:4310/react?apiURL=%2Fapi%2Fbilling&amp;token=cs_pub_demo_1">Pay in Checkout</a>',
+		);
 
 		const jsonResponse = await handler(
 			new Request("http://127.0.0.1:3000/demo/checkout/sessions"),

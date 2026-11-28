@@ -21,6 +21,19 @@ bun run demo   # serve /demo/checkout and /api/billing/* on http://127.0.0.1:300
 
 `/demo/checkout` seeds two demo prices — a USD-only price (reaching the `Stablecoins` row) and a KES price with a USD `currency_options` entry (reaching the `Stablecoins (USD)` row).
 
+Each scenario links to "Pay in Checkout", which opens `@senly/react` Checkout from
+`apps/checkout-fixture` (`bun run dev` there, port 4310) with browser wallets and
+WalletConnect. The checkout fixture proxies `/api/billing` to this server
+(`SENLY_DEMO_API_ORIGIN`, default `http://127.0.0.1:3000`). WalletConnect shows only
+when this server has `SENLY_WALLETCONNECT_PROJECT_ID`. `SENLY_CHECKOUT_FIXTURE_URL`
+moves the link to another Checkout host.
+
+`src/wallet-e2e.ts` runs this server for the Checkout wallet e2e: it creates its own
+database `senly_wallet_e2e_<pid>` and Redis database 11, starts anvil on the local EVM
+chain with test USDC, and serves the checkout fixture on port 4311. It drops the database
+and stops anvil when it exits. Run it with `bun run up` first, then from
+`apps/checkout-fixture`: `npx e2e run --config e2e.server.config.ts`.
+
 Then, from the **repo root**:
 
 ```bash
