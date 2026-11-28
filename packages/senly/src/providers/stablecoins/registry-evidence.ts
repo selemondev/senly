@@ -11,6 +11,58 @@ export const CIRCLE_USDC_ADDRESSES_SOURCE =
 export const TETHER_USDT_ADDRESSES_SOURCE =
 	"https://tether.to/en/supported-protocols";
 
+export const SOLANA_CLUSTERS_SOURCE =
+	"https://solana.com/docs/references/clusters";
+
+export interface SolanaNetworkPin extends RegistryPin {
+	readonly genesisHash: string;
+	readonly genesisHashSource: string;
+	readonly request_budget: {
+		readonly requestsPerSecond: number;
+		readonly burst: number;
+	};
+}
+
+export const SOLANA_NETWORK_EVIDENCE = {
+	"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": {
+		source: SOLANA_CLUSTERS_SOURCE,
+		checked: REGISTRY_CHECKED_DATE,
+		genesisHash: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+		genesisHashSource:
+			"getGenesisHash JSON-RPC result from https://api.mainnet-beta.solana.com",
+		request_budget: { requestsPerSecond: 4, burst: 40 },
+	},
+	"solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1": {
+		source: SOLANA_CLUSTERS_SOURCE,
+		checked: REGISTRY_CHECKED_DATE,
+		genesisHash: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+		genesisHashSource:
+			"getGenesisHash JSON-RPC result from https://api.devnet.solana.com",
+		request_budget: { requestsPerSecond: 4, burst: 40 },
+	},
+} as const satisfies Readonly<Record<string, SolanaNetworkPin>>;
+
+export const SOLANA_ASSET_EVIDENCE = {
+	"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": {
+		USDC: {
+			source: CIRCLE_USDC_ADDRESSES_SOURCE,
+			checked: REGISTRY_CHECKED_DATE,
+		},
+		USDT: {
+			source: TETHER_USDT_ADDRESSES_SOURCE,
+			checked: REGISTRY_CHECKED_DATE,
+		},
+	},
+	"solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1": {
+		USDC: {
+			source: CIRCLE_USDC_ADDRESSES_SOURCE,
+			checked: REGISTRY_CHECKED_DATE,
+		},
+	},
+} as const satisfies Readonly<
+	Record<string, Readonly<Record<string, RegistryPin>>>
+>;
+
 export const EVM_NETWORK_EVIDENCE = {
 	ethereum: {
 		source: "https://ethereum.org/en/developers/docs/networks/",
@@ -158,4 +210,24 @@ export const evmAssetEvidence = (
 	return Object.prototype.hasOwnProperty.call(bySymbol, symbol)
 		? bySymbol[symbol]
 		: undefined;
+};
+
+export const solanaNetworkEvidence = (
+	networkId: string,
+): SolanaNetworkPin | undefined =>
+	Object.hasOwn(SOLANA_NETWORK_EVIDENCE, networkId)
+		? // SAFETY: Object.hasOwn verified networkId is a key of SOLANA_NETWORK_EVIDENCE.
+			SOLANA_NETWORK_EVIDENCE[networkId as keyof typeof SOLANA_NETWORK_EVIDENCE]
+		: undefined;
+
+export const solanaAssetEvidence = (
+	networkId: string,
+	symbol: "USDC" | "USDT",
+): RegistryPin | undefined => {
+	if (!Object.hasOwn(SOLANA_ASSET_EVIDENCE, networkId)) return undefined;
+	// SAFETY: Object.hasOwn verified networkId is a key of SOLANA_ASSET_EVIDENCE.
+	const bySymbol = SOLANA_ASSET_EVIDENCE[
+		networkId as keyof typeof SOLANA_ASSET_EVIDENCE
+	] as Readonly<Record<string, RegistryPin>>;
+	return Object.hasOwn(bySymbol, symbol) ? bySymbol[symbol] : undefined;
 };

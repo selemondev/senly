@@ -1009,6 +1009,8 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 			payment_uri_verified: false as const,
 			high_value_from: 1_000_000_000n,
 			stall_after_seconds: 180,
+			tx_id_pattern: /^[1-9A-HJ-NP-Za-km-z]{64,88}$/,
+			faucets: [],
 			window: {
 				expiresAfterMs: 900_000,
 				minExpiresAfterMs: 300_000,

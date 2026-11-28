@@ -73,12 +73,25 @@ const EVM_INIT_KEYS: readonly EnvKey[] = [
 	{ key: "SENLY_BASE_RPC_URLS", value: "" },
 ];
 
+const SOLANA_INIT_KEYS: readonly EnvKey[] = [
+	{ key: "SENLY_SOLANA_DEVNET_ADDRESS", value: "" },
+	{ key: "SENLY_SOLANA_DEVNET_RPC_URLS", value: "" },
+	{ key: "SENLY_SOLANA_ADDRESS", value: "" },
+	{ key: "SENLY_SOLANA_RPC_URLS", value: "" },
+];
+
+const FIXED_INIT_KEYS: ReadonlyMap<string, readonly EnvKey[]> = new Map([
+	["evm", EVM_INIT_KEYS],
+	["solana", SOLANA_INIT_KEYS],
+]);
+
 export const providerBlocks = (): EnvBlock[] =>
 	describeProviders().map((provider) => {
-		if (provider.key === "evm") {
+		const fixed = FIXED_INIT_KEYS.get(provider.key);
+		if (fixed !== undefined) {
 			return {
 				title: provider.name,
-				keys: EVM_INIT_KEYS.map((entry) => ({ ...entry })),
+				keys: fixed.map((entry) => ({ ...entry })),
 			};
 		}
 		const keys: EnvKey[] = [];

@@ -133,4 +133,20 @@ describe("appendEnv with provider blocks", () => {
 		expect(rendered).not.toMatch(/^SENLY_EVM_LOCAL_/m);
 		expect(rendered).not.toMatch(/^SENLY_BASE_/m);
 	});
+
+	it("includes the Solana block with devnet and mainnet variables commented out", () => {
+		const solanaBlock = providerBlocks().find(
+			(block) => block.title === "Solana",
+		);
+		expect(solanaBlock?.keys.map((entry) => entry.key)).toEqual([
+			"SENLY_SOLANA_DEVNET_ADDRESS",
+			"SENLY_SOLANA_DEVNET_RPC_URLS",
+			"SENLY_SOLANA_ADDRESS",
+			"SENLY_SOLANA_RPC_URLS",
+		]);
+		const rendered = appendEnv("", [], {}, providerBlocks()).content;
+		expect(rendered).toContain("# Solana\n");
+		expect(rendered).toMatch(/^# SENLY_SOLANA_ADDRESS=$/m);
+		expect(rendered).not.toMatch(/^SENLY_SOLANA_/m);
+	});
 });
