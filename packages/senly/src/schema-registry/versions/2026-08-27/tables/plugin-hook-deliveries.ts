@@ -8,7 +8,7 @@ export const pluginHookDeliverySchema = defineTable(
 		pluginId: column.string("plugin_id", { length: 255 }).notNull(),
 		hook: column.string("hook", { length: 64 }).notNull(),
 		status: column
-			.enum("status", ["pending", "completed", "failed"] as const, {
+			.enum("status", ["pending", "failed"] as const, {
 				enumName: "plugin_hook_delivery_status",
 			})
 			.default("pending")

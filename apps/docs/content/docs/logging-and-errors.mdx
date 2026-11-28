@@ -373,12 +373,12 @@ A client reads the body with the `ApiErrorEnvelope` type:
 
 The billing instance writes these records through the same drains as `billing.logger`:
 
-| Action                      | Level   | Written when                                                                                                 |
-| --------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
-| `webhook.endpoint_disabled` | `error` | A `410` response or the failure rule disables a webhook endpoint.                                            |
-| `webhook.secret_unreadable` | `error` | An endpoint's own signing secret no longer opens after `SENLY_WEBHOOK_SECRET` changed.                       |
-| `webhook.secret_unreadable` | `warn`  | A delivery inside a rotation window signs with the current secret only; the previous secret no longer opens. |
-| `retention.purge`           | `info`  | The hourly retention job reports how many payloads, event data entries and delivery rows it removed.         |
+| Action                      | Level   | Written when                                                                                                                  |
+| --------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `webhook.endpoint_disabled` | `error` | A `410` response or the failure rule disables a webhook endpoint.                                                             |
+| `webhook.secret_unreadable` | `error` | An endpoint's own signing secret no longer opens after `SENLY_WEBHOOK_SECRET` changed.                                        |
+| `webhook.secret_unreadable` | `warn`  | A delivery inside a rotation window signs with the current secret only; the previous secret no longer opens.                  |
+| `retention.purge`           | `info`  | The hourly retention job reports how many payloads, event data entries, delivery rows and failed plugin hook rows it removed. |
 
 ## Tracing
 
