@@ -7,6 +7,7 @@ const WALLET_SUBPATHS = [
 	"@senly/billing-core/wallets/evm",
 	"@senly/billing-core/wallets/walletconnect",
 	"@senly/billing-core/wallets/solana",
+	"@senly/billing-core/wallets/tron",
 ];
 
 export default defineConfig({
@@ -26,6 +27,9 @@ export default defineConfig({
 				),
 				"wallets/solana": fileURLToPath(
 					new URL("./src/wallets/solana.ts", import.meta.url),
+				),
+				"wallets/tron": fileURLToPath(
+					new URL("./src/wallets/tron.ts", import.meta.url),
 				),
 			},
 			formats: ["es"],

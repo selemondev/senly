@@ -21,6 +21,7 @@
 		networkName: string;
 		networkLogo: NetworkLogo | null;
 		paymentUriVerified: boolean;
+		feeNote: string | null;
 		qrShown: boolean;
 		amountCard: Snippet;
 		notes: Snippet;
@@ -36,6 +37,7 @@
 		networkName,
 		networkLogo,
 		paymentUriVerified,
+		feeNote,
 		qrShown,
 		amountCard,
 		notes,
@@ -114,7 +116,8 @@
 			/></dd
 		></div
 	></dl
-><p class="senly-checkout__stablecoin-address-block"><AddressText address={attempt.address} /></p
+>{#if feeNote}<p class="senly-checkout__stablecoin-fee">{feeNote}</p>{/if}<p
+	class="senly-checkout__stablecoin-address-block"><AddressText address={attempt.address} /></p
 ><Note tone="warning" text={C.lookAlikeWarning} />{#if attempt.stage === "partially_paid"}<Note
 		tone="info"
 		text={fill(C.remainingNote, { amount, asset })}

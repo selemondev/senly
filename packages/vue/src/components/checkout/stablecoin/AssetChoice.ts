@@ -1,5 +1,4 @@
 import {
-	fill,
 	type NetworkLogo,
 	STABLECOIN_CHECKOUT_DEFAULTS as C,
 	type StablecoinNetworkOption,
@@ -7,6 +6,7 @@ import {
 	stablecoinAssetLogo,
 	stablecoinNetworkColor,
 	stablecoinNetworkLogo,
+	stablecoinFeeNote,
 } from "@senly/billing-core";
 import type { PropType, VNodeChild } from "vue";
 import { defineComponent, h, ref } from "vue";
@@ -132,7 +132,7 @@ export default defineComponent({
 					? h(
 							"p",
 							{ class: "senly-checkout__stablecoin-fee" },
-							fill(C.networkFeeNote, { fee_asset: chosen.feeAsset }),
+							stablecoinFeeNote(chosen, token.value),
 						)
 					: null,
 				props.note,

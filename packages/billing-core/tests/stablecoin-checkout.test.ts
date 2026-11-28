@@ -11,6 +11,8 @@ import {
 	formatCountdown,
 	formatTokenAmount,
 	splitAddress,
+	stablecoinFeeNote,
+	stablecoinSendFeeNote,
 	STABLECOIN_CHECKOUT_DEFAULTS,
 	STABLECOIN_COPY_BANNED_WORDS,
 	STABLECOIN_WALLET_STEP_COPY,
@@ -247,5 +249,22 @@ describe("stablecoin copy audit", () => {
 				time: "14:32",
 			}),
 		).toBe("Amount reserved for 14:32");
+	});
+});
+
+describe("stablecoin fee lines", () => {
+	const tron = { family: "tron", feeAsset: "TRX" };
+	const base = { family: "evm", feeAsset: "ETH" };
+
+	it("explains energy and bandwidth on Tron, on the network row and on the Send step", () => {
+		const line =
+			"Network fee paid in TRX. Sending USDT on Tron uses energy and bandwidth, which cost TRX.";
+		expect(stablecoinFeeNote(tron, "USDT")).toBe(line);
+		expect(stablecoinSendFeeNote(tron, "USDT")).toBe(line);
+	});
+
+	it("keeps the short network-row line and adds no Send step line on other families", () => {
+		expect(stablecoinFeeNote(base, "USDC")).toBe("Network fee paid in ETH.");
+		expect(stablecoinSendFeeNote(base, "USDC")).toBeNull();
 	});
 });

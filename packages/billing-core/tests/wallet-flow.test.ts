@@ -1440,7 +1440,9 @@ describe("wallet flow", () => {
 
 describe("resolveStablecoinFamilies", () => {
 	const evm = simulatedFamilyClient(simulatedConnector({ family: "evm" }));
-	const tron = simulatedFamilyClient(simulatedConnector({ family: "tron" }));
+	const bitcoin = simulatedFamilyClient(
+		simulatedConnector({ family: "bitcoin" }),
+	);
 	const solana = simulatedFamilyClient(
 		simulatedConnector({ family: "solana" }),
 	);
@@ -1460,8 +1462,8 @@ describe("resolveStablecoinFamilies", () => {
 
 	it("gives a family billing-core does not know the manual path only, even with a client", () => {
 		const [resolved] = resolveStablecoinFamilies(
-			[SIMULATED_TRON_NETWORK],
-			[tron],
+			[{ ...SIMULATED_TRON_NETWORK, id: "bitcoin", family: "bitcoin" }],
+			[bitcoin],
 		);
 		expect(resolved).toMatchObject({ client: null, paths: ["manual"] });
 	});
