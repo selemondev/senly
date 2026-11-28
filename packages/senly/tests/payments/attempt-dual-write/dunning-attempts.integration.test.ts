@@ -35,9 +35,10 @@ import type { StkHarness } from "./stk-harness";
 import { AMOUNT, startStkHarness, stkCallbackBody } from "./stk-harness";
 
 const PHONE = "+254722333444";
+const PAYER_IDENTIFIER = "254722333444";
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
-	"dunning retries on Daraja write one payment attempt per new intent on %s",
+	"dunning retries on Daraja write one payment attempt per retry on %s",
 	(engine) => {
 		setDefaultTimeout(60_000);
 		let h: StkHarness;
@@ -147,7 +148,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			);
 		};
 
-		test("each dunning retry creates a new intent with its own failed attempt", async () => {
+		test("each dunning retry opens its own failed attempt on the invoice's one intent", async () => {
 			const { subscriptionId, invoiceId } = await seedPastDueInvoice();
 			await handleInvoiceAutoCharge(
 				h.context,
@@ -208,29 +209,22 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 			expect(perIntent).toEqual([
 				{
-					status: PaymentIntentStatus.FAILED,
-					transaction: "ws_CO_DUN_1",
+					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+					transaction: "ws_CO_DUN_2",
 					attempts: [
 						{
 							status: "FAILED",
 							provider_reference: "ws_CO_DUN_1",
 							dunning_attempt: 1,
-							payer_identifier: PHONE,
-							last_error: perIntent[0]?.last_error,
+							payer_identifier: PAYER_IDENTIFIER,
+							last_error: expect.objectContaining({ provider_code: "1032" }),
 						},
-					],
-					last_error: expect.objectContaining({ provider_code: "1032" }),
-				},
-				{
-					status: PaymentIntentStatus.FAILED,
-					transaction: "ws_CO_DUN_2",
-					attempts: [
 						{
 							status: "FAILED",
 							provider_reference: "ws_CO_DUN_2",
 							dunning_attempt: 2,
-							payer_identifier: PHONE,
-							last_error: perIntent[1]?.last_error,
+							payer_identifier: PAYER_IDENTIFIER,
+							last_error: expect.objectContaining({ provider_code: "1032" }),
 						},
 					],
 					last_error: expect.objectContaining({ provider_code: "1032" }),
