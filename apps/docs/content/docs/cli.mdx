@@ -724,6 +724,7 @@ bunx @senly/cli doctor
 | Endpoint secrets | Every stored endpoint secret opens with `SENLY_WEBHOOK_SECRET`. A current secret that doesn't is a failure: run `rotate_secret` on the endpoint. A previous secret that doesn't is a warning.                               |
 | Instance mode    | The mode stored in the database matches the mode the environment selects. A database used in test mode never takes live payments.                                                                                           |
 | Providers        | Each payment provider is active or names its missing variables, and each active network answers its check. A network that gives no answer is reported as inconclusive, apart from passes and failures.                      |
+| Paybill URLs     | When M-PESA is active, `paybill register-urls` ran for the current short code with the app's current address. It warns when the command never ran or when `baseURL` or `SENLY_URL` changed after it ran.                    |
 | Tunnel           | The tunnel keys are set, when the tunnel is enabled.                                                                                                                                                                        |
 | Routes           | Your running app answers at `/api/billing`. Needs `baseURL` in the billing file or `SENLY_URL`.                                                                                                                             |
 
