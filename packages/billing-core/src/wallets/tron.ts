@@ -275,7 +275,10 @@ function tokenContract(network: WalletNetwork, assetId: string): string {
 	return contract;
 }
 
-function injectedWallet(detail: CustomEvent["detail"]): InjectedWallet | null {
+function injectedWallet(
+	detail: CustomEvent["detail"],
+	id: string,
+): InjectedWallet | null {
 	if (detail === null || detail === undefined) return null;
 	const info: Partial<Tip6963Info> = detail.info ?? {};
 	const provider: Partial<TronLinkProvider> = detail.provider ?? {};
@@ -283,7 +286,7 @@ function injectedWallet(detail: CustomEvent["detail"]): InjectedWallet | null {
 		return null;
 	return {
 		info: {
-			id: info.rdns || info.uuid,
+			id,
 			name: info.name,
 			icon: info.icon || (info.rdns === TRONLINK_ID ? TRONLINK_ICON : null),
 			via: "injected",
@@ -364,7 +367,7 @@ async function walletChain(
 
 /** The Tron wallet entry: TronLink and other TIP-6963 wallets, then `window.tron`, then the TronLink in-app browser's `window.tronLink`, and the TronLink app link. */
 export function tronWallets(): StablecoinFamilyClient {
-	const announced = new Map<string, InjectedWallet>();
+	const announced = new Map<TronLinkProvider, InjectedWallet>();
 	const discoverers = new Set<() => void>();
 	let listening = false;
 	let fallbackOpen = false;
@@ -384,9 +387,12 @@ export function tronWallets(): StablecoinFamilyClient {
 		listening = true;
 		globalThis.addEventListener(ANNOUNCE_EVENT, (event) => {
 			if (!(event instanceof CustomEvent)) return;
-			const wallet = injectedWallet(event.detail);
-			if (wallet === null) return;
-			announced.set(wallet.info.id, wallet);
+			const wallet = injectedWallet(
+				event.detail,
+				`injected-${announced.size + 1}`,
+			);
+			if (wallet === null || announced.has(wallet.provider)) return;
+			announced.set(wallet.provider, wallet);
 			for (const notify of discoverers) notify();
 		});
 	};

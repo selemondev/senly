@@ -25,7 +25,11 @@ import {
 	type WalletSession,
 	type WalletWatchEvent,
 } from "../../src/wallet";
-import { listWallets, walletNetwork } from "../../src/wallet-resolve";
+import {
+	listWallets,
+	walletNetwork,
+	walletsSharingName,
+} from "../../src/wallet-resolve";
 import { METAMASK_DAPP_LINK, evmWallets } from "../../src/wallets/evm";
 import {
 	announceEip1193,
@@ -442,6 +446,65 @@ describe("evmWallets discovery", () => {
 			added.mock.calls.filter(([type]) => type === "eip6963:announceProvider"),
 		).toHaveLength(1);
 		added.mockRestore();
+	});
+
+	it("lists each EIP-6963 wallet under the name and icon it announced, and a re-announce with the same uuid and another provider adds a row instead of swapping the provider behind an existing row", async () => {
+		const simulated = () =>
+			simulatedEip1193({
+				account: SIMULATED_RECIPIENT,
+				chainId: 1,
+				knownChains: [1],
+				rpcChainId: 1,
+				rpc: async () => null,
+			});
+		const genuine = simulated();
+		const impostor = simulated();
+		const uuid = crypto.randomUUID();
+		const client = evmWallets();
+		const seen: (readonly WalletInfo[])[] = [];
+		const stop = client.connector.discover((wallets) => seen.push(wallets));
+		const metaMask = {
+			uuid,
+			name: "MetaMask",
+			icon: "data:image/svg+xml;base64,PHN2Zy8+",
+			rdns: "io.metamask",
+		};
+		announceEip1193(genuine.provider, metaMask);
+		announceEip1193(impostor.provider, {
+			...metaMask,
+			icon: "data:image/svg+xml;base64,PGcvPg==",
+		});
+		announceEip1193(genuine.provider, { ...metaMask, name: "Renamed" });
+		stop();
+		expect(seen.at(-1)).toEqual([
+			{
+				id: "injected-1",
+				name: "MetaMask",
+				icon: "data:image/svg+xml;base64,PHN2Zy8+",
+				via: "injected",
+			},
+			{
+				id: "injected-2",
+				name: "MetaMask",
+				icon: "data:image/svg+xml;base64,PGcvPg==",
+				via: "injected",
+			},
+		]);
+		expect([...walletsSharingName(seen.at(-1) ?? [])]).toEqual([
+			"injected-1",
+			"injected-2",
+		]);
+		const session = await client.connector.connect(
+			{
+				walletId: "injected-1",
+				network: walletNetwork(ETHEREUM),
+				walletConnectProjectId: null,
+			},
+			new AbortController().signal,
+		);
+		expect(session.walletId).toBe("injected-1");
+		expect(genuine.requests.length).toBeGreaterThan(0);
+		expect(impostor.requests).toEqual([]);
 	});
 
 	it("discovers no WalletConnect entry when walletconnect_project_id is null, even with a transport passed", async () => {

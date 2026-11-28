@@ -930,6 +930,7 @@ const RESOLVE_APPROVAL_REASON_TEXT = new Map([
 	["override_screening", "it overrides a failed screening"],
 	["confirm_competing_hints", "it picks one of several hinting attempts"],
 	["transfer_predates_attempt", "the transfer is older than the attempt"],
+	["buyer_claim", "a buyer reported this transaction"],
 	["high_value", "the amount is at or above the asset's high-value limit"],
 ]);
 
@@ -1588,9 +1589,12 @@ export const resolveReceipt = async (
 		const because = pending.data.reasons
 			.map((reason) => RESOLVE_APPROVAL_REASON_TEXT.get(reason) ?? reason)
 			.join(", and ");
+		const approver = pending.data.reasons.includes("buyer_claim")
+			? "Only another operator can approve it."
+			: "The receipt does not change until another operator approves it, or you approve it yourself after 24 hours.";
 		throw new StudioDomainError(
 			"operator_approval_pending",
-			`Stored as operator approval ${pending.data.id} because ${because}. The receipt does not change until another operator approves it, or you approve it yourself after 24 hours.`,
+			`Stored as operator approval ${pending.data.id} because ${because}. ${approver}`,
 		);
 	}
 	return detailOf(receiptId);

@@ -47,6 +47,7 @@ import {
 	operatorApprovalReasons,
 	operatorWriterOf,
 	requestOperatorApproval,
+	resolutionCarriesBuyerClaim,
 } from "@/core/payments/operator-controls";
 import { paymentLineOptionsFor } from "@/core/payments/payment-line";
 import { reassignPaymentReceiptCredit as reassignReceiptCredit } from "@/core/payments/reassign-credit";
@@ -57,6 +58,7 @@ import {
 	registryPayerCanonicalizer,
 } from "@/core/payments/receipt-review";
 import {
+	checkReceiptResolvable,
 	resolvePaymentReceipt as resolveReceipt,
 	resolveReceiptClockId,
 } from "@/core/payments/resolve-payment-receipt";
@@ -994,7 +996,7 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 					summary: "Resolve a payment receipt",
 					tags: ["Payment Receipts"],
 					description:
-						"Resolve an UNMATCHED or NEEDS_REVIEW payment receipt by applying it to an attempt, crediting a customer balance, or ignoring it. Requires an Idempotency-Key header. A retry with the same key and body returns the first response with no second effect. A resolution that sets override_screening, confirm_competing_hints or transfer_predates_attempt, or whose asset amount is at or above the asset's high_value_from, answers 202 with a pending operator approval and changes nothing until POST /operator_approvals/:id/approve runs it.",
+						"Resolve an UNMATCHED or NEEDS_REVIEW payment receipt by applying it to an attempt, crediting a customer balance, or ignoring it. Requires an Idempotency-Key header. A retry with the same key and body returns the first response with no second effect. A resolution that sets override_screening, confirm_competing_hints or transfer_predates_attempt, applies or credits a receipt a buyer reported, applies the receipt to an attempt whose buyer reported a transaction, or whose asset amount is at or above the asset's high_value_from, answers 202 with a pending operator approval and changes nothing until POST /operator_approvals/:id/approve runs it.",
 					parameters: [receiptIdParameter],
 					requestBody: {
 						content: {
@@ -1075,7 +1077,7 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 						},
 						"202": {
 							description:
-								"The resolution sets override_screening, confirm_competing_hints or transfer_predates_attempt, or the receipt's asset amount is at or above the asset's high_value_from, so it is stored as a pending operator approval and the receipt does not change until another operator approves it, or the same operator approves it after 24 hours",
+								"The resolution sets override_screening, confirm_competing_hints or transfer_predates_attempt, resolves a receipt a buyer reported or applies it to an attempt whose buyer reported a transaction, or the receipt's asset amount is at or above the asset's high_value_from, so it is stored as a pending operator approval and the receipt does not change until another operator approves it. The same operator may approve it after 24 hours unless its reasons include buyer_claim, which only another operator can approve.",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": { schema: operatorApprovalOpenApiSchema },
@@ -1223,10 +1225,27 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 						{ status: receiptRow.status },
 					);
 				}
+				const hintingAttempts = await checkReceiptResolvable(
+					ctx.context,
+					receiptRow,
+					{
+						action: body.action,
+						overrideScreening: body.override_screening,
+						confirmCompetingHints: body.confirm_competing_hints,
+					},
+				);
 				const reasons = operatorApprovalReasons({
 					overrideScreening: body.override_screening,
 					confirmCompetingHints: body.confirm_competing_hints,
 					transferPredatesAttempt: body.transfer_predates_attempt,
+					buyerClaim: await resolutionCarriesBuyerClaim(
+						ctx.context.internalAdapter,
+						{
+							action: body.action,
+							paymentAttemptId: body.payment_attempt,
+							hintingAttempts,
+						},
+					),
 					assetAmount: /^\d+$/.test(receiptRow.asset_amount)
 						? BigInt(receiptRow.asset_amount)
 						: null,

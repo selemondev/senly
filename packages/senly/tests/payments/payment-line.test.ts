@@ -253,11 +253,13 @@ describe("paymentLines", () => {
 				text: "M-PESA",
 				amount: { amount: 20_000, currency: "KES" },
 				paidAt: unix("2026-11-01T12:00:00Z"),
+				recipient: null,
 			},
 			{
 				text: "M-PESA SGH7X2K9QZ",
 				amount: { amount: 135_000, currency: "KES" },
 				paidAt: unix("2026-11-02T08:15:00Z"),
+				recipient: null,
 			},
 		]);
 	});
@@ -383,6 +385,72 @@ describe("paymentLines", () => {
 			unrelatedJob,
 		);
 		expect(findIntents).not.toHaveBeenCalled();
+	});
+
+	test("the receipt email names the address a USDC payment on Polygon was sent to", async () => {
+		const recipient = "0x8ba1f109551bD432803012645Ac136ddd64DBA72";
+		const hash = `0x${"ab".repeat(32)}`;
+		const usdcIntent: PaymentIntentResponse = {
+			...paid,
+			amount: 1_035,
+			currency: "USD",
+		};
+		const job: EmailJobData = {
+			type: "invoice.paid",
+			to: "amina@example.test",
+			customer_id: invoice.customer_id,
+			data: {
+				invoice_id: invoice.id,
+				invoice_number: "INV-000042",
+				amount_paid: 1_035,
+				currency: "USD",
+				receipt_link: null,
+			},
+		};
+		const resolved = await resolveEmailJobPaymentLines(
+			{
+				context: {
+					networkDirectory: [
+						{ id: "polygon", name: "Polygon", provider: "EVM" },
+					],
+				},
+				internalAdapter: {
+					findPaymentIntentsByInvoice: async () => [usdcIntent],
+					findLatestPaymentAttempts: async () =>
+						new Map([
+							[
+								usdcIntent.id,
+								partialFake<PaymentAttemptRecord>({
+									status: "SUCCEEDED",
+									provider: "EVM",
+									network: "polygon",
+									raw: { transaction: hash },
+									next_action: {
+										type: "send_transfer",
+										network: "polygon",
+										asset_id:
+											"eip155:137/erc20:0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
+										recipient,
+										amount: "10354213",
+										payment_uri: null,
+										reference: null,
+										expires_at: null,
+									},
+								}),
+							],
+						]),
+				},
+			},
+			job,
+		);
+		const email = buildEmailContent(resolved.type, resolved.data, TIME_ZONE);
+
+		expect(email.text).toContain(
+			`Paid with Polygon ${hash}, sent to ${recipient}.`,
+		);
+		expect(email.html).toContain(
+			`<p>Paid with Polygon ${hash}, sent to ${recipient}.</p>`,
+		);
 	});
 });
 

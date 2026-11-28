@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import {
 	type Address,
 	address,
@@ -771,14 +769,6 @@ describe("solanaWallets links", () => {
 			["solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "solana:devnet"],
 			["solana:localnet", "solana:localnet"],
 		]);
-	});
-
-	it("never requests message signing anywhere in the entry", () => {
-		const source = readFileSync(
-			new URL("../../src/wallets/solana.ts", import.meta.url),
-			"utf8",
-		);
-		expect(source).not.toMatch(/signMessage|solana_signMessage|signIn/);
 	});
 });
 

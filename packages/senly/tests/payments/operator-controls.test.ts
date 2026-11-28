@@ -7,6 +7,7 @@ import {
 } from "@/core/payments/operator-actor";
 import {
 	assetHighValueFrom,
+	attemptCarriesBuyerClaim,
 	operatorApprovalReasons,
 	payerMatchesSender,
 } from "@/core/payments/operator-controls";
@@ -57,6 +58,30 @@ describe("operator approval reasons", () => {
 		expect(
 			operatorApprovalReasons({ assetAmount: 999_999_999n, highValueFrom }),
 		).toEqual([]);
+	});
+
+	it("needs a second operator below 1,000 USDC when the attempt carries a buyer's claim", () => {
+		const claimed = attemptCarriesBuyerClaim({
+			hint_reference: "0xstranger",
+			claimed_payer: SENDER,
+		});
+		expect(claimed).toBe(true);
+		expect(
+			operatorApprovalReasons({
+				buyerClaim: claimed,
+				assetAmount: 7_700_000n,
+				highValueFrom,
+			}),
+		).toEqual(["buyer_claim"]);
+		expect(
+			attemptCarriesBuyerClaim({
+				hint_reference: "0xstranger",
+				claimed_payer: null,
+			}),
+		).toBe(true);
+		expect(
+			attemptCarriesBuyerClaim({ hint_reference: "  ", claimed_payer: "  " }),
+		).toBe(false);
 	});
 
 	it("stores 1,000 USDC as high_value", () => {
