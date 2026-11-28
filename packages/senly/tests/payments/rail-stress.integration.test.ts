@@ -24,7 +24,7 @@ import {
 	confirmMatchedDarajaC2BPayment,
 	recoverPulledC2BTransaction,
 } from "@/core/api/routes/providers/daraja-c2b";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import {
 	currentPromptRound,
@@ -427,6 +427,14 @@ describe.skipIf(skip !== null)(
 			return rows[0]!;
 		};
 
+		const latestAttemptStatus = async (intentId: string) => {
+			const { rows } = await kit.pool.query<{ status: string }>(
+				"select a.status from payment_intents pi join payment_attempts a on a.id = pi.latest_attempt_id where pi.id = $1",
+				[intentId],
+			);
+			return rows[0]?.status;
+		};
+
 		const capturedMinor = async () => {
 			const { rows } = await kit.pool.query<{ total: string | null }>(
 				`select sum(amount)::text as total from ledger_entries
@@ -742,7 +750,7 @@ describe.skipIf(skip !== null)(
 			expect((await intentRow(stk.id)).status).toBe("PROCESSING");
 		});
 
-		test("an STK success callback that Daraja reports as cancelled fails the intent", async () => {
+		test("an STK success callback that Daraja reports as cancelled fails the attempt and reopens the intent", async () => {
 			const customer = await seedCustomer();
 			const invoice = await seedOpenInvoice(customer.id, 7_000);
 			const stk = await seedStkIntent(customer, invoice.id, 7_000);
@@ -754,7 +762,8 @@ describe.skipIf(skip !== null)(
 			);
 			expect(await drainCallbacks()).toBe(2);
 
-			expect((await intentRow(stk.id)).status).toBe("FAILED");
+			expect((await intentRow(stk.id)).status).toBe("REQUIRES_CONFIRMATION");
+			expect(await latestAttemptStatus(stk.id)).toBe("FAILED");
 			expect((await invoiceRow(invoice.id)).status).toBe(InvoiceStatus.OPEN);
 			expect(await capturedMinor()).toBe(0);
 		});
@@ -885,7 +894,10 @@ describe.skipIf(skip !== null)(
 
 			expect((await intentRow(paidStk.id)).status).toBe("SUCCEEDED");
 			expect((await invoiceRow(paid.id)).status).toBe(InvoiceStatus.PAID);
-			expect((await intentRow(failedStk.id)).status).toBe("FAILED");
+			expect((await intentRow(failedStk.id)).status).toBe(
+				"REQUIRES_CONFIRMATION",
+			);
+			expect(await latestAttemptStatus(failedStk.id)).toBe("FAILED");
 			const events = await kit.pool.query<{ type: string }>(
 				"select type from events where object_id in ($1, $2)",
 				[failedStk.id, failed.id],
@@ -1132,7 +1144,8 @@ describe.skipIf(skip !== null)(
 			stkPhone.set(second, stkPhone.get(first) ?? "");
 
 			await deliverStk(stkBody(first, 1032, 20_000, ""));
-			expect((await intentRow(stk.id)).status).toBe("FAILED");
+			expect((await intentRow(stk.id)).status).toBe("REQUIRES_CONFIRMATION");
+			expect(await latestAttemptStatus(stk.id)).toBe("FAILED");
 			const confirmed = await kit.internalAdapter.confirmPaymentIntent(stk.id);
 			expect(confirmed?.status).toBe(PaymentIntentStatus.PROCESSING);
 			const round = currentPromptRound(
@@ -1170,7 +1183,7 @@ describe.skipIf(skip !== null)(
 			const paid = await kit.internalAdapter.findPaymentIntentById(stk.id);
 			const paidAttempt = (
 				await kit.internalAdapter.findLatestPaymentAttempts([stk.id])
-			).get(stk.id);
+			).get(addPrefix("payment_intents", stk.id));
 			expect({
 				status: paid?.status,
 				reference: paidAttempt?.provider_reference ?? null,
@@ -1352,7 +1365,7 @@ describe.skipIf(skip !== null)(
 				expect(
 					stkReceiptNumber(
 						(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
-							stk.id,
+							addPrefix("payment_intents", stk.id),
 						)!,
 					),
 				).toBe("QKSTK00041");
@@ -1414,7 +1427,11 @@ describe.skipIf(skip !== null)(
 				paidReceiptStored: true,
 				pulledAgoMs: 0,
 				pullOutcome: "unmatched",
-				events: ["payment_receipt.unmatched", "payment_receipt.linked"],
+				events: [
+					"payment_receipt.unmatched",
+					"payment_receipt.settled",
+					"payment_receipt.linked",
+				],
 			},
 			{
 				order:
@@ -1423,7 +1440,7 @@ describe.skipIf(skip !== null)(
 				paidReceiptStored: false,
 				pulledAgoMs: 0,
 				pullOutcome: "recovered",
-				events: [],
+				events: ["payment_receipt.settled"],
 			},
 			{
 				order:
@@ -1432,7 +1449,7 @@ describe.skipIf(skip !== null)(
 				paidReceiptStored: true,
 				pulledAgoMs: 5 * 60_000,
 				pullOutcome: "recovered",
-				events: [],
+				events: ["payment_receipt.settled"],
 			},
 		])(
 			"a duplicate charge's receipt $order is linked to the duplicate charge",
@@ -1459,7 +1476,7 @@ describe.skipIf(skip !== null)(
 				expect(
 					stkReceiptNumber(
 						(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
-							stk.id,
+							addPrefix("payment_intents", stk.id),
 						)!,
 					),
 				).toBe(paidReceiptStored ? "QKSTK00051" : null);
@@ -2265,7 +2282,7 @@ describe.skipIf(skip !== null)(
 						payment_intent_id: intent.id,
 					});
 				} else {
-					expect(["FAILED", "CANCELED"]).toContain(row.status);
+					expect(["REQUIRES_CONFIRMATION", "CANCELED"]).toContain(row.status);
 					expect(groups.get(intent.id)).toBeUndefined();
 					expect(invoice.status).toBe(InvoiceStatus.OPEN);
 				}
@@ -2513,7 +2530,7 @@ describe.skipIf(skip !== null)(
 			expect(
 				stkReceiptNumber(
 					(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
-						stk.id,
+						addPrefix("payment_intents", stk.id),
 					)!,
 				),
 			).toBe("QKPULLED01");

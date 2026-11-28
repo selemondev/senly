@@ -20,7 +20,7 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	currentPromptRound,
 	readAttemptRound,
@@ -432,7 +432,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			});
 			const receiptOf = async (id: string) =>
 				stkReceiptNumber(
-					(await kit.internalAdapter.findLatestPaymentAttempts([id])).get(id)!,
+					(await kit.internalAdapter.findLatestPaymentAttempts([id])).get(
+						addPrefix("payment_intents", id),
+					)!,
 				);
 			expect(
 				await receiptOf(intentId),
@@ -517,7 +519,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			const pendingReceipt = stkReceiptNumber(
 				(await kit.internalAdapter.findLatestPaymentAttempts([intentId])).get(
-					intentId,
+					addPrefix("payment_intents", intentId),
 				)!,
 			);
 			await deliverStatusResult(
@@ -528,7 +530,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			);
 			const confirmedAttempt = (
 				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
-			).get(intentId);
+			).get(addPrefix("payment_intents", intentId));
 
 			expect({
 				answered,
@@ -637,7 +639,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				);
 				const after = (
 					await kit.internalAdapter.findLatestPaymentAttempts([intentId])
-				).get(intentId);
+				).get(addPrefix("payment_intents", intentId));
 
 				expect(outcome.matched).toBe(false);
 				expect(stkReceiptNumber(after!)).toBeNull();
@@ -654,7 +656,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const settled = await kit.internalAdapter.findPaymentIntentById(intentId);
 			const settledAttempt = (
 				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
-			).get(intentId);
+			).get(addPrefix("payment_intents", intentId));
 
 			expect(settled?.status).toBe(PaymentIntentStatus.SUCCEEDED);
 			expect(stkReceiptNumber(settledAttempt!)).toBeNull();
@@ -694,7 +696,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			);
 			const after = (
 				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
-			).get(intentId);
+			).get(addPrefix("payment_intents", intentId));
 
 			expect(stkReceiptNumber(after!)).toBeNull();
 		});
@@ -772,7 +774,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const settled = await kit.internalAdapter.findPaymentIntentById(intentId);
 			const settledAttempt = (
 				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
-			).get(intentId);
+			).get(addPrefix("payment_intents", intentId));
 			const { rows: events } = await kit.pool.query<{ type: string }>(
 				"select type from events where type = 'payment_intent.succeeded'",
 			);
@@ -792,7 +794,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			);
 			const verified = (
 				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
-			).get(intentId);
+			).get(addPrefix("payment_intents", intentId));
 			expect(stkReceiptNumber(verified!)).toBe(receipt);
 		});
 
@@ -833,7 +835,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			);
 			const after = (
 				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
-			).get(intentId);
+			).get(addPrefix("payment_intents", intentId));
 
 			expect(issuedQueries[0]).toBe(receipt);
 			expect(stkReceiptNumber(after!)).toBe(receipt);
@@ -855,7 +857,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			}
 			const after = (
 				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
-			).get(intentId);
+			).get(addPrefix("payment_intents", intentId));
 
 			expect(delays).toEqual([
 				5 * 60_000,
