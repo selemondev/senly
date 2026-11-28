@@ -3,42 +3,23 @@ import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import {
 	CollectionMethod,
 	Currency,
-	EmailDeliveryStatus,
 	Price,
 	Product,
-	SubscriptionStatus,
 	TestClockStatus,
 } from "@senly/shared";
 import { Redis } from "ioredis";
-import {
-	afterAll,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	vi,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
-import { createDarajaClient } from "@/core/providers/daraja/client";
 import { enqueueTestClockAdvance } from "@/core/queue/queues/jobs";
 import { resetRedis } from "@/core/redis";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
-import { tunnelEventsToken } from "@/core/security";
-import {
-	runTestClockAdvance,
-	type TestClockAdvanceDeps,
-} from "@/core/test-clocks";
-import { TEST_CLOCK_CUSTOMER_LIMIT } from "@/core/test-clocks/limits";
-import type { PaymentContext, TestClockResponse } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import type { InternalQueues } from "@/core/types/queues.interface";
-import { DEFAULT_VERSION, type ApiVersion } from "@/core/utils/version";
+import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -53,10 +34,6 @@ import {
 const unavailable = integrationUnavailableReason() ?? redisUnavailableReason();
 const BASE_URL = "http://localhost:3000";
 const START = new Date("2030-01-01T00:00:00Z");
-const FEB_1 = new Date("2030-02-01T00:00:00Z");
-const FEB_3 = new Date("2030-02-03T00:00:00Z");
-const MAR_1 = new Date("2030-03-01T00:00:00Z");
-const JAN_11 = new Date("2030-01-11T00:00:00Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const ENV_OVERRIDES = {
@@ -71,14 +48,13 @@ const ENV_OVERRIDES = {
 } satisfies Record<string, string | undefined>;
 
 describe.skipIf(unavailable !== null)(
-	"held trial-ending email on a test clock (real PostgreSQL + Redis + workers)",
+	"trial-ending email on a test clock (real PostgreSQL + Redis + workers)",
 	() => {
 		const savedEnv: Record<string, string | undefined> = {};
 		let database: TestDatabase;
 		let redis: TestRedis;
 		let client: Redis;
 		let senly: Payment<SenlyOptions>;
-		let context: PaymentContext;
 		let queues: InternalQueues;
 		const sent: Readonly<SendParams>[] = [];
 
@@ -99,10 +75,11 @@ describe.skipIf(unavailable !== null)(
 			await client.connect();
 			resetRedis();
 			senly = createSenly<SenlyOptions>({
-				appName: "held-email-test",
+				appName: "clock-email-test",
 				subscriptions: { upcomingRenewalDays: false },
 				baseURL: BASE_URL,
 				version: DEFAULT_VERSION,
+				billingTimeZone: "Africa/Nairobi",
 				database: () => database.adapter,
 				redis: ioRedisAdapter({ client }),
 				testClocks: true,
@@ -114,7 +91,7 @@ describe.skipIf(unavailable !== null)(
 					},
 				},
 			});
-			context = await senly.$context;
+			await senly.$context;
 			queues = (await senly.$queues)!;
 		}, 120_000);
 
@@ -133,19 +110,19 @@ describe.skipIf(unavailable !== null)(
 		const seedTrial = async () => {
 			const internalAdapter = database.internalAdapter;
 			const clock = await internalAdapter.createTestClock({
-				name: "held-email",
+				name: "trial-email",
 				frozen_time: START,
 			});
 			const product = await internalAdapter.createProduct(
 				productCreateRequestSchema.parse({
-					name: "Held email plan",
+					name: "Pro",
 					type: Product.SERVICE,
 				}),
 			);
 			const price = await internalAdapter.createPrice(
 				priceCreateSchema.parse({
 					product_id: product.id,
-					unit_amount: 25_000,
+					unit_amount: 150_000,
 					currency: Currency.KES,
 					type: Price.RECURRING,
 					billing_interval: "MONTH",
@@ -153,7 +130,7 @@ describe.skipIf(unavailable !== null)(
 				}),
 			);
 			const customer = await internalAdapter.createCustomer({
-				email: "trial-holder@example.com",
+				email: "wanjiru@example.com",
 				first_name: "Wanjiru",
 				phone_number: "+254708000077",
 				test_clock_id: clock.id,
@@ -180,18 +157,8 @@ describe.skipIf(unavailable !== null)(
 				  where id = $1`,
 				[stripPrefix(subscription.id), START, trialEnd],
 			);
-			return { clock, customer, subscription, trialEnd };
+			return { clock };
 		};
-
-		const heldEmails = async (clockId: string) =>
-			(
-				await context.internalAdapter.listEmailDeliveries(
-					10,
-					undefined,
-					undefined,
-					{ test_clock_id: stripPrefix(clockId) },
-				)
-			).data;
 
 		const advanceTo = async (clockId: string, to: Date) => {
 			const advancing = await database.internalAdapter.transitionTestClock(
@@ -216,41 +183,27 @@ describe.skipIf(unavailable !== null)(
 			);
 		};
 
-		it("lists a held trial-ending email once the clock passes the reminder", async () => {
-			const { clock, customer, trialEnd } = await seedTrial();
-			const beforeReminder = new Date(START.getTime() + 2 * DAY_MS);
-			const reminderDay = new Date(START.getTime() + 8 * DAY_MS);
+		it("sends the trial-ending email through the email adapter with the simulated trial end", async () => {
+			const { clock } = await seedTrial();
 
-			await advanceTo(clock.id, beforeReminder);
-			expect(await heldEmails(clock.id)).toEqual([]);
+			await advanceTo(clock.id, new Date(START.getTime() + 2 * DAY_MS));
+			expect(sent).toEqual([]);
 
-			const settled = await advanceTo(clock.id, reminderDay);
+			const settled = await advanceTo(
+				clock.id,
+				new Date(START.getTime() + 8 * DAY_MS),
+			);
 			expect(settled.status).toBe("READY");
-			const held = await vi.waitFor(
-				async () => {
-					const rows = await heldEmails(clock.id);
-					if (rows.length === 0) throw new Error("no held email yet");
-					return rows;
+			await vi.waitFor(
+				() => {
+					if (sent.length === 0) throw new Error("no email sent yet");
 				},
 				{ timeout: 30_000, interval: 100 },
 			);
 
-			expect(held).toHaveLength(1);
-			expect(held[0]).toMatchObject({
-				type: "subscription.trial_ending",
-				status: EmailDeliveryStatus.HELD,
-				recipient: "trial-holder@example.com",
-				customer_id: customer.id,
-				test_clock_id: clock.id,
-				data: expect.objectContaining({ trial_end: trialEnd.getTime() / 1000 }),
-			});
-			expect(held[0]?.clock_time).toBeGreaterThanOrEqual(
-				(START.getTime() + 7 * DAY_MS) / 1000,
-			);
-			expect(held[0]?.clock_time).toBeLessThanOrEqual(
-				reminderDay.getTime() / 1000,
-			);
-			expect(sent).toEqual([]);
+			expect(sent).toHaveLength(1);
+			expect(sent[0]?.to).toBe("wanjiru@example.com");
+			expect(sent[0]?.text).toContain("The trial ends on 11 January 2030.");
 		}, 180_000);
 	},
 );

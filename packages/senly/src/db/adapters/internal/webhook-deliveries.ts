@@ -11,7 +11,6 @@ import {
 	SUBSCRIPTION_STATUS_EVENT_TYPES,
 } from "@/core/db/adapters/internal/adapter-statuses";
 import {
-	emailDeliveryResponse,
 	pluginHookDeliveryRecord,
 	subscriptionStatusOfEventData,
 	webhookDeliveryEnvelope,
@@ -34,8 +33,6 @@ type WebhookDeliveriesMethodKeys =
 	| "findWebhookDeliveriesByEvent"
 	| "forEachPendingWebhookDeliveryPage"
 	| "findStaleProcessingWebhookDeliveries"
-	| "createEmailDelivery"
-	| "listEmailDeliveries"
 	| "createPluginHookDeliveries"
 	| "claimPluginHookDelivery"
 	| "settlePluginHookDelivery"
@@ -190,36 +187,6 @@ export const createWebhookDeliveriesMethods = (
 				},
 			);
 			return results.map(webhookDeliveryResponse);
-		},
-
-		createEmailDelivery: async (input) => {
-			const result = await create("email_deliveries", {
-				...input,
-				created_at: createTimestampPair().created_at,
-			});
-			return emailDeliveryResponse(result, ctx.options.runningPaymentMode);
-		},
-
-		listEmailDeliveries: async (limit, startingAfter, endingBefore, where) => {
-			const filters: Where[] = [];
-			if (where?.customer_id)
-				filters.push({ field: "customer_id", value: where.customer_id });
-			if (where?.test_clock_id)
-				filters.push({ field: "test_clock_id", value: where.test_clock_id });
-			if (where?.type) filters.push({ field: "type", value: where.type });
-			if (where?.status) filters.push({ field: "status", value: where.status });
-			const { rows, hasMore } = await cursorPage("email_deliveries", filters, {
-				limit,
-				startingAfter,
-				endingBefore,
-			});
-			return {
-				object: "list" as const,
-				data: rows.map((row) =>
-					emailDeliveryResponse(row, ctx.options.runningPaymentMode),
-				),
-				has_more: hasMore,
-			};
 		},
 
 		createPluginHookDeliveries: async (eventId, entries) => {

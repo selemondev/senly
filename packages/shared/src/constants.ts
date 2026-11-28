@@ -350,12 +350,6 @@ export enum ProviderCallbackOutcome {
 	INTERIM_RESULT = "interim_result",
 }
 
-export enum EmailDeliveryStatus {
-	SENT = "sent",
-	FAILED = "failed",
-	HELD = "held",
-}
-
 export enum PluginHookDeliveryStatus {
 	PENDING = "pending",
 	COMPLETED = "completed",

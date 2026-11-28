@@ -43,13 +43,8 @@ import {
 import { PROVIDER_CALL_SETTINGS } from "@/core/circuit-breaker/provider-call-policy";
 import { now, realClock } from "@/core/context/clock";
 import { CREDIT_NOTE_REASON_LABEL } from "@/core/credit-notes/labels";
-import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { applyEmailBrand, escapeHtml } from "@/core/emails/brand";
-import {
-	recordEmailDelivery,
-	recordHeldEmail,
-} from "@/core/emails/delivery-log";
 import {
 	EmailWriterOutputError,
 	writeEmailContent,
@@ -2333,44 +2328,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							default:
 								return failUnknownJob(job, token, job.data);
 						}
-						const { type, to, data, customer_id } = job.data;
-						const customer = await getAdapterOperations(adapter).findOne(
-							"customers",
-							[{ field: "id", value: stripPrefix(customer_id) }],
-						);
-						if (customer?.test_clock_id) {
-							const testClockId = addPrefix(
-								"test_clocks",
-								customer.test_clock_id,
-							);
-							const clockTime =
-								job.data.clock_time ??
-								(await deps.internalAdapter.findTestClockById(testClockId))
-									?.frozen_time;
-							if (clockTime !== undefined) {
-								await recordHeldEmail(
-									deps.internalAdapter,
-									deps.context.logger,
-									{
-										customerId: customer_id,
-										type,
-										recipient: to,
-										testClockId,
-										data,
-										clockTime: new Date(clockTime * 1000),
-									},
-								);
-							}
-							return null;
-						}
-						const recordFailure = (message: string) =>
-							recordEmailDelivery(deps.internalAdapter, deps.context.logger, {
-								customerId: customer_id,
-								type,
-								recipient: to,
-								provider: emailAdapter.provider,
-								outcome: { sent: false, error: message },
-							});
 						try {
 							const timeZone = await dueDateTimeZone(job.data);
 							const resolvedJob = await resolveEmailJobPaymentLines(
@@ -2390,28 +2347,15 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								),
 								emailAdapter.brand,
 							);
-							const result = await sendEmailOnce(
+							return await sendEmailOnce(
 								{
 									redis: deps.context.options.redis,
 									logger: deps.context.logger,
 									jobId: job.id,
 								},
-								() => emailAdapter.send({ to, subject, html, text }),
+								() =>
+									emailAdapter.send({ to: job.data.to, subject, html, text }),
 							);
-							if (result) {
-								await recordEmailDelivery(
-									deps.internalAdapter,
-									deps.context.logger,
-									{
-										customerId: customer_id,
-										type,
-										recipient: to,
-										provider: result.provider,
-										outcome: { sent: true, providerMessageId: result.id },
-									},
-								);
-							}
-							return result;
 						} catch (error) {
 							const message =
 								error instanceof Error ? error.message : String(error);
@@ -2419,13 +2363,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								error instanceof EmailWriterOutputError ||
 								isUnrecoverableError(error) ||
 								(error instanceof EmailDeliveryError && !error.retryable);
-							if (permanent) {
-								await recordFailure(message);
-								throw unrecoverableError(message);
-							}
-							if (job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) {
-								await recordFailure(message);
-							}
+							if (permanent) throw unrecoverableError(message);
 							throw error;
 						}
 					},

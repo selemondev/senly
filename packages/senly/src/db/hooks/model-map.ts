@@ -31,8 +31,6 @@ import type {
 	DbCheckoutSessionLineItemInsert,
 	DbCreditNote,
 	DbCreditNoteInsert,
-	DbEmailDelivery,
-	DbEmailDeliveryInsert,
 	DbPluginHookDelivery,
 	DbPluginHookDeliveryInsert,
 	DbLimitUsageChange,
@@ -345,11 +343,6 @@ export type ModelMap = {
 		select: DbCreditNote;
 		insert: DbCreditNoteInsert;
 		update: DefaultUpdate<DbCreditNoteInsert>;
-	};
-	email_deliveries: {
-		select: DbEmailDelivery;
-		insert: DbEmailDeliveryInsert;
-		update: DefaultUpdate<DbEmailDeliveryInsert>;
 	};
 	plugin_hook_deliveries: {
 		select: DbPluginHookDelivery;
