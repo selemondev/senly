@@ -4,7 +4,6 @@
 
 import { sql } from "drizzle-orm";
 import {
-	bigint,
 	boolean,
 	check,
 	foreignKey,
@@ -30,7 +29,6 @@ export const agentAuthorizationPolicySchema: any = pgTable(
 		agentIdentityId: uuid("agent_identity_id").notNull(),
 		name: varchar("name", { length: 255 }).notNull(),
 		active: boolean("active").notNull().default(true),
-		maxAmount: bigint("max_amount", { mode: "number" }).notNull(),
 		allowedProviders: jsonb("allowed_providers").notNull(),
 		requiredApprovals: integer("required_approvals").notNull().default(1),
 		approvalWindowMinutes: integer("approval_window_minutes")
@@ -63,10 +61,6 @@ export const agentAuthorizationPolicySchema: any = pgTable(
 			table.createdAt,
 		),
 		index("agent_authorization_policies_active_idx").on(table.active),
-		check(
-			"agent_authorization_policies_max_amount_check",
-			sql.raw('"max_amount" > 0'),
-		),
 		check(
 			"agent_auth_policies_required_approvals_check",
 			sql.raw('"required_approvals" > 0'),

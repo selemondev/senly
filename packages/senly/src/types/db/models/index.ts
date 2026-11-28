@@ -25,7 +25,6 @@ export type BaseModelNames =
 	| "webhook_deliveries"
 	| "checkout_sessions"
 	| "checkout_session_line_items"
-	| "session_events"
 	| "payment_intents"
 	| "transactions"
 	| "audit_logs";

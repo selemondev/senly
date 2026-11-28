@@ -290,7 +290,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				id: ids.policy,
 				agent_identity_id: ids.identity,
 				name: "Up to KES 1,500",
-				max_amount: 150_000,
 				allowed_providers: JSON.stringify(["DARAJA"]),
 			});
 			await db.insert("agent_quotes", {

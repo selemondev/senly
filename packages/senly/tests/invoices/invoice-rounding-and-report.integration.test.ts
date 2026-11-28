@@ -218,7 +218,7 @@ describeLive(
 				"2030-01-01T00:00:00Z",
 			);
 			const [sequence] = await app.rows<{ last_value: number | string }>(
-				"select s.last_value from invoice_number_sequences s where s.prefix = ?",
+				"select s.last_value from sequences s where s.scope = 'invoice_number' and s.key = ?",
 				["INV-"],
 			);
 			const stkBefore = stkAmounts.length;

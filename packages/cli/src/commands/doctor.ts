@@ -82,7 +82,8 @@ import { defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
 import {
 	pendingSteps,
-	retiringTables,
+	type Retiring,
+	retiringOf,
 	UndeclaredStepTablesError,
 } from "../migrations/run-steps";
 import { readMigrationState } from "../migrations/state";
@@ -2548,19 +2549,20 @@ const checkDatabase = async (
 	);
 
 	let live: LiveSchema;
-	let retiring: string[];
+	let retiring: Retiring;
 	try {
 		({ live, retiring } = await within(
 			database.withConnection(async (query) => ({
 				live: await introspect({ dialect: database.dialect, query }),
-				retiring: await retiringTables({
+				retiring: await retiringOf({
 					query,
 					dialect: database.dialect,
 					steps: MIGRATION_STEPS,
 					schemaTables: declaredTables(config),
 					rerun: cli("migrate"),
 				}).catch((error: Error) => {
-					if (error instanceof UndeclaredStepTablesError) return [];
+					if (error instanceof UndeclaredStepTablesError)
+						return { retiring: [], retiringColumns: [] };
 					throw error;
 				}),
 			})),
@@ -2660,7 +2662,7 @@ const checkDatabase = async (
 			schema: config.instance.$schema,
 			live,
 			dialect: database.dialect,
-			retiring,
+			...retiring,
 		});
 		if (plan.upToDate) {
 			return {

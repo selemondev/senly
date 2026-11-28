@@ -45,7 +45,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				id: customerId,
 				email: `receiving-accounts-${customerId}@example.com`,
 				first_name: "Payer",
-				balance: 0,
 				created_at: before,
 				updated_at: before,
 			});

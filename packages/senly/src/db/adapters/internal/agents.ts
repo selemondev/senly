@@ -165,7 +165,6 @@ export const createAgentsMethods = (
 					agent_identity_id: stripPrefix(policy.agent_identity_id),
 					name: policy.name,
 					active: policy.active ?? true,
-					max_amount: sortedLimits[0]!.max_amount,
 					allowed_providers: policy.allowed_providers ?? ["DARAJA"],
 					required_approvals: policy.required_approvals ?? 1,
 					approval_window_minutes: policy.approval_window_minutes ?? 1440,
@@ -213,12 +212,10 @@ export const createAgentsMethods = (
 				const sortedLimits = limits
 					? [...limits].sort((a, b) => a.currency.localeCompare(b.currency))
 					: undefined;
-				const patch: typeof rest & { max_amount?: number } = { ...rest };
-				if (sortedLimits) patch.max_amount = sortedLimits[0]!.max_amount;
 				const result = await update(
 					"agent_authorization_policies",
 					[{ field: "id", value: policyId }],
-					patch,
+					rest,
 				);
 				if (!result)
 					throw new Error(`Agent authorization policy ${policyId} not found`);

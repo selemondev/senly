@@ -33,7 +33,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				id: customerId,
 				email: `payer-phones-${customerId}@example.com`,
 				first_name: "Payer",
-				balance: 0,
 				created_at: at,
 				updated_at: at,
 			});
