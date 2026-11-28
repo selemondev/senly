@@ -376,10 +376,11 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 );
 
 const PREVIEW_KEY = "__senlyProviderLedgerPreview";
+const PREVIEW_ENGINES = (["postgres:16", "mysql:8.4"] as const).filter(
+	(engine) => MIGRATED_ENGINES.includes(engine),
+);
 
-describe
-	.skipIf(integrationUnavailableReason() !== null)
-	.each(["postgres:16", "mysql:8.4"] as const)(
+describe.skipIf(integrationUnavailableReason() !== null).each(PREVIEW_ENGINES)(
 	"previewing the provider ledger accounts step on %s",
 	(engine) => {
 		useNpxRunner();

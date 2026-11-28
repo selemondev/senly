@@ -10,7 +10,12 @@ import { createConnection, createPool } from "mysql2/promise";
 
 import { ensureSharedServer, isDockerAvailable } from "./docker-container";
 
-export const MYSQL_IMAGE = "mysql:9.7";
+const PINNED_MYSQL_VERSION = process.env.SENLY_TEST_MYSQL_VERSION;
+
+export const MYSQL_IMAGE = `mysql:${PINNED_MYSQL_VERSION ?? "9.7"}`;
+
+export const isTestedMysqlImage = (image: string): boolean =>
+	PINNED_MYSQL_VERSION === undefined || image === MYSQL_IMAGE;
 
 const READY_TIMEOUT_MS = 180_000;
 const READY_POLL_MS = 750;

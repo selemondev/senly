@@ -21,18 +21,17 @@ import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 
-import { createMySQLHarness } from "./mysql-harness";
+import { createMySQLHarness, isTestedMysqlImage } from "./mysql-harness";
 import { partialFake } from "./partial-fake";
 import { createTestDatabase } from "./pg-harness";
 
-export const MIGRATED_ENGINES = [
-	"postgres:16",
-	"mysql:8.0",
-	"mysql:8.4",
-	"mysql:9.7",
-] as const;
+const ENGINES = ["postgres:16", "mysql:8.0", "mysql:8.4", "mysql:9.7"] as const;
 
-export type MigratedEngine = (typeof MIGRATED_ENGINES)[number];
+export type MigratedEngine = (typeof ENGINES)[number];
+
+export const MIGRATED_ENGINES: readonly MigratedEngine[] = ENGINES.filter(
+	(engine) => engine === "postgres:16" || isTestedMysqlImage(engine),
+);
 
 export type Refusal = {
 	kind: "unique" | "check" | "foreign_key" | "guard" | "other";
