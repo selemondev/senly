@@ -329,6 +329,11 @@ export const pluginHookDeliveryStatus = pgEnum("plugin_hook_delivery_status", [
 	"failed",
 ]);
 
+export const portalSessionKind = pgEnum("portal_session_kind", [
+	"billing",
+	"benefits",
+]);
+
 export const paymentAttemptFlow = pgEnum("payment_attempt_flow", [
 	"PUSH_PROMPT",
 	"PAYER_TRANSFER",

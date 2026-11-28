@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { signBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
+import { signCustomerPortalToken } from "@/core/customer-portal/session-token";
 import { deriveInstanceKey } from "@/core/security/instance-key";
 import {
 	createTestClockApp,
@@ -131,10 +132,13 @@ describe.skipIf(unavailable !== null)(
 		it("an expired session answers 401 BENEFIT_PORTAL_SESSION_EXPIRED", async () => {
 			const buyer = await customer();
 			const expiresAt = new Date(Date.now() - 60_000);
-			const row = await app.context.internalAdapter.createBenefitPortalSession({
-				customer_id: buyer.id,
-				expires_at: expiresAt,
-			});
+			const row = await app.context.internalAdapter.createPortalSession(
+				"benefits",
+				{
+					customer_id: buyer.id,
+					expires_at: expiresAt,
+				},
+			);
 			const token = signBenefitPortalToken(
 				{ sessionId: row.id, expiresAt: row.expires_at },
 				app.context.secret,
@@ -212,6 +216,76 @@ describe.skipIf(unavailable !== null)(
 			expect([created.status, created.json.error.code]).toEqual([
 				404,
 				"CUSTOMER_NOT_FOUND",
+			]);
+		}, 120_000);
+
+		it("a benefits session does not open the customer portal and a customer portal session does not open the benefits page", async () => {
+			const buyer = await customer();
+			const benefits = await sessionFor(buyer.id);
+			const billing = await app.request<Session>(
+				"POST",
+				"/customer_portal/sessions",
+				{ customer_id: buyer.id },
+			);
+			expect(billing.status, JSON.stringify(billing.json)).toBe(201);
+			expect(billing.json.id).toMatch(/^cps_/);
+
+			const benefitsAsBilling = signCustomerPortalToken(
+				{
+					sessionId: benefits.id,
+					customerId: buyer.id,
+					expiresAt: benefits.expires_at,
+				},
+				app.context.secret,
+			);
+			const billingAsBenefits = signBenefitPortalToken(
+				{ sessionId: billing.json.id, expiresAt: billing.json.expires_at },
+				app.context.secret,
+			);
+			const customerPortal = await app.request<ErrorBody>(
+				"GET",
+				`/customer_portal/${benefitsAsBilling}`,
+			);
+			const benefitsPortal = await portal(billingAsBenefits);
+
+			expect([customerPortal.status, customerPortal.json.error.code]).toEqual([
+				404,
+				"CUSTOMER_PORTAL_SESSION_NOT_FOUND",
+			]);
+			expect([benefitsPortal.status, benefitsPortal.json.error.code]).toEqual([
+				404,
+				"BENEFIT_PORTAL_NOT_FOUND",
+			]);
+			expect(
+				await app.context.internalAdapter.findPortalSessionById(
+					"billing",
+					benefits.id.replace(/^bps_/, "cps_"),
+				),
+			).toBeNull();
+			expect(
+				(await portal(benefits.token)).status,
+				"the benefits link itself still opens",
+			).toBe(200);
+		}, 120_000);
+
+		it("revoking every customer portal session leaves the customer's benefits links working", async () => {
+			const buyer = await customer();
+			const benefits = await sessionFor(buyer.id);
+			await app.request("POST", "/customer_portal/sessions", {
+				customer_id: buyer.id,
+			});
+
+			const revoked = await app.request<{ revoked: number }>(
+				"POST",
+				"/customer_portal/sessions/revoke_all",
+				{ customer_id: buyer.id },
+			);
+			const opened = await portal(benefits.token);
+
+			expect([revoked.status, revoked.json.revoked]).toEqual([200, 1]);
+			expect([opened.status, opened.json.customer?.id]).toEqual([
+				200,
+				buyer.id,
 			]);
 		}, 120_000);
 	},
