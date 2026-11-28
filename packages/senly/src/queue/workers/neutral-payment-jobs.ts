@@ -889,6 +889,7 @@ const applyBalanceThenRecordInvoiceFailure = async (
 						),
 					);
 				} catch (error) {
+					if (!(error instanceof ApiError)) throw error;
 					applyFailure = { error };
 				}
 				const attempt = attempts.find((row) => row.id === input.attemptId);
