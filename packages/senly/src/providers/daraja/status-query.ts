@@ -72,6 +72,7 @@ export const restoreC2BConfirmation = (
 export type IssuedTransactionStatusQuery = {
 	original_conversation_id: string | null;
 	c2b_confirmation?: ProtectedC2BConfirmation;
+	c2b_receipt?: string;
 	stk_receipt?: { callback: PaymentCallbackJobData };
 };
 
@@ -86,6 +87,7 @@ export const issueTransactionStatusQuery = async (
 	options: {
 		signal: AbortSignal;
 		c2bConfirmation?: ProtectedC2BConfirmation;
+		c2bReceipt?: string;
 		stkReceipt?: { callback: PaymentCallbackJobData };
 	},
 ): Promise<TransactionStatusQueryResponse> => {
@@ -104,6 +106,7 @@ export const issueTransactionStatusQuery = async (
 			...(options?.c2bConfirmation
 				? { c2b_confirmation: options.c2bConfirmation }
 				: {}),
+			c2b_receipt: options.c2bReceipt,
 			...(options?.stkReceipt ? { stk_receipt: options.stkReceipt } : {}),
 		},
 		ISSUED_QUERY_TTL_MS,
