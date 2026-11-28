@@ -16,6 +16,10 @@ import {
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
+import {
+	AWAITING_RECEIPT_SINCE,
+	sumRefundAmountHeld,
+} from "@/core/payments/refund-reversal-claim";
 import { DarajaProviderError } from "@/core/providers/daraja/client";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleRefundInitiation } from "@/core/queue/workers/worker";
@@ -186,6 +190,53 @@ describe.skipIf(skip !== null)(
 					refund_id: refundId,
 				},
 			});
+		});
+
+		test("fails a refund whose send job was lost once its receipt wait passes 48 hours, and leaves a sent reversal alone", async () => {
+			const waitedSince = Date.now() - 49 * 60 * 60_000;
+			const lostId = await staleProcessingRefund({
+				awaiting_receipt: true,
+				[AWAITING_RECEIPT_SINCE]: waitedSince,
+			});
+			const sentId = await staleProcessingRefund({
+				awaiting_receipt: true,
+				[AWAITING_RECEIPT_SINCE]: waitedSince,
+			});
+			await database.pool.query(
+				"update refunds set send_status = 'answered', sent_at = now() where id = $1",
+				[stripPrefix(sentId)],
+			);
+
+			const first = await runSweep();
+			const second = await runSweep();
+
+			const lost = await database.internalAdapter.findRefundById(lostId);
+			const sent = await database.internalAdapter.findRefundById(sentId);
+			const failedEvents = await database.pool.query<{ count: string }>(
+				"select count(*) as count from events where type = 'refund.failed' and object_id in ($1, $2)",
+				[lostId, stripPrefix(lostId)],
+			);
+			expect({
+				first: first.receiptExpired,
+				second: second.receiptExpired,
+				lostStatus: lost?.status,
+				lostError: lost?.last_error?.code,
+				lostEvents: Number(failedEvents.rows[0]?.count),
+				held: await sumRefundAmountHeld(
+					database.internalAdapter,
+					lost!.payment_intent_id,
+				),
+				sentStatus: sent?.status,
+			}).toEqual({
+				first: 1,
+				second: 0,
+				lostStatus: RefundStatus.FAILED,
+				lostError: "reversal_receipt_not_found",
+				lostEvents: 1,
+				held: 0,
+				sentStatus: RefundStatus.PROCESSING,
+			});
+			expect(await queues.payment.getJob(`refund-send-${lostId}`)).toBeFalsy();
 		});
 
 		test("leaves a waiting receipt lookup that is still queued untouched", async () => {

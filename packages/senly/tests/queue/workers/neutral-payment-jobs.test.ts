@@ -1247,6 +1247,7 @@ describe("neutral payment job handlers", () => {
 		);
 		expect(harness.refunds.get("re_no_receipt")?.provider_metadata).toEqual({
 			awaiting_receipt: true,
+			awaiting_receipt_since_ms: expect.any(Number),
 		});
 	});
 
