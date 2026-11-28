@@ -1,5 +1,7 @@
+import { runInSavepoint } from "@/core/context";
 import type { AdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { isUniqueConstraintViolation } from "@/core/idempotency";
 import type { LedgerFindingResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DbLedgerFinding } from "@/core/types/db/schema/db";
@@ -35,7 +37,7 @@ export const ledgerFindingResponse = (
 export const createLedgerFindingMethods = (
 	deps: LedgerFindingMethodDeps,
 ): Pick<InternalAdapter, LedgerFindingMethodKeys> => {
-	const { create, findAll, findOne, update } = deps.ops;
+	const { create, findAll, update } = deps.ops;
 	const cursorPage = createCursorPager(deps.ops);
 
 	return {
@@ -59,32 +61,57 @@ export const createLedgerFindingMethods = (
 					evidence: finding.evidence,
 					last_seen_at: at,
 				};
-				const existing = open.get(finding.finding_key);
-				if (existing) {
+				const known =
+					open.get(finding.finding_key) ??
+					(
+						await findAll(
+							"ledger_findings",
+							[{ field: "finding_key", value: finding.finding_key }],
+							{ lock: "update" },
+						)
+					)[0];
+				if (known && known.resolved_at === null) {
 					await update(
 						"ledger_findings",
-						[{ field: "id", value: existing.id }],
+						[{ field: "id", value: known.id }],
 						fields,
 					);
 					continue;
 				}
-				const resolved = await findOne("ledger_findings", [
-					{ field: "finding_key", value: finding.finding_key },
-				]);
-				const row = resolved
-					? await update(
-							"ledger_findings",
-							[{ field: "id", value: resolved.id }],
-							{ ...fields, detected_at: at, resolved_at: null },
-						)
-					: await create("ledger_findings", {
+				if (known) {
+					const row = await update(
+						"ledger_findings",
+						[{ field: "id", value: known.id }],
+						{ ...fields, detected_at: at, resolved_at: null },
+					);
+					if (row) detected.push(ledgerFindingResponse(row));
+					continue;
+				}
+				try {
+					const row = await runInSavepoint(() =>
+						create("ledger_findings", {
 							finding_key: finding.finding_key,
 							invariant: finding.invariant,
 							...fields,
 							detected_at: at,
 							resolved_at: null,
-						});
-				if (row) detected.push(ledgerFindingResponse(row));
+						}),
+					);
+					detected.push(ledgerFindingResponse(row));
+				} catch (error) {
+					if (!isUniqueConstraintViolation(error)) throw error;
+					const [raced] = await findAll(
+						"ledger_findings",
+						[{ field: "finding_key", value: finding.finding_key }],
+						{ lock: "update" },
+					);
+					if (!raced) throw error;
+					await update(
+						"ledger_findings",
+						[{ field: "id", value: raced.id }],
+						fields,
+					);
+				}
 			}
 
 			let resolved = 0;

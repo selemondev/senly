@@ -64,6 +64,8 @@ const customerExportOpenApiSchema: BetterCallOpenAPISchema = {
 		refunds: { type: "array", items: { type: "object" } },
 		refund_parties: { type: "array", items: { type: "object" } },
 		payouts: { type: "array", items: { type: "object" } },
+		meter_credits: { type: "array", items: { type: "object" } },
+		limit_usage_counters: { type: "array", items: { type: "object" } },
 	},
 	required: [
 		"object",
@@ -76,6 +78,8 @@ const customerExportOpenApiSchema: BetterCallOpenAPISchema = {
 		"refunds",
 		"refund_parties",
 		"payouts",
+		"meter_credits",
+		"limit_usage_counters",
 	],
 };
 
@@ -187,7 +191,7 @@ export const exportCustomer = (rateLimiter: RateLimiters) =>
 					summary: "Export a customer's data",
 					tags: ["Customers"],
 					description:
-						"Exports the customer record, stored payer identifiers (including full wallet addresses before anonymization or retention removal), transaction IDs, and refund parties. Every export is recorded in the audit log.",
+						"Exports the customer record, stored payer identifiers (including full wallet addresses before anonymization or retention removal), transaction IDs, refund parties, meter credits with their adjustments and remainders, and usage-limit counters with their changes. Every export is recorded in the audit log.",
 					parameters: [
 						{
 							name: "id",
