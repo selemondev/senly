@@ -66,6 +66,7 @@
 		readEnvironment,
 		splitAddress,
 		STABLECOIN_CHECKOUT_DEFAULTS as C,
+		stablecoinSendFeeNote,
 		type StablecoinFamilyClient,
 		stablecoinAssetColor,
 		stablecoinAssetLogo,
@@ -807,6 +808,7 @@
 							{networkLogo}
 							paymentUriVerified={network?.paymentUriVerified === true}
 							qrShown={context.qrShown}
+							feeNote={network ? stablecoinSendFeeNote(network, asset) : null}
 							{amountCard}
 							notes={sendNotes}
 							onShowQr={() => buyer({ type: "SHOW_QR" })}

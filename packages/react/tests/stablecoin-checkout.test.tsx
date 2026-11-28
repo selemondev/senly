@@ -18,6 +18,7 @@ import {
 	SIMULATED_INJECTED_WALLET,
 	SIMULATED_NETWORKS,
 	SIMULATED_RECIPIENT,
+	SIMULATED_TRON_NETWORK,
 	type SimulatedTransport,
 	simulatedConnector,
 	simulatedFamilyClient,
@@ -25,6 +26,7 @@ import {
 	simulatedWalletConnect,
 	SIMULATED_PAIRING_URI,
 } from "@senly/billing-core/test-support";
+import { tronWallets } from "@senly/billing-core/wallets/tron";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -822,6 +824,50 @@ describe("Checkout stablecoin on a phone", () => {
 		expect(host.querySelector('svg[role="img"]')).not.toBeNull();
 	});
 
+	it("lists Open in TronLink on Tron with no WalletConnect row and no send-from-phone row", async () => {
+		const tron: StablecoinNetworkOption = {
+			id: "tron",
+			family: "tron",
+			chainId: "tron:728126428",
+			name: "Tron",
+			feeAsset: "TRX",
+			explorerName: "Tronscan",
+			explorerTxUrl: "https://tronscan.org/#/transaction/{tx}",
+			expectedWaitSeconds: 60,
+			paymentUriVerified: false,
+			assets: [
+				{
+					symbol: "USDT",
+					assetId: "tron:728126428/trc20:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
+					decimals: 6,
+				},
+			],
+			walletConnectProjectId: null,
+		};
+		const transport = simulatedTransport({
+			networks: [tron],
+			attempt: {
+				amount: "10350000",
+				remaining: "10350000",
+				decimals: 6,
+				address: "TAM9XFmGTLWgGNgZw3eXwaXmLqEExLtzFd",
+				paymentUri: null,
+			},
+		});
+		const host = await renderCheckout(transport, { wallets: [tronWallets()] });
+		await press(host, C.continueLabel);
+		await flush(400);
+		expect(title(host)).toBe("Pay 10.350000 USDT");
+		expect(rowNames(host)).toEqual([
+			fill(C.openInWalletName, { wallet: "TronLink" }),
+			C.copyAmountAndAddressLabel,
+			C.payFromAnotherDeviceLabel,
+		]);
+		expect(walletRows(host)[0]!.getAttribute("href")).toMatch(
+			/^tronlinkoutside:\/\/pull\.activity\?param=/,
+		);
+	});
+
 	it("lists an installed wallet first and an on-phone wallet second", async () => {
 		const phantom: WalletInfo = {
 			id: "app.phantom",
@@ -1133,5 +1179,29 @@ describe("Checkout mobile-money client retry, zero-amount, and unmount", () => {
 		deferred.resolve({ nextAction: { type: "approve_on_phone" } });
 		await flush(5000);
 		expect(attempt).not.toHaveBeenCalled();
+	});
+});
+
+describe("Checkout stablecoin fee line on Tron", () => {
+	const LEAVING_STEP =
+		'[aria-hidden="true"], .senly-checkout__stablecoin-body--leaving';
+	it("explains energy and bandwidth on the Tron network row and on the Send step", async () => {
+		const transport = simulatedTransport({
+			networks: [SIMULATED_TRON_NETWORK],
+		});
+		const host = await renderCheckout(transport);
+		const feeLine =
+			"Network fee paid in TRX. Sending USDT on Tron uses energy and bandwidth, which cost TRX.";
+		const feeLines = () =>
+			[...host.querySelectorAll(".senly-checkout__stablecoin-fee")].flatMap(
+				(element) =>
+					element.closest(LEAVING_STEP) === null
+						? [element.textContent?.trim()]
+						: [],
+			);
+		expect(feeLines()).toEqual([feeLine]);
+		await press(host, C.continueLabel);
+		expect(title(host)).toBe("Send 10.354213 USDT");
+		expect(feeLines()).toEqual([feeLine]);
 	});
 });

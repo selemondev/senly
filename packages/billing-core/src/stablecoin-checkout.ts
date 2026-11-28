@@ -1,3 +1,5 @@
+import type { StablecoinNetworkOption } from "./checkout-client";
+import { fill } from "./template";
 import type { WalletStepCopy } from "./wallet";
 
 export const STABLECOIN_WALLET_STEP_COPY: WalletStepCopy = {
@@ -26,6 +28,8 @@ export const STABLECOIN_CHECKOUT_DEFAULTS = {
 	tokenLabel: "Token",
 	networkLabel: "Network",
 	networkFeeNote: "Network fee paid in {fee_asset}.",
+	tronFeeNote:
+		"Network fee paid in {fee_asset}. Sending {asset} on Tron uses energy and bandwidth, which cost {fee_asset}.",
 	continueLabel: "Continue",
 	changeNetworkLabel: "Change token or network",
 	reservingLabel: "Reserving the amount",
@@ -147,6 +151,34 @@ export const STABLECOIN_COPY_BANNED_WORDS = [
 	"relay",
 	"deep link",
 ] as const;
+
+type FeeNoteNetwork = Pick<StablecoinNetworkOption, "family" | "feeAsset">;
+
+/** The fee line for a network row: Tron adds that energy and bandwidth cost the fee asset. */
+export function stablecoinFeeNote(
+	network: FeeNoteNetwork,
+	asset: string,
+): string {
+	return (
+		stablecoinSendFeeNote(network, asset) ??
+		fill(STABLECOIN_CHECKOUT_DEFAULTS.networkFeeNote, {
+			fee_asset: network.feeAsset,
+		})
+	);
+}
+
+/** The fee line the Send step shows, or null for a family whose fee needs no explanation there. */
+export function stablecoinSendFeeNote(
+	network: FeeNoteNetwork,
+	asset: string,
+): string | null {
+	return network.family === "tron"
+		? fill(STABLECOIN_CHECKOUT_DEFAULTS.tronFeeNote, {
+				fee_asset: network.feeAsset,
+				asset,
+			})
+		: null;
+}
 
 /** Formats a base-unit integer string with exactly `decimals` fraction digits and a "." separator in every locale. */
 export function formatTokenAmount(baseUnits: string, decimals: number): string {
