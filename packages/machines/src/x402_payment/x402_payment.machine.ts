@@ -114,7 +114,13 @@ export const x402PaymentMachine = setup({
 			type: "final",
 		},
 		DELIVERY_LOST: {
-			type: "final",
+			on: {
+				SETTLED_UNDELIVERED: {
+					target: "UNDELIVERED",
+					description:
+						"the dropped transfer lands again after a reorg, so the new capture is held as a liability",
+				},
+			},
 		},
 	},
 });

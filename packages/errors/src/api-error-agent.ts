@@ -379,6 +379,26 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Protect the route with a one-off, untiered, tax-free price that has an amount in the payment asset's currency.",
 		"Do not retry; this route's price cannot be paid over x402. Report the request_id to the app's engineers.",
 	),
+	X402_PAYMENT_NOT_FOUND: refusal(
+		"Use the x402_payment id from the x402_payment.undelivered event.",
+		"Do not retry this id; read the x402_payment id from the x402_payment.undelivered event and use it.",
+	),
+	X402_PAYMENT_NOT_UNDELIVERED: refusal(
+		"Keep only a payment whose x402_payment.undelivered event was sent; a delivered payment is already booked as revenue.",
+		"Do not retry; only an UNDELIVERED x402 payment can be kept.",
+	),
+	X402_PAYMENT_ALREADY_KEPT: refusal(
+		"Nothing to do; this payment was already kept and booked as revenue.",
+		"Do not retry; the payment was already kept.",
+	),
+	X402_PAYMENT_REFUNDED: refusal(
+		"Wait for the refund named in the error to fail, or cancel it, then keep the payment.",
+		"Do not retry while the refund named in context.refund_id is pending, processing or succeeded; check it with GET /refunds/:id.",
+	),
+	REFUND_X402_PAYMENT_KEPT: refusal(
+		"Do not refund this payment; the merchant kept it after its response was not delivered.",
+		"Do not retry; a kept x402 payment cannot be refunded.",
+	),
 	IDEMPOTENCY_IN_PROGRESS: {
 		action:
 			"Wait for the first request with this Idempotency-Key to finish before sending it again.",

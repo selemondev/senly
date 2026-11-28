@@ -104,6 +104,7 @@ import {
 	checkRecordedRefundTransfer,
 	recordedRefundRecheckMs,
 } from "@/core/payments/refund-transfer-check";
+import { refuseRefundOfKeptX402Payment } from "@/core/payments/x402/keep";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { findRefundBalanceShortfall } from "@/core/providers/daraja/last-account-balance";
 import {
@@ -463,7 +464,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"A refund is already in flight, M-PESA has not yet confirmed that an earlier refund's reversal failed, the amount exceeds the refundable balance, an M-PESA payment is refunded with no initiator and security credential configured, the last M-PESA account balance that Senly read is lower than the refund amount, the customer balance does not cover a balance-funded refund, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+								"A refund is already in flight, M-PESA has not yet confirmed that an earlier refund's reversal failed, the amount exceeds the refundable balance, an M-PESA payment is refunded with no initiator and security credential configured, the last M-PESA account balance that Senly read is lower than the refund amount, the customer balance does not cover a balance-funded refund, the payment intent pays for a kept x402 payment, or a request with this Idempotency-Key is in progress, expired or lost its lock",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -478,6 +479,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											"REFUND_AMOUNT_EXCEEDS_PAYMENT",
 											"PAYMENT_CAPABILITY_UNSUPPORTED",
 											"REFUND_PROVIDER_BALANCE_INSUFFICIENT",
+											"REFUND_X402_PAYMENT_KEPT",
 										],
 										{
 											context: {
@@ -727,6 +729,10 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 									}
 									await lockCustomer(ctx.context.adapter, intent.customer_id);
 									await ctx.context.internalAdapter.lockPaymentIntent(
+										payment_intent_id,
+									);
+									await refuseRefundOfKeptX402Payment(
+										ctx.context.internalAdapter,
 										payment_intent_id,
 									);
 									const unconfirmedUnderLock = (
@@ -1081,6 +1087,10 @@ const attachRecordedRefundTransfer = async (
 				);
 			}
 			await internalAdapter.lockPaymentIntent(existing.payment_intent_id);
+			await refuseRefundOfKeptX402Payment(
+				internalAdapter,
+				existing.payment_intent_id,
+			);
 			const locked = await internalAdapter.lockRefund(existing.id);
 			if (!locked) {
 				throw new ApiError(
@@ -1263,7 +1273,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"The refund changed status, another refund on the payment intent is in flight, the amount exceeds the refundable balance, the recorded refund waits for approval, or the transfer is attached to another refund",
+								"The refund changed status, another refund on the payment intent is in flight, the amount exceeds the refundable balance, the recorded refund waits for approval, the transfer is attached to another refund, or the payment intent pays for a kept x402 payment",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1273,6 +1283,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 										"REFUND_AMOUNT_EXCEEDS_PAYMENT",
 										"REFUND_AWAITING_APPROVAL",
 										"PAYMENT_RECEIPT_ALREADY_USED",
+										"REFUND_X402_PAYMENT_KEPT",
 									]),
 								},
 							},
@@ -1443,6 +1454,10 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 							);
 						}
 						await ctx.context.internalAdapter.lockPaymentIntent(
+							existing.payment_intent_id,
+						);
+						await refuseRefundOfKeptX402Payment(
+							ctx.context.internalAdapter,
 							existing.payment_intent_id,
 						);
 						const locked = await ctx.context.internalAdapter.lockRefund(id);

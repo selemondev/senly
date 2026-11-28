@@ -29,6 +29,7 @@ import {
 	payoutResponseSchema,
 } from "../payout.schema";
 import { refundResponseSchema } from "../refund.schema";
+import { x402PaymentResponseSchema } from "../x402-payment.schema";
 import { deletedSchema, previousAttributesSchema } from "./shared";
 
 const paymentErrorSchema = z.object({
@@ -164,6 +165,12 @@ export const paymentsEventDataSchemas = {
 	}),
 	[EventsEnum.PAYMENT_RECEIPT_LINKED]: z.object({
 		payment_receipt: paymentReceiptResponseSchema,
+	}),
+	[EventsEnum.X402_PAYMENT_UNDELIVERED]: z.object({
+		x402_payment: x402PaymentResponseSchema,
+	}),
+	[EventsEnum.X402_PAYMENT_DELIVERY_LOST]: z.object({
+		x402_payment: x402PaymentResponseSchema,
 	}),
 	[EventsEnum.PROVIDER_NETWORK_UNHEALTHY]: z.object({
 		provider: z.string(),

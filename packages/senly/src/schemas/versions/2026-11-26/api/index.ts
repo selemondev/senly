@@ -993,3 +993,11 @@ export {
 	creditNoteResponseSchema,
 	creditNoteRetrieveRequestSchema,
 } from "./credit-note.schema";
+export {
+	type X402PaymentKeepRequest,
+	type X402PaymentResponse,
+	x402PaymentKeepRequestSchema,
+	x402PaymentResponseSchema,
+	x402PaymentRetrieveRequestSchema,
+	x402PaymentStatusSchema,
+} from "./x402-payment.schema";
