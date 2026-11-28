@@ -173,7 +173,7 @@ import {
 	scheduleRefundCheckJob,
 	upsertNetworkCheckScheduler,
 } from "../queues/jobs";
-import { applyRefundCheckOutcome } from "./worker";
+import { applyRefundCheckOutcome, type LatePromptCheck } from "./worker";
 
 const ATTEMPT_FAILED_SOURCES = paymentIntentLifecycle.sources({
 	type: "ATTEMPT_FAILED",
@@ -487,6 +487,10 @@ export interface NeutralJobDependencies {
 		provider: string,
 		testClockId: string | null,
 	) => Promise<PaymentProviderAdapter | null>;
+	checkLatePrompt?: (
+		attempt: PaymentAttemptRecord,
+		step: number,
+	) => Promise<LatePromptCheck | null>;
 	verifyReceiptCallback?: (
 		input: {
 			attempt: number;
@@ -1948,6 +1952,35 @@ export const handleAttemptCheck = async (
 						provider_reference: attempt.provider_reference,
 					})
 				: [];
+
+		if (
+			isLateCheck &&
+			storedEvents.length === 0 &&
+			intent?.status === PaymentIntentStatus.SUCCEEDED &&
+			deps.checkLatePrompt
+		) {
+			const step = data.attempt ?? 0;
+			const late = await deps.checkLatePrompt(attempt, step);
+			if (late !== null) {
+				if (late.outcome === "rechecking") {
+					const nextData: AttemptCheckJobData = {
+						attempt_id: attempt.id,
+						attempt: step + 1,
+						network: attempt.network,
+					};
+					await rescheduleActiveOrEnqueue(
+						deps,
+						attemptCheckJobId(attempt.id),
+						{ type: "attempt_check", data: nextData },
+						late.delayMs,
+						async (queues, delay) => {
+							await scheduleAttemptCheckJob(queues, nextData, delay);
+						},
+					);
+				}
+				return { status: late.outcome, attemptId: attempt.id };
+			}
+		}
 		const calls = context.paymentRegistry.callsFor(owner.adapter);
 		const result = await calls.query(
 			{
@@ -3733,7 +3766,7 @@ export const handleRefundSend = async (
 			);
 			if (!asset) return { status: "unsupported" as const };
 
-			const settledReceiptTxId = await resolveSettledReceiptIdForRefund(
+			let settledReceiptTxId = await resolveSettledReceiptIdForRefund(
 				internalAdapter,
 				refund.payment_intent_id,
 				latestAttempt,
@@ -3745,15 +3778,23 @@ export const handleRefundSend = async (
 				.object({ awaiting_receipt: z.boolean().optional() })
 				.safeParse(existingRefundMetadata).data?.awaiting_receipt;
 			if (settledReceiptTxId === null) {
-				if (awaitingReceipt !== true) {
-					await internalAdapter.updateRefund(refund.id, {
-						provider_metadata: {
-							...existingRefundMetadata,
-							awaiting_receipt: true,
-						},
-					});
+				if (awaitingReceipt === true) {
+					return { status: "awaiting_receipt" as const, refundId: refund.id };
 				}
-				return { status: "awaiting_receipt" as const, refundId: refund.id };
+				await internalAdapter.updateRefund(refund.id, {
+					provider_metadata: {
+						...existingRefundMetadata,
+						awaiting_receipt: true,
+					},
+				});
+				settledReceiptTxId = await resolveSettledReceiptIdForRefund(
+					internalAdapter,
+					refund.payment_intent_id,
+					latestAttempt,
+				);
+				if (settledReceiptTxId === null) {
+					return { status: "awaiting_receipt" as const, refundId: refund.id };
+				}
 			}
 
 			const sendTime = now();
@@ -3775,10 +3816,16 @@ export const handleRefundSend = async (
 						type: "SEND",
 					});
 					if (nextStatus === null) return null;
-					await internalAdapter.updateRefund(refund.id, {
+					const { awaiting_receipt: wasAwaitingReceipt, ...lockedMetadata } =
+						rawPayloadSchema.parse(locked.provider_metadata);
+					const sendUpdate: Parameters<InternalAdapter["updateRefund"]>[1] = {
 						send_status: nextStatus,
 						sent_at: sendTime,
-					});
+					};
+					if (wasAwaitingReceipt !== undefined) {
+						sendUpdate.provider_metadata = lockedMetadata;
+					}
+					await internalAdapter.updateRefund(refund.id, sendUpdate);
 					return lockedState;
 				},
 				{ requireTransaction: true },
