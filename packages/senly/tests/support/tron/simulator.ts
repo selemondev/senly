@@ -254,3 +254,5 @@ export const startTronSimulator = async (
 		stop: () => server.stop(true),
 	};
 };
+
+export type TronSimulator = Awaited<ReturnType<typeof startTronSimulator>>;
