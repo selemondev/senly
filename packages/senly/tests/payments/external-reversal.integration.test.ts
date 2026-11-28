@@ -17,6 +17,8 @@ import {
 	setDefaultTimeout,
 } from "vitest";
 
+import { lateCheckoutCreditKey } from "@/core/checkout/late-payment-credit";
+import { creditBalance } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import type { InternalAdapter } from "@/core/types/context";
@@ -146,6 +148,48 @@ describe.skipIf(skip !== null)(
 			expect(reversal.events.map((event) => event.type)).not.toContain(
 				EventsEnum.TRANSACTION_REVERSED,
 			);
+		});
+
+		test("reverses only what a late-payment credit left refundable", async () => {
+			const { intent } = await seedPaidIntent(1000);
+			await creditBalance(
+				kit.internalAdapter,
+				kit.adapter,
+				{
+					customerId: intent.customer_id,
+					type: "ADJUSTMENT",
+					amount: 600,
+					currency: Currency.KES,
+					paymentIntentId: intent.id,
+					idempotencyKey: lateCheckoutCreditKey("expired_checkout", intent.id),
+				},
+				writer,
+			);
+
+			const whole = await recordExternalReversal(
+				kit.internalAdapter,
+				kit.adapter,
+				{
+					paymentIntentId: intent.id,
+					providerReference: "RVS_WHOLE",
+					amount: 1000,
+				},
+				writer,
+			).then(
+				() => null,
+				(error: { errorCode?: string }) => error.errorCode,
+			);
+			const rest = await recordExternalReversal(
+				kit.internalAdapter,
+				kit.adapter,
+				{ paymentIntentId: intent.id, providerReference: "RVS_REST" },
+				writer,
+			);
+
+			expect({ whole, rest: rest.refund.amount }).toEqual({
+				whole: "REFUND_AMOUNT_EXCEEDS_PAYMENT",
+				rest: 400,
+			});
 		});
 	},
 );

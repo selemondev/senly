@@ -385,7 +385,12 @@ describe.skipIf(skip !== null)(
 			const creditable = await creditableOnPayment(
 				kit.internalAdapter,
 				kit.adapter,
-				{ id: intentId, amount: ROWS * 100, invoice_id: invoiceId },
+				{
+					id: intentId,
+					amount: ROWS * 100,
+					currency: Currency.KES,
+					invoice_id: invoiceId,
+				},
 			);
 
 			expect(creditable).toBe(0);

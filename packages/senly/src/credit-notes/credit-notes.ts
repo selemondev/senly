@@ -1,6 +1,6 @@
 import { ApiError } from "@senly/errors";
 import { creditNoteLifecycle } from "@senly/machines/credit_note/credit_note.transition.machine";
-import type { AuditActor } from "@senly/shared";
+import type { AuditActor, Currency } from "@senly/shared";
 import {
 	AuditAction,
 	CreditNoteOutcome,
@@ -14,6 +14,7 @@ import {
 } from "@senly/shared";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { lateCheckoutCreditTotal } from "@/core/checkout/late-payment-credit";
 import { runWithTransaction } from "@/core/context";
 import { now } from "@/core/context/clock";
 import {
@@ -295,7 +296,12 @@ const invoiceCreditRoom = async (
 export const creditableOnPayment = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
-	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
+	paymentIntent: {
+		id: string;
+		amount: number;
+		currency: Currency;
+		invoice_id?: string | null;
+	},
 	excludeRefundId?: string,
 ): Promise<number> => {
 	const refunded = await sumRefundAmountHeld(
@@ -303,9 +309,10 @@ export const creditableOnPayment = async (
 		paymentIntent.id,
 		excludeRefundId,
 	);
+	const credited = await lateCheckoutCreditTotal(adapter, paymentIntent);
 	const onPayment = Math.max(
 		0,
-		computeRefundableAmount(paymentIntent.amount, refunded),
+		computeRefundableAmount(paymentIntent.amount, refunded + credited),
 	);
 	const invoice = paymentIntent.invoice_id
 		? await internalAdapter.findInvoiceById(paymentIntent.invoice_id)
