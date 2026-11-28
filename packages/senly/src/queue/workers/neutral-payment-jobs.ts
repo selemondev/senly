@@ -855,7 +855,7 @@ export const voidLapsedX402Payment = async (
 	deps: NeutralJobDependencies,
 	adapter: PaymentProviderAdapter,
 	attempt: PaymentAttemptRecord,
-): Promise<"voided" | "kept" | "unavailable"> => {
+): Promise<"voided" | "kept" | "used_unreceipted" | "unavailable"> => {
 	const payment = await deps.internalAdapter.findX402PaymentByAttempt(
 		attempt.id,
 	);
@@ -909,7 +909,23 @@ export const voidLapsedX402Payment = async (
 		});
 		return "unavailable";
 	}
-	if (used) return "kept";
+	if (used) {
+		deps.context.logger.warn(
+			"x402 authorization was used on chain but Senly holds no receipt for its transfer",
+			{
+				domain: "payment",
+				action: "x402.authorization_used_without_receipt",
+				outcome: "degraded",
+				details: {
+					x402_payment_id: payment.id,
+					payment_intent_id: payment.payment_intent_id,
+					network: payment.network,
+					facilitator_transaction: payment.facilitator_transaction,
+				},
+			},
+		);
+		return "used_unreceipted";
+	}
 	const voided = await voidX402Payment(
 		{
 			...deps.context,

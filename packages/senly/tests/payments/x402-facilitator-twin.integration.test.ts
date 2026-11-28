@@ -377,7 +377,7 @@ describe.skipIf(unavailable !== null)(
 			);
 		};
 
-		const sweepLapsed = (jobContext: PaymentContext = context) =>
+		const sweepLapsed = (jobContext: PaymentContext = context, limit = 100) =>
 			runWithClock(
 				{ now: () => new Date(Date.now() + 3_600_000), testClockId: null },
 				() =>
@@ -389,21 +389,31 @@ describe.skipIf(unavailable !== null)(
 							queues: app.context.internalQueues,
 							apiVersion: DEFAULT_VERSION,
 						},
-						100,
+						limit,
 					),
 			);
 
-		const unreadableRegistry = () => {
+		const unreadableRegistry = (reads = { count: 0 }) => {
 			const evm = registry.adapter("EVM");
 			return new ProviderRegistry().register({
 				...evm,
 				authorization: {
 					...evm.authorization!,
 					used: async () => {
+						reads.count += 1;
 						throw new Error("every RPC source failed");
 					},
 				},
 			});
+		};
+
+		const lapsedPayment = async () => {
+			const { nonce, row } = await unsettledPayment();
+			expect(
+				await expireAttempt(row.attempt_id, { validityPassed: false }),
+			).toMatchObject({ status: "expired" });
+			await recordedLongAgo(row.attempt_id);
+			return { nonce, row };
 		};
 
 		const paymentState = async (row: {
@@ -1161,7 +1171,15 @@ describe.skipIf(unavailable !== null)(
 			expect(await twin.broadcastHeld()).toHaveLength(1);
 			await recordedLongAgo(row!.attempt_id);
 
-			await sweepLapsed();
+			const swept = await sweepLapsed();
+			expect(swept.used_unreceipted).toBeGreaterThanOrEqual(1);
+			const warning = logLines.find(
+				(line) =>
+					line.includes("x402.authorization_used_without_receipt") &&
+					line.includes(row!.id),
+			);
+			expect(warning).toContain(row!.payment_intent_id);
+			expect(warning).toContain(network.id);
 			expect((await rowFor(nonce))[0]).toMatchObject({
 				status: "UNCONFIRMED",
 				send_status: "outcome_unknown",
@@ -1171,28 +1189,90 @@ describe.skipIf(unavailable !== null)(
 			await assertMoneyInvariants();
 		}, 120_000);
 
-		test("the lapsed sweep skips a payment whose authorization state cannot be read and voids it on the next run (#2024)", async () => {
-			const { nonce, row } = await unsettledPayment();
-			expect(
-				await expireAttempt(row.attempt_id, { validityPassed: false }),
-			).toMatchObject({ status: "expired" });
-			await recordedLongAgo(row.attempt_id);
-
-			const skipped = await sweepLapsed({
+		test("the lapsed sweep reads an unreadable network's chain once per run, skips its other payments, and voids them once the chain reads again (#2024)", async () => {
+			const first = await lapsedPayment();
+			const second = await lapsedPayment();
+			const reads = { count: 0 };
+			const unreadable = {
 				...context,
-				paymentRegistry: unreadableRegistry(),
-			});
-			expect(skipped.unavailable).toBeGreaterThanOrEqual(1);
-			expect((await rowFor(nonce))[0]?.status).toBe("VERIFIED");
-			expect(await canceledEvents(row.payment_intent_id)).toBe(0);
+				paymentRegistry: unreadableRegistry(reads),
+			};
+
+			const skipped = await sweepLapsed(unreadable);
+			expect(reads.count).toBe(1);
+			expect(skipped.unavailable).toBe(1);
+			expect(skipped.skipped).toBeGreaterThanOrEqual(1);
+			await sweepLapsed(unreadable);
+			expect(reads.count).toBe(2);
+			for (const { nonce, row } of [first, second]) {
+				expect((await rowFor(nonce))[0]?.status).toBe("VERIFIED");
+				expect(await canceledEvents(row.payment_intent_id)).toBe(0);
+			}
+
+			await sweepLapsed();
+			for (const { nonce, row } of [first, second]) {
+				expect((await rowFor(nonce))[0]?.status).toBe("VOIDED");
+				expect(await statusesFor(row)).toEqual({
+					attempt: "FAILED",
+					intent: "CANCELED",
+				});
+				expect(await canceledEvents(row.payment_intent_id)).toBe(1);
+			}
+		}, 120_000);
+
+		test("the lapsed sweep handles one page per run and resumes after the last row it handled (#2024)", async () => {
+			const first = await lapsedPayment();
+			const second = await lapsedPayment();
+			const voidedCount = async () =>
+				(
+					await Promise.all(
+						[first, second].map(async ({ nonce }) => (await rowFor(nonce))[0]),
+					)
+				).filter((row) => row?.status === "VOIDED").length;
+
+			const run = await sweepLapsed(context, 1);
+			expect(run.due).toBe(1);
+			expect(await voidedCount()).toBeLessThanOrEqual(1);
+			let runs = 1;
+			for (;;) {
+				const next = await sweepLapsed(context, 1);
+				expect(next.due).toBeLessThanOrEqual(1);
+				runs += 1;
+				if (next.due === 0) break;
+			}
+			expect(runs).toBeGreaterThanOrEqual(3);
+			expect(await voidedCount()).toBe(2);
+		}, 120_000);
+
+		test("a void keeps the payment intent open while another attempt on it is live (#2024)", async () => {
+			const { nonce, row } = await lapsedPayment();
+			const otherAttemptId = randomUUID();
+			await app.database.pool.query(
+				`insert into payment_attempts
+				 select (jsonb_populate_record(
+				   null::payment_attempts,
+				   to_jsonb(a) || jsonb_build_object(
+				     'id', $2::uuid, 'status', 'PENDING', 'provider_reference', null,
+				     'created_at', now(), 'updated_at', now()))).*
+				   from payment_attempts a where a.id = $1`,
+				[row.attempt_id, otherAttemptId],
+			);
+			await app.database.pool.query(
+				"update payment_intents set status = 'PROCESSING' where id = $1",
+				[row.payment_intent_id],
+			);
 
 			await sweepLapsed();
 			expect((await rowFor(nonce))[0]?.status).toBe("VOIDED");
 			expect(await statusesFor(row)).toEqual({
 				attempt: "FAILED",
-				intent: "CANCELED",
+				intent: "PROCESSING",
 			});
-			expect(await canceledEvents(row.payment_intent_id)).toBe(1);
+			expect(
+				(await app.context.internalAdapter.findPaymentAttempt(otherAttemptId))
+					?.status,
+			).toBe("PENDING");
+			expect(await canceledEvents(row.payment_intent_id)).toBe(0);
 		}, 120_000);
 
 		test("a replayed delivered payload answers 409 and runs no handler", async () => {
