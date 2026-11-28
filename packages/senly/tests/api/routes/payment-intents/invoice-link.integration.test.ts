@@ -143,7 +143,11 @@ describe.skipIf(skip !== null)(
 		const create = (body: Record<string, unknown>) =>
 			invoke(createPaymentIntent(rateLimiters), {
 				method: "POST",
-				body: { phone_number: "+254712345678", ...body },
+				body: {
+					phone_number: "+254712345678",
+					currency: Currency.KES,
+					...body,
+				},
 			});
 
 		const intentsFor = async (invoiceId: string) =>
@@ -316,6 +320,7 @@ describe.skipIf(skip !== null)(
 					method: "POST",
 					body: {
 						amount: INVOICE_TOTAL,
+						currency: Currency.KES,
 						phone_number: "+254712345678",
 						customer_id: customer.id,
 						invoice_id: invoice.id,
