@@ -4,10 +4,8 @@ import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context
 import { createTimestampPair } from "@/core/db/adapters/internal/adapter-shared";
 import { createAgentsMethods } from "@/core/db/adapters/internal/agents";
 import { createAuditLogsMethods } from "@/core/db/adapters/internal/audit-logs";
-import { createBenefitPortalSessionMethods } from "@/core/db/adapters/internal/benefit-portal-sessions";
 import { createBenefitsMethods } from "@/core/db/adapters/internal/benefits";
 import { createCheckoutSessionsMethods } from "@/core/db/adapters/internal/checkout-sessions";
-import { createCustomerPortalSessionMethods } from "@/core/db/adapters/internal/customer-portal-sessions";
 import { createCustomersMethods } from "@/core/db/adapters/internal/customers";
 import { createDiscountCodeMethods } from "@/core/db/adapters/internal/discount-codes";
 import { createDiscountsMethods } from "@/core/db/adapters/internal/discounts";
@@ -46,6 +44,7 @@ import { createPaymentIntentsMethods } from "@/core/db/adapters/internal/payment
 import { createPaymentMethodsMethods } from "@/core/db/adapters/internal/payment-methods";
 import { createPaymentReceiptsMethods } from "@/core/db/adapters/internal/payment-receipts";
 import { createPayoutMethods } from "@/core/db/adapters/internal/payouts";
+import { createPortalSessionMethods } from "@/core/db/adapters/internal/portal-sessions";
 import { createProductsMethods } from "@/core/db/adapters/internal/products";
 import { createProviderNetworkHealthMethods } from "@/core/db/adapters/internal/provider-network-health";
 import { createProviderRecordsMethods } from "@/core/db/adapters/internal/provider-records";
@@ -162,7 +161,7 @@ export const createInternalAdapter = (
 		...createWebhookDeliveriesMethods(ctx),
 		...createWebhookEndpointsMethods(ctx),
 		...createX402PaymentsMethods(ctx),
-		...createCustomerPortalSessionMethods({
+		...createPortalSessionMethods({
 			create,
 			cursorPage,
 			findMany,
@@ -178,7 +177,6 @@ export const createInternalAdapter = (
 			transaction: async (fn) => await runWithTransaction(adapter, fn),
 		}),
 		...createGuestCustomerMethods({ update, count }),
-		...createBenefitPortalSessionMethods({ create, findOne, update }),
 		...createLimitUsageMethods({ create, findAll, findOne, update }),
 		...usageAlerts.methods,
 		...createLedgerFindingMethods({

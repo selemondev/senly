@@ -108,6 +108,8 @@ create type "limit_usage_operation" as enum ('add', 'set');
 
 create type "plugin_hook_delivery_status" as enum ('pending', 'failed');
 
+create type "portal_session_kind" as enum ('billing', 'benefits');
+
 create type "payment_attempt_flow" as enum ('PUSH_PROMPT', 'PAYER_TRANSFER', 'UNSOLICITED');
 
 create type "payment_attempt_status" as enum ('STARTED', 'PENDING', 'OUTCOME_UNKNOWN', 'SUCCEEDED', 'SUCCEEDED_LATE', 'FAILED', 'SUPERSEDED');
@@ -1995,35 +1997,21 @@ create index "entitlement_overrides_customer_idx" on "entitlement_overrides" ("c
 
 create unique index "entitlement_overrides_subscription_key_idx" on "entitlement_overrides" ("subscription_id", "entitlement_key");
 
-create table "customer_portal_sessions" (
+create table "portal_sessions" (
   "id" uuid not null primary key,
+  "kind" "portal_session_kind" not null,
   "customer_id" uuid not null,
   "expires_at" timestamp(6) with time zone not null,
   "revoked_at" timestamp(6) with time zone,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
-  constraint "senly_domain_c967cf5a" check ("expires_at" is null or (isfinite("expires_at") and "expires_at" >= '1000-01-01 00:00:00.000000+00' and "expires_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_782d9bd8" check ("revoked_at" is null or (isfinite("revoked_at") and "revoked_at" >= '1000-01-01 00:00:00.000000+00' and "revoked_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_45fcca0e" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_37cac5bf" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_1fff730d" check ("expires_at" is null or (isfinite("expires_at") and "expires_at" >= '1000-01-01 00:00:00.000000+00' and "expires_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_e97bee2b" check ("revoked_at" is null or (isfinite("revoked_at") and "revoked_at" >= '1000-01-01 00:00:00.000000+00' and "revoked_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_8451cb15" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_bdcc0730" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
 );
 
-create index "customer_portal_sessions_customer_idx" on "customer_portal_sessions" ("customer_id", "created_at");
-
-create table "benefit_portal_sessions" (
-  "id" uuid not null primary key,
-  "customer_id" uuid not null,
-  "expires_at" timestamp(6) with time zone not null,
-  "revoked_at" timestamp(6) with time zone,
-  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
-  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
-  constraint "senly_domain_bc122b61" check ("expires_at" is null or (isfinite("expires_at") and "expires_at" >= '1000-01-01 00:00:00.000000+00' and "expires_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_c9e218b7" check ("revoked_at" is null or (isfinite("revoked_at") and "revoked_at" >= '1000-01-01 00:00:00.000000+00' and "revoked_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_73a553f9" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_4cd9752c" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
-);
-
-create index "benefit_portal_sessions_customer_idx" on "benefit_portal_sessions" ("customer_id", "created_at");
+create index "portal_sessions_customer_idx" on "portal_sessions" ("customer_id", "kind", "created_at");
 
 create table "usage_alerts" (
   "id" uuid not null primary key,
@@ -2771,9 +2759,7 @@ alter table "entitlement_overrides" add constraint "entitlement_overrides_subscr
 
 alter table "entitlement_overrides" add constraint "entitlement_overrides_customer_id_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
-alter table "customer_portal_sessions" add constraint "customer_portal_sessions_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete restrict;
-
-alter table "benefit_portal_sessions" add constraint "benefit_portal_sessions_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+alter table "portal_sessions" add constraint "portal_sessions_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
 alter table "usage_alerts" add constraint "usage_alerts_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
@@ -2951,9 +2937,7 @@ insert into "senly_tables" ("table_name", "owner") values ('provider_callbacks',
 
 insert into "senly_tables" ("table_name", "owner") values ('entitlement_overrides', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
-insert into "senly_tables" ("table_name", "owner") values ('customer_portal_sessions', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
-
-insert into "senly_tables" ("table_name", "owner") values ('benefit_portal_sessions', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
+insert into "senly_tables" ("table_name", "owner") values ('portal_sessions', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('usage_alerts', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 

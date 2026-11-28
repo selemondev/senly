@@ -9,7 +9,6 @@ import { benefitFileSchema } from "./benefit-files";
 import { benefitFulfillmentSchema } from "./benefit-fulfillments";
 import { benefitGrantSchema } from "./benefit-grants";
 import { benefitOauthLinkSchema } from "./benefit-oauth-links";
-import { benefitPortalSessionSchema } from "./benefit-portal-sessions";
 import { benefitSchema } from "./benefits";
 import { checkoutSessionLineItemSchema } from "./checkout-session-line-items";
 import { checkoutSessionSchema } from "./checkout-sessions";
@@ -22,7 +21,6 @@ import { customerMeterCreditBalanceSchema } from "./customer-meter-credit-balanc
 import { customerMeterCreditConsumptionSchema } from "./customer-meter-credit-consumptions";
 import { customerMeterCreditRemainderSchema } from "./customer-meter-credit-remainders";
 import { customerMeterCreditSchema } from "./customer-meter-credits";
-import { customerPortalSessionSchema } from "./customer-portal-sessions";
 import { customerSchema } from "./customers";
 import { discountCodeSchema } from "./discount-codes";
 import { discountCurrencyOptionSchema } from "./discount-currency-options";
@@ -56,6 +54,7 @@ import { paymentReservationGroupSchema } from "./payment-reservation-groups";
 import { payoutLimitLockSchema } from "./payout-limit-locks";
 import { payoutSchema } from "./payouts";
 import { pluginHookDeliverySchema } from "./plugin-hook-deliveries";
+import { portalSessionSchema } from "./portal-sessions";
 import { priceCurrencyOptionSchema } from "./price-currency-options";
 import { priceTierCurrencyOptionSchema } from "./price-tier-currency-options";
 import { priceTierSchema } from "./price-tiers";
@@ -92,7 +91,6 @@ export { benefitFileSchema } from "./benefit-files";
 export { benefitFulfillmentSchema } from "./benefit-fulfillments";
 export { benefitGrantSchema } from "./benefit-grants";
 export { benefitOauthLinkSchema } from "./benefit-oauth-links";
-export { benefitPortalSessionSchema } from "./benefit-portal-sessions";
 export { benefitSchema } from "./benefits";
 export { checkoutSessionLineItemSchema } from "./checkout-session-line-items";
 export { checkoutSessionSchema } from "./checkout-sessions";
@@ -105,7 +103,6 @@ export { customerMeterCreditBalanceSchema } from "./customer-meter-credit-balanc
 export { customerMeterCreditConsumptionSchema } from "./customer-meter-credit-consumptions";
 export { customerMeterCreditRemainderSchema } from "./customer-meter-credit-remainders";
 export { customerMeterCreditSchema } from "./customer-meter-credits";
-export { customerPortalSessionSchema } from "./customer-portal-sessions";
 export { customerSchema } from "./customers";
 export { discountCustomerSchema } from "./discount-customers";
 export { entitlementOverrideSchema } from "./entitlement-overrides";
@@ -138,6 +135,7 @@ export { paymentReservationGroupSchema } from "./payment-reservation-groups";
 export { payoutLimitLockSchema } from "./payout-limit-locks";
 export { payoutSchema } from "./payouts";
 export { pluginHookDeliverySchema } from "./plugin-hook-deliveries";
+export { portalSessionSchema } from "./portal-sessions";
 export { priceCurrencyOptionSchema } from "./price-currency-options";
 export { priceTierCurrencyOptionSchema } from "./price-tier-currency-options";
 export { priceTierSchema } from "./price-tiers";
@@ -239,12 +237,11 @@ export const tables_2026_08_27 = {
 	testClockSchema: testClockSchema,
 	providerCallbackSchema: providerCallbackSchema,
 	entitlementOverrideSchema: entitlementOverrideSchema,
-	customerPortalSessionSchema: customerPortalSessionSchema,
+	portalSessionSchema: portalSessionSchema,
 	usageAlertSchema: usageAlertSchema,
 	paymentLinkSchema: paymentLinkSchema,
 	creditNoteSchema: creditNoteSchema,
 	pluginHookDeliverySchema: pluginHookDeliverySchema,
-	benefitPortalSessionSchema: benefitPortalSessionSchema,
 	limitUsageCounterSchema: limitUsageCounterSchema,
 	limitUsageChangeSchema: limitUsageChangeSchema,
 } as const;

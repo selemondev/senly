@@ -10,15 +10,17 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
+import { portalSessionKind } from "../enums";
 import { customerSchema } from "./customers";
 
-export const benefitPortalSessionSchema: any = pgTable(
-	"benefit_portal_sessions",
+export const portalSessionSchema: any = pgTable(
+	"portal_sessions",
 	{
 		id: uuid("id")
 			.primaryKey()
 			.notNull()
 			.$defaultFn(() => uuidv7()),
+		kind: portalSessionKind("kind").notNull(),
 		customerId: uuid("customer_id").notNull(),
 		expiresAt: timestamp("expires_at", {
 			precision: 6,
@@ -49,10 +51,11 @@ export const benefitPortalSessionSchema: any = pgTable(
 		foreignKey({
 			columns: [table.customerId],
 			foreignColumns: [customerSchema.id],
-			name: "benefit_portal_sessions_customer_id_customers_id_fk_0",
+			name: "portal_sessions_customer_id_customers_id_fk_0",
 		}).onDelete("restrict"),
-		index("benefit_portal_sessions_customer_idx").on(
+		index("portal_sessions_customer_idx").on(
 			table.customerId,
+			table.kind,
 			table.createdAt,
 		),
 	],

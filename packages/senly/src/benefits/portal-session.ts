@@ -22,7 +22,7 @@ export type BenefitPortalLookupContext = {
 	secret: string;
 	internalAdapter: Pick<
 		PaymentContext["internalAdapter"],
-		"findBenefitPortalSessionById" | "findCustomerById"
+		"findPortalSessionById" | "findCustomerById"
 	>;
 };
 
@@ -51,7 +51,8 @@ export const checkBenefitPortalToken = async (
 		return { status: "expired", expiresAt: claims.expiresAt };
 	}
 
-	const session = await ctx.internalAdapter.findBenefitPortalSessionById(
+	const session = await ctx.internalAdapter.findPortalSessionById(
+		"benefits",
 		claims.sessionId,
 	);
 	if (!session || session.expires_at !== claims.expiresAt) {
@@ -106,7 +107,7 @@ export const issueBenefitPortalLink = async (
 	customerId: string,
 	expiresInSeconds: number,
 ) => {
-	const session = await ctx.internalAdapter.createBenefitPortalSession({
+	const session = await ctx.internalAdapter.createPortalSession("benefits", {
 		customer_id: customerId,
 		expires_at: new Date(realClock.now().getTime() + expiresInSeconds * 1000),
 	});
@@ -156,8 +157,10 @@ export const revokePortalSession = async (
 	sessionId: string,
 ): Promise<BenefitPortalSessionResponse> =>
 	runWithTransaction(ctx.context.adapter, async () => {
-		const outcome =
-			await ctx.context.internalAdapter.revokeBenefitPortalSession(sessionId);
+		const outcome = await ctx.context.internalAdapter.revokePortalSession(
+			"benefits",
+			sessionId,
+		);
 		if (!outcome) {
 			throw new ApiError(
 				`No benefit portal session found with id: '${sessionId}'`,

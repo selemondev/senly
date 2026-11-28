@@ -17,8 +17,7 @@ export const SEEDED_OPS_TABLES = [
 	"plugin_hook_deliveries",
 	"discount_codes",
 	"payment_links",
-	"customer_portal_sessions",
-	"benefit_portal_sessions",
+	"portal_sessions",
 	"entitlement_overrides",
 	"sequences",
 	"usage_alerts",
@@ -1671,11 +1670,12 @@ const seedPortalSessions = async (live: CustomerRow[]) => {
 		},
 		{ customerIndex: 12, createdAgo: DAY_MS, ttl: 24 * HOUR_MS, revoked: true },
 	];
-	const build = (family: number) =>
+	const build = (family: number, kind: "billing" | "benefits") =>
 		specs.map((spec, index) => {
 			const createdAt = EPOCH - spec.createdAgo;
 			return [
 				ctx.mintId(family, index, createdAt),
+				kind,
 				pick(live, spec.customerIndex, "customer").id,
 				iso(createdAt + spec.ttl),
 				spec.revoked ? iso(createdAt + 3 * HOUR_MS) : null,
@@ -1683,23 +1683,21 @@ const seedPortalSessions = async (live: CustomerRow[]) => {
 				iso(spec.revoked ? createdAt + 3 * HOUR_MS : createdAt),
 			];
 		});
-	const columns = [
-		"id",
-		"customer_id",
-		"expires_at",
-		"revoked_at",
-		"created_at",
-		"updated_at",
-	];
 	await ctx.insertRows(
-		"customer_portal_sessions",
-		columns,
-		build(CUSTOMER_PORTAL_SESSION),
-	);
-	await ctx.insertRows(
-		"benefit_portal_sessions",
-		columns,
-		build(BENEFIT_PORTAL_SESSION),
+		"portal_sessions",
+		[
+			"id",
+			"kind",
+			"customer_id",
+			"expires_at",
+			"revoked_at",
+			"created_at",
+			"updated_at",
+		],
+		[
+			...build(CUSTOMER_PORTAL_SESSION, "billing"),
+			...build(BENEFIT_PORTAL_SESSION, "benefits"),
+		],
 	);
 };
 

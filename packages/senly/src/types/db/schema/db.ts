@@ -279,17 +279,11 @@ export type DbCustomerBalanceTransaction = InferSelectModel<
 export type DbCustomerBalanceTransactionInsert = WithCurrency<
 	InferInsertModel<typeof schema.customerBalanceTransactionSchema>
 >;
-export type DbBenefitPortalSession = InferSelectModel<
-	typeof schema.benefitPortalSessionSchema
+export type DbPortalSession = InferSelectModel<
+	typeof schema.portalSessionSchema
 >;
-export type DbBenefitPortalSessionInsert = InferInsertModel<
-	typeof schema.benefitPortalSessionSchema
->;
-export type DbCustomerPortalSession = InferSelectModel<
-	typeof schema.customerPortalSessionSchema
->;
-export type DbCustomerPortalSessionInsert = InferInsertModel<
-	typeof schema.customerPortalSessionSchema
+export type DbPortalSessionInsert = InferInsertModel<
+	typeof schema.portalSessionSchema
 >;
 export type DbProductInsert = InferInsertModel<typeof schema.productSchema>;
 export type DbAgentIdentityInsert = InferInsertModel<
