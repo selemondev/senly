@@ -48,6 +48,7 @@ export interface ChainAdapterInput {
 	readonly networks: readonly ConfiguredStablecoinNetwork[];
 	readonly sourcePoolOptions?: SourcePoolOptions;
 	readonly watchOnly?: boolean;
+	readonly checkTimeoutMs?: number;
 }
 
 export type SourceCheckRun =
@@ -289,6 +290,9 @@ export const createChainAdapter = (
 			},
 		},
 	};
+	if (input.checkTimeoutMs !== undefined) {
+		description.timing.checkTimeoutMs = input.checkTimeoutMs;
+	}
 
 	const streams: readonly ObserveStream[] = networks.map((item) =>
 		Object.freeze({

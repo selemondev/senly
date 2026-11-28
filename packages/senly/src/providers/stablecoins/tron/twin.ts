@@ -1,6 +1,6 @@
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
 
-import type { TronRegistryNetwork } from "../registry";
+import { TRON_NETWORKS, type TronRegistryNetwork } from "../registry";
 import { createStablecoinTwin, type StablecoinTwinTransfer } from "../twin";
 import {
 	canonicalTronAddress,
@@ -11,17 +11,21 @@ import {
 import { TRON_PROVIDER_ID } from "./settings";
 
 export interface TronTwinInput {
-	readonly networks: readonly TronRegistryNetwork[];
+	readonly networks?: readonly TronRegistryNetwork[];
 	readonly seed?: string;
 	readonly initialHeight?: bigint;
 	readonly transfers?: readonly StablecoinTwinTransfer[];
 }
 
-export const createTronTwin = (input: TronTwinInput): PaymentProviderAdapter =>
+export const createTronTwin = (
+	input: TronTwinInput = {},
+): PaymentProviderAdapter =>
 	createStablecoinTwin({
 		id: TRON_PROVIDER_ID,
 		family: "tron",
-		networks: input.networks,
+		networks:
+			input.networks ??
+			TRON_NETWORKS.filter((network) => network.slug === "tron_nile"),
 		simulatedAccount: tronSimulatedAccount,
 		canonicalAddress: (_network, value) => canonicalTronAddress(value),
 		addressBody: (_network, canonical) => canonical.slice(1),

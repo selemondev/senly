@@ -61,6 +61,7 @@ export interface ProviderTiming {
 	silentQueryAfterMs: number | null;
 	promptExpiresAfterMs: number | null;
 	promptWatchAfterMs: number | null;
+	checkTimeoutMs?: number;
 	receiptChecksAfterMs: Readonly<
 		Partial<Record<AttemptFlow, readonly number[]>>
 	>;

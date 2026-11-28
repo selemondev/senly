@@ -132,6 +132,7 @@ export const createNileFamily = (
 				sources: nileSources(input.sources ?? 2),
 				receivingAccount: input.receivingAccount ?? NILE_RECORDED.merchant,
 				assets: [{ id: nileAsset.id, contract: NILE_USDT, decimals: 6 }],
+				requestBudget: nileNetwork.request_budget,
 			},
 		],
 		fetchFn: replay.fetchFn,
