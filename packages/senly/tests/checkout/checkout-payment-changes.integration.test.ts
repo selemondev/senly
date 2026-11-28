@@ -52,7 +52,12 @@ describe.skipIf(unavailable !== null)(
 		let seq = 0;
 
 		beforeAll(async () => {
-			app = await createTestClockApp();
+			app = await createTestClockApp({
+				env: {
+					DARAJA_INITIATOR_NAME: "testapi",
+					DARAJA_SECURITY_CREDENTIAL: "credential",
+				},
+			});
 		}, 120_000);
 
 		afterAll(async () => {
