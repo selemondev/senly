@@ -13,6 +13,7 @@ import {
 	type SolanaLibs,
 	type SolanaTokenModule,
 } from "./family";
+import { SOLANA_PROVIDER_ID } from "./settings";
 
 export {
 	canonicalSolanaAddress,
@@ -32,7 +33,14 @@ export {
 	type SolanaTokenModule,
 } from "./family";
 
-export const SOLANA_PROVIDER_ID = "SOLANA" as const;
+export {
+	parseActiveSolanaNetworks,
+	parseWatchOnlySolanaNetworks,
+	SOLANA_PROVIDER_ID,
+	solanaNetworkVariables,
+	validateSolanaNetwork,
+} from "./settings";
+export { createSolanaTwin, type SolanaTwinInput } from "./twin";
 
 export const isSolanaTokenModule = (
 	value: LoadedPeerModule | null,

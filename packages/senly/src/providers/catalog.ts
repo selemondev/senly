@@ -10,8 +10,12 @@ import { invalidVariable } from "./reasons";
 import {
 	EVM_CATALOG_NETWORKS,
 	EVM_CATALOG_VARIABLES,
+	SOLANA_CATALOG_NETWORKS,
+	SOLANA_CATALOG_PEERS,
+	SOLANA_CATALOG_VARIABLES,
 } from "./stablecoins/catalog";
 import type { EvmTwinInput } from "./stablecoins/evm/twin";
+import type { SolanaTwinInput } from "./stablecoins/solana/twin";
 import type {
 	Catalog,
 	CatalogEntry,
@@ -348,6 +352,25 @@ export const evmCatalogEntry: CatalogEntry<
 	},
 };
 
+export const solanaCatalogEntry: CatalogEntry<
+	SolanaTwinInput | undefined,
+	PaymentProviderAdapter
+> & {
+	readonly twin: (input?: SolanaTwinInput) => Promise<PaymentProviderAdapter>;
+} = {
+	key: "solana",
+	name: "Solana",
+	adapterId: "SOLANA",
+	browserTransports: ["walletconnect"],
+	variables: SOLANA_CATALOG_VARIABLES,
+	peers: SOLANA_CATALOG_PEERS,
+	networks: SOLANA_CATALOG_NETWORKS,
+	twin: async (input) => {
+		const { createSolanaTwin } = await import("./stablecoins/solana/twin");
+		return createSolanaTwin(input);
+	},
+};
+
 export const RESERVED_PROVIDER_SLUGS: readonly string[] = [
 	"URL",
 	"TUNNEL",
@@ -365,7 +388,11 @@ export const RESERVED_PROVIDER_SLUGS: readonly string[] = [
 	"FX",
 ];
 
-export const PROVIDER_CATALOG: Catalog = [darajaCatalogEntry, evmCatalogEntry];
+export const PROVIDER_CATALOG: Catalog = [
+	darajaCatalogEntry,
+	evmCatalogEntry,
+	solanaCatalogEntry,
+];
 
 export interface LoadedPeerModule {
 	readonly __loadedPeerModule?: never;
@@ -376,9 +403,13 @@ const peerModuleSchema = z.looseObject({});
 export const loadCatalogPeer = async (
 	providerKey: string,
 	catalog: Catalog = PROVIDER_CATALOG,
+	peerName?: string,
 ): Promise<LoadedPeerModule | null> => {
 	const entry = catalog.find((candidate) => candidate.key === providerKey);
-	const peer = entry?.peers[0];
+	const peer =
+		peerName === undefined
+			? entry?.peers[0]
+			: entry?.peers.find((candidate) => candidate.name === peerName);
 	if (peer === undefined) return null;
 	const parsed = peerModuleSchema.safeParse(await peer.load());
 	// SAFETY: peerModuleSchema verified the loaded ESM namespace is a non-null object.
@@ -639,7 +670,9 @@ export const describeProviders = (): readonly ProviderDescription[] =>
 		name: entry.name,
 		adapterId: entry.adapterId,
 		browserTransports: [...entry.browserTransports],
-		variables: entry.variables.map(({ name, secret }) => ({ name, secret })),
+		variables: entry.variables.map(({ name, secret, summary }) =>
+			summary === undefined ? { name, secret } : { name, secret, summary },
+		),
 		packages: entry.peers.map(({ name, range }) => ({ name, range })),
 		networks: entry.networks.map((network) => {
 			const described: ProviderDescription["networks"][number] = {

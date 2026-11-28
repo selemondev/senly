@@ -395,7 +395,8 @@ const startSenly = async <Options extends SenlyOptions>(
 			env: providerEnvironment,
 			report: providers,
 			pins: storedPins,
-			loadPeer: (providerKey) => loadCatalogPeer(providerKey),
+			loadPeer: (providerKey, peerName) =>
+				loadCatalogPeer(providerKey, undefined, peerName),
 			includeTwins: options.testClocks === true,
 		});
 	for (const adapter of stablecoinAdapters.wording) {
@@ -570,7 +571,8 @@ export const checkProviderNetworks = async (
 				adapterId,
 				env,
 				report,
-				loadPeer: (providerKey) => loadCatalogPeer(providerKey),
+				loadPeer: (providerKey, peerName) =>
+					loadCatalogPeer(providerKey, undefined, peerName),
 			});
 		},
 	});

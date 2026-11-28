@@ -8,6 +8,8 @@ import {
 	evmAssetEvidence,
 	evmNetworkEvidence,
 	type RegistryPin,
+	solanaAssetEvidence,
+	solanaNetworkEvidence,
 } from "./registry-evidence";
 
 export const FAMILIES = ["evm", "solana"] as const;
@@ -63,6 +65,8 @@ export interface EvmRegistryNetwork extends StablecoinRegistryNetworkBase {
 export interface SolanaRegistryNetwork extends StablecoinRegistryNetworkBase {
 	readonly family: "solana";
 	readonly genesisHash: string;
+	readonly tx_id_pattern: RegExp;
+	readonly faucets: readonly string[];
 }
 
 export type StablecoinRegistryNetwork =
@@ -457,3 +461,130 @@ export const findEvmNetworkBySlug = (
 	slug: string,
 ): EvmRegistryNetwork | undefined =>
 	EVM_NETWORKS.find((network) => network.slug === slug);
+
+export const SOLANA_TX_ID_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
+export const SOLANA_FINALITY_SECONDS = 13;
+
+export const checkSolanaRegistryRow = (
+	network: SolanaRegistryNetwork,
+): readonly string[] => {
+	const problems: string[] = [];
+	const pin = solanaNetworkEvidence(network.id);
+	if (pin === undefined) problems.push(`${network.id}: no evidence entry`);
+	else if (pin.genesisHash !== network.genesisHash) {
+		problems.push(`${network.id}: genesis hash differs from evidence`);
+	}
+	for (const asset of network.assets) {
+		if (solanaAssetEvidence(network.id, asset.symbol) === undefined) {
+			problems.push(`${asset.id}: no evidence entry`);
+		}
+		if (!(asset.high_value_from > 0n)) {
+			problems.push(`${asset.id}: no high_value_from`);
+		}
+	}
+	return problems;
+};
+
+const solanaNetwork = (spec: {
+	readonly id: string;
+	readonly slug: string;
+	readonly name: string;
+	readonly testnet: boolean;
+	readonly explorer_tx_template: string;
+	readonly public_rpc_hosts: readonly string[];
+	readonly faucets: readonly string[];
+	readonly mints: readonly {
+		readonly symbol: "USDC" | "USDT";
+		readonly mint: string;
+	}[];
+}): SolanaRegistryNetwork => {
+	const pin = solanaNetworkEvidence(spec.id);
+	if (pin === undefined) {
+		throw new Error(`Missing registry evidence for network ${spec.id}`);
+	}
+	const { mints, ...rest } = spec;
+	const network: SolanaRegistryNetwork = Object.freeze({
+		...rest,
+		family: "solana",
+		genesisHash: pin.genesisHash,
+		fee_asset: "SOL",
+		expected_wait_seconds: { min: SOLANA_FINALITY_SECONDS, max: 60 },
+		explorer_name: "Solana Explorer",
+		tx_id_pattern: SOLANA_TX_ID_PATTERN,
+		request_budget: Object.freeze({ ...pin.request_budget }),
+		payment_uri_verified: false,
+		high_value_from: STABLECOIN_HIGH_VALUE_FROM,
+		stall_after_seconds: L2_STALL_AFTER_SECONDS,
+		window: Object.freeze({
+			...DEFAULT_TRANSFER_WINDOW,
+			finalityBoundMs: 60_000,
+		}),
+		source: pin.source,
+		checked: pin.checked,
+		assets: Object.freeze(
+			mints.map(({ symbol, mint }): StablecoinRegistryAsset => {
+				const assetPin = solanaAssetEvidence(spec.id, symbol);
+				if (assetPin === undefined) {
+					throw new Error(`Missing registry evidence for ${spec.id}/${symbol}`);
+				}
+				return Object.freeze({
+					id: `${spec.id}/token:${mint}`,
+					symbol,
+					address: mint,
+					canonicalAddress: mint,
+					decimals: 6,
+					unit: "USD",
+					step: STABLECOIN_ASSET_STEP,
+					min: STABLECOIN_ASSET_MIN,
+					max_amount: STABLECOIN_ASSET_MAX,
+					high_value_from: STABLECOIN_HIGH_VALUE_FROM,
+					reserveOffset: false,
+					source: assetPin.source,
+					checked: assetPin.checked,
+				});
+			}),
+		),
+	});
+	const problems = checkSolanaRegistryRow(network);
+	if (problems.length > 0) throw new Error(problems.join("; "));
+	return network;
+};
+
+export const SOLANA_NETWORKS: readonly SolanaRegistryNetwork[] = Object.freeze([
+	solanaNetwork({
+		id: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+		slug: "solana",
+		name: "Solana",
+		testnet: false,
+		explorer_tx_template: "https://explorer.solana.com/tx/{tx}",
+		public_rpc_hosts: [
+			"api.mainnet.solana.com",
+			"api.mainnet-beta.solana.com",
+			"solana-rpc.publicnode.com",
+			"rpc.ankr.com",
+			"solana.drpc.org",
+		],
+		faucets: [],
+		mints: [
+			{ symbol: "USDC", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
+			{ symbol: "USDT", mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB" },
+		],
+	}),
+	solanaNetwork({
+		id: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+		slug: "solana_devnet",
+		name: "Solana Devnet",
+		testnet: true,
+		explorer_tx_template: "https://explorer.solana.com/tx/{tx}?cluster=devnet",
+		public_rpc_hosts: ["api.devnet.solana.com", "rpc.ankr.com"],
+		faucets: ["https://faucet.solana.com", "https://faucet.circle.com"],
+		mints: [
+			{ symbol: "USDC", mint: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU" },
+		],
+	}),
+]);
+
+export const findSolanaNetworkById = (
+	id: string,
+): SolanaRegistryNetwork | undefined =>
+	SOLANA_NETWORKS.find((network) => network.id === id);

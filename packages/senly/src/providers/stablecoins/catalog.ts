@@ -6,7 +6,12 @@ import type {
 
 import { canonicalEvmAddress } from "./evm/address";
 import { evmNetworkVariables, validateEvmNetwork } from "./evm/settings";
-import { EVM_NETWORKS } from "./registry";
+import { EVM_NETWORKS, SOLANA_NETWORKS } from "./registry";
+import { canonicalSolanaAddress } from "./solana/address";
+import {
+	solanaNetworkVariables,
+	validateSolanaNetwork,
+} from "./solana/settings";
 
 export const SOLANA_CATALOG_PEERS: readonly CatalogPeer[] = Object.freeze([
 	{
@@ -65,5 +70,61 @@ export const EVM_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
 		};
 		if (network.local === true) entry.local = true;
 		return entry;
+	}),
+);
+
+export const SOLANA_CATALOG_VARIABLES: readonly CatalogVariable[] =
+	Object.freeze(
+		SOLANA_NETWORKS.flatMap((network) => {
+			const vars = solanaNetworkVariables(network.slug);
+			return [
+				{
+					name: vars.address,
+					secret: false,
+					summary: `Wallet address that receives ${network.name} payments; not a token account.`,
+				},
+				{
+					name: vars.rpcUrls,
+					secret: true,
+					summary: `Comma-separated ${network.name} RPC URLs; keys in the URL stay secret.`,
+				},
+				{
+					name: vars.assets,
+					secret: false,
+					summary: `Comma-separated assets to accept on ${network.name}; when set it must not be empty.`,
+				},
+			];
+		}),
+	);
+
+export const SOLANA_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
+	SOLANA_NETWORKS.map((network): CatalogNetwork => {
+		const vars = solanaNetworkVariables(network.slug);
+		return {
+			id: network.id,
+			slug: network.slug,
+			name: network.name,
+			flow: "PAYER_TRANSFER",
+			assets: network.assets.map((asset) => ({
+				symbol: asset.symbol,
+				unit: asset.unit,
+			})),
+			assetSelection: true,
+			unissuedAssetCode: "STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK",
+			receivingAccountVariable: vars.address,
+			canonicalAccount: canonicalSolanaAddress,
+			explorerTxTemplate: network.explorer_tx_template || null,
+			mode: () => (network.testnet ? "test" : "live"),
+			required: {
+				name: "collect",
+				port: "collect",
+				warnWhenUnset: false,
+				requirements: [
+					{ kind: "all", variables: [vars.address, vars.rpcUrls] },
+				],
+			},
+			optional: [],
+			validate: (env) => validateSolanaNetwork(network, env),
+		};
 	}),
 );
