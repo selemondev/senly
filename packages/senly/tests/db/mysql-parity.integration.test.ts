@@ -1037,6 +1037,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		})) as Array<{ id: string; amount: number }>;
 		if (!intent) throw new Error("subscription invoice has no payment intent");
 		await internal.updateInvoice(draft.id, { payment_intent_id: intent.id });
+		await internal.confirmPaymentIntent(intent.id);
 		const failure = {
 			...success(stripPrefix(intent.id), intent.amount),
 			result_code: 1032,
@@ -1076,9 +1077,9 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		]);
 		expect(onPg).toMatchObject({
 			rejected: [],
-			intent: PaymentIntentStatus.FAILED,
+			intent: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 			subscription: SubscriptionStatus.PAST_DUE,
-			invoice: { status: InvoiceStatus.OPEN },
+			invoice: { status: InvoiceStatus.OPEN, attempt_count: 1 },
 		});
 		expect(onMysql).toEqual(onPg);
 	}, 60_000);
