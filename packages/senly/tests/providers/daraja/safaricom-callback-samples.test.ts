@@ -67,20 +67,29 @@ const queues = () => ({
 	},
 });
 
+const stkAttempt = {
+	id: "pat_1",
+	payment_intent_id: "pi_1",
+	provider: "DARAJA",
+	flow: "PUSH_PROMPT",
+	provider_reference: "ws_CO_04112017184930742",
+	payer_type: "phone",
+	payer_identifier: "254706506361",
+	raw: { merchant_request_id: "21605-295434-4" },
+	last_error: null,
+	sent_at: null,
+};
+
 const stkAdapter = () => ({
-	findPaymentAttemptByProviderReference: vi.fn(async () => ({
-		id: "pat_1",
-		payment_intent_id: "pi_1",
-		provider_reference: "ws_CO_04112017184930742",
-		payer_identifier: "+254706506361",
-		sent_at: null,
+	findPaymentAttemptByProviderReference: vi.fn(async () => stkAttempt),
+	findLatestPaymentAttempts: vi.fn(
+		async (ids: string[]) => new Map(ids.map((id) => [id, stkAttempt])),
+	),
+	findPaymentIntentPayer: vi.fn(async () => ({
+		provider: "DARAJA",
+		phone_number: "254706506361",
 	})),
-	findPaymentIntentById: vi.fn(async () => ({
-		id: "pi_1",
-		phone_number: "+254706506361",
-		provider_transaction_id: "ws_CO_04112017184930742",
-		provider_metadata: { merchant_request_id: "21605-295434-4" },
-	})),
+	findPaymentIntentById: vi.fn(async () => ({ id: "pi_1" })),
 });
 
 describe("Safaricom callback samples", () => {

@@ -58,24 +58,30 @@ describe("the phone_mismatch flag on a queued STK callback", () => {
 		intentPhone: string,
 	) => {
 		const add = vi.fn(async () => ({ id: "job_1" }));
+		const prompt = {
+			id: "pat_1",
+			payment_intent_id: "pi_1",
+			provider: "DARAJA",
+			flow: "PUSH_PROMPT",
+			provider_reference: "ws_CO_phone",
+			raw: { merchant_request_id: "mr_phone" },
+			payer_type: "phone",
+			payer_identifier: intentPhone,
+			last_error: null,
+		};
 		await processDarajaCallback(
 			// SAFETY: the STK path reads only these context members.
 			{
 				internalAdapter: {
-					findPaymentAttemptByProviderReference: async () => ({
-						id: "pat_1",
-						payment_intent_id: "pi_1",
-						provider_reference: "ws_CO_phone",
-						payer_identifier: intentPhone,
-					}),
+					findPaymentAttemptByProviderReference: async () => prompt,
 					findPaymentIntentById: async () => ({
 						id: "pi_1",
 						amount: 1_000,
 						status: PaymentIntentStatus.PROCESSING,
-						phone_number: intentPhone,
-						provider_transaction_id: "ws_CO_phone",
-						provider_metadata: { merchant_request_id: "mr_phone" },
 					}),
+					findLatestPaymentAttempts: async (ids: string[]) =>
+						new Map(ids.map((id) => [id, prompt])),
+					findPaymentIntentPayer: async () => null,
 				},
 				internalQueues: { payment: { add, getJob: async () => null } },
 				options: {},
@@ -160,6 +166,27 @@ describe.skipIf(skip !== null)(
 				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
 				{ status: PaymentIntentStatus.PROCESSING },
 			);
+			await database.internalAdapter.createPaymentAttempt({
+				payment_intent_id: intent.id,
+				provider: "DARAJA",
+				network: "mpesa",
+				flow: "PUSH_PROMPT",
+				status: "STARTED",
+				amount: 1_000,
+				currency: Currency.KES,
+				asset_id: Currency.KES,
+				asset_symbol: Currency.KES,
+				asset_decimals: 2,
+				asset_unit: Currency.KES,
+				asset_amount: 1_000n,
+				asset_offset: 0n,
+				asset_amount_received: 0n,
+				provider_reference: "ws_CO_phone",
+				payer_type: "phone",
+				payer_identifier: "254712345678",
+				account: "600000",
+				raw: { merchant_request_id: "mr_phone" },
+			});
 			return intent;
 		};
 
@@ -252,7 +279,7 @@ describe.skipIf(skip !== null)(
 			expect(after?.status).toBe(PaymentIntentStatus.SUCCEEDED);
 		});
 
-		test("a cancelled prompt still fails the payment whatever phone_mismatch says", async () => {
+		test("a cancelled prompt still fails the STK attempt whatever phone_mismatch says", async () => {
 			const intent = await seedProcessingIntent();
 
 			await run(
@@ -268,7 +295,10 @@ describe.skipIf(skip !== null)(
 			const after = await database.internalAdapter.findPaymentIntentById(
 				intent.id,
 			);
-			expect(after?.status).toBe(PaymentIntentStatus.FAILED);
+			expect(after?.status).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
+			const attempts =
+				await database.internalAdapter.listPaymentAttemptsForIntent(intent.id);
+			expect(attempts.map((attempt) => attempt.status)).toEqual(["FAILED"]);
 		});
 	},
 );
