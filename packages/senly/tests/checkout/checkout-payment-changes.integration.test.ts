@@ -1,5 +1,6 @@
 import {
 	CheckoutSessionStatus,
+	Currency,
 	PaymentIntentStatus,
 	Product,
 } from "@senly/shared";
@@ -51,7 +52,12 @@ describe.skipIf(unavailable !== null)(
 		let seq = 0;
 
 		beforeAll(async () => {
-			app = await createTestClockApp();
+			app = await createTestClockApp({
+				env: {
+					DARAJA_INITIATOR_NAME: "testapi",
+					DARAJA_SECURITY_CREDENTIAL: "credential",
+				},
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -94,10 +100,16 @@ describe.skipIf(unavailable !== null)(
 			const price = await created<{ id: string }>(
 				"/prices",
 				mode === "PAYMENT"
-					? { product_id: product.id, unit_amount: PRICE, type: "ONE_TIME" }
+					? {
+							product_id: product.id,
+							unit_amount: PRICE,
+							currency: Currency.KES,
+							type: "ONE_TIME",
+						}
 					: {
 							product_id: product.id,
 							unit_amount: PRICE,
+							currency: Currency.KES,
 							type: "RECURRING",
 							billing_interval: "MONTH",
 							billing_interval_count: 1,
@@ -244,6 +256,7 @@ describe.skipIf(unavailable !== null)(
 			const price = await created<{ id: string }>("/prices", {
 				product_id: product.id,
 				unit_amount: PRICE,
+				currency: Currency.KES,
 				type: "RECURRING",
 				billing_interval: "MONTH",
 				billing_interval_count: 1,
@@ -396,7 +409,7 @@ describe.skipIf(unavailable !== null)(
 			const discount = await created<{ id: string }>("/discounts", {
 				code: `FREE${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
 				type: "PERCENTAGE",
-				value: 100,
+				percent_off: 100,
 				duration: "ONCE",
 				minimum_amount: 0,
 				maximum_discount_amount: 0,

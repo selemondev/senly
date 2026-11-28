@@ -1,5 +1,5 @@
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { Product } from "@senly/shared";
+import { Currency, Product } from "@senly/shared";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
@@ -135,6 +135,7 @@ describe.skipIf(skip !== null)(
 			const price = await created<{ id: string }>("/prices", {
 				product_id: product.id,
 				unit_amount: 11_600,
+				currency: Currency.KES,
 				type: "RECURRING",
 				billing_interval: "MONTH",
 				billing_interval_count: 1,
@@ -142,7 +143,8 @@ describe.skipIf(skip !== null)(
 			const discount = await created<{ id: string }>("/discounts", {
 				code: `TEN${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
 				type: "FIXED_AMOUNT",
-				value: 1_000,
+				amount_off: 1_000,
+				currency: Currency.KES,
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 				applies_to_all_products: true,
@@ -205,6 +207,7 @@ describe.skipIf(skip !== null)(
 			const price = await created<{ id: string }>("/prices", {
 				product_id: product.id,
 				unit_amount: 11_600,
+				currency: Currency.KES,
 				type: "RECURRING",
 				billing_interval: "MONTH",
 				billing_interval_count: 1,
@@ -261,12 +264,14 @@ describe.skipIf(skip !== null)(
 			const price = await created<{ id: string }>("/prices", {
 				product_id: product.id,
 				unit_amount: 11_600,
+				currency: Currency.KES,
 				type: "ONE_TIME",
 			});
 			const discount = await created<{ id: string }>("/discounts", {
 				code: `KIT${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
 				type: "FIXED_AMOUNT",
-				value: 1_000,
+				amount_off: 1_000,
+				currency: Currency.KES,
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 				applies_to_all_products: true,

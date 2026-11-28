@@ -1,5 +1,5 @@
 import { MPESA_ERROR_SOURCE, paymentErrorFor } from "@senly/errors";
-import { PaymentIntentStatus, Product } from "@senly/shared";
+import { Currency, PaymentIntentStatus, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -60,13 +60,15 @@ describe.skipIf(skip !== null)(
 			const price = await created("/prices", {
 				product_id: product.id,
 				unit_amount: 50_000,
+				currency: Currency.KES,
 				type: "ONE_TIME",
 			});
 			const code = `SAVE${seq}${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
 			await created("/discounts", {
 				code,
 				type: "FIXED_AMOUNT",
-				value: 10_000,
+				amount_off: 10_000,
+				currency: Currency.KES,
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 				applies_to_all_products: true,
@@ -145,6 +147,10 @@ describe.skipIf(skip !== null)(
 			await noteLiveStkAttempt(app.context, intentId, {
 				last_error: lastError,
 			});
+			await app.database.pool.query(
+				"update payment_attempts set sent_at = $2 where id = (select latest_attempt_id from payment_intents where id = $1)",
+				[intentId, new Date(endedAt.getTime() - MINUTE)],
+			);
 			if (options.confirmedAgain) {
 				const round = await seedStkRound(app.context, intentId);
 				await app.database.pool.query(

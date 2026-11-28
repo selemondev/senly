@@ -160,6 +160,7 @@ describe.skipIf(unavailable !== null)(
 			const firstCustomer = firstSession.json.customer_id;
 			await created(`/customers/${firstCustomer}/balance_transactions`, {
 				amount: 4_000,
+				currency: Currency.KES,
 				description: "Goodwill credit",
 			});
 			const method = await created<Resource>("/payment_methods", {
@@ -186,11 +187,15 @@ describe.skipIf(unavailable !== null)(
 			const balances = await Promise.all(
 				[firstCustomer, secondCustomer].map(
 					async (id) =>
-						(await app.request<{ balance: number }>("GET", `/customers/${id}`))
-							.json.balance,
+						(
+							await app.request<{ balances: Record<string, number> }>(
+								"GET",
+								`/customers/${id}`,
+							)
+						).json.balances,
 				),
 			);
-			expect(balances).toEqual([4_000, 0]);
+			expect(balances).toEqual([{ [Currency.KES]: 4_000 }, {}]);
 			const methods = await app.request<{
 				data: { id: string; customer_id: string | null }[];
 			}>("GET", `/payment_methods?customer_id=${secondCustomer}`);
