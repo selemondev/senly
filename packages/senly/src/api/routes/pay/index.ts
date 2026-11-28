@@ -45,6 +45,7 @@ import {
 	runCanceledInvoicePaymentIntentEffects,
 } from "@/core/invoices/void-invoice";
 import {
+	confirmAccount,
 	prepareConfirmRoute,
 	resolveConfirm,
 	type WirePaymentMethod,
@@ -966,7 +967,7 @@ export const startInvoiceTokenPayment = async (
 					asset_amount: prepared?.amount ?? BigInt(chargeAmount),
 					expected_amount: prepared?.expectedAmount,
 					asset_offset: prepared?.offset,
-					account: prepared?.account ?? "",
+					account: confirmAccount(route, prepared),
 					payer_type:
 						route.payer !== null &&
 						(route.network.payer.type === "phone" ||

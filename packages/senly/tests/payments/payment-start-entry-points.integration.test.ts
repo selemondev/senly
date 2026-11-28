@@ -20,8 +20,14 @@ import {
 const skip = testClockUnavailable();
 const START = new Date("2030-01-01T00:00:00Z");
 const KES_1500 = 150_000;
+const PAYBILL = "174379";
 
-type Attempt = { amount: string; currency: string; payment_intent_id: string };
+type Attempt = {
+	amount: string;
+	currency: string;
+	payment_intent_id: string;
+	account: string;
+};
 type Json = string | number | undefined | Json[] | { [key: string]: Json };
 
 describe.skipIf(skip !== null)(
@@ -60,7 +66,7 @@ describe.skipIf(skip !== null)(
 		const attemptsOf = async (customerId: string) =>
 			(
 				await app.database.pool.query<Attempt>(
-					`select a.amount::text as amount, a.currency, a.payment_intent_id::text
+					`select a.amount::text as amount, a.currency, a.payment_intent_id::text, a.account
 					   from payment_attempts a
 					   join payment_intents i on i.id = a.payment_intent_id
 					  where i.customer_id = $1`,
@@ -108,6 +114,7 @@ describe.skipIf(skip !== null)(
 					amount: String(amount),
 					currency: Currency.KES,
 					payment_intent_id: expect.any(String),
+					account: PAYBILL,
 				},
 			]);
 			return attempts;
