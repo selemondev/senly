@@ -59,7 +59,10 @@ type PaymentIntent = {
 	status: string;
 	amount: number;
 	phone_number: string | null;
-	last_error: { code: string } | null;
+	latest_attempt: {
+		status: string;
+		last_error: { code: string } | null;
+	} | null;
 };
 type ApiFailure = { error: { code: string; status: number } };
 
@@ -372,6 +375,7 @@ describe.skipIf(unavailable !== null)(
 			await created(`/test_clocks/${clock.id}/outcomes`, {
 				outcomes: Array.from({ length: 4 }, () => ({
 					kind: "payment",
+					network: "mpesa",
 					outcome: "insufficient_funds",
 				})),
 			});
@@ -617,9 +621,16 @@ describe.skipIf(unavailable !== null)(
 					.filter((intent) => intent.amount > 25_000_000)
 					.map((intent) => ({
 						status: intent.status,
-						code: intent.last_error?.code,
+						attempt: intent.latest_attempt?.status,
+						code: intent.latest_attempt?.last_error?.code,
 					})),
-			).toEqual([{ status: "REQUIRES_CONFIRMATION", code: "invalid_amount" }]);
+			).toEqual([
+				{
+					status: "REQUIRES_CONFIRMATION",
+					attempt: "FAILED",
+					code: "invalid_amount",
+				},
+			]);
 			expect(prompts.slice(before)).toEqual([]);
 		}, 240_000);
 
@@ -757,7 +768,9 @@ describe.skipIf(unavailable !== null)(
 				);
 				await advance(clock.id, "2030-04-11T00:00:00Z");
 				await created(`/test_clocks/${clock.id}/outcomes`, {
-					outcomes: [{ kind: "payment", outcome: "no_response" }],
+					outcomes: [
+						{ kind: "payment", network: "mpesa", outcome: "no_response" },
+					],
 				});
 				const upgraded = await upgradeTo(subscription.id, pro.id);
 				expect(upgraded.status, JSON.stringify(upgraded.json)).toBe(200);

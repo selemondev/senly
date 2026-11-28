@@ -109,13 +109,13 @@ describe.skipIf(unavailable !== null)(
 				)
 			).json.data;
 
-		const balanceOf = async (customerId: string) =>
+		const balancesOf = async (customerId: string) =>
 			(
-				await app.request<{ balance: number }>(
+				await app.request<{ balances: Partial<Record<Currency, number>> }>(
 					"GET",
 					`/customers/${customerId}`,
 				)
-			).json.balance;
+			).json.balances;
 
 		const canceledEventsFor = async (subscriptionId: string) =>
 			(await app.events(EventsEnum.SUBSCRIPTION_CANCELED)).filter(
@@ -150,7 +150,11 @@ describe.skipIf(unavailable !== null)(
 					`/test_clocks/${clock.id}/outcomes`,
 					{
 						outcomes: [
-							{ kind: "payment", outcome: options.firstPaymentOutcome },
+							{
+								kind: "payment",
+								network: "mpesa",
+								outcome: options.firstPaymentOutcome,
+							},
 						],
 					},
 				);
@@ -518,7 +522,7 @@ describe.skipIf(unavailable !== null)(
 				(row) => row.status !== "PROCESSING" && row.status !== "PENDING",
 			);
 			expect(settled).toMatchObject({ status: "SUCCEEDED", amount: 77_400 });
-			expect(await balanceOf(customer.id)).toBe(19);
+			expect(await balancesOf(customer.id)).toEqual({ [Currency.KES]: 19 });
 		}, 240_000);
 
 		it("a pause at 1 Feb 00:00:30, before the renewal runs, starts at 1 Feb 00:00 with no February invoice, and a resume on 15 Feb bills KES 1,500 for 15 Feb to 15 Mar", async () => {
