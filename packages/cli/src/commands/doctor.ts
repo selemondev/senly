@@ -89,6 +89,7 @@ export const CHECK_IDS = [
 	"envFiles",
 	"config",
 	"secret",
+	"walletConnect",
 	"packages",
 	"database",
 	"decimals",
@@ -177,6 +178,7 @@ const TITLES = {
 	envFiles: "Env files",
 	config: "Config",
 	secret: "Webhook secret",
+	walletConnect: "WalletConnect project id",
 	packages: "Packages",
 	database: "Database",
 	decimals: "Decimals",
@@ -359,6 +361,18 @@ const checkSecret = (env: Env, config: LoadedConfig | null): Check => {
 		};
 	}
 	return pass("secret", "SENLY_WEBHOOK_SECRET is set");
+};
+
+export const checkWalletConnect = (
+	env: Env,
+	config: LoadedConfig | null,
+): Check => {
+	const options = config?.instance.options ?? {};
+	const fromOptions =
+		"walletConnectProjectId" in options &&
+		Boolean(String(options.walletConnectProjectId ?? "").trim());
+	const fromEnv = Boolean(env.SENLY_WALLETCONNECT_PROJECT_ID?.trim());
+	return pass("walletConnect", fromOptions || fromEnv ? "set" : "not set");
 };
 
 const checkEndpointSecrets = async (
@@ -2505,7 +2519,7 @@ export const runChecks = async (opts: {
 	}
 
 	const env = { ...projectEnv.values, ...process.env };
-	checks.push(checkSecret(env, config));
+	checks.push(checkSecret(env, config), checkWalletConnect(env, config));
 	const dependencies = await readDependencies(opts.cwd);
 	checks.push(await checkPackages(opts.cwd, dependencies));
 	const framework = detectFramework(dependencies);

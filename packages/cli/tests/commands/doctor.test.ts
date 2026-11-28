@@ -24,6 +24,7 @@ import {
 	checkGoLive,
 	checkLocalChains,
 	checkRuntime,
+	checkWalletConnect,
 	type DoctorDeps,
 	type Fetcher,
 	parseRedisConfigGetValue,
@@ -198,6 +199,7 @@ const IDS: CheckId[] = [
 	"envFiles",
 	"config",
 	"secret",
+	"walletConnect",
 	"packages",
 	"database",
 	"decimals",
@@ -275,7 +277,7 @@ describe("doctor", () => {
 		expect(text).toContain("Fix: add SENLY_WEBHOOK_SECRET to .env");
 		expect(text).toMatch(/[✓+] Runtime\s+/);
 		expect(text).toMatch(/! Routes\s+/);
-		expect(text).toMatch(/\d+ of 20 checks failed\./);
+		expect(text).toMatch(/\d+ of 21 checks failed\./);
 	});
 
 	it("writes the check document on stdout and the failure on stderr", async () => {
@@ -308,7 +310,7 @@ describe("doctor", () => {
 			reason: "checks_failed",
 			data: { outcome: "failed" },
 		});
-		expect(failure.message).toMatch(/^\d+ of 20 checks failed\./);
+		expect(failure.message).toMatch(/^\d+ of 21 checks failed\./);
 	});
 
 	it("fails on an op:// reference in an env file without printing it", async () => {
@@ -2109,5 +2111,26 @@ describe("doctor", () => {
 			id: "localChains",
 			status: "skip",
 		});
+	});
+});
+
+describe("checkWalletConnect", () => {
+	it("reports the WalletConnect project id as set from SENLY_WALLETCONNECT_PROJECT_ID", () => {
+		expect(
+			checkWalletConnect({ SENLY_WALLETCONNECT_PROJECT_ID: "wc_proj_1" }, null),
+		).toEqual({
+			id: "walletConnect",
+			status: "pass",
+			message: "set",
+		});
+	});
+
+	it("reports the WalletConnect project id as not set when the variable is missing or blank", () => {
+		for (const env of [{}, { SENLY_WALLETCONNECT_PROJECT_ID: "  " }])
+			expect(checkWalletConnect(env, null)).toEqual({
+				id: "walletConnect",
+				status: "pass",
+				message: "not set",
+			});
 	});
 });

@@ -47,6 +47,8 @@ const CONSUMER_PACKAGES = [
 	"@senly/errors",
 	"@senly/redis",
 	"@senly/react",
+	"@senly/svelte",
+	"@senly/vue",
 	"@senly/ui",
 ];
 
@@ -300,6 +302,35 @@ describe("a TypeScript consumer of the tarballs", () => {
 		);
 		expect(fromSenly).toEqual([]);
 	}, 120_000);
+});
+
+describe("wallet subpaths in a Node consumer of the tarballs", () => {
+	test("each framework package resolves its EVM and WalletConnect wallet entries without the optional peers installed", async () => {
+		const specifiers = ["react", "vue", "svelte"].flatMap((framework) => [
+			`@senly/${framework}/wallets/evm`,
+			`@senly/${framework}/wallets/walletconnect`,
+		]);
+		const { stdout } = await run(
+			"node",
+			[
+				"--input-type=module",
+				"-e",
+				`for (const specifier of ${JSON.stringify(specifiers)}) console.log(import.meta.resolve(specifier));`,
+			],
+			{ cwd: consumer },
+		);
+		const resolved = stdout.trim().split("\n");
+		expect(resolved).toHaveLength(specifiers.length);
+		for (const url of resolved) {
+			await access(new URL(url));
+			expect(url).toMatch(/\/dist\/wallets\/(evm|walletconnect)\.js$/);
+		}
+		for (const name of ["viem", "@walletconnect/universal-provider"]) {
+			await expect(
+				access(join(consumer, "node_modules", name)),
+			).rejects.toThrow();
+		}
+	});
 });
 
 describe("optional peer packages in a Node consumer of the tarballs", () => {

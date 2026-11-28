@@ -129,7 +129,7 @@ const resolveWalletConnectProjectId = (
 ): string | null => {
 	const candidate =
 		explicit?.trim() ||
-		getEnvVar("SENLY_WALLET_CONNECT_PROJECT_ID")?.trim() ||
+		getEnvVar("SENLY_WALLETCONNECT_PROJECT_ID")?.trim() ||
 		"";
 	return candidate.length > 0 ? candidate : null;
 };

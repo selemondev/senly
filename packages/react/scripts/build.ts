@@ -17,7 +17,11 @@ const fail = (label: string, logs: Bun.BuildOutput["logs"]) => {
 };
 
 const js = await Bun.build({
-	entrypoints: [`${root}src/index.ts`],
+	entrypoints: [
+		`${root}src/index.ts`,
+		`${root}src/wallets/evm.ts`,
+		`${root}src/wallets/walletconnect.ts`,
+	],
 	outdir: `${root}dist`,
 	root: `${root}src`,
 	target: "browser",

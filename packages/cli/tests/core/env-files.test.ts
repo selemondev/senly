@@ -466,6 +466,7 @@ describe("senly doctor with env file problems", () => {
 			...[
 				"config",
 				"secret",
+				"walletConnect",
 				"packages",
 				"database",
 				"decimals",
