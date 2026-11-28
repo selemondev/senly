@@ -26,8 +26,9 @@ const heldForReview = async (
 	dialect: SqlDialect,
 ): Promise<string[]> => {
 	const q = (name: string) => quote(dialect, name);
+	const account = `p.${q("account")}${dialect === "postgres" ? "::text" : ""}`;
 	const { rows } = await query(
-		`select distinct p.${q("source_id")} as source_id from ${q(TABLE)} p join ${q(TABLE)} c on c.${q("source_type")} = p.${q("source_type")} and c.${q("account")} = p.${q("account")} and c.${q("source_id")} = substr(p.${q("source_id")}, 4) where ${prefixed(dialect, "p.")} and p.${q("account")} in ('PROVIDER_CLEARING', 'PROVIDER_PAYOUT_FLOAT')`,
+		`select distinct p.${q("source_id")} as source_id from ${q(TABLE)} p join ${q(TABLE)} c on c.${q("source_type")} = p.${q("source_type")} and c.${q("account")} = p.${q("account")} and c.${q("source_id")} = substr(p.${q("source_id")}, 4) where ${prefixed(dialect, "p.")} and ${account} in ('PROVIDER_CLEARING', 'PROVIDER_PAYOUT_FLOAT')`,
 	);
 	return rows.map((row) => String(row.source_id));
 };
