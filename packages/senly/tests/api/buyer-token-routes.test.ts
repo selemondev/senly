@@ -2545,9 +2545,9 @@ describe("buyer token routes and checkout client end-to-end", () => {
 		});
 	});
 
-	test("payment_options falls back to SENLY_WALLET_CONNECT_PROJECT_ID when options.walletConnectProjectId is unset", async () => {
-		const previous = process.env.SENLY_WALLET_CONNECT_PROJECT_ID;
-		process.env.SENLY_WALLET_CONNECT_PROJECT_ID = "wc_env_fallback_456";
+	test("payment_options falls back to SENLY_WALLETCONNECT_PROJECT_ID when options.walletConnectProjectId is unset", async () => {
+		const previous = process.env.SENLY_WALLETCONNECT_PROJECT_ID;
+		process.env.SENLY_WALLETCONNECT_PROJECT_ID = "wc_env_fallback_456";
 		try {
 			const usdcAsset: ProviderAsset = {
 				id: "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
@@ -2715,9 +2715,9 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			);
 		} finally {
 			if (previous === undefined) {
-				delete process.env.SENLY_WALLET_CONNECT_PROJECT_ID;
+				delete process.env.SENLY_WALLETCONNECT_PROJECT_ID;
 			} else {
-				process.env.SENLY_WALLET_CONNECT_PROJECT_ID = previous;
+				process.env.SENLY_WALLETCONNECT_PROJECT_ID = previous;
 			}
 		}
 	});

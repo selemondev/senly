@@ -1,0 +1,10 @@
+{
+  "wallets/evm": {
+    "minified": 217699,
+    "gzipped": 70881
+  },
+  "wallets/walletconnect": {
+    "minified": 483425,
+    "gzipped": 147652
+  }
+}

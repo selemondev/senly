@@ -93,6 +93,8 @@ export type WalletConnectorErrorCode =
 	| "outcome_unknown"
 	| "unknown";
 
+export const WALLET_DISCOVERY_WINDOW_MS = 400;
+
 const WALLET_CONNECTOR_ERROR = Symbol.for("senly.wallet-connector-error");
 
 export class WalletConnectorError extends Error {
@@ -118,17 +120,52 @@ export function isWalletConnectorError(
 
 export type WalletAppIdentity = {
 	name: string;
-	url: string;
+	description: string;
 	icon: string | null;
 };
 
+export type WalletConnectNamespace = {
+	chains: readonly string[];
+	methods: readonly string[];
+	events: readonly string[];
+};
+
+export type WalletConnectProposal = Readonly<
+	Record<string, WalletConnectNamespace>
+>;
+
+export type WalletConnectPairInput = {
+	projectId: string;
+	network: WalletNetwork;
+	namespaces: WalletConnectProposal;
+};
+
+export type WalletConnectRequestParam = Readonly<Record<string, string>>;
+
+export type WalletConnectRequest = {
+	chain: string;
+	method: string;
+	params: readonly WalletConnectRequestParam[];
+};
+
+export type WalletConnectSessionEvent =
+	| { type: "event"; name: string; chain: string; values: readonly string[] }
+	| { type: "ended" };
+
+export interface WalletConnectSession extends WalletSession {
+	readonly appLink: string | null;
+	accounts(): readonly string[];
+	request(request: WalletConnectRequest, signal: AbortSignal): Promise<string>;
+	watch(onEvent: (event: WalletConnectSessionEvent) => void): () => void;
+	disconnect(): Promise<void>;
+}
+
 export interface WalletConnectTransport {
-	readonly projectId: string;
 	connect(
-		input: { network: WalletNetwork; app: WalletAppIdentity },
+		input: WalletConnectPairInput,
 		onPairing: (pairing: WalletPairing) => void,
 		signal: AbortSignal,
-	): Promise<WalletSession>;
+	): Promise<WalletConnectSession>;
 }
 
 export type WalletStepCopy = {
@@ -142,9 +179,15 @@ export type WalletStepCopy = {
 	noWalletBody: string;
 };
 
+export type WalletExplorerInput = {
+	template: string;
+	txId: string;
+};
+
 export interface StablecoinFamilyClient {
 	readonly family: string;
 	readonly connector: WalletConnector;
 	readonly deepLinks?: (input: { url: string }) => readonly WalletDeepLink[];
+	readonly explorerTxUrl?: (input: WalletExplorerInput) => string | null;
 	readonly copy?: Partial<WalletStepCopy>;
 }

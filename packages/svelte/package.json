@@ -40,6 +40,22 @@
       "svelte": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./wallets/evm": {
+      "dev-source": {
+        "types": "./src/wallets/evm.ts",
+        "default": "./src/wallets/evm.ts"
+      },
+      "types": "./dist/wallets/evm.d.ts",
+      "default": "./dist/wallets/evm.js"
+    },
+    "./wallets/walletconnect": {
+      "dev-source": {
+        "types": "./src/wallets/walletconnect.ts",
+        "default": "./src/wallets/walletconnect.ts"
+      },
+      "types": "./dist/wallets/walletconnect.d.ts",
+      "default": "./dist/wallets/walletconnect.js"
+    },
     "./styles.css": {
       "dev-source": "./src/styles.css",
       "default": "./dist/styles.css"
@@ -87,6 +103,16 @@
     "vite": "^8.3.8"
   },
   "peerDependencies": {
-    "svelte": ">=5.29.0"
+    "@walletconnect/universal-provider": "^2.26.0",
+    "svelte": ">=5.29.0",
+    "viem": "^2.58.0"
+  },
+  "peerDependenciesMeta": {
+    "@walletconnect/universal-provider": {
+      "optional": true
+    },
+    "viem": {
+      "optional": true
+    }
   }
 }

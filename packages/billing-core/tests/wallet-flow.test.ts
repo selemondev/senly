@@ -7,9 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Actor, createActor } from "xstate";
 
 import type { StablecoinAttemptView } from "../src/checkout-client";
-import { WalletConnectorError, type WalletInfo } from "../src/wallet";
 import {
 	WALLET_DISCOVERY_WINDOW_MS,
+	WalletConnectorError,
+	type WalletInfo,
+} from "../src/wallet";
+import {
 	WALLET_FLOW_EVENT_TYPES,
 	type WalletFlowContext,
 	type WalletFlowEvent,
