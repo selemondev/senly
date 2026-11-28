@@ -60,7 +60,6 @@ export const PREFIXES = {
 	plugin_hook_deliveries: "phd",
 	entitlement_overrides: "eov",
 	payment_links: "plink",
-	refund_parties: "rfp",
 	vat_bad_debt_reliefs: "vbdr",
 	operator_approvals: "oap",
 	x402_payments: "x402",

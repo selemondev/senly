@@ -108,6 +108,14 @@ export const refundSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		payerType: varchar("payer_type", { length: 32 }),
+		payerIdentifier: varchar("payer_identifier", { length: 255 }),
+		payerHash: varchar("payer_hash", { length: 64 }),
+		payerRemovedAt: timestamp("payer_removed_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -186,5 +194,10 @@ export const refundSchema: any = pgTable(
 			),
 		),
 		index("refunds_test_clock_idx").on(table.testClockId),
+		index("refund_payer_retention_idx").on(
+			table.payerType,
+			table.payerRemovedAt,
+			table.updatedAt,
+		),
 	],
 );

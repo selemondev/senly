@@ -6806,7 +6806,7 @@
 						"minimum": 0,
 						"type": "integer"
 					},
-					"refund_parties": {
+					"refunds": {
 						"maximum": 9007199254740991,
 						"minimum": 0,
 						"type": "integer"
@@ -6820,7 +6820,7 @@
 				"required": [
 					"payment_attempts",
 					"payment_receipts",
-					"refund_parties",
+					"refunds",
 					"payment_methods",
 					"events",
 					"webhook_deliveries"
@@ -7964,45 +7964,6 @@
 				},
 				"type": "array"
 			},
-			"refund_parties": {
-				"items": {
-					"additionalProperties": false,
-					"properties": {
-						"created_at": {
-							"maximum": 9007199254740991,
-							"minimum": -9007199254740991,
-							"type": "integer"
-						},
-						"id": {
-							"pattern": "^rfp_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
-							"type": "string"
-						},
-						"payer_identifier": {
-							"type": "string"
-						},
-						"payer_type": {
-							"type": "string"
-						},
-						"refund_id": {
-							"pattern": "^ref_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
-							"type": "string"
-						},
-						"role": {
-							"type": "string"
-						}
-					},
-					"required": [
-						"id",
-						"refund_id",
-						"role",
-						"payer_type",
-						"payer_identifier",
-						"created_at"
-					],
-					"type": "object"
-				},
-				"type": "array"
-			},
 			"refunds": {
 				"items": {
 					"additionalProperties": false,
@@ -8023,6 +7984,30 @@
 						"id": {
 							"pattern": "^ref_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 							"type": "string"
+						},
+						"payer_identifier": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
+						"payer_removed_at": {
+							"anyOf": [
+								{
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"payer_type": {
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"payment_intent_id": {
 							"pattern": "^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
@@ -8065,6 +8050,9 @@
 						"amount",
 						"currency",
 						"reason",
+						"payer_type",
+						"payer_identifier",
+						"payer_removed_at",
 						"created_at"
 					],
 					"type": "object"
@@ -8137,7 +8125,6 @@
 			"payment_receipts",
 			"transactions",
 			"refunds",
-			"refund_parties",
 			"payouts",
 			"meter_credits",
 			"limit_usage_counters"
