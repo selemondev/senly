@@ -137,7 +137,7 @@ describe.skipIf(unavailable !== null)(
 			const granted = await app.request(
 				"POST",
 				`/customers/${customerId}/balance_transactions`,
-				{ amount, description: "Goodwill credit" },
+				{ amount, currency: Currency.KES, description: "Goodwill credit" },
 			);
 			expect(granted.status, JSON.stringify(granted.json)).toBe(201);
 		};
@@ -312,6 +312,7 @@ describe.skipIf(unavailable !== null)(
 			await grant(customer.id, 50_000);
 			const draft = await created<{ id: string }>("/invoices", {
 				customer_id: customer.id,
+				currency: Currency.KES,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 			});
@@ -322,6 +323,7 @@ describe.skipIf(unavailable !== null)(
 				description: "Pro",
 				quantity: 1,
 				unit_amount: PRO,
+				currency: Currency.KES,
 			});
 			const open = await created<Invoice>(`/invoices/${draft.id}/finalize`, {
 				auto_advance: false,
