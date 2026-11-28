@@ -13,7 +13,7 @@ import {
 } from "vitest";
 
 import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
 import { stkAccountReference } from "@/core/payments/stk-receipt";
@@ -199,7 +199,7 @@ describe.skipIf(skip !== null)(
 			const intent = await kit.internalAdapter.findPaymentIntentById(intentId);
 			const attempt = (
 				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
-			).get(intentId);
+			).get(addPrefix("payment_intents", intentId));
 			expect(intent?.status).toBe(PaymentIntentStatus.PROCESSING);
 			const adjustments = await adjustmentsFor(intentId);
 			expect(adjustments).toHaveLength(1);
@@ -247,7 +247,7 @@ describe.skipIf(skip !== null)(
 
 			const attempt = (
 				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
-			).get(intentId);
+			).get(addPrefix("payment_intents", intentId));
 			expect(await adjustmentsFor(intentId)).toEqual([]);
 			expect(await balanceOf(customerId)).toBe(balanceBefore);
 			expect(await clearingLegsFor(intentId)).toEqual([]);
@@ -289,7 +289,7 @@ describe.skipIf(skip !== null)(
 
 			const attempt = (
 				await kit.internalAdapter.findLatestPaymentAttempts([intentId])
-			).get(intentId);
+			).get(addPrefix("payment_intents", intentId));
 			expect(stkReconciliation(attempt!)).toMatchObject({
 				receipt_number: RECEIPT,
 				holder_payment_intent_id: holderId,

@@ -17,7 +17,7 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	currentPromptRound,
 	readAttemptRound,
@@ -318,7 +318,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		const receiptOf = async (intentId: string) =>
 			stkReceiptNumber(
 				(await kit.internalAdapter.findLatestPaymentAttempts([intentId])).get(
-					intentId,
+					addPrefix("payment_intents", intentId),
 				)!,
 			);
 
@@ -598,7 +598,6 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await runQueued(checkout, merchant);
 			const { rows } = await kit.pool.query<{
 				data: {
-					payment_intent: { provider_metadata: Record<string, unknown> };
 					previous_attributes: { provider_metadata: Record<string, unknown> };
 				};
 				object_id: string;
@@ -609,9 +608,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(before).toHaveLength(0);
 			expect(rows).toHaveLength(1);
 			expect(stripPrefix(rows[0]!.object_id)).toBe(intentId);
-			expect(rows[0]!.data.payment_intent.provider_metadata).toMatchObject({
-				provider_receipt_number: "TKEVENT001",
-			});
+			expect(await receiptOf(intentId)).toBe("TKEVENT001");
 			expect(
 				rows[0]!.data.previous_attributes.provider_metadata,
 			).not.toHaveProperty("provider_receipt_number");

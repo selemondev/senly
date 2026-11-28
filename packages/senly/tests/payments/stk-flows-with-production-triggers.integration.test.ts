@@ -24,7 +24,7 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
 import { senlySchema } from "@/core/db/schema";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	currentPromptRound,
 	readAttemptRound,
@@ -109,6 +109,7 @@ describe.skipIf(skip !== null)(
 				options: {
 					version: DEFAULT_VERSION,
 					redis: {
+						get: async () => null,
 						consumeAll: async (buckets: unknown[]) =>
 							buckets.map(() => ({
 								admitted: true,
@@ -275,7 +276,7 @@ describe.skipIf(skip !== null)(
 			const intent = await kit.internalAdapter.findPaymentIntentById(stk.id);
 			const attempt = (
 				await kit.internalAdapter.findLatestPaymentAttempts([stk.id])
-			).get(stk.id);
+			).get(addPrefix("payment_intents", stk.id));
 			expect(intent?.status).toBe(PaymentIntentStatus.SUCCEEDED);
 			expect(stkReceiptNumber(attempt!)).toBeNull();
 			return intent!;
@@ -321,7 +322,7 @@ describe.skipIf(skip !== null)(
 				receipts: rows.map((row) => row.payment_intent_id),
 				receiptOnIntent: stkReceiptNumber(
 					(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
-						stk.id,
+						addPrefix("payment_intents", stk.id),
 					)!,
 				),
 			}).toEqual({
@@ -358,7 +359,7 @@ describe.skipIf(skip !== null)(
 				receipts: rows.map((row) => row.payment_intent_id),
 				receiptOnIntent: stkReceiptNumber(
 					(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
-						stk.id,
+						addPrefix("payment_intents", stk.id),
 					)!,
 				),
 			}).toEqual({ receipts: [stk.id], receiptOnIntent: "QKUPPER001" });
@@ -375,6 +376,7 @@ describe.skipIf(skip !== null)(
 				provider_transaction_id: "QKUPPER002",
 				payment_reference: stkAccountReference(intent).toUpperCase(),
 				amount: 2_600,
+				currency: Currency.KES,
 				provider_transaction_time: "",
 				provider_recorded_at: Math.floor(Date.now() / 1000),
 				receiver_account_id: "600000",
@@ -445,7 +447,7 @@ describe.skipIf(skip !== null)(
 					receipts: rows.map((row) => row.payment_intent_id),
 					receiptOnIntent: stkReceiptNumber(
 						(await kit.internalAdapter.findLatestPaymentAttempts([stk.id])).get(
-							stk.id,
+							addPrefix("payment_intents", stk.id),
 						)!,
 					),
 				}).toEqual(
@@ -499,6 +501,7 @@ describe.skipIf(skip !== null)(
 				provider_transaction_id: "QKHASHGD01",
 				payment_reference: stkAccountReference(intent),
 				amount: 2_600,
+				currency: Currency.KES,
 				provider_transaction_time: "",
 				provider_recorded_at: Math.floor(Date.now() / 1000),
 				receiver_account_id: "600000",
@@ -543,6 +546,7 @@ describe.skipIf(skip !== null)(
 				provider_transaction_id: "QKGUARD002",
 				payment_reference: stkAccountReference(intent),
 				amount: 2_600,
+				currency: Currency.KES,
 				provider_transaction_time: "",
 				provider_recorded_at: Math.floor(Date.now() / 1000),
 				receiver_account_id: "600000",
@@ -682,6 +686,7 @@ describe.skipIf(skip !== null)(
 				(confirmPaymentIntent(rateLimiters) as DirectEndpoint)({
 					method: "POST",
 					params: { id: intent.id },
+					query: {},
 					body: { phone_number: "+254799000111" },
 					headers: { "idempotency-key": randomUUID() },
 					context: { ...context, internalAdapter: cancelingAdapter },
