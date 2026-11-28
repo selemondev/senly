@@ -80,6 +80,8 @@ export const paymentAttemptNextActionSchema = z.discriminatedUnion("type", [
 		network: z.string(),
 		account: z.string(),
 		reference: z.string(),
+		amount: z.number().int(),
+		currency: publishedCurrencySchema,
 		expires_at: TimestampSchema.nullable(),
 	}),
 	z.object({
@@ -130,7 +132,7 @@ export const confirmPaymentMethodSchema = z.union([
 	z.object({
 		type: z.literal("mobile_money"),
 		network: z.string().min(1),
-		phone: z.string().min(1),
+		phone: z.string().min(1).optional(),
 	}),
 	z.object({
 		type: z.literal("stablecoin"),
