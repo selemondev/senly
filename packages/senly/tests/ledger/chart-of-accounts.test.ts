@@ -498,6 +498,26 @@ const POSTING_BUILDER_CASES: readonly PostingBuilderCase[] = [
 			}),
 	},
 	{
+		builderName: "creditNoteVatAdjustmentPosting",
+		variant: "default",
+		build: (currency) =>
+			postings.creditNoteVatAdjustmentPosting({
+				amount: 400,
+				currency,
+				sourceId: "cn_vat",
+			}),
+	},
+	{
+		builderName: "vatBadDebtReliefPosting",
+		variant: "default",
+		build: (currency) =>
+			postings.vatBadDebtReliefPosting({
+				amount: 1_600,
+				currency,
+				sourceId: "inv_bdr",
+			}),
+	},
+	{
 		builderName: "payoutSettledPosting",
 		variant: "mixed balance and payable",
 		build: (currency) =>
