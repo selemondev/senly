@@ -2723,6 +2723,7 @@ export const handleReceiptVerify = async (
 			{
 				network: receipt.network,
 				transaction: lookupTransaction,
+				flow,
 				purpose: receipt.status === "SETTLED" ? "recheck" : "settle",
 				prior: storedOrigin.success ? storedOrigin.data : null,
 				events: storedEvents,

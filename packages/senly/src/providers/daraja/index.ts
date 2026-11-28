@@ -684,13 +684,15 @@ export const createDarajaAdapter = (
 			return { status: "pending", raw: response };
 		},
 		lookup: async (lookup, signal): Promise<LookupResult> => {
+			const paybillSettle =
+				lookup.flow === "UNSOLICITED" && lookup.purpose === "settle";
 			const stored = settledFromEvents(
 				lookup.events.filter(isAuthoritativeLookupEvent),
 			);
 			if (stored?.status === "failed") {
 				return { status: "failed", providerCode: stored.providerCode };
 			}
-			if (stored?.status === "succeeded") {
+			if (stored?.status === "succeeded" && !paybillSettle) {
 				return {
 					status: "final",
 					transfers: [
@@ -719,7 +721,9 @@ export const createDarajaAdapter = (
 						client,
 						redis,
 						{ transaction_id: lookup.transaction },
-						{ signal },
+						paybillSettle
+							? { signal, c2bReceipt: lookup.transaction }
+							: { signal },
 					);
 				} else {
 					await client.transactionStatusQuery(

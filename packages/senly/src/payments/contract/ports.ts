@@ -9,7 +9,7 @@ import type {
 	StreamPosition,
 	TransferFact,
 } from "./facts";
-import type { ProviderDescription } from "./network";
+import type { AttemptFlow, ProviderDescription } from "./network";
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
 	? Omit<T, K>
@@ -84,6 +84,7 @@ export interface QueryInput {
 export interface LookupInput {
 	network: string;
 	transaction: string;
+	flow?: AttemptFlow;
 	purpose: "hint" | "settle" | "refund" | "recheck";
 	prior: { source: number; blockId: string } | null;
 	events: readonly StoredFacts[];

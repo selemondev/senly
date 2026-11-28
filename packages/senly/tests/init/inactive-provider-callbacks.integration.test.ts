@@ -20,10 +20,18 @@ import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
 import { sealCallbackIntake } from "@/core/providers/daraja/callback-replay";
 import { signCallbackToken } from "@/core/providers/daraja/callback-token";
+import {
+	issueTransactionStatusQuery,
+	protectC2BConfirmation,
+} from "@/core/providers/daraja/status-query";
 import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
 import { isUnrecoverableError } from "@/core/queue/bullmq";
 import { UNRESOLVABLE_NETWORK_DELAY_MS } from "@/core/queue/constant";
-import { receiptVerifyJobId } from "@/core/queue/queues/jobs";
+import { LEGACY_CONVERSION_MARKER_KEY } from "@/core/queue/convert-legacy-jobs";
+import {
+	enqueueHeldC2BConfirmation,
+	receiptVerifyJobId,
+} from "@/core/queue/queues/jobs";
 import { replayCallbackIntake } from "@/core/queue/workers/callback-intake";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import type {
@@ -71,6 +79,29 @@ const c2bConfirmation = (transId: string) => ({
 	FirstName: "Akinyi",
 	MiddleName: "",
 	LastName: "Otieno",
+});
+
+const transactionStatusResult = (
+	transId: string,
+	originator = `oc_${transId}`,
+) => ({
+	Result: {
+		ConversationID: `AG_${originator}`,
+		OriginatorConversationID: originator,
+		ResultCode: 0,
+		ResultDesc: "The service request is processed successfully.",
+		ResultType: 0,
+		TransactionID: transId,
+		ResultParameters: {
+			ResultParameter: [
+				{ Key: "ReceiptNo", Value: transId },
+				{ Key: "TransactionStatus", Value: "Completed" },
+				{ Key: "Amount", Value: "10" },
+				{ Key: "CreditPartyName", Value: `${SHORT_CODE} - Senly Test Ltd` },
+				{ Key: "DebitPartyName", Value: "254708374149 - Akinyi" },
+			],
+		},
+	},
 });
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
@@ -228,7 +259,8 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			url: string,
 			body:
 				| ReturnType<typeof stkCallbackBody>
-				| ReturnType<typeof c2bConfirmation>,
+				| ReturnType<typeof c2bConfirmation>
+				| ReturnType<typeof transactionStatusResult>,
 		) =>
 			senly.handler(
 				new Request(url, {
@@ -640,7 +672,217 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			});
 		});
 
-		test("a second held notice with the same TransID and a different amount is refused as conflicting and the payment never settles", async () => {
+		const creditsOf = async (customerId: string, transId: string) => ({
+			credited: (
+				await h.db.select("payment_receipts", {
+					provider_transaction_id: transId,
+				})
+			).map((receipt) => receipt.payment_intent_id !== null),
+			balance: Number(
+				(
+					await h.db.select("customer_balances", {
+						customer_id: customerId,
+						currency: "KES",
+					})
+				)[0]?.balance ?? 0,
+			),
+			credits: (
+				await h.db.select("customer_balance_transactions", {
+					customer_id: customerId,
+				})
+			).length,
+		});
+
+		const confirmWhileNoticeRepeats = async (
+			senly: Payment<SenlyOptions>,
+			notice: ReturnType<typeof c2bConfirmation>,
+		) =>
+			(
+				await Promise.all([
+					post(senly, STK_URL, transactionStatusResult(notice.TransID)),
+					post(senly, C2B_URL, notice),
+					post(senly, STK_URL, transactionStatusResult(notice.TransID)),
+				])
+			).map((response) => response.status);
+
+		test("a held paybill notice to a customer account credits the balance exactly once after M-PESA turns active and a Transaction Status Result confirms it, even when the Result and a repeated notice race", async () => {
+			const customer = await h.createCustomer();
+			const customerId = stripPrefix(customer.id);
+			const notice = {
+				...c2bConfirmation("RKTSTAT002"),
+				BillRefNumber: customer.account_reference!,
+				TransTime: formatDarajaTimestamp(Date.now()),
+			};
+			await holdNotices([notice]);
+			enableTransactionStatus();
+
+			const active = await restart();
+			const queried = await runHeldCheck(active.context, "RKTSTAT002");
+			const statuses = await confirmWhileNoticeRepeats(active.senly, notice);
+			const rechecked = await runHeldCheck(active.context, "RKTSTAT002");
+
+			expect({
+				queried,
+				statuses,
+				rechecked,
+				statusQueries,
+				...(await creditsOf(customerId, "RKTSTAT002")),
+			}).toEqual({
+				queried: { state: "delayed", attempt: 1, delay: 30_000 },
+				statuses: [200, 200, 200],
+				rechecked: expect.objectContaining({ state: "completed" }),
+				statusQueries: ["RKTSTAT002"],
+				credited: [true],
+				balance: 1000,
+				credits: 1,
+			});
+		});
+
+		test("a paybill notice to a customer account while M-PESA is active credits the balance exactly once after a Transaction Status Result confirms it, even when the Result and a repeated notice race", async () => {
+			enableTransactionStatus();
+			const customer = await h.createCustomer();
+			const customerId = stripPrefix(customer.id);
+			const notice = {
+				...c2bConfirmation("RKTLIVE001"),
+				BillRefNumber: customer.account_reference!,
+				TransTime: formatDarajaTimestamp(Date.now()),
+			};
+
+			const active = await boot(true);
+			const received = (await post(active.senly, C2B_URL, notice)).status;
+			const unconfirmed = await creditsOf(customerId, "RKTLIVE001");
+			const queried = await runHeldCheck(active.context, "RKTLIVE001");
+			const statuses = await confirmWhileNoticeRepeats(active.senly, notice);
+			const rechecked = await runHeldCheck(active.context, "RKTLIVE001");
+
+			expect({
+				received,
+				unconfirmed,
+				queried,
+				statuses,
+				rechecked,
+				statusQueries,
+				...(await creditsOf(customerId, "RKTLIVE001")),
+			}).toEqual({
+				received: 200,
+				unconfirmed: { credited: [false], balance: 0, credits: 0 },
+				queried: { state: "delayed", attempt: 2, delay: 150_000 },
+				statuses: [200, 200, 200],
+				rechecked: expect.objectContaining({ state: "completed" }),
+				statusQueries: ["RKTLIVE001"],
+				credited: [true],
+				balance: 1000,
+				credits: 1,
+			});
+		});
+
+		test("a paybill receipt whose untagged Transaction Status Result was logged before the deploy still sends a tagged query on its next check and credits the balance once", async () => {
+			const customer = await h.createCustomer();
+			const customerId = stripPrefix(customer.id);
+			const notice = {
+				...c2bConfirmation("RKTUNTAG01"),
+				BillRefNumber: customer.account_reference!,
+				TransTime: formatDarajaTimestamp(Date.now()),
+			};
+			await holdNotices([notice]);
+			enableTransactionStatus();
+
+			const active = await restart();
+			await issueTransactionStatusQuery(
+				{
+					transactionStatusQuery: async () => ({
+						OriginatorConversationID: "oc_untagged_01",
+						ConversationID: "AG_untagged_01",
+						ResponseCode: "0",
+						ResponseDescription: "Accept the service request successfully.",
+					}),
+				},
+				active.context.options.redis,
+				{ transaction_id: "RKTUNTAG01" },
+				{ signal: AbortSignal.timeout(5_000) },
+			);
+			const untagged = (
+				await post(
+					active.senly,
+					STK_URL,
+					transactionStatusResult("RKTUNTAG01", "oc_untagged_01"),
+				)
+			).status;
+			const beforeCheck = await creditsOf(customerId, "RKTUNTAG01");
+			const queried = await runHeldCheck(active.context, "RKTUNTAG01");
+			const tagged = (
+				await post(active.senly, STK_URL, transactionStatusResult("RKTUNTAG01"))
+			).status;
+			const rechecked = await runHeldCheck(active.context, "RKTUNTAG01");
+
+			expect({
+				untagged,
+				beforeCheck,
+				queried,
+				tagged,
+				rechecked,
+				statusQueries,
+				...(await creditsOf(customerId, "RKTUNTAG01")),
+			}).toEqual({
+				untagged: 200,
+				beforeCheck: { credited: [false], balance: 0, credits: 0 },
+				queried: { state: "delayed", attempt: 1, delay: 30_000 },
+				tagged: 200,
+				rechecked: expect.objectContaining({ state: "completed" }),
+				statusQueries: ["RKTUNTAG01"],
+				credited: [true],
+				balance: 1000,
+				credits: 1,
+			});
+		});
+
+		test("a held paybill job left by an older build is converted at startup, and a tagged Transaction Status Result credits the balance once", async () => {
+			enableTransactionStatus();
+			const customer = await h.createCustomer();
+			const customerId = stripPrefix(customer.id);
+			const notice = {
+				...c2bConfirmation("RKTLEGACY1"),
+				BillRefNumber: customer.account_reference!,
+				TransTime: formatDarajaTimestamp(Date.now()),
+			};
+			const before = await boot(true);
+			await enqueueHeldC2BConfirmation(before.context.internalQueues!, {
+				transaction_id: "RKTLEGACY1",
+				confirmation: protectC2BConfirmation(notice, SECRET),
+			});
+			const upgradeRedis = new Redis({ host, port });
+			clients.push(upgradeRedis);
+			await upgradeRedis.del(LEGACY_CONVERSION_MARKER_KEY);
+
+			const active = await restart();
+			const queried = await runHeldCheck(active.context, "RKTLEGACY1");
+			const result = (
+				await post(active.senly, STK_URL, transactionStatusResult("RKTLEGACY1"))
+			).status;
+			const rechecked = await runHeldCheck(active.context, "RKTLEGACY1");
+
+			expect({
+				legacy: await active.context.internalQueues!.payment.getJob(
+					"c2b-held-RKTLEGACY1",
+				),
+				queried,
+				result,
+				rechecked,
+				statusQueries,
+				...(await creditsOf(customerId, "RKTLEGACY1")),
+			}).toEqual({
+				legacy: undefined,
+				queried: { state: "delayed", attempt: 1, delay: 30_000 },
+				result: 200,
+				rechecked: expect.objectContaining({ state: "completed" }),
+				statusQueries: ["RKTLEGACY1"],
+				credited: [true],
+				balance: 1000,
+				credits: 1,
+			});
+		});
+
+		test("a second held notice with the same TransID and a different amount is refused as conflicting, keeps its conflicting_confirmations marker and never settles, even after a Transaction Status Result confirms the first", async () => {
 			vi.stubEnv("NODE_ENV", "development");
 			const customer = await h.createCustomer();
 			const first = {
@@ -656,12 +898,22 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				receipt: await receiptReason("RKTCONF001"),
 			};
 
+			enableTransactionStatus();
+
 			const active = await restart();
+			const queried = await runHeldCheck(active.context, "RKTCONF001");
+			const resultStatus = (
+				await post(active.senly, STK_URL, transactionStatusResult("RKTCONF001"))
+			).status;
+			const rechecked = await runHeldCheck(active.context, "RKTCONF001");
 
 			expect({
 				statuses,
 				held,
-				check: await runHeldCheck(active.context, "RKTCONF001"),
+				queried,
+				resultStatus,
+				rechecked,
+				statusQueries,
 				receipt: await receiptReason("RKTCONF001"),
 				balance: Number(
 					(await h.db.select("customers", { id: stripPrefix(customer.id) }))[0]!
@@ -676,7 +928,10 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					],
 					receipt: { credited: false, reason: "conflicting_confirmations" },
 				},
-				check: { state: "delayed", attempt: 1, delay: 30_000 },
+				queried: { state: "delayed", attempt: 1, delay: 30_000 },
+				resultStatus: 200,
+				rechecked: { state: "delayed", attempt: 2, delay: 150_000 },
+				statusQueries: ["RKTCONF001", "RKTCONF001"],
 				receipt: { credited: false, reason: "conflicting_confirmations" },
 				balance: 0,
 			});

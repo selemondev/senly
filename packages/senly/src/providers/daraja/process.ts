@@ -87,6 +87,7 @@ import type {
 	InternalAdapter,
 	PaymentAttemptRecord,
 	PaymentContext,
+	PaymentReceiptRecord,
 } from "@/core/types/context";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 
@@ -1085,12 +1086,22 @@ export const processTransactionStatusResult = async (
 		return { received: true as const, matched: true, result };
 	}
 
-	if (issuedQuery.c2b_confirmation) {
-		const confirmation = restoreC2BConfirmation(
-			issuedQuery.c2b_confirmation,
-			context.secret,
-			context.logger,
-		);
+	const queriedC2BReceipt = issuedQuery.c2b_receipt
+		? await context.internalAdapter.findPaymentReceiptByProviderTransactionId(
+				DARAJA_PROVIDER_ID,
+				issuedQuery.c2b_receipt,
+			)
+		: null;
+	const confirmation = issuedQuery.c2b_confirmation
+		? restoreC2BConfirmation(
+				issuedQuery.c2b_confirmation,
+				context.secret,
+				context.logger,
+			)
+		: queriedC2BReceipt
+			? buildC2BConfirmationFromReceipt(queriedC2BReceipt)
+			: null;
+	if (confirmation) {
 		const transactionId = confirmation.TransID;
 		const verdict = judgeC2BConfirmation(confirmation, result);
 		if (verdict.kind !== "confirmed") {
@@ -2156,6 +2167,30 @@ export const processDarajaCallback = async (
 		}
 	}
 };
+
+const receiptTransactionTypeSchema = z.object({
+	transaction_type: z.string().min(1),
+});
+
+const buildC2BConfirmationFromReceipt = (
+	receipt: PaymentReceiptRecord,
+): C2BCallbackBody => ({
+	TransactionType:
+		receiptTransactionTypeSchema.safeParse(receipt.raw_payload.callback).data
+			?.transaction_type ?? "Pay Bill",
+	TransID: receipt.provider_transaction_id,
+	TransTime: receipt.provider_transaction_time,
+	TransAmount: minorUnitsToShillingText(receipt.amount),
+	BusinessShortCode: receipt.receiver_account_id,
+	BillRefNumber: receipt.payment_reference,
+	InvoiceNumber: receipt.receiver_reference ?? "",
+	OrgAccountBalance: receipt.account_balance_snapshot ?? "",
+	ThirdPartyTransID: receipt.external_reference ?? "",
+	MSISDN: receipt.payer_phone_number,
+	FirstName: receipt.payer_first_name ?? "",
+	MiddleName: receipt.payer_middle_name ?? "",
+	LastName: receipt.payer_last_name ?? "",
+});
 
 export const buildC2BConfirmationFromPull = (
 	pull: ParsedPullTransaction,
