@@ -11,6 +11,7 @@ import {
 
 import { isBalanceFundingIntent } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
+import { stripPrefix } from "@/core/db/utils";
 import type {
 	CustomerBalancePosting,
 	CustomerBalanceRow,
@@ -712,9 +713,20 @@ const checkPaymentPostings = async (
 		{ field: "account", value: LedgerAccount.PROVIDER_CLEARING },
 		{ field: "source_type", value: "payment_intent" },
 	]);
-	const capturedIds = captured
-		.map(({ key }) => String(key))
-		.filter((id) => UUID_PATTERN.test(id));
+	const capturedKeys = captured.map(({ key }) => String(key));
+	const capturedIds = capturedKeys.filter((id) => UUID_PATTERN.test(id));
+	for (const key of capturedKeys) {
+		const intentId = stripPrefix(key);
+		if (intentId !== key) {
+			violations.push({
+				invariant: "I11_CAPTURES_POSTED",
+				severity: "CRITICAL",
+				detail:
+					"a payment has a second capture posting under its prefixed id and needs review",
+				evidence: { paymentIntentId: intentId, sourceId: key },
+			});
+		}
+	}
 	for (
 		let start = 0;
 		start < capturedIds.length;
