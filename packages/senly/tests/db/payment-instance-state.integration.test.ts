@@ -216,9 +216,11 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 			expect(report.mode).toBe("live");
 			expect(report.storedMode).toBe("test");
-			for (const network of report.providers.flatMap(
-				(provider) => provider.networks,
-			)) {
+			const configured = report.providers
+				.flatMap((provider) => provider.networks)
+				.filter((network) => network.state !== "unset");
+			expect(configured.map((network) => network.id)).toEqual(["mpesa"]);
+			for (const network of configured) {
 				expect(network).toMatchObject({
 					state: "mode_blocked",
 					reasons: [{ kind: "instance_mode_changed", stored: "test" }],
