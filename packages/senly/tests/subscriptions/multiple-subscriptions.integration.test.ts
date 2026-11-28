@@ -374,7 +374,7 @@ describe.skipIf(skip !== null)(
 				.mockImplementation(async (id, kind) => {
 					if (kind === "payment") {
 						pushes += 1;
-						if (pushes >= 2 && pushes <= 4) {
+						if (pushes === 2) {
 							DarajaProviderError("500.001.1001", undefined, BUSY_MESSAGE);
 						}
 					}
@@ -407,7 +407,7 @@ describe.skipIf(skip !== null)(
 			const served = renewals.find(
 				(row) => row.invoice.status === InvoiceStatus.PAID,
 			)!;
-			expect(pushes).toBe(4);
+			expect(pushes).toBe(2);
 			expect(busy.invoice).toMatchObject({
 				status: InvoiceStatus.OPEN,
 				last_failure_code: "transaction_in_progress",
@@ -416,6 +416,18 @@ describe.skipIf(skip !== null)(
 			expect((await getSubscription(busy.subscription.id)).status).toBe(
 				SubscriptionStatus.PAST_DUE,
 			);
+			const busyAttempts = await app.database.pool.query<{
+				status: string;
+				code: string | null;
+			}>(
+				`select a.status, a.last_error->>'code' as code from payment_attempts a
+				  join payment_intents pi on pi.id = a.payment_intent_id
+				  where pi.invoice_id = $1 order by a.created_at, a.id`,
+				[busy.invoice.id],
+			);
+			expect(busyAttempts.rows).toEqual([
+				{ status: "FAILED", code: "transaction_in_progress" },
+			]);
 			expect(
 				(await intentsOf(served.invoice.id)).map((intent) => [
 					intent.status,
