@@ -78,6 +78,20 @@ const baseRefund = (overrides: Partial<RefundFull> = {}): RefundFull => ({
 	succeededAt: null,
 	failedAt: null,
 	canceledAt: null,
+	transferStatus: null,
+	destination: null,
+	network: null,
+	destinationOverride: false,
+	sourceOverride: false,
+	sentFrom: null,
+	providerReceipt: null,
+	reviewRequiredAt: null,
+	reviewReason: null,
+	screeningResult: null,
+	screenedAt: null,
+	transferFailsAt: null,
+	errorField: null,
+	approvalId: null,
 	updatedAt: "2026-10-30T09:01:00.000Z",
 	...overrides,
 });
@@ -124,6 +138,7 @@ const baseIntentDetail = (
 	paybillReceiptId: null,
 	invoice: null,
 	checkoutSessionId: null,
+	refundTarget: null,
 	...overrides,
 });
 
@@ -191,13 +206,28 @@ describe("provider-neutral per-currency Studio views", () => {
 			{
 				mode: "provider",
 				amount: "1500",
+				reason: "",
 				reference: "dup-ref-42",
 				providerReference: "",
-				description: "",
 				actor: "",
+				destination: "",
+				destinationOverride: false,
+				repeatChecked: true,
+				description: "",
 			},
-			refund.paymentIntentId,
-			[refund],
+			{
+				paymentIntentId: refund.paymentIntentId,
+				currency: "KES",
+				target: {
+					mode: "provider",
+					network: null,
+					networkName: null,
+					payer: null,
+					step: 100,
+					refundable: 150_000,
+				},
+				existingRefunds: [refund],
+			},
 		);
 		expect(verdict.state).toBe("invalid");
 		if (verdict.state === "invalid") {
@@ -205,11 +235,13 @@ describe("provider-neutral per-currency Studio views", () => {
 		}
 	});
 
-	it("shows waiting for second approver and offers no attach action for a refund in awaiting_approval", async () => {
+	it("shows waiting for a second operator with the approval link and offers no attach action for a refund in awaiting_approval", async () => {
 		const onAttach = vi.fn();
 		const awaiting = baseRefund({
-			status: "AWAITING_APPROVAL",
 			mode: "recorded",
+			transferStatus: "awaiting_approval",
+			screeningResult: "review",
+			approvalId: "0199a0a0-0000-7000-8000-0000000000aa",
 		});
 
 		const host = await mount(
@@ -222,25 +254,74 @@ describe("provider-neutral per-currency Studio views", () => {
 			/>,
 		);
 
-		expect(host.textContent).toContain("Waiting for second approver");
+		expect(host.textContent).toContain("Waiting for a second operator");
+		expect(host.textContent).toContain("Held for review");
+		const approval = [...host.querySelectorAll("a")].find(
+			(link) => link.textContent?.trim() === "Open approval",
+		);
+		expect(approval?.getAttribute("href")).toContain(
+			"/database/operator_approvals",
+		);
 		const buttonLabels = [...host.querySelectorAll("button")].map(
 			(button) => button.textContent?.trim() ?? "",
 		);
-		expect(buttonLabels).not.toContain("Attach transaction");
+		expect(buttonLabels).not.toContain("Attach transfer");
 
-		const approved = await mount(
+		const ready = await mount(
 			<RefundDetailView
-				refund={baseRefund({ status: "APPROVED", mode: "recorded" })}
+				refund={baseRefund({
+					mode: "recorded",
+					transferStatus: "awaiting_transfer",
+				})}
 				events={[]}
 				callbacks={[]}
 				onAttach={onAttach}
 				showRelated={false}
 			/>,
 		);
-		const approvedButtons = [...approved.querySelectorAll("button")].map(
+		expect(ready.textContent).toContain("Waiting for the transfer");
+		const readyButtons = [...ready.querySelectorAll("button")].map(
 			(button) => button.textContent?.trim() ?? "",
 		);
-		expect(approvedButtons).toContain("Attach transaction");
+		expect(readyButtons).toContain("Attach transfer");
+	});
+
+	it("shows a checking recorded refund with the time it fails if the transfer is not found, and the failed check of a rejected one", async () => {
+		const checking = await mount(
+			<RefundDetailView
+				refund={baseRefund({
+					mode: "recorded",
+					status: "PROCESSING",
+					transferStatus: "checking",
+					transferFailsAt: "2026-10-31T09:00:00.000Z",
+					reviewRequiredAt: "2026-10-30T09:05:00.000Z",
+					reviewReason: "screening_review",
+				})}
+				events={[]}
+				callbacks={[]}
+				showRelated={false}
+			/>,
+		);
+		expect(checking.textContent).toContain("Checking the transfer");
+		expect(checking.textContent).toContain("Fails if not found");
+		expect(checking.textContent).toContain("Review required");
+		expect(checking.textContent).toContain("screening_review");
+
+		const rejected = await mount(
+			<RefundDetailView
+				refund={baseRefund({
+					mode: "recorded",
+					status: "FAILED",
+					transferStatus: "rejected",
+					errorField: "destination",
+				})}
+				events={[]}
+				callbacks={[]}
+				showRelated={false}
+			/>,
+		);
+		expect(rejected.textContent).toContain("Failed check");
+		expect(rejected.textContent).toContain("destination");
 	});
 
 	it('renders "Claimed, not proven" without any match indicator and displays dispute chain facts', async () => {
@@ -403,34 +484,21 @@ describe("provider-neutral per-currency Studio views", () => {
 		).toContain("25.00");
 	});
 
-	it("only permits attaching a transaction on approved refunds without outcome_unknown", () => {
+	it("only permits attaching a transfer to a pending refund awaiting its transfer", () => {
 		expect(
 			refundAllowsAttachTransaction(
-				baseRefund({ status: "APPROVED", transactionId: null }),
+				baseRefund({ transferStatus: "awaiting_transfer" }),
 			),
 		).toBe(true);
+		expect(refundAllowsAttachTransaction(baseRefund())).toBe(false);
 		expect(
 			refundAllowsAttachTransaction(
-				baseRefund({ status: "PENDING", transactionId: null }),
+				baseRefund({ transferStatus: "awaiting_approval" }),
 			),
 		).toBe(false);
 		expect(
 			refundAllowsAttachTransaction(
-				baseRefund({ status: "PROCESSING", transactionId: null }),
-			),
-		).toBe(false);
-		expect(
-			refundAllowsAttachTransaction(
-				baseRefund({ status: "AWAITING_APPROVAL", transactionId: null }),
-			),
-		).toBe(false);
-		expect(
-			refundAllowsAttachTransaction(
-				baseRefund({
-					status: "APPROVED",
-					sendStatus: "outcome_unknown",
-					transactionId: null,
-				}),
+				baseRefund({ status: "PROCESSING", transferStatus: "checking" }),
 			),
 		).toBe(false);
 	});

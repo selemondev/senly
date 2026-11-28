@@ -951,6 +951,16 @@ export const useProcessRefund = (
 		isStaleRefundWrite,
 	);
 
+export const useStartRefund = (
+	client: DomainClient,
+): UseMutationResult<RefundDetail, Error, string> =>
+	useDomainWrite(
+		client,
+		"toast",
+		(id: string) => client.processRefund(id),
+		isStaleRefundWrite,
+	);
+
 export const useCancelRefund = (
 	client: DomainClient,
 	id: string,

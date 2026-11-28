@@ -82,6 +82,7 @@ const detail = (
 	callbacks: [],
 	invoice: null,
 	checkoutSessionId: null,
+	refundTarget: null,
 	...rest,
 });
 

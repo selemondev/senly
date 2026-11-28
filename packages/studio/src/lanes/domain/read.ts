@@ -59,6 +59,7 @@ import {
 	webhookEndpointIdSchema,
 	refundIdSchema,
 	refundReviewSchema,
+	refundScreeningResultSchema,
 } from "./contract";
 import type {
 	BenefitDetail,
@@ -212,6 +213,8 @@ import type {
 	RefundDetail,
 	RefundMode,
 	RefundSummary,
+	RefundTarget,
+	RefundTransferStatus,
 	RevenueReport,
 	SeatSummary,
 	SubscriptionDetail,
@@ -443,6 +446,8 @@ export type SdkRefund = {
 	last_error: unknown;
 	provider_metadata: unknown;
 	metadata?: unknown;
+	transfer_status?: RefundTransferStatus | null;
+	destination?: string | null;
 	created_at: number;
 };
 
@@ -843,6 +848,32 @@ export type RefundRow = {
 	test_clock_id: string | null;
 	created_at: Date;
 	updated_at: Date;
+	network?: string | null;
+	provider_receipt?: string | null;
+	destination?: string | null;
+	destination_override?: boolean;
+	source_override?: boolean;
+	sent_from?: string | null;
+	review_required_at?: Date | null;
+	review_reason?: string | null;
+	transfer_status?: RefundTransferStatus | null;
+	transfer_not_found_since?: Date | null;
+	screening_result?: string | null;
+	screened_at?: Date | null;
+};
+
+export type RefundPartyRow = {
+	refund_id: string;
+	role: string;
+	payer_identifier: string;
+};
+
+export type OperatorApprovalRow = {
+	id: string;
+	action: string;
+	object_type: string;
+	object_id: string;
+	status: string;
 };
 
 export type ProviderCallbackRow = {
@@ -1217,6 +1248,23 @@ export type DomainPaymentRegistry = PaymentErrorRegistry & {
 		network: string,
 	) => { name: string; explorerTxTemplate: string | null } | null;
 	ids?: () => readonly string[];
+	has?: (id: string, testClockId?: string | null) => boolean;
+	adapter?: (
+		id: string,
+		testClockId?: string | null,
+	) => {
+		describe(): {
+			readonly refunds: "provider" | "recorded" | "none";
+			readonly networks: readonly {
+				readonly id: string;
+				readonly assets: readonly {
+					readonly id: string;
+					readonly decimals: number;
+					readonly step: bigint;
+				}[];
+			}[];
+		};
+	};
 	router?: () => {
 		byNetwork(network: string): {
 			adapter: {
@@ -1431,6 +1479,18 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<RefundRow>>>;
+		findMany(data: {
+			model: "refund_parties";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<RefundPartyRow>>>;
+		findMany(data: {
+			model: "operator_approvals";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<OperatorApprovalRow>>>;
 		findMany(data: {
 			model: "checkout_sessions";
 			where?: DomainWhere[];
@@ -1961,8 +2021,12 @@ const refundReviewOf = (metadata: unknown) =>
 const refundModeOf = (
 	reason: string,
 	metadata: RefundRow["provider_metadata"] | null | undefined,
+	transferStatus: RefundTransferStatus | null | undefined,
 ): RefundMode => {
 	if (reason === "EXTERNAL_REVERSAL") return "recorded";
+	if (transferStatus !== null && transferStatus !== undefined) {
+		return "recorded";
+	}
 	const parsed = z.object({ mode: z.string().optional() }).safeParse(metadata);
 	if (parsed.success && parsed.data.mode === "recorded") {
 		return "recorded";
@@ -1999,11 +2063,16 @@ export const refundMetadataReferenceOf = (metadata: unknown): string | null => {
 export const toRefundSummary = (
 	refund: SdkRefund,
 	registry: DomainPaymentRegistry,
+	destinations: ReadonlyMap<string, string> = new Map(),
 ): RefundSummary => ({
 	id: refund.id,
 	paymentIntentId: refund.payment_intent_id,
 	provider: refund.provider,
-	mode: refundModeOf(refund.reason, refund.provider_metadata),
+	mode: refundModeOf(
+		refund.reason,
+		refund.provider_metadata,
+		refund.transfer_status,
+	),
 	status: refund.status,
 	sendStatus: refundSendStatusOf(
 		refund.send_status,
@@ -2018,8 +2087,160 @@ export const toRefundSummary = (
 		paymentErrorSource(registry, { provider: refund.provider }),
 	),
 	review: refundReviewOf(refund.provider_metadata),
+	transferStatus: refund.transfer_status ?? null,
+	destination:
+		destinations.get(physicalRefundId(refund.id)) ?? refund.destination ?? null,
 	createdAt: isoFromUnix(refund.created_at),
 });
+
+const physicalRefundId = (id: string): string =>
+	id.startsWith(REFUND_ID_PREFIX) ? id.slice(REFUND_ID_PREFIX.length) : id;
+
+const REFUND_DESTINATION_ROLE = "destination";
+const REFUND_TRANSFER_NOT_FOUND_AFTER_MS = 24 * 60 * 60 * 1000;
+
+const refundDestinationsOf = async (
+	ctx: DomainContext,
+	refundIds: readonly string[],
+): Promise<Map<string, string>> => {
+	if (refundIds.length === 0) return new Map();
+	const parties = await ctx.adapter
+		.findMany({
+			model: "refund_parties",
+			where: [
+				{
+					field: "refund_id",
+					value: refundIds.map(physicalRefundId),
+					operator: "in",
+				},
+				{ field: "role", value: REFUND_DESTINATION_ROLE },
+			],
+		})
+		.catch((): Array<Partial<RefundPartyRow>> => []);
+	const destinations = new Map<string, string>();
+	for (const party of parties) {
+		if (party.refund_id === undefined || party.payer_identifier === undefined)
+			continue;
+		destinations.set(physicalRefundId(party.refund_id), party.payer_identifier);
+	}
+	return destinations;
+};
+
+const pendingRefundApprovalId = async (
+	ctx: DomainContext,
+	refundId: string,
+): Promise<string | null> => {
+	const [approval] = await ctx.adapter
+		.findMany({
+			model: "operator_approvals",
+			where: [
+				{ field: "action", value: "refund.transfer" },
+				{
+					field: "object_id",
+					value: [refundId, physicalRefundId(refundId)],
+					operator: "in",
+				},
+				{ field: "status", value: "pending" },
+			],
+			limit: 1,
+		})
+		.catch((): Array<Partial<OperatorApprovalRow>> => []);
+	return approval?.id ?? null;
+};
+
+const refundTransferFailsAt = (row: RefundRow): string | null => {
+	if (row.status !== "PROCESSING" || row.transfer_status !== "checking") {
+		return null;
+	}
+	const since = row.transfer_not_found_since ?? null;
+	if (since === null) return null;
+	return new Date(
+		since.getTime() + REFUND_TRANSFER_NOT_FOUND_AFTER_MS,
+	).toISOString();
+};
+
+const minorDigitsOf = (currency: string): number => {
+	try {
+		return (
+			new Intl.NumberFormat("en-US", {
+				style: "currency",
+				currency,
+			}).resolvedOptions().maximumFractionDigits ?? 2
+		);
+	} catch {
+		return 2;
+	}
+};
+
+const refundStepOf = (
+	asset: { decimals: number; step: bigint } | undefined,
+	currency: string,
+): number => {
+	if (asset === undefined) return 1;
+	const scale =
+		10n ** BigInt(Math.max(0, asset.decimals - minorDigitsOf(currency)));
+	const step = (asset.step + scale - 1n) / scale;
+	return step < 1n ? 1 : Number(step);
+};
+
+const refundTargetOf = async (
+	ctx: DomainContext,
+	intent: { amount: number; currency: string; test_clock_id?: string | null },
+	physicalIntentId: string,
+	attempts: ReadonlyArray<Partial<PaymentAttemptRow>>,
+	refunds: ReadonlyArray<SdkRefund>,
+): Promise<RefundTarget> => {
+	const settled = attempts.find(
+		(attempt) =>
+			attempt.status === "SUCCEEDED" || attempt.status === "SUCCEEDED_LATE",
+	);
+	const provider = settled?.provider ?? null;
+	const network = settled?.network ?? null;
+	const testClockId = intent.test_clock_id ?? null;
+	const registry = ctx.paymentRegistry;
+	const description =
+		provider !== null &&
+		registry.has?.(provider, testClockId) === true &&
+		registry.adapter !== undefined
+			? registry.adapter(provider, testClockId).describe()
+			: null;
+	const asset = description?.networks
+		.find((candidate) => candidate.id === network)
+		?.assets.find((candidate) => candidate.id === settled?.asset_id);
+	const [receipt] =
+		description?.refunds === "recorded"
+			? await ctx.adapter
+					.findMany({
+						model: "payment_receipts",
+						where: [
+							{ field: "payment_intent_id", value: physicalIntentId },
+							{ field: "status", value: "SETTLED" },
+						],
+						limit: 1,
+						sortBy: { field: "created_at", direction: "desc" },
+					})
+					.catch((): Array<Partial<PaymentReceiptRow>> => [])
+			: [];
+	const held = refunds
+		.filter(
+			(refund) =>
+				refund.status === "PENDING" ||
+				refund.status === "PROCESSING" ||
+				refund.status === "SUCCEEDED",
+		)
+		.reduce((sum, refund) => sum + refund.amount, 0);
+	return {
+		mode: description?.refunds ?? "provider",
+		network,
+		networkName:
+			provider === null || network === null
+				? null
+				: (registry.networkMeta?.(provider, network)?.name ?? null),
+		payer: receipt?.payer_identifier ?? settled?.payer_identifier ?? null,
+		step: refundStepOf(asset, intent.currency),
+		refundable: Math.max(0, intent.amount - held),
+	};
+};
 
 export const toEventSummary = (event: SdkEventFull): EventSummary => ({
 	id: event.id,
@@ -3355,6 +3576,18 @@ export const readPaymentIntentDetail = async (
 	const attempts = attemptRows
 		.map((row) => toPaymentAttemptSummary(row, ctx.paymentRegistry))
 		.filter((attempt): attempt is PaymentAttemptSummary => attempt !== null);
+	const shownRefunds = [...refunds]
+		.sort((a, b) => b.created_at - a.created_at)
+		.slice(0, DETAIL_RELATED_LIMIT);
+	const [destinations, refundTarget] = await Promise.all([
+		refundDestinationsOf(
+			ctx,
+			shownRefunds.map((refund) => refund.id),
+		),
+		intent.status === "SUCCEEDED"
+			? refundTargetOf(ctx, intent, physicalId, attemptRows, refunds)
+			: null,
+	]);
 	return {
 		intent: {
 			...summary,
@@ -3379,10 +3612,10 @@ export const readPaymentIntentDetail = async (
 		attempts,
 		events: events.data.map(toEventSummary),
 		transactions: transactionSummaries,
-		refunds: [...refunds]
-			.sort((a, b) => b.created_at - a.created_at)
-			.slice(0, DETAIL_RELATED_LIMIT)
-			.map((refund) => toRefundSummary(refund, ctx.paymentRegistry)),
+		refunds: shownRefunds.map((refund) =>
+			toRefundSummary(refund, ctx.paymentRegistry, destinations),
+		),
+		refundTarget,
 		paybillReceiptId,
 		callbacks: (callbackRows as ProviderCallbackRow[]).map(
 			toProviderCallbackSummary,
@@ -3422,25 +3655,60 @@ export const readRefundDetail = async (
 	}
 	const row = found as RefundRow;
 	const customerId = `${CUSTOMER_ID_PREFIX}${row.customer_id}`;
-	const [names, events, callbackRows] = await Promise.all([
-		readCustomerNames(ctx, [customerId]),
-		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
-			object_type: "refund",
-			object_id: physicalId,
-		}),
-		ctx.adapter.findMany({
-			model: "provider_callbacks",
-			where: [{ field: "refund_id", value: physicalId }],
-			limit: DETAIL_RELATED_LIMIT,
-			sortBy: { field: "id", direction: "desc" },
-		}),
-	]);
+	const [names, events, callbackRows, destinations, approvalId, paidNetwork] =
+		await Promise.all([
+			readCustomerNames(ctx, [customerId]),
+			ctx.internalAdapter.listEvents(
+				DETAIL_RELATED_LIMIT,
+				undefined,
+				undefined,
+				{
+					object_type: "refund",
+					object_id: physicalId,
+				},
+			),
+			ctx.adapter.findMany({
+				model: "provider_callbacks",
+				where: [{ field: "refund_id", value: physicalId }],
+				limit: DETAIL_RELATED_LIMIT,
+				sortBy: { field: "id", direction: "desc" },
+			}),
+			row.destination === null || row.destination === undefined
+				? new Map<string, string>()
+				: refundDestinationsOf(ctx, [physicalId]),
+			row.transfer_status === "awaiting_approval"
+				? pendingRefundApprovalId(ctx, refundId)
+				: null,
+			(row.network ?? null) === null &&
+			row.transfer_status !== null &&
+			row.transfer_status !== undefined
+				? ctx.adapter
+						.findMany({
+							model: "payment_attempts",
+							where: [
+								{ field: "payment_intent_id", value: row.payment_intent_id },
+								{
+									field: "status",
+									value: ["SUCCEEDED", "SUCCEEDED_LATE"],
+									operator: "in",
+								},
+							],
+							limit: 1,
+						})
+						.then(([attempt]) => attempt?.network ?? null)
+						.catch(() => null)
+				: null,
+		]);
 	return {
 		refund: {
 			id: refundId,
 			paymentIntentId: `${INTENT_ID_PREFIX}${row.payment_intent_id}`,
 			provider: row.provider,
-			mode: refundModeOf(row.reason, row.provider_metadata),
+			mode: refundModeOf(
+				row.reason,
+				row.provider_metadata,
+				row.transfer_status,
+			),
 			status: row.status,
 			sendStatus: refundSendStatusOf(
 				row.send_status,
@@ -3457,6 +3725,8 @@ export const readRefundDetail = async (
 				}),
 			),
 			review: refundReviewOf(row.provider_metadata),
+			transferStatus: row.transfer_status ?? null,
+			destination: destinations.get(physicalId) ?? row.destination ?? null,
 			createdAt: isoFromUnix(unixFromDate(row.created_at)),
 			customerId,
 			customerName: names.get(customerId) ?? null,
@@ -3475,6 +3745,23 @@ export const readRefundDetail = async (
 			failedAt: dateOrNull(row.failed_at),
 			canceledAt: dateOrNull(row.canceled_at),
 			updatedAt: isoFromUnix(unixFromDate(row.updated_at)),
+			network: row.network ?? paidNetwork,
+			destinationOverride: row.destination_override ?? false,
+			sourceOverride: row.source_override ?? false,
+			sentFrom: row.sent_from ?? null,
+			providerReceipt: row.provider_receipt ?? null,
+			reviewRequiredAt: dateOrNull(row.review_required_at ?? null),
+			reviewReason: row.review_reason ?? null,
+			screeningResult:
+				refundScreeningResultSchema.safeParse(row.screening_result).data ??
+				null,
+			screenedAt: dateOrNull(row.screened_at ?? null),
+			transferFailsAt: refundTransferFailsAt(row),
+			errorField:
+				z
+					.object({ details: z.object({ field: z.string() }) })
+					.safeParse(row.last_error).data?.details.field ?? null,
+			approvalId,
 		},
 		events: events.data.map(toEventSummary),
 		callbacks: (callbackRows as ProviderCallbackRow[]).map(

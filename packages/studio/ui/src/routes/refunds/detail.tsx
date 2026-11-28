@@ -1,28 +1,13 @@
-import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
-import {
-	Field as FormField,
-	FieldControl,
-	FieldError,
-	FieldLabel,
-} from "@senly/ui/field";
-import {
-	Sheet,
-	SheetClose,
-	SheetContent,
-	SheetDescription,
-	SheetFooter,
-	SheetHeader,
-	SheetTitle,
-} from "@senly/ui/sheet";
 import { toast } from "@senly/ui/toast";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { useId, useRef, useState } from "react";
-import type { ChangeEvent, ReactElement } from "react";
+import { useRef, useState } from "react";
+import type { ReactElement } from "react";
 
 import type {
 	ProviderCallbackOutcome,
 	RefundFull,
+	RefundTransferStatus,
 } from "../../../../src/lanes/domain/contract";
 import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGrid } from "../../components/detail-fields";
@@ -48,7 +33,6 @@ import {
 } from "../../components/open-in-database";
 import { PaymentErrorFields } from "../../components/payment-error";
 import { RelatedPagedTable } from "../../components/related-table";
-import { SheetError } from "../../components/sheet-error";
 import { StatusBadge } from "../../components/status-badge";
 import {
 	callbackActivityRow,
@@ -57,7 +41,7 @@ import {
 import type { ActivityRow } from "../../lib/detail-activity";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
-import { formatMoney, shortId } from "../../lib/domain-format";
+import { formatDateTime, formatMoney, shortId } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
 import {
 	providerLabel,
@@ -66,7 +50,6 @@ import {
 	sentenceCase,
 } from "../../lib/domain-labels";
 import {
-	useAttachRefundTransaction,
 	useCancelRefund,
 	useProcessRefund,
 	useRefund,
@@ -83,6 +66,13 @@ import {
 } from "../callbacks/search";
 import { useDomainClient } from "../customers/client";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
+import {
+	REFUND_SCREENING_LABELS,
+	REFUND_TRANSFER_STATUS_LABELS,
+	RefundApprovalLink,
+	refundApprovalText,
+	RefundTransferSheet,
+} from "./write";
 
 const route = getRouteApi("/refunds/$id");
 
@@ -104,7 +94,6 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
 	SUCCEEDED: "Succeeded",
 	FAILED: "Failed",
 	CANCELED: "Canceled",
-	AWAITING_APPROVAL: "Awaiting approval",
 	OUTCOME_UNKNOWN: "outcome_unknown",
 };
 
@@ -114,8 +103,16 @@ const STATUS_TONES: Readonly<Record<string, StatusTone>> = {
 	SUCCEEDED: "positive",
 	FAILED: "negative",
 	CANCELED: "neutral",
-	AWAITING_APPROVAL: "warning",
 	OUTCOME_UNKNOWN: "warning",
+};
+
+const TRANSFER_STATUS_TONES: Record<RefundTransferStatus, StatusTone> = {
+	awaiting_approval: "warning",
+	awaiting_transfer: "warning",
+	checking: "info",
+	verified: "positive",
+	rejected: "negative",
+	missing: "negative",
 };
 
 export const isRefundOutcomeUnknown = (
@@ -126,11 +123,14 @@ export const isRefundOutcomeUnknown = (
 	refund.error?.code === "reversal_outcome_unknown";
 
 export const isRefundAwaitingApproval = (
-	refund: Pick<RefundFull, "status">,
-): boolean => refund.status.toUpperCase() === "AWAITING_APPROVAL";
+	refund: Pick<RefundFull, "transferStatus">,
+): boolean => refund.transferStatus === "awaiting_approval";
 
 export const refundAllowsResend = (
-	refund: Pick<RefundFull, "sendStatus" | "status" | "error" | "mode">,
+	refund: Pick<
+		RefundFull,
+		"sendStatus" | "status" | "error" | "mode" | "transferStatus"
+	>,
 ): boolean =>
 	!isRefundOutcomeUnknown(refund) &&
 	!isRefundAwaitingApproval(refund) &&
@@ -138,92 +138,9 @@ export const refundAllowsResend = (
 	(refund.status === "PENDING" || refund.status === "FAILED");
 
 export const refundAllowsAttachTransaction = (
-	refund: Pick<RefundFull, "sendStatus" | "status" | "error" | "transactionId">,
+	refund: Pick<RefundFull, "status" | "transferStatus">,
 ): boolean =>
-	!isRefundOutcomeUnknown(refund) &&
-	!isRefundAwaitingApproval(refund) &&
-	refund.transactionId === null &&
-	refund.status.toUpperCase() === "APPROVED";
-
-const AttachTransactionSheet = ({
-	refundId,
-	open,
-	onOpenChange,
-}: {
-	refundId: string;
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-}): ReactElement => {
-	const client = useDomainClient();
-	const attach = useAttachRefundTransaction(
-		client,
-		refundId,
-		open ? "inline" : "toast",
-	);
-	const [providerReference, setProviderReference] = useState("");
-	const [error, setError] = useState<string | undefined>(undefined);
-	const inputId = useId();
-
-	const submit = (): void => {
-		const trimmed = providerReference.trim();
-		if (trimmed === "") {
-			setError("Enter a transaction reference");
-			return;
-		}
-		setError(undefined);
-		attach.mutate(
-			{ providerReference: trimmed },
-			{
-				onSuccess: () => {
-					toast.success({ title: "Transaction attached" });
-					setProviderReference("");
-					onOpenChange(false);
-				},
-			},
-		);
-	};
-
-	return (
-		<Sheet open={open} onOpenChange={onOpenChange}>
-			<SheetContent side="right" className="customer-sheet">
-				<SheetHeader>
-					<SheetTitle>Attach transaction</SheetTitle>
-					<SheetDescription>
-						Attach the settled provider transaction reference to this approved
-						refund.
-					</SheetDescription>
-				</SheetHeader>
-				<div className="customer-sheet__body">
-					<FormField name="providerReference" invalid={error !== undefined}>
-						<FieldLabel htmlFor={inputId}>Transaction reference</FieldLabel>
-						<FieldControl
-							id={inputId}
-							value={providerReference}
-							placeholder="Provider receipt or transaction hash"
-							disabled={attach.isPending}
-							autoComplete="off"
-							spellCheck={false}
-							onChange={(event: ChangeEvent<HTMLInputElement>) => {
-								setError(undefined);
-								setProviderReference(event.target.value);
-							}}
-						/>
-						<FieldError match={error !== undefined}>{error}</FieldError>
-					</FormField>
-					<SheetError error={attach.error} />
-				</div>
-				<SheetFooter>
-					<SheetClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</SheetClose>
-					<Button size="sm" pending={attach.isPending} onClick={submit}>
-						Attach transaction
-					</Button>
-				</SheetFooter>
-			</SheetContent>
-		</Sheet>
-	);
-};
+	refund.status === "PENDING" && refund.transferStatus === "awaiting_transfer";
 
 export const RefundDetailView = ({
 	refund,
@@ -274,7 +191,6 @@ export const RefundDetailView = ({
 		refund.error?.providerCode ??
 		null;
 	const outcomeUnknown = isRefundOutcomeUnknown(refund);
-	const awaitingApproval = isRefundAwaitingApproval(refund);
 	const canResend = refundAllowsResend(refund);
 	const canAttach = refundAllowsAttachTransaction(refund);
 	const failed = refund.status === "FAILED" && !outcomeUnknown;
@@ -309,7 +225,7 @@ export const RefundDetailView = ({
 			? [
 					{
 						id: "attach",
-						label: "Attach transaction",
+						label: "Attach transfer",
 						disabledReason: readOnlyReason,
 						onSelect: onAttach,
 					},
@@ -389,10 +305,32 @@ export const RefundDetailView = ({
 				</AttentionBanner>
 			) : null}
 
-			{awaitingApproval ? (
-				<AttentionBanner tone="warning" title="Waiting for second approver">
-					This refund is awaiting approval from a second approver. Attaching a
-					transaction stays disabled until the refund is approved.
+			{refund.transferStatus === "awaiting_approval" ? (
+				<AttentionBanner
+					tone="warning"
+					title="Waiting for a second operator"
+					action={
+						refund.approvalId === null ? undefined : (
+							<RefundApprovalLink approvalId={refund.approvalId} />
+						)
+					}
+				>
+					{refundApprovalText(refund)}
+				</AttentionBanner>
+			) : null}
+
+			{refund.transferStatus === "awaiting_transfer" &&
+			refund.status === "PENDING" ? (
+				<AttentionBanner tone="warning" title="Waiting for the transfer">
+					{`Send ${formatMoney(refund.amount, refund.currency)} to the destination, then attach the transaction reference.`}
+				</AttentionBanner>
+			) : null}
+
+			{refund.transferStatus === "checking" ? (
+				<AttentionBanner tone="warning" title="Checking the transfer">
+					{refund.transferFailsAt === null
+						? "Senly is reading the attached transfer on chain."
+						: `Senly has not found the transfer on chain yet. The refund fails at ${formatDateTime(refund.transferFailsAt)} if it is still not found.`}
 				</AttentionBanner>
 			) : null}
 
@@ -477,6 +415,94 @@ export const RefundDetailView = ({
 						hideWhenNull: true,
 					},
 					{ label: "Description", value: refund.description },
+					...(refund.transferStatus === null
+						? []
+						: [
+								{
+									label: "Transfer status",
+									title: refund.transferStatus,
+									value: (
+										<StatusBadge
+											tone={TRANSFER_STATUS_TONES[refund.transferStatus]}
+											data-testid="refund-transfer-status"
+										>
+											{REFUND_TRANSFER_STATUS_LABELS[refund.transferStatus]}
+										</StatusBadge>
+									),
+								},
+								{
+									label: "Network",
+									value: refund.network,
+									mono: true,
+									hideWhenNull: true,
+								},
+								{
+									label: "Destination",
+									value: refund.destination,
+									mono: true,
+									hideWhenNull: true,
+								},
+								{
+									label: "Destination override",
+									value: refund.destinationOverride ? "Yes" : "No",
+								},
+								{
+									label: "Sent from",
+									value: refund.sentFrom,
+									mono: true,
+									hideWhenNull: true,
+								},
+								{
+									label: "Transfer reference",
+									value: refund.providerReceipt,
+									mono: true,
+									hideWhenNull: true,
+								},
+								{
+									label: "Screening",
+									title: refund.screeningResult ?? undefined,
+									value:
+										refund.screeningResult === null
+											? "Not screened"
+											: REFUND_SCREENING_LABELS[refund.screeningResult],
+								},
+								{
+									label: "Screened",
+									value:
+										refund.screenedAt === null
+											? null
+											: formatDateTime(refund.screenedAt),
+									hideWhenNull: true,
+								},
+								{
+									label: "Fails if not found",
+									value:
+										refund.transferFailsAt === null
+											? null
+											: formatDateTime(refund.transferFailsAt),
+									hideWhenNull: true,
+								},
+								{
+									label: "Failed check",
+									value: refund.errorField,
+									mono: true,
+									hideWhenNull: true,
+								},
+							]),
+					{
+						label: "Review required",
+						value:
+							refund.reviewRequiredAt === null
+								? null
+								: formatDateTime(refund.reviewRequiredAt),
+						hideWhenNull: true,
+					},
+					{
+						label: "Review reason",
+						value: refund.reviewReason,
+						mono: true,
+						hideWhenNull: true,
+					},
 					{
 						label: "Idempotency key",
 						value: refund.idempotencyKey,
@@ -603,8 +629,8 @@ export const RefundDetailPage = (): ReactElement => {
 				}}
 				onAttach={() => setAttaching(true)}
 			/>
-			<AttachTransactionSheet
-				refundId={refund.id}
+			<RefundTransferSheet
+				refund={refund}
 				open={attaching}
 				onOpenChange={setAttaching}
 			/>

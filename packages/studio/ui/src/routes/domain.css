@@ -1170,6 +1170,43 @@
 	font-size: var(--senly-text-base);
 }
 
+.refund-sheet__payer {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: var(--senly-text-sm);
+	line-height: 1.4;
+}
+
+.refund-sheet__address {
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-foreground);
+	overflow-wrap: anywhere;
+}
+
+.refund-sheet__lead {
+	margin: 0;
+	font-size: var(--senly-text-base);
+}
+
+.refund-sheet__matches {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: var(--senly-text-base);
+	font-variant-numeric: tabular-nums;
+}
+
+.refund-sheet__matches li {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+}
+
 .price-sheet__tiers {
 	display: flex;
 	flex-direction: column;

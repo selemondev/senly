@@ -20,6 +20,7 @@ import {
 	publishedCurrencySchema,
 	taxBehaviorSchema,
 } from "@senly/core/schemas";
+import { REFUND_TRANSFER_STATES } from "@senly/machines/refund_transfer/refund_transfer.machine";
 import * as z from "zod";
 
 export { publishedCurrencySchema };
@@ -1906,6 +1907,16 @@ export type RefundReview = z.infer<typeof refundReviewSchema>;
 export const refundModeSchema = z.enum(["provider", "recorded"]);
 export type RefundMode = z.infer<typeof refundModeSchema>;
 
+export const refundTransferStatusSchema = z.enum(REFUND_TRANSFER_STATES);
+export type RefundTransferStatus = z.infer<typeof refundTransferStatusSchema>;
+
+export const refundScreeningResultSchema = z.enum([
+	"clear",
+	"review",
+	"unavailable",
+]);
+export type RefundScreeningResult = z.infer<typeof refundScreeningResultSchema>;
+
 export const providerRequestStatusSchema = z.enum([
 	"not_sent",
 	"sent",
@@ -1928,6 +1939,8 @@ export const refundSummarySchema = z.object({
 	reason: z.string().nullable(),
 	error: paymentErrorSchema.nullable().default(null),
 	review: refundReviewSchema.nullable().default(null),
+	transferStatus: refundTransferStatusSchema.nullable().default(null),
+	destination: z.string().nullable().default(null),
 	createdAt: z.string(),
 });
 export type RefundSummary = z.infer<typeof refundSummarySchema>;
@@ -1955,6 +1968,18 @@ export const refundDetailSchema = z.object({
 		failedAt: z.string().nullable(),
 		canceledAt: z.string().nullable(),
 		updatedAt: z.string(),
+		network: z.string().nullable().default(null),
+		destinationOverride: z.boolean().default(false),
+		sourceOverride: z.boolean().default(false),
+		sentFrom: z.string().nullable().default(null),
+		providerReceipt: z.string().nullable().default(null),
+		reviewRequiredAt: z.string().nullable().default(null),
+		reviewReason: z.string().nullable().default(null),
+		screeningResult: refundScreeningResultSchema.nullable().default(null),
+		screenedAt: z.string().nullable().default(null),
+		transferFailsAt: z.string().nullable().default(null),
+		errorField: z.string().nullable().default(null),
+		approvalId: z.string().nullable().default(null),
 	}),
 	events: z.array(eventSummarySchema),
 	callbacks: z.array(providerCallbackSummarySchema),
@@ -1971,41 +1996,80 @@ export const operatorActorSchema = z
 		message: "Use your own operator name, not one starting with studio:",
 	});
 
+export const refundCreateModeSchema = z.enum([
+	"provider",
+	"recorded",
+	"external_reversal",
+]);
+export type RefundCreateMode = z.infer<typeof refundCreateModeSchema>;
+
+export const refundReasonInputSchema = z.enum([
+	"REQUESTED_BY_CUSTOMER",
+	"DUPLICATE",
+	"FRAUDULENT",
+	"OTHER",
+]);
+export type RefundReasonInput = z.infer<typeof refundReasonInputSchema>;
+
 export const refundCreateInputSchema = z
 	.object({
 		paymentIntentId: paymentIntentIdSchema,
-		mode: refundModeSchema.default("provider"),
+		mode: refundCreateModeSchema.default("provider"),
 		amount: z.number().int().positive().optional(),
-		reason: z
-			.enum(["REQUESTED_BY_CUSTOMER", "DUPLICATE", "FRAUDULENT", "OTHER"])
-			.optional(),
+		reason: refundReasonInputSchema.optional(),
 		description: z.string().trim().max(500).optional(),
 		reference: z.string().trim().min(1).max(100).optional(),
 		providerReference: z.string().trim().min(1).max(255).optional(),
 		reversedAt: z.number().int().nonnegative().optional(),
 		idempotencyKey: z.string().trim().min(1).max(255).optional(),
 		actor: operatorActorSchema.optional(),
+		destination: z.string().trim().min(1).max(255).optional(),
+		destinationOverride: z.boolean().optional(),
 	})
 	.refine(
 		(input) =>
-			input.mode !== "recorded" || input.providerReference !== undefined,
+			input.mode !== "external_reversal" ||
+			input.providerReference !== undefined,
 		{
 			message: "Enter the recorded transaction reference",
 			path: ["providerReference"],
 		},
 	)
-	.refine((input) => input.mode !== "recorded" || input.actor !== undefined, {
+	.refine((input) => input.mode === "provider" || input.actor !== undefined, {
 		message: "Enter the operator recording this refund",
 		path: ["actor"],
+	})
+	.refine(
+		(input) => input.mode !== "recorded" || input.destination !== undefined,
+		{
+			message: "Enter the address the refund is sent to",
+			path: ["destination"],
+		},
+	)
+	.refine((input) => input.mode !== "recorded" || input.reason !== undefined, {
+		message: "Choose why the payment is refunded",
+		path: ["reason"],
 	});
 export type RefundCreateInput = z.input<typeof refundCreateInputSchema>;
 
 export const refundAttachTransactionInputSchema = z.object({
-	providerReference: z.string().trim().min(1).max(255),
+	reference: z.string().trim().min(1).max(255),
+	sourceOverride: z.boolean().optional(),
+	transferPredatesRefund: z.boolean().optional(),
 });
 export type RefundAttachTransactionInput = z.input<
 	typeof refundAttachTransactionInputSchema
 >;
+
+export const refundTargetSchema = z.object({
+	mode: z.enum(["provider", "recorded", "none"]),
+	network: z.string().nullable(),
+	networkName: z.string().nullable(),
+	payer: z.string().nullable(),
+	step: z.number().int().positive(),
+	refundable: z.number().int().nonnegative(),
+});
+export type RefundTarget = z.infer<typeof refundTargetSchema>;
 
 export const payerMatchesSenderSchema = z.enum(["claimed", "none"]);
 export type PayerMatchesSender = z.infer<typeof payerMatchesSenderSchema>;
@@ -2081,6 +2145,7 @@ export const paymentIntentDetailSchema = z.object({
 	events: z.array(eventSummarySchema),
 	transactions: z.array(transactionSummarySchema),
 	refunds: z.array(refundSummarySchema),
+	refundTarget: refundTargetSchema.nullable().default(null),
 	paybillReceiptId: z.string().nullable().default(null),
 	callbacks: z.array(providerCallbackSummarySchema).default([]),
 	invoice: z
