@@ -1,10 +1,11 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import type {
 	ChainFamily,
 	ObservedTransfer,
 	PaymentInstructions,
 	PaymentProviderAdapter,
+	TestTransferPort,
 } from "@/core/payments/contract";
 
 import {
@@ -39,12 +40,12 @@ export interface StablecoinTwinInput {
 		network: string,
 		value: string,
 	) => string | null;
+	readonly simulatedTransaction: (entropy: Uint8Array) => string;
 	readonly describePayment?: ChainFamily["describePayment"];
 	readonly seed?: string;
 	readonly initialHeight?: bigint;
 	readonly transfers?: readonly StablecoinTwinTransfer[];
 }
-
 const deterministicBlockId = (network: string, height: bigint): string =>
 	`0x${createHash("sha256").update(`${network}:${height.toString()}`).digest("hex")}`;
 
@@ -54,6 +55,9 @@ export const createStablecoinTwin = (
 	const seedPrefix = input.seed ?? "senly-stablecoin-twin";
 	const initialHeight = input.initialHeight ?? 1n;
 	const transfers = input.transfers ?? [];
+	const scripted: StablecoinTwinTransfer[] = [];
+	const rows = (): readonly StablecoinTwinTransfer[] =>
+		scripted.length === 0 ? transfers : [...transfers, ...scripted];
 	const configured: ConfiguredStablecoinNetwork[] = input.networks.map(
 		(network) => {
 			const seedBytes = new TextEncoder().encode(`${seedPrefix}:${network.id}`);
@@ -82,7 +86,7 @@ export const createStablecoinTwin = (
 
 	const finalHeightOf = (networkId: string): bigint => {
 		let highest = initialHeight;
-		for (const row of transfers) {
+		for (const row of rows()) {
 			if (
 				row.network === networkId &&
 				row.status === "final" &&
@@ -119,7 +123,7 @@ export const createStablecoinTwin = (
 			})),
 		finalHead: async ({ network }) => {
 			const height = finalHeightOf(network);
-			const latestTransfer = transfers
+			const latestTransfer = rows()
 				.filter((row) => row.network === network && row.status === "final")
 				.sort((left, right) => Number(right.blockRef - left.blockRef))[0];
 			return {
@@ -141,7 +145,7 @@ export const createStablecoinTwin = (
 					nextTime: null,
 				};
 			}
-			const matched = transfers
+			const matched = rows()
 				.filter(
 					(row) =>
 						row.network === network &&
@@ -162,7 +166,7 @@ export const createStablecoinTwin = (
 		},
 		scanUnfinal: async ({ network, asset, recipient, after }) => {
 			const afterHeight = BigInt(after);
-			const pending = transfers
+			const pending = rows()
 				.filter(
 					(row) =>
 						row.network === network &&
@@ -179,7 +183,7 @@ export const createStablecoinTwin = (
 			return { transfers: pending, target };
 		},
 		lookup: async ({ network, txId }) => {
-			const matched = transfers.filter(
+			const matched = rows().filter(
 				(row) => row.network === network && row.txId === txId,
 			);
 			if (matched.length === 0) return { status: "not_found" };
@@ -195,9 +199,50 @@ export const createStablecoinTwin = (
 		check: async () => [{ id: "twin", status: "pass", code: null }],
 	};
 
-	return createChainAdapter({
-		id: input.id,
-		family,
-		networks: configured,
-	});
+	const testTransfers: TestTransferPort = {
+		outbound: (transfer) => {
+			const target = configured.find(
+				(item) => item.network.id === transfer.network,
+			);
+			if (target === undefined) return { ok: false, problem: "network" };
+			if (!target.assets.some((asset) => asset.id === transfer.assetId)) {
+				return { ok: false, problem: "asset" };
+			}
+			const to = input.canonicalAddress(transfer.network, transfer.destination);
+			if (to === null) return { ok: false, problem: "destination" };
+			const txId =
+				transfer.transaction === undefined
+					? input.simulatedTransaction(randomBytes(32))
+					: input.canonicalTransaction(transfer.network, transfer.transaction);
+			if (txId === null) return { ok: false, problem: "transaction" };
+			let highest = initialHeight;
+			for (const row of rows()) {
+				if (row.network === transfer.network && row.blockRef > highest) {
+					highest = row.blockRef;
+				}
+			}
+			const replaced = scripted.findIndex(
+				(row) => row.network === transfer.network && row.txId === txId,
+			);
+			if (replaced !== -1) scripted.splice(replaced, 1);
+			scripted.push({
+				network: transfer.network,
+				assetId: transfer.assetId,
+				txId,
+				eventIndex: 0,
+				from: target.receivingAccount,
+				to,
+				amount: transfer.amount,
+				blockRef: highest + 1n,
+				blockTime: transfer.occurredAt,
+				status: transfer.status,
+			});
+			return { ok: true, transaction: txId, from: target.receivingAccount };
+		},
+	};
+
+	return {
+		...createChainAdapter({ id: input.id, family, networks: configured }),
+		testTransfers,
+	};
 };

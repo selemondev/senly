@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
 
 import { TRON_NETWORKS, type TronRegistryNetwork } from "../registry";
@@ -31,6 +33,8 @@ export const createTronTwin = (
 		addressBody: (_network, canonical) => canonical.slice(1),
 		destinationProblem: (_network, value) => tronDestinationProblem(value),
 		canonicalTransaction: (_network, value) => canonicalTronTransaction(value),
+		simulatedTransaction: (entropy) =>
+			createHash("sha256").update(entropy).digest("hex"),
 		seed: input.seed,
 		initialHeight: input.initialHeight,
 		transfers: input.transfers,

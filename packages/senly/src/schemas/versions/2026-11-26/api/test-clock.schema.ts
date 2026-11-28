@@ -54,7 +54,8 @@ export const testClockOutcomesSchema = z.object({
 		.max(20),
 });
 
-export const testClockTransferSchema = z.object({
+const testClockInboundTransferSchema = z.object({
+	direction: z.literal("inbound").optional(),
 	network: NetworkIdSchema,
 	account: z.string().trim().min(1).max(64),
 	/** Minor units. */
@@ -63,6 +64,22 @@ export const testClockTransferSchema = z.object({
 	asset: z.string().trim().min(1).optional(),
 	attempt: z.string().trim().min(1).optional(),
 });
+
+const testClockOutboundTransferSchema = z.object({
+	direction: z.literal("outbound"),
+	network: NetworkIdSchema,
+	destination: z.string().trim().min(1),
+	/** Minor units. */
+	amount: z.number().int().positive(),
+	asset: z.string().trim().min(1).optional(),
+	transaction: z.string().trim().min(1).optional(),
+	status: z.enum(["final", "pending", "reverted"]).optional(),
+});
+
+export const testClockTransferSchema = z.discriminatedUnion("direction", [
+	testClockInboundTransferSchema,
+	testClockOutboundTransferSchema,
+]);
 
 const TestClockFailureSchema = z.object({
 	code: z.string(),

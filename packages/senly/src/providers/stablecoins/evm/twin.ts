@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
 
 import { EVM_NETWORKS, type StablecoinRegistryNetwork } from "../registry";
@@ -30,6 +32,8 @@ export const createEvmTwin = (
 		addressBody: (_network, canonical) => evmAddressBody(canonical),
 		destinationProblem: (_network, value) => evmDestinationProblem(value),
 		canonicalTransaction: (_network, value) => canonicalEvmTransaction(value),
+		simulatedTransaction: (entropy) =>
+			`0x${createHash("sha256").update(entropy).digest("hex")}`,
 		seed: input.seed,
 		initialHeight: input.initialHeight,
 		transfers: input.transfers,
