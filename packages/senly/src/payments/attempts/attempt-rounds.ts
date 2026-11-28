@@ -380,12 +380,16 @@ const create = async (
 					.byNetwork(fields.network, { testClock: testClockId !== null })
 					?.network
 			: undefined;
+	const transferWindow =
+		transferNetwork?.flow === "PAYER_TRANSFER"
+			? transferNetwork.window
+			: transferNetwork?.payWithReference;
 	const window =
 		flow === "PUSH_PROMPT"
 			? promptWindowMs(timing)
-			: transferNetwork?.flow === "PAYER_TRANSFER"
+			: transferNetwork && transferWindow
 				? transferWindowMs(
-						transferNetwork.window,
+						transferWindow,
 						crowded,
 						transferNetwork.methodType === "stablecoin"
 							? stablecoinWindowConfig()

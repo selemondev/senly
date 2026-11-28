@@ -31672,6 +31672,18 @@
 													"account": {
 														"type": "string"
 													},
+													"amount": {
+														"maximum": 9007199254740991,
+														"minimum": -9007199254740991,
+														"type": "integer"
+													},
+													"currency": {
+														"enum": [
+															"KES",
+															"USD"
+														],
+														"type": "string"
+													},
 													"expires_at": {
 														"anyOf": [
 															{
@@ -31700,6 +31712,8 @@
 													"network",
 													"account",
 													"reference",
+													"amount",
+													"currency",
 													"expires_at"
 												],
 												"type": "object"
@@ -32261,6 +32275,18 @@
 													"account": {
 														"type": "string"
 													},
+													"amount": {
+														"maximum": 9007199254740991,
+														"minimum": -9007199254740991,
+														"type": "integer"
+													},
+													"currency": {
+														"enum": [
+															"KES",
+															"USD"
+														],
+														"type": "string"
+													},
 													"expires_at": {
 														"anyOf": [
 															{
@@ -32289,6 +32315,8 @@
 													"network",
 													"account",
 													"reference",
+													"amount",
+													"currency",
 													"expires_at"
 												],
 												"type": "object"
@@ -32685,6 +32713,18 @@
 													"account": {
 														"type": "string"
 													},
+													"amount": {
+														"maximum": 9007199254740991,
+														"minimum": -9007199254740991,
+														"type": "integer"
+													},
+													"currency": {
+														"enum": [
+															"KES",
+															"USD"
+														],
+														"type": "string"
+													},
 													"expires_at": {
 														"anyOf": [
 															{
@@ -32713,6 +32753,8 @@
 													"network",
 													"account",
 													"reference",
+													"amount",
+													"currency",
 													"expires_at"
 												],
 												"type": "object"
@@ -33109,6 +33151,18 @@
 													"account": {
 														"type": "string"
 													},
+													"amount": {
+														"maximum": 9007199254740991,
+														"minimum": -9007199254740991,
+														"type": "integer"
+													},
+													"currency": {
+														"enum": [
+															"KES",
+															"USD"
+														],
+														"type": "string"
+													},
 													"expires_at": {
 														"anyOf": [
 															{
@@ -33137,6 +33191,8 @@
 													"network",
 													"account",
 													"reference",
+													"amount",
+													"currency",
 													"expires_at"
 												],
 												"type": "object"
@@ -33547,6 +33603,18 @@
 																"account": {
 																	"type": "string"
 																},
+																"amount": {
+																	"maximum": 9007199254740991,
+																	"minimum": -9007199254740991,
+																	"type": "integer"
+																},
+																"currency": {
+																	"enum": [
+																		"KES",
+																		"USD"
+																	],
+																	"type": "string"
+																},
 																"expires_at": {
 																	"anyOf": [
 																		{
@@ -33575,6 +33643,8 @@
 																"network",
 																"account",
 																"reference",
+																"amount",
+																"currency",
 																"expires_at"
 															],
 															"type": "object"
@@ -34033,6 +34103,18 @@
 																	"account": {
 																		"type": "string"
 																	},
+																	"amount": {
+																		"maximum": 9007199254740991,
+																		"minimum": -9007199254740991,
+																		"type": "integer"
+																	},
+																	"currency": {
+																		"enum": [
+																			"KES",
+																			"USD"
+																		],
+																		"type": "string"
+																	},
 																	"expires_at": {
 																		"anyOf": [
 																			{
@@ -34061,6 +34143,8 @@
 																	"network",
 																	"account",
 																	"reference",
+																	"amount",
+																	"currency",
 																	"expires_at"
 																],
 																"type": "object"
@@ -34314,6 +34398,18 @@
 													"account": {
 														"type": "string"
 													},
+													"amount": {
+														"maximum": 9007199254740991,
+														"minimum": -9007199254740991,
+														"type": "integer"
+													},
+													"currency": {
+														"enum": [
+															"KES",
+															"USD"
+														],
+														"type": "string"
+													},
 													"expires_at": {
 														"anyOf": [
 															{
@@ -34342,6 +34438,8 @@
 													"network",
 													"account",
 													"reference",
+													"amount",
+													"currency",
 													"expires_at"
 												],
 												"type": "object"
@@ -34749,6 +34847,18 @@
 																"account": {
 																	"type": "string"
 																},
+																"amount": {
+																	"maximum": 9007199254740991,
+																	"minimum": -9007199254740991,
+																	"type": "integer"
+																},
+																"currency": {
+																	"enum": [
+																		"KES",
+																		"USD"
+																	],
+																	"type": "string"
+																},
 																"expires_at": {
 																	"anyOf": [
 																		{
@@ -34777,6 +34887,8 @@
 																"network",
 																"account",
 																"reference",
+																"amount",
+																"currency",
 																"expires_at"
 															],
 															"type": "object"
@@ -35235,6 +35347,18 @@
 																	"account": {
 																		"type": "string"
 																	},
+																	"amount": {
+																		"maximum": 9007199254740991,
+																		"minimum": -9007199254740991,
+																		"type": "integer"
+																	},
+																	"currency": {
+																		"enum": [
+																			"KES",
+																			"USD"
+																		],
+																		"type": "string"
+																	},
 																	"expires_at": {
 																		"anyOf": [
 																			{
@@ -35263,6 +35387,8 @@
 																	"network",
 																	"account",
 																	"reference",
+																	"amount",
+																	"currency",
 																	"expires_at"
 																],
 																"type": "object"
@@ -35516,6 +35642,18 @@
 													"account": {
 														"type": "string"
 													},
+													"amount": {
+														"maximum": 9007199254740991,
+														"minimum": -9007199254740991,
+														"type": "integer"
+													},
+													"currency": {
+														"enum": [
+															"KES",
+															"USD"
+														],
+														"type": "string"
+													},
 													"expires_at": {
 														"anyOf": [
 															{
@@ -35544,6 +35682,8 @@
 													"network",
 													"account",
 													"reference",
+													"amount",
+													"currency",
 													"expires_at"
 												],
 												"type": "object"
@@ -36109,6 +36249,18 @@
 																"account": {
 																	"type": "string"
 																},
+																"amount": {
+																	"maximum": 9007199254740991,
+																	"minimum": -9007199254740991,
+																	"type": "integer"
+																},
+																"currency": {
+																	"enum": [
+																		"KES",
+																		"USD"
+																	],
+																	"type": "string"
+																},
 																"expires_at": {
 																	"anyOf": [
 																		{
@@ -36137,6 +36289,8 @@
 																"network",
 																"account",
 																"reference",
+																"amount",
+																"currency",
 																"expires_at"
 															],
 															"type": "object"
@@ -36595,6 +36749,18 @@
 																	"account": {
 																		"type": "string"
 																	},
+																	"amount": {
+																		"maximum": 9007199254740991,
+																		"minimum": -9007199254740991,
+																		"type": "integer"
+																	},
+																	"currency": {
+																		"enum": [
+																			"KES",
+																			"USD"
+																		],
+																		"type": "string"
+																	},
 																	"expires_at": {
 																		"anyOf": [
 																			{
@@ -36623,6 +36789,8 @@
 																	"network",
 																	"account",
 																	"reference",
+																	"amount",
+																	"currency",
 																	"expires_at"
 																],
 																"type": "object"
@@ -36876,6 +37044,18 @@
 													"account": {
 														"type": "string"
 													},
+													"amount": {
+														"maximum": 9007199254740991,
+														"minimum": -9007199254740991,
+														"type": "integer"
+													},
+													"currency": {
+														"enum": [
+															"KES",
+															"USD"
+														],
+														"type": "string"
+													},
 													"expires_at": {
 														"anyOf": [
 															{
@@ -36904,6 +37084,8 @@
 													"network",
 													"account",
 													"reference",
+													"amount",
+													"currency",
 													"expires_at"
 												],
 												"type": "object"
@@ -37332,6 +37514,18 @@
 																"account": {
 																	"type": "string"
 																},
+																"amount": {
+																	"maximum": 9007199254740991,
+																	"minimum": -9007199254740991,
+																	"type": "integer"
+																},
+																"currency": {
+																	"enum": [
+																		"KES",
+																		"USD"
+																	],
+																	"type": "string"
+																},
 																"expires_at": {
 																	"anyOf": [
 																		{
@@ -37360,6 +37554,8 @@
 																"network",
 																"account",
 																"reference",
+																"amount",
+																"currency",
 																"expires_at"
 															],
 															"type": "object"
@@ -37818,6 +38014,18 @@
 																	"account": {
 																		"type": "string"
 																	},
+																	"amount": {
+																		"maximum": 9007199254740991,
+																		"minimum": -9007199254740991,
+																		"type": "integer"
+																	},
+																	"currency": {
+																		"enum": [
+																			"KES",
+																			"USD"
+																		],
+																		"type": "string"
+																	},
 																	"expires_at": {
 																		"anyOf": [
 																			{
@@ -37846,6 +38054,8 @@
 																	"network",
 																	"account",
 																	"reference",
+																	"amount",
+																	"currency",
 																	"expires_at"
 																],
 																"type": "object"
@@ -38099,6 +38309,18 @@
 													"account": {
 														"type": "string"
 													},
+													"amount": {
+														"maximum": 9007199254740991,
+														"minimum": -9007199254740991,
+														"type": "integer"
+													},
+													"currency": {
+														"enum": [
+															"KES",
+															"USD"
+														],
+														"type": "string"
+													},
 													"expires_at": {
 														"anyOf": [
 															{
@@ -38127,6 +38349,8 @@
 													"network",
 													"account",
 													"reference",
+													"amount",
+													"currency",
 													"expires_at"
 												],
 												"type": "object"
@@ -38534,6 +38758,18 @@
 																"account": {
 																	"type": "string"
 																},
+																"amount": {
+																	"maximum": 9007199254740991,
+																	"minimum": -9007199254740991,
+																	"type": "integer"
+																},
+																"currency": {
+																	"enum": [
+																		"KES",
+																		"USD"
+																	],
+																	"type": "string"
+																},
 																"expires_at": {
 																	"anyOf": [
 																		{
@@ -38562,6 +38798,8 @@
 																"network",
 																"account",
 																"reference",
+																"amount",
+																"currency",
 																"expires_at"
 															],
 															"type": "object"
@@ -39020,6 +39258,18 @@
 																	"account": {
 																		"type": "string"
 																	},
+																	"amount": {
+																		"maximum": 9007199254740991,
+																		"minimum": -9007199254740991,
+																		"type": "integer"
+																	},
+																	"currency": {
+																		"enum": [
+																			"KES",
+																			"USD"
+																		],
+																		"type": "string"
+																	},
 																	"expires_at": {
 																		"anyOf": [
 																			{
@@ -39048,6 +39298,8 @@
 																	"network",
 																	"account",
 																	"reference",
+																	"amount",
+																	"currency",
 																	"expires_at"
 																],
 																"type": "object"
@@ -39301,6 +39553,18 @@
 													"account": {
 														"type": "string"
 													},
+													"amount": {
+														"maximum": 9007199254740991,
+														"minimum": -9007199254740991,
+														"type": "integer"
+													},
+													"currency": {
+														"enum": [
+															"KES",
+															"USD"
+														],
+														"type": "string"
+													},
 													"expires_at": {
 														"anyOf": [
 															{
@@ -39329,6 +39593,8 @@
 													"network",
 													"account",
 													"reference",
+													"amount",
+													"currency",
 													"expires_at"
 												],
 												"type": "object"
@@ -69297,6 +69563,18 @@
 									"account": {
 										"type": "string"
 									},
+									"amount": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"currency": {
+										"enum": [
+											"KES",
+											"USD"
+										],
+										"type": "string"
+									},
 									"expires_at": {
 										"anyOf": [
 											{
@@ -69325,6 +69603,8 @@
 									"network",
 									"account",
 									"reference",
+									"amount",
+									"currency",
 									"expires_at"
 								],
 								"type": "object"
@@ -69763,6 +70043,18 @@
 															"account": {
 																"type": "string"
 															},
+															"amount": {
+																"maximum": 9007199254740991,
+																"minimum": -9007199254740991,
+																"type": "integer"
+															},
+															"currency": {
+																"enum": [
+																	"KES",
+																	"USD"
+																],
+																"type": "string"
+															},
 															"expires_at": {
 																"anyOf": [
 																	{
@@ -69791,6 +70083,8 @@
 															"network",
 															"account",
 															"reference",
+															"amount",
+															"currency",
 															"expires_at"
 														],
 														"type": "object"
@@ -70249,6 +70543,18 @@
 																"account": {
 																	"type": "string"
 																},
+																"amount": {
+																	"maximum": 9007199254740991,
+																	"minimum": -9007199254740991,
+																	"type": "integer"
+																},
+																"currency": {
+																	"enum": [
+																		"KES",
+																		"USD"
+																	],
+																	"type": "string"
+																},
 																"expires_at": {
 																	"anyOf": [
 																		{
@@ -70277,6 +70583,8 @@
 																"network",
 																"account",
 																"reference",
+																"amount",
+																"currency",
 																"expires_at"
 															],
 															"type": "object"
@@ -70530,6 +70838,18 @@
 												"account": {
 													"type": "string"
 												},
+												"amount": {
+													"maximum": 9007199254740991,
+													"minimum": -9007199254740991,
+													"type": "integer"
+												},
+												"currency": {
+													"enum": [
+														"KES",
+														"USD"
+													],
+													"type": "string"
+												},
 												"expires_at": {
 													"anyOf": [
 														{
@@ -70558,6 +70878,8 @@
 												"network",
 												"account",
 												"reference",
+												"amount",
+												"currency",
 												"expires_at"
 											],
 											"type": "object"
@@ -71010,6 +71332,18 @@
 												"account": {
 													"type": "string"
 												},
+												"amount": {
+													"maximum": 9007199254740991,
+													"minimum": -9007199254740991,
+													"type": "integer"
+												},
+												"currency": {
+													"enum": [
+														"KES",
+														"USD"
+													],
+													"type": "string"
+												},
 												"expires_at": {
 													"anyOf": [
 														{
@@ -71038,6 +71372,8 @@
 												"network",
 												"account",
 												"reference",
+												"amount",
+												"currency",
 												"expires_at"
 											],
 											"type": "object"
@@ -71496,6 +71832,18 @@
 													"account": {
 														"type": "string"
 													},
+													"amount": {
+														"maximum": 9007199254740991,
+														"minimum": -9007199254740991,
+														"type": "integer"
+													},
+													"currency": {
+														"enum": [
+															"KES",
+															"USD"
+														],
+														"type": "string"
+													},
 													"expires_at": {
 														"anyOf": [
 															{
@@ -71524,6 +71872,8 @@
 													"network",
 													"account",
 													"reference",
+													"amount",
+													"currency",
 													"expires_at"
 												],
 												"type": "object"
@@ -71777,6 +72127,18 @@
 									"account": {
 										"type": "string"
 									},
+									"amount": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"currency": {
+										"enum": [
+											"KES",
+											"USD"
+										],
+										"type": "string"
+									},
 									"expires_at": {
 										"anyOf": [
 											{
@@ -71805,6 +72167,8 @@
 									"network",
 									"account",
 									"reference",
+									"amount",
+									"currency",
 									"expires_at"
 								],
 								"type": "object"

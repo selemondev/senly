@@ -527,6 +527,46 @@ const keepC2BPaymentUnmatched = async (
 	};
 };
 
+const reviewC2BPaymentAmount = async (
+	ctx: GenericEndpointContext,
+	result: C2BProcessResult,
+	invoice: InvoiceResponse | null,
+	existingReceipt: PaymentReceiptRecord | null,
+): Promise<C2BConfirmationAtomicResult> => {
+	const verified = unlinkedC2BReceiptInput(
+		ctx.context.secret,
+		result,
+		ctx.body,
+	);
+	const receipt = !existingReceipt
+		? await ctx.context.internalAdapter.createPaymentReceipt({
+				...verified,
+				simulated: fromSimulator(ctx),
+				status: "NEEDS_REVIEW",
+				review_reason: "amount_mismatch",
+			})
+		: isUnverifiedPaymentReceipt(existingReceipt)
+			? await ctx.context.internalAdapter.updatePaymentReceipt(
+					existingReceipt.id,
+					{
+						...confirmedPayerFields(verified),
+						status: "NEEDS_REVIEW",
+						review_reason: "amount_mismatch",
+					},
+				)
+			: existingReceipt;
+	return {
+		receipt,
+		paymentIntent: null,
+		transaction: null,
+		invoice,
+		duplicate: false,
+		events: [],
+		invoicePayment: null,
+		balanceCredit: null,
+	};
+};
+
 const creditC2BPaymentToBalance = async (
 	ctx: GenericEndpointContext,
 	result: C2BProcessResult,
@@ -1226,15 +1266,21 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 					)) !== null;
 
 				if (
-					(!C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES.includes(
+					!C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES.includes(
 						paymentIntent.status,
 					) &&
-						!supersededCheckout) ||
+					!supersededCheckout
+				) {
+					return keepC2BPaymentUnmatched(ctx, result, invoice, existingReceipt);
+				}
+				if (
 					!isOnAmountStep(result.callback.transaction_amount, step) ||
 					quantizeToAmountStep(paymentIntent.amount, step) !==
 						result.callback.transaction_amount
 				) {
-					return keepC2BPaymentUnmatched(ctx, result, invoice, existingReceipt);
+					return result.match_step === "attempt_match_key"
+						? reviewC2BPaymentAmount(ctx, result, invoice, existingReceipt)
+						: keepC2BPaymentUnmatched(ctx, result, invoice, existingReceipt);
 				}
 
 				let receipt = existingReceipt;
