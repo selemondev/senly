@@ -267,7 +267,7 @@ describe.skipIf(skip !== null)(
 				body: json,
 			});
 
-		const payPaybill = async (
+		const detectPaybill = async (
 			transId: string,
 			billRef: string,
 			shillings: number,
@@ -294,6 +294,15 @@ describe.skipIf(skip !== null)(
 					JSON.stringify(body),
 				),
 			});
+			return body;
+		};
+
+		const payPaybill = async (
+			transId: string,
+			billRef: string,
+			shillings: number,
+		) => {
+			const body = await detectPaybill(transId, billRef, shillings);
 			const originator = `oc_${transId}`;
 			await issueTransactionStatusQuery(
 				{
@@ -1307,21 +1316,7 @@ describe.skipIf(skip !== null)(
 					invoice.id,
 				))!.payment_intent_id!;
 				if (balance > 0) await grantBalance(invoice.customer_id, balance);
-				const attempt = (await kit.internalAdapter.findPaymentAttempt(
-					await attemptIdOf(intentId),
-				))!;
-				await failAttemptAndIntent(
-					expireDeps(),
-					attempt,
-					paymentErrorForOwner(
-						context.paymentRegistry,
-						{ provider: attempt.provider },
-						"reservation_expired",
-						new Date(),
-					),
-					`attempt-expire:${attempt.id}`,
-					{ invoiceFailure: "defer" },
-				);
+				await crashAfterFailingAttempt(intentId);
 				const afterCrash = await invoiceOutcome(invoice.id);
 				const retried = await expireAttempt(intentId);
 				const repeated = await expireAttempt(intentId);
@@ -1354,6 +1349,89 @@ describe.skipIf(skip !== null)(
 				});
 			},
 		);
+
+		test("an expiry whose balance apply throws still writes invoice.payment_failed once, clears the pending mark and reports the error", async () => {
+			const { invoice, token } = await seedPayLinkInvoice();
+			await payLinkByPaybill(token);
+			const intentId = (await kit.internalAdapter.findInvoiceById(invoice.id))!
+				.payment_intent_id!;
+			await grantBalance(invoice.customer_id, 2_000);
+			await kit.pool.query(
+				"update customer_balances set balance = 9000 where customer_id = $1",
+				[stripPrefix(invoice.customer_id)],
+			);
+			await expect(expireAttempt(intentId)).rejects.toMatchObject({
+				errorCode: "CUSTOMER_BALANCE_DRIFT",
+			});
+			await expect(expireAttempt(intentId)).rejects.toMatchObject({
+				errorCode: "CUSTOMER_BALANCE_DRIFT",
+			});
+			const { rows } = await kit.pool.query<{ pending: string | null }>(
+				"select raw->>'pending_invoice_failure' as pending from payment_attempts where payment_intent_id = $1",
+				[stripPrefix(intentId)],
+			);
+
+			expect({
+				invoice: await invoiceOutcome(invoice.id),
+				pending: rows[0]!.pending,
+			}).toEqual({
+				invoice: {
+					status: "OPEN",
+					amountPaid: 0,
+					amountDue: 10_000,
+					balanceApplied: 0,
+					paid: 0,
+					paymentFailed: 1,
+				},
+				pending: null,
+			});
+		});
+
+		test("an expire job retried after a crash decides the invoice outcome while a detected receipt holds the reference", async () => {
+			const { invoice, token } = await seedPayLinkInvoice();
+			const { reference } = await payLinkByPaybill(token);
+			const intentId = (await kit.internalAdapter.findInvoiceById(invoice.id))!
+				.payment_intent_id!;
+			await crashAfterFailingAttempt(intentId);
+			await detectPaybill("QKDETECT01", reference, 100);
+			const detected = (await receipt("QKDETECT01"))?.status;
+			const retried = await expireAttempt(intentId);
+
+			expect({
+				detected,
+				retried: retried.status,
+				invoice: await invoiceOutcome(invoice.id),
+			}).toEqual({
+				detected: "DETECTED",
+				retried: "expired",
+				invoice: {
+					status: "OPEN",
+					amountPaid: 0,
+					amountDue: 10_000,
+					balanceApplied: 0,
+					paid: 0,
+					paymentFailed: 1,
+				},
+			});
+		});
+
+		const crashAfterFailingAttempt = async (intentId: string) => {
+			const attempt = (await kit.internalAdapter.findPaymentAttempt(
+				await attemptIdOf(intentId),
+			))!;
+			await failAttemptAndIntent(
+				expireDeps(),
+				attempt,
+				paymentErrorForOwner(
+					context.paymentRegistry,
+					{ provider: attempt.provider },
+					"reservation_expired",
+					new Date(),
+				),
+				`attempt-expire:${attempt.id}`,
+				{ invoiceFailure: "defer" },
+			);
+		};
 
 		const expireDeps = () => ({
 			context,
