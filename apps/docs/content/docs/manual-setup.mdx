@@ -297,7 +297,7 @@ SENLY_EVM_LOCAL_RPC_URLS=http://127.0.0.1:8545
 ### `evm_local` differences
 
 - **Inactive on live instances:** `evm_local` is marked `testnet: true` and `local: true`, so it is blocked (`mode_blocked`) on any live instance or when combined with live networks.
-- **No latest-block stall test:** `anvil` mines blocks only when a transaction is submitted, so an idle local chain stops advancing its latest block timestamp. Networks marked `local: true` skip the `STABLECOIN_NETWORK_STALLED` age check during health checks so `evm_local` stays healthy and selectable at checkout after more than five idle minutes. Stall detection for every non-local network (Ethereum, Base, Arbitrum, Optimism, Polygon, and remote testnets) is unchanged.
+- **No latest-block stall test:** `anvil` mines blocks only when a transaction is submitted, so an idle local chain stops advancing its latest block timestamp. Networks marked `local: true` skip the `PAYMENT_NETWORK_STALLED` age check during health checks so `evm_local` stays healthy and selectable at checkout after more than five idle minutes. Stall detection for every non-local network (Ethereum, Base, Arbitrum, Optimism, Polygon, and remote testnets) is unchanged.
 - **Cursor reset warning:** Restarting with `senly dev --reset` resets the local chain height to genesis. Run `senly doctor` to detect stale `provider_watch_cursors` rows via the `localChains` warning.
 
 ## Solana variables

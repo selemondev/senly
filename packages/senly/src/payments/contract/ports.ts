@@ -304,11 +304,19 @@ export interface BalancePort {
 
 export type { ProviderErrorContext, ProviderErrors };
 
+export const PAYMENT_NETWORK_STALLED = "PAYMENT_NETWORK_STALLED";
+
 export interface DoctorResult {
 	id: string;
-	status: "pass" | "warn" | "fail";
+	status: "pass" | "warn" | "fail" | "inconclusive";
 	code: string | null;
 	latestBlockTime?: Date | null;
+	holdSettlement?: boolean;
+}
+
+export interface NetworkCheckInput {
+	network: string;
+	doctor?: boolean;
 }
 
 export interface NetworkCheck {
@@ -316,6 +324,7 @@ export interface NetworkCheck {
 	code: string | null;
 	results: readonly DoctorResult[];
 	latestTime: Date | null;
+	holdSettlement?: boolean;
 }
 
 export interface ProviderPorts {
@@ -353,7 +362,7 @@ export interface PaymentProviderAdapter<
 	describe: () => ProviderDescription;
 	errors: ProviderErrors;
 	check: (
-		input: { network: string },
+		input: NetworkCheckInput,
 		signal: AbortSignal,
 	) => Promise<NetworkCheck>;
 	x402Check?: (
@@ -362,6 +371,7 @@ export interface PaymentProviderAdapter<
 	) => Promise<X402NetworkCheck | null>;
 	authorization?: AuthorizationPort;
 	testTransfers?: TestTransferPort;
+	readsRetried?: boolean;
 }
 
 export interface X402NetworkCheck {

@@ -10,6 +10,7 @@ import type {
 	ObservedTransfer,
 	PaymentInstructions,
 } from "@/core/payments/contract";
+import { PAYMENT_NETWORK_STALLED } from "@/core/payments/contract";
 import {
 	DEFAULT_STALL_AFTER_SECONDS,
 	HISTORY_PROBE_DEPTH_BLOCKS,
@@ -344,6 +345,21 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				]),
 			),
 		});
+	}
+
+	const networksByAddress = new Map<string, string[]>();
+	for (const config of input.networks) {
+		const addresses = config.assets.map((asset) =>
+			asset.canonicalAddress.toLowerCase(),
+		);
+		if (config.receivingAccount !== undefined) {
+			addresses.push(config.receivingAccount.toLowerCase());
+		}
+		for (const address of new Set(addresses)) {
+			const networks = networksByAddress.get(address) ?? [];
+			networks.push(config.id);
+			networksByAddress.set(address, networks);
+		}
 	}
 
 	const requireClient = (networkId: string, source: number) => {
@@ -742,7 +758,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 			}
 			return { status: "pending", transfers };
 		},
-		check: async ({ network, source }, signal) => {
+		check: async ({ network, source, doctor }, signal) => {
 			const { entry, client } = requireClient(network, source);
 			const results: DoctorResult[] = [];
 			const chainId = await callRpc(source, signal, () => client.getChainId());
@@ -802,7 +818,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				results.push({
 					id: `source_${source}_latest_head`,
 					status: stalled ? "fail" : "pass",
-					code: stalled ? "STABLECOIN_NETWORK_STALLED" : null,
+					code: stalled ? PAYMENT_NETWORK_STALLED : null,
 					latestBlockTime: latestMeta.time,
 				});
 			}
@@ -838,6 +854,45 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				}
 			}
 
+			const scannedAsset = entry.config.assets[0];
+			if (
+				doctor === true &&
+				finalizedMeta !== null &&
+				scannedAsset !== undefined
+			) {
+				const toBlock = finalizedMeta.number;
+				const fromBlock =
+					toBlock >= maxBlockRange ? toBlock - maxBlockRange + 1n : 0n;
+				const receiving = entry.config.receivingAccount;
+				if (signal.aborted) {
+					throw new ProviderUnavailableError({ source });
+				}
+				try {
+					await signalStore.run({ signal, source }, () =>
+						client.getLogs({
+							address: toHex(scannedAsset.canonicalAddress),
+							event: transferEvent,
+							args:
+								receiving === undefined ? undefined : { to: toHex(receiving) },
+							fromBlock,
+							toBlock,
+						}),
+					);
+					results.push({
+						id: `source_${source}_log_range`,
+						status: "pass",
+						code: null,
+					});
+				} catch (error) {
+					if (error instanceof ProviderUnavailableError) throw error;
+					results.push({
+						id: `source_${source}_log_range`,
+						status: "inconclusive",
+						code: "STABLECOIN_LOG_RANGE_UNANSWERED",
+					});
+				}
+			}
+
 			const safeContractCall = async (
 				address: HexString,
 				data: HexString,
@@ -865,11 +920,13 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				}
 			};
 
+			const codeAt = new Map<string, HexString | undefined>();
 			for (const asset of entry.config.assets) {
 				const tokenAddress = toHex(asset.canonicalAddress);
 				const code = await callRpc(source, signal, () =>
 					client.getCode({ address: tokenAddress }),
 				);
+				codeAt.set(asset.canonicalAddress.toLowerCase(), code);
 				const deployed = code !== undefined && code.length > 2 && code !== "0x";
 				results.push({
 					id: `source_${source}_contract_${asset.id}`,
@@ -986,6 +1043,50 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 						});
 					}
 				}
+			}
+
+			for (const [address, networks] of networksByAddress) {
+				if (
+					doctor !== true ||
+					networks.length < 2 ||
+					!networks.includes(network)
+				) {
+					continue;
+				}
+				const ownCode = codeAt.has(address)
+					? codeAt.get(address)
+					: await callRpc(source, signal, () =>
+							client.getCode({ address: toHex(address) }),
+						);
+				let compared = 0;
+				const mismatched: string[] = [];
+				for (const other of networks) {
+					const otherClient = networkEntries.get(other)?.clients[0];
+					if (other === network || otherClient === undefined) continue;
+					let otherCode: HexString | undefined;
+					try {
+						otherCode = await signalStore.run({ signal, source }, () =>
+							otherClient.getCode({ address: toHex(address) }),
+						);
+					} catch (error) {
+						if (error instanceof ProviderUnavailableError) throw error;
+						continue;
+					}
+					compared += 1;
+					if (
+						(otherCode ?? "0x").toLowerCase() !==
+						(ownCode ?? "0x").toLowerCase()
+					) {
+						mismatched.push(other);
+					}
+				}
+				if (compared === 0) continue;
+				results.push({
+					id: `source_${source}_code_match_${address}`,
+					status: mismatched.length > 0 ? "warn" : "pass",
+					code:
+						mismatched.length > 0 ? "STABLECOIN_CONTRACT_CODE_MISMATCH" : null,
+				});
 			}
 			return results;
 		},

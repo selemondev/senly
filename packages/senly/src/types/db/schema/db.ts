@@ -567,6 +567,7 @@ export type DbProviderNetworkHealth = {
 	network: string;
 	status: "healthy" | "unhealthy";
 	code: string | null;
+	hold_settlement: boolean;
 	checked_at: Date;
 	healthy_since: Date | null;
 	outage_started_at: Date | null;
@@ -574,12 +575,20 @@ export type DbProviderNetworkHealth = {
 };
 export type DbProviderNetworkHealthInsert = Omit<
 	DbProviderNetworkHealth,
-	"code" | "healthy_since" | "outage_started_at" | "updated_at"
+	| "code"
+	| "hold_settlement"
+	| "healthy_since"
+	| "outage_started_at"
+	| "updated_at"
 > &
 	Partial<
 		Pick<
 			DbProviderNetworkHealth,
-			"code" | "healthy_since" | "outage_started_at" | "updated_at"
+			| "code"
+			| "hold_settlement"
+			| "healthy_since"
+			| "outage_started_at"
+			| "updated_at"
 		>
 	>;
 export type DbOperatorApproval = {

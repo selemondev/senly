@@ -60,6 +60,7 @@ describe("registerPaybillUrls", () => {
 			status: "registered",
 			short_code: "600000",
 			response_type: "Completed",
+			base_url: "https://shop.example.co.ke/api/billing",
 			confirmation_url: calls[0]?.confirmation_url,
 			validation_url: calls[0]?.validation_url,
 			response_code: "0",

@@ -1,17 +1,20 @@
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 
 import {
+	type PaybillRegistration,
 	type PaybillResponseType,
 	PaybillUrlError,
 	registerPaybillUrls,
 } from "@senly/core/daraja";
 
-import { discoverConfig } from "../core/config";
+import { discoverConfig, type LoadedConfig } from "../core/config";
 import { CliError } from "../core/errors";
 import { plain } from "../core/redact";
 import { cli } from "../core/runner";
 import { defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
+import { openDatabase } from "./database";
+import { recordPaybillRegistration } from "./paybill-registration";
 
 const RESPONSE_TYPES: Record<string, PaybillResponseType> = {
 	completed: "Completed",
@@ -32,10 +35,26 @@ const parseResponseType = (value: string): PaybillResponseType => {
 	});
 };
 
+const saveRegistration = async (
+	loaded: LoadedConfig,
+	cwd: string,
+	registration: PaybillRegistration,
+): Promise<void> => {
+	const database = await openDatabase(
+		loaded.instance.options.database,
+		relative(cwd, loaded.path) || loaded.path,
+	);
+	try {
+		await recordPaybillRegistration(database, registration, new Date());
+	} finally {
+		await database.close().catch(() => {});
+	}
+};
+
 const registerUrls = defineCommand({
 	name: "register-urls",
 	summary: "Register the paybill validation and confirmation URLs with M-PESA",
-	context: ["billing-file"],
+	context: ["billing-file", "database"],
 	examples: [
 		"npx @senly/cli paybill register-urls",
 		"npx @senly/cli paybill register-urls --response-type cancelled",
@@ -44,6 +63,7 @@ const registerUrls = defineCommand({
 		"The URLs come from baseURL and basePath in the billing file, or SENLY_URL; M-PESA accepts only public https addresses.",
 		"The response type is what M-PESA does when the validation URL does not answer.",
 		"M-PESA keeps one registration per short code; a second run reports that the URLs are already registered.",
+		"Each run that M-PESA answers is saved in audit_logs, and doctor warns when the app's address changes after it.",
 	],
 	options: {
 		"response-type": {
@@ -58,6 +78,7 @@ const registerUrls = defineCommand({
 			status: t.enum(["registered", "already_registered"]),
 			short_code: t.string("The business short code"),
 			response_type: t.enum(["Completed", "Cancelled"]),
+			base_url: t.string("App address the URLs were built from"),
 			confirmation_url: t.string("Registered confirmation URL"),
 			validation_url: t.string("Registered validation URL"),
 			response_code: t.nullable(t.string("M-PESA response code")),
@@ -94,6 +115,13 @@ const registerUrls = defineCommand({
 						fix: { text: "Check the setup with:", command: cli("doctor") },
 					});
 		});
+		await saveRegistration(loaded, resolve(cwd), registration).catch(
+			(error: Error) => {
+				output.warn(
+					`The registration was not saved, so doctor reports the paybill URLs as unregistered. Cause: ${plain(error.message)}`,
+				);
+			},
+		);
 		if (registration.status === "already_registered") {
 			output.progress(
 				`The validation and confirmation URLs are already registered for short code ${registration.short_code}.`,

@@ -782,6 +782,19 @@ describe("query, lookup, refund.query, payout.query, head and scan", () => {
 		expect(calls.breaker("airtel:ke").stats.failures).toBe(3);
 	});
 
+	test("a read of an adapter that retries its own reads runs once", async () => {
+		const { adapter, ports } = fakeAdapter();
+		ports.lookup.mockRejectedValue(new ProviderUnavailableError({ source: 1 }));
+		const calls = callsFor({ ...adapter, readsRetried: true });
+
+		await expect(settled(calls.lookup(lookupInput))).resolves.toEqual({
+			ok: false,
+			failure: { kind: "unavailable", source: 1, retryAfterMs: null },
+			attempts: 1,
+		});
+		expect(ports.lookup).toHaveBeenCalledTimes(1);
+	});
+
 	test("a timed-out read is retried and the retry's answer is returned", async () => {
 		const { adapter, ports } = fakeAdapter();
 		ports.head.mockImplementationOnce(hang);

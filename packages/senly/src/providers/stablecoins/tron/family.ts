@@ -7,6 +7,7 @@ import type {
 	DoctorResult,
 	ObservedTransfer,
 } from "@/core/payments/contract";
+import { PAYMENT_NETWORK_STALLED } from "@/core/payments/contract";
 import {
 	DEFAULT_STALL_AFTER_SECONDS,
 	HISTORY_PROBE_DEPTH_BLOCKS,
@@ -709,7 +710,7 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 			results.push({
 				id: `${prefix}_latest_head`,
 				status: stalled ? "fail" : "pass",
-				code: stalled ? "STABLECOIN_NETWORK_STALLED" : null,
+				code: stalled ? PAYMENT_NETWORK_STALLED : null,
 				latestBlockTime: latest.time,
 			});
 
@@ -778,6 +779,7 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 					id: `${prefix}_paused_${asset.id}`,
 					status: paused ? "fail" : "pass",
 					code: paused ? "STABLECOIN_ASSET_PAUSED" : null,
+					holdSettlement: paused,
 				});
 				const feeEnabled =
 					(await requiredWord(
@@ -804,6 +806,7 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 					id: `${prefix}_blacklist_${asset.id}`,
 					status: blocked ? "fail" : "pass",
 					code: blocked ? "STABLECOIN_RECEIVING_ADDRESS_BLOCKED" : null,
+					holdSettlement: blocked,
 				});
 				const balance = await requiredWord(
 					target,
