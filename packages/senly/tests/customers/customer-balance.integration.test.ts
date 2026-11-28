@@ -147,13 +147,18 @@ describe.skipIf(skip !== null)(
 			rateLimiters,
 		) as unknown as DirectEndpoint;
 
-		const adjust = (customerId: string, amount: number, key: string) =>
+		const adjust = (
+			customerId: string,
+			amount: number,
+			key: string,
+			currency: Currency = Currency.KES,
+		) =>
 			answer<BalanceTransactionBody>(
 				adjustEndpoint({
 					params: { id: customerId },
 					body: {
 						amount,
-						currency: Currency.KES,
+						currency,
 						description: "Support adjustment",
 					},
 					request: request("POST", key),
@@ -471,7 +476,11 @@ describe.skipIf(skip !== null)(
 				expect(refused.status).toBe(409);
 				expect(refused.error).toMatchObject({
 					code: "CUSTOMER_HAS_BALANCE",
-					context: { balance: 50_000 },
+					context: {
+						balances: [{ amount: 50_000, currency: "KES" }],
+						in_flight_refunds: [],
+						in_flight_payouts: [],
+					},
 				});
 				expect(await customerState(customer.id)).toMatchObject({
 					deleted: false,
@@ -491,6 +500,31 @@ describe.skipIf(skip !== null)(
 				expect(await customerState(customer.id)).toMatchObject({
 					deleted: true,
 					balance: 0,
+				});
+			}, 60_000);
+
+			test("a customer holding KES and USD is refused with each currency listed apart", async () => {
+				const customer = await seedCustomer(150_000);
+				const usd = await adjust(
+					customer.id,
+					1_000,
+					`seed-usd-${customer.id}`,
+					Currency.USD,
+				);
+				expect(usd.status).toBe(201);
+
+				const refused = await remove(customer.id);
+
+				expect(refused.status).toBe(409);
+				expect(refused.error).toMatchObject({
+					code: "CUSTOMER_HAS_BALANCE",
+					message: expect.stringContaining("KES 150000, USD 1000"),
+					context: {
+						balances: [
+							{ amount: 150_000, currency: "KES" },
+							{ amount: 1_000, currency: "USD" },
+						],
+					},
 				});
 			}, 60_000);
 		});
