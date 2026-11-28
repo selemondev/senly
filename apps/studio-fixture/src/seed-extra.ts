@@ -63,7 +63,6 @@ const AGENT_ORDER = 103;
 const AGENT_APPROVAL = 104;
 const USAGE_RECORD = 105;
 const IDEMPOTENCY_RECORD = 106;
-const SESSION_EVENT = 107;
 const PAYMENT_RECEIPT = 108;
 const PROVIDER_EVENT = 109;
 const AUDIT_LOG = 110;
@@ -3960,10 +3959,6 @@ const seedCustomerBalance = async (core: Core) => {
 		],
 		ledgerRows,
 	);
-	await ctx.pool.query(
-		`update "customers" set "balance" = $2 where "id" = $1`,
-		[customer.id, balance],
-	);
 	const usdBalance = 775;
 	const usdBalanceAt = debitedAt + MINUTE_MS;
 	const usdBalanceTxId = ctx.mintId(USD_BALANCE_TX, 0, usdBalanceAt);
@@ -4915,33 +4910,6 @@ const seedIdempotencyRecords = async (core: Core) => {
 	);
 };
 
-const seedSessionEvents = async (core: Core) => {
-	const rows: unknown[][] = [];
-	for (const session of core.sessions) {
-		for (const event of core.events) {
-			if (
-				event.object_id !== session.id &&
-				(session.payment_intent_id === null ||
-					event.object_id !== session.payment_intent_id)
-			) {
-				continue;
-			}
-			const createdAt = toMs(event.created_at);
-			rows.push([
-				ctx.mintId(SESSION_EVENT, rows.length, createdAt),
-				session.id,
-				event.id,
-				iso(createdAt),
-			]);
-		}
-	}
-	await ctx.insertRows(
-		"session_events",
-		["id", "session_id", "event_id", "created_at"],
-		rows,
-	);
-};
-
 interface AuditEntry {
 	at: number;
 	action: "CREATE" | "UPDATE" | "DELETE" | "CANCEL";
@@ -5181,7 +5149,6 @@ export const seedExtra = async (context: ExtraSeedContext): Promise<void> => {
 	await seedUsdRows(core);
 	await seedProviderEvents(core);
 	await seedIdempotencyRecords(core);
-	await seedSessionEvents(core);
 	await seedAuditLogs();
 
 	for (const table of [
