@@ -39,6 +39,7 @@ import {
 	runWithClock,
 } from "@/core/context/clock";
 import {
+	applyBalanceToInvoice,
 	BALANCE_FUNDING_INTENT_KIND,
 	creditBalance,
 	lockCustomer,
@@ -2538,6 +2539,23 @@ export const handleAttemptExpire = async (
 						);
 					}
 				}
+			}
+		}
+		if (isLiveAtStart && intent?.invoice_id) {
+			const application = await applyBalanceToInvoice(
+				internalAdapter,
+				deps.adapter,
+				{ invoiceId: intent.invoice_id, onPaymentInProgress: "skip" },
+				{
+					apiVersion: deps.apiVersion,
+					requestId: `attempt-expire:${attempt.id}`,
+				},
+			);
+			if (application.applied > 0 && context.version && context.options) {
+				await runCustomerBalanceEffects(context, {
+					events: application.events,
+					applications: [application],
+				});
 			}
 		}
 

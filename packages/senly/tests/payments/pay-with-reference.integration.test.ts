@@ -1064,37 +1064,123 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
-		test("C2B validation accepts a paybill reference in any letter case and refuses an unknown one", async () => {
-			const intent = await seedIntent();
-			const confirmed = await confirm(intent.id, {});
-			const nextAction = confirmed.next_action;
-			if (nextAction?.type !== "pay_with_reference") {
-				throw new Error("expected pay_with_reference");
-			}
-			const validate = (billRef: string) =>
-				processC2BValidation(context, {
-					TransactionType: "Pay Bill",
-					TransID: `QKVAL${billRef}`,
-					TransTime: "20261128120000",
-					TransAmount: "100",
-					BusinessShortCode: PAYBILL,
-					BillRefNumber: billRef,
-					InvoiceNumber: "",
-					OrgAccountBalance: "",
-					ThirdPartyTransID: "",
-					MSISDN: PAYER_PHONE,
-					FirstName: "Wanjiru",
-					MiddleName: "",
-					LastName: "",
-				});
-
-			const accepted = await validate(nextAction.reference.toLowerCase());
-			const refused = await validate("ZZZZ9999");
+		test("C2B validation accepts only a live paybill reference with its exact amount", async () => {
+			const validate = async (billRef: string, shillings = 100) =>
+				(
+					await processC2BValidation(context, {
+						TransactionType: "Pay Bill",
+						TransID: `QKVAL${billRef}${shillings}`,
+						TransTime: "20261128120000",
+						TransAmount: String(shillings),
+						BusinessShortCode: PAYBILL,
+						BillRefNumber: billRef,
+						InvoiceNumber: "",
+						OrgAccountBalance: "",
+						ThirdPartyTransID: "",
+						MSISDN: PAYER_PHONE,
+						FirstName: "Wanjiru",
+						MiddleName: "",
+						LastName: "",
+					})
+				).validation_response.ResultCode;
+			const referenceFor = async () => {
+				const confirmed = await confirm((await seedIntent()).id, {});
+				if (confirmed.next_action?.type !== "pay_with_reference") {
+					throw new Error("expected pay_with_reference");
+				}
+				return confirmed.next_action.reference;
+			};
+			const live = await referenceFor();
+			const paid = await referenceFor();
+			await payPaybill("QKVALPAID1", paid, 100);
+			const { invoice, token } = await seedPayLinkInvoice();
+			const superseded = await payLinkByPaybill(token);
+			const supersededIntent = (await kit.internalAdapter.findInvoiceById(
+				invoice.id,
+			))!.payment_intent_id!;
+			await moveWindow(supersededIntent, {
+				expiresAgoMs: 60_000,
+				watchUntilFromNowMs: 600_000,
+			});
+			await payLinkByPaybill(token);
 
 			expect({
-				accepted: accepted.validation_response.ResultCode,
-				refused: refused.validation_response.ResultCode,
-			}).toEqual({ accepted: "0", refused: "C2B00012" });
+				live: await validate(live.toLowerCase()),
+				wrongAmount: await validate(live, 90),
+				unknown: await validate("ZZZZ9999"),
+				paid: await validate(paid),
+				superseded: await validate(superseded.reference),
+			}).toEqual({
+				live: "0",
+				wrongAmount: "C2B00013",
+				unknown: "C2B00012",
+				paid: expect.not.stringMatching(/^0$/),
+				superseded: "C2B00014",
+			});
+		});
+
+		test("an unpaid renewed pay-link reference that expires applies the old reference's credit to the invoice once", async () => {
+			const { invoice, token } = await seedPayLinkInvoice();
+			const first = await payLinkByPaybill(token);
+			const firstIntent = (await kit.internalAdapter.findInvoiceById(
+				invoice.id,
+			))!.payment_intent_id!;
+			await moveWindow(firstIntent, {
+				expiresAgoMs: 60_000,
+				watchUntilFromNowMs: 600_000,
+			});
+			await payLinkByPaybill(token);
+			const renewedIntent = (await kit.internalAdapter.findInvoiceById(
+				invoice.id,
+			))!.payment_intent_id!;
+			await payPaybill("QKAPPLY001", first.reference, 100);
+			await moveWindow(renewedIntent, {
+				expiresAgoMs: 3_600_000,
+				watchUntilFromNowMs: -60_000,
+			});
+			const { rows: attempts } = await kit.pool.query<{ id: string }>(
+				"select id from payment_attempts where payment_intent_id = $1",
+				[stripPrefix(renewedIntent)],
+			);
+			const expired = await handleAttemptExpire(
+				{ attempt_id: attempts[0]!.id, network: "mpesa" },
+				{
+					context,
+					adapter: kit.adapter,
+					internalAdapter: context.internalAdapter,
+					apiVersion: "2026-11-26",
+				},
+			);
+			const current = (await kit.internalAdapter.findInvoiceById(invoice.id))!;
+			const { rows } = await kit.pool.query<{
+				credits: number;
+				balance: number;
+				paid_events: number;
+			}>(
+				`select
+				   (select count(*)::int from customer_balance_transactions
+				      where amount > 0) as credits,
+				   (select coalesce(sum(balance), 0)::int from customer_balances
+				      where customer_id = $1) as balance,
+				   (select count(*)::int from events where type = 'invoice.paid') as paid_events`,
+				[stripPrefix(invoice.customer_id)],
+			);
+
+			expect({
+				expired: expired.status,
+				status: current.status,
+				amountPaid: current.amount_paid,
+				amountDue: current.amount_due,
+				...rows[0]!,
+			}).toEqual({
+				expired: "expired",
+				status: "PAID",
+				amountPaid: 10_000,
+				amountDue: 0,
+				credits: 1,
+				balance: 0,
+				paid_events: 1,
+			});
 		});
 
 		const moveWindow = (
