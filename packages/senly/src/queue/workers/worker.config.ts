@@ -266,6 +266,7 @@ import {
 	settleExhaustedInvoiceAutoCharge,
 	sweepDueRows,
 } from "./worker";
+import { sweepLapsedX402Payments } from "./x402-lapsed-sweep";
 
 const ATTEMPT_FAILED_INTENT_SOURCES = paymentIntentLifecycle.sources({
 	type: "ATTEMPT_FAILED",
@@ -1330,6 +1331,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						return handleAttemptSweep(
 							internalAdapter,
 							queues,
+							SCHEDULED_CHECK_BATCH_LIMIT,
+						);
+					case "x402_lapsed_sweep":
+						return sweepLapsedX402Payments(
+							neutralDeps,
 							SCHEDULED_CHECK_BATCH_LIMIT,
 						);
 					case "receipt_verify":
