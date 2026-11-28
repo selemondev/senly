@@ -88,6 +88,9 @@ const receiptsBefore = (): TableIR => {
 				([, col]) => !ADDED.includes(col.name),
 			),
 		),
+		indexes: table.indexes.filter(
+			(entry) => !entry.columns.some((ref) => ADDED.includes(ref.name)),
+		),
 		uniques: table.uniques.map((entry) =>
 			entry.name === "payment_receipts_provider_network_receipt_idx"
 				? {
