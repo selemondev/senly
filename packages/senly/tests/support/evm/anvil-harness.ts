@@ -1,8 +1,7 @@
-import {
-	isDockerAvailable,
-	startTestContainer,
-	type TestContainer,
-} from "../docker-container";
+import { spawn, spawnSync } from "node:child_process";
+
+import { chainNodesRequired, chainNodeUnavailable } from "../chain-nodes";
+import { isDockerAvailable, startTestContainer } from "../docker-container";
 
 export const FOUNDRY_IMAGE = "ghcr.io/foundry-rs/foundry:latest";
 
@@ -16,8 +15,65 @@ export const ANVIL_DEFAULT_SENDER =
 export const ANVIL_DEFAULT_RECIPIENT =
 	"0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
-export const anvilUnavailableReason = (): string | null =>
-	isDockerAvailable() ? null : "Docker is not available";
+const anvilOnPath = (): boolean =>
+	spawnSync("anvil", ["--version"], { stdio: "ignore" }).status === 0;
+
+export const anvilUnavailableReason = (): string | null => {
+	if (anvilOnPath()) return null;
+	if (chainNodesRequired()) return chainNodeUnavailable("anvil is not on PATH");
+	return isDockerAvailable() ? null : "Neither anvil nor Docker is available";
+};
+
+interface AnvilNode {
+	readonly rpcUrl: string;
+	stop(): void;
+}
+
+const ANVIL_LISTENING = /Listening on ([^\s]+):(\d+)/;
+
+const startLocalAnvil = async (args: readonly string[]): Promise<AnvilNode> => {
+	const child = spawn(
+		"anvil",
+		["--host", "127.0.0.1", "--port", "0", ...args],
+		{
+			stdio: ["ignore", "pipe", "inherit"],
+		},
+	);
+	const listening = Promise.withResolvers<string>();
+	let banner: string | null = "";
+	child.stdout.on("data", (chunk: Buffer) => {
+		if (banner === null) return;
+		banner += chunk.toString("utf8");
+		const match = ANVIL_LISTENING.exec(banner);
+		if (match === null) return;
+		banner = null;
+		listening.resolve(`http://${match[1]}:${match[2]}`);
+	});
+	child.once("error", listening.reject);
+	child.once("exit", (code) =>
+		listening.reject(
+			new Error(`anvil exited with code ${code} before listening`),
+		),
+	);
+	const rpcUrl = await listening.promise.catch((error: Error) => {
+		child.kill("SIGKILL");
+		throw error;
+	});
+	return { rpcUrl, stop: () => child.kill("SIGKILL") };
+};
+
+const startDockerAnvil = (args: readonly string[]): AnvilNode => {
+	const container = startTestContainer({
+		prefix: "senly-test-anvil",
+		image: FOUNDRY_IMAGE,
+		containerPort: 8545,
+		command: [`anvil --host 0.0.0.0 --port 8545 ${args.join(" ")}`],
+	});
+	return {
+		rpcUrl: `http://${container.host}:${container.port}`,
+		stop: container.remove,
+	};
+};
 
 const sleep = (ms: number): Promise<void> =>
 	new Promise((resolve) => setTimeout(resolve, ms));
@@ -54,15 +110,16 @@ export const createAnvilHarness = async (options?: {
 }): Promise<AnvilHarness> => {
 	const chainId = options?.chainId ?? 8453;
 	const slotsInAnEpoch = options?.slotsInAnEpoch ?? 1;
-	const container: TestContainer = startTestContainer({
-		prefix: "senly-test-anvil",
-		image: FOUNDRY_IMAGE,
-		containerPort: 8545,
-		command: [
-			`anvil --host 0.0.0.0 --port 8545 --chain-id ${chainId} --slots-in-an-epoch ${slotsInAnEpoch}`,
-		],
-	});
-	const rpcUrl = `http://${container.host}:${container.port}`;
+	const args = [
+		"--chain-id",
+		String(chainId),
+		"--slots-in-an-epoch",
+		String(slotsInAnEpoch),
+	];
+	const node = anvilOnPath()
+		? await startLocalAnvil(args)
+		: startDockerAnvil(args);
+	const { rpcUrl } = node;
 
 	let requestId = 0;
 	const rpc = async <T = unknown>(
@@ -102,7 +159,7 @@ export const createAnvilHarness = async (options?: {
 		}
 	}
 	if (lastError !== undefined) {
-		container.remove();
+		node.stop();
 		throw new Error(`Anvil did not become ready: ${String(lastError)}`);
 	}
 
@@ -146,7 +203,7 @@ export const createAnvilHarness = async (options?: {
 			return BigInt(block.number);
 		},
 		teardown: async () => {
-			container.remove();
+			node.stop();
 		},
 	};
 };
