@@ -68,6 +68,7 @@ export const refundProcessRequestSchema = z
 			})
 			.optional(),
 		source_override: z.boolean().optional(),
+		transfer_predates_refund: z.boolean().optional(),
 	})
 	.optional();
 

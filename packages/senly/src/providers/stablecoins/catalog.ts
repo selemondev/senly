@@ -35,6 +35,7 @@ export const EVM_CATALOG_VARIABLES: readonly CatalogVariable[] = Object.freeze(
 			{ name: vars.address, secret: false },
 			{ name: vars.rpcUrls, secret: true },
 			{ name: vars.assets, secret: false },
+			{ name: vars.refundSources, secret: false },
 		];
 	}),
 );

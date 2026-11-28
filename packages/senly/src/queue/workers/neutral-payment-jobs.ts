@@ -102,6 +102,10 @@ import {
 } from "@/core/payments/provider-errors";
 import { recordReceiptAllocation } from "@/core/payments/receipt-allocations";
 import {
+	checkRecordedRefundTransfer,
+	recordedRefundRecheckMs,
+} from "@/core/payments/refund-transfer-check";
+import {
 	assertConfirmedSettleCheck,
 	countSettleCheck,
 	foldSettleChecks,
@@ -112,7 +116,11 @@ import { emitPayoutLifecycle } from "@/core/payouts/lifecycle";
 import { returnPayoutBalance } from "@/core/payouts/payout-balance";
 import { applyPayoutCheckOutcome } from "@/core/payouts/result";
 import { PROVIDER_CATALOG } from "@/core/providers/catalog";
-import type { EventResponse, PaymentIntentResponse } from "@/core/schemas";
+import type {
+	EventResponse,
+	PaymentIntentResponse,
+	RefundResponse,
+} from "@/core/schemas";
 import {
 	dunningPolicyOf,
 	recordInvoicePaymentFailure,
@@ -152,6 +160,7 @@ import {
 	enqueueAttemptCheckJob,
 	enqueueAttemptRemainderJob,
 	enqueueReceiptVerifyJob,
+	enqueueRefundCheckJob,
 	payoutCheckJobId,
 	receiptRecheckJobId,
 	receiptVerifyJobId,
@@ -3913,12 +3922,105 @@ export const handleRefundSend = async (
 const eventHashOf = (value: string): string =>
 	createHash("sha256").update(value).digest("hex");
 
+const handleRecordedRefundCheck = (
+	data: RefundCheckJobData,
+	refund: RefundResponse,
+	deps: NeutralJobDependencies,
+) =>
+	runWithOptionalRowClock(
+		deps.internalAdapter,
+		refund.test_clock_id,
+		async () => {
+			const checked = await checkRecordedRefundTransfer(
+				deps.context,
+				{
+					refundId: refund.id,
+					apiVersion: deps.apiVersion,
+					requestId: `refund-check:${refund.id}`,
+				},
+				deps.signal,
+			);
+			if (checked.status !== "waiting") {
+				return {
+					status: checked.status,
+					refundId: refund.id,
+					refundStatus: checked.refund?.status ?? null,
+				};
+			}
+			const attempt = (data.attempt ?? 0) + 1;
+			const nextDelayMs = recordedRefundRecheckMs(
+				deps.context,
+				checked.refund,
+				checked.reason,
+				attempt,
+			);
+			const nextData: RefundCheckJobData = {
+				refund_id: refund.id,
+				attempt,
+				network: checked.refund.network ?? undefined,
+			};
+			await rescheduleActiveOrEnqueue(
+				deps,
+				refundCheckJobId(refund.id),
+				{ type: "refund_check", data: nextData },
+				nextDelayMs,
+				async (queues, delay) => {
+					await scheduleRefundCheckJob(queues, nextData, delay);
+				},
+			);
+			return {
+				status: checked.reason,
+				refundId: refund.id,
+				refundStatus: checked.refund.status,
+				nextDelayMs,
+			};
+		},
+	);
+
+const LIVE_JOB_STATES: ReadonlySet<string> = new Set([
+	"waiting",
+	"delayed",
+	"active",
+	"prioritized",
+	"waiting-children",
+]);
+
+export const requeueRecordedRefundChecks = async (
+	deps: Pick<NeutralJobDependencies, "context" | "internalAdapter">,
+	queues: InternalQueues,
+	limit: number,
+): Promise<number> => {
+	const checking =
+		await deps.internalAdapter.findCheckingRecordedRefunds(limit);
+	let requeued = 0;
+	for (const refund of checking) {
+		const job = await queues.payment.getJob(refundCheckJobId(refund.id));
+		if (job && LIVE_JOB_STATES.has(await job.getState())) continue;
+		await enqueueRefundCheckJob(
+			queues,
+			{
+				refund_id: refund.id,
+				attempt: 0,
+				network: refund.network ?? undefined,
+			},
+			{
+				delay: recordedRefundRecheckMs(deps.context, refund, null, 0),
+			},
+		);
+		requeued++;
+	}
+	return requeued;
+};
+
 export const handleRefundCheck = async (
 	data: RefundCheckJobData,
 	deps: NeutralJobDependencies,
 ) => {
 	const { context, adapter, internalAdapter, apiVersion } = deps;
 	const refund = await internalAdapter.findRefundById(data.refund_id);
+	if (refund !== null && refund.transfer_status !== null) {
+		return handleRecordedRefundCheck(data, refund, deps);
+	}
 	const sendState = await internalAdapter.findRefundSendState(data.refund_id);
 	if (!refund || !sendState) return { status: "missing" as const };
 	return runWithOptionalRowClock(

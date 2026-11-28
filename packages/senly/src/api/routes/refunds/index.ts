@@ -96,6 +96,10 @@ import {
 	previousAttemptMetadata,
 	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
+import {
+	checkRecordedRefundTransfer,
+	recordedRefundRecheckMs,
+} from "@/core/payments/refund-transfer-check";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { findRefundBalanceShortfall } from "@/core/providers/daraja/last-account-balance";
 import {
@@ -107,6 +111,7 @@ import { isDarajaTransactionStatusConfigured } from "@/core/providers/daraja/uti
 import {
 	enqueueRefundCheckJob,
 	enqueueRefundSendJob,
+	scheduleRefundCheckJob,
 } from "@/core/queue/queues/jobs";
 import type {
 	EventResponse,
@@ -1010,6 +1015,12 @@ const attachRecordedRefundTransfer = async (
 					source_override: body.source_override === true,
 					sent_from: null,
 					last_error: null,
+					transfer_not_found_since: null,
+					transfer_checked_at: null,
+					provider_metadata:
+						body.transfer_predates_refund === true
+							? { transfer_predates_refund: true }
+							: {},
 				},
 			);
 			if (!transitioned) {
@@ -1194,6 +1205,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 				throw new ApiError(`Refund ${id} not found`, "REFUND_NOT_FOUND", 404);
 			}
 			if (existing.transfer_status !== null) {
+				const queues = requireRefundQueues(ctx);
 				const attached = await attachRecordedRefundTransfer(
 					ctx,
 					existing,
@@ -1220,7 +1232,68 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 						});
 					},
 				});
-				return ctx.json(attached.result, { status: 200 });
+				const refund = await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						attached.result.test_clock_id,
+					),
+					async () => {
+						try {
+							await scheduleRefundCheckJob(
+								queues,
+								{
+									refund_id: attached.result.id,
+									attempt: 0,
+									network: attached.result.network ?? undefined,
+								},
+								recordedRefundRecheckMs(ctx.context, attached.result, null, 0),
+							);
+						} catch (error) {
+							ctx.context.logger.warn(
+								"The refund check could not be queued; the refund status sweep queues it again",
+								{
+									refundId: attached.result.id,
+									error: {
+										message:
+											error instanceof Error ? error.message : String(error),
+									},
+								},
+							);
+						}
+						try {
+							const checked = await checkRecordedRefundTransfer(
+								ctx.context,
+								{
+									refundId: attached.result.id,
+									apiVersion: ctx.context.version,
+									requestId: ctx.context.requestId,
+								},
+								ctx.request?.signal,
+							);
+							return checked.refund ?? attached.result;
+						} catch (error) {
+							ctx.context.logger.warn(
+								"The transfer check in the process request failed; the queued refund check retries it",
+								{
+									refundId: attached.result.id,
+									error: {
+										message:
+											error instanceof Error ? error.message : String(error),
+									},
+								},
+							);
+							return (
+								(await ctx.context.internalAdapter.findRefundById(
+									attached.result.id,
+								)) ?? attached.result
+							);
+						}
+					},
+				);
+				return ctx.json(
+					withServedPaymentError(ctx.context.paymentRegistry, refund),
+					{ status: 200 },
+				);
 			}
 
 			const previousStatus = existing.status;

@@ -94,6 +94,8 @@ export const refundSchema = defineTable(
 			] as const,
 			{ enumName: "refund_transfer_status" },
 		),
+		transferNotFoundSince: column.timestamptz("transfer_not_found_since"),
+		transferCheckedAt: column.timestamptz("transfer_checked_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")

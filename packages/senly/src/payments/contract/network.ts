@@ -24,6 +24,7 @@ export interface ProviderNetworkBase {
 	testnet: boolean;
 	payer: ProviderPayer;
 	accounts: readonly string[];
+	refundSources?: readonly string[];
 	acceptsUnsolicited: boolean;
 	expectedWaitSeconds: { min: number; max: number };
 	explorerName: string | null;

@@ -179,15 +179,21 @@ const settleRefundTransfer = async (
 	return failed === null ? null : { refund: failed, revokedGrants: [] };
 };
 
-export const recordRefundTransferOutcome = async (
-	context: PaymentContext,
-	input: { refundId: string; outcome: RefundTransferOutcome },
-	writer: { apiVersion: string; requestId?: string },
-): Promise<{
+export interface RecordedRefundTransferResult {
 	refund: RefundResponse;
 	event: EventResponse | null;
 	revokedGrants: BenefitGrantResponse[];
-}> => {
+}
+
+export const recordRefundTransferOutcome = async (
+	context: PaymentContext,
+	input: {
+		refundId: string;
+		reference: string;
+		outcome: RefundTransferOutcome;
+	},
+	writer: { apiVersion: string; requestId?: string },
+): Promise<RecordedRefundTransferResult> => {
 	const { internalAdapter, adapter } = context;
 	const { result, event } = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
@@ -197,6 +203,13 @@ export const recordRefundTransferOutcome = async (
 			await internalAdapter.lockPaymentIntent(existing.payment_intent_id);
 			const locked = await internalAdapter.lockRefund(input.refundId);
 			if (!locked) throw refundNotFound(input.refundId);
+			if (locked.provider_receipt !== input.reference) {
+				throw new ApiError(
+					`Transfer ${input.reference} is no longer attached to refund ${locked.id}`,
+					"REFUND_ALREADY_PROCESSING",
+					409,
+				);
+			}
 			const settled = await settleRefundTransfer(
 				context,
 				locked,

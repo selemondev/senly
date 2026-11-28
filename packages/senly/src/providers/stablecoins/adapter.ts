@@ -38,6 +38,7 @@ export interface ConfiguredStablecoinNetwork {
 	readonly receivingAccount: string;
 	readonly assets: readonly StablecoinRegistryAsset[];
 	readonly sources: number;
+	readonly refundSources?: readonly string[];
 }
 
 export interface ChainAdapterInput {
@@ -137,6 +138,7 @@ const toProviderNetwork = (
 	testnet: configured.network.testnet,
 	payer: { type: "address" },
 	accounts: [configured.receivingAccount],
+	refundSources: configured.refundSources ?? [],
 	acceptsUnsolicited: true,
 	expectedWaitSeconds: { ...configured.network.expected_wait_seconds },
 	explorerName: configured.network.explorer_name,
@@ -236,17 +238,20 @@ const toTransferFact = (
 const filterRelevantTransfers = (
 	configured: ConfiguredStablecoinNetwork,
 	transfers: readonly ObservedTransfer[],
+	purpose: LookupInput["purpose"] = "settle",
 ): readonly ObservedTransfer[] => {
 	const assetsById = new Map(
 		configured.assets.map((asset) => [asset.id, asset]),
 	);
 	return transfers.filter((transfer) => {
 		const asset = assetsById.get(transfer.assetId);
+		if (asset === undefined || transfer.network !== configured.network.id) {
+			return false;
+		}
 		return (
-			asset !== undefined &&
-			transfer.network === configured.network.id &&
-			transfer.to === configured.receivingAccount &&
-			transfer.amount >= asset.step
+			purpose === "refund" ||
+			(transfer.to === configured.receivingAccount &&
+				transfer.amount >= asset.step)
 		);
 	});
 };
@@ -415,7 +420,11 @@ export const createChainAdapter = (
 		if (first.value.status === "reverted") {
 			return { status: "failed", providerCode: "reverted" };
 		}
-		const relevant = filterRelevantTransfers(configured, first.value.transfers);
+		const relevant = filterRelevantTransfers(
+			configured,
+			first.value.transfers,
+			lookupInput.purpose,
+		);
 		if (first.value.status === "pending") {
 			return {
 				status: "pending",
@@ -460,6 +469,7 @@ export const createChainAdapter = (
 			const secondRelevant = filterRelevantTransfers(
 				configured,
 				corroboration.value.transfers,
+				lookupInput.purpose,
 			);
 			if (!transfersMatch(relevant, secondRelevant)) {
 				throw new ProviderUnavailableError({ source: corroboration.source });

@@ -40,6 +40,7 @@ const paymentErrorSchema = z.object({
 	url: z.string(),
 	provider_code: z.string().nullable(),
 	timestamp: z.string(),
+	details: z.object({ field: z.string() }).optional(),
 });
 
 const accountBalanceSchema = z.object({
