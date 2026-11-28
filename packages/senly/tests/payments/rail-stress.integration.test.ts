@@ -427,6 +427,14 @@ describe.skipIf(skip !== null)(
 			return rows[0]!;
 		};
 
+		const latestAttemptStatus = async (intentId: string) => {
+			const { rows } = await kit.pool.query<{ status: string }>(
+				"select a.status from payment_intents pi join payment_attempts a on a.id = pi.latest_attempt_id where pi.id = $1",
+				[intentId],
+			);
+			return rows[0]?.status;
+		};
+
 		const capturedMinor = async () => {
 			const { rows } = await kit.pool.query<{ total: string | null }>(
 				`select sum(amount)::text as total from ledger_entries
@@ -742,7 +750,7 @@ describe.skipIf(skip !== null)(
 			expect((await intentRow(stk.id)).status).toBe("PROCESSING");
 		});
 
-		test("an STK success callback that Daraja reports as cancelled fails the intent", async () => {
+		test("an STK success callback that Daraja reports as cancelled fails the attempt and reopens the intent", async () => {
 			const customer = await seedCustomer();
 			const invoice = await seedOpenInvoice(customer.id, 7_000);
 			const stk = await seedStkIntent(customer, invoice.id, 7_000);
@@ -754,7 +762,8 @@ describe.skipIf(skip !== null)(
 			);
 			expect(await drainCallbacks()).toBe(2);
 
-			expect((await intentRow(stk.id)).status).toBe("FAILED");
+			expect((await intentRow(stk.id)).status).toBe("REQUIRES_CONFIRMATION");
+			expect(await latestAttemptStatus(stk.id)).toBe("FAILED");
 			expect((await invoiceRow(invoice.id)).status).toBe(InvoiceStatus.OPEN);
 			expect(await capturedMinor()).toBe(0);
 		});
@@ -885,7 +894,10 @@ describe.skipIf(skip !== null)(
 
 			expect((await intentRow(paidStk.id)).status).toBe("SUCCEEDED");
 			expect((await invoiceRow(paid.id)).status).toBe(InvoiceStatus.PAID);
-			expect((await intentRow(failedStk.id)).status).toBe("FAILED");
+			expect((await intentRow(failedStk.id)).status).toBe(
+				"REQUIRES_CONFIRMATION",
+			);
+			expect(await latestAttemptStatus(failedStk.id)).toBe("FAILED");
 			const events = await kit.pool.query<{ type: string }>(
 				"select type from events where object_id in ($1, $2)",
 				[failedStk.id, failed.id],
@@ -1132,7 +1144,8 @@ describe.skipIf(skip !== null)(
 			stkPhone.set(second, stkPhone.get(first) ?? "");
 
 			await deliverStk(stkBody(first, 1032, 20_000, ""));
-			expect((await intentRow(stk.id)).status).toBe("FAILED");
+			expect((await intentRow(stk.id)).status).toBe("REQUIRES_CONFIRMATION");
+			expect(await latestAttemptStatus(stk.id)).toBe("FAILED");
 			const confirmed = await kit.internalAdapter.confirmPaymentIntent(stk.id);
 			expect(confirmed?.status).toBe(PaymentIntentStatus.PROCESSING);
 			const round = currentPromptRound(
@@ -2265,7 +2278,7 @@ describe.skipIf(skip !== null)(
 						payment_intent_id: intent.id,
 					});
 				} else {
-					expect(["FAILED", "CANCELED"]).toContain(row.status);
+					expect(["REQUIRES_CONFIRMATION", "CANCELED"]).toContain(row.status);
 					expect(groups.get(intent.id)).toBeUndefined();
 					expect(invoice.status).toBe(InvoiceStatus.OPEN);
 				}
