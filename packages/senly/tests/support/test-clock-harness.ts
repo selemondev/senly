@@ -265,12 +265,9 @@ export const createTestClockApp = async ({
 		fetchSpy.mock.calls.filter(([input]) => callsSafaricomApi(input));
 
 	const teardown = async () => {
+		await senly.close();
 		webhookSpy.mockRestore();
 		fetchSpy.mockRestore();
-		const queues = await senly.$queues;
-		await Promise.allSettled(
-			Object.values(queues ?? {}).map((queue) => queue.close()),
-		);
 		resetRedis();
 		client.disconnect();
 		await redis.teardown();
