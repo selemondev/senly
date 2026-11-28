@@ -541,7 +541,7 @@ export const exportCustomerData = async (
 	now: Date = realClock.now(),
 ): Promise<CustomerExportResponse> => {
 	const strippedId = stripPrefix(customerId);
-	const { findOne } = getAdapterOperations(adapter);
+	const { findOne, findAll } = getAdapterOperations(adapter);
 	const customer = await findOne("customers", [
 		{ field: "id", value: strippedId },
 	]);
@@ -555,6 +555,21 @@ export const exportCustomerData = async (
 
 	const records = await loadCustomerRecords(adapter, customer);
 	const prefixedCustomerId = addPrefix("customers", customer.id);
+	const byCustomer = [{ field: "customer_id", value: customer.id }];
+	const meterCredits = await findAll("customer_meter_credits", byCustomer);
+	const meterCreditAdjustments = await findAll(
+		"customer_meter_credit_adjustments",
+		byCustomer,
+	);
+	const meterCreditRemainders = await findAll(
+		"customer_meter_credit_remainders",
+		byCustomer,
+	);
+	const limitUsageCounters = await findAll("limit_usage_counters", byCustomer);
+	const limitUsageChanges = await findAll("limit_usage_changes", byCustomer);
+	const remainderByCredit = new Map(
+		meterCreditRemainders.map((row) => [row.customer_meter_credit_id, row]),
+	);
 
 	const payload: CustomerExportResponse = {
 		object: "customer_export",
@@ -684,6 +699,48 @@ export const exportCustomerData = async (
 			recipient_identifier: row.recipient_identifier,
 			created_at: Math.floor(row.created_at.getTime() / 1000),
 		})),
+		meter_credits: byCreatedAtAsc(meterCredits).map((row) => {
+			const remainder = remainderByCredit.get(row.id);
+			return {
+				id: addPrefix("customer_meter_credits", row.id),
+				meter_id: addPrefix("meters", row.meter_id),
+				amount: row.amount,
+				remaining: remainder?.remaining ?? null,
+				revoked: remainder?.revoked ?? null,
+				benefit_grant_id: row.benefit_grant_id
+					? addPrefix("benefit_grants", row.benefit_grant_id)
+					: null,
+				description: row.description ?? null,
+				expires_at: toUnix(row.expires_at),
+				created_at: Math.floor(row.created_at.getTime() / 1000),
+				adjustments: byCreatedAtAsc(
+					meterCreditAdjustments.filter(
+						(adjustment) => adjustment.customer_meter_credit_id === row.id,
+					),
+				).map((adjustment) => ({
+					id: addPrefix("customer_meter_credit_adjustments", adjustment.id),
+					amount: adjustment.amount,
+					reason: adjustment.reason,
+					created_at: Math.floor(adjustment.created_at.getTime() / 1000),
+				})),
+			};
+		}),
+		limit_usage_counters: byCreatedAtAsc(limitUsageCounters).map((row) => ({
+			counter_key: row.counter_key,
+			used: row.used,
+			created_at: Math.floor(row.created_at.getTime() / 1000),
+			updated_at: toUnix(row.updated_at),
+			changes: byCreatedAtAsc(
+				limitUsageChanges.filter(
+					(change) => change.counter_key === row.counter_key,
+				),
+			).map((change) => ({
+				operation: change.operation,
+				amount: change.amount,
+				used_after: change.used_after,
+				created_at: Math.floor(change.created_at.getTime() / 1000),
+			})),
+		})),
 	};
 
 	const exportAuditMetadata: Metadata = {
@@ -707,6 +764,8 @@ export const exportCustomerData = async (
 				refunds: payload.refunds.length,
 				refund_parties: payload.refund_parties.length,
 				payouts: payload.payouts.length,
+				meter_credits: payload.meter_credits.length,
+				limit_usage_counters: payload.limit_usage_counters.length,
 			},
 		},
 		api_version: audit.apiVersion,

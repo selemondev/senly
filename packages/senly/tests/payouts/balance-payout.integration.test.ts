@@ -504,7 +504,10 @@ describe.skipIf(skip !== null)(
 				);
 
 				expect(error.errorCode).toBe("CUSTOMER_HAS_BALANCE");
-				expect(error.context).toMatchObject({ in_flight_payouts: PAYOUT });
+				expect(error.context).toMatchObject({
+					balances: [],
+					in_flight_payouts: [{ amount: PAYOUT, currency: "KES" }],
+				});
 			});
 
 			test("is allowed once the payout succeeded", async () => {
