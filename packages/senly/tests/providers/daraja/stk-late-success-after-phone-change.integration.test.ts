@@ -528,9 +528,11 @@ describe.skipIf(skip !== null)(
 			});
 
 			expect(await runCallback("ws_CO_cur", "mr_cur", 1032)).toBe(1);
-			const failed = await kit.internalAdapter.findPaymentIntentById(intent.id);
-			expect(failed?.status, warnings.join(" | ")).toBe(
-				PaymentIntentStatus.FAILED,
+			const reopened = await kit.internalAdapter.findPaymentIntentById(
+				intent.id,
+			);
+			expect(reopened?.status, warnings.join(" | ")).toBe(
+				PaymentIntentStatus.REQUIRES_CONFIRMATION,
 			);
 			expect(
 				(await kit.internalAdapter.listPaymentAttemptsForIntent(intent.id)).map(
