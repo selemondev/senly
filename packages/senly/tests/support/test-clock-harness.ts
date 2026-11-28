@@ -101,10 +101,14 @@ export const createTestClockApp = async ({
 	binding = "adapter",
 	mpesa = "active",
 	plugins,
+	env,
+	database: sharedDatabase,
 }: {
 	binding?: "adapter" | "pool";
 	mpesa?: "active" | "inactive";
 	plugins?: SenlyOptions["plugins"];
+	env?: Record<string, string | undefined>;
+	database?: TestDatabase;
 } = {}): Promise<TestClockApp> => {
 	const savedEnv: Record<string, string | undefined> = {};
 	for (const [key, value] of Object.entries(ENV_OVERRIDES)) {
@@ -112,6 +116,11 @@ export const createTestClockApp = async ({
 		if (value === undefined || (mpesa === "inactive" && key !== "NODE_ENV")) {
 			delete process.env[key];
 		} else process.env[key] = value;
+	}
+	for (const [key, value] of Object.entries(env ?? {})) {
+		if (!(key in savedEnv)) savedEnv[key] = process.env[key];
+		if (value === undefined) delete process.env[key];
+		else process.env[key] = value;
 	}
 	const realPostWebhook = webhookRequest.postWebhook;
 	const webhookHits: WebhookHit[] = [];
@@ -125,7 +134,7 @@ export const createTestClockApp = async ({
 			return new Response("ok", { status: 200 });
 		});
 	const fetchSpy = vi.spyOn(globalThis, "fetch");
-	const database: TestDatabase = await createTestDatabase();
+	const database: TestDatabase = sharedDatabase ?? (await createTestDatabase());
 	const redis: TestRedis = await createTestRedis();
 	const client = new Redis({
 		host: redis.host,
@@ -262,7 +271,7 @@ export const createTestClockApp = async ({
 		resetRedis();
 		client.disconnect();
 		await redis.teardown();
-		await database.teardown();
+		if (!sharedDatabase) await database.teardown();
 		for (const [key, value] of Object.entries(savedEnv)) {
 			if (value === undefined) delete process.env[key];
 			else process.env[key] = value;
