@@ -20,9 +20,10 @@ import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
 import { sealCallbackIntake } from "@/core/providers/daraja/callback-replay";
 import { signCallbackToken } from "@/core/providers/daraja/callback-token";
-import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
 import { isUnrecoverableError } from "@/core/queue/bullmq";
+import { UNRESOLVABLE_NETWORK_DELAY_MS } from "@/core/queue/constant";
+import { receiptVerifyJobId } from "@/core/queue/queues/jobs";
 import { replayCallbackIntake } from "@/core/queue/workers/callback-intake";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import type {
@@ -54,6 +55,7 @@ const C2B_URL = `${BASE_URL}/api/billing/providers/daraja/c2b/confirmation`;
 const SAFARICOM_IP = "196.201.214.200";
 const PHONE = "+254708374149";
 const TOKEN_SECRET = "inactive-callback-token-secret";
+const SETTLE_WAIT = { timeout: 5_000, interval: 100 };
 
 const c2bConfirmation = (transId: string) => ({
 	TransactionType: "Pay Bill",
@@ -71,26 +73,6 @@ const c2bConfirmation = (transId: string) => ({
 	LastName: "Otieno",
 });
 
-const transactionStatusResult = (originator: string, transId: string) => ({
-	Result: {
-		ConversationID: `AG_${originator}`,
-		OriginatorConversationID: originator,
-		ResultCode: 0,
-		ResultDesc: "The service request is processed successfully.",
-		ResultType: 0,
-		TransactionID: transId,
-		ResultParameters: {
-			ResultParameter: [
-				{ Key: "ReceiptNo", Value: transId },
-				{ Key: "TransactionStatus", Value: "Completed" },
-				{ Key: "Amount", Value: "10" },
-				{ Key: "CreditPartyName", Value: `${SHORT_CODE} - Senly Test Ltd` },
-				{ Key: "DebitPartyName", Value: "254708374149 - Akinyi" },
-			],
-		},
-	},
-});
-
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 	"callback paths of an inactive M-PESA provider on %s",
 	(engine) => {
@@ -101,6 +83,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		const clients: Redis[] = [];
 		const queried: string[] = [];
 		const pullQueries: string[] = [];
+		const statusQueries: string[] = [];
 
 		beforeAll(async () => {
 			h = await startStkHarness(engine, "inactive-callbacks");
@@ -119,6 +102,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			await h.db.query("DELETE FROM provider_network_accounts");
 			queried.length = 0;
 			pullQueries.length = 0;
+			statusQueries.length = 0;
 			vi.stubEnv("NODE_ENV", "test");
 			vi.stubEnv("SENLY_WEBHOOK_SECRET", SECRET);
 			vi.stubEnv("SENLY_STUDIO", undefined);
@@ -134,6 +118,18 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					if (url.includes("/pulltransactions/")) {
 						pullQueries.push(url);
 						return new Response("unavailable", { status: 503 });
+					}
+					if (url.includes("/mpesa/transactionstatus/v1/query")) {
+						const { TransactionID } = z
+							.object({ TransactionID: z.string() })
+							.parse(JSON.parse(String(init?.body)));
+						statusQueries.push(TransactionID);
+						return Response.json({
+							OriginatorConversationID: `oc_${TransactionID}`,
+							ConversationID: `AG_${TransactionID}`,
+							ResponseCode: "0",
+							ResponseDescription: "Accept the service request successfully.",
+						});
 					}
 					if (url.includes("/mpesa/stkpushquery/v1/query")) {
 						const { CheckoutRequestID } = z
@@ -208,38 +204,31 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			for (const job of await callbackJobs(context, intentId, ["delayed"])) {
 				await job.promote();
 			}
-			await vi.waitFor(
-				async () => {
-					expect((await h.intentOf(intentId)).status).toBe(
-						PaymentIntentStatus.SUCCEEDED,
-					);
-				},
-				{ timeout: 30_000, interval: 100 },
-			);
+			await vi.waitFor(async () => {
+				expect((await h.intentOf(intentId)).status).toBe(
+					PaymentIntentStatus.SUCCEEDED,
+				);
+			}, SETTLE_WAIT);
 		};
 
 		const callbacksDrained = (context: PaymentContext, intentId: string) =>
-			vi.waitFor(
-				async () => {
-					expect(
-						await callbackJobs(context, intentId, [
-							"waiting",
-							"active",
-							"delayed",
-							"prioritized",
-						]),
-					).toEqual([]);
-				},
-				{ timeout: 30_000, interval: 100 },
-			);
+			vi.waitFor(async () => {
+				expect(
+					await callbackJobs(context, intentId, [
+						"waiting",
+						"active",
+						"delayed",
+						"prioritized",
+					]),
+				).toEqual([]);
+			}, SETTLE_WAIT);
 
 		const post = (
 			senly: Payment<SenlyOptions>,
 			url: string,
 			body:
 				| ReturnType<typeof stkCallbackBody>
-				| ReturnType<typeof c2bConfirmation>
-				| ReturnType<typeof transactionStatusResult>,
+				| ReturnType<typeof c2bConfirmation>,
 		) =>
 			senly.handler(
 				new Request(url, {
@@ -385,14 +374,11 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				const c2bStatus = (
 					await post(inactive.senly, C2B_URL, c2bConfirmation(`R${receipt}`))
 				).status;
-				await vi.waitFor(
-					async () => {
-						expect(
-							await callbackJobs(inactive.context, id, ["delayed"]),
-						).toHaveLength(1);
-					},
-					{ timeout: 30_000, interval: 100 },
-				);
+				await vi.waitFor(async () => {
+					expect(
+						await callbackJobs(inactive.context, id, ["delayed"]),
+					).toHaveLength(1);
+				}, SETTLE_WAIT);
 
 				expect({
 					stkStatuses,
@@ -434,6 +420,89 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			},
 		);
 
+		const heldJobOf = async (context: PaymentContext, transId: string) => {
+			const [receipt] = await h.db.select("payment_receipts", {
+				provider_transaction_id: transId,
+			});
+			if (!receipt) throw new Error(`no receipt is stored for ${transId}`);
+			// SAFETY: the payment queue holds only PaymentJobData jobs.
+			const job = (await context.internalQueues!.payment.getJob(
+				receiptVerifyJobId(String(receipt.id)),
+			)) as Job<PaymentJobData> | undefined;
+			if (!job) throw new Error(`no receipt check is queued for ${transId}`);
+			return job;
+		};
+
+		const checkOf = async (job: Job<PaymentJobData>) => ({
+			state: await job.getState(),
+			attempt:
+				job.data.type === "receipt_verify" ? job.data.data.attempt : null,
+			delay: Math.round(job.delay / 1_000) * 1_000,
+		});
+
+		const runHeldCheck = async (context: PaymentContext, transId: string) => {
+			const held = await heldJobOf(context, transId);
+			const ranBefore = held.processedOn ?? 0;
+			await held.promote();
+			await vi.waitFor(async () => {
+				const current = await heldJobOf(context, transId);
+				expect(current.processedOn ?? 0).toBeGreaterThan(ranBefore);
+				expect(["delayed", "completed", "failed"]).toContain(
+					await current.getState(),
+				);
+			}, SETTLE_WAIT);
+			return checkOf(await heldJobOf(context, transId));
+		};
+
+		const holdNotices = async (
+			notices: ReturnType<typeof c2bConfirmation>[],
+		) => {
+			const inactive = await boot(false);
+			const statuses: number[] = [];
+			for (const notice of notices) {
+				statuses.push((await post(inactive.senly, C2B_URL, notice)).status);
+			}
+			await heldJobOf(inactive.context, notices[0]!.TransID);
+			await vi.waitFor(async () => {
+				const held = await heldJobOf(inactive.context, notices[0]!.TransID);
+				expect({
+					processed: held.processedOn !== undefined,
+					state: await held.getState(),
+				}).toEqual({ processed: true, state: "delayed" });
+			}, SETTLE_WAIT);
+			return { inactive, statuses };
+		};
+
+		const restart = async (shortCode?: string) => {
+			await closeRunningSenly();
+			return boot(true, shortCode);
+		};
+
+		const logRows = async (transId: string) =>
+			(await h.db.select("provider_callbacks", { receipt_number: transId }))
+				.map((row) => `${row.outcome}:${row.outcome_code ?? ""}`)
+				.sort();
+
+		const receiptReason = async (transId: string) => {
+			const [receipt] = await h.db.select("payment_receipts", {
+				provider_transaction_id: transId,
+			});
+			const payload = z
+				.object({
+					verification: z.object({ reason: z.string() }).nullish(),
+				})
+				.parse(receipt?.raw_payload ?? {});
+			return {
+				credited: receipt ? receipt.payment_intent_id !== null : null,
+				reason: payload.verification?.reason ?? null,
+			};
+		};
+
+		const enableTransactionStatus = () => {
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "senly-initiator");
+			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "primary-credential");
+		};
+
 		test("a paybill notice that arrives while the pass key is missing is acknowledged with its log row and receipt stored, a repeated notice stores nothing more, and a development restart with the pass key but no status initiator still credits nothing without a server check", async () => {
 			vi.stubEnv("NODE_ENV", "development");
 			await promptedIntent("ws_CO_HELD_1");
@@ -443,8 +512,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				...c2bConfirmation("RKTHELD001"),
 				BillRefNumber: customer.account_reference!,
 			};
-			const heldJob = (context: PaymentContext) =>
-				context.internalQueues!.payment.getJob("c2b-held-RKTHELD001");
 			const stored = async () => ({
 				receipts: (
 					await h.db.select("payment_receipts", {
@@ -476,11 +543,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				).length,
 			});
 
-			const inactive = await boot(false);
-			const statuses = [
-				(await post(inactive.senly, C2B_URL, notice)).status,
-				(await post(inactive.senly, C2B_URL, notice)).status,
-			];
+			const { statuses } = await holdNotices([notice, notice]);
 			expect({ statuses, ...(await stored()) }).toEqual({
 				statuses: [200, 200],
 				receipts: [{ amount: 1000, credited: false }],
@@ -488,284 +551,92 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				balance: 0,
 				credits: 0,
 			});
-			await vi.waitFor(
-				async () => {
-					expect(await (await heldJob(inactive.context))?.getState()).toBe(
-						"delayed",
-					);
-				},
-				{ timeout: 30_000, interval: 100 },
-			);
 
-			await closeRunningSenly();
-			const active = await boot(true);
-			await (await heldJob(active.context))!.promote();
-			await vi.waitFor(
-				async () => {
-					expect(await (await heldJob(active.context))?.getState()).toBe(
-						"completed",
-					);
-				},
-				{ timeout: 30_000, interval: 100 },
-			);
-			const settled = (await heldJob(active.context))?.returnvalue;
+			const active = await restart();
+			const check = await runHeldCheck(active.context, "RKTHELD001");
 			const redelivered = (await post(active.senly, C2B_URL, notice)).status;
 
-			expect({ settled, redelivered, ...(await stored()) }).toEqual({
-				settled: "unmatched",
+			expect({
+				check,
+				statusQueries,
+				redelivered,
+				...(await stored()),
+			}).toEqual({
+				check: { state: "delayed", attempt: 1, delay: 30_000 },
+				statusQueries: [],
 				redelivered: 200,
 				receipts: [{ amount: 1000, credited: false }],
-				logged: ["duplicate", "duplicate", "unmatched"],
+				logged: ["duplicate", "duplicate", "received"],
 				balance: 0,
 				credits: 0,
 			});
 		});
 
-		const heldJobOf = (context: PaymentContext, transId: string) =>
-			context.internalQueues!.payment.getJob(`c2b-held-${transId}`);
-
-		const jobState = async (context: PaymentContext, jobId: string) =>
-			(await context.internalQueues!.payment.getJob(jobId))?.getState() ?? null;
-
-		const holdNotices = async (
-			notices: ReturnType<typeof c2bConfirmation>[],
-		) => {
-			const inactive = await boot(false);
-			const statuses: number[] = [];
-			for (const notice of notices) {
-				statuses.push((await post(inactive.senly, C2B_URL, notice)).status);
-			}
-			await vi.waitFor(
-				async () => {
-					expect(
-						await jobState(inactive.context, `c2b-held-${notices[0]!.TransID}`),
-					).toBe("delayed");
-				},
-				{ timeout: 30_000, interval: 100 },
-			);
-			return { inactive, statuses };
-		};
-
-		const settleAfterRestart = async (transId: string, shortCode?: string) => {
-			await closeRunningSenly();
-			const active = await boot(true, shortCode);
-			await (await heldJobOf(active.context, transId))!.promote();
-			await vi.waitFor(
-				async () => {
-					expect(await jobState(active.context, `c2b-held-${transId}`)).toBe(
-						"completed",
-					);
-				},
-				{ timeout: 30_000, interval: 100 },
-			);
-			return {
-				active,
-				settled: (await heldJobOf(active.context, transId))?.returnvalue,
-			};
-		};
-
-		const logRows = async (transId: string) =>
-			(await h.db.select("provider_callbacks", { receipt_number: transId }))
-				.map((row) => `${row.outcome}:${row.outcome_code ?? ""}`)
-				.sort();
-
-		const receiptReason = async (transId: string) => {
-			const [receipt] = await h.db.select("payment_receipts", {
-				provider_transaction_id: transId,
-			});
-			const payload = z
-				.object({
-					verification: z.object({ reason: z.string() }).nullish(),
-				})
-				.parse(receipt?.raw_payload ?? {});
-			return {
-				credited: receipt ? receipt.payment_intent_id !== null : null,
-				reason: payload.verification?.reason ?? null,
-			};
-		};
-
-		const enableTransactionStatus = () => {
-			vi.stubEnv("DARAJA_INITIATOR_NAME", "senly-initiator");
-			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "primary-credential");
-		};
-
-		test("a held paybill notice from the last two days settles through Pull once M-PESA is active with Pull configured", async () => {
-			const notice = {
-				...c2bConfirmation("RKTPULL001"),
-				TransTime: formatDarajaTimestamp(Date.now()),
-			};
-			await holdNotices([notice]);
-			vi.stubEnv("DARAJA_PULL_NOMINATED_NUMBER", "254708374149");
-
-			const { settled } = await settleAfterRestart("RKTPULL001");
-			await vi.waitFor(
-				() => {
-					expect(pullQueries.length).toBeGreaterThan(0);
-				},
-				{ timeout: 30_000, interval: 100 },
-			);
+		test("the worker puts a held paybill notice back to wait while M-PESA is still inactive", async () => {
+			const { inactive } = await holdNotices([c2bConfirmation("RKTWAIT001")]);
 
 			expect({
-				settled,
+				check: await runHeldCheck(inactive.context, "RKTWAIT001"),
+				statusQueries,
+				receipt: await receiptReason("RKTWAIT001"),
+			}).toEqual({
+				check: {
+					state: "delayed",
+					attempt: 0,
+					delay: UNRESOLVABLE_NETWORK_DELAY_MS,
+				},
+				statusQueries: [],
+				receipt: { credited: false, reason: "provider_inactive" },
+			});
+		});
+
+		test.each([
+			{ pull: false, transId: "RKTSTAT001", delay: 30_000 },
+			{ pull: true, transId: "RKTOLD0001", delay: 120_000 },
+		])(
+			"a held paybill notice sends one Transaction Status query once M-PESA is active and waits for the Result (Pull configured: $pull)",
+			async ({ pull, transId, delay }) => {
+				await holdNotices([c2bConfirmation(transId)]);
+				if (pull) vi.stubEnv("DARAJA_PULL_NOMINATED_NUMBER", "254708374149");
+				enableTransactionStatus();
+
+				const active = await restart();
+
+				expect({
+					check: await runHeldCheck(active.context, transId),
+					statusQueries,
+					logged: await logRows(transId),
+					receipt: await receiptReason(transId),
+				}).toEqual({
+					check: { state: "delayed", attempt: 1, delay },
+					statusQueries: [transId],
+					logged: ["received:provider_inactive"],
+					receipt: { credited: false, reason: "provider_inactive" },
+				});
+			},
+		);
+
+		test("a held paybill notice with Pull configured and no Transaction Status initiator sends no query and stays uncredited", async () => {
+			await holdNotices([
+				{
+					...c2bConfirmation("RKTPULL001"),
+					TransTime: formatDarajaTimestamp(Date.now()),
+				},
+			]);
+			vi.stubEnv("DARAJA_PULL_NOMINATED_NUMBER", "254708374149");
+
+			const active = await restart();
+
+			expect({
+				check: await runHeldCheck(active.context, "RKTPULL001"),
+				statusQueries,
 				logged: await logRows("RKTPULL001"),
 				receipt: await receiptReason("RKTPULL001"),
 			}).toEqual({
-				settled: "verifying",
+				check: { state: "delayed", attempt: 1, delay: 120_000 },
+				statusQueries: [],
 				logged: ["received:provider_inactive"],
 				receipt: { credited: false, reason: "provider_inactive" },
-			});
-		});
-
-		test("a held paybill notice older than the Pull lookback queues a Transaction Status query instead of Pull", async () => {
-			await holdNotices([c2bConfirmation("RKTOLD0001")]);
-			vi.stubEnv("DARAJA_PULL_NOMINATED_NUMBER", "254708374149");
-			enableTransactionStatus();
-
-			const { active, settled } = await settleAfterRestart("RKTOLD0001");
-
-			expect({
-				settled,
-				status: await jobState(
-					active.context,
-					"c2b-status-verify-RKTOLD0001-1",
-				),
-				pull: await jobState(active.context, "c2b-verify-RKTOLD0001-0"),
-			}).toEqual({ settled: "verifying", status: "delayed", pull: null });
-		});
-
-		test("a held paybill notice older than the Pull lookback with no Transaction Status credentials stays unmatched as verification_unavailable", async () => {
-			await holdNotices([c2bConfirmation("RKTOLD0002")]);
-			vi.stubEnv("DARAJA_PULL_NOMINATED_NUMBER", "254708374149");
-
-			const { active, settled } = await settleAfterRestart("RKTOLD0002");
-
-			expect({
-				settled,
-				pull: await jobState(active.context, "c2b-verify-RKTOLD0002-0"),
-				logged: await logRows("RKTOLD0002"),
-				receipt: await receiptReason("RKTOLD0002"),
-			}).toEqual({
-				settled: "unmatched",
-				pull: null,
-				logged: ["unmatched:verification_unavailable"],
-				receipt: { credited: false, reason: "verification_unavailable" },
-			});
-		});
-
-		test("a held paybill notice queues a Transaction Status query once M-PESA is active without Pull", async () => {
-			await holdNotices([
-				{
-					...c2bConfirmation("RKTSTAT001"),
-					TransTime: formatDarajaTimestamp(Date.now()),
-				},
-			]);
-			enableTransactionStatus();
-
-			const { active, settled } = await settleAfterRestart("RKTSTAT001");
-
-			expect({
-				settled,
-				status: await jobState(
-					active.context,
-					"c2b-status-verify-RKTSTAT001-1",
-				),
-				receipt: await receiptReason("RKTSTAT001"),
-			}).toEqual({
-				settled: "verifying",
-				status: "delayed",
-				receipt: { credited: false, reason: "provider_inactive" },
-			});
-		});
-
-		test("a held paybill notice credits exactly once after M-PESA turns active and a Transaction Status Result confirms it", async () => {
-			const customer = await h.createCustomer();
-			const customerId = stripPrefix(customer.id);
-			await holdNotices([
-				{
-					...c2bConfirmation("RKTSTAT002"),
-					BillRefNumber: customer.account_reference!,
-					TransTime: formatDarajaTimestamp(Date.now()),
-				},
-			]);
-			enableTransactionStatus();
-
-			const { active, settled } = await settleAfterRestart("RKTSTAT002");
-			const job = await active.context.internalQueues!.payment.getJob(
-				"c2b-status-verify-RKTSTAT002-1",
-			);
-			if (job?.data.type !== "c2b_transaction_status_verification") {
-				throw new Error("no Transaction Status job was queued");
-			}
-			await issueTransactionStatusQuery(
-				{
-					transactionStatusQuery: async () => ({
-						OriginatorConversationID: "oc_held_02",
-						ConversationID: "AG_held_02",
-						ResponseCode: "0",
-						ResponseDescription: "Accept the service request successfully.",
-					}),
-				},
-				active.context.options.redis,
-				{ transaction_id: "RKTSTAT002" },
-				{
-					signal: AbortSignal.timeout(5_000),
-					c2bConfirmation: job.data.data.confirmation,
-				},
-			);
-			const result = transactionStatusResult("oc_held_02", "RKTSTAT002");
-			const statuses = [
-				(await post(active.senly, STK_URL, result)).status,
-				(await post(active.senly, STK_URL, result)).status,
-			];
-
-			expect({
-				settled,
-				statuses,
-				credited: (
-					await h.db.select("payment_receipts", {
-						provider_transaction_id: "RKTSTAT002",
-					})
-				).map((receipt) => receipt.payment_intent_id !== null),
-				balance: Number(
-					(
-						await h.db.select("customer_balances", {
-							customer_id: customerId,
-							currency: "KES",
-						})
-					)[0]?.balance ?? 0,
-				),
-				credits: (
-					await h.db.select("customer_balance_transactions", {
-						customer_id: customerId,
-					})
-				).length,
-			}).toEqual({
-				settled: "verifying",
-				statuses: [200, 200],
-				credited: [true],
-				balance: 1000,
-				credits: 1,
-			});
-		});
-
-		test("the worker puts a held paybill notice back to wait while M-PESA is still inactive", async () => {
-			const { inactive } = await holdNotices([c2bConfirmation("RKTWAIT001")]);
-			const job = (await heldJobOf(inactive.context, "RKTWAIT001"))!;
-			await job.promote();
-
-			await vi.waitFor(
-				async () => {
-					const current = await heldJobOf(inactive.context, "RKTWAIT001");
-					expect({
-						processed: current?.processedOn !== undefined,
-						state: await current?.getState(),
-					}).toEqual({ processed: true, state: "delayed" });
-				},
-				{ timeout: 30_000, interval: 100 },
-			);
-			expect(await receiptReason("RKTWAIT001")).toEqual({
-				credited: false,
-				reason: "provider_inactive",
 			});
 		});
 
@@ -785,12 +656,12 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				receipt: await receiptReason("RKTCONF001"),
 			};
 
-			const { settled } = await settleAfterRestart("RKTCONF001");
+			const active = await restart();
 
 			expect({
 				statuses,
 				held,
-				settled,
+				check: await runHeldCheck(active.context, "RKTCONF001"),
 				receipt: await receiptReason("RKTCONF001"),
 				balance: Number(
 					(await h.db.select("customers", { id: stripPrefix(customer.id) }))[0]!
@@ -805,31 +676,31 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					],
 					receipt: { credited: false, reason: "conflicting_confirmations" },
 				},
-				settled: "duplicate",
+				check: { state: "delayed", attempt: 1, delay: 30_000 },
 				receipt: { credited: false, reason: "conflicting_confirmations" },
 				balance: 0,
 			});
 		});
 
-		test("a paybill notice that arrives with no business short code set is held, and settling checks it against the short code set later", async () => {
+		test("a paybill notice that arrives with no business short code set is held, and stays uncredited after a restart that sets a short code", async () => {
 			vi.stubEnv("NODE_ENV", "development");
 			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", undefined);
 			const { statuses } = await holdNotices([c2bConfirmation("RKTCODE001")]);
 			const held = await logRows("RKTCODE001");
 
-			const { settled } = await settleAfterRestart("RKTCODE001", "600999");
+			const active = await restart("600999");
 
 			expect({
 				statuses,
 				held,
-				settled,
+				check: await runHeldCheck(active.context, "RKTCODE001"),
 				logged: await logRows("RKTCODE001"),
 				receipt: await receiptReason("RKTCODE001"),
 			}).toEqual({
 				statuses: [200],
 				held: ["received:provider_inactive"],
-				settled: "unmatched",
-				logged: ["refused:short_code_mismatch"],
+				check: { state: "delayed", attempt: 1, delay: 30_000 },
+				logged: ["received:provider_inactive"],
 				receipt: { credited: false, reason: "provider_inactive" },
 			});
 		});
