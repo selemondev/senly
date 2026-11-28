@@ -63,6 +63,7 @@ import { issueAccountBalanceQuery, issueB2CPayment } from "./issued-requests";
 import { DARAJA_PROVIDER_ID } from "./provider-id";
 import {
 	type DarajaSettings,
+	type DarajaStkTarget,
 	darajaOptions,
 	resolveDarajaEnvironment,
 } from "./settings";
@@ -464,6 +465,7 @@ const PAYBILL_REFERENCE_LENGTH = 8;
 
 const describeDaraja = (input: {
 	account: string | null;
+	stkTarget: DarajaStkTarget["transactionType"] | null;
 	testnet: boolean;
 	refunds: ProviderDescription["refunds"];
 	hasPull: boolean;
@@ -485,7 +487,9 @@ const describeDaraja = (input: {
 			flow: "PUSH_PROMPT",
 			assets: [KES],
 			payWithReference:
-				input.account === null ? undefined : PAYBILL_REFERENCE_WINDOW,
+				input.account !== null && input.stkTarget === "paybill"
+					? PAYBILL_REFERENCE_WINDOW
+					: undefined,
 		},
 	],
 	refunds: input.refunds,
@@ -1126,6 +1130,7 @@ export const createDarajaAdapter = (
 		describe: () =>
 			describeDaraja({
 				account: shortCode,
+				stkTarget: settings.stkTarget.transactionType,
 				testnet: settings.environment === "sandbox",
 				refunds: refundSupport(adapter.refund, DARAJA_REFUNDS_WITHOUT_PORT),
 				hasPull: settings.pull !== undefined,
@@ -1156,6 +1161,7 @@ export const createInactiveDarajaAdapter = (
 		describe: () =>
 			describeDaraja({
 				account: null,
+				stkTarget: null,
 				testnet: resolveDarajaEnvironment() === "sandbox",
 				refunds: refundSupport(undefined, DARAJA_REFUNDS_WITHOUT_PORT),
 				hasPull: false,

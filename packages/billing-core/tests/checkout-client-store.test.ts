@@ -858,6 +858,7 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 			requiredMessage: "Enter your phone number.",
 			retryLabel: "Try again",
 			stablecoinLabel: "Stablecoins",
+			usePhonePromptLabel: "Use a phone prompt instead",
 			subscribeLabel: "Subscribe",
 			subscriptionSuccessTitle: "Subscription started",
 		});

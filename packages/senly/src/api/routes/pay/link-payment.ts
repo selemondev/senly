@@ -15,6 +15,7 @@ import type { SenlyOpenAPIMediaType } from "@/core/api/utils/openapi";
 import { errorSchema } from "@/core/api/utils/openapi-responses";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { now } from "@/core/context/clock";
+import { attemptNextAction } from "@/core/db/adapters/internal/responses/billing";
 import {
 	cancelUnsentPaymentIntentInTransaction,
 	runCanceledInvoicePaymentIntentEffects,
@@ -102,6 +103,26 @@ export const isPromptInFlight = async (
 	intent.status !== PaymentIntentStatus.SUCCEEDED &&
 	(await isPaymentAttemptOpen(reader, intent, nowMs)) &&
 	!(await isUnsentPaymentIntent(reader, intent));
+
+export const liveReferenceState = async (
+	reader: AttemptRoundReader,
+	intentId: string,
+	nowMs: number,
+): Promise<"usable" | "expired" | null> => {
+	const round = await readAttemptRound(reader, intentId);
+	const live =
+		round.latest ?? round.attempts.find(isLivePaymentAttempt) ?? null;
+	if (
+		live === null ||
+		!isLivePaymentAttempt(live) ||
+		attemptNextAction(live)?.type !== "pay_with_reference"
+	) {
+		return null;
+	}
+	return live.expires_at !== null && live.expires_at.getTime() > nowMs
+		? "usable"
+		: "expired";
+};
 
 export const supersedeEndedPrompt = async (
 	ctx: PayRouteContext,

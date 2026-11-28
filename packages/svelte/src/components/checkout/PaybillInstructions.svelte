@@ -10,7 +10,10 @@
 
 	import CopyButton from "./stablecoin/CopyButton.svelte";
 
-	let { view }: { view: PayWithReferenceView } = $props();
+	let {
+		view,
+		onSwitchToPrompt,
+	}: { view: PayWithReferenceView; onSwitchToPrompt: () => void } = $props();
 
 	let now = $state(Date.now());
 	const skew = $derived(Date.parse(view.serverTime) - Date.now());
@@ -69,5 +72,8 @@
 					/></dd
 				></div
 			>{/each}</dl
-	><p class="senly-checkout__stablecoin-note">{C.paybillExactAmountNote}</p></div
+	><p class="senly-checkout__stablecoin-note">{C.paybillExactAmountNote}</p
+	><button type="button" class="senly-checkout__stablecoin-secondary" onclick={onSwitchToPrompt}
+		>{C.usePhonePromptLabel}</button
+	></div
 >

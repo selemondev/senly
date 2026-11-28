@@ -385,6 +385,7 @@
 		const controller = new AbortController();
 		clientPayController = controller;
 		flowActor.send({ type: "HOST_PROCESSING" });
+		handledMobileAttemptId = null;
 		paybillExpired = false;
 		current.transport
 			.pay({ ...attempt.input, idempotencyKey: attempt.key }, controller.signal)
@@ -406,6 +407,15 @@
 					flowActor.send({ type: "HOST_FAILED" });
 				},
 			);
+	}
+	function switchToPhonePrompt() {
+		clientPayController?.abort();
+		clientPayController = null;
+		stopClientPoll?.();
+		stopClientPoll = null;
+		clientPay = null;
+		channel = "prompt";
+		flowActor.send({ type: "HOST_IDLE" });
 	}
 	const flowActor = useMachineActor(
 		checkoutFlowMachine,
@@ -610,7 +620,7 @@
 		payLabel ?? (subscription ? CHECKOUT_DEFAULTS.subscribeLabel : CHECKOUT_DEFAULTS.payLabel),
 	);
 	const paybillView = $derived(
-		processing && mobileAttempt?.stage === "awaiting_approval"
+		processing && paybillChannel && mobileAttempt?.stage === "awaiting_approval"
 			? mobileAttempt.payWithReference
 			: null,
 	);
@@ -1258,7 +1268,10 @@
 													></MethodCollapse
 												>{/if}{:else}<MethodCollapse {open}
 												><div class="senly-checkout__method-body"
-													>{#if paybillView}<PaybillInstructions view={paybillView} />{:else}{#if selectedNetwork}<div class="senly-checkout__field"
+													>{#if paybillView}<PaybillInstructions
+															view={paybillView}
+															onSwitchToPrompt={switchToPhonePrompt}
+														/>{:else}{#if selectedNetwork}<div class="senly-checkout__field"
 															><label
 																id={networkLabelId}
 																for={networkTriggerId}

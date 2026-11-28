@@ -17,7 +17,8 @@ export default defineComponent({
 		// SAFETY: Checkout passes the parsed PayWithReferenceView from the client snapshot; PropType only narrows Vue's Object runtime check.
 		view: { type: Object as PropType<PayWithReferenceView>, required: true },
 	},
-	setup(props) {
+	emits: ["switchToPrompt"],
+	setup(props, { emit }) {
 		const C = CHECKOUT_DEFAULTS;
 		const now = ref(Date.now());
 		const skew = computed(() => Date.parse(props.view.serverTime) - Date.now());
@@ -113,6 +114,15 @@ export default defineComponent({
 					"p",
 					{ class: "senly-checkout__stablecoin-note" },
 					C.paybillExactAmountNote,
+				),
+				h(
+					"button",
+					{
+						type: "button",
+						class: "senly-checkout__stablecoin-secondary",
+						onClick: () => emit("switchToPrompt"),
+					},
+					C.usePhonePromptLabel,
 				),
 			]);
 		};

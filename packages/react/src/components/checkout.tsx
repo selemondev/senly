@@ -452,7 +452,13 @@ function usePaybillCountdown(view: PayWithReferenceView | null): string | null {
 	return formatCountdown(Date.parse(view.expiresAt) - (now + skew));
 }
 
-function PaybillInstructions({ view }: { view: PayWithReferenceView }) {
+function PaybillInstructions({
+	view,
+	onSwitchToPrompt,
+}: {
+	view: PayWithReferenceView;
+	onSwitchToPrompt: () => void;
+}) {
 	const C = CHECKOUT_DEFAULTS;
 	const countdown = usePaybillCountdown(view);
 	const amount = formatCheckoutAmount(view.amount, view.currency);
@@ -513,6 +519,13 @@ function PaybillInstructions({ view }: { view: PayWithReferenceView }) {
 			<p className="senly-checkout__stablecoin-note">
 				{C.paybillExactAmountNote}
 			</p>
+			<button
+				type="button"
+				className="senly-checkout__stablecoin-secondary"
+				onClick={onSwitchToPrompt}
+			>
+				{C.usePhonePromptLabel}
+			</button>
 		</div>
 	);
 }
@@ -878,6 +891,7 @@ export function Checkout({
 		const controller = new AbortController();
 		clientPayController.current = controller;
 		sendFlow({ type: "HOST_PROCESSING" });
+		handledMobileAttemptId.current = null;
 		setPaybillExpired(false);
 		client.transport
 			.pay({ ...attempt.input, idempotencyKey: attempt.key }, controller.signal)
@@ -899,6 +913,15 @@ export function Checkout({
 					sendFlow({ type: "HOST_FAILED" });
 				},
 			);
+	};
+	const switchToPhonePrompt = () => {
+		clientPayController.current?.abort();
+		clientPayController.current = null;
+		stopClientPoll.current?.();
+		stopClientPoll.current = null;
+		clientPay.current = null;
+		setChannel("prompt");
+		sendFlow({ type: "HOST_IDLE" });
 	};
 	const [flowSnapshot, sendFlow] = useMachineActor(
 		checkoutFlowMachine,
@@ -1126,7 +1149,7 @@ export function Checkout({
 			? CHECKOUT_DEFAULTS.subscribeLabel
 			: CHECKOUT_DEFAULTS.payLabel);
 	const paybillView =
-		processing && mobileAttempt?.stage === "awaiting_approval"
+		processing && paybillChannel && mobileAttempt?.stage === "awaiting_approval"
 			? mobileAttempt.payWithReference
 			: null;
 	const approveText =
@@ -1871,7 +1894,10 @@ export function Checkout({
 														<MethodCollapse open={open}>
 															<div className="senly-checkout__method-body">
 																{paybillView ? (
-																	<PaybillInstructions view={paybillView} />
+																	<PaybillInstructions
+																		view={paybillView}
+																		onSwitchToPrompt={switchToPhonePrompt}
+																	/>
 																) : (
 																	<>
 																		{networkField}

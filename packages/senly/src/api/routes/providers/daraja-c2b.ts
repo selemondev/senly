@@ -1615,6 +1615,30 @@ const settleMatchedDarajaC2BPayment = async (
 				DARAJA_PROVIDER_ACCOUNT_ID,
 			);
 		}
+		if (
+			confirmation.duplicate &&
+			confirmation.paymentIntent === null &&
+			confirmation.receipt.payment_intent_id
+		) {
+			const paidIntent =
+				await ctx.context.internalAdapter.findPaymentIntentById(
+					confirmation.receipt.payment_intent_id,
+				);
+			if (paidIntent?.status === PaymentIntentStatus.SUCCEEDED) {
+				await settleCheckoutForCheckoutIntent(
+					ctx.context,
+					ctx.context.internalAdapter,
+					ctx.context.adapter,
+					paidIntent,
+					{
+						apiVersion: ctx.context.version,
+						requestId: `c2b:${result.callback.transaction_id}`,
+						providerAccountId: DARAJA_PROVIDER_ACCOUNT_ID,
+						provider: "DARAJA",
+					},
+				);
+			}
+		}
 		await schedulePaybillPromptChecks(
 			ctx,
 			confirmation.paymentIntent,
@@ -1935,13 +1959,28 @@ export const settleC2BConfirmationBody = async (
 				settledReceipt.payment_intent_id,
 			);
 		}
+		const settledIntent = settledReceipt?.payment_intent_id
+			? await ctx.context.internalAdapter.findPaymentIntentById(
+					settledReceipt.payment_intent_id,
+				)
+			: null;
+		if (settledIntent?.status === PaymentIntentStatus.SUCCEEDED) {
+			await settleCheckoutForCheckoutIntent(
+				ctx.context,
+				ctx.context.internalAdapter,
+				ctx.context.adapter,
+				settledIntent,
+				{
+					apiVersion: ctx.context.version,
+					requestId: `c2b:${result.callback.transaction_id}`,
+					providerAccountId: DARAJA_PROVIDER_ACCOUNT_ID,
+					provider: "DARAJA",
+				},
+			);
+		}
 		await schedulePaybillPromptChecks(
 			ctx,
-			settledReceipt?.payment_intent_id
-				? await ctx.context.internalAdapter.findPaymentIntentById(
-						settledReceipt.payment_intent_id,
-					)
-				: null,
+			settledIntent,
 			result.callback.transaction_id,
 		);
 		return "duplicate";
