@@ -116,6 +116,7 @@ import {
 	readAttemptRound,
 } from "@/core/payments/attempts/attempt-rounds";
 import {
+	confirmAccount,
 	prepareConfirmRoute,
 	resolveConfirm,
 	type WirePaymentMethod,
@@ -2921,7 +2922,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								prepared?.amount ?? BigInt(createdPaymentIntent.amount),
 							expected_amount: prepared?.expectedAmount,
 							asset_offset: prepared?.offset,
-							account: prepared?.account ?? "",
+							account: confirmAccount(paymentRoute, prepared),
 							payer_type:
 								paymentRoute.payer !== null &&
 								(paymentRoute.network.payer.type === "phone" ||
