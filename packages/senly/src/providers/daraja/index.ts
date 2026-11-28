@@ -7,6 +7,7 @@ import {
 	ProviderUnavailableError,
 	SenlyError,
 } from "@senly/errors";
+import { createProviderLog } from "@senly/logger";
 import { TransactionStatus } from "@senly/shared";
 import * as z from "zod";
 
@@ -97,9 +98,35 @@ export const DARAJA_PULL_STREAM: ObserveStream = Object.freeze({
 	historyMs: DARAJA_PULL_HISTORY_MS,
 });
 
-const DARAJA_PULL_MAX_PAGES = 100;
+const DARAJA_PULL_PAGES_PER_SCAN = 20;
+// 2,000 sits above one read's 1,280-page budget so a busy window always gets a second read, and caps a feed that never ends at 2,000 calls before the cursor fails.
+const DARAJA_PULL_MAX_PAGES_PER_WINDOW = 2_000;
+const DARAJA_PULL_RESUME_TOKEN = /^pull-resume:(\d+):(\d+):(\d+):(\d+)$/;
 const DARAJA_PULL_SUCCESS_CODE = "1000";
 const DARAJA_PULL_EMPTY_CODE = "1001";
+
+const parseDarajaPullResumeToken = (token: string) => {
+	const match = DARAJA_PULL_RESUME_TOKEN.exec(token);
+	if (!match) return null;
+	const resume = {
+		queryStartMs: Number(match[1]),
+		windowEndMs: Number(match[2]),
+		offset: Number(match[3]),
+		pages: Number(match[4]),
+	};
+	return Object.values(resume).every(Number.isSafeInteger) ? resume : null;
+};
+
+const darajaPullLog = (
+	action: string,
+	details: Readonly<Record<string, string | number>>,
+) =>
+	createProviderLog({
+		action,
+		outcome: "degraded",
+		provider: { provider: DARAJA_PROVIDER_ID },
+		details,
+	});
 
 export const mapStkQueryResult = (
 	response: STKQueryResponse,
@@ -897,7 +924,6 @@ export const createDarajaAdapter = (
 					nextTime: new Date(startMs),
 				};
 			}
-			const windowEndMs = Math.min(endMs, startMs + DARAJA_PULL_MAX_WINDOW_MS);
 			const earliestSafeMs =
 				Math.ceil(
 					(input.now.getTime() -
@@ -905,17 +931,63 @@ export const createDarajaAdapter = (
 						DARAJA_PULL_BOUNDARY_BUFFER_MS) /
 						1000,
 				) * 1000;
-			const queryStartMs = Math.min(
-				windowEndMs,
-				Math.max(startMs - DARAJA_PULL_OVERLAP_MS, earliestSafeMs),
-			);
+			const resume = parseDarajaPullResumeToken(input.after.token);
+			const resumable =
+				resume !== null &&
+				resume.queryStartMs >= earliestSafeMs &&
+				resume.queryStartMs <= resume.windowEndMs &&
+				resume.windowEndMs > startMs &&
+				resume.windowEndMs <= endMs;
+			if (resume !== null && !resumable) {
+				darajaPullLog("daraja.pull.resume_dropped", {
+					start_date: formatDarajaPullWindowDate(resume.queryStartMs),
+					end_date: formatDarajaPullWindowDate(resume.windowEndMs),
+					offset: resume.offset,
+					pages: resume.pages,
+				}).warn(
+					"Daraja Pull resume point is outside the 48-hour lookback or the read window; reading the window again from offset 0",
+				);
+			}
+			const windowEndMs = resumable
+				? resume.windowEndMs
+				: Math.min(endMs, startMs + DARAJA_PULL_MAX_WINDOW_MS);
+			const queryStartMs = resumable
+				? resume.queryStartMs
+				: Math.min(
+						windowEndMs,
+						Math.max(startMs - DARAJA_PULL_OVERLAP_MS, earliestSafeMs),
+					);
 			const start_date = formatDarajaPullWindowDate(queryStartMs);
 			const end_date = formatDarajaPullWindowDate(windowEndMs);
 			const facts: TransferFact[] = [];
-			let offset = 0;
+			let offset = resumable ? resume.offset : 0;
+			let pages = resumable ? resume.pages : 0;
+			const stalled = {
+				facts,
+				dropped: [],
+				next: input.after,
+				nextTime: new Date(startMs),
+			};
+			if (pages >= DARAJA_PULL_MAX_PAGES_PER_WINDOW) {
+				darajaPullLog("daraja.pull.page_ceiling", {
+					start_date,
+					end_date,
+					offset,
+					pages,
+				}).warn(
+					"Daraja Pull window still has rows after the page ceiling; the cursor stays on this window",
+				);
+				return stalled;
+			}
 			let exhausted = false;
+			let previousFirstTransaction: string | undefined;
 
-			for (let page = 0; page < DARAJA_PULL_MAX_PAGES; page += 1) {
+			for (
+				let page = 0;
+				page < DARAJA_PULL_PAGES_PER_SCAN &&
+				pages < DARAJA_PULL_MAX_PAGES_PER_WINDOW;
+				page += 1
+			) {
 				let parsed: ParsedPullTransactions;
 				try {
 					const response = await client.pullTransactions(
@@ -940,10 +1012,27 @@ export const createDarajaAdapter = (
 				) {
 					throw new ProviderUnavailableError();
 				}
+				pages += 1;
 				if (parsed.total_returned === 0) {
 					exhausted = true;
 					break;
 				}
+				const firstTransaction = parsed.transactions[0]?.transaction_id;
+				if (
+					firstTransaction !== undefined &&
+					firstTransaction === previousFirstTransaction
+				) {
+					darajaPullLog("daraja.pull.page_repeated", {
+						start_date,
+						end_date,
+						offset,
+						pages,
+					}).warn(
+						"Daraja Pull returned the same page for two offsets; the cursor stays on this window",
+					);
+					return stalled;
+				}
+				previousFirstTransaction = firstTransaction;
 
 				for (const tx of parsed.transactions) {
 					facts.push({
@@ -977,7 +1066,10 @@ export const createDarajaAdapter = (
 							order: BigInt(windowEndMs),
 							token: formatDarajaPullWindowDate(windowEndMs),
 						}
-				: input.after;
+				: {
+						order: input.after.order,
+						token: `pull-resume:${queryStartMs}:${windowEndMs}:${offset}:${pages}`,
+					};
 			return {
 				facts,
 				dropped: [],

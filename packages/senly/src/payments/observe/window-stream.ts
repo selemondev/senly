@@ -232,7 +232,11 @@ export const readWindowStream = async (
 			};
 		}
 
-		if (current.order < upTo.order && next.order === current.order) {
+		if (
+			current.order < upTo.order &&
+			next.order === current.order &&
+			next.token === current.token
+		) {
 			input.logger?.warn(
 				"Window stream scan reached its page bound without advancing cursor",
 				{
