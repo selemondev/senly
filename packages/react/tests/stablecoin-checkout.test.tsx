@@ -6,6 +6,7 @@ import {
 	type CheckoutTransport,
 	createCheckoutClient,
 	fill,
+	formatCheckoutAmount,
 	HANDHELD_MEDIA_QUERY,
 	STABLECOIN_CHECKOUT_DEFAULTS as C,
 	type MobileMoneyAttemptView,
@@ -454,6 +455,72 @@ describe("Checkout mobile money through a client", () => {
 		const polled = mm.polls.length;
 		await flush(30_000);
 		expect(mm.polls).toHaveLength(polled);
+	});
+
+	it("pays by paybill without a phone and shows the paybill number, account number, amount and countdown", async () => {
+		const transport = simulatedTransport({
+			options: TWO_CURRENCIES.map((option) =>
+				option.type === "mobile_money"
+					? {
+							...option,
+							networks: option.networks.map((network) => ({
+								...network,
+								payWithReference: true,
+							})),
+						}
+					: option,
+			),
+		});
+		let view: MobileMoneyAttemptView | null = null;
+		const host = await renderCheckout({
+			...inCurrency(transport, "KES"),
+			attempt: async () => view,
+		});
+		const paybill = [
+			...host.querySelectorAll<HTMLInputElement>(
+				".senly-checkout__channel > input",
+			),
+		].find((input) => input.value === "paybill");
+		act(() => paybill?.click());
+		await flush();
+		const phoneShown = host.querySelector('input[type="tel"]') !== null;
+		await payByPhone(host);
+		view = {
+			...APPROVING,
+			payWithReference: {
+				account: "600000",
+				reference: "K7QM4XPA",
+				amount: 150_000,
+				currency: "KES",
+				expiresAt: new Date(Date.now() + 900_000).toISOString(),
+				serverTime: new Date().toISOString(),
+			},
+		};
+		await flush(3_000);
+
+		expect({
+			phoneShown,
+			selection: transport.gates.pay.calls[0]?.args[0].selection,
+			rows: [...host.querySelectorAll(".senly-checkout__stablecoin-row")].map(
+				(row) => [
+					row.querySelector("dt")?.textContent,
+					row.querySelector(".senly-checkout__stablecoin-value")?.textContent,
+				],
+			),
+			countdown: host.querySelector(".senly-checkout__paybill-countdown")
+				?.textContent,
+			waiting: host.querySelector(".senly-checkout__approve")?.textContent,
+		}).toEqual({
+			phoneShown: false,
+			selection: { type: "mobile_money", network: "mpesa", channel: "paybill" },
+			rows: [
+				[CHECKOUT_DEFAULTS.paybillNumberLabel, "600000"],
+				[CHECKOUT_DEFAULTS.accountNumberLabel, "K7QM4XPA"],
+				[CHECKOUT_DEFAULTS.amountLabel, formatCheckoutAmount(150_000, "KES")],
+			],
+			countdown: expect.stringMatching(/^Account number valid for 1[45]:\d\d$/),
+			waiting: CHECKOUT_DEFAULTS.paybillWaitingLabel,
+		});
 	});
 });
 
