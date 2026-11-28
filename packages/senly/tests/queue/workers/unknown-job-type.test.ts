@@ -3,7 +3,10 @@ import type { Job } from "bullmq";
 import { describe, expect, test, vi } from "vitest";
 
 import { isUnrecoverableError } from "@/core/queue/bullmq";
-import { failUnknownJob } from "@/core/queue/workers/worker.config";
+import {
+	failUnknownJob,
+	logWorkerJobFailure,
+} from "@/core/queue/workers/worker.config";
 
 interface UnknownJobDispatcher {
 	fail(
@@ -48,15 +51,17 @@ describe("unknown worker job type", () => {
 				"Unknown senly-subscription job type: mystery_sweep",
 			);
 			expect(job.moveToDelayed).not.toHaveBeenCalled();
-			expect(
-				logged.some(
-					(entry) =>
-						entry.level === "error" &&
-						entry.serialized.includes(
-							"Unknown senly-subscription job type: mystery_sweep",
-						),
-				),
-			).toBe(true);
+			logWorkerJobFailure(
+				"subscription",
+				{ id: job.id, attemptsMade: 1 },
+				error,
+			);
+			const errors = logged.filter((entry) => entry.level === "error");
+			expect(errors).toHaveLength(1);
+			expect(errors[0]?.serialized).toContain(
+				"Unknown senly-subscription job type: mystery_sweep",
+			);
+			expect(errors[0]?.serialized).toContain("job_7");
 		} finally {
 			unsubscribe();
 		}

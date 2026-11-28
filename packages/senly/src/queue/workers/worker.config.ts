@@ -465,6 +465,25 @@ export const workerOpts = (connection: ConnectionOptions, key: string) => {
 	};
 };
 
+const loggedUnknownJobs = new WeakSet<Error>();
+
+export const logWorkerJobFailure = (
+	name: string,
+	job: Pick<Job, "id" | "attemptsMade"> | undefined,
+	err: Error,
+) => {
+	if (isWebhookDeliveryFailureLogged(err) || loggedUnknownJobs.has(err)) return;
+	createWorkerLog({
+		queue: {
+			queueName: name,
+			jobId: job?.id ? String(job.id) : null,
+			attempt: job?.attemptsMade ?? null,
+			workerName: `${name}-worker`,
+		},
+		outcome: "failed",
+	}).error(err, { error: { message: err.message } });
+};
+
 export const failUnknownJob = async (
 	job: Pick<
 		Job,
@@ -490,6 +509,7 @@ export const failUnknownJob = async (
 			attempts_started: job.attemptsStarted,
 		},
 	});
+	loggedUnknownJobs.add(error);
 	throw error;
 };
 
@@ -2457,26 +2477,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		...(testClockWorker ? { testClock: testClockWorker } : {}),
 		callbackIntake: callbackIntakeWorker,
 	})) {
-		worker.on("failed", (job, err) => {
-			if (isWebhookDeliveryFailureLogged(err)) return;
-			const log = createWorkerLog({
-				queue: {
-					queueName: name,
-					jobId: job?.id ? String(job.id) : null,
-					attempt: job?.attemptsMade ?? null,
-					workerName: `${name}-worker`,
-				},
-				outcome: "failed",
-			});
-			log.error(err, {
-				error: {
-					message: err.message,
-				},
-			});
-			if (!job) {
-				return;
-			}
-		});
+		worker.on("failed", (job, err) => logWorkerJobFailure(name, job, err));
 
 		worker.on("error", (err) => {
 			const log = createWorkerLog({
