@@ -13,6 +13,7 @@ import { getTables } from "@/core/db/get-tables";
 import { resolveDiscountStacking } from "@/core/discounts/stack";
 import { enqueueInvoicePaidEmail } from "@/core/invoices/paid-email";
 import {
+	getVatBasis,
 	lineTaxCalculator,
 	resolveVatBasis,
 } from "@/core/ledger/tax-allocation";
@@ -30,6 +31,7 @@ import {
 } from "../providers/load";
 import { createRuntimeEvents } from "../runtime/events";
 import { logStartupWarning } from "../runtime/instance";
+import { isIntakeRun } from "../runtime/intake";
 import { createServiceAppLogger } from "../runtime/logging";
 import { resolveFinalizationGraceMs } from "../subscriptions/finalization-grace";
 import { resolveDunningConfig } from "../subscriptions/retry-policy";
@@ -290,7 +292,9 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		);
 	}
 
-	const resolvedVatBasis = await resolveVatBasis(adapter, options);
+	const resolvedVatBasis = isIntakeRun()
+		? getVatBasis(options)
+		: await resolveVatBasis(adapter, options);
 
 	const rawInternalAdapter = createInternalAdapter(
 		adapter as unknown as DBAdapter<SenlyOptions>,
