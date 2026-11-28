@@ -300,6 +300,21 @@ SENLY_EVM_LOCAL_RPC_URLS=http://127.0.0.1:8545
 - **No latest-block stall test:** `anvil` mines blocks only when a transaction is submitted, so an idle local chain stops advancing its latest block timestamp. Networks marked `local: true` skip the `STABLECOIN_NETWORK_STALLED` age check during health checks so `evm_local` stays healthy and selectable at checkout after more than five idle minutes. Stall detection for every non-local network (Ethereum, Base, Arbitrum, Optimism, Polygon, and remote testnets) is unchanged.
 - **Cursor reset warning:** Restarting with `senly dev --reset` resets the local chain height to genesis. Run `senly doctor` to detect stale `provider_watch_cursors` rows via the `localChains` warning.
 
+## Solana variables
+
+Solana mainnet (`solana`) is active once `SENLY_SOLANA_ADDRESS` and `SENLY_SOLANA_RPC_URLS` are set and `@solana/kit` and `@solana-program/token` are installed. Solana devnet (`solana_devnet`) uses the same names with `_DEVNET_`.
+
+| Variable                       | Secret | Meaning                                                                                  |
+| ------------------------------ | ------ | ---------------------------------------------------------------------------------------- |
+| `SENLY_SOLANA_ADDRESS`         | No     | The wallet address that receives payments. It is not a token account.                    |
+| `SENLY_SOLANA_RPC_URLS`        | Yes    | RPC URLs separated by commas. Public hosts such as `api.mainnet.solana.com` are refused. |
+| `SENLY_SOLANA_ASSETS`          | No     | `USDC`, `USDT` or both. When set, it must not be empty.                                  |
+| `SENLY_SOLANA_DEVNET_ADDRESS`  | No     | The devnet wallet address.                                                               |
+| `SENLY_SOLANA_DEVNET_RPC_URLS` | Yes    | Devnet RPC URLs separated by commas.                                                     |
+| `SENLY_SOLANA_DEVNET_ASSETS`   | No     | `USDC`. When set, it must not be empty.                                                  |
+
+`solana_devnet` is blocked on a live instance with `test_network_on_live_instance`.
+
 ## Encrypted values
 
 `createSenly` stops at startup with `SenlyEnvEncryptedError` (code `SENLY_ENV_ENCRYPTED`) when a variable it reads still holds dotenvx ciphertext or an unresolved secret reference. The message names the variable and never prints the value.

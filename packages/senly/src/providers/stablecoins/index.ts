@@ -9,6 +9,28 @@ import {
 	EVM_PROVIDER_ID,
 	type ViemModule,
 } from "./evm";
+import {
+	createSolanaAdapter,
+	createSolanaTwin,
+	isSolanaTokenModule,
+	parseActiveSolanaNetworks,
+	parseWatchOnlySolanaNetworks,
+	SOLANA_PROVIDER_ID,
+	type SolanaFamilyInput,
+} from "./solana";
+
+const SOLANA_TOKEN_PEER = "@solana-program/token";
+
+const hasChangedAccount = (
+	report: ProvidersReport["providers"][number] | undefined,
+): boolean =>
+	report?.networks.some(
+		(network) =>
+			network.state === "account_pending" &&
+			network.reasons.some(
+				(reason) => reason.kind === "receiving_account_changed",
+			),
+	) ?? false;
 
 export {
 	createChainAdapter,
@@ -60,6 +82,10 @@ export {
 	FAMILIES,
 	findEvmNetworkById,
 	findEvmNetworkBySlug,
+	findSolanaNetworkById,
+	SOLANA_NETWORKS,
+	SOLANA_TX_ID_PATTERN,
+	checkSolanaRegistryRow,
 	STABLECOIN_ASSET_MAX,
 	STABLECOIN_ASSET_MIN,
 	STABLECOIN_ASSET_STEP,
@@ -76,6 +102,8 @@ export {
 	CIRCLE_USDC_ADDRESSES_SOURCE,
 	EVM_ASSET_EVIDENCE,
 	EVM_NETWORK_EVIDENCE,
+	SOLANA_ASSET_EVIDENCE,
+	SOLANA_NETWORK_EVIDENCE,
 	REGISTRY_CHECKED_DATE,
 	TETHER_USDT_ADDRESSES_SOURCE,
 	type RegistryPin,
@@ -106,7 +134,10 @@ export const createConfiguredStablecoinAdapters = async (input: {
 	readonly env: EnvSnapshot;
 	readonly report: ProvidersReport;
 	readonly pins?: Readonly<Record<string, string>>;
-	readonly loadPeer: (providerKey: string) => Promise<LoadedPeerModule | null>;
+	readonly loadPeer: (
+		providerKey: string,
+		peerName?: string,
+	) => Promise<LoadedPeerModule | null>;
 	readonly includeTwins: boolean;
 }): Promise<ConfiguredStablecoinAdapters> => {
 	const live: PaymentProviderAdapter[] = [];
@@ -154,6 +185,39 @@ export const createConfiguredStablecoinAdapters = async (input: {
 		twins.push(evmTwin);
 	}
 
+	const solanaReport = input.report.providers.find(
+		(provider) => provider.adapterId === SOLANA_PROVIDER_ID,
+	);
+	const solanaTwin = createSolanaTwin();
+	wording.push(solanaTwin);
+	const solanaWatchOnly = hasChangedAccount(solanaReport);
+	if (solanaReport && (solanaReport.status === "active" || solanaWatchOnly)) {
+		const token = await input.loadPeer(solanaReport.key, SOLANA_TOKEN_PEER);
+		if (isSolanaTokenModule(token)) {
+			const networks =
+				solanaReport.status === "active"
+					? parseActiveSolanaNetworks(input.env, input.report)
+					: [];
+			if (networks.length > 0) {
+				live.push(createSolanaAdapter({ libs: { token }, networks }));
+			}
+			const watched = solanaWatchOnly
+				? parseWatchOnlySolanaNetworks(input.env, input.report, input.pins)
+				: [];
+			if (watched.length > 0) {
+				watchOnly.push(
+					createSolanaAdapter({
+						libs: { token },
+						networks: watched,
+						watchOnly: true,
+					}),
+				);
+			}
+		}
+	} else if (input.includeTwins) {
+		twins.push(solanaTwin);
+	}
+
 	return { live, watchOnly, twins, wording };
 };
 
@@ -161,8 +225,26 @@ export const createStablecoinAdapterForCheck = async (input: {
 	readonly adapterId: string;
 	readonly env: EnvSnapshot;
 	readonly report: ProvidersReport;
-	readonly loadPeer: (providerKey: string) => Promise<LoadedPeerModule | null>;
+	readonly loadPeer: (
+		providerKey: string,
+		peerName?: string,
+	) => Promise<LoadedPeerModule | null>;
+	readonly fetchFn?: SolanaFamilyInput["fetchFn"];
 }): Promise<PaymentProviderAdapter | null> => {
+	if (input.adapterId === SOLANA_PROVIDER_ID) {
+		const solanaReport = input.report.providers.find(
+			(provider) => provider.adapterId === SOLANA_PROVIDER_ID,
+		);
+		if (solanaReport?.status !== "active") return null;
+		const token = await input.loadPeer(solanaReport.key, SOLANA_TOKEN_PEER);
+		const networks = parseActiveSolanaNetworks(input.env, input.report);
+		if (!isSolanaTokenModule(token) || networks.length === 0) return null;
+		return createSolanaAdapter({
+			libs: { token },
+			networks,
+			fetchFn: input.fetchFn,
+		});
+	}
 	if (input.adapterId !== EVM_PROVIDER_ID) return null;
 	const evmReport = input.report.providers.find(
 		(provider) => provider.adapterId === EVM_PROVIDER_ID,

@@ -16,6 +16,7 @@ export type ProviderPort = Extract<
 export interface CatalogVariable {
 	name: string;
 	secret: boolean;
+	summary?: string;
 }
 
 export type Requirement =
