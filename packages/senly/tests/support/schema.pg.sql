@@ -2463,6 +2463,7 @@ create table "provider_network_health" (
   "network" varchar(64) collate pg_catalog.ucs_basic not null,
   "status" varchar(16) collate pg_catalog.ucs_basic not null,
   "code" varchar(128) collate pg_catalog.ucs_basic,
+  "hold_settlement" boolean not null default false,
   "checked_at" timestamp(6) with time zone not null,
   "healthy_since" timestamp(6) with time zone,
   "outage_started_at" timestamp(6) with time zone,
