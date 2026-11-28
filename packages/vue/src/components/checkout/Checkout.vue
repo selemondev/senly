@@ -464,6 +464,7 @@ function submitClientPay(attempt: ClientPayAttempt) {
 	const controller = new AbortController();
 	clientPayController = controller;
 	flowActor.send({ type: "HOST_PROCESSING" });
+	handledMobileAttemptId = null;
 	paybillExpired.value = false;
 	client.transport
 		.pay({ ...attempt.input, idempotencyKey: attempt.key }, controller.signal)
@@ -485,6 +486,16 @@ function submitClientPay(attempt: ClientPayAttempt) {
 				flowActor.send({ type: "HOST_FAILED" });
 			},
 		);
+}
+
+function switchToPhonePrompt() {
+	clientPayController?.abort();
+	clientPayController = null;
+	stopClientPoll?.();
+	stopClientPoll = null;
+	clientPay = null;
+	channel.value = "prompt";
+	flowActor.send({ type: "HOST_IDLE" });
 }
 
 const flowActor = useMachineActor(
@@ -739,7 +750,9 @@ const approveText = computed(
 			: checkoutApproveText(phone.value)),
 );
 const paybillView = computed(() =>
-	processing.value && mobileAttempt.value?.stage === "awaiting_approval"
+	processing.value &&
+	paybillChannel.value &&
+	mobileAttempt.value?.stage === "awaiting_approval"
 		? mobileAttempt.value.payWithReference
 		: null,
 );
@@ -1533,6 +1546,7 @@ const hasThumbs = computed(() =>
 											<PaybillInstructions
 												v-if="paybillView"
 												:view="paybillView"
+												@switch-to-prompt="switchToPhonePrompt"
 											/>
 											<template v-else>
 												<div

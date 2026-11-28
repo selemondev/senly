@@ -457,7 +457,18 @@ describe("Checkout mobile money through a client", () => {
 		expect(mm.polls).toHaveLength(polled);
 	});
 
-	it("pays by paybill without a phone and shows the paybill number, account number, amount and countdown", async () => {
+	function paybillView() {
+		return {
+			account: "600000",
+			reference: "K7QM4XPA",
+			amount: 150_000,
+			currency: "KES",
+			expiresAt: new Date(Date.now() + 900_000).toISOString(),
+			serverTime: new Date().toISOString(),
+		};
+	}
+
+	async function renderPaybill(props: Partial<CheckoutProps> = {}) {
 		const transport = simulatedTransport({
 			options: TWO_CURRENCIES.map((option) =>
 				option.type === "mobile_money"
@@ -472,10 +483,13 @@ describe("Checkout mobile money through a client", () => {
 			),
 		});
 		let view: MobileMoneyAttemptView | null = null;
-		const host = await renderCheckout({
-			...inCurrency(transport, "KES"),
-			attempt: async () => view,
-		});
+		const host = await renderCheckout(
+			{
+				...inCurrency(transport, "KES"),
+				attempt: async () => view,
+			},
+			props,
+		);
 		const paybill = [
 			...host.querySelectorAll<HTMLInputElement>(
 				".senly-checkout__channel > input",
@@ -483,19 +497,20 @@ describe("Checkout mobile money through a client", () => {
 		].find((input) => input.value === "paybill");
 		act(() => paybill?.click());
 		await flush();
-		const phoneShown = host.querySelector('input[type="tel"]') !== null;
-		await payByPhone(host);
-		view = {
-			...APPROVING,
-			payWithReference: {
-				account: "600000",
-				reference: "K7QM4XPA",
-				amount: 150_000,
-				currency: "KES",
-				expiresAt: new Date(Date.now() + 900_000).toISOString(),
-				serverTime: new Date().toISOString(),
+		return {
+			transport,
+			host,
+			set: (next: MobileMoneyAttemptView) => {
+				view = next;
 			},
 		};
+	}
+
+	it("pays by paybill without a phone and shows the paybill number, account number, amount and countdown", async () => {
+		const { transport, host, set } = await renderPaybill();
+		const phoneShown = host.querySelector('input[type="tel"]') !== null;
+		await payByPhone(host);
+		set({ ...APPROVING, payWithReference: paybillView() });
 		await flush(3_000);
 
 		expect({
@@ -520,6 +535,70 @@ describe("Checkout mobile money through a client", () => {
 			],
 			countdown: expect.stringMatching(/^Account number valid for 1[45]:\d\d$/),
 			waiting: CHECKOUT_DEFAULTS.paybillWaitingLabel,
+		});
+	});
+
+	it("switches from the paybill instructions back to a phone prompt with a fresh request", async () => {
+		const { transport, host, set } = await renderPaybill({
+			defaultPhoneNumber: "0712 345 678",
+		});
+		await payByPhone(host);
+		set({ ...APPROVING, payWithReference: paybillView() });
+		await flush(3_000);
+		await press(host, CHECKOUT_DEFAULTS.usePhonePromptLabel);
+		const switched = {
+			paybillShown: host.querySelector(".senly-checkout__paybill") !== null,
+			phoneShown: host.querySelector('input[type="tel"]') !== null,
+			payLocked: payButton(host)?.getAttribute("aria-disabled") ?? null,
+		};
+		await payByPhone(host);
+		const [paybillCall, promptCall] = transport.gates.pay.calls;
+
+		expect({
+			switched,
+			paybillShownWhilePrompting:
+				host.querySelector(".senly-checkout__paybill") !== null,
+			selection: promptCall?.args[0].selection,
+			freshKey:
+				promptCall?.args[0].idempotencyKey !==
+				paybillCall?.args[0].idempotencyKey,
+		}).toEqual({
+			switched: { paybillShown: false, phoneShown: true, payLocked: null },
+			paybillShownWhilePrompting: false,
+			selection: {
+				type: "mobile_money",
+				network: "mpesa",
+				channel: "prompt",
+				phone: "+254712345678",
+			},
+			freshKey: true,
+		});
+	});
+
+	it("handles a retried paybill attempt that comes back with the expired attempt's id", async () => {
+		const { host, set } = await renderPaybill();
+		await payByPhone(host);
+		set({ ...APPROVING, payWithReference: paybillView() });
+		await flush(3_000);
+		set({ ...APPROVING, stage: "expired", payWithReference: paybillView() });
+		await flush(3_000);
+		const failure = host.querySelector('[role="alert"]')?.textContent;
+		await press(host, CHECKOUT_DEFAULTS.retryLabel);
+		set({ ...APPROVING, payWithReference: paybillView() });
+		await flush(3_000);
+		const instructionsShown =
+			host.querySelector(".senly-checkout__paybill") !== null;
+		set({ ...APPROVING, stage: "succeeded", reference: "SKI7F3K2QX" });
+		await flush(3_000 + 1_400);
+
+		expect({
+			failure,
+			instructionsShown,
+			reference: host.querySelector(".senly-checkout__mono")?.textContent,
+		}).toEqual({
+			failure: CHECKOUT_DEFAULTS.paybillExpiredMessage,
+			instructionsShown: true,
+			reference: "SKI7F3K2QX",
 		});
 	});
 });
