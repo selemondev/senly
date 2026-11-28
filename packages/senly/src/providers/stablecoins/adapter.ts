@@ -86,12 +86,16 @@ export const foldSourceChecks = (
 		}
 	}
 	const failed = results.find((result) => result.status === "fail");
+	const holdSettlement = results.some(
+		(result) => result.status === "fail" && result.holdSettlement === true,
+	);
 	if (failed !== undefined) {
 		return {
 			outcome: "failed",
 			code: failed.code,
 			results,
 			latestTime,
+			holdSettlement,
 		};
 	}
 	if (hasInconclusive) {
@@ -100,6 +104,7 @@ export const foldSourceChecks = (
 			code: "PROVIDER_UNAVAILABLE",
 			results,
 			latestTime,
+			holdSettlement,
 		};
 	}
 	return {
@@ -107,6 +112,7 @@ export const foldSourceChecks = (
 		code: null,
 		results,
 		latestTime,
+		holdSettlement,
 	};
 };
 
@@ -775,6 +781,7 @@ export const createChainAdapter = (
 				code: "STABLECOIN_NETWORK_UNCONFIGURED",
 				results: [],
 				latestTime: null,
+				holdSettlement: false,
 			};
 		}
 		const runs: SourceCheckRun[] = await runSourceChecks(

@@ -13,6 +13,7 @@ import type {
 	RecordProviderNetworkHealthInput,
 } from "@/core/db/adapters/internal/provider-network-health";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
+import { PAYMENT_NETWORK_STALLED } from "@/core/payments/contract";
 import { filterBuyerPaymentOptions } from "@/core/payments/observe/network-availability";
 import {
 	DROPPED_RECEIPT_WATCH_GRACE_MS,
@@ -156,6 +157,7 @@ const createHealthStore = () => {
 		findProviderNetworkHealth: async (provider: string, network: string) =>
 			rows.get(keyOf(provider, network)) ?? null,
 		listProviderNetworkHealth: async () => [...rows.values()],
+		listPaymentReceiptsInReview: async () => [],
 		recordProviderNetworkHealth: async (
 			input: RecordProviderNetworkHealthInput,
 		) => {
@@ -243,6 +245,7 @@ const createHealthStore = () => {
 				network: input.network,
 				status: "unhealthy",
 				code: input.code,
+				hold_settlement: input.holdSettlement ?? false,
 				checked_at: input.checkedAt,
 				healthy_since: null,
 				outage_started_at:
@@ -600,6 +603,44 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 		);
 	});
 
+	it("holds settlement only when a failing check result asks for it", () => {
+		const held = foldSourceChecks([
+			{
+				source: 0,
+				ok: true,
+				results: [
+					{ id: "source_0_head", status: "pass", code: null },
+					{
+						id: "source_0_asset",
+						status: "fail",
+						code: "ASSET_HELD_BY_ISSUER",
+						holdSettlement: true,
+					},
+				],
+			},
+		]);
+		expect(held).toMatchObject({ outcome: "failed", holdSettlement: true });
+
+		const stalled = foldSourceChecks([
+			{
+				source: 0,
+				ok: true,
+				results: [
+					{
+						id: "source_0_head",
+						status: "fail",
+						code: PAYMENT_NETWORK_STALLED,
+					},
+				],
+			},
+		]);
+		expect(stalled).toMatchObject({
+			outcome: "failed",
+			code: PAYMENT_NETWORK_STALLED,
+			holdSettlement: false,
+		});
+	});
+
 	it("AC 3: leaves health row status unchanged on an inconclusive check", async () => {
 		const foldInconclusive = foldSourceChecks([
 			{
@@ -674,7 +715,7 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 			provider: EVM_PROVIDER_ID,
 			network: "base",
 			outcome: "failed",
-			code: "STABLECOIN_NETWORK_STALLED",
+			code: PAYMENT_NETWORK_STALLED,
 			checkedAt: new Date("2026-11-27T10:05:00.000Z"),
 		});
 		const stillUnhealthy = await handleNetworkCheck(
@@ -687,7 +728,7 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 			"base",
 		);
 		expect(storedUnhealthy?.status).toBe("unhealthy");
-		expect(storedUnhealthy?.code).toBe("STABLECOIN_NETWORK_STALLED");
+		expect(storedUnhealthy?.code).toBe(PAYMENT_NETWORK_STALLED);
 	});
 
 	it("AC 4: does not report stalled when finalized lags but latest block is fresh; reports stalled when latest is stale", async () => {
@@ -764,7 +805,7 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 		).toMatchObject({
 			id: "source_0_latest_head",
 			status: "fail",
-			code: "STABLECOIN_NETWORK_STALLED",
+			code: PAYMENT_NETWORK_STALLED,
 			latestBlockTime: new Date(Number(nowSec - 600n) * 1000),
 		});
 	});
@@ -940,7 +981,7 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 			provider: EVM_PROVIDER_ID,
 			network: "base",
 			outcome: "failed",
-			code: "STABLECOIN_NETWORK_STALLED",
+			code: PAYMENT_NETWORK_STALLED,
 			checkedAt: outageStart,
 		});
 
@@ -1920,7 +1961,7 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 			provider: EVM_PROVIDER_ID,
 			network: "base",
 			outcome: "failed",
-			code: "STABLECOIN_NETWORK_STALLED",
+			code: PAYMENT_NETWORK_STALLED,
 			checkedAt: outageStartedAt,
 		});
 		const adapter = createEvmAdapter({
@@ -1973,7 +2014,7 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 		}
 	});
 
-	it("keeps local evm_local healthy and selectable at checkout after more than five idle minutes while non-local networks still fail STABLECOIN_NETWORK_STALLED", async () => {
+	it("keeps local evm_local healthy and selectable at checkout after more than five idle minutes while non-local networks still fail PAYMENT_NETWORK_STALLED", async () => {
 		const localNet = findEvmNetworkById("eip155:31337");
 		if (!localNet) throw new Error("eip155:31337 missing from registry");
 		const baseNet = baseNetwork();
@@ -2051,7 +2092,7 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 			baseResults.find((row) => row.id === "source_0_latest_head"),
 		).toMatchObject({
 			status: "fail",
-			code: "STABLECOIN_NETWORK_STALLED",
+			code: PAYMENT_NETWORK_STALLED,
 		});
 
 		const adapter = createEvmAdapter({

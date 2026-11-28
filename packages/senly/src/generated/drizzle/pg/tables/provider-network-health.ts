@@ -2,7 +2,13 @@
 /* eslint-disable */
 
 import { sql } from "drizzle-orm";
-import { check, pgTable, timestamp, varchar } from "drizzle-orm/pg-core";
+import {
+	boolean,
+	check,
+	pgTable,
+	timestamp,
+	varchar,
+} from "drizzle-orm/pg-core";
 
 export const providerNetworkHealthSchema: any = pgTable(
 	"provider_network_health",
@@ -11,6 +17,7 @@ export const providerNetworkHealthSchema: any = pgTable(
 		network: varchar("network", { length: 64 }).primaryKey().notNull(),
 		status: varchar("status", { length: 16 }).notNull(),
 		code: varchar("code", { length: 128 }),
+		holdSettlement: boolean("hold_settlement").notNull().default(false),
 		checkedAt: timestamp("checked_at", {
 			precision: 6,
 			withTimezone: true,

@@ -1200,6 +1200,9 @@ const settleAttemptSuccess = async (
 	return { settled: change.result !== null, receiptId };
 };
 
+const SETTLEMENT_HELD_REVIEW_REASON = "settlement_held";
+const SETTLEMENT_HELD_RELEASE_LIMIT = 500;
+
 const matchAndSettleVerifiedReceipt = async (
 	deps: NeutralJobDependencies,
 	receipt: PaymentReceiptRecord,
@@ -1210,6 +1213,24 @@ const matchAndSettleVerifiedReceipt = async (
 	matchKeys?: readonly string[],
 ): Promise<{ matched: boolean; paymentIntentId: string | null }> => {
 	const { context, adapter, internalAdapter, apiVersion } = deps;
+	if (
+		owner.network.flow === "PAYER_TRANSFER" &&
+		receipt.status !== "SETTLED" &&
+		!onTestClock() &&
+		internalAdapter.findProviderNetworkHealth
+	) {
+		const health = await internalAdapter.findProviderNetworkHealth(
+			receipt.provider,
+			receipt.network,
+		);
+		if (health?.status === "unhealthy" && health.hold_settlement === true) {
+			await internalAdapter.reviewPaymentReceipt(
+				receipt.id,
+				SETTLEMENT_HELD_REVIEW_REASON,
+			);
+			return { matched: false, paymentIntentId: null };
+		}
+	}
 	const existingRaw = { ...rawPayloadSchema.parse(receipt.raw_payload) };
 	delete existingRaw.verification;
 	const settledTransaction =
@@ -3279,6 +3300,7 @@ const checkX402Network = async (
 		network,
 		outcome: check.outcome,
 		code: check.code,
+		holdSettlement: checked.check.holdSettlement,
 		checkedAt: currentTime,
 	});
 	const { counts, alert } = countSettleCheck(
@@ -3330,6 +3352,44 @@ const checkX402Network = async (
 	};
 };
 
+const releaseSettlementHeldReceipts = async (
+	deps: NeutralJobDependencies,
+	owner: NetworkOwner,
+	currentTime: Date,
+): Promise<{ released: number; settled: number }> => {
+	const held = await deps.internalAdapter.listPaymentReceiptsInReview({
+		provider: owner.adapter.id,
+		network: owner.network.id,
+		review_reason: SETTLEMENT_HELD_REVIEW_REASON,
+		limit: SETTLEMENT_HELD_RELEASE_LIMIT,
+	});
+	let settled = 0;
+	for (const receipt of held) {
+		const result = await matchAndSettleVerifiedReceipt(
+			deps,
+			receipt,
+			owner,
+			currentTime,
+			`settlement-hold-released:${receipt.id}`,
+		).catch((error) => {
+			deps.context.logger.warn(
+				"Could not match a receipt held for settlement after its network recovered",
+				{
+					domain: "payment",
+					action: "receipt.settlement_hold_release",
+					outcome: "failed",
+					provider: { provider: receipt.provider },
+					details: { receipt_id: receipt.id, network: receipt.network },
+					error,
+				},
+			);
+			return null;
+		});
+		if (result?.matched === true) settled += 1;
+	}
+	return { released: held.length, settled };
+};
+
 export const handleNetworkCheck = async (
 	data: NetworkCheckJobData,
 	deps: NeutralJobDependencies,
@@ -3379,6 +3439,9 @@ export const handleNetworkCheck = async (
 		: checkOutcome.failure.kind;
 	const results = checkOutcome.ok ? checkOutcome.value.results : [];
 	const latestTime = checkOutcome.ok ? checkOutcome.value.latestTime : null;
+	const holdSettlement = checkOutcome.ok
+		? checkOutcome.value.holdSettlement
+		: undefined;
 
 	const recordAndExtend = async () => {
 		const transition = await internalAdapter.recordProviderNetworkHealth({
@@ -3386,6 +3449,7 @@ export const handleNetworkCheck = async (
 			network: data.network,
 			outcome,
 			code,
+			holdSettlement,
 			checkedAt: currentTime,
 		});
 		const extended =
@@ -3413,6 +3477,7 @@ export const handleNetworkCheck = async (
 			: context;
 
 	const extendedAttempts = extended.length;
+	let heldReleased = { released: 0, settled: 0 };
 	if (transition.transition === "became_unhealthy" && transition.record) {
 		const outageStartedAt = transition.record.outage_started_at ?? currentTime;
 		const event = await internalAdapter.createEvent({
@@ -3446,6 +3511,13 @@ export const handleNetworkCheck = async (
 			);
 		}
 	} else if (transition.transition === "recovered" && transition.record) {
+		if (network.flow === "PAYER_TRANSFER") {
+			heldReleased = await releaseSettlementHeldReceipts(
+				deps,
+				{ adapter, network },
+				currentTime,
+			);
+		}
 		const healthySince = transition.record.healthy_since ?? currentTime;
 		if (targetQueues) {
 			for (const attempt of extended) {
@@ -3534,6 +3606,8 @@ export const handleNetworkCheck = async (
 			transition: transition.transition,
 			outage_duration_ms: transition.outageDurationMs,
 			extended_attempts: extendedAttempts,
+			held_receipts_released: heldReleased.released,
+			held_receipts_settled: heldReleased.settled,
 			checks_total: results.length,
 			checks_failed: failedChecks,
 			checks_warned: warnedChecks,
@@ -3550,6 +3624,7 @@ export const handleNetworkCheck = async (
 		transition: transition.transition,
 		outageDurationMs: transition.outageDurationMs,
 		extendedAttempts,
+		heldReleased,
 		nextEveryMs,
 		results,
 		x402,
