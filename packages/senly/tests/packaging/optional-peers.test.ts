@@ -62,4 +62,30 @@ describe("optional peer dependencies", () => {
 		);
 		expect(offenders).toEqual([]);
 	});
+
+	it("gives the Tron family no library: only fetch, node:crypto and in-repo modules", () => {
+		const declared = [
+			...Object.keys(manifest.dependencies),
+			...Object.keys(manifest.peerDependencies),
+		];
+		expect(declared.filter((name) => /tron/i.test(name))).toEqual([]);
+		const specifier =
+			/\bfrom\s+["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']/g;
+		const imported = sourceFiles(
+			join(packageRoot, "src/providers/stablecoins/tron"),
+		).flatMap((file) =>
+			[...readFileSync(file, "utf8").matchAll(specifier)].map(
+				(match) => match[1] ?? match[2] ?? "",
+			),
+		);
+		expect(imported.length).toBeGreaterThan(0);
+		expect(
+			imported.filter(
+				(name) =>
+					!["node:crypto", "zod", "@senly/errors"].includes(name) &&
+					!name.startsWith("@/core/") &&
+					!name.startsWith("."),
+			),
+		).toEqual([]);
+	});
 });
