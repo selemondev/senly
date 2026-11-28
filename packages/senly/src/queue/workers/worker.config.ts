@@ -258,6 +258,7 @@ import {
 	handleSubscriptionRenewal,
 	handleSubscriptionResume,
 	handleSubscriptionTrialEnd,
+	lateStkPromptChecker,
 	markRefundInitiationExhausted,
 	markRefundResultExhausted,
 	runOnRowClock,
@@ -1275,6 +1276,13 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						testClockId && provider === darajaAdapter.id
 							? darajaAdapterFor(testClockId)
 							: null,
+					checkLatePrompt: lateStkPromptChecker(
+						deps.context,
+						internalAdapter,
+						adapter,
+						apiVersion,
+						{ breakers, darajaAdapterFor },
+					),
 					verifyReceiptCallback: (
 						input: Parameters<typeof handleStkReceiptVerification>[0],
 						scheduleNext?: Parameters<typeof handleStkReceiptVerification>[5],

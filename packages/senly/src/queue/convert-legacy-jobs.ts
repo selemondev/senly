@@ -691,7 +691,12 @@ export const convertLegacyQueueJobs = async (
 					await internalAdapter.listPaymentAttemptsForIntent(paymentIntentId);
 				targetAttempt = attempts[attempts.length - 1] ?? null;
 			}
-			if (targetAttempt && isLivePaymentAttempt(targetAttempt)) {
+			if (
+				targetAttempt &&
+				(isLivePaymentAttempt(targetAttempt) ||
+					targetAttempt.status === "SUPERSEDED" ||
+					targetAttempt.status === "FAILED")
+			) {
 				await enqueueAttemptCheckJob(
 					queues,
 					{
