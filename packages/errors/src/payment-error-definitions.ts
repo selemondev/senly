@@ -440,6 +440,55 @@ export const PAYMENT_ERROR_DEFINITIONS = {
 		customerMessage: GENERIC_CUSTOMER_PAYOUT_MESSAGE,
 		url: "https://senly.dev/docs/errors/payout-limit-exceeded",
 	},
+	refund_transfer_invalid: {
+		code: "refund_transfer_invalid",
+		type: ERROR_TYPE.INVALID_REQUEST,
+		statusCode: 400,
+		message:
+			"The {network} transfer attached to the refund does not match it; details.field names the part that differs.",
+		action:
+			"Send the refund again from the receiving account to the refund destination, then attach that transfer.",
+		agent: {
+			retry: "new_request",
+			needs_customer: false,
+			instruction:
+				"Attach a transfer that matches the refund with POST /refunds/:id/process.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.dev/docs/errors/refund-transfer-invalid",
+	},
+	refund_transfer_reverted: {
+		code: "refund_transfer_reverted",
+		type: ERROR_TYPE.PAYMENT,
+		statusCode: 402,
+		message:
+			"The {network} transfer attached to the refund reverted and moved no funds.",
+		action: "Send the refund again on {network}, then attach the new transfer.",
+		agent: {
+			retry: "new_request",
+			needs_customer: false,
+			instruction: "Attach the new transfer with POST /refunds/:id/process.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.dev/docs/errors/refund-transfer-reverted",
+	},
+	refund_transfer_not_found: {
+		code: "refund_transfer_not_found",
+		type: ERROR_TYPE.PAYMENT,
+		statusCode: 402,
+		message:
+			"Senly did not find the {network} transfer attached to the refund within 24 hours.",
+		action:
+			"Look up the transaction reference on {network}, then attach the transfer that sent the refund.",
+		agent: {
+			retry: "new_request",
+			needs_customer: false,
+			instruction:
+				"Attach the transfer that sent the refund with POST /refunds/:id/process.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.dev/docs/errors/refund-transfer-not-found",
+	},
 	unknown_error: {
 		code: "unknown_error",
 		type: ERROR_TYPE.API,

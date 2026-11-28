@@ -81,6 +81,7 @@ export const createEvmAdapter = (
 			receivingAccount: item.receivingAccount,
 			assets: item.assets,
 			sources: item.rpcUrls.length,
+			refundSources: item.refundSources,
 		}),
 	);
 	return createChainAdapter({

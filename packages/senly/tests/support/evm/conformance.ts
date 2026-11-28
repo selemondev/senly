@@ -35,7 +35,12 @@ export interface SeededAnvilFixture {
 	readonly finalAmount: bigint;
 	readonly pendingTxId: string;
 	readonly revertedTxId: string;
+	readonly refundTxId: string;
+	readonly refundSentAfter: Date;
 }
+
+const ANVIL_REFUND_DESTINATION = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
+const ANVIL_REFUND_AMOUNT = 7_750_000n;
 
 export const seedAnvilForBaseUsdc = async (
 	anvil: AnvilHarness,
@@ -61,6 +66,13 @@ export const seedAnvilForBaseUsdc = async (
 		token: usdc.canonicalAddress,
 		from: ANVIL_DEFAULT_SENDER,
 	});
+	const refundSentAfter = new Date(Date.now() - 60_000);
+	const refundTxId = await anvil.sendErc20Transfer({
+		token: usdc.canonicalAddress,
+		from: ANVIL_DEFAULT_RECIPIENT,
+		to: ANVIL_REFUND_DESTINATION,
+		amount: ANVIL_REFUND_AMOUNT,
+	});
 	await anvil.mine(3);
 	const finalBlock = await anvil.blockNumber("finalized");
 
@@ -83,6 +95,8 @@ export const seedAnvilForBaseUsdc = async (
 		finalAmount,
 		pendingTxId,
 		revertedTxId,
+		refundTxId,
+		refundSentAfter,
 	};
 };
 
@@ -248,6 +262,14 @@ export const createEvmFamilyConformanceHarness = (
 			pendingTxId: fixture.pendingTxId,
 			revertedTxId: fixture.revertedTxId,
 			missingTxId: `0x${"ab".repeat(32)}`,
+			recordedRefund: {
+				txId: fixture.refundTxId,
+				sender: ANVIL_DEFAULT_RECIPIENT,
+				destination: ANVIL_REFUND_DESTINATION,
+				amount: 775,
+				asset: usdc,
+				sentAfter: fixture.refundSentAfter,
+			},
 		},
 		create: () => {
 			const proxy = createFaultingFetch(fixture.anvil.rpcUrl);

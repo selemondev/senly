@@ -67,6 +67,7 @@ export const lastErrorSchema = z.object({
 	url: z.string().optional(),
 	provider_code: z.string().nullable().optional(),
 	timestamp: z.string(),
+	details: z.object({ field: z.string() }).optional(),
 });
 
 export const paymentAttemptNextActionSchema = z.discriminatedUnion("type", [

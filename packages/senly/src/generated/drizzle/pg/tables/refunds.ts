@@ -92,6 +92,16 @@ export const refundSchema: any = pgTable(
 		}),
 		reviewReason: varchar("review_reason", { length: 64 }),
 		transferStatus: refundTransferStatus("transfer_status"),
+		transferNotFoundSince: timestamp("transfer_not_found_since", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		transferCheckedAt: timestamp("transfer_checked_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,

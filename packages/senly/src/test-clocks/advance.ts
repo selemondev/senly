@@ -18,6 +18,7 @@ import {
 	markReversalResultNotReceived,
 	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
+import { checkRecordedRefundTransfer } from "@/core/payments/refund-transfer-check";
 import { reconcileStaleRefund } from "@/core/payments/status-sweeper";
 import { isPayoutStatusCheckDue } from "@/core/payouts/send-state";
 import { handlePayoutStatusCheck } from "@/core/payouts/status";
@@ -91,6 +92,7 @@ export const eventRowId = (event: TestClockDueEvent): string => {
 			return event.credit_id;
 		case "refund_recheck":
 		case "refund_status_check":
+		case "refund_transfer_check":
 			return event.refund_id;
 		case "payout_status_check":
 			return event.payout_id;
@@ -339,6 +341,13 @@ const runDueEvent = async (
 			);
 			return;
 		}
+		case "refund_transfer_check":
+			await checkRecordedRefundTransfer(context, {
+				refundId: event.refund_id,
+				apiVersion,
+				requestId: `refund-check:${stripPrefix(event.refund_id)}`,
+			});
+			return;
 		case "payout_status_check": {
 			const payout = await internalAdapter.findPayoutById(event.payout_id);
 			if (!payout || !isPayoutStatusCheckDue(payout)) return;

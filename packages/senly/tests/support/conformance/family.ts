@@ -4,6 +4,10 @@ import { ProviderUnavailableError } from "@senly/errors";
 import { describe, expect, test } from "vitest";
 
 import type { ChainFamily } from "@/core/payments/contract";
+import {
+	checkRefundTransfer,
+	type RefundTransferExpectation,
+} from "@/core/payments/refund-transfer-check";
 
 import type { ConformanceCase } from "./adapter";
 
@@ -44,6 +48,14 @@ export interface FamilyConformanceSamples {
 	readonly pendingTxId?: string;
 	readonly revertedTxId?: string;
 	readonly missingTxId: string;
+	readonly recordedRefund?: {
+		readonly txId: string;
+		readonly sender: string;
+		readonly destination: string;
+		readonly amount: number;
+		readonly asset: RefundTransferExpectation["asset"];
+		readonly sentAfter: Date;
+	};
 }
 
 export interface FamilyConformanceHarness {
@@ -330,6 +342,71 @@ export const familyConformanceCases = (
 				);
 				outputs.push(missingResult);
 				expect(missingResult.status).toBe("not_found");
+			}),
+		},
+		{
+			name: "recorded refund verified once",
+			run: runWith(async ({ family, outputs }) => {
+				const { network, asset, recordedRefund } = harness.samples;
+				if (recordedRefund === undefined) return;
+				const controller = new AbortController();
+				const canonicalAddress = (value: string) =>
+					family.canonicalAddress(network, value);
+				const expected: RefundTransferExpectation = {
+					transaction:
+						family.canonicalTransaction(network, recordedRefund.txId) ?? "",
+					network,
+					assetId: asset,
+					asset: recordedRefund.asset,
+					amount: recordedRefund.amount,
+					currency: recordedRefund.asset.unit,
+					destination: canonicalAddress(recordedRefund.destination) ?? "",
+					sources: [canonicalAddress(recordedRefund.sender) ?? ""],
+					sentAfter: recordedRefund.sentAfter,
+					canonicalAddress,
+				};
+				const lookupCandidates = async () => {
+					const result = await family.lookup(
+						{ network, txId: recordedRefund.txId, source: 0 },
+						controller.signal,
+					);
+					outputs.push(result);
+					expect(result.status).toBe("final");
+					return result.status === "final"
+						? result.transfers.map((transfer) => ({
+								transaction: transfer.txId,
+								network: transfer.network,
+								assetId: transfer.assetId,
+								from: transfer.from,
+								to: transfer.to,
+								amount: transfer.amount,
+								occurredAt: transfer.blockTime,
+							}))
+						: [];
+				};
+
+				const first = await lookupCandidates();
+				const second = await lookupCandidates();
+
+				expect(
+					first.filter(
+						(candidate) =>
+							canonicalAddress(candidate.to) === expected.destination,
+					),
+				).toHaveLength(1);
+				expect(second).toEqual(first);
+				expect(checkRefundTransfer(first, expected)).toMatchObject({
+					kind: "verified",
+				});
+				expect(checkRefundTransfer(second, expected)).toMatchObject({
+					kind: "verified",
+				});
+				expect(
+					checkRefundTransfer(first, {
+						...expected,
+						amount: recordedRefund.amount + 1,
+					}),
+				).toEqual({ kind: "rejected", field: "amount" });
 			}),
 		},
 		{

@@ -31,6 +31,8 @@ const FIXES: Record<InvalidVariableCode, (variable: string) => string> = {
 		`Set ${variable} to one or more comma-separated http:// or https:// RPC endpoint URLs.`,
 	STABLECOIN_RPC_URL_PUBLIC: (variable) =>
 		`Replace the shared public RPC host in ${variable} with a dedicated merchant RPC endpoint.`,
+	STABLECOIN_REFUND_SOURCES_INVALID: (variable) =>
+		`Set ${variable} to comma-separated EIP-55 checksummed addresses the merchant sends refunds from, or remove it.`,
 };
 
 export const invalidVariable = (
