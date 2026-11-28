@@ -1259,6 +1259,7 @@ export type DomainPaymentRegistry = PaymentErrorRegistry & {
 				readonly id: string;
 				readonly assets: readonly {
 					readonly id: string;
+					readonly symbol: string;
 					readonly decimals: number;
 					readonly step: bigint;
 				}[];
@@ -4111,6 +4112,31 @@ const readReceiptLinks = async (
 	);
 };
 
+const receiptAssetOf = (
+	row: PaymentReceiptRow,
+	registry?: DomainPaymentRegistry,
+): { readonly symbol: string; readonly decimals: number } | null => {
+	const assetId = row.asset_id ?? null;
+	if (
+		assetId === null ||
+		registry?.adapter === undefined ||
+		registry.has?.(row.provider) !== true
+	) {
+		return null;
+	}
+	const network = row.network ?? "";
+	return (
+		registry
+			.adapter(row.provider)
+			.describe()
+			.networks.filter(
+				(candidate) => network === "" || candidate.id === network,
+			)
+			.flatMap((candidate) => candidate.assets)
+			.find((asset) => asset.id === assetId) ?? null
+	);
+};
+
 const toReceiptSummary = (
 	row: PaymentReceiptRow,
 	invoiceNumber: string | null,
@@ -4119,6 +4145,7 @@ const toReceiptSummary = (
 	registry?: DomainPaymentRegistry,
 ): ReceiptSummary => {
 	const match = receiptMatchOf(row, fundingIntentIds);
+	const asset = receiptAssetOf(row, registry);
 	const network = row.network ?? "";
 	const networkName =
 		network === ""
@@ -4169,6 +4196,8 @@ const toReceiptSummary = (
 		currency: row.currency,
 		assetId: row.asset_id ?? null,
 		assetAmount: row.asset_amount ?? null,
+		assetSymbol: asset?.symbol ?? null,
+		assetDecimals: asset?.decimals ?? null,
 		reviewReason: row.review_reason ?? null,
 		payer:
 			payerDisplay === null

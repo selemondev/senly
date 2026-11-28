@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	CHECKOUT_SESSION_STATUS_TONES,
 	DELIVERY_STATUS_TONES,
+	formatAssetAmount,
 	formatDuration,
 	formatListDate,
 	formatListTime,
@@ -17,6 +18,36 @@ import {
 	shortId,
 	SUBSCRIPTION_STATUS_TONES,
 } from "../src/lib/domain-format";
+
+describe("formatAssetAmount", () => {
+	it("shows a 6-decimal stablecoin amount in whole units with at least two fraction digits", () => {
+		expect(formatAssetAmount("7700000", "USDC", 6)).toBe("7.70 USDC");
+		expect(formatAssetAmount("7754213", "USDC", 6)).toBe("7.754213 USDC");
+		expect(formatAssetAmount("10000", "USDT", 6)).toBe("0.01 USDT");
+		expect(formatAssetAmount("0", "USDC", 6)).toBe("0.00 USDC");
+	});
+
+	it("groups thousands and keeps every digit of amounts past float precision", () => {
+		expect(formatAssetAmount("1234567500000", "USDC", 6)).toBe(
+			"1,234,567.50 USDC",
+		);
+		expect(formatAssetAmount("123456789012345678901234567", "USDC", 6)).toBe(
+			"123,456,789,012,345,678,901.234567 USDC",
+		);
+	});
+
+	it("follows the asset's own decimals", () => {
+		expect(formatAssetAmount("77000", "KES", 2)).toBe("770.00 KES");
+		expect(formatAssetAmount("5", "XYZ", 1)).toBe("0.5 XYZ");
+		expect(formatAssetAmount("42", "XYZ", 0)).toBe("42 XYZ");
+	});
+
+	it("falls back to the stored value when the decimals are unknown or the value is not base units", () => {
+		expect(formatAssetAmount("7700000", "USDC", null)).toBe("7700000 USDC");
+		expect(formatAssetAmount("7.750000", "USDC", 6)).toBe("7.750000 USDC");
+		expect(formatAssetAmount("7700000", null, 6)).toBe("7.70");
+	});
+});
 
 describe("shortId", () => {
 	it("keeps the type prefix and collapses the uuid to its ends", () => {

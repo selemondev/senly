@@ -26,6 +26,8 @@ import type { ReceiptResolveInput } from "../../src/lanes/domain/contract";
 import type { ConnectorClient, Handshake } from "../src/lib/connector";
 import { capturePairing } from "../src/lib/pairing";
 import { CandidateAttemptRow } from "../src/routes/receipts/detail";
+import { receiptAssetAmount } from "../src/routes/receipts/format";
+import { RECEIPT_COLUMNS } from "../src/routes/receipts/list";
 import {
 	ReceiptReassignCard,
 	ReceiptResolveCard,
@@ -69,6 +71,8 @@ const makeDetail = (overrides: Partial<ReceiptDetail> = {}): ReceiptDetail => ({
 		currency: "USD",
 		assetId: "USDC",
 		assetAmount: "7700000",
+		assetSymbol: "USDC",
+		assetDecimals: 6,
 		reviewReason: "short_transfer",
 		payer: { type: "address", display: "0x3333...3333" },
 		payerIdentifier: "0x3333333333333333333333333333333333333333",
@@ -406,6 +410,8 @@ describe("receipt review and resolve UI", () => {
 					blockTime: detail.receipt.occurredAt,
 					assetId: detail.receipt.assetId,
 					assetAmount: detail.receipt.assetAmount,
+					assetSymbol: detail.receipt.assetSymbol,
+					assetDecimals: detail.receipt.assetDecimals,
 				}}
 				selectable={false}
 				selected={false}
@@ -429,10 +435,10 @@ describe("receipt review and resolve UI", () => {
 		expect(
 			host.querySelector(`[data-testid="receipt-exact-amount-${ATTEMPT_A}"]`)
 				?.textContent,
-		).toBe("7.700000 USDC");
+		).toBe("7.70 USDC");
 	});
 
-	it("shows a USDT receipt's exact amount in its own base units beside a USDC hint", async () => {
+	it("shows a USDT receipt's exact amount with its own decimals beside a USDC hint", async () => {
 		const detail = makeDetail();
 		const host = await mount(
 			<CandidateAttemptRow
@@ -442,6 +448,8 @@ describe("receipt review and resolve UI", () => {
 					blockTime: detail.receipt.occurredAt,
 					assetId: "USDT",
 					assetAmount: "7700000",
+					assetSymbol: "USDT",
+					assetDecimals: 6,
 				}}
 				selectable={false}
 				selected={false}
@@ -452,6 +460,38 @@ describe("receipt review and resolve UI", () => {
 		expect(
 			host.querySelector(`[data-testid="receipt-exact-amount-${ATTEMPT_A}"]`)
 				?.textContent,
-		).toBe("7700000 USDT");
+		).toBe("7.70 USDT");
+	});
+});
+
+describe("receipt asset amount", () => {
+	it("shows a 7700000 base-unit USDC receipt as 7.70 USDC on the receipt page", () => {
+		expect(receiptAssetAmount(makeDetail().receipt)).toBe("7.70 USDC");
+	});
+
+	it("shows a 7700000 base-unit USDC receipt as 7.70 USDC in the receipts list", async () => {
+		const column = RECEIPT_COLUMNS.find(
+			(candidate) => candidate.id === "assetAmount",
+		);
+		const host = await mount(<>{column?.cell(makeDetail().receipt)}</>);
+		expect(host.textContent).toBe("7.70 USDC");
+		expect(column?.kind).toBe("money");
+	});
+
+	it("keeps the stored base units and asset id when the registry has no such asset", () => {
+		expect(
+			receiptAssetAmount({
+				...makeDetail().receipt,
+				assetId: "eip155:8453/erc20:0xabc",
+				assetSymbol: null,
+				assetDecimals: null,
+			}),
+		).toBe("7700000 eip155:8453/erc20:0xabc");
+	});
+
+	it("shows nothing when the receipt has no asset amount", () => {
+		expect(
+			receiptAssetAmount({ ...makeDetail().receipt, assetAmount: null }),
+		).toBeNull();
 	});
 });

@@ -1471,6 +1471,8 @@ export const receiptSummarySchema = z.object({
 	currency: z.string(),
 	assetId: z.string().nullable().default(null),
 	assetAmount: z.string().nullable().default(null),
+	assetSymbol: z.string().nullable().default(null),
+	assetDecimals: z.number().int().nullable().default(null),
 	reviewReason: z.string().nullable().default(null),
 	payer: receiptPayerSchema.nullable().default(null),
 	payerIdentifier: z.string().nullable().default(null),

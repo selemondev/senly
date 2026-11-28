@@ -492,6 +492,48 @@ describe.skipIf(skip !== null)(
 			expect(other.receipt.balanceAfter).toBeNull();
 		});
 
+		it("reads the receipt asset's symbol and decimals from the provider registry", async () => {
+			const withAssets: DomainContext = {
+				...ctx,
+				paymentRegistry: {
+					...MPESA_REGISTRY,
+					has: (id) => id === "DARAJA",
+					adapter: () => ({
+						describe: () => ({
+							refunds: "provider",
+							networks: [
+								{
+									id: "mpesa",
+									assets: [
+										{ id: "KES", symbol: "KES", decimals: 2, step: 100n },
+									],
+								},
+							],
+						}),
+					}),
+				},
+			};
+			const detail = await readReceiptDetail(withAssets, uuid("7000"));
+			expect(detail.receipt).toMatchObject({
+				assetId: "KES",
+				assetAmount: "250000",
+				assetSymbol: "KES",
+				assetDecimals: 2,
+			});
+			const listed = await readReceipts(
+				withAssets,
+				receiptListQuerySchema.parse({}),
+			);
+			expect(listed.data.find((row) => row.id === uuid("7000"))).toMatchObject({
+				assetSymbol: "KES",
+				assetDecimals: 2,
+			});
+
+			const unknown = await readReceiptDetail(ctx, uuid("7000"));
+			expect(unknown.receipt.assetSymbol).toBeNull();
+			expect(unknown.receipt.assetDecimals).toBeNull();
+		});
+
 		it("names a claimed receipt's customer through its payment intent", async () => {
 			const detail = await readReceiptDetail(ctx, uuid("7002"));
 			expect(detail.receipt.match).toBe("claimed");
