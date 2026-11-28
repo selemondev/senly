@@ -1,4 +1,6 @@
 import { ProviderUnavailableError } from "@senly/errors";
+import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
+import { subscribeToLogs } from "@senly/logger/stream";
 import { ProviderWatchCursorStatus } from "@senly/machines";
 import { describe, expect, it, vi } from "vitest";
 
@@ -8,6 +10,7 @@ import type {
 } from "@/core/db/adapters/internal/provider-watch-cursors";
 import {
 	readWindowStream,
+	type WindowStreamReadResult,
 	windowStartPosition,
 } from "@/core/payments/observe/window-stream";
 import type { PulledRecoveryOutcome } from "@/core/payments/pull-sweeper";
@@ -17,8 +20,12 @@ import {
 } from "@/core/payments/pull-sweeper";
 import {
 	DARAJA_PULL_HISTORY_MS,
+	DARAJA_PULL_MAX_WINDOW_MS,
+	DARAJA_PULL_OVERLAP_MS,
 	DARAJA_PULL_STREAM_ID,
+	type DarajaAdapter,
 } from "@/core/providers/daraja";
+import { formatDarajaPullWindowDate } from "@/core/providers/daraja/time";
 import type {
 	ParsedPullTransaction,
 	ParsedPullTransactions,
@@ -445,6 +452,301 @@ describe("Daraja Pull window stream", () => {
 				new AbortController().signal,
 			),
 		).rejects.toBeInstanceOf(ProviderUnavailableError);
+	});
+
+	const busyPullAdapter = (
+		pages: number,
+		offsets: number[],
+		transactionAt: (offset: number) => string = (offset) => `TX${offset}`,
+	) =>
+		createTestDarajaAdapter(
+			{
+				pullTransactions: async (request) => {
+					const offset = request.offset ?? 0;
+					offsets.push(offset);
+					if (offset >= pages) {
+						return { ResponseCode: "1001", Response: "[[]]" };
+					}
+					return {
+						ResponseCode: "1000",
+						Response: [
+							[
+								{
+									transactionId: transactionAt(offset),
+									trxDate: "2026-11-20T11:55:00Z",
+									msisdn: "254700000001",
+									transactiontype: "c2b-pay-bill-debit",
+									billreference: "INV-001",
+									amount: "15.00",
+								},
+							],
+						],
+					};
+				},
+			},
+			pullSettings,
+		);
+
+	const pullWarnings = async (run: () => Promise<void>) => {
+		await initRuntimeLogger("pull-sweeper-test", { silent: true });
+		const warnings: { action: unknown; details: unknown }[] = [];
+		const unsubscribe = subscribeToLogs(
+			(event) =>
+				void warnings.push({ action: event.action, details: event.details }),
+			{ filter: (event) => String(event.action).startsWith("daraja.pull.") },
+		);
+		try {
+			await run();
+			await flushRuntimeLogs();
+		} finally {
+			unsubscribe();
+		}
+		return warnings;
+	};
+
+	interface InMemoryPullState {
+		cursor: ProviderWatchCursorRecord;
+		storedTimes: Map<string, number>;
+	}
+
+	const inMemoryPullReads = (adapter: DarajaAdapter, now: Date) => {
+		const signal = new AbortController().signal;
+		const key = {
+			provider: adapter.id,
+			network: "mpesa",
+			account: pullSettings.collect.businessShortCode,
+			stream: DARAJA_PULL_STREAM_ID,
+		};
+		const state: InMemoryPullState = {
+			cursor: {
+				id: "cur_1",
+				...key,
+				status: ProviderWatchCursorStatus.ACTIVE,
+				position: { order: BigInt(now.getTime() - 10 * 60_000), token: "" },
+				created_at: now,
+				updated_at: now,
+			},
+			storedTimes: new Map(),
+		};
+		const read = () =>
+			readWindowStream({
+				provider: adapter.id,
+				stream: adapter.observe!.streams()[0]!,
+				account: key.account,
+				now,
+				head: async (stream, asOf) => ({
+					ok: true,
+					attempts: 1,
+					value: await adapter.observe!.head(stream, asOf, signal),
+				}),
+				scan: async (scanInput) => ({
+					ok: true,
+					attempts: 1,
+					value: await adapter.observe!.scan(scanInput, signal),
+				}),
+				storeFacts: async (facts) => {
+					for (const fact of facts) {
+						if (fact.kind !== "transfer") continue;
+						state.storedTimes.set(
+							fact.transaction,
+							(state.storedTimes.get(fact.transaction) ?? 0) + 1,
+						);
+					}
+					return {
+						transactions: facts.length,
+						recovered: facts.length,
+						duplicates: 0,
+						unmatched: 0,
+						errors: 0,
+					};
+				},
+				cursors: {
+					findProviderWatchCursor: async () => state.cursor,
+					advanceProviderWatchCursor: async (_key, position) => {
+						state.cursor = { ...state.cursor, position };
+						return state.cursor;
+					},
+					failProviderWatchCursor: async () => {
+						state.cursor = {
+							...state.cursor,
+							status: ProviderWatchCursorStatus.FAILING,
+						};
+						return state.cursor;
+					},
+				},
+			});
+		return { state, read };
+	};
+
+	it("reads a window of more than 20 pages across scans, resuming at the next Pull offset and reading each page once", async () => {
+		const offsets: number[] = [];
+		const adapter = busyPullAdapter(45, offsets);
+		const signal = new AbortController().signal;
+		const now = new Date("2026-11-20T12:00:00.000Z");
+		const startMs = now.getTime() - 10 * 60_000;
+		const queryStartMs = startMs - DARAJA_PULL_OVERLAP_MS;
+		const { position: upTo } = await adapter.observe!.head(
+			DARAJA_PULL_STREAM_ID,
+			now,
+			signal,
+		);
+		let after = { order: BigInt(startMs), token: "" };
+		const transactions: string[] = [];
+		const nexts: { order: bigint; token: string }[] = [];
+		for (let scan = 0; scan < 3; scan += 1) {
+			const scanned = await adapter.observe!.scan(
+				{ stream: DARAJA_PULL_STREAM_ID, after, upTo, now, pending: [] },
+				signal,
+			);
+			for (const fact of scanned.facts) {
+				if (fact.kind === "transfer") transactions.push(fact.transaction);
+			}
+			nexts.push(scanned.next);
+			after = scanned.next;
+		}
+
+		expect(offsets).toEqual(Array.from({ length: 46 }, (_, i) => i));
+		expect(transactions).toEqual(
+			Array.from({ length: 45 }, (_, i) => `TX${i}`),
+		);
+		expect(nexts).toEqual([
+			{
+				order: BigInt(startMs),
+				token: `pull-resume:${queryStartMs}:${now.getTime()}:20:20`,
+			},
+			{
+				order: BigInt(startMs),
+				token: `pull-resume:${queryStartMs}:${now.getTime()}:40:40`,
+			},
+			upTo,
+		]);
+	});
+
+	it("warns and starts the window over at offset 0 when the stored resume point has left the 48-hour Pull lookback", async () => {
+		const offsets: number[] = [];
+		const adapter = busyPullAdapter(0, offsets);
+		const now = new Date("2026-11-20T12:00:00.000Z");
+		const startMs = now.getTime() - DARAJA_PULL_HISTORY_MS + 60_000;
+		const staleStartMs = startMs - DARAJA_PULL_OVERLAP_MS;
+		const staleEndMs = startMs + DARAJA_PULL_MAX_WINDOW_MS;
+		const warnings = await pullWarnings(async () => {
+			await adapter.observe!.scan(
+				{
+					stream: DARAJA_PULL_STREAM_ID,
+					after: {
+						order: BigInt(startMs),
+						token: `pull-resume:${staleStartMs}:${staleEndMs}:20:20`,
+					},
+					upTo: { order: BigInt(now.getTime()), token: "" },
+					now,
+					pending: [],
+				},
+				new AbortController().signal,
+			);
+		});
+
+		expect(offsets).toEqual([0]);
+		expect(warnings).toEqual([
+			{
+				action: "daraja.pull.resume_dropped",
+				details: {
+					start_date: formatDarajaPullWindowDate(staleStartMs),
+					end_date: formatDarajaPullWindowDate(staleEndMs),
+					offset: 20,
+					pages: 20,
+				},
+			},
+		]);
+	});
+
+	it("carries on past one read's chunk budget in the next read, storing every page once", async () => {
+		const pages = 1_300;
+		const offsets: number[] = [];
+		const now = new Date("2026-11-20T12:00:00.000Z");
+		const { state, read } = inMemoryPullReads(
+			busyPullAdapter(pages, offsets),
+			now,
+		);
+
+		expect((await read()).status).toBe("advanced");
+		expect(state.cursor.position.token).toMatch(
+			/^pull-resume:\d+:\d+:1280:1280$/,
+		);
+		expect((await read()).status).toBe("advanced");
+		expect(state.cursor.position).toEqual({
+			order: BigInt(now.getTime()),
+			token: formatDarajaPullWindowDate(now.getTime()),
+		});
+
+		expect(offsets).toEqual(Array.from({ length: pages + 1 }, (_, i) => i));
+		expect(state.storedTimes.size).toBe(pages);
+		expect([...state.storedTimes.values()].every((times) => times === 1)).toBe(
+			true,
+		);
+	});
+
+	it("fails the cursor as truncated with a warning once a window that never ends reaches 2,000 pages, then stops calling Pull", async () => {
+		const offsets: number[] = [];
+		const now = new Date("2026-11-20T12:00:00.000Z");
+		const { state, read } = inMemoryPullReads(
+			busyPullAdapter(Number.POSITIVE_INFINITY, offsets),
+			now,
+		);
+		const results: WindowStreamReadResult[] = [];
+		const warnings = await pullWarnings(async () => {
+			for (let attempt = 0; attempt < 3; attempt += 1) {
+				results.push(await read());
+			}
+		});
+
+		expect(results.map((result) => result.status)).toEqual([
+			"advanced",
+			"failed",
+			"failed",
+		]);
+		expect(results[2]).toMatchObject({
+			stage: "scan",
+			failure: { kind: "truncated" },
+		});
+		expect(state.cursor.status).toBe(ProviderWatchCursorStatus.FAILING);
+		expect(state.cursor.position.token).toMatch(
+			/^pull-resume:\d+:\d+:2000:2000$/,
+		);
+		expect(offsets).toEqual(Array.from({ length: 2_000 }, (_, i) => i));
+		expect(state.storedTimes.size).toBe(2_000);
+		expect(warnings.map((warning) => warning.action)).toEqual([
+			"daraja.pull.page_ceiling",
+			"daraja.pull.page_ceiling",
+		]);
+	});
+
+	it("fails the cursor as truncated with a warning when Pull returns the same page for the next offset", async () => {
+		const offsets: number[] = [];
+		const now = new Date("2026-11-20T12:00:00.000Z");
+		const { state, read } = inMemoryPullReads(
+			busyPullAdapter(Number.POSITIVE_INFINITY, offsets, () => "TXSAME"),
+			now,
+		);
+		let result: WindowStreamReadResult | undefined;
+		const warnings = await pullWarnings(async () => {
+			result = await read();
+		});
+
+		expect(result).toMatchObject({
+			status: "failed",
+			stage: "scan",
+			failure: { kind: "truncated" },
+		});
+		expect(state.cursor.status).toBe(ProviderWatchCursorStatus.FAILING);
+		expect(state.cursor.position.token).toBe("");
+		expect(offsets).toEqual([0, 1]);
+		expect([...state.storedTimes]).toEqual([["TXSAME", 1]]);
+		expect(warnings).toEqual([
+			{
+				action: "daraja.pull.page_repeated",
+				details: expect.objectContaining({ offset: 1, pages: 2 }),
+			},
+		]);
 	});
 });
 
