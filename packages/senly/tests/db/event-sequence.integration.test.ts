@@ -3,12 +3,18 @@ import { EventsEnum } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { runWithTransaction } from "@/core/context/transaction";
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
+import { getAdapterOperations } from "@/core/db/hooks";
 import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
+import {
+	CREDIT_NOTE_NUMBER_PREFIX,
+	createInvoiceNumberAllocator,
+} from "@/core/invoices/invoice-number";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
@@ -38,26 +44,25 @@ const TARGETS: readonly Target[] = [
 const skipReason = pgUnavailableReason() ?? mysqlUnavailableReason();
 
 type Backend = {
+	adapter: DBAdapter<SenlyOptions>;
 	internal: InternalAdapter;
 	teardown: () => Promise<void>;
-	readLastSequence: (
-		objectType: string,
-		objectId: string,
-	) => Promise<number | null>;
+	readLastValue: (scope: string, key: string) => Promise<number | null>;
 };
 
 const setupBackend = async (target: Target): Promise<Backend> => {
 	if (target === "postgres:16") {
 		const pg: TestDatabase = await createTestDatabase();
 		return {
+			adapter: pg.adapter,
 			internal: pg.internalAdapter,
 			teardown: () => pg.teardown(),
-			readLastSequence: async (objectType, objectId) => {
-				const { rows } = await pg.pool.query<{ last_sequence: number }>(
-					"select last_sequence from event_object_sequences where object_type = $1 and object_id = $2",
-					[objectType, objectId],
+			readLastValue: async (scope, key) => {
+				const { rows } = await pg.pool.query<{ last_value: number }>(
+					"select last_value from sequences where scope = $1 and key = $2",
+					[scope, key],
 				);
-				return rows[0]?.last_sequence ?? null;
+				return rows[0]?.last_value ?? null;
 			},
 		};
 	}
@@ -81,19 +86,23 @@ const setupBackend = async (target: Target): Promise<Backend> => {
 		apiVersion: DEFAULT_VERSION,
 	});
 	return {
+		adapter,
 		internal,
 		teardown: () => mysql.teardown(),
-		readLastSequence: async (objectType, objectId) => {
+		readLastValue: async (scope, key) => {
 			const [rows] = await mysql.pool.query(
-				"select last_sequence from event_object_sequences where object_type = ? and object_id = ?",
-				[objectType, objectId],
+				"select s.last_value from sequences s where s.scope = ? and s.key = ?",
+				[scope, key],
 			);
-			// SAFETY: SELECT returns an array of rows with numeric last_sequence.
-			const list = rows as Array<{ last_sequence: number }>;
-			return list[0]?.last_sequence ?? null;
+			// SAFETY: SELECT returns an array of rows with numeric last_value.
+			const list = rows as Array<{ last_value: number }>;
+			return list[0]?.last_value ?? null;
 		},
 	};
 };
+
+const numberValue = (number: string, prefix: string): number =>
+	Number(number.slice(prefix.length));
 
 describe.skipIf(skipReason !== null)(
 	"per-object event sequence allocation under concurrency (Postgres 16 + MySQL 8.0 / 8.4 / 9.7)",
@@ -168,11 +177,66 @@ describe.skipIf(skipReason !== null)(
 					.sort((a, b) => (a ?? 0) - (b ?? 0));
 				expect(otherSequences).toEqual([1, 2, 3]);
 
-				const persisted = await backend.readLastSequence(
-					"invoice",
+				const persisted = await backend.readLastValue(
+					"event:invoice",
 					stripPrefix(objectId),
 				);
 				expect(persisted).toBe(total);
+			},
+			60_000,
+		);
+
+		it.each(TARGETS)(
+			"%s: concurrent first invoice and credit note numbers per prefix are unique and consecutive from 1",
+			async (target) => {
+				const backend = backends.get(target);
+				if (!backend) throw new Error(`Missing backend for ${target}`);
+				const operations = getAdapterOperations(backend.adapter);
+				const total = 12;
+				const allocate = (
+					prefix: string,
+					numbered: "invoices" | "credit_notes",
+				) =>
+					Promise.all(
+						Array.from({ length: total }, () =>
+							runWithTransaction(backend.adapter, () =>
+								createInvoiceNumberAllocator(
+									operations,
+									prefix,
+									numbered,
+								).allocate(),
+							),
+						),
+					);
+
+				const [invoiceNumbers, creditNoteNumbers] = await Promise.all([
+					allocate("RACE-", "invoices"),
+					allocate(CREDIT_NOTE_NUMBER_PREFIX, "credit_notes"),
+				]);
+
+				const consecutive = Array.from(
+					{ length: total },
+					(_, index) => index + 1,
+				);
+				expect(
+					invoiceNumbers
+						.map((number) => numberValue(number, "RACE-"))
+						.sort((a, b) => a - b),
+				).toEqual(consecutive);
+				expect(
+					creditNoteNumbers
+						.map((number) => numberValue(number, CREDIT_NOTE_NUMBER_PREFIX))
+						.sort((a, b) => a - b),
+				).toEqual(consecutive);
+				expect(await backend.readLastValue("invoice_number", "RACE-")).toBe(
+					total,
+				);
+				expect(
+					await backend.readLastValue(
+						"invoice_number",
+						CREDIT_NOTE_NUMBER_PREFIX,
+					),
+				).toBe(total);
 			},
 			60_000,
 		);

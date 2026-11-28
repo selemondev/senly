@@ -20,7 +20,7 @@ export const SEEDED_OPS_TABLES = [
 	"customer_portal_sessions",
 	"benefit_portal_sessions",
 	"entitlement_overrides",
-	"invoice_number_sequences",
+	"sequences",
 	"usage_alerts",
 	"meter_usage_rollups",
 	"provider_callbacks",
@@ -50,7 +50,6 @@ const PAYMENT_LINK = 154;
 const CUSTOMER_PORTAL_SESSION = 155;
 const BENEFIT_PORTAL_SESSION = 156;
 const ENTITLEMENT_OVERRIDE = 157;
-const INVOICE_SEQUENCE = 158;
 const USAGE_ALERT = 159;
 const USAGE_ROLLUP = 160;
 const PROVIDER_CALLBACK = 161;
@@ -1804,9 +1803,9 @@ const seedInvoiceSequence = async (invoices: InvoiceRow[]) => {
 		return Number.isFinite(value) ? Math.max(max, value) : max;
 	}, 0);
 	await ctx.insertRows(
-		"invoice_number_sequences",
-		["id", "prefix", "last_value"],
-		[[ctx.mintId(INVOICE_SEQUENCE, 0, EPOCH - 90 * DAY_MS), "INV-", highest]],
+		"sequences",
+		["scope", "key", "last_value"],
+		[["invoice_number", "INV-", highest]],
 	);
 };
 
@@ -2336,15 +2335,9 @@ const seedCreditNotes = async (invoices: InvoiceRow[]) => {
 	);
 	await insertLedger(ledgerRowsFor(posts));
 	await ctx.insertRows(
-		"invoice_number_sequences",
-		["id", "prefix", "last_value"],
-		[
-			[
-				ctx.mintId(INVOICE_SEQUENCE, 1, EPOCH - 90 * DAY_MS),
-				"CN-",
-				specs.length,
-			],
-		],
+		"sequences",
+		["scope", "key", "last_value"],
+		[["invoice_number", "CN-", specs.length]],
 	);
 };
 

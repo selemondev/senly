@@ -14,6 +14,7 @@ import { CliError } from "../core/errors";
 import { plain } from "../core/redact";
 import type {
 	MigrationStep,
+	StepColumn,
 	StepPosition,
 	StepWindow,
 	StepWrite,
@@ -232,8 +233,18 @@ const recordStep = async (run: StepRun, id: string): Promise<void> => {
 	);
 };
 
-export const retiringTables = async (run: StepRun): Promise<string[]> =>
-	(await pendingSteps(run)).flatMap((step) => step.retires ?? []);
+export interface Retiring {
+	retiring: string[];
+	retiringColumns: StepColumn[];
+}
+
+export const retiringOf = async (run: StepRun): Promise<Retiring> => {
+	const pending = await pendingSteps(run);
+	return {
+		retiring: pending.flatMap((step) => step.retires ?? []),
+		retiringColumns: pending.flatMap((step) => step.retiresColumns ?? []),
+	};
+};
 
 export const stepsWithoutTables = async (
 	run: StepRun,

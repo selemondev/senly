@@ -54,7 +54,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				id: customerId,
 				email: `alloc-${customerId}@example.com`,
 				first_name: "Alloc",
-				balance: 0,
 				created_at: now,
 				updated_at: now,
 			});

@@ -58,7 +58,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				id: customerId,
 				email: `x402-${customerId}@example.com`,
 				first_name: "Agent",
-				balance: 0,
 			});
 		}, 300_000);
 

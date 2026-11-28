@@ -71,7 +71,6 @@ const ADDED = [
 
 const WIDENED = new Map(
 	Object.entries({
-		agent_authorization_policies: ["max_amount"],
 		agent_orders: ["total_amount"],
 		agent_quotes: ["total_amount"],
 		credit_notes: ["amount", "tax"],
