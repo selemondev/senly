@@ -57,6 +57,7 @@ const attempt = (
 	assetAmount: "7700000",
 	assetAmountReceived: "7700000",
 	payer: { type: "address", display: PAYER },
+	receivingAddress: null,
 	payerMatchesSender: "none",
 	disputeFacts: null,
 	paymentLine: { text: `Base ${HASH}`, explorerUrl: EXPLORER },

@@ -558,7 +558,7 @@ describe.skipIf(skip !== null)(
 			expect(pending).toMatchObject({
 				action: "payment_receipt.resolve",
 				status: "pending",
-				reasons: ["confirm_competing_hints"],
+				reasons: ["confirm_competing_hints", "buyer_claim"],
 				requested_by: "ops@example.com",
 			});
 			const untouched = await apiRequest(
@@ -595,6 +595,245 @@ describe.skipIf(skip !== null)(
 			expect(applied.status).toBe("held");
 			expect(applied.resolution?.actor).toBe("ops@example.com");
 			expect(applied.resolution?.confirm_competing_hints).toBe(true);
+		});
+
+		test("applying a USD 7.70 receipt to an attempt whose buyer claimed it answers 202 with buyer_claim, moves nothing, refuses the requester even after 24 hours, and a second operator's approval applies it", async () => {
+			const customer = await createCustomer("buyer-claim");
+			const occurredAt = new Date("2026-11-26T10:00:00.000Z");
+			const txHash = "0xstrangerclaim0000000000000000000000000001";
+			const receipt = await insertReceipt({
+				transId: txHash,
+				amount: 770,
+				assetAmount: "7700000",
+				occurredAt,
+			});
+			const receiptId = addPrefix("payment_receipts", receipt.id);
+			const { attempt } = await insertTransferAttempt({
+				customerId: customer.id,
+				amount: 770,
+				assetAmount: 7_704_213n,
+				assetOffset: 4_213n,
+				createdAt: new Date("2026-11-26T09:50:00.000Z"),
+				hintReference: txHash,
+				claimedPayer: SENDER_ADDRESS,
+			});
+			const attemptRow = () =>
+				getAdapterOperations(kit.adapter).findOne("payment_attempts", [
+					{ field: "id", value: stripPrefix(attempt.id) },
+				]);
+			const allocations = () =>
+				getAdapterOperations(kit.adapter).findAll(
+					"payment_receipt_allocations",
+					[{ field: "receipt_id", value: receipt.id }],
+				);
+
+			const held = await apiRequest(
+				"POST",
+				`/payment_receipts/${receiptId}/resolve`,
+				{
+					idempotencyKey: "buyer-claim-resolve",
+					body: {
+						actor: "ops-wanjiku",
+						action: "apply_to_attempt",
+						payment_attempt: attempt.id,
+						note: "Buyer says this transfer is theirs",
+					},
+				},
+			);
+			expect(held.status).toBe(202);
+			const pending = operatorApprovalResponseSchema.parse(held.json);
+			expect(pending).toMatchObject({
+				action: "payment_receipt.resolve",
+				object_id: receiptId,
+				status: "pending",
+				reasons: ["buyer_claim"],
+				requested_by: "ops-wanjiku",
+				amount: 770,
+				currency: "USD",
+			});
+
+			const untouched = paymentReceiptResponseSchema.parse(
+				(await apiRequest("GET", `/payment_receipts/${receiptId}`)).json,
+			);
+			expect(untouched.status).toBe("unmatched");
+			expect(untouched.resolution ?? null).toBeNull();
+			expect(await allocations()).toHaveLength(0);
+			expect(
+				BigInt(String((await attemptRow())?.asset_amount_received ?? "0")),
+			).toBe(0n);
+
+			const selfApproval = await apiRequest(
+				"POST",
+				`/operator_approvals/${pending.id}/approve`,
+				{ body: { actor: "ops-wanjiku" } },
+			);
+			expect(selfApproval.status).toBe(409);
+			expect(errorBodySchema.parse(selfApproval.json).error.code).toBe(
+				"OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED",
+			);
+
+			await kit.pool.query(
+				"update operator_approvals set requested_at = requested_at - interval '25 hours', self_approve_after = self_approve_after - interval '25 hours' where id = $1",
+				[stripPrefix(pending.id)],
+			);
+			const lateSelfApproval = await apiRequest(
+				"POST",
+				`/operator_approvals/${pending.id}/approve`,
+				{ body: { actor: "ops-wanjiku" } },
+			);
+			expect(lateSelfApproval.status).toBe(409);
+			expect(errorBodySchema.parse(lateSelfApproval.json).error.code).toBe(
+				"OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED",
+			);
+			expect(await allocations()).toHaveLength(0);
+
+			const approved = await apiRequest(
+				"POST",
+				`/operator_approvals/${pending.id}/approve`,
+				{ body: { actor: "ops-otieno" } },
+			);
+			expect(approved.status).toBe(200);
+			expect(operatorApprovalResponseSchema.parse(approved.json)).toMatchObject(
+				{
+					status: "approved",
+					approval_kind: "second_actor",
+					decided_by: "ops-otieno",
+					result: { object: "payment_receipt", id: receiptId },
+				},
+			);
+			const applied = paymentReceiptResponseSchema.parse(
+				(await apiRequest("GET", `/payment_receipts/${receiptId}`)).json,
+			);
+			expect(applied.resolution?.payment_attempt_id).toBe(attempt.id);
+			expect(applied.resolution?.actor).toBe("ops-wanjiku");
+			expect(
+				BigInt(String((await attemptRow())?.asset_amount_received ?? "0")),
+			).toBe(7_700_000n);
+		});
+
+		test("a receipt an attempt hints at is held with buyer_claim for apply_to_attempt, credit_customer and apply_to_invoice, and ignore is not held", async () => {
+			const claimant = await createCustomer("hint-claimant");
+			const other = await createCustomer("hint-other");
+			const txHash = "0xhintedreceipt000000000000000000000000000001";
+			const receipt = await insertReceipt({
+				transId: txHash,
+				amount: 770,
+				assetAmount: "7700000",
+			});
+			const receiptId = addPrefix("payment_receipts", receipt.id);
+			await insertTransferAttempt({
+				customerId: claimant.id,
+				amount: 770,
+				assetAmount: 7_704_213n,
+				assetOffset: 4_213n,
+				hintReference: txHash,
+			});
+			const { attempt: unclaimed } = await insertTransferAttempt({
+				customerId: other.id,
+				amount: 770,
+				assetAmount: 7_704_217n,
+				assetOffset: 4_217n,
+			});
+			const resolveWith = (idempotencyKey: string, body: Metadata) =>
+				apiRequest("POST", `/payment_receipts/${receiptId}/resolve`, {
+					idempotencyKey,
+					body: { actor: "ops-wanjiku", note: "Buyer ticket", ...body },
+				});
+
+			const held = await Promise.all([
+				resolveWith("hinted-apply", {
+					action: "apply_to_attempt",
+					payment_attempt: unclaimed.id,
+				}),
+				resolveWith("hinted-credit", {
+					action: "credit_customer",
+					customer: other.id,
+				}),
+				resolveWith("hinted-invoice", {
+					action: "credit_customer",
+					customer: other.id,
+					apply_to_invoice: addPrefix(
+						"invoices",
+						"0199a0a0-0000-7000-8000-000000000042",
+					),
+				}),
+			]);
+			for (const response of held) {
+				expect(response.status).toBe(202);
+				expect(
+					operatorApprovalResponseSchema.parse(response.json).reasons,
+				).toEqual(["buyer_claim"]);
+			}
+			const untouched = paymentReceiptResponseSchema.parse(
+				(await apiRequest("GET", `/payment_receipts/${receiptId}`)).json,
+			);
+			expect(untouched.status).toBe("unmatched");
+
+			const ignored = await resolveWith("hinted-ignore", { action: "ignore" });
+			expect(ignored.status).toBe(200);
+			expect(paymentReceiptResponseSchema.parse(ignored.json).status).toBe(
+				"ignored",
+			);
+		});
+
+		test("a buyer's report made after the request still refuses the requester's approval after 24 hours", async () => {
+			const customer = await createCustomer("late-claim");
+			const usdc = findEvmNetworkById("base")?.assets[0];
+			if (usdc === undefined) throw new Error("the registry has no Base USDC");
+			const txHash = "0xlateclaim00000000000000000000000000000001";
+			const receipt = await insertReceipt({
+				transId: txHash,
+				amount: 100_000,
+				assetId: usdc.id,
+				assetAmount: "1000000000",
+			});
+			const receiptId = addPrefix("payment_receipts", receipt.id);
+			const { attempt } = await insertTransferAttempt({
+				customerId: customer.id,
+				amount: 100_000,
+				assetAmount: 1_000_004_213n,
+				assetOffset: 4_213n,
+				assetId: usdc.id,
+			});
+
+			const held = await apiRequest(
+				"POST",
+				`/payment_receipts/${receiptId}/resolve`,
+				{
+					idempotencyKey: "late-claim-resolve",
+					body: {
+						actor: "ops-wanjiku",
+						action: "apply_to_attempt",
+						payment_attempt: attempt.id,
+						note: "Large transfer matched before any buyer report",
+					},
+				},
+			);
+			expect(held.status).toBe(202);
+			const pending = operatorApprovalResponseSchema.parse(held.json);
+			expect(pending.reasons).toEqual(["high_value"]);
+
+			await kit.pool.query(
+				"update payment_attempts set hint_reference = $1 where id = $2",
+				[txHash, stripPrefix(attempt.id)],
+			);
+			await kit.pool.query(
+				"update operator_approvals set requested_at = requested_at - interval '25 hours', self_approve_after = self_approve_after - interval '25 hours' where id = $1",
+				[stripPrefix(pending.id)],
+			);
+			const selfApproval = await apiRequest(
+				"POST",
+				`/operator_approvals/${pending.id}/approve`,
+				{ body: { actor: "ops-wanjiku" } },
+			);
+			expect(selfApproval.status).toBe(409);
+			expect(errorBodySchema.parse(selfApproval.json).error.code).toBe(
+				"OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED",
+			);
+			const untouched = paymentReceiptResponseSchema.parse(
+				(await apiRequest("GET", `/payment_receipts/${receiptId}`)).json,
+			);
+			expect(untouched.status).toBe("unmatched");
 		});
 
 		test("a USD 1,000 resolution answers 202, moves nothing, and a second operator's approval applies it", async () => {

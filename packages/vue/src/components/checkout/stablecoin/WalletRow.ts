@@ -54,6 +54,7 @@ export const WalletRow = defineComponent({
 		icon: { type: String as PropType<string | null>, default: null },
 		logo: { type: Object as PropType<NetworkLogo | null>, default: null },
 		detail: { type: String, default: undefined },
+		detailWarning: { type: Boolean, default: false },
 		accessibleName: { type: String, required: true },
 		href: { type: String, default: undefined },
 		onSelect: {
@@ -106,7 +107,10 @@ export const WalletRow = defineComponent({
 					props.detail
 						? h(
 								"span",
-								{ class: "senly-checkout__wallet-row-detail" },
+								{
+									class: "senly-checkout__wallet-row-detail",
+									"data-tone": props.detailWarning ? "warning" : undefined,
+								},
 								props.detail,
 							)
 						: null,

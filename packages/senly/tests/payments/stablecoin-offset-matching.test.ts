@@ -39,7 +39,9 @@ import {
 	transferReceiptKey,
 } from "@/core/payments/contract";
 import { bookDuplicateSuccess } from "@/core/payments/duplicate-success";
+import { paymentReceiptStatusOf } from "@/core/payments/payment-receipt-state";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
+import { isReceiptReviewableStatus } from "@/core/payments/receipt-review";
 import {
 	amountMatchKey,
 	createChainAdapter,
@@ -3265,5 +3267,284 @@ describe("duplicate successes on a paid intent and provider auto-refunds with in
 		);
 		expect(computeRefundableAmount(paidIntent.amount, 0)).toBe(100_000);
 		expect(allocations).toHaveLength(2);
+	});
+});
+
+describe("wrong-token and wrong-network payments", () => {
+	it("records an exact-amount transfer in the wrong token or on the wrong network as a receipt for review and leaves the attempt unpaid", async () => {
+		const ethereum = findEvmNetworkById("ethereum");
+		const base = findEvmNetworkById("base");
+		if (!ethereum || !base) throw new Error("registry networks missing");
+		const usdcOnEthereum = ethereum.assets.find((a) => a.symbol === "USDC")!;
+		const usdtOnEthereum = ethereum.assets.find((a) => a.symbol === "USDT")!;
+		const usdcOnBase = base.assets.find((a) => a.symbol === "USDC")!;
+		const receivingAccount = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8";
+		const exactAmount = 7_750_123n;
+		const blockTime = new Date(T0.getTime() + 60_000);
+		const blockId = `0x${"bb".repeat(32)}`;
+		const transferOf = (
+			network: string,
+			assetId: string,
+			fill: string,
+		): ObservedTransfer => ({
+			network,
+			assetId,
+			txId: `0x${fill.repeat(32)}`,
+			eventIndex: 0,
+			from: "0x1111111111111111111111111111111111111111",
+			to: receivingAccount,
+			amount: exactAmount,
+			references: [],
+			blockRef: 20n,
+			blockId,
+			blockTime,
+		});
+		const wrongToken = transferOf("ethereum", usdtOnEthereum.id, "a1");
+		const wrongNetwork = transferOf("base", usdcOnBase.id, "a2");
+		const onChain = [wrongToken, wrongNetwork];
+
+		const adapter = createChainAdapter({
+			id: EVM_PROVIDER_ID,
+			family: {
+				family: "evm",
+				networks: () => [
+					{ id: "ethereum", sources: 1 },
+					{ id: "base", sources: 1 },
+				],
+				canonicalAddress: (_n, v) => v.toLowerCase(),
+				addressBody: (_n, v) => v,
+				destinationProblem: () => null,
+				canonicalTransaction: (_n, v) => v.toLowerCase(),
+				simulatedAccount: () => receivingAccount,
+				describePayment: (p) => ({
+					type: "send_transfer",
+					network: p.network,
+					assetId: p.asset,
+					recipient: p.recipient,
+					amount: p.amount,
+					paymentUri: null,
+					reference: p.reference ?? null,
+				}),
+				finalHead: async () => ({
+					position: "20",
+					height: 20n,
+					blockId,
+					blockTime,
+				}),
+				scan: async ({ network, asset }) => ({
+					transfers: onChain.filter(
+						(t) => t.network === network && t.assetId === asset,
+					),
+					upToBlockId: blockId,
+					next: "20",
+					nextHeight: 20n,
+					nextTime: blockTime,
+				}),
+				lookup: async () => ({ status: "final", transfers: [] }),
+				check: async () => [],
+			},
+			networks: [
+				{
+					network: ethereum,
+					receivingAccount,
+					assets: ethereum.assets,
+					sources: 1,
+				},
+				{
+					network: base,
+					receivingAccount,
+					assets: base.assets,
+					sources: 1,
+				},
+			],
+		});
+
+		const heldKey: PaymentAttemptMatchKeyRecord = {
+			id: "pamk_w1",
+			attempt_id: "pat_w1",
+			provider: EVM_PROVIDER_ID,
+			network: "ethereum",
+			match_key: amountMatchKey({
+				recipient: receivingAccount,
+				assetId: usdcOnEthereum.id,
+				amount: exactAmount,
+			}),
+			group_id: "prg_w1",
+			offset: 123n,
+			active: true,
+			reserved: true,
+			released_at: null,
+			quarantine_until: null,
+			created_at: T0,
+			updated_at: T0,
+		};
+		const attemptRecord = partialFake<PaymentAttemptRecord>({
+			id: "pat_w1",
+			payment_intent_id: "pi_w1",
+			provider: EVM_PROVIDER_ID,
+			network: "ethereum",
+			account: receivingAccount,
+			flow: "PAYER_TRANSFER",
+			status: "STARTED",
+			reference: "pi_w1",
+			amount: 775,
+			currency: Currency.USD,
+			asset_id: usdcOnEthereum.id,
+			asset_amount: exactAmount,
+			asset_offset: 123n,
+			asset_amount_received: 0n,
+			raw: {},
+			created_at: T0,
+			expires_at: new Date(T0.getTime() + 900_000),
+			watch_until: new Date(T0.getTime() + 1_500_000),
+		});
+		const attemptWrites = vi.fn();
+		const intentWrites = vi.fn();
+		const receipts = new Map<string, PaymentReceiptRecord>();
+		const cursors = new Map(
+			["ethereum", "base"].map((stream) => [
+				stream,
+				createCursorStore({
+					provider: EVM_PROVIDER_ID,
+					network: stream,
+					account: receivingAccount,
+					stream,
+					order: 19n,
+					updatedAt: T0,
+				}),
+			]),
+		);
+
+		const internalAdapter = partialFake<InternalAdapter>({
+			findPaymentAttempt: async (id) =>
+				id === attemptRecord.id ? attemptRecord : null,
+			findPaymentIntentById: async (id) =>
+				id === "pi_w1"
+					? partialFake<PaymentIntentResponse>({
+							id: "pi_w1",
+							status: PaymentIntentStatus.PROCESSING,
+							amount: 775,
+							currency: Currency.USD,
+							test_clock_id: null,
+						})
+					: null,
+			findProviderWatchCursor: async (key) =>
+				cursors.get(key.stream)!.findProviderWatchCursor(),
+			advanceProviderWatchCursor: async (key, next) =>
+				cursors.get(key.stream)!.advanceProviderWatchCursor(key, next),
+			failProviderWatchCursor: async (key, fallback) =>
+				cursors.get(key.stream)!.failProviderWatchCursor(key, fallback),
+			findPaymentReceiptsByReference: async () => [],
+			updatePaymentAttemptStatusIfCurrent: async () => {
+				attemptWrites();
+				return null;
+			},
+			updatePaymentIntentStatusIfCurrent: async () => {
+				intentWrites();
+				return null;
+			},
+			findHeldPaymentAttemptMatchKey: async (provider, network, key) =>
+				heldKey.provider === provider &&
+				heldKey.network === network &&
+				heldKey.match_key === key
+					? heldKey
+					: null,
+			findProviderEventRecord: async () => null,
+			createProviderEventRecord: async () => partialFake({ id: "per_1" }),
+			createProviderCallback: async () => partialFake({ id: "cb_1" }),
+			updateProviderCallback: async () => true,
+			findPaymentReceiptByProviderTransactionId: async (provider, txId) =>
+				[...receipts.values()].find(
+					(r) => r.provider === provider && r.provider_transaction_id === txId,
+				) ?? null,
+			createPaymentReceipt: async (data) => {
+				const rec = partialFake<PaymentReceiptRecord>({
+					id: `rcpt_${receipts.size + 1}`,
+					provider: data.provider,
+					network: data.network,
+					asset_id: data.asset_id,
+					asset_amount: data.asset_amount,
+					provider_transaction_id: data.provider_transaction_id,
+					payment_reference: data.payment_reference,
+					amount: data.amount,
+					status:
+						data.status ??
+						paymentReceiptStatusOf({
+							matched_invoice_id: data.matched_invoice_id ?? null,
+							payment_intent_id: data.payment_intent_id ?? null,
+							raw_payload: data.raw_payload,
+						}),
+					payment_intent_id: null,
+					matched_invoice_id: null,
+					review_reason: data.review_reason ?? null,
+					raw_payload: data.raw_payload,
+				});
+				receipts.set(rec.id, rec);
+				return rec;
+			},
+			updatePaymentReceipt: async (id, patch) => {
+				const next = applyReceiptPatch(receipts.get(id)!, patch);
+				receipts.set(id, next);
+				return next;
+			},
+		});
+		const dbAdapter: DBAdapter = partialFake<DBAdapter>({
+			transaction: async (fn) => fn(dbAdapter),
+		});
+		const context = partialFake<PaymentContext>({
+			paymentRegistry: new ProviderRegistry().register(adapter),
+			internalAdapter,
+			adapter: dbAdapter,
+			logger: silentLogger,
+		});
+
+		await runWithClock(fixedClock(blockTime), async () => {
+			for (const stream of ["ethereum", "base"]) {
+				const observed = await handleObserve(
+					{ provider: EVM_PROVIDER_ID, stream, network: stream },
+					{
+						context,
+						adapter: dbAdapter,
+						internalAdapter,
+						apiVersion: "2026-11-26",
+					},
+				);
+				expect(observed).toMatchObject({
+					status: "advanced",
+					summary: { recovered: 0, unmatched: 1 },
+				});
+			}
+		});
+
+		const stored = [...receipts.values()];
+		expect(
+			stored.map((r) => ({
+				network: r.network,
+				asset_id: r.asset_id,
+				asset_amount: r.asset_amount,
+				payment_intent_id: r.payment_intent_id,
+				status: r.status,
+			})),
+		).toEqual([
+			{
+				network: "ethereum",
+				asset_id: usdtOnEthereum.id,
+				asset_amount: exactAmount.toString(),
+				payment_intent_id: null,
+				status: "UNMATCHED",
+			},
+			{
+				network: "base",
+				asset_id: usdcOnBase.id,
+				asset_amount: exactAmount.toString(),
+				payment_intent_id: null,
+				status: "UNMATCHED",
+			},
+		]);
+		expect(stored.every((r) => isReceiptReviewableStatus(r.status))).toBe(true);
+		expect(attemptRecord.status).toBe("STARTED");
+		expect(attemptRecord.asset_amount_received).toBe(0n);
+		expect(attemptWrites).not.toHaveBeenCalled();
+		expect(intentWrites).not.toHaveBeenCalled();
 	});
 });

@@ -14,6 +14,7 @@
 		icon: string | null;
 		logo?: NetworkLogo | null;
 		detail?: string;
+		detailWarning?: boolean;
 		accessibleName: string;
 		href?: string;
 		onSelect?: (iconRect: IconRect | null) => void;
@@ -25,6 +26,7 @@
 		icon,
 		logo,
 		detail,
+		detailWarning = false,
 		accessibleName,
 		href,
 		onSelect,
@@ -68,7 +70,10 @@
 
 {#snippet content()}<span class="senly-checkout__wallet-row-text"
 		><span class="senly-checkout__wallet-row-name">{name}</span
-		>{#if detail}<span class="senly-checkout__wallet-row-detail">{detail}</span>{/if}</span
+		>{#if detail}<span
+				class="senly-checkout__wallet-row-detail"
+				data-tone={detailWarning ? "warning" : undefined}>{detail}</span
+			>{/if}</span
 	><WalletIcon {icon} {name} {logo} />{/snippet}
 
 {#if href !== undefined && !disabled}<a

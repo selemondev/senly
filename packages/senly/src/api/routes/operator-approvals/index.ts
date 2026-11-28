@@ -132,6 +132,7 @@ export const operatorApprovalOpenApiSchema: BetterCallOpenAPISchema = {
 					"override_screening",
 					"confirm_competing_hints",
 					"transfer_predates_attempt",
+					"buyer_claim",
 					"destination_override",
 					"high_value",
 					"screening_review",
@@ -393,7 +394,7 @@ export const approveOperatorApproval = (rateLimiter: RateLimiters) =>
 					summary: "Approve a pending operator approval",
 					tags: ["Operator Approvals"],
 					description:
-						"Approves a pending operator approval and executes its deferred action. A second actor approves immediately (second_actor); the requesting actor may self-approve after 24 hours (timed_self).",
+						"Approves a pending operator approval and executes its deferred action. A second actor approves immediately (second_actor); the requesting actor may self-approve after 24 hours (timed_self), except a receipt resolution a buyer claimed (buyer_claim), which only a second actor can approve.",
 					parameters: [approvalIdParameter],
 					requestBody: {
 						content: {
@@ -447,13 +448,14 @@ export const approveOperatorApproval = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Approval is no longer pending, the requesting actor tried to self-approve before 24 hours, the held receipt resolution can no longer run, or the held refund is no longer waiting for approval",
+								"Approval is no longer pending, the requesting actor tried to self-approve before 24 hours or to self-approve a buyer_claim approval, the held receipt resolution can no longer run, or the held refund is no longer waiting for approval",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"OPERATOR_APPROVAL_NOT_PENDING",
 										"OPERATOR_APPROVAL_SELF_TOO_EARLY",
+										"OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED",
 										"PAYMENT_RECEIPT_NOT_REVIEWABLE",
 										"PAYMENT_ATTEMPT_NOT_APPLICABLE",
 										"INVOICE_NOT_OPEN",

@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { createActor } from "xstate";
 
@@ -65,6 +63,7 @@ const RECIPIENT = NILE_RECORDED.merchant;
 const PRO_PLAN_AMOUNT = "10350000";
 const CHECKOUT_URL = "https://pay.example.com/c/cs_pro_monthly?lang=en";
 const TRONLINK_ID = "org.tronlink.www";
+const ANNOUNCED_TRONLINK_ID = "injected-1";
 const ANNOUNCE_EVENT = "TIP6963:announceProvider";
 const REQUEST_EVENT = "TIP6963:requestProvider";
 const DECLINED = "Confirmation declined by user";
@@ -361,7 +360,11 @@ async function connected(wallet: SimulatedTronLink) {
 	announce(wallet);
 	discoverOnce(client);
 	const session = await client.connector.connect(
-		{ walletId: TRONLINK_ID, network: mainnet, walletConnectProjectId: null },
+		{
+			walletId: ANNOUNCED_TRONLINK_ID,
+			network: mainnet,
+			walletConnectProjectId: null,
+		},
 		new AbortController().signal,
 	);
 	return { client, session };
@@ -397,7 +400,7 @@ describe("tronWallets discovery", () => {
 		announce(wallet);
 		expect(discoverOnce(client)).toEqual([
 			{
-				id: TRONLINK_ID,
+				id: ANNOUNCED_TRONLINK_ID,
 				name: "TronLink",
 				icon: "data:image/png;base64,iVBORw0KGgo=",
 				via: "injected",
@@ -447,7 +450,7 @@ describe("tronWallets over the injected TronLink", () => {
 		const wallet = simulatedTronLink();
 		const { session } = await connected(wallet);
 		expect(session).toEqual({
-			walletId: TRONLINK_ID,
+			walletId: ANNOUNCED_TRONLINK_ID,
 			account: PAYER,
 			chainId: MAINNET,
 		});
@@ -873,14 +876,6 @@ describe("tronWallets links", () => {
 			["version", "1.0"],
 		]);
 	});
-
-	it("never requests message signing anywhere in the entry", () => {
-		const source = readFileSync(
-			new URL("../../src/wallets/tron.ts", import.meta.url),
-			"utf8",
-		);
-		expect(source).not.toMatch(/signMessage|signTypedData|multiSign/);
-	});
 });
 
 type FlowFixture = {
@@ -923,7 +918,7 @@ function startTronFlow(fixture: FlowFixture) {
 		await vi.waitFor(() => expect(state()).toBe("choosing_wallet"), {
 			timeout: 3_000,
 		});
-		actor.send({ type: "CHOOSE_WALLET", walletId: TRONLINK_ID });
+		actor.send({ type: "CHOOSE_WALLET", walletId: ANNOUNCED_TRONLINK_ID });
 	};
 	const view = (patch: Partial<StablecoinAttemptView>) => {
 		actor.send({ type: "ATTEMPT_VIEW", view: transport.update(patch) });

@@ -236,14 +236,17 @@ function transferCalldata(
 		: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args });
 }
 
-function injectedWallet(detail: CustomEvent["detail"]): InjectedWallet | null {
+function injectedWallet(
+	detail: CustomEvent["detail"],
+	id: string,
+): InjectedWallet | null {
 	if (detail === null || detail === undefined) return null;
 	const info: Partial<Eip6963Info> = detail.info ?? {};
 	const provider: Partial<EIP1193Provider> = detail.provider ?? {};
 	if (!info.uuid || !info.name || !provider.request) return null;
 	return {
 		info: {
-			id: info.rdns || info.uuid,
+			id,
 			name: info.name,
 			icon: info.icon ?? null,
 			via: "injected",
@@ -258,7 +261,7 @@ export function evmWallets(
 	options: EvmWalletsOptions = {},
 ): StablecoinFamilyClient {
 	const transport = options.walletConnect ?? null;
-	const announced = new Map<string, InjectedWallet>();
+	const announced = new Map<EIP1193Provider, InjectedWallet>();
 	const discoverers = new Set<() => void>();
 	let listening = false;
 	let fallbackOpen = false;
@@ -305,9 +308,12 @@ export function evmWallets(
 		listening = true;
 		globalThis.addEventListener("eip6963:announceProvider", (event) => {
 			if (!(event instanceof CustomEvent)) return;
-			const wallet = injectedWallet(event.detail);
-			if (wallet === null) return;
-			announced.set(wallet.info.id, wallet);
+			const wallet = injectedWallet(
+				event.detail,
+				`injected-${announced.size + 1}`,
+			);
+			if (wallet === null || announced.has(wallet.provider)) return;
+			announced.set(wallet.provider, wallet);
 			for (const notify of discoverers) notify();
 		});
 	};

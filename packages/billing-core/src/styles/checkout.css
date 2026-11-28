@@ -2421,6 +2421,11 @@
 	line-height: var(--senly-leading-sm, 1rem);
 }
 
+:where(.senly-checkout__wallet-row-detail[data-tone="warning"]) {
+	color: var(--senly-color-warning-subtle-foreground, #955816);
+	font-weight: 500;
+}
+
 :where(.senly-checkout__wallet-icon) {
 	display: inline-flex;
 	flex-shrink: 0;

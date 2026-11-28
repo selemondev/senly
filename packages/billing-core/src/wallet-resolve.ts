@@ -69,6 +69,19 @@ export function walletIcon(icon: string | null): string | null {
 	return icon !== null && icon.startsWith("data:image/") ? icon : null;
 }
 
+/** Ids of the installed or on-phone wallets whose name another listed wallet also uses. */
+export function walletsSharingName(
+	wallets: readonly WalletInfo[],
+): ReadonlySet<string> {
+	const byName = new Map<string, string[]>();
+	for (const wallet of wallets) {
+		if (wallet.via === "walletconnect") continue;
+		const name = wallet.name.trim().toLowerCase();
+		byName.set(name, [...(byName.get(name) ?? []), wallet.id]);
+	}
+	return new Set([...byName.values()].filter((ids) => ids.length > 1).flat());
+}
+
 const VIA_ORDER: Record<WalletInfo["via"], number> = {
 	injected: 0,
 	mobile_wallet_adapter: 1,

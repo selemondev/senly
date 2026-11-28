@@ -6,9 +6,15 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { runWithTransaction } from "@/core/context";
 import { realClock, runWithClock } from "@/core/context/clock";
 import type { CustomerBalanceApplication } from "@/core/customer-balance";
-import { toUnix } from "@/core/db/utils";
+import { getAdapterOperations } from "@/core/db/hooks";
+import { stripPrefix, toUnix } from "@/core/db/utils";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { validateOperatorActor } from "@/core/payments/operator-actor";
+import {
+	asReceiptReviewSource,
+	findHintingAttempts,
+	registryPayerCanonicalizer,
+} from "@/core/payments/receipt-review";
 import { approveRefundTransfer } from "@/core/payments/recorded-refund";
 import {
 	resolvePaymentReceipt,
@@ -20,6 +26,8 @@ import type {
 	OperatorApprovalRequest,
 	OperatorApprovalResponse,
 	OperatorApprovalResult,
+	PaymentReceiptCandidateAttempt,
+	PaymentReceiptResolutionAction,
 	RefundScreeningResult,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -42,10 +50,35 @@ export const payerMatchesSender = (
 ): PayerMatchesSender =>
 	(claimedPayer ?? "").trim() === "" ? "none" : "claimed";
 
+export const attemptCarriesBuyerClaim = (attempt: {
+	hint_reference: string | null;
+	claimed_payer?: string | null | undefined;
+}): boolean =>
+	(attempt.hint_reference ?? "").trim() !== "" ||
+	payerMatchesSender(attempt.claimed_payer) === "claimed";
+
+export const resolutionCarriesBuyerClaim = async (
+	internalAdapter: InternalAdapter,
+	resolution: {
+		action: PaymentReceiptResolutionAction;
+		paymentAttemptId: string | undefined;
+		hintingAttempts: readonly PaymentReceiptCandidateAttempt[];
+	},
+): Promise<boolean> => {
+	if (resolution.action === "ignore") return false;
+	if (resolution.hintingAttempts.length > 0) return true;
+	if (resolution.paymentAttemptId === undefined) return false;
+	const attempt = await internalAdapter.findPaymentAttempt(
+		stripPrefix(resolution.paymentAttemptId),
+	);
+	return attempt !== null && attemptCarriesBuyerClaim(attempt);
+};
+
 export interface OperatorApprovalCheck {
 	overrideScreening?: boolean;
 	confirmCompetingHints?: boolean;
 	transferPredatesAttempt?: boolean;
+	buyerClaim?: boolean;
 	destinationOverride?: boolean;
 	screening?: RefundScreeningResult | null;
 	assetAmount: bigint | null;
@@ -92,6 +125,7 @@ export const operatorApprovalReasons = (
 	if (check.transferPredatesAttempt === true) {
 		reasons.push("transfer_predates_attempt");
 	}
+	if (check.buyerClaim === true) reasons.push("buyer_claim");
 	if (check.destinationOverride === true) reasons.push("destination_override");
 	if (
 		check.assetAmount !== null &&
@@ -456,12 +490,47 @@ const lockPendingApproval = async (
 	return locked;
 };
 
+const heldResolutionCarriesBuyerClaim = async (
+	context: OperatorExecutionContext,
+	approval: OperatorApprovalRecord,
+): Promise<boolean> => {
+	if (approval.reasons.includes("buyer_claim")) return true;
+	if (
+		approval.action !== "payment_receipt.resolve" ||
+		approval.payload.action === "ignore"
+	) {
+		return false;
+	}
+	const receiptRow = await getAdapterOperations(context.adapter).findOne(
+		"payment_receipts",
+		[{ field: "id", value: stripPrefix(approval.object_id) }],
+	);
+	if (receiptRow === null) return false;
+	return resolutionCarriesBuyerClaim(context.internalAdapter, {
+		action: approval.payload.action,
+		paymentAttemptId: approval.payload.payment_attempt,
+		hintingAttempts: await findHintingAttempts(
+			context.adapter,
+			asReceiptReviewSource(receiptRow),
+			registryPayerCanonicalizer(context.paymentRegistry),
+		),
+	});
+};
+
 const approvalKindFor = (
 	approval: OperatorApprovalRecord,
 	actor: string,
 	decidedAt: Date,
+	buyerClaim: boolean,
 ): OperatorApprovalKind => {
 	if (actor !== approval.requested_by) return "second_actor";
+	if (buyerClaim) {
+		throw new ApiError(
+			`The requesting actor '${actor}' cannot approve this request because a buyer claimed the transaction; another operator must approve it.`,
+			"OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED",
+			409,
+		);
+	}
 	if (decidedAt.getTime() >= approval.self_approve_after.getTime()) {
 		return "timed_self";
 	}
@@ -515,7 +584,13 @@ export const approveOperatorApproval = async (
 				input.approvalId,
 			);
 			const decidedAt = realClock.now();
-			const approvalKind = approvalKindFor(locked, actor, decidedAt);
+			const approvalKind = approvalKindFor(
+				locked,
+				actor,
+				decidedAt,
+				actor === locked.requested_by &&
+					(await heldResolutionCarriesBuyerClaim(context, locked)),
+			);
 			const executed = await executeOperatorAction(
 				context,
 				locked,

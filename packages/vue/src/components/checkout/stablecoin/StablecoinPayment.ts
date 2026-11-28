@@ -28,6 +28,7 @@ import {
 	walletFlowMachine,
 	walletFlowState,
 	walletFlowStep,
+	walletsSharingName,
 } from "@senly/billing-core";
 import type { PropType, VNode, VNodeChild } from "vue";
 import {
@@ -571,6 +572,7 @@ export default defineComponent({
 				: null;
 			const ownIcon = walletConnecting ? null : (wallet?.icon ?? null);
 
+			const sharedNames = walletsSharingName(context.wallets);
 			const walletRow = (entry: WalletInfo, phone: boolean) => {
 				const onSelect = (rect: IconRect | null) => {
 					chosenIcon = rect;
@@ -587,14 +589,23 @@ export default defineComponent({
 						onSelect,
 					});
 				const injected = entry.via === "injected";
+				const shared = sharedNames.has(entry.id);
+				const accessibleName = fill(
+					injected ? C.installedWalletName : C.phoneWalletName,
+					{ wallet: entry.name },
+				);
 				return h(WalletRow, {
 					key: entry.id,
 					name: entry.name,
-					detail: injected ? C.installedLabel : C.onThisPhoneLabel,
-					accessibleName: fill(
-						injected ? C.installedWalletName : C.phoneWalletName,
-						{ wallet: entry.name },
-					),
+					detail: shared
+						? C.sharedNameLabel
+						: injected
+							? C.installedLabel
+							: C.onThisPhoneLabel,
+					detailWarning: shared,
+					accessibleName: shared
+						? fill(C.sharedNameWalletName, { wallet: accessibleName })
+						: accessibleName,
 					icon: entry.icon,
 					onSelect,
 				});

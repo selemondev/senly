@@ -3395,6 +3395,11 @@ const attemptRawSchema = z
 	})
 	.passthrough();
 
+const sendTransferActionSchema = z.object({
+	type: z.literal("send_transfer"),
+	recipient: z.string().min(1),
+});
+
 const isoFromUnknownTime = (
 	value: number | string | null | undefined,
 ): string | null => {
@@ -3486,6 +3491,9 @@ const toPaymentAttemptSummary = (
 						display: row.payer_identifier,
 					}
 				: null,
+		receivingAddress:
+			sendTransferActionSchema.safeParse(row.next_action).data?.recipient ??
+			null,
 		payerMatchesSender,
 		disputeFacts,
 		transactionHash,
