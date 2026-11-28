@@ -100,7 +100,7 @@ describe("ledger entry source filters", () => {
 
 		expect(list.data).toHaveLength(2);
 		expect(list.data.map((entry) => entry.account).sort()).toEqual([
-			"MPESA_CLEARING",
+			"PROVIDER_CLEARING",
 			"REVENUE",
 		]);
 		expect(
