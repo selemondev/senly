@@ -219,6 +219,8 @@ import type {
 	ProvidersReportView,
 	ReceiptCreditInput,
 	ReceiptDetail,
+	ReceiptReassignCreditInput,
+	ReceiptResolveInput,
 	RefundAttachTransactionInput,
 	RefundCreateInput,
 	RefundDetail,
@@ -372,6 +374,16 @@ export type DomainClient = {
 	creditReceipt(
 		id: string,
 		input: ReceiptCreditInput,
+		signal?: AbortSignal,
+	): Promise<ReceiptDetail>;
+	resolveReceipt(
+		id: string,
+		input: ReceiptResolveInput,
+		signal?: AbortSignal,
+	): Promise<ReceiptDetail>;
+	reassignReceiptCredit(
+		id: string,
+		input: ReceiptReassignCreditInput,
 		signal?: AbortSignal,
 	): Promise<ReceiptDetail>;
 	listPaymentMethods(
@@ -1013,6 +1025,20 @@ export const createDomainClient = (
 		creditReceipt: (id, input, signal) =>
 			request(
 				`${DOMAIN_LANE_BASE}/receipts/${encodeURIComponent(id)}/credit`,
+				receiptDetailSchema,
+				signal,
+				{ method: "POST", body: input },
+			),
+		resolveReceipt: (id, input, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/receipts/${encodeURIComponent(id)}/resolve`,
+				receiptDetailSchema,
+				signal,
+				{ method: "POST", body: input },
+			),
+		reassignReceiptCredit: (id, input, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/receipts/${encodeURIComponent(id)}/reassign_credit`,
 				receiptDetailSchema,
 				signal,
 				{ method: "POST", body: input },

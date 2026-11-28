@@ -257,6 +257,8 @@ import {
 import {
 	creditPaymentReceipt,
 	listPaymentReceipts,
+	reassignPaymentReceiptCredit,
+	resolvePaymentReceipt,
 	retrievePaymentReceipt,
 } from "./routes/payment-receipts";
 import {
@@ -813,6 +815,8 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			list: listPaymentReceipts(rateLimiters),
 			retrieve: retrievePaymentReceipt(rateLimiters),
 			credit: creditPaymentReceipt(rateLimiters),
+			resolve: resolvePaymentReceipt(rateLimiters),
+			reassignCredit: reassignPaymentReceiptCredit(rateLimiters),
 		},
 		operatorApprovals: {
 			list: listOperatorApprovals(rateLimiters),

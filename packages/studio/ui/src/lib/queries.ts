@@ -122,6 +122,8 @@ import type {
 	ProvidersReportView,
 	ReceiptCreditInput,
 	ReceiptDetail,
+	ReceiptReassignCreditInput,
+	ReceiptResolveInput,
 	RefundAttachTransactionInput,
 	RefundCreateInput,
 	RefundDetail,
@@ -792,6 +794,31 @@ export const useCreditReceipt = (
 		client,
 		surface,
 		(input: ReceiptCreditInput) => client.creditReceipt(id, input),
+		isStaleReceiptCredit,
+	);
+
+export const useResolveReceipt = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<ReceiptDetail, Error, ReceiptResolveInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: ReceiptResolveInput) => client.resolveReceipt(id, input),
+		isStaleReceiptCredit,
+	);
+
+export const useReassignReceiptCredit = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<ReceiptDetail, Error, ReceiptReassignCreditInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: ReceiptReassignCreditInput) =>
+			client.reassignReceiptCredit(id, input),
 		isStaleReceiptCredit,
 	);
 

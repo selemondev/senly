@@ -1,8 +1,11 @@
+import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
+import type { ReceiptCandidateAttempt } from "../../../../src/lanes/domain/contract";
+import { IdCell } from "../../components/cells";
 import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGrid } from "../../components/detail-fields";
 import {
@@ -24,6 +27,7 @@ import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
+import { StatusBadge } from "../../components/status-badge";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import {
@@ -39,8 +43,9 @@ import {
 import { useReceipt } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
-import { ReceiptCreditCard } from "./credit";
+import { PAYER_CLAIM_TEXT } from "../payment-intents/lifecycle";
 import { ReceiptMatchBadge } from "./list";
+import { ReceiptReassignCard, ReceiptResolveCard } from "./resolve";
 import { initialReceiptsSearch, RECEIPT_MATCH_REASON_LABELS } from "./search";
 
 import "./receipts.css";
@@ -79,12 +84,141 @@ const formatBalance = (raw: string, currency: string): string => {
 	}
 };
 
+const CandidateAttemptRow = ({
+	candidate,
+	selectable,
+	selected,
+	onSelect,
+}: {
+	candidate: ReceiptCandidateAttempt;
+	selectable: boolean;
+	selected: boolean;
+	onSelect: () => void;
+}): ReactElement => {
+	const shortfallText =
+		candidate.shortfallDisplay === null
+			? null
+			: `Short by ${candidate.shortfallDisplay} ${candidate.assetSymbol}`;
+
+	return (
+		<div
+			className="receipt-candidate"
+			data-testid={`receipt-candidate-${candidate.attemptId}`}
+		>
+			<div className="receipt-candidate__head">
+				<div className="receipt-candidate__ids">
+					<RecordLink
+						link={{
+							to: "/payment-intents/$id",
+							params: { id: candidate.paymentIntentId },
+						}}
+						id={candidate.paymentIntentId}
+					/>
+					<span className="domain-note" translate="no">
+						{candidate.attemptId}
+					</span>
+					<StatusBadge tone="neutral">
+						{sentenceCase(candidate.status)}
+					</StatusBadge>
+					{shortfallText === null ? null : (
+						<span
+							className="domain-note"
+							data-testid={`receipt-shortfall-${candidate.attemptId}`}
+						>
+							{shortfallText}
+						</span>
+					)}
+				</div>
+				{selectable ? (
+					<Button
+						size="xs"
+						variant={selected ? "secondary" : "outline"}
+						onClick={onSelect}
+					>
+						{selected ? "Selected" : "Select"}
+					</Button>
+				) : null}
+			</div>
+			<FieldGrid>
+				<Field
+					label="Amount"
+					value={formatMoney(candidate.amount, candidate.currency)}
+				/>
+				<Field
+					label="Customer"
+					hideWhenNull
+					value={
+						candidate.customerId === null ? null : (
+							<Link
+								className="domain-field__link"
+								to="/customers/$id"
+								params={{ id: candidate.customerId }}
+							>
+								{candidate.customerName ?? shortId(candidate.customerId)}
+							</Link>
+						)
+					}
+				/>
+				<Field
+					label="Invoice"
+					hideWhenNull
+					value={
+						candidate.invoiceId === null ? null : (
+							<RecordLink
+								link={{
+									to: "/invoices/$id",
+									params: { id: candidate.invoiceId },
+								}}
+								id={candidate.invoiceId}
+								label={candidate.invoiceNumber}
+							/>
+						)
+					}
+				/>
+				<Field
+					label="Hint reference"
+					mono
+					hideWhenNull
+					value={candidate.hintReference}
+				/>
+				<Field
+					label="Payer claim"
+					value={
+						candidate.payerMatchesSender === "claimed" ? (
+							<span
+								className="domain-note"
+								data-testid={`receipt-payer-claim-${candidate.attemptId}`}
+							>
+								{PAYER_CLAIM_TEXT}
+							</span>
+						) : (
+							"None"
+						)
+					}
+				/>
+				<Field
+					label="Attempt created"
+					value={
+						<time
+							dateTime={candidate.createdAt}
+							title={listTimeTitle(candidate.createdAt)}
+						>
+							{formatDateTime(candidate.createdAt)}
+						</time>
+					}
+				/>
+			</FieldGrid>
+		</div>
+	);
+};
+
 export const ReceiptDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
 	const detail = useReceipt(client, id);
 	const { handshake } = useConnection();
 	const heading = useRef<HTMLHeadingElement>(null);
+	const [selectedAttemptId, setSelectedAttemptId] = useState("");
 	useOpenInDatabaseAction({
 		table: TABLE,
 		id,
@@ -111,11 +245,33 @@ export const ReceiptDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { receipt, rawPayload } = detail.data;
+	const {
+		receipt,
+		hintingAttempts,
+		suggestedMatches,
+		resolution,
+		canReassignCredit,
+		unresolvedOver7Days,
+		rawPayload,
+	} = detail.data;
 	const amount = formatMoney(receipt.amount, receipt.currency);
 	const { customerId, invoiceId, paymentIntentId, transactionId, callbackId } =
 		receipt;
-	const open = receipt.match === "unmatched" || receipt.match === "unverified";
+	const reviewable =
+		receipt.status === "UNMATCHED" ||
+		receipt.status === "NEEDS_REVIEW" ||
+		receipt.match === "unmatched" ||
+		receipt.match === "needs_review" ||
+		receipt.match === "unverified";
+	const open =
+		reviewable &&
+		receipt.match !== "matched" &&
+		receipt.match !== "credited" &&
+		receipt.match !== "ignored";
+	const fullSender =
+		receipt.payerIdentifier ?? receipt.payer?.display ?? receipt.payerPhone;
+	const hasSuggestedMatches =
+		suggestedMatches.short.length > 0 || suggestedMatches.late.length > 0;
 
 	return (
 		<DetailPage title={amount} section={SECTION}>
@@ -147,6 +303,14 @@ export const ReceiptDetailPage = (): ReactElement => {
 					/>
 				}
 			/>
+
+			{unresolvedOver7Days ? (
+				<AttentionBanner tone="warning" title="Unresolved for more than 7 days">
+					This receipt has remained unresolved for over 7 days. Review the
+					sender, hinting attempts, and suggested matches, then resolve or
+					ignore it.
+				</AttentionBanner>
+			) : null}
 
 			{open ? (
 				<AttentionBanner
@@ -200,6 +364,16 @@ export const ReceiptDetailPage = (): ReactElement => {
 							receipt.reviewReason === null
 								? null
 								: receiptReviewReasonLabel(receipt.reviewReason),
+						hideWhenNull: true,
+					},
+					{
+						label: "Screening result",
+						value:
+							receipt.screening === null
+								? null
+								: receipt.screening.reason === null
+									? sentenceCase(receipt.screening.status)
+									: `${sentenceCase(receipt.screening.status)} · ${receipt.screening.reason}`,
 						hideWhenNull: true,
 					},
 					{
@@ -309,23 +483,27 @@ export const ReceiptDetailPage = (): ReactElement => {
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Payer</h2>
 				<FieldGrid>
-					<Field label={"Name"} value={receipt.payerName} />
+					<Field label="Name" value={receipt.payerName} />
 					<Field
-						label={
-							receipt.payer === null || receipt.payer.type === "phone"
-								? DETAIL_LABELS.phone
-								: "Identifier"
-						}
+						label="Sender"
 						mono
 						value={
-							receipt.payerPhoneMasked &&
-							(receipt.payer === null || receipt.payer.type === "phone") ? (
+							fullSender === "" ? null : receipt.payerPhoneMasked &&
+							  (receipt.payer === null || receipt.payer.type === "phone") ? (
 								<>
-									{receipt.payer?.display ?? receipt.payerPhone}
+									<IdCell
+										value={fullSender}
+										subject="sender"
+										shorten={(sender) => sender}
+									/>
 									<span className="domain-note">Masked</span>
 								</>
 							) : (
-								(receipt.payer?.display ?? receipt.payerPhone)
+								<IdCell
+									value={fullSender}
+									subject="sender"
+									shorten={(sender) => sender}
+								/>
 							)
 						}
 					/>
@@ -353,10 +531,95 @@ export const ReceiptDetailPage = (): ReactElement => {
 				</FieldGrid>
 			</Card>
 
+			{hintingAttempts.length > 0 ? (
+				<Card className="domain-card" data-testid="receipt-hinting-attempts">
+					<h2 className="domain-card__title">
+						{`Hinting attempts (${hintingAttempts.length})`}
+					</h2>
+					{hintingAttempts.length >= 2 ? (
+						<p className="receipt-resolve__irreversible" role="alert">
+							Multiple payment attempts hint at this receipt. A payer claim is
+							never proof of ownership.
+						</p>
+					) : null}
+					<div className="receipt-candidates">
+						{hintingAttempts.map((candidate) => (
+							<CandidateAttemptRow
+								key={candidate.attemptId}
+								candidate={candidate}
+								selectable={open}
+								selected={selectedAttemptId === candidate.attemptId}
+								onSelect={() => setSelectedAttemptId(candidate.attemptId)}
+							/>
+						))}
+					</div>
+				</Card>
+			) : null}
+
+			{hasSuggestedMatches ? (
+				<Card className="domain-card" data-testid="receipt-suggested-matches">
+					<h2 className="domain-card__title">Suggested matches</h2>
+					{suggestedMatches.short.length > 0 ? (
+						<div className="receipt-candidates">
+							<h3 className="receipt-candidates__subhead">Short transfers</h3>
+							{suggestedMatches.short.map((candidate) => (
+								<CandidateAttemptRow
+									key={candidate.attemptId}
+									candidate={candidate}
+									selectable={open}
+									selected={selectedAttemptId === candidate.attemptId}
+									onSelect={() => setSelectedAttemptId(candidate.attemptId)}
+								/>
+							))}
+						</div>
+					) : null}
+					{suggestedMatches.late.length > 0 ? (
+						<div className="receipt-candidates">
+							<h3 className="receipt-candidates__subhead">
+								Late attempts (released within 7 days)
+							</h3>
+							{suggestedMatches.late.map((candidate) => (
+								<CandidateAttemptRow
+									key={candidate.attemptId}
+									candidate={candidate}
+									selectable={open}
+									selected={selectedAttemptId === candidate.attemptId}
+									onSelect={() => setSelectedAttemptId(candidate.attemptId)}
+								/>
+							))}
+						</div>
+					) : null}
+				</Card>
+			) : null}
+
+			{resolution !== null ? (
+				<Card className="domain-card" data-testid="receipt-resolution-summary">
+					<h2 className="domain-card__title">Resolution</h2>
+					<FieldGrid>
+						<Field label="Action" value={sentenceCase(resolution.action)} />
+						<Field label="Actor" mono value={resolution.actor} />
+						<Field label="Note" value={resolution.note} />
+						<Field
+							label="Resolved at"
+							value={
+								<time
+									dateTime={resolution.resolvedAt}
+									title={listTimeTitle(resolution.resolvedAt)}
+								>
+									{formatDateTime(resolution.resolvedAt)}
+								</time>
+							}
+						/>
+					</FieldGrid>
+				</Card>
+			) : null}
+
 			{open ? (
-				<ReceiptCreditCard
+				<ReceiptResolveCard
 					key={receipt.id}
-					receipt={receipt}
+					detail={detail.data}
+					selectedAttemptId={selectedAttemptId}
+					onSelectAttempt={setSelectedAttemptId}
 					readOnly={handshake.readOnly ? READ_ONLY_REASON : null}
 				/>
 			) : (
@@ -411,6 +674,14 @@ export const ReceiptDetailPage = (): ReactElement => {
 					</FieldGrid>
 				</Card>
 			)}
+
+			{canReassignCredit ? (
+				<ReceiptReassignCard
+					key={`${receipt.id}:reassign`}
+					receipt={receipt}
+					readOnly={handshake.readOnly ? READ_ONLY_REASON : null}
+				/>
+			) : null}
 
 			<RawDataCard table={TABLE} id={receipt.id} record={rawPayload} />
 		</DetailPage>

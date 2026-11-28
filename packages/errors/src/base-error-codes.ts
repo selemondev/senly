@@ -147,6 +147,17 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Invalid status transition for this payment intent",
 	NOT_FOUND: "Resource not found",
 	PAYMENT_RECEIPT_NOT_FOUND: "Payment receipt not found",
+	PAYMENT_RECEIPT_NOT_REVIEWABLE:
+		"Payment receipt is not in a reviewable status",
+	PAYMENT_RECEIPT_COMPETING_HINTS:
+		"Multiple payment attempts hint at this receipt; set confirm_competing_hints to true after verifying ownership",
+	PAYMENT_RECEIPT_SCREENING_BLOCKED:
+		"Payment receipt failed screening; set override_screening to true to resolve it",
+	PAYMENT_RECEIPT_PREDATES_ATTEMPT:
+		"Payment receipt occurred before the target payment attempt was created; set transfer_predates_attempt to true to apply it",
+	PAYMENT_ATTEMPT_NOT_FOUND: "Payment attempt not found",
+	PAYMENT_ATTEMPT_NOT_APPLICABLE:
+		"Payment attempt cannot receive this payment receipt in its current state",
 	PAYMENT_RECEIPT_NOT_SETTLED: "Payment receipt is not settled",
 	PAYMENT_RECEIPT_NOT_BALANCE_FUNDED:
 		"Payment receipt is not funded to customer balance",

@@ -188,20 +188,26 @@ A paybill payment arrives with a receipt number, an account reference, the payer
 - A payment whose reference names no invoice stays an unmatched receipt and sends `payment_receipt.unmatched`.
 - An unmatched receipt that later turns out to be an M-PESA prompt payment is linked to that payment intent and sends `payment_receipt.linked`.
 
-| Status       | Meaning                                                                                 |
-| ------------ | --------------------------------------------------------------------------------------- |
-| `matched`    | The receipt paid an invoice in full.                                                    |
-| `credited`   | The receipt's money was credited to a customer; `invoice_id` names the invoice it paid. |
-| `unmatched`  | No invoice or customer is linked.                                                       |
-| `unverified` | Safaricom has not confirmed the payment.                                                |
+| Status         | Meaning                                                                                              |
+| -------------- | ---------------------------------------------------------------------------------------------------- |
+| `matched`      | The receipt paid an invoice in full.                                                                 |
+| `credited`     | The receipt's money was credited to a customer; `invoice_id` names the invoice it paid.              |
+| `unmatched`    | No invoice or customer is linked.                                                                    |
+| `unverified`   | Safaricom has not confirmed the payment.                                                             |
+| `held`         | A short stablecoin transfer is bound to a payment attempt that waits for the rest of the money.      |
+| `needs_review` | A stablecoin transfer needs an operator decision; `review_reason` says why, for example `low_value`. |
+| `ignored`      | An operator resolved the receipt with `ignore`; no invoice or customer receives the money.           |
+| `dropped`      | The network dropped the transfer before it became final.                                             |
 
-| Route                               | Body or query                                                                                                | Returns            |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------ |
-| `GET /payment_receipts`             | `?status=&customer=&created_gt=&created_gte=&created_lt=&created_lte=&limit=&starting_after=&ending_before=` | A list of receipts |
-| `GET /payment_receipts/:id`         |                                                                                                              | The receipt        |
-| `POST /payment_receipts/:id/credit` | `{ customer, apply_to_invoice? }`                                                                            | The receipt        |
+| Route                                        | Body or query                                                                                                                                        | Returns            |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `GET /payment_receipts`                      | `?status=&customer=&review_reason=&created_gt=&created_gte=&created_lt=&created_lte=&limit=&starting_after=&ending_before=`                          | A list of receipts |
+| `GET /payment_receipts/:id`                  |                                                                                                                                                      | The receipt        |
+| `POST /payment_receipts/:id/credit`          | `{ customer, apply_to_invoice? }`                                                                                                                    | The receipt        |
+| `POST /payment_receipts/:id/resolve`         | `{ actor, action, note, payment_attempt?, customer?, apply_to_invoice?, override_screening?, confirm_competing_hints?, transfer_predates_attempt? }` | The receipt        |
+| `POST /payment_receipts/:id/reassign_credit` | `{ actor, note, customer }`                                                                                                                          | The receipt        |
 
-The `created_*` filters bound `created_at` in unix seconds, and `status` takes the four values above.
+The `created_*` filters bound `created_at` in unix seconds, and `status` takes the eight values above.
 
 ```ts title="src/receipts.ts"
 const receipt = await billing.paymentReceipts.credit({
@@ -232,6 +238,36 @@ const receipt = await billing.paymentReceipts.credit({
 - The same request again returns the credited receipt and credits nothing twice.
 - A receipt that already paid an invoice or went to another customer is refused with `PAYMENT_RECEIPT_ALREADY_APPLIED` (409); `context.invoice_id` or `context.customer_id` names where the money went.
 - An unverified receipt is refused with `PAYMENT_RECEIPT_UNVERIFIED` (409). Unverified money is never credited.
+
+### Review and Resolve a Stablecoin Receipt
+
+A stablecoin transfer that matches no payment attempt stays `unmatched` or `needs_review`. `GET /payment_receipts/:id` returns the facts an operator needs to decide where the money goes:
+
+- `hinting_attempts`: payment attempts whose reference or payer points at this transfer. A payer claim reads `payer_matches_sender: "claimed"`; a claim is never proof of a match.
+- `suggested_matches.late`: attempts released within the last 7 days. `suggested_matches.short`: attempts the transfer pays short by at most USD 50. Each list holds at most 5 attempts.
+- `screening`: the screening result for the sender's address.
+
+```ts title="src/receipts.ts"
+const receipt = await billing.paymentReceipts.resolve(
+	{
+		id: "rcpt_01923f3a-7c2e-7000-8000-000000000061",
+		actor: "ops@example.com",
+		action: "apply_to_attempt",
+		payment_attempt: "pat_01923f3a-7c2e-7000-8000-000000000090",
+		note: "Exchange deducted its fee; customer confirmed by email.",
+	},
+	{ idempotencyKey: "resolve-rcpt-0061" },
+);
+```
+
+- `action` is `apply_to_attempt`, `credit_customer` or `ignore`. `apply_to_attempt` needs `payment_attempt`, and `credit_customer` needs `customer`.
+- `actor` names the operator, 3 to 64 characters, and never starts with `studio:`. `note` is required and is kept in the audit log.
+- The `Idempotency-Key` header is required. The same key and body return the first response with no second effect.
+- A transfer that pays an attempt in full settles it. A short transfer makes the receipt `held` and reserves the remainder on the attempt; `remainder` on the receipt names the amount still due.
+- Only an `unmatched` or `needs_review` receipt can be resolved; any other receipt, including one a concurrent request resolved first, is refused with `PAYMENT_RECEIPT_NOT_REVIEWABLE` (409). A resolution cannot be undone.
+- A receipt with two or more hinting attempts is refused with `PAYMENT_RECEIPT_COMPETING_HINTS` (409) unless `confirm_competing_hints` is `true`. A blocked screening result needs `override_screening: true`, and a transfer older than the attempt needs `transfer_predates_attempt: true`.
+
+`POST /payment_receipts/:id/reassign_credit` moves a balance credit from a settled receipt to another customer. It writes a correction refund for the first customer and new `payment_receipt_allocations` rows for the second, so inflow reconciliation still reports no difference for the receipt. The same customer is refused with `PAYMENT_RECEIPT_SAME_CUSTOMER` (400).
 
 A refund of a credited paybill payment takes the money from the customer's balance. When the balance has already been spent, the refund is refused with `CUSTOMER_BALANCE_INSUFFICIENT`. A failed refund keeps the money out of the balance: `POST /refunds/:id/process` retries it, and `POST /refunds/:id/cancel` returns the amount with a `REFUND_RETURNED` transaction. When the reversal request reached M-PESA, both answer `REFUND_REVERSAL_UNCONFIRMED` (409) until M-PESA confirms the failure, and each refusal queues that check. A canceled refund that M-PESA pays out later takes the returned amount back with a `REFUND_RECLAIMED` transaction, up to the balance left.
 

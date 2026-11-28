@@ -47,6 +47,10 @@ import {
 	receiptPayerPhoneDisplay,
 } from "@/core/payments/receipt-payer-phone";
 import {
+	extractReceiptResolution,
+	extractReceiptScreening,
+} from "@/core/payments/receipt-review";
+import {
 	ownStkCallbackReceipts,
 	stkAccountReference,
 	stkReceiptNumber,
@@ -94,6 +98,12 @@ type ReceiptFields = Pick<
 	| "matched_invoice_id"
 	| "payment_intent_id"
 > & {
+	status?: PaymentReceiptRecord["status"];
+	currency?: string;
+	asset_id?: string;
+	asset_amount?: string;
+	review_reason?: string | null;
+	raw?: unknown;
 	raw_payload: unknown;
 	created_at: number | Date;
 	occurred_at?: number | Date;
@@ -302,13 +312,18 @@ export const findStkPaymentIntentForReceipt = async (
 export const paymentReceiptStatus = (
 	receipt: Pick<
 		ReceiptFields,
-		"matched_invoice_id" | "payment_intent_id" | "raw_payload"
+		"matched_invoice_id" | "payment_intent_id" | "raw_payload" | "status"
 	>,
 	links: Pick<ReceiptLinks, "fundsBalance">,
 ): PaymentReceiptStatus => {
 	if (receipt.payment_intent_id && links.fundsBalance) return "credited";
 	if (receipt.matched_invoice_id || receipt.payment_intent_id) return "matched";
-	return isUnverifiedPaymentReceipt(receipt) ? "unverified" : "unmatched";
+	if (isUnverifiedPaymentReceipt(receipt)) return "unverified";
+	if (receipt.status === "HELD") return "held";
+	if (receipt.status === "IGNORED") return "ignored";
+	if (receipt.status === "DROPPED") return "dropped";
+	if (receipt.status === "NEEDS_REVIEW") return "needs_review";
+	return "unmatched";
 };
 
 const payerName = (receipt: ReceiptFields): string | null => {
@@ -352,7 +367,16 @@ export const toPaymentReceiptResponse = (
 		toUnixSeconds(receipt.provider_recorded_at) ??
 		createdAt;
 	const settledAt = toUnixSeconds(receipt.settled_at);
-	return {
+	const screening = extractReceiptScreening({
+		review_reason: receipt.review_reason ?? null,
+		raw_payload: receipt.raw_payload,
+		raw: receipt.raw ?? null,
+	});
+	const resolution = extractReceiptResolution({
+		raw_payload: receipt.raw_payload,
+		raw: receipt.raw ?? null,
+	});
+	const response: PaymentReceiptResponse = {
 		id: addPrefix("payment_receipts", receipt.id),
 		object: "payment_receipt",
 		amount: receipt.amount,
@@ -377,6 +401,34 @@ export const toPaymentReceiptResponse = (
 		settled_at: settledAt,
 		created_at: createdAt,
 	};
+	if (receipt.status !== undefined) {
+		response.lifecycle_status = receipt.status;
+	}
+	if (receipt.currency !== undefined) {
+		response.currency = receipt.currency;
+	}
+	if (receipt.network !== undefined) {
+		response.network = receipt.network;
+	}
+	if (receipt.asset_id !== undefined) {
+		response.asset_id = receipt.asset_id;
+	}
+	if (receipt.asset_amount !== undefined) {
+		response.asset_amount = String(receipt.asset_amount);
+	}
+	if (receipt.payer_identifier !== undefined) {
+		response.payer_identifier = receipt.payer_identifier;
+	}
+	if (receipt.review_reason !== undefined) {
+		response.review_reason = receipt.review_reason;
+	}
+	if (screening !== null) {
+		response.screening = screening;
+	}
+	if (resolution !== null) {
+		response.resolution = resolution;
+	}
+	return response;
 };
 
 const resolveReceiptLinks = async (
@@ -477,6 +529,14 @@ const receiptStatusFilters = (
 				{ field: "matched_invoice_id", value: null },
 				{ field: "payment_intent_id", value: null },
 			];
+		case "held":
+			return [{ field: "status", value: "HELD" }];
+		case "needs_review":
+			return [{ field: "status", value: "NEEDS_REVIEW" }];
+		case "ignored":
+			return [{ field: "status", value: "IGNORED" }];
+		case "dropped":
+			return [{ field: "status", value: "DROPPED" }];
 		case "credited":
 			return [{ field: "payment_intent_id", value: null, operator: "ne" }];
 		case "matched":
@@ -527,6 +587,9 @@ export const listPaymentReceipts = async (
 	const empty = { object: "list" as const, data: [], has_more: false };
 	const filters: Where[] = [
 		...receiptStatusFilters(query.status),
+		...(query.review_reason
+			? [{ field: "review_reason", value: query.review_reason }]
+			: []),
 		...createdFilters(query),
 	];
 
