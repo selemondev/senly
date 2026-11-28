@@ -261,11 +261,12 @@ const receipt = await billing.paymentReceipts.resolve(
 ```
 
 - `action` is `apply_to_attempt`, `credit_customer` or `ignore`. `apply_to_attempt` needs `payment_attempt`, and `credit_customer` needs `customer`.
-- `actor` names the operator, 3 to 64 characters, and never starts with `studio:`. `note` is required and is kept in the audit log.
+- `actor` names the operator, 3 to 64 characters, and never starts with `studio:`; any other value is refused with `OPERATOR_ACTOR_INVALID` (400). `note` is required and is kept in the audit log.
 - The `Idempotency-Key` header is required. The same key and body return the first response with no second effect.
 - A transfer that pays an attempt in full settles it. A short transfer makes the receipt `held` and reserves the remainder on the attempt; `remainder` on the receipt names the amount still due.
 - Only an `unmatched` or `needs_review` receipt can be resolved; any other receipt, including one a concurrent request resolved first, is refused with `PAYMENT_RECEIPT_NOT_REVIEWABLE` (409). A resolution cannot be undone.
 - A receipt with two or more hinting attempts is refused with `PAYMENT_RECEIPT_COMPETING_HINTS` (409) unless `confirm_competing_hints` is `true`. A blocked screening result needs `override_screening: true`, and a transfer older than the attempt needs `transfer_predates_attempt: true`.
+- A resolution that sets any of those three flags, or whose asset amount is at or above the asset's `high_value_from`, answers `202` with a pending operator approval. The receipt does not change until another operator calls `POST /operator_approvals/:id/approve`, or the same operator approves it after 24 hours. The checks above then run when the approval is applied.
 
 `POST /payment_receipts/:id/reassign_credit` moves a balance credit from a settled receipt to another customer. It writes a correction refund for the first customer and new `payment_receipt_allocations` rows for the second, so inflow reconciliation still reports no difference for the receipt. The same customer is refused with `PAYMENT_RECEIPT_SAME_CUSTOMER` (400).
 

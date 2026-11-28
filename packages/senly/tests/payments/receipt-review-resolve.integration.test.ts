@@ -23,8 +23,16 @@ import {
 	checkReceiptAllocationInvariants,
 	reconcileInflows,
 } from "@/core/ledger/ledger-reconciliation";
-import { amountMatchKey, EVM_PROVIDER_ID } from "@/core/providers/stablecoins";
-import { paymentReceiptResponseSchema } from "@/core/schemas";
+import {
+	amountMatchKey,
+	createEvmTwin,
+	EVM_PROVIDER_ID,
+	findEvmNetworkById,
+} from "@/core/providers/stablecoins";
+import {
+	operatorApprovalResponseSchema,
+	paymentReceiptResponseSchema,
+} from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { DbPaymentReceipt } from "@/core/types/db/schema/db";
 import type { Metadata } from "@/core/utils/metadata";
@@ -143,7 +151,7 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: createTestPaymentRegistry().register(createEvmTwin()),
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
@@ -542,10 +550,137 @@ describe.skipIf(skip !== null)(
 					},
 				},
 			);
-			expect(confirmed.status).toBe(200);
-			expect(paymentReceiptResponseSchema.parse(confirmed.json).status).toBe(
-				"held",
+			expect(confirmed.status).toBe(202);
+			const pending = operatorApprovalResponseSchema.parse(confirmed.json);
+			expect(pending).toMatchObject({
+				action: "payment_receipt.resolve",
+				status: "pending",
+				reasons: ["confirm_competing_hints"],
+				requested_by: "ops@example.com",
+			});
+			const untouched = await apiRequest(
+				"GET",
+				`/payment_receipts/${receiptId}`,
 			);
+			expect(paymentReceiptResponseSchema.parse(untouched.json).status).toBe(
+				"unmatched",
+			);
+
+			const approved = await apiRequest(
+				"POST",
+				`/operator_approvals/${pending.id}/approve`,
+				{ body: { actor: "ops-second@example.com" } },
+			);
+			expect(approved.status).toBe(200);
+			expect(operatorApprovalResponseSchema.parse(approved.json)).toMatchObject(
+				{
+					status: "approved",
+					approval_kind: "second_actor",
+					result: { object: "payment_receipt", id: receiptId },
+				},
+			);
+			const applied = paymentReceiptResponseSchema.parse(
+				(await apiRequest("GET", `/payment_receipts/${receiptId}`)).json,
+			);
+			expect(applied.status).toBe("held");
+			expect(applied.resolution?.actor).toBe("ops@example.com");
+			expect(applied.resolution?.confirm_competing_hints).toBe(true);
+		});
+
+		test("a USD 1,000 resolution answers 202, moves nothing, and a second operator's approval applies it", async () => {
+			const customer = await createCustomer("high-value");
+			const usdc = findEvmNetworkById("base")?.assets[0];
+			if (usdc === undefined) throw new Error("the registry has no Base USDC");
+			const receipt = await insertReceipt({
+				amount: 100_000,
+				assetId: usdc.id,
+				assetAmount: "1000000000",
+			});
+			const receiptId = addPrefix("payment_receipts", receipt.id);
+			const body: Metadata = {
+				actor: "ops-wanjiku",
+				action: "credit_customer",
+				customer: customer.id,
+				note: "Large transfer matched to the customer's support ticket",
+			};
+			const balance = () =>
+				readCustomerBalance(
+					getAdapterOperations(kit.adapter),
+					customer.id,
+					Currency.USD,
+				);
+			const allocations = () =>
+				getAdapterOperations(kit.adapter).findAll(
+					"payment_receipt_allocations",
+					[{ field: "receipt_id", value: receipt.id }],
+				);
+
+			const held = await apiRequest(
+				"POST",
+				`/payment_receipts/${receiptId}/resolve`,
+				{ idempotencyKey: "high-value-resolve", body },
+			);
+			expect(held.status).toBe(202);
+			const pending = operatorApprovalResponseSchema.parse(held.json);
+			expect(pending).toMatchObject({
+				action: "payment_receipt.resolve",
+				object_type: "payment_receipt",
+				object_id: receiptId,
+				status: "pending",
+				reasons: ["high_value"],
+				requested_by: "ops-wanjiku",
+				amount: 100_000,
+				currency: "USD",
+			});
+
+			const replay = await apiRequest(
+				"POST",
+				`/payment_receipts/${receiptId}/resolve`,
+				{ idempotencyKey: "high-value-resolve", body },
+			);
+			expect(replay.status).toBe(202);
+			expect(replay.json).toEqual(held.json);
+
+			const untouched = paymentReceiptResponseSchema.parse(
+				(await apiRequest("GET", `/payment_receipts/${receiptId}`)).json,
+			);
+			expect(untouched.status).toBe("unmatched");
+			expect(untouched.resolution ?? null).toBeNull();
+			expect(await balance()).toBe(0);
+			expect(await allocations()).toHaveLength(0);
+
+			const selfApproval = await apiRequest(
+				"POST",
+				`/operator_approvals/${pending.id}/approve`,
+				{ body: { actor: "ops-wanjiku" } },
+			);
+			expect(selfApproval.status).toBe(409);
+			expect(errorBodySchema.parse(selfApproval.json).error.code).toBe(
+				"OPERATOR_APPROVAL_SELF_TOO_EARLY",
+			);
+			expect(await balance()).toBe(0);
+
+			const approved = await apiRequest(
+				"POST",
+				`/operator_approvals/${pending.id}/approve`,
+				{ body: { actor: "ops-otieno" } },
+			);
+			expect(approved.status).toBe(200);
+			expect(operatorApprovalResponseSchema.parse(approved.json)).toMatchObject(
+				{
+					status: "approved",
+					approval_kind: "second_actor",
+					decided_by: "ops-otieno",
+					result: { object: "payment_receipt", id: receiptId },
+				},
+			);
+			expect(await balance()).toBe(100_000);
+			expect(await allocations()).toHaveLength(1);
+			const resolved = paymentReceiptResponseSchema.parse(
+				(await apiRequest("GET", `/payment_receipts/${receiptId}`)).json,
+			);
+			expect(resolved.resolution?.actor).toBe("ops-wanjiku");
+			expect(resolved.resolution?.customer_id).toBe(customer.id);
 		});
 
 		test("applying a USD 7.70 transfer to a live USD 7.754213 attempt makes the receipt HELD and reserves the remainder", async () => {
@@ -702,7 +837,7 @@ describe.skipIf(skip !== null)(
 				assetOffset: 4_213n,
 				createdAt: new Date("2026-11-26T10:30:00.000Z"),
 			});
-			const predatesRefused = await apiRequest(
+			const predatesHeld = await apiRequest(
 				"POST",
 				`/payment_receipts/${receiptId}/resolve`,
 				{
@@ -715,6 +850,16 @@ describe.skipIf(skip !== null)(
 						override_screening: true,
 					},
 				},
+			);
+			expect(predatesHeld.status).toBe(202);
+			const predatesApproval = operatorApprovalResponseSchema.parse(
+				predatesHeld.json,
+			);
+			expect(predatesApproval.reasons).toEqual(["override_screening"]);
+			const predatesRefused = await apiRequest(
+				"POST",
+				`/operator_approvals/${predatesApproval.id}/approve`,
+				{ body: { actor: "ops-second@example.com" } },
 			);
 			expect(predatesRefused.status).toBe(409);
 			expect(errorBodySchema.parse(predatesRefused.json).error.code).toBe(

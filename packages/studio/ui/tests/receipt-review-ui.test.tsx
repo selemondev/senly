@@ -318,6 +318,61 @@ describe("receipt review and resolve UI", () => {
 		expect(requests[0]!.body.idempotencyKey.length).toBeGreaterThan(10);
 	});
 
+	it("shows Waiting for a second operator with the approval message when the resolution is held", async () => {
+		const detail = makeDetail();
+		const heldMessage =
+			"Stored as operator approval oap_0199a0a0-0000-7000-8000-000000000099 because it picks one of several hinting attempts. The receipt does not change until another operator approves it, or you approve it yourself after 24 hours.";
+		vi.stubGlobal(
+			"fetch",
+			async () =>
+				new Response(
+					JSON.stringify({
+						code: "operator_approval_pending",
+						message: heldMessage,
+					}),
+					{ status: 409, headers: { "content-type": "application/json" } },
+				),
+		);
+
+		const host = await mount(
+			<ReceiptResolveCard
+				detail={detail}
+				selectedAttemptId={ATTEMPT_A}
+				onSelectAttempt={() => {}}
+				readOnly={null}
+			/>,
+		);
+		const actorInput = host.querySelector<HTMLInputElement>(
+			'input[aria-label="Operator actor"]',
+		);
+		const noteInput = host.querySelector<HTMLInputElement>(
+			'input[aria-label="Audit note"]',
+		);
+		const submit = host.querySelector<HTMLButtonElement>(
+			".receipt-credit__actions button",
+		);
+		if (!actorInput || !noteInput || !submit) {
+			throw new Error("Expected resolve form inputs and submit button");
+		}
+		await setNativeValue(actorInput, "ops@company.example");
+		await setNativeValue(noteInput, "Verified exchange fee deduction");
+		for (const box of host.querySelectorAll<HTMLInputElement>(
+			'input[type="checkbox"]',
+		)) {
+			await act(async () => {
+				box.click();
+			});
+		}
+
+		await act(async () => {
+			submit.click();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+
+		expect(host.textContent).toContain("Waiting for a second operator");
+		expect(host.textContent).toContain(heldMessage);
+	});
+
 	it("renders reassign credit card with required actor and note fields", async () => {
 		vi.stubGlobal(
 			"fetch",

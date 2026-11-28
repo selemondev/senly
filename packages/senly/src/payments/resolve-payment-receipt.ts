@@ -81,6 +81,7 @@ import type {
 	PaymentReceiptResponse,
 } from "@/core/schemas";
 import type {
+	InternalAdapter,
 	PaymentAttemptRecord,
 	PaymentContext,
 } from "@/core/types/context";
@@ -369,6 +370,25 @@ const reserveRemainderForAttempt = async (
 		offset: offset.toString(),
 		match_key: matchKey,
 	};
+};
+
+export const resolveReceiptClockId = async (
+	internalAdapter: InternalAdapter,
+	target: { customerId?: string; paymentAttemptId?: string },
+): Promise<string | null> => {
+	if (target.customerId !== undefined) {
+		const customer = await internalAdapter.findCustomerById(target.customerId);
+		return customer?.test_clock_id ?? null;
+	}
+	if (target.paymentAttemptId === undefined) return null;
+	const attempt = await internalAdapter.findPaymentAttempt(
+		target.paymentAttemptId,
+	);
+	if (!attempt) return null;
+	const intent = await internalAdapter.findPaymentIntentById(
+		attempt.payment_intent_id,
+	);
+	return intent?.test_clock_id ?? null;
 };
 
 export interface ResolvePaymentReceiptInput {

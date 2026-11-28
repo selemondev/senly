@@ -41,14 +41,26 @@ import {
 	describePaymentReceipt,
 	listPaymentReceipts as readPaymentReceipts,
 } from "@/core/payments/credit-payment-receipt";
+import { validateOperatorActor } from "@/core/payments/operator-actor";
+import {
+	assetHighValueFrom,
+	operatorApprovalReasons,
+	operatorWriterOf,
+	requestOperatorApproval,
+} from "@/core/payments/operator-controls";
 import { paymentLineOptionsFor } from "@/core/payments/payment-line";
 import { reassignPaymentReceiptCredit as reassignReceiptCredit } from "@/core/payments/reassign-credit";
 import {
 	asReceiptReviewSource,
+	isReceiptReviewableStatus,
 	readPaymentReceiptReviewContext,
 } from "@/core/payments/receipt-review";
-import { resolvePaymentReceipt as resolveReceipt } from "@/core/payments/resolve-payment-receipt";
+import {
+	resolvePaymentReceipt as resolveReceipt,
+	resolveReceiptClockId,
+} from "@/core/payments/resolve-payment-receipt";
 import type {
+	OperatorApprovalRequest,
 	PaymentReceiptCreditRequest,
 	PaymentReceiptListRequest,
 	PaymentReceiptReassignCreditRequest,
@@ -68,6 +80,7 @@ import type { RateLimiters } from "@/core/types/redis";
 import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
+import { operatorApprovalOpenApiSchema } from "../operator-approvals";
 
 type ReceiptRouteContext = {
 	context: PaymentContext & { requestId?: string };
@@ -979,7 +992,7 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 					summary: "Resolve a payment receipt",
 					tags: ["Payment Receipts"],
 					description:
-						"Resolve an UNMATCHED or NEEDS_REVIEW payment receipt by applying it to an attempt, crediting a customer balance, or ignoring it. Requires an Idempotency-Key header. A retry with the same key and body returns the first response with no second effect.",
+						"Resolve an UNMATCHED or NEEDS_REVIEW payment receipt by applying it to an attempt, crediting a customer balance, or ignoring it. Requires an Idempotency-Key header. A retry with the same key and body returns the first response with no second effect. A resolution that sets override_screening, confirm_competing_hints or transfer_predates_attempt, or whose asset amount is at or above the asset's high_value_from, answers 202 with a pending operator approval and changes nothing until POST /operator_approvals/:id/approve runs it.",
 					parameters: [receiptIdParameter],
 					requestBody: {
 						content: {
@@ -1058,6 +1071,14 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"202": {
+							description:
+								"The resolution sets override_screening, confirm_competing_hints or transfer_predates_attempt, or the receipt's asset amount is at or above the asset's high_value_from, so it is stored as a pending operator approval and the receipt does not change until another operator approves it, or the same operator approves it after 24 hours",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": { schema: operatorApprovalOpenApiSchema },
+							},
+						},
 						"400": {
 							description:
 								"Invalid request body, missing note/actor, or missing/invalid Idempotency-Key",
@@ -1072,6 +1093,7 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"IDEMPOTENCY_KEY_REQUIRED",
 											"IDEMPOTENCY_KEY_TOO_LONG",
+											"OPERATOR_ACTOR_INVALID",
 											"INVOICE_CUSTOMER_MISMATCH",
 										],
 										{ includeParam: true },
@@ -1143,6 +1165,7 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 			let claim: { recordId: string; lockToken: number } | null = null;
 
 			try {
+				const actor = validateOperatorActor(body.actor);
 				const idempotencyKey = readIdempotencyKey(ctx);
 				if (!idempotencyKey) {
 					throw new IdempotencyKeyRequiredError(idempotencyScope);
@@ -1150,7 +1173,7 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 
 				const requestHashes = idempotencyRequestHashes({
 					receipt_id: id,
-					actor: body.actor,
+					actor,
 					action: body.action,
 					note: body.note,
 					payment_attempt: body.payment_attempt ?? null,
@@ -1168,7 +1191,7 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 				});
 
 				if (idempotency.kind === "replay") {
-					// SAFETY: idempotency records for payment_receipt.resolve store serialized PaymentReceiptResponse payloads.
+					// SAFETY: idempotency records for payment_receipt.resolve store a serialized PaymentReceiptResponse (200) or OperatorApprovalResponse (202).
 					return ctx.json(idempotency.response as PaymentReceiptResponse, {
 						status: idempotency.responseStatus ?? 200,
 					});
@@ -1179,24 +1202,103 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 				};
 				claim = acquired;
 
-				let clockId: string | null = null;
-				if (body.customer) {
-					const customer = await ctx.context.internalAdapter.findCustomerById(
-						body.customer,
+				const rawReceiptId = stripPrefix(id);
+				const receiptRow = await getAdapterOperations(
+					ctx.context.adapter,
+				).findOne("payment_receipts", [{ field: "id", value: rawReceiptId }]);
+				if (!receiptRow) {
+					throw new ApiError(
+						`No payment receipt found with id: '${id}'`,
+						"PAYMENT_RECEIPT_NOT_FOUND",
+						404,
 					);
-					clockId = customer?.test_clock_id ?? null;
-				} else if (body.payment_attempt) {
-					const attempt = await ctx.context.internalAdapter.findPaymentAttempt(
-						body.payment_attempt,
-					);
-					if (attempt) {
-						const intent =
-							await ctx.context.internalAdapter.findPaymentIntentById(
-								attempt.payment_intent_id,
-							);
-						clockId = intent?.test_clock_id ?? null;
-					}
 				}
+				if (!isReceiptReviewableStatus(receiptRow.status)) {
+					throw new ApiError(
+						`Payment receipt ${id} has status ${receiptRow.status} and cannot be resolved; only UNMATCHED or NEEDS_REVIEW receipts are reviewable`,
+						"PAYMENT_RECEIPT_NOT_REVIEWABLE",
+						409,
+						{ status: receiptRow.status },
+					);
+				}
+				const reasons = operatorApprovalReasons({
+					overrideScreening: body.override_screening,
+					confirmCompetingHints: body.confirm_competing_hints,
+					transferPredatesAttempt: body.transfer_predates_attempt,
+					assetAmount: /^\d+$/.test(receiptRow.asset_amount)
+						? BigInt(receiptRow.asset_amount)
+						: null,
+					highValueFrom: assetHighValueFrom(
+						ctx.context.paymentRegistry,
+						receiptRow.network,
+						receiptRow.asset_id,
+					),
+				});
+				if (reasons.length > 0) {
+					const request: OperatorApprovalRequest = {
+						action: "payment_receipt.resolve",
+						payload: { action: body.action, note: body.note },
+					};
+					if (body.payment_attempt !== undefined) {
+						request.payload.payment_attempt = body.payment_attempt;
+					}
+					if (body.customer !== undefined) {
+						request.payload.customer = body.customer;
+					}
+					if (body.apply_to_invoice !== undefined) {
+						request.payload.apply_to_invoice = body.apply_to_invoice;
+					}
+					if (body.override_screening === true) {
+						request.payload.override_screening = true;
+					}
+					if (body.confirm_competing_hints === true) {
+						request.payload.confirm_competing_hints = true;
+					}
+					if (body.transfer_predates_attempt === true) {
+						request.payload.transfer_predates_attempt = true;
+					}
+					const pending = await runWithTransaction(
+						ctx.context.adapter,
+						async () => {
+							const requested = await requestOperatorApproval(
+								ctx.context.internalAdapter,
+								ctx.context.adapter,
+								{
+									request,
+									reasons,
+									objectType: "payment_receipt",
+									objectId: id,
+									amount: receiptRow.amount,
+									currency: receiptRow.currency,
+									actor,
+								},
+								operatorWriterOf(ctx),
+							);
+							await completeIdempotencyRecord(ctx.context, {
+								recordId: acquired.recordId,
+								lockToken: acquired.lockToken,
+								responseBody: requested.approval,
+								responseStatus: 202,
+							});
+							return requested;
+						},
+						{ requireTransaction: true },
+					);
+					claim = null;
+					await runPostCommitEffects(ctx, {
+						event: pending.event,
+						scope: "payment_receipt.resolve.approval_requested",
+					});
+					return ctx.json(pending.approval, { status: 202 });
+				}
+
+				const clockId = await resolveReceiptClockId(
+					ctx.context.internalAdapter,
+					{
+						customerId: body.customer,
+						paymentAttemptId: body.payment_attempt,
+					},
+				);
 
 				return await runWithClock(
 					await resolveRowClock(ctx.context.internalAdapter, clockId),
@@ -1208,7 +1310,7 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 									ctx.context,
 									{
 										receiptId: id,
-										actor: body.actor,
+										actor,
 										action: body.action,
 										note: body.note,
 										paymentAttemptId: body.payment_attempt,
@@ -1264,7 +1366,7 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 										),
 										details: {
 											action: body.action,
-											actor: body.actor,
+											actor,
 										},
 									}),
 								});
@@ -1375,6 +1477,7 @@ export const reassignPaymentReceiptCredit = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"IDEMPOTENCY_KEY_REQUIRED",
 											"IDEMPOTENCY_KEY_TOO_LONG",
+											"OPERATOR_ACTOR_INVALID",
 											"PAYMENT_RECEIPT_SAME_CUSTOMER",
 										],
 										{ includeParam: true },
@@ -1435,11 +1538,12 @@ export const reassignPaymentReceiptCredit = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
-			const { actor, note, customer: customerId } = ctx.body;
+			const { actor: rawActor, note, customer: customerId } = ctx.body;
 			const idempotencyScope = `payment_receipt.reassign_credit:${id}`;
 			let claim: { recordId: string; lockToken: number } | null = null;
 
 			try {
+				const actor = validateOperatorActor(rawActor);
 				const idempotencyKey = readIdempotencyKey(ctx);
 				if (!idempotencyKey) {
 					throw new IdempotencyKeyRequiredError(idempotencyScope);
@@ -1459,7 +1563,7 @@ export const reassignPaymentReceiptCredit = (rateLimiter: RateLimiters) =>
 				});
 
 				if (idempotency.kind === "replay") {
-					// SAFETY: idempotency records for payment_receipt.resolve store serialized PaymentReceiptResponse payloads.
+					// SAFETY: idempotency records for payment_receipt.reassign_credit store serialized PaymentReceiptResponse payloads.
 					return ctx.json(idempotency.response as PaymentReceiptResponse, {
 						status: idempotency.responseStatus ?? 200,
 					});

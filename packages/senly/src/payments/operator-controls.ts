@@ -5,9 +5,14 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { runWithTransaction } from "@/core/context";
 import { realClock, runWithClock } from "@/core/context/clock";
+import type { CustomerBalanceApplication } from "@/core/customer-balance";
 import { toUnix } from "@/core/db/utils";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { validateOperatorActor } from "@/core/payments/operator-actor";
+import {
+	resolvePaymentReceipt,
+	resolveReceiptClockId,
+} from "@/core/payments/resolve-payment-receipt";
 import type {
 	EventResponse,
 	OperatorApprovalReason,
@@ -100,8 +105,9 @@ export const toOperatorApprovalResponse = (
 ): OperatorApprovalResponse => ({
 	id: record.id,
 	object: "operator_approval",
-	action: record.action,
-	payload: record.payload,
+	...(record.action === "payment_intent.external_reversal"
+		? { action: record.action, payload: record.payload }
+		: { action: record.action, payload: record.payload }),
 	object_type: record.object_type,
 	object_id: record.object_id,
 	reasons: [...record.reasons],
@@ -252,16 +258,24 @@ export const holdForOperatorApproval = async (
 interface ExecutedOperatorAction {
 	result: OperatorApprovalResult;
 	events: EventResponse[];
+	applications: CustomerBalanceApplication[];
 }
 
-const executeOperatorAction = async (
-	internalAdapter: InternalAdapter,
-	adapter: DBAdapter,
-	approval: OperatorApprovalRecord,
+type OperatorExecutionContext = PaymentContext & { requestId?: string };
+
+type ApprovalOf<Action extends OperatorApprovalRecord["action"]> = Extract<
+	OperatorApprovalRecord,
+	{ action: Action }
+>;
+
+const executeExternalReversal = async (
+	context: OperatorExecutionContext,
+	approval: ApprovalOf<"payment_intent.external_reversal">,
 	approver: string,
 	approvalKind: OperatorApprovalKind,
 	writer: OperatorWriter,
 ): Promise<ExecutedOperatorAction> => {
+	const { internalAdapter, adapter } = context;
 	const intent = await internalAdapter.findPaymentIntentById(
 		approval.object_id,
 	);
@@ -305,7 +319,66 @@ const executeOperatorAction = async (
 	return {
 		result: { object: "refund", id: reversal.refund.id },
 		events: reversal.events,
+		applications: [],
 	};
+};
+
+const executeReceiptResolution = async (
+	context: OperatorExecutionContext,
+	approval: ApprovalOf<"payment_receipt.resolve">,
+	writer: OperatorWriter,
+): Promise<ExecutedOperatorAction> => {
+	const { payload } = approval;
+	const clockId = await resolveReceiptClockId(context.internalAdapter, {
+		customerId: payload.customer,
+		paymentAttemptId: payload.payment_attempt,
+	});
+	const resolved = await runWithClock(
+		await resolveRowClock(context.internalAdapter, clockId),
+		() =>
+			resolvePaymentReceipt(
+				context,
+				{
+					receiptId: approval.object_id,
+					actor: approval.requested_by,
+					action: payload.action,
+					note: payload.note,
+					paymentAttemptId: payload.payment_attempt,
+					customerId: payload.customer,
+					applyToInvoiceId: payload.apply_to_invoice,
+					overrideScreening: payload.override_screening,
+					confirmCompetingHints: payload.confirm_competing_hints,
+					transferPredatesAttempt: payload.transfer_predates_attempt,
+				},
+				{ ipAddress: writer.ipAddress, userAgent: writer.userAgent },
+			),
+	);
+	return {
+		result: { object: "payment_receipt", id: resolved.receipt.id },
+		events: resolved.events,
+		applications: resolved.application === null ? [] : [resolved.application],
+	};
+};
+
+const executeOperatorAction = (
+	context: OperatorExecutionContext,
+	approval: OperatorApprovalRecord,
+	approver: string,
+	approvalKind: OperatorApprovalKind,
+	writer: OperatorWriter,
+): Promise<ExecutedOperatorAction> => {
+	switch (approval.action) {
+		case "payment_intent.external_reversal":
+			return executeExternalReversal(
+				context,
+				approval,
+				approver,
+				approvalKind,
+				writer,
+			);
+		case "payment_receipt.resolve":
+			return executeReceiptResolution(context, approval, writer);
+	}
 };
 
 const lockPendingApproval = async (
@@ -372,11 +445,15 @@ const storeDecision = async (
 };
 
 export const approveOperatorApproval = async (
-	internalAdapter: InternalAdapter,
-	adapter: DBAdapter,
+	context: OperatorExecutionContext,
 	input: { approvalId: string; actor: string },
 	writer: OperatorWriter,
-): Promise<{ approval: OperatorApprovalResponse; events: EventResponse[] }> => {
+): Promise<{
+	approval: OperatorApprovalResponse;
+	events: EventResponse[];
+	applications: CustomerBalanceApplication[];
+}> => {
+	const { internalAdapter, adapter } = context;
 	const actor = validateOperatorActor(input.actor);
 	return runWithTransaction(
 		adapter,
@@ -388,8 +465,7 @@ export const approveOperatorApproval = async (
 			const decidedAt = realClock.now();
 			const approvalKind = approvalKindFor(locked, actor, decidedAt);
 			const executed = await executeOperatorAction(
-				internalAdapter,
-				adapter,
+				context,
 				locked,
 				actor,
 				approvalKind,
@@ -430,7 +506,11 @@ export const approveOperatorApproval = async (
 					approval_kind: approvalKind,
 				}),
 			});
-			return { approval, events: [...executed.events, approvedEvent] };
+			return {
+				approval,
+				events: [...executed.events, approvedEvent],
+				applications: executed.applications,
+			};
 		},
 		{ requireTransaction: true },
 	);

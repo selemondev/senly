@@ -165,18 +165,9 @@ export const paymentReceiptCreditRequestSchema = z.object({
 	apply_to_invoice: publicIdSchema("in").optional(),
 });
 
-export const receiptOperatorActorSchema = z
-	.string()
-	.trim()
-	.min(3, "actor must be between 3 and 64 characters")
-	.max(64, "actor must be between 3 and 64 characters")
-	.refine((value) => !value.toLowerCase().startsWith("studio:"), {
-		message: "actor must identify an operator and cannot start with 'studio:'",
-	});
-
 export const paymentReceiptResolveRequestSchema = z
 	.object({
-		actor: receiptOperatorActorSchema,
+		actor: z.string(),
 		action: paymentReceiptResolutionActionSchema,
 		note: z.string().trim().min(1, "note is required").max(1000),
 		payment_attempt: publicIdSchema("pat").optional(),
@@ -204,7 +195,7 @@ export const paymentReceiptResolveRequestSchema = z
 	});
 
 export const paymentReceiptReassignCreditRequestSchema = z.object({
-	actor: receiptOperatorActorSchema,
+	actor: z.string(),
 	note: z.string().trim().min(1, "note is required").max(1000),
 	customer: publicIdSchema("cus"),
 });

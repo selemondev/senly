@@ -41,7 +41,7 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 	operator_approval_pending: {
 		title: "Waiting for a second operator",
-		body: "This refund is at or above the high-value limit of the stablecoin it was paid in, so a second operator must approve it. Nothing is recorded until another operator approves it, or you approve it yourself after 24 hours.",
+		body: "A second operator must approve this action. Nothing changes until another operator approves it, or you approve it yourself after 24 hours.",
 	},
 	refund_duplicate_reference: {
 		title: "Reference already has an unknown outcome",
@@ -366,6 +366,7 @@ const API_MESSAGE_CODES: Partial<Record<DomainErrorCode, true>> = {
 	test_clocks_disabled: true,
 	github_repositories_unavailable: true,
 	customer_state_unavailable: true,
+	operator_approval_pending: true,
 };
 
 export const UNEXPLAINED_FAILURE_COPY: LaneCopy = {
