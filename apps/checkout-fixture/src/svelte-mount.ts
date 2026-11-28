@@ -1,10 +1,14 @@
-import type { CheckoutClient } from "@senly/billing-core";
+import type {
+	CheckoutClient,
+	StablecoinFamilyClient,
+} from "@senly/billing-core";
 import { Checkout } from "@senly/svelte";
 import { mount, unmount } from "svelte";
 
 export function mountSvelteCheckout(
 	target: HTMLElement,
 	client: CheckoutClient,
+	wallets: readonly StablecoinFamilyClient[],
 ): () => void {
 	const instance = mount(Checkout, {
 		target,
@@ -20,6 +24,7 @@ export function mountSvelteCheckout(
 				maximumFractionDigits: 0,
 			},
 			locales: "en-KE",
+			wallets,
 		},
 	});
 	return () => {

@@ -22,15 +22,8 @@ export default {
 			app: {
 				url: "http://127.0.0.1:4310",
 				command: {
-					executable: "bunx",
-					args: [
-						"vite",
-						"--host",
-						"127.0.0.1",
-						"--port",
-						"4310",
-						"--strictPort",
-					],
+					executable: "bun",
+					args: ["scripts/e2e-serve.ts"],
 					log: ".e2e/logs/checkout-fixture.log",
 				},
 			},

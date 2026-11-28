@@ -1,10 +1,14 @@
 import "./styles.css";
-import type { CheckoutClient } from "@senly/billing-core";
+import type {
+	CheckoutClient,
+	StablecoinFamilyClient,
+} from "@senly/billing-core";
 
 import { createFixtureClient } from "./demo-transport";
 import { mountReactCheckout } from "./react-mount";
 import { mountSvelteCheckout } from "./svelte-mount";
 import { mountVueCheckout } from "./vue-mount";
+import { createFixtureWallets } from "./wallets";
 
 type Framework = "react" | "vue" | "svelte";
 type Theme = "light" | "dark";
@@ -35,11 +39,15 @@ function mountFramework(
 	framework: Framework,
 	stage: HTMLElement,
 	client: CheckoutClient,
+	wallets: readonly StablecoinFamilyClient[],
 ): () => void {
-	if (framework === "vue") return mountVueCheckout(stage, client);
-	if (framework === "svelte") return mountSvelteCheckout(stage, client);
-	return mountReactCheckout(stage, client);
+	if (framework === "vue") return mountVueCheckout(stage, client, wallets);
+	if (framework === "svelte")
+		return mountSvelteCheckout(stage, client, wallets);
+	return mountReactCheckout(stage, client, wallets);
 }
+
+const fixtureWallets = createFixtureWallets(window.location.search);
 
 const app = document.getElementById("app");
 if (app) {
@@ -74,8 +82,17 @@ if (app) {
 		activeUnmount?.();
 		activeClient?.destroy();
 		stage.innerHTML = "";
-		activeClient = createFixtureClient(window.location.search);
-		activeUnmount = mountFramework(framework, stage, activeClient);
+		activeClient = createFixtureClient(
+			window.location.search,
+			fixtureWallets.log,
+			fixtureWallets.wallets.length > 0,
+		);
+		activeUnmount = mountFramework(
+			framework,
+			stage,
+			activeClient,
+			fixtureWallets.wallets,
+		);
 		for (const [id, button] of buttons) {
 			button.setAttribute("aria-pressed", String(id === activeFramework));
 		}
