@@ -47,6 +47,7 @@ export type ProviderNetwork =
 	| (ProviderNetworkBase & {
 			flow: "PUSH_PROMPT";
 			assets: readonly ProviderAsset[];
+			payWithReference?: PayerTransferWindow;
 	  })
 	| (ProviderNetworkBase & {
 			flow: "PAYER_TRANSFER";

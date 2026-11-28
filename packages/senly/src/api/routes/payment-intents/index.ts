@@ -182,11 +182,32 @@ const paymentAttemptNextActionOpenApiSchema = {
 			properties: {
 				type: { type: "string" as const, enum: ["pay_with_reference"] },
 				network: { type: "string" as const },
-				account: { type: "string" as const },
-				reference: { type: "string" as const },
+				account: {
+					type: "string" as const,
+					description: "Account the payer pays into, such as a paybill number.",
+				},
+				reference: {
+					type: "string" as const,
+					description:
+						"Reference the payer enters with the payment, such as an account number.",
+				},
+				amount: {
+					type: "integer" as const,
+					description:
+						"Exact amount to pay, in the currency's minor units. Any other amount goes to review.",
+				},
+				currency: { type: "string" as const },
 				expires_at: { type: "integer" as const, nullable: true },
 			},
-			required: ["type", "network", "account", "reference", "expires_at"],
+			required: [
+				"type",
+				"network",
+				"account",
+				"reference",
+				"amount",
+				"currency",
+				"expires_at",
+			],
 		},
 		{
 			type: "object" as const,
@@ -1824,11 +1845,15 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 											oneOf: [
 												{
 													type: "object",
-													required: ["type", "network", "phone"],
+													required: ["type", "network"],
 													properties: {
 														type: { type: "string", enum: ["mobile_money"] },
 														network: { type: "string" },
-														phone: { type: "string" },
+														phone: {
+															type: "string",
+															description:
+																"Payer's phone number for an approval prompt. Leave it out to get pay_with_reference instructions instead, where the network supports them.",
+														},
 													},
 												},
 												{
@@ -2054,6 +2079,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						phone: phone_number ?? storedPayer?.phone_number ?? null,
 					},
 					audience: "operator",
+					payWithReference: true,
 				});
 
 				const idempotency = await claimIdempotencyRecord(ctx.context, {
@@ -2195,7 +2221,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						lockToken,
 					});
 					acquiredIdempotencyLockToken = lockToken;
-					if (route.adapter.collect?.send) {
+					if (route.flow === "PUSH_PROMPT" && route.adapter.collect?.send) {
 						await enqueueAttemptSend(
 							ctx.context,
 							requirePaymentQueues(ctx),
