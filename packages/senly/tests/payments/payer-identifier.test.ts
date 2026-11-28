@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { redactEventValue } from "@/core/api/utils/event-schema";
+import { paymentIntentResponse } from "@/core/db/adapters/internal/responses/billing";
 import { paymentMethodResponse } from "@/core/db/adapters/internal/responses/catalog";
 import { resolvedIntentPhone } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { servePaymentIntent } from "@/core/payments/attempts/served-intent";
@@ -13,13 +14,13 @@ import {
 } from "@/core/payments/payer-identifier";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { resolveRetentionOptions } from "@/core/retention";
-import {
-	type PaymentIntentResponse,
-	paymentMethodResponseSchema,
-} from "@/core/schemas";
+import { paymentMethodResponseSchema } from "@/core/schemas";
 import { payerHash } from "@/core/security/instance-key";
 import type { PaymentAttemptRecord } from "@/core/types/context";
-import type { DbPaymentMethod } from "@/core/types/db/schema/db";
+import type {
+	DbPaymentIntent,
+	DbPaymentMethod,
+} from "@/core/types/db/schema/db";
 import { partialFake } from "@/test-support/partial-fake";
 
 const WALLET = "0x52908400098527886E0F7030069857D2E4169EE7";
@@ -157,10 +158,14 @@ describe("resolvedIntentPhone", () => {
 	});
 
 	it("never serves a raw wallet address in servePaymentIntent latest_attempt payer", async () => {
-		const intent = partialFake<PaymentIntentResponse>({
-			id: "pi_1",
-			latest_attempt: null,
-			next_action: null,
+		const row = partialFake<DbPaymentIntent>({
+			id: "1",
+			customer_id: CUSTOMER_ID,
+			amount: 10_000,
+			currency: "KES",
+			status: "PROCESSING",
+			metadata: {},
+			created_at: STAMP,
 		});
 		const attempt = partialFake<PaymentAttemptRecord>({
 			id: "pat_1",
@@ -192,7 +197,7 @@ describe("resolvedIntentPhone", () => {
 				},
 				paymentRegistry: new ProviderRegistry(),
 			},
-			intent,
+			paymentIntentResponse(row, attempt),
 		);
 		expect(served.latest_attempt?.payer?.type).toBe("address");
 		expect(served.latest_attempt?.payer?.display).not.toBe(WALLET);
