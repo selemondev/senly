@@ -920,6 +920,7 @@ export const debitBalance = async (
 							creditsDebitedPosting({
 								amount: input.amount,
 								currency,
+								tax: input.tax,
 								sourceId: id,
 							})
 					: input.type === "CREDIT_NOTE_VOID"

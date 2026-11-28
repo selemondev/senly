@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
 import {
+	CollectionMethod,
 	Currency,
 	PaymentIntentStatus,
 	RefundReason,
@@ -24,8 +25,12 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { approveOperatorApproval } from "@/core/api/routes/operator-approvals";
 import { createExternalReversal } from "@/core/api/routes/payment-intents";
 import { createRefund, retrieveRefund } from "@/core/api/routes/refunds";
+import { lateCheckoutCreditKey } from "@/core/checkout/late-payment-credit";
+import { creditBalance } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
+import { paymentCapturedPosting, postLedgerGroup } from "@/core/ledger";
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
+import { ledgerNetwork } from "@/core/payments/ledger-network";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import {
 	createEvmTwin,
@@ -508,6 +513,138 @@ describe.skipIf(skip !== null)(
 				code: "PAYMENT_CAPABILITY_UNSUPPORTED",
 			});
 			expect(await refundRows()).toEqual([]);
+		});
+
+		const AMOUNT = 1_160;
+		const VAT = 160;
+
+		const missingAfterLateCredit = async (spent: number) => {
+			const { intent, receipt } = await seedPaidUsdcIntent(AMOUNT);
+			await postLedgerGroup(
+				kit.adapter,
+				paymentCapturedPosting({
+					amount: AMOUNT,
+					currency: Currency.USD,
+					network: ledgerNetwork("EVM"),
+					tax: VAT,
+					sourceId: stripPrefix(intent.id),
+				}),
+			);
+			const writer = { apiVersion: VERSION, requestId: "late-credit" };
+			await creditBalance(
+				kit.internalAdapter,
+				kit.adapter,
+				{
+					customerId: intent.customer_id,
+					type: "ADJUSTMENT",
+					amount: AMOUNT,
+					currency: Currency.USD,
+					tax: VAT,
+					paymentIntentId: intent.id,
+					idempotencyKey: lateCheckoutCreditKey("expired_checkout", intent.id),
+				},
+				writer,
+			);
+			if (spent > 0) {
+				const draft = await kit.internalAdapter.createInvoice({
+					customer_id: intent.customer_id,
+					currency: Currency.USD,
+					collection_method: CollectionMethod.SEND_INVOICE,
+					days_until_due: 7,
+				});
+				await kit.internalAdapter.createInvoiceItem({
+					invoice_id: draft.id,
+					description: "Workshop seat",
+					unit_amount: spent,
+					quantity: 1,
+					currency: Currency.USD,
+				});
+				const finalized = await kit.internalAdapter.finalizeInvoice(
+					stripPrefix(draft.id),
+				);
+				expect(finalized).toMatchObject({
+					status: "PAID",
+					balance_applied: spent,
+					amount_due: 0,
+				});
+			}
+			await flagMissing(receipt.id);
+			const held = await reverse(intent.id, {
+				actor: "ops-wanjiku",
+				note: NOTE,
+			});
+			expect(held.status).toBe(202);
+			const approved = await approve(held.body?.id ?? "", "ops-otieno");
+			expect(approved.status).toBe(200);
+
+			const { rows: balance } = await kit.pool.query<{ balance: string }>(
+				"select balance::text as balance from customer_balances where customer_id = $1 and currency = 'USD'",
+				[stripPrefix(intent.customer_id)],
+			);
+			const { rows: reversal } = await kit.pool.query<{
+				status: string;
+				review_reason: string | null;
+			}>(
+				"select status, review_reason from refunds where reason = 'TRANSFER_MISSING'",
+			);
+			const { rows: reviews } = await kit.pool.query<{
+				review: {
+					reason: string;
+					refund_amount: number;
+					refundable_amount: number;
+				};
+			}>(
+				"select data->'review' as review from events where type = 'refund.review_required'",
+			);
+			const net = new Map<string, number>();
+			for (const row of await ledgerRows()) {
+				net.set(
+					row.account,
+					(net.get(row.account) ?? 0) +
+						(row.direction === "CREDIT" ? 1 : -1) * Number(row.amount),
+				);
+			}
+			return {
+				balance: Number(balance[0]?.balance ?? 0),
+				reversal,
+				reviews: reviews.map((row) => row.review),
+				ledger: {
+					VAT_PAYABLE: net.get("VAT_PAYABLE") ?? 0,
+					REVENUE: net.get("REVENUE") ?? 0,
+					others: [...net].filter(
+						([account, amount]) =>
+							account !== "VAT_PAYABLE" &&
+							account !== "REVENUE" &&
+							amount !== 0,
+					),
+				},
+			};
+		};
+
+		test("takes the whole USD 11.60 late-payment credit and its USD 1.60 VAT back when an approved reversal finds the transfer missing", async () => {
+			expect(await missingAfterLateCredit(0)).toEqual({
+				balance: 0,
+				reversal: [{ status: "SUCCEEDED", review_reason: null }],
+				reviews: [],
+				ledger: { VAT_PAYABLE: 0, REVENUE: 0, others: [] },
+			});
+		});
+
+		test("takes back the USD 5.80 left after USD 5.80 of the credit paid an invoice, with no negative balance, VAT reversed exactly and the spent part flagged for review", async () => {
+			expect(await missingAfterLateCredit(580)).toEqual({
+				balance: 0,
+				reversal: [
+					{ status: "SUCCEEDED", review_reason: "late_credit_already_spent" },
+				],
+				reviews: [
+					{
+						reason: "late_credit_already_spent",
+						refund_amount: AMOUNT,
+						refundable_amount: 580,
+					},
+				],
+				ledger: { VAT_PAYABLE: 0, REVENUE: 0, others: [] },
+			});
 		});
 	},
 );

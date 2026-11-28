@@ -176,6 +176,9 @@ The 24-hour recheck flags a settled receipt with `review_reason` `settled_transf
 - A chain payment whose provider is not registered, or does not record refunds, returns `409 PAYMENT_CAPABILITY_UNSUPPORTED`.
 - The request always answers `202` with a pending operator approval that has the reason `transfer_missing`. Nothing is posted yet.
 - Another operator approves it with `POST /operator_approvals/:id/approve`, or the same operator after 24 hours. Senly then records a `SUCCEEDED` refund with reason `TRANSFER_MISSING` and credits `PROVIDER_CLEARING` in the payment currency.
+- When that payment was a late checkout payment credited to the customer balance, the approval also takes the credit back from the balance in the payment currency, with its VAT.
+- A balance never goes negative. When the customer already spent part of the credit, the approval takes back what is left, sets `review_reason` `late_credit_already_spent` on the refund and sends `refund.review_required` with the credited and taken-back amounts.
+- The reversal and the take-back together reverse exactly the VAT the payment captured, also when part of the credit was spent. The spent part comes out of revenue, without VAT.
 - The audit log keeps the approver, the requesting operator and the note.
 - Each receipt can be reversed once. A second request returns `409 REFUND_PROVIDER_REFERENCE_IN_USE`.
 
