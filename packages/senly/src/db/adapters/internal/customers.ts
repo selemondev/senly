@@ -325,57 +325,74 @@ export const createCustomersMethods = (
 						],
 						{ limit: 1000, sortBy: { field: "currency", direction: "asc" } },
 					);
-					const balance = positiveBalances.reduce(
-						(sum, row) => sum + Number(row.balance),
-						0,
+					const balances = positiveBalances.map((row) => ({
+						amount: Number(row.balance),
+						currency: row.currency,
+					}));
+					const byCurrency = (rows: { key: string | number; sum: number }[]) =>
+						rows
+							.flatMap((row) =>
+								row.sum > 0
+									? [{ amount: row.sum, currency: String(row.key) }]
+									: [],
+							)
+							.sort((a, b) => a.currency.localeCompare(b.currency));
+					const inFlightRefunds = byCurrency(
+						await getAdapterOperations(adapter).sumBy(
+							"refunds",
+							"currency",
+							"amount",
+							[
+								{ field: "customer_id", value: customerId },
+								{ field: "from_balance", value: true },
+								{
+									field: "status",
+									value: [
+										RefundStatus.PENDING,
+										RefundStatus.PROCESSING,
+										RefundStatus.FAILED,
+									],
+									operator: "in",
+								},
+							],
+						),
 					);
-					const [held] = await getAdapterOperations(adapter).sumBy(
-						"refunds",
-						"customer_id",
-						"amount",
-						[
-							{ field: "customer_id", value: customerId },
-							{ field: "from_balance", value: true },
-							{
-								field: "status",
-								value: [
-									RefundStatus.PENDING,
-									RefundStatus.PROCESSING,
-									RefundStatus.FAILED,
-								],
-								operator: "in",
-							},
-						],
+					const inFlightPayouts = byCurrency(
+						await getAdapterOperations(adapter).sumBy(
+							"payouts",
+							"currency",
+							"amount",
+							[
+								{ field: "customer_id", value: customerId },
+								{ field: "from_balance", value: true },
+								{
+									field: "status",
+									value: [PayoutStatus.PENDING, PayoutStatus.PROCESSING],
+									operator: "in",
+								},
+							],
+						),
 					);
-					const heldByRefunds = held?.sum ?? 0;
-					const [heldPayouts] = await getAdapterOperations(adapter).sumBy(
-						"payouts",
-						"customer_id",
-						"amount",
-						[
-							{ field: "customer_id", value: customerId },
-							{ field: "from_balance", value: true },
-							{
-								field: "status",
-								value: [PayoutStatus.PENDING, PayoutStatus.PROCESSING],
-								operator: "in",
-							},
-						],
-					);
-					const heldByPayouts = heldPayouts?.sum ?? 0;
-					if (balance > 0 || heldByRefunds > 0 || heldByPayouts > 0) {
+					if (
+						balances.length > 0 ||
+						inFlightRefunds.length > 0 ||
+						inFlightPayouts.length > 0
+					) {
+						const customer = addPrefix("customers", customerId);
+						const list = (amounts: { amount: number; currency: string }[]) =>
+							amounts.map((a) => `${a.currency} ${a.amount}`).join(", ");
 						throw new ApiError(
-							balance > 0
-								? `Customer '${addPrefix("customers", customerId)}' holds a balance of ${balance}; refund, pay out or debit it before deleting the customer.`
-								: heldByRefunds > 0
-									? `Customer '${addPrefix("customers", customerId)}' has ${heldByRefunds} of balance in refunds that have not succeeded; wait for them to succeed or cancel them before deleting the customer.`
-									: `Customer '${addPrefix("customers", customerId)}' has ${heldByPayouts} of balance in payouts that have not finished; wait for them to finish or cancel them before deleting the customer.`,
+							balances.length > 0
+								? `Customer '${customer}' holds a balance of ${list(balances)}; refund, pay out or debit it before deleting the customer.`
+								: inFlightRefunds.length > 0
+									? `Customer '${customer}' has ${list(inFlightRefunds)} of balance in refunds that have not succeeded; wait for them to succeed or cancel them before deleting the customer.`
+									: `Customer '${customer}' has ${list(inFlightPayouts)} of balance in payouts that have not finished; wait for them to finish or cancel them before deleting the customer.`,
 							"CUSTOMER_HAS_BALANCE",
 							409,
 							{
-								balance,
-								in_flight_refunds: heldByRefunds,
-								in_flight_payouts: heldByPayouts,
+								balances,
+								in_flight_refunds: inFlightRefunds,
+								in_flight_payouts: inFlightPayouts,
 							},
 						);
 					}

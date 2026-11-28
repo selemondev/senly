@@ -596,7 +596,7 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	),
 	CUSTOMER_HAS_BALANCE: refusal(
 		"Refund or debit the customer's balance to 0 and let balance refunds succeed or cancel them, then delete the customer.",
-		"Do not retry the delete yet; bring context.balance to 0 with a refund or a negative POST /customers/:id/balance_transactions, and when context.in_flight_refunds is above 0 wait for those refunds to succeed or cancel them, then delete the customer.",
+		"Do not retry the delete yet; context.balances, context.in_flight_refunds and context.in_flight_payouts each list { amount, currency } per currency. Bring every balance to 0 with a refund or a negative POST /customers/:id/balance_transactions, and wait for the listed refunds and payouts to finish or cancel them, then delete the customer.",
 	),
 	CUSTOMER_HAS_OPEN_PAYMENTS: refusal(
 		"Wait for the customer's live payment attempts and open receipts, refunds and payouts to reach a final status, then anonymize the customer.",
