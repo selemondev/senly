@@ -350,6 +350,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Generate a new Idempotency-Key for each distinct request.",
 		"Send this request with a new Idempotency-Key header; the old key belongs to a different request.",
 	),
+	X402_PAYMENT_IDENTIFIER_REUSE: refusal(
+		"Generate a new x402 payment identifier for each distinct paid request to a resource.",
+		"Sign a new payment with a new payment identifier; the old identifier belongs to a different request on this resource.",
+	),
 	IDEMPOTENCY_IN_PROGRESS: {
 		action:
 			"Wait for the first request with this Idempotency-Key to finish before sending it again.",

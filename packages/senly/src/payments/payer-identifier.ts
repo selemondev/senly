@@ -1,10 +1,17 @@
+import { SenlyError } from "@senly/errors";
+
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import type { ModelMap } from "@/core/db/hooks";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import type { ProviderPayer } from "@/core/payments/contract/network";
+import { authorizationMatchKey } from "@/core/payments/match-keys";
 import { MASK, maskPhoneNumber } from "@/core/payments/progress-events";
+import {
+	isRemovedX402Payer,
+	removedX402Payer,
+} from "@/core/payments/x402/payment-keys";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
 export type PayerIdentifierType = ProviderPayer["type"];
@@ -24,6 +31,7 @@ export interface RemovePayerTarget {
 	extraScrubValues?: readonly string[];
 	exactScrubValues?: readonly string[];
 	includeAlreadyRemoved?: boolean;
+	instanceSecret?: string | undefined;
 }
 
 export interface RemovePayerResult {
@@ -263,6 +271,49 @@ export const removePayer = async (
 			const rows = await findMany("payment_attempts", where, {
 				limit: chunk.length,
 			});
+			const x402Payments = await findMany(
+				"x402_payments",
+				[{ field: "attempt_id", value: chunk, operator: "in" }],
+				{ limit: chunk.length },
+			);
+			for (const payment of x402Payments) {
+				if (isRemovedX402Payer(payment.payer)) continue;
+				if (!target.instanceSecret) {
+					throw new SenlyError(
+						"Removing an x402 payer needs the instance secret to hash it; pass instanceSecret to removePayer.",
+					);
+				}
+				const removedPayer = removedX402Payer(
+					target.instanceSecret,
+					payment.payer,
+				);
+				await update("x402_payments", [{ field: "id", value: payment.id }], {
+					payer: removedPayer,
+					updated_at: now,
+				});
+				await update(
+					"payment_attempt_match_keys",
+					[
+						{ field: "attempt_id", value: payment.attempt_id },
+						{
+							field: "match_key",
+							value: authorizationMatchKey({
+								assetId: payment.asset_id,
+								payer: payment.payer,
+								nonce: payment.nonce,
+							}),
+						},
+					],
+					{
+						match_key: authorizationMatchKey({
+							assetId: payment.asset_id,
+							payer: removedPayer,
+							nonce: payment.nonce,
+						}),
+						updated_at: now,
+					},
+				);
+			}
 			for (const row of rows) {
 				const scrubValues = [
 					...(row.payer_identifier ? [String(row.payer_identifier)] : []),

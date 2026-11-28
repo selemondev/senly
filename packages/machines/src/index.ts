@@ -58,3 +58,5 @@ export * from "./tunnel/tunnel.machine";
 export * from "./webhook_delivery/webhook_delivery.machine";
 export * from "./webhook_delivery/webhook_delivery.transition.machine";
 export * from "./webhook_endpoint/webhook_endpoint.health";
+export * from "./x402_payment/x402_payment.machine";
+export * from "./x402_payment/x402_payment.transition.machine";

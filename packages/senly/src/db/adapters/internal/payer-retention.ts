@@ -267,7 +267,12 @@ export const createPayerRetentionMethods = (
 
 			const removed = await removePayer(
 				adapter,
-				{ receiptIds, attemptIds, refundPartyIds },
+				{
+					receiptIds,
+					attemptIds,
+					refundPartyIds,
+					instanceSecret: options.instanceSecret,
+				},
 				now,
 			);
 			return removed.attempts + removed.receipts + removed.refundParties;
