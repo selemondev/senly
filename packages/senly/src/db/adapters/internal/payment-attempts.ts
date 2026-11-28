@@ -10,7 +10,10 @@ import {
 } from "@/core/db/adapters/internal/adapter-shared";
 import { paymentAttemptResponse } from "@/core/db/adapters/internal/responses/billing";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import { attemptWindowAt } from "@/core/payments/attempts/windows";
+import {
+	attemptWindowAt,
+	promptWindowMs,
+} from "@/core/payments/attempts/windows";
 import type {
 	InternalAdapter,
 	PaymentAttemptFlow,
@@ -225,13 +228,26 @@ export const createPaymentAttemptsMethods = (
 					});
 					// Locking the intent first costs a row lock, but MySQL would otherwise deadlock two attempts upgrading the insert's shared parent lock.
 					await internalAdapter.lockPaymentIntent(rest.payment_intent_id);
-					const window = options?.window
+					const promptTiming =
+						rest.flow === "PUSH_PROMPT" && !rest.watch_until
+							? (adapterOptions.paymentRegistry?.().timing(rest.provider) ??
+								adapterOptions.promptTiming?.(rest.provider, null) ??
+								null)
+							: null;
+					const windowMs =
+						options?.window ??
+						(promptTiming ? promptWindowMs(promptTiming) : null);
+					const window = windowMs
 						? attemptWindowAt(
 								await windowStart(rest.payment_intent_id),
-								options.window,
+								windowMs,
 							)
 						: null;
-					const expiresAt = window?.expires_at ?? rest.expires_at ?? null;
+					const expiresAt =
+						(options?.window ? window?.expires_at : undefined) ??
+						rest.expires_at ??
+						window?.expires_at ??
+						null;
 					const parsedNextAction = z
 						.looseObject({
 							expires_at: z.number().nullable().optional(),
