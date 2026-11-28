@@ -32,6 +32,7 @@ import type {
 } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -79,6 +80,7 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				runtimeEvents: { emit: <T>(value: T) => value },
+				paymentRegistry: createTestPaymentRegistry(),
 				plugins: [],
 				pluginEvents: {},
 				requestId: "req_match_order",
