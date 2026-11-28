@@ -16,7 +16,10 @@ From this directory:
 ```bash
 bun run up     # start postgres on 127.0.0.1:55432 and redis on 127.0.0.1:56379
 bun run seed   # apply the DDL (once) and insert fixture rows
+bun run demo   # serve /demo/checkout and /api/billing/* on http://127.0.0.1:3000
 ```
+
+`/demo/checkout` seeds two demo prices — a USD-only price (reaching the `Stablecoins` row) and a KES price with a USD `currency_options` entry (reaching the `Stablecoins (USD)` row).
 
 Then, from the **repo root**:
 
