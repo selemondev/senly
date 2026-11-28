@@ -138,7 +138,7 @@ const toProviderNetwork = (
 	acceptsUnsolicited: true,
 	expectedWaitSeconds: { ...configured.network.expected_wait_seconds },
 	explorerName: configured.network.explorer_name,
-	explorerTxTemplate: configured.network.explorer_tx_template,
+	explorerTxTemplate: configured.network.explorer_tx_template || null,
 	flow: "PAYER_TRANSFER",
 	window: { ...configured.network.window },
 	assets: configured.assets.map(toProviderAsset),

@@ -285,6 +285,21 @@ With `NODE_ENV=production`, the callback base URL must be `https://`: the `baseU
 | `DARAJA_TILL_NUMBER_INVALID`                | `DARAJA_TILL_NUMBER`         | Set the 5 to 10 digit Buy Goods till number, or set `DARAJA_TRANSACTION_TYPE=paybill`.                            |
 | `DARAJA_CALLBACK_SOURCE_IPS_INVALID`        | `DARAJA_CALLBACK_SOURCE_IPS` | List at most 50 IPv4 addresses, separated by commas, such as `196.201.214.210`.                                   |
 
+## Local EVM (`evm_local`)
+
+Local development can activate the `evm_local` network (`eip155:31337`, chain ID `31337`) alongside [`senly dev`](/docs/cli#dev) by uncommenting its variables in `.env`:
+
+```bash title=".env"
+SENLY_EVM_LOCAL_ADDRESS=0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+SENLY_EVM_LOCAL_RPC_URLS=http://127.0.0.1:8545
+```
+
+### `evm_local` differences
+
+- **Inactive on live instances:** `evm_local` is marked `testnet: true` and `local: true`, so it is blocked (`mode_blocked`) on any live instance or when combined with live networks.
+- **No latest-block stall test:** `anvil` mines blocks only when a transaction is submitted, so an idle local chain stops advancing its latest block timestamp. Networks marked `local: true` skip the `STABLECOIN_NETWORK_STALLED` age check during health checks so `evm_local` stays healthy and selectable at checkout after more than five idle minutes. Stall detection for every non-local network (Ethereum, Base, Arbitrum, Optimism, Polygon, and remote testnets) is unchanged.
+- **Cursor reset warning:** Restarting with `senly dev --reset` resets the local chain height to genesis. Run `senly doctor` to detect stale `provider_watch_cursors` rows via the `localChains` warning.
+
 ## Encrypted values
 
 `createSenly` stops at startup with `SenlyEnvEncryptedError` (code `SENLY_ENV_ENCRYPTED`) when a variable it reads still holds dotenvx ciphertext or an unresolved secret reference. The message names the variable and never prints the value.

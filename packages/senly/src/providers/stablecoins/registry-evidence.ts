@@ -55,6 +55,10 @@ export const EVM_NETWORK_EVIDENCE = {
 		source: "https://docs.polygon.technology/pos/reference/rpc-endpoints/#amoy",
 		checked: REGISTRY_CHECKED_DATE,
 	},
+	"eip155:31337": {
+		source: "https://book.getfoundry.sh/anvil/",
+		checked: REGISTRY_CHECKED_DATE,
+	},
 } as const satisfies Readonly<Record<string, RegistryPin>>;
 
 export const EVM_ASSET_EVIDENCE = {
@@ -119,6 +123,12 @@ export const EVM_ASSET_EVIDENCE = {
 	"polygon-amoy": {
 		USDC: {
 			source: CIRCLE_USDC_ADDRESSES_SOURCE,
+			checked: REGISTRY_CHECKED_DATE,
+		},
+	},
+	"eip155:31337": {
+		USDC: {
+			source: "https://book.getfoundry.sh/anvil/",
 			checked: REGISTRY_CHECKED_DATE,
 		},
 	},

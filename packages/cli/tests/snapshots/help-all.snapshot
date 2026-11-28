@@ -512,6 +512,7 @@
                     "sharedEndpoints",
                     "instanceMode",
                     "providerReport",
+                    "localChains",
                     "receipts",
                     "vatBasis",
                     "tunnel",
@@ -2839,6 +2840,375 @@
         "required": [
           "clock",
           "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "dev"
+      ],
+      "summary": "Run a local EVM chain and pay local attempts",
+      "group": "Test payments",
+      "aliases": [],
+      "usage": "dev [command] [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "host",
+          "short": null,
+          "type": "string",
+          "hint": "<HOST>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Host interface for anvil (default 127.0.0.1)"
+        },
+        {
+          "name": "port",
+          "short": null,
+          "type": "string",
+          "hint": "<PORT>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Port for anvil (default 8545)"
+        },
+        {
+          "name": "reset",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Wipe saved .senly/dev chain state before starting anvil"
+        }
+      ],
+      "commands": [
+        {
+          "name": "fund",
+          "summary": "Mint local test USDC to an EVM address",
+          "aliases": []
+        },
+        {
+          "name": "pay",
+          "summary": "Send a local EVM test USDC transfer for a payment attempt",
+          "aliases": []
+        }
+      ],
+      "examples": [
+        "npx @senly/cli dev",
+        "npx @senly/cli dev --reset",
+        "npx @senly/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "npx @senly/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001"
+      ],
+      "notes": [
+        "Runs anvil from PATH in the foreground; never downloads binaries, uses Docker, or writes .env.",
+        "State persists in .senly/dev; pass --reset to start from a clean chain."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "rpcUrl": {
+            "type": "string",
+            "description": "Local EVM RPC URL"
+          },
+          "chainId": {
+            "type": "integer",
+            "description": "EVM chain ID"
+          },
+          "network": {
+            "type": "string",
+            "description": "Network ID"
+          },
+          "tokenAddress": {
+            "type": "string",
+            "description": "Test USDC contract address"
+          },
+          "merchantAddress": {
+            "type": "string",
+            "description": "Default merchant receiving address"
+          },
+          "buyerAccounts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Deterministic funded buyer accounts"
+          },
+          "stateDir": {
+            "type": "string",
+            "description": "Directory storing local chain state"
+          },
+          "reset": {
+            "type": "boolean",
+            "description": "Whether .senly/dev state was wiped before start"
+          },
+          "installed": {
+            "type": "boolean",
+            "description": "Whether test USDC was freshly installed"
+          }
+        },
+        "required": [
+          "rpcUrl",
+          "chainId",
+          "network",
+          "tokenAddress",
+          "merchantAddress",
+          "buyerAccounts",
+          "stateDir",
+          "reset",
+          "installed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "dev",
+        "fund"
+      ],
+      "summary": "Mint local test USDC to an EVM address",
+      "group": null,
+      "aliases": [],
+      "usage": "dev fund <address> [options]",
+      "arguments": [
+        {
+          "name": "address",
+          "summary": "Recipient EVM address (0x...)",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "name": "amount",
+          "short": null,
+          "type": "string",
+          "hint": "<USDC>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "USDC amount to mint (default 1000)"
+        },
+        {
+          "name": "amount-base-units",
+          "short": null,
+          "type": "string",
+          "hint": "<UNITS>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Exact base-unit integer to mint (overrides --amount)"
+        },
+        {
+          "name": "rpc-url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Local EVM RPC URL (default SENLY_EVM_LOCAL_RPC_URLS or http://127.0.0.1:8545)"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "npx @senly/cli dev fund 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --amount 250"
+      ],
+      "notes": [],
+      "result": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Funded EVM address"
+          },
+          "token": {
+            "type": "string",
+            "description": "Local test USDC contract address"
+          },
+          "amountBaseUnits": {
+            "type": "string",
+            "description": "Minted amount in base units"
+          },
+          "amountFormatted": {
+            "type": "string",
+            "description": "Minted amount in USDC"
+          },
+          "balanceBaseUnits": {
+            "type": "string",
+            "description": "New balance in base units"
+          },
+          "balanceFormatted": {
+            "type": "string",
+            "description": "New balance in USDC"
+          },
+          "txHash": {
+            "type": "string",
+            "description": "Transaction hash"
+          },
+          "rpcUrl": {
+            "type": "string",
+            "description": "Local EVM RPC URL"
+          }
+        },
+        "required": [
+          "address",
+          "token",
+          "amountBaseUnits",
+          "amountFormatted",
+          "balanceBaseUnits",
+          "balanceFormatted",
+          "txHash",
+          "rpcUrl"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "dev",
+        "pay"
+      ],
+      "summary": "Send a local EVM test USDC transfer for a payment attempt",
+      "group": null,
+      "aliases": [],
+      "usage": "dev pay <attempt> [options]",
+      "arguments": [
+        {
+          "name": "attempt",
+          "summary": "Payment attempt ID (pat_...)",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "name": "amount-base-units",
+          "short": null,
+          "type": "string",
+          "hint": "<UNITS>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Send this exact base-unit amount instead of the attempt's reserved amount"
+        },
+        {
+          "name": "from",
+          "short": null,
+          "type": "string",
+          "hint": "<ADDRESS>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Funded buyer EVM address on anvil"
+        },
+        {
+          "name": "rpc-url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Local EVM RPC URL (default SENLY_EVM_LOCAL_RPC_URLS or http://127.0.0.1:8545)"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "url",
+          "short": null,
+          "type": "string",
+          "hint": "<URL>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Use this local app URL instead of baseURL from the billing file"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001",
+        "npx @senly/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001 --amount-base-units 5000000"
+      ],
+      "notes": [],
+      "result": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "description": "Payment attempt ID"
+          },
+          "network": {
+            "type": "string",
+            "description": "Network ID"
+          },
+          "token": {
+            "type": "string",
+            "description": "Test USDC contract address"
+          },
+          "from": {
+            "type": "string",
+            "description": "Sender buyer EVM address"
+          },
+          "recipient": {
+            "type": "string",
+            "description": "Merchant receiving EVM address"
+          },
+          "amountBaseUnits": {
+            "type": "string",
+            "description": "Transferred amount in base units"
+          },
+          "amountFormatted": {
+            "type": "string",
+            "description": "Transferred amount in USDC"
+          },
+          "txHash": {
+            "type": "string",
+            "description": "Transaction hash"
+          },
+          "blockNumber": {
+            "type": "string",
+            "description": "Local chain head after mining"
+          },
+          "rpcUrl": {
+            "type": "string",
+            "description": "Local EVM RPC URL"
+          }
+        },
+        "required": [
+          "attemptId",
+          "network",
+          "token",
+          "from",
+          "recipient",
+          "amountBaseUnits",
+          "amountFormatted",
+          "txHash",
+          "blockNumber",
+          "rpcUrl"
         ],
         "additionalProperties": false
       }

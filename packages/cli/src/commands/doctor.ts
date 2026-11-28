@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import {
 	checkProviderNetworks,
+	describeProviders,
 	foldNetworkChecks,
 	type InstanceMode,
 	LEGACY_PAYMENT_JOB_TYPES,
@@ -73,6 +74,7 @@ import { pendingSteps, retiringTables } from "../migrations/run-steps";
 import { readMigrationState } from "../migrations/state";
 import { MIGRATION_STEPS } from "../migrations/steps";
 import { type Database, openDatabase } from "./database";
+import { parseHttpRpcUrls, readChainHeadNumber } from "./dev/rpc";
 import { detectRedis } from "./init/detect-stack";
 import { readDependencies } from "./init/plan";
 import { REDIS_LABELS, type RedisId } from "./init/stack";
@@ -95,6 +97,7 @@ export const CHECK_IDS = [
 	"sharedEndpoints",
 	"instanceMode",
 	"providerReport",
+	"localChains",
 	"receipts",
 	"vatBasis",
 	"tunnel",
@@ -144,6 +147,7 @@ export interface DoctorDeps {
 	openDatabase?: typeof openDatabase;
 	checkTunnelPermission?: typeof checkTunnelPermission;
 	checkProviderNetworks?: typeof checkProviderNetworks;
+	readLocalChainHead?: (rpcUrl: string) => Promise<bigint>;
 	pingRedis?: (input: RedisPingInput) => Promise<RedisProbeResult | void>;
 	findLegacyJobs?: (input: RedisPingInput) => Promise<LegacyQueueJobSummary[]>;
 	fetch?: Fetcher;
@@ -180,6 +184,7 @@ const TITLES = {
 	sharedEndpoints: "Shared endpoint secrets",
 	instanceMode: "Instance mode",
 	providerReport: "Providers",
+	localChains: "Local chains",
 	receipts: "Receipts",
 	vatBasis: "VAT basis",
 	tunnel: "Tunnel",
@@ -770,6 +775,172 @@ const readUnhealthyNetworks = async (
 		result.push({ provider, network, status, code });
 	}
 	return result;
+};
+
+export interface StoredWatchCursorRow {
+	provider: string;
+	network: string;
+	account: string;
+	stream: string;
+	positionOrder: bigint;
+}
+
+const readWatchCursors = async (
+	database: Database,
+): Promise<StoredWatchCursorRow[]> => {
+	const { rows } = await database.query(
+		"select provider, network, account, stream, position_order from provider_watch_cursors order by provider, network, stream",
+	);
+	const result: StoredWatchCursorRow[] = [];
+	for (const row of rows) {
+		const provider = row.provider == null ? "" : String(row.provider).trim();
+		const network = row.network == null ? "" : String(row.network).trim();
+		const account = row.account == null ? "" : String(row.account).trim();
+		const stream = row.stream == null ? "" : String(row.stream).trim();
+		const rawOrder =
+			row.position_order == null ? "" : String(row.position_order).trim();
+		if (
+			provider.length === 0 ||
+			network.length === 0 ||
+			!/^\d+$/.test(rawOrder)
+		) {
+			continue;
+		}
+		result.push({
+			provider,
+			network,
+			account,
+			stream,
+			positionOrder: BigInt(rawOrder),
+		});
+	}
+	return result;
+};
+
+export const checkLocalChains = async (input: {
+	env: Env;
+	report: ProvidersReport | null;
+	cursors: readonly StoredWatchCursorRow[];
+	deps?: DoctorDeps;
+}): Promise<Check> => {
+	const localNetworks = describeProviders().flatMap((provider) =>
+		provider.networks.flatMap((network) =>
+			network.local === true ? [{ provider, network }] : [],
+		),
+	);
+	const configuredLocal: {
+		id: string;
+		slug: string;
+		name: string;
+		rpcUrl: string | null;
+		cursors: StoredWatchCursorRow[];
+	}[] = [];
+
+	for (const { network } of localNetworks) {
+		const rpcVarName = network.variables.find((name) =>
+			name.endsWith("_RPC_URLS"),
+		);
+		const rawRpc =
+			rpcVarName !== undefined ? (input.env[rpcVarName]?.trim() ?? "") : "";
+		const rpcUrl = rawRpc === "" ? null : (parseHttpRpcUrls(rawRpc)[0] ?? null);
+		const matchingCursors = input.cursors.filter(
+			(cursor) =>
+				cursor.network === network.id || cursor.network === network.slug,
+		);
+		const isActive =
+			input.report?.providers.some((provider) =>
+				provider.networks.some(
+					(candidate) =>
+						candidate.id === network.id && candidate.state === "active",
+				),
+			) ?? false;
+		if (isActive || rpcUrl !== null || matchingCursors.length > 0) {
+			configuredLocal.push({
+				id: network.id,
+				slug: network.slug,
+				name: network.name,
+				rpcUrl,
+				cursors: matchingCursors,
+			});
+		}
+	}
+
+	if (configuredLocal.length === 0) {
+		return pass("localChains", "No local chains configured");
+	}
+
+	const findings: Finding[] = [];
+	const readHead =
+		input.deps?.readLocalChainHead ??
+		((url: string) =>
+			readChainHeadNumber(url, {
+				fetchFn: input.deps?.fetch,
+				signal: AbortSignal.timeout(NETWORK_CHECK_TIMEOUT_MS),
+			}));
+
+	for (const local of configuredLocal) {
+		if (local.rpcUrl === null) {
+			if (local.cursors.length > 0) {
+				findings.push(
+					providerFinding({
+						code: "local_rpc_unconfigured",
+						status: "warn",
+						message: `${local.name} has ${local.cursors.length} stored watch ${local.cursors.length === 1 ? "cursor" : "cursors"}, but its RPC URL isn't set so the local chain head couldn't be verified.`,
+						userActionRequired: false,
+					}),
+				);
+			}
+			continue;
+		}
+		let head: bigint;
+		try {
+			head = await readHead(local.rpcUrl);
+		} catch (error) {
+			findings.push(
+				providerFinding({
+					code: "local_chain_unreachable",
+					status: "warn",
+					message: `Couldn't read ${local.name} head at ${local.rpcUrl}: ${describeError(error)}.`,
+					userActionRequired: false,
+				}),
+			);
+			continue;
+		}
+		for (const cursor of local.cursors) {
+			if (cursor.positionOrder > head) {
+				findings.push(
+					providerFinding({
+						code: "local_cursor_ahead_of_head",
+						status: "warn",
+						message: `${local.name} watch cursor (${cursor.stream}) is at block ${cursor.positionOrder}, ahead of the local chain head at block ${head}.`,
+						userActionRequired: false,
+					}),
+				);
+			}
+		}
+	}
+
+	if (findings.length > 0) {
+		return {
+			id: "localChains",
+			status: "warn",
+			message:
+				findings.length === 1
+					? findings[0]!.message
+					: `${findings.length} local chain warnings`,
+			findings,
+			fix: `clear the stale local row in provider_watch_cursors, restore .senly/dev state, or configure the local RPC URL, then rerun ${rerun()}`,
+		};
+	}
+
+	const names = configuredLocal.map((item) => item.name).join(", ");
+	const hasCursors = configuredLocal.some((item) => item.cursors.length > 0);
+	return pass(
+		"localChains",
+		hasCursors
+			? `${names} cursors match the local chain head`
+			: `${names} RPC reachable; no watch cursors recorded yet`,
+	);
 };
 
 const TUNNEL_TIMEOUT_MS = 2000;
@@ -1906,6 +2077,7 @@ interface DatabaseChecks {
 	checks: [Check, Check, Check, Check, Check, Check, Check, Check];
 	storedMode: InstanceMode | null | undefined;
 	unhealthyNetworks: StoredNetworkHealthRow[];
+	watchCursors: StoredWatchCursorRow[];
 }
 
 const checkDatabase = async (
@@ -1925,6 +2097,7 @@ const checkDatabase = async (
 		return {
 			storedMode: undefined,
 			unhealthyNetworks: [],
+			watchCursors: [],
 			checks: [
 				{
 					id: "database",
@@ -1982,6 +2155,7 @@ const checkDatabase = async (
 		return {
 			storedMode: undefined,
 			unhealthyNetworks: [],
+			watchCursors: [],
 			checks: [
 				withTarget(
 					{
@@ -2048,6 +2222,7 @@ const checkDatabase = async (
 	const unhealthyNetworks = await readUnhealthyNetworks(database).catch(
 		() => [],
 	);
+	const watchCursors = await readWatchCursors(database).catch(() => []);
 	const schemaFix = `fix the schema check, then rerun ${rerun()}`;
 	const schemaBehind: [Check, Check, Check, Check] = [
 		skipped("endpointSecrets", "the schema isn't up to date", schemaFix),
@@ -2066,6 +2241,7 @@ const checkDatabase = async (
 			return {
 				storedMode,
 				unhealthyNetworks,
+				watchCursors,
 				checks: [
 					reached,
 					decimals,
@@ -2095,6 +2271,7 @@ const checkDatabase = async (
 		return {
 			storedMode,
 			unhealthyNetworks,
+			watchCursors,
 			checks: [
 				reached,
 				decimals,
@@ -2112,6 +2289,7 @@ const checkDatabase = async (
 		return {
 			storedMode,
 			unhealthyNetworks,
+			watchCursors,
 			checks: [
 				reached,
 				decimals,
@@ -2286,6 +2464,7 @@ export const runChecks = async (opts: {
 			skipped("sharedEndpoints", "the config didn't load", fix),
 			skipped("instanceMode", "the config didn't load", fix),
 			skipped("providerReport", "the config didn't load", fix),
+			skipped("localChains", "the config didn't load", fix),
 			skipped("receipts", "the config didn't load", fix),
 			skipped("vatBasis", "the config didn't load", fix),
 			skipped("tunnel", "the config didn't load", fix),
@@ -2308,11 +2487,31 @@ export const runChecks = async (opts: {
 		],
 		storedMode,
 		unhealthyNetworks,
+		watchCursors,
 	} = await checkDatabase(config, shown, instanceSecret(env, config), deps);
 	const { report, check: providerReport } = await providers(
 		storedMode ?? null,
 		unhealthyNetworks,
 	);
+	const localChains =
+		database.status !== "pass"
+			? skipped(
+					"localChains",
+					"the database check didn't pass",
+					`fix the database check, then rerun ${rerun()}`,
+				)
+			: schema.status !== "pass"
+				? skipped(
+						"localChains",
+						"the schema check didn't pass",
+						`fix the schema check, then rerun ${rerun()}`,
+					)
+				: await checkLocalChains({
+						env,
+						report,
+						cursors: watchCursors,
+						deps,
+					});
 	checks.push(
 		database,
 		decimals,
@@ -2333,6 +2532,7 @@ export const runChecks = async (opts: {
 				)
 			: checkInstanceMode(storedMode, report),
 		providerReport,
+		localChains,
 		receipts,
 		vatBasis,
 		await checkTunnel(env, config, deps),

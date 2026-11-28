@@ -38,6 +38,7 @@ import { parseCommand, resolveCommand, unknownCommand } from "./parse";
 const SLUG = /^[a-z0-9-]{1,40}$/;
 const ERROR_CODE = /^[A-Z0-9_]{1,64}$/;
 const MAX_DURATION_MS = 86_400_000;
+const ABORT_CLEANUP_GRACE_MS = 2_000;
 
 const finish = async (code: number): Promise<void> => {
 	await flushOutput();
@@ -245,7 +246,27 @@ export const runCli = async (
 			runtime: appRuntime,
 			prompts: prompts ?? createPrompts(mode, signal),
 		};
-		result = (await Promise.race([cmd.run(context), aborted])) ?? undefined;
+		const running = Promise.resolve().then(() => cmd.run!(context));
+		running.catch(() => {});
+		try {
+			result = (await Promise.race([running, aborted])) ?? undefined;
+		} catch (error) {
+			if (signal.aborted) {
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				await Promise.race([
+					running.then(
+						() => {},
+						() => {},
+					),
+					new Promise<void>((resolve) => {
+						timer = setTimeout(resolve, ABORT_CLEANUP_GRACE_MS);
+						timer.unref?.();
+					}),
+				]);
+				if (timer !== undefined) clearTimeout(timer);
+			}
+			throw error;
+		}
 		if (result !== undefined) emit(output, result);
 	} catch (error) {
 		failure = toCliError(error);
