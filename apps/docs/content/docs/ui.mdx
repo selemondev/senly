@@ -125,6 +125,53 @@ Pass `nonce` to `Checkout` or `AnimatedNumber` when serving the checkout route u
 
 <include meta='tab="svelte" title="src/lib/Checkout.svelte"'>../../snippets/ui/svelte/Checkout.svelte</include>
 
+### Pay from an EVM wallet
+
+By default, a buyer pays a stablecoin invoice by sending the amount by hand. To let the buyer approve the transfer in a browser wallet, pass `wallets` to `Checkout`. The wallet entries are separate imports, so the main package never loads a chain library.
+
+Install `viem`. Add `@walletconnect/universal-provider` too if buyers should reach a wallet on a phone.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install viem @walletconnect/universal-provider
+```
+
+```bash tab="pnpm"
+pnpm add viem @walletconnect/universal-provider
+```
+
+```bash tab="yarn"
+yarn add viem @walletconnect/universal-provider
+```
+
+```bash tab="bun"
+bun add viem @walletconnect/universal-provider
+```
+
+```tsx title="src/checkout-page.tsx"
+import { Checkout } from "@senly/react";
+import { evmWallets } from "@senly/react/wallets/evm";
+import { walletConnect } from "@senly/react/wallets/walletconnect";
+
+const wallets = [
+  evmWallets({
+    walletConnect: walletConnect({
+      app: { name: "Acme", description: "Pay for Acme Pro", icon: null },
+    }),
+  }),
+];
+
+export const CheckoutPage = ({ client }) => (
+  <Checkout client={client} wallets={wallets} />
+);
+```
+
+Vue and Svelte use the same imports from `@senly/vue/wallets/*` and `@senly/svelte/wallets/*`.
+
+- `evmWallets` finds installed wallets through EIP-6963. If no wallet answers within 400 ms, it lists `window.ethereum` as "Browser wallet".
+- If you use wagmi, pass its connected provider as `evmWallets({ provider })`.
+- The WalletConnect row shows only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID`. The WalletConnect library loads its client on the first press of that row.
+- The wallet is only asked to approve the transfer. Senly never asks it to sign a message.
+
 ## Pricing table
 
 `PricingTable` lists plans with monthly and yearly prices, marks one plan as recommended and labels the current plan. Choosing a plan reports its id and the selected interval.

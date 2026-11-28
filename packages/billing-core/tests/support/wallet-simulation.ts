@@ -9,14 +9,16 @@ import type {
 import {
 	type StablecoinFamilyClient,
 	type WalletConnectInput,
+	type WalletConnectPairInput,
+	type WalletConnectRequest,
+	type WalletConnectSession,
+	type WalletConnectSessionEvent,
 	type WalletConnectTransport,
 	type WalletConnector,
 	WalletConnectorError,
 	type WalletDeepLink,
 	type WalletEnsureNetworkInput,
 	type WalletInfo,
-	type WalletNetwork,
-	type WalletAppIdentity,
 	type WalletPairing,
 	type WalletSendInput,
 	type WalletSendResult,
@@ -139,12 +141,6 @@ export const SIMULATED_WALLETCONNECT_WALLET: WalletInfo = {
 	name: "WalletConnect",
 	icon: null,
 	via: "walletconnect",
-};
-
-export const SIMULATED_APP: WalletAppIdentity = {
-	name: "Senly Checkout",
-	url: "https://checkout.senly.dev",
-	icon: null,
 };
 
 export function simulatedAttemptView(
@@ -366,35 +362,76 @@ export function simulatedTransport(
 }
 
 export type SimulatedWalletConnectOptions = {
-	projectId?: string;
 	links?: readonly WalletDeepLink[];
 	account?: string;
+	appLink?: string | null;
 };
 
 export type SimulatedWalletConnect = WalletConnectTransport & {
-	readonly gate: SimulatedGate<
-		[{ network: WalletNetwork; app: WalletAppIdentity }],
-		WalletSession
-	>;
+	readonly gate: SimulatedGate<[WalletConnectPairInput], WalletConnectSession>;
+	readonly requests: SimulatedGate<[WalletConnectRequest], string>;
 	readonly pairings: readonly WalletPairing[];
+	readonly disconnects: number;
+	readonly openWatches: number;
+	setAccounts(accounts: readonly string[]): void;
+	emit(event: WalletConnectSessionEvent): void;
 };
 
 export function simulatedWalletConnect(
 	options: SimulatedWalletConnectOptions = {},
 ): SimulatedWalletConnect {
+	const account = options.account ?? SIMULATED_ACCOUNT;
 	const pairings: WalletPairing[] = [];
+	const watchers = new Set<(event: WalletConnectSessionEvent) => void>();
+	let accounts: readonly string[] = [];
+	let disconnects = 0;
+	let txCount = 0;
+	const requests = new SimulatedGate<[WalletConnectRequest], string>(() => {
+		txCount += 1;
+		return `0x${txCount.toString(16).padStart(64, "0")}`;
+	});
 	const gate = new SimulatedGate<
-		[{ network: WalletNetwork; app: WalletAppIdentity }],
-		WalletSession
-	>((input) => ({
-		walletId: SIMULATED_WALLETCONNECT_WALLET.id,
-		account: options.account ?? SIMULATED_ACCOUNT,
-		chainId: input.network.chainId,
-	}));
+		[WalletConnectPairInput],
+		WalletConnectSession
+	>((input) => {
+		accounts = Object.values(input.namespaces).flatMap((namespace) =>
+			namespace.chains.map((chain) => `${chain}:${account}`),
+		);
+		return {
+			walletId: SIMULATED_WALLETCONNECT_WALLET.id,
+			account,
+			chainId: input.network.chainId,
+			appLink: options.appLink ?? null,
+			accounts: () => accounts,
+			request: (request, signal) => requests.run([request], signal),
+			watch: (onEvent) => {
+				watchers.add(onEvent);
+				return () => {
+					watchers.delete(onEvent);
+				};
+			},
+			disconnect: async () => {
+				disconnects += 1;
+				watchers.clear();
+			},
+		};
+	});
 	return {
-		projectId: options.projectId ?? SIMULATED_WALLETCONNECT_PROJECT_ID,
 		gate,
+		requests,
 		pairings,
+		get disconnects() {
+			return disconnects;
+		},
+		get openWatches() {
+			return watchers.size;
+		},
+		setAccounts: (next) => {
+			accounts = next;
+		},
+		emit: (event) => {
+			for (const watcher of watchers) watcher(event);
+		},
 		connect: (input, onPairing, signal) => {
 			const pairing: WalletPairing = {
 				uri: SIMULATED_PAIRING_URI,
@@ -521,7 +558,17 @@ export function simulatedConnector(
 			if (walletConnect === null || input.walletConnectProjectId === null)
 				return Promise.reject(new WalletConnectorError("wallet_unavailable"));
 			return walletConnect.connect(
-				{ network: input.network, app: SIMULATED_APP },
+				{
+					projectId: input.walletConnectProjectId,
+					network: input.network,
+					namespaces: {
+						eip155: {
+							chains: [`eip155:${input.network.chainId}`],
+							methods: ["eth_sendTransaction"],
+							events: ["chainChanged", "accountsChanged"],
+						},
+					},
+				},
 				input.onPairing ?? (() => undefined),
 				signal,
 			);
