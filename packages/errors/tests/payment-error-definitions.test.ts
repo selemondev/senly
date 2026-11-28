@@ -32,6 +32,9 @@ const CORE_CODES: readonly PaymentErrorCode[] = [
 	"reversal_insufficient_balance",
 	"payout_insufficient_balance",
 	"payout_limit_exceeded",
+	"refund_transfer_invalid",
+	"refund_transfer_reverted",
+	"refund_transfer_not_found",
 	"unknown_error",
 ];
 

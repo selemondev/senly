@@ -606,6 +606,48 @@
     "customerMessage": "The refund did not go through. Contact the seller.",
     "url": "https://senly.dev/docs/errors/refund-initiation-failed"
   },
+  "refund_transfer_invalid": {
+    "code": "refund_transfer_invalid",
+    "type": "INVALID_REQUEST_ERROR",
+    "statusCode": 400,
+    "message": "The M-PESA transfer attached to the refund does not match it; details.field names the part that differs.",
+    "action": "Send the refund again from the receiving account to the refund destination, then attach that transfer.",
+    "agent": {
+      "retry": "new_request",
+      "needs_customer": false,
+      "instruction": "Attach a transfer that matches the refund with POST /refunds/:id/process."
+    },
+    "customerMessage": "The refund did not go through. Contact the seller.",
+    "url": "https://senly.dev/docs/errors/refund-transfer-invalid"
+  },
+  "refund_transfer_reverted": {
+    "code": "refund_transfer_reverted",
+    "type": "PAYMENT_ERROR",
+    "statusCode": 402,
+    "message": "The M-PESA transfer attached to the refund reverted and moved no funds.",
+    "action": "Send the refund again on M-PESA, then attach the new transfer.",
+    "agent": {
+      "retry": "new_request",
+      "needs_customer": false,
+      "instruction": "Attach the new transfer with POST /refunds/:id/process."
+    },
+    "customerMessage": "The refund did not go through. Contact the seller.",
+    "url": "https://senly.dev/docs/errors/refund-transfer-reverted"
+  },
+  "refund_transfer_not_found": {
+    "code": "refund_transfer_not_found",
+    "type": "PAYMENT_ERROR",
+    "statusCode": 402,
+    "message": "Senly did not find the M-PESA transfer attached to the refund within 24 hours.",
+    "action": "Look up the transaction reference on M-PESA, then attach the transfer that sent the refund.",
+    "agent": {
+      "retry": "new_request",
+      "needs_customer": false,
+      "instruction": "Attach the transfer that sent the refund with POST /refunds/:id/process."
+    },
+    "customerMessage": "The refund did not go through. Contact the seller.",
+    "url": "https://senly.dev/docs/errors/refund-transfer-not-found"
+  },
   "payment_method_inactive": {
     "code": "payment_method_inactive",
     "type": "INVALID_REQUEST_ERROR",

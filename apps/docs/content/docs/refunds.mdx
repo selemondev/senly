@@ -87,7 +87,7 @@ const refund = await billing.refunds.create(
 - The refund stores a masked `destination`; the full address stays in `refund_parties`.
 - A refund of a balance-funding payment intent debits the customer's USD balance and returns `409 CUSTOMER_BALANCE_INSUFFICIENT` when the balance is lower than the amount.
 
-`POST /refunds/:id/process` attaches the transfer the merchant sent. The body field `external_transfer` holds the `network` and the transaction `reference`; `source_override` marks a transfer sent from another address. The refund moves to `PROCESSING`, with `transfer_status` set to `checking`.
+`POST /refunds/:id/process` attaches the transfer the merchant sent. The body field `external_transfer` holds the `network` and the transaction `reference`; `source_override` marks a transfer sent from another address, and `transfer_predates_refund` accepts a transfer sent before the refund was requested. The refund moves to `PROCESSING`, with `transfer_status` set to `checking`, and Senly reads the transfer on chain in the same request.
 
 ```ts title="src/refund.ts"
 await billing.refunds.process({
@@ -101,7 +101,31 @@ await billing.refunds.process({
 - A transfer already attached to another refund that is not `FAILED` or `CANCELED` returns `409 PAYMENT_RECEIPT_ALREADY_USED`.
 - Canceling a refund in `awaiting_approval` cancels its pending `refund.transfer` approval.
 - A missing `external_transfer` returns `400 REFUND_TRANSFER_REQUIRED`.
+- A server without payment queues returns `503 SERVICE_UNAVAILABLE` and stores nothing. When the check of the attached transfer cannot be queued, the refund stays `PROCESSING` and the refund status sweep queues the check again; Senly still reads the transfer in the same request.
+- A check result for a transfer that is no longer attached to the refund changes nothing.
 - A verified transfer moves the refund to `SUCCEEDED` with `transfer_status` set to `verified` and revokes the one-time benefit grants of a fully refunded payment; a rejected or missing transfer moves it to `FAILED`. A `SUCCEEDED` refund row takes no further writes.
+
+### Transfer checks
+
+Senly accepts the attached transfer only when it is final and every check below passes. A final, valid transfer makes the refund `SUCCEEDED` in the process request.
+
+| Check         | The transfer must                                                                                               |
+| ------------- | --------------------------------------------------------------------------------------------------------------- |
+| `network`     | Be on the network of the payment.                                                                               |
+| `asset`       | Move the asset the customer paid with.                                                                          |
+| `destination` | Go to the refund `destination`.                                                                                 |
+| `source`      | Come from the receiving account, or with `source_override` from an address in `SENLY_<SLUG>_REFUND_SOURCES`.    |
+| `time`        | Be mined no more than 120 seconds before the refund was requested, unless `transfer_predates_refund` is `true`. |
+| `amount`      | Move exactly the refund amount. Base units below one cent are dropped, so 7.749999 USDC counts as 774 cents.    |
+
+- A failed check moves the refund to `FAILED` with `last_error.code` `refund_transfer_invalid` and `last_error.details.field` set to the check that failed.
+- The clock for `time` starts when the refund is requested, not when it is approved. A transfer sent while the refund waited for approval passes.
+- A transfer that is not final yet leaves the refund `PROCESSING`. Senly stores the seen transfers in `provider_metadata.seen_transfers` and checks again later; a seen transfer never succeeds the refund.
+- A reverted transfer moves the refund to `FAILED` with `refund_transfer_reverted`.
+- A reference not found on chain for 24 hours moves the refund to `FAILED` with `refund_transfer_not_found`. The amount is refundable again, and the reference can back a new refund.
+- When the network cannot be reached, the refund stays `PROCESSING` and the 24 hours pause until the network answers again. Such a check never fails the refund.
+- Senly stores the 24-hour clock on the refund, and the refund status sweep queues a new check for any `checking` refund whose check job was lost. On a test clock, advancing the clock runs the check.
+- `SENLY_<SLUG>_REFUND_SOURCES` lists comma-separated EIP-55 addresses, such as `SENLY_BASE_REFUND_SOURCES=0x90F79bf6EB2c4f870365E785982E1f101E93b906`.
 
 ## Partial refunds
 

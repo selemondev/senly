@@ -126,6 +126,7 @@ const storedPaymentErrorSchema = z.object({
 	code: z.string(),
 	timestamp: z.string(),
 	provider_code: z.string().nullable().optional(),
+	details: z.object({ field: z.string() }).optional(),
 });
 
 export const servedPaymentError = <Stored>(
@@ -157,6 +158,7 @@ export const servedPaymentError = <Stored>(
 		}),
 		timestamp,
 	};
+	if (stored.data.details !== undefined) served.details = stored.data.details;
 	return served;
 };
 

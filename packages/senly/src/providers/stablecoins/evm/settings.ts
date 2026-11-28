@@ -20,6 +20,7 @@ export interface EvmNetworkVariables {
 	readonly address: string;
 	readonly rpcUrls: string;
 	readonly assets: string;
+	readonly refundSources: string;
 }
 
 export const evmNetworkVariables = (slug: string): EvmNetworkVariables => {
@@ -28,7 +29,22 @@ export const evmNetworkVariables = (slug: string): EvmNetworkVariables => {
 		address: `SENLY_${upper}_ADDRESS`,
 		rpcUrls: `SENLY_${upper}_RPC_URLS`,
 		assets: `SENLY_${upper}_ASSETS`,
+		refundSources: `SENLY_${upper}_REFUND_SOURCES`,
 	};
+};
+
+export const parseRefundSources = (raw: string): readonly string[] | null => {
+	const trimmed = raw.trim();
+	if (trimmed === "") return [];
+	const sources: string[] = [];
+	for (const part of trimmed.split(",").map((entry) => entry.trim())) {
+		const canonical = isValidConfiguredEvmAddress(part)
+			? canonicalEvmAddress(part)
+			: null;
+		if (canonical === null) return null;
+		sources.push(canonical);
+	}
+	return sources;
 };
 
 export type ParsedRpcUrls =
@@ -101,6 +117,11 @@ export const validateEvmNetwork = (
 			issues.push(invalidVariable(vars.rpcUrls, "STABLECOIN_RPC_URL_PUBLIC"));
 		}
 	}
+	if (parseRefundSources(env[vars.refundSources] ?? "") === null) {
+		issues.push(
+			invalidVariable(vars.refundSources, "STABLECOIN_REFUND_SOURCES_INVALID"),
+		);
+	}
 	return issues;
 };
 
@@ -109,6 +130,7 @@ export interface EvmActiveNetworkConfig {
 	readonly receivingAccount: string;
 	readonly rpcUrls: readonly string[];
 	readonly assets: readonly StablecoinRegistryAsset[];
+	readonly refundSources?: readonly string[];
 }
 
 export const parseActiveEvmNetworks = (
@@ -138,6 +160,7 @@ export const parseActiveEvmNetworks = (
 			receivingAccount,
 			rpcUrls: parsedUrls.urls,
 			assets,
+			refundSources: parseRefundSources(env[vars.refundSources] ?? "") ?? [],
 		});
 	}
 	return active;

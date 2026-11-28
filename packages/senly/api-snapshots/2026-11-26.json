@@ -31525,6 +31525,18 @@
 											"code": {
 												"type": "string"
 											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
+											},
 											"message": {
 												"type": "string"
 											},
@@ -31921,6 +31933,9 @@
 											"refund_exceeds_refundable",
 											"reversal_receipt_not_found",
 											"refund_initiation_failed",
+											"refund_transfer_invalid",
+											"refund_transfer_reverted",
+											"refund_transfer_not_found",
 											"payment_method_inactive",
 											"payout_insufficient_balance",
 											"payout_initiator_rejected",
@@ -31941,6 +31956,18 @@
 											"unknown_error"
 										],
 										"type": "string"
+									},
+									"details": {
+										"additionalProperties": false,
+										"properties": {
+											"field": {
+												"type": "string"
+											}
+										},
+										"required": [
+											"field"
+										],
+										"type": "object"
 									},
 									"message": {
 										"type": "string"
@@ -32086,6 +32113,18 @@
 											},
 											"code": {
 												"type": "string"
+											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
 											},
 											"message": {
 												"type": "string"
@@ -32499,6 +32538,18 @@
 											"code": {
 												"type": "string"
 											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
+											},
 											"message": {
 												"type": "string"
 											},
@@ -32910,6 +32961,18 @@
 											},
 											"code": {
 												"type": "string"
+											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
 											},
 											"message": {
 												"type": "string"
@@ -33336,6 +33399,18 @@
 														},
 														"code": {
 															"type": "string"
+														},
+														"details": {
+															"additionalProperties": false,
+															"properties": {
+																"field": {
+																	"type": "string"
+																}
+															},
+															"required": [
+																"field"
+															],
+															"type": "object"
 														},
 														"message": {
 															"type": "string"
@@ -33810,6 +33885,18 @@
 															},
 															"code": {
 																"type": "string"
+															},
+															"details": {
+																"additionalProperties": false,
+																"properties": {
+																	"field": {
+																		"type": "string"
+																	}
+																},
+																"required": [
+																	"field"
+																],
+																"type": "object"
 															},
 															"message": {
 																"type": "string"
@@ -34515,6 +34602,18 @@
 														"code": {
 															"type": "string"
 														},
+														"details": {
+															"additionalProperties": false,
+															"properties": {
+																"field": {
+																	"type": "string"
+																}
+															},
+															"required": [
+																"field"
+															],
+															"type": "object"
+														},
 														"message": {
 															"type": "string"
 														},
@@ -34988,6 +35087,18 @@
 															},
 															"code": {
 																"type": "string"
+															},
+															"details": {
+																"additionalProperties": false,
+																"properties": {
+																	"field": {
+																		"type": "string"
+																	}
+																},
+																"required": [
+																	"field"
+																],
+																"type": "object"
 															},
 															"message": {
 																"type": "string"
@@ -35661,6 +35772,9 @@
 									"refund_exceeds_refundable",
 									"reversal_receipt_not_found",
 									"refund_initiation_failed",
+									"refund_transfer_invalid",
+									"refund_transfer_reverted",
+									"refund_transfer_not_found",
 									"payment_method_inactive",
 									"payout_insufficient_balance",
 									"payout_initiator_rejected",
@@ -35681,6 +35795,18 @@
 									"unknown_error"
 								],
 								"type": "string"
+							},
+							"details": {
+								"additionalProperties": false,
+								"properties": {
+									"field": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"field"
+								],
+								"type": "object"
 							},
 							"message": {
 								"type": "string"
@@ -35835,6 +35961,18 @@
 														},
 														"code": {
 															"type": "string"
+														},
+														"details": {
+															"additionalProperties": false,
+															"properties": {
+																"field": {
+																	"type": "string"
+																}
+															},
+															"required": [
+																"field"
+															],
+															"type": "object"
 														},
 														"message": {
 															"type": "string"
@@ -36309,6 +36447,18 @@
 															},
 															"code": {
 																"type": "string"
+															},
+															"details": {
+																"additionalProperties": false,
+																"properties": {
+																	"field": {
+																		"type": "string"
+																	}
+																},
+																"required": [
+																	"field"
+																],
+																"type": "object"
 															},
 															"message": {
 																"type": "string"
@@ -37035,6 +37185,18 @@
 														"code": {
 															"type": "string"
 														},
+														"details": {
+															"additionalProperties": false,
+															"properties": {
+																"field": {
+																	"type": "string"
+																}
+															},
+															"required": [
+																"field"
+															],
+															"type": "object"
+														},
 														"message": {
 															"type": "string"
 														},
@@ -37508,6 +37670,18 @@
 															},
 															"code": {
 																"type": "string"
+															},
+															"details": {
+																"additionalProperties": false,
+																"properties": {
+																	"field": {
+																		"type": "string"
+																	}
+																},
+																"required": [
+																	"field"
+																],
+																"type": "object"
 															},
 															"message": {
 																"type": "string"
@@ -38213,6 +38387,18 @@
 														"code": {
 															"type": "string"
 														},
+														"details": {
+															"additionalProperties": false,
+															"properties": {
+																"field": {
+																	"type": "string"
+																}
+															},
+															"required": [
+																"field"
+															],
+															"type": "object"
+														},
 														"message": {
 															"type": "string"
 														},
@@ -38686,6 +38872,18 @@
 															},
 															"code": {
 																"type": "string"
+															},
+															"details": {
+																"additionalProperties": false,
+																"properties": {
+																	"field": {
+																		"type": "string"
+																	}
+																},
+																"required": [
+																	"field"
+																],
+																"type": "object"
 															},
 															"message": {
 																"type": "string"
@@ -46962,6 +47160,18 @@
 											"code": {
 												"type": "string"
 											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
+											},
 											"message": {
 												"type": "string"
 											},
@@ -47316,6 +47526,18 @@
 											"code": {
 												"type": "string"
 											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
+											},
 											"message": {
 												"type": "string"
 											},
@@ -47625,6 +47847,9 @@
 									"refund_exceeds_refundable",
 									"reversal_receipt_not_found",
 									"refund_initiation_failed",
+									"refund_transfer_invalid",
+									"refund_transfer_reverted",
+									"refund_transfer_not_found",
 									"payment_method_inactive",
 									"payout_insufficient_balance",
 									"payout_initiator_rejected",
@@ -47645,6 +47870,18 @@
 									"unknown_error"
 								],
 								"type": "string"
+							},
+							"details": {
+								"additionalProperties": false,
+								"properties": {
+									"field": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"field"
+								],
+								"type": "object"
 							},
 							"message": {
 								"type": "string"
@@ -47812,6 +48049,18 @@
 											},
 											"code": {
 												"type": "string"
+											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
 											},
 											"message": {
 												"type": "string"
@@ -48167,6 +48416,18 @@
 											},
 											"code": {
 												"type": "string"
+											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
 											},
 											"message": {
 												"type": "string"
@@ -48529,6 +48790,18 @@
 											},
 											"code": {
 												"type": "string"
+											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
 											},
 											"message": {
 												"type": "string"
@@ -48907,6 +49180,18 @@
 											},
 											"code": {
 												"type": "string"
+											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
 											},
 											"message": {
 												"type": "string"
@@ -51438,6 +51723,18 @@
 											"code": {
 												"type": "string"
 											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
+											},
 											"message": {
 												"type": "string"
 											},
@@ -51860,6 +52157,18 @@
 											"code": {
 												"type": "string"
 											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
+											},
 											"message": {
 												"type": "string"
 											},
@@ -52246,6 +52555,9 @@
 									"refund_exceeds_refundable",
 									"reversal_receipt_not_found",
 									"refund_initiation_failed",
+									"refund_transfer_invalid",
+									"refund_transfer_reverted",
+									"refund_transfer_not_found",
 									"payment_method_inactive",
 									"payout_insufficient_balance",
 									"payout_initiator_rejected",
@@ -52266,6 +52578,18 @@
 									"unknown_error"
 								],
 								"type": "string"
+							},
+							"details": {
+								"additionalProperties": false,
+								"properties": {
+									"field": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"field"
+								],
+								"type": "object"
 							},
 							"message": {
 								"type": "string"
@@ -52424,6 +52748,18 @@
 											},
 											"code": {
 												"type": "string"
+											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
 											},
 											"message": {
 												"type": "string"
@@ -52855,6 +53191,18 @@
 											"code": {
 												"type": "string"
 											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
+											},
 											"message": {
 												"type": "string"
 											},
@@ -53277,6 +53625,18 @@
 											},
 											"code": {
 												"type": "string"
+											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
 											},
 											"message": {
 												"type": "string"
@@ -53720,6 +54080,18 @@
 											},
 											"code": {
 												"type": "string"
+											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
 											},
 											"message": {
 												"type": "string"
@@ -68560,6 +68932,18 @@
 							"code": {
 								"type": "string"
 							},
+							"details": {
+								"additionalProperties": false,
+								"properties": {
+									"field": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"field"
+								],
+								"type": "object"
+							},
 							"message": {
 								"type": "string"
 							},
@@ -69013,6 +69397,18 @@
 													},
 													"code": {
 														"type": "string"
+													},
+													"details": {
+														"additionalProperties": false,
+														"properties": {
+															"field": {
+																"type": "string"
+															}
+														},
+														"required": [
+															"field"
+														],
+														"type": "object"
 													},
 													"message": {
 														"type": "string"
@@ -69487,6 +69883,18 @@
 														},
 														"code": {
 															"type": "string"
+														},
+														"details": {
+															"additionalProperties": false,
+															"properties": {
+																"field": {
+																	"type": "string"
+																}
+															},
+															"required": [
+																"field"
+															],
+															"type": "object"
 														},
 														"message": {
 															"type": "string"
@@ -70237,6 +70645,18 @@
 										"code": {
 											"type": "string"
 										},
+										"details": {
+											"additionalProperties": false,
+											"properties": {
+												"field": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"field"
+											],
+											"type": "object"
+										},
 										"message": {
 											"type": "string"
 										},
@@ -70710,6 +71130,18 @@
 											},
 											"code": {
 												"type": "string"
+											},
+											"details": {
+												"additionalProperties": false,
+												"properties": {
+													"field": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"field"
+												],
+												"type": "object"
 											},
 											"message": {
 												"type": "string"
@@ -74057,6 +74489,18 @@
 										"code": {
 											"type": "string"
 										},
+										"details": {
+											"additionalProperties": false,
+											"properties": {
+												"field": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"field"
+											],
+											"type": "object"
+										},
 										"message": {
 											"type": "string"
 										},
@@ -74455,6 +74899,18 @@
 							},
 							"code": {
 								"type": "string"
+							},
+							"details": {
+								"additionalProperties": false,
+								"properties": {
+									"field": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"field"
+								],
+								"type": "object"
 							},
 							"message": {
 								"type": "string"
@@ -78123,6 +78579,18 @@
 										"code": {
 											"type": "string"
 										},
+										"details": {
+											"additionalProperties": false,
+											"properties": {
+												"field": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"field"
+											],
+											"type": "object"
+										},
 										"message": {
 											"type": "string"
 										},
@@ -78589,6 +79057,18 @@
 							},
 							"code": {
 								"type": "string"
+							},
+							"details": {
+								"additionalProperties": false,
+								"properties": {
+									"field": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"field"
+								],
+								"type": "object"
 							},
 							"message": {
 								"type": "string"

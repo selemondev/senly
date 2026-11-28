@@ -360,6 +360,7 @@ export type TestClockDueEvent =
 	| { type: "payment_status_check"; at: Date; payment_intent_id: string }
 	| { type: "refund_recheck"; at: Date; refund_id: string }
 	| { type: "refund_status_check"; at: Date; refund_id: string }
+	| { type: "refund_transfer_check"; at: Date; refund_id: string }
 	| { type: "payout_status_check"; at: Date; payout_id: string };
 
 export interface PaymentReceiptRecord {
@@ -581,6 +582,13 @@ export interface RefundTransferUpdate {
 	sent_from?: string | null;
 	review_required_at?: Date | null;
 	review_reason?: string | null;
+	transfer_not_found_since?: Date | null;
+	transfer_checked_at?: Date | null;
+}
+
+export interface RefundTransferClock {
+	not_found_since: Date | null;
+	checked_at: Date | null;
 }
 
 export type OperatorApprovalKind = "second_actor" | "timed_self";
@@ -1622,6 +1630,14 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		before: Date,
 		limit: number,
 	): Promise<RefundResponse[]>;
+	findCheckingRecordedRefunds(limit: number): Promise<RefundResponse[]>;
+	findRefundTransferClock(
+		refund_id: string,
+	): Promise<RefundTransferClock | null>;
+	setRefundTransferClock(
+		refund_id: string,
+		clock: RefundTransferClock,
+	): Promise<boolean>;
 	touchProcessingRefunds(refund_ids: string[]): Promise<number>;
 	updateRefund(
 		refund_id: string,
