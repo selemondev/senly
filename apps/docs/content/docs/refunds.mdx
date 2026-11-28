@@ -123,7 +123,7 @@ export const billing = createSenly({
 - `POST /refunds` stores the refund as `PENDING`, with `transfer_status` set to `awaiting_transfer`. A refund without `destination` or `reason` returns `400 VALIDATION_ERROR`.
 - A refund at or above the asset's `high_value_from`, with `destination_override`, or held by screening answers `202` with `transfer_status` set to `awaiting_approval` and a pending `refund.transfer` operator approval. `POST /operator_approvals/:id/approve` by another operator, or by the same operator after 24 hours, moves it to `awaiting_transfer`.
 - A refund awaiting approval holds the refundable amount and the in-flight slot of its payment intent.
-- The refund stores a masked `destination`; the full address stays in `refund_parties`.
+- The refund response shows a masked `destination`. The `refunds` row also keeps the full address in `payer_identifier`, which the on-chain transfer check compares against. Payer retention clears it once the refund is `SUCCEEDED`, `FAILED` or `CANCELED` and older than the retention period. Customer erasure also clears it, and the customer export lists it on each refund.
 - A refund of a balance-funding payment intent debits the customer's USD balance and returns `409 CUSTOMER_BALANCE_INSUFFICIENT` when the balance is lower than the amount.
 
 `POST /refunds/:id/process` attaches the transfer the merchant sent. The body field `external_transfer` holds the `network` and the transaction `reference`; `source_override` marks a transfer sent from another address, and `transfer_predates_refund` accepts a transfer sent before the refund was requested. The refund moves to `PROCESSING`, with `transfer_status` set to `checking`, and Senly reads the transfer on chain in the same request.

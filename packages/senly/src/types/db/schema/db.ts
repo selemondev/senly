@@ -56,7 +56,6 @@ export type DbSubscriptionSeat = InferSelectModel<
 	typeof schema.subscriptionSeatSchema
 >;
 export type DbRefund = InferSelectModel<typeof schema.refundSchema>;
-export type DbRefundParty = InferSelectModel<typeof schema.refundPartySchema>;
 export type DbPayout = InferSelectModel<typeof schema.payoutSchema>;
 export type DbTestClock = {
 	id: string;
@@ -322,9 +321,6 @@ export type DbSubscriptionSeatInsert = InferInsertModel<
 >;
 export type DbRefundInsert = WithCurrency<
 	InferInsertModel<typeof schema.refundSchema>
->;
-export type DbRefundPartyInsert = InferInsertModel<
-	typeof schema.refundPartySchema
 >;
 export type DbPayoutInsert = WithCurrency<
 	InferInsertModel<typeof schema.payoutSchema>

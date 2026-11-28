@@ -17,12 +17,14 @@ import {
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix } from "@/core/db/utils";
 import { minorUnitsToStepUnits } from "@/core/payments/money-scale";
+import { payerHash } from "@/core/security/instance-key";
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import { type Metadata } from "@/core/utils/metadata";
 
 type RefundsMethodKeys =
 	| "createRefund"
+	| "findRefundDestination"
 	| "findRefundSendState"
 	| "findRefundById"
 	| "findRefundByIdempotencyKey"
@@ -132,10 +134,27 @@ export const createRefundsMethods = (
 							}),
 				provider,
 				...recorded,
+				payer_type: recorded === undefined ? null : "address",
+				payer_hash:
+					recorded !== undefined && ctx.options.instanceSecret
+						? payerHash(ctx.options.instanceSecret, {
+								type: "address",
+								value: recorded.payer_identifier,
+							})
+						: null,
 				metadata: refund.metadata ?? {},
 				...timestamps,
 			});
 			return toRefund(result);
+		},
+
+		findRefundDestination: async (refundId: string) => {
+			const result = await findOne("refunds", [
+				{ field: "id", value: refundId },
+			]);
+			return result?.payer_type === "address"
+				? (result.payer_identifier ?? null)
+				: null;
 		},
 
 		findRefundSendState: async (refundId: string) => {

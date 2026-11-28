@@ -24,8 +24,6 @@ import type {
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 
-export const REFUND_DESTINATION_ROLE = "destination";
-
 export const refundModeOf = (
 	registry: PaymentContext["paymentRegistry"],
 	provider: string,

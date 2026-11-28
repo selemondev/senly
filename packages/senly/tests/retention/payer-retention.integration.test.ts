@@ -282,12 +282,14 @@ describe.skipIf(skip !== null)(
 					id, payment_intent_id, transaction_id, customer_id, provider,
 					amount, currency, status, send_status, reason, idempotency_key,
 					provider_metadata, metadata, description, last_error,
-					succeeded_at, failed_at, created_at, updated_at
+					succeeded_at, failed_at, created_at, updated_at,
+					payer_type, payer_identifier, payer_hash
 				) values (
 					$1, $2, $3, $4, 'DARAJA',
 					5000, 'USD', $5, $6, 'REQUESTED_BY_CUSTOMER', $7,
 					$8::jsonb, $9::jsonb, $10, $11::jsonb,
-					$12, $13, $14, $14
+					$12, $13, $14, $14,
+					'address', $15, $16
 				)`,
 				[
 					refundId,
@@ -306,19 +308,9 @@ describe.skipIf(skip !== null)(
 					refundStatus === RefundStatus.SUCCEEDED ? finalAt : null,
 					refundStatus === RefundStatus.FAILED ? finalAt : null,
 					finalAt,
+					wallet,
+					hash,
 				],
-			);
-
-			const refundParty = await database.internalAdapter.createRefundParty({
-				refund_id: refundId,
-				role: "destination",
-				payer_type: "address",
-				payer_identifier: wallet,
-				payer_hash: hash,
-			});
-			await database.pool.query(
-				"update refund_parties set created_at = $2 where id = $1",
-				[stripPrefix(refundParty.id), finalAt],
 			);
 
 			let payoutId: string | null = null;
@@ -450,7 +442,6 @@ describe.skipIf(skip !== null)(
 				receiptId,
 				attemptId,
 				refundId,
-				refundPartyId: stripPrefix(refundParty.id),
 				payoutId,
 				eventId,
 				deliveryId: stripPrefix(delivery.id),
@@ -559,13 +550,16 @@ describe.skipIf(skip !== null)(
 				JSON.stringify(expiredAttempt.last_error).toLowerCase(),
 			).not.toContain(WALLET.toLowerCase());
 
-			const expiredPartyCount = (
+			const expiredRefund = (
 				await database.pool.query(
-					"select count(*)::int as count from refund_parties where id = $1",
-					[expired.refundPartyId],
+					"select payer_type, payer_identifier, payer_hash, payer_removed_at from refunds where id = $1",
+					[expired.refundId],
 				)
-			).rows[0]!.count;
-			expect(expiredPartyCount).toBe(0);
+			).rows[0]!;
+			expect(expiredRefund.payer_type).toBe("address");
+			expect(expiredRefund.payer_identifier).toBeNull();
+			expect(expiredRefund.payer_hash).toBeNull();
+			expect(expiredRefund.payer_removed_at).not.toBeNull();
 
 			const openReceiptRow = (
 				await database.pool.query(
@@ -650,13 +644,14 @@ describe.skipIf(skip !== null)(
 			expect(attempt.payer_identifier).toBe(WALLET);
 			expect(attempt.payer_removed_at).toBeNull();
 
-			const partyCount = (
+			const refund = (
 				await database.pool.query(
-					"select count(*)::int as count from refund_parties where id = $1",
-					[seeded.refundPartyId],
+					"select payer_identifier, payer_removed_at from refunds where id = $1",
+					[seeded.refundId],
 				)
-			).rows[0]!.count;
-			expect(partyCount).toBe(1);
+			).rows[0]!;
+			expect(refund.payer_identifier).toBe(WALLET);
+			expect(refund.payer_removed_at).toBeNull();
 		});
 
 		test("AC3 & AC4: export holds the full address before anonymisation, works after anonymisation with zero raw address, and anonymisation scrubs all customer-linked tables, events, and webhook deliveries", async () => {
@@ -765,7 +760,7 @@ describe.skipIf(skip !== null)(
 				),
 			).toBe(true);
 			expect(exportedBefore.transactions[0]?.id).toBe(`txn_${seeded.txId}`);
-			expect(exportedBefore.refund_parties[0]?.payer_identifier).toBe(WALLET);
+			expect(exportedBefore.refunds[0]?.payer_identifier).toBe(WALLET);
 
 			const anonymized = await senly.customers.anonymize({
 				id: seeded.customer.id,
@@ -777,7 +772,7 @@ describe.skipIf(skip !== null)(
 				removed: {
 					payment_attempts: 1,
 					payment_receipts: 2,
-					refund_parties: 1,
+					refunds: 1,
 					payment_methods: 1,
 				},
 			});
@@ -800,7 +795,6 @@ describe.skipIf(skip !== null)(
 				"payment_intents",
 				"payment_attempts",
 				"payment_receipts",
-				"refund_parties",
 				"transactions",
 				"refunds",
 				"payouts",
