@@ -16,6 +16,7 @@ import { rejection } from "./support/rejection";
 const REFUND_ID = "ref_0199a0a0-0000-7000-8000-000000000090";
 const INTENT_ID = "pi_0199a0a0-0000-7000-8000-000000000091";
 const CUSTOMER_ID = "cus_0199a0a0-0000-7000-8000-000000000092";
+const DESTINATION = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
 
 const refuse: DomainWriteCallable = async () => {
 	throw new Error("not under test here");
@@ -52,6 +53,20 @@ const makeDetail = (
 		failedAt: null,
 		canceledAt: null,
 		updatedAt: "2026-10-30T09:01:00.000Z",
+		transferStatus: null,
+		destination: null,
+		network: null,
+		destinationOverride: false,
+		sourceOverride: false,
+		sentFrom: null,
+		providerReceipt: null,
+		reviewRequiredAt: null,
+		reviewReason: null,
+		screeningResult: null,
+		screenedAt: null,
+		transferFailsAt: null,
+		errorField: null,
+		approvalId: null,
 		...overrides,
 	},
 	events: [],
@@ -62,7 +77,6 @@ const refundApi = () => {
 	const create = vi.fn(async () => ({ id: REFUND_ID }));
 	const process = vi.fn(async () => ({ id: REFUND_ID }));
 	const cancel = vi.fn(async () => ({ id: REFUND_ID }));
-	const attach = vi.fn(async () => ({ id: REFUND_ID }));
 	const recordExternal = vi.fn(async () => ({ id: REFUND_ID }));
 
 	const api: DomainWriteCallables = {
@@ -111,33 +125,32 @@ const refundApi = () => {
 			delete: refuse,
 		},
 		benefits: { create: refuse, update: refuse, delete: refuse },
-		refunds: { create, process, cancel, attach },
+		refunds: { create, process, cancel },
 		paymentIntents: { externalReversals: { create: recordExternal } },
 	};
 
-	return { api, create, process, cancel, attach, recordExternal };
+	return { api, create, process, cancel, recordExternal };
 };
 
 describe("refund domain writes", () => {
-	it("supports both provider and recorded refund modes", async () => {
+	it("creates a provider refund, a chain refund and an external reversal through their own calls", async () => {
 		const { api, create, recordExternal } = refundApi();
-		const detail = makeDetail();
-		const detailOf: RefundDetailOf = async () => detail;
+		const detailOf: RefundDetailOf = async () => makeDetail();
 
 		await createRefund(
 			api,
 			{
 				paymentIntentId: INTENT_ID,
 				mode: "provider",
-				amount: 50_000,
+				amount: 150_000,
 				reference: "prov-1",
 			},
 			detailOf,
 		);
-		expect(create).toHaveBeenCalledWith({
+		expect(create).toHaveBeenLastCalledWith({
 			body: {
 				payment_intent_id: INTENT_ID,
-				amount: 50_000,
+				amount: 150_000,
 				metadata: { reference: "prov-1" },
 			},
 		});
@@ -147,6 +160,30 @@ describe("refund domain writes", () => {
 			{
 				paymentIntentId: INTENT_ID,
 				mode: "recorded",
+				amount: 775,
+				reason: "REQUESTED_BY_CUSTOMER",
+				actor: "ops-wanjiku",
+				destination: DESTINATION,
+				destinationOverride: true,
+			},
+			detailOf,
+		);
+		expect(create).toHaveBeenLastCalledWith({
+			body: {
+				payment_intent_id: INTENT_ID,
+				amount: 775,
+				reason: "REQUESTED_BY_CUSTOMER",
+				actor: "ops-wanjiku",
+				destination: DESTINATION,
+				destination_override: true,
+			},
+		});
+
+		await createRefund(
+			api,
+			{
+				paymentIntentId: INTENT_ID,
+				mode: "external_reversal",
 				amount: 50_000,
 				providerReference: "EXT-REF-9",
 				actor: "ops-wanjiku",
@@ -163,14 +200,37 @@ describe("refund domain writes", () => {
 		});
 	});
 
-	it("refuses a recorded refund without an operator and calls nothing", async () => {
+	it("refuses a chain refund without a destination or a reason and calls nothing", async () => {
+		const { api, create } = refundApi();
+		for (const missing of [
+			{ reason: "OTHER" as const },
+			{ destination: DESTINATION },
+		]) {
+			const error = await rejection(() =>
+				createRefund(
+					api,
+					{
+						paymentIntentId: INTENT_ID,
+						mode: "recorded",
+						actor: "ops-wanjiku",
+						...missing,
+					},
+					async () => makeDetail(),
+				),
+			);
+			expect(error.code).toBe("invalid_input");
+		}
+		expect(create).not.toHaveBeenCalled();
+	});
+
+	it("refuses an external reversal without an operator and calls nothing", async () => {
 		const { api, recordExternal } = refundApi();
 		const error = await rejection(() =>
 			createRefund(
 				api,
 				{
 					paymentIntentId: INTENT_ID,
-					mode: "recorded",
+					mode: "external_reversal",
 					providerReference: "EXT-REF-9",
 				},
 				async () => makeDetail(),
@@ -180,7 +240,7 @@ describe("refund domain writes", () => {
 		expect(recordExternal).not.toHaveBeenCalled();
 	});
 
-	it("reports a recorded refund stored for a second operator as operator_approval_pending", async () => {
+	it("reports an external reversal stored for a second operator as operator_approval_pending", async () => {
 		const { api } = refundApi();
 		api.paymentIntents = {
 			externalReversals: {
@@ -195,7 +255,7 @@ describe("refund domain writes", () => {
 				api,
 				{
 					paymentIntentId: INTENT_ID,
-					mode: "recorded",
+					mode: "external_reversal",
 					providerReference: "EXT-REF-9",
 					actor: "ops-wanjiku",
 				},
@@ -251,48 +311,61 @@ describe("refund domain writes", () => {
 		expect(create).not.toHaveBeenCalled();
 	});
 
-	it("refuses resending a refund stored as outcome_unknown", async () => {
+	it("starts a provider refund through the process call and refuses one stored as outcome_unknown", async () => {
 		const { api, process } = refundApi();
+		await processRefund(api, REFUND_ID, async () => makeDetail());
+		expect(process).toHaveBeenCalledWith({
+			params: { id: REFUND_ID },
+			body: {},
+		});
+
 		const unknown = makeDetail({
 			status: "FAILED",
 			sendStatus: "outcome_unknown",
 		});
-
 		const error = await rejection(() =>
 			processRefund(api, REFUND_ID, async () => unknown),
 		);
 		expect(error.code).toBe("refund_outcome_unknown");
-		expect(process).not.toHaveBeenCalled();
+		expect(process).toHaveBeenCalledTimes(1);
 	});
 
-	it("refuses attaching a transaction while a refund is awaiting_approval and allows it once approved", async () => {
-		const { api, attach } = refundApi();
+	it("refuses attaching a transfer while awaiting_approval and attaches it through process once awaiting_transfer", async () => {
+		const { api, process } = refundApi();
 		const awaiting = makeDetail({
-			status: "AWAITING_APPROVAL",
 			mode: "recorded",
+			network: "base",
+			transferStatus: "awaiting_approval",
 		});
 
 		const error = await rejection(() =>
 			attachRefundTransaction(
 				api,
 				REFUND_ID,
-				{ providerReference: "EXT-1" },
+				{ reference: "0x9f2c" },
 				async () => awaiting,
 			),
 		);
 		expect(error.code).toBe("refund_awaiting_approval");
-		expect(attach).not.toHaveBeenCalled();
+		expect(process).not.toHaveBeenCalled();
 
-		const approved = makeDetail({ status: "APPROVED", mode: "recorded" });
+		const ready = makeDetail({
+			mode: "recorded",
+			network: "base",
+			transferStatus: "awaiting_transfer",
+		});
 		await attachRefundTransaction(
 			api,
 			REFUND_ID,
-			{ providerReference: "EXT-1" },
-			async () => approved,
+			{ reference: "0x9f2c", sourceOverride: true },
+			async () => ready,
 		);
-		expect(attach).toHaveBeenCalledWith({
+		expect(process).toHaveBeenCalledWith({
 			params: { id: REFUND_ID },
-			body: { provider_reference: "EXT-1" },
+			body: {
+				external_transfer: { network: "base", reference: "0x9f2c" },
+				source_override: true,
+			},
 		});
 	});
 });
