@@ -38,6 +38,8 @@ export const OPERATOR_APPROVAL_REASONS = [
 	"transfer_predates_attempt",
 	"destination_override",
 	"high_value",
+	"screening_review",
+	"screening_unavailable",
 ] as const;
 
 export const operatorApprovalStatusSchema = z.enum(OPERATOR_APPROVAL_STATUSES);

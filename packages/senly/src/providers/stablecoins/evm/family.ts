@@ -19,6 +19,8 @@ import { classifyTransportError } from "../errors";
 import {
 	canonicalEvmAddress,
 	canonicalEvmTransaction,
+	evmAddressBody,
+	evmDestinationProblem,
 	evmSimulatedAccount,
 } from "./address";
 import type {
@@ -430,6 +432,8 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				sources: config.rpcUrls.length,
 			})),
 		canonicalAddress: (_network, value) => canonicalEvmAddress(value),
+		addressBody: (_network, canonical) => evmAddressBody(canonical),
+		destinationProblem: (_network, value) => evmDestinationProblem(value),
 		canonicalTransaction: (_network, value) => canonicalEvmTransaction(value),
 		simulatedAccount: evmSimulatedAccount,
 		describePayment: ({

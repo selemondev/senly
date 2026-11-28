@@ -20,6 +20,7 @@ import type {
 	OperatorApprovalRequest,
 	OperatorApprovalResponse,
 	OperatorApprovalResult,
+	RefundScreeningResult,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type {
@@ -46,6 +47,7 @@ export interface OperatorApprovalCheck {
 	confirmCompetingHints?: boolean;
 	transferPredatesAttempt?: boolean;
 	destinationOverride?: boolean;
+	screening?: RefundScreeningResult | null;
 	assetAmount: bigint | null;
 	highValueFrom: bigint | null;
 }
@@ -98,6 +100,8 @@ export const operatorApprovalReasons = (
 	) {
 		reasons.push("high_value");
 	}
+	if (check.screening === "review") reasons.push("screening_review");
+	if (check.screening === "unavailable") reasons.push("screening_unavailable");
 	return reasons;
 };
 

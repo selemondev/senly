@@ -48,8 +48,10 @@ import {
 	createEvmTwin,
 	findEvmNetworkById,
 } from "@/core/providers/stablecoins";
+import { toEip55Address } from "@/core/providers/stablecoins/evm/address";
 import type { RefundCreateRequest, RefundProcessRequest } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
+import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import type {
@@ -73,12 +75,18 @@ const rateLimiters = partialFake<RateLimiters>({
 const PAYER = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const DESTINATION = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
 const txHash = () => `0x${randomBytes(32).toString("hex")}`;
+const PAYER_BODY = DESTINATION.slice(2).toLowerCase();
+const OTHER_DESTINATION = "0x90F79bf6EB2c4f870365E785982E1f101E93b906";
+const evmAddress = (body: string) => toEip55Address(`0x${body}`);
 
 const answerSchema = z.looseObject({ id: z.string() });
+const refusalReasonSchema = z.string().nullable().catch(null);
 
 type Outcome = {
 	status: number;
 	code: string | null;
+	reason: string | null;
+	message: string | null;
 	body: z.infer<typeof answerSchema> | null;
 };
 
@@ -94,6 +102,8 @@ const settle = async (
 		return {
 			status: response.status,
 			code: null,
+			reason: null,
+			message: null,
 			body: answerSchema.parse(await response.json()),
 		};
 	} catch (error) {
@@ -102,6 +112,8 @@ const settle = async (
 			return {
 				status: Number(cause.statusCode),
 				code: cause.errorCode,
+				reason: refusalReasonSchema.parse(cause.context?.reason ?? null),
+				message: cause.message,
 				body: null,
 			};
 		}
@@ -155,7 +167,11 @@ describe.skipIf(skip !== null)(
 
 		const seedPaidUsdcIntent = async (
 			amount: number,
-			options: { balanceFunding?: boolean; invoiced?: boolean } = {},
+			options: {
+				balanceFunding?: boolean;
+				invoiced?: boolean;
+				receiptPayer?: string | null;
+			} = {},
 		) => {
 			const usdc = findEvmNetworkById("base")?.assets[0];
 			if (usdc === undefined) throw new Error("the registry has no Base USDC");
@@ -187,10 +203,38 @@ describe.skipIf(skip !== null)(
 				asset_unit: usdc.unit,
 				asset_amount: BigInt(amount) * 10_000n,
 			});
+			const payerOnReceipt = options.receiptPayer !== undefined;
 			await kit.pool.query(
-				"update payment_attempts set status = 'SUCCEEDED' where id = $1",
-				[stripPrefix(attempt.id)],
+				"update payment_attempts set status = 'SUCCEEDED', payer_type = $3, payer_identifier = $2 where id = $1",
+				[
+					stripPrefix(attempt.id),
+					payerOnReceipt ? null : DESTINATION.toLowerCase(),
+					payerOnReceipt ? null : "address",
+				],
 			);
+			const receiptPayer = options.receiptPayer ?? null;
+			if (receiptPayer !== null) {
+				await kit.internalAdapter.createPaymentReceipt({
+					provider: "EVM",
+					network: "base",
+					asset_id: usdc.id,
+					asset_amount: (BigInt(amount) * 10_000n).toString(),
+					provider_transaction_id: `0x${randomBytes(32).toString("hex")}`,
+					payment_reference: intent.id,
+					amount,
+					currency: Currency.USD,
+					provider_transaction_time: "20261128000000",
+					provider_recorded_at: Math.floor(Date.now() / 1000),
+					receiver_account_id: PAYER,
+					payer_phone_number: "",
+					payer_type: "address",
+					payer_identifier: receiptPayer,
+					payer_is_masked: false,
+					payment_intent_id: intent.id,
+					status: "SETTLED",
+					raw_payload: {},
+				});
+			}
 			if (options.invoiced === true) {
 				const invoice = await kit.internalAdapter.createInvoice({
 					currency: Currency.USD,
@@ -229,18 +273,35 @@ describe.skipIf(skip !== null)(
 		const request = () =>
 			new Request("https://merchant.example.com", { method: "POST" });
 
-		const refund = (body: Partial<RefundCreateRequest>) =>
+		const refund = (
+			body: Partial<RefundCreateRequest>,
+			on: PaymentContext = context,
+		) =>
 			settle(
 				// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
 				createRefund(rateLimiters) as DirectEndpoint,
 				{
 					body,
 					headers: { "idempotency-key": randomUUID() },
-					context,
+					context: on,
 					request: request(),
 					asResponse: true,
 				},
 			);
+
+		const screenedBy = (
+			screenTransfer: SenlyOptions["screenTransfer"],
+		): PaymentContext => ({
+			...context,
+			options: { ...context.options, screenTransfer },
+		});
+
+		const ledgerEntryCount = async () => {
+			const { rows } = await kit.pool.query<{ total: string }>(
+				"select count(*) as total from ledger_entries",
+			);
+			return Number(rows[0]?.total ?? 0);
+		};
 
 		const attach = (
 			refundId: string,
@@ -878,6 +939,301 @@ describe.skipIf(skip !== null)(
 			);
 
 			expect(stale.map((row) => row.id)).not.toContain(first.refundId);
+		});
+
+		describe("refund destinations", () => {
+			test("answers 202 for destination_override alone, stores a refund.transfer approval and moves no money", async () => {
+				const intent = await seedPaidUsdcIntent(775);
+				const ledgerBefore = await ledgerEntryCount();
+
+				const held = await refund(
+					refundRequest(intent.id, {
+						destination: OTHER_DESTINATION,
+						destination_override: true,
+					}),
+				);
+
+				expect(held.status).toBe(202);
+				expect(held.body).toMatchObject({
+					status: "PENDING",
+					transfer_status: "awaiting_approval",
+					destination_override: true,
+					network: null,
+					provider_receipt: null,
+					sent_from: null,
+					screening_result: null,
+					screened_at: null,
+				});
+				expect(await pendingApprovalFor(held.body?.id ?? "")).toEqual([
+					expect.objectContaining({
+						action: "refund.transfer",
+						reasons: ["destination_override"],
+					}),
+				]);
+				expect(await ledgerEntryCount()).toBe(ledgerBefore);
+			});
+
+			test("refuses a destination other than the paying address without destination_override and stores nothing", async () => {
+				const intent = await seedPaidUsdcIntent(775);
+
+				const refused = await refund(
+					refundRequest(intent.id, { destination: OTHER_DESTINATION }),
+				);
+
+				expect(refused).toMatchObject({
+					status: 400,
+					code: "REFUND_DESTINATION_OVERRIDE_REQUIRED",
+				});
+				expect(await refundCount(intent.id)).toBe(0);
+				expect(refused.message).toContain("is not the address that paid");
+			});
+
+			test("takes the paying address from the SETTLED receipt's sender when the attempt holds no payer", async () => {
+				const intent = await seedPaidUsdcIntent(775, {
+					receiptPayer: OTHER_DESTINATION.toLowerCase(),
+				});
+
+				const toAttemptsDefault = await refund(refundRequest(intent.id));
+				expect(toAttemptsDefault).toMatchObject({
+					status: 400,
+					code: "REFUND_DESTINATION_OVERRIDE_REQUIRED",
+				});
+
+				const toSender = await refund(
+					refundRequest(intent.id, { destination: OTHER_DESTINATION }),
+				);
+				expect(toSender.status).toBe(201);
+				expect(toSender.body).toMatchObject({
+					transfer_status: "awaiting_transfer",
+					destination_override: false,
+				});
+			});
+
+			test("says no paying address is on record when neither the receipt nor the attempt holds one", async () => {
+				const intent = await seedPaidUsdcIntent(775, { receiptPayer: null });
+
+				const refused = await refund(refundRequest(intent.id));
+
+				expect(refused).toMatchObject({
+					status: 400,
+					code: "REFUND_DESTINATION_OVERRIDE_REQUIRED",
+				});
+				expect(refused.message).toContain("No paying address is on record");
+				expect(await refundCount(intent.id)).toBe(0);
+				expect(
+					await refund(
+						refundRequest(intent.id, { destination_override: true }),
+					),
+				).toMatchObject({ status: 202 });
+			});
+
+			test("proceeds without approval and stores no verdict when no screenTransfer hook is configured", async () => {
+				const intent = await seedPaidUsdcIntent(775);
+
+				const created = await refund(refundRequest(intent.id));
+
+				expect(created.status).toBe(201);
+				expect(created.body).toMatchObject({
+					transfer_status: "awaiting_transfer",
+					screening_result: null,
+					screened_at: null,
+				});
+				expect(await pendingApprovalFor(created.body?.id ?? "")).toEqual([]);
+			});
+
+			test("screens the destination once and proceeds without approval on a clear verdict", async () => {
+				const intent = await seedPaidUsdcIntent(775);
+				const calls: Parameters<
+					NonNullable<SenlyOptions["screenTransfer"]>
+				>[0][] = [];
+
+				const created = await refund(
+					refundRequest(intent.id),
+					screenedBy((input) => {
+						calls.push(input);
+						return "clear";
+					}),
+				);
+
+				expect(created.status).toBe(201);
+				expect(created.body).toMatchObject({
+					transfer_status: "awaiting_transfer",
+					screening_result: "clear",
+				});
+				expect(created.body?.screened_at).toEqual(expect.any(Number));
+				expect(calls).toEqual([
+					{
+						kind: "refund_destination",
+						network: "base",
+						assetId: findEvmNetworkById("base")?.assets[0]?.id,
+						address: DESTINATION.toLowerCase(),
+						paymentIntentId: intent.id,
+					},
+				]);
+				expect(await pendingApprovalFor(created.body?.id ?? "")).toEqual([]);
+			});
+
+			test("holds a refund with a review verdict in awaiting_approval until another operator approves it", async () => {
+				const intent = await seedPaidUsdcIntent(775);
+
+				const held = await refund(
+					refundRequest(intent.id),
+					screenedBy(() => "review"),
+				);
+				const refundId = held.body?.id ?? "";
+
+				expect(held.status).toBe(202);
+				expect(await refundRow(refundId)).toMatchObject({
+					status: "PENDING",
+					transfer_status: "awaiting_approval",
+					screening_result: "review",
+					screened_at: expect.any(Date),
+				});
+				const [approval] = await pendingApprovalFor(refundId);
+				expect(approval?.reasons).toEqual(["screening_review"]);
+				expect(
+					await attach(refundId, {
+						external_transfer: { network: "base", reference: txHash() },
+					}),
+				).toMatchObject({ status: 409, code: "REFUND_AWAITING_APPROVAL" });
+
+				expect(
+					(await approve(`oap_${approval?.id ?? ""}`, "ops-otieno")).status,
+				).toBe(200);
+				expect(await refundRow(refundId)).toMatchObject({
+					transfer_status: "awaiting_transfer",
+				});
+				expect(
+					await attach(refundId, {
+						external_transfer: { network: "base", reference: txHash() },
+					}),
+				).toMatchObject({ status: 200 });
+			});
+
+			test.each([
+				[
+					"throws",
+					() => {
+						throw new Error("screening provider is down");
+					},
+				],
+				["answers with an unknown verdict", () => "maybe"],
+				[
+					"does not answer within 5 seconds",
+					() => new Promise<never>(() => {}),
+				],
+			])(
+				"holds the refund as screening_unavailable when screenTransfer %s",
+				async (_label, screen) => {
+					const intent = await seedPaidUsdcIntent(775);
+
+					const held = await refund(
+						refundRequest(intent.id),
+						// SAFETY: the hook stands in for a merchant callback that misbehaves at runtime.
+						screenedBy(screen as SenlyOptions["screenTransfer"]),
+					);
+
+					expect(held.status).toBe(202);
+					expect(held.body).toMatchObject({
+						transfer_status: "awaiting_approval",
+						screening_result: "unavailable",
+					});
+					expect(await pendingApprovalFor(held.body?.id ?? "")).toEqual([
+						expect.objectContaining({ reasons: ["screening_unavailable"] }),
+					]);
+				},
+			);
+
+			test("refuses a destination whose body shares the payer's first 4 and last 4 characters, even with destination_override", async () => {
+				const intent = await seedPaidUsdcIntent(775);
+				const lookAlike = evmAddress(
+					`${PAYER_BODY.slice(0, 4)}${"0".repeat(32)}${PAYER_BODY.slice(-4)}`,
+				);
+
+				const refused = await refund(
+					refundRequest(intent.id, {
+						destination: lookAlike,
+						destination_override: true,
+					}),
+				);
+
+				expect(refused).toMatchObject({
+					status: 400,
+					code: "REFUND_DESTINATION_REFUSED",
+					reason: "look_alike",
+				});
+				expect(await refundCount(intent.id)).toBe(0);
+			});
+
+			test.each([
+				["only the first 4", `${PAYER_BODY.slice(0, 4)}${"1".repeat(36)}`],
+				["only the last 4", `${"1".repeat(36)}${PAYER_BODY.slice(-4)}`],
+				[
+					"only 0x and the next 2 hex digits",
+					`${PAYER_BODY.slice(0, 2)}${"5".repeat(34)}abcd`,
+				],
+			])(
+				"accepts a destination that shares %s characters of the payer's address",
+				async (_label, body) => {
+					const intent = await seedPaidUsdcIntent(775);
+
+					const held = await refund(
+						refundRequest(intent.id, {
+							destination: evmAddress(body),
+							destination_override: true,
+						}),
+					);
+
+					expect(held).toMatchObject({ status: 202, code: null });
+				},
+			);
+
+			test.each([
+				["an all-lower-case", "checksum", () => DESTINATION.toLowerCase()],
+				[
+					"a mis-cased",
+					"checksum",
+					() => "0x3c44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+				],
+				["the zero address as", "zero_address", () => `0x${"0".repeat(40)}`],
+				["a too-short", "invalid", () => "0x1234"],
+				[
+					"the USDC contract as",
+					"token_contract",
+					() =>
+						toEip55Address(
+							findEvmNetworkById("base")?.assets[0]?.canonicalAddress ?? "",
+						),
+				],
+				[
+					"the receiving account as",
+					"receiving_account",
+					() =>
+						toEip55Address(
+							context.paymentRegistry.router().byNetwork("base")?.network
+								.accounts[0] ?? "",
+						),
+				],
+			])(
+				"refuses %s destination and stores nothing",
+				async (_label, reason, destination) => {
+					const intent = await seedPaidUsdcIntent(775);
+
+					const refused = await refund(
+						refundRequest(intent.id, {
+							destination: destination(),
+							destination_override: true,
+						}),
+					);
+
+					expect(refused).toMatchObject({
+						status: 400,
+						code: "REFUND_DESTINATION_REFUSED",
+						reason,
+					});
+					expect(await refundCount(intent.id)).toBe(0);
+				},
+			);
 		});
 	},
 );

@@ -631,6 +631,8 @@ describe("stablecoin SourcePool, rate-limit isolation and verified reads", () =>
 				},
 			],
 			canonicalAddress: (_n, addr) => canonicalEvmAddress(addr),
+			addressBody: (_n, addr) => addr.slice(2),
+			destinationProblem: () => null,
 			canonicalTransaction: (_n, value) => value.trim().toLowerCase(),
 			simulatedAccount: (seed) => evmSimulatedAccount(seed),
 			describePayment: (p) => ({
@@ -773,6 +775,8 @@ describe("stablecoin SourcePool, rate-limit isolation and verified reads", () =>
 					},
 				],
 				canonicalAddress: (_n, addr) => canonicalEvmAddress(addr),
+				addressBody: (_n, addr) => addr.slice(2),
+				destinationProblem: () => null,
 				canonicalTransaction: (_n, value) => value.trim().toLowerCase(),
 				simulatedAccount: (seed) => evmSimulatedAccount(seed),
 				describePayment: (p) => ({

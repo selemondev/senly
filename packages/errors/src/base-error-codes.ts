@@ -418,6 +418,10 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"The refund is not waiting for operator approval",
 	REFUND_TRANSFER_REQUIRED:
 		"A recorded refund needs the external transfer that sent it",
+	REFUND_DESTINATION_REFUSED:
+		"The refund destination is not an address a refund may be sent to",
+	REFUND_DESTINATION_OVERRIDE_REQUIRED:
+		"The refund destination is not the address that paid and needs destination_override",
 	PAYMENT_RECEIPT_ALREADY_USED:
 		"The transfer is already attached to another refund",
 	PAYOUT_NOT_FOUND: "Payout not found",

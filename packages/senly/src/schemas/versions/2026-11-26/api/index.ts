@@ -757,6 +757,7 @@ export {
 	type RefundProcessRequest,
 	type RefundResponse,
 	type RefundRetrieveRequest,
+	type RefundScreeningResult,
 	refundCancelRequestSchema,
 	refundCreateRequestSchema,
 	refundListRequestSchema,
@@ -764,6 +765,7 @@ export {
 	refundProcessRequestSchema,
 	refundResponseSchema,
 	refundRetrieveRequestSchema,
+	refundScreeningResultSchema,
 } from "./refund.schema";
 export {
 	type ChurnReportPeriod,

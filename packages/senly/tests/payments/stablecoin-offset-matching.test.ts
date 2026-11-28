@@ -739,6 +739,8 @@ describe("core-computed stablecoin windows, high occupancy, and quarantine", () 
 				family: "evm",
 				networks: () => [{ id: "base", sources: 1 }],
 				canonicalAddress: (_n, v) => v.toLowerCase(),
+				addressBody: (_n, v) => v,
+				destinationProblem: () => null,
 				canonicalTransaction: (_n, v) => v.toLowerCase(),
 				simulatedAccount: () => receivingAccount,
 				describePayment: (p) => ({
@@ -1026,6 +1028,8 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 			family: "solana",
 			networks: () => [{ id: "solana", sources: 1 }],
 			canonicalAddress: (_n, v) => v,
+			addressBody: (_n, v) => v,
+			destinationProblem: () => null,
 			canonicalTransaction: (_n, v) => v,
 			simulatedAccount: () => input.recipient,
 			reference: (entropy) =>
@@ -2372,6 +2376,8 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 				family: "evm",
 				networks: () => [{ id: "base", sources: 1 }],
 				canonicalAddress: (_n, v) => v.toLowerCase(),
+				addressBody: (_n, v) => v,
+				destinationProblem: () => null,
 				canonicalTransaction: (_n, v) => v.toLowerCase(),
 				simulatedAccount: () => recipient,
 				describePayment: (p) => ({
@@ -2543,6 +2549,8 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 				family: "evm",
 				networks: () => [{ id: "base", sources: 1 }],
 				canonicalAddress: (_n, v) => v.toLowerCase(),
+				addressBody: (_n, v) => v,
+				destinationProblem: () => null,
 				canonicalTransaction: (_n, v) => v.toLowerCase(),
 				simulatedAccount: () => recipient,
 				describePayment: (p) => ({

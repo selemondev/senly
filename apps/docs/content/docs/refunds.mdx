@@ -81,8 +81,47 @@ const refund = await billing.refunds.create(
 | `destination`          | The address the merchant sends the refund to. Required, never defaulted. |
 | `destination_override` | `true` sends the refund to an address other than the payer's.            |
 
+The address that paid is the expected `destination`.
+
+- A `destination` other than the address that paid returns `400 REFUND_DESTINATION_OVERRIDE_REQUIRED` unless `destination_override` is `true`. When Senly no longer holds the paying address, every `destination` needs `destination_override`.
+- `destination_override: true` always needs an operator approval, at any amount.
+- Senly refuses these addresses with `400 REFUND_DESTINATION_REFUSED`, even with `destination_override`. `error.context.reason` names the rule.
+
+| `reason`            | Refused address                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `invalid`           | Not an address on the paying network.                                                                                    |
+| `checksum`          | An EVM address without a valid EIP-55 checksum, such as an all-lower-case address. Names such as ENS are never resolved. |
+| `zero_address`      | The zero address.                                                                                                        |
+| `token_contract`    | The token contract of an asset on the network.                                                                           |
+| `receiving_account` | The server's own receiving account.                                                                                      |
+| `look_alike`        | Differs from the paying address, but shares its first 4 and last 4 characters after the network prefix, such as `0x`.    |
+
+A `destination` that shares only the first 4 or only the last 4 characters with the paying address is not refused.
+
+### Destination screening
+
+Set `screenTransfer` to screen each refund destination before the transfer.
+
+```ts title="src/billing.ts"
+export const billing = createSenly({
+	// ...
+	screenTransfer: async ({ network, address }, signal) => {
+		const verdict = await screening.check({ network, address, signal });
+		return verdict.flagged ? "review" : "clear";
+	},
+});
+```
+
+- `POST /refunds` calls `screenTransfer` once with `kind: "refund_destination"`, the `network`, `assetId`, `address` and `paymentIntentId`. The `signal` aborts after 5 seconds.
+- The refund stores the verdict in `screening_result` and the time in `screened_at`.
+- `clear` lets the refund continue. `review` holds the refund in `awaiting_approval` with the approval reason `screening_review`.
+- A throw, an unknown verdict or no answer within 5 seconds stores `unavailable` and holds the refund with the approval reason `screening_unavailable`.
+- Without `screenTransfer`, `screening_result` and `screened_at` stay `null` and the refund needs no approval for screening.
+
+### Approval and transfer
+
 - `POST /refunds` stores the refund as `PENDING`, with `transfer_status` set to `awaiting_transfer`. A refund without `destination` or `reason` returns `400 VALIDATION_ERROR`.
-- A refund at or above the asset's `high_value_from`, or with `destination_override`, answers `202` with `transfer_status` set to `awaiting_approval` and a pending `refund.transfer` operator approval. `POST /operator_approvals/:id/approve` by another operator, or by the same operator after 24 hours, moves it to `awaiting_transfer`.
+- A refund at or above the asset's `high_value_from`, with `destination_override`, or held by screening answers `202` with `transfer_status` set to `awaiting_approval` and a pending `refund.transfer` operator approval. `POST /operator_approvals/:id/approve` by another operator, or by the same operator after 24 hours, moves it to `awaiting_transfer`.
 - A refund awaiting approval holds the refundable amount and the in-flight slot of its payment intent.
 - The refund stores a masked `destination`; the full address stays in `refund_parties`.
 - A refund of a balance-funding payment intent debits the customer's USD balance and returns `409 CUSTOMER_BALANCE_INSUFFICIENT` when the balance is lower than the amount.

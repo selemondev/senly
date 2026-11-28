@@ -83,6 +83,8 @@ const stubFamily = (
 		family: "evm",
 		networks: () => [{ id: "base", sources }],
 		canonicalAddress: (_n, addr) => canonicalEvmAddress(addr),
+		addressBody: (_n, addr) => addr.slice(2),
+		destinationProblem: () => null,
 		canonicalTransaction: (_n, value) => value.trim().toLowerCase(),
 		simulatedAccount: evmSimulatedAccount,
 		describePayment: (p) => ({

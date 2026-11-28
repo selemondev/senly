@@ -29785,7 +29785,9 @@
 												"confirm_competing_hints",
 												"transfer_predates_attempt",
 												"destination_override",
-												"high_value"
+												"high_value",
+												"screening_review",
+												"screening_unavailable"
 											],
 											"type": "string"
 										},
@@ -29986,7 +29988,9 @@
 												"confirm_competing_hints",
 												"transfer_predates_attempt",
 												"destination_override",
-												"high_value"
+												"high_value",
+												"screening_review",
+												"screening_unavailable"
 											],
 											"type": "string"
 										},
@@ -30170,7 +30174,9 @@
 												"confirm_competing_hints",
 												"transfer_predates_attempt",
 												"destination_override",
-												"high_value"
+												"high_value",
+												"screening_review",
+												"screening_unavailable"
 											],
 											"type": "string"
 										},
@@ -30367,7 +30373,9 @@
 												"confirm_competing_hints",
 												"transfer_predates_attempt",
 												"destination_override",
-												"high_value"
+												"high_value",
+												"screening_review",
+												"screening_unavailable"
 											],
 											"type": "string"
 										},
@@ -30568,7 +30576,9 @@
 												"confirm_competing_hints",
 												"transfer_predates_attempt",
 												"destination_override",
-												"high_value"
+												"high_value",
+												"screening_review",
+												"screening_unavailable"
 											],
 											"type": "string"
 										},
@@ -30752,7 +30762,9 @@
 												"confirm_competing_hints",
 												"transfer_predates_attempt",
 												"destination_override",
-												"high_value"
+												"high_value",
+												"screening_review",
+												"screening_unavailable"
 											],
 											"type": "string"
 										},
@@ -30949,7 +30961,9 @@
 												"confirm_competing_hints",
 												"transfer_predates_attempt",
 												"destination_override",
-												"high_value"
+												"high_value",
+												"screening_review",
+												"screening_unavailable"
 											],
 											"type": "string"
 										},
@@ -31150,7 +31164,9 @@
 												"confirm_competing_hints",
 												"transfer_predates_attempt",
 												"destination_override",
-												"high_value"
+												"high_value",
+												"screening_review",
+												"screening_unavailable"
 											],
 											"type": "string"
 										},
@@ -31334,7 +31350,9 @@
 												"confirm_competing_hints",
 												"transfer_predates_attempt",
 												"destination_override",
-												"high_value"
+												"high_value",
+												"screening_review",
+												"screening_unavailable"
 											],
 											"type": "string"
 										},
@@ -51907,6 +51925,33 @@
 									}
 								]
 							},
+							"screened_at": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"screening_result": {
+								"anyOf": [
+									{
+										"enum": [
+											"clear",
+											"review",
+											"unavailable"
+										],
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"sent_from": {
 								"type": [
 									"string",
@@ -52025,7 +52070,9 @@
 							"source_override",
 							"sent_from",
 							"review_required_at",
-							"review_reason"
+							"review_reason",
+							"screening_result",
+							"screened_at"
 						],
 						"type": "object"
 					}
@@ -52341,6 +52388,33 @@
 									}
 								]
 							},
+							"screened_at": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"screening_result": {
+								"anyOf": [
+									{
+										"enum": [
+											"clear",
+											"review",
+											"unavailable"
+										],
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"sent_from": {
 								"type": [
 									"string",
@@ -52459,7 +52533,9 @@
 							"source_override",
 							"sent_from",
 							"review_required_at",
-							"review_reason"
+							"review_reason",
+							"screening_result",
+							"screened_at"
 						],
 						"type": "object"
 					}
@@ -52933,6 +53009,33 @@
 									}
 								]
 							},
+							"screened_at": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"screening_result": {
+								"anyOf": [
+									{
+										"enum": [
+											"clear",
+											"review",
+											"unavailable"
+										],
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"sent_from": {
 								"type": [
 									"string",
@@ -53051,7 +53154,9 @@
 							"source_override",
 							"sent_from",
 							"review_required_at",
-							"review_reason"
+							"review_reason",
+							"screening_result",
+							"screened_at"
 						],
 						"type": "object"
 					}
@@ -53375,6 +53480,33 @@
 									}
 								]
 							},
+							"screened_at": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"screening_result": {
+								"anyOf": [
+									{
+										"enum": [
+											"clear",
+											"review",
+											"unavailable"
+										],
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"sent_from": {
 								"type": [
 									"string",
@@ -53493,7 +53625,9 @@
 							"source_override",
 							"sent_from",
 							"review_required_at",
-							"review_reason"
+							"review_reason",
+							"screening_result",
+							"screened_at"
 						],
 						"type": "object"
 					}
@@ -53810,6 +53944,33 @@
 									}
 								]
 							},
+							"screened_at": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"screening_result": {
+								"anyOf": [
+									{
+										"enum": [
+											"clear",
+											"review",
+											"unavailable"
+										],
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"sent_from": {
 								"type": [
 									"string",
@@ -53928,7 +54089,9 @@
 							"source_override",
 							"sent_from",
 							"review_required_at",
-							"review_reason"
+							"review_reason",
+							"screening_result",
+							"screened_at"
 						],
 						"type": "object"
 					},
@@ -54265,6 +54428,33 @@
 									}
 								]
 							},
+							"screened_at": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"screening_result": {
+								"anyOf": [
+									{
+										"enum": [
+											"clear",
+											"review",
+											"unavailable"
+										],
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"sent_from": {
 								"type": [
 									"string",
@@ -54383,7 +54573,9 @@
 							"source_override",
 							"sent_from",
 							"review_required_at",
-							"review_reason"
+							"review_reason",
+							"screening_result",
+							"screened_at"
 						],
 						"type": "object"
 					}
@@ -67771,7 +67963,9 @@
 											"confirm_competing_hints",
 											"transfer_predates_attempt",
 											"destination_override",
-											"high_value"
+											"high_value",
+											"screening_review",
+											"screening_unavailable"
 										],
 										"type": "string"
 									},
@@ -67972,7 +68166,9 @@
 											"confirm_competing_hints",
 											"transfer_predates_attempt",
 											"destination_override",
-											"high_value"
+											"high_value",
+											"screening_review",
+											"screening_unavailable"
 										],
 										"type": "string"
 									},
@@ -68156,7 +68352,9 @@
 											"confirm_competing_hints",
 											"transfer_predates_attempt",
 											"destination_override",
-											"high_value"
+											"high_value",
+											"screening_review",
+											"screening_unavailable"
 										],
 										"type": "string"
 									},
@@ -68365,7 +68563,9 @@
 								"confirm_competing_hints",
 								"transfer_predates_attempt",
 								"destination_override",
-								"high_value"
+								"high_value",
+								"screening_review",
+								"screening_unavailable"
 							],
 							"type": "string"
 						},
@@ -68566,7 +68766,9 @@
 								"confirm_competing_hints",
 								"transfer_predates_attempt",
 								"destination_override",
-								"high_value"
+								"high_value",
+								"screening_review",
+								"screening_unavailable"
 							],
 							"type": "string"
 						},
@@ -68750,7 +68952,9 @@
 								"confirm_competing_hints",
 								"transfer_predates_attempt",
 								"destination_override",
-								"high_value"
+								"high_value",
+								"screening_review",
+								"screening_unavailable"
 							],
 							"type": "string"
 						},
@@ -78763,6 +78967,33 @@
 								}
 							]
 						},
+						"screened_at": {
+							"anyOf": [
+								{
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"screening_result": {
+							"anyOf": [
+								{
+									"enum": [
+										"clear",
+										"review",
+										"unavailable"
+									],
+									"type": "string"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
 						"sent_from": {
 							"type": [
 								"string",
@@ -78881,7 +79112,9 @@
 						"source_override",
 						"sent_from",
 						"review_required_at",
-						"review_reason"
+						"review_reason",
+						"screening_result",
+						"screened_at"
 					],
 					"type": "object"
 				},
@@ -79242,6 +79475,33 @@
 					}
 				]
 			},
+			"screened_at": {
+				"anyOf": [
+					{
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					{
+						"type": "null"
+					}
+				]
+			},
+			"screening_result": {
+				"anyOf": [
+					{
+						"enum": [
+							"clear",
+							"review",
+							"unavailable"
+						],
+						"type": "string"
+					},
+					{
+						"type": "null"
+					}
+				]
+			},
 			"sent_from": {
 				"type": [
 					"string",
@@ -79360,7 +79620,9 @@
 			"source_override",
 			"sent_from",
 			"review_required_at",
-			"review_reason"
+			"review_reason",
+			"screening_result",
+			"screened_at"
 		],
 		"type": "object"
 	},

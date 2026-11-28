@@ -93,6 +93,12 @@ export const refundListRequestSchema = z
 		message: "starting_after and ending_before are mutually exclusive",
 	});
 
+export const refundScreeningResultSchema = z.enum([
+	"clear",
+	"review",
+	"unavailable",
+]);
+
 export const refundResponseSchema = z.object({
 	id: RefundIdSchema,
 	object: z.literal("refund"),
@@ -128,6 +134,8 @@ export const refundResponseSchema = z.object({
 	sent_from: z.string().nullable(),
 	review_required_at: TimestampSchema.nullable(),
 	review_reason: z.string().nullable(),
+	screening_result: refundScreeningResultSchema.nullable(),
+	screened_at: TimestampSchema.nullable(),
 });
 
 export const refundListResponseSchema = z.object({
@@ -145,6 +153,7 @@ export type RefundRetrieveRequest = z.infer<typeof refundRetrieveRequestSchema>;
 export type RefundCancelRequest = z.infer<typeof refundCancelRequestSchema>;
 export type RefundProcessRequest = z.infer<typeof refundProcessRequestSchema>;
 export type RefundListRequest = z.infer<typeof refundListRequestSchema>;
+export type RefundScreeningResult = z.infer<typeof refundScreeningResultSchema>;
 export type RefundResponse = z.infer<typeof refundResponseSchema>;
 export type RefundListResponse = z.infer<typeof refundListResponseSchema>;
 

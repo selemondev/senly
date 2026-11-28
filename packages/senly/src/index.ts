@@ -66,7 +66,11 @@ export type {
 	EmailWriterContext,
 	EmailWriters,
 } from "./emails/writers";
-export type { SenlyOptions } from "./types/init";
+export type {
+	ScreenTransferInput,
+	ScreenTransferVerdict,
+	SenlyOptions,
+} from "./types/init";
 export {
 	DEFAULT_DUNNING_CONFIG,
 	dunningEpisodeEnd,
