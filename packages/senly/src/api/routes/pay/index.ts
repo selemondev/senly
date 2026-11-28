@@ -716,6 +716,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
+			const paymentMethod = parseBuyerPaymentMethod(ctx.body);
 			const invoice = await requirePayableInvoiceByToken(ctx, ctx.params.token);
 			const outcome = await runWithOptionalBuyerIdempotency(
 				ctx,
@@ -724,7 +725,6 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 					request: ctx.body ?? {},
 				},
 				async () => {
-					const paymentMethod = parseBuyerPaymentMethod(ctx.body);
 					const body = await startInvoiceTokenPayment(
 						ctx,
 						invoice,
