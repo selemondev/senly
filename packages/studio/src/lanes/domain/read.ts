@@ -1,4 +1,5 @@
 import {
+	computeInflowReconciliation,
 	DEFAULT_DUNNING_CONFIG,
 	dunningEpisodeEnd,
 	extractReceiptResolution,
@@ -125,6 +126,8 @@ import type {
 	EventList,
 	EventListQuery,
 	EventSummary,
+	InflowReconciliation,
+	InflowReconciliationQuery,
 	InvoiceCollection,
 	InvoiceCollectionMethod,
 	InvoiceDetail,
@@ -732,6 +735,7 @@ export type LedgerEntryRow = {
 	currency: string;
 	source_type: string;
 	source_id: string;
+	provider?: string | null;
 	transaction_id: string | null;
 	description: string | null;
 	created_at: Date;
@@ -799,8 +803,19 @@ export type PaymentReceiptRow = {
 	transaction_record_id: string | null;
 	raw_payload: unknown;
 	raw?: unknown;
+	settled_amount?: number | null;
+	settled_currency?: string | null;
 	created_at: Date;
 	updated_at: Date;
+};
+
+export type PaymentReceiptAllocationRow = {
+	id: string;
+	receipt_id: string;
+	payment_intent_id: string;
+	attempt_id: string | null;
+	amount: number;
+	currency: string;
 };
 
 export type RefundRow = {
@@ -1258,18 +1273,7 @@ export type DomainContext = {
 			where?: DomainWhere[];
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
-		}): Promise<
-			Array<
-				Partial<{
-					id: string;
-					receipt_id: string;
-					payment_intent_id: string;
-					attempt_id: string | null;
-					amount: number;
-					currency: string;
-				}>
-			>
-		>;
+		}): Promise<Array<Partial<PaymentReceiptAllocationRow>>>;
 		findMany(data: {
 			model: "provider_callbacks";
 			where?: DomainWhere[];
@@ -10754,5 +10758,345 @@ export const readGithubRepositories = async (
 			ownerType: repository.owner_type,
 			paidPlan: repository.paid_plan,
 		})),
+	};
+};
+
+const INFLOW_DAY_MS = 86_400_000;
+const INFLOW_PAGE_SIZE = 500;
+const INFLOW_LOOKUP_BATCH = 500;
+
+const chunkLookupIds = (ids: readonly string[]): string[][] => {
+	const unique = [...new Set(ids)];
+	const batches: string[][] = [];
+	for (let index = 0; index < unique.length; index += INFLOW_LOOKUP_BATCH) {
+		batches.push(unique.slice(index, index + INFLOW_LOOKUP_BATCH));
+	}
+	return batches;
+};
+
+const readTimestamp = (
+	value: Date | string | null | undefined,
+): Date | null => {
+	if (value === null || value === undefined) return null;
+	const parsed = value instanceof Date ? value : new Date(value);
+	return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+const findAllById = async <Row extends { id?: string }>(
+	readPage: (where: DomainWhere[]) => Promise<Row[]>,
+	baseWhere: DomainWhere[],
+): Promise<Row[]> => {
+	const rows: Row[] = [];
+	let lastId: string | undefined;
+	for (;;) {
+		const where =
+			lastId === undefined
+				? baseWhere
+				: [
+						...baseWhere,
+						{ field: "id", value: lastId, operator: "gt" as const },
+					];
+		const page = await readPage(where);
+		rows.push(...page);
+		const last = page.at(-1)?.id;
+		if (last === undefined || page.length < INFLOW_PAGE_SIZE) return rows;
+		lastId = String(last);
+	}
+};
+
+export const readInflowReconciliation = async (
+	ctx: DomainContext,
+	query: InflowReconciliationQuery,
+	at: Date,
+): Promise<InflowReconciliation> => {
+	const to = new Date(
+		Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()),
+	);
+	const from = new Date(to.getTime() - query.days * INFLOW_DAY_MS);
+
+	const [clearingEntries, occurredReceipts, settledReceipts] =
+		await Promise.all([
+			findAllById(
+				(where) =>
+					ctx.adapter.findMany({
+						model: "ledger_entries",
+						where,
+						limit: INFLOW_PAGE_SIZE,
+						sortBy: { field: "id", direction: "asc" },
+					}),
+				[
+					{ field: "account", value: "PROVIDER_CLEARING" },
+					{ field: "created_at", value: from, operator: "gte" },
+					{ field: "created_at", value: to, operator: "lt" },
+				],
+			),
+			findAllById(
+				(where) =>
+					ctx.adapter.findMany({
+						model: "payment_receipts",
+						where,
+						limit: INFLOW_PAGE_SIZE,
+						sortBy: { field: "id", direction: "asc" },
+					}),
+				[
+					{ field: "occurred_at", value: from, operator: "gte" },
+					{ field: "occurred_at", value: to, operator: "lt" },
+				],
+			),
+			findAllById(
+				(where) =>
+					ctx.adapter.findMany({
+						model: "payment_receipts",
+						where,
+						limit: INFLOW_PAGE_SIZE,
+						sortBy: { field: "id", direction: "asc" },
+					}),
+				[
+					{ field: "settled_at", value: from, operator: "gte" },
+					{ field: "settled_at", value: to, operator: "lt" },
+				],
+			),
+		]);
+
+	const clearingIntentIds: string[] = [];
+	const clearingRefundIds: string[] = [];
+	for (const entry of clearingEntries) {
+		if (entry.direction === "DEBIT" && entry.source_type === "payment_intent") {
+			if (entry.source_id !== undefined) {
+				clearingIntentIds.push(String(entry.source_id));
+			}
+		} else if (entry.direction === "CREDIT" && entry.source_type === "refund") {
+			if (entry.source_id !== undefined) {
+				clearingRefundIds.push(String(entry.source_id));
+			}
+		}
+	}
+
+	const correctionRefunds: Array<Partial<RefundRow>> = [];
+	for (const batch of chunkLookupIds(clearingRefundIds)) {
+		const rows = await findAllById(
+			(where) =>
+				ctx.adapter.findMany({
+					model: "refunds",
+					where,
+					limit: INFLOW_PAGE_SIZE,
+					sortBy: { field: "id", direction: "asc" },
+				}),
+			[
+				{ field: "id", value: batch, operator: "in" },
+				{ field: "status", value: "SUCCEEDED" },
+				{ field: "reason", value: "RESOLUTION_CORRECTION" },
+			],
+		);
+		correctionRefunds.push(...rows);
+	}
+
+	const relevantIntentIds = [
+		...clearingIntentIds,
+		...correctionRefunds.flatMap((row) =>
+			row.payment_intent_id === undefined
+				? []
+				: [String(row.payment_intent_id)],
+		),
+	];
+
+	const allocations: Array<Partial<PaymentReceiptAllocationRow>> = [];
+	const attempts: Array<Partial<PaymentAttemptRow>> = [];
+	for (const batch of chunkLookupIds(relevantIntentIds)) {
+		const [allocBatch, attemptBatch] = await Promise.all([
+			findAllById(
+				(where) =>
+					ctx.adapter.findMany({
+						model: "payment_receipt_allocations",
+						where,
+						limit: INFLOW_PAGE_SIZE,
+						sortBy: { field: "id", direction: "asc" },
+					}),
+				[{ field: "payment_intent_id", value: batch, operator: "in" }],
+			),
+			findAllById(
+				(where) =>
+					ctx.adapter.findMany({
+						model: "payment_attempts",
+						where,
+						limit: INFLOW_PAGE_SIZE,
+						sortBy: { field: "id", direction: "asc" },
+					}),
+				[{ field: "payment_intent_id", value: batch, operator: "in" }],
+			),
+		]);
+		allocations.push(...allocBatch);
+		attempts.push(...attemptBatch);
+	}
+
+	const receiptsById = new Map<string, Partial<PaymentReceiptRow>>();
+	for (const row of occurredReceipts) {
+		if (row.id !== undefined) receiptsById.set(String(row.id), row);
+	}
+	for (const row of settledReceipts) {
+		if (row.id !== undefined) receiptsById.set(String(row.id), row);
+	}
+	const missingReceiptIds = allocations.flatMap((row) => {
+		if (row.receipt_id === undefined) return [];
+		const id = String(row.receipt_id);
+		return receiptsById.has(id) ? [] : [id];
+	});
+	for (const batch of chunkLookupIds(missingReceiptIds)) {
+		const extra = await findAllById(
+			(where) =>
+				ctx.adapter.findMany({
+					model: "payment_receipts",
+					where,
+					limit: INFLOW_PAGE_SIZE,
+					sortBy: { field: "id", direction: "asc" },
+				}),
+			[{ field: "id", value: batch, operator: "in" }],
+		);
+		for (const row of extra) {
+			if (row.id !== undefined) receiptsById.set(String(row.id), row);
+		}
+	}
+
+	const computed = computeInflowReconciliation(
+		{
+			receipts: [...receiptsById.values()].flatMap((row) => {
+				if (row.id === undefined || row.currency === undefined) return [];
+				const occurredAt =
+					readTimestamp(row.occurred_at) ??
+					readTimestamp(row.provider_recorded_at) ??
+					readTimestamp(row.created_at) ??
+					new Date(0);
+				return [
+					{
+						id: String(row.id),
+						provider: String(row.provider ?? "UNKNOWN"),
+						network: String(row.network ?? "unknown"),
+						assetId: String(row.asset_id ?? row.currency),
+						assetAmount: String(row.asset_amount ?? row.amount ?? 0),
+						amount: Number(row.amount ?? 0),
+						currency: String(row.currency),
+						status: String(row.status ?? "SETTLED"),
+						occurredAt,
+						settledAt: readTimestamp(row.settled_at),
+						settledAmount:
+							row.settled_amount === null || row.settled_amount === undefined
+								? null
+								: Number(row.settled_amount),
+						settledCurrency: row.settled_currency
+							? String(row.settled_currency)
+							: null,
+					},
+				];
+			}),
+			allocations: allocations.flatMap((row) => {
+				if (
+					row.receipt_id === undefined ||
+					row.payment_intent_id === undefined
+				) {
+					return [];
+				}
+				return [
+					{
+						receiptId: String(row.receipt_id),
+						paymentIntentId: String(row.payment_intent_id),
+						amount: Number(row.amount ?? 0),
+						currency: String(row.currency ?? ""),
+					},
+				];
+			}),
+			clearingEntries: clearingEntries.flatMap((row) => {
+				if (row.id === undefined || row.currency === undefined) return [];
+				return [
+					{
+						id: String(row.id),
+						direction: row.direction === "DEBIT" ? "DEBIT" : "CREDIT",
+						amount: Number(row.amount ?? 0),
+						currency: String(row.currency),
+						sourceType: String(row.source_type ?? ""),
+						sourceId: String(row.source_id ?? ""),
+						provider: row.provider ? String(row.provider) : null,
+						createdAt: readTimestamp(row.created_at) ?? new Date(0),
+					},
+				];
+			}),
+			correctionRefunds: correctionRefunds.flatMap((row) => {
+				if (row.id === undefined || row.payment_intent_id === undefined) {
+					return [];
+				}
+				return [
+					{
+						id: String(row.id),
+						paymentIntentId: String(row.payment_intent_id),
+					},
+				];
+			}),
+			attempts: attempts.flatMap((row) => {
+				if (
+					row.payment_intent_id === undefined ||
+					row.network === undefined ||
+					row.asset_id === undefined
+				) {
+					return [];
+				}
+				return [
+					{
+						paymentIntentId: String(row.payment_intent_id),
+						network: String(row.network),
+						assetId: String(row.asset_id),
+					},
+				];
+			}),
+		},
+		{ from, to },
+	);
+
+	return {
+		from: from.toISOString(),
+		to: to.toISOString(),
+		days: query.days,
+		rows: computed
+			.map((row) => ({
+				provider: row.provider,
+				network: row.network,
+				networkName:
+					ctx.paymentRegistry.networkMeta?.(row.provider, row.network)?.name ??
+					null,
+				assetId: row.assetId,
+				currency: row.currency,
+				day: row.day,
+				receipts: {
+					settled: {
+						count: row.receipts.settled.count,
+						baseUnits: row.receipts.settled.baseUnits.toString(),
+					},
+					ignored: {
+						count: row.receipts.ignored.count,
+						baseUnits: row.receipts.ignored.baseUnits.toString(),
+					},
+					dropped: {
+						count: row.receipts.dropped.count,
+						baseUnits: row.receipts.dropped.baseUnits.toString(),
+					},
+					suspense: {
+						count: row.receipts.suspense.count,
+						baseUnits: row.receipts.suspense.baseUnits.toString(),
+						oldestOccurredAt:
+							row.receipts.suspense.oldestOccurredAt?.toISOString() ?? null,
+					},
+				},
+				settled: row.settled,
+				clearingDebits: row.clearingDebits,
+				difference: row.difference,
+				receiptIds: [...row.receiptIds],
+				entryIds: [...row.entryIds],
+			}))
+			.sort(
+				(left, right) =>
+					right.day.localeCompare(left.day) ||
+					left.provider.localeCompare(right.provider) ||
+					left.network.localeCompare(right.network) ||
+					left.assetId.localeCompare(right.assetId) ||
+					left.currency.localeCompare(right.currency),
+			),
 	};
 };

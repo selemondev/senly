@@ -198,6 +198,13 @@ export const NAV_GROUPS: NavGroup[] = [
 				to: "/reports",
 				goKey: "F",
 			},
+			{
+				id: "reconciliation",
+				label: "Reconciliation",
+				icon: ReceiptIcon,
+				to: "/reconciliation",
+				goKey: "G",
+			},
 		],
 	},
 	{

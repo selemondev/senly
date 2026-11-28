@@ -50,6 +50,7 @@ import {
 	encodeProductListQuery,
 	encodeProviderCallbackListQuery,
 	encodeReceiptListQuery,
+	encodeInflowReconciliationQuery,
 	encodeReportQuery,
 	encodeSubscriptionListQuery,
 	encodeTransactionListQuery,
@@ -58,6 +59,7 @@ import {
 	githubRepositoryListSchema,
 	eventDetailSchema,
 	eventListSchema,
+	inflowReconciliationSchema,
 	invoiceDetailSchema,
 	invoiceLineDeletedSchema,
 	invoiceLineSchema,
@@ -227,6 +229,8 @@ import type {
 	ReceiptList,
 	ReceiptListQueryInput,
 	ReportQueryInput,
+	InflowReconciliation,
+	InflowReconciliationQueryInput,
 	RevenueReport,
 	SubscriptionCancelInput,
 	SubscriptionCancelResult,
@@ -303,6 +307,10 @@ export type DomainClient = {
 		query: ReportQueryInput,
 		signal?: AbortSignal,
 	): Promise<RevenueReport>;
+	getInflowReconciliation(
+		query: InflowReconciliationQueryInput,
+		signal?: AbortSignal,
+	): Promise<InflowReconciliation>;
 	fetchCustomers(
 		query: CustomerListQueryInput,
 		signal?: AbortSignal,
@@ -871,6 +879,14 @@ export const createDomainClient = (
 			return request(
 				`${DOMAIN_LANE_BASE}/reports/revenue${encoded === "" ? "" : `?${encoded}`}`,
 				revenueReportSchema,
+				signal,
+			);
+		},
+		getInflowReconciliation: (query, signal) => {
+			const encoded = encodeInflowReconciliationQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/reconciliation/inflows${encoded === "" ? "" : `?${encoded}`}`,
+				inflowReconciliationSchema,
 				signal,
 			);
 		},
