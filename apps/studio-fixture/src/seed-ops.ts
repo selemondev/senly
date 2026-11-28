@@ -626,7 +626,7 @@ const seedPayoutsAndBalances = async (live: CustomerRow[]) => {
 	await insertLedger(ledgerRowsFor([...fundingPosts, ...ledgerPosts]));
 	for (const [customerId, ending] of balances) {
 		const existing = await query<{ balance: string }>(
-			`select balance from customers where id = $1`,
+			`select balance from customer_balances where customer_id = $1 and currency = 'KES'`,
 			[customerId],
 		);
 		if (Number(existing[0]?.balance ?? 0) !== 0) {
@@ -634,10 +634,13 @@ const seedPayoutsAndBalances = async (live: CustomerRow[]) => {
 				`studio fixture: customer ${customerId} already has a balance`,
 			);
 		}
-		await ctx.pool.query(`update customers set balance = $2 where id = $1`, [
-			customerId,
-			ending,
-		]);
+		await ctx.pool.query(
+			`insert into customer_balances (customer_id, currency, balance, updated_at)
+			select $1, 'KES', $2, max(created_at) from customer_balance_transactions
+			where customer_id = $1 and currency = 'KES'
+			on conflict (customer_id, currency) do update set balance = excluded.balance, updated_at = excluded.updated_at`,
+			[customerId, ending],
+		);
 	}
 };
 
@@ -790,7 +793,7 @@ const seedLedgerFindings = async (invoices: InvoiceRow[]) => {
 		where status = 'GRANTED' and payment_intent_id is not null order by created_at, id limit 4`,
 	);
 	const customerBalance = await query<{ total: string }>(
-		`select coalesce(sum(balance), 0) as total from customers`,
+		`select coalesce(sum(balance), 0) as total from customer_balances where currency = 'KES'`,
 	);
 	const posted = await query<{ posted: string }>(
 		`select coalesce(sum(case direction when 'CREDIT' then amount else -amount end), 0) as posted
@@ -1413,7 +1416,7 @@ const seedReconciledIntents = async () => {
 		};
 		if (credited) {
 			const [{ balance }] = await query<{ balance: string }>(
-				`select balance from customers where id = $1`,
+				`select coalesce((select balance from customer_balances where customer_id = $1 and currency = 'KES'), 0) as balance`,
 				[intent.customer_id],
 			);
 			const transactionId = ctx.mintId(
@@ -1453,8 +1456,10 @@ const seedReconciledIntents = async () => {
 				],
 			);
 			await ctx.pool.query(
-				`update customers set balance = balance + $2 where id = $1`,
-				[intent.customer_id, amount],
+				`insert into customer_balances (customer_id, currency, balance, updated_at)
+				values ($1, 'KES', $2, $3)
+				on conflict (customer_id, currency) do update set balance = customer_balances.balance + excluded.balance, updated_at = excluded.updated_at`,
+				[intent.customer_id, amount, iso(flaggedAt)],
 			);
 			posts.push({
 				family: RECONCILED_LEDGER,
