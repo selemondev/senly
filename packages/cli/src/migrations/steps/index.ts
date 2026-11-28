@@ -38,6 +38,7 @@ import { networkHoldSettlement } from "./2026-11-28-07-network-hold-settlement";
 import { dropEmailDeliveries } from "./2026-11-28-08-drop-email-deliveries";
 import { dropCompletedPluginHooks } from "./2026-11-28-09-drop-completed-plugin-hooks";
 import { schemaCleanup } from "./2026-11-28-10-schema-cleanup";
+import { refundPayerInline } from "./2026-11-28-12-refund-payer-inline";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -77,4 +78,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	dropEmailDeliveries,
 	dropCompletedPluginHooks,
 	schemaCleanup,
+	refundPayerInline,
 ];

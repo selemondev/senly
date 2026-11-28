@@ -81,7 +81,6 @@ import {
 import { withServedPaymentError } from "@/core/payments/provider-errors";
 import {
 	maskRefundAddress,
-	REFUND_DESTINATION_ROLE,
 	recordedRefundRequest,
 	refundModeOf,
 } from "@/core/payments/recorded-refund";
@@ -828,6 +827,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 															destination: maskRefundAddress(
 																recorded.destination,
 															),
+															payer_identifier: recorded.destination,
 															destination_override:
 																recorded.destinationOverride,
 															transfer_status:
@@ -839,14 +839,6 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 														},
 										},
 									);
-									if (recorded !== null) {
-										await ctx.context.internalAdapter.createRefundParty({
-											refund_id: refund.id,
-											role: REFUND_DESTINATION_ROLE,
-											payer_type: "address",
-											payer_identifier: recorded.destination,
-										});
-									}
 									const approval =
 										recorded !== null && approvalReasons.length > 0
 											? await requestOperatorApproval(

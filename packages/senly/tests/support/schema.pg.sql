@@ -1403,6 +1403,10 @@ create table "refunds" (
   "transfer_checked_at" timestamp(6) with time zone,
   "screening_result" varchar(32) collate pg_catalog.ucs_basic,
   "screened_at" timestamp(6) with time zone,
+  "payer_type" varchar(32) collate pg_catalog.ucs_basic,
+  "payer_identifier" varchar(255) collate pg_catalog.ucs_basic,
+  "payer_hash" varchar(64) collate pg_catalog.ucs_basic,
+  "payer_removed_at" timestamp(6) with time zone,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "refunds_currency_check" check ("currency" ~ '^[A-Z]{3}$'),
@@ -1418,6 +1422,7 @@ create table "refunds" (
   constraint "senly_domain_3a733ad1" check ("transfer_not_found_since" is null or (isfinite("transfer_not_found_since") and "transfer_not_found_since" >= '1000-01-01 00:00:00.000000+00' and "transfer_not_found_since" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_65c94311" check ("transfer_checked_at" is null or (isfinite("transfer_checked_at") and "transfer_checked_at" >= '1000-01-01 00:00:00.000000+00' and "transfer_checked_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_678fd905" check ("screened_at" is null or (isfinite("screened_at") and "screened_at" >= '1000-01-01 00:00:00.000000+00' and "screened_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_0d01b67c" check ("payer_removed_at" is null or (isfinite("payer_removed_at") and "payer_removed_at" >= '1000-01-01 00:00:00.000000+00' and "payer_removed_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_d50eeb96" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_c9d793e7" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
 );
@@ -1429,6 +1434,8 @@ create index "refunds_customer_idx" on "refunds" ("customer_id", "created_at");
 create index "refunds_status_idx" on "refunds" ("status", "created_at");
 
 create index "refunds_test_clock_idx" on "refunds" ("test_clock_id");
+
+create index "refund_payer_retention_idx" on "refunds" ("payer_type", "payer_removed_at", "updated_at");
 
 create unique index "refunds_idempotency_key_idx" on "refunds" ("idempotency_key") where "idempotency_key" is not null;
 
@@ -2427,23 +2434,6 @@ create table "provider_network_health" (
   constraint "senly_domain_1777ec0b" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
 );
 
-create table "refund_parties" (
-  "id" uuid not null primary key,
-  "refund_id" uuid not null,
-  "role" varchar(32) collate pg_catalog.ucs_basic not null,
-  "payer_type" varchar(32) collate pg_catalog.ucs_basic not null,
-  "payer_identifier" varchar(255) collate pg_catalog.ucs_basic not null,
-  "payer_hash" varchar(64) collate pg_catalog.ucs_basic,
-  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
-  constraint "senly_domain_3ce639ca" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
-);
-
-create index "refund_parties_refund_idx" on "refund_parties" ("refund_id");
-
-create index "refund_parties_payer_type_idx" on "refund_parties" ("payer_type", "created_at");
-
-create unique index "refund_parties_refund_role_idx" on "refund_parties" ("refund_id", "role");
-
 create table "vat_bad_debt_reliefs" (
   "id" uuid not null primary key,
   "invoice_id" uuid not null,
@@ -2819,8 +2809,6 @@ alter table "price_currency_options" add constraint "price_currency_options_pric
 
 alter table "price_tier_currency_options" add constraint "price_tier_currency_options_price_tier_id_price_tiers_id_fk_0" foreign key ("price_tier_id") references "price_tiers" ("id") on delete cascade;
 
-alter table "refund_parties" add constraint "refund_parties_refund_id_fk" foreign key ("refund_id") references "refunds" ("id") on delete restrict;
-
 alter table "vat_bad_debt_reliefs" add constraint "vat_bad_debt_reliefs_invoice_id_fk" foreign key ("invoice_id") references "invoices" ("id") on delete restrict;
 
 alter table "x402_payments" add constraint "x402_payments_intent_fk" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
@@ -3004,8 +2992,6 @@ insert into "senly_tables" ("table_name", "owner") values ('sequences', 'app') o
 insert into "senly_tables" ("table_name", "owner") values ('operator_approvals', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('provider_network_health', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
-
-insert into "senly_tables" ("table_name", "owner") values ('refund_parties', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
 insert into "senly_tables" ("table_name", "owner") values ('vat_bad_debt_reliefs', 'app') on conflict ("table_name") do update set "owner" = excluded."owner" where "senly_tables"."owner" is distinct from excluded."owner";
 
