@@ -128,7 +128,7 @@ describeLive.each(DIALECTS)("VAT-inclusive prices on %s", (dialect) => {
 		return created<Created>("/discounts", {
 			code: `SAVE10-${seq}-${randomUUID().slice(0, 6).toUpperCase()}`,
 			type: "PERCENTAGE",
-			value: 10,
+			percent_off: 10,
 			minimum_amount: 0,
 			maximum_discount_amount: 0,
 			applies_to_all_products: true,
@@ -152,12 +152,14 @@ describeLive.each(DIALECTS)("VAT-inclusive prices on %s", (dialect) => {
 		const invoice = await created<Created>("/invoices", {
 			customer_id: customer.id,
 			collection_method: CollectionMethod.SEND_INVOICE,
+			currency: Currency.KES,
 			days_until_due: 7,
 		});
 		await created("/invoice_line_items", {
 			invoice_id: invoice.id,
 			price_id: priceId,
 			description: "Pro plan",
+			currency: Currency.KES,
 			quantity: 1,
 			unit_amount: PRO_GROSS,
 		});
@@ -243,7 +245,7 @@ describeLive.each(DIALECTS)("VAT-inclusive prices on %s", (dialect) => {
 		const policy = await created<Created>("/agents/policies", {
 			agent_identity_id: identity.id,
 			name: `Policy ${seq}`,
-			max_amount: 1_000_000,
+			limits: [{ currency: Currency.KES, max_amount: 1_000_000 }],
 		});
 		const quote = await created<Quote>("/agents/quotes", {
 			agent_identity_id: identity.id,
@@ -453,6 +455,7 @@ describeLive.each(DIALECTS)("VAT-inclusive prices on %s", (dialect) => {
 		created<Created>("/invoices", {
 			customer_id: (await newCustomer()).id,
 			collection_method: CollectionMethod.SEND_INVOICE,
+			currency: Currency.KES,
 			days_until_due: 7,
 		});
 
@@ -461,6 +464,7 @@ describeLive.each(DIALECTS)("VAT-inclusive prices on %s", (dialect) => {
 			invoice_id: invoiceId,
 			price_id: priceId,
 			description: "Plan",
+			currency: Currency.KES,
 			quantity: 1,
 			unit_amount: unitAmount,
 		});
@@ -607,6 +611,7 @@ describeLive.each(DIALECTS)("VAT-inclusive prices on %s", (dialect) => {
 			invoice_id: invoice.id,
 			price_id: price.id,
 			description: "Pro plan",
+			currency: Currency.KES,
 			quantity: 2,
 			unit_amount: PRO_GROSS,
 		});
@@ -825,12 +830,14 @@ describeLive.each(DIALECTS)(
 			const invoice = await created<Created>("/invoices", {
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
+				currency: Currency.KES,
 				days_until_due: 7,
 			});
 			await created("/invoice_line_items", {
 				invoice_id: invoice.id,
 				price_id: price.id,
 				description: "Pro plan",
+				currency: Currency.KES,
 				quantity: 1,
 				unit_amount: PRO_GROSS,
 			});

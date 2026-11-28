@@ -255,10 +255,10 @@ describe.skipIf(skip !== null)(
 			expect(row.total).toBe(row.subtotal + row.tax);
 		};
 
-		const queuedPaymentInitiations = async () =>
+		const queuedAttemptSends = async () =>
 			(
 				await queues.payment.getJobs(["waiting", "delayed", "prioritized"])
-			).filter((job) => job.name.startsWith("payment:initiate"));
+			).filter((job) => job.name === "payment:attempt_send");
 
 		describe("ALWAYS_INVOICE upgrades on a charge-automatically subscription", () => {
 			const purposes = new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]);
@@ -325,7 +325,7 @@ describe.skipIf(skip !== null)(
 						prorations.map((invoice) => intentStatusesOf(invoice.id)),
 					),
 				).toEqual([["PROCESSING"], ["PROCESSING"]]);
-				expect(await queuedPaymentInitiations()).toHaveLength(2);
+				expect(await queuedAttemptSends()).toHaveLength(2);
 			});
 
 			test("two charge hooks running at once send one prompt per proration invoice", async () => {
@@ -359,7 +359,7 @@ describe.skipIf(skip !== null)(
 						prorations.map((invoice) => intentStatusesOf(invoice.id)),
 					),
 				).toEqual([["PROCESSING"], ["PROCESSING"]]);
-				expect(await queuedPaymentInitiations()).toHaveLength(2);
+				expect(await queuedAttemptSends()).toHaveLength(2);
 			});
 		});
 

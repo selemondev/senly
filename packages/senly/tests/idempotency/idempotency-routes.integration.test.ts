@@ -267,6 +267,7 @@ describe.skipIf(skip !== null)(
 						confirmPaymentIntent(rateLimiters),
 						{
 							params: { id: intent.id },
+							query: {},
 							body: {
 								phone_number: body === "a" ? "+254711111111" : "+254722222222",
 							},
@@ -735,7 +736,7 @@ describe.skipIf(skip !== null)(
 			);
 			const prompts = (
 				await queues.payment.getJobs(["wait", "delayed", "active"])
-			).filter((job) => String(job.id).startsWith("pay-init-"));
+			).filter((job) => job.name === "payment:attempt_send");
 			expect({
 				retry,
 				items: rows[0]!.items,

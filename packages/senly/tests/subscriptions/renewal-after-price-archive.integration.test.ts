@@ -366,6 +366,7 @@ describe.skipIf(unavailable !== null)(
 			});
 			const draft = await created<{ id: string }>("/invoices", {
 				customer_id: setup.customer.id,
+				currency: Currency.KES,
 				collection_method: "SEND_INVOICE",
 				days_until_due: 30,
 			});
@@ -431,6 +432,7 @@ describe.skipIf(unavailable !== null)(
 					{
 						invoice_id: draft.id,
 						price_id: setupFee.id,
+						currency: Currency.KES,
 						description: "Setup",
 						unit_amount: 50_000,
 					},

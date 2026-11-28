@@ -97,6 +97,7 @@ describeIntegration.each(bindings)(
 					product_id: productId,
 					pricing_model: "TIERED",
 					usage_aggregation: "SUM",
+					currency: "KES",
 				},
 			})) as { id: string };
 
@@ -162,7 +163,7 @@ describeIntegration.each(bindings)(
 				await senly.$api.discounts.create({
 					body: {
 						code: "SCOPED10",
-						value: 10,
+						percent_off: 10,
 						minimum_amount: 0,
 						maximum_discount_amount: 0,
 						applies_to_all_customers: field !== "customer_ids",
@@ -186,7 +187,7 @@ describeIntegration.each(bindings)(
 			const discount = (await senly.$api.discounts.create({
 				body: {
 					code: "SCOPED10",
-					value: 10,
+					percent_off: 10,
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 					product_ids: [product.id],

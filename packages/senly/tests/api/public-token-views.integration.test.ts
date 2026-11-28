@@ -352,7 +352,13 @@ describe.skipIf(skip !== null)(
 				},
 			});
 
-			await new Promise((resolve) => setTimeout(resolve, 40));
+			const loaded = Promise.withResolvers<void>();
+			const unsubscribe = client.subscribe(() => {
+				if (client.getSnapshot().options.status === "loading") return;
+				unsubscribe();
+				loaded.resolve();
+			});
+			await loaded.promise;
 			expect(client.getSnapshot().currency).toBe("KES");
 			expect(client.getSnapshot().totals?.total).toBe(50_000);
 

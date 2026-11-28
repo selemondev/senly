@@ -1,3 +1,4 @@
+import { Currency } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -34,6 +35,7 @@ describeLive("invoice create sent at once with one key (PostgreSQL)", () => {
 		const body = {
 			customer_id: customer.json.id,
 			collection_method: "SEND_INVOICE",
+			currency: Currency.KES,
 			days_until_due: 7,
 		};
 

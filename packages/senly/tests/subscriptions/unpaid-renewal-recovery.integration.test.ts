@@ -39,7 +39,7 @@ const FEB_1 = new Date("2030-02-01T00:00:00Z");
 const SECOND_MS = 1_000;
 
 type Subscription = { id: string; status: string };
-type Outcome = { kind: "payment"; outcome: string };
+type Outcome = { kind: "payment"; network: "mpesa"; outcome: string };
 type Push = {
 	phone: string;
 	shillings: number;
@@ -206,7 +206,11 @@ describe.skipIf(skip !== null)(
 
 		const queueOutcomes = async (clockId: string, outcomes: string[]) => {
 			const body: { outcomes: Outcome[] } = {
-				outcomes: outcomes.map((outcome) => ({ kind: "payment", outcome })),
+				outcomes: outcomes.map((outcome) => ({
+					kind: "payment",
+					network: "mpesa",
+					outcome,
+				})),
 			};
 			const queued = await app.request(
 				"POST",
@@ -492,7 +496,11 @@ describe.skipIf(skip !== null)(
 			const credit = await app.request(
 				"POST",
 				`/customers/${customer.id}/balance_transactions`,
-				{ amount: PRO, description: "Goodwill credit" },
+				{
+					amount: PRO,
+					currency: Currency.KES,
+					description: "Goodwill credit",
+				},
 			);
 			expect(credit.status, JSON.stringify(credit.json)).toBe(201);
 			const february = await renewalInvoice(subscription.id, FEB_1);
@@ -528,7 +536,7 @@ describe.skipIf(skip !== null)(
 			await app.database.pool.query(
 				`update invoices
 				    set status = 'OPEN', auto_advance = true, amount_due = total,
-				        finalized_at = '2030-03-01T02:00:00Z',
+				        finalized_at = '2030-03-01T02:00:00Z', vat_basis = 'cash',
 				        number = 'L-' || right(replace(id::text, '-', ''), 16)
 				  where id = $1`,
 				[march.id],

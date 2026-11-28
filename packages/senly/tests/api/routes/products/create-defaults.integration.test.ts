@@ -78,6 +78,7 @@ describe.skipIf(skip !== null)(
 				name: `Plan ${randomUUID()}`,
 				default_price_data: {
 					unit_amount: 100,
+					currency: "KES",
 					transform_quantity: { divide_by: 10 },
 				},
 			});
@@ -97,6 +98,7 @@ describe.skipIf(skip !== null)(
 			const price = await post<PriceResponse>(createPrice(rateLimiters), {
 				product_id: product.id,
 				unit_amount: 100,
+				currency: "KES",
 				transform_quantity: { divide_by: 10 },
 			});
 
@@ -198,6 +200,7 @@ describe.skipIf(skip !== null)(
 				const meter = await createMeteringKit(kit).seedMeter();
 				return {
 					unit_amount: 5,
+					currency: "KES",
 					type: "METERED",
 					pricing_model: pricingModel,
 					meter_id: meter.id,

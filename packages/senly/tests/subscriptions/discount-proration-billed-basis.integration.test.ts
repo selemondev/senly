@@ -116,7 +116,7 @@ describe.skipIf(skip !== null)(
 
 		const seedDiscount = (
 			overrides: Partial<{
-				value: number;
+				percent_off: number;
 				starts_at: number;
 				expires_at: number;
 			}> = {},
@@ -125,7 +125,7 @@ describe.skipIf(skip !== null)(
 				discountCreateRequestSchema.parse({
 					code: `BILLED${next().replace("-", "")}`,
 					type: Discount.PERCENTAGE,
-					value: 25,
+					percent_off: 25,
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 					duration: DiscountDuration.FOREVER,

@@ -263,9 +263,13 @@ const unavailable = (error: Error): never => {
 const isLocalDefect = (error: Error): boolean =>
 	error instanceof SenlyError || error instanceof z.ZodError;
 
+const isCollectSendRefusal = (error: Error): error is ApiError =>
+	isFinalProviderRefusal(error) || isSubscriberBusyRefusal(error);
+
 const startResultFrom = async <T, Started extends { kind: "started" }>(
 	run: () => Promise<T>,
 	started: (value: T) => StartResult<Started>,
+	isRefusal: (error: Error) => error is ApiError = isFinalProviderRefusal,
 ): Promise<StartResult<Started>> => {
 	try {
 		return started(await run());
@@ -274,7 +278,7 @@ const startResultFrom = async <T, Started extends { kind: "started" }>(
 		if (isRequestNotSent(error)) {
 			return { kind: "not_sent", reason: "request_not_sent" };
 		}
-		if (isFinalProviderRefusal(error)) {
+		if (isRefusal(error)) {
 			return { kind: "refused", providerCode: providerCodeOf(error) };
 		}
 		if (error instanceof ApiError) return { kind: "outcome_unknown" };
@@ -677,6 +681,7 @@ export const createDarajaAdapter = (
 						merchant_request_id: ack.MerchantRequestID,
 					}),
 				}),
+				isCollectSendRefusal,
 			);
 		},
 		query: async (query, signal) => {

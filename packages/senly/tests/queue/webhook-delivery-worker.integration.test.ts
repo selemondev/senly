@@ -220,24 +220,30 @@ describe.skipIf(skip !== null)(
 			]);
 		});
 
-		test("a job of an unknown type is delayed without counting an attempt", async () => {
+		test("a job of an unknown type fails on its first attempt without retrying", async () => {
 			// SAFETY: the job type is deliberately outside the WebhookJobData union.
-			const job = await queues.webhook.add("mystery", {
-				type: "mystery_sweep",
-				data: { delivery_id: "missing" },
-			} as never);
+			const job = await queues.webhook.add(
+				"mystery",
+				{
+					type: "mystery_sweep",
+					data: { delivery_id: "missing" },
+				} as never,
+				{ attempts: 3, backoff: { type: "fixed", delay: 50 } },
+			);
 
 			let state = await job.getState();
-			for (let poll = 0; poll < 100 && state !== "delayed"; poll++) {
+			for (let poll = 0; poll < 100 && state !== "failed"; poll++) {
 				await delay(50);
 				state = await job.getState();
 			}
 			const stored = await queues.webhook.getJob(job.id ?? "");
 
-			expect(state).toBe("delayed");
-			expect(stored?.attemptsMade).toBe(0);
+			expect(state).toBe("failed");
+			expect(stored?.attemptsMade).toBe(1);
 			expect(stored?.attemptsStarted).toBe(1);
-			expect(stored?.failedReason).toBeUndefined();
+			expect(stored?.failedReason).toBe(
+				`Unknown ${queues.webhook.name} job type: mystery_sweep`,
+			);
 		});
 	},
 );

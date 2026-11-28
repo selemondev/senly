@@ -279,8 +279,13 @@ describe.skipIf(unavailable !== null)(
 			const intent = await app.request<{
 				amount: number;
 				status: string;
-				phone_number: string;
 			}>("GET", `/payment_intents/${added.json.payment_intent_id}`);
+			const { rows: payers } = await app.database.pool.query<{
+				phone_number: string;
+			}>(
+				"select coalesce(a.payer_identifier, pi.metadata->>'_senly_phone_number') as phone_number from payment_intents pi left join payment_attempts a on a.id = pi.latest_attempt_id where pi.id = $1",
+				[stripPrefix(added.json.payment_intent_id)],
+			);
 
 			expect({
 				added: [added.status, added.json.object, added.json.status],
@@ -291,13 +296,13 @@ describe.skipIf(unavailable !== null)(
 					method.id,
 					method.is_default,
 				]),
-				intent: [intent.json.amount, intent.json.phone_number],
+				intent: [intent.json.amount, payers[0]?.phone_number],
 			}).toEqual({
 				added: [202, "payment_method_confirmation", "pending"],
 				masked: true,
 				repeatedSameIntent: true,
 				listed: [[saved.id, true]],
-				intent: [100, "+254714009012"],
+				intent: [100, "254714009012"],
 			});
 		}, 120_000);
 
@@ -489,7 +494,7 @@ describe.skipIf(unavailable !== null)(
 				intents: [
 					{
 						amount: 12_500,
-						phone_number: `+${SUCCESS_PHONE}`,
+						phone_number: SUCCESS_PHONE,
 						status: PaymentIntentStatus.SUCCEEDED,
 					},
 				],

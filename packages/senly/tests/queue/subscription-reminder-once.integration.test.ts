@@ -154,7 +154,7 @@ describe.skipIf(skip !== null)(
 				discountCreateRequestSchema.parse({
 					code: `REM${Date.now().toString(36)}${seq}`,
 					type: Discount.PERCENTAGE,
-					value: 10,
+					percent_off: 10,
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 					duration: DiscountDuration.FOREVER,

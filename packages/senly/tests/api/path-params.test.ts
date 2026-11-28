@@ -219,18 +219,18 @@ describe(`currency on the ${VERSION} wire`, () => {
 	test.each([
 		[
 			"prices",
-			{ product_id: `prod_${UUID}`, unit_amount: 150_000, currency: "USD" },
+			{ product_id: `prod_${UUID}`, unit_amount: 150_000, currency: "EUR" },
 			"currency",
 		],
 		[
 			"products",
 			{
 				name: "Pro",
-				default_price_data: { unit_amount: 150_000, currency: "USD" },
+				default_price_data: { unit_amount: 150_000, currency: "EUR" },
 			},
 			"default_price_data.currency",
 		],
-	])("refuses POST /%s with currency USD", async (resource, body, param) => {
+	])("refuses POST /%s with currency EUR", async (resource, body, param) => {
 		const response = await handler(
 			new Request(`https://api.acme.test/api/billing/${resource}`, {
 				method: "POST",

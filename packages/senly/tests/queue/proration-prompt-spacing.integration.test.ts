@@ -10,7 +10,9 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { startSubscriptionProrationAutoCharge } from "@/core/api/routes/subscriptions/index";
+import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
+import { attemptSendJobId } from "@/core/queue/queues/jobs";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import {
 	priceCreateSchema,
@@ -36,7 +38,7 @@ const purposes = new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]);
 type Added = {
 	name: string;
 	data: {
-		data: { payment_intent_id: string; initiation_attempt?: string };
+		data: { attempt_id: string; payment_intent_id: string; network: string };
 	};
 	opts: { jobId?: string; delay?: number };
 };
@@ -52,6 +54,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			const noop = () => {};
+			const registry = createTestPaymentRegistry();
 			context = {
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
@@ -59,7 +62,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
 				adapter: kit.adapter,
-				internalAdapter: kit.internalAdapter,
+				internalAdapter: createInternalAdapter(kit.adapter, {
+					instanceSecret: "pg-harness-instance-secret-0123456789abcdef",
+					paymentRegistry: () => registry,
+				}),
 				internalQueues: {
 					payment: {
 						add: async (
@@ -72,7 +78,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 						},
 					},
 				},
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: registry,
 				runtimeEvents: { emit: <T>(value: T) => value },
 				requestId: "proration-spacing-test",
 				plugins: [],
@@ -192,14 +198,14 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await charge(subscription.id);
 
 			expectDelays(delays(), 3);
+			expect(added.map((job) => job.name)).toEqual(
+				added.map(() => "payment:attempt_send"),
+			);
 			expect(added.map((job) => job.opts.jobId)).toEqual(
-				added.map(
-					(job) =>
-						`pay-init-${job.data.data.payment_intent_id}-${job.data.data.initiation_attempt}`,
-				),
+				added.map((job) => attemptSendJobId(job.data.data.attempt_id)),
 			);
 			expect(
-				added.every((job) => job.data.data.initiation_attempt !== undefined),
+				added.every((job) => job.data.data.attempt_id.startsWith("pat_")),
 			).toBe(true);
 		}, 60_000);
 

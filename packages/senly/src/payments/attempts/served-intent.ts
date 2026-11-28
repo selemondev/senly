@@ -24,24 +24,21 @@ const servedFromAttempt = <T extends PaymentIntentResponse>(
 	paymentRegistry: PaymentErrorRegistry,
 	intent: T,
 	attempt: PaymentAttemptRecord | undefined,
-	attempts?: readonly PaymentAttemptRecord[],
 ): T => {
-	const latestAttempt = attempt
-		? paymentAttemptResponse(attempt, paymentRegistry)
-		: null;
-	const nextAction =
-		attempt && isLivePaymentAttempt(attempt)
-			? (latestAttempt?.next_action ?? null)
-			: null;
+	if (
+		!attempt ||
+		attempt.id !== intent.latest_attempt?.id ||
+		attempt.status !== intent.latest_attempt.status
+	) {
+		return intent;
+	}
+	const latestAttempt = paymentAttemptResponse(attempt, paymentRegistry);
 	return {
 		...intent,
 		latest_attempt: latestAttempt,
-		next_action: nextAction,
-		...(attempts !== undefined && {
-			attempts: attempts.map((entry) =>
-				paymentAttemptResponse(entry, paymentRegistry),
-			),
-		}),
+		next_action: isLivePaymentAttempt(attempt)
+			? latestAttempt.next_action
+			: null,
 	};
 };
 
@@ -50,31 +47,20 @@ export const servePaymentIntents = async <T extends PaymentIntentResponse>(
 	intents: readonly T[],
 	options?: ServePaymentIntentOptions,
 ): Promise<T[]> => {
-	const expandAttempts = options?.expand?.includes("attempts") ?? false;
 	const latest = await internalAdapter.findLatestPaymentAttempts(
 		intents.map((intent) => intent.id),
 	);
-	if (!expandAttempts) {
-		return intents.map((intent) =>
-			servedFromAttempt(paymentRegistry, intent, latest.get(intent.id)),
-		);
-	}
-	const attemptsByIntent = new Map<string, readonly PaymentAttemptRecord[]>();
-	await Promise.all(
-		intents.map(async (intent) => {
-			attemptsByIntent.set(
-				intent.id,
-				await internalAdapter.listPaymentAttemptsForIntent(intent.id),
-			);
-		}),
+	const served = intents.map((intent) =>
+		servedFromAttempt(paymentRegistry, intent, latest.get(intent.id)),
 	);
-	return intents.map((intent) =>
-		servedFromAttempt(
-			paymentRegistry,
-			intent,
-			latest.get(intent.id),
-			attemptsByIntent.get(intent.id) ?? [],
-		),
+	if (!options?.expand?.includes("attempts")) return served;
+	return Promise.all(
+		served.map(async (intent) => ({
+			...intent,
+			attempts: (
+				await internalAdapter.listPaymentAttemptsForIntent(intent.id)
+			).map((entry) => paymentAttemptResponse(entry, paymentRegistry)),
+		})),
 	);
 };
 
