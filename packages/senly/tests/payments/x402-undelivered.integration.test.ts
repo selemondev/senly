@@ -32,7 +32,13 @@ import {
 	randomHash,
 } from "@/test-support/x402-late-transfer";
 
-type KeptPayment = { id: string; status: string; kept_at: number | null };
+type KeptPayment = {
+	id: string;
+	status: string;
+	kept_at: number | null;
+	payer: { type: string; display: string };
+};
+const MASKED_PAYER = { type: "address", display: "0x2222••••2222" };
 type ApiError = { error: { code: string } };
 
 describe.skipIf(testClockUnavailable() !== null)(
@@ -141,6 +147,17 @@ describe.skipIf(testClockUnavailable() !== null)(
 				idempotencyKey,
 			);
 
+		const eventPayers = async (paymentId: string) =>
+			(
+				await app.database.pool.query<{
+					type: string;
+					data: { x402_payment: { payer: unknown } };
+				}>(
+					"select type, data from events where object_id in ($1, $2) order by sequence",
+					[paymentId, stripPrefix(paymentId)],
+				)
+			).rows.map((event) => [event.type, event.data.x402_payment.payer]);
+
 		const undeliveredPayment = async () => {
 			const created = await x402Payment("VERIFIED");
 			const { result } = await landTransfer(
@@ -181,6 +198,9 @@ describe.skipIf(testClockUnavailable() !== null)(
 			expect(await eventTypes(app, payment.id)).toEqual([
 				"x402_payment.undelivered",
 			]);
+			expect(await eventPayers(payment.id)).toEqual([
+				["x402_payment.undelivered", MASKED_PAYER],
+			]);
 
 			const key = randomUUID();
 			const kept = await keep(payment.id, key);
@@ -189,6 +209,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 				id: payment.id,
 				object: "x402_payment",
 				status: "UNDELIVERED",
+				payer: MASKED_PAYER,
 			});
 			expect(kept.json.kept_at).toEqual(expect.any(Number));
 
@@ -434,6 +455,10 @@ describe.skipIf(testClockUnavailable() !== null)(
 			expect(await eventTypes(app, payment.id)).toEqual([
 				"x402_payment.delivery_lost",
 				"x402_payment.undelivered",
+			]);
+			expect(await eventPayers(payment.id)).toEqual([
+				["x402_payment.delivery_lost", MASKED_PAYER],
+				["x402_payment.undelivered", MASKED_PAYER],
 			]);
 			expect(await ledgerLegs(app, "payment_intent", intent.id)).toEqual([
 				["PROVIDER_CLEARING", "DEBIT", 5, "USD"],

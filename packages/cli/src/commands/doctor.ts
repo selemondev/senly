@@ -951,6 +951,7 @@ const X402_SUPPORTED_TIMEOUT_MS = 5000;
 
 export const checkX402 = async (input: {
 	env: Env;
+	mode: InstanceMode | "none";
 	storedMode: InstanceMode | null;
 	networks: readonly string[] | undefined;
 	deps?: DoctorDeps;
@@ -961,13 +962,25 @@ export const checkX402 = async (input: {
 				(entry): entry is [string, string] => entry[1] !== undefined,
 			),
 		),
-		{ mode: "none", storedMode: input.storedMode },
+		{ mode: input.mode, storedMode: input.storedMode },
 	);
 	if (settings.state === "unset") {
 		return pass("x402", `${X402_FACILITATOR_URL_VARIABLE} isn't set`);
 	}
 	const fixUrl = `set ${X402_FACILITATOR_URL_VARIABLE} to the facilitator's https URL, then rerun ${rerun()}`;
 	if (settings.state === "invalid") {
+		if (
+			settings.issue.kind === "invalid_variable" &&
+			settings.issue.code === "X402_FACILITATOR_TOKEN_INVALID"
+		) {
+			return {
+				id: "x402",
+				status: "fail",
+				message:
+					"SENLY_X402_FACILITATOR_TOKEN must hold printable characters only, with no spaces",
+				fix: `set SENLY_X402_FACILITATOR_TOKEN to the facilitator's bearer token, then rerun ${rerun()}`,
+			};
+		}
 		return {
 			id: "x402",
 			status: "fail",
@@ -976,9 +989,7 @@ export const checkX402 = async (input: {
 					? `${X402_FACILITATOR_URL_VARIABLE} is invalid`
 					: settings.issue.code === "X402_FACILITATOR_URL_NOT_HTTPS"
 						? `${X402_FACILITATOR_URL_VARIABLE} must use https outside development and test`
-						: settings.issue.code === "X402_FACILITATOR_TOKEN_INVALID"
-							? "SENLY_X402_FACILITATOR_TOKEN must hold printable characters only"
-							: `${X402_FACILITATOR_URL_VARIABLE} must be an http or https URL with no credentials, query or fragment`,
+						: `${X402_FACILITATOR_URL_VARIABLE} must be an http or https URL with no credentials, query or fragment`,
 			fix: fixUrl,
 		};
 	}
@@ -2903,7 +2914,13 @@ export const runChecks = async (opts: {
 			skipped("providerReport", "the config didn't load", fix),
 			skipped("paybillUrls", "the config didn't load", fix),
 			skipped("localChains", "the config didn't load", fix),
-			await checkX402({ env, storedMode: null, networks: undefined, deps }),
+			await checkX402({
+				env,
+				mode: "none",
+				storedMode: null,
+				networks: undefined,
+				deps,
+			}),
 			skipped("receipts", "the config didn't load", fix),
 			skipped("goLive", "the config didn't load", fix),
 			skipped("vatBasis", "the config didn't load", fix),
@@ -3008,6 +3025,7 @@ export const runChecks = async (opts: {
 		localChains,
 		await checkX402({
 			env,
+			mode: report?.mode ?? "none",
 			storedMode: storedMode ?? null,
 			networks:
 				schema.status === "pass" &&

@@ -27,6 +27,7 @@ import {
 } from "../../components/open-in-database";
 import { StatusBadge } from "../../components/status-badge";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
+import { explainDomainError } from "../../lib/domain-errors";
 import { formatDateTime, formatMoney } from "../../lib/domain-format";
 import { usePaymentIntent, useX402Payment } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
@@ -95,6 +96,39 @@ const X402RefundSheets = ({
 	);
 };
 
+const RefundableActions = ({
+	payment,
+	keep,
+	onRefund,
+	databaseItem,
+}: {
+	payment: X402PaymentSummary;
+	keep: DetailAction;
+	onRefund: () => void;
+	databaseItem: DetailMenuItem;
+}): ReactElement | null => {
+	const client = useDomainClient();
+	const intent = usePaymentIntent(client, payment.paymentIntentId);
+	const refund: DetailMenuItem = {
+		id: "refund",
+		label: "Refund payment…",
+		disabledReason:
+			intent.error !== null
+				? `The payment intent didn't load. ${explainDomainError(intent.error).body}`
+				: intent.data === undefined
+					? "Loading the payment intent…"
+					: null,
+		onSelect: onRefund,
+	};
+	return (
+		<DetailActions
+			menuLabel="More x402 payment actions"
+			primary={keep}
+			menu={[refund, databaseItem]}
+		/>
+	);
+};
+
 export const X402PaymentDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
@@ -151,6 +185,7 @@ export const X402PaymentDetailPage = (): ReactElement => {
 		disabledReason: readOnly ?? unsettleableReason,
 		onSelect: () => setRefunding(true),
 	};
+	const databaseItem = openInDatabaseMenuItem({ table: TABLE, id });
 
 	return (
 		<DetailPage title={amount} section={SECTION}>
@@ -179,14 +214,20 @@ export const X402PaymentDetailPage = (): ReactElement => {
 				id={payment.id}
 				idSubject="x402 payment ID"
 				actions={
-					<DetailActions
-						menuLabel="More x402 payment actions"
-						primary={undelivered ? keep : undefined}
-						menu={[
-							...(undelivered ? [refund] : []),
-							openInDatabaseMenuItem({ table: TABLE, id }),
-						]}
-					/>
+					settleable && readOnly === null ? (
+						<RefundableActions
+							payment={payment}
+							keep={keep}
+							onRefund={() => setRefunding(true)}
+							databaseItem={databaseItem}
+						/>
+					) : (
+						<DetailActions
+							menuLabel="More x402 payment actions"
+							primary={undelivered ? keep : undefined}
+							menu={[...(undelivered ? [refund] : []), databaseItem]}
+						/>
+					)
 				}
 			/>
 

@@ -742,7 +742,7 @@ describe.skipIf(skip !== null)(
 					JSON.stringify({
 						x402_payment: {
 							id: `x402_${x402PaymentId}`,
-							payer: WALLET.toLowerCase(),
+							payer: { type: "address", display: WALLET.toLowerCase() },
 						},
 					}),
 					`x402_${x402PaymentId}`,
@@ -859,7 +859,10 @@ describe.skipIf(skip !== null)(
 				])
 			).rows[0]!;
 			expect(x402Event.data).toEqual({
-				x402_payment: { id: `x402_${x402PaymentId}`, payer: "••••" },
+				x402_payment: {
+					id: `x402_${x402PaymentId}`,
+					payer: { type: "address", display: "••••" },
+				},
 			});
 
 			const exportedAfter = await senly.customers.export({
