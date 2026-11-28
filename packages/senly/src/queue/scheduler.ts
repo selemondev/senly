@@ -186,6 +186,21 @@ export const registerScheduledJobs = async (
 	);
 
 	await queues.payment.upsertJobScheduler(
+		"x402-lapsed-sweep",
+		{
+			every: 300_000,
+		},
+		{
+			name: "void-lapsed-x402-payments",
+			data: { type: "x402_lapsed_sweep" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
+	await queues.payment.upsertJobScheduler(
 		"refund-status-sweep",
 		{
 			every: 5 * 60_000,
@@ -426,6 +441,7 @@ export const removeScheduledJobs = async (
 	await queues.invoice.removeJobScheduler("invoice-auto-finalize-check");
 	await queues.invoice.removeJobScheduler("invoice-dunning-sweep");
 	await queues.payment.removeJobScheduler("attempt-sweep");
+	await queues.payment.removeJobScheduler("x402-lapsed-sweep");
 	await queues.payment.removeJobScheduler("payment-status-poll");
 	await queues.payment.removeJobScheduler("refund-status-sweep");
 	await queues.payment.removeJobScheduler("payout-status-sweep");

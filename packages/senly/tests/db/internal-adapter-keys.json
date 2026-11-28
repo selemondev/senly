@@ -204,6 +204,7 @@
   "findInvoicesDueForDunningReminder",
   "findInvoicesForDunning",
   "findInvoicesForRetry",
+  "findLapsedX402Payments",
   "findLatestPaymentAttempts",
   "findLicenseKeyActivationByLabel",
   "findLicenseKeyById",
