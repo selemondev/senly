@@ -208,6 +208,9 @@ export type SenlyOptions = {
 
 	/** OpenTelemetry spans around routes, queue jobs and Daraja calls; uses `@opentelemetry/api` when it is installed. */
 	tracing?: SenlyTracingOptions | undefined;
+
+	/** WalletConnect project id exposed on browser-transport payment options; falls back to `SENLY_WALLET_CONNECT_PROJECT_ID`. */
+	walletConnectProjectId?: string | undefined;
 };
 
 export type InvoiceSeller = {

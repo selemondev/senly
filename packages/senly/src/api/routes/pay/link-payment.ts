@@ -165,6 +165,19 @@ export const refusePromptOnOtherPhone = async (
 	) {
 		return;
 	}
+	const round = await readAttemptRound(reader, intent.id);
+	const activeAttempt =
+		round.latest ?? round.attempts.find(isLivePaymentAttempt) ?? null;
+	if (
+		activeAttempt?.flow === "PAYER_TRANSFER" &&
+		isLivePaymentAttempt(activeAttempt)
+	) {
+		throw new ApiError(
+			`This ${payable.noun} already has a payment attempt in progress.`,
+			"PAYMENT_INTENT_ALREADY_PROCESSING",
+			409,
+		);
+	}
 	const storedPhone = (await reader.findPaymentIntentPayer(intent.id))
 		?.phone_number;
 	if (

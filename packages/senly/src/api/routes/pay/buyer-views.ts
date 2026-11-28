@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 
-import { ApiError, rateLimitGuidance } from "@senly/errors";
+import {
+	ApiError,
+	IdempotencyOwnershipLostError,
+	rateLimitGuidance,
+} from "@senly/errors";
+import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
+import { getEnvVar } from "@senly/std-env";
 import * as z from "zod";
 
 import {
@@ -11,14 +17,23 @@ import { now, realClock } from "@/core/context/clock";
 import { attemptNextAction } from "@/core/db/adapters/internal/responses/billing";
 import { stripPrefix } from "@/core/db/utils";
 import {
+	claimIdempotencyRecord,
+	completeIdempotencyRecord,
+	idempotencyRequestHashes,
+	readIdempotencyKey,
+	settleIdempotencyFailure,
+} from "@/core/idempotency";
+import {
 	isLivePaymentAttempt,
 	readAttemptRound,
 } from "@/core/payments/attempts/attempt-rounds";
+import type { WirePaymentMethod } from "@/core/payments/attempts/resolve-confirm";
 import { findNetworkOutage } from "@/core/payments/observe/network-availability";
 import type {
 	PaymentMethodRouter,
 	PaymentScope,
 } from "@/core/payments/payment-method-router";
+import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import { enqueueAttemptCheckJob } from "@/core/queue/queues/jobs";
 import { RateLimitStore } from "@/core/redis/store";
 import type {
@@ -108,11 +123,34 @@ export const enforceAttemptRateLimit = async (
 	}
 };
 
+const resolveWalletConnectProjectId = (
+	explicit?: string | null,
+): string | null => {
+	const candidate =
+		explicit?.trim() ||
+		getEnvVar("SENLY_WALLET_CONNECT_PROJECT_ID")?.trim() ||
+		"";
+	return candidate.length > 0 ? candidate : null;
+};
+
+const supportsBrowserTransport = (
+	adapterId: string | undefined,
+	transport: "walletconnect",
+): boolean => {
+	if (!adapterId) return false;
+	const entry = PROVIDER_CATALOG.find((item) => item.adapterId === adapterId);
+	return entry?.browserTransports.includes(transport) === true;
+};
+
 export const buildBuyerPaymentOptions = (
 	router: PaymentMethodRouter,
 	scope: PaymentScope,
+	config?: { walletConnectProjectId?: string | null | undefined },
 ): BuyerPaymentOption[] => {
 	const raw = router.options(scope);
+	const walletConnectProjectId = resolveWalletConnectProjectId(
+		config?.walletConnectProjectId,
+	);
 	const result: BuyerPaymentOption[] = [];
 	const mobileByCurrency = new Map<
 		string,
@@ -156,18 +194,27 @@ export const buildBuyerPaymentOptions = (
 				const owner = router.byNetwork(option.network, {
 					testClock: scope.testClock,
 				});
+				const chainId =
+					owner?.network.chainId !== undefined && owner.network.chainId !== null
+						? String(owner.network.chainId)
+						: (owner?.network.slug ?? option.network);
 				entry = {
 					id: option.network,
 					family: owner?.network.family ?? "",
-					chain_id: owner?.network.slug ?? option.network,
+					chain_id: chainId,
 					name: option.name,
-					fee_asset: "",
+					fee_asset: owner?.network.feeAsset ?? "",
 					explorer_name: owner?.network.explorerName ?? "",
 					explorer_tx_url: owner?.network.explorerTxTemplate ?? "",
 					expected_wait_seconds: owner?.network.expectedWaitSeconds.max ?? 30,
-					payment_uri_verified: false,
+					payment_uri_verified: owner?.network.paymentUriVerified ?? false,
 					assets: [],
-					wallet_connect_project_id: null,
+					wallet_connect_project_id: supportsBrowserTransport(
+						owner?.adapter.id,
+						"walletconnect",
+					)
+						? walletConnectProjectId
+						: null,
 				};
 				networks.set(option.network, entry);
 			}
@@ -340,10 +387,7 @@ export const buildBuyerAttemptView = async (
 		expires_at: (attempt.expires_at ?? currentTime).toISOString(),
 		server_time: currentTime.toISOString(),
 		tx_id:
-			receipt?.provider_transaction_id ??
-			attempt.provider_reference ??
-			attempt.hint_reference ??
-			null,
+			receipt?.provider_transaction_id ?? attempt.provider_reference ?? null,
 		network_delayed: networkDelayed,
 	};
 };
@@ -522,12 +566,113 @@ export type BuyerPhonePayload = {
 export const extractBuyerPayPhone = (
 	body: BuyerPayRequestBody | undefined,
 ): BuyerPhonePayload => {
-	if (
-		body?.selection &&
-		"type" in body.selection &&
-		body.selection.type === "mobile_money"
-	) {
-		return { phone_number: body.selection.phone };
+	const candidate =
+		body?.payment_method !== undefined ? body.payment_method : body?.selection;
+	if (candidate !== undefined) {
+		const parsed = buyerSelectionSchema.safeParse(candidate);
+		if (
+			parsed.success &&
+			"type" in parsed.data &&
+			parsed.data.type === "mobile_money"
+		) {
+			return { phone_number: parsed.data.phone };
+		}
 	}
 	return { phone_number: body?.phone_number };
+};
+
+const buyerSelectionSchema = z.union([
+	z.object({ id: z.string().trim().min(1) }),
+	z.object({
+		type: z.literal("mobile_money"),
+		network: z.string().trim().min(1),
+		phone: z.string(),
+	}),
+	z.object({
+		type: z.literal("stablecoin"),
+		network: z.string().trim().min(1),
+		asset: z.string().trim().optional().default(""),
+	}),
+]);
+
+export const parseExplicitBuyerPaymentMethod = (
+	body: BuyerPayRequestBody | undefined,
+): WirePaymentMethod | null => {
+	const candidate =
+		body?.payment_method !== undefined ? body.payment_method : body?.selection;
+	if (candidate === undefined) return null;
+	const parsed = buyerSelectionSchema.safeParse(candidate);
+	if (!parsed.success) {
+		throw new ApiError(
+			SENLY_BASE_ERROR_CODES.PAYMENT_METHOD_INACTIVE.message,
+			"PAYMENT_METHOD_INACTIVE",
+			400,
+		);
+	}
+	return parsed.data;
+};
+
+type OptionalIdempotencyContext = {
+	context: PaymentContext & { requestId?: string };
+	getHeader: (name: string) => string | null | undefined;
+	request?: Request;
+};
+
+export const runWithOptionalBuyerIdempotency = async <TResponse>(
+	ctx: OptionalIdempotencyContext,
+	params: { scope: string; request: unknown; rejectNewClaim?: () => void },
+	execute: () => Promise<{ body: TResponse; status: number }>,
+): Promise<{ body: TResponse; status: number }> => {
+	const key = readIdempotencyKey(ctx);
+	if (!key || !ctx.context.internalAdapter?.createIdempotencyRecord) {
+		params.rejectNewClaim?.();
+		return execute();
+	}
+	if (params.rejectNewClaim) {
+		const existing = await ctx.context.internalAdapter.findIdempotencyRecord?.(
+			params.scope,
+			key,
+		);
+		if (!existing) {
+			params.rejectNewClaim();
+		}
+	}
+	const claim = await claimIdempotencyRecord(ctx.context, {
+		scope: params.scope,
+		key,
+		...idempotencyRequestHashes(params.request),
+	});
+	if (claim.kind === "replay") {
+		return {
+			// SAFETY: each buyer pay route completes its idempotency record with the TResponse body it returned.
+			body: claim.response as TResponse,
+			status: claim.responseStatus ?? 202,
+		};
+	}
+	try {
+		const outcome = await execute();
+		await completeIdempotencyRecord(ctx.context, {
+			recordId: claim.recordId,
+			lockToken: claim.lockToken,
+			responseBody: outcome.body,
+			responseStatus: outcome.status,
+		});
+		return outcome;
+	} catch (error) {
+		let settled: unknown;
+		try {
+			settled = await settleIdempotencyFailure(ctx.context, {
+				recordId: claim.recordId,
+				lockToken: claim.lockToken,
+				error,
+				requestId: ctx.context.requestId,
+			});
+		} catch (settlementError) {
+			if (settlementError instanceof IdempotencyOwnershipLostError) {
+				throw error;
+			}
+			throw settlementError;
+		}
+		throw settled;
+	}
 };

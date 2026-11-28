@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "oxlint .",
-    "check-types": "tsc --noEmit --project tsconfig.json"
+    "check-types": "tsc --noEmit --project tsconfig.json",
+    "test:e2e": "e2e run"
   },
   "dependencies": {
     "@senly/billing-core": "workspace:*",

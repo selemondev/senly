@@ -18,6 +18,7 @@
 		NO_CHECKOUT_FIELD_ERRORS,
 		PAYMENT_FLOW_STATUS_EVENT,
 		paymentFlowView,
+		isAbortError,
 		isSafeHref,
 		savedCheckoutPaymentMethods,
 		selectCheckoutOption,
@@ -671,9 +672,9 @@
 				setMethodId(method.id);
 				onCurrencyChange?.(currency);
 			},
-			() => {
+			(error) => {
 				switchingTo = null;
-				switchFailed = true;
+				if (!isAbortError(error)) switchFailed = true;
 			},
 		);
 	}

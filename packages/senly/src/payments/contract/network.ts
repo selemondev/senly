@@ -27,6 +27,9 @@ export interface ProviderNetworkBase {
 	expectedWaitSeconds: { min: number; max: number };
 	explorerName: string | null;
 	explorerTxTemplate: string | null;
+	chainId?: string | number | null;
+	feeAsset?: string | null;
+	paymentUriVerified?: boolean;
 }
 
 export interface PayerTransferWindow {

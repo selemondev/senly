@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CHECKOUT_DEFAULTS } from "../src/checkout";
-import type {
-	CheckoutPaymentOption,
-	CheckoutSessionTotals,
-	CheckoutTransport,
-	StablecoinAttemptView,
+import {
+	type CheckoutPaymentOption,
+	type CheckoutSessionTotals,
+	type CheckoutTransport,
+	isAbortError,
+	type StablecoinAttemptView,
 } from "../src/checkout-client";
 import {
 	CHECKOUT_POLL_FAST_MS,
@@ -334,6 +335,28 @@ describe("createCheckoutClient pollAttempt", () => {
 		page.dispatchEvent(new Event("visibilitychange"));
 		await vi.advanceTimersByTimeAsync(CHECKOUT_POLL_SLOW_MS * 2);
 		expect(fake.attempt).toHaveBeenCalledTimes(3);
+	});
+	it("leaves options loading when paymentOptions rejects with an AbortError", async () => {
+		const fake = transport({
+			paymentOptions: vi.fn(async () => {
+				throw { name: "AbortError" };
+			}),
+		});
+		const client = createCheckoutClient({ transport: fake });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(client.getSnapshot().options.status).toBe("loading");
+		client.destroy();
+	});
+
+	it("recognizes Error, DOMException, and cross-realm AbortError values", () => {
+		const err = new Error("aborted");
+		err.name = "AbortError";
+		expect(isAbortError(err)).toBe(true);
+		expect(isAbortError(new DOMException("aborted", "AbortError"))).toBe(true);
+		expect(isAbortError({ name: "AbortError" })).toBe(true);
+		expect(isAbortError(new Error("network"))).toBe(false);
+		expect(isAbortError(null)).toBe(false);
+		expect(isAbortError("AbortError")).toBe(false);
 	});
 });
 

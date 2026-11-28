@@ -82,6 +82,16 @@ describe("error logs for public checkout routes", () => {
 	test.each([
 		[
 			"GET",
+			`/checkout/sessions/public/${TOKEN}`,
+			"GET /checkout/sessions/public/:token",
+		],
+		[
+			"POST",
+			`/checkout/sessions/public/${TOKEN}/discount`,
+			"POST /checkout/sessions/public/:token/discount",
+		],
+		[
+			"GET",
 			`/checkout/sessions/public/${TOKEN}/attempt`,
 			"GET /checkout/sessions/public/:token/attempt",
 		],
@@ -90,13 +100,43 @@ describe("error logs for public checkout routes", () => {
 			`/checkout/sessions/public/${TOKEN}/payment_options`,
 			"GET /checkout/sessions/public/:token/payment_options",
 		],
+		["GET", `/pay/${TOKEN}`, "GET /pay/:token"],
 		["GET", `/pay/${TOKEN}/attempt`, "GET /pay/:token/attempt"],
 		["GET", `/pay/${TOKEN}/payment_options`, "GET /pay/:token/payment_options"],
+		[
+			"POST",
+			`/checkout/sessions/public/${TOKEN}/attempt/report_transaction`,
+			"POST /checkout/sessions/public/:token/attempt/report_transaction",
+		],
+		[
+			"POST",
+			`/pay/${TOKEN}/attempt/report_transaction`,
+			"POST /pay/:token/attempt/report_transaction",
+		],
+		["POST", `/pay/${TOKEN}`, "POST /pay/:token"],
 	])(
 		"a 500 on %s logs the route template %s and never the secret token",
 		async (method, path, expectedTemplate) => {
 			logged.length = 0;
-			const response = await handler(new Request(`${BASE}${path}`, { method }));
+			const response = await handler(
+				new Request(`${BASE}${path}`, {
+					method,
+					headers:
+						method === "POST"
+							? { "Content-Type": "application/json" }
+							: undefined,
+					body:
+						method === "POST"
+							? JSON.stringify(
+									path.endsWith("/report_transaction")
+										? { tx_id: "0xdeadbeef" }
+										: path.endsWith("/discount")
+											? { code: "SAVE10" }
+											: { phone_number: "254712345678" },
+								)
+							: undefined,
+				}),
+			);
 			expect(response.status).toBe(500);
 			const lines = logged.map((args) =>
 				JSON.stringify(args, (_key, value) =>
