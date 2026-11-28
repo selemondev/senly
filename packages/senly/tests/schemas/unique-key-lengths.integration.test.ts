@@ -16,9 +16,12 @@ import type { MySQLHarness } from "@/test-support/mysql-harness";
 import {
 	createMySQLHarness,
 	integrationUnavailableReason,
+	isTestedMysqlImage,
 } from "@/test-support/mysql-harness";
 
-const MYSQL_ENGINES = ["mysql:8.0", "mysql:8.4", "mysql:9.7"] as const;
+const MYSQL_ENGINES = ["mysql:8.0", "mysql:8.4", "mysql:9.7"].filter(
+	isTestedMysqlImage,
+);
 const INNODB_MAX_KEY_BYTES = 3072;
 const UTF8MB4_BYTES_PER_CHAR = 4;
 const FOUR_BYTE_GLYPHS = ["😀", "😁", "😂", "😃", "😄", "😅", "😆", "😉"];
