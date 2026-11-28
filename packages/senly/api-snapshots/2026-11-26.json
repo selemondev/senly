@@ -30064,6 +30064,190 @@
 									"updated_at"
 								],
 								"type": "object"
+							},
+							{
+								"additionalProperties": false,
+								"properties": {
+									"action": {
+										"const": "refund.transfer",
+										"type": "string"
+									},
+									"amount": {
+										"anyOf": [
+											{
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"approval_kind": {
+										"anyOf": [
+											{
+												"enum": [
+													"second_actor",
+													"timed_self"
+												],
+												"type": "string"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"created_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"currency": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"decided_at": {
+										"anyOf": [
+											{
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"decided_by": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"id": {
+										"pattern": "^oap_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									"object": {
+										"const": "operator_approval",
+										"type": "string"
+									},
+									"object_id": {
+										"type": "string"
+									},
+									"object_type": {
+										"type": "string"
+									},
+									"payload": {
+										"additionalProperties": false,
+										"properties": {
+											"amount": {
+												"exclusiveMinimum": 0,
+												"maximum": 9007199254740991,
+												"type": "integer"
+											},
+											"destination": {
+												"type": "string"
+											},
+											"destination_override": {
+												"type": "boolean"
+											}
+										},
+										"required": [
+											"amount",
+											"destination",
+											"destination_override"
+										],
+										"type": "object"
+									},
+									"reasons": {
+										"items": {
+											"enum": [
+												"override_screening",
+												"confirm_competing_hints",
+												"transfer_predates_attempt",
+												"destination_override",
+												"high_value"
+											],
+											"type": "string"
+										},
+										"type": "array"
+									},
+									"requested_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"requested_by": {
+										"type": "string"
+									},
+									"result": {
+										"anyOf": [
+											{
+												"additionalProperties": false,
+												"properties": {
+													"id": {
+														"type": "string"
+													},
+													"object": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"object",
+													"id"
+												],
+												"type": "object"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"self_approve_after": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"status": {
+										"enum": [
+											"pending",
+											"approved",
+											"canceled"
+										],
+										"type": "string"
+									},
+									"updated_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									}
+								},
+								"required": [
+									"action",
+									"payload",
+									"id",
+									"object",
+									"object_type",
+									"object_id",
+									"reasons",
+									"amount",
+									"currency",
+									"status",
+									"approval_kind",
+									"requested_by",
+									"requested_at",
+									"self_approve_after",
+									"decided_by",
+									"decided_at",
+									"result",
+									"created_at",
+									"updated_at"
+								],
+								"type": "object"
 							}
 						]
 					}
@@ -30462,6 +30646,190 @@
 									"updated_at"
 								],
 								"type": "object"
+							},
+							{
+								"additionalProperties": false,
+								"properties": {
+									"action": {
+										"const": "refund.transfer",
+										"type": "string"
+									},
+									"amount": {
+										"anyOf": [
+											{
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"approval_kind": {
+										"anyOf": [
+											{
+												"enum": [
+													"second_actor",
+													"timed_self"
+												],
+												"type": "string"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"created_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"currency": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"decided_at": {
+										"anyOf": [
+											{
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"decided_by": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"id": {
+										"pattern": "^oap_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									"object": {
+										"const": "operator_approval",
+										"type": "string"
+									},
+									"object_id": {
+										"type": "string"
+									},
+									"object_type": {
+										"type": "string"
+									},
+									"payload": {
+										"additionalProperties": false,
+										"properties": {
+											"amount": {
+												"exclusiveMinimum": 0,
+												"maximum": 9007199254740991,
+												"type": "integer"
+											},
+											"destination": {
+												"type": "string"
+											},
+											"destination_override": {
+												"type": "boolean"
+											}
+										},
+										"required": [
+											"amount",
+											"destination",
+											"destination_override"
+										],
+										"type": "object"
+									},
+									"reasons": {
+										"items": {
+											"enum": [
+												"override_screening",
+												"confirm_competing_hints",
+												"transfer_predates_attempt",
+												"destination_override",
+												"high_value"
+											],
+											"type": "string"
+										},
+										"type": "array"
+									},
+									"requested_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"requested_by": {
+										"type": "string"
+									},
+									"result": {
+										"anyOf": [
+											{
+												"additionalProperties": false,
+												"properties": {
+													"id": {
+														"type": "string"
+													},
+													"object": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"object",
+													"id"
+												],
+												"type": "object"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"self_approve_after": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"status": {
+										"enum": [
+											"pending",
+											"approved",
+											"canceled"
+										],
+										"type": "string"
+									},
+									"updated_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									}
+								},
+								"required": [
+									"action",
+									"payload",
+									"id",
+									"object",
+									"object_type",
+									"object_id",
+									"reasons",
+									"amount",
+									"currency",
+									"status",
+									"approval_kind",
+									"requested_by",
+									"requested_at",
+									"self_approve_after",
+									"decided_by",
+									"decided_at",
+									"result",
+									"created_at",
+									"updated_at"
+								],
+								"type": "object"
 							}
 						]
 					}
@@ -30772,6 +31140,190 @@
 										"required": [
 											"action",
 											"note"
+										],
+										"type": "object"
+									},
+									"reasons": {
+										"items": {
+											"enum": [
+												"override_screening",
+												"confirm_competing_hints",
+												"transfer_predates_attempt",
+												"destination_override",
+												"high_value"
+											],
+											"type": "string"
+										},
+										"type": "array"
+									},
+									"requested_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"requested_by": {
+										"type": "string"
+									},
+									"result": {
+										"anyOf": [
+											{
+												"additionalProperties": false,
+												"properties": {
+													"id": {
+														"type": "string"
+													},
+													"object": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"object",
+													"id"
+												],
+												"type": "object"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"self_approve_after": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"status": {
+										"enum": [
+											"pending",
+											"approved",
+											"canceled"
+										],
+										"type": "string"
+									},
+									"updated_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									}
+								},
+								"required": [
+									"action",
+									"payload",
+									"id",
+									"object",
+									"object_type",
+									"object_id",
+									"reasons",
+									"amount",
+									"currency",
+									"status",
+									"approval_kind",
+									"requested_by",
+									"requested_at",
+									"self_approve_after",
+									"decided_by",
+									"decided_at",
+									"result",
+									"created_at",
+									"updated_at"
+								],
+								"type": "object"
+							},
+							{
+								"additionalProperties": false,
+								"properties": {
+									"action": {
+										"const": "refund.transfer",
+										"type": "string"
+									},
+									"amount": {
+										"anyOf": [
+											{
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"approval_kind": {
+										"anyOf": [
+											{
+												"enum": [
+													"second_actor",
+													"timed_self"
+												],
+												"type": "string"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"created_at": {
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									"currency": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"decided_at": {
+										"anyOf": [
+											{
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"decided_by": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"id": {
+										"pattern": "^oap_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									"object": {
+										"const": "operator_approval",
+										"type": "string"
+									},
+									"object_id": {
+										"type": "string"
+									},
+									"object_type": {
+										"type": "string"
+									},
+									"payload": {
+										"additionalProperties": false,
+										"properties": {
+											"amount": {
+												"exclusiveMinimum": 0,
+												"maximum": 9007199254740991,
+												"type": "integer"
+											},
+											"destination": {
+												"type": "string"
+											},
+											"destination_override": {
+												"type": "boolean"
+											}
+										},
+										"required": [
+											"amount",
+											"destination",
+											"destination_override"
 										],
 										"type": "object"
 									},
@@ -50809,6 +51361,15 @@
 									"null"
 								]
 							},
+							"destination": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"destination_override": {
+								"type": "boolean"
+							},
 							"failed_at": {
 								"anyOf": [
 									{
@@ -50932,6 +51493,12 @@
 								],
 								"type": "string"
 							},
+							"network": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
 							"object": {
 								"const": "refund",
 								"type": "string"
@@ -50950,6 +51517,12 @@
 									{
 										"type": "null"
 									}
+								]
+							},
+							"provider_receipt": {
+								"type": [
+									"string",
+									"null"
 								]
 							},
 							"provider_reference": {
@@ -51019,6 +51592,33 @@
 									}
 								]
 							},
+							"review_reason": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"review_required_at": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"sent_from": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"source_override": {
+								"type": "boolean"
+							},
 							"status": {
 								"enum": [
 									"PENDING",
@@ -51056,6 +51656,24 @@
 								"anyOf": [
 									{
 										"pattern": "^txn_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"transfer_status": {
+								"anyOf": [
+									{
+										"enum": [
+											"awaiting_approval",
+											"awaiting_transfer",
+											"checking",
+											"verified",
+											"rejected",
+											"missing"
+										],
 										"type": "string"
 									},
 									{
@@ -51101,7 +51719,16 @@
 							"failed_at",
 							"canceled_at",
 							"created_at",
-							"updated_at"
+							"updated_at",
+							"transfer_status",
+							"network",
+							"provider_receipt",
+							"destination",
+							"destination_override",
+							"source_override",
+							"sent_from",
+							"review_required_at",
+							"review_reason"
 						],
 						"type": "object"
 					}
@@ -51156,6 +51783,15 @@
 									"null"
 								]
 							},
+							"destination": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"destination_override": {
+								"type": "boolean"
+							},
 							"failed_at": {
 								"anyOf": [
 									{
@@ -51279,6 +51915,12 @@
 								],
 								"type": "string"
 							},
+							"network": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
 							"object": {
 								"const": "refund",
 								"type": "string"
@@ -51297,6 +51939,12 @@
 									{
 										"type": "null"
 									}
+								]
+							},
+							"provider_receipt": {
+								"type": [
+									"string",
+									"null"
 								]
 							},
 							"provider_reference": {
@@ -51366,6 +52014,33 @@
 									}
 								]
 							},
+							"review_reason": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"review_required_at": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"sent_from": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"source_override": {
+								"type": "boolean"
+							},
 							"status": {
 								"enum": [
 									"PENDING",
@@ -51403,6 +52078,24 @@
 								"anyOf": [
 									{
 										"pattern": "^txn_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"transfer_status": {
+								"anyOf": [
+									{
+										"enum": [
+											"awaiting_approval",
+											"awaiting_transfer",
+											"checking",
+											"verified",
+											"rejected",
+											"missing"
+										],
 										"type": "string"
 									},
 									{
@@ -51448,7 +52141,16 @@
 							"failed_at",
 							"canceled_at",
 							"created_at",
-							"updated_at"
+							"updated_at",
+							"transfer_status",
+							"network",
+							"provider_receipt",
+							"destination",
+							"destination_override",
+							"source_override",
+							"sent_from",
+							"review_required_at",
+							"review_reason"
 						],
 						"type": "object"
 					}
@@ -51646,6 +52348,15 @@
 									"null"
 								]
 							},
+							"destination": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"destination_override": {
+								"type": "boolean"
+							},
 							"failed_at": {
 								"anyOf": [
 									{
@@ -51769,6 +52480,12 @@
 								],
 								"type": "string"
 							},
+							"network": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
 							"object": {
 								"const": "refund",
 								"type": "string"
@@ -51787,6 +52504,12 @@
 									{
 										"type": "null"
 									}
+								]
+							},
+							"provider_receipt": {
+								"type": [
+									"string",
+									"null"
 								]
 							},
 							"provider_reference": {
@@ -51856,6 +52579,33 @@
 									}
 								]
 							},
+							"review_reason": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"review_required_at": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"sent_from": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"source_override": {
+								"type": "boolean"
+							},
 							"status": {
 								"enum": [
 									"PENDING",
@@ -51893,6 +52643,24 @@
 								"anyOf": [
 									{
 										"pattern": "^txn_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"transfer_status": {
+								"anyOf": [
+									{
+										"enum": [
+											"awaiting_approval",
+											"awaiting_transfer",
+											"checking",
+											"verified",
+											"rejected",
+											"missing"
+										],
 										"type": "string"
 									},
 									{
@@ -51938,7 +52706,16 @@
 							"failed_at",
 							"canceled_at",
 							"created_at",
-							"updated_at"
+							"updated_at",
+							"transfer_status",
+							"network",
+							"provider_receipt",
+							"destination",
+							"destination_override",
+							"source_override",
+							"sent_from",
+							"review_required_at",
+							"review_reason"
 						],
 						"type": "object"
 					}
@@ -52001,6 +52778,15 @@
 									"null"
 								]
 							},
+							"destination": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"destination_override": {
+								"type": "boolean"
+							},
 							"failed_at": {
 								"anyOf": [
 									{
@@ -52124,6 +52910,12 @@
 								],
 								"type": "string"
 							},
+							"network": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
 							"object": {
 								"const": "refund",
 								"type": "string"
@@ -52142,6 +52934,12 @@
 									{
 										"type": "null"
 									}
+								]
+							},
+							"provider_receipt": {
+								"type": [
+									"string",
+									"null"
 								]
 							},
 							"provider_reference": {
@@ -52211,6 +53009,33 @@
 									}
 								]
 							},
+							"review_reason": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"review_required_at": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"sent_from": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"source_override": {
+								"type": "boolean"
+							},
 							"status": {
 								"enum": [
 									"PENDING",
@@ -52248,6 +53073,24 @@
 								"anyOf": [
 									{
 										"pattern": "^txn_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"transfer_status": {
+								"anyOf": [
+									{
+										"enum": [
+											"awaiting_approval",
+											"awaiting_transfer",
+											"checking",
+											"verified",
+											"rejected",
+											"missing"
+										],
 										"type": "string"
 									},
 									{
@@ -52293,7 +53136,16 @@
 							"failed_at",
 							"canceled_at",
 							"created_at",
-							"updated_at"
+							"updated_at",
+							"transfer_status",
+							"network",
+							"provider_receipt",
+							"destination",
+							"destination_override",
+							"source_override",
+							"sent_from",
+							"review_required_at",
+							"review_reason"
 						],
 						"type": "object"
 					}
@@ -52349,6 +53201,15 @@
 									"null"
 								]
 							},
+							"destination": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"destination_override": {
+								"type": "boolean"
+							},
 							"failed_at": {
 								"anyOf": [
 									{
@@ -52472,6 +53333,12 @@
 								],
 								"type": "string"
 							},
+							"network": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
 							"object": {
 								"const": "refund",
 								"type": "string"
@@ -52490,6 +53357,12 @@
 									{
 										"type": "null"
 									}
+								]
+							},
+							"provider_receipt": {
+								"type": [
+									"string",
+									"null"
 								]
 							},
 							"provider_reference": {
@@ -52559,6 +53432,33 @@
 									}
 								]
 							},
+							"review_reason": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"review_required_at": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"sent_from": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"source_override": {
+								"type": "boolean"
+							},
 							"status": {
 								"enum": [
 									"PENDING",
@@ -52596,6 +53496,24 @@
 								"anyOf": [
 									{
 										"pattern": "^txn_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"transfer_status": {
+								"anyOf": [
+									{
+										"enum": [
+											"awaiting_approval",
+											"awaiting_transfer",
+											"checking",
+											"verified",
+											"rejected",
+											"missing"
+										],
 										"type": "string"
 									},
 									{
@@ -52641,7 +53559,16 @@
 							"failed_at",
 							"canceled_at",
 							"created_at",
-							"updated_at"
+							"updated_at",
+							"transfer_status",
+							"network",
+							"provider_receipt",
+							"destination",
+							"destination_override",
+							"source_override",
+							"sent_from",
+							"review_required_at",
+							"review_reason"
 						],
 						"type": "object"
 					},
@@ -52717,6 +53644,15 @@
 									"null"
 								]
 							},
+							"destination": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"destination_override": {
+								"type": "boolean"
+							},
 							"failed_at": {
 								"anyOf": [
 									{
@@ -52840,6 +53776,12 @@
 								],
 								"type": "string"
 							},
+							"network": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
 							"object": {
 								"const": "refund",
 								"type": "string"
@@ -52858,6 +53800,12 @@
 									{
 										"type": "null"
 									}
+								]
+							},
+							"provider_receipt": {
+								"type": [
+									"string",
+									"null"
 								]
 							},
 							"provider_reference": {
@@ -52927,6 +53875,33 @@
 									}
 								]
 							},
+							"review_reason": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"review_required_at": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"sent_from": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"source_override": {
+								"type": "boolean"
+							},
 							"status": {
 								"enum": [
 									"PENDING",
@@ -52964,6 +53939,24 @@
 								"anyOf": [
 									{
 										"pattern": "^txn_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"transfer_status": {
+								"anyOf": [
+									{
+										"enum": [
+											"awaiting_approval",
+											"awaiting_transfer",
+											"checking",
+											"verified",
+											"rejected",
+											"missing"
+										],
 										"type": "string"
 									},
 									{
@@ -53009,7 +54002,16 @@
 							"failed_at",
 							"canceled_at",
 							"created_at",
-							"updated_at"
+							"updated_at",
+							"transfer_status",
+							"network",
+							"provider_receipt",
+							"destination",
+							"destination_override",
+							"source_override",
+							"sent_from",
+							"review_required_at",
+							"review_reason"
 						],
 						"type": "object"
 					}
@@ -66676,6 +67678,190 @@
 								"updated_at"
 							],
 							"type": "object"
+						},
+						{
+							"additionalProperties": false,
+							"properties": {
+								"action": {
+									"const": "refund.transfer",
+									"type": "string"
+								},
+								"amount": {
+									"anyOf": [
+										{
+											"maximum": 9007199254740991,
+											"minimum": -9007199254740991,
+											"type": "integer"
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"approval_kind": {
+									"anyOf": [
+										{
+											"enum": [
+												"second_actor",
+												"timed_self"
+											],
+											"type": "string"
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"created_at": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								"currency": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"decided_at": {
+									"anyOf": [
+										{
+											"maximum": 9007199254740991,
+											"minimum": -9007199254740991,
+											"type": "integer"
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"decided_by": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"id": {
+									"pattern": "^oap_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								"object": {
+									"const": "operator_approval",
+									"type": "string"
+								},
+								"object_id": {
+									"type": "string"
+								},
+								"object_type": {
+									"type": "string"
+								},
+								"payload": {
+									"additionalProperties": false,
+									"properties": {
+										"amount": {
+											"exclusiveMinimum": 0,
+											"maximum": 9007199254740991,
+											"type": "integer"
+										},
+										"destination": {
+											"type": "string"
+										},
+										"destination_override": {
+											"type": "boolean"
+										}
+									},
+									"required": [
+										"amount",
+										"destination",
+										"destination_override"
+									],
+									"type": "object"
+								},
+								"reasons": {
+									"items": {
+										"enum": [
+											"override_screening",
+											"confirm_competing_hints",
+											"transfer_predates_attempt",
+											"destination_override",
+											"high_value"
+										],
+										"type": "string"
+									},
+									"type": "array"
+								},
+								"requested_at": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								"requested_by": {
+									"type": "string"
+								},
+								"result": {
+									"anyOf": [
+										{
+											"additionalProperties": false,
+											"properties": {
+												"id": {
+													"type": "string"
+												},
+												"object": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"object",
+												"id"
+											],
+											"type": "object"
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"self_approve_after": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								"status": {
+									"enum": [
+										"pending",
+										"approved",
+										"canceled"
+									],
+									"type": "string"
+								},
+								"updated_at": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								}
+							},
+							"required": [
+								"action",
+								"payload",
+								"id",
+								"object",
+								"object_type",
+								"object_id",
+								"reasons",
+								"amount",
+								"currency",
+								"status",
+								"approval_kind",
+								"requested_by",
+								"requested_at",
+								"self_approve_after",
+								"decided_by",
+								"decided_at",
+								"result",
+								"created_at",
+								"updated_at"
+							],
+							"type": "object"
 						}
 					]
 				},
@@ -66998,6 +68184,190 @@
 						"required": [
 							"action",
 							"note"
+						],
+						"type": "object"
+					},
+					"reasons": {
+						"items": {
+							"enum": [
+								"override_screening",
+								"confirm_competing_hints",
+								"transfer_predates_attempt",
+								"destination_override",
+								"high_value"
+							],
+							"type": "string"
+						},
+						"type": "array"
+					},
+					"requested_at": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					"requested_by": {
+						"type": "string"
+					},
+					"result": {
+						"anyOf": [
+							{
+								"additionalProperties": false,
+								"properties": {
+									"id": {
+										"type": "string"
+									},
+									"object": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"object",
+									"id"
+								],
+								"type": "object"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"self_approve_after": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					"status": {
+						"enum": [
+							"pending",
+							"approved",
+							"canceled"
+						],
+						"type": "string"
+					},
+					"updated_at": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					}
+				},
+				"required": [
+					"action",
+					"payload",
+					"id",
+					"object",
+					"object_type",
+					"object_id",
+					"reasons",
+					"amount",
+					"currency",
+					"status",
+					"approval_kind",
+					"requested_by",
+					"requested_at",
+					"self_approve_after",
+					"decided_by",
+					"decided_at",
+					"result",
+					"created_at",
+					"updated_at"
+				],
+				"type": "object"
+			},
+			{
+				"additionalProperties": false,
+				"properties": {
+					"action": {
+						"const": "refund.transfer",
+						"type": "string"
+					},
+					"amount": {
+						"anyOf": [
+							{
+								"maximum": 9007199254740991,
+								"minimum": -9007199254740991,
+								"type": "integer"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"approval_kind": {
+						"anyOf": [
+							{
+								"enum": [
+									"second_actor",
+									"timed_self"
+								],
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"created_at": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					"currency": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"decided_at": {
+						"anyOf": [
+							{
+								"maximum": 9007199254740991,
+								"minimum": -9007199254740991,
+								"type": "integer"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"decided_by": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"id": {
+						"pattern": "^oap_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+						"type": "string"
+					},
+					"object": {
+						"const": "operator_approval",
+						"type": "string"
+					},
+					"object_id": {
+						"type": "string"
+					},
+					"object_type": {
+						"type": "string"
+					},
+					"payload": {
+						"additionalProperties": false,
+						"properties": {
+							"amount": {
+								"exclusiveMinimum": 0,
+								"maximum": 9007199254740991,
+								"type": "integer"
+							},
+							"destination": {
+								"type": "string"
+							},
+							"destination_override": {
+								"type": "boolean"
+							}
+						},
+						"required": [
+							"amount",
+							"destination",
+							"destination_override"
 						],
 						"type": "object"
 					},
@@ -76676,6 +78046,15 @@
 								"null"
 							]
 						},
+						"destination": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
+						"destination_override": {
+							"type": "boolean"
+						},
 						"failed_at": {
 							"anyOf": [
 								{
@@ -76799,6 +78178,12 @@
 							],
 							"type": "string"
 						},
+						"network": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
 						"object": {
 							"const": "refund",
 							"type": "string"
@@ -76817,6 +78202,12 @@
 								{
 									"type": "null"
 								}
+							]
+						},
+						"provider_receipt": {
+							"type": [
+								"string",
+								"null"
 							]
 						},
 						"provider_reference": {
@@ -76886,6 +78277,33 @@
 								}
 							]
 						},
+						"review_reason": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
+						"review_required_at": {
+							"anyOf": [
+								{
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"sent_from": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
+						"source_override": {
+							"type": "boolean"
+						},
 						"status": {
 							"enum": [
 								"PENDING",
@@ -76923,6 +78341,24 @@
 							"anyOf": [
 								{
 									"pattern": "^txn_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"transfer_status": {
+							"anyOf": [
+								{
+									"enum": [
+										"awaiting_approval",
+										"awaiting_transfer",
+										"checking",
+										"verified",
+										"rejected",
+										"missing"
+									],
 									"type": "string"
 								},
 								{
@@ -76968,7 +78404,16 @@
 						"failed_at",
 						"canceled_at",
 						"created_at",
-						"updated_at"
+						"updated_at",
+						"transfer_status",
+						"network",
+						"provider_receipt",
+						"destination",
+						"destination_override",
+						"source_override",
+						"sent_from",
+						"review_required_at",
+						"review_reason"
 					],
 					"type": "object"
 				},
@@ -77067,6 +78512,15 @@
 					"string",
 					"null"
 				]
+			},
+			"destination": {
+				"type": [
+					"string",
+					"null"
+				]
+			},
+			"destination_override": {
+				"type": "boolean"
 			},
 			"failed_at": {
 				"anyOf": [
@@ -77191,6 +78645,12 @@
 				],
 				"type": "string"
 			},
+			"network": {
+				"type": [
+					"string",
+					"null"
+				]
+			},
 			"object": {
 				"const": "refund",
 				"type": "string"
@@ -77209,6 +78669,12 @@
 					{
 						"type": "null"
 					}
+				]
+			},
+			"provider_receipt": {
+				"type": [
+					"string",
+					"null"
 				]
 			},
 			"provider_reference": {
@@ -77278,6 +78744,33 @@
 					}
 				]
 			},
+			"review_reason": {
+				"type": [
+					"string",
+					"null"
+				]
+			},
+			"review_required_at": {
+				"anyOf": [
+					{
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					{
+						"type": "null"
+					}
+				]
+			},
+			"sent_from": {
+				"type": [
+					"string",
+					"null"
+				]
+			},
+			"source_override": {
+				"type": "boolean"
+			},
 			"status": {
 				"enum": [
 					"PENDING",
@@ -77315,6 +78808,24 @@
 				"anyOf": [
 					{
 						"pattern": "^txn_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+						"type": "string"
+					},
+					{
+						"type": "null"
+					}
+				]
+			},
+			"transfer_status": {
+				"anyOf": [
+					{
+						"enum": [
+							"awaiting_approval",
+							"awaiting_transfer",
+							"checking",
+							"verified",
+							"rejected",
+							"missing"
+						],
 						"type": "string"
 					},
 					{
@@ -77360,7 +78871,16 @@
 			"failed_at",
 			"canceled_at",
 			"created_at",
-			"updated_at"
+			"updated_at",
+			"transfer_status",
+			"network",
+			"provider_receipt",
+			"destination",
+			"destination_override",
+			"source_override",
+			"sent_from",
+			"review_required_at",
+			"review_reason"
 		],
 		"type": "object"
 	},

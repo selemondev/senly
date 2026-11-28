@@ -754,6 +754,7 @@ export {
 	type RefundCreateRequest,
 	type RefundListRequest,
 	type RefundListResponse,
+	type RefundProcessRequest,
 	type RefundResponse,
 	type RefundRetrieveRequest,
 	refundCancelRequestSchema,

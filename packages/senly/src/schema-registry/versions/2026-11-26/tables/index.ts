@@ -5,6 +5,7 @@ import { paymentAttemptSchema } from "./payment-attempts";
 import { paymentReceiptSchema } from "./payment-receipts";
 import { providerNetworkHealthSchema } from "./provider-network-health";
 import { refundPartySchema } from "./refund-parties";
+import { refundSchema } from "./refunds";
 import { vatBadDebtReliefSchema } from "./vat-bad-debt-reliefs";
 
 export { eventObjectSequenceSchema } from "./event-object-sequences";
@@ -14,6 +15,7 @@ export { paymentAttemptSchema } from "./payment-attempts";
 export { paymentReceiptSchema } from "./payment-receipts";
 export { providerNetworkHealthSchema } from "./provider-network-health";
 export { refundPartySchema } from "./refund-parties";
+export { refundSchema } from "./refunds";
 export { vatBadDebtReliefSchema } from "./vat-bad-debt-reliefs";
 
 export const tables_2026_11_26 = {
@@ -24,5 +26,6 @@ export const tables_2026_11_26 = {
 	paymentReceiptSchema,
 	providerNetworkHealthSchema,
 	refundPartySchema,
+	refundSchema,
 	vatBadDebtReliefSchema,
 } as const;

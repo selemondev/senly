@@ -80,21 +80,9 @@ export const createRefundsMethods = (
 	};
 
 	return {
-		createRefund: async (refund: {
-			payment_intent_id: string;
-			customer_id: string;
-			amount: number;
-			currency: Currency;
-			reason?: RefundReason;
-			provider: string;
-			reference?: string;
-			description?: string;
-			idempotency_key?: string;
-			metadata?: Metadata;
-			from_balance?: boolean;
-			external_reversal?: { provider_reference: string; reversed_at: Date };
-			resolution_correction?: { succeeded_at: Date };
-		}) => {
+		createRefund: async (
+			refund: Parameters<InternalAdapter["createRefund"]>[0],
+		) => {
 			const {
 				currency,
 				provider,
@@ -102,6 +90,7 @@ export const createRefundsMethods = (
 				external_reversal,
 				resolution_correction,
 				reference,
+				recorded,
 				...rest
 			} = refund;
 			const timestamps = createTimestampPair();
@@ -139,6 +128,7 @@ export const createRefundsMethods = (
 								sent_at: null,
 							}),
 				provider,
+				...recorded,
 				metadata: refund.metadata ?? {},
 				...timestamps,
 			});
@@ -252,6 +242,7 @@ export const createRefundsMethods = (
 					{ field: "status", value: RefundStatus.PROCESSING },
 					{ field: "updated_at", value: before, operator: "lte" },
 					{ field: "test_clock_id", value: null },
+					{ field: "transfer_status", value: null },
 				],
 				{
 					limit,
@@ -300,18 +291,7 @@ export const createRefundsMethods = (
 		updateRefundStatusIfCurrent: async (
 			refundId: string,
 			currentStatuses: RefundStatus[],
-			data: {
-				status: RefundStatus;
-				reference?: string | null;
-				provider_reference?: string | null;
-				send_status?: ProviderRequestStatus;
-				sent_at?: Date | null;
-				provider_metadata?: Record<string, unknown>;
-				last_error?: PaymentError | null;
-				succeeded_at?: Date | null;
-				failed_at?: Date | null;
-				canceled_at?: Date | null;
-			},
+			data: Parameters<InternalAdapter["updateRefundStatusIfCurrent"]>[2],
 		) => {
 			const result = await update(
 				"refunds",

@@ -572,6 +572,15 @@ export const refundResponse = (
 	updated_at: toUnix(result.updated_at),
 	mode: objectMode(result.test_clock_id, runningMode),
 	test_clock_id: testClockRef(result.test_clock_id),
+	transfer_status: result.transfer_status ?? null,
+	network: result.network ?? null,
+	provider_receipt: result.provider_receipt ?? null,
+	destination: result.destination ?? null,
+	destination_override: result.destination_override ?? false,
+	source_override: result.source_override ?? false,
+	sent_from: result.sent_from ?? null,
+	review_required_at: toUnix(result.review_required_at),
+	review_reason: result.review_reason ?? null,
 });
 
 export const transactionResponse = (result: DbTransaction) => ({

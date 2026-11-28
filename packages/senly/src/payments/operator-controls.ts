@@ -9,6 +9,7 @@ import type { CustomerBalanceApplication } from "@/core/customer-balance";
 import { toUnix } from "@/core/db/utils";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { validateOperatorActor } from "@/core/payments/operator-actor";
+import { approveRefundTransfer } from "@/core/payments/recorded-refund";
 import {
 	resolvePaymentReceipt,
 	resolveReceiptClockId,
@@ -107,7 +108,9 @@ export const toOperatorApprovalResponse = (
 	object: "operator_approval",
 	...(record.action === "payment_intent.external_reversal"
 		? { action: record.action, payload: record.payload }
-		: { action: record.action, payload: record.payload }),
+		: record.action === "payment_receipt.resolve"
+			? { action: record.action, payload: record.payload }
+			: { action: record.action, payload: record.payload }),
 	object_type: record.object_type,
 	object_id: record.object_id,
 	reasons: [...record.reasons],
@@ -360,6 +363,40 @@ const executeReceiptResolution = async (
 	};
 };
 
+const executeRefundTransfer = async (
+	context: OperatorExecutionContext,
+	approval: ApprovalOf<"refund.transfer">,
+	approver: string,
+	approvalKind: OperatorApprovalKind,
+	writer: OperatorWriter,
+): Promise<ExecutedOperatorAction> => {
+	const refund = await approveRefundTransfer(context, approval.object_id);
+	await context.internalAdapter.createAuditLog({
+		action: AuditAction.UPDATE,
+		actor_type: AuditActor.API,
+		actor_id: approver,
+		object_type: "refund",
+		object_id: refund.id,
+		changes: {
+			before: { transfer_status: "awaiting_approval" },
+			after: { transfer_status: refund.transfer_status },
+		},
+		api_version: writer.apiVersion,
+		ip_address: writer.ipAddress,
+		user_agent: writer.userAgent,
+		metadata: auditMetadata(writer, {
+			operator_approval_id: approval.id,
+			approval_kind: approvalKind,
+			requested_by: approval.requested_by,
+		}),
+	});
+	return {
+		result: { object: "refund", id: refund.id },
+		events: [],
+		applications: [],
+	};
+};
+
 const executeOperatorAction = (
 	context: OperatorExecutionContext,
 	approval: OperatorApprovalRecord,
@@ -378,6 +415,14 @@ const executeOperatorAction = (
 			);
 		case "payment_receipt.resolve":
 			return executeReceiptResolution(context, approval, writer);
+		case "refund.transfer":
+			return executeRefundTransfer(
+				context,
+				approval,
+				approver,
+				approvalKind,
+				writer,
+			);
 	}
 };
 
@@ -514,6 +559,58 @@ export const approveOperatorApproval = async (
 		},
 		{ requireTransaction: true },
 	);
+};
+
+export const REFUND_CANCELED_DECIDER = "senly:refund_canceled";
+
+export const withdrawRefundTransferApprovals = async (
+	internalAdapter: InternalAdapter,
+	refundId: string,
+	writer: OperatorWriter,
+): Promise<EventResponse[]> => {
+	const pending = await internalAdapter.listOperatorApprovals(
+		100,
+		undefined,
+		undefined,
+		{ status: "pending", object_type: "refund", object_id: refundId },
+	);
+	const events: EventResponse[] = [];
+	for (const listed of pending.data) {
+		if (listed.action !== "refund.transfer") continue;
+		const locked = await internalAdapter.lockOperatorApproval(listed.id);
+		if (locked?.status !== "pending") continue;
+		const approval = await storeDecision(internalAdapter, locked.id, {
+			status: "canceled",
+			approval_kind: null,
+			decided_by: REFUND_CANCELED_DECIDER,
+			decided_at: realClock.now(),
+			result: null,
+		});
+		events.push(
+			await recordApprovalEvent(
+				internalAdapter,
+				writer,
+				EventsEnum.OPERATOR_APPROVAL_CANCELED,
+				approval,
+			),
+		);
+		await internalAdapter.createAuditLog({
+			action: AuditAction.CANCEL,
+			actor_type: AuditActor.API,
+			actor_id: REFUND_CANCELED_DECIDER,
+			object_type: "operator_approval",
+			object_id: approval.id,
+			changes: {
+				before: { status: "pending" },
+				after: { status: "canceled", decided_by: REFUND_CANCELED_DECIDER },
+			},
+			api_version: writer.apiVersion,
+			ip_address: writer.ipAddress,
+			user_agent: writer.userAgent,
+			metadata: auditMetadata(writer, { refund_id: refundId }),
+		});
+	}
+	return events;
 };
 
 export const cancelOperatorApproval = async (

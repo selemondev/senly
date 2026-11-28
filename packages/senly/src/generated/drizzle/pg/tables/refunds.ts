@@ -19,7 +19,12 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { providerRequestStatus, refundReason, refundStatus } from "../enums";
+import {
+	providerRequestStatus,
+	refundReason,
+	refundStatus,
+	refundTransferStatus,
+} from "../enums";
 import { customerSchema } from "./customers";
 import { paymentIntentSchema } from "./invoices__payment-intents";
 import { testClockSchema } from "./test-clocks";
@@ -72,6 +77,21 @@ export const refundSchema: any = pgTable(
 			mode: "date",
 		}),
 		testClockId: uuid("test_clock_id"),
+		network: varchar("network", { length: 64 }),
+		providerReceipt: varchar("provider_receipt", { length: 255 }),
+		destination: varchar("destination", { length: 255 }),
+		destinationOverride: boolean("destination_override")
+			.notNull()
+			.default(false),
+		sourceOverride: boolean("source_override").notNull().default(false),
+		sentFrom: varchar("sent_from", { length: 255 }),
+		reviewRequiredAt: timestamp("review_required_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		reviewReason: varchar("review_reason", { length: 64 }),
+		transferStatus: refundTransferStatus("transfer_status"),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -127,6 +147,9 @@ export const refundSchema: any = pgTable(
 		uniqueIndex("refunds_in_flight_idx")
 			.on(table.paymentIntentId)
 			.where(sql.raw("\"status\" IN ('PENDING', 'PROCESSING')")),
+		uniqueIndex("refunds_provider_receipt_idx")
+			.on(table.provider, table.network, table.providerReceipt)
+			.where(sql.raw("\"status\" NOT IN ('FAILED', 'CANCELED')")),
 		check("refunds_amount_check", sql.raw('"amount" > 0')),
 		check(
 			"refunds_succeeded_at_check",
