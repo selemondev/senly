@@ -1564,6 +1564,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 				payer_type: "phone" | "address" | null;
 				payer_identifier: string | null;
 				next_action: NextActionBody | null;
+				exact_amount?: true | undefined;
 			};
 		},
 	): Promise<PaymentIntentResponse | null>;
@@ -2706,6 +2707,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		paymentId: string,
 		event: X402PaymentEvent,
 		patch?: X402PaymentPatch,
+		claim?: { claimed_until: Date },
+	): Promise<X402PaymentRecord | null>;
+	claimX402Payment(
+		paymentId: string,
+		claim: { now: Date; until: Date },
 	): Promise<X402PaymentRecord | null>;
 	updatePaymentAttemptStatusIfCurrent(
 		attempt_id: string,
