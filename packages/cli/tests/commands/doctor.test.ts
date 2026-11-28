@@ -249,6 +249,7 @@ const MPESA_CHECK = (
 	networkName: "M-PESA",
 	outcome,
 	code,
+	warnings: [],
 });
 
 const networkChecks =
@@ -1373,6 +1374,37 @@ describe("doctor", () => {
 				expect.objectContaining({
 					code: "network_check_inconclusive",
 					status: "warn",
+				}),
+			]);
+		});
+
+		it("warns with the codes a passed network check warned about, such as a contract-code mismatch", async () => {
+			Object.assign(process.env, PROVIDER_ENV);
+			await billing(`{}`);
+
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						resolveProjectPackage: () => true,
+						checkProviderNetworks: networkChecks([
+							{
+								...MPESA_CHECK("passed"),
+								warnings: ["STABLECOIN_CONTRACT_CODE_MISMATCH"],
+							},
+						]),
+					},
+				}),
+				"providerReport",
+			);
+
+			expect(check.status).toBe("warn");
+			expect(check.findings).toEqual([
+				expect.objectContaining({
+					code: "network_check_warning",
+					status: "warn",
+					message:
+						"M-PESA has check warnings: STABLECOIN_CONTRACT_CODE_MISMATCH.",
 				}),
 			]);
 		});

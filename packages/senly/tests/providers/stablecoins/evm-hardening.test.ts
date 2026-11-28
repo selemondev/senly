@@ -27,7 +27,11 @@ import {
 	SourcePool,
 	type ViemModule,
 } from "@/core/providers/stablecoins";
-import type { ViemPublicClient } from "@/core/providers/stablecoins/evm/viem-types";
+import { foldSourceChecks } from "@/core/providers/stablecoins/adapter";
+import type {
+	HexString,
+	ViemPublicClient,
+} from "@/core/providers/stablecoins/evm/viem-types";
 import type { EnvSnapshot } from "@/core/providers/types";
 import { handleReceiptVerify } from "@/core/queue/workers/neutral-payment-jobs";
 import type {
@@ -1033,5 +1037,188 @@ describe("multi-source verification, check degradation, rate-limit caps, and EVM
 		}
 		expect(r2.status).toBe("fulfilled");
 		expect(seenSignals.length).toBe(1);
+	});
+});
+
+describe("EVM doctor checks for contract code across networks and the scan log range", () => {
+	const ARBITRUM_USDC = "0xaf88d065e77c8cc2239327c5edb3a432268e5831";
+	const HEAD = 10_000n;
+
+	const chainClient = (input: {
+		chainId: number;
+		code: (address: string) => HexString | undefined;
+		getLogs?: ViemPublicClient["getLogs"];
+	}): ViemPublicClient => ({
+		getChainId: async () => input.chainId,
+		getBlock: async (args) => ({
+			number: "blockNumber" in args ? args.blockNumber : HEAD,
+			hash: BLOCK_HASH_1,
+			timestamp: 1_700_000_000n,
+		}),
+		getLogs: input.getLogs ?? (async () => []),
+		getTransactionReceipt: async () => {
+			throw new Error("not used by check");
+		},
+		getCode: async ({ address }) => input.code(address.toLowerCase()),
+	});
+
+	const twoNetworkFamily = (
+		base: ViemPublicClient,
+		arbitrum: ViemPublicClient,
+	): ChainFamily => {
+		const clients = [base, arbitrum];
+		return createEvmFamily({
+			viem: {
+				createPublicClient: () => clients.shift()!,
+				http: () => ({}),
+				parseAbiItem: () => ({ type: "event", name: "Transfer" }),
+				decodeEventLog: () => ({ eventName: "Transfer", args: {} }),
+			},
+			now: () => new Date(1_700_000_020_000),
+			networks: [
+				{
+					id: "base",
+					chainId: 8453,
+					rpcUrls: ["https://rpc.acme-base.internal/v1"],
+					receivingAccount: RECEIVING_LOWER,
+					assets: [
+						{
+							id: baseUsdc().id,
+							canonicalAddress: baseUsdc().canonicalAddress,
+						},
+					],
+				},
+				{
+					id: "arbitrum",
+					chainId: 42161,
+					rpcUrls: ["https://rpc.acme-arbitrum.internal/v1"],
+					receivingAccount: RECEIVING_LOWER,
+					assets: [{ id: "arbitrum-usdc", canonicalAddress: ARBITRUM_USDC }],
+				},
+			],
+		});
+	};
+
+	const codeMatch = async (receiverCodeOnArbitrum: HexString) => {
+		const family = twoNetworkFamily(
+			chainClient({
+				chainId: 8453,
+				code: (address) => (address === RECEIVING_LOWER ? "0x" : "0x6000"),
+			}),
+			chainClient({
+				chainId: 42161,
+				code: (address) =>
+					address === RECEIVING_LOWER ? receiverCodeOnArbitrum : "0x6000",
+			}),
+		);
+		const results = await family.check(
+			{ network: "base", source: 0, doctor: true },
+			new AbortController().signal,
+		);
+		return results.filter((result) => result.id.includes("_code_match_"));
+	};
+
+	it("warns when an address configured on two EVM networks holds different contract code", async () => {
+		expect(await codeMatch("0x6080604052")).toEqual([
+			{
+				id: `source_0_code_match_${RECEIVING_LOWER}`,
+				status: "warn",
+				code: "STABLECOIN_CONTRACT_CODE_MISMATCH",
+			},
+		]);
+	});
+
+	it("passes when the shared address holds the same code on every network, and skips addresses only one network uses", async () => {
+		expect(await codeMatch("0x")).toEqual([
+			{
+				id: `source_0_code_match_${RECEIVING_LOWER}`,
+				status: "pass",
+				code: null,
+			},
+		]);
+	});
+
+	it("reports a failed log query over the scan chunk size as inconclusive, not passed or failed", async () => {
+		const ranges: Array<{ fromBlock: bigint; toBlock: bigint }> = [];
+		let rangeRefused = true;
+		const family = twoNetworkFamily(
+			chainClient({
+				chainId: 8453,
+				code: () => "0x6000",
+				getLogs: async ({ fromBlock, toBlock }) => {
+					ranges.push({ fromBlock, toBlock });
+					if (rangeRefused) {
+						throw new Error("query exceeds max block range 1000");
+					}
+					return [];
+				},
+			}),
+			chainClient({ chainId: 42161, code: () => "0x6000" }),
+		);
+		const check = async (doctor = true) => {
+			const results = await family.check(
+				{ network: "base", source: 0, doctor },
+				new AbortController().signal,
+			);
+			return {
+				logRange: results.find((result) => result.id === "source_0_log_range"),
+				folded: foldSourceChecks([{ source: 0, ok: true, results }]),
+			};
+		};
+
+		const health = await check(false);
+		expect(ranges).toEqual([]);
+		expect(health.logRange).toBeUndefined();
+		expect(health.folded.outcome).toBe("passed");
+
+		const refused = await check();
+		expect(ranges[0]).toEqual({ fromBlock: HEAD - 1_999n, toBlock: HEAD });
+		expect(refused.logRange).toEqual({
+			id: "source_0_log_range",
+			status: "inconclusive",
+			code: "STABLECOIN_LOG_RANGE_UNANSWERED",
+		});
+		expect(refused.folded).toMatchObject({
+			outcome: "inconclusive",
+			code: "STABLECOIN_LOG_RANGE_UNANSWERED",
+		});
+
+		rangeRefused = false;
+		const answered = await check();
+		expect(answered.logRange).toEqual({
+			id: "source_0_log_range",
+			status: "pass",
+			code: null,
+		});
+		expect(answered.folded.outcome).toBe("passed");
+	});
+
+	it("keeps a network's health check off other networks' RPCs, so a hanging one cannot stall it", async () => {
+		let arbitrumCalls = 0;
+		const hanging = chainClient({ chainId: 42161, code: () => "0x" });
+		const family = twoNetworkFamily(
+			chainClient({
+				chainId: 8453,
+				code: (address) => (address === RECEIVING_LOWER ? "0x" : "0x6000"),
+			}),
+			{
+				...hanging,
+				getCode: async () => {
+					arbitrumCalls += 1;
+					return new Promise<HexString | undefined>(() => {});
+				},
+			},
+		);
+		const results = await family.check(
+			{ network: "base", source: 0 },
+			new AbortController().signal,
+		);
+		expect(arbitrumCalls).toBe(0);
+		expect(results.some((result) => result.id.includes("_code_match_"))).toBe(
+			false,
+		);
+		expect(foldSourceChecks([{ source: 0, ok: true, results }]).outcome).toBe(
+			"passed",
+		);
 	});
 });
