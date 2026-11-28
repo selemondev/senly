@@ -44,6 +44,7 @@ import {
 	type PaymentAttemptNextAction,
 	type PaymentAttemptResponse,
 	paymentAttemptNextActionSchema,
+	refundScreeningResultSchema,
 	type PriceResponse,
 	type SubscriptionSeatResponse,
 } from "@/core/schemas";
@@ -581,6 +582,9 @@ export const refundResponse = (
 	sent_from: result.sent_from ?? null,
 	review_required_at: toUnix(result.review_required_at),
 	review_reason: result.review_reason ?? null,
+	screening_result:
+		refundScreeningResultSchema.safeParse(result.screening_result).data ?? null,
+	screened_at: toUnix(result.screened_at),
 });
 
 export const transactionResponse = (result: DbTransaction) => ({

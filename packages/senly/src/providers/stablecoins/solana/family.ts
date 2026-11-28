@@ -18,6 +18,7 @@ import {
 	canonicalSolanaAddress,
 	canonicalSolanaTransaction,
 	isSolanaSignature,
+	solanaDestinationProblem,
 	solanaReference,
 	solanaSimulatedAccount,
 } from "./address";
@@ -532,6 +533,8 @@ export const createSolanaFamily = (input: SolanaFamilyInput): ChainFamily => {
 				sources: config.rpcUrls.length,
 			})),
 		canonicalAddress: (_network, value) => canonicalSolanaAddress(value),
+		addressBody: (_network, canonical) => canonical,
+		destinationProblem: (_network, value) => solanaDestinationProblem(value),
 		canonicalTransaction: (_network, value) =>
 			canonicalSolanaTransaction(value),
 		simulatedAccount: solanaSimulatedAccount,

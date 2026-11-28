@@ -132,6 +132,8 @@ export const operatorApprovalOpenApiSchema: BetterCallOpenAPISchema = {
 					"transfer_predates_attempt",
 					"destination_override",
 					"high_value",
+					"screening_review",
+					"screening_unavailable",
 				],
 			},
 		},

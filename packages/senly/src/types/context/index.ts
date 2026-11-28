@@ -189,6 +189,7 @@ import type {
 	ProviderCallbackResponse,
 	RefundListResponse,
 	RefundResponse as PublicRefundResponse,
+	RefundScreeningResult,
 	SubscriptionCancelRequest,
 	SubscriptionCancelResponse,
 	SubscriptionCreateRequest,
@@ -1575,6 +1576,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			destination: string;
 			destination_override: boolean;
 			transfer_status: RefundTransferState;
+			screening_result: RefundScreeningResult | null;
+			screened_at: Date | null;
 		};
 	}): Promise<RefundResponse>;
 	findRefundSendState(refund_id: string): Promise<{

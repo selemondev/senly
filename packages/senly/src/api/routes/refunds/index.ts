@@ -87,6 +87,10 @@ import {
 } from "@/core/payments/recorded-refund";
 import { returnRefundBalance } from "@/core/payments/refund-balance";
 import {
+	checkRefundDestination,
+	screenRefundDestination,
+} from "@/core/payments/refund-destination";
+import {
 	failUnsentRefund,
 	findRefundsFlaggedAgainst,
 	isReversalClaimedByAnotherRefund,
@@ -325,6 +329,18 @@ export const refundResponseOpenApiSchema = {
 		},
 		review_required_at: { type: "integer", nullable: true },
 		review_reason: { type: "string", nullable: true },
+		screening_result: {
+			type: "string",
+			nullable: true,
+			enum: ["clear", "review", "unavailable"],
+			description:
+				"The screenTransfer verdict on the destination: clear, review, or unavailable when the hook threw or did not answer within 5 seconds; null when no screenTransfer hook is configured or the provider sends the refund",
+		},
+		screened_at: {
+			type: "integer",
+			nullable: true,
+			description: "When the destination was screened, as a Unix timestamp",
+		},
 		reporting: { $ref: "#/components/schemas/ReportingValue", nullable: true },
 	},
 };
@@ -358,11 +374,19 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						"On a network whose refunds are recorded, such as a stablecoin " +
 						"network, the merchant sends the refund: actor, reason and " +
 						"destination are required, and the refund starts with " +
-						"transfer_status awaiting_transfer. A refund at or above the " +
-						"asset's high_value_from, or with destination_override, answers " +
-						"202 with transfer_status awaiting_approval and a pending " +
-						"refund.transfer operator approval; it holds the refundable amount " +
-						"and the in-flight slot while it waits.",
+						"transfer_status awaiting_transfer. A destination other than " +
+						"the address that paid needs destination_override. A malformed " +
+						"address, an address without a valid checksum, the zero address, " +
+						"a token contract, the server's receiving account, or an address " +
+						"that differs from the payer's but shares the first 4 and last 4 " +
+						"characters after the network's prefix is refused. When " +
+						"screenTransfer is configured it screens the destination; a review " +
+						"verdict, a throw or no answer within 5 seconds holds the refund. " +
+						"A refund at or above the asset's high_value_from, with " +
+						"destination_override, or held by screening answers 202 with " +
+						"transfer_status awaiting_approval and a pending refund.transfer " +
+						"operator approval; it holds the refundable amount and the " +
+						"in-flight slot while it waits.",
 					parameters: [idempotencyKeyParameter(true)],
 					responses: {
 						"201": {
@@ -382,7 +406,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request or Idempotency-Key, the payment intent has not succeeded, a partial M-PESA amount is not in whole shillings, or a recorded refund has no valid actor, reason or destination",
+								"Invalid request or Idempotency-Key, the payment intent has not succeeded, a partial M-PESA amount is not in whole shillings, a recorded refund has no valid actor, reason or destination, the destination is refused, or a destination other than the paying address has no destination_override",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -396,8 +420,30 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											"OPERATOR_ACTOR_INVALID",
 											"REFUND_AMOUNT_OFF_STEP",
 											"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
+											"REFUND_DESTINATION_REFUSED",
+											"REFUND_DESTINATION_OVERRIDE_REQUIRED",
 										],
-										{ includeParam: true },
+										{
+											includeParam: true,
+											context: {
+												type: "object",
+												properties: {
+													reason: {
+														type: "string",
+														enum: [
+															"invalid",
+															"checksum",
+															"zero_address",
+															"token_contract",
+															"receiving_account",
+															"look_alike",
+														],
+														description:
+															"Why REFUND_DESTINATION_REFUSED refused the destination",
+													},
+												},
+											},
+										},
 									),
 								},
 							},
@@ -600,6 +646,14 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						if (unconfirmed) {
 							await refuseUnconfirmedReversal(ctx.context, unconfirmed);
 						}
+						const target =
+							recorded === null
+								? null
+								: await checkRefundDestination(ctx.context, {
+										intent,
+										destination: recorded.destination,
+										destinationOverride: recorded.destinationOverride,
+									});
 
 						const idempotency = await claimIdempotencyRecord(ctx.context, {
 							scope: idempotencyScope,
@@ -617,6 +671,19 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						}
 						acquiredIdempotencyRecordId = idempotency.recordId;
 						acquiredIdempotencyLockToken = idempotency.lockToken;
+
+						const screening =
+							target === null
+								? null
+								: await screenRefundDestination(
+										ctx.context.options.screenTransfer,
+										{
+											network: target.network,
+											assetId: target.assetId,
+											address: target.address,
+											paymentIntentId: intent.id,
+										},
+									);
 
 						const fromBalance = isBalanceFundingIntent(intent);
 						const { result, event } = await atomicStateChange(
@@ -709,6 +776,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											? []
 											: operatorApprovalReasons({
 													destinationOverride: recorded.destinationOverride,
+													screening: screening?.result ?? null,
 													...(await reversalAssetAmount(
 														ctx.context.internalAdapter,
 														ctx.context.paymentRegistry,
@@ -741,6 +809,8 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 																approvalReasons.length > 0
 																	? "awaiting_approval"
 																	: "awaiting_transfer",
+															screening_result: screening?.result ?? null,
+															screened_at: screening?.screenedAt ?? null,
 														},
 										},
 									);

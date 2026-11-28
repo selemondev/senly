@@ -282,8 +282,8 @@ describe.skipIf(skip !== null)(
 				asset_amount: BigInt(amount) * 10_000n,
 			});
 			await kit.pool.query(
-				"update payment_attempts set status = 'SUCCEEDED' where id = $1",
-				[stripPrefix(attempt.id)],
+				"update payment_attempts set status = 'SUCCEEDED', payer_type = 'address', payer_identifier = $2 where id = $1",
+				[stripPrefix(attempt.id), DESTINATION.toLowerCase()],
 			);
 			const paidHash = txHash();
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
