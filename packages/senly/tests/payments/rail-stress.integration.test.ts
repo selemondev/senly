@@ -32,6 +32,10 @@ import {
 	readAttemptRound,
 } from "@/core/payments/attempts/attempt-rounds";
 import {
+	AWAITING_RECEIPT_SINCE,
+	sumRefundAmountHeld,
+} from "@/core/payments/refund-reversal-claim";
+import {
 	stkAccountReference,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
@@ -2811,20 +2815,49 @@ describe.skipIf(skip !== null)(
 			).toBeUndefined();
 		});
 
-		test("a refund whose receipt never appears within 48 hours fails with a clear reason", async () => {
+		test("a refund whose receipt never appears within 48 hours fails with a clear reason and frees its amount", async () => {
 			const customer = await seedCustomer();
 			const invoice = await seedOpenInvoice(customer.id, 1_000);
 			const stk = await seedStkIntent(customer, invoice.id, 1_000);
 			await settleByStatusQuery(stk);
-			await kit.pool.query(
-				`alter table payment_intents disable trigger senly_guard_payment_intents_update;
-				 update payment_intents set completed_at = now() - interval '49 hours' where id = '${stk.id}';
-				 alter table payment_intents enable always trigger senly_guard_payment_intents_update;`,
-			);
 			const refundId = await startRefund(stk.id, customer.id, 1_000);
 			const reverse = stubReverse();
 
-			await initiateRefund(refundId);
+			expect(await sendRefund(refundId, reverse)).toMatchObject({
+				status: "awaiting_receipt",
+			});
+			const waiting = await refundRow(refundId);
+			expect(waiting.status).toBe(RefundStatus.PROCESSING);
+			expect(waiting.provider_metadata?.[AWAITING_RECEIPT_SINCE]).toEqual(
+				expect.any(Number),
+			);
+			await kit.pool.query(
+				"update refunds set provider_metadata = $2 where id = $1",
+				[
+					stripPrefix(refundId),
+					{
+						...waiting.provider_metadata,
+						[AWAITING_RECEIPT_SINCE]: Date.now() - 47 * 60 * 60_000,
+					},
+				],
+			);
+			expect(await sendRefund(refundId, reverse)).toMatchObject({
+				status: "awaiting_receipt",
+			});
+			await kit.pool.query(
+				"update refunds set provider_metadata = $2 where id = $1",
+				[
+					stripPrefix(refundId),
+					{
+						...waiting.provider_metadata,
+						[AWAITING_RECEIPT_SINCE]: Date.now() - 49 * 60 * 60_000,
+					},
+				],
+			);
+
+			expect(await sendRefund(refundId, reverse)).toMatchObject({
+				status: "receipt_not_found",
+			});
 
 			expect(reverse).not.toHaveBeenCalled();
 			const failed = await refundRow(refundId);
@@ -2835,6 +2868,54 @@ describe.skipIf(skip !== null)(
 					"Senly did not find the M-PESA receipt for this payment within 48 hours.",
 				provider_code: null,
 			});
+			expect(await sumRefundAmountHeld(kit.internalAdapter, stk.id)).toBe(0);
+		});
+
+		test("a receipt stored after the 48-hour refund lookup but before the refund lock keeps the refund processing", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 1_100);
+			const stk = await seedStkIntent(customer, invoice.id, 1_100);
+			await settleByStatusQuery(stk);
+			const refundId = await startRefund(stk.id, customer.id, 1_100);
+			const reverse = stubReverse();
+			await sendRefund(refundId, reverse);
+			const waiting = await refundRow(refundId);
+			await kit.pool.query(
+				"update refunds set provider_metadata = $2 where id = $1",
+				[
+					stripPrefix(refundId),
+					{
+						...waiting.provider_metadata,
+						[AWAITING_RECEIPT_SINCE]: Date.now() - 49 * 60 * 60_000,
+					},
+				],
+			);
+			const lookup =
+				kit.internalAdapter.findSettledReceiptForPaymentIntent!.bind(
+					kit.internalAdapter,
+				);
+			const spy = vi
+				.spyOn(kit.internalAdapter, "findSettledReceiptForPaymentIntent")
+				.mockImplementationOnce(async (paymentIntentId) => {
+					const before = await lookup(paymentIntentId);
+					await recordPulled({
+						transId: "QKLATE0048",
+						billRef: stkAccountReference({ id: stk.id }),
+						amountMinor: 1_100,
+						msisdn: stkPhone.get(stk.checkoutRequestId) ?? "",
+					});
+					return before;
+				});
+			const outcome = await sendRefund(refundId, reverse).finally(() =>
+				spy.mockRestore(),
+			);
+
+			expect(outcome).toMatchObject({ status: "awaiting_receipt" });
+			expect(await receiptHolder("QKLATE0048")).toBe(stk.id);
+			expect(reverse).not.toHaveBeenCalled();
+			const kept = await refundRow(refundId);
+			expect(kept.status).toBe(RefundStatus.PROCESSING);
+			expect(kept.last_error).toBeNull();
 		});
 
 		test("of two equally good pulled receipts the first to arrive is claimed; the refund reverses it and the second stays unmatched", async () => {

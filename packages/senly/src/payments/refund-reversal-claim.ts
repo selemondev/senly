@@ -420,6 +420,27 @@ export const isAwaitingReceipt = (refund: RefundResponse) =>
 export const isRefundUnsent = (refund: RefundResponse) =>
 	reversalSendState(refund) === "unsent";
 
+export const AWAITING_RECEIPT_SINCE = "awaiting_receipt_since_ms";
+
+const RECEIPT_WAIT_LIMIT_MS = 48 * 60 * 60_000;
+
+const awaitingReceiptSinceSchema = z.object({
+	[AWAITING_RECEIPT_SINCE]: z.number().int().optional().catch(undefined),
+});
+
+export const awaitingReceiptSince = (refund: { provider_metadata: unknown }) =>
+	awaitingReceiptSinceSchema.safeParse(refund.provider_metadata ?? {}).data?.[
+		AWAITING_RECEIPT_SINCE
+	];
+
+export const isReceiptWaitOver = (
+	refund: { provider_metadata: unknown },
+	at: Date,
+) => {
+	const since = awaitingReceiptSince(refund);
+	return since !== undefined && at.getTime() - since >= RECEIPT_WAIT_LIMIT_MS;
+};
+
 type RefundChange = Parameters<InternalAdapter["updateRefund"]>[1];
 
 export const changeReversalUnderLock = (
@@ -528,6 +549,7 @@ const ATTEMPT_STATE_KEYS = new Set([
 	REVERSAL_REQUESTED_AT,
 	REVERSAL_FAILURE_CONFIRMED_AT,
 	"awaiting_receipt",
+	AWAITING_RECEIPT_SINCE,
 	"originator_conversation_id",
 	"conversation_id",
 	"reversal_ack",
