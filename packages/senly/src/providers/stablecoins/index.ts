@@ -97,6 +97,7 @@ export {
 	type StablecoinFamily,
 	type StablecoinRegistryAsset,
 	type StablecoinRegistryNetwork,
+	type TronRegistryNetwork,
 } from "./registry";
 export {
 	CIRCLE_USDC_ADDRESSES_SOURCE,
@@ -115,6 +116,7 @@ export {
 	type StablecoinTwinInput,
 	type StablecoinTwinTransfer,
 } from "./twin";
+export * from "./tron";
 
 const isViemModule = (value: LoadedPeerModule | null): value is ViemModule =>
 	value !== null &&
