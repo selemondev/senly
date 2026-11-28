@@ -35,7 +35,6 @@ export * from "./tables/discount-prices";
 export * from "./tables/discount-products";
 export * from "./tables/discount-redemptions";
 export * from "./tables/discounts";
-export * from "./tables/email-deliveries";
 export * from "./tables/entitlement-overrides";
 export * from "./tables/event-object-sequences";
 export * from "./tables/events";

@@ -31,7 +31,6 @@ const CORE_NAMESPACE_KEYS = new Set([
 	"webhooks",
 	"webhookDeliveries",
 	"providerCallbacks",
-	"emailDeliveries",
 	"events",
 	"logs",
 	"meters",

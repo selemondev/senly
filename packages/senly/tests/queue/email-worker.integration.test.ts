@@ -59,7 +59,6 @@ describe.skipIf(redisUnavailableReason() !== null)(
 		let workers: WorkerInstances;
 		let send: (params: Readonly<SendParams>) => Promise<void>;
 		const sent: Readonly<SendParams>[] = [];
-		const createEmailDelivery = vi.fn().mockResolvedValue({});
 		const logged: LogDrainRecord[] = [];
 
 		const emailAdapter: EmailAdapter = {
@@ -117,9 +116,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 				connection: redis.connection,
 				prefix,
 				adapter: kit.adapter,
-				internalAdapter: Object.assign({} as InternalAdapter, {
-					createEmailDelivery,
-				}),
+				internalAdapter: {} as InternalAdapter,
 				darajaAdapter: createTestDarajaAdapter({}),
 				breakers: {} as ProviderCircuitBreakers,
 				queues,
@@ -142,7 +139,6 @@ describe.skipIf(redisUnavailableReason() !== null)(
 		beforeEach(() => {
 			sent.length = 0;
 			logged.length = 0;
-			createEmailDelivery.mockClear();
 			send = async () => undefined;
 		});
 
@@ -209,7 +205,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 			expect(sent).toHaveLength(1);
 		});
 
-		test("fails an unknown email type on its first attempt without sending or recording a delivery", async () => {
+		test("fails an unknown email type on its first attempt without sending", async () => {
 			const job = await queues.email?.add(
 				"email",
 				Object.assign({ ...INVOICE_PAID }, { type: "invoice.newer_type" }),
@@ -224,7 +220,6 @@ describe.skipIf(redisUnavailableReason() !== null)(
 			expect(failed?.attemptsMade).toBe(1);
 			expect(failed?.failedReason).toBe(message);
 			expect(sent).toHaveLength(0);
-			expect(createEmailDelivery).not.toHaveBeenCalled();
 			const lines = logged.filter((record) => {
 				const event = JSON.stringify(record.event);
 				return (
