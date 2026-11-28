@@ -90,6 +90,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const stores = {
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
+				paymentRegistry: undefined,
 			};
 			const round = await seedStkRound(stores, intentId);
 			await kit.internalAdapter.claimPaymentInitiationAttempt(intentId, round);

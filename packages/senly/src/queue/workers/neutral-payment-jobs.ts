@@ -327,7 +327,7 @@ const creditHeldReceiptToCustomerBalance = async (
 			}
 			const assetAmountRaw = String(lockedRow.asset_amount ?? "");
 			const fundingAttempt = await settleUnsolicitedAttempt(
-				{ adapter, internalAdapter },
+				{ adapter, internalAdapter, paymentRegistry: context.paymentRegistry },
 				transitioned,
 				lockedRow.provider_transaction_id,
 				publicReceiptId,

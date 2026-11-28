@@ -606,7 +606,7 @@ const chargeProrationInvoice = async (
 		? 0
 		: await promptDelayAfterPromptsInFlight(ctx, {
 				customer_id: paymentIntent.customer_id,
-				phone_number: intentPhone,
+				phone_number: paymentRoute.payer ?? intentPhone,
 			});
 	const { result, event } = await atomicStateChange(
 		ctx.context.adapter,

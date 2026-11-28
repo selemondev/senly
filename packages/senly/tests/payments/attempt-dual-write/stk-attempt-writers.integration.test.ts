@@ -149,7 +149,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				attempts: (await h.attemptsOf(id)).map(rowOf),
 			}).toEqual({
 				status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-				attempts: [{ ...prompt("FAILED", null), payer_identifier: PHONE }],
+				attempts: [prompt("FAILED", null)],
 			});
 		});
 
@@ -172,7 +172,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				attempts: [
 					{
 						...prompt("PENDING", null),
-						payer_identifier: PHONE,
 						raw: {
 							initiation_attempt: key,
 							merchant_request_id: "mr_ws_CO_HELD_1",
@@ -410,6 +409,41 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			expect((await h.attemptsOf(id)).map(rowOf)).toEqual([
 				prompt("SUPERSEDED", "ws_CO_ENDED_1"),
 			]);
+		});
+
+		test("an invoice paid through invoice pay and a confirm retried with another spelling of the phone store one payer, so the in-flight check by phone finds the invoice prompt", async () => {
+			const { invoiceId, methodId } = await h.openInvoice(PHONE);
+			await h.payOpenInvoice(invoiceId, methodId);
+			h.pushPlans.push({
+				kind: "accept",
+				checkoutRequestId: "ws_CO_INVOICE_1",
+			});
+			await h.runInitiations();
+			const invoiceIntentId = (await h.db.internal.findInvoiceById(invoiceId))
+				?.payment_intent_id;
+			if (!invoiceIntentId) throw new Error("invoice pay made no payment");
+
+			const retryId = await h.createIntent("0708374149");
+			await h.confirm(retryId);
+			const [retry] = await h.attemptsOf(retryId);
+			const inFlight = await h.db.internal.findLivePaymentIntentsInFlight(
+				(await h.intentOf(retryId)).customer_id,
+				retry?.payer_identifier ?? "",
+			);
+
+			expect({
+				invoicePayers: (await h.attemptsOf(invoiceIntentId)).map(
+					(attempt) => attempt.payer_identifier,
+				),
+				retryPayer: retry?.payer_identifier,
+				invoicePromptInFlight: inFlight.some(
+					(intent) => intent.id === invoiceIntentId,
+				),
+			}).toEqual({
+				invoicePayers: ["254708374149"],
+				retryPayer: "254708374149",
+				invoicePromptInFlight: true,
+			});
 		});
 	},
 );

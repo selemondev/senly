@@ -342,7 +342,11 @@ export const createPaymentIntentsMethods = (
 				if (hasAttemptPatch) {
 					const hydrated = await hydrateOne(updated);
 					await writeDirectAttemptState(
-						{ adapter, internalAdapter },
+						{
+							adapter,
+							internalAdapter,
+							paymentRegistry: ctx.options.paymentRegistry?.(),
+						},
 						attemptIntent(updated, hydrated),
 						{
 							provider_transaction_id,
@@ -412,7 +416,11 @@ export const createPaymentIntentsMethods = (
 				if (hasAttemptPatch) {
 					const hydrated = await hydrateOne(result);
 					await writeDirectAttemptState(
-						{ adapter, internalAdapter },
+						{
+							adapter,
+							internalAdapter,
+							paymentRegistry: ctx.options.paymentRegistry?.(),
+						},
 						attemptIntent(result, hydrated),
 						{ provider_metadata },
 					);
@@ -917,7 +925,11 @@ export const createPaymentIntentsMethods = (
 				if (hasAttemptPatch) {
 					const hydrated = await hydrateOne(result);
 					await writeDirectAttemptState(
-						{ adapter, internalAdapter },
+						{
+							adapter,
+							internalAdapter,
+							paymentRegistry: ctx.options.paymentRegistry?.(),
+						},
 						attemptIntent(result, hydrated),
 						{
 							provider_transaction_id,
@@ -958,7 +970,11 @@ export const createPaymentIntentsMethods = (
 				const data = change(current);
 				if (!data) return null;
 				await writeDirectAttemptState(
-					{ adapter, internalAdapter },
+					{
+						adapter,
+						internalAdapter,
+						paymentRegistry: ctx.options.paymentRegistry?.(),
+					},
 					attemptIntent(row, current),
 					{
 						provider_transaction_id: data.provider_transaction_id,

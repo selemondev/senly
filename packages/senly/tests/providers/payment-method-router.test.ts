@@ -507,6 +507,32 @@ describe("payment-method router", () => {
 				.simulated,
 		).toBe(true);
 	});
+
+	test("storedPayer writes a payer the way route does for a live, twin or retired owner and keeps one the owner does not take", () => {
+		const phone = { type: "phone" as const, value: `+${PHONE}` };
+		const stored = (registry: ProviderRegistry) =>
+			registry.router().storedPayer("mpesa", phone);
+		const live = new ProviderRegistry().register(mpesa).router();
+
+		expect({
+			live: stored(new ProviderRegistry().register(mpesa)),
+			twin: stored(new ProviderRegistry().registerTwin(mpesa)),
+			retired: stored(new ProviderRegistry().registerRetired(mpesa)),
+			unowned: stored(new ProviderRegistry()),
+			refused: live.storedPayer("mpesa", { type: "phone", value: "+1555" }),
+			otherType: live.storedPayer("mpesa", {
+				type: "address",
+				value: `+${PHONE}`,
+			}),
+		}).toEqual({
+			live: PHONE,
+			twin: PHONE,
+			retired: PHONE,
+			unowned: `+${PHONE}`,
+			refused: "+1555",
+			otherType: `+${PHONE}`,
+		});
+	});
 });
 
 describe("amount checks split by when the method is known", () => {

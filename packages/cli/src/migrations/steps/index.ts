@@ -29,6 +29,7 @@ import { recordedRefunds } from "./2026-11-26-10-recorded-refunds";
 import { refundTransferClock } from "./2026-11-26-11-refund-transfer-clock";
 import { refundScreening } from "./2026-11-26-12-refund-screening";
 import { receiptAttemptAssets } from "./2026-11-28-01-receipt-attempt-assets";
+import { attemptPayerPhones } from "./2026-11-28-02-attempt-payer-phones";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -59,4 +60,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	refundTransferClock,
 	refundScreening,
 	receiptAttemptAssets,
+	attemptPayerPhones,
 ];
