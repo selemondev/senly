@@ -71,12 +71,19 @@ export * from "./evm";
 export { SOLANA_CATALOG_PEERS } from "./catalog";
 export {
 	amountMatchKey,
+	authorizationMatchKey,
 	matchKeysForAttempt,
 	matchKeysForTransfer,
 	referenceMatchKey,
 	type AmountMatchKeyInput,
+	type AuthorizationMatchKeyInput,
 	type ReferenceMatchKeyInput,
 } from "./match-keys";
+export {
+	createX402Authorization,
+	X402_MAX_TIMEOUT_SECONDS,
+	x402NetworkOf,
+} from "./x402-authorization";
 export {
 	EVM_LOCAL_CHAIN_ID,
 	EVM_LOCAL_NETWORK_ID,

@@ -32,7 +32,12 @@ import {
 } from "./payment-method-router";
 import type { PaymentErrorAdapter } from "./provider-errors";
 
-export type FlowPort = "collect.send" | "collect.query" | "inbound" | "observe";
+export type FlowPort =
+	| "collect.send"
+	| "collect.query"
+	| "inbound"
+	| "observe"
+	| "authorization";
 
 export const FLOW_PORTS: Readonly<
 	Record<ProviderNetwork["flow"], readonly FlowPort[]>
@@ -69,6 +74,7 @@ export class ProviderRegistrationError extends SenlyError {
 interface ServedNetwork {
 	id: string;
 	flow: ProviderNetwork["flow"];
+	x402: boolean;
 }
 
 interface Served {
@@ -84,9 +90,14 @@ const served = (adapter: PaymentProviderAdapter): Served => {
 	if (adapter.collect?.query) ports.add("collect.query");
 	if (adapter.inbound) ports.add("inbound");
 	if (adapter.observe) ports.add("observe");
+	if (adapter.authorization) ports.add("authorization");
 	return {
 		id: adapter.id,
-		networks: adapter.describe().networks.map(({ id, flow }) => ({ id, flow })),
+		networks: adapter.describe().networks.map(({ id, flow, assets }) => ({
+			id,
+			flow,
+			x402: assets.some((asset) => asset.x402 === true),
+		})),
 		routes: Object.values(adapter.inbound?.routes ?? {}).map((route) => ({
 			...route,
 			currency: inboundRouteCurrency(adapter, route),
@@ -489,6 +500,13 @@ export class ProviderRegistry {
 						`network ${network.id} uses flow ${network.flow}, which needs the ${port} port.`,
 					);
 				}
+			}
+			if (network.x402 && !served.ports.has("authorization")) {
+				throw new ProviderRegistrationError(
+					"FLOW_PORT_MISSING",
+					served.id,
+					`network ${network.id} offers the X402 flow, which needs the authorization port.`,
+				);
 			}
 		}
 	}

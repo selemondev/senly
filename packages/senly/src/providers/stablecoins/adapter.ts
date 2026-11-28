@@ -34,6 +34,7 @@ import type {
 	StablecoinRegistryNetwork,
 } from "./registry";
 import { SourcePool, type SourcePoolOptions } from "./sources";
+import { createX402Authorization, x402NetworkOf } from "./x402-authorization";
 
 export interface ConfiguredStablecoinNetwork {
 	readonly network: StablecoinRegistryNetwork;
@@ -118,17 +119,21 @@ const RECEIPT_VERIFY_SCHEDULE_MS = [
 
 const toProviderAsset = (
 	asset: StablecoinRegistryAsset,
-): ProviderAsset & { reserveOffset?: boolean } => ({
-	id: asset.id,
-	symbol: asset.symbol,
-	decimals: asset.decimals,
-	unit: asset.unit,
-	step: asset.step,
-	min: asset.min,
-	max: asset.max_amount,
-	highValueFrom: asset.high_value_from,
-	reserveOffset: asset.reserveOffset,
-});
+): ProviderAsset & { reserveOffset?: boolean } => {
+	const described: ProviderAsset & { reserveOffset?: boolean } = {
+		id: asset.id,
+		symbol: asset.symbol,
+		decimals: asset.decimals,
+		unit: asset.unit,
+		step: asset.step,
+		min: asset.min,
+		max: asset.max_amount,
+		highValueFrom: asset.high_value_from,
+		reserveOffset: asset.reserveOffset,
+	};
+	if (asset.x402 !== undefined) described.x402 = true;
+	return described;
+};
 
 const toProviderNetwork = (
 	configured: ConfiguredStablecoinNetwork,
@@ -172,6 +177,7 @@ const transferSignature = (transfer: ObservedTransfer): string =>
 		transfer.blockRef.toString(),
 		transfer.blockId,
 		[...transfer.references].sort().join(","),
+		transfer.authorizationNonce ?? "",
 	].join("|");
 
 const transfersMatch = (
@@ -223,6 +229,8 @@ const toTransferFact = (
 			recipient: transfer.to,
 			amount: transfer.amount,
 			references: transfer.references,
+			payer: transfer.from,
+			authorizationNonce: transfer.authorizationNonce,
 		}),
 		occurredAt: transfer.blockTime,
 		trust: input.trust,
@@ -797,7 +805,7 @@ export const createChainAdapter = (
 			checkX402({ network: configured.network.id, source }, signal),
 		);
 		return {
-			network: x402Asset.id.slice(0, x402Asset.id.indexOf("/")),
+			network: x402NetworkOf(x402Asset),
 			check: foldSourceChecks(runs),
 		};
 	};
@@ -810,6 +818,10 @@ export const createChainAdapter = (
 		check,
 		x402Check,
 	};
-	if (input.watchOnly !== true) adapter.collect = collect;
+	if (input.watchOnly !== true) {
+		adapter.collect = collect;
+		const authorization = createX402Authorization({ family, networks, pool });
+		if (authorization !== undefined) adapter.authorization = authorization;
+	}
 	return adapter;
 };
