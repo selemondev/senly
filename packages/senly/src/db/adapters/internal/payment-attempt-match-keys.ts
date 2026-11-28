@@ -9,6 +9,7 @@ import {
 } from "@/core/db/adapters/internal/adapter-shared";
 import { addPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import { isAuthorizationMatchKey } from "@/core/payments/match-keys";
 import type {
 	InternalAdapter,
 	PaymentAttemptMatchKeyRecord,
@@ -143,11 +144,19 @@ export const createPaymentAttemptMatchKeysMethods = (
 				])
 			).map(paymentAttemptMatchKeyRecord),
 
-		releasePaymentAttemptMatchKeys: async (attemptId, release) =>
-			updateMany(
+		releasePaymentAttemptMatchKeys: async (attemptId, release) => {
+			const held = await findAll("payment_attempt_match_keys", [
+				{ field: "attempt_id", value: attemptId },
+				{ field: "active", value: true },
+			]);
+			const releasable = held
+				.filter((row) => !isAuthorizationMatchKey(row.match_key))
+				.map((row) => row.id);
+			if (releasable.length === 0) return 0;
+			return updateMany(
 				"payment_attempt_match_keys",
 				[
-					{ field: "attempt_id", value: attemptId },
+					{ field: "id", value: releasable, operator: "in" },
 					{ field: "active", value: true },
 				],
 				{
@@ -156,7 +165,8 @@ export const createPaymentAttemptMatchKeysMethods = (
 					quarantine_until: release.quarantine_until,
 					updated_at: realClock.now(),
 				},
-			),
+			);
+		},
 
 		releasePaymentAttemptMatchKeyById: async (id, release) =>
 			updateMany(

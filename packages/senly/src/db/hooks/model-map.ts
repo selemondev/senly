@@ -179,6 +179,8 @@ import type {
 	DbWebhookDeliveryInsert,
 	DbWebhookEndpoint,
 	DbWebhookEndpointInsert,
+	DbX402Payment,
+	DbX402PaymentInsert,
 } from "@/core/types/db/schema/db";
 
 type DefaultUpdate<TInsert extends Record<string, unknown>> = Partial<TInsert>;
@@ -458,6 +460,11 @@ export type ModelMap = {
 		select: DbOperatorApproval;
 		insert: DbOperatorApprovalInsert;
 		update: DefaultUpdate<DbOperatorApprovalInsert>;
+	};
+	x402_payments: {
+		select: DbX402Payment;
+		insert: DbX402PaymentInsert;
+		update: DefaultUpdate<DbX402PaymentInsert>;
 	};
 	refunds: {
 		select: DbRefund;

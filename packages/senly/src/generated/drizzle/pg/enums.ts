@@ -413,3 +413,14 @@ export const refundTransferStatus = pgEnum("refund_transfer_status", [
 	"rejected",
 	"missing",
 ]);
+
+export const x402PaymentStatus = pgEnum("x402_payment_status", [
+	"VERIFIED",
+	"CLAIMED",
+	"SETTLING",
+	"DELIVERED",
+	"UNCONFIRMED",
+	"UNDELIVERED",
+	"VOIDED",
+	"DELIVERY_LOST",
+]);

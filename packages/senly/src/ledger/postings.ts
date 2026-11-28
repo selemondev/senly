@@ -24,6 +24,7 @@ interface CapturedPostingInput {
 	sourceId: string;
 	transactionId?: string;
 	effectiveAt?: Date | null;
+	undelivered?: boolean;
 }
 
 interface RefundPostingInput {
@@ -134,6 +135,7 @@ export const paymentCapturedPosting = ({
 	sourceId,
 	transactionId,
 	effectiveAt,
+	undelivered = false,
 }: CapturedPostingInput): LedgerGroup => {
 	const context = { sourceType: "payment_intent", sourceId };
 	const appliedAmount = applied ?? amount;
@@ -159,8 +161,9 @@ export const paymentCapturedPosting = ({
 	];
 	if (net > 0) {
 		pushOrMergeLeg(legs, {
-			account:
-				applied === undefined
+			account: undelivered
+				? LedgerAccount.CREDITS_LIABILITY
+				: applied === undefined
 					? LedgerAccount.REVENUE
 					: LedgerAccount.CUSTOMER_RECEIVABLE,
 			direction: LedgerDirection.CREDIT,

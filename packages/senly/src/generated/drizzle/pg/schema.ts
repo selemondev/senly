@@ -90,3 +90,4 @@ export * from "./tables/usage-records";
 export * from "./tables/vat-bad-debt-reliefs";
 export * from "./tables/webhook-deliveries";
 export * from "./tables/webhook-endpoints";
+export * from "./tables/x402-payments";
