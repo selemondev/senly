@@ -121,9 +121,10 @@ const session = await billing.checkout.sessions.create(
 
 A payment that succeeds after its `PAYMENT` session expired, or after the session moved to a new payment intent, is returned once.
 
-- With refunds configured, the payment gets a full automatic refund. M-PESA refunds need `DARAJA_INITIATOR_NAME` plus `DARAJA_SECURITY_CREDENTIAL` or `DARAJA_INITIATOR_PASSWORD`.
-- Without refunds configured, the amount and its VAT are credited to the customer balance.
-- Without refunds configured, when the customer no longer exists, such as a guest removed at expiry, the payment gets a `PENDING` refund that waits for the merchant to process or cancel it.
+- With refunds configured, the payment gets an automatic refund of its remaining refundable amount. M-PESA refunds need `DARAJA_INITIATOR_NAME` plus `DARAJA_SECURITY_CREDENTIAL` or `DARAJA_INITIATOR_PASSWORD`.
+- Without refunds configured, the remaining refundable amount and its VAT are credited to the customer balance, and the payment's refundable balance drops by that credit.
+- Without refunds configured, when the customer no longer exists, such as a guest removed at expiry, the payment gets a `PENDING` refund that waits for the merchant to process or cancel it. On a recorded-refund network the hold is a recorded refund to the paying address, processed with `external_transfer` once the merchant sends it.
+- A recorded-refund hold for a payment with no paying address on record cannot be processed. Cancel it and create a new refund with the typed `destination` and `destination_override: true`.
 - A repeated success callback adds no second refund, credit or pending refund.
 
 ## Currency switching

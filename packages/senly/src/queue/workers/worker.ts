@@ -73,6 +73,7 @@ import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { readTrackedDiscountRedemptionIds } from "@/core/checkout/alternate-currencies";
 import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { readCheckoutEntitledBenefits } from "@/core/checkout/entitled-benefits";
+import { lateCheckoutCreditTotal } from "@/core/checkout/late-payment-credit";
 import { findProductIdsForLineItems } from "@/core/checkout/line-item-products";
 import {
 	claimCheckoutDiscount,
@@ -4213,11 +4214,12 @@ const reverseRefund = async (
 		return;
 	}
 
-	const consumedByOthers = await sumRefundAmountHeld(
-		internalAdapter,
-		refund.payment_intent_id,
-		refund.id,
-	);
+	const consumedByOthers =
+		(await sumRefundAmountHeld(
+			internalAdapter,
+			refund.payment_intent_id,
+			refund.id,
+		)) + (await lateCheckoutCreditTotal(adapter, paymentIntent));
 	const reversalStep = providerAmountStep(
 		context.paymentRegistry?.router(),
 		refund.provider,

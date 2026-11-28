@@ -8,8 +8,11 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { refundPaymentForExpiredCheckoutSession } from "@/core/invoices/settle-invoice";
+import { postPaymentCapture } from "@/core/payments/capture";
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
+import { postSettledRefund } from "@/core/payments/refund-ledger";
 import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
 import {
 	handlePaymentCallbackDurable,
@@ -184,7 +187,10 @@ describe.skipIf(unavailable !== null).each([
 			expect(expired.json.status).toBe(CheckoutSessionStatus.EXPIRED);
 		};
 
-		const deliverCallbackTwice = async (intent: IntentRow) => {
+		const deliverCallbackTwice = async (
+			intent: IntentRow,
+			context = app.context,
+		) => {
 			const callback: PaymentCallbackJobData = {
 				provider: "DARAJA",
 				provider_account_id: "600000",
@@ -200,7 +206,7 @@ describe.skipIf(unavailable !== null).each([
 			for (let delivery = 0; delivery < 2; delivery += 1) {
 				await handlePaymentCallbackDurable(
 					callback,
-					app.context,
+					context,
 					app.context.internalAdapter,
 					app.context.adapter,
 					DEFAULT_VERSION,
@@ -469,6 +475,234 @@ describe.skipIf(unavailable !== null).each([
 							idempotency_key: `expired_checkout:${addPrefix("payment_intents", declined.id)}`,
 						},
 					],
+				});
+			},
+			180_000,
+		);
+
+		it.skipIf(refunds)(
+			"refuses a full or partial refund of a payment already returned as customer credit",
+			async () => {
+				const { session, declined } = await declinedFirstAttempt();
+				await expire(session.id);
+				await deliverCallbackTwice(declined);
+
+				const paymentIntentId = addPrefix("payment_intents", declined.id);
+				const attempts = await Promise.all(
+					[
+						{ payment_intent_id: paymentIntentId },
+						{ payment_intent_id: paymentIntentId, amount: 100_000 },
+					].map(async (body) => {
+						const refund = await app.request<{ error?: { code: string } }>(
+							"POST",
+							"/refunds",
+							body,
+						);
+						return [refund.status, refund.json.error?.code];
+					}),
+				);
+
+				expect(attempts).toEqual([
+					[409, "REFUND_AMOUNT_EXCEEDS_PAYMENT"],
+					[409, "REFUND_AMOUNT_EXCEEDS_PAYMENT"],
+				]);
+				expect(
+					(await returnedFor(declined.id, session.customer_id)).refunds,
+				).toEqual([]);
+			},
+			180_000,
+		);
+
+		const MERCHANT_REFUND = 100_000;
+
+		const lateSuccessOnExpiredSession = async () => {
+			const { session, declined } = await declinedFirstAttempt();
+			await expire(session.id);
+			await app.database.pool.query(
+				"update payment_intents set status = 'SUCCEEDED', completed_at = now() where id = $1",
+				[stripPrefix(declined.id)],
+			);
+			const expired = await app.context.internalAdapter.findCheckoutSessionById(
+				stripPrefix(session.id),
+			);
+			if (!expired) throw new Error("the expired session is gone");
+			const returnLate = () =>
+				refundPaymentForExpiredCheckoutSession(
+					app.context,
+					app.context.internalAdapter,
+					app.context.adapter,
+					expired,
+					{
+						apiVersion: DEFAULT_VERSION,
+						requestId: `late-${session.id}`,
+						providerAccountId: "600000",
+					},
+				);
+			const merchantRefund = (amount = MERCHANT_REFUND) =>
+				app.request<{ id: string; provider: string }>("POST", "/refunds", {
+					payment_intent_id: addPrefix("payment_intents", declined.id),
+					amount,
+				});
+			const returned = async () => {
+				const { refunds: refunded, credits } = await returnedFor(
+					declined.id,
+					session.customer_id,
+				);
+				return {
+					refunded: refunded.reduce((sum, refund) => sum + refund.amount, 0),
+					credited: credits.map((credit) => credit.amount),
+				};
+			};
+			return { declined, returnLate, merchantRefund, returned };
+		};
+
+		it.skipIf(refunds)(
+			"credits only the KES 740 a KES 1,000 merchant refund left on the late payment",
+			async () => {
+				const { returnLate, merchantRefund, returned } =
+					await lateSuccessOnExpiredSession();
+
+				expect((await merchantRefund()).status).toBe(201);
+				await returnLate();
+
+				expect(await returned()).toEqual({
+					refunded: MERCHANT_REFUND,
+					credited: [CHARGED - MERCHANT_REFUND],
+				});
+			},
+			180_000,
+		);
+
+		it.skipIf(refunds)(
+			"returns exactly KES 1,740 when a KES 1,000 merchant refund races the late-payment credit",
+			async () => {
+				for (let race = 0; race < 5; race += 1) {
+					const { returnLate, merchantRefund, returned } =
+						await lateSuccessOnExpiredSession();
+
+					const [refund] = await Promise.all([merchantRefund(), returnLate()]);
+
+					const { refunded, credited } = await returned();
+					expect({ refund: refund.status, refunded, credited }).toEqual(
+						refunded === 0
+							? { refund: 409, refunded: 0, credited: [CHARGED] }
+							: {
+									refund: 201,
+									refunded: MERCHANT_REFUND,
+									credited: [CHARGED - MERCHANT_REFUND],
+								},
+					);
+				}
+			},
+			300_000,
+		);
+
+		it.skipIf(refunds)(
+			"sends no automatic refund when M-PESA refunds are configured after the credit and the callback replays",
+			async () => {
+				const { session, declined } = await declinedFirstAttempt();
+				await expire(session.id);
+				await deliverCallbackTwice(declined);
+				const daraja = app.context.paymentRegistry.adapter("DARAJA");
+				const withRefunds: PaymentProviderAdapter = {
+					...daraja,
+					describe: () => ({ ...daraja.describe(), refunds: "provider" }),
+					refund: {
+						start: async () => ({
+							kind: "started",
+							providerRefundReference: "rf_late",
+						}),
+						query: async () => ({ status: "pending", raw: {} }),
+					},
+				};
+
+				await deliverCallbackTwice(declined, {
+					...app.context,
+					paymentRegistry: new ProviderRegistry().register(withRefunds),
+				});
+
+				const { refunds: refunded, credits } = await returnedFor(
+					declined.id,
+					session.customer_id,
+				);
+				expect({
+					refunded,
+					credited: credits.map((credit) => credit.amount),
+				}).toEqual({ refunded: [], credited: [CHARGED] });
+			},
+			180_000,
+		);
+
+		it.skipIf(refunds)(
+			"credits exactly the VAT two settled KES 500 refunds left of the KES 240 captured",
+			async () => {
+				const { declined, returnLate, merchantRefund, returned } =
+					await lateSuccessOnExpiredSession();
+				const intent = await app.context.internalAdapter.findPaymentIntentById(
+					stripPrefix(declined.id),
+				);
+				if (!intent) throw new Error("the late payment is gone");
+				await postPaymentCapture(
+					app.context.adapter,
+					app.context.internalAdapter,
+					app.context,
+					intent,
+				);
+				const refundIds: string[] = [];
+				for (let settled = 0; settled < 2; settled += 1) {
+					const refund = await merchantRefund(50_000);
+					expect(refund.status, JSON.stringify(refund.json)).toBe(201);
+					await app.database.pool.query(
+						"update refunds set status = 'SUCCEEDED', succeeded_at = now() where id = $1",
+						[stripPrefix(refund.json.id)],
+					);
+					await postSettledRefund(
+						app.context.adapter,
+						app.context.internalAdapter,
+						{
+							id: refund.json.id,
+							amount: 50_000,
+							currency: Currency.KES,
+							provider: refund.json.provider,
+							payment_intent_id: stripPrefix(declined.id),
+						},
+						0,
+					);
+					refundIds.push(stripPrefix(refund.json.id));
+				}
+
+				await returnLate();
+
+				const { rows: vat } = await app.database.pool.query<{
+					source_type: string;
+					direction: string;
+					amount: number;
+				}>(
+					`select source_type, direction, amount from ledger_entries
+					  where account = 'VAT_PAYABLE'
+					    and ((source_type = 'payment_intent' and source_id = $1)
+					      or (source_type = 'refund' and source_id = any($2::text[]))
+					      or (source_type = 'customer_balance_transaction' and source_id in (
+					        select id::text from customer_balance_transactions where payment_intent_id = $3)))`,
+					[stripPrefix(declined.id), refundIds, stripPrefix(declined.id)],
+				);
+				const vatBy = (sourceType: string, direction: string) =>
+					vat
+						.filter(
+							(leg) =>
+								leg.source_type === sourceType && leg.direction === direction,
+						)
+						.reduce((sum, leg) => sum + Number(leg.amount), 0);
+				expect({
+					returned: await returned(),
+					captured: vatBy("payment_intent", "CREDIT"),
+					returnedVat:
+						vatBy("refund", "DEBIT") +
+						vatBy("customer_balance_transaction", "DEBIT"),
+				}).toEqual({
+					returned: { refunded: 100_000, credited: [CHARGED - 100_000] },
+					captured: VAT,
+					returnedVat: VAT,
 				});
 			},
 			180_000,

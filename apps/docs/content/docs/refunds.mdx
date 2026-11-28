@@ -183,7 +183,7 @@ The 24-hour recheck flags a settled receipt with `review_reason` `settled_transf
 
 An `amount` below the remaining refundable balance makes a partial refund. One payment can take several partial refunds, one after another.
 
-- The remaining refundable balance is the payment amount minus every `PENDING`, `PROCESSING` and `SUCCEEDED` refund on the payment and every `FAILED` refund whose reversal M-PESA has not yet confirmed as failed. Other `FAILED` refunds and `CANCELED` refunds count for nothing.
+- The remaining refundable balance is the payment amount minus every `PENDING`, `PROCESSING` and `SUCCEEDED` refund on the payment, every `FAILED` refund whose reversal M-PESA has not yet confirmed as failed, and any late checkout payment already credited to the customer balance. Other `FAILED` refunds and `CANCELED` refunds count for nothing.
 - An `amount` above the remaining balance returns `409 REFUND_AMOUNT_EXCEEDS_PAYMENT`, on create and on process.
 - A partial `amount` follows the whole-shilling rule under [Refund limits](#refund-limits).
 
