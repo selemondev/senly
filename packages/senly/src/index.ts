@@ -71,6 +71,11 @@ export type {
 	EmailWriters,
 } from "./emails/writers";
 export type {
+	X402PaidRequest,
+	X402ProtectIdentity,
+	X402ProtectOptions,
+} from "./payments/x402/protect";
+export type {
 	ScreenTransferInput,
 	ScreenTransferVerdict,
 	SenlyOptions,

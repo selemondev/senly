@@ -1,0 +1,82 @@
+---
+title: x402 paid routes
+description: Charge an agent per request on your own HTTP route with x402 version 2 and USDC on Base.
+---
+
+`senly.x402.protect` wraps a route handler. An agent pays for each request with a signed USDC authorization, and Senly runs the handler once for each payment.
+
+## Set up
+
+1. Configure the EVM network for Base or Base Sepolia with USDC. See [Manual setup](/docs/manual-setup).
+2. Set `SENLY_X402_FACILITATOR_URL` to your facilitator's URL. Set `SENLY_X402_FACILITATOR_TOKEN` when the facilitator needs a bearer token.
+3. Create a one-off price in USD, from USD 0.01 to USD 10.00, on a product with no tax.
+
+While `SENLY_X402_FACILITATOR_URL` is unset, a protected route answers 503 `PAYMENT_NETWORK_UNAVAILABLE` and Senly sends no facilitator request. To turn x402 off, unset the variable.
+
+## Protect a route
+
+```ts
+export const GET = senly.x402.protect({
+	price: "price_01J8…",
+	identify: async (request) => ({
+		customer_id: "cus_01J8…",
+		agent_identity_id: "agi_01J8…",
+		authorization_policy_id: "agp_01J8…",
+	}),
+	handler: async (request, { signal, payment }) =>
+		Response.json(await quote(request, { signal })),
+});
+```
+
+| Option     | Required | Meaning                                                                                    |
+| ---------- | -------- | ------------------------------------------------------------------------------------------ |
+| `price`    | Yes      | A one-off, untiered, tax-free price with an amount in USD.                                 |
+| `identify` | Yes      | Returns the customer, the agent identity and the authorization policy that pay.            |
+| `handler`  | Yes      | Answers the paid request. It gets `signal` and `payment`.                                  |
+| `resource` | No       | Returns the URL the payment is bound to. The default is the request URL without its query. |
+
+The policy must list `EVM` in `allowed_providers` and have a USD limit that covers the price. Otherwise the route answers `AGENT_CURRENCY_NOT_AUTHORIZED` or `AGENT_POLICY_MAX_AMOUNT_EXCEEDED` before Senly calls the facilitator.
+
+## What a request does
+
+1. With no `PAYMENT-SIGNATURE` header, the route answers 402 with a `PAYMENT-REQUIRED` header. Senly writes nothing.
+2. Senly checks the payment against the price. A new payment must be valid now, and `validBefore` must be more than 5 seconds and at most 120 seconds away.
+3. Senly checks the agent's policy and the rate limits: 300 requests a minute for each IP on each route, and 60 paid requests a minute for each payer.
+4. The facilitator's `/verify` checks the signature. Senly then records a payment intent, an attempt and the x402 payment in one transaction.
+5. The handler runs. A response with status 400 or above is returned as it is, and the payment is not settled.
+6. The facilitator's `/settle` runs once. Senly looks up the transaction on its own RPC at 0, 1, 2 and 4 seconds.
+7. The response is sent with a `PAYMENT-RESPONSE` header only when that transaction moves the exact amount of USDC to your address and carries the payment's nonce.
+
+If the transfer is not seen in time, the route answers 503 `X402_SETTLEMENT_UNCONFIRMED`. The agent sends the same request with the same payment again. Senly never charges a payment twice.
+
+A payment that Senly already recorded skips the window check, even after its `validBefore`. If it was already sent to `/settle`, Senly first looks up its transaction and answers 503 again until the transfer is seen, so the handler does not run for an unconfirmed payment. A delivered payment answers 409 `X402_PAYMENT_ALREADY_USED`.
+
+## Time budget
+
+The handler has until the earlier of these two times:
+
+- the end of its claim, 30 seconds after it starts;
+- 20 seconds before the payment's `validBefore`.
+
+`signal` aborts at that time. Senly then releases the claim, answers 503 `X402_SETTLEMENT_UNCONFIRMED` and does not call `/settle`. The 20 seconds leave time for `/settle` before the authorization expires. When `/settle` starts, the claim is renewed for 30 seconds. While a claim is live, another request with the same payment answers 503 and does not run the handler.
+
+When a payment was already sent to `/settle`, a retry is bound only by the claim, because the authorization no longer needs to be valid.
+
+## Payment identifier
+
+Senly accepts the `payment-identifier` extension. It forwards the identifier to the facilitator and drops every other extension. An identifier used again on the same resource with a different request answers 409 `X402_PAYMENT_IDENTIFIER_REUSE`.
+
+## Money
+
+The capture is booked once, when the transfer is final. A delivered payment is booked as revenue. A payment whose response was never delivered is booked to `CREDITS_LIABILITY`.
+
+## Errors
+
+| Code                          | Status | Meaning                                                                    |
+| ----------------------------- | ------ | -------------------------------------------------------------------------- |
+| `X402_PAYMENT_REQUIRED`       | 402    | The request has no payment.                                                |
+| `X402_PAYMENT_INVALID`        | 400    | The payment does not match the price, or its window is wrong.              |
+| `X402_PAYMENT_REJECTED`       | 402    | The facilitator's `/verify` or `/settle` refused the payment.              |
+| `X402_PAYMENT_ALREADY_USED`   | 409    | The payment was delivered, or it belongs to another request.               |
+| `X402_SETTLEMENT_UNCONFIRMED` | 503    | The transfer was not seen in time, or another request holds the payment.   |
+| `X402_PRICE_NOT_SUPPORTED`    | 400    | The price is recurring, tiered or taxed, or outside USD 0.01 to USD 10.00. |

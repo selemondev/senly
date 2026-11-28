@@ -14,6 +14,8 @@ import { ProviderRegistry } from "@/core/payments/provider-registry";
 import {
 	createX402Facilitator,
 	X402_FACILITATOR_BREAKER,
+	X402_PAYMENT_IDENTIFIER,
+	X402_PAYMENT_IDENTIFIER_SCHEMA,
 	X402_SETTLE_TIMEOUT_MS,
 	X402_VERIFY_TIMEOUT_MS,
 	type X402Facilitator,
@@ -605,6 +607,54 @@ describe("x402 facilitator client (#1608)", () => {
 			);
 		},
 	);
+
+	it("forwards the payment-identifier extension and refuses any other extension before a request", async () => {
+		const bodies: string[] = [];
+		const { facilitator } = facilitatorFor(
+			settingsFor(`https://facilitator.example.com${FACILITATOR_PATH}`),
+			{
+				fetch: async (_url, init) => {
+					bodies.push(String(init.body));
+					return Response.json({ isValid: true });
+				},
+			},
+		);
+		const identified = {
+			...exchange,
+			paymentPayload: {
+				...exchange.paymentPayload,
+				extensions: {
+					[X402_PAYMENT_IDENTIFIER]: {
+						info: { required: false, id: "pay_7d5d747be160e280504c099d" },
+						schema: X402_PAYMENT_IDENTIFIER_SCHEMA,
+					},
+				},
+			},
+		};
+		await expect(facilitator.verify(identified)).resolves.toMatchObject({
+			ok: true,
+		});
+		expect(JSON.parse(bodies[0]!).paymentPayload.extensions).toEqual(
+			identified.paymentPayload.extensions,
+		);
+		const sponsored = {
+			...exchange,
+			paymentPayload: {
+				...exchange.paymentPayload,
+				extensions: {
+					...identified.paymentPayload.extensions,
+					eip2612GasSponsoring: { info: {}, schema: {} },
+				},
+			},
+		};
+		// SAFETY: the test sends an extension the payload type does not allow, as an untrusted caller would.
+		const untyped = sponsored as typeof identified;
+		await expect(facilitator.verify(untyped)).resolves.toEqual({
+			ok: false,
+			failure: { kind: "invalid_request", status: null },
+		});
+		expect(bodies).toHaveLength(1);
+	});
 });
 
 const abiString = (value: string): HexString => {

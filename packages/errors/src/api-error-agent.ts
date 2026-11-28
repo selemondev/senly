@@ -354,6 +354,31 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Generate a new x402 payment identifier for each distinct paid request to a resource.",
 		"Sign a new payment with a new payment identifier; the old identifier belongs to a different request on this resource.",
 	),
+	X402_PAYMENT_REQUIRED: refusal(
+		"Pay for this resource with x402 as the PAYMENT-REQUIRED header describes.",
+		"Read the PAYMENT-REQUIRED header, sign one of its accepts entries, and send the request again with a PAYMENT-SIGNATURE header.",
+	),
+	X402_PAYMENT_INVALID: refusal(
+		"Sign a new payment that matches the PAYMENT-REQUIRED header, with validBefore between 5 and 120 seconds from now.",
+		"Do not resend this payment; sign a new one for the amount, asset, network and payTo in the PAYMENT-REQUIRED header, valid now and expiring within 120 seconds.",
+	),
+	X402_PAYMENT_REJECTED: refusal(
+		"Check the payer's balance and signature, then sign a new payment.",
+		"Do not resend this payment; check the payer's token balance and the signing key, then sign a new payment.",
+	),
+	X402_PAYMENT_ALREADY_USED: refusal(
+		"Sign a new payment with a new nonce for each paid request.",
+		"Do not resend this payment; sign a new payment with a new nonce for this request.",
+	),
+	X402_SETTLEMENT_UNCONFIRMED: waitThen(
+		"Send the same request with the same PAYMENT-SIGNATURE header after a short wait; the payment is charged at most once.",
+		5,
+		"send the same request with the same PAYMENT-SIGNATURE header. Do not sign a new payment.",
+	),
+	X402_PRICE_NOT_SUPPORTED: refusal(
+		"Protect the route with a one-off, untiered, tax-free price that has an amount in the payment asset's currency.",
+		"Do not retry; this route's price cannot be paid over x402. Report the request_id to the app's engineers.",
+	),
 	IDEMPOTENCY_IN_PROGRESS: {
 		action:
 			"Wait for the first request with this Idempotency-Key to finish before sending it again.",
