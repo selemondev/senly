@@ -281,6 +281,67 @@ describe("mysql table reads", () => {
 	});
 });
 
+describe("payment attempt payer search", () => {
+	const column = (name: string, ordinal: number) => ({
+		name,
+		dataType: "varchar(64)",
+		nullable: false,
+		isPrimaryKey: name === "id",
+		isUnique: name === "id",
+		hasDefault: false,
+		defaultExpression: null,
+		isGenerated: false,
+		enumValues: null,
+		maxLength: 64,
+		ordinal,
+	});
+	const snapshot: SchemaSnapshot = {
+		dialect: "mysql",
+		capturedAt: "2026-01-01T00:00:00.000Z",
+		readOnly: false,
+		schemaHash: "0".repeat(32),
+		tables: [
+			{
+				schema: "shop",
+				name: "payment_attempts",
+				primaryKey: ["id"],
+				foreignKeys: [],
+				indexes: [],
+				approximateRowCount: null,
+				senlyOwned: true,
+				columns: [column("id", 1), column("payer_identifier", 2)],
+			},
+		],
+	};
+
+	it.each(["+254708374149", "254708374149", "0708374149"])(
+		"matches the stored 254 payer when searched as %s",
+		async (spelling) => {
+			const params: unknown[] = [];
+			const executor: SqlExecutor = {
+				dialect: "mysql",
+				query: async (_text: string, bound: readonly unknown[]) => {
+					params.push(...bound);
+					return { rows: [] };
+				},
+				session: () => {
+					throw new Error("reads never open a session");
+				},
+			};
+			await readRows(executor, snapshot, {
+				table: "payment_attempts",
+				schema: "shop",
+				limit: 25,
+				offset: 0,
+				filters: [
+					{ column: "payer_identifier", operator: "contains", value: spelling },
+				],
+			});
+			expect(params[0]).toBe("%254708374149%");
+		},
+	);
+});
+
 describe("mysql schema listing", () => {
 	it("maps information_schema rows to tables, keys and indexes", async () => {
 		const executor: SqlExecutor = {
