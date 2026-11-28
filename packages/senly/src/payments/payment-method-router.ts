@@ -22,6 +22,7 @@ export type PaymentSelection = {
 	asset: string | null;
 	payer: string | null;
 	channel: "checkout" | "x402";
+	payWithReference?: boolean;
 };
 
 export type PaymentRoute = {
@@ -400,11 +401,14 @@ export const createPaymentMethodRouter = (
 				intent.testClock ? testClockSelections : liveSelections
 			).get(selectionKey(selection.type, selection.network, selection.asset));
 			if (!found) throw inactive(selection);
-			const payer = normalizedPayer(
-				found.adapter,
-				found.network,
-				selection.payer,
-			);
+			const byReference =
+				selection.payWithReference === true &&
+				selection.payer === null &&
+				found.network.flow === "PUSH_PROMPT" &&
+				found.network.payWithReference !== undefined;
+			const payer = byReference
+				? null
+				: normalizedPayer(found.adapter, found.network, selection.payer);
 			if (found.asset.unit !== intent.currency) {
 				throw notForIntent(found.asset, intent.currency);
 			}
@@ -413,7 +417,7 @@ export const createPaymentMethodRouter = (
 				provider: found.adapter.id,
 				network: found.network,
 				asset: found.asset,
-				flow: found.network.flow,
+				flow: byReference ? "PAYER_TRANSFER" : found.network.flow,
 				payer,
 				simulated: found.simulated,
 			});

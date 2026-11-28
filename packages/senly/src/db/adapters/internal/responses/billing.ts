@@ -409,6 +409,8 @@ export const formatNextAction = (
 				network: body.network,
 				account: body.account,
 				reference: body.reference,
+				amount: body.amount,
+				currency: parseCurrency(body.currency),
 				expires_at,
 			};
 		case "send_transfer":

@@ -53,6 +53,7 @@ export type ResolveConfirmInput = {
 	paymentMethod: WirePaymentMethod;
 	audience?: RefusalAudience;
 	prepare?: boolean;
+	payWithReference?: boolean;
 };
 
 export type PreparedConfirm = PaymentRoute & {
@@ -161,7 +162,7 @@ const wireSelection = async (
 			type: "mobile_money",
 			network: method.network,
 			asset: null,
-			payer: method.phone,
+			payer: method.phone ?? null,
 			channel: "checkout",
 		};
 	}
@@ -233,7 +234,7 @@ export const prepareConfirmRoute = (
 	route: PaymentRoute,
 	intent: Pick<ConfirmTarget, "id" | "amount" | "currency">,
 ): PreparedConfirm["prepared"] => {
-	if (route.network.flow !== "PAYER_TRANSFER" || !route.adapter.collect) {
+	if (route.flow !== "PAYER_TRANSFER" || !route.adapter.collect) {
 		return null;
 	}
 	const expectedAmount = toBaseUnits(
@@ -280,10 +281,12 @@ export const resolveConfirm = async (
 	const testClock = Boolean(input.intent.test_clock_id);
 	const selection = await wireSelection(context, input);
 	await refuseUnavailableNetwork(context, selection, testClock);
-	const route = context.paymentRegistry.router().route(selection, {
-		currency: input.intent.currency,
-		testClock,
-	});
+	const route = context.paymentRegistry
+		.router()
+		.route(
+			{ ...selection, payWithReference: input.payWithReference === true },
+			{ currency: input.intent.currency, testClock },
+		);
 	refuseUnchargeableAmount(input.intent.amount, route.asset);
 	if (input.intent.id !== null) {
 		await refuseLiveAttempt(context.internalAdapter, input.intent.id);

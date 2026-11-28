@@ -22,6 +22,8 @@ export type NextAction =
 			network: string;
 			account: string;
 			reference: string;
+			amount: number;
+			currency: string;
 			expiresAt: Date;
 	  }
 	| {
