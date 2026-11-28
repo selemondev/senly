@@ -824,6 +824,7 @@ export const createChainAdapter = (
 		errors: STABLECOIN_PROVIDER_ERRORS,
 		check,
 		x402Check,
+		readsRetried: true,
 	};
 	if (input.watchOnly !== true) {
 		adapter.collect = collect;
