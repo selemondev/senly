@@ -55,9 +55,9 @@ A payment that Senly already recorded skips the window check, even after its `va
 
 A payment can stay unsettled. When `/settle` does not answer, Senly has no transaction to look up, and every retry answers 503 with reason `no_transaction`. When `/settle` answers with a transaction that never lands, every retry answers 503 with reason `not_detected`. When the handler fails and the agent never retries, `/settle` never runs.
 
-The payment's attempt expires after its `validBefore`. At that point Senly reads the token contract's `authorizationState` for the payer and nonce. If the authorization was never used and Senly holds no transfer bound by it, Senly voids the payment: the payment becomes `VOIDED`, its attempt `FAILED` and its payment intent `CANCELED`. A retry with the same payment then answers 409 `X402_PAYMENT_ALREADY_USED`, and the agent signs a new payment.
+The payment's attempt expires after its `validBefore`. At that point Senly reads the token contract's `authorizationState` for the payer and nonce. If the authorization was never used and Senly holds no transfer bound by it, Senly voids the payment: the payment becomes `VOIDED`, its attempt `FAILED` and its payment intent `CANCELED`, and `payment_intent.canceled` is written once. A retry with the same payment then answers 409 `X402_PAYMENT_ALREADY_USED`, and the agent signs a new payment. A payment that `/settle` rejects is voided the same way.
 
-A payment whose authorization was used, or whose transfer Senly has seen, is never voided. A payment that a request holds is never voided either. If the contract cannot be read, the expiry tries again 60 seconds later.
+A payment whose authorization was used, or whose transfer Senly has seen, is never voided. A payment that a request holds with a live claim is never voided either; a claim that lapsed, for example after a crash, no longer protects it. If the contract cannot be read, the expiry tries again 60 seconds later.
 
 ## Time budget
 

@@ -854,19 +854,20 @@ const voidLapsedX402Payment = async (
 	deps: NeutralJobDependencies,
 	adapter: PaymentProviderAdapter,
 	attempt: PaymentAttemptRecord,
-	currentTime: Date,
 ): Promise<"voided" | "kept" | "unavailable"> => {
 	const payment = await deps.internalAdapter.findX402PaymentByAttempt(
 		attempt.id,
 	);
 	const port = adapter.authorization;
+	const realNow = realClock.now().getTime();
 	if (
 		payment === null ||
 		port === undefined ||
-		payment.claimed_until !== null ||
+		(payment.claimed_until !== null &&
+			payment.claimed_until.getTime() > realNow) ||
 		!x402PaymentLifecycle.can(payment.status, { type: "VOID" }) ||
 		isRemovedX402Payer(payment.payer) ||
-		payment.created_at.getTime() + X402_MAX_VALIDITY_MS > currentTime.getTime()
+		payment.created_at.getTime() + X402_MAX_VALIDITY_MS > realNow
 	) {
 		return "kept";
 	}
@@ -908,7 +909,16 @@ const voidLapsedX402Payment = async (
 		return "unavailable";
 	}
 	if (used) return "kept";
-	const voided = await voidX402Payment(deps, payment, null, {});
+	const voided = await voidX402Payment(
+		{
+			...deps.context,
+			adapter: deps.adapter,
+			internalAdapter: deps.internalAdapter,
+		},
+		payment,
+		payment.claimed_until,
+		{},
+	);
 	return voided === null ? "kept" : "voided";
 };
 
@@ -2451,12 +2461,8 @@ export const handleAttemptExpire = async (
 		const isLiveAtStart = isLivePaymentAttempt(attempt);
 		if (
 			isLiveAtStart &&
-			(await voidLapsedX402Payment(
-				deps,
-				owner.adapter,
-				attempt,
-				currentTime,
-			)) === "unavailable"
+			(await voidLapsedX402Payment(deps, owner.adapter, attempt)) ===
+				"unavailable"
 		) {
 			if (job) {
 				await job.moveToDelayed(
