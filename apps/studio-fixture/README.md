@@ -154,7 +154,7 @@ The operations tables (`src/seed-ops.ts`) cover the newer screens:
   flagged without a credit because the customer is deleted.
 - 4 usage-limit counters with 9 changes; 3 entitlement overrides.
 - 12 revenue recognition slices on 3 invoices, 3 already recognized.
-- 36 plugin hook deliveries (pending, claimed, completed and failed).
+- 12 plugin hook deliveries (pending, claimed and failed).
 - 5 discount codes; 3 open checkout sessions and 3 subscriptions carry stacked
   discounts (`additional_discounts`, `additional_discount_ids`).
 - 2 webhook endpoints with their own signing secret (one mid-rotation) and 2

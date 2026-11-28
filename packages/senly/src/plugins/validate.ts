@@ -47,6 +47,7 @@ const CORE_NAMESPACE_KEYS = new Set([
 	"paymentLinks",
 	"paymentReceipts",
 	"operatorApprovals",
+	"x402Payments",
 	"openapi",
 	"metadata",
 ]);

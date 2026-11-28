@@ -1147,7 +1147,7 @@ const seedPluginHookDeliveries = async () => {
 	];
 	const rows: unknown[][] = [];
 	let failureIndex = 0;
-	for (let e = 0; e < events.length && rows.length < 36; e += 1) {
+	for (let e = 0; e < events.length && rows.length < 12; e += 1) {
 		const event = events[e];
 		const hook = Object.entries(hookFor).find(
 			([type]) => type === event.type,
@@ -1156,17 +1156,9 @@ const seedPluginHookDeliveries = async () => {
 		const plugin = plugins[e % plugins.length];
 		if (plugin === "better-auth" && hook !== "onCustomerCreated") continue;
 		const createdAt = toMs(event.created_at) + 200;
-		const state =
-			e < 3
-				? "pending"
-				: e === 3
-					? "claimed"
-					: e % 7 === 0
-						? "failed"
-						: "completed";
+		const state = e < 3 ? "pending" : e === 3 ? "claimed" : "failed";
 		const claimedAt = state === "pending" ? null : createdAt + 300;
-		const completedAt =
-			state === "completed" || state === "failed" ? createdAt + 900 : null;
+		const completedAt = state === "failed" ? createdAt + 900 : null;
 		rows.push([
 			ctx.mintId(HOOK_DELIVERY, rows.length, createdAt),
 			event.id,
