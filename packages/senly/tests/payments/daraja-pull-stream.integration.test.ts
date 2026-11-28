@@ -35,6 +35,7 @@ import {
 	DARAJA_PULL_OVERLAP_MS,
 	DARAJA_PULL_STREAM_ID,
 } from "@/core/providers/daraja";
+import { DarajaProviderError } from "@/core/providers/daraja/client";
 import { formatDarajaPullWindowDate } from "@/core/providers/daraja/time";
 import type {
 	C2BCallbackBody,
@@ -219,6 +220,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			pullTransactions: (
 				request: PullTransactionsRequest,
 			) => Promise<PullTransactionsResponse>,
+			internalAdapter: PaymentContext["internalAdapter"] = db.internal,
 		) => {
 			const adapter = createTestDarajaAdapter(
 				{ pullTransactions: async (request) => pullTransactions(request) },
@@ -253,7 +255,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
 				adapter: db.adapter,
-				internalAdapter: db.internal,
+				internalAdapter,
 				paymentRegistry: registry,
 				internalQueues,
 				runtimeEvents: { emit: <T>(value: T) => value },
@@ -769,6 +771,193 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				order: BigInt(t2),
 				token: formatDarajaPullWindowDate(t2),
 			});
+		});
+
+		const BUSY_PAGES = 45;
+		const MATCHED_OFFSET = 30;
+		const MATCHED_RECEIPT = "QKBUSY030";
+
+		interface BusyFeedState {
+			windowEndMs: number | null;
+			throttleFromOffset: number | null;
+		}
+
+		const busyFeed =
+			(
+				invoiceNumber: string,
+				requests: PullTransactionsRequest[],
+				state: BusyFeedState,
+			) =>
+			async (
+				request: PullTransactionsRequest,
+			): Promise<PullTransactionsResponse> => {
+				requests.push(request);
+				const offset = request.offset ?? 0;
+				if (
+					state.windowEndMs === null ||
+					request.end_date !== formatDarajaPullWindowDate(state.windowEndMs) ||
+					offset >= BUSY_PAGES
+				) {
+					return emptyPullResponse();
+				}
+				if (
+					state.throttleFromOffset !== null &&
+					offset >= state.throttleFromOffset
+				) {
+					DarajaProviderError("429", 429);
+				}
+				const matched = offset === MATCHED_OFFSET;
+				return rowsPullResponse([
+					pullRow(
+						`QKBUSY${String(offset).padStart(3, "0")}`,
+						matched ? invoiceNumber : `UNKNOWN-${offset}`,
+						matched ? "50.00" : "10.00",
+						"2026-11-20T12:05:00Z",
+					),
+				]);
+			};
+
+		const receiptCopies = async () => {
+			const matched = await db.query(
+				`select count(*) as total from payment_receipts where provider_transaction_id = '${MATCHED_RECEIPT}'`,
+			);
+			const repeated = await db.query(
+				"select provider_transaction_id from payment_receipts group by provider_transaction_id having count(*) > 1",
+			);
+			return {
+				matched: Number(matched.rows[0]?.total ?? 0),
+				repeated: repeated.rows.length,
+			};
+		};
+
+		test("a window of more than 20 Pull pages recovers the receipt on page 31 exactly once", async () => {
+			const invoice = await seedOpenInvoice(5_000);
+			const t1 = BASE_NOW_MS;
+			const t2 = BASE_NOW_MS + 10 * 60_000;
+			const requests: PullTransactionsRequest[] = [];
+			const state: BusyFeedState = {
+				windowEndMs: null,
+				throttleFromOffset: null,
+			};
+			const { runSweep } = createRuntime(
+				busyFeed(invoice.number, requests, state),
+			);
+			expect((await runSweep(t1)).status).toBe("advanced");
+
+			requests.length = 0;
+			state.windowEndMs = t2;
+			expect((await runSweep(t2)).status).toBe("advanced");
+
+			expect(requests.map((request) => request.offset)).toEqual(
+				Array.from({ length: BUSY_PAGES + 1 }, (_, i) => i),
+			);
+			expect(await invoiceStatus(invoice.id)).toBe("PAID");
+			expect(await receiptCopies()).toEqual({ matched: 1, repeated: 0 });
+			const { transactions, clearing } = await settlementCounts();
+			expect({ transactions, clearing }).toEqual({
+				transactions: 1,
+				clearing: 1,
+			});
+			expect(
+				(await db.internal.findProviderWatchCursor(CURSOR_KEY))?.position,
+			).toEqual({ order: BigInt(t2), token: formatDarajaPullWindowDate(t2) });
+		});
+
+		test("a sweep that crashes after storing a chunk resumes at the last stored Pull offset and records each receipt once", async () => {
+			const invoice = await seedOpenInvoice(5_000);
+			const t1 = BASE_NOW_MS;
+			const t2 = BASE_NOW_MS + 10 * 60_000;
+			const t3 = BASE_NOW_MS + 20 * 60_000;
+			const requests: PullTransactionsRequest[] = [];
+			const state: BusyFeedState = {
+				windowEndMs: null,
+				throttleFromOffset: null,
+			};
+			let advancesBeforeCrash: number | null = null;
+			const crashingInternal: PaymentContext["internalAdapter"] = {
+				...db.internal,
+				advanceProviderWatchCursor: async (key, position) => {
+					if (advancesBeforeCrash !== null) {
+						advancesBeforeCrash -= 1;
+						if (advancesBeforeCrash === 0) {
+							advancesBeforeCrash = null;
+							throw new Error("worker killed");
+						}
+					}
+					return db.internal.advanceProviderWatchCursor(key, position);
+				},
+			};
+			const { runSweep } = createRuntime(
+				busyFeed(invoice.number, requests, state),
+				crashingInternal,
+			);
+			expect((await runSweep(t1)).status).toBe("advanced");
+
+			state.windowEndMs = t2;
+			advancesBeforeCrash = 2;
+			await expect(runSweep(t2)).rejects.toThrow("worker killed");
+			const queryStartMs = t1 - DARAJA_PULL_OVERLAP_MS;
+			expect(
+				(await db.internal.findProviderWatchCursor(CURSOR_KEY))?.position,
+			).toEqual({
+				order: BigInt(t1),
+				token: `pull-resume:${queryStartMs}:${t2}:20:20`,
+			});
+			expect(await receiptCopies()).toEqual({ matched: 1, repeated: 0 });
+
+			requests.length = 0;
+			expect((await runSweep(t3)).status).toBe("advanced");
+
+			expect(requests[0]).toMatchObject({
+				start_date: formatDarajaPullWindowDate(queryStartMs),
+				end_date: formatDarajaPullWindowDate(t2),
+				offset: 20,
+			});
+			expect(requests.map((request) => request.offset)).toEqual([
+				...Array.from({ length: BUSY_PAGES - 19 }, (_, i) => i + 20),
+				0,
+			]);
+			expect(await invoiceStatus(invoice.id)).toBe("PAID");
+			expect(await receiptCopies()).toEqual({ matched: 1, repeated: 0 });
+			const { transactions, clearing } = await settlementCounts();
+			expect({ transactions, clearing }).toEqual({
+				transactions: 1,
+				clearing: 1,
+			});
+		});
+
+		test("a rate-limited Pull read stops at the last stored offset and the next read resumes there", async () => {
+			const invoice = await seedOpenInvoice(5_000);
+			const t1 = BASE_NOW_MS;
+			const t2 = BASE_NOW_MS + 10 * 60_000;
+			const t3 = BASE_NOW_MS + 20 * 60_000;
+			const requests: PullTransactionsRequest[] = [];
+			const state: BusyFeedState = {
+				windowEndMs: null,
+				throttleFromOffset: null,
+			};
+			const { runSweep } = createRuntime(
+				busyFeed(invoice.number, requests, state),
+			);
+			expect((await runSweep(t1)).status).toBe("advanced");
+
+			state.windowEndMs = t2;
+			state.throttleFromOffset = 25;
+			const throttled = await runSweep(t2);
+			expect(throttled.status).toBe("failed");
+			const failing = await db.internal.findProviderWatchCursor(CURSOR_KEY);
+			expect(failing?.status).toBe(ProviderWatchCursorStatus.FAILING);
+			expect(failing?.position).toEqual({
+				order: BigInt(t1),
+				token: `pull-resume:${t1 - DARAJA_PULL_OVERLAP_MS}:${t2}:20:20`,
+			});
+
+			requests.length = 0;
+			state.throttleFromOffset = null;
+			expect((await runSweep(t3)).status).toBe("advanced");
+			expect(requests[0]?.offset).toBe(20);
+			expect(await invoiceStatus(invoice.id)).toBe("PAID");
+			expect(await receiptCopies()).toEqual({ matched: 1, repeated: 0 });
 		});
 	},
 );
