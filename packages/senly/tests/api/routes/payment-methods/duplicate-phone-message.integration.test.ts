@@ -97,7 +97,7 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
-		test("a payment method created with a phone number stores a hashed phone payer and serves the number back", async () => {
+		test("a payment method created with a phone number stores a hashed phone payer and serves it back masked", async () => {
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `pm-payer-${Date.now()}@example.com`,
 				first_name: "Wanjiru",
@@ -110,7 +110,10 @@ describe.skipIf(skip !== null)(
 
 			expect(created).toMatchObject({
 				ok: true,
-				value: { phone_number: "+254712345678" },
+				value: { payer: { type: "phone", display: "07••••5678" } },
+			});
+			expect(created).not.toMatchObject({
+				value: { phone_number: expect.anything() },
 			});
 			const { rows } = await kit.pool.query(
 				"select payer_type, payer_identifier, payer_hash from payment_methods",
