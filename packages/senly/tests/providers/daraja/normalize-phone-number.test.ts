@@ -80,7 +80,7 @@ describe("phone numbers sent to M-PESA", () => {
 		});
 	});
 
-	test("the customer, payment method and payment intent APIs refuse a Kenyan landline as phone_number", () => {
+	test("the payment method and payment intent APIs refuse a Kenyan landline as phone_number while customers take any E.164 number", () => {
 		const landline = "+254202345678";
 		expect({
 			customer: customerCreateSchema.safeParse({
@@ -94,10 +94,11 @@ describe("phone numbers sent to M-PESA", () => {
 			}).success,
 			paymentIntent: paymentIntentCreateRequestSchema.safeParse({
 				amount: 1000,
+				currency: "KES",
 				customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
 				phone_number: landline,
 			}).success,
-		}).toEqual({ customer: false, paymentMethod: false, paymentIntent: false });
+		}).toEqual({ customer: true, paymentMethod: false, paymentIntent: false });
 	});
 
 	test("pay links, checkout and the customer portal refuse a Kenyan landline with INVALID_PHONE_NUMBER", () => {

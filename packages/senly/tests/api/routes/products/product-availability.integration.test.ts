@@ -290,6 +290,7 @@ describe.skipIf(unavailable !== null)(
 			});
 			const draft = await created<{ id: string }>("/invoices", {
 				customer_id: customer.id,
+				currency: Currency.KES,
 				collection_method: "SEND_INVOICE",
 				days_until_due: 30,
 			});
@@ -298,11 +299,13 @@ describe.skipIf(unavailable !== null)(
 				price_id: setup.id,
 				description: "Setup",
 				unit_amount: 15_000,
+				currency: Currency.KES,
 			});
 			const unpriced = await created<{ id: string }>("/invoice_line_items", {
 				invoice_id: draft.id,
 				description: "Travel",
 				unit_amount: 2_000,
+				currency: Currency.KES,
 			});
 
 			await setProductActive(plan.id, false);
@@ -313,6 +316,7 @@ describe.skipIf(unavailable !== null)(
 					price_id: setup.id,
 					description: "Setup",
 					unit_amount: 15_000,
+					currency: Currency.KES,
 				}),
 				plan.id,
 			);
@@ -340,6 +344,7 @@ describe.skipIf(unavailable !== null)(
 					price_id: retired.id,
 					description: "Add-on",
 					unit_amount: 5_000,
+					currency: Currency.KES,
 				},
 			);
 			expect(refused.status, JSON.stringify(refused.json)).toBe(400);

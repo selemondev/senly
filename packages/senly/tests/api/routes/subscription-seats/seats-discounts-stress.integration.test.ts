@@ -252,7 +252,7 @@ describe.skipIf(skip !== null)(
 				discountCreateRequestSchema.parse({
 					code: `STRESS${Date.now()}${seq}`,
 					type: Discount.PERCENTAGE,
-					value: 50,
+					percent_off: 50,
 					minimum_amount: 0,
 					maximum_discount_amount: 0,
 					max_uses_per_customer: 100,
