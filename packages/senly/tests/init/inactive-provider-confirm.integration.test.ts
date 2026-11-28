@@ -152,7 +152,7 @@ describe.skipIf(skip !== null)(
 				body: {
 					network?: string;
 					provider?: string;
-					payment_method?: { type: string; network: string };
+					payment_method?: { type: string; network: string; asset: string };
 				},
 				headers: Record<string, string>,
 			) => {
@@ -161,6 +161,7 @@ describe.skipIf(skip !== null)(
 					await (confirmPaymentIntent(rateLimiters) as DirectEndpoint)({
 						context,
 						params: { id: created.id },
+						query: {},
 						body,
 						request: new Request("https://merchant.example.com", {
 							method: "POST",
@@ -177,32 +178,40 @@ describe.skipIf(skip !== null)(
 				}
 			};
 
-			for (const refusal of [
-				await confirm({}, {}),
-				await confirm(
-					{
+			const mpesaRefusal = await confirm({}, {});
+			if (!(mpesaRefusal instanceof ApiError)) throw mpesaRefusal;
+			expect(mpesaRefusal).toMatchObject({
+				errorCode: "PAYMENT_METHOD_INACTIVE",
+				statusCode: 400,
+				context: {
+					provider: "daraja",
+					networks: [expect.objectContaining({ id: "mpesa", state: "unset" })],
+				},
+			});
+			expect(mpesaRefusal.guidance?.action).toContain(
+				"missing_variable DARAJA_PASS_KEY",
+			);
+
+			const stablecoinRefusal = await confirm(
+				{
+					network: "base",
+					provider: "OTHER",
+					payment_method: {
+						type: "stablecoin",
 						network: "base",
-						provider: "OTHER",
-						payment_method: { type: "stablecoin", network: "base" },
+						asset: "USDC",
 					},
-					{ "x-payment-method": "stablecoin", "x-payment-network": "base" },
-				),
-			]) {
-				if (!(refusal instanceof ApiError)) throw refusal;
-				expect(refusal).toMatchObject({
-					errorCode: "PAYMENT_METHOD_INACTIVE",
-					statusCode: 400,
-					context: {
-						provider: "daraja",
-						networks: [
-							expect.objectContaining({ id: "mpesa", state: "unset" }),
-						],
-					},
-				});
-				expect(refusal.guidance?.action).toContain(
-					"missing_variable DARAJA_PASS_KEY",
-				);
-			}
+				},
+				{ "x-payment-method": "stablecoin", "x-payment-network": "base" },
+			);
+			if (!(stablecoinRefusal instanceof ApiError)) throw stablecoinRefusal;
+			expect(stablecoinRefusal).toMatchObject({
+				errorCode: "PAYMENT_METHOD_INACTIVE",
+				statusCode: 400,
+				context: {
+					selection: { type: "stablecoin", network: "base", asset: "USDC" },
+				},
+			});
 			const after = await kit.internalAdapter.findPaymentIntentById(created.id);
 			expect(await rowCount("idempotency_records")).toBe(idempotencyBefore);
 			expect(await rowCount("events")).toBe(eventsBefore);

@@ -303,6 +303,7 @@ describe.skipIf(skip !== null)(
 							call(confirmPaymentIntent(rateLimiters), {
 								params: { id: intent.id },
 								body: {},
+								query: {},
 							}),
 						),
 					),
