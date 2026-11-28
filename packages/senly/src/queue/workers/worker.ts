@@ -491,6 +491,7 @@ const unlessLostSubscriptionUpdate = (error: unknown) => {
 
 const reschedulePaymentStatusCheck = async (
 	context: PaymentContext,
+	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	data: PaymentStatusCheckJobData,
 	paymentIntent: PaymentIntentResponse,
@@ -501,7 +502,7 @@ const reschedulePaymentStatusCheck = async (
 
 	const attempt = data.attempt + 1;
 	const delay = getPaymentStatusRetryDelay(attempt);
-	const attempts = await context.internalAdapter.listPaymentAttemptsForIntent(
+	const attempts = await internalAdapter.listPaymentAttemptsForIntent(
 		paymentIntent.id,
 	);
 	const matched =
@@ -1112,12 +1113,9 @@ const pushStk = async (
 			attemptState === "prompt_stored" &&
 			currentState.provider_transaction_id
 		) {
-			await scheduleFirstStkStatusCheck(
-				queues,
-				data,
-				{ checkoutRequestId: currentState.provider_transaction_id },
-				currentState.phone_number,
-			);
+			await scheduleFirstStkStatusCheck(queues, internalAdapter, data, {
+				checkoutRequestId: currentState.provider_transaction_id,
+			});
 		} else if (SENT_PHASES.includes(attemptState)) {
 			await recordUnknownInitiationOutcome(
 				context,
@@ -1217,14 +1215,8 @@ const pushStk = async (
 			intentState.phone_number,
 		);
 	} catch (error) {
-		await scheduleFirstStkStatusCheck(
-			queues,
-			data,
-			prompt,
-			intentState.phone_number,
-		);
 		context.logger.warn(
-			"Could not store the STK prompt reference; the scheduled status check stores it",
+			"Could not store the STK prompt reference; its callback matches the unrecorded prompt",
 			{
 				payment: { paymentIntentId: data.payment_intent_id },
 				provider: {
@@ -1238,6 +1230,28 @@ const pushStk = async (
 				},
 			},
 		);
+		try {
+			await scheduleFirstStkStatusCheck(queues, internalAdapter, data, prompt);
+		} catch (scheduleError) {
+			context.logger.warn(
+				"Could not schedule the STK status check; the status poll queries this prompt instead",
+				{
+					payment: { paymentIntentId: data.payment_intent_id },
+					provider: {
+						provider: data.provider,
+						providerTransactionId: prompt.checkoutRequestId,
+					},
+					details: {
+						error: {
+							message:
+								scheduleError instanceof Error
+									? scheduleError.message
+									: String(scheduleError),
+						},
+					},
+				},
+			);
+		}
 		return;
 	}
 	if (recorded !== "prompt_stored") return;
@@ -1246,12 +1260,7 @@ const pushStk = async (
 	});
 
 	try {
-		await scheduleFirstStkStatusCheck(
-			queues,
-			data,
-			prompt,
-			intentState.phone_number,
-		);
+		await scheduleFirstStkStatusCheck(queues, internalAdapter, data, prompt);
 	} catch (error) {
 		context.logger.warn(
 			"Could not schedule the STK status check; the status poll queries this prompt instead",
@@ -1275,14 +1284,13 @@ type StkPrompt = { checkoutRequestId: string; merchantRequestId?: string };
 
 const scheduleFirstStkStatusCheck = async (
 	queues: InternalQueues,
+	internalAdapter: InternalAdapter,
 	data: PaymentInitiationJobData,
 	prompt: StkPrompt,
-	_phoneNumber: string,
-	internalAdapter?: InternalAdapter,
 ) => {
-	const attempts = internalAdapter
-		? await internalAdapter.listPaymentAttemptsForIntent(data.payment_intent_id)
-		: [];
+	const attempts = await internalAdapter.listPaymentAttemptsForIntent(
+		data.payment_intent_id,
+	);
 	const matched =
 		attempts.find(
 			(row) => row.provider_reference === prompt.checkoutRequestId,
@@ -3665,6 +3673,7 @@ const checkPaymentStatus = async (
 			emitVerified("unavailable");
 			const retried = await reschedulePaymentStatusCheck(
 				context,
+				internalAdapter,
 				queues,
 				data,
 				paymentIntent,
@@ -3729,6 +3738,7 @@ const checkPaymentStatus = async (
 		emitVerified("pending");
 		const retried = await reschedulePaymentStatusCheck(
 			context,
+			internalAdapter,
 			queues,
 			data,
 			paymentIntent,
@@ -3748,6 +3758,7 @@ const checkPaymentStatus = async (
 		emitVerified("unavailable");
 		const retried = await reschedulePaymentStatusCheck(
 			context,
+			internalAdapter,
 			queues,
 			data,
 			paymentIntent,
