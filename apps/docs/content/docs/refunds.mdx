@@ -166,6 +166,19 @@ Senly accepts the attached transfer only when it is final and every check below 
 - Senly stores the 24-hour clock on the refund, and the refund status sweep queues a new check for any `checking` refund whose check job was lost. On a test clock, advancing the clock runs the check.
 - `SENLY_<SLUG>_REFUND_SOURCES` lists comma-separated EIP-55 addresses, such as `SENLY_BASE_REFUND_SOURCES=0x90F79bf6EB2c4f870365E785982E1f101E93b906`.
 
+### Transfers found missing
+
+The 24-hour recheck flags a settled receipt with `review_reason` `settled_transfer_missing` when its transfer is no longer on the chain. Record that loss with `POST /payment_intents/:id/external_reversals`.
+
+- Send `actor`, `note` and an `Idempotency-Key` header. Leave out `provider_reference`: the missing receipt is the reference.
+- Do not send `amount`. The reversal takes what is left of the payment, because each receipt can be reversed only once. A request with `amount` returns `400 VALIDATION_ERROR`.
+- A chain payment with no flagged receipt returns `409 EXTERNAL_REVERSAL_TRANSFER_NOT_MISSING`.
+- A chain payment whose provider is not registered, or does not record refunds, returns `409 PAYMENT_CAPABILITY_UNSUPPORTED`.
+- The request always answers `202` with a pending operator approval that has the reason `transfer_missing`. Nothing is posted yet.
+- Another operator approves it with `POST /operator_approvals/:id/approve`, or the same operator after 24 hours. Senly then records a `SUCCEEDED` refund with reason `TRANSFER_MISSING` and credits `PROVIDER_CLEARING` in the payment currency.
+- The audit log keeps the approver, the requesting operator and the note.
+- Each receipt can be reversed once. A second request returns `409 REFUND_PROVIDER_REFERENCE_IN_USE`.
+
 ## Partial refunds
 
 An `amount` below the remaining refundable balance makes a partial refund. One payment can take several partial refunds, one after another.
