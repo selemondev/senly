@@ -851,7 +851,7 @@ const loseDroppedX402Delivery = (
 		{ requireTransaction: true },
 	);
 
-const voidLapsedX402Payment = async (
+export const voidLapsedX402Payment = async (
 	deps: NeutralJobDependencies,
 	adapter: PaymentProviderAdapter,
 	attempt: PaymentAttemptRecord,

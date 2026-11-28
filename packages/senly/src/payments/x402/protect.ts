@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { ApiError, rateLimitGuidance } from "@senly/errors";
+import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import {
 	type Currency,
 	EventsEnum,
@@ -71,6 +72,10 @@ export const X402_MAX_VALIDITY_MS = 120_000;
 export const X402_LOOKUP_AT_MS = [0, 1_000, 2_000, 4_000] as const;
 export const X402_ROUTE_REQUESTS_PER_MINUTE = 300;
 export const X402_PAYER_PAYMENTS_PER_MINUTE = 60;
+
+const INTENT_CANCEL_SOURCES = paymentIntentLifecycle.sources({
+	type: "CANCEL",
+});
 
 const PAYMENT_SIGNATURE = "payment-signature";
 const PAYMENT_REQUIRED = "PAYMENT-REQUIRED";
@@ -686,7 +691,7 @@ export const voidX402Payment = async (
 				const canceled =
 					await internalAdapter.updatePaymentIntentStatusIfCurrent(
 						payment.payment_intent_id,
-						[PaymentIntentStatus.PROCESSING],
+						INTENT_CANCEL_SOURCES,
 						{
 							status: PaymentIntentStatus.CANCELED,
 							canceled_at: realClock.now(),
