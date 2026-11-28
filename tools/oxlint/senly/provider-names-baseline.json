@@ -76,7 +76,6 @@
     "daraja",
     "mpesa",
     "resultcode",
-    "shortcode",
     "stk"
   ],
   "packages/senly/src/payments/attempts/windows.ts": ["stk"],
