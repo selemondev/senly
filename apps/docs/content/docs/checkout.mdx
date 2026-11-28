@@ -117,6 +117,15 @@ const session = await billing.checkout.sessions.create(
 - `allow_promotion_codes: true` lets the buyer enter a code on the checkout page; [Promotion codes](/docs/promotion-codes) lists the rules.
 - The public session shows the reduction in `amount_discount` and the applied code in `discount`.
 
+## Late payments
+
+A payment that succeeds after its `PAYMENT` session expired, or after the session moved to a new payment intent, is returned once.
+
+- With refunds configured, the payment gets a full automatic refund. M-PESA refunds need `DARAJA_INITIATOR_NAME` plus `DARAJA_SECURITY_CREDENTIAL` or `DARAJA_INITIATOR_PASSWORD`.
+- Without refunds configured, the amount and its VAT are credited to the customer balance.
+- Without refunds configured, when the customer no longer exists, such as a guest removed at expiry, the payment gets a `PENDING` refund that waits for the merchant to process or cancel it.
+- A repeated success callback adds no second refund, credit or pending refund.
+
 ## Currency switching
 
 Every checkout session carries `currency` (the single currency its totals are priced in) and `alternate_currencies` (the sorted list of other currencies in which every line item has a configured price option and every applied discount still applies, including its `minimum_amount`).

@@ -736,6 +736,7 @@ const creditPosting = (
 					: creditsGrantedPosting({
 							amount: input.amount,
 							currency,
+							tax: input.tax,
 							sourceId: id,
 						});
 		case "REFUND_RETURNED":
