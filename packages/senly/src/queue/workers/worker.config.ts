@@ -196,6 +196,7 @@ import { replayCallbackIntake } from "./callback-intake";
 import { sendEmailOnce } from "./email-send-guard";
 import { reportLedgerConservation } from "./ledger-conservation-log";
 import {
+	expireRefundAwaitingReceipt,
 	handleAttemptCheck,
 	handleAttemptExpire,
 	handleAttemptRemainder,
@@ -1538,6 +1539,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						let unconfirmed = 0;
 						let rechecked = 0;
 						let receiptRequeued = 0;
+						let receiptExpired = 0;
 						const written = new Set<string>();
 						for (const refund of candidates) {
 							if (!staleIds.has(refund.id)) continue;
@@ -1554,6 +1556,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								if (isAwaitingReceipt(refund)) {
 									const fresh = await internalAdapter.findRefundById(refund.id);
 									if (fresh && isAwaitingReceipt(fresh)) {
+										if (await expireRefundAwaitingReceipt(neutralDeps, fresh)) {
+											written.add(fresh.id);
+											receiptExpired++;
+											continue;
+										}
 										await requeueRefundReceiptLookup(
 											queues,
 											{
@@ -1687,6 +1694,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							unconfirmed,
 							rechecked,
 							receiptRequeued,
+							receiptExpired,
 							recordedRequeued,
 						};
 					}

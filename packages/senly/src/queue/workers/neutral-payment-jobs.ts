@@ -102,6 +102,12 @@ import {
 } from "@/core/payments/provider-errors";
 import { recordReceiptAllocation } from "@/core/payments/receipt-allocations";
 import {
+	AWAITING_RECEIPT_SINCE,
+	awaitingReceiptSince,
+	isAwaitingReceipt,
+	isReceiptWaitOver,
+} from "@/core/payments/refund-reversal-claim";
+import {
 	checkRecordedRefundTransfer,
 	recordedRefundRecheckMs,
 } from "@/core/payments/refund-transfer-check";
@@ -3679,6 +3685,97 @@ const resolveSettledReceiptIdForRefund = async (
 	return null;
 };
 
+type RefundFailDependencies = Pick<
+	NeutralJobDependencies,
+	"context" | "adapter" | "internalAdapter" | "apiVersion"
+>;
+
+const failRefundReceiptNeverArrived = async (
+	{ context, adapter, internalAdapter, apiVersion }: RefundFailDependencies,
+	refundId: string,
+	requestId: string,
+) =>
+	(
+		await atomicStateChange(adapter, internalAdapter, {
+			requireTransaction: true,
+			execute: async () => {
+				const locked = await internalAdapter.lockRefund(refundId);
+				const lockedState = await internalAdapter.findRefundSendState(refundId);
+				if (
+					!locked ||
+					lockedState?.send_status !== ProviderRequestStatus.NOT_SENT ||
+					!isAwaitingReceipt(locked) ||
+					!isReceiptWaitOver(locked, now())
+				) {
+					return null;
+				}
+				const attempts = await internalAdapter.listPaymentAttemptsForIntent(
+					locked.payment_intent_id,
+				);
+				if (
+					(await resolveSettledReceiptIdForRefund(
+						internalAdapter,
+						locked.payment_intent_id,
+						attempts[attempts.length - 1],
+					)) !== null
+				) {
+					return null;
+				}
+				const lastError = paymentErrorForOwner(
+					context.paymentRegistry,
+					{ provider: locked.provider },
+					"reversal_receipt_not_found",
+					now(),
+				);
+				const failed = await internalAdapter.updateRefundStatusIfCurrent(
+					refundId,
+					REFUND_FAILED_SOURCES,
+					{
+						status: RefundStatus.FAILED,
+						send_status: ProviderRequestStatus.EXHAUSTED,
+						failed_at: now(),
+						last_error: lastError,
+					},
+				);
+				return failed ? { refund: failed, lastError } : null;
+			},
+			event: (failed) =>
+				failed
+					? {
+							type: EventsEnum.REFUND_FAILED,
+							data: { refund: failed.refund, error: failed.lastError },
+							object_type: "refund",
+							object_id: failed.refund.id,
+							api_version: apiVersion,
+							request_id: requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.REFUND_FAILED,
+								`${failed.refund.id}:failed`,
+							),
+						}
+					: null,
+		})
+	).result;
+
+export const expireRefundAwaitingReceipt = (
+	deps: RefundFailDependencies,
+	refund: RefundResponse,
+) =>
+	runWithOptionalRowClock(
+		deps.internalAdapter,
+		refund.test_clock_id,
+		async () => {
+			if (!isAwaitingReceipt(refund) || !isReceiptWaitOver(refund, now())) {
+				return null;
+			}
+			return failRefundReceiptNeverArrived(
+				deps,
+				refund.id,
+				`refund-sweep:${refund.id}`,
+			);
+		},
+	);
+
 export const handleRefundSend = async (
 	data: RefundSendJobData,
 	deps: NeutralJobDependencies,
@@ -3778,13 +3875,30 @@ export const handleRefundSend = async (
 				.object({ awaiting_receipt: z.boolean().optional() })
 				.safeParse(existingRefundMetadata).data?.awaiting_receipt;
 			if (settledReceiptTxId === null) {
-				if (awaitingReceipt === true) {
+				if (
+					awaitingReceipt === true &&
+					awaitingReceiptSince(refund) !== undefined
+				) {
+					if (
+						isReceiptWaitOver(refund, now()) &&
+						(await failRefundReceiptNeverArrived(
+							deps,
+							refund.id,
+							`refund-send:${refund.id}`,
+						))
+					) {
+						return {
+							status: "receipt_not_found" as const,
+							refundId: refund.id,
+						};
+					}
 					return { status: "awaiting_receipt" as const, refundId: refund.id };
 				}
 				await internalAdapter.updateRefund(refund.id, {
 					provider_metadata: {
 						...existingRefundMetadata,
 						awaiting_receipt: true,
+						[AWAITING_RECEIPT_SINCE]: now().getTime(),
 					},
 				});
 				settledReceiptTxId = await resolveSettledReceiptIdForRefund(
@@ -3816,13 +3930,16 @@ export const handleRefundSend = async (
 						type: "SEND",
 					});
 					if (nextStatus === null) return null;
-					const { awaiting_receipt: wasAwaitingReceipt, ...lockedMetadata } =
-						rawPayloadSchema.parse(locked.provider_metadata);
+					const {
+						awaiting_receipt: wasAwaitingReceipt,
+						[AWAITING_RECEIPT_SINCE]: awaitingSince,
+						...lockedMetadata
+					} = rawPayloadSchema.parse(locked.provider_metadata);
 					const sendUpdate: Parameters<InternalAdapter["updateRefund"]>[1] = {
 						send_status: nextStatus,
 						sent_at: sendTime,
 					};
-					if (wasAwaitingReceipt !== undefined) {
+					if (wasAwaitingReceipt !== undefined || awaitingSince !== undefined) {
 						sendUpdate.provider_metadata = lockedMetadata;
 					}
 					await internalAdapter.updateRefund(refund.id, sendUpdate);
