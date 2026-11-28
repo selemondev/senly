@@ -376,6 +376,7 @@ describe.skipIf(skip !== null)(
 				provider_transaction_id: "QKUPPER002",
 				payment_reference: stkAccountReference(intent).toUpperCase(),
 				amount: 2_600,
+				currency: Currency.KES,
 				provider_transaction_time: "",
 				provider_recorded_at: Math.floor(Date.now() / 1000),
 				receiver_account_id: "600000",
