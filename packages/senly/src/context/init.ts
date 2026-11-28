@@ -394,6 +394,7 @@ const startSenly = async <Options extends SenlyOptions>(
 		await stablecoins.createConfiguredStablecoinAdapters({
 			env: providerEnvironment,
 			report: providers,
+			pins: storedPins,
 			loadPeer: (providerKey) => loadCatalogPeer(providerKey),
 			includeTwins: options.testClocks === true,
 		});
@@ -402,6 +403,9 @@ const startSenly = async <Options extends SenlyOptions>(
 	}
 	for (const adapter of stablecoinAdapters.live) {
 		ctx.paymentRegistry.register(adapter);
+	}
+	for (const adapter of stablecoinAdapters.watchOnly) {
+		ctx.paymentRegistry.registerWatchOnly(adapter);
 	}
 	for (const twin of stablecoinAdapters.twins) {
 		ctx.paymentRegistry.registerTwin(twin);

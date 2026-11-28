@@ -1,5 +1,6 @@
 import type { CatalogNetwork, CatalogVariable } from "@/core/providers/types";
 
+import { canonicalEvmAddress } from "./evm/address";
 import { evmNetworkVariables, validateEvmNetwork } from "./evm/settings";
 import { EVM_NETWORKS } from "./registry";
 
@@ -29,6 +30,7 @@ export const EVM_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
 			assetSelection: true,
 			unissuedAssetCode: "STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK",
 			receivingAccountVariable: vars.address,
+			canonicalAccount: canonicalEvmAddress,
 			explorerTxTemplate: network.explorer_tx_template || null,
 			mode: () => (network.testnet ? "test" : "live"),
 			required: {

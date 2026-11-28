@@ -58,6 +58,7 @@ export interface CatalogNetwork {
 	assetSelection: boolean;
 	unissuedAssetCode?: InvalidVariableCode;
 	receivingAccountVariable: string | null;
+	canonicalAccount?: (value: string) => string | null;
 	explorerTxTemplate?: string | null;
 	mode: (env: EnvSnapshot) => InstanceMode;
 	required: VariableGroup;

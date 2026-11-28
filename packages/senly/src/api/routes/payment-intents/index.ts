@@ -85,6 +85,12 @@ import {
 	receiveInbound,
 } from "@/core/payments/inbound/pipeline";
 import { refuseAmountOffStep } from "@/core/payments/money-scale";
+import { validateOperatorActor } from "@/core/payments/operator-actor";
+import {
+	holdForOperatorApproval,
+	operatorApprovalReasons,
+	reversalAssetAmount,
+} from "@/core/payments/operator-controls";
 import {
 	emitPaymentProgress,
 	PaymentProgress,
@@ -116,6 +122,7 @@ import {
 import { scheduleAttemptExpireJob } from "@/core/queue/queues/jobs";
 import type {
 	ExternalReversalCreateRequest,
+	OperatorApprovalRequest,
 	PaymentIntentCancelRequest,
 	PaymentIntentConfirmRequest,
 	PaymentIntentCreateRequest,
@@ -147,6 +154,7 @@ import {
 } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
+import { operatorApprovalOpenApiSchema } from "../operator-approvals";
 import { paymentPromptLimitResponse } from "../pay/link-payment";
 import { refundResponseOpenApiSchema } from "../refunds";
 
@@ -2588,8 +2596,15 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 							"application/json": {
 								schema: {
 									type: "object",
-									required: ["provider_reference"],
+									required: ["actor", "provider_reference"],
 									properties: {
+										actor: {
+											type: "string",
+											minLength: 3,
+											maxLength: 64,
+											description:
+												"The operator recording the reversal. Cannot start with studio:.",
+										},
 										amount: {
 											type: "integer",
 											minimum: 1,
@@ -2611,6 +2626,7 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 									},
 								},
 								example: {
+									actor: "ops-wanjiku",
 									provider_reference: "TJK4H7X2PQ",
 									reversed_at: 1756293600,
 								},
@@ -2639,6 +2655,14 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"202": {
+							description:
+								"The reversed asset amount is at or above the paid asset's high_value_from, so the reversal is stored as a pending operator approval and nothing is recorded until another operator approves it, or the same operator approves it after 24 hours",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": { schema: operatorApprovalOpenApiSchema },
+							},
+						},
 						"400": {
 							description:
 								"The payment intent has not succeeded, or reversed_at is in the future or before the payment",
@@ -2647,7 +2671,11 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema(
 										"invalid_request_error",
-										["REFUND_PAYMENT_INTENT_NOT_SUCCEEDED", "VALIDATION_ERROR"],
+										[
+											"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
+											"VALIDATION_ERROR",
+											"OPERATOR_ACTOR_INVALID",
+										],
 										{ includeParam: true },
 									),
 								},
@@ -2710,9 +2738,15 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
-			const { amount, provider_reference, reversed_at } = ctx.body;
+			const {
+				actor: rawActor,
+				amount,
+				provider_reference,
+				reversed_at,
+			} = ctx.body;
 
 			try {
+				const actor = validateOperatorActor(rawActor);
 				const intent =
 					await ctx.context.internalAdapter.findPaymentIntentById(id);
 				if (!intent) {
@@ -2722,6 +2756,33 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+
+				const reversalAmount = amount ?? intent.amount;
+				const request: OperatorApprovalRequest = {
+					action: "payment_intent.external_reversal",
+					payload: { provider_reference },
+				};
+				if (amount !== undefined) request.payload.amount = amount;
+				if (reversed_at !== undefined) {
+					request.payload.reversed_at = reversed_at;
+				}
+				const held = await holdForOperatorApproval(ctx, {
+					request,
+					reasons: operatorApprovalReasons(
+						await reversalAssetAmount(
+							ctx.context.internalAdapter,
+							ctx.context.paymentRegistry,
+							intent,
+							reversalAmount,
+						),
+					),
+					objectType: "payment_intent",
+					objectId: intent.id,
+					amount: reversalAmount,
+					currency: intent.currency,
+					actor,
+				});
+				if (held !== null) return ctx.json(held, { status: 202 });
 
 				const record = () =>
 					runWithTransaction(
@@ -2748,6 +2809,7 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 								await ctx.context.internalAdapter.createAuditLog({
 									action: AuditAction.CREATE,
 									actor_type: AuditActor.API,
+									actor_id: actor,
 									object_type: "refund",
 									object_id: reversal.refund.id,
 									changes: { after: reversal.refund },

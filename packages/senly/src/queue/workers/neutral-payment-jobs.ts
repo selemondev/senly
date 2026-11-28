@@ -3426,7 +3426,12 @@ export const handleObserve = async (
 			context,
 		);
 	}
-	const owner = await resolveNetworkOrDelay(deps, stream.network);
+	const adapterNetwork = adapter
+		.describe()
+		.networks.find((candidate) => candidate.id === stream.network);
+	const owner = adapterNetwork
+		? { adapter, network: adapterNetwork }
+		: await resolveNetworkOrDelay(deps, stream.network);
 	const asset = owner.network.assets[0];
 	const account = owner.network.accounts[0];
 	const currency = networkCurrency(owner.network);

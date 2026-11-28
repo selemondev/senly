@@ -43,6 +43,7 @@ import type {
 } from "@/core/schemas";
 import type {
 	PaymentAttemptRecord,
+	PaymentAttemptStatusChange,
 	PaymentContext,
 } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
@@ -487,6 +488,7 @@ export const reportBuyerTransaction = async (
 		paymentIntentId: string | null;
 		attemptId?: string | undefined;
 		txId: string;
+		payerAddress?: string | undefined;
 	},
 ): Promise<{ object: "transaction_report"; status: "accepted" }> => {
 	await enforceAttemptRateLimit(
@@ -515,14 +517,25 @@ export const reportBuyerTransaction = async (
 			: round.attempts.findLast(isReportablePaymentAttempt);
 
 	if (matched) {
+		const change: PaymentAttemptStatusChange = {
+			status: matched.status,
+			hint_reference: txId,
+			hint_checked_at: null,
+		};
+		if (input.payerAddress !== undefined) {
+			change.claimed_payer =
+				ctx.context.paymentRegistry
+					.router()
+					.byNetwork(matched.network)
+					?.adapter.collect?.normalizePayer(
+						matched.network,
+						input.payerAddress,
+					) ?? input.payerAddress;
+		}
 		await ctx.context.internalAdapter.updatePaymentAttemptStatusIfCurrent(
 			matched.id,
 			[matched.status],
-			{
-				status: matched.status,
-				hint_reference: txId,
-				hint_checked_at: null,
-			},
+			change,
 		);
 		if (ctx.context.internalQueues) {
 			await enqueueAttemptCheckJob(ctx.context.internalQueues, {

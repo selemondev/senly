@@ -1,3 +1,4 @@
+import { providerNetworkPinKey } from "@/core/providers/account-match";
 import { invalidVariable } from "@/core/providers/reasons";
 import type {
 	EnvSnapshot,
@@ -139,4 +140,52 @@ export const parseActiveEvmNetworks = (
 		});
 	}
 	return active;
+};
+
+export const parseWatchOnlyEvmNetworks = (
+	env: EnvSnapshot,
+	report: ProvidersReport,
+	pins: Readonly<Record<string, string>> | undefined,
+): readonly EvmActiveNetworkConfig[] => {
+	if (pins === undefined) return [];
+	const provider = report.providers.find(
+		(entry) => entry.adapterId === EVM_PROVIDER_ID,
+	);
+	if (provider === undefined) return [];
+	const watchOnly: EvmActiveNetworkConfig[] = [];
+	for (const networkReport of provider.networks) {
+		if (
+			networkReport.state !== "account_pending" ||
+			!networkReport.reasons.some(
+				(reason) => reason.kind === "receiving_account_changed",
+			)
+		) {
+			continue;
+		}
+		const network = EVM_NETWORKS.find((item) => item.id === networkReport.id);
+		if (network === undefined) continue;
+		const pinKey = providerNetworkPinKey(EVM_PROVIDER_ID, network.id);
+		const rawPin = Object.hasOwn(pins, pinKey)
+			? pins[pinKey]
+			: Object.hasOwn(pins, network.id)
+				? pins[network.id]
+				: undefined;
+		if (rawPin === undefined) continue;
+		const receivingAccount = canonicalEvmAddress(rawPin);
+		const vars = evmNetworkVariables(network.slug);
+		const parsedUrls = parseRpcUrls(env[vars.rpcUrls] ?? "");
+		if (receivingAccount === null || !parsedUrls.ok) continue;
+		const selectedSymbols = new Set(networkReport.assets);
+		const assets = network.assets.filter((asset) =>
+			selectedSymbols.has(asset.symbol),
+		);
+		if (assets.length === 0) continue;
+		watchOnly.push({
+			network,
+			receivingAccount,
+			rpcUrls: parsedUrls.urls,
+			assets,
+		});
+	}
+	return watchOnly;
 };

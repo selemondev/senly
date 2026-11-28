@@ -70,6 +70,7 @@ export const paymentAttemptRecord = (
 	payer_type: row.payer_type,
 	payer_identifier: row.payer_identifier,
 	payer_hash: row.payer_hash,
+	claimed_payer: row.claimed_payer ?? null,
 	payer_removed_at: row.payer_removed_at,
 	amount: row.amount,
 	currency: row.currency,

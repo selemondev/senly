@@ -52,6 +52,7 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_refund",
 	"refund_outcome_unknown",
 	"refund_awaiting_approval",
+	"operator_approval_pending",
 	"refund_duplicate_reference",
 	"unknown_provider_callback",
 	"unknown_payment_method",
@@ -1866,6 +1867,15 @@ export const refundDetailSchema = z.object({
 export type RefundDetail = z.infer<typeof refundDetailSchema>;
 export type RefundFull = RefundDetail["refund"];
 
+export const operatorActorSchema = z
+	.string()
+	.trim()
+	.min(3, "Enter 3 to 64 characters")
+	.max(64, "Enter 3 to 64 characters")
+	.refine((value) => !value.toLowerCase().startsWith("studio:"), {
+		message: "Use your own operator name, not one starting with studio:",
+	});
+
 export const refundCreateInputSchema = z
 	.object({
 		paymentIntentId: paymentIntentIdSchema,
@@ -1879,6 +1889,7 @@ export const refundCreateInputSchema = z
 		providerReference: z.string().trim().min(1).max(255).optional(),
 		reversedAt: z.number().int().nonnegative().optional(),
 		idempotencyKey: z.string().trim().min(1).max(255).optional(),
+		actor: operatorActorSchema.optional(),
 	})
 	.refine(
 		(input) =>
@@ -1887,7 +1898,11 @@ export const refundCreateInputSchema = z
 			message: "Enter the recorded transaction reference",
 			path: ["providerReference"],
 		},
-	);
+	)
+	.refine((input) => input.mode !== "recorded" || input.actor !== undefined, {
+		message: "Enter the operator recording this refund",
+		path: ["actor"],
+	});
 export type RefundCreateInput = z.input<typeof refundCreateInputSchema>;
 
 export const refundAttachTransactionInputSchema = z.object({

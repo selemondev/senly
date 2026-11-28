@@ -986,6 +986,7 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 			step: 10_000n,
 			min: 1_000_000n,
 			max_amount: 10_000_000_000n,
+			high_value_from: 1_000_000_000n,
 			reserveOffset: false,
 			source: "test",
 			checked: "2026-11-27",

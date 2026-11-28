@@ -179,6 +179,11 @@ export enum EventsEnum {
 
 	PROVIDER_NETWORK_UNHEALTHY = "provider.network_unhealthy",
 	PROVIDER_NETWORK_RECOVERED = "provider.network_recovered",
+	PROVIDER_ACCOUNT_CHANGED = "provider.account_changed",
+
+	OPERATOR_APPROVAL_CREATED = "operator_approval.created",
+	OPERATOR_APPROVAL_APPROVED = "operator_approval.approved",
+	OPERATOR_APPROVAL_CANCELED = "operator_approval.canceled",
 
 	TRANSACTION_CREATED = "transaction.created",
 	TRANSACTION_UPDATED = "transaction.updated",

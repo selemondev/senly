@@ -5918,6 +5918,166 @@ const getLegacyTables = (): SenlyDBSchema => {
 				],
 			},
 		},
+
+		operatorApprovals: {
+			modelName: "operator_approvals",
+			order: 1,
+			fields: {
+				id: {
+					type: "uuid",
+					required: true,
+					input: false,
+					returned: true,
+					fieldName: "id",
+					unique: true,
+					validator: { output: z.uuid() },
+				},
+				action: {
+					type: "string",
+					required: true,
+					fieldName: "action",
+					validator: { input: z.string().min(1).max(64), output: z.string() },
+				},
+				objectType: {
+					type: "string",
+					required: true,
+					fieldName: "object_type",
+					validator: { input: z.string().min(1).max(64), output: z.string() },
+				},
+				objectId: {
+					type: "string",
+					required: true,
+					fieldName: "object_id",
+					validator: { input: z.string().min(1).max(128), output: z.string() },
+				},
+				reasons: {
+					type: "json",
+					required: true,
+					fieldName: "reasons",
+					validator: { input: z.unknown(), output: z.unknown() },
+				},
+				payload: {
+					type: "json",
+					required: true,
+					fieldName: "payload",
+					validator: { input: z.unknown(), output: z.unknown() },
+				},
+				amount: {
+					type: "number",
+					required: false,
+					fieldName: "amount",
+					validator: {
+						input: z.number().int().nullable().optional(),
+						output: z.number().int().nullable(),
+					},
+				},
+				currency: {
+					type: "string",
+					required: false,
+					fieldName: "currency",
+					validator: {
+						input: z.string().length(3).nullable().optional(),
+						output: z.string().nullable(),
+					},
+				},
+				status: {
+					type: "string",
+					required: true,
+					fieldName: "status",
+					defaultValue: "pending",
+					validator: {
+						input: z.enum(["pending", "approved", "canceled"]).optional(),
+						output: z.enum(["pending", "approved", "canceled"]),
+					},
+				},
+				approvalKind: {
+					type: "string",
+					required: false,
+					fieldName: "approval_kind",
+					validator: {
+						input: z.enum(["second_actor", "timed_self"]).nullable().optional(),
+						output: z.enum(["second_actor", "timed_self"]).nullable(),
+					},
+				},
+				requestedBy: {
+					type: "string",
+					required: true,
+					fieldName: "requested_by",
+					validator: { input: z.string().min(3).max(64), output: z.string() },
+				},
+				requestedAt: {
+					type: "date",
+					required: true,
+					fieldName: "requested_at",
+					defaultValue: () => realClock.now(),
+					validator: dateOutputValidator,
+				},
+				selfApproveAfter: {
+					type: "date",
+					required: true,
+					fieldName: "self_approve_after",
+					validator: { input: z.date(), output: z.date() },
+				},
+				decidedBy: {
+					type: "string",
+					required: false,
+					fieldName: "decided_by",
+					validator: {
+						input: z.string().min(3).max(64).nullable().optional(),
+						output: z.string().nullable(),
+					},
+				},
+				decidedAt: {
+					type: "date",
+					required: false,
+					fieldName: "decided_at",
+					validator: {
+						input: z.date().nullable().optional(),
+						output: z.date().nullable(),
+					},
+				},
+				result: {
+					type: "json",
+					required: false,
+					fieldName: "result",
+					validator: {
+						input: z.unknown().nullable().optional(),
+						output: z.unknown().nullable(),
+					},
+				},
+				createdAt: {
+					type: "date",
+					required: true,
+					input: false,
+					returned: true,
+					fieldName: "created_at",
+					defaultValue: () => realClock.now(),
+					validator: dateOutputValidator,
+				},
+				updatedAt: {
+					type: "date",
+					required: true,
+					input: false,
+					returned: true,
+					fieldName: "updated_at",
+					defaultValue: () => realClock.now(),
+					onUpdate: () => realClock.now(),
+					validator: dateOutputValidator,
+				},
+			},
+			constraints: {
+				indexes: [
+					{
+						name: "operator_approvals_status_requested_at_idx",
+						fields: ["status", "requestedAt"],
+					},
+					{
+						name: "operator_approvals_object_idx",
+						fields: ["objectType", "objectId", "status"],
+					},
+				],
+			},
+		},
 	} satisfies SenlyDBSchema;
 };
 

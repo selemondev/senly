@@ -29,6 +29,7 @@ import {
 	subscriptionDiscountIds,
 } from "@/core/discounts/stored-stack";
 import type { NextActionBody } from "@/core/payments/contract";
+import { payerMatchesSender } from "@/core/payments/operator-controls";
 import { payerDisplayOf } from "@/core/payments/payer-identifier";
 import {
 	paymentLineForAttempt,
@@ -466,6 +467,7 @@ export const paymentAttemptResponse = (
 		asset_decimals: attempt.asset_decimals,
 		asset_amount: attempt.asset_amount.toString(),
 		payer: payerDisplayOf(attempt),
+		payer_matches_sender: payerMatchesSender(attempt.claimed_payer),
 		payment_line: paymentLineForAttempt(
 			attempt,
 			paymentLineOptionsFor(paymentRegistry),

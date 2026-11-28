@@ -15,6 +15,13 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"The database takes payments in the other mode, test or live, than this server",
 	RECEIVING_ACCOUNT_CHANGED:
 		"The database pins a different receiving account for this network than this server runs with",
+	OPERATOR_ACTOR_INVALID:
+		"Actor must be 3 to 64 characters and cannot start with studio:",
+	OPERATOR_APPROVAL_NOT_FOUND: "Operator approval not found",
+	OPERATOR_APPROVAL_NOT_PENDING:
+		"Operator approval is no longer pending and cannot be changed",
+	OPERATOR_APPROVAL_SELF_TOO_EARLY:
+		"The requesting actor cannot self-approve before 24 hours have elapsed",
 	REQUEST_BODY_TOO_LARGE: "Request body is larger than the route accepts",
 	RATE_LIMIT_EXCEEDED: "Rate limit exceeded. Retry after the indicated time",
 	INVALID_JSON: "Request body contains invalid JSON",

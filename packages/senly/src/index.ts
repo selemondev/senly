@@ -24,8 +24,10 @@ export {
 	findLegacyQueueJobs,
 	parseLegacyJobType,
 } from "./queue/convert-legacy-jobs";
+export { isValidOperatorActor } from "./payments/operator-actor";
 export { redactMaskedPayerPhone } from "./payments/receipt-payer-phone";
-export { describeProviders } from "./providers/catalog";
+export { accountsMatch } from "./providers/account-match";
+export { describeProviders, PROVIDER_CATALOG } from "./providers/catalog";
 export {
 	foldNetworkChecks,
 	type NetworkCheckFold,

@@ -51,6 +51,7 @@ export * from "./tables/limit-usage-changes";
 export * from "./tables/limit-usage-counters";
 export * from "./tables/meters";
 export * from "./tables/meter-usage-rollups";
+export * from "./tables/operator-approvals";
 export * from "./tables/payment-attempts";
 export * from "./tables/payment-attempt-match-keys";
 export * from "./tables/payment-instance-state";

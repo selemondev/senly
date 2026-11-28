@@ -1098,6 +1098,7 @@ export type PaymentAttemptRow = {
 	provider_reference: string | null;
 	payer_type: string | null;
 	payer_identifier: string | null;
+	claimed_payer: string | null;
 	amount: number;
 	currency: string;
 	asset_id: string;
@@ -3115,7 +3116,6 @@ const networkNameOf = (
 
 const attemptRawSchema = z
 	.object({
-		payer_matches_sender: z.enum(["claimed", "none"]).optional(),
 		sender: z.string().nullable().optional(),
 		from: z.string().nullable().optional(),
 		block_time: z.union([z.number(), z.string()]).nullable().optional(),
@@ -3150,7 +3150,11 @@ const toPaymentAttemptSummary = (
 	const rawParsed = attemptRawSchema.safeParse(row.raw);
 	const raw = rawParsed.success ? rawParsed.data : null;
 	const payerMatchesSender: PayerMatchesSender =
-		raw?.payer_matches_sender === "claimed" ? "claimed" : "none";
+		row.claimed_payer !== null &&
+		row.claimed_payer !== undefined &&
+		row.claimed_payer.trim() !== ""
+			? "claimed"
+			: "none";
 	const attemptCreatedAt = isoFromUnix(unixFromDate(row.created_at));
 	const sender =
 		raw?.sender ??
