@@ -1259,6 +1259,7 @@ export type DomainPaymentRegistry = PaymentErrorRegistry & {
 				readonly id: string;
 				readonly assets: readonly {
 					readonly id: string;
+					readonly symbol: string;
 					readonly decimals: number;
 					readonly step: bigint;
 				}[];
@@ -3390,6 +3391,7 @@ const attemptRawSchema = z
 		exact_amount: z.string().nullable().optional(),
 		explorer_url: z.string().nullable().optional(),
 		tx_hash: z.string().nullable().optional(),
+		transaction: z.string().nullable().optional().catch(undefined),
 	})
 	.passthrough();
 
@@ -3433,6 +3435,7 @@ const toPaymentAttemptSummary = (
 	);
 	const exactAmount =
 		raw?.exact_amount ?? row.asset_amount_received ?? row.asset_amount ?? null;
+	const transactionHash = raw?.transaction ?? raw?.tx_hash ?? null;
 	const hasDisputeFacts =
 		sender !== null ||
 		blockTime !== null ||
@@ -3449,11 +3452,12 @@ const toPaymentAttemptSummary = (
 				assetSymbol: row.asset_symbol ?? null,
 				currency: row.currency ?? "",
 				amount: Number(row.amount ?? 0),
-				transactionHash: raw?.tx_hash ?? null,
+				transactionHash,
 			}
 		: null;
 	const meta = registry.networkMeta?.(provider, network) ?? null;
-	const txRef = raw?.tx_hash ?? row.provider_reference ?? row.reference ?? null;
+	const txRef =
+		transactionHash ?? row.provider_reference ?? row.reference ?? null;
 	const explorerUrl =
 		raw?.explorer_url ??
 		(meta?.explorerTxTemplate && txRef
@@ -3484,6 +3488,7 @@ const toPaymentAttemptSummary = (
 				: null,
 		payerMatchesSender,
 		disputeFacts,
+		transactionHash,
 		paymentLine:
 			txRef !== null
 				? { text: `${networkName} ${txRef}`.trim(), explorerUrl }
@@ -4111,6 +4116,31 @@ const readReceiptLinks = async (
 	);
 };
 
+const receiptAssetOf = (
+	row: PaymentReceiptRow,
+	registry?: DomainPaymentRegistry,
+): { readonly symbol: string; readonly decimals: number } | null => {
+	const assetId = row.asset_id ?? null;
+	if (
+		assetId === null ||
+		registry?.adapter === undefined ||
+		registry.has?.(row.provider) !== true
+	) {
+		return null;
+	}
+	const network = row.network ?? "";
+	return (
+		registry
+			.adapter(row.provider)
+			.describe()
+			.networks.filter(
+				(candidate) => network === "" || candidate.id === network,
+			)
+			.flatMap((candidate) => candidate.assets)
+			.find((asset) => asset.id === assetId) ?? null
+	);
+};
+
 const toReceiptSummary = (
 	row: PaymentReceiptRow,
 	invoiceNumber: string | null,
@@ -4119,6 +4149,7 @@ const toReceiptSummary = (
 	registry?: DomainPaymentRegistry,
 ): ReceiptSummary => {
 	const match = receiptMatchOf(row, fundingIntentIds);
+	const asset = receiptAssetOf(row, registry);
 	const network = row.network ?? "";
 	const networkName =
 		network === ""
@@ -4169,6 +4200,8 @@ const toReceiptSummary = (
 		currency: row.currency,
 		assetId: row.asset_id ?? null,
 		assetAmount: row.asset_amount ?? null,
+		assetSymbol: asset?.symbol ?? null,
+		assetDecimals: asset?.decimals ?? null,
 		reviewReason: row.review_reason ?? null,
 		payer:
 			payerDisplay === null

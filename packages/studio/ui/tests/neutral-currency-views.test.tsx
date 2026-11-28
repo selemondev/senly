@@ -346,6 +346,7 @@ describe("provider-neutral per-currency Studio views", () => {
 						display: "0xabc0000000000000000000000000000000000001",
 					},
 					payerMatchesSender: "claimed",
+					transactionHash: "0xtxhash0001",
 					paymentLine: {
 						text: "0xtxhash0001",
 						explorerUrl: "https://basescan.org/tx/0xtxhash0001",
@@ -389,6 +390,61 @@ describe("provider-neutral per-currency Studio views", () => {
 		expect(dispute?.textContent).toContain("+1m 0s vs attempt creation");
 		expect(dispute?.textContent).toContain("7.750000 USDC");
 		expect(dispute?.innerHTML).toContain("0xtxhash0001");
+	});
+
+	it("shows an attempt's asset amount and exact amount in whole units with the asset's decimals", async () => {
+		const detail = baseIntentDetail({
+			attempts: [
+				{
+					id: "att_02",
+					status: "SUCCEEDED",
+					provider: "EVM",
+					network: "base",
+					networkName: "Base",
+					flow: "payer_transfer",
+					amount: 770,
+					currency: "USD",
+					assetId: "eip155:8453/erc20:0xusdc",
+					assetSymbol: "USDC",
+					assetDecimals: 6,
+					assetAmount: "7700000",
+					assetAmountReceived: "7700000",
+					payer: {
+						type: "address",
+						display: "0xabc0000000000000000000000000000000000001",
+					},
+					payerMatchesSender: "none",
+					transactionHash: null,
+					paymentLine: null,
+					error: null,
+					receiptId: null,
+					disputeFacts: {
+						sender: "0xabc0000000000000000000000000000000000001",
+						blockTime: null,
+						attemptCreatedAt: "2026-10-30T09:00:00.000Z",
+						exactAmount: "7700000",
+						assetSymbol: "USDC",
+						currency: "USD",
+						amount: 770,
+						transactionHash: null,
+					},
+					createdAt: "2026-10-30T09:00:00.000Z",
+					expiresAt: null,
+					updatedAt: "2026-10-30T09:01:00.000Z",
+				},
+			],
+		});
+
+		const host = await mount(<AttemptTimelineCard detail={detail} />);
+		const item = host.querySelector(
+			'[data-testid="attempt-timeline-item-att_02"]',
+		);
+		const dispute = host.querySelector(
+			'[data-testid="attempt-dispute-facts-att_02"]',
+		);
+		expect(item?.textContent).toContain("Asset amount7.70 USDC");
+		expect(dispute?.textContent).toContain("Exact amount7.70 USDC");
+		expect(item?.textContent).not.toContain("7700000");
 	});
 
 	it("renders ProviderCard with contract-typed string assets, package status, and structured reasons", async () => {

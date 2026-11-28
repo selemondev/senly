@@ -10,7 +10,7 @@ import { Field, FieldGrid } from "../../components/detail-fields";
 import { PaymentErrorFields } from "../../components/payment-error";
 import { StatusBadge } from "../../components/status-badge";
 import { StreamTimeCell } from "../../components/time-cell";
-import { formatMoney } from "../../lib/domain-format";
+import { formatAssetAmount, formatMoney } from "../../lib/domain-format";
 import { sentenceCase } from "../../lib/domain-labels";
 import {
 	attemptStatusTone,
@@ -67,9 +67,11 @@ const AttemptItem = ({
 					value={
 						attempt.assetAmount === null
 							? null
-							: attempt.assetSymbol === null
-								? attempt.assetAmount
-								: `${attempt.assetAmount} ${attempt.assetSymbol}`
+							: formatAssetAmount(
+									attempt.assetAmount,
+									attempt.assetSymbol,
+									attempt.assetDecimals,
+								)
 					}
 				/>
 				<Field
@@ -176,9 +178,11 @@ const AttemptItem = ({
 							value={
 								dispute.exactAmount === null
 									? null
-									: dispute.assetSymbol === null
-										? dispute.exactAmount
-										: `${dispute.exactAmount} ${dispute.assetSymbol}`
+									: formatAssetAmount(
+											dispute.exactAmount,
+											dispute.assetSymbol,
+											attempt.assetDecimals,
+										)
 							}
 						/>
 						<Field

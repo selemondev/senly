@@ -31,7 +31,7 @@ import { StatusBadge } from "../../components/status-badge";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import {
-	formatAssetUnits,
+	formatAssetAmount,
 	formatDateTime,
 	formatMoney,
 	listTimeTitle,
@@ -48,6 +48,7 @@ import {
 	blockTimeDeltaText,
 	PAYER_CLAIM_TEXT,
 } from "../payment-intents/lifecycle";
+import { receiptAssetAmount } from "./format";
 import { ReceiptMatchBadge } from "./list";
 import { ReceiptReassignCard, ReceiptResolveCard } from "./resolve";
 import { initialReceiptsSearch, RECEIPT_MATCH_REASON_LABELS } from "./search";
@@ -93,6 +94,8 @@ interface ReceiptChainFacts {
 	blockTime: string | null;
 	assetId: string | null;
 	assetAmount: string | null;
+	assetSymbol: string | null;
+	assetDecimals: number | null;
 }
 
 const exactAmountText = (
@@ -100,13 +103,17 @@ const exactAmountText = (
 	candidate: ReceiptCandidateAttempt,
 ): string | null => {
 	if (facts.assetAmount === null) return null;
-	if (facts.assetId === candidate.assetId) {
-		const units = formatAssetUnits(facts.assetAmount, candidate.assetDecimals);
-		if (units !== null) return `${units} ${candidate.assetSymbol}`;
-	}
-	return facts.assetId === null
-		? facts.assetAmount
-		: `${facts.assetAmount} ${facts.assetId}`;
+	return facts.assetId === candidate.assetId
+		? formatAssetAmount(
+				facts.assetAmount,
+				candidate.assetSymbol,
+				candidate.assetDecimals,
+			)
+		: formatAssetAmount(
+				facts.assetAmount,
+				facts.assetSymbol ?? facts.assetId,
+				facts.assetDecimals,
+			);
 };
 
 export const CandidateAttemptRow = ({
@@ -347,6 +354,8 @@ export const ReceiptDetailPage = (): ReactElement => {
 		blockTime: receipt.occurredAt,
 		assetId: receipt.assetId,
 		assetAmount: receipt.assetAmount,
+		assetSymbol: receipt.assetSymbol,
+		assetDecimals: receipt.assetDecimals,
 	};
 	const hasSuggestedMatches =
 		suggestedMatches.short.length > 0 || suggestedMatches.late.length > 0;
@@ -427,12 +436,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 					},
 					{
 						label: "Asset amount",
-						value:
-							receipt.assetAmount === null
-								? null
-								: receipt.assetId === null
-									? receipt.assetAmount
-									: `${receipt.assetAmount} ${receipt.assetId}`,
+						value: receiptAssetAmount(receipt),
 						mono: true,
 						hideWhenNull: true,
 					},
