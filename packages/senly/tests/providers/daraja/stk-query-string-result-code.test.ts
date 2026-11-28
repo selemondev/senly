@@ -95,17 +95,23 @@ describe("STK status check with a non-numeric final ResultCode", () => {
 				_job: { data: { result_code: number | string } },
 			) => ({}),
 		);
-		const intentAdapter = {
+		const intentAdapter = withInitiationClaim({
 			findPaymentIntentById: async () => ({
 				id: "pi_1",
-				provider: "DARAJA",
 				amount: 100,
+				currency: "KES",
 				status: "PROCESSING",
-				provider_metadata: {},
-				provider_transaction_id: "ws_CO_1",
+				phone_number: "254712345678",
 				test_clock_id: null,
 			}),
-		};
+			updatePaymentIntent: vi.fn(async () => ({})),
+		});
+		const round = await intentAdapter.openStkRound("pi_1");
+		await intentAdapter.updatePaymentAttemptStatusIfCurrent(
+			round,
+			["STARTED"],
+			{ status: "PENDING", provider_reference: "ws_CO_1", sent_at: AT },
+		);
 
 		await handlePaymentCallbackDurable(
 			{
