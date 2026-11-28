@@ -2120,6 +2120,40 @@ describe.skipIf(skip !== null)(
 			]);
 		});
 
+		test("a paid second prompt whose receipt lands after 40 minutes of checks, with a non-final answer in between, is still booked", async () => {
+			const { stk, earlier, phone, billRef } = await seedTwoPromptIntent();
+			await deliverStk(stkBody(stk.checkoutRequestId, 0, 20_000, "QKSTK00131"));
+			darajaStkOutcome.set(earlier, "0");
+
+			await withPull(async () => {
+				for (let check = 0; check < 4; check++) {
+					expect((await runQueuedCheck()).outcome).toBe("rechecking");
+				}
+				darajaStkOutcome.set(earlier, "4999");
+				const nonFinal = await runQueuedCheck();
+				expect(nonFinal).toMatchObject({
+					outcome: "rechecking",
+					data: { attempt: 4 },
+				});
+				darajaStkOutcome.set(earlier, "0");
+				await recordPulled({
+					transId: "QKSTK00132",
+					billRef,
+					amountMinor: 20_000,
+					msisdn: phone,
+				});
+				expect((await runQueuedCheck()).outcome).toBe("booked");
+			});
+
+			const duplicates = await duplicateCharges(stk.id);
+			expect(duplicates).toHaveLength(1);
+			expect(await receiptHolder("QKSTK00132")).toBe(duplicates[0]!.id);
+			expect((await promptAttempt(stk.id, earlier)).status).toBe(
+				"SUCCEEDED_LATE",
+			);
+			expect(await promptChecks()).toEqual([]);
+		});
+
 		test("a second prompt's callback that arrives after its pulled receipt was booked books nothing more", async () => {
 			const { invoice, stk, earlier, phone, billRef } =
 				await seedTwoPromptIntent();

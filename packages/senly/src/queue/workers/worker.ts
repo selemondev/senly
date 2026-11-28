@@ -1738,10 +1738,6 @@ const checkStkPromptCharge = async (
 		!window || now().getTime() >= window.watch_until.getTime()
 			? unresolved(reason)
 			: { outcome: "rechecking", delayMs };
-	const queryAgain = (reason: string) => {
-		const delay = STK_CALLBACK_VERIFY_DELAYS_MS[check.step];
-		return delay === undefined ? unresolved(reason) : checkAgain(reason, delay);
-	};
 
 	const darajaAdapter = await resolveRowDarajaAdapter(
 		verifier.darajaAdapterFor,
@@ -1765,14 +1761,16 @@ const checkStkPromptCharge = async (
 		);
 	}
 	if (query.ResponseCode !== "0") {
-		return queryAgain(
+		return checkAgain(
 			`Daraja refused the STK query (${query.ResponseCode}): ${query.ResponseDescription}`,
+			STK_CALLBACK_VERIFY_DELAYS_MS[check.step],
 		);
 	}
 	if (query.ResultCode !== "0") {
 		if (!DARAJA_STK_FINAL_FAILURE_CODES.has(query.ResultCode)) {
-			return queryAgain(
+			return checkAgain(
 				`the STK query result is not final (${query.ResultCode}): ${query.ResultDesc}`,
+				STK_CALLBACK_VERIFY_DELAYS_MS[check.step],
 			);
 		}
 		await internalAdapter.updatePaymentAttemptStatusIfCurrent(

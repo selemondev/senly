@@ -724,5 +724,77 @@ describe.skipIf(skip !== null)(
 			const afterSecond = await snapshotState();
 			expect(afterSecond).toEqual(afterFirst);
 		}, 60_000);
+
+		test("a legacy prompt check for a superseded prompt converts to one attempt check for that prompt", async () => {
+			const { internalAdapter, adapter } = database;
+			const intent = await internalAdapter.createPaymentIntent({
+				customer_id: customerId,
+				amount: 12_000,
+				currency: "KES",
+				phone_number: "254712345678",
+				provider: "DARAJA",
+			});
+			await internalAdapter.updatePaymentIntentStatusIfCurrent(
+				intent.id,
+				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+				{ status: PaymentIntentStatus.PROCESSING },
+			);
+			const prompt = await openStkRound(
+				{ adapter, internalAdapter, paymentRegistry: context.paymentRegistry },
+				intent,
+				{ dunningAttempt: null },
+			);
+			await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+				prompt.id,
+				["STARTED"],
+				{
+					status: "PENDING",
+					provider_reference: "ws_CO_SUPERSEDED_CHK_1",
+					sent_at: new Date(),
+				},
+			);
+			await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+				prompt.id,
+				["PENDING"],
+				{ status: "SUPERSEDED" },
+			);
+			await enqueueStkPromptChargeCheck(
+				queues,
+				{
+					payment_intent_id: intent.id,
+					checkout_request_id: "ws_CO_SUPERSEDED_CHK_1",
+					provider_account_id: "default",
+					attempt: 2,
+				},
+				{ delay: 20_000 },
+			);
+
+			await convertLegacyQueueJobs({
+				queues,
+				context,
+				adapter,
+				internalAdapter,
+				apiVersion: DEFAULT_VERSION,
+				redis: rawRedis,
+				force: true,
+			});
+
+			expect(await findLegacyQueueJobs(queues.payment)).toEqual([]);
+			const checks = (
+				await queues.payment.getJobs(["waiting", "delayed", "prioritized"])
+			).filter(
+				(job) =>
+					job?.data.type === "attempt_check" &&
+					job.data.data.attempt_id === prompt.id,
+			);
+			expect(
+				checks.map((job) => ({ id: job?.id, data: job?.data.data })),
+			).toEqual([
+				{
+					id: attemptCheckJobId(prompt.id),
+					data: { attempt_id: prompt.id, attempt: 2, network: prompt.network },
+				},
+			]);
+		}, 60_000);
 	},
 );
