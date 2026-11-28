@@ -25,6 +25,7 @@ import { receiptResolveInputSchema } from "../../src/lanes/domain/contract";
 import type { ReceiptResolveInput } from "../../src/lanes/domain/contract";
 import type { ConnectorClient, Handshake } from "../src/lib/connector";
 import { capturePairing } from "../src/lib/pairing";
+import { CandidateAttemptRow } from "../src/routes/receipts/detail";
 import {
 	ReceiptReassignCard,
 	ReceiptResolveCard,
@@ -392,5 +393,65 @@ describe("receipt review and resolve UI", () => {
 
 		expect(host.textContent).toContain("Reassign customer credit");
 		expect(host.textContent).toContain("inflow reconciliation stays balanced");
+	});
+
+	it("shows the chain sender, block time against attempt creation and exact amount beside the claim", async () => {
+		const detail = makeDetail();
+		const candidate = detail.hintingAttempts[0]!;
+		const host = await mount(
+			<CandidateAttemptRow
+				candidate={candidate}
+				chainFacts={{
+					sender: detail.receipt.payerIdentifier,
+					blockTime: detail.receipt.occurredAt,
+					assetId: detail.receipt.assetId,
+					assetAmount: detail.receipt.assetAmount,
+				}}
+				selectable={false}
+				selected={false}
+				onSelect={() => {}}
+			/>,
+		);
+
+		const claim = host.querySelector(
+			`[data-testid="receipt-payer-claim-${ATTEMPT_A}"]`,
+		);
+		expect(claim?.textContent).toBe("Claimed, not proven");
+		expect(claim?.closest('[data-tone="positive"]')).toBeNull();
+		expect(
+			host.querySelector(`[data-testid="receipt-chain-sender-${ATTEMPT_A}"]`)
+				?.innerHTML,
+		).toContain("0x3333333333333333333333333333333333333333");
+		expect(
+			host.querySelector(`[data-testid="receipt-block-time-${ATTEMPT_A}"]`)
+				?.textContent,
+		).toContain("\u22125m 0s vs attempt creation");
+		expect(
+			host.querySelector(`[data-testid="receipt-exact-amount-${ATTEMPT_A}"]`)
+				?.textContent,
+		).toBe("7.700000 USDC");
+	});
+
+	it("shows a USDT receipt's exact amount in its own base units beside a USDC hint", async () => {
+		const detail = makeDetail();
+		const host = await mount(
+			<CandidateAttemptRow
+				candidate={detail.hintingAttempts[0]!}
+				chainFacts={{
+					sender: detail.receipt.payerIdentifier,
+					blockTime: detail.receipt.occurredAt,
+					assetId: "USDT",
+					assetAmount: "7700000",
+				}}
+				selectable={false}
+				selected={false}
+				onSelect={() => {}}
+			/>,
+		);
+
+		expect(
+			host.querySelector(`[data-testid="receipt-exact-amount-${ATTEMPT_A}"]`)
+				?.textContent,
+		).toBe("7700000 USDT");
 	});
 });

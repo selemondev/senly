@@ -131,6 +131,13 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(
 				await ids("select target as id from senly_migration_state"),
 			).toEqual([]);
+			expect(
+				(
+					await pool.query(
+						"select to_regclass('public.payment_attempts')::text as attempts, to_regclass('public.payment_attempt_payer_proofs')::text as proofs",
+					)
+				).rows,
+			).toEqual([{ attempts: "payment_attempts", proofs: null }]);
 		}, 120_000);
 	},
 );

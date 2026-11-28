@@ -59,6 +59,16 @@ export const formatMoneyCompact = (
 export const moneyTitle = (minorUnits: number, currency: string): string =>
 	`Stored as ${minorUnits} (${currency.toUpperCase()} minor units)`;
 
+export const formatAssetUnits = (
+	baseUnits: string,
+	decimals: number,
+): string | null => {
+	if (!/^\d+$/.test(baseUnits)) return null;
+	if (decimals <= 0) return baseUnits;
+	const padded = baseUnits.padStart(decimals + 1, "0");
+	return `${padded.slice(0, -decimals)}.${padded.slice(-decimals)}`;
+};
+
 const DATE_TIME = new Intl.DateTimeFormat("en-US", {
 	dateStyle: "medium",
 	timeStyle: "short",

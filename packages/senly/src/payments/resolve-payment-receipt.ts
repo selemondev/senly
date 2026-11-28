@@ -66,6 +66,7 @@ import {
 	findHintingAttempts,
 	isReceiptReviewableStatus,
 	isReceiptScreeningBlocked,
+	registryPayerCanonicalizer,
 } from "@/core/payments/receipt-review";
 import {
 	assertConfirmedSettleCheck,
@@ -504,6 +505,7 @@ export const resolvePaymentReceipt = async (
 			const hintingAttempts = await findHintingAttempts(
 				adapter,
 				receiptReviewSource,
+				registryPayerCanonicalizer(context.paymentRegistry),
 			);
 			if (hintingAttempts.length >= 2 && input.confirmCompetingHints !== true) {
 				throw new ApiError(

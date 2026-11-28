@@ -270,6 +270,7 @@ describe.skipIf(skip !== null)(
 			expiresAt?: Date;
 			hintReference?: string | null;
 			payerIdentifier?: string | null;
+			claimedPayer?: string | null;
 			raw?: Metadata;
 			currency?: Currency;
 			network?: string;
@@ -324,8 +325,8 @@ describe.skipIf(skip !== null)(
 				raw: overrides.raw ?? {},
 			});
 			await kit.pool.query(
-				"update payment_attempts set created_at = $1, updated_at = $1 where id = $2",
-				[createdAt, stripPrefix(attempt.id)],
+				"update payment_attempts set created_at = $1, updated_at = $1, claimed_payer = $3 where id = $2",
+				[createdAt, stripPrefix(attempt.id), overrides.claimedPayer ?? null],
 			);
 			const group = await kit.internalAdapter.lockPaymentReservationGroup!({
 				provider: EVM_PROVIDER_ID,
@@ -477,7 +478,7 @@ describe.skipIf(skip !== null)(
 				assetOffset: 4_213n,
 				createdAt: new Date("2026-11-26T09:50:00.000Z"),
 				hintReference: txHash,
-				payerIdentifier: SENDER_ADDRESS,
+				claimedPayer: SENDER_ADDRESS,
 			});
 			await insertTransferAttempt({
 				customerId: customerB.id,
@@ -486,6 +487,8 @@ describe.skipIf(skip !== null)(
 				assetOffset: 4_217n,
 				createdAt: new Date("2026-11-26T09:51:00.000Z"),
 				hintReference: txHash,
+				payerIdentifier: SENDER_ADDRESS,
+				claimedPayer: "0x4444444444444444444444444444444444444444",
 			});
 			await insertTransferAttempt({
 				customerId: customerLate.id,
@@ -565,6 +568,13 @@ describe.skipIf(skip !== null)(
 			expect(paymentReceiptResponseSchema.parse(untouched.json).status).toBe(
 				"unmatched",
 			);
+
+			const selfApproval = await apiRequest(
+				"POST",
+				`/operator_approvals/${pending.id}/approve`,
+				{ body: { actor: "ops@example.com" } },
+			);
+			expect(selfApproval.status).toBe(409);
 
 			const approved = await apiRequest(
 				"POST",
