@@ -269,6 +269,86 @@ jobs:
       - name: Test Svelte
         run: bun run --cwd packages/svelte test
 
+  test-chain-nodes:
+    name: Test against anvil and solana-test-validator
+    needs: build-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FOUNDRY_VERSION: v1.10.1
+      AGAVE_VERSION: v4.4.2
+      AGAVE_SHA256: 165d29fa81f8a0bce57c647124e38b3e0f1a03fedbb29c2d197df1a780467b1b
+      SENLY_REQUIRE_CHAIN_NODES: "1"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
+
+      - name: Download package builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
+      - name: Restore anvil
+        id: anvil-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.foundry/versions/foundry-rs/foundry/${{ env.FOUNDRY_VERSION }}/anvil
+          key: anvil-${{ runner.os }}-${{ runner.arch }}-${{ env.FOUNDRY_VERSION }}
+
+      - name: Install anvil
+        if: steps.anvil-cache.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+          cache: "false"
+
+      - name: Restore solana-test-validator
+        id: agave-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.agave/${{ env.AGAVE_VERSION }}
+          key: agave-${{ runner.os }}-${{ runner.arch }}-${{ env.AGAVE_VERSION }}
+
+      - name: Install solana-test-validator
+        if: steps.agave-cache.outputs.cache-hit != 'true'
+        run: |
+          archive="$RUNNER_TEMP/solana-release.tar.bz2"
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 -o "$archive" \
+            "https://github.com/anza-xyz/agave/releases/download/${AGAVE_VERSION}/solana-release-x86_64-unknown-linux-gnu.tar.bz2"
+          echo "${AGAVE_SHA256}  ${archive}" | sha256sum --check --strict
+          mkdir -p "$HOME/.agave/$AGAVE_VERSION"
+          tar -xjf "$archive" -C "$HOME/.agave/$AGAVE_VERSION" --strip-components=2 \
+            solana-release/bin/solana-test-validator
+          rm "$archive"
+
+      - name: Put the pinned chain nodes on PATH
+        run: |
+          echo "$HOME/.foundry/versions/foundry-rs/foundry/$FOUNDRY_VERSION" >> "$GITHUB_PATH"
+          echo "$HOME/.agave/$AGAVE_VERSION" >> "$GITHUB_PATH"
+
+      - name: Show chain node versions
+        run: |
+          anvil --version
+          solana-test-validator --version
+
+      - name: Test against the chain nodes
+        run: |
+          bun test --parallel \
+            packages/senly/tests/providers/stablecoins/evm-anvil-conformance.integration.test.ts \
+            packages/senly/tests/providers/stablecoins/solana-validator-conformance.integration.test.ts \
+            packages/cli/tests/commands/dev-anvil.integration.test.ts \
+            packages/cli/tests/commands/dev-solana.integration.test.ts \
+            packages/billing-core/tests/wallets/evm-wallets.test.ts \
+            packages/billing-core/tests/wallets/solana-wallets.test.ts
+
   timings:
     name: Merge recorded test durations
     needs: test
@@ -424,6 +504,7 @@ jobs:
         build,
         test,
         test-frameworks,
+        test-chain-nodes,
         timings,
         cli-runtimes,
         commitlint,
