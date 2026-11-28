@@ -393,9 +393,14 @@ describe.skipIf(skip !== null)(
 			const created = await create({
 				amount: 50_000,
 				customer_id: customer.id,
+				provider: "DARAJA",
 			});
 			const id = String(created.body?.id);
-			const initialPhone = String(created.body?.phone_number);
+			const initialPayer = await kit.internalAdapter.findPaymentIntentPayer(id);
+			expect(initialPayer).toEqual({
+				phone_number: "+254712345678",
+				provider: "DARAJA",
+			});
 
 			const updated = await invoke(updatePaymentIntent(rateLimiters), {
 				method: "PUT",
@@ -410,11 +415,10 @@ describe.skipIf(skip !== null)(
 			});
 
 			expect(updated.status).toBe(200);
-			expect(updated.body).toMatchObject({
-				phone_number: initialPhone,
-				provider: "DARAJA",
-				metadata: { order_id: "1" },
-			});
+			expect(updated.body?.metadata).toEqual({ order_id: "1" });
+			expect(await kit.internalAdapter.findPaymentIntentPayer(id)).toEqual(
+				initialPayer,
+			);
 
 			const eventsBeforeNoop = (
 				await kit.pool.query<{ n: number }>(
@@ -436,11 +440,10 @@ describe.skipIf(skip !== null)(
 			});
 
 			expect(noop.status).toBe(200);
-			expect(noop.body).toMatchObject({
-				phone_number: initialPhone,
-				provider: "DARAJA",
-				metadata: { order_id: "1" },
-			});
+			expect(noop.body?.metadata).toEqual({ order_id: "1" });
+			expect(await kit.internalAdapter.findPaymentIntentPayer(id)).toEqual(
+				initialPayer,
+			);
 			const eventsAfterNoop = (
 				await kit.pool.query<{ n: number }>(
 					`select count(*)::int as n from events where type = 'payment_intent.updated' and data->'object'->>'id' = $1`,

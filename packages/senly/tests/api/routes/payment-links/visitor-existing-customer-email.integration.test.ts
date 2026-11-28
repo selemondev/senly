@@ -268,10 +268,13 @@ describe.skipIf(unavailable !== null)(
 
 			const method = await app.request<{
 				customer_id: string;
-				phone_number: string;
+				payer: { type: string; display: string } | null;
 			}>("GET", `/payment_methods/${subscription?.payment_method_id}`);
 			expect(method.json.customer_id).toBe(victim.id);
-			expect(method.json.phone_number).toContain("708000003");
+			expect(method.json.payer).toEqual({
+				type: "phone",
+				display: "07••••0003",
+			});
 
 			const invoices = await app.request<{
 				data: { amount_due: number; status: string }[];
