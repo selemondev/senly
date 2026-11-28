@@ -35,13 +35,15 @@ type WebhookDeliveriesMethodKeys =
 	| "findStaleProcessingWebhookDeliveries"
 	| "createPluginHookDeliveries"
 	| "claimPluginHookDelivery"
-	| "settlePluginHookDelivery"
+	| "completePluginHookDelivery"
+	| "failPluginHookDelivery"
 	| "listPendingPluginHookDeliveries"
 	| "updateWebhookDeliveryStatusIfCurrent"
 	| "retryWebhookDelivery"
 	| "redactWebhookDeliveryPayloads"
 	| "redactEventData"
-	| "deleteExpiredWebhookDeliveries";
+	| "deleteExpiredWebhookDeliveries"
+	| "deleteExpiredPluginHookFailures";
 
 export const createWebhookDeliveriesMethods = (
 	ctx: AdapterContext,
@@ -218,14 +220,28 @@ export const createWebhookDeliveriesMethods = (
 			return claimed > 0;
 		},
 
-		settlePluginHookDelivery: async (id, outcome) => {
+		completePluginHookDelivery: async (id) => {
+			await removeMany("plugin_hook_deliveries", [
+				{ field: "id", value: id },
+				{ field: "status", value: PluginHookDeliveryStatus.PENDING },
+			]);
+		},
+
+		failPluginHookDelivery: async (id, error) => {
 			const stamp = realClock.now();
-			await update("plugin_hook_deliveries", [{ field: "id", value: id }], {
-				status: outcome.status,
-				error: outcome.error,
-				completed_at: stamp,
-				updated_at: stamp,
-			});
+			await updateMany(
+				"plugin_hook_deliveries",
+				[
+					{ field: "id", value: id },
+					{ field: "status", value: PluginHookDeliveryStatus.PENDING },
+				],
+				{
+					status: PluginHookDeliveryStatus.FAILED,
+					error,
+					completed_at: stamp,
+					updated_at: stamp,
+				},
+			);
 		},
 
 		listPendingPluginHookDeliveries: async ({ after, limit }) => {
@@ -414,6 +430,25 @@ export const createWebhookDeliveriesMethods = (
 			);
 			if (expired.length === 0) return 0;
 			return removeMany("webhook_deliveries", [
+				{
+					field: "id",
+					value: expired.map((delivery) => delivery.id),
+					operator: "in",
+				},
+			]);
+		},
+
+		deleteExpiredPluginHookFailures: async (before, limit) => {
+			const expired = await findMany(
+				"plugin_hook_deliveries",
+				[
+					{ field: "status", value: PluginHookDeliveryStatus.FAILED },
+					{ field: "created_at", value: before, operator: "lt" },
+				],
+				{ limit, sortBy: { field: "created_at", direction: "asc" } },
+			);
+			if (expired.length === 0) return 0;
+			return removeMany("plugin_hook_deliveries", [
 				{
 					field: "id",
 					value: expired.map((delivery) => delivery.id),

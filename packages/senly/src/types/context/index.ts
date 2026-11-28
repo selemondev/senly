@@ -26,7 +26,6 @@ import type {
 	Model,
 	PaymentIntentStatus,
 	PayoutStatus,
-	PluginHookDeliveryStatus,
 	Price as PriceType,
 	ProviderCallbackOutcome,
 	RefundReason,
@@ -3129,15 +3128,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	claimPluginHookDelivery(
 		delivery: Pick<PluginHookDeliveryRecord, "id" | "claimed_at">,
 	): Promise<boolean>;
-	settlePluginHookDelivery(
-		id: string,
-		outcome: {
-			status:
-				| PluginHookDeliveryStatus.COMPLETED
-				| PluginHookDeliveryStatus.FAILED;
-			error: string | null;
-		},
-	): Promise<void>;
+	completePluginHookDelivery(id: string): Promise<void>;
+	failPluginHookDelivery(id: string, error: string): Promise<void>;
 	listPendingPluginHookDeliveries(page: {
 		after?: string;
 		limit: number;
@@ -3215,6 +3207,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<number>;
 	redactEventData(before: Date, limit: number, now: Date): Promise<number>;
 	deleteExpiredWebhookDeliveries(before: Date, limit: number): Promise<number>;
+	deleteExpiredPluginHookFailures(before: Date, limit: number): Promise<number>;
 	createRefundParty(input: {
 		refund_id: string;
 		role: string;
