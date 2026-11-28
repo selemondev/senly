@@ -574,7 +574,7 @@ describe.skipIf(skip !== null)(
 				const post = (paymentIntentId: string, key: string) =>
 					invoke(
 						confirmPaymentIntent(rateLimiters),
-						{ params: { id: paymentIntentId }, body: {}, context },
+						{ params: { id: paymentIntentId }, query: {}, body: {}, context },
 						key,
 					);
 				return [
@@ -876,6 +876,7 @@ describe.skipIf(skip !== null)(
 								confirmPaymentIntent(rateLimiters),
 								{
 									params: { id: confirmIntent.id },
+									query: {},
 									body: { phone_number: "+254711111111" },
 									context,
 								},
@@ -1130,6 +1131,7 @@ describe.skipIf(skip !== null)(
 						confirmPaymentIntent(rateLimiters),
 						{
 							params: { id: absent(invoice.id).replace("in_", "pi_") },
+							query: {},
 							body: {},
 							context,
 						},
@@ -1162,7 +1164,7 @@ describe.skipIf(skip !== null)(
 					discountCreateRequestSchema.parse({
 						code: `CLAIM${Date.now()}`,
 						type: Discount.PERCENTAGE,
-						value: 10,
+						percent_off: 10,
 						minimum_amount: 0,
 						maximum_discount_amount: 0,
 						max_uses_per_customer: 10,

@@ -25,6 +25,10 @@ import {
 	runMain,
 	type RunOptions,
 } from "../support/cli";
+import {
+	useMigrationSteps,
+	useShippedMigrationSteps,
+} from "../support/migration-steps";
 
 let dir: string;
 
@@ -1405,6 +1409,7 @@ describe("init", () => {
 			data = await mkdtemp(join(tmpdir(), "senly-init-db-"));
 			vi.stubEnv("SENLY_FIXTURE_DATA_DIR", data);
 			vi.stubEnv("SENLY_FIXTURE_BETTER_AUTH", "");
+			useMigrationSteps([]);
 			envKeys = new Set(Object.keys(process.env));
 			await app({ hono: "4.0.0" });
 			await mkdir(join(dir, "src"));
@@ -1416,6 +1421,7 @@ describe("init", () => {
 				if (!envKeys.has(key)) delete process.env[key];
 			}
 			vi.unstubAllEnvs();
+			useShippedMigrationSteps();
 			await rm(data, { recursive: true, force: true });
 		}, 60_000);
 
