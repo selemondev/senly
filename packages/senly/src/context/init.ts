@@ -15,6 +15,8 @@ import { toPaymentEndpoints } from "../api/payment-endpoints";
 import { createProviderCircuitBreakers } from "../circuit-breaker";
 import { startWorkerHeartbeats } from "../payments/observe/worker-heartbeat";
 import { ProviderRegistry } from "../payments/provider-registry";
+import { createX402Facilitator } from "../payments/x402/facilitator";
+import { readX402FacilitatorSettings } from "../payments/x402/facilitator-settings";
 import { startPluginHookReplay } from "../plugins/lifecycle";
 import { resolveSenlyPlugins } from "../plugins/runtime";
 import { trackTunnelURL } from "../plugins/tunnel/tunnel-url";
@@ -261,6 +263,18 @@ const startSenly = async <Options extends SenlyOptions>(
 		}
 	}
 	ctx.paymentRegistry = new ProviderRegistry(providers);
+	const x402Settings = readX402FacilitatorSettings(
+		providerEnvironment,
+		providers,
+	);
+	if (x402Settings.state === "configured") {
+		const facilitator = createX402Facilitator({
+			settings: x402Settings,
+			logger: ctx.logger,
+		});
+		ctx.x402Facilitator = facilitator;
+		running.own(async () => facilitator.shutdown());
+	}
 	logProvidersStartupLine(ctx.logger, providers, {
 		production: isProductionEnv(),
 		studio: isStudioRun(),

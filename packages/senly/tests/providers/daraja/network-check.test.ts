@@ -179,6 +179,7 @@ describe("runNetworkChecks", () => {
 		mode: "test",
 		storedMode: null,
 		currencies: ["KES"],
+		x402: { state: "unset", origin: null, reasons: [] },
 		providers: [
 			{
 				key: "daraja",

@@ -1,3 +1,8 @@
+import {
+	readX402FacilitatorSettings,
+	x402Report,
+} from "@/core/payments/x402/facilitator-settings";
+
 import { accountsMatch, providerNetworkPinKey } from "./account-match";
 import { invalidVariable } from "./reasons";
 import type {
@@ -389,6 +394,12 @@ export const activate = (
 		mode,
 		storedMode: input.storedMode,
 		currencies: [...currencies].sort(),
+		x402: x402Report(
+			readX402FacilitatorSettings(input.env, {
+				mode,
+				storedMode: input.storedMode,
+			}),
+		),
 		providers,
 	};
 };

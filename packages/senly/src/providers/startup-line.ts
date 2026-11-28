@@ -78,6 +78,14 @@ export const providersStartupLine = (
 			];
 		});
 	});
+	if (report.x402.state === "configured") {
+		parts.push(`x402 facilitator ${report.x402.origin}`);
+	} else if (report.x402.state === "invalid") {
+		anyReason = true;
+		parts.push(
+			`x402 unavailable: ${report.x402.reasons.map(reasonText).join(" | ")}`,
+		);
+	}
 	const message = `Payment providers: ${parts.join("; ")}.`;
 	if (run.studio && !run.production) return { level: "info", message };
 	const level =
