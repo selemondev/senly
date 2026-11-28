@@ -32,6 +32,7 @@ import { receiptAttemptAssets } from "./2026-11-28-01-receipt-attempt-assets";
 import { attemptPayerPhones } from "./2026-11-28-02-attempt-payer-phones";
 import { attemptReceivingAccounts } from "./2026-11-28-03-attempt-receiving-accounts";
 import { x402Payments } from "./2026-11-28-04-x402-payments";
+import { captureSourceIds } from "./2026-11-28-05-capture-source-ids";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -65,4 +66,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	attemptPayerPhones,
 	attemptReceivingAccounts,
 	x402Payments,
+	captureSourceIds,
 ];
