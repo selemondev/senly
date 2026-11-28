@@ -18,7 +18,7 @@ import {
 } from "vitest";
 
 import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	stkAccountReference,
 	resolveReversalTransactionId,
@@ -234,7 +234,7 @@ describe.skipIf(skip !== null)(
 			const intent = await kit.internalAdapter.findPaymentIntentById(id);
 			const attempt = (
 				await kit.internalAdapter.findLatestPaymentAttempts([id])
-			).get(id);
+			).get(addPrefix("payment_intents", id));
 			expect(intent?.status).toBe(PaymentIntentStatus.SUCCEEDED);
 			expect(stkReceiptNumber(attempt!)).toBeNull();
 			return {
@@ -273,7 +273,7 @@ describe.skipIf(skip !== null)(
 		const storedReceiptNumber = async (intentId: string) =>
 			stkReceiptNumber(
 				(await kit.internalAdapter.findLatestPaymentAttempts([intentId])).get(
-					intentId,
+					addPrefix("payment_intents", intentId),
 				)!,
 			);
 
