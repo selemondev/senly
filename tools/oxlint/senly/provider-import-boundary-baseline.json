@@ -34,7 +34,6 @@
   "api/routes/test-clocks/index.ts": ["providers/daraja/simulator"],
   "checkout/promotion-code-attempts.ts": ["providers/daraja/simulator/deliver"],
   "init/base.ts": ["providers/daraja/simulator/deliver"],
-  "payments/attempts/attempt-rounds.ts": ["providers/daraja/settings"],
   "payments/c2b-status-verification.ts": ["type:providers/daraja/status-query"],
   "payments/credit-payment-receipt.ts": ["providers/daraja/status-query"],
   "payments/provider-metadata.ts": ["type:providers/daraja/types"],
