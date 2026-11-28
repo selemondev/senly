@@ -1,8 +1,7 @@
-import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -14,13 +13,14 @@ import {
 	SOLANA_LOCAL_NETWORK_ID,
 	SOLANA_NETWORKS,
 } from "../../../senly/src/providers/stablecoins";
+import {
+	solanaValidatorBinary,
+	solanaValidatorUnavailableReason,
+} from "../../../senly/tests/support/solana/validator-harness";
 import { runDevFund } from "../../src/commands/dev/fund";
 import { runDev } from "../../src/commands/dev/index";
 import { runDevPay } from "../../src/commands/dev/pay";
-import {
-	findSolanaValidatorBinary,
-	readSolanaTokenBalance,
-} from "../../src/commands/dev/solana";
+import { readSolanaTokenBalance } from "../../src/commands/dev/solana";
 import {
 	SOLANA_LOCAL_BUYERS,
 	SOLANA_LOCAL_MERCHANT_ADDRESS,
@@ -30,14 +30,10 @@ import { DEFAULT_FUND_USDC_BASE_UNITS } from "../../src/commands/dev/test-usdc";
 import { detectMode } from "../../src/core/mode";
 import { createOutput } from "../../src/core/output";
 
-const AGAVE_BIN = join(
-	homedir(),
-	".local/share/solana/install/active_release/bin/solana-test-validator",
-);
-const validator =
-	findSolanaValidatorBinary() ?? (existsSync(AGAVE_BIN) ? AGAVE_BIN : null);
+const unavailable = solanaValidatorUnavailableReason();
+const validator = solanaValidatorBinary();
 
-describe.skipIf(validator === null)(
+describe.skipIf(unavailable !== null)(
 	"senly dev end-to-end on real solana-test-validator",
 	() => {
 		const port = 20_000 + Math.floor(Math.random() * 20_000);
