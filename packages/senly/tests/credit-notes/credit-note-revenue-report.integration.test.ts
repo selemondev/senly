@@ -109,10 +109,11 @@ describe.skipIf(skip !== null)(
 				async () =>
 					(
 						await app.request<{
-							provider_metadata: { provider_receipt_number?: string } | null;
+							latest_attempt: { payment_line: { text: string } | null } | null;
 						}>("GET", `/payment_intents/${paid.payment_intent_id}`)
 					).json,
-				(intent) => Boolean(intent.provider_metadata?.provider_receipt_number),
+				(intent) =>
+					/^M-PESA \S+$/.test(intent.latest_attempt?.payment_line?.text ?? ""),
 			);
 
 			const note = await app.request<{ refund_id: string | null }>(
