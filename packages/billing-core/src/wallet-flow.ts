@@ -21,6 +21,7 @@ import {
 } from "./checkout-client";
 import {
 	isWalletConnectorError,
+	WALLET_DISCOVERY_WINDOW_MS,
 	type StablecoinFamilyClient,
 	type WalletConnectInput,
 	type WalletConnector,
@@ -39,7 +40,6 @@ import {
 	walletNetwork,
 } from "./wallet-resolve";
 
-export const WALLET_DISCOVERY_WINDOW_MS = 400;
 export const WALLET_DETECTED_MIN_MS = 1200;
 
 /** `handheld` comes from `readEnvironment()`, read once before the flow starts. */

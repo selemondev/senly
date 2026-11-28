@@ -1,4 +1,12 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["./src", "./tests"]
+  "include": [
+    "./src",
+    "./tests",
+    "../senly/tests/support/docker-container.ts",
+    "../senly/tests/support/evm/anvil-harness.ts"
+  ],
+  "compilerOptions": {
+    "rootDir": "../.."
+  }
 }

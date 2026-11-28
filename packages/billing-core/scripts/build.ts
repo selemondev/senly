@@ -13,6 +13,8 @@ const js = await Bun.build({
 		`${root}src/index.ts`,
 		`${root}src/number-flow.ts`,
 		`${root}src/chart/index.ts`,
+		`${root}src/wallets/evm.ts`,
+		`${root}src/wallets/walletconnect.ts`,
 	],
 	outdir: `${root}dist`,
 	root: `${root}src`,
