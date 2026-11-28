@@ -5,6 +5,8 @@ import type {
 	PaymentReceiptStatus,
 	ProviderRequestStatus,
 	RefundTransferState,
+	X402PaymentEvent,
+	X402PaymentState,
 	IdempotencyRecordStatus as WrittenIdempotencyRecordStatus,
 	ProviderEventRecordStatus as WrittenProviderEventRecordStatus,
 } from "@senly/machines";
@@ -632,6 +634,68 @@ export interface OperatorApprovalUpdate {
 	decided_at: Date;
 	result: OperatorApprovalResult | null;
 }
+
+export interface X402PaymentRecord {
+	id: string;
+	payment_intent_id: string;
+	attempt_id: string;
+	network: string;
+	asset_id: string;
+	payer: string;
+	nonce: string;
+	resource_url: string;
+	resource_url_hash: string;
+	method: string;
+	payment_identifier: string | null;
+	request_fingerprint: string;
+	facilitator_transaction: string | null;
+	status: X402PaymentState;
+	send_status: ProviderRequestStatus;
+	claimed_until: Date | null;
+	delivered_at: Date | null;
+	kept_at: Date | null;
+	customer_id: string | null;
+	agent_identity_id: string | null;
+	authorization_policy_id: string | null;
+	created_at: Date;
+	updated_at: Date;
+}
+
+export interface X402AuthorizationKey {
+	network: string;
+	asset_id: string;
+	payer: string;
+	nonce: string;
+}
+
+export interface X402PaymentSave extends X402AuthorizationKey {
+	verification: { readonly isValid: true };
+	provider: string;
+	payment_intent_id: string;
+	attempt_id: string;
+	resource_url: string;
+	method: string;
+	payment_identifier: string | null;
+	request_fingerprint: string;
+	customer_id?: string | null;
+	agent_identity_id?: string | null;
+	authorization_policy_id?: string | null;
+}
+
+export type X402PaymentSaved =
+	| { kind: "saved"; payment: X402PaymentRecord }
+	| { kind: "existing"; payment: X402PaymentRecord };
+
+export type X402PaymentPatch = Partial<
+	Pick<
+		X402PaymentRecord,
+		| "send_status"
+		| "facilitator_transaction"
+		| "claimed_until"
+		| "delivered_at"
+		| "kept_at"
+	>
+>;
 
 export type PaymentAttemptStatusChange = Pick<PaymentAttemptRecord, "status"> &
 	Partial<
@@ -2626,6 +2690,22 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		approvalId: string,
 		patch: OperatorApprovalUpdate,
 	): Promise<OperatorApprovalRecord | null>;
+	saveX402Payment(input: X402PaymentSave): Promise<X402PaymentSaved>;
+	findX402PaymentById(paymentId: string): Promise<X402PaymentRecord | null>;
+	findX402PaymentByAuthorization(
+		key: X402AuthorizationKey,
+	): Promise<X402PaymentRecord | null>;
+	findX402PaymentByAttempt(
+		attemptId: string,
+	): Promise<X402PaymentRecord | null>;
+	lockX402PaymentByIntent(
+		paymentIntentId: string,
+	): Promise<X402PaymentRecord | null>;
+	moveX402Payment(
+		paymentId: string,
+		event: X402PaymentEvent,
+		patch?: X402PaymentPatch,
+	): Promise<X402PaymentRecord | null>;
 	updatePaymentAttemptStatusIfCurrent(
 		attempt_id: string,
 		current_statuses: PaymentAttemptStatus[],

@@ -1,0 +1,250 @@
+import { ApiError, SenlyError } from "@senly/errors";
+import { x402PaymentInsertState, x402PaymentLifecycle } from "@senly/machines";
+
+import { runWithTransaction } from "@/core/context";
+import { realClock } from "@/core/context/clock";
+import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { isUniqueConstraintViolation } from "@/core/idempotency";
+import { authorizationMatchKey } from "@/core/payments/match-keys";
+import {
+	removedX402Payer,
+	resourceUrlHash,
+} from "@/core/payments/x402/payment-keys";
+import type {
+	InternalAdapter,
+	X402AuthorizationKey,
+	X402PaymentRecord,
+	X402PaymentSave,
+	X402PaymentSaved,
+} from "@/core/types/context";
+import type { DbX402Payment } from "@/core/types/db/schema/db";
+
+type X402PaymentsMethodKeys =
+	| "saveX402Payment"
+	| "findX402PaymentById"
+	| "findX402PaymentByAuthorization"
+	| "findX402PaymentByAttempt"
+	| "lockX402PaymentByIntent"
+	| "moveX402Payment";
+
+export const x402PaymentRecord = (row: DbX402Payment): X402PaymentRecord => ({
+	id: addPrefix("x402_payments", row.id),
+	payment_intent_id: addPrefix("payment_intents", row.payment_intent_id),
+	attempt_id: addPrefix("payment_attempts", row.attempt_id),
+	network: row.network,
+	asset_id: row.asset_id,
+	payer: row.payer,
+	nonce: row.nonce,
+	resource_url: row.resource_url,
+	resource_url_hash: row.resource_url_hash,
+	method: row.method,
+	payment_identifier: row.payment_identifier,
+	request_fingerprint: row.request_fingerprint,
+	facilitator_transaction: row.facilitator_transaction,
+	status: row.status,
+	send_status: row.send_status,
+	claimed_until: row.claimed_until,
+	delivered_at: row.delivered_at,
+	kept_at: row.kept_at,
+	customer_id:
+		row.customer_id === null ? null : addPrefix("customers", row.customer_id),
+	agent_identity_id:
+		row.agent_identity_id === null
+			? null
+			: addPrefix("agent_identities", row.agent_identity_id),
+	authorization_policy_id:
+		row.authorization_policy_id === null
+			? null
+			: addPrefix("agent_authorization_policies", row.authorization_policy_id),
+	created_at: row.created_at,
+	updated_at: row.updated_at,
+});
+
+export const createX402PaymentsMethods = (
+	ctx: AdapterContext,
+): Pick<InternalAdapter, X402PaymentsMethodKeys> => {
+	const { adapter, create, findMany, findOne, options, update } = ctx;
+
+	const byAuthorization = async (key: X402AuthorizationKey) => {
+		const payer = key.payer.toLowerCase();
+		const [row] = await findMany(
+			"x402_payments",
+			[
+				{ field: "network", value: key.network },
+				{ field: "asset_id", value: key.asset_id },
+				{
+					field: "payer",
+					value: options.instanceSecret
+						? [payer, removedX402Payer(options.instanceSecret, payer)]
+						: [payer],
+					operator: "in",
+				},
+				{ field: "nonce", value: key.nonce.toLowerCase() },
+			],
+			{ limit: 1 },
+		);
+		return row ?? null;
+	};
+
+	const byIdentifier = async (hash: string, identifier: string) =>
+		(await findOne("x402_payments", [
+			{ field: "resource_url_hash", value: hash },
+			{ field: "payment_identifier", value: identifier },
+		])) ?? null;
+
+	const existingFor = async (
+		input: X402PaymentSave,
+		hash: string,
+	): Promise<X402PaymentSaved | null> => {
+		if (input.payment_identifier !== null) {
+			const sameIdentifier = await byIdentifier(hash, input.payment_identifier);
+			if (
+				sameIdentifier &&
+				sameIdentifier.request_fingerprint !== input.request_fingerprint
+			) {
+				throw new ApiError(
+					"This payment identifier was already used on this resource with a different request.",
+					"X402_PAYMENT_IDENTIFIER_REUSE",
+					409,
+					{ param: "payment_identifier" },
+				);
+			}
+			if (sameIdentifier) {
+				return { kind: "existing", payment: x402PaymentRecord(sameIdentifier) };
+			}
+		}
+		const sameAuthorization = await byAuthorization(input);
+		return sameAuthorization
+			? { kind: "existing", payment: x402PaymentRecord(sameAuthorization) }
+			: null;
+	};
+
+	return {
+		saveX402Payment: async (input) => {
+			if (input.verification.isValid !== true) {
+				throw new SenlyError(
+					"An x402 payment is saved only after the facilitator verified it; call /verify first.",
+				);
+			}
+			const hash = resourceUrlHash(input.resource_url);
+			const payer = input.payer.toLowerCase();
+			const nonce = input.nonce.toLowerCase();
+			return runWithTransaction(
+				adapter,
+				async () => {
+					const existing = await existingFor(input, hash);
+					if (existing) return existing;
+					const now = realClock.now();
+					let row: DbX402Payment;
+					try {
+						row = await runWithTransaction(
+							adapter,
+							() =>
+								create("x402_payments", {
+									payment_intent_id: stripPrefix(input.payment_intent_id),
+									attempt_id: stripPrefix(input.attempt_id),
+									network: input.network,
+									asset_id: input.asset_id,
+									payer,
+									nonce,
+									resource_url: input.resource_url,
+									resource_url_hash: hash,
+									method: input.method.toUpperCase(),
+									payment_identifier: input.payment_identifier,
+									request_fingerprint: input.request_fingerprint,
+									status: x402PaymentInsertState.SAVE,
+									send_status: "not_sent",
+									customer_id:
+										input.customer_id == null
+											? null
+											: stripPrefix(input.customer_id),
+									agent_identity_id:
+										input.agent_identity_id == null
+											? null
+											: stripPrefix(input.agent_identity_id),
+									authorization_policy_id:
+										input.authorization_policy_id == null
+											? null
+											: stripPrefix(input.authorization_policy_id),
+									created_at: now,
+									updated_at: now,
+								}),
+							{ nested: "savepoint", requireTransaction: true },
+						);
+					} catch (error) {
+						if (!isUniqueConstraintViolation(error)) throw error;
+						const raced = await existingFor(input, hash);
+						if (raced) return raced;
+						throw error;
+					}
+					await create("payment_attempt_match_keys", {
+						attempt_id: stripPrefix(input.attempt_id),
+						provider: input.provider,
+						network: input.network,
+						match_key: authorizationMatchKey({
+							assetId: input.asset_id,
+							payer,
+							nonce,
+						}),
+						group_id: null,
+						offset: null,
+						active: true,
+						reserved: true,
+						created_at: now,
+						updated_at: now,
+					});
+					return { kind: "saved", payment: x402PaymentRecord(row) };
+				},
+				{ requireTransaction: true },
+			);
+		},
+
+		findX402PaymentById: async (paymentId) => {
+			const row = await findOne("x402_payments", [
+				{ field: "id", value: stripPrefix(paymentId) },
+			]);
+			return row ? x402PaymentRecord(row) : null;
+		},
+
+		findX402PaymentByAuthorization: async (key) => {
+			const row = await byAuthorization(key);
+			return row ? x402PaymentRecord(row) : null;
+		},
+
+		findX402PaymentByAttempt: async (attemptId) => {
+			const row = await findOne("x402_payments", [
+				{ field: "attempt_id", value: stripPrefix(attemptId) },
+			]);
+			return row ? x402PaymentRecord(row) : null;
+		},
+
+		lockX402PaymentByIntent: async (paymentIntentId) => {
+			const [row] = await findMany(
+				"x402_payments",
+				[{ field: "payment_intent_id", value: stripPrefix(paymentIntentId) }],
+				{ limit: 1, lock: "update" },
+			);
+			return row ? x402PaymentRecord(row) : null;
+		},
+
+		moveX402Payment: async (paymentId, event, patch = {}) => {
+			const sources = x402PaymentLifecycle.sources(event);
+			const [source] = sources;
+			if (source === undefined) return null;
+			const row = await update(
+				"x402_payments",
+				[
+					{ field: "id", value: stripPrefix(paymentId) },
+					{ field: "status", value: sources, operator: "in" },
+				],
+				{
+					...patch,
+					status: x402PaymentLifecycle.transition(source, event),
+					updated_at: realClock.now(),
+				},
+			);
+			return row ? x402PaymentRecord(row) : null;
+		},
+	};
+};

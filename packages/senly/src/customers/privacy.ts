@@ -102,6 +102,7 @@ export interface CustomerPrivacyAuditContext {
 	requestId?: string | null;
 	ipAddress?: string | undefined;
 	userAgent?: string | undefined;
+	instanceSecret?: string | undefined;
 }
 
 const anonymizedEmailFor = (customerId: string): string =>
@@ -794,6 +795,7 @@ export const anonymizeCustomerData = async (
 					extraScrubValues,
 					exactScrubValues,
 					includeAlreadyRemoved: true,
+					instanceSecret: audit.instanceSecret,
 				},
 				now,
 			);

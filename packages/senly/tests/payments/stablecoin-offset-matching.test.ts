@@ -851,6 +851,7 @@ describe("core-computed stablecoin windows, high occupancy, and quarantine", () 
 			failProviderWatchCursor: cursor.failProviderWatchCursor,
 			findPaymentReceiptsByReference: async () => [],
 			lockPaymentIntent: async () => {},
+			lockX402PaymentByIntent: async () => null,
 			lockPaymentAttemptsForIntent: async () => [attemptRecord],
 			updatePaymentAttemptStatusIfCurrent: async (_id, statuses, data) => {
 				if (!statuses.includes(attemptRecord.status)) return null;
@@ -1339,6 +1340,7 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 				listPaymentAttemptsForIntent: async () => [attemptRecord],
 				lockPaymentAttemptsForIntent: async () => [attemptRecord],
 				lockPaymentIntent: async () => {},
+				lockX402PaymentByIntent: async () => null,
 				findPaymentIntentById: async (id) =>
 					id === "pi_sol_1" ? intentRecord : null,
 				findCheckoutSessionByPaymentIntentId: async () => null,
@@ -1752,6 +1754,7 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 			findPaymentReceiptsByReference: async () => [],
 			findPaymentReceiptById: async (id) => receipts.get(id) ?? null,
 			lockPaymentIntent: async () => {},
+			lockX402PaymentByIntent: async () => null,
 			lockPaymentAttemptsForIntent: async (intentId) =>
 				intentId === "pi_sol_exp" ? [attemptRecord] : [],
 			findPaymentIntentLatestAttemptId: async () => null,
@@ -2079,6 +2082,7 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 			],
 			findPaymentReceiptById: async (id) => receipts.get(id) ?? null,
 			lockPaymentIntent: async () => {},
+			lockX402PaymentByIntent: async () => null,
 			lockPaymentAttemptsForIntent: async () => [],
 			findPaymentIntentLatestAttemptId: async () => null,
 			findPaymentAttemptByProviderReference: async () => null,
@@ -2203,6 +2207,7 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 					test_clock_id: null,
 				}),
 			lockPaymentIntent: async () => {},
+			lockX402PaymentByIntent: async () => null,
 			lockPaymentAttemptsForIntent: async () => [lockedSnapshot],
 			listPaymentAttemptMatchKeysForAttempt: async () => matchKeys,
 			lockPaymentReservationGroup: async (group) => ({

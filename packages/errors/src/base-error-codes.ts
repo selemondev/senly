@@ -552,6 +552,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"An idempotency key is required for this operation.",
 	IDEMPOTENCY_KEY_REUSE:
 		"This idempotency key was already used with a different request.",
+	X402_PAYMENT_IDENTIFIER_REUSE:
+		"This x402 payment identifier was already used on this resource with a different request.",
 	IDEMPOTENCY_IN_PROGRESS:
 		"A request with this idempotency key is already being processed.",
 	IDEMPOTENCY_REQUEST_FAILED:

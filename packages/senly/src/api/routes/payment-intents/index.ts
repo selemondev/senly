@@ -52,7 +52,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
 import { stalePaymentIntentAmount } from "@/core/customer-balance";
-import { stripIntentInternalMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
+import { callerIntentMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
@@ -855,8 +855,12 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 				description,
 				subscription_id,
 				invoice_id,
-				metadata,
+				metadata: callerMetadata,
 			} = ctx.body;
+			const metadata =
+				callerMetadata === undefined || callerMetadata === null
+					? callerMetadata
+					: callerIntentMetadata(callerMetadata);
 			let acquiredIdempotencyRecordId: string | null = null;
 			let acquiredIdempotencyLockToken: number | null = null;
 			let idempotencyKey = "";
@@ -1412,9 +1416,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 				});
 
 				const sanitizedMetadata =
-					metadata !== undefined
-						? stripIntentInternalMetadata(metadata)
-						: undefined;
+					metadata !== undefined ? callerIntentMetadata(metadata) : undefined;
 
 				const updateData: {
 					amount?: number;

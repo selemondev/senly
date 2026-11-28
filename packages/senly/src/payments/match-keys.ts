@@ -26,3 +26,6 @@ export const authorizationMatchKey = (
 	input: AuthorizationMatchKeyInput,
 ): string =>
 	`ref:auth:${input.assetId}:${input.payer.toLowerCase()}:${input.nonce.toLowerCase()}`;
+
+export const isAuthorizationMatchKey = (key: string): boolean =>
+	key.startsWith("ref:auth:");
