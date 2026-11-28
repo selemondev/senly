@@ -29764,7 +29764,14 @@
 												"maximum": 9007199254740991,
 												"type": "integer"
 											},
+											"note": {
+												"type": "string"
+											},
 											"provider_reference": {
+												"type": "string"
+											},
+											"reason": {
+												"const": "TRANSFER_MISSING",
 												"type": "string"
 											},
 											"reversed_at": {
@@ -29787,7 +29794,8 @@
 												"destination_override",
 												"high_value",
 												"screening_review",
-												"screening_unavailable"
+												"screening_unavailable",
+												"transfer_missing"
 											],
 											"type": "string"
 										},
@@ -29990,7 +29998,8 @@
 												"destination_override",
 												"high_value",
 												"screening_review",
-												"screening_unavailable"
+												"screening_unavailable",
+												"transfer_missing"
 											],
 											"type": "string"
 										},
@@ -30176,7 +30185,8 @@
 												"destination_override",
 												"high_value",
 												"screening_review",
-												"screening_unavailable"
+												"screening_unavailable",
+												"transfer_missing"
 											],
 											"type": "string"
 										},
@@ -30352,7 +30362,14 @@
 												"maximum": 9007199254740991,
 												"type": "integer"
 											},
+											"note": {
+												"type": "string"
+											},
 											"provider_reference": {
+												"type": "string"
+											},
+											"reason": {
+												"const": "TRANSFER_MISSING",
 												"type": "string"
 											},
 											"reversed_at": {
@@ -30375,7 +30392,8 @@
 												"destination_override",
 												"high_value",
 												"screening_review",
-												"screening_unavailable"
+												"screening_unavailable",
+												"transfer_missing"
 											],
 											"type": "string"
 										},
@@ -30578,7 +30596,8 @@
 												"destination_override",
 												"high_value",
 												"screening_review",
-												"screening_unavailable"
+												"screening_unavailable",
+												"transfer_missing"
 											],
 											"type": "string"
 										},
@@ -30764,7 +30783,8 @@
 												"destination_override",
 												"high_value",
 												"screening_review",
-												"screening_unavailable"
+												"screening_unavailable",
+												"transfer_missing"
 											],
 											"type": "string"
 										},
@@ -30940,7 +30960,14 @@
 												"maximum": 9007199254740991,
 												"type": "integer"
 											},
+											"note": {
+												"type": "string"
+											},
 											"provider_reference": {
+												"type": "string"
+											},
+											"reason": {
+												"const": "TRANSFER_MISSING",
 												"type": "string"
 											},
 											"reversed_at": {
@@ -30963,7 +30990,8 @@
 												"destination_override",
 												"high_value",
 												"screening_review",
-												"screening_unavailable"
+												"screening_unavailable",
+												"transfer_missing"
 											],
 											"type": "string"
 										},
@@ -31166,7 +31194,8 @@
 												"destination_override",
 												"high_value",
 												"screening_review",
-												"screening_unavailable"
+												"screening_unavailable",
+												"transfer_missing"
 											],
 											"type": "string"
 										},
@@ -31352,7 +31381,8 @@
 												"destination_override",
 												"high_value",
 												"screening_review",
-												"screening_unavailable"
+												"screening_unavailable",
+												"transfer_missing"
 											],
 											"type": "string"
 										},
@@ -51852,7 +51882,8 @@
 									"DUPLICATE",
 									"FRAUDULENT",
 									"OTHER",
-									"EXTERNAL_REVERSAL"
+									"EXTERNAL_REVERSAL",
+									"TRANSFER_MISSING"
 								],
 								"type": "string"
 							},
@@ -52315,7 +52346,8 @@
 									"DUPLICATE",
 									"FRAUDULENT",
 									"OTHER",
-									"EXTERNAL_REVERSAL"
+									"EXTERNAL_REVERSAL",
+									"TRANSFER_MISSING"
 								],
 								"type": "string"
 							},
@@ -52936,7 +52968,8 @@
 									"DUPLICATE",
 									"FRAUDULENT",
 									"OTHER",
-									"EXTERNAL_REVERSAL"
+									"EXTERNAL_REVERSAL",
+									"TRANSFER_MISSING"
 								],
 								"type": "string"
 							},
@@ -53407,7 +53440,8 @@
 									"DUPLICATE",
 									"FRAUDULENT",
 									"OTHER",
-									"EXTERNAL_REVERSAL"
+									"EXTERNAL_REVERSAL",
+									"TRANSFER_MISSING"
 								],
 								"type": "string"
 							},
@@ -53871,7 +53905,8 @@
 									"DUPLICATE",
 									"FRAUDULENT",
 									"OTHER",
-									"EXTERNAL_REVERSAL"
+									"EXTERNAL_REVERSAL",
+									"TRANSFER_MISSING"
 								],
 								"type": "string"
 							},
@@ -54355,7 +54390,8 @@
 									"DUPLICATE",
 									"FRAUDULENT",
 									"OTHER",
-									"EXTERNAL_REVERSAL"
+									"EXTERNAL_REVERSAL",
+									"TRANSFER_MISSING"
 								],
 								"type": "string"
 							},
@@ -67942,7 +67978,14 @@
 											"maximum": 9007199254740991,
 											"type": "integer"
 										},
+										"note": {
+											"type": "string"
+										},
 										"provider_reference": {
+											"type": "string"
+										},
+										"reason": {
+											"const": "TRANSFER_MISSING",
 											"type": "string"
 										},
 										"reversed_at": {
@@ -67965,7 +68008,8 @@
 											"destination_override",
 											"high_value",
 											"screening_review",
-											"screening_unavailable"
+											"screening_unavailable",
+											"transfer_missing"
 										],
 										"type": "string"
 									},
@@ -68168,7 +68212,8 @@
 											"destination_override",
 											"high_value",
 											"screening_review",
-											"screening_unavailable"
+											"screening_unavailable",
+											"transfer_missing"
 										],
 										"type": "string"
 									},
@@ -68354,7 +68399,8 @@
 											"destination_override",
 											"high_value",
 											"screening_review",
-											"screening_unavailable"
+											"screening_unavailable",
+											"transfer_missing"
 										],
 										"type": "string"
 									},
@@ -68542,7 +68588,14 @@
 								"maximum": 9007199254740991,
 								"type": "integer"
 							},
+							"note": {
+								"type": "string"
+							},
 							"provider_reference": {
+								"type": "string"
+							},
+							"reason": {
+								"const": "TRANSFER_MISSING",
 								"type": "string"
 							},
 							"reversed_at": {
@@ -68565,7 +68618,8 @@
 								"destination_override",
 								"high_value",
 								"screening_review",
-								"screening_unavailable"
+								"screening_unavailable",
+								"transfer_missing"
 							],
 							"type": "string"
 						},
@@ -68768,7 +68822,8 @@
 								"destination_override",
 								"high_value",
 								"screening_review",
-								"screening_unavailable"
+								"screening_unavailable",
+								"transfer_missing"
 							],
 							"type": "string"
 						},
@@ -68954,7 +69009,8 @@
 								"destination_override",
 								"high_value",
 								"screening_review",
-								"screening_unavailable"
+								"screening_unavailable",
+								"transfer_missing"
 							],
 							"type": "string"
 						},
@@ -78894,7 +78950,8 @@
 								"DUPLICATE",
 								"FRAUDULENT",
 								"OTHER",
-								"EXTERNAL_REVERSAL"
+								"EXTERNAL_REVERSAL",
+								"TRANSFER_MISSING"
 							],
 							"type": "string"
 						},
@@ -79402,7 +79459,8 @@
 					"DUPLICATE",
 					"FRAUDULENT",
 					"OTHER",
-					"EXTERNAL_REVERSAL"
+					"EXTERNAL_REVERSAL",
+					"TRANSFER_MISSING"
 				],
 				"type": "string"
 			},

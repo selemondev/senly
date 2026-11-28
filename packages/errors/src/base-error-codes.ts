@@ -169,6 +169,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Payment receipt is not yet confirmed with Safaricom",
 	PAYMENT_RECEIPT_CONFLICTING:
 		"Payment receipt has conflicting confirmations from Safaricom",
+	EXTERNAL_REVERSAL_TRANSFER_NOT_MISSING:
+		"A reversal of a chain payment needs a settled receipt that the recheck found missing from the chain",
 	PAYMENT_INTENT_ALREADY_REVERSED:
 		"Payment intent has nothing left to reverse, and an external reversal is recorded on it",
 	REFUND_LINKED_TO_CREDIT_NOTE:

@@ -270,9 +270,10 @@ export const refundResponseOpenApiSchema = {
 				"FRAUDULENT",
 				"OTHER",
 				"EXTERNAL_REVERSAL",
+				"TRANSFER_MISSING",
 			],
 			description:
-				"EXTERNAL_REVERSAL marks an M-PESA reversal recorded through POST /payment_intents/:id/external_reversals",
+				"EXTERNAL_REVERSAL marks an M-PESA reversal recorded through POST /payment_intents/:id/external_reversals. TRANSFER_MISSING marks a chain payment whose settled transfer the recheck found missing, recorded through the same route",
 		},
 		provider_reference: { type: "string", nullable: true },
 		status: {
@@ -623,6 +624,24 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						) {
 							throw new ApiError(
 								"Refunds of M-PESA payments need DARAJA_INITIATOR_NAME and a security credential (DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD); neither is configured",
+								"PAYMENT_CAPABILITY_UNSUPPORTED",
+								409,
+							);
+						}
+						if (
+							recorded === null &&
+							intentProvider !== "DARAJA" &&
+							ctx.context.paymentRegistry.has(
+								intentProvider,
+								intent.test_clock_id ?? null,
+							) &&
+							ctx.context.paymentRegistry.adapter(
+								intentProvider,
+								intent.test_clock_id ?? null,
+							).refund === undefined
+						) {
+							throw new ApiError(
+								`Provider ${intentProvider} neither sends nor records refunds`,
 								"PAYMENT_CAPABILITY_UNSUPPORTED",
 								409,
 							);
