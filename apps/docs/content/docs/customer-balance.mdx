@@ -16,6 +16,7 @@ Voiding an open invoice that the balance paid in part returns that amount to the
 ## What spends the balance
 
 - **Finalized invoices.** Each invoice spends the balance up to its `amount_due` when it finalizes. An invoice the balance covers in full is `PAID` straight away, and no payment prompt is sent.
+- **Expired payments.** When an invoice's payment attempt expires, the invoice spends the balance up to its `amount_due`, as at finalization, even when it takes only full payments. `invoice.payment_failed` goes out, and a subscription turns `PAST_DUE`, only when the invoice is still unpaid after that.
 - **Manual application.** `POST /invoices/:id/apply_balance` applies the balance to one `OPEN` or `UNCOLLECTIBLE` invoice.
 - **Debits.** A negative `amount` on `POST /customers/:id/balance_transactions` spends the balance.
 - **Refunds of paybill money.** A refund of a credited paybill payment takes the money from the balance.
