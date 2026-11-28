@@ -17,7 +17,7 @@ import {
 	SOLANA_LOCAL_USDC_MINT,
 } from "./solana/local";
 
-export const FAMILIES = ["evm", "solana"] as const;
+export const FAMILIES = ["evm", "solana", "tron"] as const;
 
 export type StablecoinFamily = (typeof FAMILIES)[number];
 
@@ -75,9 +75,17 @@ export interface SolanaRegistryNetwork extends StablecoinRegistryNetworkBase {
 	readonly faucets: readonly string[];
 }
 
+export interface TronRegistryNetwork extends StablecoinRegistryNetworkBase {
+	readonly family: "tron";
+	readonly api_url: string;
+	readonly tx_id_pattern: RegExp;
+	readonly faucets: readonly string[];
+}
+
 export type StablecoinRegistryNetwork =
 	| EvmRegistryNetwork
-	| SolanaRegistryNetwork;
+	| SolanaRegistryNetwork
+	| TronRegistryNetwork;
 
 export const STABLECOIN_REQUEST_BUDGET: RequestBudget = Object.freeze({
 	requestsPerSecond: 5,
