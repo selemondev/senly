@@ -41,6 +41,7 @@ describe.skipIf(skip !== null)(
 			});
 			const invoice = await created<{ id: string }>("/invoices", {
 				customer_id: customer.id,
+				currency: "KES",
 				collection_method: "SEND_INVOICE",
 				days_until_due: 7,
 			});
@@ -49,6 +50,7 @@ describe.skipIf(skip !== null)(
 				description: "Fleet lease",
 				quantity: 2,
 				unit_amount: 2_000_000_000,
+				currency: "KES",
 			});
 			const finalized = await created<{ id: string; amount_due: number }>(
 				`/invoices/${invoice.id}/finalize`,

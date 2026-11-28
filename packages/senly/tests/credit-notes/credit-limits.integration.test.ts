@@ -113,6 +113,7 @@ describe.skipIf(skip !== null)(
 			const price = await app.request<{ id: string }>("POST", "/prices", {
 				product_id: product.json.id,
 				unit_amount: unitAmount,
+				currency: Currency.KES,
 				type: "ONE_TIME",
 			});
 			expect(price.status, JSON.stringify(price.json)).toBeLessThan(300);
@@ -125,6 +126,7 @@ describe.skipIf(skip !== null)(
 		const openProInvoice = async () => {
 			const draft = await app.request<{ id: string }>("POST", "/invoices", {
 				customer_id: customerId,
+				currency: Currency.KES,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 			});
@@ -135,6 +137,7 @@ describe.skipIf(skip !== null)(
 				description: "Pro",
 				quantity: 1,
 				unit_amount: PRO_AMOUNT,
+				currency: Currency.KES,
 			});
 			expect(line.status, JSON.stringify(line.json)).toBe(201);
 			const open = await app.request<Invoice>(
