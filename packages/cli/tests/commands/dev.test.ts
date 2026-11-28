@@ -9,13 +9,13 @@ import { describeProviders } from "@senly/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-	type AnvilProcess,
 	findAnvilBinary,
 	FOUNDRY_INSTALL_URL,
 } from "../../src/commands/dev/anvil";
 import { runDevFund } from "../../src/commands/dev/fund";
 import { runDevChain } from "../../src/commands/dev/index";
 import { runDevPay } from "../../src/commands/dev/pay";
+import type { ChainProcess } from "../../src/commands/dev/process";
 import {
 	ANVIL_BUYER_ACCOUNTS,
 	ANVIL_MERCHANT_ADDRESS,
@@ -71,7 +71,7 @@ const firstTxParam = (
 	return {};
 };
 
-class FakeAnvilChild extends EventEmitter implements AnvilProcess {
+class FakeAnvilChild extends EventEmitter implements ChainProcess {
 	readonly pid = 42_424;
 	killedSignals: (NodeJS.Signals | number)[] = [];
 	stderrMessage = "";
@@ -108,7 +108,7 @@ describe("senly dev", () => {
 	});
 
 	it("starts anvil with .senly/dev state, installs test USDC, mints 1,000 USDC to each buyer, wipes state on --reset, and writes no .env", async () => {
-		const staleFile = join(dir, ".senly", "dev", "stale.txt");
+		const staleFile = join(dir, ".senly", "dev", "anvil-state.json");
 		await mkdir(join(dir, ".senly", "dev"), { recursive: true });
 		await writeFile(staleFile, "old");
 
