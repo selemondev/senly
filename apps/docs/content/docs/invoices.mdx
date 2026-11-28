@@ -1,6 +1,6 @@
 ---
 title: Invoices
-description: Sequential invoice numbers, invoice PDFs, payment receipts, seller details, till payments and part payments.
+description: Sequential invoice numbers, invoice PDFs, payment receipts, seller details, till payments, paybill instructions and part payments.
 ---
 
 Each finalized invoice takes the next number in one sequence, such as `INV-000001`, and downloads as a PDF invoice and, once paid, a PDF receipt.
@@ -119,6 +119,38 @@ DARAJA_TILL_NUMBER=123456
 - `DARAJA_TILL_NUMBER` takes the 5 to 10 digit till number. Any other value leaves M-PESA inactive with the code `DARAJA_TILL_NUMBER_INVALID`.
 - `DARAJA_BUSINESS_SHORT_CODE` and `DARAJA_PASS_KEY` hold the Buy Goods store number and its passkey.
 - Refunds and payment status queries still use `DARAJA_BUSINESS_SHORT_CODE` as a paybill short code.
+
+## Paybill instructions
+
+`POST /payment_intents/:id/confirm` without a phone number sends no M-PESA prompt. The payer pays from their own phone instead, with the paybill number and a reference that Senly returns.
+
+```bash title="Terminal"
+curl -X POST http://localhost:3000/api/billing/payment_intents/pi_123/confirm \
+  -H "Idempotency-Key: confirm-pi_123" \
+  -H "Content-Type: application/json" \
+  -d '{"payment_method": {"type": "mobile_money", "network": "mpesa"}}'
+```
+
+The intent moves to `PROCESSING`, and its `next_action` holds the instructions:
+
+```json title="next_action"
+{
+	"type": "pay_with_reference",
+	"network": "mpesa",
+	"account": "600000",
+	"reference": "K7Q4M2XD",
+	"amount": 10000,
+	"currency": "KES",
+	"expires_at": 1795867200
+}
+```
+
+- `account` is the paybill number in `DARAJA_BUSINESS_SHORT_CODE`. The payer enters `reference` as the account number.
+- `amount` is in minor units: `10000` is KES 100.
+- A paybill payment with the reference and the exact amount settles the intent once, after Daraja confirms it. A repeated confirmation changes nothing.
+- A payment with the reference and a different amount settles nothing. Its receipt moves to `NEEDS_REVIEW` with `review_reason: "amount_mismatch"`, and Senly sends `payment_receipt.needs_review`.
+- `expires_at` is 15 minutes after the confirmation. A payment with the reference still settles the intent for 60 minutes after that, 75 minutes in total. The reference ignores letter case and spaces.
+- A request with `phone` in `payment_method` sends an M-PESA prompt. A request with no `payment_method` sends a prompt when it has `phone_number` or a phone number stored on the intent. A request with `payment_method` and no `phone` always gets a reference, even when a phone number is stored on the intent.
 
 ## Part payments
 
