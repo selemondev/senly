@@ -371,6 +371,24 @@ const evaluateC2BValidation = async (
 		};
 	}
 
+	for (const key of new Set([
+		callback.bill_ref_number,
+		callback.bill_ref_number.replace(/\s+/g, "").toUpperCase(),
+	])) {
+		if (
+			await context.internalAdapter.findHeldPaymentAttemptMatchKey(
+				DARAJA_PROVIDER_ID,
+				DARAJA_NETWORK_ID,
+				key,
+			)
+		) {
+			return {
+				validation_enabled: true,
+				validation_response: buildC2BValidationResponse({ accepted: true }),
+			};
+		}
+	}
+
 	const invoice = await context.internalAdapter.findInvoiceByNumber(
 		callback.bill_ref_number,
 	);
