@@ -15,6 +15,7 @@ import {
 	EventsEnum,
 	SubscriptionStatus,
 	TestClockStatus,
+	money,
 } from "@senly/shared";
 
 import {
@@ -41,6 +42,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { fixedClock, runWithClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix } from "@/core/db/utils";
+import { toBaseUnits } from "@/core/payments/asset-amount";
 import {
 	deliverToSenly,
 	simulatePaybill,
@@ -53,6 +55,7 @@ import type {
 	TestClockList,
 	TestClockOutcomes,
 	TestClockTransfer,
+	TestClockTransferResponse,
 } from "@/core/schemas";
 import {
 	testClockAdvanceSchema,
@@ -114,6 +117,86 @@ const requireClock = async (
 	const clock = await context.internalAdapter.findTestClockById(id);
 	if (!clock) throw new TestClockNotFoundError(id);
 	return clock;
+};
+
+const inactiveNetwork = (network: string) =>
+	new ApiError(
+		`Network '${network}' is not active on this server.`,
+		"PAYMENT_METHOD_INACTIVE",
+		400,
+		{ network },
+	);
+
+const scriptOutboundTransfer = (
+	context: PaymentContext,
+	clock: TestClockResponse,
+	body: Extract<TestClockTransfer, { direction: "outbound" }>,
+): TestClockTransferResponse => {
+	const owner = context.paymentRegistry
+		.router()
+		.byNetwork(body.network, { testClock: true });
+	if (!owner) throw inactiveNetwork(body.network);
+	if (owner.adapter.testTransfers === undefined) {
+		throw new ApiError(
+			`Simulated outbound transfers are not supported for network '${body.network}'.`,
+			"PAYMENT_CAPABILITY_UNSUPPORTED",
+			400,
+			{ network: body.network },
+		);
+	}
+	const asset =
+		body.asset === undefined
+			? owner.network.assets[0]
+			: owner.network.assets.find(
+					(candidate) =>
+						candidate.id === body.asset || candidate.symbol === body.asset,
+				);
+	if (asset === undefined) {
+		throw new ApiError(
+			`Network '${body.network}' has no asset '${body.asset ?? ""}'.`,
+			"VALIDATION_ERROR",
+			400,
+			{ param: "asset" },
+		);
+	}
+	const status = body.status ?? "final";
+	const scripted = owner.adapter.testTransfers.outbound({
+		network: owner.network.id,
+		assetId: asset.id,
+		destination: body.destination,
+		amount: toBaseUnits(money(body.amount, asset.unit), asset),
+		occurredAt: new Date(clock.frozen_time * 1000),
+		status,
+		transaction: body.transaction,
+	});
+	if (!scripted.ok) {
+		if (scripted.problem === "destination") {
+			throw new ApiError(
+				`${owner.network.name} needs a valid destination address.`,
+				"PAYMENT_PAYER_INVALID",
+				400,
+				{
+					param: "destination",
+					network: owner.network.id,
+					payer_type: owner.network.payer.type,
+				},
+			);
+		}
+		throw new ApiError(
+			`The outbound transfer has an invalid ${scripted.problem}.`,
+			"VALIDATION_ERROR",
+			400,
+			{ param: scripted.problem },
+		);
+	}
+	return {
+		network: owner.network.id,
+		trans_id: scripted.transaction,
+		accepted: status !== "reverted",
+		provider_code: status,
+		matched: false,
+		invoice_id: null,
+	};
 };
 
 const emitTestClockRuntimeEvent = (
@@ -882,12 +965,12 @@ export const simulateTestClockTransfer = (r: RateLimiters) =>
 				// SAFETY: $Infer is a type-level marker read only by Better Call's client type inference.
 				$Infer: { body: {} as TestClockTransfer },
 				openapi: openapi({
-					summary: "Simulate an inbound transfer",
+					summary: "Simulate a transfer",
 					tags: ["Test Clocks"],
 					description:
-						"Simulate an inbound payment transfer on the given network at the clock's time. `amount` is in minor units.",
+						"Simulate a transfer on the given network at the clock's time. `amount` is in minor units. An inbound transfer pays into the merchant's account. An outbound transfer with `direction: \"outbound\"` and a `destination` scripts a chain transfer from the merchant's account, such as a recorded refund.",
 					responses: {
-						...responses("Inbound transfer simulated"),
+						...responses("Transfer simulated"),
 						"400": {
 							description:
 								"Invalid request body, unsupported network, invalid payer, or the account belongs to a customer outside the clock",
@@ -935,19 +1018,15 @@ export const simulateTestClockTransfer = (r: RateLimiters) =>
 			assertEnabled(ctx.context);
 			const { internalAdapter } = ctx.context;
 			const clock = await requireClock(ctx.context, ctx.params.id);
+			if (ctx.body.direction === "outbound") {
+				return ctx.json(scriptOutboundTransfer(ctx.context, clock, ctx.body));
+			}
 			const { network, account, amount, payer } = ctx.body;
 
 			const owner = ctx.context.paymentRegistry
 				.router()
 				.byNetwork(network, { testClock: true });
-			if (!owner) {
-				throw new ApiError(
-					`Network '${network}' is not active on this server.`,
-					"PAYMENT_METHOD_INACTIVE",
-					400,
-					{ network },
-				);
-			}
+			if (!owner) throw inactiveNetwork(network);
 
 			let normalizedPayer: string | null = payer ?? null;
 			if (owner.network.payer.type === "phone") {

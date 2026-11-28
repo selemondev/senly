@@ -235,6 +235,31 @@ const payment = await billing.testClocks.simulatePaybill({
 - An unknown `account` fails validation with result code `C2B00012`, as in production. No confirmation is sent and no payment is recorded, so the response is `{ accepted: false, result_code: "C2B00012", matched: false, invoice_id: null }`.
 - An `account` that belongs to a customer outside the clock fails with `TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK`.
 
+## Script a Refund Transfer
+
+A chain network with no live settings runs on a twin on test clocks. To rehearse a recorded refund on a twin, script the transfer you would send from your account. Send `direction: "outbound"` with a `destination` to `POST /test_clocks/:id/transfers`. `amount` is in the currency's minor unit.
+
+```ts title="tests/refund.test.ts"
+const transfer = await billing.testClocks.simulateTransfer({
+	id: clock.id,
+	direction: "outbound",
+	network: "base",
+	destination: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+	amount: 775,
+});
+// { network: "base", trans_id: "0x...", accepted: true, provider_code: "final", matched: false, invoice_id: null }
+await billing.refunds.process({
+	id: refund.id,
+	external_transfer: { network: "base", reference: transfer.trans_id },
+});
+```
+
+- The transfer is sent from your twin account at the clock's time, in the network's first asset. Send `asset` to pick another one.
+- `status` is `final` by default. Send `pending` or `reverted` to test those answers.
+- Send `transaction` with an earlier `trans_id` to replace that transfer, such as a `pending` one that is now `final`.
+- A wrong `amount` or `destination` fails the refund with `REFUND_TRANSFER_INVALID`. A `reference` you never scripted is not found.
+- An `outbound` transfer without a `destination` fails with `VALIDATION_ERROR`.
+
 ## Webhooks
 
 Each event carries the test clock in `data`.

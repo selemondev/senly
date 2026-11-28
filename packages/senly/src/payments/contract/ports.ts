@@ -328,6 +328,23 @@ export interface ProviderPorts {
 }
 
 export type ProviderPortName = keyof ProviderPorts;
+export interface TestOutboundTransferInput {
+	network: string;
+	assetId: string;
+	destination: string;
+	amount: bigint;
+	occurredAt: Date;
+	status: "final" | "pending" | "reverted";
+	transaction?: string;
+}
+
+export type TestOutboundTransferResult =
+	| { ok: true; transaction: string; from: string }
+	| { ok: false; problem: "network" | "asset" | "destination" | "transaction" };
+
+export interface TestTransferPort {
+	outbound: (input: TestOutboundTransferInput) => TestOutboundTransferResult;
+}
 
 export interface PaymentProviderAdapter<
 	Id extends string = string,
@@ -343,6 +360,7 @@ export interface PaymentProviderAdapter<
 		input: { network: string },
 		signal: AbortSignal,
 	) => Promise<X402NetworkCheck | null>;
+	testTransfers?: TestTransferPort;
 }
 
 export interface X402NetworkCheck {
