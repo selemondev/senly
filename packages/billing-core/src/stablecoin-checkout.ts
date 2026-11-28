@@ -123,6 +123,8 @@ export const STABLECOIN_CHECKOUT_DEFAULTS = {
 
 	installedWalletName: "{wallet}, installed",
 	phoneWalletName: "{wallet}, on this phone",
+	sharedNameLabel: "Two wallets use this name",
+	sharedNameWalletName: "{wallet}. Two wallets use this name",
 	openInWalletName: "Open in {wallet}",
 	anotherWalletName: "Another wallet, through WalletConnect",
 	pairingQrName: "QR code for connecting a wallet on a phone",

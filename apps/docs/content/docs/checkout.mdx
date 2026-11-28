@@ -154,6 +154,16 @@ Every checkout session carries `currency` (the single currency its totals are pr
 
 The checkout component runs inside the merchant's page. Lock down the checkout route with strict HTTP response headers, zero third-party scripts, token-free analytics URLs and webhook-driven fulfilment.
 
+### Merchant domain and HTTPS
+
+Serve the checkout page from the merchant's own domain over HTTPS. A stablecoin payment cannot be reversed, so the buyer must see a domain they know, on a page no network hop can rewrite.
+
+- Set `checkout.base_url` to an `https://` URL on the merchant's own domain. Senly also accepts `http://` base URLs; use them only for local development.
+- Do not host checkout on a shared domain, a look-alike domain, a URL shortener or a third-party page builder.
+- Send `Strict-Transport-Security: max-age=63072000; includeSubDomains` on the checkout route so browsers refuse a plain-HTTP copy of the page.
+- Browser wallets show the page's domain when they ask to connect, so a buyer can see which site asked.
+- Studio's payment page and the paid-invoice receipt email show the address each stablecoin payment was sent to, so the merchant can check it against their own wallet.
+
 ### Content Security Policy and third-party scripts
 
 Do not load third-party scripts on the checkout route. Keep tag managers, analytics loaders, chat widgets, session recorders and A/B testing scripts off `/checkout/*`; any script running in the same origin can read the checkout token, rewrite displayed amounts or capture buyer contact fields.

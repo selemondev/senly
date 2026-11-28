@@ -302,6 +302,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Have a different operator approve the request now, or wait until self_approve_after (24 hours after request) before self-approving.",
 		"Do not retry self-approval before self_approve_after; ask another operator to approve instead.",
 	),
+	OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED: refusal(
+		"Have a different operator approve the request; a buyer_claim approval never accepts the requester's own approval.",
+		"Do not retry approval as the requesting actor, even after self_approve_after; ask another operator to approve instead.",
+	),
 	INTERNAL_SERVER_ERROR: refusal(
 		"Find the request_id in the server log and fix the error recorded there.",
 		"Do not repeat the request; report its request_id to the app's engineers.",

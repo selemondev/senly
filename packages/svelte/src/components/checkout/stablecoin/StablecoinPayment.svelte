@@ -79,6 +79,7 @@
 		walletFlowMachine,
 		walletFlowState,
 		walletFlowStep,
+		walletsSharingName,
 	} from "@senly/billing-core";
 	import { onDestroy, onMount, untrack } from "svelte";
 
@@ -185,6 +186,7 @@
 
 	const step = $derived(walletFlowStep(snapshot));
 	const context = $derived(snapshot.context);
+	const sharedNames = $derived(walletsSharingName(context.wallets));
 	const attempt = $derived(context.attempt);
 	const network = $derived(context.network);
 	const wallet = $derived(context.wallet);
@@ -540,12 +542,20 @@
 			icon={null}
 			logo={WALLETCONNECT_LOGO}
 			onSelect={(rect) => chooseWallet(entry, rect)}
-		/>{:else}<WalletRow
+		/>{:else}{@const shared = sharedNames.has(entry.id)}{@const accessibleName = fill(
+			entry.via === "injected" ? C.installedWalletName : C.phoneWalletName,
+			{ wallet: entry.name },
+		)}<WalletRow
 			name={entry.name}
-			detail={entry.via === "injected" ? C.installedLabel : C.onThisPhoneLabel}
-			accessibleName={fill(entry.via === "injected" ? C.installedWalletName : C.phoneWalletName, {
-				wallet: entry.name,
-			})}
+			detail={shared
+				? C.sharedNameLabel
+				: entry.via === "injected"
+					? C.installedLabel
+					: C.onThisPhoneLabel}
+			detailWarning={shared}
+			accessibleName={shared
+				? fill(C.sharedNameWalletName, { wallet: accessibleName })
+				: accessibleName}
 			icon={entry.icon}
 			onSelect={(rect) => chooseWallet(entry, rect)}
 		/>{/if}{/snippet}

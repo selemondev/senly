@@ -84,6 +84,19 @@ const AttemptItem = ({
 						)
 					}
 				/>
+				<Field
+					label="Receiving address"
+					mono
+					hideWhenNull
+					value={
+						attempt.receivingAddress === null ? null : (
+							<IdCell
+								value={attempt.receivingAddress}
+								subject="receiving address"
+							/>
+						)
+					}
+				/>
 				{claimText === null ? null : (
 					<Field
 						label="Payer match"

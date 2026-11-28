@@ -596,7 +596,7 @@ describe.skipIf(skip !== null)(
 			expect(detail.checkoutSessionId).toBeNull();
 		});
 
-		it("reads a chain attempt's transaction hash and links it to the network's explorer", async () => {
+		it("reads a chain attempt's transaction hash, links it to the network's explorer and shows the receiving address the buyer was given", async () => {
 			const chainIntent = uuid("1900");
 			const hash = `0x${"ab".repeat(32)}`;
 			const createdAt = at(5 * HOUR);
@@ -616,15 +616,25 @@ describe.skipIf(skip !== null)(
 				 (id, payment_intent_id, provider, network, account, flow, status,
 				  payer_type, payer_identifier, amount, currency,
 				  asset_id, asset_symbol, asset_decimals, asset_unit, asset_amount,
-				  raw, created_at, updated_at)
+				  raw, next_action, created_at, updated_at)
 				 values ($1, $1, 'EVM', 'base', '0x2222222222222222222222222222222222222222',
 				  'PAYER_TRANSFER', 'SUCCEEDED', 'address',
 				  '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', 770, 'USD',
 				  'eip155:8453/erc20:0xusdc', 'USDC', 6, 'USD', 7700000,
-				  $2::jsonb, $3, $3)`,
+				  $2::jsonb, $3::jsonb, $4, $4)`,
 				[
 					chainIntent,
 					JSON.stringify({ receipt: `${hash}:0`, transaction: hash }),
+					JSON.stringify({
+						type: "send_transfer",
+						network: "base",
+						asset_id: "eip155:8453/erc20:0xusdc",
+						recipient: "0x2222222222222222222222222222222222222222",
+						amount: "7700000",
+						payment_uri: null,
+						reference: null,
+						expires_at: null,
+					}),
 					createdAt,
 				],
 			);
@@ -649,6 +659,7 @@ describe.skipIf(skip !== null)(
 					type: "address",
 					display: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
 				},
+				receivingAddress: "0x2222222222222222222222222222222222222222",
 				transactionHash: hash,
 				paymentLine: {
 					text: `Base ${hash}`,

@@ -88,6 +88,7 @@ type WalletRowProps = {
 	icon: string | null;
 	logo?: NetworkLogo | null;
 	detail?: ReactNode;
+	detailWarning?: boolean;
 	accessibleName: string;
 	href?: string;
 	onSelect?: (iconRect: IconRect | null) => void;
@@ -99,6 +100,7 @@ export function WalletRow({
 	icon,
 	logo,
 	detail,
+	detailWarning = false,
 	accessibleName,
 	href,
 	onSelect,
@@ -118,7 +120,12 @@ export function WalletRow({
 			<span className="senly-checkout__wallet-row-text">
 				<span className="senly-checkout__wallet-row-name">{name}</span>
 				{detail ? (
-					<span className="senly-checkout__wallet-row-detail">{detail}</span>
+					<span
+						className="senly-checkout__wallet-row-detail"
+						data-tone={detailWarning ? "warning" : undefined}
+					>
+						{detail}
+					</span>
 				) : null}
 			</span>
 			<WalletIcon icon={icon} name={name} logo={logo} />
