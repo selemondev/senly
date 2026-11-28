@@ -317,6 +317,7 @@ export const startStkHarness = async (
 		callRoute(confirmPaymentIntent(rateLimiters), {
 			method: "POST",
 			params: { id },
+			query: {},
 			body: {},
 			headers: { "idempotency-key": randomUUID() },
 		});
