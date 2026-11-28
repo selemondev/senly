@@ -9,6 +9,7 @@ export interface ProviderAsset {
 	min: bigint;
 	max: bigint | null;
 	highValueFrom?: bigint;
+	x402?: boolean;
 }
 
 export type ProviderPayer =

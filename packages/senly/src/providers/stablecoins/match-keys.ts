@@ -1,6 +1,8 @@
 import {
 	type AmountMatchKeyInput,
 	amountMatchKey,
+	type AuthorizationMatchKeyInput,
+	authorizationMatchKey,
 	type ReferenceMatchKeyInput,
 	referenceMatchKey,
 } from "@/core/payments/match-keys";
@@ -8,6 +10,8 @@ import {
 export {
 	type AmountMatchKeyInput,
 	amountMatchKey,
+	type AuthorizationMatchKeyInput,
+	authorizationMatchKey,
 	type ReferenceMatchKeyInput,
 	referenceMatchKey,
 };
@@ -43,7 +47,18 @@ export const matchKeysForTransfer = (input: {
 	recipient: string;
 	amount: bigint;
 	references: readonly string[];
+	payer?: string | null;
+	authorizationNonce?: string;
 }): readonly string[] => {
+	if (input.authorizationNonce !== undefined && input.payer != null) {
+		return [
+			authorizationMatchKey({
+				assetId: input.assetId,
+				payer: input.payer,
+				nonce: input.authorizationNonce,
+			}),
+		];
+	}
 	const keys = new Set<string>();
 	for (const reference of input.references) {
 		const trimmed = reference.trim();

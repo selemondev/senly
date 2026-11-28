@@ -23,6 +23,7 @@ import {
 	evmDestinationProblem,
 	evmSimulatedAccount,
 } from "./address";
+import { bytesToHex, keccak256 } from "./keccak";
 import type {
 	HexString,
 	ViemBlock,
@@ -36,7 +37,12 @@ export interface EvmFamilyAssetConfig {
 	readonly canonicalAddress: string;
 	readonly symbol?: "USDC" | "USDT";
 	readonly decimals?: number;
-	readonly x402?: { readonly name: string; readonly version: string };
+	readonly x402?: {
+		readonly name: string;
+		readonly version: string;
+		readonly min: bigint;
+		readonly max: bigint;
+	};
 }
 
 export interface EvmFamilyNetworkConfig {
@@ -169,6 +175,44 @@ const isContractRevertError = (cause: unknown): boolean => {
 const encodeAddressCall = (selector: string, address: string): HexString => {
 	const cleaned = address.toLowerCase().replace(/^0x/, "").padStart(64, "0");
 	return toHex(`${selector}${cleaned}`);
+};
+
+const keccakText = (text: string): string =>
+	bytesToHex(keccak256(new TextEncoder().encode(text)));
+
+const AUTHORIZATION_USED_TOPIC = `0x${keccakText("AuthorizationUsed(address,bytes32)")}`;
+const SELECTOR_AUTHORIZATION_STATE = `0x${keccakText("authorizationState(address,bytes32)").slice(0, 8)}`;
+const NONCE_PATTERN = /^0x[0-9a-f]{64}$/;
+
+const isX402Amount = (asset: EvmFamilyAssetConfig, amount: bigint): boolean =>
+	asset.x402 !== undefined &&
+	asset.decimals !== undefined &&
+	amount >= asset.x402.min &&
+	amount <= asset.x402.max &&
+	amount % 10n ** BigInt(asset.decimals - 2) === 0n;
+
+const authorizationNonceFor = (
+	asset: EvmFamilyAssetConfig,
+	transfer: { readonly from: string; readonly logIndex: number },
+	logs: readonly ViemRawLog[],
+): string | undefined => {
+	const contract = asset.canonicalAddress.toLowerCase();
+	const authorizerTopic = `0x${transfer.from.toLowerCase().replace(/^0x/, "").padStart(64, "0")}`;
+	const previous = logs.find(
+		(log) =>
+			log.logIndex !== null && Number(log.logIndex) === transfer.logIndex - 1,
+	);
+	if (previous === undefined || previous.removed === true) return undefined;
+	const [topic, authorizer, nonce] = previous.topics;
+	if (
+		previous.topics.length !== 3 ||
+		previous.address.toLowerCase() !== contract ||
+		topic?.toLowerCase() !== AUTHORIZATION_USED_TOPIC ||
+		authorizer?.toLowerCase() !== authorizerTopic
+	) {
+		return undefined;
+	}
+	return nonce?.toLowerCase();
 };
 
 const decodeUint256 = (data: HexString | undefined): bigint | null => {
@@ -360,7 +404,14 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				) {
 					continue;
 				}
-				transfers.push({
+				const nonce = isX402Amount(asset, amount)
+					? authorizationNonceFor(
+							asset,
+							{ from, logIndex: Number(log.logIndex) },
+							logs,
+						)
+					: undefined;
+				const transfer: ObservedTransfer = {
 					network: networkId,
 					assetId: asset.id,
 					txId,
@@ -372,7 +423,9 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 					blockRef,
 					blockId,
 					blockTime,
-				});
+				};
+				if (nonce !== undefined) transfer.authorizationNonce = nonce;
+				transfers.push(transfer);
 			} catch {
 				continue;
 			}
@@ -386,7 +439,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 		source: number,
 		signal: AbortSignal,
 		networkId: string,
-		assetId: string,
+		asset: EvmFamilyAssetConfig,
 		logs: readonly {
 			readonly blockNumber: bigint | null;
 			readonly blockHash: HexString | null;
@@ -402,6 +455,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 		knownBlocks: Map<string, Date>,
 	): Promise<ObservedTransfer[]> => {
 		const transfers: ObservedTransfer[] = [];
+		const receiptLogs = new Map<string, readonly ViemRawLog[]>();
 		for (const log of logs) {
 			if (log.removed === true) continue;
 			const from = log.args?.from?.toLowerCase();
@@ -428,10 +482,28 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				blockTime = requireBlockMeta(fetched, source).time;
 				knownBlocks.set(blockId, blockTime);
 			}
-			transfers.push({
+			const txId = log.transactionHash.toLowerCase();
+			let nonce: string | undefined;
+			if (isX402Amount(asset, amount)) {
+				let logsOfTx = receiptLogs.get(txId);
+				if (logsOfTx === undefined) {
+					const hash = log.transactionHash;
+					const receipt = await callRpc(source, signal, () =>
+						client.getTransactionReceipt({ hash }),
+					);
+					logsOfTx = receipt.logs;
+					receiptLogs.set(txId, logsOfTx);
+				}
+				nonce = authorizationNonceFor(
+					asset,
+					{ from, logIndex: Number(log.logIndex) },
+					logsOfTx,
+				);
+			}
+			const transfer: ObservedTransfer = {
 				network: networkId,
-				assetId,
-				txId: log.transactionHash.toLowerCase(),
+				assetId: asset.id,
+				txId,
 				eventIndex: Number(log.logIndex),
 				from,
 				to,
@@ -440,7 +512,9 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				blockRef: log.blockNumber,
 				blockId,
 				blockTime,
-			});
+			};
+			if (nonce !== undefined) transfer.authorizationNonce = nonce;
+			transfers.push(transfer);
 		}
 		transfers.sort((left, right) =>
 			left.blockRef !== right.blockRef
@@ -544,7 +618,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				source,
 				signal,
 				network,
-				asset,
+				assetConfig,
 				logs,
 				knownBlocks,
 			);
@@ -598,7 +672,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				source,
 				signal,
 				network,
-				asset,
+				assetConfig,
 				logs,
 				knownBlocks,
 			);
@@ -953,6 +1027,33 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				});
 			}
 			return results;
+		},
+		authorizationState: async (
+			{ network, asset, authorizer, nonce, source },
+			signal,
+		) => {
+			const { entry, client } = requireClient(network, source);
+			const assetConfig = entry.assetById.get(asset);
+			const call = client.call;
+			const authorizerAddress = canonicalEvmAddress(authorizer);
+			const nonceHex = nonce.toLowerCase();
+			if (
+				assetConfig?.x402 === undefined ||
+				call === undefined ||
+				authorizerAddress === null ||
+				!NONCE_PATTERN.test(nonceHex)
+			) {
+				throw new ProviderUnavailableError({ source });
+			}
+			const data = toHex(
+				`${encodeAddressCall(SELECTOR_AUTHORIZATION_STATE, authorizerAddress)}${nonceHex.slice(2)}`,
+			);
+			const reply = await callRpc(source, signal, () =>
+				call({ to: toHex(assetConfig.canonicalAddress), data }),
+			);
+			const state = decodeUint256(reply.data);
+			if (state === null) throw new ProviderUnavailableError({ source });
+			return state !== 0n;
 		},
 	};
 };
