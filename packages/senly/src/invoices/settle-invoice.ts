@@ -4,6 +4,8 @@ import { refundLifecycle } from "@senly/machines/refund/refund.transition.machin
 import {
 	AuditAction,
 	AuditActor,
+	CheckoutSessionMode,
+	CheckoutSessionStatus,
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
@@ -22,6 +24,7 @@ import {
 	creditBalance,
 	runCustomerBalanceEffects,
 } from "@/core/customer-balance";
+import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { providerOfIntent } from "@/core/payments/attempts/intent-provider-state";
@@ -30,6 +33,7 @@ import {
 	providerAmountStep,
 	quantizeToAmountStep,
 } from "@/core/payments/money-scale";
+import { capturedPaymentTax } from "@/core/payments/refund-ledger";
 import { enqueueRefundSendJob } from "@/core/queue/queues/jobs";
 import type {
 	CheckoutSessionResponse,
@@ -259,6 +263,7 @@ export const createAutomaticRefund = async (
 		metadata: Record<string, string>;
 		idempotencyKey?: string;
 		fromBalance?: boolean;
+		start?: boolean;
 	},
 ): Promise<{ refund: RefundResponse; event: EventResponse }> => {
 	const intentProvider = await providerOfIntent(
@@ -278,11 +283,14 @@ export const createAutomaticRefund = async (
 			options.idempotencyKey ?? automaticRefundIdempotencyKey(paymentIntent.id),
 		metadata: { automatic_refund: true, ...options.metadata },
 	});
-	const refund = await internalAdapter.updateRefundStatusIfCurrent(
-		created.id,
-		PROCESSABLE_REFUND_STATUSES,
-		{ status: RefundStatus.PROCESSING },
-	);
+	const refund =
+		options.start === false
+			? created
+			: await internalAdapter.updateRefundStatusIfCurrent(
+					created.id,
+					PROCESSABLE_REFUND_STATUSES,
+					{ status: RefundStatus.PROCESSING },
+				);
 	if (!refund) {
 		throw new Error(`Automatic refund ${created.id} could not start`);
 	}
@@ -405,7 +413,15 @@ export const runAutomaticRefundEffects = async (
 	details: Record<string, string>,
 ) => {
 	await queueAutomaticRefund(context, created.refund, providerAccountId);
-	await runPostCommitEffects(
+	await emitAutomaticRefundCreated(context, created, details);
+};
+
+const emitAutomaticRefundCreated = (
+	context: PaymentContext,
+	created: { refund: RefundResponse; event: EventResponse },
+	details: Record<string, string>,
+) =>
+	runPostCommitEffects(
 		{ context },
 		{
 			event: created.event,
@@ -425,6 +441,57 @@ export const runAutomaticRefundEffects = async (
 			},
 		},
 	);
+
+const holdRefundForMerchant = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	input: {
+		paymentIntent: PaymentIntentResponse;
+		creditKey: string;
+		reason: RefundReason;
+		description: string;
+		metadata: Record<string, string>;
+		options: { apiVersion: string; requestId: string };
+	},
+) => {
+	const { paymentIntent } = input;
+	const credited = await getAdapterOperations(adapter).findOne(
+		"customer_balance_transactions",
+		[{ field: "idempotency_key", value: input.creditKey }],
+	);
+	if (
+		credited ||
+		(await internalAdapter.findRefundByIdempotencyKey(
+			automaticRefundIdempotencyKey(paymentIntent.id),
+		))
+	) {
+		return;
+	}
+	let created: { refund: RefundResponse; event: EventResponse };
+	try {
+		created = await runWithTransaction(
+			adapter,
+			() =>
+				createAutomaticRefund(internalAdapter, paymentIntent, {
+					apiVersion: input.options.apiVersion,
+					requestId: input.options.requestId,
+					reason: input.reason,
+					description: input.description,
+					metadata: input.metadata,
+					start: false,
+				}),
+			{ requireTransaction: true },
+		);
+	} catch (error) {
+		if (isUniqueConstraintViolation(error)) return;
+		throw error;
+	}
+	context.logger?.warn(
+		"Kept a late checkout payment as a PENDING refund for the merchant: its customer no longer exists and the provider sends no refunds",
+		{ paymentIntentId: paymentIntent.id, refundId: created.refund.id },
+	);
+	await emitAutomaticRefundCreated(context, created, input.metadata);
 };
 
 const refundCheckoutPayment = async (
@@ -487,23 +554,133 @@ const refundCheckoutPayment = async (
 	});
 };
 
+type LateCheckoutOptions = {
+	apiVersion: string;
+	requestId: string;
+	providerAccountId: string;
+	provider?: string;
+	refundMode?: "provider" | "recorded" | "none";
+};
+
+const returnLateCheckoutPayment = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	paymentIntentId: string,
+	session: CheckoutSessionResponse,
+	late: {
+		refundReason: RefundReason;
+		creditKeyPrefix: string;
+		description: string;
+	},
+	options: LateCheckoutOptions,
+) => {
+	const currentIntent = await internalAdapter.findPaymentIntentById(
+		stripPrefix(paymentIntentId),
+	);
+	if (currentIntent?.status !== PaymentIntentStatus.SUCCEEDED) return;
+
+	let refundMode = options.refundMode;
+	if (!refundMode) {
+		const provider =
+			options.provider ??
+			(await providerOfIntent(internalAdapter, currentIntent.id));
+		if (
+			provider &&
+			context.paymentRegistry?.has(
+				provider,
+				currentIntent.test_clock_id ?? null,
+			)
+		) {
+			refundMode = context.paymentRegistry
+				.adapter(provider, currentIntent.test_clock_id ?? null)
+				.describe().refunds;
+		} else {
+			refundMode = "provider";
+		}
+	}
+
+	if (refundMode === "recorded" || refundMode === "none") {
+		if (currentIntent.amount <= 0) return;
+		const metadata = {
+			checkout_session_id: session.id,
+			checkout_session_status: session.status,
+		};
+		const creditKey = `${late.creditKeyPrefix}:${currentIntent.id}`;
+		try {
+			const movement = await creditBalance(
+				internalAdapter,
+				adapter,
+				{
+					customerId: currentIntent.customer_id,
+					type: "ADJUSTMENT",
+					amount: currentIntent.amount,
+					currency: currentIntent.currency,
+					tax: await capturedPaymentTax(adapter, currentIntent.id),
+					paymentIntentId: currentIntent.id,
+					idempotencyKey: creditKey,
+					description: `Customer balance credit: ${late.description}`,
+					metadata,
+				},
+				{
+					apiVersion: options.apiVersion,
+					requestId: options.requestId,
+				},
+			);
+			if (movement.event) {
+				await runCustomerBalanceEffects(context, { event: movement.event });
+			}
+		} catch (error) {
+			if (
+				!(error instanceof ApiError) ||
+				error.errorCode !== "CUSTOMER_NOT_FOUND"
+			) {
+				throw error;
+			}
+			await holdRefundForMerchant(context, internalAdapter, adapter, {
+				paymentIntent: currentIntent,
+				creditKey,
+				reason: late.refundReason,
+				description: `Refund awaiting the merchant: ${late.description}, and its customer no longer exists`,
+				metadata,
+				options,
+			});
+		}
+		return;
+	}
+
+	await refundCheckoutPayment(
+		context,
+		internalAdapter,
+		adapter,
+		currentIntent.id,
+		session,
+		{
+			reason: late.refundReason,
+			description: `Automatic refund: ${late.description}`,
+		},
+		options,
+	);
+};
+
 export const refundPaymentForExpiredCheckoutSession = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	session: CheckoutSessionResponse,
-	options: { apiVersion: string; requestId: string; providerAccountId: string },
+	options: LateCheckoutOptions,
 ) => {
 	if (!session.payment_intent_id) return;
-	await refundCheckoutPayment(
+	await returnLateCheckoutPayment(
 		context,
 		internalAdapter,
 		adapter,
 		session.payment_intent_id,
 		session,
 		{
-			reason: RefundReason.OTHER,
-			description: `Automatic refund: checkout session ${session.id} had expired when this payment succeeded`,
+			refundReason: RefundReason.OTHER,
+			creditKeyPrefix: "expired_checkout",
+			description: `checkout session ${session.id} had expired when this payment succeeded`,
 		},
 		options,
 	);
@@ -547,103 +724,66 @@ export const refundPaymentForSupersededCheckoutSession = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	paymentIntent: Pick<PaymentIntentResponse, "id" | "metadata">,
-	options: {
-		apiVersion: string;
-		requestId: string;
-		providerAccountId: string;
-		provider?: string;
-		refundMode?: "provider" | "recorded" | "none";
-	},
+	options: LateCheckoutOptions,
 ) => {
 	const session = await findSupersededCheckoutSessionForIntent(
 		internalAdapter,
 		paymentIntent,
 	);
 	if (!session) return;
-	const currentIntent = await internalAdapter.findPaymentIntentById(
-		stripPrefix(paymentIntent.id),
-	);
-	if (currentIntent?.status !== PaymentIntentStatus.SUCCEEDED) return;
-
-	let refundMode = options.refundMode;
-	if (!refundMode) {
-		const provider =
-			options.provider ??
-			(await providerOfIntent(internalAdapter, currentIntent.id));
-		if (
-			provider &&
-			context.paymentRegistry?.has(
-				provider,
-				currentIntent.test_clock_id ?? null,
-			)
-		) {
-			refundMode = context.paymentRegistry
-				.adapter(provider, currentIntent.test_clock_id ?? null)
-				.describe().refunds;
-		} else {
-			refundMode = "provider";
-		}
-	}
-
-	if (refundMode === "recorded" || refundMode === "none") {
-		if (currentIntent.amount <= 0) return;
-		try {
-			const movement = await creditBalance(
-				internalAdapter,
-				adapter,
-				{
-					customerId: currentIntent.customer_id,
-					type: "ADJUSTMENT",
-					amount: currentIntent.amount,
-					currency: currentIntent.currency,
-					paymentIntentId: currentIntent.id,
-					idempotencyKey: `superseded_checkout:${currentIntent.id}`,
-					description: `Customer balance credit: checkout session ${session.id} had moved to another payment attempt when this payment succeeded`,
-					metadata: {
-						checkout_session_id: session.id,
-						checkout_session_status: session.status,
-					},
-				},
-				{
-					apiVersion: options.apiVersion,
-					requestId: options.requestId,
-				},
-			);
-			if (movement.event) {
-				await runCustomerBalanceEffects(context, { event: movement.event });
-			}
-		} catch (error) {
-			if (
-				error instanceof ApiError &&
-				error.errorCode === "CUSTOMER_NOT_FOUND"
-			) {
-				context.logger?.warn(
-					"Skipping balance credit for superseded checkout payment: customer not found",
-					{
-						checkoutSessionId: session.id,
-						paymentIntentId: currentIntent.id,
-						customerId: currentIntent.customer_id,
-					},
-				);
-				return;
-			}
-			throw error;
-		}
-		return;
-	}
-
-	await refundCheckoutPayment(
+	await returnLateCheckoutPayment(
 		context,
 		internalAdapter,
 		adapter,
-		currentIntent.id,
+		paymentIntent.id,
 		session,
 		{
-			reason: RefundReason.DUPLICATE,
-			description: `Automatic refund: checkout session ${session.id} had moved to another payment attempt when this payment succeeded`,
+			refundReason: RefundReason.DUPLICATE,
+			creditKeyPrefix: "superseded_checkout",
+			description: `checkout session ${session.id} had moved to another payment attempt when this payment succeeded`,
 		},
 		options,
 	);
+};
+
+export const returnLateCheckoutPaymentForIntent = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	paymentIntent: Pick<PaymentIntentResponse, "id" | "metadata">,
+	options: LateCheckoutOptions,
+) => {
+	if (
+		!checkoutSessionMetadataSchema.parse(paymentIntent.metadata ?? {})
+			.checkout_session_id
+	) {
+		return;
+	}
+	const session = await internalAdapter.findCheckoutSessionByPaymentIntentId(
+		stripPrefix(paymentIntent.id),
+	);
+	if (!session) {
+		await refundPaymentForSupersededCheckoutSession(
+			context,
+			internalAdapter,
+			adapter,
+			paymentIntent,
+			options,
+		);
+		return;
+	}
+	if (
+		session.status === CheckoutSessionStatus.EXPIRED &&
+		session.mode !== CheckoutSessionMode.SUBSCRIPTION
+	) {
+		await refundPaymentForExpiredCheckoutSession(
+			context,
+			internalAdapter,
+			adapter,
+			session,
+			options,
+		);
+	}
 };
 
 const resumeRefundByIdempotencyKey = async (

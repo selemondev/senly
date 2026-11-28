@@ -48,7 +48,7 @@ import {
 } from "@/core/db/adapters/internal/responses/billing";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import { refundPaymentForSupersededCheckoutSession } from "@/core/invoices/settle-invoice";
+import { returnLateCheckoutPaymentForIntent } from "@/core/invoices/settle-invoice";
 import { fromBaseUnits, toBaseUnits } from "@/core/payments/asset-amount";
 import {
 	isLivePaymentAttempt,
@@ -1127,7 +1127,7 @@ const settleAttemptSuccess = async (
 			receiptId,
 			attemptId: attempt.id,
 		});
-		await refundPaymentForSupersededCheckoutSession(
+		await returnLateCheckoutPaymentForIntent(
 			context,
 			internalAdapter,
 			adapter,
@@ -1153,7 +1153,7 @@ const settleAttemptSuccess = async (
 			);
 		}
 	} else if (retrySucceededIntent && context.version && context.options) {
-		await refundPaymentForSupersededCheckoutSession(
+		await returnLateCheckoutPaymentForIntent(
 			context,
 			internalAdapter,
 			adapter,
@@ -1326,7 +1326,7 @@ const matchAndSettleVerifiedReceipt = async (
 			stripPrefix(receipt.payment_intent_id) === stripPrefix(existingTarget.id)
 		) {
 			if (context.version && context.options) {
-				await refundPaymentForSupersededCheckoutSession(
+				await returnLateCheckoutPaymentForIntent(
 					context,
 					internalAdapter,
 					adapter,
@@ -1621,7 +1621,7 @@ const matchAndSettleVerifiedReceipt = async (
 			attemptId: matchedAttempt?.id ?? null,
 			receiptAllocations,
 		});
-		await refundPaymentForSupersededCheckoutSession(
+		await returnLateCheckoutPaymentForIntent(
 			context,
 			internalAdapter,
 			adapter,

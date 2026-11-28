@@ -48,8 +48,8 @@ import { isUniqueConstraintViolation } from "@/core/idempotency";
 import type { InvoicePaymentOutcome } from "@/core/invoices/settle-invoice";
 import {
 	findSupersededCheckoutSessionForIntent,
-	refundPaymentForSupersededCheckoutSession,
 	resumeAutomaticRefund,
+	returnLateCheckoutPaymentForIntent,
 	runInvoicePaymentEffects,
 } from "@/core/invoices/settle-invoice";
 import {
@@ -1550,7 +1550,7 @@ const settleMatchedDarajaC2BPayment = async (
 				DARAJA_PROVIDER_ACCOUNT_ID,
 			);
 		} else if (confirmation.paymentIntent) {
-			await refundPaymentForSupersededCheckoutSession(
+			await returnLateCheckoutPaymentForIntent(
 				ctx.context,
 				ctx.context.internalAdapter,
 				ctx.context.adapter,

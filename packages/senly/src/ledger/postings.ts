@@ -502,10 +502,11 @@ export const creditNoteVoidedPosting = (
 export const creditsGrantedPosting = ({
 	amount,
 	currency,
+	tax = 0,
 	sourceId,
-}: GrantPostingInput): LedgerGroup =>
+}: GrantPostingInput & { tax?: number }): LedgerGroup =>
 	taxedBalancePosting(
-		{ amount, currency, tax: 0, sourceId },
+		{ amount, currency, tax, sourceId },
 		LedgerDirection.CREDIT,
 		"Customer balance granted",
 	);
