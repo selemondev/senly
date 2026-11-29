@@ -377,7 +377,6 @@ export enum PaymentIntentStatus {
 
 export enum Transaction {
 	PAYMENT = "PAYMENT",
-	REFUND = "REFUND",
 }
 
 export enum TransactionStatus {

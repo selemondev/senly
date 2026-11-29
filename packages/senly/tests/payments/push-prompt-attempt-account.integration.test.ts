@@ -264,7 +264,7 @@ describe.skipIf(skip !== null)(
 					"DARAJA",
 					receipt,
 				);
-			expect(stored?.receiver_account_id).toBe(PAYBILL);
+			expect(stored?.account).toBe(PAYBILL);
 		};
 
 		test("an API confirm stores the paybill on the attempt and the status-query receipt", async () => {

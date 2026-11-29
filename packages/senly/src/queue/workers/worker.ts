@@ -593,8 +593,8 @@ const recordVerifiedStkReceipt = async (
 		amount: charged,
 		currency: paymentIntent.currency,
 		provider_transaction_time: formatDarajaTimestamp(completedAt * 1000),
-		provider_recorded_at: completedAt,
-		receiver_account_id:
+		occurred_at: completedAt,
+		account:
 			paymentRegistry?.router().byNetwork(DARAJA_NETWORK_ID, {
 				testClock: Boolean(paymentIntent.test_clock_id),
 			})?.network.accounts[0] ?? "",
@@ -602,7 +602,7 @@ const recordVerifiedStkReceipt = async (
 		normalized_payer_phone_number: state.phone_number,
 		payer_is_masked: false,
 		payment_intent_id: paymentIntent.id,
-		raw_payload: {
+		raw: {
 			checkout_request_id: state.provider_transaction_id,
 			provider_receipt_number: receiptNumber,
 		},

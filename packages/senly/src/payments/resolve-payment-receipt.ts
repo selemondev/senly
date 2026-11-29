@@ -532,7 +532,7 @@ export const resolvePaymentReceipt = async (
 
 			await checkReceiptResolvable(context, receiptRow, input);
 
-			const existingRaw = rawObjectSchema.parse(receiptRow.raw_payload);
+			const existingRaw = rawObjectSchema.parse(receiptRow.raw);
 			const prevStatus = receiptRow.status;
 
 			const writeAuditLog = async (after: ReceiptResolutionAuditAfter) => {
@@ -579,7 +579,7 @@ export const resolvePaymentReceipt = async (
 					],
 					{
 						...statusPatch,
-						raw_payload: {
+						raw: {
 							...existingRaw,
 							resolution,
 						},
@@ -719,7 +719,7 @@ export const resolvePaymentReceipt = async (
 					publicReceiptId,
 					{
 						provider: receiptRow.provider || undefined,
-						account: receiptRow.receiver_account_id || undefined,
+						account: receiptRow.account || undefined,
 						paid: receiptPaidAsset(
 							context.paymentRegistry,
 							receiptRow,
@@ -807,7 +807,7 @@ export const resolvePaymentReceipt = async (
 					settled_at: currentTime,
 					settled_amount: receiptAmount,
 					settled_currency: currency,
-					raw_payload: {
+					raw: {
 						...existingRaw,
 						resolution,
 					},
@@ -1050,7 +1050,7 @@ export const resolvePaymentReceipt = async (
 					],
 					{
 						...statusPatch,
-						raw_payload: {
+						raw: {
 							...existingRaw,
 							held_for_attempt_id: lockedAttempt.id,
 							held_for_payment_intent_id: lockedIntent.id,
@@ -1198,7 +1198,7 @@ export const resolvePaymentReceipt = async (
 						allocationByReceiptId.get(rawReceiptId) ??
 						Number(receiptRow.amount),
 					settled_currency: lockedIntent.currency,
-					raw_payload: {
+					raw: {
 						...existingRaw,
 						resolution,
 					},

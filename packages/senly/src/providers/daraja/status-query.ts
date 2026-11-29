@@ -369,9 +369,9 @@ export const recordC2BConfirmationBinding = async (
 };
 
 export const isConflictingC2BReceipt = (
-	receipt: Pick<PaymentReceiptRecord, "raw_payload"> | null,
+	receipt: Pick<PaymentReceiptRecord, "raw"> | null,
 ) => {
-	const verification = receipt?.raw_payload.verification;
+	const verification = receipt?.raw.verification;
 	return (
 		typeof verification === "object" &&
 		verification !== null &&
@@ -381,22 +381,21 @@ export const isConflictingC2BReceipt = (
 };
 
 export const receiptC2BConfirmationBinding = (
-	receipt: Pick<PaymentReceiptRecord, "raw_payload">,
+	receipt: Pick<PaymentReceiptRecord, "raw">,
 	instanceSecret: string,
-) => readStoredC2BBinding(receipt.raw_payload.callback, instanceSecret);
+) => readStoredC2BBinding(receipt.raw.callback, instanceSecret);
 
 const c2bConflictEvidenceSchema = z.object({
 	confirmations: z.array(z.unknown()).min(1),
 });
 
 export const shouldWriteC2BConflictMarker = (
-	receipt: Pick<PaymentReceiptRecord, "raw_payload">,
+	receipt: Pick<PaymentReceiptRecord, "raw">,
 	confirmations: C2BConflictEvidence[],
 ) =>
 	!isConflictingC2BReceipt(receipt) ||
 	(confirmations.length > 0 &&
-		!c2bConflictEvidenceSchema.safeParse(receipt.raw_payload.verification)
-			.success);
+		!c2bConflictEvidenceSchema.safeParse(receipt.raw.verification).success);
 
 export const markC2BReceiptConflicting = async (
 	internalAdapter: Pick<InternalAdapter, "updatePaymentReceiptUnderLock">,
@@ -408,8 +407,8 @@ export const markC2BReceiptConflicting = async (
 		locked = current;
 		return shouldWriteC2BConflictMarker(current, confirmations)
 			? {
-					raw_payload: {
-						...current.raw_payload,
+					raw: {
+						...current.raw,
 						verification: c2bVerificationMarker(
 							CONFLICTING_CONFIRMATIONS,
 							confirmations,

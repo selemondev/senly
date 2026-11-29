@@ -690,7 +690,7 @@ describe("multi-source verification, check degradation, rate-limit caps, and EVM
 					status: "DETECTED",
 					amount: 500,
 					currency: "USD",
-					raw_payload: { transaction: TX_HASH_A },
+					raw: { transaction: TX_HASH_A },
 				}),
 			reviewPaymentReceipt,
 		});

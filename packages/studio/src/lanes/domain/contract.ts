@@ -176,7 +176,7 @@ export const paymentIntentStatusSchema = z.enum([
 ]);
 export type PaymentIntentStatus = z.infer<typeof paymentIntentStatusSchema>;
 
-export const transactionTypeSchema = z.enum(["PAYMENT", "REFUND"]);
+export const transactionTypeSchema = z.enum(["PAYMENT"]);
 export type TransactionType = z.infer<typeof transactionTypeSchema>;
 
 export const transactionStatusSchema = z.enum([
@@ -1521,7 +1521,7 @@ export const receiptDetailSchema = z.object({
 	resolution: receiptResolutionSchema.nullable().default(null),
 	canReassignCredit: z.boolean().default(false),
 	unresolvedOver7Days: z.boolean().default(false),
-	rawPayload: z.unknown(),
+	raw: z.unknown(),
 });
 export type ReceiptDetail = z.infer<typeof receiptDetailSchema>;
 

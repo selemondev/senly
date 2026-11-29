@@ -281,7 +281,7 @@ describe.skipIf(skip !== null)(
 						}[];
 					} | null;
 				}>(
-					"select provider_transaction_id, matched_invoice_id, raw_payload->'verification' as verification from payment_receipts",
+					"select provider_transaction_id, matched_invoice_id, raw->'verification' as verification from payment_receipts",
 				)
 			).rows;
 

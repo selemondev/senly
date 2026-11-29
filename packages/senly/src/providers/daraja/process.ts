@@ -1753,7 +1753,7 @@ export const processC2BConfirmation = async (
 					normalized_payer_phone_number:
 						callback.normalized_msisdn ?? options?.confirmedPayerMsisdn ?? null,
 					payer_is_masked: callback.msisdn_is_masked,
-					provider_recorded_at: callback.transaction_at,
+					occurred_at: callback.transaction_at,
 				},
 				[PaymentIntentStatus.SUCCEEDED],
 			);
@@ -2208,12 +2208,12 @@ const buildC2BConfirmationFromReceipt = (
 	receipt: PaymentReceiptRecord,
 ): C2BCallbackBody => ({
 	TransactionType:
-		receiptTransactionTypeSchema.safeParse(receipt.raw_payload.callback).data
+		receiptTransactionTypeSchema.safeParse(receipt.raw.callback).data
 			?.transaction_type ?? "Pay Bill",
 	TransID: receipt.provider_transaction_id,
 	TransTime: receipt.provider_transaction_time,
 	TransAmount: minorUnitsToShillingText(receipt.amount),
-	BusinessShortCode: receipt.receiver_account_id,
+	BusinessShortCode: receipt.account,
 	BillRefNumber: receipt.payment_reference,
 	InvoiceNumber: receipt.receiver_reference ?? "",
 	OrgAccountBalance: receipt.account_balance_snapshot ?? "",

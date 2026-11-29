@@ -173,13 +173,13 @@ describe.skipIf(skip !== null)(
 				amount,
 				currency: Currency.USD,
 				provider_transaction_time: "20261128000000",
-				provider_recorded_at: Math.floor(Date.now() / 1000),
-				receiver_account_id: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+				occurred_at: Math.floor(Date.now() / 1000),
+				account: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
 				payer_phone_number: "",
 				payer_is_masked: false,
 				payment_intent_id: intent.id,
 				status: "SETTLED",
-				raw_payload: {},
+				raw: {},
 			});
 			await kit.internalAdapter.flagSettledPaymentReceiptNeedsReview(
 				receipt.id,

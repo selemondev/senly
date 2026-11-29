@@ -167,13 +167,13 @@ export const landTransfer = async (
 		amount: Number(amount / 10_000n),
 		currency: Currency.USD,
 		provider_transaction_time: "20300101000500",
-		provider_recorded_at: Math.floor(START.getTime() / 1000) + 300,
-		receiver_account_id: RECEIVING,
+		occurred_at: Math.floor(START.getTime() / 1000) + 300,
+		account: RECEIVING,
 		payer_phone_number: "",
 		payer_type: "address",
 		payer_identifier: PAYER,
 		payer_is_masked: false,
-		raw_payload: { transaction, match_keys: [matchKey] },
+		raw: { transaction, match_keys: [matchKey] },
 	});
 	const result = await handleReceiptVerify(
 		{ receipt_id: receipt.id, network: NETWORK },

@@ -331,7 +331,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 		resolution,
 		canReassignCredit,
 		unresolvedOver7Days,
-		rawPayload,
+		raw,
 	} = detail.data;
 	const amount = formatMoney(receipt.amount, receipt.currency);
 	const { customerId, invoiceId, paymentIntentId, transactionId, callbackId } =
@@ -768,7 +768,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 				/>
 			) : null}
 
-			<RawDataCard table={TABLE} id={receipt.id} record={rawPayload} />
+			<RawDataCard table={TABLE} id={receipt.id} record={raw} />
 		</DetailPage>
 	);
 };

@@ -112,7 +112,7 @@ export const paymentLineForReceipt = (
 		provider?: string | null;
 		network?: string | null;
 		provider_transaction_id?: string | null;
-		raw_payload?: unknown;
+		raw?: unknown;
 	},
 	options?: PaymentLineOptions,
 ): PaymentLineDisplay => {
@@ -123,7 +123,7 @@ export const paymentLineForReceipt = (
 	);
 	const reference = trimNonEmpty(receipt.provider_transaction_id);
 	const rawTx = trimNonEmpty(
-		receiptMetadataSchema.parse(receipt.raw_payload).transaction,
+		receiptMetadataSchema.parse(receipt.raw).transaction,
 	);
 	return {
 		text: reference ? `${meta.name} ${reference}` : meta.name,
