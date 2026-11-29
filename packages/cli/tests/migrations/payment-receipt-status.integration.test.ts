@@ -18,6 +18,7 @@ import {
 	paymentReceiptStatusBackfill,
 } from "../../src/migrations/steps/2026-11-24-01-payment-receipt-status";
 import { dropIntentProviderColumns } from "../../src/migrations/steps/2026-11-26-02-drop-intent-provider-columns";
+import { receiptNeutralColumns } from "../../src/migrations/steps/2026-11-28-14-receipt-neutral-columns";
 import { schemaBeforeReceiptStatus } from "./receipt-before-schema";
 
 const STEPS = [
@@ -25,6 +26,7 @@ const STEPS = [
 	paymentReceiptStatusBackfill,
 	paymentReceiptKey,
 	dropIntentProviderColumns,
+	receiptNeutralColumns,
 ];
 const WRITE = /^\s*(alter|update|insert|create|drop)\b/i;
 const VERIFICATION = JSON.stringify({
@@ -339,10 +341,8 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				payment_reference: "INV-2",
 				amount: 100,
 				provider_transaction_time: "20261120120000",
-				provider_recorded_at: completedAt,
-				receiver_account_id: full(50),
 				payer_phone_number: "254708374149",
-				raw_payload: JSON.stringify({}),
+				raw: JSON.stringify({}),
 				status: "DETECTED",
 				status_changes: JSON.stringify([]),
 				network: full(64),

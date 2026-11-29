@@ -462,10 +462,10 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				`insert into payment_receipts
 				   (currency, id, provider, provider_transaction_id, payment_reference, amount, provider_transaction_time,
-				    provider_recorded_at, receiver_account_id, payer_phone_number, payment_intent_id, raw_payload,
+				    payer_phone_number, payment_intent_id, raw,
 				    status, status_changes, network, asset_id, asset_amount, account, occurred_at)
 				 select 'KES', gen_random_uuid(), 'DARAJA', 'TX' || row_number() over (), 'REF', 100, '20260101000000',
-				        now(), '600000', '+254700000001', intent_id, '{}'::jsonb,
+				        '+254700000001', intent_id, '{}'::jsonb,
 				        'SETTLED', '[]'::jsonb, 'mpesa', 'KES', 100, '600000', now()
 				 from unnest($1::uuid[]) as intent_id`,
 				[intentIds],

@@ -162,7 +162,7 @@ export const bookDuplicateSuccess = async (
 				!isClaimableReceipt({
 					payment_intent_id: lockedReceipt.payment_intent_id,
 					matched_invoice_id: lockedReceipt.matched_invoice_id,
-					raw_payload: lockedReceipt.raw_payload,
+					raw: lockedReceipt.raw,
 				})
 			) {
 				return null;
@@ -255,7 +255,7 @@ export const bookDuplicateSuccess = async (
 				publicReceiptId,
 				{
 					provider: receiptProvider,
-					account: lockedReceipt.receiver_account_id || undefined,
+					account: lockedReceipt.account || undefined,
 					paid: receiptPaidAsset(
 						stores.paymentRegistry,
 						lockedReceipt,
@@ -290,8 +290,7 @@ export const bookDuplicateSuccess = async (
 				paymentIntent.currency,
 			);
 			const clearingAmount = quantizeToAmountStep(paymentIntent.amount, step);
-			const receiptOccurredAt =
-				lockedReceipt.occurred_at ?? lockedReceipt.provider_recorded_at;
+			const receiptOccurredAt = lockedReceipt.occurred_at;
 			const credit = await creditBalance(
 				internalAdapter,
 				adapter,

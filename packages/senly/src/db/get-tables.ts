@@ -5271,23 +5271,6 @@ const getLegacyTables = (): SenlyDBSchema => {
 					},
 				},
 
-				providerRecordedAt: {
-					type: "date",
-					fieldName: "provider_recorded_at",
-					required: true,
-					validator: { input: z.date(), output: z.date() },
-				},
-
-				receiverAccountId: {
-					type: "string",
-					fieldName: "receiver_account_id",
-					required: true,
-					validator: {
-						input: z.string().max(50),
-						output: z.string(),
-					},
-				},
-
 				receiverReference: {
 					type: "string",
 					fieldName: "receiver_reference",
@@ -5427,9 +5410,9 @@ const getLegacyTables = (): SenlyDBSchema => {
 					index: true,
 				},
 
-				rawPayload: {
+				raw: {
 					type: "json",
-					fieldName: "raw_payload",
+					fieldName: "raw",
 					required: true,
 					validator: {
 						input: z.unknown(),

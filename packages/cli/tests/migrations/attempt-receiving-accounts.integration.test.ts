@@ -121,12 +121,10 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					amount: 4_200,
 					currency: "KES",
 					provider_transaction_time: "20261127090000",
-					provider_recorded_at: createdAt,
-					receiver_account_id: account,
 					payer_phone_number: "",
 					payer_is_masked: false,
 					payment_intent_id: intentId,
-					raw_payload: JSON.stringify({}),
+					raw: JSON.stringify({}),
 					simulated: false,
 					status: "SETTLED",
 					status_changes: JSON.stringify([]),
@@ -174,10 +172,8 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 			const attemptAccount = async (id: string) =>
 				(await db.select("payment_attempts", { id }))[0]?.account;
-			const receiptAccounts = async (id: string) => {
-				const row = (await db.select("payment_receipts", { id }))[0];
-				return [row?.receiver_account_id, row?.account];
-			};
+			const receiptAccount = async (id: string) =>
+				(await db.select("payment_receipts", { id }))[0]?.account;
 			expect({
 				empty: await attemptAccount(attempts.empty),
 				beforePin: await attemptAccount(attempts.beforePin),
@@ -190,17 +186,17 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				tillNumber: TILL,
 			});
 			expect({
-				empty: await receiptAccounts(receipts.empty),
-				unmatched: await receiptAccounts(receipts.unmatched),
-				beforePin: await receiptAccounts(receipts.beforePin),
-				testClock: await receiptAccounts(receipts.testClock),
-				tillNumber: await receiptAccounts(receipts.tillNumber),
+				empty: await receiptAccount(receipts.empty),
+				unmatched: await receiptAccount(receipts.unmatched),
+				beforePin: await receiptAccount(receipts.beforePin),
+				testClock: await receiptAccount(receipts.testClock),
+				tillNumber: await receiptAccount(receipts.tillNumber),
 			}).toEqual({
-				empty: [PAYBILL, PAYBILL],
-				unmatched: [PAYBILL, PAYBILL],
-				beforePin: ["", ""],
-				testClock: ["", ""],
-				tillNumber: [TILL, TILL],
+				empty: PAYBILL,
+				unmatched: PAYBILL,
+				beforePin: "",
+				testClock: "",
+				tillNumber: TILL,
 			});
 			expect(await pendingSteps(runContext)).toEqual([]);
 		});

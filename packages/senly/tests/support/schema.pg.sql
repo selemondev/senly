@@ -50,7 +50,7 @@ create type "checkout_session_status" as enum ('OPEN', 'COMPLETE', 'EXPIRED');
 
 create type "payment_intent_status" as enum ('REQUIRES_CONFIRMATION', 'PROCESSING', 'REQUIRES_ACTION', 'SUCCEEDED', 'FAILED', 'CANCELED');
 
-create type "transaction_type" as enum ('PAYMENT', 'REFUND');
+create type "transaction_type" as enum ('PAYMENT');
 
 create type "transaction_status" as enum ('PENDING', 'COMPLETED', 'FAILED', 'REVERSED');
 
@@ -1104,8 +1104,6 @@ create table "payment_receipts" (
   "amount" bigint not null,
   "currency" varchar(3) collate pg_catalog.ucs_basic not null,
   "provider_transaction_time" varchar(14) collate pg_catalog.ucs_basic not null,
-  "provider_recorded_at" timestamp(6) with time zone not null,
-  "receiver_account_id" varchar(50) collate pg_catalog.ucs_basic not null,
   "receiver_reference" varchar(255) collate pg_catalog.ucs_basic,
   "account_balance_snapshot" varchar(255) collate pg_catalog.ucs_basic,
   "external_reference" varchar(255) collate pg_catalog.ucs_basic,
@@ -1118,7 +1116,6 @@ create table "payment_receipts" (
   "matched_invoice_id" uuid,
   "payment_intent_id" uuid,
   "transaction_record_id" uuid,
-  "raw_payload" jsonb not null,
   "simulated" boolean not null default false,
   "status" "payment_receipt_status" not null,
   "status_changes" jsonb not null,
@@ -1135,7 +1132,7 @@ create table "payment_receipts" (
   "settled_amount" bigint,
   "settled_currency" varchar(3) collate pg_catalog.ucs_basic,
   "review_reason" varchar(64) collate pg_catalog.ucs_basic,
-  "raw" jsonb,
+  "raw" jsonb not null,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "payment_receipts_currency_check" check ("currency" ~ '^[A-Z]{3}$'),
@@ -1143,7 +1140,6 @@ create table "payment_receipts" (
   constraint "payment_receipts_settled_amount_check" check (("settled_amount" is null) OR ("settled_amount" > 0)),
   constraint "payment_receipts_settled_currency_check" check (("settled_currency" is null) OR ("settled_currency" ~ '^[A-Z]{3}$')),
   constraint "payment_receipts_settled_pair_check" check ((("settled_amount" is null) AND ("settled_currency" is null)) OR (("settled_amount" is not null) AND ("settled_currency" is not null))),
-  constraint "senly_domain_af6b3fcd" check ("provider_recorded_at" is null or (isfinite("provider_recorded_at") and "provider_recorded_at" >= '1000-01-01 00:00:00.000000+00' and "provider_recorded_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_30f04881" check ("payer_removed_at" is null or (isfinite("payer_removed_at") and "payer_removed_at" >= '1000-01-01 00:00:00.000000+00' and "payer_removed_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_bf50c3b8" check ("occurred_at" is null or (isfinite("occurred_at") and "occurred_at" >= '1000-01-01 00:00:00.000000+00' and "occurred_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_875dea44" check ("settled_at" is null or (isfinite("settled_at") and "settled_at" >= '1000-01-01 00:00:00.000000+00' and "settled_at" <= '9999-12-31 23:59:59.499999+00')),

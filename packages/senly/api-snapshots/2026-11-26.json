@@ -61941,8 +61941,7 @@
 							},
 							"type": {
 								"enum": [
-									"PAYMENT",
-									"REFUND"
+									"PAYMENT"
 								],
 								"type": "string"
 							},
@@ -62078,8 +62077,7 @@
 							},
 							"type": {
 								"enum": [
-									"PAYMENT",
-									"REFUND"
+									"PAYMENT"
 								],
 								"type": "string"
 							},
@@ -62200,8 +62198,7 @@
 							},
 							"type": {
 								"enum": [
-									"PAYMENT",
-									"REFUND"
+									"PAYMENT"
 								],
 								"type": "string"
 							},
@@ -62321,8 +62318,7 @@
 							},
 							"type": {
 								"enum": [
-									"PAYMENT",
-									"REFUND"
+									"PAYMENT"
 								],
 								"type": "string"
 							},
@@ -62449,8 +62445,7 @@
 							},
 							"type": {
 								"enum": [
-									"PAYMENT",
-									"REFUND"
+									"PAYMENT"
 								],
 								"type": "string"
 							},
@@ -86356,8 +86351,7 @@
 						},
 						"type": {
 							"enum": [
-								"PAYMENT",
-								"REFUND"
+								"PAYMENT"
 							],
 							"type": "string"
 						},
@@ -86522,8 +86516,7 @@
 			},
 			"type": {
 				"enum": [
-					"PAYMENT",
-					"REFUND"
+					"PAYMENT"
 				],
 				"type": "string"
 			},

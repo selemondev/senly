@@ -194,10 +194,10 @@ describe.skipIf(skip !== null)(
 					payer_is_masked: boolean;
 					normalized_payer_phone_number: string | null;
 					matched_invoice_id: string | null;
-					raw_payload: { payload: { MSISDN: string } };
+					raw: { payload: { MSISDN: string } };
 				}>(
 					`select amount, payer_is_masked, normalized_payer_phone_number,
-					        matched_invoice_id, raw_payload
+					        matched_invoice_id, raw
 					   from payment_receipts where provider_transaction_id = $1`,
 					[transId],
 				)
@@ -299,7 +299,7 @@ describe.skipIf(skip !== null)(
 				money: await moneyState(invoice.id, invoice.customerId),
 				masked: receipt?.payer_is_masked,
 				normalized: receipt?.normalized_payer_phone_number,
-				storedMsisdn: receipt?.raw_payload.payload.MSISDN,
+				storedMsisdn: receipt?.raw.payload.MSISDN,
 			}).toEqual({
 				outcome: "recovered",
 				money: {

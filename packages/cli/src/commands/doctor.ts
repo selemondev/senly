@@ -1282,7 +1282,7 @@ const readGoLiveRows = async (database: Database): Promise<GoLiveRows> => {
 			"select provider, network, account from provider_network_accounts",
 		),
 		database.query(
-			"select provider, network, receiver_account_id as account from payment_receipts where status = 'SETTLED' group by provider, network, receiver_account_id",
+			"select provider, network, account from payment_receipts where status = 'SETTLED' group by provider, network, account",
 		),
 	]);
 	return {
