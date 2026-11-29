@@ -3,7 +3,6 @@ import type { SqlQueryBuilder, SqlRow } from "@/core/db/sql-query";
 
 import type { Awaitable, LiteralString } from "../helper";
 import type { SenlyOptions } from "../init";
-import type { StandardSchemaV1 } from "../standard-schema-spec";
 import type { RequiredWhere, SumBucket, Where } from "./adapter";
 export type Primitive =
 	| string
@@ -240,15 +239,7 @@ export type DBFieldAttributeConfig = {
 
 	bigint?: boolean | undefined;
 
-	validator?: {
-		input?: StandardSchemaV1;
-		output?: StandardSchemaV1;
-	};
-
 	fieldName?: string | undefined;
-
-	/** Makes a `text` field sortable by storing it as varchar. */
-	sortable?: boolean | undefined;
 
 	index?: boolean | undefined;
 };
