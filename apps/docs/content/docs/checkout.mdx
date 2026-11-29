@@ -43,6 +43,7 @@ const session = await billing.checkout.sessions.create(
 | `metadata`              | Key-value pairs stored on the session.                                                            |
 
 - The checkout page reads the session with `GET /checkout/sessions/public/{token}` and charges it with `POST /checkout/sessions/public/{token}/pay`.
+- [`senly init`](/docs/cli#init) writes a checkout page at `/checkout/<token>` that loads the session by its token and shows the server's totals.
 - The pay call returns `400 INVALID_AMOUNT` when `amount_total` is not a multiple of `100` minor units, because M-PESA charges whole shillings. No payment intent or M-PESA prompt is created.
 - Creating a `PAYMENT` session in a currency M-PESA charges, such as KES, returns `400 INVALID_AMOUNT` with `param: "line_items"` when `amount_total` is not a multiple of `100`, so the session is never created. See [Whole-shilling amounts](/docs/invoices#whole-shilling-amounts).
 - A recurring price in a `PAYMENT` session, or a one-time price in a `SUBSCRIPTION` session, returns `400 PRICE_TYPE_MISMATCH`.
@@ -180,14 +181,7 @@ X-Frame-Options: DENY
 Pass the same per-request nonce to `Checkout` (and directly to `AnimatedNumber` when rendered on its own) so server-rendered and runtime `<style>` tags carry the `nonce` attribute in React, Vue and Svelte:
 
 ```tsx title="src/checkout-page.tsx"
-<Checkout
-	merchant={{ name: "Acme" }}
-	product={{ name: "Acme Pro" }}
-	price={2500}
-	total={2500}
-	nonce={cspNonce}
-	client={client}
-/>
+<Checkout client={client} merchant={{ name: "Acme" }} nonce={cspNonce} />
 ```
 
 ### Framing protection

@@ -117,6 +117,8 @@ export default defineConfig({
 
 `Checkout` accepts a buyer client created with `createCheckoutClient({ apiURL, token })`. The client loads the session's available payment methods, currencies and authoritative totals from the public buyer routes, starts the payment with an idempotency key, and polls the attempt status until the receipt or failure message appears. Fulfil orders from webhooks on your server rather than `onContinue` or `success_url`.
 
+With `client`, the `price`, `total`, `product` and `merchant` props are optional. `Checkout` shows a loading state until the server sends the totals, then shows only those totals, and ignores `price`, `total`, `items` and `summary`. Without `product`, the title is the name of the order's one line item, or "Order summary" for several. If the totals fail to load, `Checkout` says so instead of showing an amount.
+
 Pass `nonce` to `Checkout` or `AnimatedNumber` when serving the checkout route under `script-src 'self' 'nonce-…'` and a `style-src` without `'unsafe-inline'`. See [Hardening the checkout route](/docs/checkout#hardening-the-checkout-route) for required CSP, `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, analytics token stripping and webhook-only fulfilment rules.
 
 <include meta='tab="react" tab-group="senly-fw" title="src/checkout-page.tsx"'>../../snippets/ui/react/checkout.tsx</include>

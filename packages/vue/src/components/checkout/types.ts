@@ -4,6 +4,7 @@ import type {
 	CheckoutDiscount as CoreCheckoutDiscount,
 	CheckoutDiscountStatus,
 	CheckoutLineItem as CoreCheckoutLineItem,
+	CheckoutLineItemImages,
 	CheckoutMerchant as CoreCheckoutMerchant,
 	CheckoutMode,
 	CheckoutNetwork as CoreCheckoutNetwork,
@@ -43,22 +44,42 @@ export type CheckoutNetwork = CoreCheckoutNetwork<VNodeChild>;
 export type CheckoutPaymentMethod = CoreCheckoutPaymentMethod<VNodeChild>;
 export type CheckoutSavedMethod = CoreCheckoutSavedMethod<VNodeChild>;
 
+type CheckoutOrderProps =
+	| {
+			/** Reads the order totals, payment methods and the payment attempt from the server; Checkout shows a loading state until the totals arrive. */
+			client: CheckoutClient;
+			merchant?: CheckoutMerchant;
+			/** Defaults to the order's one line item, or "Order summary" for several. */
+			product?: CheckoutProduct;
+			/** Ignored with `client`: Checkout shows only the server's totals. */
+			price?: VNodeChild;
+			/** Ignored with `client`: Checkout shows only the server's totals. */
+			total?: VNodeChild;
+			/** Pictures for the server's line items, keyed by price id; they never carry an amount. */
+			lineItemImages?: CheckoutLineItemImages<VNodeChild>;
+	  }
+	| {
+			client?: undefined;
+			merchant: CheckoutMerchant;
+			product: CheckoutProduct;
+			price: VNodeChild;
+			total: VNodeChild;
+			lineItemImages?: undefined;
+	  };
+
 /**
  * Controlled props change only through `update:<prop>` and `<prop>-change` (`v-model:<prop>`); `default*` props seed them.
  * `onBack`, `onApplyDiscount`, `onRemoveDiscount` and `onRetry` render their controls only when bound.
  */
-export interface CheckoutProps {
-	merchant: CheckoutMerchant;
+export type CheckoutProps = CheckoutOrderProps & {
 	onBack?: () => void;
 	backLabel?: string;
-	product: CheckoutProduct;
 	mode?: CheckoutMode;
-	price: VNodeChild;
 	priceNote?: VNodeChild;
 	items?: CheckoutLineItem[];
 	summary?: CheckoutSummaryRow[];
-	total: VNodeChild;
 	features?: VNodeChild[];
+	/** With `client`, `amount` is not shown; the server's Discount row shows the amount. */
 	discount?: CheckoutDiscount;
 	onApplyDiscount?: (code: string) => void;
 	onRemoveDiscount?: () => void;
@@ -126,14 +147,12 @@ export interface CheckoutProps {
 	format?: AnimatedNumberFormat;
 	locales?: string;
 	nonce?: string;
-	/** Reads payment methods and the stablecoin attempt from the server; without it Checkout uses `paymentMethods`. */
-	client?: CheckoutClient;
 	/** Wallet entries per address family; without them stablecoins are paid by sending only. */
 	wallets?: readonly StablecoinFamilyClient[];
 	/** Called after the session currency changes, so the host can show totals in it. */
 	onCurrencyChange?: (currency: string) => void;
 	currencySwitchErrorMessage?: string;
-}
+};
 
 export type PrepaidCreditsTopUp = CorePrepaidCreditsTopUp<VNodeChild>;
 export type PrepaidCreditsLabels = CorePrepaidCreditsLabels<VNodeChild>;

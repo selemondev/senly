@@ -5,6 +5,7 @@ import {
 	type CheckoutDiscount as CoreCheckoutDiscount,
 	type CheckoutDiscountStatus,
 	type CheckoutClient,
+	type CheckoutLineItemImages,
 	type CheckoutClientSnapshot,
 	type CheckoutPayInput,
 	checkoutMethodLabel,
@@ -29,7 +30,7 @@ import {
 	type CheckoutStatus,
 	type CheckoutSummaryRow as CoreCheckoutSummaryRow,
 	checkoutTermsText,
-	checkoutTotalsDisplay,
+	checkoutOrderView,
 	defaultCheckoutPaymentMethods,
 	fill,
 	formatCheckoutAmount,
@@ -91,6 +92,7 @@ export type {
 	CheckoutPayResult,
 	CheckoutPaymentOption,
 	CheckoutPaymentSelection,
+	CheckoutLineItemImages,
 	CheckoutSessionLineItemSummary,
 	CheckoutSessionTotals,
 	CheckoutTokenKind,
@@ -140,18 +142,38 @@ export type CheckoutNetwork = CoreCheckoutNetwork<ReactNode>;
 export type CheckoutPaymentMethod = CoreCheckoutPaymentMethod<ReactNode>;
 export type CheckoutSavedMethod = CoreCheckoutSavedMethod<ReactNode>;
 
-export type CheckoutProps = {
-	merchant: CheckoutMerchant;
+type CheckoutOrderProps =
+	| {
+			/** Reads the order totals, payment methods and the payment attempt from the server; Checkout shows a loading state until the totals arrive. */
+			client: CheckoutClient;
+			merchant?: CheckoutMerchant;
+			/** Defaults to the order's one line item, or "Order summary" for several. */
+			product?: CheckoutProduct;
+			/** Ignored with `client`: Checkout shows only the server's totals. */
+			price?: ReactNode | number;
+			/** Ignored with `client`: Checkout shows only the server's totals. */
+			total?: ReactNode | number;
+			/** Pictures for the server's line items, keyed by price id; they never carry an amount. */
+			lineItemImages?: CheckoutLineItemImages<ReactNode>;
+	  }
+	| {
+			client?: undefined;
+			merchant: CheckoutMerchant;
+			product: CheckoutProduct;
+			price: ReactNode | number;
+			total: ReactNode | number;
+			lineItemImages?: undefined;
+	  };
+
+export type CheckoutProps = CheckoutOrderProps & {
 	onBack?: () => void;
 	backLabel?: string;
-	product: CheckoutProduct;
 	mode?: CheckoutMode;
-	price: ReactNode | number;
 	priceNote?: ReactNode;
 	items?: CheckoutLineItem[];
 	summary?: CheckoutSummaryRow[];
-	total: ReactNode | number;
 	features?: ReactNode[];
+	/** With `client`, `amount` is not shown; the server's Discount row shows the amount. */
 	discount?: CheckoutDiscount;
 	onApplyDiscount?: (code: string) => void;
 	onRemoveDiscount?: () => void;
@@ -230,8 +252,6 @@ export type CheckoutProps = {
 	locales?: string;
 	nonce?: string;
 	className?: string;
-	/** Reads payment methods and the stablecoin attempt from the server; without it Checkout uses `paymentMethods`. */
-	client?: CheckoutClient;
 	/** Wallet entries per address family; without them stablecoins are paid by sending only. */
 	wallets?: readonly StablecoinFamilyClient[];
 	/** Called after the session currency changes, so the host can show totals in it. */
@@ -689,6 +709,7 @@ export function Checkout({
 	nonce,
 	className,
 	client,
+	lineItemImages,
 	wallets = NO_WALLETS,
 	onCurrencyChange,
 	currencySwitchErrorMessage = CHECKOUT_DEFAULTS.currencySwitchFailedMessage,
@@ -698,23 +719,32 @@ export function Checkout({
 		client?.getSnapshot ?? noSnapshot,
 		client?.getSnapshot ?? noSnapshot,
 	);
-	const serverDisplay = useMemo(
+	const optionsStatus = clientSnapshot?.options.status;
+	const clientTotals = clientSnapshot?.totals;
+	const orderView = useMemo(
 		() =>
-			client && clientSnapshot?.totals
-				? checkoutTotalsDisplay(clientSnapshot.totals)
-				: null,
-		[client, clientSnapshot?.totals],
+			checkoutOrderView<ReactNode>(
+				client !== undefined,
+				optionsStatus,
+				clientTotals,
+				lineItemImages,
+			),
+		[client, optionsStatus, clientTotals, lineItemImages],
 	);
+	const serverDisplay =
+		orderView.status === "server" ? orderView.display : null;
+	const fromProps = orderView.status === "props";
 	const displayFormat = serverDisplay?.format ?? format;
-	const displayPrice = serverDisplay ? serverDisplay.price : price;
-	const displayTotal = serverDisplay ? serverDisplay.total : total;
-	const displayItems: CheckoutLineItem[] =
-		serverDisplay && serverDisplay.items.length > 0
-			? serverDisplay.items
-			: items;
-	const displaySummary: CheckoutSummaryRow[] = serverDisplay
-		? serverDisplay.summary
-		: summary;
+	const displayPrice = fromProps ? price : serverDisplay?.price;
+	const displayTotal = fromProps ? total : serverDisplay?.total;
+	const displayItems: CheckoutLineItem[] = fromProps
+		? items
+		: (serverDisplay?.items ?? []);
+	const displaySummary: CheckoutSummaryRow[] = fromProps
+		? summary
+		: (serverDisplay?.summary ?? []);
+	const orderTitle =
+		product?.name ?? serverDisplay?.title ?? CHECKOUT_DEFAULTS.orderTitle;
 	const money = (value: ReactNode | number) =>
 		typeof value === "number" ? (
 			<AnimatedNumber
@@ -1157,7 +1187,7 @@ export function Checkout({
 		(paybillChannel
 			? CHECKOUT_DEFAULTS.paybillWaitingLabel
 			: checkoutApproveText(phone));
-	const termsText = terms ?? checkoutTermsText(mode, merchant.name);
+	const termsText = terms ?? checkoutTermsText(mode, merchant?.name);
 	const successText =
 		successTitle ??
 		(subscription
@@ -1505,7 +1535,9 @@ export function Checkout({
 								) : null}
 							</div>
 							<span className="senly-checkout__discount-amount">
-								{visibleDiscount ? money(visibleDiscount.amount) : null}
+								{visibleDiscount && fromProps
+									? money(visibleDiscount.amount)
+									: null}
 							</span>
 						</div>
 					</div>
@@ -1582,27 +1614,31 @@ export function Checkout({
 		>
 			<div className="senly-checkout__layout">
 				<div className="senly-checkout__order">
-					<header className="senly-checkout__merchant">
-						{onBack ? (
-							<button
-								type="button"
-								className="senly-checkout__back"
-								aria-label={backLabel}
-								onClick={onBack}
-							>
-								<BackIcon />
-							</button>
-						) : null}
-						{merchant.logo ? (
-							<span className="senly-checkout__logo">{merchant.logo}</span>
-						) : null}
-						<span
-							className="senly-checkout__merchant-name"
-							title={merchant.name}
-						>
-							{merchant.name}
-						</span>
-					</header>
+					{onBack || merchant ? (
+						<header className="senly-checkout__merchant">
+							{onBack ? (
+								<button
+									type="button"
+									className="senly-checkout__back"
+									aria-label={backLabel}
+									onClick={onBack}
+								>
+									<BackIcon />
+								</button>
+							) : null}
+							{merchant?.logo ? (
+								<span className="senly-checkout__logo">{merchant.logo}</span>
+							) : null}
+							{merchant ? (
+								<span
+									className="senly-checkout__merchant-name"
+									title={merchant.name}
+								>
+									{merchant.name}
+								</span>
+							) : null}
+						</header>
+					) : null}
 
 					<div
 						className="senly-checkout__summary"
@@ -1610,21 +1646,54 @@ export function Checkout({
 							displayItems.some((item) => item.image) ? "" : undefined
 						}
 					>
-						<div className="senly-checkout__headline">
+						<div
+							className="senly-checkout__headline"
+							aria-busy={orderView.status === "loading" ? true : undefined}
+						>
 							<h2 id={titleId} className="senly-checkout__title">
-								{subscription ? <>Subscribe to {product.name}</> : product.name}
+								{orderView.status === "loading" && !product ? (
+									<>
+										<span className="senly-checkout__sr-only">
+											{CHECKOUT_DEFAULTS.orderTitle}
+										</span>
+										<span
+											className="senly-checkout__skeleton senly-checkout__skeleton--title"
+											aria-hidden="true"
+										/>
+									</>
+								) : subscription ? (
+									<>Subscribe to {orderTitle}</>
+								) : (
+									orderTitle
+								)}
 							</h2>
-							<p className="senly-checkout__price">
-								<span className="senly-checkout__price-value">
-									{money(displayPrice)}
-								</span>
-								{priceNote ? (
-									<span className="senly-checkout__price-note">
-										{priceNote}
+							{orderView.status === "loading" ? (
+								<>
+									<p className="senly-checkout__sr-only" role="status">
+										{CHECKOUT_DEFAULTS.totalsLoadingMessage}
+									</p>
+									<span
+										className="senly-checkout__skeleton senly-checkout__skeleton--price"
+										aria-hidden="true"
+									/>
+								</>
+							) : orderView.status === "failed" ? (
+								<p className="senly-checkout__description" role="status">
+									{CHECKOUT_DEFAULTS.totalsUnavailableMessage}
+								</p>
+							) : (
+								<p className="senly-checkout__price">
+									<span className="senly-checkout__price-value">
+										{money(displayPrice)}
 									</span>
-								) : null}
-							</p>
-							{product.description ? (
+									{priceNote ? (
+										<span className="senly-checkout__price-note">
+											{priceNote}
+										</span>
+									) : null}
+								</p>
+							)}
+							{product?.description ? (
 								<p className="senly-checkout__description">
 									{product.description}
 								</p>
@@ -1664,7 +1733,23 @@ export function Checkout({
 							</ul>
 						) : null}
 
-						{displaySummary.length > 0 || discountBlock ? (
+						{orderView.status === "loading" ? (
+							<div className="senly-checkout__totals" aria-hidden="true">
+								<div className="senly-checkout__rows">
+									{[0, 1].map((row) => (
+										<div
+											key={row}
+											className="senly-checkout__row"
+											data-skeleton=""
+											data-emphasis={row === 1 ? "" : undefined}
+										>
+											<span className="senly-checkout__skeleton senly-checkout__skeleton--row-label" />
+											<span className="senly-checkout__skeleton senly-checkout__skeleton--amount" />
+										</div>
+									))}
+								</div>
+							</div>
+						) : displaySummary.length > 0 || discountBlock ? (
 							<div className="senly-checkout__totals">
 								{rowsBefore.length > 0 ? (
 									<dl className="senly-checkout__rows">{rowsBefore}</dl>
