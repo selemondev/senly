@@ -79,6 +79,7 @@ export const enqueueInvoiceResendEmail = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	invoice: InvoiceResponse,
+	jobId: string,
 ): Promise<void> => {
 	const baseURL = requireInvoiceEmailDelivery(context, queues);
 	const customer = await internalAdapter.findCustomerById(invoice.customer_id);
@@ -96,16 +97,30 @@ export const enqueueInvoiceResendEmail = async (
 		throw new ApiError(PAYMENT_LINK_REQUIRED, "SERVICE_UNAVAILABLE", 503);
 	}
 
-	await enqueueEmail(queues, {
-		type: "invoice.finalized",
-		to: customer.email,
-		customer_id: invoice.customer_id,
-		data: {
-			invoice_id: invoice.id,
-			invoice_number: finalizedInvoiceNumber(invoice),
-			amount_due: invoice.amount_due,
-			payment_link: buildInvoicePaymentUrl(baseURL, paymentToken),
-			...(invoice.due_date ? { due_date: invoice.due_date } : {}),
-		},
-	});
+	try {
+		await enqueueEmail(
+			queues,
+			{
+				type: "invoice.finalized",
+				to: customer.email,
+				customer_id: invoice.customer_id,
+				data: {
+					invoice_id: invoice.id,
+					invoice_number: finalizedInvoiceNumber(invoice),
+					amount_due: invoice.amount_due,
+					payment_link: buildInvoicePaymentUrl(baseURL, paymentToken),
+					due_date: invoice.due_date ?? undefined,
+				},
+			},
+			{ jobId },
+		);
+	} catch (cause) {
+		const refusal = new ApiError(
+			"Senly could not queue the invoice email; retry with the same Idempotency-Key",
+			"SERVICE_UNAVAILABLE",
+			503,
+		);
+		refusal.cause = cause;
+		throw refusal;
+	}
 };

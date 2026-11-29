@@ -1,4 +1,6 @@
-import { ApiError } from "@senly/errors";
+import { createHash } from "node:crypto";
+
+import { ApiError, IdempotencyKeyRequiredError } from "@senly/errors";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
@@ -6,11 +8,14 @@ import { versionMiddleware } from "@/core/api/middlewares/version";
 import { idempotencyKeyParameter, openapi } from "@/core/api/utils/openapi";
 import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
-import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
+import type { RouteIdempotencyReplay } from "@/core/api/utils/route-idempotency";
 import {
 	claimRouteIdempotencyKey,
 	findIdempotencyReplayForRoute,
 } from "@/core/api/utils/route-idempotency";
+import { runWithTransaction } from "@/core/context";
+import { stripPrefix } from "@/core/db/utils";
+import { readIdempotencyKey } from "@/core/idempotency";
 import {
 	createInvoiceSentEvent,
 	enqueueInvoiceResendEmail,
@@ -18,9 +23,87 @@ import {
 } from "@/core/invoices/resend-email";
 import type { InvoiceResponse } from "@/core/schemas";
 import { invoiceRetrieveRequestSchema } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
+
+type SendInvoiceContext = {
+	context: PaymentContext & { requestId?: string };
+	getHeader: (name: string) => string | null | undefined;
+	request?: Request;
+};
+
+export const sendInvoiceOnce = async (
+	ctx: SendInvoiceContext,
+	invoiceId: string,
+): Promise<RouteIdempotencyReplay<InvoiceResponse>> => {
+	const idempotencyRequest = {
+		scope: `invoice.send:${invoiceId}`,
+		request: {},
+	};
+	const key = readIdempotencyKey(ctx);
+	if (!key) throw new IdempotencyKeyRequiredError(idempotencyRequest.scope);
+	const replay = await findIdempotencyReplayForRoute<InvoiceResponse>(
+		ctx,
+		idempotencyRequest,
+	);
+	if (replay) return replay;
+
+	const invoice = await ctx.context.internalAdapter.findInvoiceById(invoiceId);
+	if (!invoice) {
+		throw new ApiError(
+			`No invoice found with id: '${invoiceId}'`,
+			"INVOICE_NOT_FOUND",
+			404,
+		);
+	}
+	requireResendableInvoice(invoice);
+
+	const idempotency = await claimRouteIdempotencyKey<InvoiceResponse>(
+		ctx,
+		idempotencyRequest,
+	);
+	if (idempotency.replay) return idempotency.replay;
+
+	try {
+		const queues = ctx.context.internalQueues;
+		if (!queues) {
+			throw new ApiError(
+				"Invoice payment queues are not configured",
+				"SERVICE_UNAVAILABLE",
+				503,
+			);
+		}
+		await enqueueInvoiceResendEmail(
+			ctx.context,
+			ctx.context.internalAdapter,
+			queues,
+			invoice,
+			`email-invoice-sent-${stripPrefix(invoice.id)}-${createHash("sha256").update(key).digest("hex")}`,
+		);
+		const event = await runWithTransaction(
+			ctx.context.adapter,
+			async () => {
+				const sent = await createInvoiceSentEvent(
+					ctx.context.internalAdapter,
+					invoice,
+					{
+						apiVersion: ctx.context.version,
+						requestId: ctx.context.requestId,
+					},
+				);
+				await idempotency.complete(invoice, 200);
+				return sent;
+			},
+			{ requireTransaction: true },
+		);
+		await runPostCommitEffects(ctx, { event, scope: "invoice.send" });
+		return { body: invoice, status: 200 };
+	} catch (error) {
+		throw await idempotency.fail(error);
+	}
+};
 
 export const sendInvoice = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
@@ -80,65 +163,7 @@ export const sendInvoice = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const { id } = ctx.params;
-			let idempotency: RouteIdempotency<InvoiceResponse> | undefined;
-			try {
-				const idempotencyRequest = {
-					scope: `invoice.send:${id}`,
-					request: {},
-				};
-				const replay = await findIdempotencyReplayForRoute<InvoiceResponse>(
-					ctx,
-					idempotencyRequest,
-				);
-				if (replay) {
-					return ctx.json(replay.body, { status: replay.status ?? 200 });
-				}
-
-				const invoice = await ctx.context.internalAdapter.findInvoiceById(id);
-				if (!invoice) {
-					throw new ApiError(
-						`No invoice found with id: '${id}'`,
-						"INVOICE_NOT_FOUND",
-						404,
-					);
-				}
-				requireResendableInvoice(invoice);
-
-				idempotency = await claimRouteIdempotencyKey<InvoiceResponse>(
-					ctx,
-					idempotencyRequest,
-				);
-				if (idempotency.replay) {
-					return ctx.json(idempotency.replay.body, {
-						status: idempotency.replay.status ?? 200,
-					});
-				}
-
-				const queues = ctx.context.internalQueues;
-				if (!queues) {
-					throw new ApiError(
-						"Invoice payment queues are not configured",
-						"SERVICE_UNAVAILABLE",
-						503,
-					);
-				}
-				await enqueueInvoiceResendEmail(
-					ctx.context,
-					ctx.context.internalAdapter,
-					queues,
-					invoice,
-				);
-				const event = await createInvoiceSentEvent(
-					ctx.context.internalAdapter,
-					invoice,
-					{ apiVersion: ctx.context.version, requestId: ctx.context.requestId },
-				);
-				await idempotency.complete(invoice, 200);
-				await runPostCommitEffects(ctx, { event, scope: "invoice.send" });
-				return ctx.json(invoice, { status: 200 });
-			} catch (error) {
-				throw idempotency ? await idempotency.fail(error) : error;
-			}
+			const sent = await sendInvoiceOnce(ctx, ctx.params.id);
+			return ctx.json(sent.body, { status: sent.status ?? 200 });
 		},
 	);
