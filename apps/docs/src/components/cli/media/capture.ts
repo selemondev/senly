@@ -115,11 +115,13 @@ const PG_POOL = `import { PGlite } from "@electric-sql/pglite";
 
 export class Pool {
 	#db = new PGlite(process.env.CAPTURE_PGDATA);
-	query(sql, params) {
-		return this.#db.query(sql, params);
+	query(query, params) {
+		return typeof query === "string"
+			? this.#db.query(query, params)
+			: this.#db.query(query.text, query.values ?? params, { rowMode: query.rowMode });
 	}
 	async connect() {
-		return { query: (sql, params) => this.#db.query(sql, params), release() {} };
+		return { query: (query, params) => this.query(query, params), release() {} };
 	}
 	end() {
 		return this.#db.close();
