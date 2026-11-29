@@ -1,7 +1,12 @@
 import { applySchema, pool as fixturePool, type Queryable } from "./database";
 import { SEEDED_EXTRA_TABLES, seedExtra } from "./seed-extra";
 import { SEEDED_OPS_TABLES, seedOps } from "./seed-ops";
-import { payerHashWithInstanceSecret, resolveSigningSecret } from "./signing";
+import {
+	fixtureEndpointSecret,
+	payerHashWithInstanceSecret,
+	resolveSigningSecret,
+	sealWithInstanceSecret,
+} from "./signing";
 
 const EPOCH = Date.UTC(2026, 0, 5, 9, 0, 0);
 const DAY_MS = 86_400_000;
@@ -3199,10 +3204,12 @@ const seedWebhookEndpoints = async () => {
 		"event_shape",
 		"api_version",
 		"metadata",
+		"secret_sealed",
 		"deleted",
 		"created_at",
 		"updated_at",
 	];
+	const instanceSecret = resolveSigningSecret();
 	const rows: unknown[][] = [];
 	for (let i = 0; i < WEBHOOK_ENDPOINTS.length; i += 1) {
 		const endpoint = WEBHOOK_ENDPOINTS[i];
@@ -3218,6 +3225,10 @@ const seedWebhookEndpoints = async () => {
 				owner: endpoint.active ? "platform-team" : "archived",
 				region: "af-east",
 			}),
+			sealWithInstanceSecret(
+				fixtureEndpointSecret(endpoint.path),
+				instanceSecret,
+			),
 			false,
 			iso(endpoint.createdAt),
 			iso(endpoint.updatedAt),

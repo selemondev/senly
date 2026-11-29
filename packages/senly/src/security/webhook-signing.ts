@@ -1,9 +1,11 @@
-import { openSecret } from "./secret-box";
+import { randomBytes } from "node:crypto";
+
+import { openSecret, sealSecret } from "./secret-box";
 
 export class WebhookSecretUnreadableError extends Error {}
 
 export type SealedSigningSecrets = {
-	secret_sealed: string | null;
+	secret_sealed: string;
 	previous_secret_sealed: string | null;
 	previous_secret_expires_at: Date | null;
 };
@@ -12,6 +14,16 @@ export type SigningSecrets = {
 	secrets: string[];
 	previousUnreadable: boolean;
 };
+
+const GENERATED_SECRET_BYTES = 32;
+
+export const generateWebhookSecret = (): string =>
+	`whsec_${randomBytes(GENERATED_SECRET_BYTES).toString("base64")}`;
+
+export const sealWebhookSecret = (
+	secret: string,
+	instanceSecret: string,
+): string => sealSecret(secret, instanceSecret);
 
 export const openWebhookSecret = (
 	sealed: string,
@@ -43,20 +55,14 @@ export const signingSecrets = (
 	instanceSecret: string,
 	now: Date,
 ): SigningSecrets => {
-	const current =
-		endpoint.secret_sealed === null
-			? instanceSecret
-			: openWebhookSecret(endpoint.secret_sealed, instanceSecret);
+	const current = openWebhookSecret(endpoint.secret_sealed, instanceSecret);
 	const secrets = [current];
 
 	if (
+		endpoint.previous_secret_sealed === null ||
 		endpoint.previous_secret_expires_at === null ||
 		endpoint.previous_secret_expires_at <= now
 	) {
-		return { secrets, previousUnreadable: false };
-	}
-	if (endpoint.previous_secret_sealed === null) {
-		if (instanceSecret !== current) secrets.push(instanceSecret);
 		return { secrets, previousUnreadable: false };
 	}
 	let previous: string;

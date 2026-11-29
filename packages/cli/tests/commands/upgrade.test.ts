@@ -307,7 +307,7 @@ describe("upgrade", () => {
 		expect(dryErr).not.toContain(leakedSecret);
 		expect(dryRun.stdout).not.toContain(leakedSecret);
 		expect(dryErr).toContain('secret: "[redacted]"');
-		expect(dryErr).toContain("SENLY_WEBHOOK_SECRET");
+		expect(dryErr).toContain("SENLY_SECRET");
 		expect(dryErr).toContain("2026-08-27");
 		expect(dryErr).toContain("2026-11-26");
 
@@ -325,7 +325,7 @@ describe("upgrade", () => {
 		const appliedErr = stripVTControlCharacters(applied.stderr);
 		expect(appliedErr).not.toContain(leakedSecret);
 		expect(applied.stdout).not.toContain(leakedSecret);
-		expect(appliedErr).toContain("SENLY_WEBHOOK_SECRET");
+		expect(appliedErr).toContain("SENLY_SECRET");
 		expect(appliedErr).toContain("2026-08-27");
 
 		const rewritten = await read(dir);
@@ -375,7 +375,7 @@ describe("upgrade", () => {
 		expect(err).not.toContain(leakedSecret);
 		expect(dryRun.stdout).not.toContain(leakedSecret);
 		expect(err).toContain("src/a.ts");
-		expect(err).toContain("SENLY_WEBHOOK_SECRET");
+		expect(err).toContain("SENLY_SECRET");
 		expect(err).toContain("src/b.ts");
 		expect(err).toContain("2026-08-27");
 	});

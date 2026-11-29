@@ -237,11 +237,11 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		throw new SecretInOptionsError({
 			path: "secret",
 			reason: "secret_name",
-			env: "SENLY_WEBHOOK_SECRET",
+			env: "SENLY_SECRET",
 		});
 	}
 	assertSupportedApiVersion(options.version);
-	const secret = getEnvVar("SENLY_WEBHOOK_SECRET");
+	const secret = getEnvVar("SENLY_SECRET");
 	options = {
 		...options,
 		version: options.version ?? DEFAULT_VERSION,

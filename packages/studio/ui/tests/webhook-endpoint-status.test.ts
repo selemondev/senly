@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-	webhookEndpointListRowSchema,
-	webhookEndpointSummarySchema,
-} from "../../src/lanes/domain/contract";
+import { webhookEndpointSummarySchema } from "../../src/lanes/domain/contract";
 import { endpointStatus } from "../src/routes/webhooks/endpoint";
 
 const NOW = new Date("2026-01-05T12:00:00.000Z");
@@ -74,12 +71,6 @@ describe("endpointStatus", () => {
 	it("keeps throttledUntil on a list row, so the list badge can show a throttle", () => {
 		expect(Object.keys(webhookEndpointSummarySchema.shape)).toContain(
 			"throttledUntil",
-		);
-	});
-
-	it("keeps sharedSecret on a list row, so the list can mark instance-secret endpoints", () => {
-		expect(Object.keys(webhookEndpointListRowSchema.shape)).toContain(
-			"sharedSecret",
 		);
 	});
 });

@@ -81,7 +81,7 @@ const ENV_FOR_SECRET_NAME = new Map([
 	["callbacktokensecret", "DARAJA_CALLBACK_TOKEN_SECRET"],
 	["securitycredential", "DARAJA_B2C_SECURITY_CREDENTIAL"],
 	["initiatorpassword", "DARAJA_B2C_INITIATOR_PASSWORD"],
-	["webhooksecret", "SENLY_WEBHOOK_SECRET"],
+	["webhooksecret", "SENLY_SECRET"],
 	["facilitatorurl", "SENLY_X402_FACILITATOR_URL"],
 	["facilitatortoken", "SENLY_X402_FACILITATOR_TOKEN"],
 ]);
@@ -147,7 +147,7 @@ export const guardSenlyOptions = (options: SenlyOptions): void => {
 			throw new SecretInOptionsError({
 				path: key,
 				reason: "secret_name",
-				env: "SENLY_WEBHOOK_SECRET",
+				env: "SENLY_SECRET",
 			});
 		}
 		if (key === "daraja") {

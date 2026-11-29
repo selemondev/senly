@@ -321,7 +321,7 @@ const CASES: Case[] = [
 		fixture: {
 			files: {
 				".claude/settings.json": '{ "permissions": { "deny": [] } }\n',
-				".env": "SENLY_WEBHOOK_SECRET=fixture-value-16\n",
+				".env": "SENLY_SECRET=fixture-value-16\n",
 			},
 		},
 		values: ["fixture-value-16"],
@@ -474,7 +474,6 @@ describe("senly doctor with env file problems", () => {
 				"schema",
 				"migration",
 				"endpointSecrets",
-				"sharedEndpoints",
 				"instanceMode",
 				"providerReport",
 				"paybillUrls",

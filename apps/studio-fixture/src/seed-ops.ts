@@ -1503,33 +1503,20 @@ const seedWebhookSecrets = async () => {
 	const endpoints = await query<{ id: string }>(
 		`select id from webhook_endpoints order by created_at, id`,
 	);
-	const instanceSecret = resolveSigningSecret();
-	const own = [
-		{ index: 0, label: "primary", previous: false },
-		{ index: 2, label: "ops-alerts", previous: true },
-	];
-	for (const entry of own) {
-		const endpoint = pick(endpoints, entry.index, "webhook endpoint");
-		await ctx.pool.query(
-			`update webhook_endpoints
-			set secret_sealed = $2, previous_secret_sealed = $3, previous_secret_expires_at = $4
-			where id = $1`,
-			[
-				endpoint.id,
-				sealWithInstanceSecret(
-					fixtureEndpointSecret(entry.label),
-					instanceSecret,
-				),
-				entry.previous
-					? sealWithInstanceSecret(
-							fixtureEndpointSecret(`${entry.label}:previous`),
-							instanceSecret,
-						)
-					: null,
-				entry.previous ? iso(EPOCH + 2 * DAY_MS) : null,
-			],
-		);
-	}
+	const opsAlerts = pick(endpoints, 2, "webhook endpoint");
+	await ctx.pool.query(
+		`update webhook_endpoints
+		set previous_secret_sealed = $2, previous_secret_expires_at = $3
+		where id = $1`,
+		[
+			opsAlerts.id,
+			sealWithInstanceSecret(
+				fixtureEndpointSecret("ops-alerts:previous"),
+				resolveSigningSecret(),
+			),
+			iso(EPOCH + 2 * DAY_MS),
+		],
+	);
 };
 
 const seedEntitlementsAndAlerts = async (live: CustomerRow[]) => {

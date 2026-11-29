@@ -1,8 +1,9 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { tunnelEventsToken } from "@senly/core/security";
+import { cliWebhookSecret, tunnelEventsToken } from "@senly/core/security";
 import type { CliCommandProperties } from "@senly/telemetry";
+import { verify } from "@senly/webhooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { reconnect } from "../../src/commands/listen";
@@ -34,12 +35,12 @@ class ExitCalled extends Error {
 
 let project: TestProject;
 let app: DevApp | undefined;
-const savedSecret = process.env.SENLY_WEBHOOK_SECRET;
+const savedSecret = process.env.SENLY_SECRET;
 const savedReconnect = { ...reconnect };
 const savedPoll = forwardPoll.intervalMs;
 
 beforeEach(async () => {
-	delete process.env.SENLY_WEBHOOK_SECRET;
+	delete process.env.SENLY_SECRET;
 	project = await makeProject({ basePath: "/api/billing", secret: "s3cret" });
 });
 
@@ -51,8 +52,8 @@ afterEach(async () => {
 	await app?.close();
 	app = undefined;
 	await project.cleanup();
-	if (savedSecret === undefined) delete process.env.SENLY_WEBHOOK_SECRET;
-	else process.env.SENLY_WEBHOOK_SECRET = savedSecret;
+	if (savedSecret === undefined) delete process.env.SENLY_SECRET;
+	else process.env.SENLY_SECRET = savedSecret;
 });
 
 const fastReconnect = (): void => {
@@ -338,7 +339,7 @@ describe("listen", () => {
 		const result = await run("--url", app.url);
 
 		expect(result.code).toBe(2);
-		expect(result.stderr).toContain("SENLY_WEBHOOK_SECRET");
+		expect(result.stderr).toContain("SENLY_SECRET");
 		expect(app.requests.map((request) => request.path)).toEqual([
 			"/api/billing/tunnel/status",
 		]);
@@ -457,7 +458,7 @@ describe("listen", () => {
 	});
 
 	it("prints the callback URL and one line per payment stage on stderr, and exits 130 on Ctrl+C", async () => {
-		process.env.SENLY_WEBHOOK_SECRET = "from-env";
+		process.env.SENLY_SECRET = "from-env";
 		await project.cleanup();
 		project = await makeProject({ basePath: "/api/billing" });
 		app = await streamingApp([...failedSequence, ...succeededSequence]);
@@ -996,7 +997,11 @@ describe("listen", () => {
 describe("listen --forward-to", () => {
 	interface Target {
 		url: string;
-		deliveries: { headers: Record<string, unknown>; body: unknown }[];
+		deliveries: {
+			headers: Record<string, string | undefined>;
+			body: unknown;
+			raw: string;
+		}[];
 		close: () => Promise<void>;
 	}
 
@@ -1006,9 +1011,16 @@ describe("listen --forward-to", () => {
 			const chunks: Buffer[] = [];
 			request.on("data", (chunk: Buffer) => chunks.push(chunk));
 			request.on("end", () => {
+				const raw = Buffer.concat(chunks).toString("utf8");
 				deliveries.push({
-					headers: request.headers,
-					body: JSON.parse(Buffer.concat(chunks).toString("utf8")),
+					headers: Object.fromEntries(
+						Object.entries(request.headers).map(([name, value]) => [
+							name,
+							Array.isArray(value) ? value.join(",") : value,
+						]),
+					),
+					body: JSON.parse(raw),
+					raw,
 				});
 				response.writeHead(status).end();
 			});
@@ -1180,6 +1192,55 @@ describe("listen --forward-to", () => {
 				type: "customer.created",
 				status: 500,
 			});
+		} finally {
+			await target.close();
+		}
+	});
+
+	it("signs with a whsec_ secret derived from SENLY_SECRET, prints it, and never signs with SENLY_SECRET", async () => {
+		const root =
+			"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
+		await project.cleanup();
+		project = await makeProject({ basePath: "/api/billing", secret: root });
+		forwardPoll.intervalMs = 10;
+		const target = await startTarget();
+		let polls = 0;
+		app = await startDevApp((request, response) => {
+			if (request.path === "/api/billing/events?limit=1")
+				return json(response, 200, { data: [] });
+			polls += 1;
+			json(response, 200, {
+				data: polls === 1 ? [EVENT] : [],
+				has_more: false,
+			});
+		});
+
+		try {
+			const running = stream([
+				"--forward-to",
+				target.url,
+				"--url",
+				app.url,
+				"--json",
+			]);
+			await vi.waitFor(() => expect(target.deliveries).toHaveLength(1));
+			await vi.waitFor(() => expect(running.out()).toContain("forwarded"));
+
+			expect(await interrupt(running)).toBe(130);
+			const signing = cliWebhookSecret(root);
+			expect(signing).not.toContain(root);
+			expect(JSON.parse(running.out().split("\n")[0] ?? "")).toEqual({
+				event: "listening",
+				forwardTo: target.url,
+				secret: signing,
+			});
+			const [delivery] = target.deliveries;
+			await expect(
+				verify(delivery!.raw, delivery!.headers, signing),
+			).resolves.toBeUndefined();
+			await expect(
+				verify(delivery!.raw, delivery!.headers, root),
+			).rejects.toThrow();
 		} finally {
 			await target.close();
 		}

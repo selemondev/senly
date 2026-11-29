@@ -41,6 +41,7 @@ import type {
 	InvoiceJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { createInactivePaymentRegistry } from "@/test-support/inactive-payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -104,11 +105,13 @@ describe.skipIf(skip !== null)(
 			);
 			productId = product.id;
 			await kit.internalAdapter.createWebhookEndpoint(
-				webhookEndpointCreateRequestSchema.parse({
-					url: `https://${randomUUID()}.invalid/hooks`,
-					enabled_events: [EventsEnum.INVOICE_PAYMENT_FAILED],
-					api_version: DEFAULT_VERSION,
-				}),
+				withEndpointSecret(
+					webhookEndpointCreateRequestSchema.parse({
+						url: `https://${randomUUID()}.invalid/hooks`,
+						enabled_events: [EventsEnum.INVOICE_PAYMENT_FAILED],
+						api_version: DEFAULT_VERSION,
+					}),
+				),
 			);
 		}, 120_000);
 

@@ -15,6 +15,7 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
 import { tunnelEventsToken } from "@/core/security";
+import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
@@ -73,11 +74,14 @@ describe.skipIf(skip !== null)(
 		const seedEndpoint = async () => {
 			urlSeq += 1;
 			return app.context.internalAdapter.createWebhookEndpoint(
-				webhookEndpointCreateRequestSchema.parse({
-					url: `https://example.com/replay-failed-${crypto.randomUUID()}-${urlSeq}`,
-					enabled_events: [EventsEnum.INVOICE_PAID],
-					api_version: "2026-11-26",
-				}),
+				withEndpointSecret(
+					webhookEndpointCreateRequestSchema.parse({
+						url: `https://example.com/replay-failed-${crypto.randomUUID()}-${urlSeq}`,
+						enabled_events: [EventsEnum.INVOICE_PAID],
+						api_version: "2026-11-26",
+					}),
+					app.context.secret,
+				),
 			);
 		};
 

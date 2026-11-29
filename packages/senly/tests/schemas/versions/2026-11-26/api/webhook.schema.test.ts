@@ -16,7 +16,6 @@ const baseEndpoint = {
 	is_active: true,
 	event_shape: "snapshot",
 	api_version: "2026-11-26",
-	shared_secret: true,
 	previous_secret_expires_at: null,
 	disabled_reason: null,
 	disabled_at: null,

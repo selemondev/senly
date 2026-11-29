@@ -140,7 +140,7 @@ const requireAppSecret = (app: DevApp, rerun: string): void => {
 		reason: "app_secret_missing",
 		message: "Can't call the app. trigger needs the app's secret.",
 		rows: [
-			["Needs", "SENLY_WEBHOOK_SECRET in .env, set to the app's secret"],
+			["Needs", "SENLY_SECRET in .env, set to the app's secret"],
 			["Also needs", "the app running with NODE_ENV=development"],
 		],
 		fix: { text: "Set the secret, then run:", command: rerun },

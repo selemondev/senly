@@ -48,6 +48,7 @@ import {
 	createDarajaRegistry,
 	createTestDarajaAdapter,
 } from "@/test-support/daraja";
+import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -145,14 +146,16 @@ describe.skipIf(skip !== null)(
 			);
 			priceId = price.id;
 			await kit.internalAdapter.createWebhookEndpoint(
-				webhookEndpointCreateRequestSchema.parse({
-					url: `https://${randomUUID()}.invalid/hooks`,
-					enabled_events: [
-						EventsEnum.INVOICE_PAYMENT_FAILED,
-						EventsEnum.SUBSCRIPTION_UPDATED,
-					],
-					api_version: DEFAULT_VERSION,
-				}),
+				withEndpointSecret(
+					webhookEndpointCreateRequestSchema.parse({
+						url: `https://${randomUUID()}.invalid/hooks`,
+						enabled_events: [
+							EventsEnum.INVOICE_PAYMENT_FAILED,
+							EventsEnum.SUBSCRIPTION_UPDATED,
+						],
+						api_version: DEFAULT_VERSION,
+					}),
+				),
 			);
 		}, 120_000);
 

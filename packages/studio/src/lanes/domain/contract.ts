@@ -1853,7 +1853,6 @@ export const webhookEndpointListRowSchema = webhookEndpointSummarySchema.extend(
 		totalDeliveries24h: z.number().int(),
 		pendingRetries: z.number().int(),
 		lastDelivery: webhookEndpointLastDeliverySchema.nullable(),
-		sharedSecret: z.boolean(),
 	},
 );
 export type WebhookEndpointListRow = z.infer<
@@ -2204,7 +2203,6 @@ export type EventDetail = z.infer<typeof eventDetailSchema>;
 export const webhookEndpointFullSchema = webhookEndpointSummarySchema.extend({
 	enabledEvents: z.array(z.string()),
 	metadata: z.unknown(),
-	sharedSecret: z.boolean(),
 	previousSecretExpiresAt: z.string().nullable(),
 	disabledAt: z.string().nullable(),
 	updatedAt: z.string(),
@@ -2221,7 +2219,6 @@ export const WEBHOOK_SECRET_EXPIRY_DEFAULT_HOURS = 24;
 
 export const webhookEndpointRotateSecretInputSchema = z.object({
 	expiresInHours: z.literal([...WEBHOOK_SECRET_EXPIRY_HOURS]),
-	shared: z.literal(true).optional(),
 	idempotencyKey: z.string().trim().min(1).max(255),
 });
 export type WebhookEndpointRotateSecretInput = z.input<
@@ -2230,7 +2227,6 @@ export type WebhookEndpointRotateSecretInput = z.input<
 
 export const webhookEndpointSecretRotationSchema = z.object({
 	endpointId: z.string(),
-	shared: z.boolean(),
 	previousSecretExpiresAt: z.string().nullable(),
 });
 export type WebhookEndpointSecretRotation = z.infer<

@@ -136,24 +136,8 @@ export const SigningSecretValue = ({
 }): ReactElement => {
 	const [revealed, setRevealed] = useState(false);
 	const [copying, setCopying] = useState(false);
-	const secret = useWebhookEndpointSecret(
-		client,
-		endpoint.id,
-		revealed && !endpoint.sharedSecret,
-	);
+	const secret = useWebhookEndpointSecret(client, endpoint.id, revealed);
 	const copy = useCopy();
-
-	if (endpoint.sharedSecret) {
-		return (
-			<span>
-				Instance secret (
-				<span className="domain-field__value--mono" translate="no">
-					SENLY_WEBHOOK_SECRET
-				</span>
-				)
-			</span>
-		);
-	}
 
 	const copySecret = async (): Promise<void> => {
 		if (copying) return;
@@ -239,18 +223,7 @@ const DEFAULT_EXPIRY = expirySchema.parse(
 	String(WEBHOOK_SECRET_EXPIRY_DEFAULT_HOURS),
 );
 
-const rotationKeys = (): { own: string; shared: string } => ({
-	own: crypto.randomUUID(),
-	shared: crypto.randomUUID(),
-});
-
-const rotatedTitle = (
-	wasShared: boolean,
-	result: WebhookEndpointSecretRotation,
-): string => {
-	if (result.shared) return "Endpoint returned to the instance secret";
-	return wasShared ? "Endpoint secret generated" : "Signing secret rotated";
-};
+const rotationKey = (): string => crypto.randomUUID();
 
 export const RotateSecretDialog = ({
 	client,
@@ -266,34 +239,29 @@ export const RotateSecretDialog = ({
 	const rotate = useRotateWebhookEndpointSecret(client);
 	const formId = useId();
 	const [expiry, setExpiry] = useState<Expiry>(DEFAULT_EXPIRY);
-	const [keys, setKeys] = useState(rotationKeys);
+	const [key, setKey] = useState(rotationKey);
 
 	useEffect(() => {
 		if (!open) return;
 		setExpiry(DEFAULT_EXPIRY);
-		setKeys(rotationKeys());
+		setKey(rotationKey());
 	}, [open]);
 
-	const wasShared = endpoint.sharedSecret;
-	const pendingShared =
-		rotate.isPending && rotate.variables?.input.shared === true;
-	const pendingOwn = rotate.isPending && !pendingShared;
-
-	const run = (shared: boolean): void => {
+	const submit = (event: FormEvent<HTMLFormElement>): void => {
+		event.preventDefault();
 		if (rotate.isPending) return;
 		rotate.mutate(
 			{
 				id: endpoint.id,
 				input: {
 					expiresInHours: EXPIRY_HOURS[expiry],
-					idempotencyKey: shared ? keys.shared : keys.own,
-					...(shared ? { shared: true as const } : {}),
+					idempotencyKey: key,
 				},
 			},
 			{
 				onSuccess: (result) => {
 					toast.success({
-						title: rotatedTitle(wasShared, result),
+						title: "Signing secret rotated",
 						description:
 							result.previousSecretExpiresAt === null
 								? "The previous secret no longer signs deliveries."
@@ -305,22 +273,14 @@ export const RotateSecretDialog = ({
 		);
 	};
 
-	const submit = (event: FormEvent<HTMLFormElement>): void => {
-		event.preventDefault();
-		run(false);
-	};
-
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>
-						{wasShared ? "Use own signing secret" : "Rotate signing secret"}
-					</DialogTitle>
+					<DialogTitle>Rotate signing secret</DialogTitle>
 					<DialogDescription>
-						{wasShared
-							? "Generates a signing secret for this endpoint only. Until the previous secret expires, deliveries also carry a signature from SENLY_WEBHOOK_SECRET."
-							: "Generates a new signing secret for this endpoint. Until the previous secret expires, deliveries also carry a signature from it."}
+						Generates a new signing secret for this endpoint. Until the previous
+						secret expires, deliveries also carry a signature from it.
 					</DialogDescription>
 				</DialogHeader>
 				<form id={formId} onSubmit={submit}>
@@ -334,7 +294,7 @@ export const RotateSecretDialog = ({
 								const parsed = expirySchema.safeParse(next);
 								if (!parsed.success) return;
 								setExpiry(parsed.data);
-								setKeys(rotationKeys());
+								setKey(rotationKey());
 							}}
 						>
 							<SelectTrigger aria-label="Previous secret expires">
@@ -359,26 +319,14 @@ export const RotateSecretDialog = ({
 					<DialogClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</DialogClose>
-					{wasShared ? null : (
-						<Button
-							variant="outline"
-							size="sm"
-							pending={pendingShared}
-							disabled={pendingOwn}
-							onClick={() => run(true)}
-						>
-							Return to instance secret
-						</Button>
-					)}
 					<Button
 						type="submit"
 						form={formId}
 						variant="default"
 						size="sm"
-						pending={pendingOwn}
-						disabled={pendingShared}
+						pending={rotate.isPending}
 					>
-						{wasShared ? "Generate secret" : "Rotate secret"}
+						Rotate secret
 					</Button>
 				</DialogFooter>
 			</DialogContent>

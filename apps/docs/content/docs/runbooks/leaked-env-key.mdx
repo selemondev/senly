@@ -30,9 +30,9 @@ Add these lines to `.gitignore`, then commit:
 3. Set the new values in the env file and on the deployment platform.
 4. Revoke the old credentials.
 
-## Rotate the webhook secret
+## Rotate the instance secret
 
-1. Set a new `SENLY_WEBHOOK_SECRET`.
+1. Set a new `SENLY_SECRET`.
 2. Call `POST /webhook-endpoints/:id/rotate_secret` for each webhook endpoint. See [Webhooks](/docs/webhooks#secret-rotation).
 
 ## Encrypted files

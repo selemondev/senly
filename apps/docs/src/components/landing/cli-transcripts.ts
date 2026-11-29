@@ -413,7 +413,7 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 		spinner("Checking the setup", "Ran 10 checks"),
 		success("Runtime: Node 26.8.1"),
 		success("Config: Loaded src/billing.ts"),
-		success("Webhook secret: SENLY_WEBHOOK_SECRET is set"),
+		success("Instance secret: SENLY_SECRET is set"),
 		success("Database: Connected (postgres)"),
 		success("Redis: ioredis keys are set"),
 		success("Schema: Schema is up to date"),

@@ -34,6 +34,7 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -81,11 +82,13 @@ describe.skipIf(skip !== null)(
 
 		const seedDelivery = async () => {
 			const endpoint = await database.internalAdapter.createWebhookEndpoint(
-				webhookEndpointCreateRequestSchema.parse({
-					url: `https://hooks.example.com/${randomUUID()}`,
-					enabled_events: [EventsEnum.INVOICE_PAID],
-					api_version: DEFAULT_VERSION,
-				}),
+				withEndpointSecret(
+					webhookEndpointCreateRequestSchema.parse({
+						url: `https://hooks.example.com/${randomUUID()}`,
+						enabled_events: [EventsEnum.INVOICE_PAID],
+						api_version: DEFAULT_VERSION,
+					}),
+				),
 			);
 			const event = await database.internalAdapter.createEvent({
 				type: EventsEnum.INVOICE_PAID,

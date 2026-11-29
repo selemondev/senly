@@ -105,7 +105,7 @@ export const bootDemo = async (
 	const [{ createSenly }, { tunnelEventsToken }, { createStudioHandler }] =
 		await modules;
 	const secret = "senly-studio-docs-demo-secret-not-used-for-anything";
-	process.env.SENLY_WEBHOOK_SECRET = secret;
+	process.env.SENLY_SECRET = secret;
 	const devAuthorization = `Bearer ${tunnelEventsToken(secret)}`;
 	const instance = createSenly({
 		appName: DEMO_APP_NAME,

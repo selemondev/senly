@@ -317,7 +317,10 @@ export const runPendingSteps = async (
 			});
 		} else {
 			if (step.keyedWrites !== undefined && run.instanceSecret === undefined) {
-				throw missingInstanceSecret(run.rerun);
+				throw missingInstanceSecret(
+					run.rerun,
+					`run the migration step ${step.id}`,
+				);
 			}
 			const running = transitionMigrationStep("pending", start);
 			run.onWrite?.();
@@ -335,16 +338,16 @@ export const runPendingSteps = async (
 	return applied;
 };
 
-export const missingInstanceSecret = (rerun: string): CliError =>
+export const missingInstanceSecret = (rerun: string, task: string): CliError =>
 	new CliError({
 		reason: "missing_secret",
-		message: "Can't hash payment method payers. No instance secret found.",
+		message: `Can't ${task}. No instance secret found.`,
 		rows: [
-			["Looked in", "SENLY_WEBHOOK_SECRET"],
-			["State", "No payer hash was changed."],
+			["Looked in", "SENLY_SECRET"],
+			["State", "Nothing was changed."],
 		],
 		fix: {
-			text: "Add SENLY_WEBHOOK_SECRET to .env with the secret the app runs with, then run:",
+			text: "Add SENLY_SECRET to .env with the secret the app runs with, then run:",
 			command: rerun,
 		},
 	});

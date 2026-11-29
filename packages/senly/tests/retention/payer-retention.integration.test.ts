@@ -32,6 +32,7 @@ import { payerHash } from "@/core/security/instance-key";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -68,10 +69,10 @@ describe.skipIf(skip !== null)(
 		setDefaultTimeout(60_000);
 		let database: TestDatabase;
 		let senly: Payment<SenlyOptions>;
-		const savedWebhookSecret = process.env.SENLY_WEBHOOK_SECRET;
+		const savedSecret = process.env.SENLY_SECRET;
 
 		beforeAll(async () => {
-			process.env.SENLY_WEBHOOK_SECRET = TEST_SECRET;
+			process.env.SENLY_SECRET = TEST_SECRET;
 			database = await createTestDatabase();
 			senly = initSenly<SenlyOptions>(
 				{
@@ -88,10 +89,10 @@ describe.skipIf(skip !== null)(
 
 		afterAll(async () => {
 			await database?.teardown();
-			if (savedWebhookSecret === undefined) {
-				delete process.env.SENLY_WEBHOOK_SECRET;
+			if (savedSecret === undefined) {
+				delete process.env.SENLY_SECRET;
 			} else {
-				process.env.SENLY_WEBHOOK_SECRET = savedWebhookSecret;
+				process.env.SENLY_SECRET = savedSecret;
 			}
 		});
 
@@ -353,11 +354,14 @@ describe.skipIf(skip !== null)(
 			}
 
 			const endpoint = await database.internalAdapter.createWebhookEndpoint(
-				webhookEndpointCreateRequestSchema.parse({
-					url: `https://hooks.example.com/${randomUUID()}`,
-					enabled_events: [EventsEnum.PAYMENT_RECEIPT_SETTLED],
-					api_version: DEFAULT_VERSION,
-				}),
+				withEndpointSecret(
+					webhookEndpointCreateRequestSchema.parse({
+						url: `https://hooks.example.com/${randomUUID()}`,
+						enabled_events: [EventsEnum.PAYMENT_RECEIPT_SETTLED],
+						api_version: DEFAULT_VERSION,
+					}),
+					TEST_SECRET,
+				),
 			);
 			const eventId = randomUUID();
 			await database.pool.query(

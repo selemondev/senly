@@ -77,7 +77,7 @@ describeRedis(
 		beforeEach(() => {
 			vi.stubEnv("NODE_ENV", "test");
 			vi.stubEnv(
-				"SENLY_WEBHOOK_SECRET",
+				"SENLY_SECRET",
 				"8f2c1d4e6a7b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d",
 			);
 			vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
