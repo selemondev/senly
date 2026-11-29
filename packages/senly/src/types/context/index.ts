@@ -134,7 +134,7 @@ import type {
 	EventListResponse,
 	EventResponse,
 	EventType,
-	InvoiceCreateRequest,
+	InvoiceDraftCreateRequest,
 	InvoiceExternalReference,
 	InvoiceExternalReferenceInput,
 	InvoiceFinalizeRequest,
@@ -1263,7 +1263,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<AdapterList<AuditLogListResponse>>;
 
 	createInvoice(
-		invoice: InvoiceCreateRequest & { currency: Currency },
+		invoice: InvoiceDraftCreateRequest & { currency: Currency },
 	): Promise<InvoiceResponse>;
 	findInvoiceById(invoice_id: string): Promise<InvoiceResponse | null>;
 	findInvoiceBillingTimeZone(invoice_id: string): Promise<string | null>;

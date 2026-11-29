@@ -1,3 +1,4 @@
+import { ApiError } from "@senly/errors";
 import {
 	AuditAction,
 	CollectionMethod,
@@ -17,6 +18,8 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { enqueueInvoiceFinalizedEmail } from "@/core/invoices/finalized-email";
 import type { VoidInvoiceWriter } from "@/core/invoices/void-invoice";
+import { refuseAmountOffStep } from "@/core/payments/money-scale";
+import type { AmountRules } from "@/core/payments/payment-method-router";
 import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import type { EventResponse, InvoiceResponse } from "@/core/schemas";
 import {
@@ -39,6 +42,108 @@ export interface FinalizedInvoice {
 const prorationPurposeOf = (invoice: InvoiceResponse): string | null => {
 	const purpose = invoice.metadata?.[SUBSCRIPTION_PRORATION_PURPOSE_KEY];
 	return typeof purpose === "string" ? purpose : null;
+};
+
+export interface FinalizedDraftInvoice {
+	invoice: InvoiceResponse;
+	event: EventResponse;
+	paidEvent: EventResponse | null;
+	balanceEvents: EventResponse[];
+	lineItemCount: number;
+}
+
+export const finalizeDraftInvoiceInTransaction = async (
+	internalAdapter: InternalAdapter,
+	invoiceId: string,
+	data: { auto_advance?: boolean },
+	writer: VoidInvoiceWriter,
+	amountRules: (currency: string) => AmountRules,
+): Promise<FinalizedDraftInvoice> => {
+	const lineItemCount =
+		await internalAdapter.lockDraftInvoiceLineCount(invoiceId);
+	if (lineItemCount === 0) {
+		throw new ApiError(
+			`Invoice '${invoiceId}' has no line items. Add at least one before finalizing.`,
+			"INVOICE_NO_LINE_ITEMS",
+			400,
+		);
+	}
+
+	const balance: InvoiceFinalizationBalance = {
+		apiVersion: writer.apiVersion,
+		requestId: writer.requestId ?? undefined,
+		events: [],
+	};
+	const invoice =
+		lineItemCount === null
+			? null
+			: await internalAdapter.finalizeInvoice(invoiceId, data, { balance });
+	if (lineItemCount === null || !invoice) {
+		throw new ApiError(
+			`Invoice '${invoiceId}' left DRAFT status concurrently and can no longer be finalized`,
+			"INVALID_STATUS_TRANSITION",
+			409,
+		);
+	}
+	if (
+		invoice.collection_method === CollectionMethod.SEND_INVOICE &&
+		invoice.status === InvoiceStatus.OPEN
+	) {
+		refuseAmountOffStep(
+			invoice.amount_due,
+			invoice.currency,
+			amountRules(invoice.currency),
+			`The amount due on invoice '${invoiceId}'`,
+			"amount_due",
+		);
+	}
+
+	const event = await internalAdapter.createEvent({
+		type: EventsEnum.INVOICE_FINALIZED,
+		data: { invoice },
+		object_type: "invoice",
+		object_id: invoiceId,
+		api_version: writer.apiVersion,
+		request_id: writer.requestId ?? undefined,
+		idempotency_key: generateEventIdempotencyKey(
+			EventsEnum.INVOICE_FINALIZED,
+			invoiceId,
+		),
+	});
+	await internalAdapter.createAuditLog({
+		action: AuditAction.UPDATE,
+		object_type: "invoice",
+		object_id: invoiceId,
+		changes: {
+			before: { status: InvoiceStatus.DRAFT },
+			after: { status: invoice.status, finalized_at: invoice.finalized_at },
+		},
+		api_version: event.api_version,
+		...writer.audit,
+	});
+	const paidEvent =
+		invoice.status === InvoiceStatus.PAID
+			? await internalAdapter.createEvent({
+					type: EventsEnum.INVOICE_PAID,
+					data: { invoice },
+					object_type: "invoice",
+					object_id: invoiceId,
+					api_version: writer.apiVersion,
+					request_id: writer.requestId ?? undefined,
+					idempotency_key: generateEventIdempotencyKey(
+						EventsEnum.INVOICE_PAID,
+						invoiceId,
+					),
+				})
+			: null;
+
+	return {
+		invoice,
+		event,
+		paidEvent,
+		balanceEvents: balance.events,
+		lineItemCount,
+	};
 };
 
 export const finalizeSubscriptionDraftsInTransaction = async (

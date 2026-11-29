@@ -9,6 +9,10 @@ import { PARTIAL_PAYMENTS_SETTINGS } from "@/core/invoices/partial-payments";
 import { metadataSchema } from "@/core/utils/metadata";
 import { prefixedIdSchema, publicIdSchema } from "@/core/utils/public-id";
 
+import {
+	INVOICE_CREATE_LINES_LIMIT,
+	invoiceLineCreateSchema,
+} from "./invoice-items.schema";
 import { publishedCurrencySchema } from "./published-currency";
 import { reportingValueSchema } from "./reporting.schema";
 
@@ -56,6 +60,13 @@ export const invoiceCreateRequestSchema = z
 		description: z.string().optional(),
 		partial_payments: PartialPaymentsSchema.optional(),
 		metadata: MetadataSchema.optional(),
+		lines: z
+			.array(invoiceLineCreateSchema)
+			.min(1)
+			.max(INVOICE_CREATE_LINES_LIMIT)
+			.optional(),
+		finalize: z.boolean().optional(),
+		send: z.boolean().optional(),
 	})
 	.refine(
 		(data) =>
@@ -65,7 +76,11 @@ export const invoiceCreateRequestSchema = z
 			message:
 				"days_until_due is required when collection_method is SEND_INVOICE",
 		},
-	);
+	)
+	.refine((data) => !data.send || data.finalize, {
+		message: "send requires finalize: true",
+		path: ["send"],
+	});
 
 export const invoiceUpdateRequestSchema = z
 	.object({
@@ -226,6 +241,10 @@ export const invoiceListResponseSchema = z.object({
 });
 
 export type InvoiceCreateRequest = z.infer<typeof invoiceCreateRequestSchema>;
+export type InvoiceDraftCreateRequest = Omit<
+	InvoiceCreateRequest,
+	"lines" | "finalize" | "send"
+>;
 export type InvoiceUpdateRequest = z.infer<typeof invoiceUpdateRequestSchema>;
 export type InvoiceFinalizeRequest = z.infer<
 	typeof invoiceFinalizeRequestSchema
