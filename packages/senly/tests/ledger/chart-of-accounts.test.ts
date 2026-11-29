@@ -285,6 +285,16 @@ const POSTING_BUILDER_CASES: readonly PostingBuilderCase[] = [
 			}),
 	},
 	{
+		builderName: "x402KeptPosting",
+		variant: "default",
+		build: (currency) =>
+			postings.x402KeptPosting({
+				amount: 2_500,
+				currency,
+				sourceId: "x402_kept",
+			}),
+	},
+	{
 		builderName: "refundSettledPosting",
 		variant: "split across balance, unapplied, tax, net and excess",
 		build: (currency) =>
