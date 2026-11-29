@@ -1,22 +1,11 @@
 import { ApiError } from "@senly/errors";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-	unsupportedMediaTypeResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	discountCodeBatchCreateRequestSchema,
@@ -28,20 +17,6 @@ import type { InternalAdapter } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
-
-const errorContent = (
-	description: string,
-	codes: string[],
-	includeParam = false,
-) => ({
-	description,
-	headers: { ...commonHeaders },
-	content: {
-		"application/json": {
-			schema: errorSchema("invalid_request_error", codes, { includeParam }),
-		},
-	},
-});
 
 const discountCodeSchemaOpenApi: BetterCallOpenAPISchema = {
 	type: "object",
@@ -148,20 +123,10 @@ export const createDiscountCodes = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": errorContent(
-							"Invalid request body",
-							["VALIDATION_ERROR", "INVALID_JSON"],
-							true,
-						),
-						"403": originForbiddenResponse,
-						"404": errorContent("Discount or customer not found", [
+						"404": errorResponseOpenApi(404, "Discount or customer not found", [
 							"DISCOUNT_NOT_FOUND",
 							"CUSTOMER_NOT_FOUND",
 						]),
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -215,26 +180,6 @@ export const listDiscountCodes = (rateLimiter: RateLimiters) =>
 					tags: ["Discounts"],
 					description:
 						"List the codes of one discount, newest first, each with its max_uses and times_used.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("dc"),
-							description: startingAfterDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of discount codes",
@@ -245,16 +190,9 @@ export const listDiscountCodes = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": errorContent(
-							"Invalid query parameter",
-							["VALIDATION_ERROR"],
-							true,
-						),
-						"403": originForbiddenResponse,
-						"404": errorContent("Discount not found", ["DISCOUNT_NOT_FOUND"]),
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Discount not found", [
+							"DISCOUNT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -289,45 +227,6 @@ export const listDiscountRedemptions = (rateLimiter: RateLimiters) =>
 					tags: ["Discounts"],
 					description:
 						"List the redemptions of one discount, newest first. Each row shows the customer, the amount taken off and the discount_code_id the buyer typed, when the discount has codes. Filters narrow the list by code, customer, invoice or subscription.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("dr"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("dr"),
-							description: endingBeforeDescription,
-						},
-						{
-							name: "discount_code_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("dc"),
-						},
-						{
-							name: "customer_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("cus"),
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of discount redemptions",
@@ -358,16 +257,9 @@ export const listDiscountRedemptions = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": errorContent(
-							"Invalid query parameter",
-							["VALIDATION_ERROR", "INVALID_CURSOR"],
-							true,
-						),
-						"403": originForbiddenResponse,
-						"404": errorContent("Discount not found", ["DISCOUNT_NOT_FOUND"]),
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Discount not found", [
+							"DISCOUNT_NOT_FOUND",
+						]),
 					},
 				}),
 			},

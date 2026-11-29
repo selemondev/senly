@@ -62,6 +62,14 @@ export const publicIdOpenApi = (
 	...options,
 });
 
+/** Returns the example `publicIdOpenApi` shows for a schema whose pattern is a public id pattern. */
+export const publicIdExample = (pattern: string): string | undefined => {
+	const prefix = /^\^([a-z0-9]+)_/.exec(pattern)?.[1];
+	return prefix && pattern === publicIdPattern(prefix)
+		? `${prefix}_${EXAMPLE_UUID}`
+		: undefined;
+};
+
 export const idempotencyKeyParameter = (required: boolean) => ({
 	name: "Idempotency-Key",
 	in: "header",

@@ -15,11 +15,22 @@ import {
 	isValidVersion,
 	LATEST_VERSION,
 } from "../../utils/version";
-import { commonHeaders } from "../constant";
+import {
+	commonHeaders,
+	endingBeforeDescription,
+	limitDescription,
+	startingAfterDescription,
+} from "../constant";
 import { getRouterEndpoints } from "../index";
 import { isHiddenFromReference } from "../reference-visibility";
+import { publicIdExample } from "../utils/openapi";
 import {
 	errorSchema,
+	internalErrorResponse,
+	originForbiddenResponse,
+	rateLimitResponse,
+	serviceUnavailableResponse,
+	unsupportedMediaTypeResponse,
 	validationErrorProperties,
 } from "../utils/openapi-responses";
 
@@ -271,59 +282,108 @@ const slugifyOperationId = (method: string, template: string): string => {
 	return path.length > 0 ? `${method}_${path}` : method;
 };
 
-// STRUCTURAL: the `parameters` overlay is author-supplied OpenAPI JSON with no declared shape.
-const readDeclaredPathParams = (parameters: unknown): string[] => {
-	if (!Array.isArray(parameters)) {
-		return [];
-	}
+const QUERY_PARAMETER_DESCRIPTIONS = new Map([
+	["limit", limitDescription],
+	["starting_after", startingAfterDescription],
+	["ending_before", endingBeforeDescription],
+]);
 
-	const names: string[] = [];
-	for (const parameter of parameters) {
-		if (!isRecord(parameter) || parameter.in !== "path") {
-			continue;
-		}
+const parameterSchemaDocs = z.object({
+	description: z.string().optional().catch(undefined),
+	pattern: z.string().optional().catch(undefined),
+});
 
-		if (typeof parameter.name === "string") {
-			names.push(parameter.name);
-		}
-	}
-
-	return names;
+type OpenApiParameter = {
+	name: string;
+	in: "path" | "query";
+	required: boolean;
+	schema: object;
+	description?: string;
 };
 
+const toParameter = (
+	name: string,
+	location: "path" | "query",
+	required: boolean,
+	schema: JsonRecord = { type: "string" },
+): OpenApiParameter => {
+	const { description, pattern } = parameterSchemaDocs.parse(schema);
+	const { description: _description, ...parameterSchema } = schema;
+	const text =
+		description ??
+		(location === "query" ? QUERY_PARAMETER_DESCRIPTIONS.get(name) : undefined);
+	const example = pattern === undefined ? undefined : publicIdExample(pattern);
+	const parameter: OpenApiParameter = {
+		name,
+		in: location,
+		required,
+		schema: example ? { example, ...parameterSchema } : parameterSchema,
+	};
+	if (text !== undefined) {
+		parameter.description = text;
+	}
+	return parameter;
+};
+
+const buildQueryParameters = (schema: z.ZodType): OpenApiParameter[] => {
+	const converted = toJsonSchema(schema, "input");
+	const properties = isRecord(converted?.properties)
+		? converted.properties
+		: {};
+	const required = Array.isArray(converted?.required) ? converted.required : [];
+	return Object.entries(properties).flatMap(([name, property]) =>
+		isRecord(property)
+			? [toParameter(name, "query", required.includes(name), property)]
+			: [],
+	);
+};
+
+const parameterKey = (parameter: JsonRecord): string =>
+	`${String(parameter.in)}:${String(parameter.name)}`;
+
+// STRUCTURAL: the `parameters` overlay is author-supplied OpenAPI JSON with no declared shape.
 const buildParameters = (
 	openapi: JsonRecord,
 	pathParams: string[],
 	paramSchemas: Record<string, JsonRecord>,
+	queryParameters: OpenApiParameter[],
 ): unknown[] | null => {
-	const declared = Array.isArray(openapi.parameters) ? openapi.parameters : [];
-	const declaredPathParams = readDeclaredPathParams(declared);
-	const documented = structuredClone(declared).map((parameter: unknown) => {
-		if (!isRecord(parameter) || parameter.in !== "path") return parameter;
-		const schema =
-			typeof parameter.name === "string"
-				? paramSchemas[parameter.name]
-				: undefined;
-		return schema ? { ...parameter, schema } : parameter;
-	});
-	const derived = pathParams.flatMap((name) =>
-		declaredPathParams.includes(name)
-			? []
-			: [
-					{
-						name,
-						in: "path",
-						required: true,
-						schema: paramSchemas[name] ?? { type: "string" },
-					},
-				],
-	);
-
-	if (documented.length === 0 && derived.length === 0) {
-		return null;
+	const generated = [
+		...pathParams.map((name) =>
+			toParameter(name, "path", true, paramSchemas[name]),
+		),
+		...queryParameters,
+	];
+	const generatedKeys = new Set(generated.map(parameterKey));
+	const overlays = new Map<string, JsonRecord>();
+	const declared: unknown[] = [];
+	for (const parameter of Array.isArray(openapi.parameters)
+		? structuredClone(openapi.parameters)
+		: []) {
+		if (isRecord(parameter) && generatedKeys.has(parameterKey(parameter))) {
+			overlays.set(parameterKey(parameter), parameter);
+		} else {
+			declared.push(parameter);
+		}
 	}
 
-	return [...documented, ...derived];
+	const documented = [
+		...generated.map((parameter) => {
+			const overlay = overlays.get(parameterKey(parameter));
+			if (!overlay) return parameter;
+			const unvalidatedPath =
+				parameter.in === "path" && !paramSchemas[String(parameter.name)];
+			return {
+				...parameter,
+				...overlay,
+				schema:
+					unvalidatedPath && overlay.schema ? overlay.schema : parameter.schema,
+			};
+		}),
+		...declared,
+	];
+
+	return documented.length === 0 ? null : documented;
 };
 
 const readTags = (openapi: JsonRecord, template: string): string[] => {
@@ -612,18 +672,48 @@ const buildRequestBody = (
 	return requestBody;
 };
 
-const BODY_VALIDATION_CODES = ["VALIDATION_ERROR", "INVALID_JSON"];
-const CURSOR_CODES = ["INVALID_CURSOR"];
+const SHARED_RESPONSES = {
+	"403": originForbiddenResponse,
+	"429": rateLimitResponse,
+	"500": internalErrorResponse,
+	"503": serviceUnavailableResponse,
+};
 
-const documentInvalidRequestCodes = (
+type ValidatedInputs = {
+	path: boolean;
+	query: boolean;
+	body: boolean;
+	cursor: boolean;
+};
+
+const describeInvalidInputs = (inputs: ValidatedInputs): string => {
+	const names = [
+		...(inputs.path ? ["path parameter"] : []),
+		...(inputs.query ? ["query parameter"] : []),
+		...(inputs.body ? ["request body"] : []),
+	];
+	const last = names.pop();
+	return names.length === 0
+		? `Invalid ${last}`
+		: `Invalid ${names.join(", ")} or ${last}`;
+};
+
+// STRUCTURAL: `responses` is author-supplied OpenAPI JSON; the 400 is read through optional nesting.
+const documentInvalidRequest = (
 	responses: JsonRecord,
-	codes: string[],
-	description: string,
+	inputs: ValidatedInputs,
 ) => {
+	if (!inputs.path && !inputs.query && !inputs.body) return;
+
+	const codes = [
+		"VALIDATION_ERROR",
+		...(inputs.body ? ["INVALID_JSON"] : []),
+		...(inputs.cursor ? ["INVALID_CURSOR"] : []),
+	];
 	const documented = responses["400"];
 	if (!isRecord(documented)) {
 		responses["400"] = {
-			description,
+			description: describeInvalidInputs(inputs),
 			headers: { ...commonHeaders },
 			content: {
 				[JSON_MEDIA_TYPE]: {
@@ -654,6 +744,31 @@ const documentInvalidRequestCodes = (
 	for (const [name, schema] of Object.entries(validationErrorProperties)) {
 		errorProperties[name] ??= structuredClone(schema);
 	}
+};
+
+const buildResponses = (
+	declared: JsonRecord | null,
+	inputs: ValidatedInputs,
+	takesBody: boolean,
+) => {
+	const responses: JsonRecord = declared
+		? structuredClone(declared)
+		: { "200": { description: "Successful response" } };
+	documentInvalidRequest(responses, inputs);
+	if (takesBody) {
+		responses["415"] ??= structuredClone(unsupportedMediaTypeResponse);
+	}
+	for (const [status, response] of Object.entries(SHARED_RESPONSES)) {
+		responses[status] ??= structuredClone(response);
+	}
+
+	const sorted: JsonRecord = {};
+	for (const status of Object.keys(responses).sort(
+		(left, right) => Number(left) - Number(right),
+	)) {
+		sorted[status] = responses[status];
+	}
+	return sorted;
 };
 
 const buildComponentSchemas = (
@@ -815,11 +930,6 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 		const pathItem = paths[template] ?? {};
 		paths[template] = pathItem;
 
-		const parameters = buildParameters(
-			endpoint.openapi,
-			params,
-			buildPathParamSchemas(version, endpoint.params),
-		);
 		const requestBody = buildRequestBody(version, endpoint);
 		const querySchema = endpoint.querySchemaName
 			? // SAFETY: `querySchemaName` comes from `getSchemaNameForValue`; better-call's metadata widens it to `string`.
@@ -828,10 +938,20 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 					endpoint.querySchemaName as RegisteredSchemaName,
 				)
 			: endpoint.query;
-		const takesCursor =
-			querySchema instanceof z.ZodObject &&
-			("starting_after" in querySchema.shape ||
-				"ending_before" in querySchema.shape);
+		const pathParamSchemas = buildPathParamSchemas(version, endpoint.params);
+		const queryParameters =
+			querySchema instanceof z.ZodType ? buildQueryParameters(querySchema) : [];
+		const parameters = buildParameters(
+			endpoint.openapi,
+			params,
+			pathParamSchemas,
+			queryParameters,
+		);
+		const takesCursor = queryParameters.some(
+			(parameter) =>
+				parameter.name === "starting_after" ||
+				parameter.name === "ending_before",
+		);
 		const tags = readTags(endpoint.openapi, template);
 		for (const tag of tags) {
 			tagNames.add(tag);
@@ -876,24 +996,19 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 				operation.requestBody = structuredClone(requestBody);
 			}
 
-			const responses: JsonRecord = isRecord(endpoint.openapi.responses)
-				? structuredClone(endpoint.openapi.responses)
-				: { "200": { description: "Successful response" } };
-			if (requestBody && !BODYLESS_METHODS[method]) {
-				documentInvalidRequestCodes(
-					responses,
-					BODY_VALIDATION_CODES,
-					"Invalid request body",
-				);
-			}
-			if (takesCursor) {
-				documentInvalidRequestCodes(
-					responses,
-					CURSOR_CODES,
-					"Invalid pagination cursor",
-				);
-			}
-			operation.responses = responses;
+			const takesBody = requestBody !== null && !BODYLESS_METHODS[method];
+			operation.responses = buildResponses(
+				isRecord(endpoint.openapi.responses)
+					? endpoint.openapi.responses
+					: null,
+				{
+					path: Object.keys(pathParamSchemas).length > 0,
+					query: queryParameters.length > 0,
+					body: takesBody,
+					cursor: takesCursor,
+				},
+				takesBody || isRecord(endpoint.openapi.requestBody),
+			);
 
 			pathItem[method] = operation;
 		}

@@ -7,9 +7,15 @@ const TimestampSchema = z.coerce.number().int().nonnegative();
 
 export const ledgerBalanceRequestSchema = z
 	.object({
-		created_gte: TimestampSchema.optional(),
-		created_lt: TimestampSchema.optional(),
-		currency: publishedCurrencySchema.optional(),
+		created_gte: TimestampSchema.optional().describe(
+			"Only entries created at or after this unix time. Defaults to the first entry.",
+		),
+		created_lt: TimestampSchema.optional().describe(
+			"Only entries created before this unix time. Defaults to now.",
+		),
+		currency: publishedCurrencySchema
+			.optional()
+			.describe("Filter balances to a single currency."),
 	})
 	.refine(
 		(data) =>

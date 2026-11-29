@@ -14,11 +14,7 @@ import {
 } from "@senly/shared";
 import type { Job } from "bullmq";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -38,13 +34,8 @@ import {
 	publicIdOpenApi,
 } from "@/core/api/utils/openapi";
 import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
+	errorResponseOpenApi,
 	transactionalInternalErrorResponse,
-	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -951,94 +942,60 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request or Idempotency-Key, a price that is inactive, not recurring or on a different interval, a missing or mismatched payment method, a discount that cannot apply, or an amount above the M-PESA limit",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"BILLING_THRESHOLDS_NOT_SUPPORTED",
-											"COLLECTION_METHOD_NOT_AVAILABLE",
-											"CURRENCY_MISMATCH",
-											"INVALID_DUNNING_OVERRIDE",
-											"DISCOUNT_CUSTOMER_LIMIT_REACHED",
-											"DISCOUNT_EXPIRED",
-											"DISCOUNT_FIRST_TIME_CUSTOMER_ONLY",
-											"DISCOUNT_MAX_USES_REACHED",
-											"DISCOUNT_NOT_ACTIVE",
-											"DISCOUNT_NOT_APPLICABLE_TO_CUSTOMER",
-											"DISCOUNT_NOT_APPLICABLE_TO_ITEMS",
-											"DISCOUNT_NOT_STARTED",
-											"IDEMPOTENCY_KEY_REQUIRED",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-											"PAYMENT_METHOD_MISMATCH",
-											"PAYMENT_METHOD_REQUIRED",
-											"PRICE_BILLING_INTERVAL_MISMATCH",
-											"PRICE_NOT_ACTIVE",
-											"PRODUCT_NOT_ACTIVE",
-											"PRICE_NOT_RECURRING",
-											"TRIAL_END_IN_PAST",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Referenced resource not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-										"DISCOUNT_NOT_FOUND",
-										"PAYMENT_METHOD_NOT_FOUND",
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Another live subscription of the customer bills the meter of one of the prices, one of the prices bills an inactive meter, a tiered or volume price has no tier with up_to null, or a price appears on two items",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_IN_PROGRESS",
-										"IDEMPOTENCY_OWNERSHIP_LOST",
-										"IDEMPOTENCY_RECORD_EXPIRED",
-										"METER_ALREADY_SUBSCRIBED",
-										"METER_INACTIVE",
-										"PRICE_TIERS_INCOMPLETE",
-										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
-										"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"422": {
-							description: "Idempotency key reused with a different request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request or Idempotency-Key, a price that is inactive, not recurring or on a different interval, a missing or mismatched payment method, a discount that cannot apply, or an amount above the M-PESA limit",
+							[
+								"BILLING_THRESHOLDS_NOT_SUPPORTED",
+								"COLLECTION_METHOD_NOT_AVAILABLE",
+								"CURRENCY_MISMATCH",
+								"INVALID_DUNNING_OVERRIDE",
+								"DISCOUNT_CUSTOMER_LIMIT_REACHED",
+								"DISCOUNT_EXPIRED",
+								"DISCOUNT_FIRST_TIME_CUSTOMER_ONLY",
+								"DISCOUNT_MAX_USES_REACHED",
+								"DISCOUNT_NOT_ACTIVE",
+								"DISCOUNT_NOT_APPLICABLE_TO_CUSTOMER",
+								"DISCOUNT_NOT_APPLICABLE_TO_ITEMS",
+								"DISCOUNT_NOT_STARTED",
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+								"PAYMENT_METHOD_MISMATCH",
+								"PAYMENT_METHOD_REQUIRED",
+								"PRICE_BILLING_INTERVAL_MISMATCH",
+								"PRICE_NOT_ACTIVE",
+								"PRODUCT_NOT_ACTIVE",
+								"PRICE_NOT_RECURRING",
+								"TRIAL_END_IN_PAST",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Referenced resource not found", [
+							"CUSTOMER_NOT_FOUND",
+							"DISCOUNT_NOT_FOUND",
+							"PAYMENT_METHOD_NOT_FOUND",
+							"PRICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Another live subscription of the customer bills the meter of one of the prices, one of the prices bills an inactive meter, a tiered or volume price has no tier with up_to null, or a price appears on two items",
+							[
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+								"METER_ALREADY_SUBSCRIBED",
+								"METER_INACTIVE",
+								"PRICE_TIERS_INCOMPLETE",
+								"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
+								"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
+							],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"Idempotency key reused with a different request",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1484,34 +1441,9 @@ export const retrieveSubscription = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Subscription not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Subscription not found", [
+							"SUBSCRIPTION_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -1770,88 +1702,59 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request body, a price that is inactive or not recurring, items on more than one interval, a missing or mismatched payment method, a discount that cannot apply, or a proration charge that is invalid or above the M-PESA limit",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"BILLING_THRESHOLDS_NOT_SUPPORTED",
-											"COLLECTION_METHOD_NOT_AVAILABLE",
-											"CURRENCY_MISMATCH",
-											"INVALID_DUNNING_OVERRIDE",
-											"DAYS_UNTIL_DUE_REQUIRED",
-											"DISCOUNT_CUSTOMER_LIMIT_REACHED",
-											"DISCOUNT_EXPIRED",
-											"DISCOUNT_FIRST_TIME_CUSTOMER_ONLY",
-											"DISCOUNT_MAX_USES_REACHED",
-											"DISCOUNT_NOT_ACTIVE",
-											"DISCOUNT_NOT_APPLICABLE_TO_CUSTOMER",
-											"DISCOUNT_NOT_APPLICABLE_TO_ITEMS",
-											"DISCOUNT_NOT_STARTED",
-											"INVOICE_TOTAL_NEGATIVE",
-											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-											"PAYMENT_METHOD_MISMATCH",
-											"PAYMENT_METHOD_REQUIRED",
-											"PRICE_BILLING_INTERVAL_MISMATCH",
-											"PRICE_NOT_ACTIVE",
-											"PRODUCT_NOT_ACTIVE",
-											"PRICE_NOT_RECURRING",
-											"TRIAL_END_IN_PAST",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Resource not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-										"DISCOUNT_NOT_FOUND",
-										"PAYMENT_METHOD_NOT_FOUND",
-										"PRICE_NOT_FOUND",
-										"SUBSCRIPTION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"A billing interval switch was sent while a cancellation is scheduled, an invoice of the current period is unpaid, or the usage of the period before an earlier switch is not billed yet, another live subscription of the customer bills the meter of one of the new items' prices, one of the new items' prices bills an inactive meter, a new tiered or volume price has no tier with up_to null, the subscription is canceled, an item's quantity is below its assigned seats, a new metered item is added after the current period ended and before its renewal, or a price appears on two items",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"METER_ALREADY_SUBSCRIBED",
-										"METER_INACTIVE",
-										"PRICE_TIERS_INCOMPLETE",
-										"SEAT_QUANTITY_BELOW_ASSIGNED",
-										"SUBSCRIPTION_ALREADY_CANCELED",
-										"SUBSCRIPTION_CANCELLATION_SCHEDULED",
-										"SUBSCRIPTION_PERIOD_NOT_PAID",
-										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
-										"SUBSCRIPTION_NOT_ACTIVE",
-										"SUBSCRIPTION_NOT_TRIALING",
-										"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
-										"SUBSCRIPTION_USAGE_INVOICE_PENDING",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, a price that is inactive or not recurring, items on more than one interval, a missing or mismatched payment method, a discount that cannot apply, or a proration charge that is invalid or above the M-PESA limit",
+							[
+								"BILLING_THRESHOLDS_NOT_SUPPORTED",
+								"COLLECTION_METHOD_NOT_AVAILABLE",
+								"CURRENCY_MISMATCH",
+								"INVALID_DUNNING_OVERRIDE",
+								"DAYS_UNTIL_DUE_REQUIRED",
+								"DISCOUNT_CUSTOMER_LIMIT_REACHED",
+								"DISCOUNT_EXPIRED",
+								"DISCOUNT_FIRST_TIME_CUSTOMER_ONLY",
+								"DISCOUNT_MAX_USES_REACHED",
+								"DISCOUNT_NOT_ACTIVE",
+								"DISCOUNT_NOT_APPLICABLE_TO_CUSTOMER",
+								"DISCOUNT_NOT_APPLICABLE_TO_ITEMS",
+								"DISCOUNT_NOT_STARTED",
+								"INVOICE_TOTAL_NEGATIVE",
+								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+								"PAYMENT_METHOD_MISMATCH",
+								"PAYMENT_METHOD_REQUIRED",
+								"PRICE_BILLING_INTERVAL_MISMATCH",
+								"PRICE_NOT_ACTIVE",
+								"PRODUCT_NOT_ACTIVE",
+								"PRICE_NOT_RECURRING",
+								"TRIAL_END_IN_PAST",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Resource not found", [
+							"CUSTOMER_NOT_FOUND",
+							"DISCOUNT_NOT_FOUND",
+							"PAYMENT_METHOD_NOT_FOUND",
+							"PRICE_NOT_FOUND",
+							"SUBSCRIPTION_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"A billing interval switch was sent while a cancellation is scheduled, an invoice of the current period is unpaid, or the usage of the period before an earlier switch is not billed yet, another live subscription of the customer bills the meter of one of the new items' prices, one of the new items' prices bills an inactive meter, a new tiered or volume price has no tier with up_to null, the subscription is canceled, an item's quantity is below its assigned seats, a new metered item is added after the current period ended and before its renewal, or a price appears on two items",
+							[
+								"METER_ALREADY_SUBSCRIBED",
+								"METER_INACTIVE",
+								"PRICE_TIERS_INCOMPLETE",
+								"SEAT_QUANTITY_BELOW_ASSIGNED",
+								"SUBSCRIPTION_ALREADY_CANCELED",
+								"SUBSCRIPTION_CANCELLATION_SCHEDULED",
+								"SUBSCRIPTION_PERIOD_NOT_PAID",
+								"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
+								"SUBSCRIPTION_NOT_ACTIVE",
+								"SUBSCRIPTION_NOT_TRIALING",
+								"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
+								"SUBSCRIPTION_USAGE_INVOICE_PENDING",
+							],
+						),
 					},
 				}),
 			},
@@ -2662,57 +2565,26 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request, or its proration credit cannot be applied",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"INVOICE_TOTAL_NEGATIVE",
-											"PRORATION_CREDIT_NOT_SUPPORTED",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Subscription not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-										"SUBSCRIPTION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Subscription is already canceled, changed status while it was being canceled, its unpaid invoice has a payment in progress, or refund: true found no paid cash for the current period to refund",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_STATUS_TRANSITION",
-										"PAYMENT_IN_PROGRESS",
-										"PRORATION_REFUND_NOT_AVAILABLE",
-										"SUBSCRIPTION_ALREADY_CANCELED",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, or its proration credit cannot be applied",
+							["INVOICE_TOTAL_NEGATIVE", "PRORATION_CREDIT_NOT_SUPPORTED"],
+						),
+						"404": errorResponseOpenApi(404, "Subscription not found", [
+							"CUSTOMER_NOT_FOUND",
+							"SUBSCRIPTION_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Subscription is already canceled, changed status while it was being canceled, its unpaid invoice has a payment in progress, or refund: true found no paid cash for the current period to refund",
+							[
+								"INVALID_STATUS_TRANSITION",
+								"PAYMENT_IN_PROGRESS",
+								"PRORATION_REFUND_NOT_AVAILABLE",
+								"SUBSCRIPTION_ALREADY_CANCELED",
+							],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -3230,51 +3102,26 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request, or resumes_at in the past",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON", "RESUMES_AT_IN_PAST"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Subscription not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-										"SUBSCRIPTION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The subscription is already paused or canceled, changed concurrently, or a payment for one of its invoices is in progress",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_STATUS_TRANSITION",
-										"PAYMENT_IN_PROGRESS",
-										"SUBSCRIPTION_ALREADY_CANCELED",
-										"SUBSCRIPTION_ALREADY_PAUSED",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, or resumes_at in the past",
+							["RESUMES_AT_IN_PAST"],
+						),
+						"404": errorResponseOpenApi(404, "Subscription not found", [
+							"CUSTOMER_NOT_FOUND",
+							"SUBSCRIPTION_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The subscription is already paused or canceled, changed concurrently, or a payment for one of its invoices is in progress",
+							[
+								"INVALID_STATUS_TRANSITION",
+								"PAYMENT_IN_PROGRESS",
+								"SUBSCRIPTION_ALREADY_CANCELED",
+								"SUBSCRIPTION_ALREADY_PAUSED",
+							],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -3536,56 +3383,25 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request, or the proration charge is invalid or above the M-PESA limit",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"INVOICE_TOTAL_NEGATIVE",
-											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Subscription not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-										"SUBSCRIPTION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The subscription is not paused, is canceled, or changed concurrently",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_STATUS_TRANSITION",
-										"SUBSCRIPTION_ALREADY_CANCELED",
-										"SUBSCRIPTION_NOT_PAUSED",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, or the proration charge is invalid or above the M-PESA limit",
+							["INVOICE_TOTAL_NEGATIVE", "PAYMENT_AMOUNT_EXCEEDS_LIMIT"],
+						),
+						"404": errorResponseOpenApi(404, "Subscription not found", [
+							"CUSTOMER_NOT_FOUND",
+							"SUBSCRIPTION_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The subscription is not paused, is canceled, or changed concurrently",
+							[
+								"INVALID_STATUS_TRANSITION",
+								"SUBSCRIPTION_ALREADY_CANCELED",
+								"SUBSCRIPTION_NOT_PAUSED",
+							],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -3907,60 +3723,6 @@ export const listSubscriptions = (rateLimiter: RateLimiters) =>
 					tags: ["Subscriptions"],
 					description:
 						"List all subscriptions, with optional filtering by customer and status.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: "10",
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("sub"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("sub"),
-							description: endingBeforeDescription,
-						},
-						{
-							name: "customer_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("cus", {
-								description: "Filter by customer.",
-							}),
-						},
-						{
-							name: "status",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								enum: [
-									"ACTIVE",
-									"TRIALING",
-									"PAST_DUE",
-									"PAUSED",
-									"CANCELED",
-									"INCOMPLETE",
-									"INCOMPLETE_EXPIRED",
-									"UNPAID",
-								],
-								description: "Filter by subscription status.",
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of subscriptions",
@@ -3991,23 +3753,6 @@ export const listSubscriptions = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

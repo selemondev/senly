@@ -1,11 +1,7 @@
 import { ApiError, IdempotencyKeyRequiredError } from "@senly/errors";
 import { AuditAction, AuditActor } from "@senly/shared";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -14,13 +10,8 @@ import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { openapi } from "@/core/api/utils/openapi";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
+	errorResponseOpenApi,
 	transactionalInternalErrorResponse,
-	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -413,7 +404,6 @@ const paymentReceiptExample = {
 const receiptIdParameter = {
 	name: "id",
 	in: "path" as const,
-	required: true,
 	description: "The payment receipt's identifier",
 };
 
@@ -434,81 +424,6 @@ export const listPaymentReceipts = (rateLimiter: RateLimiters) =>
 					tags: ["Payment Receipts"],
 					description:
 						"List paybill payment receipts, newest first, with cursor-based pagination. Filters by status, customer and creation time.",
-					parameters: [
-						{
-							name: "status",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								enum: [
-									"matched",
-									"credited",
-									"unmatched",
-									"unverified",
-									"held",
-									"needs_review",
-									"ignored",
-									"dropped",
-								],
-							},
-							description: "Only receipts with this status",
-						},
-						{
-							name: "review_reason",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description: "Only receipts with this review_reason",
-						},
-						{
-							name: "customer",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description: "Only receipts that paid or credited this customer",
-						},
-						...(
-							[
-								"created_gt",
-								"created_gte",
-								"created_lt",
-								"created_lte",
-							] as const
-						).map((name) => ({
-							name,
-							in: "query" as const,
-							required: false,
-							schema: { type: "integer" },
-							description: `Only receipts with created_at ${name.slice(8)} this Unix timestamp`,
-						})),
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-								description: "Number of receipts to return. Between 1 and 100.",
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of payment receipts",
@@ -544,23 +459,6 @@ export const listPaymentReceipts = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameters",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -646,21 +544,9 @@ export const retrievePaymentReceipt = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Payment receipt not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_RECEIPT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Payment receipt not found", [
+							"PAYMENT_RECEIPT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -782,83 +668,54 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request body, or the invoice belongs to another customer",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"INVALID_JSON",
-											"VALIDATION_ERROR",
-											"INVOICE_CUSTOMER_MISMATCH",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Payment receipt, customer or invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_RECEIPT_NOT_FOUND",
-										"CUSTOMER_NOT_FOUND",
-										"INVOICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The receipt already went to an invoice, a customer or another payment, has conflicting confirmations, is not yet confirmed with Safaricom, or the invoice cannot take the balance now",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"PAYMENT_RECEIPT_ALREADY_APPLIED",
-											"PAYMENT_RECEIPT_UNVERIFIED",
-											"PAYMENT_RECEIPT_CONFLICTING",
-											"INVOICE_NOT_OPEN",
-											"INVOICE_PAYMENT_IN_PROGRESS",
-										],
-										{
-											context: {
-												type: "object",
-												properties: {
-													invoice_id: {
-														type: "string",
-														description:
-															"Invoice the receipt already paid (PAYMENT_RECEIPT_ALREADY_APPLIED)",
-													},
-													customer_id: {
-														type: "string",
-														description:
-															"Customer the receipt already credited (PAYMENT_RECEIPT_ALREADY_APPLIED)",
-													},
-													payment_intent_id: {
-														type: "string",
-														description:
-															"The payment that already recorded the receipt (PAYMENT_RECEIPT_ALREADY_APPLIED), or the in-progress payment on the invoice (INVOICE_PAYMENT_IN_PROGRESS)",
-													},
-												},
-											},
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, or the invoice belongs to another customer",
+							["INVOICE_CUSTOMER_MISMATCH"],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Payment receipt, customer or invoice not found",
+							[
+								"PAYMENT_RECEIPT_NOT_FOUND",
+								"CUSTOMER_NOT_FOUND",
+								"INVOICE_NOT_FOUND",
+							],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"The receipt already went to an invoice, a customer or another payment, has conflicting confirmations, is not yet confirmed with Safaricom, or the invoice cannot take the balance now",
+							[
+								"PAYMENT_RECEIPT_ALREADY_APPLIED",
+								"PAYMENT_RECEIPT_UNVERIFIED",
+								"PAYMENT_RECEIPT_CONFLICTING",
+								"INVOICE_NOT_OPEN",
+								"INVOICE_PAYMENT_IN_PROGRESS",
+							],
+							{
+								context: {
+									type: "object",
+									properties: {
+										invoice_id: {
+											type: "string",
+											description:
+												"Invoice the receipt already paid (PAYMENT_RECEIPT_ALREADY_APPLIED)",
 										},
-									),
+										customer_id: {
+											type: "string",
+											description:
+												"Customer the receipt already credited (PAYMENT_RECEIPT_ALREADY_APPLIED)",
+										},
+										payment_intent_id: {
+											type: "string",
+											description:
+												"The payment that already recorded the receipt (PAYMENT_RECEIPT_ALREADY_APPLIED), or the in-progress payment on the invoice (INVOICE_PAYMENT_IN_PROGRESS)",
+										},
+									},
 								},
 							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1083,80 +940,49 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: operatorApprovalOpenApiSchema },
 							},
 						},
-						"400": {
-							description:
-								"Invalid request body, missing note/actor, or missing/invalid Idempotency-Key",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"INVALID_JSON",
-											"INVALID_FIELD_TYPE",
-											"VALIDATION_ERROR",
-											"IDEMPOTENCY_KEY_REQUIRED",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-											"OPERATOR_ACTOR_INVALID",
-											"INVOICE_CUSTOMER_MISMATCH",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description:
-								"Payment receipt, payment attempt, customer or invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_RECEIPT_NOT_FOUND",
-										"PAYMENT_ATTEMPT_NOT_FOUND",
-										"CUSTOMER_NOT_FOUND",
-										"INVOICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Receipt is not reviewable, safety confirmation flag is missing, target attempt is not applicable, or idempotency conflict",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_RECEIPT_NOT_REVIEWABLE",
-										"PAYMENT_RECEIPT_COMPETING_HINTS",
-										"PAYMENT_RECEIPT_SCREENING_BLOCKED",
-										"PAYMENT_RECEIPT_PREDATES_ATTEMPT",
-										"PAYMENT_ATTEMPT_NOT_APPLICABLE",
-										"INVOICE_NOT_OPEN",
-										"INVOICE_PAYMENT_IN_PROGRESS",
-										"IDEMPOTENCY_IN_PROGRESS",
-										"IDEMPOTENCY_OWNERSHIP_LOST",
-										"IDEMPOTENCY_RECORD_EXPIRED",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"422": {
-							description: "Idempotency key reused with a different request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, missing note/actor, or missing/invalid Idempotency-Key",
+							[
+								"INVALID_FIELD_TYPE",
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"OPERATOR_ACTOR_INVALID",
+								"INVOICE_CUSTOMER_MISMATCH",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Payment receipt, payment attempt, customer or invoice not found",
+							[
+								"PAYMENT_RECEIPT_NOT_FOUND",
+								"PAYMENT_ATTEMPT_NOT_FOUND",
+								"CUSTOMER_NOT_FOUND",
+								"INVOICE_NOT_FOUND",
+							],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"Receipt is not reviewable, safety confirmation flag is missing, target attempt is not applicable, or idempotency conflict",
+							[
+								"PAYMENT_RECEIPT_NOT_REVIEWABLE",
+								"PAYMENT_RECEIPT_COMPETING_HINTS",
+								"PAYMENT_RECEIPT_SCREENING_BLOCKED",
+								"PAYMENT_RECEIPT_PREDATES_ATTEMPT",
+								"PAYMENT_ATTEMPT_NOT_APPLICABLE",
+								"INVOICE_NOT_OPEN",
+								"INVOICE_PAYMENT_IN_PROGRESS",
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+							],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"Idempotency key reused with a different request",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1484,74 +1310,41 @@ export const reassignPaymentReceiptCredit = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request body, same customer, or missing/invalid Idempotency-Key",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"INVALID_JSON",
-											"INVALID_FIELD_TYPE",
-											"VALIDATION_ERROR",
-											"IDEMPOTENCY_KEY_REQUIRED",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-											"OPERATOR_ACTOR_INVALID",
-											"PAYMENT_RECEIPT_SAME_CUSTOMER",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Payment receipt or target customer not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_RECEIPT_NOT_FOUND",
-										"CUSTOMER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Receipt is not settled, not balance-funded, source balance is insufficient, or idempotency conflict",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_RECEIPT_NOT_SETTLED",
-										"PAYMENT_RECEIPT_NOT_BALANCE_FUNDED",
-										"CUSTOMER_BALANCE_INSUFFICIENT",
-										"REFUND_AMOUNT_EXCEEDS_PAYMENT",
-										"IDEMPOTENCY_IN_PROGRESS",
-										"IDEMPOTENCY_OWNERSHIP_LOST",
-										"IDEMPOTENCY_RECORD_EXPIRED",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"422": {
-							description: "Idempotency key reused with a different request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, same customer, or missing/invalid Idempotency-Key",
+							[
+								"INVALID_FIELD_TYPE",
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"OPERATOR_ACTOR_INVALID",
+								"PAYMENT_RECEIPT_SAME_CUSTOMER",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Payment receipt or target customer not found",
+							["PAYMENT_RECEIPT_NOT_FOUND", "CUSTOMER_NOT_FOUND"],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"Receipt is not settled, not balance-funded, source balance is insufficient, or idempotency conflict",
+							[
+								"PAYMENT_RECEIPT_NOT_SETTLED",
+								"PAYMENT_RECEIPT_NOT_BALANCE_FUNDED",
+								"CUSTOMER_BALANCE_INSUFFICIENT",
+								"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+							],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"Idempotency key reused with a different request",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
