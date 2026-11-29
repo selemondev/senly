@@ -1,14 +1,16 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { PGlite } from "@electric-sql/pglite";
+import { SENLY_SCHEMA_VERSION } from "@senly/core";
 
-import {
-	applySchema,
-	type Queryable,
-} from "../../../../apps/studio-fixture/src/database";
+import type { Queryable } from "../../../../apps/studio-fixture/src/database";
 import { SEEDED_TABLES, seed } from "../../../../apps/studio-fixture/src/seed";
+
+const SCHEMA_SQL_PATH = fileURLToPath(
+	new URL("../../../senly/tests/support/schema.pg.sql", import.meta.url),
+);
 
 const OUTPUT_PATH = fileURLToPath(
 	new URL("../dist/data/fixture.tar.gz", import.meta.url),
@@ -74,7 +76,15 @@ for (const setting of ["timezone", "log_timezone"]) {
 }
 await db.exec("set timezone = 'UTC'");
 
-await applySchema(client);
+await db.exec(readFileSync(SCHEMA_SQL_PATH, "utf8"));
+if (SENLY_SCHEMA_VERSION !== null) {
+	await db.exec(
+		"create table if not exists senly_migrations (id varchar(64) primary key, applied_at timestamp(6) with time zone not null default now())",
+	);
+	await db.query("insert into senly_migrations (id) values ($1)", [
+		SENLY_SCHEMA_VERSION,
+	]);
+}
 await seed(client);
 
 const counts: Record<string, number> = {};

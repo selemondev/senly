@@ -85,14 +85,14 @@ jobs:
         with:
           node-version: 24
 
-      - name: Seed fixture database and queues
+      - name: Build Studio dependencies
+        run: bunx turbo run build --filter='@senly/studio^...' --filter='@senly/studio-fixture^...'
+
+      - name: Migrate and seed fixture database and queues
         working-directory: apps/studio-fixture
         run: |
           bun run seed
           bun run seed:jobs
-
-      - name: Build Studio dependencies
-        run: bunx turbo run build --filter='@senly/studio^...' --filter='@senly/studio-fixture^...'
 
       - name: Build Studio UI
         working-directory: packages/studio
