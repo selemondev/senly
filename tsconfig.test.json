@@ -5,6 +5,8 @@
     "declaration": false,
     "emitDeclarationOnly": false,
     "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "${configDir}/node_modules/.cache/ts/test.tsbuildinfo",
     "jsx": "react-jsx",
     "paths": {
       "@/core/*": ["./packages/senly/src/*"],
