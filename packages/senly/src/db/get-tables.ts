@@ -23,15 +23,6 @@ const tableOverrides = {
 			transactions: many("transactions", "customerId"),
 		},
 		readOnly: ["deleted", "deletedAt"],
-		sortable: [
-			"id",
-			"phoneNumber",
-			"firstName",
-			"lastName",
-			"email",
-			"createdAt",
-			"updatedAt",
-		],
 	},
 	agent_identities: { key: "agentIdentities" },
 	agent_authorization_policies: { key: "agentAuthorizationPolicies" },
@@ -40,7 +31,6 @@ const tableOverrides = {
 			prices: many("prices", "productId"),
 		},
 		readOnly: ["deleted", "deletedAt"],
-		sortable: ["name"],
 	},
 	prices: {
 		relations: {
@@ -50,13 +40,6 @@ const tableOverrides = {
 			subscriptionItems: many("subscription_items", "priceId"),
 			tiers: many("price_tiers", "priceId"),
 		},
-		sortable: [
-			"currency",
-			"type",
-			"model",
-			"billingInterval",
-			"usageAggregation",
-		],
 	},
 	price_tiers: {
 		key: "priceTiers",
@@ -74,7 +57,6 @@ const tableOverrides = {
 			subscriptions: many("subscriptions", "paymentMethodId"),
 		},
 		readOnly: ["deleted", "deletedAt"],
-		sortable: ["paymentProvider", "payerIdentifier"],
 	},
 	discounts: {
 		relations: {
@@ -86,7 +68,6 @@ const tableOverrides = {
 			subscriptions: many("subscriptions", "discountId"),
 		},
 		readOnly: ["deleted", "deletedAt"],
-		sortable: ["code", "name"],
 	},
 	discount_products: {
 		key: "discountProducts",
@@ -136,7 +117,6 @@ const tableOverrides = {
 			schedules: many("subscription_schedules", "subscriptionId"),
 			usageRecords: many("usage_records", "subscriptionId"),
 		},
-		sortable: ["status", "collectionMethod"],
 	},
 	subscription_items: {
 		key: "subscriptionItems",
@@ -156,7 +136,6 @@ const tableOverrides = {
 			subscriptionItem: one("subscription_items", "subscriptionItemId"),
 		},
 		readOnly: ["canceledAt"],
-		sortable: ["idempotencyKey"],
 	},
 	invoices: {
 		relations: {
@@ -173,14 +152,6 @@ const tableOverrides = {
 			"voidedAt",
 			"markedUncollectibleAt",
 			"vatBasis",
-		],
-		sortable: [
-			"number",
-			"status",
-			"collectionMethod",
-			"customerName",
-			"customerEmail",
-			"customerPhone",
 		],
 	},
 	invoice_line_items: {
@@ -199,28 +170,14 @@ const tableOverrides = {
 			webHookDeliveries: many("webhook_deliveries", "eventId"),
 		},
 		readOnly: ["lastDeliveredAt"],
-		sortable: [
-			"type",
-			"objectType",
-			"objectId",
-			"sequence",
-			"apiVersion",
-			"idempotencyKey",
-			"lastDeliveryStatus",
-			"requestId",
-		],
 	},
-	idempotency_records: {
-		key: "idempotencyRecords",
-		sortable: ["scope", "key", "status", "expiresAt"],
-	},
+	idempotency_records: { key: "idempotencyRecords" },
 	webhook_endpoints: {
 		key: "webHookEndpoints",
 		relations: {
 			webhookDeliveries: many("webhook_deliveries", "endpointId"),
 		},
 		readOnly: ["deleted", "deletedAt"],
-		sortable: ["apiVersion"],
 	},
 	webhook_deliveries: {
 		key: "webHookDeliveries",
@@ -230,19 +187,16 @@ const tableOverrides = {
 			event: one("events", "eventId"),
 		},
 		readOnly: ["deliveredAt"],
-		sortable: ["status", "trigger"],
 	},
 	checkout_sessions: {
 		key: "checkoutSessions",
 		relations: {
 			customer: one("customers", "customerId"),
-			events: many("checkout_session_line_items", "sessionId"),
 			lineItems: many("checkout_session_line_items", "sessionId"),
 			paymentIntent: one("payment_intents", "paymentIntentId"),
 			subscription: one("subscriptions", "subscriptionId"),
 		},
 		readOnly: ["completedAt"],
-		sortable: ["customerEmail", "mode", "status"],
 	},
 	checkout_session_line_items: {
 		key: "checkoutSessionLineItems",
@@ -262,7 +216,6 @@ const tableOverrides = {
 			transactions: many("transactions", "paymentIntentId"),
 		},
 		readOnly: ["completedAt", "canceledAt"],
-		sortable: ["status"],
 	},
 	transactions: {
 		order: 2,
@@ -270,7 +223,6 @@ const tableOverrides = {
 			customer: one("customers", "customerId"),
 			paymentIntent: one("payment_intents", "paymentIntentId"),
 		},
-		sortable: ["type", "status", "provider", "providerReference"],
 	},
 	payment_receipts: {
 		key: "paymentReceipts",
@@ -280,31 +232,11 @@ const tableOverrides = {
 			paymentIntent: one("payment_intents", "paymentIntentId"),
 			transactionRecord: one("transactions", "transactionRecordId"),
 		},
-		sortable: ["provider", "providerTransactionId", "paymentReference"],
 	},
-	provider_event_records: {
-		key: "providerEventRecords",
-		sortable: [
-			"provider",
-			"providerAccountId",
-			"eventId",
-			"eventType",
-			"status",
-		],
-	},
+	provider_event_records: { key: "providerEventRecords" },
 	agent_quotes: { key: "agentQuotes" },
 	agent_orders: { key: "agentOrders" },
-	audit_logs: {
-		key: "auditLogs",
-		sortable: [
-			"action",
-			"actorType",
-			"actorId",
-			"objectType",
-			"objectId",
-			"apiVersion",
-		],
-	},
+	audit_logs: { key: "auditLogs" },
 	subscription_schedules: {
 		key: "subscriptionSchedules",
 		order: 2,
@@ -312,7 +244,6 @@ const tableOverrides = {
 			customer: one("customers", "customerId"),
 			subscription: one("subscriptions", "subscriptionId"),
 		},
-		sortable: ["status"],
 	},
 	operator_approvals: { key: "operatorApprovals" },
 	vat_bad_debt_reliefs: { key: "vatBadDebtReliefs" },
