@@ -241,7 +241,7 @@ Without `--yes` and with no terminal to ask in, `init` refuses with exit code `2
 
 ## migrate
 
-Updates your database to match the schema in your billing file. `migrate` reads the tables you have, works out the statements needed, prints them grouped by table, and asks before it applies them.
+Updates your database to match the schema in your billing file. `migrate` reads the tables you have, works out the statements needed, prints one line per changed table with its number of changes, and asks before it applies them. Add `--verbose` to print every SQL statement, grouped by table. `--json` always returns every statement in `migration.statements`.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli migrate
@@ -259,10 +259,11 @@ yarn dlx @senly/cli migrate
 bunx @senly/cli migrate
 ```
 
-| Flag                 | Description                                         |
-| -------------------- | --------------------------------------------------- |
-| `--dry-run`          | Show the changes without making them.               |
-| `--accept-data-loss` | Allow changes that delete or rewrite existing data. |
+| Flag                 | Description                                              |
+| -------------------- | -------------------------------------------------------- |
+| `--dry-run`          | Show the changes without making them.                    |
+| `--verbose`          | Print every SQL statement instead of one line per table. |
+| `--accept-data-loss` | Allow changes that delete or rewrite existing data.      |
 
 To preview the changes without applying them:
 
@@ -288,13 +289,7 @@ bunx @senly/cli migrate --dry-run
 ◆  Read the database
 │
 ◇  3 changes across 1 table
-│  customers
-│    create table "customers" (
-│      "id" uuid not null primary key,
-│      "email" varchar(255) not null,
-│      ...
-│    );
-│    create unique index "customers_email_unique" on "customers" ("email");
+│  customers: 2 changes
 │  Record Senly's tables in senly_tables
 │
 └  Dry run: nothing was changed.
@@ -304,7 +299,7 @@ On PostgreSQL, new enum values are committed first and everything else runs in o
 
 Every migration ends by recording the tables your billing file declares, and who declares them, in a `senly_tables` table, shown as one change: `Record Senly's tables in senly_tables`. A database migrated before Senly kept that record gets it on its next `migrate`.
 
-Some upgrades also move existing rows. `migrate` runs these migration steps after the table changes and records each one by id in a `senly_migrations` table, with the time it ran. A recorded step never runs again. A step stopped part-way keeps the rows it wrote, and the next `migrate` finishes it. `migrate --dry-run` lists the steps still to run under `Pending steps`. With `--json`, `migration.steps` holds the ids of the steps that ran, or of the pending steps on a dry run.
+Some upgrades also move existing rows. `migrate` runs these migration steps after the table changes and records each one by id in a `senly_migrations` table, with the time it ran. It prints how many steps ran, such as `Ran 3 migration steps`; `--verbose` prints the id of each one. A recorded step never runs again. A step stopped part-way keeps the rows it wrote, and the next `migrate` finishes it. `migrate --dry-run` lists the steps still to run under `Pending steps`. With `--json`, `migration.steps` holds the ids of the steps that ran, or of the pending steps on a dry run.
 
 One step stores a payer hash on each payment method saved before payment methods had one. The hash is keyed by `SENLY_SECRET`, so `migrate` reads the same secret as your app. Without it, that step stops with `missing_secret` and changes nothing.
 
