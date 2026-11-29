@@ -1,4 +1,4 @@
-import { findWebhookSecretProblem } from "@senly/webhooks";
+import { extractKey, findWebhookSecretProblem } from "@senly/webhooks";
 import { describe, expect, it } from "vitest";
 
 import { cliWebhookSecret } from "@/core/security/instance-key";
@@ -7,6 +7,7 @@ import {
 	generateWebhookSecret,
 	sealWebhookSecret,
 	signingSecrets,
+	signsWithInstanceKey,
 	WebhookSecretUnreadableError,
 } from "@/core/security/webhook-signing";
 
@@ -94,5 +95,20 @@ describe("cliWebhookSecret", () => {
 		expect(secret).not.toContain(ROOT);
 		expect(cliWebhookSecret(ROOT)).toBe(secret);
 		expect(cliWebhookSecret(OTHER_ROOT)).not.toBe(secret);
+	});
+});
+
+describe("signsWithInstanceKey", () => {
+	it("matches the root itself and every whsec_ spelling of its key, and nothing else", () => {
+		const rootKey = Buffer.from(extractKey(ROOT));
+
+		expect(signsWithInstanceKey(ROOT, ROOT)).toBe(true);
+		expect(signsWithInstanceKey(`whsec_${ROOT}`, ROOT)).toBe(true);
+		expect(
+			signsWithInstanceKey(`whsec_${rootKey.toString("base64")}`, ROOT),
+		).toBe(true);
+		expect(signsWithInstanceKey(generateWebhookSecret(), ROOT)).toBe(false);
+		expect(signsWithInstanceKey(cliWebhookSecret(ROOT), ROOT)).toBe(false);
+		expect(signsWithInstanceKey("not base64 !", ROOT)).toBe(false);
 	});
 });

@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { cliWebhookSecret } from "@senly/core/security";
+import { cliWebhookSecret, signsWithInstanceKey } from "@senly/core/security";
 import { findWebhookSecretProblem } from "@senly/webhooks";
 
 import { reportCancel } from "../core/abort";
@@ -447,8 +447,13 @@ export default defineCommand({
 					},
 				});
 			}
-			const problem = findWebhookSecretProblem(source);
 			const own = options.secret !== undefined;
+			const problem =
+				own &&
+				app.secret !== undefined &&
+				signsWithInstanceKey(source, app.secret)
+					? "signs with the same key as SENLY_SECRET, which never signs webhooks"
+					: findWebhookSecretProblem(source);
 			if (problem !== undefined) {
 				throw new CliError({
 					reason: "invalid_secret",

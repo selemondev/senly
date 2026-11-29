@@ -45,5 +45,8 @@ export { payerHash } from "./instance-key";
 /** Generates a whsec_ endpoint secret and seals it with the instance secret, as webhook endpoints store it. */
 export { generateWebhookSecret, sealWebhookSecret } from "./webhook-signing";
 
+/** Whether a whsec_ secret signs with the same key as the instance secret. */
+export { signsWithInstanceKey } from "./webhook-signing";
+
 /** The whsec_ secret the CLI signs forwarded and test webhooks with, derived from the instance secret. */
 export { cliWebhookSecret } from "./instance-key";

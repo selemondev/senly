@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 
 import { cliWebhookSecret, tunnelEventsToken } from "@senly/core/security";
 import type { CliCommandProperties } from "@senly/telemetry";
-import { verify } from "@senly/webhooks";
+import { extractKey, verify } from "@senly/webhooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { reconnect } from "../../src/commands/listen";
@@ -1094,6 +1094,32 @@ describe("listen --forward-to", () => {
 			app.url,
 			"--secret",
 			"not-a-secret",
+			"--json",
+		);
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(errorDocument(result.stderr)).toMatchObject({
+			reason: "invalid_secret",
+			message: "Can't sign forwarded events. The signing secret isn't valid.",
+		});
+		expect(app.requests).toEqual([]);
+	});
+
+	it("refuses a --secret that signs with the SENLY_SECRET key", async () => {
+		const root =
+			"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
+		await project.cleanup();
+		project = await makeProject({ basePath: "/api/billing", secret: root });
+		app = await streamingApp([]);
+
+		const result = await run(
+			"--forward-to",
+			"http://localhost:3000/webhooks",
+			"--url",
+			app.url,
+			"--secret",
+			`whsec_${Buffer.from(extractKey(root)).toString("base64")}`,
 			"--json",
 		);
 
