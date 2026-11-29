@@ -30,6 +30,8 @@ const RECEIPT = {
 	currency: "KES",
 	assetId: "KES",
 	assetAmount: "150000",
+	assetSymbol: "KES",
+	assetDecimals: 2,
 	reviewReason: null,
 	payer: { type: "phone", display: "254712***678" },
 	payerIdentifier: "254712***678",
