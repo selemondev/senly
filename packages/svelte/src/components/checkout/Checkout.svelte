@@ -12,7 +12,7 @@
 		checkoutFlowMachine,
 		checkoutPayment,
 		checkoutTermsText,
-		checkoutTotalsDisplay,
+		checkoutOrderView,
 		defaultCheckoutPaymentMethods,
 		fill,
 		hasCheckoutFieldErrors,
@@ -203,6 +203,7 @@
 		nonce,
 		class: className,
 		client,
+		lineItemImages,
 		wallets = [],
 		onCurrencyChange,
 		currencySwitchErrorMessage = CHECKOUT_DEFAULTS.currencySwitchFailedMessage,
@@ -628,7 +629,7 @@
 		processingLabel ??
 			(paybillChannel ? CHECKOUT_DEFAULTS.paybillWaitingLabel : checkoutApproveText(phoneNumber)),
 	);
-	const termsText = $derived(terms ?? checkoutTermsText(mode, merchant.name));
+	const termsText = $derived(terms ?? checkoutTermsText(mode, merchant?.name));
 	const successText = $derived(
 		successTitle ??
 			(subscription
@@ -759,18 +760,22 @@
 		if (errors[key]) errors = { ...errors, [key]: null };
 	}
 
-	const serverDisplay = $derived(
-		client && clientSnapshot.current?.totals
-			? checkoutTotalsDisplay(clientSnapshot.current.totals)
-			: null,
+	const orderView = $derived(
+		checkoutOrderView(
+			client !== undefined,
+			clientSnapshot.current?.options.status,
+			clientSnapshot.current?.totals,
+			lineItemImages,
+		),
 	);
+	const serverDisplay = $derived(orderView.status === "server" ? orderView.display : null);
+	const fromProps = $derived(orderView.status === "props");
 	const displayFormat = $derived(serverDisplay?.format ?? format);
-	const displayPrice = $derived(serverDisplay ? serverDisplay.price : price);
-	const displayTotal = $derived(serverDisplay ? serverDisplay.total : total);
-	const displayItems = $derived(
-		serverDisplay && serverDisplay.items.length > 0 ? serverDisplay.items : items,
-	);
-	const displaySummary = $derived(serverDisplay ? serverDisplay.summary : summary);
+	const displayPrice = $derived(fromProps ? price : serverDisplay?.price);
+	const displayTotal = $derived(fromProps ? total : serverDisplay?.total);
+	const displayItems = $derived(fromProps ? items : (serverDisplay?.items ?? []));
+	const displaySummary = $derived(fromProps ? summary : (serverDisplay?.summary ?? []));
+	const orderTitle = $derived(product?.name ?? serverDisplay?.title ?? CHECKOUT_DEFAULTS.orderTitle);
 	const hasDiscount = $derived(Boolean(onApplyDiscount || discount));
 	const discountAt = $derived(checkoutDiscountRowIndex(displaySummary));
 	const rowsBefore = $derived(displaySummary.slice(0, discountAt));
@@ -942,32 +947,40 @@
 <section class={cn("senly-checkout", className)} data-status={flow.status} aria-labelledby={titleId}>
 	<div class="senly-checkout__layout">
 		<div class="senly-checkout__order"
-			><header class="senly-checkout__merchant"
+			>{#if onBack || merchant}<header class="senly-checkout__merchant"
 				>{#if onBack}<button
 						type="button"
 						class="senly-checkout__back"
 						aria-label={backLabel}
 						onclick={onBack}>{@render backIcon()}</button
-					>{/if}{#if merchant.logo}<span class="senly-checkout__logo"
+					>{/if}{#if merchant?.logo}<span class="senly-checkout__logo"
 						><RenderNode node={merchant.logo} /></span
-					>{/if}<span class="senly-checkout__merchant-name" title={merchant.name}
+					>{/if}{#if merchant}<span class="senly-checkout__merchant-name" title={merchant.name}
 						>{merchant.name}</span
-					></header
-			><div
+					>{/if}</header
+			>{/if}<div
 				class="senly-checkout__summary"
 				data-thumbs={displayItems.some((item) => "image" in item && item.image) ? "" : undefined}
-				><div class="senly-checkout__headline"
+				><div class="senly-checkout__headline" aria-busy={orderView.status === "loading" ? true : undefined}
 					><h2 id={titleId} class="senly-checkout__title"
-						>{#if subscription}Subscribe to <RenderNode node={product.name} />{:else}<RenderNode
-								node={product.name}
+						>{#if orderView.status === "loading" && !product}<span class="senly-checkout__sr-only"
+								>{CHECKOUT_DEFAULTS.orderTitle}</span
+							><span class="senly-checkout__skeleton senly-checkout__skeleton--title" aria-hidden="true"
+							></span>{:else if subscription}Subscribe to <RenderNode node={orderTitle} />{:else}<RenderNode
+								node={orderTitle}
 							/>{/if}</h2
-					><p class="senly-checkout__price"
-						><span class="senly-checkout__price-value"
-							><Money value={displayPrice} format={displayFormat} {locales} {nonce} /></span
-						>{#if priceNote}<span class="senly-checkout__price-note"
-								><RenderNode node={priceNote} /></span
-							>{/if}</p
-					>{#if product.description}<p class="senly-checkout__description"
+					>{#if orderView.status === "loading"}<p class="senly-checkout__sr-only" role="status"
+							>{CHECKOUT_DEFAULTS.totalsLoadingMessage}</p
+						><span class="senly-checkout__skeleton senly-checkout__skeleton--price" aria-hidden="true"
+						></span>{:else if orderView.status === "failed"}<p class="senly-checkout__description" role="status"
+							>{CHECKOUT_DEFAULTS.totalsUnavailableMessage}</p
+						>{:else}<p class="senly-checkout__price"
+							><span class="senly-checkout__price-value"
+								><Money value={displayPrice} format={displayFormat} {locales} {nonce} /></span
+							>{#if priceNote}<span class="senly-checkout__price-note"
+									><RenderNode node={priceNote} /></span
+								>{/if}</p
+						>{/if}{#if product?.description}<p class="senly-checkout__description"
 							><RenderNode node={product.description} /></p
 						>{/if}</div
 				>{#if displayItems.length > 0}<ul class="senly-checkout__items"
@@ -987,7 +1000,18 @@
 									><Money value={item.amount} format={displayFormat} {locales} {nonce} /></span
 								></li
 							>{/each}</ul
-					>{/if}{#if displaySummary.length > 0 || hasDiscount}<div class="senly-checkout__totals"
+					>{/if}{#if orderView.status === "loading"}<div class="senly-checkout__totals" aria-hidden="true"
+						><div class="senly-checkout__rows"
+							>{#each [0, 1] as row (row)}<div
+									class="senly-checkout__row"
+									data-skeleton=""
+									data-emphasis={row === 1 ? "" : undefined}
+									><span class="senly-checkout__skeleton senly-checkout__skeleton--row-label"
+									></span><span class="senly-checkout__skeleton senly-checkout__skeleton--amount"
+									></span></div
+								>{/each}</div
+						></div
+					>{:else if displaySummary.length > 0 || hasDiscount}<div class="senly-checkout__totals"
 						>{#if rowsBefore.length > 0}<dl class="senly-checkout__rows"
 								>{@render summaryRow(rowsBefore)}</dl
 							>{/if}{#if hasDiscount}<div
@@ -1121,7 +1145,7 @@
 															><RenderNode node={visibleDiscount.label} /></span
 														>{/if}</div
 												><span class="senly-checkout__discount-amount"
-													>{#if visibleDiscount}<Money
+													>{#if visibleDiscount?.amount !== undefined && fromProps}<Money
 															value={visibleDiscount.amount}
 															format={displayFormat}
 															{locales}

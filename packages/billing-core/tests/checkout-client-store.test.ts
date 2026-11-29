@@ -466,6 +466,7 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 		total: 150_000,
 		lineItems: [
 			{
+				priceId: "price_pro",
 				description: "Pro Plan",
 				quantity: 1,
 				unitAmount: 150_000,
@@ -484,6 +485,7 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 		total: 1_150,
 		lineItems: [
 			{
+				priceId: null,
 				description: "Pro Plan",
 				quantity: 1,
 				unitAmount: 1_150,
@@ -522,6 +524,7 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 					amount_total: KES_TOTALS.total,
 					line_items: [
 						{
+							price_id: "price_pro",
 							description: "Pro Plan",
 							quantity: 1,
 							unit_amount: 150_000,
@@ -829,6 +832,7 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 			lastNameRequiredMessage: "Enter your last name.",
 			mobileMoneyLabel: "Mobile money",
 			networkLabel: "Network",
+			orderTitle: "Order summary",
 			paidLabel: "Paid",
 			paidWithLabel: "Paid with",
 			payLabel: "Pay",
@@ -861,6 +865,9 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 			usePhonePromptLabel: "Use a phone prompt instead",
 			subscribeLabel: "Subscribe",
 			subscriptionSuccessTitle: "Subscription started",
+			totalsLoadingMessage: "Loading the order total.",
+			totalsUnavailableMessage: "The order total is not available right now.",
+			unnamedMerchant: "the merchant",
 		});
 	});
 

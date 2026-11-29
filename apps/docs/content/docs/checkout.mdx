@@ -180,14 +180,7 @@ X-Frame-Options: DENY
 Pass the same per-request nonce to `Checkout` (and directly to `AnimatedNumber` when rendered on its own) so server-rendered and runtime `<style>` tags carry the `nonce` attribute in React, Vue and Svelte:
 
 ```tsx title="src/checkout-page.tsx"
-<Checkout
-	merchant={{ name: "Acme" }}
-	product={{ name: "Acme Pro" }}
-	price={2500}
-	total={2500}
-	nonce={cspNonce}
-	client={client}
-/>
+<Checkout client={client} merchant={{ name: "Acme" }} nonce={cspNonce} />
 ```
 
 ### Framing protection

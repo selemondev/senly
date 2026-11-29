@@ -11,8 +11,8 @@ import {
 	checkoutFocusLost,
 	checkoutFlowMachine,
 	checkoutPayment,
+	checkoutOrderView,
 	checkoutTermsText,
-	checkoutTotalsDisplay,
 	defaultCheckoutPaymentMethods,
 	fill,
 	hasCheckoutFieldErrors,
@@ -757,7 +757,7 @@ const paybillView = computed(() =>
 		: null,
 );
 const termsText = computed(
-	() => props.terms ?? checkoutTermsText(props.mode, props.merchant.name),
+	() => props.terms ?? checkoutTermsText(props.mode, props.merchant?.name),
 );
 const successText = computed(
 	() =>
@@ -998,27 +998,38 @@ function onNetworkSelect(next: AcceptableValue) {
 	if (next) networkId.value = String(next);
 }
 
-const serverDisplay = computed(() =>
-	props.client && clientSnapshot.value?.totals
-		? checkoutTotalsDisplay(clientSnapshot.value.totals)
-		: null,
+const orderView = computed(() =>
+	checkoutOrderView(
+		props.client !== undefined,
+		clientSnapshot.value?.options.status,
+		clientSnapshot.value?.totals,
+		props.lineItemImages,
+	),
 );
+const serverDisplay = computed(() =>
+	orderView.value.status === "server" ? orderView.value.display : null,
+);
+const fromProps = computed(() => orderView.value.status === "props");
 const displayFormat = computed(
 	() => serverDisplay.value?.format ?? props.format,
 );
 const displayPrice = computed(() =>
-	serverDisplay.value ? serverDisplay.value.price : props.price,
+	fromProps.value ? props.price : serverDisplay.value?.price,
 );
 const displayTotal = computed(() =>
-	serverDisplay.value ? serverDisplay.value.total : props.total,
+	fromProps.value ? props.total : serverDisplay.value?.total,
 );
 const displayItems = computed(() =>
-	serverDisplay.value && serverDisplay.value.items.length > 0
-		? serverDisplay.value.items
-		: props.items,
+	fromProps.value ? props.items : (serverDisplay.value?.items ?? []),
 );
 const displaySummary = computed(() =>
-	serverDisplay.value ? serverDisplay.value.summary : props.summary,
+	fromProps.value ? props.summary : (serverDisplay.value?.summary ?? []),
+);
+const orderTitle = computed(
+	() =>
+		props.product?.name ??
+		serverDisplay.value?.title ??
+		CHECKOUT_DEFAULTS.orderTitle,
 );
 const hasDiscount = computed(() =>
 	Boolean(props.onApplyDiscount || props.discount),
@@ -1043,7 +1054,7 @@ const hasThumbs = computed(() =>
 	>
 		<div class="senly-checkout__layout">
 			<div class="senly-checkout__order">
-				<header class="senly-checkout__merchant">
+				<header v-if="onBack || merchant" class="senly-checkout__merchant">
 					<button
 						v-if="onBack"
 						type="button"
@@ -1053,26 +1064,56 @@ const hasThumbs = computed(() =>
 					>
 						<BackIcon />
 					</button>
-					<span v-if="merchant.logo" class="senly-checkout__logo">
+					<span v-if="merchant?.logo" class="senly-checkout__logo">
 						<RenderNode :node="merchant.logo" />
 					</span>
-					<span class="senly-checkout__merchant-name" :title="merchant.name">{{
-						merchant.name
-					}}</span>
+					<span
+						v-if="merchant"
+						class="senly-checkout__merchant-name"
+						:title="merchant.name"
+						>{{ merchant.name }}</span
+					>
 				</header>
 
 				<div
 					class="senly-checkout__summary"
 					:data-thumbs="hasThumbs ? '' : undefined"
 				>
-					<div class="senly-checkout__headline">
+					<div
+						class="senly-checkout__headline"
+						:aria-busy="orderView.status === 'loading' ? true : undefined"
+					>
 						<h2 :id="titleId" class="senly-checkout__title">
-							<template v-if="subscription"
-								>Subscribe to <RenderNode :node="product.name"
+							<template v-if="orderView.status === 'loading' && !product"
+								><span class="senly-checkout__sr-only">{{
+									CHECKOUT_DEFAULTS.orderTitle
+								}}</span
+								><span
+									class="senly-checkout__skeleton senly-checkout__skeleton--title"
+									aria-hidden="true"
 							/></template>
-							<RenderNode v-else :node="product.name" />
+							<template v-else-if="subscription"
+								>Subscribe to <RenderNode :node="orderTitle"
+							/></template>
+							<RenderNode v-else :node="orderTitle" />
 						</h2>
-						<p class="senly-checkout__price">
+						<template v-if="orderView.status === 'loading'">
+							<p class="senly-checkout__sr-only" role="status">
+								{{ CHECKOUT_DEFAULTS.totalsLoadingMessage }}
+							</p>
+							<span
+								class="senly-checkout__skeleton senly-checkout__skeleton--price"
+								aria-hidden="true"
+							/>
+						</template>
+						<p
+							v-else-if="orderView.status === 'failed'"
+							class="senly-checkout__description"
+							role="status"
+						>
+							{{ CHECKOUT_DEFAULTS.totalsUnavailableMessage }}
+						</p>
+						<p v-else class="senly-checkout__price">
 							<span class="senly-checkout__price-value">
 								<Money :value="displayPrice" />
 							</span>
@@ -1080,7 +1121,7 @@ const hasThumbs = computed(() =>
 								<RenderNode :node="priceNote" />
 							</span>
 						</p>
-						<p v-if="product.description" class="senly-checkout__description">
+						<p v-if="product?.description" class="senly-checkout__description">
 							<RenderNode :node="product.description" />
 						</p>
 					</div>
@@ -1127,7 +1168,29 @@ const hasThumbs = computed(() =>
 					</ul>
 
 					<div
-						v-if="displaySummary.length > 0 || hasDiscount"
+						v-if="orderView.status === 'loading'"
+						class="senly-checkout__totals"
+						aria-hidden="true"
+					>
+						<div class="senly-checkout__rows">
+							<div
+								v-for="row in [0, 1]"
+								:key="row"
+								class="senly-checkout__row"
+								data-skeleton=""
+								:data-emphasis="row === 1 ? '' : undefined"
+							>
+								<span
+									class="senly-checkout__skeleton senly-checkout__skeleton--row-label"
+								/>
+								<span
+									class="senly-checkout__skeleton senly-checkout__skeleton--amount"
+								/>
+							</div>
+						</div>
+					</div>
+					<div
+						v-else-if="displaySummary.length > 0 || hasDiscount"
 						class="senly-checkout__totals"
 					>
 						<dl v-if="rowsBefore.length > 0" class="senly-checkout__rows">
@@ -1310,7 +1373,9 @@ const hasThumbs = computed(() =>
 										</div>
 										<span class="senly-checkout__discount-amount">
 											<Money
-												v-if="visibleDiscount"
+												v-if="
+													visibleDiscount?.amount !== undefined && fromProps
+												"
 												:value="visibleDiscount.amount"
 											/>
 										</span>

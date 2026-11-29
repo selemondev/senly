@@ -3,6 +3,7 @@ import type {
 	CheckoutDiscount as CoreCheckoutDiscount,
 	CheckoutDiscountStatus,
 	CheckoutClient,
+	CheckoutLineItemImages,
 	StablecoinFamilyClient,
 	CheckoutLineItem as CoreCheckoutLineItem,
 	CheckoutMerchant as CoreCheckoutMerchant,
@@ -44,18 +45,38 @@ export type CheckoutNetwork = CoreCheckoutNetwork<RenderableNode>;
 export type CheckoutPaymentMethod = CoreCheckoutPaymentMethod<RenderableNode>;
 export type CheckoutSavedMethod = CoreCheckoutSavedMethod<RenderableNode>;
 
-export type CheckoutProps = {
-	merchant: CheckoutMerchant;
+type CheckoutOrderProps =
+	| {
+			/** Reads the order totals, payment methods and the payment attempt from the server; Checkout shows a loading state until the totals arrive. */
+			client: CheckoutClient;
+			merchant?: CheckoutMerchant;
+			/** Defaults to the order's one line item, or "Order summary" for several. */
+			product?: CheckoutProduct;
+			/** Ignored with `client`: Checkout shows only the server's totals. */
+			price?: RenderableNode;
+			/** Ignored with `client`: Checkout shows only the server's totals. */
+			total?: RenderableNode;
+			/** Pictures for the server's line items, keyed by price id; they never carry an amount. */
+			lineItemImages?: CheckoutLineItemImages<RenderableNode>;
+	  }
+	| {
+			client?: undefined;
+			merchant: CheckoutMerchant;
+			product: CheckoutProduct;
+			price: RenderableNode;
+			total: RenderableNode;
+			lineItemImages?: undefined;
+	  };
+
+export type CheckoutProps = CheckoutOrderProps & {
 	onBack?: () => void;
 	backLabel?: string;
-	product: CheckoutProduct;
 	mode?: CheckoutMode;
-	price: RenderableNode;
 	priceNote?: RenderableNode;
 	items?: CheckoutLineItem[];
 	summary?: CheckoutSummaryRow[];
-	total: RenderableNode;
 	features?: RenderableNode[];
+	/** With `client`, `amount` is not shown; the server's Discount row shows the amount. */
 	discount?: CheckoutDiscount;
 	onApplyDiscount?: (code: string) => void;
 	onRemoveDiscount?: () => void;
@@ -134,8 +155,6 @@ export type CheckoutProps = {
 	locales?: string;
 	nonce?: string;
 	class?: string;
-	/** Reads payment methods and the stablecoin attempt from the server; without it Checkout uses `paymentMethods`. */
-	client?: CheckoutClient;
 	/** Wallet entries per address family; without them stablecoins are paid by sending only. */
 	wallets?: readonly StablecoinFamilyClient[];
 	/** Called after the session currency changes, so the host can show totals in it. */

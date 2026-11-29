@@ -26,13 +26,6 @@ function openDashboard() {
 	<Checkout
 		:client="client"
 		:merchant="{ name: 'Acme' }"
-		:product="{ name: 'Acme Pro' }"
-		mode="subscription"
-		:price="2500"
-		price-note="per month"
-		:total="2500"
-		:format="{ style: 'currency', currency: 'KES', maximumFractionDigits: 0 }"
-		locales="en-KE"
 		@continue="openDashboard"
 	/>
 </template>
