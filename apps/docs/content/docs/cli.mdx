@@ -308,7 +308,7 @@ Some upgrades also move existing rows. `migrate` runs these migration steps afte
 
 One step stores a payer hash on each payment method saved before payment methods had one. The hash is keyed by `SENLY_SECRET`, so `migrate` reads the same secret as your app. Without it, that step stops with `missing_secret` and changes nothing.
 
-Step `2026-11-28-15-endpoint-secrets` gives each webhook endpoint that still signs with the instance secret a new `whsec_` secret of its own, sealed with `SENLY_SECRET`, 500 endpoints at a time. The new secret replaces the instance secret at once, with no overlap window. Without `SENLY_SECRET`, the step stops with `missing_secret` and changes nothing. After it, read each endpoint's new secret with `GET /webhook-endpoints/:id/secret` and set it on that endpoint's receiver.
+Step `2026-11-28-15-endpoint-secrets` gives each webhook endpoint that still signs with the instance secret a new `whsec_` secret of its own, sealed with `SENLY_SECRET`, 500 endpoints at a time. The new secret replaces the instance secret at once, with no overlap window, and an overlap window left from the instance secret ends. The step then makes `secret_sealed` required, so `migrate` asks for no data-loss confirmation. Without `SENLY_SECRET`, the step stops with `missing_secret` and changes nothing. After it, read each endpoint's new secret with `GET /webhook-endpoints/:id/secret` and set it on that endpoint's receiver.
 
 `migrate` refuses, with exit code `3`, when a change would lose data or can't be made safely:
 

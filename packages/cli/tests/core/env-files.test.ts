@@ -478,6 +478,7 @@ describe("senly doctor with env file problems", () => {
 				"providerReport",
 				"paybillUrls",
 				"localChains",
+				"x402",
 				"receipts",
 				"goLive",
 				"vatBasis",

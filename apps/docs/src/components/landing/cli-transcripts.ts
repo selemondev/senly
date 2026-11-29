@@ -417,7 +417,9 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 		success("Database: Connected (postgres)"),
 		success("Redis: ioredis keys are set"),
 		success("Schema: Schema is up to date"),
-		success("Endpoint secrets: No endpoint has its own secret"),
+		success(
+			"Endpoint secrets: Secrets of 2 endpoints open with the instance secret",
+		),
 		success("Provider keys: Provider keys are set"),
 		success("Tunnel: Tunnel keys are set"),
 		{
