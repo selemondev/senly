@@ -57,7 +57,9 @@ export const webhookEndpointDeleteRequestSchema =
 
 export const webhookEndpointListRequestSchema = z
 	.object({
-		is_active: queryBooleanSchema.optional(),
+		is_active: queryBooleanSchema
+			.optional()
+			.describe("Filter by active status"),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: WebhookEndpointIdSchema.optional(),
 		ending_before: WebhookEndpointIdSchema.optional(),

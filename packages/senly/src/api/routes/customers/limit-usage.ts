@@ -5,13 +5,7 @@ import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { buildCustomerState } from "@/core/benefits/customer-state";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
@@ -88,7 +82,6 @@ export const changeLimitUsage = (rateLimiter: RateLimiters) =>
 						{
 							name: "id",
 							in: "path",
-							required: true,
 							description: "The customer's identifier",
 						},
 					],
@@ -139,59 +132,19 @@ export const changeLimitUsage = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: limitUsageOpenApiSchema },
 							},
 						},
-						"400": {
-							description: "Invalid path parameter or request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Customer not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The change would take the count below 0 or above 2147483647, or an add would take it past the customer's limit; nothing changes",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"LIMIT_USAGE_OUT_OF_RANGE",
-										"LIMIT_REACHED",
-									]),
-								},
-							},
-						},
-						"422": {
-							description:
-								"The idempotency key was already used with a different change",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Customer not found", [
+							"CUSTOMER_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The change would take the count below 0 or above 2147483647, or an add would take it past the customer's limit; nothing changes",
+							["LIMIT_USAGE_OUT_OF_RANGE", "LIMIT_REACHED"],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"The idempotency key was already used with a different change",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 					},
 				}),
 			},

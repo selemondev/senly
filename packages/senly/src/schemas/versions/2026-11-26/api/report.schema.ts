@@ -8,10 +8,18 @@ const CurrencyCodeSchema = z.string().regex(/^[A-Z]{3}$/);
 
 export const reportRequestSchema = z
 	.object({
-		start: TimestampSchema.optional(),
-		end: TimestampSchema.optional(),
-		interval: ReportIntervalSchema.default("month"),
-		currency: CurrencyCodeSchema.optional(),
+		start: TimestampSchema.optional().describe(
+			"Unix time the first period starts. Defaults to 12 months, 12 weeks or 30 days before end.",
+		),
+		end: TimestampSchema.optional().describe(
+			"Unix time the last period ends. Defaults to now.",
+		),
+		interval: ReportIntervalSchema.default("month").describe(
+			"Length of each period. A report holds at most 366 periods. A day is 86,400 seconds and a week is 604,800 seconds, counted from start. They do not follow UTC days or Monday weeks, so a report that starts at 10:00 gives day periods from 10:00 to 10:00. A month starts on the day and time of start.",
+		),
+		currency: CurrencyCodeSchema.optional().describe(
+			"Optional 3-letter uppercase ISO currency code to limit rows to a single currency.",
+		),
 	})
 	.refine(
 		(data) =>

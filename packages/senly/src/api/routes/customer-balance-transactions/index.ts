@@ -5,11 +5,7 @@ import {
 } from "@senly/errors";
 import { AuditAction, AuditActor } from "@senly/shared";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -18,13 +14,8 @@ import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { openapi } from "@/core/api/utils/openapi";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
+	errorResponseOpenApi,
 	transactionalInternalErrorResponse,
-	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -271,35 +262,7 @@ export const listCustomerBalanceTransactions = (rateLimiter: RateLimiters) =>
 						{
 							name: "id",
 							in: "path",
-							required: true,
 							description: "The customer's identifier",
-						},
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-								description:
-									"Number of balance transactions to return. Between 1 and 100.",
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description: endingBeforeDescription,
 						},
 					],
 					responses: {
@@ -340,33 +303,12 @@ export const listCustomerBalanceTransactions = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameters",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_CURSOR",
-										"MUTUALLY_EXCLUSIVE_PARAMS",
-									]),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Customer not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(400, "Invalid query parameters", [
+							"MUTUALLY_EXCLUSIVE_PARAMS",
+						]),
+						"404": errorResponseOpenApi(404, "Customer not found", [
+							"CUSTOMER_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -473,7 +415,6 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 						{
 							name: "id",
 							in: "path",
-							required: true,
 							description: "The customer's identifier",
 						},
 					],
@@ -534,82 +475,46 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request body or idempotency key",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"INVALID_JSON",
-											"INVALID_FIELD_TYPE",
-											"VALIDATION_ERROR",
-											"IDEMPOTENCY_KEY_REQUIRED",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Customer not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The balance does not cover the debit, or a request with this Idempotency-Key is in progress, expired or lost its lock",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"CUSTOMER_BALANCE_INSUFFICIENT",
-											"IDEMPOTENCY_IN_PROGRESS",
-											"IDEMPOTENCY_OWNERSHIP_LOST",
-											"IDEMPOTENCY_RECORD_EXPIRED",
-										],
-										{
-											context: {
-												type: "object",
-												properties: {
-													balance: {
-														type: "integer",
-														description:
-															"The credit the customer holds, in minor units",
-													},
-												},
-											},
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body or idempotency key",
+							[
+								"INVALID_FIELD_TYPE",
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Customer not found", [
+							"CUSTOMER_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The balance does not cover the debit, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+							[
+								"CUSTOMER_BALANCE_INSUFFICIENT",
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+							],
+							{
+								context: {
+									type: "object",
+									properties: {
+										balance: {
+											type: "integer",
+											description:
+												"The credit the customer holds, in minor units",
 										},
-									),
+									},
 								},
 							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"422": {
-							description: "Idempotency key reused with a different request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"Idempotency key reused with a different request",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -813,7 +718,6 @@ export const retrieveCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 						{
 							name: "id",
 							in: "path",
-							required: true,
 							description: "The customer balance transaction's identifier",
 						},
 					],
@@ -828,21 +732,9 @@ export const retrieveCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Balance transaction not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_BALANCE_TRANSACTION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Balance transaction not found", [
+							"CUSTOMER_BALANCE_TRANSACTION_NOT_FOUND",
+						]),
 					},
 				}),
 			},

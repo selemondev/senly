@@ -4,12 +4,7 @@ import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { openapi, type SenlyOpenAPIResponse } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { renderCreditNoteDocument } from "@/core/documents/credit-note-document";
 import {
 	type InvoiceDocumentKind,
@@ -45,19 +40,6 @@ export const pdfOpenApiResponse = (
 	headers: { ...commonHeaders },
 	content: {
 		"application/pdf": { schema: { type: "string", format: "binary" } },
-	},
-});
-
-export const documentErrorResponse = (
-	description: string,
-	code: string,
-): SenlyOpenAPIResponse => ({
-	description,
-	headers: { ...commonHeaders },
-	content: {
-		"application/json": {
-			schema: errorSchema("invalid_request_error", [code]),
-		},
 	},
 });
 
@@ -148,17 +130,14 @@ export const retrieveInvoicePdf = (rateLimiter: RateLimiters) =>
 						"Returns a finalized invoice as an A4 PDF with the seller details from `invoices.seller`, the customer, the line items, tax, the customer balance applied, totals and the M-PESA receipt number of each payment.",
 					responses: {
 						"200": pdfOpenApiResponse("The invoice as a PDF"),
-						"404": documentErrorResponse(
-							"No invoice has this ID",
+						"404": errorResponseOpenApi(404, "No invoice has this ID", [
 							"INVOICE_NOT_FOUND",
-						),
-						"409": documentErrorResponse(
+						]),
+						"409": errorResponseOpenApi(
+							409,
 							"The invoice is a draft; finalize it first",
-							"INVOICE_NOT_FINALIZED",
+							["INVOICE_NOT_FINALIZED"],
 						),
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

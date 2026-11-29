@@ -9,12 +9,7 @@ import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
@@ -70,21 +65,11 @@ const overrideOpenApiSchema: BetterCallOpenAPISchema = {
 	],
 };
 
-const subscriptionNotFoundResponse = {
-	description: "Subscription not found",
-	headers: { ...commonHeaders },
-	content: {
-		"application/json": {
-			schema: errorSchema("invalid_request_error", ["SUBSCRIPTION_NOT_FOUND"]),
-		},
-	},
-};
-
-const commonErrorResponses = {
-	"429": rateLimitResponse,
-	"500": internalErrorResponse,
-	"503": serviceUnavailableResponse,
-};
+const subscriptionNotFoundResponse = errorResponseOpenApi(
+	404,
+	"Subscription not found",
+	["SUBSCRIPTION_NOT_FOUND"],
+);
 
 const requireSubscription = async (
 	ctx: BenefitRouteContext,
@@ -216,19 +201,10 @@ export const setEntitlementOverride = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: overrideOpenApiSchema },
 							},
 						},
-						"409": {
-							description: "Subscription is not live",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"ENTITLEMENT_OVERRIDE_SUBSCRIPTION_NOT_LIVE",
-									]),
-								},
-							},
-						},
+						"409": errorResponseOpenApi(409, "Subscription is not live", [
+							"ENTITLEMENT_OVERRIDE_SUBSCRIPTION_NOT_LIVE",
+						]),
 						"404": subscriptionNotFoundResponse,
-						...commonErrorResponses,
 					},
 				}),
 			},
@@ -363,7 +339,6 @@ export const listEntitlementOverrides = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"404": subscriptionNotFoundResponse,
-						...commonErrorResponses,
 					},
 				}),
 			},
@@ -421,19 +396,11 @@ export const deleteEntitlementOverride = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"404": {
-							description: "Subscription or override not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_NOT_FOUND",
-										"ENTITLEMENT_OVERRIDE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						...commonErrorResponses,
+						"404": errorResponseOpenApi(
+							404,
+							"Subscription or override not found",
+							["SUBSCRIPTION_NOT_FOUND", "ENTITLEMENT_OVERRIDE_NOT_FOUND"],
+						),
 					},
 				}),
 			},

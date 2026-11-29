@@ -13,11 +13,7 @@ import {
 	UsageAggregation,
 } from "@senly/shared";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -29,14 +25,7 @@ import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-	unsupportedMediaTypeResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -455,43 +444,19 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request body, inactive product, or a usage aggregation without a meter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"PRODUCT_NOT_ACTIVE",
-											"USAGE_AGGREGATION_NEEDS_METER",
-											"BILLING_THRESHOLDS_NOT_SUPPORTED",
-											"INVALID_AMOUNT",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Product not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRODUCT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, inactive product, or a usage aggregation without a meter",
+							[
+								"PRODUCT_NOT_ACTIVE",
+								"USAGE_AGGREGATION_NEEDS_METER",
+								"BILLING_THRESHOLDS_NOT_SUPPORTED",
+								"INVALID_AMOUNT",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Product not found", [
+							"PRODUCT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -659,34 +624,9 @@ export const retrievePrice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Price not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Price not found", [
+							"PRICE_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -801,52 +741,20 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request body, or the product is not active",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"PRODUCT_NOT_ACTIVE",
-											"INVALID_AMOUNT",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Price not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_FOUND",
-										"PRODUCT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Conflicts with the current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_ALREADY_ARCHIVED",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, or the product is not active",
+							["PRODUCT_NOT_ACTIVE", "INVALID_AMOUNT"],
+						),
+						"404": errorResponseOpenApi(404, "Price not found", [
+							"PRICE_NOT_FOUND",
+							"PRODUCT_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["PRICE_ALREADY_ARCHIVED"],
+						),
 					},
 				}),
 			},
@@ -1030,45 +938,14 @@ export const archivePrice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Price not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Conflicts with the current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_ALREADY_ARCHIVED",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Price not found", [
+							"PRICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["PRICE_ALREADY_ARCHIVED"],
+						),
 					},
 				}),
 			},
@@ -1185,68 +1062,6 @@ export const listPrices = (rateLimiter: RateLimiters) =>
 					summary: "List prices",
 					tags: ["Prices"],
 					description: "List all prices with optional filtering.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: "10",
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("price"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("price"),
-							description: endingBeforeDescription,
-						},
-						{
-							name: "product_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("prod"),
-						},
-						{
-							name: "active",
-							in: "query",
-							required: false,
-							schema: { type: "boolean" },
-							description:
-								"Filters on the price's own active flag. A price of an inactive product cannot be sold.",
-						},
-						{
-							name: "currency",
-							in: "query",
-							required: false,
-							schema: { type: "string", enum: priceCurrencyEnum },
-						},
-						{
-							name: "type",
-							in: "query",
-							required: false,
-							schema: { type: "string", enum: priceTypeEnum },
-						},
-						{
-							name: "pricing_model",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								enum: priceModelEnum,
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of prices",
@@ -1257,23 +1072,6 @@ export const listPrices = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

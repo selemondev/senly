@@ -9,11 +9,7 @@ import {
 	UsageAggregation,
 } from "@senly/shared";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -28,14 +24,7 @@ import {
 	openapi,
 	publicIdOpenApi,
 } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-	unsupportedMediaTypeResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -375,43 +364,20 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request body, or a usage aggregation without a meter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"USAGE_AGGREGATION_NEEDS_METER",
-											"INVALID_DUNNING_OVERRIDE",
-											"BILLING_THRESHOLDS_NOT_SUPPORTED",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"409": {
-							description: "A product with this name already exists",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRODUCT_ALREADY_EXISTS",
-										"PRODUCT_NAME_TAKEN",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, or a usage aggregation without a meter",
+							[
+								"USAGE_AGGREGATION_NEEDS_METER",
+								"INVALID_DUNNING_OVERRIDE",
+								"BILLING_THRESHOLDS_NOT_SUPPORTED",
+							],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"A product with this name already exists",
+							["PRODUCT_ALREADY_EXISTS", "PRODUCT_NAME_TAKEN"],
+						),
 					},
 				}),
 			},
@@ -525,34 +491,9 @@ export const retrieveProduct = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Product not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRODUCT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Product not found", [
+							"PRODUCT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -805,54 +746,23 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request, or a usage aggregation without a meter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"USAGE_AGGREGATION_NEEDS_METER",
-											"INVALID_DUNNING_OVERRIDE",
-											"BILLING_THRESHOLDS_NOT_SUPPORTED",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Product not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRODUCT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "A product with this name already exists",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRODUCT_ALREADY_EXISTS",
-										"PRODUCT_NAME_TAKEN",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, or a usage aggregation without a meter",
+							[
+								"USAGE_AGGREGATION_NEEDS_METER",
+								"INVALID_DUNNING_OVERRIDE",
+								"BILLING_THRESHOLDS_NOT_SUPPORTED",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Product not found", [
+							"PRODUCT_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"A product with this name already exists",
+							["PRODUCT_ALREADY_EXISTS", "PRODUCT_NAME_TAKEN"],
+						),
 					},
 				}),
 			},
@@ -1078,45 +988,14 @@ export const deleteProduct = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Product not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRODUCT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Product is active and has active prices",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRODUCT_HAS_ACTIVE_PRICES",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Product not found", [
+							"PRODUCT_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Product is active and has active prices",
+							["PRODUCT_HAS_ACTIVE_PRICES"],
+						),
 					},
 				}),
 			},
@@ -1245,42 +1124,6 @@ export const listProducts = (rateLimiter: RateLimiters) =>
 					tags: ["Products"],
 					description:
 						"List all products, with optional filtering and cursor-based pagination.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: "10",
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("prod"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("prod"),
-							description: endingBeforeDescription,
-						},
-						{
-							name: "active",
-							in: "query",
-							required: false,
-							schema: {
-								type: "boolean",
-								description: "Filter by active status.",
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of products",
@@ -1308,23 +1151,6 @@ export const listProducts = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

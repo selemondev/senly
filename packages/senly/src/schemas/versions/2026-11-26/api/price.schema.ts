@@ -215,7 +215,11 @@ export const priceListSchema = z
 		starting_after: SenlyPriceIdSchema.optional(),
 		ending_before: SenlyPriceIdSchema.optional(),
 		product_id: SenlyProductIdSchema.optional(),
-		active: queryBooleanSchema.optional(),
+		active: queryBooleanSchema
+			.optional()
+			.describe(
+				"Filters on the price's own active flag. A price of an inactive product cannot be sold.",
+			),
 		currency: publishedCurrencySchema.optional(),
 		type: PriceTypeSchema.optional(),
 		pricing_model: PricingModelSchema.optional(),

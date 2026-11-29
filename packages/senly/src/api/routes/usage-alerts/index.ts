@@ -5,14 +5,7 @@ import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { openapi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-	unsupportedMediaTypeResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context/transaction";
 import { stripPrefix } from "@/core/db/utils";
@@ -39,22 +32,6 @@ const use = (rateLimiter: RateLimiters, limiter: keyof RateLimiters) => [
 
 const responses = (description: string, status = "200") => ({
 	[status]: { description, headers: { ...commonHeaders } },
-	"403": originForbiddenResponse,
-	"429": rateLimitResponse,
-	"500": internalErrorResponse,
-	"503": serviceUnavailableResponse,
-});
-
-const errorResponse = (description: string, codes: string[]) => ({
-	description,
-	headers: { ...commonHeaders },
-	content: {
-		"application/json": {
-			schema: errorSchema("invalid_request_error", codes, {
-				includeParam: true,
-			}),
-		},
-	},
 });
 
 const alertNotFound = (id: string) =>
@@ -82,11 +59,11 @@ export const createUsageAlert = (r: RateLimiters) =>
 						"An alert with stop_at_limit and no 100% percent threshold also fires a 100% threshold.",
 					responses: {
 						...responses("Usage alert created", "201"),
-						"400": errorResponse("Invalid request body", [
-							"VALIDATION_ERROR",
+						"400": errorResponseOpenApi(400, "Invalid request body", [
 							"USAGE_ALERT_ITEM_NOT_METERED",
 						]),
-						"404": errorResponse(
+						"404": errorResponseOpenApi(
+							404,
 							"Customer, meter or subscription item not found",
 							[
 								"CUSTOMER_NOT_FOUND",
@@ -94,7 +71,6 @@ export const createUsageAlert = (r: RateLimiters) =>
 								"SUBSCRIPTION_ITEM_NOT_FOUND",
 							],
 						),
-						"415": unsupportedMediaTypeResponse,
 					},
 				}),
 			},
@@ -134,10 +110,7 @@ export const retrieveUsageAlert = (r: RateLimiters) =>
 					description: "Retrieve a usage alert.",
 					responses: {
 						...responses("Usage alert retrieved"),
-						"400": errorResponse("Invalid path parameter", [
-							"VALIDATION_ERROR",
-						]),
-						"404": errorResponse("Usage alert not found", [
+						"404": errorResponseOpenApi(404, "Usage alert not found", [
 							"USAGE_ALERT_NOT_FOUND",
 						]),
 					},
@@ -173,14 +146,9 @@ export const updateUsageAlert = (r: RateLimiters) =>
 						"A threshold that fired in the period does not fire again after a change that keeps its units.",
 					responses: {
 						...responses("Usage alert updated"),
-						"400": errorResponse("Invalid path parameter or request body", [
-							"VALIDATION_ERROR",
-							"INVALID_JSON",
-						]),
-						"404": errorResponse("Usage alert not found", [
+						"404": errorResponseOpenApi(404, "Usage alert not found", [
 							"USAGE_ALERT_NOT_FOUND",
 						]),
-						"415": unsupportedMediaTypeResponse,
 					},
 				}),
 			},
@@ -246,10 +214,6 @@ export const listUsageAlerts = (r: RateLimiters) =>
 						"List usage alerts, filtered by customer, meter or subscription item.",
 					responses: {
 						...responses("Usage alerts listed"),
-						"400": errorResponse("Invalid query parameter", [
-							"VALIDATION_ERROR",
-							"INVALID_CURSOR",
-						]),
 					},
 				}),
 			},
@@ -290,10 +254,7 @@ export const deleteUsageAlert = (r: RateLimiters) =>
 						"Delete a usage alert. A meter or item it blocked accepts usage again.",
 					responses: {
 						...responses("Usage alert deleted"),
-						"400": errorResponse("Invalid path parameter", [
-							"VALIDATION_ERROR",
-						]),
-						"404": errorResponse("Usage alert not found", [
+						"404": errorResponseOpenApi(404, "Usage alert not found", [
 							"USAGE_ALERT_NOT_FOUND",
 						]),
 					},

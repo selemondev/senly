@@ -20,14 +20,9 @@ import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { idempotencyKeyParameter, openapi } from "@/core/api/utils/openapi";
 import {
-	errorSchema,
-	internalErrorResponse,
+	errorResponseOpenApi,
 	lastErrorOpenApi,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
 	transactionalInternalErrorResponse,
-	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -159,15 +154,9 @@ const storedMetadata = (value: unknown): Record<string, unknown> =>
 const payoutNotFound = (id: string) =>
 	new ApiError(`Payout ${id} not found`, "PAYOUT_NOT_FOUND", 404);
 
-const payoutNotFoundResponse = {
-	description: "Payout not found",
-	headers: { ...commonHeaders },
-	content: {
-		"application/json": {
-			schema: errorSchema("invalid_request_error", ["PAYOUT_NOT_FOUND"]),
-		},
-	},
-};
+const payoutNotFoundResponse = errorResponseOpenApi(404, "Payout not found", [
+	"PAYOUT_NOT_FOUND",
+]);
 
 const lifecycleRefusalCodes = [
 	"PAYOUT_ALREADY_CANCELED",
@@ -271,71 +260,37 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: payoutResponseOpenApiSchema },
 							},
 						},
-						"400": {
-							description:
-								"Invalid request or Idempotency-Key, the amount is not in whole shillings or is above the largest single payout, or the customer phone number is not an M-PESA number",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"IDEMPOTENCY_KEY_REQUIRED",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-											"PAYOUT_AMOUNT_ABOVE_LIMIT",
-											"PAYOUT_AMOUNT_OFF_STEP",
-											"PAYOUT_RECIPIENT_MISSING",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Customer not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The payout would take the payouts of the last 24 hours above the daily limit, the customer balance is below the amount of a from_balance payout, or a request with this Idempotency-Key is in progress, expired or lost its lock",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_IN_PROGRESS",
-										"IDEMPOTENCY_OWNERSHIP_LOST",
-										"IDEMPOTENCY_RECORD_EXPIRED",
-										"PAYOUT_DAILY_LIMIT_EXCEEDED",
-										"CUSTOMER_BALANCE_INSUFFICIENT",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"422": {
-							description: "Idempotency key reused with a different request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request or Idempotency-Key, the amount is not in whole shillings or is above the largest single payout, or the customer phone number is not an M-PESA number",
+							[
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"PAYOUT_AMOUNT_ABOVE_LIMIT",
+								"PAYOUT_AMOUNT_OFF_STEP",
+								"PAYOUT_RECIPIENT_MISSING",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Customer not found", [
+							"CUSTOMER_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The payout would take the payouts of the last 24 hours above the daily limit, the customer balance is below the amount of a from_balance payout, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+							[
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+								"PAYOUT_DAILY_LIMIT_EXCEEDED",
+								"CUSTOMER_BALANCE_INSUFFICIENT",
+							],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"Idempotency key reused with a different request",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -602,70 +557,43 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: payoutResponseOpenApiSchema },
 							},
 						},
-						"400": {
-							description:
-								"Invalid request, the payout status does not allow processing, or its provider is inactive on this server",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											...lifecycleRefusalCodes,
-											"PAYMENT_METHOD_INACTIVE",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, the payout status does not allow processing, or its provider is inactive on this server",
+							[...lifecycleRefusalCodes, "PAYMENT_METHOD_INACTIVE"],
+						),
 						"404": payoutNotFoundResponse,
-						"409": {
-							description:
-								"The payout is already processing, no B2C initiator is configured, or the last read of the B2C account holds less than the payout amount",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"PAYOUT_ALREADY_PROCESSING",
-											"PAYMENT_CAPABILITY_UNSUPPORTED",
-											"PAYOUT_PROVIDER_BALANCE_INSUFFICIENT",
-										],
-										{
-											context: {
-												type: "object",
-												properties: {
-													account: {
-														type: "string",
-														description:
-															"The M-PESA account that the payout debits",
-													},
-													available_amount: {
-														type: "integer",
-														description:
-															"The available balance of that account at the last read, in minor units",
-													},
-													balance_read_at: {
-														type: "string",
-														description:
-															"The time of the last Account Balance read, as an ISO 8601 timestamp",
-													},
-												},
-											},
+						"409": errorResponseOpenApi(
+							409,
+							"The payout is already processing, no B2C initiator is configured, or the last read of the B2C account holds less than the payout amount",
+							[
+								"PAYOUT_ALREADY_PROCESSING",
+								"PAYMENT_CAPABILITY_UNSUPPORTED",
+								"PAYOUT_PROVIDER_BALANCE_INSUFFICIENT",
+							],
+							{
+								context: {
+									type: "object",
+									properties: {
+										account: {
+											type: "string",
+											description: "The M-PESA account that the payout debits",
 										},
-									),
+										available_amount: {
+											type: "integer",
+											description:
+												"The available balance of that account at the last read, in minor units",
+										},
+										balance_read_at: {
+											type: "string",
+											description:
+												"The time of the last Account Balance read, as an ISO 8601 timestamp",
+										},
+									},
 								},
 							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -832,42 +760,16 @@ export const cancelPayout = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: payoutResponseOpenApiSchema },
 							},
 						},
-						"400": {
-							description:
-								"Invalid request, or the payout already succeeded or was canceled",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"PAYOUT_ALREADY_CANCELED",
-											"PAYOUT_ALREADY_SUCCEEDED",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, or the payout already succeeded or was canceled",
+							["PAYOUT_ALREADY_CANCELED", "PAYOUT_ALREADY_SUCCEEDED"],
+						),
 						"404": payoutNotFoundResponse,
-						"409": {
-							description: "The payout is being processed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYOUT_ALREADY_PROCESSING",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
+						"409": errorResponseOpenApi(409, "The payout is being processed", [
+							"PAYOUT_ALREADY_PROCESSING",
+						]),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1033,24 +935,7 @@ export const retrievePayout = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: payoutResponseOpenApiSchema },
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
 						"404": payoutNotFoundResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1101,23 +986,6 @@ export const listPayouts = (rateLimiter: RateLimiters) =>
 							description: "Payouts retrieved",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1236,40 +1104,16 @@ export const requestAccountBalance = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request, or M-PESA is inactive on this server",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"PAYMENT_METHOD_INACTIVE",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"409": {
-							description: "No initiator and security credential configured",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_CAPABILITY_UNSUPPORTED",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, or M-PESA is inactive on this server",
+							["PAYMENT_METHOD_INACTIVE"],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"No initiator and security credential configured",
+							["PAYMENT_CAPABILITY_UNSUPPORTED"],
+						),
 					},
 				}),
 			},
@@ -1359,23 +1203,6 @@ export const retrieveLatestAccountBalance = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
