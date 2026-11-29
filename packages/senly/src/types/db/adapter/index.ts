@@ -5,6 +5,12 @@ import type { SenlyOptions } from "@/core/types/init";
 import type { AdapterFactoryConfig } from "../adapter-factory.interface";
 import type { CustomAdapter, DBAdapterSchemaCreation } from "../db.interface";
 
+export type WhereSubquery = {
+	model: ModelName;
+	field: string;
+	where: Where[];
+};
+
 export type Where = {
 	operator?:
 		| (
@@ -22,10 +28,23 @@ export type Where = {
 				| "jsonb_contains"
 		  )
 		| undefined;
-	value: string | number | boolean | string[] | number[] | Date | null;
+	value:
+		| string
+		| number
+		| boolean
+		| string[]
+		| number[]
+		| Date
+		| null
+		| WhereSubquery;
 	field: string;
 	connector?: ("AND" | "OR") | undefined;
 };
+
+export const isWhereSubquery = (
+	value: Where["value"],
+): value is WhereSubquery =>
+	value instanceof Object && !Array.isArray(value) && !(value instanceof Date);
 
 export type RequiredWhere = Required<Where>;
 
@@ -75,6 +94,14 @@ export type DBAdapter<Options extends SenlyOptions = SenlyOptions> = {
 		model: M;
 		where: Where[];
 		update: ModelMap[M]["update"];
+	}) => Promise<number>;
+
+	/** Writes each entry's values to the rows `where` matches whose `key` field holds the entry's `key`, in one statement; returns the number of rows written. */
+	updateEach: <M extends ModelName>(data: {
+		model: M;
+		key: string;
+		where: Where[];
+		rows: ReadonlyArray<{ key: string; update: ModelMap[M]["update"] }>;
 	}) => Promise<number>;
 
 	delete: <M extends ModelName>(data: {
