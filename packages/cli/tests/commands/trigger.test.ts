@@ -22,10 +22,10 @@ useNpxRunner();
 let project: TestProject;
 let app: DevApp | undefined;
 const savedNodeEnv = process.env.NODE_ENV;
-const savedSecret = process.env.SENLY_WEBHOOK_SECRET;
+const savedSecret = process.env.SENLY_SECRET;
 
 beforeEach(async () => {
-	delete process.env.SENLY_WEBHOOK_SECRET;
+	delete process.env.SENLY_SECRET;
 	project = await makeProject({ basePath: "/api/billing", secret: "s3cret" });
 });
 
@@ -34,8 +34,8 @@ afterEach(async () => {
 	app = undefined;
 	await project.cleanup();
 	process.env.NODE_ENV = savedNodeEnv;
-	if (savedSecret === undefined) delete process.env.SENLY_WEBHOOK_SECRET;
-	else process.env.SENLY_WEBHOOK_SECRET = savedSecret;
+	if (savedSecret === undefined) delete process.env.SENLY_SECRET;
+	else process.env.SENLY_SECRET = savedSecret;
 });
 
 const run = (...args: string[]) =>
@@ -298,8 +298,8 @@ describe("trigger", () => {
 		async (event) => {
 			await project.cleanup();
 			project = await makeProject({ basePath: "/api/billing" });
-			const savedSecret = process.env.SENLY_WEBHOOK_SECRET;
-			delete process.env.SENLY_WEBHOOK_SECRET;
+			const savedSecret = process.env.SENLY_SECRET;
+			delete process.env.SENLY_SECRET;
 			app = await paymentsApp({});
 			try {
 				const result = await run(event, "--url", app.url);
@@ -310,8 +310,7 @@ describe("trigger", () => {
 				);
 				expect(app.requests).toEqual([]);
 			} finally {
-				if (savedSecret !== undefined)
-					process.env.SENLY_WEBHOOK_SECRET = savedSecret;
+				if (savedSecret !== undefined) process.env.SENLY_SECRET = savedSecret;
 			}
 		},
 	);

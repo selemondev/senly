@@ -888,7 +888,7 @@ create table "webhook_endpoints" (
   "is_active" boolean not null default true,
   "event_shape" "webhook_event_shape" not null default 'snapshot',
   "api_version" varchar(20) collate pg_catalog.ucs_basic not null,
-  "secret_sealed" text collate pg_catalog.ucs_basic,
+  "secret_sealed" text collate pg_catalog.ucs_basic not null,
   "previous_secret_sealed" text collate pg_catalog.ucs_basic,
   "previous_secret_expires_at" timestamp(6) with time zone,
   "disabled_reason" "webhook_endpoint_disabled_reason",

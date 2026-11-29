@@ -7,7 +7,7 @@ import { applySchema, pool } from "./database";
 import { DEFAULT_SIGNING_SECRET } from "./signing";
 
 process.env.NODE_ENV ??= "development";
-process.env.SENLY_WEBHOOK_SECRET ??=
+process.env.SENLY_SECRET ??=
 	process.env.SENLY_FIXTURE_SECRET ?? DEFAULT_SIGNING_SECRET;
 
 const readingSchemaOnly = process.env.SENLY_INTROSPECT === "1";

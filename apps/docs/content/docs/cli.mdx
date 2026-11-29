@@ -32,7 +32,7 @@ The CLI runs on Node 24 or later and on Bun. Add `--help` to any command to list
 | [`init`](#init)         | Adds billing to your app: billing file, route, env and packages |
 | [`migrate`](#migrate)   | Updates your database to match your billing file                |
 | [`generate`](#generate) | Writes the same changes to a SQL migration file instead         |
-| [`rehash`](#rehash)     | Rewrites payer hashes after `SENLY_WEBHOOK_SECRET` changes      |
+| [`rehash`](#rehash)     | Rewrites payer hashes after `SENLY_SECRET` changes              |
 | [`doctor`](#doctor)     | Checks your setup and says how to fix what's wrong              |
 | [`listen`](#listen)     | Streams your dev server's payment events as they happen         |
 | [`trigger`](#trigger)   | Runs a test payment through your dev server                     |
@@ -306,7 +306,9 @@ Every migration ends by recording the tables your billing file declares, and who
 
 Some upgrades also move existing rows. `migrate` runs these migration steps after the table changes and records each one by id in a `senly_migrations` table, with the time it ran. A recorded step never runs again. A step stopped part-way keeps the rows it wrote, and the next `migrate` finishes it. `migrate --dry-run` lists the steps still to run under `Pending steps`. With `--json`, `migration.steps` holds the ids of the steps that ran, or of the pending steps on a dry run.
 
-One step stores a payer hash on each payment method saved before payment methods had one. The hash is keyed by `SENLY_WEBHOOK_SECRET`, or the `secret` option, so `migrate` reads the same secret as your app. Without one, that step stops with `missing_secret` and changes nothing.
+One step stores a payer hash on each payment method saved before payment methods had one. The hash is keyed by `SENLY_SECRET`, so `migrate` reads the same secret as your app. Without it, that step stops with `missing_secret` and changes nothing.
+
+Step `2026-11-28-15-endpoint-secrets` gives each webhook endpoint that still signs with the instance secret a new `whsec_` secret of its own, sealed with `SENLY_SECRET`, 500 endpoints at a time. The new secret replaces the instance secret at once, with no overlap window, and an overlap window left from the instance secret ends. The step then makes `secret_sealed` required, so `migrate` asks for no data-loss confirmation. Without `SENLY_SECRET`, the step stops with `missing_secret` and changes nothing. After it, read each endpoint's new secret with `GET /webhook-endpoints/:id/secret` and set it on that endpoint's receiver.
 
 `migrate` refuses, with exit code `3`, when a change would lose data or can't be made safely:
 
@@ -418,7 +420,7 @@ yarn run start
 bun run start
 ```
 
-The new build replays each `callback-intake` job through its callback routes with the source IP and arrival time from the envelope, and its other workers start their normal work at the same time. It runs with the same `SENLY_WEBHOOK_SECRET`, or the same `secret` option, as the intake process; a job stored under another secret, or changed in Redis, fails at once and stays in the failed jobs. A replay answered with a `4xx` fails at once. A replay answered with a `5xx` runs up to 5 times. C2B validation jobs complete without a replay, since intake already answered them. A C2B payment that matches no invoice or customer becomes an unmatched receipt. A callback lost with Redis is recovered by the M-PESA status query.
+The new build replays each `callback-intake` job through its callback routes with the source IP and arrival time from the envelope, and its other workers start their normal work at the same time. It runs with the same `SENLY_SECRET` as the intake process; a job stored under another secret, or changed in Redis, fails at once and stays in the failed jobs. A replay answered with a `4xx` fails at once. A replay answered with a `5xx` runs up to 5 times. C2B validation jobs complete without a replay, since intake already answered them. A C2B payment that matches no invoice or customer becomes an unmatched receipt. A callback lost with Redis is recovered by the M-PESA status query.
 
 Releases that only add tables and columns need no intake step.
 
@@ -671,7 +673,7 @@ bunx @senly/cli migrate
 
 ## rehash
 
-Each payment method stores a hash of its payer, the phone number or wallet address, keyed by `SENLY_WEBHOOK_SECRET`. After you change that secret, the stored hashes no longer match. Once every server runs with the new secret, run `rehash` to rewrite them with it:
+Each payment method stores a hash of its payer, the phone number or wallet address, keyed by `SENLY_SECRET`. After you change that secret, the stored hashes no longer match. Once every server runs with the new secret, run `rehash` to rewrite them with it:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli rehash
@@ -689,7 +691,7 @@ yarn dlx @senly/cli rehash
 bunx @senly/cli rehash
 ```
 
-`rehash` reads the payment methods 1,000 at a time and rewrites only the hashes that differ. You can stop it and run it again: the second run continues where the first stopped. It ends with `Rewrote the payer hash of 12 payment methods.`; with `--json` the count is in `rehash.rehashed`. It takes the same lock as `migrate`, so it refuses to start while a migration runs. Without `SENLY_WEBHOOK_SECRET` or the `secret` option it stops with `missing_secret` and exit code `2`.
+`rehash` reads the payment methods 1,000 at a time and rewrites only the hashes that differ. You can stop it and run it again: the second run continues where the first stopped. It ends with `Rewrote the payer hash of 12 payment methods.`; with `--json` the count is in `rehash.rehashed`. It takes the same lock as `migrate`, so it refuses to start while a migration runs. Without `SENLY_SECRET` it stops with `missing_secret` and exit code `2`.
 
 ## doctor
 
@@ -716,12 +718,12 @@ bunx @senly/cli doctor
 | Runtime          | Node 24 or later, or Bun.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Env files        | Every `.env*` file in the project root, by name only: plaintext secrets in git, `.env.keys` exposure, encrypted values without a key source, and coding agents without deny rules. See [Env file checks](/docs/env-checks).                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Config           | Your billing file is found and loads.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Webhook secret   | `SENLY_WEBHOOK_SECRET` is set, or the `secret` option, but not both, and it decodes to 24 to 64 bytes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Instance secret  | `SENLY_SECRET` is set and decodes to 24 to 64 bytes, and createSenly has no `secret` option.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Packages         | Every installed or declared package named like Senly, such as `@senly/*`, `senly-*` or `@sennly/*`, is on the [official package list](/docs/manual-setup#install). Any other name is a warning.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Database         | The database in your billing file answers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Redis            | The keys your Redis client needs are in `.env`: `REDIS_URL` for ioredis, or `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` and `REDIS_URL` for Upstash.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Schema           | Your tables match the billing file. If not, run `migrate`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Endpoint secrets | Every stored endpoint secret opens with `SENLY_WEBHOOK_SECRET`. A current secret that doesn't is a failure: run `rotate_secret` on the endpoint. A previous secret that doesn't is a warning.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Endpoint secrets | Every stored endpoint secret opens with `SENLY_SECRET`. A current secret that doesn't is a failure: run `rotate_secret` on the endpoint. A previous secret that doesn't is a warning.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Instance mode    | The mode stored in the database matches the mode the environment selects. A database used in test mode never takes live payments.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Providers        | Each payment provider is active or names its missing variables, and each active network answers its check. A network that gives no answer is reported as inconclusive, apart from passes and failures. On EVM networks, doctor also runs two checks that the payment worker's health checks skip, so they never change whether checkout offers a network. A log query over the 2,000-block range the scanner reads must answer, or doctor reports the network as inconclusive. An address set on two EVM networks, such as one receiving address, must hold the same contract code on both, or doctor warns with `STABLECOIN_CONTRACT_CODE_MISMATCH`. |
 | Paybill URLs     | When M-PESA is active, `paybill register-urls` ran for the current short code with the app's current address. It warns when the command never ran or when `baseURL` or `SENLY_URL` changed after it ran.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -761,17 +763,17 @@ yarn dlx @senly/cli listen
 bunx @senly/cli listen
 ```
 
-| Flag                 | Description                                                                          |
-| -------------------- | ------------------------------------------------------------------------------------ |
-| `--url <url>`        | Your running app's URL. Defaults to `baseURL` in the billing file, then `SENLY_URL`. |
-| `--forward-to <url>` | Sends each new event to this URL, signed like a webhook delivery. Needs no tunnel.   |
-| `--secret <whsec_…>` | Signs forwarded events with this secret. Defaults to `SENLY_WEBHOOK_SECRET`.         |
+| Flag                 | Description                                                                                               |
+| -------------------- | --------------------------------------------------------------------------------------------------------- |
+| `--url <url>`        | Your running app's URL. Defaults to `baseURL` in the billing file, then `SENLY_URL`.                      |
+| `--forward-to <url>` | Sends each new event to this URL, signed like a webhook delivery. Needs no tunnel.                        |
+| `--secret <whsec_…>` | Signs forwarded events with this secret. Defaults to the CLI signing secret, derived from `SENLY_SECRET`. |
 
 `listen` needs:
 
 - your dev server running in development (`NODE_ENV=development`)
 - the dev tunnel enabled and connected. Add it with `npx @senly/cli init --tunnel`, then set `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`, `SENLY_TUNNEL_CLOUDFLARE_TOKEN` and `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME` in `.env`.
-- `SENLY_WEBHOOK_SECRET` set to the same secret your app runs with
+- `SENLY_SECRET` set to the same secret your app runs with
 
 It prints the callback URL your payment provider calls, then one line per event with the time, event, amount, reference and how long it took. Press `Ctrl+C` to stop.
 
@@ -822,13 +824,14 @@ bunx @senly/cli listen --forward-to http://localhost:3000/webhooks
 
 ```txt
 │  Forwarding events to http://localhost:3000/webhooks. Press Ctrl+C to stop.
+│  Signing secret: whsec_…
 │  09:15:02  customer.created          evt_…4c21  200  12ms
 │  09:15:09  invoice.paid              evt_…9a07  500  31ms
 ```
 
-Each request carries the event body with `webhook-id`, `webhook-timestamp`, `webhook-signature` and `senly-event-type` headers, signed like a real delivery, and `verifyWebhookFromRequest` accepts it. Two headers differ from a real delivery: `webhook-id` is the event id (`evt_…`), not a delivery id, and `senly-endpoint-id` is `listen`. A route that is down prints `failed:` with the connection error, and `listen` moves on to the next event. With `--json`, the documents are `listening` with `forwardTo`, then `forwarded` with `id`, `type`, `status` and `latencyMs`, or `forward_failed` with `id`, `type` and `error`.
+Each request carries the event body with `webhook-id`, `webhook-timestamp`, `webhook-signature` and `senly-event-type` headers, signed like a real delivery, and `verifyWebhookFromRequest` accepts it. Two headers differ from a real delivery: `webhook-id` is the event id (`evt_…`), not a delivery id, and `senly-endpoint-id` is `listen`. A route that is down prints `failed:` with the connection error, and `listen` moves on to the next event. With `--json`, the documents are `listening` with `forwardTo` and, without `--secret`, `secret`, then `forwarded` with `id`, `type`, `status` and `latencyMs`, or `forward_failed` with `id`, `type` and `error`.
 
-Forwarded events are signed with `SENLY_WEBHOOK_SECRET` unless `--secret` names another one. A handler that verifies with a webhook endpoint's own secret needs that secret in `--secret`.
+Without `--secret`, forwarded events are signed with the CLI signing secret: a `whsec_` secret derived from `SENLY_SECRET`, never `SENLY_SECRET` itself. `listen` prints it as `Signing secret` when forwarding starts, and the local route verifies with it. A handler that verifies with a webhook endpoint's own secret needs that secret in `--secret`.
 
 ## trigger
 
@@ -865,7 +868,7 @@ Events that need a test clock need `testClocks: true` in `createSenly`; the cloc
 
 `trigger` writes test records only to an app on the same machine. For any event, it refuses with exit code `3` and `APP_NOT_LOCAL` when the app's URL isn't `localhost`, a `*.localhost` name or a loopback address. `--allow-remote` lifts the check for an app on another host.
 
-`trigger` needs the app's secret, read from `secret` in the billing file or from `SENLY_WEBHOOK_SECRET`, and an app running with `NODE_ENV=development`. Without the secret, it refuses with exit code `3` and `APP_SECRET_MISSING` before it calls the app.
+`trigger` needs the app's secret, read from `SENLY_SECRET`, and an app running with `NODE_ENV=development`. Without the secret, it refuses with exit code `3` and `APP_SECRET_MISSING` before it calls the app.
 
 ### Test payments on a real phone
 

@@ -62,6 +62,7 @@ import type {
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import { KES_MPESA } from "@/test-support/ledger-network";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
@@ -408,11 +409,13 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			const { internal } = backends[dialect];
 			seq += 1;
 			const endpoint = await internal.createWebhookEndpoint(
-				webhookEndpointCreateRequestSchema.parse({
-					url: `https://hooks.example.com/${dialect}/${seq}`,
-					enabled_events: [EventsEnum.INVOICE_PAID],
-					api_version: DEFAULT_VERSION,
-				}),
+				withEndpointSecret(
+					webhookEndpointCreateRequestSchema.parse({
+						url: `https://hooks.example.com/${dialect}/${seq}`,
+						enabled_events: [EventsEnum.INVOICE_PAID],
+						api_version: DEFAULT_VERSION,
+					}),
+				),
 			);
 			const event = await internal.createEvent({
 				type: EventsEnum.INVOICE_PAID,
@@ -498,11 +501,13 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			const customer = await seedCustomer(internal);
 			seq += 1;
 			await internal.createWebhookEndpoint(
-				webhookEndpointCreateRequestSchema.parse({
-					url: `https://hooks.example.com/linked/${dialect}/${seq}`,
-					enabled_events: [EventsEnum.PAYMENT_RECEIPT_LINKED],
-					api_version: DEFAULT_VERSION,
-				}),
+				withEndpointSecret(
+					webhookEndpointCreateRequestSchema.parse({
+						url: `https://hooks.example.com/linked/${dialect}/${seq}`,
+						enabled_events: [EventsEnum.PAYMENT_RECEIPT_LINKED],
+						api_version: DEFAULT_VERSION,
+					}),
+				),
 			);
 			const receiptFor = (transactionId: string) =>
 				internal.createPaymentReceipt({

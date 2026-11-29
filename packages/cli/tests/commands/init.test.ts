@@ -141,7 +141,7 @@ describe("init", () => {
 		expect(result.code).toBe(0);
 
 		const env = await read(".env");
-		expect(env).toMatch(/^SENLY_WEBHOOK_SECRET=[0-9a-f]{64}$/m);
+		expect(env).toMatch(/^SENLY_SECRET=[0-9a-f]{64}$/m);
 		expect(env).toMatch(/^DATABASE_URL=$/m);
 		expect(env).toMatch(/^REDIS_URL=redis:\/\/localhost:6379$/m);
 		expect(env).toMatch(/^# DARAJA_CONSUMER_KEY=$/m);
@@ -166,7 +166,7 @@ describe("init", () => {
 		await nextApp();
 		await put(
 			".env",
-			"DATABASE_URL=postgres://me@db:5432/shop\nSENLY_WEBHOOK_SECRET=keep-me\n",
+			"DATABASE_URL=postgres://me@db:5432/shop\nSENLY_SECRET=keep-me\n",
 		);
 
 		expect((await run("--yes", "--no-install")).code).toBe(0);
@@ -174,11 +174,11 @@ describe("init", () => {
 		const env = await read(".env");
 		expect(
 			env.startsWith(
-				"DATABASE_URL=postgres://me@db:5432/shop\nSENLY_WEBHOOK_SECRET=keep-me\n",
+				"DATABASE_URL=postgres://me@db:5432/shop\nSENLY_SECRET=keep-me\n",
 			),
 		).toBe(true);
 		expect(env.match(/^DATABASE_URL=/gm)).toHaveLength(1);
-		expect(env.match(/^SENLY_WEBHOOK_SECRET=/gm)).toHaveLength(1);
+		expect(env.match(/^SENLY_SECRET=/gm)).toHaveLength(1);
 		expect(env).toContain("REDIS_URL=");
 	});
 
@@ -447,13 +447,13 @@ describe("init", () => {
 			await run("--yes", "--no-install", "--json", "--tunnel"),
 		);
 
-		const secret = /^SENLY_WEBHOOK_SECRET=(.+)$/m.exec(await read(".env"))?.[1];
+		const secret = /^SENLY_SECRET=(.+)$/m.exec(await read(".env"))?.[1];
 		expect(secret).toMatch(/^[0-9a-f]{64}$/);
 		for (const text of [human, json]) {
 			expect(text).not.toContain(secret);
 			expect(text).not.toContain("sk_live_abc123");
 		}
-		expect(human).toContain("SENLY_WEBHOOK_SECRET");
+		expect(human).toContain("SENLY_SECRET");
 	});
 
 	it("prints the install command when --no-install skips it", async () => {
@@ -1061,7 +1061,7 @@ describe("init", () => {
 			expect(JSON.parse(await read("shop/package.json"))).toMatchObject({
 				name: "shop",
 			});
-			expect(await read("shop/.env")).toMatch(/^SENLY_WEBHOOK_SECRET=/m);
+			expect(await read("shop/.env")).toMatch(/^SENLY_SECRET=/m);
 			expect(await snapshot()).not.toHaveProperty(".env");
 		});
 
@@ -1261,7 +1261,7 @@ describe("init", () => {
 				expect(agents.startsWith("# Team notes\n\nUse tabs.\n")).toBe(true);
 				expect(agents.match(/^## Secrets \(Senly\)$/gm)).toHaveLength(1);
 				const example = await read(".env.example");
-				expect(example).toMatch(/^SENLY_WEBHOOK_SECRET=$/m);
+				expect(example).toMatch(/^SENLY_SECRET=$/m);
 				expect(example).toMatch(/^# DARAJA_CONSUMER_KEY=$/m);
 				expect(example).not.toMatch(/=\S/);
 				const first = await snapshot();

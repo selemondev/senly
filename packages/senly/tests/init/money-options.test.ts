@@ -20,7 +20,7 @@ const baseOptions = (): SenlyOptions =>
 describe("per-currency money options validation", () => {
 	beforeEach(() => {
 		vi.stubEnv(
-			"SENLY_WEBHOOK_SECRET",
+			"SENLY_SECRET",
 			"whsec_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
 		);
 	});

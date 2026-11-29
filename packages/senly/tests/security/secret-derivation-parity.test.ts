@@ -80,6 +80,11 @@ const PURPOSES: readonly {
 		salt: "senly:instance-key:v1",
 		info: "senly:payer-identifier",
 	},
+	{
+		purpose: "cli-webhook-signing",
+		salt: "senly:instance-key:v1",
+		info: "senly:cli-webhook-signing",
+	},
 ];
 
 const stubAdapter = (): DBAdapter<SenlyOptions> =>
@@ -88,16 +93,16 @@ const stubAdapter = (): DBAdapter<SenlyOptions> =>
 		findMany: async () => [],
 	});
 
-describe("SENLY_WEBHOOK_SECRET key derivation parity", () => {
+describe("SENLY_SECRET key derivation parity", () => {
 	beforeEach(() => {
-		vi.stubEnv("SENLY_WEBHOOK_SECRET", SECRET);
+		vi.stubEnv("SENLY_SECRET", SECRET);
 	});
 
 	afterEach(() => {
 		vi.unstubAllEnvs();
 	});
 
-	it("derives byte-for-byte identical keys across every purpose with only SENLY_WEBHOOK_SECRET set", async () => {
+	it("derives byte-for-byte identical keys across every purpose with only SENLY_SECRET set", async () => {
 		const ctx = await createPaymentContext(
 			stubAdapter(),
 			partialFake<SenlyOptions>({
@@ -165,21 +170,6 @@ describe("SENLY_WEBHOOK_SECRET key derivation parity", () => {
 			),
 		).toEqual({
 			secrets: ["whsec_endpoint_secret_payload"],
-			previousUnreadable: false,
-		});
-
-		expect(
-			signingSecrets(
-				{
-					secret_sealed: null,
-					previous_secret_sealed: null,
-					previous_secret_expires_at: null,
-				},
-				ctx.secret,
-				now,
-			),
-		).toEqual({
-			secrets: [SECRET],
 			previousUnreadable: false,
 		});
 	});

@@ -13,6 +13,7 @@ import { runWithTransaction } from "@/core/context";
 import { stripPrefix } from "@/core/db/utils";
 import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -118,11 +119,13 @@ describe.skipIf(skip !== null)(
 		test("object_type is customer and a THIN endpoint delivery carries object_id", async () => {
 			const customer = await seedCustomer();
 			const thin = await kit.internalAdapter.createWebhookEndpoint(
-				webhookEndpointCreateRequestSchema.parse({
-					url: `https://hooks.example.com/state/thin/${seq}`,
-					enabled_events: [EventsEnum.CUSTOMER_STATE_CHANGED],
-					api_version: DEFAULT_VERSION,
-				}),
+				withEndpointSecret(
+					webhookEndpointCreateRequestSchema.parse({
+						url: `https://hooks.example.com/state/thin/${seq}`,
+						enabled_events: [EventsEnum.CUSTOMER_STATE_CHANGED],
+						api_version: DEFAULT_VERSION,
+					}),
+				),
 			);
 			await kit.pool.query(
 				"update webhook_endpoints set event_shape = 'thin' where id = $1",

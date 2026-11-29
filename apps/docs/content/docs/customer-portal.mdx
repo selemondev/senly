@@ -10,7 +10,7 @@ A benefit portal link opens one customer's benefits: files to download, license 
 Each link is `https://<app origin>/benefits/<token>` and belongs to one benefit portal session. The "Your benefits are ready" email carries a new link, valid for 30 days, after a purchase grants a new benefit to a customer with an email address.
 
 - A link answers `401 BENEFIT_PORTAL_SESSION_EXPIRED` after its session expires or is revoked.
-- Changing `SENLY_WEBHOOK_SECRET` stops every link.
+- Changing `SENLY_SECRET` stops every link.
 - Links issued before sessions existed answer `404 BENEFIT_PORTAL_NOT_FOUND`; `POST /benefits/portal/sessions` issues a replacement.
 - The app renders the page at `/benefits/:token` from the two portal routes below.
 

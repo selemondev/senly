@@ -98,7 +98,7 @@ export const makeProject = async (
 		`export const billing = { $schema: {}, options: ${JSON.stringify(billingOptions)} };\n`,
 	);
 	if (secret !== undefined) {
-		await writeFile(join(dir, ".env"), `SENLY_WEBHOOK_SECRET=${secret}\n`);
+		await writeFile(join(dir, ".env"), `SENLY_SECRET=${secret}\n`);
 	}
 	return {
 		dir,

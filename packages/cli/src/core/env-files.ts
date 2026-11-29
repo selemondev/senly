@@ -190,7 +190,7 @@ const firstLine = (entries: readonly EnvLine[]): number | null =>
 
 const secretNames = (): ReadonlySet<string> =>
 	new Set([
-		"SENLY_WEBHOOK_SECRET",
+		"SENLY_SECRET",
 		...describeProviders().flatMap((provider) =>
 			provider.variables
 				.filter((variable) => variable.secret)
@@ -200,7 +200,7 @@ const secretNames = (): ReadonlySet<string> =>
 
 const catalogNames = (): ReadonlySet<string> =>
 	new Set([
-		"SENLY_WEBHOOK_SECRET",
+		"SENLY_SECRET",
 		...describeProviders().flatMap((provider) =>
 			provider.variables.map((variable) => variable.name),
 		),
