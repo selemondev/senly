@@ -58,6 +58,12 @@ const paymentsApp = (opts: {
 	onCreateIntent?: (response: ServerResponse) => void;
 }): Promise<DevApp> => {
 	let intentCurrency = INTENT.currency;
+	const listedTypes = new Set<string>();
+	const eventsOf = (type: string, event: JsonValue) => {
+		const data: JsonValue[] = listedTypes.has(type) ? [event] : [];
+		listedTypes.add(type);
+		return { data };
+	};
 	return startDevApp((request: RecordedRequest, response) => {
 		const route = `${request.method} ${request.path}`;
 		if (route === "GET /api/billing/tunnel/status")
@@ -103,20 +109,32 @@ const paymentsApp = (opts: {
 				currency: intentCurrency,
 				status: "processing",
 			});
-		if (route === "GET /api/billing/events?limit=1")
+		if (route === "GET /api/billing/events?type=invoice.paid&limit=1")
 			return json(response, 200, { data: [] });
 		if (route === "GET /api/billing/events?type=customer.created&limit=1")
-			return json(response, 200, {
-				data: [{ id: "evt_77", object_type: "customer", object_id: "cus_new" }],
-			});
+			return json(
+				response,
+				200,
+				eventsOf("customer.created", {
+					id: "evt_77",
+					object_type: "customer",
+					object_id: "cus_new",
+				}),
+			);
 		if (route === "POST /api/billing/products")
 			return json(response, 201, { id: "prod_new" });
 		if (route === "POST /api/billing/prices")
 			return json(response, 201, { id: "price_new" });
 		if (route === "GET /api/billing/events?type=price.created&limit=1")
-			return json(response, 200, {
-				data: [{ id: "evt_78", object_type: "price", object_id: "price_new" }],
-			});
+			return json(
+				response,
+				200,
+				eventsOf("price.created", {
+					id: "evt_78",
+					object_type: "price",
+					object_id: "price_new",
+				}),
+			);
 		json(response, 404, { error: { code: "NOT_FOUND", message: route } });
 	});
 };
@@ -239,6 +257,24 @@ describe("trigger", () => {
 			data: {},
 		});
 		expect(document.agent).toEqual(CLI_ERROR_AGENT.missing_phone);
+	});
+
+	it("refuses invoice.paid without --phone before it creates any record", async () => {
+		app = await paymentsApp({});
+
+		const result = await run("invoice.paid", "--url", app.url, "--json");
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(errorDocument(result.stderr)).toMatchObject({
+			reason: "missing_phone",
+			next: [
+				{ command: "npx @senly/cli trigger invoice.paid --phone 07XXXXXXXX" },
+			],
+		});
+		expect(routes(app).filter((route) => !route.startsWith("GET "))).toEqual(
+			[],
+		);
 	});
 
 	it.each(["12345", "0712-345-678"])(
@@ -575,7 +611,7 @@ describe("trigger", () => {
 		expect(result.stdout).toBe("evt_77\n");
 		expect(result.stderr).toContain("Triggered");
 		expect(routes(app)).toEqual([
-			"GET /api/billing/events?limit=1",
+			"GET /api/billing/events?type=customer.created&limit=1",
 			"POST /api/billing/customers",
 			"GET /api/billing/events?type=customer.created&limit=1",
 		]);
