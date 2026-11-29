@@ -40,7 +40,12 @@ export const migrateDatabase = (): void => {
 			"bun",
 			"--json",
 		],
-		{ cwd: FIXTURE_DIR, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+		{
+			cwd: FIXTURE_DIR,
+			env: { ...process.env, NODE_ENV: "development" },
+			encoding: "utf8",
+			maxBuffer: 64 * 1024 * 1024,
+		},
 	);
 	if (result.error !== undefined) throw result.error;
 	process.stderr.write(result.stderr);
