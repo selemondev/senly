@@ -5,8 +5,7 @@ Senly Studio can be developed and verified against real SQL: real Postgres
 enums, real foreign keys, real `information_schema`.
 
 It runs two containers (`postgres:16-alpine`, `redis:7-alpine`) on deliberately
-non-default host ports, applies the generated Senly DDL
-(`packages/senly/tests/support/schema.pg.sql`, 71 tables), and seeds
+non-default host ports, builds the Senly schema with `senly migrate`, and seeds
 deterministic fixture rows.
 
 ## Run it
@@ -15,7 +14,7 @@ From this directory:
 
 ```bash
 bun run up     # start postgres on 127.0.0.1:55432 and redis on 127.0.0.1:56379
-bun run seed   # apply the DDL (once) and insert fixture rows
+bun run seed   # run senly migrate, then insert fixture rows
 bun run demo   # serve /demo/checkout and /api/billing/* on http://127.0.0.1:3000
 ```
 
@@ -29,10 +28,10 @@ when this server has `SENLY_WALLETCONNECT_PROJECT_ID`. `SENLY_CHECKOUT_FIXTURE_U
 moves the link to another Checkout host.
 
 `src/wallet-e2e.ts` runs this server for the Checkout wallet e2e: it creates its own
-database `senly_wallet_e2e_<pid>` and Redis database 11, starts anvil on the local EVM
-chain with test USDC, and serves the checkout fixture on port 4311. It drops the database
-and stops anvil when it exits. Run it with `bun run up` first, then from
-`apps/checkout-fixture`: `npx e2e run --config e2e.server.config.ts`.
+database `senly_wallet_e2e_<pid>` and runs `senly migrate` on it, uses Redis database 11,
+starts anvil on the local EVM chain with test USDC, and serves the checkout fixture on
+port 4311. It drops the database and stops anvil when it exits. Run it with `bun run up`
+first, then from `apps/checkout-fixture`: `npx e2e run --config e2e.server.config.ts`.
 
 Then, from the **repo root**:
 
@@ -74,9 +73,11 @@ named volume `senly-studio-fixture-pgdata`. To throw the data away:
 bun run down && docker volume rm senly-studio-fixture-pgdata
 ```
 
-`seed` applies the DDL only to an empty database, so an existing volume keeps
-the tables it was created with. After `schema.pg.sql` changes, throw the data
-away as above, then `up` and `seed` again to get the new DDL.
+`seed` runs `senly migrate` (the CLI from `packages/cli/src`, with
+`src/senly.ts` as its config) before it inserts rows, so every `seed` brings an
+existing volume to the current Senly schema. A volume seeded from
+`schema.pg.sql` records only the newest migration step and fails to migrate;
+throw its data away as above, then `up` and `seed` again.
 
 ## Seed data
 

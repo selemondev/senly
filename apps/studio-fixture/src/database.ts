@@ -1,17 +1,15 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { SENLY_SCHEMA_VERSION } from "@senly/core";
 import { Pool, type QueryResultRow } from "pg";
 
 import { POSTGRES_URL } from "./containers";
 
-const SCHEMA_SQL_PATH = fileURLToPath(
-	new URL(
-		"../../../packages/senly/tests/support/schema.pg.sql",
-		import.meta.url,
-	),
+const CLI_PATH = fileURLToPath(
+	new URL("../../../packages/cli/src/cli.ts", import.meta.url),
 );
+const CONFIG_PATH = fileURLToPath(new URL("./senly.ts", import.meta.url));
+const FIXTURE_DIR = fileURLToPath(new URL("..", import.meta.url));
 
 export const pool = new Pool({
 	connectionString: process.env.DATABASE_URL ?? POSTGRES_URL,
@@ -25,29 +23,36 @@ export interface Queryable {
 	): Promise<{ rows: Row[] }>;
 }
 
-const recordSchemaVersion = async (client: Queryable): Promise<void> => {
-	if (SENLY_SCHEMA_VERSION === null) return;
-	await client.query(
-		"create table if not exists senly_migrations (id varchar(64) primary key, applied_at timestamp(6) with time zone not null default now())",
-	);
-	await client.query(
-		"insert into senly_migrations (id) values ($1) on conflict (id) do nothing",
-		[SENLY_SCHEMA_VERSION],
-	);
-};
+interface MigrateReport {
+	migration: { applied: number; steps: string[] };
+	outcome: "applied" | "unchanged";
+}
 
-export const applySchema = async (
-	client: Queryable = pool,
-): Promise<boolean> => {
-	const probe = await client.query<{ applied: boolean }>(
-		`select exists (
-			select 1 from information_schema.tables
-			where table_schema = 'public' and table_name = 'customers'
-		) as applied`,
+export const migrateDatabase = (): void => {
+	const result = spawnSync(
+		process.execPath,
+		[
+			CLI_PATH,
+			"migrate",
+			"--config",
+			CONFIG_PATH,
+			"--runtime",
+			"bun",
+			"--json",
+		],
+		{ cwd: FIXTURE_DIR, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
 	);
-	if (probe.rows[0]?.applied !== true) {
-		await client.query(readFileSync(SCHEMA_SQL_PATH, "utf8"));
+	if (result.error !== undefined) throw result.error;
+	process.stderr.write(result.stderr);
+	if (result.status !== 0) {
+		throw new Error(
+			`senly migrate exited with ${result.status ?? result.signal}`,
+		);
 	}
-	await recordSchemaVersion(client);
-	return probe.rows[0]?.applied !== true;
+	const report: MigrateReport = JSON.parse(result.stdout);
+	console.log(
+		report.outcome === "unchanged"
+			? "senly migrate: database is up to date"
+			: `senly migrate: applied ${report.migration.applied} changes, ran ${report.migration.steps.length} steps`,
+	);
 };
