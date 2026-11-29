@@ -132,7 +132,9 @@ export const inspectBilling = async (input: {
 		framework === "next"
 			? (await exists(join(cwd, "src/app"), "dir")) ||
 				(project.srcDir && !(await exists(join(cwd, "app"), "dir")))
-			: project.srcDir;
+			: framework === "nuxt"
+				? await exists(join(cwd, "app"), "dir")
+				: project.srcDir;
 	const ctx: TemplateContext = {
 		srcDir,
 		basePath: input.basePath,
@@ -191,6 +193,7 @@ const planFile = (
 					status: before === after ? "unchanged" : "update",
 					manual: file.manual,
 				};
+	if (before === null && file.patchOnly) return planned(null);
 	if (before === null) {
 		return {
 			path: file.path,

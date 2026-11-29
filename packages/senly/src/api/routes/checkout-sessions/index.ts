@@ -1486,6 +1486,7 @@ export const retrieveCheckoutSessionPaymentOptionsByPublicToken = (
 							amount_tax: totals.tax,
 							amount_total: totals.total,
 							line_items: totals.lines.map((line) => ({
+								price_id: line.price_id,
 								description: line.description,
 								quantity: line.quantity,
 								unit_amount: line.unit_amount,

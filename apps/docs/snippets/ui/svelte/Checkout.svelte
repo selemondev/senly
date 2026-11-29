@@ -14,12 +14,5 @@
 <Checkout
 	{client}
 	merchant={{ name: "Acme" }}
-	product={{ name: "Acme Pro" }}
-	mode="subscription"
-	price={2500}
-	priceNote="per month"
-	total={2500}
-	format={{ style: "currency", currency: "KES", maximumFractionDigits: 0 }}
-	locales="en-KE"
 	onContinue={() => window.location.assign("/dashboard")}
 />

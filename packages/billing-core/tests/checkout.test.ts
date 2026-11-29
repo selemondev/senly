@@ -6,6 +6,7 @@ import {
 	checkoutDiscountRowIndex,
 	checkoutPayment,
 	checkoutPayPhase,
+	checkoutOrderView,
 	checkoutTermsText,
 	defaultCheckoutPaymentMethods,
 	hasCheckoutFieldErrors,
@@ -193,6 +194,86 @@ describe("checkoutTermsText", () => {
 
 	it("has no default terms for one-off payments", () => {
 		expect(checkoutTermsText("payment", "Acme")).toBeNull();
+	});
+
+	it("names no merchant when none is given", () => {
+		expect(checkoutTermsText("subscription", undefined)).toContain(
+			"you authorize the merchant to charge you",
+		);
+	});
+});
+
+describe("checkoutOrderView", () => {
+	const totals = {
+		currency: "KES",
+		subtotal: 250_000,
+		discount: 0,
+		tax: 0,
+		total: 250_000,
+		lineItems: [
+			{
+				priceId: "price_pro",
+				description: "Acme Pro",
+				quantity: 1,
+				unitAmount: 250_000,
+				amount: 250_000,
+			},
+		],
+	};
+
+	it("uses the host's props without a client", () => {
+		expect(checkoutOrderView(false, undefined, totals)).toEqual({
+			status: "props",
+		});
+	});
+
+	it("loads until the server sends totals", () => {
+		expect(checkoutOrderView(true, undefined, null)).toEqual({
+			status: "loading",
+		});
+		expect(checkoutOrderView(true, "loading", null)).toEqual({
+			status: "loading",
+		});
+	});
+
+	it("fails when the options load ends without totals", () => {
+		expect(checkoutOrderView(true, "error", null)).toEqual({
+			status: "failed",
+		});
+		expect(checkoutOrderView(true, "ready", null)).toEqual({
+			status: "failed",
+		});
+	});
+
+	it("shows the server's amounts, titled by its one line item", () => {
+		const view = checkoutOrderView(true, "ready", totals);
+		expect(view.status === "server" && view.display).toMatchObject({
+			price: 2500,
+			total: 2500,
+			title: "Acme Pro",
+			items: [{ name: "Acme Pro", quantity: 1, amount: 2500 }],
+		});
+	});
+
+	it("titles several line items as the order summary", () => {
+		const second = { ...totals.lineItems[0]!, priceId: "price_seat" };
+		const view = checkoutOrderView(true, "ready", {
+			...totals,
+			lineItems: [...totals.lineItems, second],
+		});
+		expect(view.status === "server" && view.display.title).toBe(
+			CHECKOUT_DEFAULTS.orderTitle,
+		);
+	});
+
+	it("adds host images by price id without touching amounts", () => {
+		const view = checkoutOrderView(true, "ready", totals, {
+			price_pro: "pro.png",
+			price_other: "other.png",
+		});
+		expect(view.status === "server" && view.display.items).toEqual([
+			{ name: "Acme Pro", quantity: 1, amount: 2500, image: "pro.png" },
+		]);
 	});
 });
 

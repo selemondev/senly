@@ -1,6 +1,7 @@
 import { currencyExponent, KENYAN_PHONE_MESSAGE } from "@senly/shared";
 
 import type { CheckoutSessionTotals } from "./checkout-client";
+import type { CheckoutOptionsStatus } from "./checkout-client-store";
 import type { AnimatedNumberFormat } from "./format";
 import {
 	maskPhone,
@@ -41,7 +42,7 @@ export type CheckoutSummaryRow<Node = string> = {
 
 export type CheckoutDiscount<Node = string> = {
 	code: string;
-	amount: Node | number;
+	amount?: Node | number;
 	label?: Node;
 };
 
@@ -156,6 +157,10 @@ export const CHECKOUT_DEFAULTS = {
 	stablecoinLabel: "Stablecoins",
 	paymentUnavailableMessage: "Payment is not available right now.",
 	paymentMethodsLoadingMessage: "Loading payment methods.",
+	totalsLoadingMessage: "Loading the order total.",
+	totalsUnavailableMessage: "The order total is not available right now.",
+	orderTitle: "Order summary",
+	unnamedMerchant: "the merchant",
 	currencySwitchFailedMessage: "The payment method could not be changed.",
 	channelLabel: "Pay with",
 	promptChannelLabel: "Phone prompt",
@@ -312,10 +317,10 @@ export function checkoutApproveText(phone: string): string {
 /** Subscriptions carry a recurring-charge mandate; one-off payments have no default terms. */
 export function checkoutTermsText(
 	mode: CheckoutMode,
-	merchantName: string,
+	merchantName: string | undefined,
 ): string | null {
 	return mode === "subscription"
-		? `By subscribing, you authorize ${merchantName} to charge you according to their terms until you cancel.`
+		? `By subscribing, you authorize ${merchantName ?? CHECKOUT_DEFAULTS.unnamedMerchant} to charge you according to their terms until you cancel.`
 		: null;
 }
 
@@ -362,26 +367,35 @@ export function formatCheckoutAmount(amount: number, currency: string): string {
 	).format(checkoutMajorAmount(amount, currency));
 }
 
-export type CheckoutTotalsDisplay = {
+export type CheckoutTotalsDisplay<Node = string> = {
 	format: AnimatedNumberFormat;
 	price: number;
 	total: number;
-	items: CheckoutLineItem<string>[];
+	items: CheckoutLineItem<Node | string>[];
 	summary: CheckoutSummaryRow<string>[];
+	title: string;
 };
 
-/** Derives server-authoritative order display values from a client totals snapshot. */
-export function checkoutTotalsDisplay(
+export type CheckoutLineItemImages<Node> = Readonly<Record<string, Node>>;
+
+/** Derives server-authoritative order display values from a client totals snapshot; `images` only adds pictures keyed by price id. */
+export function checkoutTotalsDisplay<Node = string>(
 	totals: CheckoutSessionTotals,
-): CheckoutTotalsDisplay {
+	images?: CheckoutLineItemImages<Node>,
+): CheckoutTotalsDisplay<Node> {
 	const { currency } = totals;
 	const major = (minor: number) => checkoutMajorAmount(minor, currency);
-	const items: CheckoutLineItem<string>[] = (totals.lineItems ?? []).map(
-		(line) => ({
-			name: line.description,
-			quantity: line.quantity,
-			amount: major(line.amount),
-		}),
+	const items: CheckoutLineItem<Node | string>[] = (totals.lineItems ?? []).map(
+		(line) => {
+			const image = line.priceId ? images?.[line.priceId] : undefined;
+			const item: CheckoutLineItem<Node | string> = {
+				name: line.description,
+				quantity: line.quantity,
+				amount: major(line.amount),
+			};
+			if (image !== undefined) item.image = image;
+			return item;
+		},
 	);
 	const summary: CheckoutSummaryRow<string>[] = [
 		{ label: "Subtotal", value: major(totals.subtotal) },
@@ -403,7 +417,33 @@ export function checkoutTotalsDisplay(
 		total,
 		items,
 		summary,
+		title:
+			totals.lineItems?.length === 1 && totals.lineItems[0]
+				? totals.lineItems[0].description
+				: CHECKOUT_DEFAULTS.orderTitle,
 	};
+}
+
+export type CheckoutOrderView<Node = string> =
+	| { status: "props" }
+	| { status: "loading" }
+	| { status: "failed" }
+	| { status: "server"; display: CheckoutTotalsDisplay<Node> };
+
+/** Picks Checkout's order values: the host's props without a client, otherwise only the totals the server sent. */
+export function checkoutOrderView<Node = string>(
+	hasClient: boolean,
+	optionsStatus: CheckoutOptionsStatus | undefined,
+	totals: CheckoutSessionTotals | null | undefined,
+	images?: CheckoutLineItemImages<Node>,
+): CheckoutOrderView<Node> {
+	if (!hasClient) return { status: "props" };
+	if (totals) {
+		return { status: "server", display: checkoutTotalsDisplay(totals, images) };
+	}
+	return optionsStatus === undefined || optionsStatus === "loading"
+		? { status: "loading" }
+		: { status: "failed" };
 }
 
 /** True when keyboard focus is on nothing, on `<body>`, or inside `form`, so the receipt heading should take it. */
