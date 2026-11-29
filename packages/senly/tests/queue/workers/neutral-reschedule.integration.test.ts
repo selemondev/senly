@@ -296,7 +296,7 @@ describe.skipIf(skipRedis !== null)(
 				status: "DETECTED",
 				payment_intent_id: null,
 				matched_invoice_id: null,
-				raw_payload: { verification: { status: "pending" } },
+				raw: { verification: { status: "pending" } },
 			};
 			// SAFETY: minimal receipt double for neutral worker test.
 			receipts.set("rcpt_resched_1", partialReceipt as PaymentReceiptRecord);
@@ -363,7 +363,7 @@ describe.skipIf(skipRedis !== null)(
 						status: data.payment_intent_id ? "SETTLED" : "DETECTED",
 						payment_intent_id: data.payment_intent_id ?? null,
 						matched_invoice_id: null,
-						raw_payload: data.raw_payload,
+						raw: data.raw,
 					};
 					// SAFETY: test double creates receipt record with required fields.
 					const record = next as PaymentReceiptRecord;
@@ -375,10 +375,7 @@ describe.skipIf(skipRedis !== null)(
 					if (!row) throw new Error(`Missing receipt ${id}`);
 					const updated: PaymentReceiptRecord = {
 						...row,
-						raw_payload:
-							data.raw_payload !== undefined
-								? data.raw_payload
-								: row.raw_payload,
+						raw: data.raw !== undefined ? data.raw : row.raw,
 						payment_intent_id:
 							data.payment_intent_id !== undefined
 								? data.payment_intent_id

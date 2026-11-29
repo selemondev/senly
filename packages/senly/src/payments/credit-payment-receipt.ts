@@ -19,6 +19,7 @@ import {
 	lockCustomer,
 	lockInvoiceForBalance,
 } from "@/core/customer-balance";
+import type { UnknownRecord } from "@/core/db/adapters/internal/adapter-types";
 import { latestAttemptsOf } from "@/core/db/adapters/internal/payment-attempts";
 import {
 	attemptProviderMetadata,
@@ -106,11 +107,9 @@ type ReceiptFields = Pick<
 	asset_id?: string;
 	asset_amount?: string;
 	review_reason?: string | null;
-	raw?: unknown;
-	raw_payload: unknown;
+	raw: unknown;
 	created_at: number | Date;
 	occurred_at?: number | Date;
-	provider_recorded_at?: number | Date;
 	settled_at?: number | Date | null;
 };
 
@@ -152,14 +151,14 @@ export const findStkPaymentIntentForReceipt = async (
 		| "amount"
 		| "normalized_payer_phone_number"
 		| "payer_is_masked"
-	> & { provider_recorded_at: Date | number },
+	> & { occurred_at: Date | number },
 	statuses: ReadonlyArray<PaymentIntentStatus> = STK_RECEIPT_STATUSES,
 	phoneMatch: "strict" | "lenient" = "strict",
 ): Promise<string | null> => {
 	const recordedAtMs =
-		typeof receipt.provider_recorded_at === "number"
-			? receipt.provider_recorded_at * 1000
-			: receipt.provider_recorded_at.getTime();
+		receipt.occurred_at instanceof Date
+			? receipt.occurred_at.getTime()
+			: receipt.occurred_at * 1000;
 	const lookbackFrom = new Date(recordedAtMs - STK_RECEIPT_LOOKBACK_MS);
 	const { findMany } = getAdapterOperations(adapter);
 	const matches: string[] = [];
@@ -315,7 +314,7 @@ export const findStkPaymentIntentForReceipt = async (
 export const paymentReceiptStatus = (
 	receipt: Pick<
 		ReceiptFields,
-		"matched_invoice_id" | "payment_intent_id" | "raw_payload" | "status"
+		"matched_invoice_id" | "payment_intent_id" | "raw" | "status"
 	>,
 	links: Pick<ReceiptLinks, "fundsBalance">,
 ): PaymentReceiptStatus => {
@@ -365,20 +364,13 @@ export const toPaymentReceiptResponse = (
 		payerDisplayOf(receipt) ??
 		(displayPhone ? { type: "phone" as const, display: displayPhone } : null);
 	const createdAt = toUnixSeconds(receipt.created_at) ?? 0;
-	const occurredAt =
-		toUnixSeconds(receipt.occurred_at) ??
-		toUnixSeconds(receipt.provider_recorded_at) ??
-		createdAt;
+	const occurredAt = toUnixSeconds(receipt.occurred_at) ?? createdAt;
 	const settledAt = toUnixSeconds(receipt.settled_at);
 	const screening = extractReceiptScreening({
 		review_reason: receipt.review_reason ?? null,
-		raw_payload: receipt.raw_payload,
-		raw: receipt.raw ?? null,
+		raw: receipt.raw,
 	});
-	const resolution = extractReceiptResolution({
-		raw_payload: receipt.raw_payload,
-		raw: receipt.raw ?? null,
-	});
+	const resolution = extractReceiptResolution(receipt);
 	const response: PaymentReceiptResponse = {
 		id: addPrefix("payment_receipts", receipt.id),
 		object: "payment_receipt",
@@ -812,9 +804,8 @@ export const creditPaymentReceipt = async (
 				);
 			}
 
-			// SAFETY: payment_receipts.raw_payload is a JSON object column written only by buildC2BReceiptInput.
-			const rawPayload = row.raw_payload as Record<string, unknown>;
-			if (isConflictingC2BReceipt({ raw_payload: rawPayload })) {
+			// SAFETY: payment_receipts.raw is a JSON object column written only by buildC2BReceiptInput.
+			if (isConflictingC2BReceipt({ raw: row.raw as UnknownRecord })) {
 				throw new ApiError(
 					`Payment receipt ${publicReceiptId} has conflicting confirmations from Safaricom`,
 					"PAYMENT_RECEIPT_CONFLICTING",
@@ -848,7 +839,7 @@ export const creditPaymentReceipt = async (
 						amount: row.amount,
 						normalized_payer_phone_number: row.normalized_payer_phone_number,
 						payer_is_masked: row.payer_is_masked,
-						provider_recorded_at: row.provider_recorded_at,
+						occurred_at: row.occurred_at,
 					},
 					undefined,
 					"lenient",
@@ -935,7 +926,7 @@ export const creditPaymentReceipt = async (
 					BALANCE_FUNDING_SUCCEEDABLE_STATUSES,
 					{
 						status: PaymentIntentStatus.SUCCEEDED,
-						completed_at: row.provider_recorded_at,
+						completed_at: row.occurred_at,
 					},
 				);
 			if (!transitioned) {
@@ -950,7 +941,7 @@ export const creditPaymentReceipt = async (
 				publicReceiptId,
 				{
 					provider: row.provider || undefined,
-					account: row.receiver_account_id || undefined,
+					account: row.account || undefined,
 					paid: receiptPaidAsset(
 						writer.paymentRegistry,
 						row,
@@ -1001,7 +992,7 @@ export const creditPaymentReceipt = async (
 						row.provider,
 						paymentIntent.currency,
 					),
-					effectiveAt: row.occurred_at ?? row.provider_recorded_at,
+					effectiveAt: row.occurred_at,
 					postedAt: settledAt,
 					description: `Paybill payment ${receiptNumber}`,
 				},

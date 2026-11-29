@@ -209,7 +209,7 @@ export const bookStkDuplicateCharge = async (
 			isClaimableReceipt({
 				payment_intent_id: lockedRow.payment_intent_id,
 				matched_invoice_id: lockedRow.matched_invoice_id,
-				raw_payload: lockedRow.raw_payload,
+				raw: lockedRow.raw,
 			})
 		) {
 			if (lockedRow.currency !== paid.currency) {
@@ -295,15 +295,15 @@ export const bookStkDuplicateCharge = async (
 					amount: clearingAmount,
 					currency: transitioned.currency,
 					provider_transaction_time: formatCompactUtcTimestamp(settledAt),
-					provider_recorded_at: Math.floor(settledAt.getTime() / 1000),
-					receiver_account_id: prompt.account ?? "",
+					occurred_at: Math.floor(settledAt.getTime() / 1000),
+					account: prompt.account ?? "",
 					payer_phone_number:
 						phoneNumberOfPayer(prompt) ?? paidState.phone_number,
 					normalized_payer_phone_number:
 						phoneNumberOfPayer(prompt) ?? paidState.phone_number,
 					payer_is_masked: false,
 					payment_intent_id: transitioned.id,
-					raw_payload: {
+					raw: {
 						checkout_request_id: charge.checkoutRequestId,
 						provider_receipt_number: charge.receiptNumber,
 					},
@@ -341,10 +341,7 @@ export const bookStkDuplicateCharge = async (
 			writer,
 		);
 	const receiptTime =
-		charge.receipt?.occurred_at ??
-		charge.receipt?.provider_recorded_at ??
-		recordedReceipt?.occurred_at ??
-		null;
+		charge.receipt?.occurred_at ?? recordedReceipt?.occurred_at ?? null;
 	const creditInput: CreditBalanceInput = {
 		customerId: paid.customer_id,
 		type: "PAYMENT_RECEIPT",

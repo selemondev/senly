@@ -372,15 +372,15 @@ const ensureDetectedReceipt = async (
 		amount: input.amount,
 		currency: spec.currency,
 		provider_transaction_time: toTransactionTime(input.transactionTime, now()),
-		provider_recorded_at: input.recordedAtSeconds,
-		receiver_account_id: input.receiverAccountId || "default",
+		occurred_at: input.recordedAtSeconds,
+		account: input.receiverAccountId || "default",
 		payer_phone_number: input.payerPhoneNumber ?? "",
 		normalized_payer_phone_number: input.payerPhoneNumber ?? undefined,
 		payer_is_masked: false,
 		payer_first_name: input.payerFirstName ?? undefined,
 		payer_middle_name: input.payerMiddleName ?? undefined,
 		payer_last_name: input.payerLastName ?? undefined,
-		raw_payload: {
+		raw: {
 			verification: {
 				status: "pending",
 				source: "legacy_conversion",

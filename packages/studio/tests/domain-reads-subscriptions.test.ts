@@ -275,7 +275,7 @@ describe.skipIf(skip !== null)(
 				[2_500, "PAYMENT", "COMPLETED"],
 				[1_000, "PAYMENT", "COMPLETED"],
 				[700, "PAYMENT", "PENDING"],
-				[500, "REFUND", "COMPLETED"],
+				[500, "PAYMENT", "REVERSED"],
 			] as const) {
 				await kit.pool.query(
 					`insert into transactions

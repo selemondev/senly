@@ -33,7 +33,7 @@ const emptyAttempt = (dialect: SqlDialect): string =>
 
 const emptyReceipt = (dialect: SqlDialect): string => {
 	const q = (name: string) => quote(dialect, name);
-	return `${pinnedRow(dialect, "r", `(r.${q("receiver_account_id")} = '' or r.${q("account")} = '')`)} and char_length(p.${q("account")}) <= ${RECEIVER_ACCOUNT_LENGTH}`;
+	return `${pinnedRow(dialect, "r", `r.${q("account")} = ''`)} and char_length(p.${q("account")}) <= ${RECEIVER_ACCOUNT_LENGTH}`;
 };
 
 const count = async (
@@ -67,9 +67,7 @@ const attemptSql = (dialect: SqlDialect): string => {
 const receiptSql = (dialect: SqlDialect): string => {
 	const q = (name: string) => quote(dialect, name);
 	const target = dialect === "postgres" ? "" : "r.";
-	const fill = (column: string) =>
-		`${target}${q(column)} = case when r.${q(column)} = '' then p.${q("account")} else r.${q(column)} end`;
-	const assignments = `${fill("receiver_account_id")}, ${fill("account")}`;
+	const assignments = `${target}${q("account")} = p.${q("account")}`;
 	return dialect === "postgres"
 		? `update ${q(RECEIPTS)} as r set ${assignments} from ${q(PINS)} p where ${emptyReceipt(dialect)}`
 		: `update ${q(RECEIPTS)} r join ${q(PINS)} p on ${emptyReceipt(dialect)} set ${assignments}`;

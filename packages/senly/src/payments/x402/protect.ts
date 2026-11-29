@@ -549,13 +549,13 @@ const recordTransfers = async (
 				.toISOString()
 				.replace(/[-:T.Z]/g, "")
 				.slice(0, 14),
-			provider_recorded_at: Math.floor(transfer.occurredAt.getTime() / 1000),
-			receiver_account_id: transfer.to,
+			occurred_at: Math.floor(transfer.occurredAt.getTime() / 1000),
+			account: transfer.to,
 			payer_phone_number: "",
 			payer_type: "address",
 			payer_identifier: transfer.from,
 			payer_is_masked: false,
-			raw_payload: {
+			raw: {
 				transaction: transfer.transaction,
 				origin: transfer.origin,
 				match_keys: [...transfer.matchKeys],

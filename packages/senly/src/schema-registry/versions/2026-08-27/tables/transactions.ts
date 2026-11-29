@@ -17,7 +17,7 @@ export const transactionSchema = defineTable(
 		amount: column.bigint("amount").notNull(),
 		currency: column.string("currency", { length: 3 }).notNull(),
 		type: column
-			.enum("type", ["PAYMENT", "REFUND"] as const, {
+			.enum("type", ["PAYMENT"] as const, {
 				enumName: "transaction_type",
 			})
 			.default("PAYMENT")

@@ -380,7 +380,7 @@ const createInMemoryHarness = (adapterInstance?: PaymentProviderAdapter) => {
 			) ?? null,
 		createPaymentReceipt: async (data) => {
 			const id = `rcpt_${receipts.size + 1}`;
-			const parsedRaw = verificationSchema.safeParse(data.raw_payload);
+			const parsedRaw = verificationSchema.safeParse(data.raw);
 			const hasVerification =
 				parsedRaw.success && parsedRaw.data.verification !== undefined;
 			const record = makeStoredReceipt({
@@ -395,7 +395,7 @@ const createInMemoryHarness = (adapterInstance?: PaymentProviderAdapter) => {
 				provider_transaction_id: data.provider_transaction_id,
 				payment_reference: data.payment_reference,
 				amount: data.amount,
-				raw_payload: data.raw_payload,
+				raw: data.raw,
 			});
 			receipts.set(id, record);
 			return record;
@@ -405,8 +405,7 @@ const createInMemoryHarness = (adapterInstance?: PaymentProviderAdapter) => {
 			if (!row) throw new Error(`Receipt ${id} not found`);
 			const updated: PaymentReceiptRecord = {
 				...row,
-				raw_payload:
-					data.raw_payload !== undefined ? data.raw_payload : row.raw_payload,
+				raw: data.raw !== undefined ? data.raw : row.raw,
 				payment_intent_id:
 					data.payment_intent_id !== undefined
 						? data.payment_intent_id
@@ -729,7 +728,7 @@ describe("neutral payment job handlers", () => {
 				status: "SETTLED",
 				payment_intent_id: "pi_1",
 				matched_invoice_id: null,
-				raw_payload: {},
+				raw: {},
 			}),
 		);
 		harness.refunds.set(
@@ -923,7 +922,7 @@ describe("neutral payment job handlers", () => {
 				status: "SETTLED",
 				payment_intent_id: "pi_1",
 				matched_invoice_id: null,
-				raw_payload: {},
+				raw: {},
 			}),
 		);
 		harness.refunds.set(
@@ -1048,7 +1047,7 @@ describe("neutral payment job handlers", () => {
 				status: "DETECTED",
 				payment_intent_id: null,
 				matched_invoice_id: null,
-				raw_payload: { verification: { status: "pending" } },
+				raw: { verification: { status: "pending" } },
 			}),
 		);
 
@@ -1069,7 +1068,7 @@ describe("neutral payment job handlers", () => {
 		const savedReceipt = harness.receipts.get("rcpt_1");
 		expect(savedReceipt?.status).toBe("DETECTED");
 		expect(savedReceipt?.payment_intent_id).toBeNull();
-		const parsedRaw = verificationSchema.safeParse(savedReceipt?.raw_payload);
+		const parsedRaw = verificationSchema.safeParse(savedReceipt?.raw);
 		expect(parsedRaw.success).toBe(true);
 		const verification = parsedRaw.success
 			? parsedRaw.data.verification
@@ -1096,7 +1095,7 @@ describe("neutral payment job handlers", () => {
 				status: "DETECTED",
 				payment_intent_id: null,
 				matched_invoice_id: null,
-				raw_payload: {},
+				raw: {},
 			}),
 		);
 		const checkedAt = new Date("2026-11-26T10:00:00.000Z");
@@ -1163,7 +1162,7 @@ describe("neutral payment job handlers", () => {
 				review_reason: "settlement_held",
 				payment_intent_id: null,
 				matched_invoice_id: null,
-				raw_payload: { transaction: `TX_${id}` },
+				raw: { transaction: `TX_${id}` },
 			});
 		harness.receipts.set("rcpt_live", heldReceipt("rcpt_live", "pi_held"));
 		harness.receipts.set("rcpt_orphan", heldReceipt("rcpt_orphan", "nobody"));
@@ -1562,7 +1561,7 @@ describe("neutral payment job handlers", () => {
 				status: "SETTLED",
 				payment_intent_id: "pi_settled_1",
 				matched_invoice_id: null,
-				raw_payload: {},
+				raw: {},
 			}),
 		);
 		harness.refunds.set(

@@ -783,16 +783,14 @@ export type PaymentReceiptRow = {
 	payer_type?: string | null;
 	payer_identifier?: string | null;
 	payer_hash?: string | null;
-	account?: string;
+	account: string;
 	provider_transaction_id: string;
 	payment_reference: string;
 	amount: number;
 	currency: string;
 	provider_transaction_time: string;
-	provider_recorded_at: Date;
-	occurred_at?: Date | null;
+	occurred_at: Date;
 	settled_at?: Date | null;
-	receiver_account_id: string;
 	receiver_reference: string | null;
 	account_balance_snapshot: string | null;
 	external_reference: string | null;
@@ -805,8 +803,7 @@ export type PaymentReceiptRow = {
 	matched_invoice_id: string | null;
 	payment_intent_id: string | null;
 	transaction_record_id: string | null;
-	raw_payload: unknown;
-	raw?: unknown;
+	raw: unknown;
 	settled_amount?: number | null;
 	settled_currency?: string | null;
 	created_at: Date;
@@ -3889,17 +3886,15 @@ const balanceFundingMetadataSchema = z.object({
 
 const receiptVerificationSchema = z.object({ verification: z.unknown() });
 
-const isUnverifiedReceipt = (
-	row: Pick<PaymentReceiptRow, "raw_payload">,
-): boolean => {
-	const parsed = receiptVerificationSchema.safeParse(row.raw_payload);
+const isUnverifiedReceipt = (row: Pick<PaymentReceiptRow, "raw">): boolean => {
+	const parsed = receiptVerificationSchema.safeParse(row.raw);
 	return parsed.success && Boolean(parsed.data.verification);
 };
 
 const receiptMatchOf = (
 	row: Pick<
 		PaymentReceiptRow,
-		"matched_invoice_id" | "payment_intent_id" | "raw_payload" | "status"
+		"matched_invoice_id" | "payment_intent_id" | "raw" | "status"
 	>,
 	fundingIntentIds: ReadonlySet<string>,
 ): ReceiptMatch => {
@@ -4188,8 +4183,7 @@ const toReceiptSummary = (
 			: null;
 	const screeningCore = extractReceiptScreening({
 		review_reason: row.review_reason ?? null,
-		raw_payload: row.raw_payload,
-		raw: row.raw ?? null,
+		raw: row.raw,
 	});
 	const screening: ReceiptScreening | null =
 		screeningCore === null
@@ -4203,7 +4197,6 @@ const toReceiptSummary = (
 							? null
 							: isoFromUnix(screeningCore.checked_at),
 				};
-	const occurredAtDate = row.occurred_at ?? row.provider_recorded_at;
 	return {
 		...links,
 		id: row.id,
@@ -4237,8 +4230,8 @@ const toReceiptSummary = (
 		payerName: receiptPayerName(row),
 		payerPhone,
 		payerPhoneMasked: row.payer_is_masked,
-		paybill: row.receiver_account_id,
-		account: row.account ?? row.receiver_account_id,
+		paybill: row.account,
+		account: row.account,
 		invoiceId:
 			row.matched_invoice_id === null
 				? null
@@ -4252,8 +4245,8 @@ const toReceiptSummary = (
 			row.transaction_record_id === null
 				? null
 				: `${TRANSACTION_ID_PREFIX}${row.transaction_record_id}`,
-		occurredAt: isoFromUnix(unixFromDate(occurredAtDate)),
-		receivedAt: isoFromUnix(unixFromDate(row.provider_recorded_at)),
+		occurredAt: isoFromUnix(unixFromDate(row.occurred_at)),
+		receivedAt: isoFromUnix(unixFromDate(row.occurred_at)),
 		createdAt: isoFromUnix(unixFromDate(row.created_at)),
 	};
 };
@@ -4373,15 +4366,11 @@ const readReceiptReviewExtras = async (
 	canReassignCredit: boolean;
 	unresolvedOver7Days: boolean;
 }> => {
-	const occurredAt = row.occurred_at ?? row.provider_recorded_at;
 	const unresolvedOver7Days = isReceiptUnresolvedOver7Days({
 		status: row.status ?? "UNMATCHED",
-		occurred_at: occurredAt,
+		occurred_at: row.occurred_at,
 	});
-	const coreResolution = extractReceiptResolution({
-		raw_payload: row.raw_payload,
-		raw: row.raw ?? null,
-	});
+	const coreResolution = extractReceiptResolution(row);
 	let resolution: ReceiptResolution | null = null;
 	if (coreResolution !== null) {
 		resolution = {
@@ -4408,8 +4397,7 @@ const readReceiptReviewExtras = async (
 	const refs = receiptHintReferences({
 		provider_transaction_id: row.provider_transaction_id,
 		external_reference: row.external_reference,
-		raw_payload: row.raw_payload,
-		raw: row.raw ?? null,
+		raw: row.raw,
 	});
 	const emptyAttempts = (): Array<Partial<PaymentAttemptRow>> => [];
 	const [hintCandidateRows, openCandidateRows, allocationRows] =
@@ -4566,7 +4554,7 @@ const readReceiptReviewExtras = async (
 				attempt,
 				row,
 			),
-			predatesAttempt: occurredAt.getTime() < createdAtDate.getTime(),
+			predatesAttempt: row.occurred_at.getTime() < createdAtDate.getTime(),
 			createdAt: isoFromUnix(unixFromDate(createdAtDate)),
 			expiresAt:
 				attempt.expires_at == null
@@ -4584,7 +4572,7 @@ const readReceiptReviewExtras = async (
 
 	const nowMs = Date.now();
 	const lateCutoffMs =
-		Math.min(nowMs, occurredAt.getTime()) - RECEIPT_SUGGESTED_LATE_MS;
+		Math.min(nowMs, row.occurred_at.getTime()) - RECEIPT_SUGGESTED_LATE_MS;
 	const openAttempts = openCandidateRows.filter((attempt) => {
 		const intent = attempt.payment_intent_id
 			? intentById.get(attempt.payment_intent_id)
@@ -4818,7 +4806,7 @@ export const readReceiptDetail = async (
 		resolution: reviewExtras.resolution,
 		canReassignCredit: reviewExtras.canReassignCredit,
 		unresolvedOver7Days: reviewExtras.unresolvedOver7Days,
-		rawPayload: row.raw_payload,
+		raw: row.raw,
 	};
 };
 
@@ -8543,14 +8531,6 @@ const transactionReceiptMetadataSchema = z.object({
 	receiptNumber: visibleText,
 });
 
-const transactionChannelOf = (
-	transaction: SdkTransactionFull,
-	receiptMatched: boolean,
-): TransactionChannel => {
-	if (receiptMatched) return "payer_transfer";
-	return transaction.type === "REFUND" ? "reversal" : "push_prompt";
-};
-
 const transactionReceiptNumberOf = (
 	transaction: SdkTransactionFull,
 	receiptNumber: string | undefined,
@@ -8661,10 +8641,8 @@ export const toTransactionSummaries = async (
 					failed === undefined ? null : failureMessageOf(failed.last_error),
 				providerCode:
 					failed === undefined ? null : providerCodeOf(failed.last_error),
-				channel: transactionChannelOf(
-					transaction,
-					paybillReceipt !== undefined,
-				),
+				channel:
+					paybillReceipt === undefined ? "push_prompt" : "payer_transfer",
 				phoneNumber:
 					phoneNumber === null || phoneNumber === "" ? null : phoneNumber,
 				receiptNumber: transactionReceiptNumberOf(transaction, paybillReceipt),
@@ -11278,7 +11256,6 @@ export const readInflowReconciliation = async (
 				if (row.id === undefined || row.currency === undefined) return [];
 				const occurredAt =
 					readTimestamp(row.occurred_at) ??
-					readTimestamp(row.provider_recorded_at) ??
 					readTimestamp(row.created_at) ??
 					new Date(0);
 				return [

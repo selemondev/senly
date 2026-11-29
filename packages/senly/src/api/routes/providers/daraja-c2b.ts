@@ -374,8 +374,8 @@ const buildC2BReceiptInput = (
 	payment_reference: result.callback.bill_ref_number,
 	amount: result.callback.transaction_amount,
 	provider_transaction_time: result.callback.transaction_time,
-	provider_recorded_at: result.callback.transaction_at,
-	receiver_account_id: result.callback.business_short_code,
+	occurred_at: result.callback.transaction_at,
+	account: result.callback.business_short_code,
 	receiver_reference: result.callback.invoice_number,
 	account_balance_snapshot: result.callback.org_account_balance,
 	external_reference: result.callback.third_party_transaction_id,
@@ -388,7 +388,7 @@ const buildC2BReceiptInput = (
 	matched_invoice_id: links?.invoiceId ?? result.invoice_id,
 	payment_intent_id: links?.paymentIntentId ?? result.payment_intent_id,
 	transaction_record_id: links?.transactionId ?? result.transaction_record_id,
-	raw_payload: c2bReceiptRawPayload(secret, result.callback, rawBody),
+	raw: c2bReceiptRawPayload(secret, result.callback, rawBody),
 	network: DARAJA_CATALOG_NETWORK.id,
 	asset_id: C2B_ASSET.symbol,
 	currency: C2B_CURRENCY,
@@ -399,7 +399,7 @@ const confirmedPayerFields = (
 	input: ReturnType<typeof buildC2BReceiptInput>,
 ) => ({
 	amount: input.amount,
-	raw_payload: input.raw_payload,
+	raw: input.raw,
 	payer_phone_number: input.payer_phone_number,
 	normalized_payer_phone_number: input.normalized_payer_phone_number ?? null,
 	payer_is_masked: input.payer_is_masked,
@@ -1194,7 +1194,7 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 									normalized_payer_phone_number:
 										result.callback.normalized_msisdn ?? null,
 									payer_is_masked: result.callback.msisdn_is_masked,
-									provider_recorded_at: result.callback.transaction_at,
+									occurred_at: result.callback.transaction_at,
 								},
 								[PaymentIntentStatus.SUCCEEDED],
 							);
@@ -2029,7 +2029,7 @@ const relabelUnverifiedC2BReceipt = async (
 		receipt.id,
 		(current) => {
 			const marker = unverifiedC2BMarkerSchema.safeParse(
-				current.raw_payload.verification,
+				current.raw.verification,
 			);
 			const write =
 				reason === "conflicting_confirmations"
@@ -2040,8 +2040,8 @@ const relabelUnverifiedC2BReceipt = async (
 						marker.data.reason !== reason;
 			return write
 				? {
-						raw_payload: {
-							...current.raw_payload,
+						raw: {
+							...current.raw,
 							verification: c2bVerificationMarker(reason, confirmations),
 						},
 					}
@@ -2071,8 +2071,8 @@ const recordUnverifiedC2BConfirmationWithReceipt = async (
 				execute: () =>
 					ctx.context.internalAdapter.createPaymentReceipt({
 						...receipt,
-						raw_payload: {
-							...receipt.raw_payload,
+						raw: {
+							...receipt.raw,
 							verification: c2bVerificationMarker(reason, confirmations),
 						},
 					}),

@@ -584,12 +584,12 @@ describe.skipIf(skip !== null)(
 				amount: 100_000,
 				currency: Currency.KES,
 				provider_transaction_time: "20300101000000",
-				provider_recorded_at: Math.floor(START.getTime() / 1000),
-				receiver_account_id: "174379",
+				occurred_at: Math.floor(START.getTime() / 1000),
+				account: "174379",
 				payer_phone_number: "254708000001",
 				normalized_payer_phone_number: "254708000001",
 				payer_is_masked: false,
-				raw_payload: {},
+				raw: {},
 			});
 			await app.context.internalAdapter.createPaymentAttempt({
 				payment_intent_id: intent.id,
@@ -849,12 +849,12 @@ describe.skipIf(skip !== null)(
 					amount: 100_000,
 					currency: Currency.KES,
 					provider_transaction_time: "20300101000500",
-					provider_recorded_at: Math.floor(START.getTime() / 1000) + 300,
-					receiver_account_id: "174379",
+					occurred_at: Math.floor(START.getTime() / 1000) + 300,
+					account: "174379",
 					payer_phone_number: "254708000001",
 					normalized_payer_phone_number: "254708000001",
 					payer_is_masked: false,
-					raw_payload: {},
+					raw: {},
 				});
 
 			const recordedAdapter = makeMockAdapter("recorded", {

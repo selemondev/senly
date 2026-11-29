@@ -75,7 +75,7 @@ describe.skipIf(skip !== null)(
 			await kit?.teardown();
 		});
 
-		test("a settled paybill receipt keeps no full payer MSISDN inside raw_payload", async () => {
+		test("a settled paybill receipt keeps no full payer MSISDN inside raw", async () => {
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `c2b-pii-${Date.now()}@example.com`,
 				first_name: "Wanjiru",
@@ -118,12 +118,12 @@ describe.skipIf(skip !== null)(
 
 			const { rows } = await kit.pool.query<{
 				matched: boolean;
-				raw_payload: unknown;
+				raw: unknown;
 			}>(
-				"select matched_invoice_id is not null as matched, raw_payload from payment_receipts where provider_transaction_id = 'QKPII00001'",
+				"select matched_invoice_id is not null as matched, raw from payment_receipts where provider_transaction_id = 'QKPII00001'",
 			);
 			expect(rows.map((row) => row.matched)).toEqual([true]);
-			const stored = JSON.stringify(rows[0]!.raw_payload);
+			const stored = JSON.stringify(rows[0]!.raw);
 			expect(
 				stored.match(new RegExp(`[^"]*${SUBSCRIBER}[^"]*`, "g")) ?? [],
 			).toEqual([]);

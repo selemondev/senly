@@ -1391,7 +1391,7 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 			asset_amount: "5000000",
 			amount: 500,
 			payment_intent_id: "pi_recheck_1",
-			raw_payload: {
+			raw: {
 				transaction: TX_HASH_1,
 				origin: { source: 0, sources: 2, blockId: BLOCK_HASH_1 },
 			},
@@ -1480,7 +1480,7 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 			asset_amount: "5000000",
 			amount: 500,
 			payment_intent_id: null,
-			raw_payload: { transaction: TX_HASH_1 },
+			raw: { transaction: TX_HASH_1 },
 		});
 
 		const { logger, entries } = createCapturingLogger();
@@ -1829,7 +1829,7 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 			asset_amount: "5000000",
 			amount: 500,
 			payment_intent_id: "pi_reorg_1",
-			raw_payload: { transaction: TX_HASH_1 },
+			raw: { transaction: TX_HASH_1 },
 		});
 		const shortAttempt = partialFake<PaymentAttemptRecord>({
 			id: "pat_base_short",

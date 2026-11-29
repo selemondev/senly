@@ -387,7 +387,7 @@ export const reassignPaymentReceiptCredit = async (
 				publicReceiptId,
 				{
 					provider: receiptRow.provider || undefined,
-					account: receiptRow.receiver_account_id || undefined,
+					account: receiptRow.account || undefined,
 					paid: {
 						...receiptAsset,
 						amount:

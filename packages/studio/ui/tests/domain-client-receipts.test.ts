@@ -155,7 +155,7 @@ describe("domain client receipts", () => {
 			resolution: null,
 			canReassignCredit: false,
 			unresolvedOver7Days: false,
-			rawPayload: { callback: {}, payload: { TransID: "TJK4H7Q2XP" } },
+			raw: { callback: {}, payload: { TransID: "TJK4H7Q2XP" } },
 		};
 		const calls = stubFetch(answer(detail));
 		const client = createDomainClient(CONNECTOR, PAIRING);
@@ -200,7 +200,7 @@ describe("domain client receipts", () => {
 			},
 			canReassignCredit: false,
 			unresolvedOver7Days: false,
-			rawPayload: {},
+			raw: {},
 		};
 		const resolveCalls = stubFetch(answer(detail));
 		await expect(

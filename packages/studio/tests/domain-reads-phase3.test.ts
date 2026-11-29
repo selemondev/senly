@@ -51,7 +51,6 @@ const INTENT_STATUS = [
 const INTENT_AMOUNT = [2500, 1800, 3200, 900];
 
 const TXN = [uuid("2000"), uuid("2001"), uuid("2002"), uuid("2003")];
-const TXN_KIND = ["PAYMENT", "PAYMENT", "PAYMENT", "REFUND"] as const;
 const TXN_STATUS = ["COMPLETED", "FAILED", "PENDING", "COMPLETED"] as const;
 const TXN_AMOUNT = [2500, 1800, 3200, 1250];
 
@@ -150,13 +149,12 @@ describe.skipIf(skip !== null)(
 					`insert into transactions
 					 (id, customer_id, payment_intent_id, amount, currency, type, status,
 					  provider, provider_reference, description, created_at, updated_at)
-					 values ($1, $2, $3, $4, 'KES', $5, $6, 'DARAJA', $7, $8, $9, $9)`,
+					 values ($1, $2, $3, $4, 'KES', 'PAYMENT', $5, 'DARAJA', $6, $7, $8, $8)`,
 					[
 						id,
 						ownerUuid,
-						TXN_KIND[index] === "REFUND" ? INTENT[0] : INTENT[index],
+						index === 3 ? INTENT[0] : INTENT[index],
 						TXN_AMOUNT[index],
-						TXN_KIND[index],
 						TXN_STATUS[index],
 						`DAR-REF-000${index}`,
 						`seed transaction ${index}`,
@@ -900,7 +898,7 @@ describe.skipIf(skip !== null)(
 				`txn_${TXN[1]}`,
 				`txn_${TXN[0]}`,
 			]);
-			expect(detail.transactions[0]?.type).toBe("REFUND");
+			expect(detail.transactions[0]?.type).toBe("PAYMENT");
 			expect(detail.transactions[0]?.amount).toBe(TXN_AMOUNT[3]);
 			expect(detail.transactions[0]?.currency).toBe("KES");
 		});

@@ -1,19 +1,20 @@
+import * as z from "zod";
+
+const receiptVerificationSchema = z.object({ verification: z.unknown() });
+
 export type ReceiptLinks = {
 	matched_invoice_id: string | null;
 	payment_intent_id: string | null;
-	raw_payload: unknown;
+	raw: unknown;
 };
 
 export const isUnverifiedPaymentReceipt = (
-	receipt: Pick<ReceiptLinks, "raw_payload">,
+	receipt: Pick<ReceiptLinks, "raw">,
 ): boolean =>
-	Boolean(
-		// SAFETY: payment_receipts.raw_payload is a JSON object column or null.
-		(receipt.raw_payload as Record<string, unknown> | null)?.verification,
-	);
+	Boolean(receiptVerificationSchema.safeParse(receipt.raw).data?.verification);
 
 export const isReceiptSettled = (
-	receipt: Pick<ReceiptLinks, "matched_invoice_id" | "raw_payload">,
+	receipt: Pick<ReceiptLinks, "matched_invoice_id" | "raw">,
 ): boolean =>
 	Boolean(receipt.matched_invoice_id) || !isUnverifiedPaymentReceipt(receipt);
 

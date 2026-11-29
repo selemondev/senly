@@ -134,8 +134,7 @@ const settlement = (
 				change.payment_intent_id === undefined
 					? row.payment_intent_id
 					: change.payment_intent_id,
-			raw_payload:
-				change.raw_payload === undefined ? row.raw_payload : change.raw_payload,
+			raw: change.raw === undefined ? row.raw : change.raw,
 		}),
 		settledAt,
 		settledAmount,
@@ -263,7 +262,7 @@ export const createPaymentReceiptsMethods = (
 			paymentReceiptStatusOf({
 				matched_invoice_id: receipt.matched_invoice_id ?? null,
 				payment_intent_id: receipt.payment_intent_id ?? null,
-				raw_payload: receipt.raw_payload,
+				raw: receipt.raw,
 			});
 		const resolvedSettledAt =
 			status === "SETTLED"
@@ -300,8 +299,6 @@ export const createPaymentReceiptsMethods = (
 			amount: receipt.amount,
 			currency: receipt.currency,
 			provider_transaction_time: receipt.provider_transaction_time,
-			provider_recorded_at: new Date(receipt.provider_recorded_at * 1000),
-			receiver_account_id: receipt.receiver_account_id,
 			receiver_reference: receipt.receiver_reference,
 			account_balance_snapshot: receipt.account_balance_snapshot,
 			external_reference: receipt.external_reference,
@@ -314,7 +311,7 @@ export const createPaymentReceiptsMethods = (
 			matched_invoice_id: receipt.matched_invoice_id,
 			payment_intent_id: receipt.payment_intent_id,
 			transaction_record_id: receipt.transaction_record_id,
-			raw_payload: receipt.raw_payload,
+			raw: receipt.raw,
 			simulated: receipt.simulated ?? false,
 			status,
 			status_changes: [],
@@ -328,8 +325,8 @@ export const createPaymentReceiptsMethods = (
 			payer_type: resolvedPayerType,
 			payer_identifier: resolvedPayerIdentifier,
 			payer_hash: resolvedPayerHash,
-			account: receipt.receiver_account_id,
-			occurred_at: new Date(receipt.provider_recorded_at * 1000),
+			account: receipt.account,
+			occurred_at: new Date(receipt.occurred_at * 1000),
 			settled_at: resolvedSettledAt,
 			settled_amount: status === "SETTLED" ? receipt.amount : null,
 			settled_currency: status === "SETTLED" ? receipt.currency : null,
@@ -583,12 +580,12 @@ export const createPaymentReceiptsMethods = (
 					{ field: "payment_intent_id", value: null },
 					{ field: "matched_invoice_id", value: null },
 					{
-						field: "provider_recorded_at",
+						field: "occurred_at",
 						value: new Date(query.recorded_from * 1000),
 						operator: "gte",
 					},
 					{
-						field: "provider_recorded_at",
+						field: "occurred_at",
 						value: new Date(query.recorded_to * 1000),
 						operator: "lte",
 					},
@@ -627,12 +624,12 @@ export const createPaymentReceiptsMethods = (
 					},
 					{ field: "amount", value: query.amount },
 					{
-						field: "provider_recorded_at",
+						field: "occurred_at",
 						value: new Date(query.recorded_from * 1000),
 						operator: "gte",
 					},
 					{
-						field: "provider_recorded_at",
+						field: "occurred_at",
 						value: new Date(query.recorded_to * 1000),
 						operator: "lte",
 					},

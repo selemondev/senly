@@ -38,10 +38,6 @@ export const paymentReceiptSchema = defineTable(
 		providerTransactionTime: column
 			.string("provider_transaction_time", { length: 14 })
 			.notNull(),
-		providerRecordedAt: column.timestamptz("provider_recorded_at").notNull(),
-		receiverAccountId: column
-			.string("receiver_account_id", { length: 50 })
-			.notNull(),
 		receiverReference: column.string("receiver_reference", { length: 255 }),
 		accountBalanceSnapshot: column.string("account_balance_snapshot", {
 			length: 255,
@@ -60,7 +56,6 @@ export const paymentReceiptSchema = defineTable(
 		matchedInvoiceId: column.uuid("matched_invoice_id"),
 		paymentIntentId: column.uuid("payment_intent_id"),
 		transactionRecordId: column.uuid("transaction_record_id"),
-		rawPayload: column.json("raw_payload").notNull(),
 		simulated: column.boolean("simulated").default(false).notNull(),
 		status: column
 			.enum("status", PAYMENT_RECEIPT_STATUSES, {
@@ -83,7 +78,7 @@ export const paymentReceiptSchema = defineTable(
 		settledAmount: column.bigint("settled_amount"),
 		settledCurrency: column.string("settled_currency", { length: 3 }),
 		reviewReason: column.string("review_reason", { length: 64 }),
-		raw: column.json("raw"),
+		raw: column.json("raw").notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")

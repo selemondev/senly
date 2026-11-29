@@ -20,8 +20,7 @@ const HOUR = 3_600_000;
 const at = (offsetMs: number): Date => new Date(BASE + offsetMs);
 
 const TXN = [uuid("2000"), uuid("2001"), uuid("2002"), uuid("2003")];
-const TXN_KIND = ["PAYMENT", "PAYMENT", "PAYMENT", "REFUND"] as const;
-const TXN_STATUS = ["COMPLETED", "COMPLETED", "FAILED", "COMPLETED"] as const;
+const TXN_STATUS = ["COMPLETED", "COMPLETED", "FAILED", "REVERSED"] as const;
 const TXN_AMOUNT = [2500, 1800, 3200, 1250];
 const INVOICE = [uuid("7000"), uuid("7001"), uuid("7002")];
 const SUBSCRIPTION = [uuid("7100"), uuid("7101"), uuid("7102")];
@@ -75,13 +74,12 @@ describe.skipIf(skip !== null)(
 					`insert into transactions
 					 (id, customer_id, payment_intent_id, amount, currency, type, status,
 					  provider, provider_reference, created_at, updated_at)
-					 values ($1, $2, $3, $4, 'KES', $5, $6, 'DARAJA', $7, $8, $8)`,
+					 values ($1, $2, $3, $4, 'KES', 'PAYMENT', $5, 'DARAJA', $6, $7, $7)`,
 					[
 						id,
 						owner,
 						INTENT[index],
 						TXN_AMOUNT[index],
-						TXN_KIND[index],
 						TXN_STATUS[index],
 						`DAR-REF-000${index}`,
 						at(index * HOUR),

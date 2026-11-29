@@ -466,7 +466,7 @@ describe.skipIf(skip !== null)(
 		const unverifiedReceipts = async () => {
 			const { rows } = await kit.pool.query(
 				`select provider_transaction_id, amount, matched_invoice_id,
-				        raw_payload->'verification' as verification
+				        raw->'verification' as verification
 				   from payment_receipts`,
 			);
 			return rows;
