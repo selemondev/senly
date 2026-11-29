@@ -22,7 +22,7 @@ import type { Clock, Config, FakeMethod } from "@sinonjs/fake-timers";
 process.env.VITEST ??= "true";
 
 const testFile = Bun.main;
-const testDirectory = dirname(testFile);
+const testDirectory = (): string => dirname(Bun.main);
 const realTimers = {
 	setTimeout: globalThis.setTimeout,
 	clearTimeout: globalThis.clearTimeout,
@@ -271,14 +271,14 @@ const compat = {
 		return item;
 	},
 	doMock<M>(id: string, factory: () => M) {
-		const path = Bun.resolveSync(id, testDirectory);
+		const path = Bun.resolveSync(id, testDirectory());
 		if (!mockedModules.has(path)) mockedModules.set(path, require(path));
 		delete require.cache[path];
 		// oxlint-disable-next-line anti-slop/no-module-mocking
 		void mock.module(path, factory);
 	},
 	doUnmock(id: string) {
-		const path = Bun.resolveSync(id, testDirectory);
+		const path = Bun.resolveSync(id, testDirectory());
 		if (!mockedModules.has(path)) return;
 		const original = mockedModules.get(path);
 		delete require.cache[path];
@@ -485,7 +485,7 @@ expect.extend({
 				message: () => "toMatchFileSnapshot takes a string",
 			};
 		}
-		const target = resolve(testDirectory, file);
+		const target = resolve(testDirectory(), file);
 		const missing = !existsSync(target);
 		if (
 			process.env.UPDATE_FILE_SNAPSHOTS === "1" ||
