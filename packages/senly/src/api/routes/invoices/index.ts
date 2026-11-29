@@ -68,10 +68,7 @@ import {
 	finalizeDraftInvoiceInTransaction,
 } from "@/core/invoices/finalize-invoice";
 import { requireInvoicePaymentAmount } from "@/core/invoices/partial-payments";
-import {
-	enqueueInvoiceResendEmail,
-	requireInvoiceEmailDelivery,
-} from "@/core/invoices/resend-email";
+import { requireInvoiceEmailDelivery } from "@/core/invoices/resend-email";
 import {
 	applySucceededPaymentToInvoice,
 	runInvoicePaymentEffects,
@@ -134,6 +131,7 @@ import {
 	OPEN_PAYMENT_INTENT_STATUSES,
 	paymentPromptLimitResponse,
 } from "../pay/link-payment";
+import { sendInvoiceOnce } from "./send";
 
 type InvoiceRouteContext = {
 	context: PaymentContext & {
@@ -482,7 +480,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 										send: {
 											type: "boolean",
 											description:
-												"Email the finalized invoice to the customer with a payment link, and send the invoice.sent event. Requires finalize: true.",
+												"Email the finalized invoice to the customer with a payment link, as POST /invoices/:id/send does, and send the invoice.sent event once the email is queued. Requires finalize: true. When the email cannot be queued, the invoice stays created and finalized and the request returns 503; a retry with the same Idempotency-Key sends it once.",
 										},
 									},
 									required: ["customer_id", "currency"],
@@ -574,6 +572,14 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 			} = ctx.body;
 			const oneCall = lines !== undefined || finalize === true;
 			let idempotency: RouteIdempotency<InvoiceResponse> | undefined;
+			const respond = async (
+				invoice: InvoiceResponse,
+				status: number | null,
+			) => {
+				if (!send) return ctx.json(invoice, { status: status ?? 201 });
+				const sent = await sendInvoiceOnce(ctx, invoice.id);
+				return ctx.json(sent.body, { status: 201 });
+			};
 
 			try {
 				assertCollectionMethodAvailable(collection_method, currency);
@@ -587,13 +593,11 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 						ctx,
 						idempotencyRequest,
 					);
-					if (replay) {
-						return ctx.json(replay.body, { status: replay.status ?? 201 });
-					}
+					if (replay) return await respond(replay.body, replay.status);
 				}
 
-				const sendQueues = send ? requireInvoiceQueues(ctx) : null;
-				if (sendQueues) requireInvoiceEmailDelivery(ctx.context, sendQueues);
+				if (send)
+					requireInvoiceEmailDelivery(ctx.context, requireInvoiceQueues(ctx));
 				const autoChargeQueues =
 					finalize && collection_method === "CHARGE_AUTOMATICALLY"
 						? requireInvoiceQueues(ctx)
@@ -653,9 +657,10 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 								idempotencyRequest,
 							);
 							if (idempotency.replay) {
-								return ctx.json(idempotency.replay.body, {
-									status: idempotency.replay.status ?? 201,
-								});
+								return await respond(
+									idempotency.replay.body,
+									idempotency.replay.status,
+								);
 							}
 						}
 
@@ -747,21 +752,8 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 								autoAdvance: null,
 							});
 						}
-						if (sendQueues && outcome.sentEvent) {
-							await runPostCommitEffects(ctx, {
-								event: outcome.sentEvent,
-								scope: "invoice.send",
-								task: () =>
-									enqueueInvoiceResendEmail(
-										ctx.context,
-										ctx.context.internalAdapter,
-										sendQueues,
-										outcome.invoice,
-									),
-							});
-						}
 
-						return ctx.json(outcome.invoice, { status: 201 });
+						return await respond(outcome.invoice, 201);
 					},
 				);
 			} catch (error) {

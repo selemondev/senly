@@ -58,17 +58,24 @@ describe("requireResendableInvoice", () => {
 });
 
 describe("enqueueInvoiceResendEmail", () => {
-	test("queues the invoice email with the payment link, amount and due date", async () => {
+	test("queues the invoice email under the given job id with the payment link, amount and due date", async () => {
 		const { add, queues, internalAdapter, context } = setup();
 		await enqueueInvoiceResendEmail(
 			context,
 			internalAdapter,
 			queues,
 			invoice({}),
+			"email-invoice-sent-42",
 		);
 		expect(add).toHaveBeenCalledOnce();
-		const [name, data] = add.mock.calls[0] as [string, Record<string, unknown>];
+		// SAFETY: enqueueEmail calls queue.add(name, job data, job options) with these shapes.
+		const [name, data, opts] = add.mock.calls[0] as [
+			string,
+			EmailJobData,
+			{ jobId: string },
+		];
 		expect(name).toBe("email:invoice.finalized");
+		expect(opts.jobId).toBe("email-invoice-sent-42");
 		expect(data).toMatchObject({
 			type: "invoice.finalized",
 			to: "mama@example.test",
@@ -81,17 +88,46 @@ describe("enqueueInvoiceResendEmail", () => {
 		expect(JSON.stringify(data)).toContain("tok_abc");
 	});
 
+	test("turns a queue failure into 503 SERVICE_UNAVAILABLE so the same key can retry", async () => {
+		const { add, queues, internalAdapter, context } = setup();
+		add.mockRejectedValueOnce(new Error("Connection is closed."));
+		await expect(
+			enqueueInvoiceResendEmail(
+				context,
+				internalAdapter,
+				queues,
+				invoice({}),
+				"email-invoice-sent-42",
+			),
+		).rejects.toMatchObject({
+			errorCode: "SERVICE_UNAVAILABLE",
+			statusCode: 503,
+		});
+	});
+
 	test("refuses when no email adapter is configured", async () => {
 		const { queues, internalAdapter, context } = setup({ email: false });
 		await expect(
-			enqueueInvoiceResendEmail(context, internalAdapter, queues, invoice({})),
+			enqueueInvoiceResendEmail(
+				context,
+				internalAdapter,
+				queues,
+				invoice({}),
+				"email-invoice-sent-42",
+			),
 		).rejects.toMatchObject({ errorCode: "SERVICE_UNAVAILABLE" });
 	});
 
 	test("refuses when there is no baseURL for the payment link", async () => {
 		const { add, queues, internalAdapter, context } = setup({ baseURL: null });
 		await expect(
-			enqueueInvoiceResendEmail(context, internalAdapter, queues, invoice({})),
+			enqueueInvoiceResendEmail(
+				context,
+				internalAdapter,
+				queues,
+				invoice({}),
+				"email-invoice-sent-42",
+			),
 		).rejects.toMatchObject({ errorCode: "SERVICE_UNAVAILABLE" });
 		expect(add).not.toHaveBeenCalled();
 	});
