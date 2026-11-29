@@ -5,12 +5,14 @@ import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { idempotencyKeyParameter, openapi } from "@/core/api/utils/openapi";
 import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
 import {
 	claimRouteIdempotencyKey,
 	findIdempotencyReplayForRoute,
 } from "@/core/api/utils/route-idempotency";
 import {
+	createInvoiceSentEvent,
 	enqueueInvoiceResendEmail,
 	requireResendableInvoice,
 } from "@/core/invoices/resend-email";
@@ -34,7 +36,7 @@ export const sendInvoice = (rateLimiter: RateLimiters) =>
 					summary: "Send an invoice email again",
 					tags: ["Invoices"],
 					description:
-						"Emails an OPEN invoice to its customer again, with the invoice number, the amount due and a payment link. DRAFT, PAID, VOID and UNCOLLECTIBLE invoices refuse the resend. " +
+						"Emails an OPEN invoice to its customer again, with the invoice number, the amount due and a payment link, and sends the invoice.sent event. DRAFT, PAID, VOID and UNCOLLECTIBLE invoices refuse the resend. " +
 						"A retry with the same Idempotency-Key returns the first response and sends one email.",
 					parameters: [idempotencyKeyParameter(true)],
 					responses: {
@@ -127,7 +129,13 @@ export const sendInvoice = (rateLimiter: RateLimiters) =>
 					queues,
 					invoice,
 				);
+				const event = await createInvoiceSentEvent(
+					ctx.context.internalAdapter,
+					invoice,
+					{ apiVersion: ctx.context.version, requestId: ctx.context.requestId },
+				);
 				await idempotency.complete(invoice, 200);
+				await runPostCommitEffects(ctx, { event, scope: "invoice.send" });
 				return ctx.json(invoice, { status: 200 });
 			} catch (error) {
 				throw idempotency ? await idempotency.fail(error) : error;

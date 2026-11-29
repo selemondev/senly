@@ -369,6 +369,7 @@ export {
 } from "./idempotency-key.schema";
 export {
 	type InvoiceCreateRequest,
+	type InvoiceDraftCreateRequest,
 	type InvoiceExternalReference,
 	type InvoiceExternalReferenceInput,
 	type InvoiceFinalizeRequest,
@@ -397,6 +398,7 @@ export {
 export {
 	type InvoiceItem,
 	type InvoiceItemCreateRequest,
+	type InvoiceLineCreateRequest,
 	type InvoiceItemDeleteRequest,
 	type InvoiceItemDeleteResponse,
 	type InvoiceItemListRequest,

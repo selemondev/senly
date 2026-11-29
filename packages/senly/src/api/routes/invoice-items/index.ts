@@ -16,7 +16,9 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { runWithTransaction } from "@/core/context";
 import { stripPrefix } from "@/core/db/utils";
+import { createInvoiceItemInTransaction } from "@/core/invoices/create-invoice";
 import { refuseUnsellablePrice } from "@/core/prices/availability";
 import type {
 	InvoiceItemCreateRequest,
@@ -167,41 +169,26 @@ export const createInvoiceItem = (rateLimiter: RateLimiters) =>
 			try {
 				const { invoice_id, price_id, ...rest } = ctx.body;
 				if (price_id) await refuseUnsellableItemPrice(ctx, price_id);
-				const { result, event } = await atomicStateChange(
+				const { item: result, event } = await runWithTransaction(
 					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						requireTransaction: true,
-						execute: () =>
-							ctx.context.internalAdapter.createInvoiceItem({
+					() =>
+						createInvoiceItemInTransaction(
+							ctx.context.internalAdapter,
+							{
 								...rest,
 								invoice_id: stripPrefix(invoice_id),
 								...(price_id ? { price_id: stripPrefix(price_id) } : {}),
-							}),
-						event: (item) => ({
-							type: EventsEnum.INVOICE_ITEM_CREATED,
-							data: { invoice_item: item },
-							object_type: "invoice_item",
-							object_id: item.id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.INVOICE_ITEM_CREATED,
-								item.id,
-							),
-						}),
-						afterEvent: async ({ result: item, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.CREATE,
-								actor_type: AuditActor.API,
-								object_type: "invoice_item",
-								object_id: item.id,
-								changes: { after: item },
-								api_version: event.api_version,
-								metadata: { request_id: ctx.context.requestId },
-							});
-						},
-					},
+							},
+							{
+								apiVersion: ctx.context.version,
+								requestId: ctx.context.requestId,
+								audit: {
+									actor_type: AuditActor.API,
+									metadata: { request_id: ctx.context.requestId },
+								},
+							},
+						),
+					{ requireTransaction: true },
 				);
 
 				await runPostCommitEffects(ctx, {
