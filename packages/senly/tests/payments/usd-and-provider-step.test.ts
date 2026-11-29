@@ -176,6 +176,7 @@ describe("USD step=1 and multi-provider KES provider-scoped step", () => {
 		const internalAdapter = partialFake<InternalAdapter>({
 			findTransactionsByPaymentIntent: async () => [],
 			findCheckoutSessionByPaymentIntentId: async () => null,
+			lockX402PaymentByIntent: async () => null,
 		});
 		const context = partialFake<
 			Pick<PaymentContext, "options" | "logger" | "paymentRegistry">
@@ -402,6 +403,7 @@ describe("USD step=1 and multi-provider KES provider-scoped step", () => {
 		const internalAdapter = partialFake<InternalAdapter>({
 			findTransactionsByPaymentIntent: async () => [],
 			findCheckoutSessionByPaymentIntentId: async () => null,
+			lockX402PaymentByIntent: async () => null,
 			findPaymentIntentById: async () =>
 				partialFake<PaymentIntentResponse>({
 					id: "pi_kes_legacy",
