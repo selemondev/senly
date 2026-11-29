@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import type {
 	Connection,
@@ -123,11 +123,126 @@ export const expandMysqlStatements = (
 	return out;
 };
 
+const FILLED_TABLES = "senly_cache_filled_tables";
+
+type Row = RowDataPacket & Record<string, string>;
+
+const ensureCachedDatabase = async (
+	server: ConnectionOptions,
+	statements: readonly string[],
+): Promise<string> => {
+	const cache = `senly_cache_${createHash("sha256")
+		.update(statements.join("\n"))
+		.digest("hex")
+		.slice(0, 16)}`;
+	const admin = await createConnection(server);
+	try {
+		const [[lock]] = await admin.query<Row[]>(
+			"select get_lock(?, 600) as acquired",
+			[cache],
+		);
+		if (Number(lock?.acquired) !== 1) {
+			throw new Error(
+				`Timed out waiting for another process to build ${cache}.`,
+			);
+		}
+		const [ready] = await admin.query<Row[]>(
+			"select 1 from information_schema.tables where table_schema = ? and table_name = ?",
+			[cache, FILLED_TABLES],
+		);
+		if (ready.length > 0) return cache;
+		await admin.query(`drop database if exists \`${cache}\``);
+		await admin.query(`create database \`${cache}\``);
+		await admin.query(`use \`${cache}\``);
+		for (const statement of statements) await admin.query(statement);
+		const [tables] = await admin.query<Row[]>(
+			"select table_name as name from information_schema.tables where table_schema = ? and table_type = 'BASE TABLE'",
+			[cache],
+		);
+		const [filled] =
+			tables.length === 0
+				? [[]]
+				: await admin.query<Row[]>(
+						tables
+							.map(
+								({ name }) =>
+									`select '${name}' as name from dual where exists (select 1 from \`${name}\`)`,
+							)
+							.join(" union all "),
+					);
+		await admin.query(
+			`create table \`${FILLED_TABLES}\` (name varchar(64) primary key)`,
+		);
+		if (filled.length > 0) {
+			await admin.query(`insert into \`${FILLED_TABLES}\` (name) values ?`, [
+				filled.map(({ name }) => [name]),
+			]);
+		}
+		return cache;
+	} finally {
+		await admin.query("select release_lock(?)", [cache]).catch(() => {});
+		await admin.end().catch(() => {});
+	}
+};
+
+const copyDatabase = async (target: Connection, from: string) => {
+	await target.query("set foreign_key_checks = 0");
+	const [objects] = await target.query<Row[]>(
+		`select table_name as name, table_type as type from information_schema.tables where table_schema = ? and table_name <> ?
+		 union all select routine_name, routine_type from information_schema.routines where routine_schema = ?
+		 union all select event_name, 'EVENT' from information_schema.events where event_schema = ?`,
+		[from, FILLED_TABLES, from, from],
+	);
+	const unsupported = objects.find(({ type }) => type !== "BASE TABLE");
+	if (unsupported) {
+		throw new Error(
+			`${from} holds the ${unsupported.type} ${unsupported.name}, which the copy does not recreate.`,
+		);
+	}
+	for (const { name } of objects) {
+		const [[created]] = await target.query<Row[]>(
+			`show create table \`${from}\`.\`${name}\``,
+		);
+		await target.query(created?.["Create Table"] ?? "");
+	}
+	const [filled] = await target.query<Row[]>(
+		`select name from \`${from}\`.\`${FILLED_TABLES}\``,
+	);
+	if (filled.length > 0) {
+		const [columns] = await target.query<Row[]>(
+			"select table_name as table_name, column_name as name from information_schema.columns where table_schema = ? and table_name in (?) and extra not like '%GENERATED%' order by ordinal_position",
+			[from, filled.map(({ name }) => name)],
+		);
+		for (const { name: table } of filled) {
+			const list = columns
+				.filter((column) => column.table_name === table)
+				.map((column) => `\`${column.name}\``)
+				.join(", ");
+			await target.query(
+				`insert into \`${table}\` (${list}) select ${list} from \`${from}\`.\`${table}\``,
+			);
+		}
+	}
+	const [triggers] = await target.query<Row[]>(
+		`select trigger_name as name, action_timing as timing, event_manipulation as event, event_object_table as table_name, action_statement as body, sql_mode as mode
+		 from information_schema.triggers where trigger_schema = ?
+		 order by event_object_table, action_timing, event_manipulation, action_order`,
+		[from],
+	);
+	for (const trigger of triggers) {
+		await target.query("set session sql_mode = ?", [trigger.mode]);
+		await target.query(
+			`create trigger \`${trigger.name}\` ${trigger.timing} ${trigger.event} on \`${trigger.table_name}\` for each row ${trigger.body}`,
+		);
+	}
+};
+
 export interface MySQLHarness {
 	connection: Connection;
 	connectionOptions: ConnectionOptions;
 	pool: Pool;
 	apply(statements: readonly string[]): Promise<void>;
+	seed(statements: readonly string[]): Promise<void>;
 	teardown(): Promise<void>;
 }
 
@@ -182,6 +297,18 @@ export const createMySQLHarness = async (
 			connectionOptions,
 			pool,
 			apply,
+			seed: async (statements) => {
+				const cache = await ensureCachedDatabase(
+					{ host, port, user, password },
+					statements,
+				);
+				const target = await createConnection(connectionOptions);
+				try {
+					await copyDatabase(target, cache);
+				} finally {
+					await target.end().catch(() => {});
+				}
+			},
 			teardown: async () => {
 				await pool.end().catch(() => {});
 				await readyConnection.end().catch(() => {});
