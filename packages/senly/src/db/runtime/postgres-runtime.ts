@@ -1,7 +1,11 @@
 import type { SchemaInput } from "@senly/schema/engine";
+import type * as DrizzleNodePostgres from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 
-import { importOptionalPackage } from "../../utils/optional-package";
+import {
+	importOptionalPackage,
+	importPeer,
+} from "../../utils/optional-package";
 import type { DatabaseRuntime } from "./database-runtime";
 import type { SchemaIR } from "./drizzle-ir";
 import { createDrizzleRuntime } from "./drizzle-runtime";
@@ -19,7 +23,7 @@ export const createPostgresRuntime = async (
 	const { drizzle } = await importOptionalPackage(
 		"pg",
 		"The Postgres database runtime",
-		() => import("drizzle-orm/node-postgres"),
+		() => importPeer<typeof DrizzleNodePostgres>("drizzle-orm/node-postgres"),
 	);
 	return createDrizzleRuntime(drizzle(pool), {
 		provider: "pg",

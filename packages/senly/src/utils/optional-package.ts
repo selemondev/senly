@@ -17,6 +17,10 @@ const isMissingPackage = (error: unknown, name: string): boolean => {
 	return error.cause !== undefined && isMissingPackage(error.cause, name);
 };
 
+// A specifier bundlers can't read keeps uninstalled peers out of app builds, at the cost of never bundling an installed one.
+export const importPeer = <Module>(specifier: string): Promise<Module> =>
+	import(specifier);
+
 export const importOptionalPackage = async <Module>(
 	name: string,
 	purpose: string,
