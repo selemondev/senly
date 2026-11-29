@@ -252,6 +252,7 @@ describe("a token stall under the real Daraja breaker", () => {
 		});
 		const db = partialFake<DBAdapter>({
 			transaction: async (fn) => fn(partialFake<DBAdapter>({})),
+			findMany: async () => [],
 		});
 		const job = {
 			refund_id: "ref_1",
