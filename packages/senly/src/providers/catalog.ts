@@ -3,6 +3,7 @@ import * as z from "zod";
 
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import { openSecret } from "@/core/security/secret-box";
+import { importPeer } from "@/core/utils/optional-package";
 
 import { networkVariables } from "./activation";
 import type { createDarajaTwin, DarajaTwinInput } from "./daraja/twin";
@@ -345,7 +346,7 @@ export const evmCatalogEntry: CatalogEntry<
 			name: "viem",
 			range: "^2.58.0",
 			purpose: "EVM stablecoin payments",
-			load: () => import("viem"),
+			load: () => importPeer("viem"),
 		},
 	],
 	networks: EVM_CATALOG_NETWORKS,
