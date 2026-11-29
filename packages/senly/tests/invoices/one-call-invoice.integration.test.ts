@@ -533,4 +533,62 @@ describeLive.each(DIALECTS)("one-call invoice on %s", (dialect) => {
 			EventsEnum.INVOICE_SENT,
 		);
 	}, 120_000);
+
+	it("bills the KES 1,500 Pro plan with the 10% SAVE10 discount in one call: KES 1,350 OPEN and sent", async () => {
+		const customer = await newCustomer();
+		const save10 = await created<{ id: string }>("/discounts", {
+			code: `SAVE10${dialect.toUpperCase()}`,
+			percent_off: 10,
+		});
+
+		const result = await app.request<Invoice>("POST", "/invoices", {
+			...oneCallBody(customer.id),
+			lines: [{ price_id: kesPrice, discount_id: save10.id }],
+		});
+
+		expect(result.status, JSON.stringify(result.json)).toBe(201);
+		expect(result.json).toMatchObject({
+			status: "OPEN",
+			subtotal: KES_1_500,
+			discount: 15_000,
+			total: 135_000,
+			amount_due: 135_000,
+		});
+		expect(result.json.lines.map((line) => line.description)).toEqual([
+			"Pro plan",
+		]);
+		expect(await invoiceEventTypes(result.json)).toEqual(
+			[
+				EventsEnum.INVOICE_CREATED,
+				EventsEnum.INVOICE_FINALIZED,
+				EventsEnum.INVOICE_ITEM_CREATED,
+				EventsEnum.INVOICE_SENT,
+			].sort(),
+		);
+		expect(await checkLedgerConservation(app.context.adapter)).toEqual([]);
+	}, 120_000);
+
+	it("a fixed USD discount on a KES line returns 400 CURRENCY_MISMATCH and creates nothing", async () => {
+		const customer = await newCustomer();
+		const usdOff = await created<{ id: string }>("/discounts", {
+			code: `USD5${dialect.toUpperCase()}`,
+			amount_off: 500,
+			currency: Currency.USD,
+		});
+
+		const result = await app.request<ApiFailure>("POST", "/invoices", {
+			...oneCallBody(customer.id),
+			lines: [{ price_id: kesPrice, discount_id: usdOff.id }],
+		});
+
+		expect([result.status, result.json.error.code]).toEqual([
+			400,
+			"CURRENCY_MISMATCH",
+		]);
+		expect(await customerFootprint(customer.id)).toEqual({
+			invoices: 0,
+			lines: 0,
+			events: 0,
+		});
+	}, 120_000);
 });

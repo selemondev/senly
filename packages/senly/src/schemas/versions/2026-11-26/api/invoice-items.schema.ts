@@ -90,6 +90,7 @@ export const INVOICE_CREATE_LINES_LIMIT = 100;
 const invoiceLineSharedFields = {
 	quantity: PositiveIntegerSchema.default(1),
 	currency: publishedCurrencySchema.optional(),
+	discount_id: DiscountIdSchema.optional(),
 	metadata: InvoiceItemMetadataSchema.optional(),
 };
 
