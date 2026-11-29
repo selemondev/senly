@@ -34,7 +34,7 @@ bunx @senly/cli init
 
 - a billing file that creates your Senly instance
 - a route that mounts every billing endpoint at `/api/billing`
-- the keys your app needs in `.env`, with a freshly generated webhook secret and `SENLY_URL` set to your framework's dev server address
+- the keys your app needs in `.env`, with a freshly generated `SENLY_SECRET` and `SENLY_URL` set to your framework's dev server address
 - the Senly packages, installed with your package manager
 
 Leave a prompt empty to fill it in later. `init` lists any key still empty when it finishes. Every question has a flag, listed in [`init`](/docs/cli#init).
@@ -98,26 +98,29 @@ Each check prints a pass, a warning or a failure. Anything that fails comes with
 ```txt
 ┌  Senly doctor
 │
-◆  Ran 10 checks
+◇  Checking the setup…
 │
 ◆  Runtime: Node 26.8.1
-│
+◆  Env files: Read .env
 ◆  Config: Loaded src/billing.ts
-│
 ◆  Instance secret: SENLY_SECRET is set
-│
+◆  WalletConnect project id: not set
+◆  Packages: 2 official Senly packages
 ◆  Database: Connected (postgres)
-│
-◆  Redis: ioredis keys are set
-│
+◆  Decimals: A 38-digit decimal reads back unchanged
+◆  Redis: ioredis answered a PING
 ◆  Schema: Schema is up to date
-│
-◆  Endpoint secrets: Secrets of 2 endpoints open with the instance secret
-│
-◆  Provider keys: Provider keys are set
-│
+◆  Migration: The database is at 2026-11-28-15-endpoint-secrets
+◆  Endpoint secrets: No webhook endpoint to check
+◆  Instance mode: The database is in test mode
+◆  Providers: No provider is active
+◆  Paybill URLs: M-PESA isn't active
+◆  Local chains: No local chains configured
+◆  x402 facilitator: SENLY_X402_FACILITATOR_URL isn't set
+◆  Receipts: No receipt inflow differences in the last 7 closed days
+◆  Go live: No live networks active
+◆  VAT basis: Defaults to 'accrual' on a fresh database
 ◆  Tunnel: Tunnel plugin isn't enabled
-│
 ◆  Routes: Mounted at http://localhost:3000/api/billing
 │
 └  All checks passed
@@ -128,7 +131,7 @@ Each check prints a pass, a warning or a failure. Anything that fails comes with
 
 ### Start a checkout
 
-Import `billing` from the file `init` wrote and call it from your server code. Redirect the user to the URL it returns.
+Import `billing` from the file `init` wrote and call it from your server code. Redirect the user to the URL it returns. To get the customer and price ids it takes, follow [Products, prices and customers](/docs/catalog).
 
 <include meta='twoslash title="src/checkout.ts"'>
 	../../snippets/checkout.ts
