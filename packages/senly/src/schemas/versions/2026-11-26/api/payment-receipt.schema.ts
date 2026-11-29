@@ -145,13 +145,31 @@ export const paymentReceiptRetrieveRequestSchema = z.object({
 
 export const paymentReceiptListRequestSchema = z
 	.object({
-		status: PaymentReceiptStatusSchema.optional(),
-		customer: publicIdSchema("cus").optional(),
-		review_reason: z.string().trim().min(1).max(64).optional(),
-		created_gt: QueryTimestampSchema.optional(),
-		created_gte: QueryTimestampSchema.optional(),
-		created_lt: QueryTimestampSchema.optional(),
-		created_lte: QueryTimestampSchema.optional(),
+		status: PaymentReceiptStatusSchema.optional().describe(
+			"Only receipts with this status",
+		),
+		customer: publicIdSchema("cus")
+			.optional()
+			.describe("Only receipts that paid or credited this customer"),
+		review_reason: z
+			.string()
+			.trim()
+			.min(1)
+			.max(64)
+			.optional()
+			.describe("Only receipts with this review_reason"),
+		created_gt: QueryTimestampSchema.optional().describe(
+			"Only receipts with created_at gt this Unix timestamp",
+		),
+		created_gte: QueryTimestampSchema.optional().describe(
+			"Only receipts with created_at gte this Unix timestamp",
+		),
+		created_lt: QueryTimestampSchema.optional().describe(
+			"Only receipts with created_at lt this Unix timestamp",
+		),
+		created_lte: QueryTimestampSchema.optional().describe(
+			"Only receipts with created_at lte this Unix timestamp",
+		),
 		limit: z.coerce.number().int().min(1).max(100).default(10),
 		starting_after: PaymentReceiptIdSchema.optional(),
 		ending_before: PaymentReceiptIdSchema.optional(),

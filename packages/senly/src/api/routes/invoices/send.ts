@@ -4,13 +4,7 @@ import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { idempotencyKeyParameter, openapi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
 import {
 	claimRouteIdempotencyKey,
@@ -53,67 +47,32 @@ export const sendInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter or Idempotency-Key",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"IDEMPOTENCY_KEY_REQUIRED",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Invoice or customer not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-										"INVOICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The invoice is not OPEN, or a request with this Idempotency-Key is in progress, expired or lost its lock",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_IN_PROGRESS",
-										"IDEMPOTENCY_OWNERSHIP_LOST",
-										"IDEMPOTENCY_RECORD_EXPIRED",
-										"INVOICE_ALREADY_PAID",
-										"INVOICE_NOT_FINALIZED",
-										"INVOICE_NOT_OPEN",
-									]),
-								},
-							},
-						},
-						"422": {
-							description: "Idempotency key reused with a different request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path parameter or Idempotency-Key",
+							["IDEMPOTENCY_KEY_REQUIRED", "IDEMPOTENCY_KEY_TOO_LONG"],
+						),
+						"404": errorResponseOpenApi(404, "Invoice or customer not found", [
+							"CUSTOMER_NOT_FOUND",
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The invoice is not OPEN, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+							[
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+								"INVOICE_ALREADY_PAID",
+								"INVOICE_NOT_FINALIZED",
+								"INVOICE_NOT_OPEN",
+							],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"Idempotency key reused with a different request",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 					},
 				}),
 			},

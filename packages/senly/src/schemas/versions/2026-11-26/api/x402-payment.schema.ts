@@ -38,7 +38,9 @@ export const x402PaymentRetrieveRequestSchema = z.object({
 
 export const x402PaymentListRequestSchema = z
 	.object({
-		status: x402PaymentStatusSchema.optional(),
+		status: x402PaymentStatusSchema
+			.optional()
+			.describe("Filter by payment status"),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: X402PaymentIdSchema.optional(),
 		ending_before: X402PaymentIdSchema.optional(),

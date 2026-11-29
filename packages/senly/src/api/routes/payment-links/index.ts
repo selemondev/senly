@@ -10,7 +10,7 @@ import {
 	Price,
 } from "@senly/shared";
 
-import { commonHeaders, startingAfterDescription } from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -23,13 +23,8 @@ import {
 	publicIdOpenApi,
 } from "@/core/api/utils/openapi";
 import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
+	errorResponseOpenApi,
 	transactionalInternalErrorResponse,
-	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { replayedBody } from "@/core/api/utils/route-idempotency";
@@ -200,20 +195,8 @@ const paymentLinkSchemaOpenApi: BetterCallOpenAPISchema = {
 const tokenParameter = {
 	name: "token",
 	in: "path",
-	required: true,
-	schema: { type: "string" },
 	description: "Public token of the payment link.",
 };
-
-const errorResponse = (description: string, codes: string[]) => ({
-	description,
-	headers: { ...commonHeaders },
-	content: {
-		"application/json": {
-			schema: errorSchema("invalid_request_error", codes),
-		},
-	},
-});
 
 const paymentLinkResponseContent = (description: string) => ({
 	description,
@@ -226,7 +209,8 @@ const paymentLinkResponseContent = (description: string) => ({
 	},
 });
 
-const idempotencyConflictResponse = errorResponse(
+const idempotencyConflictResponse = errorResponseOpenApi(
+	409,
 	"A request with this Idempotency-Key is in progress, expired or lost its lock",
 	[
 		"IDEMPOTENCY_IN_PROGRESS",
@@ -235,7 +219,8 @@ const idempotencyConflictResponse = errorResponse(
 	],
 );
 
-const idempotencyReuseResponse = errorResponse(
+const idempotencyReuseResponse = errorResponseOpenApi(
+	422,
 	"Idempotency key reused with a different request",
 	["IDEMPOTENCY_KEY_REUSE"],
 );
@@ -376,39 +361,26 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 					},
 					responses: {
 						"201": paymentLinkResponseContent("Payment link created"),
-						"400": {
-							description:
-								"Invalid request body or Idempotency-Key, or prices that cannot share one link",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"IDEMPOTENCY_KEY_REQUIRED",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-											"PRICE_NOT_ACTIVE",
-											"PRODUCT_NOT_ACTIVE",
-											"CURRENCY_MISMATCH",
-											"PAYMENT_LINK_PRICE_MIX",
-											"PRICE_BILLING_INTERVAL_MISMATCH",
-											"PAYMENT_LINK_TRIAL_NOT_ALLOWED",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": errorResponse("Price not found", ["PRICE_NOT_FOUND"]),
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body or Idempotency-Key, or prices that cannot share one link",
+							[
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"PRICE_NOT_ACTIVE",
+								"PRODUCT_NOT_ACTIVE",
+								"CURRENCY_MISMATCH",
+								"PAYMENT_LINK_PRICE_MIX",
+								"PRICE_BILLING_INTERVAL_MISMATCH",
+								"PAYMENT_LINK_TRIAL_NOT_ALLOWED",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Price not found", [
+							"PRICE_NOT_FOUND",
+						]),
 						"409": idempotencyConflictResponse,
-						"415": unsupportedMediaTypeResponse,
 						"422": idempotencyReuseResponse,
-						"429": rateLimitResponse,
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -666,26 +638,9 @@ export const retrievePaymentLink = (rateLimiter: RateLimiters) =>
 					description: "Retrieve a payment link by its ID.",
 					responses: {
 						"200": paymentLinkResponseContent("Payment link"),
-						"400": {
-							description: "Invalid payment link ID",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": errorResponse("Payment link not found", [
+						"404": errorResponseOpenApi(404, "Payment link not found", [
 							"PAYMENT_LINK_NOT_FOUND",
 						]),
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -736,27 +691,10 @@ export const updatePaymentLink = (rateLimiter: RateLimiters) =>
 					},
 					responses: {
 						"200": paymentLinkResponseContent("Payment link updated"),
-						"400": {
-							description: "Invalid request body or payment link ID",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": errorResponse("Payment link not found", [
+						"404": errorResponseOpenApi(404, "Payment link not found", [
 							"PAYMENT_LINK_NOT_FOUND",
 						]),
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -856,36 +794,6 @@ export const listPaymentLinks = (rateLimiter: RateLimiters) =>
 					tags: ["Payment Links"],
 					description:
 						"List payment links, newest first, with an optional active filter and cursor-based pagination.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: "10",
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("plink"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "active",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								enum: ["true", "false"],
-								description: "Filter by active state.",
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of payment links",
@@ -914,23 +822,6 @@ export const listPaymentLinks = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1034,16 +925,14 @@ export const retrievePaymentLinkByPublicToken = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": errorResponse("The link sells an archived price", [
-							"PRICE_NOT_ACTIVE",
-						]),
-						"403": originForbiddenResponse,
-						"404": errorResponse("Payment link not found", [
+						"400": errorResponseOpenApi(
+							400,
+							"The link sells an archived price",
+							["PRICE_NOT_ACTIVE"],
+						),
+						"404": errorResponseOpenApi(404, "Payment link not found", [
 							"PAYMENT_LINK_NOT_FOUND",
 						]),
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1188,28 +1077,17 @@ export const createPaymentLinkSession = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request body, the link sells an inactive price or a price of an inactive product, or the link's test clock holds 100 customers",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"PRICE_NOT_ACTIVE",
-											"PRODUCT_NOT_ACTIVE",
-											"TEST_CLOCK_CUSTOMER_LIMIT",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": errorResponse(
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, the link sells an inactive price or a price of an inactive product, or the link's test clock holds 100 customers",
+							[
+								"PRICE_NOT_ACTIVE",
+								"PRODUCT_NOT_ACTIVE",
+								"TEST_CLOCK_CUSTOMER_LIMIT",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
 							"Payment link not found, or its test clock is gone or test clocks are turned off",
 							[
 								"PAYMENT_LINK_NOT_FOUND",
@@ -1217,7 +1095,8 @@ export const createPaymentLinkSession = (rateLimiter: RateLimiters) =>
 								"TEST_CLOCKS_DISABLED",
 							],
 						),
-						"409": errorResponse(
+						"409": errorResponseOpenApi(
+							409,
 							"Payment link is inactive, past its end date, or sold out",
 							[
 								"PAYMENT_LINK_INACTIVE",
@@ -1225,10 +1104,7 @@ export const createPaymentLinkSession = (rateLimiter: RateLimiters) =>
 								"PAYMENT_LINK_SOLD_OUT",
 							],
 						),
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

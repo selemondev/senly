@@ -11,13 +11,8 @@ import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
 import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
+	errorResponseOpenApi,
 	transactionalInternalErrorResponse,
-	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -145,54 +140,25 @@ export const createInvoiceItem = (rateLimiter: RateLimiters) =>
 					description: "Create an invoice item.",
 					responses: {
 						...responses("Invoice item created", "201"),
-						"400": {
-							description:
-								"Invalid request body, the item would make the invoice total negative, or its price or product is inactive",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"INVOICE_TOTAL_NEGATIVE",
-											"PRICE_NOT_ACTIVE",
-											"PRODUCT_NOT_ACTIVE",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Invoice or price not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_NOT_FOUND",
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Conflicts with the current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_NOT_DRAFT",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, the item would make the invoice total negative, or its price or product is inactive",
+							[
+								"INVOICE_TOTAL_NEGATIVE",
+								"PRICE_NOT_ACTIVE",
+								"PRODUCT_NOT_ACTIVE",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Invoice or price not found", [
+							"INVOICE_NOT_FOUND",
+							"PRICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["INVOICE_NOT_DRAFT"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -276,34 +242,9 @@ export const retrieveInvoiceItem = (rateLimiter: RateLimiters) =>
 					description: "Retrieve an invoice item.",
 					responses: {
 						...responses("Invoice item retrieved"),
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Invoice item not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_ITEM_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Invoice item not found", [
+							"INVOICE_ITEM_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -340,58 +281,34 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 					description: "Update a draft invoice item.",
 					responses: {
 						...responses("Invoice item updated"),
-						"400": {
-							description:
-								"Invalid request, the change would make the invoice total negative, or the new price or its product is inactive",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"INVOICE_TOTAL_NEGATIVE",
-											"PRICE_NOT_ACTIVE",
-											"PRODUCT_NOT_ACTIVE",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Invoice item, invoice or price not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_ITEM_NOT_FOUND",
-										"INVOICE_NOT_FOUND",
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The invoice is not a draft, the request changes the period of an invoice item that bills meter usage, or a tax plugin is installed and the request sends price_id without quantity and unit_amount on a usage or tiered item",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_ITEM_AMOUNT_REQUIRED",
-										"INVOICE_ITEM_USAGE_PERIOD_FIXED",
-										"INVOICE_NOT_DRAFT",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, the change would make the invoice total negative, or the new price or its product is inactive",
+							[
+								"INVOICE_TOTAL_NEGATIVE",
+								"PRICE_NOT_ACTIVE",
+								"PRODUCT_NOT_ACTIVE",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Invoice item, invoice or price not found",
+							[
+								"INVOICE_ITEM_NOT_FOUND",
+								"INVOICE_NOT_FOUND",
+								"PRICE_NOT_FOUND",
+							],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"The invoice is not a draft, the request changes the period of an invoice item that bills meter usage, or a tax plugin is installed and the request sends price_id without quantity and unit_amount on a usage or tiered item",
+							[
+								"INVOICE_ITEM_AMOUNT_REQUIRED",
+								"INVOICE_ITEM_USAGE_PERIOD_FIXED",
+								"INVOICE_NOT_DRAFT",
+							],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -507,47 +424,22 @@ export const deleteInvoiceItem = (rateLimiter: RateLimiters) =>
 					description: "Delete an invoice item.",
 					responses: {
 						...responses("Invoice item deleted"),
-						"400": {
-							description:
-								"Invalid path parameter, or the deletion would make the invoice total negative",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVOICE_TOTAL_NEGATIVE"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Invoice item or invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_ITEM_NOT_FOUND",
-										"INVOICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Conflicts with the current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_NOT_DRAFT",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path parameter, or the deletion would make the invoice total negative",
+							["INVOICE_TOTAL_NEGATIVE"],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Invoice item or invoice not found",
+							["INVOICE_ITEM_NOT_FOUND", "INVOICE_NOT_FOUND"],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["INVOICE_NOT_DRAFT"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -633,23 +525,6 @@ export const listInvoiceItems = (rateLimiter: RateLimiters) =>
 					description: "List invoice items.",
 					responses: {
 						...responses("Invoice items retrieved"),
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
