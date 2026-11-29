@@ -3,7 +3,7 @@ import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 
 import { REDIS_URL } from "./containers";
-import { applySchema, pool } from "./database";
+import { pool } from "./database";
 import { DEFAULT_SIGNING_SECRET } from "./signing";
 
 process.env.NODE_ENV ??= "development";
@@ -11,8 +11,6 @@ process.env.SENLY_SECRET ??=
 	process.env.SENLY_FIXTURE_SECRET ?? DEFAULT_SIGNING_SECRET;
 
 const readingSchemaOnly = process.env.SENLY_INTROSPECT === "1";
-
-if (!readingSchemaOnly) await applySchema();
 
 export const senly = createSenly({
 	appName: "Acme Payments",

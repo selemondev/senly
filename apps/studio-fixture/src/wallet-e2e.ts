@@ -150,8 +150,9 @@ try {
 	await redis.flushdb();
 	redis.disconnect();
 
+	const { migrateDatabase, pool } = await import("./database");
+	migrateDatabase();
 	const { senly } = await import("./senly");
-	const { pool } = await import("./database");
 
 	const seed = async () => {
 		const product = await senly.products.create({
