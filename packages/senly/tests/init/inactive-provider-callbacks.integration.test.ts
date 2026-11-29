@@ -916,8 +916,12 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				statusQueries,
 				receipt: await receiptReason("RKTCONF001"),
 				balance: Number(
-					(await h.db.select("customers", { id: stripPrefix(customer.id) }))[0]!
-						.balance,
+					(
+						await h.db.select("customer_balances", {
+							customer_id: stripPrefix(customer.id),
+							currency: "KES",
+						})
+					)[0]?.balance ?? 0,
 				),
 			}).toEqual({
 				statuses: [200, 200],

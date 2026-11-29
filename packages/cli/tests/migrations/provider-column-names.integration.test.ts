@@ -82,6 +82,9 @@ const builderOf = (key: string): { $ir(): TableIR } => {
 };
 const provider = { provider: before.paymentProvider };
 
+const refundsBeforeRenames = withColumns(builderOf("refundSchema"), provider);
+const refundsGuard = refundsBeforeRenames.mutationGuard;
+
 const schemaBeforeRenames = buildSchema({
 	schemaVersion: SENLY_TABLES_VERSION,
 	tables: {
@@ -91,7 +94,16 @@ const schemaBeforeRenames = buildSchema({
 			provider,
 		),
 		payoutSchema: withColumns(builderOf("payoutSchema"), provider),
-		refundSchema: withColumns(builderOf("refundSchema"), provider),
+		refundSchema: {
+			...refundsBeforeRenames,
+			mutationGuard:
+				refundsGuard?.predicate.kind === "old_column_in"
+					? {
+							...refundsGuard,
+							predicate: { ...refundsGuard.predicate, writable: undefined },
+						}
+					: refundsGuard,
+		},
 		transactionSchema: withColumns(builderOf("transactionSchema"), provider),
 		providerCallbackSchema: withColumns(builderOf("providerCallbackSchema"), {
 			provider_code: before.resultCode,
@@ -262,10 +274,15 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			}).toEqual({ kind: "stk", provider_code: "0" });
 		}, 300_000);
 
-		it("leaves nothing for the schema diff to plan", async () => {
+		it("leaves the schema diff only the later refund freeze rule to plan", async () => {
 			expect(
 				(await db.plan()).statements.filter(
-					(entry) => entry.kind !== "registry",
+					(entry) =>
+						entry.kind !== "registry" &&
+						!(
+							entry.table === "refunds" &&
+							/senly_guard_refunds|senly_truncate_/.test(entry.sql)
+						),
 				),
 			).toEqual([]);
 		}, 120_000);
