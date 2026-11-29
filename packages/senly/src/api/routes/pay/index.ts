@@ -444,6 +444,7 @@ export const retrievePaymentOptionsByToken = (rateLimiter: RateLimiters) =>
 					amount_tax: invoice.tax,
 					amount_total: invoice.amount_due,
 					line_items: invoice.lines.map((line) => ({
+						price_id: line.price_id ?? null,
 						description: line.description,
 						quantity: line.quantity,
 						unit_amount: line.unit_amount,

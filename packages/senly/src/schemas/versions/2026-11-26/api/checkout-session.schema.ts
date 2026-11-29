@@ -310,6 +310,7 @@ export const buyerPaymentOptionSchema = z.discriminatedUnion("type", [
 ]);
 
 export const buyerPaymentLineItemSchema = z.object({
+	price_id: z.string().nullable(),
 	description: z.string(),
 	quantity: z.number().int(),
 	unit_amount: z.number().int().nullable(),

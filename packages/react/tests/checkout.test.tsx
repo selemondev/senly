@@ -40,7 +40,20 @@ function renderCheckout(props: Partial<CheckoutProps> = {}) {
 		paymentMethods: MPESA,
 	};
 	const render = (next: Partial<CheckoutProps>) =>
-		act(() => root?.render(<Checkout {...base} {...next} />));
+		act(() =>
+			root?.render(
+				next.client ? (
+					<Checkout {...base} {...next} client={next.client} />
+				) : (
+					<Checkout
+						{...base}
+						{...next}
+						client={undefined}
+						lineItemImages={undefined}
+					/>
+				),
+			),
+		);
 	render(props);
 	const form = host.querySelector("form");
 	if (!form) throw new Error("checkout form not rendered");

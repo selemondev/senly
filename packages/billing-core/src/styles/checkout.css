@@ -722,6 +722,35 @@
 	height: 0.75rem;
 }
 
+:where(.senly-checkout__skeleton--title) {
+	width: 8rem;
+	max-width: 60%;
+	height: 0.875rem;
+	margin-block: 0.1875rem;
+}
+
+:where(.senly-checkout__skeleton--price) {
+	width: 7rem;
+	max-width: 60%;
+	height: 1.5rem;
+	margin-block: 0.25rem;
+}
+
+:where(.senly-checkout__skeleton--row-label) {
+	width: 4.5rem;
+	height: 0.75rem;
+}
+
+:where(.senly-checkout__skeleton--amount) {
+	width: 3.5rem;
+	height: 0.75rem;
+}
+
+:where(.senly-checkout__row[data-skeleton]) {
+	align-items: center;
+	min-height: 1.25rem;
+}
+
 @media (prefers-reduced-motion: no-preference) {
 	:where(.senly-checkout__skeleton) {
 		animation: senly-checkout-progress-pulse 1.4s ease-in-out infinite;

@@ -59,6 +59,7 @@ export type CheckoutPaymentOption =
 	  };
 
 export type CheckoutSessionLineItemSummary = {
+	priceId?: string | null;
 	description: string;
 	quantity: number;
 	unitAmount: number | null;
@@ -240,6 +241,7 @@ type WirePaymentOption =
 	  };
 
 type WireLineItem = {
+	price_id?: string | null;
 	description?: string;
 	quantity?: number;
 	unit_amount?: number | null;
@@ -427,6 +429,7 @@ function parseTotals(raw: WireTotalsBody): CheckoutSessionTotals | undefined {
 				continue;
 			}
 			lineItems.push({
+				priceId: entry.price_id ?? null,
 				description: entry.description,
 				quantity: entry.quantity,
 				unitAmount: entry.unit_amount ?? entry.unitAmount ?? null,
