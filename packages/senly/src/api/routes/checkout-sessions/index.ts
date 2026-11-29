@@ -755,6 +755,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											"CURRENCY_MISMATCH",
 											"CHECKOUT_SESSION_TRIAL_NOT_ALLOWED",
 											"CHECKOUT_SESSION_CUSTOMER_REQUIRED",
+											"INVALID_AMOUNT",
 										],
 										{ includeParam: true },
 									),
@@ -1134,6 +1135,20 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							metadata: metadata ?? {},
 						},
 						async (created) => {
+							if (mode === CheckoutSessionMode.PAYMENT) {
+								const { totals } = await priceSession(ctx.context, created);
+								const chargeCurrency =
+									totals.lines[0]?.currency ?? sessionCurrency;
+								refuseAmountOffStep(
+									totals.total,
+									chargeCurrency,
+									ctx.context.paymentRegistry
+										.router()
+										.amountRules(chargeCurrency),
+									"amount_total",
+									"line_items",
+								);
+							}
 							await completeIdempotencyRecord(ctx.context, {
 								recordId: idempotency.recordId,
 								lockToken: idempotency.lockToken,

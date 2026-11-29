@@ -441,29 +441,45 @@ describe.skipIf(skip !== null)(
 			expect(await app.ledgerViolations()).toEqual([]);
 		}, 120_000);
 
-		it("shows the buyer each line and the total, and refuses to charge a total that is not whole shillings", async () => {
+		it("shows the buyer each line and the total, and refuses to charge a total that a promotion code left off whole shillings", async () => {
 			const { product, session } = await openSession({
 				quantity: 3,
-				unitAmount: 1_550,
-				tax: 16,
+				unitAmount: 1_500,
+				allowPromotionCodes: true,
 			});
+			const promoCode = `HALFBOB${seq}`;
+			await created("/discounts", {
+				code: promoCode,
+				type: "FIXED_AMOUNT",
+				amount_off: 50,
+				currency: "KES",
+				minimum_amount: 0,
+				maximum_discount_amount: 0,
+				applies_to_all_products: true,
+				applies_to_all_prices: true,
+			});
+			const applied = await app.request(
+				"POST",
+				`/checkout/sessions/public/${session.public_token}/discount`,
+				{ code: promoCode },
+			);
+			expect(applied.status, JSON.stringify(applied.json)).toBe(200);
 			const [line] = (await privateSession(session.id)).line_items;
 
 			const view = await publicSession(session.public_token);
 			expect(view).toMatchObject({
 				currency: "KES",
-				amount_subtotal: 4_650,
-				amount_tax: 744,
-				amount_total: 5_394,
+				amount_subtotal: 4_500,
+				amount_discount: 50,
+				amount_total: 4_450,
 			});
 			expect(view.line_items).toEqual([
 				expect.objectContaining({
 					price_id: line?.price_id,
 					description: product.name,
 					quantity: 3,
-					unit_amount: 1_550,
-					amount: 4_650,
-					tax_amount: 744,
+					unit_amount: 1_500,
+					amount: 4_500,
 				}),
 			]);
 
@@ -475,7 +491,7 @@ describe.skipIf(skip !== null)(
 				code: "INVALID_AMOUNT",
 				context: { amount: view.amount_total },
 			});
-			expect(paid.json.error.message).toContain("KES 53.94");
+			expect(paid.json.error.message).toContain("KES 44.50");
 			expect((await privateSession(session.id)).payment_intent_id).toBeNull();
 		}, 120_000);
 

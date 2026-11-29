@@ -176,6 +176,7 @@ export const serviceUnavailableResponse: SenlyOpenAPIResponse = {
 				"SERVICE_UNAVAILABLE",
 				"DATABASE_UNAVAILABLE",
 				"DATABASE_LOCK_CONFLICT",
+				"SCHEMA_NOT_MIGRATED",
 			]),
 		},
 	},

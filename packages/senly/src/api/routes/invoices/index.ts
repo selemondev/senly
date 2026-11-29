@@ -89,6 +89,7 @@ import {
 	resolveConfirm,
 } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
+import { refuseAmountOffStep } from "@/core/payments/money-scale";
 import { PaymentPromptEnqueueError } from "@/core/payments/prompt-enqueue-error";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
@@ -1094,6 +1095,7 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 											"INVOICE_ALREADY_UNCOLLECTIBLE",
 											"INVOICE_ALREADY_VOIDED",
 											"INVOICE_NO_LINE_ITEMS",
+											"INVALID_AMOUNT",
 										],
 										{ includeParam: true },
 									),
@@ -1212,6 +1214,21 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 											`Invoice '${id}' left DRAFT status concurrently and can no longer be finalized`,
 											"INVALID_STATUS_TRANSITION",
 											409,
+										);
+									}
+
+									if (
+										invoice.collection_method === "SEND_INVOICE" &&
+										invoice.status === "OPEN"
+									) {
+										refuseAmountOffStep(
+											invoice.amount_due,
+											invoice.currency,
+											ctx.context.paymentRegistry
+												.router()
+												.amountRules(invoice.currency),
+											`The amount due on invoice '${id}'`,
+											"amount_due",
 										);
 									}
 
