@@ -1,16 +1,17 @@
 import { Currency, EventsEnum, Price, Product } from "@senly/shared";
-import type { QueryResultRow } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { partialFake } from "@/test-support/partial-fake";
-import type { TestClockApp } from "@/test-support/test-clock-harness";
+
 import {
-	createTestClockApp,
-	testClockUnavailable,
-} from "@/test-support/test-clock-harness";
+	billingAppUnavailable,
+	type BillingApp,
+	DIALECTS,
+	startBillingApp,
+} from "../discounts/billing-app";
 
 type Invoice = {
 	id: string;
@@ -37,10 +38,11 @@ type ApiFailure = { error: { code: string } };
 const KES_1_500 = 150_000;
 const KES_500 = 50_000;
 
-const skip = testClockUnavailable();
+const describeLive =
+	billingAppUnavailable() === null ? describe : describe.skip;
 
-describe.skipIf(skip !== null)("one-call invoice (real PostgreSQL)", () => {
-	let app: TestClockApp;
+describeLive.each(DIALECTS)("one-call invoice on %s", (dialect) => {
+	let app: BillingApp;
 	let kesPrice: string;
 	let usdPrice: string;
 	const emailJobs: { type: string; data: Record<string, string | number> }[] =
@@ -65,67 +67,63 @@ describe.skipIf(skip !== null)("one-call invoice (real PostgreSQL)", () => {
 		});
 	};
 
-	const rows = async <T extends QueryResultRow>(
-		sql: string,
-		params: unknown[],
-	) => (await app.database.pool.query<T>(sql, params)).rows;
+	const eventTypes = async (objectIds: string[]) =>
+		objectIds.length === 0
+			? []
+			: (
+					await app.rows<{ type: string }>(
+						`select type from events
+						  where type like 'invoice%'
+						    and object_id in (${objectIds.map(() => "?").join(", ")})`,
+						objectIds,
+					)
+				)
+					.map((row) => row.type)
+					.sort();
+
+	const invoiceEventTypes = (invoice: Invoice) =>
+		eventTypes(
+			[invoice.id, ...invoice.lines.map((line) => line.id)].map(stripPrefix),
+		);
 
 	const customerFootprint = async (customerId: string) => {
-		const [counts] = await rows<{
-			invoices: string;
-			lines: string;
-			events: string;
-		}>(
-			`select
-				(select count(*) from invoices where customer_id = $1) as invoices,
-				(select count(*) from invoice_line_items l
-					join invoices i on i.id = l.invoice_id
-					where i.customer_id = $1) as lines,
-				(select count(*) from events
-					where type like 'invoice%'
-					  and object_id in (
-						select id::text from invoices where customer_id = $1
-						union all
-						select l.id::text from invoice_line_items l
-							join invoices i on i.id = l.invoice_id
-							where i.customer_id = $1)) as events`,
-			[stripPrefix(customerId)],
-		);
+		const invoiceIds = (
+			await app.rows<{ id: string }>(
+				"select id from invoices where customer_id = ?",
+				[stripPrefix(customerId)],
+			)
+		).map((row) => String(row.id));
+		const lineIds =
+			invoiceIds.length === 0
+				? []
+				: (
+						await app.rows<{ id: string | number }>(
+							`select id from invoice_line_items
+							  where invoice_id in (${invoiceIds.map(() => "?").join(", ")})`,
+							invoiceIds,
+						)
+					).map((row) => String(row.id));
 		return {
-			invoices: Number(counts?.invoices),
-			lines: Number(counts?.lines),
-			events: Number(counts?.events),
+			invoices: invoiceIds.length,
+			lines: lineIds.length,
+			events: (await eventTypes([...invoiceIds, ...lineIds])).length,
 		};
 	};
 
 	const invoiceEventTotal = async () => {
-		const [row] = await rows<{ total: string }>(
-			`select count(*) as total from events where type = any($1::text[])`,
-			[
-				[
-					EventsEnum.INVOICE_CREATED,
-					EventsEnum.INVOICE_ITEM_CREATED,
-					EventsEnum.INVOICE_FINALIZED,
-					EventsEnum.INVOICE_SENT,
-				],
-			],
+		const types = [
+			EventsEnum.INVOICE_CREATED,
+			EventsEnum.INVOICE_ITEM_CREATED,
+			EventsEnum.INVOICE_FINALIZED,
+			EventsEnum.INVOICE_SENT,
+		];
+		const [row] = await app.rows<{ total: string | number }>(
+			`select count(*) as total from events
+			  where type in (${types.map(() => "?").join(", ")})`,
+			types,
 		);
 		return Number(row?.total);
 	};
-
-	const eventTypes = async (invoice: Invoice) =>
-		(
-			await rows<{ type: string }>(
-				`select type from events
-				  where object_id = any($1::text[])
-				  order by type`,
-				[
-					[invoice.id, ...invoice.lines.map((line) => line.id)].map(
-						stripPrefix,
-					),
-				],
-			)
-		).map((row) => row.type);
 
 	const oneCallBody = (customerId: string) => ({
 		customer_id: customerId,
@@ -141,7 +139,7 @@ describe.skipIf(skip !== null)("one-call invoice (real PostgreSQL)", () => {
 	});
 
 	beforeAll(async () => {
-		app = await createTestClockApp();
+		app = await startBillingApp(dialect);
 		const queues = app.context.internalQueues;
 		if (!queues) throw new Error("The test app has no queues");
 		queues.email = partialFake<NonNullable<InternalQueues["email"]>>({
@@ -218,7 +216,7 @@ describe.skipIf(skip !== null)("one-call invoice (real PostgreSQL)", () => {
 				currency: Currency.KES,
 			},
 		]);
-		expect(await eventTypes(invoice)).toEqual(
+		expect(await invoiceEventTypes(invoice)).toEqual(
 			[
 				EventsEnum.INVOICE_CREATED,
 				EventsEnum.INVOICE_FINALIZED,
@@ -416,7 +414,7 @@ describe.skipIf(skip !== null)("one-call invoice (real PostgreSQL)", () => {
 
 		expect(open).toMatchObject({ status: "OPEN", total: KES_1_500 });
 		expect(sent.status, JSON.stringify(sent.json)).toBe(200);
-		expect(await eventTypes(open)).toEqual(
+		expect(await invoiceEventTypes(open)).toEqual(
 			[
 				EventsEnum.INVOICE_CREATED,
 				EventsEnum.INVOICE_FINALIZED,
