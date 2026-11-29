@@ -540,7 +540,9 @@ const customer = (run: Run, clock?: TestClock): Promise<Created> =>
 	});
 
 const product = (run: Run): Promise<Created> =>
-	create(run, "product", "/products", { name: `Test ${run.event}` });
+	create(run, "product", "/products", {
+		name: `Test ${run.event} ${randomUUID().slice(0, 8)}`,
+	});
 
 type TriggerConfirmBody = {
 	payment_method?:
@@ -659,7 +661,7 @@ const subscription = async (
 	run: Run,
 	option: TriggerPaymentOption,
 	outcome: "success" | "insufficient_funds",
-): Promise<{ clock: TestClock; subscription: Created }> => {
+): Promise<{ clock: TestClock; customer: Created; subscription: Created }> => {
 	const clock = await testClock(run);
 	await queuePaymentOutcome(run, clock, option.network, outcome);
 	const owner = await customer(run, clock);
@@ -674,25 +676,37 @@ const subscription = async (
 	});
 	const created =
 		option.flow === "PUSH_PROMPT"
-			? await create(run, "subscription", "/subscriptions", {
-					customer_id: owner.id,
-					items: [{ price_id: price.id, quantity: 1 }],
-					payment_method_id: (
-						await create(
-							run,
-							"payment method",
-							"/payment_methods",
-							buildPaymentMethodBody(run, owner.id, option),
-						)
-					).id,
-				})
-			: await create(run, "subscription", "/subscriptions", {
-					customer_id: owner.id,
-					items: [{ price_id: price.id, quantity: 1 }],
-					collection_method: "SEND_INVOICE",
-					days_until_due: 7,
-				});
-	return { clock, subscription: created };
+			? await create(
+					run,
+					"subscription",
+					"/subscriptions",
+					{
+						customer_id: owner.id,
+						items: [{ price_id: price.id, quantity: 1 }],
+						payment_method_id: (
+							await create(
+								run,
+								"payment method",
+								"/payment_methods",
+								buildPaymentMethodBody(run, owner.id, option),
+							)
+						).id,
+					},
+					true,
+				)
+			: await create(
+					run,
+					"subscription",
+					"/subscriptions",
+					{
+						customer_id: owner.id,
+						items: [{ price_id: price.id, quantity: 1 }],
+						collection_method: "SEND_INVOICE",
+						days_until_due: 7,
+					},
+					true,
+				);
+	return { clock, customer: owner, subscription: created };
 };
 
 const renew = async (
@@ -700,7 +714,37 @@ const renew = async (
 	option: TriggerPaymentOption,
 	outcome: "success" | "insufficient_funds",
 ): Promise<void> => {
-	const { clock } = await subscription(run, option, outcome);
+	const first = await subscription(
+		run,
+		option,
+		option.flow === "PUSH_PROMPT" ? "success" : outcome,
+	);
+	const { clock } = first;
+	if (option.flow === "PUSH_PROMPT") {
+		const page = await request<{ data: Created[] }>(
+			run.app,
+			`/payment_intents?customer_id=${first.customer.id}&limit=1`,
+			{ method: "GET" },
+			"Couldn't read the subscription's first payment",
+		);
+		const intent = page.data[0];
+		if (intent === undefined)
+			throw new CliError({
+				reason: "api_error",
+				message: `Can't trigger ${run.event}. Subscription ${first.subscription.id} has no first payment.`,
+				fix: { text: "Check the setup with:", command: cli("doctor") },
+			});
+		await change(
+			run,
+			"Paying the first invoice",
+			"POST",
+			`/payment_intents/${intent.id}/confirm`,
+			confirmBody(option, run.phone),
+			true,
+		);
+		await waitForSucceeded(run, intent.id);
+		await queuePaymentOutcome(run, clock, option.network, outcome);
+	}
 	const to = clock.frozen_time + DAY_SECONDS + HOUR_SECONDS;
 	await withSpinner(
 		run.output,
@@ -727,12 +771,8 @@ const renew = async (
 	);
 };
 
-const succeededPayment = async (
-	run: Run,
-	option: TriggerPaymentOption,
-): Promise<Created> => {
-	const intent = await confirmedPayment(run, option, "success");
-	await withSpinner(
+const waitForSucceeded = (run: Run, intentId: string): Promise<void> =>
+	withSpinner(
 		run.output,
 		"Waiting for the payment to succeed",
 		async () => {
@@ -740,7 +780,7 @@ const succeededPayment = async (
 			for (;;) {
 				const current = await request<PaymentIntentStatus>(
 					run.app,
-					`/payment_intents/${intent.id}`,
+					`/payment_intents/${intentId}`,
 					{ method: "GET" },
 					"Couldn't read the test payment",
 				);
@@ -748,14 +788,14 @@ const succeededPayment = async (
 				if (current.status === "FAILED" || current.status === "CANCELED")
 					throw new CliError({
 						reason: "api_error",
-						message: `Can't refund test payment ${intent.id}. It ended ${current.status}.`,
+						message: `Can't trigger ${run.event}. Test payment ${intentId} ended ${current.status}.`,
 						rows: [["Needs", "a payment that succeeded"]],
 						fix: { text: "Check the setup with:", command: cli("doctor") },
 					});
 				if (Date.now() >= deadline)
 					throw new CliError({
 						reason: "timeout",
-						message: `Failed to see test payment ${intent.id} succeed. It stayed ${current.status}.`,
+						message: `Failed to see test payment ${intentId} succeed. It stayed ${current.status}.`,
 						rows: [
 							["Waited", waited()],
 							["Needs", "the app's Senly worker running"],
@@ -767,6 +807,13 @@ const succeededPayment = async (
 		},
 		() => "Payment succeeded",
 	);
+
+const succeededPayment = async (
+	run: Run,
+	option: TriggerPaymentOption,
+): Promise<Created> => {
+	const intent = await confirmedPayment(run, option, "success");
+	await waitForSucceeded(run, intent.id);
 	return intent;
 };
 
@@ -908,10 +955,13 @@ export const API_EVENTS = Object.keys(FIXTURES) as ApiTriggerEvent[];
 export const isApiTriggerEvent = (value: string): value is ApiTriggerEvent =>
 	Object.hasOwn(FIXTURES, value);
 
-const latestEventId = async (app: DevApp): Promise<string | undefined> => {
+const latestEventId = async (
+	app: DevApp,
+	type: string,
+): Promise<string | undefined> => {
 	const page = await request<{ data: EventSummary[] }>(
 		app,
-		"/events?limit=1",
+		`/events?type=${type}&limit=1`,
 		{ method: "GET" },
 		"Couldn't read the app's events",
 	);
@@ -961,7 +1011,7 @@ export const triggerApiEvent = async (input: {
 }): Promise<CommandResult> => {
 	const { app, output, event, url, baseURL, currency, network, phone } = input;
 	normalizeCurrencyOption(currency, cli("trigger", event));
-	const after = await latestEventId(app);
+	const after = await latestEventId(app, event);
 	const run: Run = {
 		app,
 		output,
