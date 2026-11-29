@@ -1034,6 +1034,17 @@
           "summary": "Run in node or bun instead of the app's runtime"
         },
         {
+          "name": "verbose",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Print every SQL statement instead of one line per table"
+        },
+        {
           "name": "yes",
           "short": "y",
           "type": "boolean",
@@ -1049,6 +1060,7 @@
       "examples": [
         "npx @senly/cli migrate",
         "npx @senly/cli migrate --dry-run",
+        "npx @senly/cli migrate --dry-run --verbose",
         "npx @senly/cli migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b"
       ],
       "notes": [

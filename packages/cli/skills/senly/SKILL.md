@@ -71,8 +71,8 @@ document, and `--help --json`, which prints its arguments, options and result.
   Examples: `npx @senly/cli upgrade --dry-run`, `npx @senly/cli upgrade --from 1.2.0 --yes`.
 - `npx @senly/cli studio`: Open Studio on the billing file. Options: `--open`, `--port <NUMBER>`, `--read-only`.
   Examples: `npx @senly/cli studio --read-only`, `npx @senly/cli studio --port 4985 --no-open`, `npx @senly/cli studio --config src/billing.ts`.
-- `npx @senly/cli migrate`: Apply billing file changes to the database. Options: `--database <DATABASE>`, `--dry-run`, `--effects-digest <DIGEST>`, `--rename <VALUE>`, `-y, --yes`.
-  Examples: `npx @senly/cli migrate --dry-run`, `npx @senly/cli migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b`.
+- `npx @senly/cli migrate`: Apply billing file changes to the database. Options: `--database <DATABASE>`, `--dry-run`, `--effects-digest <DIGEST>`, `--rename <VALUE>`, `--verbose`, `-y, --yes`.
+  Examples: `npx @senly/cli migrate --dry-run`, `npx @senly/cli migrate --dry-run --verbose`, `npx @senly/cli migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b`.
 - `npx @senly/cli generate`: Write billing file changes to a migration file. Options: `--name <NAME>`, `-o, --output <PATH>`, `--rename <VALUE>`, `-y, --yes`.
   Examples: `npx @senly/cli generate --name add_invoices --yes`, `npx @senly/cli generate --output senly/migrations/init.sql --yes`.
 - `npx @senly/cli rehash`: Recompute payer hashes after the instance secret changes.
