@@ -21,7 +21,11 @@ import type {
 	SenlyApiEventMeta,
 	SenlyRequestEventMeta,
 } from "@/core/api/utils/event-schema";
-import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
+import {
+	buildEventData,
+	getApiEventMeta,
+	getErrorMeta,
+} from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import {
 	idempotencyKeyParameter,
@@ -58,7 +62,13 @@ import {
 	settleIdempotencyFailure,
 	violatesConstraint,
 } from "@/core/idempotency";
+import { createInvoiceWithLinesInTransaction } from "@/core/invoices/create-invoice";
+import {
+	type FinalizedDraftInvoice,
+	finalizeDraftInvoiceInTransaction,
+} from "@/core/invoices/finalize-invoice";
 import { requireInvoicePaymentAmount } from "@/core/invoices/partial-payments";
+import { requireInvoiceEmailDelivery } from "@/core/invoices/resend-email";
 import {
 	applySucceededPaymentToInvoice,
 	runInvoicePaymentEffects,
@@ -80,7 +90,6 @@ import {
 	resolveConfirm,
 } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
-import { refuseAmountOffStep } from "@/core/payments/money-scale";
 import { PaymentPromptEnqueueError } from "@/core/payments/prompt-enqueue-error";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
@@ -109,6 +118,7 @@ import {
 	PUBLISHED_CURRENCY,
 	vatBadDebtReliefResponseSchema,
 } from "@/core/schemas";
+import { INVOICE_CREATE_LINES_LIMIT } from "@/core/schemas/versions/2026-11-26/api/invoice-items.schema";
 import { assertCollectionMethodAvailable } from "@/core/subscriptions/collection-method";
 import { runSubscriptionRestoredEffects } from "@/core/subscriptions/dunning";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -121,6 +131,7 @@ import {
 	OPEN_PAYMENT_INTENT_STATUSES,
 	paymentPromptLimitResponse,
 } from "../pay/link-payment";
+import { sendInvoiceOnce } from "./send";
 
 type InvoiceRouteContext = {
 	context: PaymentContext & {
@@ -231,6 +242,78 @@ const requireInvoiceApiEvent = (
 	return event;
 };
 
+const runFinalizedDraftEffects = async (
+	ctx: InvoiceRouteContext,
+	finalized: FinalizedDraftInvoice,
+	options: {
+		route: string;
+		startedAt: number;
+		statusCode: number;
+		autoChargeQueues: InternalQueues | null;
+		autoAdvance: boolean | null;
+	},
+) => {
+	const { invoice, event, paidEvent, balanceEvents, lineItemCount } = finalized;
+	if (options.autoChargeQueues && invoice.status === "OPEN") {
+		await enqueueInvoiceAutoCharge(options.autoChargeQueues, {
+			invoice_id: invoice.id,
+		});
+	}
+	if (paidEvent) {
+		await runPostCommitEffects(ctx, {
+			event: paidEvent,
+			scope: "invoice.finalize.paid",
+		});
+	}
+	await runCustomerBalanceEffects(ctx.context, { events: balanceEvents });
+
+	const apiEvent = requireInvoiceApiEvent(getInvoiceApiEventMeta(event));
+	await runPostCommitEffects(ctx, {
+		event,
+		scope: "invoice.finalize",
+		task: async () => {
+			emitEvent(ctx.context, {
+				type: "invoice.finalized",
+				data: buildEventData({
+					domain: "invoice",
+					action: "finalized",
+					resource: invoice,
+					request: getInvoiceEventRequestMeta(
+						ctx,
+						options.route,
+						options.startedAt,
+						options.statusCode,
+					),
+					apiEvent,
+					details: {
+						previousStatus: "DRAFT",
+						lineItemCount,
+						auto_advance: options.autoAdvance,
+					},
+				}),
+			});
+		},
+	});
+};
+
+const invoiceLineSharedOpenApi = {
+	quantity: { type: "integer", minimum: 1, default: 1 },
+	currency: {
+		type: "string",
+		enum: [...PUBLISHED_CURRENCIES],
+		description:
+			"Optional. Any value other than the invoice currency returns 400 CURRENCY_MISMATCH.",
+	},
+	discount_id: publicIdOpenApi("di", {
+		description:
+			"A discount to apply to this line, as POST /invoice_line_items applies it. A fixed-amount discount with no amount in the invoice currency returns 400 CURRENCY_MISMATCH.",
+	}),
+	metadata: {
+		type: "object",
+		additionalProperties: { type: "string" },
+	},
+};
+
 const invoiceExample = {
 	id: "in_01923f3a-7c2e-7000-8000-000000000040",
 	object: "invoice",
@@ -312,7 +395,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 					summary: "Create an invoice",
 					tags: ["Invoices"],
 					description:
-						"Create a new invoice in DRAFT status. Add line items before finalizing. A retry with the same Idempotency-Key and body returns the first invoice; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
+						"Create an invoice in DRAFT status. With `lines`, the same request adds its line items; with `finalize: true` it also finalizes the invoice, and with `send: true` it emails the open invoice to the customer. A request with `lines`, `finalize` or `send` needs an Idempotency-Key and runs in one transaction: a refusal at any step creates nothing. A retry with the same Idempotency-Key and body returns the first invoice; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
 					parameters: [idempotencyKeyParameter(false)],
 					requestBody: {
 						content: {
@@ -354,22 +437,81 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 											type: "object",
 											additionalProperties: { type: "string" },
 										},
+										lines: {
+											type: "array",
+											minItems: 1,
+											maxItems: INVOICE_CREATE_LINES_LIMIT,
+											description:
+												"Line items to add to the invoice. Each line takes the invoice currency; a line or price in another currency returns 400 CURRENCY_MISMATCH.",
+											items: {
+												oneOf: [
+													{
+														type: "object",
+														additionalProperties: false,
+														properties: {
+															price_id: publicIdOpenApi("price", {
+																description:
+																	"A FLAT or PER_UNIT price with an amount in the invoice currency. The line takes its unit amount and, without a description, the product name.",
+															}),
+															...invoiceLineSharedOpenApi,
+															description: { type: "string", minLength: 1 },
+														},
+														required: ["price_id"],
+													},
+													{
+														type: "object",
+														additionalProperties: false,
+														properties: {
+															unit_amount: {
+																type: "integer",
+																minimum: 0,
+																description:
+																	"Amount of one unit in minor units of the invoice currency.",
+															},
+															...invoiceLineSharedOpenApi,
+															description: { type: "string", minLength: 1 },
+														},
+														required: ["unit_amount", "description"],
+													},
+												],
+											},
+										},
+										finalize: {
+											type: "boolean",
+											description:
+												"Finalize the invoice after its lines are added. The invoice is OPEN, or PAID when the customer balance covers it.",
+										},
+										send: {
+											type: "boolean",
+											description:
+												"Email the finalized invoice to the customer with a payment link, as POST /invoices/:id/send does, and send the invoice.sent event once the email is queued. Requires finalize: true. When the email cannot be queued, the invoice stays created and finalized and the request returns 503; a retry with the same Idempotency-Key sends it once.",
+										},
 									},
 									required: ["customer_id", "currency"],
 								},
 								example: {
 									customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
 									currency: PUBLISHED_CURRENCY,
-									subscription_id: "sub_01923f3a-7c2e-7000-8000-000000000030",
-									collection_method: "CHARGE_AUTOMATICALLY",
-									description: "August subscription invoice",
+									collection_method: "SEND_INVOICE",
+									days_until_due: 7,
+									lines: [
+										{
+											price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+											quantity: 1,
+											discount_id: "di_01923f3a-7c2e-7000-8000-000000000050",
+										},
+										{ description: "Setup fee", unit_amount: 50000 },
+									],
+									finalize: true,
+									send: true,
 								},
 							},
 						},
 					},
 					responses: {
 						"201": {
-							description: "Invoice created in DRAFT status",
+							description:
+								"Invoice created in DRAFT status, or finalized with `finalize: true`",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -380,17 +522,39 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"Invalid request body, or the subscription belongs to another customer",
+							"Invalid request body, a line price that cannot be used, or a line in another currency",
 							[
 								"COLLECTION_METHOD_NOT_AVAILABLE",
 								"CURRENCY_MISMATCH",
 								"SUBSCRIPTION_CUSTOMER_MISMATCH",
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"PRICE_NOT_ACTIVE",
+								"PRODUCT_NOT_ACTIVE",
+								"PRICE_NOT_QUOTABLE",
+								"INVALID_AMOUNT",
+								"DISCOUNT_NOT_ACTIVE",
 							],
 						),
 						"404": errorResponseOpenApi(
 							404,
-							"Customer or subscription not found",
-							["CUSTOMER_NOT_FOUND", "SUBSCRIPTION_NOT_FOUND"],
+							"Customer, subscription, line price or line discount not found",
+							[
+								"CUSTOMER_NOT_FOUND",
+								"SUBSCRIPTION_NOT_FOUND",
+								"PRICE_NOT_FOUND",
+								"DISCOUNT_NOT_FOUND",
+							],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"A request with this Idempotency-Key is in progress, expired or lost its lock, or `send: true` met an invoice the customer balance already paid",
+							[
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+								"INVOICE_ALREADY_PAID",
+							],
 						),
 						"422": errorResponseOpenApi(
 							422,
@@ -409,27 +573,44 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 				subscription_id,
 				collection_method,
 				days_until_due,
-				description,
-				partial_payments,
-				metadata,
+				lines,
+				finalize,
+				send,
 			} = ctx.body;
+			const oneCall = lines !== undefined || finalize === true;
 			let idempotency: RouteIdempotency<InvoiceResponse> | undefined;
+			let sending = false;
+			const respond = async (
+				invoice: InvoiceResponse,
+				status: number | null,
+			) => {
+				if (!send) return ctx.json(invoice, { status: status ?? 201 });
+				sending = true;
+				const sent = await sendInvoiceOnce(ctx, invoice.id);
+				return ctx.json(sent.body, { status: 201 });
+			};
 
 			try {
 				assertCollectionMethodAvailable(collection_method, currency);
 
-				const idempotencyRequest = readIdempotencyKey(ctx)
-					? { scope: "invoice.create", request: ctx.body }
-					: null;
+				const idempotencyRequest =
+					oneCall || readIdempotencyKey(ctx)
+						? { scope: "invoice.create", request: ctx.body }
+						: null;
 				if (idempotencyRequest) {
 					const replay = await findIdempotencyReplayForRoute<InvoiceResponse>(
 						ctx,
 						idempotencyRequest,
 					);
-					if (replay) {
-						return ctx.json(replay.body, { status: replay.status ?? 201 });
-					}
+					if (replay) return await respond(replay.body, replay.status);
 				}
+
+				if (send)
+					requireInvoiceEmailDelivery(ctx.context, requireInvoiceQueues(ctx));
+				const autoChargeQueues =
+					finalize && collection_method === "CHARGE_AUTOMATICALLY"
+						? requireInvoiceQueues(ctx)
+						: null;
 
 				const customer =
 					await ctx.context.internalAdapter.findCustomerById(customer_id);
@@ -485,60 +666,45 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 								idempotencyRequest,
 							);
 							if (idempotency.replay) {
-								return ctx.json(idempotency.replay.body, {
-									status: idempotency.replay.status ?? 201,
-								});
+								return await respond(
+									idempotency.replay.body,
+									idempotency.replay.status,
+								);
 							}
 						}
 
-						const { result, event } = await atomicStateChange(
+						const claim = idempotency;
+						const outcome = await runWithTransaction(
 							ctx.context.adapter,
-							ctx.context.internalAdapter,
-							{
-								execute: () => {
-									return ctx.context.internalAdapter.createInvoice({
-										customer_id,
-										currency,
-										subscription_id,
-										collection_method,
-										days_until_due,
-										description,
-										partial_payments,
-										metadata,
-									});
-								},
-								event: (invoice) => ({
-									type: EventsEnum.INVOICE_CREATED,
-									data: { invoice },
-									object_type: "invoice",
-									object_id: invoice.id,
-									api_version: ctx.context.version,
-									request_id: ctx.context.requestId,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.INVOICE_CREATED,
-										invoice.id,
-									),
-								}),
-								afterEvent: async ({ result: invoice, event }) => {
-									await ctx.context.internalAdapter.createAuditLog({
-										action: AuditAction.CREATE,
-										actor_type: AuditActor.API,
-										object_type: "invoice",
-										object_id: invoice.id,
-										changes: { after: invoice },
-										api_version: event.api_version,
-										...getInvoiceAuditContext(ctx),
-									});
-								},
+							async () => {
+								const created = await createInvoiceWithLinesInTransaction(
+									ctx.context.internalAdapter,
+									ctx.context.adapter,
+									ctx.body,
+									{
+										apiVersion: ctx.context.version,
+										requestId: ctx.context.requestId,
+										audit: {
+											actor_type: AuditActor.API,
+											...getInvoiceAuditContext(ctx),
+										},
+									},
+									(currency) =>
+										ctx.context.paymentRegistry.router().amountRules(currency),
+								);
+								await claim?.complete(created.invoice, 201);
+								return created;
 							},
+							{ requireTransaction: oneCall },
 						);
+						idempotency = undefined;
 
+						const createdInvoice = outcome.created.invoice;
 						const apiEvent = requireInvoiceApiEvent(
-							getInvoiceApiEventMeta(event),
+							getInvoiceApiEventMeta(outcome.created.event),
 						);
-
 						await runPostCommitEffects(ctx, {
-							event,
+							event: outcome.created.event,
 							scope: "invoice.create",
 							task: async () => {
 								emitEvent(ctx.context, {
@@ -546,7 +712,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 									data: buildEventData({
 										domain: "invoice",
 										action: "created",
-										resource: result,
+										resource: createdInvoice,
 										request: getInvoiceEventRequestMeta(
 											ctx,
 											"/invoices",
@@ -561,17 +727,46 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 										details: {
 											collection_method: collection_method ?? null,
 											days_until_due: days_until_due ?? null,
+											line_count: lines?.length ?? 0,
+											finalize: finalize ?? false,
+											send: send ?? false,
 										},
 									}),
 								});
 							},
 						});
+						for (const { item, event } of outcome.items) {
+							await runPostCommitEffects(ctx, {
+								event,
+								scope: "invoice_item.create",
+								task: async () => {
+									emitEvent(ctx.context, {
+										type: "invoice_item.created",
+										data: buildEventData({
+											domain: "invoice_item",
+											action: "created",
+											resource: item,
+											apiEvent: getApiEventMeta(event),
+										}),
+									});
+								},
+							});
+						}
+						if (outcome.finalized) {
+							await runFinalizedDraftEffects(ctx, outcome.finalized, {
+								route: "/invoices",
+								startedAt,
+								statusCode: 201,
+								autoChargeQueues,
+								autoAdvance: null,
+							});
+						}
 
-						await idempotency?.complete(result, 201);
-						return ctx.json(result, { status: 201 });
+						return await respond(outcome.invoice, 201);
 					},
 				);
 			} catch (error) {
+				if (sending) throw error;
 				const refusal = idempotency ? await idempotency.fail(error) : error;
 				emitInvoiceFailure(ctx, {
 					type: "invoice.create_failed",
@@ -583,6 +778,9 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 						subscription_id: subscription_id ?? null,
 						collection_method: collection_method ?? null,
 						days_until_due: days_until_due ?? null,
+						line_count: lines?.length ?? 0,
+						finalize: finalize ?? false,
+						send: send ?? false,
 					},
 				});
 				throw refusal;
@@ -1035,177 +1233,41 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 							type: "FINALIZE",
 						});
 
-						let lineItemCount = 0;
 						const autoChargeQueues =
 							(auto_advance ?? existing.auto_advance) &&
 							existing.collection_method === "CHARGE_AUTOMATICALLY"
 								? requireInvoiceQueues(ctx)
 								: null;
-						let balanceEvents: InvoiceFinalizationBalance["events"] = [];
 
-						const {
-							result,
-							event,
-							afterEvent: paidEvent,
-						} = await atomicStateChange(
+						const finalized = await runWithTransaction(
 							ctx.context.adapter,
-							ctx.context.internalAdapter,
-							{
-								requireTransaction: true,
-								execute: async () => {
-									const lineCount =
-										await ctx.context.internalAdapter.lockDraftInvoiceLineCount(
-											id,
-										);
-									if (lineCount === null) {
-										throw new ApiError(
-											`Invoice '${id}' left DRAFT status concurrently and can no longer be finalized`,
-											"INVALID_STATUS_TRANSITION",
-											409,
-										);
-									}
-									if (lineCount === 0) {
-										throw new ApiError(
-											`Invoice '${id}' has no line items. Add at least one before finalizing.`,
-											"INVOICE_NO_LINE_ITEMS",
-											400,
-										);
-									}
-									lineItemCount = lineCount;
-
-									const balance: InvoiceFinalizationBalance = {
+							() =>
+								finalizeDraftInvoiceInTransaction(
+									ctx.context.internalAdapter,
+									id,
+									{ auto_advance },
+									{
 										apiVersion: ctx.context.version,
 										requestId: ctx.context.requestId,
-										events: [],
-									};
-									const invoice =
-										await ctx.context.internalAdapter.finalizeInvoice(
-											id,
-											{ auto_advance },
-											{ balance },
-										);
-									balanceEvents = balance.events;
-
-									if (!invoice) {
-										throw new ApiError(
-											`Invoice '${id}' left DRAFT status concurrently and can no longer be finalized`,
-											"INVALID_STATUS_TRANSITION",
-											409,
-										);
-									}
-
-									if (
-										invoice.collection_method === "SEND_INVOICE" &&
-										invoice.status === "OPEN"
-									) {
-										refuseAmountOffStep(
-											invoice.amount_due,
-											invoice.currency,
-											ctx.context.paymentRegistry
-												.router()
-												.amountRules(invoice.currency),
-											`The amount due on invoice '${id}'`,
-											"amount_due",
-										);
-									}
-
-									return invoice;
-								},
-
-								event: (invoice) => ({
-									type: EventsEnum.INVOICE_FINALIZED,
-									data: { invoice },
-									object_type: "invoice",
-									object_id: id,
-									api_version: ctx.context.version,
-									request_id: ctx.context.requestId,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.INVOICE_FINALIZED,
-										id,
-									),
-								}),
-								afterEvent: async ({ result: invoice, event }) => {
-									await ctx.context.internalAdapter.createAuditLog({
-										action: AuditAction.UPDATE,
-										actor_type: AuditActor.API,
-										object_type: "invoice",
-										object_id: id,
-										changes: {
-											before: { status: existing.status },
-											after: {
-												status: invoice.status,
-												finalized_at: invoice.finalized_at,
-											},
+										audit: {
+											actor_type: AuditActor.API,
+											...getInvoiceAuditContext(ctx),
 										},
-										api_version: event.api_version,
-										...getInvoiceAuditContext(ctx),
-									});
-									return invoice.status === "PAID"
-										? ctx.context.internalAdapter.createEvent({
-												type: EventsEnum.INVOICE_PAID,
-												data: { invoice },
-												object_type: "invoice",
-												object_id: id,
-												api_version: ctx.context.version,
-												request_id: ctx.context.requestId,
-												idempotency_key: generateEventIdempotencyKey(
-													EventsEnum.INVOICE_PAID,
-													id,
-												),
-											})
-										: null;
-								},
-							},
+									},
+									(currency) =>
+										ctx.context.paymentRegistry.router().amountRules(currency),
+								),
+							{ requireTransaction: true },
 						);
-
-						if (autoChargeQueues && result.status === "OPEN") {
-							await enqueueInvoiceAutoCharge(autoChargeQueues, {
-								invoice_id: result.id,
-							});
-						}
-
-						if (paidEvent) {
-							await runPostCommitEffects(ctx, {
-								event: paidEvent,
-								scope: "invoice.finalize.paid",
-							});
-						}
-						await runCustomerBalanceEffects(ctx.context, {
-							events: balanceEvents,
+						await runFinalizedDraftEffects(ctx, finalized, {
+							route: "/invoices/:id/finalize",
+							startedAt,
+							statusCode: 200,
+							autoChargeQueues,
+							autoAdvance: auto_advance ?? null,
 						});
 
-						const apiEvent = requireInvoiceApiEvent(
-							getInvoiceApiEventMeta(event),
-						);
-
-						await runPostCommitEffects(ctx, {
-							event,
-							scope: "invoice.finalize",
-							task: async () => {
-								emitEvent(ctx.context, {
-									type: "invoice.finalized",
-									data: buildEventData({
-										domain: "invoice",
-										action: "finalized",
-										resource: result,
-										request: getInvoiceEventRequestMeta(
-											ctx,
-											"/invoices/:id/finalize",
-											startedAt,
-											200,
-										),
-										apiEvent,
-										details: {
-											previousStatus: existing.status,
-											lineItemCount,
-											auto_advance: auto_advance ?? null,
-										},
-									}),
-								});
-							},
-						});
-
-						return ctx.json(result, { status: 200 });
+						return ctx.json(finalized.invoice, { status: 200 });
 					},
 				);
 			} catch (error) {
