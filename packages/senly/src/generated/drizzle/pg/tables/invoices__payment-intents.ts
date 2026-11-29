@@ -311,6 +311,14 @@ export const paymentIntentSchema: any = pgTable(
 		}).onDelete("restrict"),
 		index("payment_intent_customer_idx").on(table.customerId),
 		index("payment_intent_status_idx").on(table.status, table.createdAt),
+		index("payment_intent_status_updated_idx").on(
+			table.status,
+			table.updatedAt,
+		),
+		index("payment_intent_status_completed_idx").on(
+			table.status,
+			table.completedAt,
+		),
 		index("payment_intent_invoice_idx").on(table.invoiceId),
 		index("payment_intent_subscription_idx").on(table.subscriptionId),
 		index("payment_intent_customer_status_idx").on(

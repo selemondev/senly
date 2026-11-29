@@ -366,6 +366,56 @@ const createLockConflictApiError = (cause: unknown): ApiError | null => {
 	return null;
 };
 
+const MISSING_SCHEMA_DRIVER_CODES = new Set<unknown>([
+	"42P01",
+	"42703",
+	"ER_NO_SUCH_TABLE",
+	"ER_BAD_FIELD_ERROR",
+	1146,
+	1054,
+]);
+
+export const createMissingSchemaApiError = (
+	cause: unknown,
+): ApiError | null => {
+	const { originalError } = getEndpointErrorDetails(cause);
+	if (originalError instanceof ApiError || originalError instanceof APIError) {
+		return null;
+	}
+	const seen = new Set<unknown>();
+	let current = originalError;
+	while (current instanceof Object && !seen.has(current)) {
+		seen.add(current);
+		// SAFETY: pg, PGlite, mysql2 and Drizzle errors are objects whose `code`, `errno` and `cause` are optional.
+		const record = current as {
+			code?: unknown;
+			errno?: unknown;
+			cause?: unknown;
+		};
+		if (
+			MISSING_SCHEMA_DRIVER_CODES.has(record.code) ||
+			MISSING_SCHEMA_DRIVER_CODES.has(record.errno)
+		) {
+			return Object.defineProperty(
+				new ApiError(
+					"The database is missing a table or column this build needs. Run npx @senly/cli migrate against this database, then send the request again.",
+					"SCHEMA_NOT_MIGRATED",
+					503,
+				),
+				"cause",
+				{
+					value: current,
+					enumerable: false,
+					writable: true,
+					configurable: true,
+				},
+			);
+		}
+		current = record.cause;
+	}
+	return null;
+};
+
 export const logPersistenceRefusal = (
 	logger: PaymentContext["logger"],
 	route: string,
@@ -590,6 +640,13 @@ export const errorResponse = (
 	if (unavailable) {
 		return {
 			...apiErrorResponse(unavailable, requestId, options),
+			unexpected: error instanceof Error ? error : new Error(String(error)),
+		};
+	}
+	const missingSchema = createMissingSchemaApiError(thrown);
+	if (missingSchema) {
+		return {
+			...apiErrorResponse(missingSchema, requestId, options),
 			unexpected: error instanceof Error ? error : new Error(String(error)),
 		};
 	}

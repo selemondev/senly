@@ -1051,6 +1051,10 @@ create index "payment_intent_customer_idx" on "payment_intents" ("customer_id");
 
 create index "payment_intent_status_idx" on "payment_intents" ("status", "created_at");
 
+create index "payment_intent_status_updated_idx" on "payment_intents" ("status", "updated_at");
+
+create index "payment_intent_status_completed_idx" on "payment_intents" ("status", "completed_at");
+
 create index "payment_intent_invoice_idx" on "payment_intents" ("invoice_id");
 
 create index "payment_intent_subscription_idx" on "payment_intents" ("subscription_id");

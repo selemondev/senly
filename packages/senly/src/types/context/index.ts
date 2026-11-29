@@ -1079,6 +1079,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<CheckoutSessionResponse | null>;
 	priceCheckoutSessionLineItems(
 		session_id: string,
+		currency?: Currency,
 	): Promise<CheckoutSessionLineAmount[]>;
 	expireCheckoutSession(
 		session_id: string,

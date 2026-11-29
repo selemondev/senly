@@ -327,7 +327,7 @@ export const createCheckoutSessionsMethods = (
 			return hydrateSession(result, await findCheckoutLineItems([result.id]));
 		},
 
-		priceCheckoutSessionLineItems: async (sessionId) => {
+		priceCheckoutSessionLineItems: async (sessionId, currency) => {
 			const session = await findOne("checkout_sessions", [
 				{ field: "id", value: sessionId },
 			]);
@@ -357,7 +357,7 @@ export const createCheckoutSessionsMethods = (
 			for (const { price, quantity } of priced) {
 				const product = products.get(price.product_id);
 				if (!product) throw new Error(`Product ${price.product_id} not found`);
-				const targetCurrency = session?.currency ?? price.currency;
+				const targetCurrency = currency ?? session?.currency ?? price.currency;
 				const { unitAmount, amount } = await licensedLineAmount(
 					price,
 					quantity,

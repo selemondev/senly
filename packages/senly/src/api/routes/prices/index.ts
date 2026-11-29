@@ -41,6 +41,8 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
+import { refuseAmountOffStep } from "@/core/payments/money-scale";
+import type { PaymentMethodRouter } from "@/core/payments/payment-method-router";
 import type {
 	PriceCreateRequest,
 	PriceDeleteResponse,
@@ -82,6 +84,38 @@ const toPriceType = (value: string | undefined): Price | undefined =>
 
 const toPriceModel = (value: string | undefined): Model | undefined =>
 	value && priceModelEnum.includes(value) ? (value as Model) : undefined;
+
+const refuseUnchargeablePriceAmounts = (
+	router: Pick<PaymentMethodRouter, "amountRules">,
+	price: {
+		type: string;
+		currency: string;
+		unit_amount?: number | null;
+		currency_options?: PriceCreateRequest["currency_options"];
+	},
+): void => {
+	if (price.type !== Price.ONE_TIME) return;
+	const amounts: [string, string, number | null | undefined][] = [
+		["unit_amount", price.currency, price.unit_amount],
+		...Object.entries(price.currency_options ?? {}).map(
+			([currency, option]): [string, string, number | null | undefined] => [
+				`currency_options.${currency}.unit_amount`,
+				currency,
+				option?.unit_amount,
+			],
+		),
+	];
+	for (const [param, currency, amount] of amounts) {
+		if (amount === null || amount === undefined) continue;
+		refuseAmountOffStep(
+			amount,
+			currency,
+			router.amountRules(currency),
+			param,
+			param,
+		);
+	}
+};
 
 const priceResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
@@ -435,6 +469,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 											"PRODUCT_NOT_ACTIVE",
 											"USAGE_AGGREGATION_NEEDS_METER",
 											"BILLING_THRESHOLDS_NOT_SUPPORTED",
+											"INVALID_AMOUNT",
 										],
 										{ includeParam: true },
 									),
@@ -502,6 +537,13 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 						400,
 					);
 				}
+
+				refuseUnchargeablePriceAmounts(ctx.context.paymentRegistry.router(), {
+					type,
+					currency,
+					unit_amount,
+					currency_options,
+				});
 
 				const { result, event } = await atomicStateChange<PriceResponse>(
 					ctx.context.adapter,
@@ -766,7 +808,12 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema(
 										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON", "PRODUCT_NOT_ACTIVE"],
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"PRODUCT_NOT_ACTIVE",
+											"INVALID_AMOUNT",
+										],
 										{ includeParam: true },
 									),
 								},
@@ -831,6 +878,12 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 						{ archived_at: existing.archived_at },
 					);
 				}
+
+				refuseUnchargeablePriceAmounts(ctx.context.paymentRegistry.router(), {
+					type: existing.type,
+					currency: existing.currency,
+					currency_options,
+				});
 
 				if (active === true && existing.active !== true) {
 					const product = await ctx.context.internalAdapter.findProductById(

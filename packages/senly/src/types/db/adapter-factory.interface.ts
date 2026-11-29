@@ -3,11 +3,12 @@ import { SenlyError } from "@senly/errors";
 import { getTables } from "@/core/db/get-tables";
 
 import type { SenlyOptions } from "../init";
-import type {
-	DBAdapter,
-	DBTransactionAdapter,
-	RequiredWhere,
-	Where,
+import {
+	type DBAdapter,
+	type DBTransactionAdapter,
+	isWhereSubquery,
+	type RequiredWhere,
+	type Where,
 } from "./adapter";
 import type { CustomAdapter, SenlyDBSchema } from "./db.interface";
 
@@ -37,9 +38,23 @@ export type AdapterFactoryCreator = (context: {
 
 export type AdapterFactory = (options: SenlyOptions) => DBAdapter<SenlyOptions>;
 
-const normalizeWhere = (where: Where[]): RequiredWhere[] => {
+export const normalizeWhere = (where: Where[]): RequiredWhere[] => {
 	return where.map((w) => {
 		const { field, value, operator = "eq", connector = "AND" } = w;
+
+		if (isWhereSubquery(value)) {
+			if (operator !== "in" && operator !== "not_in") {
+				throw new SenlyError(
+					`A subquery value needs the 'in' or 'not_in' operator, not '${operator}'`,
+				);
+			}
+			return {
+				field,
+				value: { ...value, where: normalizeWhere(value.where) },
+				operator,
+				connector,
+			} satisfies RequiredWhere;
+		}
 
 		if (operator === "in" && !Array.isArray(value)) {
 			throw new SenlyError("Value must be an array when using 'in' operator");
@@ -132,6 +147,16 @@ export const createAdapterFactory =
 					model,
 					where: normalizeWhere(where),
 					update,
+				});
+			},
+
+			updateEach: async ({ model, key, where, rows }) => {
+				if (rows.length === 0) return 0;
+				return adapterInstance.updateEach({
+					model,
+					key,
+					where: normalizeWhere(where),
+					rows,
 				});
 			},
 

@@ -57,6 +57,7 @@ export const createWebhookDeliveriesMethods = (
 		findOne,
 		removeMany,
 		update,
+		updateEach,
 		updateMany,
 	} = ctx;
 
@@ -350,25 +351,20 @@ export const createWebhookDeliveriesMethods = (
 				],
 				{ limit, sortBy: { field: "created_at", direction: "asc" } },
 			);
-			let redacted = 0;
-			for (const row of rows) {
-				const result = await update(
-					"webhook_deliveries",
-					[
-						{ field: "id", value: row.id },
-						{ field: "payload_redacted_at", value: null },
-					],
-					{
+			return updateEach(
+				"webhook_deliveries",
+				[{ field: "payload_redacted_at", value: null }],
+				rows.map((row) => ({
+					key: row.id,
+					update: {
 						payload: webhookDeliveryEnvelope(
 							webhookDeliveryResponse(row).payload,
 						),
 						response_body: null,
 						payload_redacted_at: now,
 					},
-				);
-				if (result) redacted += 1;
-			}
-			return redacted;
+				})),
+			);
 		},
 
 		redactEventData: async (before, limit, now) => {
@@ -380,39 +376,22 @@ export const createWebhookDeliveriesMethods = (
 				],
 				{ limit, sortBy: { field: "created_at", direction: "asc" } },
 			);
-			if (rows.length === 0) return 0;
-			const statusKept = new Map<string, string>();
-			for (const row of rows) {
-				if (!SUBSCRIPTION_STATUS_EVENT_TYPES.has(row.type)) continue;
-				const status = subscriptionStatusOfEventData(row.data);
-				if (status) statusKept.set(row.id, status);
-			}
-			let redacted = 0;
-			const plainIds = rows
-				.map((row) => row.id)
-				.filter((id) => !statusKept.has(id));
-			if (plainIds.length > 0) {
-				redacted += await updateMany(
-					"events",
-					[
-						{ field: "id", value: plainIds, operator: "in" },
-						{ field: "data_redacted_at", value: null },
-					],
-					{ data: {}, data_redacted_at: now },
-				);
-			}
-			for (const [id, status] of statusKept) {
-				const result = await update(
-					"events",
-					[
-						{ field: "id", value: id },
-						{ field: "data_redacted_at", value: null },
-					],
-					{ data: { subscription: { status } }, data_redacted_at: now },
-				);
-				if (result) redacted += 1;
-			}
-			return redacted;
+			return updateEach(
+				"events",
+				[{ field: "data_redacted_at", value: null }],
+				rows.map((row) => {
+					const status = SUBSCRIPTION_STATUS_EVENT_TYPES.has(row.type)
+						? subscriptionStatusOfEventData(row.data)
+						: null;
+					return {
+						key: row.id,
+						update: {
+							data: status ? { subscription: { status } } : {},
+							data_redacted_at: now,
+						},
+					};
+				}),
+			);
 		},
 
 		deleteExpiredWebhookDeliveries: async (before, limit) => {

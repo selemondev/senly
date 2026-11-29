@@ -168,6 +168,12 @@ Webhook endpoints and deliveries add these codes:
 | `WEBHOOK_ENDPOINT_DISABLED`          | 409    | A replay names a delivery whose endpoint is disabled.                         | Enable the endpoint with `PUT /webhook-endpoints/:id` and `is_active: true`, then replay the delivery.           |
 | `WEBHOOK_DELIVERY_PAYLOAD_REDACTED`  | 409    | The delivery's payload was removed after `retention.webhookPayloadDays` days. | Read the current object with `GET` on the delivery's `object_type` and `object_id`.                              |
 
+A database that is missing a table or column, usually because `senly migrate` was not run after an upgrade, adds this code instead of `INTERNAL_SERVER_ERROR`. The server log holds the driver error that names the table or column.
+
+| Code                  | Status | Meaning                                                                                                          | Fix                                                                              |
+| --------------------- | ------ | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `SCHEMA_NOT_MIGRATED` | 503    | A query named a table or column the database does not have: Postgres `42P01` or `42703`, MySQL `1146` or `1054`. | Run `npx @senly/cli migrate` against this database, then send the request again. |
+
 Paid x402 routes add these codes. See [x402 paid routes](/docs/x402).
 
 | Code                            | Status | Meaning                                                                            | Fix                                                                         |
