@@ -1,5 +1,4 @@
-import type { ColumnIR, TableIR } from "@senly/schema/engine";
-import { renderExpression } from "@senly/schema/engine";
+import type { ColumnIR } from "@senly/schema/engine";
 import { uuidv7 } from "uuidv7";
 
 import { realClock } from "@/core/context/clock";
@@ -62,99 +61,8 @@ const defaultValue = (column: ColumnIR): DBPrimitive | (() => DBPrimitive) => {
 	return undefined;
 };
 
-const referenceFor = (
-	table: TableIR,
-	propertyName: string,
-): DBFieldAttribute["references"] => {
-	const foreignKey = table.foreignKeys.find(
-		(candidate) =>
-			candidate.columns.length === 1 &&
-			candidate.columns[0]?.propertyName === propertyName,
-	);
-	if (!foreignKey) return undefined;
-
-	const onDelete = foreignKey.onDelete?.replace("_", " ") as
-		| NonNullable<DBFieldAttribute["references"]>["onDelete"]
-		| undefined;
-
-	return {
-		model: foreignKey.references.table,
-		field: foreignKey.references.columns[0] ?? "id",
-		...(onDelete ? { onDelete } : {}),
-	};
-};
-
-type Relation = NonNullable<SenlyDBSchema[string]["relations"]>[string];
-
-export type TableOverride = {
-	key?: string;
-	order?: number;
-	relations?: Record<string, Relation>;
-	readOnly?: readonly string[];
-};
-
-const canonicalField = (
-	table: TableIR,
-	propertyName: string,
-	column: ColumnIR,
-	override: TableOverride | undefined,
-): DBFieldAttribute => ({
-	type: fieldType(column),
-	fieldName: column.name,
-	required: !column.nullable,
-	input: !(
-		column.generated ||
-		column.default?.kind === "now" ||
-		column.onUpdate ||
-		override?.readOnly?.includes(propertyName)
-	),
-	returned: true,
-	defaultValue: defaultValue(column),
-	onUpdate: column.onUpdate ? () => realClock.now() : undefined,
-	references: referenceFor(table, propertyName),
-	unique: column.unique || undefined,
-	bigint: column.type === "bigint" || column.type === "id" || undefined,
-	index: column.indexed || undefined,
-});
-
-const portableWhere = (table: TableIR, name: string): string | undefined => {
-	const constraint = [...table.indexes, ...table.uniques].find(
-		(candidate) => candidate.name === name,
-	);
-	if (!constraint?.where) return undefined;
-
-	return renderExpression("postgres", constraint.where).replace(
-		/"([^"]+)"/g,
-		"$1",
-	);
-};
-
-const canonicalConstraints = (
-	table: TableIR,
-): NonNullable<SenlyDBSchema[string]["constraints"]> | undefined => {
-	const indexes = [
-		...table.indexes.map((index) => ({
-			name: index.name,
-			fields: index.columns.flatMap((column) =>
-				column.propertyName ? [column.propertyName] : [],
-			),
-			where: portableWhere(table, index.name),
-		})),
-		...table.uniques.map((unique) => ({
-			name: unique.name,
-			unique: true,
-			fields: unique.columns.flatMap((column) =>
-				column.propertyName ? [column.propertyName] : [],
-			),
-			where: portableWhere(table, unique.name),
-		})),
-	];
-
-	return indexes.length > 0 ? { indexes } : undefined;
-};
-
-const canonicalTableByName = new Map(
-	canonicalTables.map((table) => [table.name, table]),
+const canonicalTableNames: ReadonlySet<string> = new Set(
+	canonicalTables.map((table) => table.name),
 );
 
 const numericIdTables: ReadonlySet<string> = new Set(
@@ -210,74 +118,36 @@ export const holdsPrefixedId = (table: string, field: string): boolean => {
 	);
 };
 
-const matchesForeignKey = (table: TableIR, relation: Relation): boolean => {
-	const [owner, target] =
-		relation.kind === "one"
-			? [table, relation.model]
-			: [canonicalTableByName.get(relation.model), table.name];
-	return (
-		owner?.foreignKeys.some(
-			(foreignKey) =>
-				foreignKey.references.table === target &&
-				foreignKey.columns.some(
-					(column) => column.propertyName === relation.foreignKey,
-				),
-		) ?? false
-	);
-};
-
-const assertOverrideMatchesRegistry = (
-	name: string,
-	override: TableOverride,
-): void => {
-	const table = canonicalTableByName.get(name);
-	if (!table) {
-		throw new Error(
-			`Table metadata names ${name}, which the schema registry does not have`,
-		);
-	}
-	for (const field of override.readOnly ?? []) {
-		if (!(field in table.columns)) {
-			throw new Error(
-				`Table metadata for ${name} names ${field}, which the table does not have`,
-			);
-		}
-	}
-	for (const [relationName, relation] of Object.entries(
-		override.relations ?? {},
-	)) {
-		if (!matchesForeignKey(table, relation)) {
-			throw new Error(
-				`Relation ${name}.${relationName} has no foreign key on ${relation.foreignKey} between ${name} and ${relation.model}`,
-			);
-		}
-	}
-};
+const canonicalField = (column: ColumnIR): DBFieldAttribute => ({
+	type: fieldType(column),
+	fieldName: column.name,
+	defaultValue: defaultValue(column),
+	onUpdate: column.onUpdate ? () => realClock.now() : undefined,
+	bigint: column.type === "bigint" || column.type === "id" || undefined,
+});
 
 export const generateTableMetadata = (
-	overrides: Readonly<Record<string, TableOverride>>,
+	modelKeys: Readonly<Record<string, string>>,
 ): SenlyDBSchema => {
-	for (const [name, override] of Object.entries(overrides)) {
-		assertOverrideMatchesRegistry(name, override);
+	for (const name of Object.keys(modelKeys)) {
+		if (!canonicalTableNames.has(name)) {
+			throw new Error(
+				`Table metadata names ${name}, which the schema registry does not have`,
+			);
+		}
 	}
 
 	const result: SenlyDBSchema = {};
 	for (const table of canonicalTables) {
-		const override = overrides[table.name];
-		const fields = Object.fromEntries(
-			Object.entries(table.columns).map(([propertyName, column]) => [
-				propertyName,
-				canonicalField(table, propertyName, column, override),
-			]),
-		);
-		const metadata: SenlyDBSchema[string] = {
+		result[modelKeys[table.name] ?? table.name] = {
 			modelName: table.name,
-			fields,
-			order: override?.order ?? 1,
-			constraints: canonicalConstraints(table),
+			fields: Object.fromEntries(
+				Object.entries(table.columns).map(([propertyName, column]) => [
+					propertyName,
+					canonicalField(column),
+				]),
+			),
 		};
-		if (override?.relations) metadata.relations = override.relations;
-		result[override?.key ?? table.name] = metadata;
 	}
 
 	return result;

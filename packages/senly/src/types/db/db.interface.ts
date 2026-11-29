@@ -1,7 +1,7 @@
 import type { ModelMap, ModelName } from "@/core/db/hooks/model-map";
 import type { SqlQueryBuilder, SqlRow } from "@/core/db/sql-query";
 
-import type { Awaitable, LiteralString } from "../helper";
+import type { LiteralString } from "../helper";
 import type { SenlyOptions } from "../init";
 import type { RequiredWhere, SumBucket, Where } from "./adapter";
 export type Primitive =
@@ -203,59 +203,20 @@ export type AdapterFactoryCustomizeAdapterCreator = (config: {
 }) => CustomAdapter;
 
 export type DBFieldAttributeConfig = {
-	required?: boolean | undefined;
-
-	returned?: boolean | undefined;
-
-	input?: boolean | undefined;
-
 	/** Default applied by the app on create; it is not a database-level default. */
 	defaultValue?: (DBPrimitive | (() => DBPrimitive)) | undefined;
 
 	/** Value set on update; creates a database-level onUpdate trigger on supported adapters. */
 	onUpdate?: (() => DBPrimitive) | undefined;
 
-	transform?:
-		| {
-				input?: (value: DBPrimitive) => Awaitable<DBPrimitive>;
-				output?: (value: DBPrimitive) => Awaitable<DBPrimitive>;
-		  }
-		| undefined;
-
-	references?:
-		| {
-				model: string;
-				field: string;
-				onDelete?:
-					| "no action"
-					| "restrict"
-					| "cascade"
-					| "set null"
-					| "set default";
-		  }
-		| undefined;
-
-	unique?: boolean;
-
 	bigint?: boolean | undefined;
 
 	fieldName?: string | undefined;
-
-	index?: boolean | undefined;
 };
 
 export type DBFieldAttribute<T extends DBFieldType = DBFieldType> = {
 	type: T;
 } & DBFieldAttributeConfig;
-
-type DBUniqueConstraint = { fields: string[]; name?: string };
-type DBIndexConstraint = DBUniqueConstraint & {
-	unique?: boolean;
-	where?: string;
-};
-type DBRelation =
-	| { kind: "many"; model: string; foreignKey: string }
-	| { kind: "one"; model: string; foreignKey: string };
 
 export type SenlyDBSchema = Record<
 	string,
@@ -263,23 +224,5 @@ export type SenlyDBSchema = Record<
 		modelName: string;
 
 		fields: Record<string, DBFieldAttribute>;
-
-		disableMigrations?: boolean | undefined;
-		order?: number | undefined;
-
-		constraints?: {
-			unique?: DBUniqueConstraint[];
-			indexes?: DBIndexConstraint[];
-		};
-
-		checks?: Array<
-			| { name: string; kind: "gt"; field: string; value: number }
-			| { name: string; kind: "gte"; field: string; value: number }
-			| { name: string; kind: "in"; field: string; values: (string | number)[] }
-		>;
-
-		relations?: {
-			[relationName: string]: DBRelation;
-		};
 	}
 >;
